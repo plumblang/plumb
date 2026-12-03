@@ -46,6 +46,14 @@ Use `def f(x) when x > 0 = 1 / x` to declare a definition's domain.
 A guard proved false gives `blocked domain_violation`. If Plumb cannot
 certify the guard over the input range, it gives `unresolved bound_too_loose`.
 
+Write `where w0 + wa < 0` inside a theory to restrict its parameter domain.
+Every clause, including those inherited via `extends`, must hold.
+`consistency_graph` searches the restricted domain and checks witnesses
+against its clauses. A parameter value fixed with `at` (or `--fix`) outside
+the domain or a provably empty domain yields `blocked domain_violation`.
+Lean goals, proofs, and refutations use the clauses as hypotheses.
+A provably empty domain also blocks Lean proofs and refutations.
+
 The quickstart starts with a labeled CSV table and an `Axes` file. JSON
 `Table` and `Matrix` accept finite numbers and quoted exact values such as
 `"1/3"`. Omit `axis_manifest_sha256` to bind to declared axes automatically.
@@ -68,6 +76,12 @@ monotone functions through the tabulated values. Give the query the units
 of the coordinate column and keep it inside a strictly increasing grid
 with at least two rows. A comparison is unresolved if the enclosure leaves
 the verdict undecided.
+
+An `Axes` row can carry one coordinate (`"z=0.5"`) or several
+(`"x=1 m, y=2 s"`). Each coordinate carries its own unit. An arm with no
+binders ignores row coordinates. When a row has several coordinates,
+their keys must match the arm's binder names exactly, as in
+`predict demo.speed(x, y) = x / y`.
 
 For an external solver point audit, pass `--class <path>` or `--camb <path>`.
 Plumb records the binary and table digests. Add `--class-sha256` or

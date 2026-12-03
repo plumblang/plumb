@@ -1736,7 +1736,9 @@ fn lean_lowering(source: &str) -> BTreeMap<String, Result<String, String>> {
         .map(|(name, claim)| {
             (
                 name.clone(),
-                lower(&program, claim).map(|goal| goal.proposition),
+                lower(&program, claim)
+                    .map(|goal| goal.proposition)
+                    .map_err(|err| err.to_string()),
             )
         })
         .collect()

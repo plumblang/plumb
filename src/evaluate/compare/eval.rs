@@ -261,6 +261,9 @@ pub(super) fn guard_truth<T: Field>(
                     };
                     result = and3(result, t);
                 }
+                if !scan && result == Some(false) {
+                    break;
+                }
                 a = b;
             }
             errors.finish(Ok(result))
@@ -274,6 +277,22 @@ pub(super) fn guard_truth<T: Field>(
             lhs,
             rhs,
         } => {
+            let decisive = Some(*op == BinOp::Or);
+            if !scan {
+                let a = guard_truth(lhs, stable, scan, eval);
+                if a.as_ref().is_ok_and(|&a| a == decisive) {
+                    return Ok(decisive);
+                }
+                let b = guard_truth(rhs, stable, scan, eval);
+                if b.as_ref().is_ok_and(|&b| b == decisive) {
+                    return Ok(decisive);
+                }
+                return Ok(if *op == BinOp::And {
+                    and3(a?, b?)
+                } else {
+                    or3(a?, b?)
+                });
+            }
             let mut errors = GuardScan::new(scan);
             let a = errors
                 .visit(guard_truth(lhs, stable, scan, eval))?
@@ -2135,25 +2154,39 @@ impl Ctx<'_> {
 #[derive(Debug, Clone)]
 pub(super) struct RowCtx {
     pub(super) index: Option<usize>,
+    pub(super) id: Option<String>,
     pub(super) role: Option<String>,
-    pub(super) coord: Option<Coord>,
-}
-
-impl RowCtx {
-    pub(super) fn binder_coordinate(&self, arm: &Arm, name: &str) -> Option<&Real> {
-        self.coord
-            .as_ref()
-            .filter(|c| c.name == name || arm.binders.len() == 1)
-            .map(|c| &c.value_si)
-    }
+    pub(super) coords: Vec<Coord>,
 }
 
 #[derive(Debug, Clone)]
 pub(super) struct Coord {
     pub(super) name: String,
-    pub(super) dim: DimRatVec,
     pub(super) unit_scale: UnitScale,
+    pub(super) dim: DimRatVec,
     pub(super) value_si: Real,
+}
+
+impl RowCtx {
+    pub(super) fn binder_coordinate(&self, arm: &Arm, name: &str) -> Option<&Real> {
+        let index = arm.binders.iter().position(|b| b.text == name)?;
+        self.coordinate_binders(arm)
+            .ok()?
+            .get(index)
+            .copied()
+            .flatten()
+            .map(|c| &c.value_si)
+    }
+
+    pub(super) fn coordinate_binders(&self, arm: &Arm) -> Result<Vec<Option<&Coord>>, String> {
+        let keys: Vec<_> = self.coords.iter().map(|c| c.name.as_str()).collect();
+        crate::evaluate::roles::coordinate_binders(arm, &keys).map(|indices| {
+            indices
+                .into_iter()
+                .map(|i| i.map(|i| &self.coords[i]))
+                .collect()
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -3180,10 +3213,11 @@ impl<'e> Ev<'e> {
             .and_then(|r| r.values.get(column))
             .ok_or_else(|| format!("`{name}` has no cell `{column}` in row {index}"))?;
         let q = q_from_str(raw).ok_or_else(|| format!("cell `{raw}` is not a number"))?;
-        let scale = match &row.coord {
-            Some(c) if c.name == column => &c.unit_scale,
-            _ => self.cell_scale,
-        };
+        let scale = row
+            .coords
+            .iter()
+            .find(|c| c.name == column)
+            .map_or(self.cell_scale, |c| &c.unit_scale);
         Ok(Real::Exact(q).scale_unit(scale))
     }
 

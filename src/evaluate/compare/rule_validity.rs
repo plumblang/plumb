@@ -142,13 +142,12 @@ fn check_role_domain<'p>(
     Ok(())
 }
 
-/// The selector can use only a single physical role value certified across the comparison domain.
-pub(super) fn model_coordinate(
+pub(super) fn check_model_coordinate(
     ctx: &Ctx<'_>,
     compare: &ResolvedCompare,
     plan: &Plan<'_>,
     role: &str,
-) -> Run<Real> {
+) -> Run<()> {
     let scale = UnitScale::one();
     let ev = Ev {
         plan: Some(plan),
@@ -166,7 +165,18 @@ pub(super) fn model_coordinate(
         &mut BTreeSet::new(),
         &|e, x| e.real(x, &Env::new()),
         &format!("model coordinate `{role}`"),
-    )?;
+    )
+}
+
+/// The selector can use only a single physical role value certified across the comparison domain.
+pub(super) fn model_coordinate(ctx: &Ctx<'_>, plan: &Plan<'_>, role: &str) -> Run<Real> {
+    let scale = UnitScale::one();
+    let ev = Ev {
+        plan: Some(plan),
+        ..Ev::root(ctx, None, &scale)
+    };
+    let refuse =
+        |why: String| Halt::Blocked(RefusalReason::DomainViolation, Some(role.to_owned()), why);
     let (owner, arm) = ev.role_arm(role).map_err(|err| err.halt_with(refuse))?;
     let value = ev
         .call_arm::<V>(owner, arm, Vec::new())

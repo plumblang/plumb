@@ -329,6 +329,13 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
                     Member::Include(path) => {
                         Symbol::path(path, "include", Kind::Field, member.span)
                     }
+                    Member::Where(predicate) => Symbol::new(
+                        doc.source.slice(predicate.span).to_string(),
+                        "where",
+                        Kind::Field,
+                        member.span,
+                        predicate.span,
+                    ),
                     Member::Assume(paths) | Member::Relax(paths) => Symbol::new(
                         paths
                             .iter()

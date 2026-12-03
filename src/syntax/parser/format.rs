@@ -709,6 +709,7 @@ impl Formatter<'_> {
                     Member::Assume(paths) => format!("assume {}", paths_text(paths)),
                     Member::Relax(paths) => format!("relax {}", paths_text(paths)),
                     Member::Include(path) => format!("include {}", path.dotted()),
+                    Member::Where(expr) => format!("where {}", expr_text(expr, 0)),
                     Member::Def(def) if variant => format!("swap {}", def_text(def)),
                     Member::Def(def) => def_text(def),
                 };

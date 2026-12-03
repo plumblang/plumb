@@ -219,14 +219,47 @@ fn assert_canonical(f: &Finding) {
 #[test]
 fn manifest_coordinate_products_match_source_unit_arithmetic() {
     let parsec = unit_symbol_scale("pc").unwrap();
-    let scaled = |unit: &str| parse_coordinate(&format!("x=1 {unit}")).unwrap().unit_scale;
+    let scaled = |unit: &str| {
+        parse_coordinate(&format!("x=1 {unit}"))
+            .unwrap()
+            .remove(0)
+            .unit_scale
+    };
     assert_eq!(
         scaled("kpc/s*d"),
         UnitScale::si(q_int(86_400_000)).mul(&parsec).unwrap()
     );
     assert_ne!(scaled("kpc/s*d"), scaled("kpc/s/d"));
     assert_eq!(scaled("kpc/s*d^-1"), scaled("kpc/s/d"));
-    assert!(parse_coordinate("x=1 kpc/s**d").is_none());
+    assert!(parse_coordinate("x=1 kpc/s**d").is_err());
+}
+
+#[test]
+fn shipped_axis_coordinates_parse() {
+    let examples = [
+        include_str!("../../../examples/data/daya_bay_621d_capture_channels.axes.json"),
+        include_str!("../../../examples/data/daya_bay_621d_capture_parameters.axes.json"),
+        include_str!("../../../examples/data/desi_bao.axes.json"),
+        include_str!("../../../examples/data/ngc3198.axes.json"),
+        include_str!("../../../examples/data/sn.axes.json"),
+        include_str!("../../../examples/data/synthetic_flux.axes.json"),
+    ];
+    for text in crate::stdlib::EMBEDDED_STD_ARTIFACTS
+        .iter()
+        .filter(|(name, _)| name.ends_with("axes.json"))
+        .map(|(_, text)| *text)
+        .chain(examples)
+    {
+        let manifest: crate::syntax::ir::AxesArtifact = serde_json::from_str(text).unwrap();
+        for row in manifest.items {
+            assert!(
+                parse_coordinate(&row.coordinate).is_ok(),
+                "{}: `{}`",
+                manifest.id,
+                row.coordinate
+            );
+        }
+    }
 }
 
 #[test]
@@ -1409,7 +1442,7 @@ fn runaway_evaluations_return_cleanly_on_a_small_stack() {
         })
         .unwrap();
     assert_eq!(handle.join().unwrap(), ["unassessed"; 3]);
-    assert!(parse_coordinate("z=1Mpc^2000000000").is_none());
+    assert!(parse_coordinate("z=1Mpc^2000000000").is_err());
     assert!(Real::int(1_000_000_000).exp().is_none());
 }
 
@@ -1458,8 +1491,9 @@ fn independent_rows_share_calls_and_integral_prefixes() {
     let eval = |index, z, omega| {
         let row = RowCtx {
             index: Some(index),
+            id: None,
             role: Some(format!("row{index}")),
-            coord: None,
+            coords: Vec::new(),
         };
         let ev = Ev::root(&ctx, Some(&row), &unit);
         let vals = vec![

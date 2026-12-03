@@ -280,7 +280,7 @@ pub(crate) fn collect_non_structural_terms<'p>(
     binders: impl Iterator<Item = String>,
     ranges: Option<&BTreeMap<String, Interval>>,
     out: &mut BTreeSet<String>,
-) {
+) -> bool {
     fn walk(s: &Scalar, out: &mut BTreeSet<String>, depth: u32) {
         let Some(depth) = depth.checked_sub(1) else {
             return;
@@ -359,11 +359,16 @@ pub(crate) fn collect_non_structural_terms<'p>(
     let mut scope = calculus_scope(theory, theory, binders);
     scope.ranges = Rc::new(global_ranges(theory.map(|t| t.name.as_str()), ranges));
     let Ok(term) = expand_expr(program, None, None, &scope, expr, true) else {
-        return;
+        return false;
     };
     let shielded = shield_high_powers(&term);
-    let simplified = simplify_deep(&shielded, false).unwrap_or(shielded);
-    walk(&simplified, out, 128);
+    if let Some(simplified) = simplify_deep(&shielded, false) {
+        walk(&simplified, out, 128);
+        true
+    } else {
+        walk(&shielded, out, 128);
+        false
+    }
 }
 
 fn bin(op: BinOp, a: Scalar, b: Scalar) -> Scalar {

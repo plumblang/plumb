@@ -362,6 +362,7 @@ pub enum Member {
     Assume(Vec<Path>),
     Relax(Vec<Path>),
     Include(Path),
+    Where(Box<Expr>),
     Def(Def),
 }
 
@@ -403,10 +404,6 @@ impl Arm {
     /// The last segment of the arm's role, the name sibling arms call it by.
     pub fn leaf(&self) -> &str {
         role_leaf(self.label.segments.last().map_or("", |s| s.text.as_str()))
-    }
-
-    pub(crate) fn coordinate_binds(&self, binder: &str, coordinate: &str) -> bool {
-        binder == coordinate || self.binders.len() == 1
     }
 }
 

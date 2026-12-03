@@ -13,8 +13,8 @@ use crate::syntax::ir::{
     ArtifactKind, ResolvedArtifact, ResolvedAssumption, ResolvedBounded, ResolvedBridge,
     ResolvedClaim, ResolvedCompare, ResolvedCondition, ResolvedConvention, ResolvedDef,
     ResolvedNuisance, ResolvedObservable, ResolvedOpen, ResolvedProgram, ResolvedReduction,
-    ResolvedRole, ResolvedScope, ResolvedTable, ResolvedTheory, role_type_dim, symbol_id,
-    type_arg_dim,
+    ResolvedRole, ResolvedScope, ResolvedTable, ResolvedTheory, TheoryConstraint, role_type_dim,
+    symbol_id, type_arg_dim,
 };
 use crate::syntax::parser::parse;
 use crate::syntax::span::{Span, Spanned};
@@ -1458,6 +1458,7 @@ impl Declarations {
             grants: Vec::new(),
             declared_grants: Vec::new(),
             defs: BTreeMap::new(),
+            constraints: Vec::new(),
             origins: BTreeMap::new(),
             member_mixins: BTreeMap::new(),
             overridden_mixin_members: BTreeMap::new(),
@@ -1480,6 +1481,11 @@ impl Declarations {
                 Member::Assume(paths) => theory.grants.extend_from_slice(paths),
                 Member::Relax(paths) => theory.relaxations.extend_from_slice(paths),
                 Member::Include(path) => theory.includes.push(path.clone()),
+                Member::Where(expr) => theory.constraints.push(TheoryConstraint {
+                    predicate: (**expr).clone(),
+                    origin: name.clone(),
+                    ordinal: theory.constraints.len() + 1,
+                }),
                 Member::Def(def) => {
                     if declare(
                         &mut seen,
@@ -1989,6 +1995,10 @@ impl<'a> Resolver<'a> {
                     self.expr(lo, &global, Position::Plain);
                     self.expr(hi, &global, Position::Plain);
                 }
+            }
+            for constraint in &theory.constraints {
+                self.enter(&theory.name);
+                self.expr(&constraint.predicate, &locals, Position::Plain);
             }
             for (name, def) in &theory.defs {
                 self.enter_member(theory, name);
@@ -4008,6 +4018,7 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
                 Member::Param(param) => visit.params(std::slice::from_mut(param)),
                 Member::Assume(paths) | Member::Relax(paths) => visit.paths(paths),
                 Member::Include(path) => visit.path(path),
+                Member::Where(expr) => visit.expr(expr),
                 Member::Def(def) => visit.def(def),
             }
         }
@@ -4154,6 +4165,9 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
             .params(std::slice::from_mut(&mut param.param));
         }
         visit.params(&mut theory.params);
+        for constraint in &mut theory.constraints {
+            visit.expr(&mut constraint.predicate);
+        }
         for def in theory.defs.values_mut() {
             visit.def(def);
         }
@@ -4342,6 +4356,7 @@ fn inherit_theory_members(program: &mut ResolvedProgram, diagnostics: &mut Vec<D
             let own_defs = std::mem::take(&mut theory.defs);
             let own_grants = std::mem::take(&mut theory.grants);
             let own_mixins = std::mem::take(&mut theory.member_mixins);
+            let own_constraints = std::mem::take(&mut theory.constraints);
             if let Some(parent) = parent {
                 theory.params = parent.params;
                 theory.defs = parent.defs;
@@ -4354,7 +4369,9 @@ fn inherit_theory_members(program: &mut ResolvedProgram, diagnostics: &mut Vec<D
                 theory.origins = parent.origins;
                 theory.relaxed = parent.relaxed;
                 theory.member_mixins = parent.member_mixins;
+                theory.constraints = parent.constraints;
             }
+            theory.constraints.extend(own_constraints);
             for param in own_params {
                 theory.defs.remove(&param.name.text);
                 theory.member_mixins.remove(&param.name.text);

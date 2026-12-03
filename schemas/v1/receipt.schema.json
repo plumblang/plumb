@@ -123,6 +123,7 @@
         "ambiguous_bridge",
         "missing_asset",
         "backend_unavailable",
+        "unsupported",
         "missing_assumption",
         "domain_violation",
         "incompatible_conditioning",

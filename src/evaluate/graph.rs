@@ -2,7 +2,8 @@
 mod folds;
 mod identity;
 use crate::evaluate::roles::{
-    ModelReads, Owner, Plan, compare_plan, compare_reads, standalone_bridge_grants,
+    ModelReads, ModelRef, Owner, Plan, compare_plan, compare_reads, model_ref,
+    standalone_bridge_grants,
 };
 use crate::syntax::ast::{Def, Expr, ExprKind, Goal, Judge, NameUse, Path, Prop, Stage};
 use crate::syntax::diag::{Code, Diagnostic, Label};
@@ -25,6 +26,7 @@ pub enum Node {
     Convention(String),
     Table(String),
     TheoryDef(String, String),
+    TheoryParam(String, String),
     BridgeArm(String, String),
     Fit(String),
     Artifact(String),
@@ -45,6 +47,7 @@ impl Node {
             Node::Def(d) => format!("def `{d}`"),
             Node::Table(t) => format!("table `{t}`"),
             Node::Convention(c) => format!("convention `{c}`"),
+            Node::TheoryParam(t, p) => format!("parameter `{t}.{p}`"),
             Node::TheoryDef(t, d) => format!("def `{t}.{d}`"),
             Node::BridgeArm(b, a) => format!("prediction arm `{b}.{a}`"),
             Node::Fit(k) => format!("fit `{k}`"),
@@ -139,7 +142,7 @@ pub(crate) fn resolve<'p>(
             let n = seg.text.as_str();
             if let Some(t) = lex.theory.filter(|_| !path.declaration) {
                 if p.reads_parameter(t, n, usage == NameUse::Call) {
-                    return None;
+                    return Some(Target::Node(Node::TheoryParam(t.name.clone(), n.into())));
                 }
                 if t.defs.contains_key(n) {
                     return Some(Target::Node(Node::TheoryDef(t.name.clone(), n.into())));
@@ -151,6 +154,14 @@ pub(crate) fn resolve<'p>(
             })
         }
         [owner, member] => {
+            if let Some(t) = p.theories.get(&owner.text)
+                && t.params.iter().any(|param| param.name.text == member.text)
+            {
+                return Some(Target::Node(Node::TheoryParam(
+                    t.name.clone(),
+                    member.text.clone(),
+                )));
+            }
             if let Some(t) = p.theories.get(&owner.text)
                 && t.defs.contains_key(&member.text)
             {
@@ -308,6 +319,17 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
             && p.theories.contains_key(parent)
         {
             g.add(&theory, Node::Theory(parent.clone()), *span);
+        }
+        for param in &t.params {
+            let from = Node::TheoryParam(tname.clone(), param.name.text.clone());
+            g.add(&theory, from.clone(), param.name.span);
+            if let Some((lo, hi)) = &param.bounds {
+                g.expr(p, &from, none, lo, &[]);
+                g.expr(p, &from, none, hi, &[]);
+            }
+        }
+        for constraint in &t.constraints {
+            g.expr(p, &theory, lex, &constraint.predicate, &[]);
         }
         for (dname, def) in &t.defs {
             let params: Vec<&str> = def.params.iter().map(|x| x.name.text.as_str()).collect();
@@ -843,6 +865,20 @@ fn model_steps<'p>(
             .into_iter()
             .filter(|step| !matches!(step.target, Target::Theory(_) | Target::Bridge(_))),
     );
+    let theory = match model_ref(p, cmp) {
+        Some(ModelRef::Theory(theory)) => Some(theory),
+        Some(ModelRef::Bridge(bridge)) => bridge_theory(p, bridge),
+        None => None,
+    };
+    if let Some(theory) = theory {
+        let lex = Lexical {
+            theory: Some(theory),
+            owner: None,
+        };
+        for constraint in &theory.constraints {
+            expr_steps(p, &constraint.predicate, lex, &[], true, out);
+        }
+    }
     let add_owners = |owners: Vec<Owner<'p>>, out: &mut Vec<_>| {
         out.extend(owners.into_iter().map(|owner| {
             step(match owner {
@@ -1195,6 +1231,13 @@ fn children<'p>(
             prop_steps(p, &cond.body, &params, &mut out);
         }
         Target::Theory(t) => {
+            let lex = Lexical {
+                theory: Some(t),
+                owner: None,
+            };
+            for constraint in &t.constraints {
+                expr_steps(p, &constraint.predicate, lex, &[], true, &mut out);
+            }
             for d in t.defs.keys() {
                 out.push(Step {
                     target: Target::Node(Node::TheoryDef(t.name.clone(), d.clone())),

@@ -36,14 +36,14 @@ pub(crate) type DefDimensions = BTreeMap<(String, String), Dim>;
 
 type RoleArm<'p> = (Option<&'p ResolvedTheory>, &'p Arm);
 type RoleArms<'p> = dyn Fn(&str) -> Option<RoleArm<'p>> + 'p;
-type RowCoordinate<'p> = Option<(&'p str, DimRatVec)>;
+type RowCoordinates<'p> = Vec<(&'p str, DimRatVec)>;
 
 pub(crate) fn check_bound_arm_dimensions<'p>(
     program: &'p ElaboratedProgram,
     compare: &'p ResolvedCompare,
     theory: Option<&'p ResolvedTheory>,
     resolve_arm: &RoleArms<'p>,
-    rows: impl IntoIterator<Item = (&'p str, RowCoordinate<'p>)>,
+    rows: impl IntoIterator<Item = (&'p str, RowCoordinates<'p>)>,
 ) -> Result<(), String> {
     let p = &program.resolved;
     let mut memo = DefDimensions::new();
@@ -66,8 +66,8 @@ pub(crate) fn check_bound_arm_dimensions<'p>(
         .collect();
     let mut checked = BTreeSet::new();
     let mut binding_dims = BTreeMap::new();
-    for (role, coordinate) in rows {
-        if !checked.insert((role, coordinate)) {
+    for (role, coordinates) in rows {
+        if !checked.insert((role, coordinates.clone())) {
             continue;
         }
         let Some((lexical, arm)) = resolve_arm(role) else {
@@ -78,10 +78,9 @@ pub(crate) fn check_bound_arm_dimensions<'p>(
             .iter()
             .map(|binder| {
                 let name = binder.text.as_str();
-                if let Some((coordinate, dim)) = coordinate
-                    && arm.coordinate_binds(name, coordinate)
-                {
-                    return Dim::from_vec(dim);
+                let lone = coordinates.len() == 1 && arm.binders.len() == 1;
+                if let Some((_, dim)) = coordinates.iter().find(|(key, _)| lone || *key == name) {
+                    return Dim::from_vec(*dim);
                 }
                 binding_dims
                     .entry(name)
@@ -1079,11 +1078,18 @@ fn carries_ontology(
             if theory.grants.iter().any(ontology) {
                 return true;
             }
-            let params: Vec<&str> = theory.params.iter().map(|p| p.name.text.as_str()).collect();
+            let locals: Vec<&str> = theory
+                .params
+                .iter()
+                .map(|p| p.name.text.as_str())
+                .chain(theory.defs.keys().map(String::as_str))
+                .collect();
+            for constraint in &theory.constraints {
+                reads(&constraint.predicate, &locals, &mut todo);
+            }
             for def in theory.defs.values() {
-                let mut locals = params.clone();
+                let mut locals = locals.clone();
                 locals.extend(def.params.iter().map(|p| p.name.text.as_str()));
-                locals.extend(theory.defs.keys().map(String::as_str));
                 for expr in def.expressions() {
                     reads(expr, &locals, &mut todo);
                 }
@@ -1948,12 +1954,126 @@ fn arm_argument_dimensions(arm: &Arm, args: &[Arg], dims: Vec<Dim>) -> Option<Ve
     slots.into_iter().collect()
 }
 
+type CoordinateArms<'p> = BTreeMap<String, (Option<&'p ResolvedTheory>, &'p Arm)>;
+
+struct CoordinateRow<'p> {
+    unit: Dim,
+    coordinates: &'p BTreeMap<&'p str, Dim>,
+    matched_column: Option<&'p str>,
+}
+
+pub(crate) fn coordinate_binding_dimensions<'p>(
+    program: &ElaboratedProgram,
+    at: &BTreeMap<&'p str, &BindingValue>,
+    theory: Option<&'p ResolvedTheory>,
+) -> BTreeMap<&'p str, Result<Dim, String>> {
+    let mut dimensions: BTreeMap<_, _> = theory
+        .into_iter()
+        .flat_map(|theory| &theory.params)
+        .map(|param| {
+            (
+                param.name.text.as_str(),
+                Ok(bind_value(&type_bind(&param.ty))),
+            )
+        })
+        .collect();
+    let mut memo = DefDimensions::new();
+    let mut typer = Typer::new(
+        &program.resolved,
+        &program.typed_tables,
+        &program.artifacts,
+        &program.observable_shapes,
+        &mut memo,
+    );
+    typer.known_dimensions = true;
+    for (&name, binding) in at {
+        let mut scope = Scope::default();
+        let dim = match binding {
+            BindingValue::Exact(expr) => typer.infer(expr, &mut scope),
+            BindingValue::Interval { lo, hi } => typer.range_dim(lo, hi, &mut scope, true),
+        };
+        let diagnostic = typer.diags.drain(..).next();
+        dimensions.insert(name, diagnostic.map_or(Ok(dim), |diag| Err(diag.message)));
+    }
+    dimensions
+}
+
+pub(crate) fn check_coordinate_arm(
+    program: &ElaboratedProgram,
+    role: &str,
+    dimensions: impl Iterator<Item = Dim>,
+    coordinates: &BTreeMap<&str, Dim>,
+    arms: &CoordinateArms<'_>,
+) -> Result<(), String> {
+    let mut memo = DefDimensions::new();
+    let mut typer = Typer::new(
+        &program.resolved,
+        &program.typed_tables,
+        &program.artifacts,
+        &program.observable_shapes,
+        &mut memo,
+    );
+    typer.coordinate_arms = Some(arms);
+    typer.coordinate_row = Some(CoordinateRow {
+        unit: program
+            .resolved
+            .roles
+            .get(role)
+            .map_or(Dim::Any, |r| r.dim()),
+        coordinates,
+        matched_column: None,
+    });
+    typer.known_dimensions = true;
+    typer.coordinate_arm(role, dimensions);
+    typer
+        .diags
+        .into_iter()
+        .next()
+        .map_or(Ok(()), |diag| Err(diag.message))
+}
+
+pub(crate) fn check_coordinate_stage(
+    program: &ElaboratedProgram,
+    observable: &ResolvedObservable,
+    stage: &Stage,
+    coordinates: &BTreeMap<&str, Dim>,
+) -> Result<(), String> {
+    let mut memo = DefDimensions::new();
+    let mut typer = Typer::new(
+        &program.resolved,
+        &program.typed_tables,
+        &program.artifacts,
+        &program.observable_shapes,
+        &mut memo,
+    );
+    let unit = typer.observable_dim(&observable.name);
+    typer.coordinate_row = Some(CoordinateRow {
+        unit: unit.clone(),
+        coordinates,
+        matched_column: None,
+    });
+    let bounded = bounded_names(&program.resolved, &observable.stages);
+    typer.check_observable_stage(observable, stage, &unit, &bounded);
+    if let Some(column) = typer.coordinate_row.and_then(|row| row.matched_column)
+        && let Some(diag) = typer.diags.into_iter().next()
+    {
+        return Err(format!(
+            "measurement stage uses coordinate `{column}`: {}",
+            diag.message
+        ));
+    }
+    Ok(())
+}
+
 struct Typer<'p, 'm> {
     subscript_lengths: BTreeMap<(Option<Span>, Span), usize>,
     require_scalar: bool,
     role_arms: Option<&'m RoleArms<'p>>,
     active_arms: BTreeSet<Span>,
     checked_arms: BTreeMap<Span, Vec<Option<Vec<Dim>>>>,
+    known_dimensions: bool,
+    coordinate_arms: Option<&'p CoordinateArms<'p>>,
+    coordinate_row: Option<CoordinateRow<'p>>,
     p: &'p ResolvedProgram,
     typed_tables: &'p BTreeMap<String, TypedTable>,
     artifacts: &'p BTreeMap<String, LoadedArtifact>,
@@ -1978,6 +2098,9 @@ impl<'p, 'm> Typer<'p, 'm> {
             role_arms: None,
             active_arms: BTreeSet::new(),
             checked_arms: BTreeMap::new(),
+            known_dimensions: false,
+            coordinate_arms: None,
+            coordinate_row: None,
             p,
             typed_tables,
             artifacts,
@@ -2199,6 +2322,8 @@ impl<'p, 'm> Typer<'p, 'm> {
                         want.text()
                     ),
                 ),
+                // An untyped table cell takes the unit its row supplies when evaluated.
+                Err(_) if self.untyped_table_cell(&def.body) => {}
                 Err(why) => self.dim_error(
                     def.body.span,
                     format!(
@@ -2209,6 +2334,19 @@ impl<'p, 'm> Typer<'p, 'm> {
                 _ => {}
             }
         }
+    }
+
+    fn untyped_table_cell(&self, expr: &Expr) -> bool {
+        let ExprKind::Index { base, column } = &expr.kind else {
+            return false;
+        };
+        let ExprKind::Name(path) = &base.kind else {
+            return false;
+        };
+        let name = path.dotted();
+        !self.typed_tables.contains_key(&name)
+            && matches!(self.artifacts.get(&name),
+                Some(LoadedArtifact::Table(table, _)) if table.columns.contains(&column.value))
     }
 
     fn def_dim(&mut self, theory: Option<&'p ResolvedTheory>, def: &'p Def) -> Dim {
@@ -2264,6 +2402,9 @@ impl<'p, 'm> Typer<'p, 'm> {
     fn lookup_value(&mut self, path: &Path, scope: &Scope<'p>) -> Dim {
         let p = self.p;
         match path.segments.as_slice() {
+            _ if path.role_ref().is_some() && self.coordinate_arms.is_some() => {
+                self.call(path, &[], &mut scope.clone())
+            }
             _ if let Some(role) = path.role_ref() => self.role_reference(role, None),
             [single] => {
                 let name = single.text.as_str();
@@ -2290,7 +2431,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                     return bind_value(&type_bind(&nuis.ty));
                 }
                 if let Some(convention) = p.conventions.get(name) {
-                    if self.require_scalar {
+                    if self.require_scalar || self.coordinate_row.is_some() {
                         let key = ("@convention".to_owned(), name.to_owned());
                         if let Some(known) = self.memo.get(&key) {
                             return known.clone();
@@ -2298,7 +2439,14 @@ impl<'p, 'm> Typer<'p, 'm> {
                         if self.active.len() >= 128 || !self.active.insert(key.clone()) {
                             return Dim::Any;
                         }
-                        let dim = self.infer(&convention.value, &mut Scope::default());
+                        let mut scope = Scope::default();
+                        let dim = if self.coordinate_row.is_some() {
+                            let declared = bind_value(&type_bind(&convention.ty));
+                            self.expect_dim(&convention.value, &declared, &mut scope, name);
+                            declared
+                        } else {
+                            self.infer(&convention.value, &mut scope)
+                        };
                         self.active.remove(&key);
                         self.memo.insert(key, dim.clone());
                         return dim;
@@ -2631,7 +2779,71 @@ impl<'p, 'm> Typer<'p, 'm> {
             .collect()
     }
 
+    fn coordinate_arm(&mut self, role: &str, dimensions: impl Iterator<Item = Dim>) {
+        let Some((theory, arm)) = self
+            .coordinate_arms
+            .and_then(|arms| arms.get(role))
+            .copied()
+        else {
+            return;
+        };
+        let key = ("@role".to_string(), role.to_string());
+        if self.active.len() >= 128 || !self.active.insert(key.clone()) {
+            self.dim_error(
+                arm.label.span,
+                format!("cannot type the coordinate inputs of `{role}`"),
+            );
+            return;
+        }
+        let mut scope = Scope::in_theory(theory);
+        for (binder, dim) in arm.binders.iter().zip(dimensions) {
+            scope.push(&binder.text, Bind::Val(dim));
+        }
+        let want = self.p.roles.get(role).map_or(Dim::Any, |r| r.dim());
+        self.expect_dim(
+            &arm.body,
+            &want,
+            &mut scope,
+            &format!("the axis-bound arm for `{role}`"),
+        );
+        self.active.remove(&key);
+    }
+
     fn call(&mut self, callee: &Path, args: &[Arg], scope: &mut Scope<'p>) -> Dim {
+        if let Some(role) = callee.role_ref()
+            && let Some((_, arm)) = self
+                .coordinate_arms
+                .and_then(|arms| arms.get(role))
+                .copied()
+            && !(args.is_empty() && !arm.binders.is_empty())
+        {
+            let mut unused: Vec<_> = arm.binders.iter().enumerate().collect();
+            let mut dims = vec![Dim::Any; unused.len()];
+            for arg in args {
+                let dim = self.infer(&arg.value, scope);
+                let at = match &arg.name {
+                    Some(name) => unused.iter().position(|(_, b)| b.text == name.text),
+                    None => (!unused.is_empty()).then_some(0),
+                };
+                let Some(at) = at else {
+                    self.call_error(
+                        arg.value.span,
+                        format!("unexpected coordinate argument to `{role}`"),
+                    );
+                    continue;
+                };
+                dims[unused.remove(at).0] = dim;
+            }
+            if unused.is_empty() {
+                self.coordinate_arm(role, dims.into_iter());
+            } else {
+                self.call_error(
+                    callee.span,
+                    format!("missing coordinate argument to `{role}`"),
+                );
+            }
+            return self.p.roles.get(role).map_or(Dim::Any, |r| r.dim());
+        }
         if let Some(role) = callee.role_ref() {
             let dims = self.infer_args(args, scope);
             return self.role_reference(role, Some((args, dims)));
@@ -3068,7 +3280,9 @@ impl<'p, 'm> Typer<'p, 'm> {
             }
             ExprKind::Index { base, column } => self.index_dim(base, column, scope),
         };
-        if self.require_scalar && matches!(dim, Dim::Any) && self.diags.is_empty() {
+        if matches!(dim, Dim::Any)
+            && (self.known_dimensions || (self.require_scalar && self.diags.is_empty()))
+        {
             self.dim_error(expr.span, "expected a known scalar dimension".into());
         }
         dim
@@ -3324,11 +3538,24 @@ impl<'p, 'm> Typer<'p, 'm> {
                     Some(Bind::Row(table)) => Some(table.clone()),
                     None if self.typed_tables.contains_key(&name) => Some(name),
                     None => {
-                        if let Some(LoadedArtifact::Table(table, _)) = self.artifacts.get(&name)
-                            && !table.columns.contains(&column.value)
-                        {
-                            self.missing_column(column, table.columns.iter().map(String::as_str));
-                            return Dim::Any;
+                        if let Some(LoadedArtifact::Table(table, _)) = self.artifacts.get(&name) {
+                            if !table.columns.contains(&column.value) {
+                                self.missing_column(
+                                    column,
+                                    table.columns.iter().map(String::as_str),
+                                );
+                                return Dim::Any;
+                            }
+                            if let Some(row) = &mut self.coordinate_row {
+                                // Match the evaluator's unit for untyped cells on the comparison row.
+                                if let Some((&name, dim)) =
+                                    row.coordinates.get_key_value(column.value.as_str())
+                                {
+                                    row.matched_column.get_or_insert(name);
+                                    return dim.clone();
+                                }
+                                return row.unit.clone();
+                            }
                         }
                         None
                     }
@@ -3634,99 +3861,104 @@ impl<'p, 'm> Typer<'p, 'm> {
             let od = self.observable_dim(&obs.name);
             let bounded = bounded_names(p, &obs.stages);
             for stage in &obs.stages {
-                let mut scope = Scope::default();
-                match &stage.node {
-                    Stage::Value(expr) => {
-                        let what = format!("the value of `{}`", obs.name);
-                        self.expect_dim(expr, &od, &mut scope, &what);
+                self.check_observable_stage(obs, &stage.node, &od, &bounded);
+            }
+        }
+    }
+
+    fn check_observable_stage(
+        &mut self,
+        obs: &ResolvedObservable,
+        stage: &Stage,
+        od: &Dim,
+        bounded: &BTreeSet<String>,
+    ) {
+        let mut scope = Scope::default();
+        match stage {
+            Stage::Value(expr) => {
+                let what = format!("the value of `{}`", obs.name);
+                self.expect_dim(expr, od, &mut scope, &what);
+            }
+            Stage::Transform { var, body } => {
+                scope.push(&var.text, Bind::Val(od.clone()));
+                let what = format!("the transform of `{}`", obs.name);
+                self.expect_dim(body, od, &mut scope, &what);
+            }
+            Stage::Shared { nuisance, along } => {
+                if let Some(systematic) = self.p.bounded.get(&nuisance.dotted()) {
+                    scope.push("delta", Bind::Val(od.clone()));
+                    self.infer(&systematic.bound, &mut scope);
+                    scope.pop();
+                    self.expect_dimensionless(along, &mut scope, "a `shared` response");
+                } else if let Some(nuis) = self.p.nuisances.get(&nuisance.dotted()) {
+                    let nd = bind_value(&type_bind(&nuis.ty));
+                    let before = self.diags.len();
+                    let along_dim = self.infer(along, &mut scope);
+                    let combined = match along_dim {
+                        Dim::Any => nd.clone(),
+                        _ => nd.mul_dim(&along_dim),
+                    };
+                    if self.diags.len() == before && !combined.compatible(od) {
+                        self.diags.push(error(
+                        Code::DimensionMismatch,
+                        along.span,
+                        format!(
+                            "shared nuisance `{}` ({}) along response ({}) has dimension {}, expected {}",
+                            nuis.name,
+                            dim_text(&nd),
+                            dim_text(&along_dim),
+                            dim_text(&combined),
+                            dim_text(od)
+                        ),
+                        "ensure the shared nuisance unit times its `along` sensitivity matches the observable's physical dimension",
+                    ));
                     }
-                    Stage::Transform { var, body } => {
-                        scope.push(&var.text, Bind::Val(od.clone()));
-                        let what = format!("the transform of `{}`", obs.name);
-                        self.expect_dim(body, &od, &mut scope, &what);
-                    }
-                    Stage::Shared { nuisance, along } => {
-                        if let Some(systematic) = p.bounded.get(&nuisance.dotted()) {
-                            scope.push("delta", Bind::Val(od.clone()));
-                            self.infer(&systematic.bound, &mut scope);
-                            scope.pop();
-                            self.expect_dimensionless(along, &mut scope, "a `shared` response");
-                        } else if let Some(nuis) = self.p.nuisances.get(&nuisance.dotted()) {
-                            let nd = bind_value(&type_bind(&nuis.ty));
-                            let before = self.diags.len();
-                            let along_dim = self.infer(along, &mut scope);
-                            let combined = match along_dim {
-                                Dim::Any => nd.clone(),
-                                _ => nd.mul_dim(&along_dim),
-                            };
-                            if self.diags.len() == before && !combined.compatible(&od) {
-                                self.diags.push(error(
-                                    Code::DimensionMismatch,
-                                    along.span,
-                                    format!(
-                                        "shared nuisance `{}` ({}) along response ({}) has dimension {}, expected {}",
-                                        nuis.name,
-                                        dim_text(&nd),
-                                        dim_text(&along_dim),
-                                        dim_text(&combined),
-                                        dim_text(&od)
-                                    ),
-                                    "ensure the shared nuisance unit times its `along` sensitivity matches the observable's physical dimension",
-                                ));
-                            }
-                        } else {
-                            self.expect_dimensionless(along, &mut scope, "a `shared` response");
-                        }
-                    }
-                    Stage::Bounded { bound, along, .. } => {
-                        scope.push("delta", Bind::Val(od.clone()));
-                        self.infer(bound, &mut scope);
-                        scope.pop();
-                        self.expect_dimensionless(along, &mut scope, "a `bounded` response");
-                    }
-                    Stage::Noise { model, .. } => {
-                        let mut mixes_bounded = false;
-                        visit_names(model, &mut |path| {
-                            mixes_bounded |= bounded.contains(&path.dotted());
-                        });
-                        if !mixes_bounded {
-                            self.noise_model(model, &od, &mut scope);
-                        }
-                    }
-                    Stage::Select {
-                        mode: SelectMode::ModelCoordinate,
-                        ..
-                    } => {
-                        if let Some((cell, _, role)) = stage.node.model_coordinate()
-                            && let Some(decl) = self.p.roles.get(&role.dotted())
-                        {
-                            self.expect_dim(
-                                cell,
-                                &decl.dim(),
-                                &mut scope,
-                                "a model coordinate column",
-                            );
-                        }
-                    }
-                    Stage::Select { mode, predicate } => {
-                        if *mode != SelectMode::MaskCovariate {
-                            scope.push("x", Bind::Val(od.clone()));
-                        }
-                        self.infer(predicate, &mut scope);
-                    }
-                    Stage::Conditioned {
-                        valid_when: Some(expr),
-                        ..
-                    } => {
-                        self.infer(expr, &mut scope);
-                    }
-                    Stage::Conditioned { .. }
-                    | Stage::DerivedFrom(_)
-                    | Stage::Assuming(_)
-                    | Stage::NoNoise(_)
-                    | Stage::SupersedesFor { .. } => {}
+                } else {
+                    self.expect_dimensionless(along, &mut scope, "a `shared` response");
                 }
             }
+            Stage::Bounded { bound, along, .. } => {
+                scope.push("delta", Bind::Val(od.clone()));
+                self.infer(bound, &mut scope);
+                scope.pop();
+                self.expect_dimensionless(along, &mut scope, "a `bounded` response");
+            }
+            Stage::Noise { model, .. } => {
+                let mut mixes_bounded = false;
+                visit_names(model, &mut |path| {
+                    mixes_bounded |= bounded.contains(&path.dotted());
+                });
+                if !mixes_bounded {
+                    self.noise_model(model, od, &mut scope);
+                }
+            }
+            Stage::Select {
+                mode: SelectMode::ModelCoordinate,
+                ..
+            } => {
+                if let Some((cell, _, role)) = stage.model_coordinate()
+                    && let Some(decl) = self.p.roles.get(&role.dotted())
+                {
+                    self.expect_dim(cell, &decl.dim(), &mut scope, "a model coordinate column");
+                }
+            }
+            Stage::Select { mode, predicate } => {
+                if *mode != SelectMode::MaskCovariate {
+                    scope.push("x", Bind::Val(od.clone()));
+                }
+                self.infer(predicate, &mut scope);
+            }
+            Stage::Conditioned {
+                valid_when: Some(expr),
+                ..
+            } => {
+                self.infer(expr, &mut scope);
+            }
+            Stage::Conditioned { .. }
+            | Stage::DerivedFrom(_)
+            | Stage::Assuming(_)
+            | Stage::NoNoise(_)
+            | Stage::SupersedesFor { .. } => {}
         }
     }
 
@@ -3821,6 +4053,21 @@ impl<'p, 'm> Typer<'p, 'm> {
     fn check_bridges(&mut self) {
         let p = self.p;
         for theory in p.theories.values() {
+            for constraint in &theory.constraints {
+                let predicate = &constraint.predicate;
+                if !is_predicate(predicate) {
+                    self.diags.push(error(
+                        Code::DimensionMismatch,
+                        predicate.span,
+                        "a theory's `where` clause requires a boolean predicate",
+                        "write a comparison such as `w0 + wa < 0`",
+                    ));
+                    continue;
+                }
+                self.known_dimensions = true;
+                self.infer(predicate, &mut Scope::in_theory(Some(theory)));
+                self.known_dimensions = false;
+            }
             for param in &theory.params {
                 if theory.variant
                     && theory.origins.get(&param.name.text) == Some(&theory.name)
@@ -5339,7 +5586,12 @@ fn canonical_items(
                 }))
                 .chain((!t.includes.is_empty()).then(|| c_paths("includes", &t.includes)))
                 .chain((!t.without.is_empty()).then(|| c_paths("without", &t.without)))
-                .chain(t.defs.values().map(c_def)),
+                .chain(t.defs.values().map(c_def))
+                .chain(
+                    t.constraints
+                        .iter()
+                        .map(|constraint| sexpr("where", [dump_expr(&constraint.predicate)])),
+                ),
             ),
         );
     }

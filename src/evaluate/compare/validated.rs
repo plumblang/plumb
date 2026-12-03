@@ -1392,7 +1392,7 @@ measurement open_box: Vector[ax, m] {
   noise gaussian(sigma = 1 m)
   bounded rate: abs(delta) < 1 m along 1
 }
-theory fixed { predict probe = 1 m }
+theory fixed { predict probe(z) = 1 m }
 compare limited: closed ~ fixed accept chi2 <= 0 by bounded_gaussian
 compare universal: closed ~ fixed accept chi2 <= 260 by bounded_gaussian
 compare conflict: closed ~ fixed accept chi2 < 0 by bounded_gaussian

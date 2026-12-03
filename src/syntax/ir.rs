@@ -273,7 +273,7 @@ impl DimRatVec {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Dim {
     Known {
         base: DimRatVec,
@@ -1038,6 +1038,8 @@ pub struct ResolvedTheory {
     /// Grants declared on this theory, before inclusion and inheritance.
     pub(crate) declared_grants: Vec<Path>,
     pub defs: BTreeMap<String, Def>,
+    /// Effective domain predicates, with inherited predicates first.
+    pub constraints: Vec<TheoryConstraint>,
     /// The theory that declares each effective parameter and def.
     pub origins: BTreeMap<String, String>,
     pub(crate) member_mixins: BTreeMap<String, MixinMemberOrigin>,
@@ -1063,6 +1065,13 @@ pub(crate) struct OverriddenMixinMember {
 pub(crate) struct OverriddenMixinParam {
     pub key: String,
     pub param: Param,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TheoryConstraint {
+    pub predicate: Expr,
+    pub origin: String,
+    pub ordinal: usize,
 }
 
 /// After resolution every target, and every arm label, is the canonical key of a declared role.

@@ -157,7 +157,7 @@ when there are none.
 ```
 Two fields connect a row to the model side:
 - `"role"` names a **visible `role`** (see below). Role names are case-sensitive. Plumb checks the full declared name first, such as `"demo.flux"`. If a bare name such as `"flux"` has no full match, it may match the last segment of exactly one visible role. Use the qualified name when several roles share that segment. An unknown or ambiguous name gives `P0302`. A role whose dimension differs from the observable's unit gives `P0301`.
-- `"coordinate"` (`"z=0.1"`) supplies the row's coordinate: the name before `=` (`z`) is the variable a prediction arm binds (`demo.flux(z) = ...`).
+- `"coordinate"` supplies the row's coordinates. Use `"z=0.1"` for one coordinate or `"x=1 m, y=2 s"` for two. Each value can carry its own unit, independently of the row's observable unit. An untyped table cell whose column matches a coordinate key inherits that coordinate's unit. A matching arm can use both values, as in `demo.speed(x, y) = x / y`.
 
 **2. `Table` (`plumb.table/v1`):**
 ```json
@@ -477,6 +477,18 @@ theory flat_lcdm {
 - `assume <assumption>, ...` lists the premises the theory itself vouches for.
 - `def` members are functions and constants of the theory.
 
+Use `where` to restrict the domain jointly across parameters. This CPL prior requires their sum to stay below zero.
+
+```plumb
+theory cpl_prior {
+  w0 in [-3, 1]
+  wa in [-3, 2]
+  where w0 + wa < 0
+}
+```
+
+All `where` clauses must hold. Predicates can read theory parameters and definitions, use chained comparisons, and combine comparisons with `and`, `or`, and `not`. Compared quantities must have compatible units. In `consistency_graph`, the clauses restrict the parameter boxes. Plumb certifies each reported witness against all clauses and reports `blocked domain_violation` for a parameter value fixed with `at` (or `--fix`) outside the domain or a domain it can prove empty. Lean goals, proofs, and refutations use the clauses as hypotheses.
+
 A theory may **extend** another:
 
 ```plumb
@@ -487,7 +499,7 @@ theory early_shift extends flat_lcdm {
 }
 ```
 
-The child inherits the parent's parameters, definitions, assumptions, and predictions. A replacement keeps the inherited member's argument count and dimension (`P0301`). A definition can replace a parameter or vice versa.
+The child inherits the parent's parameters, definitions, assumptions, predictions, and `where` clauses. New clauses further restrict the domain. A replacement keeps the inherited member's argument count and dimension (`P0301`). A definition can replace a parameter or vice versa.
 
 - An inherited prediction is evaluated **in the child**: it reads the child's members, including the ones the child replaced.
 - If the child replaces a member that a prediction reads, the child must supply any required premises that came from that prediction's `assuming` clause. Narrowing a parameter box with the same type preserves those premises.
@@ -566,7 +578,7 @@ theory background extends flat_lcdm {
 
 - Every target is a declared role, every arm is labelled with one target (by its full path or its last segment), and every target has exactly one arm (`P0302`, `P0121`).
 - An arm's body has the dimension of its role (`P0301`).
-- A binder takes the row's coordinate of the same name (a lone binder takes the row's only coordinate); any other binder takes the `at` binding of that name.
+- An arm with no binders ignores the row's coordinates. A lone binder takes a row's single coordinate by position. If the arm has more binders, a single coordinate binds by name and the remaining binders take matching `at` bindings. When a row has several coordinates, their keys must match the arm's binder names exactly. Duplicate coordinate keys and dimensional mismatches block the comparison. In a row without coordinates, binders can take matching `at` bindings.
 - An arm may read a sibling role by its last segment or full path, as a value or applied to binders (`d_m_over_r_d(z)`). A binder or theory parameter of the same name takes precedence; write the full path to read the role.
 - A prediction's `assuming` clause satisfies `conditioned on ... requires` and enters the ledger only when that prediction is evaluated.
 

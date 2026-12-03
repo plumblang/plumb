@@ -470,6 +470,14 @@ impl<'a> Parser<'a> {
             let name = self.ident()?;
             let mut predictions = Vec::new();
             let members = self.theory_body(&name, &mut predictions, false)?;
+            if let Some(clause) = members.iter().find(|m| matches!(m.node, Member::Where(_))) {
+                return Err(Box::new(Diagnostic::syntax_error(
+                    Code::UnexpectedToken,
+                    clause.span,
+                    "a `where` domain belongs in a theory, not a mixin",
+                    "write the `where` clause in each theory that includes this mixin",
+                )));
+            }
             return Ok(ItemKind::Mixin {
                 name,
                 members,
@@ -1193,6 +1201,16 @@ impl<'a> Parser<'a> {
             {
                 self.advance();
                 Member::Include(self.path()?)
+            } else if !variant
+                && !self.next().newline_before
+                && !matches!(
+                    self.next().kind,
+                    TokenKind::Kw(Kw::In) | TokenKind::Colon | TokenKind::RBrace
+                )
+                && self.file.slice(self.next().span) != "from"
+                && self.eat_word("where").is_some()
+            {
+                Member::Where(Box::new(self.expr()?))
             } else if !variant || self.eat_word("free").is_some() {
                 Member::Param(self.theory_param(variant)?)
             } else {

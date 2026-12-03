@@ -7,7 +7,9 @@ use crate::evaluate::num::{
     Q, pc_pi_metres, q_canonical, q_from_decimal, q_int, q_pow_i32, unit_scale, unit_symbol_scale,
 };
 use crate::syntax::ast::*;
-use crate::syntax::ir::{Dim, DimRatVec, ElaboratedProgram, Frac, ResolvedClaim, role_type_dim};
+use crate::syntax::ir::{
+    Dim, DimRatVec, ElaboratedProgram, Frac, ResolvedClaim, ResolvedTheory, role_type_dim,
+};
 use num_bigint::BigUint;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 use serde::Serialize;
@@ -18,6 +20,7 @@ use std::rc::Rc;
 pub(crate) struct VerifiedLeanProof {
     pub theorem: String,
     pub refuted: bool,
+    pub domain_witnessed: bool,
     pub metadata: BTreeMap<String, String>,
 }
 
@@ -63,8 +66,12 @@ pub(crate) fn evaluate_lean_claim(
         obligation_id: claim.name.clone(),
         observed: Vec::new(),
         execution: ExecutionState::Completed,
-        premise_admissibility: PremiseAdmissibility::Witnessed {
-            witness: proof.theorem.clone(),
+        premise_admissibility: if proof.domain_witnessed || proof.refuted {
+            PremiseAdmissibility::Witnessed {
+                witness: proof.theorem.clone(),
+            }
+        } else {
+            PremiseAdmissibility::Unchecked
         },
         disposition: Disposition::Evaluated { outcome },
         assumptions,
@@ -143,6 +150,8 @@ impl LeanCarrier {
 
 #[derive(Debug, Serialize)]
 pub struct LeanGoal {
+    #[serde(skip)]
+    pub(crate) domain_theories: Vec<String>,
     pub claim: String,
     pub proposition: String,
     pub carrier: LeanCarrier,
@@ -218,6 +227,8 @@ pub(crate) enum LoweringError {
     GuardViolated(String),
     #[error("domain guard could not be certified for `{0}`")]
     GuardUncertified(String),
+    #[error("{0}")]
+    UnsupportedWhere(String),
 }
 
 impl From<String> for LoweringError {
@@ -243,22 +254,22 @@ pub(crate) fn lower_checked(
     let Goal::Prop(prop) = &claim.goal else {
         return Err("Lean requires a proposition".into());
     };
-    let mut emitter = Emitter::new(program, LeanCarrier::Rat);
-    let mut proposition = emitter.claim(prop, &claim.judges)?;
-    if !emitter.imports.is_empty() {
-        emitter = Emitter::new(program, LeanCarrier::Real);
-        proposition = emitter.claim(prop, &claim.judges)?;
-    } else if emitter.has_binders {
-        emitter = Emitter::new(program, LeanCarrier::OrderedField);
-        proposition = emitter.claim(prop, &claim.judges)?;
-    }
-    let carrier = emitter.carrier;
-    if claim
+    let refutation = claim
         .method
         .arg
         .as_ref()
-        .is_some_and(MethodArg::is_refutation)
-    {
+        .is_some_and(MethodArg::is_refutation);
+    let mut emitter = Emitter::new(program, LeanCarrier::Rat);
+    let mut proposition = emitter.claim(prop, &claim.judges, refutation)?;
+    if !emitter.imports.is_empty() {
+        emitter = Emitter::new(program, LeanCarrier::Real);
+        proposition = emitter.claim(prop, &claim.judges, refutation)?;
+    } else if emitter.has_binders {
+        emitter = Emitter::new(program, LeanCarrier::OrderedField);
+        proposition = emitter.claim(prop, &claim.judges, refutation)?;
+    }
+    let carrier = emitter.carrier;
+    if refutation {
         proposition = if is_parenthesized(&proposition) {
             format!("¬ {proposition}")
         } else {
@@ -273,6 +284,11 @@ pub(crate) fn lower_checked(
         LeanCarrier::Real => emitter.imports.into_iter().map(str::to_owned).collect(),
     };
     let mut digest = Sha256::new();
+    let domain_theories = emitter
+        .domain_theories
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     for key in emitter.dependencies {
         let declaration = program
             .canonical_items
@@ -290,6 +306,7 @@ pub(crate) fn lower_checked(
         ))
     );
     Ok(LeanGoal {
+        domain_theories,
         claim: claim.name.clone(),
         proposition,
         carrier,
@@ -437,6 +454,8 @@ struct Parameter<'a> {
 }
 
 struct ParameterDomain {
+    key: String,
+    dependencies: BTreeSet<String>,
     var: Rc<str>,
     guards: Vec<String>,
     conditions: Conditions,
@@ -448,10 +467,14 @@ struct Emitter<'a> {
     imports: BTreeSet<&'static str>,
     dependencies: BTreeSet<String>,
     parameters: BTreeMap<String, Parameter<'a>>,
+    where_definedness: usize,
+    domain_scope: Option<&'a ResolvedTheory>,
+    domain_theories: BTreeSet<&'a str>,
+    pending_theories: BTreeSet<&'a str>,
     binders: BTreeSet<String>,
     nodes: usize,
     bytes: usize,
-    bound_dependencies: Option<BTreeSet<String>>,
+    parameter_reads: Option<BTreeSet<String>>,
     has_binders: bool,
 }
 
@@ -463,10 +486,14 @@ impl<'a> Emitter<'a> {
             imports: BTreeSet::new(),
             dependencies: BTreeSet::new(),
             parameters: BTreeMap::new(),
+            where_definedness: 0,
+            domain_scope: None,
+            domain_theories: BTreeSet::new(),
+            pending_theories: BTreeSet::new(),
             binders: BTreeSet::new(),
             nodes: LOWERING_NODES,
             bytes: LOWERING_BYTES,
-            bound_dependencies: None,
+            parameter_reads: None,
             has_binders: false,
         }
     }
@@ -493,6 +520,7 @@ impl<'a> Emitter<'a> {
         &mut self,
         prop: &Prop,
         judges: &[crate::syntax::span::Spanned<Judge>],
+        refutation: bool,
     ) -> Result<String, LoweringError> {
         for judge in judges {
             match &judge.node {
@@ -508,23 +536,143 @@ impl<'a> Emitter<'a> {
         }
         let env = Env::default();
         let prop = self.proposition(prop, &env, LOWERING_DEPTH)?;
-        let mut text = with_conditions(prop.text, prop.conditions);
+        let body = with_conditions(prop.text, prop.conditions);
+        let mut predicates = Vec::new();
         let mut domains = Vec::new();
         let mut seen = BTreeSet::new();
         let mut active = BTreeSet::new();
-        for key in self.parameters.keys().cloned().collect::<Vec<_>>() {
-            self.parameter_domain(&key, &mut seen, &mut active, &mut domains, LOWERING_DEPTH)?;
+        loop {
+            while let Some(name) = self.pending_theories.pop_first() {
+                let theory = &self.program.resolved.theories[name];
+                let env = Env {
+                    theory: Some(name.to_owned()),
+                    active_theories: vec![name.to_owned()],
+                    ..Env::default()
+                };
+                for constraint in &theory.constraints {
+                    self.domain_scope = Some(theory);
+                    self.parameter_reads = Some(BTreeSet::new());
+                    let predicate = self.predicate(&constraint.predicate, &env, LOWERING_DEPTH);
+                    self.domain_scope = None;
+                    let predicate = predicate.map_err(|err| match err {
+                        LoweringError::Unsupported(err) => LoweringError::UnsupportedWhere(
+                            format!("cannot lower `where` clause of theory `{name}`: {err}"),
+                        ),
+                        guard => guard,
+                    })?;
+                    predicates.push((
+                        name,
+                        self.parameter_reads.take().unwrap(),
+                        with_conditions(predicate.text, predicate.conditions),
+                    ));
+                }
+            }
+            for key in self
+                .parameters
+                .keys()
+                .filter(|key| !seen.contains(*key))
+                .cloned()
+                .collect::<Vec<_>>()
+            {
+                self.parameter_domain(&key, &mut seen, &mut active, &mut domains, LOWERING_DEPTH)?;
+            }
+            // A bound can bring another theory and its domain into scope.
+            if self.pending_theories.is_empty() {
+                break;
+            }
         }
-        for ParameterDomain {
-            var,
-            guards,
-            conditions,
-        } in domains.into_iter().rev()
-        {
-            text = self.quantified_text(true, &var, guards, text, &conditions)?;
-            text = with_conditions(text, conditions);
+        // A bound is checked only after every premise chained to its dependencies, except premises
+        // that read the bounded parameter or a parameter bounded through it.
+        let bounds = domains
+            .iter()
+            .map(|domain| (domain.key.clone(), domain.dependencies.clone()))
+            .collect::<BTreeMap<_, _>>();
+        for domain in &mut domains {
+            let owner = domain.key.rsplit_once('.').unwrap().0;
+            let mut later = BTreeSet::from([domain.key.clone()]);
+            while let Some(next) = bounds
+                .iter()
+                .find(|(key, reads)| !later.contains(*key) && !reads.is_disjoint(&later))
+                .map(|(key, _)| key.clone())
+            {
+                later.insert(next);
+            }
+            loop {
+                let before = domain.dependencies.len();
+                let required = predicates
+                    .iter()
+                    .filter(|(dependency, reads, _)| {
+                        reads.is_disjoint(&later)
+                            && (!reads.is_disjoint(&domain.dependencies)
+                                || (*dependency != owner
+                                    && domain.dependencies.iter().any(|key| {
+                                        key.rsplit_once('.')
+                                            .is_some_and(|(name, _)| name == *dependency)
+                                    })))
+                    })
+                    .flat_map(|(_, reads, _)| reads.iter().cloned())
+                    .collect::<Vec<_>>();
+                domain.dependencies.extend(required);
+                if domain.dependencies.len() == before {
+                    break;
+                }
+            }
+        }
+
+        let mut in_scope = BTreeSet::new();
+        let mut ordered = Vec::new();
+        let mut guards = Vec::new();
+        loop {
+            predicates.retain(|(_, reads, text)| {
+                if reads.is_subset(&in_scope) {
+                    guards.push(text.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+            if domains.is_empty() {
+                break;
+            }
+            let Some(next) = domains
+                .iter()
+                .position(|domain| domain.dependencies.is_subset(&in_scope))
+            else {
+                return Err(LoweringError::UnsupportedWhere(
+                    "cyclic ordering between theory bounds and `where` premises".into(),
+                ));
+            };
+            let domain = domains.remove(next);
+            in_scope.insert(domain.key.clone());
+            ordered.push((std::mem::take(&mut guards), domain));
+        }
+
+        if refutation {
+            // A counterexample needs a complete, admissible assignment. Negating a bound's
+            // well-formedness on a partial assignment would not witness a false claim.
+            for (_, domain) in &mut ordered {
+                guards.extend(std::mem::take(&mut domain.conditions));
+            }
+        }
+        guards.push(body);
+        let mut text = guards.join(" → ");
+        for (mut premises, domain) in ordered.into_iter().rev() {
+            text =
+                self.quantified_text(true, &domain.var, domain.guards, text, &domain.conditions)?;
+            premises.push(with_conditions(text, domain.conditions));
+            text = premises.join(" → ");
         }
         Ok(text)
+    }
+
+    fn reference_theory(&mut self, theory: &'a ResolvedTheory) {
+        self.dependencies.insert(format!("theory:{}", theory.name));
+        if self.domain_scope.is_none()
+            && !theory.constraints.is_empty()
+            && self.domain_theories.insert(&theory.name)
+        {
+            self.pending_theories.insert(&theory.name);
+        }
     }
 
     fn parameter_domain(
@@ -545,6 +693,8 @@ impl<'a> Emitter<'a> {
         let parameter = &self.parameters[key];
         let var = Rc::clone(&parameter.term.text);
         let mut domain = ParameterDomain {
+            key: key.to_owned(),
+            dependencies: BTreeSet::new(),
             var,
             guards: Vec::new(),
             conditions: Conditions::new(),
@@ -555,7 +705,7 @@ impl<'a> Emitter<'a> {
                 active_theories: vec![parameter.theory.clone()],
                 ..Env::default()
             };
-            self.bound_dependencies = Some(BTreeSet::new());
+            self.parameter_reads = Some(BTreeSet::new());
             let lo = self.term(lo, &env, LOWERING_DEPTH)?.declared_dim(&dim)?;
             let hi = self.term(hi, &env, LOWERING_DEPTH)?.declared_dim(&dim)?;
             let interval = IntervalDomain {
@@ -566,8 +716,9 @@ impl<'a> Emitter<'a> {
             };
             (domain.guards, domain.conditions) =
                 interval.guards(self, &domain.var, "theory parameter interval is empty")?;
-            for dep in self.bound_dependencies.take().unwrap() {
-                self.parameter_domain(&dep, seen, active, domains, depth)?;
+            domain.dependencies = self.parameter_reads.take().unwrap();
+            for dep in &domain.dependencies {
+                self.parameter_domain(dep, seen, active, domains, depth)?;
             }
         }
         active.remove(key);
@@ -796,8 +947,14 @@ impl<'a> Emitter<'a> {
                                 CmpOp::Ge => a >= b,
                             }
                         });
-                    tests.push(self.compare(*op, &left.text, &right.text));
-                    conditions.append(&mut right.conditions);
+                    let test = self.compare(*op, &left.text, &right.text);
+                    if self.domain_scope.is_some() && !tests.is_empty() {
+                        self.where_definedness += usize::from(!right.conditions.is_empty());
+                        tests.push(with_conditions(test, std::mem::take(&mut right.conditions)));
+                    } else {
+                        tests.push(test);
+                        conditions.append(&mut right.conditions);
+                    }
                     left = right;
                 }
                 let text = if tests.len() == 1 {
@@ -815,7 +972,16 @@ impl<'a> Emitter<'a> {
                 op: UnOp::Not,
                 operand,
             } => {
+                let before = self.where_definedness;
                 let p = self.predicate(operand, env, depth)?;
+                if self.domain_scope.is_some()
+                    && (!p.conditions.is_empty() || before != self.where_definedness)
+                {
+                    return Err(
+                        "cannot negate a `where` predicate that requires definedness conditions"
+                            .into(),
+                    );
+                }
                 Predicate {
                     text: format!("(¬{})", p.text),
                     exact: p.exact.map(|v| !v),
@@ -831,9 +997,19 @@ impl<'a> Emitter<'a> {
                 let right = self.predicate(rhs, env, depth)?;
                 let and = *op == BinOp::And;
                 let symbol = if and { "∧" } else { "∨" };
-                left.conditions.extend(right.conditions);
+                let (left_text, right_text) = if self.domain_scope.is_some() {
+                    self.where_definedness +=
+                        usize::from(!left.conditions.is_empty() || !right.conditions.is_empty());
+                    (
+                        with_conditions(left.text, std::mem::take(&mut left.conditions)),
+                        with_conditions(right.text, right.conditions),
+                    )
+                } else {
+                    left.conditions.extend(right.conditions);
+                    (left.text, right.text)
+                };
                 Predicate {
-                    text: format!("({} {symbol} {})", left.text, right.text),
+                    text: format!("({left_text} {symbol} {right_text})"),
                     exact: left
                         .exact
                         .zip(right.exact)
@@ -1266,11 +1442,15 @@ impl<'a> Emitter<'a> {
         env: &Env,
         depth: u32,
     ) -> Result<Term, LoweringError> {
+        let before = self.where_definedness;
         let Predicate {
             text: guard,
             exact: test,
             mut conditions,
         } = self.predicate(guard, env, depth)?;
+        if self.where_definedness != before {
+            return Err("cannot lower a conditional with branch-dependent guard definedness in a `where` clause".into());
+        }
         if let Some(test) = test.filter(|_| conditions.is_empty()) {
             return self.term(if test { yes } else { no }, env, depth);
         }
@@ -1365,31 +1545,62 @@ impl<'a> Emitter<'a> {
             ),
             |(a, b)| (Some(a), b),
         );
-        let theory = owner.and_then(|n| p.theories.get(n));
-        if let Some(owner) = theory
-            && p.reads_parameter(owner, member, args.is_some())
-        {
-            let theory = env
-                .active_theories
+        let lexical = owner.and_then(|n| p.theories.get(n));
+        // A member of an active instance's own chain stays on the most recently entered one, so
+        // re-entering a descendant takes precedence over intervening sibling calls. One of the
+        // active domain's chain reads that domain, and any other theory's member reads its own
+        // instance.
+        let instance = lexical.map(|named| {
+            env.active_theories
                 .iter()
                 .rev()
                 .filter_map(|name| p.theories.get(name))
-                .find(|active| p.theory_chain_contains(active, owner))
-                .unwrap_or(owner);
-            let param = theory
-                .params
-                .iter()
-                .find(|param| param.name.text == member)
-                .ok_or("the active theory does not bind the referenced parameter")?;
+                .chain(self.domain_scope)
+                .find(|scope| p.theory_chain_contains(scope, named))
+                .unwrap_or(named)
+        });
+        let mut theory = lexical;
+        if let (Some(scope), Some(named)) = (instance, lexical)
+            && let Some(param) = named.params.iter().find(|param| param.name.text == member)
+            && p.reads_parameter(named, member, args.is_some())
+        {
+            // A domain predicate reads only its own theory's parameters, or the definitions that
+            // replace them; another theory's member stays unbound even when it inherits the name.
+            self.dependencies.insert(format!("theory:{}", named.name));
+            let unbound = || {
+                format!(
+                    "cannot bind `{}` to a parameter of `{}`",
+                    path.dotted(),
+                    self.domain_scope.unwrap_or(scope).name
+                )
+            };
+            if self
+                .domain_scope
+                .is_some_and(|domain| domain.name != scope.name)
+            {
+                return Err(unbound().into());
+            }
+            match scope.params.iter().find(|p| p.name.text == member) {
+                Some(bound) if role_type_dim(&bound.ty) != role_type_dim(&param.ty) => {
+                    return Err(unbound().into());
+                }
+                None if !scope.defs.contains_key(member) => return Err(unbound().into()),
+                _ => theory = Some(scope),
+            }
+        }
+        if let Some(theory) = theory
+            && let Some(param) = theory.params.iter().find(|param| param.name.text == member)
+            && p.reads_parameter(theory, member, args.is_some())
+        {
             if args.is_some_and(|args| !args.is_empty()) {
                 return Err("a Lean theory parameter takes no arguments".into());
             }
+            self.reference_theory(theory);
             self.has_binders = true;
             let key = format!("{}.{member}", theory.name);
-            if let Some(deps) = &mut self.bound_dependencies {
+            if let Some(deps) = &mut self.parameter_reads {
                 deps.insert(key.clone());
             }
-            self.dependencies.insert(format!("theory:{}", theory.name));
             if let Some(parameter) = self.parameters.get(&key) {
                 return Ok(parameter.term.clone());
             }
@@ -1420,16 +1631,10 @@ impl<'a> Emitter<'a> {
             && let Some(def) = theory.defs.get(member)
         {
             self.dependencies.insert(format!("theory:{}", theory.name));
+            // An ancestor helper runs in its nearest active descendant.
+            let active = instance.unwrap_or(theory);
+            self.reference_theory(active);
             local.theory = Some(theory.name.clone());
-            // An ancestor helper runs in its nearest active descendant. Re-entering
-            // that descendant takes precedence over any intervening sibling calls.
-            let active = env
-                .active_theories
-                .iter()
-                .rev()
-                .filter_map(|name| p.theories.get(name))
-                .find(|active| p.theory_chain_contains(active, theory))
-                .unwrap_or(theory);
             local.active_theories.push(active.name.clone());
             def
         } else if let Some(def) = p.defs.get(&name) {
@@ -1940,7 +2145,7 @@ mod tests {
     fn goal(declarations: &str, prop: &str) -> Result<LeanGoal, String> {
         let source = format!("{declarations}\nclaim demo : {prop} by lean \"proof.lean\"\n");
         let program = program(&source);
-        lower(&program, &program.resolved.claims["demo"])
+        lower(&program, &program.resolved.claims["demo"]).map_err(|err| err.to_string())
     }
 
     #[test]
@@ -2169,6 +2374,81 @@ mod tests {
     }
 
     #[test]
+    fn theory_predicates_restrict_lean_proofs_and_refutations() {
+        let theory = "theory T {\n  p : 1 in [0, 1]\n  where p == 0\n}";
+        let prop = "T.p == 0";
+        let proof = goal(theory, prop).unwrap();
+        let body = proof
+            .proposition
+            .strip_prefix(ORDERED_FIELD)
+            .unwrap()
+            .trim();
+        assert!(
+            body.ends_with("(«p_T_p» = PlumbZero) → («p_T_p» = PlumbZero))"),
+            "{body}"
+        );
+        let program = program(&format!(
+            "{theory}\nclaim demo : {prop} by lean refute \"counter.lean\""
+        ));
+        let refutation = lower(&program, &program.resolved.claims["demo"]).unwrap();
+        assert_eq!(
+            refutation.proposition,
+            ordered_field_body(&format!("¬ {body}"))
+        );
+    }
+
+    #[test]
+    fn inherited_theory_predicates_can_introduce_parameters_and_must_lower() {
+        let theory = r#"
+theory Base {
+  p in [0, 1]
+  q in [0, 1]
+  where p == q
+}
+theory T extends Base {
+  where q == 0
+}
+"#;
+        let proof = goal(theory, "T.p == 0").unwrap();
+        let expected = "(«p_T_p» = «p_T_q») → («p_T_q» = PlumbZero) → («p_T_p» = PlumbZero))";
+        assert!(
+            proof.proposition.ends_with(expected),
+            "{}",
+            proof.proposition
+        );
+        let unsupported = theory.replace("p == q", "p == integral(x in range(0, 1), x) * q");
+        let err = goal(&unsupported, "T.p == 0").unwrap_err();
+        assert!(err.contains("cannot lower `where` clause"), "{err}");
+    }
+
+    #[test]
+    fn qualified_definitions_in_where_use_the_active_theorys_coordinates() {
+        let theory = r#"
+theory Base {
+  p in [0, 2]
+  cap in [0, 1]
+  def upper = cap
+  where p <= Base.upper
+}
+theory T extends Base {
+  cap in [0, 2]
+}
+"#;
+        let proof = goal(theory, "T.p <= T.cap").unwrap();
+        assert!(
+            !proof.proposition.contains("p_Base_cap"),
+            "{}",
+            proof.proposition
+        );
+        let guard = "(PlumbLe «p_T_p» «p_T_cap»)";
+        assert!(
+            proof.proposition.ends_with(&format!("{guard} → {guard})")),
+            "{}",
+            proof.proposition
+        );
+    }
+
+    #[test]
     fn rational_derivatives_expand_definitions_and_let_bindings() {
         let lowered = goal("", "forall x in [-1, 1], deriv(x, x^3 + 2*x) == 3*x^2 + 2").unwrap();
         assert_eq!(lowered.imports, ["Std"]);
@@ -2336,7 +2616,7 @@ mod tests {
         ] {
             let program = program(source);
             let result = lower(&program, &program.resolved.claims["demo"]);
-            assert!(result.is_err_and(|error| error.contains("limit or invariance")));
+            assert!(result.is_err_and(|error| error.to_string().contains("limit or invariance")));
         }
         let family = goal(
             "table samples (v)\n  | a => 1",
@@ -2370,7 +2650,7 @@ mod tests {
         emitter.nodes = 1;
         assert!(
             emitter
-                .claim(prop, &[])
+                .claim(prop, &[], false)
                 .unwrap_err()
                 .to_string()
                 .contains("lowering budget")

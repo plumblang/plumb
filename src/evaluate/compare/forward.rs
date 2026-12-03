@@ -1,8 +1,7 @@
 use super::*;
 use crate::evaluate::roles::{ConditioningPremises, incomplete_plan_premises, missing_role_grants};
-use crate::syntax::ast::BindingValue;
-use crate::syntax::elab::check_bound_arm_dimensions;
 use crate::syntax::ir::ResolvedReduction;
+use crate::syntax::{ast::BindingValue, elab, elab::check_bound_arm_dimensions, ir::Dim};
 
 pub(crate) fn carried_ontology<'a>(
     p: &'a ResolvedProgram,
@@ -249,10 +248,8 @@ pub(super) fn parse_unit_text(text: &str) -> Option<UnitScale> {
     })
 }
 
-pub(super) fn parse_coordinate(text: &str) -> Option<Coord> {
-    let (name, rest) = text.split_once('=')?;
-    let rest = rest.trim();
-    let bytes = rest.as_bytes();
+fn decimal_prefix(text: &str) -> usize {
+    let bytes = text.as_bytes();
     let mut end = 0;
     while end < bytes.len() {
         let c = bytes[end];
@@ -268,29 +265,75 @@ pub(super) fn parse_coordinate(text: &str) -> Option<Coord> {
             break;
         }
     }
-    let value = q_from_str(&rest[..end])?;
-    let (unit_scale, dim) = crate::domain::units::fold_unit_text(
-        &rest[end..],
-        (UnitScale::one(), DimRatVec::ZERO),
-        |(scale, dim), sym, exp| {
-            let factor = DimRatVec::from_unit_symbol(sym)?
-                .checked_scale(crate::syntax::ir::Frac::from_int(exp))?;
-            Some((
-                scale.mul(&unit_symbol_scale(sym)?.pow(exp)?)?,
-                dim.checked_add(factor)?,
-            ))
-        },
-    )?;
-    Some(Coord {
-        name: name.trim().to_string(),
-        dim,
-        value_si: Real::Exact(value).scale_unit(&unit_scale),
-        unit_scale,
-    })
+    end
 }
 
-pub(crate) fn row_coordinate_name(text: &str) -> Option<String> {
-    Some(parse_coordinate(text)?.name)
+pub(super) fn parse_coordinate(text: &str) -> Result<Vec<Coord>, String> {
+    if !text.contains('=') {
+        return Ok(Vec::new());
+    }
+    let named = text.contains(',');
+    let mut seen = BTreeSet::new();
+    text.split(',')
+        .map(|segment| {
+            let (name, rest) = segment.split_once('=').ok_or_else(|| {
+                format!(
+                    "expected a key=value coordinate, found `{}`",
+                    segment.trim()
+                )
+            })?;
+            let name = name.trim();
+            let mut chars = name.chars();
+            let identifier = chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+                && chars.all(|c| c.is_alphanumeric() || c == '_');
+            if name.is_empty() || (named && !identifier) {
+                return Err(format!("invalid coordinate key `{name}`"));
+            }
+            if !seen.insert(name) {
+                return Err(format!("duplicate coordinate key `{name}`"));
+            }
+            let rest = rest.trim();
+            let mut end = decimal_prefix(rest);
+            if let Some(denominator) = rest[end..].strip_prefix('/') {
+                let digits = decimal_prefix(denominator);
+                if digits > 0 {
+                    end += 1 + digits;
+                }
+            }
+            let value = q_from_str(&rest[..end])
+                .ok_or_else(|| format!("coordinate `{name}` needs a number"))?;
+            let unit = &rest[end..];
+            let unit_scale = parse_unit_text(unit)
+                .ok_or_else(|| format!("invalid unit on coordinate `{name}`: `{}`", unit.trim()))?;
+            let dim =
+                crate::domain::units::fold_unit_text(unit, DimRatVec::ZERO, |acc, sym, exp| {
+                    acc.checked_add(
+                        DimRatVec::from_unit_symbol(sym)?.checked_scale(Frac::from_int(exp))?,
+                    )
+                })
+                .ok_or_else(|| format!("unsupported dimension on coordinate `{name}`"))?;
+            Ok(Coord {
+                name: name.to_string(),
+                value_si: Real::Exact(value).scale_unit(&unit_scale),
+                unit_scale,
+                dim,
+            })
+        })
+        .collect()
+}
+
+fn axis_binding_error(observation: &str, row: &str, detail: String) -> Halt {
+    Halt::Blocked(
+        RefusalReason::AxisMismatch,
+        Some(observation.to_string()),
+        format!("axis row `{row}` of `{observation}`: {detail}"),
+    )
+}
+
+pub(crate) fn row_coordinate_names(text: &str) -> Vec<String> {
+    parse_coordinate(text)
+        .map(|coords| coords.into_iter().map(|c| c.name).collect())
+        .unwrap_or_default()
 }
 
 pub(super) fn named_arg<'x>(args: &'x [Arg], name: &str) -> Option<&'x Expr> {
@@ -319,11 +362,7 @@ pub(super) fn bounded_limit(bound: &Expr) -> Result<Option<&Expr>, String> {
     }
 }
 
-pub(crate) fn box_narrowed(
-    prog: &ElaboratedProgram,
-    child: &crate::syntax::ast::Param,
-    ancestor: &crate::syntax::ast::Param,
-) -> bool {
+pub(crate) fn box_narrowed(prog: &ElaboratedProgram, child: &Param, ancestor: &Param) -> bool {
     if child.bounds == ancestor.bounds {
         return true;
     }
@@ -1345,9 +1384,9 @@ impl<'a> Kernel<'a> {
 
     pub(super) fn model_coordinates(
         &mut self,
-        ctx: &Ctx<'_>,
         observed: &[&ResolvedObservable],
         model: &Model<'_>,
+        mut evaluate: impl FnMut(&ResolvedCompare, &Plan<'_>, &str) -> Run<Real>,
     ) -> Run<BTreeMap<String, Real>> {
         let mut coordinates = BTreeMap::new();
         for obs in observed {
@@ -1366,7 +1405,7 @@ impl<'a> Kernel<'a> {
                         format!("model coordinate `{role}` needs a physical role prediction"),
                     ));
                 };
-                let value = rule_validity::model_coordinate(ctx, self.cmp, plan, &role)?;
+                let value = evaluate(self.cmp, plan, &role)?;
                 let ty = &self.p.roles[&role].ty;
                 let scale = match ty {
                     Type::Unit(unit) => unit_scale(unit)
@@ -1474,7 +1513,10 @@ impl<'a> Kernel<'a> {
             .filter_map(|row| {
                 Some((
                     row.role.as_deref()?,
-                    row.coord.as_ref().map(|c| (c.name.as_str(), c.dim)),
+                    row.coords
+                        .iter()
+                        .map(|c| (c.name.as_str(), c.dim))
+                        .collect::<Vec<_>>(),
                 ))
             });
         let resolve_arm = |role: &str| {
@@ -1495,23 +1537,28 @@ impl<'a> Kernel<'a> {
         let Some(axes) = vector_axes(obs) else {
             return Ok(vec![RowCtx {
                 index: None,
+                id: None,
                 role: scalar_role(obs),
-                coord: None,
+                coords: Vec::new(),
             }]);
         };
         let Some(LoadedArtifact::Axes(a, _)) = self.prog.artifacts.get(&axes) else {
             return failed(format!("`{axes}` is not a loaded axis manifest"));
         };
         let roles = self.prog.axes_roles.get(&axes);
-        Ok(a.items
+        a.items
             .iter()
             .enumerate()
-            .map(|(i, item)| RowCtx {
-                index: Some(i),
-                role: roles.and_then(|rows| rows.get(i).cloned().flatten()),
-                coord: parse_coordinate(&item.coordinate),
+            .map(|(i, item)| {
+                Ok(RowCtx {
+                    index: Some(i),
+                    id: Some(item.id.clone()),
+                    role: roles.and_then(|rows| rows.get(i).cloned().flatten()),
+                    coords: parse_coordinate(&item.coordinate)
+                        .map_err(|detail| axis_binding_error(&obs.name, &item.id, detail))?,
+                })
             })
-            .collect())
+            .collect()
     }
 
     fn n_selected_key(&self, obs: &str) -> String {
@@ -1742,6 +1789,7 @@ impl<'a> Kernel<'a> {
                     obs.name
                 ));
             }
+            self.check_stage_coordinates(obs, &rows, &stage.node)?;
             match &stage.node {
                 Stage::Value(e) if !self.value_upstreams(e).is_empty() => {
                     let ups = self.value_upstreams(e);
@@ -2006,6 +2054,34 @@ impl<'a> Kernel<'a> {
         }
         run.rows = rows;
         Ok(run)
+    }
+
+    fn check_stage_coordinates(
+        &self,
+        obs: &ResolvedObservable,
+        rows: &[RowCtx],
+        stage: &Stage,
+    ) -> Run<()> {
+        let mut checked = BTreeSet::new();
+        for row in rows.iter().filter(|row| !row.coords.is_empty()) {
+            let signature: BTreeMap<_, _> = row
+                .coords
+                .iter()
+                .map(|c| (c.name.as_str(), c.dim))
+                .collect();
+            if checked.insert(signature.clone()) {
+                let dimensions = signature
+                    .into_iter()
+                    .map(|(key, dim)| (key, Dim::from_vec(dim)))
+                    .collect();
+                elab::check_coordinate_stage(self.prog, obs, stage, &dimensions).map_err(
+                    |detail| {
+                        axis_binding_error(&obs.name, row.id.as_deref().unwrap_or("?"), detail)
+                    },
+                )?;
+            }
+        }
+        Ok(())
     }
 
     /// Primitive noise sources of a run: those it stacked, or its own Gaussian noise as one source.
@@ -2567,6 +2643,83 @@ impl<'a> Kernel<'a> {
             )),
         }
     }
+    pub(super) fn gate_coordinate_bindings(&self, runs: &[ObsRun], plan: &Plan<'_>) -> Run<()> {
+        let at: BTreeMap<_, _> = self
+            .cmp
+            .judges
+            .iter()
+            .filter_map(|judge| match &judge.node {
+                Judge::At(bindings) => Some(bindings),
+                _ => None,
+            })
+            .flatten()
+            .map(|binding| (binding.name.text.as_str(), &binding.value))
+            .collect();
+        let mut checked = BTreeSet::new();
+        let mut fallback = None;
+        for run in runs {
+            for &i in &run.selected {
+                let row = &run.rows[i];
+                let Some(producer) = row.role.as_deref().and_then(|role| plan.producer(role))
+                else {
+                    continue;
+                };
+                let refuse = |detail| {
+                    axis_binding_error(&run.name, row.id.as_deref().unwrap_or("scalar"), detail)
+                };
+                let arm = producer.arm;
+                let coordinates = row.coordinate_binders(arm).map_err(refuse)?;
+                let dims = arm
+                    .binders
+                    .iter()
+                    .zip(coordinates)
+                    .map(|(binder, coordinate)| {
+                        if let Some(coordinate) = coordinate {
+                            return Ok(Dim::from_vec(coordinate.dim));
+                        }
+                        fallback
+                            .get_or_insert_with(|| {
+                                elab::coordinate_binding_dimensions(self.prog, &at, plan.theory)
+                            })
+                            .get(binder.text.as_str())
+                            .cloned()
+                            .unwrap_or(Ok(Dim::Any))
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(refuse)?;
+                let role = arm.label.dotted();
+                let coordinate_dims: BTreeMap<_, _> = row
+                    .coords
+                    .iter()
+                    .map(|coord| (coord.name.as_str(), Dim::from_vec(coord.dim)))
+                    .collect();
+                if checked.insert((role.clone(), dims.clone(), coordinate_dims.clone())) {
+                    let arms = plan
+                        .closure_producers(std::slice::from_ref(&role))
+                        .into_iter()
+                        .map(|p| {
+                            let theory = if matches!(p.owner, Owner::Bridge(_)) {
+                                plan.theory
+                            } else {
+                                None
+                            };
+                            (p.arm.label.dotted(), (theory, p.arm))
+                        })
+                        .collect();
+                    elab::check_coordinate_arm(
+                        self.prog,
+                        &role,
+                        dims.into_iter(),
+                        &coordinate_dims,
+                        &arms,
+                    )
+                    .map_err(refuse)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn plan_predictions(
         &self,
         ctx: &Ctx<'_>,
@@ -2586,12 +2739,19 @@ impl<'a> Kernel<'a> {
             })?;
             let (owner, arm) = (producer.owner, producer.arm);
             let mut vals = Vec::new();
-            for b in &arm.binders {
-                let v = row
-                    .binder_coordinate(arm, &b.text)
-                    .or_else(|| ctx.globals.get(&b.text))
-                    .cloned()
-                    .ok_or_else(|| Halt::Failed(format!("arm binder `{}` has no value", b.text)))?;
+            for (b, coord) in
+                arm.binders
+                    .iter()
+                    .zip(row.coordinate_binders(arm).map_err(|detail| {
+                        axis_binding_error(&run.name, row.id.as_deref().unwrap_or("scalar"), detail)
+                    })?)
+            {
+                let v = match coord {
+                    Some(c) => c.value_si.clone(),
+                    None => ctx.globals.get(&b.text).cloned().ok_or_else(|| {
+                        Halt::Failed(format!("arm binder `{}` has no value", b.text))
+                    })?,
+                };
                 vals.push((b.text.clone(), V::new(v)));
             }
             let ev = Ev {

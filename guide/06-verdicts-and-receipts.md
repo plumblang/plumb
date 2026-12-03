@@ -29,6 +29,7 @@ A Lean proof check can also report `unresolved timeout`.
 | `ambiguous_bridge` | Two predictions of the same theory target an observed role, or two rules both reach it. Name one prediction as the model, or remove the duplicate route. |
 | `missing_asset` | A checker needs an asset it could not load, such as a missing Lean sidecar in a live run. Check the referenced path. Missing declared data files are caught before the check. |
 | `missing_assumption` | Required statistical/calibration premise is absent. |
+| `unsupported` | Plumb cannot express a theory’s `where` clause as a Lean hypothesis. |
 | `backend_unavailable` | A Lean obligation was reached on a host without a capable Lean/Lake backend (or with `PLUMB_LEAN_DISABLE=1`). |
 | `domain_violation` | Expression undefined on domain (e.g. division by zero, `log` of non-positive), empty quantifier box, a definition's `when` guard is proved false, or a rule's `valid when` premise failed / could not be certified. |
 | `incompatible_conditioning` | Observable's `conditioned on ... requires ...` assumption is not granted by the theory or by a prediction or rule the comparison evaluates (an inherited prediction stops granting once the child theory replaces something it reads). |

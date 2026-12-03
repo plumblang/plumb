@@ -85,7 +85,8 @@ pub(crate) fn default_boxes<'p>(
         .flatten()
         .map(|b| b.name.text.as_str())
         .collect();
-    let read = plan.parameters_read();
+    let mut read = plan.parameters_read();
+    read.extend(crate::evaluate::roles::domain_parameters_read(p, theory));
     theory
         .params
         .iter()
@@ -258,6 +259,24 @@ impl<'p> Closure<'p> {
             Work::Theory(t) => {
                 if self.first(format!("theory:{}", t.name)) {
                     out.push(Work::Paths(&t.grants, &t.name));
+                    let lex = Lexical {
+                        theory: Some(t),
+                        owner: None,
+                    };
+                    for constraint in &t.constraints {
+                        let predicate = &constraint.predicate;
+                        self.ledger.insert(Assumption {
+                            id: format!("{}::where.{}", constraint.origin, constraint.ordinal),
+                            kind: AssumptionKind::MathematicalPremise,
+                            statement: format!(
+                                "where {}",
+                                crate::syntax::parser::expr_text(predicate, 0)
+                            ),
+                            discharged_by: None,
+                            introduced_by: Some(constraint.origin.clone()),
+                        });
+                        out.push(Work::Expr(predicate, lex, Vec::new()));
+                    }
                 }
             }
             Work::TheoryDef(t, d) => {
@@ -500,6 +519,10 @@ impl<'p> Closure<'p> {
                 if let Some(plan) = plan
                     && let Some(theory) = plan.theory
                 {
+                    // The comparison binds its theory's parameters: by `at`, or by the default boxes below.
+                    for param in &theory.params {
+                        self.first(format!("parameter:{}.{}", theory.name, param.name.text));
+                    }
                     for (name, lo, hi) in default_boxes(p, compare, &plan) {
                         out.push(Work::Expr(lo, none, Vec::new()));
                         out.push(Work::Expr(hi, none, Vec::new()));
@@ -611,9 +634,28 @@ impl<'p> Closure<'p> {
                 .or_else(|| p.compares.get_key_value(&o).map(|(name, _)| name.as_str()))
                 .map(|name| vec![Work::Obligation(name)])
                 .unwrap_or_default(),
+            Target::Node(Node::TheoryParam(t, member)) => {
+                if !self.first(format!("parameter:{t}.{member}")) {
+                    return Vec::new();
+                }
+                let theory = &p.theories[&t];
+                let mut work = vec![Work::Theory(theory)];
+                if let Some((lo, hi)) = theory
+                    .params
+                    .iter()
+                    .find(|param| param.name.text == member)
+                    .and_then(|param| param.bounds.as_ref())
+                {
+                    work.extend([
+                        Work::Expr(lo, none, Vec::new()),
+                        Work::Expr(hi, none, Vec::new()),
+                    ]);
+                }
+                work
+            }
+            Target::Node(Node::Theory(t)) => vec![Work::Theory(&p.theories[&t])],
             Target::Node(
                 Node::Module(_)
-                | Node::Theory(_)
                 | Node::Bridge(_)
                 | Node::Reduction(_)
                 | Node::Scope(_)

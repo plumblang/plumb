@@ -56,12 +56,15 @@ replays the theorem's dependency closure in the Lean kernel and verifies
 the axiom report. The permitted axioms are `Classical.choice`, `Quot.sound`
 and `propext`. A proof that relies on `sorry` or another axiom is blocked.
 
+Theory `where` clauses, including inherited clauses, become hypotheses of the Lean target. Plumb refuses proofs and refutations of claims over a provably empty `where` domain with `blocked domain_violation`.
+
 | Result | Meaning |
 | --- | --- |
 | `conditional_result` | The proof passed. The receipt records the actual `toolchain`, proof inputs and axioms, plus `declared_toolchain` and `lake_packages` when available. |
 | `conflict` | A `by lean refute` counterproof verified the negation (`exact_witness`) using only permitted axioms. A failed counterproof is `blocked`, never `conflict`. |
 | `blocked missing_asset` | The Lean sidecar or project proof sources are unavailable. Check the path. |
-| `blocked domain_violation` | The claim is outside the supported fragment (or has an empty interval), or Lean rejected the proof, statement or axioms. Read the finding detail. |
+| `blocked unsupported` | Plumb cannot express a theory’s `where` clause as a Lean hypothesis. |
+| `blocked domain_violation` | The claim is outside the supported fragment (or has an empty interval or a provably empty `where` domain), or Lean rejected the proof, statement or axioms. Read the finding detail. |
 | `blocked backend_unavailable` | Plumb could not find a usable Lean backend or required `PLUMB_LEAN_OLEAN_CACHE` library for a `Real` target. Run `plumb doctor --lean`. |
 | `unresolved timeout` | Verification ran out of time. Set `PLUMB_LEAN_TIMEOUT_SECS` to change the 120-second timeout. |
 

@@ -20,8 +20,8 @@ use crate::syntax::ast::{
     Stage, Type, TypeArg, UnOp, visit_names,
 };
 use crate::syntax::ir::{
-    AxesItem, DimRatVec, ElaboratedProgram, LoadedArtifact, ResolvedCompare, ResolvedCondition,
-    ResolvedObservable, ResolvedProgram, ResolvedTheory,
+    AxesItem, DimRatVec, ElaboratedProgram, Frac, LoadedArtifact, ResolvedCompare,
+    ResolvedCondition, ResolvedObservable, ResolvedProgram, ResolvedTheory,
 };
 use num_bigint::BigInt;
 use num_traits::{One, Signed, ToPrimitive, Zero};
@@ -46,7 +46,7 @@ use eval::*;
 pub(crate) use eval::{ConstVal, LiteralSite, eval_const_expr, literal_site};
 use forward::*;
 pub(crate) use forward::{
-    box_narrowed, carried_ontology, conditioning_premises, row_coordinate_name,
+    box_narrowed, carried_ontology, conditioning_premises, row_coordinate_names,
 };
 use kernels::*;
 
@@ -1044,6 +1044,7 @@ impl<'a> Kernel<'a> {
             .map(|obs| self.forward(ctx, obs, true))
             .collect::<Run<Vec<_>>>()?;
         if let Model::Plan(plan) = model {
+            self.gate_coordinate_bindings(&runs, plan)?;
             memo.record_parameters(self, plan, observed, &runs);
         }
         Ok(runs)
@@ -1088,9 +1089,17 @@ impl<'a> Kernel<'a> {
             Model::Plan(plan) => Some(plan),
             _ => None,
         })?;
+        if let Model::Plan(plan) = &model {
+            consistency::require_domain_point(&ctx, plan.theory, || {
+                ctx.globals.clone().into_iter()
+            })?;
+        }
         self.gate_axes(&observed, &model)?;
         self.gate_covariate_masks(&observed, Some(&model))?;
-        ctx.model_coordinates = self.model_coordinates(&ctx, &observed, &model)?;
+        ctx.model_coordinates = self.model_coordinates(&observed, &model, |cmp, plan, role| {
+            rule_validity::check_model_coordinate(&ctx, cmp, plan, role)?;
+            rule_validity::model_coordinate(&ctx, plan, role)
+        })?;
         let runs = self.forward_observations(&ctx, &observed, &model, memo)?;
         systematics::gate(&runs)?;
         self.gate_forward_models(&observed, &runs, planned)?;

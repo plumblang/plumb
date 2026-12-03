@@ -777,7 +777,20 @@ pub(super) fn check_prepared(
             .entry(pin.clone())
             .or_insert_with(|| discover(root, cache, pin.as_deref()));
         let result = backend.as_ref().map_err(unavailable).and_then(|b| {
-            let goal = goal.map_err(rejected)?;
+            let goal = goal.map_err(|err| match err {
+                LoweringError::UnsupportedWhere(detail) => {
+                    LeanFailure::Blocked(RefusalReason::Unsupported, detail)
+                }
+                err => rejected(err),
+            })?;
+            let mut domain_witnessed = true;
+            for name in &goal.domain_theories {
+                domain_witnessed &= crate::evaluate::compare::consistency::lean_domain_witnessed(
+                    &prepared.program,
+                    &prepared.program.resolved.theories[name],
+                )
+                .map_err(|(reason, detail)| LeanFailure::Blocked(reason, detail))?;
+            }
             let olean_cache = if matches!(claim.method.arg, Some(MethodArg::Lake { .. }))
                 || goal.carrier == LeanCarrier::Real
             {
@@ -802,6 +815,10 @@ pub(super) fn check_prepared(
                     olean_cache,
                 },
             )
+            .map(|mut proof| {
+                proof.domain_witnessed = domain_witnessed;
+                proof
+            })
         });
         evidence.insert(name.clone(), result);
     }
@@ -1100,6 +1117,7 @@ fn verify_claim(
     Ok(VerifiedLeanProof {
         theorem: project.map_or_else(|| "plumb_checked".into(), |p| p.theorem.clone()),
         refuted,
+        domain_witnessed: false,
         metadata,
     })
 }
@@ -1142,7 +1160,7 @@ pub fn goals(file: &Path, claim: Option<&str>) -> Result<Vec<LeanGoal>, RunnerEr
                 .claims
                 .get(name)
                 .ok_or_else(|| RunnerError::Validation(format!("unknown claim {name}")))?;
-            lower(&prepared.program, c).map_err(RunnerError::Validation)
+            lower(&prepared.program, c).map_err(|err| RunnerError::Validation(err.to_string()))
         })
         .collect()
 }

@@ -1,13 +1,13 @@
 //! Which bridge or reduction arm produces each observable role for a theory.
 
-use crate::evaluate::compare::{box_narrowed, row_coordinate_name};
+use crate::evaluate::compare::{box_narrowed, row_coordinate_names};
 use crate::evaluate::graph::{
     Lexical, Node, Target, bridge_maps, bridge_theory, prediction_grant_available, resolve,
     symbol_id,
 };
 use crate::syntax::ast::{
     Arm, Expr, ExprKind, Ident, NameUse, Param, Path, ScopeEntry, ScopePolicy, Type, TypeArg,
-    expression_names,
+    expression_names, free_names,
 };
 use crate::syntax::diag::{Code, Diagnostic};
 use crate::syntax::ir::{
@@ -104,15 +104,13 @@ pub(crate) struct Plan<'p> {
 }
 
 fn coordinate_locals<'a>(arm: &'a Arm, coordinate: Option<&str>) -> Vec<&'a str> {
-    let coordinate = coordinate.and_then(row_coordinate_name);
-    arm.binders
-        .iter()
-        .map(|binder| binder.text.as_str())
-        .filter(|name| {
-            coordinate
-                .as_deref()
-                .is_some_and(|c| arm.coordinate_binds(name, c))
-        })
+    let names = coordinate.map(row_coordinate_names).unwrap_or_default();
+    let keys: Vec<_> = names.iter().map(String::as_str).collect();
+    coordinate_binders(arm, &keys)
+        .unwrap_or_default()
+        .into_iter()
+        .zip(&arm.binders)
+        .filter_map(|(coordinate, binder)| coordinate.map(|_| binder.text.as_str()))
         .collect()
 }
 
@@ -251,9 +249,7 @@ fn member_changed(
     name: &str,
     mixin_bridge: bool,
 ) -> bool {
-    let p = &program.resolved;
-    let origin = |t: &ResolvedTheory| t.origins.get(name).map(|key| symbol_id(p, key));
-    if origin(theory) == origin(ancestor) {
+    if same_origin(&program.resolved, theory, ancestor, name) {
         return false;
     }
     let child = parameter(theory, name);
@@ -266,6 +262,39 @@ fn member_changed(
     }
     !matches!((child, parent), (Some(c), Some(a))
         if same_parameter_type(c, a) && box_narrowed(program, c, a))
+}
+
+fn same_origin(p: &ResolvedProgram, a: &ResolvedTheory, b: &ResolvedTheory, name: &str) -> bool {
+    let origin = |t: &ResolvedTheory| t.origins.get(name).map(|key| symbol_id(p, key));
+    origin(a) == origin(b)
+}
+
+fn preserves_member(
+    program: &ElaboratedProgram,
+    child: &ResolvedTheory,
+    parent: &ResolvedTheory,
+    name: &str,
+) -> bool {
+    if same_origin(&program.resolved, child, parent, name) {
+        return true;
+    }
+    if member_changed(program, child, parent, name, false) {
+        return false;
+    }
+    matches!(
+        (parameter(child, name), parameter(parent, name)),
+        (Some(child), Some(parent)) if child.backend.is_none() && parent.backend.is_none()
+    )
+}
+
+fn preserves_constraints(program: &ElaboratedProgram, chain: &[&ResolvedTheory]) -> bool {
+    // A new member can capture a reference to a module-level definition or convention.
+    chain.windows(2).all(|edge| {
+        let (child, parent) = (edge[0], edge[1]);
+        theory_names_read(&program.resolved, parent, constraint_roots(parent))
+            .into_iter()
+            .all(|name| preserves_member(program, child, parent, name))
+    })
 }
 
 pub(crate) fn has_theory_authority(program: &ElaboratedProgram, theory: &ResolvedTheory) -> bool {
@@ -284,10 +313,17 @@ pub(crate) fn has_theory_authority(program: &ElaboratedProgram, theory: &Resolve
     if chain[..idx].iter().any(|step| !step.relaxations.is_empty()) {
         return false;
     }
+    // Appending predicates only narrows the domain, as does narrowing a parameter box.
+    if !theory.constraints.starts_with(&ancestor.constraints) {
+        return false;
+    }
+    if !preserves_constraints(program, &chain[..=idx]) {
+        return false;
+    }
     if ancestor
         .origins
         .keys()
-        .any(|name| member_changed(program, theory, ancestor, name, false))
+        .any(|name| !preserves_member(program, theory, ancestor, name))
     {
         return false;
     }
@@ -577,6 +613,122 @@ fn member_references<'p>(
             },
         );
     }
+}
+
+/// The members of `theory`'s chain, and the parameters of any theory, that `roots` read.
+fn theory_names_read<'p>(
+    p: &'p ResolvedProgram,
+    theory: &'p ResolvedTheory,
+    roots: impl Iterator<Item = (&'p Expr, Vec<&'p str>)>,
+) -> BTreeSet<&'p str> {
+    let mut out = BTreeSet::new();
+    let mut expanded = BTreeSet::new();
+    let mut chain = None;
+    let mut todo: Vec<_> = roots
+        .map(|(body, locals)| (Some(theory), body, locals))
+        .collect();
+    while let Some((scope, body, mut locals)) = todo.pop() {
+        let mut names = Vec::new();
+        free_names(body, &mut locals, &mut |path, _| names.push(path));
+        for path in names {
+            let (owner, member) = match path.segments.as_slice() {
+                [member] if !path.declaration => (scope, member),
+                [member] => (None, member),
+                [head, member] => {
+                    let Some(owner) = p.theories.get(&head.text) else {
+                        continue;
+                    };
+                    (Some(owner), member)
+                }
+                _ => continue,
+            };
+            let name = member.text.as_str();
+            if owner.is_some_and(|owner| {
+                owner.params.iter().any(|param| param.name.text == name)
+                    || chain
+                        .get_or_insert_with(|| {
+                            p.theory_chain(theory)
+                                .into_iter()
+                                .map(|t| symbol_id(p, &t.name))
+                                .collect::<BTreeSet<_>>()
+                        })
+                        .contains(&symbol_id(p, &owner.name))
+            }) {
+                out.insert(name);
+            }
+            let definition = match owner {
+                Some(owner) if owner.origins.contains_key(name) => {
+                    owner.defs.get(name).map(|def| (Some(owner), def))
+                }
+                _ if path.segments.len() == 1 => p.defs.get(name).map(|def| (None, &def.def)),
+                _ => None,
+            };
+            if let Some((scope, def)) = definition
+                && expanded.insert((scope.map(|t| t.name.as_str()), name))
+            {
+                let params = def.params.iter().map(|p| p.name.text.as_str()).collect();
+                todo.push((scope, &def.body, params));
+            } else if definition.is_none()
+                && path.segments.len() == 1
+                && owner.is_none_or(|t| !t.origins.contains_key(name))
+                && let Some(convention) = p.conventions.get(name)
+                && expanded.insert((None, name))
+            {
+                todo.push((None, &convention.value, Vec::new()));
+            }
+        }
+    }
+    out
+}
+
+/// Map row coordinates to binders. A single coordinate may supply a lone binder by position.
+pub(crate) fn coordinate_binders(arm: &Arm, keys: &[&str]) -> Result<Vec<Option<usize>>, String> {
+    let binders = &arm.binders;
+    if binders.is_empty() {
+        return Ok(Vec::new());
+    }
+    if keys.len() == 1 && binders.len() == 1 {
+        return Ok(vec![Some(0)]);
+    }
+    let named: Vec<_> = binders
+        .iter()
+        .map(|b| keys.iter().position(|key| *key == b.text))
+        .collect();
+    if (keys.len() <= 1 || keys.len() == binders.len())
+        && named.iter().flatten().collect::<BTreeSet<_>>().len() == keys.len()
+    {
+        Ok(named)
+    } else {
+        let binders: Vec<_> = binders.iter().map(|b| b.text.as_str()).collect();
+        Err(format!(
+            "coordinate keys [{}] must match arm binders [{}]",
+            keys.join(", "),
+            binders.join(", ")
+        ))
+    }
+}
+
+pub(crate) fn domain_parameters_read<'p>(
+    p: &'p ResolvedProgram,
+    theory: &'p ResolvedTheory,
+) -> BTreeSet<&'p str> {
+    let roots = constraint_roots(theory)
+        .map(|(expr, locals)| (Some(theory), expr, locals))
+        .collect();
+    let mut read = BTreeSet::new();
+    member_references(p, theory, roots, |owner, name, call| {
+        if p.reads_parameter(owner, name, call) {
+            read.insert(name);
+        }
+    });
+    read
+}
+
+fn constraint_roots(theory: &ResolvedTheory) -> impl Iterator<Item = (&Expr, Vec<&str>)> {
+    theory
+        .constraints
+        .iter()
+        .map(|constraint| (&constraint.predicate, Vec::new()))
 }
 
 impl<'p> Search<'p, '_> {
@@ -1015,7 +1167,13 @@ impl<'p> Plan<'p> {
                     .producer(role)
                     .is_ok_and(|producer| producer.owner.same(owner))
             });
-            if member || role {
+            let domain_changed = !bridge.grants.is_empty()
+                && search
+                    .chain
+                    .iter()
+                    .position(|t| bridge_maps(self.p, bridge, &t.name))
+                    .is_some_and(|end| !preserves_constraints(program, &search.chain[..=end]));
+            if member || role || domain_changed {
                 out.insert(bridge.name.clone());
             }
         }

@@ -151,6 +151,7 @@ fn dump_member(member: &Member, variant: bool) -> String {
         Member::Assume(paths) => dump_paths("grants", paths),
         Member::Relax(paths) => dump_paths("relax", paths),
         Member::Include(path) => sexpr("include", [path.dotted()]),
+        Member::Where(expr) => sexpr("where", [dump_expr(expr)]),
         Member::Def(def) if variant => sexpr("swap", [dump_def(def)]),
         Member::Def(def) => dump_def(def),
     }

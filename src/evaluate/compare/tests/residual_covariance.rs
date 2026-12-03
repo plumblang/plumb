@@ -132,7 +132,7 @@ role auxiliary: m
 inference local_calibration: auxiliary { value 8 m shared local along 1 }
 inference coupled: auxiliary { value 8 m shared norm along 1 }
 theory fixed {
-  predict distance = 10 m
+  predict distance(z) = 10 m
   predict auxiliary = 10 m
 }
 measurement reading: Vector[ax, km] {

@@ -117,6 +117,7 @@ struct LiteralPricer<'a> {
     ranges: BTreeMap<String, BTreeMap<String, crate::evaluate::num::Interval>>,
     inlined: BTreeSet<LiteralSite>,
     charged_const_defs: BTreeSet<LiteralSite>,
+    where_literals: usize,
 }
 
 impl<'a> LiteralPricer<'a> {
@@ -126,7 +127,7 @@ impl<'a> LiteralPricer<'a> {
         expr: &Expr,
         binders: &[String],
         out: &mut BTreeSet<String>,
-    ) {
+    ) -> bool {
         let ranges = owner.map(|t| {
             &*self
                 .ranges
@@ -140,7 +141,42 @@ impl<'a> LiteralPricer<'a> {
             binders.iter().cloned(),
             ranges,
             out,
-        );
+        )
+    }
+
+    fn count_where(&mut self, expr: &Expr, theory: &ResolvedTheory) -> usize {
+        let mut pending = vec![expr];
+        let mut count = 0;
+        while let Some(expr) = pending.pop() {
+            match &expr.kind {
+                ExprKind::Binary {
+                    op: BinOp::And | BinOp::Or,
+                    lhs,
+                    rhs,
+                } => {
+                    pending.extend([rhs.as_ref(), lhs.as_ref()]);
+                }
+                ExprKind::Unary {
+                    op: UnOp::Not,
+                    operand,
+                } => pending.push(operand),
+                ExprKind::Chain { first, links } => {
+                    pending.extend(links.iter().rev().map(|(_, operand)| operand));
+                    pending.push(first);
+                }
+                _ => {
+                    let mut terms = BTreeSet::new();
+                    let normalized = self.normalized_terms(Some(theory), expr, &[], &mut terms);
+                    let syntactic = self.count(expr, Some(theory), &BTreeSet::new());
+                    count += if normalized {
+                        terms.len()
+                    } else {
+                        syntactic.max(terms.len())
+                    };
+                }
+            }
+        }
+        count
     }
 
     fn price_const_value(
@@ -391,6 +427,17 @@ fn numeric_literals(
     let p = &program.resolved;
     let mut roots = Vec::new();
     let mut deferred_const_defs = Vec::new();
+    let where_clauses: BTreeSet<_> = theory
+        .constraints
+        .iter()
+        .map(|constraint| constraint.predicate.span)
+        .collect();
+    roots.extend(theory.constraints.iter().map(|constraint| LiteralRoot {
+        expr: &constraint.predicate,
+        theory: Some(theory),
+        binders: Vec::new(),
+        from_candidate_mixin: false,
+    }));
     for param in &theory.params {
         // Free parameter boxes are already priced in `free_parameters`. Only degenerate
         // point-pinned boxes (`lo == hi`) can smuggle fitted constants, and only one endpoint
@@ -448,6 +495,7 @@ fn numeric_literals(
         seen: &mut BTreeSet<LiteralSite>,
         pricer: &mut LiteralPricer<'a>,
         normal_terms: &mut BTreeSet<String>,
+        where_clauses: &BTreeSet<crate::syntax::span::Span>,
     ) -> usize {
         let mut count = 0;
         while let Some(root) = roots.pop() {
@@ -459,7 +507,12 @@ fn numeric_literals(
             let binders = &root.binders;
             let local_set: BTreeSet<&str> = binders.iter().map(String::as_str).collect();
             if root.is_candidate(p) {
-                count += price_expression(pricer, owner, expr, binders, &local_set, normal_terms);
+                if let Some(theory) = owner.filter(|_| where_clauses.contains(&expr.span)) {
+                    pricer.where_literals += pricer.count_where(expr, theory);
+                } else {
+                    count +=
+                        price_expression(pricer, owner, expr, binders, &local_set, normal_terms);
+                }
             }
             let mut locals: Vec<&str> = binders.iter().map(String::as_str).collect();
             expression_names(expr, &mut locals, false, &mut |path, call| match resolve(
@@ -499,10 +552,18 @@ fn numeric_literals(
         ranges: BTreeMap::new(),
         inlined: BTreeSet::new(),
         charged_const_defs: BTreeSet::new(),
+        where_literals: 0,
     };
     let mut seen = BTreeSet::new();
     let mut normal_terms = BTreeSet::new();
-    let mut count = visit_roots(p, &mut roots, &mut seen, &mut pricer, &mut normal_terms);
+    let mut count = visit_roots(
+        p,
+        &mut roots,
+        &mut seen,
+        &mut pricer,
+        &mut normal_terms,
+        &where_clauses,
+    );
     deferred_const_defs.retain(|root| {
         !pricer
             .inlined
@@ -514,8 +575,9 @@ fn numeric_literals(
         &mut seen,
         &mut pricer,
         &mut normal_terms,
+        &where_clauses,
     );
-    count.max(normal_terms.len())
+    count.max(normal_terms.len()) + pricer.where_literals
 }
 
 fn plan_effective_parameters(

@@ -166,6 +166,139 @@ claim undefined : forall x in [-1, 1], (1 / x) * 0 == 0 by lean "undefined.lean"
 }
 
 #[test]
+fn lean_refutations_respect_theory_where_clauses() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+    if live_backend(&root, false).is_none() {
+        return;
+    }
+    fs::write(
+        root.join("main.plumb"),
+        r#"
+theory Base {
+  p : 1 in [0, 1]
+  where p == 0
+}
+theory T extends Base {}
+theory Split {
+  p : 1 in [0, 1]
+  where p == 0 or 1/p == 1
+}
+theory Guard {
+  p : 1 in [0, 1]
+  where (if p == 1 or 1/p == 1 then 1 else 0) == 0
+}
+theory Empty {
+  p : 1 in [0, 1]
+  where p == 0
+  where p == 1
+}
+theory Outside {
+  p : 1 in [0, 1]
+  where p == 2
+}
+theory Negated {
+  p : 1 in [0, 1]
+  where not (p == 0 or 1/p == 1)
+}
+theory Unsupported {
+  p : 1 in [0, 1]
+  where p == integral(x in range(0, 1), x)
+}
+claim in_domain : T.p == 0 by lean "proof.lean"
+claim wrong_refutation : T.p == 0 by lean refute "one.lean"
+claim right_refutation : T.p == 1 by lean refute "zero.lean"
+claim split_proof : Split.p != 0 by lean "nonzero.lean"
+claim split_refutation : Split.p != 0 by lean refute "split_zero.lean"
+claim undefined_guard : Guard.p != 0 by lean refute "guard_zero.lean"
+claim empty_proof : Empty.p != Empty.p by lean "empty.lean"
+claim empty_refutation : Empty.p != Empty.p by lean refute "split_zero.lean"
+claim outside_proof : Outside.p != Outside.p by lean "empty.lean"
+claim negated : Negated.p != 0 by lean "nonzero.lean"
+claim unsupported : Unsupported.p == 0 by lean "proof.lean"
+"#,
+    )
+    .unwrap();
+    for (file, body) in [
+        (
+            "guard_zero.lean",
+            r#"intro all
+  have le := (PlumbLtIff _ _).mp PlumbZeroLtOne
+  apply all PlumbZero (PlumbLeRefl _) le.1 _ rfl
+  simp [PlumbZeroNeOne]"#,
+        ),
+        ("nonzero.lean", "intro p lo hi allowed\n  exact allowed.1"),
+        (
+            "split_zero.lean",
+            r#"intro all
+  have le := (PlumbLtIff _ _).mp PlumbZeroLtOne
+  exact all PlumbZero (PlumbLeRefl _) le.1 (Or.inl rfl) rfl"#,
+        ),
+        (
+            "empty.lean",
+            "intro p lo hi zero one\n  exact fun _ => PlumbZeroNeOne (zero.symm.trans one)",
+        ),
+        ("proof.lean", "intro p lo hi allowed\n  exact allowed"),
+        (
+            "one.lean",
+            r#"intro all
+  have le := (PlumbLtIff _ _).mp PlumbZeroLtOne
+  exact PlumbZeroNeOne (all PlumbOne le.1 (PlumbLeRefl _)).symm"#,
+        ),
+        (
+            "zero.lean",
+            r#"intro all
+  have le := (PlumbLtIff _ _).mp PlumbZeroLtOne
+  exact PlumbZeroNeOne (all PlumbZero (PlumbLeRefl _) le.1 rfl)"#,
+        ),
+    ] {
+        fs::write(root.join(file), format!("by\n  {INTRO_FIELD}\n  {body}")).unwrap();
+    }
+    let report = check(&root);
+    certificate(&report, "in_domain");
+    assert_eq!(
+        report["findings"]["in_domain"]["assumptions"]["assumptions"]["Base::where.1"]["introduced_by"],
+        "Base",
+    );
+    assert_eq!(
+        report["findings"]["undefined_guard"]["disposition"]["reason"],
+        "unsupported",
+    );
+    refused(&report, "split_proof");
+    certificate(&report, "split_refutation");
+    assert_eq!(
+        report["findings"]["split_refutation"]["disposition"]["outcome"]["outcome"],
+        "conflict",
+    );
+    for name in ["empty_proof", "empty_refutation", "outside_proof"] {
+        refused(&report, name);
+        let finding = &report["findings"][name];
+        assert_eq!(finding["premise_admissibility"]["status"], "unchecked");
+        assert!(
+            finding["disposition"]["detail"]
+                .as_str()
+                .unwrap()
+                .contains("empty")
+        );
+    }
+    assert_eq!(
+        report["findings"]["negated"]["disposition"]["reason"],
+        "unsupported"
+    );
+    refused(&report, "wrong_refutation");
+    certificate(&report, "right_refutation");
+    assert_eq!(
+        report["findings"]["unsupported"]["disposition"]["reason"],
+        "unsupported"
+    );
+    assert_eq!(
+        report["findings"]["right_refutation"]["disposition"]["outcome"]["outcome"],
+        "conflict"
+    );
+}
+
+#[test]
 fn lake_checks_bounded_parameters_against_a_pinned_statement_and_axiom_policy() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("workspace");
@@ -403,5 +536,534 @@ claim sibling_control : sibling.identity <= 0 by lean "bound.lean"
         let report = check(&root);
         certificate(&report, "sibling_control");
         refused(&report, "reentered");
+    }
+}
+
+#[test]
+fn lean_checks_unboxed_and_dependent_theory_domains() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+    if live_backend(&root, false).is_none() {
+        return;
+    }
+    fs::write(
+        root.join("main.plumb"),
+        r#"
+theory T {
+  p : 1
+  where p == 0
+}
+theory U {
+  p : 1
+  where p > 0
+}
+theory E { p : 1 in [0, 1] }
+theory D {
+  q : 1 in [0, E.p]
+  where q <= 1
+}
+theory H {
+  q : 1 in [0, 1]
+  where q == 0
+}
+theory B { p : 1 in [0, H.q] }
+claim unboxed_eq : T.p == 0 by lean "unboxed.lean"
+claim unboxed_refutation : T.p != 0 by lean refute "zero.lean"
+claim unboxed_positive : U.p > 0 by lean "unboxed.lean"
+claim dependent : D.q <= 1 by lean "dependent.lean"
+claim bound_premise : B.p == 0 by lean "bound.lean"
+"#,
+    )
+    .unwrap();
+    for (file, body) in [
+        ("unboxed.lean", "intro p domain\n  exact domain"),
+        ("zero.lean", "intro all\n  exact all PlumbZero rfl rfl"),
+        (
+            "dependent.lean",
+            r#"intro p hlo hhi
+  constructor
+  · exact hlo
+  · intro q qlo qhi domain
+    exact domain"#,
+        ),
+        (
+            "bound.lean",
+            r#"intro q hqlo hqhi hq
+  constructor
+  · exact hqlo
+  · intro p hplo hphi
+    rw [hq] at hphi
+    exact PlumbLeAntisymm _ _ hphi hplo"#,
+        ),
+    ] {
+        fs::write(root.join(file), format!("by\n  {INTRO_FIELD}\n  {body}")).unwrap();
+    }
+    let report = check(&root);
+    for name in ["unboxed_eq", "unboxed_positive", "dependent"] {
+        certificate(&report, name);
+        assert_eq!(
+            report["findings"][name]["premise_admissibility"]["status"], "unchecked",
+            "{name}: {}",
+            report["findings"][name]
+        );
+    }
+    certificate(&report, "unboxed_refutation");
+    assert_eq!(
+        report["findings"]["unboxed_refutation"]["disposition"]["outcome"]["outcome"],
+        "conflict"
+    );
+    certificate(&report, "bound_premise");
+    assert_eq!(
+        report["findings"]["bound_premise"]["assumptions"]["assumptions"]["H::where.1"]["introduced_by"],
+        "H",
+    );
+}
+
+#[test]
+fn lean_respects_dependent_and_inherited_domain_premises() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+    if live_backend(&root, false).is_none() {
+        return;
+    }
+    fs::write(
+        root.join("main.plumb"),
+        r#"
+theory E {
+  p : 1 in [0, 1]
+  where p == 1
+}
+theory D {
+  q : 1 in [1, E.p]
+  where q == 1
+}
+theory Guard {
+  p : 1 in [0, 1]
+  where (if 1 < p < 1/p then 1 else 0) == 0
+}
+theory EmptyExtra {
+  p : 1 in [0, 1]
+  extra : 1
+  where p == 0
+  where p == 1
+}
+theory EmptyInverted {
+  p : 1 in [0, 1]
+  extra : 1 in [1, 0]
+  where p == 0
+  where p == 1
+}
+theory Base {
+  p : 1 in [0, 1]
+  def val = p
+  where Base.val == 2
+}
+theory Wide extends Base {
+  p : 1 in [0, 2]
+}
+claim dependent : D.q == D.q by lean refute "dependent.lean"
+claim guard : Guard.p != 0 by lean "guard.lean"
+claim empty_extra : EmptyExtra.p != EmptyExtra.p by lean "empty.lean"
+claim empty_inverted : EmptyInverted.p != EmptyInverted.p by lean "empty.lean"
+claim wide : Wide.p == 2 by lean "proof.lean"
+"#,
+    )
+    .unwrap();
+    for (file, proof) in [
+        (
+            "dependent.lean",
+            r#"intro all
+  have le := (PlumbLtIff _ _).mp PlumbZeroLtOne
+  exact le.2 (all PlumbZero (PlumbLeRefl _) le.1).1"#,
+        ),
+        ("proof.lean", "intro p lo hi allowed\n  exact allowed"),
+        ("guard.lean", "intro p lo hi allowed\n  exact allowed.1"),
+        (
+            "empty.lean",
+            "intro p lo hi zero one\n  exact fun _ => PlumbZeroNeOne (zero.symm.trans one)",
+        ),
+    ] {
+        fs::write(root.join(file), format!("by\n  {INTRO_FIELD}\n  {proof}")).unwrap();
+    }
+
+    let lowered = goal(&root, "dependent");
+    let proposition = lowered["proposition"].as_str().unwrap();
+    let premise = proposition.find("«p_E_p» = PlumbOne").unwrap();
+    let order = proposition.find("PlumbLe PlumbOne «p_E_p»").unwrap();
+    assert!(premise < order, "{proposition}");
+
+    let report = check(&root);
+    refused(&report, "dependent");
+    for name in ["empty_extra", "empty_inverted"] {
+        refused(&report, name);
+        assert!(
+            report["findings"][name]["disposition"]["detail"]
+                .as_str()
+                .unwrap()
+                .contains("empty"),
+            "{name}: {}",
+            report["findings"][name]
+        );
+    }
+    assert_eq!(
+        report["findings"]["guard"]["disposition"]["reason"],
+        "unsupported"
+    );
+    certificate(&report, "wide");
+}
+
+#[test]
+fn lean_orders_same_theory_where_before_dependent_bound() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+    let live = live_backend(&root, false).is_some();
+    fs::write(
+        root.join("dependent.lean"),
+        format!(
+            "by\n  {INTRO_FIELD}\n  intro all\n  have le := (PlumbLtIff _ _).mp PlumbZeroLtOne\n  exact le.2 (all PlumbZero (PlumbLeRefl _) le.1).1"
+        ),
+    )
+    .unwrap();
+    for auxiliary in ["z", "b"] {
+        fs::write(
+            root.join("main.plumb"),
+            format!(
+                r#"
+theory T {{
+  a : 1 in [0, 1]
+  {auxiliary} : 1 in [0, 0]
+  q : 1 in [1, T.a]
+  where a + {auxiliary} == 1
+}}
+claim reflexive : T.q == T.q by lean refute "dependent.lean"
+"#
+            ),
+        )
+        .unwrap();
+
+        let lowered = goal(&root, "reflexive");
+        let proposition = lowered["proposition"].as_str().unwrap();
+        let premise = format!("(PlumbAdd «p_T_a» «p_T_{auxiliary}») = PlumbOne");
+        let order = proposition.find("PlumbLe PlumbOne «p_T_a»").unwrap();
+        assert!(proposition.find(&premise).unwrap() < order, "{proposition}");
+        if live {
+            refused(&check(&root), "reflexive");
+        }
+    }
+
+    if live {
+        fs::write(
+            root.join("main.plumb"),
+            r#"
+theory E {
+  p : 1 in [0, 1]
+  where E.p == 1
+  where E.p == 0
+}
+claim impossible : E.p != E.p by lean "empty.lean"
+"#,
+        )
+        .unwrap();
+        fs::write(
+            root.join("empty.lean"),
+            format!(
+                "by\n  {INTRO_FIELD}\n  intro p lo hi one zero\n  exact fun _ => PlumbZeroNeOne (zero.symm.trans one)"
+            ),
+        )
+        .unwrap();
+        let report = check(&root);
+        refused(&report, "impossible");
+        assert!(
+            report["findings"]["impossible"]["disposition"]["detail"]
+                .as_str()
+                .unwrap()
+                .contains("empty")
+        );
+    }
+}
+
+#[test]
+fn lean_orders_transitive_where_premises_before_a_dependent_bound() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("main.plumb"),
+        r#"
+theory T {
+  a : 1 in [0, 1]
+  q : 1 in [1, T.a]
+  z : 1 in [0, 1]
+  zz : 1 in [1, 1]
+  where a == z
+  where z == zz
+}
+claim reflexive : T.q == T.q by lean refute "refute.lean"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("refute.lean"),
+        format!(
+            "by\n  {INTRO_FIELD}\n  intro all\n  have le := (PlumbLtIff _ _).mp PlumbZeroLtOne\n  exact le.2 (all PlumbZero (PlumbLeRefl _) le.1 PlumbZero (PlumbLeRefl _) le.1 rfl).1"
+        ),
+    )
+    .unwrap();
+
+    let lowered = goal(&root, "reflexive");
+    let proposition = lowered["proposition"].as_str().unwrap();
+    let bound = proposition.find("PlumbLe PlumbOne «p_T_a»").unwrap();
+    for premise in ["«p_T_a» = «p_T_z»", "«p_T_z» = «p_T_zz»"] {
+        assert!(proposition.find(premise).unwrap() < bound, "{proposition}");
+    }
+    if live_backend(&root, false).is_some() {
+        refused(&check(&root), "reflexive");
+    }
+}
+
+const BOUND_DESCENDANT_THEORY: &str = r#"
+theory T {
+  a : 1 in [0, 1]
+  q : 1 in [1, T.a]
+  r : 1 in [0, T.q]
+  where a == r
+}
+"#;
+
+#[test]
+fn lean_orders_where_premises_on_bound_descendants_after_their_bound() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("main.plumb"),
+        format!(
+            r#"{BOUND_DESCENDANT_THEORY}
+claim reflexive : T.q == T.q by lean "proof.lean""#
+        ),
+    )
+    .unwrap();
+
+    let lowered = goal(&root, "reflexive");
+    let proposition = lowered["proposition"].as_str().unwrap();
+    let bound = proposition.find("PlumbLe PlumbOne «p_T_a»").unwrap();
+    let binder = proposition.find("∀ («p_T_r»").unwrap();
+    let premise = proposition.find("«p_T_a» = «p_T_r»").unwrap();
+    assert!(bound < binder && binder < premise, "{proposition}");
+}
+
+#[test]
+fn lean_refutation_requires_a_complete_admissible_assignment() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+    if live_backend(&root, false).is_none() {
+        return;
+    }
+    fs::write(
+        root.join("main.plumb"),
+        format!(
+            r#"{BOUND_DESCENDANT_THEORY}
+claim invalid_counterexample : T.q == T.q by lean refute "partial.lean"
+claim valid_counterexample : T.q != T.q by lean refute "complete.lean"
+"#
+        ),
+    )
+    .unwrap();
+    for (file, proof) in [
+        (
+            "partial.lean",
+            r#"intro all
+  have le := (PlumbLtIff _ _).mp PlumbZeroLtOne
+  exact le.2 (all PlumbZero (PlumbLeRefl _) le.1).1"#,
+        ),
+        (
+            "complete.lean",
+            r#"intro all
+  have le := ((PlumbLtIff _ _).mp PlumbZeroLtOne).1
+  have refl := PlumbLeRefl PlumbOne
+  exact all PlumbOne le refl PlumbOne refl refl PlumbOne le refl rfl refl le rfl"#,
+        ),
+    ] {
+        fs::write(root.join(file), format!("by\n  {INTRO_FIELD}\n  {proof}")).unwrap();
+    }
+    let report = check(&root);
+    refused(&report, "invalid_counterexample");
+    certificate(&report, "valid_counterexample");
+    assert_eq!(
+        report["findings"]["valid_counterexample"]["disposition"]["outcome"]["outcome"],
+        "conflict"
+    );
+}
+
+#[test]
+fn lean_where_binds_only_the_active_theory_parameters() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("main.plumb"),
+        r#"
+theory T {
+  p : 1 in [0, 1]
+  k : 1 in [0, 1]
+  where T.p == 1
+}
+theory Replaced extends T {
+  def p : Dimensionless = 1
+}
+theory Inherited extends T {
+}
+claim replaced : Replaced.k == Replaced.k by lean "replaced.lean"
+claim inherited : Inherited.p == 1 by lean "inherited.lean"
+"#,
+    )
+    .unwrap();
+    for (file, proof) in [
+        ("replaced.lean", "intro _ k _ _\n  rfl"),
+        ("inherited.lean", "intro p _ _ allowed\n  exact allowed"),
+    ] {
+        fs::write(root.join(file), format!("by\n  {INTRO_FIELD}\n  {proof}")).unwrap();
+    }
+    let replaced = goal(&root, "replaced");
+    let proposition = replaced["proposition"].as_str().unwrap();
+    assert!(
+        proposition.contains("(PlumbOne = PlumbOne) → ∀ («p_Replaced_k»")
+            && !proposition.contains("p_T_p"),
+        "{proposition}"
+    );
+    let inherited = goal(&root, "inherited");
+    assert!(
+        inherited["proposition"]
+            .as_str()
+            .unwrap()
+            .contains("(«p_Inherited_p» = PlumbOne) → («p_Inherited_p» = PlumbOne)"),
+        "{inherited}"
+    );
+    let live = live_backend(&root, false).is_some();
+    if live {
+        let report = check(&root);
+        certificate(&report, "replaced");
+        certificate(&report, "inherited");
+    }
+
+    for source in [
+        r#"
+theory E {
+  p : 1 in [0, 0]
+  def m : 1 = p
+}
+theory S {
+  p : 1 in [1, 1]
+  where E.m == 1
+}
+claim leak : S.p == S.p by lean "replaced.lean"
+"#,
+        r#"
+theory Base {
+  p : 1 in [0, 1]
+  def own : 1 = p
+}
+theory E extends Base {
+  def m : 1 = Base.own
+}
+theory S extends Base {
+  where E.m == 1
+}
+claim leak : S.p == S.p by lean "replaced.lean"
+"#,
+    ] {
+        fs::write(root.join("main.plumb"), source).unwrap();
+        if live {
+            let report = check(&root);
+            let finding = &report["findings"]["leak"]["disposition"];
+            assert_eq!(finding["reason"], "unsupported", "{finding}");
+            assert!(
+                finding["detail"]
+                    .as_str()
+                    .unwrap()
+                    .contains("cannot bind `p` to a parameter of `S`"),
+                "{finding}"
+            );
+        }
+    }
+}
+
+#[test]
+fn lean_claim_and_where_expand_ancestor_parameters_on_the_same_instance() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+    if live_backend(&root, false).is_none() {
+        return;
+    }
+    fs::write(
+        root.join("main.plumb"),
+        r#"
+theory Base { p : 1 in [0, 0] }
+theory T extends Base {
+  def p : Dimensionless = 1
+  def m : Dimensionless = Base.p
+  where m == 1
+}
+claim wrong : T.m == 0 by lean "base.lean"
+claim right : T.m == 1 by lean "instance.lean"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("base.lean"),
+        format!("by\n  {INTRO_FIELD}\n  intro _ p lo hi\n  exact PlumbLeAntisymm _ _ hi lo"),
+    )
+    .unwrap();
+    fs::write(root.join("instance.lean"), "by intro h; exact h").unwrap();
+    let report = check(&root);
+    refused(&report, "wrong");
+    certificate(&report, "right");
+}
+
+#[test]
+fn lean_top_level_aliases_preserve_foreign_instances_in_where() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+    if live_backend(&root, false).is_none() {
+        return;
+    }
+    fs::write(
+        root.join("proof.lean"),
+        format!("by\n  {INTRO_FIELD}\n  intro p lo hi h\n  exact h.elim id id"),
+    )
+    .unwrap();
+    for alias in ["convention", "def"] {
+        fs::write(
+            root.join("main.plumb"),
+            format!(
+                r#"
+theory Base {{ p : 1 in [0, 0] }}
+{alias} imported : Dimensionless = Base.p
+theory E extends Base {{ def m : Dimensionless = imported }}
+theory S extends Base {{
+  p : 1 in [0, 1]
+  where p == 0 or E.m == 0
+}}
+claim leak : S.p == 0 by lean "proof.lean"
+"#
+            ),
+        )
+        .unwrap();
+        let report = check(&root);
+        let finding = &report["findings"]["leak"]["disposition"];
+        assert_eq!(finding["reason"], "unsupported", "{alias}: {finding}");
+        assert!(
+            finding["detail"]
+                .as_str()
+                .unwrap()
+                .contains("cannot bind `Base.p` to a parameter of `S`"),
+            "{alias}: {finding}"
+        );
     }
 }
