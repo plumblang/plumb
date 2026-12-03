@@ -1,7 +1,8 @@
 import std.astronomy.sirens.dark_sirens
-import std.astronomy.sirens.gw170817 (gw170817_fixed_sky_distance)
+import std.astronomy.sirens.gw170817 (gw170817_hubble_mode)
 import std.astronomy.sirens.gw170817_joint (ontology.gw_em_distance_equivalence)
 import std.cosmology.flrw (cosmo.hubble_constant)
+import std.cosmology.lss.lensing (des_y6_s8)
 
 theory population_conditioned_trial {
   hubble: km/s/Mpc
@@ -28,13 +29,13 @@ compare changed_gw_propagation_needs_new_selection: gwtc5_des_dark_hubble ~ popu
   expect blocked incompatible_conditioning from ontology.gw_em_distance_equivalence
   by exclusion_contour
 
-compare no_second_gw170817: gwtc5_des_dark_bright_hubble, gw170817_fixed_sky_distance ~ gr_population_trial
+compare bright_siren_result_reuses_gw170817: gwtc5_des_dark_bright_hubble, gw170817_hubble_mode ~ gr_population_trial
   at hubble = 70 km/s/Mpc
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
-compare no_second_des_gold: gwtc5_des_dark_hubble, gwtc5_des_y6_gold ~ gr_population_trial
+compare des_y6_3x2pt_reuses_gold: gwtc5_des_dark_hubble, des_y6_s8 ~ gr_population_trial
   at hubble = 70 km/s/Mpc
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence

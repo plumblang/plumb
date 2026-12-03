@@ -1,5 +1,7 @@
 -- LVK GWTC-5.0 cosmology, LIGO-P2600018-v14, Eqs. (1)–(3), Appendix A
 -- and Table 3, FullPop-4.0 with luminosity-weighted DES Y6 Gold r band.
+-- The abstract and Table 3 quote the dark + GW170817 result of 71.0 +9.0/-7.1 km/s/Mpc.
+-- The dark-only interval below uses the quantiles of the pinned Zenodo posterior draws.
 import std.astronomy.sirens.gw170817 (siren.luminosity_distance)
 import std.astronomy.sirens.gw170817_joint (siren.em_luminosity_distance, ontology.gw_em_distance_equivalence)
 import std.cosmology.flrw (cosmo.hubble_constant, cosmo.posterior_lineage)
@@ -56,6 +58,7 @@ def dark_siren_luminosity_cut(apparent_limit: mag, distance_modulus: mag, charac
 
 def dark_siren_schechter_weight(luminosity, alpha, host_weight_exponent): Dimensionless = luminosity^(alpha + host_weight_exponent) * exp(-luminosity)
 
+-- The DES Y6 MagLim++ 3x2pt lens sample also draws from this Gold catalog.
 inference gwtc5_des_y6_gold: cosmo.posterior_lineage {
   derived from benchmark.des_y6_gold_galaxy_catalog, benchmark.gwtc5_des_rband_redshift_completeness
 }
@@ -64,6 +67,7 @@ inference gwtc5_dark_selection_data: cosmo.posterior_lineage {
   derived from gwtc5_des_y6_gold, benchmark.gwtc5_235_cbc_pe_posteriors, benchmark.gwtc5_o1_o4b_recovered_injections
 }
 
+-- Linear sample quantiles at 0.1585, 0.5 and 0.8415, rounded to 0.1 km/s/Mpc.
 inference gwtc5_des_dark_hubble: cosmo.hubble_constant {
   value 67.6 km/s/Mpc
   noise published_interval(lower = 54.9 km/s/Mpc, upper = 81.2 km/s/Mpc, level = 0.683) assuming stat.gwtc5_hubble_interval

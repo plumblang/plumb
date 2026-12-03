@@ -91,9 +91,10 @@ inference des_y3_bao_s8: growth.s8 {
 assumption regime.s8_reduction: RegimeApproximation "Published flat LCDM S8 reduction with GR Weyl potential and survey nonlinear response"
 
 -- DES Y6 arXiv:2601.14559, fiducial 3x2pt marginal, including shear.
--- DES Y3 shear is a shared subset of the survey lineage.
+-- DES Y3 shear is a shared subset of the survey lineage. The MagLim++ lens
+-- sample selects from DES Y6 Gold (Weaverdyck et al., arXiv:2601.14484, Sec. II A).
 inference des_y6_s8: growth.s8 = 0.789 +- 0.012 {
   assuming stat.gaussian_compressed
-  derived from benchmark.des_y3_shear_correlations
+  derived from benchmark.des_y3_shear_correlations, benchmark.des_y6_gold_galaxy_catalog
   conditioned on des_y6_s8_reduction requires regime.s8_reduction
 }

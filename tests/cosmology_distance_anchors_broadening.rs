@@ -54,8 +54,7 @@ fn megamaser_flow_and_ladder_anchor() {
         "SharedLineage"
     );
     assert!(
-        report.findings[overlap].measures["overlap.first"]
-            .contains("benchmark.mcp2020_ugc3789")
+        report.findings[overlap].measures["overlap.first"].contains("benchmark.mcp2020_ugc3789")
     );
 }
 
@@ -106,8 +105,22 @@ fn dark_siren_population_and_catalogue_conditioning() {
         "changed_gw_propagation_needs_new_selection",
         RefusalReason::IncompatibleConditioning,
     );
-    for finding in ["no_second_gw170817", "no_second_des_gold"] {
+    for (finding, lineage) in [
+        (
+            "bright_siren_result_reuses_gw170817",
+            "benchmark.gw170817_ligo_virgo_strain",
+        ),
+        (
+            "des_y6_3x2pt_reuses_gold",
+            "benchmark.des_y6_gold_galaxy_catalog",
+        ),
+    ] {
         assert_blocked(&report, finding, RefusalReason::UnknownDatasetDependence);
+        assert_eq!(
+            report.findings[finding].measures["overlap.class"],
+            "SharedLineage"
+        );
+        assert!(report.findings[finding].measures["overlap.first"].contains(lineage));
     }
 }
 

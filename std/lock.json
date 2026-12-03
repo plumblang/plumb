@@ -209,9 +209,10 @@
     },
     "std.astronomy.sirens.dark_sirens": {
       "path": "astronomy/sirens/dark_sirens.plumb",
-      "sha256": "092706958e780fd019c90e9f52081b865ccfb7ace28311d67fbf03495ff848d3",
-      "byte_length": 7002,
-      "revision": 1,
+      "sha256": "e82b4b4d51b1e8e82c97d7a69557ea4eecd6243f3fddf0d1004ed451895f7dea",
+      "byte_length": 7335,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astronomy.sirens.gw170817",
         "std.astronomy.sirens.gw170817_joint",
@@ -1444,10 +1445,10 @@
     },
     "std.cosmology.lss.lensing": {
       "path": "cosmology/lss/lensing.plumb",
-      "sha256": "6f6f95395e7c627e8e835f49fdf100c22cf930af465658e6491e3695f58ac968",
-      "byte_length": 6381,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "c9b2cc88082b8402cc4d40b2fcd0a6edc54f31a58b595285f285d488ca3a3cf6",
+      "byte_length": 6522,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.cosmology.flrw",
         "std.cosmology.bbn.deuterium",
