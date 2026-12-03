@@ -39,7 +39,7 @@ Plumb accepts the unit symbols in this table. For a prefix absent from the table
 | Dimension | Allowed unit symbols |
 | --- | --- |
 | Dimensionless | `1` (use `Dimensionless` in type annotations) |
-| Length | `m`, `cm`, `mm`, `km`, `um`, `nm`, `fm`, `AU`, `pc`, `kpc`, `Mpc`, `l_Pl` |
+| Length | `m`, `cm`, `mm`, `km`, `um`, `nm`, `fm`, `AU`, `pc`, `kpc`, `Mpc` |
 | Time | `s`, `ms`, `us`, `ns`, `d` (86400 s), `yr` (Julian year, 31557600 s), `Gyr` (a billion Julian years) |
 | Frequency | `Hz`, `kHz`, `MHz`, `GHz` |
 | Mass | `kg`, `g`, `Msun` |
@@ -78,6 +78,8 @@ convention H100 : km/s/Mpc = 100 km/s/Mpc "Reference Hubble scale"
 ```
 
 Conventions are exact point values (no uncertainty propagated). Use `measurement` for a measured quantity and `inference` for an adjusted constant. In `std.core`, `m_e_codata2022` and `G_codata2022` carry their published marginal uncertainties and input lineage.
+
+To convert Planck lengths to metres, derive the length from $\sqrt{\hbar G/c^3}$ and propagate the uncertainty in $G$.
 
 ### `assumption` — Typed Epistemic Premises
 

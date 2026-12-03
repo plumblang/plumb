@@ -65,7 +65,7 @@ With the `plumb` binary installed, start with these commands.
 ## Built-in unit symbols
 
 - Dimensionless `1` or `Dimensionless` in annotations
-- Length `m`, `km`, `um`, `nm`, `cm`, `mm`, `fm`, `AU`, `pc`, `kpc`, `Mpc`, `l_Pl`
+- Length `m`, `km`, `um`, `nm`, `cm`, `mm`, `fm`, `AU`, `pc`, `kpc`, `Mpc`
 - Time `s`, `ms`, `us`, `ns`, `d`, `yr`, `Gyr`
 - Frequency `Hz`, `kHz`, `MHz`, `GHz`
 - Mass `kg`, `g`, `Msun`

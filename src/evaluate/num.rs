@@ -180,7 +180,6 @@ pub fn unit_symbol_scale(sym: &str) -> Option<UnitScale> {
             "mm" => q_rat(1, 1_000),
             "fm" => Q::new(BigInt::from(1u8), BigInt::from(10u8).pow(15)),
             "AU" => q_int(AU_METRES),
-            "l_Pl" => Q::new(BigInt::from(1_616_255u64), BigInt::from(10u8).pow(41)),
             "s" => q_one(),
             "ms" => q_rat(1, 1_000),
             "us" => q_rat(1, 1_000_000),

@@ -96,11 +96,6 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         description: "megaparsec",
     },
     UnitDef {
-        symbol: "l_Pl",
-        dimension: Dimension::Length,
-        description: "Planck length",
-    },
-    UnitDef {
         symbol: "s",
         dimension: Dimension::Time,
         description: "second",

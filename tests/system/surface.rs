@@ -105,6 +105,61 @@ fn scalar_takes_its_unit_from_the_declared_role_or_checks_the_stated_one() {
     untyped.assert_code_at(Code::UnresolvedName, "Axes");
 }
 
+#[test]
+fn planck_length_uses_the_codata_g_uncertainty() {
+    let checked = case(
+        r#"
+import std.core (hbar, G, G_codata2022, c)
+
+role metrology.planck_length: m
+assumption regime.planck_length_linearization: RegimeApproximation "First-order propagation of CODATA G uncertainty through the Planck length at its recommended central value."
+
+-- CODATA 2022, doi:10.1103/RevModPhys.97.025002, Table XXXIII.
+-- Scale the square root to order unity for the interval calculation.
+def planck_length_at_g(g: m^3/kg/s^2): m = 1e-35 m * sqrt(hbar * g / (c^3 * (1e-35 m)^2))
+def length_at_central_g: m = 1.616255024424e-35 m
+
+claim central_value: abs(planck_length_at_g(G) - length_at_central_g) < 1e-47 m
+  by interval_enclosure
+
+-- d(length)/dG = length/(2 G). The affine value inherits the Gaussian width from G.
+inference planck_length: metrology.planck_length {
+  value length_at_central_g * (1 + (G_codata2022 - G) / (2 * G))
+  assuming regime.planck_length_linearization
+}
+
+theory proposed_length {
+  length: m
+  predict metrology.planck_length = length
+}
+
+compare published: planck_length ~ proposed_length
+  at length = 1.616255e-35 m
+  accept abs(pull) <= 1
+  by gaussian_ldlt
+
+compare within_propagated_width: planck_length ~ proposed_length
+  at length = 1.616270e-35 m
+  accept abs(pull) <= 1
+  by gaussian_ldlt
+
+compare incompatible: planck_length ~ proposed_length
+  at length = 1.616300e-35 m
+  accept abs(pull) <= 1
+  by gaussian_ldlt
+"#,
+    )
+    .check();
+    checked.assert_clean();
+    checked.assert_class("central_value", "conditional_result");
+    checked.assert_class("published", "compared");
+    checked.assert_class("within_propagated_width", "compared");
+    checked.assert_conflict("incompatible", ConflictKind::DeclaredBudgetExceeded);
+
+    let refused = case("def length = 1 l_Pl").check_expecting_diagnostics();
+    refused.assert_code_at(Code::UnknownUnit, "l_Pl");
+}
+
 const FLUX_AXES: &str = r#"{
   "schema_version": "plumb.axis_manifest/v1",
   "id": "flux_2",
