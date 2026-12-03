@@ -10,7 +10,8 @@ assumption regime.desi_dr1_pv_templates: RegimeApproximation "The DESI DR1 joint
 assumption stat.desi_dr1_pv_consensus_gaussian: StatisticalModel "Use the published growth consensus and its Gaussian width. The authors combined the correlated estimators using fits to common AbacusSummit mocks. The released scalar has already incorporated the correlations among the three methods."
 
 inference desi_dr1_pv_sample: cosmo.posterior_lineage {
-  -- BGS analyses use different radial cuts. The lineage marks the common survey and unquantified cross-covariance across the redshift cut.
+  -- Turner et al. (2025), §§2.1 and 4.3.5, use BGS at z < 0.1. The BGS tag records the
+  -- common density survey across radial cuts; desi_growth_sample describes the LRG2 ShapeFit input.
   derived from benchmark.desi_bgs_density_field, benchmark.desi_dr1_pv_fp_tf
 }
 

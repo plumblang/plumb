@@ -1090,9 +1090,10 @@
     },
     "std.cosmology.lss.desi_dr1_peculiar_velocities": {
       "path": "cosmology/lss/desi_dr1_peculiar_velocities.plumb",
-      "sha256": "1a3530c67d814a6845c038432cf72c62c5be1167541e8bcd898b72996f516f1b",
-      "byte_length": 1884,
-      "revision": 1,
+      "sha256": "a919f2c6a57c80ed0c3dc02db5880ed549c96ad4338643ff83f9c6a09021a7b8",
+      "byte_length": 1935,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.flrw",
         "std.cosmology.lss.growth"
