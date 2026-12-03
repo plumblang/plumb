@@ -89,3 +89,28 @@ fn shapefit_refuses_its_own_growth_marginal_and_desi_dr2() {
     assert_shared_origin(&report, "lrg2_and_its_amplitude", "desi_growth_sample");
     assert_shared_origin(&report, "lrg2_and_desi_dr2", "desi_dr1_dr2_tracers");
 }
+
+#[test]
+fn said_peculiar_velocities_refuse_reused_density_and_flow_inputs() {
+    let said = check_example("pv_said_2020.plumb", 6);
+    assert_eq!(
+        said.findings["local_growth_near_centre"].measures["chi2"],
+        "16/81"
+    );
+    assert_shared_origin(
+        &said,
+        "sixdf_density_and_velocities",
+        "benchmark.sixdf_redshift_survey",
+    );
+    assert_shared_origin(
+        &said,
+        "ngc4993_flow_and_velocities",
+        "benchmark.carrick2015_ngc4993_flow",
+    );
+
+    assert_shared_origin(
+        &said,
+        "sdss_density_and_velocities",
+        "benchmark.sdss_dr7_galaxy_redshifts",
+    );
+}

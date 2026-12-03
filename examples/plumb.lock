@@ -785,6 +785,19 @@
       ],
       "artifacts": []
     },
+    "cosmology.pv_said_2020": {
+      "path": "cosmology/pv_said_2020.plumb",
+      "sha256": "413dc8ed29ee482492526753e3b4f3d78d306c4cdeda23945014c8abddfd0bde",
+      "byte_length": 1482,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.peculiar_velocities",
+        "std.cosmology.lss.sdss_mgs",
+        "std.cosmology.lss.sixdf_2011_bao",
+        "std.astronomy.sirens.gw170817"
+      ],
+      "artifacts": []
+    },
     "cosmology.radiation_helium": {
       "path": "cosmology/radiation_helium.plumb",
       "sha256": "691bb86dc43c0407badccb4a41fbefa95def494a3fbe956e0d4a3a554f80b271",

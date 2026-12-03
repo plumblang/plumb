@@ -528,6 +528,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/lss/lensing.plumb"),
     ),
     (
+        "std.cosmology.lss.peculiar_velocities",
+        "std/cosmology/lss/peculiar_velocities.plumb",
+        include_str!("../std/cosmology/lss/peculiar_velocities.plumb"),
+    ),
+    (
         "std.cosmology.lss.sdss_mgs",
         "std/cosmology/lss/sdss_mgs.plumb",
         include_str!("../std/cosmology/lss/sdss_mgs.plumb"),
@@ -1497,6 +1502,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/radius_hydrogen_2026.table.json",
         include_str!("../std/data/radius_hydrogen_2026.table.json"),
+    ),
+    (
+        "data/said_2020_growth.axes.json",
+        include_str!("../std/data/said_2020_growth.axes.json"),
+    ),
+    (
+        "data/said_2020_growth.cov.json",
+        include_str!("../std/data/said_2020_growth.cov.json"),
+    ),
+    (
+        "data/said_2020_growth.table.json",
+        include_str!("../std/data/said_2020_growth.table.json"),
     ),
     (
         "data/shoes_calibrator_mb.cov.json",

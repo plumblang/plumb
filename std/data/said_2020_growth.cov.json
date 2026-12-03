@@ -1,0 +1,14 @@
+{
+  "schema_version": "plumb.matrix/v1",
+  "id": "said_2020_growth_covariance",
+  "axis_manifest_sha256": "cb99a9de53cf0558df87407351e71046077f706502b2f2643a2013dac63336f8",
+  "labels": [
+    "said_z0.035_f_sigma8"
+  ],
+  "includes": [],
+  "entries": [
+    [
+      "0.000729"
+    ]
+  ]
+}

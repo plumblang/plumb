@@ -1,0 +1,16 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "said_2020_growth_values",
+  "axis_manifest_sha256": "cb99a9de53cf0558df87407351e71046077f706502b2f2643a2013dac63336f8",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "said_z0.035_f_sigma8",
+      "values": {
+        "value": "0.338"
+      }
+    }
+  ]
+}

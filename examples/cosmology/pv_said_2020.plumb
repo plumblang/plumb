@@ -1,0 +1,43 @@
+-- Check near-present growth against the joint 6dFGSv/SDSS fit using the 2M++ velocity field.
+import std.cosmology.lss.peculiar_velocities
+import std.cosmology.lss.sdss_mgs (sdss_mgs_bao)
+import std.cosmology.lss.sixdf_2011_bao (sixdf_2011_bao)
+import std.astronomy.sirens.gw170817 (gw170817_group_flow)
+
+theory local_growth {
+  fsig
+  assume regime.velocity_index
+  predict growth.f_sigma8 = fsig
+}
+
+compare local_growth_near_centre: said_2020_fsigma8 ~ local_growth
+  at fsig = 0.35
+  assuming calibration.said_2020_field_and_distances
+  accept chi2 <= 3.841
+  expect compared
+  by gaussian_ldlt
+
+compare local_growth_high: said_2020_fsigma8 ~ local_growth
+  at fsig = 0.45
+  assuming calibration.said_2020_field_and_distances
+  accept chi2 <= 3.841
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare local_growth_no_field: said_2020_fsigma8 ~ local_growth
+  at fsig = 0.35
+  accept chi2 <= 3.841
+  expect blocked incompatible_conditioning from calibration.said_2020_field_and_distances
+  by gaussian_ldlt
+
+compare sixdf_density_and_velocities: said_2020_fsigma8, sixdf_2011_bao ~ local_growth
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare ngc4993_flow_and_velocities: said_2020_fsigma8, gw170817_group_flow ~ local_growth
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare sdss_density_and_velocities: said_2020_fsigma8, sdss_mgs_bao ~ local_growth
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

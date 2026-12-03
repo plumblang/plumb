@@ -1180,6 +1180,21 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.lss.peculiar_velocities": {
+      "path": "cosmology/lss/peculiar_velocities.plumb",
+      "sha256": "1a848da173bc3fcdc6b588c298aa0502e19ee9678f92293ff4f6cc86d106ce0e",
+      "byte_length": 2187,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.lss.growth"
+      ],
+      "artifacts": [
+        "data/said_2020_growth.axes.json",
+        "data/said_2020_growth.cov.json",
+        "data/said_2020_growth.table.json"
+      ]
+    },
     "std.cosmology.lss.sdss_mgs": {
       "path": "cosmology/lss/sdss_mgs.plumb",
       "sha256": "632de423ca3ac60c22a41a360dea94f7a81f6e1afaea7f1e75d9c1b4f7e7017c",
@@ -2866,6 +2881,21 @@
       "path": "data/radius_hydrogen_2026.table.json",
       "sha256": "3c9ac94634b37bf959f7a5a3c69e47b65c20972a1c4a534e1f5ce3ad2f48b875",
       "byte_length": 431
+    },
+    "data/said_2020_growth.axes.json": {
+      "path": "data/said_2020_growth.axes.json",
+      "sha256": "cb99a9de53cf0558df87407351e71046077f706502b2f2643a2013dac63336f8",
+      "byte_length": 230
+    },
+    "data/said_2020_growth.cov.json": {
+      "path": "data/said_2020_growth.cov.json",
+      "sha256": "57d21cad4a30775d194141fe5dcedd0bb4bc4f1b84c14cbf0f8fcdcb8a91add7",
+      "byte_length": 288
+    },
+    "data/said_2020_growth.table.json": {
+      "path": "data/said_2020_growth.table.json",
+      "sha256": "cf2254362b95a38c4193e489ffe0ceb48b99d7555824aef52471a308c49b716f",
+      "byte_length": 321
     },
     "data/shoes_calibrator_mb.cov.json": {
       "path": "data/shoes_calibrator_mb.cov.json",
