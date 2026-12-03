@@ -32,3 +32,8 @@ fn hcn_thermometry_preserves_sightline_overlap() {
 fn co_thermometry_checks_the_two_sightlines_separately() {
     check_example("co_thermometry", 6);
 }
+
+#[test]
+fn sz_temperature_uses_the_shared_bandpass_error() {
+    check_example("sz_thermometry", 5);
+}

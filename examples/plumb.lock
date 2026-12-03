@@ -750,6 +750,17 @@
       ],
       "artifacts": []
     },
+    "cosmology.cmb_sz_thermometry": {
+      "path": "cosmology/cmb_sz_thermometry.plumb",
+      "sha256": "2119d093f02c4fad265d71f57127e8f0b4f96cf73da123efa8a3f7e97d5abaf8",
+      "byte_length": 1950,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb.hurier_2014",
+        "std.cosmology.cmb.temperature_scaling"
+      ],
+      "artifacts": []
+    },
     "cosmology.desi_bao": {
       "path": "cosmology/desi_bao.plumb",
       "sha256": "7725883a4a79c5b4a1a12fb51e44023b608900508f63ca561789f1cd706dcf17",

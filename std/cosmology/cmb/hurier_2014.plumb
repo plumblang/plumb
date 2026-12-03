@@ -1,0 +1,49 @@
+-- Hurier et al., A&A 561, A143 (2014), doi:10.1051/0004-6361/201322632,
+-- arXiv:1311.4694v3, §§4.1, 5.3, 6.3, 7 and Tables 3–4. All 18 populated
+-- redshift bins in increasing order. Empty bins carry no temperature constraint.
+import std.thermo (regime.blackbody_photon_gas)
+import std.cosmology.cmb.temperature_scaling (cmb_temperature_from_redshift)
+
+role cosmo.cmb_temperature_tsz: K "Cluster-rest-frame blackbody temperature inferred from the stacked thermal SZ spectrum in a redshift bin"
+
+assumption regime.tsz_cluster_spectral_fit: RegimeApproximation "Use the Planck-cluster stack and its relativistic thermal SZ template with effective electron temperature, dust cleaning and radio contamination treatment from Hurier et al. The fit treats the incident spectrum as a blackbody."
+
+assumption calibration.planck_tsz_bandpass: CalibrationAndInstrument "Propagate the Planck channel bandpass response into one common stochastic temperature shift across the redshift bins. Follow the paper in neglecting the smaller dipole-calibration error."
+
+assumption stat.tsz_temperature_covariance: StatisticalModel "Approximate the tabulated first and second likelihood moments by a Gaussian. The printed statistical errors are independent across stacks and bandpass standard uncertainties are fully positively correlated."
+
+catalogue hurier_2014_redshift_bins: "Populated cluster redshift bins in Hurier et al. Table 4"
+
+release hurier_2014_planck_cluster_stacks: "Hurier et al. 2014 Table 4 populated Planck cluster stacks"
+  objects hurier_2014_redshift_bins
+
+-- Table 3 z_eff coordinates are cluster means weighted by the Y_500 flux.
+artifact hurier_2014_sz_axes: Axes
+  from "data/sz_tcmb_hurier_2014.axes.json"
+  rows 18
+  release hurier_2014_planck_cluster_stacks
+
+artifact hurier_2014_sz_values: CSV
+  from "data/sz_tcmb_hurier_2014.csv"
+  axes hurier_2014_sz_axes
+  layout table
+  labels "id"
+  rows 18
+
+-- In K², C_ij = delta_ij stat_i² + bandpass_i bandpass_j, in Table 4 order.
+artifact hurier_2014_sz_covariance: CSV
+  from "data/sz_tcmb_hurier_2014_covariance.csv"
+  axes hurier_2014_sz_axes, hurier_2014_sz_axes
+  layout matrix
+  rows 18
+
+inference hurier_2014_sz_temperature: Vector[hurier_2014_sz_axes, K] {
+  value hurier_2014_sz_values["temperature_k"] * 1 K
+  noise gaussian(cov = hurier_2014_sz_covariance) assuming stat.tsz_temperature_covariance
+  derived from benchmark.planck_hfi_high_ell_sky, hurier_2014_planck_cluster_stacks
+  conditioned on planck_tsz_thermometry requires regime.blackbody_photon_gas, regime.tsz_cluster_spectral_fit, calibration.planck_tsz_bandpass
+}
+
+-- Hurier Eq. (1). The scalar family applies only to a blackbody monopole;
+-- a nonthermal spectrum requires a new SZ transfer and reduction.
+def tsz_power_law_temperature(T0: K, z, beta): K = if beta == 0 then cmb_temperature_from_redshift(T0, z) else T0 * exp((1 - beta) * ln(1 + z))

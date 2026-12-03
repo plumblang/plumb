@@ -1,0 +1,49 @@
+import std.cosmology.cmb.hurier_2014
+import std.cosmology.cmb.temperature_scaling (regime.cmb_adiabatic_redshift)
+
+theory adiabatic_sz_temperature {
+  assume regime.blackbody_photon_gas, regime.cmb_adiabatic_redshift
+  predict cosmo.cmb_temperature_tsz(z) = tsz_power_law_temperature(2.72548 K, z, 0)
+}
+
+theory sz_temperature_power_law {
+  beta
+  assume regime.blackbody_photon_gas
+  predict cosmo.cmb_temperature_tsz(z) = tsz_power_law_temperature(2.72548 K, z, beta)
+}
+
+-- Fixsen (2009), doi:10.1088/0004-637X/707/2/916, Table 2 supplies the
+-- fixed T0. Evaluate at the Table 3 effective redshifts with the rounded Table 4 errors.
+compare sz_adiabatic: hurier_2014_sz_temperature ~ adiabatic_sz_temperature
+  assuming regime.tsz_cluster_spectral_fit, calibration.planck_tsz_bandpass
+  accept chi2 <= 24
+  expect compared
+  by gaussian_ldlt
+
+-- Hurier §7.2 reports beta = 0.009 at its fitted point.
+compare sz_small_deviation: hurier_2014_sz_temperature ~ sz_temperature_power_law
+  at beta = 0.009
+  assuming regime.tsz_cluster_spectral_fit, calibration.planck_tsz_bandpass
+  accept chi2 <= 24
+  expect compared
+  by gaussian_ldlt
+
+compare sz_no_evolution: hurier_2014_sz_temperature ~ sz_temperature_power_law
+  at beta = 1
+  assuming regime.tsz_cluster_spectral_fit, calibration.planck_tsz_bandpass
+  accept chi2 <= 24
+  expect conflict certified_enclosure
+  by gaussian_ldlt
+
+compare sz_missing_bandpass_calibration: hurier_2014_sz_temperature ~ adiabatic_sz_temperature
+  assuming regime.tsz_cluster_spectral_fit
+  accept chi2 <= 24
+  expect blocked incompatible_conditioning from calibration.planck_tsz_bandpass
+  by gaussian_ldlt
+
+-- Arithmetic regression for the published rank-one bandpass covariance.
+compare sz_full_covariance_control: hurier_2014_sz_temperature ~ adiabatic_sz_temperature
+  assuming regime.tsz_cluster_spectral_fit, calibration.planck_tsz_bandpass
+  accept 15.483 < chi2 < 15.4831
+  expect compared
+  by gaussian_ldlt

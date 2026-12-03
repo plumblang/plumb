@@ -443,6 +443,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/cmb/firas_residual_metric.plumb"),
     ),
     (
+        "std.cosmology.cmb.hurier_2014",
+        "std/cosmology/cmb/hurier_2014.plumb",
+        include_str!("../std/cosmology/cmb/hurier_2014.plumb"),
+    ),
+    (
         "std.cosmology.cmb.kotani_2025",
         "std/cosmology/cmb/kotani_2025.plumb",
         include_str!("../std/cosmology/cmb/kotani_2025.plumb"),
@@ -1777,6 +1782,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/solar_neutrino_sno_salt.table.json",
         include_str!("../std/data/solar_neutrino_sno_salt.table.json"),
+    ),
+    (
+        "data/sz_tcmb_hurier_2014.axes.json",
+        include_str!("../std/data/sz_tcmb_hurier_2014.axes.json"),
+    ),
+    (
+        "data/sz_tcmb_hurier_2014.csv",
+        include_str!("../std/data/sz_tcmb_hurier_2014.csv"),
+    ),
+    (
+        "data/sz_tcmb_hurier_2014_covariance.csv",
+        include_str!("../std/data/sz_tcmb_hurier_2014_covariance.csv"),
     ),
     (
         "data/zfourge_2014.axes.json",

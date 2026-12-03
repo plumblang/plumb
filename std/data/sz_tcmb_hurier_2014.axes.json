@@ -1,0 +1,132 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "hurier_2014_sz_axes",
+  "items": [
+    {
+      "id": "z00",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.037",
+      "object": "z00"
+    },
+    {
+      "id": "z05",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.072",
+      "object": "z05"
+    },
+    {
+      "id": "z10",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.125",
+      "object": "z10"
+    },
+    {
+      "id": "z15",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.171",
+      "object": "z15"
+    },
+    {
+      "id": "z20",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.220",
+      "object": "z20"
+    },
+    {
+      "id": "z25",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.273",
+      "object": "z25"
+    },
+    {
+      "id": "z30",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.322",
+      "object": "z30"
+    },
+    {
+      "id": "z35",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.377",
+      "object": "z35"
+    },
+    {
+      "id": "z40",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.428",
+      "object": "z40"
+    },
+    {
+      "id": "z45",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.471",
+      "object": "z45"
+    },
+    {
+      "id": "z50",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.525",
+      "object": "z50"
+    },
+    {
+      "id": "z55",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.565",
+      "object": "z55"
+    },
+    {
+      "id": "z60",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.618",
+      "object": "z60"
+    },
+    {
+      "id": "z65",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.676",
+      "object": "z65"
+    },
+    {
+      "id": "z70",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.718",
+      "object": "z70"
+    },
+    {
+      "id": "z75",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.777",
+      "object": "z75"
+    },
+    {
+      "id": "z85",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.870",
+      "object": "z85"
+    },
+    {
+      "id": "z95",
+      "role": "cosmo.cmb_temperature_tsz",
+      "unit": "K",
+      "coordinate": "z=0.972",
+      "object": "z95"
+    }
+  ]
+}

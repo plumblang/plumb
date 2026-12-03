@@ -955,6 +955,21 @@
         "data/firas_metric_residuals.csv"
       ]
     },
+    "std.cosmology.cmb.hurier_2014": {
+      "path": "cosmology/cmb/hurier_2014.plumb",
+      "sha256": "bac274d976a6f5343c8bb704a0300c5c446a3ba354f6f5657471686c24478a23",
+      "byte_length": 2887,
+      "revision": 1,
+      "imports": [
+        "std.thermo",
+        "std.cosmology.cmb.temperature_scaling"
+      ],
+      "artifacts": [
+        "data/sz_tcmb_hurier_2014.axes.json",
+        "data/sz_tcmb_hurier_2014.csv",
+        "data/sz_tcmb_hurier_2014_covariance.csv"
+      ]
+    },
     "std.cosmology.cmb.kotani_2025": {
       "path": "cosmology/cmb/kotani_2025.plumb",
       "sha256": "0245cbb070cb07f056d98d93211a4f91cccd8e2af56175628ab20d97e46f92a9",
@@ -3339,6 +3354,21 @@
       "path": "data/solar_neutrino_sno_salt.table.json",
       "sha256": "2d649b76e16493c8b7a4c92d9ddfbfe28e829a361e8d1922e45278eaf1534977",
       "byte_length": 472
+    },
+    "data/sz_tcmb_hurier_2014.axes.json": {
+      "path": "data/sz_tcmb_hurier_2014.axes.json",
+      "sha256": "10f3927c13dba7f84ea6120810b1b8d01ae186519ab371e0b03a9fc104f1d9f8",
+      "byte_length": 2743
+    },
+    "data/sz_tcmb_hurier_2014.csv": {
+      "path": "data/sz_tcmb_hurier_2014.csv",
+      "sha256": "d379a3f276d33d86fbd0b21e42314fe358d96542fae76d17825352d96e54b2a4",
+      "byte_length": 687
+    },
+    "data/sz_tcmb_hurier_2014_covariance.csv": {
+      "path": "data/sz_tcmb_hurier_2014_covariance.csv",
+      "sha256": "fa63a37cdebe8d1a4df3d9674f2e15aa30e1bf7cd56775a81f9e3c0c0ba9559a",
+      "byte_length": 2916
     },
     "data/zfourge_2014.axes.json": {
       "path": "data/zfourge_2014.axes.json",
