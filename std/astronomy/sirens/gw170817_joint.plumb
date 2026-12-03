@@ -15,7 +15,7 @@ roles siren {
 
 assumption ontology.gw_em_distance_equivalence: PhysicalOntology "Gravitational waves and electromagnetic radiation have the same luminosity distance for the sources under comparison."
 
-assumption stat.gw170817_joint_grid: StatisticalModel "Use the PRX Figure 4 low-spin volumetric-prior KDE at the counterpart sky position. Use native bilinear interpolation in distance and inclination. Retain all four corners of every cell touching a knot at or above 1% of the released KDE peak. Maximum verified relative error against all 4076 release knots at or above 1% of peak is exactly 0%; the bilinear surfaces coincide throughout every retained cell. The strain likelihood is evaluated only at or above that KDE threshold and below 180 degrees, where the inclination prior density is nonzero. Divide by the distance-squared and isotropic inclination sampling density. The other waveform, spin and calibration priors are retained."
+assumption stat.gw170817_joint_grid: StatisticalModel "Use the PRX Figure 4 low-spin volumetric-prior KDE at the counterpart sky position. Use native bilinear interpolation in distance and inclination. Retain all four corners of every cell touching a knot at or above 1% of the released KDE peak. Maximum verified relative error against all 4076 release knots at or above 1% of peak is exactly 0%; the bilinear surfaces coincide throughout every retained cell. Evaluate the likelihood at or above that KDE threshold and within 100 to 175 degrees, using inward-rounded cosine bounds for the strain rule. The released inclination grid starts at 100 degrees. Exclude the face-off band above 175 degrees because the released KDE has nonzero density at 180 degrees and division by the isotropic inclination prior creates an artificial peak there. Divide by the distance-squared and isotropic inclination sampling density. The other waveform, spin and calibration priors are retained."
 
 assumption regime.gw170817_jet_alignment: RegimeApproximation "Identify the jet symmetry axis with the binary total angular momentum, in the near-antialigned branch shown by the strain grid."
 
@@ -67,14 +67,15 @@ def gw170817_interpolated_density(distance: Mpc, inclination: deg): Dimensionles
 
 -- Below the active cutoff there is no strain likelihood from this crop.
 -- In (D, angle) coordinates the isotropic sampling density includes sin(angle).
-def gw170817_strain_likelihood(distance: Mpc, inclination: deg): Dimensionless = let density = gw170817_interpolated_density(distance, inclination) in density / (if 10 Mpc <= distance <= 55 Mpc and 100 deg <= inclination < 180 deg and density >= 0.00006990698706134972594 then (distance / 1 Mpc)^2 * sin(inclination) else 0)
+def gw170817_strain_likelihood(distance: Mpc, inclination: deg): Dimensionless = let density = gw170817_interpolated_density(distance, inclination) in density / (if 10 Mpc <= distance <= 55 Mpc and 100 deg <= inclination <= 175 deg and density >= 0.00006990698706134972594 then (distance / 1 Mpc)^2 * sin(inclination) else 0)
 
+-- cos(175 deg) and cos(100 deg), rounded toward the supported inclinations.
 rule gw170817_strain_response: (siren.luminosity_distance, siren.cos_inclination) -> siren.relative_strain_likelihood
   requires calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid
   valid when luminosity_distance >= 10 Mpc
   valid when luminosity_distance <= 55 Mpc
-  valid when cos_inclination > -1
-  valid when cos_inclination <= 0
+  valid when cos_inclination >= -0.9961946980917455
+  valid when cos_inclination <= -0.1736481776669304
   = gw170817_strain_likelihood(luminosity_distance, acos(cos_inclination))
 
 def gw170817_predicted_displacement(distance_em: Mpc, viewing: deg, opening: deg): mas = (if distance_em > 0 Mpc and 0 deg <= opening < viewing then c * 155 d / (distance_em * ((viewing - opening) / 1 rad)) else 1 / 0) * 1 rad

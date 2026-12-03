@@ -247,10 +247,10 @@
     },
     "std.astronomy.sirens.gw170817_joint": {
       "path": "astronomy/sirens/gw170817_joint.plumb",
-      "sha256": "05e1d65be57112a74ffd71fdcdf838aa2b36a98a9847ee12dc7f12108c6126d6",
-      "byte_length": 7160,
-      "revision": 8,
-      "supersedes": 7,
+      "sha256": "96ac5dff3f2127737cd6059886591cb9a17e23393d826ebde0bba879107af4a3",
+      "byte_length": 7513,
+      "revision": 9,
+      "supersedes": 8,
       "imports": [
         "std.astronomy.sirens.gw170817",
         "std.astronomy.sirens.gw170817_fig4_knots",

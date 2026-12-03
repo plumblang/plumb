@@ -61,6 +61,24 @@ fn megamaser_flow_and_ladder_anchor() {
 #[test]
 fn gw170817_joint_response_and_distance_roles() {
     let report = check_example("astronomy/gw170817_joint.plumb");
+    assert_eq!(
+        report.findings["strain_rule_matches_reference"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    assert_eq!(
+        report.findings["strain_rule_conflicts_with_reference"]
+            .disposition
+            .class_key(),
+        "conflict"
+    );
+    for finding in [
+        "strain_rule_refuses_face_off",
+        "strain_rule_refuses_below_grid",
+    ] {
+        assert_blocked(&report, finding, RefusalReason::DomainViolation);
+    }
     for finding in [
         "strain_response_matches_full_grid",
         "centroid_likelihood_has_a_tail",

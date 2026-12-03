@@ -63,10 +63,10 @@
     },
     "astronomy.gw170817_joint": {
       "path": "astronomy/gw170817_joint.plumb",
-      "sha256": "fdcdf41b32cf7badd6c06d991a2200ea08724a719f047670518c4a7fe8036a52",
-      "byte_length": 2753,
-      "revision": 8,
-      "supersedes": 7,
+      "sha256": "6140548df116016360c624c2193c7216945032778ed1d276f545db384703b2da",
+      "byte_length": 4440,
+      "revision": 9,
+      "supersedes": 8,
       "imports": [
         "std.astronomy.sirens.gw170817",
         "std.astronomy.sirens.gw170817_joint"
