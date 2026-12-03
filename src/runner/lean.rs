@@ -11,7 +11,7 @@ mod backend;
 pub use backend::doctor;
 #[cfg(unix)]
 pub(super) use backend::validate_cache_path;
-use backend::{Backend, cached, discover, private_cache, save};
+use backend::{Backend, cached, discover, private_cache, save, snapshot_lake_cache};
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -187,9 +187,81 @@ fn inspect_axioms(output: &str) -> Result<Vec<String>, String> {
 }
 
 struct Project<'a> {
+    relative: &'a str,
+    local: Option<PathBuf>,
     module: String,
     theorem: String,
     files: BTreeMap<String, &'a [u8]>,
+}
+
+fn leading_lean_code(mut source: &str) -> &str {
+    loop {
+        source = source.trim_start();
+        if let Some(comment) = source.strip_prefix("--") {
+            source = comment.split_once('\n').map_or("", |(_, rest)| rest);
+        } else if let Some(mut comment) = source.strip_prefix("/-") {
+            let mut depth = 1;
+            while depth > 0 {
+                let Some(end) = comment.find(['/', '-']) else {
+                    return source;
+                };
+                comment = &comment[end..];
+                if let Some(rest) = comment.strip_prefix("/-") {
+                    depth += 1;
+                    comment = rest;
+                } else if let Some(rest) = comment.strip_prefix("-/") {
+                    depth -= 1;
+                    comment = rest;
+                } else {
+                    comment = &comment[1..];
+                }
+            }
+            source = comment;
+        } else {
+            return source;
+        }
+    }
+}
+
+fn is_lean_module(source: &str) -> bool {
+    let code = leading_lean_code(source);
+    match code.split_whitespace().next() {
+        Some("import" | "public" | "prelude" | "module") => true,
+        Some("by") => false,
+        _ => code.lines().any(|line| {
+            let mut words = line
+                .split(|c: char| c.is_whitespace() || matches!(c, ':' | '('))
+                .filter(|word| !word.is_empty());
+            matches!(words.next(), Some("theorem" | "lemma" | "def"))
+                && words.next() == Some("plumb_checked")
+        }),
+    }
+}
+
+fn record_lake_packages(metadata: &mut BTreeMap<String, String>, manifest: &[u8]) {
+    let Ok(manifest) =
+        crate::domain::json::parse_json_strict::<serde_json::Value>(manifest, "Lake manifest")
+    else {
+        return;
+    };
+    let Some(packages) = manifest["packages"].as_array() else {
+        return;
+    };
+    let mut packages: Vec<_> = packages
+        .iter()
+        .filter_map(|pkg| {
+            let name = pkg["name"].as_str().filter(|s| !s.is_empty())?;
+            Some(match pkg["rev"].as_str().filter(|s| !s.is_empty()) {
+                Some(rev) => format!("{name}@{rev}"),
+                None => name.to_owned(),
+            })
+        })
+        .collect();
+    packages.sort();
+    packages.dedup();
+    if !packages.is_empty() {
+        metadata.insert("lake_packages".into(), packages.join(", "));
+    }
 }
 
 fn verify(
@@ -197,9 +269,15 @@ fn verify(
     goal: &LeanGoal,
     body: &str,
     project: Option<&Project<'_>>,
+    cache: Option<&Path>,
+    metadata: &mut BTreeMap<String, String>,
 ) -> Result<Vec<String>, LeanFailure> {
-    let tmp = tempdir().map_err(unavailable)?;
-    let dir = tmp.path();
+    let tmp = cache
+        .filter(|_| project.is_some())
+        .and_then(|path| tempfile::tempdir_in(path).ok())
+        .map_or_else(tempdir, Ok)
+        .map_err(unavailable)?;
+    let dir = &tmp.path().canonicalize().map_err(unavailable)?;
     let write = |path: &str, text: &str| fs::write(dir.join(path), text).map_err(unavailable);
     let ty = &goal.proposition;
     write(
@@ -210,14 +288,16 @@ fn verify(
         "Challenge.lean",
         &format!("import Std\ntheorem plumb_checked : {ty} := by sorry\n"),
     )?;
-    write(
-        "Solution.lean",
-        &format!(
+    let solution = if project.is_none() && is_lean_module(body) {
+        body.to_owned()
+    } else {
+        format!(
             "import {}\ntheorem plumb_checked : {ty} :=\n  {}\n",
             project.map_or("Std", |p| p.module.as_str()),
             body.trim().replace('\n', "\n  ")
-        ),
-    )?;
+        )
+    };
+    write("Solution.lean", &solution)?;
     write(
         "Verify.lean",
         "import Solution\nimport PlumbTarget\ntheorem plumb_verify : PlumbChallenge.Target := plumb_checked\n#print axioms plumb_verify\n",
@@ -234,9 +314,14 @@ fn verify(
     };
     let mut project_libs = Vec::new();
     if let Some(project) = project {
-        project_libs = build_project(backend, dir, project)?;
+        project_libs = build_project(backend, dir, project, metadata)?;
         let search = env::join_paths(&project_libs).map_err(unavailable)?;
-        compile("Solution", &build, Path::new(&search))?;
+        compile("Solution", &build, Path::new(&search)).map_err(|failure| match failure {
+            LeanFailure::Blocked(reason, detail) if detail.contains(".olean") => {
+                LeanFailure::Blocked(reason, project.build_hint(&detail))
+            }
+            failure => failure,
+        })?;
     }
     let libs = if backend.mode == "lake_comparator" {
         write(
@@ -317,10 +402,20 @@ fn verify(
     Ok(checked)
 }
 
+impl Project<'_> {
+    fn build_hint(&self, detail: &str) -> String {
+        format!(
+            "{detail}\nRun `lake build` in {} with the installed Lean toolchain, then re-run `plumb check`.",
+            self.relative
+        )
+    }
+}
+
 fn build_project(
     backend: &Backend,
     dir: &Path,
     project: &Project<'_>,
+    metadata: &mut BTreeMap<String, String>,
 ) -> Result<Vec<PathBuf>, LeanFailure> {
     let lake = backend
         .lake
@@ -335,24 +430,36 @@ fn build_project(
     }
     let dot_lake = project_dir.join(".lake");
     fs::create_dir(&dot_lake).map_err(unavailable)?;
+    if let Some(local) = &project.local {
+        snapshot_lake_cache(&local.join(".lake"), &dot_lake);
+    }
     // Stage dependency resolution too: project configuration is executable Lean.
     let stage = |cmd: &mut Command, args: &[&str]| -> Result<String, LeanFailure> {
-        cmd.args(args);
-        run(cmd)
+        cmd.env("MATHLIB_NO_CACHE_ON_UPDATE", "1").args(args);
+        run(cmd).map_err(|failure| match failure {
+            LeanFailure::Blocked(reason, detail) => {
+                LeanFailure::Blocked(reason, project.build_hint(&detail))
+            }
+            LeanFailure::Timeout(detail) => LeanFailure::Timeout(project.build_hint(&detail)),
+        })
     };
-    if !project_dir.join("lake-manifest.json").exists() {
-        // Lake writes the initial manifest. No challenge or cache lives under this mount.
-        stage(
-            &mut backend.command(lake, &project_dir, true, Some(&project_dir)),
-            &["update"],
-        )?;
-    }
+    // Lake can create its initial manifest in the private project if one was not supplied.
     stage(
         &mut backend.command(lake, &project_dir, true, Some(&project_dir)),
-        &["build", &format!("+{}", project.module)],
+        &["--keep-toolchain", "build", &format!("+{}", project.module)],
     )?;
+    let manifest = project_dir.join("lake-manifest.json");
+    if let Some(bytes) = project.files.get("lake-manifest.json") {
+        record_lake_packages(metadata, bytes);
+    } else if manifest
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.len() <= 1_000_000)
+        && let Ok(bytes) = fs::read(manifest)
+    {
+        record_lake_packages(metadata, &bytes);
+    }
     let paths = stage(
-        &mut backend.command(lake, &project_dir, true, None),
+        &mut backend.command(lake, &project_dir, true, Some(&project_dir)),
         &["env", "printenv", "LEAN_PATH"],
     )?;
     let mut libs = Vec::new();
@@ -457,7 +564,7 @@ pub(super) fn check_prepared(
             .or_insert_with(|| discover(root, cache, pin.as_deref()));
         let result = backend.as_ref().map_err(unavailable).and_then(|b| {
             let goal = lower(&prepared.program, claim).map_err(rejected)?;
-            verify_claim(b, cache, from_std, claim, &goal, store)
+            verify_claim(b, cache, root, from_std, claim, &goal, store)
         });
         evidence.insert(name.clone(), result);
     }
@@ -467,6 +574,7 @@ pub(super) fn check_prepared(
 fn verify_claim(
     b: &Backend,
     cache: Option<&Path>,
+    root: &Path,
     from_std: bool,
     claim: &ResolvedClaim,
     goal: &LeanGoal,
@@ -494,11 +602,14 @@ fn verify_claim(
             project: path,
             theorem,
         }) => {
+            validate_relative(&path.value).map_err(rejected)?;
             let prefix = format!("{namespace}{}/", path.value);
             let mut files = BTreeMap::new();
             let mut pins = BTreeMap::new();
             for (key, sha) in store.path_pins() {
-                if let Some(rel) = key.strip_prefix(&prefix) {
+                if let Some(rel) = key.strip_prefix(&prefix)
+                    && !rel.split('/').any(|part| part == ".lake")
+                {
                     files.insert(rel.to_owned(), store.bytes(sha).ok_or_else(missing)?);
                     pins.insert(rel, sha);
                 }
@@ -510,6 +621,8 @@ fn verify_claim(
             let module = module.dotted();
             let sha = sha256_hex(&serde_json::to_vec(&(&pins, &module, &theorem)).unwrap());
             project = Project {
+                relative: &path.value,
+                local: (!from_std).then(|| root.join(&path.value)),
                 module,
                 theorem: theorem.clone(),
                 files,
@@ -519,16 +632,24 @@ fn verify_claim(
         _ => return Err(missing()),
     };
     if project.is_some() && b.lake.as_ref().is_none_or(|lake| !lake.is_file()) {
-        return Err(unavailable("a local Lake project requires Lake"));
+        return Err(unavailable(
+            "Install Lake with your Lean toolchain, then run `plumb doctor --lean`.",
+        ));
     }
     // A Lean metaprogram can execute native I/O during elaboration. Without namespace
     // isolation only pass known closed tactic bodies to the compiler.
-    if b.bwrap.is_none()
-        && b.namespace.is_none()
-        && !(cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file())
+    let sandboxed = b.bwrap.is_some()
+        || b.namespace.is_some()
+        || (cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file());
+    let body = if sandboxed {
+        body.as_str()
+    } else {
+        leading_lean_code(&body).trim_end()
+    };
+    if !sandboxed
         && (project.is_some()
             || !matches!(
-                body.trim(),
+                body,
                 "by decide" | "by decide +kernel" | "by rfl" | "rfl" | "by trivial"
             ))
     {
@@ -536,6 +657,21 @@ fn verify_claim(
             "this proof body requires a sandbox-capable Lean backend",
         ));
     }
+    let mut metadata = BTreeMap::from([
+        ("statement_sha256".into(), goal.statement_sha256.clone()),
+        ("proof_source_sha256".into(), sha.clone()),
+        ("toolchain".into(), b.version.clone()),
+        ("verifier_mode".into(), b.mode.clone()),
+    ]);
+    if let Some(pin) = project
+        .and_then(|p| p.files.get("lean-toolchain"))
+        .map(|bytes| String::from_utf8_lossy(bytes).trim().to_owned())
+        .filter(|pin| !pin.is_empty())
+    {
+        metadata.insert("declared_toolchain".into(), pin);
+    }
+    // Local Lake dependencies and build products can change independently of Plumb's source pins.
+    let proof_cache = cache.filter(|_| project.is_none());
     let key = sha256_hex(
         format!(
             "verify:{:?}",
@@ -551,24 +687,32 @@ fn verify_claim(
         )
         .as_bytes(),
     );
-    let axioms = if let Some(a) = cached::<Vec<String>>(cache, &key)
+    let axioms = if let Some(a) = cached::<Vec<String>>(proof_cache, &key)
         .filter(|a| a.iter().all(|v| POLICY.contains(&v.as_str())))
     {
         a
     } else {
-        let axioms = verify(b, goal, &body, project)?;
-        save(cache, &key, &axioms);
+        let axioms =
+            verify(b, goal, body, project, cache, &mut metadata).map_err(
+                |failure| match failure {
+                    LeanFailure::Blocked(RefusalReason::DomainViolation, detail)
+                        if !detail.contains('\n') =>
+                    {
+                        rejected(format!(
+                            "{detail}\nSee the target with `plumb lean goal <file> --claim {}`.",
+                            goal.claim
+                        ))
+                    }
+                    failure => failure,
+                },
+            )?;
+        save(proof_cache, &key, &axioms);
         axioms
     };
+    metadata.insert("axioms".into(), axioms.join(", "));
     Ok(VerifiedLeanProof {
         theorem: project.map_or_else(|| "plumb_checked".into(), |p| p.theorem.clone()),
-        metadata: BTreeMap::from([
-            ("statement_sha256".into(), goal.statement_sha256.clone()),
-            ("proof_source_sha256".into(), sha.to_owned()),
-            ("toolchain".into(), b.version.clone()),
-            ("verifier_mode".into(), b.mode.clone()),
-            ("axioms".into(), axioms.join(", ")),
-        ]),
+        metadata,
     })
 }
 
@@ -669,6 +813,11 @@ pub fn init(file: &Path, claim: &str, force: bool) -> Result<PathBuf, RunnerErro
         }
     }
     let mut starter = NamedTempFile::new_in(parent)?;
+    if let Ok(goals) = goals(file, Some(claim))
+        && let Some(goal) = goals.first()
+    {
+        writeln!(starter, "-- Target: {}", goal.proposition)?;
+    }
     writeln!(starter, "by decide +kernel")?;
     let result = if force {
         starter.persist(&dest)
@@ -682,6 +831,29 @@ pub fn init(file: &Path, claim: &str, force: bool) -> Result<PathBuf, RunnerErro
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lake_package_provenance_tolerates_new_fields_and_partial_entries() {
+        let mut metadata = BTreeMap::new();
+        record_lake_packages(
+            &mut metadata,
+            br#"{"packages":[{"name":"physlib","rev":"xyz","extra":true},
+                {"name":"mathlib","rev":"abc"},{"name":"path_dep"},{"rev":"unnamed"},null]}"#,
+        );
+        assert_eq!(
+            metadata["lake_packages"],
+            "mathlib@abc, path_dep, physlib@xyz"
+        );
+        for malformed in [
+            b"{".as_slice(),
+            br#"{"packages":{}}"#,
+            br#"{"packages":[],"packages":[{"name":"duplicate"}]}"#,
+        ] {
+            let mut metadata = BTreeMap::new();
+            record_lake_packages(&mut metadata, malformed);
+            assert!(metadata.is_empty());
+        }
+    }
 
     #[test]
     fn verifier_failures_reach_the_claim_with_distinct_verdicts() {

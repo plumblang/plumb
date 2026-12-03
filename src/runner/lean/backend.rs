@@ -215,6 +215,36 @@ pub(super) fn save<T: Serialize>(cache: Option<&Path>, key: &str, value: &T) -> 
     Some(())
 }
 
+pub(super) fn snapshot_lake_cache(source: &Path, destination: &Path) {
+    if !source.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    // Let Lake update its private copy. Reflinks keep large prebuilt libraries cheap to stage
+    // on supported filesystems, and no file is shared writable with the user's project.
+    for name in ["packages", "build"] {
+        let source = source.join(name);
+        if !source.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            continue;
+        }
+        let dest = destination.join(name);
+        let mut cp = Command::new("/bin/cp");
+        cp.args(["-R", "-P"]);
+        if cfg!(target_os = "linux") {
+            cp.args(["--reflink=auto", "--preserve=timestamps"]);
+        } else {
+            cp.arg("-p");
+        }
+        if !cp
+            .arg(source)
+            .arg(&dest)
+            .output()
+            .is_ok_and(|o| o.status.success())
+        {
+            let _ = fs::remove_dir_all(dest);
+        }
+    }
+}
+
 #[cfg(not(unix))]
 fn fingerprint(path: &Path) -> Option<String> {
     let real = path.canonicalize().ok()?;
@@ -241,23 +271,38 @@ fn fingerprint(path: &Path) -> Option<String> {
     ))
 }
 
-fn lean_candidates(root: &Path, project_pin: Option<&str>) -> Result<Vec<PathBuf>, String> {
-    if let Some(path) = env::var_os("PLUMB_LEAN_BIN") {
-        return Ok(vec![path.into()]);
-    }
-    let elan = env::var_os("ELAN_HOME")
+fn elan_home() -> Option<PathBuf> {
+    env::var_os("ELAN_HOME")
         .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".elan")));
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".elan")))
+}
+
+fn lean_candidates(root: &Path, project_pin: Option<&str>) -> Vec<PathBuf> {
+    if let Some(path) = env::var_os("PLUMB_LEAN_BIN") {
+        return vec![path.into()];
+    }
+    let elan = elan_home();
+    let workspace_pin = fs::read_to_string(root.join("lean-toolchain")).ok();
+    let [project, workspace] = [project_pin, workspace_pin.as_deref()].map(|pin| {
+        pin.map(|pin| {
+            let pin = pin.trim();
+            let release = pin.strip_prefix('v').unwrap_or(pin);
+            if release.starts_with("4.") {
+                format!("leanprover--lean4---v{release}")
+            } else {
+                pin.replace('/', "--").replace(':', "---")
+            }
+        })
+    });
     let mut installed = Vec::new();
-    let pin = match fs::read_to_string(root.join("lean-toolchain")) {
-        Ok(pin) if project_pin.is_some_and(|p| p.trim() != pin.trim()) => {
-            return Err("workspace and Lake project request different Lean toolchains".into());
+    let preference = |name: &str| {
+        if project.as_deref() == Some(name) {
+            2
+        } else if workspace.as_deref() == Some(name) {
+            1
+        } else {
+            0
         }
-        Ok(pin) => Some(pin.trim().replace('/', "--").replace(':', "---")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            project_pin.map(|p| p.trim().replace('/', "--").replace(':', "---"))
-        }
-        Err(e) => return Err(e.to_string()),
     };
     if let Some(elan) = &elan
         && let Ok(entries) = fs::read_dir(elan.join("toolchains"))
@@ -265,19 +310,19 @@ fn lean_candidates(root: &Path, project_pin: Option<&str>) -> Result<Vec<PathBuf
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if pin.as_ref().is_some_and(|p| p != &name) {
-                continue;
-            }
-            let version = name
-                .rsplit_once("---v")
-                .and_then(|(_, v)| {
-                    v.split('.')
-                        .map(str::parse::<u32>)
-                        .collect::<Result<Vec<_>, _>>()
-                        .ok()
-                })
-                .unwrap_or_default();
-            installed.push((version, entry.path().join("bin/lean")));
+            let release = name.rsplit_once("---v").map_or("", |(_, version)| version);
+            let (version, prerelease) = release.split_once('-').unwrap_or((release, ""));
+            let version: Vec<_> = version
+                .split('.')
+                .map_while(|n| n.parse::<u32>().ok())
+                .collect();
+            installed.push((
+                preference(&name),
+                true,
+                version,
+                prerelease.is_empty(),
+                entry.path().join("bin/lean"),
+            ));
         }
     }
     if let Some(path) = executable("lean") {
@@ -291,29 +336,19 @@ fn lean_candidates(root: &Path, project_pin: Option<&str>) -> Result<Vec<PathBuf
                     .find_map(|line| line.strip_prefix("#define LEAN_VERSION_STRING "))
             })
             .map(|v| v.trim_matches('"'));
-        let matching = pin.as_deref().is_none_or(|p| {
-            p.strip_prefix("leanprover--lean4---v")
-                .is_some_and(|v| Some(v) == version)
-        });
-        if matching {
-            let components = version
-                .and_then(|s| {
-                    s.split('.')
-                        .map(str::parse::<u32>)
-                        .collect::<Result<Vec<_>, _>>()
-                        .ok()
-                })
-                .unwrap_or_default();
-            installed.push((components, path));
-        }
+        let priority = version.map_or(0, |v| preference(&format!("leanprover--lean4---v{v}")));
+        installed.push((priority, false, Vec::new(), false, path));
     }
     installed.sort_by(|a, b| b.cmp(a));
     installed.dedup();
-    let mut paths: Vec<_> = installed.into_iter().map(|(_, p)| p).collect();
-    if pin.is_none() {
-        paths.extend(elan.map(|p| p.join("bin/lean")));
+    let mut paths: Vec<_> = installed.into_iter().map(|(_, _, _, _, p)| p).collect();
+    if let Some(path) = elan
+        .map(|p| p.join("bin/lean"))
+        .filter(|p| !paths.contains(p))
+    {
+        paths.push(path);
     }
-    Ok(paths)
+    paths
 }
 
 pub(super) fn discover(
@@ -324,13 +359,19 @@ pub(super) fn discover(
     if env::var("PLUMB_LEAN_DISABLE").as_deref() == Ok("1") {
         return Err("Lean disabled by PLUMB_LEAN_DISABLE".into());
     }
-    for candidate in lean_candidates(root, project_pin)? {
+    let probe = tempfile::tempdir().map_err(|e| e.to_string())?;
+    for candidate in lean_candidates(root, project_pin) {
         let Ok(lean) = candidate.canonicalize() else {
             continue;
         };
         // Elan proxies are hardlinks or symlinks and cannot identify a selected compiler for caching.
         let proxy = lean.file_name().is_some_and(|s| s == "elan")
-            || candidate.parent().is_some_and(|p| p.ends_with(".elan/bin"));
+            || elan_home().is_some_and(|p| candidate.starts_with(p.join("bin")));
+        let probe_dir = if proxy && env::var_os("PLUMB_LEAN_BIN").is_none() {
+            probe.path()
+        } else {
+            root
+        };
         let lake = env::var_os("PLUMB_LAKE_BIN")
             .map(PathBuf::from)
             .or_else(|| Some(candidate.with_file_name("lake")).filter(|p| p.exists()))
@@ -357,7 +398,7 @@ pub(super) fn discover(
             return Ok(found);
         }
         let Ok(out) = Command::new(&candidate)
-            .current_dir(root)
+            .current_dir(probe_dir)
             .arg("--version")
             .output()
         else {
@@ -367,18 +408,22 @@ pub(super) fn discover(
         if !out.status.success() || !version.starts_with("Lean (version 4.") {
             continue;
         }
-        let prefix = Command::new(&candidate)
-            .current_dir(root)
+        let Ok(prefix) = Command::new(&candidate)
+            .current_dir(probe_dir)
             .arg("--print-prefix")
             .output()
-            .map_err(|e| e.to_string())?;
+        else {
+            continue;
+        };
         if !prefix.status.success() {
             continue;
         }
-        let lean = Path::new(String::from_utf8_lossy(&prefix.stdout).trim())
+        let Ok(lean) = Path::new(String::from_utf8_lossy(&prefix.stdout).trim())
             .join("bin/lean")
             .canonicalize()
-            .map_err(|e| e.to_string())?;
+        else {
+            continue;
+        };
         let lake = if env::var_os("PLUMB_LAKE_BIN").is_some() {
             lake
         } else {
@@ -424,7 +469,6 @@ pub(super) fn discover(
             .into(),
             identity: key.clone(),
         };
-        let probe = tempfile::tempdir().map_err(|e| e.to_string())?;
         let source = concat!(
             include_str!("../VerifyKernel.lean"),
             "\nexample : (1 : Rat) = 1 := by decide +kernel\n"
@@ -443,7 +487,7 @@ pub(super) fn discover(
         }
         return Ok(backend);
     }
-    Err("Install a Lean 4 toolchain with elan or set PLUMB_LEAN_BIN".into())
+    Err("Install Lean 4 with elan or set PLUMB_LEAN_BIN, then run `plumb doctor --lean`.".into())
 }
 
 pub fn doctor(root: &Path) -> serde_json::Value {
@@ -453,7 +497,7 @@ pub fn doctor(root: &Path) -> serde_json::Value {
         "available": backend.is_ok(),
         "backend": backend.as_ref().ok(),
         "detail": backend.as_ref().err(),
-        "elan": executable("elan").or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".elan/bin/elan")).filter(|p| p.is_file())),
+        "elan": executable("elan").or_else(|| elan_home().map(|p| p.join("bin/elan")).filter(|p| p.is_file())),
         "cache": cache_location(),
         "cache_active": cache_status.is_ok(),
         "cache_detail": cache_status.as_ref().err(),
