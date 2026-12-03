@@ -127,15 +127,23 @@ inference tdcosmo_2025_slacs_lambda: lens.tdcosmo_population_lambda {
 
 -- Table 6 ΛCDM1a, ΛCDM2a, ΛCDM3a. These are three separate reductions of
 -- the same delay lenses with different external distance information.
+-- Section 8.2.1 uses the Pantheon+ STAT+SYS covariance and event sample.
+-- The exclusion of the SH0ES magnitude calibration still leaves shared SNe.
+inference tdcosmo_2025_pantheon_sample: cosmo.posterior_lineage {
+  derived from benchmark.pantheon_plus_magnitude_covariance, benchmark.des_cid1248677, benchmark.sn2001ah_event, benchmark.sn2006ob_event
+}
+
 inference tdcosmo_2025_pantheon_hubble: cosmo.hubble_constant {
   value 71.6 km/s/Mpc
   noise published_interval(lower = 68.3 km/s/Mpc, upper = 75.5 km/s/Mpc, level = 0.68) assuming stat.tdcosmo_2025_intervals
-  derived from tdcosmo_2025_lens_sample, benchmark.pantheon_plus_magnitude_covariance
+  derived from tdcosmo_2025_lens_sample, tdcosmo_2025_pantheon_sample
   conditioned on tdcosmo_2025_pantheon_fit requires ontology.tdcosmo_gr_lensing, regime.tdcosmo_2025_flat_background, stat.tdcosmo_2025_hierarchy
 }
 
+-- Section 8.2.2 uses the original DES-SN5YR distances. DES-SN5YR_HD.csv
+-- at legacy release e3493cb includes CID 1248677, SN 2001ah and SN 2006ob.
 inference tdcosmo_2025_des_sn5yr: cosmo.posterior_lineage {
-  derived from benchmark.des_sn5yr_distance_moduli_and_covariance
+  derived from benchmark.des_sn5yr_distance_moduli_and_covariance, benchmark.des_cid1248677, benchmark.sn2001ah_event, benchmark.sn2006ob_event
 }
 
 inference tdcosmo_2025_des_hubble: cosmo.hubble_constant {

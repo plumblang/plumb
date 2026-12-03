@@ -130,9 +130,12 @@ fn tdcosmo_population_sheet_and_external_data_overlap() {
     }
     for finding in [
         "no_reused_slacs_ifu",
-        "no_reused_pantheon",
-        "no_reused_des_sn5yr",
-        "no_reused_desi",
+        "pantheon_fit_reuses_pantheon_plus_sne",
+        "pantheon_fit_reuses_dovekie_sne",
+        "pantheon_fit_reuses_shoes_sne",
+        "des_fit_reuses_dovekie_sne",
+        "des_fit_reuses_pantheon_plus_sne",
+        "desi_fit_reuses_desi_dr2",
     ] {
         assert_blocked(&report, finding, RefusalReason::UnknownDatasetDependence);
     }

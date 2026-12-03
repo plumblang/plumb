@@ -1632,9 +1632,10 @@
     },
     "std.cosmology.time_delays.tdcosmo_2025": {
       "path": "cosmology/time_delays/tdcosmo_2025.plumb",
-      "sha256": "ccbadcb6ec152a8773c2abe0d3bca4ef874d8ae27f8ee9b3f2d9574c1263d4eb",
-      "byte_length": 9297,
-      "revision": 1,
+      "sha256": "cac7c014068abfa05dd346d0cf605f14a9b616e65c0f4b3c6e23f8d9050e5dcb",
+      "byte_length": 9866,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.flrw",
         "std.cosmology.lss.desi_dr2_bao"

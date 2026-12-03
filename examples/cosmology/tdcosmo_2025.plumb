@@ -1,4 +1,6 @@
+import std.astronomy.supernovae.des_dovekie (des_dovekie_split_sn)
 import std.astronomy.supernovae.pantheon_plus (pantheon_plus_disjoint_sn)
+import std.astronomy.supernovae.shoes_2022 (shoes_2022_h0)
 import std.cosmology.flrw (cosmo.hubble_constant)
 import std.cosmology.lss.desi_dr2_bao (desi_dr2_bao)
 import std.cosmology.time_delays.tdcosmo_2025
@@ -56,19 +58,37 @@ compare no_reused_slacs_ifu: tdcosmo_2025_slacs_lambda, tdcosmo_slacs_j0029_kine
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
-compare no_reused_pantheon: tdcosmo_2025_pantheon_hubble, pantheon_plus_disjoint_sn ~ population_sheet_trial
+compare pantheon_fit_reuses_pantheon_plus_sne: tdcosmo_2025_pantheon_hubble, pantheon_plus_disjoint_sn ~ population_sheet_trial
   at lambda0 = 1.06, slope = 0
   accept chi2 <= 12
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
-compare no_reused_des_sn5yr: tdcosmo_2025_des_hubble, tdcosmo_2025_des_sn5yr ~ population_sheet_trial
+compare pantheon_fit_reuses_dovekie_sne: tdcosmo_2025_pantheon_hubble, des_dovekie_split_sn ~ population_sheet_trial
   at lambda0 = 1.06, slope = 0
   accept chi2 <= 12
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
-compare no_reused_desi: tdcosmo_2025_desi_hubble, desi_dr2_bao ~ population_sheet_trial
+compare pantheon_fit_reuses_shoes_sne: tdcosmo_2025_pantheon_hubble, shoes_2022_h0 ~ population_sheet_trial
+  at lambda0 = 1.06, slope = 0
+  accept chi2 <= 12
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare des_fit_reuses_dovekie_sne: tdcosmo_2025_des_hubble, des_dovekie_split_sn ~ population_sheet_trial
+  at lambda0 = 1.06, slope = 0
+  accept chi2 <= 12
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare des_fit_reuses_pantheon_plus_sne: tdcosmo_2025_des_hubble, pantheon_plus_disjoint_sn ~ population_sheet_trial
+  at lambda0 = 1.06, slope = 0
+  accept chi2 <= 12
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare desi_fit_reuses_desi_dr2: tdcosmo_2025_desi_hubble, desi_dr2_bao ~ population_sheet_trial
   at lambda0 = 1.06, slope = 0
   accept chi2 <= 12
   expect blocked unknown_dataset_dependence

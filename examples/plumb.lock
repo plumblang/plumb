@@ -1156,11 +1156,14 @@
     },
     "cosmology.tdcosmo_2025": {
       "path": "cosmology/tdcosmo_2025.plumb",
-      "sha256": "4158d737a070ec905b9a4fa0059998adfb565a7812aed176aa242d58c7bac31a",
-      "byte_length": 3603,
-      "revision": 1,
+      "sha256": "bd31c7f257c0d2c6359a7fe2d213b8f2803ccea4f65dc55953b7be49b94063fc",
+      "byte_length": 4451,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
+        "std.astronomy.supernovae.des_dovekie",
         "std.astronomy.supernovae.pantheon_plus",
+        "std.astronomy.supernovae.shoes_2022",
         "std.cosmology.flrw",
         "std.cosmology.lss.desi_dr2_bao",
         "std.cosmology.time_delays.tdcosmo_2025"
