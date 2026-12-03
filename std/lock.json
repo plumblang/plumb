@@ -1536,9 +1536,10 @@
     },
     "std.metrology.gravitational_constant": {
       "path": "metrology/gravitational_constant.plumb",
-      "sha256": "d27503606b242dae34702c3fd099da634a5356e20fc35251551f9cff3625c677",
-      "byte_length": 8614,
-      "revision": 1,
+      "sha256": "30a7f9f0eb28a5558ebb664b115c5c2d8da41c54f9e9ed231c83e7482fd34d39",
+      "byte_length": 8716,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core",
         "std.math.correlated_estimates",

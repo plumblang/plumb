@@ -1,5 +1,6 @@
 -- CODATA 2022 Newtonian G input data, Mohr et al., Rev. Mod. Phys. 97, 025002 (2025),
 -- doi:10.1103/RevModPhys.97.025002, Table XXX and Secs. XIV-XV.A.
+-- The 2018 adjustment used the same 16 inputs, correlations and 3.9 expansion.
 import std.core (codata.newton_G)
 import std.math.correlated_estimates (blue_contrast_variance, blue_covariance_determinant, blue_estimate, blue_variance)
 import std.statistics (stat.common_covariance_scale, chi2_after_common_uncertainty_scale)
@@ -71,7 +72,7 @@ def cov_nist_82_lanl_97 = 0.351 * u_nist_82 * u_lanl_97
 def cov_hust_05_09 = 0.134 * u_hust_05 * u_hust_09
 
 -- HUST-09 source masses were reused in Li et al.'s TOS-II apparatus. CODATA 2018
--- Sec. XIV, doi:10.1103/RevModPhys.93.025010, also records shared calibration methods.
+-- Sec. XIX and Table XXIX, doi:10.1103/RevModPhys.93.025010, also record shared instrumentation and methods.
 def cov_hust_09_t18 = 0.068 * u_hust_09 * u_hust_t18
 
 -- NIST-82 and LANL-97 form a separate covariance block. Its orthogonal contrast
