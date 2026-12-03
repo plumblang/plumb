@@ -562,6 +562,7 @@ impl ParsedProgram {
             entry_names,
             &mut external,
             witness_scope,
+            |module, path| crate::syntax::elab::matrix_include_names(store, module, path),
         );
         for (name, expr) in external {
             if witness_keys.contains(&name) {
@@ -778,7 +779,7 @@ pub(crate) fn check_with_memo(
     }
 }
 
-fn infer_std_module_name(path: &str) -> Option<String> {
+pub(crate) fn infer_std_module_name(path: &str) -> Option<String> {
     let norm = path.replace('\\', "/");
     let rest = norm
         .strip_prefix("std/")

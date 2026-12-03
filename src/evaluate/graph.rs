@@ -1630,26 +1630,6 @@ fn stacked_alias(program: &ElaboratedProgram, obs: &str) -> Option<OverlapRefusa
     None
 }
 
-fn resolve_included_nuisance(p: &ResolvedProgram, art_name: &str, raw: &str) -> (SymbolId, String) {
-    let (art_mod, _) = symbol_id(p, art_name);
-    // A name inside the artifact's bytes is its own module's symbol, under whatever key that was loaded.
-    let own = (art_mod.clone(), raw.to_string());
-    if let Some(key) = p.nuisances.keys().find(|key| symbol_id(p, key) == own) {
-        return (own, key.clone());
-    }
-    if p.nuisances.contains_key(raw) {
-        return (symbol_id(p, raw), raw.to_string());
-    }
-    if !art_mod.is_empty() {
-        let qualified = format!("{art_mod}.{raw}");
-        if p.nuisances.contains_key(&qualified) {
-            return (symbol_id(p, &qualified), qualified);
-        }
-        return ((art_mod, raw.to_string()), raw.to_string());
-    }
-    ((String::new(), raw.to_string()), raw.to_string())
-}
-
 fn direct_included_nuisances(
     program: &ElaboratedProgram,
     obs: &ResolvedObservable,
@@ -1674,12 +1654,6 @@ fn direct_included_nuisances(
             for inc in &art.includes {
                 let dotted = inc.dotted();
                 out.entry(symbol_id(p, &dotted)).or_insert(dotted);
-            }
-            if let Some(LoadedArtifact::Matrix(mat, _)) = program.artifacts.get(&art_name) {
-                for raw in &mat.includes {
-                    let (id, label) = resolve_included_nuisance(p, &art_name, raw);
-                    out.entry(id).or_insert(label);
-                }
             }
         });
     }

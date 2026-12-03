@@ -46,6 +46,7 @@ pub enum Code {
     ReleaseRowConflict = 406,
     ArtifactShapeMismatch = 405,
     InvalidFoldTable = 407,
+    CovarianceIncludesMismatch = 408,
 }
 
 impl Code {
@@ -91,6 +92,7 @@ impl Code {
         Code::ArtifactShapeMismatch,
         Code::ReleaseRowConflict,
         Code::InvalidFoldTable,
+        Code::CovarianceIncludesMismatch,
     ];
 
     pub fn as_str(self) -> String {
@@ -211,6 +213,9 @@ impl Code {
             Code::InvalidDataArtifact => "Supply complete data in the declared artifact format.",
             Code::ArtifactShapeMismatch => {
                 "Match the artifact dimensions and axis ordering to the declared manifests."
+            }
+            Code::CovarianceIncludesMismatch => {
+                "Declare the same nuisance set in the Matrix JSON and the artifact's `includes` clause."
             }
             Code::ReleaseRowConflict => {
                 "Give each release row consistent metadata and declare the catalogue for any object IDs."

@@ -5,8 +5,8 @@ use crate::domain::{
     UnassessedReason, UnresolvedReason,
 };
 use crate::syntax::ast::{
-    Arm, Def, Discharge, Expr, Goal, HduPin, Ident, Layer, Method, Param, Path, Pin, Prop, Row,
-    ScopeEntry, Stage, StrLit, Type, TypeArg, UnitExpr,
+    Arm, Def, Discharge, Expr, ExprKind, Goal, HduPin, Ident, Layer, Method, Param, Path, Pin,
+    Prop, Row, ScopeEntry, Stage, StrLit, Type, TypeArg, UnitExpr,
 };
 use crate::syntax::span::{Span, Spanned};
 use serde::{Deserialize, Serialize};
@@ -769,6 +769,7 @@ pub struct ResolvedArtifact {
     pub from: Option<(StrLit, Span)>,
     pub axes: Vec<Path>,
     pub rows: Option<(u64, Span)>,
+    /// Resolved nuisance paths, including validated Matrix JSON names after elaboration.
     pub includes: Vec<Path>,
     pub span: Span,
     pub name_span: Span,
@@ -805,6 +806,20 @@ pub struct ResolvedNuisance {
     pub assuming: Vec<Path>,
     pub span: Span,
     pub name_span: Span,
+}
+
+impl ResolvedNuisance {
+    pub(crate) fn gaussian_sigma(&self) -> Option<&Expr> {
+        let ExprKind::Call { callee, args } = &self.prior.kind else {
+            return None;
+        };
+        if callee.dotted() != "gaussian" {
+            return None;
+        }
+        args.iter()
+            .find(|arg| arg.name.as_ref().is_some_and(|name| name.text == "sigma"))
+            .map(|arg| &arg.value)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1024,6 +1039,9 @@ pub struct ResolvedProgram {
     pub module_imports: BTreeMap<String, Vec<(String, Span)>>,
     /// Selective imports: module path to (local name -> imported name).
     pub import_items: BTreeMap<String, BTreeMap<String, String>>,
+    /// Selective bindings in library modules, keyed by the importing module and alias.
+    pub(crate) module_import_aliases: BTreeMap<String, BTreeMap<String, SymbolId>>,
+    pub(crate) module_wildcard_imports: BTreeMap<String, BTreeSet<String>>,
     /// Canonical defining origin `(module_path, original_name)` for each resolved top-level symbol.
     pub symbol_origins: BTreeMap<String, (String, String)>,
     /// Obligation names (claims, compares, open obligations) declared in the entry module(s).

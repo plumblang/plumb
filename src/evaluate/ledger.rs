@@ -551,7 +551,8 @@ impl<'p> Closure<'p> {
                 .map(|art| {
                     art.includes
                         .iter()
-                        .filter_map(|n| shared_key(p, &n.dotted()).map(Work::Shared))
+                        .filter_map(|n| p.nuisances.get_key_value(&n.dotted()))
+                        .map(|(key, _)| Work::Shared(key))
                         .collect()
                 })
                 .unwrap_or_default(),

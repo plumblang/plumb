@@ -17,9 +17,10 @@ use crate::syntax::ir::{
     ArtifactKind, ArtifactOptions, ArtifactSource, AxesArtifact, AxesRoleError, Dim, DimRatVec,
     ElaboratedProgram, ExpectationSpec, ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact,
     ObservableShape, ResolvedArtifact, ResolvedCompare, ResolvedObservable, ResolvedProgram,
-    ResolvedTheory, TableArtifact, TypedTable, symbol_id,
+    ResolvedTheory, SymbolId, TableArtifact, TypedTable, symbol_id,
 };
 use crate::syntax::parser::{dump_binding, dump_expr, quoted, sexpr};
+use crate::syntax::resolve::resolve_included_nuisance;
 use crate::syntax::span::{SourceFile, Span};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,6 +52,7 @@ pub(crate) fn elaborate_with_dims(
         retain_lexemes: !resolved.correlations.is_empty() || !resolved.fits.is_empty(),
     };
     let mut artifacts = load_artifacts(&resolved, sources, store, &mut csv_covariances, &mut diags);
+    check_matrix_includes(&mut resolved, sources, &artifacts, &mut diags);
     let typed_tables = typed_tables::materialize(&resolved, &artifacts, &mut diags);
     let CsvCovariances {
         asymmetric: asymmetric_decimals,
@@ -65,7 +67,7 @@ pub(crate) fn elaborate_with_dims(
         .filter_map(|(name, obs)| shape_of(&obs.ty).map(|shape| (name.clone(), shape)))
         .collect();
     let axes_roles = check_declared_roles(&resolved, &artifacts, &mut diags);
-    check_epistemics(&resolved, &artifacts, &mut diags);
+    check_epistemics(&resolved, &mut diags);
     let mut typer = Typer::new(&resolved, &typed_tables, &observable_shapes, def_dims);
     typer.run();
     fits::check(&mut typer, &artifacts);
@@ -167,6 +169,34 @@ struct CsvCovariances {
     retain_lexemes: bool,
 }
 
+fn artifact_pin<'s>(store: &'s dyn ArtifactStore, from_std: bool, path: &str) -> Option<&'s str> {
+    let sealed = store.sha256_for_path(STD_ARTIFACT_SEAL).is_some();
+    if from_std && let Some(sha) = store.sha256_for_path(&format!("{STD_ARTIFACT_PREFIX}{path}")) {
+        return Some(sha);
+    }
+    if !sealed || (!from_std && !path.starts_with(STD_ARTIFACT_PREFIX)) {
+        return store.sha256_for_path(path);
+    }
+    None
+}
+
+/// Selective imports need the local dependencies named in the matrix's pinned bytes.
+pub(crate) fn matrix_include_names(
+    store: &dyn ArtifactStore,
+    module: &str,
+    path: &str,
+) -> Vec<String> {
+    let Some(sha) = artifact_pin(store, is_std_module(module), path) else {
+        return Vec::new();
+    };
+    let Some(bytes) = store.bytes(sha).filter(|bytes| sha256_hex(bytes) == sha) else {
+        return Vec::new();
+    };
+    parse_schema::<MatrixArtifact>(bytes, path, MATRIX_SCHEMA, |a| &a.schema_version)
+        .map(|matrix| matrix.includes)
+        .unwrap_or_default()
+}
+
 fn load_artifacts(
     resolved: &ResolvedProgram,
     sources: &[SourceFile],
@@ -175,7 +205,6 @@ fn load_artifacts(
     diags: &mut Vec<Diagnostic>,
 ) -> BTreeMap<String, LoadedArtifact> {
     let mut loaded = BTreeMap::new();
-    let std_pins_are_sealed = store.sha256_for_path(STD_ARTIFACT_SEAL).is_some();
     let declarations = &resolved.artifacts;
     for (name, art) in declarations
         .iter()
@@ -199,22 +228,7 @@ fn load_artifacts(
                             source.id == art.span.file && is_std_source_path(&source.name)
                         }))
             });
-        let expected_sha = if from_std {
-            store
-                .sha256_for_path(&format!("{STD_ARTIFACT_PREFIX}{}", lit.value))
-                .or_else(|| {
-                    if std_pins_are_sealed {
-                        None
-                    } else {
-                        store.sha256_for_path(&lit.value)
-                    }
-                })
-        } else if !std_pins_are_sealed || !lit.value.starts_with(STD_ARTIFACT_PREFIX) {
-            store.sha256_for_path(&lit.value)
-        } else {
-            None
-        };
-        let Some(expected_sha) = expected_sha else {
+        let Some(expected_sha) = artifact_pin(store, from_std, &lit.value) else {
             let mut diag = error(
                 Code::HashHole,
                 lit.span,
@@ -318,6 +332,84 @@ fn load_artifacts(
         }
     }
     loaded
+}
+
+fn check_matrix_includes(
+    p: &mut ResolvedProgram,
+    sources: &[SourceFile],
+    artifacts: &BTreeMap<String, LoadedArtifact>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    let mut json_only = Vec::new();
+    for (name, loaded) in artifacts {
+        let LoadedArtifact::Matrix(matrix, _) = loaded else {
+            continue;
+        };
+        if matrix.includes.is_empty() {
+            continue;
+        }
+        let art = &p.artifacts[name];
+        let span = art.from.as_ref().map_or(art.span, |(path, _)| path.span);
+        let (module, _) = symbol_id(p, name);
+        let entry_module = sources
+            .iter()
+            .find(|source| source.id == span.file)
+            .and_then(|source| crate::check::infer_std_module_name(&source.name));
+        let mut included = BTreeMap::new();
+        let before = diags.len();
+        for raw in &matrix.includes {
+            match resolve_included_nuisance(p, &module, entry_module.as_deref(), raw) {
+                Some(key) if p.nuisances.get(key).and_then(|n| n.gaussian_sigma()).is_some() => {
+                    included.insert(symbol_id(p, key), Path::named(key, span));
+                }
+                Some(key) if p.bounded.contains_key(key) => diags.push(error(
+                    Code::BoundedInCovariance,
+                    span,
+                    format!("covariance `{name}` includes bounded systematic `{raw}` in its JSON"),
+                    Code::BoundedInCovariance.explanation(),
+                )),
+                _ => diags.push(error(
+                    Code::UnresolvedName,
+                    span,
+                    format!("could not resolve Matrix JSON `includes` entry `{raw}` as a Gaussian nuisance of `{name}`"),
+                    "declare or import a nuisance with a Gaussian sigma in the artifact's module and use its name, alias or qualified defining name",
+                )),
+            }
+        }
+        if before != diags.len() {
+            continue;
+        }
+        if art.includes.is_empty() {
+            json_only.push((name, included.into_values().collect()));
+        } else {
+            let pinned: BTreeSet<_> = art
+                .includes
+                .iter()
+                .map(|n| symbol_id(p, &n.dotted()))
+                .collect();
+            if !included.keys().eq(pinned.iter()) {
+                let mut diag = error(
+                    Code::CovarianceIncludesMismatch,
+                    span,
+                    format!(
+                        "Matrix JSON `includes` disagrees with the `includes` clause of `{name}`"
+                    ),
+                    Code::CovarianceIncludesMismatch.explanation(),
+                );
+                diag.secondary.push(Label {
+                    span: art.includes[0].span,
+                    text: "artifact includes clause".into(),
+                });
+                diags.push(diag);
+            }
+        }
+    }
+    for (name, includes) in json_only {
+        p.artifacts
+            .get_mut(name)
+            .expect("loaded matrix declaration")
+            .includes = includes;
+    }
 }
 
 fn parse_schema<T: for<'de> serde::Deserialize<'de>>(
@@ -901,11 +993,7 @@ fn check_supersessions(
     }
 }
 
-fn check_epistemics(
-    resolved: &ResolvedProgram,
-    artifacts: &BTreeMap<String, LoadedArtifact>,
-    diags: &mut Vec<Diagnostic>,
-) {
+fn check_epistemics(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
     for obs in resolved.observables.values() {
         let has_lineage = obs
             .stages
@@ -1039,25 +1127,14 @@ fn check_epistemics(
             });
         }
 
-        for name in &matrices {
-            if let Some(LoadedArtifact::Matrix(mat, _)) = artifacts.get(name) {
-                for inc in mat.includes.iter().filter(|n| bounded.contains(*n)) {
-                    diags.push(error(
-                        Code::BoundedInCovariance,
-                        resolved.artifacts[name].span,
-                        format!("covariance `{name}` includes bounded systematic `{inc}`"),
-                        Code::BoundedInCovariance.explanation(),
-                    ));
-                }
-            }
-        }
-        let mut seen_shared: BTreeMap<String, Span> = BTreeMap::new();
+        let mut seen_shared: BTreeMap<SymbolId, Span> = BTreeMap::new();
         for stage in &obs.stages {
             let Stage::Shared { nuisance, .. } = &stage.node else {
                 continue;
             };
             let nuisance_name = nuisance.dotted();
-            if let Some(&first_span) = seen_shared.get(&nuisance_name) {
+            let id = symbol_id(resolved, &nuisance_name);
+            if let Some(&first_span) = seen_shared.get(&id) {
                 let mut diag = error(
                     Code::NuisanceDoubleCounted,
                     nuisance.span,
@@ -1074,19 +1151,15 @@ fn check_epistemics(
                 diags.push(diag);
                 continue;
             }
-            seen_shared.insert(nuisance_name.clone(), nuisance.span);
+            seen_shared.insert(id.clone(), nuisance.span);
             for matrix in &matrices {
-                let Some(art) = resolved.artifacts.get(matrix) else {
+                let Some(pin) = resolved.artifacts[matrix]
+                    .includes
+                    .iter()
+                    .find(|p| symbol_id(resolved, &p.dotted()) == id)
+                else {
                     continue;
                 };
-                let pinned = art.includes.iter().find(|p| p.dotted() == nuisance_name);
-                let in_bytes = matches!(
-                    artifacts.get(matrix),
-                    Some(LoadedArtifact::Matrix(mat, _)) if mat.includes.contains(&nuisance_name)
-                );
-                if pinned.is_none() && !in_bytes {
-                    continue;
-                }
                 let mut diag = error(
                     Code::NuisanceDoubleCounted,
                     nuisance.span,
@@ -1095,12 +1168,10 @@ fn check_epistemics(
                     ),
                     "remove the separate `shared` clause or use a covariance that excludes the nuisance",
                 );
-                if let Some(pin) = pinned {
-                    diag.secondary.push(Label {
-                        span: pin.span,
-                        text: format!("`{matrix}` already includes `{nuisance_name}`"),
-                    });
-                }
+                diag.secondary.push(Label {
+                    span: pin.span,
+                    text: format!("`{matrix}` already includes `{nuisance_name}`"),
+                });
                 diags.push(diag);
             }
         }

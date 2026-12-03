@@ -101,6 +101,7 @@ pub fn resolve_program(
         entry_names,
         &mut BTreeMap::new(),
         None,
+        |_, _| Vec::new(),
     )
 }
 
@@ -129,6 +130,7 @@ pub(crate) fn resolve_with_witness(
     entry_names: &BTreeSet<String>,
     witness: &mut BTreeMap<String, Expr>,
     witness_scope: Option<&mut WitnessScope>,
+    matrix_includes: impl Fn(&str, &str) -> Vec<String>,
 ) -> (ResolvedProgram, Vec<Diagnostic>) {
     let mut declarations = Declarations::default();
     let mut imported_locals = BTreeMap::new();
@@ -227,7 +229,7 @@ pub(crate) fn resolve_with_witness(
             continue;
         }
         if let Some(indices) = selection {
-            for item in same_module_closure(module, &indices) {
+            for item in same_module_closure(module, &name, &indices, &matrix_includes) {
                 declarations.collect(item, &name, None, Load::Dependency);
             }
         } else if wildcard_loaded.insert(name.clone()) {
@@ -309,8 +311,12 @@ pub(crate) fn resolve_with_witness(
     .check_program(witness);
     if let Some(scope) = witness_scope {
         scope.program = declarations.program.clone();
-        scope.names = declarations.names;
+        scope.names = Names {
+            selections: declarations.names.selections.clone(),
+            ..declarations.names
+        };
     }
+    declarations.program.module_import_aliases = declarations.names.selections;
     apply_rewrites(&rewrites, &mut declarations.diagnostics, |apply| {
         for_each_path(&mut declarations.program, apply);
         witness_paths(witness, apply);
@@ -355,7 +361,12 @@ fn conditioning_labels(item: &Item) -> impl Iterator<Item = &str> {
 /// module order: the items they refer to, and the observables conditioned on the same label, among which
 /// a fiducial template is found. References are read without scopes, so a binder that shares an item's
 /// name counts.
-fn same_module_closure<'m>(module: &'m Module, selected: &[usize]) -> Vec<&'m Item> {
+fn same_module_closure<'m>(
+    module: &'m Module,
+    module_name: &str,
+    selected: &[usize],
+    matrix_includes: &impl Fn(&str, &str) -> Vec<String>,
+) -> Vec<&'m Item> {
     let mut by_name: BTreeMap<String, usize> = BTreeMap::new();
     let mut by_label: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (index, item) in module.items.iter().enumerate() {
@@ -393,12 +404,28 @@ fn same_module_closure<'m>(module: &'m Module, selected: &[usize]) -> Vec<&'m It
     let mut referenced = BTreeSet::new();
     let mut expanded = BTreeSet::new();
     let mut todo = selected.to_vec();
+    let own_prefix = format!("{module_name}.");
     while let Some(index) = todo.pop() {
         if !expanded.insert(index) {
             continue;
         }
         let item = &module.items[index];
-        let named = referenced_names(item);
+        let mut named = referenced_names(item);
+        if let ItemKind::Artifact {
+            ty: Type::Named { name, .. },
+            pins,
+            ..
+        } = &item.kind
+            && name.text == "Matrix"
+        {
+            for pin in pins {
+                if let Pin::From(path) = &pin.node {
+                    for name in matrix_includes(module_name, &path.value) {
+                        named.insert(name.strip_prefix(&own_prefix).unwrap_or(&name).to_owned());
+                    }
+                }
+            }
+        }
         let named = named.iter().filter_map(|name| by_name.get(name));
         let peers = conditioning_labels(item).flat_map(|label| &by_label[label]);
         let bridges = match &item.kind {
@@ -425,6 +452,50 @@ fn same_module_closure<'m>(module: &'m Module, selected: &[usize]) -> Vec<&'m It
         .collect()
 }
 
+/// Resolve a name from matrix bytes in the artifact's defining module.
+pub(crate) fn resolve_included_nuisance<'p>(
+    p: &'p ResolvedProgram,
+    module: &str,
+    entry_module: Option<&str>,
+    raw: &str,
+) -> Option<&'p str> {
+    let defining_key = |module: &str, name: &str| {
+        p.symbol_origins
+            .iter()
+            .find(|(_, (origin, original))| origin == module && original == name)
+            .map(|(key, _)| key.as_str())
+    };
+    if let Some((origin, name)) = raw.rsplit_once('.') {
+        let origin = if module == ENTRY && Some(origin) == entry_module {
+            ENTRY
+        } else {
+            origin
+        };
+        return defining_key(origin, name);
+    }
+    if raw.contains(':') {
+        return None;
+    }
+    if module == ENTRY {
+        return p
+            .symbol_origins
+            .get_key_value(raw)
+            .map(|(key, _)| key.as_str());
+    }
+    if let Some(key) = defining_key(module, raw) {
+        return Some(key);
+    }
+    if let Some((origin, name)) = p.module_import_aliases.get(module).and_then(|a| a.get(raw)) {
+        return defining_key(origin, name);
+    }
+    p.module_wildcard_imports
+        .get(module)
+        .into_iter()
+        .flatten()
+        .find_map(|origin| defining_key(origin, raw))
+        .or_else(|| defining_key(PRELUDE, raw))
+}
+
 fn referenced_names(item: &Item) -> BTreeSet<String> {
     let mut scratch = Declarations::default();
     scratch.collect(item, ENTRY, None, Load::Entry);
@@ -449,6 +520,13 @@ fn record_imports(program: &mut ResolvedProgram, module_name: &str, module: &Mod
         .or_default();
     for import in &module.imports {
         let target = import.path.dotted();
+        if import.items.is_empty() {
+            program
+                .module_wildcard_imports
+                .entry(module_name.to_owned())
+                .or_default()
+                .insert(target.clone());
+        }
         if !edges.iter().any(|(t, _)| *t == target) {
             edges.push((target, import.path.span));
         }

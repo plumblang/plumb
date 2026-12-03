@@ -1603,14 +1603,9 @@ impl<'a> Kernel<'a> {
                     let n = self.p.nuisances.get(&nuisance.dotted()).ok_or_else(|| {
                         Halt::Failed(format!("`{}` is not a nuisance", nuisance.dotted()))
                     })?;
-                    let sigma = match &n.prior.kind {
-                        ExprKind::Call { callee, args } if callee.dotted() == "gaussian" => {
-                            named_arg(args, "sigma").ok_or_else(|| {
-                                Halt::Failed("shared nuisances need a Gaussian sigma".to_string())
-                            })?
-                        }
-                        _ => return failed("shared nuisances need a Gaussian prior"),
-                    };
+                    let sigma = n.gaussian_sigma().ok_or_else(|| {
+                        Halt::Failed("shared nuisances need a Gaussian prior with sigma".into())
+                    })?;
                     let n_scale = match &n.ty {
                         Type::Unit(u) => unit_scale(u).ok_or_else(|| {
                             Halt::Failed(format!("nuisance `{}` unit has no SI scale", n.name))
