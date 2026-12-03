@@ -447,7 +447,7 @@ fn load_artifact_pins<'a>(
             pin.path.clone()
         };
         let shared = embedded.and_then(|e| e.validated_artifact(&pin.path, kind, &bytes));
-        if shared.is_none() {
+        if shared.is_none() && !lake_metadata(&path) {
             validate_artifact(&path, &bytes, kind)?;
         }
         let mismatch = match shared {
@@ -461,6 +461,9 @@ fn load_artifact_pins<'a>(
                 expected: pin_label(&pin.sha256, pin.byte_length),
                 actual,
             });
+        }
+        if shared.is_none() && lake_metadata(&path) {
+            validate_artifact(&path, &bytes, kind)?;
         }
         match shared {
             Some((_, blob)) => store.insert_path(key, pin.sha256.clone(), Arc::clone(blob)),
@@ -543,6 +546,9 @@ fn validate_artifact(
                 &a.schema_version
             })
         }
+        None if path.ends_with("lake-manifest.json") => lake_manifest(bytes, &label)
+            .and_then(|manifest| validate_lake_paths(path.parent().unwrap(), &manifest)),
+        None if path.ends_with("lean-toolchain") => validate_lean_toolchain(bytes),
         None if path.extension().is_some_and(|ext| ext == "json") => {
             parse_json_strict::<serde::de::IgnoredAny>(bytes, &label)
                 .map(|_| ())
@@ -557,6 +563,118 @@ fn validate_artifact(
             None => detail,
         },
     })
+}
+
+pub(crate) fn lake_manifest(bytes: &[u8], label: &str) -> Result<serde_json::Value, String> {
+    use serde_json::Value;
+
+    let paths = |value: &Value, fields: &[&str]| -> Result<(), String> {
+        for &field in fields {
+            if let Some(path) = value.get(field).filter(|path| !path.is_null()) {
+                let path = path
+                    .as_str()
+                    .ok_or_else(|| format!("expected a path in `{field}`"))?;
+                validate_relative(path).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    };
+    let manifest = parse_json_strict::<Value>(bytes, label).map_err(|e| e.to_string())?;
+    if manifest["version"].as_str().is_none_or(str::is_empty) {
+        return Err("Lake manifest requires a string version".into());
+    }
+    paths(&manifest, &["packagesDir", "lakeDir"])?;
+    let packages = match manifest.get("packages") {
+        Some(value) => value
+            .as_array()
+            .ok_or("expected a Lake manifest packages array")?
+            .as_slice(),
+        None => &[],
+    };
+    let mut names = BTreeSet::new();
+    for package in packages {
+        let name = package["name"]
+            .as_str()
+            .ok_or("Lake package requires a name")?;
+        validate_relative(name).map_err(|e| e.to_string())?;
+        if name.contains('/') || matches!(name, ".git" | ".lake") {
+            return Err("Lake package name must be a single path component".into());
+        }
+        if !names.insert(name) {
+            return Err(format!("duplicate Lake package name `{name}`"));
+        }
+        paths(
+            package,
+            &["dir", "packagesDir", "subDir", "configFile", "manifestFile"],
+        )?;
+    }
+    Ok(manifest)
+}
+
+fn validate_lake_paths(root: &Path, manifest: &serde_json::Value) -> Result<(), String> {
+    let check = |relative: &str| -> Result<(), String> {
+        let mut path = root.to_path_buf();
+        for part in Path::new(relative).components() {
+            path.push(part);
+            match path.symlink_metadata() {
+                Ok(meta) if meta.is_symlink() => {
+                    return Err(format!("symlink in Lake path `{relative}`"));
+                }
+                Ok(_) => (),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => break,
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Ok(())
+    };
+    for field in ["packagesDir", "lakeDir"] {
+        if let Some(path) = manifest[field].as_str() {
+            check(path)?;
+        }
+    }
+    if let Some(packages) = manifest["packages"].as_array() {
+        for package in packages {
+            for field in ["dir", "packagesDir"] {
+                if let Some(path) = package[field].as_str() {
+                    if field == "dir"
+                        && !Path::new(path)
+                            .components()
+                            .all(|part| !lake_generated(part.as_os_str()))
+                    {
+                        return Err(format!(
+                            "Lake package path `{path}` is outside pinned sources"
+                        ));
+                    }
+                    check(path)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_lean_toolchain(bytes: &[u8]) -> Result<(), String> {
+    let text = std::str::from_utf8(bytes).map_err(|_| "lean-toolchain must be UTF-8")?;
+    let valid_part = |part: &str| {
+        !part.is_empty()
+            && !matches!(part, "." | "..")
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    };
+    let valid_spec = |spec: &str| match spec.split_once(':') {
+        Some((origin, tag)) => {
+            origin
+                .split_once('/')
+                .is_some_and(|(owner, repo)| valid_part(owner) && valid_part(repo))
+                && valid_part(tag)
+        }
+        None => valid_part(spec),
+    };
+    if text.lines().count() != 1 || !valid_spec(text.trim()) {
+        return Err("lean-toolchain requires one non-empty toolchain identifier".into());
+    }
+    Ok(())
 }
 
 fn check_artifact_schema<T: for<'de> Deserialize<'de>>(
@@ -1337,9 +1455,37 @@ fn source_imports(module: &Module) -> impl Iterator<Item = String> {
     module.imports.iter().map(|i| i.path.dotted())
 }
 
+fn lake_generated(name: &std::ffi::OsStr) -> bool {
+    matches!(name.to_str(), Some(".git" | ".lake"))
+        || Path::new(name).extension().is_some_and(|ext| {
+            matches!(
+                ext.to_str(),
+                Some("olean" | "ilean" | "trace" | "c" | "o" | "hash" | "ir")
+            )
+        })
+}
+
+fn lake_metadata(path: &Path) -> bool {
+    path.ends_with("lake-manifest.json") || path.ends_with("lean-toolchain")
+}
+
+pub(crate) fn lake_source(path: &Path) -> bool {
+    path.components()
+        .all(|part| !lake_generated(part.as_os_str()))
+        && (path.extension().is_some_and(|ext| ext == "lean")
+            || path.ends_with("lakefile.toml")
+            || lake_metadata(path))
+}
+
 fn lake_files(root: &Path, relative: &str) -> Result<BTreeSet<String>, LoaderError> {
     validate_relative(relative)?;
     let base = root.join(relative);
+    if Path::new(relative)
+        .components()
+        .any(|part| lake_generated(part.as_os_str()))
+    {
+        return Err(LoaderError::InvalidPath(base));
+    }
     let canonical = io_at(&base, base.canonicalize())?;
     if canonical
         != root
@@ -1358,9 +1504,7 @@ fn lake_files(root: &Path, relative: &str) -> Result<BTreeSet<String>, LoaderErr
         for entry in io_at(&dir, fs::read_dir(&dir))? {
             let entry = io_at(&dir, entry)?;
             let name = entry.file_name();
-            // TODO(lean-expansion): support pinning Lake manifests and owner-local prebuilt
-            // Mathlib/Physlib .olean caches without bloating plumb.lock or exceeding the 120s timeout.
-            if name == ".git" || name == ".lake" {
+            if lake_generated(&name) {
                 continue;
             }
             let path = entry.path();
@@ -1370,12 +1514,10 @@ fn lake_files(root: &Path, relative: &str) -> Result<BTreeSet<String>, LoaderErr
             }
             if ty.is_dir() {
                 pending.push(path)
-            } else if path.extension().is_some_and(|e| e == "lean")
-                || matches!(
-                    name.to_str(),
-                    Some("lakefile.toml" | "lake-manifest.json" | "lean-toolchain")
-                )
-            {
+            } else if lake_source(path.strip_prefix(root).unwrap()) {
+                if !ty.is_file() {
+                    return Err(LoaderError::InvalidPath(path));
+                }
                 files.insert(
                     path.strip_prefix(root)
                         .unwrap()
@@ -1837,6 +1979,138 @@ mod tests {
         let error = result.unwrap_err();
         assert_eq!(error.exit_code(), 2, "{error}");
         error
+    }
+
+    const LAKE_MANIFEST: &[u8] = br#"{"version":"1.3.0","packages":[]}"#;
+    const LEAN_TOOLCHAIN: &[u8] = b"leanprover/lean4:v4.36.0\n";
+
+    fn lake_project() -> TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, "main.plumb", b"claim identity : 1 == 1 by lean theorem Demo.identity from lake \"formal\" module Demo\n");
+        write(root, "formal/lakefile.toml", b"name = \"formal\"");
+        write(
+            root,
+            "formal/Demo.lean",
+            b"theorem Demo.identity : True := trivial",
+        );
+        write(root, "formal/lake-manifest.json", LAKE_MANIFEST);
+        write(root, "formal/lean-toolchain", LEAN_TOOLCHAIN);
+        dir
+    }
+
+    #[test]
+    fn lake_lock_pins_sources_and_metadata_only() {
+        let dir = lake_project();
+        for file in [
+            "formal/.git/hooks/Demo.lean",
+            "formal/.lake/build/lib/lean/Demo.olean",
+            "formal/.lake/packages/dep/Dep.lean",
+            "formal/.lake/packages/dep/lake-manifest.json",
+            "formal/sub/.lake/Build.lean",
+            "formal/sub/Demo.olean",
+            "formal/sub/Demo.ilean",
+            "formal/sub/Demo.trace",
+            "formal/sub/Demo.c",
+            "formal/sub/Demo.o",
+            "formal/sub/Demo.hash",
+        ] {
+            write(dir.path(), file, b"ignored");
+        }
+        let lock = write_lockfile_atomic(dir.path(), WORKSPACE_LOCK, None).unwrap();
+        assert_eq!(
+            lock.artifacts
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            [
+                "formal/Demo.lean",
+                "formal/lake-manifest.json",
+                "formal/lakefile.toml",
+                "formal/lean-toolchain"
+            ],
+        );
+        check_lockfile_up_to_date(dir.path(), WORKSPACE_LOCK, None).unwrap();
+        for (file, before, after) in [
+            (
+                "formal/lake-manifest.json",
+                LAKE_MANIFEST,
+                br#"{"version":"1.3.1","packages":[]}"#.as_slice(),
+            ),
+            (
+                "formal/lean-toolchain",
+                LEAN_TOOLCHAIN,
+                b"leanprover/lean4:v4.33.1\n".as_slice(),
+            ),
+        ] {
+            let path = write(dir.path(), file, after).canonicalize().unwrap();
+            assert!(matches!(
+                refusal(check_lockfile_up_to_date(dir.path(), WORKSPACE_LOCK, None)),
+                LoaderError::ArtifactHashMismatch { path: p, .. } if p == path
+            ));
+            write(dir.path(), file, before);
+        }
+    }
+
+    #[test]
+    fn lake_lock_refuses_invalid_metadata() {
+        let dir = lake_project();
+        for manifest in [
+            r#"{"version":"1.3.0","version":"1.3.1","packages":[]}"#,
+            r#"{"version":"1.3.0","packages":null}"#,
+            r#"{"version":"1.3.0","packagesDir":"/external","packages":[]}"#,
+            r#"{"version":"1.3.0","packages":[{"name":"dep"},{"name":"dep"}]}"#,
+            r#"{"version":"1.3.0","packages":[{"name":"dep","dir":"../external"}]}"#,
+            r#"{"version":"1.3.0","packages":[{"name":"dep","dir":".lake/packages/dep"}]}"#,
+            r#"{"version":"1.3.0","packages":[{"name":"dep","dir":"C:\\external"}]}"#,
+            r#"{"version":"1.3.0","packages":[{"name":"dep","packagesDir":"nul\u0000byte"}]}"#,
+        ] {
+            write(dir.path(), "formal/lake-manifest.json", manifest.as_bytes());
+            assert!(
+                matches!(
+                    refusal(write_lockfile_atomic(dir.path(), WORKSPACE_LOCK, None)),
+                    LoaderError::InvalidDataArtifact { .. }
+                ),
+                "{manifest}"
+            );
+        }
+        write(
+            dir.path(),
+            "formal/lake-manifest.json",
+            br#"{"version":"1.3.0","future":true,"packages":[{"name":"dep","future":{}}]}"#,
+        );
+        write_lockfile_atomic(dir.path(), WORKSPACE_LOCK, None).unwrap();
+        for toolchain in [
+            b"".as_slice(),
+            b"\xff",
+            b"../toolchain",
+            b"v4.36.0\nv4.33.1",
+            b"v4.36.0\0",
+        ] {
+            write(dir.path(), "formal/lean-toolchain", toolchain);
+            assert!(matches!(
+                refusal(write_lockfile_atomic(dir.path(), WORKSPACE_LOCK, None)),
+                LoaderError::InvalidDataArtifact { .. }
+            ));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lake_manifest_refuses_symlinked_package_directory() {
+        let dir = lake_project();
+        let formal = dir.path().join("formal");
+        fs::create_dir(formal.join(".lake")).unwrap();
+        std::os::unix::fs::symlink(dir.path(), formal.join(".lake/packages")).unwrap();
+        write(
+            &formal,
+            "lake-manifest.json",
+            br#"{"version":"1.3.0","packagesDir":".lake/packages"}"#,
+        );
+        assert!(matches!(
+            refusal(write_lockfile_atomic(dir.path(), WORKSPACE_LOCK, None)),
+            LoaderError::InvalidDataArtifact { detail, .. } if detail.contains("symlink")
+        ));
     }
 
     #[test]

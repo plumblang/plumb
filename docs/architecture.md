@@ -74,7 +74,21 @@ domain    (pure types: assumptions, biases, observables, units, scopes, verdicts
 
 Plumb owns the `.plumb` language, module & dependency graph, assumption closures, bias composition/cancellation, comparability gates, deterministic verification kernels (exact rationals, validated intervals, certified quadrature, LDLT, convex vertex bounds), and receipts. External formal proofs (`Lean 4` / `Physlib`), certified arithmetic (`Gappa`), and heavy numerical solvers attach as explicit, versioned verification backends — never as arbitrary shell commands inside library modules.
 
-For Lean 4 (`src/runner/lean.rs`), pure checking (`src/evaluate/lean.rs`) lowers claims to a deterministic Lean proposition and consumes only crate-private, non-deserializable `VerifiedLeanProof` handles constructed by the runner. On toolchains with `lake comparator` + `bwrap`, the comparator checks isolated declaration exports. Plumb elaborates `Verify.lean` and checks its `#print axioms` report. It uses a sandbox when available and accepts only closed proof tactics otherwise. In both modes, the independent `VerifyKernel.lean` check loads the staged workspace or Lake project `.olean` files with `loadExts := false`. It replays the proof dependencies in the kernel and cross-checks the axiom report without running imported environment extensions during replay. All Lean/Lake subprocesses run offline with a bounded timeout (`PLUMB_LEAN_TIMEOUT_SECS`, default `120`s), and private caches (`0700`) are kept outside workspace roots and project git repositories.
+For Lean 4 (`src/runner/lean.rs`), pure checking (`src/evaluate/lean.rs`) lowers claims to a deterministic Lean proposition and consumes only crate-private, non-deserializable `VerifiedLeanProof` handles constructed by the runner. Toolchains with `lake comparator` and `bwrap` also verify an isolated declaration export. On a fresh verification, `VerifyKernel.lean` imports the proposed environment with `loadExts := false` and replays only the transitive dependencies of `plumb_checked` into an independent target environment. It checks definitional equality with the target and walks the replayed declarations to cross-check `#print axioms`. Lake projects require a sandbox. Without a sandbox, only closed sidecar tactics from the runner's allowlist can run. Proof verification subprocesses have a bounded timeout (`PLUMB_LEAN_TIMEOUT_SECS`, default 120 seconds).
+
+`PLUMB_LEAN_OLEAN_CACHE` selects the compiled library cache. It defaults to `<private_cache>/oleans`. The root must be an absolute path owned by the current user with permissions `0700`, outside the workspace and Git repositories. Plumb resolves existing ancestors and skips cache entries containing symlinks.
+
+| Library | Path under the cache root |
+| --- | --- |
+| Prebuilt Git package | `packages/<name>/<rev>/<lean-version>/lib/lean` |
+| Prebuilt manifest bundle | `manifests/<manifest-sha256>/<lean-version>/lib/lean` |
+| Builds saved by Plumb | `builds/<key>/` |
+
+Use the package's single-component `name` and 40-character lowercase hexadecimal `rev` from `lake-manifest.json`. For a manifest bundle, use the SHA-256 hex digest of the exact manifest bytes and put all module paths in the bundled `lib/lean`. Get the toolchain directory name, such as `4.36.0`, from `olean_cache_toolchain` in `plumb doctor --lean --json`. Plumb derives internal build keys from the backend identity and version, target module, and pinned project files.
+
+Plumb mounts prebuilt libraries read-only. A supported `lakefile.toml` lets it compile only local sources reachable from the requested module. Lake builds handle executable configuration and options such as `leanOptions`, custom source roots, or extra compiler arguments. These builds also run offline and require their dependency sources to be available locally.
+
+Compiled library files are cache inputs. Proof evidence comes from checking the theorem's type and axioms after kernel replay. A verification memo is reusable only for the same statement, premises, proof sources, backend, axiom policy, and digest of the current mounted libraries. That digest includes each compiled file's library index, relative path, and SHA-256.
 
 ## Flagship Requirements
 

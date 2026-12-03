@@ -1,0 +1,637 @@
+#![cfg(unix)]
+
+use plumb::evidence::sha256_hex;
+use serde_json::Value;
+use std::{
+    fs,
+    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+
+const MANIFEST: &str = r#"{
+  "version":"1.3.0", "name":"formal", "packagesDir":".lake/packages",
+  "packages":[{"name":"dep_lib","type":"git","url":"https://example.invalid/dep_lib.git",
+    "rev":"0123456789012345678901234567890123456789","inherited":false}]
+}"#;
+const DEP_REV: &str = "0123456789012345678901234567890123456789";
+const RAT_AXIOMS: &str = "Quot.sound, propext";
+const SIMPLE_CONFIG: &str = "name = \"formal\"\n[[lean_lib]]\nname = \"Demo\"\n";
+const DEP_CONFIG: &str = concat!(
+    "name = \"formal\"\nversion = \"1.0.0\"\ndefaultTargets = [\"Demo\"]\n",
+    "[[lean_lib]]\nname = \"Demo\"\n[[require]]\nname = \"dep_lib\"\n",
+    "git = \"https://example.invalid/dep_lib.git\"\n",
+);
+
+struct Workspace {
+    _temp: tempfile::TempDir,
+    root: PathBuf,
+    cache: PathBuf,
+}
+
+impl Workspace {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let root = home.join("workspace");
+        let cache = home.join("oleans");
+        fs::create_dir_all(root.join("formal")).unwrap();
+        fs::create_dir(&cache).unwrap();
+        fs::set_permissions(&cache, fs::Permissions::from_mode(0o700)).unwrap();
+        Self {
+            _temp: temp,
+            root,
+            cache,
+        }
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        fs::write(self.root.join(path), text).unwrap();
+    }
+
+    fn command(&self) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_plumb"));
+        cmd.current_dir(&self.root)
+            .env("PLUMB_LEAN_CACHE", self.cache.with_file_name("private"))
+            .env("PLUMB_LEAN_OLEAN_CACHE", &self.cache);
+        cmd
+    }
+
+    fn lock(&self) -> Value {
+        success(self.command().arg("lock").arg(".").output().unwrap());
+        serde_json::from_slice(&fs::read(self.root.join("plumb.lock")).unwrap()).unwrap()
+    }
+
+    fn doctor(&self) -> Value {
+        json(
+            self.command()
+                .args(["doctor", "--lean", "--json"])
+                .output()
+                .unwrap(),
+        )
+    }
+
+    fn check(&self) -> Value {
+        json(
+            self.command()
+                .args(["check", "main.plumb", "--json"])
+                .output()
+                .unwrap(),
+        )
+    }
+
+    fn claim(&self, theorem: &str) {
+        self.write(
+            "main.plumb",
+            &format!("claim proof : 1 == 1 by lean theorem Demo.{theorem} from lake \"formal\" module Demo\n"),
+        );
+    }
+
+    fn package_lib(&self, version: &str) -> PathBuf {
+        self.cache
+            .join("packages/dep_lib")
+            .join(DEP_REV)
+            .join(version)
+            .join("lib/lean")
+    }
+}
+
+fn success(output: Output) -> Vec<u8> {
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
+}
+
+fn json(output: Output) -> Value {
+    serde_json::from_slice(&success(output)).unwrap()
+}
+
+fn local_lean(doctor: &Value) -> Option<&Path> {
+    let backend = &doctor["backend"];
+    let sandbox = backend["bwrap"].is_string()
+        || backend["namespace"].is_string()
+        || Path::new("/usr/bin/sandbox-exec").is_file();
+    if sandbox && let Some(lean) = backend["lean"].as_str() {
+        return Some(Path::new(lean));
+    }
+    eprintln!("Lean cache verification requires a sandboxed Lean toolchain: {doctor}");
+    None
+}
+
+fn compile(lean: &Path, workspace: &Workspace, lib: &Path, module: &str, source: &str) {
+    let src = workspace.cache.with_file_name("dependency-source");
+    fs::create_dir_all(lib).unwrap();
+    fs::create_dir_all(&src).unwrap();
+    let input = format!("{module}.lean");
+    fs::write(src.join(&input), source).unwrap();
+    success(
+        Command::new(lean)
+            .current_dir(src)
+            .env_remove("LEAN_PATH")
+            .arg("-o")
+            .arg(lib.join(format!("{module}.olean")))
+            .arg(input)
+            .output()
+            .unwrap(),
+    );
+}
+
+fn assert_verified(report: &Value, theorem: &str, axioms: &str) {
+    let finding = &report["findings"]["proof"];
+    assert_eq!(
+        finding["disposition"]["outcome"]["outcome"], "conditional_result",
+        "{report}"
+    );
+    assert_eq!(finding["measures"]["axioms"], axioms, "{report}");
+    assert_eq!(
+        finding["premise_admissibility"]["witness"],
+        format!("Demo.{theorem}"),
+        "{report}"
+    );
+}
+
+fn assert_refused(report: &Value, reason: &str, detail: &str) {
+    let disposition = &report["findings"]["proof"]["disposition"];
+    assert_eq!(disposition["reason"], reason, "{report}");
+    assert!(
+        disposition["detail"].as_str().unwrap().contains(detail),
+        "{report}"
+    );
+}
+
+#[test]
+fn pinned_external_modules_build_offline_and_are_reverified_after_tampering() {
+    let workspace = Workspace::new();
+    let info = workspace.doctor();
+    assert_eq!(info["olean_cache_active"], true, "{info}");
+    let Some(lean) = local_lean(&info) else {
+        return;
+    };
+    let version = info["olean_cache_toolchain"].as_str().unwrap();
+    let short_version = String::from_utf8(success(
+        Command::new(lean).arg("--short-version").output().unwrap(),
+    ))
+    .unwrap();
+    let pin = format!("leanprover/lean4:v{}\n", short_version.trim());
+    assert_eq!(version, short_version.trim());
+    workspace.write("formal/lean-toolchain", &pin);
+    workspace.write("formal/lake-manifest.json", MANIFEST);
+    workspace.write("formal/lakefile.toml", DEP_CONFIG);
+    workspace.write("formal/Helper.lean", "module\npublic import DepLib\n");
+    workspace.write("formal/Unused.lean", "import\n");
+    workspace.write(
+        "formal/Demo.lean",
+        "import Helper\ntheorem Demo.target : (1 : Rat) = 1 := DepLib.identity\n",
+    );
+    workspace.claim("target");
+    let lock = workspace.lock();
+    let artifacts = lock["artifacts"].as_object().unwrap();
+    assert!(artifacts.contains_key("formal/lake-manifest.json"));
+    assert!(artifacts.contains_key("formal/lean-toolchain"));
+    assert!(
+        artifacts
+            .keys()
+            .all(|p| !p.contains(".lake/") && !p.ends_with(".olean"))
+    );
+
+    let lib = workspace.package_lib(version);
+    compile(
+        lean,
+        &workspace,
+        &lib,
+        "DepLib",
+        concat!(
+            "module\npublic import Std\n",
+            "mutual\n",
+            "  public inductive Tag where\n    | selected\n    | other : Companion → Tag\n",
+            "  public inductive Companion where\n    | empty\n    | next : Tag → Companion\n",
+            "end\n",
+            "public noncomputable def readTag (tag : Tag) : Rat :=\n",
+            "  Tag.rec (motive_1 := fun _ => Rat) (motive_2 := fun _ => Rat)\n",
+            "    1 (fun _ value => value) 0 (fun _ value => value) tag\n",
+            "public theorem DepLib.identity : (1 : Rat) = 1 :=\n",
+            "  Eq.trans (show (1 : Rat) = readTag .selected from rfl)\n",
+            "    (Eq.mp (propext (Iff.rfl : (readTag .selected = 1) ↔ (readTag .selected = 1))) rfl)\n",
+        ),
+    );
+    let output = workspace
+        .command()
+        .args(["check", "main.plumb", "--json", "--out", "receipt"])
+        .output()
+        .unwrap();
+    assert_verified(&json(output)["body"], "target", RAT_AXIOMS);
+    let receipt = fs::read_to_string(workspace.root.join("receipt/receipt.json")).unwrap();
+    let body: Value = serde_json::from_str(&receipt).unwrap();
+    assert_eq!(
+        body["body"]["findings"]["proof"]["measures"]["axioms"],
+        RAT_AXIOMS
+    );
+    assert!(!receipt.contains(DEP_REV));
+    assert!(!receipt.contains("goal_sha256") && !receipt.contains("olean_sha256"));
+    assert!(!workspace.root.join("formal/.lake").exists());
+
+    let bundled_lib = workspace
+        .cache
+        .join("manifests")
+        .join(sha256_hex(MANIFEST.as_bytes()))
+        .join(version)
+        .join("lib/lean");
+    fs::create_dir_all(bundled_lib.parent().unwrap()).unwrap();
+    fs::rename(&lib, &bundled_lib).unwrap();
+    assert_verified(&workspace.check(), "target", RAT_AXIOMS);
+    compile(
+        lean,
+        &workspace,
+        &bundled_lib,
+        "DepLib",
+        concat!(
+            "module\npublic import Std\n",
+            "public axiom rogue : (1 : Rat) = 1\n",
+            "public theorem DepLib.identity : (1 : Rat) = 1 := rogue\n",
+        ),
+    );
+    assert_refused(&workspace.check(), "domain_violation", "");
+
+    compile(
+        lean,
+        &workspace,
+        &bundled_lib,
+        "DepLib",
+        concat!(
+            "module\npublic import Std\n",
+            "public theorem DepLib.identity : True := True.intro\n",
+        ),
+    );
+    assert_refused(&workspace.check(), "domain_violation", "Type mismatch");
+
+    for (path, original) in [
+        ("formal/lake-manifest.json", MANIFEST),
+        ("formal/lean-toolchain", pin.as_str()),
+    ] {
+        workspace.write(path, &format!("{original} "));
+        for args in [&["lock", "--check", "."][..], &["check", "main.plumb"][..]] {
+            let output = workspace.command().args(args).output().unwrap();
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(2), "{error}");
+            assert!(
+                error.contains(path) && error.contains("does not match its lockfile pin"),
+                "{error}"
+            );
+        }
+        workspace.write(path, original);
+    }
+}
+
+#[test]
+fn warm_build_serves_a_second_theorem_and_replays_it() {
+    let workspace = Workspace::new();
+    let info = workspace.doctor();
+    let Some(lean) = local_lean(&info) else {
+        return;
+    };
+    if info["backend"]["lake"].is_null() {
+        eprintln!("Warm Lake build verification requires Lake");
+        return;
+    }
+    const FIRST: &str = "theorem Demo.first : (1 : Rat) = 1 := rfl\n";
+    const SECOND: &str = "theorem Demo.second : (1 : Rat) = 1 := rfl\n";
+    workspace.write("formal/lakefile.toml", SIMPLE_CONFIG);
+    workspace.write("formal/Demo.lean", &format!("import Std\n{FIRST}{SECOND}"));
+    workspace.claim("first");
+    workspace.lock();
+    assert_verified(&workspace.check(), "first", RAT_AXIOMS);
+    let verify_memo = fs::read_dir(workspace.cache.with_file_name("private"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            fs::read_to_string(path).is_ok_and(|value| value == r#"["Quot.sound","propext"]"#)
+        })
+        .expect("verified result memo");
+    let cold_memo = fs::File::open(&verify_memo).unwrap();
+    assert_verified(&workspace.check(), "first", RAT_AXIOMS);
+    assert_eq!(
+        cold_memo.metadata().unwrap().ino(),
+        verify_memo.metadata().unwrap().ino(),
+        "the warm check should reuse the verification memo without replacing it"
+    );
+
+    let builds = workspace.cache.join("builds");
+    let build = fs::read_dir(&builds)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let lib = build.join("0");
+    assert!(lib.join("Demo.olean").is_file());
+    let cold_metadata = lib.join("Demo.olean").metadata().unwrap();
+    workspace.claim("second");
+    workspace.lock();
+    assert_verified(&workspace.check(), "second", RAT_AXIOMS);
+    assert_eq!(fs::read_dir(&builds).unwrap().count(), 1);
+    assert_eq!(
+        lib.join("Demo.olean")
+            .metadata()
+            .unwrap()
+            .modified()
+            .unwrap(),
+        cold_metadata.modified().unwrap()
+    );
+
+    compile(
+        lean,
+        &workspace,
+        &lib,
+        "Demo",
+        &format!(
+            "import Std\n{FIRST}\naxiom rogue : (1 : Rat) = 1\ntheorem Demo.second : (1 : Rat) = 1 := rogue\n",
+        ),
+    );
+    assert_refused(&workspace.check(), "domain_violation", "");
+}
+
+#[test]
+fn cached_dependencies_stay_read_only_and_direct_build_honors_project_configuration() {
+    let workspace = Workspace::new();
+    let info = workspace.doctor();
+    let Some(lean) = local_lean(&info) else {
+        return;
+    };
+    let lib = workspace.package_lib(info["olean_cache_toolchain"].as_str().unwrap());
+    compile(lean, &workspace, &lib, "DepLib", "import Std\n");
+    let olean = lib.join("DepLib.olean");
+    let original = fs::read(&olean).unwrap();
+    const DEMO: &str = "import DepLib\ntheorem Demo.target : (1 : Rat) = 1 := rfl\n";
+    workspace.write("formal/lake-manifest.json", MANIFEST);
+    workspace.write("formal/lakefile.toml", DEP_CONFIG);
+    workspace.write("formal/Demo.lean", DEMO);
+    workspace.claim("target");
+    workspace.lock();
+    assert_verified(&workspace.check(), "target", RAT_AXIOMS);
+
+    workspace.write(
+        "formal/Demo.lean",
+        &format!(
+            "{DEMO}#eval IO.FS.writeFile {} \"forbidden write\"\n",
+            serde_json::to_string(olean.to_str().unwrap()).unwrap(),
+        ),
+    );
+    workspace.lock();
+    let report = workspace.check();
+    assert_refused(&report, "domain_violation", "DepLib.olean");
+    let detail = report["findings"]["proof"]["disposition"]["detail"]
+        .as_str()
+        .unwrap()
+        .to_lowercase();
+    assert!(
+        [
+            "read-only file system",
+            "permission denied",
+            "operation not permitted"
+        ]
+        .iter()
+        .any(|message| detail.contains(message)),
+        "{report}"
+    );
+    assert_eq!(fs::read(&olean).unwrap(), original);
+    workspace.write("formal/Demo.lean", DEMO);
+
+    for options in [
+        "moreLeanArgs = [\"-DautoImplicit=false\"]\n",
+        "leanOptions = { autoImplicit = false }\n",
+        "srcDir = \"source\"\n",
+        "defaultTargets = [\n",
+    ] {
+        workspace.write("formal/lakefile.toml", &format!("{options}{DEP_CONFIG}"));
+        workspace.lock();
+        assert_refused(
+            &workspace.check(),
+            "backend_unavailable",
+            "requires vendored package sources",
+        );
+    }
+    workspace.write(
+        "formal/lakefile.toml",
+        &DEP_CONFIG.replace(
+            "name = \"Demo\"\n[[require]]",
+            "name = \"Demo\"\nroots = [\"Other\"]\n[[require]]",
+        ),
+    );
+    workspace.lock();
+    assert_refused(
+        &workspace.check(),
+        "backend_unavailable",
+        "requires vendored package sources",
+    );
+
+    workspace.write("formal/lakefile.toml", DEP_CONFIG);
+    workspace.lock();
+    let alias = lib.join("Alias.olean");
+    symlink(&olean, &alias).unwrap();
+    assert_refused(
+        &workspace.check(),
+        "backend_unavailable",
+        "requires vendored package sources",
+    );
+    fs::remove_file(alias).unwrap();
+    assert_verified(&workspace.check(), "target", RAT_AXIOMS);
+
+    for revision in [
+        format!(r#""rev":"main","inputRev":"{DEP_REV}""#),
+        format!(r#""inputRev":"{DEP_REV}""#),
+    ] {
+        let manifest = MANIFEST.replace(&format!(r#""rev":"{DEP_REV}""#), &revision);
+        workspace.write("formal/lake-manifest.json", &manifest);
+        workspace.lock();
+        assert_refused(
+            &workspace.check(),
+            "backend_unavailable",
+            "requires vendored package sources",
+        );
+    }
+}
+
+#[test]
+fn direct_build_refuses_cyclic_imports_and_missing_target() {
+    let workspace = Workspace::new();
+    let info = workspace.doctor();
+    let Some(lean) = local_lean(&info) else {
+        return;
+    };
+    let lib = workspace.package_lib(info["olean_cache_toolchain"].as_str().unwrap());
+    compile(lean, &workspace, &lib, "DepLib", "import Std\n");
+    workspace.write("formal/lake-manifest.json", MANIFEST);
+    workspace.write("formal/lakefile.toml", DEP_CONFIG);
+    workspace.write("formal/Demo.lean", "import Helper\n");
+    workspace.write("formal/Helper.lean", "import Demo\n");
+    workspace.claim("target");
+    workspace.lock();
+    assert_refused(
+        &workspace.check(),
+        "domain_violation",
+        "cyclic Lean project imports",
+    );
+    fs::remove_file(workspace.root.join("formal/Demo.lean")).unwrap();
+    workspace.lock();
+    assert_refused(
+        &workspace.check(),
+        "domain_violation",
+        "target module has no source",
+    );
+}
+
+#[test]
+fn replay_rejects_an_axiom_free_theorem_of_a_different_type() {
+    let workspace = Workspace::new();
+    let info = workspace.doctor();
+    let Some(lean) = local_lean(&info) else {
+        return;
+    };
+    let trusted = workspace.cache.join("trusted");
+    let candidate = workspace.cache.join("candidate");
+    compile(
+        lean,
+        &workspace,
+        &trusted,
+        "PlumbTarget",
+        "import Std\nabbrev PlumbChallenge.Target : Prop := (1 : Rat) = 1\n",
+    );
+    compile(
+        lean,
+        &workspace,
+        &candidate,
+        "Solution",
+        "theorem plumb_checked : True := True.intro\n",
+    );
+    workspace.write(
+        "VerifyKernel.lean",
+        include_str!("../src/runner/VerifyKernel.lean"),
+    );
+    let output = Command::new(lean)
+        .current_dir(&workspace.root)
+        .env_remove("LEAN_PATH")
+        .env("PATH", lean.parent().unwrap())
+        .args(["--run", "VerifyKernel.lean"])
+        .arg(trusted)
+        .arg(candidate)
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success()
+            && error.contains("theorem type differs from the independent target"),
+        "{error}"
+    );
+}
+
+#[test]
+fn replay_typechecks_axiom_free_kernel_declarations() {
+    let workspace = Workspace::new();
+    let info = workspace.doctor();
+    let Some(lean) = local_lean(&info) else {
+        return;
+    };
+    let source = concat!(
+        "import Lean.Elab.Command\n",
+        include_str!("../src/runner/VerifyKernel.lean"),
+        r#"
+
+abbrev PlumbChallenge.Target : Prop := True
+
+open Lean Elab Command in
+run_cmd do
+  let env ← getEnv
+  let invalid : ConstantInfo := .thmInfo {
+    name := `plumb_checked, levelParams := [], type := .const `PlumbChallenge.Target [],
+    value := .const ``Nat.zero [], all := [`plumb_checked] }
+  discard <| liftIO <| verifyChecked env (({} : Std.HashMap Name ConstantInfo).insert `plumb_checked invalid)
+"#
+    );
+    workspace.write("RejectIllTyped.lean", source);
+    let output = Command::new(lean)
+        .current_dir(&workspace.root)
+        .env_remove("LEAN_PATH")
+        .arg("RejectIllTyped.lean")
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        !output.status.success()
+            && error.contains("while replaying declaration 'plumb_checked'")
+            && error.contains("type mismatch"),
+        "{error}"
+    );
+}
+
+#[test]
+fn doctor_refuses_unsafe_cache_locations() {
+    let workspace = Workspace::new();
+    let default = json(
+        workspace
+            .command()
+            .env("PLUMB_LEAN_DISABLE", "1")
+            .env_remove("PLUMB_LEAN_OLEAN_CACHE")
+            .args(["doctor", "--lean", "--json"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(default["olean_cache_active"], true, "{default}");
+    assert_eq!(
+        default["olean_cache"],
+        workspace
+            .cache
+            .with_file_name("private")
+            .join("oleans")
+            .to_str()
+            .unwrap()
+    );
+    let outside = workspace.cache.parent().unwrap();
+    let repo = outside.join("repo");
+    fs::create_dir_all(repo.join(".git")).unwrap();
+    let alias = outside.join("alias");
+    symlink(&workspace.cache, &alias).unwrap();
+    let ancestor = outside.join("ancestor");
+    symlink(outside, &ancestor).unwrap();
+    let info = json(
+        workspace
+            .command()
+            .env("PLUMB_LEAN_DISABLE", "1")
+            .env("PLUMB_LEAN_OLEAN_CACHE", ancestor.join("oleans"))
+            .args(["doctor", "--lean", "--json"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(info["olean_cache_active"], true, "{info}");
+    let public = outside.join("public");
+    fs::create_dir(&public).unwrap();
+    fs::set_permissions(&public, fs::Permissions::from_mode(0o755)).unwrap();
+    for (path, detail) in [
+        (workspace.root.join("oleans"), "overlaps workspace root"),
+        (repo.join("oleans"), "inside a git repository"),
+        (public, "0700"),
+        (alias, "symlinks"),
+        (workspace.cache.join("../oleans"), "parent directories"),
+    ] {
+        let info = json(
+            workspace
+                .command()
+                .env("PLUMB_LEAN_DISABLE", "1")
+                .env("PLUMB_LEAN_OLEAN_CACHE", &path)
+                .args(["doctor", "--lean", "--json"])
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(info["olean_cache_active"], false, "{info}");
+        assert!(
+            info["olean_cache_detail"]
+                .as_str()
+                .unwrap()
+                .contains(detail),
+            "{info}"
+        );
+    }
+}

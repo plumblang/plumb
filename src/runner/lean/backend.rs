@@ -396,6 +396,7 @@ pub(super) fn discover(
                 "backend:{:?}",
                 (
                     &candidate,
+                    sha256_hex(include_bytes!("../VerifyKernel.lean")),
                     fingerprint(&lean),
                     lake.as_deref().and_then(fingerprint),
                     bwrap.as_deref().and_then(fingerprint),
@@ -505,7 +506,14 @@ pub(super) fn discover(
 
 pub fn doctor(root: &Path) -> serde_json::Value {
     let cache_status = private_cache_status(root, false);
+    let olean_cache =
+        super::olean_cache::location(cache_status.as_ref().ok().map(PathBuf::as_path));
+    let olean_status = super::olean_cache::status(root, olean_cache.as_deref(), false);
     let backend = discover(root, None, None);
+    let toolchain = backend
+        .as_ref()
+        .ok()
+        .and_then(super::olean_cache::toolchain_version);
     serde_json::json!({
         "available": backend.is_ok(),
         "backend": backend.as_ref().ok(),
@@ -514,6 +522,15 @@ pub fn doctor(root: &Path) -> serde_json::Value {
         "cache": cache_location(),
         "cache_active": cache_status.is_ok(),
         "cache_detail": cache_status.as_ref().err(),
+        "olean_cache": olean_cache,
+        "olean_cache_active": olean_status.is_ok(),
+        "olean_cache_detail": olean_status.as_ref().err(),
+        "olean_cache_toolchain": toolchain,
+        "olean_cache_layout": {
+            "packages": "packages/<name>/<rev>/<lean-version>/lib/lean",
+            "manifests": "manifests/<manifest-sha256>/<lean-version>/lib/lean",
+            "builds": "builds/<key>/",
+        },
     })
 }
 
@@ -524,6 +541,17 @@ impl Backend {
         dir: &Path,
         sandbox: bool,
         writable: Option<&Path>,
+    ) -> Command {
+        self.command_with_ro_dirs(exe, dir, sandbox, writable, &[])
+    }
+
+    pub(super) fn command_with_ro_dirs(
+        &self,
+        exe: &Path,
+        dir: &Path,
+        sandbox: bool,
+        writable: Option<&Path>,
+        extra_ro: &[PathBuf],
     ) -> Command {
         let bin = self.lean.parent().unwrap();
         let path = env::join_paths([bin, Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
@@ -558,6 +586,9 @@ impl Backend {
             if let Some(w) = writable {
                 c.arg("--bind").arg(w).arg(w);
             }
+            for path in extra_ro {
+                c.arg("--ro-bind").arg(path).arg(path);
+            }
             c.arg("--chdir").arg(dir).arg("--").arg(exe);
             c
         } else if sandbox && let Some(namespace) = &self.namespace {
@@ -579,6 +610,8 @@ impl Backend {
             .arg(bin.parent().unwrap())
             .arg(dir)
             .arg(writable.unwrap_or(Path::new("")))
+            .arg(extra_ro.len().to_string())
+            .args(extra_ro)
             .arg(exe);
             c
         } else if sandbox
@@ -586,9 +619,24 @@ impl Backend {
             && Path::new("/usr/bin/sandbox-exec").is_file()
         {
             let mut c = Command::new("/usr/bin/sandbox-exec");
-            c.arg("-D").arg(format!("STAGE={}",dir.display())).arg("-D").arg(format!("TOOLS={}",bin.parent().unwrap().display()))
-                .arg("-D").arg(format!("OUTPUT={}",writable.unwrap_or(Path::new("/dev/null")).display()))
-                .args(["-p",r#"(version 1)(deny default)(allow process*)(allow sysctl-read)(allow mach-lookup)(allow file-read* (subpath "/System")(subpath "/usr")(subpath "/bin")(subpath "/Library/Apple")(subpath "/dev")(subpath (param "TOOLS"))(subpath (param "STAGE")))(allow file-write* (subpath (param "OUTPUT")))"#]).arg(exe);
+            c.arg("-D")
+                .arg(format!("STAGE={}", dir.display()))
+                .arg("-D")
+                .arg(format!("TOOLS={}", bin.parent().unwrap().display()))
+                .arg("-D")
+                .arg(format!(
+                    "OUTPUT={}",
+                    writable.unwrap_or(Path::new("/dev/null")).display()
+                ));
+            let mut policy = String::from(
+                r#"(version 1)(deny default)(allow process*)(allow sysctl-read)(allow mach-lookup)(allow file-read* (subpath "/System")(subpath "/usr")(subpath "/bin")(subpath "/Library/Apple")(subpath "/dev")(subpath (param "TOOLS"))(subpath (param "STAGE"))"#,
+            );
+            for (i, path) in extra_ro.iter().enumerate() {
+                c.arg("-D").arg(format!("OLEAN{i}={}", path.display()));
+                policy.push_str(&format!(r#"(subpath (param "OLEAN{i}"))"#));
+            }
+            policy.push_str(r#")(allow file-write* (subpath (param "OUTPUT")))"#);
+            c.arg("-p").arg(policy).arg(exe);
             c
         } else {
             Command::new(exe)

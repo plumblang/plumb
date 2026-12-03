@@ -6,14 +6,15 @@ use crate::evaluate::lean::{
 };
 use crate::evaluate::linalg::CertificateSession;
 use crate::evidence::sha256_hex;
-use crate::loader::{load_program, validate_relative};
+use crate::loader::{lake_manifest, lake_source, load_program, validate_relative};
 use crate::stdlib::{STD_ARTIFACT_PREFIX, is_std_module, is_std_source_path};
 use crate::syntax::{ast::MethodArg, ir::ResolvedClaim, span::SourceFile};
 mod backend;
+mod olean_cache;
 pub use backend::doctor;
 #[cfg(unix)]
 pub(super) use backend::validate_cache_path;
-use backend::{Backend, cached, discover, private_cache, save, snapshot_lake_cache};
+use backend::{Backend, cached, discover, private_cache, save};
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -73,7 +74,7 @@ fn wait_child(child: &mut Child, timeout: Duration) -> Result<ExitStatus, LeanFa
 fn run_with_timeout(
     cmd: &mut Command,
     timeout: Duration,
-    stage: Option<&Path>,
+    extra_ro: &[PathBuf],
 ) -> Result<String, LeanFailure> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -101,7 +102,12 @@ fn run_with_timeout(
     let stdout = out_reader.join().unwrap_or_default();
     let stderr = err_reader.join().unwrap_or_default();
     if !status.success() {
-        let excerpt = diagnostic_excerpt(&[stdout, stderr].concat(), cmd.get_current_dir(), stage);
+        let output = [stdout, stderr].concat();
+        let mut output = String::from_utf8_lossy(&output).into_owned();
+        for dir in extra_ro {
+            output = output.replace(dir.to_string_lossy().as_ref(), "<cached Lean library>");
+        }
+        let excerpt = diagnostic_excerpt(output.as_bytes(), cmd.get_current_dir());
         return Err(rejected(if excerpt.is_empty() {
             REJECTED.to_owned()
         } else {
@@ -116,16 +122,16 @@ const MAX_EXCERPT_CHARS: usize = 512;
 
 /// The verifier's messages from its first error on, without build traces or the private working
 /// directories, capped in length.
-fn diagnostic_excerpt(output: &[u8], dir: Option<&Path>, stage: Option<&Path>) -> String {
+fn diagnostic_excerpt(output: &[u8], dir: Option<&Path>) -> String {
     let spellings = |root: PathBuf| {
         let canonical = root.canonicalize().ok();
         std::iter::once(root).chain(canonical)
     };
-    // Lake runs in a subdirectory of the stage and can print paths elsewhere in it.
+    // The working directory first, so its files read as relative paths; then any other per-run
+    // directory under the system temp root, dropped together with its random name.
     let roots = dir
-        .into_iter()
-        .chain(stage)
         .map(Path::to_path_buf)
+        .into_iter()
         .flat_map(spellings)
         .map(|root| (root, false))
         .chain(spellings(env::temp_dir()).map(|root| (root, true)));
@@ -167,8 +173,12 @@ fn diagnostic_excerpt(output: &[u8], dir: Option<&Path>, stage: Option<&Path>) -
     }
 }
 
-fn run(cmd: &mut Command, stage: &Path) -> Result<String, LeanFailure> {
-    run_with_timeout(cmd, timeout_duration(), Some(stage))
+fn run(cmd: &mut Command) -> Result<String, LeanFailure> {
+    run_mounted(cmd, &[])
+}
+
+fn run_mounted(cmd: &mut Command, extra_ro: &[PathBuf]) -> Result<String, LeanFailure> {
+    run_with_timeout(cmd, timeout_duration(), extra_ro)
 }
 
 fn inspect_axioms(output: &str) -> Result<Vec<String>, String> {
@@ -193,97 +203,35 @@ fn inspect_axioms(output: &str) -> Result<Vec<String>, String> {
 }
 
 struct Project<'a> {
-    relative: &'a str,
-    local: Option<PathBuf>,
     module: String,
     theorem: String,
     files: BTreeMap<String, &'a [u8]>,
 }
 
-fn leading_lean_code(mut source: &str) -> &str {
-    loop {
-        source = source.trim_start();
-        if let Some(comment) = source.strip_prefix("--") {
-            source = comment.split_once('\n').map_or("", |(_, rest)| rest);
-        } else if let Some(mut comment) = source.strip_prefix("/-") {
-            let mut depth = 1;
-            while depth > 0 {
-                let Some(end) = comment.find(['/', '-']) else {
-                    return source;
-                };
-                comment = &comment[end..];
-                if let Some(rest) = comment.strip_prefix("/-") {
-                    depth += 1;
-                    comment = rest;
-                } else if let Some(rest) = comment.strip_prefix("-/") {
-                    depth -= 1;
-                    comment = rest;
-                } else {
-                    comment = &comment[1..];
-                }
-            }
-            source = comment;
-        } else {
-            return source;
+enum ProjectBuild<'a> {
+    Cached(Vec<PathBuf>),
+    Direct(Vec<PathBuf>),
+    Lake(Option<(&'a Path, PathBuf)>),
+}
+
+impl ProjectBuild<'_> {
+    fn external_libraries(&self) -> &[PathBuf] {
+        match self {
+            Self::Cached(libs) | Self::Direct(libs) => libs,
+            Self::Lake(_) => &[],
         }
-    }
-}
-
-fn is_lean_module(source: &str) -> bool {
-    let code = leading_lean_code(source);
-    match code.split_whitespace().next() {
-        Some("import" | "public" | "prelude" | "module") => true,
-        Some("by") => false,
-        _ => code.lines().any(|line| {
-            let mut words = line
-                .split(|c: char| c.is_whitespace() || matches!(c, ':' | '('))
-                .filter(|word| !word.is_empty());
-            matches!(words.next(), Some("theorem" | "lemma" | "def"))
-                && words.next() == Some("plumb_checked")
-        }),
-    }
-}
-
-fn record_lake_packages(metadata: &mut BTreeMap<String, String>, manifest: &[u8]) {
-    let Ok(manifest) =
-        crate::domain::json::parse_json_strict::<serde_json::Value>(manifest, "Lake manifest")
-    else {
-        return;
-    };
-    let Some(packages) = manifest["packages"].as_array() else {
-        return;
-    };
-    let mut packages: Vec<_> = packages
-        .iter()
-        .filter_map(|pkg| {
-            let name = pkg["name"].as_str().filter(|s| !s.is_empty())?;
-            Some(match pkg["rev"].as_str().filter(|s| !s.is_empty()) {
-                Some(rev) => format!("{name}@{rev}"),
-                None => name.to_owned(),
-            })
-        })
-        .collect();
-    packages.sort();
-    packages.dedup();
-    if !packages.is_empty() {
-        metadata.insert("lake_packages".into(), packages.join(", "));
     }
 }
 
 fn verify(
     backend: &Backend,
+    dir: &Path,
     goal: &LeanGoal,
     body: &str,
     project: Option<&Project<'_>>,
-    cache: Option<&Path>,
-    metadata: &mut BTreeMap<String, String>,
+    project_libs: Vec<PathBuf>,
+    extra_ro: &[PathBuf],
 ) -> Result<Vec<String>, LeanFailure> {
-    let tmp = cache
-        .filter(|_| project.is_some())
-        .and_then(|path| tempfile::tempdir_in(path).ok())
-        .map_or_else(tempdir, Ok)
-        .map_err(unavailable)?;
-    let dir = &tmp.path().canonicalize().map_err(unavailable)?;
     let write = |path: &str, text: &str| fs::write(dir.join(path), text).map_err(unavailable);
     let ty = &goal.proposition;
     let imports: String = goal
@@ -300,37 +248,33 @@ fn verify(
         &format!("{imports}theorem plumb_checked : {ty} := by sorry\n"),
     )?;
     let project_import = project.map_or_else(String::new, |p| format!("import {}\n", p.module));
-    let solution = if project.is_none() && is_lean_module(body) {
-        body.to_owned()
-    } else {
-        format!(
+    write(
+        "Solution.lean",
+        &format!(
             "{imports}{project_import}theorem plumb_checked : {ty} :=\n  {}\n",
             body.trim().replace('\n', "\n  ")
-        )
-    };
-    write("Solution.lean", &solution)?;
+        ),
+    )?;
     write(
         "Verify.lean",
         "import Solution\nimport PlumbTarget\ntheorem plumb_verify : PlumbChallenge.Target := plumb_checked\n#print axioms plumb_verify\n",
     )?;
     let build = dir.join("build");
     fs::create_dir(&build).map_err(unavailable)?;
-    let compile = |file: &str, out: &Path, libs: &Path| {
-        run(
+    let compile = |file: &str, out: &Path, libs: &Path, extra_ro: &[PathBuf]| {
+        run_mounted(
             backend
-                .command(&backend.lean, dir, true, Some(out))
+                .command_with_ro_dirs(&backend.lean, dir, true, Some(out), extra_ro)
                 .env("LEAN_PATH", libs)
                 .arg("-o")
                 .arg(out.join(format!("{file}.olean")))
                 .arg(format!("{file}.lean")),
-            dir,
+            extra_ro,
         )
     };
-    let mut project_libs = Vec::new();
-    if let Some(project) = project {
-        project_libs = build_project(backend, dir, project, metadata)?;
+    if project.is_some() {
         let search = env::join_paths(&project_libs).map_err(unavailable)?;
-        compile("Solution", &build, Path::new(&search))?;
+        compile("Solution", &build, Path::new(&search), extra_ro)?;
     }
     let libs = if backend.mode == "lake_comparator" {
         write(
@@ -352,7 +296,13 @@ fn verify(
             // Lake's comparator also compares these kernel primitives to its independent challenge.
             let targets = "plumb_checked propext Quot.sound Classical.choice Quot Quot.mk Quot.lift Quot.ind Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble Nat.land Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight String.ofList Char.ofNat List eagerReduce Nat String String.mk Char optParam autoParam semiOutParam outParam";
             let mut child = backend
-                .command(&backend.lean.with_file_name("leanexport"), dir, true, None)
+                .command_with_ro_dirs(
+                    &backend.lean.with_file_name("leanexport"),
+                    dir,
+                    true,
+                    None,
+                    extra_ro,
+                )
                 .env("LEAN_PATH", search)
                 .args(["Solution", "--"])
                 .args(targets.split_whitespace())
@@ -367,7 +317,7 @@ fn verify(
             }
             comparator.arg("--solution-from-export").arg(export);
         }
-        run(&mut comparator, dir)?;
+        run(&mut comparator)?;
         if project.is_some() {
             build
         } else {
@@ -375,32 +325,32 @@ fn verify(
         }
     } else {
         if project.is_none() {
-            compile("Solution", &build, &build)?;
+            compile("Solution", &build, &build, &[])?;
         }
         build
     };
     let trusted = dir.join("trusted");
     fs::create_dir(&trusted).map_err(unavailable)?;
-    compile("PlumbTarget", &trusted, &trusted)?;
+    compile("PlumbTarget", &trusted, &trusted, &[])?;
     let libraries: Vec<_> = std::iter::once(libs).chain(project_libs).collect();
     let search =
         env::join_paths(std::iter::once(&trusted).chain(&libraries)).map_err(unavailable)?;
-    let report = run(
+    let report = run_mounted(
         backend
-            .command(&backend.lean, dir, true, None)
+            .command_with_ro_dirs(&backend.lean, dir, true, None, extra_ro)
             .env("LEAN_PATH", search)
             .arg("Verify.lean"),
-        dir,
+        extra_ro,
     )?;
     let reported = inspect_axioms(&report).map_err(rejected)?;
     write("VerifyKernel.lean", include_str!("VerifyKernel.lean"))?;
-    let result = run(
+    let result = run_mounted(
         backend
-            .command(&backend.lean, dir, true, None)
+            .command_with_ro_dirs(&backend.lean, dir, true, None, extra_ro)
             .args(["--run", "VerifyKernel.lean"])
             .arg(trusted)
             .args(libraries),
-        dir,
+        extra_ro,
     )?;
     let mut checked: Vec<_> = result
         .trim()
@@ -417,25 +367,53 @@ fn verify(
     Ok(checked)
 }
 
-impl Project<'_> {
-    fn build_hint(&self, detail: &str) -> String {
-        format!(
-            "{detail}\nRun `lake build` in {} with the installed Lean toolchain, then re-run `plumb check`.",
-            self.relative
-        )
+fn plan_project<'a>(
+    backend: &Backend,
+    project: &Project<'_>,
+    cache: Option<&'a Path>,
+    memo: Option<&Path>,
+) -> Result<ProjectBuild<'a>, LeanFailure> {
+    let manifest = project
+        .files
+        .get("lake-manifest.json")
+        .map(|bytes| lake_manifest(bytes, "Lake manifest").map_err(rejected))
+        .transpose()?;
+    if let Some((cache, manifest)) = cache.zip(manifest.as_ref())
+        && let Some(deps) = olean_cache::dependencies(cache, backend, project, manifest)
+        && olean_cache::supports_direct_compile(backend, project, memo)
+    {
+        return Ok(ProjectBuild::Direct(deps));
     }
+    let warm = cache.map(|cache| (cache, olean_cache::build_key(backend, project)));
+    if let Some(libs) = warm
+        .as_ref()
+        .and_then(|(cache, key)| olean_cache::warm_build(cache, key, &project.module))
+    {
+        return Ok(ProjectBuild::Cached(libs));
+    }
+    if manifest.as_ref().is_some_and(|manifest| {
+        manifest["packages"]
+            .as_array()
+            .is_some_and(|packages| packages.iter().any(|package| package["type"] == "git"))
+    }) {
+        return Err(unavailable(
+            "sandboxed Lake requires vendored package sources or a supported configuration with prebuilt dependencies",
+        ));
+    }
+    Ok(ProjectBuild::Lake(warm))
 }
 
 fn build_project(
     backend: &Backend,
     dir: &Path,
     project: &Project<'_>,
-    metadata: &mut BTreeMap<String, String>,
+    plan: ProjectBuild<'_>,
 ) -> Result<Vec<PathBuf>, LeanFailure> {
-    let lake = backend
-        .lake
-        .as_ref()
-        .ok_or_else(|| unavailable("Lake is unavailable"))?;
+    let (dependencies, warm) = match plan {
+        ProjectBuild::Cached(libs) => return Ok(libs),
+        ProjectBuild::Direct(deps) => (Some(deps), None),
+        ProjectBuild::Lake(warm) => (None, warm),
+    };
     let project_dir = dir.join("project");
     for (name, bytes) in &project.files {
         validate_relative(name).map_err(rejected)?;
@@ -445,43 +423,34 @@ fn build_project(
     }
     let dot_lake = project_dir.join(".lake");
     fs::create_dir(&dot_lake).map_err(unavailable)?;
-    if let Some(local) = &project.local {
-        snapshot_lake_cache(&local.join(".lake"), &dot_lake).map_err(|error| {
-            let detail = diagnostic_excerpt(error.as_bytes(), Some(&project_dir), Some(dir));
-            unavailable(format!(
-                "Could not copy the Lake cache for {}: {detail}. Check permissions on its .lake directory and free disk space, then re-run `plumb check`.",
-                project.relative
-            ))
-        })?;
+    if let Some(deps) = dependencies {
+        let build = olean_cache::compile_project(backend, &project_dir, project, &deps)?;
+        return Ok(std::iter::once(build).chain(deps).collect());
     }
-    // Lake can create its initial manifest in the private project if one was not supplied.
-    run(
-        backend
-            .command(lake, &project_dir, true, Some(&project_dir))
-            .args(["build", &format!("+{}", project.module)]),
-        dir,
-    )
-    .map_err(|failure| match failure {
-        LeanFailure::Blocked(reason, detail) => {
-            LeanFailure::Blocked(reason, project.build_hint(&detail))
-        }
-        LeanFailure::Timeout(detail) => LeanFailure::Timeout(project.build_hint(&detail)),
-    })?;
-    let manifest = project_dir.join("lake-manifest.json");
-    if let Some(bytes) = project.files.get("lake-manifest.json") {
-        record_lake_packages(metadata, bytes);
-    } else if manifest
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file() && m.len() <= 1_000_000)
-        && let Ok(bytes) = fs::read(manifest)
-    {
-        record_lake_packages(metadata, &bytes);
+    let lake = backend
+        .lake
+        .as_ref()
+        .filter(|lake| lake.is_file())
+        .ok_or_else(|| unavailable("Lake is unavailable"))?;
+    // Stage dependency resolution too: project configuration is executable Lean.
+    let stage = |cmd: &mut Command, args: &[&str]| -> Result<String, LeanFailure> {
+        cmd.args(args);
+        run(cmd)
+    };
+    if !project_dir.join("lake-manifest.json").exists() {
+        // Lake writes the initial manifest. No challenge or cache lives under this mount.
+        stage(
+            &mut backend.command(lake, &project_dir, true, Some(&project_dir)),
+            &["update"],
+        )?;
     }
-    let paths = run(
-        backend
-            .command(lake, &project_dir, true, Some(&project_dir))
-            .args(["env", "printenv", "LEAN_PATH"]),
-        dir,
+    stage(
+        &mut backend.command(lake, &project_dir, true, Some(&project_dir)),
+        &["build", &format!("+{}", project.module)],
+    )?;
+    let paths = stage(
+        &mut backend.command(lake, &project_dir, true, None),
+        &["env", "printenv", "LEAN_PATH"],
     )?;
     let mut libs = Vec::new();
     for path in env::split_paths(paths.trim()) {
@@ -493,6 +462,12 @@ fn build_project(
         if p.starts_with(&project_dir) {
             libs.push(p);
         }
+    }
+    if let Some((cache, key)) = warm
+        && olean_cache::save_build(cache, &key, &libs).is_some()
+        && let Some(saved) = olean_cache::warm_build(cache, &key, &project.module)
+    {
+        return Ok(saved);
     }
     Ok(libs)
 }
@@ -550,6 +525,7 @@ pub(super) fn check_prepared(
     let mut evidence = LeanEvidence::new();
     let mut backends = BTreeMap::new();
     let mut private = None;
+    let mut oleans = None;
     for name in prepared.obligation_order() {
         let Some(claim) = prepared
             .program
@@ -585,7 +561,17 @@ pub(super) fn check_prepared(
             .or_insert_with(|| discover(root, cache, pin.as_deref()));
         let result = backend.as_ref().map_err(unavailable).and_then(|b| {
             let goal = lower(&prepared.program, claim).map_err(rejected)?;
-            verify_claim(b, cache, root, from_std, claim, &goal, store)
+            let olean_cache = if matches!(claim.method.arg, Some(MethodArg::Lake { .. })) {
+                oleans
+                    .get_or_insert_with(|| {
+                        let path = olean_cache::location(cache);
+                        olean_cache::status(root, path.as_deref(), true).ok()
+                    })
+                    .as_deref()
+            } else {
+                None
+            };
+            verify_claim(b, cache, from_std, claim, &goal, store, olean_cache)
         });
         evidence.insert(name.clone(), result);
     }
@@ -595,11 +581,11 @@ pub(super) fn check_prepared(
 fn verify_claim(
     b: &Backend,
     cache: Option<&Path>,
-    root: &Path,
     from_std: bool,
     claim: &ResolvedClaim,
     goal: &LeanGoal,
     store: &crate::check::MemoryStore,
+    olean_cache: Option<&Path>,
 ) -> Result<VerifiedLeanProof, LeanFailure> {
     if goal.carrier == LeanCarrier::Real {
         return Err(unavailable(
@@ -628,13 +614,12 @@ fn verify_claim(
             project: path,
             theorem,
         }) => {
-            validate_relative(&path.value).map_err(rejected)?;
             let prefix = format!("{namespace}{}/", path.value);
             let mut files = BTreeMap::new();
             let mut pins = BTreeMap::new();
             for (key, sha) in store.path_pins() {
                 if let Some(rel) = key.strip_prefix(&prefix)
-                    && !rel.split('/').any(|part| part == ".lake")
+                    && lake_source(Path::new(rel))
                 {
                     files.insert(rel.to_owned(), store.bytes(sha).ok_or_else(missing)?);
                     pins.insert(rel, sha);
@@ -647,8 +632,6 @@ fn verify_claim(
             let module = module.dotted();
             let sha = sha256_hex(&serde_json::to_vec(&(&pins, &module, &theorem)).unwrap());
             project = Project {
-                relative: &path.value,
-                local: (!from_std).then(|| root.join(&path.value)),
                 module,
                 theorem: theorem.clone(),
                 files,
@@ -657,25 +640,14 @@ fn verify_claim(
         }
         _ => return Err(missing()),
     };
-    if project.is_some() && b.lake.as_ref().is_none_or(|lake| !lake.is_file()) {
-        return Err(unavailable(
-            "Install Lake with your Lean toolchain, then run `plumb doctor --lean`.",
-        ));
-    }
     // A Lean metaprogram can execute native I/O during elaboration. Without namespace
     // isolation only pass known closed tactic bodies to the compiler.
-    let sandboxed = b.bwrap.is_some()
-        || b.namespace.is_some()
-        || (cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file());
-    let body = if sandboxed {
-        body.as_str()
-    } else {
-        leading_lean_code(&body).trim_end()
-    };
-    if !sandboxed
+    if b.bwrap.is_none()
+        && b.namespace.is_none()
+        && !(cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file())
         && (project.is_some()
             || !matches!(
-                body,
+                body.trim(),
                 "by decide" | "by decide +kernel" | "by rfl" | "rfl" | "by trivial"
             ))
     {
@@ -683,62 +655,72 @@ fn verify_claim(
             "this proof body requires a sandbox-capable Lean backend",
         ));
     }
-    let mut metadata = BTreeMap::from([
-        ("statement_sha256".into(), goal.statement_sha256.clone()),
-        ("proof_source_sha256".into(), sha.clone()),
-        ("toolchain".into(), b.version.clone()),
-        ("verifier_mode".into(), b.mode.clone()),
-    ]);
-    if let Some(pin) = project
-        .and_then(|p| p.files.get("lean-toolchain"))
-        .map(|bytes| String::from_utf8_lossy(bytes).trim().to_owned())
-        .filter(|pin| !pin.is_empty())
-    {
-        metadata.insert("declared_toolchain".into(), pin);
-    }
-    // Local Lake dependencies and build products can change independently of Plumb's source pins.
-    let proof_cache = cache.filter(|_| project.is_none());
-    let key = sha256_hex(
-        format!(
-            "verify:{:?}",
-            (
-                &goal.statement_sha256,
-                &goal.dependency_closure_sha256,
-                &sha,
-                &b.identity,
-                &b.version,
-                &b.mode,
-                POLICY
+    let plan = project
+        .map(|project| plan_project(b, project, olean_cache, cache))
+        .transpose()?;
+    let libs_digest = |libs: &[PathBuf]| {
+        olean_cache::digest(libs)
+            .map_err(|_| unavailable("cannot fingerprint cached Lean libraries"))
+    };
+    let memo_key = |olean_libs_digest: &Option<String>| {
+        sha256_hex(
+            format!(
+                "verify:{:?}",
+                (
+                    &goal.statement_sha256,
+                    &goal.dependency_closure_sha256,
+                    &sha,
+                    &b.identity,
+                    &b.version,
+                    &b.mode,
+                    POLICY,
+                    olean_libs_digest,
+                )
             )
+            .as_bytes(),
         )
-        .as_bytes(),
-    );
-    let axioms = if let Some(a) = cached::<Vec<String>>(proof_cache, &key)
+    };
+    let selected = libs_digest(plan.as_ref().map_or(&[], ProjectBuild::external_libraries))?;
+    let axioms = if let Some(a) = cached::<Vec<String>>(cache, &memo_key(&selected))
         .filter(|a| a.iter().all(|v| POLICY.contains(&v.as_str())))
     {
         a
     } else {
-        let axioms =
-            verify(b, goal, body, project, cache, &mut metadata).map_err(
-                |failure| match failure {
-                    LeanFailure::Blocked(RefusalReason::DomainViolation, detail)
-                        if !detail.contains('\n') =>
-                    {
-                        rejected(format!(
-                            "{detail}\nSee the target with `plumb lean goal <file> --claim {}`.",
-                            goal.claim
-                        ))
-                    }
-                    failure => failure,
-                },
-            )?;
-        save(proof_cache, &key, &axioms);
+        let tmp = tempdir().map_err(unavailable)?;
+        let dir = tmp.path().canonicalize().map_err(unavailable)?;
+        let project_libs = project
+            .zip(plan)
+            .map(|(p, plan)| build_project(b, &dir, p, plan))
+            .transpose()?
+            .unwrap_or_default();
+        let extra_ro: Vec<_> = project_libs
+            .iter()
+            .filter(|p| !p.starts_with(&dir))
+            .cloned()
+            .collect();
+        let verified = if selected.is_some() {
+            selected
+        } else {
+            libs_digest(&extra_ro)?
+        };
+        let axioms = verify(b, &dir, goal, &body, project, project_libs, &extra_ro)?;
+        if libs_digest(&extra_ro)? != verified {
+            return Err(unavailable(
+                "cached Lean libraries changed during verification",
+            ));
+        }
+        save(cache, &memo_key(&verified), &axioms);
         axioms
     };
-    metadata.insert("axioms".into(), axioms.join(", "));
     Ok(VerifiedLeanProof {
         theorem: project.map_or_else(|| "plumb_checked".into(), |p| p.theorem.clone()),
-        metadata,
+        metadata: BTreeMap::from([
+            ("statement_sha256".into(), goal.statement_sha256.clone()),
+            ("proof_source_sha256".into(), sha.to_owned()),
+            ("toolchain".into(), b.version.clone()),
+            ("verifier_mode".into(), b.mode.clone()),
+            ("axioms".into(), axioms.join(", ")),
+        ]),
     })
 }
 
@@ -839,11 +821,6 @@ pub fn init(file: &Path, claim: &str, force: bool) -> Result<PathBuf, RunnerErro
         }
     }
     let mut starter = NamedTempFile::new_in(parent)?;
-    if let Ok(goals) = goals(file, Some(claim))
-        && let Some(goal) = goals.first()
-    {
-        writeln!(starter, "-- Target: {}", goal.proposition)?;
-    }
     writeln!(starter, "by decide +kernel")?;
     let result = if force {
         starter.persist(&dest)
@@ -857,29 +834,6 @@ pub fn init(file: &Path, claim: &str, force: bool) -> Result<PathBuf, RunnerErro
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-
-    #[test]
-    fn lake_package_provenance_tolerates_new_fields_and_partial_entries() {
-        let mut metadata = BTreeMap::new();
-        record_lake_packages(
-            &mut metadata,
-            br#"{"packages":[{"name":"physlib","rev":"xyz","extra":true},
-                {"name":"mathlib","rev":"abc"},{"name":"path_dep"},{"rev":"unnamed"},null]}"#,
-        );
-        assert_eq!(
-            metadata["lake_packages"],
-            "mathlib@abc, path_dep, physlib@xyz"
-        );
-        for malformed in [
-            b"{".as_slice(),
-            br#"{"packages":{}}"#,
-            br#"{"packages":[],"packages":[{"name":"duplicate"}]}"#,
-        ] {
-            let mut metadata = BTreeMap::new();
-            record_lake_packages(&mut metadata, malformed);
-            assert!(metadata.is_empty());
-        }
-    }
 
     #[test]
     fn verifier_failures_reach_the_claim_with_distinct_verdicts() {
@@ -907,7 +861,7 @@ mod tests {
 
         let mut sleeper = Command::new("/bin/sleep");
         sleeper.arg("60");
-        let timed_out = finding(run_with_timeout(&mut sleeper, Duration::ZERO, None).unwrap_err());
+        let timed_out = finding(run_with_timeout(&mut sleeper, Duration::ZERO, &[]).unwrap_err());
         assert_eq!(timed_out.execution, ExecutionState::Completed);
         assert_eq!(
             timed_out.premise_admissibility,
@@ -932,7 +886,7 @@ mod tests {
              echo \"$PWD/Solution.lean:3:2: error: type mismatch\"; \
              echo \"  in $(dirname \"$PWD\")/.tmpOther/Verify.lean\" >&2; exit 1",
         ]);
-        let rejected = finding(run(&mut failing, stage.path()).unwrap_err());
+        let rejected = finding(run(&mut failing).unwrap_err());
         let Disposition::Blocked { reason, detail, .. } = &rejected.disposition else {
             panic!("{rejected:?}");
         };
@@ -945,7 +899,7 @@ mod tests {
 
         let mut quiet = Command::new("/bin/sh");
         quiet.args(["-c", "printf 'x%.0s' $(seq 600); exit 1"]);
-        let capped = finding(run(&mut quiet, stage.path()).unwrap_err());
+        let capped = finding(run(&mut quiet).unwrap_err());
         let Disposition::Blocked { detail, .. } = &capped.disposition else {
             panic!("{capped:?}");
         };
@@ -962,26 +916,11 @@ mod tests {
                 RefusalReason::BackendUnavailable,
             ),
         ] {
-            let blocked = finding(run(&mut cmd, stage.path()).unwrap_err());
+            let blocked = finding(run(&mut cmd).unwrap_err());
             assert_eq!(blocked.execution, ExecutionState::NotRun);
             assert!(
                 matches!(blocked.disposition, Disposition::Blocked { reason, .. } if reason == expected)
             );
         }
-    }
-
-    #[test]
-    fn diagnostics_hide_the_private_lake_stage_outside_the_system_temp_dir() {
-        let stage = Path::new("/home/physicist/.cache/plumb/lean-cache/.tmpExample");
-        let project = stage.join("project");
-        let output = format!(
-            "error: {}/Demo.lean:1:0: failed to import {}/build/Dependency.olean",
-            project.display(),
-            stage.display()
-        );
-        assert_eq!(
-            diagnostic_excerpt(output.as_bytes(), Some(&project), Some(stage)),
-            "error: Demo.lean:1:0: failed to import build/Dependency.olean"
-        );
     }
 }
