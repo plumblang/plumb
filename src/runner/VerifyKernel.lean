@@ -41,12 +41,26 @@ def verifyChecked (base : Environment) (added : Std.HashMap Name ConstantInfo) :
     throw (IO.userError "theorem type differs from the independent target")
   axiomsOf env [`plumb_checked] {} {}
 
+set_option linter.deprecated false in
 unsafe def main (args : List String) : IO Unit := do
   let trusted :: libs := args | throw (IO.userError "missing target")
-  let sysroot ← findSysroot
-  initSearchPath sysroot [⟨trusted⟩]
-  let base ← importModules #[{module := `PlumbTarget}] {}
-  initSearchPath sysroot (libs.map System.FilePath.mk)
+  let libs := libs.takeWhile (· != "--target-libs")
+  let targetLibs := (args.dropWhile (· != "--target-libs")).drop 1
+  let builtin ← getBuiltinSearchPath (← findSysroot)
+  let setPath (extra : List String) := searchPathRef.set (builtin ++ extra.map System.FilePath.mk)
+  let base ← if targetLibs.isEmpty then
+    setPath [trusted]
+    importModules #[{module := `PlumbTarget}] {} (loadExts := false)
+  else
+    setPath []
+    let core ← importModules #[{module := `Std}] {} (loadExts := false)
+    setPath (trusted :: targetLibs)
+    let target ← importModules #[{module := `PlumbTarget}] {} (loadExts := false)
+    let added ← replayClosure core.toKernelEnv target.toKernelEnv [`PlumbChallenge.Target] {}
+    core.replay added
+  if (base.toKernelEnv.find? `plumb_checked).isSome then
+    throw (IO.userError "reserved proof name in the independent target")
+  setPath libs
   let proposed ← importModules #[{module := `Solution}] {} (loadExts := false)
   let added ← replayClosure base.toKernelEnv proposed.toKernelEnv [`plumb_checked] {}
   let axioms ← verifyChecked base added

@@ -108,6 +108,110 @@ pub(super) fn dependencies(
         .collect()
 }
 
+const LAKE_BUILD_LIB: &str = ".lake/build/lib/lean";
+const LAKE_PACKAGES: &str = ".lake/packages";
+
+#[derive(Default)]
+pub(super) struct LocalLibraries {
+    pub own: Option<PathBuf>,
+    pub dependencies: Vec<PathBuf>,
+}
+
+pub(super) fn workspace_libraries(
+    project: &Path,
+    manifest: Option<&Value>,
+) -> io::Result<LocalLibraries> {
+    let library = |package: &Path| -> io::Result<Option<PathBuf>> {
+        let Some(lib) = workspace_dir(package, Path::new(LAKE_BUILD_LIB))? else {
+            return Ok(None);
+        };
+        Ok(contains_olean(&module_files(&lib)?).then_some(lib))
+    };
+    let mut pending = Vec::new();
+    let scan_packages = |base: &Path, relative: &Path, queue: &mut Vec<PathBuf>| {
+        if let Some(packages) = workspace_dir(base, relative)? {
+            for entry in fs::read_dir(packages)? {
+                let entry = entry?;
+                let kind = entry.file_type()?;
+                if kind.is_symlink() {
+                    return Err(unsafe_entry());
+                }
+                if kind.is_dir() {
+                    queue.push(entry.path());
+                }
+            }
+        }
+        Ok(())
+    };
+    let own = library(project)?;
+    scan_packages(project, Path::new(LAKE_PACKAGES), &mut pending)?;
+    if let Some(manifest) = manifest {
+        if let Some(dir) = manifest["packagesDir"]
+            .as_str()
+            .filter(|dir| *dir != LAKE_PACKAGES)
+        {
+            scan_packages(project, Path::new(dir), &mut pending)?;
+        }
+        let packages_dir = manifest["packagesDir"].as_str().unwrap_or(LAKE_PACKAGES);
+        for package in manifest["packages"].as_array().into_iter().flatten() {
+            let base = package["dir"].as_str().map_or_else(
+                || Path::new(packages_dir).join(package["name"].as_str().unwrap()),
+                PathBuf::from,
+            );
+            let package_dir = match package["subDir"].as_str() {
+                Some(subdir) => base.join(subdir),
+                None => base,
+            };
+            if let Some(path) = workspace_dir(project, &package_dir)? {
+                pending.push(path);
+            }
+        }
+    }
+    let mut seen = BTreeSet::new();
+    let mut dependencies = BTreeSet::new();
+    while let Some(package) = pending.pop() {
+        if seen.insert(package.clone()) {
+            if let Some(lib) = library(&package)? {
+                dependencies.insert(lib);
+            }
+            scan_packages(&package, Path::new(LAKE_PACKAGES), &mut pending)?;
+        }
+    }
+    Ok(LocalLibraries {
+        own,
+        dependencies: dependencies.into_iter().collect(),
+    })
+}
+
+fn workspace_dir(root: &Path, relative: &Path) -> io::Result<Option<PathBuf>> {
+    let mut path = root.to_owned();
+    for part in relative.components() {
+        let Component::Normal(name) = part else {
+            return Err(unsafe_entry());
+        };
+        path.push(name);
+        match path.symlink_metadata() {
+            Ok(meta) if meta.is_dir() => (),
+            Ok(_) => return Err(unsafe_entry()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        }
+    }
+    if path.canonicalize()? != path {
+        return Err(unsafe_entry());
+    }
+    Ok(Some(path))
+}
+
+pub(super) fn standalone_library(cache: &Path) -> Option<PathBuf> {
+    library(cache, Path::new("lib/lean"))
+}
+
+pub(super) fn has_module(libs: &[PathBuf], module: &str) -> bool {
+    let path = format!("{}.olean", module.replace('.', "/"));
+    libs.iter().any(|dir| dir.join(&path).is_file())
+}
+
 fn directory(root: &Path, relative: &Path) -> Option<PathBuf> {
     if !root.symlink_metadata().ok()?.is_dir() {
         return None;
@@ -233,10 +337,7 @@ pub(super) fn warm_build(cache: &Path, entry: &Path, module: &str) -> Option<Vec
     let libs: Vec<_> = (0..count)
         .map(|i| library(cache, &entry.join(i.to_string())))
         .collect::<Option<_>>()?;
-    let target = format!("{}.olean", module.replace('.', "/"));
-    libs.iter()
-        .any(|dir| dir.join(&target).is_file())
-        .then_some(libs)
+    has_module(&libs, module).then_some(libs)
 }
 
 pub(super) fn save_build(cache: &Path, entry: &Path, libs: &[PathBuf]) -> Option<()> {
@@ -380,7 +481,7 @@ pub(super) fn compile_project(
         ));
     }
     let build = dir.join(".lake/plumb");
-    let search = env::join_paths(std::iter::once(&build).chain(deps)).map_err(unavailable)?;
+    let search = backend.search_path(std::iter::once(&build).chain(deps))?;
     let mut active = BTreeSet::new();
     let mut compiled = BTreeSet::new();
     let mut pending = vec![(project.module.clone(), false)];

@@ -82,13 +82,18 @@ For Lean 4 (`src/runner/lean.rs`), pure checking (`src/evaluate/lean.rs`) lowers
 | --- | --- |
 | Prebuilt Git package | `packages/<name>/<rev>/<lean-version>/lib/lean` |
 | Prebuilt manifest bundle | `manifests/<manifest-sha256>/<lean-version>/lib/lean` |
+| Standalone library bundle for real targets | `lib/lean` |
 | Builds saved by Plumb | `builds/<key>/` |
 
 Use the package's single-component `name` and 40-character lowercase hexadecimal `rev` from `lake-manifest.json`. For a manifest bundle, use the SHA-256 hex digest of the exact manifest bytes and put all module paths in the bundled `lib/lean`. Get the toolchain directory name, such as `4.36.0`, from `olean_cache_toolchain` in `plumb doctor --lean --json`. Plumb derives internal build keys from the backend identity and version, target module, and pinned project files.
 
-Plumb mounts prebuilt libraries read-only. A supported `lakefile.toml` lets it compile only local sources reachable from the requested module. Lake builds handle executable configuration and options such as `leanOptions`, custom source roots, or extra compiler arguments. These builds also run offline and require their dependency sources to be available locally.
+Plumb mounts prebuilt libraries read-only. Direct compilation follows the source imports of the requested module. Lake builds handle custom settings when prebuilt libraries are unavailable. These builds run offline and use dependencies available locally.
 
-Compiled library files are cache inputs. Proof evidence comes from checking the theorem's type and axioms after kernel replay. A verification memo is reusable only for the same statement, premises, proof sources, backend, axiom policy, and digest of the current mounted libraries. That digest includes each compiled file's library index, relative path, and SHA-256.
+Plumb discovers compatible prebuilt libraries under a local project's `.lake/packages`, including nested packages. It can use the project's own `.lake/build/lib/lean` for a module built with custom Lake configuration. Plumb mounts these directories read-only. The independent target sees only dependency directories and the Lean toolchain. The runner first replays the real target's declaration dependencies into the toolchain's standard environment, then replays the proof dependencies against that target.
+
+Project and workspace toolchain files give discovery preferences. A missing preferred installation falls back to an available Lean installation. Receipts record the toolchain that ran and the package entries present in the manifest. Toolchain and manifest files can be absent, and generated libraries stay outside workspace lockfiles.
+
+A verification memo for the private cache binds the statement, premises, proof sources, backend, axiom policy, and a digest of mounted compiled libraries. The runner rechecks real-valued targets and local Lake builds on every verification.
 
 ## Flagship Requirements
 

@@ -114,11 +114,15 @@ fn local_lean(doctor: &Value) -> Option<&Path> {
     let backend = &doctor["backend"];
     let sandbox = backend["bwrap"].is_string()
         || backend["namespace"].is_string()
-        || Path::new("/usr/bin/sandbox-exec").is_file();
+        || backend["sandbox_exec"].is_string();
     if sandbox && let Some(lean) = backend["lean"].as_str() {
         return Some(Path::new(lean));
     }
-    eprintln!("Lean cache verification requires a sandboxed Lean toolchain: {doctor}");
+    assert_ne!(
+        std::env::var("PLUMB_REQUIRE_LEAN").as_deref(),
+        Ok("1"),
+        "Lean cache verification requires a sandboxed Lean toolchain: {doctor}",
+    );
     None
 }
 
@@ -127,11 +131,14 @@ fn compile(lean: &Path, workspace: &Workspace, lib: &Path, module: &str, source:
     fs::create_dir_all(lib).unwrap();
     fs::create_dir_all(&src).unwrap();
     let input = format!("{module}.lean");
-    fs::write(src.join(&input), source).unwrap();
+    let input_path = src.join(&input);
+    fs::create_dir_all(input_path.parent().unwrap()).unwrap();
+    fs::create_dir_all(lib.join(&input).parent().unwrap()).unwrap();
+    fs::write(input_path, source).unwrap();
     success(
         Command::new(lean)
             .current_dir(src)
-            .env_remove("LEAN_PATH")
+            .env("LEAN_PATH", lib)
             .arg("-o")
             .arg(lib.join(format!("{module}.olean")))
             .arg(input)
@@ -160,6 +167,114 @@ fn assert_refused(report: &Value, reason: &str, detail: &str) {
     assert!(
         disposition["detail"].as_str().unwrap().contains(detail),
         "{report}"
+    );
+}
+
+#[test]
+fn real_claim_reuses_existing_lake_packages_and_replays_their_proofs() {
+    let workspace = Workspace::new();
+    let info = workspace.doctor();
+    let Some(lean) = local_lean(&info) else {
+        return;
+    };
+    workspace.write("lean-toolchain", "leanprover/lean4:v4.0.0-nonexistent");
+    workspace.write(
+        "formal/lean-toolchain",
+        "leanprover/lean4:v4.0.1-nonexistent",
+    );
+    workspace.write("formal/lakefile.toml", SIMPLE_CONFIG);
+    workspace.write(
+        "formal/lake-manifest.json",
+        r#"{"version":"1.3.0","packages":[
+          {"name":"mathlib","type":"git","inputRev":"main"},
+          {"name":"support","type":"path","dir":"support"}
+        ]}"#,
+    );
+    workspace.write(
+        "main.plumb",
+        "claim proof : sqrt(4) == 2 by lean theorem Demo.target from lake \"formal\" module Demo",
+    );
+    workspace.write(
+        "formal/Demo.lean",
+        "import Mathlib.Data.Real.Sqrt\ntheorem Demo.target : (0 : Real) ≤ 4 ∧ Real.sqrt (4 : Real) = 2 := ⟨by decide, sqrt_four⟩",
+    );
+    let check = || {
+        json(
+            workspace
+                .command()
+                .env_remove("PLUMB_LEAN_OLEAN_CACHE")
+                .env_remove("PLUMB_LEAN_BIN")
+                .args(["check", "main.plumb", "--json"])
+                .output()
+                .unwrap(),
+        )
+    };
+    assert_refused(
+        &check(),
+        "backend_unavailable",
+        "Mathlib built in .lake/packages",
+    );
+    let lib = workspace
+        .root
+        .join("formal/.lake/packages/mathlib/.lake/build/lib/lean");
+    compile(
+        lean,
+        &workspace,
+        &lib,
+        "Mathlib/Data/Real/Basic",
+        "import Std\nabbrev Real := Rat",
+    );
+    let sqrt = |proof| {
+        compile(
+            lean,
+            &workspace,
+            &lib,
+            "Mathlib/Data/Real/Sqrt",
+            &format!(
+                "import Mathlib.Data.Real.Basic\ndef Real.sqrt (_ : Real) : Real := 2\n{proof}"
+            ),
+        );
+    };
+    sqrt("theorem sqrt_four : Real.sqrt (4 : Real) = 2 := rfl");
+    let report = check();
+    let finding = &report["findings"]["proof"];
+    assert_eq!(
+        finding["disposition"]["outcome"]["outcome"], "conditional_result",
+        "{report}"
+    );
+    assert_eq!(finding["measures"]["toolchain"], info["backend"]["version"]);
+    assert_eq!(
+        finding["measures"]["lean_packages"],
+        "mathlib@main, support@support"
+    );
+    assert!(!workspace.root.join("plumb.lock").exists());
+    assert!(!workspace.root.join("formal/.lake/build").exists());
+    let lock = workspace.lock();
+    assert!(
+        lock["artifacts"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .all(|path| !path.contains(".lake/") && !path.ends_with(".olean"))
+    );
+
+    sqrt(
+        "axiom rogue : Real.sqrt (4 : Real) = 2\ntheorem sqrt_four : Real.sqrt (4 : Real) = 2 := rogue",
+    );
+    assert_refused(&check(), "domain_violation", "axiom");
+    let kernel_only = json(
+        workspace
+            .command()
+            .env_remove("PLUMB_LEAN_OLEAN_CACHE")
+            .env("PLUMB_LAKE_BIN", workspace.root.join("unavailable-lake"))
+            .args(["check", "main.plumb", "--json"])
+            .output()
+            .unwrap(),
+    );
+    assert_refused(
+        &kernel_only,
+        "domain_violation",
+        "proof depends on a forbidden axiom",
     );
 }
 
@@ -230,7 +345,10 @@ fn pinned_external_modules_build_offline_and_are_reverified_after_tampering() {
         body["body"]["findings"]["proof"]["measures"]["axioms"],
         RAT_AXIOMS
     );
-    assert!(!receipt.contains(DEP_REV));
+    assert_eq!(
+        body["body"]["findings"]["proof"]["measures"]["lean_packages"],
+        format!("dep_lib@{DEP_REV}")
+    );
     assert!(!receipt.contains("goal_sha256") && !receipt.contains("olean_sha256"));
     assert!(!workspace.root.join("formal/.lake").exists());
 

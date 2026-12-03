@@ -633,19 +633,31 @@ fn validate_lake_paths(root: &Path, manifest: &serde_json::Value) -> Result<(), 
         }
     }
     if let Some(packages) = manifest["packages"].as_array() {
+        let packages_dir = manifest["packagesDir"].as_str().unwrap_or(".lake/packages");
         for package in packages {
-            for field in ["dir", "packagesDir"] {
+            let base = if let Some(dir) = package["dir"].as_str() {
+                if Path::new(dir)
+                    .components()
+                    .any(|part| part.as_os_str() == ".git")
+                {
+                    return Err(format!("Lake package path `{dir}` refers to Git metadata"));
+                }
+                dir.to_owned()
+            } else {
+                format!("{packages_dir}/{}", package["name"].as_str().unwrap())
+            };
+            check(&base)?;
+            let base = match package["subDir"].as_str() {
+                Some(subdir) => {
+                    let base = format!("{base}/{subdir}");
+                    check(&base)?;
+                    base
+                }
+                None => base,
+            };
+            for field in ["packagesDir", "configFile", "manifestFile"] {
                 if let Some(path) = package[field].as_str() {
-                    if field == "dir"
-                        && !Path::new(path)
-                            .components()
-                            .all(|part| !lake_generated(part.as_os_str()))
-                    {
-                        return Err(format!(
-                            "Lake package path `{path}` is outside pinned sources"
-                        ));
-                    }
-                    check(path)?;
+                    check(&format!("{base}/{path}"))?;
                 }
             }
         }
@@ -2064,7 +2076,7 @@ mod tests {
             r#"{"version":"1.3.0","packagesDir":"/external","packages":[]}"#,
             r#"{"version":"1.3.0","packages":[{"name":"dep"},{"name":"dep"}]}"#,
             r#"{"version":"1.3.0","packages":[{"name":"dep","dir":"../external"}]}"#,
-            r#"{"version":"1.3.0","packages":[{"name":"dep","dir":".lake/packages/dep"}]}"#,
+            r#"{"version":"1.3.0","packages":[{"name":"dep","dir":".git/dep"}]}"#,
             r#"{"version":"1.3.0","packages":[{"name":"dep","dir":"C:\\external"}]}"#,
             r#"{"version":"1.3.0","packages":[{"name":"dep","packagesDir":"nul\u0000byte"}]}"#,
         ] {
