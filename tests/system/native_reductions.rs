@@ -4,6 +4,7 @@ use plumb::runner::{lock_dir, run_check};
 use std::{fs, path::Path};
 
 const R22: &str = "std/astronomy/supernovae/shoes_2022.plumb";
+const PANTHEON: &str = "std/astronomy/supernovae/pantheon_plus.plumb";
 
 fn contains(bound: &IntervalBound, expected: &str) {
     let expected = q_from_str(expected).unwrap();
@@ -103,4 +104,57 @@ fit disagreement: shifted ~ linear(probe_design)
             }
         }
     ));
+}
+
+#[test]
+fn pantheon_calibrator_factor_retains_the_source_lineage() {
+    let report = run_check(Path::new(PANTHEON), None).unwrap().report;
+    assert!(report.expectations["pantheon_plus_calibrator_summary"]);
+    let factor = &report.emitted["pantheon_plus_calibrator_summary"];
+    assert_eq!(factor.axes[0].role, "sn.m_b_pantheon_plus");
+    contains(&factor.mean[0], "-19.2488845401");
+    contains(&factor.cov_stat[0][0], "0.00090635267135");
+    assert!(
+        factor
+            .identity
+            .keys()
+            .any(|id| id.contains("pantheon_calibrators_77"))
+    );
+}
+
+#[test]
+fn pantheon_shape_refuses_an_independent_calibrator_pin() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("probe.plumb");
+    fs::write(dir.path().join("design.csv"), ["1"; 20].join(",") + "\n").unwrap();
+    fs::write(
+        &entry,
+        r#"
+import std.astronomy.supernovae.pantheon_plus
+
+artifact offset_design: CSV from "design.csv" axes pantheon_calibrator_axes, pantheon_disjoint_axes layout matrix
+
+fit pin_calibrator: pantheon_plus_disjoint_sn ~ linear(offset_design)
+  assuming calibration.pantheon_disjoint, calibration.pantheon_cepheid_distances, calibration.sn_standardization
+  pin calibrator_mb from pantheon_plus_calibrator_summary.calibrator_mb
+  expect blocked unknown_dataset_dependence
+  by validated_gls
+"#,
+    )
+    .unwrap();
+    lock_dir(dir.path()).unwrap();
+    let report = run_check(&entry, None).unwrap().report;
+    let refusal = &report.findings["pin_calibrator"].disposition;
+    assert!(
+        matches!(
+            refusal,
+            Disposition::Blocked {
+                reason: RefusalReason::UnknownDatasetDependence,
+                blocked_by: Some(factor),
+                detail,
+            } if factor == "pantheon_plus_calibrator_summary.calibrator_mb"
+                && detail.contains("benchmark.pantheon_plus_magnitude_covariance")
+        ),
+        "{refusal:?}"
+    );
 }

@@ -1,0 +1,101 @@
+{
+  "schema_version": "plumb.lock/v1",
+  "modules": {
+    "pantheon": {
+      "path": "pantheon.plumb",
+      "sha256": "a77e71dbe18e9f11bb3b8be41227d8535771ab54fc72df2ee9ccbe4cefd9fd6e",
+      "byte_length": 6976,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.astronomy.supernovae.pantheon_plus",
+        "std.astronomy.supernovae",
+        "std.astronomy.supernovae.shoes_2022",
+        "std.astronomy.ladder.parallax",
+        "std.astronomy.ladder.mw_parallax"
+      ],
+      "artifacts": [
+        "data/cal.fits",
+        "data/cal_bins.json",
+        "data/cal_cov.fits",
+        "data/cal_design.fits",
+        "data/cal_rows.json",
+        "data/hoyt.fits",
+        "data/joint_bins.json",
+        "data/joint_design.fits",
+        "data/nominal.fits",
+        "data/shape_bins.json",
+        "data/shape_cov.fits",
+        "data/shape_design.fits",
+        "data/shape_rows.json"
+      ]
+    }
+  },
+  "artifacts": {
+    "data/cal.fits": {
+      "path": "data/cal.fits",
+      "sha256": "c8297b1e28fe3da14c6813ffe8cb07c2383e434094383c67dd6b412f1eda9044",
+      "byte_length": 5760
+    },
+    "data/cal_bins.json": {
+      "path": "data/cal_bins.json",
+      "sha256": "4988c5e3938c73a55237ee2588b90318ad56b0cd0fa9d872fca9eab92f3389d7",
+      "byte_length": 152
+    },
+    "data/cal_cov.fits": {
+      "path": "data/cal_cov.fits",
+      "sha256": "41a4ba8d43907f9d24e7d44c6b7393d3ef28a424af4a9990f3f78e295da65680",
+      "byte_length": 51840
+    },
+    "data/cal_design.fits": {
+      "path": "data/cal_design.fits",
+      "sha256": "5610a097418d025cbcb60de4ba6b397c07364aed73fc3f85db9bd77d9ffe6239",
+      "byte_length": 5760
+    },
+    "data/cal_rows.json": {
+      "path": "data/cal_rows.json",
+      "sha256": "d2b128d74cbb44ac519719b8da82c1a15618e09b517b5497029ce7316bbf0710",
+      "byte_length": 5768
+    },
+    "data/hoyt.fits": {
+      "path": "data/hoyt.fits",
+      "sha256": "d1c491524f25566f049066e0a8a8da550ec537381d93f7a2b0f7cc777f5c2431",
+      "byte_length": 14400
+    },
+    "data/joint_bins.json": {
+      "path": "data/joint_bins.json",
+      "sha256": "521b160c0b223b579e9a13276462cc80d6351626d2b49a0a57956c085f838c19",
+      "byte_length": 1874
+    },
+    "data/joint_design.fits": {
+      "path": "data/joint_design.fits",
+      "sha256": "b62941ade28df6794dd144b233d49e1038f105f52560fc1619cf73722859b9af",
+      "byte_length": 221760
+    },
+    "data/nominal.fits": {
+      "path": "data/nominal.fits",
+      "sha256": "f9c0f81425824f67500744fe858468df1d518e8491ce54c877082c98645150e4",
+      "byte_length": 14400
+    },
+    "data/shape_bins.json": {
+      "path": "data/shape_bins.json",
+      "sha256": "011c0fb6168ec9d02b2c7b009b16fe5e44b9537740eca96cb9eea0871b70101f",
+      "byte_length": 1792
+    },
+    "data/shape_cov.fits": {
+      "path": "data/shape_cov.fits",
+      "sha256": "9aa6f73fdda95a98803373b64caba98801a7e0bdac5290f4f0a6433b0a726d0d",
+      "byte_length": 13484160
+    },
+    "data/shape_design.fits": {
+      "path": "data/shape_design.fits",
+      "sha256": "2eb7e445d5d058de85cf7fa4bfb8eaeace0c76de89ee617af2319c4ae061777f",
+      "byte_length": 213120
+    },
+    "data/shape_rows.json": {
+      "path": "data/shape_rows.json",
+      "sha256": "106c753f375a9d560eff289e31e656857e898f48cfb19ccaeae8e327a449b50f",
+      "byte_length": 96124
+    }
+  }
+}

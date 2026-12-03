@@ -93,3 +93,15 @@ correlated pantheon_calibrator_shape_covariance: pantheon_plus_calibrator_mb, pa
 
 correlated pantheon_calibrator_hoyt_shape_covariance: pantheon_plus_calibrator_mb, pantheon_plus_hoyt_disjoint_sn
   cov pantheon_calibrator_shape_cross assuming stat.pantheon_calibrator_shape, stat.pantheon_hoyt_mean_only
+
+-- This scalar view retains the calibrator's dependence on the shape sample.
+artifact pantheon_calibrator_design: CSV
+  from "data/pantheon_calibrator_identity.csv"
+  axes pantheon_calibrator_axes, pantheon_calibrator_axes
+  layout matrix
+
+fit pantheon_plus_calibrator_summary: pantheon_plus_calibrator_mb ~ linear(pantheon_calibrator_design) as q
+  assuming calibration.pantheon_cepheid_distances, calibration.sn_standardization
+  emit (calibrator_mb: sn.m_b_pantheon_plus = q["calibrator_mb"])
+  expect compared
+  by validated_gls

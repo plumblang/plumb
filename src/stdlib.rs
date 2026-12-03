@@ -1253,6 +1253,10 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
         include_str!("../std/data/pantheon_calibrator_cov.csv"),
     ),
     (
+        "data/pantheon_calibrator_identity.csv",
+        include_str!("../std/data/pantheon_calibrator_identity.csv"),
+    ),
+    (
         "data/pantheon_calibrator_mean.json",
         include_str!("../std/data/pantheon_calibrator_mean.json"),
     ),

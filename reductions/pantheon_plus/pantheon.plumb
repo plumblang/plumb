@@ -1,0 +1,113 @@
+-- Brout et al. 2022 and Hoyt's low-z correction, in release order.
+import std.cosmology.flrw (stat.gaussian_compressed)
+import std.astronomy.supernovae.pantheon_plus (
+  sn.pantheon_disjoint_mb, pantheon_calibrators_77, pantheon_disjoint_1298,
+  calibration.pantheon_disjoint, calibration.pantheon_hoyt_lowz, calibration.pantheon_cepheid_distances,
+  stat.pantheon_hoyt_mean_only
+)
+import std.astronomy.supernovae (sn.m_b_pantheon_plus)
+import std.astronomy.supernovae.shoes_2022 (calibration.sn_standardization, r22_anand_common_events)
+import std.astronomy.ladder.parallax (ngc4258_maser, lmc_deb)
+import std.astronomy.ladder.mw_parallax (riess21_mw_inputs)
+
+role pp_replay.equation: mag
+
+artifact cal_rows: Axes from "data/cal_rows.json" rows 77
+artifact cal_parameter: Axes from "data/cal_bins.json" rows 1
+artifact cal_design: FITS from "data/cal_design.fits" axes cal_parameter, cal_rows
+artifact cal_response: FITS from "data/cal.fits" axes cal_rows
+artifact cal_covariance: FITS from "data/cal_cov.fits" axes cal_rows, cal_rows
+
+artifact shape_rows: Axes from "data/shape_rows.json" rows 1298
+artifact shape_parameters: Axes from "data/shape_bins.json" rows 20
+artifact shape_design: FITS from "data/shape_design.fits" axes shape_parameters, shape_rows
+artifact nominal_response: FITS from "data/nominal.fits" axes shape_rows
+artifact hoyt_response: FITS from "data/hoyt.fits" axes shape_rows
+artifact shape_covariance: FITS from "data/shape_cov.fits" axes shape_rows, shape_rows
+
+inference calibrator_rows: Vector[cal_rows, mag] {
+  value cal_response
+  noise gaussian(cov = cal_covariance) assuming stat.gaussian_compressed
+  derived from pantheon_calibrators_77, ngc4258_maser, lmc_deb, riess21_mw_inputs, r22_anand_common_events, benchmark.pantheon_plus_magnitude_covariance
+  conditioned on released_calibrators requires calibration.pantheon_cepheid_distances, calibration.sn_standardization
+}
+
+inference nominal_rows: Vector[shape_rows, mag] {
+  value nominal_response
+  noise gaussian(cov = shape_covariance) assuming stat.gaussian_compressed
+  derived from pantheon_disjoint_1298, benchmark.des_cid1248677, benchmark.pantheon_plus_magnitude_covariance, benchmark.sn2006ob_event
+  conditioned on release_shape requires calibration.pantheon_disjoint
+}
+
+inference hoyt_rows: Vector[shape_rows, mag] {
+  value hoyt_response
+  noise gaussian(cov = shape_covariance) assuming stat.gaussian_compressed
+  derived from pantheon_disjoint_1298, benchmark.des_cid1248677, benchmark.pantheon_plus_magnitude_covariance, benchmark.sn2006ob_event
+  conditioned on release_shape requires calibration.pantheon_hoyt_lowz, stat.pantheon_hoyt_mean_only
+}
+
+fit calibrator: calibrator_rows ~ linear(cal_design) as q
+  assuming calibration.pantheon_cepheid_distances, calibration.sn_standardization
+  emit (calibrator_mb: sn.m_b_pantheon_plus = q["calibrator_mb"] - 19 mag)
+  expect compared
+  by validated_gls
+
+fit nominal: nominal_rows ~ linear(shape_design) as q
+  assuming calibration.pantheon_disjoint
+  emit (pp_disjoint_01: sn.pantheon_disjoint_mb = q["pp_disjoint_01"] + 20 mag,
+        pp_disjoint_02: sn.pantheon_disjoint_mb = q["pp_disjoint_02"] + 20 mag,
+        pp_disjoint_03: sn.pantheon_disjoint_mb = q["pp_disjoint_03"] + 20 mag,
+        pp_disjoint_04: sn.pantheon_disjoint_mb = q["pp_disjoint_04"] + 20 mag,
+        pp_disjoint_05: sn.pantheon_disjoint_mb = q["pp_disjoint_05"] + 20 mag,
+        pp_disjoint_06: sn.pantheon_disjoint_mb = q["pp_disjoint_06"] + 20 mag,
+        pp_disjoint_07: sn.pantheon_disjoint_mb = q["pp_disjoint_07"] + 20 mag,
+        pp_disjoint_08: sn.pantheon_disjoint_mb = q["pp_disjoint_08"] + 20 mag,
+        pp_disjoint_09: sn.pantheon_disjoint_mb = q["pp_disjoint_09"] + 20 mag,
+        pp_disjoint_10: sn.pantheon_disjoint_mb = q["pp_disjoint_10"] + 20 mag,
+        pp_disjoint_11: sn.pantheon_disjoint_mb = q["pp_disjoint_11"] + 20 mag,
+        pp_disjoint_12: sn.pantheon_disjoint_mb = q["pp_disjoint_12"] + 20 mag,
+        pp_disjoint_13: sn.pantheon_disjoint_mb = q["pp_disjoint_13"] + 20 mag,
+        pp_disjoint_14: sn.pantheon_disjoint_mb = q["pp_disjoint_14"] + 20 mag,
+        pp_disjoint_15: sn.pantheon_disjoint_mb = q["pp_disjoint_15"] + 20 mag,
+        pp_disjoint_16: sn.pantheon_disjoint_mb = q["pp_disjoint_16"] + 20 mag,
+        pp_disjoint_17: sn.pantheon_disjoint_mb = q["pp_disjoint_17"] + 20 mag,
+        pp_disjoint_18: sn.pantheon_disjoint_mb = q["pp_disjoint_18"] + 20 mag,
+        pp_disjoint_19: sn.pantheon_disjoint_mb = q["pp_disjoint_19"] + 20 mag,
+        pp_disjoint_20: sn.pantheon_disjoint_mb = q["pp_disjoint_20"] + 20 mag)
+  expect compared
+  by validated_gls
+
+fit hoyt: hoyt_rows ~ linear(shape_design) as q
+  assuming calibration.pantheon_hoyt_lowz, stat.pantheon_hoyt_mean_only
+  emit (pp_disjoint_01: sn.pantheon_disjoint_mb = q["pp_disjoint_01"] + 20 mag,
+        pp_disjoint_02: sn.pantheon_disjoint_mb = q["pp_disjoint_02"] + 20 mag,
+        pp_disjoint_03: sn.pantheon_disjoint_mb = q["pp_disjoint_03"] + 20 mag,
+        pp_disjoint_04: sn.pantheon_disjoint_mb = q["pp_disjoint_04"] + 20 mag,
+        pp_disjoint_05: sn.pantheon_disjoint_mb = q["pp_disjoint_05"] + 20 mag,
+        pp_disjoint_06: sn.pantheon_disjoint_mb = q["pp_disjoint_06"] + 20 mag,
+        pp_disjoint_07: sn.pantheon_disjoint_mb = q["pp_disjoint_07"] + 20 mag,
+        pp_disjoint_08: sn.pantheon_disjoint_mb = q["pp_disjoint_08"] + 20 mag,
+        pp_disjoint_09: sn.pantheon_disjoint_mb = q["pp_disjoint_09"] + 20 mag,
+        pp_disjoint_10: sn.pantheon_disjoint_mb = q["pp_disjoint_10"] + 20 mag,
+        pp_disjoint_11: sn.pantheon_disjoint_mb = q["pp_disjoint_11"] + 20 mag,
+        pp_disjoint_12: sn.pantheon_disjoint_mb = q["pp_disjoint_12"] + 20 mag,
+        pp_disjoint_13: sn.pantheon_disjoint_mb = q["pp_disjoint_13"] + 20 mag,
+        pp_disjoint_14: sn.pantheon_disjoint_mb = q["pp_disjoint_14"] + 20 mag,
+        pp_disjoint_15: sn.pantheon_disjoint_mb = q["pp_disjoint_15"] + 20 mag,
+        pp_disjoint_16: sn.pantheon_disjoint_mb = q["pp_disjoint_16"] + 20 mag,
+        pp_disjoint_17: sn.pantheon_disjoint_mb = q["pp_disjoint_17"] + 20 mag,
+        pp_disjoint_18: sn.pantheon_disjoint_mb = q["pp_disjoint_18"] + 20 mag,
+        pp_disjoint_19: sn.pantheon_disjoint_mb = q["pp_disjoint_19"] + 20 mag,
+        pp_disjoint_20: sn.pantheon_disjoint_mb = q["pp_disjoint_20"] + 20 mag)
+  expect compared
+  by validated_gls
+
+-- The two calibrator/shape projections are correlated even though their row masks are disjoint.
+artifact joint_parameters: Axes from "data/joint_bins.json" rows 21
+artifact shape_with_cal_parameter: FITS from "data/joint_design.fits" axes joint_parameters, shape_rows
+
+fit refused_independent_calibrator: nominal_rows ~ linear(shape_with_cal_parameter)
+  assuming calibration.pantheon_disjoint, calibration.pantheon_cepheid_distances, calibration.sn_standardization
+  pin calibrator_mb from calibrator.calibrator_mb
+  expect blocked unknown_dataset_dependence
+  by validated_gls

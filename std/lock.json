@@ -274,10 +274,10 @@
     },
     "std.astronomy.supernovae.pantheon_plus": {
       "path": "astronomy/supernovae/pantheon_plus.plumb",
-      "sha256": "f8ac55655182c2950b267ce8ddf70480eb02df864cf5329c7a48ce8ca4020390",
-      "byte_length": 5725,
-      "revision": 7,
-      "supersedes": 6,
+      "sha256": "3c75ba2fed27edc35c705e19506e3c1c1d659a3aaa2d0a26985c2bed7440ffc0",
+      "byte_length": 6259,
+      "revision": 8,
+      "supersedes": 7,
       "imports": [
         "std.cosmology.flrw",
         "std.astronomy.supernovae",
@@ -288,6 +288,7 @@
       "artifacts": [
         "data/pantheon_calibrator_axes.json",
         "data/pantheon_calibrator_cov.csv",
+        "data/pantheon_calibrator_identity.csv",
         "data/pantheon_calibrator_mean.json",
         "data/pantheon_calibrator_shape_cross.csv",
         "data/pantheon_disjoint_axes.json",
@@ -2505,6 +2506,11 @@
       "path": "data/pantheon_calibrator_cov.csv",
       "sha256": "696d9043d18ad454ba3f0a7bf5ba35b0d29705856754d8c2d1d9da22eaf5c974",
       "byte_length": 17
+    },
+    "data/pantheon_calibrator_identity.csv": {
+      "path": "data/pantheon_calibrator_identity.csv",
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "byte_length": 2
     },
     "data/pantheon_calibrator_mean.json": {
       "path": "data/pantheon_calibrator_mean.json",
