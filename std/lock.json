@@ -946,9 +946,10 @@
     },
     "std.cosmology.chronometers": {
       "path": "cosmology/chronometers.plumb",
-      "sha256": "9ba7939d28a590ed7e8394d7529d95409c7136b9499fdbc997b83c0ab135253b",
-      "byte_length": 1841,
-      "revision": 1,
+      "sha256": "0d7f3a77c13b71b72ff60680a8c6ee41e7ef97287d799bcccb2f5a54a688e650",
+      "byte_length": 2238,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.flrw"
       ],
@@ -2754,8 +2755,8 @@
     },
     "data/cc_moresco15_cov.json": {
       "path": "data/cc_moresco15_cov.json",
-      "sha256": "1329004709768578a99ac8bec929e3c4aede041d072f36b570d985548ed70e2e",
-      "byte_length": 9182
+      "sha256": "32d3dd72b6cb29b3dab8d48a3f1417100480142cc0adf1d231f1538a119ff52f",
+      "byte_length": 9212
     },
     "data/cc_moresco15_diag_cov.json": {
       "path": "data/cc_moresco15_diag_cov.json",

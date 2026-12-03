@@ -19,7 +19,10 @@
     "cc_moresco15_14",
     "cc_moresco15_15"
   ],
-  "includes": [],
+  "includes": [
+    "cc_imf",
+    "cc_sps"
+  ],
   "entries": [
     [
       "387247536572193/12500000000000",

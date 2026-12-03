@@ -9,6 +9,12 @@ assumption calibration.cc_bc03: CalibrationAndInstrument "BC03 differential agei
 
 assumption regime.stellar_clock: RegimeApproximation "Galaxy age slopes trace observer proper time with the standard redshift mapping"
 
+assumption stat.cc15_population_gaussian: StatisticalModel "Independent unit Gaussian amplitudes multiply the tabulated IMF and SPS responses in the Moresco BC03 covariance reduction"
+
+nuisance cc_imf: Dimensionless ~ gaussian(sigma = 1) assuming stat.cc15_population_gaussian
+
+nuisance cc_sps: Dimensionless ~ gaussian(sigma = 1) assuming stat.cc15_population_gaussian
+
 artifact cc15_axes: Axes
   from "data/cc_moresco15_axes.json"
   rows 15
@@ -21,6 +27,7 @@ artifact cc15_values: Table
 artifact cc15_cov: Matrix
   from "data/cc_moresco15_cov.json"
   axes cc15_axes
+  includes cc_imf, cc_sps
 
 artifact cc15_diag: Matrix
   from "data/cc_moresco15_diag_cov.json"
