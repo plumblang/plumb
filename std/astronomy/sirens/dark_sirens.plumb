@@ -1,0 +1,97 @@
+-- LVK GWTC-5.0 cosmology, LIGO-P2600018-v14, Eqs. (1)–(3), Appendix A
+-- and Table 3, FullPop-4.0 with luminosity-weighted DES Y6 Gold r band.
+import std.astronomy.sirens.gw170817 (siren.luminosity_distance)
+import std.astronomy.sirens.gw170817_joint (siren.em_luminosity_distance, ontology.gw_em_distance_equivalence)
+import std.cosmology.flrw (cosmo.hubble_constant, cosmo.posterior_lineage)
+
+roles siren {
+  gw_em_distance_ratio "Ratio of gravitational-wave and electromagnetic luminosity distances at the same redshift."
+  h0_draw_count "Count of published dark-plus-bright H0 draws in a half-open bin."
+}
+
+assumption regime.gwtc5_fixed_background: RegimeApproximation "Use flat Lambda-CDM with Omega_m fixed to 0.3065 and w fixed to -1."
+
+assumption stat.gwtc5_fullpop_mass: StatisticalModel "Use redshift-independent FullPop-4.0 source-frame masses with a smoothed low-mass power law, a dip between power laws and two BBH peaks. Marginalize the population parameters with Appendix A Table 6 hyperpriors, and omit explicit spin-population modeling."
+
+assumption stat.gwtc5_rate_prior: StatisticalModel "Rate evolution follows Eq. (A.2), with independent uniform priors gamma in [0,12], kappa in [0,6], and z_p in [0,4]. Marginalize the overall number of mergers under its inverse-number prior."
+
+assumption stat.gwtc5_detection_selection: StatisticalModel "Use the GWTC-5.0 catalog at false alarm rate below 0.25 per year. Reweight detector-frame PE samples by the inverse sampling prior and source-frame Jacobian, and divide each event factor by the population- and cosmology-dependent recovered injection fraction."
+
+assumption calibration.gwtc5_des_gold_hosts: CalibrationAndInstrument "Use the DES Y6 Gold r-band median apparent magnitude per pixel and the redshift likelihood for each catalog galaxy. Use the Schechter-weighted missing-host term and the published in-catalog redshift range 0.05 to 0.35."
+
+assumption stat.gwtc5_des_luminosity_hosts: StatisticalModel "Use linear r-band luminosity weights for candidate host galaxies and retain the selection-corrected in- and out-of-catalog contributions to each sky-pixel redshift prior."
+
+assumption stat.gwtc5_hubble_interval: StatisticalModel "Use the central 68.3% marginal H0 interval under the published uniform H0 prior on [10,200] km/s/Mpc. The comparison checks interval membership at those fixed analysis choices."
+
+def dark_siren_gw_distance(distance_em: Mpc, ratio): Mpc = distance_em * ratio
+
+rule dark_siren_modified_propagation: (siren.em_luminosity_distance, siren.gw_em_distance_ratio) -> siren.luminosity_distance
+  valid when em_luminosity_distance > 0 Mpc
+  valid when gw_em_distance_ratio > 0
+  = dark_siren_gw_distance(em_luminosity_distance, gw_em_distance_ratio)
+
+-- Eq. (1) per-event integrand in detector coordinates after marginalizing
+-- the overall event rate. The selection factor must be recomputed for each
+-- population, background and propagation law.
+def dark_siren_event_integrand(pe_posterior, pe_prior, inverse_jacobian, population_density, selection_fraction): Dimensionless = pe_posterior / pe_prior * inverse_jacobian * population_density / selection_fraction
+
+def dark_siren_rate(z, gamma, kappa, z_turn): Dimensionless = (1 + (1 + z_turn)^(-gamma - kappa)) * (1 + z)^gamma / (1 + ((1 + z) / (1 + z_turn))^(gamma + kappa))
+
+def dark_siren_luminosity_weight(magnitude: mag, characteristic: mag, luminosity_exponent): Dimensionless = 10^(-0.4 * luminosity_exponent * (magnitude - characteristic) / 1 mag)
+
+-- Eq. (2) takes each input as an effective number density per redshift per
+-- solid angle, in fixed units. The missing term includes the in-catalog
+-- redshift cuts. These terms depend on photometry, z and the EM distance.
+def dark_siren_redshift_weight(z, rate, catalog_density, missing_density): Dimensionless = rate * (catalog_density + missing_density) / (1 + z)
+
+def dark_siren_des_catalog_density(z, density): Dimensionless = if 0.05 <= z <= 0.35 then density else 0
+
+-- FullPop-4.0 Eq. (5), with the sampling-normalized mass law supplied per
+-- population point. Detector-frame masses are (1 + z) times these masses.
+def dark_siren_mass_pair_weight(m1: kg, m2: kg, primary_density, secondary_density, pairing_weight): Dimensionless = if m2 <= m1 then primary_density * secondary_density * pairing_weight else 0
+
+-- The missing-host term uses the integral of the luminosity-weighted
+-- Schechter law below the pixel's flux cut (Appendix B, Eqs. B.3–B.5).
+def dark_siren_luminosity_cut(apparent_limit: mag, distance_modulus: mag, characteristic: mag): Dimensionless = dark_siren_luminosity_weight(apparent_limit - distance_modulus, characteristic, 1)
+
+def dark_siren_schechter_weight(luminosity, alpha, host_weight_exponent): Dimensionless = luminosity^(alpha + host_weight_exponent) * exp(-luminosity)
+
+inference gwtc5_des_y6_gold: cosmo.posterior_lineage {
+  derived from benchmark.des_y6_gold_galaxy_catalog, benchmark.gwtc5_des_rband_redshift_completeness
+}
+
+inference gwtc5_dark_selection_data: cosmo.posterior_lineage {
+  derived from gwtc5_des_y6_gold, benchmark.gwtc5_235_cbc_pe_posteriors, benchmark.gwtc5_o1_o4b_recovered_injections
+}
+
+inference gwtc5_des_dark_hubble: cosmo.hubble_constant {
+  value 67.6 km/s/Mpc
+  noise published_interval(lower = 54.9 km/s/Mpc, upper = 81.2 km/s/Mpc, level = 0.683) assuming stat.gwtc5_hubble_interval
+  derived from gwtc5_dark_selection_data, gwtc5_des_h0_draws
+  conditioned on gwtc5_des_fiducial_dark requires ontology.gw_em_distance_equivalence, regime.gwtc5_fixed_background, stat.gwtc5_fullpop_mass, stat.gwtc5_rate_prior, stat.gwtc5_detection_selection, calibration.gwtc5_des_gold_hosts, stat.gwtc5_des_luminosity_hosts
+}
+
+-- All marginal H0 draws in the two Zenodo 20378418 files, binned at 5 km/s/Mpc.
+-- gwcosmo_fullpop_des_lum.json, posterior.content.H0, SHA-256
+-- dc6fd1b4f915e49226a5e42c6bd11e00a7b96f698e0d91b7dd78df393f017bc8.
+-- H0_dark_combined_gw170817.json, posterior, SHA-256
+-- 00aaee9573ae940ac156c1b4af441e075a462a4c54152ac20d03511b877ce0d5.
+artifact gwtc5_des_h0_axes: Axes
+  from "data/dark_siren_gwtc5_h0_bins.axes.json"
+  rows 23
+
+artifact gwtc5_des_h0_draws: Table[km/s/Mpc, km/s/Mpc, Dimensionless, Dimensionless]
+  from "data/dark_siren_gwtc5_h0_bins.table.json"
+  axes gwtc5_des_h0_axes
+  rows 23
+
+inference gwtc5_bright_siren_lineage: cosmo.posterior_lineage {
+  derived from benchmark.gw170817_ligo_virgo_strain, benchmark.gwtc4_gw170817_bright_reanalysis
+}
+
+inference gwtc5_des_dark_bright_hubble: cosmo.hubble_constant {
+  value 71 km/s/Mpc
+  noise published_interval(lower = 63.9 km/s/Mpc, upper = 80 km/s/Mpc, level = 0.683) assuming stat.gwtc5_hubble_interval
+  derived from gwtc5_des_dark_hubble, gwtc5_bright_siren_lineage
+  conditioned on gwtc5_des_fiducial_dark_bright requires ontology.gw_em_distance_equivalence, regime.gwtc5_fixed_background, stat.gwtc5_fullpop_mass, stat.gwtc5_rate_prior, stat.gwtc5_detection_selection, calibration.gwtc5_des_gold_hosts, stat.gwtc5_des_luminosity_hosts
+}

@@ -206,6 +206,21 @@
       ],
       "artifacts": []
     },
+    "std.astronomy.sirens.dark_sirens": {
+      "path": "astronomy/sirens/dark_sirens.plumb",
+      "sha256": "092706958e780fd019c90e9f52081b865ccfb7ace28311d67fbf03495ff848d3",
+      "byte_length": 7002,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.sirens.gw170817",
+        "std.astronomy.sirens.gw170817_joint",
+        "std.cosmology.flrw"
+      ],
+      "artifacts": [
+        "data/dark_siren_gwtc5_h0_bins.axes.json",
+        "data/dark_siren_gwtc5_h0_bins.table.json"
+      ]
+    },
     "std.astronomy.sirens.gw170817": {
       "path": "astronomy/sirens/gw170817.plumb",
       "sha256": "7d82e8b4e36d31a98c21da8ed5e9db2ddffd197d1663ab8972ea09010646fe51",
@@ -2779,6 +2794,16 @@
       "path": "data/dark_matter_xenonnt_sr0_si.table.json",
       "sha256": "952452bdf8eb364b97b7e5a1a1fc2cfbb53d5712a8be61ebb93c077416d89410",
       "byte_length": 4494
+    },
+    "data/dark_siren_gwtc5_h0_bins.axes.json": {
+      "path": "data/dark_siren_gwtc5_h0_bins.axes.json",
+      "sha256": "f71fb0ae501b00810e38235394b5378274533056e69463e5f9abd47f72b16b3d",
+      "byte_length": 3523
+    },
+    "data/dark_siren_gwtc5_h0_bins.table.json": {
+      "path": "data/dark_siren_gwtc5_h0_bins.table.json",
+      "sha256": "52d3c511c7e40e1abe839dff64c403234346579858b45d3267ad7020cb8fd9e0",
+      "byte_length": 3961
     },
     "data/des_y3_3x2pt.axes.json": {
       "path": "data/des_y3_3x2pt.axes.json",

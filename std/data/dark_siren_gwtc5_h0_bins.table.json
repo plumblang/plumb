@@ -1,0 +1,220 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "dark_siren_gwtc5_h0_bins",
+  "axis_manifest_sha256": "f71fb0ae501b00810e38235394b5378274533056e69463e5f9abd47f72b16b3d",
+  "columns": [
+    "lo",
+    "hi",
+    "dark_draws",
+    "joint_draws"
+  ],
+  "rows": [
+    {
+      "label": "h0_025",
+      "values": {
+        "lo": "25",
+        "hi": "30",
+        "dark_draws": "8",
+        "joint_draws": "0"
+      }
+    },
+    {
+      "label": "h0_030",
+      "values": {
+        "lo": "30",
+        "hi": "35",
+        "dark_draws": "23",
+        "joint_draws": "0"
+      }
+    },
+    {
+      "label": "h0_035",
+      "values": {
+        "lo": "35",
+        "hi": "40",
+        "dark_draws": "86",
+        "joint_draws": "0"
+      }
+    },
+    {
+      "label": "h0_040",
+      "values": {
+        "lo": "40",
+        "hi": "45",
+        "dark_draws": "187",
+        "joint_draws": "0"
+      }
+    },
+    {
+      "label": "h0_045",
+      "values": {
+        "lo": "45",
+        "hi": "50",
+        "dark_draws": "320",
+        "joint_draws": "2"
+      }
+    },
+    {
+      "label": "h0_050",
+      "values": {
+        "lo": "50",
+        "hi": "55",
+        "dark_draws": "492",
+        "joint_draws": "7"
+      }
+    },
+    {
+      "label": "h0_055",
+      "values": {
+        "lo": "55",
+        "hi": "60",
+        "dark_draws": "790",
+        "joint_draws": "165"
+      }
+    },
+    {
+      "label": "h0_060",
+      "values": {
+        "lo": "60",
+        "hi": "65",
+        "dark_draws": "1000",
+        "joint_draws": "535"
+      }
+    },
+    {
+      "label": "h0_065",
+      "values": {
+        "lo": "65",
+        "hi": "70",
+        "dark_draws": "1084",
+        "joint_draws": "868"
+      }
+    },
+    {
+      "label": "h0_070",
+      "values": {
+        "lo": "70",
+        "hi": "75",
+        "dark_draws": "994",
+        "joint_draws": "834"
+      }
+    },
+    {
+      "label": "h0_075",
+      "values": {
+        "lo": "75",
+        "hi": "80",
+        "dark_draws": "710",
+        "joint_draws": "533"
+      }
+    },
+    {
+      "label": "h0_080",
+      "values": {
+        "lo": "80",
+        "hi": "85",
+        "dark_draws": "485",
+        "joint_draws": "279"
+      }
+    },
+    {
+      "label": "h0_085",
+      "values": {
+        "lo": "85",
+        "hi": "90",
+        "dark_draws": "329",
+        "joint_draws": "144"
+      }
+    },
+    {
+      "label": "h0_090",
+      "values": {
+        "lo": "90",
+        "hi": "95",
+        "dark_draws": "208",
+        "joint_draws": "75"
+      }
+    },
+    {
+      "label": "h0_095",
+      "values": {
+        "lo": "95",
+        "hi": "100",
+        "dark_draws": "93",
+        "joint_draws": "35"
+      }
+    },
+    {
+      "label": "h0_100",
+      "values": {
+        "lo": "100",
+        "hi": "105",
+        "dark_draws": "55",
+        "joint_draws": "14"
+      }
+    },
+    {
+      "label": "h0_105",
+      "values": {
+        "lo": "105",
+        "hi": "110",
+        "dark_draws": "31",
+        "joint_draws": "6"
+      }
+    },
+    {
+      "label": "h0_110",
+      "values": {
+        "lo": "110",
+        "hi": "115",
+        "dark_draws": "12",
+        "joint_draws": "1"
+      }
+    },
+    {
+      "label": "h0_115",
+      "values": {
+        "lo": "115",
+        "hi": "120",
+        "dark_draws": "9",
+        "joint_draws": "1"
+      }
+    },
+    {
+      "label": "h0_120",
+      "values": {
+        "lo": "120",
+        "hi": "125",
+        "dark_draws": "5",
+        "joint_draws": "1"
+      }
+    },
+    {
+      "label": "h0_125",
+      "values": {
+        "lo": "125",
+        "hi": "130",
+        "dark_draws": "6",
+        "joint_draws": "0"
+      }
+    },
+    {
+      "label": "h0_130",
+      "values": {
+        "lo": "130",
+        "hi": "135",
+        "dark_draws": "0",
+        "joint_draws": "0"
+      }
+    },
+    {
+      "label": "h0_135",
+      "values": {
+        "lo": "135",
+        "hi": "140",
+        "dark_draws": "2",
+        "joint_draws": "0"
+      }
+    }
+  ]
+}

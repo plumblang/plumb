@@ -1,0 +1,61 @@
+import std.astronomy.sirens.dark_sirens
+import std.astronomy.sirens.gw170817 (gw170817_fixed_sky_distance)
+import std.astronomy.sirens.gw170817_joint (ontology.gw_em_distance_equivalence)
+import std.cosmology.flrw (cosmo.hubble_constant)
+
+theory population_conditioned_trial {
+  hubble: km/s/Mpc
+  assume regime.gwtc5_fixed_background, stat.gwtc5_fullpop_mass, stat.gwtc5_rate_prior, stat.gwtc5_detection_selection, calibration.gwtc5_des_gold_hosts, stat.gwtc5_des_luminosity_hosts
+  predict cosmo.hubble_constant = hubble
+}
+
+theory gr_population_trial extends population_conditioned_trial {
+  assume ontology.gw_em_distance_equivalence
+}
+
+compare dark_sirens_allow_trial_hubble: gwtc5_des_dark_hubble ~ gr_population_trial
+  at hubble = 70 km/s/Mpc
+  expect compared
+  by exclusion_contour
+
+compare dark_sirens_disfavor_large_hubble: gwtc5_des_dark_hubble ~ gr_population_trial
+  at hubble = 100 km/s/Mpc
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare changed_gw_propagation_needs_new_selection: gwtc5_des_dark_hubble ~ population_conditioned_trial
+  at hubble = 70 km/s/Mpc
+  expect blocked incompatible_conditioning from ontology.gw_em_distance_equivalence
+  by exclusion_contour
+
+compare no_second_gw170817: gwtc5_des_dark_bright_hubble, gw170817_fixed_sky_distance ~ gr_population_trial
+  at hubble = 70 km/s/Mpc
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare no_second_des_gold: gwtc5_des_dark_hubble, gwtc5_des_y6_gold ~ gr_population_trial
+  at hubble = 70 km/s/Mpc
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+claim released_dark_bright_draw_count: sum(r in gwtc5_des_h0_draws, r["joint_draws"]) == 3500
+  expect conditional_result
+  by exact_rational
+
+claim released_dark_draw_count: sum(r in gwtc5_des_h0_draws, r["dark_draws"]) == 6929
+  expect conditional_result
+  by exact_rational
+
+-- Selection enters once per event and changes the relative likelihood even
+-- when the reweighted samples for that event are identical.
+claim selection_normalization_changes_relative_weight: dark_siren_event_integrand(1, 1, 1, 1, 0.2) == 2 * dark_siren_event_integrand(1, 1, 1, 1, 0.4)
+  assuming stat.gwtc5_detection_selection
+  expect conditional_result
+  by exact_rational
+
+claim missing_hosts_still_enter_outside_des_redshift_cut: dark_siren_redshift_weight(0.4, dark_siren_rate(0.4, 2, 3, 1), dark_siren_des_catalog_density(0.4, 2), 1) > 0
+  assuming stat.gwtc5_rate_prior, calibration.gwtc5_des_gold_hosts, stat.gwtc5_des_luminosity_hosts
+  expect conditional_result
+  by exact_rational

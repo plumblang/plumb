@@ -75,3 +75,28 @@ fn gw170817_joint_response_and_distance_roles() {
         RefusalReason::UnknownDatasetDependence,
     );
 }
+
+#[test]
+fn dark_siren_population_and_catalogue_conditioning() {
+    let report = check_example("astronomy/dark_sirens.plumb");
+    assert_eq!(
+        report.findings["dark_sirens_allow_trial_hubble"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    assert_eq!(
+        report.findings["dark_sirens_disfavor_large_hubble"]
+            .disposition
+            .class_key(),
+        "conflict"
+    );
+    assert_blocked(
+        &report,
+        "changed_gw_propagation_needs_new_selection",
+        RefusalReason::IncompatibleConditioning,
+    );
+    for finding in ["no_second_gw170817", "no_second_des_gold"] {
+        assert_blocked(&report, finding, RefusalReason::UnknownDatasetDependence);
+    }
+}

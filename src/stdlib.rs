@@ -113,6 +113,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/photometry/wfc3_f814w.plumb"),
     ),
     (
+        "std.astronomy.sirens.dark_sirens",
+        "std/astronomy/sirens/dark_sirens.plumb",
+        include_str!("../std/astronomy/sirens/dark_sirens.plumb"),
+    ),
+    (
         "std.astronomy.sirens.gw170817",
         "std/astronomy/sirens/gw170817.plumb",
         include_str!("../std/astronomy/sirens/gw170817.plumb"),
@@ -1287,6 +1292,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/dark_matter_xenonnt_sr0_si.table.json",
         include_str!("../std/data/dark_matter_xenonnt_sr0_si.table.json"),
+    ),
+    (
+        "data/dark_siren_gwtc5_h0_bins.axes.json",
+        include_str!("../std/data/dark_siren_gwtc5_h0_bins.axes.json"),
+    ),
+    (
+        "data/dark_siren_gwtc5_h0_bins.table.json",
+        include_str!("../std/data/dark_siren_gwtc5_h0_bins.table.json"),
     ),
     (
         "data/des_y3_3x2pt.axes.json",

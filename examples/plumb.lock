@@ -35,6 +35,20 @@
       ],
       "artifacts": []
     },
+    "astronomy.dark_sirens": {
+      "path": "astronomy/dark_sirens.plumb",
+      "sha256": "54d517f99c10299f4b4dcc9bfe1c13a0b86715944b918d8f6fe1ace521032daf",
+      "byte_length": 2601,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.astronomy.sirens.dark_sirens",
+        "std.astronomy.sirens.gw170817",
+        "std.astronomy.sirens.gw170817_joint",
+        "std.cosmology.flrw"
+      ],
+      "artifacts": []
+    },
     "astronomy.galaxies.zfourge_2014": {
       "path": "astronomy/galaxies/zfourge_2014.plumb",
       "sha256": "6b78ca4a65337a897812be2116279041f0f0a14bc79e675c5e7f83fe364fd233",

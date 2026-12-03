@@ -1,0 +1,144 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "dark_siren_gwtc5_h0_bins",
+  "items": [
+    {
+      "id": "h0_025",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [25,30) km/s/Mpc"
+    },
+    {
+      "id": "h0_030",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [30,35) km/s/Mpc"
+    },
+    {
+      "id": "h0_035",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [35,40) km/s/Mpc"
+    },
+    {
+      "id": "h0_040",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [40,45) km/s/Mpc"
+    },
+    {
+      "id": "h0_045",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [45,50) km/s/Mpc"
+    },
+    {
+      "id": "h0_050",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [50,55) km/s/Mpc"
+    },
+    {
+      "id": "h0_055",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [55,60) km/s/Mpc"
+    },
+    {
+      "id": "h0_060",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [60,65) km/s/Mpc"
+    },
+    {
+      "id": "h0_065",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65,70) km/s/Mpc"
+    },
+    {
+      "id": "h0_070",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70,75) km/s/Mpc"
+    },
+    {
+      "id": "h0_075",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [75,80) km/s/Mpc"
+    },
+    {
+      "id": "h0_080",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [80,85) km/s/Mpc"
+    },
+    {
+      "id": "h0_085",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [85,90) km/s/Mpc"
+    },
+    {
+      "id": "h0_090",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [90,95) km/s/Mpc"
+    },
+    {
+      "id": "h0_095",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [95,100) km/s/Mpc"
+    },
+    {
+      "id": "h0_100",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [100,105) km/s/Mpc"
+    },
+    {
+      "id": "h0_105",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [105,110) km/s/Mpc"
+    },
+    {
+      "id": "h0_110",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [110,115) km/s/Mpc"
+    },
+    {
+      "id": "h0_115",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [115,120) km/s/Mpc"
+    },
+    {
+      "id": "h0_120",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [120,125) km/s/Mpc"
+    },
+    {
+      "id": "h0_125",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [125,130) km/s/Mpc"
+    },
+    {
+      "id": "h0_130",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [130,135) km/s/Mpc"
+    },
+    {
+      "id": "h0_135",
+      "role": "siren.h0_draw_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [135,140) km/s/Mpc"
+    }
+  ]
+}
