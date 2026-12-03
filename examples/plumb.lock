@@ -785,6 +785,17 @@
       ],
       "artifacts": []
     },
+    "cosmology.pv_desi_dr1": {
+      "path": "cosmology/pv_desi_dr1.plumb",
+      "sha256": "ad374336d5fb7b66c60ed9272f43209d6f2f3030e446e40a4f0aa9b32e4fa90e",
+      "byte_length": 1069,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.desi_dr1_peculiar_velocities",
+        "std.cosmology.lss.desi_dr2_bao"
+      ],
+      "artifacts": []
+    },
     "cosmology.pv_said_2020": {
       "path": "cosmology/pv_said_2020.plumb",
       "sha256": "413dc8ed29ee482492526753e3b4f3d78d306c4cdeda23945014c8abddfd0bde",

@@ -1088,12 +1088,27 @@
         "data/desi_dr1_fs_lrg2.table.json"
       ]
     },
+    "std.cosmology.lss.desi_dr1_peculiar_velocities": {
+      "path": "cosmology/lss/desi_dr1_peculiar_velocities.plumb",
+      "sha256": "1a3530c67d814a6845c038432cf72c62c5be1167541e8bcd898b72996f516f1b",
+      "byte_length": 1884,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.lss.growth"
+      ],
+      "artifacts": [
+        "data/pv_desi_dr1_consensus.axes.json",
+        "data/pv_desi_dr1_consensus.cov.json",
+        "data/pv_desi_dr1_consensus.table.json"
+      ]
+    },
     "std.cosmology.lss.desi_dr2_bao": {
       "path": "cosmology/lss/desi_dr2_bao.plumb",
-      "sha256": "03528e683ab35f4d0b5ec0392dd0e66499d275c0a05238ec1f94a3a4590a7411",
-      "byte_length": 2265,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "a0fc62f63c0c04f0d1ca8a647353209eb18fe14d17feeae160dd07e7a0cf32f8",
+      "byte_length": 2299,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.recombination"
       ],
@@ -2866,6 +2881,21 @@
       "path": "data/psp_solar_wind.table.json",
       "sha256": "24d1c3cda06ded78fd948a48895ce802059e4b32be0cdd736a862c2af1e9ebec",
       "byte_length": 4310
+    },
+    "data/pv_desi_dr1_consensus.axes.json": {
+      "path": "data/pv_desi_dr1_consensus.axes.json",
+      "sha256": "00623d57140a0ba9b4de250b7f2cb278a0dc8080a67d76acb52410e7e8791e45",
+      "byte_length": 236
+    },
+    "data/pv_desi_dr1_consensus.cov.json": {
+      "path": "data/pv_desi_dr1_consensus.cov.json",
+      "sha256": "75a624100aca73d1ba830f488ed9a261cae864233b5d9864ef4683acc3da260b",
+      "byte_length": 297
+    },
+    "data/pv_desi_dr1_consensus.table.json": {
+      "path": "data/pv_desi_dr1_consensus.table.json",
+      "sha256": "c31e86921b3715634e9726279127bda24d7072afbb4eafdfe4bed849f0da895c",
+      "byte_length": 329
     },
     "data/radius_hydrogen_2026.axes.json": {
       "path": "data/radius_hydrogen_2026.axes.json",

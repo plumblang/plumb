@@ -1,0 +1,35 @@
+-- Turner et al., arXiv:2512.03230v2, §4.3.5, Fig. 10 and Table 3.
+-- The consensus combines the DESI DR1 FP, TF and BGS density-velocity results
+-- from correlation functions, momentum power spectra and the maximum-likelihood
+-- fields method (Lai et al., arXiv:2512.03229v2, §3 and Table 6).
+import std.cosmology.flrw (cosmo.posterior_lineage)
+import std.cosmology.lss.growth (growth.f_sigma8, regime.velocity_index)
+
+assumption regime.desi_dr1_pv_templates: RegimeApproximation "The DESI DR1 joint Fundamental Plane, Tully-Fisher and BGS growth response applies with the authors' bias, velocity, distance-zero-point and scale-cut treatments."
+
+assumption stat.desi_dr1_pv_consensus_gaussian: StatisticalModel "Use the published growth consensus and its Gaussian width. The authors combined the correlated estimators using fits to common AbacusSummit mocks. The released scalar has already incorporated the correlations among the three methods."
+
+inference desi_dr1_pv_sample: cosmo.posterior_lineage {
+  -- BGS analyses use different radial cuts. The lineage marks the common survey and unquantified cross-covariance across the redshift cut.
+  derived from benchmark.desi_bgs_density_field, benchmark.desi_dr1_pv_fp_tf
+}
+
+artifact desi_dr1_pv_axes: Axes
+  from "data/pv_desi_dr1_consensus.axes.json"
+  rows 1
+
+artifact desi_dr1_pv_values: Table
+  from "data/pv_desi_dr1_consensus.table.json"
+  axes desi_dr1_pv_axes
+  rows 1
+
+artifact desi_dr1_pv_cov: Matrix
+  from "data/pv_desi_dr1_consensus.cov.json"
+  axes desi_dr1_pv_axes
+
+inference desi_dr1_pv_fsigma8: Vector[desi_dr1_pv_axes, Dimensionless] {
+  value desi_dr1_pv_values["value"]
+  noise gaussian(cov = desi_dr1_pv_cov) assuming stat.desi_dr1_pv_consensus_gaussian
+  derived from desi_dr1_pv_sample
+  conditioned on desi_dr1_joint_density_velocity_consensus requires regime.desi_dr1_pv_templates, regime.velocity_index
+}

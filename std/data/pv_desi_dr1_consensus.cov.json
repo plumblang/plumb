@@ -1,0 +1,14 @@
+{
+  "schema_version": "plumb.matrix/v1",
+  "id": "pv_desi_dr1_consensus_covariance",
+  "axis_manifest_sha256": "00623d57140a0ba9b4de250b7f2cb278a0dc8080a67d76acb52410e7e8791e45",
+  "labels": [
+    "desi_pv_z0.07_f_sigma8"
+  ],
+  "includes": [],
+  "entries": [
+    [
+      "0.00300304"
+    ]
+  ]
+}

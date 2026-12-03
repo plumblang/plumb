@@ -1,0 +1,16 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "pv_desi_dr1_consensus_values",
+  "axis_manifest_sha256": "00623d57140a0ba9b4de250b7f2cb278a0dc8080a67d76acb52410e7e8791e45",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "desi_pv_z0.07_f_sigma8",
+      "values": {
+        "value": "0.4497"
+      }
+    }
+  ]
+}

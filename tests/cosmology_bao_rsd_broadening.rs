@@ -114,3 +114,13 @@ fn said_peculiar_velocities_refuse_reused_density_and_flow_inputs() {
         "benchmark.sdss_dr7_galaxy_redshifts",
     );
 }
+
+#[test]
+fn desi_peculiar_velocities_keep_the_bgs_density_lineage() {
+    let desi = check_example("pv_desi_dr1.plumb", 4);
+    assert_shared_origin(
+        &desi,
+        "desi_bgs_density_and_flow",
+        "benchmark.desi_bgs_density_field",
+    );
+}

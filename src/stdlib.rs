@@ -498,6 +498,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/lss/desi_dr1_full_shape.plumb"),
     ),
     (
+        "std.cosmology.lss.desi_dr1_peculiar_velocities",
+        "std/cosmology/lss/desi_dr1_peculiar_velocities.plumb",
+        include_str!("../std/cosmology/lss/desi_dr1_peculiar_velocities.plumb"),
+    ),
+    (
         "std.cosmology.lss.desi_dr2_bao",
         "std/cosmology/lss/desi_dr2_bao.plumb",
         include_str!("../std/cosmology/lss/desi_dr2_bao.plumb"),
@@ -1216,18 +1221,6 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
         include_str!("../std/data/early_cmb.table.json"),
     ),
     (
-        "data/eboss_dr16_qso_bao_rsd.axes.json",
-        include_str!("../std/data/eboss_dr16_qso_bao_rsd.axes.json"),
-    ),
-    (
-        "data/eboss_dr16_qso_bao_rsd.cov.json",
-        include_str!("../std/data/eboss_dr16_qso_bao_rsd.cov.json"),
-    ),
-    (
-        "data/eboss_dr16_qso_bao_rsd.table.json",
-        include_str!("../std/data/eboss_dr16_qso_bao_rsd.table.json"),
-    ),
-    (
         "data/eboss_dr16_overlap_desi_dr2_lya.axes.json",
         include_str!("../std/data/eboss_dr16_overlap_desi_dr2_lya.axes.json"),
     ),
@@ -1238,6 +1231,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/eboss_dr16_overlap_desi_dr2_lya.table.json",
         include_str!("../std/data/eboss_dr16_overlap_desi_dr2_lya.table.json"),
+    ),
+    (
+        "data/eboss_dr16_qso_bao_rsd.axes.json",
+        include_str!("../std/data/eboss_dr16_qso_bao_rsd.axes.json"),
+    ),
+    (
+        "data/eboss_dr16_qso_bao_rsd.cov.json",
+        include_str!("../std/data/eboss_dr16_qso_bao_rsd.cov.json"),
+    ),
+    (
+        "data/eboss_dr16_qso_bao_rsd.table.json",
+        include_str!("../std/data/eboss_dr16_qso_bao_rsd.table.json"),
     ),
     (
         "data/eboss_lrg_dr16.axes.json",
@@ -1490,6 +1495,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/psp_solar_wind.table.json",
         include_str!("../std/data/psp_solar_wind.table.json"),
+    ),
+    (
+        "data/pv_desi_dr1_consensus.axes.json",
+        include_str!("../std/data/pv_desi_dr1_consensus.axes.json"),
+    ),
+    (
+        "data/pv_desi_dr1_consensus.cov.json",
+        include_str!("../std/data/pv_desi_dr1_consensus.cov.json"),
+    ),
+    (
+        "data/pv_desi_dr1_consensus.table.json",
+        include_str!("../std/data/pv_desi_dr1_consensus.table.json"),
     ),
     (
         "data/radius_hydrogen_2026.axes.json",

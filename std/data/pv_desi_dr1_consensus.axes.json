@@ -1,0 +1,12 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "pv_desi_dr1_consensus_axes",
+  "items": [
+    {
+      "id": "desi_pv_z0.07_f_sigma8",
+      "role": "growth.f_sigma8",
+      "unit": "1",
+      "coordinate": "z=0.07"
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+-- Check the DESI DR1 peculiar-velocity consensus, which combines three correlated analyses.
+import std.cosmology.lss.desi_dr1_peculiar_velocities
+import std.cosmology.lss.desi_dr2_bao (desi_dr2_bao)
+
+theory low_redshift_growth {
+  fsig
+  assume regime.velocity_index
+  predict growth.f_sigma8 = fsig
+}
+
+compare desi_pv_reference: desi_dr1_pv_fsigma8 ~ low_redshift_growth
+  at fsig = 0.446
+  assuming regime.desi_dr1_pv_templates
+  accept chi2 <= 3.841
+  expect compared
+  by gaussian_ldlt
+
+compare desi_pv_high_growth: desi_dr1_pv_fsigma8 ~ low_redshift_growth
+  at fsig = 0.61
+  assuming regime.desi_dr1_pv_templates
+  accept chi2 <= 3.841
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare desi_pv_no_template: desi_dr1_pv_fsigma8 ~ low_redshift_growth
+  at fsig = 0.446
+  accept chi2 <= 3.841
+  expect blocked incompatible_conditioning from regime.desi_dr1_pv_templates
+  by gaussian_ldlt
+
+compare desi_bgs_density_and_flow: desi_dr1_pv_fsigma8, desi_dr2_bao ~ low_redshift_growth
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
