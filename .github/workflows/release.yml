@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish a GitHub release after verification and packaging"
+        description: "Publish verified packages to GitHub and configured extension registries"
         type: boolean
         default: false
 
@@ -157,6 +157,7 @@ jobs:
               binary="target/$TARGET/dist/plumb"
               if [[ "$RUNNER_OS" == Windows ]]; then binary+=.exe; fi
               test "$("$binary" --version)" = "plumb $VERSION"
+              "$binary" lsp --help >/dev/null
               "$binary" validate
               ;;
           esac
@@ -166,9 +167,42 @@ jobs:
           path: upload/
           if-no-files-found: error
 
+  vscode-extension:
+    name: Package VS Code extension
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: editors/vscode
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Package the versioned VSIX
+        run: |
+          npm version --no-git-tag-version --allow-same-version "$VERSION"
+          npm run package -- --out "plumb-$VERSION.vsix"
+          unzip -tq "plumb-$VERSION.vsix"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: vscode-extension
+          path: editors/vscode/plumb-${{ needs.plan.outputs.version }}.vsix
+          if-no-files-found: error
+
   release:
     name: Assemble release files
-    needs: [plan, verify, build]
+    needs: [plan, verify, build, vscode-extension]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -189,7 +223,7 @@ jobs:
           pattern: dist-*
           merge-multiple: true
           path: target/distrib/
-      - name: Assemble installers and verify release files
+      - name: Assemble native release files
         shell: bash
         run: |
           set -euo pipefail
@@ -201,7 +235,21 @@ jobs:
           while IFS= read -r name; do cp "target/distrib/$name" release/; done < files.txt
           test -f release/plumb-installer.sh
           test -f release/plumb-installer.ps1
-          (cd release && sha256sum --strict -c sha256.sum)
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: vscode-extension
+          path: release/
+      - name: Add VSIX checksums and verify release files
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd release
+            vsix="plumb-${VERSION}.vsix"
+            sha256sum "$vsix" > "$vsix.sha256"
+            cat "$vsix.sha256" >> sha256.sum
+            sha256sum --strict -c sha256.sum
+          )
       - name: Attest release files
         if: inputs.publish
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
@@ -247,3 +295,48 @@ jobs:
             --notes-file release-notes.md \
             --generate-notes \
             release/*
+
+  publish-vscode-extension:
+    name: Publish VS Code extension
+    if: inputs.publish
+    needs: [plan, release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: editors/vscode
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - run: npm ci
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: vscode-extension
+          path: editors/vscode/
+      # Set VSCE_PAT for the Marketplace publisher and OVSX_PAT for the Open VSX namespace.
+      - name: Publish to Visual Studio Marketplace
+        id: marketplace
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [[ -z "$VSCE_PAT" ]]; then
+            echo '::notice::Skipping Visual Studio Marketplace because VSCE_PAT is unset.'
+            exit 0
+          fi
+          npm run publish:marketplace -- --packagePath "plumb-$VERSION.vsix"
+      - name: Publish to Open VSX
+        if: ${{ !cancelled() && steps.marketplace.outcome != 'skipped' }}
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [[ -z "$OVSX_PAT" ]]; then
+            echo '::notice::Skipping Open VSX because OVSX_PAT is unset.'
+            exit 0
+          fi
+          npm run publish:openvsx -- "plumb-$VERSION.vsix"

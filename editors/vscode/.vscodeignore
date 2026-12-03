@@ -1,1 +1,10 @@
-*.vsix
+**
+!package.json
+!README.md
+!CHANGELOG.md
+!LICENSE
+!language-configuration.json
+!dist/**
+!icons/**
+!syntaxes/**
+!snippets/**

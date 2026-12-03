@@ -1,0 +1,107 @@
+{
+  "Role": {
+    "prefix": "role",
+    "body": "role ${1:lab.length}: ${2:m} \"${3:Measured length}\""
+  },
+  "Role group": {
+    "prefix": "roles",
+    "body": [
+      "roles ${1:lab} {",
+      "  ${2:width}: ${3:m} \"${4:Measured width}\"",
+      "}"
+    ]
+  },
+  "Assumption": {
+    "prefix": "assumption",
+    "body": "assumption ${1:stat.gaussian_lab}: ${2|StatisticalModel,CalibrationAndInstrument,RegimeApproximation,MathematicalPremise,PhysicalOntology|} \"${3:Gaussian laboratory reading errors}\""
+  },
+  "Assumption group": {
+    "prefix": "assumptions",
+    "body": [
+      "assumptions ${1|RegimeApproximation,StatisticalModel,CalibrationAndInstrument,MathematicalPremise,PhysicalOntology|} {",
+      "  ${2:regime.reference_geometry} \"${3:Reference geometry applies}\"",
+      "}"
+    ]
+  },
+  "Gaussian measurement": {
+    "prefix": "measurement",
+    "body": [
+      "measurement ${1:observed_length}: ${2:lab.length} {",
+      "  value ${3:2.4 m}",
+      "  noise gaussian(sigma = ${4:0.1 m}) assuming ${5:stat.gaussian_lab}",
+      "}"
+    ]
+  },
+  "Conditioned inference": {
+    "prefix": "inference",
+    "body": [
+      "inference ${1:adjusted_length}: ${2:lab.length} {",
+      "  value ${3:2.5 m}",
+      "  noise gaussian(sigma = ${4:0.1 m}) assuming ${5:stat.gaussian_lab}",
+      "  derived from ${6:observed_length}",
+      "  conditioned on ${7:reference_geometry} requires ${8:regime.reference_geometry}",
+      "}"
+    ]
+  },
+  "Shared Gaussian nuisance": {
+    "prefix": "nuisance",
+    "body": "nuisance ${1:length_offset}: ${2:m} ~ gaussian(sigma = ${3:0.02 m}) assuming ${4:stat.gaussian_lab}"
+  },
+  "Theory": {
+    "prefix": "theory",
+    "body": [
+      "theory ${1:reference} {",
+      "  ${2:length} in [${3:2}, ${4:3}] ${5:m}",
+      "}$0"
+    ]
+  },
+  "Prediction inside a theory": {
+    "prefix": "predict",
+    "body": [
+      "predict ${1:length_prediction} {",
+      "  ${2:lab.length} = ${3:length}",
+      "}"
+    ]
+  },
+  "Function": {
+    "prefix": "def",
+    "body": "def ${1:square}(${2:x}): ${3:Dimensionless} = ${4:x^2}"
+  },
+  "Exact claim": {
+    "prefix": "claim",
+    "body": [
+      "claim ${1:sum_identity}: ${2:1 + 1 == 2}",
+      "  by ${3:exact_rational}"
+    ]
+  },
+  "Point comparison": {
+    "prefix": "compare",
+    "body": [
+      "compare ${1:length_check}: ${2:observed_length} ~ ${3:reference}",
+      "  at ${4:length} = ${5:2.4 m}",
+      "  accept chi2 <= ${6:9}",
+      "  by gaussian_ldlt"
+    ]
+  },
+  "Scope": {
+    "prefix": "scope",
+    "body": [
+      "scope ${1:lab_checks} {",
+      "  check ${2:length_check}",
+      "}"
+    ]
+  },
+  "Audit": {
+    "prefix": "audit",
+    "body": "audit ${1:proposal} against ${2:std.atomic.alpha_variation}"
+  },
+  "Linear fit with an emitted quantity": {
+    "prefix": "fit",
+    "body": [
+      "fit ${1:fitted_length}: ${2:readings} ~ linear(${3:design}) as q",
+      "  emit (${4:length}: ${5:lab.length} = q[\"${6:length}\"])",
+      "  accept chi2 <= ${7:9}",
+      "  by validated_gls"
+    ]
+  }
+}
