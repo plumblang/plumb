@@ -1,0 +1,46 @@
+-- Noterdaeme et al., A&A 526, L7 (2011), doi:10.1051/0004-6361/201016140,
+-- arXiv:1012.3164v1, §3, Figs. 1–2 and Table 1. The two sightlines below
+-- were analysed in that work. Keep the asymmetric 1-sigma contours.
+import std.thermo (cosmo.cmb_temperature, regime.blackbody_photon_gas)
+import std.cosmology.cmb.temperature_scaling (cmb_temperature_from_redshift, regime.cmb_adiabatic_redshift)
+
+roles cosmo {
+  cmb_temperature_j0857: K "CMB temperature at the SDSS J085726+185524 CO absorber"
+  cmb_temperature_j1047: K "CMB temperature at the SDSS J104705+205734 CO absorber"
+}
+
+assumption regime.co_cmb_dominated_excitation: RegimeApproximation "The diffuse gas CO rotational populations are dominated by CMB pumping. Local radiation and collisional excitation are negligible at the accuracy of the reported intervals."
+
+assumption calibration.co_uv_continuum: CalibrationAndInstrument "The optical-depth fit uses the normalized quasar continuum and a single absorbing velocity component. Treat the continuum as fully covered by that component for this comparison."
+
+assumption regime.co_absorber_redshift: RegimeApproximation "Use the tabulated absorption redshifts as cosmological redshifts, neglecting peculiar velocities."
+
+assumption stat.co_excitation_contour: StatisticalModel "Use the reported one-standard-deviation excitation interval as a membership criterion."
+
+def j0857_redshift: Dimensionless = 1.7293
+
+def j1047_redshift: Dimensionless = 1.7738
+
+inference noterdaeme_2011_j0857_cmb: cosmo.cmb_temperature_j0857 {
+  value 7.5 K
+  noise published_interval(lower = 7.5 K - 1.2 K, upper = 7.5 K + 1.6 K, level = 0.68) assuming stat.co_excitation_contour
+  derived from benchmark.sdss_j085726_co_absorber
+  conditioned on co_excitation_fit requires regime.co_cmb_dominated_excitation, calibration.co_uv_continuum
+}
+
+inference noterdaeme_2011_j1047_cmb: cosmo.cmb_temperature_j1047 {
+  value 7.8 K
+  noise published_interval(lower = 7.8 K - 0.6 K, upper = 7.8 K + 0.7 K, level = 0.68) assuming stat.co_excitation_contour
+  derived from benchmark.sdss_j104705_co_absorber
+  conditioned on co_excitation_fit requires regime.co_cmb_dominated_excitation, calibration.co_uv_continuum
+}
+
+rule adiabatic_temperature_j0857: (cosmo.cmb_temperature) -> cosmo.cmb_temperature_j0857
+  requires regime.blackbody_photon_gas, regime.cmb_adiabatic_redshift, regime.co_absorber_redshift
+  valid when cmb_temperature > 0 K
+  = cmb_temperature_from_redshift(cmb_temperature, j0857_redshift)
+
+rule adiabatic_temperature_j1047: (cosmo.cmb_temperature) -> cosmo.cmb_temperature_j1047
+  requires regime.blackbody_photon_gas, regime.cmb_adiabatic_redshift, regime.co_absorber_redshift
+  valid when cmb_temperature > 0 K
+  = cmb_temperature_from_redshift(cmb_temperature, j1047_redshift)

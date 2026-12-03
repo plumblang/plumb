@@ -1,0 +1,43 @@
+import std.cosmology.cmb.noterdaeme_2011
+
+-- Fixsen (2009), doi:10.1088/0004-637X/707/2/916, Table 2, at the published central value.
+-- Each sightline has its own published exclusion contour.
+theory co_adiabatic {
+  assume regime.blackbody_photon_gas, regime.cmb_adiabatic_redshift, regime.co_absorber_redshift
+  predict cosmo.cmb_temperature = 2.72548 K
+}
+
+theory co_constant_temperature {
+  predict cosmo.cmb_temperature_j0857 = 2.72548 K
+  predict cosmo.cmb_temperature_j1047 = 2.72548 K
+}
+
+compare j0857_adiabatic: noterdaeme_2011_j0857_cmb ~ co_adiabatic
+  assuming regime.co_cmb_dominated_excitation, calibration.co_uv_continuum
+  expect compared
+  by exclusion_contour
+
+compare j1047_adiabatic: noterdaeme_2011_j1047_cmb ~ co_adiabatic
+  assuming regime.co_cmb_dominated_excitation, calibration.co_uv_continuum
+  expect compared
+  by exclusion_contour
+
+compare j0857_no_evolution: noterdaeme_2011_j0857_cmb ~ co_constant_temperature
+  assuming regime.co_cmb_dominated_excitation, calibration.co_uv_continuum
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare j1047_no_evolution: noterdaeme_2011_j1047_cmb ~ co_constant_temperature
+  assuming regime.co_cmb_dominated_excitation, calibration.co_uv_continuum
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare j0857_without_collision_assumption: noterdaeme_2011_j0857_cmb ~ co_adiabatic
+  assuming calibration.co_uv_continuum
+  expect blocked incompatible_conditioning from regime.co_cmb_dominated_excitation
+  by exclusion_contour
+
+compare j1047_without_continuum_assumption: noterdaeme_2011_j1047_cmb ~ co_adiabatic
+  assuming regime.co_cmb_dominated_excitation
+  expect blocked incompatible_conditioning from calibration.co_uv_continuum
+  by exclusion_contour

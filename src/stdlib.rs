@@ -453,6 +453,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/cmb/muller_2013.plumb"),
     ),
     (
+        "std.cosmology.cmb.noterdaeme_2011",
+        "std/cosmology/cmb/noterdaeme_2011.plumb",
+        include_str!("../std/cosmology/cmb/noterdaeme_2011.plumb"),
+    ),
+    (
         "std.cosmology.cmb.planck_2018",
         "std/cosmology/cmb/planck_2018.plumb",
         include_str!("../std/cosmology/cmb/planck_2018.plumb"),

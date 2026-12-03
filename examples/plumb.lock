@@ -729,6 +729,16 @@
       ],
       "artifacts": []
     },
+    "cosmology.cmb_co_thermometry": {
+      "path": "cosmology/cmb_co_thermometry.plumb",
+      "sha256": "778aa0c0c480ad13102f8ea9472c981667db1219bb46e6de5ed4cd57f4e458bb",
+      "byte_length": 1766,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb.noterdaeme_2011"
+      ],
+      "artifacts": []
+    },
     "cosmology.cmb_molecular_thermometry": {
       "path": "cosmology/cmb_molecular_thermometry.plumb",
       "sha256": "c4d35af6039bc1eccc808630d8587eb6bf3f78d034f1ef90148c37bb29227a3b",

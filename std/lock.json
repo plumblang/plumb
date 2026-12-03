@@ -977,6 +977,17 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.cmb.noterdaeme_2011": {
+      "path": "cosmology/cmb/noterdaeme_2011.plumb",
+      "sha256": "8d432519d60876fd3974169085f931bbdf34593afe92ac51b9d7ca2073e3dd01",
+      "byte_length": 2781,
+      "revision": 1,
+      "imports": [
+        "std.thermo",
+        "std.cosmology.cmb.temperature_scaling"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.cmb.planck_2018": {
       "path": "cosmology/cmb/planck_2018.plumb",
       "sha256": "7f7106e0c6c5b7d14b739ab0d79d3f24cc74866384d615b3877ca76b4ebcee6b",

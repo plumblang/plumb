@@ -27,3 +27,8 @@ fn hcn_thermometry_preserves_sightline_overlap() {
         "{disposition:?}"
     );
 }
+
+#[test]
+fn co_thermometry_checks_the_two_sightlines_separately() {
+    check_example("co_thermometry", 6);
+}
