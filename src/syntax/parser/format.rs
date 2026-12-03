@@ -463,48 +463,45 @@ impl Formatter<'_> {
                 }
                 self.header(span, None, text);
             }
+            ItemKind::AssumptionBundle { name, assumptions } => self.header(
+                span,
+                None,
+                format!(
+                    "assumptions {} = {}",
+                    name.dotted(),
+                    paths_text(assumptions)
+                ),
+            ),
+            ItemKind::Mixin {
+                name,
+                members,
+                predictions,
+            } => {
+                self.theory_body(
+                    span,
+                    format!("mixin {}", name.text),
+                    members,
+                    predictions,
+                    false,
+                );
+            }
             ItemKind::Theory {
                 name,
                 extends,
                 variant,
+                without,
                 members,
             } => {
                 let keyword = if *variant { "variant" } else { "theory" };
-                let mut text = format!("{keyword} {}", name.text);
+                let mut header = format!("{keyword} {}", name.text);
                 if let Some(parent) = extends {
-                    append_phrase(&mut text, if *variant { "of" } else { "extends" });
-                    append_phrase(&mut text, &parent.dotted());
+                    append_phrase(&mut header, if *variant { "of" } else { "extends" });
+                    append_phrase(&mut header, &parent.dotted());
                 }
-                text.push_str(" {");
-                let mut predictions = predictions.iter().peekable();
-                let mut members = members.iter().peekable();
-                let first = members
-                    .peek()
-                    .map(|m| m.span)
-                    .into_iter()
-                    .chain(predictions.peek().map(|p| p.span))
-                    .min();
-                self.header(span, first, text);
-                while members.peek().is_some() || predictions.peek().is_some() {
-                    if let Some(member) = members.next_if(|m| {
-                        predictions
-                            .peek()
-                            .is_none_or(|p| m.span.start < p.span.start)
-                    }) {
-                        let text = match &member.node {
-                            Member::Param(p) if *variant => format!("free {}", param_text(p)),
-                            Member::Param(p) => param_text(p),
-                            Member::Assume(paths) => format!("assume {}", paths_text(paths)),
-                            Member::Relax(paths) => format!("relax {}", paths_text(paths)),
-                            Member::Def(def) if *variant => format!("swap {}", def_text(def)),
-                            Member::Def(def) => def_text(def),
-                        };
-                        self.clause(member.span, text);
-                    } else if let Some(prediction) = predictions.next() {
-                        self.prediction(prediction, *variant);
-                    }
+                if !without.is_empty() {
+                    append_phrase(&mut header, &format!("without {}", paths_text(without)));
                 }
-                self.close_block(span, 0);
+                self.theory_body(span, header, members, predictions, *variant);
             }
             ItemKind::Def(def) => self.header(span, None, def_text(def)),
             ItemKind::Predict { .. } => unreachable!("predictions belong to a theory"),
@@ -680,6 +677,47 @@ impl Formatter<'_> {
             ),
             ItemKind::Error => {}
         }
+    }
+
+    fn theory_body(
+        &mut self,
+        span: Span,
+        mut header: String,
+        members: &[Spanned<Member>],
+        predictions: &[Item],
+        variant: bool,
+    ) {
+        header.push_str(" {");
+        let mut predictions = predictions.iter().peekable();
+        let mut members = members.iter().peekable();
+        let first = members
+            .peek()
+            .map(|m| m.span)
+            .into_iter()
+            .chain(predictions.peek().map(|p| p.span))
+            .min();
+        self.header(span, first, header);
+        while members.peek().is_some() || predictions.peek().is_some() {
+            if let Some(member) = members.next_if(|m| {
+                predictions
+                    .peek()
+                    .is_none_or(|p| m.span.start < p.span.start)
+            }) {
+                let text = match &member.node {
+                    Member::Param(p) if variant => format!("free {}", param_text(p)),
+                    Member::Param(p) => param_text(p),
+                    Member::Assume(paths) => format!("assume {}", paths_text(paths)),
+                    Member::Relax(paths) => format!("relax {}", paths_text(paths)),
+                    Member::Include(path) => format!("include {}", path.dotted()),
+                    Member::Def(def) if variant => format!("swap {}", def_text(def)),
+                    Member::Def(def) => def_text(def),
+                };
+                self.clause(member.span, text);
+            } else if let Some(prediction) = predictions.next() {
+                self.prediction(prediction, variant);
+            }
+        }
+        self.close_block(span, 0);
     }
 
     fn prediction(&mut self, item: &Item, variant: bool) {

@@ -11,10 +11,11 @@ use crate::syntax::ast::{
 };
 use crate::syntax::diag::{Code, Diagnostic};
 use crate::syntax::ir::{
-    ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare, ResolvedObservable,
-    ResolvedProgram, ResolvedReduction, ResolvedScope, ResolvedTheory,
+    DimRatVec, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
+    ResolvedObservable, ResolvedProgram, ResolvedReduction, ResolvedScope, ResolvedTheory,
+    SymbolId, role_type_dim,
 };
-use crate::syntax::parser::type_text;
+use crate::syntax::parser::dump_expr;
 use crate::syntax::span::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -81,7 +82,11 @@ pub(crate) struct Producer<'p> {
 #[derive(Debug, Clone)]
 pub(crate) enum PlanError {
     Missing(String),
-    Ambiguous(String),
+    Ambiguous {
+        role: String,
+        owners: Vec<String>,
+        detail: String,
+    },
 }
 
 /// The roles a comparison needs from one theory, each with the arm that produces it.
@@ -119,11 +124,12 @@ fn call_locals(arm: &Arm, call: bool) -> Vec<&str> {
     }
 }
 
-struct Search<'p> {
+struct Search<'p, 's> {
     p: &'p ResolvedProgram,
     chain: Vec<&'p ResolvedTheory>,
     named: Option<&'p ResolvedBridge>,
     trusted_only: bool,
+    choices: &'s BTreeMap<String, String>,
     memo: BTreeMap<String, Result<Producer<'p>, PlanError>>,
     active: Vec<String>,
 }
@@ -136,7 +142,14 @@ pub(crate) fn bridges_of<'p>(
     let mut seen = BTreeSet::new();
     p.bridges
         .values()
-        .filter(|b| bridge_maps(p, b, &theory.name) && seen.insert(symbol_id(p, &b.name)))
+        .filter(|b| {
+            let maps = if b.mixin.is_some() {
+                b.theory == theory.name
+            } else {
+                bridge_maps(p, b, &theory.name)
+            };
+            maps && seen.insert(symbol_id(p, &b.name))
+        })
         .collect()
 }
 
@@ -191,19 +204,68 @@ pub(crate) fn theory_grant_authorized(
     has_authority(p, scopes, grant) && (own || theory_authorized)
 }
 
+fn parameter<'p>(theory: &'p ResolvedTheory, name: &str) -> Option<&'p Param> {
+    theory.params.iter().find(|p| p.name.text == name)
+}
+
+fn parameter_narrowed(
+    program: &ElaboratedProgram,
+    child: Option<&Param>,
+    ancestor: Option<&Param>,
+) -> bool {
+    matches!((child, ancestor), (Some(c), Some(a))
+        if same_parameter_type(c, a)
+            && c.backend.as_deref().map(dump_expr) == a.backend.as_deref().map(dump_expr)
+            && box_narrowed(program, c, a))
+}
+
+fn same_parameter_type(child: &Param, parent: &Param) -> bool {
+    match (&child.ty, &parent.ty) {
+        (
+            Type::Named {
+                name: c, args: ca, ..
+            },
+            Type::Named {
+                name: p, args: pa, ..
+            },
+        ) => {
+            c.text == p.text
+                && ca.len() == pa.len()
+                && ca.iter().zip(pa).all(|(c, p)| match (c, p) {
+                    (TypeArg::Unit(c), TypeArg::Unit(p)) => DimRatVec::from_unit_expr(c)
+                        .is_some_and(|dim| Some(dim) == DimRatVec::from_unit_expr(p)),
+                    (TypeArg::Name(c), TypeArg::Name(p)) => c.dotted() == p.dotted(),
+                    _ => false,
+                })
+        }
+        (c, p) => role_type_dim(c).is_some_and(|dim| Some(dim) == role_type_dim(p)),
+    }
+}
+
+/// Whether `theory` changed a member `ancestor` declares. Redeclaring a parameter with the same type
+/// keeps it only when the box narrows; a mixin member must also keep its backend.
 fn member_changed(
     program: &ElaboratedProgram,
     theory: &ResolvedTheory,
     ancestor: &ResolvedTheory,
     name: &str,
+    mixin_bridge: bool,
 ) -> bool {
-    if theory.origins.get(name) == ancestor.origins.get(name) {
+    let p = &program.resolved;
+    let origin = |t: &ResolvedTheory| t.origins.get(name).map(|key| symbol_id(p, key));
+    if origin(theory) == origin(ancestor) {
         return false;
     }
-    let child = theory.params.iter().find(|p| p.name.text == name);
-    let prior = ancestor.params.iter().find(|p| p.name.text == name);
-    !matches!((child, prior), (Some(c), Some(a))
-        if type_text(&c.ty) == type_text(&a.ty) && box_narrowed(program, c, a))
+    let child = parameter(theory, name);
+    let parent = parameter(ancestor, name);
+    if mixin_bridge
+        || theory.member_mixins.contains_key(name)
+        || ancestor.member_mixins.contains_key(name)
+    {
+        return !parameter_narrowed(program, child, parent);
+    }
+    !matches!((child, parent), (Some(c), Some(a))
+        if same_parameter_type(c, a) && box_narrowed(program, c, a))
 }
 
 pub(crate) fn has_theory_authority(program: &ElaboratedProgram, theory: &ResolvedTheory) -> bool {
@@ -225,7 +287,7 @@ pub(crate) fn has_theory_authority(program: &ElaboratedProgram, theory: &Resolve
     if ancestor
         .origins
         .keys()
-        .any(|name| member_changed(program, theory, ancestor, name))
+        .any(|name| member_changed(program, theory, ancestor, name, false))
     {
         return false;
     }
@@ -237,11 +299,22 @@ pub(crate) fn has_theory_authority(program: &ElaboratedProgram, theory: &Resolve
     {
         return false;
     }
+    if chain[..idx].iter().any(|level| !level.without.is_empty()) {
+        let trusted = effective_theory_grants(program, ancestor);
+        if chain[..idx]
+            .iter()
+            .flat_map(|level| &level.without)
+            .any(|path| trusted.contains(&symbol_id(p, &path.dotted())))
+        {
+            return false;
+        }
+    }
     let mut trusted_search = Search {
         p,
         chain: chain[idx..].to_vec(),
         named: None,
         trusted_only: true,
+        choices: &BTreeMap::new(),
         memo: BTreeMap::new(),
         active: Vec::new(),
     };
@@ -496,7 +569,7 @@ fn member_references<'p>(
     }
 }
 
-impl<'p> Search<'p> {
+impl<'p> Search<'p, '_> {
     fn producer(&mut self, role: &str) -> Result<Producer<'p>, PlanError> {
         if let Some(hit) = self.memo.get(role) {
             return hit.clone();
@@ -508,6 +581,7 @@ impl<'p> Search<'p> {
 
     fn search(&mut self, role: &str) -> Result<Producer<'p>, PlanError> {
         let p = self.p;
+        let choice = self.choices.get(role);
         let direct = |bridge: &'p ResolvedBridge, arm: &'p Arm| Producer {
             owner: Owner::Bridge(bridge),
             arm,
@@ -524,19 +598,33 @@ impl<'p> Search<'p> {
         }
         // The nearest theory with a bridge onto the role decides: a child's bridge replaces its parent's.
         for level in &self.chain {
-            let hits: Vec<_> = bridges_of(p, level)
+            let mut hits: Vec<_> = bridges_of(p, level)
                 .into_iter()
                 .filter(|b| !self.trusted_only || !p.candidate_files.contains(&b.span.file))
                 .filter_map(|b| b.arm(role).map(|arm| (b, arm)))
                 .collect();
+            if hits.is_empty() {
+                continue;
+            }
+            if let Some(owner) = choice {
+                hits.retain(|(bridge, _)| &bridge.name == owner);
+            }
             match hits.as_slice() {
-                [] => {}
+                [] => {
+                    return Err(PlanError::Missing(format!(
+                        "no selected prediction for `{role}`"
+                    )));
+                }
                 [(bridge, arm)] => return Ok(direct(bridge, arm)),
                 [(first, _), (second, _), ..] => {
-                    return Err(PlanError::Ambiguous(format!(
-                        "predictions `{}` and `{}` both map theory `{}` onto role `{role}`",
-                        first.name, second.name, level.name
-                    )));
+                    return Err(PlanError::Ambiguous {
+                        role: role.to_owned(),
+                        owners: hits.iter().map(|(bridge, _)| bridge.name.clone()).collect(),
+                        detail: format!(
+                            "predictions `{}` and `{}` both map theory `{}` onto role `{role}`",
+                            first.name, second.name, level.name
+                        ),
+                    });
                 }
             }
         }
@@ -550,6 +638,9 @@ impl<'p> Search<'p> {
         let mut viable: Vec<(&'p ResolvedReduction, &'p Arm, usize)> = Vec::new();
         let mut ambiguous: Option<PlanError> = None;
         for reduction in reductions(p) {
+            if choice.is_some_and(|owner| owner != &reduction.name) {
+                continue;
+            }
             let Some(arm) = reduction.arm(role) else {
                 continue;
             };
@@ -565,7 +656,7 @@ impl<'p> Search<'p> {
                         reached = false;
                         break;
                     }
-                    Err(err @ PlanError::Ambiguous(_)) => {
+                    Err(err @ PlanError::Ambiguous { .. }) => {
                         through.get_or_insert(err);
                     }
                 }
@@ -596,10 +687,14 @@ impl<'p> Search<'p> {
                     "no prediction maps theory `{theory}` onto role `{role}`, and no chain of at most {MAX_REDUCTION_HOPS} rules reaches it"
                 ))
             }),
-            [(first, ..), (second, ..), ..] => Err(PlanError::Ambiguous(format!(
-                "rules `{}` and `{}` both reach role `{role}` from theory `{theory}`",
-                first.name, second.name
-            ))),
+            [(first, ..), (second, ..), ..] => Err(PlanError::Ambiguous {
+                role: role.to_owned(),
+                owners: viable.iter().map(|(rule, ..)| rule.name.clone()).collect(),
+                detail: format!(
+                    "rules `{}` and `{}` both reach role `{role}` from theory `{theory}`",
+                    first.name, second.name
+                ),
+            }),
         }
     }
 }
@@ -617,22 +712,50 @@ impl<'p> Plan<'p> {
         theory: &'p ResolvedTheory,
         roles: &[String],
     ) -> Result<Self, PlanError> {
-        Self::build(p, program, Some(theory), None, roles, BTreeMap::new())
+        Self::build(
+            p,
+            program,
+            ModelRef::Theory(theory),
+            roles,
+            BTreeMap::new(),
+            &BTreeMap::new(),
+        )
+    }
+
+    /// The plan of a theory or a named prediction for `roles`, without observation coordinates.
+    pub(crate) fn for_model(
+        program: &'p ElaboratedProgram,
+        model: ModelRef<'p>,
+        roles: &[String],
+    ) -> Result<Self, PlanError> {
+        Self::build(
+            &program.resolved,
+            Some(program),
+            model,
+            roles,
+            BTreeMap::new(),
+            &BTreeMap::new(),
+        )
     }
 
     fn build(
         p: &'p ResolvedProgram,
         program: Option<&ElaboratedProgram>,
-        theory: Option<&'p ResolvedTheory>,
-        named: Option<&'p ResolvedBridge>,
+        model: ModelRef<'p>,
         roles: &[String],
         row_coordinates: RowCoordinates<'_>,
+        choices: &BTreeMap<String, String>,
     ) -> Result<Self, PlanError> {
+        let (theory, named) = match model {
+            ModelRef::Theory(theory) => (Some(theory), None),
+            ModelRef::Bridge(bridge) => (bridge_theory(p, bridge), Some(bridge)),
+        };
         let mut search = Search {
             p,
             chain: theory.map_or_else(Vec::new, |t| p.theory_chain(t)),
             named,
             trusted_only: false,
+            choices,
             memo: BTreeMap::new(),
             active: Vec::new(),
         };
@@ -727,6 +850,14 @@ impl<'p> Plan<'p> {
         out
     }
 
+    pub(crate) fn domains_hold(
+        &self,
+        program: &ElaboratedProgram,
+        compare: &ResolvedCompare,
+    ) -> bool {
+        crate::evaluate::compare::rule_domains_hold(program, compare, self, &self.needed)
+    }
+
     /// Visit input producers before their consumers so a failed guard names the source rule.
     pub(crate) fn closure_producers(&self, roles: &[String]) -> Vec<Producer<'p>> {
         let mut todo: Vec<_> = roles.iter().cloned().map(|role| (role, false)).collect();
@@ -800,7 +931,7 @@ impl<'p> Plan<'p> {
     fn replaced_bridges(
         &self,
         program: &ElaboratedProgram,
-        search: &mut Search<'p>,
+        search: &mut Search<'p, '_>,
     ) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
         let Some(theory) = self.theory else {
@@ -813,9 +944,44 @@ impl<'p> Plan<'p> {
             let Some(declared) = bridge_theory(self.p, bridge) else {
                 continue;
             };
-            if bridge.grants.is_empty() || bridge_maps(self.p, bridge, &theory.name) {
+            let inherited = !bridge_maps(self.p, bridge, &theory.name);
+            if bridge.grants.is_empty() || (!inherited && bridge.mixin.is_none()) {
                 continue;
             }
+            let declaring_parent = declared
+                .extends
+                .as_ref()
+                .and_then(|(parent, _)| self.p.theories.get(parent));
+            let mixin_bridge = bridge.mixin.is_some();
+            let changed = |name: &str| {
+                if inherited && member_changed(program, theory, declared, name, mixin_bridge) {
+                    return true;
+                }
+                let Some(mixin) = &bridge.mixin else {
+                    return false;
+                };
+                let same_mixin = |owner: &str| symbol_id(self.p, owner) == symbol_id(self.p, mixin);
+                if let Some(original) = declared.overridden_mixin_members.get(name) {
+                    let changed = !parameter_narrowed(
+                        program,
+                        parameter(theory, name),
+                        original.parameter.as_ref().map(|original| &original.param),
+                    );
+                    if changed || same_mixin(&original.mixin) {
+                        return changed;
+                    }
+                }
+                // The host or a sibling mixin can replace a member read from the parent.
+                declared.origins.get(name) == Some(&declared.name)
+                    && !declared
+                        .member_mixins
+                        .get(name)
+                        .is_some_and(|origin| same_mixin(&origin.mixin))
+                    && declaring_parent.is_some_and(|parent| {
+                        parent.origins.contains_key(name)
+                            && member_changed(program, declared, parent, name, mixin_bridge)
+                    })
+            };
             let mut member = false;
             let mut checked = BTreeSet::new();
             let roots = bridge
@@ -827,7 +993,7 @@ impl<'p> Plan<'p> {
                     || (self.p.reads_parameter(owner, name, call)
                         && self.p.reads_parameter(theory, name, false));
                 if !member && reads_member && checked.insert(name) {
-                    member = member_changed(program, theory, declared, name);
+                    member = changed(name);
                 }
             });
             let mut reads = BTreeSet::new();
@@ -851,6 +1017,9 @@ impl<'p> Plan<'p> {
             Owner::Bridge(b) => {
                 !self.stripped.contains(&b.name)
                     && prediction_grant_available(self.p, self.theory, b, grant)
+                    && !self
+                        .theory
+                        .is_some_and(|theory| self.p.bridge_grant_withheld(theory, b, grant))
             }
             Owner::Reduction(_) => true,
         })
@@ -1096,9 +1265,313 @@ pub(crate) fn observable_roles(
 }
 
 /// The model of a comparison when it is a theory or a bridge.
+#[derive(Clone, Copy)]
 pub(crate) enum ModelRef<'p> {
     Theory(&'p ResolvedTheory),
     Bridge(&'p ResolvedBridge),
+}
+
+fn prediction_targets(p: &ResolvedProgram, theory: &ResolvedTheory) -> BTreeSet<String> {
+    p.theory_chain(theory)
+        .into_iter()
+        .flat_map(|level| bridges_of(p, level))
+        .flat_map(|bridge| &bridge.targets)
+        .map(Path::dotted)
+        .collect()
+}
+
+/// Grants supplied by the theory's effective predictions, independent of the roles a scope tests.
+pub(crate) fn theory_bridge_grants<'p>(
+    program: &'p ElaboratedProgram,
+    theory: &'p ResolvedTheory,
+) -> Vec<&'p Path> {
+    prediction_targets(&program.resolved, theory)
+        .into_iter()
+        .filter_map(|role| Plan::for_model(program, ModelRef::Theory(theory), &[role]).ok())
+        .flat_map(|plan| {
+            plan.owners()
+                .into_iter()
+                .filter(|owner| matches!(owner, Owner::Bridge(_)))
+                .flat_map(|owner| plan.effective_grants(owner))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+pub(crate) fn effective_theory_grants(
+    program: &ElaboratedProgram,
+    theory: &ResolvedTheory,
+) -> BTreeSet<SymbolId> {
+    let p = &program.resolved;
+    theory
+        .grants
+        .iter()
+        .chain(theory_bridge_grants(program, theory))
+        .map(|grant| symbol_id(p, &grant.dotted()))
+        .collect()
+}
+
+/// Premises available before a comparison evaluates any of its role producers.
+pub(crate) struct ConditioningPremises {
+    pub(crate) compare: BTreeSet<String>,
+    pub(crate) theory: BTreeSet<String>,
+    pub(crate) candidate: BTreeSet<String>,
+}
+
+impl ConditioningPremises {
+    pub(crate) fn missing_rule<'p>(
+        &self,
+        plan: &Plan<'p>,
+    ) -> Option<(&'p ResolvedReduction, String)> {
+        plan.missing_requirement(&self.compare, &self.theory, &self.candidate)
+    }
+
+    fn available_without_arms(&self, uses_candidate: bool) -> BTreeSet<String> {
+        let theory = if uses_candidate {
+            &self.candidate
+        } else {
+            &self.theory
+        };
+        self.compare.union(theory).cloned().collect()
+    }
+
+    pub(crate) fn available(&self, plan: Option<(&Plan<'_>, &[String])>) -> BTreeSet<String> {
+        let mut available = self.available_without_arms(
+            plan.is_some_and(|(plan, roles)| plan.uses_candidate_bridge(roles)),
+        );
+        if let Some((plan, roles)) = plan {
+            available.extend(plan.grants_for_roles(roles));
+        }
+        available
+    }
+}
+
+/// Explore producer choices only to diagnose conditioning. Evaluation still requires a unique
+/// plan. Grants from different choices for the same role cannot establish conditioning together.
+/// With no requested roles, search independent grant producers. With requested roles, return
+/// `None` if every alternative fails to produce them with its guards satisfied.
+pub(crate) fn incomplete_plan_premises(
+    program: &ElaboratedProgram,
+    model: ModelRef<'_>,
+    compare: &ResolvedCompare,
+    roles: &[String],
+    premises: &ConditioningPremises,
+    required: &BTreeSet<String>,
+) -> Option<BTreeSet<String>> {
+    explore_plan_premises(program, model, compare, roles, premises, required)
+        .map(|(common, _)| common)
+}
+
+/// The common premises of [`incomplete_plan_premises`], and the grants a rule actually evaluated
+/// within its domain by one of the explored plans supplies.
+fn explore_plan_premises(
+    program: &ElaboratedProgram,
+    model: ModelRef<'_>,
+    compare: &ResolvedCompare,
+    roles: &[String],
+    premises: &ConditioningPremises,
+    required: &BTreeSet<String>,
+) -> Option<(BTreeSet<String>, BTreeSet<String>)> {
+    let base = premises.available_without_arms(false);
+    if roles.is_empty() && required.is_subset(&base) {
+        return Some((base, BTreeSet::new()));
+    }
+
+    let p = &program.resolved;
+    let scopes = authority_scopes(p, &compare.name);
+    let mut grant_roles = BTreeSet::new();
+    let relevant = |grants: &[Path]| {
+        grants
+            .iter()
+            .any(|g| required.contains(&g.dotted()) && has_authority(p, &scopes, g))
+    };
+    if roles.is_empty() {
+        match model {
+            ModelRef::Theory(theory) => {
+                for level in p.theory_chain(theory) {
+                    for bridge in bridges_of(p, level)
+                        .into_iter()
+                        .filter(|b| relevant(&b.grants))
+                    {
+                        grant_roles.extend(bridge.targets.iter().map(Path::dotted));
+                    }
+                }
+                for rule in reductions(p).into_iter().filter(|r| relevant(&r.grants)) {
+                    grant_roles.extend(rule.targets.iter().map(Path::dotted));
+                }
+            }
+            ModelRef::Bridge(bridge) if relevant(&bridge.grants) => {
+                grant_roles.extend(bridge.targets.iter().map(Path::dotted));
+            }
+            ModelRef::Bridge(_) => {}
+        }
+    }
+    let grant_roles: Vec<_> = grant_roles.into_iter().collect();
+    let mut rule_supplied = BTreeSet::new();
+    let mut pending = vec![(roles.to_vec(), BTreeMap::new(), 0, BTreeSet::new())];
+    let mut maximal = BTreeMap::<BTreeSet<String>, BTreeSet<String>>::new();
+    while let Some((selected, choices, next, previous)) = pending.pop() {
+        let (available, arm_grants) = if selected.is_empty() {
+            (base.clone(), BTreeSet::new())
+        } else {
+            let plan = match Plan::build(
+                p,
+                Some(program),
+                model,
+                &selected,
+                BTreeMap::new(),
+                &choices,
+            )
+            .map(|plan| plan.for_obligation(&compare.name))
+            {
+                Ok(plan)
+                    if premises.missing_rule(&plan).is_none()
+                        && plan.domains_hold(program, compare) =>
+                {
+                    plan
+                }
+                Ok(_) | Err(PlanError::Missing(_)) => continue,
+                Err(PlanError::Ambiguous { role, owners, .. }) => {
+                    pending.extend(owners.into_iter().map(|owner| {
+                        let mut alternate = choices.clone();
+                        alternate.insert(role.clone(), owner);
+                        (selected.clone(), alternate, next, previous.clone())
+                    }));
+                    continue;
+                }
+            };
+            let mut available =
+                premises.available_without_arms(plan.uses_candidate_bridge(&selected));
+            let arm_grants = plan.grants_for_roles(&selected);
+            available.extend(arm_grants.iter().cloned());
+            for owner in plan.closure_owners(&selected) {
+                if let Owner::Reduction(_) = owner {
+                    rule_supplied.extend(
+                        plan.effective_grants(owner)
+                            .filter(|grant| has_authority(p, &plan.scopes, grant))
+                            .map(Path::dotted),
+                    );
+                }
+            }
+            (available, arm_grants)
+        };
+        let supplied: BTreeSet<_> = required.intersection(&available).cloned().collect();
+        let complete = supplied == *required;
+        if let Some(common) = maximal.get_mut(&supplied) {
+            common.retain(|grant| available.contains(grant));
+        } else if !maximal.keys().any(|other| supplied.is_subset(other)) {
+            maximal.retain(|other, _| !other.is_subset(&supplied));
+            maximal.insert(supplied, available);
+        }
+        let arm_grants: BTreeSet<_> = arm_grants.intersection(required).cloned().collect();
+        if !complete && (selected.is_empty() || !arm_grants.is_subset(&previous)) {
+            for (i, role) in grant_roles.iter().enumerate().skip(next) {
+                let mut extended = selected.clone();
+                extended.push(role.clone());
+                pending.push((extended, choices.clone(), i + 1, arm_grants.clone()));
+            }
+        }
+    }
+    // Rank by coverage of the explicit requirements and retain common grants for lineage checks.
+    let complete = maximal.contains_key(required);
+    let mut common = maximal.into_values().reduce(|mut a, b| {
+        a.retain(|grant| b.contains(grant));
+        a
+    })?;
+    if !complete {
+        common.extend(base);
+    }
+    Some((common, rule_supplied))
+}
+
+pub(crate) fn routing_rule_grants(
+    program: &ElaboratedProgram,
+    theory: &ResolvedTheory,
+    compare: &ResolvedCompare,
+    premises: &ConditioningPremises,
+    required: &BTreeSet<String>,
+) -> BTreeSet<SymbolId> {
+    let p = &program.resolved;
+    let base = premises.available(None);
+    let (available, rule_supplied) = explore_plan_premises(
+        program,
+        ModelRef::Theory(theory),
+        compare,
+        &[],
+        premises,
+        required,
+    )
+    .unwrap_or_default();
+    rule_supplied
+        .into_iter()
+        .filter(|name| !base.contains(name) && required.contains(name) && available.contains(name))
+        .map(|name| symbol_id(p, &name))
+        .collect()
+}
+
+/// Premises a missing role's rule chain could supply if its inputs were reachable.
+pub(crate) fn missing_role_grants(
+    p: &ResolvedProgram,
+    model: ModelRef<'_>,
+    roles: &[String],
+) -> BTreeSet<String> {
+    let ModelRef::Theory(theory) = model else {
+        return BTreeSet::new();
+    };
+    let mut search = Search {
+        p,
+        chain: p.theory_chain(theory),
+        named: None,
+        trusted_only: false,
+        choices: &BTreeMap::new(),
+        memo: BTreeMap::new(),
+        active: Vec::new(),
+    };
+    let rules = reductions(p);
+    let mut grants = BTreeSet::new();
+    let mut pending: BTreeSet<_> = roles.iter().cloned().collect();
+    let mut seen = BTreeSet::new();
+    for _ in 0..MAX_REDUCTION_HOPS {
+        if pending.is_empty() {
+            break;
+        }
+        for role in std::mem::take(&mut pending) {
+            if seen.insert(role.clone())
+                && matches!(search.producer(&role), Err(PlanError::Missing(_)))
+            {
+                for rule in rules.iter().filter(|rule| rule.arm(&role).is_some()) {
+                    grants.extend(rule.grants.iter().map(Path::dotted));
+                    pending.extend(rule.inputs.iter().map(Path::dotted));
+                }
+            }
+        }
+    }
+    grants
+}
+
+pub(crate) fn standalone_bridge_grants<'p>(
+    program: &'p ElaboratedProgram,
+    bridge: &'p ResolvedBridge,
+) -> Vec<&'p Path> {
+    if bridge.mixin.is_none() {
+        let p = &program.resolved;
+        return bridge
+            .grants
+            .iter()
+            .filter(|grant| {
+                crate::evaluate::graph::prediction_grant_available(
+                    p,
+                    bridge_theory(p, bridge),
+                    bridge,
+                    grant,
+                )
+            })
+            .collect();
+    }
+    let roles: Vec<_> = bridge.targets.iter().map(Path::dotted).collect();
+    Plan::for_model(program, ModelRef::Bridge(bridge), &roles)
+        .map(|plan| plan.grants().into_iter().map(|(grant, _)| grant).collect())
+        .unwrap_or_default()
 }
 
 pub(crate) fn model_ref<'p>(
@@ -1170,6 +1643,101 @@ fn observation_coordinates<'p>(
     (roles, row_coordinates)
 }
 
+pub(crate) fn surviving_compare_grants<'p>(
+    program: &'p ElaboratedProgram,
+    compare: &ResolvedCompare,
+    premises: &ConditioningPremises,
+) -> Vec<&'p Path> {
+    let p = &program.resolved;
+    let Some(model) = model_ref(p, compare) else {
+        return Vec::new();
+    };
+    let mut grants = Vec::new();
+    let (roles, _) = observation_coordinates(p, Some(program), &compare.observed);
+    for role in roles {
+        let roles = [role];
+        let mut pending = vec![BTreeMap::new()];
+        let mut common: Option<BTreeMap<String, &Path>> = None;
+        while let Some(choices) = pending.pop() {
+            match Plan::build(p, Some(program), model, &roles, BTreeMap::new(), &choices)
+                .map(|plan| plan.for_obligation(&compare.name))
+            {
+                Ok(plan)
+                    if premises.missing_rule(&plan).is_none()
+                        && plan.domains_hold(program, compare) =>
+                {
+                    let available = plan.grants_for_roles(&roles);
+                    if let Some(common) = &mut common {
+                        common.retain(|name, _| available.contains(name));
+                    } else {
+                        common = Some(
+                            plan.effective_grants_for_roles(&roles)
+                                .filter(|grant| has_authority(p, &plan.scopes, grant))
+                                .map(|grant| (grant.dotted(), grant))
+                                .collect(),
+                        );
+                    }
+                }
+                Err(PlanError::Ambiguous { role, owners, .. }) => {
+                    pending.extend(owners.into_iter().map(|owner| {
+                        let mut alternate = choices.clone();
+                        alternate.insert(role.clone(), owner);
+                        alternate
+                    }));
+                }
+                _ => {}
+            }
+        }
+        grants.extend(common.into_iter().flat_map(BTreeMap::into_values));
+    }
+    grants
+}
+
+fn incomplete_compare_grants<'p>(
+    program: &'p ElaboratedProgram,
+    compare: &ResolvedCompare,
+) -> Vec<&'p Path> {
+    let p = &program.resolved;
+    let (theory, mut grants) = match model_ref(p, compare) {
+        Some(ModelRef::Theory(theory)) => (Some(theory), Vec::new()),
+        Some(ModelRef::Bridge(bridge)) => (
+            bridge_theory(p, bridge),
+            standalone_bridge_grants(program, bridge),
+        ),
+        None => (None, Vec::new()),
+    };
+    if let Some(theory) = theory {
+        grants.extend(theory_bridge_grants(program, theory));
+    }
+    grants
+}
+
+/// Whether the checked comparison or its structurally incomplete model carries physical ontology.
+pub(crate) fn compare_carries_ontology(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+) -> bool {
+    use crate::domain::AssumptionKind::PhysicalOntology;
+    let plan = compare_plan(&program.resolved, Some(program), compare);
+    if matches!(&plan, Some(Err(_)))
+        && incomplete_compare_grants(program, compare)
+            .into_iter()
+            .any(|grant| {
+                program
+                    .resolved
+                    .assumptions
+                    .get(&grant.dotted())
+                    .is_some_and(|a| a.kind == PhysicalOntology)
+            })
+    {
+        return true;
+    }
+    crate::evaluate::ledger::planned_compare_ledger(program, compare, plan.and_then(Result::ok))
+        .assumptions
+        .values()
+        .any(|a| a.kind == PhysicalOntology)
+}
+
 /// The plan of a comparison against a theory or a bridge, for the roles of the observations whose
 /// rows are known. `None` for any other model.
 pub(crate) fn compare_plan<'p>(
@@ -1179,20 +1747,8 @@ pub(crate) fn compare_plan<'p>(
 ) -> Option<Result<Plan<'p>, PlanError>> {
     let model = model_ref(p, compare)?;
     let (roles, row_coordinates) = observation_coordinates(p, program, &compare.observed);
-    let result = match model {
-        ModelRef::Theory(theory) => {
-            Plan::build(p, program, Some(theory), None, &roles, row_coordinates)
-        }
-        ModelRef::Bridge(bridge) => Plan::build(
-            p,
-            program,
-            bridge_theory(p, bridge),
-            Some(bridge),
-            &roles,
-            row_coordinates,
-        ),
-    };
-    Some(result.map(|plan| plan.for_obligation(&compare.name)))
+    let plan = Plan::build(p, program, model, &roles, row_coordinates, &BTreeMap::new());
+    Some(plan.map(|plan| plan.for_obligation(&compare.name)))
 }
 
 /// What the model side of a comparison reads.

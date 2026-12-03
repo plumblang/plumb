@@ -434,6 +434,8 @@ The child inherits the parent's parameters, definitions, assumptions, and predic
 - A child prediction for a role takes precedence over the parent's prediction and premises for that role.
 - `extends` chains must not cycle (`P0330`).
 
+Write `theory Child extends Parent without premise, bundle { ... }` to withdraw assumptions from the parent's theory-wide grants and inherited predictions. Every withdrawn assumption must be granted by the parent or by one of its active predictions. Descendants also inherit the withdrawal. A new `assume` or `predict ... assuming ...` can grant the premise again at its declared level. In a frozen audit, withdrawing a trusted ancestor's premise removes the child's automatic authority to use the ancestor's theory-wide grants.
+
 ### Scoped variants
 
 Use a variant to test a change to an existing theory in a comparison or frozen scope.
@@ -471,6 +473,19 @@ compare check_offset : distance ~ fitted_offset
 Replacing a member or binding an unbound prediction binder that the base theory uses revokes the authority of inherited grants that relied on it.
 
 Use the variant's name in `compare`, `audit`, or `extends`. An audit's complexity accounts for free parameters, charged numeric literals, and withdrawn assumptions.
+
+### Assumption bundles and mixins
+
+`assumptions early = regime.background, calibration.ruler` names a list of premises. The list may contain other bundles. Use a bundle anywhere an assumption list is accepted, including `assume`, prediction `assuming`, rule `requires` and `grants`, observable conditioning and supersession, `scope allow`, `without`, and a variant's `relax`. Import a bundle by name with `import my_module (early)` or qualify it as `my_module.early` after importing the module. Plumb expands bundles at the point of use and counts each premise once. In an audit, candidate grants from a bundle need the same scope permission as premises written directly in the candidate.
+
+A `mixin` packages parameters, definitions, theory-wide assumptions, and predictions. Write `include <mixin>` inside a theory or another mixin. Mixins can be imported like other declarations. Their predictions and definitions can refer to members of the theory that includes them, with dimensions checked in that theory. A comparison can name the resulting theory or one of its named prediction groups, such as `T.grp`.
+
+- The same mixin contributes its members once, even when included along several paths. Two distinct mixins in one theory cannot declare the same member or predict the same role.
+- A directly declared member or prediction takes precedence over a mixin's, and a mixin's takes precedence over one inherited from a parent theory.
+- A host member cannot shadow a module definition read by the mixin. Give the member a distinct name.
+- A mixin prediction loses its premises if a replacement changes a member or sibling role it reads. Narrowing the same parameter box preserves its premises.
+- A candidate's included assumptions and prediction premises require scope permission. The audit prices parameters and numeric literals introduced by the inclusion.
+- Bundles and mixins must have acyclic dependencies (`P0330`).
 
 ### `predict` — From a Theory to Roles
 

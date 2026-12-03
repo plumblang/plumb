@@ -1,23 +1,30 @@
 use super::audit::{
     Audit, Routed, block, evaluate_routed_block, global_joint, jointly_eligible, q_dmap_gate,
+    routing_premises, supersedable_observations,
 };
 use crate::domain::{
     Accommodation, AuditStatus, AuditSummary, Complexity, Disposition, Finding, NextAction,
     Outcome, RefusalReason,
 };
 use crate::evaluate::claims::{collect_non_structural_terms, effective_parameters};
-use crate::evaluate::compare::{ComparisonMemo, ConstVal, Factors, box_narrowed, eval_const_expr};
+use crate::evaluate::compare::{
+    ComparisonMemo, ConstVal, Factors, LiteralSite, box_narrowed, conditioning_premises,
+    eval_const_expr, literal_site,
+};
 use crate::evaluate::consistency::free_parameters;
 use crate::evaluate::graph::{Lexical, Node, Target, resolve};
+use crate::evaluate::lean::LeanEvidence;
 use crate::evaluate::ledger::collect_compare_ledger;
-use crate::evaluate::roles::{Owner, Plan, bridges_of, compare_plan, has_theory_authority};
+use crate::evaluate::roles::{
+    Owner, Plan, bridges_of, compare_plan, has_authority, has_theory_authority,
+    routing_rule_grants, surviving_compare_grants, theory_bridge_grants, theory_grant_authorized,
+};
 use crate::syntax::ast::{
     BinOp, Expr, ExprKind, Judge, Path, ScopeEntry, ScopePolicy, UnOp, expression_names,
 };
 use crate::syntax::ir::{
-    ElaboratedProgram, ResolvedCompare, ResolvedProgram, ResolvedScope, ResolvedTheory,
+    ElaboratedProgram, ResolvedCompare, ResolvedProgram, ResolvedScope, ResolvedTheory, symbol_id,
 };
-use crate::syntax::span::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
 fn resolve_candidate_const_def<'p>(
@@ -25,13 +32,13 @@ fn resolve_candidate_const_def<'p>(
     owner: Option<&'p ResolvedTheory>,
     path: &Path,
     locals: &BTreeSet<&str>,
-) -> Option<Span> {
+) -> Option<LiteralSite> {
     if let [seg] = path.segments.as_slice()
         && locals.contains(seg.text.as_str())
     {
         return None;
     }
-    let def = match resolve(
+    let (def, owner, mixed) = match resolve(
         p,
         Lexical {
             theory: owner,
@@ -40,12 +47,19 @@ fn resolve_candidate_const_def<'p>(
         path,
         crate::syntax::ast::NameUse::Value,
     ) {
-        Some(Target::Node(Node::Def(name))) => &p.defs[&name].def,
-        Some(Target::Node(Node::TheoryDef(t_name, member))) => &p.theories[&t_name].defs[&member],
+        Some(Target::Node(Node::Def(name))) => (&p.defs[&name].def, None, false),
+        Some(Target::Node(Node::TheoryDef(t_name, member))) => {
+            let t = &p.theories[&t_name];
+            (
+                &t.defs[&member],
+                Some(t),
+                p.candidate_mixin_member(t, &member),
+            )
+        }
         _ => return None,
     };
-    (def.params.is_empty() && p.candidate_files.contains(&def.body.span.file))
-        .then_some(def.body.span)
+    (def.params.is_empty() && (mixed || p.candidate_files.contains(&def.body.span.file)))
+        .then(|| literal_site(&def.body, owner))
 }
 
 fn flatten_add<'a>(expr: &'a Expr, neg: bool, out: &mut Vec<(bool, &'a Expr)>) {
@@ -98,8 +112,8 @@ fn flatten_mul<'a>(expr: &'a Expr, div: bool, out: &mut Vec<(bool, &'a Expr)>) {
 
 struct LiteralPricer<'a> {
     program: &'a ElaboratedProgram,
-    inlined: BTreeSet<Span>,
-    charged_const_defs: BTreeSet<Span>,
+    inlined: BTreeSet<LiteralSite>,
+    charged_const_defs: BTreeSet<LiteralSite>,
 }
 
 impl<'a> LiteralPricer<'a> {
@@ -242,6 +256,32 @@ impl<'a> LiteralPricer<'a> {
     }
 }
 
+struct LiteralRoot<'a> {
+    expr: &'a Expr,
+    theory: Option<&'a ResolvedTheory>,
+    binders: Vec<String>,
+    from_candidate_mixin: bool,
+}
+
+impl<'a> LiteralRoot<'a> {
+    fn def(
+        def: &'a crate::syntax::ast::Def,
+        theory: Option<&'a ResolvedTheory>,
+        mixed: bool,
+    ) -> Self {
+        Self {
+            expr: &def.body,
+            theory,
+            binders: def.params.iter().map(|p| p.name.text.clone()).collect(),
+            from_candidate_mixin: mixed,
+        }
+    }
+
+    fn is_candidate(&self, p: &ResolvedProgram) -> bool {
+        self.from_candidate_mixin || p.candidate_files.contains(&self.expr.span.file)
+    }
+}
+
 fn numeric_literals(
     program: &ElaboratedProgram,
     theory: &ResolvedTheory,
@@ -257,20 +297,20 @@ fn numeric_literals(
         if !free.contains(param.name.text.as_str())
             && let Some((lo, _)) = &param.bounds
         {
-            roots.push((lo, None, Vec::new()));
+            roots.push(LiteralRoot {
+                expr: lo,
+                theory: None,
+                binders: Vec::new(),
+                from_candidate_mixin: p.candidate_mixin_member(theory, &param.name.text),
+            });
         }
     }
-    let definition = |d: &'_ crate::syntax::ast::Def| {
-        d.params
-            .iter()
-            .map(|p| p.name.text.clone())
-            .collect::<Vec<_>>()
-    };
-    for d in theory.defs.values() {
-        if d.params.is_empty() && p.candidate_files.contains(&d.body.span.file) {
-            deferred_const_defs.push((&d.body, Some(theory), Vec::new()));
+    for (name, def) in &theory.defs {
+        let root = LiteralRoot::def(def, Some(theory), p.candidate_mixin_member(theory, name));
+        if def.params.is_empty() && root.is_candidate(p) {
+            deferred_const_defs.push(root);
         } else {
-            roots.push((&d.body, Some(theory), definition(d)));
+            roots.push(root);
         }
     }
     let mut roles = BTreeSet::new();
@@ -278,10 +318,11 @@ fn numeric_literals(
         for bridge in bridges_of(p, ancestor) {
             for arm in &bridge.arms {
                 if roles.insert(arm.label.dotted()) {
-                    roots.push((
-                        &arm.body,
-                        Some(theory),
-                        arm.binders
+                    roots.push(LiteralRoot {
+                        expr: &arm.body,
+                        theory: Some(theory),
+                        binders: arm
+                            .binders
                             .iter()
                             .map(|b| b.text.clone())
                             .chain(bridge.targets.iter().map(|target| {
@@ -292,31 +333,30 @@ fn numeric_literals(
                                 )
                             }))
                             .collect(),
-                    ));
+                        from_candidate_mixin: bridge.mixin.is_some()
+                            && p.candidate_files.contains(&bridge.span.file),
+                    });
                 }
             }
         }
     }
     fn visit_roots<'a>(
         p: &'a ResolvedProgram,
-        roots: &mut Vec<(&'a Expr, Option<&'a ResolvedTheory>, Vec<String>)>,
-        seen: &mut BTreeSet<Span>,
+        roots: &mut Vec<LiteralRoot<'a>>,
+        seen: &mut BTreeSet<LiteralSite>,
         pricer: &mut LiteralPricer<'a>,
         normal_terms: &mut BTreeSet<String>,
     ) -> usize {
-        let definition = |d: &'_ crate::syntax::ast::Def| {
-            d.params
-                .iter()
-                .map(|p| p.name.text.clone())
-                .collect::<Vec<_>>()
-        };
         let mut count = 0;
-        while let Some((expr, owner, binders)) = roots.pop() {
-            if !seen.insert(expr.span) {
+        while let Some(root) = roots.pop() {
+            let expr = root.expr;
+            let owner = root.theory;
+            if !seen.insert(literal_site(expr, owner)) {
                 continue;
             }
+            let binders = &root.binders;
             let local_set: BTreeSet<&str> = binders.iter().map(String::as_str).collect();
-            if p.candidate_files.contains(&expr.span.file) {
+            if root.is_candidate(p) {
                 count += pricer.count(expr, owner, &local_set);
                 collect_non_structural_terms(
                     p,
@@ -338,15 +378,19 @@ fn numeric_literals(
             ) {
                 Some(Target::Node(Node::Def(name))) => {
                     let d = &p.defs[&name].def;
-                    if !pricer.inlined.contains(&d.body.span) {
-                        roots.push((&d.body, None, definition(d)));
+                    if !pricer.inlined.contains(&literal_site(&d.body, None)) {
+                        roots.push(LiteralRoot::def(d, None, false));
                     }
                 }
                 Some(Target::Node(Node::TheoryDef(name, member))) => {
                     let t = &p.theories[&name];
                     let d = &t.defs[&member];
-                    if !pricer.inlined.contains(&d.body.span) {
-                        roots.push((&d.body, Some(t), definition(d)));
+                    if !pricer.inlined.contains(&literal_site(&d.body, Some(t))) {
+                        roots.push(LiteralRoot::def(
+                            d,
+                            Some(t),
+                            p.candidate_mixin_member(t, &member),
+                        ));
                     }
                 }
                 _ => {}
@@ -360,10 +404,14 @@ fn numeric_literals(
         inlined: BTreeSet::new(),
         charged_const_defs: BTreeSet::new(),
     };
-    let mut seen = BTreeSet::<Span>::new();
+    let mut seen = BTreeSet::new();
     let mut normal_terms = BTreeSet::new();
     let mut count = visit_roots(p, &mut roots, &mut seen, &mut pricer, &mut normal_terms);
-    deferred_const_defs.retain(|(expr, _, _)| !pricer.inlined.contains(&expr.span));
+    deferred_const_defs.retain(|root| {
+        !pricer
+            .inlined
+            .contains(&literal_site(root.expr, root.theory))
+    });
     count += visit_roots(
         p,
         &mut deferred_const_defs,
@@ -549,6 +597,15 @@ fn scope_baseline<'p>(p: &'p ResolvedProgram, scope: &ResolvedScope) -> Option<&
         ScopeEntry::Policy(ScopePolicy::Baseline(name)) => p.theories.get(&name.dotted()),
         _ => None,
     })
+}
+
+fn baseline_block(block: &ResolvedCompare, baseline: &ResolvedTheory) -> ResolvedCompare {
+    let mut compare = block.clone();
+    compare.model.kind = ExprKind::Name(Path::named(&baseline.name, block.span));
+    compare
+        .judges
+        .retain(|judge| matches!(judge.node, Judge::Accept(_)));
+    compare
 }
 
 /// Observations of the certified conflict cores of the baseline against the active scope blocks.
@@ -779,6 +836,7 @@ fn accommodation(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn summarize(
     audit: &Audit<'_>,
     program: &ElaboratedProgram,
@@ -786,6 +844,7 @@ pub(super) fn summarize(
     routed: &Routed,
     memo: &ComparisonMemo,
     factors: &Factors,
+    evidence: &LeanEvidence,
     has_joint_excluded: bool,
 ) -> AuditSummary {
     let p = &program.resolved;
@@ -794,10 +853,14 @@ pub(super) fn summarize(
     let baseline = scope_baseline(p, scope);
     let free = free_parameters(program, theory);
     let common_ancestor = |base: &ResolvedTheory| {
-        let reference = p.theory_chain(base);
+        let reference: BTreeSet<_> = p
+            .theory_chain(base)
+            .into_iter()
+            .map(|t| symbol_id(p, &t.name))
+            .collect();
         p.theory_chain(theory)
             .into_iter()
-            .find(|t| reference.iter().any(|r| r.name == t.name))
+            .find(|t| reference.contains(&symbol_id(p, &t.name)))
     };
     let added_parameters = |base: Option<&ResolvedTheory>| {
         let mut inherited = base
@@ -840,67 +903,173 @@ pub(super) fn summarize(
     );
     let mut read = BTreeSet::new();
     let mut mentioned = BTreeSet::new();
+    let withdrawals: BTreeSet<_> = p
+        .theory_chain(theory)
+        .into_iter()
+        .flat_map(|level| &level.without)
+        .map(|grant| symbol_id(p, &grant.dotted()))
+        .collect();
+    let routing_by_block: BTreeMap<_, _> = p
+        .active_scopes()
+        .flat_map(|member| {
+            member.entries.iter().filter_map(move |entry| {
+                let ScopeEntry::AuditBlock { name, observed, .. } = &entry.node else {
+                    return None;
+                };
+                let roots: Vec<_> = observed.iter().map(Path::dotted).collect();
+                let roots: Vec<_> = roots.iter().map(String::as_str).collect();
+                Some((
+                    member.block_id(&name.text),
+                    routing_premises(program, &member.name, &roots),
+                ))
+            })
+        })
+        .collect();
+    // Baseline grants priced on a replay that discharges premises and routes the baseline itself.
+    let baseline_replays: BTreeMap<_, _> = baselines()
+        .filter(|base| base.name != theory.name)
+        .filter(|_| {
+            p.assumptions.values().any(|a| a.discharge.is_some())
+                || p.active_scopes()
+                    .any(|member| !supersedable_observations(p, &member.name).is_empty())
+        })
+        .map(|base| {
+            let mut replay = program.clone();
+            for id in p.active_scopes().flat_map(scope_blocks) {
+                let compare = baseline_block(&p.compares[&id], base);
+                replay.resolved.compares.insert(id, compare);
+            }
+            let plan = super::obligation_plan(&replay);
+            let mut routes = Routed::new();
+            let mut factors = Factors::new();
+            let findings = super::evaluate_obligations(
+                &replay,
+                evidence,
+                &plan,
+                memo,
+                &mut factors,
+                &mut routes,
+            );
+            (base.name.clone(), (replay, findings, routes))
+        })
+        .collect();
     let mut grants = |scope: &ResolvedScope, t: &ResolvedTheory, selected: bool| {
         let mut grants = BTreeSet::new();
         let mut candidate = BTreeSet::new();
+        let routing: BTreeSet<_> = scope_blocks(scope)
+            .flat_map(|id| routing_by_block[&id].iter().flatten())
+            .map(|name| symbol_id(p, name))
+            .collect();
         let mut record = |path: &Path, authorized: bool| {
-            if let Some(a) = p.assumptions.get(&path.dotted()) {
+            let name = path.dotted();
+            if p.assumptions.contains_key(&name) {
+                let id = symbol_id(p, &name);
                 if selected && p.candidate_grants.contains_key(&path.span) {
-                    candidate.insert(a.name.clone());
+                    candidate.insert(id.clone());
                 }
                 if authorized {
-                    grants.insert(a.name.clone());
+                    grants.insert(id);
                 }
             }
         };
         let theory_auth = has_theory_authority(program, t);
-        t.grants.iter().for_each(|g| {
+        for grant in &t.grants {
             record(
-                g,
-                crate::evaluate::roles::theory_grant_authorized(p, &[scope], g, theory_auth),
-            )
-        });
+                grant,
+                theory_grant_authorized(p, &[scope], grant, theory_auth),
+            );
+        }
+        if selected || !withdrawals.is_empty() || !routing.is_empty() {
+            for grant in theory_bridge_grants(program, t) {
+                let id = symbol_id(p, &grant.dotted());
+                record(
+                    grant,
+                    (routing.contains(&id) || withdrawals.contains(&id))
+                        && has_authority(p, &[scope], grant),
+                );
+            }
+        }
+        let mut rule_grants = BTreeSet::new();
         for id in scope_blocks(scope) {
             // Price a baseline premise even when dropping it routes the candidate to another tier.
-            let plan = if selected {
-                compare_plan(p, Some(program), block(p, routed, &id))
+            let unplayed;
+            let (pricing_program, compare, proof_findings) = if selected || t.name == theory.name {
+                (program, block(p, routed, &id), Some(findings))
+            } else if let Some((replay, baseline_findings, routes)) = baseline_replays.get(&t.name)
+            {
+                (
+                    replay,
+                    block(&replay.resolved, routes, &id),
+                    Some(baseline_findings),
+                )
             } else {
-                let mut compare = p.compares[&id].clone();
-                compare.model.kind = ExprKind::Name(Path::named(&t.name, compare.span));
-                compare_plan(p, Some(program), &compare)
+                unplayed = baseline_block(&p.compares[&id], t);
+                (program, &unplayed, None)
             };
-            if let Some(Ok(plan)) = plan {
-                if selected && !added.is_empty() {
-                    let parameters = plan.parameters_read();
-                    mentioned.extend(parameters.iter().copied());
-                    if !added.is_disjoint(&parameters) {
-                        read.extend(plan_effective_parameters(p, t, &plan));
-                    }
+            let plan = compare_plan(&pricing_program.resolved, Some(pricing_program), compare);
+            if let Some(Ok(plan)) = &plan
+                && selected
+                && !added.is_empty()
+            {
+                let parameters = plan.parameters_read();
+                mentioned.extend(parameters.iter().copied());
+                if !added.is_disjoint(&parameters) {
+                    read.extend(plan_effective_parameters(p, t, plan));
                 }
+            }
+            let with_proofs = proof_findings.map_or_else(
+                || std::borrow::Cow::Borrowed(compare),
+                |findings| super::with_discharged_premises(pricing_program, compare, findings),
+            );
+            let premises = conditioning_premises(pricing_program, &with_proofs);
+            for required in &routing_by_block[&id] {
+                rule_grants.extend(routing_rule_grants(
+                    pricing_program,
+                    t,
+                    &with_proofs,
+                    &premises,
+                    required,
+                ));
+            }
+            if let Some(Ok(plan)) = &plan
+                && premises.missing_rule(plan).is_none()
+                && plan.domains_hold(pricing_program, &with_proofs)
+            {
                 for (g, _) in plan.grants() {
-                    record(g, crate::evaluate::roles::has_authority(p, &[scope], g));
+                    record(g, has_authority(p, &[scope], g));
+                }
+            } else if plan.is_some() {
+                for grant in surviving_compare_grants(pricing_program, compare, &premises) {
+                    record(grant, true);
                 }
             }
         }
+        grants.extend(rule_grants);
         (grants, candidate.len())
     };
     let numeric_literals = numeric_literals(program, theory, &free);
     let mut price = |scope: &ResolvedScope, baseline: Option<&ResolvedTheory>, free_parameters| {
         let (current, candidate_assumptions) = grants(scope, theory, true);
+        let relaxed = |t: &ResolvedTheory| {
+            t.relaxed
+                .iter()
+                .map(|name| symbol_id(p, name))
+                .collect::<BTreeSet<_>>()
+        };
         let dropped_assumptions = if let Some(base) = baseline {
             let (base_grants, _) = grants(scope, base, false);
             base_grants
                 .difference(&current)
                 .chain(
-                    theory
-                        .relaxed
-                        .difference(&base.relaxed)
-                        .filter(|name| !current.contains(*name)),
+                    relaxed(theory)
+                        .difference(&relaxed(base))
+                        .filter(|id| !current.contains(*id)),
                 )
+                .cloned()
                 .collect::<BTreeSet<_>>()
                 .len()
         } else {
-            theory.relaxed.difference(&current).count()
+            relaxed(theory).difference(&current).count()
         };
         Complexity {
             free_parameters,

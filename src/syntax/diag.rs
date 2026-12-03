@@ -201,10 +201,10 @@ impl Code {
                 "Audit candidates declare new premises under <family>.cand.<name> so they can never be confused with referee premises."
             }
             Code::CandidateForbiddenItem => {
-                "Audit candidates may import modules and declare assumptions, theories, definitions, inline predictions, claims, and an audit against a frozen library scope."
+                "Audit candidates may import modules and declare assumptions, assumption bundles, mixins, theories, definitions, inline predictions, claims, and an audit against a frozen library scope."
             }
             Code::DependencyCycle => {
-                "Break the cycle: an import, definition, theory, rule, observable, or obligation cannot depend on itself, directly or through other declarations."
+                "Break the cycle: an import, definition, theory, mixin, assumption bundle, rule, observable, or obligation cannot depend on itself, directly or through other declarations."
             }
             Code::RowCountMismatch => {
                 "Check that the pinned artifact is the intended dataset and that its actual row count matches the `rows` pin."

@@ -121,7 +121,15 @@ impl Symbol {
     }
 
     pub fn member(&self, name: &str) -> Option<&Self> {
-        self.children.iter().find(|child| child.name == name)
+        self.children.iter().find(|child| match child.detail() {
+            "include" | "assume" | "relax" => false,
+            "predict" => child
+                .name
+                .strip_prefix(&self.name)
+                .and_then(|local| local.strip_prefix('.'))
+                .is_some_and(|local| local == name),
+            _ => child.name == name,
+        })
     }
 
     pub fn local(&self, name: &str, offset: u32) -> Option<&Self> {
@@ -228,6 +236,7 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
             s.detail.push_str(&format!(" · {}", kind.text));
             s
         }
+        AssumptionBundle { name, .. } => path(name, "assumptions", Kind::Constant),
         Catalogue { name, statement } => {
             ident(name, "catalogue", Kind::Struct).documented(Some(statement))
         }
@@ -296,18 +305,19 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
         } => path(name, "role", Kind::Field)
             .typed(ty)
             .documented(role_doc.as_ref()),
-        Theory {
-            name,
-            extends,
-            variant,
-            members,
-        } => {
-            let mut s = ident(
-                name,
-                if *variant { "variant" } else { "theory" },
-                Kind::Class,
-            );
-            if let Some(base) = extends {
+        Theory { name, members, .. } | Mixin { name, members, .. } => {
+            let keyword = match &item.kind {
+                Theory { variant: true, .. } => "variant",
+                Theory { .. } => "theory",
+                _ => "mixin",
+            };
+            let mut s = ident(name, keyword, Kind::Class);
+            if let Theory {
+                extends: Some(base),
+                variant,
+                ..
+            } = &item.kind
+            {
                 let relation = if *variant { "of" } else { "extends" };
                 s.signature
                     .push_str(&format!(" {relation} {}", base.dotted()));
@@ -316,6 +326,9 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
                 s.children.push(match &member.node {
                     Member::Param(p) => param(p, member.span),
                     Member::Def(def) => definition(def, member.span),
+                    Member::Include(path) => {
+                        Symbol::path(path, "include", Kind::Field, member.span)
+                    }
                     Member::Assume(paths) | Member::Relax(paths) => Symbol::new(
                         paths
                             .iter()
@@ -332,6 +345,14 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
                         paths.first().map_or(member.span, |path| path.span),
                     ),
                 });
+            }
+            if let Mixin { predictions, .. } = &item.kind {
+                s.children.extend(
+                    predictions
+                        .iter()
+                        .filter_map(|prediction| self::item(doc, prediction)),
+                );
+                s.children.sort_by_key(|child| child.span.start);
             }
             s
         }

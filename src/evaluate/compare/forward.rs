@@ -1,6 +1,185 @@
 use super::*;
+use crate::evaluate::roles::{ConditioningPremises, incomplete_plan_premises, missing_role_grants};
 use crate::syntax::ast::BindingValue;
 use crate::syntax::elab::check_bound_arm_dimensions;
+use crate::syntax::ir::ResolvedReduction;
+
+pub(crate) fn carried_ontology<'a>(
+    p: &'a ResolvedProgram,
+    roots: &[&str],
+    target: &Target<'a>,
+) -> (String, Vec<&'a Path>) {
+    let ontology = |path: &&Path| {
+        p.assumptions
+            .get(&path.dotted())
+            .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology)
+    };
+    let judged = |judges: &'a [crate::syntax::span::Spanned<Judge>]| -> Vec<&'a Path> {
+        judges
+            .iter()
+            .flat_map(|j| match &j.node {
+                Judge::Assuming(paths) => paths.as_slice(),
+                _ => &[],
+            })
+            .filter(ontology)
+            .collect()
+    };
+    match target {
+        Target::Node(Node::Observable(name)) => {
+            let obs = &p.observables[name];
+            if roots.contains(&name.as_str()) {
+                return (String::new(), Vec::new());
+            }
+            let carried = obs
+                .stages
+                .iter()
+                .flat_map(|stage| match &stage.node {
+                    Stage::Assuming(paths)
+                    | Stage::NoNoise(paths)
+                    | Stage::Noise {
+                        assuming: paths, ..
+                    } => paths.iter().collect::<Vec<_>>(),
+                    Stage::Shared { nuisance, .. } => p
+                        .nuisances
+                        .get(&nuisance.dotted())
+                        .map(|n| n.assuming.as_slice())
+                        .or_else(|| {
+                            p.bounded
+                                .get(&nuisance.dotted())
+                                .map(|b| b.assuming.as_slice())
+                        })
+                        .unwrap_or_default()
+                        .iter()
+                        .collect(),
+                    _ => Vec::new(),
+                })
+                .filter(ontology)
+                .collect();
+            (format!("observable `{name}`"), carried)
+        }
+        Target::Premise(by, grant) => (
+            format!("`{by}`"),
+            std::iter::once(*grant).filter(ontology).collect(),
+        ),
+        Target::Theory(t) => (
+            format!("theory `{}`", t.name),
+            t.grants.iter().filter(ontology).collect(),
+        ),
+        Target::Reduction(r) => (
+            format!("rule `{}`", r.name),
+            r.requires
+                .iter()
+                .chain(&r.grants)
+                .filter(ontology)
+                .collect(),
+        ),
+        Target::Node(Node::Fit(o)) => (format!("fit `{o}`"), judged(&p.fits[o].decl.judges)),
+        Target::Node(Node::Obligation(o)) => {
+            let judges = match (p.claims.get(o), p.compares.get(o)) {
+                (Some(claim), _) => judged(&claim.judges),
+                (None, Some(cmp)) => judged(&cmp.judges),
+                (None, None) => Vec::new(),
+            };
+            (format!("obligation `{o}`"), judges)
+        }
+        Target::Shared(name) => {
+            let assuming = p
+                .nuisances
+                .get(*name)
+                .map(|n| n.assuming.as_slice())
+                .or_else(|| p.bounded.get(*name).map(|b| b.assuming.as_slice()))
+                .unwrap_or_default();
+            (
+                format!("systematic `{name}`"),
+                assuming.iter().filter(ontology).collect(),
+            )
+        }
+        _ => (String::new(), Vec::new()),
+    }
+}
+
+fn model_premises(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+    enforce_authority: bool,
+    candidate_allowed_only: bool,
+) -> BTreeSet<String> {
+    let p = &program.resolved;
+    let scopes = crate::evaluate::roles::authority_scopes(p, &compare.name);
+    let mut out = BTreeSet::new();
+    let theory = |t: &ResolvedTheory, out: &mut BTreeSet<String>| {
+        let theory_auth = !enforce_authority
+            || (!candidate_allowed_only
+                && crate::evaluate::roles::has_theory_authority(program, t));
+        out.extend(
+            t.grants
+                .iter()
+                .filter(|g| {
+                    if candidate_allowed_only {
+                        p.candidate_files.contains(&g.span.file)
+                            && crate::evaluate::roles::has_authority(p, &scopes, g)
+                    } else {
+                        !enforce_authority
+                            || crate::evaluate::roles::theory_grant_authorized(
+                                p,
+                                &scopes,
+                                g,
+                                theory_auth,
+                            )
+                    }
+                })
+                .map(Path::dotted),
+        );
+    };
+    visit_names(&compare.model, &mut |path| {
+        let d = path.dotted();
+        if let Some(b) = p.bridges.get(&d) {
+            if let Some(t) = bridge_theory(p, b) {
+                theory(t, &mut out);
+            }
+        } else if let Some(t) = p.theories.get(&d) {
+            theory(t, &mut out);
+        } else if !candidate_allowed_only && let Some(o) = p.observables.get(&d) {
+            for s in &o.stages {
+                match &s.node {
+                    Stage::Conditioned { requires, .. } => {
+                        out.extend(requires.iter().map(Path::dotted));
+                    }
+                    Stage::Assuming(paths) | Stage::NoNoise(paths) => {
+                        out.extend(paths.iter().map(Path::dotted))
+                    }
+                    _ => {}
+                }
+            }
+        } else if let Some(t) = path
+            .segments
+            .first()
+            .and_then(|first| p.theories.get(&first.text))
+        {
+            theory(t, &mut out);
+        }
+    });
+    out
+}
+
+pub(crate) fn conditioning_premises(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+) -> ConditioningPremises {
+    ConditioningPremises {
+        compare: compare
+            .judges
+            .iter()
+            .flat_map(|judge| match &judge.node {
+                Judge::Assuming(paths) => paths.as_slice(),
+                _ => &[],
+            })
+            .map(Path::dotted)
+            .collect(),
+        theory: model_premises(program, compare, true, false),
+        candidate: model_premises(program, compare, true, true),
+    }
+}
 
 fn type_args(ty: &Type) -> Option<(&str, &TypeArg, &TypeArg)> {
     let Type::Named { name, args, .. } = ty else {
@@ -215,7 +394,7 @@ impl<'a> Kernel<'a> {
     fn lineage_closure(&self, obs: &ResolvedObservable) -> Vec<&'a ResolvedObservable> {
         let mut out = Vec::new();
         let mut seen = BTreeSet::new();
-        for target in lineage(self.p, Some(self.prog), &[&obs.name]) {
+        for target in lineage(self.prog, &[&obs.name]) {
             if let Target::Node(Node::Observable(name)) = target
                 && name != obs.name
                 && seen.insert(name.clone())
@@ -339,8 +518,10 @@ impl<'a> Kernel<'a> {
         observed: &[&ResolvedObservable],
         planned: &Planned<'_>,
     ) -> BTreeSet<String> {
-        let mut own = self.model_premises(false, false);
-        self.add_plan_grants(planned, &mut own, false);
+        let mut own = model_premises(self.prog, self.cmp, false, false);
+        if let Some(Ok(plan)) = planned {
+            own.extend(plan.grants().into_iter().map(|(grant, _)| grant.dotted()));
+        }
         for obs in observed {
             for stage in &obs.stages {
                 match &stage.node {
@@ -620,124 +801,6 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
-    fn model_premises(
-        &self,
-        enforce_authority: bool,
-        candidate_allowed_only: bool,
-    ) -> BTreeSet<String> {
-        let p = self.p;
-        let scopes = crate::evaluate::roles::authority_scopes(p, &self.cmp.name);
-        let mut out = BTreeSet::new();
-        let theory = |t: &ResolvedTheory, out: &mut BTreeSet<String>| {
-            let theory_auth = !enforce_authority
-                || (!candidate_allowed_only
-                    && crate::evaluate::roles::has_theory_authority(self.prog, t));
-            out.extend(
-                t.grants
-                    .iter()
-                    .filter(|g| {
-                        if candidate_allowed_only {
-                            p.candidate_files.contains(&g.span.file)
-                                && crate::evaluate::roles::has_authority(p, &scopes, g)
-                        } else {
-                            !enforce_authority
-                                || crate::evaluate::roles::theory_grant_authorized(
-                                    p,
-                                    &scopes,
-                                    g,
-                                    theory_auth,
-                                )
-                        }
-                    })
-                    .map(Path::dotted),
-            );
-        };
-        visit_names(&self.cmp.model, &mut |path| {
-            let d = path.dotted();
-            if let Some(b) = p.bridges.get(&d) {
-                if let Some(t) = bridge_theory(p, b) {
-                    theory(t, &mut out);
-                }
-            } else if let Some(t) = p.theories.get(&d) {
-                theory(t, &mut out);
-            } else if !candidate_allowed_only && let Some(o) = p.observables.get(&d) {
-                for s in &o.stages {
-                    match &s.node {
-                        Stage::Conditioned { requires, .. } => {
-                            out.extend(requires.iter().map(Path::dotted));
-                        }
-                        Stage::Assuming(paths) | Stage::NoNoise(paths) => {
-                            out.extend(paths.iter().map(Path::dotted))
-                        }
-                        _ => {}
-                    }
-                }
-            } else if let Some(t) = path
-                .segments
-                .first()
-                .and_then(|first| p.theories.get(&first.text))
-            {
-                theory(t, &mut out);
-            }
-        });
-        out
-    }
-
-    fn add_plan_grants(
-        &self,
-        planned: &Planned<'_>,
-        out: &mut BTreeSet<String>,
-        enforce_authority: bool,
-    ) {
-        let p = self.p;
-        let scopes = crate::evaluate::roles::authority_scopes(p, &self.cmp.name);
-        let mut add = |g: &Path| {
-            if !enforce_authority || crate::evaluate::roles::has_authority(p, &scopes, g) {
-                out.insert(g.dotted());
-            }
-        };
-        match planned {
-            Some(Ok(plan)) => {
-                for (grant, _) in plan.grants() {
-                    add(grant);
-                }
-            }
-            Some(Err(_)) => match model_ref(p, self.cmp) {
-                Some(ModelRef::Theory(t)) => {
-                    for b in p
-                        .theory_chain(t)
-                        .into_iter()
-                        .flat_map(|level| bridges_of(p, level))
-                    {
-                        b.grants
-                            .iter()
-                            .filter(|g| {
-                                crate::evaluate::graph::prediction_grant_available(p, Some(t), b, g)
-                            })
-                            .for_each(&mut add);
-                    }
-                    for r in p.reductions.values() {
-                        r.grants.iter().for_each(&mut add);
-                    }
-                }
-                Some(ModelRef::Bridge(b)) => b
-                    .grants
-                    .iter()
-                    .filter(|g| {
-                        crate::evaluate::graph::prediction_grant_available(
-                            p,
-                            bridge_theory(p, b),
-                            b,
-                            g,
-                        )
-                    })
-                    .for_each(add),
-                None => {}
-            },
-            None => {}
-        }
-    }
-
     pub(super) fn gate_conditioning(
         &mut self,
         observed: &[&'a ResolvedObservable],
@@ -764,7 +827,7 @@ impl<'a> Kernel<'a> {
                 })
                 .find_map(|g| p.candidate_grants.get(&g.span))
             {
-                message.push_str(&format!("; candidate `{owner}` asserts it, but candidate grants carry no authority under audit"));
+                message.push_str(&format!(". Candidate `{owner}` asserts it, but the scope's `allow` policy does not list `{req}`"));
             }
             Halt::Blocked(
                 RefusalReason::IncompatibleConditioning,
@@ -772,48 +835,39 @@ impl<'a> Kernel<'a> {
                 message,
             )
         };
-        let theory_granted = self.model_premises(true, false);
-        let candidate_allowed = self.model_premises(true, true);
-        let mut compare_granted: BTreeSet<_> =
-            self.evidence.proved_premises.iter().cloned().collect();
-        for j in &self.cmp.judges {
-            if let Judge::Assuming(paths) = &j.node {
-                compare_granted.extend(paths.iter().map(Path::dotted));
-            }
-        }
-        if let Some(Ok(plan)) = planned
-            && let Some((rule, missing)) =
-                plan.missing_requirement(&compare_granted, &theory_granted, &candidate_allowed)
-        {
-            return Err(missing_detail(
-                &missing,
+        let mut premises = conditioning_premises(self.prog, self.cmp);
+        premises
+            .compare
+            .extend(self.evidence.proved_premises.iter().cloned());
+        let rule_detail = |plan: &Plan<'_>, rule: &ResolvedReduction, missing: &str| {
+            missing_detail(
+                missing,
                 format!(
                     "rule `{}` requires `{missing}` from its inputs, the theory, or the comparison",
                     rule.name
                 ),
                 Some(plan),
                 &rule.inputs.iter().map(Path::dotted).collect::<Vec<_>>(),
-            ));
-        }
+            )
+        };
+        let rule_refusal = planned
+            .as_ref()
+            .and_then(|plan| plan.as_ref().ok())
+            .and_then(|plan| {
+                let (rule, missing) = premises.missing_rule(plan)?;
+                Some(rule_detail(plan, rule, &missing))
+            });
 
-        let ontology = |path: &&Path| {
-            p.assumptions
-                .get(&path.dotted())
-                .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology)
-        };
-        let judged = |judges: &'a [crate::syntax::span::Spanned<Judge>]| -> Vec<&'a Path> {
-            judges
-                .iter()
-                .flat_map(|j| match &j.node {
-                    Judge::Assuming(paths) => paths.as_slice(),
-                    _ => &[],
-                })
-                .filter(ontology)
-                .collect()
-        };
+        if p.audit_scope.is_none()
+            && let Some(refusal) = rule_refusal
+        {
+            return Err(refusal);
+        }
         let roots: Vec<&str> = observed.iter().map(|o| o.name.as_str()).collect();
         let mut direct_refusal = None;
         let mut direct_missing = BTreeMap::<String, BTreeSet<String>>::new();
+        let mut missing_bridge = false;
+        let mut unusable_ambiguous_bridge = None;
         for root in observed {
             let roles: Vec<_> =
                 crate::evaluate::roles::observable_roles(Some(&self.prog.axes_roles), root)
@@ -821,159 +875,166 @@ impl<'a> Kernel<'a> {
                     .flatten()
                     .flatten()
                     .collect();
+            let model = model_ref(p, self.cmp);
             let single;
             let local_plan = match planned {
-                Some(Ok(plan)) => Some(plan),
-                Some(Err(_)) => {
-                    let mut compare = self.cmp.clone();
-                    compare.observed = vec![Path::named(&root.name, root.span)];
-                    single = compare_plan(p, Some(self.prog), &compare)
-                        .and_then(Result::ok)
-                        .map(|plan| plan.for_obligation(&self.cmp.name));
-                    single.as_ref()
+                Some(Ok(plan)) if rule_refusal.is_none() => Some(Ok(plan)),
+                Some(_) => {
+                    single = model.map(|model| {
+                        Plan::for_model(self.prog, model, &roles)
+                            .map(|plan| plan.for_obligation(&self.cmp.name))
+                    });
+                    single.as_ref().map(|plan| plan.as_ref())
                 }
                 None => None,
             };
-            let mut local = compare_granted.clone();
-            if let Some(plan) = local_plan {
-                if plan.uses_candidate_bridge(&roles) {
-                    local.extend(candidate_allowed.iter().cloned());
-                } else {
-                    local.extend(theory_granted.iter().cloned());
-                }
-                local.extend(plan.grants_for_roles(&roles));
+            let selected_plan = local_plan.and_then(Result::ok);
+            let missing_rule = selected_plan.and_then(|plan| {
+                premises
+                    .missing_rule(plan)
+                    .map(|(rule, needed)| (plan, rule, needed))
+            });
+            // A rule outside its declared domain grants nothing, so routing cannot rest on it.
+            let mut out_of_domain =
+                selected_plan
+                    .filter(|_| missing_rule.is_none())
+                    .and_then(|plan| {
+                        let halt = super::rule_domains(self.prog, self.cmp, plan, &roles).err()?;
+                        Some((premises.available(Some((plan, &roles))), halt))
+                    });
+            let usable_plan =
+                selected_plan.filter(|_| missing_rule.is_none() && out_of_domain.is_none());
+            // Outside an audit, name the guard when only the out-of-domain rule would supply `req`.
+            let mut domain_refusal = |req: &str| {
+                out_of_domain
+                    .take_if(|(granted, _)| p.audit_scope.is_none() && granted.contains(req))
+                    .map(|(_, halt)| halt)
+            };
+            let missing_bridge_grants = if p.audit_scope.is_none()
+                && matches!(local_plan, Some(Err(PlanError::Missing(_))))
+                && let Some(model) = model
+            {
+                missing_role_grants(p, model, &roles)
             } else {
-                local.extend(theory_granted.iter().cloned());
-                self.add_plan_grants(planned, &mut local, true);
-            }
-            for target in lineage(p, Some(self.prog), &[&root.name]) {
-                let (what, carried): (String, Vec<&Path>) = match &target {
-                    Target::Node(Node::Observable(name)) => {
-                        let obs = &p.observables[name];
-                        for stage in &obs.stages {
-                            let Stage::Conditioned { on, requires, .. } = &stage.node else {
-                                continue;
-                            };
-                            if let Some(req) =
-                                requires.iter().find(|r| !local.contains(&r.dotted()))
-                            {
-                                let req = req.dotted();
-                                let refusal = missing_detail(
-                                    &req,
+                BTreeSet::new()
+            };
+            let lineage = lineage(self.prog, &[&root.name]);
+            let local = if let Some(model) = model
+                && local_plan.is_some()
+                && usable_plan.is_none()
+            {
+                let required = lineage
+                    .iter()
+                    .flat_map(|target| match target {
+                        Target::Node(Node::Observable(name)) => {
+                            p.observables[name].stages.as_slice()
+                        }
+                        _ => &[],
+                    })
+                    .flat_map(|stage| match &stage.node {
+                        Stage::Conditioned { requires, .. } => requires.as_slice(),
+                        _ => &[],
+                    })
+                    .chain(
+                        lineage
+                            .iter()
+                            .flat_map(|target| carried_ontology(p, &roots, target).1),
+                    )
+                    .map(Path::dotted)
+                    .collect();
+                let ambiguous = matches!(local_plan, Some(Err(PlanError::Ambiguous { .. })));
+                let alternatives = ambiguous
+                    .then(|| {
+                        incomplete_plan_premises(
+                            self.prog, model, self.cmp, &roles, &premises, &required,
+                        )
+                    })
+                    .flatten();
+                let local = alternatives.unwrap_or_else(|| {
+                    if ambiguous {
+                        unusable_ambiguous_bridge.get_or_insert(root.name.as_str());
+                    }
+                    incomplete_plan_premises(self.prog, model, self.cmp, &[], &premises, &required)
+                        .unwrap_or_else(|| premises.available(None))
+                });
+                // Separate producers can establish conditioning without supplying a bridge
+                // to this observation. Keep the rule refusal when its own chain carries the
+                // observation's premises, as the missing guard is then the remaining gap.
+                if let Some(Ok(plan)) = local_plan
+                    && required.is_subset(&local)
+                    && !required.is_subset(&premises.available(Some((plan, &roles))))
+                {
+                    missing_bridge = true;
+                }
+                local
+            } else {
+                premises.available(usable_plan.map(|plan| (plan, roles.as_slice())))
+            };
+            for target in lineage {
+                if let Target::Node(Node::Observable(name)) = &target {
+                    let obs = &p.observables[name];
+                    for stage in &obs.stages {
+                        let Stage::Conditioned { on, requires, .. } = &stage.node else {
+                            continue;
+                        };
+                        let missing: Vec<_> = requires
+                            .iter()
+                            .map(Path::dotted)
+                            .filter(|req| !local.contains(req))
+                            .collect();
+                        if let Some(req) = missing.iter().find(|req| {
+                            obs.name != root.name || !missing_bridge_grants.contains(*req)
+                        }) {
+                            let guard = missing_rule.as_ref().filter(|(plan, _, needed)| {
+                                // When this chain would supply the observation's premises,
+                                // its missing guard explains their absence. Keep the actual
+                                // observation requirements below for audit routing.
+                                req == needed
+                                    || (obs.name == root.name && {
+                                        let available = premises.available(Some((plan, &roles)));
+                                        missing.iter().all(|req| available.contains(req))
+                                    })
+                            });
+                            let refusal = if let Some((plan, rule, needed)) = guard {
+                                rule_detail(plan, rule, needed)
+                            } else {
+                                missing_detail(
+                                    req,
                                     format!(
                                         "`{}` is conditioned on `{}` requiring `{req}`, which the model does not grant",
                                         obs.name, on.text
                                     ),
-                                    local_plan,
+                                    usable_plan,
                                     &roles,
-                                );
-                                if p.audit_scope.is_none() || obs.name != root.name {
-                                    return Err(refusal);
-                                }
-                                direct_refusal.get_or_insert(refusal);
-                                direct_missing.entry(obs.name.clone()).or_default().extend(
-                                    requires
-                                        .iter()
-                                        .map(Path::dotted)
-                                        .filter(|r| !local.contains(r)),
-                                );
-                            }
-                        }
-                        if roots.contains(&name.as_str()) {
-                            continue;
-                        }
-                        let carried = obs
-                            .stages
-                            .iter()
-                            .flat_map(|stage| match &stage.node {
-                                Stage::Assuming(paths)
-                                | Stage::NoNoise(paths)
-                                | Stage::Noise {
-                                    assuming: paths, ..
-                                } => paths.iter().collect::<Vec<_>>(),
-                                Stage::Shared { nuisance, .. } => p
-                                    .nuisances
-                                    .get(&nuisance.dotted())
-                                    .map(|n| n.assuming.as_slice())
-                                    .or_else(|| {
-                                        p.bounded
-                                            .get(&nuisance.dotted())
-                                            .map(|b| b.assuming.as_slice())
-                                    })
-                                    .unwrap_or_default()
-                                    .iter()
-                                    .collect(),
-                                _ => Vec::new(),
-                            })
-                            .filter(ontology)
-                            .collect();
-                        (format!("observable `{name}`"), carried)
-                    }
-                    Target::Premise(by, grant) => (
-                        format!("`{by}`"),
-                        std::iter::once(*grant).filter(ontology).collect(),
-                    ),
-                    Target::Theory(t) => (
-                        format!("theory `{}`", t.name),
-                        t.grants.iter().filter(ontology).collect(),
-                    ),
-                    Target::Bridge(b) => (
-                        format!("prediction `{}`", b.name),
-                        b.grants
-                            .iter()
-                            .filter(|g| {
-                                crate::evaluate::graph::prediction_grant_available(
-                                    p,
-                                    bridge_theory(p, b),
-                                    b,
-                                    g,
                                 )
-                            })
-                            .filter(ontology)
-                            .collect(),
-                    ),
-                    Target::Reduction(r) => (
-                        format!("rule `{}`", r.name),
-                        r.requires
-                            .iter()
-                            .chain(&r.grants)
-                            .filter(ontology)
-                            .collect(),
-                    ),
-                    Target::Node(Node::Fit(o)) => {
-                        (format!("fit `{o}`"), judged(&p.fits[o].decl.judges))
+                            };
+                            if let Some(halt) = domain_refusal(req) {
+                                return Err(halt);
+                            }
+                            if p.audit_scope.is_none() || obs.name != root.name {
+                                return Err(refusal);
+                            }
+                            direct_refusal.get_or_insert(refusal);
+                            direct_missing
+                                .entry(obs.name.clone())
+                                .or_default()
+                                .extend(missing);
+                        }
                     }
-                    Target::Node(Node::Obligation(o)) => {
-                        let judges = match (p.claims.get(o), p.compares.get(o)) {
-                            (Some(claim), _) => judged(&claim.judges),
-                            (None, Some(cmp)) => judged(&cmp.judges),
-                            (None, None) => Vec::new(),
-                        };
-                        (format!("obligation `{o}`"), judges)
-                    }
-                    Target::Shared(name) => {
-                        let assuming = p
-                            .nuisances
-                            .get(*name)
-                            .map(|n| n.assuming.as_slice())
-                            .or_else(|| p.bounded.get(*name).map(|b| b.assuming.as_slice()))
-                            .unwrap_or_default();
-                        (
-                            format!("systematic `{name}`"),
-                            assuming.iter().filter(ontology).collect(),
-                        )
-                    }
-                    _ => continue,
-                };
+                }
+                let (what, carried) = carried_ontology(p, &roots, &target);
                 if let Some(req) = carried.iter().find(|r| !local.contains(&r.dotted())) {
                     let req = req.dotted();
+                    if let Some(halt) = domain_refusal(&req) {
+                        return Err(halt);
+                    }
                     return Err(missing_detail(
                         &req,
                         format!(
                             "the lineage of `{}` carries the physical ontology `{req}` through {what}, which the model does not grant",
                             root.name
                         ),
-                        local_plan,
+                        usable_plan,
                         &roles,
                     ));
                 }
@@ -988,7 +1049,19 @@ impl<'a> Kernel<'a> {
             }
             return Err(refusal);
         }
-        Ok(())
+        if let Some(name) = unusable_ambiguous_bridge {
+            return Err(Halt::Blocked(
+                RefusalReason::MissingBridge,
+                None,
+                format!("no usable prediction or rule chain for `{name}`"),
+            ));
+        }
+        match rule_refusal {
+            Some(Halt::Blocked(_, _, detail)) if missing_bridge => {
+                Err(Halt::Blocked(RefusalReason::MissingBridge, None, detail))
+            }
+            refusal => refusal.map_or(Ok(()), Err),
+        }
     }
 
     pub(super) fn resolve_model(
@@ -1021,7 +1094,7 @@ impl<'a> Kernel<'a> {
                         Ok(Model::Plan(plan))
                     }
                     Some(Err(PlanError::Missing(detail))) => missing(detail.clone()),
-                    Some(Err(PlanError::Ambiguous(detail))) => Err(Halt::Blocked(
+                    Some(Err(PlanError::Ambiguous { detail, .. })) => Err(Halt::Blocked(
                         RefusalReason::AmbiguousBridge,
                         None,
                         detail.clone(),
@@ -1060,7 +1133,13 @@ impl<'a> Kernel<'a> {
         Ctx::new(self.prog).with_rows(rows)
     }
 
-    pub(super) fn context(&self, model: &Model<'a>) -> Run<Ctx<'a>> {
+    pub(super) fn context(&self, plan: Option<&Plan<'_>>) -> Run<Ctx<'a>> {
+        self.context_over(plan, false)
+    }
+
+    /// With `boxes`, every parameter the comparison searches is bound to its full box, as rule
+    /// guards must hold across the whole domain the scoring explores.
+    pub(super) fn context_over(&self, plan: Option<&Plan<'_>>, boxes: bool) -> Run<Ctx<'a>> {
         let mut cx = self.comparison_context();
         let one = UnitScale::one();
         let mut globals = BTreeMap::new();
@@ -1087,7 +1166,8 @@ impl<'a> Kernel<'a> {
                         let v = match &b.value {
                             BindingValue::Exact(e) => eval(e)?,
                             BindingValue::Interval { lo, hi }
-                                if scoped_contour
+                                if boxes
+                                    || scoped_contour
                                     || (self.p.backend_point
                                         && self.p.is_scope_block(&self.cmp.name)) =>
                             {
@@ -1104,7 +1184,9 @@ impl<'a> Kernel<'a> {
                     }
                 }
             }
-            if scoped_contour && let Model::Plan(plan) = model {
+            if (boxes || scoped_contour)
+                && let Some(plan) = plan
+            {
                 for (name, lo, hi) in crate::evaluate::ledger::default_boxes(self.p, self.cmp, plan)
                 {
                     globals.insert(
@@ -1112,19 +1194,19 @@ impl<'a> Kernel<'a> {
                         enclose(ev.real(lo, &Env::new())?, ev.real(hi, &Env::new())?)?,
                     );
                 }
-                if let Some(name) = plan
+            }
+            if scoped_contour
+                && let Some(plan) = plan
+                && let Some(name) = plan
                     .parameters_read()
                     .into_iter()
                     .find(|name| !globals.contains_key(*name))
-                {
-                    return Err(Halt::Blocked(
-                        RefusalReason::IncompatibleConditioning,
-                        Some(name.to_owned()),
-                        format!(
-                            "published contour requires declared bounds for parameter `{name}`"
-                        ),
-                    ));
-                }
+            {
+                return Err(Halt::Blocked(
+                    RefusalReason::IncompatibleConditioning,
+                    Some(name.to_owned()),
+                    format!("published contour requires declared bounds for parameter `{name}`"),
+                ));
             }
         }
         cx.memo.get_mut().clear();

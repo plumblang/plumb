@@ -117,13 +117,55 @@ compare boosted_must_grant_for_itself: signal_fit ~ boosted
 
 Declare `assume regime.standard` inside `boosted` to run the comparison with the inherited prediction and the new `gain`.
 
+### Reusing a prediction with a different instrument offset
+
+This toy distance-modulus check uses a shared calibration bundle and a reusable offset prediction. The alternate theory still predicts the observed modulus after withdrawing the original reduction's compression premise. The compressed observation requires that premise to be usable.
+
+<!-- plumb:check -->
+```plumb
+assumption calibration.zero_point: CalibrationAndInstrument
+assumption regime.compressed: RegimeApproximation
+assumptions compressed_fit = calibration.zero_point, regime.compressed
+
+role survey.modulus: mag
+inference compressed_modulus: survey.modulus = 40 +- 1 mag {
+  conditioned on compression requires compressed_fit
+}
+
+mixin instrument_offset {
+  offset in [-1, 1] mag
+  predict survey.modulus = base_modulus + offset
+    assuming calibration.zero_point
+}
+
+theory calibrated {
+  def base_modulus = 40 mag
+  assume regime.compressed
+  include instrument_offset
+}
+
+theory alternate extends calibrated without regime.compressed {}
+
+compare with_compression: compressed_modulus ~ calibrated
+  at offset = 0 mag
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare without_compression: compressed_modulus ~ alternate
+  at offset = 0 mag
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from regime.compressed
+  by gaussian_ldlt
+```
+
 ## Avoid circular dependencies and repeated data
 
 ### Keep dependencies acyclic
 
-Imports, definitions, theories, rules, lineage, check prerequisites,
-`supersedes_for` routes and `share witness with` links must have a starting
-point. A loop within or across files produces `P0330`.
+Imports, definitions, theories, mixins, assumption bundles, rules, lineage,
+check prerequisites, `supersedes_for` routes and `share witness with` links
+must have a starting point. A loop within or across files produces `P0330`.
 
 ### Test against independent data
 

@@ -14,9 +14,7 @@ use crate::evaluate::num::{
     q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, quadrature,
     unit_scale, unit_symbol_scale,
 };
-use crate::evaluate::roles::{
-    ModelRef, Owner, Plan, PlanError, bridges_of, compare_plan, model_ref,
-};
+use crate::evaluate::roles::{ModelRef, Owner, Plan, PlanError, compare_plan, model_ref};
 use crate::syntax::ast::{
     Arg, Arm, BinOp, CmpOp, Def, Expr, ExprKind, Judge, Layer, Param, Path, Prop, SelectMode,
     Stage, Type, TypeArg, UnOp, visit_names,
@@ -45,9 +43,11 @@ mod rule_validity;
 mod systematics;
 mod validated;
 use eval::*;
-pub(crate) use eval::{ConstVal, eval_const_expr};
+pub(crate) use eval::{ConstVal, LiteralSite, eval_const_expr, literal_site};
 use forward::*;
-pub(crate) use forward::{box_narrowed, row_coordinate_name};
+pub(crate) use forward::{
+    box_narrowed, carried_ontology, conditioning_premises, row_coordinate_name,
+};
 use kernels::*;
 
 const MAX_BOX_DIMENSIONS: usize = 10;
@@ -972,6 +972,44 @@ struct Kernel<'a> {
     evaluated_model: Option<&'a ResolvedObservable>,
 }
 
+pub(crate) fn rule_domains_hold(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+    plan: &Plan<'_>,
+    roles: &[String],
+) -> bool {
+    rule_domains(program, compare, plan, roles).is_ok()
+}
+
+fn rule_domains(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+    plan: &Plan<'_>,
+    roles: &[String],
+) -> Run<()> {
+    if !rule_validity::needed(plan) {
+        return Ok(());
+    }
+    let kernel = Kernel {
+        factors: &Factors::new(),
+        memo: &CertificateSession::default(),
+        prog: program,
+        p: &program.resolved,
+        cmp: compare,
+        evidence: ComparisonEvidence {
+            blocks: &[],
+            findings: None,
+            proved_premises: &[],
+        },
+        measures: BTreeMap::new(),
+        assumption_hitting_sets: None,
+        bridge_id: None,
+        evaluated_model: None,
+    };
+    let ctx = kernel.context_over(Some(plan), true)?;
+    rule_validity::check_roles(&ctx, compare, plan, roles)
+}
+
 impl<'a> Kernel<'a> {
     fn forward_observations(
         &mut self,
@@ -1025,7 +1063,10 @@ impl<'a> Kernel<'a> {
         }
         check_conditioning(self, &observed, planned)?;
         let model = self.resolve_model(&observed, planned)?;
-        let mut ctx = self.context(&model)?;
+        let mut ctx = self.context(match &model {
+            Model::Plan(plan) => Some(plan),
+            _ => None,
+        })?;
         self.gate_axes(&observed, &model)?;
         self.gate_covariate_masks(&observed, Some(&model))?;
         ctx.model_coordinates = self.model_coordinates(&ctx, &observed, &model)?;

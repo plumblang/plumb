@@ -195,10 +195,20 @@ pub enum ItemKind {
         ty: Type,
         doc: Option<StrLit>,
     },
+    AssumptionBundle {
+        name: Path,
+        assumptions: Vec<Path>,
+    },
+    Mixin {
+        name: Ident,
+        members: Vec<Spanned<Member>>,
+        predictions: Vec<Item>,
+    },
     Theory {
         name: Ident,
         extends: Option<Path>,
         variant: bool,
+        without: Vec<Path>,
         members: Vec<Spanned<Member>>,
     },
     Def(Def),
@@ -351,6 +361,7 @@ pub enum Member {
     Param(Param),
     Assume(Vec<Path>),
     Relax(Vec<Path>),
+    Include(Path),
     Def(Def),
 }
 

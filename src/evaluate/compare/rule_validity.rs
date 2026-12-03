@@ -48,6 +48,33 @@ pub(super) fn check(
     Ok(())
 }
 
+pub(super) fn check_roles(
+    ctx: &Ctx<'_>,
+    compare: &ResolvedCompare,
+    plan: &Plan<'_>,
+    roles: &[String],
+) -> Run<()> {
+    let bindings = input_bindings(&ctx.program.resolved, compare, plan);
+    let scale = UnitScale::one();
+    let ev = Ev {
+        plan: Some(plan),
+        ..Ev::root(ctx, None, &scale)
+    };
+    let mut checked_rules = BTreeSet::new();
+    for role in roles {
+        check_role_domain(
+            plan,
+            &ev,
+            role,
+            &bindings,
+            &mut checked_rules,
+            &|ev, expr| ev.real(expr, &Env::new()),
+            role,
+        )?;
+    }
+    Ok(())
+}
+
 fn input_bindings<'p>(
     program: &ResolvedProgram,
     compare: &'p ResolvedCompare,

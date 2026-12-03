@@ -635,7 +635,7 @@ fn a_grant_under_an_import_alias_keeps_premise_identity_but_no_authority() {
     let r = Fixture::new(&lib, &candidate).report(&[]);
     let far = &r.findings["frozen::distant"];
     assert!(
-        matches!(&far.disposition, Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), detail } if req == "reviewed" && detail.contains("candidate grants carry no authority"))
+        matches!(&far.disposition, Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), detail } if req == "reviewed" && detail.contains("the scope's `allow` policy does not list"))
     );
     assert_eq!(
         far.assumptions.assumptions["reviewed"]
@@ -698,8 +698,8 @@ theory proposal {
                 assert_eq!(missing, "reviewed");
                 assert!(detail.starts_with(origin), "{detail}");
                 assert_eq!(
-                    detail.split_once("; candidate ").map(|(_, hint)| hint),
-                    selected.then_some("`proposal.probe.input` asserts it, but candidate grants carry no authority under audit"),
+                    detail.split_once(". Candidate ").map(|(_, hint)| hint),
+                    selected.then_some("`proposal.probe.input` asserts it, but the scope's `allow` policy does not list `reviewed`"),
                     "{detail}"
                 );
             }
@@ -724,7 +724,7 @@ fn candidate_helper_grants_are_disclosed_only_under_audit() {
     .unwrap();
     let report = fixture.report(&[]);
     assert!(
-        matches!(&report.findings["frozen::distant"].disposition, Disposition::Blocked {reason: RefusalReason::IncompatibleConditioning, detail, ..} if detail.contains("candidate `helper_model.particle.delta` asserts it"))
+        matches!(&report.findings["frozen::distant"].disposition, Disposition::Blocked {reason: RefusalReason::IncompatibleConditioning, detail, ..} if detail.contains("Candidate `helper_model.particle.delta` asserts it"))
     );
     fs::write(&fixture.target, "import helper\nimport std.referee\ntheory proposal extends helper_model {}\ncompare plain: far ~ proposal\n at x = 0\n accept chi2 <= 1\n by gaussian_ldlt").unwrap();
     let plain =
@@ -1532,7 +1532,7 @@ prediction external_input: probe.input {
         };
         assert_eq!(id, "reviewed");
         assert_eq!(
-            detail.contains("candidate grants carry no authority"),
+            detail.contains("the scope's `allow` policy does not list"),
             source == "candidate proposal",
             "{detail}"
         );

@@ -36,6 +36,12 @@ Use `variant V of T { ... }` with `free x in [lo, hi] Unit`, `swap def`,
 Certified conflict cores report minimal assumption hitting sets. Relaxing a
 set still requires a new consistency check.
 
+Name reusable premises with `assumptions bundle = premise, other_bundle`.
+Use `include reusable` to bring a `mixin`'s members and predictions into a
+theory. Use `extends Parent without bundle` to withdraw inherited premises.
+Candidate grants still require scope permission. Included parameters and
+numeric literals count toward audit complexity.
+
 The quickstart starts with a labeled CSV table and an `Axes` file. JSON
 `Table` and `Matrix` accept finite numbers and quoted exact values such as
 `"1/3"`. Omit `axis_manifest_sha256` to bind to declared axes automatically.

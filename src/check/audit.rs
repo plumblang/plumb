@@ -14,8 +14,8 @@ use crate::evaluate::num::{q_canonical, q_from_str};
 use crate::evaluate::roles::{ModelRef, model_ref};
 use crate::stdlib::is_std_module;
 use crate::syntax::ast::{
-    Binding, BindingValue, CmpOp, Expr, ExprKind, Ident, Import, ItemKind, Judge, Member, Method,
-    Module, Path, ReplacementBudget, ScopeEntry, Stage, is_alpha_cut, visit_names,
+    Binding, BindingValue, CmpOp, Expr, ExprKind, Ident, Import, ItemKind, Judge, Method, Module,
+    Path, ReplacementBudget, ScopeEntry, Stage, is_alpha_cut, visit_names,
 };
 use crate::syntax::diag::{Code, Diagnostic};
 use crate::syntax::ir::{
@@ -187,6 +187,71 @@ fn routes<'a>(p: &'a ResolvedProgram, scope: &str) -> Routes<'a> {
         }
     }
     routes
+}
+
+pub(super) fn routing_premises(
+    program: &ElaboratedProgram,
+    scope: &str,
+    roots: &[&str],
+) -> Vec<BTreeSet<String>> {
+    use crate::evaluate::graph::{Node, Target, lineage};
+
+    let p = &program.resolved;
+    let routes = routes(p, scope);
+    let assumptions: BTreeMap<_, _> = p
+        .assumptions
+        .keys()
+        .map(|name| (symbol_id(p, name), name))
+        .collect();
+    // A supersedable root may be replaced jointly with its dependents, which then carry its
+    // ontology just as the routed check does; only a root that stays observed is direct.
+    let fixed: Vec<_> = roots
+        .iter()
+        .copied()
+        .filter(|root| !routes.contains_key(&symbol_id(p, root)))
+        .collect();
+    let mut pending = roots.to_vec();
+    let mut seen = BTreeSet::new();
+    let mut groups = Vec::new();
+    while let Some(root) = pending.pop() {
+        if !seen.insert(root) {
+            continue;
+        }
+        let mut premises = BTreeSet::new();
+        let mut direct = fixed.clone();
+        direct.push(root);
+        for target in lineage(program, &[root]) {
+            let (_, carried) = crate::evaluate::compare::carried_ontology(p, &direct, &target);
+            premises.extend(carried.into_iter().map(|path| path.dotted()));
+            let Target::Node(Node::Observable(name)) = target else {
+                continue;
+            };
+            let id = symbol_id(p, &name);
+            for stage in &p.observables[&name].stages {
+                if let Stage::Conditioned { requires, .. } = &stage.node {
+                    premises.extend(requires.iter().map(|path| path.dotted()));
+                }
+            }
+            for (replacement, unless) in routes.get(&id).into_iter().flat_map(|c| c.values()) {
+                pending.push(replacement);
+                premises.extend(
+                    unless
+                        .iter()
+                        .filter_map(|id| assumptions.get(id))
+                        .cloned()
+                        .cloned(),
+                );
+            }
+        }
+        if !premises.is_empty() {
+            groups.push(premises);
+        }
+    }
+    groups
+}
+
+pub(super) fn supersedable_observations(p: &ResolvedProgram, scope: &str) -> BTreeSet<SymbolId> {
+    routes(p, scope).into_keys().collect()
 }
 
 fn route_dependencies(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> BTreeSet<String> {
@@ -812,7 +877,6 @@ impl Audit<'_> {
         entries: &mut [Module],
         library: &BTreeMap<String, Module>,
         candidate_files: &mut BTreeSet<FileId>,
-        candidate_grants: &mut BTreeMap<Span, String>,
         witness: &mut BTreeMap<String, Expr>,
         fixed: &mut BTreeMap<String, Expr>,
     ) -> Vec<Diagnostic> {
@@ -889,25 +953,11 @@ impl Audit<'_> {
                         ),
                     ));
                 }
-                let mut record = |paths: &[Path]| {
-                    candidate_grants.extend(paths.iter().map(|p| (p.span, name.clone())));
-                };
-                match &item.kind {
-                    ItemKind::Predict {
-                        grants: Some(g), ..
-                    } => record(&g.node),
-                    ItemKind::Theory { members, .. } => {
-                        for member in members {
-                            if let Member::Assume(paths) = &member.node {
-                                record(paths);
-                            }
-                        }
-                    }
-                    _ => {}
-                }
                 if !matches!(
                     item.kind,
                     ItemKind::Assumption { .. }
+                        | ItemKind::AssumptionBundle { .. }
+                        | ItemKind::Mixin { .. }
                         | ItemKind::Theory { .. }
                         | ItemKind::Def(_)
                         | ItemKind::Predict { .. }
@@ -2422,7 +2472,7 @@ scope referee {
             let report = run(&canonical, &who);
             assert!(matches!(&report.findings["referee::solar_fit"].disposition,
                 Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), detail }
-                if req == "regime.unscreened" && detail.contains("candidate grants carry no authority")));
+                if req == "regime.unscreened" && detail.contains("the scope's `allow` policy does not list")));
         }
     }
 }

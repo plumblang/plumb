@@ -12,11 +12,16 @@ use crate::evaluate::compare::{ComparisonMemo, evaluate_compare_with_memo};
 use crate::evaluate::graph::{check_cycles, derived_upstreams};
 use crate::evaluate::lean::{LeanEvidence, evaluate_lean_claim};
 use crate::evaluate::linalg::CertificateSession;
+use crate::evaluate::roles::{
+    compare_carries_ontology, effective_theory_grants, standalone_bridge_grants,
+};
 use crate::stdlib::std_modules;
 use crate::syntax::ast::{ItemKind, Member, Module};
-use crate::syntax::diag::{Diagnostic, Severity};
-use crate::syntax::elab::{DefDimensions, elaborate_with_dims, recheck_parity_compares};
-use crate::syntax::ir::{ElaboratedProgram, expectation_matches};
+use crate::syntax::diag::{Code, Diagnostic, Severity};
+use crate::syntax::elab::{
+    DefDimensions, check_epistemics, recheck_parity_compares, sort_diagnostics,
+};
+use crate::syntax::ir::{ElaboratedProgram, ResolvedProgram, expectation_matches, symbol_id};
 use crate::syntax::parser::{Parse, parse};
 use crate::syntax::resolve::{WitnessScope, resolve_program};
 use crate::syntax::span::FileId;
@@ -576,7 +581,6 @@ impl ParsedProgram {
         let include_entry_claims = audit.is_none() && inline.is_some();
         let audit = audit.or(inline.as_ref());
         let mut candidate_files = BTreeSet::new();
-        let mut candidate_grants = BTreeMap::new();
         let mut witness = BTreeMap::new();
         let mut fixed = BTreeMap::new();
         if let Some(audit) = audit {
@@ -584,7 +588,6 @@ impl ParsedProgram {
                 &mut entry_modules,
                 library_modules,
                 &mut candidate_files,
-                &mut candidate_grants,
                 &mut witness,
                 &mut fixed,
             ));
@@ -604,6 +607,7 @@ impl ParsedProgram {
             |module, artifact| {
                 crate::syntax::elab::artifact_dependency_names(store, all_sources, module, artifact)
             },
+            &candidate_files,
         );
         for (name, expr) in external {
             if witness_keys.contains(&name) {
@@ -617,8 +621,6 @@ impl ParsedProgram {
             return Err(diagnostics);
         }
         if let Some(audit) = audit {
-            resolved.candidate_files = candidate_files;
-            resolved.candidate_grants = candidate_grants;
             let claims = if include_entry_claims {
                 resolved.entry_obligations.clone()
             } else {
@@ -679,6 +681,68 @@ impl ParsedProgram {
             diagnostics,
             inline_audit: directive.clone(),
         })
+    }
+}
+
+/// Elaborate and check the premises that depend on the resulting role plans.
+pub fn elaborate(
+    resolved: ResolvedProgram,
+    sources: &[SourceFile],
+    store: &dyn ArtifactStore,
+) -> (ElaboratedProgram, Vec<Diagnostic>) {
+    elaborate_with_dims(resolved, sources, store, &mut DefDimensions::new())
+}
+
+fn elaborate_with_dims(
+    resolved: ResolvedProgram,
+    sources: &[SourceFile],
+    store: &dyn ArtifactStore,
+    def_dims: &mut DefDimensions,
+) -> (ElaboratedProgram, Vec<Diagnostic>) {
+    let (program, mut diagnostics) =
+        crate::syntax::elab::elaborate_with_dims(resolved, sources, store, def_dims);
+    check_withholding(&program, &mut diagnostics);
+    check_epistemics(
+        &program,
+        standalone_bridge_grants,
+        compare_carries_ontology,
+        &mut diagnostics,
+    );
+    sort_diagnostics(&mut diagnostics);
+    (program, diagnostics)
+}
+
+fn check_withholding(program: &ElaboratedProgram, diags: &mut Vec<Diagnostic>) {
+    let p = &program.resolved;
+    for child in p
+        .theories
+        .values()
+        .filter(|theory| !theory.without.is_empty())
+    {
+        let Some(parent) = child
+            .extends
+            .as_ref()
+            .and_then(|(key, _)| p.theories.get(key))
+        else {
+            continue;
+        };
+        let available = effective_theory_grants(program, parent);
+        for path in &child.without {
+            let assumption = path.dotted();
+            if p.assumptions.contains_key(&assumption)
+                && !available.contains(&symbol_id(p, &assumption))
+            {
+                diags.push(Diagnostic::syntax_error(
+                    Code::UnresolvedName,
+                    path.span,
+                    format!(
+                        "cannot withhold `{assumption}`: theory `{}` does not grant it",
+                        parent.name
+                    ),
+                    "withhold a premise from one of the parent's effective grants",
+                ));
+            }
+        }
     }
 }
 
@@ -782,6 +846,7 @@ pub(crate) fn check_with_memo(
             &routed,
             &memo,
             &factors,
+            evidence,
             !joint_excluded.is_empty(),
         )
     });
@@ -919,24 +984,56 @@ pub(crate) fn evaluate_with_discharged_premises(
     memo: &ComparisonMemo,
     factors: &crate::evaluate::compare::Factors,
 ) -> Finding {
-    let p = &elaborated.resolved;
-    let proved: Vec<_> =
-        if p.audit_scope.is_some() && p.assumptions.values().any(|a| a.discharge.is_some()) {
-            crate::evaluate::ledger::collect_compare_ledger(elaborated, compare)
-                .assumptions
-                .keys()
-                .filter_map(|id| {
-                    let premise = referee_math_premise(p, id)?;
-                    let supplier = premise.discharge.as_ref()?.claim.dotted();
-                    upstream_state(&findings.get(&supplier)?.disposition)
-                        .is_none()
-                        .then(|| id.clone())
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+    let proved = discharged_premises(elaborated, compare, findings);
     evaluate_compare_with_memo(elaborated, compare, memo, factors, Some(findings), &proved)
+}
+
+/// Adds the library mathematical premises whose discharging claims passed as conditioning premises.
+pub(crate) fn with_discharged_premises<'a>(
+    elaborated: &ElaboratedProgram,
+    compare: &'a crate::syntax::ir::ResolvedCompare,
+    findings: &BTreeMap<String, Finding>,
+) -> std::borrow::Cow<'a, crate::syntax::ir::ResolvedCompare> {
+    let proved = discharged_premises(elaborated, compare, findings);
+    if proved.is_empty() {
+        return std::borrow::Cow::Borrowed(compare);
+    }
+    let p = &elaborated.resolved;
+    let mut compare = compare.clone();
+    compare.judges.push(crate::syntax::span::Spanned {
+        node: crate::syntax::ast::Judge::Assuming(
+            proved
+                .iter()
+                .map(|id| crate::syntax::ast::Path::named(id, p.assumptions[id].name_span))
+                .collect(),
+        ),
+        span: compare.span,
+    });
+    std::borrow::Cow::Owned(compare)
+}
+
+/// Library mathematical premises of a comparison whose discharging claims passed.
+fn discharged_premises(
+    elaborated: &ElaboratedProgram,
+    compare: &crate::syntax::ir::ResolvedCompare,
+    findings: &BTreeMap<String, Finding>,
+) -> Vec<String> {
+    let p = &elaborated.resolved;
+    if p.audit_scope.is_some() && p.assumptions.values().any(|a| a.discharge.is_some()) {
+        crate::evaluate::ledger::collect_compare_ledger(elaborated, compare)
+            .assumptions
+            .keys()
+            .filter_map(|id| {
+                let premise = referee_math_premise(p, id)?;
+                let supplier = premise.discharge.as_ref()?.claim.dotted();
+                upstream_state(&findings.get(&supplier)?.disposition)
+                    .is_none()
+                    .then(|| id.clone())
+            })
+            .collect()
+    } else {
+        Vec::new()
+    }
 }
 
 fn upstream_evidence<'a>(

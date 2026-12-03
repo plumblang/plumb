@@ -127,7 +127,19 @@ pub(crate) fn sexpr(tag: &str, fields: impl IntoIterator<Item = String>) -> Stri
     out
 }
 
-fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
+fn dump_member(member: &Member, variant: bool) -> String {
+    match member {
+        Member::Param(param) if variant => sexpr("free", [dump_param(param)]),
+        Member::Param(param) => dump_param(param),
+        Member::Assume(paths) => dump_paths("grants", paths),
+        Member::Relax(paths) => dump_paths("relax", paths),
+        Member::Include(path) => sexpr("include", [path.dotted()]),
+        Member::Def(def) if variant => sexpr("swap", [dump_def(def)]),
+        Member::Def(def) => dump_def(def),
+    }
+}
+
+pub(crate) fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
     match item {
         ItemKind::Assumption {
             name,
@@ -234,10 +246,29 @@ fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
                 .into_iter()
                 .chain(doc.iter().map(|s| quoted(&s.value))),
         ),
+        ItemKind::AssumptionBundle { name, assumptions } => sexpr(
+            "assumptions",
+            [name.dotted(), dump_paths("members", assumptions)],
+        ),
+        ItemKind::Mixin {
+            name,
+            members,
+            predictions,
+        } => sexpr(
+            "mixin",
+            std::iter::once(name.text.clone())
+                .chain(
+                    members
+                        .iter()
+                        .map(|member| dump_member(&member.node, false)),
+                )
+                .chain(predictions.iter().map(|item| dump_item(&item.kind, false))),
+        ),
         ItemKind::Theory {
             name,
             extends,
             variant,
+            without,
             members,
         } => sexpr(
             if *variant { "variant" } else { "theory" },
@@ -245,14 +276,12 @@ fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
                 .chain(extends.iter().map(|parent| {
                     sexpr(if *variant { "of" } else { "extends" }, [parent.dotted()])
                 }))
-                .chain(members.iter().map(|member| match &member.node {
-                    Member::Param(param) if *variant => sexpr("free", [dump_param(param)]),
-                    Member::Param(param) => dump_param(param),
-                    Member::Assume(paths) => dump_paths("grants", paths),
-                    Member::Relax(paths) => dump_paths("relax", paths),
-                    Member::Def(def) if *variant => sexpr("swap", [dump_def(def)]),
-                    Member::Def(def) => dump_def(def),
-                })),
+                .chain((!without.is_empty()).then(|| dump_paths("without", without)))
+                .chain(
+                    members
+                        .iter()
+                        .map(|member| dump_member(&member.node, *variant)),
+                ),
         ),
         ItemKind::Def(def) => dump_def(def),
         ItemKind::Predict {

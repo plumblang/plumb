@@ -1023,13 +1023,38 @@ pub struct ResolvedTheory {
     pub variant: bool,
     pub relaxations: Vec<Path>,
     pub relaxed: BTreeSet<String>,
+    pub(crate) includes: Vec<Path>,
+    pub(crate) without: Vec<Path>,
     pub params: Vec<Param>,
     pub grants: Vec<Path>,
+    /// Grants declared on this theory, before inclusion and inheritance.
+    pub(crate) declared_grants: Vec<Path>,
     pub defs: BTreeMap<String, Def>,
     /// The theory that declares each effective parameter and def.
     pub origins: BTreeMap<String, String>,
+    pub(crate) member_mixins: BTreeMap<String, MixinMemberOrigin>,
+    // A direct member supersedes this mixin member. Keep its original parameter box, if any.
+    pub(crate) overridden_mixin_members: BTreeMap<String, OverriddenMixinMember>,
     pub span: Span,
     pub name_span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct MixinMemberOrigin {
+    pub mixin: String,
+    pub site: Span,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct OverriddenMixinMember {
+    pub mixin: String,
+    pub parameter: Option<OverriddenMixinParam>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct OverriddenMixinParam {
+    pub key: String,
+    pub param: Param,
 }
 
 /// After resolution every target, and every arm label, is the canonical key of a declared role.
@@ -1038,6 +1063,7 @@ pub struct ResolvedBridge {
     pub name: String,
     pub theory: String,
     pub theory_span: Span,
+    pub(crate) mixin: Option<String>,
     pub targets: Vec<Path>,
     pub grants: Vec<Path>,
     pub arms: Vec<Arm>,
@@ -1224,6 +1250,8 @@ pub struct ResolvedProgram {
     /// Obligation names (claims, compares, open obligations) declared in the entry module(s).
     pub entry_obligations: BTreeSet<String>,
     pub assumptions: BTreeMap<String, ResolvedAssumption>,
+    pub(crate) assumption_bundles: BTreeMap<String, Vec<Path>>,
+    pub(crate) mixins: BTreeMap<String, crate::syntax::ast::Item>,
     pub roles: BTreeMap<String, ResolvedRole>,
     pub catalogues: BTreeMap<String, String>,
     pub releases: BTreeMap<String, ResolvedRelease>,
@@ -1256,6 +1284,32 @@ pub enum AxesRoleError {
 }
 
 impl ResolvedProgram {
+    pub(crate) fn bridge_grant_withheld(
+        &self,
+        theory: &ResolvedTheory,
+        bridge: &ResolvedBridge,
+        grant: &Path,
+    ) -> bool {
+        let owner = symbol_id(self, &bridge.theory);
+        let assumption = symbol_id(self, &grant.dotted());
+        self.theory_chain(theory)
+            .into_iter()
+            .take_while(|level| symbol_id(self, &level.name) != owner)
+            .any(|level| {
+                level
+                    .without
+                    .iter()
+                    .any(|path| symbol_id(self, &path.dotted()) == assumption)
+            })
+    }
+
+    pub(crate) fn candidate_mixin_member(&self, theory: &ResolvedTheory, name: &str) -> bool {
+        theory
+            .member_mixins
+            .get(name)
+            .is_some_and(|origin| self.candidate_files.contains(&origin.site.file))
+    }
+
     pub(crate) fn is_scope_block(&self, name: &str) -> bool {
         let (Some(primary), Some((scope, name))) =
             (self.audit_scope.as_deref(), name.rsplit_once("::"))

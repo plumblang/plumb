@@ -803,7 +803,7 @@ fn resolve_plan<'a>(compare: &ResolvedCompare, planned: &'a Planned<'a>) -> Run<
     match planned {
         Some(Ok(plan)) => Ok(plan),
         Some(Err(PlanError::Missing(detail))) => Err(missing(detail.clone())),
-        Some(Err(PlanError::Ambiguous(detail))) => {
+        Some(Err(PlanError::Ambiguous { detail, .. })) => {
             Err(blocked(RefusalReason::AmbiguousBridge, detail.clone()))
         }
         None => Err(missing(format!(

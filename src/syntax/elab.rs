@@ -8,19 +8,19 @@ use crate::domain::json::parse_json_strict;
 use crate::domain::units::normalize_unit_factors;
 use crate::stdlib::{STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, is_std_module, is_std_source_path};
 use crate::syntax::ast::{
-    Arg, Arm, BinOp, BindingValue, Decimal, Def, Domain, Expr, ExprKind, Goal, Judge, Layer,
-    MATH_BUILTINS, Method, MethodArg, Param, Path, Prop, ScopeEntry, SelectMode, Stage, Type,
-    TypeArg, UnOp, UnitExpr, Verb, free_names, is_alpha_cut, visit_names,
+    Arg, Arm, BinOp, BindingValue, Decimal, Def, Domain, Expr, ExprKind, Goal, ItemKind, Judge,
+    Layer, MATH_BUILTINS, Member, Method, MethodArg, Param, Path, Prop, ScopeEntry, SelectMode,
+    Stage, Type, TypeArg, UnOp, UnitExpr, Verb, free_names, is_alpha_cut, visit_names,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
     ArtifactKind, ArtifactOptions, ArtifactSource, AxesArtifact, AxesRoleError, Dim, DimRatVec,
     ElaboratedProgram, ExpectationSpec, ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact,
-    ObservableShape, ResolvedArtifact, ResolvedCompare, ResolvedObservable, ResolvedProgram,
-    ResolvedTheory, SymbolId, TableArtifact, TypedTable, axis_label_mismatch, symbol_id,
-    type_arg_dim, unit_dim,
+    ObservableShape, ResolvedArtifact, ResolvedBridge, ResolvedCompare, ResolvedObservable,
+    ResolvedProgram, ResolvedTheory, SymbolId, TableArtifact, TypedTable, axis_label_mismatch,
+    symbol_id, type_arg_dim, unit_dim,
 };
-use crate::syntax::parser::{dump_binding, dump_expr, quoted, sexpr, type_text};
+use crate::syntax::parser::{dump_binding, dump_expr, dump_item, quoted, sexpr, type_text};
 use crate::syntax::resolve::resolve_included_nuisance;
 use crate::syntax::span::{SourceFile, Span};
 use sha2::{Digest, Sha256};
@@ -30,13 +30,7 @@ const AXES_SCHEMA: &str = "plumb.axis_manifest/v1";
 const TABLE_SCHEMA: &str = "plumb.table/v1";
 const MATRIX_SCHEMA: &str = "plumb.matrix/v1";
 
-pub fn elaborate(
-    resolved: ResolvedProgram,
-    sources: &[SourceFile],
-    store: &dyn ArtifactStore,
-) -> (ElaboratedProgram, Vec<Diagnostic>) {
-    elaborate_with_dims(resolved, sources, store, &mut DefDimensions::new())
-}
+pub use crate::check::elaborate;
 
 pub(crate) type DefDimensions = BTreeMap<(String, String), Dim>;
 
@@ -149,7 +143,6 @@ pub(crate) fn elaborate_with_dims(
         .filter_map(|(name, obs)| shape_of(&obs.ty).map(|shape| (name.clone(), shape)))
         .collect();
     let axes_roles = check_declared_roles(&resolved, &artifacts, &mut diags);
-    check_epistemics(&resolved, &mut diags);
     let mut typer = Typer::new(
         &resolved,
         &typed_tables,
@@ -167,24 +160,22 @@ pub(crate) fn elaborate_with_dims(
     let canonical_items = canonical_items(&resolved, &artifacts);
     let ir_sha256 = ir_hash(&resolved, &canonical_items);
     sort_diagnostics(&mut diags);
-    (
-        ElaboratedProgram {
-            subscript_lengths,
-            typed_tables,
-            decimal_covariances,
-            asymmetric_decimals,
-            releases,
-            axes_identity,
-            resolved,
-            artifacts,
-            observable_shapes,
-            axes_roles,
-            expectations,
-            ir_sha256,
-            canonical_items,
-        },
-        diags,
-    )
+    let program = ElaboratedProgram {
+        subscript_lengths,
+        typed_tables,
+        decimal_covariances,
+        asymmetric_decimals,
+        releases,
+        axes_identity,
+        resolved,
+        artifacts,
+        observable_shapes,
+        axes_roles,
+        expectations,
+        ir_sha256,
+        canonical_items,
+    };
+    (program, diags)
 }
 
 /// Only the synthetic scope block judges change between fixed parameter points.
@@ -233,7 +224,7 @@ pub(crate) fn recheck_parity_compares(
     program.ir_sha256 = ir_hash(p, &program.canonical_items);
 }
 
-fn sort_diagnostics(diags: &mut [Diagnostic]) {
+pub(crate) fn sort_diagnostics(diags: &mut [Diagnostic]) {
     diags.sort_by_key(|d| {
         (
             d.primary.span.file,
@@ -1008,7 +999,14 @@ fn stage_reads<'o>(obs: &'o ResolvedObservable, stage: &'o Stage) -> Vec<(&'o Ex
 /// Whether `name`, or anything it transitively reads or descends from through its stages, `derived from`,
 /// theory grants and defs, bridge theories and arms, obligation operands and `assuming`, defs or
 /// conventions, depends on a physical ontology.
-fn carries_ontology(resolved: &ResolvedProgram, name: &str, column: Option<&str>) -> bool {
+fn carries_ontology(
+    program: &ElaboratedProgram,
+    bridge_grants: BridgeGrants,
+    compare_carries_ontology: CompareOntology,
+    name: &str,
+    column: Option<&str>,
+) -> bool {
+    let resolved = &program.resolved;
     let ontology = |p: &Path| {
         resolved
             .assumptions
@@ -1066,7 +1064,7 @@ fn carries_ontology(resolved: &ResolvedProgram, name: &str, column: Option<&str>
                 reads(&def.body, &locals, &mut todo);
             }
         } else if let Some(bridge) = resolved.bridges.get(&name) {
-            if bridge.grants.iter().any(ontology) {
+            if bridge_grants(program, bridge).into_iter().any(ontology) {
                 return true;
             }
             todo.push((bridge.theory.clone(), None));
@@ -1113,11 +1111,10 @@ fn carries_ontology(resolved: &ResolvedProgram, name: &str, column: Option<&str>
                 }
             }
         } else if let Some(cmp) = resolved.compares.get(&name) {
-            if judges_ontology(&cmp.judges) {
+            if compare_carries_ontology(program, cmp) {
                 return true;
             }
             todo.extend(cmp.observed.iter().map(whole));
-            reads(&cmp.model, &[], &mut todo);
         } else if let Some(def) = resolved.defs.get(&name) {
             let params: Vec<&str> = def
                 .def
@@ -1225,7 +1222,16 @@ fn check_supersessions(
     }
 }
 
-fn check_epistemics(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
+type BridgeGrants = for<'p> fn(&'p ElaboratedProgram, &'p ResolvedBridge) -> Vec<&'p Path>;
+type CompareOntology = fn(&ElaboratedProgram, &ResolvedCompare) -> bool;
+
+pub(crate) fn check_epistemics(
+    program: &ElaboratedProgram,
+    bridge_grants: BridgeGrants,
+    compare_carries_ontology: CompareOntology,
+    diags: &mut Vec<Diagnostic>,
+) {
+    let resolved = &program.resolved;
     for obs in resolved.observables.values() {
         let inference_help = |assumption: &str| {
             format!(
@@ -1324,7 +1330,13 @@ fn check_epistemics(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
                 }
                 for (path, column) in upstream {
                     let ref_name = path.dotted();
-                    if carries_ontology(resolved, &ref_name, column) {
+                    if carries_ontology(
+                        program,
+                        bridge_grants,
+                        compare_carries_ontology,
+                        &ref_name,
+                        column,
+                    ) {
                         diags.push(error(
                             Code::OntologyInMeasurement,
                             path.span,
@@ -1832,13 +1844,14 @@ fn const_frac(expr: &Expr) -> Option<Frac> {
 struct Scope<'p> {
     theory: Option<&'p ResolvedTheory>,
     locals: Vec<(String, Bind)>,
+    mixin_template: bool,
 }
 
 impl<'p> Scope<'p> {
     fn in_theory(theory: Option<&'p ResolvedTheory>) -> Self {
         Self {
             theory,
-            locals: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -1994,6 +2007,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         self.check_nuisances();
         self.check_conventions();
         self.check_observables();
+        self.check_mixins();
         self.check_bridges();
         self.check_conditions();
         self.check_claims();
@@ -3096,7 +3110,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         match op.as_str() {
             "integral" => body_dim.mul_dim(&var_dim),
             "certified_root" => {
-                if matches!(body_dim, Dim::Any | Dim::Array { .. }) {
+                if matches!(body_dim, Dim::Any | Dim::Array { .. }) && !scope.mixin_template {
                     self.dim_error(
                         body.span,
                         "certified_root requires a scalar residual".into(),
@@ -3339,6 +3353,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                 let mut inner = Scope {
                     theory: theory.or(scope.theory),
                     locals: scope.locals.clone(),
+                    mixin_template: scope.mixin_template,
                 };
                 for (var, image) in vars.iter().zip(images) {
                     match theory.and_then(|t| Self::theory_param(t, &var.text)) {
@@ -3520,17 +3535,102 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
     }
 
+    fn check_param_bounds(&mut self, param: &Param, scope: &mut Scope<'p>) {
+        let Some((lo, hi)) = &param.bounds else {
+            return;
+        };
+        let want = bind_value(&type_bind(&param.ty));
+        let what = format!("a bound of parameter `{}`", param.name.text);
+        self.expect_dim(lo, &want, scope, &what);
+        self.expect_dim(hi, &want, scope, &what);
+    }
+
+    fn check_mixins(&mut self) {
+        for mixin in self.p.mixins.values() {
+            let ItemKind::Mixin {
+                members,
+                predictions,
+                ..
+            } = &mixin.kind
+            else {
+                unreachable!();
+            };
+            // An uninstantiated body can read unknown members from its eventual host.
+            let template_scope = |expr| {
+                let mut scope = Scope {
+                    mixin_template: true,
+                    ..Scope::default()
+                };
+                visit_names(expr, &mut |path| {
+                    if let [name] = path.segments.as_slice() {
+                        scope.push(&name.text, Bind::Val(Dim::Any));
+                    }
+                });
+                scope
+            };
+            for member in members {
+                match &member.node {
+                    Member::Param(param) => {
+                        if let Some((lo, hi)) = &param.bounds {
+                            let want = bind_value(&type_bind(&param.ty));
+                            let what = format!("a bound of parameter `{}`", param.name.text);
+                            for bound in [lo, hi] {
+                                self.expect_dim(bound, &want, &mut template_scope(bound), &what);
+                            }
+                        }
+                    }
+                    Member::Def(def) => {
+                        let mut scope = template_scope(&def.body);
+                        for param in &def.params {
+                            scope.push(&param.name.text, type_bind(&param.ty));
+                        }
+                        let want = def
+                            .ty
+                            .as_ref()
+                            .map_or(Dim::Any, |ty| bind_value(&type_bind(ty)));
+                        self.expect_dim(
+                            &def.body,
+                            &want,
+                            &mut scope,
+                            &format!("the body of `{}`", def.name.text),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+            for prediction in predictions {
+                let ItemKind::Predict { arms, .. } = &prediction.kind else {
+                    unreachable!();
+                };
+                for arm in arms {
+                    let want = self
+                        .p
+                        .roles
+                        .get(&arm.label.dotted())
+                        .map_or(Dim::Any, |role| role.dim());
+                    let mut scope = template_scope(&arm.body);
+                    for binder in &arm.binders {
+                        scope.push(&binder.text, Bind::Val(Dim::Any));
+                    }
+                    self.expect_dim(
+                        &arm.body,
+                        &want,
+                        &mut scope,
+                        &format!("the arm for role `{}`", arm.label.dotted()),
+                    );
+                }
+            }
+        }
+    }
+
     fn check_bridges(&mut self) {
         let p = self.p;
         for theory in p.theories.values() {
             for param in &theory.params {
-                let Some((lo, hi)) = &param.bounds else {
-                    continue;
-                };
-                let want = bind_value(&type_bind(&param.ty));
                 if theory.variant
                     && theory.origins.get(&param.name.text) == Some(&theory.name)
-                    && matches!(want, Dim::Any)
+                    && param.bounds.is_some()
+                    && matches!(bind_value(&type_bind(&param.ty)), Dim::Any)
                 {
                     self.dim_error(
                         param.name.span,
@@ -3540,9 +3640,14 @@ impl<'p, 'm> Typer<'p, 'm> {
                         ),
                     );
                 }
-                let what = format!("a bound of parameter `{}`", param.name.text);
-                self.expect_dim(lo, &want, &mut Scope::default(), &what);
-                self.expect_dim(hi, &want, &mut Scope::default(), &what);
+                self.check_param_bounds(param, &mut Scope::default());
+            }
+            for original in theory
+                .overridden_mixin_members
+                .values()
+                .filter_map(|member| member.parameter.as_ref())
+            {
+                self.check_param_bounds(&original.param, &mut Scope::default());
             }
         }
         self.check_overrides();
@@ -3557,7 +3662,13 @@ impl<'p, 'm> Typer<'p, 'm> {
             };
             for theory in p.theories.values() {
                 let chain = p.theory_chain(theory);
-                let Some(depth) = chain.iter().position(|t| t.name == declared.name) else {
+                let Some(depth) = chain.iter().position(|t| {
+                    if bridge.mixin.is_some() {
+                        t.name == declared.name
+                    } else {
+                        symbol_id(p, &t.name) == symbol_id(p, &declared.name)
+                    }
+                }) else {
                     continue;
                 };
                 if depth == 0 {
@@ -3856,9 +3967,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             let replaced = nearer.is_some_and(|levels| {
                 levels.iter().any(|level| {
                     p.bridges.values().any(|b| {
-                        p.theories
-                            .get(&b.theory)
-                            .is_some_and(|t| t.name == level.name)
+                        symbol_id(p, &b.theory) == symbol_id(p, &level.name)
                             && b.arm(&role).is_some()
                     })
                 })
@@ -4985,6 +5094,19 @@ fn canonical_items(
         let mut grants: Vec<String> = t.grants.iter().map(Path::dotted).collect();
         grants.sort();
         grants.dedup();
+        let declared_grants: BTreeSet<_> = t.declared_grants.iter().map(Path::dotted).collect();
+        let origins = t.origins.iter().map(|(member, owner)| {
+            let (module, theory) = symbol_id(p, owner);
+            sexpr(
+                "member",
+                [member.clone(), sexpr("theory", [module, theory])]
+                    .into_iter()
+                    .chain(t.member_mixins.get(member).map(|origin| {
+                        let (module, mixin) = symbol_id(p, &origin.mixin);
+                        sexpr("mixin", [module, mixin])
+                    })),
+            )
+        });
         items.insert(
             format!("theory:{}", t.name),
             sexpr(
@@ -4997,19 +5119,43 @@ fn canonical_items(
                     ),
                     sexpr("params", params),
                     sexpr("grants", grants),
-                    sexpr(
-                        "origins",
-                        t.origins.iter().map(|(member, origin)| {
-                            sexpr("member", [member, origin].into_iter().cloned())
-                        }),
-                    ),
+                    sexpr("origins", origins),
                 ]
                 .into_iter()
                 .chain(t.variant.then(|| sexpr("variant", [])))
                 .chain((!t.relaxations.is_empty()).then(|| c_paths("relax", &t.relaxations)))
+                .chain(
+                    (!declared_grants.is_empty())
+                        .then(|| sexpr("declared_grants", declared_grants)),
+                )
+                .chain((!t.overridden_mixin_members.is_empty()).then(|| {
+                    sexpr(
+                        "overridden",
+                        t.overridden_mixin_members.iter().map(|(member, origin)| {
+                            let (module, mixin) = symbol_id(p, &origin.mixin);
+                            sexpr("member", [member.clone(), module, mixin])
+                        }),
+                    )
+                }))
+                .chain((!t.includes.is_empty()).then(|| c_paths("includes", &t.includes)))
+                .chain((!t.without.is_empty()).then(|| c_paths("without", &t.without)))
                 .chain(t.defs.values().map(c_def)),
             ),
         );
+    }
+    for (name, paths) in &p.assumption_bundles {
+        items.insert(format!("assumptions:{name}"), c_paths("assumptions", paths));
+    }
+    for (name, item) in &p.mixins {
+        let mut kind = item.kind.clone();
+        let ItemKind::Mixin { members, .. } = &mut kind else {
+            unreachable!();
+        };
+        members.sort_by_cached_key(|member| match &member.node {
+            Member::Include(path) => Some(symbol_id(p, &path.dotted())),
+            _ => None,
+        });
+        items.insert(format!("mixin:{name}"), dump_item(&kind, false));
     }
     for (name, d) in &p.defs {
         items.insert(format!("def:{name}"), c_def(&d.def));
@@ -5040,6 +5186,7 @@ fn canonical_items(
                     c_paths("grants", &b.grants),
                 ]
                 .into_iter()
+                .chain(b.mixin.iter().map(|name| sexpr("mixin", [name.clone()])))
                 .chain(c_arms(&b.arms)),
             ),
         );

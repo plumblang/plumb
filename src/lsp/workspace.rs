@@ -7,7 +7,7 @@ use crate::evaluate::CheckerRegistry;
 use crate::evidence::sha256_hex;
 use crate::loader::{add_embedded_std_artifacts, locked_file, module_path_to_rel_file};
 use crate::stdlib::{STD_ARTIFACT_PREFIX, STD_FILE_ID_BASE, is_std_module, std_modules};
-use crate::syntax::ast::{ItemKind, Pin};
+use crate::syntax::ast::{ItemKind, Member, Pin};
 use crate::syntax::ir::ResolvedProgram;
 use crate::syntax::resolve::is_prelude_symbol;
 use crate::syntax::span::{FileId, SourceFile, Span};
@@ -495,17 +495,53 @@ impl Buffer {
             ));
         }
 
+        let has_reference = |paths: &[crate::syntax::ast::Path]| {
+            paths.iter().any(|path| contains(path.span, offset))
+        };
+        let prediction_grant = |kind: &ItemKind| {
+            matches!(kind, ItemKind::Predict { grants: Some(grants), .. }
+                if has_reference(&grants.node))
+        };
+        let member_grant = |members: &[crate::syntax::span::Spanned<Member>]| {
+            members
+                .iter()
+                .any(|member| matches!(&member.node, Member::Assume(paths) if has_reference(paths)))
+        };
+        if doc.module().items.iter().any(|item| match &item.kind {
+            ItemKind::Theory {
+                without, members, ..
+            } => has_reference(without) || member_grant(members),
+            ItemKind::Mixin {
+                members,
+                predictions,
+                ..
+            } => {
+                member_grant(members) || predictions.iter().any(|item| prediction_grant(&item.kind))
+            }
+            kind => prediction_grant(kind),
+        }) {
+            return self.qualified(name).filter(|target| match target {
+                Target::Entry(symbol) | Target::Module(_, Some(symbol)) => {
+                    symbol.detail() == "assumptions" || symbol.detail().starts_with("assumption ·")
+                }
+                Target::Module(_, None) => false,
+            });
+        }
+
         if let Some(symbol) = doc
             .symbols()
             .iter()
             .find_map(|symbol| symbol.at_selection(offset))
-            && !matches!(
-                symbol.detail(),
-                "obligation" | "assume" | "arm" | "audit" | "free"
-            )
         {
-            return Some(Target::Entry(symbol));
+            match symbol.detail() {
+                "include" | "assume" => return self.qualified(name),
+                "obligation" | "arm" | "audit" | "free" => {}
+                _ => return Some(Target::Entry(symbol)),
+            }
         }
+        let prediction = doc.module().items.iter().find(|item| {
+            matches!(item.kind, ItemKind::Predict { .. }) && contains(item.span, offset)
+        });
         if let Some(symbol) = doc
             .symbols()
             .iter()
@@ -513,11 +549,25 @@ impl Buffer {
         {
             return Some(Target::Entry(symbol));
         }
+        if let Some(ItemKind::Predict { theory, arms, .. }) = prediction.map(|item| &item.kind)
+            && arms.iter().any(|arm| contains(arm.body.span, offset))
+            && let Some(target) = self.theory_member(&theory.dotted(), name)
+        {
+            return Some(target);
+        }
         if let Some(theory) = doc
             .symbols()
             .iter()
             .find(|symbol| symbol.detail() == "theory" && contains(symbol.span, offset))
             && let Some(target) = self.theory_member(&theory.name, name)
+        {
+            return Some(target);
+        }
+        if let Some(mixin) = doc
+            .symbols()
+            .iter()
+            .find(|symbol| symbol.detail() == "mixin" && contains(symbol.span, offset))
+            && let Some(target) = self.mixin_member(&mixin.name, name)
         {
             return Some(target);
         }
@@ -574,12 +624,60 @@ impl Buffer {
                         .flatten()
                 })
         })?;
-        let owner = theory
-            .origins
+        if let Some(owner) = theory
+            .member_mixins
             .get(member)
-            .map_or(theory.name.as_str(), String::as_str);
-        let (module, original) = snapshot.resolved.symbol_origins.get(owner)?;
-        self.origin(module, original)?.member(member)
+            .map(|origin| origin.mixin.as_str())
+            .or_else(|| theory.origins.get(member).map(String::as_str))
+        {
+            let (module, original) = snapshot.resolved.symbol_origins.get(owner)?;
+            return self.origin(module, original)?.member(member);
+        }
+
+        let mixin = snapshot.resolved.bridges.values().find_map(|bridge| {
+            let mixin = bridge.mixin.as_deref()?;
+            (bridge.theory == theory.name
+                && bridge
+                    .name
+                    .rsplit_once(").")
+                    .is_some_and(|(_, local)| local == member))
+            .then_some(mixin)
+        })?;
+        self.mixin_member(mixin, member)
+    }
+
+    fn mixin_member(&self, mixin: &str, member: &str) -> Option<Target<'_>> {
+        let p = &self.snapshot.as_ref()?.resolved;
+        let mut todo = vec![mixin.to_owned()];
+        let mut seen = BTreeSet::new();
+        while let Some(name) = todo.pop() {
+            let Some((module, original)) = p.symbol_origins.get(&name) else {
+                continue;
+            };
+            if !seen.insert((module, original)) {
+                continue;
+            }
+            if let Some(target) = self
+                .origin(module, original)
+                .and_then(|target| target.member(member))
+            {
+                return Some(target);
+            }
+            if let Some(ItemKind::Mixin { members, .. }) =
+                p.mixins.get(&name).map(|item| &item.kind)
+            {
+                todo.extend(
+                    members
+                        .iter()
+                        .rev()
+                        .filter_map(|member| match &member.node {
+                            Member::Include(path) => Some(path.dotted()),
+                            _ => None,
+                        }),
+                );
+            }
+        }
+        None
     }
 
     fn origin(&self, module: &str, original: &str) -> Option<Target<'_>> {

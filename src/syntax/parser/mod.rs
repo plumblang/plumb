@@ -5,6 +5,7 @@ pub use format::format;
 pub(crate) use format::{
     bindings_text, expr_text, input_bound_text, quoted, replacement_budget_text, type_text,
 };
+pub(crate) use sexpr::dump_item;
 pub use sexpr::{dump, dump_binding, dump_expr};
 pub(crate) use sexpr::{dump_replacement_budget, fit_header, sexpr};
 
@@ -42,7 +43,7 @@ pub fn parse(file: &SourceFile) -> Parse {
             parser.current().kind,
             TokenKind::Kw(Kw::Roles | Kw::Assumptions)
         ) {
-            parser.group(&mut children).map(Some)
+            parser.group(&mut children)
         } else {
             parser.item(&mut children).map(|kind| {
                 children.insert(
@@ -180,9 +181,12 @@ impl<'a> Parser<'a> {
         self.expect(TokenKind::Kw(kw), &format!("`{}`", kw.as_str()))
     }
 
+    fn at_word(&self, word: &str) -> bool {
+        self.at(TokenKind::Ident) && self.file.slice(self.current().span) == word
+    }
+
     fn eat_word(&mut self, word: &str) -> Option<Span> {
-        (self.at(TokenKind::Ident) && self.file.slice(self.current().span) == word)
-            .then(|| self.advance())
+        self.at_word(word).then(|| self.advance())
     }
 
     fn expect_word(&mut self, word: &str) -> Parsed<Span> {
@@ -245,7 +249,8 @@ impl<'a> Parser<'a> {
 
     fn starts_item(&self) -> bool {
         matches!(self.current().kind, TokenKind::Kw(kw) if kw.starts_item())
-            || (self.at(TokenKind::Ident) && self.file.slice(self.current().span) == "variant")
+            || self.at_word("variant")
+            || self.at_word("mixin")
     }
 
     fn at_item_boundary(&self) -> bool {
@@ -461,6 +466,23 @@ impl<'a> Parser<'a> {
         if self.eat_word("variant").is_some() {
             return self.theory(children, true);
         }
+        if self.eat_word("mixin").is_some() {
+            let name = self.ident()?;
+            let mut predictions = Vec::new();
+            let members = self.theory_body(&name, &mut predictions, false)?;
+            return Ok(ItemKind::Mixin {
+                name,
+                members,
+                predictions,
+            });
+        }
+        if self.at(TokenKind::Kw(Kw::Predict)) {
+            return Err(self.error(
+                Code::ExpectedItem,
+                "a `predict` declaration belongs inside a theory or mixin",
+                "write the prediction inside the theory or include a mixin that declares it",
+            ));
+        }
         let kind = self.current().kind;
         if !matches!(kind, TokenKind::Kw(kw) if kw.starts_item() && kw != Kw::Import) {
             return Err(self.expected_item());
@@ -639,19 +661,27 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn group(&mut self, items: &mut Vec<Item>) -> Parsed<String> {
+    fn group(&mut self, items: &mut Vec<Item>) -> Parsed<Option<String>> {
+        let start = self.current().span;
         let roles = self.eat_kw(Kw::Roles).is_some();
-        let prefix = if roles {
-            self.path()?
-        } else {
+        if !roles {
             self.expect_kw(Kw::Assumptions)?;
-            let kind = self.ident()?;
-            Path {
-                declaration: false,
-                span: kind.span,
-                segments: vec![kind],
-            }
-        };
+        }
+        let prefix = self.path()?;
+        if !roles && self.eat(TokenKind::Eq).is_some() {
+            let assumptions = self.list(Self::path)?;
+            items.push(Item {
+                kind: ItemKind::AssumptionBundle {
+                    name: prefix,
+                    assumptions,
+                },
+                span: self.through(start),
+            });
+            return Ok(None);
+        }
+        if !roles && prefix.segments.len() != 1 {
+            return Err(self.expected("an assumption kind followed by `{`"));
+        }
         let header = format!(
             "{} {}",
             if roles { "roles" } else { "assumptions" },
@@ -691,7 +721,7 @@ impl<'a> Parser<'a> {
             });
         }
         self.close(TokenKind::RBrace, "`}`", open)?;
-        Ok(header)
+        Ok(Some(header))
     }
 
     fn optional_type(&mut self, span: Span) -> Parsed<Type> {
@@ -1096,13 +1126,34 @@ impl<'a> Parser<'a> {
         } else {
             self.eat_kw(Kw::Extends).map(|_| self.path()).transpose()?
         };
+        let without = if !variant && extends.is_some() && self.eat_word("without").is_some() {
+            self.list(Self::path)?
+        } else {
+            Vec::new()
+        };
+        let members = self.theory_body(&name, predictions, variant)?;
+        Ok(ItemKind::Theory {
+            name,
+            extends,
+            variant,
+            without,
+            members,
+        })
+    }
+
+    fn theory_body(
+        &mut self,
+        name: &Ident,
+        predictions: &mut Vec<Item>,
+        variant: bool,
+    ) -> Parsed<Vec<Spanned<Member>>> {
         let open = self.expect(TokenKind::LBrace, "`{`")?;
         let mut members = Vec::new();
         while !self.at(TokenKind::RBrace) && !self.at(TokenKind::Eof) {
             let start = self.current().span;
             let swap = variant && self.eat_word("swap").is_some();
             let node = if (!variant || swap) && self.eat_kw(Kw::Predict).is_some() {
-                let kind = self.predict(&name)?;
+                let kind = self.predict(name)?;
                 predictions.push(Item {
                     kind,
                     span: self.through(start),
@@ -1132,6 +1183,16 @@ impl<'a> Parser<'a> {
                 ));
             } else if !variant && self.eat_kw(Kw::Assume).is_some() {
                 Member::Assume(self.list(Self::path)?)
+            } else if !variant
+                && self.at_word("include")
+                && self
+                    .lexed
+                    .tokens
+                    .get(self.cursor + 1)
+                    .is_some_and(|next| next.kind == TokenKind::Ident && !next.newline_before)
+            {
+                self.advance();
+                Member::Include(self.path()?)
             } else if !variant || self.eat_word("free").is_some() {
                 Member::Param(self.theory_param(variant)?)
             } else {
@@ -1143,12 +1204,7 @@ impl<'a> Parser<'a> {
             });
         }
         self.close(TokenKind::RBrace, "`}`", open)?;
-        Ok(ItemKind::Theory {
-            name,
-            extends,
-            variant,
-            members,
-        })
+        Ok(members)
     }
 
     fn theory_param(&mut self, required_box: bool) -> Parsed<Param> {

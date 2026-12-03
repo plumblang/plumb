@@ -2,7 +2,9 @@ use crate::domain::{Assumption, AssumptionKind, AssumptionLedger};
 use crate::evaluate::graph::{
     Lexical, Node, Target, bridge_theory, prop_exprs, resolve, resolve_global,
 };
-use crate::evaluate::roles::{Owner, Plan, compare_plan};
+use crate::evaluate::roles::{
+    ModelRef, Owner, Plan, compare_plan, model_ref, standalone_bridge_grants,
+};
 use crate::syntax::ast::{
     Binding, BindingValue, Expr, Goal, Judge, Path, Prop, Stage, expression_names,
 };
@@ -261,11 +263,11 @@ impl<'p> Closure<'p> {
                 if let Some(t) = theory {
                     out.push(Work::Theory(t));
                 }
-                for grant in &b.grants {
-                    if crate::evaluate::graph::prediction_grant_available(p, theory, b, grant) {
-                        out.push(Work::Paths(std::slice::from_ref(grant), &b.name));
-                    }
-                }
+                out.extend(
+                    standalone_bridge_grants(self.program, b)
+                        .into_iter()
+                        .map(|grant| Work::Paths(std::slice::from_ref(grant), &b.name)),
+                );
                 let lex = Lexical {
                     theory,
                     owner: Some(Owner::Bridge(b)),
@@ -474,6 +476,8 @@ impl<'p> Closure<'p> {
                     && let Some(theory) = plan.theory
                 {
                     for (name, lo, hi) in default_boxes(p, compare, &plan) {
+                        out.push(Work::Expr(lo, none, Vec::new()));
+                        out.push(Work::Expr(hi, none, Vec::new()));
                         let binding = Binding {
                             name: crate::syntax::ast::Ident {
                                 text: name.to_string(),
@@ -513,7 +517,15 @@ impl<'p> Closure<'p> {
                         }
                     }
                 } else {
-                    out.push(Work::Expr(&compare.model, none, Vec::new()));
+                    match model_ref(p, compare) {
+                        Some(ModelRef::Theory(theory)) => out.push(Work::Theory(theory)),
+                        Some(ModelRef::Bridge(bridge)) => {
+                            if let Some(theory) = bridge_theory(p, bridge) {
+                                out.push(Work::Theory(theory));
+                            }
+                        }
+                        None => out.push(Work::Expr(&compare.model, none, Vec::new())),
+                    }
                 }
                 out.push(Work::Judges(&compare.judges, &compare.name));
             }

@@ -515,6 +515,126 @@ fn hover_and_definition_follow_aliases_overlays_and_embedded_std() {
 }
 
 #[test]
+fn definition_follows_composed_theory_declarations() {
+    let root = tempfile::tempdir().unwrap();
+    let entry = uri(&root.path().join("composition.plumb"));
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    let source = concat!(
+        "assumption model.calibrated : CalibrationAndInstrument\n",
+        "assumptions review = model.calibrated\n",
+        "role demo.signal : Dimensionless\n",
+        "mixin gain {\n",
+        "  def amplitude = 1\n",
+        "}\n",
+        "theory parent {\n",
+        "  include gain\n",
+        "}\n",
+        "theory host extends parent {\n",
+        "  def response = amplitude\n",
+        "  predict demo.signal = amplitude assuming review\n",
+        "}\n",
+        "measurement sample : demo.signal = 1 +- 1\n",
+        "compare checked : sample ~ host assuming review by gaussian_ldlt\n",
+    );
+    assert_empty(client.open(&entry, source));
+    for (line, reference, target_line, target_character) in [
+        (7, "gain", 3, 6),
+        (10, "amplitude", 4, 6),
+        (11, "amplitude", 4, 6),
+        (11, "review", 1, 12),
+        (14, "review", 1, 12),
+    ] {
+        let character = source.lines().nth(line).unwrap().find(reference).unwrap() as u32;
+        let location = client.at("textDocument/definition", &entry, line as u32, character);
+        assert_eq!(location["uri"], entry, "{reference} on line {line}");
+        assert_eq!(
+            location["range"]["start"],
+            json!({"line": target_line, "character": target_character}),
+            "{reference} on line {line}"
+        );
+    }
+    client.finish(true);
+}
+
+#[test]
+fn definition_resolves_withheld_assumptions_and_transitive_mixin_members() {
+    let root = tempfile::tempdir().unwrap();
+    let entry = uri(&root.path().join("composition.plumb"));
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    let source = concat!(
+        "assumption model.calibrated : CalibrationAndInstrument\n",
+        "assumptions review = model.calibrated\n",
+        "role demo.signal : Dimensionless\n",
+        "mixin inner {\n",
+        "  def amplitude = 1\n",
+        "  predict readings { demo.signal = amplitude }\n",
+        "}\n",
+        "mixin outer {\n",
+        "  include inner\n",
+        "}\n",
+        "theory parent { assume review }\n",
+        "theory host extends parent without review {\n",
+        "  include outer\n",
+        "  def review = amplitude\n",
+        "}\n",
+        "measurement sample : demo.signal = 1 +- 1\n",
+        "compare checked : sample ~ host.readings by gaussian_ldlt\n",
+        "def result = host.amplitude\n",
+    );
+    assert_empty(client.open(&entry, source));
+    for (line, reference, target_line, target_character) in [
+        (11, "review", 1, 12),
+        (13, "amplitude", 4, 6),
+        (16, "readings", 5, 10),
+        (17, "amplitude", 4, 6),
+    ] {
+        let character = source.lines().nth(line).unwrap().find(reference).unwrap() as u32;
+        let location = client.at("textDocument/definition", &entry, line as u32, character);
+        assert_eq!(location["uri"], entry, "{reference} on line {line}");
+        assert_eq!(
+            location["range"]["start"],
+            json!({"line": target_line, "character": target_character}),
+            "{reference} on line {line}"
+        );
+    }
+    client.finish(true);
+}
+
+#[test]
+fn definition_distinguishes_mixin_grants_from_local_members() {
+    let root = tempfile::tempdir().unwrap();
+    let entry = uri(&root.path().join("composition.plumb"));
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    let source = concat!(
+        "assumption model.calibrated : CalibrationAndInstrument\n",
+        "assumptions review = model.calibrated\n",
+        "role demo.signal : Dimensionless\n",
+        "mixin device {\n",
+        "  def review = 1\n",
+        "  assume review\n",
+        "  predict readings assuming review { demo.signal = review }\n",
+        "}\n",
+        "theory host { include device }\n",
+    );
+    assert_empty(client.open(&entry, source));
+    for (line, character, target_line, target_character) in
+        [(5, 9, 1, 12), (6, 28, 1, 12), (6, 51, 4, 6)]
+    {
+        let location = client.at("textDocument/definition", &entry, line, character);
+        assert_eq!(location["uri"], entry);
+        assert_eq!(
+            location["range"]["start"],
+            json!({"line": target_line, "character": target_character}),
+            "reference on line {line} at character {character}"
+        );
+    }
+    client.finish(true);
+}
+
+#[test]
 fn definition_prefers_workspace_parent_std_source() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("project");

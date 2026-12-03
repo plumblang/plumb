@@ -1,7 +1,9 @@
 #[cfg(test)]
 mod folds;
 mod identity;
-use crate::evaluate::roles::{Owner, Plan, compare_reads};
+use crate::evaluate::roles::{
+    ModelReads, Owner, Plan, compare_plan, compare_reads, standalone_bridge_grants,
+};
 use crate::syntax::ast::{Expr, ExprKind, Goal, Judge, NameUse, Path, Prop, Stage};
 use crate::syntax::diag::{Code, Diagnostic, Label};
 use crate::syntax::ir::{
@@ -437,7 +439,7 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
         }
         g.expr(p, &from, none, &cmp.model, &[]);
         let mut model = Vec::new();
-        model_steps(p, None, cmp, &mut model);
+        model_steps(p, compare_reads(p, None, cmp), true, cmp, &mut model);
         for step in model {
             match step.target {
                 Target::Bridge(b) => g.add(&from, Node::Bridge(b.name.clone()), cmp.model.span),
@@ -678,6 +680,9 @@ pub(crate) use crate::syntax::ir::{SymbolId, symbol_id};
 
 /// The symbol a name written inside `bridge` denotes, read in the module that declares the bridge.
 pub(crate) fn bridge_ref(p: &ResolvedProgram, bridge: &ResolvedBridge, local: &str) -> SymbolId {
+    if bridge.mixin.is_some() {
+        return symbol_id(p, local);
+    }
     let (module, _) = symbol_id(p, &bridge.name);
     let own = (module, local.to_string());
     if own.0 == "<entry>" || p.symbol_origins.get(local) == Some(&own) {
@@ -805,7 +810,8 @@ fn judge_steps<'p>(
 /// bridge), and every `at` binding.
 fn model_steps<'p>(
     p: &'p ResolvedProgram,
-    program: Option<&ElaboratedProgram>,
+    reads: ModelReads<'p>,
+    declaration_edges: bool,
     cmp: &'p ResolvedCompare,
     out: &mut Vec<Step<'p>>,
 ) {
@@ -821,7 +827,6 @@ fn model_steps<'p>(
             .into_iter()
             .filter(|step| !matches!(step.target, Target::Theory(_) | Target::Bridge(_))),
     );
-    use crate::evaluate::roles::ModelReads;
     let add_owners = |owners: Vec<Owner<'p>>, out: &mut Vec<_>| {
         out.extend(owners.into_iter().map(|owner| {
             step(match owner {
@@ -830,12 +835,17 @@ fn model_steps<'p>(
             })
         }));
     };
-    match compare_reads(p, program, cmp) {
+    match reads {
         // Static cycle diagnostics use declaration edges before axes are loaded.
-        ModelReads::Planned(plan) if program.is_none() => add_owners(plan.owners(), out),
+        ModelReads::Planned(plan) if declaration_edges => add_owners(plan.owners(), out),
         ModelReads::Planned(plan) => {
             if let Some(t) = plan.theory {
                 out.extend(t.grants.iter().map(|g| step(Target::Premise(&t.name, g))));
+            }
+            for (_, lo, hi) in crate::evaluate::ledger::default_boxes(p, cmp, &plan) {
+                for bound in [lo, hi] {
+                    expr_steps(p, bound, Lexical::default(), &[], true, out);
+                }
             }
             for (grant, by) in plan.grants() {
                 out.push(step(Target::Premise(by, grant)));
@@ -944,6 +954,17 @@ fn compare_steps<'p>(
     cmp: &'p ResolvedCompare,
     out: &mut Vec<Step<'p>>,
 ) {
+    observed_steps(p, cmp, out);
+    model_steps(
+        p,
+        compare_reads(p, program, cmp),
+        program.is_none(),
+        cmp,
+        out,
+    );
+}
+
+fn observed_steps<'p>(p: &'p ResolvedProgram, cmp: &ResolvedCompare, out: &mut Vec<Step<'p>>) {
     for path in &cmp.observed {
         let Some(target) = resolve_global(p, &path.dotted()) else {
             continue;
@@ -954,7 +975,6 @@ fn compare_steps<'p>(
             counts: true,
         });
     }
-    model_steps(p, program, cmp, out);
 }
 fn obligation_steps<'p>(
     p: &'p ResolvedProgram,
@@ -1236,11 +1256,8 @@ fn upstreams<'p>(
 /// The observables `roots`, then every declaration they descend from through observable `value` and
 /// `derived from`, theories (with their defs), bridges (with their theory and arms), claims, comparisons,
 /// defs and conventions.
-pub(crate) fn lineage<'p>(
-    p: &'p ResolvedProgram,
-    program: Option<&ElaboratedProgram>,
-    roots: &[&str],
-) -> Vec<Target<'p>> {
+pub(crate) fn lineage<'p>(program: &'p ElaboratedProgram, roots: &[&str]) -> Vec<Target<'p>> {
+    let p = &program.resolved;
     let mut todo: Vec<Target<'p>> = roots
         .iter()
         .rev()
@@ -1278,6 +1295,20 @@ pub(crate) fn lineage<'p>(
                     }
                 }
             }
+            Target::Node(Node::Obligation(name)) if p.compares.contains_key(name) => {
+                let compare = &p.compares[name];
+                let mut steps = Vec::new();
+                observed_steps(p, compare, &mut steps);
+                let reads = match compare_plan(p, Some(program), compare) {
+                    Some(Ok(plan)) => ModelReads::Planned(plan),
+                    _ => ModelReads::Possible {
+                        owners: Vec::new(),
+                        theory_defs: Vec::new(),
+                    },
+                };
+                model_steps(p, reads, false, compare, &mut steps);
+                next.extend(steps.into_iter().map(|step| step.target));
+            }
             other => {
                 match other {
                     Target::Node(Node::TheoryDef(t, _)) => next.extend(
@@ -1290,11 +1321,18 @@ pub(crate) fn lineage<'p>(
                     Target::Node(Node::ReductionArm(r, _)) => {
                         next.push(Target::Reduction(&p.reductions[r]));
                     }
-                    Target::Bridge(b) => next.extend(bridge_theory(p, b).map(Target::Theory)),
+                    Target::Bridge(b) => {
+                        next.extend(bridge_theory(p, b).map(Target::Theory));
+                        next.extend(
+                            standalone_bridge_grants(program, b)
+                                .into_iter()
+                                .map(|grant| Target::Premise(&b.name, grant)),
+                        );
+                    }
                     _ => {}
                 }
                 next.extend(
-                    children(p, program, other, false)
+                    children(p, Some(program), other, false)
                         .into_iter()
                         .map(|s| s.target),
                 );
@@ -1610,7 +1648,8 @@ impl<'p> Leaves<'p> {
 
     fn model(&mut self, cmp: &'p ResolvedCompare) -> bool {
         let mut steps = Vec::new();
-        model_steps(self.p, Some(self.prog), cmp, &mut steps);
+        let reads = compare_reads(self.p, Some(self.prog), cmp);
+        model_steps(self.p, reads, false, cmp, &mut steps);
         self.run(steps, |_| {})
     }
 }
@@ -1632,7 +1671,7 @@ pub(crate) fn cross_covariance_source<'p>(
     }
     let sources = |root: &str| {
         let mut ids = BTreeSet::from([symbol_id(p, root)]);
-        for target in lineage(p, Some(program), &[root]) {
+        for target in lineage(program, &[root]) {
             if let Target::Node(Node::Observable(name) | Node::Fit(name)) = target {
                 ids.insert(symbol_id(p, &name));
             }

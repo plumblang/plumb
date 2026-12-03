@@ -1,3 +1,5 @@
+mod composition;
+
 use crate::domain::AssumptionKind;
 use crate::stdlib::{EMBEDDED_STD, std_modules};
 use crate::syntax::ast::{
@@ -11,7 +13,8 @@ use crate::syntax::ir::{
     ArtifactKind, ResolvedArtifact, ResolvedAssumption, ResolvedBounded, ResolvedBridge,
     ResolvedClaim, ResolvedCompare, ResolvedCondition, ResolvedConvention, ResolvedDef,
     ResolvedNuisance, ResolvedObservable, ResolvedOpen, ResolvedProgram, ResolvedReduction,
-    ResolvedRole, ResolvedScope, ResolvedTable, ResolvedTheory, role_type_dim, type_arg_dim,
+    ResolvedRole, ResolvedScope, ResolvedTable, ResolvedTheory, role_type_dim, symbol_id,
+    type_arg_dim,
 };
 use crate::syntax::parser::parse;
 use crate::syntax::span::{Span, Spanned};
@@ -92,6 +95,7 @@ pub fn resolve_program(
         &mut BTreeMap::new(),
         None,
         |_, _| None,
+        &BTreeSet::new(),
     )
 }
 
@@ -121,6 +125,7 @@ pub(crate) fn resolve_with_witness(
     witness: &mut BTreeMap<String, Expr>,
     witness_scope: Option<&mut WitnessScope>,
     artifact_names: impl Fn(&str, &ResolvedArtifact) -> Option<Vec<String>>,
+    candidate_files: &BTreeSet<crate::syntax::span::FileId>,
 ) -> (ResolvedProgram, Vec<Diagnostic>) {
     let mut declarations = Declarations::default();
     let mut imported_locals = BTreeMap::new();
@@ -309,6 +314,11 @@ pub(crate) fn resolve_with_witness(
         &artifact_names,
     );
 
+    declarations
+        .program
+        .candidate_files
+        .clone_from(candidate_files);
+    composition::instantiate(&mut declarations);
     let rewrites = Resolver::new(
         &declarations.program,
         &declarations.names,
@@ -319,11 +329,12 @@ pub(crate) fn resolve_with_witness(
         scope.program = declarations.program.clone();
         scope.names = declarations.names.clone();
     }
-    declarations.program.names = declarations.names;
+    declarations.program.names = std::mem::take(&mut declarations.names);
     apply_rewrites(&rewrites, &mut declarations.diagnostics, |apply| {
         for_each_path(&mut declarations.program, apply);
         witness_paths(witness, apply);
     });
+    composition::finish(&mut declarations);
     inherit_theory_members(&mut declarations.program, &mut declarations.diagnostics);
     infer_scalar_units(&mut declarations.program);
     (declarations.program, declarations.diagnostics)
@@ -441,6 +452,7 @@ fn load_selection_dependencies(
         &mut candidates.diagnostics,
     );
     resolver.references = Some(&mut references);
+    composition::require_composition(&mut resolver);
     resolver.check_program(witness);
     let lookup = Resolver::new(
         &candidates.program,
@@ -756,6 +768,7 @@ pub(crate) fn item_name(item: &Item) -> Option<String> {
     match &item.kind {
         ItemKind::Fit(fit) => Some(fit.name.text.clone()),
         ItemKind::Assumption { name, .. }
+        | ItemKind::AssumptionBundle { name, .. }
         | ItemKind::Scope { name, .. }
         | ItemKind::Role { name, .. } => Some(name.dotted()),
         ItemKind::Release { name, .. }
@@ -767,6 +780,7 @@ pub(crate) fn item_name(item: &Item) -> Option<String> {
         | ItemKind::Bounded { name, .. }
         | ItemKind::Observable { name, .. }
         | ItemKind::Theory { name, .. }
+        | ItemKind::Mixin { name, .. }
         | ItemKind::Def(Def { name, .. })
         | ItemKind::Predict { name, .. }
         | ItemKind::Correlated { name, .. }
@@ -828,6 +842,7 @@ fn check_unique<'a>(names: impl IntoIterator<Item = &'a Ident>, diagnostics: &mu
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Names {
     entry_module: Option<String>,
+    mixin_groups: BTreeMap<String, String>,
     /// Module-local selective bindings, pointing to the defining module and original export.
     selections: BTreeMap<String, BTreeMap<String, (String, String)>>,
     /// Loaded library symbols: defining module -> original name -> key.
@@ -931,6 +946,7 @@ struct Declarations {
     program: ResolvedProgram,
     seen_top: BTreeMap<String, Span>,
     names: Names,
+    mixin_grants: BTreeMap<String, Vec<Path>>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -939,6 +955,7 @@ impl Declarations {
         let (orig_name, name_span) = match &item.kind {
             ItemKind::Fit(fit) => (fit.name.text.clone(), fit.name.span),
             ItemKind::Assumption { name, .. }
+            | ItemKind::AssumptionBundle { name, .. }
             | ItemKind::Scope { name, .. }
             | ItemKind::Role { name, .. } => (name.dotted(), name.span),
             ItemKind::Release { name, .. }
@@ -950,6 +967,7 @@ impl Declarations {
             | ItemKind::Bounded { name, .. }
             | ItemKind::Observable { name, .. }
             | ItemKind::Theory { name, .. }
+            | ItemKind::Mixin { name, .. }
             | ItemKind::Def(Def { name, .. })
             | ItemKind::Predict { name, .. }
             | ItemKind::Correlated { name, .. }
@@ -1180,13 +1198,28 @@ impl Declarations {
                     },
                 );
             }
+            ItemKind::AssumptionBundle { assumptions, .. } => {
+                self.program
+                    .assumption_bundles
+                    .insert(name, assumptions.clone());
+            }
+            ItemKind::Mixin { .. } => {
+                self.program.mixins.insert(name, item.clone());
+            }
             ItemKind::Theory {
                 extends,
                 variant,
+                without,
                 members,
                 ..
             } => {
-                self.collect_theory(name, name_span, span, extends.as_ref(), *variant, members);
+                let mut theory = self.collect_theory(name, name_span, span, members);
+                theory.extends = extends
+                    .as_ref()
+                    .map(|parent| (parent.dotted(), parent.span));
+                theory.variant = *variant;
+                theory.without = without.clone();
+                self.program.theories.insert(theory.name.clone(), theory);
             }
             ItemKind::Def(def) => {
                 check_unique(
@@ -1214,6 +1247,7 @@ impl Declarations {
                         name,
                         theory: theory.dotted(),
                         theory_span: theory.span,
+                        mixin: None,
                         targets: targets.clone(),
                         grants: grants.as_ref().map_or_else(Vec::new, |g| g.node.clone()),
                         arms: arms.clone(),
@@ -1410,20 +1444,23 @@ impl Declarations {
         name: String,
         name_span: Span,
         span: Span,
-        extends: Option<&Path>,
-        variant: bool,
         members: &[Spanned<Member>],
-    ) {
+    ) -> ResolvedTheory {
         let mut theory = ResolvedTheory {
             name: name.clone(),
-            extends: extends.map(|parent| (parent.dotted(), parent.span)),
-            variant,
+            extends: None,
+            variant: false,
             relaxations: Vec::new(),
             relaxed: BTreeSet::new(),
+            includes: Vec::new(),
+            without: Vec::new(),
             params: Vec::new(),
             grants: Vec::new(),
+            declared_grants: Vec::new(),
             defs: BTreeMap::new(),
             origins: BTreeMap::new(),
+            member_mixins: BTreeMap::new(),
+            overridden_mixin_members: BTreeMap::new(),
             span,
             name_span,
         };
@@ -1442,6 +1479,7 @@ impl Declarations {
                 }
                 Member::Assume(paths) => theory.grants.extend_from_slice(paths),
                 Member::Relax(paths) => theory.relaxations.extend_from_slice(paths),
+                Member::Include(path) => theory.includes.push(path.clone()),
                 Member::Def(def) => {
                     if declare(
                         &mut seen,
@@ -1458,7 +1496,7 @@ impl Declarations {
                 }
             }
         }
-        self.program.theories.insert(name, theory);
+        theory
     }
 
     fn collect_open_obligations(
@@ -1521,6 +1559,10 @@ enum BindingKind {
     Value,
     Function,
     Theory,
+    MemberValue,
+    MemberCoordinate,
+    MemberTheory,
+    MemberFunction,
     /// A theory def: unlike a binder or parameter, a role in scope of an arm takes its name.
     Member,
 }
@@ -1583,6 +1625,7 @@ impl ArmRoles {
 enum Reference {
     Assumption,
     RelaxedAssumption,
+    Mixin,
     Role,
     Catalogue,
     Release,
@@ -1601,7 +1644,8 @@ enum Reference {
 impl Reference {
     fn description(self) -> &'static str {
         match self {
-            Self::Assumption | Self::RelaxedAssumption => "an assumption",
+            Self::Assumption | Self::RelaxedAssumption => "an assumption or assumption bundle",
+            Self::Mixin => "a mixin",
             Self::Role => "a declared role",
             Self::Catalogue => "a catalogue",
             Self::Release => "a release",
@@ -1620,7 +1664,11 @@ impl Reference {
 
     fn is_declared(self, program: &ResolvedProgram, name: &str) -> bool {
         match self {
-            Self::Assumption | Self::RelaxedAssumption => program.assumptions.contains_key(name),
+            Self::Assumption | Self::RelaxedAssumption => {
+                program.assumptions.contains_key(name)
+                    || program.assumption_bundles.contains_key(name)
+            }
+            Self::Mixin => program.mixins.contains_key(name),
             Self::Role => program.roles.contains_key(name),
             Self::Catalogue => program.catalogues.contains_key(name),
             Self::Release => program.releases.contains_key(name),
@@ -1699,6 +1747,7 @@ struct Resolver<'a> {
     /// The roles in scope while an arm body is checked.
     arm_roles: Option<ArmRoles>,
     artifact_folds: bool,
+    mixin_context: Option<(&'a ResolvedTheory, &'a str, Span)>,
 }
 
 impl<'a> Resolver<'a> {
@@ -1717,12 +1766,22 @@ impl<'a> Resolver<'a> {
             module: ENTRY,
             arm_roles: None,
             artifact_folds: false,
+            mixin_context: None,
         }
     }
 
     fn enter(&mut self, key: &'a str) {
         self.item = key;
         self.module = self.module_of(key);
+        self.mixin_context = None;
+    }
+
+    fn enter_member(&mut self, theory: &'a ResolvedTheory, name: &str) {
+        self.enter(&theory.name);
+        if let Some(mixin) = theory.member_mixins.get(name) {
+            self.module = self.module_of(&mixin.mixin);
+            self.mixin_context = Some((theory, &mixin.mixin, mixin.site));
+        }
     }
 
     fn module_of(&self, key: &str) -> &'a str {
@@ -1898,21 +1957,44 @@ impl<'a> Resolver<'a> {
             self.enter(key);
             self.observable(observable);
         }
+        for (key, item) in &program.mixins {
+            self.enter(key);
+            self.mixin_template(item);
+        }
         for (key, theory) in &program.theories {
             self.enter(key);
             if let Some((parent, span)) = &theory.extends {
                 self.require_name(parent, *span, Reference::Theory);
             }
+            self.require_all(&theory.without, Reference::Assumption);
             self.require_all(&theory.grants, Reference::Assumption);
             self.require_all(&theory.relaxations, Reference::RelaxedAssumption);
-            self.param_types(&theory.params);
-            for (lo, hi) in theory.params.iter().filter_map(|p| p.bounds.as_ref()) {
-                self.expr(lo, &global, Position::Plain);
-                self.expr(hi, &global, Position::Plain);
-            }
             let locals = self.theory_locals(theory);
-            for def in theory.defs.values() {
+            for param in &theory.params {
+                self.enter_member(theory, &param.name.text);
+                self.param_types(std::slice::from_ref(param));
+                if let Some((lo, hi)) = &param.bounds {
+                    self.expr(lo, &global, Position::Plain);
+                    self.expr(hi, &global, Position::Plain);
+                }
+            }
+            for (name, def) in &theory.defs {
+                self.enter_member(theory, name);
                 self.def(def, &locals);
+            }
+            for (mixin, param) in theory
+                .overridden_mixin_members
+                .values()
+                .filter_map(|member| Some((&member.mixin, member.parameter.as_ref()?)))
+            {
+                self.module = self.module_of(mixin);
+                self.item = &param.key;
+                let param = &param.param;
+                self.param_types(std::slice::from_ref(param));
+                if let Some((lo, hi)) = &param.bounds {
+                    self.expr(lo, &global, Position::Plain);
+                    self.expr(hi, &global, Position::Plain);
+                }
             }
         }
         for (key, def) in &program.defs {
@@ -2206,18 +2288,35 @@ impl<'a> Resolver<'a> {
     }
 
     fn prediction_key(&self, module: &str, name: &str) -> Option<&'a str> {
-        let (owner, local) = name.split_once('.')?;
-        let owner = self.lexical_key(module, owner)?;
-        let (origin, original) = self.program.symbol_origins.get(owner)?;
-        let key = self
-            .names
-            .exports
-            .get(origin)?
-            .get(&format!("{original}.{local}"))?;
-        self.program
-            .bridges
-            .contains_key(key)
-            .then_some(key.as_str())
+        let p = self.program;
+        for (point, _) in name.match_indices('.').rev() {
+            let (owner, local) = (&name[..point], &name[point + 1..]);
+            let Some(owner) = self
+                .direct_binding(module, owner)
+                .and_then(|(key, member)| member.is_none().then_some(key))
+                .filter(|key| p.theories.contains_key(*key))
+            else {
+                continue;
+            };
+            let (origin, original) = p.symbol_origins.get(owner)?;
+            let exposed = format!("{owner}.{local}");
+            if let Some((key, _)) = p.bridges.get_key_value(&exposed) {
+                return Some(key);
+            }
+            if let Some(key) = self
+                .names
+                .exports
+                .get(origin)
+                .and_then(|exports| exports.get(&format!("{original}.{local}")))
+                && p.bridges.contains_key(key)
+            {
+                return Some(key);
+            }
+            if let Some(key) = self.names.mixin_groups.get(&exposed) {
+                return Some(key);
+            }
+        }
+        None
     }
 
     /// The key of the declaration that `name`, written in `module`, denotes among those `accept` admits.
@@ -2317,6 +2416,9 @@ impl<'a> Resolver<'a> {
     }
 
     fn bridge_theory(&self, bridge: &ResolvedBridge) -> Option<&'a ResolvedTheory> {
+        if bridge.mixin.is_some() {
+            return self.program.theories.get(&bridge.theory);
+        }
         let module = self.module_of(&bridge.name);
         let key = self.denoted(module, &bridge.theory, &|p, key| {
             p.theories.contains_key(key)
@@ -2357,6 +2459,15 @@ impl<'a> Resolver<'a> {
                 .map(|param| param.name.text.as_str())
                 .collect();
             bind_params(&mut locals, &level.params);
+            for param in &level.params {
+                let kind = locals.get_mut(param.name.text.as_str()).unwrap();
+                *kind = match kind {
+                    BindingKind::Theory => BindingKind::MemberTheory,
+                    BindingKind::Coordinate => BindingKind::MemberCoordinate,
+                    BindingKind::Function => BindingKind::MemberFunction,
+                    _ => BindingKind::MemberValue,
+                };
+            }
             for name in replaced {
                 locals.insert(name, BindingKind::VariantParam);
             }
@@ -2663,10 +2774,10 @@ impl<'a> Resolver<'a> {
         if owner != key {
             self.record_reference(&key);
         }
-        // Both an imported grant and a referee's requirement must use the defining assumption's key.
+        // Grants, requirements and inclusions use the defining declaration's key.
         let key = if matches!(
             reference,
-            Reference::Assumption | Reference::RelaxedAssumption
+            Reference::Assumption | Reference::RelaxedAssumption | Reference::Mixin
         ) {
             self.program
                 .symbol_origins
@@ -2874,11 +2985,15 @@ impl<'a> Resolver<'a> {
     }
 
     fn bridge(&mut self, bridge: &'a ResolvedBridge) {
-        self.require_name(&bridge.theory, bridge.theory_span, Reference::Theory);
+        let theory = self.bridge_theory(bridge);
+        if let Some(mixin) = &bridge.mixin {
+            self.module = self.module_of(mixin);
+            self.mixin_context = theory.map(|theory| (theory, mixin.as_str(), bridge.span));
+        } else {
+            self.require_name(&bridge.theory, bridge.theory_span, Reference::Theory);
+        }
         self.require_all(&bridge.grants, Reference::Assumption);
-        let outer = self
-            .bridge_theory(bridge)
-            .map_or_else(Locals::new, |theory| self.theory_locals(theory));
+        let outer = theory.map_or_else(Locals::new, |theory| self.theory_locals(theory));
         let mut scope = ArmRoles::default();
         let targets = self.role_list(&bridge.targets, &mut scope);
         let owner = format!("prediction `{}`", bridge.name);
@@ -2890,6 +3005,85 @@ impl<'a> Resolver<'a> {
             &outer,
             &owner,
         );
+    }
+
+    fn mixin_template(&mut self, item: &'a Item) {
+        let ItemKind::Mixin {
+            members,
+            predictions,
+            ..
+        } = &item.kind
+        else {
+            unreachable!();
+        };
+        for member in members {
+            match &member.node {
+                Member::Param(param) => self.param_types(std::slice::from_ref(param)),
+                Member::Def(def) => {
+                    self.param_types(&def.params);
+                    if let Some(ty) = &def.ty {
+                        self.ty(ty);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for prediction in predictions {
+            let ItemKind::Predict {
+                targets,
+                grants,
+                arms,
+                ..
+            } = &prediction.kind
+            else {
+                unreachable!();
+            };
+            self.require_all(targets, Reference::Role);
+            for arm in arms {
+                self.require(&arm.label, Reference::Role);
+            }
+            if let Some(grants) = grants {
+                self.require_all(&grants.node, Reference::Assumption);
+            }
+        }
+        if self.references.is_some() {
+            // Bodies resolve in each host, so a selection carries every declaration they could read.
+            let mut written = BTreeSet::new();
+            let mut read = |expr: &'a Expr| {
+                visit_names(expr, &mut |path| {
+                    written.insert(path.dotted());
+                });
+            };
+            for member in members {
+                match &member.node {
+                    Member::Param(Param {
+                        bounds: Some((lo, hi)),
+                        ..
+                    }) => {
+                        read(lo);
+                        read(hi);
+                    }
+                    Member::Def(def) => read(&def.body),
+                    _ => {}
+                }
+            }
+            for prediction in predictions {
+                if let ItemKind::Predict { arms, .. } = &prediction.kind {
+                    arms.iter().for_each(|arm| read(&arm.body));
+                }
+            }
+            for name in &written {
+                let prefixes = name
+                    .match_indices('.')
+                    .map(|(split, _)| &name[..split])
+                    .chain([name.as_str()]);
+                for prefix in prefixes {
+                    if let Some((key, _)) = self.direct_binding(self.module, prefix) {
+                        self.record_reference(key);
+                    }
+                }
+            }
+        }
     }
 
     fn reduction(&mut self, reduction: &'a ResolvedReduction) {
@@ -3147,7 +3341,11 @@ impl<'a> Resolver<'a> {
             ExprKind::Deriv { var, body } => {
                 if !matches!(
                     locals.get(var.dotted().as_str()),
-                    Some(BindingKind::Coordinate | BindingKind::VariantParam)
+                    Some(
+                        BindingKind::Coordinate
+                            | BindingKind::MemberCoordinate
+                            | BindingKind::VariantParam
+                    )
                 ) {
                     self.diagnostics.push(unresolved(
                         var.span,
@@ -3323,6 +3521,49 @@ impl<'a> Resolver<'a> {
             || self.program.bridges.contains_key(key)
     }
 
+    fn check_mixin_capture(&mut self, name: &str, span: Span, call: bool) {
+        let Some((theory, mixin, site)) = self.mixin_context else {
+            return;
+        };
+        let owner = self.theory_chain(theory).into_iter().find(|level| {
+            level.defs.contains_key(name) || level.params.iter().any(|p| p.name.text == name)
+        });
+        let own = |origin: &str| symbol_id(self.program, origin) == symbol_id(self.program, mixin);
+        if owner.is_some_and(|level| {
+            level
+                .member_mixins
+                .get(name)
+                .is_some_and(|origin| own(&origin.mixin))
+                || level
+                    .overridden_mixin_members
+                    .get(name)
+                    .is_some_and(|origin| own(&origin.mixin))
+        }) {
+            return;
+        }
+        let builtin = MATH_BUILTINS.contains(&name)
+            || PRELUDE_FUNCTIONS.contains(&name)
+            || (!call && PRELUDE_CONSTANTS.contains(&name));
+        // The mixin's own lexical scope decides which module declarations it reads.
+        let global = self.lexical_key(self.module, name).is_some_and(|key| {
+            if call {
+                self.is_callable(key)
+            } else {
+                self.is_value(key)
+            }
+        });
+        if builtin || global {
+            self.diagnostics.push(composition::mixin_capture(
+                self.program,
+                theory,
+                mixin,
+                site,
+                name,
+                span,
+            ));
+        }
+    }
+
     /// Whether `path` names something an expression may read or call there, recording the rewrite when
     /// the declaration it denotes is not keyed by the path as written.
     fn expr_path(
@@ -3346,6 +3587,10 @@ impl<'a> Resolver<'a> {
                         | BindingKind::InlineRow
                         | BindingKind::Theory
                         | BindingKind::Function
+                        | BindingKind::MemberValue
+                        | BindingKind::MemberCoordinate
+                        | BindingKind::MemberTheory
+                        | BindingKind::MemberFunction
                         | BindingKind::Coordinate
                         | BindingKind::VariantParam
                         | BindingKind::Alias
@@ -3384,18 +3629,33 @@ impl<'a> Resolver<'a> {
         if let Some(kind) = locals.get(first)
             && (segments.len() == 1 || self.qualified(self.module, &path.dotted()).is_none())
         {
+            if segments.len() == 1
+                && matches!(
+                    kind,
+                    BindingKind::Member
+                        | BindingKind::MemberValue
+                        | BindingKind::MemberCoordinate
+                        | BindingKind::MemberTheory
+                        | BindingKind::MemberFunction
+                        | BindingKind::VariantParam
+                )
+            {
+                self.check_mixin_capture(first, path.span, call);
+            }
             return match segments.len() {
                 1 => {
                     !call
                         || matches!(
                             kind,
                             BindingKind::Function
+                                | BindingKind::MemberFunction
                                 | BindingKind::Theory
+                                | BindingKind::MemberTheory
                                 | BindingKind::Member
                                 | BindingKind::VariantParam
                         )
                 }
-                2 => matches!(kind, BindingKind::Theory),
+                2 => matches!(kind, BindingKind::Theory | BindingKind::MemberTheory),
                 _ => false,
             };
         }
@@ -3436,6 +3696,15 @@ impl<'a> Resolver<'a> {
                     self.rewrite_path(path.span, vec![key.to_string(), member.to_string()], true);
                     true
                 }
+                // A module-qualified theory may expose a prediction group from its mixins.
+                Some(_) if !call => match self.prediction_key(self.module, &dotted) {
+                    Some(group) => {
+                        self.record_reference(group);
+                        self.rewrite_path(path.span, vec![group.to_owned()], true);
+                        true
+                    }
+                    None => false,
+                },
                 _ => false,
             };
         }
@@ -3695,6 +3964,43 @@ impl Paths<'_> {
 
 /// Calls `f` with each item's key and every path in the item that may name a declaration.
 fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Path)) {
+    for (key, paths) in &mut program.assumption_bundles {
+        Paths { key, f: &mut *f }.paths(paths);
+    }
+    for (key, item) in &mut program.mixins {
+        let ItemKind::Mixin {
+            members,
+            predictions,
+            ..
+        } = &mut item.kind
+        else {
+            unreachable!();
+        };
+        let mut visit = Paths { key, f: &mut *f };
+        for member in members {
+            match &mut member.node {
+                Member::Param(param) => visit.params(std::slice::from_mut(param)),
+                Member::Assume(paths) | Member::Relax(paths) => visit.paths(paths),
+                Member::Include(path) => visit.path(path),
+                Member::Def(def) => visit.def(def),
+            }
+        }
+        for prediction in predictions {
+            if let ItemKind::Predict {
+                targets,
+                grants,
+                arms,
+                ..
+            } = &mut prediction.kind
+            {
+                visit.paths(targets);
+                if let Some(grants) = grants {
+                    visit.paths(&mut grants.node);
+                }
+                visit.arms(arms);
+            }
+        }
+    }
     for (key, a) in &mut program.assumptions {
         if let Some(d) = &mut a.discharge {
             let mut visit = Paths { key, f: &mut *f };
@@ -3808,6 +4114,19 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
         }
         visit.paths(&mut theory.grants);
         visit.paths(&mut theory.relaxations);
+        visit.paths(&mut theory.includes);
+        visit.paths(&mut theory.without);
+        for param in theory
+            .overridden_mixin_members
+            .values_mut()
+            .filter_map(|member| member.parameter.as_mut())
+        {
+            Paths {
+                key: &param.key,
+                f: &mut *visit.f,
+            }
+            .params(std::slice::from_mut(&mut param.param));
+        }
         visit.params(&mut theory.params);
         for def in theory.defs.values_mut() {
             visit.def(def);
@@ -3818,7 +4137,9 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
     }
     for (key, bridge) in &mut program.bridges {
         let mut visit = Paths { key, f: &mut *f };
-        visit.name(&mut bridge.theory, bridge.theory_span);
+        if bridge.mixin.is_none() {
+            visit.name(&mut bridge.theory, bridge.theory_span);
+        }
         visit.paths(&mut bridge.targets);
         visit.paths(&mut bridge.grants);
         visit.arms(&mut bridge.arms);
@@ -3977,6 +4298,13 @@ fn inherit_theory_members(program: &mut ResolvedProgram, diagnostics: &mut Vec<D
                 .as_ref()
                 .and_then(|(parent, _)| program.theories.get(parent))
                 .cloned();
+            let ids = &program.symbol_origins;
+            let canonical = |path: &Path| {
+                let key = path.dotted();
+                ids.get(&key)
+                    .cloned()
+                    .unwrap_or_else(|| (ENTRY.to_owned(), key))
+            };
             let theory = &program.theories[&name];
             if theory.variant
                 && let Some(parent) = &parent
@@ -3987,15 +4315,23 @@ fn inherit_theory_members(program: &mut ResolvedProgram, diagnostics: &mut Vec<D
             let own_params = std::mem::take(&mut theory.params);
             let own_defs = std::mem::take(&mut theory.defs);
             let own_grants = std::mem::take(&mut theory.grants);
+            let own_mixins = std::mem::take(&mut theory.member_mixins);
             if let Some(parent) = parent {
                 theory.params = parent.params;
                 theory.defs = parent.defs;
-                theory.grants = parent.grants;
+                let withheld: BTreeSet<_> = theory.without.iter().map(canonical).collect();
+                theory.grants = parent
+                    .grants
+                    .into_iter()
+                    .filter(|g| !withheld.contains(&canonical(g)))
+                    .collect();
                 theory.origins = parent.origins;
                 theory.relaxed = parent.relaxed;
+                theory.member_mixins = parent.member_mixins;
             }
             for param in own_params {
                 theory.defs.remove(&param.name.text);
+                theory.member_mixins.remove(&param.name.text);
                 theory.origins.insert(param.name.text.clone(), name.clone());
                 match theory
                     .params
@@ -4008,17 +4344,21 @@ fn inherit_theory_members(program: &mut ResolvedProgram, diagnostics: &mut Vec<D
             }
             for (def_name, def) in own_defs {
                 theory.params.retain(|p| p.name.text != def_name);
+                theory.member_mixins.remove(&def_name);
                 theory.origins.insert(def_name.clone(), name.clone());
                 theory.defs.insert(def_name, def);
             }
+            theory.member_mixins.extend(own_mixins);
             let relaxations: BTreeSet<_> = theory.relaxations.iter().map(Path::dotted).collect();
             theory
                 .grants
                 .retain(|grant| !relaxations.contains(&grant.dotted()));
             theory.relaxed.extend(relaxations);
+            let is_candidate = |g: &Path| program.candidate_files.contains(&g.span.file);
             for grant in own_grants {
-                let name = grant.dotted();
-                if !theory.grants.iter().any(|g| g.dotted() == name) {
+                if !theory.grants.iter().any(|g| {
+                    canonical(g) == canonical(&grant) && is_candidate(g) == is_candidate(&grant)
+                }) {
                     theory.grants.push(grant);
                 }
             }

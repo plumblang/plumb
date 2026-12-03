@@ -1,0 +1,494 @@
+use super::*;
+use crate::syntax::ir::{MixinMemberOrigin, OverriddenMixinMember, OverriddenMixinParam, SymbolId};
+
+pub(super) fn instantiate(declarations: &mut Declarations) {
+    let p = &mut declarations.program;
+    let mut resolver = Resolver::new(p, &declarations.names, &mut declarations.diagnostics);
+    require_composition(&mut resolver);
+    let rewrites = resolver.rewrites;
+    apply_rewrites(&rewrites, &mut declarations.diagnostics, |apply| {
+        for_each_path(p, apply);
+    });
+
+    let mut bodies = BTreeMap::new();
+    for (name, item) in declarations.program.mixins.clone() {
+        let ItemKind::Mixin {
+            name: id, members, ..
+        } = item.kind
+        else {
+            unreachable!();
+        };
+        let body = declarations.collect_theory(name.clone(), id.span, item.span, &members);
+        bodies.insert(name, body);
+    }
+    let p = &mut declarations.program;
+    let origins = &p.symbol_origins;
+    let id = |name: &str| {
+        origins
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| (ENTRY.into(), name.into()))
+    };
+    let sort_includes = |paths: &mut [Path]| {
+        paths.sort_by_cached_key(|path| id(&path.dotted()));
+    };
+    for body in bodies.values_mut() {
+        sort_includes(&mut body.includes);
+    }
+    let includes = bodies.iter().map(|(name, body)| (name, &body.includes));
+    check_cycles(
+        includes,
+        "mixin inclusion",
+        &id,
+        &mut declarations.diagnostics,
+    );
+    check_cycles(
+        p.assumption_bundles.iter(),
+        "assumption bundle",
+        &id,
+        &mut declarations.diagnostics,
+    );
+
+    for (host, theory) in &mut p.theories {
+        sort_includes(&mut theory.includes);
+        let mut seen = BTreeSet::new();
+        let mut mixin_members = BTreeMap::new();
+        let mut todo: Vec<_> = theory
+            .includes
+            .iter()
+            .rev()
+            .map(|path| (path, path.span))
+            .collect();
+        while let Some((path, site)) = todo.pop() {
+            let mixin = path.dotted();
+            let Some(body) = bodies.get(&mixin) else {
+                continue;
+            };
+            if !seen.insert(id(&mixin)) {
+                continue;
+            }
+            let source = &p.mixins[&mixin];
+            let ItemKind::Mixin {
+                name: mixin_name,
+                predictions,
+                ..
+            } = &source.kind
+            else {
+                unreachable!();
+            };
+            // Referee inclusions resolve within the independently validated referee closure.
+            if p.candidate_files.contains(&source.span.file)
+                && !p.candidate_files.contains(&site.file)
+            {
+                declarations.diagnostics.push(error(
+                    Code::CandidateShadowing,
+                    site,
+                    format!("referee inclusion resolves to candidate mixin `{mixin}`"),
+                ));
+                continue;
+            }
+            let origin = MixinMemberOrigin {
+                mixin: mixin.clone(),
+                site,
+            };
+            for param in &body.params {
+                let name = &param.name.text;
+                if !declare_mixin_member(
+                    &mut mixin_members,
+                    name,
+                    &mixin,
+                    site,
+                    &mut declarations.diagnostics,
+                ) {
+                    continue;
+                }
+                if theory.params.iter().any(|p| p.name.text == *name)
+                    || theory.defs.contains_key(name)
+                {
+                    theory.overridden_mixin_members.insert(
+                        name.clone(),
+                        OverriddenMixinMember {
+                            mixin: mixin.clone(),
+                            parameter: Some(OverriddenMixinParam {
+                                key: format!("{host}::displaced({name})"),
+                                param: param.clone(),
+                            }),
+                        },
+                    );
+                } else {
+                    theory.params.push(param.clone());
+                    theory.member_mixins.insert(name.clone(), origin.clone());
+                }
+            }
+            for (name, def) in &body.defs {
+                if !declare_mixin_member(
+                    &mut mixin_members,
+                    name,
+                    &mixin,
+                    site,
+                    &mut declarations.diagnostics,
+                ) {
+                    continue;
+                }
+                if theory.params.iter().any(|p| p.name.text == *name)
+                    || theory.defs.contains_key(name)
+                {
+                    theory.overridden_mixin_members.insert(
+                        name.clone(),
+                        OverriddenMixinMember {
+                            mixin: mixin.clone(),
+                            parameter: None,
+                        },
+                    );
+                } else {
+                    theory.defs.insert(name.clone(), def.clone());
+                    theory.member_mixins.insert(name.clone(), origin.clone());
+                }
+            }
+            declarations
+                .mixin_grants
+                .entry(host.clone())
+                .or_default()
+                .extend(
+                    body.grants
+                        .iter()
+                        .map(|grant| Path::named(&grant.dotted(), site)),
+                );
+            let mut groups = BTreeMap::new();
+            for prediction in predictions {
+                let ItemKind::Predict {
+                    name,
+                    targets,
+                    grants,
+                    arms,
+                    ..
+                } = &prediction.kind
+                else {
+                    unreachable!();
+                };
+                let local = &name.text[mixin_name.text.len() + 1..];
+                if !declare(&mut groups, local, name.span, &mut declarations.diagnostics) {
+                    continue;
+                }
+                let name_key = format!("{host}::include({mixin}).{local}");
+                let exposed = format!("{host}.{local}");
+                if let Entry::Vacant(slot) = declarations.names.mixin_groups.entry(exposed.clone())
+                {
+                    slot.insert(name_key.clone());
+                } else {
+                    declarations.diagnostics.push(error(
+                        Code::DuplicateDefinition,
+                        site,
+                        format!("mixins both declare prediction group `{exposed}`"),
+                    ));
+                }
+                p.bridges.insert(
+                    name_key.clone(),
+                    ResolvedBridge {
+                        name: name_key,
+                        theory: host.clone(),
+                        theory_span: theory.name_span,
+                        mixin: Some(mixin.clone()),
+                        targets: targets.clone(),
+                        grants: grants.as_ref().map_or_else(Vec::new, |g| g.node.clone()),
+                        arms: arms.clone(),
+                        span: site,
+                        name_span: name.span,
+                    },
+                );
+            }
+            todo.extend(body.includes.iter().rev().map(|path| (path, site)));
+        }
+    }
+}
+
+pub(super) fn mixin_capture(
+    p: &ResolvedProgram,
+    theory: &ResolvedTheory,
+    mixin: &str,
+    site: Span,
+    name: &str,
+    span: Span,
+) -> Diagnostic {
+    let host = symbol_id(p, &theory.name).1;
+    let mixin = symbol_id(p, mixin).1;
+    let mut diagnostic = error(
+        Code::DuplicateDefinition,
+        span,
+        format!(
+            "host member `{name}` of theory `{host}` shadows a module definition used by mixin `{mixin}`; rename the member"
+        ),
+    );
+    diagnostic.secondary.push(Label {
+        span: site,
+        text: format!("mixin `{mixin}` is included here"),
+    });
+    diagnostic
+}
+
+fn declare_mixin_member(
+    members: &mut BTreeMap<String, String>,
+    name: &str,
+    mixin: &str,
+    span: Span,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> bool {
+    match members.entry(name.to_owned()) {
+        Entry::Vacant(entry) => {
+            entry.insert(mixin.to_owned());
+            true
+        }
+        Entry::Occupied(entry) => {
+            diagnostics.push(error(
+                Code::DuplicateDefinition,
+                span,
+                format!(
+                    "mixins `{}` and `{mixin}` both declare member `{name}`",
+                    entry.get()
+                ),
+            ));
+            false
+        }
+    }
+}
+
+fn check_cycles<'a>(
+    edges: impl Iterator<Item = (&'a String, &'a Vec<Path>)>,
+    kind: &str,
+    id: &impl Fn(&str) -> SymbolId,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let edges: BTreeMap<_, _> = edges
+        .map(|(name, paths)| (id(name), paths.as_slice()))
+        .collect();
+    let mut done = BTreeSet::new();
+    let mut active = BTreeSet::new();
+    for root in edges.keys() {
+        if done.contains(root) {
+            continue;
+        }
+        active.insert(root.clone());
+        let mut stack = vec![(root.clone(), edges[root].iter())];
+        while let Some((node, paths)) = stack.last_mut() {
+            let Some(path) = paths.next() else {
+                let finished = node.clone();
+                active.remove(&finished);
+                done.insert(finished);
+                stack.pop();
+                continue;
+            };
+            let next = id(&path.dotted());
+            if active.contains(&next) {
+                let route = stack
+                    .iter()
+                    .skip_while(|(node, _)| *node != next)
+                    .map(|(node, _)| node.1.as_str())
+                    .chain(std::iter::once(next.1.as_str()))
+                    .collect::<Vec<_>>()
+                    .join(" -> ");
+                diagnostics.push(error(
+                    Code::DependencyCycle,
+                    path.span,
+                    format!("{kind} cycle: {route}"),
+                ));
+            } else if let Some(paths) = edges.get(&next)
+                && !done.contains(&next)
+            {
+                active.insert(next.clone());
+                stack.push((next, paths.iter()));
+            }
+        }
+    }
+}
+
+pub(super) fn finish(declarations: &mut Declarations) {
+    let p = &mut declarations.program;
+    for theory in p.theories.values_mut() {
+        theory.declared_grants.clone_from(&theory.grants);
+    }
+    for (host, grants) in std::mem::take(&mut declarations.mixin_grants) {
+        p.theories.get_mut(&host).unwrap().grants.extend(grants);
+    }
+
+    // Keep original arm bodies through resolution so references to a replaced sibling role are
+    // still recognized as role reads. The direct prediction supplies that role in the plan.
+    let mut direct_roles = BTreeSet::new();
+    let mut mixed_roles = BTreeMap::new();
+    for bridge in p.bridges.values() {
+        let host = symbol_id(p, &bridge.theory);
+        for target in &bridge.targets {
+            let role = symbol_id(p, &target.dotted());
+            if let Some(mixin) = &bridge.mixin {
+                if let Some(previous) = mixed_roles.insert((bridge.theory.as_str(), role), mixin) {
+                    declarations.diagnostics.push(error(
+                        Code::DuplicateDefinition,
+                        target.span,
+                        format!("predictions from mixins `{previous}` and `{mixin}` both target role `{}` in `{}`", target.dotted(), bridge.theory),
+                    ));
+                }
+            } else {
+                direct_roles.insert((host.clone(), role));
+            }
+        }
+    }
+    let origins = &p.symbol_origins;
+    let id = |name: &str| {
+        origins
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| (ENTRY.into(), name.into()))
+    };
+    p.bridges.retain(|_, bridge| {
+        if bridge.mixin.is_none() {
+            return true;
+        }
+        let host = id(&bridge.theory);
+        let kept = |path: &Path| !direct_roles.contains(&(host.clone(), id(&path.dotted())));
+        bridge.targets.retain(kept);
+        bridge.arms.retain(|arm| kept(&arm.label));
+        for grant in &mut bridge.grants {
+            *grant = Path::named(&grant.dotted(), bridge.span);
+        }
+        !bridge.targets.is_empty()
+    });
+    if !p.assumption_bundles.is_empty() {
+        expand_assumptions(p);
+    }
+    let own_grants =
+        p.theories
+            .values()
+            .map(|t| (&t.name, &t.grants))
+            .chain(p.bridges.values().map(|b| {
+                let owner = if b.mixin.is_some() {
+                    &b.theory
+                } else {
+                    &b.name
+                };
+                (owner, &b.grants)
+            }));
+    for (name, paths) in own_grants {
+        for path in paths {
+            if p.candidate_files.contains(&path.span.file) {
+                p.candidate_grants.insert(path.span, name.clone());
+            }
+        }
+    }
+}
+
+fn expand_assumptions(p: &mut ResolvedProgram) {
+    let bundles = &p.assumption_bundles;
+    let origins = &p.symbol_origins;
+    let expand = |paths: &mut Vec<Path>| {
+        let mut seen_bundles = BTreeSet::new();
+        let mut seen_assumptions = BTreeSet::new();
+        let old = std::mem::take(paths);
+        let mut todo = old
+            .iter()
+            .rev()
+            .map(|path| (path, path.span))
+            .collect::<Vec<_>>();
+        while let Some((path, site)) = todo.pop() {
+            let name = path.dotted();
+            let id = origins
+                .get(&name)
+                .cloned()
+                .unwrap_or_else(|| (ENTRY.into(), name.clone()));
+            if let Some(bundle) = bundles.get(&name) {
+                // A repeat at a different use site can have different grant authority.
+                if seen_bundles.insert((id, site)) {
+                    todo.extend(bundle.iter().rev().map(|path| (path, site)));
+                }
+            } else if seen_assumptions.insert((id, p.candidate_files.contains(&site.file))) {
+                paths.push(if path.span == site {
+                    path.clone()
+                } else {
+                    Path::named(&name, site)
+                });
+            }
+        }
+    };
+    for theory in p.theories.values_mut() {
+        expand(&mut theory.grants);
+        expand(&mut theory.declared_grants);
+        expand(&mut theory.without);
+        expand(&mut theory.relaxations);
+    }
+    for bridge in p.bridges.values_mut() {
+        expand(&mut bridge.grants);
+    }
+    for reduction in p.reductions.values_mut() {
+        expand(&mut reduction.requires);
+        expand(&mut reduction.grants);
+    }
+    for nuisance in p.nuisances.values_mut() {
+        expand(&mut nuisance.assuming);
+    }
+    for bounded in p.bounded.values_mut() {
+        expand(&mut bounded.assuming);
+    }
+    for correlation in p.correlations.values_mut() {
+        expand(&mut correlation.assuming);
+    }
+    for observable in p.observables.values_mut() {
+        for stage in &mut observable.stages {
+            match &mut stage.node {
+                Stage::Assuming(paths)
+                | Stage::NoNoise(paths)
+                | Stage::Conditioned {
+                    requires: paths, ..
+                }
+                | Stage::Noise {
+                    assuming: paths, ..
+                }
+                | Stage::SupersedesFor { unless: paths, .. } => expand(paths),
+                _ => {}
+            }
+        }
+    }
+    for judges in p
+        .compares
+        .values_mut()
+        .map(|c| &mut c.judges)
+        .chain(p.claims.values_mut().map(|c| &mut c.judges))
+        .chain(p.fits.values_mut().map(|f| &mut f.decl.judges))
+    {
+        for judge in judges {
+            if let Judge::Assuming(paths) = &mut judge.node {
+                expand(paths);
+            }
+        }
+    }
+    for scope in p.scopes.values_mut() {
+        for entry in &mut scope.entries {
+            if let ScopeEntry::Policy(ScopePolicy::Allow(paths)) = &mut entry.node {
+                expand(paths);
+            }
+        }
+    }
+}
+
+/// Bundles, inclusions and mixin premises name declarations before mixins are instantiated.
+pub(super) fn require_composition(resolver: &mut Resolver<'_>) {
+    let p = resolver.program;
+    for (name, paths) in &p.assumption_bundles {
+        resolver.enter(name);
+        resolver.require_all(paths, Reference::Assumption);
+    }
+    for (name, theory) in &p.theories {
+        resolver.enter(name);
+        resolver.require_all(&theory.includes, Reference::Mixin);
+    }
+    for (name, item) in &p.mixins {
+        resolver.enter(name);
+        let ItemKind::Mixin { members, .. } = &item.kind else {
+            unreachable!();
+        };
+        for member in members {
+            match &member.node {
+                Member::Include(path) => resolver.require(path, Reference::Mixin),
+                Member::Assume(paths) => resolver.require_all(paths, Reference::Assumption),
+                _ => {}
+            }
+        }
+    }
+}

@@ -2591,16 +2591,22 @@ impl ConstVal {
     }
 }
 
+pub(crate) type LiteralSite = (crate::syntax::span::Span, Option<String>);
+
+pub(crate) fn literal_site(expr: &Expr, owner: Option<&ResolvedTheory>) -> LiteralSite {
+    (expr.span, owner.map(|theory| theory.name.clone()))
+}
+
 /// Evaluates `expr` if and only if it is built purely from numeric/quantity literals, arithmetic,
 /// pure math builtins, constant `let` bindings, and 0-argument candidate definitions (no free
 /// parameters, binders, or library symbols). Records every inlined 0-argument candidate `def` body
-/// span in `inlined`.
+/// location and theory instance in `inlined`.
 pub(crate) fn eval_const_expr(
     program: &ElaboratedProgram,
     owner: Option<&ResolvedTheory>,
     expr: &Expr,
     locals: &BTreeSet<&str>,
-    inlined: &mut BTreeSet<crate::syntax::span::Span>,
+    inlined: &mut BTreeSet<LiteralSite>,
 ) -> Option<ConstVal> {
     use crate::evaluate::graph::{Lexical, Node, Target, resolve};
     use crate::syntax::ir::Frac;
@@ -2618,8 +2624,8 @@ pub(crate) fn eval_const_expr(
         locals: &BTreeSet<&str>,
         env: &Env<Real>,
         env_dims: &BTreeMap<String, Option<DimRatVec>>,
-        active_defs: &mut BTreeSet<crate::syntax::span::Span>,
-        inlined: &mut BTreeSet<crate::syntax::span::Span>,
+        active_defs: &mut BTreeSet<LiteralSite>,
+        inlined: &mut BTreeSet<LiteralSite>,
     ) -> Option<ConstVal> {
         match &expr.kind {
             ExprKind::Number(_) => Some(ConstVal {
@@ -2777,7 +2783,7 @@ pub(crate) fn eval_const_expr(
                 {
                     return None;
                 }
-                let (def, def_owner) = match resolve(
+                let (def, def_owner, mixed) = match resolve(
                     p,
                     Lexical {
                         theory: owner,
@@ -2786,17 +2792,24 @@ pub(crate) fn eval_const_expr(
                     path,
                     crate::syntax::ast::NameUse::Value,
                 ) {
-                    Some(Target::Node(Node::Def(name))) => (&p.defs[&name].def, None),
+                    Some(Target::Node(Node::Def(name))) => (&p.defs[&name].def, None, false),
                     Some(Target::Node(Node::TheoryDef(t_name, member))) => {
                         let t = &p.theories[&t_name];
-                        (&t.defs[&member], Some(t))
+                        (
+                            &t.defs[&member],
+                            Some(t),
+                            p.candidate_mixin_member(t, &member),
+                        )
                     }
                     _ => return None,
                 };
-                if !def.params.is_empty() || !p.candidate_files.contains(&def.body.span.file) {
+                if !def.params.is_empty()
+                    || !(mixed || p.candidate_files.contains(&def.body.span.file))
+                {
                     return None;
                 }
-                if !active_defs.insert(def.body.span) {
+                let site = literal_site(&def.body, def_owner);
+                if !active_defs.insert(site.clone()) {
                     return None;
                 }
                 let empty_locals = BTreeSet::new();
@@ -2811,9 +2824,9 @@ pub(crate) fn eval_const_expr(
                     active_defs,
                     inlined,
                 );
-                active_defs.remove(&def.body.span);
+                active_defs.remove(&site);
                 if res.is_some() {
-                    inlined.insert(def.body.span);
+                    inlined.insert(site);
                 }
                 res
             }
