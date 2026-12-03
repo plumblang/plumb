@@ -423,6 +423,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/chronometers.plumb"),
     ),
     (
+        "std.cosmology.cmb.aps_lensing",
+        "std/cosmology/cmb/aps_lensing.plumb",
+        include_str!("../std/cosmology/cmb/aps_lensing.plumb"),
+    ),
+    (
         "std.cosmology.cmb.early_lcdm",
         "std/cosmology/cmb/early_lcdm.plumb",
         include_str!("../std/cosmology/cmb/early_lcdm.plumb"),
@@ -1236,6 +1241,26 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/cchp_r24_paired.table.json",
         include_str!("../std/data/cchp_r24_paired.table.json"),
+    ),
+    (
+        "data/cmb_aps_lensing.axes.json",
+        include_str!("../std/data/cmb_aps_lensing.axes.json"),
+    ),
+    (
+        "data/cmb_aps_lensing_bandpowers.csv",
+        include_str!("../std/data/cmb_aps_lensing_bandpowers.csv"),
+    ),
+    (
+        "data/cmb_aps_lensing_covariance.json",
+        include_str!("../std/data/cmb_aps_lensing_covariance.json"),
+    ),
+    (
+        "data/cmb_aps_lensing_multipoles.axes.json",
+        include_str!("../std/data/cmb_aps_lensing_multipoles.axes.json"),
+    ),
+    (
+        "data/cmb_aps_lensing_windows.csv",
+        include_str!("../std/data/cmb_aps_lensing_windows.csv"),
     ),
     (
         "data/dark_matter_lz_ws2022_ws2024_si.axes.json",

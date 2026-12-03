@@ -1,0 +1,61 @@
+-- Qu et al., arXiv:2504.20038v2, Eq. (1), Fig. 2 and supplement.
+-- https://github.com/qujia7/spt_act_likelihood/tree/cfd88b8ebe24e969d407637fd2ac20a31220ac29
+-- actplanckspt3g_extended, lens_only=True, like_corrections=False, indep=False.
+-- Select original zero-based indices 2..14 and 18..42 from the 43-band
+-- release. The order is 13 ACT DR6, 9 Planck PR4 and 16 SPT-3G M2PM bands.
+roles cmb {
+  aps_convergence_bandpower "Windowed C_L of the reconstructed lensing convergence for the joint ACT, Planck and SPT likelihood"
+  convergence_spectrum "Unwindowed C_L of the CMB lensing convergence"
+}
+
+assumption calibration.aps_lensing_window_response: CalibrationAndInstrument "Use the released ACT, Planck and SPT response windows on the convergence power spectrum. In this lensing-only likelihood the ACT and Planck corrections for dependence on the primary CMB spectra are marginalized in the covariance. SPT M2PM uses its released marginalized reconstruction."
+
+assumption stat.aps_lensing_joint_covariance: StatisticalModel "Use the released lensing-only Gaussian covariance with analytic cross-survey terms and the release's Hartlap precision correction."
+
+artifact aps_lensing_axes: Axes
+  from "data/cmb_aps_lensing.axes.json"
+  rows 38
+
+artifact aps_lensing_bandpowers: CSV
+  from "data/cmb_aps_lensing_bandpowers.csv"
+  axes aps_lensing_axes
+  layout table
+  labels "id"
+  rows 38
+
+-- Select matching rows and columns of
+-- covmat_actplanckspt3g_analytic_offdiagonal.txt. Average the printed
+-- triangles pairwise to remove their numerical asymmetry. The release uses
+-- 400 simulations and 38 bands, scaling the precision by
+-- (400 - 38 - 2) / (400 - 1) = 360/399. Multiply each covariance entry
+-- by 399/360 in exact rational arithmetic.
+artifact aps_lensing_covariance: Matrix
+  from "data/cmb_aps_lensing_covariance.json"
+  axes aps_lensing_axes
+
+artifact aps_lensing_multipoles: Axes
+  from "data/cmb_aps_lensing_multipoles.axes.json"
+  rows 3102
+
+-- ACT and Planck windows correspond to L=0..2999, padded with zeros.
+-- SPT's muse_likelihood.npz/bpwf starts at L=1; take L=1..3101 as in the
+-- reference standardization and prepend zero at L=0.
+artifact aps_lensing_windows: CSV
+  from "data/cmb_aps_lensing_windows.csv"
+  axes aps_lensing_axes, aps_lensing_multipoles
+  layout matrix
+  rows 38
+
+-- Planck's early CamSpec compression includes the same PR4 lensing product.
+-- NPIPE is also a reprocessing of the Planck HFI sky used by the primary fit.
+-- The SPT primary and reconstructed products reuse the 2019–2020 Main field.
+inference aps_reconstructed_cmb_lensing: Vector[aps_lensing_axes, Dimensionless] {
+  value aps_lensing_bandpowers["clkk"]
+  noise gaussian(cov = aps_lensing_covariance) assuming stat.aps_lensing_joint_covariance
+  derived from benchmark.act_dr6_baseline_lensing, benchmark.planck_pr4_lensing, benchmark.planck_hfi_high_ell_sky, benchmark.spt3g_d1_main_2019_2020, benchmark.spt3g_m2pm_lensing
+  conditioned on aps_lensing_only requires calibration.aps_lensing_window_response
+}
+
+-- With kappa = -nabla^2 phi / 2 on the unit sphere, use this conversion
+-- before applying the windows if the input spectrum is C_L^(phi phi).
+def cmb_convergence_cl(L, C_phi_phi): Dimensionless = (L * (L + 1) / 2)^2 * C_phi_phi

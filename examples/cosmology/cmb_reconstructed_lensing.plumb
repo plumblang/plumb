@@ -1,0 +1,101 @@
+import std.cosmology.cmb.aps_lensing
+import std.cosmology.cmb.early_lcdm
+import std.cosmology.cmb.spt_d1_ee_tail
+
+-- LAMBDA ACT DR6 likelihood release 1.2,
+-- https://lambda.gsfc.nasa.gov/product/act/actadv_dr6_lensing_lh_get.html
+-- like_corrs/cosmo2017_10K_acc3_lenspotentialCls.dat column 6:
+-- convert [L(L+1)]² C_L^(phi phi)/(2 pi) to C_L^(kappa kappa)
+-- with 2 pi / 4, then multiply by aps_lensing_windows.
+-- The upstream lensing likelihood test uses this same fiducial spectrum.
+table aps_fiducial_reference(band, power)
+  | act02 => 0, 2.1354917885134886e-07
+  | act03 => 1, 1.821242347809823e-07
+  | act04 => 2, 1.4343119283547904e-07
+  | act05 => 3, 1.0833799401864329e-07
+  | act06 => 4, 8.073481380688594e-08
+  | act07 => 5, 6.042136276646549e-08
+  | act08 => 6, 4.536859630848664e-08
+  | act09 => 7, 3.390025757001565e-08
+  | act10 => 8, 2.5357045383843675e-08
+  | act11 => 9, 1.9205129356720058e-08
+  | act12 => 10, 1.4758503282199426e-08
+  | act13 => 11, 1.1069226480358536e-08
+  | act14 => 12, 8.23585550636039e-09
+  | pr4_00 => 13, 2.1697126557691054e-07
+  | pr4_01 => 14, 2.030035230041842e-07
+  | pr4_02 => 15, 1.588676749955585e-07
+  | pr4_03 => 16, 1.2195353005416325e-07
+  | pr4_04 => 17, 9.578794370269003e-08
+  | pr4_05 => 18, 7.73649150792152e-08
+  | pr4_06 => 19, 6.398518715181185e-08
+  | pr4_07 => 20, 5.3904362012262966e-08
+  | pr4_08 => 21, 4.599449697488973e-08
+  | spt00 => 22, 2.2254110829903508e-07
+  | spt01 => 23, 2.1181429259444597e-07
+  | spt02 => 24, 1.8288526134333385e-07
+  | spt03 => 25, 1.4958874544607725e-07
+  | spt04 => 26, 1.212786644577893e-07
+  | spt05 => 27, 9.58078252963923e-08
+  | spt06 => 28, 7.332205900092674e-08
+  | spt07 => 29, 5.4289522002195534e-08
+  | spt08 => 30, 3.8904690815903895e-08
+  | spt09 => 31, 2.7226396205496766e-08
+  | spt10 => 32, 1.8550019970109634e-08
+  | spt11 => 33, 1.2451343755397854e-08
+  | spt12 => 34, 8.19356044972715e-09
+  | spt13 => 35, 5.3455477081063966e-09
+  | spt14 => 36, 3.4552248585213358e-09
+  | spt15 => 37, 2.170469293206516e-09
+
+theory aps_fiducial_bands {
+  predict cmb.aps_convergence_bandpower(band) = sum(row in aps_fiducial_reference, if row["band"] == band then row["power"] else 0)
+}
+
+theory zero_cmb_lensing {
+  predict cmb.aps_convergence_bandpower = 0
+}
+
+theory unwindowed_cmb_lensing {
+  predict cmb.convergence_spectrum(L) = cmb_convergence_cl(L, 1e-15)
+}
+
+-- Reproduce the lens-only extended-variant upstream test (41.27 after
+-- its precision correction). This is a released-inputs arithmetic check.
+compare aps_fiducial: aps_reconstructed_cmb_lensing ~ aps_fiducial_bands
+  assuming calibration.aps_lensing_window_response
+  accept 41.26 < chi2 < 41.28
+  expect compared
+  by gaussian_ldlt
+
+compare aps_no_lensing: aps_reconstructed_cmb_lensing ~ zero_cmb_lensing
+  assuming calibration.aps_lensing_window_response
+  accept chi2 <= 60
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare aps_without_window: aps_reconstructed_cmb_lensing ~ unwindowed_cmb_lensing
+  assuming calibration.aps_lensing_window_response
+  accept chi2 <= 60
+  expect blocked missing_bridge
+  by gaussian_ldlt
+
+-- Supply every compared role so the refusal tests data dependence.
+theory cmb_overlap_probe extends zero_cmb_lensing {
+  predict early.theta_star = 0.01041
+  predict cosmo.omega_b = 0.0224
+  predict early.omega_bc = 0.142
+  predict cmb.spt_d1_ee_bandpower = 0 K^2
+}
+
+compare aps_reuses_planck_pr4: aps_reconstructed_cmb_lensing, planck_pr4_camspec_compressed ~ cmb_overlap_probe
+  assuming calibration.aps_lensing_window_response, regime.early_cmb_compression, ontology.standard_bbn_recombination
+  accept chi2 <= 60
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare aps_reuses_spt_maps: aps_reconstructed_cmb_lensing, spt_d1_ee_damping_tail ~ cmb_overlap_probe
+  assuming calibration.aps_lensing_window_response, regime.primary_cmb_damping_transfer, calibration.spt_d1_lite_ee_response
+  accept chi2 <= 60
+  expect blocked unknown_dataset_dependence
+  by consistency_graph

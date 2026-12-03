@@ -907,6 +907,20 @@
         "data/cc_moresco15_means.json"
       ]
     },
+    "std.cosmology.cmb.aps_lensing": {
+      "path": "cosmology/cmb/aps_lensing.plumb",
+      "sha256": "a4f1ec8d834b94f5728392fd7cf94900a68d3a41eae2b8efa677e9c27343eaa1",
+      "byte_length": 3262,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/cmb_aps_lensing.axes.json",
+        "data/cmb_aps_lensing_bandpowers.csv",
+        "data/cmb_aps_lensing_covariance.json",
+        "data/cmb_aps_lensing_multipoles.axes.json",
+        "data/cmb_aps_lensing_windows.csv"
+      ]
+    },
     "std.cosmology.cmb.early_lcdm": {
       "path": "cosmology/cmb/early_lcdm.plumb",
       "sha256": "04546e7c789aa37a06a5e244175f3df83acb4dca5149fe8dcabae5a6cd2d806f",
@@ -2691,6 +2705,31 @@
       "path": "data/cchp_r24_paired.table.json",
       "sha256": "902b537baf2999a5e0a4006aa714c5068f0900d0f9fe8335d215c55e9a32ba11",
       "byte_length": 3173
+    },
+    "data/cmb_aps_lensing.axes.json": {
+      "path": "data/cmb_aps_lensing.axes.json",
+      "sha256": "3790e2fce8dac4122163f1ed55a800a0125488aac64632b26ad0429ba277ee60",
+      "byte_length": 3883
+    },
+    "data/cmb_aps_lensing_bandpowers.csv": {
+      "path": "data/cmb_aps_lensing_bandpowers.csv",
+      "sha256": "8c19493646c6e00f9b911df603741e02883fb2e5e9c5c1710ba570e0cd53ef27",
+      "byte_length": 1159
+    },
+    "data/cmb_aps_lensing_covariance.json": {
+      "path": "data/cmb_aps_lensing_covariance.json",
+      "sha256": "480e4bbb3c2a4fca541627c8439606f0521658913afb2247ad532271c168ae6f",
+      "byte_length": 65715
+    },
+    "data/cmb_aps_lensing_multipoles.axes.json": {
+      "path": "data/cmb_aps_lensing_multipoles.axes.json",
+      "sha256": "0ac1081b5331b2cde321ead4b8359c087e53b3e1f010d82762cc5cc87c6c53de",
+      "byte_length": 289458
+    },
+    "data/cmb_aps_lensing_windows.csv": {
+      "path": "data/cmb_aps_lensing_windows.csv",
+      "sha256": "8caebed9b964d9cf5d1d80cc803741c192ee9d60e2e9accb05d8bd331d26e5af",
+      "byte_length": 333606
     },
     "data/dark_matter_lz_ws2022_ws2024_si.axes.json": {
       "path": "data/dark_matter_lz_ws2022_ws2024_si.axes.json",

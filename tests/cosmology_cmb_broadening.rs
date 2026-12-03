@@ -59,3 +59,25 @@ fn spt_damping_tail_needs_the_windowed_primary_spectrum() {
         assert_eq!(finding.measures["overlap.class"], "SharedLineage", "{name}");
     }
 }
+
+#[test]
+fn reconstructed_lensing_checks_planck_and_spt_map_lineage() {
+    let run = check_example("reconstructed_lensing", 5);
+    for (finding, tags) in [
+        (
+            "aps_reuses_planck_pr4",
+            &["planck_pr4_lensing", "planck_hfi_high_ell_sky"][..],
+        ),
+        ("aps_reuses_spt_maps", &["spt3g_d1_main_2019_2020"][..]),
+    ] {
+        let disposition = &run.report.findings[finding].disposition;
+        assert!(
+            matches!(disposition, Disposition::Blocked {
+                reason: RefusalReason::UnknownDatasetDependence,
+                detail,
+                ..
+            } if tags.iter().all(|tag| detail.contains(tag))),
+            "{disposition:?}"
+        );
+    }
+}

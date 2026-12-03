@@ -763,6 +763,18 @@
       ],
       "artifacts": []
     },
+    "cosmology.cmb_reconstructed_lensing": {
+      "path": "cosmology/cmb_reconstructed_lensing.plumb",
+      "sha256": "3414d547e65448f91c17ea3dbce1639a556e0c3ffa1354e3758251e14f4061b2",
+      "byte_length": 4021,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb.aps_lensing",
+        "std.cosmology.cmb.early_lcdm",
+        "std.cosmology.cmb.spt_d1_ee_tail"
+      ],
+      "artifacts": []
+    },
     "cosmology.cmb_spt_damping_tail": {
       "path": "cosmology/cmb_spt_damping_tail.plumb",
       "sha256": "d0fb9d5902e3a1535e2c589f886fbf2171dbb137c720a9c6646281ffca83a531",
