@@ -376,3 +376,126 @@ theory proposal {
         serde_json::from_slice(&fs::read(out_p0342.join("diagnostics.json")).unwrap()).unwrap();
     assert_eq!(audit_disk, audit_body);
 }
+
+#[test]
+fn cli_lists_modules_and_scopes_and_enforces_deny_statuses() {
+    use std::process::Command;
+    let dir = tempdir().unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    // 1. `plumb list modules` (plain + JSON)
+    let mods_plain = run(&["list", "modules"]);
+    assert!(mods_plain.status.success());
+    let mods_text = String::from_utf8(mods_plain.stdout).unwrap();
+    assert!(mods_text.contains("std.core"), "{mods_text}");
+    let mods_json: serde_json::Value =
+        serde_json::from_slice(&run(&["list", "modules", "--json"]).stdout).unwrap();
+    let mods_arr = mods_json.as_array().unwrap();
+    assert!(!mods_arr.is_empty());
+    assert!(mods_arr.iter().any(|m| m["module"] == "std.core"));
+
+    // 2. `plumb list scopes` (plain + JSON)
+    let scopes_plain = run(&["list", "scopes"]);
+    assert!(scopes_plain.status.success());
+    let scopes_text = String::from_utf8(scopes_plain.stdout).unwrap();
+    assert!(scopes_text.contains("checks="), "{scopes_text}");
+    let scopes_json: serde_json::Value =
+        serde_json::from_slice(&run(&["list", "scopes", "--json"]).stdout).unwrap();
+    let scopes_arr = scopes_json.as_array().unwrap();
+    assert!(!scopes_arr.is_empty());
+    assert!(
+        scopes_arr
+            .iter()
+            .all(|s| s["scope"].is_string() && s["module"].is_string() && s["checks"].is_u64())
+    );
+
+    // 3. `--deny` on `plumb check`: default exits 0; matching `--deny conflict` exits 1; non-matching exits 0.
+    fs::write(
+        dir.path().join("conflict.plumb"),
+        "claim bad : 1 == 2 by exact_rational\n",
+    )
+    .unwrap();
+    assert_eq!(run(&["check", "conflict.plumb"]).status.code(), Some(0));
+    assert_eq!(
+        run(&["check", "--deny", "blocked", "conflict.plumb"])
+            .status
+            .code(),
+        Some(0)
+    );
+    let denied_plain = run(&["check", "--deny", "conflict", "conflict.plumb"]);
+    assert_eq!(denied_plain.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&denied_plain.stderr).contains("conflict"));
+    let denied_json = run(&["check", "--json", "--deny", "conflict", "conflict.plumb"]);
+    assert_eq!(denied_json.status.code(), Some(1));
+    assert!(denied_json.stderr.is_empty());
+    let parsed_json: serde_json::Value = serde_json::from_slice(&denied_json.stdout).unwrap();
+    assert_eq!(
+        parsed_json["findings"]["bad"]["disposition"]["disposition"],
+        "evaluated"
+    );
+
+    // 4. `--deny` on `plumb audit`: contradicted matches `--deny contradicted` and `--deny conflict`, not `--deny uncovered`.
+    let std_dir = dir.path().join("std");
+    fs::create_dir_all(&std_dir).unwrap();
+    fs::write(
+        std_dir.join("referee.plumb"),
+        r#"
+role demo.x : m
+measurement obs : demo.x = 10 +- 0.5 m
+scope frozen {
+  check main : obs accept chi2 <= 4
+}
+"#,
+    )
+    .unwrap();
+    plumb::runner::lock_dir(&std_dir).unwrap();
+    fs::write(
+        dir.path().join("cand.plumb"),
+        r#"
+theory proposal {
+  x in [0, 2] m
+  predict demo.x = x
+}
+"#,
+    )
+    .unwrap();
+    let audit_args = |extra: &[&str]| {
+        let mut args = vec![
+            "audit",
+            "--std",
+            std_dir.to_str().unwrap(),
+            "--theory",
+            "proposal",
+            "--scope",
+            "frozen",
+        ];
+        args.extend_from_slice(extra);
+        args.push("cand.plumb");
+        run(&args)
+    };
+    assert_eq!(audit_args(&[]).status.code(), Some(0));
+    assert_eq!(
+        audit_args(&["--deny", "uncovered"]).status.code(),
+        Some(0)
+    );
+    assert_eq!(
+        audit_args(&["--deny", "contradicted"]).status.code(),
+        Some(1)
+    );
+    assert_eq!(
+        audit_args(&["--deny", "uncovered", "--deny", "contradicted"])
+            .status
+            .code(),
+        Some(1)
+    );
+
+    // 5. Subcommand `--help` includes flag descriptions.
+    let help = String::from_utf8(run(&["audit", "--help"]).stdout).unwrap();
+    assert!(help.contains("--fix") && help.contains("--deny"), "{help}");
+}

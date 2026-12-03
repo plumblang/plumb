@@ -60,7 +60,7 @@ With the `plumb` binary installed, start with these commands.
 - For a published mass scan, `select model coordinate curve["rest_energy"] == wimp.rest_energy` selects the candidate's predicted rest energy in the typed column's units. Role aliases preserve identity. A 9 GeV prediction selects 9 GeV even with a separate 40 GeV binding. An off-grid prediction gives `unassessed no_applicable_checker` with `exclusion_contour`. For a manual lookup, use `select mask covariate curve["rest_energy"] == query_energy` with a unit-bearing `at query_energy` binding.
 - Use `sum` or `prod` over inline tables in claims, definitions, or predictions, or in a direct `exact_rational` or `interval_enclosure` claim over a pinned table with one unit declared per column, for example `Table[Dimensionless, mag]`. The table keeps its data lineage. Supply a separate covariance model when comparing observations.
 - In `Table` and `Matrix` artifacts, quote decimal and rational values. Set `axis_manifest_sha256` to the exact digest of the `Axes` file. Run `plumb lock <dir>` to pin the inputs.
-- Completed checks, including `Conflict` and `Blocked`, exit `0`. Input and validation errors exit `2`. Internal or I/O execution errors exit `3`.
+- Completed checks, including `Conflict` and `Blocked`, exit `0` by default (pass repeatable `--deny <status>` on `check`/`audit` to exit `1` when a status matches). Input and validation errors exit `2` (under `--json`, static errors emit a structured JSON report to stdout and `<out>/diagnostics.json`). Internal or I/O execution errors exit `3`. Use `plumb list checkers|modules|scopes` to inspect built-in checkers, embedded `std.*` modules, and embedded scopes.
 
 ## Built-in unit symbols
 

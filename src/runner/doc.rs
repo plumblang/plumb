@@ -1,4 +1,7 @@
 use crate::stdlib::EMBEDDED_STD;
+use crate::syntax::ast::{ItemKind, ScopeEntry};
+use crate::syntax::parser::parse;
+use crate::syntax::span::SourceFile;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -6,6 +9,62 @@ pub struct StdModuleDoc {
     pub module: &'static str,
     pub path: &'static str,
     pub content: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StdModuleEntry {
+    pub module: &'static str,
+    pub path: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StdScopeEntry {
+    pub scope: String,
+    pub module: &'static str,
+    pub path: &'static str,
+    pub checks: usize,
+    pub open: usize,
+}
+
+pub fn list_std_modules() -> Vec<StdModuleEntry> {
+    EMBEDDED_STD
+        .iter()
+        .map(|&(module, path, _)| StdModuleEntry { module, path })
+        .collect()
+}
+
+pub fn list_std_scopes() -> Vec<StdScopeEntry> {
+    let mut scopes = Vec::new();
+    for &(module, path, content) in EMBEDDED_STD {
+        let file = SourceFile::new(path, content);
+        let parsed = parse(&file);
+        for item in &parsed.module.items {
+            if let ItemKind::Scope { name, entries } = &item.kind {
+                let mut checks = 0;
+                let mut open = 0;
+                for entry in entries {
+                    match &entry.node {
+                        ScopeEntry::AuditBlock { .. } | ScopeEntry::Obligation { .. } => {
+                            checks += 1;
+                        }
+                        ScopeEntry::Open { .. } => {
+                            open += 1;
+                        }
+                        ScopeEntry::Policy(_) => {}
+                    }
+                }
+                scopes.push(StdScopeEntry {
+                    scope: name.dotted(),
+                    module,
+                    path,
+                    checks,
+                    open,
+                });
+            }
+        }
+    }
+    scopes.sort_by(|a, b| a.scope.cmp(&b.scope).then(a.module.cmp(b.module)));
+    scopes
 }
 
 pub fn find_std_module(query: &str) -> Option<StdModuleDoc> {

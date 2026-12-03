@@ -120,12 +120,12 @@ Typical 2-model pattern:
 
 ## CLI Reference & Exit Codes
 
-All commands support `--json` for machine-readable output.
+All commands support `--json` for machine-readable output. On `plumb check --json` and `plumb audit --json`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2`, `diagnostics: [...]`) to stdout and, when `--out <dir>` is passed, atomically write `<dir>/diagnostics.json`.
 
 | Command | Purpose |
 | --- | --- |
-| `plumb check <file.plumb> [--out <dir>] [--parent <receipt.json>] [--std <dir>]` | Check a `.plumb` module, optionally chain to a verified parent receipt, and write an atomic receipt + report. |
-| `plumb audit <file.plumb> --theory <name> --scope <name> [--witness <file.json>] [--fix <file.json>] [--parent <receipt.json>] [--out <dir>] [--std <dir>]` | Test a theory against a frozen library scope and emit `audit_summary` (`status`, `next_action`, `complexity`). |
+| `plumb check <file.plumb> [--out <dir>] [--parent <receipt.json>] [--std <dir>] [--deny <status>]...` | Check a `.plumb` module, optionally chain to a verified parent receipt, and write an atomic receipt + report. |
+| `plumb audit <file.plumb> --theory <name> --scope <name> [--witness <file.json>] [--fix <file.json>] [--parent <receipt.json>] [--out <dir>] [--std <dir>] [--deny <status>]...` | Test a theory against a frozen library scope and emit `audit_summary` (`status`, `next_action`, `complexity`). |
 | `plumb parity <file.plumb> --theory <name> --scope <name> --points <file.json> [--std <dir>]` | Export exact per-block $\chi^2$ and Gaussian log-likelihood at fixed parameter points for external MCMC/fitter parity checks. |
 | `plumb fmt <file.plumb>... [--check]` | Format one or more `.plumb` modules into canonical layout. |
 | `plumb lock [path] [--check]` | Generate or verify `plumb.lock` (or `std/lock.json` for `std`), automatically pinning referenced `.lean` proofs and local Lake inputs. |
@@ -133,7 +133,7 @@ All commands support `--json` for machine-readable output.
 | `plumb trace <receipt.json> [check]` | Print the full transitive assumption, bias, and discharged-premise/Lean-axiom chain for a receipt. |
 | `plumb compare <left.json> <right.json>` | Run the comparability gate across two receipts. |
 | `plumb show <receipt.json \| checker \| std.<module>>` | Summarize a receipt, describe a checker, or print a `std` module verbatim. |
-| `plumb list checkers` | List all 20 built-in `by <method>` verification checkers. |
+| `plumb list <checkers \| modules \| scopes>` | List all 20 built-in `by <method>` verification checkers, embedded `std.*` modules, or frozen `std.*` scopes. |
 | `plumb explain <CODE>` | Explain a diagnostic code (e.g., `plumb explain P0315`). |
 | `plumb lean goal <file.plumb> [--claim <name>]` | Print the Plumb-generated Lean 4 theorem target for the selected claim. |
 | `plumb lean init <file.plumb> --claim <name> [--force]` | Scaffold a sidecar `.lean` proof file for a `by lean "..."` claim. |
@@ -142,7 +142,8 @@ All commands support `--json` for machine-readable output.
 
 ### Exit Codes
 
-- **`0`** — Completed cleanly. Note that scientific `Conflict`, `Blocked`, `NonIdentifiable`, `SystematicsLimited`, and `Unresolved` dispositions are valid audit outcomes and exit **`0`**!
+- **`0`** — Completed cleanly. Note that scientific `Conflict`, `Blocked`, `NonIdentifiable`, `SystematicsLimited`, and `Unresolved` dispositions are valid audit outcomes and exit **`0`** by default.
+- **`1`** — Completed cleanly, and one or more repeatable `--deny <status>` filters (`conflict`, `contradicted`, `uncovered`, `blocked`, `unassessed`, `out_of_scope`, `unresolved`, `vacuous`, `non_identifiable`, `systematics_limited`, `accommodation`) matched a finding disposition or `audit_summary` status.
 - **`2`** — Preflight or input error: bad CLI usage, syntax/type/cycle diagnostic, malformed JSON or duplicate JSON key, lockfile or SHA-256 mismatch, missing file, failed `expect` during `validate`, or refusing to overwrite an existing `--out` attempt directory.
 - **`3`** — Internal or I/O execution error.
 

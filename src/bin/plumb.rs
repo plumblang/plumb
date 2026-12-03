@@ -17,15 +17,22 @@ use std::process::ExitCode;
 
 #[derive(Subcommand)]
 enum LeanAction {
+    /// Print the generated Lean 4 theorem target for a claim.
     Goal {
+        /// Path to the `.plumb` module containing the Lean claim.
         target: PathBuf,
+        /// Claim name to export (optional when the module has only one Lean claim).
         #[arg(long)]
         claim: Option<String>,
     },
+    /// Create a sidecar `.lean` proof file scaffold for a `by lean "..."` claim.
     Init {
+        /// Path to the `.plumb` module containing the Lean claim.
         target: PathBuf,
+        /// Claim name whose sidecar `.lean` proof file should be created.
         #[arg(long)]
         claim: String,
+        /// Overwrite an existing `.lean` file if present.
         #[arg(long)]
         force: bool,
     },
@@ -38,6 +45,7 @@ enum LeanAction {
     about = "Formal verification language for empirical and theoretical physics"
 )]
 struct Cli {
+    /// Emit machine-readable JSON on stdout (including static error reports).
     #[arg(long, global = true)]
     json: bool,
 
@@ -45,99 +53,220 @@ struct Cli {
     command: Commands,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+#[value(rename_all = "snake_case")]
+enum DenyStatus {
+    /// Deny any finding with disposition `conflict`.
+    Conflict,
+    /// Deny an audit with status `contradicted`.
+    Contradicted,
+    /// Deny an audit with status `uncovered`.
+    Uncovered,
+    /// Deny any finding with disposition `blocked`.
+    Blocked,
+    /// Deny any finding with disposition `unassessed`.
+    Unassessed,
+    /// Deny any finding with disposition `out_of_scope`.
+    OutOfScope,
+    /// Deny any `unresolved` finding or audit status.
+    Unresolved,
+    /// Deny any `vacuous` audit status or `non_identifiable` finding.
+    Vacuous,
+    /// Deny any finding with disposition `non_identifiable`.
+    NonIdentifiable,
+    /// Deny any `systematics_limited` finding or audit status.
+    SystematicsLimited,
+    /// Deny an audit with status `accommodation`.
+    Accommodation,
+}
+
+impl DenyStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Conflict => "conflict",
+            Self::Contradicted => "contradicted",
+            Self::Uncovered => "uncovered",
+            Self::Blocked => "blocked",
+            Self::Unassessed => "unassessed",
+            Self::OutOfScope => "out_of_scope",
+            Self::Unresolved => "unresolved",
+            Self::Vacuous => "vacuous",
+            Self::NonIdentifiable => "non_identifiable",
+            Self::SystematicsLimited => "systematics_limited",
+            Self::Accommodation => "accommodation",
+        }
+    }
+
+    fn matches(self, report: &plumb::check::Report) -> bool {
+        use plumb::domain::AuditStatus;
+        let has_finding = |key: &str| {
+            report
+                .findings
+                .values()
+                .any(|f| f.disposition.class_key() == key)
+        };
+        let has_audit = |want: AuditStatus| {
+            report.audit_summary.as_ref().is_some_and(|summary| {
+                summary.status == want || summary.secondary_statuses.contains(&want)
+            })
+        };
+        match self {
+            Self::Conflict => has_finding("conflict"),
+            Self::Contradicted => has_audit(AuditStatus::Contradicted),
+            Self::Uncovered => has_audit(AuditStatus::Uncovered),
+            Self::Blocked => has_finding("blocked"),
+            Self::Unassessed => has_finding("unassessed"),
+            Self::OutOfScope => has_finding("out_of_scope"),
+            Self::Unresolved => has_finding("unresolved") || has_audit(AuditStatus::Unresolved),
+            Self::Vacuous => has_finding("non_identifiable") || has_audit(AuditStatus::Vacuous),
+            Self::NonIdentifiable => has_finding("non_identifiable"),
+            Self::SystematicsLimited => {
+                has_finding("systematics_limited") || has_audit(AuditStatus::SystematicsLimited)
+            }
+            Self::Accommodation => has_audit(AuditStatus::Accommodation),
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum Commands {
     #[command(about = "Check a .plumb module and optionally write an atomic receipt")]
     Check {
+        /// Disable the on-disk evaluation certificate cache for this run.
         #[arg(long)]
         no_cache: bool,
+        /// Path to the `.plumb` module to check.
         target: PathBuf,
+        /// Directory in which to atomically write `receipt.json` and `report.md` (or `diagnostics.json` on `--json` static error).
         #[arg(long)]
         out: Option<PathBuf>,
+        /// Path to a local `std/` standard library directory overriding the embedded stdlib.
         #[arg(long)]
         std: Option<PathBuf>,
+        /// Path to a previous `receipt.json` to hash-chain as the predecessor attempt.
         #[arg(long)]
         parent: Option<PathBuf>,
+        /// Exit with code 1 if any finding or audit status matches (repeatable).
+        #[arg(long, value_enum)]
+        deny: Vec<DenyStatus>,
     },
     #[command(about = "Audit a theory against a frozen library scope")]
     Audit {
         /// Evaluate explicit thermodynamics bindings with this CLASS executable.
         #[arg(long, requires = "class_sha256", conflicts_with_all = ["witness", "fix"])]
         class: Option<PathBuf>,
-        /// Expected SHA-256 of the reviewed executable.
+        /// Expected SHA-256 of the reviewed CLASS executable.
         #[arg(long, requires = "class")]
         class_sha256: Option<String>,
+        /// Disable the on-disk evaluation certificate cache for this run.
         #[arg(long)]
         no_cache: bool,
+        /// Path to the candidate `.plumb` module containing the audited theory.
         target: PathBuf,
+        /// Name of the candidate `theory` to audit.
         #[arg(long)]
         theory: String,
+        /// Name of the frozen library `scope` to audit against.
         #[arg(long)]
         scope: String,
+        /// JSON map of proposed witness parameter coordinates (`{"param": "value Unit"}`).
         #[arg(long)]
         witness: Option<PathBuf>,
+        /// JSON map of coordinates to hold strictly fixed while profiling remaining free parameters without changing theory price.
         #[arg(long)]
         fix: Option<PathBuf>,
+        /// Directory in which to atomically write `receipt.json` and `report.md` (or `diagnostics.json` on `--json` static error).
         #[arg(long)]
         out: Option<PathBuf>,
+        /// Path to a local `std/` standard library directory overriding the embedded stdlib.
         #[arg(long)]
         std: Option<PathBuf>,
+        /// Path to a previous `receipt.json` to hash-chain as the predecessor attempt.
         #[arg(long)]
         parent: Option<PathBuf>,
+        /// Exit with code 1 if any finding or audit status matches (repeatable).
+        #[arg(long, value_enum)]
+        deny: Vec<DenyStatus>,
     },
     #[command(
         about = "Export exact per-block chi2 and log-likelihood at fixed parameter points for external MCMC/fitter parity checks"
     )]
     Parity {
+        /// Disable the on-disk evaluation certificate cache for this run.
         #[arg(long)]
         no_cache: bool,
+        /// Path to the candidate `.plumb` module containing the theory.
         target: PathBuf,
+        /// Name of the `theory` to evaluate.
         #[arg(long)]
         theory: String,
+        /// Name of the frozen library `scope` whose blocks to evaluate.
         #[arg(long)]
         scope: String,
+        /// JSON file containing a single parameter map or an array of parameter maps.
         #[arg(long)]
         points: PathBuf,
+        /// Path to a local `std/` standard library directory overriding the embedded stdlib.
         #[arg(long)]
         std: Option<PathBuf>,
     },
     #[command(about = "Format one or more .plumb modules into canonical layout")]
     Fmt {
+        /// Paths to `.plumb` modules to format.
         #[arg(required = true)]
         targets: Vec<PathBuf>,
+        /// Check formatting without modifying files; exit with code 2 if any file needs formatting.
         #[arg(long)]
         check: bool,
     },
     #[command(about = "Generate or verify exact-byte SHA-256 lockfile for modules and artifacts")]
     Lock {
+        /// Workspace or `std` directory to lock (defaults to the current directory).
         path: Option<PathBuf>,
+        /// Verify that the existing lockfile matches on-disk bytes without rewriting it.
         #[arg(long)]
         check: bool,
     },
     #[command(about = "Explain a Plumb diagnostic code (e.g. P0312)")]
-    Explain { code: String },
+    Explain {
+        /// Diagnostic code to explain (for example `P0301` or `P0312`).
+        code: String,
+    },
     #[command(about = "Print the full transitive assumption and bias chain for a receipt")]
     Trace {
+        /// Path to a `receipt.json` emitted by `plumb check` or `plumb audit`.
         receipt: PathBuf,
+        /// Optional obligation ID to filter the trace to a single finding.
         obligation: Option<String>,
     },
-    #[command(about = "List built-in verification methods")]
+    #[command(about = "List built-in verification methods, embedded std modules, or embedded std scopes")]
     List {
+        /// Catalog to list (`checkers`, `modules`, or `scopes`).
         #[arg(value_enum)]
         kind: ListKind,
     },
     #[command(about = "Inspect a receipt, verification method, or std module")]
-    Show { target: String },
+    Show {
+        /// Receipt path, built-in checker name, or `std.<module>` path to inspect.
+        target: String,
+    },
     #[command(
         about = "Validate locked .plumb modules, strict JSON data artifacts, and expectations"
     )]
     Validate {
+        /// Disable the on-disk evaluation certificate cache for this run.
         #[arg(long)]
         no_cache: bool,
+        /// Directory to validate (defaults to local `std/` and `examples/` when present).
         path: Option<PathBuf>,
     },
     #[command(about = "Run the comparability gate on two receipts")]
-    Compare { left: PathBuf, right: PathBuf },
+    Compare {
+        /// Path to the left `receipt.json`.
+        left: PathBuf,
+        /// Path to the right `receipt.json`.
+        right: PathBuf,
+    },
     #[command(about = "Inspect a Lean goal or create its proof source")]
     Lean {
         #[command(subcommand)]
@@ -145,16 +274,21 @@ enum Commands {
     },
     #[command(about = "Inspect installed verification backends")]
     Doctor {
+        /// Include detailed Lean 4 / Lake toolchain and cache diagnostics in plain-text output.
         #[arg(long)]
         lean: bool,
     },
     #[command(about = "Read, search, or export the built-in Plumb user guide")]
     Doc {
+        /// Guide topic slug or number (for example `language`, `biases`, or `3`).
         topic: Option<String>,
+        /// Print every guide page in order.
         #[arg(long, conflicts_with_all = ["llms", "search", "topic"])]
         all: bool,
+        /// Print the compact `llms.txt` reference.
         #[arg(long, conflicts_with_all = ["all", "search", "topic"])]
         llms: bool,
+        /// Search all guide pages for a query string.
         #[arg(long, conflicts_with_all = ["all", "llms", "topic"])]
         search: Option<String>,
     },
@@ -162,7 +296,12 @@ enum Commands {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum ListKind {
+    /// Built-in `by <method>` verification checkers.
     Checkers,
+    /// Embedded `std.*` standard-library modules.
+    Modules,
+    /// Frozen `scope` declarations across embedded `std.*` modules.
+    Scopes,
 }
 
 fn main() -> ExitCode {
@@ -186,7 +325,8 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             out,
             std,
             parent,
-        } => check_command(cli.json, target, std, out, parent, None, !no_cache),
+            deny,
+        } => check_command(cli.json, target, std, out, parent, None, !no_cache, &deny),
         Commands::Audit {
             class,
             class_sha256,
@@ -199,6 +339,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             parent,
             out,
             std,
+            deny,
         } => check_command(
             cli.json,
             target,
@@ -213,6 +354,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 class: class.zip(class_sha256),
             }),
             !no_cache,
+            &deny,
         ),
         Commands::Parity {
             no_cache,
@@ -381,6 +523,37 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 }
                 Ok(())
             }
+            ListKind::Modules => {
+                let modules = doc::list_std_modules();
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&modules).map_err(|e| (3, e.to_string()))?
+                    );
+                } else {
+                    for m in modules {
+                        println!("{:<48} {}", m.module, m.path);
+                    }
+                }
+                Ok(())
+            }
+            ListKind::Scopes => {
+                let scopes = doc::list_std_scopes();
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&scopes).map_err(|e| (3, e.to_string()))?
+                    );
+                } else {
+                    for s in scopes {
+                        println!(
+                            "{:<40} {:<44} checks={}  open={}",
+                            s.scope, s.module, s.checks, s.open
+                        );
+                    }
+                }
+                Ok(())
+            }
         },
         Commands::Show { target } => {
             let as_path = PathBuf::from(&target);
@@ -425,7 +598,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             Err((
                 2,
                 format!(
-                    "unknown target `{target}`. Pass a receipt path, a `std.<module>` name, or run `plumb list checkers`."
+                    "unknown target `{target}`. Pass a receipt path, a `std.<module>` name, or run `plumb list checkers|modules|scopes`."
                 ),
             ))
         }
@@ -686,6 +859,7 @@ fn emit_static_error(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn check_command(
     json: bool,
     target: PathBuf,
@@ -694,6 +868,7 @@ fn check_command(
     parent: Option<PathBuf>,
     audit: Option<AuditArgs>,
     cache: bool,
+    deny: &[DenyStatus],
 ) -> Result<(), (i32, String)> {
     if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
         let err = RunnerError::Validation(format!(
@@ -751,6 +926,20 @@ fn check_command(
             println!("\nreceipt written: {}", dir.join("receipt.json").display());
             println!("report written:  {}", dir.join("report.md").display());
         }
+    }
+    let matched: Vec<&str> = deny
+        .iter()
+        .copied()
+        .filter(|status| status.matches(&checked.report))
+        .map(DenyStatus::as_str)
+        .collect();
+    if !matched.is_empty() {
+        let msg = if json {
+            String::new()
+        } else {
+            format!("denied status matched: {}", matched.join(", "))
+        };
+        return Err((1, msg));
     }
     Ok(())
 }
