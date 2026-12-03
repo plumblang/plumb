@@ -1,0 +1,34 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "desi_dr1_fs_lrg2_values",
+  "axis_manifest_sha256": "6a1ca1ce1466608c28b7339528a49c1b22d0b19a90a653f62e3c62ca682594c1",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "lrg2_z0.706_d_v_over_r_d",
+      "values": {
+        "value": "15.675560"
+      }
+    },
+    {
+      "label": "lrg2_z0.706_d_h_over_d_m",
+      "values": {
+        "value": "1.165867"
+      }
+    },
+    {
+      "label": "lrg2_z0.706_desi_lrg2",
+      "values": {
+        "value": "0.483623"
+      }
+    },
+    {
+      "label": "lrg2_z0.706_desi_shapefit_m_plus_n",
+      "values": {
+        "value": "0.046650"
+      }
+    }
+  ]
+}

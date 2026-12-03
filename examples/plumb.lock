@@ -833,6 +833,19 @@
       ],
       "artifacts": []
     },
+    "cosmology.rsd_desi_dr1_full_shape": {
+      "path": "cosmology/rsd_desi_dr1_full_shape.plumb",
+      "sha256": "6ab37eb9380a18c492361851a6e42d1d97d9666f959a4117f78b71f8e9da1172",
+      "byte_length": 2252,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.lss.desi_dr1_full_shape",
+        "std.cosmology.lss.desi_dr2_bao",
+        "std.cosmology.lss.growth"
+      ],
+      "artifacts": []
+    },
     "cosmology.rsd_eboss_dr16_qso": {
       "path": "cosmology/rsd_eboss_dr16_qso.plumb",
       "sha256": "bffb3240e2c72a926d364eac2433d74c920e1ba1c0a17f82f26ae0f804ce86c5",

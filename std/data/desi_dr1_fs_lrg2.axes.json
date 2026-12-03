@@ -1,0 +1,30 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "desi_dr1_fs_lrg2_axes",
+  "items": [
+    {
+      "id": "lrg2_z0.706_d_v_over_r_d",
+      "role": "bao.d_v_over_r_d",
+      "unit": "1",
+      "coordinate": "z=0.706"
+    },
+    {
+      "id": "lrg2_z0.706_d_h_over_d_m",
+      "role": "bao.d_h_over_d_m",
+      "unit": "1",
+      "coordinate": "z=0.706"
+    },
+    {
+      "id": "lrg2_z0.706_desi_lrg2",
+      "role": "growth.desi_lrg2",
+      "unit": "1",
+      "coordinate": "z=0.706"
+    },
+    {
+      "id": "lrg2_z0.706_desi_shapefit_m_plus_n",
+      "role": "growth.desi_shapefit_m_plus_n",
+      "unit": "1",
+      "coordinate": "z=0.706"
+    }
+  ]
+}

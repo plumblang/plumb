@@ -1,0 +1,34 @@
+-- Adame et al., JCAP 09 (2025) 008, corrected arXiv:2411.12021v5, Table 1 and Appendix A.1, Eqs. (A.5)-(A.6).
+-- LRG2 pre-reconstruction ShapeFit at z_eff = 0.706, without the additional BAO likelihood.
+-- Axis order is D_V/r_d, D_H/D_M, f sigma_s8, m+n. The released f sigma_s8 includes the Eq. (4.10) shape correction.
+import std.cosmology.flrw (bao.d_m_over_r_d, bao.d_h_over_r_d, bao.d_v_over_r_d)
+import std.cosmology.lss.desi_dr2_bao (regime.template_near_fiducial)
+import std.cosmology.lss.growth (desi_growth_sample, growth.desi_lrg2, regime.velocity_index, regime.shapefit_response)
+
+role bao.d_h_over_d_m "Radial-to-transverse distance ratio D_H / D_M."
+
+role growth.desi_shapefit_m_plus_n "The ShapeFit slope coordinate m+n at the DESI template pivot (Eq. 4.9)."
+
+assumption stat.desi_dr1_lrg2_shapefit_gaussian: StatisticalModel "Use the Gaussian compression with the full covariance in DESI V Appendix A.1, including the systematic contributions carried through the authors' ShapeFit fit."
+
+def bao_radial_to_transverse(dh_rd, dm_rd) = if dm_rd > 0 then dh_rd / dm_rd else 1 / 0
+
+artifact desi_dr1_fs_lrg2_axes: Axes
+  from "data/desi_dr1_fs_lrg2.axes.json"
+  rows 4
+
+artifact desi_dr1_fs_lrg2_values: Table
+  from "data/desi_dr1_fs_lrg2.table.json"
+  axes desi_dr1_fs_lrg2_axes
+  rows 4
+
+artifact desi_dr1_fs_lrg2_cov: Matrix
+  from "data/desi_dr1_fs_lrg2.cov.json"
+  axes desi_dr1_fs_lrg2_axes
+
+inference desi_dr1_lrg2_shape_fit: Vector[desi_dr1_fs_lrg2_axes, Dimensionless] {
+  value desi_dr1_fs_lrg2_values["value"]
+  noise gaussian(cov = desi_dr1_fs_lrg2_cov) assuming stat.desi_dr1_lrg2_shapefit_gaussian
+  derived from desi_growth_sample
+  conditioned on desi_dr1_lrg2_shape_reduction requires regime.velocity_index, regime.shapefit_response, regime.template_near_fiducial
+}

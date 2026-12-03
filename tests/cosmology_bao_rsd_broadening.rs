@@ -82,3 +82,10 @@ fn forest_likelihoods_refuse_overlapping_measurements() {
         "1064109252090586180301104333121793716190727459991/7349398428291320399612201455427615232500000000"
     );
 }
+
+#[test]
+fn shapefit_refuses_its_own_growth_marginal_and_desi_dr2() {
+    let report = check_example("rsd_desi_dr1_full_shape.plumb", 6);
+    assert_shared_origin(&report, "lrg2_and_its_amplitude", "desi_growth_sample");
+    assert_shared_origin(&report, "lrg2_and_desi_dr2", "desi_dr1_dr2_tracers");
+}

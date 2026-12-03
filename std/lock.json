@@ -1072,6 +1072,22 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.lss.desi_dr1_full_shape": {
+      "path": "cosmology/lss/desi_dr1_full_shape.plumb",
+      "sha256": "727b24b7f2a31171a700bbdfc9770071208fc3d2bb913c327fe35ccc83fd0835",
+      "byte_length": 1796,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.lss.desi_dr2_bao",
+        "std.cosmology.lss.growth"
+      ],
+      "artifacts": [
+        "data/desi_dr1_fs_lrg2.axes.json",
+        "data/desi_dr1_fs_lrg2.cov.json",
+        "data/desi_dr1_fs_lrg2.table.json"
+      ]
+    },
     "std.cosmology.lss.desi_dr2_bao": {
       "path": "cosmology/lss/desi_dr2_bao.plumb",
       "sha256": "03528e683ab35f4d0b5ec0392dd0e66499d275c0a05238ec1f94a3a4590a7411",
@@ -2425,6 +2441,21 @@
       "path": "data/dark_matter_xenonnt_sr0_si.table.json",
       "sha256": "952452bdf8eb364b97b7e5a1a1fc2cfbb53d5712a8be61ebb93c077416d89410",
       "byte_length": 4494
+    },
+    "data/desi_dr1_fs_lrg2.axes.json": {
+      "path": "data/desi_dr1_fs_lrg2.axes.json",
+      "sha256": "6a1ca1ce1466608c28b7339528a49c1b22d0b19a90a653f62e3c62ca682594c1",
+      "byte_length": 663
+    },
+    "data/desi_dr1_fs_lrg2.cov.json": {
+      "path": "data/desi_dr1_fs_lrg2.cov.json",
+      "sha256": "b0b67bed1efd903a65442588a3d6688f55b2ef9d8acc656fe50370ccf4ed5e51",
+      "byte_length": 773
+    },
+    "data/desi_dr1_fs_lrg2.table.json": {
+      "path": "data/desi_dr1_fs_lrg2.table.json",
+      "sha256": "82a89b81b0675d2167de693def085a242abe3151f8c749ce1373438ef0b52fc1",
+      "byte_length": 666
     },
     "data/desi_dr2_bao.axes.json": {
       "path": "data/desi_dr2_bao.axes.json",

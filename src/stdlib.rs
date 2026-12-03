@@ -493,6 +493,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/lss/clusters.plumb"),
     ),
     (
+        "std.cosmology.lss.desi_dr1_full_shape",
+        "std/cosmology/lss/desi_dr1_full_shape.plumb",
+        include_str!("../std/cosmology/lss/desi_dr1_full_shape.plumb"),
+    ),
+    (
         "std.cosmology.lss.desi_dr2_bao",
         "std/cosmology/lss/desi_dr2_bao.plumb",
         include_str!("../std/cosmology/lss/desi_dr2_bao.plumb"),
@@ -1152,6 +1157,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/dark_matter_xenonnt_sr0_si.table.json",
         include_str!("../std/data/dark_matter_xenonnt_sr0_si.table.json"),
+    ),
+    (
+        "data/desi_dr1_fs_lrg2.axes.json",
+        include_str!("../std/data/desi_dr1_fs_lrg2.axes.json"),
+    ),
+    (
+        "data/desi_dr1_fs_lrg2.cov.json",
+        include_str!("../std/data/desi_dr1_fs_lrg2.cov.json"),
+    ),
+    (
+        "data/desi_dr1_fs_lrg2.table.json",
+        include_str!("../std/data/desi_dr1_fs_lrg2.table.json"),
     ),
     (
         "data/desi_dr2_bao.axes.json",
