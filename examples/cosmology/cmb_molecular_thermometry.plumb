@@ -1,0 +1,36 @@
+import std.cosmology.cmb.kotani_2025
+import std.cosmology.cmb.muller_2013
+
+-- Fixsen (2009), doi:10.1088/0004-637X/707/2/916, Table 2, at the published central value.
+theory hcn_adiabatic {
+  assume regime.blackbody_photon_gas, regime.cmb_adiabatic_redshift, regime.pks1830_cosmological_redshift
+  predict cosmo.cmb_temperature = 2.72548 K
+}
+
+theory hcn_constant_temperature {
+  predict cosmo.cmb_temperature_pks1830 = 2.72548 K
+}
+
+compare kotani_adiabatic: kotani_2025_cmb_temperature ~ hcn_adiabatic
+  assuming regime.hcn_cmb_dominated_excitation, calibration.hcn_continuum_covering
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare kotani_no_evolution: kotani_2025_cmb_temperature ~ hcn_constant_temperature
+  assuming regime.hcn_cmb_dominated_excitation, calibration.hcn_continuum_covering
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare kotani_without_covering: kotani_2025_cmb_temperature ~ hcn_adiabatic
+  assuming regime.hcn_cmb_dominated_excitation
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from calibration.hcn_continuum_covering
+  by gaussian_ldlt
+
+compare shared_pks1830_sightline: kotani_2025_cmb_temperature, muller_2013_cmb_temperature ~ hcn_adiabatic
+  assuming regime.hcn_cmb_dominated_excitation, calibration.hcn_continuum_covering, regime.pks1830_molecular_excitation, calibration.pks1830_continuum
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph

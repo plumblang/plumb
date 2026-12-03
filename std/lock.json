@@ -955,6 +955,16 @@
         "data/firas_metric_residuals.csv"
       ]
     },
+    "std.cosmology.cmb.kotani_2025": {
+      "path": "cosmology/cmb/kotani_2025.plumb",
+      "sha256": "0245cbb070cb07f056d98d93211a4f91cccd8e2af56175628ab20d97e46f92a9",
+      "byte_length": 1497,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb.muller_2013"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.cmb.muller_2013": {
       "path": "cosmology/cmb/muller_2013.plumb",
       "sha256": "eb87f59ad9577d1bc799508b7afb7796514cf024e3dd941e516a8a47e706ab20",

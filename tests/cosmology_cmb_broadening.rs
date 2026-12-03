@@ -1,0 +1,29 @@
+use plumb::domain::{Disposition, RefusalReason};
+use plumb::runner::run_check;
+use std::path::Path;
+
+fn check_example(name: &str, expected: usize) -> plumb::runner::CheckRun {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("examples/cosmology")
+        .join(format!("cmb_{name}.plumb"));
+    let run = run_check(&path, None).unwrap_or_else(|error| panic!("{name}: {error:?}"));
+    assert_eq!(run.report.expectations.len(), expected, "{name}");
+    for (finding, passed) in &run.report.expectations {
+        assert!(*passed, "{name}: {:?}", run.report.findings[finding]);
+    }
+    run
+}
+
+#[test]
+fn hcn_thermometry_preserves_sightline_overlap() {
+    let run = check_example("molecular_thermometry", 4);
+    let disposition = &run.report.findings["shared_pks1830_sightline"].disposition;
+    assert!(
+        matches!(disposition, Disposition::Blocked {
+            reason: RefusalReason::UnknownDatasetDependence,
+            detail,
+            ..
+        } if detail.contains("pks1830_sw_sightline")),
+        "{disposition:?}"
+    );
+}

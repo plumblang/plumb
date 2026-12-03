@@ -729,6 +729,17 @@
       ],
       "artifacts": []
     },
+    "cosmology.cmb_molecular_thermometry": {
+      "path": "cosmology/cmb_molecular_thermometry.plumb",
+      "sha256": "c4d35af6039bc1eccc808630d8587eb6bf3f78d034f1ef90148c37bb29227a3b",
+      "byte_length": 1481,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb.kotani_2025",
+        "std.cosmology.cmb.muller_2013"
+      ],
+      "artifacts": []
+    },
     "cosmology.desi_bao": {
       "path": "cosmology/desi_bao.plumb",
       "sha256": "7725883a4a79c5b4a1a12fb51e44023b608900508f63ca561789f1cd706dcf17",

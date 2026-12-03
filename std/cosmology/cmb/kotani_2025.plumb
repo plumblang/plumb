@@ -1,0 +1,15 @@
+-- Kotani et al., ApJ 993, 134 (2025), doi:10.3847/1538-4357/ae0a1e,
+-- arXiv:2509.20760v1, §§2, 3.3–3.4, 4.2–4.3, Eq. (7) and Figs. 1, 3.
+import std.cosmology.cmb.muller_2013 (cosmo.cmb_temperature_pks1830, pks1830_sw_sightline)
+
+assumption regime.hcn_cmb_dominated_excitation: RegimeApproximation "The selected HCN channels have optical depth below one. In the admitted model, collisions and photon trapping are negligible and the rotational excitation is set by a blackbody CMB."
+
+assumption calibration.hcn_continuum_covering: CalibrationAndInstrument "The saturated J=2–1 and J=3–2 line cores constrain continuum covering in the central SW components. The Monte Carlo reduction propagates covering uncertainty and variability between ALMA epochs. The optical depths for all data points use the §3.4 correction for column-density non-uniformity, based on the lognormal distribution measured in Orion A."
+
+assumption stat.hcn_temperature_compression: StatisticalModel "Use the reported symmetric standard error of the weighted mean as a scalar Gaussian approximation. Individual channel errors and shared excitation uncertainties are unavailable for a joint fit."
+
+inference kotani_2025_cmb_temperature: cosmo.cmb_temperature_pks1830 = 5.13 +- 0.06 K {
+  assuming stat.hcn_temperature_compression
+  derived from pks1830_sw_sightline, benchmark.pks1830_sw_alma_hcn
+  conditioned on hcn_excitation_fit requires regime.hcn_cmb_dominated_excitation, calibration.hcn_continuum_covering
+}
