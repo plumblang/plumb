@@ -1,0 +1,312 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "tdcosmo_lens_distance_bins",
+  "items": [
+    {
+      "id": "pg1115_0850",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [850,900) Mpc"
+    },
+    {
+      "id": "pg1115_0900",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [900,950) Mpc"
+    },
+    {
+      "id": "pg1115_0950",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [950,1000) Mpc"
+    },
+    {
+      "id": "pg1115_1000",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1000,1050) Mpc"
+    },
+    {
+      "id": "pg1115_1050",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1050,1100) Mpc"
+    },
+    {
+      "id": "pg1115_1100",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1100,1150) Mpc"
+    },
+    {
+      "id": "pg1115_1150",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1150,1200) Mpc"
+    },
+    {
+      "id": "pg1115_1200",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1200,1250) Mpc"
+    },
+    {
+      "id": "pg1115_1250",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1250,1300) Mpc"
+    },
+    {
+      "id": "pg1115_1300",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1300,1350) Mpc"
+    },
+    {
+      "id": "pg1115_1350",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1350,1400) Mpc"
+    },
+    {
+      "id": "pg1115_1400",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1400,1450) Mpc"
+    },
+    {
+      "id": "pg1115_1450",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1450,1500) Mpc"
+    },
+    {
+      "id": "pg1115_1500",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1500,1550) Mpc"
+    },
+    {
+      "id": "pg1115_1550",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1550,1600) Mpc"
+    },
+    {
+      "id": "pg1115_1600",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1600,1650) Mpc"
+    },
+    {
+      "id": "pg1115_1650",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1650,1700) Mpc"
+    },
+    {
+      "id": "pg1115_1700",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1700,1750) Mpc"
+    },
+    {
+      "id": "pg1115_1750",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1750,1800) Mpc"
+    },
+    {
+      "id": "pg1115_1800",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1800,1850) Mpc"
+    },
+    {
+      "id": "pg1115_1850",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1850,1900) Mpc"
+    },
+    {
+      "id": "pg1115_1900",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1900,1950) Mpc"
+    },
+    {
+      "id": "pg1115_1950",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [1950,2000) Mpc"
+    },
+    {
+      "id": "pg1115_2000",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "pg1115, D_model in [2000,2050) Mpc"
+    },
+    {
+      "id": "wfi2033_3750",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [3750,3800) Mpc"
+    },
+    {
+      "id": "wfi2033_3800",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [3800,3850) Mpc"
+    },
+    {
+      "id": "wfi2033_3850",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [3850,3900) Mpc"
+    },
+    {
+      "id": "wfi2033_3900",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [3900,3950) Mpc"
+    },
+    {
+      "id": "wfi2033_3950",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [3950,4000) Mpc"
+    },
+    {
+      "id": "wfi2033_4000",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4000,4050) Mpc"
+    },
+    {
+      "id": "wfi2033_4050",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4050,4100) Mpc"
+    },
+    {
+      "id": "wfi2033_4100",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4100,4150) Mpc"
+    },
+    {
+      "id": "wfi2033_4150",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4150,4200) Mpc"
+    },
+    {
+      "id": "wfi2033_4200",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4200,4250) Mpc"
+    },
+    {
+      "id": "wfi2033_4250",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4250,4300) Mpc"
+    },
+    {
+      "id": "wfi2033_4300",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4300,4350) Mpc"
+    },
+    {
+      "id": "wfi2033_4350",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4350,4400) Mpc"
+    },
+    {
+      "id": "wfi2033_4400",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4400,4450) Mpc"
+    },
+    {
+      "id": "wfi2033_4450",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4450,4500) Mpc"
+    },
+    {
+      "id": "wfi2033_4500",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4500,4550) Mpc"
+    },
+    {
+      "id": "wfi2033_4550",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4550,4600) Mpc"
+    },
+    {
+      "id": "wfi2033_4600",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4600,4650) Mpc"
+    },
+    {
+      "id": "wfi2033_4650",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4650,4700) Mpc"
+    },
+    {
+      "id": "wfi2033_4700",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4700,4750) Mpc"
+    },
+    {
+      "id": "wfi2033_4750",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4750,4800) Mpc"
+    },
+    {
+      "id": "wfi2033_4800",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4800,4850) Mpc"
+    },
+    {
+      "id": "wfi2033_4850",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4850,4900) Mpc"
+    },
+    {
+      "id": "wfi2033_4900",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4900,4950) Mpc"
+    },
+    {
+      "id": "wfi2033_4950",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [4950,5000) Mpc"
+    },
+    {
+      "id": "wfi2033_5000",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [5000,5050) Mpc"
+    },
+    {
+      "id": "wfi2033_5050",
+      "role": "lens.distance_chain_bin_weight",
+      "unit": "Dimensionless",
+      "coordinate": "wfi2033, D_model in [5050,5100) Mpc"
+    }
+  ]
+}

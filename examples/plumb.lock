@@ -1153,6 +1153,19 @@
       ],
       "artifacts": []
     },
+    "cosmology.tdcosmo_2025": {
+      "path": "cosmology/tdcosmo_2025.plumb",
+      "sha256": "4158d737a070ec905b9a4fa0059998adfb565a7812aed176aa242d58c7bac31a",
+      "byte_length": 3603,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.supernovae.pantheon_plus",
+        "std.cosmology.flrw",
+        "std.cosmology.lss.desi_dr2_bao",
+        "std.cosmology.time_delays.tdcosmo_2025"
+      ],
+      "artifacts": []
+    },
     "cosmology.temperature_scaling": {
       "path": "cosmology/temperature_scaling.plumb",
       "sha256": "7efde727f1e2ef9c244c81484f03cbbcdf36ae14efffbe32ffe9609bed972f69",

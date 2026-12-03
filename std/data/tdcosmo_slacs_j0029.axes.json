@@ -1,0 +1,42 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "tdcosmo_slacs_j0029",
+  "items": [
+    {
+      "id": "shell_1",
+      "role": "lens.slacs_j0029_vrms",
+      "unit": "km/s",
+      "coordinate": "shell=1"
+    },
+    {
+      "id": "shell_2",
+      "role": "lens.slacs_j0029_vrms",
+      "unit": "km/s",
+      "coordinate": "shell=2"
+    },
+    {
+      "id": "shell_3",
+      "role": "lens.slacs_j0029_vrms",
+      "unit": "km/s",
+      "coordinate": "shell=3"
+    },
+    {
+      "id": "shell_4",
+      "role": "lens.slacs_j0029_vrms",
+      "unit": "km/s",
+      "coordinate": "shell=4"
+    },
+    {
+      "id": "shell_5",
+      "role": "lens.slacs_j0029_vrms",
+      "unit": "km/s",
+      "coordinate": "shell=5"
+    },
+    {
+      "id": "shell_6",
+      "role": "lens.slacs_j0029_vrms",
+      "unit": "km/s",
+      "coordinate": "shell=6"
+    }
+  ]
+}

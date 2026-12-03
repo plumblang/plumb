@@ -1629,6 +1629,23 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.time_delays.tdcosmo_2025": {
+      "path": "cosmology/time_delays/tdcosmo_2025.plumb",
+      "sha256": "ccbadcb6ec152a8773c2abe0d3bca4ef874d8ae27f8ee9b3f2d9574c1263d4eb",
+      "byte_length": 9297,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.lss.desi_dr2_bao"
+      ],
+      "artifacts": [
+        "data/tdcosmo_lens_distance_bins.axes.json",
+        "data/tdcosmo_lens_distance_bins.table.json",
+        "data/tdcosmo_slacs_j0029.axes.json",
+        "data/tdcosmo_slacs_j0029.cov.json",
+        "data/tdcosmo_slacs_j0029.table.json"
+      ]
+    },
     "std.detectors.germanium_ionization": {
       "path": "detectors/germanium_ionization.plumb",
       "sha256": "5ae2cb0645b869123503684d3f5496edc1204d2aadf67ef000daed1d3a92373e",
@@ -3559,6 +3576,31 @@
       "path": "data/sz_tcmb_hurier_2014_covariance.csv",
       "sha256": "fa63a37cdebe8d1a4df3d9674f2e15aa30e1bf7cd56775a81f9e3c0c0ba9559a",
       "byte_length": 2916
+    },
+    "data/tdcosmo_lens_distance_bins.axes.json": {
+      "path": "data/tdcosmo_lens_distance_bins.axes.json",
+      "sha256": "3e690b057a549764f6f0abee9929f22e16d46367cb899e087b36140807112a5c",
+      "byte_length": 9129
+    },
+    "data/tdcosmo_lens_distance_bins.table.json": {
+      "path": "data/tdcosmo_lens_distance_bins.table.json",
+      "sha256": "dfd022000d3b2c501d6ab8e58799fca412b82db92aefa36c7144bf0981e82a8a",
+      "byte_length": 9262
+    },
+    "data/tdcosmo_slacs_j0029.axes.json": {
+      "path": "data/tdcosmo_slacs_j0029.axes.json",
+      "sha256": "9886bfb6e693f4ab59e4401bdc03480244b51367c734bbec5de5a44ecb876930",
+      "byte_length": 859
+    },
+    "data/tdcosmo_slacs_j0029.cov.json": {
+      "path": "data/tdcosmo_slacs_j0029.cov.json",
+      "sha256": "7921b70e309af3e571914f93b3130cb592f520f2fa3a3861eb62720881898fd8",
+      "byte_length": 1619
+    },
+    "data/tdcosmo_slacs_j0029.table.json": {
+      "path": "data/tdcosmo_slacs_j0029.table.json",
+      "sha256": "2bb900f2b18c88a9b18f903db1188914583a4b5b7a11e25597b49ccae77d2524",
+      "byte_length": 1302
     },
     "data/zfourge_2014.axes.json": {
       "path": "data/zfourge_2014.axes.json",

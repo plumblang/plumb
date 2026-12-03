@@ -1,0 +1,83 @@
+import std.astronomy.supernovae.pantheon_plus (pantheon_plus_disjoint_sn)
+import std.cosmology.flrw (cosmo.hubble_constant)
+import std.cosmology.lss.desi_dr2_bao (desi_dr2_bao)
+import std.cosmology.time_delays.tdcosmo_2025
+
+def trial_kinematics(shell): km/s = if shell <= 3 then 211 km/s else if shell == 4 then 205 km/s else if shell == 5 then 192 km/s else 186 km/s
+
+-- These fixed trial distances and stellar-dynamical baselines exercise the
+-- responses. The sightline convergences and intrinsic MST offsets are fixed.
+theory population_sheet_trial {
+  lambda0
+  slope
+  assume ontology.tdcosmo_gr_lensing, regime.tdcosmo_extended_sheet, calibration.tdcosmo_power_law_imaging, calibration.tdcosmo_slacs_kcwi, regime.tdcosmo_2025_flat_background, stat.tdcosmo_2025_hierarchy
+  predict cosmo.hubble_constant = 72 km/s/Mpc
+  predict lens.tdcosmo_population_lambda = lambda0
+  predict lens.pg1115_model_distance = tdcosmo_model_distance(1580 Mpc, tdcosmo_lambda(lambda0, slope, tdcosmo_pg1115_size_ratio, 0), 0.02)
+  predict lens.wfi2033_model_distance = tdcosmo_model_distance(4730 Mpc, tdcosmo_lambda(lambda0, slope, tdcosmo_wfi2033_size_ratio, 0), 0.02)
+  predict lens.slacs_j0029_vrms(shell) = tdcosmo_vrms(trial_kinematics(shell), tdcosmo_lambda(lambda0, slope, tdcosmo_slacs_j0029_size_ratio, 0))
+}
+
+compare pg1115_delay_support: tdcosmo_pg1115_model_distance ~ population_sheet_trial
+  at lambda0 = 1, slope = 0
+  expect compared
+  by exclusion_contour
+
+compare wfi2033_delay_support: tdcosmo_wfi2033_model_distance ~ population_sheet_trial
+  at lambda0 = 1, slope = 0
+  expect compared
+  by exclusion_contour
+
+compare lower_lambda_moves_wfi2033_outside: tdcosmo_wfi2033_model_distance ~ population_sheet_trial
+  at lambda0 = 0.8, slope = 0
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare slacs_kinematics_reference_profile: tdcosmo_slacs_j0029_kinematics ~ population_sheet_trial
+  at lambda0 = 1, slope = 0
+  accept chi2 <= 12
+  expect compared
+  by gaussian_ldlt
+
+compare slacs_kinematics_lower_sheet: tdcosmo_slacs_j0029_kinematics ~ population_sheet_trial
+  at lambda0 = 0.81, slope = 0
+  accept chi2 <= 12
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare slacs_population_summary_support: tdcosmo_2025_slacs_lambda ~ population_sheet_trial
+  at lambda0 = 1.06, slope = 0
+  expect compared
+  by exclusion_contour
+
+compare no_reused_slacs_ifu: tdcosmo_2025_slacs_lambda, tdcosmo_slacs_j0029_kinematics ~ population_sheet_trial
+  at lambda0 = 1.06, slope = 0
+  accept chi2 <= 12
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare no_reused_pantheon: tdcosmo_2025_pantheon_hubble, pantheon_plus_disjoint_sn ~ population_sheet_trial
+  at lambda0 = 1.06, slope = 0
+  accept chi2 <= 12
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare no_reused_des_sn5yr: tdcosmo_2025_des_hubble, tdcosmo_2025_des_sn5yr ~ population_sheet_trial
+  at lambda0 = 1.06, slope = 0
+  accept chi2 <= 12
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare no_reused_desi: tdcosmo_2025_desi_hubble, desi_dr2_bao ~ population_sheet_trial
+  at lambda0 = 1.06, slope = 0
+  accept chi2 <= 12
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+claim all_pg1115_chain_draws: sum(r in tdcosmo_distance_bins, if r["lens_index"] == 1 then r["weight"] else 0) == 1000000
+  expect conditional_result
+  by exact_rational
+
+claim all_wfi2033_chain_weight: 0.9999999999999995 < sum(r in tdcosmo_distance_bins, if r["lens_index"] == 2 then r["weight"] else 0) < 1
+  expect conditional_result
+  by exact_rational

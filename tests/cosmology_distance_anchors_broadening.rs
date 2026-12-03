@@ -100,3 +100,30 @@ fn dark_siren_population_and_catalogue_conditioning() {
         assert_blocked(&report, finding, RefusalReason::UnknownDatasetDependence);
     }
 }
+
+#[test]
+fn tdcosmo_population_sheet_and_external_data_overlap() {
+    let report = check_example("cosmology/tdcosmo_2025.plumb");
+    for finding in [
+        "pg1115_delay_support",
+        "wfi2033_delay_support",
+        "slacs_kinematics_reference_profile",
+        "slacs_population_summary_support",
+    ] {
+        assert_eq!(report.findings[finding].disposition.class_key(), "compared");
+    }
+    for finding in [
+        "lower_lambda_moves_wfi2033_outside",
+        "slacs_kinematics_lower_sheet",
+    ] {
+        assert_eq!(report.findings[finding].disposition.class_key(), "conflict");
+    }
+    for finding in [
+        "no_reused_slacs_ifu",
+        "no_reused_pantheon",
+        "no_reused_des_sn5yr",
+        "no_reused_desi",
+    ] {
+        assert_blocked(&report, finding, RefusalReason::UnknownDatasetDependence);
+    }
+}

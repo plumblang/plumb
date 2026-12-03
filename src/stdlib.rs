@@ -698,6 +698,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/time_delays/he0435_1223.plumb"),
     ),
     (
+        "std.cosmology.time_delays.tdcosmo_2025",
+        "std/cosmology/time_delays/tdcosmo_2025.plumb",
+        include_str!("../std/cosmology/time_delays/tdcosmo_2025.plumb"),
+    ),
+    (
         "std.detectors.germanium_ionization",
         "std/detectors/germanium_ionization.plumb",
         include_str!("../std/detectors/germanium_ionization.plumb"),
@@ -1904,6 +1909,26 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/sz_tcmb_hurier_2014_covariance.csv",
         include_str!("../std/data/sz_tcmb_hurier_2014_covariance.csv"),
+    ),
+    (
+        "data/tdcosmo_lens_distance_bins.axes.json",
+        include_str!("../std/data/tdcosmo_lens_distance_bins.axes.json"),
+    ),
+    (
+        "data/tdcosmo_lens_distance_bins.table.json",
+        include_str!("../std/data/tdcosmo_lens_distance_bins.table.json"),
+    ),
+    (
+        "data/tdcosmo_slacs_j0029.axes.json",
+        include_str!("../std/data/tdcosmo_slacs_j0029.axes.json"),
+    ),
+    (
+        "data/tdcosmo_slacs_j0029.cov.json",
+        include_str!("../std/data/tdcosmo_slacs_j0029.cov.json"),
+    ),
+    (
+        "data/tdcosmo_slacs_j0029.table.json",
+        include_str!("../std/data/tdcosmo_slacs_j0029.table.json"),
     ),
     (
         "data/zfourge_2014.axes.json",
