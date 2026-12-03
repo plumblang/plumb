@@ -1389,6 +1389,19 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.lss.spt_clusters": {
+      "path": "cosmology/lss/spt_clusters.plumb",
+      "sha256": "43525e5d2dea3f3db1e2591fe7961304cca5fdfc618ab88a4ca310528c37f409",
+      "byte_length": 3859,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.lss.lensing",
+        "std.cosmology.lss.cluster_selection",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.particle_cosmo": {
       "path": "cosmology/particle_cosmo.plumb",
       "sha256": "13ae1b8fdd4fd6fc2e2f771ba86af4f719ba06c33138c812f12292733a2159d5",

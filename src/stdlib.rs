@@ -603,6 +603,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/lss/sixdf_2011_bao.plumb"),
     ),
     (
+        "std.cosmology.lss.spt_clusters",
+        "std/cosmology/lss/spt_clusters.plumb",
+        include_str!("../std/cosmology/lss/spt_clusters.plumb"),
+    ),
+    (
         "std.cosmology.particle_cosmo",
         "std/cosmology/particle_cosmo.plumb",
         include_str!("../std/cosmology/particle_cosmo.plumb"),

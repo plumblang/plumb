@@ -184,3 +184,35 @@ fn planck_sz_refuses_joint_scores_with_shared_planck_sky_or_bao() {
                 && bao_witnesses.contains(&"benchmark.boss_dr12_lowz_cmass"))
     );
 }
+
+#[test]
+fn spt_mass_calibration_and_selection_are_release_specific() {
+    let report = example("cluster_spt.plumb");
+    assert_claims_pass(
+        &report,
+        &[
+            "spt_2019_sz_at_mass_pivot",
+            "spt_2019_linear_wl_mass",
+            "spt_2024_wl_log_bias_and_slope",
+        ],
+    );
+    assert_eq!(
+        report.findings["spt_2024_native_growth"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    assert_eq!(
+        report.findings["spt_2024_low_growth"]
+            .disposition
+            .class_key(),
+        "conflict"
+    );
+    assert!(matches!(
+        &report.findings["spt_sz_reused_catalogue"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::UnknownDatasetDependence,
+            ..
+        }
+    ));
+}

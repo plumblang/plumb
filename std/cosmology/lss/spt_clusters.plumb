@@ -1,0 +1,48 @@
+-- Bocquet et al., ApJ 878, 55 (2019), doi:10.3847/1538-4357/ab1f10, Eqs. (1), (3), (8).
+-- Bocquet et al., PRD 110, 083510 (2024), doi:10.1103/PhysRevD.110.083510, Eqs. (1)–(4), (8)–(11) and Tables II–III.
+import std.cosmology.flrw (cosmo.omega_m)
+import std.cosmology.lss.lensing (growth.sigma8_today)
+import std.cosmology.lss.cluster_selection (cluster_gaussian_detection, cluster_poisson_deviance)
+import std.cosmology.recombination (ontology.cold_dark_matter)
+
+role growth.spt_2024_optimal_amplitude "Present-day sigma_8 (Omega_m / 0.3)^(1/4), the SPT(SZ+pol) Table II S8opt coordinate."
+
+assumption regime.spt_2024_abundance: RegimeApproximation "Bocquet et al. fiducial flat Lambda CDM with massive neutrinos, gravity-only halo mass function and lognormal mass-proxy scatter, including the covariance of SZ significance and optical richness."
+
+assumption calibration.spt_2024_selection: CalibrationAndInstrument "Use z > 0.25, xi > 5 outside DES, and xi > 4.25/4.5/5 in the DES-overlapping 500d/SZ/ECS fields with lambda > lambda_min(z). Use field-dependent SZ depth and optical/WISE confirmation."
+
+assumption calibration.spt_2024_lensing_mass: CalibrationAndInstrument "Use the DES Y3 shear profiles of 688 clusters and the HST-39 profiles. Calibrate the weak-lensing mass bias and scatter with simulations and fit the SZ and richness relations jointly with cluster counts."
+
+assumption stat.spt_2024_interval: StatisticalModel "Mean and 68% credible interval in Table II for SPTclusters+lensing, without the Planck likelihood."
+
+assumption stat.spt_2024_total_count: StatisticalModel "Total-count Poisson deviance conditional on the expected number after selection. The unbinned abundance and cluster lens profiles of Eq. (11) contain additional information."
+
+rule spt_2024_amplitude_from_growth: (growth.sigma8_today, cosmo.omega_m) -> growth.spt_2024_optimal_amplitude
+  = sigma8_today * (omega_m / 0.3)^(1 / 4)
+
+-- Bocquet et al. (2019) Eq. (1) prints the pivot as M500c h70 = 4.3e14 solar masses.
+-- Both releases use E(z)/E(0.6); the 2024 release instead uses M200c for the mass.
+def spt_2019_median_zeta(m500_h70_in_1e14_solar, expansion_over_pivot, A_sz, B_sz, C_sz): Dimensionless = A_sz * (m500_h70_in_1e14_solar / 4.3)^B_sz * expansion_over_pivot^C_sz
+
+def spt_2024_median_zeta(m200c_in_1e14_hinv_solar, expansion_over_pivot, log_A_sz, B_sz, C_sz): Dimensionless = exp(log_A_sz) * (m200c_in_1e14_hinv_solar / 3)^B_sz * expansion_over_pivot^C_sz
+
+-- The 2019 release uses a constant bias at fixed mass. The later DES fit uses a log bias and mass slope.
+def spt_2019_median_wl_mass_ratio(m500_over_pivot, b_wl): Dimensionless = b_wl * m500_over_pivot
+
+def spt_2024_median_wl_mass_ratio(m200c_over_wl_pivot, log_bias_at_z, mass_slope): Dimensionless = exp(log_bias_at_z) * m200c_over_wl_pivot^mass_slope
+
+-- Conditional on a supplied zeta, prior to averaging over intrinsic SZ–richness scatter.
+-- The 2019 analysis uses the significance model for zeta > 2.
+def spt_sz_significance_selection(zeta, xi_min): Dimensionless = cluster_gaussian_detection(sqrt(zeta^2 + 3), xi_min)
+
+def spt_2024_cluster_count = 1005
+
+def spt_2024_total_deviance(expected_count): Dimensionless = cluster_poisson_deviance(spt_2024_cluster_count, expected_count)
+
+-- Table II, SPTclusters+lensing row. The old SPT-SZ sample is included.
+inference spt_2024_cluster_amplitude: growth.spt_2024_optimal_amplitude {
+  value 0.805
+  noise published_interval(lower = 0.789, upper = 0.821, level = 0.68) assuming stat.spt_2024_interval
+  derived from benchmark.spt_sz_2500_cluster_catalogue, benchmark.sptpol_ecs_500d_clusters, benchmark.des_y3_shear_correlations, benchmark.spt_hst39_shear
+  conditioned on spt_2024_cluster_abundance requires ontology.cold_dark_matter, regime.spt_2024_abundance, calibration.spt_2024_selection, calibration.spt_2024_lensing_mass
+}
