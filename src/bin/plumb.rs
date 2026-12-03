@@ -239,7 +239,9 @@ enum Commands {
         /// Optional obligation ID to filter the trace to a single finding.
         obligation: Option<String>,
     },
-    #[command(about = "List built-in verification methods, embedded std modules, or embedded std scopes")]
+    #[command(
+        about = "List built-in verification methods, embedded std modules, or embedded std scopes"
+    )]
     List {
         /// Catalog to list (`checkers`, `modules`, or `scopes`).
         #[arg(value_enum)]
@@ -836,11 +838,7 @@ struct AuditArgs {
     class: Option<(PathBuf, String)>,
 }
 
-fn emit_static_error(
-    json: bool,
-    out: Option<&std::path::Path>,
-    err: RunnerError,
-) -> (i32, String) {
+fn emit_static_error(json: bool, out: Option<&std::path::Path>, err: RunnerError) -> (i32, String) {
     if !json {
         return (err.exit_code(), err.to_string());
     }

@@ -706,7 +706,7 @@ impl Audit<'_> {
                         span: scope.span,
                     });
                 }
-                if !bindings.is_empty() {
+                if self.witness.is_some() {
                     judges.push(Spanned {
                         node: Judge::Witness(bindings),
                         span: scope.span,

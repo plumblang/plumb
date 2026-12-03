@@ -923,7 +923,10 @@ compare box_bad : obs_e ~ folded
     let report = check(&[file], &MemoryStore::default());
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     assert_eq!(report.findings["pt_ok"].disposition.class_key(), "compared");
-    assert_eq!(report.findings["pt_bad"].disposition.class_key(), "conflict");
+    assert_eq!(
+        report.findings["pt_bad"].disposition.class_key(),
+        "conflict"
+    );
     assert_eq!(
         report.findings["box_ok"].disposition.class_key(),
         "compared"

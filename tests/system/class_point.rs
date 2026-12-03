@@ -102,9 +102,13 @@ fn a_backend_binding_cannot_be_fitted_as_a_free_parameter() {
     PUBLIC.write(dir.path(), PUBLIC.ruler, "0.01");
     let out = cli(dir.path(), dir.path()).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
+    let body: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json error report");
+    assert_eq!(body["status"], "error");
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("requires pinned backend evidence"),
-        "{out:?}"
+        body["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("requires pinned backend evidence")),
+        "{body}"
     );
 }
 

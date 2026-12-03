@@ -300,10 +300,18 @@ fn cli_emits_structured_json_diagnostics_for_static_refusals() {
     assert_eq!(diag["code"], "P0301");
     assert_eq!(diag["severity"], "error");
     assert!(diag["message"].as_str().is_some_and(|m| !m.is_empty()));
-    assert!(diag["file"].as_str().is_some_and(|f| f.ends_with("bad_dim.plumb")));
+    assert!(
+        diag["file"]
+            .as_str()
+            .is_some_and(|f| f.ends_with("bad_dim.plumb"))
+    );
     assert_eq!(diag["line"], 1);
     assert!(diag["column"].as_u64().unwrap() >= 1);
-    assert!(diag["rendered"].as_str().is_some_and(|r| r.contains("P0301")));
+    assert!(
+        diag["rendered"]
+            .as_str()
+            .is_some_and(|r| r.contains("P0301"))
+    );
     let disk_json: serde_json::Value =
         serde_json::from_slice(&fs::read(out_p0301.join("diagnostics.json")).unwrap()).unwrap();
     assert_eq!(disk_json, body);
@@ -480,10 +488,7 @@ theory proposal {
         run(&args)
     };
     assert_eq!(audit_args(&[]).status.code(), Some(0));
-    assert_eq!(
-        audit_args(&["--deny", "uncovered"]).status.code(),
-        Some(0)
-    );
+    assert_eq!(audit_args(&["--deny", "uncovered"]).status.code(), Some(0));
     assert_eq!(
         audit_args(&["--deny", "contradicted"]).status.code(),
         Some(1)
