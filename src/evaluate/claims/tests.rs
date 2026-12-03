@@ -515,11 +515,13 @@ fn scaling_treats_integrals_free_of_scaled_symbols_as_invariant_atoms() {
     };
     let expand = Expand {
         typed_tables: None,
+        artifacts: None,
+        artifact_folds: false,
         share_lets: false,
         candidate_only: false,
         program: &program.resolved,
-        active_theory: None,
         bindings: Symbols::new(),
+        parameter_bindings: None,
         nodes: Cell::new(MAX_LOWERING_NODES),
         definitions: Cell::new(MAX_DEF_EXPANSIONS),
     };
@@ -1046,4 +1048,50 @@ fn large_symbolic_table_fold_is_stack_safe() {
 "#,
     );
     assert_class(&findings(&source)["total"], "conditional_result");
+}
+
+#[test]
+fn effective_reads_keep_only_the_candidates_parameter_after_simplification() {
+    let source = SourceFile::new(
+        "parameters.plumb",
+        r#"
+theory calibration {
+  knob in [0, 4]
+}
+theory baseline {
+  knob in [0, 4]
+  def slopes = [knob, 0]
+}
+theory candidate extends baseline {
+  def inherited = baseline.slopes[0]
+  def cancelled = inherited - knob
+  def length = len(baseline.slopes)
+  def restricted = [0, 1 / knob][0]
+  def foreign = calibration.knob
+}
+"#,
+    );
+    let parsed = parse(&source);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let (program, diagnostics) = resolve_modules(&[parsed.module]);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let candidate = &program.theories["candidate"];
+    for (def, expected) in [
+        ("inherited", BTreeSet::from(["knob".to_owned()])),
+        ("cancelled", BTreeSet::new()),
+        ("length", BTreeSet::new()),
+        ("restricted", BTreeSet::from(["knob".to_owned()])),
+        ("foreign", BTreeSet::new()),
+    ] {
+        assert_eq!(
+            effective_parameters(
+                &program,
+                &candidate.name,
+                &candidate.defs[def].body,
+                std::iter::empty()
+            ),
+            Some(expected),
+            "{def}"
+        );
+    }
 }

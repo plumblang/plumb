@@ -44,6 +44,21 @@ An optional `"$schema"` string enables editor validation. In an `Axes` file,
 use the case-sensitive declared role name or its unique last segment. See the
 [artifact schemas](schemas/v1/) and [language reference](guide/03-language.md).
 
+Write vectors as `[2 m, 3 m]` and matrices as `[[2, 1], [0, 3]]`. Use one
+physical dimension for all elements and equal row lengths. Index vectors,
+matrices and pinned `Matrix` artifacts with dimensionless integers starting
+at zero, as in `v[i]` or `M[i][j]`. Use `len(v)`, `dot(u, v)`,
+`matvec(M, v)`, `transpose(M)`, elementwise addition and subtraction, and
+scalar scaling.
+
+`interp_linear(table, "x", "y", query)` encloses the piecewise-linear result
+over a point or interval. A fifth argument adds a nonnegative error bound in
+the value column's units. `interp_monotone(table, "x", "y", query)` encloses
+monotone functions through the tabulated values. Give the query the units
+of the coordinate column and keep it inside a strictly increasing grid
+with at least two rows. A comparison is unresolved if the enclosure leaves
+the verdict undecided.
+
 For an external solver point audit, pass `--class <path>` or `--camb <path>`.
 Plumb records the binary and table digests. Add `--class-sha256` or
 `--camb-sha256` to verify pins. The matching executable pin is required under

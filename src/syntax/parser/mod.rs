@@ -2226,16 +2226,30 @@ impl<'a> Parser<'a> {
     fn postfix(&mut self) -> Parsed<ExprTree> {
         let mut base = self.atom()?;
         while let Some(open) = self.eat(TokenKind::LBracket) {
-            let column = self.string()?;
+            if self.at(TokenKind::Str) {
+                let column = self.string()?;
+                let end = self.close(TokenKind::RBracket, "`]`", open)?;
+                let span = base.expr.span.merge(end);
+                base = self.tree(
+                    ExprKind::Index {
+                        base: Box::new(base.expr),
+                        column,
+                    },
+                    span,
+                    base.height + 1,
+                )?;
+                continue;
+            }
+            let index = self.expr_bp(0)?;
             let end = self.close(TokenKind::RBracket, "`]`", open)?;
             let span = base.expr.span.merge(end);
             base = self.tree(
-                ExprKind::Index {
+                ExprKind::Subscript {
                     base: Box::new(base.expr),
-                    column,
+                    index: Box::new(index.expr),
                 },
                 span,
-                base.height + 1,
+                base.height.max(index.height) + 1,
             )?;
         }
         Ok(base)
@@ -2244,6 +2258,21 @@ impl<'a> Parser<'a> {
     fn atom(&mut self) -> Parsed<ExprTree> {
         match self.current().kind {
             TokenKind::Number => self.number(),
+            TokenKind::LBracket => {
+                let open = self.advance();
+                let mut height = 0;
+                let items = if self.at(TokenKind::RBracket) {
+                    Vec::new()
+                } else {
+                    self.list(|parser| {
+                        let item = parser.expr_bp(0)?;
+                        height = height.max(item.height);
+                        Ok(item.expr)
+                    })?
+                };
+                let end = self.close(TokenKind::RBracket, "`]`", open)?;
+                self.tree(ExprKind::Array(items), open.merge(end), height + 1)
+            }
             TokenKind::Str => {
                 let StrLit { value, span } = self.string()?;
                 Ok(ExprTree::leaf(ExprKind::Str(value), span))

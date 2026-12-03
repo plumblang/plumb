@@ -1466,9 +1466,10 @@ fn independent_rows_share_calls_and_integral_prefixes() {
             ("z".into(), V::new(Real::int(z))),
             ("omega".into(), V::new(Real::int(omega))),
         ];
-        ev.keyed_eval(&body, Ev::call_key("distance", &vals), vals)
+        ev.eval_bound(&body, "distance", vals.into_iter().collect())
             .unwrap()
-            .x
+            .into_real()
+            .unwrap()
             .iv()
     };
     let first = eval(0, 1, 1);
@@ -1723,7 +1724,10 @@ fn scalar_masks_only_skip_covariates_outside_the_record() {
             "  value 0\n  select mask covariate 1 / 0 > 0\n",
         )
         .run();
-    unassessed(&undefined["toy_vs_model"]);
+    assert_eq!(
+        blocked(&undefined["toy_vs_model"]),
+        (RefusalReason::DomainViolation, None)
+    );
 }
 
 const PREMISED: &str = "assumption regime.base : RegimeApproximation\n\nrole demo.x : Dimensionless\ninference base : demo.x as Dimensionless {\n  value 0\n  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n}\n\n";
@@ -2682,9 +2686,11 @@ compare agreement: anchor_ceph, host_ceph ~ ceph_model
 fn certified_power_handles_large_rationals_and_checks_the_base_domain() {
     let exponent = Real::Exact(q_from_str("4097/5000").unwrap());
     let eval = |base: Real| power(&V::new(base), &V::new(exponent.clone()));
-    assert!(eval(Real::int(-2)).unwrap_err().contains("power"));
+    assert!(
+        matches!(eval(Real::int(-2)), Err(EvalError::Domain(detail)) if detail.contains("nonnegative base"))
+    );
     assert!(eval(Real::Approx(Interval::new(q_int(-1), q_int(1)))).is_err());
-    assert!(eval(Real::int(2)).unwrap().x.lo() > q_one());
+    assert!(eval(Real::int(2)).unwrap().into_real().unwrap().lo() > q_one());
     assert!(
         power(
             &BJet::lift(&Real::int(2)).unwrap(),
@@ -2705,7 +2711,8 @@ fn certified_power_handles_large_rationals_and_checks_the_base_domain() {
             &V::new(Real::Exact(q_from_str("1/2").unwrap()))
         )
         .unwrap()
-        .x
+        .into_real()
+        .unwrap()
         .exact(),
         Some(&q_int(2))
     );
@@ -2803,7 +2810,8 @@ compare diagram: y ~ flat
     assert_eq!(
         Ev::root(&ctx, None, &UnitScale::one())
             .real(&expr, &Env::new())
-            .unwrap_err(),
+            .unwrap_err()
+            .to_string(),
         "evaluation step budget exhausted"
     );
 }

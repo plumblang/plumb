@@ -280,10 +280,25 @@ pub enum Dim {
         sym: BTreeMap<String, DimRatVec>,
         log_scale: bool,
     },
+    Array {
+        len: usize,
+        element: Box<Dim>,
+    },
     Any,
 }
 
 impl Dim {
+    pub(crate) fn array(len: usize, element: Self) -> Self {
+        Self::Array {
+            len,
+            element: Box::new(element),
+        }
+    }
+
+    pub(crate) fn is_array(&self) -> bool {
+        matches!(self, Self::Array { .. })
+    }
+
     pub fn dimensionless() -> Self {
         Self::Known {
             base: DimRatVec::ZERO,
@@ -311,12 +326,17 @@ impl Dim {
     pub fn is_dimensionless(&self) -> bool {
         match self {
             Self::Any => true,
+            Self::Array { .. } => false,
             Self::Known { base, sym, .. } => base.is_zero() && sym.is_empty(),
         }
     }
 
     pub fn mul_dim(&self, rhs: &Self) -> Self {
         match (self, rhs) {
+            (Self::Array { .. }, Self::Array { .. }) => Self::Any,
+            (Self::Array { len, element }, r) | (r, Self::Array { len, element }) => {
+                Self::array(*len, element.mul_dim(r))
+            }
             (Self::Any, _) | (_, Self::Any) => Self::Any,
             (
                 Self::Known {
@@ -361,6 +381,9 @@ impl Dim {
 
     pub fn div_dim(&self, rhs: &Self) -> Self {
         match (self, rhs) {
+            (Self::Array { .. }, Self::Array { .. }) => Self::Any,
+            (Self::Array { len, element }, r) => Self::array(*len, element.div_dim(r)),
+            (_, Self::Array { .. }) => Self::Any,
             (Self::Any, _) | (_, Self::Any) => Self::Any,
             (
                 Self::Known {
@@ -403,7 +426,7 @@ impl Dim {
 
     pub fn pow_const(&self, exp: Frac) -> Self {
         match self {
-            Self::Any => Self::Any,
+            Self::Any | Self::Array { .. } => Self::Any,
             Self::Known { base, sym, .. } => {
                 let Some(base) = base.checked_scale(exp) else {
                     return Self::Any;
@@ -428,7 +451,7 @@ impl Dim {
 
     pub fn pow_sym(&self, sym_name: &str) -> Self {
         match self {
-            Self::Any => Self::Any,
+            Self::Any | Self::Array { .. } => Self::Any,
             Self::Known { base, sym, .. } => {
                 if base.is_zero() && sym.is_empty() {
                     return Self::dimensionless();
@@ -450,6 +473,10 @@ impl Dim {
 
     pub fn compatible(&self, other: &Self) -> bool {
         match (self, other) {
+            (Self::Array { len: n, element: a }, Self::Array { len: m, element: b }) => {
+                n == m && a.compatible(b)
+            }
+            (Self::Array { .. }, _) | (_, Self::Array { .. }) => false,
             (Self::Any, _) | (_, Self::Any) => true,
             (
                 Self::Known {
@@ -484,6 +511,10 @@ impl Dim {
             return None;
         }
         match (self, other) {
+            (Self::Array { len, element: a }, Self::Array { element: b, .. }) => {
+                Some(Self::array(*len, a.unify_additive(b)?))
+            }
+            (Self::Array { .. }, _) | (_, Self::Array { .. }) => None,
             (Self::Any, x) | (x, Self::Any) => Some(x.clone()),
             (
                 Self::Known {
@@ -684,6 +715,19 @@ fn matrix_entries<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<Vec<Str
     })
 }
 
+impl MatrixArtifact {
+    pub(crate) fn matches_manifest(&self, manifest: Option<&LoadedArtifact>) -> bool {
+        let Some(LoadedArtifact::Axes(axis, digest)) = manifest else {
+            return false;
+        };
+        let n = axis.items.len();
+        self.axis_manifest_sha256.as_deref() == Some(digest.as_str())
+            && self.labels.iter().eq(axis.items.iter().map(|row| &row.id))
+            && self.entries.len() == n
+            && self.entries.iter().all(|row| row.len() == n)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum LoadedArtifact {
     Dense(
@@ -861,6 +905,21 @@ pub struct ResolvedTable {
     pub rows: Vec<Row>,
     pub span: Span,
     pub name_span: Span,
+}
+
+impl ResolvedTable {
+    pub(crate) fn column_index(&self, name: &str) -> Option<usize> {
+        self.columns.iter().position(|column| column.text == name)
+    }
+
+    pub(crate) fn cells(&self, column: Option<&str>) -> impl Iterator<Item = &Expr> {
+        let index = column.map(|name| self.column_index(name));
+        self.rows.iter().flat_map(move |row| match index {
+            Some(Some(i)) => row.cells.get(i..=i).unwrap_or_default(),
+            Some(None) => &[],
+            None => row.cells.as_slice(),
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1290,6 +1349,68 @@ impl ResolvedProgram {
         })
     }
 
+    pub(crate) fn supplies_parameter(
+        &self,
+        active: &ResolvedTheory,
+        owner: &ResolvedTheory,
+        member: &str,
+    ) -> bool {
+        self.theory_chain_contains(active, owner)
+            && active.params.iter().any(|p| p.name.text == member)
+    }
+
+    /// The explicitly named theory whose parameters a bare claim binding can supply.
+    pub(crate) fn claim_theory<'p>(&'p self, goal: &Goal) -> Option<&'p ResolvedTheory> {
+        let mut theories = Vec::new();
+        match goal {
+            Goal::Relation { subject, .. } => {
+                let path = match &subject.kind {
+                    crate::syntax::ast::ExprKind::Call { callee, .. } => callee,
+                    crate::syntax::ast::ExprKind::Name(path) => path,
+                    _ => return None,
+                };
+                return self.theories.get(&path.dotted());
+            }
+            Goal::Prop(prop) => {
+                let mut insert = |theory: Option<&'p ResolvedTheory>| {
+                    if let Some(t) = theory
+                        && !theories
+                            .iter()
+                            .any(|other: &&ResolvedTheory| other.name == t.name)
+                    {
+                        theories.push(t);
+                    }
+                };
+                crate::syntax::ast::prop_exprs(prop, &mut Vec::new(), &mut |expr, bound| {
+                    crate::syntax::ast::free_names(expr, &mut bound.to_vec(), &mut |path, _| {
+                        if let [owner, _] = path.segments.as_slice() {
+                            insert(self.theories.get(&owner.text));
+                        }
+                    });
+                });
+                let mut body = prop;
+                while let Prop::Forall { body: nested, .. } | Prop::Exists { body: nested, .. } =
+                    body
+                {
+                    body = nested;
+                }
+                if let Prop::Invariant { target, .. } = body {
+                    let name = target.dotted();
+                    insert(
+                        self.theories
+                            .get(&name)
+                            .or_else(|| self.theories.get(&self.bridges.get(&name)?.theory)),
+                    );
+                }
+            }
+        }
+        theories.iter().copied().find(|t| {
+            theories
+                .iter()
+                .all(|other| self.theory_chain_contains(t, other))
+        })
+    }
+
     /// A theory, then the theories it extends, nearest first; an `extends` cycle is cut.
     pub fn theory_chain<'a>(&'a self, theory: &'a ResolvedTheory) -> Vec<&'a ResolvedTheory> {
         let mut chain = vec![theory];
@@ -1596,6 +1717,7 @@ pub struct AxesIdentity {
 
 #[derive(Debug, Clone)]
 pub struct ElaboratedProgram {
+    pub(crate) subscript_lengths: BTreeMap<(Option<Span>, Span), usize>,
     pub(crate) typed_tables: BTreeMap<String, TypedTable>,
     pub decimal_covariances: BTreeMap<String, std::sync::Arc<[String]>>,
     pub asymmetric_decimals: BTreeMap<String, (usize, usize)>,

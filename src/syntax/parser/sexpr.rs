@@ -105,6 +105,10 @@ pub fn dump_expr(expr: &Expr) -> String {
                 dump_expr(body),
             ],
         ),
+        ExprKind::Array(items) => sexpr("array", items.iter().map(dump_expr)),
+        ExprKind::Subscript { base, index } => {
+            sexpr("subscript", [dump_expr(base), dump_expr(index)])
+        }
         ExprKind::Index { base, column } => {
             sexpr("index", [dump_expr(base), quoted(&column.value)])
         }

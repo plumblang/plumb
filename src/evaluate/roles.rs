@@ -269,7 +269,7 @@ fn shadows_inherited_member(
     let ancestor = trusted_chain[0];
     let shadows = |body, locals: &mut Vec<_>| {
         let mut shadowed = false;
-        expression_names(body, locals, true, &mut |path, _, usage| {
+        expression_names(body, locals, true, &mut |path, usage| {
             if !path.declaration
                 && usage != NameUse::FoldSource
                 && let [name] = path.segments.as_slice()
@@ -423,7 +423,7 @@ fn role_refs(e: &Expr, out: &mut BTreeSet<String>) {
 }
 
 fn role_calls(expr: &Expr, mut visit: impl FnMut(&str, bool)) {
-    expression_names(expr, &mut Vec::new(), false, &mut |path, _, call| {
+    expression_names(expr, &mut Vec::new(), false, &mut |path, call| {
         if let Some(role) = path.role_ref() {
             visit(role, call == NameUse::Call);
         }
@@ -442,7 +442,7 @@ fn member_references<'p>(
     let mut visited = BTreeSet::new();
     let mut visited_tables = BTreeSet::new();
     while let Some((theory, body, mut locals)) = todo.pop() {
-        expression_names(body, &mut locals, true, &mut |path, _, usage| {
+        expression_names(body, &mut locals, true, &mut |path, usage| {
             let call = usage == NameUse::Call;
             let member = match path.segments.as_slice() {
                 [name] if !path.declaration => theory.map(|t| (t, name.text.as_str())),
@@ -454,7 +454,7 @@ fn member_references<'p>(
             {
                 let is_parameter = p.reads_parameter(owner, name, call);
                 if owner.name == active.name
-                    || (is_parameter && p.theory_chain_contains(active, owner))
+                    || (is_parameter && p.supplies_parameter(active, owner, name))
                 {
                     visit(owner, name, call);
                 }
@@ -476,12 +476,12 @@ fn member_references<'p>(
                 Some(Target::Node(Node::Convention(name))) if !call => {
                     (None, &p.conventions[&name].value, &[])
                 }
-                Some(Target::InlineTable(name)) if visited_tables.insert(name) => {
+                Some(Target::InlineTable(name, column))
+                    if visited_tables.insert((name, column)) =>
+                {
                     todo.extend(
                         p.tables[name]
-                            .rows
-                            .iter()
-                            .flat_map(|row| &row.cells)
+                            .cells(column)
                             .map(|cell| (None, cell, Vec::new())),
                     );
                     return;
@@ -938,7 +938,7 @@ impl<'p> Plan<'p> {
                 &producer.arm.body,
                 &mut Vec::new(),
                 true,
-                &mut |path, _, usage| {
+                &mut |path, usage| {
                     if usage != NameUse::Call
                         && let Some(upstream) = path.role_ref().and_then(|role| self.producer(role))
                     {

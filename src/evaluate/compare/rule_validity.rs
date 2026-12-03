@@ -14,7 +14,7 @@ pub(super) fn check(
     compare: &ResolvedCompare,
     runs: &[ObsRun],
     plan: &Plan<'_>,
-    eval: impl Fn(&Ev<'_>, &Expr) -> Result<Real, String>,
+    eval: impl Fn(&Ev<'_>, &Expr) -> EvalResult<Real>,
 ) -> Run<()> {
     let bindings = input_bindings(&ctx.program.resolved, compare, plan);
     let mut checked_roles = BTreeSet::new();
@@ -73,7 +73,7 @@ fn check_role_domain<'p>(
     role: &str,
     bindings: &BTreeMap<&str, Vec<&Expr>>,
     checked_rules: &mut BTreeSet<&'p String>,
-    eval: &impl Fn(&Ev<'_>, &Expr) -> Result<Real, String>,
+    eval: &impl Fn(&Ev<'_>, &Expr) -> EvalResult<Real>,
     location: &str,
 ) -> Run<()> {
     for owner in plan.closure_owners(&[role.to_owned()]) {
@@ -95,7 +95,7 @@ fn check_role_domain<'p>(
                 .rule_input_bound()
                 .ok_or_else(|| refuse("expected a bound on a declared rule input".into()))?;
             let input = bound.role;
-            check_input_units(plan, ev, input, bindings).map_err(&refuse)?;
+            check_input_units(plan, ev, input, bindings).map_err(|err| refuse(err.to_string()))?;
             let value = |expr| {
                 eval(ev, expr)
                     .map_err(|err| refuse(format!("cannot evaluate validity of `{input}`: {err}")))
@@ -127,7 +127,7 @@ pub(super) fn model_coordinate(
     let refuse =
         |why: String| Halt::Blocked(RefusalReason::DomainViolation, Some(role.to_owned()), why);
     let bindings = input_bindings(&ctx.program.resolved, compare, plan);
-    check_input_units(plan, &ev, role, &bindings).map_err(&refuse)?;
+    check_input_units(plan, &ev, role, &bindings).map_err(|err| refuse(err.to_string()))?;
     check_role_domain(
         plan,
         &ev,
@@ -137,8 +137,11 @@ pub(super) fn model_coordinate(
         &|e, x| e.real(x, &Env::new()),
         &format!("model coordinate `{role}`"),
     )?;
-    let (owner, arm) = ev.role_arm(role).map_err(&refuse)?;
-    let value = ev.call_arm::<V>(owner, arm, Vec::new()).map_err(&refuse)?.x;
+    let (owner, arm) = ev.role_arm(role).map_err(|err| refuse(err.to_string()))?;
+    let value = ev
+        .call_arm::<V>(owner, arm, Vec::new())
+        .and_then(V::into_real)
+        .map_err(|err| refuse(err.to_string()))?;
     if value.parts().is_none() {
         return Err(refuse(format!(
             "model coordinate `{role}` has no certified fixed value over the full comparison domain"
@@ -152,23 +155,19 @@ fn check_input_units(
     ev: &Ev<'_>,
     input: &str,
     bindings: &BTreeMap<&str, Vec<&Expr>>,
-) -> Result<(), String> {
+) -> EvalResult<()> {
     let producers = plan.closure_producers(&[input.to_owned()]);
     for producer in &producers {
         // Even a binder-free arm can call another arm at an untyped coordinate.
         if !producer.arm.binders.is_empty() {
-            return Err(format!(
-                "cannot certify coordinate-dependent input `{input}`"
-            ));
+            return Err(format!("cannot certify coordinate-dependent input `{input}`").into());
         }
         if !certifies_scalar_input(
             &ev.cx.program.resolved,
             ev.arm_theory(producer.owner),
             &producer.arm.body,
         ) {
-            return Err(format!(
-                "cannot certify the physical dimension of input `{input}`"
-            ));
+            return Err(format!("cannot certify the physical dimension of input `{input}`").into());
         }
     }
     for name in plan.parameters_read_by(producers.into_iter()) {
@@ -179,7 +178,8 @@ fn check_input_units(
         }) {
             return Err(format!(
                 "parameter `{name}` supplies an uncertified dimension to input `{input}`"
-            ));
+            )
+            .into());
         }
     }
     Ok(())

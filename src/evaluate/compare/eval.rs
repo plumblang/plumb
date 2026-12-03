@@ -1,4 +1,7 @@
 use super::*;
+use crate::evaluate::structured::{self, Failure};
+use crate::syntax::ast::InterpolationCall;
+use std::rc::Rc;
 
 pub(super) fn eval_calculus<T: Field>(
     ev: &Ev<'_>,
@@ -9,77 +12,140 @@ pub(super) fn eval_calculus<T: Field>(
     let term = crate::evaluate::claims::calculus(
         &ev.cx.program.resolved,
         Some(&ev.cx.program.typed_tables),
-        ev.theory.map(|t| t.name.as_str()),
-        ev.plan
-            .map_or(ev.theory, |plan| plan.theory)
-            .map(|t| t.name.as_str()),
+        Some(&ev.cx.program.artifacts),
+        ev.theory,
+        ev.parameter_theory(),
         expr,
         env.keys().cloned(),
     )
     .ok_or_else(domain)?;
     let lookup = |n: &str| {
-        if let Some(global) = n.strip_prefix("@global:") {
-            match globals {
-                Some(g) => g.get(global).cloned(),
-                None => ev.cx.globals.get(global).and_then(T::lift),
-            }
+        if let Some((owner, member)) = crate::evaluate::claims::parameter_symbol(n) {
+            let owner = ev
+                .cx
+                .program
+                .resolved
+                .theories
+                .get(owner)
+                .ok_or_else(domain)?;
+            ev.owned_parameter(owner, member, |member| {
+                Some(match globals {
+                    Some(g) => g.lookup(member).map(|value| value.cloned()),
+                    None => Ok(ev.cx.globals.get(member).and_then(T::lift)),
+                })
+            })
+            .ok_or_else(domain)??
         } else {
-            env.get(n).cloned()
+            Ok(env.lookup(n)?.cloned())
         }
     };
-    calculus_value(&term, &lookup, ev).ok_or_else(domain)
+    calculus_value(&term, &lookup, ev)
 }
 
 fn calculus_value<T: Field>(
     e: &crate::evaluate::claims::Scalar,
-    lookup: &impl Fn(&str) -> Option<T>,
+    lookup: &impl Fn(&str) -> EvalResult<Option<T>>,
     ev: &Ev<'_>,
-) -> Option<T> {
+) -> EvalResult<T> {
     use crate::evaluate::claims::{Function as F, Scalar as S};
     let steps = ev.cx.steps.get() + 1;
     if steps > ev.cx.step_limit {
-        return None;
+        return Err("evaluation step budget exhausted".into());
     }
     ev.cx.steps.set(steps);
     let v = |e: &S| calculus_value(e, lookup, ev);
+    let binary = |a: &S, b: &S, op: fn(&T, &T) -> Option<T>| {
+        let (a, b) = strict_operands(v(a), || v(b))?;
+        op(&a, &b).ok_or_else(domain)
+    };
+    let constant = |e: &S| v(e)?.constant().ok_or_else(domain).map(|r| r.iv());
     match e {
-        S::Number(q) => T::lift(&Real::Exact(q.clone())),
-        S::Variable(n) => lookup(n),
-        S::Sum(a, b) => v(a)?.add(&v(b)?),
-        S::Difference(a, b) => v(a)?.sub(&v(b)?),
-        S::Product(a, b) => v(a)?.mul(&v(b)?),
-        S::Quotient(a, b) => v(a)?.div(&v(b)?),
-        S::Power(a, b) => power(&v(a)?, &v(b)?).ok(),
+        S::Number(q) => lift(Real::Exact(q.clone())),
+        S::Variable(n) => lookup(n)?.ok_or_else(domain),
+        S::Sum(a, b) => binary(a, b, T::add),
+        S::Difference(a, b) => binary(a, b, T::sub),
+        S::Product(a, b) => binary(a, b, T::mul),
+        S::Quotient(a, b) => {
+            let (a, b) = strict_operands(v(a), || v(b))?;
+            divide(&a, &b)
+        }
+        S::Power(a, b) => {
+            let (a, b) = strict_operands(v(a), || v(b))?;
+            power(&a, &b)
+        }
         S::Call(f, args) => match (f, args.as_slice()) {
-            (F::Elementary(op), [a]) => v(a)?.elementary(*op),
-            (F::Pi, []) => T::lift(&Real::from_interval(Interval::pi())),
-            (F::Parsec, []) => T::lift(&Real::tracked(q_one(), 1)),
+            (F::Invalid(failure), _) => Err((*failure).into()),
+            (F::Require, _) => strict_values(args.iter().map(v))?.pop().ok_or_else(domain),
+            (F::Index, [index, items @ ..]) => {
+                let index = constant(index)
+                    .and_then(|index| structured::index(&index, items.len()).map_err(Into::into));
+                let (i, mut values) =
+                    strict_operands(index, || strict_values(items.iter().map(v)))?;
+                Ok(values.swap_remove(i))
+            }
+            (F::Len, items) => {
+                strict_values(items.iter().map(v))?;
+                lift(Real::int(items.len() as i128))
+            }
+            (F::Interp(grid), [x, rest @ ..]) => {
+                let x = constant(x).and_then(|x| {
+                    if let Ok(grid) = grid {
+                        grid.check_query(&x)?;
+                    }
+                    Ok(x)
+                });
+                let inputs = strict_operands(x, || {
+                    let bound = match rest {
+                        [] => None,
+                        [bound] => Some(constant(bound)?),
+                        _ => return Err(domain()),
+                    };
+                    structured::check_bound(bound.as_ref())?;
+                    Ok(bound)
+                });
+                let (grid, (x, bound)) =
+                    strict_operands(grid.as_ref().map_err(|err| (*err).into()), || inputs)?;
+                let enclosure = grid.enclose(&x, bound.as_ref())?;
+                ev.cx.record_interpolation(grid, bound.as_ref(), &enclosure);
+                lift(Real::from_interval(enclosure))
+            }
+            (F::Elementary(op), [a]) => v(a)?.elementary(*op).ok_or_else(domain),
+            (F::Pi, []) => lift(Real::from_interval(Interval::pi())),
+            (F::Parsec, []) => lift(Real::tracked(q_one(), 1)),
             (F::Choice, [g, a, b]) => {
-                let guard = v(g)?.guard_range()?.iv();
+                let guard = v(g)?.guard_range().ok_or_else(domain)?.iv();
                 if guard.is_point() {
                     v(if guard.is_zero() { b } else { a })
                 } else if T::smooth() {
-                    None
+                    Err(domain())
                 } else {
-                    v(a)?.hull(&v(b)?)
+                    merge_arms(v(a), v(b))
                 }
             }
             (F::Compare(op), [a, b]) => {
-                let (a, b) = (v(a)?.guard_range()?, v(b)?.guard_range()?);
+                let (a, b) = strict_operands(v(a), || v(b))?;
+                let (a, b) = (
+                    a.guard_range().ok_or_else(domain)?,
+                    b.guard_range().ok_or_else(domain)?,
+                );
                 if T::smooth() && a.iv().compare(CmpOp::Ne, &b.iv()) != Some(true) {
-                    return None;
+                    return Err(domain());
                 }
                 let t = match cmp3(*op, &a, &b) {
                     Some(t) => Real::int(i128::from(t)),
                     None => Real::from_interval(Interval::new(q_zero(), q_one())),
                 };
-                T::lift(&t)
+                lift(t)
             }
             (F::And | F::Or, [a, b]) => {
-                let (a, b) = (v(a)?.guard_range()?, v(b)?.guard_range()?);
-                T::lift(&if *f == F::And { a.min(&b) } else { a.max(&b) })
+                let (a, b) = strict_operands(v(a), || v(b))?;
+                let (a, b) = (
+                    a.guard_range().ok_or_else(domain)?,
+                    b.guard_range().ok_or_else(domain)?,
+                );
+                lift(if *f == F::And { a.min(&b) } else { a.max(&b) })
             }
-            (F::Not, [a]) => T::lift(&Real::int(1))?.sub(&v(a)?),
+            (F::Not, [a]) => lift::<T>(Real::int(1))?.sub(&v(a)?).ok_or_else(domain),
             _ => {
                 let name = match f {
                     F::Exp => "exp",
@@ -90,10 +156,9 @@ fn calculus_value<T: Field>(
                     F::Min => "min",
                     F::Max => "max",
                     F::Mod => "mod",
-                    _ => return None,
+                    _ => return Err(domain()),
                 };
-                ev.builtin(name, args.iter().map(v).collect::<Option<_>>()?)
-                    .ok()
+                ev.builtin(name, strict_values(args.iter().map(v))?)
             }
         },
         S::Integral {
@@ -101,10 +166,11 @@ fn calculus_value<T: Field>(
             lo,
             hi,
             body,
-        } => v(&crate::evaluate::claims::polynomial_integral(
-            variable, lo, hi, body,
-        )?),
-        S::Unsupported => None,
+        } => v(
+            &crate::evaluate::claims::polynomial_integral(variable, lo, hi, body)
+                .ok_or_else(domain)?,
+        ),
+        S::Unsupported => Err(domain()),
     }
 }
 
@@ -149,17 +215,23 @@ fn guard_truth<T: Field>(
 }
 
 pub(super) fn piecewise<T: Field>(
+    cx: &Ctx<'_>,
     guard: &Expr,
     yes: &Expr,
     no: &Expr,
     env: &Env<T>,
     eval: impl Fn(&Expr, &Env<T>) -> EvalResult<T>,
 ) -> EvalResult<T> {
+    let interpolations = cx.uncertain_interpolations.get();
     if let Some(t) = guard_truth(guard, &|e| eval(e, env))? {
         return eval(if t { yes } else { no }, env);
     }
     if T::smooth() {
         return Err(domain());
+    }
+    if cx.uncertain_interpolations.get() != interpolations {
+        // A repeated interpolation may return an independent enclosure.
+        return merge_arms(eval(yes, env), eval(no, env));
     }
     let arm = |e: &Expr, yes| {
         let mut inner = env.clone();
@@ -175,7 +247,18 @@ pub(super) fn piecewise<T: Field>(
         }
         eval(e, &inner)
     };
-    arm(yes, true)?.hull(&arm(no, false)?).ok_or_else(domain)
+    merge_arms(arm(yes, true), arm(no, false))
+}
+
+fn merge_arms<T: Field>(yes: EvalResult<T>, no: EvalResult<T>) -> EvalResult<T> {
+    match (yes, no) {
+        (Ok(a), Ok(b)) => a.hull(&b).ok_or_else(domain),
+        (Err(error @ EvalError::Domain(_)), Err(EvalError::Domain(_))) => Err(error),
+        (Err(EvalError::Domain(detail)), _) | (_, Err(EvalError::Domain(detail))) => {
+            Err(EvalError::Unresolved(detail))
+        }
+        (Err(error), _) | (_, Err(error)) => Err(error),
+    }
 }
 
 pub(super) fn table_fold<T: Field>(
@@ -185,15 +268,16 @@ pub(super) fn table_fold<T: Field>(
     over: &Expr,
     body: &Expr,
     env: &Env<T>,
-    eval_body: impl Fn(&Expr, &Env<T>) -> EvalResult<T>,
+    eval: impl Fn(&Ev<'_>, &Expr, &Env<T>) -> EvalResult<T>,
 ) -> EvalResult<T> {
     let ExprKind::Name(path) = &over.kind else {
-        return Err(format!("`{op}` requires a table name"));
+        return Err(format!("`{op}` requires a table name").into());
     };
     let name = path.dotted();
     let prefix = format!("{var}[");
     let mut base_env = env.clone();
     base_env.values.retain(|k, _| !k.starts_with(&prefix));
+    base_env.uncertain.retain(|k, _| !k.starts_with(&prefix));
     base_env.delayed.retain(|k, _| !k.starts_with(&prefix));
     let mut acc: Option<T> = None;
     let mut combine = |term: T| -> EvalResult<()> {
@@ -218,7 +302,7 @@ pub(super) fn table_fold<T: Field>(
         for index in 0..typed.nrows {
             let steps = ev.cx.steps.get() + 1;
             if steps > ev.cx.step_limit {
-                return Err("evaluation step budget exhausted".to_string());
+                return Err("evaluation step budget exhausted".into());
             }
             ev.cx.steps.set(steps);
             let mut inner = base_env.clone();
@@ -228,33 +312,52 @@ pub(super) fn table_fold<T: Field>(
                     .ok_or_else(|| format!("`{name}` has no row {index}"))?;
                 inner.insert(key.clone(), lift(Real::Exact(q.clone()).scale_unit(scale))?);
             }
-            combine(eval_body(body, &inner)?)?;
+            combine(eval(ev, body, &inner)?)?;
         }
     } else if let Some(table) = ev.cx.program.resolved.tables.get(&name) {
         let cell_ev = Ev {
             theory: None,
+            parameter_theory: ev.parameter_theory(),
             owner: None,
             ..*ev
         };
         let empty = Env::<T>::new();
-        for row in &table.rows {
+        strict_values(table.rows.iter().map(|row| {
             let steps = ev.cx.steps.get() + 1;
             if steps > ev.cx.step_limit {
-                return Err("evaluation step budget exhausted".to_string());
+                return Err("evaluation step budget exhausted".into());
             }
             ev.cx.steps.set(steps);
             if row.cells.len() != table.columns.len() {
-                return Err(format!("row width mismatch in table `{name}`"));
+                return Err(format!("row width mismatch in table `{name}`").into());
             }
             let mut inner = base_env.clone();
-            for (col, cell) in table.columns.iter().zip(&row.cells) {
-                let value = cell_ev.eval(cell, &empty)?;
-                inner.insert(format!("{var}[{}]", col.text), value);
-            }
-            combine(eval_body(body, &inner)?)?;
-        }
+            let cells = strict_values(table.columns.iter().zip(&row.cells).map(|(col, cell)| {
+                let before = ev.cx.uncertain_interpolations.get();
+                let name = format!("{var}[{}]", col.text);
+                match eval(&cell_ev, cell, &empty) {
+                    Ok(value) => inner.insert_argument(
+                        name,
+                        value,
+                        ev.cx.uncertain_interpolations.get() != before,
+                        ev.cx,
+                    ),
+                    Err(error @ EvalError::Domain(_)) => return Err(error),
+                    Err(error) => {
+                        let failure = error.clone();
+                        inner.defer(name, ev.cx.uncertain_interpolations.clone(), move || {
+                            Err(failure.clone())
+                        });
+                        return Err(error);
+                    }
+                }
+                Ok(())
+            }));
+            let (_, value) = strict_operands(cells, || eval(ev, body, &inner))?;
+            combine(value)
+        }))?;
     } else {
-        return Err(format!("`{name}` is not a foldable table"));
+        return Err(format!("`{name}` is not a foldable table").into());
     }
     match acc {
         Some(value) => Ok(value),
@@ -283,7 +386,7 @@ pub(super) fn box_quadrature(
     cx: &Ctx<'_>,
     (a, b): (&Real, &Real),
     tolerance: &QuadTolerance,
-    scalar: impl Fn(Interval) -> Option<Interval>,
+    scalar: impl Fn(Interval) -> EvalResult<Interval>,
     jet: impl Fn(Jet6) -> Option<Jet6>,
 ) -> EvalResult<(Real, bool)> {
     if b.sub(a).iv().is_zero() {
@@ -295,9 +398,10 @@ pub(super) fn box_quadrature(
     let start = steps.get();
     let mut cost = None;
     let mut settled = true;
+    let failure = RefCell::new(None);
     let sum = crate::evaluate::num::quadrature_unit(
         tolerance,
-        |t| scalar(a.interpolate(&b, &t)),
+        |t| quadrature_sample(scalar(a.interpolate(&b, &t)), &failure),
         |t| {
             let mut x = Jet6::constant(a.interpolate(&b, &t));
             x.c[1] = span.clone();
@@ -311,50 +415,104 @@ pub(super) fn box_quadrature(
         iv_add,
     )
     .ok_or_else(|| {
-        if steps.get() >= cx.step_limit {
-            "evaluation step budget exhausted".to_string()
-        } else {
-            "quadrature: integrand is not defined over its integration domain".to_string()
-        }
+        failure.into_inner().unwrap_or_else(|| {
+            if steps.get() >= cx.step_limit {
+                "evaluation step budget exhausted".into()
+            } else {
+                EvalError::PartialDomain(
+                    "quadrature: integrand is not defined over its integration domain".into(),
+                )
+            }
+        })
     })?;
     Ok((Real::from_interval(iv_mul(&sum, &span)), settled))
+}
+
+fn quadrature_sample(
+    sample: EvalResult<Interval>,
+    failure: &RefCell<Option<EvalError>>,
+) -> Option<Interval> {
+    match sample {
+        Ok(value) => Some(value),
+        Err(error @ (EvalError::Domain(_) | EvalError::Unresolved(_))) => {
+            let mut failure = failure.borrow_mut();
+            if failure.is_none() || matches!(error, EvalError::Domain(_)) {
+                *failure = Some(error);
+            }
+            None
+        }
+        Err(_) => None,
+    }
 }
 
 pub(super) fn root_value<T: Field>(
     var: &str,
     limits: (&T, &T),
     env: &Env<T>,
+    uncertain_parameters: bool,
     residual: impl Fn(&Env<V>) -> EvalResult<V>,
     derivative: impl Fn(&Env<BJet>) -> EvalResult<BJet>,
 ) -> EvalResult<T> {
     let unsupported =
-        || "certified_root: bracket and parameters must be scalar interval values".to_string();
+        || EvalError::Domain("certified_root needs scalar brackets and parameters".into());
     if T::smooth() {
-        return Err("certified_root: derivatives of roots are not supported".into());
+        return Err(EvalError::Domain(
+            "derivatives of certified roots are unsupported".into(),
+        ));
     }
     let lo = limits.0.constant().ok_or_else(unsupported)?.iv();
     let hi = limits.1.constant().ok_or_else(unsupported)?.iv();
-    let scalar = env
-        .map(|v| V::lift(&v.constant()?))
-        .ok_or_else(unsupported)?;
-    let jets = env
-        .map(|v| BJet::lift(&v.constant()?))
-        .ok_or_else(unsupported)?;
+    let scalar = env.map(Field::rebind).ok_or_else(unsupported)?;
+    let jets = env.map(Field::rebind).ok_or_else(unsupported)?;
+    let uncertain = uncertain_parameters || !lo.is_point() || !hi.is_point() || env.has_interval();
+    let sample = |x| {
+        let mut local = scalar.clone();
+        local.insert(var.to_owned(), V::new(Real::from_interval(x)));
+        residual(&local)
+            .and_then(V::into_real)
+            .map(|value| value.iv())
+    };
+    let sampled = Cell::new(false);
+    let invalid_residual = RefCell::new(None);
     let root = crate::evaluate::num::certified_root(
         &lo,
         &hi,
         |x| {
-            let mut local = scalar.clone();
-            local.insert(var.to_owned(), V::new(Real::from_interval(x)));
-            residual(&local).ok().map(|value| value.x.iv())
+            sampled.set(true);
+            match sample(x) {
+                Ok(value) => Some(value),
+                Err(error @ EvalError::Domain(_)) => {
+                    invalid_residual.replace(Some(error));
+                    None
+                }
+                Err(_) => None,
+            }
         },
         |x| {
             let mut local = jets.clone();
-            local.insert(var.to_owned(), Box::new(Jet6::var(x)));
-            derivative(&local).ok().map(|jet| jet.c[1].clone())
+            local.insert(var.to_owned(), BJet::new(Jet6::var(x)));
+            Some(derivative(&local).ok()?.scalar()?.c[1].clone())
         },
     )
-    .map_err(|e| format!("certified_root: {e}"))?;
+    .map_err(|e| {
+        if let Some(error) = invalid_residual.into_inner() {
+            return error;
+        }
+        // Derivative certification can fail before the first residual sample.
+        if !sampled.get()
+            && lo.hi < hi.lo
+            && let Err(error @ EvalError::Domain(_)) =
+                sample(Interval::new(lo.lo.clone(), hi.hi.clone()))
+        {
+            return error;
+        }
+        let detail = format!("certified_root: {e}");
+        if uncertain {
+            EvalError::Unresolved(detail)
+        } else {
+            EvalError::Domain(detail)
+        }
+    })?;
     lift(Real::from_interval(root))
 }
 
@@ -418,6 +576,39 @@ fn or3(a: Option<bool>, b: Option<bool>) -> Option<bool> {
 // ---------------------------------------------------------------------------
 
 pub(super) trait Field: Clone {
+    fn array(_items: Vec<Self>) -> Option<Self> {
+        None
+    }
+    fn items(&self) -> Option<&[Self]> {
+        None
+    }
+    fn zip_array(&self, rhs: &Self, f: fn(&Self, &Self) -> Option<Self>) -> Option<Self> {
+        let (a, b) = (self.items()?, rhs.items()?);
+        if a.len() != b.len() {
+            return None;
+        }
+        Self::array(
+            a.iter()
+                .zip(b)
+                .map(|(a, b)| f(a, b))
+                .collect::<Option<_>>()?,
+        )
+    }
+    fn map_array(&self, f: impl Fn(&Self) -> Option<Self>) -> Option<Self> {
+        Self::array(self.items()?.iter().map(f).collect::<Option<_>>()?)
+    }
+    fn rebind<T: Field>(&self) -> Option<T> {
+        match self.items() {
+            Some(items) => T::array(items.iter().map(Self::rebind).collect::<Option<_>>()?),
+            None => T::lift(&self.constant()?),
+        }
+    }
+    fn has_interval(&self) -> bool {
+        match self.items() {
+            Some(items) => items.iter().any(Self::has_interval),
+            None => self.guard_range().is_some_and(|r| !r.iv().is_point()),
+        }
+    }
     fn lift(x: &Real) -> Option<Self>;
     fn constant(&self) -> Option<Real>;
     fn add(&self, o: &Self) -> Option<Self>;
@@ -465,11 +656,31 @@ pub(super) trait Field: Clone {
     }
 }
 
+pub(super) fn divide<T: Field>(a: &T, b: &T) -> EvalResult<T> {
+    a.div(b).ok_or_else(|| {
+        if let Some(value) = b.guard_range() {
+            let range = value.iv();
+            if range.is_zero() {
+                return EvalError::Domain("division by zero".into());
+            }
+            if range.contains_zero() {
+                return EvalError::PartialDomain("divisor enclosure contains zero".into());
+            }
+        }
+        domain()
+    })
+}
+
 pub(super) fn power<T: Field>(base: &T, exponent: &T) -> EvalResult<T> {
     let constant = exponent.constant();
     let q = constant.as_ref().and_then(Real::exact);
     let error = || {
-        format!(
+        if let (Some(base), Some(exponent)) = (base.guard_range(), exponent.guard_range())
+            && let Err(error) = structured::power_domain(&base.iv(), &exponent.iv())
+        {
+            return error.into();
+        }
+        EvalError::PartialDomain(format!(
             "power: base {} outside certified domain for exponent {}",
             base.guard_range()
                 .as_ref()
@@ -480,7 +691,7 @@ pub(super) fn power<T: Field>(base: &T, exponent: &T) -> EvalResult<T> {
                 .as_ref()
                 .map(real_text)
                 .unwrap_or_else(|| "unknown".into())
-        )
+        ))
     };
     if let Some(q) = q
         && let (Some(n), Some(d)) = (q.numer().to_i32(), q.denom().to_u32())
@@ -518,56 +729,112 @@ pub(super) fn power<T: Field>(base: &T, exponent: &T) -> EvalResult<T> {
 /// A real value; `key` names a pure call with exact arguments, so equal keys denote equal values.
 #[derive(Debug, Clone)]
 pub(super) struct V {
-    pub(super) x: Real,
+    value: Value,
     key: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+enum Value {
+    Scalar(Real),
+    Array(Rc<[V]>),
 }
 
 impl V {
     pub(super) fn new(x: Real) -> Self {
-        Self { x, key: None }
+        Self {
+            value: Value::Scalar(x),
+            key: None,
+        }
+    }
+
+    pub(super) fn scalar(&self) -> Option<&Real> {
+        match &self.value {
+            Value::Scalar(x) => Some(x),
+            Value::Array(_) => None,
+        }
+    }
+
+    pub(super) fn into_real(self) -> EvalResult<Real> {
+        match self.value {
+            Value::Scalar(x) => Ok(x),
+            Value::Array(_) => Err("expected a scalar, found a vector or matrix".into()),
+        }
     }
 }
 
 impl Field for V {
+    fn array(items: Vec<Self>) -> Option<Self> {
+        Some(Self {
+            value: Value::Array(items.into()),
+            key: None,
+        })
+    }
+    fn items(&self) -> Option<&[Self]> {
+        match &self.value {
+            Value::Scalar(_) => None,
+            Value::Array(items) => Some(items),
+        }
+    }
     fn hull(&self, b: &Self) -> Option<Self> {
-        Some(V::new(Real::from_interval(self.x.iv().hull(&b.x.iv()))))
+        match (self.scalar(), b.scalar()) {
+            (Some(a), Some(b)) => Some(V::new(Real::from_interval(a.iv().hull(&b.iv())))),
+            _ => self.zip_array(b, Self::hull),
+        }
     }
     fn lift(x: &Real) -> Option<Self> {
         Some(V::new(x.clone()))
     }
     fn constant(&self) -> Option<Real> {
-        Some(self.x.clone())
+        self.scalar().cloned()
     }
     fn add(&self, o: &Self) -> Option<Self> {
-        Some(V::new(self.x.add(&o.x)))
+        match (self.scalar(), o.scalar()) {
+            (Some(a), Some(b)) => Some(V::new(a.add(b))),
+            _ => self.zip_array(o, Self::add),
+        }
     }
     fn sub(&self, o: &Self) -> Option<Self> {
-        Some(V::new(self.x.sub(&o.x)))
+        match (self.scalar(), o.scalar()) {
+            (Some(a), Some(b)) => Some(V::new(a.sub(b))),
+            _ => self.zip_array(o, Self::sub),
+        }
     }
     fn mul(&self, o: &Self) -> Option<Self> {
-        Some(V::new(self.x.mul(&o.x)))
+        match (self.scalar(), o.scalar()) {
+            (Some(a), Some(b)) => Some(V::new(a.mul(b))),
+            (Some(_), None) => o.map_array(|item| self.mul(item)),
+            (None, Some(_)) => self.map_array(|item| item.mul(o)),
+            (None, None) => None,
+        }
     }
     fn div(&self, o: &Self) -> Option<Self> {
-        self.x.div(&o.x).map(V::new)
+        let b = o.scalar()?;
+        match self.scalar() {
+            Some(a) => a.div(b).map(V::new),
+            None => self.map_array(|item| item.div(o)),
+        }
     }
     fn neg(&self) -> Option<Self> {
-        Some(V::new(self.x.neg()))
+        match self.scalar() {
+            Some(x) => Some(V::new(x.neg())),
+            None => self.map_array(Self::neg),
+        }
     }
     fn pow_int(&self, n: i32) -> Option<Self> {
-        self.x.pow_int(n).map(V::new)
+        self.scalar()?.pow_int(n).map(V::new)
     }
     fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
-        self.x.pow_rat(num, den).map(V::new)
+        self.scalar()?.pow_rat(num, den).map(V::new)
     }
     fn pow_general(&self, exponent: &Self) -> Option<Self> {
-        let value = self.x.iv().pow_interval(&exponent.x.iv())?;
+        let value = self.scalar()?.iv().pow_interval(&exponent.scalar()?.iv())?;
         Some(Self::new(Real::from_interval(value)))
     }
     fn exp(&self) -> Option<Self> {
-        self.x.exp().map(V::new)
+        self.scalar()?.exp().map(V::new)
     }
     fn ln(&self) -> Option<Self> {
-        self.x.ln().map(V::new)
+        self.scalar()?.ln().map(V::new)
     }
     fn key(&self) -> Option<&str> {
         self.key.as_deref()
@@ -586,63 +853,116 @@ impl Field for V {
 
 /// Taylor jets are evaluated boxed: a `Jet6` held by value in every recursive frame would exhaust a
 /// small thread stack long before the nesting limit.
-pub(super) type BJet = Box<Jet6>;
+#[derive(Clone)]
+pub(super) enum BJet {
+    Scalar(Box<Jet6>),
+    Array(Rc<[Self]>),
+}
+
+impl BJet {
+    pub(super) fn new(value: Jet6) -> Self {
+        Self::Scalar(Box::new(value))
+    }
+
+    fn scalar(&self) -> Option<&Jet6> {
+        match self {
+            Self::Scalar(value) => Some(value),
+            Self::Array(_) => None,
+        }
+    }
+
+    pub(super) fn into_scalar(self) -> Option<Jet6> {
+        match self {
+            Self::Scalar(value) => Some(*value),
+            Self::Array(_) => None,
+        }
+    }
+}
 
 impl Field for BJet {
+    fn array(items: Vec<Self>) -> Option<Self> {
+        Some(Self::Array(items.into()))
+    }
+    fn items(&self) -> Option<&[Self]> {
+        match self {
+            Self::Scalar(_) => None,
+            Self::Array(items) => Some(items),
+        }
+    }
     fn abs(&self) -> Option<Self> {
-        Jet6::abs(self).map(Box::new)
+        self.scalar()?.abs().map(Self::new)
     }
     fn guard_range(&self) -> Option<Real> {
-        Some(Real::from_interval(self.c[0].clone()))
+        Some(Real::from_interval(self.scalar()?.c[0].clone()))
     }
     fn smooth() -> bool {
         true
     }
     fn elementary(&self, op: Elementary) -> Option<Self> {
-        op.jet(self).map(Box::new)
+        op.jet(self.scalar()?).map(Self::new)
     }
     fn lift(x: &Real) -> Option<Self> {
-        Some(Box::new(Jet6::constant(x.iv())))
+        Some(Self::new(Jet6::constant(x.iv())))
     }
     fn constant(&self) -> Option<Real> {
-        self.c[1..]
+        let value = self.scalar()?;
+        value.c[1..]
             .iter()
-            .all(|c| c.lo.is_zero() && c.hi.is_zero())
-            .then(|| Real::from_interval(self.c[0].clone()))
+            .all(Interval::is_zero)
+            .then(|| Real::from_interval(value.c[0].clone()))
     }
     fn add(&self, o: &Self) -> Option<Self> {
-        Some(Box::new(Jet6::add(self, o)))
+        match (self.scalar(), o.scalar()) {
+            (Some(a), Some(b)) => Some(Self::new(a.add(b))),
+            _ => self.zip_array(o, Self::add),
+        }
     }
     fn sub(&self, o: &Self) -> Option<Self> {
-        Some(Box::new(Jet6::sub(self, o)))
+        match (self.scalar(), o.scalar()) {
+            (Some(a), Some(b)) => Some(Self::new(a.sub(b))),
+            _ => self.zip_array(o, Self::sub),
+        }
     }
     fn mul(&self, o: &Self) -> Option<Self> {
-        Some(Box::new(Jet6::mul(self, o)))
+        match (self.scalar(), o.scalar()) {
+            (Some(a), Some(b)) => Some(Self::new(a.mul(b))),
+            (Some(_), None) => o.map_array(|item| self.mul(item)),
+            (None, Some(_)) => self.map_array(|item| item.mul(o)),
+            (None, None) => None,
+        }
     }
     fn div(&self, o: &Self) -> Option<Self> {
-        Jet6::div(self, o).map(Box::new)
+        let b = o.scalar()?;
+        match self.scalar() {
+            Some(a) => a.div(b).map(Self::new),
+            None => self.map_array(|item| item.div(o)),
+        }
     }
     fn neg(&self) -> Option<Self> {
-        Some(Box::new(Jet6::neg(self)))
+        match self.scalar() {
+            Some(a) => Some(Self::new(a.neg())),
+            None => self.map_array(Self::neg),
+        }
     }
     fn pow_int(&self, n: i32) -> Option<Self> {
-        Jet6::pow_int(self, n).map(Box::new)
+        self.scalar()?.pow_int(n).map(Self::new)
     }
     fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
-        Jet6::pow_rat(self, num, den).map(Box::new)
+        self.scalar()?.pow_rat(num, den).map(Self::new)
     }
     fn pow_general(&self, exponent: &Self) -> Option<Self> {
         if let Some(p) = exponent.constant() {
-            return self.pow_constant(&p.iv()).map(Box::new);
+            return self.scalar()?.pow_constant(&p.iv()).map(Self::new);
         }
         self.ln()?.mul(exponent)?.exp()
     }
     fn exp(&self) -> Option<Self> {
-        self.c[0].try_exp()?;
-        Some(Box::new(Jet6::exp(self)))
+        let value = self.scalar()?;
+        value.c[0].try_exp()?;
+        Some(Self::new(value.exp()))
     }
     fn ln(&self) -> Option<Self> {
-        Jet6::ln(self).map(Box::new)
+        self.scalar()?.ln().map(Self::new)
     }
 }
 
@@ -832,21 +1152,31 @@ impl Field for MPoly {
 #[derive(Clone)]
 pub(super) struct Env<'a, T> {
     pub(super) values: BTreeMap<String, T>,
+    uncertain: BTreeMap<String, std::rc::Rc<Cell<u64>>>,
     delayed: BTreeMap<String, std::rc::Rc<Deferred<'a, T>>>,
     observations: BTreeMap<String, T>,
 }
 
 struct Deferred<'a, T> {
     compute: Box<dyn Fn() -> EvalResult<T> + 'a>,
-    value: std::cell::OnceCell<EvalResult<T>>,
+    value: std::cell::OnceCell<(EvalResult<T>, bool)>,
+    counter: std::rc::Rc<Cell<u64>>,
 }
 
 impl<T> Deferred<'_, T> {
     fn get(&self) -> EvalResult<&T> {
-        self.value
-            .get_or_init(&self.compute)
-            .as_ref()
-            .map_err(Clone::clone)
+        if let Some((value, uncertain)) = self.value.get() {
+            if *uncertain {
+                self.counter.set(self.counter.get() + 1);
+            }
+            return value.as_ref().map_err(Clone::clone);
+        }
+        let (value, _) = self.value.get_or_init(|| {
+            let before = self.counter.get();
+            let value = (self.compute)();
+            (value, self.counter.get() != before)
+        });
+        value.as_ref().map_err(Clone::clone)
     }
 }
 
@@ -855,6 +1185,7 @@ impl<'a, T> Env<'a, T> {
         Self {
             values: BTreeMap::new(),
             delayed: BTreeMap::new(),
+            uncertain: BTreeMap::new(),
             observations: BTreeMap::new(),
         }
     }
@@ -868,22 +1199,41 @@ impl<'a, T> Env<'a, T> {
 
     pub(super) fn insert(&mut self, n: String, v: T) {
         self.delayed.remove(&n);
+        self.uncertain.remove(&n);
         self.values.insert(n, v);
     }
-    pub(super) fn defer(&mut self, n: String, f: impl Fn() -> EvalResult<T> + 'a) {
+    pub(super) fn insert_argument(&mut self, n: String, v: T, uncertain: bool, cx: &Ctx<'_>) {
+        self.insert(n.clone(), v);
+        if uncertain {
+            self.uncertain
+                .insert(n, cx.uncertain_interpolations.clone());
+        }
+    }
+    fn defer(
+        &mut self,
+        n: String,
+        counter: std::rc::Rc<Cell<u64>>,
+        compute: impl Fn() -> EvalResult<T> + 'a,
+    ) {
         self.values.remove(&n);
+        self.uncertain.remove(&n);
         let prefix = format!("{n}[");
         self.values.retain(|key, _| !key.starts_with(&prefix));
         self.delayed.retain(|key, _| !key.starts_with(&prefix));
+        self.uncertain.retain(|key, _| !key.starts_with(&prefix));
         self.delayed.insert(
             n,
             std::rc::Rc::new(Deferred {
-                compute: Box::new(f),
+                compute: Box::new(compute),
+                counter,
                 value: Default::default(),
             }),
         );
     }
     pub(super) fn lookup(&self, n: &str) -> EvalResult<Option<&T>> {
+        if let Some(counter) = self.uncertain.get(n) {
+            counter.set(counter.get() + 1);
+        }
         match self.delayed.get(n) {
             Some(thunk) => thunk.get().map(Some),
             None => Ok(self.values.get(n)),
@@ -896,7 +1246,7 @@ impl<'a, T> Env<'a, T> {
         self.values.keys().chain(self.delayed.keys())
     }
 
-    fn captured(&self, body: &Expr, var: &str) -> Self
+    pub(super) fn captured(&self, body: &Expr, var: &str) -> Self
     where
         T: Clone,
     {
@@ -910,6 +1260,7 @@ impl<'a, T> Env<'a, T> {
         });
         let mut local = self.clone();
         local.values.retain(|name, _| names.contains(name));
+        local.uncertain.retain(|name, _| names.contains(name));
         local.delayed.retain(|name, _| names.contains(name));
         local.observations.retain(|name, _| names.contains(name));
         local
@@ -929,10 +1280,19 @@ impl<'a, T> Env<'a, T> {
             .iter()
             .map(|(k, v)| Some((k.clone(), f(v)?)))
             .collect::<Option<_>>()?;
+        out.uncertain = self.uncertain.clone();
         for (k, thunk) in &self.delayed {
-            out.defer(k.clone(), move || f(thunk.get()?).ok_or_else(domain));
+            out.defer(k.clone(), thunk.counter.clone(), move || {
+                f(thunk.get()?).ok_or_else(domain)
+            });
         }
         Some(out)
+    }
+}
+
+impl<T: Field> Env<'_, T> {
+    pub(super) fn has_interval(&self) -> bool {
+        self.values.values().any(Field::has_interval)
     }
 }
 
@@ -942,6 +1302,7 @@ impl<T> FromIterator<(String, T)> for Env<'_, T> {
             values: values.into_iter().collect(),
             delayed: BTreeMap::new(),
             observations: BTreeMap::new(),
+            uncertain: BTreeMap::new(),
         }
     }
 }
@@ -964,6 +1325,7 @@ pub(super) struct Ctx<'a> {
     graph_quadrature: bool,
     pub(super) memo: RefCell<BTreeMap<String, V>>,
     pub(super) row_reads: Cell<u64>,
+    pub(super) uncertain_interpolations: std::rc::Rc<Cell<u64>>,
     pub(super) step_limit: u64,
     pub(super) steps: Cell<u64>,
     pub(super) nesting: Cell<u32>,
@@ -971,6 +1333,18 @@ pub(super) struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    fn record_interpolation<E: Clone + From<Failure>>(
+        &self,
+        grid: &structured::Grid<E>,
+        bound: Option<&Interval>,
+        enclosure: &Interval,
+    ) {
+        if (grid.is_monotone() && !enclosure.is_point()) || bound.is_some_and(|b| !b.is_zero()) {
+            self.uncertain_interpolations
+                .set(self.uncertain_interpolations.get() + 1);
+        }
+    }
+
     pub(super) fn new(program: &ElaboratedProgram) -> Ctx<'_> {
         Ctx {
             program,
@@ -981,6 +1355,7 @@ impl Ctx<'_> {
             graph_quadrature: false,
             memo: RefCell::new(BTreeMap::new()),
             row_reads: Cell::new(0),
+            uncertain_interpolations: Default::default(),
             step_limit: MAX_EVAL_STEPS,
             steps: Cell::new(0),
             nesting: Cell::new(0),
@@ -1035,6 +1410,8 @@ pub(super) struct Coord {
 pub(super) struct Ev<'e> {
     pub(super) cx: &'e Ctx<'e>,
     pub(super) theory: Option<&'e ResolvedTheory>,
+    /// The theory that supplies parameter values across lexical scope changes.
+    pub(super) parameter_theory: Option<&'e ResolvedTheory>,
     /// The bridge or reduction whose arm is being evaluated.
     pub(super) owner: Option<Owner<'e>>,
     /// Which arm produces each role the comparison reads, and for which theory.
@@ -1044,20 +1421,80 @@ pub(super) struct Ev<'e> {
     pub(super) depth: u32,
 }
 
-type EvalResult<T> = Result<T, String>;
+pub(super) type EvalResult<T> = Result<T, EvalError>;
+
+pub(super) fn strict_operands<T, U>(
+    lhs: EvalResult<T>,
+    rhs: impl FnOnce() -> EvalResult<U>,
+) -> EvalResult<(T, U)> {
+    match lhs {
+        Ok(a) => Ok((a, rhs()?)),
+        Err(error @ EvalError::Domain(_)) => Err(error),
+        Err(error) => match rhs() {
+            Err(domain @ EvalError::Domain(_)) => Err(domain),
+            _ => Err(error),
+        },
+    }
+}
+
+pub(super) fn strict_values<T>(values: impl Iterator<Item = EvalResult<T>>) -> EvalResult<Vec<T>> {
+    let mut complete = Vec::with_capacity(values.size_hint().0);
+    let mut incomplete = None;
+    for value in values {
+        match value {
+            Ok(value) => complete.push(value),
+            Err(error @ EvalError::Domain(_)) => return Err(error),
+            Err(error) => {
+                incomplete.get_or_insert(error);
+            }
+        }
+    }
+    incomplete.map_or(Ok(complete), Err)
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum EvalError {
+    Failed(String),
+    Unbound(String),
+    Domain(String),
+    Unresolved(String),
+    PartialDomain(String),
+}
+
+impl From<Failure> for EvalError {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Domain(detail) => Self::Domain(detail.into()),
+            Failure::Unresolved(detail) => Self::Unresolved(detail.into()),
+        }
+    }
+}
+
+impl From<&str> for EvalError {
+    fn from(detail: &str) -> Self {
+        Self::Failed(detail.into())
+    }
+}
+
+impl From<String> for EvalError {
+    fn from(detail: String) -> Self {
+        Self::Failed(detail)
+    }
+}
+
+impl std::fmt::Display for EvalError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed(detail)
+            | Self::Unbound(detail)
+            | Self::Domain(detail)
+            | Self::Unresolved(detail)
+            | Self::PartialDomain(detail) => f.write_str(detail),
+        }
+    }
+}
 
 impl<'e> Ev<'e> {
-    pub(super) fn binds_parameter(&self, owner: &ResolvedTheory) -> bool {
-        self.plan
-            .map_or(self.theory, |plan| plan.theory)
-            .is_some_and(|active| {
-                self.cx
-                    .program
-                    .resolved
-                    .theory_chain_contains(active, owner)
-            })
-    }
-
     pub(super) fn root(
         cx: &'e Ctx<'e>,
         row: Option<&'e RowCtx>,
@@ -1066,6 +1503,7 @@ impl<'e> Ev<'e> {
         Self {
             cx,
             theory: None,
+            parameter_theory: None,
             owner: None,
             plan: None,
             row,
@@ -1075,7 +1513,7 @@ impl<'e> Ev<'e> {
     }
 
     pub(super) fn real(&self, e: &Expr, env: &Env<V>) -> EvalResult<Real> {
-        Ok(self.eval::<V>(e, env)?.x)
+        self.eval::<V>(e, env)?.into_real()
     }
 
     pub(super) fn eval<T: Field>(&self, e: &Expr, env: &Env<T>) -> EvalResult<T> {
@@ -1083,11 +1521,11 @@ impl<'e> Ev<'e> {
         let steps = cx.steps.get() + 1;
         cx.steps.set(steps);
         if steps > cx.step_limit {
-            return Err("evaluation step budget exhausted".to_string());
+            return Err("evaluation step budget exhausted".into());
         }
         let nesting = cx.nesting.get();
         if nesting >= MAX_EVAL_NESTING {
-            return Err("expression nesting too deep to evaluate".to_string());
+            return Err("expression nesting too deep to evaluate".into());
         }
         cx.nesting.set(nesting + 1);
         let out = self.eval_node(e, env);
@@ -1116,14 +1554,13 @@ impl<'e> Ev<'e> {
                 eval_calculus(self, e, env, None)
             }
             ExprKind::If { guard, yes, no } => {
-                piecewise(guard, yes, no, env, |e, inner| self.eval(e, inner))
+                piecewise(self.cx, guard, yes, no, env, |e, inner| self.eval(e, inner))
             }
             ExprKind::Let { var, value, body } => {
                 if !body.reads(&var.text) {
                     return self.eval(body, env);
                 }
-                let mut inner = env.clone();
-                inner.defer(var.text.clone(), || self.eval(value, env));
+                let inner = self.let_env(&var.text, value, env, |ev, e, env| ev.eval(e, env));
                 self.eval(body, &inner)
             }
             ExprKind::Fold {
@@ -1132,6 +1569,9 @@ impl<'e> Ev<'e> {
                 over,
                 body,
             } => self.fold(op, &var.text, over, body, env),
+            ExprKind::Array(_) | ExprKind::Subscript { .. } => {
+                self.collection(e, env, |ev, e, env| ev.eval(e, env))
+            }
             ExprKind::Index { base, column } => {
                 if let ExprKind::Name(p) = &base.kind
                     && !p.declaration
@@ -1141,27 +1581,193 @@ impl<'e> Ev<'e> {
                 }
                 lift(self.cell(base, &column.value)?)
             }
-            _ => Err("expression is not a real-valued term".to_string()),
+            _ => Err("expression is not a real-valued term".into()),
         }
     }
 
+    pub(super) fn collection<T: Field>(
+        &self,
+        expr: &Expr,
+        env: &Env<T>,
+        eval: impl Fn(&Ev<'e>, &Expr, &Env<T>) -> EvalResult<T> + Copy,
+    ) -> EvalResult<T> {
+        match &expr.kind {
+            ExprKind::Array(items) => array(strict_values(
+                items.iter().map(|item| eval(self, item, env)),
+            )?),
+            ExprKind::Subscript { base, index } => {
+                let base_value = eval(self, base, env);
+                let (value, index) =
+                    strict_operands(base_value.as_ref().map_err(Clone::clone), || {
+                        let index = eval(self, index, env)?
+                            .constant()
+                            .ok_or("array index requires a scalar value")?
+                            .iv();
+                        structured::check_index(&index)?;
+                        if base_value.is_err()
+                            && let Some(&len) = self
+                                .cx
+                                .program
+                                .subscript_lengths
+                                .get(&(self.theory.map(|t| t.span), expr.span))
+                        {
+                            structured::index(&index, len)?;
+                        }
+                        Ok(index)
+                    })?;
+                let items = value
+                    .items()
+                    .ok_or("numeric indexing requires a vector or matrix")?;
+                let index = structured::index(&index, items.len())?;
+                Ok(items[index].clone())
+            }
+            _ => unreachable!("called for a collection expression"),
+        }
+    }
+
+    pub(super) fn let_env<'a, T: Field>(
+        &self,
+        name: &str,
+        value: &'a Expr,
+        env: &'a Env<'a, T>,
+        eval: impl Fn(&Ev<'e>, &Expr, &Env<T>) -> EvalResult<T> + Copy + 'a,
+    ) -> Env<'a, T>
+    where
+        'e: 'a,
+    {
+        let ev = *self;
+        let mut inner = env.clone();
+        inner.defer(
+            name.to_owned(),
+            self.cx.uncertain_interpolations.clone(),
+            move || eval(&ev, value, env),
+        );
+        inner
+    }
+
+    pub(super) fn interpolation<T: Field>(
+        &self,
+        call: &InterpolationCall<'_>,
+        mut eval: impl FnMut(&Expr) -> EvalResult<T>,
+        mut cell: impl FnMut(&Ev<'_>, &Expr) -> EvalResult<T>,
+    ) -> EvalResult<T> {
+        let program = self.cx.program;
+        let grid_reader = Ev {
+            theory: None,
+            parameter_theory: self.parameter_theory(),
+            plan: None,
+            owner: None,
+            ..*self
+        };
+        let grid = structured::grid(
+            &program.resolved,
+            &program.typed_tables,
+            call,
+            |error| matches!(error, EvalError::Domain(_)),
+            |expr| {
+                cell(&grid_reader, expr)?
+                    .constant()
+                    .and_then(|value| value.exact().cloned())
+                    .ok_or_else(|| {
+                        EvalError::Unresolved(
+                            "cannot certify an exact interpolation grid cell".into(),
+                        )
+                    })
+            },
+        );
+        let one = UnitScale::one();
+        let (x_scale, y_scale) = grid.as_ref().map_or((&one, &one), |(_, x, y)| (x, y));
+        let real = |value: T, scale: &UnitScale| -> EvalResult<Real> {
+            value
+                .constant()
+                .and_then(|scalar| scalar.unscale_unit(scale))
+                .ok_or_else(|| {
+                    "interpolation requires a scalar enclosure in the current evaluator".into()
+                })
+        };
+        let x = eval(call.x).and_then(|v| {
+            let x = real(v, x_scale)?.iv();
+            if let Ok((grid, _, _)) = &grid {
+                grid.check_query(&x)?;
+            }
+            Ok(x)
+        });
+        let inputs = strict_operands(x, || {
+            let bound = call
+                .bound
+                .map(|e| Ok::<_, EvalError>(real(eval(e)?, y_scale)?.iv()))
+                .transpose()?;
+            structured::check_bound(bound.as_ref())?;
+            Ok(bound)
+        });
+        let ((grid, _, y_scale), (x, bound)) = strict_operands(grid, || inputs)?;
+        let enclosure = grid.enclose(&x, bound.as_ref())?;
+        self.cx
+            .record_interpolation(&grid, bound.as_ref(), &enclosure);
+        lift(Real::from_interval(enclosure).scale_unit(&y_scale))
+    }
+
     fn binary<T: Field>(&self, op: BinOp, lhs: &Expr, rhs: &Expr, env: &Env<T>) -> EvalResult<T> {
-        let a = self.eval(lhs, env)?;
-        let b = self.eval(rhs, env)?;
+        let (a, b) = strict_operands(self.eval(lhs, env), || self.eval(rhs, env))?;
         let out = match op {
             BinOp::Add => a.add(&b),
             BinOp::Sub => {
-                if a.key().is_some() && a.key() == b.key() {
+                if a.items().is_none() && a.key().is_some() && a.key() == b.key() {
                     return lift(Real::int(0));
                 }
                 a.sub(&b)
             }
             BinOp::Pow => return power(&a, &b),
             BinOp::Mul => a.mul(&b),
-            BinOp::Div => a.div(&b),
-            _ => return Err("logical operator in a real-valued term".to_string()),
+            BinOp::Div => return divide(&a, &b),
+            _ => return Err("logical operator in a real-valued term".into()),
         };
         out.ok_or_else(domain)
+    }
+
+    pub(super) fn parameter_theory(&self) -> Option<&'e ResolvedTheory> {
+        self.parameter_theory
+            .or_else(|| self.plan.and_then(|plan| plan.theory))
+            .or_else(|| self.owner.and_then(|owner| self.arm_theory(owner)))
+    }
+
+    pub(super) fn binds_parameter(&self, owner: &ResolvedTheory, member: &str) -> bool {
+        self.parameter_theory().is_some_and(|active| {
+            self.cx
+                .program
+                .resolved
+                .supplies_parameter(active, owner, member)
+        })
+    }
+
+    pub(super) fn parameter<T>(
+        &self,
+        path: &Path,
+        lookup: impl FnOnce(&str) -> Option<T>,
+    ) -> Option<EvalResult<T>> {
+        let program = &self.cx.program.resolved;
+        let (owner, member) = match path.segments.as_slice() {
+            [name] if !path.declaration => (self.theory?, name),
+            [owner, name] => (program.theories.get(&owner.text)?, name),
+            _ => return None,
+        };
+        self.owned_parameter(owner, &member.text, lookup)
+    }
+
+    fn owned_parameter<T>(
+        &self,
+        owner: &ResolvedTheory,
+        member: &str,
+        lookup: impl FnOnce(&str) -> Option<T>,
+    ) -> Option<EvalResult<T>> {
+        owner.params.iter().find(|p| p.name.text == member)?;
+        let value = self
+            .binds_parameter(owner, member)
+            .then(|| lookup(member))
+            .flatten();
+        Some(
+            value.ok_or_else(|| EvalError::Unbound(format!("`{}.{member}` {UNBOUND}", owner.name))),
+        )
     }
 
     pub(super) fn name<T: Field>(&self, path: &Path, env: &Env<T>) -> EvalResult<T> {
@@ -1183,25 +1789,16 @@ impl<'e> Ev<'e> {
             {
                 return Ok(v.clone());
             }
-            if !path.declaration
-                && let Some(theory) = self.theory
-                && p.reads_parameter(theory, n, false)
-            {
-                let v = self
-                    .cx
-                    .globals
-                    .get(n)
-                    .filter(|_| self.binds_parameter(theory))
-                    .ok_or_else(|| format!("`{n}` {UNBOUND}"))?;
-                return lift(v.clone());
+            if let Some(value) = self.parameter(path, |n| self.cx.globals.get(n).cloned()) {
+                return lift(value?);
             }
             if let Some(t) = self.theory.filter(|_| !path.declaration)
                 && let Some(def) = t.defs.get(n)
             {
-                return self.call_def(def, Some(t), Vec::new());
+                return self.call_def(def, Some(t), Env::new());
             }
             if let Some(d) = p.defs.get(n) {
-                return self.call_def(&d.def, None, Vec::new());
+                return self.call_def(&d.def, None, Env::new());
             }
             if let Some(c) = p.conventions.get(n) {
                 let ev = Ev {
@@ -1218,7 +1815,7 @@ impl<'e> Ev<'e> {
             if p.observables.contains_key(n) {
                 return Err(format!(
                     "observable `{n}` must be passed as an explicit value input so its uncertainty can be propagated"
-                ));
+                ).into());
             }
             if path.builtin_ref() == Some("ones") {
                 return lift(Real::int(1));
@@ -1226,21 +1823,27 @@ impl<'e> Ev<'e> {
             if path.builtin_ref() == Some("pi") {
                 return lift(Real::from_interval(Interval::pi()));
             }
+        } else if let Some(value) = self.parameter(path, |n| self.cx.globals.get(n).cloned()) {
+            return lift(value?);
         } else if let [t, d] = path.segments.as_slice()
             && let Some(theory) = p.theories.get(&t.text)
+            && let Some(def) = theory.defs.get(&d.text)
         {
-            if p.reads_parameter(theory, &d.text, false) {
-                let value = self
-                    .cx
-                    .globals
-                    .get(&d.text)
-                    .filter(|_| self.binds_parameter(theory))
-                    .ok_or_else(|| format!("`{}` {UNBOUND}", path.dotted()))?;
-                return lift(value.clone());
-            }
-            if let Some(def) = theory.defs.get(&d.text) {
-                return self.call_def(def, Some(theory), Vec::new());
-            }
+            return self.call_def(def, Some(theory), Env::new());
+        }
+        if let Some(matrix) = structured::matrix(p, &self.cx.program.artifacts, &path.dotted()) {
+            let structured::Matrix { rows, scale } = matrix?;
+            return array(
+                rows.into_iter()
+                    .map(|row| {
+                        array(
+                            row.into_iter()
+                                .map(|value| lift(Real::Exact(value).scale_unit(&scale)))
+                                .collect::<Result<_, _>>()?,
+                        )
+                    })
+                    .collect::<Result<_, _>>()?,
+            );
         }
         if let Some(LoadedArtifact::Dense(data, _, _)) =
             self.cx.program.artifacts.get(&path.dotted())
@@ -1253,7 +1856,7 @@ impl<'e> Ev<'e> {
                 .row
                 .and_then(|r| r.index)
                 .and_then(|i| data.data.get(i))
-                .ok_or_else(|| NO_ROW.to_string())?;
+                .ok_or_else(|| EvalError::Unbound(NO_ROW.into()))?;
             return lift(
                 Real::Exact(Q::from_float(*value).ok_or_else(domain)?).scale_unit(self.cell_scale),
             );
@@ -1266,7 +1869,10 @@ impl<'e> Ev<'e> {
         {
             return lift(value.clone());
         }
-        Err(format!("`{}` {UNBOUND}", path.display_name()))
+        Err(EvalError::Unbound(format!(
+            "`{}` {UNBOUND}",
+            path.display_name()
+        )))
     }
 
     fn call<T: Field>(&self, callee: &Path, args: &[Arg], env: &Env<T>) -> EvalResult<T> {
@@ -1275,7 +1881,7 @@ impl<'e> Ev<'e> {
             let (owner, arm) = self.role_arm(role)?;
             let names: Vec<String> = arm.binders.iter().map(|b| b.text.clone()).collect();
             let vals = self.bind_positional(&names, args, env)?;
-            return self.call_arm(owner, arm, vals);
+            return self.eval_arm(owner, arm, vals);
         }
         if let [seg] = callee.segments.as_slice() {
             let n = seg.text.as_str();
@@ -1285,7 +1891,7 @@ impl<'e> Ev<'e> {
                 let vals = self.bind_params(&def.params, args, env)?;
                 return self.call_def(def, Some(t), vals);
             }
-            if let Some(theory) = self.theory
+            if let Some(theory) = self.theory.filter(|_| !callee.declaration)
                 && p.variant_parameter(theory, n)
                 && args.is_empty()
             {
@@ -1293,7 +1899,7 @@ impl<'e> Ev<'e> {
                     .cx
                     .globals
                     .get(n)
-                    .filter(|_| self.binds_parameter(theory))
+                    .filter(|_| self.binds_parameter(theory, n))
                     .ok_or_else(|| format!("`{n}` {UNBOUND}"))?;
                 return lift(value.clone());
             }
@@ -1303,13 +1909,17 @@ impl<'e> Ev<'e> {
             }
         }
         if let Some(n) = callee.builtin_ref() {
+            if let Some(call) = InterpolationCall::parse(n, args) {
+                return self.interpolation(
+                    &call,
+                    |e| self.eval(e, env),
+                    |ev, cell| ev.eval(cell, &Env::new()),
+                );
+            }
             if let Some(value) = radian_literal(n, args, |e| self.eval(e, env)) {
                 return value;
             }
-            let vals = args
-                .iter()
-                .map(|a| self.eval(&a.value, env))
-                .collect::<EvalResult<Vec<T>>>()?;
+            let vals = strict_values(args.iter().map(|a| self.eval(&a.value, env)))?;
             return self.builtin(n, vals);
         }
         if let [t, d] = callee.segments.as_slice()
@@ -1324,12 +1934,12 @@ impl<'e> Ev<'e> {
                     .cx
                     .globals
                     .get(&d.text)
-                    .filter(|_| self.binds_parameter(theory))
+                    .filter(|_| self.binds_parameter(theory, &d.text))
                     .ok_or_else(|| format!("`{}` {UNBOUND}", callee.dotted()))?;
                 return lift(value.clone());
             }
         }
-        Err(format!("`{}` is not callable here", callee.display_name()))
+        Err(format!("`{}` is not callable here", callee.display_name()).into())
     }
 
     fn bind_params<T: Field>(
@@ -1337,7 +1947,7 @@ impl<'e> Ev<'e> {
         params: &[Param],
         args: &[Arg],
         env: &Env<T>,
-    ) -> EvalResult<Vec<(String, T)>> {
+    ) -> EvalResult<Env<'e, T>> {
         let names: Vec<String> = params.iter().map(|p| p.name.text.clone()).collect();
         self.bind_positional(&names, args, env)
     }
@@ -1347,13 +1957,17 @@ impl<'e> Ev<'e> {
         names: &[String],
         args: &[Arg],
         env: &Env<T>,
-    ) -> EvalResult<Vec<(String, T)>> {
+    ) -> EvalResult<Env<'e, T>> {
         if args.len() != names.len() {
-            return Err("argument count does not match the parameters".to_string());
+            return Err("argument count does not match the parameters".into());
         }
-        let mut slots: Vec<Option<T>> = vec![None; names.len()];
+        let mut slots: Vec<Option<(T, bool)>> = vec![None; names.len()];
         let mut next = 0;
-        for arg in args {
+        let values = strict_values(
+            args.iter()
+                .map(|arg| self.eval_argument(arg, |e| self.eval(e, env))),
+        )?;
+        for (arg, value) in args.iter().zip(values) {
             let idx = match &arg.name {
                 Some(n) => names
                     .iter()
@@ -1367,28 +1981,38 @@ impl<'e> Ev<'e> {
                 }
             };
             if idx >= slots.len() || slots[idx].is_some() {
-                return Err("argument bound twice".to_string());
+                return Err("argument bound twice".into());
             }
-            slots[idx] = Some(self.eval(&arg.value, env)?);
+            slots[idx] = Some(value);
         }
-        Ok(names
-            .iter()
-            .cloned()
-            .zip(slots.into_iter().flatten())
-            .collect())
+        let mut bound = Env::new();
+        for (name, (value, uncertain)) in names.iter().zip(slots.into_iter().flatten()) {
+            bound.insert_argument(name.clone(), value, uncertain, self.cx);
+        }
+        Ok(bound)
     }
 
-    pub(super) fn call_key<T: Field>(qual: &str, vals: &[(String, T)]) -> Option<String> {
+    pub(super) fn eval_argument<T>(
+        &self,
+        arg: &Arg,
+        eval: impl FnOnce(&Expr) -> EvalResult<T>,
+    ) -> EvalResult<(T, bool)> {
+        let before = self.cx.uncertain_interpolations.get();
+        let value = eval(&arg.value)?;
+        Ok((value, before != self.cx.uncertain_interpolations.get()))
+    }
+
+    pub(super) fn call_key<T: Field>(qual: &str, vals: &BTreeMap<String, T>) -> Option<String> {
         let args = vals
-            .iter()
-            .map(|(_, v)| v.constant().and_then(|c| c.exact().map(q_canonical)))
+            .values()
+            .map(|v| v.constant().and_then(|c| c.exact().map(q_canonical)))
             .collect::<Option<Vec<String>>>()?;
         Some(format!("{qual}({})", args.join(",")))
     }
 
     pub(super) fn deeper(&self) -> EvalResult<u32> {
         if self.depth >= MAX_CALL_DEPTH {
-            return Err("call depth exceeded".to_string());
+            return Err("call depth exceeded".into());
         }
         Ok(self.depth + 1)
     }
@@ -1397,7 +2021,7 @@ impl<'e> Ev<'e> {
         &self,
         def: &'e Def,
         theory: Option<&'e ResolvedTheory>,
-        vals: Vec<(String, T)>,
+        vals: Env<T>,
     ) -> EvalResult<T> {
         let qual = match theory {
             Some(t) => format!("{}.{}", t.name, def.name.text),
@@ -1409,16 +2033,30 @@ impl<'e> Ev<'e> {
             depth: self.deeper()?,
             ..*self
         };
-        ev.keyed_eval(&def.body, Self::call_key(&qual, &vals), vals)
+        ev.eval_bound(&def.body, &qual, vals)
     }
 
     // Row/cell access is the only implicit row input. Tracking it through nested calls also
     // covers data-dependent branches and failed speculative polynomial evaluations.
+    pub(super) fn eval_bound<T: Field>(
+        &self,
+        body: &Expr,
+        qual: &str,
+        env: Env<T>,
+    ) -> EvalResult<T> {
+        let key = if env.uncertain.is_empty() {
+            Self::call_key(qual, &env.values)
+        } else {
+            None
+        };
+        self.keyed_eval(body, key, env)
+    }
+
     pub(super) fn keyed_eval<T: Field>(
         &self,
         body: &Expr,
         key: Option<String>,
-        vals: Vec<(String, T)>,
+        env: Env<T>,
     ) -> EvalResult<T> {
         let key = key.map(|k| format!("{k}|{:?}|{}", body.span, self.plan.is_some()));
         if let Some(k) = &key
@@ -1427,8 +2065,11 @@ impl<'e> Ev<'e> {
             return Ok(hit);
         }
         let reads = self.cx.row_reads.get();
-        let mut out = self.eval(body, &vals.into_iter().collect())?;
-        if let Some(k) = key {
+        let interpolations = self.cx.uncertain_interpolations.get();
+        let mut out = self.eval(body, &env)?;
+        if let Some(k) = key
+            && interpolations == self.cx.uncertain_interpolations.get()
+        {
             if reads == self.cx.row_reads.get() {
                 if out.key().is_none() {
                     out = out.with_key(k.clone());
@@ -1452,7 +2093,7 @@ impl<'e> Ev<'e> {
                 let owner = self.owner?;
                 Some((owner, owner.arm(role)?))
             })
-            .ok_or_else(|| format!("role `{role}` has no producer here"))
+            .ok_or_else(|| format!("role `{role}` has no producer here").into())
     }
 
     /// A bridge arm reads the parameters and defs of the compared theory, which may extend the theory
@@ -1463,14 +2104,18 @@ impl<'e> Ev<'e> {
         arm: &'e Arm,
         vals: Vec<(String, T)>,
     ) -> EvalResult<T> {
-        let key = Self::call_key(&format!("{}.{}", owner.name(), arm.label.dotted()), &vals);
+        self.eval_arm(owner, arm, vals.into_iter().collect())
+    }
+
+    fn eval_arm<T: Field>(&self, owner: Owner<'e>, arm: &'e Arm, env: Env<T>) -> EvalResult<T> {
+        let qual = format!("{}.{}", owner.name(), arm.label.dotted());
         let ev = Ev {
             theory: self.arm_theory(owner),
             owner: Some(owner),
             depth: self.deeper()?,
             ..*self
         };
-        ev.keyed_eval(&arm.body, key, vals)
+        ev.eval_bound(&arm.body, &qual, env)
     }
 
     pub(super) fn arm_theory(&self, owner: Owner<'e>) -> Option<&'e ResolvedTheory> {
@@ -1484,6 +2129,26 @@ impl<'e> Ev<'e> {
     }
 
     pub(super) fn builtin<T: Field>(&self, name: &str, vals: Vec<T>) -> EvalResult<T> {
+        match (name, vals.as_slice()) {
+            ("len", [v]) => return lift(Real::int(vector(v)?.len() as i128)),
+            ("dot", [u, v]) => return dot(u, v),
+            ("transpose", [m]) => {
+                let rows = m.items().ok_or("`transpose` requires a matrix")?;
+                let rows = rows.iter().map(vector).collect::<EvalResult<Vec<_>>>()?;
+                let cols =
+                    structured::transpose(&rows).ok_or("matrix rows must have equal lengths")?;
+                return array(cols.into_iter().map(array).collect::<EvalResult<_>>()?);
+            }
+            ("matvec", [m, v]) => {
+                let rows = m.items().ok_or("`matvec` requires a matrix")?;
+                return array(
+                    rows.iter()
+                        .map(|row| dot(row, v))
+                        .collect::<Result<_, _>>()?,
+                );
+            }
+            _ => {}
+        }
         let consts = || {
             vals.iter()
                 .map(Field::constant)
@@ -1506,8 +2171,18 @@ impl<'e> Ev<'e> {
                         .and_then(|v| v.elementary(op))
                 }
             }
+            ("sqrt", [x]) if x.guard_range().is_some_and(|r| r.hi().is_negative()) => {
+                return Err(EvalError::Domain(
+                    "square root requires a nonnegative argument".into(),
+                ));
+            }
             ("sqrt", [x]) => x.pow_rat(1, 2),
             ("exp", [x]) => x.exp(),
+            ("ln" | "log10", [x]) if x.guard_range().is_some_and(|r| !r.hi().is_positive()) => {
+                return Err(EvalError::Domain(
+                    "logarithm requires a positive argument".into(),
+                ));
+            }
             ("ln", [x]) => x.ln(),
             ("log10", [x]) => {
                 let ten = T::lift(&Real::int(10)).ok_or_else(domain)?;
@@ -1529,7 +2204,7 @@ impl<'e> Ev<'e> {
                     _ => None,
                 }
             }
-            _ => return Err(format!("`{name}` is not an evaluable function")),
+            _ => return Err(format!("`{name}` is not an evaluable function").into()),
         };
         out.ok_or_else(domain)
     }
@@ -1544,26 +2219,28 @@ impl<'e> Ev<'e> {
     ) -> EvalResult<T> {
         let op = op.dotted();
         if matches!(op.as_str(), "sum" | "prod") {
-            return table_fold(self, &op, var, over, body, env, |e, inner| {
-                self.eval(e, inner)
+            return table_fold(self, &op, var, over, body, env, |ev, e, inner| {
+                ev.eval(e, inner)
             });
         }
         if op == "certified_root" {
-            let (lo, hi) = range_bounds(over).ok_or("certified_root: expected range(lo, hi)")?;
+            let (lo, hi) = range_bounds(over)
+                .ok_or_else(|| EvalError::Domain("certified_root needs range(lo, hi)".into()))?;
+            let (lo, hi) = strict_operands(self.eval(lo, env), || self.eval(hi, env))?;
             return root_value(
                 var,
-                (&self.eval(lo, env)?, &self.eval(hi, env)?),
+                (&lo, &hi),
                 env,
+                self.cx.graph_quadrature && self.cx.globals.values().any(|r| !r.iv().is_point()),
                 |inner| self.eval(body, inner),
                 |inner| self.eval(body, inner),
             );
         }
         if op != "integral" {
-            return Err(format!("`{op}` folds are not evaluable here"));
+            return Err(format!("`{op}` folds are not evaluable here").into());
         }
         let (a, b) = range_bounds(over).ok_or("integrals run over `range(a, b)`")?;
-        let a = self.eval(a, env)?;
-        let b = self.eval(b, env)?;
+        let (a, b) = strict_operands(self.eval(a, env), || self.eval(b, env))?;
         let captured = env.captured(body, var);
         let env = &captured;
 
@@ -1589,33 +2266,35 @@ impl<'e> Ev<'e> {
         };
 
         let jenv = env
-            .map(|v| BJet::lift(&v.constant()?))
+            .map(Field::rebind)
             .ok_or("a nested integral depends non-polynomially on an outer variable")?;
-        let scalar_env = env
-            .map(|v| Some(V::new(v.constant()?)))
-            .ok_or_else(domain)?;
+        let scalar_env = env.map(Field::rebind).ok_or_else(domain)?;
         let ev = *self;
         let scalar = |x| {
             let mut e = scalar_env.clone();
             e.insert(var.to_string(), V::new(Real::from_interval(x)));
-            ev.real(body, &e).ok().map(|v| v.iv())
+            ev.real(body, &e).map(|v| v.iv())
         };
         let jet = |j| {
             let mut e = jenv.clone();
-            e.insert(var.to_string(), Box::new(j));
-            ev.eval::<BJet>(body, &e).ok().map(|b| *b)
+            e.insert(var.to_string(), BJet::new(j));
+            ev.eval(body, &e).ok().and_then(BJet::into_scalar)
         };
         if self.cx.graph_quadrature {
             use super::consistency::{IntegralEvaluator, IntegralInput};
             let target = graph_quad_tolerance();
-            let globals = self.cx.globals.clone().into_iter().collect();
-            let locals = env.map(T::constant).ok_or_else(domain)?;
+            let globals = self
+                .cx
+                .globals
+                .iter()
+                .map(|(name, value)| (name.clone(), V::new(value.clone())))
+                .collect();
             let input = IntegralInput::new(
                 IntegralEvaluator::Comparison,
                 *self,
                 (var, body),
                 (&a, &b),
-                (&globals, &locals),
+                (&globals, &scalar_env),
                 &target,
             );
             let result = self.cx.graph_integrals.enclosure(self.cx, input, || {
@@ -1628,8 +2307,20 @@ impl<'e> Ev<'e> {
             return lift(box_quadrature(self.cx, (&a, &b), &target, scalar, jet)?.0);
         };
         let integrate_seg = |a_pt: &Q, b_pt: &Q| {
-            quadrature(a_pt, b_pt, 8, &target, &scalar, &jet)
-                .ok_or_else(|| "certified quadrature failed".to_string())
+            let failure = RefCell::new(None);
+            quadrature(
+                a_pt,
+                b_pt,
+                8,
+                &target,
+                &|x| quadrature_sample(scalar(x), &failure),
+                &jet,
+            )
+            .ok_or_else(|| {
+                failure
+                    .into_inner()
+                    .unwrap_or_else(|| "certified quadrature failed".into())
+            })
         };
 
         // Reuse cumulative segments `[0, hi]` when `lo == 0` and `hi >= 0` with exact captured bindings.
@@ -1667,8 +2358,11 @@ impl<'e> Ev<'e> {
                 prefix
             } else {
                 let reads = self.cx.row_reads.get();
+                let interpolations = self.cx.uncertain_interpolations.get();
                 let sum = prefix.add(&integrate_seg(&start, hi)?);
-                if reads == self.cx.row_reads.get() {
+                if reads == self.cx.row_reads.get()
+                    && interpolations == self.cx.uncertain_interpolations.get()
+                {
                     self.cx
                         .integrals
                         .borrow_mut()
@@ -1687,18 +2381,20 @@ impl<'e> Ev<'e> {
     fn cell(&self, base: &Expr, column: &str) -> EvalResult<Real> {
         self.cx.row_reads.set(self.cx.row_reads.get() + 1);
         let ExprKind::Name(path) = &base.kind else {
-            return Err("only artifact columns can be indexed".to_string());
+            return Err("only artifact columns can be indexed".into());
         };
         let name = path.dotted();
         let Some(LoadedArtifact::Table(table, _)) = self.cx.program.artifacts.get(&name) else {
-            return Err(format!("`{name}` {UNBOUND}"));
+            return Err(EvalError::Unbound(format!("`{name}` {UNBOUND}")));
         };
         let Some(row) = self.row else {
-            return Err(format!("`{name}[\"{column}\"]` {NO_ROW}"));
+            return Err(EvalError::Unbound(format!(
+                "`{name}[\"{column}\"]` {NO_ROW}"
+            )));
         };
         let index = row
             .index
-            .ok_or_else(|| format!("`{name}[\"{column}\"]` {NO_ROW}"))?;
+            .ok_or_else(|| EvalError::Unbound(format!("`{name}[\"{column}\"]` {NO_ROW}")))?;
         if let Some(typed) = self.cx.program.typed_tables.get(&name) {
             let (unit, values) = typed
                 .columns
@@ -1750,7 +2446,7 @@ impl<'e> Ev<'e> {
                 op: UnOp::Not,
                 operand,
             } => Ok(self.truth(operand, env)?.map(|b| !b)),
-            _ => Err("expression is not a predicate".to_string()),
+            _ => Err("expression is not a predicate".into()),
         }
     }
 }
@@ -1767,6 +2463,30 @@ pub(super) fn transform_slope(ev: &Ev<'_>, var: &str, body: &Expr) -> Option<Q> 
     poly.affine_in(id).map(|(_, slope)| slope)
 }
 
+fn array<T: Field>(items: Vec<T>) -> EvalResult<T> {
+    T::array(items)
+        .ok_or_else(|| "vector or matrix is unsupported in this evaluation domain".into())
+}
+
+fn vector<T: Field>(value: &T) -> EvalResult<&[T]> {
+    value
+        .items()
+        .filter(|items| items.iter().all(|v| v.items().is_none()))
+        .ok_or_else(|| "expected a vector".into())
+}
+
+fn dot<T: Field>(u: &T, v: &T) -> EvalResult<T> {
+    let (u, v) = (vector(u)?, vector(v)?);
+    if u.len() != v.len() {
+        return Err("dot product requires equal vector lengths".into());
+    }
+    let mut products = u.iter().zip(v).map(|(a, b)| a.mul(b).ok_or_else(domain));
+    let first = products
+        .next()
+        .ok_or("dot product requires nonempty vectors")??;
+    products.try_fold(first, |sum, term| sum.add(&term?).ok_or_else(domain))
+}
+
 pub(super) fn lift<T: Field>(x: Real) -> EvalResult<T> {
     T::lift(&x).ok_or_else(domain)
 }
@@ -1775,12 +2495,12 @@ const UNBOUND: &str = "has no value in this comparison";
 const NO_ROW: &str = "needs a vector row of a table";
 
 /// An evaluation error that only says a name or table cell is outside this record, not a domain failure.
-pub(super) fn is_unbound(err: &str) -> bool {
-    err.ends_with(UNBOUND) || err.ends_with(NO_ROW)
+pub(super) fn is_unbound(err: &EvalError) -> bool {
+    matches!(err, EvalError::Unbound(_))
 }
 
-pub(super) fn domain() -> String {
-    "operation outside its domain in this evaluation".to_string()
+pub(super) fn domain() -> EvalError {
+    "operation outside its domain in this evaluation".into()
 }
 
 /// Evaluated value and physical dimension of a pure candidate constant expression.
@@ -1960,7 +2680,10 @@ pub(crate) fn eval_const_expr(
                     BinOp::Mul => a.mul(&b),
                     BinOp::Div => a.div(&b),
                     BinOp::Pow => {
-                        let real = power(&V::new(a.real), &V::new(b.real.clone())).ok()?.x;
+                        let real = power(&V::new(a.real), &V::new(b.real.clone()))
+                            .ok()?
+                            .into_real()
+                            .ok()?;
                         let dim = if a.dim.is_some_and(|d| d.is_zero()) {
                             Some(DimRatVec::ZERO)
                         } else if let (Some(d), Some((q, 0))) = (a.dim, b.real.parts())
@@ -1998,7 +2721,7 @@ pub(crate) fn eval_const_expr(
                     })
                     .collect::<Option<_>>()?;
                 let reals: Vec<_> = vals.iter().map(|v| V::new(v.real.clone())).collect();
-                let real = ev.builtin(name, reals).ok()?.x;
+                let real = ev.builtin(name, reals).ok()?.into_real().ok()?;
                 let dim = match name {
                     "abs" => vals.first()?.dim,
                     "sqrt" => vals.first()?.dim?.checked_scale(Frac::new(1, 2)),

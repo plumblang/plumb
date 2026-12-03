@@ -136,15 +136,11 @@ impl<'p> Closure<'p> {
         match work {
             Work::Target(target) => return self.target(target),
             Work::Expr(e, lex, mut locals) => {
-                let mut found = Vec::new();
-                expression_names(e, &mut locals, false, &mut |path, _, call| {
-                    found.push((path, call))
-                });
-                for (path, call) in found {
-                    if let Some(target) = resolve(p, lex, path, call) {
+                expression_names(e, &mut locals, false, &mut |path, usage| {
+                    if let Some(target) = resolve(p, lex, path, usage) {
                         out.push(Work::Target(target));
                     }
-                }
+                });
             }
             Work::Prop(prop, locals) => {
                 let mut exprs = Vec::new();
@@ -580,14 +576,12 @@ impl<'p> Closure<'p> {
             )
             | Target::Release(_)
             | Target::Opaque(_) => Vec::new(),
-            Target::InlineTable(name) => {
-                if !self.first(format!("table:{name}")) {
+            Target::InlineTable(name, column) => {
+                if !self.first(format!("table:{name}:{column:?}")) {
                     return Vec::new();
                 }
                 p.tables[name]
-                    .rows
-                    .iter()
-                    .flat_map(|r| &r.cells)
+                    .cells(column)
                     .map(|cell| Work::Expr(cell, none, Vec::new()))
                     .collect()
             }

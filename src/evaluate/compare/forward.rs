@@ -406,15 +406,24 @@ impl<'a> Kernel<'a> {
         out
     }
 
-    fn observable_artifacts(&self, obs: &ResolvedObservable, out: &mut Vec<String>) {
+    fn observable_artifacts(
+        &self,
+        obs: &ResolvedObservable,
+        out: &mut Vec<String>,
+        align_axes: bool,
+    ) {
         let p = self.p;
         if let Some(axes) = vector_axes(obs) {
             out.push(axes);
         }
         let refs = |e: &Expr, out: &mut Vec<String>| {
-            visit_names(e, &mut |path| {
+            use crate::syntax::ast::{NameUse, expression_names};
+
+            expression_names(e, &mut Vec::new(), false, &mut |path, usage| {
                 let n = path.dotted();
-                if p.artifacts.contains_key(&n) {
+                if p.artifacts.contains_key(&n)
+                    && !(align_axes && matches!(usage, NameUse::InterpolationColumn(_)))
+                {
                     out.push(n);
                 }
             });
@@ -528,7 +537,7 @@ impl<'a> Kernel<'a> {
             .flat_map(|o| self.upstream_closure(o))
             .collect();
         for obs in direct.iter().chain(&upstream) {
-            self.observable_artifacts(obs, &mut names);
+            self.observable_artifacts(obs, &mut names, false);
         }
         let mut seen = BTreeSet::new();
         if let Some(Ok(plan)) = planned {
@@ -1199,7 +1208,7 @@ impl<'a> Kernel<'a> {
                 ));
             }
             let mut arts = Vec::new();
-            self.observable_artifacts(obs, &mut arts);
+            self.observable_artifacts(obs, &mut arts, true);
             for name in arts {
                 let mismatch = |what: &str| -> Run<()> {
                     Err(Halt::Blocked(
@@ -2502,17 +2511,17 @@ impl<'a> Kernel<'a> {
                 .call_arm(owner, arm, vals)
                 .map_err(|e| {
                     let detail = format!("{} `{}`: {e}", owner.kind(), owner.name());
-                    if e.starts_with("certified_root:") {
-                        Halt::Blocked(
+                    match e {
+                        EvalError::Unresolved(_) => Halt::Unresolved(detail),
+                        EvalError::Domain(_) => Halt::Blocked(
                             RefusalReason::DomainViolation,
                             Some(run.name.clone()),
                             detail,
-                        )
-                    } else {
-                        Halt::Failed(detail)
+                        ),
+                        _ => Halt::Failed(detail),
                     }
                 })?
-                .x;
+                .into_real()?;
             preds.push(
                 x.unscale_unit(run.row_unit(i))
                     .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?,

@@ -1017,6 +1017,11 @@ pub(crate) fn expr_text(expr: &Expr, min_bp: u8) -> String {
             ),
             u8::MAX,
         ),
+        ExprKind::Array(items) => (format!("[{}]", exprs_text(items)), u8::MAX),
+        ExprKind::Subscript { base, index } => (
+            format!("{}[{}]", expr_text(base, POSTFIX_BP), expr_text(index, 0)),
+            POSTFIX_BP,
+        ),
         ExprKind::Index { base, column } => (
             format!("{}[{}]", expr_text(base, POSTFIX_BP), quoted(&column.value)),
             POSTFIX_BP,

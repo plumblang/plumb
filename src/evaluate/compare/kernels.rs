@@ -440,10 +440,7 @@ impl<'a> Kernel<'a> {
         let one = UnitScale::one();
         let ev = Ev::root(ctx, None, &one);
         let names: Vec<String> = rest.iter().map(|p| p.name.text.clone()).collect();
-        let env: Env<V> = ev
-            .bind_positional(&names, args, &Env::new())?
-            .into_iter()
-            .collect();
+        let env: Env<V> = ev.bind_positional(&names, args, &Env::new())?;
         let Prop::Holds(body) = &cond.body else {
             return failed(format!("condition `{}` is not a closed bound", cond.name));
         };
@@ -498,7 +495,9 @@ impl<'a> Kernel<'a> {
                             .into(),
                     )
                 };
-                let mut symbolic = env.map(|v| MPoly::lift(&v.x)).ok_or_else(unsupported)?;
+                let mut symbolic = env
+                    .map(|v| MPoly::lift(v.scalar()?))
+                    .ok_or_else(unsupported)?;
                 symbolic.insert(param.clone(), MPoly::var_pc(0, run.scale.pc_pow));
                 let a = ev.eval(lhs, &symbolic).map_err(|_| unsupported())?;
                 let b = ev.eval(rhs, &symbolic).map_err(|_| unsupported())?;
@@ -665,7 +664,10 @@ impl<'a> Kernel<'a> {
         record: ComparisonRecord,
     ) -> Run<Outcome> {
         let cutoff = self.cutoff(dof)?.map(Real::from_interval);
-        let chi2 = &locals.get("chi2").expect("Gaussian verdict needs chi2").x;
+        let chi2 = locals
+            .get("chi2")
+            .and_then(V::scalar)
+            .expect("Gaussian verdict needs scalar chi2");
         self.verdict_with(
             ctx,
             locals,
@@ -706,7 +708,9 @@ impl<'a> Kernel<'a> {
             let mut truth = cutoff.map_or(Some(true), |cut| {
                 cmp3(
                     CmpOp::Le,
-                    &env.get("chi2").expect("calibrated cut needs chi2").x,
+                    env.get("chi2")
+                        .and_then(V::scalar)
+                        .expect("calibrated cut needs scalar chi2"),
                     cut,
                 )
             });

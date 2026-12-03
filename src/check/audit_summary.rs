@@ -229,6 +229,13 @@ impl<'a> LiteralPricer<'a> {
                     + self.count(yes, owner, locals)
                     + self.count(no, owner, locals)
             }
+            Array(items) => items
+                .iter()
+                .map(|item| self.count(item, owner, locals))
+                .sum(),
+            Subscript { base, index } => {
+                self.count(base, owner, locals) + self.count(index, owner, locals)
+            }
             Number(_) | Quantity { .. } => 1,
             Name(_) | Str(_) | Error => 0,
         }
@@ -320,35 +327,30 @@ fn numeric_literals(
                 );
             }
             let mut locals: Vec<&str> = binders.iter().map(String::as_str).collect();
-            expression_names(
-                expr,
-                &mut locals,
-                false,
-                &mut |path, _, call| match resolve(
-                    p,
-                    Lexical {
-                        theory: owner,
-                        owner: None,
-                    },
-                    path,
-                    call,
-                ) {
-                    Some(Target::Node(Node::Def(name))) => {
-                        let d = &p.defs[&name].def;
-                        if !pricer.inlined.contains(&d.body.span) {
-                            roots.push((&d.body, None, definition(d)));
-                        }
-                    }
-                    Some(Target::Node(Node::TheoryDef(name, member))) => {
-                        let t = &p.theories[&name];
-                        let d = &t.defs[&member];
-                        if !pricer.inlined.contains(&d.body.span) {
-                            roots.push((&d.body, Some(t), definition(d)));
-                        }
-                    }
-                    _ => {}
+            expression_names(expr, &mut locals, false, &mut |path, call| match resolve(
+                p,
+                Lexical {
+                    theory: owner,
+                    owner: None,
                 },
-            );
+                path,
+                call,
+            ) {
+                Some(Target::Node(Node::Def(name))) => {
+                    let d = &p.defs[&name].def;
+                    if !pricer.inlined.contains(&d.body.span) {
+                        roots.push((&d.body, None, definition(d)));
+                    }
+                }
+                Some(Target::Node(Node::TheoryDef(name, member))) => {
+                    let t = &p.theories[&name];
+                    let d = &t.defs[&member];
+                    if !pricer.inlined.contains(&d.body.span) {
+                        roots.push((&d.body, Some(t), definition(d)));
+                    }
+                }
+                _ => {}
+            });
         }
         count
     }

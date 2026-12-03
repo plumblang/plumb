@@ -1,8 +1,8 @@
 #[cfg(test)]
 mod folds;
 mod identity;
-use crate::evaluate::roles::{Owner, compare_reads};
-use crate::syntax::ast::{Domain, Expr, ExprKind, Goal, Judge, NameUse, Path, Prop, Stage};
+use crate::evaluate::roles::{Owner, Plan, compare_reads};
+use crate::syntax::ast::{Expr, ExprKind, Goal, Judge, NameUse, Path, Prop, Stage};
 use crate::syntax::diag::{Code, Diagnostic, Label};
 use crate::syntax::ir::{
     ArtifactKind, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
@@ -62,7 +62,7 @@ impl Node {
 pub(crate) enum Target<'p> {
     Node(Node),
     Artifact(&'p str),
-    InlineTable(&'p str),
+    InlineTable(&'p str, Option<&'p str>),
     Release(&'p str),
     Opaque(&'p Path),
     Theory(&'p ResolvedTheory),
@@ -78,7 +78,7 @@ impl Target<'_> {
     fn node(self) -> Option<Node> {
         match self {
             Target::Node(n) => Some(n),
-            Target::InlineTable(name) => Some(Node::Table(name.into())),
+            Target::InlineTable(name, _) => Some(Node::Table(name.into())),
             Target::Theory(t) => Some(Node::Theory(t.name.clone())),
             Target::Bridge(b) => Some(Node::Bridge(b.name.clone())),
             Target::Reduction(r) => Some(Node::Reduction(r.name.clone())),
@@ -105,7 +105,7 @@ pub(crate) fn resolve<'p>(
     p: &'p ResolvedProgram,
     lex: Lexical<'p>,
     path: &Path,
-    usage: NameUse,
+    usage: NameUse<'p>,
 ) -> Option<Target<'p>> {
     if usage == NameUse::FoldSource {
         let name = path.dotted();
@@ -116,7 +116,7 @@ pub(crate) fn resolve<'p>(
             .or_else(|| {
                 p.tables
                     .get_key_value(&name)
-                    .map(|(k, _)| Target::InlineTable(k))
+                    .map(|(k, _)| Target::InlineTable(k, None))
             });
     }
     // A role read in an arm is a sibling arm when its owner produces it; an input role of a reduction is
@@ -138,7 +138,10 @@ pub(crate) fn resolve<'p>(
                     return Some(Target::Node(Node::TheoryDef(t.name.clone(), n.into())));
                 }
             }
-            resolve_global(p, n)
+            resolve_global(p, n).map(|target| match target {
+                Target::InlineTable(name, _) => Target::InlineTable(name, usage.column()),
+                target => target,
+            })
         }
         [owner, member] => {
             if let Some(t) = p.theories.get(&owner.text)
@@ -158,7 +161,7 @@ pub(crate) fn resolve<'p>(
                 )));
             }
             if let Some((name, _)) = p.tables.get_key_value(&owner.text) {
-                return Some(Target::InlineTable(name));
+                return Some(Target::InlineTable(name, None));
             }
             resolve_global(p, &path.dotted())
         }
@@ -182,7 +185,7 @@ pub(crate) fn resolve_global<'p>(p: &'p ResolvedProgram, n: &str) -> Option<Targ
     } else if let Some((name, _)) = p.artifacts.get_key_value(n) {
         Some(Target::Artifact(name))
     } else if let Some((name, _)) = p.tables.get_key_value(n) {
-        Some(Target::InlineTable(name))
+        Some(Target::InlineTable(name, None))
     } else if let Some(t) = p.theories.get(n) {
         Some(Target::Theory(t))
     } else if let Some(b) = p.bridges.get(n) {
@@ -200,41 +203,7 @@ pub(crate) fn resolve_global<'p>(p: &'p ResolvedProgram, n: &str) -> Option<Targ
     }
 }
 
-pub(crate) use crate::syntax::ast::free_names;
-
-pub(crate) fn prop_exprs<'e>(
-    prop: &'e Prop,
-    locals: &mut Vec<&'e str>,
-    f: &mut impl FnMut(&'e Expr, &[&'e str]),
-) {
-    match prop {
-        Prop::Forall { var, domain, body } | Prop::Exists { var, domain, body } => {
-            if let Domain::Interval { lo, hi, .. } = domain {
-                f(lo, locals);
-                f(hi, locals);
-            }
-            locals.push(&var.text);
-            prop_exprs(body, locals, f);
-            locals.pop();
-        }
-        Prop::Limit { var, to, lhs, rhs } => {
-            f(to, locals);
-            locals.push(&var.text);
-            f(lhs, locals);
-            f(rhs, locals);
-            locals.pop();
-        }
-        Prop::Invariant { vars, images, .. } => {
-            let depth = locals.len();
-            locals.extend(vars.iter().map(|v| v.text.as_str()));
-            for image in images {
-                f(image, locals);
-            }
-            locals.truncate(depth);
-        }
-        Prop::Holds(e) => f(e, locals),
-    }
-}
+pub(crate) use crate::syntax::ast::{free_names, prop_exprs};
 
 fn prop_targets<'e>(prop: &'e Prop, out: &mut Vec<&'e Path>) {
     match prop {
@@ -271,7 +240,7 @@ impl Edges {
     ) {
         let mut locals = locals.to_vec();
         let mut found = Vec::new();
-        crate::syntax::ast::expression_names(e, &mut locals, false, &mut |path, _, call| {
+        crate::syntax::ast::expression_names(e, &mut locals, false, &mut |path, call| {
             if let Some(n) = resolve(p, lex, path, call).and_then(Target::node) {
                 found.push((n, path.span));
             }
@@ -779,8 +748,9 @@ fn expr_steps<'p>(
     out: &mut Vec<Step<'p>>,
 ) {
     let mut locals = locals.to_vec();
-    crate::syntax::ast::expression_names(e, &mut locals, false, &mut |path, column, call| {
-        if let Some(target) = resolve(p, lex, path, call) {
+    crate::syntax::ast::expression_names(e, &mut locals, false, &mut |path, usage| {
+        let column = usage.column();
+        if let Some(target) = resolve(p, lex, path, usage) {
             out.push(Step {
                 target,
                 column,
@@ -904,6 +874,70 @@ fn model_steps<'p>(
     judge_steps(p, &cmp.judges, out);
 }
 
+pub(super) fn has_structured_predictions<'p>(p: &'p ResolvedProgram, plan: &Plan<'p>) -> bool {
+    let mut pending = Vec::new();
+    let mut seen = BTreeSet::new();
+    for owner in plan.owners() {
+        let theory = match owner {
+            Owner::Bridge(_) => plan.theory,
+            Owner::Reduction(_) => None,
+        };
+        for arm in plan.arms_of(owner) {
+            let binders = arm.binders.iter().map(|b| b.text.as_str()).collect();
+            pending.push((&arm.body, theory, binders));
+        }
+    }
+    while let Some((body, theory, mut locals)) = pending.pop() {
+        if !seen.insert((body.span, theory.map(|t| &t.name))) {
+            continue;
+        }
+        if body.any_subexpression(&|expr| match &expr.kind {
+            ExprKind::Array(_) | ExprKind::Subscript { .. } => true,
+            ExprKind::Call { callee, args } => callee
+                .builtin_ref()
+                .and_then(|n| crate::syntax::ast::InterpolationCall::parse(n, args))
+                .is_some(),
+            _ => false,
+        }) {
+            return true;
+        }
+        crate::syntax::ast::expression_names(body, &mut locals, false, &mut |path, usage| {
+            match resolve(
+                p,
+                Lexical {
+                    theory,
+                    owner: None,
+                },
+                path,
+                usage,
+            ) {
+                Some(Target::Node(Node::Def(name))) => {
+                    let def = &p.defs[&name].def;
+                    pending.push((
+                        &def.body,
+                        None,
+                        def.params.iter().map(|p| p.name.text.as_str()).collect(),
+                    ));
+                }
+                Some(Target::Node(Node::TheoryDef(theory, name))) => {
+                    let theory = &p.theories[&theory];
+                    let def = &theory.defs[&name];
+                    pending.push((
+                        &def.body,
+                        Some(theory),
+                        def.params.iter().map(|p| p.name.text.as_str()).collect(),
+                    ));
+                }
+                Some(Target::Node(Node::Convention(name))) => {
+                    pending.push((&p.conventions[&name].value, None, Vec::new()));
+                }
+                _ => {}
+            }
+        });
+    }
+    false
+}
+
 fn compare_steps<'p>(
     p: &'p ResolvedProgram,
     program: Option<&ElaboratedProgram>,
@@ -981,9 +1015,10 @@ fn node_key(p: &ResolvedProgram, target: &Target<'_>) -> Option<String> {
         Target::Node(Node::Fit(o)) => format!("fit:{o}"),
         Target::Node(Node::Obligation(o)) => format!("obligation:{o}"),
         Target::Condition(c) => format!("condition:{c}"),
+        Target::InlineTable(name, None) => format!("table:{name}"),
+        Target::InlineTable(name, Some(column)) => format!("table:{name}[{column:?}]"),
         Target::Theory(t) => format!("theory:{}", t.name),
         Target::Bridge(b) => format!("bridge:{}", b.name),
-        Target::InlineTable(name) => format!("table:{name}"),
         Target::Shared(s) if p.nuisances.contains_key(*s) || p.bounded.contains_key(*s) => {
             format!("shared:{s}")
         }
@@ -1060,8 +1095,8 @@ fn children<'p>(
                 }
             }
         }
-        Target::InlineTable(name) => {
-            for cell in p.tables[*name].rows.iter().flat_map(|r| &r.cells) {
+        Target::InlineTable(name, column) => {
+            for cell in p.tables[*name].cells(*column) {
                 expr_steps(p, cell, none, &[], true, &mut out);
             }
         }
@@ -1293,6 +1328,10 @@ pub enum DataLeaf {
     TableWhole {
         artifact_sha256: String,
     },
+    LiteralTable {
+        table: SymbolId,
+        column: Option<String>,
+    },
     LiteralOrigin {
         kind: LiteralOriginKind,
         module: String,
@@ -1315,6 +1354,16 @@ impl DataLeaf {
                 },
                 DataLeaf::TableWhole { artifact_sha256: a },
             ) => a == b,
+            (
+                DataLeaf::LiteralTable {
+                    table: a,
+                    column: x,
+                },
+                DataLeaf::LiteralTable {
+                    table: b,
+                    column: y,
+                },
+            ) => a == b && (x.is_none() || y.is_none() || x == y),
             _ => self == other,
         }
     }
@@ -1399,7 +1448,10 @@ impl<'p> Leaves<'p> {
                 }
                 if !matches!(
                     art.kind,
-                    ArtifactKind::Table | ArtifactKind::Fits | ArtifactKind::Csv
+                    ArtifactKind::Table
+                        | ArtifactKind::Matrix
+                        | ArtifactKind::Fits
+                        | ArtifactKind::Csv
                 ) {
                     return false;
                 }
@@ -1407,7 +1459,13 @@ impl<'p> Leaves<'p> {
                     Some(
                         LoadedArtifact::Table(_, source) | LoadedArtifact::Dense(_, source, _),
                     ) => source.dataset_sha256().into_owned(),
+                    Some(LoadedArtifact::Matrix(_, sha)) => sha.clone(),
                     _ => format!("unloaded:{name}"),
+                };
+                let kind = if art.kind == ArtifactKind::Matrix {
+                    "matrix"
+                } else {
+                    "table"
                 };
                 match column {
                     Some(col) => self.leaf(
@@ -1421,7 +1479,7 @@ impl<'p> Leaves<'p> {
                         DataLeaf::TableWhole {
                             artifact_sha256: sha,
                         },
-                        format!("the table `{name}`"),
+                        format!("the {kind} `{name}`"),
                     ),
                 }
                 true
@@ -1460,10 +1518,22 @@ impl<'p> Leaves<'p> {
         {
             self.out.axes(self.prog, axis);
         }
-        let table = matches!(&step.target, Target::InlineTable(_));
-        if let Target::InlineTable(name) = &step.target {
-            self.literal(name);
-        }
+        let inline = if let Target::InlineTable(name, column) = &step.target {
+            let label = match column {
+                Some(col) => format!("the inline column `{name}[\"{col}\"]`"),
+                None => format!("the inline table `{name}`"),
+            };
+            self.leaf(
+                DataLeaf::LiteralTable {
+                    table: symbol_id(self.p, name),
+                    column: column.map(str::to_owned),
+                },
+                label,
+            );
+            true
+        } else {
+            false
+        };
         let literal = match &step.target {
             Target::Node(Node::Observable(o)) => Some(o.clone()),
             _ => None,
@@ -1473,7 +1543,7 @@ impl<'p> Leaves<'p> {
             literal,
             steps: children(self.p, Some(self.prog), &step.target, true),
             next: 0,
-            reached: table,
+            reached: inline,
             counts: step.counts,
         })
     }

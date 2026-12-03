@@ -3,78 +3,72 @@ use super::*;
 pub(in crate::evaluate) fn calculus<'p>(
     program: &'p ResolvedProgram,
     typed_tables: Option<&'p BTreeMap<String, TypedTable>>,
-    theory: Option<&'p str>,
-    active: Option<&'p str>,
+    artifacts: Option<&'p BTreeMap<String, LoadedArtifact>>,
+    lexical: Option<&'p ResolvedTheory>,
+    active: Option<&'p ResolvedTheory>,
     expr: &Expr,
     locals: impl Iterator<Item = String>,
 ) -> Option<Scalar> {
-    expand_expr(program, typed_tables, theory, active, expr, locals, false)
+    let scope = calculus_scope(lexical, active, locals);
+    expand_expr(program, typed_tables, artifacts, &scope, expr, false)
+}
+
+fn calculus_scope<'p>(
+    lexical: Option<&'p ResolvedTheory>,
+    active: Option<&'p ResolvedTheory>,
+    locals: impl Iterator<Item = String>,
+) -> Scope<'p> {
+    Scope {
+        theory: lexical,
+        parameters: active.map(|decl| Theory {
+            decl,
+            params: Rc::default(),
+        }),
+        locals: locals.map(|n| (n.clone(), Scalar::Variable(n))).collect(),
+        ..Scope::default()
+    }
 }
 
 fn expand_expr<'p>(
     program: &'p ResolvedProgram,
     typed_tables: Option<&'p BTreeMap<String, TypedTable>>,
-    theory: Option<&'p str>,
-    active: Option<&'p str>,
+    artifacts: Option<&'p BTreeMap<String, LoadedArtifact>>,
+    scope: &Scope<'p>,
     expr: &Expr,
-    locals: impl Iterator<Item = String>,
     candidate_only: bool,
 ) -> Option<Scalar> {
-    let mut expand = Expand {
+    let expand = Expand {
         typed_tables,
+        artifacts,
+        artifact_folds: true,
         share_lets: false,
         candidate_only,
         program,
-        active_theory: None,
         bindings: Symbols::new(),
+        parameter_bindings: None,
         nodes: Cell::new(32768),
         definitions: Cell::new(128),
     };
-    expand.active_theory = match active {
-        Some(name) => {
-            let params = program
-                .theories
-                .get(name)?
-                .params
-                .iter()
-                .map(|p| {
-                    let n = p.name.text.clone();
-                    (n.clone(), Scalar::Variable(format!("@global:{n}")))
-                })
-                .collect();
-            Some(expand.theory(name, params)?)
-        }
-        None => None,
-    };
-    let scope = Scope {
-        theory: match theory {
-            Some(name) => Some(expand.theory(name, Symbols::new())?),
-            None => None,
-        },
-        locals: locals.map(|n| (n.clone(), Scalar::Variable(n))).collect(),
-        ..Scope::default()
-    };
-    expand.scalar(expr, &scope)
+    expand.scalar(expr, scope)
 }
 
-fn simplify_deep(s: &Scalar) -> Option<Scalar> {
+fn simplify_deep(s: &Scalar, project_arrays: bool) -> Option<Scalar> {
+    let simplify = |s: &Scalar| simplify_deep(s, project_arrays);
     let folded = match s {
-        Scalar::Sum(a, b) => Scalar::binary(BinOp::Add, simplify_deep(a)?, simplify_deep(b)?),
-        Scalar::Difference(a, b) => {
-            Scalar::binary(BinOp::Sub, simplify_deep(a)?, simplify_deep(b)?)
-        }
-        Scalar::Product(a, b) => Scalar::binary(BinOp::Mul, simplify_deep(a)?, simplify_deep(b)?),
-        Scalar::Quotient(a, b) => Scalar::binary(BinOp::Div, simplify_deep(a)?, simplify_deep(b)?),
-        Scalar::Power(a, b) => Scalar::binary(BinOp::Pow, simplify_deep(a)?, simplify_deep(b)?),
+        Scalar::Sum(a, b) => Scalar::binary(BinOp::Add, simplify(a)?, simplify(b)?),
+        Scalar::Difference(a, b) => Scalar::binary(BinOp::Sub, simplify(a)?, simplify(b)?),
+        Scalar::Product(a, b) => Scalar::binary(BinOp::Mul, simplify(a)?, simplify(b)?),
+        Scalar::Quotient(a, b) => Scalar::binary(BinOp::Div, simplify(a)?, simplify(b)?),
+        Scalar::Power(a, b) => Scalar::binary(BinOp::Pow, simplify(a)?, simplify(b)?),
         Scalar::Integral {
             variable,
             lo,
             hi,
             body,
         } => {
-            let lo = simplify_deep(lo)?;
-            let hi = simplify_deep(hi)?;
-            let body = simplify_deep(body)?;
+            let lo = simplify(lo)?;
+            let hi = simplify(hi)?;
+            let body = simplify(body)?;
             if let Some(poly) = polynomial_integral(variable, &lo, &hi, &body) {
                 poly
             } else {
@@ -87,19 +81,35 @@ fn simplify_deep(s: &Scalar) -> Option<Scalar> {
             }
         }
         Scalar::Call(Function::Choice, args) if args.len() == 3 => {
-            let g = simplify_deep(&args[0])?;
-            let a = simplify_deep(&args[1])?;
-            let b = simplify_deep(&args[2])?;
+            let g = simplify(&args[0])?;
+            let a = simplify(&args[1])?;
+            let b = simplify(&args[2])?;
             if a == b {
                 a
             } else {
                 Scalar::call(Function::Choice, vec![g, a, b])
             }
         }
-        Scalar::Call(f, args) => Scalar::call(
-            f.clone(),
-            args.iter().map(simplify_deep).collect::<Option<_>>()?,
-        ),
+        Scalar::Call(Function::Index, args)
+            if project_arrays
+                && let [index, items @ ..] = args.as_slice()
+                && let Some(index) = index.exact()
+                && let Ok(i) = structured::index(&Interval::point(index), items.len())
+                && items
+                    .iter()
+                    .enumerate()
+                    .all(|(j, item)| i == j || defined_on(item, &[])) =>
+        {
+            simplify(&items[i])?
+        }
+        Scalar::Call(Function::Len, items)
+            if project_arrays && items.iter().all(|item| defined_on(item, &[])) =>
+        {
+            Scalar::int(items.len() as i128)
+        }
+        Scalar::Call(f, args) => {
+            Scalar::call(f.clone(), args.iter().map(simplify).collect::<Option<_>>()?)
+        }
         _ => s.clone(),
     };
     Some(Ratio::of(&folded)?.expression())
@@ -114,14 +124,33 @@ pub(crate) fn effective_parameters<'p>(
     expr: &Expr,
     binders: impl Iterator<Item = String>,
 ) -> Option<BTreeSet<String>> {
-    let term = calculus(program, None, Some(theory), Some(theory), expr, binders)?;
-    let simplified = simplify_deep(&term)?;
+    let active = program.theories.get(theory)?;
+    let term = calculus(
+        program,
+        None,
+        None,
+        Some(active),
+        Some(active),
+        expr,
+        binders,
+    )?;
+    let simplified = simplify_deep(&term, true)?;
     let mut used = BTreeSet::new();
     simplified.visit(&mut |node| {
-        if let Scalar::Variable(name) = node
-            && let Some(param) = name.strip_prefix("@global:")
+        let parameter = match node {
+            Scalar::Variable(name) => parameter_symbol(name),
+            Scalar::Call(Function::Parameter(owner, member), _) => {
+                Some((owner.as_str(), member.as_str()))
+            }
+            _ => None,
+        };
+        if let Some((owner, member)) = parameter
+            && program
+                .theories
+                .get(owner)
+                .is_some_and(|t| program.supplies_parameter(active, t, member))
         {
-            used.insert(param.to_owned());
+            used.insert(member.to_owned());
         }
     });
     Some(used)
@@ -286,11 +315,13 @@ pub(crate) fn collect_non_structural_terms<'p>(
         }
     }
 
-    let Some(term) = expand_expr(program, None, theory, theory, expr, binders, true) else {
+    let theory = theory.and_then(|n| program.theories.get(n));
+    let scope = calculus_scope(theory, theory, binders);
+    let Some(term) = expand_expr(program, None, None, &scope, expr, true) else {
         return;
     };
     let shielded = shield_high_powers(&term);
-    let simplified = simplify_deep(&shielded).unwrap_or(shielded);
+    let simplified = simplify_deep(&shielded, false).unwrap_or(shielded);
     walk(&simplified, out, 128);
 }
 
@@ -441,6 +472,7 @@ impl Expand<'_> {
                     self.substitute(body, &Symbols::from([(name.clone(), value.clone())]))?;
                 d(&unfolded)?
             }
+            Scalar::Call(Function::Require, args) => d(args.last()?)?,
             Scalar::Call(Function::Choice, args) => {
                 let [g, a, b] = args.as_slice() else {
                     return None;
@@ -451,6 +483,12 @@ impl Expand<'_> {
                     Scalar::Unsupported,
                 )
             }
+            Scalar::Call(Function::Index, args) => {
+                let (index, items) = args.split_first()?;
+                let i = structured::index(&Interval::point(index.exact()?), items.len()).ok()?;
+                d(&items[i])?
+            }
+            Scalar::Call(Function::Len, _) => zero(),
             Scalar::Call(f, args) => {
                 let [a] = args.as_slice() else { return None };
                 let arg = || a.clone();

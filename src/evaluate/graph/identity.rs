@@ -6,11 +6,17 @@ use num_traits::Zero;
 #[derive(Default)]
 pub(super) struct Identity {
     pub leaves: BTreeMap<DataLeaf, String>,
-    tables: BTreeMap<String, TableIdentity>,
+    tables: BTreeMap<TableOrigin, TableIdentity>,
     releases: BTreeMap<SymbolId, Mark<u32>>,
     coupled_rows: BTreeMap<SymbolId, BTreeSet<u32>>,
     objects: BTreeMap<SymbolId, Mark<String>>,
     fits: BTreeSet<String>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum TableOrigin {
+    Artifact(String),
+    Literal(SymbolId),
 }
 
 #[derive(Default)]
@@ -172,26 +178,32 @@ impl Identity {
     }
 
     pub fn leaf(&mut self, key: DataLeaf, label: String) {
-        match &key {
+        let table = match &key {
             DataLeaf::TableWhole { artifact_sha256 } => {
-                self.tables
-                    .entry(artifact_sha256.clone())
-                    .or_default()
-                    .whole
-                    .get_or_insert_with(|| label.clone());
+                Some((TableOrigin::Artifact(artifact_sha256.clone()), None))
             }
             DataLeaf::TableColumn {
                 artifact_sha256,
                 column,
-            } => {
-                self.tables
-                    .entry(artifact_sha256.clone())
-                    .or_default()
-                    .columns
-                    .entry(column.clone())
-                    .or_insert_with(|| label.clone());
+            } => Some((TableOrigin::Artifact(artifact_sha256.clone()), Some(column))),
+            DataLeaf::LiteralTable { table, column } => {
+                Some((TableOrigin::Literal(table.clone()), column.as_ref()))
             }
-            _ => {}
+            _ => None,
+        };
+        if let Some((origin, column)) = table {
+            let table = self.tables.entry(origin).or_default();
+            match column {
+                Some(column) => {
+                    table
+                        .columns
+                        .entry(column.clone())
+                        .or_insert_with(|| label.clone());
+                }
+                None => {
+                    table.whole.get_or_insert_with(|| label.clone());
+                }
+            }
         }
         self.leaves.entry(key).or_insert(label);
     }
@@ -341,18 +353,22 @@ pub(super) fn overlap(p: &ElaboratedProgram, a: &Identity, b: &Identity) -> Opti
     }
     let mut duplicate = MatchedLeaves::default();
     let mut shared = MatchedLeaves::default();
-    for (sha, left, right) in common_entries(&a.tables, &b.tables) {
+    for (origin, left, right) in common_entries(&a.tables, &b.tables) {
+        let id = match origin {
+            TableOrigin::Artifact(sha) => sha.clone(),
+            TableOrigin::Literal((module, name)) => qualified(module, name),
+        };
         match (&left.whole, &right.whole) {
-            (Some(label), Some(_)) => duplicate.add(sha.clone(), label),
+            (Some(label), Some(_)) => duplicate.add(id, label),
             (Some(_), None) | (None, Some(_)) => {
                 let subset = if left.whole.is_some() { right } else { left };
                 for (col, label) in &subset.columns {
-                    duplicate.add(format!("{sha}#{col}"), label);
+                    duplicate.add(format!("{id}#{col}"), label);
                 }
             }
             (None, None) => {
                 for (col, label, _) in common_entries(&left.columns, &right.columns) {
-                    duplicate.add(format!("{sha}#{col}"), label);
+                    duplicate.add(format!("{id}#{col}"), label);
                 }
             }
         }

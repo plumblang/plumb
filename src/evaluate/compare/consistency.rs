@@ -2,10 +2,10 @@ mod ellipsoid;
 mod proposal;
 use super::validated::{Blocks, BoxConstraint, BoxFeasibility};
 use super::{
-    BJet, ComparisonMemo, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MPoly, Model,
-    Noise, ObsRun, Planned, Real, Run, V, bounded_limit, check_primitive_blocks, congruence,
-    covariance_block, dot, evaluate_with_kernel, left_null_basis, power, require_uncertainty,
-    visit_names,
+    BJet, ComparisonMemo, Ctx, Env, Ev, EvalError, EvalResult, Field, Halt, Kernel, Ldlt,
+    MAX_EVAL_NESTING, MPoly, Model, Noise, ObsRun, Planned, Real, Run, V, bounded_limit,
+    check_primitive_blocks, congruence, covariance_block, dot, evaluate_with_kernel,
+    left_null_basis, power, require_uncertainty, visit_names,
 };
 use super::{CovSandwich, Matrix};
 use crate::domain::{
@@ -18,7 +18,7 @@ use crate::evaluate::num::{
 };
 use crate::evaluate::roles::{Owner, Plan, PlanError};
 use crate::syntax::ast::{
-    Arg, Arm, BinOp, BindingValue, CmpOp, Expr, ExprKind, Judge, Path, Stage, UnOp,
+    Arg, Arm, BinOp, BindingValue, CmpOp, Expr, ExprKind, Judge, NameUse, Path, Stage, UnOp,
 };
 use crate::syntax::ir::{
     DimRatVec, ElaboratedProgram, ResolvedCompare, ResolvedProgram, ResolvedTheory,
@@ -609,6 +609,8 @@ fn has_dimensional_literal(e: &Expr) -> bool {
             }
             | ExprKind::Fold { over, body, .. } => stack.extend([&**over, &**body]),
             ExprKind::Index { base, .. } => stack.push(base),
+            ExprKind::Array(items) => stack.extend(items),
+            ExprKind::Subscript { base, index } => stack.extend([&**base, &**index]),
             ExprKind::Number(_) | ExprKind::Str(_) | ExprKind::Name(_) | ExprKind::Error => {}
         }
     }
@@ -820,7 +822,7 @@ struct Prediction<'a> {
 }
 
 impl Prediction<'_> {
-    fn evaluate<T: Field>(&self, ctx: &Ctx<'_>, globals: &Env<T>) -> Result<T, String> {
+    fn evaluate<T: Field>(&self, ctx: &Ctx<'_>, globals: &Env<T>) -> EvalResult<T> {
         let row = &self.run.rows[self.row];
         let binders = self
             .arm
@@ -849,7 +851,7 @@ impl Prediction<'_> {
         GraphEval { ev, globals }
             .eval(&self.arm.body, &binders.into_iter().collect())?
             .div(&scale)
-            .ok_or_else(|| "cannot scale prediction".to_owned())
+            .ok_or_else(|| "cannot scale prediction".into())
     }
 }
 
@@ -912,6 +914,7 @@ impl FactorCache {
 enum IntegralValue {
     Exact(Q, i32),
     Enclosed(Q, Q),
+    Array(Vec<Self>),
 }
 
 impl From<&Real> for IntegralValue {
@@ -920,6 +923,15 @@ impl From<&Real> for IntegralValue {
             Real::Exact(q) => Self::Exact(q.clone(), 0),
             Real::Parsec(q, p) => Self::Exact(q.clone(), *p),
             Real::Approx(iv) => Self::Enclosed(iv.lo.clone(), iv.hi.clone()),
+        }
+    }
+}
+
+impl From<&V> for IntegralValue {
+    fn from(value: &V) -> Self {
+        match value.items() {
+            Some(items) => Self::Array(items.iter().map(Self::from).collect()),
+            None => Self::from(value.scalar().expect("scalar value")),
         }
     }
 }
@@ -954,11 +966,11 @@ impl IntegralInput {
         ev: Ev<'_>,
         (var, body): (&str, &Expr),
         (a, b): (&Real, &Real),
-        (globals, locals): (&Env<Real>, &Env<Real>),
+        (globals, locals): (&Env<V>, &Env<V>),
         tolerance: &QuadTolerance,
     ) -> Option<Self> {
         let dependencies = integral_dependencies(ev, body, var, locals)?;
-        let values = |names: BTreeSet<String>, env: &Env<Real>| {
+        let values = |names: BTreeSet<String>, env: &Env<V>| {
             names
                 .into_iter()
                 .map(|name| {
@@ -996,18 +1008,20 @@ impl IntegralMemo {
         &self,
         cx: &Ctx<'_>,
         input: Option<IntegralInput>,
-        compute: impl FnOnce() -> Result<(Real, bool), String>,
-    ) -> Result<Real, String> {
+        compute: impl FnOnce() -> EvalResult<(Real, bool)>,
+    ) -> EvalResult<Real> {
         if let Some(key) = &input
             && let Some(hit) = self.get(key)
         {
             return Ok(hit);
         }
         let reads = cx.row_reads.get();
+        let interpolations = cx.uncertain_interpolations.get();
         let (value, settled) = compute()?;
         if let Some(key) = input
             && settled
             && cx.row_reads.get() == reads
+            && cx.uncertain_interpolations.get() == interpolations
         {
             self.insert(key, value.clone());
         }
@@ -1053,7 +1067,7 @@ fn integral_dependencies(
     ev: Ev<'_>,
     expr: &Expr,
     var: &str,
-    locals: &Env<'_, Real>,
+    locals: &Env<'_, V>,
 ) -> Option<IntegralDependencies> {
     let program = &ev.cx.program.resolved;
     let mut dependencies = IntegralDependencies::default();
@@ -1061,13 +1075,13 @@ fn integral_dependencies(
     let mut seen = BTreeSet::new();
     while let Some((ev, expr, mut bound, outer)) = pending.pop() {
         let mut cacheable = true;
-        crate::syntax::ast::expression_names(expr, &mut bound, true, &mut |path, column, usage| {
-            use crate::syntax::ast::NameUse;
-            let call = usage == NameUse::Call;
+        crate::syntax::ast::expression_names(expr, &mut bound, true, &mut |path, usage| {
+            let column = usage.column();
+            let call = matches!(usage, NameUse::Call);
             let name = path.dotted();
             if usage == NameUse::FoldSource
-                || column.is_some()
                 || program.artifacts.contains_key(&name)
+                || (column.is_some() && !program.tables.contains_key(&name))
             {
                 cacheable = false;
                 return;
@@ -1104,7 +1118,7 @@ fn integral_dependencies(
                     && let Some(theory) = ev.theory
                     && program.reads_parameter(theory, &id.text, call)
                 {
-                    if ev.binds_parameter(theory) {
+                    if ev.binds_parameter(theory, &id.text) {
                         dependencies.parameters.insert(name);
                     }
                     return;
@@ -1140,7 +1154,7 @@ fn integral_dependencies(
             } else if let [theory, def] = path.segments.as_slice() {
                 program.theories.get(&theory.text).and_then(|theory| {
                     if program.reads_parameter(theory, &def.text, call) {
-                        if ev.binds_parameter(theory) {
+                        if ev.binds_parameter(theory, &def.text) {
                             dependencies.parameters.insert(def.text.clone());
                         }
                         return None;
@@ -1159,6 +1173,28 @@ fn integral_dependencies(
             } else {
                 None
             };
+            if target.is_none()
+                && !call
+                && let Some(table) = program.tables.get(&name)
+            {
+                for cell in table.cells(column) {
+                    if seen.insert((cell.span, None, Vec::new())) {
+                        pending.push((
+                            Ev {
+                                owner: None,
+                                theory: None,
+                                parameter_theory: ev.parameter_theory(),
+                                plan: None,
+                                ..ev
+                            },
+                            cell,
+                            Vec::new(),
+                            false,
+                        ));
+                    }
+                }
+                return;
+            }
             if target.is_none() && !call && ev.plan.is_none() && ev.cx.globals.contains_key(&name) {
                 cacheable = false;
             }
@@ -1338,7 +1374,7 @@ impl<'a> Joint<'a> {
         })
     }
 
-    fn predict(&self, rows: &[usize], values: &[Interval]) -> Result<Vec<Real>, String> {
+    fn predict(&self, rows: &[usize], values: &[Interval]) -> EvalResult<Vec<Real>> {
         // A joint fixes the program, plan, rows, and non-varying parameters. Cache a
         // few recent parameter boxes for repeated witness, bound, and core evaluations.
         let mut cache = self.predictions.borrow_mut();
@@ -1368,7 +1404,7 @@ impl<'a> Joint<'a> {
                 if let Some(hit) = cached.get(&i) {
                     return Ok(hit.clone());
                 }
-                let value = self.rows[i].evaluate::<V>(&ctx, &globals)?.x;
+                let value = self.rows[i].evaluate::<V>(&ctx, &globals)?.into_real()?;
                 cached.insert(i, value.clone());
                 Ok(value)
             })
@@ -1428,7 +1464,7 @@ struct GraphEval<'a, T> {
 }
 
 impl<'a, T: Field> GraphEval<'a, T> {
-    fn eval(&self, expr: &Expr, env: &Env<T>) -> Result<T, String> {
+    fn eval(&self, expr: &Expr, env: &Env<T>) -> EvalResult<T> {
         let ctx = self.ev.cx;
         let steps = ctx.steps.get() + 1;
         let nesting = ctx.nesting.get();
@@ -1442,43 +1478,44 @@ impl<'a, T: Field> GraphEval<'a, T> {
         result
     }
 
-    fn node(&self, expr: &Expr, env: &Env<T>) -> Result<T, String> {
+    fn node(&self, expr: &Expr, env: &Env<T>) -> EvalResult<T> {
         match &expr.kind {
             ExprKind::Name(path) if path.role_ref().is_some() => self.call(path, &[], env, false),
             ExprKind::Name(path) => {
                 if !path.declaration
-                    && let [id] = path.segments.as_slice()
+                    && let Some(value) = env.lookup(&path.dotted())?
                 {
-                    if let Some(value) = env.lookup(&id.text)? {
-                        return Ok(value.clone());
-                    }
-                    let p = &self.ev.cx.program.resolved;
-                    if let Some(theory) = self.ev.theory
-                        && p.reads_parameter(theory, &id.text, false)
-                    {
-                        return self
-                            .globals
-                            .get(&id.text)
-                            .filter(|_| self.ev.binds_parameter(theory))
-                            .cloned()
-                            .ok_or_else(|| format!("parameter `{}` has no value", id.text));
-                    }
+                    return Ok(value.clone());
+                }
+                if let Some(value) = self
+                    .ev
+                    .parameter(path, |name| self.globals.get(name).cloned())
+                {
+                    return value;
                 }
                 self.call(path, &[], env, false)
             }
             ExprKind::Call { callee, args } => self.call(callee, args, env, true),
+            ExprKind::Array(_) | ExprKind::Subscript { .. } => {
+                self.ev.collection(expr, env, |ev, e, env| {
+                    GraphEval {
+                        ev: *ev,
+                        globals: self.globals,
+                    }
+                    .eval(e, env)
+                })
+            }
             ExprKind::Unary {
                 op: UnOp::Neg,
                 operand,
             } => self.eval(operand, env)?.neg().ok_or_else(super::domain),
             ExprKind::Binary { op, lhs, rhs } => {
-                let a = self.eval(lhs, env)?;
-                let b = self.eval(rhs, env)?;
+                let (a, b) = super::strict_operands(self.eval(lhs, env), || self.eval(rhs, env))?;
                 match op {
                     BinOp::Add => a.add(&b),
                     BinOp::Sub => a.sub(&b),
                     BinOp::Mul => a.mul(&b),
-                    BinOp::Div => a.div(&b),
+                    BinOp::Div => return super::divide(&a, &b),
                     BinOp::Pow => return power(&a, &b),
                     _ => None,
                 }
@@ -1488,14 +1525,21 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 super::eval_calculus(&self.ev, expr, env, Some(self.globals))
             }
             ExprKind::If { guard, yes, no } => {
-                super::piecewise(guard, yes, no, env, |e, inner| self.eval(e, inner))
+                super::piecewise(self.ev.cx, guard, yes, no, env, |e, inner| {
+                    self.eval(e, inner)
+                })
             }
             ExprKind::Let { var, value, body } => {
                 if !body.reads(&var.text) {
                     return self.eval(body, env);
                 }
-                let mut inner = env.clone();
-                inner.defer(var.text.clone(), || self.eval(value, env));
+                let inner = self.ev.let_env(&var.text, value, env, |ev, e, env| {
+                    GraphEval {
+                        ev: *ev,
+                        globals: self.globals,
+                    }
+                    .eval(e, env)
+                });
                 self.eval(body, &inner)
             }
             ExprKind::Fold {
@@ -1510,7 +1554,13 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 over,
                 body,
                 env,
-                |e, inner| self.eval(e, inner),
+                |ev, e, inner| {
+                    GraphEval {
+                        ev: *ev,
+                        globals: self.globals,
+                    }
+                    .eval(e, inner)
+                },
             ),
             ExprKind::Fold {
                 op,
@@ -1534,7 +1584,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
         theory: Option<&'a ResolvedTheory>,
         owner: Option<Owner<'a>>,
         args: &Env<T>,
-    ) -> Result<T, String> {
+    ) -> EvalResult<T> {
         Self {
             ev: Ev {
                 theory,
@@ -1547,7 +1597,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
         .eval(body, args)
     }
 
-    fn call(&self, path: &Path, args: &[Arg], env: &Env<T>, explicit: bool) -> Result<T, String> {
+    fn call(&self, path: &Path, args: &[Arg], env: &Env<T>, explicit: bool) -> EvalResult<T> {
         let ev = &self.ev;
         let p = &ev.cx.program.resolved;
         if let Some(role) = path.role_ref() {
@@ -1568,9 +1618,9 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 return self
                     .globals
                     .get(name)
-                    .filter(|_| ev.binds_parameter(theory))
+                    .filter(|_| ev.binds_parameter(theory, name))
                     .cloned()
-                    .ok_or_else(|| format!("parameter `{name}` has no value"));
+                    .ok_or_else(|| EvalError::Unbound(format!("parameter `{name}` has no value")));
             }
             let theory_def = ev
                 .theory
@@ -1585,13 +1635,23 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 return self.body(&def.body, theory, None, &bound);
             }
             if explicit && let Some(name) = path.builtin_ref() {
+                if let Some(call) = crate::syntax::ast::InterpolationCall::parse(name, args) {
+                    return ev.interpolation(
+                        &call,
+                        |e| self.eval(e, env),
+                        |ev, cell| {
+                            GraphEval {
+                                ev: *ev,
+                                globals: self.globals,
+                            }
+                            .eval(cell, &Env::new())
+                        },
+                    );
+                }
                 if let Some(value) = super::radian_literal(name, args, |e| self.eval(e, env)) {
                     return value;
                 }
-                let values = args
-                    .iter()
-                    .map(|a| self.eval(&a.value, env))
-                    .collect::<Result<_, _>>()?;
+                let values = super::strict_values(args.iter().map(|a| self.eval(&a.value, env)))?;
                 return ev.builtin(name, values);
             }
             if let Some(c) = p.conventions.get(name) {
@@ -1606,9 +1666,11 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 return self
                     .globals
                     .get(&name.text)
-                    .filter(|_| ev.binds_parameter(theory))
+                    .filter(|_| ev.binds_parameter(theory, &name.text))
                     .cloned()
-                    .ok_or_else(|| format!("parameter `{}` has no value", path.dotted()));
+                    .ok_or_else(|| {
+                        EvalError::Unbound(format!("parameter `{}` has no value", path.dotted()))
+                    });
             }
             if let Some(def) = theory.defs.get(&name.text) {
                 let bound =
@@ -1616,7 +1678,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 return self.body(&def.body, Some(theory), None, &bound);
             }
             if explicit {
-                return Err(format!("`{}` is not callable here", path.dotted()));
+                return Err(format!("`{}` is not callable here", path.display_name()).into());
             }
         }
         ev.name(path, env)
@@ -1627,13 +1689,17 @@ impl<'a, T: Field> GraphEval<'a, T> {
         names: impl Iterator<Item = &'b str>,
         args: &[Arg],
         env: &Env<T>,
-    ) -> Result<Env<'static, T>, String> {
+    ) -> EvalResult<Env<'_, T>> {
         let mut unused: Vec<_> = names.collect();
         if unused.len() != args.len() {
             return Err("argument count does not match the parameters".into());
         }
         let mut bound = Env::new();
-        for arg in args {
+        let values = super::strict_values(
+            args.iter()
+                .map(|arg| self.ev.eval_argument(arg, |e| self.eval(e, env))),
+        )?;
+        for (arg, (value, uncertain)) in args.iter().zip(values) {
             let i = match &arg.name {
                 Some(name) => unused
                     .iter()
@@ -1641,22 +1707,23 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     .ok_or_else(|| format!("unknown or repeated argument `{}`", name.text))?,
                 None => 0,
             };
-            bound.insert(unused.remove(i).to_owned(), self.eval(&arg.value, env)?);
+            bound.insert_argument(unused.remove(i).to_owned(), value, uncertain, self.ev.cx);
         }
         Ok(bound)
     }
 
-    fn root(&self, var: &str, over: &Expr, body: &Expr, env: &Env<T>) -> Result<T, String> {
-        let (lo, hi) = super::range_bounds(over).ok_or("certified_root: expected range(lo, hi)")?;
-        let unsupported = "certified_root: parameters must be scalar interval values";
+    fn root(&self, var: &str, over: &Expr, body: &Expr, env: &Env<T>) -> EvalResult<T> {
+        let (lo, hi) = super::range_bounds(over)
+            .ok_or_else(|| EvalError::Domain("certified_root needs range(lo, hi)".into()))?;
+        let unsupported = || EvalError::Domain("certified_root needs scalar parameters".into());
         let scalar_globals = self
             .globals
             .map(|v| V::lift(&v.constant()?))
-            .ok_or(unsupported)?;
+            .ok_or_else(unsupported)?;
         let jet_globals = self
             .globals
             .map(|v| BJet::lift(&v.constant()?))
-            .ok_or(unsupported)?;
+            .ok_or_else(unsupported)?;
         let scalar = GraphEval {
             ev: self.ev,
             globals: &scalar_globals,
@@ -1665,20 +1732,23 @@ impl<'a, T: Field> GraphEval<'a, T> {
             ev: self.ev,
             globals: &jet_globals,
         };
+        let (lo, hi) = super::strict_operands(self.eval(lo, env), || self.eval(hi, env))?;
         super::root_value(
             var,
-            (&self.eval(lo, env)?, &self.eval(hi, env)?),
+            (&lo, &hi),
             env,
+            self.globals.has_interval(),
             |inner| scalar.eval(body, inner),
             |inner| jet.eval(body, inner),
         )
     }
 
-    fn integral(&self, var: &str, over: &Expr, body: &Expr, env: &Env<T>) -> Result<T, String> {
+    fn integral(&self, var: &str, over: &Expr, body: &Expr, env: &Env<T>) -> EvalResult<T> {
         let (lo, hi) = super::range_bounds(over).ok_or("integrals run over `range(a, b)`")?;
-        let a = self.eval(lo, env)?;
-        let b = self.eval(hi, env)?;
+        let (a, b) = super::strict_operands(self.eval(lo, env), || self.eval(hi, env))?;
         let span = b.sub(&a).ok_or_else(super::domain)?;
+        let captured = env.captured(body, var);
+        let env = &captured;
         if let Some(exact) = self.polynomial_integral(var, body, env, &a, &span) {
             return Ok(exact);
         }
@@ -1687,8 +1757,8 @@ impl<'a, T: Field> GraphEval<'a, T> {
         if span.constant().is_some_and(|s| s.iv().is_zero()) {
             return T::lift(&Real::int(0)).ok_or_else(super::domain);
         }
-        let globals = map_env(self.globals, T::constant).ok_or_else(super::domain)?;
-        let locals = map_env(env, T::constant).ok_or_else(super::domain)?;
+        let globals = self.globals.map(Field::rebind).ok_or_else(super::domain)?;
+        let locals = env.map(Field::rebind).ok_or_else(super::domain)?;
         let tolerance = super::graph_quad_tolerance();
         let input = IntegralInput::new(
             IntegralEvaluator::Graph,
@@ -1734,32 +1804,30 @@ impl<'a, T: Field> GraphEval<'a, T> {
         &self,
         var: &str,
         body: &Expr,
-        globals: &Env<Real>,
-        locals: &Env<Real>,
+        globals: &Env<V>,
+        locals: &Env<V>,
         limits: (&Real, &Real),
         tolerance: &QuadTolerance,
-    ) -> Result<(Real, bool), String> {
-        let scalar_globals = map_env(globals, V::lift).ok_or_else(super::domain)?;
-        let scalar_locals = map_env(locals, V::lift).ok_or_else(super::domain)?;
+    ) -> EvalResult<(Real, bool)> {
         let scalar = GraphEval {
             ev: self.ev,
-            globals: &scalar_globals,
+            globals,
         };
         let over = |x| {
-            let mut env = scalar_locals.clone();
+            let mut env = locals.clone();
             env.insert(var.to_owned(), V::new(Real::from_interval(x)));
-            scalar.eval(body, &env).ok().map(|v| v.x.iv())
+            scalar.eval(body, &env)?.into_real().map(|v| v.iv())
         };
-        let globals = map_env(globals, BJet::lift).ok_or_else(super::domain)?;
-        let locals = map_env(locals, BJet::lift).ok_or_else(super::domain)?;
+        let globals = globals.map(Field::rebind).ok_or_else(super::domain)?;
+        let locals = locals.map(Field::rebind).ok_or_else(super::domain)?;
         let jets = GraphEval {
             ev: self.ev,
             globals: &globals,
         };
         let jet = |x| {
             let mut env = locals.clone();
-            env.insert(var.to_owned(), Box::new(x));
-            jets.eval(body, &env).ok().map(|value| *value)
+            env.insert(var.to_owned(), BJet::new(x));
+            jets.eval(body, &env).ok().and_then(BJet::into_scalar)
         };
         super::box_quadrature(self.ev.cx, limits, tolerance, over, jet)
     }
@@ -3752,6 +3820,7 @@ fn validated_consistency<'a>(
         (budgets, witness, domain)
     });
     let mut shared_exclusion = false;
+    let fixed = params.outer.iter().all(Interval::is_point);
     while let Some(domain) = boxes.pop_front() {
         checked += 1;
         let point = if checked == 1 {
@@ -3768,7 +3837,7 @@ fn validated_consistency<'a>(
         let mut excluded = false;
         let mut domain_node_limit = None;
         let mut split_axes = vec![false; params.names.len()];
-        for (witness, values) in [(true, &point), (false, &domain)] {
+        'evaluate: for (witness, values) in [(true, &point), (false, &domain)] {
             if witness
                 && values
                     .iter()
@@ -3781,7 +3850,15 @@ fn validated_consistency<'a>(
             cx.globals = params.values(values).collect();
             let mut residuals = Vec::new();
             for (cache, run) in predictions.iter_mut().zip(runs) {
-                let predicted = cache.predictions(kernel, &mut cx, plan, run, params, values)?;
+                let predicted = match cache.predictions(kernel, &mut cx, plan, run, params, values)
+                {
+                    Ok(predicted) => predicted,
+                    Err(Halt::Unresolved(_)) => continue 'evaluate,
+                    Err(Halt::Blocked(RefusalReason::DomainViolation, _, _)) if !fixed => {
+                        continue 'evaluate;
+                    }
+                    Err(halt) => return Err(halt),
+                };
                 residuals.push(
                     predicted
                         .iter()
@@ -4176,7 +4253,9 @@ fn evaluate<'k>(
     budget.add_calibrated(kernel, blocks, &runs)?;
     super::systematics::gate(&runs)?;
     kernel.gate_forward_models(&observed, &runs, planned)?;
+    let structured_predictions = super::super::graph::has_structured_predictions(kernel.p, plan);
     let joint = super::correlated::assemble(kernel.prog, &ctx, &runs)?;
+    let fixed = parameters.outer.iter().all(Interval::is_point);
     if super::validated::needed(&runs)
         || (joint.is_some() && runs.iter().map(|r| r.selected.len()).sum::<usize>() > 64)
     {
@@ -4208,6 +4287,12 @@ fn evaluate<'k>(
                         })?;
                 kernel.check_factor_predictions(run, &preds)?;
                 kernel.gate_validity(&ctx, run, Some(&preds))?;
+            } else if fixed || structured_predictions {
+                match kernel.plan_predictions(&domain, run, plan) {
+                    Ok(_) | Err(Halt::Failed(_)) => {}
+                    Err(Halt::Unresolved(_)) if !fixed => {}
+                    Err(halt) => return Err(halt),
+                }
             }
         }
         return validated_consistency(
@@ -4232,7 +4317,7 @@ fn evaluate<'k>(
                 globals: &globals,
             }
             .eval(expr, &Env::new())
-            .map(|v| v.x)
+            .and_then(V::into_real)
         })?;
     }
     let independent_noise = joint.is_none();
@@ -4243,14 +4328,19 @@ fn evaluate<'k>(
     {
         return Err(Halt::Unresolved("named budgets require a positive conditional covariance after separating cross-block Gaussian nuisances".into()));
     }
-    if joint.parameters.outer.iter().all(Interval::is_point) {
+    if fixed || structured_predictions {
         let rows: Vec<_> = (0..joint.rows.len()).collect();
-        if let Err(detail) = joint.predict(&rows, &joint.parameters.outer)
-            && (detail.contains("quadrature:")
-                || detail.contains("power:")
-                || detail.contains("certified_root:"))
-        {
-            return Err(blocked(RefusalReason::DomainViolation, detail));
+        if let Err(error) = joint.predict(&rows, &joint.parameters.outer) {
+            match error {
+                EvalError::PartialDomain(detail) if fixed => {
+                    return Err(blocked(RefusalReason::DomainViolation, detail));
+                }
+                EvalError::Unresolved(_) if !fixed => {}
+                error => match Halt::from(error) {
+                    Halt::Failed(_) => {}
+                    halt => return Err(halt),
+                },
+            }
         }
     }
     for (index, (obs, run)) in observed.iter().zip(&runs).enumerate() {
@@ -4259,14 +4349,18 @@ fn evaluate<'k>(
             let preds = joint
                 .predict(&rows, &joint.parameters.outer)
                 .map_err(|err| {
-                    Halt::Blocked(
-                        RefusalReason::DomainViolation,
-                        Some(run.name.clone()),
-                        format!(
-                            "cannot certify the validity domain of `{}`: {err}",
-                            run.name
+                    let detail = format!(
+                        "cannot certify the validity domain of `{}`: {err}",
+                        run.name
+                    );
+                    match err {
+                        EvalError::Unresolved(_) => Halt::Unresolved(detail),
+                        _ => Halt::Blocked(
+                            RefusalReason::DomainViolation,
+                            Some(run.name.clone()),
+                            detail,
                         ),
-                    )
+                    }
                 })?;
             kernel.gate_validity(&ctx, run, Some(&preds))?;
         }
@@ -4409,11 +4503,12 @@ fn solve_joint(
         let rows: Vec<_> = (0..joint.rows.len()).collect();
         joint
             .predict(&rows, &joint.parameters.outer)
-            .map_err(|err| {
-                blocked(
+            .map_err(|err| match err {
+                EvalError::Unresolved(detail) => Halt::Unresolved(detail),
+                err => blocked(
                     RefusalReason::DomainViolation,
                     format!("the model is undefined on its parameter box: {err}"),
-                )
+                ),
             })?;
         let groups: Vec<_> = (0..joint.groups.len()).collect();
         match Problem::new(joint, &groups, budget, true, search).solve() {
@@ -6302,7 +6397,12 @@ measurement obs"#,
             "",
             "",
         );
-        let distance = graph.eval(&expr, &globals).unwrap().x.iv();
+        let distance = graph
+            .eval(&expr, &globals)
+            .unwrap()
+            .into_real()
+            .unwrap()
+            .iv();
         let reference = ev.real(&expr, &globals).unwrap().iv();
         assert!(distance.lo <= reference.hi && reference.lo <= distance.hi);
         assert!(distance.width() <= &distance.hi * q_rat(1, 1 << 40));
@@ -6327,7 +6427,7 @@ measurement obs"#,
             };
             let locals = Env::from([(
                 "amplitude".into(),
-                Real::Approx(Interval::new(q_one(), q_int(2))),
+                V::new(Real::Approx(Interval::new(q_one(), q_int(2)))),
             )]);
             let integral = graph
                 .quadrature(
@@ -6393,6 +6493,7 @@ measurement obs"#,
                     .collect();
                 let ev = Ev {
                     theory: Some(&program.resolved.theories["model"]),
+                    parameter_theory: Some(&program.resolved.theories["model"]),
                     ..Ev::root(&ctx, None, &unit)
                 };
                 let expr =
@@ -6404,7 +6505,7 @@ measurement obs"#,
                         globals: &globals,
                     }
                     .eval(&expr, &env)
-                    .map(|v| v.x),
+                    .and_then(V::into_real),
                     IntegralEvaluator::Comparison => ev.real(&expr, &env),
                 };
                 (value.map(|v| v.iv()), ctx.steps.get())

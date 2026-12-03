@@ -186,6 +186,52 @@ Two fields connect a row to the model side:
 }
 ```
 
+### Vector and matrix expressions
+
+A literal such as `[2 m, 3 m]` is a vector. A literal such as `[[2, 1], [0, 3]]` is a matrix with one vector per row. Vectors are nonempty. All elements carry the same physical dimension, and all matrix rows have equal length. Use `v[i]` for a vector element and `M[i][j]` for a matrix entry. Indices start at zero and must be dimensionless integers. A non-point index enclosure gives `blocked domain_violation` if it contains no valid integer index and `unresolved` if it contains at least one. An invalid exact index gives `blocked domain_violation`. Vector and matrix expressions are evaluated strictly, so every element must be in domain, and provenance and assumptions propagate from the whole vector or matrix.
+
+If an `if` condition is undecided and only one branch has an invalid index, the result is `unresolved`.
+
+A pinned `Matrix` artifact can be indexed in stored row and column order. Its labels and square dimensions must match the declared axis manifest. Use `Matrix[unit]` to specify the common element unit in an expression. A bare `Matrix` has dimensionless entries when used this way.
+
+Use `len(v)` for the vector length, `dot(u, v)` for the dot product of equal-length vectors, and `matvec(M, v)` when the vector length matches the number of columns. Use `transpose(M)` to exchange rows and columns. Products multiply the element units. Add and subtract arrays of the same shape and dimension element by element. Multiply an array by a scalar on either side, or divide an array by a scalar.
+
+<!-- plumb:check -->
+```plumb
+def position = [2 m, 3 m]
+def transfer = [[2, 1], [0, 3]]
+
+claim first_component : matvec(transfer, position)[0] == 7 m
+  expect conditional_result
+  by exact_rational
+```
+
+### Interpolating tables
+
+Use `interp_linear(table, "x_column", "y_column", x)` for the piecewise-linear interpolant. Use explicit column units in a pinned `Table` declaration, in header order. Inline tables have dimensionless columns. The input must carry the coordinate column's dimension. The answer carries the value column's dimension. Both functions require at least two rows with strictly increasing coordinates in table order. The grid includes both endpoints. A coordinate enclosure entirely outside the grid gives `blocked domain_violation`. If it crosses a grid boundary, Plumb needs a tighter enclosure to decide whether interpolation is defined. The result can remain `unresolved`.
+
+For an input interval, linear interpolation encloses the values at both ends and at every knot inside the interval. An optional fifth argument to `interp_linear` gives a nonnegative error bound in the value column's units. Plumb widens the enclosure by that amount on both sides. Use `interval_enclosure` when the answer has width, or `exact_rational` when you can certify a single rational value.
+
+Use `interp_monotone(table, "x_column", "y_column", x)` when monotonicity is the premise you can justify. The values in the table must be nondecreasing or nonincreasing. At a knot the answer is the tabulated value. Between knots it encloses all monotone continuations through the two neighboring values. For example, a typed limit in `Table[GeV, cm^2]` can enclose a cross-section limit between tabulated masses when the published limit is justified to be monotone there. If the enclosure straddles a comparison threshold, the check is unresolved.
+
+Plumb treats repeated uses of such an enclosure as independent, so they do not cancel. This also applies to enclosures from a nonzero linear interpolation error bound. When both sides of a comparison use the same coordinate column, that column counts as shared data.
+
+<!-- plumb:check -->
+```plumb
+table calibration(input, response)
+  | low => 0, 1
+  | mid => 2, 3
+  | high => 4, 6
+
+claim linear_midpoint : interp_linear(calibration, "input", "response", 1) == 2
+  expect conditional_result
+  by exact_rational
+
+claim monotone_enclosure : 1 <= interp_monotone(calibration, "input", "response", 1) <= 3
+  expect conditional_result
+  by interval_enclosure
+```
+
 ### Finite Artifact Sums and Products
 
 An `exact_rational` or `interval_enclosure` claim can fold over the rows of a

@@ -1,4 +1,4 @@
-use plumb::domain::ExecutionState;
+use plumb::domain::{Disposition, ExecutionState, RefusalReason};
 use plumb::evaluate::num::{q_from_str, q_int};
 use plumb::runner::run_check;
 use std::fs;
@@ -196,27 +196,27 @@ theory narrow_gap {
 
 compare skipped_gap_in_gl8: distance ~ narrow_gap
   accept chi2 <= 100
-  expect unassessed
+  expect blocked domain_violation
   by bounded_gaussian
 
 compare gap_in_integral: integrated_distance ~ narrow_gap
   accept chi2 <= 100
-  expect unassessed
+  expect blocked domain_violation
   by bounded_gaussian
 
 compare rate_after_gap: rate ~ narrow_gap
   accept chi2 <= 100
-  expect unassessed
+  expect blocked domain_violation
   by bounded_gaussian
 
 compare age_across_gap: age ~ narrow_gap
   accept chi2 <= 100
-  expect unassessed
+  expect blocked domain_violation
   by bounded_gaussian
 
 compare early_distance_across_gap: early_distance ~ narrow_gap
   accept chi2 <= 100
-  expect unassessed
+  expect blocked domain_violation
   by bounded_gaussian
 "#,
     )
@@ -234,8 +234,9 @@ compare early_distance_across_gap: early_distance ~ narrow_gap
         "early_distance_across_gap",
     ] {
         let finding = &run.receipt.body.findings[name];
+        assert!(matches!(finding.execution, ExecutionState::NotRun));
         assert!(
-            matches!(&finding.execution, ExecutionState::Failed { error } if error.contains("outside its domain")),
+            matches!(&finding.disposition, Disposition::Blocked { reason: RefusalReason::DomainViolation, detail, .. } if detail.contains("division by zero")),
             "{finding:?}"
         );
         assert!(finding.measures.is_empty());

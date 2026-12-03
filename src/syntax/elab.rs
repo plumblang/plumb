@@ -160,6 +160,7 @@ pub(crate) fn elaborate_with_dims(
     typer.run();
     fits::check(&mut typer, &artifacts);
     diags.append(&mut typer.diags);
+    let subscript_lengths = typer.subscript_lengths;
     check_roles(&resolved, &axes_roles, &observable_shapes, &mut diags);
     check_methods(&resolved, &mut diags);
     let expectations = extract_expectations(&resolved, &mut diags);
@@ -168,6 +169,7 @@ pub(crate) fn elaborate_with_dims(
     sort_diagnostics(&mut diags);
     (
         ElaboratedProgram {
+            subscript_lengths,
             typed_tables,
             decimal_covariances,
             asymmetric_decimals,
@@ -913,8 +915,19 @@ fn is_numeric_cell(expr: &Expr) -> bool {
             ..
         } => false,
         ExprKind::Binary { lhs, rhs, .. } => is_numeric_cell(lhs) && is_numeric_cell(rhs),
-        ExprKind::Call { args, .. } => args.iter().all(|arg| is_numeric_cell(&arg.value)),
+        ExprKind::Call { callee, args } => {
+            if let Some(call) = callee
+                .builtin_ref()
+                .and_then(|n| crate::syntax::ast::InterpolationCall::parse(n, args))
+            {
+                is_numeric_cell(call.x) && call.bound.is_none_or(is_numeric_cell)
+            } else {
+                args.iter().all(|arg| is_numeric_cell(&arg.value))
+            }
+        }
         ExprKind::Index { base, .. } => is_numeric_cell(base),
+        ExprKind::Subscript { base, index } => is_numeric_cell(base) && is_numeric_cell(index),
+        ExprKind::Array(items) => items.iter().all(is_numeric_cell),
         ExprKind::Deriv { body, .. } => is_numeric_cell(body),
         ExprKind::If { yes, no, .. } => is_numeric_cell(yes) && is_numeric_cell(no),
         ExprKind::Let {
@@ -995,7 +1008,7 @@ fn stage_reads<'o>(obs: &'o ResolvedObservable, stage: &'o Stage) -> Vec<(&'o Ex
 /// Whether `name`, or anything it transitively reads or descends from through its stages, `derived from`,
 /// theory grants and defs, bridge theories and arms, obligation operands and `assuming`, defs or
 /// conventions, depends on a physical ontology.
-fn carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
+fn carries_ontology(resolved: &ResolvedProgram, name: &str, column: Option<&str>) -> bool {
     let ontology = |p: &Path| {
         resolved
             .assumptions
@@ -1008,15 +1021,16 @@ fn carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
             .any(|j| matches!(&j.node, Judge::Assuming(paths) if paths.iter().any(ontology)))
     };
     let mut seen = BTreeSet::new();
-    let mut todo = vec![name.to_string()];
-    while let Some(name) = todo.pop() {
-        if !seen.insert(name.clone()) {
+    let whole = |path: &Path| (path.dotted(), None);
+    let mut todo = vec![(name.to_string(), column.map(str::to_owned))];
+    while let Some((name, column)) = todo.pop() {
+        if !seen.insert((name.clone(), column.clone())) {
             continue;
         }
-        let reads = |e: &Expr, locals: &[&str], todo: &mut Vec<String>| {
-            visit_names(e, &mut |p| {
+        let reads = |e: &Expr, locals: &[&str], todo: &mut Vec<_>| {
+            free_names(e, &mut Vec::new(), &mut |p, column| {
                 if p.segments.len() > 1 || !locals.contains(&p.dotted().as_str()) {
-                    todo.push(p.dotted());
+                    todo.push((p.dotted(), column.map(str::to_owned)));
                 }
             });
         };
@@ -1032,8 +1046,8 @@ fn carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
                     return true;
                 }
                 match &stage.node {
-                    Stage::Shared { nuisance, .. } => todo.push(nuisance.dotted()),
-                    Stage::DerivedFrom(paths) => todo.extend(paths.iter().map(Path::dotted)),
+                    Stage::Shared { nuisance, .. } => todo.push(whole(nuisance)),
+                    Stage::DerivedFrom(paths) => todo.extend(paths.iter().map(whole)),
                     _ => {}
                 }
                 for (expr, locals) in stage_reads(obs, &stage.node) {
@@ -1055,7 +1069,7 @@ fn carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
             if bridge.grants.iter().any(ontology) {
                 return true;
             }
-            todo.push(bridge.theory.clone());
+            todo.push((bridge.theory.clone(), None));
             let theory = resolved.theories.get(&bridge.theory);
             for arm in &bridge.arms {
                 let mut locals: Vec<&str> = arm.binders.iter().map(|b| b.text.as_str()).collect();
@@ -1092,7 +1106,7 @@ fn carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
                 Goal::Prop(prop) => {
                     let (mut exprs, mut targets) = (Vec::new(), Vec::new());
                     prop_reads(prop, &mut exprs, &mut targets);
-                    todo.extend(targets.into_iter().map(Path::dotted));
+                    todo.extend(targets.into_iter().map(whole));
                     for e in exprs {
                         reads(e, &[], &mut todo);
                     }
@@ -1102,7 +1116,7 @@ fn carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
             if judges_ontology(&cmp.judges) {
                 return true;
             }
-            todo.extend(cmp.observed.iter().map(Path::dotted));
+            todo.extend(cmp.observed.iter().map(whole));
             reads(&cmp.model, &[], &mut todo);
         } else if let Some(def) = resolved.defs.get(&name) {
             let params: Vec<&str> = def
@@ -1112,6 +1126,10 @@ fn carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
                 .map(|p| p.name.text.as_str())
                 .collect();
             reads(&def.def.body, &params, &mut todo);
+        } else if let Some(table) = resolved.tables.get(&name) {
+            for cell in table.cells(column.as_deref()) {
+                reads(cell, &[], &mut todo);
+            }
         } else if let Some(convention) = resolved.conventions.get(&name) {
             reads(&convention.value, &[], &mut todo);
         } else if let Some(nuis) = resolved.nuisances.get(&name) {
@@ -1125,7 +1143,7 @@ fn carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
             }
             reads(&bounded.bound, &["delta", &bounded.name], &mut todo);
         } else if let Some((owner, _)) = name.split_once('.') {
-            todo.push(owner.to_string());
+            todo.push((owner.to_string(), None));
         }
     }
     false
@@ -1292,17 +1310,21 @@ fn check_epistemics(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
                             })
                         }) =>
                     {
-                        upstream.push(nuisance);
+                        upstream.push((nuisance, None));
                     }
-                    Stage::DerivedFrom(paths) => upstream.extend(paths),
+                    Stage::DerivedFrom(paths) => {
+                        upstream.extend(paths.iter().map(|path| (path, None)))
+                    }
                     _ => {}
                 }
                 for (expr, mut locals) in stage_reads(obs, &stage.node) {
-                    free_names(expr, &mut locals, &mut |path, _| upstream.push(path));
+                    free_names(expr, &mut locals, &mut |path, column| {
+                        upstream.push((path, column))
+                    });
                 }
-                for path in upstream {
+                for (path, column) in upstream {
                     let ref_name = path.dotted();
-                    if carries_ontology(resolved, &ref_name) {
+                    if carries_ontology(resolved, &ref_name, column) {
                         diags.push(error(
                             Code::OntologyInMeasurement,
                             path.span,
@@ -1576,6 +1598,17 @@ fn type_bind(ty: &Type) -> Bind {
     SignatureType::from_type(ty).into_bind()
 }
 
+fn matrix_element_dim(ty: &Type) -> Option<Dim> {
+    let Type::Named { args, .. } = ty else {
+        return None;
+    };
+    match args.as_slice() {
+        [] => Some(Dim::dimensionless()),
+        [unit] => Some(type_arg_dim(unit)),
+        _ => None,
+    }
+}
+
 fn bind_value(bind: &Bind) -> Dim {
     match bind {
         Bind::Val(dim) => dim.clone(),
@@ -1704,6 +1737,9 @@ fn vec_text(v: &DimRatVec) -> Vec<String> {
 fn dim_text(dim: &Dim) -> String {
     match dim {
         Dim::Any => "an unconstrained dimension".into(),
+        Dim::Array { len, element } => {
+            format!("an array of {len} elements of {}", dim_text(element))
+        }
         Dim::Known {
             base,
             sym,
@@ -1857,8 +1893,8 @@ pub(crate) fn certifies_scalar_input(
     let mut memo = DefDimensions::new();
     let mut typer = Typer::new(p, &typed_tables, &artifacts, &shapes, &mut memo);
     typer.require_scalar = true;
-    typer.infer(expr, &mut Scope::in_theory(theory));
-    typer.diags.is_empty()
+    let dim = typer.infer(expr, &mut Scope::in_theory(theory));
+    typer.diags.is_empty() && !dim.is_array()
 }
 
 fn arm_argument_dimensions(arm: &Arm, args: &[Arg], dims: Vec<Dim>) -> Option<Vec<Dim>> {
@@ -1882,6 +1918,7 @@ fn arm_argument_dimensions(arm: &Arm, args: &[Arg], dims: Vec<Dim>) -> Option<Ve
 }
 
 struct Typer<'p, 'm> {
+    subscript_lengths: BTreeMap<(Option<Span>, Span), usize>,
     require_scalar: bool,
     role_arms: Option<&'m RoleArms<'p>>,
     active_arms: BTreeSet<Span>,
@@ -1905,6 +1942,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         memo: &'m mut DefDimensions,
     ) -> Self {
         Self {
+            subscript_lengths: BTreeMap::new(),
             require_scalar: false,
             role_arms: None,
             active_arms: BTreeSet::new(),
@@ -1927,6 +1965,20 @@ impl<'p, 'm> Typer<'p, 'm> {
             message,
             "check the units and arithmetic so both sides carry the same physical dimension",
         ));
+    }
+
+    fn expression_error(&mut self, span: Span, message: String, help: &str) {
+        self.diags
+            .push(error(Code::DimensionMismatch, span, message, help));
+    }
+
+    fn column_error(&mut self, span: Span, table: &str, column: &str, columns: &[&str]) {
+        let help = if columns.is_empty() {
+            "declare columns on the table before indexing it".to_owned()
+        } else {
+            format!("available columns are `{}`", columns.join("`, `"))
+        };
+        self.expression_error(span, format!("`{table}` has no column `{column}`"), &help);
     }
 
     fn run(&mut self) {
@@ -2208,6 +2260,15 @@ impl<'p, 'm> Typer<'p, 'm> {
                         return dim;
                     }
                     return bind_value(&type_bind(&convention.ty));
+                }
+                if let Some(LoadedArtifact::Matrix(matrix, _)) = self.artifacts.get(name)
+                    && let Some(art) = p.artifacts.get(name)
+                    && let Some(dim) = matrix_element_dim(&art.ty)
+                {
+                    return Dim::array(
+                        matrix.entries.len(),
+                        Dim::array(matrix.entries.first().map_or(0, Vec::len), dim),
+                    );
                 }
                 path.builtin_ref()
                     .and_then(constant_dim)
@@ -2513,6 +2574,64 @@ impl<'p, 'm> Typer<'p, 'm> {
     }
 
     fn builtin(&mut self, name: &str, span: Span, args: &[Arg], scope: &mut Scope<'p>) -> Dim {
+        if matches!(name, "interp_linear" | "interp_monotone") {
+            return self.interpolation_dim(name, span, args, scope);
+        }
+        if matches!(name, "dot" | "len" | "matvec" | "transpose") {
+            let dims = self.infer_args(args, scope);
+            self.positional(
+                name,
+                span,
+                args,
+                if matches!(name, "len" | "transpose") {
+                    1
+                } else {
+                    2
+                },
+            );
+            return match (name, dims.as_slice()) {
+                ("len", [Dim::Array { element, .. }]) if !element.is_array() => {
+                    Dim::dimensionless()
+                }
+                (
+                    "dot",
+                    [
+                        Dim::Array { len: n, element: a },
+                        Dim::Array { len: m, element: b },
+                    ],
+                ) if n == m && !a.is_array() && !b.is_array() => a.mul_dim(b),
+                ("transpose", [Dim::Array { len: rows, element }])
+                    if let Dim::Array { len: cols, element } = element.as_ref() =>
+                {
+                    Dim::array(*cols, Dim::array(*rows, *element.clone()))
+                }
+                (
+                    "matvec",
+                    [
+                        Dim::Array { len, element: row },
+                        Dim::Array { len: n, element: b },
+                    ],
+                ) if let Dim::Array {
+                    len: cols,
+                    element: a,
+                } = row.as_ref()
+                    && cols == n
+                    && !b.is_array() =>
+                {
+                    Dim::array(*len, a.mul_dim(b))
+                }
+                _ => {
+                    let help = match name {
+                        "len" => "pass one vector",
+                        "transpose" => "pass one matrix with equal-length rows",
+                        "dot" => "pass two vectors of equal length",
+                        _ => "pass a matrix and a vector whose length equals the number of columns",
+                    };
+                    self.expression_error(span, format!("incompatible shape for `{name}`"), help);
+                    Dim::Any
+                }
+            };
+        }
         match name {
             "sinh" | "cosh" | "tanh" | "atan" | "asin" | "acos" => {
                 let dims = self.infer_args(args, scope);
@@ -2556,13 +2675,21 @@ impl<'p, 'm> Typer<'p, 'm> {
             "sqrt" => {
                 self.positional(name, span, args, 1);
                 let dims = self.infer_args(args, scope);
-                dims.first()
-                    .map_or(Dim::Any, |d| d.pow_const(Frac::new(1, 2)))
+                dims.first().map_or(Dim::Any, |d| {
+                    if d.is_array() {
+                        self.dim_error(span, "`sqrt` requires a scalar".into());
+                    }
+                    d.pow_const(Frac::new(1, 2))
+                })
             }
             "abs" => {
                 self.positional(name, span, args, 1);
                 let dims = self.infer_args(args, scope);
-                dims.into_iter().next().unwrap_or(Dim::Any)
+                let dim = dims.into_iter().next().unwrap_or(Dim::Any);
+                if dim.is_array() {
+                    self.dim_error(span, "`abs` requires a scalar".into());
+                }
+                dim
             }
             "min" | "max" => {
                 self.positional(name, span, args, 2);
@@ -2570,6 +2697,12 @@ impl<'p, 'm> Typer<'p, 'm> {
                 for arg in args {
                     let before = self.diags.len();
                     let dim = self.infer(&arg.value, scope);
+                    if dim.is_array() {
+                        self.dim_error(
+                            arg.value.span,
+                            format!("`{name}` requires scalar arguments"),
+                        );
+                    }
                     acc = Some(match acc {
                         None => dim,
                         Some(prev) => match prev.unify_additive(&dim) {
@@ -2599,10 +2732,91 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
     }
 
+    fn interpolation_dim(
+        &mut self,
+        name: &str,
+        span: Span,
+        args: &[Arg],
+        scope: &mut Scope<'p>,
+    ) -> Dim {
+        let Some(call) = crate::syntax::ast::InterpolationCall::parse(name, args) else {
+            let help = match name {
+                "interp_monotone" if args.len() == 5 => {
+                    "only `interp_linear` accepts an error bound. Remove the fifth argument or use `interp_linear`"
+                }
+                "interp_monotone" => "write `interp_monotone(table, \"x\", \"y\", coordinate)`",
+                _ => {
+                    "write `interp_linear(table, \"x\", \"y\", coordinate)` with an optional fifth error-bound argument"
+                }
+            };
+            self.expression_error(
+                span,
+                format!("`{name}` needs a table name, two quoted column names, and a coordinate"),
+                help,
+            );
+            return Dim::Any;
+        };
+        let table = call.table.dotted();
+        let shadowed = call.table.segments.first().is_some_and(|head| {
+            scope.local(&head.text).is_some()
+                || scope.theory.is_some_and(|theory| {
+                    theory.defs.contains_key(&head.text)
+                        || Self::theory_param(theory, &head.text).is_some()
+                })
+        });
+        if shadowed {
+            self.expression_error(
+                call.table.span,
+                format!("a local binding hides the table name `{table}`"),
+                "rename the local binding or qualify the table name",
+            );
+            return Dim::Any;
+        }
+        let Some((xd, yd)) = typed_tables::interpolation_dimensions(
+            self.p,
+            self.typed_tables,
+            &table,
+            call.x_column,
+            call.y_column,
+        ) else {
+            let columns: Vec<&str> = if let Some(typed) = self.typed_tables.get(&table) {
+                typed.columns.keys().map(String::as_str).collect()
+            } else if let Some(inline) = self.p.tables.get(&table) {
+                inline.columns.iter().map(|c| c.text.as_str()).collect()
+            } else {
+                self.expression_error(
+                    call.table.span,
+                    format!("`{table}` has no typed columns for interpolation"),
+                    "use an inline table or declare the units of a pinned Table's columns in header order",
+                );
+                return Dim::Any;
+            };
+            for column in [call.x_column, call.y_column] {
+                if !columns.contains(&column) {
+                    self.column_error(span, &table, column, &columns);
+                }
+            }
+            return Dim::Any;
+        };
+        self.expect_dim(call.x, &xd, scope, "the interpolation coordinate");
+        if let Some(bound) = call.bound {
+            self.expect_dim(bound, &yd, scope, "the interpolation error bound");
+        }
+        yd
+    }
+
     fn range_dim(&mut self, lo: &Expr, hi: &Expr, scope: &mut Scope<'p>, strict: bool) -> Dim {
         let span = lo.span.merge(hi.span);
         let lo_dim = self.infer(lo, scope);
         let hi_dim = self.infer(hi, scope);
+        if lo_dim.is_array() || hi_dim.is_array() {
+            self.expression_error(
+                span,
+                "range endpoints must be scalar".into(),
+                "supply one number or quantity at each endpoint",
+            );
+            return Dim::Any;
+        }
         // Only zero has the same value in every unit of a guarded scalar input.
         let may_inherit_unit = |endpoint| !strict || matches!(const_rat(endpoint), Some((0, _)));
         match lo_dim.unify_additive(&hi_dim) {
@@ -2633,20 +2847,48 @@ impl<'p, 'm> Typer<'p, 'm> {
                 let dim = self.infer(operand, scope);
                 match op {
                     UnOp::Neg => dim,
-                    UnOp::Not => Dim::dimensionless(),
+                    UnOp::Not => {
+                        if dim.is_array() {
+                            self.expression_error(
+                                operand.span,
+                                "logical negation requires a predicate".into(),
+                                "compare scalar elements to form a predicate",
+                            );
+                        }
+                        Dim::dimensionless()
+                    }
                 }
             }
             ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs, scope),
             ExprKind::Chain { first, links } => {
                 let mut prev = self.infer(first, scope);
+                if prev.is_array() {
+                    self.expression_error(
+                        first.span,
+                        "comparisons require scalar operands".into(),
+                        "select an element or compute a scalar such as a dot product",
+                    );
+                }
                 for (_, link) in links {
                     let before = self.diags.len();
                     let next = self.infer(link, scope);
-                    if self.diags.len() == before && !prev.compatible(&next) {
-                        self.dim_error(
-                            link.span,
-                            format!("comparison requires matching dimensions. The left side has dimension {} and the right side has dimension {}", dim_text(&prev), dim_text(&next)),
-                        );
+                    if self.diags.len() == before {
+                        if next.is_array() {
+                            self.expression_error(
+                                link.span,
+                                "comparisons require scalar operands".into(),
+                                "select an element or compute a scalar such as a dot product",
+                            );
+                        } else if !prev.is_array() && !prev.compatible(&next) {
+                            self.dim_error(
+                                link.span,
+                                format!(
+                                    "comparison requires matching dimensions. The left side has dimension {} and the right side has dimension {}",
+                                    dim_text(&prev),
+                                    dim_text(&next)
+                                ),
+                            );
+                        }
                     }
                     prev = next;
                 }
@@ -2662,12 +2904,78 @@ impl<'p, 'm> Typer<'p, 'm> {
                 over,
                 body,
             } => self.fold_dim(op, &var.text, over, body, scope),
+            ExprKind::Array(items) => self.array_dim(items, expr.span, scope),
+            ExprKind::Subscript { base, index } => {
+                if !is_numeric_cell(index) {
+                    self.expression_error(
+                        index.span,
+                        "an array index must be numeric".into(),
+                        "use a dimensionless integer index such as `0`",
+                    );
+                }
+                self.expect_dimensionless(index, scope, "an array index");
+                match self.infer(base, scope) {
+                    Dim::Array { len, element } => {
+                        self.subscript_lengths
+                            .insert((scope.theory.map(|t| t.span), expr.span), len);
+                        *element
+                    }
+                    _ => {
+                        self.expression_error(
+                            base.span,
+                            "numeric indexing requires a vector or matrix".into(),
+                            "index a vector or matrix, or use a quoted column name on a table row",
+                        );
+                        Dim::Any
+                    }
+                }
+            }
             ExprKind::Index { base, column } => self.index_dim(base, column, scope),
         };
         if self.require_scalar && matches!(dim, Dim::Any) && self.diags.is_empty() {
             self.dim_error(expr.span, "expected a known scalar dimension".into());
         }
         dim
+    }
+
+    fn array_dim(&mut self, items: &[Expr], span: Span, scope: &mut Scope<'p>) -> Dim {
+        let Some((first, rest)) = items.split_first() else {
+            self.expression_error(
+                span,
+                "a vector or matrix literal must be nonempty".into(),
+                "supply at least one element in each row",
+            );
+            return Dim::Any;
+        };
+        let mut element = self.infer(first, scope);
+        for item in rest {
+            let next = self.infer(item, scope);
+            if let Some(dim) = element.unify_additive(&next) {
+                element = dim;
+            } else {
+                self.expression_error(
+                    item.span,
+                    "array elements must have matching dimensions and shapes".into(),
+                    "use elements with the same physical dimension and matrix rows of the same length",
+                );
+            }
+        }
+        if matches!(&element, Dim::Array { element, .. } if element.is_array()) {
+            self.expression_error(
+                span,
+                "array literals may have at most two dimensions".into(),
+                "write a vector of scalars or a matrix of rows",
+            );
+            return Dim::Any;
+        }
+        if items.iter().any(|item| !is_numeric_cell(item)) {
+            self.expression_error(
+                span,
+                "array elements must be numeric expressions".into(),
+                "supply numeric values or expressions for the entries",
+            );
+        }
+        Dim::array(items.len(), element)
     }
 
     fn fold_dim(
@@ -2679,6 +2987,20 @@ impl<'p, 'm> Typer<'p, 'm> {
         scope: &mut Scope<'p>,
     ) -> Dim {
         let op = op.dotted();
+        if matches!(op.as_str(), "integral" | "sum" | "prod")
+            && matches!(over.kind, ExprKind::Array(_))
+        {
+            self.expression_error(
+                over.span,
+                format!("`{op}` cannot run over an array literal"),
+                if op == "integral" {
+                    "write `range(lo, hi)` or use `sum` with a table for a discrete fold"
+                } else {
+                    "write a table name for a discrete fold or use `integral` with `range(lo, hi)`"
+                },
+            );
+            return Dim::Any;
+        }
         if matches!(op.as_str(), "sum" | "prod")
             && let ExprKind::Name(path) = &over.kind
             && self.p.artifacts.contains_key(&path.dotted())
@@ -2689,13 +3011,23 @@ impl<'p, 'm> Typer<'p, 'm> {
                 return Dim::Any;
             };
             if args.is_empty() {
-                self.dim_error(
+                self.expression_error(
                     over.span,
                     format!("fold table `{name}` requires one declared unit per column"),
+                    "supply the column units in header order in the `Table[...]` declaration",
                 );
                 return Dim::Any;
             }
-            if !self.typed_tables.contains_key(&name) {
+            let Some(table) = self.typed_tables.get(&name) else {
+                return Dim::Any;
+            };
+            if table.nrows == 0 {
+                self.diags.push(error(
+                    Code::InvalidFoldTable,
+                    over.span,
+                    format!("fold table `{name}` requires nonempty rows"),
+                    Code::InvalidFoldTable.explanation(),
+                ));
                 return Dim::Any;
             }
             scope.push(var, Bind::Row(name));
@@ -2764,7 +3096,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         match op.as_str() {
             "integral" => body_dim.mul_dim(&var_dim),
             "certified_root" => {
-                if matches!(body_dim, Dim::Any) {
+                if matches!(body_dim, Dim::Any | Dim::Array { .. }) {
                     self.dim_error(
                         body.span,
                         "certified_root requires a scalar residual".into(),
@@ -2817,7 +3149,13 @@ impl<'p, 'm> Typer<'p, 'm> {
                 return Dim::Any;
             }
         }
-        self.infer(base, scope);
+        if self.infer(base, scope).is_array() {
+            self.expression_error(
+                column.span,
+                "vectors and matrices require a numeric subscript".into(),
+                "use a dimensionless integer index such as `0`",
+            );
+        }
         Dim::Any
     }
 
@@ -2889,16 +3227,44 @@ impl<'p, 'm> Typer<'p, 'm> {
         let before = self.diags.len();
         let l = self.infer(lhs, scope);
         let r = self.infer(rhs, scope);
+        if (l.is_array() || r.is_array())
+            && !match op {
+                BinOp::Add | BinOp::Sub => l.is_array() && r.is_array(),
+                BinOp::Mul => l.is_array() != r.is_array(),
+                BinOp::Div => !r.is_array(),
+                _ => false,
+            }
+        {
+            let help = match op {
+                BinOp::Add | BinOp::Sub => "use two arrays of the same shape and element dimension",
+                BinOp::Mul => "multiply by a scalar or use `dot` or `matvec` for a product",
+                BinOp::Div => "divide by a scalar",
+                _ => "select a scalar element before applying this operator",
+            };
+            self.expression_error(
+                rhs.span,
+                "operator is not defined for these vector or matrix operands".into(),
+                help,
+            );
+            return Dim::Any;
+        }
         match op {
             BinOp::Add | BinOp::Sub => match l.unify_additive(&r) {
                 Some(dim) => dim,
                 None => {
                     if self.diags.len() == before {
                         let verb = if op == BinOp::Add { "add" } else { "subtract" };
-                        self.dim_error(
-                            rhs.span,
-                            format!("cannot {verb} {} and {}", dim_text(&l), dim_text(&r)),
-                        );
+                        let message =
+                            format!("cannot {verb} {} and {}", dim_text(&l), dim_text(&r));
+                        if l.is_array() {
+                            self.expression_error(
+                                rhs.span,
+                                message,
+                                "use two arrays of the same shape and element dimension",
+                            );
+                        } else {
+                            self.dim_error(rhs.span, message);
+                        }
                     }
                     l
                 }
@@ -3609,22 +3975,16 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
         for claim in self.p.claims.values() {
             let mut scope = Scope::default();
-            let mut theories: Vec<&'p ResolvedTheory> = Vec::new();
             match &claim.goal {
                 Goal::Relation {
                     subject, condition, ..
                 } => {
                     self.infer(subject, &mut scope);
                     self.infer(condition, &mut scope);
-                    collect_expr_theories(subject, self.p, &mut theories);
-                    collect_expr_theories(condition, self.p, &mut theories);
                 }
-                Goal::Prop(prop) => {
-                    self.prop(prop, &mut scope);
-                    collect_prop_theories(prop, self.p, &mut theories);
-                }
+                Goal::Prop(prop) => self.prop(prop, &mut scope),
             }
-            let theory = (theories.len() == 1).then(|| theories[0]);
+            let theory = self.p.claim_theory(&claim.goal);
             self.judges(&claim.judges, theory, false);
         }
     }
@@ -3744,58 +4104,6 @@ fn shape_text(shape: &ObservableShape) -> String {
     match shape {
         ObservableShape::Scalar { role, .. } => format!("a scalar `{role}`"),
         ObservableShape::Vector { axes, .. } => format!("a vector on axes `{axes}`"),
-    }
-}
-
-fn collect_expr_theories<'p>(
-    expr: &Expr,
-    p: &'p ResolvedProgram,
-    out: &mut Vec<&'p ResolvedTheory>,
-) {
-    let mut push_theory = |name: &str| {
-        if let Some(t) = p.theories.get(name)
-            && !out.iter().any(|existing| existing.name == t.name)
-        {
-            out.push(t);
-        }
-    };
-    visit_names(expr, &mut |path| {
-        if let Some(first) = path.segments.first() {
-            push_theory(&first.text);
-        }
-    });
-}
-
-fn collect_prop_theories<'p>(
-    prop: &Prop,
-    p: &'p ResolvedProgram,
-    out: &mut Vec<&'p ResolvedTheory>,
-) {
-    match prop {
-        Prop::Forall { domain, body, .. } | Prop::Exists { domain, body, .. } => {
-            if let Domain::Interval { lo, hi, .. } = domain {
-                collect_expr_theories(lo, p, out);
-                collect_expr_theories(hi, p, out);
-            }
-            collect_prop_theories(body, p, out);
-        }
-        Prop::Limit { to, lhs, rhs, .. } => {
-            collect_expr_theories(to, p, out);
-            collect_expr_theories(lhs, p, out);
-            collect_expr_theories(rhs, p, out);
-        }
-        Prop::Invariant { target, images, .. } => {
-            if let Some(b) = p.bridges.get(&target.dotted())
-                && let Some(t) = p.theories.get(&b.theory)
-                && !out.iter().any(|existing| existing.name == t.name)
-            {
-                out.push(t);
-            }
-            for img in images {
-                collect_expr_theories(img, p, out);
-            }
-        }
-        Prop::Holds(expr) => collect_expr_theories(expr, p, out),
     }
 }
 

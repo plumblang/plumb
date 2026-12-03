@@ -8,11 +8,14 @@ use crate::evaluate::num::{
     q_canonical, q_from_decimal, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, quadrature,
     type_arg_scale, unit_scale,
 };
+use crate::evaluate::structured::{self, Failure, Grid};
 use crate::syntax::ast::{
-    Arg, BinOp, CmpOp, Domain, Expr, ExprKind, Goal, Judge, Param, Path, Prop, Type, UnOp, Verb,
+    Arg, BinOp, CmpOp, Domain, Expr, ExprKind, Goal, InterpolationCall, Judge, Param, Path, Prop,
+    Type, UnOp, Verb,
 };
 use crate::syntax::ir::{
-    ElaboratedProgram, ResolvedBridge, ResolvedClaim, ResolvedProgram, TypedTable,
+    ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedClaim, ResolvedProgram,
+    ResolvedTheory, TypedTable,
 };
 use crate::syntax::{parser::parse_expr, span::SourceFile};
 use num_traits::{One, Signed, ToPrimitive, Zero};
@@ -37,6 +40,7 @@ pub fn evaluate_claim(program: &ElaboratedProgram, claim: &ResolvedClaim) -> Fin
     let checker = Checker {
         program: &program.resolved,
         typed_tables: &program.typed_tables,
+        artifacts: &program.artifacts,
         claim,
         assumptions: &assumptions,
     };
@@ -129,16 +133,37 @@ fn enclosure(measures: &mut Measures, name: &str, value: &Interval) {
 struct Scope<'a> {
     locals: Symbols,
     rows: BTreeMap<String, BoundRow<'a>>,
-    theories: BTreeMap<String, Theory<'a>>,
-    theory: Option<Theory<'a>>,
+    theories: BTreeMap<String, &'a ResolvedTheory>,
+    theory: Option<&'a ResolvedTheory>,
     bridge: Option<&'a ResolvedBridge>,
+    parameters: Option<Theory<'a>>,
+}
+
+impl<'a> Scope<'a> {
+    fn global(&self) -> Self {
+        Self {
+            parameters: self.parameters.clone(),
+            ..Self::default()
+        }
+    }
+
+    fn owner(&self, program: &'a ResolvedProgram, path: &Path) -> Option<&'a ResolvedTheory> {
+        match path.segments.as_slice() {
+            [_] if !path.declaration => self.theory,
+            [prefix, _] => (!path.declaration)
+                .then(|| self.theories.get(&prefix.text).copied())
+                .flatten()
+                .or_else(|| program.theories.get(&prefix.text)),
+            _ => None,
+        }
+    }
 }
 
 type ScaledColumns<'a> = BTreeMap<&'a str, (&'a [Q], UnitScale)>;
 
 #[derive(Clone)]
 enum BoundRow<'a> {
-    Inline(BTreeMap<String, Q>),
+    Inline(Rc<BTreeMap<String, Scalar>>),
     Artifact {
         columns: Rc<ScaledColumns<'a>>,
         index: usize,
@@ -146,9 +171,9 @@ enum BoundRow<'a> {
 }
 
 impl BoundRow<'_> {
-    fn cell(&self, name: &str) -> Option<Scalar> {
+    fn cell(&self, name: &str, expand: &Expand<'_>) -> Option<Scalar> {
         match self {
-            Self::Inline(row) => Some(Scalar::Number(row.get(name)?.clone())),
+            Self::Inline(row) => expand.clone_scalar(row.get(name)?),
             Self::Artifact { columns, index } => {
                 let (values, scale) = columns.get(name)?;
                 Some(Scalar::quantity(values.get(*index)?.clone(), scale.clone()))
@@ -159,17 +184,19 @@ impl BoundRow<'_> {
 
 #[derive(Clone)]
 struct Theory<'a> {
-    name: &'a str,
+    decl: &'a ResolvedTheory,
     params: Rc<Symbols>,
 }
 
 struct Expand<'a> {
     typed_tables: Option<&'a BTreeMap<String, TypedTable>>,
+    artifacts: Option<&'a BTreeMap<String, LoadedArtifact>>,
+    artifact_folds: bool,
     share_lets: bool,
     candidate_only: bool,
     program: &'a ResolvedProgram,
-    active_theory: Option<Theory<'a>>,
     bindings: Symbols,
+    parameter_bindings: Option<Theory<'a>>,
     nodes: Cell<usize>,
     definitions: Cell<usize>,
 }
@@ -242,11 +269,23 @@ impl<'a> Expand<'a> {
                 self.expr(lhs, scope, depth)?,
                 self.expr(rhs, scope, depth)?,
             ),
+            ExprKind::Array(items) => Scalar::array(
+                items
+                    .iter()
+                    .map(|e| self.expr(e, scope, depth).unwrap_or(Scalar::Unsupported))
+                    .collect(),
+            ),
+            ExprKind::Subscript { base, index } => {
+                let base = self.expr(base, scope, depth)?;
+                let index = self.expr(index, scope, depth)?;
+                self.check_size(&base, 128)?;
+                Scalar::subscript(base, index)?
+            }
             ExprKind::Index { base, column } => {
                 let ExprKind::Name(path) = &base.kind else {
                     return None;
                 };
-                scope.rows.get(&path.dotted())?.cell(&column.value)?
+                scope.rows.get(&path.dotted())?.cell(&column.value, self)?
             }
             ExprKind::Deriv { var, body } => {
                 let coordinate = self.reference(var, Arguments::Reference, scope, depth)?;
@@ -274,6 +313,7 @@ impl<'a> Expand<'a> {
                     .unwrap_or(Scalar::Unsupported);
                 if self.share_lets
                     && !body.contains_derivative()
+                    && rhs.items().is_none()
                     && !matches!(rhs, Scalar::Number(_) | Scalar::Variable(_))
                 {
                     let symbol = format!("@let:{}:{}", var.span.start, self.nodes.get());
@@ -336,17 +376,26 @@ impl<'a> Expand<'a> {
                     let mut values = Vec::new();
                     let mut term = |row| {
                         inner.rows.insert(var.text.clone(), row);
-                        values.push(self.expr(body, &inner, depth)?);
+                        let value = self.expr(body, &inner, depth)?;
+                        let checks = match inner.rows.get(&var.text)? {
+                            BoundRow::Inline(row) => row
+                                .values()
+                                .filter(|cell| cell.exact().is_none() && !value.evaluates(cell))
+                                .collect(),
+                            BoundRow::Artifact { .. } => Vec::new(),
+                        };
+                        values.push(self.require_arguments(value, &checks)?);
                         Some(())
                     };
                     if let Some(table) = self
                         .typed_tables
+                        .filter(|_| self.artifact_folds)
                         .and_then(|tables| tables.get(&table.dotted()))
                     {
                         self.artifact_rows(table, term)?;
                     } else {
-                        for row in self.rows(table, depth)? {
-                            term(BoundRow::Inline(row))?;
+                        for row in self.rows(table, &scope.global(), depth)? {
+                            term(BoundRow::Inline(Rc::new(row)))?;
                         }
                     }
                     Scalar::balanced(bin_op, values).unwrap_or_else(|| Scalar::int(identity))
@@ -415,12 +464,10 @@ impl<'a> Expand<'a> {
         for (name, value) in &mut frame.locals {
             *value = fresh(name, value);
         }
-        if let Some(t) = &mut frame.theory {
-            let mut params = (*t.params).clone();
-            for (name, value) in &mut params {
+        if let Some(t) = &mut frame.parameters {
+            for (name, value) in Rc::make_mut(&mut t.params) {
                 *value = fresh(name, value);
             }
-            t.params = Rc::new(params);
         }
         let value = self.expr(body, &frame, depth)?;
         self.substitute(&value, &actuals)
@@ -472,9 +519,13 @@ impl<'a> Expand<'a> {
         Some(())
     }
 
-    fn rows(&self, path: &Path, depth: u32) -> Option<Vec<BTreeMap<String, Q>>> {
+    fn rows(
+        &self,
+        path: &Path,
+        scope: &Scope<'a>,
+        depth: u32,
+    ) -> Option<Vec<BTreeMap<String, Scalar>>> {
         let table = self.program.tables.get(&path.dotted())?;
-        let scope = Scope::default();
         table
             .rows
             .iter()
@@ -487,9 +538,7 @@ impl<'a> Expand<'a> {
                     .columns
                     .iter()
                     .zip(&row.cells)
-                    .map(|(col, cell)| {
-                        Some((col.text.clone(), self.expr(cell, &scope, depth)?.exact()?))
-                    })
+                    .map(|(col, cell)| Some((col.text.clone(), self.framed(cell, scope, depth)?)))
                     .collect()
             })
             .collect()
@@ -526,12 +575,35 @@ impl<'a> Expand<'a> {
         Some(bindings)
     }
 
-    fn theory(&self, name: &str, params: Symbols) -> Option<Theory<'a>> {
-        let theory = self.program.theories.get(name)?;
-        Some(Theory {
-            name: &theory.name,
-            params: Rc::new(params),
-        })
+    fn call_body(&self, body: &Expr, scope: &Scope<'a>, depth: u32) -> Option<Scalar> {
+        let value = self.framed(body, scope, depth)?;
+        let mut checks = Vec::new();
+        for arg in scope.locals.values() {
+            arg.collect_call_checks(&mut checks);
+        }
+        checks.retain(|arg| !value.evaluates(arg));
+        self.require_arguments(value, &checks)
+    }
+
+    fn require_arguments(&self, value: Scalar, checks: &[&Scalar]) -> Option<Scalar> {
+        if checks.is_empty() {
+            return Some(value);
+        }
+        // Keep the result shape visible to array operations while retaining strict arguments.
+        if let Scalar::Call(Function::Array, items) = value {
+            return Some(Scalar::array(
+                items
+                    .into_iter()
+                    .map(|item| self.require_arguments(item, checks))
+                    .collect::<Option<_>>()?,
+            ));
+        }
+        let mut terms = checks
+            .iter()
+            .map(|arg| self.clone_scalar(arg))
+            .collect::<Option<Vec<_>>>()?;
+        terms.push(value);
+        Some(Scalar::Call(Function::Require, terms))
     }
 
     fn subject(&self, expr: &Expr, scope: &Scope<'a>) -> Option<Theory<'a>> {
@@ -542,7 +614,16 @@ impl<'a> Expand<'a> {
         };
         let theory = self.program.theories.get(&name)?;
         let params = self.bind(&param_names(&theory.params), args, scope, 128)?;
-        self.theory(&name, params)
+        let mut bound = scope
+            .parameters
+            .as_ref()
+            .map(|t| (*t.params).clone())
+            .unwrap_or_default();
+        bound.extend(params);
+        Some(Theory {
+            decl: theory,
+            params: Rc::new(bound),
+        })
     }
 
     fn reference(
@@ -555,19 +636,14 @@ impl<'a> Expand<'a> {
         // A role read in a bridge arm is the sibling arm that produces it.
         let role = path.role_ref();
         let (theory, bridge, name) = match path.segments.as_slice() {
-            _ if role.is_some() => (caller.theory.clone(), caller.bridge, ""),
+            _ if role.is_some() => (caller.theory, caller.bridge, ""),
             [name] => (
-                (!path.declaration).then(|| caller.theory.clone()).flatten(),
+                caller.owner(self.program, path),
                 caller.bridge,
                 name.text.as_str(),
             ),
-            [prefix, name] => (
-                Some(
-                    (!path.declaration)
-                        .then(|| caller.theories.get(&prefix.text).cloned())
-                        .flatten()
-                        .or_else(|| self.theory(&prefix.text, Symbols::new()))?,
-                ),
+            [_, name] => (
+                Some(caller.owner(self.program, path)?),
                 None,
                 name.text.as_str(),
             ),
@@ -608,44 +684,41 @@ impl<'a> Expand<'a> {
             if locals.len() != names.len() {
                 return None;
             }
-            return self.framed(
+            return self.call_body(
                 &arm.body,
                 &Scope {
                     locals,
                     theory,
                     bridge: Some(bridge),
-                    ..Scope::default()
+                    ..caller.global()
                 },
                 depth,
             );
         }
         if let Some(theory) = theory {
-            let decl = self.program.theories.get(theory.name)?;
-            if let Some(param) = decl.params.iter().find(|param| param.name.text == name) {
+            if let Some(param) = theory.params.iter().find(|param| param.name.text == name) {
+                let frame = caller
+                    .parameters
+                    .as_ref()
+                    .filter(|f| self.program.supplies_parameter(f.decl, theory, name));
+                let owner = frame.map_or(theory, |f| f.decl);
                 if matches!(arguments, Arguments::Call(_)) && type_is(&param.ty, "Function") {
                     let args = self.call_args(args, caller, depth)?;
                     return Some(Scalar::Call(
-                        Function::Parameter(theory.name.into(), name.into()),
+                        Function::Parameter(owner.name.clone(), name.into()),
                         args,
                     ));
                 }
                 if matches!(arguments, Arguments::Reference)
-                    || (args.is_empty() && self.program.variant_parameter(decl, name))
+                    || (args.is_empty() && self.program.variant_parameter(theory, name))
                 {
-                    if let Some(active) = &self.active_theory {
-                        let model = self.program.theories.get(active.name)?;
-                        if !self.program.theory_chain_contains(model, decl) {
-                            return None;
-                        }
-                        return self.clone_scalar(active.params.get(name)?);
+                    if let Some(value) = frame.and_then(|f| f.params.get(name)) {
+                        return self.clone_scalar(value);
                     }
-                    return match theory.params.get(name).or_else(|| self.bindings.get(name)) {
-                        Some(value) => self.clone_scalar(value),
-                        None => Some(Scalar::Variable(format!("{}.{name}", theory.name))),
-                    };
+                    return Some(Scalar::Variable(format!("@param:{}.{name}", owner.name)));
                 }
             }
-            if let Some(def) = decl.defs.get(name) {
+            if let Some(def) = theory.defs.get(name) {
                 if self.candidate_only
                     && !self.program.candidate_files.contains(&def.body.span.file)
                 {
@@ -653,7 +726,7 @@ impl<'a> Expand<'a> {
                     return Some(if args.is_empty() {
                         Scalar::Variable(format!("@lib:{}.{name}", theory.name))
                     } else {
-                        Scalar::Call(Function::Parameter(theory.name.into(), name.into()), args)
+                        Scalar::Call(Function::Parameter(theory.name.clone(), name.into()), args)
                     });
                 }
                 Self::spend(&self.definitions)?;
@@ -661,12 +734,12 @@ impl<'a> Expand<'a> {
                 if locals.len() != def.params.len() {
                     return None;
                 }
-                return self.framed(
+                return self.call_body(
                     &def.body,
                     &Scope {
                         locals,
                         theory: Some(theory),
-                        ..Scope::default()
+                        ..caller.global()
                     },
                     depth,
                 );
@@ -694,11 +767,11 @@ impl<'a> Expand<'a> {
             if locals.len() != def.def.params.len() {
                 return None;
             }
-            return self.framed(
+            return self.call_body(
                 &def.def.body,
                 &Scope {
                     locals,
-                    ..Scope::default()
+                    ..caller.global()
                 },
                 depth,
             );
@@ -711,7 +784,77 @@ impl<'a> Expand<'a> {
                 return Some(Scalar::Variable(format!("@lib:{name}")));
             }
             Self::spend(&self.definitions)?;
-            return self.expr(&convention.value, &Scope::default(), depth);
+            return self.framed(&convention.value, &caller.global(), depth);
+        }
+        if matches!(arguments, Arguments::Reference)
+            && let Some(matrix) = self
+                .artifacts
+                .and_then(|artifacts| structured::matrix(self.program, artifacts, name))
+        {
+            return Some(match matrix {
+                Ok(structured::Matrix { rows, scale }) => Scalar::array(
+                    rows.into_iter()
+                        .map(|row| {
+                            Scalar::array(
+                                row.into_iter()
+                                    .map(|entry| Scalar::quantity(entry, scale.clone()))
+                                    .collect(),
+                            )
+                        })
+                        .collect(),
+                ),
+                Err(failure) => Scalar::invalid(failure),
+            });
+        }
+        if let Arguments::Call(_) = arguments
+            && let Some(call) = path
+                .builtin_ref()
+                .and_then(|n| InterpolationCall::parse(n, args))
+        {
+            let tables = BTreeMap::new();
+            let cell_scope = caller.global();
+            let grid = structured::grid(
+                self.program,
+                self.typed_tables.unwrap_or(&tables),
+                &call,
+                |error| matches!(error, Failure::Domain(_)),
+                |cell| {
+                    let unresolved =
+                        Failure::Unresolved("cannot certify an exact interpolation grid cell");
+                    let value = self.framed(cell, &cell_scope, depth).ok_or(unresolved)?;
+                    if let Some(exact) = value.exact() {
+                        return Ok(exact);
+                    }
+                    let failure = Cell::new(None);
+                    value.interval_recording(&|_| Ok(None), &failure);
+                    match failure.get() {
+                        Some(error @ Failure::Domain(_)) => Err(error),
+                        _ => Err(unresolved),
+                    }
+                },
+            );
+            let (grid, x_scale, y_scale) = match grid {
+                Ok((grid, _, _)) if self.typed_tables.is_none() && !grid.has_exact_ordinates() => {
+                    return None;
+                }
+                Ok((grid, x, y)) => (Ok(Rc::new(grid)), x, y),
+                Err(_) if self.typed_tables.is_none() => return None,
+                Err(failure) => (Err(failure), UnitScale::one(), UnitScale::one()),
+            };
+            let normalize = |value: Scalar, scale: UnitScale| {
+                Scalar::binary(BinOp::Div, value, Scalar::quantity(q_one(), scale))
+            };
+            let x = normalize(self.expr(call.x, caller, depth)?, x_scale);
+            let mut values = vec![x];
+            if let Some(e) = call.bound {
+                values.push(normalize(self.expr(e, caller, depth)?, y_scale.clone()));
+            }
+            let raw = Scalar::call(Function::Interp(grid), values);
+            return Some(Scalar::binary(
+                BinOp::Mul,
+                raw,
+                Scalar::quantity(q_one(), y_scale),
+            ));
         }
         match arguments {
             Arguments::Reference if path.declaration => None,
@@ -737,6 +880,10 @@ impl<'a> Expand<'a> {
             .map(|arg| self.expr(&arg.value, caller, depth))
             .collect()
     }
+}
+
+pub(super) fn parameter_symbol(symbol: &str) -> Option<(&str, &str)> {
+    symbol.strip_prefix("@param:")?.rsplit_once('.')
 }
 
 fn param_names(params: &[Param]) -> Vec<&str> {
@@ -773,7 +920,13 @@ pub(super) enum Scalar {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Function {
     Let(String),
+    Require,
     Root(String),
+    Array,
+    Index,
+    Len,
+    Interp(Result<Rc<Grid>, Failure>),
+    Invalid(Failure),
     Choice,
     Compare(CmpOp),
     And,
@@ -891,8 +1044,130 @@ impl Scalar {
         (len > 0).then(|| combine(op, &mut values.into_iter(), len))
     }
 
+    fn array(items: Vec<Self>) -> Self {
+        Self::Call(Function::Array, items)
+    }
+
+    fn items(&self) -> Option<&[Self]> {
+        match self {
+            Self::Call(Function::Array, items) => Some(items),
+            _ => None,
+        }
+    }
+
+    fn collect_call_checks<'a>(&'a self, checks: &mut Vec<&'a Self>) {
+        match self {
+            Self::Number(_) => {}
+            Self::Variable(name) if !name.starts_with("@let:") => {}
+            Self::Sum(a, b) | Self::Difference(a, b) | Self::Product(a, b) => {
+                a.collect_call_checks(checks);
+                b.collect_call_checks(checks);
+            }
+            Self::Call(Function::Array, items) => {
+                for item in items {
+                    item.collect_call_checks(checks);
+                }
+            }
+            _ => checks.push(self),
+        }
+    }
+
+    fn evaluates(&self, term: &Self) -> bool {
+        if self == term {
+            return true;
+        }
+        let evaluates = |expr: &Self| expr.evaluates(term);
+        match self {
+            Self::Sum(a, b)
+            | Self::Difference(a, b)
+            | Self::Product(a, b)
+            | Self::Quotient(a, b)
+            | Self::Power(a, b)
+            | Self::Integral { lo: a, hi: b, .. } => evaluates(a) || evaluates(b),
+            Self::Call(Function::Choice, args) => {
+                matches!(args.as_slice(), [g, a, b] if evaluates(g) || (evaluates(a) && evaluates(b)))
+            }
+            Self::Call(Function::Let(_), args) => args.last().is_some_and(evaluates),
+            Self::Call(Function::Root(_), args) => args.iter().take(2).any(evaluates),
+            Self::Call(_, args) => args.iter().any(evaluates),
+            _ => false,
+        }
+    }
+
+    fn invalid(failure: Failure) -> Self {
+        Self::Call(Function::Invalid(failure), Vec::new())
+    }
+
+    fn dot(a: &[Self], b: &[Self]) -> Option<Self> {
+        if a.len() != b.len() {
+            return None;
+        }
+        let terms = a
+            .iter()
+            .zip(b)
+            .map(|(a, b)| Self::binary(BinOp::Mul, a.clone(), b.clone()))
+            .collect();
+        Self::balanced(BinOp::Add, terms)
+    }
+
+    fn subscript(base: Self, index: Self) -> Option<Self> {
+        if matches!(base, Self::Call(Function::Invalid(_), _)) {
+            return Some(base);
+        }
+        let Self::Call(Function::Array, items) = base else {
+            return None;
+        };
+        if items.first()?.items().is_some() {
+            let rows: Vec<_> = items.iter().map(Self::items).collect::<Option<_>>()?;
+            return Some(Self::array(
+                structured::transpose(&rows)?
+                    .into_iter()
+                    .map(|col| Self::subscript(Self::array(col), index.clone()))
+                    .collect::<Option<_>>()?,
+            ));
+        }
+        Some(Self::Call(
+            Function::Index,
+            std::iter::once(index).chain(items).collect(),
+        ))
+    }
+
     fn binary(op: BinOp, lhs: Self, rhs: Self) -> Self {
+        match (op, lhs.items(), rhs.items()) {
+            (BinOp::Add | BinOp::Sub, Some(a), Some(b)) if a.len() == b.len() => {
+                return Self::array(
+                    a.iter()
+                        .zip(b)
+                        .map(|(a, b)| Self::binary(op, a.clone(), b.clone()))
+                        .collect(),
+                );
+            }
+            (BinOp::Mul | BinOp::Div, Some(a), None) => {
+                return Self::array(
+                    a.iter()
+                        .map(|a| Self::binary(op, a.clone(), rhs.clone()))
+                        .collect(),
+                );
+            }
+            (BinOp::Mul, None, Some(b)) => {
+                return Self::array(
+                    b.iter()
+                        .map(|b| Self::binary(op, lhs.clone(), b.clone()))
+                        .collect(),
+                );
+            }
+            _ => {}
+        }
         if let (Some(a), Some(b)) = (lhs.number(), rhs.number()) {
+            if op == BinOp::Pow
+                && !a.is_positive()
+                && let Err(error) = structured::power_domain(
+                    &Interval::point(a.clone()),
+                    &Interval::point(b.clone()),
+                )
+            {
+                return Self::invalid(error);
+            }
             let value = match op {
                 BinOp::Add => Some(a + b),
                 BinOp::Sub => Some(a - b),
@@ -952,6 +1227,32 @@ impl Scalar {
     }
 
     fn builtin(name: &str, args: Vec<Self>) -> Self {
+        match (name, args.as_slice()) {
+            ("len", [v]) if let Some(items) = v.items() => {
+                return Self::call(Function::Len, items.to_vec());
+            }
+            ("dot", [u, v]) if let (Some(u), Some(v)) = (u.items(), v.items()) => {
+                return Self::dot(u, v).unwrap_or(Self::Unsupported);
+            }
+            ("transpose", [m]) if let Some(rows) = m.items() => {
+                return rows
+                    .iter()
+                    .map(Self::items)
+                    .collect::<Option<Vec<_>>>()
+                    .and_then(|rows| structured::transpose(&rows))
+                    .map(|rows| Self::array(rows.into_iter().map(Self::array).collect()))
+                    .unwrap_or(Self::Unsupported);
+            }
+            ("matvec", [m, v]) if let (Some(rows), Some(v)) = (m.items(), v.items()) => {
+                return rows
+                    .iter()
+                    .map(|row| Self::dot(row.items()?, v))
+                    .collect::<Option<Vec<_>>>()
+                    .map(Self::array)
+                    .unwrap_or(Self::Unsupported);
+            }
+            _ => {}
+        }
         if let Some(op) = Elementary::named(name) {
             let Ok([x]) = <[Self; 1]>::try_from(args) else {
                 return Self::Unsupported;
@@ -993,6 +1294,19 @@ impl Scalar {
         if let (Function::Choice, [Self::Number(test), _, _]) = (&function, args.as_slice()) {
             let index = if test.is_zero() { 2 } else { 1 };
             return args.into_iter().nth(index).expect("choice arm");
+        }
+        if let (Function::Choice, [test, a, b]) = (&function, args.as_slice())
+            && let (Some(a), Some(b)) = (a.items(), b.items())
+            && a.len() == b.len()
+        {
+            return Self::array(
+                a.iter()
+                    .zip(b)
+                    .map(|(a, b)| {
+                        Self::call(Function::Choice, vec![test.clone(), a.clone(), b.clone()])
+                    })
+                    .collect(),
+            );
         }
         if let Some(values) = args.iter().map(Self::number).collect::<Option<Vec<_>>>()
             && let Some(value) = exact_call(&function, &values)
@@ -1064,6 +1378,23 @@ impl Scalar {
                     }
                 })
             }
+            Self::Call(Function::Require, args) => {
+                let (body, checks) = args.split_last()?;
+                checks.iter().try_for_each(|arg| {
+                    arg.exact_with(vars).map(|_| ()).or_else(|| {
+                        arg.interval_with(&|n| {
+                            let (q, pc) = vars(n)?;
+                            UnitScale {
+                                exact: q,
+                                pc_pow: pc,
+                            }
+                            .si_interval()
+                        })
+                        .map(|_| ())
+                    })
+                })?;
+                body.exact_with(vars)
+            }
             Self::Call(Function::Choice, args) => {
                 let [g, a, b] = args.as_slice() else {
                     return None;
@@ -1073,6 +1404,20 @@ impl Scalar {
                 } else {
                     a.exact_with(vars)
                 }
+            }
+            Self::Call(Function::Index, args) => {
+                let (index, items) = args.split_first()?;
+                let mut values = items
+                    .iter()
+                    .map(|item| item.exact_with(vars))
+                    .collect::<Option<Vec<_>>>()?;
+                let i = structured::index(&Interval::point(rational(index)?), values.len()).ok()?;
+                Some(values.swap_remove(i))
+            }
+            Self::Call(Function::Len, args) => {
+                args.iter()
+                    .try_for_each(|arg| arg.exact_with(vars).map(|_| ()))?;
+                Some((q_int(args.len() as i128), 0))
             }
             Self::Call(Function::Parsec, args) if args.is_empty() => Some((q_one(), 1)),
             Self::Call(f, args) => {
@@ -1108,15 +1453,80 @@ impl Scalar {
     }
 
     fn interval_with(&self, vars: &dyn Fn(&str) -> Option<Interval>) -> Option<Interval> {
+        self.interval_recording(&|name| Ok(vars(name)), &Cell::new(None))
+    }
+
+    fn interval_recording(
+        &self,
+        vars: &dyn Fn(&str) -> Result<Option<Interval>, Failure>,
+        failure: &Cell<Option<Failure>>,
+    ) -> Option<Interval> {
+        self.interval_tracking(vars, failure, &Cell::new(0))
+    }
+
+    fn interval_tracking(
+        &self,
+        vars: &dyn Fn(&str) -> Result<Option<Interval>, Failure>,
+        failure: &Cell<Option<Failure>>,
+        uncertainty: &Cell<u64>,
+    ) -> Option<Interval> {
+        let operands = |a: &Self, b: &Self| {
+            let a = a.interval_tracking(vars, failure, uncertainty);
+            let b = b.interval_tracking(vars, failure, uncertainty);
+            Some((a?, b?))
+        };
+        let record = |result: Result<Interval, Failure>| {
+            result
+                .map_err(|err| {
+                    if failure.get().is_none() || matches!(err, Failure::Domain(_)) {
+                        failure.set(Some(err));
+                    }
+                })
+                .ok()
+        };
+        let values = |items: &[Self]| {
+            let mut complete = true;
+            let values = items
+                .iter()
+                .filter_map(|item| {
+                    let value = item.interval_tracking(vars, failure, uncertainty);
+                    complete &= value.is_some();
+                    value
+                })
+                .collect::<Vec<_>>();
+            complete.then_some(values)
+        };
         let value = match self {
             Self::Number(q) => Some(Interval::point(q.clone())),
-            Self::Variable(name) => vars(name),
-            Self::Sum(a, b) => Some(a.interval_with(vars)?.add(&b.interval_with(vars)?)),
-            Self::Difference(a, b) => Some(a.interval_with(vars)?.sub(&b.interval_with(vars)?)),
-            Self::Product(a, b) => Some(a.interval_with(vars)?.mul(&b.interval_with(vars)?)),
-            Self::Quotient(a, b) => a.interval_with(vars)?.div(&b.interval_with(vars)?),
+            Self::Variable(name) => match vars(name) {
+                Ok(value) => value,
+                Err(error) => record(Err(error)),
+            },
+            Self::Sum(a, b) => {
+                let (a, b) = operands(a, b)?;
+                Some(a.add(&b))
+            }
+            Self::Difference(a, b) => {
+                let (a, b) = operands(a, b)?;
+                Some(a.sub(&b))
+            }
+            Self::Product(a, b) => {
+                let (a, b) = operands(a, b)?;
+                Some(a.mul(&b))
+            }
+            Self::Quotient(a, b) => {
+                let numerator = a.interval_tracking(vars, failure, uncertainty);
+                let denominator = b.interval_tracking(vars, failure, uncertainty)?;
+                if denominator.is_zero() {
+                    return record(Err(Failure::Domain("division by zero")));
+                }
+                numerator?.div(&denominator)
+            }
             Self::Power(a, b) => {
-                let (base, power) = (a.interval_with(vars)?, b.interval_with(vars)?);
+                let (base, power) = operands(a, b)?;
+                if let Err(error) = structured::power_domain(&base, &power) {
+                    return record(Err(error));
+                }
                 if power.is_point()
                     && let Some(d @ (1 | 2)) = power.lo.denom().to_i64()
                 {
@@ -1132,64 +1542,117 @@ impl Scalar {
                     return None;
                 };
                 let cached = std::cell::OnceCell::new();
-                body.interval_with(&|n| {
-                    if n == name {
-                        cached.get_or_init(|| value.interval_with(vars)).clone()
-                    } else {
-                        vars(n)
-                    }
-                })
+                body.interval_tracking(
+                    &|n| {
+                        if n == name {
+                            let (value, uncertain) = cached.get_or_init(|| {
+                                let before = uncertainty.get();
+                                let failure = Cell::new(None);
+                                let value = value.interval_tracking(vars, &failure, uncertainty);
+                                (
+                                    failure.get().map_or(Ok(value), Err),
+                                    uncertainty.get() != before,
+                                )
+                            });
+                            if *uncertain {
+                                uncertainty.set(uncertainty.get() + 1);
+                            }
+                            value.clone()
+                        } else {
+                            vars(n)
+                        }
+                    },
+                    failure,
+                    uncertainty,
+                )
             }
+            Self::Call(Function::Require, args) => values(args)?.pop(),
             Self::Call(Function::Choice, args) => {
                 let [g, a, b] = args.as_slice() else {
                     return None;
                 };
-                let t = g.interval_with(vars)?;
+                let before = uncertainty.get();
+                let t = g.interval_tracking(vars, failure, uncertainty)?;
                 if t.is_point() {
-                    return if t.is_zero() { b } else { a }.interval_with(vars);
+                    return if t.is_zero() { b } else { a }.interval_tracking(
+                        vars,
+                        failure,
+                        uncertainty,
+                    );
                 }
+                let narrow = uncertainty.get() == before;
                 let arm = |e: &Self, yes| {
-                    if let Self::Call(Function::Compare(op), xs) = g
+                    let failure = Cell::new(None);
+                    let value = if narrow
+                        && let Self::Call(Function::Compare(op), xs) = g
                         && let [Self::Variable(n), rhs] = xs.as_slice()
-                        && let Some(x) = vars(n)
+                        && let Ok(Some(x)) = vars(n)
                         && let Some(k) = rhs.exact()
                     {
                         let panel = x.restrict(*op, &k, yes);
-                        return e.interval_with(&|key| {
-                            if key == n {
-                                Some(panel.clone())
-                            } else {
-                                vars(key)
-                            }
-                        });
-                    }
-                    e.interval_with(vars)
+                        e.interval_tracking(
+                            &|key| {
+                                if key == n {
+                                    Ok(Some(panel.clone()))
+                                } else {
+                                    vars(key)
+                                }
+                            },
+                            &failure,
+                            uncertainty,
+                        )
+                    } else {
+                        e.interval_tracking(vars, &failure, uncertainty)
+                    };
+                    failure.get().map_or(Ok(value), Err)
                 };
-                Some(arm(a, true)?.hull(&arm(b, false)?))
+                match (arm(a, true), arm(b, false)) {
+                    (Ok(a), Ok(b)) => Some(a?.hull(&b?)),
+                    (Err(error @ Failure::Domain(_)), Err(Failure::Domain(_))) => {
+                        record(Err(error))
+                    }
+                    (Err(Failure::Domain(detail)), _) | (_, Err(Failure::Domain(detail))) => {
+                        record(Err(Failure::Unresolved(detail)))
+                    }
+                    (Err(error), _) | (_, Err(error)) => record(Err(error)),
+                }
             }
             Self::Call(Function::Root(variable), args) => {
                 let [lo, hi, body] = args.as_slice() else {
                     return None;
                 };
-                crate::evaluate::num::certified_root(
-                    &lo.interval_with(vars)?,
-                    &hi.interval_with(vars)?,
-                    |x| {
-                        body.interval_with(&|n| {
+                let (lo, hi) = operands(lo, hi)?;
+                let residual = |x: Interval, failure: &Cell<Option<Failure>>| {
+                    body.interval_tracking(
+                        &|n| {
                             if n == variable {
-                                Some(x.clone())
+                                Ok(Some(x.clone()))
                             } else {
                                 vars(n)
                             }
-                        })
-                    },
+                        },
+                        failure,
+                        uncertainty,
+                    )
+                };
+                if lo.hi < hi.lo {
+                    let whole = Cell::new(None);
+                    residual(Interval::new(lo.lo.clone(), hi.hi.clone()), &whole);
+                    if let Some(error @ Failure::Domain(_)) = whole.get() {
+                        return record(Err(error));
+                    }
+                }
+                crate::evaluate::num::certified_root(
+                    &lo,
+                    &hi,
+                    |x| residual(x, &Cell::new(None)),
                     |x| {
                         let x = Jet6::var(x);
                         let jet = body.jet_with(&|n| {
                             if n == variable {
                                 Some(x.clone())
                             } else {
-                                Some(Jet6::constant(vars(n)?))
+                                Some(Jet6::constant(vars(n).ok()??))
                             }
                         })?;
                         Some(jet.c[1].clone())
@@ -1197,12 +1660,83 @@ impl Scalar {
                 )
                 .ok()
             }
+            Self::Call(Function::Invalid(err), _) => record(Err(*err)),
+            Self::Call(Function::Index, args) => {
+                let (index, items) = args.split_first()?;
+                let values = values(items);
+                let index = index.interval_tracking(vars, failure, uncertainty)?;
+                let i = match structured::index(&index, items.len()) {
+                    Ok(i) => i,
+                    Err(err) => return record(Err(err)),
+                };
+                Some(values?.swap_remove(i))
+            }
+            Self::Call(Function::Interp(grid), args) => {
+                let (x, rest) = args.split_first()?;
+                let normalize = |e: &Self| {
+                    let range = e.interval_tracking(vars, failure, uncertainty)?;
+                    Some(e.exact().map_or(range, Interval::point))
+                };
+                let x = normalize(x);
+                let bound = match rest {
+                    [] => None,
+                    [e] => Some(normalize(e)),
+                    _ => return None,
+                };
+                let bound_check = structured::check_bound(bound.as_ref().and_then(Option::as_ref));
+                let query_check = match (grid, &x) {
+                    (Ok(grid), Some(x)) => grid.check_query(x),
+                    (Ok(_), None) => Ok(()),
+                    (Err(error), _) => Err(*error),
+                };
+                for check in [query_check, bound_check] {
+                    if let Err(error) = check {
+                        record(Err(error));
+                    }
+                }
+                let grid = grid.as_ref().ok()?;
+                let bound = match bound {
+                    Some(bound) => Some(bound?),
+                    None => None,
+                };
+                let enclosure = record(grid.enclose(&x?, bound.as_ref()))?;
+                if (grid.is_monotone() && !enclosure.is_point())
+                    || bound.is_some_and(|bound| bound.hi.is_positive())
+                {
+                    uncertainty.set(uncertainty.get() + 1);
+                }
+                Some(enclosure)
+            }
             Self::Call(f, args) => {
-                let values = args
-                    .iter()
-                    .map(|arg| arg.interval_with(vars))
-                    .collect::<Option<Vec<_>>>()?;
-                interval_call(f, &values)
+                let values = values(args)?;
+                match (f, values.as_slice()) {
+                    (Function::Sqrt, [x]) if x.hi.is_negative() => {
+                        return record(Err(Failure::Domain(
+                            "square root requires a nonnegative argument",
+                        )));
+                    }
+                    (Function::Ln | Function::Log10, [x]) if !x.hi.is_positive() => {
+                        return record(Err(Failure::Domain(
+                            "logarithm requires a positive argument",
+                        )));
+                    }
+                    (Function::Compare(op), [a, b])
+                        if a.compare(*op, b).is_none()
+                            && let [lhs, rhs] = args.as_slice()
+                            && lhs.is_guard_polynomial()
+                            && rhs.is_guard_polynomial()
+                            && let Some(q) = Ratio::difference(lhs, rhs)
+                                .and_then(Ratio::into_poly)
+                                .and_then(|poly| poly.scalar()) =>
+                    {
+                        Some(Interval::from_int(i128::from(exact_comparison(
+                            &q,
+                            *op,
+                            &q_zero(),
+                        ))))
+                    }
+                    _ => interval_call(f, &values),
+                }
             }
             Self::Integral {
                 variable,
@@ -1210,8 +1744,8 @@ impl Scalar {
                 hi,
                 body,
             } => {
-                let lo = lo.exact()?;
-                let hi = hi.exact()?;
+                operands(lo, hi)?;
+                let (lo, hi) = (lo.exact()?, hi.exact()?);
                 if let Some(value) = integrate_poly(body, variable, &lo, &hi) {
                     return Some(Interval::point(value));
                 }
@@ -1221,20 +1755,24 @@ impl Scalar {
                     8,
                     &QuadTolerance::standard(),
                     &|x| {
-                        body.interval_with(&|n| {
-                            if n == variable {
-                                Some(x.clone())
-                            } else {
-                                vars(n)
-                            }
-                        })
+                        body.interval_tracking(
+                            &|n| {
+                                if n == variable {
+                                    Ok(Some(x.clone()))
+                                } else {
+                                    vars(n)
+                                }
+                            },
+                            failure,
+                            uncertainty,
+                        )
                     },
                     &|jet| {
                         body.jet_with(&|n| {
                             if n == variable {
                                 Some(jet.clone())
                             } else {
-                                Some(Jet6::constant(vars(n)?))
+                                Some(Jet6::constant(vars(n).ok()??))
                             }
                         })
                     },
@@ -1284,6 +1822,13 @@ impl Scalar {
                         }
                     })
                 }
+                (Function::Require, _) => {
+                    let (body, checks) = args.split_last()?;
+                    checks
+                        .iter()
+                        .try_for_each(|arg| arg.jet_with(vars).map(|_| ()))?;
+                    body.jet_with(vars)
+                }
                 (Function::Choice, [g, a, b]) => {
                     let t = g.jet_with(vars)?.c[0].clone();
                     if !t.is_point() {
@@ -1318,6 +1863,23 @@ impl Scalar {
                     .div(&Jet6::constant(Interval::from_int(10).ln()?)),
                 (Function::Pi | Function::Parsec, []) => {
                     Some(Jet6::constant(interval_call(f, &[])?))
+                }
+                (Function::Index, [index, items @ ..]) => {
+                    let index = index.jet_with(vars)?;
+                    if index.c[1..].iter().any(|c| !c.is_zero()) {
+                        return None;
+                    }
+                    let i = structured::index(&index.c[0], items.len()).ok()?;
+                    let mut values = items
+                        .iter()
+                        .map(|item| item.jet_with(vars))
+                        .collect::<Option<Vec<_>>>()?;
+                    Some(values.swap_remove(i))
+                }
+                (Function::Len, _) => {
+                    args.iter()
+                        .try_for_each(|arg| arg.jet_with(vars).map(|_| ()))?;
+                    Some(Jet6::constant(Interval::from_int(args.len() as i128)))
                 }
                 _ => None,
             },
@@ -1371,10 +1933,37 @@ impl Scalar {
         self.visit(&mut |value| contains |= matches!(value, Self::Integral { .. }));
         contains
     }
+
+    fn is_guard_polynomial(&self) -> bool {
+        match self {
+            Self::Number(_) => true,
+            // A deferred binding can hide an interpolation enclosure.
+            Self::Variable(name) => !name.starts_with("@let:"),
+            Self::Sum(a, b) | Self::Difference(a, b) | Self::Product(a, b) => {
+                a.is_guard_polynomial() && b.is_guard_polynomial()
+            }
+            _ => false,
+        }
+    }
+
+    fn uncertain_interpolation(&self) -> bool {
+        matches!(self, Self::Call(Function::Interp(Ok(grid)), args)
+            if (grid.is_monotone()
+                || args.get(1).is_some_and(|bound| !bound.exact().is_some_and(|q| q.is_zero())))
+                && self.exact().is_none())
+    }
 }
 
 fn exact_call(f: &Function, args: &[&Q]) -> Option<Q> {
     match (f, args) {
+        (Function::Len, args) => Some(q_int(args.len() as i128)),
+        (Function::Interp(Ok(grid)), [x, rest @ ..]) => {
+            let bound = rest.first().map(|e| Interval::point((*e).clone()));
+            let enclosure = grid
+                .enclose(&Interval::point((*x).clone()), bound.as_ref())
+                .ok()?;
+            enclosure.is_point().then_some(enclosure.lo)
+        }
         (Function::Compare(op), [a, b]) => Some(q_int(i128::from(exact_comparison(a, *op, b)))),
         (Function::And, [a, b]) => Some((*a).min(*b).clone()),
         (Function::Or, [a, b]) => Some((*a).max(*b).clone()),
@@ -1397,6 +1986,7 @@ fn interval_call(f: &Function, args: &[Interval]) -> Option<Interval> {
         return Some(Interval::point(value));
     }
     match (f, args) {
+        (Function::Len, args) => Some(Interval::from_int(args.len() as i128)),
         (Function::Compare(op), [a, b]) => Some(match a.compare(*op, b) {
             Some(t) => Interval::from_int(i128::from(t)),
             None => Interval::new(q_zero(), q_one()),
@@ -1713,12 +2303,34 @@ impl Ratio {
                     exp.expression(),
                 ))
             }
+            // Independent ranges cannot be identified as one algebraic atom.
+            value if value.uncertain_interpolation() => return None,
+            Scalar::Call(Function::Interp(Ok(grid)), _) if grid.is_monotone() => {
+                Self::polynomial(Poly::constant(value.exact()?))
+            }
+            Scalar::Call(f @ Function::Interp(_), args)
+                if let [x, bound] = args.as_slice()
+                    && bound.exact().is_some_and(|q| q.is_zero()) =>
+            {
+                Self::of(&Scalar::call(f.clone(), vec![x.clone()]))?
+            }
             Scalar::Call(f, args) => {
                 let args = args
                     .iter()
                     .map(|arg| Some(Self::of(arg)?.expression()))
                     .collect::<Option<_>>()?;
                 Self::atom(Scalar::call(f.clone(), args))
+            }
+            Scalar::Integral { .. } => {
+                let mut uncertain = false;
+                value.visit_while(&mut |part| {
+                    uncertain |= part.uncertain_interpolation();
+                    !uncertain
+                });
+                if uncertain {
+                    return None;
+                }
+                Self::atom(value.clone())
             }
             Scalar::Unsupported => return None,
             value => Self::atom(value.clone()),
@@ -1963,6 +2575,42 @@ impl Comparison {
         })
     }
 
+    fn structured_issue(&self, vars: &dyn Fn(&str) -> Option<Interval>) -> Option<Failure> {
+        let terms = std::iter::once(&self.first).chain(self.links.iter().map(|(_, expr)| expr));
+        let mut structured = false;
+        for term in terms.clone() {
+            term.visit_while(&mut |v| {
+                structured |= matches!(
+                    v,
+                    Scalar::Integral { .. }
+                        | Scalar::Call(
+                            Function::Interp(_)
+                                | Function::Index
+                                | Function::Len
+                                | Function::Require
+                                | Function::Invalid(_),
+                            _
+                        )
+                );
+                !structured
+            });
+            if structured {
+                break;
+            }
+        }
+        if !structured {
+            return None;
+        }
+        let failure = Cell::new(None);
+        for term in terms {
+            term.interval_recording(&|name| Ok(vars(name)), &failure);
+            if matches!(failure.get(), Some(Failure::Domain(_))) {
+                break;
+            }
+        }
+        failure.get()
+    }
+
     fn pairs(&self) -> impl Iterator<Item = (&Scalar, CmpOp, &Scalar)> {
         let left = std::iter::once(&self.first).chain(self.links.iter().map(|(_, rhs)| rhs));
         left.zip(&self.links)
@@ -2112,6 +2760,24 @@ struct Problem {
 }
 
 impl Problem {
+    fn structured_issue(&self, witnesses: Option<&Symbols>) -> Option<Failure> {
+        if let Some(witnesses) = witnesses
+            && let WitnessPoints::Bound(points) = witness_points(&self.bounds, witnesses)
+        {
+            let vars = point_intervals(&points);
+            return self
+                .comparison
+                .structured_issue(&|name| vars.get(name).cloned());
+        }
+        let vars = self
+            .bounds
+            .iter()
+            .filter_map(|b| Some((b.symbol.as_str(), b.range.interval()?)))
+            .collect::<BTreeMap<_, _>>();
+        self.comparison
+            .structured_issue(&|name| vars.get(name).cloned())
+    }
+
     fn has_exists(&self) -> bool {
         self.bounds
             .iter()
@@ -2119,8 +2785,16 @@ impl Problem {
     }
 }
 
+fn structured_disposition(issue: Failure) -> Disposition {
+    match issue {
+        Failure::Domain(_) => blocked(RefusalReason::DomainViolation, issue.detail()),
+        Failure::Unresolved(_) => unresolved(UnresolvedReason::BoundTooLoose, issue.detail()),
+    }
+}
+
 struct Checker<'a> {
     typed_tables: &'a BTreeMap<String, TypedTable>,
+    artifacts: &'a BTreeMap<String, LoadedArtifact>,
     program: &'a ResolvedProgram,
     claim: &'a ResolvedClaim,
     assumptions: &'a AssumptionLedger,
@@ -2169,6 +2843,14 @@ impl<'a> Checker<'a> {
                 if method != "exact_witness" && problems.iter().any(Problem::has_exists) {
                     return None;
                 }
+                let point_witness = (method == "exact_witness" || verb == Some(Verb::Conflicts))
+                    .then_some(&witnesses);
+                if let Some(issue) = problems
+                    .iter()
+                    .find_map(|p| p.structured_issue(point_witness))
+                {
+                    return Some(structured_disposition(issue));
+                }
                 match method {
                     "exact_rational" | "exact_enumeration" | "exact_quadrature" => {
                         rational_claim(method, &problems, measures)
@@ -2215,19 +2897,29 @@ impl<'a> Checker<'a> {
             let Judge::Accept(expr) = &judge.node else {
                 continue;
             };
-            let checked =
-                Comparison::from_expr(expand, &Scope::default(), expr).and_then(|comparison| {
-                    let points = Symbols::new();
-                    if let Some((_, holds, detail)) = comparison.exact(&points) {
-                        return Some((holds, EXACT, detail));
-                    }
-                    let (certificate, detail) = check_points(&comparison, &points)?;
-                    match certificate {
-                        Certificate::Holds => Some((true, ENCLOSURE, detail)),
-                        Certificate::Fails => Some((false, ENCLOSURE, detail)),
-                        Certificate::Unknown => None,
-                    }
-                });
+            let scope = Scope {
+                parameters: expand.parameter_bindings.clone(),
+                ..Scope::default()
+            };
+            let comparison = Comparison::from_expr(expand, &scope, expr);
+            if let Some(issue) = comparison
+                .as_ref()
+                .and_then(|c| c.structured_issue(&|_| None))
+            {
+                return Some(structured_disposition(issue));
+            }
+            let checked = comparison.and_then(|comparison| {
+                let points = Symbols::new();
+                if let Some((_, holds, detail)) = comparison.exact(&points) {
+                    return Some((holds, EXACT, detail));
+                }
+                let (certificate, detail) = check_points(&comparison, &points)?;
+                match certificate {
+                    Certificate::Holds => Some((true, ENCLOSURE, detail)),
+                    Certificate::Fails => Some((false, ENCLOSURE, detail)),
+                    Certificate::Unknown => None,
+                }
+            });
             match checked {
                 Some((false, kind, detail)) => {
                     failure
@@ -2249,23 +2941,23 @@ impl<'a> Checker<'a> {
 
     fn bindings(&self) -> Option<(Expand<'a>, Symbols)> {
         let mut expand = Expand {
-            typed_tables: self
-                .claim
-                .supports_artifact_folds()
-                .then_some(self.typed_tables),
+            typed_tables: Some(self.typed_tables),
+            artifacts: Some(self.artifacts),
+            artifact_folds: self.claim.supports_artifact_folds(),
             share_lets: matches!(
                 self.claim.method.name.text.as_str(),
                 "exact_rational" | "exact_witness" | "interval_enclosure" | "certified_quadrature"
             ),
             candidate_only: false,
             program: self.program,
-            active_theory: None,
             bindings: Symbols::new(),
+            parameter_bindings: None,
             nodes: Cell::new(MAX_LOWERING_NODES),
             definitions: Cell::new(MAX_DEF_EXPANSIONS),
         };
         let scope = Scope::default();
         let mut witnesses = Symbols::new();
+        let mut at = Symbols::new();
         for judge in &self.claim.judges {
             if let Judge::At(bindings) | Judge::Witness(bindings) = &judge.node {
                 for binding in bindings {
@@ -2276,15 +2968,27 @@ impl<'a> Checker<'a> {
                         .insert(binding.name.text.clone(), value.clone());
                     if matches!(judge.node, Judge::Witness(_)) {
                         witnesses.insert(binding.name.text.clone(), value);
+                    } else {
+                        at.insert(binding.name.text.clone(), value);
                     }
                 }
             }
+        }
+        if let Some(decl) = self.program.claim_theory(&self.claim.goal) {
+            at.retain(|name, _| decl.params.iter().any(|p| p.name.text == *name));
+            expand.parameter_bindings = Some(Theory {
+                decl,
+                params: Rc::new(at),
+            });
         }
         Some((expand, witnesses))
     }
 
     fn goal(&self, expand: &Expand<'a>) -> Option<(Option<Verb>, &'a Prop, Scope<'a>)> {
-        let scope = Scope::default();
+        let scope = Scope {
+            parameters: expand.parameter_bindings.clone(),
+            ..Scope::default()
+        };
         match &self.claim.goal {
             Goal::Prop(prop) => Some((None, prop, scope)),
             Goal::Relation {
@@ -2303,7 +3007,7 @@ impl<'a> Checker<'a> {
                 let mut theories = BTreeMap::new();
                 for param in &condition.params {
                     if type_is(&param.ty, "Theory") {
-                        theories.insert(param.name.text.clone(), subject.clone());
+                        theories.insert(param.name.text.clone(), subject.decl);
                     } else {
                         names.push(param.name.text.as_str());
                     }
@@ -2318,6 +3022,7 @@ impl<'a> Checker<'a> {
                     Scope {
                         locals,
                         theories,
+                        parameters: Some(subject),
                         ..scope
                     },
                 ))
@@ -2360,8 +3065,10 @@ fn collect_problems<'a>(
                     return None;
                 }
                 let first = result.len();
-                for row in expand.rows(table, 128)? {
-                    scope.rows.insert(var.text.clone(), BoundRow::Inline(row));
+                for row in expand.rows(table, &scope.global(), 128)? {
+                    scope
+                        .rows
+                        .insert(var.text.clone(), BoundRow::Inline(Rc::new(row)));
                     collect_problems(expand, body, scope.clone(), bounds.clone(), result, depth)?;
                 }
                 if result[first..].iter().any(Problem::has_exists) {

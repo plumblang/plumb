@@ -1,5 +1,6 @@
 use super::*;
 use crate::domain::data::rational::q_from_str;
+use crate::syntax::ast::{NameUse, expression_names};
 use crate::syntax::ir::TypedTable;
 
 const MAX_CELLS: usize = 65_536;
@@ -49,9 +50,9 @@ pub(super) fn materialize(
                     } => value,
                     _ => continue,
                 };
-                crate::syntax::ast::free_names(value, &mut Vec::new(), &mut |path, column| {
+                expression_names(value, &mut Vec::new(), false, &mut |path, usage| {
                     let name = path.dotted();
-                    if column.is_some()
+                    if matches!(usage, NameUse::TableColumn(_))
                         && tables.contains_key(&name)
                         && let Some(LoadedArtifact::Table(table, _)) = artifacts.get(&name)
                         && axis_digest != table.axis_manifest_sha256.as_deref()
@@ -102,10 +103,8 @@ fn materialize_one(
             "{detail}. Align the table rows with the manifest IDs in order"
         ));
     }
-    if nrows == 0 || nrows.saturating_mul(table.columns.len()) > MAX_CELLS {
-        return Err(format!(
-            "requires nonempty rows and at most {MAX_CELLS} numeric cells"
-        ));
+    if nrows.saturating_mul(table.columns.len()) > MAX_CELLS {
+        return Err(format!("allows at most {MAX_CELLS} numeric cells"));
     }
     if table.columns.len() != units.len() {
         return Err("declare exactly one unit per column in pinned header order".into());
@@ -164,4 +163,20 @@ fn materialize_one(
         }
     }
     Ok(TypedTable { columns, nrows })
+}
+
+pub(super) fn interpolation_dimensions(
+    program: &ResolvedProgram,
+    tables: &BTreeMap<String, TypedTable>,
+    name: &str,
+    x: &str,
+    y: &str,
+) -> Option<(Dim, Dim)> {
+    if let Some(table) = tables.get(name) {
+        let column = |key| table.columns.get(key).map(|(unit, _)| type_arg_dim(unit));
+        return Some((column(x)?, column(y)?));
+    }
+    let table = program.tables.get(name)?;
+    let has_column = |name| table.columns.iter().any(|column| column.text == name);
+    (has_column(x) && has_column(y)).then(|| (Dim::dimensionless(), Dim::dimensionless()))
 }

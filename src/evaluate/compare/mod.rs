@@ -681,8 +681,22 @@ enum Halt {
 type Run<T> = Result<T, Halt>;
 
 impl From<String> for Halt {
-    fn from(s: String) -> Self {
-        Halt::Failed(s)
+    fn from(detail: String) -> Self {
+        Self::Failed(detail)
+    }
+}
+
+impl From<EvalError> for Halt {
+    fn from(error: EvalError) -> Self {
+        match error {
+            EvalError::Domain(detail) => {
+                Self::Blocked(RefusalReason::DomainViolation, None, detail)
+            }
+            EvalError::Unresolved(detail) => Self::Unresolved(detail),
+            EvalError::Failed(detail)
+            | EvalError::Unbound(detail)
+            | EvalError::PartialDomain(detail) => Self::Failed(detail),
+        }
     }
 }
 

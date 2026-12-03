@@ -1068,6 +1068,9 @@ impl<'a> Emitter<'a> {
             }
             ExprKind::Name(path) => self.name(path, env, depth),
             ExprKind::Call { callee, args } => self.reference(callee, Some(args), env, depth),
+            ExprKind::Array(_) | ExprKind::Subscript { .. } => {
+                Err("Lean lowering does not support vector or matrix expressions".into())
+            }
             ExprKind::Index { base, column } => {
                 let ExprKind::Name(path) = &base.kind else {
                     return Err("expected a Lean table row".into());
@@ -1381,6 +1384,9 @@ impl<'a> Emitter<'a> {
             "min" | "max" => 2,
             "abs" | "sqrt" | "exp" | "ln" | "log10" | "sin" | "cos" | "tan" | "sinh" | "cosh"
             | "tanh" | "asin" | "acos" | "atan" => 1,
+            "dot" | "len" | "matvec" | "transpose" | "interp_linear" | "interp_monotone" => {
+                return Err(format!("Lean lowering does not support `{name}`"));
+            }
             _ => return Err(format!("unsupported or unbound Lean reference {name}")),
         };
         if args.len() != arity || args.iter().any(|a| a.name.is_some()) {

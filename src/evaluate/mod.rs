@@ -6,6 +6,7 @@ pub mod ledger;
 pub mod linalg;
 pub mod num;
 pub(crate) mod roles;
+mod structured;
 
 pub use compare::consistency;
 

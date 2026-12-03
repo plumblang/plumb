@@ -248,6 +248,15 @@ fn guarded_normal_form(e: &Scalar, bounds: &[BoundVariable], budget: &mut usize)
             }
             Some(Scalar::binary(BinOp::Pow, a, k))
         }
+        Scalar::Call(Function::Index, args)
+            if let [index, items @ ..] = args.as_slice()
+                && let Some(index) = index.exact()
+                && let Ok(i) = structured::index(&Interval::point(index), items.len()) =>
+        {
+            norm(&items[i], budget)
+        }
+        Scalar::Call(Function::Len, args) => Some(Scalar::int(args.len() as i128)),
+        Scalar::Call(Function::Require, args) => norm(args.last()?, budget),
         Scalar::Call(f, args) => {
             if let [Scalar::Call(inner, args)] = args.as_slice()
                 && matches!(
@@ -644,12 +653,19 @@ pub(super) fn defined_on(value: &Scalar, bounds: &[BoundVariable]) -> bool {
             matches!(args.as_slice(), [a, b] if defined_on(a, bounds) && defined_on(b, bounds) && strict_sign(b))
         }
         Scalar::Call(Function::Pi | Function::Parsec, args) => args.is_empty(),
+        Scalar::Call(Function::Require, args) => args.iter().all(|arg| defined_on(arg, bounds)),
         Scalar::Call(Function::Choice, args) if matches!(args.as_slice(), [g,a,b] if defined_on(g, bounds) && defined_on(a, bounds) && defined_on(b, bounds)) => {
             true
         }
-        Scalar::Call(Function::Choice | Function::Elementary(_), _) | Scalar::Integral { .. } => {
-            interval_on(value, bounds).is_some()
-        }
+        Scalar::Call(
+            Function::Choice
+            | Function::Elementary(_)
+            | Function::Index
+            | Function::Interp(_)
+            | Function::Len,
+            _,
+        )
+        | Scalar::Integral { .. } => interval_on(value, bounds).is_some(),
         _ => false,
     }
 }
@@ -1160,7 +1176,7 @@ pub(super) fn scaling_outputs(
             .collect()
     };
     if let Some(bridge) = expand.program.bridges.get(&target) {
-        let theory = expand.theory(&bridge.theory, parameters.clone())?;
+        let theory = expand.program.theories.get(&bridge.theory)?;
         return bridge
             .arms
             .iter()
@@ -1168,7 +1184,11 @@ pub(super) fn scaling_outputs(
                 let locals = binders(arm.binders.iter().map(|b| b.text.as_str()).collect());
                 let scope = Scope {
                     locals,
-                    theory: Some(theory.clone()),
+                    theory: Some(theory),
+                    parameters: Some(Theory {
+                        decl: theory,
+                        params: Rc::new(parameters.clone()),
+                    }),
                     bridge: Some(bridge),
                     ..Scope::default()
                 };
@@ -1177,14 +1197,17 @@ pub(super) fn scaling_outputs(
             .collect();
     }
     if let Some(theory) = expand.program.theories.get(&target) {
-        let instance = expand.theory(&target, parameters.clone())?;
         return theory
             .defs
             .iter()
             .map(|(name, def)| {
                 let scope = Scope {
                     locals: binders(param_names(&def.params)),
-                    theory: Some(instance.clone()),
+                    theory: Some(theory),
+                    parameters: Some(Theory {
+                        decl: theory,
+                        params: Rc::new(parameters.clone()),
+                    }),
                     ..Scope::default()
                 };
                 Some((name.clone(), expand.scalar(&def.body, &scope)?))

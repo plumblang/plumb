@@ -80,8 +80,29 @@ impl Path {
 pub(crate) const BUILTIN_PREFIX: &str = "@builtin:";
 
 pub(crate) const MATH_BUILTINS: &[&str] = &[
-    "abs", "sin", "cos", "tan", "sinh", "cosh", "tanh", "atan", "asin", "acos", "sqrt", "exp",
-    "ln", "log10", "min", "max", "mod",
+    "abs",
+    "sin",
+    "cos",
+    "tan",
+    "sinh",
+    "cosh",
+    "tanh",
+    "atan",
+    "asin",
+    "acos",
+    "sqrt",
+    "exp",
+    "ln",
+    "log10",
+    "min",
+    "max",
+    "mod",
+    "dot",
+    "len",
+    "matvec",
+    "transpose",
+    "interp_linear",
+    "interp_monotone",
 ];
 
 impl Path {
@@ -645,6 +666,11 @@ pub enum ExprKind {
         over: Box<Expr>,
         body: Box<Expr>,
     },
+    Array(Vec<Expr>),
+    Subscript {
+        base: Box<Expr>,
+        index: Box<Expr>,
+    },
     Index {
         base: Box<Expr>,
         column: StrLit,
@@ -772,31 +798,76 @@ pub struct UnitExpr {
     pub span: Span,
 }
 
+pub(crate) fn prop_exprs<'e>(
+    prop: &'e Prop,
+    locals: &mut Vec<&'e str>,
+    f: &mut impl FnMut(&'e Expr, &[&'e str]),
+) {
+    match prop {
+        Prop::Forall { var, domain, body } | Prop::Exists { var, domain, body } => {
+            if let Domain::Interval { lo, hi, .. } = domain {
+                f(lo, locals);
+                f(hi, locals);
+            }
+            locals.push(&var.text);
+            prop_exprs(body, locals, f);
+            locals.pop();
+        }
+        Prop::Limit { var, to, lhs, rhs } => {
+            f(to, locals);
+            locals.push(&var.text);
+            f(lhs, locals);
+            f(rhs, locals);
+            locals.pop();
+        }
+        Prop::Invariant { vars, images, .. } => {
+            let depth = locals.len();
+            locals.extend(vars.iter().map(|v| v.text.as_str()));
+            for image in images {
+                f(image, locals);
+            }
+            locals.truncate(depth);
+        }
+        Prop::Holds(e) => f(e, locals),
+    }
+}
+
 pub(crate) fn visit_names<'e>(expr: &'e Expr, f: &mut impl FnMut(&'e Path)) {
     free_names(expr, &mut Vec::new(), &mut |path, _| f(path));
 }
 
-/// Calls `f` with every name in `e` not bound by `locals`, plus the column when it is indexed.
+/// Calls `f` with every name in `e` not bound by `locals`, plus any selected table column.
 pub(crate) fn free_names<'e>(
     e: &'e Expr,
     locals: &mut Vec<&'e str>,
     f: &mut impl FnMut(&'e Path, Option<&'e str>),
 ) {
-    expression_names(e, locals, false, &mut |path, column, _| f(path, column));
+    expression_names(e, locals, false, &mut |path, usage| f(path, usage.column()));
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NameUse {
+pub(crate) enum NameUse<'e> {
+    FoldSource,
     Value,
     Call,
-    FoldSource,
+    TableColumn(&'e str),
+    InterpolationColumn(&'e str),
+}
+
+impl<'e> NameUse<'e> {
+    pub(crate) fn column(&self) -> Option<&'e str> {
+        match self {
+            Self::TableColumn(column) | Self::InterpolationColumn(column) => Some(column),
+            Self::Value | Self::Call | Self::FoldSource => None,
+        }
+    }
 }
 
 pub(crate) fn expression_names<'e>(
     e: &'e Expr,
     locals: &mut Vec<&'e str>,
     include_bound_calls: bool,
-    f: &mut impl FnMut(&'e Path, Option<&'e str>, NameUse),
+    f: &mut impl FnMut(&'e Path, NameUse<'e>),
 ) {
     let bound = |path: &Path, locals: &[&str]| {
         !path.declaration
@@ -808,12 +879,26 @@ pub(crate) fn expression_names<'e>(
     match &e.kind {
         ExprKind::Name(path) => {
             if !bound(path, locals) {
-                f(path, None, NameUse::Value);
+                f(path, NameUse::Value);
             }
         }
         ExprKind::Call { callee, args } => {
             if include_bound_calls || !bound(callee, locals) {
-                f(callee, None, NameUse::Call);
+                f(callee, NameUse::Call);
+            }
+            if let Some(name) = callee.builtin_ref()
+                && let Some(call) = InterpolationCall::parse(name, args)
+            {
+                if !bound(call.table, locals) {
+                    for column in [call.x_column, call.y_column] {
+                        f(call.table, NameUse::InterpolationColumn(column));
+                    }
+                }
+                expression_names(call.x, locals, include_bound_calls, f);
+                if let Some(error) = call.bound {
+                    expression_names(error, locals, include_bound_calls, f);
+                }
+                return;
             }
             for arg in args {
                 expression_names(&arg.value, locals, include_bound_calls, f);
@@ -836,7 +921,7 @@ pub(crate) fn expression_names<'e>(
             // The coordinate itself is a dependency even for a constant body.
             expression_names(body, locals, include_bound_calls, f);
             if !bound(var, locals) {
-                f(var, None, NameUse::Value);
+                f(var, NameUse::Value);
             }
         }
         ExprKind::If { guard, yes, no } => {
@@ -855,7 +940,7 @@ pub(crate) fn expression_names<'e>(
         } => {
             // Fold sources are resolved as tables independently of local bindings.
             if let ExprKind::Name(path) = &over.kind {
-                f(path, None, NameUse::FoldSource);
+                f(path, NameUse::FoldSource);
             } else {
                 expression_names(over, locals, include_bound_calls, f);
             }
@@ -863,9 +948,18 @@ pub(crate) fn expression_names<'e>(
             expression_names(body, locals, include_bound_calls, f);
             locals.pop();
         }
+        ExprKind::Array(items) => {
+            for item in items {
+                expression_names(item, locals, include_bound_calls, f);
+            }
+        }
+        ExprKind::Subscript { base, index } => {
+            expression_names(base, locals, include_bound_calls, f);
+            expression_names(index, locals, include_bound_calls, f);
+        }
         ExprKind::Index { base, column } => match &base.kind {
             ExprKind::Name(path) if !bound(path, locals) => {
-                f(path, Some(&column.value), NameUse::Value)
+                f(path, NameUse::TableColumn(&column.value))
             }
             _ => expression_names(base, locals, include_bound_calls, f),
         },
@@ -980,21 +1074,22 @@ impl Expr {
     }
 
     pub(crate) fn contains_derivative(&self) -> bool {
-        self.any_node(&|kind| matches!(kind, ExprKind::Deriv { .. }))
+        self.any_subexpression(&|expr| matches!(expr.kind, ExprKind::Deriv { .. }))
     }
 
     pub(crate) fn indexes(&self, name: &str) -> bool {
-        self.any_node(&|kind| {
-            matches!(kind, ExprKind::Index { base, .. }
+        self.any_subexpression(&|expr| {
+            matches!(&expr.kind, ExprKind::Index { base, .. }
                 if matches!(&base.kind, ExprKind::Name(path)
                     if matches!(path.segments.as_slice(), [id] if id.text == name)))
         })
     }
 
-    fn any_node(&self, predicate: &impl Fn(&ExprKind) -> bool) -> bool {
-        if predicate(&self.kind) {
+    pub(crate) fn any_subexpression(&self, test: &impl Fn(&Expr) -> bool) -> bool {
+        if test(self) {
             return true;
         }
+        let any = |expr: &Expr| expr.any_subexpression(test);
         match &self.kind {
             ExprKind::Let {
                 value: lhs,
@@ -1006,19 +1101,20 @@ impl Expr {
                 body: rhs,
                 ..
             }
-            | ExprKind::Binary { lhs, rhs, .. } => {
-                lhs.any_node(predicate) || rhs.any_node(predicate)
-            }
-            ExprKind::If { guard, yes, no } => {
-                [guard, yes, no].iter().any(|e| e.any_node(predicate))
-            }
+            | ExprKind::Binary { lhs, rhs, .. }
+            | ExprKind::Subscript {
+                base: lhs,
+                index: rhs,
+            } => any(lhs) || any(rhs),
+            ExprKind::If { guard, yes, no } => any(guard) || any(yes) || any(no),
             ExprKind::Chain { first, links } => {
-                first.any_node(predicate) || links.iter().any(|(_, e)| e.any_node(predicate))
+                any(first) || links.iter().any(|(_, expr)| any(expr))
             }
-            ExprKind::Call { args, .. } => args.iter().any(|a| a.value.any_node(predicate)),
+            ExprKind::Array(items) => items.iter().any(any),
+            ExprKind::Call { args, .. } => args.iter().any(|arg| any(&arg.value)),
             ExprKind::Index { base, .. }
             | ExprKind::Unary { operand: base, .. }
-            | ExprKind::Deriv { body: base, .. } => base.any_node(predicate),
+            | ExprKind::Deriv { body: base, .. } => any(base),
             _ => false,
         }
     }
@@ -1029,5 +1125,50 @@ impl Expr {
             found |= !p.declaration && matches!(p.segments.as_slice(),[id] if id.text == name)
         });
         found
+    }
+}
+
+pub(crate) struct InterpolationCall<'a> {
+    pub table: &'a Path,
+    pub x_column: &'a str,
+    pub y_column: &'a str,
+    pub x: &'a Expr,
+    pub bound: Option<&'a Expr>,
+    pub monotone: bool,
+}
+
+impl<'a> InterpolationCall<'a> {
+    pub(crate) fn parse(name: &str, args: &'a [Arg]) -> Option<Self> {
+        let monotone = match name {
+            "interp_linear" => false,
+            "interp_monotone" => true,
+            _ => return None,
+        };
+        let [table, x_column, y_column, x, rest @ ..] = args else {
+            return None;
+        };
+        let bound = match rest {
+            [] => None,
+            [bound] if !monotone => Some(&bound.value),
+            _ => return None,
+        };
+        if args.iter().any(|arg| arg.name.is_some()) {
+            return None;
+        }
+        let (ExprKind::Name(table), ExprKind::Str(x_column), ExprKind::Str(y_column)) = (
+            &table.value.kind,
+            &x_column.value.kind,
+            &y_column.value.kind,
+        ) else {
+            return None;
+        };
+        Some(Self {
+            table,
+            x_column,
+            y_column,
+            x: &x.value,
+            bound,
+            monotone,
+        })
     }
 }

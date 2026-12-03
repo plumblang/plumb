@@ -3221,6 +3221,15 @@ impl<'a> Resolver<'a> {
                 );
                 self.expr(body, &locals, position);
             }
+            ExprKind::Array(items) => {
+                for item in items {
+                    self.expr(item, locals, position);
+                }
+            }
+            ExprKind::Subscript { base, index } => {
+                self.expr(base, locals, position);
+                self.expr(index, locals, position);
+            }
             ExprKind::Index { base, .. } => {
                 if let ExprKind::Name(path) = &base.kind
                     && matches!(path.segments.as_slice(), [head] if matches!(locals.get(head.text.as_str()), Some(BindingKind::ArtifactRow | BindingKind::InlineRow)))
@@ -3576,6 +3585,15 @@ impl Paths<'_> {
             | ExprKind::Fold { over, body, .. } => {
                 self.expr(over);
                 self.expr(body);
+            }
+            ExprKind::Array(items) => {
+                for item in items {
+                    self.expr(item);
+                }
+            }
+            ExprKind::Subscript { base, index } => {
+                self.expr(base);
+                self.expr(index);
             }
             ExprKind::Index { base, .. } => self.expr(base),
             ExprKind::Number(_)
