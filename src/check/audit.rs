@@ -693,8 +693,7 @@ pub(super) fn evaluate_block(
     }
     if p.backend_point
         && matches!(finding.disposition, Disposition::Evaluated { .. })
-        && let Some(Ok(plan)) =
-            crate::evaluate::roles::compare_plan(p, Some(&program.axes_roles), &current)
+        && let Some(Ok(plan)) = crate::evaluate::roles::compare_plan(p, Some(program), &current)
         && let Some(theory) = plan.theory
     {
         let read = plan.parameters_read();
@@ -1409,6 +1408,7 @@ impl Audit<'_> {
                     checker_id: None,
                     bridge_id: None,
                     measures: BTreeMap::new(),
+                    assumption_hitting_sets: None,
                 });
             }
             if coupled_check
@@ -1563,6 +1563,7 @@ fn contour_witness(
         checker_id: Some("shared_witness".into()),
         bridge_id: None,
         measures: BTreeMap::new(),
+        assumption_hitting_sets: None,
     }
 }
 
@@ -1604,6 +1605,7 @@ fn unresolved_gate(id: String, checker: &str, detail: &str) -> Finding {
         checker_id: Some(checker.into()),
         bridge_id: None,
         measures: BTreeMap::new(),
+        assumption_hitting_sets: None,
     }
 }
 
@@ -1760,27 +1762,40 @@ pub(super) fn global_joint(
         .filter(|a| super::referee_math_premise(&program.resolved, &a.id).is_some())
         .filter_map(|a| Some((&a.id, a.discharged_by.as_ref()?)))
         .collect();
-    if !discharged.is_empty() {
-        joint.judges.push(Spanned {
-            node: Judge::Assuming(
-                discharged
-                    .keys()
-                    .map(|id| Path::named(id, joint.span))
-                    .collect(),
-            ),
-            span: joint.span,
-        });
-    }
+    let proved_premises: Vec<_> = discharged.keys().map(|&id| id.clone()).collect();
     let mut finding = if fixed_point {
-        let likelihood =
-            evaluate_joint_likelihood(program, &joint, &blocks, findings, memo, factors);
+        let likelihood = evaluate_joint_likelihood(
+            program,
+            &joint,
+            &blocks,
+            findings,
+            memo,
+            factors,
+            &proved_premises,
+        );
         // Report the fixed-point likelihood while certifying all cuts with shared nuisances.
         with_fixed_likelihood(likelihood, || {
             joint.method.name.text = "consistency_graph".into();
-            evaluate_joint_blocks(program, &joint, &blocks, findings, memo, factors)
+            evaluate_joint_blocks(
+                program,
+                &joint,
+                &blocks,
+                findings,
+                memo,
+                factors,
+                &proved_premises,
+            )
         })
     } else {
-        evaluate_joint_blocks(program, &joint, &blocks, findings, memo, factors)
+        evaluate_joint_blocks(
+            program,
+            &joint,
+            &blocks,
+            findings,
+            memo,
+            factors,
+            &proved_premises,
+        )
     };
     finding.measures.insert(
         "joint.blocks".into(),

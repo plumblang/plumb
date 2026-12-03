@@ -299,23 +299,34 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
         Theory {
             name,
             extends,
+            variant,
             members,
         } => {
-            let mut s = ident(name, "theory", Kind::Class);
+            let mut s = ident(
+                name,
+                if *variant { "variant" } else { "theory" },
+                Kind::Class,
+            );
             if let Some(base) = extends {
-                s.signature.push_str(&format!(" extends {}", base.dotted()));
+                let relation = if *variant { "of" } else { "extends" };
+                s.signature
+                    .push_str(&format!(" {relation} {}", base.dotted()));
             }
             for member in members {
                 s.children.push(match &member.node {
                     Member::Param(p) => param(p, member.span),
                     Member::Def(def) => definition(def, member.span),
-                    Member::Assume(paths) => Symbol::new(
+                    Member::Assume(paths) | Member::Relax(paths) => Symbol::new(
                         paths
                             .iter()
                             .map(Path::dotted)
                             .collect::<Vec<_>>()
                             .join(", "),
-                        "assume",
+                        if matches!(&member.node, Member::Relax(_)) {
+                            "relax"
+                        } else {
+                            "assume"
+                        },
                         Kind::Field,
                         member.span,
                         paths.first().map_or(member.span, |path| path.span),

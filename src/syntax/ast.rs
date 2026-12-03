@@ -177,6 +177,7 @@ pub enum ItemKind {
     Theory {
         name: Ident,
         extends: Option<Path>,
+        variant: bool,
         members: Vec<Spanned<Member>>,
     },
     Def(Def),
@@ -328,6 +329,7 @@ pub enum SelectMode {
 pub enum Member {
     Param(Param),
     Assume(Vec<Path>),
+    Relax(Vec<Path>),
     Def(Def),
 }
 
@@ -362,6 +364,10 @@ impl Arm {
     /// The last segment of the arm's role, the name sibling arms call it by.
     pub fn leaf(&self) -> &str {
         role_leaf(self.label.segments.last().map_or("", |s| s.text.as_str()))
+    }
+
+    pub(crate) fn coordinate_binds(&self, binder: &str, coordinate: &str) -> bool {
+        binder == coordinate || self.binders.len() == 1
     }
 }
 
@@ -779,11 +785,18 @@ pub(crate) fn free_names<'e>(
     expression_names(e, locals, false, &mut |path, column, _| f(path, column));
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NameUse {
+    Value,
+    Call,
+    FoldSource,
+}
+
 pub(crate) fn expression_names<'e>(
     e: &'e Expr,
     locals: &mut Vec<&'e str>,
     include_bound_calls: bool,
-    f: &mut impl FnMut(&'e Path, Option<&'e str>, bool),
+    f: &mut impl FnMut(&'e Path, Option<&'e str>, NameUse),
 ) {
     let bound = |path: &Path, locals: &[&str]| {
         !path.declaration
@@ -795,12 +808,12 @@ pub(crate) fn expression_names<'e>(
     match &e.kind {
         ExprKind::Name(path) => {
             if !bound(path, locals) {
-                f(path, None, false);
+                f(path, None, NameUse::Value);
             }
         }
         ExprKind::Call { callee, args } => {
             if include_bound_calls || !bound(callee, locals) {
-                f(callee, None, true);
+                f(callee, None, NameUse::Call);
             }
             for arg in args {
                 expression_names(&arg.value, locals, include_bound_calls, f);
@@ -823,7 +836,7 @@ pub(crate) fn expression_names<'e>(
             // The coordinate itself is a dependency even for a constant body.
             expression_names(body, locals, include_bound_calls, f);
             if !bound(var, locals) {
-                f(var, None, false);
+                f(var, None, NameUse::Value);
             }
         }
         ExprKind::If { guard, yes, no } => {
@@ -831,21 +844,29 @@ pub(crate) fn expression_names<'e>(
                 expression_names(e, locals, include_bound_calls, f);
             }
         }
-        ExprKind::Let {
-            var,
-            value: over,
-            body,
+        ExprKind::Let { var, value, body } => {
+            expression_names(value, locals, include_bound_calls, f);
+            locals.push(&var.text);
+            expression_names(body, locals, include_bound_calls, f);
+            locals.pop();
         }
-        | ExprKind::Fold {
+        ExprKind::Fold {
             var, over, body, ..
         } => {
-            expression_names(over, locals, include_bound_calls, f);
+            // Fold sources are resolved as tables independently of local bindings.
+            if let ExprKind::Name(path) = &over.kind {
+                f(path, None, NameUse::FoldSource);
+            } else {
+                expression_names(over, locals, include_bound_calls, f);
+            }
             locals.push(&var.text);
             expression_names(body, locals, include_bound_calls, f);
             locals.pop();
         }
         ExprKind::Index { base, column } => match &base.kind {
-            ExprKind::Name(path) if !bound(path, locals) => f(path, Some(&column.value), false),
+            ExprKind::Name(path) if !bound(path, locals) => {
+                f(path, Some(&column.value), NameUse::Value)
+            }
             _ => expression_names(base, locals, include_bound_calls, f),
         },
         ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}

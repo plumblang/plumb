@@ -324,7 +324,7 @@ pub(crate) fn resolve_with_witness(
         for_each_path(&mut declarations.program, apply);
         witness_paths(witness, apply);
     });
-    inherit_theory_members(&mut declarations.program);
+    inherit_theory_members(&mut declarations.program, &mut declarations.diagnostics);
     infer_scalar_units(&mut declarations.program);
     (declarations.program, declarations.diagnostics)
 }
@@ -1181,9 +1181,12 @@ impl Declarations {
                 );
             }
             ItemKind::Theory {
-                extends, members, ..
+                extends,
+                variant,
+                members,
+                ..
             } => {
-                self.collect_theory(name, name_span, span, extends.as_ref(), members);
+                self.collect_theory(name, name_span, span, extends.as_ref(), *variant, members);
             }
             ItemKind::Def(def) => {
                 check_unique(
@@ -1408,11 +1411,15 @@ impl Declarations {
         name_span: Span,
         span: Span,
         extends: Option<&Path>,
+        variant: bool,
         members: &[Spanned<Member>],
     ) {
         let mut theory = ResolvedTheory {
             name: name.clone(),
             extends: extends.map(|parent| (parent.dotted(), parent.span)),
+            variant,
+            relaxations: Vec::new(),
+            relaxed: BTreeSet::new(),
             params: Vec::new(),
             grants: Vec::new(),
             defs: BTreeMap::new(),
@@ -1434,6 +1441,7 @@ impl Declarations {
                     }
                 }
                 Member::Assume(paths) => theory.grants.extend_from_slice(paths),
+                Member::Relax(paths) => theory.relaxations.extend_from_slice(paths),
                 Member::Def(def) => {
                     if declare(
                         &mut seen,
@@ -1509,6 +1517,7 @@ enum BindingKind {
     ArtifactRow,
     InlineRow,
     Coordinate,
+    VariantParam,
     Value,
     Function,
     Theory,
@@ -1573,6 +1582,7 @@ impl ArmRoles {
 #[derive(Clone, Copy)]
 enum Reference {
     Assumption,
+    RelaxedAssumption,
     Role,
     Catalogue,
     Release,
@@ -1591,7 +1601,7 @@ enum Reference {
 impl Reference {
     fn description(self) -> &'static str {
         match self {
-            Self::Assumption => "an assumption",
+            Self::Assumption | Self::RelaxedAssumption => "an assumption",
             Self::Role => "a declared role",
             Self::Catalogue => "a catalogue",
             Self::Release => "a release",
@@ -1610,7 +1620,7 @@ impl Reference {
 
     fn is_declared(self, program: &ResolvedProgram, name: &str) -> bool {
         match self {
-            Self::Assumption => program.assumptions.contains_key(name),
+            Self::Assumption | Self::RelaxedAssumption => program.assumptions.contains_key(name),
             Self::Role => program.roles.contains_key(name),
             Self::Catalogue => program.catalogues.contains_key(name),
             Self::Release => program.releases.contains_key(name),
@@ -1894,6 +1904,7 @@ impl<'a> Resolver<'a> {
                 self.require_name(parent, *span, Reference::Theory);
             }
             self.require_all(&theory.grants, Reference::Assumption);
+            self.require_all(&theory.relaxations, Reference::RelaxedAssumption);
             self.param_types(&theory.params);
             for (lo, hi) in theory.params.iter().filter_map(|p| p.bounds.as_ref()) {
                 self.expr(lo, &global, Position::Plain);
@@ -2333,7 +2344,22 @@ impl<'a> Resolver<'a> {
     fn theory_locals(&self, theory: &'a ResolvedTheory) -> Locals<'a> {
         let mut locals = Locals::new();
         for level in self.theory_chain(theory).into_iter().rev() {
+            let replaced: BTreeSet<&str> = level
+                .params
+                .iter()
+                .filter(|param| {
+                    level.variant
+                        && matches!(
+                            locals.get(param.name.text.as_str()),
+                            Some(BindingKind::Member | BindingKind::VariantParam)
+                        )
+                })
+                .map(|param| param.name.text.as_str())
+                .collect();
             bind_params(&mut locals, &level.params);
+            for name in replaced {
+                locals.insert(name, BindingKind::VariantParam);
+            }
             locals.extend(
                 level
                     .defs
@@ -2619,8 +2645,11 @@ impl<'a> Resolver<'a> {
             if observable && let Some((key, _)) = self.lexical_member(self.module, name) {
                 self.record_reference(key);
             }
-            self.diagnostics
-                .push(self.missing_reference(name, span, reference));
+            // The variant check reports a missing relaxation with the base's actual grants.
+            if !matches!(reference, Reference::RelaxedAssumption) {
+                self.diagnostics
+                    .push(self.missing_reference(name, span, reference));
+            }
             return;
         };
         let owner = match reference {
@@ -2635,7 +2664,10 @@ impl<'a> Resolver<'a> {
             self.record_reference(&key);
         }
         // Both an imported grant and a referee's requirement must use the defining assumption's key.
-        let key = if matches!(reference, Reference::Assumption) {
+        let key = if matches!(
+            reference,
+            Reference::Assumption | Reference::RelaxedAssumption
+        ) {
             self.program
                 .symbol_origins
                 .get(&key)
@@ -3115,7 +3147,7 @@ impl<'a> Resolver<'a> {
             ExprKind::Deriv { var, body } => {
                 if !matches!(
                     locals.get(var.dotted().as_str()),
-                    Some(BindingKind::Coordinate)
+                    Some(BindingKind::Coordinate | BindingKind::VariantParam)
                 ) {
                     self.diagnostics.push(unresolved(
                         var.span,
@@ -3306,6 +3338,7 @@ impl<'a> Resolver<'a> {
                         | BindingKind::Theory
                         | BindingKind::Function
                         | BindingKind::Coordinate
+                        | BindingKind::VariantParam
                         | BindingKind::Alias
                 )
             );
@@ -3347,7 +3380,10 @@ impl<'a> Resolver<'a> {
                     !call
                         || matches!(
                             kind,
-                            BindingKind::Function | BindingKind::Theory | BindingKind::Member
+                            BindingKind::Function
+                                | BindingKind::Theory
+                                | BindingKind::Member
+                                | BindingKind::VariantParam
                         )
                 }
                 2 => matches!(kind, BindingKind::Theory),
@@ -3753,6 +3789,7 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
             visit.name(parent, *span);
         }
         visit.paths(&mut theory.grants);
+        visit.paths(&mut theory.relaxations);
         visit.params(&mut theory.params);
         for def in theory.defs.values_mut() {
             visit.def(def);
@@ -3889,7 +3926,7 @@ fn witness_paths(witness: &mut BTreeMap<String, Expr>, apply: &mut dyn FnMut(&st
 
 /// Gives every theory its effective members: its parent's, then its own, which replace a parent member
 /// of the same name. Parents are finished first; a theory on an `extends` cycle keeps its own members.
-fn inherit_theory_members(program: &mut ResolvedProgram) {
+fn inherit_theory_members(program: &mut ResolvedProgram, diagnostics: &mut Vec<Diagnostic>) {
     let keys: Vec<String> = program.theories.keys().cloned().collect();
     let mut done: BTreeSet<String> = BTreeSet::new();
     for key in keys {
@@ -3922,9 +3959,13 @@ fn inherit_theory_members(program: &mut ResolvedProgram) {
                 .as_ref()
                 .and_then(|(parent, _)| program.theories.get(parent))
                 .cloned();
-            let Some(theory) = program.theories.get_mut(&name) else {
-                continue;
-            };
+            let theory = &program.theories[&name];
+            if theory.variant
+                && let Some(parent) = &parent
+            {
+                check_variant_swaps(program, theory, parent, diagnostics);
+            }
+            let theory = program.theories.get_mut(&name).unwrap();
             let own_params = std::mem::take(&mut theory.params);
             let own_defs = std::mem::take(&mut theory.defs);
             let own_grants = std::mem::take(&mut theory.grants);
@@ -3933,6 +3974,7 @@ fn inherit_theory_members(program: &mut ResolvedProgram) {
                 theory.defs = parent.defs;
                 theory.grants = parent.grants;
                 theory.origins = parent.origins;
+                theory.relaxed = parent.relaxed;
             }
             for param in own_params {
                 theory.defs.remove(&param.name.text);
@@ -3951,10 +3993,88 @@ fn inherit_theory_members(program: &mut ResolvedProgram) {
                 theory.origins.insert(def_name.clone(), name.clone());
                 theory.defs.insert(def_name, def);
             }
+            let relaxations: BTreeSet<_> = theory.relaxations.iter().map(Path::dotted).collect();
+            theory
+                .grants
+                .retain(|grant| !relaxations.contains(&grant.dotted()));
+            theory.relaxed.extend(relaxations);
             for grant in own_grants {
-                if !theory.grants.iter().any(|g| g.dotted() == grant.dotted()) {
+                let name = grant.dotted();
+                if !theory.grants.iter().any(|g| g.dotted() == name) {
                     theory.grants.push(grant);
                 }
+            }
+        }
+    }
+}
+
+fn check_variant_swaps(
+    program: &ResolvedProgram,
+    theory: &ResolvedTheory,
+    parent: &ResolvedTheory,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let missing = |span, target: &str, kind: &str, help: &str| {
+        Diagnostic::syntax_error(
+            Code::InvalidVariant,
+            span,
+            format!(
+                "cannot swap {kind} `{target}` because base theory `{}` does not declare it",
+                parent.name
+            ),
+            help,
+        )
+    };
+    for (name, def) in &theory.defs {
+        if !parent.defs.contains_key(name) {
+            let help = if parent.params.iter().any(|param| param.name.text == *name) {
+                format!("write `free {name} in [lo, hi]` to set this parameter's box")
+            } else {
+                "name a definition of the base theory".into()
+            };
+            diagnostics.push(missing(def.name.span, name, "definition", &help));
+        }
+    }
+
+    let id = |name| crate::syntax::ir::symbol_id(program, name);
+    let owner = id(&theory.name);
+    let ancestors: BTreeSet<_> = program
+        .theory_chain(parent)
+        .iter()
+        .map(|level| id(&level.name))
+        .collect();
+    let mut seen = BTreeMap::new();
+    let mut bridges = BTreeSet::new();
+    for bridge in program
+        .bridges
+        .values()
+        .filter(|bridge| id(&bridge.theory) == owner && bridges.insert(id(&bridge.name)))
+    {
+        for grant in &bridge.grants {
+            let name = grant.dotted();
+            if theory.relaxations.iter().any(|path| path.dotted() == name) {
+                diagnostics.push(Diagnostic::syntax_error(
+                    Code::InvalidVariant,
+                    grant.span,
+                    format!("this variant both relaxes `{name}` and assumes it in a replacement prediction"),
+                    format!("remove `relax {name}` or remove `{name}` from the prediction's `assuming` clause"),
+                ));
+            }
+        }
+        for target in &bridge.targets {
+            let role = target.dotted();
+            declare(&mut seen, role.clone(), target.span, diagnostics);
+            if !program
+                .bridges
+                .values()
+                .any(|base| ancestors.contains(&id(&base.theory)) && base.arm(&role).is_some())
+            {
+                diagnostics.push(missing(
+                    target.span,
+                    &role,
+                    "prediction for role",
+                    "name a role predicted by the base theory",
+                ));
             }
         }
     }

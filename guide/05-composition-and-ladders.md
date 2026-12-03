@@ -179,6 +179,13 @@ removed. In the receipt, `conflict_core` names a conflicting group.
 Fixed parameter bindings in a conflict appear as `<check>::fixed.<parameter>`
 in the assumptions.
 
+`assumption_hitting_sets` lists up to 32 sets, smallest first. Each set
+touches every detected minimal core, and removing any assumption from the
+set leaves a core untouched. Its `complete` flag describes the search for
+these sets across the detected cores. If a detected core has no assumptions,
+`sets` is empty and `complete` is true. Relaxing a set still requires a new
+consistency check.
+
 In this example, `obs_x`, `obs_y` and `obs_sum` require incompatible
 values of $x + y$. Plumb reports `conflict_core = "obs_x,obs_y,obs_sum"`.
 

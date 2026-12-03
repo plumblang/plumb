@@ -245,6 +245,7 @@ impl<'a> Parser<'a> {
 
     fn starts_item(&self) -> bool {
         matches!(self.current().kind, TokenKind::Kw(kw) if kw.starts_item())
+            || (self.at(TokenKind::Ident) && self.file.slice(self.current().span) == "variant")
     }
 
     fn at_item_boundary(&self) -> bool {
@@ -457,6 +458,9 @@ impl<'a> Parser<'a> {
     }
 
     fn item(&mut self, children: &mut Vec<Item>) -> Parsed<ItemKind> {
+        if self.eat_word("variant").is_some() {
+            return self.theory(children, true);
+        }
         let kind = self.current().kind;
         if !matches!(kind, TokenKind::Kw(kw) if kw.starts_item() && kw != Kw::Import) {
             return Err(self.expected_item());
@@ -558,7 +562,7 @@ impl<'a> Parser<'a> {
             TokenKind::Kw(Kw::Measurement) => self.observable(Layer::Measurement),
             TokenKind::Kw(Kw::Inference) => self.observable(Layer::Inference),
             TokenKind::Kw(Kw::Prediction) => self.observable(Layer::Prediction),
-            TokenKind::Kw(Kw::Theory) => self.theory(children),
+            TokenKind::Kw(Kw::Theory) => self.theory(children, false),
             TokenKind::Kw(Kw::Def) => self.def().map(ItemKind::Def),
             TokenKind::Kw(Kw::Audit) => {
                 let theory = self.path()?;
@@ -1084,72 +1088,54 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    fn theory(&mut self, predictions: &mut Vec<Item>) -> Parsed<ItemKind> {
+    fn theory(&mut self, predictions: &mut Vec<Item>, variant: bool) -> Parsed<ItemKind> {
         let name = self.ident()?;
-        let extends = self.eat_kw(Kw::Extends).map(|_| self.path()).transpose()?;
+        let extends = if variant {
+            self.expect_word("of")?;
+            Some(self.path()?)
+        } else {
+            self.eat_kw(Kw::Extends).map(|_| self.path()).transpose()?
+        };
         let open = self.expect(TokenKind::LBrace, "`{`")?;
         let mut members = Vec::new();
         while !self.at(TokenKind::RBrace) && !self.at(TokenKind::Eof) {
             let start = self.current().span;
-            let node = if self.eat_kw(Kw::Predict).is_some() {
+            let swap = variant && self.eat_word("swap").is_some();
+            let node = if (!variant || swap) && self.eat_kw(Kw::Predict).is_some() {
                 let kind = self.predict(&name)?;
                 predictions.push(Item {
                     kind,
                     span: self.through(start),
                 });
                 continue;
-            } else if self.eat_kw(Kw::Assume).is_some() {
-                Member::Assume(self.list(Self::path)?)
-            } else if self.eat_kw(Kw::Def).is_some() {
+            } else if (!variant || swap) && self.eat_kw(Kw::Def).is_some() {
                 Member::Def(self.def()?)
+            } else if swap {
+                return Err(self.expected("`def` or `predict` after `swap`"));
+            } else if variant && self.eat_word("relax").is_some() {
+                Member::Relax(self.list(Self::path)?)
+            } else if !variant
+                && self.at(TokenKind::Ident)
+                && self.file.slice(start) == "relax"
+                && self.next().kind == TokenKind::Ident
+                && (!self.next().newline_before
+                    || self
+                        .lexed
+                        .tokens
+                        .get(self.cursor + 2)
+                        .is_some_and(|token| token.kind == TokenKind::Dot))
+            {
+                return Err(self.error(
+                    Code::InvalidVariant,
+                    "`relax` belongs in a variant",
+                    "write `variant name of base { relax assumption.name }`",
+                ));
+            } else if !variant && self.eat_kw(Kw::Assume).is_some() {
+                Member::Assume(self.list(Self::path)?)
+            } else if !variant || self.eat_word("free").is_some() {
+                Member::Param(self.theory_param(variant)?)
             } else {
-                let name = self.ident()?;
-                let typed = self.at(TokenKind::Colon);
-                let mut ty = self.optional_type(name.span)?;
-                let bounds = if self.eat_kw(Kw::In).is_some() {
-                    let bracket = self.expect(TokenKind::LBracket, "`[`")?;
-                    let mut lo = self.expr()?;
-                    self.expect(TokenKind::Comma, "`,`")?;
-                    let mut hi = self.expr()?;
-                    self.close(TokenKind::RBracket, "`]`", bracket)?;
-                    let trailing = !typed
-                        && !self.current().newline_before
-                        && is_known_unit(self.file.slice(self.current().span));
-                    if trailing {
-                        let symbol = self.unit_or_ident()?;
-                        let unit = self.unit(symbol, None)?;
-                        if has_quantity_unit(&lo) || has_quantity_unit(&hi) {
-                            return Err(Box::new(Diagnostic::syntax_error(
-                                Code::UnexpectedToken,
-                                unit.span,
-                                "duplicate unit on parameter box",
-                                "write either `[lo, hi] Unit` or `[lo Unit, hi Unit]`, not both",
-                            )));
-                        }
-                        ty = Type::Unit(unit);
-                    }
-                    if let Type::Unit(unit) = &ty {
-                        for expr in [&mut lo, &mut hi] {
-                            if trailing || is_unitless_literal(expr) {
-                                *expr = apply_unit(expr.clone(), unit);
-                            }
-                        }
-                    }
-                    Some((lo, hi))
-                } else {
-                    None
-                };
-                let backend = if bounds.is_none() && self.eat_word("from").is_some() {
-                    Some(Box::new(self.expr()?))
-                } else {
-                    None
-                };
-                Member::Param(Param {
-                    name,
-                    ty,
-                    bounds,
-                    backend,
-                })
+                return Err(self.expected("`free`, `swap`, or `relax`"));
             };
             members.push(Spanned {
                 node,
@@ -1160,7 +1146,60 @@ impl<'a> Parser<'a> {
         Ok(ItemKind::Theory {
             name,
             extends,
+            variant,
             members,
+        })
+    }
+
+    fn theory_param(&mut self, required_box: bool) -> Parsed<Param> {
+        let name = self.ident()?;
+        let typed = self.at(TokenKind::Colon);
+        let mut ty = self.optional_type(name.span)?;
+        let bounds = if self.eat_kw(Kw::In).is_some() {
+            let bracket = self.expect(TokenKind::LBracket, "`[`")?;
+            let mut lo = self.expr()?;
+            self.expect(TokenKind::Comma, "`,`")?;
+            let mut hi = self.expr()?;
+            self.close(TokenKind::RBracket, "`]`", bracket)?;
+            let trailing = !typed
+                && !self.current().newline_before
+                && is_known_unit(self.file.slice(self.current().span));
+            if trailing {
+                let symbol = self.unit_or_ident()?;
+                let unit = self.unit(symbol, None)?;
+                if has_quantity_unit(&lo) || has_quantity_unit(&hi) {
+                    return Err(Box::new(Diagnostic::syntax_error(
+                        Code::UnexpectedToken,
+                        unit.span,
+                        "duplicate unit on parameter box",
+                        "write either `[lo, hi] Unit` or `[lo Unit, hi Unit]`, not both",
+                    )));
+                }
+                ty = Type::Unit(unit);
+            }
+            if let Type::Unit(unit) = &ty {
+                for expr in [&mut lo, &mut hi] {
+                    if trailing || is_unitless_literal(expr) {
+                        *expr = apply_unit(expr.clone(), unit);
+                    }
+                }
+            }
+            Some((lo, hi))
+        } else if required_box {
+            return Err(self.expected("`in` followed by a parameter box"));
+        } else {
+            None
+        };
+        let backend = if bounds.is_none() && self.eat_word("from").is_some() {
+            Some(Box::new(self.expr()?))
+        } else {
+            None
+        };
+        Ok(Param {
+            name,
+            ty,
+            bounds,
+            backend,
         })
     }
 

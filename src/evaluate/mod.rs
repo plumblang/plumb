@@ -286,6 +286,7 @@ mod tests {
             checker_id: Some("gaussian_ldlt".to_string()),
             bridge_id: Some("b".to_string()),
             measures: BTreeMap::new(),
+            assumption_hitting_sets: None,
         }
     }
 

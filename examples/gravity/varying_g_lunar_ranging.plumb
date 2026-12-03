@@ -20,6 +20,8 @@ claim recombination_g_enhancement: 1.072 < enhanced_early_g.g_ratio(1 / 1101) < 
 
 theory constant_g extends enhanced_early_g {
   p in [0, 0]
+  predict cosmo.g_log_scale_slope = p
+    assuming ontology.lunar_g_tracks_background, regime.secular_g_over_lunar_record, regime.llr_linear_ephemeris
 }
 
 -- An early shift can end before ranging begins. This history reaches a flat

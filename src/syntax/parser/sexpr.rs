@@ -7,13 +7,20 @@ use crate::syntax::ast::*;
 use crate::syntax::span::Spanned;
 
 pub fn dump(module: &Module) -> String {
+    let mut variant = false;
+    let items = module.items.iter().map(|item| {
+        if let ItemKind::Theory {
+            variant: is_variant,
+            ..
+        } = &item.kind
+        {
+            variant = *is_variant;
+        }
+        dump_item(&item.kind, variant)
+    });
     sexpr(
         "module",
-        module
-            .imports
-            .iter()
-            .map(dump_import)
-            .chain(module.items.iter().map(|item| dump_item(&item.kind))),
+        module.imports.iter().map(dump_import).chain(items),
     )
 }
 
@@ -116,7 +123,7 @@ pub(crate) fn sexpr(tag: &str, fields: impl IntoIterator<Item = String>) -> Stri
     out
 }
 
-fn dump_item(item: &ItemKind) -> String {
+fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
     match item {
         ItemKind::Assumption {
             name,
@@ -226,18 +233,20 @@ fn dump_item(item: &ItemKind) -> String {
         ItemKind::Theory {
             name,
             extends,
+            variant,
             members,
         } => sexpr(
-            "theory",
+            if *variant { "variant" } else { "theory" },
             std::iter::once(name.text.clone())
-                .chain(
-                    extends
-                        .iter()
-                        .map(|parent| sexpr("extends", [parent.dotted()])),
-                )
+                .chain(extends.iter().map(|parent| {
+                    sexpr(if *variant { "of" } else { "extends" }, [parent.dotted()])
+                }))
                 .chain(members.iter().map(|member| match &member.node {
+                    Member::Param(param) if *variant => sexpr("free", [dump_param(param)]),
                     Member::Param(param) => dump_param(param),
                     Member::Assume(paths) => dump_paths("grants", paths),
+                    Member::Relax(paths) => dump_paths("relax", paths),
+                    Member::Def(def) if *variant => sexpr("swap", [dump_def(def)]),
                     Member::Def(def) => dump_def(def),
                 })),
         ),
@@ -249,7 +258,11 @@ fn dump_item(item: &ItemKind) -> String {
             grants,
             arms,
         } => sexpr(
-            "bridge",
+            if variant_prediction {
+                "swap-predict"
+            } else {
+                "bridge"
+            },
             [
                 name.text.clone(),
                 theory.dotted(),

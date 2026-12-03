@@ -31,6 +31,11 @@ cancellation, overlap and circular calibration.
 Selective imports accept simple and dotted names and load their dependencies.
 Parameters and binders resolve in their local scope.
 
+Use `variant V of T { ... }` with `free x in [lo, hi] Unit`, `swap def`,
+`swap predict` and `relax assumption.path` to test changes against a scope.
+Certified conflict cores report minimal assumption hitting sets. Relaxing a
+set still requires a new consistency check.
+
 The quickstart starts with a labeled CSV table and an `Axes` file. JSON
 `Table` and `Matrix` accept finite numbers and quoted exact values such as
 `"1/3"`. Omit `axis_manifest_sha256` to bind to declared axes automatically.

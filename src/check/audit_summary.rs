@@ -12,7 +12,7 @@ use crate::evaluate::graph::{Lexical, Node, Target, resolve};
 use crate::evaluate::ledger::collect_compare_ledger;
 use crate::evaluate::roles::{Owner, Plan, bridges_of, compare_plan, has_theory_authority};
 use crate::syntax::ast::{
-    BinOp, Expr, ExprKind, Judge, Path, ScopeEntry, ScopePolicy, UnOp, free_names,
+    BinOp, Expr, ExprKind, Judge, Path, ScopeEntry, ScopePolicy, UnOp, expression_names,
 };
 use crate::syntax::ir::{
     ElaboratedProgram, ResolvedCompare, ResolvedProgram, ResolvedScope, ResolvedTheory,
@@ -38,6 +38,7 @@ fn resolve_candidate_const_def<'p>(
             owner: None,
         },
         path,
+        crate::syntax::ast::NameUse::Value,
     ) {
         Some(Target::Node(Node::Def(name))) => &p.defs[&name].def,
         Some(Target::Node(Node::TheoryDef(t_name, member))) => &p.theories[&t_name].defs[&member],
@@ -273,7 +274,17 @@ fn numeric_literals(
                     roots.push((
                         &arm.body,
                         Some(theory),
-                        arm.binders.iter().map(|b| b.text.clone()).collect(),
+                        arm.binders
+                            .iter()
+                            .map(|b| b.text.clone())
+                            .chain(bridge.targets.iter().map(|target| {
+                                format!(
+                                    "{}.{role}",
+                                    crate::syntax::ast::ROLE_REF,
+                                    role = target.dotted()
+                                )
+                            }))
+                            .collect(),
                     ));
                 }
             }
@@ -309,29 +320,35 @@ fn numeric_literals(
                 );
             }
             let mut locals: Vec<&str> = binders.iter().map(String::as_str).collect();
-            free_names(expr, &mut locals, &mut |path, _| match resolve(
-                p,
-                Lexical {
-                    theory: owner,
-                    owner: None,
+            expression_names(
+                expr,
+                &mut locals,
+                false,
+                &mut |path, _, call| match resolve(
+                    p,
+                    Lexical {
+                        theory: owner,
+                        owner: None,
+                    },
+                    path,
+                    call,
+                ) {
+                    Some(Target::Node(Node::Def(name))) => {
+                        let d = &p.defs[&name].def;
+                        if !pricer.inlined.contains(&d.body.span) {
+                            roots.push((&d.body, None, definition(d)));
+                        }
+                    }
+                    Some(Target::Node(Node::TheoryDef(name, member))) => {
+                        let t = &p.theories[&name];
+                        let d = &t.defs[&member];
+                        if !pricer.inlined.contains(&d.body.span) {
+                            roots.push((&d.body, Some(t), definition(d)));
+                        }
+                    }
+                    _ => {}
                 },
-                path,
-            ) {
-                Some(Target::Node(Node::Def(name))) => {
-                    let d = &p.defs[&name].def;
-                    if !pricer.inlined.contains(&d.body.span) {
-                        roots.push((&d.body, None, definition(d)));
-                    }
-                }
-                Some(Target::Node(Node::TheoryDef(name, member))) => {
-                    let t = &p.theories[&name];
-                    let d = &t.defs[&member];
-                    if !pricer.inlined.contains(&d.body.span) {
-                        roots.push((&d.body, Some(t), definition(d)));
-                    }
-                }
-                _ => {}
-            });
+            );
         }
         count
     }
@@ -367,14 +384,16 @@ fn plan_effective_parameters(
             continue;
         };
         for arm in plan.arms_of(owner) {
-            match effective_parameters(
-                p,
-                &theory.name,
-                &arm.body,
-                arm.binders.iter().map(|b| b.text.clone()),
-            ) {
-                Some(used) => read.extend(used),
-                None => fallback = true,
+            for locals in plan.arm_locals(arm) {
+                match effective_parameters(
+                    p,
+                    &theory.name,
+                    &arm.body,
+                    locals.into_iter().map(str::to_owned),
+                ) {
+                    Some(used) => read.extend(used),
+                    None => fallback = true,
+                }
             }
         }
     }
@@ -705,7 +724,7 @@ fn accommodation(
             paths.insert(observed.dotted(), observed.clone());
             let mut single = block.clone();
             single.observed = vec![observed.clone()];
-            if let Some(Ok(plan)) = compare_plan(p, Some(&program.axes_roles), &single) {
+            if let Some(Ok(plan)) = compare_plan(p, Some(program), &single) {
                 for param in plan_effective_parameters(p, theory, &plan) {
                     readers.entry(param).or_default().insert(observed.dotted());
                 }
@@ -778,28 +797,44 @@ pub(super) fn summarize(
             .into_iter()
             .find(|t| reference.iter().any(|r| r.name == t.name))
     };
-    let common_baseline = baseline.and_then(common_ancestor);
-    let added_parameters = |ancestor: Option<&ResolvedTheory>| {
-        let inherited = ancestor
-            .map(|base| free_parameters(program, base))
+    let added_parameters = |base: Option<&ResolvedTheory>| {
+        let mut inherited = base
+            .and_then(common_ancestor)
+            .map(|ancestor| free_parameters(program, ancestor))
             .unwrap_or_default();
-        free.iter()
+        if let Some(base) = base {
+            let baseline_free = free_parameters(program, base);
+            inherited.retain(|name| baseline_free.contains(name));
+        }
+        free.difference(&inherited)
             .copied()
-            .filter(|name| !inherited.contains(name))
             .collect::<BTreeSet<_>>()
+    };
+    let priced_free_parameters = |base: Option<&ResolvedTheory>, added: &BTreeSet<&str>| {
+        let widened = base
+            .into_iter()
+            .flat_map(|base| {
+                theory.params.iter().filter(move |param| {
+                    let name = &param.name.text;
+                    base.params.iter().any(|prior| {
+                        prior.name.text == *name && !box_narrowed(program, param, prior)
+                    })
+                })
+            })
+            .map(|param| param.name.text.as_str())
+            .collect::<BTreeSet<_>>();
+        added.union(&widened).count()
     };
     let baselines = || {
         p.active_scopes()
             .filter_map(|member| scope_baseline(p, member))
     };
-    let mut added = added_parameters(common_baseline);
-    let primary_free_parameters = added.len();
+    let mut added = added_parameters(baseline);
+    let primary_free_parameters = priced_free_parameters(baseline, &added);
     added.extend(
         p.active_scopes()
             .filter(|member| member.name != scope.name)
-            .flat_map(|member| {
-                added_parameters(scope_baseline(p, member).and_then(common_ancestor))
-            }),
+            .flat_map(|member| added_parameters(scope_baseline(p, member))),
     );
     let mut read = BTreeSet::new();
     let mut mentioned = BTreeSet::new();
@@ -816,7 +851,7 @@ pub(super) fn summarize(
                 }
             }
         };
-        let theory_auth = has_theory_authority(p, t, |c, a| box_narrowed(program, c, a));
+        let theory_auth = has_theory_authority(program, t);
         t.grants.iter().for_each(|g| {
             record(
                 g,
@@ -826,11 +861,11 @@ pub(super) fn summarize(
         for id in scope_blocks(scope) {
             // Price a baseline premise even when dropping it routes the candidate to another tier.
             let plan = if selected {
-                compare_plan(p, Some(&program.axes_roles), block(p, routed, &id))
+                compare_plan(p, Some(program), block(p, routed, &id))
             } else {
                 let mut compare = p.compares[&id].clone();
                 compare.model.kind = ExprKind::Name(Path::named(&t.name, compare.span));
-                compare_plan(p, Some(&program.axes_roles), &compare)
+                compare_plan(p, Some(program), &compare)
             };
             if let Some(Ok(plan)) = plan {
                 if selected && !added.is_empty() {
@@ -850,9 +885,21 @@ pub(super) fn summarize(
     let numeric_literals = numeric_literals(program, theory, &free);
     let mut price = |scope: &ResolvedScope, baseline: Option<&ResolvedTheory>, free_parameters| {
         let (current, candidate_assumptions) = grants(scope, theory, true);
-        let dropped_assumptions = baseline
-            .map(|base| grants(scope, base, false).0.difference(&current).count())
-            .unwrap_or(0);
+        let dropped_assumptions = if let Some(base) = baseline {
+            let (base_grants, _) = grants(scope, base, false);
+            base_grants
+                .difference(&current)
+                .chain(
+                    theory
+                        .relaxed
+                        .difference(&base.relaxed)
+                        .filter(|name| !current.contains(*name)),
+                )
+                .collect::<BTreeSet<_>>()
+                .len()
+        } else {
+            theory.relaxed.difference(&current).count()
+        };
         Complexity {
             free_parameters,
             numeric_literals,
@@ -871,10 +918,11 @@ pub(super) fn summarize(
             &complexity
         } else {
             let baseline = scope_baseline(p, member);
+            let companion_added = added_parameters(baseline);
             companion_complexity = price(
                 member,
                 baseline,
-                added_parameters(baseline.and_then(common_ancestor)).len(),
+                priced_free_parameters(baseline, &companion_added),
             );
             &companion_complexity
         };
@@ -925,7 +973,7 @@ pub(super) fn summarize(
                 };
                 let mut compare = template.clone();
                 compare.observed.clone_from(observed);
-                if let Some(Ok(plan)) = compare_plan(p, Some(&program.axes_roles), &compare)
+                if let Some(Ok(plan)) = compare_plan(p, Some(program), &compare)
                     && plan
                         .parameters_read()
                         .iter()

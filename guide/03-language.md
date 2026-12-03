@@ -388,6 +388,44 @@ The child inherits the parent's parameters, definitions, assumptions, and predic
 - A child prediction for a role takes precedence over the parent's prediction and premises for that role.
 - `extends` chains must not cycle (`P0330`).
 
+### Scoped variants
+
+Use a variant to test a change to an existing theory in a comparison or frozen scope.
+
+<!-- plumb:check -->
+```plumb
+assumption regime.fixed_offset : RegimeApproximation
+role instrument.distance : m
+
+theory fixed_offset {
+  offset in [0, 0] m
+  assume regime.fixed_offset
+  def reading = 10 m
+  predict instrument.distance = reading
+}
+
+variant fitted_offset of fixed_offset {
+  free offset in [-1, 1] m
+  swap def reading = 10 m + offset
+  relax regime.fixed_offset
+}
+
+measurement distance : instrument.distance = 10.5 +- 0.1 m {}
+compare check_offset : distance ~ fitted_offset
+  accept chi2 <= 1
+  expect compared
+  by consistency_graph
+```
+
+- `free` declares a parameter box or replaces an inherited box or fixed scalar member. For a dimensional parameter write `free x in [lo, hi] Unit` or `free x: Unit in [lo, hi]`.
+- `swap def` replaces an existing definition and preserves its signature. `swap predict role = expression` replaces the prediction for an existing role and preserves the role's dimension. Use ordinary `predict` syntax after `swap`, including for a group of roles. Inherited predictions lose their `assuming` grants when they read a member or role the variant replaces.
+- `relax` withdraws named assumptions from the theory and its predictions. It also removes a candidate's automatic authority to use the base theory's grants. A conditioned observation may then need a different applicable premise or a referee-declared replacement observation.
+- A descendant can explicitly restore a relaxed premise with `assume` or a new prediction's `assuming` clause. In a frozen audit, the scope must allow that premise. A variant cannot relax and grant the same premise in its own replacement prediction.
+
+Replacing a member or binding an unbound prediction binder that the base theory uses revokes the authority of inherited grants that relied on it.
+
+Use the variant's name in `compare`, `audit`, or `extends`. An audit's complexity accounts for free parameters, charged numeric literals, and withdrawn assumptions.
+
 ### `predict` — From a Theory to Roles
 
 Write `predict <role> = <expression>` inside a theory to supply a value for that role. A named group can predict several roles together.

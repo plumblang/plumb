@@ -488,6 +488,7 @@ impl<'a, 'k> MarginalSubsets<'a, 'k> {
             cmp: &compare,
             bridge_id: self.kernel.bridge_id.clone(),
             measures: BTreeMap::new(),
+            assumption_hitting_sets: None,
             ..*self.kernel
         };
         let budgets = Budgets(

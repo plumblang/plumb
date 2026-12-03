@@ -521,7 +521,9 @@ pub(crate) fn evaluate_fit(
     };
     let mut output = Factors::new();
     let mut finding =
-        evaluate_with_kernel(prog, &cmp, memo, factors, |k, _| k.gls(fit, &mut output));
+        evaluate_with_kernel(prog, &cmp, memo, factors, Default::default(), |k, _| {
+            k.gls(fit, &mut output)
+        });
     factors.extend(output);
     finding.assumptions = crate::evaluate::ledger::own_obligation_ledger(prog, &cmp.name);
     finding

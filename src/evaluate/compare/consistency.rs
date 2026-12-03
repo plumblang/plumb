@@ -9,7 +9,8 @@ use super::{
 };
 use super::{CovSandwich, Matrix};
 use crate::domain::{
-    ConflictKind, EvidenceMethod, Finding, Outcome, RefusalReason, UnresolvedReason,
+    AssumptionHittingSets, ConflictKind, EvidenceMethod, Finding, Outcome, RefusalReason,
+    UnresolvedReason,
 };
 use crate::evaluate::ledger::{collect_compare_ledger, default_boxes};
 use crate::evaluate::num::{
@@ -163,6 +164,8 @@ impl Exhaustion {
         )
     }
 }
+const MAX_HITTING_SETS: usize = 32;
+const MAX_HITTING_SET_STEPS: usize = 4096;
 
 pub fn evaluate_consistency_graph(
     program: &ElaboratedProgram,
@@ -179,8 +182,7 @@ pub fn evaluate_consistency_graph_with_budget(
     evaluate_graph(
         program,
         compare,
-        &[],
-        None,
+        super::ComparisonEvidence::default(),
         &ComparisonMemo::new(&Default::default()),
         &Default::default(),
         search,
@@ -191,12 +193,17 @@ pub(super) fn evaluate_with_memo(
     compare: &ResolvedCompare,
     memo: &ComparisonMemo<'_>,
     factors: &super::Factors,
+    findings: Option<&BTreeMap<String, Finding>>,
+    proved_premises: &[String],
 ) -> Finding {
     evaluate_graph(
         program,
         compare,
-        &[],
-        None,
+        super::ComparisonEvidence {
+            blocks: &[],
+            findings,
+            proved_premises,
+        },
         memo,
         factors,
         &SearchBudget::default(),
@@ -210,12 +217,16 @@ pub(crate) fn evaluate_joint_blocks(
     findings: &BTreeMap<String, Finding>,
     memo: &ComparisonMemo<'_>,
     factors: &super::Factors,
+    proved_premises: &[String],
 ) -> Finding {
     evaluate_graph(
         program,
         compare,
-        blocks,
-        Some(findings),
+        super::ComparisonEvidence {
+            blocks,
+            findings: Some(findings),
+            proved_premises,
+        },
         memo,
         factors,
         &SearchBudget::default(),
@@ -229,12 +240,18 @@ pub(crate) fn evaluate_joint_likelihood(
     findings: &BTreeMap<String, Finding>,
     memo: &ComparisonMemo<'_>,
     factors: &super::Factors,
+    proved_premises: &[crate::domain::AssumptionId],
 ) -> Finding {
     evaluate_with_kernel(
         program,
         compare,
         memo.certificates,
         factors,
+        super::ComparisonEvidence {
+            blocks,
+            findings: Some(findings),
+            proved_premises,
+        },
         |kernel, planned| {
             kernel.run(planned, memo, |kernel, _, _| {
                 check_scoped_conditioning(kernel, blocks, findings)
@@ -246,8 +263,7 @@ pub(crate) fn evaluate_joint_likelihood(
 fn evaluate_graph(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
-    blocks: &[&ResolvedCompare],
-    findings: Option<&BTreeMap<String, Finding>>,
+    evidence: super::ComparisonEvidence<'_>,
     memo: &ComparisonMemo<'_>,
     factors: &super::Factors,
     search: &SearchBudget,
@@ -257,9 +273,10 @@ fn evaluate_graph(
         compare,
         memo.certificates,
         factors,
+        evidence,
         |kernel, planned| {
             search.record(&mut kernel.measures);
-            evaluate(kernel, planned, blocks, findings, memo, search)
+            evaluate(kernel, planned, memo, search)
         },
     )
 }
@@ -1044,9 +1061,14 @@ fn integral_dependencies(
     let mut seen = BTreeSet::new();
     while let Some((ev, expr, mut bound, outer)) = pending.pop() {
         let mut cacheable = true;
-        crate::syntax::ast::expression_names(expr, &mut bound, true, &mut |path, column, call| {
+        crate::syntax::ast::expression_names(expr, &mut bound, true, &mut |path, column, usage| {
+            use crate::syntax::ast::NameUse;
+            let call = usage == NameUse::Call;
             let name = path.dotted();
-            if column.is_some() || program.artifacts.contains_key(&name) {
+            if usage == NameUse::FoldSource
+                || column.is_some()
+                || program.artifacts.contains_key(&name)
+            {
                 cacheable = false;
                 return;
             }
@@ -1070,17 +1092,21 @@ fn integral_dependencies(
                             ..ev
                         },
                         &arm.body,
-                        arm.binders.iter().map(|b| b.text.as_str()).collect(),
+                        if call {
+                            arm.binders.iter().map(|b| b.text.as_str()).collect()
+                        } else {
+                            Vec::new()
+                        },
                     )
                 })
             } else if let [id] = path.segments.as_slice() {
                 if !path.declaration
-                    && !call
-                    && ev
-                        .theory
-                        .is_some_and(|t| t.params.iter().any(|p| p.name.text == id.text))
+                    && let Some(theory) = ev.theory
+                    && program.reads_parameter(theory, &id.text, call)
                 {
-                    dependencies.parameters.insert(name);
+                    if ev.binds_parameter(theory) {
+                        dependencies.parameters.insert(name);
+                    }
                     return;
                 }
                 ev.theory
@@ -1113,6 +1139,12 @@ fn integral_dependencies(
                     })
             } else if let [theory, def] = path.segments.as_slice() {
                 program.theories.get(&theory.text).and_then(|theory| {
+                    if program.reads_parameter(theory, &def.text, call) {
+                        if ev.binds_parameter(theory) {
+                            dependencies.parameters.insert(def.text.clone());
+                        }
+                        return None;
+                    }
                     let def = theory.defs.get(&def.text)?;
                     Some((
                         Ev {
@@ -1131,7 +1163,7 @@ fn integral_dependencies(
                 cacheable = false;
             }
             if let Some((callee, body, params)) = target
-                && seen.insert((body.span, callee.theory.map(|t| &t.name)))
+                && seen.insert((body.span, callee.theory.map(|t| &t.name), params.clone()))
             {
                 pending.push((callee, body, params, false));
             }
@@ -1420,12 +1452,14 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     if let Some(value) = env.lookup(&id.text)? {
                         return Ok(value.clone());
                     }
-                    if self.ev.theory.is_some_and(|theory| {
-                        theory.params.iter().any(|param| param.name.text == id.text)
-                    }) {
+                    let p = &self.ev.cx.program.resolved;
+                    if let Some(theory) = self.ev.theory
+                        && p.reads_parameter(theory, &id.text, false)
+                    {
                         return self
                             .globals
                             .get(&id.text)
+                            .filter(|_| self.ev.binds_parameter(theory))
                             .cloned()
                             .ok_or_else(|| format!("parameter `{}` has no value", id.text));
                     }
@@ -1527,6 +1561,17 @@ impl<'a, T: Field> GraphEval<'a, T> {
         }
         if let [name] = path.segments.as_slice() {
             let name = &name.text;
+            if let Some(theory) = ev.theory.filter(|_| !path.declaration)
+                && p.variant_parameter(theory, name)
+                && args.is_empty()
+            {
+                return self
+                    .globals
+                    .get(name)
+                    .filter(|_| ev.binds_parameter(theory))
+                    .cloned()
+                    .ok_or_else(|| format!("parameter `{name}` has no value"));
+            }
             let theory_def = ev
                 .theory
                 .filter(|_| !path.declaration)
@@ -1554,11 +1599,25 @@ impl<'a, T: Field> GraphEval<'a, T> {
             }
         } else if let [theory, name] = path.segments.as_slice()
             && let Some(theory) = p.theories.get(&theory.text)
-            && let Some(def) = theory.defs.get(&name.text)
         {
-            let bound =
-                self.arguments(def.params.iter().map(|p| p.name.text.as_str()), args, env)?;
-            return self.body(&def.body, Some(theory), None, &bound);
+            if (explicit && args.is_empty() && p.variant_parameter(theory, &name.text))
+                || (!explicit && p.reads_parameter(theory, &name.text, false))
+            {
+                return self
+                    .globals
+                    .get(&name.text)
+                    .filter(|_| ev.binds_parameter(theory))
+                    .cloned()
+                    .ok_or_else(|| format!("parameter `{}` has no value", path.dotted()));
+            }
+            if let Some(def) = theory.defs.get(&name.text) {
+                let bound =
+                    self.arguments(def.params.iter().map(|p| p.name.text.as_str()), args, env)?;
+                return self.body(&def.body, Some(theory), None, &bound);
+            }
+            if explicit {
+                return Err(format!("`{}` is not callable here", path.dotted()));
+            }
         }
         ev.name(path, env)
     }
@@ -2710,6 +2769,154 @@ impl<'a> Problem<'a> {
         }
     }
 }
+/// Branch on an uncovered core. A set is minimal exactly when every member is the
+/// sole hit of at least one core.
+fn assumption_hitting_sets(cores: &[BTreeSet<String>]) -> AssumptionHittingSets {
+    if cores.iter().any(BTreeSet::is_empty) {
+        return AssumptionHittingSets {
+            sets: Vec::new(),
+            complete: true,
+        };
+    }
+    // Scan sorted cores for shared singletons before spending the search budget.
+    let mut singletons: Vec<_> = cores
+        .iter()
+        .min_by_key(|core| core.len())
+        .into_iter()
+        .flatten()
+        .collect();
+    for core in cores {
+        let mut names = core.iter().peekable();
+        singletons.retain(|id| {
+            while names.next_if(|name| name < id).is_some() {}
+            names.next_if_eq(id).is_some()
+        });
+    }
+    if singletons.len() > MAX_HITTING_SETS {
+        return AssumptionHittingSets {
+            sets: singletons
+                .into_iter()
+                .take(MAX_HITTING_SETS)
+                .map(|id| vec![id.clone()])
+                .collect(),
+            complete: false,
+        };
+    }
+    let mut sets: Vec<_> = singletons
+        .iter()
+        .map(|&id| BTreeSet::from([id.clone()]))
+        .collect();
+    let mut seen = BTreeSet::from([BTreeSet::new()]);
+    let mut todo = VecDeque::from([BTreeSet::new()]);
+    let mut complete = true;
+    // Each branch adds one assumption, so the queue visits smaller sets first.
+    while let Some(set) = todo.pop_front() {
+        if sets.iter().any(|old: &BTreeSet<_>| old.is_subset(&set)) {
+            continue;
+        }
+        if let Some(core) = cores
+            .iter()
+            .filter(|core| core.is_disjoint(&set))
+            .min_by_key(|core| core.len())
+        {
+            for assumption in core {
+                if singletons.binary_search(&assumption).is_ok() {
+                    continue;
+                }
+                let mut next = set.clone();
+                next.insert(assumption.clone());
+                if !seen.contains(&next) {
+                    if seen.len() == MAX_HITTING_SET_STEPS {
+                        complete = false;
+                        break;
+                    }
+                    seen.insert(next.clone());
+                    todo.push_back(next);
+                }
+            }
+        } else if set.iter().all(|assumption| {
+            cores.iter().any(|core| {
+                let mut shared = core.intersection(&set);
+                shared.next() == Some(assumption) && shared.next().is_none()
+            })
+        }) {
+            if sets.len() == MAX_HITTING_SETS {
+                complete = false;
+                break;
+            }
+            sets.push(set);
+        }
+    }
+    let mut sets: Vec<Vec<_>> = sets
+        .into_iter()
+        .map(|set| set.into_iter().collect())
+        .collect();
+    sets.sort_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
+    AssumptionHittingSets { sets, complete }
+}
+
+fn core_assumptions(kernel: &Kernel<'_>, core: &[usize]) -> BTreeSet<String> {
+    let program = kernel.prog;
+    let mut reduced = kernel.cmp.clone();
+    reduced.observed = core
+        .iter()
+        .map(|&i| kernel.cmp.observed[i].clone())
+        .collect();
+    if let Some(Ok(plan)) = super::compare_plan(kernel.p, Some(program), &reduced) {
+        let read = plan.parameters_read();
+        for judge in &mut reduced.judges {
+            if let Judge::At(bindings) = &mut judge.node {
+                bindings.retain(|binding| read.contains(binding.name.text.as_str()));
+            }
+        }
+    }
+    let mut ledger = collect_compare_ledger(program, &reduced);
+    crate::evaluate::ledger::record_conflict_bindings(&reduced.name, &reduced.judges, &mut ledger);
+    let mut assumptions: BTreeSet<_> = ledger.assumptions.into_keys().collect();
+    if let Some(findings) = kernel.evidence.findings {
+        let mut deps = crate::evaluate::graph::compare_upstreams(program, &reduced);
+        let contributing_blocks: BTreeSet<_> = kernel
+            .evidence
+            .blocks
+            .iter()
+            .filter(|block| {
+                block.observed.iter().any(|obs| {
+                    reduced
+                        .observed
+                        .iter()
+                        .any(|path| path.dotted() == obs.dotted())
+                })
+            })
+            .map(|block| block.name.as_str())
+            .collect();
+        for (name, after) in kernel
+            .p
+            .active_scopes()
+            .flat_map(|scope| scope.dependencies())
+        {
+            if name == reduced.name || contributing_blocks.contains(name.as_str()) {
+                deps.extend(after.iter().map(Path::dotted));
+            }
+        }
+        deps.extend(assumptions.iter().filter_map(|id| {
+            Some(
+                kernel
+                    .p
+                    .assumptions
+                    .get(id)?
+                    .discharge
+                    .as_ref()?
+                    .claim
+                    .dotted(),
+            )
+        }));
+        for finding in deps.iter().filter_map(|dep| findings.get(dep)) {
+            assumptions.extend(finding.assumptions.assumptions.keys().cloned());
+        }
+    }
+    assumptions
+}
+
 fn conflict_core(
     kernel: &mut Kernel<'_>,
     joint: &Joint<'_>,
@@ -3057,39 +3264,45 @@ fn record_cores<T>(kernel: &mut Kernel<'_>, search: CoreSearch<T>) -> T {
         .measures
         .insert("conflict_cores.complete".into(), complete.to_string());
     let minimal = !cores.is_empty();
-    let (core, proof) = cores
-        .into_values()
-        .next()
-        .or(fallback)
-        .expect("joint conflict");
-    let mut reduced = kernel.cmp.clone();
-    reduced.observed = core
-        .iter()
-        .map(|&i| kernel.cmp.observed[i].clone())
+    let assumptions: Vec<_> = cores
+        .values()
+        .map(|(core, _)| core_assumptions(kernel, core))
         .collect();
-    let names = reduced
-        .observed
-        .iter()
-        .map(Path::dotted)
-        .collect::<Vec<_>>()
-        .join(",");
-    let mut ledger = collect_compare_ledger(kernel.prog, &reduced);
-    crate::evaluate::ledger::record_conflict_bindings(&reduced.name, &reduced.judges, &mut ledger);
+    if minimal {
+        kernel.assumption_hitting_sets = Some(assumption_hitting_sets(&assumptions));
+    }
+    let (names, size, proof, assumptions) =
+        if let Some((names, (core, proof))) = cores.into_iter().next() {
+            (
+                names,
+                core.len(),
+                proof,
+                assumptions.into_iter().next().unwrap(),
+            )
+        } else {
+            let (core, proof) = fallback.expect("joint conflict");
+            let mut names: Vec<_> = core
+                .iter()
+                .map(|&i| kernel.cmp.observed[i].dotted())
+                .collect();
+            names.sort();
+            (
+                names.join(","),
+                core.len(),
+                proof,
+                core_assumptions(kernel, &core),
+            )
+        };
     kernel.measures.extend([
         ("conflict_core".to_owned(), names.clone()),
-        ("conflict_core.size".to_owned(), core.len().to_string()),
+        ("conflict_core.size".to_owned(), size.to_string()),
         (
             "conflict_core.minimal".to_owned(),
             if minimal { "proved" } else { "unproved" }.into(),
         ),
         (
             "conflict_core.assumptions".to_owned(),
-            ledger
-                .assumptions
-                .keys()
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(","),
+            assumptions.into_iter().collect::<Vec<_>>().join(","),
         ),
     ]);
     proof
@@ -3261,16 +3474,14 @@ fn exact_pair_conflict<'a>(
     for ids in pairs.by_ref().take(limit) {
         let mut reduced = kernel.cmp.clone();
         reduced.observed = ids.map(|i| kernel.cmp.observed[i].clone()).to_vec();
-        let Some(Ok(subplan)) =
-            super::compare_plan(kernel.p, Some(&kernel.prog.axes_roles), &reduced)
-        else {
+        let Some(Ok(subplan)) = super::compare_plan(kernel.p, Some(kernel.prog), &reduced) else {
             continue;
         };
         let read = subplan.parameters_read();
         let individual_reads = ids.map(|i| {
             let mut single = reduced.clone();
             single.observed = vec![kernel.cmp.observed[i].clone()];
-            super::compare_plan(kernel.p, Some(&kernel.prog.axes_roles), &single)
+            super::compare_plan(kernel.p, Some(kernel.prog), &single)
                 .and_then(Result::ok)
                 .map(|plan| plan.parameters_read())
         });
@@ -3341,10 +3552,12 @@ fn exact_pair_conflict<'a>(
             let mut projected = Kernel {
                 cmp: &reduced,
                 measures: BTreeMap::new(),
+                assumption_hitting_sets: None,
                 bridge_id: kernel.bridge_id.clone(),
                 ..*kernel
             };
             let outcome = conflict_core(&mut projected, &joint, &budget, lower, search);
+            kernel.assumption_hitting_sets = projected.assumption_hitting_sets;
             kernel.measures.extend(
                 projected
                     .measures
@@ -3377,8 +3590,7 @@ impl RowPredictionCache {
     fn new(kernel: &Kernel<'_>, run: &ObsRun, index: usize, params: &Parameters) -> Self {
         let mut single = kernel.cmp.clone();
         single.observed = vec![single.observed[index].clone()];
-        let plan = super::compare_plan(kernel.p, Some(&kernel.prog.axes_roles), &single)
-            .and_then(Result::ok);
+        let plan = super::compare_plan(kernel.p, Some(kernel.prog), &single).and_then(Result::ok);
         let axes = match plan {
             Some(p) if run.selected.len() <= 64 => {
                 let read = p.parameters_read();
@@ -3829,8 +4041,7 @@ fn check_scoped_conditioning(
         })
         .collect();
     for cmp in blocks {
-        let planned =
-            crate::evaluate::roles::compare_plan(kernel.p, Some(&kernel.prog.axes_roles), cmp);
+        let planned = crate::evaluate::roles::compare_plan(kernel.p, Some(kernel.prog), cmp);
         let observed: Vec<_> = cmp
             .observed
             .iter()
@@ -3857,6 +4068,7 @@ fn check_scoped_conditioning(
             cmp: &scoped,
             measures: BTreeMap::new(),
             bridge_id: None,
+            assumption_hitting_sets: None,
             ..*kernel
         };
         scoped_kernel.gate_conditioning(&observed, &planned)?;
@@ -3867,11 +4079,12 @@ fn check_scoped_conditioning(
 fn evaluate<'k>(
     kernel: &mut Kernel<'k>,
     planned: &'k Planned<'k>,
-    blocks: &[&ResolvedCompare],
-    findings: Option<&BTreeMap<String, Finding>>,
     memo: &ComparisonMemo,
     search: &SearchBudget,
 ) -> Run<Outcome> {
+    let super::ComparisonEvidence {
+        blocks, findings, ..
+    } = kernel.evidence;
     let integrals = &memo.integrals;
     let observed = kernel
         .cmp
@@ -3902,7 +4115,8 @@ fn evaluate<'k>(
     ctx.graph_integrals = integrals.clone();
     let ev = Ev::root(&ctx, None, &one);
     let mut budget = Budgets::read(kernel, &ev, blocks)?;
-    let check_conditioning = |kernel: &mut Kernel<'k>| match findings {
+    let check_conditioning = |kernel: &mut Kernel<'k>| match findings.filter(|_| !blocks.is_empty())
+    {
         Some(findings) => check_scoped_conditioning(kernel, blocks, findings),
         None => kernel.gate_conditioning(&observed, planned),
     };
@@ -4170,8 +4384,8 @@ fn partition_tension(
     let mut sum = Interval::from_int(0);
     let unconstrained = Budgets::default();
     for (i, groups) in partitions.iter().enumerate() {
-        let bounds = if let Some(findings) = findings {
-            minimum(&findings[&blocks[i].name].measures)?
+        let bounds = if let Some((block, findings)) = blocks.get(i).zip(findings) {
+            minimum(&findings.get(&block.name)?.measures)?
         } else {
             let block = Problem::new(joint, groups, &unconstrained, true, search);
             Interval::new(block.lower(&block.outer).0, block.objective_upper()?)
@@ -4313,6 +4527,24 @@ mod tests {
     use crate::syntax::diag::Severity;
     use crate::syntax::span::SourceFile;
     use sha2::{Digest, Sha256};
+
+    #[test]
+    fn shared_singleton_survives_the_hitting_set_search_cap() {
+        let cores = ['a', 'b'].map(|group| {
+            (0..4095)
+                .map(|i| format!("obs.{group}{i:04}"))
+                .chain([String::from("obs.z")])
+                .collect()
+        });
+        let hits = assumption_hitting_sets(&cores);
+        assert!(!hits.complete);
+        assert_eq!(hits.sets.first().unwrap(), &["obs.z"]);
+        assert!(
+            hits.sets[1..]
+                .iter()
+                .all(|set| !set.iter().any(|id| id == "obs.z"))
+        );
+    }
 
     const AFFINE: &str = r#"
 assumption a.x : CalibrationAndInstrument

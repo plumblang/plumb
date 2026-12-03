@@ -32,7 +32,7 @@ type Measures = BTreeMap<String, String>;
 type Symbols = BTreeMap<String, Scalar>;
 
 pub fn evaluate_claim(program: &ElaboratedProgram, claim: &ResolvedClaim) -> Finding {
-    let mut assumptions = collect_claim_ledger(&program.resolved, claim);
+    let mut assumptions = collect_claim_ledger(program, claim);
     let mut measures = BTreeMap::new();
     let checker = Checker {
         program: &program.resolved,
@@ -77,6 +77,7 @@ pub fn evaluate_claim(program: &ElaboratedProgram, claim: &ResolvedClaim) -> Fin
         checker_id: Some(claim.method.name.text.clone()),
         bridge_id: None,
         measures,
+        assumption_hitting_sets: None,
     }
 }
 
@@ -167,6 +168,7 @@ struct Expand<'a> {
     share_lets: bool,
     candidate_only: bool,
     program: &'a ResolvedProgram,
+    active_theory: Option<Theory<'a>>,
     bindings: Symbols,
     nodes: Cell<usize>,
     definitions: Cell<usize>,
@@ -584,6 +586,16 @@ impl<'a> Expand<'a> {
             return self.clone_scalar(value);
         }
         if let Some(role) = role {
+            if let Some(symbol) = caller.locals.get(&path.dotted()) {
+                return if args.is_empty() {
+                    self.clone_scalar(symbol)
+                } else {
+                    Some(Scalar::Call(
+                        Function::Parameter(crate::syntax::ast::ROLE_REF.into(), role.into()),
+                        self.call_args(args, caller, depth)?,
+                    ))
+                };
+            }
             let arm = bridge?.arm(role)?;
             let bridge = bridge?;
             Self::spend(&self.definitions)?;
@@ -617,13 +629,21 @@ impl<'a> Expand<'a> {
                         args,
                     ));
                 }
-                if !matches!(arguments, Arguments::Reference) {
-                    return None;
+                if matches!(arguments, Arguments::Reference)
+                    || (args.is_empty() && self.program.variant_parameter(decl, name))
+                {
+                    if let Some(active) = &self.active_theory {
+                        let model = self.program.theories.get(active.name)?;
+                        if !self.program.theory_chain_contains(model, decl) {
+                            return None;
+                        }
+                        return self.clone_scalar(active.params.get(name)?);
+                    }
+                    return match theory.params.get(name).or_else(|| self.bindings.get(name)) {
+                        Some(value) => self.clone_scalar(value),
+                        None => Some(Scalar::Variable(format!("{}.{name}", theory.name))),
+                    };
                 }
-                return match theory.params.get(name).or_else(|| self.bindings.get(name)) {
-                    Some(value) => self.clone_scalar(value),
-                    None => Some(Scalar::Variable(format!("{}.{name}", theory.name))),
-                };
             }
             if let Some(def) = decl.defs.get(name) {
                 if self.candidate_only
@@ -2239,6 +2259,7 @@ impl<'a> Checker<'a> {
             ),
             candidate_only: false,
             program: self.program,
+            active_theory: None,
             bindings: Symbols::new(),
             nodes: Cell::new(MAX_LOWERING_NODES),
             definitions: Cell::new(MAX_DEF_EXPANSIONS),

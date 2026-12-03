@@ -8,9 +8,9 @@ use crate::domain::json::parse_json_strict;
 use crate::domain::units::normalize_unit_factors;
 use crate::stdlib::{STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, is_std_module, is_std_source_path};
 use crate::syntax::ast::{
-    Arg, Arm, BinOp, Decimal, Def, Domain, Expr, ExprKind, Goal, Judge, Layer, MATH_BUILTINS,
-    Method, MethodArg, Param, Path, Prop, ScopeEntry, SelectMode, Stage, Type, TypeArg, UnOp,
-    UnitExpr, Verb, free_names, is_alpha_cut, visit_names,
+    Arg, Arm, BinOp, BindingValue, Decimal, Def, Domain, Expr, ExprKind, Goal, Judge, Layer,
+    MATH_BUILTINS, Method, MethodArg, Param, Path, Prop, ScopeEntry, SelectMode, Stage, Type,
+    TypeArg, UnOp, UnitExpr, Verb, free_names, is_alpha_cut, visit_names,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
@@ -39,6 +39,87 @@ pub fn elaborate(
 }
 
 pub(crate) type DefDimensions = BTreeMap<(String, String), Dim>;
+
+type RoleArm<'p> = (Option<&'p ResolvedTheory>, &'p Arm);
+type RoleArms<'p> = dyn Fn(&str) -> Option<RoleArm<'p>> + 'p;
+type RowCoordinate<'p> = Option<(&'p str, DimRatVec)>;
+
+pub(crate) fn check_bound_arm_dimensions<'p>(
+    program: &'p ElaboratedProgram,
+    compare: &'p ResolvedCompare,
+    theory: Option<&'p ResolvedTheory>,
+    resolve_arm: &RoleArms<'p>,
+    rows: impl IntoIterator<Item = (&'p str, RowCoordinate<'p>)>,
+) -> Result<(), String> {
+    let p = &program.resolved;
+    let mut memo = DefDimensions::new();
+    let mut typer = Typer::new(
+        p,
+        &program.typed_tables,
+        &program.artifacts,
+        &program.observable_shapes,
+        &mut memo,
+    );
+    let at: BTreeMap<_, _> = compare
+        .judges
+        .iter()
+        .filter_map(|judge| match &judge.node {
+            Judge::At(bindings) => Some(bindings),
+            _ => None,
+        })
+        .flatten()
+        .map(|binding| (binding.name.text.as_str(), &binding.value))
+        .collect();
+    let mut checked = BTreeSet::new();
+    let mut binding_dims = BTreeMap::new();
+    for (role, coordinate) in rows {
+        if !checked.insert((role, coordinate)) {
+            continue;
+        }
+        let Some((lexical, arm)) = resolve_arm(role) else {
+            continue;
+        };
+        let dims = arm
+            .binders
+            .iter()
+            .map(|binder| {
+                let name = binder.text.as_str();
+                if let Some((coordinate, dim)) = coordinate
+                    && arm.coordinate_binds(name, coordinate)
+                {
+                    return Dim::from_vec(dim);
+                }
+                binding_dims
+                    .entry(name)
+                    .or_insert_with(|| {
+                        let mut scope = Scope::default();
+                        let actual = match at.get(name) {
+                            Some(BindingValue::Exact(expr)) => typer.infer(expr, &mut scope),
+                            Some(BindingValue::Interval { lo, hi }) => {
+                                typer.range_dim(lo, hi, &mut scope, false)
+                            }
+                            None => Dim::Any,
+                        };
+                        if actual == Dim::Any {
+                            theory
+                                .and_then(|t| Typer::theory_param(t, name))
+                                .map_or(Dim::Any, |bind| bind_value(&bind))
+                        } else {
+                            actual
+                        }
+                    })
+                    .clone()
+            })
+            .collect();
+        typer.role_arms = Some(resolve_arm);
+        typer.check_role_arm(role, lexical, arm, Some(dims));
+        if let Some(diagnostic) = typer.diags.first() {
+            return Err(diagnostic.message.clone());
+        }
+        typer.role_arms = None;
+    }
+    Ok(())
+}
 
 pub(crate) fn elaborate_with_dims(
     mut resolved: ResolvedProgram,
@@ -1487,33 +1568,97 @@ fn shape_of(ty: &Type) -> Option<ObservableShape> {
 #[derive(Debug, Clone)]
 enum Bind {
     Val(Dim),
-    Func(Dim),
+    Named(SignatureType),
     Row(String),
 }
 
 fn type_bind(ty: &Type) -> Bind {
-    match ty {
-        Type::Unit(unit) => Bind::Val(unit_dim(unit)),
-        Type::Named { name, args, .. } => match name.text.as_str() {
-            "Dimensionless" if args.is_empty() => Bind::Val(Dim::dimensionless()),
-            "Function" => Bind::Func(args.last().map_or(Dim::Any, type_arg_dim)),
-            _ => Bind::Val(Dim::Any),
-        },
-    }
+    SignatureType::from_type(ty).into_bind()
 }
 
 fn bind_value(bind: &Bind) -> Dim {
     match bind {
         Bind::Val(dim) => dim.clone(),
-        Bind::Func(_) | Bind::Row(_) => Dim::Any,
+        Bind::Named(_) | Bind::Row(_) => Dim::Any,
     }
 }
 
-fn bind_text(bind: &Bind) -> String {
-    match bind {
-        Bind::Val(dim) => dim_text(dim),
-        Bind::Func(dim) => format!("a function returning {}", dim_text(dim)),
-        Bind::Row(table) => format!("a row of `{table}`"),
+#[derive(Debug, Clone, PartialEq)]
+enum SignatureType {
+    Scalar(Dim),
+    Named(String, Vec<SignatureArg>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum SignatureArg {
+    Dimension(Dim),
+    Name(String),
+}
+
+impl SignatureType {
+    fn from_type(ty: &Type) -> Self {
+        match ty {
+            Type::Unit(unit) => Self::Scalar(unit_dim(unit)),
+            Type::Named { name, args, .. } if name.text == "Dimensionless" && args.is_empty() => {
+                Self::Scalar(Dim::dimensionless())
+            }
+            Type::Named { name, args, .. } => Self::Named(
+                name.text.clone(),
+                args.iter()
+                    .map(|arg| match arg {
+                        TypeArg::Name(path) if path.dotted() != "Dimensionless" => {
+                            SignatureArg::Name(path.dotted())
+                        }
+                        _ => SignatureArg::Dimension(type_arg_dim(arg)),
+                    })
+                    .collect(),
+            ),
+        }
+    }
+
+    fn into_bind(self) -> Bind {
+        match self {
+            Self::Scalar(dim) => Bind::Val(dim),
+            named => Bind::Named(named),
+        }
+    }
+
+    fn function_result(&self) -> Option<Self> {
+        let Self::Named(name, args) = self else {
+            return None;
+        };
+        if name != "Function" {
+            return None;
+        }
+        Some(match args.last()? {
+            SignatureArg::Dimension(dim) => Self::Scalar(dim.clone()),
+            SignatureArg::Name(name) => Self::Named(name.clone(), Vec::new()),
+        })
+    }
+
+    fn compatible(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Scalar(a), Self::Scalar(b)) => a.compatible(b),
+            _ => self == other,
+        }
+    }
+
+    fn text(&self) -> String {
+        match self {
+            Self::Scalar(dim) => dim_text(dim),
+            Self::Named(name, args) if args.is_empty() => name.clone(),
+            Self::Named(name, args) => {
+                let args = args
+                    .iter()
+                    .map(|arg| match arg {
+                        SignatureArg::Dimension(dim) => dim_text(dim),
+                        SignatureArg::Name(name) => name.clone(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("{name}[{args}]")
+            }
+        }
     }
 }
 
@@ -1661,6 +1806,14 @@ impl<'p> Scope<'p> {
         }
     }
 
+    fn in_definition(theory: Option<&'p ResolvedTheory>, def: &Def) -> Self {
+        let mut scope = Self::in_theory(theory);
+        for param in &def.params {
+            scope.push(&param.name.text, type_bind(&param.ty));
+        }
+        scope
+    }
+
     fn push(&mut self, name: &str, bind: Bind) {
         self.locals.push((name.to_string(), bind));
     }
@@ -1678,10 +1831,16 @@ impl<'p> Scope<'p> {
     }
 }
 
+enum ReferencedType<'p> {
+    Value(SignatureType),
+    Def(Option<&'p ResolvedTheory>, &'p Def),
+}
+
 enum Callee<'p> {
-    Local(Bind),
+    Function(Dim),
     Def(Option<&'p ResolvedTheory>, &'p Def),
     Theory(&'p ResolvedTheory),
+    VariantParameter(Dim),
     Builtin(&'p str),
     Opaque,
 }
@@ -1702,13 +1861,37 @@ pub(crate) fn certifies_scalar_input(
     typer.diags.is_empty()
 }
 
+fn arm_argument_dimensions(arm: &Arm, args: &[Arg], dims: Vec<Dim>) -> Option<Vec<Dim>> {
+    if args.len() != arm.binders.len() {
+        return None;
+    }
+    let mut slots = vec![None; args.len()];
+    for (arg, dim) in args.iter().zip(dims) {
+        let index = match &arg.name {
+            Some(name) => arm
+                .binders
+                .iter()
+                .position(|binder| binder.text == name.text)?,
+            None => slots.iter().position(Option::is_none)?,
+        };
+        if slots[index].replace(dim).is_some() {
+            return None;
+        }
+    }
+    slots.into_iter().collect()
+}
+
 struct Typer<'p, 'm> {
     require_scalar: bool,
+    role_arms: Option<&'m RoleArms<'p>>,
+    active_arms: BTreeSet<Span>,
+    checked_arms: BTreeMap<Span, Vec<Option<Vec<Dim>>>>,
     p: &'p ResolvedProgram,
     typed_tables: &'p BTreeMap<String, TypedTable>,
     artifacts: &'p BTreeMap<String, LoadedArtifact>,
     shapes: &'p BTreeMap<String, ObservableShape>,
     memo: &'m mut DefDimensions,
+    result_types: BTreeMap<(Option<&'p str>, Span), SignatureType>,
     active: BTreeSet<(String, String)>,
     diags: Vec<Diagnostic>,
 }
@@ -1723,11 +1906,15 @@ impl<'p, 'm> Typer<'p, 'm> {
     ) -> Self {
         Self {
             require_scalar: false,
+            role_arms: None,
+            active_arms: BTreeSet::new(),
+            checked_arms: BTreeMap::new(),
             p,
             typed_tables,
             artifacts,
             shapes,
             memo,
+            result_types: BTreeMap::new(),
             active: BTreeSet::new(),
             diags: Vec::new(),
         }
@@ -1745,11 +1932,11 @@ impl<'p, 'm> Typer<'p, 'm> {
     fn run(&mut self) {
         let p = self.p;
         for def in p.defs.values() {
-            self.def_dim(None, &def.def);
+            self.check_definition(None, &def.def);
         }
         for theory in p.theories.values() {
             for def in theory.defs.values() {
-                self.def_dim(Some(theory), def);
+                self.check_definition(Some(theory), def);
             }
         }
         self.check_nuisances();
@@ -1911,6 +2098,35 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
     }
 
+    fn check_definition(&mut self, theory: Option<&'p ResolvedTheory>, def: &'p Def) {
+        let before = self.diags.len();
+        self.def_dim(theory, def);
+        if let Some(ty) = &def.ty
+            && self.diags.len() == before
+        {
+            let want = SignatureType::from_type(ty);
+            match self.expr_result_type(&def.body, Scope::in_definition(theory, def), 0) {
+                Ok(got) if !got.compatible(&want) => self.dim_error(
+                    def.body.span,
+                    format!(
+                        "the body of `{}` has type {}, but its declared type is {}",
+                        def.name.text,
+                        got.text(),
+                        want.text()
+                    ),
+                ),
+                Err(why) => self.dim_error(
+                    def.body.span,
+                    format!(
+                        "cannot establish the result type of `{}`: {why}",
+                        def.name.text
+                    ),
+                ),
+                _ => {}
+            }
+        }
+    }
+
     fn def_dim(&mut self, theory: Option<&'p ResolvedTheory>, def: &'p Def) -> Dim {
         let key = (
             theory.map(|t| t.name.clone()).unwrap_or_default(),
@@ -1927,10 +2143,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                 declared.unwrap_or(Dim::Any)
             };
         }
-        let mut scope = Scope::in_theory(theory);
-        for param in &def.params {
-            scope.push(&param.name.text, type_bind(&param.ty));
-        }
+        let mut scope = Scope::in_definition(theory, def);
         let result = match &declared {
             Some(want) => {
                 let what = format!("the body of `{}`", def.name.text);
@@ -1955,7 +2168,7 @@ impl<'p, 'm> Typer<'p, 'm> {
     fn lookup_value(&mut self, path: &Path, scope: &Scope<'p>) -> Dim {
         let p = self.p;
         match path.segments.as_slice() {
-            _ if path.role_ref().is_some() => self.role_dim(path),
+            _ if let Some(role) = path.role_ref() => self.role_reference(role, None),
             [single] => {
                 let name = single.text.as_str();
                 if !path.declaration
@@ -2019,11 +2232,57 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
     }
 
-    /// The dimension of a role an arm body reads, as a value or applied to its coordinates.
-    fn role_dim(&self, path: &Path) -> Dim {
-        path.role_ref()
-            .and_then(|key| self.p.roles.get(key))
-            .map_or(Dim::Any, |role| role.dim())
+    fn role_reference(&mut self, role: &str, args: Option<(&[Arg], Vec<Dim>)>) -> Dim {
+        if let Some((lexical, arm)) = self.role_arms.and_then(|resolve| resolve(role)) {
+            match args {
+                None => self.check_role_arm(role, lexical, arm, None),
+                Some((args, dims)) => {
+                    if let Some(dims) = arm_argument_dimensions(arm, args, dims) {
+                        self.check_role_arm(role, lexical, arm, Some(dims));
+                    }
+                }
+            }
+        }
+        self.p.roles.get(role).map_or(Dim::Any, |role| role.dim())
+    }
+
+    fn check_role_arm(
+        &mut self,
+        role: &str,
+        lexical: Option<&'p ResolvedTheory>,
+        arm: &'p Arm,
+        dims: Option<Vec<Dim>>,
+    ) {
+        if self
+            .checked_arms
+            .get(&arm.span)
+            .is_some_and(|seen| seen.contains(&dims))
+            || self.active_arms.contains(&arm.span)
+        {
+            return;
+        }
+        if self.active_arms.len() >= 128 {
+            self.dim_error(
+                arm.span,
+                "role bindings are nested too deeply to check their dimensions".into(),
+            );
+            return;
+        }
+        self.active_arms.insert(arm.span);
+        let mut scope = Scope::in_theory(lexical);
+        if let Some(dims) = &dims {
+            for (binder, dim) in arm.binders.iter().zip(dims) {
+                scope.push(&binder.text, Bind::Val(dim.clone()));
+            }
+        }
+        // A bare role read supplies no locals. The arm reads lexical definitions,
+        // conventions, and theory parameters directly.
+        if let Some(role_decl) = self.p.roles.get(role) {
+            let what = format!("the arm for role `{role}`");
+            self.expect_dim(&arm.body, &role_decl.dim(), &mut scope, &what);
+        }
+        self.active_arms.remove(&arm.span);
+        self.checked_arms.entry(arm.span).or_default().push(dims);
     }
 
     fn def_value(&mut self, theory: Option<&'p ResolvedTheory>, def: &'p Def) -> Dim {
@@ -2049,18 +2308,28 @@ impl<'p, 'm> Typer<'p, 'm> {
     fn callee(&self, path: &Path, scope: &Scope<'p>) -> Callee<'p> {
         let p = self.p;
         match path.segments.as_slice() {
-            _ if path.role_ref().is_some() => Callee::Local(Bind::Func(self.role_dim(path))),
             [single] => {
                 let name = single.text.as_str();
                 if !path.declaration
                     && let Some(bind) = scope.local(name)
                 {
-                    return Callee::Local(bind.clone());
+                    return match bind {
+                        Bind::Named(ty) => ty
+                            .function_result()
+                            .map(|result| Callee::Function(bind_value(&result.into_bind())))
+                            .unwrap_or(Callee::Opaque),
+                        _ => Callee::Opaque,
+                    };
                 }
-                if let Some(theory) = scope.theory.filter(|_| !path.declaration)
-                    && let Some(def) = theory.defs.get(name)
-                {
-                    return Callee::Def(Some(theory), def);
+                if let Some(theory) = scope.theory.filter(|_| !path.declaration) {
+                    if let Some(def) = theory.defs.get(name) {
+                        return Callee::Def(Some(theory), def);
+                    }
+                    if p.variant_parameter(theory, name)
+                        && let Some(bind) = Self::theory_param(theory, name)
+                    {
+                        return Callee::VariantParameter(bind_value(&bind));
+                    }
                 }
                 if let Some(def) = p.defs.get(name) {
                     return Callee::Def(None, &def.def);
@@ -2080,14 +2349,17 @@ impl<'p, 'm> Typer<'p, 'm> {
                 if !self.require_scalar
                     && (path.declaration || scope.local(&head.text).is_none()) =>
             {
-                match p
-                    .theories
-                    .get(&head.text)
-                    .and_then(|t| t.defs.get(&member.text).map(|d| (t, d)))
-                {
-                    Some((theory, def)) => Callee::Def(Some(theory), def),
-                    None => Callee::Opaque,
+                if let Some(theory) = p.theories.get(&head.text) {
+                    if let Some(def) = theory.defs.get(&member.text) {
+                        return Callee::Def(Some(theory), def);
+                    }
+                    if p.variant_parameter(theory, &member.text)
+                        && let Some(bind) = Self::theory_param(theory, &member.text)
+                    {
+                        return Callee::VariantParameter(bind_value(&bind));
+                    }
                 }
+                Callee::Opaque
             }
             _ => Callee::Opaque,
         }
@@ -2143,6 +2415,28 @@ impl<'p, 'm> Typer<'p, 'm> {
                     let what = format!("argument `{}` of `{name}`", param.name.text);
                     self.expect_dim(&arg.value, &want, scope, &what);
                 }
+                Some((param, Bind::Named(want))) => {
+                    match self.expr_result_type(&arg.value, scope.clone(), 0) {
+                        Ok(got) if got.compatible(&want) => {}
+                        Ok(got) => self.dim_error(
+                            arg.value.span,
+                            format!(
+                                "argument `{}` of `{name}` has type {}, expected {}",
+                                param.name.text,
+                                got.text(),
+                                want.text()
+                            ),
+                        ),
+                        Err(why) => self.dim_error(
+                            arg.value.span,
+                            format!(
+                                "cannot establish the type of argument `{}` of `{name}`: {why}",
+                                param.name.text
+                            ),
+                        ),
+                    }
+                    self.infer(&arg.value, scope);
+                }
                 _ => {
                     self.infer(&arg.value, scope);
                 }
@@ -2177,14 +2471,22 @@ impl<'p, 'm> Typer<'p, 'm> {
     }
 
     fn call(&mut self, callee: &Path, args: &[Arg], scope: &mut Scope<'p>) -> Dim {
+        if let Some(role) = callee.role_ref() {
+            let dims = self.infer_args(args, scope);
+            return self.role_reference(role, Some((args, dims)));
+        }
         match self.callee(callee, scope) {
-            Callee::Local(Bind::Func(ret)) => {
+            Callee::Function(ret) => {
                 self.infer_args(args, scope);
                 ret
             }
-            Callee::Local(Bind::Val(_) | Bind::Row(_)) | Callee::Opaque => {
+            Callee::Opaque => {
                 self.infer_args(args, scope);
                 Dim::Any
+            }
+            Callee::VariantParameter(dim) => {
+                self.positional(&callee.dotted(), callee.span, args, 0);
+                dim
             }
             Callee::Def(theory, def) => {
                 self.check_args(callee, &def.params, args, true, scope);
@@ -2538,7 +2840,14 @@ impl<'p, 'm> Typer<'p, 'm> {
     }
     fn let_dim(&mut self, name: &str, value: &Expr, body: &Expr, scope: &mut Scope<'p>) -> Dim {
         let dim = self.infer(value, scope);
-        scope.push(name, Bind::Val(dim));
+        let bind = if matches!(dim, Dim::Any) {
+            self.expr_result_type(value, scope.clone(), 0)
+                .map(SignatureType::into_bind)
+                .unwrap_or(Bind::Val(dim))
+        } else {
+            Bind::Val(dim)
+        };
+        scope.push(name, bind);
         let result = self.infer(body, scope);
         scope.pop();
         result
@@ -2853,6 +3162,18 @@ impl<'p, 'm> Typer<'p, 'm> {
                     continue;
                 };
                 let want = bind_value(&type_bind(&param.ty));
+                if theory.variant
+                    && theory.origins.get(&param.name.text) == Some(&theory.name)
+                    && matches!(want, Dim::Any)
+                {
+                    self.dim_error(
+                        param.name.span,
+                        format!(
+                            "free parameter `{}` needs a scalar type with defined units",
+                            param.name.text
+                        ),
+                    );
+                }
                 let what = format!("a bound of parameter `{}`", param.name.text);
                 self.expect_dim(lo, &want, &mut Scope::default(), &what);
                 self.expect_dim(hi, &want, &mut Scope::default(), &what);
@@ -2941,12 +3262,10 @@ impl<'p, 'm> Typer<'p, 'm> {
                     continue;
                 };
                 let (was_arity, arity) = (was_params.len(), params.len());
-                let changed_param = params.iter().zip(&was_params).position(|pair| match pair {
-                    (Bind::Val(a), Bind::Val(b)) | (Bind::Func(a), Bind::Func(b)) => {
-                        !a.compatible(b)
-                    }
-                    _ => true,
-                });
+                let changed_param = params
+                    .iter()
+                    .zip(&was_params)
+                    .position(|(a, b)| !a.compatible(b));
                 let span = theory
                     .params
                     .iter()
@@ -2968,19 +3287,19 @@ impl<'p, 'm> Typer<'p, 'm> {
                         format!(
                             "parameter {} of `{name}` has type {} but replaces a member of `{}` whose parameter has type {}",
                             index + 1,
-                            bind_text(&params[index]),
+                            params[index].text(),
                             parent.name,
-                            bind_text(&was_params[index])
+                            was_params[index].text()
                         ),
                     );
                 } else if !now.compatible(&was) {
                     self.dim_error(
                         span,
                         format!(
-                            "`{name}` has dimension {} but replaces a member of `{}` with dimension {}",
-                            dim_text(&now),
+                            "`{name}` has type {} but replaces a member of `{}` with type {}",
+                            now.text(),
                             parent.name,
-                            dim_text(&was)
+                            was.text()
                         ),
                     );
                 }
@@ -2988,18 +3307,172 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
     }
 
-    /// The number of arguments and the dimension of a theory's parameter or def.
+    /// The argument and result types of a theory member.
     fn member_signature(
         &mut self,
         theory: &'p ResolvedTheory,
         name: &str,
-    ) -> Option<(Vec<Bind>, Dim)> {
-        if let Some(bind) = Self::theory_param(theory, name) {
-            return Some((Vec::new(), bind_value(&bind)));
+    ) -> Option<(Vec<SignatureType>, SignatureType)> {
+        if let Some(param) = theory.params.iter().find(|param| param.name.text == name) {
+            return Some((Vec::new(), SignatureType::from_type(&param.ty)));
         }
         let def = theory.defs.get(name)?;
-        let params = def.params.iter().map(|p| type_bind(&p.ty)).collect();
-        Some((params, self.def_dim(Some(theory), def)))
+        let params = def
+            .params
+            .iter()
+            .map(|p| SignatureType::from_type(&p.ty))
+            .collect();
+        let result = match &def.ty {
+            Some(ty) => Ok(SignatureType::from_type(ty)),
+            None => self.expr_result_type(&def.body, Scope::in_definition(Some(theory), def), 0),
+        };
+        match result {
+            Ok(result) => Some((params, result)),
+            Err(why) => {
+                self.dim_error(
+                    def.body.span,
+                    format!("cannot establish the result type of `{name}`: {why}"),
+                );
+                None
+            }
+        }
+    }
+
+    fn expr_result_type(
+        &mut self,
+        expr: &Expr,
+        mut scope: Scope<'p>,
+        depth: usize,
+    ) -> Result<SignatureType, &'static str> {
+        if depth >= 64 {
+            return Err("expression nesting exceeds the type-checking limit");
+        }
+        let mut aliases = BTreeSet::new();
+        let mut expr = expr;
+        let result = loop {
+            let reference = match &expr.kind {
+                ExprKind::Name(path) => self.referenced_type(path, false, &scope)?,
+                ExprKind::Call { callee, .. } => self.referenced_type(callee, true, &scope)?,
+                ExprKind::Let { var, value, body } => {
+                    let value = self.expr_result_type(value, scope.clone(), depth + 1)?;
+                    scope.push(&var.text, value.into_bind());
+                    expr = body;
+                    continue;
+                }
+                ExprKind::If { yes, no, .. } => {
+                    let a = self.expr_result_type(yes, scope.clone(), depth + 1)?;
+                    let b = self.expr_result_type(no, scope, depth + 1)?;
+                    if !a.compatible(&b) {
+                        return Err("the branches have different result types");
+                    }
+                    break a;
+                }
+                _ => None,
+            };
+            match reference {
+                Some(ReferencedType::Value(ty)) => break ty,
+                Some(ReferencedType::Def(owner, def)) => {
+                    if let Some(ty) = &def.ty {
+                        break SignatureType::from_type(ty);
+                    }
+                    let key = (owner.map(|t| t.name.as_str()), def.name.span);
+                    if let Some(ty) = self.result_types.get(&key) {
+                        break ty.clone();
+                    }
+                    if !aliases.insert(key) {
+                        return Err("the definition depends on itself");
+                    }
+                    expr = &def.body;
+                    scope = Scope::in_definition(owner, def);
+                }
+                None => {
+                    let dim = self.infer(expr, &mut scope);
+                    break SignatureType::Scalar(dim);
+                }
+            }
+        };
+        if matches!(result, SignatureType::Scalar(Dim::Any)) {
+            return Err("the expression has no known scalar dimension or named value type");
+        }
+        for key in aliases {
+            self.result_types.insert(key, result.clone());
+        }
+        Ok(result)
+    }
+
+    fn referenced_type(
+        &self,
+        path: &Path,
+        call: bool,
+        scope: &Scope<'p>,
+    ) -> Result<Option<ReferencedType<'p>>, &'static str> {
+        let (owner, name) = match path.segments.as_slice() {
+            [name] => (scope.theory, name.text.as_str()),
+            [owner, name] => (self.p.theories.get(&owner.text), name.text.as_str()),
+            _ => (None, ""),
+        };
+        let local = (path.segments.len() == 1)
+            .then(|| scope.local(name))
+            .flatten();
+        let binding = local
+            .cloned()
+            .or_else(|| owner.and_then(|t| Self::theory_param(t, name)));
+        if let Some(bind) = binding {
+            let ty = match bind {
+                Bind::Named(ty) => ty,
+                Bind::Val(dim) => SignatureType::Scalar(dim),
+                Bind::Row(_) => return Err("a table row is not a standalone value"),
+            };
+            if !call
+                || (local.is_none() && owner.is_some_and(|t| self.p.variant_parameter(t, name)))
+            {
+                return Ok(Some(ReferencedType::Value(ty)));
+            }
+            if let Some(result) = ty.function_result() {
+                return Ok(Some(ReferencedType::Value(result)));
+            }
+        }
+        if let Some(t) = owner
+            && let Some(def) = t.defs.get(name)
+        {
+            if !call && !def.params.is_empty() {
+                return Err("the definition requires arguments");
+            }
+            return Ok(Some(ReferencedType::Def(Some(t), def)));
+        }
+        let name = path.dotted();
+        if let Some(global) = self.p.defs.get(&name) {
+            if !call && !global.def.params.is_empty() {
+                return Err("the definition requires arguments");
+            }
+            return Ok(Some(ReferencedType::Def(None, &global.def)));
+        }
+        if !call {
+            if let Some(convention) = self.p.conventions.get(&name) {
+                return Ok(Some(ReferencedType::Value(SignatureType::from_type(
+                    &convention.ty,
+                ))));
+            }
+            if let Some(artifact) = self.p.artifacts.get(&name) {
+                return Ok(Some(ReferencedType::Value(SignatureType::from_type(
+                    &artifact.ty,
+                ))));
+            }
+            if self.p.tables.contains_key(&name) {
+                return Ok(Some(ReferencedType::Value(SignatureType::Named(
+                    "Table".into(),
+                    Vec::new(),
+                ))));
+            }
+            if let Some(observable) = self.p.observables.get(&name)
+                && matches!(self.shapes.get(&name), Some(ObservableShape::Vector { .. }))
+            {
+                return Ok(Some(ReferencedType::Value(SignatureType::from_type(
+                    &observable.ty,
+                ))));
+            }
+        }
+        Ok(None)
     }
 
     /// Types every arm against its role; `nearer` lists the theories between the one in scope and the
@@ -4216,8 +4689,16 @@ fn canonical_items(
                     ),
                     sexpr("params", params),
                     sexpr("grants", grants),
+                    sexpr(
+                        "origins",
+                        t.origins.iter().map(|(member, origin)| {
+                            sexpr("member", [member, origin].into_iter().cloned())
+                        }),
+                    ),
                 ]
                 .into_iter()
+                .chain(t.variant.then(|| sexpr("variant", [])))
+                .chain((!t.relaxations.is_empty()).then(|| c_paths("relax", &t.relaxations)))
                 .chain(t.defs.values().map(c_def)),
             ),
         );

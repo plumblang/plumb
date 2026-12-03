@@ -518,6 +518,7 @@ fn scaling_treats_integrals_free_of_scaled_symbols_as_invariant_atoms() {
         share_lets: false,
         candidate_only: false,
         program: &program.resolved,
+        active_theory: None,
         bindings: Symbols::new(),
         nodes: Cell::new(MAX_LOWERING_NODES),
         definitions: Cell::new(MAX_DEF_EXPANSIONS),

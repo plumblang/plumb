@@ -134,6 +134,7 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
     out.push('\n');
     for finding in body.findings.values() {
         out.push_str(&format_finding_line(finding));
+        write_assumption_hitting_sets(&mut out, finding, false);
         if body.scope_id.is_some() {
             for (key, lo) in &finding.measures {
                 if let Some(param) = key
@@ -250,6 +251,40 @@ fn format_finding_line(f: &Finding) -> String {
         f.assumptions.assumptions.len(),
         ontology_count
     )
+}
+
+fn write_assumption_hitting_sets(out: &mut String, finding: &Finding, markdown: bool) {
+    let Some(hitting) = &finding.assumption_hitting_sets else {
+        return;
+    };
+    let indent = if markdown { "\n" } else { "    " };
+    let mut line = |text: &str| {
+        out.push_str(indent);
+        out.push_str(text);
+        out.push('\n');
+    };
+    line(
+        "Minimal assumption sets intersecting every detected conflict core. Relaxing a set still requires a new consistency check.",
+    );
+    if hitting.sets.is_empty() && hitting.complete {
+        line("An empty assumption ledger leaves a conflict core untouched by any assumption set.");
+    }
+    for set in &hitting.sets {
+        line(&format!("- {}", set.join(", ")));
+    }
+    if !hitting.complete {
+        line("Assumption set enumeration reached its limit.");
+    }
+    if finding
+        .measures
+        .get("conflict_cores.complete")
+        .is_some_and(|complete| complete == "false")
+    {
+        line("Conflict core enumeration is incomplete.");
+    }
+    if markdown {
+        out.push('\n');
+    }
 }
 
 /// A value with its unit, a space apart; the dimensionless unit `1` is not printed.
@@ -456,6 +491,7 @@ pub fn render_markdown(receipt: &Receipt) -> String {
                 "  - χ² cutoff {display} at alpha {alpha} with {dof} degrees of freedom\n"
             ));
         }
+        write_assumption_hitting_sets(&mut out, finding, true);
     }
     if !receipt.body.emitted.is_empty() {
         out.push_str("\n## Emitted factors\n\n");
@@ -553,6 +589,7 @@ mod tests {
             checker_id: None,
             bridge_id: None,
             measures: BTreeMap::new(),
+            assumption_hitting_sets: None,
         }
     }
 
@@ -730,6 +767,7 @@ mod tests {
             checker_id: None,
             bridge_id: None,
             measures: open_measures,
+            assumption_hitting_sets: None,
         };
         let open_line = format_finding_line(&open);
         assert!(

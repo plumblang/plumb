@@ -1,7 +1,8 @@
 use crate::domain::AssumptionKind;
 use crate::domain::{
-    ComparisonRecord, ConflictKind, Disposition, EvidenceMethod, ExecutionState, Finding, Outcome,
-    PremiseAdmissibility, RefusalReason, UnassessedReason, UnresolvedReason,
+    AssumptionHittingSets, ComparisonRecord, ConflictKind, Disposition, EvidenceMethod,
+    ExecutionState, Finding, Outcome, PremiseAdmissibility, RefusalReason, UnassessedReason,
+    UnresolvedReason,
 };
 use crate::evaluate::graph::{
     Node, Target, bridge_theory, detect_aliased_data_leaves, detect_circular_calibration,
@@ -45,8 +46,8 @@ mod systematics;
 mod validated;
 use eval::*;
 pub(crate) use eval::{ConstVal, eval_const_expr};
-pub(crate) use forward::box_narrowed;
 use forward::*;
+pub(crate) use forward::{box_narrowed, row_coordinate_name};
 use kernels::*;
 
 const MAX_BOX_DIMENSIONS: usize = 10;
@@ -136,6 +137,8 @@ pub fn evaluate_compare(program: &ElaboratedProgram, compare: &ResolvedCompare) 
         compare,
         &ComparisonMemo::new(&CertificateSession::default()),
         &Factors::new(),
+        None,
+        &[],
     )
 }
 pub(crate) fn evaluate_compare_with_memo(
@@ -143,17 +146,37 @@ pub(crate) fn evaluate_compare_with_memo(
     compare: &ResolvedCompare,
     memo: &ComparisonMemo<'_>,
     factors: &Factors,
+    findings: Option<&BTreeMap<String, Finding>>,
+    proved_premises: &[String],
 ) -> Finding {
     if compare.method.name.text == "consistency_graph" {
-        return consistency::evaluate_with_memo(program, compare, memo, factors);
+        return consistency::evaluate_with_memo(
+            program,
+            compare,
+            memo,
+            factors,
+            findings,
+            proved_premises,
+        );
     }
     evaluate_with_kernel(
         program,
         compare,
         memo.certificates,
         factors,
+        ComparisonEvidence {
+            proved_premises,
+            ..Default::default()
+        },
         |kernel, planned| kernel.run(planned, memo, Kernel::gate_conditioning),
     )
+}
+
+#[derive(Clone, Copy, Default)]
+struct ComparisonEvidence<'a> {
+    blocks: &'a [&'a ResolvedCompare],
+    findings: Option<&'a BTreeMap<String, Finding>>,
+    proved_premises: &'a [String],
 }
 
 /// The plan of a comparison against a theory or a bridge; `None` for any other model.
@@ -164,16 +187,19 @@ fn evaluate_with_kernel(
     compare: &ResolvedCompare,
     memo: &CertificateSession<'_>,
     factors: &Factors,
+    evidence: ComparisonEvidence<'_>,
     run: impl for<'k> FnOnce(&mut Kernel<'k>, &'k Planned<'k>) -> Run<Outcome>,
 ) -> Finding {
-    let planned = compare_plan(&program.resolved, Some(&program.axes_roles), compare);
+    let planned = compare_plan(&program.resolved, Some(program), compare);
     let mut kernel = Kernel {
         memo,
         factors,
         prog: program,
         p: &program.resolved,
         cmp: compare,
+        evidence,
         measures: BTreeMap::new(),
+        assumption_hitting_sets: None,
         bridge_id: None,
         evaluated_model: None,
     };
@@ -217,6 +243,7 @@ fn evaluate_with_kernel(
     let Kernel {
         bridge_id,
         measures,
+        assumption_hitting_sets,
         ..
     } = kernel;
     let mut assumptions = planned_compare_ledger(program, compare, planned.and_then(Result::ok));
@@ -239,6 +266,7 @@ fn evaluate_with_kernel(
         checker_id: Some(compare.method.name.text.clone()),
         bridge_id,
         measures,
+        assumption_hitting_sets,
     }
 }
 
@@ -923,7 +951,9 @@ struct Kernel<'a> {
     prog: &'a ElaboratedProgram,
     p: &'a ResolvedProgram,
     cmp: &'a ResolvedCompare,
+    evidence: ComparisonEvidence<'a>,
     measures: BTreeMap<String, String>,
+    assumption_hitting_sets: Option<AssumptionHittingSets>,
     bridge_id: Option<String>,
     evaluated_model: Option<&'a ResolvedObservable>,
 }

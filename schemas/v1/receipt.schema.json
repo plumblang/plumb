@@ -196,6 +196,15 @@
           "type": "string",
           "description": "Comma-separated prediction or rule chains for the observed roles. A rule lists its inputs as name(inputs)."
         },
+        "assumption_hitting_sets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sets", "complete"],
+          "properties": {
+            "sets": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+            "complete": {"type": "boolean"}
+          }
+        },
         "measures": {"type": "object", "additionalProperties": {"type": "string"}}
       }
     },

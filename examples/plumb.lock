@@ -1637,9 +1637,10 @@
     },
     "gravity.varying_g_lunar_ranging": {
       "path": "gravity/varying_g_lunar_ranging.plumb",
-      "sha256": "f3dd6c13aade136f6618aaf87875e654a9ea9a9f1290ac8455db9a8866439926",
-      "byte_length": 2185,
-      "revision": 1,
+      "sha256": "ad6d6f97bb4666616f5a4d71514260d15c416a1ddc4309992f96705b6cc8243b",
+      "byte_length": 2336,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.gravity.lunar_ranging"
       ],

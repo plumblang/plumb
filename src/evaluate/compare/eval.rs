@@ -10,6 +10,9 @@ pub(super) fn eval_calculus<T: Field>(
         &ev.cx.program.resolved,
         Some(&ev.cx.program.typed_tables),
         ev.theory.map(|t| t.name.as_str()),
+        ev.plan
+            .map_or(ev.theory, |plan| plan.theory)
+            .map(|t| t.name.as_str()),
         expr,
         env.keys().cloned(),
     )
@@ -1023,6 +1026,7 @@ impl RowCtx {
 #[derive(Debug, Clone)]
 pub(super) struct Coord {
     pub(super) name: String,
+    pub(super) dim: DimRatVec,
     pub(super) unit_scale: UnitScale,
     pub(super) value_si: Real,
 }
@@ -1043,6 +1047,17 @@ pub(super) struct Ev<'e> {
 type EvalResult<T> = Result<T, String>;
 
 impl<'e> Ev<'e> {
+    pub(super) fn binds_parameter(&self, owner: &ResolvedTheory) -> bool {
+        self.plan
+            .map_or(self.theory, |plan| plan.theory)
+            .is_some_and(|active| {
+                self.cx
+                    .program
+                    .resolved
+                    .theory_chain_contains(active, owner)
+            })
+    }
+
     pub(super) fn root(
         cx: &'e Ctx<'e>,
         row: Option<&'e RowCtx>,
@@ -1169,14 +1184,14 @@ impl<'e> Ev<'e> {
                 return Ok(v.clone());
             }
             if !path.declaration
-                && self
-                    .theory
-                    .is_some_and(|t| t.params.iter().any(|p| p.name.text == n))
+                && let Some(theory) = self.theory
+                && p.reads_parameter(theory, n, false)
             {
                 let v = self
                     .cx
                     .globals
                     .get(n)
+                    .filter(|_| self.binds_parameter(theory))
                     .ok_or_else(|| format!("`{n}` {UNBOUND}"))?;
                 return lift(v.clone());
             }
@@ -1213,9 +1228,19 @@ impl<'e> Ev<'e> {
             }
         } else if let [t, d] = path.segments.as_slice()
             && let Some(theory) = p.theories.get(&t.text)
-            && let Some(def) = theory.defs.get(&d.text)
         {
-            return self.call_def(def, Some(theory), Vec::new());
+            if p.reads_parameter(theory, &d.text, false) {
+                let value = self
+                    .cx
+                    .globals
+                    .get(&d.text)
+                    .filter(|_| self.binds_parameter(theory))
+                    .ok_or_else(|| format!("`{}` {UNBOUND}", path.dotted()))?;
+                return lift(value.clone());
+            }
+            if let Some(def) = theory.defs.get(&d.text) {
+                return self.call_def(def, Some(theory), Vec::new());
+            }
         }
         if let Some(LoadedArtifact::Dense(data, _, _)) =
             self.cx.program.artifacts.get(&path.dotted())
@@ -1260,6 +1285,18 @@ impl<'e> Ev<'e> {
                 let vals = self.bind_params(&def.params, args, env)?;
                 return self.call_def(def, Some(t), vals);
             }
+            if let Some(theory) = self.theory
+                && p.variant_parameter(theory, n)
+                && args.is_empty()
+            {
+                let value = self
+                    .cx
+                    .globals
+                    .get(n)
+                    .filter(|_| self.binds_parameter(theory))
+                    .ok_or_else(|| format!("`{n}` {UNBOUND}"))?;
+                return lift(value.clone());
+            }
             if let Some(d) = p.defs.get(n) {
                 let vals = self.bind_params(&d.def.params, args, env)?;
                 return self.call_def(&d.def, None, vals);
@@ -1277,10 +1314,20 @@ impl<'e> Ev<'e> {
         }
         if let [t, d] = callee.segments.as_slice()
             && let Some(theory) = p.theories.get(&t.text)
-            && let Some(def) = theory.defs.get(&d.text)
         {
-            let vals = self.bind_params(&def.params, args, env)?;
-            return self.call_def(def, Some(theory), vals);
+            if let Some(def) = theory.defs.get(&d.text) {
+                let vals = self.bind_params(&def.params, args, env)?;
+                return self.call_def(def, Some(theory), vals);
+            }
+            if args.is_empty() && p.variant_parameter(theory, &d.text) {
+                let value = self
+                    .cx
+                    .globals
+                    .get(&d.text)
+                    .filter(|_| self.binds_parameter(theory))
+                    .ok_or_else(|| format!("`{}` {UNBOUND}", callee.dotted()))?;
+                return lift(value.clone());
+            }
         }
         Err(format!("`{}` is not callable here", callee.display_name()))
     }
@@ -2014,6 +2061,7 @@ pub(crate) fn eval_const_expr(
                         owner: None,
                     },
                     path,
+                    crate::syntax::ast::NameUse::Value,
                 ) {
                     Some(Target::Node(Node::Def(name))) => (&p.defs[&name].def, None),
                     Some(Target::Node(Node::TheoryDef(t_name, member))) => {

@@ -466,11 +466,13 @@ impl Formatter<'_> {
             ItemKind::Theory {
                 name,
                 extends,
+                variant,
                 members,
             } => {
-                let mut text = format!("theory {}", name.text);
+                let keyword = if *variant { "variant" } else { "theory" };
+                let mut text = format!("{keyword} {}", name.text);
                 if let Some(parent) = extends {
-                    append_phrase(&mut text, "extends");
+                    append_phrase(&mut text, if *variant { "of" } else { "extends" });
                     append_phrase(&mut text, &parent.dotted());
                 }
                 text.push_str(" {");
@@ -490,13 +492,16 @@ impl Formatter<'_> {
                             .is_none_or(|p| m.span.start < p.span.start)
                     }) {
                         let text = match &member.node {
+                            Member::Param(p) if *variant => format!("free {}", param_text(p)),
                             Member::Param(p) => param_text(p),
                             Member::Assume(paths) => format!("assume {}", paths_text(paths)),
+                            Member::Relax(paths) => format!("relax {}", paths_text(paths)),
+                            Member::Def(def) if *variant => format!("swap {}", def_text(def)),
                             Member::Def(def) => def_text(def),
                         };
                         self.clause(member.span, text);
                     } else if let Some(prediction) = predictions.next() {
-                        self.prediction(prediction);
+                        self.prediction(prediction, *variant);
                     }
                 }
                 self.close_block(span, 0);
@@ -677,7 +682,8 @@ impl Formatter<'_> {
         }
     }
 
-    fn prediction(&mut self, item: &Item) {
+    fn prediction(&mut self, item: &Item, variant: bool) {
+        let keyword = if variant { "swap predict" } else { "predict" };
         let ItemKind::Predict {
             name,
             theory,
@@ -695,7 +701,7 @@ impl Formatter<'_> {
         {
             self.clause(
                 Span::new(item.span.file, item.span.start, arm.span.end),
-                format!("predict {}", arm_text(arm)),
+                format!("{keyword} {}", arm_text(arm)),
             );
             if let Some(g) = grants {
                 self.line(
@@ -707,9 +713,9 @@ impl Formatter<'_> {
             }
         } else {
             let mut header = if name.span == arms[0].label.span {
-                "predict".into()
+                keyword.into()
             } else {
-                format!("predict {id}")
+                format!("{keyword} {id}")
             };
             if let Some(g) = grants {
                 append_paths(&mut header, "assuming", &g.node);

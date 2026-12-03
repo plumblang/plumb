@@ -4,30 +4,33 @@ pub(in crate::evaluate) fn calculus<'p>(
     program: &'p ResolvedProgram,
     typed_tables: Option<&'p BTreeMap<String, TypedTable>>,
     theory: Option<&'p str>,
+    active: Option<&'p str>,
     expr: &Expr,
     locals: impl Iterator<Item = String>,
 ) -> Option<Scalar> {
-    expand_expr(program, typed_tables, theory, expr, locals, false)
+    expand_expr(program, typed_tables, theory, active, expr, locals, false)
 }
 
 fn expand_expr<'p>(
     program: &'p ResolvedProgram,
     typed_tables: Option<&'p BTreeMap<String, TypedTable>>,
     theory: Option<&'p str>,
+    active: Option<&'p str>,
     expr: &Expr,
     locals: impl Iterator<Item = String>,
     candidate_only: bool,
 ) -> Option<Scalar> {
-    let expand = Expand {
+    let mut expand = Expand {
         typed_tables,
         share_lets: false,
         candidate_only,
         program,
+        active_theory: None,
         bindings: Symbols::new(),
         nodes: Cell::new(32768),
         definitions: Cell::new(128),
     };
-    let theory = match theory {
+    expand.active_theory = match active {
         Some(name) => {
             let params = program
                 .theories
@@ -44,7 +47,10 @@ fn expand_expr<'p>(
         None => None,
     };
     let scope = Scope {
-        theory,
+        theory: match theory {
+            Some(name) => Some(expand.theory(name, Symbols::new())?),
+            None => None,
+        },
         locals: locals.map(|n| (n.clone(), Scalar::Variable(n))).collect(),
         ..Scope::default()
     };
@@ -108,7 +114,7 @@ pub(crate) fn effective_parameters<'p>(
     expr: &Expr,
     binders: impl Iterator<Item = String>,
 ) -> Option<BTreeSet<String>> {
-    let term = calculus(program, None, Some(theory), expr, binders)?;
+    let term = calculus(program, None, Some(theory), Some(theory), expr, binders)?;
     let simplified = simplify_deep(&term)?;
     let mut used = BTreeSet::new();
     simplified.visit(&mut |node| {
@@ -280,7 +286,7 @@ pub(crate) fn collect_non_structural_terms<'p>(
         }
     }
 
-    let Some(term) = expand_expr(program, None, theory, expr, binders, true) else {
+    let Some(term) = expand_expr(program, None, theory, theory, expr, binders, true) else {
         return;
     };
     let shielded = shield_high_powers(&term);

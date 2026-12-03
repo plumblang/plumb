@@ -35,6 +35,7 @@ pub enum Code {
     PredictionWithoutLineage = 321,
     OntologyInMeasurement = 322,
     InvalidSupersession = 323,
+    InvalidVariant = 324,
     DependencyCycle = 330,
     CandidateShadowing = 341,
     CandidateForbiddenItem = 342,
@@ -81,6 +82,7 @@ impl Code {
         Code::PredictionWithoutLineage,
         Code::OntologyInMeasurement,
         Code::InvalidSupersession,
+        Code::InvalidVariant,
         Code::DependencyCycle,
         Code::CandidateShadowing,
         Code::CandidateForbiddenItem,
@@ -188,6 +190,9 @@ impl Code {
             }
             Code::InvalidSupersession => {
                 "Declare `supersedes_for <observation> when not <assumption>` on a `measurement` or `inference` that replaces a different `measurement` or `inference`, naming only assumptions from that observation's `conditioned on ... requires` clause. A scope replacement budget names its complete observation group once and sets a fixed upper chi2 cut."
+            }
+            Code::InvalidVariant => {
+                "In a variant, relax a premise supplied by its base, swap an existing definition or prediction, or use `free` to set a parameter box."
             }
             Code::CandidateShadowing => {
                 "Choose a candidate name distinct from the referee and standard library symbols."

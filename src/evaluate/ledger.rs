@@ -1,9 +1,11 @@
 use crate::domain::{Assumption, AssumptionKind, AssumptionLedger};
 use crate::evaluate::graph::{
-    Lexical, Node, Target, bridge_theory, free_names, prop_exprs, resolve, resolve_global,
+    Lexical, Node, Target, bridge_theory, prop_exprs, resolve, resolve_global,
 };
-use crate::evaluate::roles::{AxesRoles, Owner, Plan, compare_plan};
-use crate::syntax::ast::{Binding, BindingValue, Expr, Goal, Judge, Path, Prop, Stage};
+use crate::evaluate::roles::{Owner, Plan, compare_plan};
+use crate::syntax::ast::{
+    Binding, BindingValue, Expr, Goal, Judge, Path, Prop, Stage, expression_names,
+};
 use crate::syntax::ir::{
     ElaboratedProgram, ResolvedBridge, ResolvedClaim, ResolvedCompare, ResolvedProgram,
     ResolvedReduction, ResolvedTheory,
@@ -34,7 +36,7 @@ enum Work<'p> {
 /// systematic that cancels algebraically still leaves its premises on the ledger.
 struct Closure<'p> {
     p: &'p ResolvedProgram,
-    axes: Option<&'p AxesRoles>,
+    program: &'p ElaboratedProgram,
     ledger: AssumptionLedger,
     candidate_grantors: BTreeMap<String, BTreeSet<String>>,
     seen: BTreeSet<String>,
@@ -79,10 +81,10 @@ pub(crate) fn default_boxes<'p>(
 }
 
 impl<'p> Closure<'p> {
-    fn new(p: &'p ResolvedProgram, axes: Option<&'p AxesRoles>) -> Self {
+    fn new(program: &'p ElaboratedProgram) -> Self {
         Self {
-            p,
-            axes,
+            p: &program.resolved,
+            program,
             ledger: AssumptionLedger::default(),
             candidate_grantors: BTreeMap::new(),
             seen: BTreeSet::new(),
@@ -135,9 +137,11 @@ impl<'p> Closure<'p> {
             Work::Target(target) => return self.target(target),
             Work::Expr(e, lex, mut locals) => {
                 let mut found = Vec::new();
-                free_names(e, &mut locals, &mut |path, _| found.push(path));
-                for path in found {
-                    if let Some(target) = resolve(p, lex, path) {
+                expression_names(e, &mut locals, false, &mut |path, _, call| {
+                    found.push((path, call))
+                });
+                for (path, call) in found {
+                    if let Some(target) = resolve(p, lex, path, call) {
                         out.push(Work::Target(target));
                     }
                 }
@@ -261,7 +265,11 @@ impl<'p> Closure<'p> {
                 if let Some(t) = theory {
                     out.push(Work::Theory(t));
                 }
-                out.push(Work::Paths(&b.grants, &b.name));
+                for grant in &b.grants {
+                    if crate::evaluate::graph::prediction_grant_available(p, theory, b, grant) {
+                        out.push(Work::Paths(std::slice::from_ref(grant), &b.name));
+                    }
+                }
                 let lex = Lexical {
                     theory,
                     owner: Some(Owner::Bridge(b)),
@@ -405,7 +413,7 @@ impl<'p> Closure<'p> {
                 } else if let Some(compare) = p.compares.get(name) {
                     out.push(Work::Compare(
                         compare,
-                        compare_plan(p, self.axes, compare).and_then(Result::ok),
+                        compare_plan(p, Some(self.program), compare).and_then(Result::ok),
                     ));
                 }
             }
@@ -522,7 +530,7 @@ impl<'p> Closure<'p> {
         let none = Lexical::default();
         match target {
             Target::Node(Node::Fit(k)) => vec![Work::Obligation(&p.fits[&k].decl.name.text)],
-            Target::Node(Node::Artifact(_)) => Vec::new(),
+            Target::Node(Node::Artifact(_) | Node::Table(_)) => Vec::new(),
             Target::Node(Node::Observable(o)) => p
                 .observables
                 .get_key_value(&o)
@@ -571,8 +579,18 @@ impl<'p> Closure<'p> {
                 | Node::Supersession(_),
             )
             | Target::Release(_)
-            | Target::Opaque(_)
-            | Target::InlineTable(_) => Vec::new(),
+            | Target::Opaque(_) => Vec::new(),
+            Target::InlineTable(name) => {
+                if !self.first(format!("table:{name}")) {
+                    return Vec::new();
+                }
+                p.tables[name]
+                    .rows
+                    .iter()
+                    .flat_map(|r| &r.cells)
+                    .map(|cell| Work::Expr(cell, none, Vec::new()))
+                    .collect()
+            }
             Target::Artifact(a) => p
                 .artifacts
                 .get(a)
@@ -622,10 +640,10 @@ fn invariant_targets<'p>(prop: &'p Prop, out: &mut Vec<&'p Path>) {
 }
 
 pub fn collect_claim_ledger<'p>(
-    p: &'p ResolvedProgram,
+    program: &'p ElaboratedProgram,
     claim: &'p ResolvedClaim,
 ) -> AssumptionLedger {
-    let mut closure = Closure::new(p, None);
+    let mut closure = Closure::new(program);
     closure.run(Work::Claim(claim));
     closure.ledger
 }
@@ -658,8 +676,7 @@ pub fn collect_compare_ledger<'p>(
     program: &'p ElaboratedProgram,
     compare: &'p ResolvedCompare,
 ) -> AssumptionLedger {
-    let plan =
-        compare_plan(&program.resolved, Some(&program.axes_roles), compare).and_then(Result::ok);
+    let plan = compare_plan(&program.resolved, Some(program), compare).and_then(Result::ok);
     planned_compare_ledger(program, compare, plan)
 }
 
@@ -668,7 +685,7 @@ pub(super) fn planned_compare_ledger<'p>(
     compare: &'p ResolvedCompare,
     plan: Option<Plan<'p>>,
 ) -> AssumptionLedger {
-    let mut closure = Closure::new(&program.resolved, Some(&program.axes_roles));
+    let mut closure = Closure::new(program);
     closure.run(Work::Compare(compare, plan));
     closure.ledger
 }
@@ -704,11 +721,11 @@ pub(crate) fn own_obligation_ledger(
     name: &str,
 ) -> AssumptionLedger {
     if let Some(f) = elaborated.resolved.fits.get(name) {
-        let mut closure = Closure::new(&elaborated.resolved, Some(&elaborated.axes_roles));
+        let mut closure = Closure::new(elaborated);
         closure.run(Work::Obligation(&f.decl.name.text));
         closure.ledger
     } else if let Some(claim) = elaborated.resolved.claims.get(name) {
-        collect_claim_ledger(&elaborated.resolved, claim)
+        collect_claim_ledger(elaborated, claim)
     } else if let Some(compare) = elaborated.resolved.compares.get(name) {
         collect_compare_ledger(elaborated, compare)
     } else {

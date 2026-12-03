@@ -656,6 +656,9 @@ impl ParsedProgram {
         let (elaborated, mut elab_diags) =
             elaborate_with_dims(resolved, all_sources, store, &mut def_dims);
         diagnostics.extend(crate::evaluate::compare::check_emissions(&elaborated));
+        diagnostics.extend(crate::evaluate::roles::check_variant_relaxations(
+            &elaborated,
+        ));
         diagnostics.append(&mut elab_diags);
         if diagnostics.iter().any(|d| {
             d.severity == Severity::Error
@@ -927,21 +930,13 @@ pub(crate) fn evaluate_with_discharged_premises(
                     let supplier = premise.discharge.as_ref()?.claim.dotted();
                     upstream_state(&findings.get(&supplier)?.disposition)
                         .is_none()
-                        .then(|| crate::syntax::ast::Path::named(id, premise.name_span))
+                        .then(|| id.clone())
                 })
                 .collect()
         } else {
             Vec::new()
         };
-    if proved.is_empty() {
-        return evaluate_compare_with_memo(elaborated, compare, memo, factors);
-    }
-    let mut compare = compare.clone();
-    compare.judges.push(crate::syntax::span::Spanned {
-        node: crate::syntax::ast::Judge::Assuming(proved),
-        span: compare.span,
-    });
-    evaluate_compare_with_memo(elaborated, &compare, memo, factors)
+    evaluate_compare_with_memo(elaborated, compare, memo, factors, Some(findings), &proved)
 }
 
 fn upstream_evidence<'a>(
@@ -987,6 +982,7 @@ fn blocked_upstream(
         checker_id: None,
         bridge_id: None,
         measures: BTreeMap::new(),
+        assumption_hitting_sets: None,
     }
 }
 
@@ -1041,6 +1037,7 @@ fn evaluate_obligations(
                 checker_id: None,
                 bridge_id: None,
                 measures,
+                assumption_hitting_sets: None,
             }
         };
         finding.assumptions.extend_from(&upstream_ledger);

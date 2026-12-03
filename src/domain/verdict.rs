@@ -195,6 +195,14 @@ pub struct AuditObservation {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct AssumptionHittingSets {
+    pub sets: Vec<Vec<String>>,
+    /// Whether enumeration finished for the detected cores.
+    pub complete: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Finding {
     pub obligation_id: ObligationId,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -211,6 +219,8 @@ pub struct Finding {
     pub bridge_id: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub measures: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assumption_hitting_sets: Option<AssumptionHittingSets>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

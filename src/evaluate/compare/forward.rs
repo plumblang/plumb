@@ -1,5 +1,6 @@
 use super::*;
 use crate::syntax::ast::BindingValue;
+use crate::syntax::elab::check_bound_arm_dimensions;
 
 fn type_args(ty: &Type) -> Option<(&str, &TypeArg, &TypeArg)> {
     let Type::Named { name, args, .. } = ty else {
@@ -89,12 +90,28 @@ pub(super) fn parse_coordinate(text: &str) -> Option<Coord> {
         }
     }
     let value = q_from_str(&rest[..end])?;
-    let unit_scale = parse_unit_text(&rest[end..])?;
+    let (unit_scale, dim) = crate::domain::units::fold_unit_text(
+        &rest[end..],
+        (UnitScale::one(), DimRatVec::ZERO),
+        |(scale, dim), sym, exp| {
+            let factor = DimRatVec::from_unit_symbol(sym)?
+                .checked_scale(crate::syntax::ir::Frac::from_int(exp))?;
+            Some((
+                scale.mul(&unit_symbol_scale(sym)?.pow(exp)?)?,
+                dim.checked_add(factor)?,
+            ))
+        },
+    )?;
     Some(Coord {
         name: name.trim().to_string(),
+        dim,
         value_si: Real::Exact(value).scale_unit(&unit_scale),
         unit_scale,
     })
+}
+
+pub(crate) fn row_coordinate_name(text: &str) -> Option<String> {
+    Some(parse_coordinate(text)?.name)
 }
 
 pub(super) fn named_arg<'x>(args: &'x [Arg], name: &str) -> Option<&'x Expr> {
@@ -128,6 +145,9 @@ pub(crate) fn box_narrowed(
     child: &crate::syntax::ast::Param,
     ancestor: &crate::syntax::ast::Param,
 ) -> bool {
+    if child.bounds == ancestor.bounds {
+        return true;
+    }
     let Some((a_lo, a_hi)) = &ancestor.bounds else {
         return true;
     };
@@ -195,7 +215,7 @@ impl<'a> Kernel<'a> {
     fn lineage_closure(&self, obs: &ResolvedObservable) -> Vec<&'a ResolvedObservable> {
         let mut out = Vec::new();
         let mut seen = BTreeSet::new();
-        for target in lineage(self.p, Some(&self.prog.axes_roles), &[&obs.name]) {
+        for target in lineage(self.p, Some(self.prog), &[&obs.name]) {
             if let Target::Node(Node::Observable(name)) = target
                 && name != obs.name
                 && seen.insert(name.clone())
@@ -602,9 +622,7 @@ impl<'a> Kernel<'a> {
         let theory = |t: &ResolvedTheory, out: &mut BTreeSet<String>| {
             let theory_auth = !enforce_authority
                 || (!candidate_allowed_only
-                    && crate::evaluate::roles::has_theory_authority(p, t, |c, a| {
-                        box_narrowed(self.prog, c, a)
-                    }));
+                    && crate::evaluate::roles::has_theory_authority(self.prog, t));
             out.extend(
                 t.grants
                     .iter()
@@ -682,13 +700,29 @@ impl<'a> Kernel<'a> {
                         .into_iter()
                         .flat_map(|level| bridges_of(p, level))
                     {
-                        b.grants.iter().for_each(&mut add);
+                        b.grants
+                            .iter()
+                            .filter(|g| {
+                                crate::evaluate::graph::prediction_grant_available(p, Some(t), b, g)
+                            })
+                            .for_each(&mut add);
                     }
                     for r in p.reductions.values() {
                         r.grants.iter().for_each(&mut add);
                     }
                 }
-                Some(ModelRef::Bridge(b)) => b.grants.iter().for_each(add),
+                Some(ModelRef::Bridge(b)) => b
+                    .grants
+                    .iter()
+                    .filter(|g| {
+                        crate::evaluate::graph::prediction_grant_available(
+                            p,
+                            bridge_theory(p, b),
+                            b,
+                            g,
+                        )
+                    })
+                    .for_each(add),
                 None => {}
             },
             None => {}
@@ -731,7 +765,8 @@ impl<'a> Kernel<'a> {
         };
         let theory_granted = self.model_premises(true, false);
         let candidate_allowed = self.model_premises(true, true);
-        let mut compare_granted = BTreeSet::new();
+        let mut compare_granted: BTreeSet<_> =
+            self.evidence.proved_premises.iter().cloned().collect();
         for j in &self.cmp.judges {
             if let Judge::Assuming(paths) = &j.node {
                 compare_granted.extend(paths.iter().map(Path::dotted));
@@ -781,13 +816,12 @@ impl<'a> Kernel<'a> {
             let local_plan = match planned {
                 Some(Ok(plan)) => Some(plan),
                 Some(Err(_)) => {
-                    single = match model_ref(p, self.cmp) {
-                        Some(ModelRef::Theory(t)) => Plan::for_theory(p, t, &roles),
-                        Some(ModelRef::Bridge(b)) => Plan::for_bridge(p, b, &roles),
-                        None => unreachable!("role plan has a model"),
-                    }
-                    .map(|plan| plan.for_obligation(&self.cmp.name));
-                    single.as_ref().ok()
+                    let mut compare = self.cmp.clone();
+                    compare.observed = vec![Path::named(&root.name, root.span)];
+                    single = compare_plan(p, Some(self.prog), &compare)
+                        .and_then(Result::ok)
+                        .map(|plan| plan.for_obligation(&self.cmp.name));
+                    single.as_ref()
                 }
                 None => None,
             };
@@ -803,7 +837,7 @@ impl<'a> Kernel<'a> {
                 local.extend(theory_granted.iter().cloned());
                 self.add_plan_grants(planned, &mut local, true);
             }
-            for target in lineage(p, Some(&self.prog.axes_roles), &[&root.name]) {
+            for target in lineage(p, Some(self.prog), &[&root.name]) {
                 let (what, carried): (String, Vec<&Path>) = match &target {
                     Target::Node(Node::Observable(name)) => {
                         let obs = &p.observables[name];
@@ -876,7 +910,18 @@ impl<'a> Kernel<'a> {
                     ),
                     Target::Bridge(b) => (
                         format!("prediction `{}`", b.name),
-                        b.grants.iter().filter(ontology).collect(),
+                        b.grants
+                            .iter()
+                            .filter(|g| {
+                                crate::evaluate::graph::prediction_grant_available(
+                                    p,
+                                    bridge_theory(p, b),
+                                    b,
+                                    g,
+                                )
+                            })
+                            .filter(ontology)
+                            .collect(),
                     ),
                     Target::Reduction(r) => (
                         format!("rule `{}`", r.name),
@@ -1319,7 +1364,35 @@ impl<'a> Kernel<'a> {
         {
             return Err(Halt::Blocked(RefusalReason::IncompatibleConditioning, Some(run.name.clone()), "a published interval supplies only a scalar membership test with exclusion_contour".into()));
         }
+        if let Some(Ok(plan)) = planned {
+            self.gate_arm_dimensions(runs, plan)?;
+        }
         Ok(())
+    }
+
+    fn gate_arm_dimensions(&self, runs: &[ObsRun], plan: &Plan<'_>) -> Run<()> {
+        if !plan.has_arm_binders() {
+            return Ok(());
+        }
+        let rows = runs
+            .iter()
+            .flat_map(|run| run.selected.iter().map(|&i| &run.rows[i]))
+            .filter_map(|row| {
+                Some((
+                    row.role.as_deref()?,
+                    row.coord.as_ref().map(|c| (c.name.as_str(), c.dim)),
+                ))
+            });
+        let resolve_arm = |role: &str| {
+            let producer = plan.producer(role)?;
+            let lexical = match producer.owner {
+                Owner::Bridge(_) => plan.theory,
+                Owner::Reduction(_) => None,
+            };
+            Some((lexical, producer.arm))
+        };
+        check_bound_arm_dimensions(self.prog, self.cmp, plan.theory, &resolve_arm, rows)
+            .map_err(|detail| Halt::Blocked(RefusalReason::AxisMismatch, None, detail))
     }
 
     // -- forward model --------------------------------------------------------

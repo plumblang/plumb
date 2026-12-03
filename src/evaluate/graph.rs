@@ -1,8 +1,8 @@
 #[cfg(test)]
 mod folds;
 mod identity;
-use crate::evaluate::roles::{AxesRoles, Owner, compare_reads};
-use crate::syntax::ast::{Domain, Expr, ExprKind, Goal, Judge, Path, Prop, Stage};
+use crate::evaluate::roles::{Owner, compare_reads};
+use crate::syntax::ast::{Domain, Expr, ExprKind, Goal, Judge, NameUse, Path, Prop, Stage};
 use crate::syntax::diag::{Code, Diagnostic, Label};
 use crate::syntax::ir::{
     ArtifactKind, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
@@ -21,6 +21,7 @@ pub enum Node {
     Supersession(SymbolId),
     Def(String),
     Convention(String),
+    Table(String),
     TheoryDef(String, String),
     BridgeArm(String, String),
     Fit(String),
@@ -40,6 +41,7 @@ impl Node {
             Node::Scope((_, s)) => format!("scope `{s}`"),
             Node::Supersession((_, o)) => format!("supersession of `{o}`"),
             Node::Def(d) => format!("def `{d}`"),
+            Node::Table(t) => format!("table `{t}`"),
             Node::Convention(c) => format!("convention `{c}`"),
             Node::TheoryDef(t, d) => format!("def `{t}.{d}`"),
             Node::BridgeArm(b, a) => format!("prediction arm `{b}.{a}`"),
@@ -76,6 +78,7 @@ impl Target<'_> {
     fn node(self) -> Option<Node> {
         match self {
             Target::Node(n) => Some(n),
+            Target::InlineTable(name) => Some(Node::Table(name.into())),
             Target::Theory(t) => Some(Node::Theory(t.name.clone())),
             Target::Bridge(b) => Some(Node::Bridge(b.name.clone())),
             Target::Reduction(r) => Some(Node::Reduction(r.name.clone())),
@@ -102,7 +105,20 @@ pub(crate) fn resolve<'p>(
     p: &'p ResolvedProgram,
     lex: Lexical<'p>,
     path: &Path,
+    usage: NameUse,
 ) -> Option<Target<'p>> {
+    if usage == NameUse::FoldSource {
+        let name = path.dotted();
+        return p
+            .artifacts
+            .get_key_value(&name)
+            .map(|(k, _)| Target::Artifact(k))
+            .or_else(|| {
+                p.tables
+                    .get_key_value(&name)
+                    .map(|(k, _)| Target::InlineTable(k))
+            });
+    }
     // A role read in an arm is a sibling arm when its owner produces it; an input role of a reduction is
     // produced by whichever chain the comparison's plan picks.
     if let Some(role) = path.role_ref() {
@@ -115,7 +131,7 @@ pub(crate) fn resolve<'p>(
         [seg] => {
             let n = seg.text.as_str();
             if let Some(t) = lex.theory.filter(|_| !path.declaration) {
-                if t.params.iter().any(|param| param.name.text == n) {
+                if p.reads_parameter(t, n, usage == NameUse::Call) {
                     return None;
                 }
                 if t.defs.contains_key(n) {
@@ -255,8 +271,8 @@ impl Edges {
     ) {
         let mut locals = locals.to_vec();
         let mut found = Vec::new();
-        free_names(e, &mut locals, &mut |path, _| {
-            if let Some(n) = resolve(p, lex, path).and_then(Target::node) {
+        crate::syntax::ast::expression_names(e, &mut locals, false, &mut |path, _, call| {
+            if let Some(n) = resolve(p, lex, path, call).and_then(Target::node) {
                 found.push((n, path.span));
             }
         });
@@ -289,6 +305,12 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
         g.out.entry(from.clone()).or_default();
         for (target, span) in imports {
             g.add(&from, Node::Module(target.clone()), *span);
+        }
+    }
+    for (name, table) in &p.tables {
+        let from = Node::Table(name.clone());
+        for cell in table.rows.iter().flat_map(|r| &r.cells) {
+            g.expr(p, &from, none, cell, &[]);
         }
     }
     for (name, d) in &p.defs {
@@ -698,6 +720,24 @@ pub(crate) fn bridge_ref(p: &ResolvedProgram, bridge: &ResolvedBridge, local: &s
     symbol_id(p, local)
 }
 
+pub(crate) fn prediction_grant_available(
+    p: &ResolvedProgram,
+    theory: Option<&ResolvedTheory>,
+    bridge: &ResolvedBridge,
+    grant: &Path,
+) -> bool {
+    let Some(theory) = theory else {
+        return true;
+    };
+    let name = grant.dotted();
+    !theory.relaxed.contains(&name)
+        || !p
+            .theory_chain(theory)
+            .into_iter()
+            .take_while(|level| !bridge_maps(p, bridge, &level.name))
+            .any(|level| level.relaxations.iter().any(|path| path.dotted() == name))
+}
+
 pub(crate) fn bridge_maps(p: &ResolvedProgram, bridge: &ResolvedBridge, theory: &str) -> bool {
     bridge_ref(p, bridge, &bridge.theory) == symbol_id(p, theory)
 }
@@ -739,8 +779,8 @@ fn expr_steps<'p>(
     out: &mut Vec<Step<'p>>,
 ) {
     let mut locals = locals.to_vec();
-    free_names(e, &mut locals, &mut |path, column| {
-        if let Some(target) = resolve(p, lex, path) {
+    crate::syntax::ast::expression_names(e, &mut locals, false, &mut |path, column, call| {
+        if let Some(target) = resolve(p, lex, path, call) {
             out.push(Step {
                 target,
                 column,
@@ -795,7 +835,7 @@ fn judge_steps<'p>(
 /// bridge), and every `at` binding.
 fn model_steps<'p>(
     p: &'p ResolvedProgram,
-    axes: Option<&AxesRoles>,
+    program: Option<&ElaboratedProgram>,
     cmp: &'p ResolvedCompare,
     out: &mut Vec<Step<'p>>,
 ) {
@@ -820,9 +860,9 @@ fn model_steps<'p>(
             })
         }));
     };
-    match compare_reads(p, axes, cmp) {
+    match compare_reads(p, program, cmp) {
         // Static cycle diagnostics use declaration edges before axes are loaded.
-        ModelReads::Planned(plan) if axes.is_none() => add_owners(plan.owners(), out),
+        ModelReads::Planned(plan) if program.is_none() => add_owners(plan.owners(), out),
         ModelReads::Planned(plan) => {
             if let Some(t) = plan.theory {
                 out.extend(t.grants.iter().map(|g| step(Target::Premise(&t.name, g))));
@@ -866,7 +906,7 @@ fn model_steps<'p>(
 
 fn compare_steps<'p>(
     p: &'p ResolvedProgram,
-    axes: Option<&AxesRoles>,
+    program: Option<&ElaboratedProgram>,
     cmp: &'p ResolvedCompare,
     out: &mut Vec<Step<'p>>,
 ) {
@@ -880,11 +920,11 @@ fn compare_steps<'p>(
             counts: true,
         });
     }
-    model_steps(p, axes, cmp, out);
+    model_steps(p, program, cmp, out);
 }
 fn obligation_steps<'p>(
     p: &'p ResolvedProgram,
-    axes: Option<&AxesRoles>,
+    program: Option<&ElaboratedProgram>,
     name: &str,
     out: &mut Vec<Step<'p>>,
 ) {
@@ -899,7 +939,7 @@ fn obligation_steps<'p>(
             }
         }
     } else if let Some(cmp) = p.compares.get(name) {
-        compare_steps(p, axes, cmp, out);
+        compare_steps(p, program, cmp, out);
     } else if let Some(claim) = p.claims.get(name) {
         match &claim.goal {
             Goal::Relation {
@@ -943,6 +983,7 @@ fn node_key(p: &ResolvedProgram, target: &Target<'_>) -> Option<String> {
         Target::Condition(c) => format!("condition:{c}"),
         Target::Theory(t) => format!("theory:{}", t.name),
         Target::Bridge(b) => format!("bridge:{}", b.name),
+        Target::InlineTable(name) => format!("table:{name}"),
         Target::Shared(s) if p.nuisances.contains_key(*s) || p.bounded.contains_key(*s) => {
             format!("shared:{s}")
         }
@@ -952,7 +993,7 @@ fn node_key(p: &ResolvedProgram, target: &Target<'_>) -> Option<String> {
 
 fn children<'p>(
     p: &'p ResolvedProgram,
-    axes: Option<&AxesRoles>,
+    program: Option<&ElaboratedProgram>,
     target: &Target<'p>,
     identity: bool,
 ) -> Vec<Step<'p>> {
@@ -1019,6 +1060,11 @@ fn children<'p>(
                 }
             }
         }
+        Target::InlineTable(name) => {
+            for cell in p.tables[*name].rows.iter().flat_map(|r| &r.cells) {
+                expr_steps(p, cell, none, &[], true, &mut out);
+            }
+        }
         Target::Node(Node::Def(d)) => {
             let def = &p.defs[d].def;
             let params: Vec<&str> = def.params.iter().map(|x| x.name.text.as_str()).collect();
@@ -1059,7 +1105,9 @@ fn children<'p>(
                 expr_steps(p, &arm.body, lex, &binders, true, &mut out);
             }
         }
-        Target::Node(Node::Fit(o) | Node::Obligation(o)) => obligation_steps(p, axes, o, &mut out),
+        Target::Node(Node::Fit(o) | Node::Obligation(o)) => {
+            obligation_steps(p, program, o, &mut out)
+        }
         Target::Condition(c) => {
             let cond = &p.conditions[*c];
             let params: Vec<&str> = cond.params.iter().map(|x| x.name.text.as_str()).collect();
@@ -1112,9 +1160,8 @@ fn children<'p>(
 /// `derived from` lineage, defs, conventions, theory defs, bridges and `at` bindings.
 pub fn derived_upstreams(program: &ElaboratedProgram, obligation: &str) -> BTreeSet<String> {
     let p = &program.resolved;
-    let axes = Some(&program.axes_roles);
     let mut todo = Vec::new();
-    obligation_steps(p, axes, obligation, &mut todo);
+    obligation_steps(p, Some(program), obligation, &mut todo);
     upstreams(program, obligation, todo)
 }
 
@@ -1123,12 +1170,7 @@ pub(crate) fn compare_upstreams(
     compare: &ResolvedCompare,
 ) -> BTreeSet<String> {
     let mut steps = Vec::new();
-    compare_steps(
-        &program.resolved,
-        Some(&program.axes_roles),
-        compare,
-        &mut steps,
-    );
+    compare_steps(&program.resolved, Some(program), compare, &mut steps);
     upstreams(program, &compare.name, steps)
 }
 
@@ -1138,7 +1180,6 @@ fn upstreams<'p>(
     mut todo: Vec<Step<'p>>,
 ) -> BTreeSet<String> {
     let p = &program.resolved;
-    let axes = Some(&program.axes_roles);
     let mut seen = BTreeSet::new();
     let mut out = BTreeSet::new();
     while let Some(step) = todo.pop() {
@@ -1151,7 +1192,7 @@ fn upstreams<'p>(
         if let Some(key) = node_key(p, &step.target)
             && seen.insert(key)
         {
-            todo.extend(children(p, axes, &step.target, false));
+            todo.extend(children(p, Some(program), &step.target, false));
         }
     }
     out
@@ -1162,7 +1203,7 @@ fn upstreams<'p>(
 /// defs and conventions.
 pub(crate) fn lineage<'p>(
     p: &'p ResolvedProgram,
-    axes: Option<&AxesRoles>,
+    program: Option<&ElaboratedProgram>,
     roots: &[&str],
 ) -> Vec<Target<'p>> {
     let mut todo: Vec<Target<'p>> = roots
@@ -1218,7 +1259,7 @@ pub(crate) fn lineage<'p>(
                     _ => {}
                 }
                 next.extend(
-                    children(p, axes, other, false)
+                    children(p, program, other, false)
                         .into_iter()
                         .map(|s| s.target),
                 );
@@ -1395,10 +1436,6 @@ impl<'p> Leaves<'p> {
                 self.leaf(DataLeaf::Opaque { tag }, label);
                 true
             }
-            Target::InlineTable(name) => {
-                self.literal(name);
-                true
-            }
             _ => false,
         }
     }
@@ -1423,6 +1460,10 @@ impl<'p> Leaves<'p> {
         {
             self.out.axes(self.prog, axis);
         }
+        let table = matches!(&step.target, Target::InlineTable(_));
+        if let Target::InlineTable(name) = &step.target {
+            self.literal(name);
+        }
         let literal = match &step.target {
             Target::Node(Node::Observable(o)) => Some(o.clone()),
             _ => None,
@@ -1430,9 +1471,9 @@ impl<'p> Leaves<'p> {
         Entered::Frame(Frame {
             key: Some(key),
             literal,
-            steps: children(self.p, Some(&self.prog.axes_roles), &step.target, true),
+            steps: children(self.p, Some(self.prog), &step.target, true),
             next: 0,
-            reached: false,
+            reached: table,
             counts: step.counts,
         })
     }
@@ -1499,7 +1540,7 @@ impl<'p> Leaves<'p> {
 
     fn model(&mut self, cmp: &'p ResolvedCompare) -> bool {
         let mut steps = Vec::new();
-        model_steps(self.p, Some(&self.prog.axes_roles), cmp, &mut steps);
+        model_steps(self.p, Some(self.prog), cmp, &mut steps);
         self.run(steps, |_| {})
     }
 }
@@ -1521,7 +1562,7 @@ pub(crate) fn cross_covariance_source<'p>(
     }
     let sources = |root: &str| {
         let mut ids = BTreeSet::from([symbol_id(p, root)]);
-        for target in lineage(p, Some(&program.axes_roles), &[root]) {
+        for target in lineage(p, Some(program), &[root]) {
             if let Target::Node(Node::Observable(name) | Node::Fit(name)) = target {
                 ids.insert(symbol_id(p, &name));
             }

@@ -34,7 +34,7 @@ pub(crate) fn evaluate_lean_claim(
     claim: &ResolvedClaim,
     evidence: &LeanEvidence,
 ) -> Finding {
-    let assumptions = collect_claim_ledger(&program.resolved, claim);
+    let assumptions = collect_claim_ledger(program, claim);
     let proof = match evidence.get(&claim.name) {
         Some(Ok(proof)) => proof,
         Some(Err(failure)) => return failure.finding(claim, assumptions),
@@ -72,6 +72,7 @@ pub(crate) fn evaluate_lean_claim(
         checker_id: Some("lean".to_string()),
         bridge_id: None,
         measures: proof.metadata.clone(),
+        assumption_hitting_sets: None,
     }
 }
 
@@ -111,6 +112,7 @@ impl LeanFailure {
             checker_id: Some("lean".to_string()),
             bridge_id: None,
             measures: BTreeMap::new(),
+            assumption_hitting_sets: None,
         }
     }
 }
@@ -352,6 +354,7 @@ struct Env {
     formals: BTreeSet<String>,
     rows: BTreeMap<String, Rc<BTreeMap<String, Term>>>,
     theory: Option<String>,
+    active_theories: Vec<String>,
 }
 
 struct IntervalDomain {
@@ -397,6 +400,7 @@ fn bound_op(closed: bool) -> CmpOp {
 }
 
 struct Parameter<'a> {
+    theory: String,
     term: Term,
     bounds: Option<&'a (Expr, Expr)>,
 }
@@ -516,7 +520,10 @@ impl<'a> Emitter<'a> {
         };
         if let Some((lo, hi)) = parameter.bounds {
             let dim = parameter.term.dim.clone();
-            let env = Env::default();
+            let env = Env {
+                active_theories: vec![parameter.theory.clone()],
+                ..Env::default()
+            };
             self.bound_dependencies = Some(BTreeSet::new());
             let lo = self.term(lo, &env, LOWERING_DEPTH)?.declared_dim(&dim)?;
             let hi = self.term(hi, &env, LOWERING_DEPTH)?.declared_dim(&dim)?;
@@ -1125,16 +1132,17 @@ impl<'a> Emitter<'a> {
             _ => return Err("unsupported Lean fold".into()),
         };
         let mut terms = Vec::new();
+        let cell_env = Env {
+            active_theories: env.active_theories.clone(),
+            ..Env::default()
+        };
         for row in &table.rows {
             let mut local = env.clone();
             local.locals.remove(&var.text);
             local.formals.remove(&var.text);
             let mut cells = BTreeMap::new();
             for (column, cell) in table.columns.iter().zip(&row.cells) {
-                cells.insert(
-                    column.text.clone(),
-                    self.term(cell, &Env::default(), depth)?,
-                );
+                cells.insert(column.text.clone(), self.term(cell, &cell_env, depth)?);
             }
             local.rows.insert(var.text.clone(), Rc::new(cells));
             terms.push(self.term(body, &local, depth)?);
@@ -1244,10 +1252,22 @@ impl<'a> Emitter<'a> {
             |(a, b)| (Some(a), b),
         );
         let theory = owner.and_then(|n| p.theories.get(n));
-        if let Some(theory) = theory
-            && let Some(param) = theory.params.iter().find(|param| param.name.text == member)
+        if let Some(owner) = theory
+            && p.reads_parameter(owner, member, args.is_some())
         {
-            if args.is_some() {
+            let theory = env
+                .active_theories
+                .iter()
+                .rev()
+                .filter_map(|name| p.theories.get(name))
+                .find(|active| p.theory_chain_contains(active, owner))
+                .unwrap_or(owner);
+            let param = theory
+                .params
+                .iter()
+                .find(|param| param.name.text == member)
+                .ok_or("the active theory does not bind the referenced parameter")?;
+            if args.is_some_and(|args| !args.is_empty()) {
                 return Err("a Lean theory parameter takes no arguments".into());
             }
             self.has_binders = true;
@@ -1271,18 +1291,32 @@ impl<'a> Emitter<'a> {
             self.parameters.insert(
                 key,
                 Parameter {
+                    theory: theory.name.clone(),
                     term: term.clone(),
                     bounds: param.bounds.as_ref(),
                 },
             );
             return Ok(term);
         }
-        let mut local = Env::default();
+        let mut local = Env {
+            active_theories: env.active_theories.clone(),
+            ..Env::default()
+        };
         let def = if let Some(theory) = theory
             && let Some(def) = theory.defs.get(member)
         {
             self.dependencies.insert(format!("theory:{}", theory.name));
             local.theory = Some(theory.name.clone());
+            // An ancestor helper runs in its nearest active descendant. Re-entering
+            // that descendant takes precedence over any intervening sibling calls.
+            let active = env
+                .active_theories
+                .iter()
+                .rev()
+                .filter_map(|name| p.theories.get(name))
+                .find(|active| p.theory_chain_contains(active, theory))
+                .unwrap_or(theory);
+            local.active_theories.push(active.name.clone());
             def
         } else if let Some(def) = p.defs.get(&name) {
             self.dependencies.insert(format!("def:{name}"));
@@ -1291,7 +1325,7 @@ impl<'a> Emitter<'a> {
             && let Some(c) = p.conventions.get(&name)
         {
             self.dependencies.insert(format!("convention:{name}"));
-            return self.term(&c.value, &Env::default(), depth)?.declared(&c.ty);
+            return self.term(&c.value, &local, depth)?.declared(&c.ty);
         } else if args.is_none() && path.builtin_ref() == Some("pi") {
             let text = self.pi().into();
             return self.scalar(text, None, Dim::dimensionless(), None, Conditions::new());

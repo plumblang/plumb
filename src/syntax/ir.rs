@@ -961,6 +961,9 @@ pub(super) fn type_arg_dim(arg: &TypeArg) -> Dim {
 pub struct ResolvedTheory {
     pub name: String,
     pub extends: Option<(String, Span)>,
+    pub variant: bool,
+    pub relaxations: Vec<Path>,
+    pub relaxed: BTreeSet<String>,
     pub params: Vec<Param>,
     pub grants: Vec<Path>,
     pub defs: BTreeMap<String, Def>,
@@ -1261,6 +1264,32 @@ impl ResolvedProgram {
         active
     }
 
+    /// A scalar can retain call syntax when `free` replaces a theory definition.
+    pub(crate) fn variant_parameter(&self, theory: &ResolvedTheory, name: &str) -> bool {
+        theory.params.iter().any(|param| param.name.text == name)
+            && self.theory_chain(theory).windows(2).any(|levels| {
+                let [child, parent] = levels else {
+                    unreachable!()
+                };
+                child.variant
+                    && child.origins.get(name) == Some(&child.name)
+                    && !child.defs.contains_key(name)
+                    && parent
+                        .defs
+                        .get(name)
+                        .is_some_and(|def| def.params.is_empty())
+            })
+    }
+
+    pub(crate) fn reads_parameter(&self, theory: &ResolvedTheory, name: &str, call: bool) -> bool {
+        theory.params.iter().any(|param| {
+            param.name.text == name
+                && (!call
+                    || matches!(&param.ty, Type::Named { name, .. } if name.text == "Function")
+                    || self.variant_parameter(theory, name))
+        })
+    }
+
     /// A theory, then the theories it extends, nearest first; an `extends` cycle is cut.
     pub fn theory_chain<'a>(&'a self, theory: &'a ResolvedTheory) -> Vec<&'a ResolvedTheory> {
         let mut chain = vec![theory];
@@ -1271,6 +1300,21 @@ impl ResolvedProgram {
             }
         }
         chain
+    }
+
+    pub(crate) fn theory_chain_contains(
+        &self,
+        theory: &ResolvedTheory,
+        owner: &ResolvedTheory,
+    ) -> bool {
+        if theory.name == owner.name {
+            return true;
+        }
+        let origin = self.symbol_origins.get(&owner.name);
+        self.theory_chain(theory).iter().any(|level| {
+            level.name == owner.name
+                || origin.is_some_and(|id| self.symbol_origins.get(&level.name) == Some(id))
+        })
     }
 
     pub(crate) fn role_name<'a>(&'a self, key: &'a str) -> &'a str {

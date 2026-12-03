@@ -367,3 +367,41 @@ fn real_claim_requires_trusted_mathlib() {
         "{finding}"
     );
 }
+
+#[test]
+fn reentering_a_variant_restores_its_parameter_box_for_ancestor_reads() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("bound.lean"),
+        format!("by\n  {INTRO_FIELD}\n  intros\n  first | assumption | constructor <;> (intros; assumption)"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("main.plumb"),
+        r#"
+theory base {
+  p in [0, 1]
+  def identity = base.p
+  def out = sibling.reenter
+  def reenter = proposal.identity
+}
+variant proposal of base { free p in [0, 3] }
+variant sibling of base { free p in [0, 0] }
+claim direct : proposal.p <= 0 by lean "bound.lean"
+claim reentered : proposal.out <= 0 by lean "bound.lean"
+claim sibling_control : sibling.identity <= 0 by lean "bound.lean"
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        goal(&root, "direct")["proposition"],
+        goal(&root, "reentered")["proposition"]
+    );
+    if live_backend(&root, false).is_some() {
+        let report = check(&root);
+        certificate(&report, "sibling_control");
+        refused(&report, "reentered");
+    }
+}
