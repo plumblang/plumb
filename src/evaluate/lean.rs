@@ -24,7 +24,7 @@ pub(crate) struct VerifiedLeanProof {
 #[derive(Debug)]
 pub(crate) enum LeanFailure {
     Blocked(RefusalReason, String),
-    Timeout(String),
+    Unresolved(UnresolvedReason, String),
 }
 
 pub(crate) type LeanEvidence = BTreeMap<String, Result<VerifiedLeanProof, LeanFailure>>;
@@ -83,11 +83,11 @@ impl LeanFailure {
         assumptions: crate::domain::AssumptionLedger,
     ) -> Finding {
         let (execution, disposition) = match self {
-            Self::Timeout(detail) => (
+            Self::Unresolved(reason, detail) => (
                 ExecutionState::Completed,
                 Disposition::Evaluated {
                     outcome: Outcome::Unresolved {
-                        reason: UnresolvedReason::Timeout,
+                        reason: *reason,
                         detail: detail.clone(),
                     },
                 },
@@ -210,7 +210,36 @@ fn is_parenthesized(proposition: &str) -> bool {
     depth == 0
 }
 
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum LoweringError {
+    #[error("{0}")]
+    Unsupported(String),
+    #[error("domain guard failed for `{0}`")]
+    GuardViolated(String),
+    #[error("domain guard could not be certified for `{0}`")]
+    GuardUncertified(String),
+}
+
+impl From<String> for LoweringError {
+    fn from(detail: String) -> Self {
+        Self::Unsupported(detail)
+    }
+}
+
+impl From<&str> for LoweringError {
+    fn from(detail: &str) -> Self {
+        detail.to_owned().into()
+    }
+}
+
 pub fn lower(program: &ElaboratedProgram, claim: &ResolvedClaim) -> Result<LeanGoal, String> {
+    lower_checked(program, claim).map_err(|error| error.to_string())
+}
+
+pub(crate) fn lower_checked(
+    program: &ElaboratedProgram,
+    claim: &ResolvedClaim,
+) -> Result<LeanGoal, LoweringError> {
     let Goal::Prop(prop) = &claim.goal else {
         return Err("Lean requires a proposition".into());
     };
@@ -323,12 +352,12 @@ impl Algebra {
 }
 
 impl Term {
-    fn declared(self, ty: &Type) -> Result<Self, String> {
+    fn declared(self, ty: &Type) -> Result<Self, LoweringError> {
         let want = role_type_dim(ty).ok_or("expected a scalar dimension in Lean expression")?;
         self.declared_dim(&want)
     }
 
-    fn declared_dim(mut self, dim: &Dim) -> Result<Self, String> {
+    fn declared_dim(mut self, dim: &Dim) -> Result<Self, LoweringError> {
         if !self.dim.compatible(dim) {
             return Err("incompatible declared dimension in Lean expression".into());
         }
@@ -352,6 +381,8 @@ impl Term {
 struct Env {
     locals: BTreeMap<String, Rc<Term>>,
     formals: BTreeSet<String>,
+    lets: BTreeMap<String, Rc<(Expr, Env)>>,
+    coordinates: Vec<(Rc<Term>, Term)>,
     rows: BTreeMap<String, Rc<BTreeMap<String, Term>>>,
     theory: Option<String>,
     active_theories: Vec<String>,
@@ -370,7 +401,7 @@ impl IntervalDomain {
         emitter: &Emitter<'_>,
         var: &str,
         empty: &'static str,
-    ) -> Result<(Vec<String>, Conditions), String> {
+    ) -> Result<(Vec<String>, Conditions), LoweringError> {
         let mut guards = Vec::new();
         let mut conditions = Conditions::new();
         let both_closed = self.lo_closed && self.hi_closed;
@@ -440,7 +471,7 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn visit(&mut self, depth: u32) -> Result<u32, String> {
+    fn visit(&mut self, depth: u32) -> Result<u32, LoweringError> {
         self.nodes = self
             .nodes
             .checked_sub(1)
@@ -450,7 +481,7 @@ impl<'a> Emitter<'a> {
             .ok_or_else(|| "expression exceeds lowering depth".into())
     }
 
-    fn charge(&mut self, text: &str, conditions: &Conditions) -> Result<(), String> {
+    fn charge(&mut self, text: &str, conditions: &Conditions) -> Result<(), LoweringError> {
         self.bytes = self
             .bytes
             .checked_sub(text.len() + conditions.iter().map(String::len).sum::<usize>())
@@ -462,7 +493,7 @@ impl<'a> Emitter<'a> {
         &mut self,
         prop: &Prop,
         judges: &[crate::syntax::span::Spanned<Judge>],
-    ) -> Result<String, String> {
+    ) -> Result<String, LoweringError> {
         for judge in judges {
             match &judge.node {
                 Judge::Assuming(paths) => {
@@ -503,7 +534,7 @@ impl<'a> Emitter<'a> {
         active: &mut BTreeSet<String>,
         domains: &mut Vec<ParameterDomain>,
         depth: u32,
-    ) -> Result<(), String> {
+    ) -> Result<(), LoweringError> {
         if seen.contains(key) {
             return Ok(());
         }
@@ -584,7 +615,7 @@ impl<'a> Emitter<'a> {
         mut guards: Vec<String>,
         body: String,
         conditions: &Conditions,
-    ) -> Result<String, String> {
+    ) -> Result<String, LoweringError> {
         let (quantifier, connective) = if forall {
             ("∀", " → ")
         } else {
@@ -600,7 +631,12 @@ impl<'a> Emitter<'a> {
         Ok(text)
     }
 
-    fn proposition(&mut self, prop: &Prop, env: &Env, depth: u32) -> Result<Predicate, String> {
+    fn proposition(
+        &mut self,
+        prop: &Prop,
+        env: &Env,
+        depth: u32,
+    ) -> Result<Predicate, LoweringError> {
         let depth = self.visit(depth)?;
         let (var, domain, body) = match prop {
             Prop::Holds(expr) => return self.predicate(expr, env, depth),
@@ -624,7 +660,8 @@ impl<'a> Emitter<'a> {
             return Err(format!(
                 "Lean requires an interval domain; family `{}` is unsupported",
                 path.dotted()
-            ));
+            )
+            .into());
         };
         let lo = self.endpoint(lo, env, depth, true)?;
         let hi = self.endpoint(hi, env, depth, false)?;
@@ -658,6 +695,7 @@ impl<'a> Emitter<'a> {
             interval.guards(self, &coordinate.text, "quantifier interval is empty")?;
         let mut local = env.clone();
         local.rows.remove(&var.text);
+        local.lets.remove(&var.text);
         local.formals.remove(&var.text);
         local
             .locals
@@ -687,7 +725,7 @@ impl<'a> Emitter<'a> {
         env: &Env,
         depth: u32,
         lower: bool,
-    ) -> Result<Option<Term>, String> {
+    ) -> Result<Option<Term>, LoweringError> {
         let infinity = |expr: &Expr| {
             matches!(&expr.kind, ExprKind::Name(path)
                 if path.builtin_ref() == Some("inf"))
@@ -728,7 +766,12 @@ impl<'a> Emitter<'a> {
         format!("({left} {symbol} {right})")
     }
 
-    fn predicate(&mut self, expr: &Expr, env: &Env, depth: u32) -> Result<Predicate, String> {
+    fn predicate(
+        &mut self,
+        expr: &Expr,
+        env: &Env,
+        depth: u32,
+    ) -> Result<Predicate, LoweringError> {
         let depth = self.visit(depth)?;
         let predicate = match &expr.kind {
             ExprKind::Chain { first, links } if !links.is_empty() => {
@@ -811,7 +854,7 @@ impl<'a> Emitter<'a> {
         dim: Dim,
         algebra: Option<Algebra>,
         conditions: Conditions,
-    ) -> Result<Term, String> {
+    ) -> Result<Term, LoweringError> {
         if matches!(dim, Dim::Any) {
             return Err("dimension overflow".into());
         }
@@ -851,7 +894,7 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn literal(&mut self, value: Q, dim: Dim) -> Result<Term, String> {
+    fn literal(&mut self, value: Q, dim: Dim) -> Result<Term, LoweringError> {
         self.scalar(
             self.rational_text(&value),
             Some(value),
@@ -866,7 +909,7 @@ impl<'a> Emitter<'a> {
         "Real.pi"
     }
 
-    fn quantity(&mut self, value: Q, unit: &UnitExpr) -> Result<Term, String> {
+    fn quantity(&mut self, value: Q, unit: &UnitExpr) -> Result<Term, LoweringError> {
         let scale = unit_scale(unit).ok_or("invalid unit scale")?;
         let dim = Dim::from_vec(DimRatVec::from_unit_expr(unit).ok_or("unknown unit")?);
         let exact = value * scale.exact;
@@ -903,7 +946,7 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn negate(&mut self, mut a: Term) -> Result<Term, String> {
+    fn negate(&mut self, mut a: Term) -> Result<Term, LoweringError> {
         let text = self.negated_term(&a.text);
         let exact = a.exact.as_ref().map(|v| -v);
         let dim = a.dim.clone();
@@ -912,7 +955,7 @@ impl<'a> Emitter<'a> {
         self.scalar(text, exact, dim, algebra, conditions)
     }
 
-    fn binary(&mut self, op: BinOp, mut a: Term, mut b: Term) -> Result<Term, String> {
+    fn binary(&mut self, op: BinOp, mut a: Term, mut b: Term) -> Result<Term, LoweringError> {
         if op == BinOp::Pow {
             return self.power(a, b);
         }
@@ -960,7 +1003,11 @@ impl<'a> Emitter<'a> {
         self.scalar(text, exact, dim, algebra, conditions)
     }
 
-    fn require_nonzero(&self, value: &Term, conditions: &mut Conditions) -> Result<(), String> {
+    fn require_nonzero(
+        &self,
+        value: &Term,
+        conditions: &mut Conditions,
+    ) -> Result<(), LoweringError> {
         if value.is_zero() {
             return Err("zero divisor in Lean expression".into());
         }
@@ -974,7 +1021,7 @@ impl<'a> Emitter<'a> {
         Ok(())
     }
 
-    fn integer_power(&mut self, mut base: Term, power: i32) -> Result<Term, String> {
+    fn integer_power(&mut self, mut base: Term, power: i32) -> Result<Term, LoweringError> {
         if u64::from(power.unsigned_abs()) > RAT_BITS {
             return Err("power exceeds lowering budget".into());
         }
@@ -1004,7 +1051,7 @@ impl<'a> Emitter<'a> {
         self.scalar(text, exact, dim, algebra, conditions)
     }
 
-    fn power(&mut self, mut base: Term, exp: Term) -> Result<Term, String> {
+    fn power(&mut self, mut base: Term, exp: Term) -> Result<Term, LoweringError> {
         if !exp.dim.is_dimensionless() {
             return Err("Lean requires a dimensionless exponent".into());
         }
@@ -1044,7 +1091,7 @@ impl<'a> Emitter<'a> {
         )
     }
 
-    fn term(&mut self, expr: &Expr, env: &Env, depth: u32) -> Result<Term, String> {
+    fn term(&mut self, expr: &Expr, env: &Env, depth: u32) -> Result<Term, LoweringError> {
         let depth = self.visit(depth)?;
         let term = match &expr.kind {
             ExprKind::Number(d) => self.literal(
@@ -1128,19 +1175,15 @@ impl<'a> Emitter<'a> {
                 body,
             } => self.fold(op, var, over, body, env, depth),
             ExprKind::Let { var, value, body } => {
-                let mut value = self.term(value, env, depth)?;
-                let conditions = std::mem::take(&mut value.conditions);
-                let needs_neighborhood = value.algebra.is_none() && !conditions.is_empty();
                 let mut local = env.clone();
                 local.rows.remove(&var.text);
                 local.formals.remove(&var.text);
-                local.locals.insert(var.text.clone(), Rc::new(value));
-                let mut term = self.term(body, &local, depth)?;
-                if needs_neighborhood {
-                    term.algebra = None;
-                }
-                term.conditions.extend(conditions);
-                Ok(term)
+                local.locals.remove(&var.text);
+                local.lets.insert(
+                    var.text.clone(),
+                    Rc::new((value.as_ref().clone(), env.clone())),
+                );
+                self.term(body, &local, depth)
             }
             ExprKind::If { guard, yes, no } => self.choice(guard, yes, no, env, depth),
             ExprKind::Deriv { var, body } => self.derivative(var, body, env, depth),
@@ -1158,7 +1201,7 @@ impl<'a> Emitter<'a> {
         body: &Expr,
         env: &Env,
         depth: u32,
-    ) -> Result<Term, String> {
+    ) -> Result<Term, LoweringError> {
         if over.positional_range().is_some() {
             return Err("Lean does not lower integer-range folds".into());
         }
@@ -1185,6 +1228,7 @@ impl<'a> Emitter<'a> {
         for row in &table.rows {
             let mut local = env.clone();
             local.locals.remove(&var.text);
+            local.lets.remove(&var.text);
             local.formals.remove(&var.text);
             let mut cells = BTreeMap::new();
             for (column, cell) in table.columns.iter().zip(&row.cells) {
@@ -1221,14 +1265,24 @@ impl<'a> Emitter<'a> {
         no: &Expr,
         env: &Env,
         depth: u32,
-    ) -> Result<Term, String> {
+    ) -> Result<Term, LoweringError> {
         let Predicate {
             text: guard,
             exact: test,
             mut conditions,
         } = self.predicate(guard, env, depth)?;
-        let yes = self.term(yes, env, depth)?;
-        let no = self.term(no, env, depth)?;
+        if let Some(test) = test.filter(|_| conditions.is_empty()) {
+            return self.term(if test { yes } else { no }, env, depth);
+        }
+        let yes = self.term(yes, env, depth);
+        let no = self.term(no, env, depth);
+        let (yes, no) = match (yes, no) {
+            (Err(LoweringError::GuardViolated(name)), _)
+            | (_, Err(LoweringError::GuardViolated(name))) => {
+                return Err(LoweringError::GuardUncertified(name));
+            }
+            (yes, no) => (yes?, no?),
+        };
         let dim = yes
             .dim
             .unify_additive(&no.dim)
@@ -1272,11 +1326,25 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn name(&mut self, path: &Path, env: &Env, depth: u32) -> Result<Term, String> {
+    fn name(&mut self, path: &Path, env: &Env, depth: u32) -> Result<Term, LoweringError> {
+        let name = path.dotted();
         if !path.declaration
-            && let Some(term) = env.locals.get(&path.dotted())
+            && let Some(binding) = env.lets.get(&name)
         {
-            return Ok(term.as_ref().clone());
+            let (value, captured) = binding.as_ref();
+            let mut captured = captured.clone();
+            captured.coordinates.clone_from(&env.coordinates);
+            return self.term(value, &captured, depth);
+        }
+        if !path.declaration
+            && let Some(term) = env.locals.get(&name)
+        {
+            let value = env
+                .coordinates
+                .iter()
+                .rev()
+                .find_map(|(formal, value)| Rc::ptr_eq(formal, term).then_some(value));
+            return Ok(value.unwrap_or(term).clone());
         }
         self.reference(path, None, env, depth)
     }
@@ -1287,7 +1355,7 @@ impl<'a> Emitter<'a> {
         args: Option<&[Arg]>,
         env: &Env,
         depth: u32,
-    ) -> Result<Term, String> {
+    ) -> Result<Term, LoweringError> {
         let name = path.dotted();
         let p = &self.program.resolved;
         let (owner, member) = name.rsplit_once('.').map_or(
@@ -1381,7 +1449,8 @@ impl<'a> Emitter<'a> {
             return Err(format!(
                 "unsupported or unbound Lean reference `{}`",
                 path.display_name()
-            ));
+            )
+            .into());
         };
         let args = args.unwrap_or_default();
         if args.len() != def.params.len() {
@@ -1410,6 +1479,18 @@ impl<'a> Emitter<'a> {
                 return Err("duplicate argument".into());
             }
         }
+        if let Some(guard) = &def.guard {
+            let truth = match self.predicate(guard, &local, depth) {
+                Ok(predicate) if predicate.conditions.is_empty() => predicate.exact,
+                Ok(_) | Err(LoweringError::Unsupported(_)) => None,
+                Err(error) => return Err(error),
+            };
+            match truth {
+                Some(true) => (),
+                Some(false) => return Err(LoweringError::GuardViolated(name)),
+                None => return Err(LoweringError::GuardUncertified(name)),
+            }
+        }
         let mut value = self.term(&def.body, &local, depth)?;
         if needs_neighborhood {
             value.algebra = None;
@@ -1422,12 +1503,20 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn builtin(&mut self, name: &str, args: &[Arg], env: &Env, depth: u32) -> Result<Term, String> {
+    fn builtin(
+        &mut self,
+        name: &str,
+        args: &[Arg],
+        env: &Env,
+        depth: u32,
+    ) -> Result<Term, LoweringError> {
         let p = &self.program.resolved;
         if name == "len"
             && let [Arg { name: None, value }] = args
             && let ExprKind::Name(path) = &value.kind
-            && (path.declaration || !env.locals.contains_key(&path.dotted()))
+            && (path.declaration
+                || (!env.locals.contains_key(&path.dotted())
+                    && !env.lets.contains_key(&path.dotted())))
             && p.is_table_name(
                 path,
                 env.theory.as_ref().and_then(|name| p.theories.get(name)),
@@ -1445,14 +1534,14 @@ impl<'a> Emitter<'a> {
             "abs" | "sqrt" | "exp" | "ln" | "log10" | "sin" | "cos" | "tan" | "sinh" | "cosh"
             | "tanh" | "asin" | "acos" | "atan" => 1,
             "dot" | "len" | "matvec" | "transpose" | "interp_linear" | "interp_monotone" => {
-                return Err(format!("Lean lowering does not support `{name}`"));
+                return Err(format!("Lean lowering does not support `{name}`").into());
             }
-            _ => return Err(format!("unsupported or unbound Lean reference {name}")),
+            _ => return Err(format!("unsupported or unbound Lean reference {name}").into()),
         };
         if args.len() != arity || args.iter().any(|a| a.name.is_some()) {
-            return Err(format!(
-                "Lean builtin {name} requires {arity} positional argument(s)"
-            ));
+            return Err(
+                format!("Lean builtin {name} requires {arity} positional argument(s)").into(),
+            );
         }
         let a = self.term(&args[0].value, env, depth)?;
         if arity == 2 {
@@ -1493,7 +1582,7 @@ impl<'a> Emitter<'a> {
         self.elementary(name, a)
     }
 
-    fn elementary(&mut self, name: &str, a: Term) -> Result<Term, String> {
+    fn elementary(&mut self, name: &str, a: Term) -> Result<Term, LoweringError> {
         let zero = self.rational_text(&q_int(0));
         let mut conditions = a.conditions;
         let circular = matches!(name, "sin" | "cos" | "tan");
@@ -1507,7 +1596,7 @@ impl<'a> Emitter<'a> {
                 Dim::dimensionless()
             };
             if !a.dim.compatible(&input) {
-                return Err(format!("incompatible {name} argument dimension"));
+                return Err(format!("incompatible {name} argument dimension").into());
             }
             if inverse {
                 Dim::from_vec(DimRatVec::ANGLE)
@@ -1577,7 +1666,7 @@ impl<'a> Emitter<'a> {
         body: &Expr,
         env: &Env,
         depth: u32,
-    ) -> Result<Term, String> {
+    ) -> Result<Term, LoweringError> {
         let actual = self.name(var, env, depth)?;
         let formal = env.formals.contains(&var.dotted());
         let (coordinate, mut body) = if formal {
@@ -1587,8 +1676,8 @@ impl<'a> Emitter<'a> {
             let mut inner = env.clone();
             inner.formals.remove(&var.dotted());
             inner
-                .locals
-                .insert(var.dotted(), Rc::new(coordinate.clone()));
+                .coordinates
+                .push((env.locals[&var.dotted()].clone(), coordinate.clone()));
             let body = self.term(body, &inner, depth)?;
             (coordinate, body)
         } else {
@@ -1651,7 +1740,7 @@ impl<'a> Emitter<'a> {
         var: &Term,
         replacement: &Term,
         depth: u32,
-    ) -> Result<Term, String> {
+    ) -> Result<Term, LoweringError> {
         let depth = self.visit(depth)?;
         match &term.algebra.as_deref().expect("rational expression").expr {
             Algebra::Variable if term.text == var.text => Ok(replacement.clone()),
@@ -1673,7 +1762,7 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn differentiate(&mut self, a: &Term, var: &Term, depth: u32) -> Result<Term, String> {
+    fn differentiate(&mut self, a: &Term, var: &Term, depth: u32) -> Result<Term, LoweringError> {
         let depth = self.visit(depth)?;
         let dim = a.dim.div_dim(&var.dim);
         match &a.algebra.as_deref().expect("rational expression").expr {
@@ -1722,7 +1811,7 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn derivative_binary(&mut self, op: BinOp, a: Term, b: Term) -> Result<Term, String> {
+    fn derivative_binary(&mut self, op: BinOp, a: Term, b: Term) -> Result<Term, LoweringError> {
         let one = |x: &Term| x.dim.is_dimensionless() && x.exact.as_ref().is_some_and(One::is_one);
         let a_zero = a.is_zero();
         let b_zero = b.is_zero();
@@ -1852,6 +1941,47 @@ mod tests {
         let source = format!("{declarations}\nclaim demo : {prop} by lean \"proof.lean\"\n");
         let program = program(&source);
         lower(&program, &program.resolved.claims["demo"])
+    }
+
+    #[test]
+    fn lowering_certifies_rational_guards_and_hashes_their_dependencies() {
+        let declarations = "def cutoff = 1\ndef allowed(x) when x > cutoff = x";
+        let inside = goal(declarations, "allowed(3) == 3").unwrap();
+        let changed = goal(
+            &declarations.replace("cutoff = 1", "cutoff = 2"),
+            "allowed(3) == 3",
+        )
+        .unwrap();
+        assert_eq!(inside.proposition, changed.proposition);
+        assert_ne!(
+            inside.dependency_closure_sha256,
+            changed.dependency_closure_sha256
+        );
+        assert!(
+            goal(declarations, "allowed(1) == 1")
+                .unwrap_err()
+                .contains("domain guard failed")
+        );
+        assert!(
+            goal("def supported(x) when x < pi = x", "supported(1) == 1")
+                .unwrap_err()
+                .contains("domain guard could not be certified")
+        );
+        assert!(
+            goal(
+                declarations,
+                "(if 1 > 0 then allowed(3) else allowed(1)) == 3"
+            )
+            .is_ok()
+        );
+        assert!(
+            goal(
+                declarations,
+                "forall x in [0, 1], (if x > 0 then allowed(3) else allowed(1)) == 3"
+            )
+            .unwrap_err()
+            .contains("domain guard could not be certified")
+        );
     }
 
     #[test]
@@ -2230,18 +2360,19 @@ mod tests {
         assert!(
             emitter
                 .proposition(prop, &Env::default(), 1)
-                .is_err_and(|error| error.contains("lowering depth"))
+                .is_err_and(|error| error.to_string().contains("lowering depth"))
         );
         assert!(
             emitter
                 .builtin("sqrt", &[], &Env::default(), LOWERING_DEPTH)
-                .is_err_and(|error| error.contains("requires 1 positional"))
+                .is_err_and(|error| error.to_string().contains("requires 1 positional"))
         );
         emitter.nodes = 1;
         assert!(
             emitter
                 .claim(prop, &[])
                 .unwrap_err()
+                .to_string()
                 .contains("lowering budget")
         );
     }

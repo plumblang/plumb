@@ -380,7 +380,14 @@ pub struct Def {
     pub name: Ident,
     pub params: Vec<Param>,
     pub ty: Option<Type>,
+    pub guard: Option<Expr>,
     pub body: Expr,
+}
+
+impl Def {
+    pub(crate) fn expressions(&self) -> impl DoubleEndedIterator<Item = &Expr> {
+        self.guard.iter().chain(std::iter::once(&self.body))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -885,9 +892,9 @@ impl<'e> NameUse<'e> {
     }
 }
 
-pub(crate) fn expression_names<'e>(
+pub(crate) fn expression_names<'e: 'l, 'l>(
     e: &'e Expr,
-    locals: &mut Vec<&'e str>,
+    locals: &mut Vec<&'l str>,
     include_bound_calls: bool,
     f: &mut impl FnMut(&'e Path, NameUse<'e>),
 ) {
@@ -989,19 +996,22 @@ pub(crate) fn proposition_names<'e>(
     }
 }
 
-pub(crate) fn walk_expression_names<'e>(
+pub(crate) fn walk_expression_names<'e: 'l, 'l>(
     e: &'e Expr,
-    locals: &mut Vec<&'e str>,
+    locals: &mut Vec<&'l str>,
     include_bound_calls: bool,
     data_only: Option<&dyn Fn(&Path) -> bool>,
     f: &mut impl FnMut(&'e Path, NameUse<'e>),
 ) {
     let bound = |path: &Path, locals: &[&str]| {
         !path.declaration
-            && path
+            && (path
                 .segments
                 .first()
                 .is_some_and(|s| locals.contains(&s.text.as_str()))
+                || (path.segments.len() > 1
+                    && !locals.is_empty()
+                    && locals.contains(&path.dotted().as_str())))
     };
     match &e.kind {
         ExprKind::Name(path) => {
@@ -1358,8 +1368,12 @@ impl Expr {
 
     pub(crate) fn reads(&self, name: &str) -> bool {
         let mut found = false;
-        free_names(self, &mut Vec::new(), &mut |p, _| {
-            found |= !p.declaration && matches!(p.segments.as_slice(),[id] if id.text == name)
+        expression_names(self, &mut Vec::new(), false, &mut |p, usage| {
+            found |= !matches!(
+                usage,
+                NameUse::Call | NameUse::FoldSource | NameUse::FoldShape
+            ) && !p.declaration
+                && matches!(p.segments.as_slice(),[id] if id.text == name)
         });
         found
     }

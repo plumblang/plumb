@@ -1263,12 +1263,14 @@ impl<'a> Parser<'a> {
         let name = self.ident()?;
         let params = self.params()?;
         let ty = self.eat(TokenKind::Colon).map(|_| self.ty()).transpose()?;
+        let guard = self.eat_word("when").map(|_| self.expr()).transpose()?;
         self.expect(TokenKind::Eq, "`=`")?;
         let body = self.expr()?;
         Ok(Def {
             name,
             params,
             ty,
+            guard,
             body,
         })
     }

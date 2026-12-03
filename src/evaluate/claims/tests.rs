@@ -524,6 +524,8 @@ fn scaling_treats_integrals_free_of_scaled_symbols_as_invariant_atoms() {
         parameter_bindings: None,
         nodes: Cell::new(MAX_LOWERING_NODES),
         definitions: Cell::new(MAX_DEF_EXPANSIONS),
+        guards: GuardChecks::default(),
+        track_ranges: false,
     };
     let target = parse_expr(&SourceFile::new(
         "target.plumb",
@@ -1088,7 +1090,8 @@ theory candidate extends baseline {
                 &program,
                 &candidate.name,
                 &candidate.defs[def].body,
-                std::iter::empty()
+                std::iter::empty(),
+                &BTreeMap::new()
             ),
             Some(expected),
             "{def}"

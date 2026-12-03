@@ -11,7 +11,7 @@ use crate::evaluate::compare::{
     ComparisonMemo, ConstVal, Factors, LiteralSite, box_narrowed, conditioning_premises,
     eval_const_expr, literal_site,
 };
-use crate::evaluate::consistency::free_parameters;
+use crate::evaluate::consistency::{free_parameters, theory_parameter_ranges};
 use crate::evaluate::graph::{Lexical, Node, Target, resolve};
 use crate::evaluate::lean::LeanEvidence;
 use crate::evaluate::ledger::collect_compare_ledger;
@@ -58,8 +58,10 @@ fn resolve_candidate_const_def<'p>(
         }
         _ => return None,
     };
-    (def.params.is_empty() && (mixed || p.candidate_files.contains(&def.body.span.file)))
-        .then(|| literal_site(&def.body, owner))
+    (def.guard.is_none()
+        && def.params.is_empty()
+        && (mixed || p.candidate_files.contains(&def.body.span.file)))
+    .then(|| literal_site(&def.body, owner))
 }
 
 fn flatten_add<'a>(expr: &'a Expr, neg: bool, out: &mut Vec<(bool, &'a Expr)>) {
@@ -112,11 +114,35 @@ fn flatten_mul<'a>(expr: &'a Expr, div: bool, out: &mut Vec<(bool, &'a Expr)>) {
 
 struct LiteralPricer<'a> {
     program: &'a ElaboratedProgram,
+    ranges: BTreeMap<String, BTreeMap<String, crate::evaluate::num::Interval>>,
     inlined: BTreeSet<LiteralSite>,
     charged_const_defs: BTreeSet<LiteralSite>,
 }
 
 impl<'a> LiteralPricer<'a> {
+    fn normalized_terms(
+        &mut self,
+        owner: Option<&ResolvedTheory>,
+        expr: &Expr,
+        binders: &[String],
+        out: &mut BTreeSet<String>,
+    ) {
+        let ranges = owner.map(|t| {
+            &*self
+                .ranges
+                .entry(t.name.clone())
+                .or_insert_with(|| theory_parameter_ranges(self.program, t))
+        });
+        collect_non_structural_terms(
+            &self.program.resolved,
+            owner.map(|t| t.name.as_str()),
+            expr,
+            binders.iter().cloned(),
+            ranges,
+            out,
+        );
+    }
+
     fn price_const_value(
         &mut self,
         owner: Option<&ResolvedTheory>,
@@ -291,8 +317,69 @@ impl<'a> LiteralRoot<'a> {
         }
     }
 
+    fn def_expressions(
+        def: &'a crate::syntax::ast::Def,
+        theory: Option<&'a ResolvedTheory>,
+        mixed: bool,
+    ) -> impl Iterator<Item = Self> {
+        let binders: Vec<String> = def.params.iter().map(|p| p.name.text.clone()).collect();
+        def.expressions().map(move |expr| Self {
+            expr,
+            theory,
+            binders: binders.clone(),
+            from_candidate_mixin: mixed,
+        })
+    }
+
     fn is_candidate(&self, p: &ResolvedProgram) -> bool {
         self.from_candidate_mixin || p.candidate_files.contains(&self.expr.span.file)
+    }
+}
+
+fn price_expression(
+    pricer: &mut LiteralPricer<'_>,
+    owner: Option<&ResolvedTheory>,
+    expr: &Expr,
+    binders: &[String],
+    locals: &BTreeSet<&str>,
+    terms: &mut BTreeSet<String>,
+) -> usize {
+    fn price_operand(
+        pricer: &mut LiteralPricer<'_>,
+        owner: Option<&ResolvedTheory>,
+        operand: &Expr,
+        binders: &[String],
+        locals: &BTreeSet<&str>,
+        terms: &mut BTreeSet<String>,
+    ) -> usize {
+        let mut normal = BTreeSet::new();
+        pricer.normalized_terms(owner, operand, binders, &mut normal);
+        let count = pricer.count(operand, owner, locals).max(normal.len());
+        terms.extend(normal);
+        count
+    }
+
+    match &expr.kind {
+        ExprKind::Chain { first, links } => std::iter::once(first.as_ref())
+            .chain(links.iter().map(|(_, rhs)| rhs))
+            .map(|operand| price_operand(pricer, owner, operand, binders, locals, terms))
+            .sum(),
+        ExprKind::Binary {
+            op: BinOp::And | BinOp::Or,
+            lhs,
+            rhs,
+        } => {
+            price_expression(pricer, owner, lhs, binders, locals, terms)
+                + price_expression(pricer, owner, rhs, binders, locals, terms)
+        }
+        ExprKind::Unary {
+            op: UnOp::Not,
+            operand,
+        } => price_expression(pricer, owner, operand, binders, locals, terms),
+        _ => {
+            pricer.normalized_terms(owner, expr, binders, terms);
+            pricer.count(expr, owner, locals)
+        }
     }
 }
 
@@ -320,11 +407,12 @@ fn numeric_literals(
         }
     }
     for (name, def) in &theory.defs {
-        let root = LiteralRoot::def(def, Some(theory), p.candidate_mixin_member(theory, name));
-        if def.params.is_empty() && root.is_candidate(p) {
+        let mixed = p.candidate_mixin_member(theory, name);
+        let root = LiteralRoot::def(def, Some(theory), mixed);
+        if def.guard.is_none() && def.params.is_empty() && root.is_candidate(p) {
             deferred_const_defs.push(root);
         } else {
-            roots.push(root);
+            roots.extend(LiteralRoot::def_expressions(def, Some(theory), mixed));
         }
     }
     let mut roles = BTreeSet::new();
@@ -371,14 +459,7 @@ fn numeric_literals(
             let binders = &root.binders;
             let local_set: BTreeSet<&str> = binders.iter().map(String::as_str).collect();
             if root.is_candidate(p) {
-                count += pricer.count(expr, owner, &local_set);
-                collect_non_structural_terms(
-                    p,
-                    owner.map(|t| t.name.as_str()),
-                    expr,
-                    binders.iter().cloned(),
-                    normal_terms,
-                );
+                count += price_expression(pricer, owner, expr, binders, &local_set, normal_terms);
             }
             let mut locals: Vec<&str> = binders.iter().map(String::as_str).collect();
             expression_names(expr, &mut locals, false, &mut |path, call| match resolve(
@@ -393,14 +474,14 @@ fn numeric_literals(
                 Some(Target::Node(Node::Def(name))) => {
                     let d = &p.defs[&name].def;
                     if !pricer.inlined.contains(&literal_site(&d.body, None)) {
-                        roots.push(LiteralRoot::def(d, None, false));
+                        roots.extend(LiteralRoot::def_expressions(d, None, false));
                     }
                 }
                 Some(Target::Node(Node::TheoryDef(name, member))) => {
                     let t = &p.theories[&name];
                     let d = &t.defs[&member];
                     if !pricer.inlined.contains(&literal_site(&d.body, Some(t))) {
-                        roots.push(LiteralRoot::def(
+                        roots.extend(LiteralRoot::def_expressions(
                             d,
                             Some(t),
                             p.candidate_mixin_member(t, &member),
@@ -415,6 +496,7 @@ fn numeric_literals(
 
     let mut pricer = LiteralPricer {
         program,
+        ranges: BTreeMap::new(),
         inlined: BTreeSet::new(),
         charged_const_defs: BTreeSet::new(),
     };
@@ -437,10 +519,12 @@ fn numeric_literals(
 }
 
 fn plan_effective_parameters(
-    p: &ResolvedProgram,
+    program: &ElaboratedProgram,
     theory: &ResolvedTheory,
     plan: &Plan<'_>,
 ) -> BTreeSet<String> {
+    let p = &program.resolved;
+    let ranges = theory_parameter_ranges(program, theory);
     let mut read = BTreeSet::new();
     let mut fallback = false;
     for owner in plan.owners() {
@@ -454,6 +538,7 @@ fn plan_effective_parameters(
                     &theory.name,
                     &arm.body,
                     locals.into_iter().map(str::to_owned),
+                    &ranges,
                 ) {
                     Some(used) => read.extend(used),
                     None => fallback = true,
@@ -798,7 +883,7 @@ fn accommodation(
             let mut single = block.clone();
             single.observed = vec![observed.clone()];
             if let Some(Ok(plan)) = compare_plan(p, Some(program), &single) {
-                for param in plan_effective_parameters(p, theory, &plan) {
+                for param in plan_effective_parameters(program, theory, &plan) {
                     readers.entry(param).or_default().insert(observed.dotted());
                 }
             }
@@ -1028,7 +1113,7 @@ pub(super) fn summarize(
                 let parameters = plan.parameters_read();
                 mentioned.extend(parameters.iter().copied());
                 if !added.is_disjoint(&parameters) {
-                    read.extend(plan_effective_parameters(p, t, plan));
+                    read.extend(plan_effective_parameters(pricing_program, t, plan));
                 }
             }
             let with_proofs = proof_findings.map_or_else(
@@ -1164,7 +1249,7 @@ pub(super) fn summarize(
                         .iter()
                         .any(|n| unused.contains(n) && !mentioned.contains(n))
                 {
-                    let measured = plan_effective_parameters(p, theory, &plan);
+                    let measured = plan_effective_parameters(program, theory, &plan);
                     unused.retain(|n| mentioned.contains(n) || !measured.contains(*n));
                 }
             }

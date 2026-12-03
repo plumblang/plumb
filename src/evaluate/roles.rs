@@ -541,33 +541,37 @@ fn member_references<'p>(
                     theory,
                     owner: None,
                 };
-                let (owner, body, params): (_, _, &[Param]) = match resolve(p, lex, path, usage) {
-                    Some(Target::Node(Node::TheoryDef(owner, name))) => {
-                        let owner = &p.theories[&owner];
-                        let def = &owner.defs[&name];
-                        (Some(owner), &def.body, &def.params)
-                    }
-                    Some(Target::Node(Node::Def(name))) => {
-                        let def = &p.defs[&name].def;
-                        (None, &def.body, &def.params)
-                    }
-                    Some(Target::Node(Node::Convention(name))) if !call => {
-                        (None, &p.conventions[&name].value, &[])
-                    }
-                    Some(Target::InlineTable(name, column))
-                        if visited_tables.insert((name, column)) =>
-                    {
-                        todo.extend(
-                            p.tables[name]
-                                .cells(column)
-                                .map(|cell| (None, cell, Vec::new())),
-                        );
-                        return;
-                    }
-                    _ => return,
-                };
+                let (owner, body, guard, params): (_, _, _, &[Param]) =
+                    match resolve(p, lex, path, usage) {
+                        Some(Target::Node(Node::TheoryDef(owner, name))) => {
+                            let owner = &p.theories[&owner];
+                            let def = &owner.defs[&name];
+                            (Some(owner), &def.body, def.guard.as_ref(), &def.params)
+                        }
+                        Some(Target::Node(Node::Def(name))) => {
+                            let def = &p.defs[&name].def;
+                            (None, &def.body, def.guard.as_ref(), &def.params)
+                        }
+                        Some(Target::Node(Node::Convention(name))) if !call => {
+                            (None, &p.conventions[&name].value, None, &[])
+                        }
+                        Some(Target::InlineTable(name, column))
+                            if visited_tables.insert((name, column)) =>
+                        {
+                            todo.extend(
+                                p.tables[name]
+                                    .cells(column)
+                                    .map(|cell| (None, cell, Vec::new())),
+                            );
+                            return;
+                        }
+                        _ => return,
+                    };
                 if visited.insert((owner.map(|t| t.name.as_str()), body.span)) {
-                    let params = params.iter().map(|p| p.name.text.as_str()).collect();
+                    let params: Vec<_> = params.iter().map(|p| p.name.text.as_str()).collect();
+                    if let Some(guard) = guard {
+                        todo.push((owner, guard, params.clone()));
+                    }
                     todo.push((owner, body, params));
                 }
             },

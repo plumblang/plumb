@@ -1143,6 +1143,16 @@ pub struct ResolvedCompare {
 }
 
 impl ResolvedCompare {
+    pub(crate) fn accept_statistic_names(&self) -> Vec<String> {
+        let mut names = ["chi2", "pull", "p_value", "excess"]
+            .map(String::from)
+            .to_vec();
+        if self.method.name.text == "consistency_graph" {
+            names.extend(self.observed.iter().map(|p| format!("{}.chi2", p.dotted())));
+        }
+        names
+    }
+
     /// The model's name when it is a plain reference, alone or as the single argument of `joint`.
     pub fn model_name(&self) -> String {
         let mut model = &self.model;
@@ -1322,6 +1332,15 @@ impl ResolvedProgram {
                 .artifacts
                 .get(&name)
                 .is_some_and(ResolvedArtifact::is_table)
+    }
+
+    pub(crate) fn has_def_guards(&self) -> bool {
+        self.defs.values().any(|d| d.def.guard.is_some())
+            || self
+                .theories
+                .values()
+                .flat_map(|t| t.defs.values())
+                .any(|d| d.guard.is_some())
     }
 
     pub(crate) fn is_scope_block(&self, name: &str) -> bool {

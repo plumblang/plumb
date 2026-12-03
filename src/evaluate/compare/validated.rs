@@ -1343,6 +1343,7 @@ mod tests {
             Err(Halt::Unresolved(detail) | Halt::Blocked(_, _, detail) | Halt::Failed(detail)) => {
                 panic!("{detail}")
             }
+            Err(Halt::DefGuard(failure)) => panic!("{}", failure.detail),
         }
     }
 

@@ -28,8 +28,7 @@ pub(super) fn emission(
     for (p, &i) in params.iter().zip(&ids) {
         let s = super::forward::parse_unit_text(&p.unit)?;
         let poly = MPoly::var_pc(i, s.pc_pow).mul(&MPoly::lift(&Real::Exact(s.exact))?)?;
-        env.values
-            .insert(format!("{}[{}]", fit.parameter_name(), p.id), poly);
+        env.insert(format!("{}[{}]", fit.parameter_name(), p.id), poly);
     }
     let ctx = Ctx::new(prog);
     let s = UnitScale::one();
@@ -1176,7 +1175,7 @@ impl Kernel<'_> {
             ));
         }
         let record = self.record_with(&runs, &design_sha, "chi2_min", real_text(&chi), "1", None);
-        let mut verdict = self.verdict(&ctx, &locals, "chi2_min", &chi, None, record)?;
+        let mut verdict = self.verdict(&ctx, locals, "chi2_min", &chi, None, record)?;
         if let Outcome::Conflict { kind, .. } = &mut verdict {
             *kind = ConflictKind::CertifiedEnclosure;
         }

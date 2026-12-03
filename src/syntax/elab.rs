@@ -1015,11 +1015,6 @@ fn carries_ontology(
             .get(&p.dotted())
             .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology)
     };
-    let judges_ontology = |judges: &[crate::syntax::span::Spanned<Judge>]| {
-        judges
-            .iter()
-            .any(|j| matches!(&j.node, Judge::Assuming(paths) if paths.iter().any(ontology)))
-    };
     let mut seen = BTreeSet::new();
     let whole = |path: &Path| (path.dotted(), None);
     let mut todo = vec![(name.to_string(), column.map(str::to_owned))];
@@ -1030,6 +1025,23 @@ fn carries_ontology(
             &|source| resolved.is_table_name(source, None),
             &mut |path, column| todo.push((path.dotted(), column.map(str::to_owned))),
         );
+    };
+    let judges_ontology = |judges: &[crate::syntax::span::Spanned<Judge>],
+                           accept_locals: &[&str],
+                           todo: &mut Vec<(String, Option<String>)>| {
+        for judge in judges {
+            match &judge.node {
+                Judge::Assuming(paths) if paths.iter().any(ontology) => return true,
+                Judge::At(bindings) | Judge::Witness(bindings) => {
+                    for expr in bindings.iter().flat_map(|b| b.value.exprs()) {
+                        reads(expr, &[], todo);
+                    }
+                }
+                Judge::Accept(expr) => reads(expr, accept_locals, todo),
+                Judge::Assuming(_) | Judge::Expect { .. } => {}
+            }
+        }
+        false
     };
     let read_prop = |prop, mut locals, todo: &mut Vec<(String, Option<String>)>| {
         proposition_names(
@@ -1072,7 +1084,9 @@ fn carries_ontology(
                 let mut locals = params.clone();
                 locals.extend(def.params.iter().map(|p| p.name.text.as_str()));
                 locals.extend(theory.defs.keys().map(String::as_str));
-                reads(&def.body, &locals, &mut todo);
+                for expr in def.expressions() {
+                    reads(expr, &locals, &mut todo);
+                }
             }
         } else if let Some(bridge) = resolved.bridges.get(&name) {
             if bridge_grants(program, bridge).into_iter().any(ontology) {
@@ -1102,7 +1116,7 @@ fn carries_ontology(
                 reads(&arm.body, &locals, &mut todo);
             }
         } else if let Some(claim) = resolved.claims.get(&name) {
-            if judges_ontology(&claim.judges) {
+            if judges_ontology(&claim.judges, &[], &mut todo) {
                 return true;
             }
             match &claim.goal {
@@ -1122,7 +1136,11 @@ fn carries_ontology(
                 .collect();
             read_prop(&condition.body, params, &mut todo);
         } else if let Some(cmp) = resolved.compares.get(&name) {
-            if compare_carries_ontology(program, cmp) {
+            let statistics = cmp.accept_statistic_names();
+            let locals: Vec<_> = statistics.iter().map(String::as_str).collect();
+            if compare_carries_ontology(program, cmp)
+                || judges_ontology(&cmp.judges, &locals, &mut todo)
+            {
                 return true;
             }
             todo.extend(cmp.observed.iter().map(whole));
@@ -1133,7 +1151,9 @@ fn carries_ontology(
                 .iter()
                 .map(|p| p.name.text.as_str())
                 .collect();
-            reads(&def.def.body, &params, &mut todo);
+            for expr in def.def.expressions() {
+                reads(expr, &params, &mut todo);
+            }
         } else if let Some(table) = resolved.tables.get(&name) {
             for cell in table.cells(column.as_deref()) {
                 reads(cell, &[], &mut todo);
@@ -1883,6 +1903,7 @@ enum ReferencedType<'p> {
 }
 
 enum Callee<'p> {
+    NonCallable,
     Function(Dim),
     Def(Option<&'p ResolvedTheory>, &'p Def),
     Theory(&'p ResolvedTheory),
@@ -2084,7 +2105,7 @@ impl<'p, 'm> Typer<'p, 'm> {
     /// Inline table columns carry no units, so every cell must be a dimensionless exact number.
     fn check_tables(&mut self) {
         for table in self.p.tables.values() {
-            for cell in table.rows.iter().flat_map(|row| &row.cells) {
+            for cell in table.cells(None) {
                 if is_numeric_cell(cell) {
                     self.expect_dimensionless(cell, &mut Scope::default(), "a table cell");
                 } else {
@@ -2207,6 +2228,18 @@ impl<'p, 'm> Typer<'p, 'm> {
             };
         }
         let mut scope = Scope::in_definition(theory, def);
+        if let Some(guard) = &def.guard {
+            self.infer(guard, &mut scope);
+            if !is_predicate(guard) {
+                self.dim_error(
+                    guard.span,
+                    format!(
+                        "the domain guard of `{}` requires a boolean predicate",
+                        def.name.text
+                    ),
+                );
+            }
+        }
         let result = match &declared {
             Some(want) => {
                 let what = format!("the body of `{}`", def.name.text);
@@ -2389,8 +2422,9 @@ impl<'p, 'm> Typer<'p, 'm> {
                         Bind::Named(ty) => ty
                             .function_result()
                             .map(|result| Callee::Function(bind_value(&result.into_bind())))
-                            .unwrap_or(Callee::Opaque),
-                        _ => Callee::Opaque,
+                            .unwrap_or(Callee::NonCallable),
+                        Bind::Val(Dim::Any) if scope.mixin_template => Callee::Opaque,
+                        _ => Callee::NonCallable,
                     };
                 }
                 if let Some(theory) = scope.theory.filter(|_| !path.declaration) {
@@ -2401,6 +2435,11 @@ impl<'p, 'm> Typer<'p, 'm> {
                         && let Some(bind) = Self::theory_param(theory, name)
                     {
                         return Callee::VariantParameter(bind_value(&bind));
+                    }
+                    if let Some(Bind::Named(ty)) = Self::theory_param(theory, name)
+                        && let Some(result) = ty.function_result()
+                    {
+                        return Callee::Function(bind_value(&result.into_bind()));
                     }
                 }
                 if let Some(def) = p.defs.get(name) {
@@ -2487,6 +2526,56 @@ impl<'p, 'm> Typer<'p, 'm> {
                     let what = format!("argument `{}` of `{name}`", param.name.text);
                     self.expect_dim(&arg.value, &want, scope, &what);
                 }
+                Some((param, Bind::Named(want))) if want.function_result().is_some() => {
+                    let callable = match &arg.value.kind {
+                        ExprKind::Name(path) => match self.callee(path, scope) {
+                            Callee::Def(owner, def) if !def.params.is_empty() => {
+                                let result = match &def.ty {
+                                    Some(ty) => Ok(SignatureType::from_type(ty)),
+                                    None => self.expr_result_type(
+                                        &def.body,
+                                        Scope::in_definition(owner, def),
+                                        0,
+                                    ),
+                                };
+                                let SignatureType::Named(_, signature) = &want else {
+                                    unreachable!()
+                                };
+                                let types = def
+                                    .params
+                                    .iter()
+                                    .map(|p| SignatureType::from_type(&p.ty))
+                                    .chain(result);
+                                def.params.len() + 1 == signature.len()
+                                    && types
+                                        .map(|ty| match ty {
+                                            SignatureType::Scalar(dim) => {
+                                                SignatureArg::Dimension(dim)
+                                            }
+                                            other => SignatureArg::Name(other.text()),
+                                        })
+                                        .eq(signature.iter().cloned())
+                            }
+                            Callee::Builtin(_) => true,
+                            _ => self
+                                .expr_result_type(&arg.value, scope.clone(), 0)
+                                .is_ok_and(|got| got.compatible(&want)),
+                        },
+                        _ => self
+                            .expr_result_type(&arg.value, scope.clone(), 0)
+                            .is_ok_and(|got| got.compatible(&want)),
+                    };
+                    if !callable {
+                        self.dim_error(
+                            arg.value.span,
+                            format!(
+                                "argument `{}` of `{name}` must be a function of type {}",
+                                param.name.text,
+                                want.text()
+                            ),
+                        );
+                    }
+                }
                 Some((param, Bind::Named(want))) => {
                     match self.expr_result_type(&arg.value, scope.clone(), 0) {
                         Ok(got) if got.compatible(&want) => {}
@@ -2551,6 +2640,14 @@ impl<'p, 'm> Typer<'p, 'm> {
             Callee::Function(ret) => {
                 self.infer_args(args, scope);
                 ret
+            }
+            Callee::NonCallable => {
+                self.infer_args(args, scope);
+                self.dim_error(
+                    callee.span,
+                    format!("`{}` is a value and cannot be called", callee.dotted()),
+                );
+                Dim::Any
             }
             Callee::Opaque => {
                 self.infer_args(args, scope);
@@ -4098,8 +4195,9 @@ impl<'p, 'm> Typer<'p, 'm> {
         &mut self,
         judges: &[crate::syntax::span::Spanned<Judge>],
         theory: Option<&'p ResolvedTheory>,
-        consistency_graph: bool,
+        compare: Option<&ResolvedCompare>,
     ) {
+        let consistency_graph = compare.is_some_and(|c| c.method.name.text == "consistency_graph");
         for judge in judges {
             let mut scope = Scope::default();
             match &judge.node {
@@ -4122,8 +4220,11 @@ impl<'p, 'm> Typer<'p, 'm> {
                         }
                     }
                 }
-                Judge::Accept(expr) => {
+                Judge::Accept(expr) if compare.is_some() => {
                     self.accept(expr, &mut scope, consistency_graph);
+                }
+                Judge::Accept(expr) => {
+                    self.infer(expr, &mut scope);
                 }
                 Judge::Assuming(_) | Judge::Expect { .. } => {}
             }
@@ -4192,7 +4293,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                 Goal::Prop(prop) => self.prop(prop, &mut scope),
             }
             let theory = self.p.claim_theory(&claim.goal);
-            self.judges(&claim.judges, theory, false);
+            self.judges(&claim.judges, theory, None);
         }
     }
 
@@ -4275,11 +4376,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                 }
             }
         }
-        self.judges(
-            &compare.judges,
-            theory,
-            compare.method.name.text == "consistency_graph",
-        );
+        self.judges(&compare.judges, theory, Some(compare));
     }
 }
 
@@ -4781,6 +4878,11 @@ fn c_def(def: &Def) -> String {
         [def.name.text.clone(), c_params(&def.params)]
             .into_iter()
             .chain(def.ty.as_ref().map(|ty| sexpr("returns", [c_type(ty)])))
+            .chain(
+                def.guard
+                    .as_ref()
+                    .map(|guard| sexpr("when", [dump_expr(guard)])),
+            )
             .chain([dump_expr(&def.body)]),
     )
 }

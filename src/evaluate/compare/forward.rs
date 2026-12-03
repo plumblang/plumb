@@ -647,7 +647,7 @@ impl<'a> Kernel<'a> {
         enum Work<'x> {
             Expr(&'x Expr, Option<&'x ResolvedTheory>),
             Artifact(String),
-            Body(String, &'x Expr, Option<&'x ResolvedTheory>),
+            Definition(String, &'x Def, Option<&'x ResolvedTheory>),
         }
         let p = self.p;
         let mut stack = vec![Work::Expr(e, theory)];
@@ -657,9 +657,9 @@ impl<'a> Kernel<'a> {
                     out.push(name);
                     continue;
                 }
-                Work::Body(key, body, theory) => {
+                Work::Definition(key, def, theory) => {
                     if seen.insert(key) {
-                        stack.push(Work::Expr(body, theory));
+                        stack.extend(def.expressions().rev().map(|expr| Work::Expr(expr, theory)));
                     }
                     continue;
                 }
@@ -680,9 +680,9 @@ impl<'a> Kernel<'a> {
                         if let Some(t) = theory
                             && let Some(def) = t.defs.get(n)
                         {
-                            next.push(Work::Body(format!("{}.{n}", t.name), &def.body, Some(t)));
+                            next.push(Work::Definition(format!("{}.{n}", t.name), def, Some(t)));
                         } else if let Some(def) = p.defs.get(n) {
-                            next.push(Work::Body(n.to_string(), &def.def.body, None));
+                            next.push(Work::Definition(n.to_string(), &def.def, None));
                         }
                     }
                     [t, d] => {
@@ -690,7 +690,7 @@ impl<'a> Kernel<'a> {
                             && let Some(def) = theory.defs.get(&d.text)
                         {
                             let key = format!("{}.{}", t.text, d.text);
-                            next.push(Work::Body(key, &def.body, Some(theory)));
+                            next.push(Work::Definition(key, def, Some(theory)));
                         }
                     }
                     _ => {}
@@ -2603,6 +2603,7 @@ impl<'a> Kernel<'a> {
                 .map_err(|e| {
                     let detail = format!("{} `{}`: {e}", owner.kind(), owner.name());
                     match e {
+                        EvalError::DefGuard(failure) => Halt::DefGuard(failure),
                         EvalError::Unresolved(_) => Halt::Unresolved(detail),
                         EvalError::Domain(_) => Halt::Blocked(
                             RefusalReason::DomainViolation,
@@ -2750,6 +2751,7 @@ impl<'a> Kernel<'a> {
             for cond in &conds {
                 let holds = match ev.truth(cond, &env) {
                     Ok(holds) => holds,
+                    Err(e @ EvalError::DefGuard(_)) => return Err(Halt::from(e)),
                     // A stacked input has no model prediction of its own to certify the premise against.
                     Err(_) if stacked => None,
                     Err(e) => {

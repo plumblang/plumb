@@ -1,8 +1,9 @@
 use super::RunnerError;
 use crate::check::{self, ArtifactStore, Report};
-use crate::domain::RefusalReason;
+use crate::domain::{RefusalReason, UnresolvedReason};
 use crate::evaluate::lean::{
-    LeanCarrier, LeanEvidence, LeanFailure, LeanGoal, VerifiedLeanProof, lower,
+    LeanCarrier, LeanEvidence, LeanFailure, LeanGoal, LoweringError, VerifiedLeanProof, lower,
+    lower_checked,
 };
 use crate::evaluate::linalg::CertificateSession;
 use crate::evidence::sha256_hex;
@@ -55,9 +56,10 @@ fn wait_child(child: &mut Child, timeout: Duration) -> Result<ExitStatus, LeanFa
                 if now >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(LeanFailure::Timeout(format!(
-                        "Lean verification timed out after {timeout:?}"
-                    )));
+                    return Err(LeanFailure::Unresolved(
+                        UnresolvedReason::Timeout,
+                        format!("Lean verification timed out after {timeout:?}"),
+                    ));
                 }
                 let remaining = deadline - now;
                 std::thread::sleep(remaining.min(Duration::from_millis(25)));
@@ -564,7 +566,9 @@ impl Project<'_> {
             LeanFailure::Blocked(reason, detail) => {
                 LeanFailure::Blocked(reason, self.build_hint(&detail))
             }
-            LeanFailure::Timeout(detail) => LeanFailure::Timeout(self.build_hint(&detail)),
+            LeanFailure::Unresolved(reason, detail) => {
+                LeanFailure::Unresolved(reason, self.build_hint(&detail))
+            }
         }
     }
 }
@@ -736,6 +740,19 @@ pub(super) fn check_prepared(
         else {
             continue;
         };
+        let goal = lower_checked(&prepared.program, claim);
+        let guard_failure = match &goal {
+            Err(error @ LoweringError::GuardUncertified(_)) => Some(LeanFailure::Unresolved(
+                UnresolvedReason::BoundTooLoose,
+                error.to_string(),
+            )),
+            Err(error @ LoweringError::GuardViolated(_)) => Some(rejected(error)),
+            _ => None,
+        };
+        if let Some(failure) = guard_failure {
+            evidence.insert(name.clone(), Err(failure));
+            continue;
+        }
         let from_std = prepared
             .program
             .resolved
@@ -760,7 +777,7 @@ pub(super) fn check_prepared(
             .entry(pin.clone())
             .or_insert_with(|| discover(root, cache, pin.as_deref()));
         let result = backend.as_ref().map_err(unavailable).and_then(|b| {
-            let goal = lower(&prepared.program, claim).map_err(rejected)?;
+            let goal = goal.map_err(rejected)?;
             let olean_cache = if matches!(claim.method.arg, Some(MethodArg::Lake { .. }))
                 || goal.carrier == LeanCarrier::Real
             {

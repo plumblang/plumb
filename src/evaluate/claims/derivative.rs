@@ -6,20 +6,15 @@ pub(in crate::evaluate) fn calculus<'p>(
     artifacts: Option<&'p BTreeMap<String, LoadedArtifact>>,
     (lexical, active): (Option<&'p ResolvedTheory>, Option<&'p ResolvedTheory>),
     expr: &Expr,
-    locals: impl Iterator<Item = String>,
-    inline_rows: &BTreeMap<String, (String, usize)>,
-) -> Option<Scalar> {
-    let mut scope = calculus_scope(lexical, active, locals);
-    for (var, (name, index)) in inline_rows {
-        scope.rows.insert(
-            var.clone(),
-            BoundRow::Inline {
-                table: program.tables.get(name)?,
-                index: *index,
-                depth: 128,
-            },
-        );
-    }
+    locals: CalculusLocals,
+    ranges: BTreeMap<String, Interval>,
+) -> Result<Scalar, Option<(bool, String)>> {
+    let mut scope = locals.scope(program, Rc::new(ranges)).ok_or(None)?;
+    scope.theory = lexical;
+    scope.parameters = active.map(|decl| Theory {
+        decl,
+        params: Rc::default(),
+    });
     expand_expr(program, typed_tables, artifacts, &scope, expr, false)
 }
 
@@ -46,7 +41,7 @@ fn expand_expr<'p>(
     scope: &Scope<'p>,
     expr: &Expr,
     candidate_only: bool,
-) -> Option<Scalar> {
+) -> Result<Scalar, Option<(bool, String)>> {
     let expand = Expand {
         typed_tables,
         artifacts,
@@ -58,8 +53,37 @@ fn expand_expr<'p>(
         parameter_bindings: None,
         nodes: Cell::new(32768),
         definitions: Cell::new(128),
+        guards: GuardChecks::default(),
+        track_ranges: program.has_def_guards(),
     };
-    expand.scalar(expr, scope)
+    let value = if scope.captured_lets.is_empty() {
+        expand.scalar(expr, scope)
+    } else {
+        // Evaluator locals already have distinct coordinates shared by their captured scopes.
+        expand
+            .expr(expr, scope, 128)
+            .filter(|value| expand.check_size(value, 192).is_some())
+    };
+    if let Some(failure) = expand.guards.failure() {
+        return Err(Some(failure));
+    }
+    value.ok_or(None)
+}
+
+fn global_ranges(
+    theory: Option<&str>,
+    ranges: Option<&BTreeMap<String, Interval>>,
+) -> BTreeMap<String, Interval> {
+    ranges
+        .into_iter()
+        .flatten()
+        .map(|(name, range)| {
+            (
+                format!("@param:{}.{name}", theory.unwrap_or("")),
+                range.clone(),
+            )
+        })
+        .collect()
 }
 
 fn simplify_deep(s: &Scalar, project_arrays: bool) -> Option<Scalar> {
@@ -133,6 +157,7 @@ pub(crate) fn effective_parameters<'p>(
     theory: &'p str,
     expr: &Expr,
     binders: impl Iterator<Item = String>,
+    ranges: &BTreeMap<String, Interval>,
 ) -> Option<BTreeSet<String>> {
     let active = program.theories.get(theory)?;
     let term = calculus(
@@ -141,9 +166,13 @@ pub(crate) fn effective_parameters<'p>(
         None,
         (Some(active), Some(active)),
         expr,
-        binders,
-        &BTreeMap::new(),
-    )?;
+        CalculusLocals {
+            names: binders.map(|n| (n.clone(), n)).collect(),
+            ..Default::default()
+        },
+        global_ranges(Some(theory), Some(ranges)),
+    )
+    .ok()?;
     let simplified = simplify_deep(&term, true)?;
     let mut used = BTreeSet::new();
     simplified.visit(&mut |node| {
@@ -249,6 +278,7 @@ pub(crate) fn collect_non_structural_terms<'p>(
     theory: Option<&'p str>,
     expr: &Expr,
     binders: impl Iterator<Item = String>,
+    ranges: Option<&BTreeMap<String, Interval>>,
     out: &mut BTreeSet<String>,
 ) {
     fn walk(s: &Scalar, out: &mut BTreeSet<String>, depth: u32) {
@@ -326,8 +356,9 @@ pub(crate) fn collect_non_structural_terms<'p>(
     }
 
     let theory = theory.and_then(|n| program.theories.get(n));
-    let scope = calculus_scope(theory, theory, binders);
-    let Some(term) = expand_expr(program, None, None, &scope, expr, true) else {
+    let mut scope = calculus_scope(theory, theory, binders);
+    scope.ranges = Rc::new(global_ranges(theory.map(|t| t.name.as_str()), ranges));
+    let Ok(term) = expand_expr(program, None, None, &scope, expr, true) else {
         return;
     };
     let shielded = shield_high_powers(&term);

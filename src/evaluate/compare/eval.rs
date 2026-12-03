@@ -1,4 +1,5 @@
 use super::*;
+use crate::evaluate::claims::CalculusLocals;
 use crate::evaluate::structured::{self, Failure};
 use crate::evaluate::table::{LookupMatch, Table, TableError, integer_range, row_index};
 use crate::syntax::ast::InterpolationCall;
@@ -10,16 +11,63 @@ pub(super) fn eval_calculus<T: Field>(
     env: &Env<T>,
     globals: Option<&Env<T>>,
 ) -> EvalResult<T> {
+    let program = &ev.cx.program.resolved;
+    let track_ranges = program.has_def_guards();
+    let owner = ev.parameter_theory().map_or("", |t| t.name.as_str());
+    let mut ranges: BTreeMap<_, _> = if track_ranges {
+        match globals {
+            Some(globals) => globals
+                .values
+                .iter()
+                .filter_map(|(name, value)| {
+                    Some((format!("@param:{owner}.{name}"), value.guard_range()?.iv()))
+                })
+                .collect(),
+            None => ev
+                .cx
+                .globals
+                .iter()
+                .map(|(name, value)| (format!("@param:{owner}.{name}"), value.iv()))
+                .collect(),
+        }
+    } else {
+        BTreeMap::new()
+    };
+    if track_ranges {
+        for (name, value) in env.refined_parameters(ev.theory) {
+            if let Some(range) = value.guard_range() {
+                ranges.insert(format!("@param:{owner}.{name}"), range.iv());
+            }
+        }
+    }
+    let mut bindings = Vec::new();
+    let mut captures = BTreeMap::new();
+    let locals = env.calculus_locals(&mut bindings, &mut captures);
+    if track_ranges {
+        for (index, (_, name, env)) in bindings.iter().enumerate() {
+            if let Some(range) = env.values.get(*name).and_then(Field::guard_range) {
+                ranges.insert(format!("@local:{index}"), range.iv());
+            }
+        }
+    }
     let term = crate::evaluate::claims::calculus(
-        &ev.cx.program.resolved,
+        program,
         Some(&ev.cx.program.typed_tables),
         Some(&ev.cx.program.artifacts),
         (ev.theory, ev.parameter_theory()),
         expr,
-        env.keys().cloned(),
-        &env.inline_rows,
+        locals,
+        ranges,
     )
-    .ok_or_else(domain)?;
+    .map_err(|guard| match guard {
+        Some((violated, detail)) => EvalError::DefGuard(DefGuardFailure {
+            violated,
+            retry: false,
+            detail,
+        }),
+        None => domain(),
+    })?;
+
     let lookup = |n: &str| {
         if let Some((owner, member)) = crate::evaluate::claims::parameter_symbol(n) {
             let owner = ev
@@ -30,6 +78,9 @@ pub(super) fn eval_calculus<T: Field>(
                 .get(owner)
                 .ok_or_else(domain)?;
             ev.owned_parameter(owner, member, |member| {
+                if let Some(value) = env.free_refinements.get(member) {
+                    return Some(Ok(Some(value.clone())));
+                }
                 Some(match globals {
                     Some(g) => g.lookup(member).map(|value| value.cloned()),
                     None => Ok(ev.cx.globals.get(member).and_then(T::lift)),
@@ -37,7 +88,12 @@ pub(super) fn eval_calculus<T: Field>(
             })
             .ok_or_else(domain)??
         } else {
-            Ok(env.lookup(n)?.cloned())
+            let index: usize = n
+                .strip_prefix("@local:")
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(domain)?;
+            let (_, name, captured) = bindings.get(index).ok_or_else(domain)?;
+            captured.lookup(name).map(|v| v.cloned())
         }
     };
     calculus_value(&term, &lookup, ev)
@@ -176,48 +232,257 @@ fn calculus_value<T: Field>(
     }
 }
 
-fn guard_truth<T: Field>(
+pub(super) fn guard_truth<T: Field>(
     guard: &Expr,
+    stable: bool,
+    scan: bool,
     eval: &impl Fn(&Expr) -> EvalResult<T>,
 ) -> EvalResult<Option<bool>> {
     match &guard.kind {
         ExprKind::Chain { first, links } => {
-            let mut a = eval(first)?;
+            let mut errors = GuardScan::new(scan);
+            let range = |e| {
+                eval(e)
+                    .and_then(|v| Ok((v.guard_range().ok_or_else(domain)?, v.constant().is_some())))
+            };
+            let mut a = errors.visit(range(first))?;
             let mut result = Some(true);
             for (op, rhs) in links {
-                let b = eval(rhs)?;
-                let left = a.guard_range().ok_or_else(domain)?;
-                let right = b.guard_range().ok_or_else(domain)?;
-                let t = if T::smooth()
-                    && (a.constant().is_none() || b.constant().is_none())
-                    && left.iv().compare(CmpOp::Ne, &right.iv()) != Some(true)
-                {
-                    None
-                } else {
-                    cmp3(*op, &left, &right)
-                };
-                result = and3(result, t);
+                let b = errors.visit(range(rhs))?;
+                if let (Some((a, ca)), Some((b, cb))) = (&a, &b) {
+                    let t = if stable
+                        && T::smooth()
+                        && (!ca || !cb)
+                        && a.iv().compare(CmpOp::Ne, &b.iv()) != Some(true)
+                    {
+                        None
+                    } else {
+                        cmp3(*op, a, b)
+                    };
+                    result = and3(result, t);
+                }
                 a = b;
             }
-            Ok(result)
+            errors.finish(Ok(result))
         }
         ExprKind::Unary {
             op: UnOp::Not,
             operand,
-        } => Ok(guard_truth(operand, eval)?.map(|t| !t)),
+        } => Ok(guard_truth(operand, stable, scan, eval)?.map(|t| !t)),
         ExprKind::Binary {
             op: op @ (BinOp::And | BinOp::Or),
             lhs,
             rhs,
         } => {
-            let (a, b) = (guard_truth(lhs, eval)?, guard_truth(rhs, eval)?);
-            Ok(if *op == BinOp::And {
+            let mut errors = GuardScan::new(scan);
+            let a = errors
+                .visit(guard_truth(lhs, stable, scan, eval))?
+                .flatten();
+            let b = errors
+                .visit(guard_truth(rhs, stable, scan, eval))?
+                .flatten();
+            errors.finish(Ok(if *op == BinOp::And {
                 and3(a, b)
             } else {
                 or3(a, b)
-            })
+            }))
         }
         _ => Err(domain()),
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct DefGuardFailure {
+    pub(super) violated: bool,
+    pub(super) retry: bool,
+    pub(super) detail: String,
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum EvalError {
+    Unbound(String),
+    Domain(String),
+    Unresolved(String),
+    PartialDomain(String),
+    Failed(String),
+    UnavailableStatistic(String),
+    DefGuard(DefGuardFailure),
+}
+
+impl From<String> for EvalError {
+    fn from(detail: String) -> Self {
+        Self::Failed(detail)
+    }
+}
+
+impl From<&str> for EvalError {
+    fn from(detail: &str) -> Self {
+        detail.to_owned().into()
+    }
+}
+
+impl std::fmt::Display for EvalError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed(detail)
+            | Self::Unbound(detail)
+            | Self::Domain(detail)
+            | Self::Unresolved(detail)
+            | Self::PartialDomain(detail)
+            | Self::UnavailableStatistic(detail)
+            | Self::DefGuard(DefGuardFailure { detail, .. }) => f.write_str(detail),
+        }
+    }
+}
+
+impl EvalError {
+    pub(super) fn halt_with(self, fallback: impl FnOnce(String) -> Halt) -> Halt {
+        match self {
+            Self::Failed(detail)
+            | Self::Unbound(detail)
+            | Self::PartialDomain(detail)
+            | Self::UnavailableStatistic(detail) => fallback(detail),
+            Self::Domain(detail) => Halt::Blocked(RefusalReason::DomainViolation, None, detail),
+            Self::Unresolved(detail) => Halt::Unresolved(detail),
+            Self::DefGuard(failure) => Halt::DefGuard(failure),
+        }
+    }
+}
+
+pub(super) fn check_def_guard<T: Field>(
+    def: &Def,
+    scan: bool,
+    eval: impl Fn(&Expr) -> EvalResult<T>,
+) -> EvalResult<()> {
+    let Some(guard) = &def.guard else {
+        return Ok(());
+    };
+    let (violated, retry) = match guard_truth(guard, false, scan, &eval) {
+        Ok(Some(true)) => return Ok(()),
+        Ok(Some(false)) => (true, false),
+        Err(err @ (EvalError::DefGuard(_) | EvalError::UnavailableStatistic(_))) => {
+            return Err(err);
+        }
+        Err(_) => (false, scan),
+        Ok(None) => (false, false),
+    };
+    let status = if violated {
+        "failed"
+    } else {
+        "could not be certified"
+    };
+    Err(EvalError::DefGuard(DefGuardFailure {
+        violated,
+        retry,
+        detail: format!("domain guard {status} for `{}`", def.name.text),
+    }))
+}
+
+/// In guard scans, preserve errors while visiting other reached expressions.
+pub(super) struct GuardScan {
+    enabled: bool,
+    error: Option<EvalError>,
+}
+
+impl GuardScan {
+    pub(super) fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            error: None,
+        }
+    }
+
+    fn priority(error: &EvalError) -> u8 {
+        match error {
+            EvalError::Failed(_)
+            | EvalError::Unbound(_)
+            | EvalError::PartialDomain(_)
+            | EvalError::Unresolved(_) => 0,
+            EvalError::Domain(_) => 0,
+            EvalError::UnavailableStatistic(_) => 1,
+            EvalError::DefGuard(failure) if failure.violated => 4,
+            EvalError::DefGuard(failure) if failure.retry => 3,
+            EvalError::DefGuard(_) => 2,
+        }
+    }
+
+    fn record(&mut self, error: EvalError) {
+        if self
+            .error
+            .as_ref()
+            .is_none_or(|previous| Self::priority(previous) < Self::priority(&error))
+        {
+            self.error = Some(error);
+        }
+    }
+
+    pub(super) fn visit<T>(&mut self, result: EvalResult<T>) -> EvalResult<Option<T>> {
+        match result {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if self.enabled => {
+                self.record(error);
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(super) fn finish<T>(self, result: EvalResult<T>) -> EvalResult<T> {
+        match (self.error, result) {
+            (Some(previous), Err(error)) if Self::priority(&error) > Self::priority(&previous) => {
+                Err(error)
+            }
+            (Some(error), _) => Err(error),
+            (None, result) => result,
+        }
+    }
+
+    pub(super) fn operands<T, U>(
+        enabled: bool,
+        lhs: EvalResult<T>,
+        rhs: impl FnOnce() -> EvalResult<U>,
+    ) -> EvalResult<(T, U)> {
+        if !enabled {
+            return strict_operands(lhs, rhs);
+        }
+        let mut errors = Self::new(true);
+        let a = errors.visit(lhs)?;
+        let b = errors.visit(rhs())?;
+        errors.finish(a.zip(b).ok_or_else(domain))
+    }
+
+    pub(super) fn values<T>(
+        enabled: bool,
+        values: impl Iterator<Item = EvalResult<T>>,
+    ) -> EvalResult<Vec<T>> {
+        if !enabled {
+            return strict_values(values);
+        }
+        let mut errors = Self::new(true);
+        let mut out = Vec::with_capacity(values.size_hint().0);
+        for value in values {
+            if let Some(value) = errors.visit(value)? {
+                out.push(value);
+            }
+        }
+        errors.finish(Ok(out))
+    }
+
+    pub(super) fn bind<T: 'static>(
+        &mut self,
+        env: &mut Env<T>,
+        name: String,
+        result: EvalResult<T>,
+    ) -> EvalResult<()> {
+        match result {
+            Ok(value) => env.insert(name, value),
+            Err(error) if self.enabled => {
+                self.record(error.clone());
+                env.defer_error(name, error);
+            }
+            Err(error) => return Err(error),
+        }
+        Ok(())
     }
 }
 
@@ -227,34 +492,63 @@ pub(super) fn piecewise<T: Field>(
     yes: &Expr,
     no: &Expr,
     env: &Env<T>,
+    scan: bool,
     eval: impl Fn(&Expr, &Env<T>) -> EvalResult<T>,
 ) -> EvalResult<T> {
     let interpolations = cx.uncertain_interpolations.get();
-    if let Some(t) = guard_truth(guard, &|e| eval(e, env))? {
+    let mut errors = GuardScan::new(scan);
+    let truth = errors.visit(guard_truth(guard, true, scan, &|e| eval(e, env)))?;
+    if let Some(Some(t)) = truth {
         return eval(if t { yes } else { no }, env);
     }
-    if T::smooth() {
+    if T::smooth() && !scan {
         return Err(domain());
     }
-    if cx.uncertain_interpolations.get() != interpolations {
-        // A repeated interpolation may return an independent enclosure.
-        return merge_arms(eval(yes, env), eval(no, env));
-    }
+    let branch_bounds = |first, rhs| -> EvalResult<Option<(Real, Q)>> {
+        if truth.is_none() || cx.uncertain_interpolations.get() != interpolations {
+            return Ok(None);
+        }
+        Ok(eval(first, env)?
+            .constant()
+            .zip(eval(rhs, env)?.constant().and_then(|v| v.exact().cloned())))
+    };
     let arm = |e: &Expr, yes| {
         let mut inner = env.clone();
         if let ExprKind::Chain { first, links } = &guard.kind
             && let ExprKind::Name(p) = &first.kind
+            && !p.declaration
             && let [id] = p.segments.as_slice()
             && let [(op, rhs)] = links.as_slice()
-            && let Some(v) = eval(first, env)?.constant()
-            && let Some(k) = eval(rhs, env)?.constant().and_then(|v| v.exact().cloned())
+            && let Some((v, k)) = branch_bounds(first, rhs)?
         {
             let narrowed = v.iv().restrict(*op, &k, yes);
-            inner.insert(id.text.clone(), lift(Real::from_interval(narrowed))?);
+            let narrowed = lift(Real::from_interval(narrowed))?;
+            inner.refine(id.text.clone(), narrowed);
         }
-        eval(e, &inner)
+        eval(e, &inner).map_err(|err| match err {
+            EvalError::DefGuard(mut failure) => {
+                if failure.violated {
+                    failure.violated = false;
+                    failure.detail =
+                        format!("could not certify a piecewise branch: {}", failure.detail);
+                }
+                failure.retry |= truth.is_none();
+                EvalError::DefGuard(failure)
+            }
+            other => other,
+        })
     };
-    merge_arms(arm(yes, true), arm(no, false))
+    let left = arm(yes, true);
+    let right = arm(no, false);
+    if scan {
+        if let Err(error @ EvalError::DefGuard(_)) = &left {
+            errors.record(error.clone());
+        }
+        if let Err(error @ EvalError::DefGuard(_)) = &right {
+            errors.record(error.clone());
+        }
+    }
+    errors.finish(merge_arms(left, right))
 }
 
 fn merge_arms<T: Field>(yes: EvalResult<T>, no: EvalResult<T>) -> EvalResult<T> {
@@ -466,11 +760,12 @@ pub(super) fn lookup_table<'a, T: Field>(
         env,
         &eval,
         |index, inner| {
-            let truth = match guard_truth(predicate, &|e| eval(ev, e, &inner)) {
-                Ok(truth) => truth,
-                Err(EvalError::Unresolved(_)) => None,
-                Err(error) => return Err(error),
-            };
+            let truth =
+                match guard_truth(predicate, true, ev.cx.guard_scan, &|e| eval(ev, e, &inner)) {
+                    Ok(truth) => truth,
+                    Err(EvalError::Unresolved(_)) => None,
+                    Err(error) => return Err(error),
+                };
             if truth == Some(true) {
                 selected = Some(inner);
             }
@@ -501,6 +796,7 @@ pub(super) fn table_fold<'a, T: Field>(
     eval: impl Fn(&Ev<'a>, &Expr, &Env<T>) -> EvalResult<T>,
 ) -> EvalResult<T> {
     let product = op == "prod";
+    let mut errors = GuardScan::new(ev.cx.guard_scan);
     let mut acc: Option<T> = None;
     let mut incomplete = None;
     let mut combine = |term: EvalResult<T>| -> EvalResult<()> {
@@ -513,6 +809,7 @@ pub(super) fn table_fold<'a, T: Field>(
                 });
             }
             Err(error @ EvalError::Domain(_)) => return Err(error),
+            Err(error) if ev.cx.guard_scan => errors.record(error),
             Err(error) => {
                 incomplete.get_or_insert(error);
             }
@@ -543,10 +840,10 @@ pub(super) fn table_fold<'a, T: Field>(
     if let Some(error) = incomplete {
         return Err(error);
     }
-    match acc {
+    errors.finish(match acc {
         Some(value) => Ok(value),
-        None => lift(Real::int(i128::from(product))),
-    }
+        None => lift(Real::int(i128::from(op == "prod"))),
+    })
 }
 
 fn range_bound_error(error: EvalError) -> EvalError {
@@ -578,7 +875,7 @@ pub(super) fn box_quadrature(
     (a, b): (&Real, &Real),
     tolerance: &QuadTolerance,
     scalar: impl Fn(Interval) -> EvalResult<Interval>,
-    jet: impl Fn(Jet6) -> Option<Jet6>,
+    jet: impl Fn(Jet6) -> EvalResult<Jet6>,
 ) -> EvalResult<(Real, bool)> {
     if b.sub(a).iv().is_zero() {
         return Ok((Real::int(0), true));
@@ -596,7 +893,7 @@ pub(super) fn box_quadrature(
         |t| {
             let mut x = Jet6::constant(a.interpolate(&b, &t));
             x.c[1] = span.clone();
-            jet(x)
+            quadrature_sample(jet(x), &failure)
         },
         |k| {
             let cost = cost.get_or_insert_with(|| (steps.get() - start).div_ceil(8).max(1));
@@ -619,13 +916,10 @@ pub(super) fn box_quadrature(
     Ok((Real::from_interval(iv_mul(&sum, &span)), settled))
 }
 
-fn quadrature_sample(
-    sample: EvalResult<Interval>,
-    failure: &RefCell<Option<EvalError>>,
-) -> Option<Interval> {
+fn quadrature_sample<T>(sample: EvalResult<T>, failure: &RefCell<Option<EvalError>>) -> Option<T> {
     match sample {
         Ok(value) => Some(value),
-        Err(error @ (EvalError::Domain(_) | EvalError::Unresolved(_))) => {
+        Err(error @ (EvalError::DefGuard(_) | EvalError::Domain(_) | EvalError::Unresolved(_))) => {
             let mut failure = failure.borrow_mut();
             if failure.is_none() || matches!(error, EvalError::Domain(_)) {
                 *failure = Some(error);
@@ -672,7 +966,7 @@ pub(super) fn root_value<T: Field>(
             sampled.set(true);
             match sample(x) {
                 Ok(value) => Some(value),
-                Err(error @ EvalError::Domain(_)) => {
+                Err(error @ (EvalError::Domain(_) | EvalError::DefGuard(_))) => {
                     invalid_residual.replace(Some(error));
                     None
                 }
@@ -682,7 +976,12 @@ pub(super) fn root_value<T: Field>(
         |x| {
             let mut local = jets.clone();
             local.insert(var.to_owned(), BJet::new(Jet6::var(x)));
-            Some(derivative(&local).ok()?.scalar()?.c[1].clone())
+            Some(
+                quadrature_sample(derivative(&local), &invalid_residual)?
+                    .scalar()?
+                    .c[1]
+                    .clone(),
+            )
         },
     )
     .map_err(|e| {
@@ -692,7 +991,7 @@ pub(super) fn root_value<T: Field>(
         // Derivative certification can fail before the first residual sample.
         if !sampled.get()
             && lo.hi < hi.lo
-            && let Err(error @ EvalError::Domain(_)) =
+            && let Err(error @ (EvalError::Domain(_) | EvalError::DefGuard(_))) =
                 sample(Interval::new(lo.lo.clone(), hi.hi.clone()))
         {
             return error;
@@ -766,7 +1065,7 @@ fn or3(a: Option<bool>, b: Option<bool>) -> Option<bool> {
 // Evaluation domains: keyed reals, Taylor jets (certified quadrature), exact polynomials
 // ---------------------------------------------------------------------------
 
-pub(super) trait Field: Clone {
+pub(super) trait Field: Clone + 'static {
     fn array(_items: Vec<Self>) -> Option<Self> {
         None
     }
@@ -1347,10 +1646,21 @@ pub(super) struct Env<'a, T> {
     delayed: BTreeMap<String, std::rc::Rc<Deferred<'a, T>>>,
     observations: BTreeMap<String, T>,
     inline_rows: BTreeMap<String, (String, usize)>,
+    free_refinements: BTreeMap<String, T>,
+    // Cloned and narrowed scopes share the identity of each lexical binding.
+    identities: BTreeMap<String, Rc<()>>,
+    lets: BTreeMap<String, CapturedExpr<Self>>,
 }
 
+type CapturedExpr<E> = Rc<(Rc<Expr>, E)>;
+type RefinedCaptures<E> = BTreeMap<*const (Rc<Expr>, E), Option<CapturedExpr<E>>>;
+type CalculusCaptures<E> = BTreeMap<*const (Rc<Expr>, E), CapturedExpr<CalculusLocals>>;
+
+type DeferredCompute<'a, T> = Rc<dyn for<'b> Fn(Option<&Env<'b, T>>) -> EvalResult<T> + 'a>;
+
 struct Deferred<'a, T> {
-    compute: Box<dyn Fn() -> EvalResult<T> + 'a>,
+    compute: DeferredCompute<'a, T>,
+    capture: Option<CapturedExpr<Env<'a, T>>>,
     value: std::cell::OnceCell<(EvalResult<T>, bool)>,
     counter: std::rc::Rc<Cell<u64>>,
 }
@@ -1365,7 +1675,7 @@ impl<T> Deferred<'_, T> {
         }
         let (value, _) = self.value.get_or_init(|| {
             let before = self.counter.get();
-            let value = (self.compute)();
+            let value = (self.compute)(self.capture.as_ref().map(|binding| &binding.1));
             (value, self.counter.get() != before)
         });
         value.as_ref().map_err(Clone::clone)
@@ -1376,7 +1686,10 @@ impl<'a, T> Env<'a, T> {
     pub(super) fn new() -> Self {
         Self {
             values: BTreeMap::new(),
+            free_refinements: BTreeMap::new(),
             delayed: BTreeMap::new(),
+            identities: BTreeMap::new(),
+            lets: BTreeMap::new(),
             inline_rows: BTreeMap::new(),
             uncertain: BTreeMap::new(),
             observations: BTreeMap::new(),
@@ -1395,6 +1708,8 @@ impl<'a, T> Env<'a, T> {
             self.clear_row(&n);
         }
         self.delayed.remove(&n);
+        self.lets.remove(&n);
+        self.identities.insert(n.clone(), Rc::new(()));
         self.uncertain.remove(&n);
         self.values.insert(n, v);
     }
@@ -1406,49 +1721,254 @@ impl<'a, T> Env<'a, T> {
         }
     }
 
+    pub(super) fn refined_parameters<'b>(
+        &'b self,
+        theory: Option<&'b ResolvedTheory>,
+    ) -> impl Iterator<Item = (&'b String, &'b T)> {
+        self.free_refinements.iter().filter(move |(name, _)| {
+            theory.is_some_and(|t| {
+                t.params
+                    .iter()
+                    .any(|param| param.name.text == name.as_str())
+            })
+        })
+    }
+
+    fn refine(&mut self, name: String, value: T)
+    where
+        T: Clone,
+    {
+        let mut bindings = vec![(name.clone(), self.identities.get(&name).cloned())];
+        let (mut name, mut scope) = (name.as_str(), &*self);
+        // Resolve aliases in the scope where each let was bound.
+        while let Some(binding) = scope.lets.get(name)
+            && let ExprKind::Name(path) = &binding.0.kind
+            && !path.declaration
+            && let [alias] = path.segments.as_slice()
+        {
+            (name, scope) = (&alias.text, &binding.1);
+            bindings.push((name.to_owned(), scope.identities.get(name).cloned()));
+        }
+        self.apply_refinements(&bindings, &value, &mut BTreeMap::new());
+    }
+
+    fn apply_refinements(
+        &mut self,
+        bindings: &[(String, Option<Rc<()>>)],
+        value: &T,
+        captures: &mut RefinedCaptures<Self>,
+    ) -> bool
+    where
+        T: Clone,
+    {
+        let mut changed = false;
+        for (name, identity) in bindings {
+            if let Some(identity) = identity {
+                if self
+                    .identities
+                    .get(name)
+                    .is_some_and(|id| Rc::ptr_eq(id, identity))
+                {
+                    self.delayed.remove(name);
+                    self.values.insert(name.clone(), value.clone());
+                    changed = true;
+                }
+            } else {
+                // A later local can shadow this free name without changing its captured value.
+                self.free_refinements.insert(name.clone(), value.clone());
+                changed = true;
+            }
+        }
+        for (local, binding) in &mut self.lets {
+            let key = Rc::as_ptr(binding);
+            let refined = if let Some(refined) = captures.get(&key) {
+                refined.clone()
+            } else {
+                let (expr, scope) = binding.as_ref();
+                let mut scope = scope.clone();
+                let refined = scope
+                    .apply_refinements(bindings, value, captures)
+                    .then(|| Rc::new((expr.clone(), scope)));
+                captures.insert(key, refined.clone());
+                refined
+            };
+            if let Some(refined) = refined {
+                let Some(delayed) = self.delayed.get(local) else {
+                    *binding = refined;
+                    changed = true;
+                    continue;
+                };
+                let compute = delayed.compute.clone();
+                self.delayed.insert(
+                    local.clone(),
+                    Rc::new(Deferred {
+                        counter: delayed.counter.clone(),
+                        compute,
+                        capture: Some(refined.clone()),
+                        value: Default::default(),
+                    }),
+                );
+                *binding = refined;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub(super) fn defer(
+        &mut self,
+        n: String,
+        counter: Rc<Cell<u64>>,
+        f: impl Fn() -> EvalResult<T> + 'a,
+    ) {
+        self.defer_in(n, counter, Rc::new(move |_| f()), None);
+    }
+
+    fn defer_in(
+        &mut self,
+        n: String,
+        counter: Rc<Cell<u64>>,
+        compute: DeferredCompute<'a, T>,
+        capture: Option<CapturedExpr<Self>>,
+    ) {
+        self.values.remove(&n);
+        self.lets.remove(&n);
+        self.identities.insert(n.clone(), Rc::new(()));
+        self.uncertain.remove(&n);
+        self.clear_row(&n);
+        self.delayed.insert(
+            n,
+            Rc::new(Deferred {
+                compute,
+                capture,
+                counter,
+                value: Default::default(),
+            }),
+        );
+    }
+    pub(super) fn mark_uncertain(&mut self, name: String, cx: &Ctx) {
+        self.uncertain
+            .insert(name, cx.uncertain_interpolations.clone());
+    }
     fn clear_row(&mut self, n: &str) {
         let prefix = format!("{n}[");
         self.inline_rows.remove(n);
         self.values.retain(|key, _| !key.starts_with(&prefix));
         self.delayed.retain(|key, _| !key.starts_with(&prefix));
         self.uncertain.retain(|key, _| !key.starts_with(&prefix));
+        self.lets.retain(|key, _| !key.starts_with(&prefix));
+        self.identities.retain(|key, _| !key.starts_with(&prefix));
     }
 
-    fn defer(
+    pub(super) fn defer_let(
         &mut self,
-        n: String,
+        name: String,
+        value: &Expr,
+        captured: &Self,
         counter: Rc<Cell<u64>>,
-        compute: impl Fn() -> EvalResult<T> + 'a,
-    ) {
-        self.values.remove(&n);
-        self.uncertain.remove(&n);
-        self.clear_row(&n);
-        self.delayed.insert(
-            n,
-            std::rc::Rc::new(Deferred {
-                compute: Box::new(compute),
-                counter,
-                value: Default::default(),
-            }),
+        compute: impl Fn(&Env<'_, T>) -> EvalResult<T> + 'a,
+    ) where
+        T: Clone,
+    {
+        let capture = Rc::new((Rc::new(value.clone()), captured.clone()));
+        self.defer_in(
+            name.clone(),
+            counter,
+            Rc::new(move |scope| compute(scope.expect("captured let scope"))),
+            Some(capture.clone()),
         );
+        self.lets.insert(name, capture);
     }
+
+    fn calculus_locals<'e>(
+        &'e self,
+        bindings: &mut Vec<(&'e Rc<()>, &'e str, &'e Self)>,
+        captures: &mut CalculusCaptures<Self>,
+    ) -> CalculusLocals {
+        let mut locals = CalculusLocals {
+            inline_rows: self.inline_rows.clone(),
+            ..Default::default()
+        };
+        for name in self
+            .keys()
+            .filter(|name| !self.lets.contains_key(*name))
+            .chain(self.lets.keys())
+        {
+            if let Some(binding) = self.lets.get(name) {
+                let key = Rc::as_ptr(binding);
+                let captured = if let Some(captured) = captures.get(&key) {
+                    captured.clone()
+                } else {
+                    let (value, scope) = binding.as_ref();
+                    let captured =
+                        Rc::new((value.clone(), scope.calculus_locals(bindings, captures)));
+                    captures.insert(key, captured.clone());
+                    captured
+                };
+                locals.lets.insert(name.clone(), captured);
+            } else if let Some(identity) = self.identities.get(name) {
+                let index = bindings
+                    .iter()
+                    .position(|(id, _, _)| Rc::ptr_eq(id, identity))
+                    .unwrap_or_else(|| {
+                        let index = bindings.len();
+                        bindings.push((identity, name, self));
+                        index
+                    });
+                locals.names.insert(name.clone(), format!("@local:{index}"));
+            }
+        }
+        locals
+    }
+
+    pub(super) fn has_unavailable_statistic(&self) -> bool {
+        self.delayed.values().any(|thunk| {
+            matches!(
+                thunk.value.get(),
+                Some((Err(EvalError::UnavailableStatistic(_)), _))
+            )
+        })
+    }
+
+    fn defer_error(&mut self, name: String, error: EvalError) {
+        self.defer(name.clone(), Default::default(), move || Err(error.clone()));
+        let _ = self.delayed[&name].get();
+    }
+
+    pub(super) fn with_unavailable_statistics(mut self, compare: &ResolvedCompare) -> Self {
+        for name in compare.accept_statistic_names() {
+            if !self.contains(&name) {
+                let detail = format!("comparison statistic `{name}` is unavailable here");
+                self.defer_error(name, EvalError::UnavailableStatistic(detail));
+            }
+        }
+        self
+    }
+
     pub(super) fn lookup(&self, n: &str) -> EvalResult<Option<&T>> {
         if let Some(counter) = self.uncertain.get(n) {
             counter.set(counter.get() + 1);
         }
         match self.delayed.get(n) {
             Some(thunk) => thunk.get().map(Some),
-            None => Ok(self.values.get(n)),
+            None => Ok(self.values.get(n).or_else(|| self.free_refinements.get(n))),
         }
-    }
-    pub(super) fn contains(&self, name: &str) -> bool {
-        self.values.contains_key(name) || self.delayed.contains_key(name)
     }
     pub(super) fn get(&self, n: &str) -> Option<&T> {
         self.lookup(n).ok().flatten()
     }
+    pub(super) fn contains(&self, name: &str) -> bool {
+        self.values.contains_key(name)
+            || self.delayed.contains_key(name)
+            || self.free_refinements.contains_key(name)
+    }
+
     pub(super) fn keys(&self) -> impl Iterator<Item = &String> {
-        self.values.keys().chain(self.delayed.keys())
+        self.values.keys().chain(self.delayed.keys()).chain(
+            self.free_refinements
+                .keys()
+                .filter(|name| !self.identities.contains_key(*name)),
+        )
     }
 
     pub(super) fn captured(&self, body: &Expr, var: &str) -> Self
@@ -1464,11 +1984,15 @@ impl<'a, T> Env<'a, T> {
             names.insert(name);
         });
         let mut local = self.clone();
+        local
+            .free_refinements
+            .retain(|name, _| names.contains(name));
         local.values.retain(|name, _| names.contains(name));
         local.uncertain.retain(|name, _| names.contains(name));
         local.delayed.retain(|name, _| names.contains(name));
         local.observations.retain(|name, _| names.contains(name));
         local.inline_rows.retain(|name, _| names.contains(name));
+        local.lets.retain(|name, _| names.contains(name));
         local
     }
 
@@ -1493,6 +2017,12 @@ impl<'a, T> Env<'a, T> {
             });
         }
         out.inline_rows.clone_from(&self.inline_rows);
+        out.free_refinements = self
+            .free_refinements
+            .iter()
+            .map(|(name, value)| Some((name.clone(), f(value)?)))
+            .collect::<Option<_>>()?;
+        out.identities.clone_from(&self.identities);
         Some(out)
     }
 }
@@ -1505,13 +2035,11 @@ impl<T: Field> Env<'_, T> {
 
 impl<T> FromIterator<(String, T)> for Env<'_, T> {
     fn from_iter<I: IntoIterator<Item = (String, T)>>(values: I) -> Self {
-        Self {
-            values: values.into_iter().collect(),
-            delayed: BTreeMap::new(),
-            observations: BTreeMap::new(),
-            uncertain: BTreeMap::new(),
-            inline_rows: BTreeMap::new(),
+        let mut env = Self::new();
+        for (name, value) in values {
+            env.insert(name, value);
         }
+        env
     }
 }
 
@@ -1530,6 +2058,7 @@ pub(super) struct Ctx<'a> {
     pub(super) model_coordinates: BTreeMap<String, Real>,
     pub(super) integrals: RefCell<IntegralCache>,
     pub(super) graph_integrals: super::consistency::IntegralMemo,
+    pub(super) guard_scan: bool,
     graph_quadrature: bool,
     pub(super) memo: RefCell<BTreeMap<String, V>>,
     pub(super) row_reads: Cell<u64>,
@@ -1560,6 +2089,7 @@ impl Ctx<'_> {
             model_coordinates: BTreeMap::new(),
             integrals: RefCell::new(BTreeMap::new()),
             graph_integrals: Default::default(),
+            guard_scan: false,
             graph_quadrature: false,
             memo: RefCell::new(BTreeMap::new()),
             row_reads: Cell::new(0),
@@ -1568,6 +2098,18 @@ impl Ctx<'_> {
             steps: Cell::new(0),
             nesting: Cell::new(0),
             fresh: Cell::new(0),
+        }
+    }
+
+    pub(super) fn work_limit(&self, detail: &str) -> EvalError {
+        if self.guard_scan {
+            EvalError::DefGuard(DefGuardFailure {
+                violated: false,
+                retry: false,
+                detail: format!("domain guard certification incomplete: {detail}"),
+            })
+        } else {
+            detail.into()
         }
     }
 
@@ -1660,15 +2202,6 @@ pub(super) fn strict_values<T>(values: impl Iterator<Item = EvalResult<T>>) -> E
     incomplete.map_or(Ok(complete), Err)
 }
 
-#[derive(Clone, Debug)]
-pub(super) enum EvalError {
-    Failed(String),
-    Unbound(String),
-    Domain(String),
-    Unresolved(String),
-    PartialDomain(String),
-}
-
 impl From<TableError> for EvalError {
     fn from(error: TableError) -> Self {
         match error {
@@ -1683,30 +2216,6 @@ impl From<Failure> for EvalError {
         match failure {
             Failure::Domain(detail) => Self::Domain(detail.into()),
             Failure::Unresolved(detail) => Self::Unresolved(detail.into()),
-        }
-    }
-}
-
-impl From<&str> for EvalError {
-    fn from(detail: &str) -> Self {
-        Self::Failed(detail.into())
-    }
-}
-
-impl From<String> for EvalError {
-    fn from(detail: String) -> Self {
-        Self::Failed(detail)
-    }
-}
-
-impl std::fmt::Display for EvalError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Failed(detail)
-            | Self::Unbound(detail)
-            | Self::Domain(detail)
-            | Self::Unresolved(detail)
-            | Self::PartialDomain(detail) => f.write_str(detail),
         }
     }
 }
@@ -1771,7 +2280,9 @@ impl<'e> Ev<'e> {
                 eval_calculus(self, e, env, None)
             }
             ExprKind::If { guard, yes, no } => {
-                piecewise(self.cx, guard, yes, no, env, |e, inner| self.eval(e, inner))
+                piecewise(self.cx, guard, yes, no, env, false, |e, inner| {
+                    self.eval(e, inner)
+                })
             }
             ExprKind::Let { var, value, body } => {
                 if !body.reads(&var.text) {
@@ -1804,13 +2315,16 @@ impl<'e> Ev<'e> {
         eval: impl Fn(&Ev<'e>, &Expr, &Env<T>) -> EvalResult<T> + Copy,
     ) -> EvalResult<T> {
         match &expr.kind {
-            ExprKind::Array(items) => array(strict_values(
+            ExprKind::Array(items) => array(GuardScan::values(
+                self.cx.guard_scan,
                 items.iter().map(|item| eval(self, item, env)),
             )?),
             ExprKind::Subscript { base, index } => {
                 let base_value = eval(self, base, env);
-                let (value, index) =
-                    strict_operands(base_value.as_ref().map_err(Clone::clone), || {
+                let (value, index) = GuardScan::operands(
+                    self.cx.guard_scan,
+                    base_value.as_ref().map_err(Clone::clone),
+                    || {
                         let index = eval(self, index, env)?
                             .constant()
                             .ok_or("array index requires a scalar value")?
@@ -1826,7 +2340,8 @@ impl<'e> Ev<'e> {
                             structured::index(&index, len)?;
                         }
                         Ok(index)
-                    })?;
+                    },
+                )?;
                 let items = value
                     .items()
                     .ok_or("numeric indexing requires a vector or matrix")?;
@@ -1849,10 +2364,12 @@ impl<'e> Ev<'e> {
     {
         let ev = *self;
         let mut inner = env.clone();
-        inner.defer(
+        inner.defer_let(
             name.to_owned(),
+            value,
+            env,
             self.cx.uncertain_interpolations.clone(),
-            move || eval(&ev, value, env),
+            move |scope| eval(&ev, value, scope),
         );
         inner
     }
@@ -1904,7 +2421,7 @@ impl<'e> Ev<'e> {
             }
             Ok(x)
         });
-        let inputs = strict_operands(x, || {
+        let inputs = GuardScan::operands(self.cx.guard_scan, x, || {
             let bound = call
                 .bound
                 .map(|e| Ok::<_, EvalError>(real(eval(e)?, y_scale)?.iv()))
@@ -1912,7 +2429,8 @@ impl<'e> Ev<'e> {
             structured::check_bound(bound.as_ref())?;
             Ok(bound)
         });
-        let ((grid, _, y_scale), (x, bound)) = strict_operands(grid, || inputs)?;
+        let ((grid, _, y_scale), (x, bound)) =
+            GuardScan::operands(self.cx.guard_scan, grid, || inputs)?;
         let enclosure = grid.enclose(&x, bound.as_ref())?;
         self.cx
             .record_interpolation(&grid, bound.as_ref(), &enclosure);
@@ -2143,6 +2661,7 @@ impl<'e> Ev<'e> {
             return self.builtin(n, vals);
         }
         if let [t, d] = callee.segments.as_slice()
+            && !env.contains(&callee.dotted())
             && let Some(theory) = p.theories.get(&t.text)
         {
             if let Some(def) = theory.defs.get(&d.text) {
@@ -2163,7 +2682,12 @@ impl<'e> Ev<'e> {
     }
 
     pub(super) fn check_call_binding<T>(&self, name: &str, env: &Env<T>) -> EvalResult<()> {
-        if env.contains(name) {
+        if env.contains(name)
+            || self.theory.is_some_and(|t| {
+                self.cx.program.resolved.reads_parameter(t, name, true)
+                    && !self.cx.program.resolved.variant_parameter(t, name)
+            })
+        {
             return Err(format!("local function `{name}` has no callable value").into());
         }
         Ok(())
@@ -2239,7 +2763,7 @@ impl<'e> Ev<'e> {
 
     pub(super) fn deeper(&self) -> EvalResult<u32> {
         if self.depth >= MAX_CALL_DEPTH {
-            return Err("call depth exceeded".into());
+            return Err(self.cx.work_limit("call depth exceeded"));
         }
         Ok(self.depth + 1)
     }
@@ -2260,6 +2784,7 @@ impl<'e> Ev<'e> {
             depth: self.deeper()?,
             ..*self
         };
+        check_def_guard(def, false, |expr| ev.eval(expr, &vals))?;
         ev.eval_bound(&def.body, &qual, vals)
     }
 
@@ -2285,6 +2810,15 @@ impl<'e> Ev<'e> {
         key: Option<String>,
         env: Env<T>,
     ) -> EvalResult<T> {
+        self.keyed_eval_in(body, key, &env)
+    }
+
+    fn keyed_eval_in<T: Field>(
+        &self,
+        body: &Expr,
+        key: Option<String>,
+        env: &Env<T>,
+    ) -> EvalResult<T> {
         let key = key.map(|k| format!("{k}|{:?}|{}", body.span, self.plan.is_some()));
         if let Some(k) = &key
             && let Some(hit) = T::recall(self.cx, k)
@@ -2293,7 +2827,7 @@ impl<'e> Ev<'e> {
         }
         let reads = self.cx.row_reads.get();
         let interpolations = self.cx.uncertain_interpolations.get();
-        let mut out = self.eval(body, &env)?;
+        let mut out = self.eval(body, env)?;
         if let Some(k) = key
             && interpolations == self.cx.uncertain_interpolations.get()
         {
@@ -2509,7 +3043,8 @@ impl<'e> Ev<'e> {
         let jet = |j| {
             let mut e = jenv.clone();
             e.insert(var.to_string(), BJet::new(j));
-            ev.eval(body, &e).ok().and_then(BJet::into_scalar)
+            ev.eval(body, &e)
+                .and_then(|v| v.into_scalar().ok_or_else(domain))
         };
         if self.cx.graph_quadrature {
             use super::consistency::{IntegralEvaluator, IntegralInput};
@@ -2545,7 +3080,7 @@ impl<'e> Ev<'e> {
                 8,
                 &target,
                 &|x| quadrature_sample(scalar(x), &failure),
-                &jet,
+                &|x| quadrature_sample(jet(x), &failure),
             )
             .ok_or_else(|| {
                 failure
@@ -2558,7 +3093,8 @@ impl<'e> Ev<'e> {
         let bindings = (lo.is_zero()
             && !hi.is_negative()
             && env.delayed.is_empty()
-            && env.observations.is_empty())
+            && env.observations.is_empty()
+            && env.free_refinements.is_empty())
         .then(|| {
             env.values
                 .iter()
@@ -2652,33 +3188,7 @@ impl<'e> Ev<'e> {
     }
 
     pub(super) fn truth(&self, e: &Expr, env: &Env<V>) -> EvalResult<Option<bool>> {
-        match &e.kind {
-            ExprKind::Chain { first, links } => {
-                let mut lhs = self.real(first, env)?;
-                let mut acc = Some(true);
-                for (op, rhs) in links {
-                    let r = self.real(rhs, env)?;
-                    acc = and3(acc, cmp3(*op, &lhs, &r));
-                    lhs = r;
-                }
-                Ok(acc)
-            }
-            ExprKind::Binary {
-                op: BinOp::And,
-                lhs,
-                rhs,
-            } => Ok(and3(self.truth(lhs, env)?, self.truth(rhs, env)?)),
-            ExprKind::Binary {
-                op: BinOp::Or,
-                lhs,
-                rhs,
-            } => Ok(or3(self.truth(lhs, env)?, self.truth(rhs, env)?)),
-            ExprKind::Unary {
-                op: UnOp::Not,
-                operand,
-            } => Ok(self.truth(operand, env)?.map(|b| !b)),
-            _ => Err("expression is not a predicate".into()),
-        }
+        guard_truth(e, false, false, &|expr| self.eval(expr, env))
     }
 }
 
@@ -3034,7 +3544,8 @@ pub(crate) fn eval_const_expr(
                     }
                     _ => return None,
                 };
-                if !def.params.is_empty()
+                if def.guard.is_some()
+                    || !def.params.is_empty()
                     || !(mixed || p.candidate_files.contains(&def.body.span.file))
                 {
                     return None;

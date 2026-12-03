@@ -1888,7 +1888,7 @@ impl<'a> Resolver<'a> {
                 if let Judge::Accept(e) = &j.node {
                     self.expr(e, &locals, Position::Plain)
                 } else {
-                    self.judges(std::slice::from_ref(j), &[])
+                    self.judges(std::slice::from_ref(j), None)
                 }
             }
         }
@@ -2046,18 +2046,13 @@ impl<'a> Resolver<'a> {
                 }
                 Goal::Prop(prop) => self.prop(prop, &global),
             }
-            self.judges(&claim.judges, &[]);
+            self.judges(&claim.judges, None);
         }
         for (key, compare) in &program.compares {
             self.enter(key);
             self.require_all(&compare.observed, Reference::Observable);
             self.expr(&compare.model, &global, Position::Plain);
-            let blocks = if compare.method.name.text == "consistency_graph" {
-                compare.observed.as_slice()
-            } else {
-                &[]
-            };
-            self.judges(&compare.judges, blocks);
+            self.judges(&compare.judges, Some(compare));
         }
         for (key, scope) in &program.scopes {
             self.enter(key);
@@ -2875,7 +2870,9 @@ impl<'a> Resolver<'a> {
         }
         let mut locals = outer.clone();
         bind_params(&mut locals, &def.params);
-        self.expr(&def.body, &locals, Position::Plain);
+        for expr in def.expressions() {
+            self.expr(expr, &locals, Position::Plain);
+        }
     }
 
     fn observable(&mut self, observable: &ResolvedObservable) {
@@ -3201,16 +3198,12 @@ impl<'a> Resolver<'a> {
         self.arm_roles = None;
     }
 
-    fn judges(&mut self, judges: &[Spanned<Judge>], observed: &[Path]) {
+    fn judges(&mut self, judges: &[Spanned<Judge>], compare: Option<&ResolvedCompare>) {
         let global = Locals::new();
-        let blocks: Vec<_> = observed
+        let statistics = compare.map_or_else(Vec::new, ResolvedCompare::accept_statistic_names);
+        let accept_locals = statistics
             .iter()
-            .map(|p| format!("{}.chi2", p.dotted()))
-            .collect();
-        let accept_locals = ["chi2", "pull", "p_value", "excess"]
-            .into_iter()
-            .chain(blocks.iter().map(String::as_str))
-            .map(|name| (name, BindingKind::Value))
+            .map(|name| (name.as_str(), BindingKind::Value))
             .collect();
         for judge in judges {
             match &judge.node {
@@ -3817,6 +3810,9 @@ impl Paths<'_> {
         self.params(&mut def.params);
         if let Some(ty) = &mut def.ty {
             self.ty(ty);
+        }
+        if let Some(guard) = &mut def.guard {
+            self.expr(guard);
         }
         self.expr(&mut def.body);
     }

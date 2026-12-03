@@ -1272,8 +1272,8 @@ fn scaling_domain(
     result
 }
 
-pub(super) fn scaling_outputs(
-    expand: &Expand<'_>,
+pub(super) fn scaling_outputs<'a>(
+    expand: &Expand<'a>,
     target: &Path,
     parameters: Symbols,
 ) -> Option<Vec<(String, Scalar)>> {
@@ -1291,6 +1291,10 @@ pub(super) fn scaling_outputs(
                 )
             })
             .collect()
+    };
+    let definition = |def: &'a Def, scope: &Scope<'a>| {
+        expand.definition_guard(def, scope, 128)?;
+        expand.scalar(&def.body, scope)
     };
     if let Some(bridge) = expand.program.bridges.get(&target) {
         let theory = expand.program.theories.get(&bridge.theory)?;
@@ -1327,7 +1331,7 @@ pub(super) fn scaling_outputs(
                     }),
                     ..Scope::default()
                 };
-                Some((name.clone(), expand.scalar(&def.body, &scope)?))
+                Some((name.clone(), definition(def, &scope)?))
             })
             .collect();
     }
@@ -1336,7 +1340,7 @@ pub(super) fn scaling_outputs(
         locals: binders(param_names(&def.params)),
         ..Scope::default()
     };
-    Some(vec![(target, expand.scalar(&def.body, &scope)?)])
+    Some(vec![(target, definition(def, &scope)?)])
 }
 
 struct ScalingProbe<'s> {

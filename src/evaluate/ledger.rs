@@ -24,10 +24,30 @@ enum Work<'p> {
     TheoryDef(&'p ResolvedTheory, &'p str),
     Bridge(&'p ResolvedBridge),
     Reduction(&'p ResolvedReduction),
-    Judges(&'p [Spanned<Judge>], &'p str),
+    Judges(&'p [Spanned<Judge>], &'p str, Vec<String>),
     Obligation(&'p str),
     Claim(&'p ResolvedClaim),
     Compare(&'p ResolvedCompare, Option<Plan<'p>>),
+}
+
+fn expr_targets<'p: 'l, 'l>(
+    p: &'p ResolvedProgram,
+    expr: &'p Expr,
+    lex: Lexical<'p>,
+    locals: &mut Vec<&'l str>,
+    out: &mut Vec<Work<'p>>,
+) {
+    crate::syntax::ast::walk_expression_names(
+        expr,
+        locals,
+        false,
+        Some(&|path| p.is_table_name(path, lex.theory)),
+        &mut |path, use_kind| {
+            if let Some(target) = resolve(p, lex, path, use_kind) {
+                out.push(Work::Target(target));
+            }
+        },
+    );
 }
 
 /// Transitive closure of every assumption reachable through the static dependency graph, so a
@@ -245,12 +265,14 @@ impl<'p> Closure<'p> {
                     return out;
                 }
                 if let Some(def) = t.defs.get(d) {
-                    let params = def.params.iter().map(|x| x.name.text.as_str()).collect();
                     let lex = Lexical {
                         theory: Some(t),
                         owner: None,
                     };
-                    out.push(Work::Expr(&def.body, lex, params));
+                    out.extend(def.expressions().map(|expr| {
+                        let params = def.params.iter().map(|x| x.name.text.as_str()).collect();
+                        Work::Expr(expr, lex, params)
+                    }));
                 }
             }
             Work::Bridge(b) => {
@@ -290,7 +312,8 @@ impl<'p> Closure<'p> {
                     out.push(Work::Expr(&arm.body, lex, binders));
                 }
             }
-            Work::Judges(judges, by) => {
+            Work::Judges(judges, by, accept_locals) => {
+                let mut locals = accept_locals.iter().map(String::as_str).collect();
                 for judge in judges {
                     match &judge.node {
                         Judge::At(bindings) | Judge::Witness(bindings) => {
@@ -298,11 +321,9 @@ impl<'p> Closure<'p> {
                                 out.push(Work::Expr(e, none, Vec::new()));
                             }
                         }
-                        Judge::Accept(e) => out.push(Work::Expr(
-                            e,
-                            none,
-                            vec!["chi2", "pull", "p_value", "excess"],
-                        )),
+                        Judge::Accept(e) => {
+                            expr_targets(p, e, none, &mut locals, &mut out);
+                        }
                         Judge::Assuming(paths) => out.push(Work::Paths(paths, by)),
                         Judge::Expect { .. } => {}
                     }
@@ -402,7 +423,13 @@ impl<'p> Closure<'p> {
                             });
                         }
                     }
-                    out.push(Work::Judges(&fit.judges, &fit.name.text));
+                    out.push(Work::Judges(
+                        &fit.judges,
+                        &fit.name.text,
+                        [fit.parameter_name(), "chi2", "dof"]
+                            .map(String::from)
+                            .to_vec(),
+                    ));
                     if let Some(e) = &fit.offset {
                         out.push(Work::Expr(e, none, Vec::new()));
                     }
@@ -424,7 +451,7 @@ impl<'p> Closure<'p> {
                     }
                     Goal::Prop(prop) => out.push(Work::Prop(prop, Vec::new())),
                 }
-                out.push(Work::Judges(&claim.judges, &claim.name));
+                out.push(Work::Judges(&claim.judges, &claim.name, Vec::new()));
             }
             Work::Compare(compare, plan) => {
                 self.seen.insert(format!("obligation:{}", compare.name));
@@ -525,7 +552,11 @@ impl<'p> Closure<'p> {
                         None => out.push(Work::Expr(&compare.model, none, Vec::new())),
                     }
                 }
-                out.push(Work::Judges(&compare.judges, &compare.name));
+                out.push(Work::Judges(
+                    &compare.judges,
+                    &compare.name,
+                    compare.accept_statistic_names(),
+                ));
             }
         }
         out
@@ -547,8 +578,12 @@ impl<'p> Closure<'p> {
                     return Vec::new();
                 }
                 let def = &p.defs[&d].def;
-                let params = def.params.iter().map(|x| x.name.text.as_str()).collect();
-                vec![Work::Expr(&def.body, none, params)]
+                def.expressions()
+                    .map(|expr| {
+                        let params = def.params.iter().map(|x| x.name.text.as_str()).collect();
+                        Work::Expr(expr, none, params)
+                    })
+                    .collect()
             }
             Target::Node(Node::Convention(c)) => {
                 if !self.first(format!("convention:{c}")) {

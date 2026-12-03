@@ -124,8 +124,11 @@ fn check_role_domain<'p>(
             let input = bound.role;
             check_input_units(plan, ev, input, bindings).map_err(|err| refuse(err.to_string()))?;
             let value = |expr| {
-                eval(ev, expr)
-                    .map_err(|err| refuse(format!("cannot evaluate validity of `{input}`: {err}")))
+                eval(ev, expr).map_err(|err| {
+                    err.halt_with(|err| {
+                        refuse(format!("cannot evaluate validity of `{input}`: {err}"))
+                    })
+                })
             };
             let why = match cmp3(bound.op, &value(bound.input)?, &value(bound.limit)?) {
                 Some(true) => continue,
@@ -164,11 +167,11 @@ pub(super) fn model_coordinate(
         &|e, x| e.real(x, &Env::new()),
         &format!("model coordinate `{role}`"),
     )?;
-    let (owner, arm) = ev.role_arm(role).map_err(|err| refuse(err.to_string()))?;
+    let (owner, arm) = ev.role_arm(role).map_err(|err| err.halt_with(refuse))?;
     let value = ev
         .call_arm::<V>(owner, arm, Vec::new())
         .and_then(V::into_real)
-        .map_err(|err| refuse(err.to_string()))?;
+        .map_err(|err| err.halt_with(refuse))?;
     if value.parts().is_none() {
         return Err(refuse(format!(
             "model coordinate `{role}` has no certified fixed value over the full comparison domain"

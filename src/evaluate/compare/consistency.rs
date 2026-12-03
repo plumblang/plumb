@@ -7,7 +7,7 @@ use super::{
     check_primitive_blocks, congruence, covariance_block, dot, evaluate_with_kernel,
     left_null_basis, power, require_uncertainty, visit_names,
 };
-use super::{CovSandwich, Matrix};
+use super::{CovSandwich, GuardScan, Matrix};
 use crate::domain::{
     AssumptionHittingSets, ConflictKind, EvidenceMethod, Finding, Outcome, RefusalReason,
     UnresolvedReason,
@@ -18,7 +18,8 @@ use crate::evaluate::num::{
 };
 use crate::evaluate::roles::{Owner, Plan, PlanError};
 use crate::syntax::ast::{
-    Arg, Arm, BinOp, BindingValue, CmpOp, Expr, ExprKind, Judge, NameUse, Path, Stage, UnOp,
+    Arg, Arm, BinOp, BindingValue, CmpOp, Def, Expr, ExprKind, Judge, NameUse, Path, Stage, UnOp,
+    expression_names,
 };
 use crate::syntax::ir::{
     DimRatVec, ElaboratedProgram, ResolvedCompare, ResolvedProgram, ResolvedTheory,
@@ -325,6 +326,26 @@ pub(crate) fn free_parameters<'a>(
         .collect()
 }
 
+pub(crate) fn theory_parameter_ranges(
+    program: &ElaboratedProgram,
+    theory: &ResolvedTheory,
+) -> BTreeMap<String, Interval> {
+    let context = Ctx::new(program);
+    let unit = UnitScale::one();
+    let evaluator = Ev::root(&context, None, &unit);
+    let env = Env::new();
+    theory
+        .params
+        .iter()
+        .filter_map(|param| {
+            let (lo, hi) = param.bounds.as_ref()?;
+            let lo = evaluator.real(lo, &env).ok()?.iv().lo;
+            let hi = evaluator.real(hi, &env).ok()?.iv().hi;
+            (lo <= hi).then(|| (param.name.text.clone(), Interval::new(lo, hi)))
+        })
+        .collect()
+}
+
 pub(crate) fn check_fixed_point_bounds(
     program: &ElaboratedProgram,
     theory_name: &str,
@@ -401,6 +422,95 @@ fn blocked(reason: RefusalReason, detail: impl Into<String>) -> Halt {
 
 fn incompatible(detail: impl Into<String>) -> Halt {
     blocked(RefusalReason::IncompatibleConditioning, detail)
+}
+
+pub(super) fn scan_accept_guards(
+    ctx: &Ctx<'_>,
+    compare: &ResolvedCompare,
+    accepts: &[&Expr],
+) -> Run<()> {
+    let mut scan = Ctx::new(ctx.program);
+    scan.globals.clone_from(&ctx.globals);
+    scan.guard_scan = true;
+    let one = UnitScale::one();
+    let globals = ctx
+        .globals
+        .iter()
+        .map(|(name, value)| (name.clone(), V::new(value.clone())))
+        .collect();
+    let eval = GraphEval {
+        ev: Ev::root(&scan, None, &one),
+        globals: &globals,
+    };
+    let env = Env::<V>::new().with_unavailable_statistics(compare);
+    let mut errors = GuardScan::new(true);
+    for accept in accepts {
+        errors.visit(super::guard_truth(accept, false, true, &|expr| {
+            eval.eval(expr, &env)
+        }))?;
+    }
+    match errors.finish(Ok(())) {
+        Err(error @ EvalError::DefGuard(_)) => Err(error.into()),
+        _ => Ok(()),
+    }
+}
+
+fn certify_def_domains(
+    program: &ElaboratedProgram,
+    params: &Parameters,
+    rows: &[Prediction<'_>],
+) -> Run<()> {
+    let scan = |values: &[Interval]| {
+        let mut cx = Ctx::new(program).with_rows(rows.len());
+        cx.guard_scan = true;
+        let globals = params
+            .values(values)
+            .map(|(name, value)| (name, V::new(value)))
+            .collect();
+        let mut errors = GuardScan::new(true);
+        for row in rows {
+            errors.visit(row.evaluate::<V>(&cx, &globals))?;
+        }
+        match errors.finish(Ok(())) {
+            Err(error @ EvalError::DefGuard(_)) => Err(error),
+            _ => Ok(()),
+        }
+    };
+    if let Some(witness) = &params.witness {
+        scan(witness)?;
+    }
+    let mut pending = VecDeque::from([params.outer.clone()]);
+    let mut inconclusive = None;
+    let mut splits = 0;
+    while let Some(panel) = pending.pop_front() {
+        match scan(&panel) {
+            Ok(()) => {}
+            Err(EvalError::DefGuard(failure)) if !failure.violated => {
+                // Start refining when arithmetic failed to produce an enclosure.
+                // A narrower enclosure can still be too loose to decide the predicate.
+                if (failure.retry || splits > 0)
+                    && splits < SearchCap::ValidatedBoxes.spec().1
+                    && let Some(children) = split_box(&panel, &params.outer)
+                {
+                    pending.extend(children);
+                    splits += 1;
+                } else {
+                    inconclusive.get_or_insert(failure);
+                }
+            }
+            Err(EvalError::DefGuard(failure)) if splits > 0 => {
+                return Err(Halt::Unresolved(format!(
+                    "{} in a subbox of the outer domain",
+                    failure.detail
+                )));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    match inconclusive {
+        Some(failure) => Err(Halt::DefGuard(failure)),
+        None => Ok(()),
+    }
 }
 
 #[derive(Clone)]
@@ -497,6 +607,8 @@ impl Budgets {
         scoped: bool,
     ) -> Run<()> {
         let block_group = scoped.then(|| block_indices(kernel, block)).transpose()?;
+        let statistics = block.accept_statistic_names();
+        let env = Env::new().with_unavailable_statistics(block);
         for accept in block.judges.iter().filter_map(|j| match &j.node {
             Judge::Accept(e) => Some(e),
             _ => None,
@@ -540,10 +652,28 @@ impl Budgets {
             if has_dimensional_literal(rhs) {
                 return Err(incompatible("the chi2 budget must be dimensionless"));
             }
+            let mut statistic = None;
+            expression_names(rhs, &mut Vec::new(), false, &mut |path, use_kind| {
+                let name = path.dotted();
+                if !path.declaration
+                    && !matches!(
+                        use_kind,
+                        NameUse::Call | NameUse::FoldSource | NameUse::FoldShape
+                    )
+                    && statistics.contains(&name)
+                {
+                    statistic.get_or_insert(name);
+                }
+            });
+            if let Some(name) = statistic {
+                return Err(incompatible(format!(
+                    "the chi2 budget must be fixed and cannot read statistic `{name}`"
+                )));
+            }
             let value = ev
-                .real(rhs, &Env::new())
+                .real(rhs, &env)
                 .map_err(|err| {
-                    Halt::evaluation(err, |detail| {
+                    err.halt_with(|detail| {
                         incompatible(format!("chi2 budget is not a constant real: {detail}"))
                     })
                 })?
@@ -838,24 +968,39 @@ struct Prediction<'a> {
     arm: &'a Arm,
 }
 
-impl Prediction<'_> {
+impl<'a> Prediction<'a> {
+    fn for_row(run: &'a ObsRun, row: usize, plan: &'a Plan<'a>) -> Run<Self> {
+        let role = run.rows[row].role.as_deref().unwrap_or("?");
+        let producer = plan.producer(role).ok_or_else(|| {
+            blocked(
+                RefusalReason::MissingBridge,
+                format!("no arm produces role `{role}` for `{}`", run.name),
+            )
+        })?;
+        Ok(Self {
+            run,
+            row,
+            plan,
+            owner: producer.owner,
+            arm: producer.arm,
+        })
+    }
+
     fn evaluate<T: Field>(&self, ctx: &Ctx<'_>, globals: &Env<T>) -> EvalResult<T> {
         let row = &self.run.rows[self.row];
-        let binders = self
-            .arm
-            .binders
-            .iter()
-            .map(|b| {
-                let value = match row.binder_coordinate(self.arm, &b.text) {
-                    Some(coordinate) => T::lift(coordinate),
-                    None => globals.get(&b.text).cloned(),
-                };
-                value
-                    .map(|v| (b.text.clone(), v))
-                    .ok_or_else(|| format!("arm binder `{}` has no value", b.text))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let scale = T::lift(&Real::unit(self.run.row_unit(self.row))).ok_or("inexact row scale")?;
+        let mut binders = Env::new();
+        let mut errors = GuardScan::new(ctx.guard_scan);
+        for b in &self.arm.binders {
+            let value = match row.binder_coordinate(self.arm, &b.text) {
+                Some(c) => T::lift(c),
+                _ => globals.get(&b.text).cloned(),
+            };
+            errors.bind(
+                &mut binders,
+                b.text.clone(),
+                value.ok_or_else(|| format!("arm binder `{}` has no value", b.text).into()),
+            )?;
+        }
         let root = Ev {
             plan: Some(self.plan),
             ..Ev::root(ctx, Some(row), self.run.row_unit(self.row))
@@ -865,10 +1010,16 @@ impl Prediction<'_> {
             theory: root.arm_theory(self.owner),
             ..root
         };
-        GraphEval { ev, globals }
-            .eval(&self.arm.body, &binders.into_iter().collect())?
-            .div(&scale)
-            .ok_or_else(|| "cannot scale prediction".into())
+        let result = GraphEval { ev, globals }
+            .eval(&self.arm.body, &binders)
+            .and_then(|value| {
+                let scale =
+                    T::lift(&Real::unit(self.run.row_unit(self.row))).ok_or("inexact row scale")?;
+                value
+                    .div(&scale)
+                    .ok_or_else(|| "cannot scale prediction".into())
+            });
+        errors.finish(result)
     }
 }
 
@@ -1134,6 +1285,7 @@ fn evaluation_dependencies<'a>(
                             ..ev
                         },
                         &arm.body,
+                        None,
                         if call {
                             arm.binders.iter().map(|b| b.text.as_str()).collect()
                         } else {
@@ -1163,6 +1315,7 @@ fn evaluation_dependencies<'a>(
                                 ..ev
                             },
                             &def.body,
+                            def.guard.as_ref(),
                             def.params.iter().map(|p| p.name.text.as_str()).collect(),
                         )
                     })
@@ -1175,6 +1328,7 @@ fn evaluation_dependencies<'a>(
                                     ..ev
                                 },
                                 &c.value,
+                                None,
                                 Vec::new(),
                             )
                         })
@@ -1195,6 +1349,7 @@ fn evaluation_dependencies<'a>(
                             ..ev
                         },
                         &def.body,
+                        def.guard.as_ref(),
                         def.params.iter().map(|p| p.name.text.as_str()).collect(),
                     ))
                 })
@@ -1226,9 +1381,12 @@ fn evaluation_dependencies<'a>(
             if target.is_none() && !call && ev.plan.is_none() && ev.cx.globals.contains_key(&name) {
                 cacheable = false;
             }
-            if let Some((callee, body, params)) = target
+            if let Some((callee, body, guard, params)) = target
                 && seen.insert((body.span, callee.theory.map(|t| &t.name), params.clone()))
             {
+                if let Some(guard) = guard {
+                    pending.push((callee, guard, params.clone(), false));
+                }
                 pending.push((callee, body, params, false));
             }
         };
@@ -1293,21 +1451,8 @@ impl<'a> Joint<'a> {
         let ev = Ev::root(&ctx, None, &one);
         for run in runs {
             let start = rows.len();
-            for &i in &run.selected {
-                let role = run.rows[i].role.as_deref().unwrap_or("?");
-                let producer = plan.producer(role).ok_or_else(|| {
-                    blocked(
-                        RefusalReason::MissingBridge,
-                        format!("no arm produces role `{role}` for `{}`", run.name),
-                    )
-                })?;
-                rows.push(Prediction {
-                    run,
-                    row: i,
-                    plan,
-                    owner: producer.owner,
-                    arm: producer.arm,
-                });
+            for &row in &run.selected {
+                rows.push(Prediction::for_row(run, row, plan)?);
             }
             groups.push(start..rows.len());
             if run.selected.is_empty() {
@@ -1505,7 +1650,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let steps = ctx.steps.get() + 1;
         let nesting = ctx.nesting.get();
         if steps > ctx.step_limit || nesting >= MAX_EVAL_NESTING {
-            return Err("prediction expression exceeded its evaluation work limit".into());
+            return Err(ctx.work_limit("prediction expression exceeded its evaluation work limit"));
         }
         ctx.steps.set(steps);
         ctx.nesting.set(nesting + 1);
@@ -1546,7 +1691,10 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 operand,
             } => self.eval(operand, env)?.neg().ok_or_else(super::domain),
             ExprKind::Binary { op, lhs, rhs } => {
-                let (a, b) = super::strict_operands(self.eval(lhs, env), || self.eval(rhs, env))?;
+                let (a, b) =
+                    GuardScan::operands(self.ev.cx.guard_scan, self.eval(lhs, env), || {
+                        self.eval(rhs, env)
+                    })?;
                 match op {
                     BinOp::Add => a.add(&b),
                     BinOp::Sub => a.sub(&b),
@@ -1557,26 +1705,69 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 }
                 .ok_or_else(super::domain)
             }
-            ExprKind::Deriv { .. } | ExprKind::Let { .. } if expr.contains_derivative() => {
-                super::eval_calculus(&self.ev, expr, env, Some(self.globals))
+            ExprKind::Deriv { body, .. } if self.ev.cx.guard_scan => {
+                let mut errors = GuardScan::new(true);
+                errors.visit(self.eval(body, env))?;
+                errors.finish(super::eval_calculus(
+                    &self.ev,
+                    expr,
+                    env,
+                    Some(self.globals),
+                ))
             }
-            ExprKind::If { guard, yes, no } => {
-                super::piecewise(self.ev.cx, guard, yes, no, env, |e, inner| {
-                    self.eval(e, inner)
-                })
-            }
+            ExprKind::Deriv { .. } => super::eval_calculus(&self.ev, expr, env, Some(self.globals)),
+            ExprKind::If { guard, yes, no } => super::piecewise(
+                self.ev.cx,
+                guard,
+                yes,
+                no,
+                env,
+                self.ev.cx.guard_scan,
+                |e, inner| self.eval_refined(e, inner),
+            ),
             ExprKind::Let { var, value, body } => {
-                if !body.reads(&var.text) {
-                    return self.eval(body, env);
-                }
-                let inner = self.ev.let_env(&var.text, value, env, |ev, e, env| {
-                    GraphEval {
-                        ev: *ev,
-                        globals: self.globals,
+                let fallback = || {
+                    let mut inner = env.clone();
+                    if body.reads(&var.text) {
+                        inner.defer_let(
+                            var.text.clone(),
+                            value,
+                            env,
+                            self.ev.cx.uncertain_interpolations.clone(),
+                            |scope| self.eval_refined(value, scope),
+                        );
                     }
-                    .eval(e, env)
-                });
-                self.eval(body, &inner)
+                    self.eval(body, &inner)
+                };
+                if !expr.contains_derivative() {
+                    return fallback();
+                }
+                let result = super::eval_calculus(&self.ev, expr, env, Some(self.globals));
+                if !self.ev.cx.guard_scan {
+                    return result;
+                }
+                match result {
+                    Err(error @ EvalError::Failed(_)) => {
+                        let mut errors = GuardScan::new(true);
+                        errors.visit::<T>(Err(error))?;
+                        errors.finish(fallback())
+                    }
+                    Err(EvalError::DefGuard(failure))
+                        if !failure.violated && env.has_unavailable_statistic() =>
+                    {
+                        match fallback() {
+                            Err(error @ EvalError::UnavailableStatistic(_)) => Err(error),
+                            Err(
+                                error @ EvalError::DefGuard(super::DefGuardFailure {
+                                    violated: true,
+                                    ..
+                                }),
+                            ) => Err(error),
+                            _ => Err(EvalError::DefGuard(failure)),
+                        }
+                    }
+                    result => result,
+                }
             }
             ExprKind::Fold {
                 op,
@@ -1592,6 +1783,16 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 env,
                 |ev, e, inner| self.eval_in(*ev, e, inner),
             ),
+            ExprKind::Fold {
+                op,
+                var,
+                over,
+                body,
+            } if self.ev.cx.guard_scan
+                && matches!(op.dotted().as_str(), "integral" | "certified_root") =>
+            {
+                self.scan_range(op.dotted() == "integral", &var.text, over, body, env)
+            }
             ExprKind::Fold {
                 op,
                 var,
@@ -1626,14 +1827,12 @@ impl<'a, T: Field> GraphEval<'a, T> {
         .eval(expr, env)
     }
 
-    fn body(
+    fn nested(
         &self,
-        body: &Expr,
         theory: Option<&'a ResolvedTheory>,
         owner: Option<Owner<'a>>,
-        args: &Env<T>,
-    ) -> EvalResult<T> {
-        Self {
+    ) -> EvalResult<Self> {
+        Ok(Self {
             ev: Ev {
                 theory,
                 owner,
@@ -1641,27 +1840,62 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 ..self.ev
             },
             globals: self.globals,
+        })
+    }
+
+    fn eval_refined(&self, expr: &Expr, env: &Env<T>) -> EvalResult<T> {
+        let mut parameters = env.refined_parameters(self.ev.theory).peekable();
+        if parameters.peek().is_none() {
+            return self.eval(expr, env);
         }
-        .eval(body, args)
+        let mut globals = self.globals.clone();
+        for (name, value) in parameters {
+            globals.insert(name.clone(), value.clone());
+        }
+        GraphEval {
+            globals: &globals,
+            ev: self.ev,
+        }
+        .eval(expr, env)
+    }
+
+    fn definition(
+        &self,
+        def: &Def,
+        theory: Option<&'a ResolvedTheory>,
+        args: &Env<T>,
+    ) -> EvalResult<T> {
+        let inner = self.nested(theory, None)?;
+        super::check_def_guard(def, self.ev.cx.guard_scan, |expr| inner.eval(expr, args))?;
+        inner.eval(&def.body, args)
     }
 
     fn call(&self, path: &Path, args: &[Arg], env: &Env<T>, explicit: bool) -> EvalResult<T> {
         let ev = &self.ev;
         let p = &ev.cx.program.resolved;
+        let mut errors = GuardScan::new(ev.cx.guard_scan);
         if let Some(role) = path.role_ref() {
             let (owner, arm) = ev.role_arm(role)?;
             let bound = if explicit {
-                self.arguments(arm.binders.iter().map(|b| b.text.as_str()), args, env)?
+                self.arguments(
+                    arm.binders.iter().map(|b| b.text.as_str()),
+                    args,
+                    env,
+                    &mut errors,
+                )?
             } else {
                 Env::new()
             };
-            return self.body(&arm.body, ev.arm_theory(owner), Some(owner), &bound);
+            return errors.finish(
+                self.nested(ev.arm_theory(owner), Some(owner))?
+                    .eval(&arm.body, &bound),
+            );
         }
         if let [name] = path.segments.as_slice() {
             let name = &name.text;
-            if explicit && !path.declaration {
-                ev.check_call_binding(name, env)?;
-            }
+            let callable = !explicit
+                || path.declaration
+                || errors.visit(ev.check_call_binding(name, env))?.is_some();
             if let Some(theory) = ev.theory.filter(|_| !path.declaration)
                 && p.variant_parameter(theory, name)
                 && args.is_empty()
@@ -1680,10 +1914,16 @@ impl<'a, T: Field> GraphEval<'a, T> {
             let definition = theory_def
                 .map(|d| (d, ev.theory))
                 .or_else(|| p.defs.get(name).map(|d| (&d.def, None)));
-            if let Some((def, theory)) = definition {
-                let bound =
-                    self.arguments(def.params.iter().map(|p| p.name.text.as_str()), args, env)?;
-                return self.body(&def.body, theory, None, &bound);
+            if let Some((def, theory)) = definition
+                && callable
+            {
+                let bound = self.arguments(
+                    def.params.iter().map(|p| p.name.text.as_str()),
+                    args,
+                    env,
+                    &mut errors,
+                )?;
+                return errors.finish(self.definition(def, theory, &bound));
             }
             if explicit && let Some(name) = path.builtin_ref() {
                 if name == "len"
@@ -1707,11 +1947,16 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 if let Some(value) = super::radian_literal(name, args, |e| self.eval(e, env)) {
                     return value;
                 }
-                let values = super::strict_values(args.iter().map(|a| self.eval(&a.value, env)))?;
-                return ev.builtin(name, values);
+                let values = GuardScan::values(
+                    ev.cx.guard_scan,
+                    args.iter().map(|arg| self.eval(&arg.value, env)),
+                );
+                return errors
+                    .finish(values)
+                    .and_then(|values| ev.builtin(name, values));
             }
             if let Some(c) = p.conventions.get(name) {
-                return self.body(&c.value, None, None, &Env::new());
+                return self.nested(None, None)?.eval(&c.value, &Env::new());
             }
         } else if let [theory, name] = path.segments.as_slice()
             && let Some(theory) = p.theories.get(&theory.text)
@@ -1729,9 +1974,13 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     });
             }
             if let Some(def) = theory.defs.get(&name.text) {
-                let bound =
-                    self.arguments(def.params.iter().map(|p| p.name.text.as_str()), args, env)?;
-                return self.body(&def.body, Some(theory), None, &bound);
+                let bound = self.arguments(
+                    def.params.iter().map(|p| p.name.text.as_str()),
+                    args,
+                    env,
+                    &mut errors,
+                )?;
+                return errors.finish(self.definition(def, Some(theory), &bound));
             }
             if explicit {
                 return Err(format!("`{}` is not callable here", path.display_name()).into());
@@ -1745,17 +1994,26 @@ impl<'a, T: Field> GraphEval<'a, T> {
         names: impl Iterator<Item = &'b str>,
         args: &[Arg],
         env: &Env<T>,
-    ) -> EvalResult<Env<'_, T>> {
+        errors: &mut GuardScan,
+    ) -> EvalResult<Env<'static, T>> {
         let mut unused: Vec<_> = names.collect();
         if unused.len() != args.len() {
             return Err("argument count does not match the parameters".into());
         }
         let mut bound = Env::new();
-        let values = super::strict_values(
-            args.iter()
-                .map(|arg| self.ev.eval_argument(arg, |e| self.eval(e, env))),
-        )?;
-        for (arg, (value, uncertain)) in args.iter().zip(values) {
+        let evaluated = args
+            .iter()
+            .map(|arg| self.ev.eval_argument(arg, |e| self.eval(e, env)));
+        let values = if self.ev.cx.guard_scan {
+            evaluated.collect()
+        } else {
+            super::strict_values(evaluated)?
+                .into_iter()
+                .map(Ok)
+                .collect::<Vec<_>>()
+        };
+        for (arg, value) in args.iter().zip(values) {
+            let uncertain = value.as_ref().is_ok_and(|(_, uncertain)| *uncertain);
             let i = match &arg.name {
                 Some(name) => unused
                     .iter()
@@ -1763,9 +2021,56 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     .ok_or_else(|| format!("unknown or repeated argument `{}`", name.text))?,
                 None => 0,
             };
-            bound.insert_argument(unused.remove(i).to_owned(), value, uncertain, self.ev.cx);
+            let key = unused.remove(i).to_owned();
+            errors.bind(&mut bound, key.clone(), value.map(|(v, _)| v))?;
+            if uncertain {
+                bound.mark_uncertain(key, self.ev.cx);
+            }
         }
         Ok(bound)
+    }
+
+    fn scan_range(
+        &self,
+        integral: bool,
+        var: &str,
+        over: &Expr,
+        body: &Expr,
+        env: &Env<T>,
+    ) -> EvalResult<T> {
+        let (lo, hi) = super::range_bounds(over).ok_or("expected range(lo, hi)")?;
+        let mut errors = GuardScan::new(true);
+        let lo = errors.visit(self.eval(lo, env))?;
+        let hi = errors.visit(self.eval(hi, env))?;
+        let mut inner = env.clone();
+        let a = lo.as_ref().and_then(T::constant);
+        let b = hi.as_ref().and_then(T::constant);
+        let range = a
+            .as_ref()
+            .zip(b.as_ref())
+            .and_then(|(a, b)| T::lift(&Real::from_interval(a.iv().hull(&b.iv()))));
+        let span = lo.zip(hi).and_then(|(lo, hi)| hi.sub(&lo));
+        if integral
+            && span
+                .as_ref()
+                .and_then(T::constant)
+                .is_some_and(|span| span.iv().is_zero())
+        {
+            return T::lift(&Real::int(0)).ok_or_else(super::domain);
+        }
+        errors.bind(
+            &mut inner,
+            var.to_owned(),
+            range.clone().ok_or_else(super::domain),
+        )?;
+        let value = errors.visit(self.eval(body, &inner))?;
+        // A rectangle encloses the integral, and a certified root lies inside its bracket.
+        let result = if integral {
+            value.zip(span).and_then(|(value, span)| value.mul(&span))
+        } else {
+            range
+        };
+        errors.finish(result.ok_or_else(super::domain))
     }
 
     fn root(&self, var: &str, over: &Expr, body: &Expr, env: &Env<T>) -> EvalResult<T> {
@@ -1883,7 +2188,8 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let jet = |x| {
             let mut env = locals.clone();
             env.insert(var.to_owned(), BJet::new(x));
-            jets.eval(body, &env).ok().and_then(BJet::into_scalar)
+            jets.eval(body, &env)
+                .and_then(|v| v.into_scalar().ok_or_else(super::domain))
         };
         super::box_quadrature(self.ev.cx, limits, tolerance, over, jet)
     }
@@ -1894,6 +2200,22 @@ fn map_env<'b, T, U>(
     f: impl Fn(&T) -> Option<U> + Copy + 'b,
 ) -> Option<Env<'b, U>> {
     env.map(f)
+}
+
+fn split_box(at: &[Interval], outer: &[Interval]) -> Option<[Vec<Interval>; 2]> {
+    let (i, _) = at
+        .iter()
+        .zip(outer)
+        .enumerate()
+        .filter(|(_, (a, _))| !a.is_point())
+        .map(|(i, (a, b))| (i, a.width() / b.width()))
+        .max_by(|(i, a), (j, b)| a.cmp(b).then_with(|| j.cmp(i)))?;
+    let mut left = at.to_vec();
+    let mut right = left.clone();
+    let mid = midpoint(&at[i]);
+    left[i].hi = mid.clone();
+    right[i].lo = mid;
+    Some([left, right])
 }
 
 fn midpoint(iv: &Interval) -> Q {
@@ -2646,19 +2968,7 @@ impl<'a> Problem<'a> {
     }
 
     fn split(&self, at: &[Interval]) -> Option<[Vec<Interval>; 2]> {
-        let (i, _) = at
-            .iter()
-            .zip(&self.outer)
-            .enumerate()
-            .filter(|(_, (a, _))| !a.is_point())
-            .map(|(i, (a, b))| (i, a.width() / b.width()))
-            .max_by(|(i, a), (j, b)| a.cmp(b).then_with(|| j.cmp(i)))?;
-        let mut left = at.to_vec();
-        let mut right = left.clone();
-        let mid = midpoint(&at[i]);
-        left[i].hi = mid.clone();
-        right[i].lo = mid;
-        Some([left, right])
+        split_box(at, &self.outer)
     }
 
     fn feasible(&self, fit: Fit, frontier: Frontier) -> Decision {
@@ -3921,25 +4231,29 @@ fn validated_consistency<'a>(
             }
             cx.memo.get_mut().clear();
             cx.globals = params.values(values).collect();
-            let mut residuals = Vec::new();
-            for (cache, run) in predictions.iter_mut().zip(runs) {
-                let predicted = match cache.predictions(kernel, &mut cx, plan, run, params, values)
-                {
-                    Ok(predicted) => predicted,
-                    Err(Halt::Unresolved(_)) => continue 'evaluate,
-                    Err(Halt::Blocked(RefusalReason::DomainViolation, _, _)) if !fixed => {
-                        continue 'evaluate;
-                    }
-                    Err(halt) => return Err(halt),
-                };
-                residuals.push(
-                    predicted
+            let splittable = domain.iter().any(|v| !v.is_point());
+            let residuals = predictions
+                .iter_mut()
+                .zip(runs)
+                .map(|(cache, run)| {
+                    let predicted =
+                        cache.predictions(kernel, &mut cx, plan, run, params, values)?;
+                    Ok(predicted
                         .iter()
                         .zip(&run.selected)
                         .map(|(p, &i)| run.vals[i].sub(p))
-                        .collect(),
-                );
-            }
+                        .collect())
+                })
+                .collect::<Run<Vec<_>>>();
+            let residuals = match residuals {
+                Ok(residuals) => residuals,
+                Err(Halt::Failed(_)) if splittable => continue,
+                Err(Halt::Unresolved(_)) => continue 'evaluate,
+                Err(Halt::Blocked(RefusalReason::DomainViolation, _, _)) if !fixed => {
+                    continue 'evaluate;
+                }
+                Err(halt) => return Err(halt),
+            };
             let grams = blocks.grams(residuals)?;
             let mut group_scores = Vec::new();
             let joint = if witness && let Some((budgets, cuts, _)) = &box_cuts {
@@ -4303,6 +4617,7 @@ fn evaluate<'k>(
         check_conditioning(kernel)?;
     }
     let plan = resolve_plan(kernel.cmp, planned)?;
+    let guarded = crate::evaluate::graph::prediction_guard(kernel.p, plan).is_some();
     let parameters = Parameters::read(kernel.cmp, &ev, plan)?;
     let discrete_access = plan_has_discrete_access(ev, plan);
     for ((name, iv), &pc) in parameters
@@ -4357,6 +4672,17 @@ fn evaluate<'k>(
     let structured_predictions = super::super::graph::has_structured_predictions(kernel.p, plan);
     let joint = super::correlated::assemble(kernel.prog, &ctx, &runs)?;
     let fixed = parameters.outer.iter().all(Interval::is_point);
+    if guarded {
+        let rows = runs
+            .iter()
+            .flat_map(|run| {
+                run.selected
+                    .iter()
+                    .map(|&row| Prediction::for_row(run, row, plan))
+            })
+            .collect::<Run<Vec<_>>>()?;
+        certify_def_domains(kernel.prog, &parameters, &rows)?;
+    }
     if super::validated::needed(&runs)
         || (joint.is_some() && runs.iter().map(|r| r.selected.len()).sum::<usize>() > 64)
     {
@@ -4432,6 +4758,9 @@ fn evaluate<'k>(
     if fixed || structured_predictions || discrete_access {
         let rows: Vec<_> = (0..joint.rows.len()).collect();
         if let Err(error) = joint.predict(&rows, &joint.parameters.outer) {
+            if matches!(error, EvalError::DefGuard(_)) {
+                return Err(error.into());
+            }
             if discrete_access && !fixed {
                 return Err(discrete_preflight_error(error.into()));
             }
@@ -4458,6 +4787,7 @@ fn evaluate<'k>(
                         run.name
                     );
                     match err {
+                        EvalError::DefGuard(failure) => Halt::DefGuard(failure),
                         EvalError::Unresolved(_) => Halt::Unresolved(detail),
                         _ => Halt::Blocked(
                             RefusalReason::DomainViolation,

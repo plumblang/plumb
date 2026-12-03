@@ -42,6 +42,10 @@ theory. Use `extends Parent without bundle` to withdraw inherited premises.
 Candidate grants still require scope permission. Included parameters and
 numeric literals count toward audit complexity.
 
+Use `def f(x) when x > 0 = 1 / x` to declare a definition's domain.
+A guard proved false gives `blocked domain_violation`. If Plumb cannot
+certify the guard over the input range, it gives `unresolved bound_too_loose`.
+
 The quickstart starts with a labeled CSV table and an `Axes` file. JSON
 `Table` and `Matrix` accept finite numbers and quoted exact values such as
 `"1/3"`. Omit `axis_manifest_sha256` to bind to declared axes automatically.

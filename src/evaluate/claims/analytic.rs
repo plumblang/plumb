@@ -362,10 +362,10 @@ fn monotone_envelope(problem: &Problem) -> bool {
     })
 }
 
-impl Checker<'_> {
+impl<'a> Checker<'a> {
     pub(super) fn asymptotic(
         &self,
-        expand: &Expand<'_>,
+        expand: &Expand<'a>,
         measures: &mut Measures,
     ) -> Option<Disposition> {
         let Goal::Prop(Prop::Limit { var, to, lhs, rhs }) = &self.claim.goal else {

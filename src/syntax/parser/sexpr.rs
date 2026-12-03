@@ -629,6 +629,11 @@ fn dump_def(def: &Def) -> String {
         [def.name.text.clone(), dump_params(&def.params)]
             .into_iter()
             .chain(def.ty.as_ref().map(|ty| sexpr("returns", [dump_type(ty)])))
+            .chain(
+                def.guard
+                    .as_ref()
+                    .map(|guard| sexpr("when", [dump_expr(guard)])),
+            )
             .chain([dump_expr(&def.body)]),
     )
 }

@@ -1232,6 +1232,10 @@ fn def_text(def: &Def) -> String {
         text.push_str(": ");
         text.push_str(&type_text(ty));
     }
+    if let Some(guard) = &def.guard {
+        append_phrase(&mut text, "when");
+        append_phrase(&mut text, &expr_text(guard, 0));
+    }
     append_phrase(&mut text, "=");
     append_phrase(&mut text, &expr_text(&def.body, 0));
     text

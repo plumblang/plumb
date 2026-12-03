@@ -223,7 +223,26 @@ fn evaluate_with_kernel(
                 detail,
             },
         ),
-        Err(Halt::Unresolved(detail)) => (
+        Err(Halt::DefGuard(DefGuardFailure {
+            violated: true,
+            detail,
+            ..
+        })) => (
+            ExecutionState::NotRun,
+            Disposition::Blocked {
+                reason: RefusalReason::DomainViolation,
+                blocked_by: None,
+                detail,
+            },
+        ),
+        Err(
+            Halt::Unresolved(detail)
+            | Halt::DefGuard(DefGuardFailure {
+                violated: false,
+                detail,
+                ..
+            }),
+        ) => (
             ExecutionState::Completed,
             Disposition::Evaluated {
                 outcome: Outcome::Unresolved {
@@ -673,6 +692,7 @@ fn real_text(x: &Real) -> String {
 // ---------------------------------------------------------------------------
 
 enum Halt {
+    DefGuard(DefGuardFailure),
     Unresolved(String),
     Blocked(RefusalReason, Option<String>, String),
     Failed(String),
@@ -697,15 +717,7 @@ impl Halt {
 
 impl From<EvalError> for Halt {
     fn from(error: EvalError) -> Self {
-        match error {
-            EvalError::Domain(detail) => {
-                Self::Blocked(RefusalReason::DomainViolation, None, detail)
-            }
-            EvalError::Unresolved(detail) => Self::Unresolved(detail),
-            EvalError::Failed(detail)
-            | EvalError::Unbound(detail)
-            | EvalError::PartialDomain(detail) => Self::Failed(detail),
-        }
+        error.halt_with(Halt::Failed)
     }
 }
 

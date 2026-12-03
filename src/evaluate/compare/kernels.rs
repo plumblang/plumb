@@ -301,6 +301,10 @@ impl<'a> Kernel<'a> {
         active: &[(String, Q, Vec<Q>)],
         label: &str,
     ) -> Run<Outcome> {
+        // Profiling can decide a verdict without evaluating every accept clause.
+        if self.p.has_def_guards() {
+            consistency::scan_accept_guards(ctx, self.cmp, &self.accepts())?;
+        }
         let degenerate = Outcome::NonIdentifiable {
             method: EvidenceMethod::StatisticalComparison,
             degeneracy_witness: format!(
@@ -357,7 +361,9 @@ impl<'a> Kernel<'a> {
         }
         let one = UnitScale::one();
         let ev = Ev::root(ctx, None, &one);
+        let env = Env::new().with_unavailable_statistics(self.cmp);
         let is_chi2 = |e: &Expr| matches!(&e.kind, ExprKind::Name(p) if p.dotted() == "chi2");
+        let mut rejects = false;
         for accept in self.accepts() {
             let ExprKind::Chain { first, links } = &accept.kind else {
                 continue;
@@ -372,15 +378,18 @@ impl<'a> Kernel<'a> {
                 CmpOp::Gt if is_chi2(rhs) => (true, first.as_ref()),
                 _ => continue,
             };
-            let Ok(budget) = ev.real(bound_expr, &Env::new()) else {
-                continue;
+            let budget = match ev.real(bound_expr, &env) {
+                Ok(budget) => budget,
+                Err(err @ EvalError::DefGuard(_)) => return Err(err.into()),
+                Err(err @ (EvalError::Domain(_) | EvalError::Unresolved(_))) => {
+                    return Err(err.into());
+                }
+                Err(_) => continue,
             };
             let hi = budget.hi();
-            if *lower > hi || (strict && *lower == hi) {
-                return Ok(true);
-            }
+            rejects |= *lower > hi || (strict && *lower == hi);
         }
-        Ok(false)
+        Ok(rejects)
     }
 
     pub(super) fn put_bound(&mut self, key: &str, q: &Q, up: bool) {
@@ -499,12 +508,32 @@ impl<'a> Kernel<'a> {
                     .map(|v| MPoly::lift(v.scalar()?))
                     .ok_or_else(unsupported)?;
                 symbolic.insert(param.clone(), MPoly::var_pc(0, run.scale.pc_pow));
-                let a = ev
-                    .eval(lhs, &symbolic)
-                    .map_err(|e| Halt::evaluation(e, |_| unsupported()))?;
-                let b = ev
-                    .eval(rhs, &symbolic)
-                    .map_err(|e| Halt::evaluation(e, |_| unsupported()))?;
+                let eval = |expr| {
+                    ev.eval(expr, &symbolic).map_err(|err| {
+                        if matches!(
+                            &err,
+                            EvalError::DefGuard(DefGuardFailure {
+                                violated: false,
+                                ..
+                            })
+                        ) {
+                            let mut at_observation = env.clone();
+                            at_observation.insert(param.clone(), V::new(s_si.clone()));
+                            if let Err(
+                                at_point @ EvalError::DefGuard(DefGuardFailure {
+                                    violated: true,
+                                    ..
+                                }),
+                            ) = ev.real(expr, &at_observation)
+                            {
+                                return at_point.into();
+                            }
+                        }
+                        err.halt_with(|_| unsupported())
+                    })
+                };
+                let a = eval(lhs)?;
+                let b = eval(rhs)?;
                 let (offset, slopes) = a
                     .sub(&b)
                     .and_then(|p| p.affine_terms(&[0]))
@@ -540,7 +569,7 @@ impl<'a> Kernel<'a> {
             return match cmp3(CmpOp::Gt, &gap, &Real::int(0)) {
                 Some(true) => {
                     let locals = Env::from([("p_value".to_string(), V::new(p_value.clone()))]);
-                    self.verdict(ctx, &locals, "p_value", p_value, None, record)
+                    self.verdict(ctx, locals, "p_value", p_value, None, record)
                 }
                 Some(false) => Ok(Outcome::Compared { record }),
                 None => Ok(Outcome::Unresolved {
@@ -573,7 +602,7 @@ impl<'a> Kernel<'a> {
         self.put("excess", &excess);
         let locals = Env::from([("excess".to_string(), V::new(excess.clone()))]);
         let record = self.record_with(runs, &prediction, "excess", real_text(&excess), "1", None);
-        self.verdict(ctx, &locals, "excess", &excess, None, record)
+        self.verdict(ctx, locals, "excess", &excess, None, record)
     }
 
     /// Larsson: coincidence-conditioned correlations at efficiency `eta` admit local models up to
@@ -650,13 +679,13 @@ impl<'a> Kernel<'a> {
     pub(super) fn verdict(
         &self,
         ctx: &Ctx<'_>,
-        locals: &Env<V>,
+        locals: Env<V>,
         metric: &str,
         value: &Real,
         systematics: Option<(Vec<String>, Interval)>,
         record: ComparisonRecord,
     ) -> Run<Outcome> {
-        self.verdict_with(ctx, locals, metric, systematics, record, None, value)
+        self.verdict_with(ctx, &locals, metric, systematics, record, None, value)
     }
 
     pub(super) fn gaussian_verdict(
@@ -708,7 +737,14 @@ impl<'a> Kernel<'a> {
         }
         let one = UnitScale::one();
         let ev = Ev::root(ctx, None, &one);
-        let accepts_at = |env: &Env<V>| -> Run<Option<bool>> {
+        let is_fit = self.p.fits.contains_key(&self.cmp.name);
+        let accepts_at = |env: Env<V>| -> Run<Option<bool>> {
+            // Fits have their own acceptance bindings and track other names as dependencies.
+            let env = if is_fit {
+                env
+            } else {
+                env.with_unavailable_statistics(self.cmp)
+            };
             let mut truth = cutoff.map_or(Some(true), |cut| {
                 cmp3(
                     CmpOp::Le,
@@ -719,12 +755,12 @@ impl<'a> Kernel<'a> {
                 )
             });
             for accept in &accepts {
-                truth = and3(truth, ev.truth(accept, env)?);
+                truth = and3(truth, ev.truth(accept, &env)?);
             }
             Ok(truth)
         };
         let text = real_text(value);
-        Ok(match accepts_at(locals)? {
+        Ok(match accepts_at(locals.clone())? {
             Some(true) => Outcome::Compared { record },
             Some(false) => Outcome::Conflict {
                 kind: ConflictKind::DeclaredBudgetExceeded,
@@ -739,7 +775,7 @@ impl<'a> Kernel<'a> {
                         if let Some(pull) = chi2.pow_rat(1, 2) {
                             env.insert("pull".into(), V::new(pull));
                         }
-                        accepts_at(&env)
+                        accepts_at(env)
                     };
                     if let (Some(a), Some(b)) = (at_score(attained.lo)?, at_score(attained.hi)?)
                         && a != b

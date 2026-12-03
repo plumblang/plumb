@@ -410,6 +410,30 @@ def I_flat(z : Dimensionless, Omega_m : Dimensionless) : Dimensionless =
 
 A user declaration with a built-in name, such as `def range`, shadows the built-in in its lexical scope.
 
+Add `when` before `=` to state where a definition applies. The guard can read the
+function's parameters and, inside a theory, the theory's members. It uses the
+same comparisons and logic as `if`, including chained comparisons and units.
+
+<!-- plumb:check -->
+```plumb
+def fractional_radius(r: km): Dimensionless when 3630 km < r < 5600 km =
+  r / 6371 km
+
+claim middle_mantle: forall r in [4000 km, 5000 km], fractional_radius(r) < 1
+  expect conditional_result
+  by interval_enclosure
+```
+
+Plumb checks the guard before using the definition, including calls from other
+definitions, predicates, and predictions. A guard proved false produces
+`blocked domain_violation`. If Plumb cannot certify that the guard holds over
+the input range, it reports `unresolved bound_too_loose`. For example, a
+comparison can remain unresolved when its parameter box straddles a guard
+boundary even though a proposed witness satisfies the guard. Narrow the input
+range or use an `if` branch that establishes the required bound.
+
+A `def ... when` guard checks each call. A rule's [`valid when` clause](#rule--reviewed-role-to-role-maps) checks the input roles supplied to that rule.
+
 Supported expression forms:
 - Arithmetic: `+`, `-`, `*`, `/`, `^`, unary `-`
 - Comparisons & logic: `==`, `!=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`
@@ -577,7 +601,7 @@ rule local_response: (neutron.total_mean_life) -> bbn.helium_mass_fraction
   = yeh_2023_helium(total_mean_life)
 ```
 
-Plumb checks the inputs supplied by the selected prediction or rule chain on each selected row. Every bound must hold over the entire declared comparison box, even if a proposed witness satisfies it. A failed or uncertifiable bound produces `blocked domain_violation`. Guarded inputs require scalar expressions with known dimensions throughout. Use the compared theory’s parameters and unqualified members. Coordinate-taking arms, implicit table rows, and theory-qualified member references cannot certify an input bound. Calling a `def` directly uses only its defining expression.
+Plumb checks the inputs supplied by the selected prediction or rule chain on each selected row. Every bound must hold over the entire declared comparison box, even if a proposed witness satisfies it. A failed or uncertifiable bound produces `blocked domain_violation`. Guarded inputs require scalar expressions with known dimensions throughout. Use the compared theory's parameters and unqualified members. Coordinate-taking arms, implicit table rows, and theory-qualified member references cannot certify an input bound. A `def` called from an input expression must also satisfy any guard declared with `when`.
 
 Inside an arm each input role is in scope by its last segment or full path (and applied to binders when the role's producer takes them). Arms follow the same rules as prediction arms.
 
@@ -644,7 +668,7 @@ compare network_check : obs_a, obs_b, obs_c ~ my_theory
   by consistency_graph
 ```
 
-Supported `accept` budgets include `chi2 <= B`, `chi2 < B`, and `abs(pull) <= B` (and reversed forms like `B >= chi2`). Always supply a dimensionless budget; dimensional budgets are refused.
+Supported `accept` budgets include `chi2 <= B`, `chi2 < B`, and `abs(pull) <= B` (and reversed forms like `B >= chi2`). Always supply a dimensionless budget; dimensional budgets are refused. Under `consistency_graph`, a budget's threshold must be fixed: reading `chi2`, `pull`, `p_value`, or `excess` is refused.
 
 Notes on `compare` bindings and multi-observable comparisons:
 - `at` only needs to bind parameters the evaluated arms actually read. Under `consistency_graph`, a parameter left unbound takes the default box its theory declares (`name in [lo, hi]`).

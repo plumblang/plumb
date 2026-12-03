@@ -4,7 +4,7 @@ mod identity;
 use crate::evaluate::roles::{
     ModelReads, Owner, Plan, compare_plan, compare_reads, standalone_bridge_grants,
 };
-use crate::syntax::ast::{Expr, ExprKind, Goal, Judge, NameUse, Path, Prop, Stage};
+use crate::syntax::ast::{Def, Expr, ExprKind, Goal, Judge, NameUse, Path, Prop, Stage};
 use crate::syntax::diag::{Code, Diagnostic, Label};
 use crate::syntax::ir::{
     ArtifactKind, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
@@ -235,7 +235,7 @@ impl Edges {
         from: &Node,
         lex: Lexical<'p>,
         e: &'p Expr,
-        locals: &[&'p str],
+        locals: &[&str],
     ) {
         let mut locals = locals.to_vec();
         let mut found = Vec::new();
@@ -254,12 +254,19 @@ impl Edges {
         p: &'p ResolvedProgram,
         from: &Node,
         judges: &'p [crate::syntax::span::Spanned<Judge>],
+        accept_locals: &[&str],
     ) {
         for judge in judges {
-            if let Judge::At(bindings) | Judge::Witness(bindings) = &judge.node {
-                for e in bindings.iter().flat_map(|b| b.value.exprs()) {
-                    self.expr(p, from, Lexical::default(), e, &[]);
+            match &judge.node {
+                Judge::At(bindings) | Judge::Witness(bindings) => {
+                    for e in bindings.iter().flat_map(|b| b.value.exprs()) {
+                        self.expr(p, from, Lexical::default(), e, &[]);
+                    }
                 }
+                Judge::Accept(expr) => {
+                    self.expr(p, from, Lexical::default(), expr, accept_locals);
+                }
+                Judge::Assuming(_) | Judge::Expect { .. } => {}
             }
         }
     }
@@ -283,7 +290,9 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
     }
     for (name, d) in &p.defs {
         let params: Vec<&str> = d.def.params.iter().map(|x| x.name.text.as_str()).collect();
-        g.expr(p, &Node::Def(name.clone()), none, &d.def.body, &params);
+        for expr in d.def.expressions() {
+            g.expr(p, &Node::Def(name.clone()), none, expr, &params);
+        }
     }
     for (name, c) in &p.conventions {
         g.expr(p, &Node::Convention(name.clone()), none, &c.value, &[]);
@@ -304,7 +313,9 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
             let params: Vec<&str> = def.params.iter().map(|x| x.name.text.as_str()).collect();
             let from = Node::TheoryDef(tname.clone(), dname.clone());
             g.add(&theory, from.clone(), def.name.span);
-            g.expr(p, &from, lex, &def.body, &params);
+            for expr in def.expressions() {
+                g.expr(p, &from, lex, expr, &params);
+            }
         }
     }
     for (bname, b) in &p.bridges {
@@ -390,7 +401,7 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
         if let Some(e) = &f.offset {
             g.expr(p, &node, none, e, &[]);
         }
-        g.judges(p, &node, &f.judges);
+        g.judges(p, &node, &f.judges, &[f.parameter_name(), "chi2", "dof"]);
     }
     for (oname, obs) in &p.observables {
         let from = Node::Observable(oname.clone());
@@ -446,7 +457,9 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
                 _ => {}
             }
         }
-        g.judges(p, &from, &cmp.judges);
+        let statistics = cmp.accept_statistic_names();
+        let locals: Vec<_> = statistics.iter().map(String::as_str).collect();
+        g.judges(p, &from, &cmp.judges, &locals);
     }
     for (cname, claim) in &p.claims {
         let from = Node::Obligation(cname.clone());
@@ -470,7 +483,7 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
                 );
             }
         }
-        g.judges(p, &from, &claim.judges);
+        g.judges(p, &from, &claim.judges, &[]);
     }
     for scope in p.scopes.values() {
         let node = |key: &str| Node::Scope(symbol_id(p, key));
@@ -741,7 +754,7 @@ fn expr_steps<'p>(
     p: &'p ResolvedProgram,
     e: &'p Expr,
     lex: Lexical<'p>,
-    locals: &[&'p str],
+    locals: &[&str],
     counts: bool,
     out: &mut Vec<Step<'p>>,
 ) {
@@ -790,20 +803,27 @@ fn prop_steps<'p>(
 fn judge_steps<'p>(
     p: &'p ResolvedProgram,
     judges: &'p [crate::syntax::span::Spanned<Judge>],
+    accept_locals: &[&str],
     out: &mut Vec<Step<'p>>,
 ) {
     for judge in judges {
-        if let Judge::At(bindings) = &judge.node {
-            for e in bindings.iter().flat_map(|b| b.value.exprs()) {
-                expr_steps(p, e, Lexical::default(), &[], true, out);
+        match &judge.node {
+            Judge::At(bindings) => {
+                for e in bindings.iter().flat_map(|b| b.value.exprs()) {
+                    expr_steps(p, e, Lexical::default(), &[], true, out);
+                }
             }
+            Judge::Accept(expr) => {
+                expr_steps(p, expr, Lexical::default(), accept_locals, true, out);
+            }
+            Judge::Witness(_) | Judge::Assuming(_) | Judge::Expect { .. } => {}
         }
     }
 }
 
 /// The model side of a comparison: the model expression, a named theory only through the bridges and
 /// reductions that produce the observations' roles (with the defs the theory supplies to an inherited
-/// bridge), and every `at` binding.
+/// bridge), `at` binding and `accept` threshold.
 fn model_steps<'p>(
     p: &'p ResolvedProgram,
     reads: ModelReads<'p>,
@@ -877,7 +897,9 @@ fn model_steps<'p>(
             }
         }
     }
-    judge_steps(p, &cmp.judges, out);
+    let statistics = cmp.accept_statistic_names();
+    let locals: Vec<_> = statistics.iter().map(String::as_str).collect();
+    judge_steps(p, &cmp.judges, &locals, out);
 }
 
 pub(super) fn has_structured_predictions<'p>(p: &'p ResolvedProgram, plan: &Plan<'p>) -> bool {
@@ -919,20 +941,24 @@ pub(super) fn has_structured_predictions<'p>(p: &'p ResolvedProgram, plan: &Plan
             ) {
                 Some(Target::Node(Node::Def(name))) => {
                     let def = &p.defs[&name].def;
-                    pending.push((
-                        &def.body,
-                        None,
-                        def.params.iter().map(|p| p.name.text.as_str()).collect(),
-                    ));
+                    for expr in def.expressions() {
+                        pending.push((
+                            expr,
+                            None,
+                            def.params.iter().map(|p| p.name.text.as_str()).collect(),
+                        ));
+                    }
                 }
                 Some(Target::Node(Node::TheoryDef(theory, name))) => {
                     let theory = &p.theories[&theory];
                     let def = &theory.defs[&name];
-                    pending.push((
-                        &def.body,
-                        Some(theory),
-                        def.params.iter().map(|p| p.name.text.as_str()).collect(),
-                    ));
+                    for expr in def.expressions() {
+                        pending.push((
+                            expr,
+                            Some(theory),
+                            def.params.iter().map(|p| p.name.text.as_str()).collect(),
+                        ));
+                    }
                 }
                 Some(Target::Node(Node::Convention(name))) => {
                     pending.push((&p.conventions[&name].value, None, Vec::new()));
@@ -1000,7 +1026,7 @@ fn obligation_steps<'p>(
             }
             Goal::Prop(prop) => prop_steps(p, prop, &[], out),
         }
-        judge_steps(p, &claim.judges, out);
+        judge_steps(p, &claim.judges, &[], out);
     }
 }
 
@@ -1119,7 +1145,9 @@ fn children<'p>(
         Target::Node(Node::Def(d)) => {
             let def = &p.defs[d].def;
             let params: Vec<&str> = def.params.iter().map(|x| x.name.text.as_str()).collect();
-            expr_steps(p, &def.body, none, &params, true, &mut out);
+            for expr in def.expressions() {
+                expr_steps(p, expr, none, &params, true, &mut out);
+            }
         }
         Target::Node(Node::Convention(c)) => {
             expr_steps(p, &p.conventions[c].value, none, &[], true, &mut out);
@@ -1132,7 +1160,9 @@ fn children<'p>(
                 theory: Some(theory),
                 owner: None,
             };
-            expr_steps(p, &def.body, lex, &params, true, &mut out);
+            for expr in def.expressions() {
+                expr_steps(p, expr, lex, &params, true, &mut out);
+            }
         }
         Target::Node(Node::BridgeArm(b, a)) => {
             let bridge = &p.bridges[b];
@@ -1206,6 +1236,48 @@ fn children<'p>(
 // ---------------------------------------------------------------------------
 // Obligation lineage
 // ---------------------------------------------------------------------------
+
+pub(crate) fn prediction_guard<'p>(
+    p: &'p ResolvedProgram,
+    plan: &crate::evaluate::roles::Plan<'p>,
+) -> Option<&'p Def> {
+    if !p.has_def_guards() {
+        return None;
+    }
+    let mut todo = Vec::new();
+    for owner in plan.owners() {
+        let lex = Lexical {
+            theory: match owner {
+                Owner::Bridge(_) => plan.theory,
+                Owner::Reduction(_) => None,
+            },
+            owner: None,
+        };
+        for arm in plan.arms_of(owner) {
+            for binders in plan.arm_locals(arm) {
+                expr_steps(p, &arm.body, lex, &binders, true, &mut todo);
+            }
+        }
+    }
+    let mut seen = BTreeSet::new();
+    while let Some(step) = todo.pop() {
+        let def = match &step.target {
+            Target::Node(Node::Def(name)) => Some(&p.defs[name].def),
+            Target::Node(Node::TheoryDef(theory, member)) => Some(&p.theories[theory].defs[member]),
+            Target::InlineTable(_, _) | Target::Node(Node::Convention(_)) => None,
+            _ => continue,
+        };
+        if let Some(def) = def.filter(|def| def.guard.is_some()) {
+            return Some(def);
+        }
+        if let Some(key) = node_key(p, &step.target)
+            && seen.insert(key)
+        {
+            todo.extend(children(p, None, &step.target, false));
+        }
+    }
+    None
+}
 
 /// Claims and comparisons an obligation consumes through everything it reads: observable `value` and
 /// `derived from` lineage, defs, conventions, theory defs, bridges and `at` bindings.
