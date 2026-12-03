@@ -16,13 +16,84 @@ use crate::loader::{
 };
 use crate::report::render_markdown;
 use crate::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, EMBEDDED_STD_LOCK, std_modules};
-use crate::syntax::diag::{Severity, render as render_diag};
+use crate::syntax::diag::{Diagnostic, Severity, render as render_diag};
 use crate::syntax::span::SourceFile;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StructuredDiagnostic {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    pub severity: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub help: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column: Option<u32>,
+    pub rendered: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StaticErrorReport {
+    pub status: String,
+    pub exit_code: i32,
+    pub message: String,
+    pub diagnostics: Vec<StructuredDiagnostic>,
+}
+
+pub fn structure_diagnostics(
+    diags: &[Diagnostic],
+    sources: &[SourceFile],
+) -> Vec<StructuredDiagnostic> {
+    diags
+        .iter()
+        .map(|d| {
+            let source = sources.iter().find(|f| f.id == d.primary.span.file);
+            let loc = source.map(|f| f.line_col(d.primary.span.start));
+            StructuredDiagnostic {
+                code: Some(d.code.as_str()),
+                severity: match d.severity {
+                    Severity::Error => "error",
+                    Severity::Warning => "warning",
+                }
+                .to_string(),
+                message: d.message.clone(),
+                help: d.help.clone(),
+                file: source.map(|f| f.name.clone()),
+                line: loc.map(|(line, _)| line),
+                column: loc.map(|(_, col)| col),
+                rendered: render_diag(d, sources),
+            }
+        })
+        .collect()
+}
+
+pub fn write_diagnostics_atomic(
+    out_dir: &Path,
+    report: &StaticErrorReport,
+) -> Result<(), RunnerError> {
+    fs::create_dir_all(out_dir)?;
+    let mut bytes = serde_json::to_vec_pretty(report)?;
+    bytes.push(b'\n');
+    let tmp = out_dir.join(".diagnostics.json.tmp");
+    let dst = out_dir.join("diagnostics.json");
+    {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(&bytes)?;
+        f.sync_all()?;
+    }
+    fs::rename(&tmp, &dst)?;
+    Ok(())
+}
 
 #[derive(Debug, Error)]
 pub enum RunnerError {
@@ -43,7 +114,11 @@ pub enum RunnerError {
     #[error("serialization error: {0}")]
     Json(#[from] serde_json::Error),
     #[error("check failed for `{path}`:\n{rendered}")]
-    Diagnostics { path: String, rendered: String },
+    Diagnostics {
+        path: String,
+        rendered: String,
+        diagnostics: Vec<StructuredDiagnostic>,
+    },
     #[error("validation error: {0}")]
     Validation(String),
 }
@@ -58,6 +133,40 @@ impl RunnerError {
             | RunnerError::Validation(_)
             | RunnerError::Evidence(EvidenceError::AttemptExists(_)) => 2,
             RunnerError::Evidence(_) | RunnerError::Io(_) | RunnerError::Json(_) => 3,
+        }
+    }
+
+    pub fn to_static_error_report(&self) -> StaticErrorReport {
+        let exit_code = self.exit_code();
+        match self {
+            RunnerError::Diagnostics {
+                rendered,
+                diagnostics,
+                ..
+            } => StaticErrorReport {
+                status: "error".into(),
+                exit_code,
+                message: rendered.clone(),
+                diagnostics: diagnostics.clone(),
+            },
+            other => {
+                let message = other.to_string();
+                StaticErrorReport {
+                    status: "error".into(),
+                    exit_code,
+                    message: message.clone(),
+                    diagnostics: vec![StructuredDiagnostic {
+                        code: None,
+                        severity: "error".into(),
+                        message: message.clone(),
+                        help: Vec::new(),
+                        file: None,
+                        line: None,
+                        column: None,
+                        rendered: message,
+                    }],
+                }
+            }
         }
     }
 }
@@ -352,6 +461,7 @@ fn finish_run(
         return Err(RunnerError::Diagnostics {
             path: target.display().to_string(),
             rendered,
+            diagnostics: structure_diagnostics(&report.diagnostics, &all_sources),
         });
     }
 
@@ -489,6 +599,7 @@ pub fn validate_dir_with_cache(root: &Path, cache: bool) -> Result<ValidationSum
             return Err(RunnerError::Diagnostics {
                 path: source.name.clone(),
                 rendered,
+                diagnostics: structure_diagnostics(&report.diagnostics, &all_sources),
             });
         }
         for (name, holds) in &report.expectations {
@@ -835,6 +946,7 @@ pub fn run_parity_with_cache(
         RunnerError::Diagnostics {
             path: target.display().to_string(),
             rendered,
+            diagnostics: structure_diagnostics(&diagnostics, &all_sources),
         }
     };
     let parsed = crate::check::ParsedProgram::read(

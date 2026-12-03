@@ -260,3 +260,119 @@ fn cli_formats_report_machine_and_human_results() {
     );
     assert_eq!(json(&run(&["show", "lean", "--json"]))["id"], "lean");
 }
+
+#[test]
+fn cli_emits_structured_json_diagnostics_for_static_refusals() {
+    use std::process::Command;
+    let dir = tempdir().unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    // 1. P0301 dimension mismatch on `plumb check --json` and `--json --out`.
+    fs::write(
+        dir.path().join("bad_dim.plumb"),
+        "claim bad : 1 m == 1 s by exact_rational\n",
+    )
+    .unwrap();
+    let out_p0301 = dir.path().join("out_p0301");
+    let res = run(&[
+        "check",
+        "--json",
+        "--out",
+        out_p0301.to_str().unwrap(),
+        "bad_dim.plumb",
+    ]);
+    assert_eq!(res.status.code(), Some(2));
+    assert!(
+        res.stderr.is_empty(),
+        "unexpected stderr under --json: {}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+    let body: serde_json::Value = serde_json::from_slice(&res.stdout).unwrap();
+    assert_eq!(body["status"], "error");
+    assert_eq!(body["exit_code"], 2);
+    let diag = &body["diagnostics"][0];
+    assert_eq!(diag["code"], "P0301");
+    assert_eq!(diag["severity"], "error");
+    assert!(diag["message"].as_str().is_some_and(|m| !m.is_empty()));
+    assert!(diag["file"].as_str().is_some_and(|f| f.ends_with("bad_dim.plumb")));
+    assert_eq!(diag["line"], 1);
+    assert!(diag["column"].as_u64().unwrap() >= 1);
+    assert!(diag["rendered"].as_str().is_some_and(|r| r.contains("P0301")));
+    let disk_json: serde_json::Value =
+        serde_json::from_slice(&fs::read(out_p0301.join("diagnostics.json")).unwrap()).unwrap();
+    assert_eq!(disk_json, body);
+
+    // Non-`--json` still writes human diagnostics to stderr and does not emit JSON on stdout.
+    let human = run(&["check", "bad_dim.plumb"]);
+    assert_eq!(human.status.code(), Some(2));
+    assert!(human.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&human.stderr).contains("P0301"));
+
+    // 2. P0342 forbidden candidate item on `plumb audit --json` and `--json --out`.
+    let std_dir = dir.path().join("std");
+    fs::create_dir_all(&std_dir).unwrap();
+    fs::write(
+        std_dir.join("referee.plumb"),
+        r#"
+role demo.x : m
+measurement obs : demo.x = 1 +- 0.1 m
+scope frozen {
+  check main : obs accept chi2 <= 4
+}
+"#,
+    )
+    .unwrap();
+    plumb::runner::lock_dir(&std_dir).unwrap();
+    fs::write(
+        dir.path().join("bad_cand.plumb"),
+        r#"
+role demo.x : m
+measurement forged : demo.x = 1 +- 0.1 m
+theory proposal {
+  x in [0, 2] m
+  predict demo.x = x
+}
+"#,
+    )
+    .unwrap();
+    let out_p0342 = dir.path().join("out_p0342");
+    let audit_res = run(&[
+        "audit",
+        "--json",
+        "--std",
+        std_dir.to_str().unwrap(),
+        "--theory",
+        "proposal",
+        "--scope",
+        "frozen",
+        "--out",
+        out_p0342.to_str().unwrap(),
+        "bad_cand.plumb",
+    ]);
+    assert_eq!(audit_res.status.code(), Some(2));
+    assert!(
+        audit_res.stderr.is_empty(),
+        "unexpected stderr under --json: {}",
+        String::from_utf8_lossy(&audit_res.stderr)
+    );
+    let audit_body: serde_json::Value = serde_json::from_slice(&audit_res.stdout).unwrap();
+    assert_eq!(audit_body["status"], "error");
+    assert_eq!(audit_body["exit_code"], 2);
+    assert!(
+        audit_body["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "P0342"),
+        "{audit_body}"
+    );
+    let audit_disk: serde_json::Value =
+        serde_json::from_slice(&fs::read(out_p0342.join("diagnostics.json")).unwrap()).unwrap();
+    assert_eq!(audit_disk, audit_body);
+}

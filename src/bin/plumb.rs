@@ -4,9 +4,9 @@ use plumb::report::{
     render_compare_verdicts, render_receipt_summary, render_terminal_summary, render_trace,
 };
 use plumb::runner::{
-    RunOptions, check_lock_dir, default_std_root, doc, load_receipt, lock_dir,
+    RunOptions, RunnerError, check_lock_dir, default_std_root, doc, load_receipt, lock_dir,
     run_audit_with_options, run_check_with_options, run_compare, run_parity_with_cache,
-    validate_dir_with_cache,
+    validate_dir_with_cache, write_diagnostics_atomic,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
 use plumb::syntax::parser::{format as format_module, parse};
@@ -663,6 +663,29 @@ struct AuditArgs {
     class: Option<(PathBuf, String)>,
 }
 
+fn emit_static_error(
+    json: bool,
+    out: Option<&std::path::Path>,
+    err: RunnerError,
+) -> (i32, String) {
+    if !json {
+        return (err.exit_code(), err.to_string());
+    }
+    let report = err.to_static_error_report();
+    if let Some(dir) = out
+        && let Err(write_err) = write_diagnostics_atomic(dir, &report)
+    {
+        return (3, write_err.to_string());
+    }
+    match serde_json::to_string_pretty(&report) {
+        Ok(payload) => {
+            println!("{payload}");
+            (report.exit_code, String::new())
+        }
+        Err(ser_err) => (3, ser_err.to_string()),
+    }
+}
+
 fn check_command(
     json: bool,
     target: PathBuf,
@@ -673,13 +696,11 @@ fn check_command(
     cache: bool,
 ) -> Result<(), (i32, String)> {
     if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
-        return Err((
-            2,
-            format!(
-                "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
-                target.display()
-            ),
+        let err = RunnerError::Validation(format!(
+            "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
+            target.display()
         ));
+        return Err(emit_static_error(json, out.as_deref(), err));
     }
     let std = std.or_else(default_std_root);
     let std_root = std.as_deref();
@@ -712,7 +733,7 @@ fn check_command(
         ),
         None => run_check_with_options(&target, std_root, out.as_deref(), options),
     }
-    .map_err(|e| (e.exit_code(), e.to_string()))?;
+    .map_err(|e| emit_static_error(json, out.as_deref(), e))?;
     if json {
         let payload = if out.is_some() || parent.is_some() {
             serde_json::to_string_pretty(&checked.receipt)
