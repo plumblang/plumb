@@ -1,0 +1,90 @@
+-- Dalal et al., PRD 108, 123519 (2023), arXiv:2304.00701. Li et al., PRD 108, 123518 (2023), arXiv:2304.00702.
+-- HSC S19A public release and CosmoSIS standard-library mirror at a51c641cbd028f6d71629bd4072d2d0f6c6901c7.
+-- Source filenames hsc_y3_fourier_shear.sacc and hsc_y3_real.fits in likelihood/hsc_cosmic_shear/.
+-- SHA-256 Dalal a28f9e2e088e92d96d2d87083a6eeeac4c0c84c6b48e033bd3d1dc1bf0d8958f
+-- SHA-256 Li    37c4dd0fe43e89577745fbb5a7293935619a3c4ed96bac0bb908767b6bdb17ea
+import std.cosmology.flrw (cosmo.omega_m)
+import std.cosmology.lss.lensing (growth.s8, regime.gr_flat_lcdm_lensing)
+import std.cosmology.recombination (ontology.cold_dark_matter)
+
+roles wl {
+  hsc_y3_ee "Dimensionless EE cosmic shear bandpower with the released Dalal SACC window, indexed by ell and the zero-based tracer pair."
+  hsc_y3_xip "Dimensionless Li HSC Y3 xi+ correlation with the released angular bins, indexed by theta in arcminutes and the one-based bin pair."
+  hsc_y3_xim "Dimensionless Li HSC Y3 xi- correlation with the released angular bins, indexed by theta in arcminutes and the one-based bin pair."
+}
+
+assumption regime.hsc_y3_fourier_window: RegimeApproximation "Use SACC window convolution and the fiducial 300 < ell < 1800 cut. Band centers are labels for the windows, not evaluation points for an unconvolved spectrum."
+
+assumption regime.hsc_y3_real_window: RegimeApproximation "Use the Li et al. bin-averaged angular correlations and their cuts (7.1–56.6 arcmin in xi+, 31.2–248 arcmin in xi-), restricted to pairs 1–1, 1–3 and 3–3 for this exact subvector."
+
+assumption regime.hsc_y3_tatt: RegimeApproximation "Use the fiducial tidal alignment and tidal torquing (TATT) contribution and nonlinear matter power with baryonic feedback. Nonlinear alignment (NLA) is an alternate analysis."
+
+assumption calibration.hsc_y3_shear_photoz: CalibrationAndInstrument "Apply residual m_i on each source bin (Gaussian 0 ± 0.01), shift source redshift distributions by the analysis Delta z_i (Gaussian widths 0.024 and 0.022 for bins 1–2; uniform [-1,1] for bins 3–4), and include the corresponding additive PSF corrections (Dalal Table I, Li Table II)."
+
+assumption stat.hsc_y3_mock_covariance: StatisticalModel "Gaussian quadratic with the release mock covariance submatrix and no extra inverse-covariance correction. This does not reproduce the survey parameter posterior."
+
+assumption stat.hsc_y3_dalal_marginal: StatisticalModel "Dalal et al. Eq. (31) and Section VI report the marginalized mode with asymmetric 34% probability on either side."
+
+assumption stat.hsc_y3_li_marginal: StatisticalModel "Li et al. Eqs. (33) and (36) report their fiducial marginal point estimate and 68% interval."
+
+artifact hsc_y3_dalal_axes: Axes
+  from "data/hsc_y3_dalal.axes.json"
+  rows 60
+
+artifact hsc_y3_dalal_values: CSV
+  from "data/hsc_y3_dalal.table.csv"
+  axes hsc_y3_dalal_axes
+  layout table
+  labels "id"
+  rows 60
+
+artifact hsc_y3_dalal_cov: CSV
+  from "data/hsc_y3_dalal.cov.csv"
+  axes hsc_y3_dalal_axes, hsc_y3_dalal_axes
+  layout matrix
+  rows 60
+
+artifact hsc_y3_li_axes: Axes
+  from "data/hsc_y3_li.axes.json"
+  rows 42
+
+artifact hsc_y3_li_values: CSV
+  from "data/hsc_y3_li.table.csv"
+  axes hsc_y3_li_axes
+  layout table
+  labels "id"
+  rows 42
+
+artifact hsc_y3_li_cov: CSV
+  from "data/hsc_y3_li.cov.csv"
+  axes hsc_y3_li_axes, hsc_y3_li_axes
+  layout matrix
+  rows 42
+
+measurement hsc_y3_dalal_bandpowers: Vector[hsc_y3_dalal_axes, Dimensionless] {
+  value hsc_y3_dalal_values["value"]
+  noise gaussian(cov = hsc_y3_dalal_cov) assuming stat.hsc_y3_mock_covariance
+  derived from benchmark.hsc_y3_s19a_shapes
+  conditioned on hsc_y3_fourier_fiducial requires regime.hsc_y3_fourier_window, regime.hsc_y3_tatt, calibration.hsc_y3_shear_photoz
+}
+
+measurement hsc_y3_li_correlations: Vector[hsc_y3_li_axes, Dimensionless] {
+  value hsc_y3_li_values["value"]
+  noise gaussian(cov = hsc_y3_li_cov) assuming stat.hsc_y3_mock_covariance
+  derived from benchmark.hsc_y3_s19a_shapes
+  conditioned on hsc_y3_real_fiducial requires regime.hsc_y3_real_window, regime.hsc_y3_tatt, calibration.hsc_y3_shear_photoz
+}
+
+inference hsc_y3_dalal_s8: growth.s8 {
+  value 0.776
+  noise published_interval(lower = 0.743, upper = 0.808, level = 0.68) assuming stat.hsc_y3_dalal_marginal
+  derived from benchmark.hsc_y3_s19a_shapes
+  conditioned on hsc_y3_fourier_fiducial requires ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.hsc_y3_fourier_window, regime.hsc_y3_tatt, calibration.hsc_y3_shear_photoz
+}
+
+inference hsc_y3_li_omega_m: cosmo.omega_m {
+  value 0.256
+  noise published_interval(lower = 0.212, upper = 0.312, level = 0.68) assuming stat.hsc_y3_li_marginal
+  derived from benchmark.hsc_y3_s19a_shapes
+  conditioned on hsc_y3_real_fiducial requires ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.hsc_y3_real_window, regime.hsc_y3_tatt, calibration.hsc_y3_shear_photoz
+}

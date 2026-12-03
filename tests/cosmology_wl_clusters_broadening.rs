@@ -72,3 +72,18 @@ fn kids_1000_keeps_tomographic_cosebis_and_refuses_reused_shear() {
         }
     ));
 }
+
+#[test]
+fn hsc_y3_fourier_and_real_space_share_the_shape_catalogue() {
+    let report = example("wl_hsc_y3.plumb");
+    for name in ["hsc_fourier_zero_shear", "hsc_real_zero_shear"] {
+        assert_eq!(report.findings[name].disposition.class_key(), "conflict");
+    }
+    assert!(matches!(
+        &report.findings["hsc_common_shapes"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::UnknownDatasetDependence,
+            ..
+        }
+    ));
+}

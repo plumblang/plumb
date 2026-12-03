@@ -1022,6 +1022,16 @@
       ],
       "artifacts": []
     },
+    "cosmology.wl_hsc_y3": {
+      "path": "cosmology/wl_hsc_y3.plumb",
+      "sha256": "c5d3a0d254325cfbb4326e2419293d29cd13ac7e9fdf46231ac8bc40a19f5edd",
+      "byte_length": 1930,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.hsc_y3"
+      ],
+      "artifacts": []
+    },
     "cosmology.wl_kids_1000": {
       "path": "cosmology/wl_kids_1000.plumb",
       "sha256": "44994de05d62cbf028c388019f50c350fcb682623d14cbea9cf44db6f9b21af6",

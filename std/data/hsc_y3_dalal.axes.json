@@ -1,0 +1,366 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "hsc_y3_dalal",
+  "items": [
+    {
+      "id": "ee_0_0_350",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=350"
+    },
+    {
+      "id": "ee_0_0_500",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=500"
+    },
+    {
+      "id": "ee_0_0_700",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=700"
+    },
+    {
+      "id": "ee_0_0_900",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=900"
+    },
+    {
+      "id": "ee_0_0_1200",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1200"
+    },
+    {
+      "id": "ee_0_0_1600",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1600"
+    },
+    {
+      "id": "ee_0_1_350",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=350"
+    },
+    {
+      "id": "ee_0_1_500",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=500"
+    },
+    {
+      "id": "ee_0_1_700",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=700"
+    },
+    {
+      "id": "ee_0_1_900",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=900"
+    },
+    {
+      "id": "ee_0_1_1200",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1200"
+    },
+    {
+      "id": "ee_0_1_1600",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1600"
+    },
+    {
+      "id": "ee_0_2_350",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=350"
+    },
+    {
+      "id": "ee_0_2_500",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=500"
+    },
+    {
+      "id": "ee_0_2_700",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=700"
+    },
+    {
+      "id": "ee_0_2_900",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=900"
+    },
+    {
+      "id": "ee_0_2_1200",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1200"
+    },
+    {
+      "id": "ee_0_2_1600",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1600"
+    },
+    {
+      "id": "ee_0_3_350",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=350"
+    },
+    {
+      "id": "ee_0_3_500",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=500"
+    },
+    {
+      "id": "ee_0_3_700",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=700"
+    },
+    {
+      "id": "ee_0_3_900",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=900"
+    },
+    {
+      "id": "ee_0_3_1200",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1200"
+    },
+    {
+      "id": "ee_0_3_1600",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1600"
+    },
+    {
+      "id": "ee_1_1_350",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=350"
+    },
+    {
+      "id": "ee_1_1_500",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=500"
+    },
+    {
+      "id": "ee_1_1_700",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=700"
+    },
+    {
+      "id": "ee_1_1_900",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=900"
+    },
+    {
+      "id": "ee_1_1_1200",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1200"
+    },
+    {
+      "id": "ee_1_1_1600",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1600"
+    },
+    {
+      "id": "ee_1_2_350",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=350"
+    },
+    {
+      "id": "ee_1_2_500",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=500"
+    },
+    {
+      "id": "ee_1_2_700",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=700"
+    },
+    {
+      "id": "ee_1_2_900",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=900"
+    },
+    {
+      "id": "ee_1_2_1200",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1200"
+    },
+    {
+      "id": "ee_1_2_1600",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1600"
+    },
+    {
+      "id": "ee_1_3_350",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=350"
+    },
+    {
+      "id": "ee_1_3_500",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=500"
+    },
+    {
+      "id": "ee_1_3_700",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=700"
+    },
+    {
+      "id": "ee_1_3_900",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=900"
+    },
+    {
+      "id": "ee_1_3_1200",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1200"
+    },
+    {
+      "id": "ee_1_3_1600",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1600"
+    },
+    {
+      "id": "ee_2_2_350",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=350"
+    },
+    {
+      "id": "ee_2_2_500",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=500"
+    },
+    {
+      "id": "ee_2_2_700",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=700"
+    },
+    {
+      "id": "ee_2_2_900",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=900"
+    },
+    {
+      "id": "ee_2_2_1200",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1200"
+    },
+    {
+      "id": "ee_2_2_1600",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1600"
+    },
+    {
+      "id": "ee_2_3_350",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=350"
+    },
+    {
+      "id": "ee_2_3_500",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=500"
+    },
+    {
+      "id": "ee_2_3_700",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=700"
+    },
+    {
+      "id": "ee_2_3_900",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=900"
+    },
+    {
+      "id": "ee_2_3_1200",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1200"
+    },
+    {
+      "id": "ee_2_3_1600",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1600"
+    },
+    {
+      "id": "ee_3_3_350",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=350"
+    },
+    {
+      "id": "ee_3_3_500",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=500"
+    },
+    {
+      "id": "ee_3_3_700",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=700"
+    },
+    {
+      "id": "ee_3_3_900",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=900"
+    },
+    {
+      "id": "ee_3_3_1200",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1200"
+    },
+    {
+      "id": "ee_3_3_1600",
+      "role": "wl.hsc_y3_ee",
+      "unit": "1",
+      "coordinate": "ell=1600"
+    }
+  ]
+}

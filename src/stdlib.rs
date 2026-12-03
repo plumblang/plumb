@@ -548,6 +548,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/lss/growth.plumb"),
     ),
     (
+        "std.cosmology.lss.hsc_y3",
+        "std/cosmology/lss/hsc_y3.plumb",
+        include_str!("../std/cosmology/lss/hsc_y3.plumb"),
+    ),
+    (
         "std.cosmology.lss.kids_1000",
         "std/cosmology/lss/kids_1000.plumb",
         include_str!("../std/cosmology/lss/kids_1000.plumb"),
@@ -1357,6 +1362,30 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/helium_lambda_greywall.table.json",
         include_str!("../std/data/helium_lambda_greywall.table.json"),
+    ),
+    (
+        "data/hsc_y3_dalal.axes.json",
+        include_str!("../std/data/hsc_y3_dalal.axes.json"),
+    ),
+    (
+        "data/hsc_y3_dalal.cov.csv",
+        include_str!("../std/data/hsc_y3_dalal.cov.csv"),
+    ),
+    (
+        "data/hsc_y3_dalal.table.csv",
+        include_str!("../std/data/hsc_y3_dalal.table.csv"),
+    ),
+    (
+        "data/hsc_y3_li.axes.json",
+        include_str!("../std/data/hsc_y3_li.axes.json"),
+    ),
+    (
+        "data/hsc_y3_li.cov.csv",
+        include_str!("../std/data/hsc_y3_li.cov.csv"),
+    ),
+    (
+        "data/hsc_y3_li.table.csv",
+        include_str!("../std/data/hsc_y3_li.table.csv"),
     ),
     (
         "data/kamland_geoneutrinos_2022_period3.axes.json",

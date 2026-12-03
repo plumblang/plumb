@@ -1236,6 +1236,25 @@
         "data/eboss_lrg_dr16.table.json"
       ]
     },
+    "std.cosmology.lss.hsc_y3": {
+      "path": "cosmology/lss/hsc_y3.plumb",
+      "sha256": "51ac3fc3a0216cba166da3b99c3804c178a82516d183dd4e3131ef2cf5cafc47",
+      "byte_length": 4915,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.lss.lensing",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": [
+        "data/hsc_y3_dalal.axes.json",
+        "data/hsc_y3_dalal.cov.csv",
+        "data/hsc_y3_dalal.table.csv",
+        "data/hsc_y3_li.axes.json",
+        "data/hsc_y3_li.cov.csv",
+        "data/hsc_y3_li.table.csv"
+      ]
+    },
     "std.cosmology.lss.kids_1000": {
       "path": "cosmology/lss/kids_1000.plumb",
       "sha256": "131c39927e1953cb9dfe76ca9ba9474cff39959d192c634ca7f0f650862773da",
@@ -2753,6 +2772,36 @@
       "path": "data/helium_lambda_greywall.table.json",
       "sha256": "887c404f42a84ae31edf131553b6b469453daa9f2d08831796a25e06dc58edc4",
       "byte_length": 1421
+    },
+    "data/hsc_y3_dalal.axes.json": {
+      "path": "data/hsc_y3_dalal.axes.json",
+      "sha256": "db63d1a4f2e83968252e4e0b5bd77124b4de7388a5d4862792f2ae5add417f25",
+      "byte_length": 7210
+    },
+    "data/hsc_y3_dalal.cov.csv": {
+      "path": "data/hsc_y3_dalal.cov.csv",
+      "sha256": "832d322c8059991e05b07823e25e6f5000bb71b381242942ce9cfcb337eacd91",
+      "byte_length": 80554
+    },
+    "data/hsc_y3_dalal.table.csv": {
+      "path": "data/hsc_y3_dalal.table.csv",
+      "sha256": "4dbc2eac11b0d6ec4fd277d8f8161465da105806efed36cf23d26c215ebc5550",
+      "byte_length": 2679
+    },
+    "data/hsc_y3_li.axes.json": {
+      "path": "data/hsc_y3_li.axes.json",
+      "sha256": "0d6e08f45d5cd4c1c8972ffdefc2b2a1460a0d99339258b936e0674d9bf1a754",
+      "byte_length": 6217
+    },
+    "data/hsc_y3_li.cov.csv": {
+      "path": "data/hsc_y3_li.cov.csv",
+      "sha256": "27be94ee2b0a70df1ddfb7ae64042eac0e930be94a1b57eb746f1f5ce2830c53",
+      "byte_length": 39528
+    },
+    "data/hsc_y3_li.table.csv": {
+      "path": "data/hsc_y3_li.table.csv",
+      "sha256": "388509d3b9763e4bc40c9e54470c41de93a5cff2d72da8ce0705f150b5de60ca",
+      "byte_length": 2620
     },
     "data/kamland_geoneutrinos_2022_period3.axes.json": {
       "path": "data/kamland_geoneutrinos_2022_period3.axes.json",

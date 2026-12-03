@@ -1,0 +1,258 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "hsc_y3_li",
+  "items": [
+    {
+      "id": "xi_plus_1_1_4",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=8.432920336204877"
+    },
+    {
+      "id": "xi_plus_1_1_5",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=11.332962528938568"
+    },
+    {
+      "id": "xi_plus_1_1_6",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=15.230426592519118"
+    },
+    {
+      "id": "xi_plus_1_1_7",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=20.471753040740907"
+    },
+    {
+      "id": "xi_plus_1_1_8",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=27.50389780466065"
+    },
+    {
+      "id": "xi_plus_1_1_9",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=36.95408823261087"
+    },
+    {
+      "id": "xi_plus_1_1_10",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=49.65349281536037"
+    },
+    {
+      "id": "xi_plus_1_3_4",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=8.434385215891899"
+    },
+    {
+      "id": "xi_plus_1_3_5",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=11.335921851640562"
+    },
+    {
+      "id": "xi_plus_1_3_6",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=15.233855083959115"
+    },
+    {
+      "id": "xi_plus_1_3_7",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=20.475035523995377"
+    },
+    {
+      "id": "xi_plus_1_3_8",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=27.512647015054775"
+    },
+    {
+      "id": "xi_plus_1_3_9",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=36.9640889550765"
+    },
+    {
+      "id": "xi_plus_1_3_10",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=49.66098992637816"
+    },
+    {
+      "id": "xi_plus_3_3_4",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=8.433323858399332"
+    },
+    {
+      "id": "xi_plus_3_3_5",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=11.33441426710332"
+    },
+    {
+      "id": "xi_plus_3_3_6",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=15.2317091751459"
+    },
+    {
+      "id": "xi_plus_3_3_7",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=20.472216939743628"
+    },
+    {
+      "id": "xi_plus_3_3_8",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=27.508956486982022"
+    },
+    {
+      "id": "xi_plus_3_3_9",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=36.95876540709591"
+    },
+    {
+      "id": "xi_plus_3_3_10",
+      "role": "wl.hsc_y3_xip",
+      "unit": "1",
+      "coordinate": "theta_arcmin=49.65346223779201"
+    },
+    {
+      "id": "xi_minus_1_1_4",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=36.95408823261087"
+    },
+    {
+      "id": "xi_minus_1_1_5",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=49.65349281536037"
+    },
+    {
+      "id": "xi_minus_1_1_6",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=66.66923027914493"
+    },
+    {
+      "id": "xi_minus_1_1_7",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=89.51185273222794"
+    },
+    {
+      "id": "xi_minus_1_1_8",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=120.10524107728399"
+    },
+    {
+      "id": "xi_minus_1_1_9",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=161.15631028750755"
+    },
+    {
+      "id": "xi_minus_1_1_10",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=216.32796963399701"
+    },
+    {
+      "id": "xi_minus_1_3_4",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=36.9640889550765"
+    },
+    {
+      "id": "xi_minus_1_3_5",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=49.66098992637816"
+    },
+    {
+      "id": "xi_minus_1_3_6",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=66.68749535558337"
+    },
+    {
+      "id": "xi_minus_1_3_7",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=89.52068773182788"
+    },
+    {
+      "id": "xi_minus_1_3_8",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=120.13838798804413"
+    },
+    {
+      "id": "xi_minus_1_3_9",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=161.1918116361063"
+    },
+    {
+      "id": "xi_minus_1_3_10",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=216.37866103821798"
+    },
+    {
+      "id": "xi_minus_3_3_4",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=36.95876540709591"
+    },
+    {
+      "id": "xi_minus_3_3_5",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=49.65346223779201"
+    },
+    {
+      "id": "xi_minus_3_3_6",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=66.6853730091637"
+    },
+    {
+      "id": "xi_minus_3_3_7",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=89.51119244777674"
+    },
+    {
+      "id": "xi_minus_3_3_8",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=120.11193868927471"
+    },
+    {
+      "id": "xi_minus_3_3_9",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=161.13723610509555"
+    },
+    {
+      "id": "xi_minus_3_3_10",
+      "role": "wl.hsc_y3_xim",
+      "unit": "1",
+      "coordinate": "theta_arcmin=216.31228226883584"
+    }
+  ]
+}
