@@ -235,3 +235,31 @@ compare double_count: lep_z_pole, independent_peak ~ z_pole_neutrino_width_lep
         "lep_i_bhlumi_luminosity",
     );
 }
+
+#[test]
+fn bacon_covariance_refuses_each_reused_clock_shift() {
+    let clocks = include_str!("../../examples/atomic/optical_clocks.plumb");
+    for (nuisance, role, value) in [
+        ("bacon_2025_al_shift", "al_over_sr", "2.61"),
+        ("bacon_2025_yb_shift", "yb_over_sr", "1.21"),
+        ("bacon_2025_sr_shift", "al_over_sr", "2.61"),
+    ] {
+        assert_included_overlap(
+            &format!(
+                "{clocks}
+measurement independent_ratio: optical_clock.{role} = {value} +- 1e-12 {{
+  shared {nuisance} along 1e-18
+}}
+
+compare double_count: bacon_2025_optical_ratios, independent_ratio ~ optical_clock_triangle
+  at al_yb = 2.1628871275166636674, yb_sr = 1.207507039343337723
+  assuming stat.bacon_2025_hierarchical
+  accept chi2 <= 9
+  by gaussian_ldlt
+"
+            ),
+            "bacon_2025_closure_witness",
+            nuisance,
+        );
+    }
+}

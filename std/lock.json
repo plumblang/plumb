@@ -667,9 +667,10 @@
     },
     "std.atomic.optical_clocks": {
       "path": "atomic/optical_clocks.plumb",
-      "sha256": "2fad2cbd9853744d7b7f7f1e1bde3fc734986a732734b1df77f1fcb2bba5be31",
-      "byte_length": 2436,
-      "revision": 1,
+      "sha256": "3583333395fa98ca59f609a01793930e306c56e4bc4126bc440ce0de2be208a7",
+      "byte_length": 3138,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": [
         "data/sky_clocks_bacon_2025.axes.json",
@@ -3502,8 +3503,8 @@
     },
     "data/sky_clocks_bacon_2025.cov.json": {
       "path": "data/sky_clocks_bacon_2025.cov.json",
-      "sha256": "fca753d2a265d6b2cb218334afc5c0b2ded92f3f4aad3cdacf603e62c4d90357",
-      "byte_length": 495
+      "sha256": "8be9d5113db07a0e04e06879ec2f62c660ade785b98b820519aee5ec32620abf",
+      "byte_length": 578
     },
     "data/sky_clocks_bacon_2025.table.json": {
       "path": "data/sky_clocks_bacon_2025.table.json",

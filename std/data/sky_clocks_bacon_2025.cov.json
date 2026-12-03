@@ -7,7 +7,11 @@
     "al_over_yb",
     "yb_over_sr"
   ],
-  "includes": [],
+  "includes": [
+    "bacon_2025_al_shift",
+    "bacon_2025_yb_shift",
+    "bacon_2025_sr_shift"
+  ],
   "entries": [
     [
       "3.364e-35",
