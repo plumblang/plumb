@@ -23,33 +23,167 @@ use crate::syntax::ir::{
 };
 use num_bigint::BigInt;
 use num_traits::{One, Signed, Zero};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::Range;
 use std::rc::Rc;
 
-// TODO(kernel-ceilings): report which search cap fired in Unresolved receipts, allow audited
-// budget overrides, and add existential signed bounded-offset search in the dense covariance path
-// (unblocking deterministic BBN nuclear-rate bounds).
-const MAX_BB_NODES: usize = 4096;
-const MAX_VALIDATED_BOXES: usize = 64;
-const MAX_CONFLICT_CORES: usize = 20;
-const MAX_MARCO_SOLVES: usize = 512;
-const MAX_MARCO_SEEDS: usize = 128;
-const MAX_MARCO_UNEXPLORED_STEPS: usize = 4096;
-const MAX_MARCO_SUBSET_NODES: usize = 512;
-const MAX_MARCO_BB_NODES: usize = 4096;
-const MAX_SWEEPS: usize = 96;
+// TODO(kernel-ceilings): certify existential signed bounded offsets in dense consistency graphs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchCap {
+    BbNodes,
+    ValidatedBoxes,
+    ConflictCores,
+    MarcoSolves,
+    MarcoSeeds,
+    MarcoUnexploredSteps,
+    MarcoSubsetNodes,
+    MarcoBbNodes,
+    Sweeps,
+    BoxDimensions,
+    ExactPairs,
+}
+
+impl SearchCap {
+    const ALL: [Self; 11] = [
+        Self::BbNodes,
+        Self::ValidatedBoxes,
+        Self::ConflictCores,
+        Self::MarcoSolves,
+        Self::MarcoSeeds,
+        Self::MarcoUnexploredSteps,
+        Self::MarcoSubsetNodes,
+        Self::MarcoBbNodes,
+        Self::Sweeps,
+        Self::BoxDimensions,
+        Self::ExactPairs,
+    ];
+
+    const fn spec(self) -> (&'static str, usize) {
+        match self {
+            Self::BbNodes => ("max_bb_nodes", 4096),
+            Self::ValidatedBoxes => ("max_validated_boxes", 64),
+            Self::ConflictCores => ("max_conflict_cores", 20),
+            Self::MarcoSolves => ("max_marco_solves", 512),
+            Self::MarcoSeeds => ("max_marco_seeds", 128),
+            Self::MarcoUnexploredSteps => ("max_marco_unexplored_steps", 4096),
+            Self::MarcoSubsetNodes => ("max_marco_subset_nodes", 512),
+            Self::MarcoBbNodes => ("max_marco_bb_nodes", 4096),
+            Self::Sweeps => ("max_sweeps", 96),
+            Self::BoxDimensions => ("max_box_dimensions", super::MAX_BOX_DIMENSIONS),
+            Self::ExactPairs => ("max_exact_pairs", 12),
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        self.spec().0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("search limit `{}` must be positive", .0.name())]
+pub struct InvalidSearchBudget(pub SearchCap);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchBudget {
+    limits: [usize; SearchCap::ALL.len()],
+}
+
+impl Default for SearchBudget {
+    fn default() -> Self {
+        Self {
+            limits: SearchCap::ALL.map(|cap| cap.spec().1),
+        }
+    }
+}
+
+impl SearchBudget {
+    pub fn limit(&self, cap: SearchCap) -> usize {
+        self.limits[cap as usize]
+    }
+
+    pub fn with_limit(mut self, cap: SearchCap, limit: usize) -> Result<Self, InvalidSearchBudget> {
+        self.limits[cap as usize] = limit;
+        self.validate()?;
+        Ok(self)
+    }
+
+    pub fn validate(&self) -> Result<(), InvalidSearchBudget> {
+        for cap in SearchCap::ALL {
+            if self.limit(cap) == 0 {
+                return Err(InvalidSearchBudget(cap));
+            }
+        }
+        Ok(())
+    }
+
+    fn record(&self, measures: &mut BTreeMap<String, String>) {
+        for cap in SearchCap::ALL {
+            let value = self.limit(cap);
+            if value != cap.spec().1 {
+                measures.insert(format!("search.budget.{}", cap.name()), value.to_string());
+            }
+        }
+    }
+
+    fn exhausted(&self, cap: SearchCap, progress: usize) -> Exhaustion {
+        Exhaustion {
+            cap,
+            limit: self.limit(cap),
+            progress,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Exhaustion {
+    cap: SearchCap,
+    limit: usize,
+    progress: usize,
+}
+
+impl Exhaustion {
+    fn record(self, measures: &mut BTreeMap<String, String>, prefix: &str) {
+        measures.extend([
+            (format!("{prefix}.exhausted_cap"), self.cap.name().into()),
+            (format!("{prefix}.exhausted_limit"), self.limit.to_string()),
+            (
+                format!("{prefix}.exhausted_progress"),
+                self.progress.to_string(),
+            ),
+        ]);
+    }
+
+    fn detail(self) -> String {
+        format!(
+            "consistency search reached {} (progress {}, limit {})",
+            self.cap.name(),
+            self.progress,
+            self.limit
+        )
+    }
+}
 
 pub fn evaluate_consistency_graph(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
 ) -> Finding {
-    evaluate_with_memo(
+    evaluate_consistency_graph_with_budget(program, compare, &SearchBudget::default())
+}
+
+pub fn evaluate_consistency_graph_with_budget(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+    search: &SearchBudget,
+) -> Finding {
+    evaluate_graph(
         program,
         compare,
+        &[],
+        None,
         &ComparisonMemo::new(&Default::default()),
         &Default::default(),
+        search,
     )
 }
 pub(super) fn evaluate_with_memo(
@@ -58,12 +192,14 @@ pub(super) fn evaluate_with_memo(
     memo: &ComparisonMemo<'_>,
     factors: &super::Factors,
 ) -> Finding {
-    evaluate_with_kernel(
+    evaluate_graph(
         program,
         compare,
-        memo.certificates,
+        &[],
+        None,
+        memo,
         factors,
-        |kernel, planned| evaluate(kernel, planned, &[], None, &memo.integrals),
+        &SearchBudget::default(),
     )
 }
 
@@ -75,12 +211,35 @@ pub(crate) fn evaluate_joint_blocks(
     memo: &ComparisonMemo<'_>,
     factors: &super::Factors,
 ) -> Finding {
+    evaluate_graph(
+        program,
+        compare,
+        blocks,
+        Some(findings),
+        memo,
+        factors,
+        &SearchBudget::default(),
+    )
+}
+
+fn evaluate_graph(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+    blocks: &[&ResolvedCompare],
+    findings: Option<&BTreeMap<String, Finding>>,
+    memo: &ComparisonMemo<'_>,
+    factors: &super::Factors,
+    search: &SearchBudget,
+) -> Finding {
     evaluate_with_kernel(
         program,
         compare,
         memo.certificates,
         factors,
-        |kernel, planned| evaluate(kernel, planned, blocks, Some(findings), &memo.integrals),
+        |kernel, planned| {
+            search.record(&mut kernel.measures);
+            evaluate(kernel, planned, blocks, findings, &memo.integrals, search)
+        },
     )
 }
 
@@ -1512,12 +1671,28 @@ fn projected_step(value: Q, bounds: &Interval) -> Q {
     &bounds.lo + width * Q::new(bucket, grid)
 }
 
+struct Sweeps {
+    limit: usize,
+    exhausted: Cell<bool>,
+}
+
+impl Sweeps {
+    fn exhaustion(&self) -> Option<Exhaustion> {
+        self.exhausted.get().then_some(Exhaustion {
+            cap: SearchCap::Sweeps,
+            limit: self.limit,
+            progress: self.limit,
+        })
+    }
+}
+
 fn minimize(
     factor: &Ldlt,
     base: &[Q],
     columns: &[Vec<Q>],
     outer: &[Interval],
     inner: &[Interval],
+    sweeps: &Sweeps,
 ) -> Minimum {
     let forward = |r: &[Q]| {
         let mut y: Vec<Q> = Vec::with_capacity(r.len());
@@ -1557,7 +1732,7 @@ fn minimize(
         update(&mut residual, c, z);
     }
     let mut changed = true;
-    for sweep in 0..=MAX_SWEEPS {
+    for sweep in 0..=sweeps.limit {
         let hi: Q = residual
             .iter()
             .zip(&factor.d)
@@ -1579,7 +1754,11 @@ fn minimize(
                 total + slope * (end - z)
             })
             .max(q_zero());
-        if sweep == MAX_SWEEPS || !changed || lo == hi {
+        if !changed || lo == hi {
+            return Minimum { point, lo };
+        }
+        if sweep == sweeps.limit {
+            sweeps.exhausted.set(true);
             return Minimum { point, lo };
         }
         changed = false;
@@ -1610,7 +1789,7 @@ struct Fit {
 enum Decision {
     Feasible(Fit, Frontier),
     Infeasible(Q),
-    Inconclusive,
+    Inconclusive(Option<Exhaustion>),
 }
 
 struct Frontier {
@@ -1732,7 +1911,7 @@ impl Metric<'_> {
         Some(self.score(&self.residual(eval)?, &self.columns, offsets))
     }
 
-    fn lower(&self, eval: &mut Residuals<'_>, at: &[Interval]) -> Q {
+    fn lower(&self, eval: &mut Residuals<'_>, at: &[Interval], sweeps: &Sweeps) -> Q {
         if let Some((base, cols)) = &self.affine {
             let centers = residual_centers(base);
             let mut cols = cols.clone();
@@ -1747,7 +1926,15 @@ impl Metric<'_> {
                     bounds.push(Interval::new(v.lo - c, v.hi - c));
                 }
             }
-            return minimize(&self.factor_lower, &centers, &cols, &bounds, &bounds).lo;
+            return minimize(
+                &self.factor_lower,
+                &centers,
+                &cols,
+                &bounds,
+                &bounds,
+                sweeps,
+            )
+            .lo;
         }
         let n = eval.at.len();
         let Some(mut residual) = self.residual(eval) else {
@@ -1761,7 +1948,7 @@ impl Metric<'_> {
         self.factor_lower.quad(&residual).lo().max(q_zero())
     }
 
-    fn candidate(&self, joint: &Joint<'_>, inner: &[Interval]) -> Option<Vec<Q>> {
+    fn candidate(&self, joint: &Joint<'_>, inner: &[Interval], sweeps: &Sweeps) -> Option<Vec<Q>> {
         if let Some((base, cols)) = &self.affine {
             return Some(
                 minimize(
@@ -1770,6 +1957,7 @@ impl Metric<'_> {
                     cols,
                     inner,
                     inner,
+                    sweeps,
                 )
                 .point,
             );
@@ -1789,6 +1977,7 @@ impl Metric<'_> {
                 &self.columns,
                 offsets,
                 offsets,
+                sweeps,
             )
             .point,
         );
@@ -1798,6 +1987,8 @@ impl Metric<'_> {
 
 struct Problem<'a> {
     joint: &'a Joint<'a>,
+    search: &'a SearchBudget,
+    sweeps: Sweeps,
     metrics: Vec<Metric<'a>>,
     offsets: Vec<&'a BoxColumn>,
     normals: Vec<(&'a String, &'a Vec<Q>)>,
@@ -1813,6 +2004,7 @@ impl<'a> Problem<'a> {
         groups: &[usize],
         budgets: &'a Budgets,
         include_systematics: bool,
+        search: &'a SearchBudget,
     ) -> Self {
         let rows: Vec<_> = groups
             .iter()
@@ -1988,6 +2180,11 @@ impl<'a> Problem<'a> {
         }
         Self {
             joint,
+            search,
+            sweeps: Sweeps {
+                limit: search.limit(SearchCap::Sweeps),
+                exhausted: Cell::new(false),
+            },
             metrics,
             offsets,
             normals,
@@ -2043,6 +2240,7 @@ impl<'a> Problem<'a> {
                     &m.columns,
                     bounds,
                     bounds,
+                    &self.sweeps,
                 )
                 .point
             };
@@ -2124,7 +2322,15 @@ impl<'a> Problem<'a> {
                     .zip(&point)
                     .map(|(b, c)| Interval::new(&b.lo - c, &b.hi - c))
                     .collect();
-                let step = minimize(&metric.factor_lower, &base, &columns, &bounds, &bounds).point;
+                let step = minimize(
+                    &metric.factor_lower,
+                    &base,
+                    &columns,
+                    &bounds,
+                    &bounds,
+                    &self.sweeps,
+                )
+                .point;
                 if step.iter().all(Zero::is_zero) {
                     break;
                 }
@@ -2152,7 +2358,7 @@ impl<'a> Problem<'a> {
         let mut seen = BTreeSet::new();
         self.metrics
             .iter()
-            .filter_map(|m| m.candidate(self.joint, &inner))
+            .filter_map(|m| m.candidate(self.joint, &inner, &self.sweeps))
             .filter(|p| seen.insert(p.clone()))
             .find_map(|p| self.scores(p))
     }
@@ -2162,7 +2368,7 @@ impl<'a> Problem<'a> {
         let mut excluded = false;
         let mut eval = Residuals::new(self.joint, &at[..self.joint.parameters.names.len()]);
         for m in &self.metrics {
-            let lower = m.lower(&mut eval, at);
+            let lower = m.lower(&mut eval, at, &self.sweeps);
             excluded |= m.budget.is_some_and(|b| b.rejects(&lower));
             if m.group.is_none() {
                 joint = lower;
@@ -2196,7 +2402,7 @@ impl<'a> Problem<'a> {
     fn feasible(&self, fit: Fit, frontier: Frontier) -> Decision {
         if self.metrics.len() > 1 && self.metrics.iter().any(|m| m.projection.is_some()) {
             // Independent projections relax the common unbounded offset. They certify exclusions only.
-            Decision::Inconclusive
+            Decision::Inconclusive(None)
         } else {
             Decision::Feasible(fit, frontier)
         }
@@ -2204,7 +2410,7 @@ impl<'a> Problem<'a> {
 
     fn objective_upper(&self) -> Option<Q> {
         let metric = &self.metrics[0];
-        let point = metric.candidate(self.joint, &self.inner)?;
+        let point = metric.candidate(self.joint, &self.inner, &self.sweeps)?;
         let params: Vec<_> = point[..self.joint.parameters.names.len()]
             .iter()
             .cloned()
@@ -2218,10 +2424,11 @@ impl<'a> Problem<'a> {
     }
 
     fn solve(&self) -> Decision {
-        self.solve_with_budget(MAX_BB_NODES).0
+        self.solve_nodes(SearchCap::BbNodes, self.search.limit(SearchCap::BbNodes))
+            .0
     }
 
-    fn solve_with_budget(&self, max_nodes: usize) -> (Decision, usize) {
+    fn solve_nodes(&self, cap: SearchCap, max_nodes: usize) -> (Decision, usize) {
         let mut frontier = Frontier::root(&self.outer);
         if let Some(witness) = &self.joint.parameters.witness
             && let Some(fit) = self.declared_witness(witness)
@@ -2239,7 +2446,7 @@ impl<'a> Problem<'a> {
             nodes_used += 1;
             if visited == 0
                 && let Some(fit) = self.candidate(&at).or_else(|| {
-                    (max_nodes == MAX_BB_NODES && visited == 0)
+                    (cap == SearchCap::BbNodes)
                         .then(|| self.linearized_witness())
                         .flatten()
                 })
@@ -2261,10 +2468,10 @@ impl<'a> Problem<'a> {
             }
             // A single affine metric has already been optimized over the entire box.
             if self.metrics.len() == 1 && self.metrics[0].affine.is_some() {
-                return (Decision::Inconclusive, nodes_used);
+                return (Decision::Inconclusive(self.sweeps.exhaustion()), nodes_used);
             }
             let Some(children) = self.split(&at) else {
-                return (Decision::Inconclusive, nodes_used);
+                return (Decision::Inconclusive(self.sweeps.exhaustion()), nodes_used);
             };
             frontier
                 .pending
@@ -2273,7 +2480,11 @@ impl<'a> Problem<'a> {
         let decision = if frontier.pending.is_empty() {
             Decision::Infeasible(self.global_lower(frontier.excluded_min.unwrap()))
         } else {
-            Decision::Inconclusive
+            Decision::Inconclusive(Some(Exhaustion {
+                cap,
+                limit: max_nodes,
+                progress: nodes_used,
+            }))
         };
         (decision, nodes_used)
     }
@@ -2328,7 +2539,7 @@ impl<'a> Problem<'a> {
         let mut upper = fit.scores[0].hi();
         let joint = &self.metrics[0];
         if let Some((base, cols)) = &joint.affine
-            && let Some(p) = joint.candidate(self.joint, &self.inner)
+            && let Some(p) = joint.candidate(self.joint, &self.inner, &self.sweeps)
         {
             upper = upper.min(joint.score(base, cols, &p).hi());
         }
@@ -2425,6 +2636,7 @@ fn conflict_core(
     joint: &Joint<'_>,
     budget: &Budgets,
     lower: Q,
+    search: &SearchBudget,
 ) -> Outcome {
     fn without(core: &[usize], i: usize) -> Vec<usize> {
         core.iter().copied().filter(|&k| k != i).collect()
@@ -2434,33 +2646,49 @@ fn conflict_core(
     enum SubsetDecision {
         Feasible,
         Infeasible(Q),
-        Inconclusive,
-        BudgetExceeded,
+        Inconclusive(Option<Exhaustion>),
+        BudgetExceeded(Exhaustion),
     }
     let mut all: Vec<_> = (0..joint.groups.len()).collect();
     all.sort_by_key(|&i| kernel.cmp.observed[i].dotted());
     let mut decisions = BTreeMap::from([(all.clone(), SubsetDecision::Infeasible(lower.clone()))]);
     let mut solves = 0usize;
-    let mut remaining_bb_nodes = MAX_MARCO_BB_NODES;
+    let mut bb_nodes = 0;
+    let bb_limit = search.limit(SearchCap::MarcoBbNodes);
+    let subset_limit = search.limit(SearchCap::MarcoSubsetNodes);
     let mut decide = |subset: &[usize]| {
         if let Some(hit) = decisions.get(subset) {
             return hit.clone();
         }
-        if solves >= MAX_MARCO_SOLVES || remaining_bb_nodes == 0 {
-            return SubsetDecision::BudgetExceeded;
+        if solves == search.limit(SearchCap::MarcoSolves) {
+            return SubsetDecision::BudgetExceeded(
+                search.exhausted(SearchCap::MarcoSolves, solves),
+            );
+        }
+        if bb_nodes == bb_limit {
+            return SubsetDecision::BudgetExceeded(
+                search.exhausted(SearchCap::MarcoBbNodes, bb_nodes),
+            );
         }
         solves += 1;
-        let per_solve_budget = remaining_bb_nodes.min(MAX_MARCO_SUBSET_NODES);
+        let remaining = bb_limit - bb_nodes;
+        let (cap, limit) = if remaining <= subset_limit {
+            (SearchCap::MarcoBbNodes, remaining)
+        } else {
+            (SearchCap::MarcoSubsetNodes, subset_limit)
+        };
         let (decision, used) =
-            Problem::new(joint, subset, budget, true).solve_with_budget(per_solve_budget);
-        remaining_bb_nodes = remaining_bb_nodes.saturating_sub(used);
+            Problem::new(joint, subset, budget, true, search).solve_nodes(cap, limit);
+        bb_nodes += used;
         let outcome = match decision {
             Decision::Feasible(..) => SubsetDecision::Feasible,
             Decision::Infeasible(lb) => SubsetDecision::Infeasible(lb),
-            Decision::Inconclusive if remaining_bb_nodes == 0 => {
-                return SubsetDecision::BudgetExceeded;
+            Decision::Inconclusive(Some(exhausted)) if exhausted.cap == SearchCap::MarcoBbNodes => {
+                return SubsetDecision::BudgetExceeded(
+                    search.exhausted(SearchCap::MarcoBbNodes, bb_nodes),
+                );
             }
-            Decision::Inconclusive => SubsetDecision::Inconclusive,
+            Decision::Inconclusive(exhausted) => SubsetDecision::Inconclusive(exhausted),
         };
         decisions.insert(subset.to_vec(), outcome.clone());
         outcome
@@ -2480,11 +2708,12 @@ fn conflict_core(
         feasible: &[Vec<usize>],
         visited: &mut BTreeSet<Vec<usize>>,
         steps: &mut usize,
+        limit: usize,
     ) -> SeedSearch {
         if !visited.insert(seed.clone()) {
             return SeedSearch::Exhausted;
         }
-        if *steps >= MAX_MARCO_UNEXPLORED_STEPS {
+        if *steps == limit {
             return SeedSearch::BudgetExceeded;
         }
         *steps += 1;
@@ -2496,7 +2725,14 @@ fn conflict_core(
             .find(|s| s.iter().all(|i| seed.contains(i)))
         {
             for &i in core.iter().rev() {
-                match unexplored(without(&seed, i), conflicts, feasible, visited, steps) {
+                match unexplored(
+                    without(&seed, i),
+                    conflicts,
+                    feasible,
+                    visited,
+                    steps,
+                    limit,
+                ) {
                     SeedSearch::Exhausted => {}
                     found_or_cap => return found_or_cap,
                 }
@@ -2512,11 +2748,9 @@ fn conflict_core(
     let mut complete = true;
     let mut unexplored_steps = 0usize;
     let mut capped = false;
-    loop {
-        if capped {
-            complete = false;
-            break;
-        }
+    let mut exhaustion = None;
+    let seed_limit = search.limit(SearchCap::MarcoSeeds);
+    while !capped {
         let mut visited = BTreeSet::new();
         let mut core = match unexplored(
             all.clone(),
@@ -2524,34 +2758,36 @@ fn conflict_core(
             &blocked_subsets,
             &mut visited,
             &mut unexplored_steps,
+            search.limit(SearchCap::MarcoUnexploredSteps),
         ) {
             SeedSearch::Found(seed) => seed,
             SeedSearch::Exhausted => break,
             SeedSearch::BudgetExceeded => {
                 complete = false;
+                exhaustion =
+                    Some(search.exhausted(SearchCap::MarcoUnexploredSteps, unexplored_steps));
                 break;
             }
         };
         let mut lb = match decide(&core) {
             SubsetDecision::Infeasible(lb) => lb,
-            SubsetDecision::Feasible => {
-                blocked_subsets.push(core);
-                if blocked_subsets.len() > MAX_MARCO_SEEDS {
+            decision @ (SubsetDecision::Feasible | SubsetDecision::Inconclusive(_)) => {
+                if let SubsetDecision::Inconclusive(cause) = decision {
                     complete = false;
+                    exhaustion = exhaustion.or(cause);
+                }
+                let seeds = blocked_subsets.len() - 1; // The initial empty blocker costs no search.
+                if seeds == seed_limit {
+                    complete = false;
+                    exhaustion = Some(search.exhausted(SearchCap::MarcoSeeds, seeds));
                     break;
                 }
-                continue;
-            }
-            SubsetDecision::Inconclusive => {
                 blocked_subsets.push(core);
-                complete = false;
-                if blocked_subsets.len() > MAX_MARCO_SEEDS {
-                    break;
-                }
                 continue;
             }
-            SubsetDecision::BudgetExceeded => {
+            SubsetDecision::BudgetExceeded(cause) => {
                 complete = false;
+                exhaustion = Some(cause);
                 break;
             }
         };
@@ -2564,11 +2800,12 @@ fn conflict_core(
                         core = trial;
                         lb = bound;
                     }
-                    SubsetDecision::BudgetExceeded => {
+                    SubsetDecision::BudgetExceeded(cause) => {
+                        exhaustion = Some(cause);
                         capped = true;
                         break;
                     }
-                    SubsetDecision::Feasible | SubsetDecision::Inconclusive => {}
+                    SubsetDecision::Feasible | SubsetDecision::Inconclusive(_) => {}
                 }
             }
         }
@@ -2581,12 +2818,18 @@ fn conflict_core(
                 }
                 match decide(&trial) {
                     SubsetDecision::Feasible => {}
-                    SubsetDecision::BudgetExceeded => {
+                    SubsetDecision::BudgetExceeded(cause) => {
+                        exhaustion = Some(cause);
                         capped = true;
                         minimal = false;
                         break;
                     }
-                    SubsetDecision::Infeasible(_) | SubsetDecision::Inconclusive => {
+                    SubsetDecision::Inconclusive(cause) => {
+                        exhaustion = exhaustion.or(cause);
+                        minimal = false;
+                        break;
+                    }
+                    SubsetDecision::Infeasible(_) => {
                         minimal = false;
                         break;
                     }
@@ -2599,8 +2842,9 @@ fn conflict_core(
             .collect();
         names.sort();
         if minimal {
-            if cores.len() == MAX_CONFLICT_CORES {
+            if cores.len() == search.limit(SearchCap::ConflictCores) {
                 complete = false;
+                exhaustion = Some(search.exhausted(SearchCap::ConflictCores, cores.len()));
                 break;
             }
             cores.insert(names.join(","), (core.clone(), lb));
@@ -2609,6 +2853,9 @@ fn conflict_core(
             fallback.get_or_insert((core.clone(), lb));
         }
         conflicts.push(core);
+    }
+    if let Some(exhausted) = exhaustion {
+        exhausted.record(&mut kernel.measures, "conflict_core");
     }
     kernel.measures.insert(
         "conflict_cores".into(),
@@ -2786,10 +3033,15 @@ fn systematics_limited(
     }
 }
 
-fn unresolved() -> Outcome {
+fn unresolved(kernel: &mut Kernel<'_>, exhausted: Option<Exhaustion>) -> Outcome {
     Outcome::Unresolved {
         reason: UnresolvedReason::OptimizerInconclusive,
-        detail: "certified bounds and feasible witnesses did not decide the fixed chi2 budget within the search limits".into(),
+        detail: if let Some(exhausted) = exhausted {
+            exhausted.record(&mut kernel.measures, "search");
+            exhausted.detail()
+        } else {
+            "certified bounds and feasible witnesses did not decide the fixed chi2 budget".into()
+        },
     }
 }
 
@@ -2803,7 +3055,8 @@ fn exact_pair_conflict(
     params: &Parameters,
     budgets: &Budgets,
     integrals: &IntegralMemo,
-) -> Option<Outcome> {
+    search: &SearchBudget,
+) -> Result<Option<Outcome>, Exhaustion> {
     let mut eligible: Vec<_> = runs
         .iter()
         .enumerate()
@@ -2821,11 +3074,16 @@ fn exact_pair_conflict(
         .iter()
         .enumerate()
         .flat_map(|(i, &a)| eligible[i + 1..].iter().map(move |&b| [a, b]));
-    for ids in pairs.by_ref().take(12) {
+    let limit = search.limit(SearchCap::ExactPairs);
+    let mut exhaustion = None;
+    for ids in pairs.by_ref().take(limit) {
         let mut reduced = kernel.cmp.clone();
         reduced.observed = ids.map(|i| kernel.cmp.observed[i].clone()).to_vec();
-        let subplan =
-            super::compare_plan(kernel.p, Some(&kernel.prog.axes_roles), &reduced)?.ok()?;
+        let Some(Ok(subplan)) =
+            super::compare_plan(kernel.p, Some(&kernel.prog.axes_roles), &reduced)
+        else {
+            continue;
+        };
         let read = subplan.parameters_read();
         let individual_reads = ids.map(|i| {
             let mut single = reduced.clone();
@@ -2880,17 +3138,19 @@ fn exact_pair_conflict(
                     .extend_from_slice(&cuts.0);
             }
         }
-        let problem = Problem::new(&joint, &[0, 1], &budget, true);
-        if problem.metrics.iter().skip(1).any(|m| m.affine.is_some())
-            && let Decision::Infeasible(lower) = problem.solve()
-        {
+        let problem = Problem::new(&joint, &[0, 1], &budget, true, search);
+        if !problem.metrics.iter().skip(1).any(|m| m.affine.is_some()) {
+            continue;
+        }
+        let decision = problem.solve();
+        if let Decision::Infeasible(lower) = decision {
             let mut projected = Kernel {
                 cmp: &reduced,
                 measures: BTreeMap::new(),
                 bridge_id: kernel.bridge_id.clone(),
                 ..*kernel
             };
-            let outcome = conflict_core(&mut projected, &joint, &budget, lower);
+            let outcome = conflict_core(&mut projected, &joint, &budget, lower, search);
             kernel.measures.extend(
                 projected
                     .measures
@@ -2900,10 +3160,16 @@ fn exact_pair_conflict(
             kernel
                 .measures
                 .insert("conflict_cores.complete".into(), "false".into());
-            return Some(outcome);
+            return Ok(Some(outcome));
+        }
+        if let Decision::Inconclusive(cause) = decision {
+            exhaustion = exhaustion.or(cause);
         }
     }
-    None
+    if pairs.next().is_some() {
+        return Err(search.exhausted(SearchCap::ExactPairs, limit));
+    }
+    exhaustion.map_or(Ok(None), Err)
 }
 
 struct RowPredictionCache {
@@ -2974,6 +3240,7 @@ impl RowPredictionCache {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validated_consistency<'a>(
     kernel: &mut Kernel<'a>,
     runs: &[ObsRun],
@@ -2982,14 +3249,30 @@ fn validated_consistency<'a>(
     budgets: &Budgets,
     joint: Option<CovSandwich>,
     integrals: &IntegralMemo,
+    search: &SearchBudget,
 ) -> Run<Outcome> {
     let independent_noise = joint.is_none();
-    let blocks = super::validated::Blocks::prepare(
+    let dimension_cap = SearchCap::BoxDimensions;
+    let blocks = super::validated::Blocks::prepare_with_box_limit(
         kernel.memo,
         runs,
         joint,
         budgets.0.keys().flatten().cloned(),
-    )?;
+        search.limit(dimension_cap),
+    )
+    .map_err(|halt| match halt {
+        Halt::Unresolved(detail) if detail.contains(dimension_cap.name()) => {
+            let dimensions = runs
+                .iter()
+                .flat_map(|r| r.boxes.iter().map(|b| &b.key))
+                .collect::<BTreeSet<_>>()
+                .len();
+            let exhausted = search.exhausted(dimension_cap, dimensions);
+            exhausted.record(&mut kernel.measures, "search");
+            Halt::Unresolved(exhausted.detail())
+        }
+        other => other,
+    })?;
     let mut predictions: Vec<_> = runs
         .iter()
         .enumerate()
@@ -3004,7 +3287,16 @@ fn validated_consistency<'a>(
     let mut cx = kernel.comparison_context();
     cx.use_graph_quadrature(integrals);
     let mut local_proposal = None;
+    let mut screening_exhaustion = None;
+    let mut exhaustion = None;
+    let mut indivisible = false;
+    let box_limit = search.limit(SearchCap::ValidatedBoxes);
+    let all: Vec<_> = (0..runs.len()).collect();
     while let Some(domain) = boxes.pop_front() {
+        if checked == box_limit {
+            exhaustion = Some(search.exhausted(SearchCap::ValidatedBoxes, checked));
+            break;
+        }
         checked += 1;
         let point = if checked == 1 {
             params.witness.clone()
@@ -3018,6 +3310,7 @@ fn validated_consistency<'a>(
                 .collect()
         });
         let mut excluded = false;
+        let mut split_axes = vec![false; params.names.len()];
         for (witness, values) in [(true, &point), (false, &domain)] {
             if witness
                 && values
@@ -3043,18 +3336,34 @@ fn validated_consistency<'a>(
             let grams = blocks.grams(residuals)?;
             let mut accepted = true;
             let mut group_scores = Vec::new();
-            let all: Vec<_> = (0..runs.len()).collect();
-            for (group, budget) in &budgets.0 {
+            // A rejected named cut can discard a witness before computing the joint score.
+            for (group, budget) in budgets
+                .0
+                .iter()
+                .filter(|(group, _)| group.is_some())
+                .chain(budgets.0.get_key_value(&None))
+            {
                 let ids = group.as_ref().unwrap_or(&all);
                 // Scoped budgets must admit one common Gaussian pull. Zero is a shared feasible proposal.
                 let iv = blocks.range(&grams, ids.iter().copied(), !witness || !scoped)?;
                 accepted &= budget.accepts(&iv.hi);
-                if witness && group.is_some() {
-                    group_scores.push((ids, iv.hi.clone()));
-                }
-                if !witness && budget.rejects(&iv.lo) {
+                if witness {
+                    if !accepted {
+                        break;
+                    }
+                    if group.is_some() {
+                        group_scores.push((ids, iv.hi.clone()));
+                    }
+                } else if budget.rejects(&iv.lo) {
                     excluded = true;
+                } else if group.is_some() && !budget.accepts(&iv.hi) {
+                    for &axis in ids.iter().flat_map(|&i| &predictions[i].axes) {
+                        split_axes[axis] = true;
+                    }
                 }
+            }
+            if witness && !accepted {
+                continue;
             }
             let joint = blocks.range(&grams, 0..runs.len(), true)?;
             if witness && accepted {
@@ -3115,11 +3424,12 @@ fn validated_consistency<'a>(
             {
                 return Ok(conflict);
             }
-            if independent_noise
-                && let Some(conflict) =
-                    exact_pair_conflict(kernel, runs, plan, params, budgets, integrals)
-            {
-                return Ok(conflict);
+            if independent_noise {
+                match exact_pair_conflict(kernel, runs, plan, params, budgets, integrals, search) {
+                    Ok(Some(conflict)) => return Ok(conflict),
+                    Ok(None) => {}
+                    Err(cause) => screening_exhaustion = Some(cause),
+                }
             }
         }
         if checked == 1 && independent_noise && !domain.iter().all(Interval::is_point) {
@@ -3129,24 +3439,14 @@ fn validated_consistency<'a>(
                 continue;
             }
         }
-        let split = domain
+        let Some((at, v)) = domain
             .iter()
             .enumerate()
             .filter(|(_, v)| !v.is_point())
-            .max_by_key(|(i, v)| v.width() / params.outer[*i].width());
-        let Some((at, v)) = split.filter(|_| checked < MAX_VALIDATED_BOXES) else {
-            if let Some(root) = &root_score {
-                kernel.put_bound("chi2.lo", &root.lo, false);
-                kernel.put_bound("chi2.hi", &root.hi, true);
-            }
-            let detail = if split.is_some() {
-                format!(
-                    "validated enclosures straddle a block budget after {checked} boxes (search limit {MAX_VALIDATED_BOXES})"
-                )
-            } else {
-                "validated enclosures straddle a block budget at an indivisible point".into()
-            };
-            return Err(Halt::Unresolved(detail));
+            .max_by_key(|(i, v)| (v.width() / params.outer[*i].width(), split_axes[*i]))
+        else {
+            indivisible = true;
+            continue;
         };
         let mid = midpoint(v);
         let mut lhs = domain.clone();
@@ -3155,6 +3455,22 @@ fn validated_consistency<'a>(
         rhs[at].lo = mid;
         boxes.push_back(lhs);
         boxes.push_back(rhs);
+    }
+    if indivisible || exhaustion.is_some() {
+        if let Some(root) = &root_score {
+            kernel.put_bound("chi2.lo", &root.lo, false);
+            kernel.put_bound("chi2.hi", &root.hi, true);
+        }
+        if let Some(screening) = screening_exhaustion {
+            screening.record(&mut kernel.measures, "search.screening");
+        }
+        let detail = if let Some(exhausted) = exhaustion {
+            exhausted.record(&mut kernel.measures, "search");
+            exhausted.detail()
+        } else {
+            "validated enclosures straddle a block budget at an indivisible point".into()
+        };
+        return Err(Halt::Unresolved(detail));
     }
     if let (Some(lo), Some(hi)) = (lower, upper) {
         kernel.put_bound("chi2.lo", &lo, false);
@@ -3174,6 +3490,7 @@ fn evaluate<'k>(
     blocks: &[&ResolvedCompare],
     findings: Option<&BTreeMap<String, Finding>>,
     integrals: &IntegralMemo,
+    search: &SearchBudget,
 ) -> Run<Outcome> {
     let observed = kernel
         .cmp
@@ -3289,7 +3606,16 @@ fn evaluate<'k>(
                 kernel.gate_validity(&ctx, run, Some(&preds))?;
             }
         }
-        return validated_consistency(kernel, &runs, plan, &parameters, &budget, joint, integrals);
+        return validated_consistency(
+            kernel,
+            &runs,
+            plan,
+            &parameters,
+            &budget,
+            joint,
+            integrals,
+            search,
+        );
     }
     if super::rule_validity::needed(plan) {
         let globals = parameters
@@ -3355,18 +3681,18 @@ fn evaluate<'k>(
         joint.parameters.witness =
             proposal::point(kernel, &runs, plan, &joint.parameters, &budget, integrals);
     }
-    let outcome = solve_joint(kernel, &joint, &budget, &runs, &model)?;
+    let outcome = solve_joint(kernel, &joint, &budget, &runs, &model, search)?;
     if matches!(outcome, Outcome::Conflict { .. }) {
         let groups: Vec<_> = (0..joint.groups.len()).collect();
         if let Some(upper) =
-            Problem::new(&joint, &groups, &Budgets::default(), true).objective_upper()
+            Problem::new(&joint, &groups, &Budgets::default(), true, search).objective_upper()
         {
             kernel
                 .measures
                 .insert("chi2_min.hi".into(), q_canonical(&upper));
         }
     }
-    if let Some(tension) = partition_tension(kernel, &joint, blocks, findings) {
+    if let Some(tension) = partition_tension(kernel, &joint, blocks, findings, search) {
         kernel
             .measures
             .insert("q_dmap.lo".into(), q_canonical(&tension.lo));
@@ -3387,6 +3713,7 @@ fn partition_tension(
     joint: &Joint<'_>,
     blocks: &[&ResolvedCompare],
     findings: Option<&BTreeMap<String, Finding>>,
+    search: &SearchBudget,
 ) -> Option<Interval> {
     let total = minimum(&kernel.measures)?;
     let partitions: Vec<Vec<usize>> = if blocks.is_empty() {
@@ -3449,7 +3776,7 @@ fn partition_tension(
         let bounds = if let Some(findings) = findings {
             minimum(&findings[&blocks[i].name].measures)?
         } else {
-            let block = Problem::new(joint, groups, &unconstrained, true);
+            let block = Problem::new(joint, groups, &unconstrained, true, search);
             Interval::new(block.lower(&block.outer).0, block.objective_upper()?)
         };
         sum = sum.add(&bounds);
@@ -3463,6 +3790,7 @@ fn solve_joint(
     budget: &Budgets,
     runs: &[ObsRun],
     model: &Model<'_>,
+    search: &SearchBudget,
 ) -> Run<Outcome> {
     if let Some(unbounded) = joint.boxes.iter().find(|col| col.bound.is_none()) {
         let rows: Vec<_> = (0..joint.rows.len()).collect();
@@ -3475,8 +3803,14 @@ fn solve_joint(
                 )
             })?;
         let groups: Vec<_> = (0..joint.groups.len()).collect();
-        if let Decision::Infeasible(lower) = Problem::new(joint, &groups, budget, true).solve() {
-            return Ok(conflict_core(kernel, joint, budget, lower));
+        match Problem::new(joint, &groups, budget, true, search).solve() {
+            Decision::Infeasible(lower) => {
+                return Ok(conflict_core(kernel, joint, budget, lower, search));
+            }
+            Decision::Inconclusive(Some(exhausted)) => {
+                exhausted.record(&mut kernel.measures, "search");
+            }
+            _ => {}
         }
         return Ok(Outcome::NonIdentifiable {
             method: EvidenceMethod::StatisticalComparison,
@@ -3487,8 +3821,9 @@ fn solve_joint(
         });
     }
     let groups: Vec<_> = (0..joint.groups.len()).collect();
-    let nominal = Problem::new(joint, &groups, budget, false);
-    let full = (!joint.boxes.is_empty()).then(|| Problem::new(joint, &groups, budget, true));
+    let nominal = Problem::new(joint, &groups, budget, false, search);
+    let full =
+        (!joint.boxes.is_empty()).then(|| Problem::new(joint, &groups, budget, true, search));
     let compared =
         |kernel: &mut Kernel<'_>, problem: &Problem<'_>, fit: Fit, frontier: Frontier| {
             add_witness(kernel, problem, &fit);
@@ -3543,24 +3878,32 @@ fn solve_joint(
         }
     }
 
-    let no_sys_lower = match nominal.solve() {
+    let (no_sys_lower, nominal_exhaustion) = match nominal.solve() {
         Decision::Feasible(fit, frontier) => return Ok(compared(kernel, &nominal, fit, frontier)),
-        Decision::Infeasible(lo) => Some(lo),
-        Decision::Inconclusive => None,
+        Decision::Infeasible(lo) => (Some(lo), None),
+        Decision::Inconclusive(cause) => (None, cause),
     };
     let Some(full) = &full else {
         return Ok(match no_sys_lower {
-            Some(lo) => conflict_core(kernel, joint, budget, lo),
-            None => unresolved(),
+            Some(lo) => conflict_core(kernel, joint, budget, lo, search),
+            None => unresolved(kernel, nominal_exhaustion),
         });
     };
     Ok(match full.solve() {
-        Decision::Feasible(fit, frontier) => match no_sys_lower {
-            Some(lo) => systematics_limited(kernel, full, &fit, &lo),
-            None => compared(kernel, full, fit, frontier),
+        Decision::Feasible(fit, frontier) => match (no_sys_lower, nominal_exhaustion) {
+            (Some(lo), _) => systematics_limited(kernel, full, &fit, &lo),
+            (None, Some(exhausted)) => {
+                exhausted.record(&mut kernel.measures, "search.no_sys");
+                exhausted.record(&mut kernel.measures, "search");
+                return Err(Halt::Unresolved(format!(
+                    "the nominal no-systematics check hit a search cap, so SystematicsLimited versus NotContradicted cannot be certified: {}",
+                    exhausted.detail()
+                )));
+            }
+            (None, None) => compared(kernel, full, fit, frontier),
         },
-        Decision::Infeasible(lo) => conflict_core(kernel, joint, budget, lo),
-        Decision::Inconclusive => unresolved(),
+        Decision::Infeasible(lo) => conflict_core(kernel, joint, budget, lo, search),
+        Decision::Inconclusive(cause) => unresolved(kernel, cause.or(nominal_exhaustion)),
     })
 }
 
@@ -3692,6 +4035,347 @@ compare agreement : obs_h, obs_rd, obs_product, obs_anchor ~ network
             &[SourceFile::new("network.plumb", src)],
             &MemoryStore::default(),
         ))
+    }
+
+    fn run_with_budget(src: &str, search: &SearchBudget) -> Finding {
+        run_with_budget_and_store(src, search, &MemoryStore::default())
+    }
+
+    fn run_with_budget_and_store(src: &str, search: &SearchBudget, store: &MemoryStore) -> Finding {
+        let prepared = crate::check::prepare(
+            &[SourceFile::new("network.plumb", src)],
+            &BTreeMap::new(),
+            store,
+            None,
+        )
+        .unwrap();
+        evaluate_consistency_graph_with_budget(
+            &prepared.program,
+            &prepared.program.resolved.compares["agreement"],
+            search,
+        )
+    }
+
+    const DENSE_ARTIFACTS: &str = r#"
+role demo : Dimensionless
+artifact axis : Axes from "axes.json" rows 2
+artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis, axis
+"#;
+
+    fn dense_store(cross_covariance: &str) -> MemoryStore {
+        let axes = br#"{"schema_version":"plumb.axis_manifest/v1","id":"axes","items":[{"id":"a","role":"demo","unit":"1","coordinate":""},{"id":"b","role":"demo","unit":"1","coordinate":""}]}"#;
+        let cov = format!("2\n1\n{cross_covariance}\n{cross_covariance}\n1\n").into_bytes();
+        let mut store = MemoryStore::default();
+        for (path, bytes) in [("axes.json", axes.to_vec()), ("cov.csv", cov)] {
+            store.insert_path(path, format!("{:x}", Sha256::digest(&bytes)), bytes);
+        }
+        store
+    }
+
+    fn assert_exhaustion(
+        finding: &Finding,
+        prefix: &str,
+        cap: SearchCap,
+        limit: usize,
+        progress: usize,
+    ) {
+        assert_eq!(
+            finding
+                .measures
+                .get(&format!("{prefix}.exhausted_cap"))
+                .map(String::as_str),
+            Some(cap.name()),
+            "{finding:?}"
+        );
+        assert_eq!(
+            finding.measures[&format!("{prefix}.exhausted_limit")],
+            limit.to_string()
+        );
+        assert_eq!(
+            finding.measures[&format!("{prefix}.exhausted_progress")],
+            progress.to_string()
+        );
+        if prefix == "search" {
+            assert!(
+                matches!(
+                    &finding.disposition,
+                    Disposition::Evaluated { outcome: Outcome::Unresolved { detail, .. } }
+                        if detail.contains(cap.name())
+                            && detail.contains(&format!("progress {progress}, limit {limit}"))
+                ),
+                "{finding:?}"
+            );
+        }
+    }
+
+    fn dense_source() -> String {
+        let mut src = String::from(
+            "role square: Dimensionless\nrole fixed: Dimensionless\n\
+             theory m { x in [0,4]\n predict square = x^2\n predict fixed = 0 }\n\
+             measurement target: square = 1 +- 1\ncorrelated pair: target, pad0 cov 0.5\n",
+        );
+        let mut observations = vec!["target".to_owned()];
+        for i in 0..64 {
+            src.push_str(&format!("measurement pad{i}: fixed = 0 +- 1\n"));
+            observations.push(format!("pad{i}"));
+        }
+        src.push_str(&format!(
+            "compare agreement: {} ~ m\n accept chi2 <= 0.25\n by consistency_graph\n",
+            observations.join(", ")
+        ));
+        src
+    }
+
+    #[test]
+    fn validated_box_and_exact_branch_caps_resolve_with_audited_overrides() {
+        let exact = SINGLE
+            .replace("predict demo = theta", "predict demo = theta^2")
+            .replace("at theta = 0", "at theta in [0,4]")
+            .replace("value 3", "value 1")
+            .replace("chi2 <= 1", "chi2 <= 0.25");
+        for (cap, src) in [
+            (SearchCap::ValidatedBoxes, dense_source()),
+            (SearchCap::BbNodes, exact),
+        ] {
+            let search = SearchBudget::default().with_limit(cap, 1).unwrap();
+            let tight = run_with_budget(&src, &search);
+            assert_exhaustion(&tight, "search", cap, 1, 1);
+            assert_eq!(
+                tight.measures[&format!("search.budget.{}", cap.name())],
+                "1"
+            );
+            let search = search.with_limit(cap, 2).unwrap();
+            let pass = run_with_budget(&src, &search);
+            assert_eq!(pass.disposition.class_key(), "compared", "{pass:?}");
+            assert_eq!(pass.measures[&format!("search.budget.{}", cap.name())], "2");
+            assert!(!pass.measures.contains_key("search.exhausted_cap"));
+            assert!(
+                !run(&src)
+                    .measures
+                    .contains_key(&format!("search.budget.{}", cap.name()))
+            );
+        }
+    }
+
+    #[test]
+    fn affine_sweep_cap_is_distinct_from_branch_exhaustion() {
+        let source = AFFINE.replace("value 6", "value 1");
+        let tight = SearchBudget::default()
+            .with_limit(SearchCap::Sweeps, 1)
+            .unwrap();
+        let finding = run_with_budget(&source, &tight);
+        assert_exhaustion(&finding, "search", SearchCap::Sweeps, 1, 1);
+        assert_eq!(run(&source).disposition.class_key(), "compared");
+    }
+
+    #[test]
+    fn unbounded_offset_records_exhaustion_before_reporting_non_identifiability() {
+        let source = SINGLE
+            .replace(
+                "theory model",
+                "role anchor : Dimensionless\nmeasurement free_obs : anchor {\n value 0\n bounded free : abs(delta) <= inf along ones\n noise gaussian(sigma = 1)\n}\ntheory model",
+            )
+            .replace(
+                "predict demo = theta",
+                "predict demo = theta^2 + (1 - theta)^2\n  predict anchor = 0",
+            )
+            .replace("obs ~ model.demo", "obs, free_obs ~ model")
+            .replace("at theta = 0", "at theta in [0,1]")
+            .replace("value 3", "value 0")
+            .replace("chi2 <= 1", "chi2 <= 1/32");
+        let cap = SearchCap::BbNodes;
+        let search = SearchBudget::default().with_limit(cap, 1).unwrap();
+        let limited = run_with_budget(&source, &search);
+        assert_eq!(limited.disposition.class_key(), "non_identifiable");
+        assert_eq!(limited.measures["search.exhausted_cap"], cap.name());
+        assert_eq!(limited.measures["search.exhausted_limit"], "1");
+        assert_eq!(limited.measures["search.exhausted_progress"], "1");
+        assert_core(&run(&source), "obs", 1);
+    }
+
+    #[test]
+    fn a_capped_nominal_search_cannot_classify_a_feasible_systematic_shift() {
+        let source = SINGLE
+            .replace(
+                "predict demo = theta",
+                "predict demo = theta^2 + (1 - theta)^2",
+            )
+            .replace("at theta = 0", "at theta in [0,1]")
+            .replace("value 3", "value 0")
+            .replace("chi2 <= 1", "chi2 <= 1/32")
+            .replace(
+                "  noise",
+                "  bounded offset : abs(delta) <= 1 along ones\n  noise",
+            );
+        let cap = SearchCap::BbNodes;
+        let search = SearchBudget::default().with_limit(cap, 1).unwrap();
+        let limited = run_with_budget(&source, &search);
+        assert_exhaustion(&limited, "search", cap, 1, 1);
+        assert_exhaustion(&limited, "search.no_sys", cap, 1, 1);
+        assert!(matches!(
+            limited.disposition,
+            Disposition::Evaluated { outcome: Outcome::Unresolved { detail, .. } }
+                if detail.contains("nominal no-systematics check")
+        ));
+        assert_eq!(run(&source).disposition.class_key(), "systematics_limited");
+    }
+
+    #[test]
+    fn dense_split_breaks_equal_width_ties_using_an_undecided_named_budget() {
+        let src = dense_source()
+            .replace("x in [0,4]", "x in [0,4]\n z in [-0.1,0.1]")
+            .replace("predict fixed = 0", "predict fixed = z")
+            .replace(
+                "accept chi2 <= 0.25",
+                "at x in [0,4], z in [-0.1,0.1]\n accept target.chi2 <= 0.25",
+            );
+        let search = SearchBudget::default()
+            .with_limit(SearchCap::ValidatedBoxes, 2)
+            .unwrap();
+        let pass = run_with_budget(&src, &search);
+        assert_eq!(pass.disposition.class_key(), "compared", "{pass:?}");
+        assert_eq!(pass.measures["witness.x"], "1");
+        assert_eq!(pass.measures["witness.z"], "0");
+    }
+
+    #[test]
+    fn screening_exhaustion_keeps_the_indivisible_straddle_diagnostic() {
+        let source = format!(
+            "{DENSE_ARTIFACTS}
+            theory m {{ predict demo = 0 }}
+            measurement dense : Vector[axis, Dimensionless] {{
+                value 1
+                noise gaussian(cov = cov)
+            }}
+            measurement a : demo = 0 +- 1
+            measurement b : demo = 0 +- 1
+            measurement c : demo = 0 +- 1
+            compare agreement : dense, a, b, c ~ m
+                accept dense.chi2 <= 5/3
+                accept a.chi2 <= 1
+                accept b.chi2 <= 1
+                accept c.chi2 <= 1
+                by consistency_graph"
+        );
+        let cap = SearchCap::ExactPairs;
+        let search = SearchBudget::default().with_limit(cap, 1).unwrap();
+        let finding = run_with_budget_and_store(&source, &search, &dense_store("0.2"));
+        assert_exhaustion(&finding, "search.screening", cap, 1, 1);
+        assert!(!finding.measures.contains_key("search.exhausted_cap"));
+        assert!(matches!(
+            finding.disposition,
+            Disposition::Evaluated { outcome: Outcome::Unresolved { detail, .. } }
+                if detail == "validated enclosures straddle a block budget at an indivisible point"
+        ));
+    }
+
+    #[test]
+    fn validated_box_dimension_cap_counts_distinct_bounded_offsets() {
+        let src = dense_source()
+            .replace(
+                "measurement target: square = 1 +- 1",
+                "measurement target: square = 1 +- 1 {\n bounded a: abs(delta) <= 0.01 along 1\n bounded b: abs(delta) <= 0.01 along 1\n}",
+            )
+            .replace("accept chi2 <= 0.25", "witness x = 1\n accept chi2 <= 0.25");
+        let cap = SearchCap::BoxDimensions;
+        let search = SearchBudget::default().with_limit(cap, 1).unwrap();
+        assert_exhaustion(&run_with_budget(&src, &search), "search", cap, 1, 2);
+        let non_pd = run_with_budget(&src.replace("cov 0.5", "cov 2"), &search);
+        assert!(
+            matches!(
+                non_pd.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::NonPositiveDefiniteCovariance,
+                    ..
+                }
+            ),
+            "{non_pd:?}"
+        );
+        assert!(!non_pd.measures.contains_key("search.exhausted_cap"));
+        let pass = run_with_budget(&src, &search.with_limit(cap, 2).unwrap());
+        assert_eq!(pass.disposition.class_key(), "compared", "{pass:?}");
+        assert_eq!(pass.measures["search.budget.max_box_dimensions"], "2");
+    }
+
+    #[test]
+    fn marco_limits_report_why_a_conflict_core_is_incomplete() {
+        for cap in [
+            SearchCap::MarcoSolves,
+            SearchCap::MarcoBbNodes,
+            SearchCap::MarcoUnexploredSteps,
+            SearchCap::MarcoSeeds,
+        ] {
+            let search = SearchBudget::default().with_limit(cap, 1).unwrap();
+            let finding = run_with_budget(AFFINE, &search);
+            assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
+            assert_eq!(finding.measures["conflict_cores.complete"], "false");
+            assert_exhaustion(&finding, "conflict_core", cap, 1, 1);
+        }
+    }
+
+    #[test]
+    fn marco_subset_exhaustion_keeps_a_proved_conflict_core() {
+        let source = SINGLE
+            .replace(
+                "theory model",
+                "role constant: Dimensionless\nmeasurement zz_bad: constant = 0 +- 1\ntheory model",
+            )
+            .replace(
+                "predict demo = theta",
+                "predict demo = theta^2\n  predict constant = 10",
+            )
+            .replace("obs ~ model.demo", "obs, zz_bad ~ model")
+            .replace("at theta = 0", "at theta in [0,4]")
+            .replace("value 3", "value 1")
+            .replace("chi2 <= 1", "chi2 <= 0.25");
+        let cap = SearchCap::MarcoSubsetNodes;
+        let search = SearchBudget::default().with_limit(cap, 1).unwrap();
+        let conflict = run_with_budget(&source, &search);
+        assert_core(&conflict, "zz_bad", 1);
+        assert_eq!(conflict.measures["conflict_cores.complete"], "false");
+        assert_exhaustion(&conflict, "conflict_core", cap, 1, 1);
+    }
+
+    #[test]
+    fn invalid_caps_and_input_refusals_are_distinct_from_search_exhaustion() {
+        for cap in SearchCap::ALL {
+            let search = SearchBudget::default();
+            assert_eq!(
+                search.clone().with_limit(cap, 0),
+                Err(InvalidSearchBudget(cap))
+            );
+            let mut invalid = search;
+            invalid.limits[cap as usize] = 0;
+            assert_eq!(invalid.validate(), Err(InvalidSearchBudget(cap)));
+        }
+        let search = SearchBudget::default()
+            .with_limit(SearchCap::ValidatedBoxes, 1)
+            .unwrap()
+            .with_limit(SearchCap::BbNodes, 1)
+            .unwrap();
+        let non_pd = run_with_budget(&dense_source().replace("cov 0.5", "cov 2"), &search);
+        let bad_domain = SINGLE
+            .replace(
+                "  noise",
+                "  bounded free : abs(delta) <= inf along ones\n  noise",
+            )
+            .replace("predict demo = theta", "predict demo = 1 / theta");
+        let undefined = run_with_budget(&bad_domain, &search);
+        for (finding, expected) in [
+            (non_pd, RefusalReason::NonPositiveDefiniteCovariance),
+            (undefined, RefusalReason::DomainViolation),
+        ] {
+            assert!(
+                matches!(
+                    finding.disposition,
+                    Disposition::Blocked { reason, .. } if reason == expected
+                ),
+                "{finding:?}"
+            );
+            assert_eq!(finding.measures["search.budget.max_validated_boxes"], "1");
+            assert_eq!(finding.measures["search.budget.max_bb_nodes"], "1");
+            assert!(!finding.measures.contains_key("search.exhausted_cap"));
+        }
     }
 
     fn number(finding: &Finding, key: &str) -> Q {
@@ -3964,7 +4648,9 @@ compare agreement : obs ~ model
 
     #[test]
     fn core_cap_reports_incomplete_only_when_another_core_exists() {
-        for count in [MAX_CONFLICT_CORES, MAX_CONFLICT_CORES + 1] {
+        let cap = SearchCap::ConflictCores;
+        let limit = SearchBudget::default().limit(cap);
+        for count in [limit, limit + 1] {
             let names: Vec<_> = (0..count).map(|i| format!("a{i:02}")).collect();
             let rows = names
                 .iter()
@@ -3977,12 +4663,17 @@ compare agreement : obs ~ model
             ));
             assert_eq!(
                 finding.measures["conflict_cores"],
-                names[..MAX_CONFLICT_CORES].join("; ")
+                names[..limit].join("; ")
             );
             assert_eq!(
                 finding.measures["conflict_cores.complete"],
-                (count == MAX_CONFLICT_CORES).to_string()
+                (count == limit).to_string()
             );
+            if count > limit {
+                assert_exhaustion(&finding, "conflict_core", cap, limit, limit);
+            } else {
+                assert!(!finding.measures.contains_key("conflict_core.exhausted_cap"));
+            }
         }
     }
 
