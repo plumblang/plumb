@@ -1,0 +1,22 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "eboss_dr16_overlap_desi_dr2_lya_values",
+  "axis_manifest_sha256": "99c3fe9fd994a047fde7998d8895ab41e162aeb03e708b7452d69c220bf8292c",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "lya_z2.330_dh",
+      "values": {
+        "value": "8.631545674846294"
+      }
+    },
+    {
+      "label": "lya_z2.330_dm",
+      "values": {
+        "value": "38.988973961958784"
+      }
+    }
+  ]
+}

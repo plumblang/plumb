@@ -503,6 +503,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/lss/eboss_dr16_elg.plumb"),
     ),
     (
+        "std.cosmology.lss.eboss_dr16_lya",
+        "std/cosmology/lss/eboss_dr16_lya.plumb",
+        include_str!("../std/cosmology/lss/eboss_dr16_lya.plumb"),
+    ),
+    (
         "std.cosmology.lss.eboss_dr16_qso",
         "std/cosmology/lss/eboss_dr16_qso.plumb",
         include_str!("../std/cosmology/lss/eboss_dr16_qso.plumb"),
@@ -1199,6 +1204,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/eboss_dr16_qso_bao_rsd.table.json",
         include_str!("../std/data/eboss_dr16_qso_bao_rsd.table.json"),
+    ),
+    (
+        "data/eboss_dr16_overlap_desi_dr2_lya.axes.json",
+        include_str!("../std/data/eboss_dr16_overlap_desi_dr2_lya.axes.json"),
+    ),
+    (
+        "data/eboss_dr16_overlap_desi_dr2_lya.cov.json",
+        include_str!("../std/data/eboss_dr16_overlap_desi_dr2_lya.cov.json"),
+    ),
+    (
+        "data/eboss_dr16_overlap_desi_dr2_lya.table.json",
+        include_str!("../std/data/eboss_dr16_overlap_desi_dr2_lya.table.json"),
     ),
     (
         "data/eboss_lrg_dr16.axes.json",

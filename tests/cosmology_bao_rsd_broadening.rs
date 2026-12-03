@@ -61,3 +61,24 @@ fn eboss_elg_uses_the_tabulated_profile() {
 fn eboss_qso_uses_the_joint_distance_and_growth_covariance() {
     check_example("rsd_eboss_dr16_qso.plumb", 3);
 }
+
+#[test]
+fn forest_likelihoods_refuse_overlapping_measurements() {
+    let report = check_example("bao_lya_forests.plumb", 8);
+    for comparison in [
+        "forest_cross_survey_overlap",
+        "forest_inside_desi_combination",
+    ] {
+        assert_shared_origin(&report, comparison, "benchmark.sdss_desi_lya_forest_volume");
+    }
+    assert_shared_origin(
+        &report,
+        "components_inside_desi_combination",
+        "benchmark.desi_dr2_lrg3_elg1",
+    );
+    // Both residuals are nonzero. This value uses the published off-diagonal entry.
+    assert_eq!(
+        report.findings["desi_lya_shifted"].measures["chi2"],
+        "1064109252090586180301104333121793716190727459991/7349398428291320399612201455427615232500000000"
+    );
+}

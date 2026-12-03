@@ -1,0 +1,60 @@
+-- The eBOSS DR16 combined forest profile and the DESI DR2 forest covariance share sky and volume.
+import std.cosmology.lss.eboss_dr16_lya
+import std.cosmology.lss.desi_dr2_bao (desi_dr2_bao, flat_flrw_free_ruler)
+
+theory forest_distances {
+  dh_rd
+  dm_rd
+  assume regime.template_near_fiducial, ontology.cold_dark_matter
+  predict bao.eboss_lya_radial_dilation = eboss_dr16_lya_alpha_parallel(dh_rd)
+  predict bao.eboss_lya_transverse_dilation = eboss_dr16_lya_alpha_perp(dm_rd)
+  predict bao.d_h_over_r_d = dh_rd
+  predict bao.d_m_over_r_d = dm_rd
+}
+
+compare eboss_lya_reference: eboss_dr16_lya_bao ~ forest_distances
+  at dh_rd = 8.99, dm_rd = 37.5
+  assuming regime.eboss_dr16_lya_template
+  expect compared
+  by exclusion_contour
+
+compare eboss_lya_shifted: eboss_dr16_lya_bao ~ forest_distances
+  at dh_rd = 8.1, dm_rd = 35
+  assuming regime.eboss_dr16_lya_template
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare eboss_lya_outside_scan: eboss_dr16_lya_bao ~ forest_distances
+  at dh_rd = 7, dm_rd = 30
+  assuming regime.eboss_dr16_lya_template
+  expect blocked domain_violation
+  by exclusion_contour
+
+compare desi_lya_reference: desi_dr2_lya_bao ~ forest_distances
+  at dh_rd = 8.632, dm_rd = 38.988
+  accept chi2 <= 5.991
+  expect compared
+  by gaussian_ldlt
+
+compare desi_lya_shifted: desi_dr2_lya_bao ~ forest_distances
+  at dh_rd = 8.1, dm_rd = 35
+  accept chi2 <= 5.991
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare forest_cross_survey_overlap: eboss_dr16_lya_bao, desi_dr2_lya_bao ~ forest_distances
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare forest_inside_desi_combination: desi_dr2_lya_bao, desi_dr2_bao ~ flat_flrw_free_ruler
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- A lineage-only stand-in for either component of the LRG3+ELG1 measurement.
+inference desi_dr2_lrg3_or_elg1: cosmo.posterior_lineage {
+  derived from benchmark.desi_dr2_lrg3_elg1
+}
+
+compare components_inside_desi_combination: desi_dr2_bao, desi_dr2_lrg3_or_elg1 ~ flat_flrw_free_ruler
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

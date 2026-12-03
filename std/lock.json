@@ -1074,9 +1074,10 @@
     },
     "std.cosmology.lss.desi_dr2_bao": {
       "path": "cosmology/lss/desi_dr2_bao.plumb",
-      "sha256": "0a92811ed6ae912a7cca539d3c15bd75e01b828e730317e7243373f901bb5010",
-      "byte_length": 2023,
-      "revision": 1,
+      "sha256": "03528e683ab35f4d0b5ec0392dd0e66499d275c0a05238ec1f94a3a4590a7411",
+      "byte_length": 2265,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.recombination"
       ],
@@ -1096,6 +1097,22 @@
         "std.cosmology.recombination"
       ],
       "artifacts": []
+    },
+    "std.cosmology.lss.eboss_dr16_lya": {
+      "path": "cosmology/lss/eboss_dr16_lya.plumb",
+      "sha256": "c056eb9ec7bd7832fd2bf029c30c401262942ac8f360a6df565fb388be55d325",
+      "byte_length": 97266,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.lss.desi_dr2_bao",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": [
+        "data/eboss_dr16_overlap_desi_dr2_lya.axes.json",
+        "data/eboss_dr16_overlap_desi_dr2_lya.cov.json",
+        "data/eboss_dr16_overlap_desi_dr2_lya.table.json"
+      ]
     },
     "std.cosmology.lss.eboss_dr16_qso": {
       "path": "cosmology/lss/eboss_dr16_qso.plumb",
@@ -2458,6 +2475,21 @@
       "path": "data/early_cmb.table.json",
       "sha256": "bb72824b923a214542c5f30a5ce0f8c0bf6aee7add8684e6d868d286099ccc97",
       "byte_length": 493
+    },
+    "data/eboss_dr16_overlap_desi_dr2_lya.axes.json": {
+      "path": "data/eboss_dr16_overlap_desi_dr2_lya.axes.json",
+      "sha256": "99c3fe9fd994a047fde7998d8895ab41e162aeb03e708b7452d69c220bf8292c",
+      "byte_length": 364
+    },
+    "data/eboss_dr16_overlap_desi_dr2_lya.cov.json": {
+      "path": "data/eboss_dr16_overlap_desi_dr2_lya.cov.json",
+      "sha256": "0ec892bcc401d374345337861e82aabed228a1514453884b8357c070ccb1813f",
+      "byte_length": 440
+    },
+    "data/eboss_dr16_overlap_desi_dr2_lya.table.json": {
+      "path": "data/eboss_dr16_overlap_desi_dr2_lya.table.json",
+      "sha256": "7505deadf82deaf720569c3ee587ec120ff65ef428d8e63bdb2529e508d5aa47",
+      "byte_length": 450
     },
     "data/eboss_dr16_qso_bao_rsd.axes.json": {
       "path": "data/eboss_dr16_qso_bao_rsd.axes.json",

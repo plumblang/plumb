@@ -608,6 +608,17 @@
       ],
       "artifacts": []
     },
+    "cosmology.bao_lya_forests": {
+      "path": "cosmology/bao_lya_forests.plumb",
+      "sha256": "a1a380798ce11701dfa77b82ea6b050de36b399373ba7380535eb141a931e6d1",
+      "byte_length": 2139,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.eboss_dr16_lya",
+        "std.cosmology.lss.desi_dr2_bao"
+      ],
+      "artifacts": []
+    },
     "cosmology.bao_sdss_mgs": {
       "path": "cosmology/bao_sdss_mgs.plumb",
       "sha256": "d0d67cec5bab0583203c3ff30f15be004d975bd39f94ffb10490788948451a3e",

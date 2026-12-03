@@ -1,0 +1,18 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "eboss_dr16_overlap_desi_dr2_lya_axes",
+  "items": [
+    {
+      "id": "lya_z2.330_dh",
+      "role": "bao.d_h_over_r_d",
+      "unit": "1",
+      "coordinate": "z=2.330"
+    },
+    {
+      "id": "lya_z2.330_dm",
+      "role": "bao.d_m_over_r_d",
+      "unit": "1",
+      "coordinate": "z=2.330"
+    }
+  ]
+}
