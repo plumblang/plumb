@@ -2,6 +2,7 @@ use std::path::Path;
 
 use plumb::check::Report;
 use plumb::domain::{ConflictKind, Disposition, Outcome, RefusalReason};
+use plumb::evidence::sha256_hex;
 use plumb::runner::run_check_with_std;
 
 fn check_example(example: &str) -> Report {
@@ -174,15 +175,52 @@ fn tdcosmo_population_sheet_and_external_data_overlap() {
     ] {
         assert_eq!(report.findings[finding].disposition.class_key(), "conflict");
     }
-    for finding in [
-        "no_reused_slacs_ifu",
-        "pantheon_fit_reuses_pantheon_plus_sne",
-        "pantheon_fit_reuses_dovekie_sne",
-        "pantheon_fit_reuses_shoes_sne",
-        "des_fit_reuses_dovekie_sne",
-        "des_fit_reuses_pantheon_plus_sne",
-        "desi_fit_reuses_desi_dr2",
+    let slacs_vrms = format!(
+        "{}#vrms",
+        sha256_hex(include_bytes!("../std/data/tdcosmo_slacs_j0029.table.json"))
+    );
+    let desi_value = format!(
+        "{}#value",
+        sha256_hex(include_bytes!("../std/data/desi_dr2_bao.table.json"))
+    );
+    for (finding, class, identity) in [
+        ("no_reused_slacs_ifu", "Duplicate", slacs_vrms.as_str()),
+        (
+            "pantheon_fit_reuses_pantheon_plus_sne",
+            "SharedLineage",
+            "benchmark.pantheon_plus_magnitude_covariance",
+        ),
+        (
+            "pantheon_fit_reuses_dovekie_sne",
+            "SharedLineage",
+            "benchmark.sn2001ah_event",
+        ),
+        (
+            "pantheon_fit_reuses_shoes_sne",
+            "SharedLineage",
+            "benchmark.sn2001ah_event",
+        ),
+        (
+            "des_fit_reuses_dovekie_sne",
+            "SharedLineage",
+            "benchmark.des_cid1248677",
+        ),
+        (
+            "des_fit_reuses_pantheon_plus_sne",
+            "SharedLineage",
+            "benchmark.sn2006ob_event",
+        ),
+        ("desi_fit_reuses_desi_dr2", "Duplicate", desi_value.as_str()),
     ] {
         assert_blocked(&report, finding, RefusalReason::UnknownDatasetDependence);
+        let measures = &report.findings[finding].measures;
+        assert_eq!(measures["overlap.class"], class, "{finding}");
+        assert!(
+            measures["overlap.first"]
+                .split(", ")
+                .any(|matched| matched == identity),
+            "{finding}: expected {identity}, got {}",
+            measures["overlap.first"]
+        );
     }
 }
