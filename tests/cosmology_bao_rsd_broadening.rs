@@ -84,13 +84,14 @@ fn eboss_qso_uses_the_joint_distance_and_growth_covariance() {
 
 #[test]
 fn forest_likelihoods_refuse_overlapping_measurements() {
-    let report = check_example("bao_lya_forests.plumb", 8);
+    let report = check_example("bao_lya_forests.plumb", 9);
     for comparison in [
         "forest_cross_survey_overlap",
         "forest_inside_desi_combination",
     ] {
         assert_shared_origin(&report, comparison, "benchmark.sdss_desi_lya_forest_volume");
     }
+    assert_shared_origin(&report, "forest_and_desi_quasars", "desi_dr1_dr2_tracers");
     assert_shared_origin(
         &report,
         "components_inside_desi_combination",

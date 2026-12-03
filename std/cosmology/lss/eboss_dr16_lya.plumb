@@ -4,7 +4,7 @@
 -- Read (ap, at, chi2) from combined.ap.at.scan.dat, the minimum from combined.chisq, the distances from
 -- combined.fiducial, and the joint 95.45% cut from combined.dchi2.to.sigma.
 import std.cosmology.flrw (bao.d_h_over_r_d, bao.d_m_over_r_d, cosmo.posterior_lineage, stat.gaussian_compressed)
-import std.cosmology.lss.desi_dr2_bao (regime.template_near_fiducial)
+import std.cosmology.lss.desi_dr2_bao (desi_dr1_dr2_tracers, regime.template_near_fiducial)
 import std.cosmology.recombination (ontology.cold_dark_matter)
 
 role bao.eboss_lya_radial_dilation "D_H/r_d at z = 2.334 divided by the eBOSS DR16 forest fiducial ratio."
@@ -33,6 +33,8 @@ rule eboss_dr16_lya_from_distances: (bao.eboss_lya_radial_dilation, bao.eboss_ly
   valid when eboss_lya_transverse_dilation <= 1.2
   = eboss_dr16_lya_chi2(eboss_lya_radial_dilation, eboss_lya_transverse_dilation) - 9654.560978814961
 
+-- QSO clustering and the Ly-alpha–QSO cross-correlation overlap at 1.77 < z < 2.2.
+-- Alam et al. (2021), §II A, treat their covariance as negligible based on mocks.
 inference eboss_dr16_lya_catalogue: cosmo.posterior_lineage {
   derived from benchmark.eboss_dr16_lya_forest_and_quasars, benchmark.sdss_desi_lya_forest_volume
 }
@@ -62,7 +64,7 @@ artifact desi_dr2_lya_cov: Matrix
   axes desi_dr2_lya_axes
 
 inference desi_dr2_lya_bao: Vector[desi_dr2_lya_axes, Dimensionless] {
-  derived from benchmark.sdss_desi_lya_forest_volume
+  derived from benchmark.sdss_desi_lya_forest_volume, desi_dr1_dr2_tracers
   value desi_dr2_lya_values["value"]
   noise gaussian(cov = desi_dr2_lya_cov) assuming stat.gaussian_compressed
   conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial

@@ -611,9 +611,10 @@
     },
     "cosmology.bao_lya_forests": {
       "path": "cosmology/bao_lya_forests.plumb",
-      "sha256": "a1a380798ce11701dfa77b82ea6b050de36b399373ba7380535eb141a931e6d1",
-      "byte_length": 2139,
-      "revision": 1,
+      "sha256": "b5b7f62ddf90d4f51fae4c4ae46b6cc28a11d1748dbaaeed929e2a2cf463fd5c",
+      "byte_length": 2470,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.lss.eboss_dr16_lya",
         "std.cosmology.lss.desi_dr2_bao"

@@ -1132,9 +1132,10 @@
     },
     "std.cosmology.lss.eboss_dr16_lya": {
       "path": "cosmology/lss/eboss_dr16_lya.plumb",
-      "sha256": "c056eb9ec7bd7832fd2bf029c30c401262942ac8f360a6df565fb388be55d325",
-      "byte_length": 97266,
-      "revision": 1,
+      "sha256": "b62647093df3c348692154a2761305593515d7dec9591af92504b09abe663bf8",
+      "byte_length": 97480,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.flrw",
         "std.cosmology.lss.desi_dr2_bao",

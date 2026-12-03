@@ -1,6 +1,6 @@
 -- The eBOSS DR16 combined forest profile and the DESI DR2 forest covariance share sky and volume.
 import std.cosmology.lss.eboss_dr16_lya
-import std.cosmology.lss.desi_dr2_bao (desi_dr2_bao, flat_flrw_free_ruler)
+import std.cosmology.lss.desi_dr2_bao (desi_dr1_dr2_tracers, desi_dr2_bao, flat_flrw_free_ruler)
 
 theory forest_distances {
   dh_rd
@@ -47,6 +47,15 @@ compare forest_cross_survey_overlap: eboss_dr16_lya_bao, desi_dr2_lya_bao ~ fore
   by gaussian_ldlt
 
 compare forest_inside_desi_combination: desi_dr2_lya_bao, desi_dr2_bao ~ flat_flrw_free_ruler
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- A lineage-only stand-in for standalone DESI quasar BAO.
+inference desi_quasar_tracers: cosmo.posterior_lineage {
+  derived from desi_dr1_dr2_tracers
+}
+
+compare forest_and_desi_quasars: desi_dr2_lya_bao, desi_quasar_tracers ~ forest_distances
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
