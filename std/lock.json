@@ -2438,10 +2438,10 @@
     },
     "std.particle.z_pole": {
       "path": "particle/z_pole.plumb",
-      "sha256": "1538ad25ba27efe1af880674ffd9c1d42103fd6d235bcc93d564e38bb29d7040",
-      "byte_length": 3955,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "8f7949e6ec90df9f736d198712c7b6543c35afe87917f4c8dfd21af7e4ad2607",
+      "byte_length": 4429,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [],
       "artifacts": [
         "data/particle_zpole_lep.axes.json",
@@ -3362,8 +3362,8 @@
     },
     "data/particle_zpole_lep.cov.json": {
       "path": "data/particle_zpole_lep.cov.json",
-      "sha256": "5276cbc637da52522941cac92626ed3668b2599d43b0dc061bce9cb5f877aa9d",
-      "byte_length": 492
+      "sha256": "1d6a8e601d70f437ce193842aa8648b5e7e76aa33ed57c3c55e97eda0566f20a",
+      "byte_length": 525
     },
     "data/particle_zpole_lep.table.json": {
       "path": "data/particle_zpole_lep.table.json",

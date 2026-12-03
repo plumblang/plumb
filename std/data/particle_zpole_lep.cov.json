@@ -7,7 +7,9 @@
     "sigma_had_0",
     "r_l_0"
   ],
-  "includes": [],
+  "includes": [
+    "lep_i_bhlumi_luminosity"
+  ],
   "entries": [
     [
       "0.00000441",

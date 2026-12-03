@@ -213,3 +213,25 @@ compare double_count: atlas_cms_8tev_top_helicity, independent_fraction ~ top_va
         "atlas_cms_8tev_top_template_mass",
     );
 }
+
+#[test]
+fn lep_covariance_refuses_reusing_the_bhabha_luminosity_uncertainty() {
+    let lep = include_str!("../../examples/particle/z_pole.plumb");
+    assert_included_overlap(
+        &format!(
+            "{lep}
+measurement independent_peak: ew.lep_hadronic_peak_nb = 41.5 +- 0.05 {{
+  shared lep_i_bhlumi_luminosity along 0.025
+}}
+
+compare double_count: lep_z_pole, independent_peak ~ z_pole_neutrino_width_lep
+  at m_z = 91.187 GeV, r_lepton = 20.767, n_light = 3, r_neutrino = 1.99125
+  assuming regime.lep_sm_width_ratio_scan
+  accept chi2 <= 25
+  by gaussian_ldlt
+"
+        ),
+        "three_light_neutrinos",
+        "lep_i_bhlumi_luminosity",
+    );
+}
