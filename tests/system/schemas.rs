@@ -99,8 +99,12 @@ fn shipped_data_artifacts_match_schemas() {
         for path in files_with_extension(&repo_root().join(dir), "json") {
             let label = path.to_string_lossy();
             let artifact = read(&label);
-            let (schema, count) = artifact["schema_version"]
-                .as_str()
+            let version = artifact["schema_version"].as_str();
+            // The workspace loader validates Lake manifests separately from numeric data.
+            if version.is_none() && path.ends_with("lake-manifest.json") {
+                continue;
+            }
+            let (schema, count) = version
                 .and_then(|version| schemas.get_mut(version))
                 .unwrap_or_else(|| panic!("{label}: unrecognized data artifact schema"));
             assert!(matches(&artifact, schema, schema), "{label}");

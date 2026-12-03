@@ -933,6 +933,23 @@
       ],
       "artifacts": []
     },
+    "cosmology.etherington_duality_lean": {
+      "path": "cosmology/etherington_duality_lean.plumb",
+      "sha256": "4c60cd844d049252665a462e3f68248524396fb0ca1d9266ee58ccb8fff32a1a",
+      "byte_length": 1860,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.duality",
+        "std.cosmology.propagation",
+        "std.cosmology.lcdm",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": [
+        "cosmology/formal/etherington/Etherington.lean",
+        "cosmology/formal/etherington/lake-manifest.json",
+        "cosmology/formal/etherington/lakefile.toml"
+      ]
+    },
     "cosmology.expansion_audit": {
       "path": "cosmology/expansion_audit.plumb",
       "sha256": "890fb2b043308cb4f7613c88dddc9c78c9f21212008247213a2172291897339c",
@@ -2562,6 +2579,21 @@
     }
   },
   "artifacts": {
+    "cosmology/formal/etherington/Etherington.lean": {
+      "path": "cosmology/formal/etherington/Etherington.lean",
+      "sha256": "6e204a12a0ec4736d80518e604fd924938cc6ccff333f11e591eda51bd6d6f3e",
+      "byte_length": 17891
+    },
+    "cosmology/formal/etherington/lake-manifest.json": {
+      "path": "cosmology/formal/etherington/lake-manifest.json",
+      "sha256": "24938508a095d33c0378030ea34fa93b7d3a9a291817bfe9afb1f20b40c567d7",
+      "byte_length": 143
+    },
+    "cosmology/formal/etherington/lakefile.toml": {
+      "path": "cosmology/formal/etherington/lakefile.toml",
+      "sha256": "6dbdb4e0152eba8dae2f0eba32997f2963d4ef93837a50e7c7bef3bf6c0631af",
+      "byte_length": 89
+    },
     "data/daya_bay_621d_capture_channels.axes.json": {
       "path": "data/daya_bay_621d_capture_channels.axes.json",
       "sha256": "b2162f4bbe1b3f0567857d73a492820411ef3fd0da76da1972245d449c9e0094",

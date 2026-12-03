@@ -1,0 +1,33 @@
+-- Derive distance duality from metric reciprocity and conserved photons in Lean.
+-- Audit zero tilt and a fixed positive tilt against Artola et al. (arXiv:2610.16496v2, Sec. III).
+import std.cosmology.duality
+import std.cosmology.propagation
+import std.cosmology.lcdm
+import std.cosmology.recombination
+
+def conserved_dl(da: m, z): m = (1 + z)^2 * da
+
+def attenuated_dl(da: m, z, s): m = conserved_dl(da, z) / s
+
+-- The bound in metres is a domain for the scale-free identity.
+claim etherington_reciprocity: forall z in [0, 10], forall da in (0 m, 10000 m], distance_eta(conserved_dl(da, z), da, z) == 1
+  by lean theorem Etherington.reciprocity_eta_eq_one from lake "cosmology/formal/etherington" module Etherington
+
+-- The surviving flux fraction is s².
+claim photon_loss_strictly_dims: forall z in [0, 10], forall da in (0 m, 10000 m], forall s in (0, 1), distance_eta(attenuated_dl(da, z, s), da, z) > 1
+  by lean theorem Etherington.photon_loss_eta_gt_one from lake "cosmology/formal/etherington" module Etherington
+
+assumption math.cand.etherington_reciprocity: MathematicalPremise "Metric null-geodesic reciprocity with conserved photons gives d_L = (1+z)^2 d_A (eta = 1, tilt epsilon = 0)."
+  states forall z in [0, 10], forall da in (0 m, 10000 m], distance_eta(conserved_dl(da, z), da, z) == 1
+  discharged by etherington_reciprocity
+
+theory conserved_metric_photons extends flat_lcdm_background {
+  predict propagation.tilt = 0
+    assuming regime.flat_lcdm_background, ontology.cold_dark_matter, regime.template_near_fiducial, math.cand.etherington_reciprocity
+}
+
+-- Positive tilt raises d_L at z > 0. The fixed tilt corresponds to s = (1+z)^(-0.05).
+theory strong_photon_opacity extends flat_lcdm_background {
+  predict propagation.tilt = 0.05
+    assuming regime.flat_lcdm_background, ontology.cold_dark_matter, regime.template_near_fiducial
+}

@@ -34,7 +34,7 @@ fn examples_workspace_validates_cleanly() {
     let summary = validate_dir(&repo_root().join("examples"))
         .expect("examples workspace must validate cleanly");
     assert_eq!(summary.modules, example_names().len());
-    assert_eq!(summary.artifacts, 18);
+    assert_eq!(summary.artifacts, 21);
     assert!(summary.findings >= 30);
 }
 
