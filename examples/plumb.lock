@@ -598,6 +598,16 @@
       ],
       "artifacts": []
     },
+    "cosmology.bao_sdss_mgs": {
+      "path": "cosmology/bao_sdss_mgs.plumb",
+      "sha256": "d0d67cec5bab0583203c3ff30f15be004d975bd39f94ffb10490788948451a3e",
+      "byte_length": 1238,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.sdss_mgs"
+      ],
+      "artifacts": []
+    },
     "cosmology.bbn_extra_radiation": {
       "path": "cosmology/bbn_extra_radiation.plumb",
       "sha256": "673770b15ba2b471c610bc0d1e02d869cc47deb95c924db8105c3bf7884b135a",

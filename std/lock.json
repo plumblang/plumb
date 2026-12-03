@@ -1102,6 +1102,17 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.lss.sdss_mgs": {
+      "path": "cosmology/lss/sdss_mgs.plumb",
+      "sha256": "632de423ca3ac60c22a41a360dea94f7a81f6e1afaea7f1e75d9c1b4f7e7017c",
+      "byte_length": 27752,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.desi_dr2_bao",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.lss.sixdf_2011_bao": {
       "path": "cosmology/lss/sixdf_2011_bao.plumb",
       "sha256": "a8efd531e3a282f094b12b1d2e792b7567874d94e1eae3bb6a6cd58145df55de",

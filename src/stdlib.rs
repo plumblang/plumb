@@ -503,6 +503,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/lss/lensing.plumb"),
     ),
     (
+        "std.cosmology.lss.sdss_mgs",
+        "std/cosmology/lss/sdss_mgs.plumb",
+        include_str!("../std/cosmology/lss/sdss_mgs.plumb"),
+    ),
+    (
         "std.cosmology.lss.sixdf_2011_bao",
         "std/cosmology/lss/sixdf_2011_bao.plumb",
         include_str!("../std/cosmology/lss/sixdf_2011_bao.plumb"),

@@ -1,0 +1,31 @@
+-- Check proposed volume distances against the non-Gaussian Ross et al. DR7 MGS consensus.
+import std.cosmology.lss.sdss_mgs
+
+theory mgs_volume_distance {
+  scaled_dv: Mpc
+  predict bao.sdss_mgs_dilation = sdss_mgs_alpha(scaled_dv / sdss_mgs_rd_fid)
+}
+
+compare mgs_near_peak: sdss_mgs_bao ~ mgs_volume_distance
+  at scaled_dv = 664 Mpc
+  assuming regime.sdss_mgs_reconstruction, regime.template_near_fiducial, ontology.cold_dark_matter
+  expect compared
+  by exclusion_contour
+
+compare mgs_short_distance: sdss_mgs_bao ~ mgs_volume_distance
+  at scaled_dv = 580 Mpc
+  assuming regime.sdss_mgs_reconstruction, regime.template_near_fiducial, ontology.cold_dark_matter
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare mgs_no_reconstruction: sdss_mgs_bao ~ mgs_volume_distance
+  at scaled_dv = 664 Mpc
+  assuming regime.template_near_fiducial, ontology.cold_dark_matter
+  expect blocked incompatible_conditioning from regime.sdss_mgs_reconstruction
+  by exclusion_contour
+
+compare mgs_outside_scan: sdss_mgs_bao ~ mgs_volume_distance
+  at scaled_dv = 500 Mpc
+  assuming regime.sdss_mgs_reconstruction, regime.template_near_fiducial, ontology.cold_dark_matter
+  expect blocked domain_violation
+  by exclusion_contour
