@@ -86,10 +86,10 @@
     },
     "std.astronomy.ladder.megamaser_2020": {
       "path": "astronomy/ladder/megamaser_2020.plumb",
-      "sha256": "724a1d4af138ac1ecdb4d6f7bb21561ce3d0ea460eae1050650a4b9b6b3c22cf",
-      "byte_length": 8347,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "7f6f681057373e2c036efbce5e834ebfdf86f635b7e311a6b4647ce77e7bca9e",
+      "byte_length": 8312,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.astronomy.ladder.parallax",
         "std.cosmology.flrw"

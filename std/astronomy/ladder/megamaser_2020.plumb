@@ -43,7 +43,7 @@ def mcp2020_da(z, hubble: km/s/Mpc): Mpc = 299792.458 km/s * z / (hubble * (1 + 
 
 -- H0DN also uses these five Pesce Table 1 rows with its own flow corrections.
 inference mcp2020_five_disks: cosmo.posterior_lineage {
-  derived from benchmark.h0dn_hubble_flow_masers, benchmark.mcp2020_ugc3789, benchmark.mcp2020_ngc6264, benchmark.mcp2020_ngc6323, benchmark.mcp2020_ngc5765b, benchmark.mcp2020_cgcg074064
+  derived from benchmark.mcp2020_ugc3789, benchmark.mcp2020_ngc6264, benchmark.mcp2020_ngc6323, benchmark.mcp2020_ngc5765b, benchmark.mcp2020_cgcg074064
 }
 
 inference mcp2020_ugc3789_distance: maser.ugc3789_distance {
