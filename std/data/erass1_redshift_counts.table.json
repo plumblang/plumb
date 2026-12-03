@@ -1,0 +1,68 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "erass1_redshift_counts",
+  "axis_manifest_sha256": "4e91ba41e768084624e9930fb299f650a142a60df903a06346e2b4f657edb7e2",
+  "columns": [
+    "z_lo",
+    "z_hi",
+    "count"
+  ],
+  "rows": [
+    {
+      "label": "z_0.1_0.2",
+      "values": {
+        "z_lo": "0.1",
+        "z_hi": "0.2",
+        "count": "1425"
+      }
+    },
+    {
+      "label": "z_0.2_0.3",
+      "values": {
+        "z_lo": "0.2",
+        "z_hi": "0.3",
+        "count": "1357"
+      }
+    },
+    {
+      "label": "z_0.3_0.4",
+      "values": {
+        "z_lo": "0.3",
+        "z_hi": "0.4",
+        "count": "1051"
+      }
+    },
+    {
+      "label": "z_0.4_0.5",
+      "values": {
+        "z_lo": "0.4",
+        "z_hi": "0.5",
+        "count": "636"
+      }
+    },
+    {
+      "label": "z_0.5_0.6",
+      "values": {
+        "z_lo": "0.5",
+        "z_hi": "0.6",
+        "count": "447"
+      }
+    },
+    {
+      "label": "z_0.6_0.7",
+      "values": {
+        "z_lo": "0.6",
+        "z_hi": "0.7",
+        "count": "242"
+      }
+    },
+    {
+      "label": "z_0.7_0.8",
+      "values": {
+        "z_lo": "0.7",
+        "z_hi": "0.8",
+        "count": "101"
+      }
+    }
+  ]
+}

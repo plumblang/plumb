@@ -1,0 +1,3 @@
+-- Poisson deviance relative to a saturated count model. Supply the expected
+-- number after folding the abundance through the catalogue selection.
+def cluster_poisson_deviance(count, expected_count): Dimensionless = 2 * (expected_count - count + (if count == 0 then 0 else count * ln(count / expected_count)))

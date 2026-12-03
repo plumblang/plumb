@@ -1112,6 +1112,14 @@
         "data/boss_dr12_bao_rsd.table.json"
       ]
     },
+    "std.cosmology.lss.cluster_selection": {
+      "path": "cosmology/lss/cluster_selection.plumb",
+      "sha256": "917531ad63d4a95a1dca3d647aaf480b5edd2ca54b68142dc413f65ffca1755f",
+      "byte_length": 311,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.cosmology.lss.clusters": {
       "path": "cosmology/lss/clusters.plumb",
       "sha256": "e14f033a04994d644f42255a81689b25f9e035cd0a0a10c64168feb2034f9c71",
@@ -1234,6 +1242,21 @@
         "data/eboss_dr16_qso_bao_rsd.axes.json",
         "data/eboss_dr16_qso_bao_rsd.cov.json",
         "data/eboss_dr16_qso_bao_rsd.table.json"
+      ]
+    },
+    "std.cosmology.lss.erass1_clusters": {
+      "path": "cosmology/lss/erass1_clusters.plumb",
+      "sha256": "ca74937f6d724fba0ece3239028928efcbc9ec65944d170400ca829b10da6e8b",
+      "byte_length": 3654,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.lensing",
+        "std.cosmology.lss.cluster_selection",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": [
+        "data/erass1_redshift_counts.axes.json",
+        "data/erass1_redshift_counts.table.json"
       ]
     },
     "std.cosmology.lss.growth": {
@@ -2731,6 +2754,16 @@
       "path": "data/eboss_lrg_dr16.table.json",
       "sha256": "67f389e1271bdabedeb94a04772c12b80ed2ae398c7a6e3686e59795a30b5c46",
       "byte_length": 554
+    },
+    "data/erass1_redshift_counts.axes.json": {
+      "path": "data/erass1_redshift_counts.axes.json",
+      "sha256": "4e91ba41e768084624e9930fb299f650a142a60df903a06346e2b4f657edb7e2",
+      "byte_length": 982
+    },
+    "data/erass1_redshift_counts.table.json": {
+      "path": "data/erass1_redshift_counts.table.json",
+      "sha256": "e01fd2c6c04f1efcfe2f6add7965ad6b7d7f076f42a2e82dd109df2abb203534",
+      "byte_length": 1196
     },
     "data/f25_jagb.axes.json": {
       "path": "data/f25_jagb.axes.json",

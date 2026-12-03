@@ -694,6 +694,19 @@
       ],
       "artifacts": []
     },
+    "cosmology.cluster_erass1": {
+      "path": "cosmology/cluster_erass1.plumb",
+      "sha256": "f888fa410efe11a3f903701b36caf7187539a1613e6b2996324d1c8b4582f83a",
+      "byte_length": 3520,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.erass1_clusters",
+        "std.cosmology.lss.des_3x2pt",
+        "std.cosmology.lss.hsc_y3",
+        "std.cosmology.lss.kids_1000"
+      ],
+      "artifacts": []
+    },
     "cosmology.desi_bao": {
       "path": "cosmology/desi_bao.plumb",
       "sha256": "7725883a4a79c5b4a1a12fb51e44023b608900508f63ca561789f1cd706dcf17",

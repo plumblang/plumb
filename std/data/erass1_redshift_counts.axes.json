@@ -1,0 +1,48 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "erass1_redshift_counts",
+  "items": [
+    {
+      "id": "z_0.1_0.2",
+      "role": "cluster.erass1_count",
+      "unit": "1",
+      "coordinate": "z_lo=0.1"
+    },
+    {
+      "id": "z_0.2_0.3",
+      "role": "cluster.erass1_count",
+      "unit": "1",
+      "coordinate": "z_lo=0.2"
+    },
+    {
+      "id": "z_0.3_0.4",
+      "role": "cluster.erass1_count",
+      "unit": "1",
+      "coordinate": "z_lo=0.3"
+    },
+    {
+      "id": "z_0.4_0.5",
+      "role": "cluster.erass1_count",
+      "unit": "1",
+      "coordinate": "z_lo=0.4"
+    },
+    {
+      "id": "z_0.5_0.6",
+      "role": "cluster.erass1_count",
+      "unit": "1",
+      "coordinate": "z_lo=0.5"
+    },
+    {
+      "id": "z_0.6_0.7",
+      "role": "cluster.erass1_count",
+      "unit": "1",
+      "coordinate": "z_lo=0.6"
+    },
+    {
+      "id": "z_0.7_0.8",
+      "role": "cluster.erass1_count",
+      "unit": "1",
+      "coordinate": "z_lo=0.7"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+-- Ghirardini et al., A&A 689, A298 (2024), doi:10.1051/0004-6361/202348852, arXiv:2402.08458.
+-- Bulbul et al., A&A 685, A106 (2024), and the eROSITA DR1 cosmology catalogue.
+-- erass1cl_cosmology_v1.1.fits HDU 1 SHA-256 fe2310495ce2fdba5876e248ab3415012d6f2e79280d87c8bfd1177ca11a779e.
+import std.cosmology.lss.lensing (growth.s8)
+import std.cosmology.lss.cluster_selection (cluster_poisson_deviance)
+import std.cosmology.recombination (ontology.cold_dark_matter)
+
+role cluster.erass1_count "Number of entries in an observed-redshift bin of the public eRASS1 cosmology sample."
+
+assumption regime.erass1_halo_abundance: RegimeApproximation "Ghirardini et al. baseline flat Lambda CDM with massless neutrinos and the Tinker et al. (2008) halo mass function, X-ray count-rate and optical-richness scaling, intrinsic scatter and a contaminant mixture. Use the cosmological priors in Table 1, including the Planck-based H0 prior."
+
+assumption calibration.erass1_selection: CalibrationAndInstrument "Apply the eRASS1 detection model as a function of count rate, redshift and survey position, including the exposure and background dependence, EXT_LIKE > 6 selection, optical confirmation with richness > 3, and 0.1 < z < 0.8 in the 12791 square degree footprint."
+
+assumption calibration.erass1_wl_mass: CalibrationAndInstrument "Use the DES Y3, KiDS-1000 and HSC Y3 weak-lensing mass calibration of Sections 2.3 and 6.2. Propagate the redshift-dependent lensing mass bias, the mass slope, intrinsic scatter and the correlation with X-ray count rate."
+
+assumption stat.erass1_poisson_total: StatisticalModel "Poisson check of the total selected count conditional on a supplied expected count after applying the same catalogue selection. It discards the count-rate, redshift, richness and shear distributions of the full likelihood."
+
+assumption stat.erass1_s8_gaussian: StatisticalModel "Local symmetric Gaussian approximation to the rounded S8 constraint in Eq. (34). Its width includes the marginalization in the source analysis."
+
+artifact erass1_redshift_axes: Axes
+  from "data/erass1_redshift_counts.axes.json"
+  rows 7
+
+-- Sum exact catalogue rows in 0.1-wide intervals of observed Z_LAMBDA.
+-- Bins include their lower edge and exclude their upper edge, with 0.8 included in the last bin.
+artifact erass1_redshift_counts: Table[Dimensionless, Dimensionless, Dimensionless]
+  from "data/erass1_redshift_counts.table.json"
+  axes erass1_redshift_axes
+  rows 7
+
+def erass1_selected_count = 5259
+
+-- Eq. (10): weight the model intensity within the observed survey domain before integration.
+def erass1_selected_intensity(intensity, xray_detection_probability, optical_acceptance): Dimensionless = intensity * xray_detection_probability * optical_acceptance
+
+-- Eq. (28): scatter acts in log mass, around this conditional median.
+def erass1_median_wl_mass_ratio(halo_mass_over_pivot, log_bias_at_z, mass_slope): Dimensionless = exp(log_bias_at_z) * halo_mass_over_pivot^mass_slope
+
+def erass1_total_deviance(expected_count): Dimensionless = cluster_poisson_deviance(erass1_selected_count, expected_count)
+
+inference erass1_cluster_s8: growth.s8 = 0.86 +- 0.01 {
+  assuming stat.erass1_s8_gaussian
+  -- The Y3 shear tag identifies the shared DES shape catalogue, also used for cluster mass calibration.
+  derived from benchmark.erass1_cosmology_xray_catalogue, benchmark.des_y3_shear_correlations, benchmark.kids_1000_lensfit_shapes, benchmark.hsc_y3_s19a_shapes, benchmark.planck_hfi_high_ell_sky
+  conditioned on erass1_baseline requires ontology.cold_dark_matter, regime.erass1_halo_abundance, calibration.erass1_selection, calibration.erass1_wl_mass
+}

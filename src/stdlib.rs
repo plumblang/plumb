@@ -508,6 +508,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/lss/boss_dr12.plumb"),
     ),
     (
+        "std.cosmology.lss.cluster_selection",
+        "std/cosmology/lss/cluster_selection.plumb",
+        include_str!("../std/cosmology/lss/cluster_selection.plumb"),
+    ),
+    (
         "std.cosmology.lss.clusters",
         "std/cosmology/lss/clusters.plumb",
         include_str!("../std/cosmology/lss/clusters.plumb"),
@@ -546,6 +551,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         "std.cosmology.lss.eboss_dr16_qso",
         "std/cosmology/lss/eboss_dr16_qso.plumb",
         include_str!("../std/cosmology/lss/eboss_dr16_qso.plumb"),
+    ),
+    (
+        "std.cosmology.lss.erass1_clusters",
+        "std/cosmology/lss/erass1_clusters.plumb",
+        include_str!("../std/cosmology/lss/erass1_clusters.plumb"),
     ),
     (
         "std.cosmology.lss.growth",
@@ -1319,6 +1329,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/eboss_lrg_dr16.table.json",
         include_str!("../std/data/eboss_lrg_dr16.table.json"),
+    ),
+    (
+        "data/erass1_redshift_counts.axes.json",
+        include_str!("../std/data/erass1_redshift_counts.axes.json"),
+    ),
+    (
+        "data/erass1_redshift_counts.table.json",
+        include_str!("../std/data/erass1_redshift_counts.table.json"),
     ),
     (
         "data/f25_jagb.axes.json",

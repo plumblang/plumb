@@ -104,3 +104,32 @@ fn des_3x2pt_retains_both_releases_and_refuses_overlapping_scores() {
         ));
     }
 }
+
+#[test]
+fn erass1_cluster_counts_do_not_double_count_any_shear_calibrator() {
+    let report = example("cluster_erass1.plumb");
+    assert_claims_pass(
+        &report,
+        &[
+            "erass1_intensity_after_both_cuts",
+            "erass1_wl_log_bias_and_slope",
+        ],
+    );
+    assert_eq!(
+        report.findings["erass1_low_amplitude"].measures["chi2"],
+        "64"
+    );
+    for name in [
+        "erass1_des_calibrator_overlap",
+        "erass1_kids_calibrator_overlap",
+        "erass1_hsc_calibrator_overlap",
+    ] {
+        assert!(matches!(
+            &report.findings[name].disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::UnknownDatasetDependence,
+                ..
+            }
+        ));
+    }
+}
