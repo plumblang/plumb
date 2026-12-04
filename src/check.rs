@@ -933,7 +933,7 @@ fn evaluate_obligations(
                 execution: ExecutionState::NotRun,
                 premise_admissibility: PremiseAdmissibility::Unchecked,
                 disposition: Disposition::Unassessed {
-                    reason: UnassessedReason::NoCatalogueEntry,
+                    reason: UnassessedReason::OpenObligation,
                 },
                 assumptions: AssumptionLedger::default(),
                 active_biases: Vec::new(),

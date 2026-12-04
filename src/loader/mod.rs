@@ -1706,9 +1706,10 @@ mod tests {
         );
         write(std_root.path(), "core.plumb", CORE);
         write(workspace.path(), "sibling.plumb", b"");
+        let missing_lock = std_root.path().canonicalize().unwrap().join("lock.json");
         assert!(matches!(
             refusal(load_program(&entry, None, Some(std_root.path()))),
-            LoaderError::MissingStdLock(path) if path == std_root.path().join("lock.json")
+            LoaderError::MissingStdLock(path) if path == missing_lock
         ));
 
         fs::remove_file(std_root.path().join("core.plumb")).unwrap();
@@ -1729,17 +1730,19 @@ mod tests {
         load_program(&entry, None, None).unwrap();
         let mut lock = write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
         load_program(&entry, None, None).unwrap();
+        let entry_path = entry.canonicalize().unwrap();
+        let helper_path = helper.canonicalize().unwrap();
 
         write(root, "helper.plumb", b"-- edited\n");
         assert!(matches!(
             refusal(load_program(&entry, None, None)),
-            LoaderError::ModuleHashMismatch { path, .. } if path == helper
+            LoaderError::ModuleHashMismatch { path, .. } if path == helper_path
         ));
         write(root, "helper.plumb", b"-- helper\n");
         write(root, "main.plumb", b"-- changed\n");
         assert!(matches!(
             refusal(load_program(&entry, None, None)),
-            LoaderError::ModuleHashMismatch { path, .. } if path == entry
+            LoaderError::ModuleHashMismatch { path, .. } if path == entry_path
         ));
         write(root, "main.plumb", b"import helper\n");
 
@@ -1747,13 +1750,13 @@ mod tests {
         write(root, WORKSPACE_LOCK, &serde_json::to_vec(&lock).unwrap());
         assert!(matches!(
             refusal(load_program(&entry, None, None)),
-            LoaderError::ModuleHashMismatch { path, .. } if path == helper
+            LoaderError::ModuleHashMismatch { path, .. } if path == helper_path
         ));
         lock.modules.remove("helper");
         write(root, WORKSPACE_LOCK, &serde_json::to_vec(&lock).unwrap());
         assert!(matches!(
             refusal(load_program(&entry, None, None)),
-            LoaderError::UnpinnedModule(path) if path == helper
+            LoaderError::UnpinnedModule(path) if path == helper_path
         ));
     }
 
@@ -1763,15 +1766,17 @@ mod tests {
         let root = workspace.path();
         let entry = write(root, "main.plumb", b"-- main\n");
         let bystander = write(root, "sub/bystander.plumb", b"-- bystander\n");
+        let bystander_path = bystander.canonicalize().unwrap();
         write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
         let program = load_program(&entry, None, None).unwrap();
         assert!(!program.modules.contains_key("sub.bystander"));
 
         // A module added after locking cannot be checked until it is pinned.
         let scratch = write(root, "sub/scratch.plumb", b"-- scratch\n");
+        let scratch_path = scratch.canonicalize().unwrap();
         assert!(matches!(
             refusal(load_program(&scratch, None, None)),
-            LoaderError::UnpinnedModule(path) if path == scratch
+            LoaderError::UnpinnedModule(path) if path == scratch_path
         ));
         load_program(&entry, None, None).unwrap();
         write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
@@ -1786,14 +1791,14 @@ mod tests {
         for target in [&entry, &scratch] {
             assert!(matches!(
                 refusal(load_program(target, None, None)),
-                LoaderError::ModuleHashMismatch { path, .. } if path == bystander
+                LoaderError::ModuleHashMismatch { path, .. } if path == bystander_path
             ));
         }
         fs::remove_file(&bystander).unwrap();
         assert!(matches!(
             refusal(load_program(&entry, None, None)),
             LoaderError::Io { path, source }
-                if path == bystander && source.kind() == io::ErrorKind::NotFound
+                if path == bystander_path && source.kind() == io::ErrorKind::NotFound
         ));
 
         write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
@@ -1811,19 +1816,20 @@ mod tests {
             br#"artifact t : CSV from "table.csv""#,
         );
         let path = write(root, "table.csv", b"flux\n1\n");
+        let artifact_path = path.canonicalize().unwrap();
         write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
         load_program(&entry, None, None).unwrap();
 
         fs::write(&path, b"flux\n2\n").unwrap();
         assert!(matches!(
             refusal(load_program(&entry, None, None)),
-            LoaderError::ArtifactHashMismatch { path: p, .. } if p == path
+            LoaderError::ArtifactHashMismatch { path, .. } if path == artifact_path
         ));
         fs::write(&path, b"version https://git-lfs.github.com/spec/v1\n").unwrap();
         assert!(matches!(
             refusal(load_program(&entry, None, None)),
-            LoaderError::InvalidDataArtifact { path: p, detail }
-                if p == path && detail.contains("git lfs pull")
+            LoaderError::InvalidDataArtifact { path, detail }
+                if path == artifact_path && detail.contains("git lfs pull")
         ));
     }
 
@@ -1837,6 +1843,8 @@ mod tests {
         let root = workspace.path();
         let entry = write(root, "main.plumb", b"");
         let nested = write(root, "sub/nested.plumb", b"");
+        let entry_path = entry.canonicalize().unwrap();
+        let nested_path = nested.canonicalize().unwrap();
         write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
 
         let replacement = write(outside.path(), "nested.plumb", b"-- unpinned\n");
@@ -1847,10 +1855,10 @@ mod tests {
         fs::remove_dir(root.join("sub")).unwrap();
         symlink(outside.path(), root.join("sub")).unwrap();
 
-        for target in [entry, nested] {
+        for (target, expected) in [(entry, entry_path), (nested, nested_path)] {
             assert!(matches!(
                 refusal(load_program(&target, None, None)),
-                LoaderError::InvalidPath(path) if path == target
+                LoaderError::InvalidPath(path) if path == expected
             ));
         }
     }
@@ -1901,6 +1909,7 @@ mod tests {
             );
             let entry = write(root, "main.plumb", source.as_bytes());
             let path = write(root, relative, valid.as_bytes());
+            let artifact_path = path.canonicalize().unwrap();
             let mut lock = write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
             crate::runner::validate_dir(root).unwrap();
             let original_lock_bytes = fs::read(&lockfile).unwrap();
@@ -1913,7 +1922,7 @@ mod tests {
                     path: artifact,
                     detail,
                 } => {
-                    assert_eq!(artifact, path);
+                    assert_eq!(artifact, artifact_path);
                     assert!(detail.contains(error), "{detail}");
                 }
                 other => panic!("expected invalid artifact JSON, got {other}"),
@@ -1948,7 +1957,7 @@ mod tests {
     fn conflicting_artifact_kinds_are_rejected_across_modules() {
         let workspace = tempfile::tempdir().unwrap();
         let root = workspace.path();
-        let artifact = write(root, "tbl.dat", TABLE);
+        let artifact = write(root, "tbl.dat", TABLE).canonicalize().unwrap();
         let entry = write(
             root,
             "main.plumb",

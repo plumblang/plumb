@@ -254,7 +254,7 @@
           "required": ["disposition", "reason"],
           "properties": {
             "disposition": {"const": "unassessed"},
-            "reason": {"enum": ["no_catalogue_entry", "no_applicable_checker"]}
+            "reason": {"enum": ["open_obligation", "no_applicable_checker"]}
           }
         },
         {

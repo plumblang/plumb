@@ -1,0 +1,17 @@
+name: Feature request
+description: Propose a change to the language, verifier, CLI, or standard library.
+body:
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use case
+      description: Describe the check or workflow you want to carry out and where you get stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: proposed_behavior
+    attributes:
+      label: Proposed behavior
+      description: Include a short `.plumb` example or CLI invocation if it helps explain the request.
+    validations:
+      required: true

@@ -4672,7 +4672,7 @@ compare agreement : obs ~ model.demo
             "out_of_scope regime_not_applicable",
             "unresolved timeout",
             "conflict",
-            "unassessed no_catalogue_entry",
+            "unassessed open_obligation",
         ] {
             run(&format!(
                 "claim a: 1 == 1 expect {expect} by exact_rational"

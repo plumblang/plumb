@@ -661,7 +661,7 @@ mod tests {
         let mut open_measures = BTreeMap::new();
         open_measures.insert(
             "phenomenon".to_string(),
-            "Cluster lensing not yet catalogued.".to_string(),
+            "Cluster lensing remains open.".to_string(),
         );
         let open = Finding {
             obligation_id: "cluster_lensing".to_string(),
@@ -669,7 +669,7 @@ mod tests {
             execution: ExecutionState::NotRun,
             premise_admissibility: PremiseAdmissibility::Unchecked,
             disposition: Disposition::Unassessed {
-                reason: crate::domain::UnassessedReason::NoCatalogueEntry,
+                reason: crate::domain::UnassessedReason::OpenObligation,
             },
             assumptions: AssumptionLedger::default(),
             active_biases: Vec::new(),
@@ -679,7 +679,7 @@ mod tests {
         };
         let open_line = format_finding_line(&open);
         assert!(
-            open_line.contains("UNASSESSED(NoCatalogueEntry): Cluster lensing not yet catalogued."),
+            open_line.contains("UNASSESSED(OpenObligation): Cluster lensing remains open."),
             "{open_line}"
         );
     }

@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: If you use Plumb in your research, please cite it using this metadata.
+title: Plumb
+type: software
+authors:
+  - given-names: Szymon
+    family-names: Prajs
+license: BSD-3-Clause
+repository-code: https://github.com/sprajs/plumb
+url: https://plumb-lang.sh
+abstract: >-
+  Plumb is a strict referee for empirical and theoretical physics. It checks
+  comparisons, systematics, and assumption lineage.

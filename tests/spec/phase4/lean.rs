@@ -1,5 +1,7 @@
 use crate::support::Case;
 use plumb::domain::RefusalReason;
+use serde_json::Value;
+use std::path::Path;
 
 #[test]
 fn pure_checker_requires_verified_evidence() {
@@ -31,14 +33,69 @@ claim proof : 1 == 1 by lean cert"#,
     );
 }
 
-fn command(root: &std::path::Path) -> std::process::Command {
+fn command(root: &Path) -> std::process::Command {
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_plumb"));
     cmd.current_dir(root)
-        .env("PLUMB_LEAN_CACHE", root.join("../private-cache"));
+        .env("PLUMB_LEAN_CACHE", root.with_file_name("private-cache"));
     cmd
 }
 
-fn cli_check(root: &std::path::Path, disabled: bool) -> serde_json::Value {
+fn lean_status(root: &Path) -> Value {
+    let output = command(root)
+        .args(["doctor", "--lean", "--json"])
+        .output()
+        .unwrap();
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn lean_test_available(info: &Value, needs_lake: bool, require_lean: Option<&str>) -> bool {
+    let backend = &info["backend"];
+    let sandboxed = backend["bwrap"].is_string()
+        || backend["namespace"].is_string()
+        || (cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file());
+    let available =
+        info["available"] == true && (!needs_lake || (backend["lake"].is_string() && sandboxed));
+    let required = match require_lean.map(|value| value.trim().to_ascii_lowercase()) {
+        None => false,
+        Some(value) if matches!(value.as_str(), "" | "0" | "false" | "no" | "off") => false,
+        Some(value) if matches!(value.as_str(), "1" | "true" | "yes" | "on") => true,
+        Some(value) => panic!(
+            "unrecognized PLUMB_REQUIRE_LEAN value `{value}` (expected 1/true/yes/on or 0/false/no/off)"
+        ),
+    };
+    assert!(
+        !required || (available && backend["mode"] == "lake_comparator"),
+        "PLUMB_REQUIRE_LEAN requires Lean 4, Lake comparator, and working bubblewrap. plumb doctor reported {info}"
+    );
+    available
+}
+
+#[test]
+fn require_lean_flag_controls_skips() {
+    let missing = serde_json::json!({"available": false, "backend": null});
+    for value in [None, Some(""), Some("0"), Some("false")] {
+        assert!(!lean_test_available(&missing, false, value));
+    }
+    let fallback = serde_json::json!({
+        "available": true, "backend": {"mode": "lean_kernel_check"}
+    });
+    assert!(lean_test_available(&fallback, false, None));
+    assert!(!lean_test_available(&fallback, true, None));
+    for value in ["1", "TRUE", " yes ", "on", "2", "required"] {
+        for info in [&missing, &fallback] {
+            assert!(
+                std::panic::catch_unwind(|| lean_test_available(info, false, Some(value))).is_err()
+            );
+        }
+    }
+    let sandboxed = serde_json::json!({
+        "available": true,
+        "backend": {"mode": "lake_comparator", "lake": "lake", "bwrap": "bwrap"}
+    });
+    assert!(lean_test_available(&sandboxed, true, Some("1")));
+}
+
+fn cli_check(root: &Path, disabled: bool) -> Value {
     let mut cmd = command(root);
     if disabled {
         cmd.env("PLUMB_LEAN_DISABLE", "1");
@@ -75,13 +132,13 @@ fn sidecar_verification_binds_the_statement_source_and_axioms() {
         disabled["findings"]["arithmetic"]["disposition"]["outcome"]["outcome"],
         "conditional_result"
     );
-    let status = command(root)
-        .args(["doctor", "--lean", "--json"])
-        .output()
-        .unwrap();
-    let info: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
-    assert_eq!(info["cache_active"], true, "{info}");
-    if info["available"] != true {
+    let info = lean_status(root);
+    assert_eq!(info["cache_active"], cfg!(unix), "{info}");
+    if !lean_test_available(
+        &info,
+        false,
+        std::env::var("PLUMB_REQUIRE_LEAN").ok().as_deref(),
+    ) {
         return;
     }
     let verified = cli_check(root, false);
@@ -143,6 +200,8 @@ fn sidecar_verification_binds_the_statement_source_and_axioms() {
         );
     }
     assert_eq!(verified, cli_check(root, false));
+    let temp_root = std::env::temp_dir();
+    let canonical_temp_root = temp_root.canonicalize().unwrap();
     for body in ["True := trivial", "by sorry", "by exact True.intro"] {
         fs::write(&path, body).unwrap();
         let rejected = cli_check(root, false);
@@ -151,10 +210,12 @@ fn sidecar_verification_binds_the_statement_source_and_axioms() {
         let detail = rejected["findings"]["proof"]["disposition"]["detail"]
             .as_str()
             .unwrap_or_default();
-        assert!(
-            !detail.contains(&*std::env::temp_dir().to_string_lossy()),
-            "{detail}"
-        );
+        for temp_path in [&temp_root, &canonical_temp_root] {
+            assert!(
+                !detail.contains(temp_path.to_string_lossy().as_ref()),
+                "{detail}"
+            );
+        }
     }
     fs::write(&path, "by decide +kernel").unwrap();
     let goal = || {
@@ -248,9 +309,12 @@ claim use_fact : 2 == 2 assuming math.p by exact_rational
 "#;
     let path = root.join("main.plumb");
     fs::write(&path, source).unwrap();
-    let info = command(&root).args(["doctor", "--json"]).output().unwrap();
-    let info: serde_json::Value = serde_json::from_slice(&info.stdout).unwrap();
-    if info["backend"]["lake"].is_null() {
+    let info = lean_status(&root);
+    if !lean_test_available(
+        &info,
+        true,
+        std::env::var("PLUMB_REQUIRE_LEAN").ok().as_deref(),
+    ) {
         return;
     }
     let run = command(&root)
@@ -334,16 +398,16 @@ fn lean_init_supports_a_new_claim_in_an_already_locked_workspace() {
     let created = init();
     assert!(created.status.success());
     let json: serde_json::Value = serde_json::from_slice(&created.stdout).unwrap();
-    assert_eq!(
-        json["path"].as_str().unwrap(),
-        root.path().join("proofs/a.lean").to_str().unwrap()
-    );
-    fs::write(root.path().join("proofs/a.lean"), "rfl").unwrap();
+    let expected = root
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("proofs")
+        .join("a.lean");
+    assert_eq!(Path::new(json["path"].as_str().unwrap()), expected);
+    fs::write(&expected, "rfl").unwrap();
     assert_eq!(init().status.code(), Some(2));
-    assert_eq!(
-        fs::read_to_string(root.path().join("proofs/a.lean")).unwrap(),
-        "rfl"
-    );
+    assert_eq!(fs::read_to_string(expected).unwrap(), "rfl");
 }
 
 #[test]

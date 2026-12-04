@@ -61,7 +61,7 @@ pub enum ExclusionReason {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UnassessedReason {
-    NoCatalogueEntry,
+    OpenObligation,
     NoApplicableChecker,
 }
 

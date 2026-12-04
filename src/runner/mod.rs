@@ -1331,10 +1331,11 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
         pin.sha256 = sha256_hex(bytes);
         pin.byte_length = bytes.len() as u64;
         fs::write(lock_path, serde_json::to_vec(&lock).unwrap()).unwrap();
+        let artifact_path = path.canonicalize().unwrap();
         assert!(matches!(
             validate_dir(root),
             Err(RunnerError::Loader(LoaderError::InvalidDataArtifact { path: artifact, detail }))
-                if artifact == path && detail.contains("duplicate JSON key `id`")
+                if artifact == artifact_path && detail.contains("duplicate JSON key `id`")
         ));
     }
 

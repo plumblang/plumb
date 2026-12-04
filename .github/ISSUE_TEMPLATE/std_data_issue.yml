@@ -1,0 +1,24 @@
+name: Standard library data issue
+description: Report a problem with a published source, measurement, or reduction in the standard library.
+body:
+  - type: input
+    id: module
+    attributes:
+      label: Affected module or artifact
+      description: Give the module name or path and the Plumb release or commit.
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Primary source
+      description: Link the paper or dataset release and identify the relevant table, equation, or rows.
+    validations:
+      required: true
+  - type: textarea
+    id: discrepancy
+    attributes:
+      label: Discrepancy
+      description: Describe what Plumb records and what the source supports. Include relevant units, axis order, and conditioning assumptions.
+    validations:
+      required: true

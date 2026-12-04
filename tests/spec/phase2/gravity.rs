@@ -291,7 +291,7 @@ fn the_bounded_remainder_premise_carries_the_limit() {
 fn planck_microstates_are_unassessed() {
     let base = Case::example(BH);
     let checked = base.check();
-    checked.assert_unassessed("planck_microstates", UnassessedReason::NoCatalogueEntry);
+    checked.assert_unassessed("planck_microstates", UnassessedReason::OpenObligation);
     checked.assert_class("area_law_recovered", "conditional_result");
     let counts = &checked.report.coverage.counts;
     assert!(
@@ -305,7 +305,7 @@ fn planck_microstates_are_unassessed() {
         "  open hawking_spectrum \"Direct detection of Hawking radiation from an astrophysical black hole\"",
     ));
     let wider = second.check();
-    wider.assert_unassessed("hawking_spectrum", UnassessedReason::NoCatalogueEntry);
+    wider.assert_unassessed("hawking_spectrum", UnassessedReason::OpenObligation);
     assert!(
         wider.report.coverage.total_obligations == 3,
         "SPEC-RED: adding an open phenomenon must grow the denominator"

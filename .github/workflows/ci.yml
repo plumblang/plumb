@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      cross_os:
+        description: Run the library tests on macOS and Windows
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_PROFILE_DEV_OPT_LEVEL: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+
+jobs:
+  linux:
+    name: Verify Rust, Plumb, and Lean
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Check Rust formatting and lint
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --all-targets --locked -- -D warnings
+      - name: Install Lean 4 and bubblewrap
+        working-directory: ${{ runner.temp }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          if ! bwrap --ro-bind / / --unshare-all -- /bin/true; then
+            # Ubuntu can restrict user namespaces for unprofiled executables.
+            sudo apparmor_parser --replace <<'PROFILE'
+          abi <abi/4.0>,
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+            bwrap --ro-bind / / --unshare-all -- /bin/true
+          fi
+          curl -fsSLO --retry 3 https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
+          echo '797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  elan-x86_64-unknown-linux-gnu.tar.gz' | sha256sum -c -
+          tar -xzf elan-x86_64-unknown-linux-gnu.tar.gz
+          ./elan-init -y --no-modify-path --default-toolchain leanprover/lean4:v4.36.0
+          "$HOME/.elan/bin/lean" --version
+      - name: Run the full test suite
+        env:
+          PLUMB_REQUIRE_LEAN: '1'
+        run: cargo test --locked
+      - name: Validate the standard library and examples
+        run: cargo run --locked --bin plumb -- validate
+      # Re-enable plumb fmt --check after clearing the formatting backlog in std/ and examples/.
+      - name: Check the Lean sandbox
+        run: target/debug/plumb doctor --lean --json | jq -e '.available and .backend.mode == "lake_comparator"'
+
+  cross-os:
+    name: Library tests (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch' && inputs.cross_os
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: cargo test --locked --lib

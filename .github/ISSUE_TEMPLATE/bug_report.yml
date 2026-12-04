@@ -1,0 +1,30 @@
+name: Bug report
+description: Report a compiler, verifier, or CLI bug.
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Plumb release or commit
+      description: For an installed release, paste the output of `plumb --version`.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and architecture
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the command and a minimal `.plumb` file or a link to a public fixture.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual results
+      description: Include any diagnostics or verdicts the command returned.
+    validations:
+      required: true
