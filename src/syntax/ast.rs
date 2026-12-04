@@ -608,7 +608,11 @@ pub enum FitClause {
     Free(Ident, Option<(Expr, Expr)>),
     Valid(Ident, (Expr, Expr)),
     Defect(Expr),
-    Projected(Path),
+    Projected {
+        basis: Path,
+        rounding: Option<Expr>,
+        discard_contrasts: bool,
+    },
     Emit(Vec<Emission>),
     View(Ident, Vec<Ident>),
 }

@@ -370,7 +370,7 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
             edge(o);
         }
         for c in &f.clauses {
-            if let crate::syntax::ast::FitClause::Projected(v)
+            if let crate::syntax::ast::FitClause::Projected { basis: v, .. }
             | crate::syntax::ast::FitClause::Pin(_, v) = &c.node
             {
                 edge(v);
@@ -383,7 +383,13 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
                     g.expr(p, &node, none, lo, &[]);
                     g.expr(p, &node, none, hi, &[]);
                 }
-                FitClause::Defect(bound) => g.expr(p, &node, none, bound, &[]),
+                FitClause::Defect(bound)
+                | FitClause::Projected {
+                    rounding: Some(bound),
+                    ..
+                } => {
+                    g.expr(p, &node, none, bound, &[]);
+                }
                 _ => {}
             }
         }

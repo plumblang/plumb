@@ -800,7 +800,20 @@ pub(crate) fn fit_clause_text(c: &FitClause) -> String {
             },
             p.dotted()
         ),
-        FitClause::Projected(p) => format!("projected by {}", p.dotted()),
+        FitClause::Projected {
+            basis,
+            rounding,
+            discard_contrasts,
+        } => {
+            let mut text = format!("projected by {}", basis.dotted());
+            if *discard_contrasts {
+                text.push_str(" discard contrasts");
+            }
+            if let Some(bound) = rounding {
+                text.push_str(&format!(" rounding <= {}", expr_text(bound, 0)));
+            }
+            text
+        }
         FitClause::Free(id, None) => format!("free {}", id.text),
         FitClause::Free(id, Some((lo, hi))) => {
             format!("free {} in {}", id.text, interval_text(lo, hi))

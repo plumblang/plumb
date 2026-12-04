@@ -334,15 +334,34 @@ impl<'p> Closure<'p> {
                     }
                     for clause in &fit.clauses {
                         use crate::syntax::ast::FitClause;
-                        if let FitClause::Projected(basis) = &clause.node {
+                        if let FitClause::Projected {
+                            basis,
+                            rounding,
+                            discard_contrasts,
+                        } = &clause.node
+                        {
+                            let mut statement = format!(
+                                "fit `{}` projects onto `{}`",
+                                fit.name.text,
+                                basis.dotted()
+                            );
+                            if *discard_contrasts {
+                                statement.push_str(" and uses only the marginal likelihood on the retained coordinates");
+                            } else {
+                                statement
+                                    .push_str(" and requires the discarded equations to vanish");
+                            }
+                            if let Some(bound) = rounding {
+                                out.push(Work::Expr(bound, none, Vec::new()));
+                                statement.push_str(&format!(
+                                    ", allowing covariance rounding up to {} per entry",
+                                    crate::syntax::parser::expr_text(bound, 0)
+                                ));
+                            }
                             self.ledger.insert(Assumption {
                                 id: format!("{}::projected_by.{}", fit.name.text, basis.dotted()),
                                 kind: AssumptionKind::StatisticalModel,
-                                statement: format!(
-                                    "fit `{}` projects its covariance onto `{}` and drops the orthogonal complement",
-                                    fit.name.text,
-                                    basis.dotted()
-                                ),
+                                statement,
                                 discharged_by: None,
                                 introduced_by: Some(fit.name.text.clone()),
                             });

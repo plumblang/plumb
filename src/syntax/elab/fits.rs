@@ -140,6 +140,7 @@ fn check_fit(
 ) {
     let f = &fit.decl;
     let mut defect_seen = false;
+    let mut projection_seen = false;
     for c in &f.clauses {
         if let FitClause::Defect(bound) = &c.node {
             if !f.linear || f.emissions().next().is_none() {
@@ -164,6 +165,32 @@ fn check_fit(
                 &mut Scope::default(),
                 "Gaussianity defect bound",
             );
+        }
+        if let FitClause::Projected { rounding, .. } = &c.node {
+            if !f.linear {
+                typer.diags.push(error(
+                    Code::MethodGoalMismatch,
+                    c.span,
+                    "covariance projection requires a linear design",
+                    "use a `linear(design)` fit",
+                ));
+            }
+            if std::mem::replace(&mut projection_seen, true) {
+                typer.diags.push(error(
+                    Code::DuplicateClause,
+                    c.span,
+                    "a fit can declare one covariance projection",
+                    "keep one `projected by ...` clause",
+                ));
+            }
+            if let Some(bound) = rounding {
+                typer.expect_dim(
+                    bound,
+                    &Dim::dimensionless(),
+                    &mut Scope::default(),
+                    "covariance rounding bound in artifact coordinates",
+                );
+            }
         }
         if !f.linear && matches!(c.node, FitClause::Valid(..)) {
             typer.diags.push(error(
@@ -232,7 +259,7 @@ fn check_fit(
         }
     }
     for c in &f.clauses {
-        if let FitClause::Projected(b) = &c.node
+        if let FitClause::Projected { basis: b, .. } = &c.node
             && let Some(basis) = typer.p.artifacts.get(&b.dotted())
             && (basis.axes.len() != 2
                 || release(&basis.axes[0].dotted()) != release(&observations.dotted())

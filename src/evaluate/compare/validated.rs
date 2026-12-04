@@ -1,6 +1,8 @@
 use super::*;
 use crate::domain::data::DenseArtifact;
-use crate::evaluate::linalg::{CertError, EXACT_LDLT_MAX_N, SpdCertificate, small};
+use crate::evaluate::linalg::{
+    CertError, EXACT_LDLT_MAX_N, ProjectedSpdCertificate, SpdCertificate, small,
+};
 
 impl From<CertError> for Halt {
     fn from(value: CertError) -> Self {
@@ -73,6 +75,7 @@ fn floats(c: &Matrix) -> Run<DenseArtifact> {
 pub(super) enum Factor {
     Sandwich(Box<Factor>, Box<Factor>),
     Dense(std::sync::Arc<SpdCertificate>),
+    Projected(ProjectedSpdCertificate),
     Exact(Ldlt),
     Diagonal(Vec<Real>),
 }
@@ -254,9 +257,37 @@ impl Factor {
         )
     }
 
+    pub(super) fn with_projection(cov: &Matrix, basis: &Matrix, bound: &Q) -> Run<Self> {
+        let coefficients = basis
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|value| {
+                        value
+                            .to_f64()
+                            .filter(|&f| Q::from_float(f).as_ref() == Some(value))
+                            .ok_or_else(loose)
+                    })
+                    .collect::<Run<Vec<_>>>()
+            })
+            .collect::<Run<Vec<_>>>()?;
+        let rounding = bound.to_f64().ok_or_else(loose)?;
+        let rounding = if Q::from_float(rounding).as_ref().is_some_and(|q| q < bound) {
+            rounding.next_up()
+        } else {
+            rounding
+        };
+        Ok(Self::Projected(ProjectedSpdCertificate::certify(
+            &floats(cov)?,
+            &coefficients,
+            rounding,
+        )?))
+    }
+
     pub(super) fn floor_shift(&self) -> Option<(Q, Q)> {
         match self {
             Self::Dense(c) => Some((Q::from_float(c.floor())?, Q::from_float(c.sigma())?)),
+            Self::Projected(c) => Some((Q::from_float(c.floor())?, q_zero())),
             Self::Diagonal(s) => Some((s.iter().map(|x| x.iv().sq().lo).min()?, q_zero())),
             Self::Sandwich(lo, _) => lo.floor_shift(),
             Self::Exact(f) => {
@@ -315,16 +346,21 @@ impl Factor {
                 })
                 .collect());
         }
-        if let Self::Dense(c) = self {
+        let scales = match self {
+            Self::Dense(c) => Some(c.scales()),
+            Self::Projected(c) => Some(c.scales()),
+            _ => None,
+        };
+        if let Some(scales) = scales {
             let mut x = Vec::new();
             let mut radii = Vec::new();
             for col in cols {
-                if col.len() != c.scales().len() {
+                if col.len() != scales.len() {
                     return Err(loose());
                 }
                 let mut mid = Vec::new();
                 let mut rad = Vec::new();
-                for (value, &scale) in col.iter().zip(c.scales()) {
+                for (value, &scale) in col.iter().zip(scales) {
                     if let Some(q) = value.exact()
                         && (q.is_zero() || q.is_one())
                     {
@@ -361,7 +397,11 @@ impl Factor {
                 x.push(mid);
                 radii.push(rad);
             }
-            return Ok(c.gram_scaled(&x, &radii)?);
+            return Ok(match self {
+                Self::Dense(c) => c.gram_scaled(&x, &radii)?,
+                Self::Projected(c) => c.gram_scaled(&x, &radii)?,
+                _ => unreachable!(),
+            });
         }
         Ok(cols
             .iter()

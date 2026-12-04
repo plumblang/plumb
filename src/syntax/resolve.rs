@@ -1444,8 +1444,13 @@ impl<'a> Resolver<'a> {
                     FitClause::Pin(_, p) => {
                         self.require(p, Reference::Observable);
                     }
-                    FitClause::Projected(p) => {
-                        self.require(p, Reference::Artifact);
+                    FitClause::Projected {
+                        basis, rounding, ..
+                    } => {
+                        self.require(basis, Reference::Artifact);
+                        if let Some(bound) = rounding {
+                            self.expr(bound, &global, Position::Plain);
+                        }
                     }
                     FitClause::Free(_, Some((lo, hi))) | FitClause::Valid(_, (lo, hi)) => {
                         self.expr(lo, &global, Position::Plain);
@@ -2907,7 +2912,15 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
         }
         for c in &mut fit.clauses {
             match &mut c.node {
-                FitClause::Pin(_, p) | FitClause::Projected(p) => v.path(p),
+                FitClause::Pin(_, p) => v.path(p),
+                FitClause::Projected {
+                    basis, rounding, ..
+                } => {
+                    v.path(basis);
+                    if let Some(bound) = rounding {
+                        v.expr(bound);
+                    }
+                }
                 FitClause::Free(_, Some((a, b))) | FitClause::Valid(_, (a, b)) => {
                     v.expr(a);
                     v.expr(b);

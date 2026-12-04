@@ -1530,7 +1530,22 @@ impl<'a> Parser<'a> {
                 FitClause::Defect(self.expr()?)
             } else if self.eat_word("projected").is_some() {
                 self.expect(TokenKind::Kw(Kw::By), "`by`")?;
-                FitClause::Projected(self.path()?)
+                let basis = self.path()?;
+                let discard_contrasts = self.eat_word("discard").is_some();
+                if discard_contrasts {
+                    self.expect_word("contrasts")?;
+                }
+                let rounding = if self.eat_word("rounding").is_some() {
+                    self.expect(TokenKind::Le, "`<=`")?;
+                    Some(self.expr()?)
+                } else {
+                    None
+                };
+                FitClause::Projected {
+                    basis,
+                    rounding,
+                    discard_contrasts,
+                }
             } else {
                 let more = self.judges()?;
                 if more.is_empty() {

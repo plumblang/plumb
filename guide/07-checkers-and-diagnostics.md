@@ -81,9 +81,15 @@ defect, `surrogate_qhat` measures describe the minimizer of the affine
 approximation. Acceptance conditions that read a fitted coordinate then
 return `unresolved`. A dependent design returns
 `non_identifiable`. If a covariance null direction carries a data contrast,
-inspect `nullspace.contrast`. A declared `projected by B` fits the projected
-data and design after checking the range basis against the covariance. The
-receipt identifies the basis and its rank.
+inspect `nullspace.contrast`. A declared `projected by B` checks the
+covariance range and requires the discarded data, design, and systematic
+contrasts to vanish. If the covariance was rounded, `projected by B rounding
+<= r` gives the absolute error bound per covariance entry in the numerical
+coordinates of the observations. It does not give the data any extra
+uncertainty. Use `projected by B discard contrasts` to fit the marginal
+experiment on the retained coordinates. If needed, place the rounding
+allowance after `discard contrasts`. The receipt records the rank, discarded
+contrasts, and any covariance rounding allowance.
 
 `P0317` identifies split pins from one fit. Declare the needed coordinates in
 one upstream view and pin that view once. `P0302` identifies a role mismatch

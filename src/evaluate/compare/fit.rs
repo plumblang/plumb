@@ -105,6 +105,7 @@ use crate::syntax::{ast::FitClause, ir::ResolvedFit};
 struct DeclaredLimits {
     validity: BTreeMap<usize, Interval>,
     defect: Q,
+    covariance_rounding: Q,
 }
 
 fn declared_limits(
@@ -139,6 +140,16 @@ fn declared_limits(
                     return Err(error("fit validity bounds are reversed"));
                 }
                 limits.validity.insert(j, Interval::new(lo, hi));
+            }
+            FitClause::Projected {
+                rounding: Some(bound),
+                ..
+            } => {
+                limits.covariance_rounding = exact(bound, &one)
+                    .filter(|bound| !bound.is_negative())
+                    .ok_or_else(|| {
+                        error("covariance rounding bound must be exact and nonnegative")
+                    })?;
             }
             FitClause::Defect(bound) => {
                 let value = eval
@@ -707,6 +718,7 @@ impl Kernel<'_> {
         let DeclaredLimits {
             mut validity,
             defect: declared_defect,
+            covariance_rounding,
         } = declared_limits(&ctx, f, params)
             .map_err(|_| Halt::Failed("invalid fit certificate".into()))?;
         let n: usize = runs.iter().map(|r| r.rows.len()).sum();
@@ -770,10 +782,14 @@ impl Kernel<'_> {
         };
         let joint = correlated::assemble(self.prog, &ctx, &runs)?;
         let projection = f.clauses.iter().find_map(|c| match &c.node {
-            FitClause::Projected(b) => Some(b),
+            FitClause::Projected {
+                basis,
+                discard_contrasts,
+                ..
+            } => Some((basis, *discard_contrasts)),
             _ => None,
         });
-        let metric = if let Some(b) = projection {
+        let metric = if let Some((b, discard_contrasts)) = projection {
             let (basis, sha) = matrix_data(self.prog, b)?;
             let rank = basis.first().map_or(0, Vec::len);
             if basis.len() != n || rank == 0 || basis.iter().any(|v| v.len() != rank) {
@@ -812,8 +828,10 @@ impl Kernel<'_> {
                 Some(j) => j,
                 None => joint_noise(self.prog, &runs)?,
             };
-            let dropped = validate_range(&t, &cov)?;
+            let rounding = &covariance_rounding;
+            let dropped = validate_range(&t, &cov, rounding)?;
             let mut nonzero_contrasts = 0usize;
+            let mut uncertain_contrasts = false;
             let mut max_contrast = q_zero();
             let mut design_sensitive = false;
             let mut systematic_sensitive = false;
@@ -827,6 +845,8 @@ impl Kernel<'_> {
                 let contrast = apply(&unit_v, &y).iv();
                 if contrast.lo.is_positive() || contrast.hi.is_negative() {
                     nonzero_contrasts += 1;
+                } else if !contrast.is_zero() {
+                    uncertain_contrasts = true;
                 }
                 let mag = contrast.lo.abs().max(contrast.hi.abs());
                 if mag > max_contrast {
@@ -843,23 +863,6 @@ impl Kernel<'_> {
                 {
                     systematic_sensitive = true;
                 }
-            }
-            let projected = CovSandwich {
-                lo: congruence(&t, &cov.lo),
-                hi: cov.hi.as_ref().map(|m| congruence(&t, m)),
-            };
-            let factor = Precision::from_noise(
-                self.memo,
-                &Noise::Cov(projected, sha.clone()),
-                &(0..rank).collect::<Vec<_>>(),
-            )?;
-            x = x
-                .iter()
-                .map(|col| t.iter().map(|row| dot(row, col)).collect())
-                .collect();
-            y = t.iter().map(|row| apply(row, &y)).collect();
-            for col in responses.columns.values_mut() {
-                *col = t.iter().map(|r| apply(r, col)).collect();
             }
             self.measures
                 .insert("projection.rank".into(), rank.to_string());
@@ -886,6 +889,45 @@ impl Kernel<'_> {
                 "projection.null_systematic_sensitive".into(),
                 systematic_sensitive.to_string(),
             );
+            self.measures.insert(
+                "projection.covariance_rounding_bound".into(),
+                report(rounding, true),
+            );
+            if !discard_contrasts {
+                if nonzero_contrasts > 0 || design_sensitive || systematic_sensitive {
+                    return Err(Halt::Blocked(
+                        RefusalReason::NonPositiveDefiniteCovariance,
+                        None,
+                        "discarded covariance-null equations have a nonzero data, design, or systematic contrast".into(),
+                    ));
+                }
+                if uncertain_contrasts {
+                    return Err(Halt::Unresolved(
+                        "could not certify that the discarded data contrasts vanish".into(),
+                    ));
+                }
+            }
+            let factor = if rounding.is_zero() {
+                let projected = CovSandwich {
+                    lo: congruence(&t, &cov.lo),
+                    hi: cov.hi.as_ref().map(|m| congruence(&t, m)),
+                };
+                Precision::from_noise(
+                    self.memo,
+                    &Noise::Cov(projected, String::new()),
+                    &(0..rank).collect::<Vec<_>>(),
+                )?
+            } else {
+                Precision::with_projection(&cov.lo, &t, rounding)?
+            };
+            x = x
+                .iter()
+                .map(|col| t.iter().map(|row| dot(row, col)).collect())
+                .collect();
+            y = t.iter().map(|row| apply(row, &y)).collect();
+            for col in responses.columns.values_mut() {
+                *col = t.iter().map(|r| apply(r, col)).collect();
+            }
             Metric {
                 blocks: vec![(0..rank, factor)],
             }
@@ -1164,30 +1206,70 @@ fn joint_noise(prog: &ElaboratedProgram, runs: &[ObsRun]) -> Run<CovSandwich> {
     }
     Ok(c)
 }
-fn validate_range(t: &[Vec<Q>], c: &CovSandwich) -> Run<Vec<Vec<Q>>> {
-    // Positive projected covariance proves independence of B's columns. Null(B^T)
-    // must also lie in null(C) to rule out deleting informative or negative modes.
-    let dropped = left_null_basis(t, c.lo.len());
-    for n in &dropped {
-        for row in c.lo.iter().chain(c.hi.iter().flatten()) {
-            if !dot(n, row).is_zero() {
-                return Err(Halt::Blocked(
-                    RefusalReason::NonPositiveDefiniteCovariance,
-                    None,
-                    "projection does not span the covariance range".into(),
-                ));
-            }
-        }
-    }
+fn validate_range(t: &[Vec<Q>], c: &CovSandwich, rounding: &Q) -> Run<Vec<Vec<Q>>> {
+    let covariance_error = |message: &str| {
+        Halt::Blocked(
+            RefusalReason::NonPositiveDefiniteCovariance,
+            None,
+            message.into(),
+        )
+    };
     for m in std::iter::once(&c.lo).chain(c.hi.as_ref()) {
         if m.iter()
             .enumerate()
             .any(|(i, row)| row.iter().enumerate().any(|(j, v)| v != &m[j][i]))
         {
-            return Err(Halt::Blocked(
-                RefusalReason::NonPositiveDefiniteCovariance,
-                None,
-                "asymmetric covariance".into(),
+            return Err(covariance_error("asymmetric covariance"));
+        }
+    }
+    let n = c.lo.len();
+    let dropped = left_null_basis(t, n);
+    if t.len() + dropped.len() != n {
+        return Err(covariance_error(
+            "projection columns are linearly dependent",
+        ));
+    }
+    if rounding.is_zero() {
+        for direction in &dropped {
+            if c.lo
+                .iter()
+                .chain(c.hi.iter().flatten())
+                .any(|row| !dot(direction, row).is_zero())
+            {
+                return Err(covariance_error(
+                    "projection does not span the covariance range",
+                ));
+            }
+        }
+    } else {
+        if c.hi.is_some() {
+            return Err(Halt::Unresolved(
+                "projection rounding requires a point covariance".into(),
+            ));
+        }
+        // Each null equation expresses its free row as a combination of the pivot
+        // rows. Lift the pivot principal block to exhibit one supported covariance
+        // inside the entrywise bounds. The positive projected floor certifies it.
+        let mut lift: Matrix = (0..n)
+            .map(|i| {
+                (0..n)
+                    .map(|j| if i == j { q_one() } else { q_zero() })
+                    .collect()
+            })
+            .collect();
+        for direction in &dropped {
+            let free = direction.iter().rposition(|v| !v.is_zero()).unwrap();
+            lift[free] = direction.iter().map(|value| -value).collect();
+            lift[free][free] = q_zero();
+        }
+        let supported = congruence(&lift, &c.lo);
+        if supported
+            .iter()
+            .zip(&c.lo)
+            .any(|(a, b)| a.iter().zip(b).any(|(x, y)| (x - y).abs() > *rounding))
+        {
+            return Err(covariance_error(
+                "projection does not span the covariance range within its declared rounding bound",
             ));
         }
     }
@@ -1212,7 +1294,7 @@ fn null_contrast(
             let text = real_text(&Real::from_interval(contrast));
             measures.insert("nullspace.contrast".into(), text.clone());
             return Some(format!(
-                "singular covariance with nonzero null-space data contrast {text}; supply an explicit verified range-basis projection via `projected by`"
+                "singular covariance with nonzero null-space data contrast {text}; a marginal fit requires an explicit `projected by ... discard contrasts` clause"
             ));
         }
     }
@@ -1391,7 +1473,7 @@ fn approximate_contrast(
         measures.insert("nullspace.c_residual".into(), report(&covariance, true));
         measures.insert("nullspace.design_residual".into(), report(&design, true));
         return Some(format!(
-            "covariance breakdown with approximate null-space data contrast {text}; supply an explicit verified range-basis projection via `projected by`"
+            "covariance breakdown with approximate null-space data contrast {text}; a marginal fit requires an explicit `projected by ... discard contrasts` clause"
         ));
     }
     None

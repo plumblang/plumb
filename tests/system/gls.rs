@@ -191,6 +191,62 @@ fn covariance_symmetry_compares_numeric_zero_in_small_and_dense_fits() {
 }
 
 #[test]
+fn rounded_range_fit_keeps_null_constraints_and_pin_provenance() {
+    let src = FITS
+        .replace(r#"FITS from "C.fits""#, r#"CSV from "C.csv" layout matrix"#)
+        .replace(
+            "measurement magnitudes",
+            r#"artifact retained: Axes from "range.json"
+artifact basis: FITS from "basis.fits" axes rows_axis, retained
+measurement magnitudes"#,
+        )
+        .replace("  emit", "  projected by basis rounding <= 1e-8\n  emit");
+    let duplicate = r#"
+fit duplicate: magnitudes ~ linear(design)
+  projected by basis rounding <= 1e-8
+  pin five_log10_H0 from ladder.h
+  by validated_gls
+"#;
+    let run = |src: &str, y: [f32; 3], c: &str| {
+        fits_case(
+            src,
+            3,
+            1,
+            image(&[3], y),
+            image(&[1, 3], [1.; 3]),
+            c.as_bytes().to_vec(),
+        )
+        .with_artifact("retained", axis(&["one", "two"]))
+        .with_artifact("basis", image(&[3, 2], [1., 0., 1., 0., 0., 1.]))
+        .check()
+    };
+    let rounded = "1,1,0\n1,1.000000001,0\n0,0,1\n";
+    let pass = run(&format!("{src}{duplicate}"), [1., 1., 2.], rounded);
+    let finding = pass.assert_class("ladder", "compared");
+    assert_eq!(finding.measures["projection.null_contrast_count"], "0");
+    assert_eq!(finding.measures["projection.null_dim"], "1");
+    assert_eq!(finding.measures["dof"], "1");
+    pass.assert_blocked("duplicate", RefusalReason::UnknownDatasetDependence);
+
+    run(
+        &src.replace("chi2 <= 3700", "chi2 <= 0.1"),
+        [1., 1., 2.],
+        rounded,
+    )
+    .assert_conflict("ladder", ConflictKind::CertifiedEnclosure);
+    let inconsistent = run(&src, [1., 1.125, 2.], rounded);
+    let finding =
+        inconsistent.assert_blocked("ladder", RefusalReason::NonPositiveDefiniteCovariance);
+    assert_eq!(finding.measures["projection.null_contrast_count"], "1");
+    assert!(inconsistent.report.emitted.is_empty());
+
+    let indefinite = "1,1,0\n1,0.9,0\n0,0,1\n";
+    let marginal = src.replace("basis rounding", "basis discard contrasts rounding");
+    run(&marginal, [1., 1., 2.], indefinite)
+        .assert_blocked("ladder", RefusalReason::NonPositiveDefiniteCovariance);
+}
+
+#[test]
 fn h0dn_psd_null_contrast_and_explicit_projection() {
     let src = FITS.replace(
         "measurement magnitudes",
@@ -215,7 +271,7 @@ measurement magnitudes"#,
     let refused = run(&src, rank1, [1., 1.]);
     let f = refused.assert_blocked("ladder", RefusalReason::NonPositiveDefiniteCovariance);
     assert!(f.measures.contains_key("nullspace.contrast"));
-    let projected = src.replace("  emit", "  projected by basis\n  emit");
+    let projected = src.replace("  emit", "  projected by basis discard contrasts\n  emit");
     let pass = run(&projected, rank1, [1., 1.]);
     let f = pass.assert_class("ladder", "compared");
     assert_eq!(f.measures["projection.rank"], "1");
@@ -743,7 +799,7 @@ fn h0dn_shape_rank183_projection() {
 artifact basis: FITS from "basis.fits" axes rows_axis, retained
 measurement magnitudes"#,
         )
-        .replace("  emit", "  projected by basis\n  emit");
+        .replace("  emit", "  projected by basis discard contrasts\n  emit");
     let ids = (0..r).map(|i| format!("r{i}")).collect::<Vec<_>>();
     let case = fits_case(
         &src,
