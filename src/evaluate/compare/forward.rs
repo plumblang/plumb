@@ -1922,6 +1922,10 @@ impl<'a> Kernel<'a> {
                         ));
                     }
                     run.noise = self.noise(ctx, obs, model, assuming, &rows, &scale)?;
+                    if let Noise::Precision(_, sha) = &run.noise {
+                        self.measures
+                            .insert(format!("input.{}.precision_sha256", obs.name), sha.clone());
+                    }
                     run.validated_noise = validated::needed(std::slice::from_ref(&run));
                 }
                 Stage::Select { mode, predicate } => {
@@ -2443,6 +2447,7 @@ impl<'a> Kernel<'a> {
         };
         match callee.builtin_ref().unwrap_or_default() {
             "gaussian" => {
+                let precision = named_arg(args, "precision").is_some();
                 if let Some(e) = named_arg(args, "sigma") {
                     let sig = rows
                         .iter()
@@ -2454,16 +2459,61 @@ impl<'a> Kernel<'a> {
                         .collect::<Run<Vec<_>>>()?;
                     return Ok(Noise::Sigma(sig));
                 }
-                if let Some(ExprKind::Name(path)) = named_arg(args, "cov").map(|e| &e.kind) {
+                let matrix_name = if precision { "precision" } else { "cov" };
+                let matrix_label = if precision {
+                    "precision matrix"
+                } else {
+                    "covariance"
+                };
+                if let Some(ExprKind::Name(path)) = named_arg(args, matrix_name).map(|e| &e.kind) {
+                    let name = path.dotted();
+                    if precision
+                        && let Some((_, observable_sha)) = self.axes_of(obs)?
+                        && !self.p.artifacts[&name].axes.iter().all(|axis| {
+                            matches!(self.prog.artifacts.get(&axis.dotted()),
+                                Some(LoadedArtifact::Axes(_, sha)) if sha == &observable_sha)
+                        })
+                    {
+                        return Err(Halt::Blocked(
+                            RefusalReason::AxisMismatch,
+                            Some(name),
+                            "the precision matrix axes differ from the observation's row order"
+                                .into(),
+                        ));
+                    }
+                    let mut normalization = q_one();
+                    if precision
+                        && let Type::Named { args, .. } = &self.p.artifacts[&name].ty
+                        && let [unit] = args.as_slice()
+                    {
+                        let invalid_scale =
+                            || Halt::Failed("invalid precision matrix unit scale".into());
+                        let input = match unit {
+                            TypeArg::Unit(u) => unit_scale(u).ok_or_else(invalid_scale)?,
+                            TypeArg::Name(_) => UnitScale::one(),
+                        };
+                        let want = scale.pow(-2).ok_or_else(invalid_scale)?;
+                        normalization = unit_ratio(&input, &want)?;
+                    }
+                    let n = rows.len();
+                    let exact = |entries, sha| {
+                        if precision {
+                            Noise::Precision(
+                                precision::PrecisionNoise::exact(entries, n, normalization.clone()),
+                                sha,
+                            )
+                        } else {
+                            Noise::Cov(CovSandwich::exact(entries), sha)
+                        }
+                    };
                     if let Some(LoadedArtifact::Dense(d, source, _)) =
                         self.prog.artifacts.get(&path.dotted())
                     {
-                        let n = rows.len();
                         if d.shape != [n, n] {
                             return Err(Halt::Blocked(
                                 RefusalReason::AxisMismatch,
                                 Some(path.dotted()),
-                                "covariance dimensions differ from the observation".into(),
+                                format!("{matrix_label} dimensions differ from the observation"),
                             ));
                         }
                         if let Some((i, j)) = self.prog.asymmetric_decimals.get(&path.dotted()) {
@@ -2486,6 +2536,12 @@ impl<'a> Kernel<'a> {
                         }
                         let dataset_sha256 = source.dataset_sha256().into_owned();
                         if n > crate::evaluate::linalg::EXACT_LDLT_MAX_N || !d.exact {
+                            if precision {
+                                return Ok(Noise::Precision(
+                                    precision::PrecisionNoise::dense(d.clone(), n, normalization),
+                                    dataset_sha256,
+                                ));
+                            }
                             return Ok(Noise::Dense(d.clone(), dataset_sha256));
                         }
                         let entries = d
@@ -2497,13 +2553,28 @@ impl<'a> Kernel<'a> {
                                     .collect()
                             })
                             .collect();
-                        return Ok(Noise::Cov(CovSandwich::exact(entries), dataset_sha256));
+                        return Ok(exact(entries, dataset_sha256));
                     }
                     let Some(LoadedArtifact::Matrix(m, sha)) =
                         self.prog.artifacts.get(&path.dotted())
                     else {
                         return failed(format!("`{}` is not a loaded matrix", path.dotted()));
                     };
+                    if precision
+                        && vector_axes(obs).is_some()
+                        && !m
+                            .labels
+                            .iter()
+                            .map(|label| Some(label.as_str()))
+                            .eq(rows.iter().map(|row| row.id.as_deref()))
+                    {
+                        return Err(Halt::Blocked(
+                            RefusalReason::AxisMismatch,
+                            Some(name),
+                            "precision matrix labels differ from the observation's row order"
+                                .into(),
+                        ));
+                    }
                     let entries = m
                         .entries
                         .iter()
@@ -2517,21 +2588,20 @@ impl<'a> Kernel<'a> {
                                 .collect::<Run<Vec<_>>>()
                         })
                         .collect::<Run<Vec<_>>>()?;
-                    let n = rows.len();
                     if entries.len() != n || entries.iter().any(|r| r.len() != n) {
                         return Err(Halt::Blocked(
                             RefusalReason::AxisMismatch,
                             Some(path.dotted()),
                             format!(
-                                "`{}` is not a {n} x {n} covariance for the rows of `{}`",
+                                "`{}` is not a {n} x {n} {matrix_label} for the rows of `{}`",
                                 path.dotted(),
                                 obs.name
                             ),
                         ));
                     }
-                    return Ok(Noise::Cov(CovSandwich::exact(entries), sha.clone()));
+                    return Ok(exact(entries, sha.clone()));
                 }
-                failed("gaussian noise needs `sigma` or `cov`")
+                failed("gaussian noise needs `sigma`, `cov`, or `precision`")
             }
             "published_null" => {
                 let p = named_arg(args, "p_value")
@@ -3030,6 +3100,7 @@ pub(super) fn covariance_block(
                 hi: entries.hi.as_ref().map(select).transpose()?,
             })
         }
+        Noise::Precision(precision, sha) => Some(precision.covariance(sel, factor, sha)?),
         Noise::PublishedInterval(_) => {
             return Err(Halt::Blocked(
                 RefusalReason::IncompatibleConditioning,

@@ -678,6 +678,7 @@
       "patterns": [
         { "include": "#comment" },
         { "include": "#string" },
+        { "name": "keyword.other.clause.plumb", "match": "(?<![\\w.])precision\\b(?=\\s*=(?![=>]))" },
         { "include": "#named-arg" },
         { "include": "#number" },
         { "include": "#bracket-unit" },

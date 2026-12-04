@@ -372,7 +372,7 @@ inference example_obs : Vector[my_axes, mag] {
 ```
 
 Key stage notes:
-- `noise` supports `gaussian(sigma = <expr>)`, `gaussian(cov = <matrix>)`, `published_null(sigma = <expr>, p_value = <p>)`, `published_limit(confidence = <p>)`, and `published_interval(lower = <quantity>, upper = <quantity>, level = <p>) assuming <construction>`. Post-selected coincidence efficiency is declared with `select truncate latent coincidence(efficiency = <eta>)`.
+- `noise` supports `gaussian(sigma = <expr>)`, `gaussian(cov = <matrix>)`, `gaussian(precision = <matrix>)`, `published_null(sigma = <expr>, p_value = <p>)`, `published_limit(confidence = <p>)`, and `published_interval(lower = <quantity>, upper = <quantity>, level = <p>) assuming <construction>`. Post-selected coincidence efficiency is declared with `select truncate latent coincidence(efficiency = <eta>)`.
 - `select` supports:
   - `select mask covariate <pred>` — ignorable selection on independent covariates (e.g., `my_table["z"] > 0.05`).
   - `select model coordinate curve["rest_energy"] == wimp.rest_energy` selects the tabulated row at the compared theory's predicted rest energy.

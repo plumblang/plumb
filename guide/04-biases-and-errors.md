@@ -9,6 +9,12 @@ $$x = \mu + A\epsilon + S u + W \delta$$
 - $S u$ are **shared Gaussian nuisances** (`nuisance` attached via `shared ... along ...`).
 - $W \delta$ are **deterministic bounded systematics** (`bounded` attached inline or via top-level `shared ... along ...`).
 
+## Gaussian precision matrices
+
+If a release supplies the inverse covariance $P$, declare `noise gaussian(precision = P)` with a matrix artifact. Its rows and columns follow the observation's axis order. For an untyped matrix, the numerical entry $P_{ij}$ is in the reciprocal product of the units of rows $i$ and $j$. For a common entry unit, an explicit annotation such as `Matrix[km^-2]` gives Plumb the scale to convert. The full matrix must be symmetric positive definite. Use a single Gaussian argument, `sigma`, `cov`, or `precision`.
+
+For the full observation, Plumb scores the residual $r$ as $r^\top P r$. A row mask marginalizes the omitted rows. A linear fit uses the same precision for its residual and design columns, including when it emits a factor. Declare any additional shared Gaussian nuisances or bounded shifts separately, and use `includes` on the matrix artifact for any nuisance already represented by the published likelihood.
+
 ## Published centres and fixed covariates
 
 A published centre or event count can be recorded with `value` alone. To score it statistically, declare the applicable uncertainty model. A shared or bounded term can supply the entire declared uncertainty. When a comparison reads a bare empirical centre on either side, including through a derived `value`, Plumb reports `blocked unspecified_uncertainty` and names the source. Adding Gaussian noise downstream leaves that source unresolved. When a definition transforms an observable, pass the observable as an argument, for example `value normalize(reading)`. This carries its uncertainty through the calculation.

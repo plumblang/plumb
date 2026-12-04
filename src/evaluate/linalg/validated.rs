@@ -372,6 +372,44 @@ impl SpdCertificate {
         &self.scales
     }
 
+    /// Apply the certified matrix S P S to a column in coordinates S^{-1} x.
+    pub(crate) fn direct_product_scaled(
+        &self,
+        column: &[f64],
+        radii: &[f64],
+    ) -> Result<Vec<Interval>, CertError> {
+        require_binary64()?;
+        let n = self.scales.len();
+        if column.len() != n
+            || radii.len() != n
+            || column.iter().any(|v| !v.is_finite())
+            || radii.iter().any(|r| !r.is_finite() || *r < 0.)
+        {
+            return Err(loose());
+        }
+        let g = gamma(n + 8);
+        let rounding = if self.exact { 0. } else { 2. * U };
+        self.a
+            .chunks_exact(n)
+            .zip(&self.spans)
+            .map(|(row, span)| {
+                let row = &row[span.clone()];
+                let values = &column[span.clone()];
+                let uncertainty = &radii[span.clone()];
+                let center = dot(row, values);
+                let abs = row.iter().zip(values).map(|(a, b)| (a * b).abs()).sum();
+                let input = row.iter().zip(uncertainty).map(|(a, b)| a.abs() * b).sum();
+                let error = up(dot_error(abs, g, n) + abs_upper(input, g, n));
+                let error =
+                    up(error + up(rounding * up(abs_upper(abs, g, n) + abs_upper(input, g, n))));
+                Ok(Interval::new(
+                    q((center - error).next_down())?,
+                    q(up(center + error))?,
+                ))
+            })
+            .collect()
+    }
+
     fn proposals<const K: usize>(
         &self,
         cols: &[Vec<f64>],

@@ -850,6 +850,24 @@ impl<'a> Kernel<'a> {
                 r.conditioning.join(";")
             }
         });
+        let mut precision_identities = runs
+            .iter()
+            .filter_map(|run| match &run.noise {
+                Noise::Precision(p, sha) => Some(p.receipt_identity(sha, &run.unit, &run.selected)),
+                _ => None,
+            })
+            .peekable();
+        let covariance_sha256 = if precision_identities.peek().is_some() {
+            Some(
+                cov.into_iter()
+                    .filter(|id| !id.is_empty())
+                    .chain(precision_identities)
+                    .collect::<Vec<_>>()
+                    .join(";"),
+            )
+        } else {
+            cov
+        };
         ComparisonRecord {
             metric: metric.to_string(),
             conditioning,
@@ -859,7 +877,7 @@ impl<'a> Kernel<'a> {
                     .unwrap_or_else(|| format!("inline:{}", r.name))
             }),
             prediction_sha256: prediction.to_string(),
-            covariance_sha256: cov,
+            covariance_sha256,
             axis_sha256: join(&|r| r.axis_sha.clone().unwrap_or_default()),
             value,
             unit: unit.to_string(),

@@ -29,6 +29,7 @@ const CLAUSE_WORDS: &[&str] = &[
     "discard",
     "contrasts",
     "rounding",
+    "precision",
     "note",
     "share",
     "with",

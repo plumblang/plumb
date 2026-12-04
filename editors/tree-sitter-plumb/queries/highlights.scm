@@ -33,6 +33,8 @@
 (fold_expression parameter: (identifier) @variable.parameter)
 (quantified_proposition parameter: (identifier) @variable.parameter)
 (named_argument name: (identifier) @property)
+((named_argument name: (identifier) @keyword)
+  (#eq? @keyword "precision"))
 (table_declaration column: (identifier) @property)
 (index_expression column: (string) @property)
 

@@ -24,11 +24,12 @@ pub(super) fn needed(runs: &[ObsRun]) -> bool {
         r.validated_noise
             || matches!(&r.noise, Noise::Absent if r.selected.len() > EXACT_LDLT_MAX_N)
             || matches!(&r.noise, Noise::Dense(..))
+            || matches!(&r.noise, Noise::Precision(..))
             || matches!(&r.noise,Noise::Sigma(s) if s.len()>EXACT_LDLT_MAX_N)
             || matches!(&r.noise,Noise::Cov(c,_) if c.lo.len()>EXACT_LDLT_MAX_N)
     })
 }
-fn loose() -> Halt {
+pub(super) fn loose() -> Halt {
     Halt::Unresolved("covariance or residual exceeds certified binary64 range".into())
 }
 fn midpoint(v: &Interval) -> Q {
@@ -38,7 +39,7 @@ fn radius(v: &Interval) -> Q {
     (&v.hi - &v.lo) / q_int(2)
 }
 
-fn floats(c: &Matrix) -> Run<DenseArtifact> {
+pub(super) fn floats(c: &Matrix) -> Run<DenseArtifact> {
     let n = c.len();
     if c.iter().any(|r| r.len() != n) {
         return Err(loose());
@@ -78,6 +79,7 @@ pub(super) enum Factor {
     Projected(ProjectedSpdCertificate),
     Exact(Ldlt),
     Diagonal(Vec<Real>),
+    Direct(precision::PrecisionFactor),
 }
 impl Factor {
     fn dense_raw(
@@ -129,6 +131,9 @@ impl Factor {
             }
         };
         match noise {
+            Noise::Precision(..) => {
+                Self::from_noise(memo, noise, sel).map_err(NoiseFactorError::Definitive)
+            }
             Noise::Dense(d, sha) => {
                 Self::dense_raw(memo, d, sel, d.exact.then_some(sha.as_str())).map_err(map_cert)
             }
@@ -174,6 +179,7 @@ impl Factor {
     }
     pub(super) fn from_noise(memo: &CertificateSession, noise: &Noise, sel: &[usize]) -> Run<Self> {
         match noise {
+            Noise::Precision(precision, sha) => Ok(Self::Direct(precision.factor(memo, sel, sha)?)),
             Noise::Dense(d, sha) => Self::dense(memo, d, sel, d.exact.then_some(sha.as_str())),
             Noise::Cov(c, _) if c.hi.is_none() => {
                 if c.lo.len() > EXACT_LDLT_MAX_N {
@@ -286,6 +292,7 @@ impl Factor {
 
     pub(super) fn floor_shift(&self) -> Option<(Q, Q)> {
         match self {
+            Self::Direct(_) => None,
             Self::Dense(c) => Some((Q::from_float(c.floor())?, Q::from_float(c.sigma())?)),
             Self::Projected(c) => Some((Q::from_float(c.floor())?, q_zero())),
             Self::Diagonal(s) => Some((s.iter().map(|x| x.iv().sq().lo).min()?, q_zero())),
@@ -316,6 +323,9 @@ impl Factor {
         }
     }
     pub(super) fn gram(&self, cols: &[Vec<Real>]) -> Run<Vec<Vec<Interval>>> {
+        if let Self::Direct(precision) = self {
+            return precision.gram(cols);
+        }
         if let Self::Sandwich(smaller, larger) = self {
             let upper = smaller.gram(cols)?;
             let lower = larger.gram(cols)?;

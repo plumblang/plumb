@@ -57,7 +57,10 @@ A provably empty domain also blocks Lean proofs and refutations.
 The quickstart starts with a labeled CSV table and an `Axes` file. JSON
 `Table` and `Matrix` accept finite numbers and quoted exact values such as
 `"1/3"`. Omit `axis_manifest_sha256` to bind to declared axes automatically.
-In a `Matrix`, use `includes` to list nuisances already in the covariance.
+Use `noise gaussian(precision = P)` when a release gives a symmetric positive
+definite inverse covariance in observation axis order. Plumb scores residuals
+with the precision directly and marginalizes omitted rows when masking.
+In a `Matrix`, use `includes` to list nuisances already in the Gaussian model.
 An optional `"$schema"` string enables editor validation. In an `Axes` file,
 use the case-sensitive declared role name or its unique last segment. See the
 [artifact schemas](schemas/v1/) and [language reference](guide/03-language.md).

@@ -44,6 +44,7 @@ mod exclusion;
 #[doc(hidden)]
 pub mod forward;
 mod kernels;
+mod precision;
 mod rule_validity;
 mod systematics;
 #[doc(hidden)]
@@ -793,6 +794,7 @@ pub enum Noise {
     Absent,
     Sigma(Vec<Real>),
     Cov(CovSandwich, String),
+    Precision(precision::PrecisionNoise, String),
     Null { p_value: Real },
     Limit { confidence: Real },
     PublishedInterval(Box<PublishedInterval>),
@@ -960,6 +962,7 @@ impl ObsRun {
                     }
                 }
             }
+            Noise::Precision(precision, _) => precision.rescale(slopes)?,
             Noise::PublishedInterval(_) => {
                 return Err(Halt::Blocked(RefusalReason::IncompatibleConditioning, Some(self.name.clone()),
                     "declare the published interval in the final observable coordinate, after any transform".into()));

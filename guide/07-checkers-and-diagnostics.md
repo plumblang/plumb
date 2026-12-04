@@ -87,6 +87,8 @@ Use `plumb trace` to see its assumptions and axioms in downstream checks.
 
 For Gaussian comparisons, covariance blocks with more than 64 rows and decimal CSV covariance matrices produce certified bounds `chi2.lo` and `chi2.hi`. For a joint budget `chi2 <= B`, an upper bound at or below `B` establishes agreement and a lower bound above `B` establishes conflict. A bound that straddles the budget can leave the result `unresolved bound_too_loose`, as can a covariance too close to singularity to certify. Shared Gaussian uncertainties enter once per declared nuisance. Bounded offsets retain their declared ranges.
 
+`noise gaussian(precision = P)` applies the same comparison to a released inverse covariance. Plumb refuses mismatched axes and matrices it proves asymmetric or non-positive-definite. For dense inputs it reports certified bounds on the precision-weighted score. Operations that need an explicit covariance block, such as stacking observations, can return unresolved when the block exceeds the conversion budget.
+
 ## Fix a diagnostic
 
 Run `plumb explain <CODE>` for details about a diagnostic you encountered.

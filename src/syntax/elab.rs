@@ -2291,6 +2291,38 @@ impl<'p, 'm> Typer<'p, 'm> {
                 }
             }
             ExprKind::Call { callee, args } if callee.builtin_ref() == Some("gaussian") => {
+                if let Some(precision) = args
+                    .iter()
+                    .find(|arg| arg.name.as_ref().is_some_and(|n| n.text == "precision"))
+                {
+                    if args.len() != 1 {
+                        self.diags.push(error(
+                            Code::DuplicateClause,
+                            model.span,
+                            "`precision` must be the sole Gaussian noise argument",
+                            "choose one of `sigma`, `cov`, or `precision`",
+                        ));
+                    }
+                    let is_matrix = matches!(&precision.value.kind, ExprKind::Name(path)
+                        if matches!(self.artifacts.get(&path.dotted()),
+                            Some(LoadedArtifact::Matrix(..) | LoadedArtifact::Dense(..))));
+                    if !is_matrix {
+                        self.dim_error(
+                            precision.value.span,
+                            "Gaussian precision requires a matrix artifact".into(),
+                        );
+                    } else if let ExprKind::Name(path) = &precision.value.kind
+                        && let Type::Named { args, .. } = &self.p.artifacts[&path.dotted()].ty
+                        && let [unit] = args.as_slice()
+                        && !type_arg_dim(unit).compatible(&want.pow_const(Frac::from_int(-2)))
+                    {
+                        self.dim_error(
+                            precision.value.span,
+                            "precision matrix entries require the inverse square of the observable dimension".into(),
+                        );
+                    }
+                    return;
+                }
                 for arg in args {
                     if arg.name.as_ref().is_some_and(|n| n.text == "sigma") {
                         self.expect_dim(&arg.value, want, scope, "the noise `sigma`");

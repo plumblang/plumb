@@ -237,6 +237,9 @@ pub(super) fn assemble(
                             let matches = match &run.noise {
                                 Noise::Dense(d, sha) => dense_cell(prog, d, sha, row, col)? == q,
                                 Noise::Cov(c, _) => c.lo[row][col] == q && c.upper()[row][col] == q,
+                                Noise::Precision(..) => {
+                                    matrix.lo[r][s] == q && matrix.upper()[r][s] == q
+                                }
                                 Noise::Sigma(sig) if row == col => {
                                     sig[row].sq().exact() == Some(&q)
                                 }
