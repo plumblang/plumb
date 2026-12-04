@@ -804,19 +804,62 @@ fn inline_audit_executes_the_frozen_referee_and_quarantines_the_entry() {
         plumb::runner::run_check_with_std(&fixture.target, Some(&fixture.std), None)
     };
     assert_eq!(check(&fixture).unwrap().report, fixture.report(&[]));
-    let live = Fixture::new("", &format!("import helper\n{candidate}"));
-    fs::write(live.dir.path().join("helper.plumb"), LIBRARY).unwrap();
+
+    let live = tempdir().unwrap();
+    let target = live.path().join("proposal.plumb");
+    let referee = live.path().join("referee.plumb");
+    fs::write(&target, &candidate).unwrap();
+    lock_dir(live.path()).unwrap();
+    fs::write(&referee, LIBRARY).unwrap();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .args(["check", "--json"])
+            .arg(&target)
+            .output()
+            .unwrap()
+    };
+    let refused = |message: &str| {
+        let output = run();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(
+            error["message"].as_str().unwrap().contains(message),
+            "{error}"
+        );
+    };
+    refused("referee.plumb` is not pinned");
+    lock_dir(live.path()).unwrap();
+    let helper = live.path().join("helper.plumb");
+    fs::write(&target, format!("import helper\n{candidate}")).unwrap();
+    for shift in [1, 2] {
+        fs::write(&helper, format!("def candidate_shift = {shift}\n")).unwrap();
+        let output = run();
+        assert!(output.status.success(), "{output:?}");
+        let report: Report = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report.scope_id.as_deref(), Some("frozen"));
+        assert!(report.audit_summary.is_some());
+    }
+    fs::write(&referee, format!("{LIBRARY}\n-- referee edit\n")).unwrap();
+    refused("referee.plumb` does not match its lockfile pin");
+
+    let std_library = LIBRARY.replace("scope frozen", "scope std.frozen");
+    let std_candidate = candidate.replace("against frozen", "against std.frozen");
+    let std_fixture = Fixture::new(&std_library, &std_candidate);
+    fs::write(
+        std_fixture.dir.path().join("helper.plumb"),
+        "def candidate_shift = 2\n",
+    )
+    .unwrap();
+    fs::write(
+        &std_fixture.target,
+        format!("import helper\n{std_candidate}"),
+    )
+    .unwrap();
     assert_eq!(
-        check(&live).unwrap().report.scope_id.as_deref(),
-        Some("frozen")
+        check(&std_fixture).unwrap().report.scope_id.as_deref(),
+        Some("std.frozen")
     );
-    live.refuses(
-        &[],
-        "to freeze the local referee scope before auditing against it.",
-    );
-    let locked = live.audit(&["--locked"]);
-    assert_eq!(locked.status.code(), Some(2), "{locked:?}");
-    assert!(String::from_utf8_lossy(&locked.stderr).contains("help: run `plumb lock "));
+    assert!(!std_fixture.dir.path().join("plumb.lock").exists());
     for (extra, code) in [
         ("scope fake {}", "P0342"),
         ("measurement fake : particle.delta = 0 +- 1", "P0342"),

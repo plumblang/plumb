@@ -1159,7 +1159,7 @@ fn lock_error_message(err: &RunnerError, target: &Path) -> String {
             ))
     {
         return format!(
-            "{err}\nhelp: run `plumb lock {}` to freeze the local referee scope before auditing against it.",
+            "{err}\nhelp: verify the local referee and any edits are intentional, then run `plumb lock {}` to freeze it.",
             shell_path(root)
         );
     }
@@ -1245,11 +1245,15 @@ fn check_command(
         deny,
     } = args;
     let on_error = |error| {
+        let referee_error = matches!(
+            &error,
+            RunnerError::Loader(plumb::loader::LoaderError::LocalReferee { .. })
+        );
         emit_static_error(
             json,
             out.as_deref(),
             error,
-            (locked || audit.is_some()).then_some(target.as_path()),
+            (locked || audit.is_some() || referee_error).then_some(target.as_path()),
             force,
         )
     };

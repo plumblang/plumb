@@ -935,15 +935,10 @@ fn load_library(
         pending.insert("std.core".to_string());
     }
     let mut std_has_scope = false;
-    let mut std_has_errors = false;
     if audit {
         for (name, file) in &std_sources {
             let parsed = parses.get(file);
             std_has_scope |= scope.is_some_and(|scope| declares_scope(&parsed.module, scope));
-            std_has_errors |= parsed
-                .diagnostics
-                .iter()
-                .any(|diag| diag.severity == crate::syntax::diag::Severity::Error);
             if let Some(import) =
                 source_imports(&parsed.module).find(|import| !is_std_module(import))
             {
@@ -955,60 +950,47 @@ fn load_library(
         }
     }
     let mut modules = BTreeMap::new();
-    let mut local_referees = BTreeSet::new();
     if audit
         && workspace_lock.is_none()
         && let Some(scope) = scope
         && !std_has_scope
-        && !std_has_errors
     {
         let root = &workspace_root;
         let mut load = || -> Result<(), LoaderError> {
             let roots = find_local_referees(root, &entry_absolute, scope)?;
-            if external_audit {
-                if roots.is_empty() {
-                    if !is_std_module(scope) && root.join(WORKSPACE_LOCK).exists() {
-                        return Err(LoaderError::MissingLocalScope(scope.to_owned()));
-                    }
-                    return Ok(());
-                }
-                let lock = load_existing_lockfile(root, WORKSPACE_LOCK)?
-                    .ok_or_else(|| LoaderError::MissingWorkspaceLock(root.join(WORKSPACE_LOCK)))?;
-                let (sources, artifacts) = verify_local_referee(
-                    root,
-                    &entry_absolute,
-                    roots,
-                    &lock,
-                    &mut parses,
-                    &mut workspace_ids,
-                )?;
-                // Scope discovery uses live files. Only the verified snapshot can supply it.
-                if !sources
-                    .values()
-                    .any(|file| declares_scope(&parses.get(file).module, scope))
-                {
+            if roots.is_empty() {
+                if !is_std_module(scope) && root.join(WORKSPACE_LOCK).exists() {
                     return Err(LoaderError::MissingLocalScope(scope.to_owned()));
                 }
-                store.extend_from(&artifacts);
-                modules.extend(sources);
-            } else {
-                local_referees = roots;
+                return Ok(());
             }
+            let lock = load_existing_lockfile(root, WORKSPACE_LOCK)?
+                .ok_or_else(|| LoaderError::MissingWorkspaceLock(root.join(WORKSPACE_LOCK)))?;
+            let (sources, artifacts) = verify_local_referee(
+                root,
+                &entry_absolute,
+                roots,
+                &lock,
+                &mut parses,
+                &mut workspace_ids,
+            )?;
+            // Scope discovery uses live files. Only the verified snapshot can supply it.
+            if !sources
+                .values()
+                .any(|file| declares_scope(&parses.get(file).module, scope))
+            {
+                return Err(LoaderError::MissingLocalScope(scope.to_owned()));
+            }
+            store.extend_from(&artifacts);
+            modules.extend(sources);
             Ok(())
         };
-        load().map_err(|source| {
-            if external_audit {
-                LoaderError::LocalReferee {
-                    scope: scope.to_owned(),
-                    root: root.clone(),
-                    source: Box::new(source),
-                }
-            } else {
-                source
-            }
+        load().map_err(|source| LoaderError::LocalReferee {
+            scope: scope.to_owned(),
+            root: root.clone(),
+            source: Box::new(source),
         })?;
     }
-    pending.extend(local_referees.iter().cloned());
     let std_names: Vec<_> = std_sources.keys().cloned().collect();
     while let Some(name) = pending.pop_first() {
         if modules.contains_key(&name) {
@@ -1040,9 +1022,8 @@ fn load_library(
                 }
             } else {
                 let source = read_import(&workspace_root, &relative, &entry_absolute, &entry_file)?;
-                if external_audit
+                if audit
                     && !std_has_scope
-                    && !std_has_errors
                     && path != entry_absolute
                     && let Some(scope) = scope
                     && declares_scope(&parses.get(&source).module, scope)
@@ -1088,18 +1069,6 @@ fn load_library(
             &mut store,
         )?;
     } else {
-        // Inline checks can iterate on a local scope and its observations before freezing it.
-        let mut pending = local_referees.clone();
-        while let Some(name) = pending.pop_first() {
-            if let Some(source) = modules.get(&name) {
-                for import in source_imports(&parses.get(source).module) {
-                    if !is_std_module(&import) && local_referees.insert(import.clone()) {
-                        pending.insert(import);
-                    }
-                }
-            }
-        }
-
         let mut refs = BTreeSet::new();
         let sources = std::iter::once(("", &entry_file))
             .chain(modules.iter().map(|(name, source)| (name.as_str(), source)));
@@ -1112,7 +1081,7 @@ fn load_library(
                 &workspace_root,
                 &parses.get(source).module,
                 &mut workspace_artifact_kinds,
-                !audit || local_referees.contains(name),
+                !audit,
             )?);
         }
         for relative in refs {

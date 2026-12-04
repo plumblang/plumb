@@ -294,7 +294,7 @@ fn init_templates_check_without_lockfiles_and_refuse_clobbering() {
 }
 
 #[test]
-fn audit_and_parity_freeze_local_referees_and_infer_audit_selection() {
+fn check_audit_and_parity_freeze_local_referees() {
     let dir = tempdir().unwrap();
     let root = dir.path();
     let refs = format!("import reference\n{REFEREE}");
@@ -305,6 +305,7 @@ fn audit_and_parity_freeze_local_referees_and_infer_audit_selection() {
     write(root, "proposal.plumb", PROPOSAL);
     write(root, "points.json", r#"{"x":"2"}"#);
     let audit = ["audit", "proposal.plumb"];
+    let check = ["check", "proposal.plumb"];
     let parity = [
         "parity",
         "proposal.plumb",
@@ -315,8 +316,10 @@ fn audit_and_parity_freeze_local_referees_and_infer_audit_selection() {
         "--points",
         "points.json",
     ];
-    let freeze_hint = "to freeze the local referee scope before auditing against it.";
-    for args in [&audit[..], &parity[..]] {
+    let modes = [&audit[..], &check[..], &parity[..]];
+    let freeze_hint =
+        "verify the local referee and any edits are intentional, then run `plumb lock ";
+    for args in modes {
         refuses(root, args, freeze_hint);
     }
     ok(root, &["lock"]);
@@ -333,7 +336,7 @@ fn audit_and_parity_freeze_local_referees_and_infer_audit_selection() {
         original["points"][0]["blocks"]["review::signal"]["chi2"],
         "0"
     );
-    for args in [&audit[..], &parity[..]] {
+    for args in modes {
         ok(root, &[args, &["--locked"]].concat());
     }
 
@@ -372,7 +375,7 @@ fn audit_and_parity_freeze_local_referees_and_infer_audit_selection() {
         ("axes.json", format!("{AXES}\n"), AXES),
     ] {
         write(root, path, &changed);
-        for args in [&audit[..], &parity[..]] {
+        for args in modes {
             let refused = refuses(root, args, path);
             let stderr = String::from_utf8_lossy(&refused.stderr);
             assert!(
@@ -406,6 +409,34 @@ fn audit_and_parity_freeze_local_referees_and_infer_audit_selection() {
         &["audit", "proposal.plumb", "--scope", "review"],
         "available theories: none",
     );
+}
+
+#[test]
+fn malformed_custom_std_does_not_skip_local_referee_pins() {
+    let dir = tempdir().unwrap();
+    let std = dir.path().join("std");
+    let root = dir.path().join("workspace");
+    fs::create_dir(&std).unwrap();
+    fs::create_dir(&root).unwrap();
+    write(&std, "broken.plumb", "def broken =\n");
+    ok(dir.path(), &["lock", "std"]);
+    write(&root, "referee.plumb", REFEREE);
+    write(&root, "proposal.plumb", PROPOSAL);
+    ok(&root, &["lock"]);
+    write(&root, "referee.plumb", &format!("{REFEREE}\n-- edit\n"));
+    for mode in ["check", "audit"] {
+        let args = [mode, "proposal.plumb", "--std", "../std"];
+        refuses(
+            &root,
+            &args,
+            "referee.plumb` does not match its lockfile pin",
+        );
+    }
+    write(&root, "referee.plumb", REFEREE);
+    for mode in ["check", "audit"] {
+        let args = [mode, "proposal.plumb", "--std", "../std"];
+        refuses(&root, &args, "broken.plumb");
+    }
 }
 
 #[test]
