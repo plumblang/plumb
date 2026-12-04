@@ -1,6 +1,9 @@
 # 8. Standard Library (`std/`) Reference
 
-Use `plumb doc std.<module>` to inspect the declarations and their sources. You can import the bundled modules directly in your own checks.
+Import published measurements, assumptions and models from `std`. The worked
+comparisons apply under their stated conditioning and uncertainty models.
+Use `plumb list modules` to browse and `plumb doc std.<module>` to see a
+module's definitions and sources.
 
 ```sh
 plumb doc std.astroparticle.solar_neutrinos
@@ -351,7 +354,7 @@ The selected NGC 4258 outer-halo tip, its extinction correction and the maser di
 
 ### `std.cosmology.cmb.planck_2018` and `std.cosmology.lss.desi_dr2_bao`
 - **Assumptions:** `regime.template_near_fiducial`, `calibration.supplied_ruler`, `stat.gaussian_compressed` (plus all `std.cosmology.recombination` exports).
-- **Pinned DESI DR2 13-row `ALL_GCcomb` artifacts:** `desi_dr2_axes`, `desi_dr2_values`, `desi_dr2_cov` (`std/data/desi_dr2_bao.*.json`).
+- **DESI DR2 `ALL_GCcomb` data.** `desi_dr2_axes`, `desi_dr2_values` and `desi_dr2_cov` describe the order, values and covariance of the 13 data points.
 - **Inferences:**
   - `desi_dr2_bao: Vector[desi_dr2_axes, Dimensionless]`: conditioned on `fiducial_lcdm_template` (`ontology.cold_dark_matter`, `regime.template_near_fiducial`).
   - `planck_2018_base_lcdm_posterior`: shared lineage origin for Planck 2018 VI base-$\Lambda$CDM marginals, under general relativity with constant Newtonian $G$.

@@ -1,105 +1,93 @@
-# Plumb — User & AI-Agent Guide Index (`llms.txt`)
+# Plumb
 
-> Plumb is a formal verification language for empirical and theoretical physics.
-> Declare scientific meaning in `.plumb`, import established results from `std`, and pin raw JSON tables and covariances with `plumb lock`. Use `plumb check` to see verdicts and `--out` to save them in `receipt.json`.
+> Check physics predictions against observations under explicit assumptions.
+> Write the quantities, error models and checks in `.plumb`. Import published
+> measurements and definitions from `std`.
 
-## Use Lean 4 for Machine-Checked Rational Claims (`by lean`)
+## Start here
 
-Plumb is **not** a general theorem prover or computer algebra system. Use Plumb's built-in checkers for physics plumbing (units, biases, covariance, epistemic cycles, intervals, quadrature, derivatives, piecewise/trig/hyperbolic models, polynomial/scaling claims, and two-variable polynomial lower bounds). When a closed comparison `claim` needs a machine-checked proof, for example to discharge a `MathematicalPremise`, **use Lean 4**. Plumb lowers only closed rational comparisons to a Lean target: exact rational arithmetic, unit quantities, integer powers, `def` calls and sums and products over inline tables. Any other claim, including one with free variables or `sqrt`, is `blocked domain_violation`. The proof itself may use any library already present in the local Lake project, such as a vendored **Mathlib** or **Physlib**; nothing is fetched over the network. A verified proof gives a `conditional_result`. A rejected proof is `blocked domain_violation` with Lean's error in the detail, a timeout is `unresolved timeout`, and a missing Lean installation is `blocked backend_unavailable`. Lean never reports a `conflict`.
-- **Sidecar proof:** write `claim c : <prop> by lean "proofs/c.lean"`. Run `plumb lean goal <file.plumb> --claim c` to see the exact Lean target Plumb generates, and `plumb lean init <file.plumb> --claim c` to create the proof file.
-- **Existing Lake project:** write `claim c : <prop> by lean theorem Mod.thm from lake "formal" module Mod`. Local Lake projects build offline in the sandbox from pinned local sources (external libraries such as Mathlib/Physlib are not fetched over the network during `plumb check`).
-- **Premise discharge:** propagate verified results into downstream ledgers with `assumption math.x : MathematicalPremise states <prop> discharged by c` (inspected with `plumb trace`).
-- **Seamless background locking & caching:** `plumb lock` automatically pins `.lean` proof sources and local Lake inputs (including `.lean` proofs inside `std/` and `examples/`). Plumb auto-discovers system Lean / `~/.elan`, checks statement agreement and transitive axioms (via isolated `lake comparator` export verification when available, or kernel-environment replay without loading untrusted extensions), enforces a subprocess timeout (`PLUMB_LEAN_TIMEOUT_SECS`, default `120`), and caches verified results locally so warm checks run in milliseconds. Run `plumb doctor --lean` to inspect backend and cache status (`plumb doc lean`).
+```sh
+plumb init
+plumb check main.plumb --out runs/demo
+plumb trace runs/demo/receipt.json
+```
 
-## Built-In CLI Documentation (Offline, Always Version-Matched)
+Use `plumb init --template basic|data|audit|lean` to choose a starter.
+`check`, `audit` against `std.*`, and `parity` against `std.*` read current
+workspace inputs and record their digests. Use `plumb lock` and `--locked`
+for archival or CI. A workspace referee scope and its dependencies always
+require pins, including for inline `audit ... against ...`.
 
-With the `plumb` binary installed, start with these commands.
+`--out` saves `receipt.json` and `report.md`. Use `--force` to replace an
+attempt. A completed check can report `conflict`, `blocked` or `unresolved`
+and exit 0. Read the verdict. Use `--deny <status>` to fail on that status.
 
-- `plumb doc` — list all guide topics
-- `plumb doc <topic>` — read one page (`mental-model`, `quickstart`, `language`, `biases`, `ladders`, `verdicts`, `checkers`, `std`, or alias `lean` / `parity`)
-- `plumb doc std.<module>` — print any built-in `std` module source verbatim (e.g., `plumb doc std.astronomy.ladder.cepheids`)
-- `plumb doc --all` — print the complete user guide as one Markdown stream
-- `plumb doc --search <query>` — search all guide sections
-- `plumb doc --json` — export structured JSON documentation
-- Look for `overlap.class`, `overlap.count` and `overlap.first` in a joint dependence refusal.
-- Use `CSV layout table` with a header and one axis. The optional `labels "id"` and `objects "object_id"` pins check row identities against the manifest. `layout matrix` reads numeric rows. `layout count_prefixed` reads the dimension followed by its square in entries. Declare matrix axes in order. A square CSV covariance can name its common axis once. Use comma (default) or space as the delimiter. Nonzero decimal covariance entries must fit the normal binary64 range.
-- Gaussian comparisons with a covariance block above 64 rows or a decimal CSV covariance report certified `chi2.lo` and `chi2.hi`. A score enclosure crossing the budget can yield `unresolved bound_too_loose`.
-- A `FITS` artifact reads one finite binary32 or binary64 primary image. Use `axes A` for a value vector and `axes A, A` for a square covariance in row-major order. The coordinates in each manifest follow the on-disk data order.
-- Use `catalogue` and `release` for stable object and row identities. Bind an Axes manifest with `release NAME`; a release may declare `objects CATALOGUE` and `covariance MATRIX`.
-- `derived from benchmark.common` names an opaque data source. Reusing the same tag across observations blocks an independence assumption. Reusing it across a model and its observation blocks circular calibration.
-- `plumb explain <CODE>` — explain any diagnostic code (`P0001`–`P0406`)
-- `plumb list checkers` — list all 20 built-in `by <method>` verification methods (including `lean`)
-- `plumb lean goal <file.plumb> [--claim <name>]` / `plumb lean init` / `plumb doctor --lean` — inspect, scaffold, and diagnose Lean 4 proofs
-- `plumb parity <file.plumb> --theory <T> --scope <S> --points <pts.json>` — export exact per-block `chi2` & Gaussian `log_likelihood = -0.5 * chi2` at fixed points for external MCMC / fitter parity checks
+Declare a `role` to connect data with `theory ... predict`. Use
+`inference ... conditioned on ... requires ...` for model-dependent
+summaries. Keep `bounded` systematics separate from Gaussian covariance.
+Declare shared calibration and data lineage once so Plumb can detect
+cancellation, overlap and circular calibration.
 
-## Guide Pages (`guide/`)
+The quickstart starts with a labeled CSV table and an `Axes` file. JSON
+`Table` and `Matrix` accept finite numbers and quoted exact values such as
+`"1/3"`. Omit `axis_manifest_sha256` to bind to declared axes automatically.
+In a `Matrix`, use `includes` to list nuisances already in the covariance.
+An optional `"$schema"` string enables editor validation. See the [artifact
+schemas](schemas/v1/) and [language reference](guide/03-language.md).
 
-- [Mental Model: How Plumb Thinks](guide/01-mental-model.md): Core philosophy, `.plumb` vs raw JSON vs lockfiles, built-in checkers vs. Lean 4 and external MCMC/fitters, four non-negotiable rules.
-- [Quickstart & Everyday Workflow](guide/02-quickstart.md): Complete runnable `.plumb` example and CLI commands (`check`, `fmt`, `lock`, `trace`, `compare`, `validate`).
-- [The `.plumb` Language Reference](guide/03-language.md): Complete syntax (`let`, `if/then/else`, `deriv`, trig/hyperbolic/inverse builtins), closed unit table, strict JSON schemas (`Axes`, `Table`, `Matrix`), declared `role`s, observables, theories (`extends`, default parameter boxes), inline role predictions with scoped `assuming` clauses, `rule` declarations, Lean premise discharge, claims, compares, scopes.
-- [Uncertainties, Biases & Selection](guide/04-biases-and-errors.md): Statistical `noise`/`shared` nuisances vs deterministic `bounded` systematics (`P0312`), pooling vs exact cancellation, `includes` rules (`P0315`), covariate masks vs outcome truncation.
-- [Stacking Modules, Lineage & Indirect Contradictions](guide/05-composition-and-ladders.md): Multi-module stacking, rules composed onto roles, theory inheritance that drops a replaced prediction's grants, `derived from`, `conditioned on`, cycles (`P0330`), circular calibration, shared-posterior double counting, and `consistency_graph` Minimal Conflict Cores (MUS).
-- [Verdicts, Receipts & CLI Reference](guide/06-verdicts-and-receipts.md): Every `Disposition`, `RefusalReason`, `expect` syntax, `receipt.json` schema (`coverage.uncovered` counts individually blocked and unassessed obligations, `coverage.joint_excluded` lists evaluated blocks skipped from the joint check), `--parent` receipt hash-chaining, `audit_summary` (`status`, `secondary_statuses`, `next_action`, `complexity`, `unused_parameters`, `unsatisfied_conditioning`, `fixed_parameters`, `accommodation`), `plumb parity` for MCMC/fitters, and CLI exit codes (`0`/`1`/`2`/`3`).
-- [Built-In Checkers & Diagnostics](guide/07-checkers-and-diagnostics.md): Exact claim & compare method names, Lean 4 proof workflow (`by lean`), and diagnostic troubleshooting table.
-- [Standard Library (`std/`) Reference](guide/08-std-reference.md): Searchable module index and worked examples across measurement science, condensed matter, civil nuclear physics, particle physics, astronomy and cosmology.
+For an external solver point audit, pass `--class <path>` or `--camb <path>`.
+Plumb records the binary and table digests. Add `--class-sha256` or
+`--camb-sha256` to verify pins. The matching executable pin is required under
+`--locked`.
 
-## Syntax and checks
+For linear fits, `emit (label: role = expr)` names an affine projection.
+Use `pin (a, b) from upstream.view` to keep joint covariance and data
+lineage. `valid p in [lo, hi]` sets a validity range. Use `defect <= d`
+to enclose justified chi-square approximation error over that range.
+[Fit checks and receipt measures](guide/07-checkers-and-diagnostics.md#linear-fits-and-emitted-factors)
 
-- Write multiplication as `2 * pi` and attach unit powers as in `2 kpc^2`.
-- **Angle & expression contracts:** `sin`/`cos`/`tan` take `Angle` (`deg`, `rad`, `arcsec`, `mas`, `uas`; e.g., `sin(x * 1 rad)` for a dimensionless phase) and return `Dimensionless`; `atan`/`asin`/`acos` return `Angle`; `sinh`/`cosh`/`tanh` take and return `Dimensionless`. Local bindings use `let y = e in b`, piecewise uses `if p then a else b` (strict boolean guard, mandatory `else`), and symbolic derivatives use `deriv(x, e)` with dimension `dim(e) / dim(x)`.
-- **Implicit coordinates:** `certified_root(x in range(lo, hi), residual)` returns an enclosure in the units of the strictly ordered bracket. The residual must have one strict derivative sign throughout the bracket, and the endpoint values must enclose zero for every evaluated parameter assignment. Use it in `interval_enclosure` claims and `consistency_graph` predictions.
-- Group declarations with `roles demo { ... }` and `assumptions StatisticalModel { ... }`. Write scalar Gaussian readings as `value +- sigma Unit` and interval boxes (in theory parameters and `compare ... at`) as `name in [lo, hi] Unit` or `name in [lo Unit, hi Unit]`.
-- Use `theory T { assume ... }` to declare premises and `predict role = expression` to predict a role. Use `rule ... requires ... grants ...` to derive roles from other roles. A rule's `valid when` bounds must hold over the whole input range used in a comparison.
-- Set reference checks and frozen policies with `scope ... { baseline ... limit price <= N, free_parameters <= M  alpha <p>  allow ... check ... open ... }`. `alpha` is recorded in the scope's IR hash only; each block's `accept` clause sets its χ² cut. In the candidate module, `audit T against std.module.scope` runs the imported scope with `plumb check`, emitting `audit_summary` (`status`, `secondary_statuses`, `next_action`, `complexity`, `exceeded_limits`, `unused_parameters`, `unsatisfied_conditioning`, `accommodation`). With a `baseline`, a candidate parameter that only the baseline's conflict-core observations read is classified `accommodation` rather than `not_contradicted`. Pass `--parent <receipt.json>` on `plumb check` / `plumb audit` to hash-chain attempts on the same scope, and `--fix <file.json>` on `plumb audit` to hold specific coordinates strictly at supplied points while profiling remaining free parameters without changing `complexity`/`price`.
-- Selective imports accept simple or dotted names, for example `import std.gauge (sm_family_charges as charges, math.sm_three_weyl_families)`.
-- Keep `PhysicalOntology` premises in `inference ... conditioned on <tag> requires <assumptions>` (`P0322`). Satisfy them through theory assumptions, an evaluated prediction, or an evaluated rule.
-- A deeper-tier observation in the referee library can declare `supersedes_for <summary> when not <assumption>` (`P0323`). Under `plumb audit`, a candidate that does not satisfy that requirement of the summary faces the superseding observation instead (the finding's `supersession` measure records it). Without one, the audit is `uncovered` / `escalate_tier` and lists the requirement in `audit_summary.unsatisfied_conditioning`.
-- Keep `bounded` systematics outside `gaussian(...)` (`P0312`). Use `bounded_gaussian` or `consistency_graph`.
-- A measured centre with unspecified uncertainty produces `blocked unspecified_uncertainty` in a statistical comparison, including when used inside a prediction. Declare `noise none assuming <StatisticalModel>` only when using the source as an explicitly fixed record.
-- Use `exclusion_contour` for membership in a published upper limit or a two-sided scalar `published_interval(lower = ..., upper = ..., level = ...)`. Name the statistical construction. The check returns membership at the stated level.
-- For a published mass scan, `select model coordinate curve["rest_energy"] == wimp.rest_energy` selects the candidate's predicted rest energy in the typed column's units. Role aliases preserve identity. A 9 GeV prediction selects 9 GeV even with a separate 40 GeV binding. An off-grid prediction gives `unassessed no_applicable_checker` with `exclusion_contour`. For a manual lookup, use `select mask covariate curve["rest_energy"] == query_energy` with a unit-bearing `at query_energy` binding.
-- Use `sum` or `prod` over inline tables in claims, definitions, or predictions, or in a direct `exact_rational` or `interval_enclosure` claim over a pinned table with one unit declared per column, for example `Table[Dimensionless, mag]`. The table keeps its data lineage. Supply a separate covariance model when comparing observations.
-- In `Table` and `Matrix` artifacts, quote decimal and rational values. Set `axis_manifest_sha256` to the exact digest of the `Axes` file. Run `plumb lock <dir>` to pin the inputs. All three JSON data artifact formats accept an optional `"$schema"` string for editor validation (`https://raw.githubusercontent.com/sprajs/plumb/main/schemas/v1/{axis_manifest,table,matrix}.schema.json`); adding it changes the file bytes and lock digest.
-- Run `plumb lsp` for a stdio Language Server Protocol server (live `P0xxx` diagnostics, hover, go-to-definition including `std.*`, document symbols, and formatting); see `editors/` for VS Code, Neovim, Helix, and Zed setup.
-- Completed checks, including `Conflict` and `Blocked`, exit `0` by default (pass repeatable `--deny <status>` on `check`/`audit` to exit `1` when a status matches). Input and validation errors exit `2` (under `--json`, static errors emit a structured JSON report to stdout and `<out>/diagnostics.json`). Internal or I/O execution errors exit `3`. Use `plumb list checkers|modules|scopes` to inspect built-in checkers, embedded `std.*` modules, and embedded scopes.
+## Use Lean 4
 
-## Built-in unit symbols
+`by lean "proof.lean"` reads a tactic body or a module declaring
+`theorem plumb_checked`. Use
+`by lean theorem Model.balance from lake "formal" module Model` for a
+theorem in a Lake project. Plumb reuses the local `.lake` cache offline,
+tries the declared toolchain, and can fall back to an installed Lean 4
+toolchain. Receipts record `toolchain`, `declared_toolchain`, and
+`lake_packages` where available.
 
-- Dimensionless `1` or `Dimensionless` in annotations
-- Length `m`, `km`, `um`, `nm`, `cm`, `mm`, `fm`, `AU`, `pc`, `kpc`, `Mpc`
-- Time `s`, `ms`, `us`, `ns`, `d`, `yr`, `Gyr`
-- Frequency `Hz`, `kHz`, `MHz`, `GHz`
-- Mass `kg`, `g`, `Msun`
-- Energy `J`, `erg`, `eV`, `meV`, `keV`, `MeV`, `GeV`, `TeV`
-- Area / cross-section `barn`, `mbarn`, `ubarn`, `nbarn`, `pbarn`, `fbarn`
-- Spectral flux density `Jy`, `mJy`, `kJy`
-- Magnitude `mag`, temperature `K`, `mK`, angle `arcsec`, `mas`, `uas`, `deg`, `rad`
-- Force `N`, power `W`, pressure `Pa`
-- Current `A`, charge `C`, potential `V`, resistance `Ohm`, magnetic flux density `T`, `gauss`
-- Amount of substance `mol`
+`plumb lean goal <file.plumb> --claim <name>` prints the exact Lean target
+for a closed rational comparison. `plumb lean init` puts that target in the
+starter sidecar. Plumb checks the statement, replays the theorem's dependencies
+in the Lean kernel, and checks its axioms. A verified proof gives
+`conditional_result`. Use `plumb doctor --lean` to diagnose setup.
 
-Join units without spaces, as in `km/s/Mpc` or `N/A^2`. Both `1/yr` and `yr^-1` express reciprocal years. For prefixes outside the table, write the conversion explicitly, such as `1e-12 s` for a picosecond.
+## CLI reference
 
-Use `correlated name: a, b cov matrix assuming premise` to supply cross-covariance for a joint Gaussian comparison. Scalar pairs also accept a covariance expression in the product of their units. Duplicate rows block even with a declaration.
-Use `--no-cache` with `check`, `audit`, or `parity` for a cold covariance proof. Warm and cold runs have the same audit body.
-A linear fit uses `fit F: y ~ linear(L) as q` and `by validated_gls`. Use `q["axis_id"]` for a parameter and `emit (label: role = expr)` to name an affine projection. L has parameter rows and observation columns.
+| Command | Use |
+| --- | --- |
+| `plumb doc [topic]` | Read the guide offline. Use `--search <query>`, `--all` or `--llms` to search or export it. |
+| `plumb list units\|roles\|modules\|scopes\|checkers [--filter <q>]` | Browse names or filter by substring. |
+| `plumb show <scope>` | Inspect a standard library scope. Also accepts a checker, module or receipt. |
+| `plumb explain <code>` | Read about a reported diagnostic. |
+| `plumb check <file.plumb>` | Check a module. Add `--out <dir>` for a receipt. |
+| `plumb audit <file.plumb> --scope <S> [--theory <T>]` | Test a theory against a scope. The only declared theory is selected automatically. |
+| `plumb parity <file.plumb> --theory <T> --scope <S> --points <points.json>` | Get per-block chi-square and Gaussian log-likelihood at supplied points. |
+| `plumb trace <receipt.json> [check]` | Inspect assumptions, biases and discharged premises. |
+| `plumb compare <left.json> <right.json>` | Check that receipts use comparable observations, uncertainties and test conditions. |
+| `plumb fmt <file.plumb>` | Format a file in place. |
+| `plumb lsp` | Start the editor language server for diagnostics, navigation and formatting. |
 
-Use a fit's name or a named view to consume multiple emitted axes jointly. A
-single coordinate is available as `fit_name.label`. All projections carry the
-full fit identity. The `emitted` receipt map preserves statistical covariance
-and the upstream chi-square separately.
-Fit factors retain signed nuisance loadings and bounded responses. A residual
-constraint on a shared systematic requires a joint fit of the original data.
-Use `pin (a, b) from upstream.view` to retain joint covariance. Every pinned
-role must match, input identities must be disjoint, and the consumer must grant
-upstream conditioning. P0317 identifies repeated pins from the same fit.
+Use `--json` for structured output from checks and audits. See the [editor
+setup](editors/README.md) for VS Code, Neovim, Helix and Zed.
 
-Use `valid p in [lo, hi]` to restrict a design coordinate in its physical
-units. A consumer checks the full range it uses against that validity box.
-Exact affine GLS factors carry zero Gaussianity defect. Use
-`defect <= d` to declare a justified, nonnegative dimensionless upper bound
-on the absolute error in the emitted chi-square contribution over its validity
-domain. Fits add their own defect to any upstream defects and widen the
-chi-square enclosure before judging budgets. With nonzero defect, receipt
-measures named `surrogate_qhat` describe the affine approximation's minimizer.
-An uncertified view is blocked.
+## Guide
+
+- [Mental model](guide/01-mental-model.md) — What Plumb checks and what a verdict establishes.
+- [Quickstart](guide/02-quickstart.md) — Check a theory, a CSV dataset or a Lean 4 proof.
+- [Language](guide/03-language.md) — Syntax, units and data formats.
+- [Uncertainties and selection](guide/04-biases-and-errors.md) — Covariance, bounded and shared systematics, and selection.
+- [Composing results](guide/05-composition-and-ladders.md) — Modules, data lineage and joint conflicts.
+- [Verdicts and receipts](guide/06-verdicts-and-receipts.md) — Audit results, receipts, CLI and exit codes.
+- [Checkers and diagnostics](guide/07-checkers-and-diagnostics.md) — Available methods, Lean 4 and how to fix diagnostics.
+- [Standard library](guide/08-std-reference.md) — Module index and comparisons with published data.

@@ -57,20 +57,25 @@ compare upper_endpoint: released_distance ~ reference_distance
 
 A source may also supply a `value` within the interval. Both endpoints are included at their declared precision. The checker compares one scalar prediction with one published set. A bounded shift shared by the endpoints translates the entire interval coherently. Shared shifts on the prediction pool with those on the interval. The receipt records `interval.lower`, `interval.upper`, `interval.level` and the prediction relative to those endpoint shifts. An entire predicted range inside the set gives `compared`, and a disjoint range gives `conflict`. Attainable bounded shifts on both sides of the membership decision give `systematics_limited`. Uncertified numerical overlap gives `unresolved`. Use a separate observation with a source-backed likelihood for Gaussian scoring or joint fits.
 
-## Rule 1: Deterministic Bounds Never Enter Statistical Covariance (`P0312`)
+## Keep worst-case bounds separate from statistical covariance
 
-If a systematic error only has a worst-case limit ("this calibration drift is at most $\pm 0.02\text{ mag}$"), it is **not** a Gaussian random variable. Plumb forbids placing a `bounded` symbol inside a `gaussian(...)` covariance (`P0312`).
+A calibration drift bounded by $\pm 0.02\text{ mag}$ gives a range of possible
+shifts. Put it in `bounded`. Plumb reports `P0312` if a Gaussian covariance
+includes a bounded systematic.
 
-Instead:
-- Use `gaussian_ldlt` when there are no bounded systematics (only statistical noise + shared Gaussian nuisances).
-- Use `bounded_gaussian` (or `consistency_graph`) when bounded systematics are present. Plumb evaluates the exact best-case and worst-case $\chi^2$ across the bounded box:
-  - If **every** point in the box satisfies the budget -> **`compared`**.
-  - If **no** point in the box satisfies the budget -> **`conflict`**.
-  - If the box **straddles** the budget (some systematic shifts pass, others fail) -> **`systematics_limited`**, naming the exact `limited_by` systematic(s)!
+Use `gaussian_ldlt` for Gaussian errors alone. Use `bounded_gaussian` or
+`consistency_graph` when the comparison includes bounded shifts. At a fixed
+prediction, `bounded_gaussian` reports the following verdicts.
 
-## Rule 2: Shared Biases Pool Coherently and Cancel Exactly
+- `compared` means the budget holds throughout the allowed range of shifts.
+- `conflict` means no allowed shift meets the budget.
+- `systematics_limited` means the verdict depends on the shift. The finding
+  names the relevant systematics in `limited_by`.
 
-Plumb tracks every shared `nuisance` and top-level `bounded` systematic by its **canonical defining symbol** (even across module imports and `as` aliases).
+## Give shared biases one identity
+
+Declare each shared `nuisance` or `bounded` systematic once. Imports and
+aliases retain its identity.
 
 - **When combining two measurements jointly (`compare obs_a, obs_b ~ theory`):**
   Shared Gaussian nuisances add the full rank-1 cross-covariance $\sigma^2 S S^T$ across both blocks (including off-diagonal terms!). Shared bounded systematics share one single $\delta$ coordinate across both observables.
@@ -147,7 +152,7 @@ compare joint_systematics_limited: anchor_ceph, host_ceph ~ ceph_model
   by bounded_gaussian
 ```
 
-## Rule 3: Never Double-Count Nuisances (`includes` vs `shared`)
+## Count each nuisance once
 
 Sometimes a published covariance matrix already marginalizes over a calibration nuisance. Declare that on the matrix artifact (and/or inside the JSON matrix's `"includes"` array):
 
@@ -155,16 +160,20 @@ Sometimes a published covariance matrix already marginalizes over a calibration 
 artifact cov_with_zp : Matrix from "data/sn.cov_full.json" axes sn_axes includes zp_cal
 ```
 
-Plumb then enforces two automatic protections:
-1. **Same observable (`P0315`):** Declaring `shared zp_cal` on an observable whose covariance already `includes zp_cal` is a compile-time error.
-2. **Cross-observable (`UnknownDatasetDependence`):** Combining, stacking, or directly comparing Observable A (whose covariance `includes zp_cal`, hiding its sensitivity vector) with Observable B (which either `shared zp_cal` or also `includes zp_cal`) is refused because the cross-covariance between A and B cannot be reconstructed. To combine them honestly, use statistical-only covariances plus explicit `shared zp_cal along ...` on both!
+Plumb reports `P0315` if the observable also declares `shared zp_cal`.
+A comparison with another observable affected by that nuisance can be
+`blocked unknown_dataset_dependence` because the published covariance leaves
+the cross-covariance unknown. To combine the observables, supply the
+statistical covariance and declare the shared response on both.
 
-## Rule 4: Selection Stages — Covariate Masks vs Outcome Truncation
+## Use a likelihood that accounts for selection on outcomes
 
-Plumb enforces stage ordering and distinguishes two kinds of row selection:
-
-1. **Covariate mask (`select mask covariate <expr>`):** Drops rows based only on independent covariates (e.g., `R > 2 kpc` or `z < 1.5`). Safe for Gaussian likelihoods — unless the mask secretly reads the measured outcome column (directly, through a `def`, or through an aliased table file), in which case Plumb detects the leak and refuses with `UnconsumedBias`!
-2. **Outcome truncation (`select truncate observed <expr>`):** Drops rows based on the noisy measured value itself (e.g., Malmquist magnitude cut `x < 24.5 mag`). A plain Gaussian likelihood (`gaussian_ldlt` / `bounded_gaussian`) cannot ignore outcome truncation and refuses with `Blocked(UnconsumedBias)`.
+`select mask covariate <expr>` selects rows by an independent variable such
+as redshift. `select truncate observed <expr>` selects by the measured outcome,
+such as a magnitude cut. Plumb refuses with `blocked unconsumed_bias` when a
+plain Gaussian comparison faces outcome truncation or a covariate mask reads
+the measured outcome. Stage order matters. A shift applied before an
+outcome cut may change which rows survive.
 
 ## Correlations between observations
 

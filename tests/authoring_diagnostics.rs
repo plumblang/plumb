@@ -376,7 +376,11 @@ fn short_unit_typos_only_suggest_case_corrections() {
         "{diag:?}"
     );
     assert_help(&report, Code::UnknownUnit, "insert `*`");
-    assert_help(&report, Code::UnknownUnit, "`plumb doc language`");
+    assert_help(
+        &report,
+        Code::UnknownUnit,
+        "run `plumb list units` or `plumb doc language`",
+    );
     assert_eq!(diag.fix.as_ref().unwrap().replacement, " * ");
 
     let report = run("claim sanity: 10 hz == 10 Hz by exact_rational", &[]);

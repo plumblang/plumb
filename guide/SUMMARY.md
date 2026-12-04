@@ -1,6 +1,6 @@
 # Summary
 
-- [1. Mental Model: How Plumb Thinks](01-mental-model.md)
+- [1. What Plumb Checks](01-mental-model.md)
 - [2. Quickstart & Everyday Workflow](02-quickstart.md)
 - [3. The `.plumb` Language Reference](03-language.md)
 - [4. Uncertainties, Biases & Selection](04-biases-and-errors.md)

@@ -113,7 +113,9 @@ Use `assumptions <Kind> { ... }` to group assumptions of one kind. Each entry ke
 
 ### `artifact` — External Raw Data Files
 
-External data files are declared by path relative to the workspace root (or `std/` for standard-library modules). Exact-byte SHA-256 digests are stored in `plumb.lock` via `plumb lock`, never inline.
+Give each external file a path relative to the project folder. Use `Axes` to
+name the rows, `CSV` or `Table` for values, and `CSV` or `Matrix` for
+covariance. Start with the [three-file CSV example](02-quickstart.md#check-your-first-dataset-in-60-seconds).
 
 ```plumb
 artifact my_axes  : Axes   from "data/my.axes.json"   rows 3
@@ -125,7 +127,19 @@ artifact full_cov : Matrix from "data/full.cov.json"  axes my_axes includes zp_c
 
 #### Strict JSON Schemas for Data Artifacts
 
-All JSON artifacts reject duplicate keys and unknown fields, except an optional `"$schema"` string for editor autocomplete and validation (pointing to `https://raw.githubusercontent.com/sprajs/plumb/main/schemas/v1/axis_manifest.schema.json`, `table.schema.json`, or `matrix.schema.json`). Adding `"$schema"` changes the file's bytes, so re-run `plumb lock` (and update `axis_manifest_sha256` if added to an `Axes` file). **All numeric entries in tables and matrices must be quoted decimal or rational strings** (e.g., `"0.3473"`, `"1/4"`) so exact rational parsing suffers zero floating-point drift. Both `Table` and `Matrix` must set `axis_manifest_sha256` to the exact SHA-256 hex digest of the referenced `Axes` file (compute it with `sha256sum data/my.axes.json`, then run `plumb lock <dir>`).
+JSON artifacts reject duplicate keys and unknown fields. An optional
+`"$schema"` string enables editor completion and validation. Use the schema
+for [Axes](https://raw.githubusercontent.com/sprajs/plumb/main/schemas/v1/axis_manifest.schema.json),
+[Table](https://raw.githubusercontent.com/sprajs/plumb/main/schemas/v1/table.schema.json),
+or [Matrix](https://raw.githubusercontent.com/sprajs/plumb/main/schemas/v1/matrix.schema.json).
+
+Write numbers in tables and matrices as finite JSON numbers or exact strings
+such as `"67.4"` and `"1/3"`. Plumb parses both forms exactly. A `Table` or
+`Matrix` can supply `axis_manifest_sha256` to verify the exact bytes of its
+`Axes` file. Omit it to bind the data to the declared `Axes` automatically.
+Plumb still checks row labels and order. In a matrix, list any nuisances
+already included in the covariance under `includes`. Leave the field out
+when there are none.
 
 **1. `Axes` (`plumb.axis_manifest/v1`):**
 ```json
@@ -148,12 +162,11 @@ Two fields connect a row to the model side:
 {
   "schema_version": "plumb.table/v1",
   "id": "demo_values",
-  "axis_manifest_sha256": "<exact sha256 hex of demo.axes.json>",
   "columns": ["z", "m_B"],
   "rows": [
-    {"label": "r1", "values": {"z": "0.1", "m_B": "18.50"}},
-    {"label": "r2", "values": {"z": "0.2", "m_B": "20.10"}},
-    {"label": "r3", "values": {"z": "0.3", "m_B": "21.05"}}
+    {"label": "r1", "values": {"z": 0.1, "m_B": "18.50"}},
+    {"label": "r2", "values": {"z": 0.2, "m_B": 20.10}},
+    {"label": "r3", "values": {"z": 0.3, "m_B": 21.05}}
   ]
 }
 ```
@@ -163,20 +176,22 @@ Two fields connect a row to the model side:
 {
   "schema_version": "plumb.matrix/v1",
   "id": "demo_cov",
-  "axis_manifest_sha256": "<exact sha256 hex of demo.axes.json>",
   "labels": ["r1", "r2", "r3"],
-  "includes": [],
   "entries": [
-    ["0.01", "0.002", "0.002"],
-    ["0.002", "0.01", "0.002"],
-    ["0.002", "0.002", "0.01"]
+    [0.01, 0.002, 0.002],
+    [0.002, 0.01, 0.002],
+    [0.002, 0.002, 0.01]
   ]
 }
 ```
 
 ### Finite Artifact Sums and Products
 
-An `exact_rational` or `interval_enclosure` claim can fold over the rows of a pinned `Table` artifact with `sum` or `prod`; inline `table` folds also evaluate inside `def` and `predict` bodies. Declare one unit per column in the artifact type, in the JSON `columns` order. For the `z` and `m_B` columns above, write `Table[Dimensionless, mag]`.
+An `exact_rational` or `interval_enclosure` claim can fold over the rows of a
+`Table` artifact with `sum` or `prod`. Inline `table` folds also evaluate inside
+`def` and `predict` bodies. Declare one unit per column in the artifact type,
+in the JSON `columns` order. For the `z` and `m_B` columns above, write
+`Table[Dimensionless, mag]`.
 
 ```plumb
 artifact my_axes: Axes from "data/my.axes.json" rows 3
@@ -192,11 +207,11 @@ claim normalized_product: prod(r in my_table, r["m_B"] / r["m_B"]) == 1
   by exact_rational
 ```
 
-The column units are declarations supplied by the author from the data release. The numeric JSON contains no column units to check them against. Each cell is scaled by its declared column unit. A vector observable on the same manifest can read a column in its `value` expression, for example `value my_table["m_B"]`. The column is converted from its declared unit to the observable unit. A vector's `select mask covariate` may read typed columns on the same pinned manifest. Coordinate thresholds and comparison bindings must carry the column's physical dimension. Reading an observed response to select rows gives `blocked unconsumed_bias`, including when another declaration names the same column or the compared profile supplies the response. The row binder exposes the column names with those fixed units, so adding a redshift to a magnitude is a dimension error. Products require a dimensionless body, such as the ratio above. Sums and products traverse the exact manifest row order, and nested folds are supported within the evaluation budget. Table row labels, the axis digest and every declared column are checked before evaluation, including columns the expression does not use. The axis manifest must use one uniform row unit spelling.
+The column units are declarations supplied by the author from the data release. The numeric JSON contains no column units to check them against. Each cell is scaled by its declared column unit. A vector observable on the same manifest can read a column in its `value` expression, for example `value my_table["m_B"]`. The column is converted from its declared unit to the observable unit. A vector's `select mask covariate` may read typed columns on the same manifest. Coordinate thresholds and comparison bindings must carry the column's physical dimension. Reading an observed response to select rows gives `blocked unconsumed_bias`, including when another declaration names the same column or the compared profile supplies the response. The row binder exposes the column names with those fixed units, so adding a redshift to a magnitude is a dimension error. Products require a dimensionless body, such as the ratio above. Sums and products traverse the exact manifest row order, and nested folds are supported within the evaluation budget. Table row labels, the axis digest and every declared column are checked before evaluation, including columns the expression does not use. The axis manifest must use one uniform row unit spelling.
 
 Artifact folds currently require a direct `claim` goal with `by exact_rational` or `by interval_enclosure`. Use the latter for certified bounds on sums such as `sum(r in spectrum, ln(r["ratio"]) + sqrt(r["ratio"]) / pi)`. A bare `Table` needs column types before it can be folded. Definitions, comparisons and other claim methods refuse artifact folds. The table must contain at least one row and column. Each fold table may contain at most 65,536 cells, each numeric cell may contain at most 1,024 bytes, and the parsed numerators and denominators together may contain at most 16,777,216 bits. A claim has a shared evaluation budget of 750,000 expression steps, including nested folds.
 
-A passing checksum certifies arithmetic on the pinned central values. With `interval_enclosure`, the reported endpoints bound numerical error. Statistical uncertainty propagation requires an explicit error model and the applicable covariance, including its off-diagonal entries. Fold inputs retain their shared data lineage when claims are used downstream. Running `plumb lock` after changing source or data records new pins, and each check verifies those pins again.
+A passing checksum certifies arithmetic on the supplied central values. With `interval_enclosure`, the reported endpoints bound numerical error. Statistical uncertainty propagation requires an explicit error model and the applicable covariance, including its off-diagonal entries. Fold inputs retain their shared data lineage when claims are used downstream. Use `plumb check --locked` to verify that source and data still match their recorded pins.
 
 ### Inline `table` — Small Tables Directly in `.plumb`
 
@@ -527,7 +542,7 @@ For a single published limit or interval, write `check endpoint: observation by 
 Frozen scope policies:
 - `baseline <theory>` — sets the reference theory used to measure a candidate's added `free_parameters` (when the candidate extends the baseline) and `dropped_assumptions`.
 - `limit price <= N, free_parameters <= M` — caps candidate complexity (`price = free_parameters + numeric_literals + dropped_assumptions`) and added free parameters. `plumb fmt` normalizes each limit onto its own `limit ...` clause.
-- `alpha <p>` — records a decimal significance level strictly in `(0, 1)` on the frozen scope. It is part of the scope's IR hash, but Plumb does not yet derive any χ² cut from it: each block's `accept` clause sets its cut.
+- `alpha <p>` — records a decimal significance level strictly in `(0, 1)` on the frozen scope. Each block's `accept` clause sets its χ² cut separately.
 - `allow <assumptions>` — explicitly authorizes listed library assumptions when asserted by a candidate theory or prediction under audit. Any library `MathematicalPremise` that is `discharged by` a passing library claim is also admitted automatically into conditioned audit blocks without requiring an `allow` entry.
 
 A candidate can declare its theory and referee immediately after the imports. Use the imported scope's full name.

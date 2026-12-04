@@ -117,17 +117,18 @@ compare boosted_must_grant_for_itself: signal_fit ~ boosted
 
 Declare `assume regime.standard` inside `boosted` to run the comparison with the inherited prediction and the new `gain`.
 
-## Automatic Graph Protections
+## Avoid circular dependencies and repeated data
 
-Before running statistics, Plumb builds a unified dependency graph across all loaded modules and enforces three strict guards:
+### Keep dependencies acyclic
 
-### 1. Structural Cycles (`P0330`)
+Imports, definitions, theories, rules, lineage and check prerequisites must
+have a starting point. A loop within or across files produces `P0330`.
 
-Imports, `def`s, conventions, theories (including `extends`), predictions, rules, observables, `derived from`, `invariant` claim targets, and `scope ... after` dependencies must form a DAG. Any loop — direct or spanning multiple files — is rejected at check time with `P0330`.
+### Test against independent data
 
-### 2. Circular Calibration (`CircularCalibration`)
-
-You cannot test a theory or observable against data that already fed into the model side. Plumb traces every underlying **data leaf** (exact content SHA-256 + column for tables, or defining symbol origin for literal observables) on both the observed side and the model side. If they overlap (for example, comparing `cal_anchor` against a `prediction` or an inline `predict` arm derived from `cal_anchor`), Plumb refuses with `Blocked(CircularCalibration)`:
+If a prediction draws on the same data as the observation it is tested
+against, the comparison is `blocked circular_calibration`. In this example,
+`cal_self_model` is derived from `cal_anchor`:
 
 <!-- plumb:check -->
 ```plumb
@@ -149,34 +150,36 @@ compare circular_calibration_refused: cal_anchor ~ cal_self_model
   by gaussian_ldlt
 ```
 
-### 3. Aliased Data & Shared-Posterior Double Counting (`UnknownDatasetDependence`)
+### Account for overlap between observations
 
-Two observables in a joint `compare obs_a, obs_b ~ theory` (or two inputs stacked into one observable) must not read the same underlying data leaf:
+A joint comparison cannot count the same data twice. Copying a data file
+under a new name preserves its identity. A ladder summary and an anchor
+it uses also share inputs. Two marginals from one fit, such as
+`planck_2018_h0` and `planck_2018_rd`, cannot be treated as independent.
+The finding `blocked unknown_dataset_dependence` flags dependence the
+comparison has not accounted for.
 
-- Copying a JSON table to a second file name does not fool Plumb — data leaves are keyed by **content SHA-256**.
-- Combining an upstream rung with a downstream summary derived from it (e.g., `shoes_2022_h0` alongside `ngc4258_maser`) is refused.
-- Combining two published marginals from the **same posterior** (e.g., `planck_2018_h0` and `planck_2018_rd`, which both declare `derived from planck_2018_base_lcdm_posterior`) is refused so they can never be falsely treated as independent Gaussians.
+## Find conflicts that appear only in joint checks
 
-## Indirect Contradictions & Minimal Conflict Cores (`consistency_graph`)
+Use `consistency_graph` to test whether one point in the parameter box can
+meet the joint budget. A passing result records a witness in
+`witness.<parameter>` and certified bounds on the joint minimum in
+`chi2_min.lo` and `chi2_min.hi`. For independent partitions, `q_dmap.lo` and
+`q_dmap.hi` bound the difference between the joint minimum and the sum of
+the separate minima.
 
-When testing a network of measurements against a multi-parameter theory over a compact parameter box (`at p in [lo, hi], ...`), `consistency_graph` checks whether **one single shared parameter point** satisfies all measurements simultaneously within the budget:
+If the lower bound exceeds the budget throughout the box, Plumb reports
+`conflict certified_enclosure` and looks for minimal conflict cores. A core
+is a group of observations whose conflict disappears when any member is
+removed. In the receipt, `conflict_core` names a conflicting group.
+`conflict_core.minimal = "proved"` certifies its minimality.
+`conflict_cores` lists up to 20 certified minimal cores.
+`conflict_cores.complete` tells you whether that list is exhaustive.
+Fixed parameter bindings in a conflict appear as `<check>::fixed.<parameter>`
+in the assumptions.
 
-- **Feasible -> `Compared`:** Plumb finds and certifies a concrete witness point `(p_1, p_2, ...)` inside the box whose certified upper bound $\chi^2_{\text{hi}} \le \text{budget}$, and records the witness and bounds in the receipt's `measures`:
-  - `chi2_min.lo` and `chi2_min.hi` — two-sided certified enclosure of the minimum joint $\chi^2$ over the box (refined past the first feasible witness).
-  - `witness.<p>`, `witness.<p>.unit`, `at.<p>.unit`, and `param.<p>.lo` / `param.<p>.hi` / `param.<p>.unit` — witnesses and surviving parameter ranges converted back to each parameter's declared unit (`km/s/Mpc`, `Mpc`, `deg`, `rad`, `mag`, etc.). Systematic shift witnesses (`witness.systematic.<label>`) are recorded in SI because a single shared systematic can couple observables with different units.
-  - `q_dmap.lo` and `q_dmap.hi` — certified two-sided enclosure of the partition-tension statistic $Q_{\mathrm{DMAP}} = \chi^2_{\min}(A \cup B) - \sum_k \chi^2_{\min}(k)$ across independent observable blocks (emitted only when no shared Gaussian nuisance or bounded systematic couples distinct blocks).
-- **Infeasible -> `Conflict(CertifiedEnclosure)`:** Plumb certifies that $\chi^2$ exceeds the budget everywhere in the box, then runs MARCO minimal unsatisfiable subset (MUS) enumeration to isolate minimal conflict cores (up to 20 cores, bounded by deterministic solve and exploration budgets). A minimal core contains a conflict that disappears when any remaining member is removed.
-  - In `receipt.json`, the finding's `measures` record:
-    - `conflict_core` — comma-separated list of observables in the first minimal core
-    - `conflict_core.size` — number of observables in that core
-    - `conflict_core.minimal` — `"proved"` when minimality is certified
-    - `conflict_core.assumptions` — comma-separated assumptions carried by the core
-    - `conflict_cores` — semicolon-separated list of all certified minimal cores found (up to 20)
-    - `conflict_cores.complete` — `"true"` when enumeration exhausted all minimal cores within the cap and solver budgets, `"false"` otherwise
-    - `chi2_min.lo` and `core.chi2_min.lo` — certified lower bounds proving $\chi^2 > \text{budget}$ everywhere in the box
-  - On `Conflict` (and only on `Conflict`), any fixed parameter binding `at p = v` is recorded in the assumption ledger as `<name>::fixed.<p>` so fixed-point refutations explicitly show what was held constant without polluting passing ledgers.
-
-Here is a runnable example where `obs_x`, `obs_y`, and `obs_sum` form an indirect contradiction (forcing `x + y = 0` vs `x = 5, y = 5`) while `obs_bystander` is completely consistent — and Plumb isolates the exact 3-observable minimal conflict core (`conflict_core = "obs_x,obs_y,obs_sum"`):
+In this example, `obs_x`, `obs_y` and `obs_sum` require incompatible
+values of $x + y$. Plumb reports `conflict_core = "obs_x,obs_y,obs_sum"`.
 
 <!-- plumb:check -->
 ```plumb

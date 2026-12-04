@@ -4,27 +4,57 @@
 
 | Method | Best for | What it certifies |
 | --- | --- | --- |
-| `exact_rational` | Exact arithmetic identities and finite sums/products over inline tables and typed `Table` artifacts | Exact rational arithmetic (`Q`) with zero rounding error. |
+| `exact_rational` | Exact arithmetic identities and finite sums/products over inline tables and typed `Table` artifacts | Exact rational arithmetic. |
 | `exact_enumeration` | Finite discrete checks (e.g., Bell/CHSH local vertices) | Exhaustive exact evaluation over finite sets. |
 | `exact_symbolic` | Polynomial, radical-field, and domain-guarded transcendental identities | Symbolic equality/inequality in exact polynomial/radical form, symbolic `deriv`, and domain-checked `exp`/`ln`/`sqrt` reductions. |
 | `exact_scaling` | Structural non-identifiability (`forall s in (0, inf), invariant prediction under ...`) | Exact multiplicative scaling invariance (even through integrals like `I_flat`). |
 | `exact_witness` | Existential or counterexample witnesses (`witness x = ...`) | Exact evaluation of the supplied witness point. |
 | `sos_certificate` | Polynomial lower bounds `forall x in [a, b], forall y in [0, inf), p(x, y) >= m` with `p` at most quadratic in `y` | The exact minimum, located at a rational critical point and certified by exact Sturm-sequence and discriminant checks. It is not a general sum-of-squares search: other shapes, more variables or an irrational minimizer are `unresolved`. |
 | `finite_monotone_bound` | Theory correspondence on finite intervals (`T supports cond(...)` / `T conflicts cond(...)`) | Certified finite-domain enclosure and monotone error bounds. |
-| `interval_enclosure` | Inequalities involving `sin`/`cos`/`tan`, `sinh`/`cosh`/`tanh`, `atan`/`asin`/`acos`, `log10`/`ln`/`exp`/`sqrt`, `let`, `if`, `deriv`, `certified_root`, `pi`, `pc` | Outward-rounded validated interval arithmetic, including finite sums and products over pinned typed tables in claim goals. |
+| `interval_enclosure` | Inequalities involving `sin`/`cos`/`tan`, `sinh`/`cosh`/`tanh`, `atan`/`asin`/`acos`, `log10`/`ln`/`exp`/`sqrt`, `let`, `if`, `deriv`, `certified_root`, `pi`, `pc` | Outward-rounded validated interval arithmetic, including finite sums and products over typed tables in claim goals. |
 | `exact_quadrature` | Exact polynomial integrals | Exact integration of polynomial integrands. |
 | `certified_quadrature` | Transcendental integrals (e.g., `r_d_comoving`, `I_flat`) | Certified adaptive Gauss-Legendre quadrature with rigorous remainder bounds. |
 | `asymptotic_ratio` | Limit ratios with explicit remainder premises | Asymptotic limit ratio verification. |
-| `lean` | External machine-checked Lean 4 proofs | Verifies a sidecar proof (`by lean "proofs/file.lean"`) or local Lake theorem (`by lean theorem Mod.thm from lake "formal" module Mod`) against the Plumb-generated target and audits exact transitive axioms. |
+| `lean` | External machine-checked Lean 4 proofs | Verifies a sidecar proof (`by lean "proofs/file.lean"`) or local Lake theorem (`by lean theorem Mod.thm from lake "formal" module Mod`) against the Plumb-generated target and checks the axioms it depends on. |
 
-### When & How to Use Lean 4 (`by lean`)
+### Check a proof with Lean 4
 
-Plumb's built-in checkers intentionally cover a compact set of exact rational, polynomial/radical, scaling, polynomial lower-bound, interval, derivative, quadrature, and asymptotic shapes. When a closed comparison `claim` needs a machine-checked proof, for example to discharge a `MathematicalPremise`, **use Lean 4** rather than working around `Unresolved`. Plumb lowers only closed rational comparisons to a Lean target: exact rational arithmetic, unit quantities, integer powers, `def` calls and sums and products over inline tables. Any other claim, including one with free variables, `sqrt` or trigonometric functions, is `blocked domain_violation`. A verified proof gives a `conditional_result` with `machine_checked_certificate` evidence. A rejected proof is `blocked domain_violation` with Lean's error in the detail, a timeout is `unresolved timeout`, and a missing backend is `blocked backend_unavailable`. Lean never reports a `conflict`.
+Use `by lean` to check a proof of a closed rational comparison. Supported
+expressions include rational arithmetic, quantities with units, integer powers,
+`def` calls and sums or products over inline tables. Choose another checker for
+claims with free variables or functions such as `sqrt` or `sin`.
 
-- **Sidecar proofs (`by lean "proofs/file.lean"`):** Run `plumb lean goal model.plumb --claim balance` to inspect the exact Lean theorem target Plumb generates, and `plumb lean init model.plumb --claim balance` to scaffold the sidecar proof file. For closed rational arithmetic and table folds, `by decide +kernel` checks the decision procedure in Lean's kernel. Paths are relative to the workspace root (or `std/` for standard-library proofs). Run `plumb lock` after changing a proof in a locked workspace.
-- **Existing Lake projects:** Write `by lean theorem Model.balance from lake "formal" module Model`. Plumb auto-pins the local Lake sources and builds them offline in the sandbox before verifying the theorem against its independently generated target. Because builds run offline without network access, external dependencies such as Mathlib or Physlib must already be locally vendored/staged inside the pinned Lake project rather than fetched during `plumb check`.
-- **System Lean, verification modes, caching, and diagnostics:** Plumb automatically discovers system Lean / `~/.elan` (honoring `lean-toolchain` when present). When `lake comparator` and sandboxing are available, Plumb verifies exported proof terms in isolation without loading untrusted `.olean` files; on older toolchains without `lake comparator`, Plumb compiles in the sandbox and replays the kernel environment without loading untrusted extensions (cross-checking `#print axioms`). Verification subprocesses are bounded by a timeout (`PLUMB_LEAN_TIMEOUT_SECS`, default `120` seconds). Verified results are cached in a private (`0700`) user cache outside the workspace and project git repositories so warm checks run in milliseconds. Run `plumb doctor --lean` to inspect backend mode and whether the local cache is active (or why it is disabled). A machine without Lean reports `blocked backend_unavailable` only on reachable Lean checks.
-- **Discharging premises:** A `MathematicalPremise` can declare `states <proposition>` followed by `discharged by <claim>`. The supplying claim must establish the same proposition; its own assumptions and exact Lean axioms remain visible in `receipt.json` and `plumb trace`.
+Run `plumb lean goal model.plumb --claim balance` to see the exact statement.
+Use `by lean "proofs/balance.lean"` with a tactic body or a complete module
+that declares `theorem plumb_checked`.
+`plumb lean init model.plumb --claim balance` creates a sidecar with the
+proposition in a `-- Target:` comment. To use a theorem in a Lake project,
+write `by lean theorem Model.balance from lake "formal" module Model`.
+See the [worked examples](02-quickstart.md#plug-in-your-existing-lean-4-proof-in-60-seconds).
+
+Plumb tries the project's declared Lean 4 toolchain and falls back to an
+available installed toolchain if needed. For a Lake proof, it reads the
+local `.lake` cache into a private copy, including available Mathlib or Physlib
+packages, and builds offline. Use `plumb doctor --lean` to inspect
+toolchain and cache availability.
+
+Lean checks that the proof establishes the generated statement. Plumb
+replays the theorem's dependency closure in the Lean kernel and verifies
+the axiom report. The permitted axioms are `Classical.choice`, `Quot.sound`
+and `propext`. A proof that relies on `sorry` or another axiom is blocked.
+
+| Result | Meaning |
+| --- | --- |
+| `conditional_result` | The proof passed. The receipt records the actual `toolchain`, proof inputs and axioms, plus `declared_toolchain` and `lake_packages` when available. |
+| `blocked missing_asset` | The Lean sidecar or project proof sources are unavailable. Check the path. |
+| `blocked domain_violation` | The claim is outside the supported fragment, or Lean rejected the proof, statement or axioms. Read the finding detail. |
+| `blocked backend_unavailable` | Plumb could not find a usable Lean backend. Run `plumb doctor --lean`. |
+| `unresolved timeout` | Verification ran out of time. Set `PLUMB_LEAN_TIMEOUT_SECS` to change the 120-second timeout. |
+
+Use `assumption math.balance: MathematicalPremise states <proposition>
+discharged by balance` to use a verified claim as a premise. The proof must
+establish the same proposition. Use `plumb trace` to see its assumptions and
+axioms in downstream checks.
 
 ## Built-In Compare Checkers (`compare ... by <method>`)
 
@@ -32,7 +62,7 @@ Plumb's built-in checkers intentionally cover a compact set of exact rational, p
 | --- | --- | --- |
 | `gaussian_ldlt` | Point comparisons with Gaussian noise and shared Gaussian nuisances | Checks positive definiteness and evaluates $\chi^2$ with shared nuisances. Large and decimal covariance blocks support certified enclosures with bounded offsets. |
 | `bounded_gaussian` | Point comparisons with Gaussian noise + deterministic `bounded` systematics | Exact $LDL^T$ combined with box/vertex evaluation over bounded systematics (`compared`, `conflict`, or `systematics_limited`). |
-| `consistency_graph` | Multi-observable networks over compact parameter boxes (`at p in [lo, hi]`) | Certified joint feasibility witness with two-sided $\chi^2_{\min}$ enclosure, declared-unit bounds/witnesses, and `q_dmap` partition tension — OR proven `Conflict(CertifiedEnclosure)` with MARCO all-MUS minimal conflict cores (`conflict_cores`). |
+| `consistency_graph` | Multi-observable networks over compact parameter boxes (`at p in [lo, hi]`) | Bounds on the joint minimum $\chi^2$ and a shared parameter witness when certified. For a proven conflict, see `conflict_cores`. |
 | `gaussian_bound` | Scalar Gaussian upper/lower bound tests (e.g., Bell/CHSH without post-selection) | Certified Gaussian bound comparison. |
 | `postselected_bound` | Post-selected Bell/CHSH tests (`select truncate latent coincidence(efficiency = eta)`) | Enforces Larsson's post-selected local bound $4/\eta - 2$ before testing. |
 | `published_null_test` | Comparing a theory against a published null interval/bound | Certified null-bound test. |
@@ -40,7 +70,9 @@ Plumb's built-in checkers intentionally cover a compact set of exact rational, p
 
 For Gaussian comparisons, covariance blocks with more than 64 rows and decimal CSV covariance matrices produce certified bounds `chi2.lo` and `chi2.hi`. For a joint budget `chi2 <= B`, an upper bound at or below `B` establishes agreement and a lower bound above `B` establishes conflict. A bound that straddles the budget can leave the result `unresolved bound_too_loose`, as can a covariance too close to singularity to certify. Shared Gaussian uncertainties enter once per declared nuisance. Bounded offsets retain their declared ranges.
 
-## Common Diagnostic Codes (`plumb explain <CODE>`)
+## Fix a diagnostic
+
+Run `plumb explain <CODE>` for details about a diagnostic you encountered.
 
 | Code | Name | Quick fix |
 | --- | --- | --- |
@@ -53,7 +85,7 @@ For Gaussian comparisons, covariance blocks with more than 64 rows and decimal C
 | `P0207` | `MethodGoalMismatch` | Pick a verification method matching your goal shape (see tables above). |
 | `P0301` | `DimensionMismatch` | Fix unit arithmetic so both sides of `==`, `<=`, `+`, `-`, or parameter/return annotations have matching physical dimensions. Also raised when an observable's unit, a prediction or rule arm, a parameter's default box, or a member that replaces an inherited one does not have the dimension it must. |
 | `P0302` | `RoleMismatch` | Compare observables with matching roles, or connect a theory via an inline prediction. Also raised when an axis manifest row names a role that is not declared (or a bare name several roles share), an arm is labelled with a role that is not a target, or a target has no arm. |
-| `P0312` | `BoundedInCovariance` | Keep `bounded` systematics out of `gaussian(...)`; attach them with `bounded` or `shared` and use `bounded_gaussian` / `consistency_graph`. |
+| `P0312` | `BoundedInCovariance` | Give bounded shifts their own `bounded` or `shared` stage and use `bounded_gaussian` or `consistency_graph`. |
 | `P0315` | `NuisanceDoubleCounted` | Do not declare `shared u` on an observable whose covariance already `includes u` (or duplicate `shared u`). |
 | `P0321` | `PredictionWithoutLineage` | Add `derived from <inputs>` to every `prediction`. |
 | `P0322` | `OntologyInMeasurement` | Move `PhysicalOntology` assumptions off `measurement`; declare the model-conditioned quantity as `inference ... conditioned on ... requires ...`. |
@@ -64,11 +96,13 @@ For Gaussian comparisons, covariance blocks with more than 64 rows and decimal C
 | `P0343` | `CandidateAssumptionNamespace` | Declare each new candidate premise under `<family>.cand.<name>`. |
 | `P0401` | `RowCountMismatch` | Match the `rows N` pin on `artifact` with the actual number of rows in the JSON file. |
 | `P0402` | `ArtifactHashMismatch` | File bytes differ from `plumb.lock`; verify the change and re-run `plumb lock`. |
-| `P0403` | `HashHole` | Run `plumb lock` so the artifact's SHA-256 is recorded in `plumb.lock`. |
+| `P0403` | `HashHole` | A required file is absent from the lockfile. For a locked check or CI replay, verify the file and run `plumb lock .` to record it. |
 | `P0404` | `InvalidDataArtifact` | Supply complete bytes in the declared format. For a Git LFS pointer, run `git lfs pull`. |
 | `P0405` | `ArtifactShapeMismatch` | Check covariance dimensions, manifest identity and axis order. |
 | `P0406` | `ReleaseRowConflict` | Check the release statement, object catalogue, duplicate IDs and metadata for repeated rows. |
-| `P0407` | `InvalidFoldTable` | Supply a pinned, nonempty typed `Table` with matching axes, complete numeric columns and values within the fold resource limits. |
+| `P0407` | `InvalidFoldTable` | Supply a nonempty typed `Table` with matching axes, complete numeric columns and values within the fold resource limits. |
+
+## Linear fits and emitted factors
 
 `validated_gls` is the method for a linear `fit`. P0316 flags an emission that cannot be expressed as an affine function of the named fitted coordinates with exact rational coefficients.
 
@@ -99,7 +133,7 @@ a negative Gaussianity defect.
 
 ## CLASS thermodynamics at one cosmological point
 
-A frozen scope can admit a T3 point diagnostic with `backend class` or
+A scope can use a CLASS calculation at one point with `backend class` or
 `backend class_ede` inside its braces. In the candidate entry, bind an output
 explicitly inside the selected theory. For example, this CLASS-EDE binding names
 the comoving sound horizon at baryon drag:
@@ -127,17 +161,20 @@ Both configurations use HyRec, BBN helium, one 0.06 eV massive neutrino
 and a 2.7255 K photon temperature. The public CLASS configuration uses the
 2025 BBN table and the EDE configuration uses the 2017 table. Use an
 installed CLASS or CLASS-EDE executable that supports the selected
-configuration, with the pinned `external/` tables beside it. Supply the
-expected SHA-256 of the executable. The adapter follows the settings and
-output formats from these reference sources.
+configuration, with its `external/` tables beside it. The adapter follows the
+settings and output formats in the reference sources.
 [CLASS reference](https://github.com/lesgourg/class_public/tree/3ad9caf3f9425cc7d6e17298e82c5b7b61f7bee3),
 [CLASS-EDE reference](https://github.com/mwt5345/class_ede/tree/5a131c91d657dd9a7c6364cc45b038710f8d0d97)
 
 ```sh
-plumb lock .
-plumb audit point.plumb --theory proposal --scope frozen \
-  --class "$CLASS_BINARY" --class-sha256 "$EXPECTED_SHA256" --out point-attempt
+plumb audit point.plumb --scope frozen --class "$CLASS_BINARY" --out point-attempt
 ```
+
+`--class` uses the executable and tables on disk and records their digests
+in the receipt. Supply `--class-sha256` to verify the executable against a
+known digest and the tables against the reference digests. `--locked`
+requires that executable pin and verifies workspace inputs. The example's
+local `frozen` scope and its dependencies must already be in `plumb.lock`.
 
 Use the bound names in ordinary predictions. Each observation keeps its
 conditioning. A referee-declared `supersedes_for` can route a dropped premise
@@ -210,17 +247,18 @@ wavenumber cutoff. Account for these differences in high-ℓ comparisons.
 
 Use an installed native CAMB executable that accepts the requested settings
 and reports compatible point outputs. Place
-`HighLExtrapTemplate_lenspotentialCls.dat` beside it. `--camb` selects the
-executable and `--camb-sha256` pins its bytes. The template defaults to the
-digest from the reference release. Supply `--camb-template-sha256` for an
-explicitly reviewed replacement template.
+`HighLExtrapTemplate_lenspotentialCls.dat` beside it.
 [CAMB reference](https://github.com/cmbant/CAMB/tree/53c1f1c0208f75223cf3da2b163187deb7310f42)
 
 ```sh
-plumb lock .
-plumb audit point.plumb --theory proposal --scope frozen \
-  --camb "$CAMB_BINARY" --camb-sha256 "$EXPECTED_SHA256" --out point-attempt
+plumb audit point.plumb --scope frozen --camb "$CAMB_BINARY" --out point-attempt
 ```
+
+`--camb` uses the executable and template on disk and records their digests.
+Supply `--camb-sha256` to verify the executable and the reference template.
+Use `--camb-template-sha256` to verify a reviewed replacement template.
+`--locked` requires the executable pin and verifies workspace inputs.
+The local `frozen` scope and its dependencies must already be in `plumb.lock`.
 
 The receipt records the reported solver version, settings, binary and
 template digests, and typed quantities with their print-rounding and

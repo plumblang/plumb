@@ -1,8 +1,13 @@
 # 2. Quickstart & Everyday Workflow
 
-## Your First `.plumb` File
+In an empty directory, run `plumb init` and `plumb check main.plumb`.
+To start with a different example, pass `--template basic|data|audit|lean`
+and choose one of the four names.
 
-Save the following as `demo.plumb`. It declares a speed, records its Gaussian uncertainty in one line, and checks two predictions against the same $\chi^2$ budget.
+## Check your first theory in 60 seconds
+
+Save this as `demo.plumb`. It compares two predicted speeds with a measurement
+of 300 km/s and a Gaussian standard deviation of 10 km/s.
 
 <!-- plumb:check -->
 ```plumb
@@ -36,78 +41,187 @@ Run `plumb check` to see both verdicts.
 plumb check demo.plumb
 ```
 
-- `check_consistent` evaluates $\chi^2 = ((300 - 305)/10)^2 = 1/4 \le 4$ -> **`compared`**.
-- `check_conflict` evaluates $\chi^2 = ((300 - 350)/10)^2 = 25 > 4$ -> **`conflict (declared_budget_exceeded)`**.
-- The command exits with code `0`. Both verdicts are completed checks.
-- The prediction applies to any measurement of `demo.speed`.
+Plumb reports `compared` for 305 km/s ($\chi^2 = 0.25$) and
+`conflict declared_budget_exceeded` for 350 km/s ($\chi^2 = 25$). Both checks
+complete successfully. The declared budget is 4.
 
-## Everyday CLI Workflow
+## Check your first dataset in 60 seconds
 
-### 1. Format canonically
+Create these three files in an empty folder. This example treats the two readings
+as independent, each with a Gaussian standard deviation of 10 km/s.
 
-```sh
-plumb fmt demo.plumb          # rewrite in canonical Plumb style
-plumb fmt --check demo.plumb  # fail (exit 2) if not formatted
+**`obs.csv`**
+
+```csv
+id,speed
+first,300
+second,310
 ```
 
-### 2. Lock a workspace (`plumb.lock`)
+**`axes.json`**
 
-Whenever your workspace has `.plumb` files and/or external JSON data files (`artifact ... from "..."`), generate or verify `plumb.lock`:
-
-```sh
-plumb lock my_project          # creates or updates my_project/plumb.lock
-plumb lock --check my_project  # verifies exact-byte SHA-256 of every module & artifact
+```json
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "speed_readings",
+  "items": [
+    {"id": "first", "role": "demo.speed", "unit": "km/s", "coordinate": "trial=1"},
+    {"id": "second", "role": "demo.speed", "unit": "km/s", "coordinate": "trial=2"}
+  ]
+}
 ```
 
-If you edit a `.plumb` module or a data file, `plumb lock --check` fails with exit code `2` until you deliberately re-run `plumb lock` (which bumps the module's revision and records `supersedes`).
+**`analysis.plumb`**
 
-### 3. Check and emit an immutable receipt
+```plumb
+assumption stat.independent: StatisticalModel "Independent Gaussian errors."
+role demo.speed: km/s "Carrier speed."
 
-```sh
-plumb check my_project/analysis.plumb --out runs/attempt-1
+artifact speed_axes: Axes from "axes.json"
+artifact readings: CSV layout table labels "id" from "obs.csv" axes speed_axes
+
+measurement speeds: Vector[speed_axes, km/s] {
+  value readings["speed"]
+  noise gaussian(sigma = 10 km/s) assuming stat.independent
+}
+
+theory constant_speed {
+  predict demo.speed = 305 km/s
+}
+
+compare agreement: speeds ~ constant_speed
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
 ```
 
-This writes two files atomically inside `runs/attempt-1/`:
-- `receipt.json` (`plumb.receipt/v1`) — full machine-readable audit record with digests, verdicts, witnesses, and assumption ledgers.
-- `report.md` — human-readable Markdown summary.
-
-Plumb **refuses to overwrite** an existing attempt directory (exit code `2`), preserving append-only audit history.
-
-### 4. Inspect transitive assumptions (`plumb trace`)
+Run the comparison from that folder.
 
 ```sh
-plumb trace runs/attempt-1/receipt.json
-plumb trace runs/attempt-1/receipt.json my_compare_name
+plumb check analysis.plumb
 ```
 
-`plumb trace` prints every assumption and active bias stage that contributed to a finding — transitively across all imported modules and `derived from` chains.
+Plumb reports `compared` with $\chi^2 = 0.5$. The Axes file lists the rows in
+CSV order and gives each a role, unit and trial number. For your own data,
+match the row IDs and declare the uncertainty. Use a covariance matrix for
+correlated errors. [Data artifact formats](03-language.md#strict-json-schemas-for-data-artifacts)
 
-### 5. Compare two receipts safely (`plumb compare`)
+## Plug in your existing Lean 4 proof in 60 seconds
 
-To compare two candidate models against the exact same dataset, put your shared data and observables in `data_module.plumb`, then create two model modules (`model_a.plumb`, `model_b.plumb`) that `import data_module` and define the same `compare` check name(s) targeting the same observable(s). Importing `data_module` brings in its declarations without re-running its own checks.
+Plumb can check Lean proofs of closed rational comparisons. It checks that
+the proof matches the generated statement, verifies its dependency closure
+in the Lean kernel, and checks the axioms used. A proof that relies on
+`sorry` or an unapproved axiom is blocked.
+
+**A standalone proof file.** Save this as `balance.plumb`.
+
+```plumb
+claim balance: 1 / 2 + 1 / 2 == 1
+  by lean "balance.lean"
+```
+
+Run `plumb lean goal balance.plumb --claim balance` to see the Lean statement.
+Save the proof term from your theorem (the part after `:=`) as
+`balance.lean` next to the claim. For this example, use the following tactic
+body.
+
+```lean
+by decide +kernel
+```
 
 ```sh
-plumb check my_project/model_a.plumb --out runs/model-a
-plumb check my_project/model_b.plumb --out runs/model-b
+plumb check balance.plumb
+```
+
+The same sidecar can be a complete module with a theorem named
+`plumb_checked`. Replace the tactic body with the following module and run
+the same check.
+
+```lean
+import Std
+
+theorem plumb_checked : (1 : Rat) / 2 + (1 : Rat) / 2 = 1 := by decide +kernel
+```
+
+**A theorem in a Lake project.** If your local Lake project is in `formal/` and
+`formal/Model.lean` defines `Model.balance`, use the theorem name and module
+instead of the proof file.
+
+```plumb
+claim balance: 1 / 2 + 1 / 2 == 1
+  by lean theorem Model.balance from lake "formal" module Model
+```
+
+A matching theorem in `Model.lean` could be:
+
+```lean
+import Std
+
+theorem Model.balance : (1 : Rat) / 2 + (1 : Rat) / 2 = 1 := by decide +kernel
+```
+
+Run `plumb check balance.plumb` again. Plumb builds the module offline and
+reuses the project's `.lake` cache, including available Mathlib or Physlib
+dependencies, without writing to the original cache.
+
+Plumb tries the project's declared Lean toolchain when available and can
+fall back to another installed Lean 4 toolchain. A verified proof gives
+`conditional_result`. Add `--out runs/balance` to save the actual
+`toolchain`, the `declared_toolchain` and `lake_packages` when available,
+and the proof inputs and axioms. Run `plumb doctor --lean` to check setup.
+See [Lean proof checks](07-checkers-and-diagnostics.md#check-a-proof-with-lean-4)
+for supported statements and results.
+
+## Everyday workflow
+
+Use `check` to run the checks in your file. Use `audit` to test a theory against
+the observations and budgets in a library scope.
+
+```sh
+plumb check demo.plumb --out runs/attempt-1
+plumb trace runs/attempt-1/receipt.json check_consistent
+plumb audit candidate.plumb --scope std.cosmology.expansion
+```
+
+`--out` writes `receipt.json` and `report.md` to a new directory. `trace` shows the
+assumptions and biases behind a finding. Omit the check name to see the full
+trace. If the candidate file declares one theory, `audit` selects it
+automatically.
+
+For a model comparison, run each model against the same data with matching
+check names and save each receipt. Then run:
+
+```sh
 plumb compare runs/model-a/receipt.json runs/model-b/receipt.json
 ```
 
-`plumb compare` allows the candidate predictions (`prediction_sha256`) to differ while refusing if the two receipts differ in axis order, observation digest, covariance digest, conditioning, metric, units, active bias stack, or check set.
+Plumb checks that the observations, uncertainties and test conditions match
+before comparing results.
 
-### 6. Validate an entire locked project (`plumb validate`)
+| Command | Use |
+| --- | --- |
+| `plumb fmt demo.plumb` | Format the file in place. |
+| `plumb doc quickstart` | Read a guide page offline. |
+| `plumb doc --search "covariance"` | Search the guide. |
+| `plumb list units --filter pc` | Find units. Also list `roles`, `checkers`, `modules`, or `scopes`. |
+| `plumb show std.cosmology.expansion` | Inspect an audit scope. This also accepts a checker, module or receipt. |
+| `plumb explain P0312` | Look up a diagnostic you encountered. |
+
+## Pin inputs for archival or CI
+
+For archival or CI, pin the inputs of a shared study from its project folder.
 
 ```sh
-plumb validate .           # validate the locked project in the current directory
-plumb validate my_project  # verifies plumb.lock, strict JSON schemas, every module, and every `expect`
+plumb lock .
+plumb check analysis.plumb --locked
+plumb validate .
 ```
 
-### 7. Explore docs, `std` modules, checkers, and error codes
+`lock` records source and data files in `plumb.lock`. `--locked` verifies
+those pins for a single `check`, `audit`, or `parity` run. `validate` verifies
+the pins and reruns the checks and expectations in the project. Keep the
+lockfile with the study and regenerate it after intentional changes.
 
-```sh
-plumb doc                       # built-in user guide topics
-plumb doc language              # syntax reference
-plumb doc std.astronomy.ladder.cepheids  # inspect any built-in std module source verbatim
-plumb doc --search "bias"       # search built-in docs
-plumb list checkers             # list all built-in `by <method>` verification checkers
-plumb explain P0312             # explain a specific diagnostic code
-```
+A scope defined in your workspace and used as an audit referee must already
+be locked with its dependencies, even for a live audit or an inline
+`audit ... against ...`. Embedded `std.*` scopes are already pinned.
