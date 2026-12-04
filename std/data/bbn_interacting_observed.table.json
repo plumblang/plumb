@@ -1,0 +1,28 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "bbn_interacting_observed_table",
+  "axis_manifest_sha256": "6625e860a2e06dcd4780f378bfe622b9f9c6dab428a92b49c9a2aff37b567cdd",
+  "columns": [
+    "value",
+    "rate_he",
+    "rate_d"
+  ],
+  "rows": [
+    {
+      "label": "yp",
+      "values": {
+        "value": "0.2453",
+        "rate_he": "2.202954359098e-05",
+        "rate_d": "0"
+      }
+    },
+    {
+      "label": "dh",
+      "values": {
+        "value": "2.527e-5",
+        "rate_he": "-2.230269641443e-07",
+        "rate_d": "2.339747358347e-07"
+      }
+    }
+  ]
+}

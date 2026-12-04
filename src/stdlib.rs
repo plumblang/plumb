@@ -453,6 +453,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/bbn/helium.plumb"),
     ),
     (
+        "std.cosmology.bbn.interacting_endpoints",
+        "std/cosmology/bbn/interacting_endpoints.plumb",
+        include_str!("../std/cosmology/bbn/interacting_endpoints.plumb"),
+    ),
+    (
         "std.cosmology.bbn.pisanti",
         "std/cosmology/bbn/pisanti.plumb",
         include_str!("../std/cosmology/bbn/pisanti.plumb"),
@@ -1282,6 +1287,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/astro_ladder_mw.table.json",
         include_str!("../std/data/astro_ladder_mw.table.json"),
+    ),
+    (
+        "data/bbn_interacting_observed.axes.json",
+        include_str!("../std/data/bbn_interacting_observed.axes.json"),
+    ),
+    (
+        "data/bbn_interacting_observed.cov.json",
+        include_str!("../std/data/bbn_interacting_observed.cov.json"),
+    ),
+    (
+        "data/bbn_interacting_observed.table.json",
+        include_str!("../std/data/bbn_interacting_observed.table.json"),
     ),
     (
         "data/bbn_interacting_planck.axes.json",

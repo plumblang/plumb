@@ -1,0 +1,20 @@
+{
+  "schema_version": "plumb.matrix/v1",
+  "id": "bbn_interacting_observed_cov",
+  "axis_manifest_sha256": "6625e860a2e06dcd4780f378bfe622b9f9c6dab428a92b49c9a2aff37b567cdd",
+  "labels": [
+    "yp",
+    "dh"
+  ],
+  "includes": [],
+  "entries": [
+    [
+      "0.00001156",
+      "0"
+    ],
+    [
+      "0",
+      "9e-14"
+    ]
+  ]
+}

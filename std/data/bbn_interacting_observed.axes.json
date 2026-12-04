@@ -1,0 +1,18 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "bbn_interacting_observed_axes",
+  "items": [
+    {
+      "id": "yp",
+      "role": "bbn.helium_mass_fraction",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "dh",
+      "role": "bbn.deuterium_ratio",
+      "unit": "1",
+      "coordinate": ""
+    }
+  ]
+}

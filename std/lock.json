@@ -998,6 +998,20 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.bbn.interacting_endpoints": {
+      "path": "cosmology/bbn/interacting_endpoints.plumb",
+      "sha256": "86803e24e425a72d3e040680dca985d8412da1dcd027cd3c112b055f76185758",
+      "byte_length": 2715,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.bbn.primordial"
+      ],
+      "artifacts": [
+        "data/bbn_interacting_observed.axes.json",
+        "data/bbn_interacting_observed.cov.json",
+        "data/bbn_interacting_observed.table.json"
+      ]
+    },
     "std.cosmology.bbn.pisanti": {
       "path": "cosmology/bbn/pisanti.plumb",
       "sha256": "9a66d6c1ad0f16f8542ecb04b4a96810806a1655de5868d3e7757afb4b9e80e4",
@@ -2893,6 +2907,21 @@
       "path": "data/astro_ladder_mw.table.json",
       "sha256": "0f069b06066fb449909574654f1e4543a43e74641ec59006bd83bc7faec52504",
       "byte_length": 12173
+    },
+    "data/bbn_interacting_observed.axes.json": {
+      "path": "data/bbn_interacting_observed.axes.json",
+      "sha256": "6625e860a2e06dcd4780f378bfe622b9f9c6dab428a92b49c9a2aff37b567cdd",
+      "byte_length": 332
+    },
+    "data/bbn_interacting_observed.cov.json": {
+      "path": "data/bbn_interacting_observed.cov.json",
+      "sha256": "2af7f9a0ca2a47ef95ae53c8f03a323de0f6a3550e98a138ed082aef8d7eb176",
+      "byte_length": 332
+    },
+    "data/bbn_interacting_observed.table.json": {
+      "path": "data/bbn_interacting_observed.table.json",
+      "sha256": "f428ee489c0dd89216397cd2f02ccee892e5e26165eb45e313b807111101f5a6",
+      "byte_length": 574
     },
     "data/bbn_interacting_planck.axes.json": {
       "path": "data/bbn_interacting_planck.axes.json",
