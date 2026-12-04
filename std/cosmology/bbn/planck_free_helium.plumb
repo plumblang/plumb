@@ -1,0 +1,35 @@
+import std.cosmology.bbn.primordial (bbn.helium_mass_fraction)
+import std.cosmology.cmb.planck_2018 (planck_2018_cmb_likelihood, planck_2018_bao_distances, ontology.planck_base_gravity, particle.delta_neff)
+import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_background)
+
+assumption regime.planck_free_helium_transfer: RegimeApproximation "Use the free-helium variable-N_eff Planck+BAO fit in flat Lambda CDM with adiabatic perturbations and free-streaming relativistic species at recombination."
+
+assumption stat.planck_free_helium_gaussian: StatisticalModel "Approximate the released Planck+BAO free-helium posterior by its weighted marginal mean and covariance in effective radiation and helium nucleon fraction."
+
+artifact interacting_planck_axes: Axes
+  from "data/bbn_interacting_planck.axes.json"
+  rows 2
+
+artifact interacting_planck_values: Table
+  from "data/bbn_interacting_planck.table.json"
+  axes interacting_planck_axes
+  rows 2
+
+artifact interacting_planck_cov: Matrix
+  from "data/bbn_interacting_planck.cov.json"
+  axes interacting_planck_axes
+
+-- Planck 2018 VI Eq. (82) and Fig. 41, PR3 COM_CosmoParams_fullGrid_R3.01.zip,
+-- root base_nnu_yhe/plikHM_TTTEEE_lowl_lowE/
+-- base_nnu_yhe_plikHM_TTTEEE_lowl_lowE_post_BAO_lensing, chains 1–4.
+-- Use all 7,888 burn-removed samples (properties.ini). The weighted
+-- population moments use columns 1 (weight), 7 (nnu), and 55 (YpBBN,
+-- nucleon fraction 4 n_He/n_b). Subtract 3.046 from the nnu mean.
+-- All other coordinates are marginalized. The standard-helium N_eff
+-- marginal and the base-Lambda CDM ruler reuse this sky.
+inference planck_2018_free_helium_neff: Vector[interacting_planck_axes, Dimensionless] {
+  value interacting_planck_values["value"]
+  noise gaussian(cov = interacting_planck_cov) assuming stat.planck_free_helium_gaussian
+  derived from planck_2018_cmb_likelihood, planck_2018_bao_distances
+  conditioned on lcdm_free_helium_neff requires regime.planck_free_helium_transfer, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
+}

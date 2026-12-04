@@ -1,0 +1,18 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "bbn_interacting_planck_axes",
+  "items": [
+    {
+      "id": "neff",
+      "role": "particle.delta_neff",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "yp",
+      "role": "bbn.helium_mass_fraction",
+      "unit": "1",
+      "coordinate": ""
+    }
+  ]
+}

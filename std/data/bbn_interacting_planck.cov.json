@@ -1,0 +1,20 @@
+{
+  "schema_version": "plumb.matrix/v1",
+  "id": "bbn_interacting_planck_cov",
+  "axis_manifest_sha256": "34a0a2f4bee7664e86cb175dd750a1cfa2f7deb21ce33d0f717de6bc2c7dad55",
+  "labels": [
+    "neff",
+    "yp"
+  ],
+  "includes": [],
+  "entries": [
+    [
+      "0.08203408742162",
+      "-0.003593329339639"
+    ],
+    [
+      "-0.003593329339639",
+      "0.0003242119572334"
+    ]
+  ]
+}
