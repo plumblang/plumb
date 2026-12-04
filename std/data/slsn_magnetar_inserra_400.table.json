@@ -1,0 +1,235 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "slsn_magnetar_inserra_400",
+  "axis_manifest_sha256": "fa001cad9989feddcf9f379528f60170a055e3fd92976233bf2a8c100ac06d93",
+  "columns": [
+    "z",
+    "subtype",
+    "M400_peak",
+    "M400_peak_err",
+    "delta_M400_30",
+    "delta_M400_30_err"
+  ],
+  "rows": [
+    {
+      "label": "Gaia16apd",
+      "values": {
+        "z": "0.102",
+        "subtype": "1",
+        "M400_peak": "-21.87",
+        "M400_peak_err": "0.04",
+        "delta_M400_30": "0.69",
+        "delta_M400_30_err": "0.06"
+      }
+    },
+    {
+      "label": "SN2011ke",
+      "values": {
+        "z": "0.143",
+        "subtype": "1",
+        "M400_peak": "-21.23",
+        "M400_peak_err": "0.09",
+        "delta_M400_30": "0.89",
+        "delta_M400_30_err": "0.09"
+      }
+    },
+    {
+      "label": "SN2012il",
+      "values": {
+        "z": "0.175",
+        "subtype": "1",
+        "M400_peak": "-21.54",
+        "M400_peak_err": "0.10",
+        "delta_M400_30": "1.39",
+        "delta_M400_30_err": "0.17"
+      }
+    },
+    {
+      "label": "PTF11rks",
+      "values": {
+        "z": "0.190",
+        "subtype": "1",
+        "M400_peak": "-20.61",
+        "M400_peak_err": "0.05",
+        "delta_M400_30": "0.87",
+        "delta_M400_30_err": "0.07"
+      }
+    },
+    {
+      "label": "SN2010gx",
+      "values": {
+        "z": "0.230",
+        "subtype": "1",
+        "M400_peak": "-21.73",
+        "M400_peak_err": "0.02",
+        "delta_M400_30": "0.76",
+        "delta_M400_30_err": "0.03"
+      }
+    },
+    {
+      "label": "SN2011kf",
+      "values": {
+        "z": "0.245",
+        "subtype": "1",
+        "M400_peak": "-21.74",
+        "M400_peak_err": "0.15",
+        "delta_M400_30": "0.52",
+        "delta_M400_30_err": "0.18"
+      }
+    },
+    {
+      "label": "LSQ12dlf",
+      "values": {
+        "z": "0.255",
+        "subtype": "1",
+        "M400_peak": "-21.52",
+        "M400_peak_err": "0.03",
+        "delta_M400_30": "0.76",
+        "delta_M400_30_err": "0.04"
+      }
+    },
+    {
+      "label": "LSQ14mo",
+      "values": {
+        "z": "0.256",
+        "subtype": "1",
+        "M400_peak": "-21.04",
+        "M400_peak_err": "0.05",
+        "delta_M400_30": "1.30",
+        "delta_M400_30_err": "0.14"
+      }
+    },
+    {
+      "label": "PTF09cnd",
+      "values": {
+        "z": "0.258",
+        "subtype": "1",
+        "M400_peak": "-22.16",
+        "M400_peak_err": "0.08",
+        "delta_M400_30": "0.71",
+        "delta_M400_30_err": "0.14"
+      }
+    },
+    {
+      "label": "SN2013dg",
+      "values": {
+        "z": "0.265",
+        "subtype": "1",
+        "M400_peak": "-21.35",
+        "M400_peak_err": "0.05",
+        "delta_M400_30": "1.03",
+        "delta_M400_30_err": "0.06"
+      }
+    },
+    {
+      "label": "PS1-10bzj",
+      "values": {
+        "z": "0.650",
+        "subtype": "1",
+        "M400_peak": "-21.03",
+        "M400_peak_err": "0.06",
+        "delta_M400_30": "1.23",
+        "delta_M400_30_err": "0.32"
+      }
+    },
+    {
+      "label": "iPTF13ajg",
+      "values": {
+        "z": "0.740",
+        "subtype": "1",
+        "M400_peak": "-22.42",
+        "M400_peak_err": "0.07",
+        "delta_M400_30": "0.19",
+        "delta_M400_30_err": "0.10"
+      }
+    },
+    {
+      "label": "DES15X3hm",
+      "values": {
+        "z": "0.860",
+        "subtype": "1",
+        "M400_peak": "-21.94",
+        "M400_peak_err": "0.06",
+        "delta_M400_30": "1.44",
+        "delta_M400_30_err": "0.07"
+      }
+    },
+    {
+      "label": "DES17X1amf",
+      "values": {
+        "z": "0.920",
+        "subtype": "2",
+        "M400_peak": "-21.97",
+        "M400_peak_err": "0.07",
+        "delta_M400_30": "0.26",
+        "delta_M400_30_err": "0.15"
+      }
+    },
+    {
+      "label": "PS1-10ky",
+      "values": {
+        "z": "0.956",
+        "subtype": "1",
+        "M400_peak": "-22.05",
+        "M400_peak_err": "0.06",
+        "delta_M400_30": "0.61",
+        "delta_M400_30_err": "0.07"
+      }
+    },
+    {
+      "label": "PS1-11aib",
+      "values": {
+        "z": "0.997",
+        "subtype": "2",
+        "M400_peak": "-22.05",
+        "M400_peak_err": "0.07",
+        "delta_M400_30": "0.31",
+        "delta_M400_30_err": "0.17"
+      }
+    },
+    {
+      "label": "SCP-06F6",
+      "values": {
+        "z": "1.189",
+        "subtype": "1",
+        "M400_peak": "-22.19",
+        "M400_peak_err": "0.03",
+        "delta_M400_30": "0.57",
+        "delta_M400_30_err": "0.15"
+      }
+    },
+    {
+      "label": "PS1-11tt",
+      "values": {
+        "z": "1.283",
+        "subtype": "2",
+        "M400_peak": "-21.89",
+        "M400_peak_err": "0.16",
+        "delta_M400_30": "0.15",
+        "delta_M400_30_err": "0.20"
+      }
+    },
+    {
+      "label": "PS1-11bam",
+      "values": {
+        "z": "1.565",
+        "subtype": "2",
+        "M400_peak": "-22.45",
+        "M400_peak_err": "0.10",
+        "delta_M400_30": "0.36",
+        "delta_M400_30_err": "0.14"
+      }
+    },
+    {
+      "label": "DES16C2nm",
+      "values": {
+        "z": "1.998",
+        "subtype": "2",
+        "M400_peak": "-22.52",
+        "M400_peak_err": "0.10",
+        "delta_M400_30": "0.67",
+        "delta_M400_30_err": "0.11"
+      }
+    }
+  ]
+}

@@ -250,3 +250,31 @@ fn frb_data_and_hubble_interval_use_the_published_conditioning() {
         }
     ));
 }
+
+#[test]
+fn magnetar_model_reaches_the_inserra_band_and_needs_a_photosphere() {
+    source_rows(
+        include_str!("../../std/data/slsn_magnetar_inserra_400.table.json"),
+        &[
+            "z",
+            "subtype",
+            "M400_peak",
+            "M400_peak_err",
+            "delta_M400_30",
+            "delta_M400_30_err",
+        ],
+        20,
+        "d060701a7a3b58f303ed99c142d3bb84d4360888d8cbc29b7e9611e3c77fa08e",
+    );
+    let report = check_example("slsn_magnetar");
+    let matched = &report.findings["compatible_with_inserra_line"];
+    assert!(matched.assumptions.contains("regime.slsn_blackbody_400"));
+    assert!(matched.assumptions.contains("ontology.slsn_distance_scale"));
+    assert!(matches!(
+        report.findings["spin_does_not_predict_photometry"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::MissingBridge,
+            ..
+        }
+    ));
+}

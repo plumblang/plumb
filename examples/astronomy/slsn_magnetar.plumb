@@ -1,0 +1,81 @@
+import std.astronomy.supernovae.slsn_magnetar
+import std.astronomy.supernovae.slsne (inserra_peak_decline_fit, regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population)
+
+theory spin_only {
+  period: ms
+  predict slsn_engine.spin_period = period
+}
+
+theory magnetar_event extends spin_only {
+  assume ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400, regime.slsn_unimodal_peak
+  predict slsn_engine.dipole_perpendicular = 1e14 gauss
+  predict slsn_engine.ejecta_mass = 5 Msun
+  predict slsn_engine.ejecta_speed = 10000 km/s
+  predict slsn_engine.opacity = 0.1 cm^2/g
+  predict slsn_engine.floor_temperature = 6000 K
+}
+
+-- Independent composite Simpson integration and a fine peak search give a
+-- peak of -22.0023 mag and 30-day decline of 0.9446 mag for period = 2 ms.
+prediction peak_reference: slsn_engine.peak_400 {
+  value -22.0023 mag
+  noise gaussian(sigma = 0.01 mag)
+  derived from benchmark.synthetic_slsn_magnetar_400_simpson
+}
+
+prediction decline_reference: slsn_engine.decline_400 {
+  value 0.9446 mag
+  noise gaussian(sigma = 0.025 mag)
+  derived from benchmark.synthetic_slsn_magnetar_400_simpson
+}
+
+compare peak_photometry: peak_reference ~ magnetar_event
+  at period = 2 ms
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare decline_photometry: decline_reference ~ magnetar_event
+  at period = 2 ms
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+assumption stat.inserra_fixed_population_scatter: StatisticalModel "At fixed Table 3 regression coefficients, use the central 0.33 mag scatter for an illustrative single-event predictive check. The coefficient covariance and scatter uncertainty are not propagated."
+
+inference population_residual: slsn_engine.inserra_residual {
+  value 0 mag
+  noise gaussian(sigma = 0.33 mag) assuming stat.inserra_fixed_population_scatter
+  derived from inserra_peak_decline_fit
+  conditioned on inserra_peak_decline_regression requires regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+}
+
+compare compatible_with_inserra_line: population_residual ~ magnetar_event
+  at period = 2 ms
+  assuming regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare faint_at_matched_decline: population_residual ~ magnetar_event
+  at period = 5 ms
+  assuming regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+  accept chi2 <= 4
+  expect conflict
+  by gaussian_ldlt
+
+compare spin_does_not_predict_photometry: peak_reference ~ spin_only
+  at period = 2 ms
+  accept chi2 <= 4
+  expect blocked missing_bridge
+  by gaussian_ldlt
+
+claim dipole_initial_power: 1.2499e39 W < slsn_spin_down_luminosity(0 d, slsn_rotational_energy(2 ms), slsn_spin_down_time(2 ms, 1e14 gauss)) < 1.2501e39 W
+  assuming ontology.slsn_vacuum_dipole
+  expect conditional_result
+  by interval_enclosure
+
+claim inserra_declines: sum(r in inserra_400_photometry, r["delta_M400_30"]) == 14.71 mag
+  assuming calibration.slsn_rest_photometry, ontology.slsn_distance_scale
+  expect conditional_result
+  by exact_rational

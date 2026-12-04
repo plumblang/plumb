@@ -1,0 +1,82 @@
+-- Nicholl, Guillochon & Berger (2017), ApJ 850 55,
+-- doi:10.3847/1538-4357/aa9334, Eqs. (2)–(6), (8)–(9).
+-- Kasen & Bildsten (2010), ApJ 717 245, Eq. (14), dipole index l=2.
+import std.core (c, h, k_B)
+import std.astronomy.photometry (ab_magnitude)
+import std.astronomy.supernovae.slsne (inserra_mean_peak, regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population)
+
+roles slsn_engine {
+  catalog_event "Inserra Table 2 SLSN-I source identifier"
+  spin_period: ms "Initial rest-frame spin period"
+  dipole_perpendicular: gauss "Dipole field component perpendicular to the spin axis"
+  ejecta_mass: Msun "Homologous ejecta mass"
+  ejecta_speed: km/s "Ejecta speed, also used for the initial photosphere"
+  opacity: cm^2/g "Constant grey optical opacity"
+  floor_temperature: K "Photosphere temperature once the photosphere recedes"
+  peak_phase: d "Midpoint of the 400 nm light-curve peak search bracket"
+  peak_400: mag "Rest-frame synthetic 400 nm AB absolute magnitude at the peak bracket midpoint"
+  decline_400: mag "Increase in synthetic 400 nm AB magnitude after 30 rest-frame days"
+  inserra_residual: mag "Single-event magnitude relative to the Inserra population mean"
+}
+
+-- Inserra et al. (2021), doi:10.1093/mnras/stab978, Table 2.
+-- Source order, with subtype coded 1 for F and 2 for NS. These are
+-- calibrated absolute magnitudes and declines in mag under ontology.slsn_distance_scale.
+artifact inserra_400_axes: Axes
+  from "data/slsn_magnetar_inserra_400.axes.json"
+  rows 20
+
+artifact inserra_400_photometry: Table[Dimensionless, Dimensionless, mag, mag, mag, mag]
+  from "data/slsn_magnetar_inserra_400.table.json"
+  axes inserra_400_axes
+  rows 20
+
+assumption ontology.slsn_vacuum_dipole: PhysicalOntology "Use a 1.4 solar mass neutron star, a vacuum dipole with the perpendicular field convention of Nicholl et al., and full thermalization of the released energy."
+
+assumption regime.slsn_grey_diffusion: RegimeApproximation "Use one-zone Arnett diffusion with constant grey opacity, a homologous ejecta velocity and the diffusion constant 13.7. Neglect high-energy leakage over the modeled phases."
+
+assumption regime.slsn_blackbody_400: RegimeApproximation "Use a spherical blackbody with photospheric speed equal to ejecta speed until the temperature floor, then recede at fixed temperature while conserving bolometric luminosity. Use a photon-counting AB top hat from 360 to 440 nm, following Inserra et al. (2018), doi:10.3847/1538-4357/aaaaaa."
+
+assumption regime.slsn_unimodal_peak: RegimeApproximation "Require a single 400 nm maximum between 5 and 100 rest-frame days after explosion. Eleven ternary steps leave a bracket less than 1.1 days wide. Report the photometry at the bracket midpoint."
+
+def slsn_rotational_energy(period: ms): J = 2.6e52 erg * (period / 1 ms)^-2
+
+def slsn_spin_down_time(period: ms, field: gauss): s = 1.3e5 s * (period / 1 ms)^2 / (field / 1e14 gauss)^2
+
+def slsn_spin_down_luminosity(t: d, energy: J, spin_time: s): W = energy / spin_time / (1 + t / spin_time)^2
+
+def slsn_diffusion_time(ejecta: Msun, speed: km/s, kappa: cm^2/g): s = sqrt(2 * kappa * ejecta / (13.7 * c * speed))
+
+-- Integrate over u=t'/t to keep the exponential nonpositive and the
+-- quadrature dimensionless. The leakage factor is set to unity.
+def slsn_diffused_luminosity(t: d, energy: J, spin_time: s, diffusion: s): W = let y2 = (t / diffusion)^2 in energy / spin_time * 2 * y2 * integral(u in range(0, 1), u * exp(y2 * (u^2 - 1)) / (1 + u * t / spin_time)^2)
+
+def slsn_400_ab_magnitude(t: d, energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): mag = let lum = slsn_diffused_luminosity(t, energy, spin_time, diffusion) in let sigma = 2 * pi^5 * k_B^4 / (15 * h^3 * c^2) in let temperature = max(floor, (lum / (4 * pi * sigma * (speed * t)^2))^(1 / 4)) in let radius_squared = lum / (4 * pi * sigma * temperature^4) in let brightness = integral(x in range(0.9, 1.1), 1 / (x^4 * (exp(h * c / (x * 400 nm * k_B * temperature)) - 1))) in ab_magnitude(pi * radius_squared / (10 pc)^2 * 2 * h * c / (400 nm)^3 * brightness / ln(11 / 9))
+
+def slsn_peak_step(mid: d, half_width: d, energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): d = let left = mid - half_width / 3 in let right = mid + half_width / 3 in if slsn_400_ab_magnitude(left, energy, spin_time, diffusion, speed, floor) < slsn_400_ab_magnitude(right, energy, spin_time, diffusion, speed, floor) then left else right
+
+def slsn_peak_midpoint(energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): d = let w = 47.5 d in let t1 = slsn_peak_step(52.5 d, w, energy, spin_time, diffusion, speed, floor) in let t2 = slsn_peak_step(t1, w * (2 / 3), energy, spin_time, diffusion, speed, floor) in let t3 = slsn_peak_step(t2, w * (2 / 3)^2, energy, spin_time, diffusion, speed, floor) in let t4 = slsn_peak_step(t3, w * (2 / 3)^3, energy, spin_time, diffusion, speed, floor) in let t5 = slsn_peak_step(t4, w * (2 / 3)^4, energy, spin_time, diffusion, speed, floor) in let t6 = slsn_peak_step(t5, w * (2 / 3)^5, energy, spin_time, diffusion, speed, floor) in let t7 = slsn_peak_step(t6, w * (2 / 3)^6, energy, spin_time, diffusion, speed, floor) in let t8 = slsn_peak_step(t7, w * (2 / 3)^7, energy, spin_time, diffusion, speed, floor) in let t9 = slsn_peak_step(t8, w * (2 / 3)^8, energy, spin_time, diffusion, speed, floor) in let t10 = slsn_peak_step(t9, w * (2 / 3)^9, energy, spin_time, diffusion, speed, floor) in slsn_peak_step(t10, w * (2 / 3)^10, energy, spin_time, diffusion, speed, floor)
+
+rule slsn_magnetar_peak_phase: (slsn_engine.spin_period, slsn_engine.dipole_perpendicular, slsn_engine.ejecta_mass, slsn_engine.ejecta_speed, slsn_engine.opacity, slsn_engine.floor_temperature) -> slsn_engine.peak_phase
+  requires ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400, regime.slsn_unimodal_peak
+  valid when spin_period > 0 ms
+  valid when dipole_perpendicular > 0 gauss
+  valid when ejecta_mass > 0 Msun
+  valid when ejecta_speed > 0 km/s
+  valid when opacity > 0 cm^2/g
+  valid when floor_temperature > 0 K
+  = slsn_peak_midpoint(slsn_rotational_energy(spin_period), slsn_spin_down_time(spin_period, dipole_perpendicular), slsn_diffusion_time(ejecta_mass, ejecta_speed, opacity), ejecta_speed, floor_temperature)
+
+rule slsn_magnetar_peak_400: (slsn_engine.peak_phase, slsn_engine.spin_period, slsn_engine.dipole_perpendicular, slsn_engine.ejecta_mass, slsn_engine.ejecta_speed, slsn_engine.opacity, slsn_engine.floor_temperature) -> slsn_engine.peak_400
+  requires ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400, regime.slsn_unimodal_peak
+  valid when peak_phase >= 5 d
+  valid when peak_phase <= 100 d
+  = slsn_400_ab_magnitude(peak_phase, slsn_rotational_energy(spin_period), slsn_spin_down_time(spin_period, dipole_perpendicular), slsn_diffusion_time(ejecta_mass, ejecta_speed, opacity), ejecta_speed, floor_temperature)
+
+rule slsn_magnetar_decline_400: (slsn_engine.peak_phase, slsn_engine.peak_400, slsn_engine.spin_period, slsn_engine.dipole_perpendicular, slsn_engine.ejecta_mass, slsn_engine.ejecta_speed, slsn_engine.opacity, slsn_engine.floor_temperature) -> slsn_engine.decline_400
+  requires ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400, regime.slsn_unimodal_peak
+  = slsn_400_ab_magnitude(peak_phase + 30 d, slsn_rotational_energy(spin_period), slsn_spin_down_time(spin_period, dipole_perpendicular), slsn_diffusion_time(ejecta_mass, ejecta_speed, opacity), ejecta_speed, floor_temperature) - peak_400
+
+rule slsn_inserra_magnitude_offset: (slsn_engine.peak_400, slsn_engine.decline_400) -> slsn_engine.inserra_residual
+  requires regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+  = peak_400 - inserra_mean_peak(decline_400)
