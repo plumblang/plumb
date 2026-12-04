@@ -20,8 +20,8 @@ fn check_bbn(source: &str) -> Report {
 fn release_hull_has_agreement_an_existential_pass_and_a_conflict() {
     let report = check_bbn(
         r#"
-import std.cosmology.bbn.deuterium (bbn_release_dh_at_0224, bbn_release_dh_at_0228, bbn_release_dh_at_0250, regime.bbn_two_release_dh)
-import std.cosmology.bbn.primordial (cooke_2018_dh, calibration.primordial_deuterium_fit)
+import std.cosmology.bbn.deuterium (bbn_release_dh_at_0224, bbn_release_dh_at_0228, bbn_release_dh_at_0250, bbn.dh_residual, regime.bbn_two_release_dh)
+import std.cosmology.bbn.primordial (cooke_2018_dh, aver_2021_yp, bbn.helium_mass_fraction, calibration.primordial_deuterium_fit, calibration.primordial_helium_fit)
 
 compare standard_bbn: cooke_2018_dh ~ bbn_release_dh_at_0224
   assuming calibration.primordial_deuterium_fit, regime.bbn_two_release_dh
@@ -41,6 +41,34 @@ compare neither_release: cooke_2018_dh ~ bbn_release_dh_at_0250
   expect conflict
   by bounded_gaussian
 
+inference high_density_dh_residual: bbn.dh_residual {
+  value cooke_2018_dh - bbn_release_dh_at_0250
+}
+
+inference sensitive_density_dh_residual: bbn.dh_residual {
+  value cooke_2018_dh - bbn_release_dh_at_0228
+}
+
+theory release_hull_with_free_helium {
+  helium_fraction in [0, 1]
+  predict bbn.dh_residual = 0
+  predict bbn.helium_mass_fraction = helium_fraction
+}
+
+compare prescription_witness: sensitive_density_dh_residual, aver_2021_yp ~ release_hull_with_free_helium
+  at helium_fraction = 0.2453
+  assuming calibration.primordial_deuterium_fit, calibration.primordial_helium_fit, regime.bbn_two_release_dh
+  accept chi2 <= 9
+  expect systematics_limited
+  by consistency_graph
+
+-- The D/H lower bound excludes both prescriptions even with any physical Y_p.
+compare neither_release_joint: high_density_dh_residual, aver_2021_yp ~ release_hull_with_free_helium
+  assuming calibration.primordial_deuterium_fit, calibration.primordial_helium_fit, regime.bbn_two_release_dh
+  accept chi2 <= 9
+  expect conflict certified_enclosure
+  by consistency_graph
+
 compare unqualified_release_hull: cooke_2018_dh ~ bbn_release_dh_at_0224
   assuming regime.bbn_two_release_dh
   accept chi2 <= 9
@@ -48,7 +76,7 @@ compare unqualified_release_hull: cooke_2018_dh ~ bbn_release_dh_at_0224
   by bounded_gaussian
 "#,
     );
-    assert_eq!(report.expectations.len(), 4);
+    assert_eq!(report.expectations.len(), 6);
     let finding = &report.findings["prescription_sensitive"];
     assert!(matches!(
         &finding.disposition,
@@ -58,6 +86,10 @@ compare unqualified_release_hull: cooke_2018_dh ~ bbn_release_dh_at_0224
     ));
     assert!(q_from_str(&finding.measures["chi2.lo"]).unwrap() < q_int(9));
     assert!(q_from_str(&finding.measures["chi2.hi"]).unwrap() > q_int(9));
+    assert_eq!(
+        report.findings["neither_release_joint"].measures["conflict_core"],
+        "high_density_dh_residual"
+    );
 }
 
 #[test]
