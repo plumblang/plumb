@@ -27,9 +27,10 @@
     },
     "std.astronomy.galaxies.highz_smf": {
       "path": "astronomy/galaxies/highz_smf.plumb",
-      "sha256": "02e9026094c6f6da2c2c377d7d47b99f658c4b9b0896d8fd22231d1ffbdcfd8e",
-      "byte_length": 9320,
-      "revision": 1,
+      "sha256": "a7420e0e14b3e9c82dbe15d2ced6b2c426dbd35a5be33bbd47a7cc855ff25d24",
+      "byte_length": 9472,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astronomy.galaxies.zfourge_2014"
       ],
