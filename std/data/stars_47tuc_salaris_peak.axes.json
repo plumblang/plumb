@@ -1,0 +1,24 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "stars_47tuc_salaris_peak",
+  "items": [
+    {
+      "id": "f150w2_27p25",
+      "role": "tuc47.peak_bin_magnitude",
+      "unit": "mag",
+      "coordinate": "f150w2_27p25"
+    },
+    {
+      "id": "f150w2_27p35",
+      "role": "tuc47.peak_bin_magnitude",
+      "unit": "mag",
+      "coordinate": "f150w2_27p35"
+    },
+    {
+      "id": "f150w2_27p45",
+      "role": "tuc47.peak_bin_magnitude",
+      "unit": "mag",
+      "coordinate": "f150w2_27p45"
+    }
+  ]
+}

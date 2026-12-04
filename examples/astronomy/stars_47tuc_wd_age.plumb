@@ -1,0 +1,62 @@
+import std.astronomy.stars.wd_cooling_47tuc
+import std.astronomy.stars.ngc6397 (hansen_2007_ngc6397_age, ngc6397.cluster_age)
+import std.cosmology.age (valcin_2021_gc_age, valcin_2026_gc_age, age.globular_cluster)
+
+-- Trial durations for the same member. The envelope combines the peak match
+-- and stated calibration variations in §5.
+claim tuc47_member_matches_peak:
+  abs(tuc47_elapsed_age(0.7 Gyr, 11 Gyr) - salaris_2025_tuc47_age_centre) <= salaris_2025_tuc47_peak_halfwidth
+  assuming regime.tuc47_coeval_member, regime.salaris_2025_tracks, calibration.salaris_2025_lf, regime.salaris_2025_peak_envelope
+  expect conditional_result
+  by interval_enclosure
+
+claim tuc47_short_track_misses_peak:
+  abs(tuc47_elapsed_age(0.7 Gyr, 9 Gyr) - salaris_2025_tuc47_age_centre) <= salaris_2025_tuc47_peak_halfwidth
+  assuming regime.tuc47_coeval_member, regime.salaris_2025_tracks, calibration.salaris_2025_lf, regime.salaris_2025_peak_envelope
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+claim tuc47_blue_peak_rows:
+  sum(r in salaris_2025_blue_peak, if r["F150W2"] == 27.35 mag then r["corrected_count"] else 0) == 781.79
+  expect conditional_result
+  by exact_rational
+
+claim ngc6397_paired_opacity_shifts:
+  sum(r in kowalski_2007_ngc6397_cutoff, abs(r["age_with"] - r["age_without"] - (if r["mass_solar"] == 0.5 then 0.6 Gyr else 0.5 Gyr))) == 0 Gyr
+  assuming regime.kowalski_2007_lyman_alpha
+  expect conditional_result
+  by exact_rational
+
+-- Separate age coordinates still share a cluster, so the Gaussian product is refused.
+theory ngc6397_and_old_clusters {
+  predict ngc6397.cluster_age = 11.47 Gyr
+  predict age.globular_cluster = 13.5 Gyr
+}
+
+compare ngc6397_overlaps_valcin_2021: hansen_2007_ngc6397_age, valcin_2021_gc_age ~ ngc6397_and_old_clusters
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare ngc6397_overlaps_valcin_2026: hansen_2007_ngc6397_age, valcin_2026_gc_age ~ ngc6397_and_old_clusters
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+theory tuc47_cooling_only {
+  assume regime.tuc47_coeval_member, regime.salaris_2025_tracks, calibration.salaris_2025_lf, regime.salaris_2025_peak_envelope
+  predict tuc47.cooling_time = 11 Gyr
+}
+
+compare tuc47_needs_progenitor_lifetime: salaris_2025_tuc47_age ~ tuc47_cooling_only
+  expect blocked missing_bridge
+  by bounded_gaussian
+
+theory tuc47_with_progenitor extends tuc47_cooling_only {
+  predict tuc47.progenitor_lifetime = 0.7 Gyr
+}
+
+-- The published age range lacks a covariance for a Gaussian score.
+compare tuc47_envelope_is_not_gaussian: salaris_2025_tuc47_age ~ tuc47_with_progenitor
+  expect blocked non_positive_definite_covariance
+  by bounded_gaussian

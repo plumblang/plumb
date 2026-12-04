@@ -1,0 +1,18 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "stars_47tuc_kowalski_opacity",
+  "items": [
+    {
+      "id": "m0p5",
+      "role": "ngc6397.cooling_time",
+      "unit": "Gyr",
+      "coordinate": "m0p5"
+    },
+    {
+      "id": "m0p6",
+      "role": "ngc6397.cooling_time",
+      "unit": "Gyr",
+      "coordinate": "m0p6"
+    }
+  ]
+}

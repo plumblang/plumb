@@ -153,6 +153,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/stars/subgiant_isochrones.plumb"),
     ),
     (
+        "std.astronomy.stars.wd_cooling_47tuc",
+        "std/astronomy/stars/wd_cooling_47tuc.plumb",
+        include_str!("../std/astronomy/stars/wd_cooling_47tuc.plumb"),
+    ),
+    (
         "std.astronomy.supernovae",
         "std/astronomy/supernovae.plumb",
         include_str!("../std/astronomy/supernovae.plumb"),
@@ -2061,6 +2066,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/spt_d1_ee_tail_windows.csv",
         include_str!("../std/data/spt_d1_ee_tail_windows.csv"),
+    ),
+    (
+        "data/stars_47tuc_kowalski_opacity.axes.json",
+        include_str!("../std/data/stars_47tuc_kowalski_opacity.axes.json"),
+    ),
+    (
+        "data/stars_47tuc_kowalski_opacity.table.json",
+        include_str!("../std/data/stars_47tuc_kowalski_opacity.table.json"),
+    ),
+    (
+        "data/stars_47tuc_salaris_peak.axes.json",
+        include_str!("../std/data/stars_47tuc_salaris_peak.axes.json"),
+    ),
+    (
+        "data/stars_47tuc_salaris_peak.table.json",
+        include_str!("../std/data/stars_47tuc_salaris_peak.table.json"),
     ),
     (
         "data/stars_subgiant_bond_2013_errors.axes.json",

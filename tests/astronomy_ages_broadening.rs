@@ -55,3 +55,29 @@ fn subgiant_clock_requires_a_positive_formation_time_and_fixed_abundances() {
         "systematics_limited",
     );
 }
+
+#[test]
+fn white_dwarf_clocks_refuse_joint_scoring_for_the_shared_cluster() {
+    let report = check_example("stars_47tuc_wd_age");
+    assert_blocked(
+        &report,
+        "tuc47_needs_progenitor_lifetime",
+        RefusalReason::MissingBridge,
+    );
+    assert!(
+        report.findings["tuc47_envelope_is_not_gaussian"]
+            .bridge_id
+            .as_deref()
+            .is_some_and(|bridge| bridge.starts_with("tuc47_age_from_member("))
+    );
+    for finding in [
+        "ngc6397_overlaps_valcin_2021",
+        "ngc6397_overlaps_valcin_2026",
+    ] {
+        assert_blocked(&report, finding, RefusalReason::UnknownDatasetDependence);
+        let measures = &report.findings[finding].measures;
+        assert_eq!(measures["overlap.class"], "SharedLineage");
+        assert_eq!(measures["overlap.count"], "1");
+        assert!(measures["overlap.first"].contains("benchmark.cluster_ngc6397"));
+    }
+}

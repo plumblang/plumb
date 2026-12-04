@@ -1,0 +1,36 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "stars_47tuc_salaris_peak_table",
+  "axis_manifest_sha256": "112c012f4a8cb95ce83b61ffc90de2ffefdb7492983917503002dfed7fee3312",
+  "columns": [
+    "F150W2",
+    "corrected_count",
+    "count_error"
+  ],
+  "rows": [
+    {
+      "label": "f150w2_27p25",
+      "values": {
+        "F150W2": "27.25",
+        "corrected_count": "460.62",
+        "count_error": "86.13"
+      }
+    },
+    {
+      "label": "f150w2_27p35",
+      "values": {
+        "F150W2": "27.35",
+        "corrected_count": "781.79",
+        "count_error": "124.19"
+      }
+    },
+    {
+      "label": "f150w2_27p45",
+      "values": {
+        "F150W2": "27.45",
+        "corrected_count": "439.15",
+        "count_error": "99.27"
+      }
+    }
+  ]
+}

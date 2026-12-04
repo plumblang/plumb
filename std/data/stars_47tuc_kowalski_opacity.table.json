@@ -1,0 +1,46 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "stars_47tuc_kowalski_opacity_table",
+  "axis_manifest_sha256": "61b8b1afd22a59819c704adc8b6a81b12a9bb5fe02e6eb64e2ad2cf384991a90",
+  "columns": [
+    "mass_solar",
+    "temperature_with",
+    "temperature_with_error",
+    "age_with",
+    "age_with_error",
+    "temperature_without",
+    "temperature_without_error",
+    "age_without",
+    "age_without_error"
+  ],
+  "rows": [
+    {
+      "label": "m0p5",
+      "values": {
+        "mass_solar": "0.5",
+        "temperature_with": "3180",
+        "temperature_with_error": "80",
+        "age_with": "9.8",
+        "age_with_error": "0.4",
+        "temperature_without": "3340",
+        "temperature_without_error": "80",
+        "age_without": "9.2",
+        "age_without_error": "0.3"
+      }
+    },
+    {
+      "label": "m0p6",
+      "values": {
+        "mass_solar": "0.6",
+        "temperature_with": "3210",
+        "temperature_with_error": "80",
+        "age_with": "11.1",
+        "age_with_error": "0.3",
+        "temperature_without": "3380",
+        "temperature_without_error": "90",
+        "age_without": "10.6",
+        "age_without_error": "0.3"
+      }
+    }
+  ]
+}

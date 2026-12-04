@@ -10,7 +10,10 @@ def age_kernel(x, om) = 2 * x^2 / sqrt(om + (1 - om) * x^6)
 
 def flat_age(h: km/s/Mpc, om): Gyr = integral(x in range(0, 1), age_kernel(x, om)) / h
 
+-- NGC 6397 is in Valcin 2021 Table 6 and meets the reused HST catalogue
+-- metallicity cut (Valcin 2025 Table 5; 2026 §§2–3). NGC 104 does not.
 inference valcin_clusters: cosmo.posterior_lineage {
+  derived from benchmark.cluster_ngc6397
 }
 
 -- Use the quoted 0.23 Gyr stellar-scale systematic as a deterministic sensitivity bound.
