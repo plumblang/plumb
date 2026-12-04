@@ -1211,6 +1211,16 @@
       ],
       "artifacts": []
     },
+    "cosmology.reionization.gunn_peterson": {
+      "path": "cosmology/reionization/gunn_peterson.plumb",
+      "sha256": "9c45119eed4fc710056bf2c562ed67aa0258d0f9e3a1a0ec0fc27c7207f559aa",
+      "byte_length": 2360,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.reionization.gunn_peterson"
+      ],
+      "artifacts": []
+    },
     "cosmology.reionization.hera_phase1": {
       "path": "cosmology/reionization/hera_phase1.plumb",
       "sha256": "fbe6f3907abf166bd6cf7493868990e53bf74c74ea8f0406d59f2da14aa15df3",

@@ -37,7 +37,7 @@ const DOMAINS: &[&str] = &[
 #[test]
 fn examples_cover_the_standard_library_domains() {
     let names = example_names();
-    assert_eq!(names.len(), 234, "{names:?}");
+    assert_eq!(names.len(), 235, "{names:?}");
     let domains: BTreeSet<&str> = names.iter().map(|n| n.split('/').next().unwrap()).collect();
     assert_eq!(domains, DOMAINS.iter().copied().collect());
 }

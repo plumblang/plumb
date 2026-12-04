@@ -1,0 +1,65 @@
+import std.cosmology.reionization.gunn_peterson
+
+theory forest_prediction {
+  flux in [0, 1]
+  predict igm.lya_flux_z60 = flux
+  predict igm.lya_flux_z59 = 0.011
+}
+
+compare transmitted_flux: bosman_2022_flux_z60 ~ forest_prediction
+  at flux = 0.009
+  assuming calibration.xqr30_lya_continuum
+  expect compared
+  by exclusion_contour
+
+compare bright_forest: bosman_2022_flux_z60 ~ forest_prediction
+  at flux = 0.08
+  assuming calibration.xqr30_lya_continuum
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare reused_sightlines: bosman_2022_flux_z59, bosman_2022_flux_z60 ~ forest_prediction
+  at flux = 0.009
+  assuming calibration.xqr30_lya_continuum
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+theory neutral_fraction_only {
+  predict reion.neutral_hydrogen_fraction = 0.1
+}
+
+compare neutral_fraction_needs_radiative_transfer: bosman_2022_flux_z60 ~ neutral_fraction_only
+  assuming calibration.xqr30_lya_continuum
+  expect blocked missing_bridge
+  by exclusion_contour
+
+theory spike_temperature {
+  temperature: K in [5000 K, 30000 K]
+  predict igm.spike_temperature_z56 = temperature
+}
+
+compare spike_consistent: gaikwad_2020_spike_temperature_z56 ~ spike_temperature
+  at temperature = 11000 K
+  assuming calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization
+  expect compared
+  by exclusion_contour
+
+compare spike_hot: gaikwad_2020_spike_temperature_z56 ~ spike_temperature
+  at temperature = 20000 K
+  assuming calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare spike_without_ionization_model: gaikwad_2020_spike_temperature_z56 ~ spike_temperature
+  at temperature = 11000 K
+  assuming calibration.gaikwad_2020_spike_continuum
+  expect blocked incompatible_conditioning from regime.gaikwad_2020_spike_ionization
+  by exclusion_contour
+
+-- Figure B3's 0.362 and 0.500 trials in units of 1e-12 s^-1, on a
+-- unit-optical-depth mock pixel. The identity applies before sightline averaging.
+claim higher_rate_increases_pixel_flux: gaikwad_2020_rescale_pixel_flux(1, 0.362e-12 Hz, 0.500e-12 Hz) > gaikwad_2020_rescale_pixel_flux(1, 0.362e-12 Hz, 0.362e-12 Hz)
+  assuming regime.gaikwad_2020_spike_ionization
+  expect conditional_result
+  by certified_quadrature

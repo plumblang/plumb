@@ -36,3 +36,13 @@ fn optical_depth_compares_a_history_and_preserves_planck_lineage() {
     );
     assert_lineage(&run, "shared_planck_pr4", &["planck_hfi_high_ell_sky"]);
 }
+
+#[test]
+fn gunn_peterson_flux_and_spikes_keep_their_sightline_and_model_conditions() {
+    let run = check_example("reionization/gunn_peterson", 8);
+    assert_lineage(
+        &run,
+        "reused_sightlines",
+        &["xqr30_bosman_2022_lya_sightlines"],
+    );
+}
