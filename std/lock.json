@@ -1135,9 +1135,10 @@
     },
     "std.cosmology.lss.des_3x2pt": {
       "path": "cosmology/lss/des_3x2pt.plumb",
-      "sha256": "101564baf85e9324a15ffe3a461dd4f498b1a2faef0d80e6edf05fdda880ad42",
+      "sha256": "040b33ea8774062f0a0b1720a6fc1c96a3fd3dd86145045752598410d7539509",
       "byte_length": 5537,
-      "revision": 1,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.flrw",
         "std.cosmology.lss.lensing",
@@ -1356,9 +1357,10 @@
     },
     "std.cosmology.lss.planck_sz_clusters": {
       "path": "cosmology/lss/planck_sz_clusters.plumb",
-      "sha256": "1de71c4a8d4e858ca72743430c78f6f7cd0b0aadb1e1064636b8be1d8bd591af",
-      "byte_length": 5005,
-      "revision": 1,
+      "sha256": "72ab013500f577421c8e8129b1338f1ce342bfa3ac6f26d97083d9f87d011c09",
+      "byte_length": 5045,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.flrw",
         "std.cosmology.lss.lensing",

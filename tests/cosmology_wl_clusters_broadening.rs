@@ -178,11 +178,9 @@ fn planck_sz_refuses_joint_scores_with_shared_planck_sky_or_bao() {
     );
     let bao_witnesses: Vec<_> = bao.measures["overlap.first"].split(", ").collect();
     assert!(bao_witnesses.contains(&"benchmark.boss_dr12_high_z_cmass"));
-    assert!(
-        bao_witnesses.contains(&"benchmark.sixdfgs_mgs_dr12_low_z_bao")
-            || (bao_witnesses.contains(&"benchmark.sixdf_redshift_survey")
-                && bao_witnesses.contains(&"benchmark.boss_dr12_lowz_cmass"))
-    );
+    assert!(bao_witnesses.contains(&"benchmark.boss_dr12_lowz_cmass"));
+    assert!(bao_witnesses.contains(&"benchmark.sixdf_redshift_survey"));
+    assert!(bao_witnesses.contains(&"benchmark.sdss_dr7_mgs_bao"));
 }
 
 #[test]

@@ -3,8 +3,8 @@
 -- SHA-256 83efa43f6609ff07248b9c4e411b9ab386ec569cba402364fb21edff456e8b76.
 -- NCSA DES Y6 MagLim++ and Metadetection: 3x2pt_2025-07-28-20h_UNBLINDED_wmask_nob2.fits,
 -- SHA-256 af563b28b5dc8a490e4ee0d9ebdebbe36fef06387f29ae27692205da6f6610e3.
-import std.cosmology.flrw (cosmo.omega_m)
 -- Research use and attribution terms: https://des.ncsa.illinois.edu/terms and /thanks.
+import std.cosmology.flrw (cosmo.omega_m)
 import std.cosmology.lss.lensing (regime.gr_flat_lcdm_lensing)
 import std.cosmology.recombination (ontology.cold_dark_matter)
 

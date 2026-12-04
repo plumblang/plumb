@@ -56,10 +56,10 @@ inference planck_sz_cccp_one_minus_b: cluster.planck_one_minus_b = 0.78 +- 0.092
 }
 
 -- MMF3 uses Planck HFI maps (§2) and the baseline uses a Planck n_s prior (§5.2).
--- DR11 LOWZ and CMASS overlap DR12. The combined BAO tag also witnesses shared
--- 6dFGS and BOSS inputs with the Planck 2018 BAO compilation.
+-- DR11 LOWZ and CMASS overlap DR12; SDSS DR7 tags cover both the MGS (Planck XIII §5.2)
+-- and reconstructed DR7 LRG (Padmanabhan et al. 2012) citations.
 inference planck_sz_cccp_amplitude: growth.planck_sz_amplitude = 0.774 +- 0.034 {
   assuming stat.planck_sz_table3_gaussian
-  derived from benchmark.planck_2015_mmf3_clusters, planck_sz_cccp_one_minus_b, benchmark.planck_hfi_high_ell_sky, benchmark.sixdf_2011_bao_fit, benchmark.sixdf_redshift_survey, benchmark.boss_dr12_lowz_cmass, benchmark.boss_dr12_high_z_cmass, benchmark.sixdfgs_mgs_dr12_low_z_bao
+  derived from benchmark.planck_2015_mmf3_clusters, planck_sz_cccp_one_minus_b, benchmark.planck_hfi_high_ell_sky, benchmark.sixdf_2011_bao_fit, benchmark.sixdf_redshift_survey, benchmark.sdss_dr7_mgs_bao, benchmark.sdss_dr7_galaxy_redshifts, benchmark.boss_dr12_lowz_cmass, benchmark.boss_dr12_high_z_cmass
   conditioned on planck_sz_counts_cccp_bao_bbn requires ontology.cold_dark_matter, regime.planck_sz_mass_function, calibration.planck_sz_mmf3_selection, calibration.planck_sz_cccp_mass_scale, stat.planck_sz_external_priors
 }
