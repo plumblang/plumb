@@ -1,0 +1,19 @@
+{
+  "name": "plumb-lang",
+  "version": "0.0.0",
+  "description": "Plumb, a strict referee for empirical and theoretical physics",
+  "homepage": "https://plumb-lang.sh",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sprajs/plumb.git"
+  },
+  "license": "BSD-3-Clause",
+  "bin": {
+    "plumb": "plumb.cjs",
+    "plumb-lang": "plumb.cjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": ["plumb.cjs", "release.json"]
+}

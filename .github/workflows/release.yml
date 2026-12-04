@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish verified packages to GitHub and configured extension registries"
+        description: "Publish the verified release, distribution packages, and extension registries"
         type: boolean
         default: false
 
@@ -17,6 +17,8 @@ concurrency:
 
 jobs:
   plan:
+    permissions:
+      contents: read
     if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
     runs-on: ubuntu-24.04
     outputs:
@@ -24,7 +26,7 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: ./.github/workflows/install-dist
@@ -49,11 +51,16 @@ jobs:
             fi
           fi
           dist plan --tag "$tag" --output-format=json > plan.json
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "matrix=$(jq -ce '.ci.github.artifacts_matrix' plan.json)" >> "$GITHUB_OUTPUT"
+          matrix=$(jq -ce '.ci.github.artifacts_matrix' plan.json)
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "matrix=$matrix"
+          } >> "$GITHUB_OUTPUT"
 
   verify:
+    permissions:
+      contents: read
     name: Verify Rust, Plumb, and Lean
     needs: plan
     runs-on: ubuntu-24.04
@@ -62,9 +69,15 @@ jobs:
       CARGO_PROFILE_DEV_OPT_LEVEL: '1'
       CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - name: Test release scripts
+        run: python3 -B -m unittest discover -s .github/scripts
+      - name: Verify the crates.io package
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: python3 -B .github/scripts/stage-crates-io.py
       - name: Check Rust formatting and lint
         run: |
           cargo fmt --all -- --check
@@ -98,6 +111,8 @@ jobs:
           target/debug/plumb doctor --lean --json | jq -e '.available and .backend.mode == "lake_comparator"'
 
   build:
+    permissions:
+      contents: read
     needs: plan
     strategy:
       fail-fast: false
@@ -114,7 +129,7 @@ jobs:
       TAG: ${{ needs.plan.outputs.tag }}
       CARGO_PROFILE_DIST_INHERITS: release
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: ./.github/workflows/install-dist
@@ -161,13 +176,15 @@ jobs:
               "$binary" validate
               ;;
           esac
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist-${{ matrix.targets[0] }}
           path: upload/
           if-no-files-found: error
 
   vscode-extension:
+    permissions:
+      contents: read
     name: Package VS Code extension
     needs: plan
     runs-on: ubuntu-24.04
@@ -178,7 +195,7 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -194,36 +211,35 @@ jobs:
           npm version --no-git-tag-version --allow-same-version "$VERSION"
           npm run package -- --out "plumb-$VERSION.vsix"
           unzip -tq "plumb-$VERSION.vsix"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: vscode-extension
           path: editors/vscode/plumb-${{ needs.plan.outputs.version }}.vsix
           if-no-files-found: error
 
-  release:
+  assemble:
     name: Assemble release files
     needs: [plan, verify, build, vscode-extension]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       TAG: ${{ needs.plan.outputs.tag }}
+      PYTHONDONTWRITEBYTECODE: "1"
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/workflows/install-dist
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: dist-*
           merge-multiple: true
           path: target/distrib/
-      - name: Assemble native release files
+      - name: Assemble native release files and harden installers
         shell: bash
         run: |
           set -euo pipefail
@@ -233,9 +249,11 @@ jobs:
           dist manifest --artifacts=all --no-local-paths --tag "$TAG" -o json > release/dist-manifest.json
           jq -er '.releases[].artifacts[]' release/dist-manifest.json > files.txt
           while IFS= read -r name; do cp "target/distrib/$name" release/; done < files.txt
-          test -f release/plumb-installer.sh
-          test -f release/plumb-installer.ps1
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+          python3 .github/scripts/harden-installers.py release
+          python3 .github/scripts/stage-package-manifests.py "$VERSION" release channels
+          sh -n release/plumb-installer.sh
+          python3 .github/scripts/stage-npm.py "$VERSION" release channels/npm
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: vscode-extension
           path: release/
@@ -250,31 +268,80 @@ jobs:
             cat "$vsix.sha256" >> sha256.sum
             sha256sum --strict -c sha256.sum
           )
-      - name: Attest release files
-        if: inputs.publish
-        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+      - name: Check generated PowerShell syntax
+        shell: pwsh
+        run: |
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path 'release/plumb-installer.ps1'), [ref]$null, [ref]$errors)
+          if ($errors.Count) { throw ($errors -join "`n") }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          subject-path: release/*
-      - name: Publish GitHub Release
-        if: inputs.publish
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check npm package contents
+        shell: bash
+        working-directory: channels/npm
+        run: |
+          npm pack --dry-run --json | jq -e '
+            [.[0].files[].path] | sort == ["LICENSE", "package.json", "plumb.cjs", "release.json"]'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-channels
+          path: channels/
+          overwrite: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-assets
+          path: release/
+          overwrite: true
+          if-no-files-found: error
+
+  release:
+    name: Attest and publish the GitHub Release
+    if: inputs.publish
+    needs: [plan, assemble]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-assets
+          path: release/
+      - name: Upload files to a draft GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          existing_tag=$(git ls-remote --refs origin "refs/tags/$TAG")
-          if [[ -n "$existing_tag" ]]; then
-            echo "Tag $TAG already exists." >&2
-            exit 1
-          fi
-          {
-            if [[ "$VERSION" == 0.0.* ]]; then
-              cat <<EOF
-          > **Pre-0.1.0 development release (\`$TAG\`):** Language syntax, receipt schemas, and \`std/\` modules remain unfrozen until \`v0.1.0\`.
+          marker="<!-- plumb-release-run: $GITHUB_RUN_ID -->"
+          if gh release view "$TAG" --json isDraft,targetCommitish,body > existing-release.json; then
+            jq -e --arg marker "$marker" --arg sha "$GITHUB_SHA" '
+              .isDraft and .targetCommitish == $sha and (.body | contains($marker))
+            ' existing-release.json > /dev/null || {
+              echo "Release $TAG already exists and is not this run's draft." >&2
+              exit 1
+            }
+            gh release upload "$TAG" --clobber release/*
+          else
+            {
+              echo "$marker"
+              if [[ "$VERSION" == 0.0.* ]]; then
+                cat <<EOF
+          > **Pre-0.1.0 development release (\`$TAG\`).** Language syntax, receipt schemas, and \`std/\` modules remain unfrozen until \`v0.1.0\`.
 
           EOF
-            fi
-            cat <<'EOF'
+              fi
+              cat <<'EOF'
           ### Install
 
           ```sh
@@ -287,14 +354,131 @@ jobs:
           irm https://plumb-lang.sh/install.ps1 | iex
           ```
           EOF
-          } > release-notes.md
-          gh release create "$TAG" \
-            --target "$GITHUB_SHA" \
-            --title "$TAG" \
-            --latest \
-            --notes-file release-notes.md \
-            --generate-notes \
-            release/*
+            } > release-notes.md
+            gh release create "$TAG" \
+              --target "$GITHUB_SHA" \
+              --title "$TAG" \
+              --draft \
+              --notes-file release-notes.md \
+              --generate-notes \
+              release/*
+          fi
+          gh release view "$TAG" --json assets --jq '
+            .assets[] | "\(.digest | sub("^sha256:"; "")) *\(.name)"
+          ' | LC_ALL=C sort > uploaded.sha256
+          (cd release && sha256sum --binary -- *) | LC_ALL=C sort > expected.sha256
+          diff -u expected.sha256 uploaded.sha256
+      - name: Attest release files
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
+        with:
+          subject-path: release/*
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$TAG" --draft=false --latest
+
+  publish-homebrew:
+    if: inputs.publish
+    needs: [plan, release]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-channels
+          path: channels
+      - name: Update the Homebrew tap
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash .github/scripts/publish-package-repo.sh homebrew "$VERSION"
+
+  publish-scoop:
+    if: inputs.publish
+    needs: [plan, release]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-channels
+          path: channels
+      - name: Update the Scoop bucket
+        env:
+          GH_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash .github/scripts/publish-package-repo.sh scoop "$VERSION"
+
+  publish-crates:
+    if: inputs.publish
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Publish plumb-lang to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: python3 -B .github/scripts/stage-crates-io.py --publish
+
+  publish-npm:
+    if: inputs.publish
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-channels
+          path: channels
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+          registry-url: https://registry.npmjs.org
+      - name: Publish plumb-lang through npm Trusted Publishing
+        working-directory: channels/npm
+        run: |
+          node - "$(npm --version)" <<'JS'
+          const [major, minor, patch] = process.argv[2].split('.').map(Number);
+          if (major < 11 || (major === 11 && (minor < 5 || (minor === 5 && patch < 1)))) {
+            throw new Error('npm Trusted Publishing requires npm >= 11.5.1');
+          }
+          JS
+          npm publish --provenance --access public
+
+  publish-winget:
+    if: inputs.publish
+    needs: [plan, release]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-channels
+          path: channels
+      - name: Submit sprajs.plumb to WinGet
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash .github/scripts/publish-winget.sh "$VERSION"
 
   publish-vscode-extension:
     name: Publish VS Code extension
@@ -302,20 +486,22 @@ jobs:
     needs: [plan, release]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: editors/vscode
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - run: npm ci
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: vscode-extension
           path: editors/vscode/

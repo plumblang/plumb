@@ -4,7 +4,7 @@
 
 Plumb is in active pre-`0.1.0` development. Language syntax, receipt schemas, and `std/` modules remain unfrozen on `main` until `v0.1.0` is deliberately cut.
 
-- **Manual releases only.** Pushes, tags, and pull requests do not trigger Actions. The maintainer dispatches **Release** on `main` when ready to verify or publish a candidate.
+- **Manual releases only.** Pushes, tags, and pull requests do not trigger **Release** (automated Linux CI runs separately in `.github/workflows/ci.yml`). The maintainer dispatches **Release** on `main` when ready to verify or publish a candidate.
 - **Versioning policy (`0.x.y`, major pinned to `0`):**
   - Pre-`0.1.0` releases start at **`v0.0.1`**.
   - Use a patch bump for regular releases (`0.0.1` → `0.0.2`) and a minor bump for a milestone (`0.0.x` → `0.1.0`). The major stays `0`.
@@ -24,24 +24,36 @@ git push origin main
 gh workflow run release.yml --ref main -f publish=true
 ```
 
-Use `--next minor` for a minor release. In GitHub, choose **Actions → Release → Run workflow**, select `main`, and enable **Publish a GitHub release after verification and packaging**. Leave that box unchecked, or omit `-f publish=true`, to verify and package without publishing or creating a tag.
+Use `--next minor` for a minor release. In GitHub, choose **Actions → Release → Run workflow**, select `main`, and enable **Publish the verified release and distribution packages**. Leave that box unchecked, or omit `-f publish=true`, to verify and package without publishing or creating a tag.
 
 Each run uses the commit on `main` at dispatch. You can keep pushing while it runs. Start a maintenance branch from a release tag if an older release line needs fixes after `main` moves on.
 
 ### What the Workflow Does
 
-1. **Plan.** Read the committed Cargo version and generate the eight-target `cargo-dist` matrix. Publishing requires an unused version tag.
-2. **Verify and package in parallel.** Linux runs formatting, Clippy, and the full test suite with sandboxed Lean. The tests verify both checked-in lockfiles, runnable guide examples, and validation of `std` and `examples`. The build matrix produces all eight archives and both Windows MSI installers and runs `plumb validate` with binaries matching the runner architecture.
-3. **Assemble and publish.** After verification and packaging pass, assemble the global installers and verify the checksums. A publishing run also attests the artifacts and creates the GitHub release and version tag at the tested commit.
+1. Read the committed Cargo version and plan the eight-target `cargo-dist` build. A publishing run requires an unused tag.
+2. Run the full Linux test suite with sandboxed Lean and smoke-test the native packages. Verify the staged crates.io source package, generate the Homebrew, Scoop and WinGet manifests, and check the npm package contents. These checks also run with `publish=false`.
+3. Require SHA-256 verification in both installers before extraction. The shell installer requires `sha256sum`, `shasum` or `openssl`. The PowerShell installer uses `Get-FileHash`. Both pin the archive digests from the release. The npm launcher verifies its platform archive against the digest in the package before installing it to the user's cache, then verifies the binary before each launch.
+4. Upload every asset to a draft GitHub Release, compare the uploaded digests with the assembled files, and attest the files. Publish the draft as Latest after those checks pass.
+5. Publish the package channels in independent jobs after the GitHub Release goes live. If a channel fails, correct its configuration and rerun the failed jobs from the original workflow run. WinGet submissions enter Microsoft's review queue.
 
-## Cross-Platform Packaging
+If a failed publish run leaves a draft release, delete that draft before starting a new run for the same tag. Rerunning the failed jobs from the original run reuses its draft.
 
-End-users (physicists and their AI agents) install a prebuilt single binary rather than compiling from source:
+The GitHub Release ships all eight Linux, macOS and Windows archives, both Windows MSI installers, the shell and PowerShell installers, the Homebrew formula (`plumb.rb`), `source.tar.gz`, `dist-manifest.json`, `sha256.sum`, and individual `.sha256` files for release artifacts. You can verify GitHub artifact provenance with `gh attestation verify FILE --repo sprajs/plumb`.
 
-- **Linux (`x86_64` & `aarch64`, `gnu` + static `musl`):** `curl -LsSf https://plumb-lang.sh/install.sh | sh`
-- **macOS (`aarch64` Apple Silicon & `x86_64`):** `curl -LsSf https://plumb-lang.sh/install.sh | sh`
-- **Windows (`x86_64` & `aarch64`):** `irm https://plumb-lang.sh/install.ps1 | iex` or `.msi` installer from GitHub Releases
-- **Integrity:** every release archive ships with SHA-256 checksums (`sha256.sum`), individual `.sha256` files, Homebrew formula (`plumb.rb`), and GitHub Artifact Attestations (SLSA provenance).
+### One-Time Setup
+
+In **Settings → General → Releases**, turn on **Enable release immutability** for new GitHub releases. [GitHub documentation](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)
+
+Add the following repository secrets in **Settings → Secrets and variables → Actions**.
+
+| Channel | Setup |
+| --- | --- |
+| Homebrew | `HOMEBREW_TAP_TOKEN` with Contents write access to `sprajs/homebrew-tap`. The job updates `Formula/plumb.rb`. |
+| Scoop | `SCOOP_BUCKET_TOKEN` with Contents write access to `sprajs/scoop-bucket`. The job updates `bucket/plumb.json` for x64 and ARM64. |
+| crates.io | `CARGO_REGISTRY_TOKEN` with publish access to `plumb-lang`. The staged manifest publishes the `plumb-lang` crate, with a `plumb` binary and library. Install it with `cargo install plumb-lang --locked`. |
+| WinGet | Fork `microsoft/winget-pkgs` as `sprajs/winget-pkgs` and set `WINGET_TOKEN` to a classic personal access token with `public_repo` and `workflow` scopes. The `workflow` scope allows `gh repo sync` to bring upstream workflow changes into the fork. Keep the fork's `master` ready to sync from upstream. The job can submit the first `sprajs.plumb` version and subsequent updates from the verified x64 and ARM64 MSIs. |
+
+On npm, add a GitHub Actions trusted publisher for the existing `plumb-lang` package. Set the owner to `sprajs`, repository to `plumb`, workflow filename to `release.yml`, and allowed action to `npm publish`. Leave the environment field blank. The workflow uses OIDC and requests provenance. [npm documentation](https://docs.npmjs.com/trusted-publishers/)
 
 ## Docs Website & Single Source of Truth
 
