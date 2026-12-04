@@ -10,6 +10,19 @@
       "imports": [],
       "artifacts": []
     },
+    "std.astronomy.candles.grb_amati": {
+      "path": "astronomy/candles/grb_amati.plumb",
+      "sha256": "5a8c70c83b003aef2539be7c5c3de72cc565bb8dbc8555658c375e8b0384ee05",
+      "byte_length": 4054,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/grb_a118.axes.json",
+        "data/grb_a118.table.json",
+        "data/grb_platinum.axes.json",
+        "data/grb_platinum.table.json"
+      ]
+    },
     "std.astronomy.galaxies.cosmic_sfh": {
       "path": "astronomy/galaxies/cosmic_sfh.plumb",
       "sha256": "9f8cbe77ed01531d441106e9642ec3199ca1879507b4d4184132567a8028b455",
@@ -3738,6 +3751,26 @@
       "path": "data/gravity_zhu_2019_joint.table.json",
       "sha256": "82f181b5b4c3223eaeda2ae3b44647c43af162e11639f63383a34acb1b6c78ab",
       "byte_length": 416
+    },
+    "data/grb_a118.axes.json": {
+      "path": "data/grb_a118.axes.json",
+      "sha256": "cf8a9b2451e7e2663fc563ed944a0458dbb1a138be29474941ea3d491b7202bb",
+      "byte_length": 16444
+    },
+    "data/grb_a118.table.json": {
+      "path": "data/grb_a118.table.json",
+      "sha256": "f68e325f43e1bbfdd24c279cdf87bfb74faf4b84e3d271c8d6f87e32916a8e1c",
+      "byte_length": 23075
+    },
+    "data/grb_platinum.axes.json": {
+      "path": "data/grb_platinum.axes.json",
+      "sha256": "c1d8488068a7b431bb5e95707d1beab33b92297e240a22c64080529e3afd5069",
+      "byte_length": 7050
+    },
+    "data/grb_platinum.table.json": {
+      "path": "data/grb_platinum.table.json",
+      "sha256": "f263925bdc9185bee1a12b91e188d2dbf85ac0486b19c40604a0b1bcd49f7bcb",
+      "byte_length": 19304
     },
     "data/gw170817_h0_bins.axes.json": {
       "path": "data/gw170817_h0_bins.axes.json",

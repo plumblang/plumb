@@ -1,0 +1,306 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "grb_platinum",
+  "items": [
+    {
+      "id": "grb_060418",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_060418"
+    },
+    {
+      "id": "grb_060605",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_060605"
+    },
+    {
+      "id": "grb_060708",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_060708"
+    },
+    {
+      "id": "grb_060714",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_060714"
+    },
+    {
+      "id": "grb_060814",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_060814"
+    },
+    {
+      "id": "grb_060906",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_060906"
+    },
+    {
+      "id": "grb_061121",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_061121"
+    },
+    {
+      "id": "grb_061222a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_061222a"
+    },
+    {
+      "id": "grb_070110",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_070110"
+    },
+    {
+      "id": "grb_070306",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_070306"
+    },
+    {
+      "id": "grb_070508",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_070508"
+    },
+    {
+      "id": "grb_070521",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_070521"
+    },
+    {
+      "id": "grb_070529",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_070529"
+    },
+    {
+      "id": "grb_080310",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_080310"
+    },
+    {
+      "id": "grb_080430",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_080430"
+    },
+    {
+      "id": "grb_080721",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_080721"
+    },
+    {
+      "id": "grb_081008",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_081008"
+    },
+    {
+      "id": "grb_081221",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_081221"
+    },
+    {
+      "id": "grb_090418a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_090418a"
+    },
+    {
+      "id": "grb_091018",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_091018"
+    },
+    {
+      "id": "grb_091020",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_091020"
+    },
+    {
+      "id": "grb_091029",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_091029"
+    },
+    {
+      "id": "grb_100219a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_100219a"
+    },
+    {
+      "id": "grb_110213a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_110213a"
+    },
+    {
+      "id": "grb_110818a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_110818a"
+    },
+    {
+      "id": "grb_111008a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_111008a"
+    },
+    {
+      "id": "grb_120118b",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_120118b"
+    },
+    {
+      "id": "grb_120404a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_120404a"
+    },
+    {
+      "id": "grb_120811c",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_120811c"
+    },
+    {
+      "id": "grb_120922a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_120922a"
+    },
+    {
+      "id": "grb_121128a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_121128a"
+    },
+    {
+      "id": "grb_131030a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_131030a"
+    },
+    {
+      "id": "grb_131105a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_131105a"
+    },
+    {
+      "id": "grb_140206a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_140206a"
+    },
+    {
+      "id": "grb_140419a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_140419a"
+    },
+    {
+      "id": "grb_140506a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_140506a"
+    },
+    {
+      "id": "grb_140509a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_140509a"
+    },
+    {
+      "id": "grb_140629a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_140629a"
+    },
+    {
+      "id": "grb_150314a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_150314a"
+    },
+    {
+      "id": "grb_150403a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_150403a"
+    },
+    {
+      "id": "grb_150910a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_150910a"
+    },
+    {
+      "id": "grb_151027a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_151027a"
+    },
+    {
+      "id": "grb_160121a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_160121a"
+    },
+    {
+      "id": "grb_160227a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_160227a"
+    },
+    {
+      "id": "grb_160327a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_160327a"
+    },
+    {
+      "id": "grb_170202a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_170202a"
+    },
+    {
+      "id": "grb_170705a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_170705a"
+    },
+    {
+      "id": "grb_180329b",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_180329b"
+    },
+    {
+      "id": "grb_190106a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_190106a"
+    },
+    {
+      "id": "grb_190114a",
+      "role": "grb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "grb_190114a"
+    }
+  ]
+}

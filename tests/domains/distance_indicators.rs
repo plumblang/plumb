@@ -85,3 +85,82 @@ fn type_ii_plateau_catalogue_and_distance_bridges() {
         } if premise == "calibration.type_ii_scm_velocity"
     ));
 }
+
+#[test]
+fn grb_catalogues_keep_the_published_event_overlap() {
+    let platinum = source_rows(
+        include_str!("../../std/data/grb_platinum.table.json"),
+        &[
+            "z",
+            "logT",
+            "logT_err_minus",
+            "logT_err_plus",
+            "logFX",
+            "logFX_err_minus",
+            "logFX_err_plus",
+            "beta_x",
+            "Fpeak",
+            "Fpeak_err",
+        ],
+        50,
+        "d657e403df5b3a62c050cd50377b272cfeb02a3a6db4fd29ef5862d76e5be3ec",
+    );
+    let a118 = source_rows(
+        include_str!("../../std/data/grb_a118.table.json"),
+        &["z", "Ep", "Ep_err", "Sbolo", "Sbolo_err"],
+        118,
+        "bf917beeaf20af049fbd6ef4820e5b0fb3bcbc79619565efe5c8a18e71792be0",
+    );
+    let overlap: Vec<_> = platinum
+        .rows
+        .iter()
+        .filter(|p| {
+            a118.rows.iter().any(|a| {
+                a.label == p.label
+                    || (matches!(
+                        p.label.as_str(),
+                        "grb_090418a"
+                            | "grb_110213a"
+                            | "grb_110818a"
+                            | "grb_111008a"
+                            | "grb_120922a"
+                            | "grb_121128a"
+                    ) && p.label.strip_suffix('a') == Some(a.label.as_str()))
+            })
+        })
+        .map(|row| row.label.as_str())
+        .collect();
+    assert_eq!(
+        overlap,
+        [
+            "grb_060418",
+            "grb_080721",
+            "grb_081008",
+            "grb_090418a",
+            "grb_091020",
+            "grb_091029",
+            "grb_110213a",
+            "grb_110818a",
+            "grb_111008a",
+            "grb_120811c",
+            "grb_120922a",
+            "grb_121128a",
+            "grb_131030a",
+            "grb_131105a",
+            "grb_140206a",
+            "grb_150314a",
+            "grb_150403a",
+        ]
+    );
+    let report = check_example("grb_amati");
+    let joint = &report.findings["joint_shared_bursts"];
+    assert_eq!(joint.measures["overlap.class"], "SharedLineage");
+    assert_eq!(joint.measures["overlap.count"], "17");
+    assert!(matches!(
+        joint.disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::UnknownDatasetDependence,
+            ..
+        }
+    ));
+}

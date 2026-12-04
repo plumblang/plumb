@@ -1,0 +1,78 @@
+import std.astronomy.candles.grb_amati
+
+-- Both reductions include GRB 150314A. Use the conservative larger of the
+-- plateau's two quoted photometric errors for this fixed-input control.
+inference platinum_150314a: grb.plateau_log_flux {
+  value -8.6099
+  noise gaussian(sigma = 0.01503)
+  derived from platinum_lineage
+  conditioned on platinum_photometry requires calibration.platinum_grb_plane
+}
+
+inference amati_150314a: grb.prompt_fluence {
+  value 9.20e-5 erg/cm^2
+  noise gaussian(sigma = 0.12e-5 erg/cm^2)
+  derived from amati_a118_lineage
+  conditioned on amati_photometry requires calibration.amati_grb_relation
+}
+
+-- Choose the two zero points to center this one-burst arithmetic control.
+-- The source calibrations require the entire sample and its selection.
+theory one_burst_control {
+  distance: Mpc
+  predict grb.plateau_log_flux = platinum_log_flux(1.758, distance, 1.73, 2.49217, 381e-8 erg/cm^2/s, 11.855783135799, -0.7, 0.75)
+  predict grb.prompt_fluence = amati_fluence(1.758, distance, 985.66 keV, 50.416142293653, 1.14)
+}
+
+compare platinum_flux: platinum_150314a ~ one_burst_control
+  at distance = 13000 Mpc
+  assuming calibration.platinum_grb_plane
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare amati_flux: amati_150314a ~ one_burst_control
+  at distance = 13000 Mpc
+  assuming calibration.amati_grb_relation
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare amati_wrong_distance: amati_150314a ~ one_burst_control
+  at distance = 16000 Mpc
+  assuming calibration.amati_grb_relation
+  accept chi2 <= 4
+  expect conflict
+  by gaussian_ldlt
+
+compare platinum_needs_calibration: platinum_150314a ~ one_burst_control
+  at distance = 13000 Mpc
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from calibration.platinum_grb_plane
+  by gaussian_ldlt
+
+compare joint_shared_bursts: platinum_150314a, amati_150314a ~ one_burst_control
+  at distance = 13000 Mpc
+  assuming calibration.platinum_grb_plane, calibration.amati_grb_relation
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- A zero residual tests the normalizing term independently of chi-square.
+claim dainotti_normalization_has_slopes: platinum_log_likelihood(0, 0.1, 0.1, 0.1, 0.2, -1, 1) < platinum_log_likelihood(0, 0.1, 0.1, 0.1, 0.2, 0, 0)
+  assuming stat.grb_projected_log_noise
+  expect conditional_result
+  by interval_enclosure
+
+claim amati_normalization_has_slope: amati_log_likelihood(0, 0.05, 0.1, 0.4, 2) < amati_log_likelihood(0, 0.05, 0.1, 0.4, 1)
+  assuming stat.grb_projected_log_noise
+  expect conditional_result
+  by interval_enclosure
+
+claim platinum_grbs_checksum: sum(r in platinum_grbs, r["z"]) == 114.3641
+  expect conditional_result
+  by exact_rational
+
+claim amati_a118_grbs_checksum: sum(r in amati_a118_grbs, r["Ep"]) == 121079.538 keV
+  expect conditional_result
+  by exact_rational

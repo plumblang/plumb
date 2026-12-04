@@ -28,6 +28,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/acoustics/gas_thermometry.plumb"),
     ),
     (
+        "std.astronomy.candles.grb_amati",
+        "std/astronomy/candles/grb_amati.plumb",
+        include_str!("../std/astronomy/candles/grb_amati.plumb"),
+    ),
+    (
         "std.astronomy.galaxies.cosmic_sfh",
         "std/astronomy/galaxies/cosmic_sfh.plumb",
         include_str!("../std/astronomy/galaxies/cosmic_sfh.plumb"),
@@ -1830,6 +1835,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/gravity_zhu_2019_joint.table.json",
         include_str!("../std/data/gravity_zhu_2019_joint.table.json"),
+    ),
+    (
+        "data/grb_a118.axes.json",
+        include_str!("../std/data/grb_a118.axes.json"),
+    ),
+    (
+        "data/grb_a118.table.json",
+        include_str!("../std/data/grb_a118.table.json"),
+    ),
+    (
+        "data/grb_platinum.axes.json",
+        include_str!("../std/data/grb_platinum.axes.json"),
+    ),
+    (
+        "data/grb_platinum.table.json",
+        include_str!("../std/data/grb_platinum.table.json"),
     ),
     (
         "data/gw170817_h0_bins.axes.json",

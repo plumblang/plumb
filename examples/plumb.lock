@@ -106,6 +106,16 @@
       ],
       "artifacts": []
     },
+    "astronomy.grb_amati": {
+      "path": "astronomy/grb_amati.plumb",
+      "sha256": "020aca637121c951dd69665a304ebd2195e9ce9e59eda3bf1938004bb71cd395",
+      "byte_length": 2873,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.candles.grb_amati"
+      ],
+      "artifacts": []
+    },
     "astronomy.gw170817_joint": {
       "path": "astronomy/gw170817_joint.plumb",
       "sha256": "7d7f45493b66feacc58fcbd559352b5f9731df50b50dbf24a4f0719fc04a251c",
