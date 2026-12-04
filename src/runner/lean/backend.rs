@@ -245,6 +245,49 @@ pub(super) fn save<T: Serialize>(cache: Option<&Path>, key: &str, value: &T) -> 
     Some(())
 }
 
+pub(super) fn snapshot_lake_cache(source: &Path, destination: &Path) -> Result<(), String> {
+    let is_directory = |path: &Path| match path.symlink_metadata() {
+        Ok(metadata) => Ok(metadata.is_dir()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    };
+    if !is_directory(source).map_err(|error| format!("could not inspect .lake: {error}"))? {
+        return Ok(());
+    }
+    // Let Lake update its private copy. Reflinks keep large prebuilt libraries cheap to stage
+    // on supported filesystems, and no file is shared writable with the user's project.
+    for name in ["packages", "build"] {
+        let source = source.join(name);
+        if !is_directory(&source)
+            .map_err(|error| format!("could not inspect .lake/{name}: {error}"))?
+        {
+            continue;
+        }
+        let dest = destination.join(name);
+        let mut cp = Command::new("/bin/cp");
+        cp.args(["-R", "-P"]);
+        if cfg!(target_os = "linux") {
+            cp.args(["--reflink=auto", "--preserve=timestamps"]);
+        } else {
+            cp.arg("-p");
+        }
+        let output = cp
+            .arg(source)
+            .arg(&dest)
+            .output()
+            .map_err(|error| format!("could not start cp for .lake/{name}: {error}"))?;
+        if !output.status.success() {
+            let detail = String::from_utf8_lossy(&output.stderr);
+            return Err(format!(
+                "cp failed for .lake/{name} ({}): {}",
+                output.status,
+                detail.trim()
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[cfg(not(unix))]
 fn fingerprint(path: &Path) -> Option<String> {
     let real = path.canonicalize().ok()?;
@@ -278,63 +321,71 @@ fn lean_candidates(root: &Path, project_pin: Option<&str>) -> Vec<PathBuf> {
     let elan = elan_home();
     let lean_exe = exe_name("lean");
     let workspace_pin = fs::read_to_string(root.join("lean-toolchain")).ok();
-    let preference = |name: &str, version: Option<&str>| {
-        [project_pin, workspace_pin.as_deref()]
-            .iter()
-            .enumerate()
-            .find(|(_, pin)| {
-                pin.is_some_and(|pin| {
-                    let pin = pin.trim();
-                    pin.replace('/', "--").replace(':', "---") == name
-                        || pin.strip_prefix("leanprover/lean4:v") == version && version.is_some()
-                })
-            })
-            .map_or(0, |(i, _)| 2 - i)
-    };
-    let components = |version: Option<&str>| {
-        version
-            .and_then(|v| {
-                v.split('.')
-                    .map(str::parse::<u32>)
-                    .collect::<Result<Vec<_>, _>>()
-                    .ok()
-            })
-            .unwrap_or_default()
-    };
+    let [project, workspace] = [project_pin, workspace_pin.as_deref()].map(|pin| {
+        pin.map(|pin| {
+            let pin = pin.trim();
+            let release = pin.strip_prefix('v').unwrap_or(pin);
+            if release.starts_with("4.") {
+                format!("leanprover--lean4---v{release}")
+            } else {
+                pin.replace('/', "--").replace(':', "---")
+            }
+        })
+    });
     let mut installed = Vec::new();
+    let preference = |name: &str| {
+        if project.as_deref() == Some(name) {
+            2
+        } else if workspace.as_deref() == Some(name) {
+            1
+        } else {
+            0
+        }
+    };
     if let Some(elan) = &elan
         && let Ok(entries) = fs::read_dir(elan.join("toolchains"))
     {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            let version = name.rsplit_once("---v").map(|(_, version)| version);
+            let release = name.rsplit_once("---v").map_or("", |(_, version)| version);
+            let (version, prerelease) = release.split_once('-').unwrap_or((release, ""));
+            let version: Vec<_> = version
+                .split('.')
+                .map_while(|n| n.parse::<u32>().ok())
+                .collect();
             installed.push((
-                preference(&name, None),
-                components(version),
+                preference(&name),
+                true,
+                version,
+                prerelease.is_empty(),
                 entry.path().join("bin").join(&lean_exe),
             ));
         }
     }
     if let Some(path) = executable(&lean_exe) {
-        let version = path.canonicalize().ok().and_then(|bin| {
-            let header =
-                fs::read_to_string(bin.parent()?.parent()?.join("include/lean/version.h")).ok()?;
-            header
-                .lines()
-                .find_map(|line| line.strip_prefix("#define LEAN_VERSION_STRING "))
-                .map(|version| version.trim_matches('"').to_owned())
+        let header = path.canonicalize().ok().and_then(|bin| {
+            fs::read_to_string(bin.parent()?.parent()?.join("include/lean/version.h")).ok()
         });
-        installed.push((
-            preference("", version.as_deref()),
-            components(version.as_deref()),
-            path,
-        ));
+        let version = header
+            .as_deref()
+            .and_then(|h| {
+                h.lines()
+                    .find_map(|line| line.strip_prefix("#define LEAN_VERSION_STRING "))
+            })
+            .map(|v| v.trim_matches('"'));
+        let priority = version.map_or(0, |v| preference(&format!("leanprover--lean4---v{v}")));
+        installed.push((priority, false, Vec::new(), false, path));
     }
     installed.sort_by(|a, b| b.cmp(a));
     installed.dedup();
-    let mut paths: Vec<_> = installed.into_iter().map(|(_, _, path)| path).collect();
-    paths.extend(elan.map(|p| p.join("bin").join(&lean_exe)));
+    let mut paths: Vec<_> = installed.into_iter().map(|(_, _, _, _, p)| p).collect();
+    if let Some(path) = elan
+        .map(|p| p.join("bin").join(&lean_exe))
+        .filter(|p| !paths.contains(p))
+    {
+        paths.push(path);
+    }
     paths
 }
 
@@ -396,13 +447,13 @@ pub(super) fn discover(
         if !proxy && let Some(found) = cached(cache, &key) {
             return Ok(found);
         }
-        let discovery_dir = if proxy {
-            env::temp_dir()
-        } else {
-            root.to_owned()
-        };
+        let proxy_stage = (proxy && env::var_os("PLUMB_LEAN_BIN").is_none())
+            .then(tempfile::tempdir)
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        let discovery_dir = proxy_stage.as_ref().map_or(root, |stage| stage.path());
         let Ok(out) = Command::new(&candidate)
-            .current_dir(&discovery_dir)
+            .current_dir(discovery_dir)
             .arg("--version")
             .output()
         else {
@@ -412,19 +463,23 @@ pub(super) fn discover(
         if !out.status.success() || !version.starts_with("Lean (version 4.") {
             continue;
         }
-        let prefix = Command::new(&candidate)
-            .current_dir(&discovery_dir)
+        let Ok(prefix) = Command::new(&candidate)
+            .current_dir(discovery_dir)
             .arg("--print-prefix")
             .output()
-            .map_err(|e| e.to_string())?;
+        else {
+            continue;
+        };
         if !prefix.status.success() {
             continue;
         }
-        let lean = Path::new(String::from_utf8_lossy(&prefix.stdout).trim())
+        let Ok(lean) = Path::new(String::from_utf8_lossy(&prefix.stdout).trim())
             .join("bin")
             .join(&lean_exe)
             .canonicalize()
-            .map_err(|e| e.to_string())?;
+        else {
+            continue;
+        };
         let lake = if env::var_os("PLUMB_LAKE_BIN").is_some() {
             lake
         } else {
@@ -767,6 +822,19 @@ impl Backend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn lake_cache_copy_reports_a_failed_cp() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("source");
+        let destination = tmp.path().join("destination");
+        fs::create_dir_all(source.join("build")).unwrap();
+        fs::create_dir(&destination).unwrap();
+        fs::write(destination.join("build"), "file in place of directory").unwrap();
+        let error = snapshot_lake_cache(&source, &destination).unwrap_err();
+        assert!(error.contains("cp failed for .lake/build"), "{error}");
+    }
 
     #[test]
     fn native_executable_names_use_the_platform_suffix() {

@@ -267,8 +267,8 @@ fn real_claim_requires_trusted_mathlib_and_refuses_workspace_shadowing() {
     );
     assert_eq!(finding["measures"]["toolchain"], info["backend"]["version"]);
     assert_eq!(
-        finding["measures"]["lean_packages"],
-        "mathlib@main, support@support"
+        finding["measures"]["lake_packages"],
+        "mathlib@main, support"
     );
     assert!(!workspace.root.join("plumb.lock").exists());
     assert!(!workspace.root.join("formal/.lake/build").exists());
@@ -443,7 +443,7 @@ fn pinned_external_modules_build_offline_and_are_reverified_after_tampering() {
         RAT_AXIOMS
     );
     assert_eq!(
-        body["body"]["findings"]["proof"]["measures"]["lean_packages"],
+        body["body"]["findings"]["proof"]["measures"]["lake_packages"],
         format!("dep_lib@{DEP_REV}")
     );
     assert!(!receipt.contains("goal_sha256") && !receipt.contains("olean_sha256"));
@@ -488,7 +488,10 @@ fn pinned_external_modules_build_offline_and_are_reverified_after_tampering() {
         ("formal/lean-toolchain", pin.as_str()),
     ] {
         workspace.write(path, &format!("{original} "));
-        for args in [&["lock", "--check", "."][..], &["check", "main.plumb"][..]] {
+        for args in [
+            &["lock", "--check", "."][..],
+            &["check", "--locked", "main.plumb"][..],
+        ] {
             let output = workspace.command().args(args).output().unwrap();
             let error = String::from_utf8_lossy(&output.stderr);
             assert_eq!(output.status.code(), Some(2), "{error}");

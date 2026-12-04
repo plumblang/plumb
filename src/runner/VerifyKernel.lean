@@ -23,11 +23,12 @@ partial def replayClosure (base proposed : Kernel.Environment) (todo : List Name
   | n :: rest =>
     if (base.find? n).isSome || added.contains n then
       return ← replayClosure base proposed rest added
-    let some c := proposed.find? n | throw (IO.userError "missing proof dependency")
+    let some c := proposed.find? n | throw (IO.userError s!"missing proof dependency: {n}")
     -- Replay rebuilds a mutual inductive declaration from all its types and constructors.
     let family := match c with
-      | .inductInfo info => info.all
+      | .inductInfo info => info.all ++ info.ctors
       | .ctorInfo info => [info.induct]
+      | .recInfo info => info.all
       | .quotInfo _ => [`Eq]
       | _ => []
     let used := c.getUsedConstantsAsSet.toList
@@ -41,11 +42,17 @@ def verifyChecked (base : Environment) (added : Std.HashMap Name ConstantInfo) :
     throw (IO.userError "theorem type differs from the independent target")
   axiomsOf env [`plumb_checked] {} {}
 
+def parseLibraries (args target : List String) : IO (List String × List String) :=
+  match args with
+  | "--target" :: lib :: rest => parseLibraries rest (lib :: target)
+  | ["--target"] => throw (IO.userError "missing target library")
+  | "--" :: libs => pure (target.reverse, libs)
+  | libs => pure (target.reverse, libs)
+
 set_option linter.deprecated false in
 unsafe def main (args : List String) : IO Unit := do
   let trusted :: libs := args | throw (IO.userError "missing target")
-  let libs := libs.takeWhile (· != "--target-libs")
-  let targetLibs := (args.dropWhile (· != "--target-libs")).drop 1
+  let (targetLibs, libs) ← parseLibraries libs []
   let builtin ← getBuiltinSearchPath (← findSysroot)
   let setPath (extra : List String) := searchPathRef.set (builtin ++ extra.map System.FilePath.mk)
   let base ← if targetLibs.isEmpty then

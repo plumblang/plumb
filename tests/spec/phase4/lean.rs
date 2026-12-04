@@ -318,7 +318,6 @@ fn sidecar_refutation_checks_negated_target() {
         .output()
         .unwrap();
     assert!(init.status.success(), "{init:?}");
-    assert_eq!(fs::read_to_string(&sidecar).unwrap(), "by decide +kernel\n");
     let goal = || -> Value {
         let output = command(&root)
             .args([
@@ -336,6 +335,13 @@ fn sidecar_refutation_checks_negated_target() {
     };
     let counter_goal = goal();
     assert_eq!(counter_goal["proposition"], "¬ ((1 : Rat) = (0 : Rat))");
+    assert_eq!(
+        fs::read_to_string(&sidecar).unwrap(),
+        format!(
+            "-- Target: {}\nby decide +kernel\n",
+            counter_goal["proposition"].as_str().unwrap()
+        )
+    );
     fs::write(
         &main,
         r#"claim impossible : 1 == 0 < 2 by lean refute "proofs/counter.lean""#,
@@ -363,6 +369,21 @@ fn sidecar_refutation_checks_negated_target() {
         counter_goal["statement_sha256"]
     );
     assert_eq!(proof["measures"]["axioms"], "Quot.sound, propext");
+
+    if ["bwrap", "namespace", "sandbox_exec"]
+        .iter()
+        .any(|key| info["backend"][*key].is_string())
+    {
+        let proposition = counter_goal["proposition"].as_str().unwrap();
+        fs::write(
+            &sidecar,
+            format!("import Std\ntheorem plumb_checked : {proposition} := by decide +kernel\n"),
+        )
+        .unwrap();
+        let report = cli_check(&root, false);
+        assert_exact_refutation(&report["findings"]["impossible"], "plumb_checked");
+        fs::write(&sidecar, "by decide +kernel\n").unwrap();
+    }
 
     // The same source bytes pass for P. A warm cache must still refuse the request for ¬P.
     fs::write(&main, positive).unwrap();

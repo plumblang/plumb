@@ -582,6 +582,8 @@ mod tests {
             mode: String::new(),
         };
         let project = Project {
+            relative: "project",
+            root: None,
             module: "Demo".into(),
             theorem: String::new(),
             files: ["Demo.lean", "Helper.lean", "Unused.lean"]
