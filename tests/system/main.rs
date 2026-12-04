@@ -6,6 +6,7 @@ mod audit;
 mod block_budgets;
 mod class_point;
 mod contours;
+mod data_formats;
 mod examples;
 mod gls;
 mod hubble_scopes;

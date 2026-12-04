@@ -328,6 +328,8 @@ impl Formatter<'_> {
                     let text = match &pin.node {
                         Pin::Delimiter(s) => format!("delimiter {}", quoted(&s.value)),
                         Pin::Objects(s) => format!("objects {}", quoted(&s.value)),
+                        Pin::Hdu(HduPin::Index(index)) => format!("hdu {index}"),
+                        Pin::Hdu(HduPin::Name(s)) => format!("hdu {}", quoted(&s.value)),
                         Pin::Labels(v) => format!(
                             "labels {}",
                             v.iter()

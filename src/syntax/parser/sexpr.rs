@@ -441,6 +441,8 @@ fn dump_pin(pin: &Pin) -> String {
     match pin {
         Pin::Delimiter(s) => sexpr("delimiter", [quoted(&s.value)]),
         Pin::Objects(s) => sexpr("objects", [quoted(&s.value)]),
+        Pin::Hdu(HduPin::Index(index)) => sexpr("hdu", [index.to_string()]),
+        Pin::Hdu(HduPin::Name(s)) => sexpr("hdu", [quoted(&s.value)]),
         Pin::Labels(v) => sexpr("labels", v.iter().map(|s| quoted(&s.value))),
         Pin::Layout(l) => sexpr("layout", [l.text.clone()]),
         Pin::From(path) => sexpr("from", [quoted(&path.value)]),

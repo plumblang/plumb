@@ -81,10 +81,10 @@ impl Factor {
         memo: &CertificateSession,
         data: &DenseArtifact,
         sel: &[usize],
-        fits_sha: Option<&str>,
+        fits_dataset_sha256: Option<&str>,
     ) -> Result<Self, CertError> {
         let n = data.shape[0];
-        let full = memo.certify(data, fits_sha, &(0..n).collect::<Vec<_>>(), data)?;
+        let full = memo.certify(data, fits_dataset_sha256, &(0..n).collect::<Vec<_>>(), data)?;
         if sel.iter().copied().eq(0..n) {
             return Ok(Self::Dense(full));
         }
@@ -97,15 +97,20 @@ impl Factor {
                 .collect(),
             exact: data.exact,
         };
-        Ok(Self::Dense(memo.certify(data, fits_sha, sel, &selected)?))
+        Ok(Self::Dense(memo.certify(
+            data,
+            fits_dataset_sha256,
+            sel,
+            &selected,
+        )?))
     }
     fn dense(
         memo: &CertificateSession,
         data: &DenseArtifact,
         sel: &[usize],
-        fits_sha: Option<&str>,
+        fits_dataset_sha256: Option<&str>,
     ) -> Run<Self> {
-        Self::dense_raw(memo, data, sel, fits_sha).map_err(Into::into)
+        Self::dense_raw(memo, data, sel, fits_dataset_sha256).map_err(Into::into)
     }
     pub(super) fn from_noise_classified(
         memo: &CertificateSession,

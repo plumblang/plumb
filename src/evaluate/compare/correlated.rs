@@ -159,8 +159,8 @@ pub(super) fn assemble(
                         {
                             q_from_str(&m.entries[r][s]).ok_or_else(axis_error)
                         }
-                        Some(LoadedArtifact::Dense(d, sha, _)) if d.shape == [nr, nc] => {
-                            dense_cell(prog, d, sha, r, s)
+                        Some(LoadedArtifact::Dense(d, source, _)) if d.shape == [nr, nc] => {
+                            dense_cell(prog, d, &source.file_sha256, r, s)
                         }
                         _ => Err(axis_error()),
                     }

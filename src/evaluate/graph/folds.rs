@@ -99,11 +99,11 @@ fn fixture(source: &str, cross_covariance: &str, alias: bool) -> ElaboratedProgr
 fn folded_claim_retains_whole_artifact_identity_and_obligation_dependency() {
     let program = fixture(SOURCE, "0", false);
     let leaves = observed_leaves(&program, "summary").leaves;
-    let LoadedArtifact::Table(_, hash) = &program.artifacts["ta"] else {
+    let LoadedArtifact::Table(_, source) = &program.artifacts["ta"] else {
         panic!("the fixture must load a table");
     };
     assert!(leaves.contains_key(&DataLeaf::TableWhole {
-        artifact_sha256: hash.clone()
+        artifact_sha256: source.dataset_sha256().into_owned()
     }));
     assert_eq!(
         derived_upstreams(&program, "pair"),

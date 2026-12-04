@@ -7,7 +7,9 @@ use crate::stdlib::{
     std_artifacts, std_modules,
 };
 use crate::syntax::ast::{ItemKind, Module, Pin, Type};
-use crate::syntax::ir::{ArtifactKind, AxesArtifact, MatrixArtifact, TableArtifact};
+use crate::syntax::ir::{
+    ArtifactKind, ArtifactOptions, AxesArtifact, MatrixArtifact, TableArtifact,
+};
 use crate::syntax::lexer::Kw;
 use crate::syntax::parser::parse;
 use crate::syntax::span::{FileId, SourceFile};
@@ -272,7 +274,7 @@ fn verify_module_pin(
     name: &str,
     pin: &LockedModule,
     lockfile: &Lockfile,
-    artifact_kinds: &mut BTreeMap<String, (ArtifactKind, crate::domain::data::csv::Config)>,
+    artifact_kinds: &mut BTreeMap<String, ArtifactFormats>,
     id: FileId,
     parses: &mut ParseCache,
 ) -> Result<(PathBuf, SourceFile), LoaderError> {
@@ -312,7 +314,7 @@ fn verify_module_pin(
 fn load_artifact_pins(
     root: &Path,
     lockfile: &Lockfile,
-    artifact_kinds: &BTreeMap<String, (ArtifactKind, crate::domain::data::csv::Config)>,
+    artifact_kinds: &BTreeMap<String, ArtifactFormats>,
     is_std: bool,
     store: &mut MemoryStore,
 ) -> Result<(), LoaderError> {
@@ -360,10 +362,15 @@ pub(crate) fn add_embedded_std_artifacts(
     Ok(())
 }
 
+struct ArtifactFormats {
+    kind: ArtifactKind,
+    options: BTreeSet<ArtifactOptions>,
+}
+
 fn validate_artifact(
     path: &Path,
     bytes: &[u8],
-    format: Option<&(ArtifactKind, crate::domain::data::csv::Config)>,
+    format: Option<&ArtifactFormats>,
 ) -> Result<(), LoaderError> {
     crate::domain::data::reject_lfs_pointer(bytes).map_err(|e| {
         LoaderError::InvalidDataArtifact {
@@ -372,14 +379,24 @@ fn validate_artifact(
         }
     })?;
     let label = path.to_string_lossy();
-    let kind = format.map(|f| f.0);
+    let kind = format.map(|f| f.kind);
     let result = match kind {
-        Some(ArtifactKind::Csv) => crate::domain::data::csv::decode(bytes, &format.unwrap().1)
-            .map(|_| ())
-            .map_err(|e| e.to_string()),
-        Some(ArtifactKind::Fits) => crate::domain::data::fits::decode(bytes)
-            .map(|_| ())
-            .map_err(|e| e.to_string()),
+        Some(ArtifactKind::Csv | ArtifactKind::Fits) => {
+            format.unwrap().options.iter().try_for_each(|option| {
+                match option {
+                    ArtifactOptions::Csv(cfg) => {
+                        crate::domain::data::csv::decode(bytes, cfg).map(|_| ())
+                    }
+                    ArtifactOptions::Fits(cfg) => {
+                        crate::domain::data::fits::decode_with(bytes, cfg).map(|_| ())
+                    }
+                    ArtifactOptions::Json => {
+                        unreachable!("binary and text formats have decoding options")
+                    }
+                }
+                .map_err(|e| e.to_string())
+            })
+        }
         Some(ArtifactKind::Axes) => {
             check_artifact_schema::<AxesArtifact>(bytes, &label, "plumb.axis_manifest/v1", |a| {
                 &a.schema_version
@@ -1034,7 +1051,7 @@ fn pinned_source_artifact_refs(
     root: &Path,
     source: &SourceFile,
     parses: &mut ParseCache,
-    kinds: &mut BTreeMap<String, (ArtifactKind, crate::domain::data::csv::Config)>,
+    kinds: &mut BTreeMap<String, ArtifactFormats>,
 ) -> Result<BTreeSet<String>, LoaderError> {
     // Only an `artifact` declaration or a `lean` method can reference a pinned file.
     // A match in a comment or string simply takes the full parser path.
@@ -1047,7 +1064,7 @@ fn pinned_source_artifact_refs(
 fn record_artifact_refs(
     root: &Path,
     module: &Module,
-    kinds: &mut BTreeMap<String, (ArtifactKind, crate::domain::data::csv::Config)>,
+    kinds: &mut BTreeMap<String, ArtifactFormats>,
 ) -> Result<BTreeSet<String>, LoaderError> {
     let mut paths = BTreeSet::new();
     for item in &module.items {
@@ -1091,20 +1108,32 @@ fn record_artifact_refs(
                 });
             }
         };
-        let cfg = crate::syntax::ir::csv_config(kind, pins).map_err(|detail| {
+        let options = ArtifactOptions::from_pins(kind, pins).map_err(|detail| {
             LoaderError::InvalidDataArtifact {
                 path: root.join(&relative),
                 detail,
             }
         })?;
-        if let Some((previous, config)) = kinds.insert(relative.clone(), (kind, cfg.clone()))
-            && (previous != kind || config != cfg)
+        let formats = kinds
+            .entry(relative.clone())
+            .or_insert_with(|| ArtifactFormats {
+                kind,
+                options: BTreeSet::new(),
+            });
+        if formats.kind != kind
+            || (kind != ArtifactKind::Fits
+                && !formats.options.is_empty()
+                && !formats.options.contains(&options))
         {
             return Err(LoaderError::InvalidDataArtifact {
                 path: root.join(&relative),
-                detail: format!("conflicting declared artifact kinds: {previous:?} and {kind:?}"),
+                detail: format!(
+                    "conflicting declared artifact kinds: {:?} and {kind:?}",
+                    formats.kind
+                ),
             });
         }
+        formats.options.insert(options);
         paths.insert(relative);
     }
     Ok(paths)

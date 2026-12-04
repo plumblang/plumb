@@ -3,6 +3,7 @@ mod releases;
 mod typed_tables;
 use crate::check::ArtifactStore;
 use crate::domain::AssumptionKind;
+use crate::domain::data::{DenseArtifact, TableData, csv, fits as fits_data};
 use crate::domain::json::parse_json_strict;
 use crate::domain::units::normalize_unit_factors;
 use crate::stdlib::{STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, is_std_module, is_std_source_path};
@@ -13,10 +14,10 @@ use crate::syntax::ast::{
 };
 use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
-    ArtifactKind, AxesArtifact, AxesRoleError, Dim, DimRatVec, ElaboratedProgram, ExpectationSpec,
-    ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact,
-    ResolvedCompare, ResolvedObservable, ResolvedProgram, ResolvedTheory, TableArtifact,
-    TypedTable, symbol_id,
+    ArtifactKind, ArtifactOptions, ArtifactSource, AxesArtifact, AxesRoleError, Dim, DimRatVec,
+    ElaboratedProgram, ExpectationSpec, ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact,
+    ObservableShape, ResolvedArtifact, ResolvedCompare, ResolvedObservable, ResolvedProgram,
+    ResolvedTheory, TableArtifact, TypedTable, symbol_id,
 };
 use crate::syntax::parser::{dump_binding, dump_expr, quoted, sexpr};
 use crate::syntax::span::{SourceFile, Span};
@@ -44,43 +45,18 @@ pub(crate) fn elaborate_with_dims(
     def_dims: &mut DefDimensions,
 ) -> (ElaboratedProgram, Vec<Diagnostic>) {
     let mut diags = Vec::new();
-    let mut asymmetric_decimals = BTreeMap::new();
-    let mut artifacts = load_artifacts(
-        &resolved,
-        sources,
-        store,
-        &mut asymmetric_decimals,
-        &mut diags,
-    );
-    let typed_tables = typed_tables::materialize(&resolved, &artifacts, &mut diags);
-    // Keep exact CSV cell spellings only for comparisons that must establish
-    // equality between separately published covariance sources.
-    let decimal_covariances = if resolved.correlations.is_empty() && resolved.fits.is_empty() {
-        BTreeMap::new()
-    } else {
-        artifacts
-            .iter()
-            .filter_map(|(name, artifact)| {
-                let LoadedArtifact::Dense(d, sha, _) = artifact else {
-                    return None;
-                };
-                if d.exact || d.shape.len() != 2 {
-                    return None;
-                }
-                let cfg = &resolved.artifacts[name].csv;
-                let text = std::str::from_utf8(store.bytes(sha)?).ok()?;
-                let skip =
-                    usize::from(cfg.layout == crate::domain::data::csv::Layout::CountPrefixed);
-                let cells = text
-                    .split(|c: char| c.is_ascii_whitespace() || c == cfg.delimiter)
-                    .filter(|s| !s.is_empty())
-                    .skip(skip)
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>();
-                Some((sha.clone(), cells.into()))
-            })
-            .collect()
+    let mut csv_covariances = CsvCovariances {
+        asymmetric: BTreeMap::new(),
+        lexemes: BTreeMap::new(),
+        retain_lexemes: !resolved.correlations.is_empty() || !resolved.fits.is_empty(),
     };
+    let mut artifacts = load_artifacts(&resolved, sources, store, &mut csv_covariances, &mut diags);
+    let typed_tables = typed_tables::materialize(&resolved, &artifacts, &mut diags);
+    let CsvCovariances {
+        asymmetric: asymmetric_decimals,
+        lexemes: decimal_covariances,
+        ..
+    } = csv_covariances;
     fits::register(&mut resolved, &mut artifacts, &mut diags);
     let (releases, axes_identity) = releases::register(&resolved, &artifacts, &mut diags);
     let observable_shapes: BTreeMap<String, ObservableShape> = resolved
@@ -185,11 +161,17 @@ fn sha256_hex(bytes: &[u8]) -> String {
 // Artifacts
 // ---------------------------------------------------------------------------
 
+struct CsvCovariances {
+    asymmetric: BTreeMap<String, (usize, usize)>,
+    lexemes: BTreeMap<String, std::sync::Arc<[String]>>,
+    retain_lexemes: bool,
+}
+
 fn load_artifacts(
     resolved: &ResolvedProgram,
     sources: &[SourceFile],
     store: &dyn ArtifactStore,
-    asymmetric_decimals: &mut BTreeMap<String, (usize, usize)>,
+    csv_covariances: &mut CsvCovariances,
     diags: &mut Vec<Diagnostic>,
 ) -> BTreeMap<String, LoadedArtifact> {
     let mut loaded = BTreeMap::new();
@@ -279,7 +261,7 @@ fn load_artifacts(
             bytes,
             (name, actual),
             &loaded,
-            asymmetric_decimals,
+            csv_covariances,
             diags,
         );
         if let LoadedArtifact::Invalid { error: detail } = &artifact {
@@ -315,12 +297,14 @@ fn load_artifacts(
                     || data.shape.iter().zip(&art.axes).any(|(n,axis)| matches!(loaded.get(&axis.dotted()),Some(LoadedArtifact::Axes(a,_)) if a.items.len()!=*n))
                     || (!art.includes.is_empty() && data.shape.len()!=2)
             }
-            Some(LoadedArtifact::Table(..) | LoadedArtifact::Matrix(..)) => art.axes.len() != 1,
+            Some(LoadedArtifact::Table(..)) => {
+                art.axes.len() != 1 || (art.kind == ArtifactKind::Fits && !art.includes.is_empty())
+            }
+            Some(LoadedArtifact::Matrix(..)) => art.axes.len() != 1,
             _ => match art.kind {
                 ArtifactKind::Fits => false,
-                ArtifactKind::Csv => {
-                    art.csv.layout == crate::domain::data::csv::Layout::Table && art.axes.len() != 1
-                }
+                ArtifactKind::Csv => matches!(&art.options, ArtifactOptions::Csv(cfg)
+                    if cfg.layout == csv::Layout::Table && art.axes.len() != 1),
                 _ => art.axes.len() > 1,
             },
         };
@@ -359,105 +343,75 @@ fn parse_artifact(
     bytes: &[u8],
     (label, sha): (&str, String),
     loaded: &BTreeMap<String, LoadedArtifact>,
-    asymmetric_decimals: &mut BTreeMap<String, (usize, usize)>,
+    csv_covariances: &mut CsvCovariances,
     diags: &mut Vec<Diagnostic>,
 ) -> (LoadedArtifact, Option<usize>) {
     let invalid = |error| (LoadedArtifact::Invalid { error }, None);
     if let Err(error) = crate::domain::data::reject_lfs_pointer(bytes) {
         return invalid(error.to_string());
     }
+    let source = |fits_hdu| ArtifactSource {
+        file_sha256: sha.clone(),
+        fits_hdu,
+    };
+    let dense = |data: DenseArtifact, source: ArtifactSource| {
+        let n = data.shape[0];
+        (
+            LoadedArtifact::Dense(
+                data.into(),
+                source,
+                art.includes.iter().map(Path::dotted).collect(),
+            ),
+            Some(n),
+        )
+    };
+    match &art.options {
+        ArtifactOptions::Csv(cfg) => {
+            return match csv::decode(bytes, cfg) {
+                Ok(csv::Data::Dense(data, asym, cells)) => {
+                    if let Some(pair) = asym {
+                        csv_covariances.asymmetric.insert(label.to_owned(), pair);
+                    }
+                    if csv_covariances.retain_lexemes && data.shape.len() == 2 {
+                        let cells = cells
+                            .into_iter()
+                            .map(std::borrow::Cow::into_owned)
+                            .collect::<Vec<_>>();
+                        csv_covariances.lexemes.insert(sha.clone(), cells.into());
+                    }
+                    dense(data, source(None))
+                }
+                Ok(csv::Data::Table(table)) => bind_raw_table(
+                    p,
+                    art,
+                    table,
+                    BTreeSet::new(),
+                    (label, source(None)),
+                    loaded,
+                    diags,
+                ),
+                Err(e) => invalid(e.to_string()),
+            };
+        }
+        ArtifactOptions::Fits(cfg) => {
+            return match fits_data::decode_with(bytes, cfg) {
+                Ok((fits_data::Data::Dense(data), hdu)) => dense(data, source(Some(hdu))),
+                Ok((fits_data::Data::Table(table, text_columns), hdu)) => bind_raw_table(
+                    p,
+                    art,
+                    table,
+                    text_columns,
+                    (label, source(Some(hdu))),
+                    loaded,
+                    diags,
+                ),
+                Err(e) => invalid(e.to_string()),
+            };
+        }
+        ArtifactOptions::Json => {}
+    }
     match art.kind {
-        ArtifactKind::Csv => match crate::domain::data::csv::decode(bytes, &art.csv) {
-            Ok(crate::domain::data::csv::Data::Dense(data, asym)) => {
-                if let Some(pair) = asym {
-                    asymmetric_decimals.insert(label.to_string(), pair);
-                }
-                let n = data.shape[0];
-                (
-                    LoadedArtifact::Dense(
-                        data.into(),
-                        sha,
-                        art.includes.iter().map(Path::dotted).collect(),
-                    ),
-                    Some(n),
-                )
-            }
-            Ok(crate::domain::data::csv::Data::Table {
-                header,
-                rows,
-                labels,
-                objects,
-            }) => {
-                let axis_path = art.axes.first();
-                let axis = axis_path.and_then(|p| loaded.get(&p.dotted()));
-                let Some(LoadedArtifact::Axes(axis, axis_sha)) = axis else {
-                    return invalid("CSV table requires a loaded axis manifest".into());
-                };
-                let release_bound = axis_path.is_some_and(|path| {
-                    p.artifacts
-                        .get(&path.dotted())
-                        .is_some_and(|a| a.release.is_some())
-                });
-                if release_bound && labels.is_empty() && objects.is_empty() {
-                    diags.push(error(
-                        Code::ArtifactShapeMismatch,
-                        art.span,
-                        "CSV table over a release-bound axis manifest must declare `labels` or `objects`",
-                        Code::ArtifactShapeMismatch.explanation(),
-                    ));
-                    return invalid("CSV table lacks row identity pins".into());
-                }
-                if art.axes.len() != 1
-                    || rows.len() != axis.items.len()
-                    || (!labels.is_empty() && !labels.iter().eq(axis.items.iter().map(|i| &i.id)))
-                    || (!objects.is_empty()
-                        && !objects
-                            .iter()
-                            .map(|s| Some(s.as_str()))
-                            .eq(axis.items.iter().map(|i| i.object.as_deref())))
-                {
-                    diags.push(error(
-                        Code::ArtifactShapeMismatch,
-                        art.span,
-                        "CSV rows, labels or objects disagree with the axis manifest",
-                        Code::ArtifactShapeMismatch.explanation(),
-                    ));
-                    return invalid("CSV manifest mismatch".into());
-                }
-                let n = rows.len();
-                let table = TableArtifact {
-                    json_schema: None,
-                    schema_version: TABLE_SCHEMA.into(),
-                    id: label.into(),
-                    axis_manifest_sha256: axis_sha.clone(),
-                    columns: header.clone(),
-                    rows: rows
-                        .into_iter()
-                        .zip(&axis.items)
-                        .map(|(row, item)| crate::syntax::ir::TableRow {
-                            label: item.id.clone(),
-                            values: header.iter().cloned().zip(row).collect(),
-                        })
-                        .collect(),
-                };
-                (LoadedArtifact::Table(table, sha), Some(n))
-            }
-            Err(e) => invalid(e.to_string()),
-        },
-        ArtifactKind::Fits => match crate::domain::data::fits::decode(bytes) {
-            Ok(data) => {
-                let rows = data.shape[0];
-                (
-                    LoadedArtifact::Dense(
-                        data.into(),
-                        sha,
-                        art.includes.iter().map(Path::dotted).collect(),
-                    ),
-                    Some(rows),
-                )
-            }
-            Err(e) => invalid(e.to_string()),
-        },
+        ArtifactKind::Csv | ArtifactKind::Fits => unreachable!("artifact has decoding options"),
         ArtifactKind::Axes => {
             match parse_schema::<AxesArtifact>(bytes, label, AXES_SCHEMA, |a| &a.schema_version) {
                 Ok(a) => {
@@ -471,7 +425,7 @@ fn parse_artifact(
             match parse_schema::<TableArtifact>(bytes, label, TABLE_SCHEMA, |a| &a.schema_version) {
                 Ok(a) => {
                     let rows = a.rows.len();
-                    (LoadedArtifact::Table(a, sha), Some(rows))
+                    (LoadedArtifact::Table(a, source(None)), Some(rows))
                 }
                 Err(e) => invalid(e),
             }
@@ -492,6 +446,138 @@ fn parse_artifact(
 // ---------------------------------------------------------------------------
 // Tables
 // ---------------------------------------------------------------------------
+
+fn bind_raw_table(
+    p: &ResolvedProgram,
+    art: &ResolvedArtifact,
+    table: TableData,
+    mut metadata: BTreeSet<String>,
+    (label, source): (&str, ArtifactSource),
+    loaded: &BTreeMap<String, LoadedArtifact>,
+    diags: &mut Vec<Diagnostic>,
+) -> (LoadedArtifact, Option<usize>) {
+    let invalid = |error| (LoadedArtifact::Invalid { error }, None);
+    let (format, label_pins, object_pin) = match &art.options {
+        ArtifactOptions::Csv(cfg) => ("CSV", &cfg.labels, &cfg.objects),
+        ArtifactOptions::Fits(cfg) => ("FITS", &cfg.labels, &cfg.objects),
+        ArtifactOptions::Json => unreachable!("raw table has decoding options"),
+    };
+    if art.is_typed_table() {
+        metadata.extend(label_pins.iter().chain(object_pin).cloned());
+    }
+    let TableData {
+        header,
+        rows,
+        labels,
+        objects,
+    } = table;
+    let Some(axis_path) = art.axes.first() else {
+        return invalid(format!("{format} table requires a loaded axis manifest"));
+    };
+    let axis_name = axis_path.dotted();
+    let Some(LoadedArtifact::Axes(axis, axis_sha)) = loaded.get(&axis_name) else {
+        return invalid(format!("{format} table requires a loaded axis manifest"));
+    };
+    let release_bound = p
+        .artifacts
+        .get(&axis_name)
+        .is_some_and(|a| a.release.is_some());
+    let mismatch = |detail: String, diags: &mut Vec<Diagnostic>| {
+        diags.push(error(
+            Code::ArtifactShapeMismatch,
+            art.span,
+            detail.clone(),
+            Code::ArtifactShapeMismatch.explanation(),
+        ));
+        invalid(detail)
+    };
+    if release_bound && labels.is_empty() && objects.is_empty() {
+        return mismatch(
+            format!(
+                "{format} table over a release-bound axis manifest must declare `labels` or `objects`"
+            ),
+            diags,
+        );
+    }
+    if art.axes.len() != 1 {
+        return mismatch(
+            format!(
+                "{format} table requires exactly one axis manifest, found {}",
+                art.axes.len()
+            ),
+            diags,
+        );
+    }
+    if rows.len() != axis.items.len() {
+        return mismatch(
+            format!(
+                "{format} table has {} rows, but axis manifest `{axis_name}` expects {}",
+                rows.len(),
+                axis.items.len()
+            ),
+            diags,
+        );
+    }
+    for (i, (actual, item)) in labels.iter().zip(&axis.items).enumerate() {
+        if actual != &item.id {
+            return mismatch(
+                format!(
+                    "{format} row {} label `{actual}` does not match axis manifest `{axis_name}` coordinate `{}`",
+                    i + 1,
+                    item.id
+                ),
+                diags,
+            );
+        }
+    }
+    for (i, (actual, item)) in objects.iter().zip(&axis.items).enumerate() {
+        let row = i + 1;
+        match item.object.as_deref() {
+            Some(expected) if actual == expected => {}
+            Some(expected) => {
+                return mismatch(
+                    format!(
+                        "{format} row {row} object `{actual}` does not match axis manifest `{axis_name}` object `{expected}`"
+                    ),
+                    diags,
+                );
+            }
+            None => {
+                return mismatch(
+                    format!(
+                        "{format} row {row} has object `{actual}`, but axis manifest `{axis_name}` has no object for that row"
+                    ),
+                    diags,
+                );
+            }
+        }
+    }
+    let n = rows.len();
+    let columns: Vec<_> = header
+        .into_iter()
+        .map(|name| (!metadata.contains(&name)).then_some(name))
+        .collect();
+    let table = TableArtifact {
+        json_schema: None,
+        schema_version: TABLE_SCHEMA.into(),
+        id: label.into(),
+        axis_manifest_sha256: axis_sha.clone(),
+        columns: columns.iter().flatten().cloned().collect(),
+        rows: rows
+            .into_iter()
+            .zip(&axis.items)
+            .map(|(row, item)| crate::syntax::ir::TableRow {
+                label: item.id.clone(),
+                values: columns
+                    .iter()
+                    .zip(row)
+                    .filter_map(|(name, value)| Some((name.clone()?, value)))
+                    .collect(),
+            })
+            .collect(),
+    };
+    (LoadedArtifact::Table(table, source), Some(n))
+}
 
 fn is_predicate(e: &Expr) -> bool {
     match &e.kind {
@@ -3502,10 +3588,10 @@ fn c_artifact(art: &ResolvedArtifact, loaded: Option<&LoadedArtifact>) -> String
         Some((lit, _)) => quoted(&lit.value),
     };
     let bound_sha = match loaded {
-        Some(LoadedArtifact::Axes(_, sha))
-        | Some(LoadedArtifact::Dense(_, sha, _))
-        | Some(LoadedArtifact::Table(_, sha))
-        | Some(LoadedArtifact::Matrix(_, sha)) => quoted(sha),
+        Some(LoadedArtifact::Axes(_, sha)) | Some(LoadedArtifact::Matrix(_, sha)) => quoted(sha),
+        Some(LoadedArtifact::Dense(_, source, _) | LoadedArtifact::Table(_, source)) => {
+            quoted(&source.file_sha256)
+        }
         Some(LoadedArtifact::MissingBytes { expected_sha256 }) => quoted(expected_sha256),
         _ => "unbound".to_string(),
     };
@@ -3522,17 +3608,32 @@ fn c_artifact(art: &ResolvedArtifact, loaded: Option<&LoadedArtifact>) -> String
             sexpr("includes", includes),
         ]
         .into_iter()
-        .chain((art.kind == ArtifactKind::Csv).then(|| {
-            sexpr(
+        .chain(match &art.options {
+            ArtifactOptions::Csv(cfg) => Some(sexpr(
                 "csv",
                 [
-                    format!("{:?}", art.csv.layout),
-                    quoted(&art.csv.delimiter.to_string()),
-                    sexpr("labels", art.csv.labels.iter().map(|s| quoted(s))),
-                    sexpr("objects", art.csv.objects.iter().map(|s| quoted(s))),
+                    format!("{:?}", cfg.layout),
+                    quoted(&cfg.delimiter.to_string()),
+                    sexpr("labels", cfg.labels.iter().map(|s| quoted(s))),
+                    sexpr("objects", cfg.objects.iter().map(|s| quoted(s))),
                 ],
-            )
-        }))
+            )),
+            ArtifactOptions::Fits(cfg) if cfg != &fits_data::Config::default() => Some(sexpr(
+                "fits",
+                [
+                    sexpr(
+                        "hdu",
+                        cfg.hdu.as_ref().map(|hdu| match hdu {
+                            fits_data::HduSelection::Name(name) => quoted(name),
+                            fits_data::HduSelection::Index(n) => n.to_string(),
+                        }),
+                    ),
+                    sexpr("labels", cfg.labels.iter().map(|s| quoted(s))),
+                    sexpr("objects", cfg.objects.iter().map(|s| quoted(s))),
+                ],
+            )),
+            _ => None,
+        })
         .chain(art.release.iter().map(|r| sexpr("release", [r.dotted()]))),
     )
 }

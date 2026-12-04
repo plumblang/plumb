@@ -724,7 +724,7 @@ impl<'a> Parser<'a> {
             } else if self.at(TokenKind::Ident)
                 && matches!(
                     self.file.slice(self.current().span),
-                    "delimiter" | "layout" | "labels" | "objects"
+                    "delimiter" | "layout" | "labels" | "objects" | "hdu"
                 )
             {
                 self.file.slice(self.current().span)
@@ -756,6 +756,19 @@ impl<'a> Parser<'a> {
             let node = match tag {
                 "delimiter" => Pin::Delimiter(self.string()?),
                 "objects" => Pin::Objects(self.string()?),
+                "hdu" if self.at(TokenKind::Str) => Pin::Hdu(HduPin::Name(self.string()?)),
+                "hdu" => {
+                    let (span, text) = self.integer_text()?;
+                    let index = text.parse().map_err(|_| {
+                        Box::new(Diagnostic::syntax_error(
+                            Code::MalformedNumber,
+                            span,
+                            "FITS HDU index is out of range",
+                            "use a 1-based HDU index or quote the extension name",
+                        ))
+                    })?;
+                    Pin::Hdu(HduPin::Index(index))
+                }
                 "labels" => Pin::Labels(self.list(Self::string)?),
                 "layout" => {
                     let token = self.current().span;

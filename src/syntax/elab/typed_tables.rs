@@ -16,7 +16,7 @@ pub(super) fn materialize(
         let Type::Named { args, .. } = &art.ty else {
             continue;
         };
-        if art.kind != ArtifactKind::Table || args.is_empty() {
+        if !art.is_typed_table() {
             continue;
         }
         match materialize_one(art, args, artifacts) {

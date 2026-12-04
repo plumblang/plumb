@@ -988,7 +988,7 @@ impl Declarations {
                 return;
             }
         };
-        let csv = match crate::syntax::ir::csv_config(kind, pins) {
+        let options = match crate::syntax::ir::ArtifactOptions::from_pins(kind, pins) {
             Ok(c) => c,
             Err(e) => {
                 self.diagnostics
@@ -997,7 +997,7 @@ impl Declarations {
             }
         };
         let mut artifact = ResolvedArtifact {
-            csv,
+            options,
             name: name.clone(),
             kind,
             ty: ty.clone(),
@@ -1012,7 +1012,11 @@ impl Declarations {
         };
         for pin in pins {
             match &pin.node {
-                Pin::Delimiter(_) | Pin::Layout(_) | Pin::Labels(_) | Pin::Objects(_) => {}
+                Pin::Delimiter(_)
+                | Pin::Layout(_)
+                | Pin::Labels(_)
+                | Pin::Objects(_)
+                | Pin::Hdu(_) => {}
                 Pin::Release(path) => artifact.release = Some(path.clone()),
                 Pin::From(value) => artifact.from = Some((value.clone(), pin.span)),
                 Pin::Axes(path) => artifact.axes = path.clone(),
@@ -1422,8 +1426,10 @@ impl<'a> Resolver<'a> {
         }
         for (key, artifact) in &program.artifacts {
             self.enter(key);
-            if artifact.kind == ArtifactKind::Table {
-                self.ty(&artifact.ty);
+            if artifact.is_typed_table()
+                && let Type::Named { args, .. } = &artifact.ty
+            {
+                self.table_column_units(args);
             }
             if let Some(r) = &artifact.release {
                 self.require(r, Reference::Release);
@@ -1864,19 +1870,7 @@ impl<'a> Resolver<'a> {
         };
         match name.text.as_str() {
             "Dimensionless" | "Axes" | "Matrix" | "Theory" | "Function" => {}
-            "Table" => {
-                for arg in args {
-                    if let TypeArg::Name(path) = arg
-                        && path.dotted() != "Dimensionless"
-                    {
-                        self.diagnostics.push(unresolved(
-                            path.span,
-                            &path.dotted(),
-                            "a unit or `Dimensionless`",
-                        ));
-                    }
-                }
-            }
+            "Table" => self.table_column_units(args),
             "Scalar" | "Vector" => {
                 match (name.text.as_str(), args.first()) {
                     ("Vector", Some(TypeArg::Name(path))) => {
@@ -1907,6 +1901,20 @@ impl<'a> Resolver<'a> {
             _ => self
                 .diagnostics
                 .push(unresolved(name.span, &name.text, "a type")),
+        }
+    }
+
+    fn table_column_units(&mut self, args: &[TypeArg]) {
+        for arg in args {
+            if let TypeArg::Name(path) = arg
+                && path.dotted() != "Dimensionless"
+            {
+                self.diagnostics.push(unresolved(
+                    path.span,
+                    &path.dotted(),
+                    "a unit or `Dimensionless`",
+                ));
+            }
         }
     }
 
@@ -1979,8 +1987,14 @@ impl<'a> Resolver<'a> {
                     };
                     if let Some((cell, table, role)) = stage.node.model_coordinate()
                         && matches!(&observable.ty, Type::Named { name, .. } if name.text == "Vector")
-                        && self.denoted(self.module, &table.dotted(), &|p, name|
-                            p.artifacts.get(name).is_some_and(|a| a.kind == ArtifactKind::Table && matches!(&a.ty, Type::Named { args, .. } if !args.is_empty()))).is_some() {
+                        && self
+                            .denoted(self.module, &table.dotted(), &|p, name| {
+                                p.artifacts
+                                    .get(name)
+                                    .is_some_and(ResolvedArtifact::is_typed_table)
+                            })
+                            .is_some()
+                    {
                         self.expr(cell, &global, Position::VectorValue);
                         self.role(role);
                     } else {
@@ -2330,15 +2344,18 @@ impl<'a> Resolver<'a> {
                         .denoted(self.module, &path.dotted(), &|p, key| {
                             p.artifacts.contains_key(key)
                         })
-                        .map(|key| (path, self.program.artifacts[&key].kind)),
+                        .map(|key| {
+                            let a = &self.program.artifacts[&key];
+                            (path, a.kind == ArtifactKind::Table || a.is_typed_table())
+                        }),
                     _ => None,
                 };
-                if let Some((path, kind)) = artifact {
+                if let Some((path, typed)) = artifact {
                     let shadowed = path
                         .segments
                         .first()
                         .is_some_and(|head| locals.contains_key(head.text.as_str()));
-                    if !self.artifact_folds || shadowed || kind != ArtifactKind::Table {
+                    if !self.artifact_folds || shadowed || !typed {
                         self.diagnostics.push(error(
                             Code::MethodGoalMismatch,
                             over.span,
@@ -2373,16 +2390,21 @@ impl<'a> Resolver<'a> {
                 }
                 if let ExprKind::Name(path) = &base.kind
                     && let Some(key) = self.denoted(self.module, &path.dotted(), &|p, key| {
-                        p.artifacts.get(key).is_some_and(|artifact| {
-                            artifact.kind == ArtifactKind::Table
-                                && matches!(&artifact.ty, Type::Named { args, .. } if !args.is_empty())
-                        })
+                        p.artifacts
+                            .get(key)
+                            .is_some_and(ResolvedArtifact::is_typed_table)
                     })
                 {
-                    let local = path.segments.first().is_some_and(|head| {
-                        locals.contains_key(head.text.as_str())
-                    });
-                    if local || !matches!(position, Position::VectorValue | Position::MaskCovariate { vector: true }) {
+                    let local = path
+                        .segments
+                        .first()
+                        .is_some_and(|head| locals.contains_key(head.text.as_str()));
+                    if local
+                        || !matches!(
+                            position,
+                            Position::VectorValue | Position::MaskCovariate { vector: true }
+                        )
+                    {
                         self.diagnostics.push(error(
                             Code::MethodGoalMismatch,
                             base.span,
@@ -2853,6 +2875,7 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
                 | Pin::Layout(_)
                 | Pin::Labels(_)
                 | Pin::Objects(_)
+                | Pin::Hdu(_)
                 | Pin::From(_)
                 | Pin::Rows(_) => {}
             }

@@ -225,8 +225,15 @@ pub enum Pin {
     Layout(Ident),
     Labels(Vec<StrLit>),
     Objects(StrLit),
+    Hdu(HduPin),
     Rows(u64),
     Includes(Vec<Path>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HduPin {
+    Index(u64),
+    Name(StrLit),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

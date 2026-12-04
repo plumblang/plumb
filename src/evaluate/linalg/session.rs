@@ -56,16 +56,16 @@ impl<'a> CertificateSession<'a> {
     pub(crate) fn certify(
         &self,
         source: &DenseArtifact,
-        fits_sha: Option<&str>,
+        fits_dataset_sha256: Option<&str>,
         selection: &[usize],
         selected: &DenseArtifact,
     ) -> Result<Arc<SpdCertificate>, CertError> {
         let Some(memo) = self.memo else {
             return SpdCertificate::certify(selected).map(Arc::new);
         };
-        // A verified FITS primary image has a unique decoding for its pinned bytes.
-        // Other representations (including derived matrices) hash their actual entries.
-        let matrix_sha = fits_sha
+        // FITS identity binds the pinned file and resolved HDU. Other representations
+        // (including derived matrices) hash their actual entries.
+        let matrix_sha = fits_dataset_sha256
             .and_then(|s| {
                 let b = s.as_bytes();
                 if b.len() != 64 {

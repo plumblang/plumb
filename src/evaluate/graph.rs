@@ -1328,9 +1328,9 @@ impl<'p> Leaves<'p> {
                     return false;
                 }
                 let sha = match self.prog.artifacts.get(*name) {
-                    Some(LoadedArtifact::Table(_, sha) | LoadedArtifact::Dense(_, sha, _)) => {
-                        sha.clone()
-                    }
+                    Some(
+                        LoadedArtifact::Table(_, source) | LoadedArtifact::Dense(_, source, _),
+                    ) => source.dataset_sha256().into_owned(),
                     _ => format!("unloaded:{name}"),
                 };
                 match column {

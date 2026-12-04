@@ -196,7 +196,7 @@ fn axis_error() -> Halt {
 fn matrix_data(prog: &ElaboratedProgram, path: &Path) -> Run<(Vec<Vec<Q>>, String)> {
     let key = path.dotted();
     match prog.artifacts.get(&key) {
-        Some(LoadedArtifact::Dense(d, sha, _)) if d.shape.len() == 2 => {
+        Some(LoadedArtifact::Dense(d, source, _)) if d.shape.len() == 2 => {
             let mut rows = Vec::new();
             for (i, row) in d.data.chunks(d.shape[1].max(1)).enumerate() {
                 rows.push(
@@ -207,7 +207,7 @@ fn matrix_data(prog: &ElaboratedProgram, path: &Path) -> Run<(Vec<Vec<Q>>, Strin
                                 Q::from_float(x)
                             } else {
                                 prog.decimal_covariances
-                                    .get(sha)?
+                                    .get(&source.file_sha256)?
                                     .get(i * d.shape[1] + j)
                                     .and_then(|v| q_from_str(v))
                             }
@@ -216,7 +216,7 @@ fn matrix_data(prog: &ElaboratedProgram, path: &Path) -> Run<(Vec<Vec<Q>>, Strin
                         .ok_or_else(axis_error)?,
                 );
             }
-            Ok((rows, sha.clone()))
+            Ok((rows, source.dataset_sha256().into_owned()))
         }
         Some(LoadedArtifact::Matrix(m, sha)) => Ok((
             m.entries

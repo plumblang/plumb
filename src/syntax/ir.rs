@@ -1,14 +1,17 @@
+use crate::domain::data::{csv, fits};
 use crate::domain::units::lookup_unit;
 use crate::domain::{
     AssumptionKind, ConflictKind, Disposition, ExclusionReason, Finding, Outcome, RefusalReason,
     UnassessedReason, UnresolvedReason,
 };
 use crate::syntax::ast::{
-    Arm, Def, Discharge, Expr, Goal, Ident, Layer, Method, Param, Path, Pin, Prop, Row, ScopeEntry,
-    Stage, StrLit, Type, TypeArg, UnitExpr,
+    Arm, Def, Discharge, Expr, Goal, HduPin, Ident, Layer, Method, Param, Path, Pin, Prop, Row,
+    ScopeEntry, Stage, StrLit, Type, TypeArg, UnitExpr,
 };
 use crate::syntax::span::{Span, Spanned};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// An exact dimension exponent. `i32` parts keep a `DimRatVec` small on the type checker's recursive stack.
@@ -598,11 +601,29 @@ pub struct MatrixArtifact {
     pub json_schema: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtifactSource {
+    pub(crate) file_sha256: String,
+    pub(crate) fits_hdu: Option<usize>,
+}
+
+impl ArtifactSource {
+    pub(crate) fn dataset_sha256(&self) -> Cow<'_, str> {
+        match self.fits_hdu {
+            Some(index) if index > 1 => {
+                let qualified = format!("{}#hdu{index}", self.file_sha256);
+                Cow::Owned(format!("{:x}", Sha256::digest(qualified.as_bytes())))
+            }
+            _ => Cow::Borrowed(&self.file_sha256),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum LoadedArtifact {
     Dense(
         std::sync::Arc<crate::domain::data::DenseArtifact>,
-        String,
+        ArtifactSource,
         Vec<String>,
     ),
     HashHole,
@@ -617,7 +638,7 @@ pub enum LoadedArtifact {
         error: String,
     },
     Axes(AxesArtifact, String),
-    Table(TableArtifact, String),
+    Table(TableArtifact, ArtifactSource),
     Matrix(MatrixArtifact, String),
 }
 
@@ -667,42 +688,79 @@ pub struct ResolvedRelease {
     pub span: Span,
 }
 
-pub fn csv_config(
-    kind: ArtifactKind,
-    pins: &[Spanned<Pin>],
-) -> Result<crate::domain::data::csv::Config, String> {
-    use crate::domain::data::csv::{Config, Layout};
-    let mut cfg = Config::default();
-    for pin in pins {
-        match &pin.node {
-            Pin::Delimiter(s) => {
-                cfg.delimiter = match s.value.as_str() {
-                    "," => ',',
-                    " " => ' ',
-                    _ => return Err("CSV delimiter must be comma or space".into()),
-                }
-            }
-            Pin::Objects(s) => cfg.objects = Some(s.value.clone()),
-            Pin::Labels(v) => cfg.labels = v.iter().map(|s| s.value.clone()).collect(),
-            Pin::Layout(l) => {
-                cfg.layout = match l.text.as_str() {
-                    "table" => Layout::Table,
-                    "matrix" => Layout::Matrix,
-                    "count_prefixed" => Layout::CountPrefixed,
-                    _ => return Err(format!("unknown CSV layout {}", l.text)),
-                }
-            }
-            _ => continue,
-        }
-        if kind != ArtifactKind::Csv {
-            return Err("CSV decoding pins require a CSV artifact".into());
-        }
-    }
-    Ok(cfg)
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ArtifactOptions {
+    Csv(csv::Config),
+    Fits(fits::Config),
+    Json,
 }
+
+impl ArtifactOptions {
+    pub fn from_pins(kind: ArtifactKind, pins: &[Spanned<Pin>]) -> Result<Self, String> {
+        let mut csv = csv::Config::default();
+        let mut fits = fits::Config::default();
+        for pin in pins {
+            match &pin.node {
+                Pin::Delimiter(s) if kind == ArtifactKind::Csv => {
+                    csv.delimiter = match s.value.as_str() {
+                        "," => ',',
+                        " " => ' ',
+                        _ => return Err("CSV delimiter must be comma or space".into()),
+                    };
+                }
+                Pin::Layout(l) if kind == ArtifactKind::Csv => {
+                    csv.layout = match l.text.as_str() {
+                        "table" => csv::Layout::Table,
+                        "matrix" => csv::Layout::Matrix,
+                        "count_prefixed" => csv::Layout::CountPrefixed,
+                        _ => return Err(format!("unknown CSV layout {}", l.text)),
+                    };
+                }
+                Pin::Delimiter(_) | Pin::Layout(_) => {
+                    return Err("delimiter and layout pins require a CSV artifact".into());
+                }
+                Pin::Hdu(hdu) if kind == ArtifactKind::Fits => {
+                    fits.hdu = Some(match hdu {
+                        HduPin::Index(n) => fits::HduSelection::Index(
+                            usize::try_from(*n)
+                                .ok()
+                                .filter(|&n| n > 0)
+                                .ok_or("FITS HDU index must be a positive 1-based index")?,
+                        ),
+                        HduPin::Name(s) if !s.value.is_empty() => {
+                            fits::HduSelection::Name(s.value.clone())
+                        }
+                        _ => return Err("FITS HDU name must be nonempty".into()),
+                    });
+                }
+                Pin::Hdu(_) => return Err("hdu pin requires a FITS artifact".into()),
+                Pin::Objects(s) => match kind {
+                    ArtifactKind::Csv => csv.objects = Some(s.value.clone()),
+                    ArtifactKind::Fits => fits.objects = Some(s.value.clone()),
+                    _ => return Err("objects pin requires a CSV or FITS table".into()),
+                },
+                Pin::Labels(v) => {
+                    let labels = v.iter().map(|s| s.value.clone()).collect();
+                    match kind {
+                        ArtifactKind::Csv => csv.labels = labels,
+                        ArtifactKind::Fits => fits.labels = labels,
+                        _ => return Err("labels pin requires a CSV or FITS table".into()),
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(match kind {
+            ArtifactKind::Csv => Self::Csv(csv),
+            ArtifactKind::Fits => Self::Fits(fits),
+            _ => Self::Json,
+        })
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ResolvedArtifact {
-    pub csv: crate::domain::data::csv::Config,
+    pub options: ArtifactOptions,
     pub release: Option<Path>,
     pub name: String,
     pub kind: ArtifactKind,
@@ -714,6 +772,20 @@ pub struct ResolvedArtifact {
     pub includes: Vec<Path>,
     pub span: Span,
     pub name_span: Span,
+}
+
+impl ResolvedArtifact {
+    pub fn is_typed_table(&self) -> bool {
+        let Type::Named { args, .. } = &self.ty else {
+            return false;
+        };
+        !args.is_empty()
+            && match &self.options {
+                ArtifactOptions::Csv(cfg) => cfg.layout == csv::Layout::Table,
+                ArtifactOptions::Fits(_) => true,
+                ArtifactOptions::Json => self.kind == ArtifactKind::Table,
+            }
+    }
 }
 
 #[derive(Debug, Clone)]

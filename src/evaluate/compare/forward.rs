@@ -1528,10 +1528,11 @@ impl<'a> Kernel<'a> {
                     visit_names(e, &mut |p| {
                         if first_table.is_none()
                             && let Some(
-                                LoadedArtifact::Table(_, sha) | LoadedArtifact::Dense(_, sha, _),
+                                LoadedArtifact::Table(_, source)
+                                | LoadedArtifact::Dense(_, source, _),
                             ) = self.prog.artifacts.get(&p.dotted())
                         {
-                            first_table = Some(sha.clone());
+                            first_table = Some(source.dataset_sha256().into_owned());
                         }
                     });
                     run.value_sha = first_table;
@@ -2156,7 +2157,7 @@ impl<'a> Kernel<'a> {
                     return Ok(Noise::Sigma(sig));
                 }
                 if let Some(ExprKind::Name(path)) = named_arg(args, "cov").map(|e| &e.kind) {
-                    if let Some(LoadedArtifact::Dense(d, sha, _)) =
+                    if let Some(LoadedArtifact::Dense(d, source, _)) =
                         self.prog.artifacts.get(&path.dotted())
                     {
                         let n = rows.len();
@@ -2185,8 +2186,9 @@ impl<'a> Kernel<'a> {
                                 }
                             }
                         }
+                        let dataset_sha256 = source.dataset_sha256().into_owned();
                         if n > crate::evaluate::linalg::EXACT_LDLT_MAX_N || !d.exact {
-                            return Ok(Noise::Dense(d.clone(), sha.clone()));
+                            return Ok(Noise::Dense(d.clone(), dataset_sha256));
                         }
                         let entries = d
                             .data
@@ -2197,7 +2199,7 @@ impl<'a> Kernel<'a> {
                                     .collect()
                             })
                             .collect();
-                        return Ok(Noise::Cov(CovSandwich::exact(entries), sha.clone()));
+                        return Ok(Noise::Cov(CovSandwich::exact(entries), dataset_sha256));
                     }
                     let Some(LoadedArtifact::Matrix(m, sha)) =
                         self.prog.artifacts.get(&path.dotted())

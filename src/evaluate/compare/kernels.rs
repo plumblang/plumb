@@ -727,10 +727,10 @@ impl<'a> Kernel<'a> {
         for s in &obs.stages {
             if let Stage::Value(e) = &s.node {
                 visit_names(e, &mut |p| {
-                    if let Some(LoadedArtifact::Table(_, sha)) =
+                    if let Some(LoadedArtifact::Table(_, source)) =
                         self.prog.artifacts.get(&p.dotted())
                     {
-                        out.insert(sha.clone());
+                        out.insert(source.dataset_sha256().into_owned());
                     }
                 });
             }
