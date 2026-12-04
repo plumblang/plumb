@@ -42,6 +42,9 @@ def universe_machine_log_stellar_mass(log_peak_mass, z) = if z < 0 or z > 10 or 
 -- f20b2706db58471e1ee0001939d4fb7276d6b10fe2e2efb3d515755919056d23.
 -- smhm_scatter_a0.911187.dat, cols. 22–24 (true All), SHA-256
 -- 5229acc46f4523edb01863f817b22f544c769bf085aa37d1b10a6ca173ab37d7.
+-- The median is the best-fit model. median_plus and median_minus give the 68%
+-- posterior interval as offsets from it; median_plus < 0 where the best fit lies
+-- above that interval.
 -- Increasing halo mass, all bins in the fit script's domain. Masses and
 -- ratios are base-10 logs in solar units. Scatter and errors are in dex.
 artifact universe_machine_z01_axes: Axes from "data/galaxies_shmr_dr1_z01.axes.json" rows 20

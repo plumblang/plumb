@@ -84,9 +84,10 @@
     },
     "std.astronomy.galaxies.shmr": {
       "path": "astronomy/galaxies/shmr.plumb",
-      "sha256": "fb25499b779285725629858b2409d76138b3fae80695ee79cb7511ed6449ddb1",
-      "byte_length": 5596,
-      "revision": 1,
+      "sha256": "13518105fbb8bc6d665a83d038d215b1bb50fe1920d47caac25f12a7d88ed6d2",
+      "byte_length": 5781,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astronomy.galaxies.zfourge_2014"
       ],
