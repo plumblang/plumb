@@ -319,6 +319,20 @@
       ],
       "artifacts": []
     },
+    "astroparticle.dm.thermal_links": {
+      "path": "astroparticle/dm/thermal_links.plumb",
+      "sha256": "332b39ec60decbdc853cb3c1aee5d259c93964739fd1e16d538d5b2bf9ca243f",
+      "byte_length": 4697,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.dm.thermal_links",
+        "std.astroparticle.dm.indirect",
+        "std.astroparticle.dark_matter_recoil",
+        "std.cosmology.cmb.planck_2018",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "astroparticle.early_singlet_audit": {
       "path": "astroparticle/early_singlet_audit.plumb",
       "sha256": "de0e9807752dc18369d7ceee828cd2ff8ddb02d345cdaa58540f1b424073c855",
