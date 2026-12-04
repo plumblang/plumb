@@ -975,12 +975,13 @@
     },
     "std.cosmology.cmb.early_lcdm": {
       "path": "cosmology/cmb/early_lcdm.plumb",
-      "sha256": "04546e7c789aa37a06a5e244175f3df83acb4dca5149fe8dcabae5a6cd2d806f",
-      "byte_length": 1562,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "110d46ac8dddb403b213c02be3001f68a5fcbe1e4a83f0555da50b7c88196026",
+      "byte_length": 2421,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
-        "std.cosmology.recombination"
+        "std.cosmology.recombination",
+        "std.cosmology.cmb.planck_2018"
       ],
       "artifacts": [
         "data/early_cmb.axes.json",
@@ -1089,10 +1090,10 @@
     },
     "std.cosmology.cmb.planck_2018": {
       "path": "cosmology/cmb/planck_2018.plumb",
-      "sha256": "7f7106e0c6c5b7d14b739ab0d79d3f24cc74866384d615b3877ca76b4ebcee6b",
-      "byte_length": 3651,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "1cb1d5683e3d52b18783cf052b99532983252d6c5c1dcd1e53b5ce1e9aa3e583",
+      "byte_length": 3752,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.recombination"
       ],

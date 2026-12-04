@@ -21,9 +21,11 @@ inference planck_2018_cmb_likelihood: cosmo.posterior_lineage {
 }
 
 -- Shared origin of the Planck 2018 VI (A&A 641, A6, Table 2) Plik TT,TE,EE+lowE+lensing base-LCDM marginals.
+-- Each marginal checks the background premise so a failed check can trigger supersession.
 inference planck_2018_base_lcdm_posterior: cosmo.posterior_lineage {
+  assuming regime.flat_lcdm_background
   derived from planck_2018_cmb_likelihood
-  conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
+  conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, ontology.planck_base_gravity
 }
 
 -- Base-LCDM drag horizon: 147.09 +/- 0.26 Mpc.

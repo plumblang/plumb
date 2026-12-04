@@ -7,6 +7,7 @@ mod block_budgets;
 mod camb_point;
 mod class_point;
 mod contours;
+mod cosmology_supersedes;
 mod data_formats;
 mod examples;
 mod gls;

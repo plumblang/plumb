@@ -1,4 +1,5 @@
 import std.cosmology.recombination
+import std.cosmology.cmb.planck_2018 (planck_2018_rd)
 
 -- DESI arXiv:2503.14738 Appendix A, Eqs. A1–A2. Full precision from the
 -- archived Cobaya compressed-theta-ombh2-ombch2 fit, with inflate_cov=false.
@@ -34,4 +35,15 @@ inference planck_pr4_camspec_compressed: Vector[cmb_axes, Dimensionless] {
   noise gaussian(cov = cmb_covariance) assuming stat.gaussian_compressed
   derived from benchmark.planck_hfi_high_ell_sky, benchmark.planck_pr4_camspec_ttteee, benchmark.planck_pr4_lensing, benchmark.planck_pr3_simall_ee_low_ell
   conditioned on early_lcdm requires regime.early_cmb_compression, ontology.standard_bbn_recombination
+  supersedes_for planck_2018_rd when not regime.flat_lcdm_background
+}
+
+-- Planck 2018 VI Table 2 assumes the full flat LCDM background. Lemos & Lewis
+-- Sec. III A marginalizes late effects but still requires early LCDM. Use
+-- the nominal 95% fixed-point Gaussian cuts for one and three coordinates.
+-- After routing, the PR4 block checks only (early.theta_star, cosmo.omega_b,
+-- early.omega_bc). The candidate's cosmo.drag_horizon is outside that comparison.
+scope std.cosmology.cmb.drag_ruler {
+  allow ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, ontology.planck_base_gravity, regime.flat_lcdm_background, regime.early_cmb_compression
+  check ruler: planck_2018_rd accept chi2 <= 3.841 when planck_pr4_camspec_compressed accept chi2 <= 7.815
 }
