@@ -1,0 +1,118 @@
+-- Use a common secular drift with system-specific responses.
+import std.gravity.pulsar_dipole_drift
+import std.gravity.lunar_ranging
+import std.orbital.pulsar_j0737_3039
+
+theory secular_gravity {
+  drift in [0, 0] yr^-1
+  dipole in [0, 0]
+  assume ontology.zhu_perturbative_sensitivities, ontology.zhu_published_fit_sensitivities, regime.zhu_common_dipole_drift, calibration.zhu_kinematic_reduction
+  assume ontology.pulsar_lunar_shared_g_drift, regime.secular_g_over_lunar_record, regime.llr_linear_ephemeris
+  assume regime.j0737_additive_secular_drift, calibration.j0737_tdb_timing, calibration.j0737_galactic_correction
+  assume ontology.j0737_spin_down_mass_loss, ontology.j0737_gr_mass_calibration, regime.binary_pulsar_secular_decay
+  predict pulsar.secular_g_drift = drift
+  predict pulsar.dipole_kappa = dipole
+  -- Illustrative small-drift response; this is a candidate input for the two-neutron-star system.
+  predict pulsar.j0737_drift_response = -1.5 * j0737_period
+  predict pulsar.j0737_extra_radiation = 0
+}
+
+compare timing_joint_gr: zhu_2019_joint_dipole_drift ~ secular_gravity
+  at drift = 0 yr^-1, dipole = 0
+  accept chi2 <= 6
+  expect compared
+  by gaussian_ldlt
+
+compare timing_joint_large_dipole: zhu_2019_joint_dipole_drift ~ secular_gravity
+  at drift = 0 yr^-1, dipole = 0.001
+  accept chi2 <= 6
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare drift_marginal_gr: zhu_2019_drift_marginal ~ secular_gravity
+  at drift = 0 yr^-1
+  expect compared
+  by exclusion_contour
+
+compare drift_marginal_large_drift: zhu_2019_drift_marginal ~ secular_gravity
+  at drift = 1.5e-12 yr^-1
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare timing_marginal_reuses_fit: zhu_2019_joint_dipole_drift, zhu_2019_drift_marginal ~ secular_gravity
+  expect blocked unknown_dataset_dependence
+  by exclusion_contour
+
+compare timing_joint_large_drift: zhu_2019_joint_dipole_drift ~ secular_gravity
+  at drift = 1.5e-12 yr^-1, dipole = 0
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare timing_j1713_large_drift: zhu_2019_j1713_excess ~ secular_gravity
+  at drift = 1.5e-12 yr^-1, dipole = 0
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare timing_j0437_gr: reardon_2016_j0437_excess ~ secular_gravity
+  at drift = 0 yr^-1, dipole = 0
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare timing_j0437_positive_drift: reardon_2016_j0437_excess ~ secular_gravity
+  at drift = 0.6e-12 yr^-1, dipole = 0
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare timing_joint_positive_drift: zhu_2019_joint_dipole_drift ~ secular_gravity
+  at drift = 0.6e-12 yr^-1, dipole = 0
+  accept chi2 <= 6
+  expect compared
+  by gaussian_ldlt
+
+compare timing_j1713_reuses_input: zhu_2019_joint_dipole_drift, zhu_2019_j1713_excess ~ secular_gravity
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare timing_j0437_reuses_input: zhu_2019_joint_dipole_drift, reardon_2016_j0437_excess ~ secular_gravity
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare timing_j1738_reuses_input: zhu_2019_joint_dipole_drift, freire_2012_j1738_excess ~ secular_gravity
+  expect blocked unknown_dataset_dependence
+  by exclusion_contour
+
+compare timing_j1738_gr: freire_2012_j1738_excess ~ secular_gravity
+  at drift = 0 yr^-1, dipole = 0
+  expect compared
+  by exclusion_contour
+
+compare timing_j1738_large_dipole: freire_2012_j1738_excess ~ secular_gravity
+  at drift = 0 yr^-1, dipole = 0.001
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+theory environmentally_distinct_g {
+  assume ontology.zhu_perturbative_sensitivities, regime.zhu_common_dipole_drift, calibration.zhu_kinematic_reduction
+  assume regime.secular_g_over_lunar_record, regime.llr_linear_ephemeris
+  predict pulsar.secular_g_drift = 0 yr^-1
+  predict pulsar.dipole_kappa = 0
+}
+
+compare lunar_requires_shared_drift: biskupek_2021_lunar_g_drift ~ environmentally_distinct_g
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning
+  by gaussian_ldlt
+
+claim white_dwarf_period_dependence: zhu_drift_pbdot(2 s, 1.33, 0.29, 0.16, 0, 1e-12 yr^-1) == 2 * zhu_drift_pbdot(1 s, 1.33, 0.29, 0.16, 0, 1e-12 yr^-1)
+  expect conditional_result
+  by exact_rational
+
+claim dipole_inverse_period_dependence: 2 * zhu_dipole_pbdot(2 s, 1.33, 0.29, 0.16, 0, 1e-4) == zhu_dipole_pbdot(1 s, 1.33, 0.29, 0.16, 0, 1e-4)
+  expect conditional_result
+  by exact_symbolic

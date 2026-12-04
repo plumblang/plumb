@@ -1,0 +1,22 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "zhu_2019_joint_centre",
+  "axis_manifest_sha256": "0ac0f2610bdefb07db8d3c28636755a64137ea98e5ab46d622c353ffc8c42536",
+  "columns": [
+    "estimate"
+  ],
+  "rows": [
+    {
+      "label": "secular_g_drift",
+      "values": {
+        "estimate": "-0.1"
+      }
+    },
+    {
+      "label": "dipole_kappa",
+      "values": {
+        "estimate": "-0.7"
+      }
+    }
+  ]
+}

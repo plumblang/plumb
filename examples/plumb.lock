@@ -1449,6 +1449,18 @@
       ],
       "artifacts": []
     },
+    "gravity.pulsar_dipole_drift": {
+      "path": "gravity/pulsar_dipole_drift.plumb",
+      "sha256": "5257b151df19da4f0ebf75fdc741b49fa3efed75f103639950319ff51680c6c0",
+      "byte_length": 4534,
+      "revision": 1,
+      "imports": [
+        "std.gravity.pulsar_dipole_drift",
+        "std.gravity.lunar_ranging",
+        "std.orbital.pulsar_j0737_3039"
+      ],
+      "artifacts": []
+    },
     "gravity.screened_fifth_force": {
       "path": "gravity/screened_fifth_force.plumb",
       "sha256": "79d234b0a5a3a9efed02248e3fe59a37d64aac3476e20d4fd9d3a67c0e37bb5d",

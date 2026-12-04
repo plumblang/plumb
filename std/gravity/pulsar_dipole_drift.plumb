@@ -1,0 +1,162 @@
+-- Zhu et al., MNRAS 482, 3249 (2019), doi:10.1093/mnras/sty2905, Eqs. (2)–(11), published Fig. 2 (arXiv:1802.09206 Fig. 1).
+import std.core (c, GM_sun)
+import std.gravity.lunar_ranging
+import std.orbital.pulsar_j0737_3039
+
+roles pulsar {
+  secular_g_drift: 1/yr "Fractional drift of G in the binary timing model."
+  dipole_kappa "Body-independent dipole coefficient of Zhu et al. Eq. (8)."
+  zhu_drift_coordinate "Fractional drift in units of 1e-12 per Julian year."
+  zhu_dipole_coordinate "Dipole coefficient in units of 1e-4."
+  j1713_excess_pbdot "J1713 orbital Pdot after the Shklovskii, Galactic and GR quadrupole contributions."
+  j0437_apparent_pbdot "J0437 orbital Pdot including the Shklovskii and Galactic terms."
+  j0437_excess_pbdot "J0437 orbital Pdot after the Shklovskii, Galactic and GR quadrupole contributions."
+  j1738_excess_pbdot "J1738 orbital Pdot after the Shklovskii, Galactic and GR quadrupole contributions."
+  j0737_drift_response: s "Predicted derivative of Double Pulsar Pdot with respect to the fractional G drift at fixed baryon numbers."
+  j0737_extra_radiation "Double Pulsar orbital Pdot from extra radiation above the GR prediction."
+}
+
+assumptions PhysicalOntology {
+  ontology.zhu_perturbative_sensitivities "For each forward timing rule use the linear AP4/JFBD reference scaling s_p = 0.16 M_p/(1.33 solar masses) from Zhu Sec. 2 Eq. (7), with negligible white-dwarf sensitivity. Nonperturbative scalarization requires separate response functions."
+  ontology.zhu_published_fit_sensitivities "Interpret the published joint coordinates under the neutron-star sensitivity prescription used in the source fit. Zhu Sec. 2 introduces a linear reference scaling, and Sec. 3 attributes the updated dipole interval to a more realistic nonlinear mass dependence. The individual timing rules use the linear reference only."
+  ontology.pulsar_lunar_shared_g_drift "The pulsar and Earth–Moon–Sun systems experience the same locally measured secular fractional change in G, with consistent mass and time standards and no differential screening."
+}
+
+assumptions RegimeApproximation {
+  regime.zhu_common_dipole_drift "The three nearly circular pulsar–white-dwarf systems share a constant drift and a body-independent dipole coefficient. Keep the GR quadrupolar term and the mass calibration used in the timing analysis."
+  regime.j0737_additive_secular_drift "With the Kramer et al. timing, mass and quadrupole reference held fixed, the extra secular Pdot is the sum of local drift and extra radiation. Supply the two-neutron-star drift response and extra radiation from the candidate's strong-field model."
+}
+
+assumption calibration.zhu_kinematic_reduction: CalibrationAndInstrument "Retain the source reductions of Zhu et al. Sec. 2.2 and appendix, including DE421 for J1713, Shklovskii from astrometry and the adopted Galactic acceleration corrections. The J0437 and J1738 inputs use Reardon et al. (2016), doi:10.1093/mnras/stv2395, and Freire et al. (2012), doi:10.1111/j.1365-2966.2012.21253.x."
+
+assumption stat.zhu_digitized_joint_gaussian: StatisticalModel "Approximate the timing-only posterior by a bivariate Gaussian. Divide the rounded 95% marginal half-widths in Eqs. (10)–(11) by 1.96 and use rho = -0.20 from the contour area moments in published Fig. 2 (arXiv Fig. 1). The LLR and planetary comparison bands do not enter this compression."
+
+assumption stat.zhu_published_drift_interval: StatisticalModel "Use the rounded 95% marginal drift interval from Zhu Eq. (10) directly as a scalar exclusion interval."
+
+assumption stat.zhu_j1713_residual_gaussian: StatisticalModel "Use the quoted Eq. (4) width as one Gaussian scale, conditional on the McMillan Galactic correction. Table A1 gives a model spread from -0.27 to -0.34 in units of 1e-12 s/s, kept separate from the timing width."
+
+assumption stat.reardon_j0437_gaussian: StatisticalModel "Use the quoted Gaussian-scale timing error of the apparent Pdot in Reardon et al. Eq. (8)."
+
+assumption stat.j0437_reference_gaussian: StatisticalModel "Treat the propagated one-sigma VLBI distance error and the Galactic correction width in Reardon et al. Sec. 6.2 as independent Gaussian shifts, also independent of the timing Pdot error. Hold the precisely timed proper motion, the Galactic potential prescription and the GR quadrupole fixed."
+
+assumption stat.freire_j1738_residual: StatisticalModel "Use the reported asymmetric one-sigma interval from Freire et al. Table 1."
+
+release zhu_2019_j1713_timing: "Zhu et al. 2019, combined PSR J1713+0747 timing, astrometry and Galactic correction."
+
+release reardon_2016_j0437_timing: "Reardon et al. 2016, PSR J0437-4715 timing and kinematic reduction as used by Zhu et al."
+
+release freire_2012_j1738_timing: "Freire et al. 2012, PSR J1738+0333 timing and kinematic reduction as used by Zhu et al."
+
+-- Zhu Eq. (5). Mp and Mc are in solar masses.
+def zhu_drift_pbdot(period: s, mp, mc, sp, sc, drift: yr^-1) = -2 * drift * period * (1 - ((2 * mp + 3 * mc) * sp + (2 * mc + 3 * mp) * sc) / (2 * (mp + mc)))
+
+-- Lazaridis et al. (2009) Eq. (22) and Freire et al. (2012) Eq. (12).
+-- Zhu Eq. (8) omits pi in print. The fitted dipole width supports the standard 2 pi n_b normalization.
+def zhu_dipole_pbdot(period: s, mp, mc, sp, sc, kappa) = -2 * pi * GM_sun / c^3 * (2 * pi / period) * (mp * mc / (mp + mc)) * kappa * (sp - sc)^2
+
+def zhu_neutron_star_sensitivity(mp) = 0.16 * mp / 1.33
+
+def zhu_excess_pbdot(period: s, mp, mc, sp, sc, drift: yr^-1, kappa) = zhu_drift_pbdot(period, mp, mc, sp, sc, drift) + zhu_dipole_pbdot(period, mp, mc, sp, sc, kappa)
+
+rule zhu_j1713_excess: (pulsar.secular_g_drift, pulsar.dipole_kappa) -> pulsar.j1713_excess_pbdot
+  requires ontology.zhu_perturbative_sensitivities, regime.zhu_common_dipole_drift, calibration.zhu_kinematic_reduction
+  = zhu_excess_pbdot(67.8251299228 d, 1.33, 0.29, zhu_neutron_star_sensitivity(1.33), 0, secular_g_drift, dipole_kappa)
+
+-- Zhu Eqs. (2)–(4); remove the additional nominal -6e-18 GR quadrupole.
+inference zhu_2019_j1713_excess: pulsar.j1713_excess_pbdot {
+  value 0.34e-12 - 0.65e-12 + 0.34e-12 + 6e-18
+  noise gaussian(sigma = 0.15e-12) assuming stat.zhu_j1713_residual_gaussian
+  derived from zhu_2019_j1713_timing
+  conditioned on zhu_j1713_residual requires calibration.zhu_kinematic_reduction, regime.zhu_common_dipole_drift
+}
+
+-- Reardon Eq. (10) and Table 7: Pb * mu^2 * D / c at 156.3 pc, with
+-- Pb = 5.7410459 d and proper motion components (121.4385, -71.4754) mas/yr.
+def j0437_shklovskii_nominal = 3.739625e-12
+
+-- Deller et al. (2008), doi:10.1086/592401, Table 1: D = 156.3 +/- 1.3 pc.
+nuisance j0437_vlbi_shklovskii: Dimensionless ~ gaussian(sigma = j0437_shklovskii_nominal * 1.3 / 156.3) assuming stat.j0437_reference_gaussian
+
+-- Reardon Sec. 6.2: Galactic Pdot = (-2.3 +/- 0.08) * 1e-14.
+nuisance j0437_galactic_acceleration: Dimensionless ~ gaussian(sigma = 8e-16) assuming stat.j0437_reference_gaussian
+
+def j0437_reference_pbdot = j0437_shklovskii_nominal - 2.3e-14 - 3.2e-16
+
+rule zhu_j0437_excess: (pulsar.secular_g_drift, pulsar.dipole_kappa) -> pulsar.j0437_excess_pbdot
+  requires ontology.zhu_perturbative_sensitivities, regime.zhu_common_dipole_drift, calibration.zhu_kinematic_reduction
+  = zhu_excess_pbdot(5.7410459 d, 1.44, 0.224, zhu_neutron_star_sensitivity(1.44), 0, secular_g_drift, dipole_kappa)
+
+measurement reardon_2016_j0437_apparent: pulsar.j0437_apparent_pbdot = 3.7276e-12 +- 5.8e-15 {
+  assuming stat.reardon_j0437_gaussian
+  derived from reardon_2016_j0437_timing
+}
+
+inference reardon_2016_j0437_excess: pulsar.j0437_excess_pbdot {
+  value reardon_2016_j0437_apparent - j0437_reference_pbdot
+  shared j0437_vlbi_shklovskii along -1
+  shared j0437_galactic_acceleration along -1
+  derived from reardon_2016_j0437_apparent, benchmark.deller_2008_j0437_vlbi
+  conditioned on j0437_kinematic_gr_reference requires calibration.zhu_kinematic_reduction, regime.zhu_common_dipole_drift
+}
+
+-- Freire et al. Table 1 and Eq. (7), before the alternate Galactic treatment in Zhu's appendix.
+rule zhu_j1738_excess: (pulsar.secular_g_drift, pulsar.dipole_kappa) -> pulsar.j1738_excess_pbdot
+  requires ontology.zhu_perturbative_sensitivities, regime.zhu_common_dipole_drift, calibration.zhu_kinematic_reduction
+  = zhu_excess_pbdot(0.3547907398724 d, 1.46, 0.181, zhu_neutron_star_sensitivity(1.46), 0, secular_g_drift, dipole_kappa)
+
+inference freire_2012_j1738_excess: pulsar.j1738_excess_pbdot {
+  value 2e-15
+  noise published_interval(lower = -1.6e-15, upper = 5.7e-15, level = 0.68) assuming stat.freire_j1738_residual
+  derived from freire_2012_j1738_timing
+  conditioned on freire_j1738_residual requires calibration.zhu_kinematic_reduction, regime.zhu_common_dipole_drift
+}
+
+rule zhu_secular_drift_coordinate: (pulsar.secular_g_drift) -> pulsar.zhu_drift_coordinate
+  = secular_g_drift / 1e-12 yr^-1
+
+rule zhu_dipole_coefficient_coordinate: (pulsar.dipole_kappa) -> pulsar.zhu_dipole_coordinate
+  = dipole_kappa / 1e-4
+
+artifact zhu_joint_axes: Axes
+  from "data/gravity_zhu_2019_joint.axes.json"
+  rows 2
+
+artifact zhu_joint_centre: Table
+  from "data/gravity_zhu_2019_joint.table.json"
+  axes zhu_joint_axes
+  rows 2
+
+artifact zhu_joint_covariance: Matrix
+  from "data/gravity_zhu_2019_joint.cov.json"
+  axes zhu_joint_axes
+
+-- Close the gaps behind the 68% and 95% contour labels by straight chords.
+-- Row order is drift then dipole. Gaussian scales are 0.9/1.96 and 2.2/1.96.
+inference zhu_2019_joint_dipole_drift: Vector[zhu_joint_axes, Dimensionless] {
+  value zhu_joint_centre["estimate"]
+  noise gaussian(cov = zhu_joint_covariance) assuming stat.zhu_digitized_joint_gaussian
+  derived from zhu_2019_j1713_timing, reardon_2016_j0437_timing, freire_2012_j1738_timing
+  conditioned on zhu_three_pulsar_fit requires ontology.zhu_published_fit_sensitivities, regime.zhu_common_dipole_drift, calibration.zhu_kinematic_reduction
+}
+
+inference zhu_2019_drift_marginal: pulsar.zhu_drift_coordinate {
+  value -0.1
+  noise published_interval(lower = -1, upper = 0.8, level = 0.95) assuming stat.zhu_published_drift_interval
+  derived from zhu_2019_joint_dipole_drift
+  conditioned on zhu_drift_projection requires ontology.zhu_published_fit_sensitivities, regime.zhu_common_dipole_drift, calibration.zhu_kinematic_reduction
+}
+
+rule lunar_ephemeris_from_pulsar_drift: (pulsar.secular_g_drift) -> gravity.g_dot_over_g
+  requires ontology.pulsar_lunar_shared_g_drift, regime.secular_g_over_lunar_record, regime.llr_linear_ephemeris
+  = secular_g_drift
+
+rule j0737_damping_with_secular_drift: (pulsar.secular_g_drift, pulsar.j0737_drift_response, pulsar.j0737_extra_radiation) -> pulsar.gw_pbdot_over_gr
+  requires regime.j0737_additive_secular_drift, ontology.j0737_gr_mass_calibration, regime.binary_pulsar_secular_decay
+  = 1 + (secular_g_drift * j0737_drift_response + j0737_extra_radiation) / j0737_gr_damping
+
+scope std.gravity.pulsar_dipole_drift {
+  allow ontology.zhu_published_fit_sensitivities, regime.zhu_common_dipole_drift, calibration.zhu_kinematic_reduction, ontology.pulsar_lunar_shared_g_drift, regime.secular_g_over_lunar_record, regime.llr_linear_ephemeris, regime.j0737_additive_secular_drift, calibration.j0737_tdb_timing, calibration.j0737_galactic_correction, ontology.j0737_spin_down_mass_loss, ontology.j0737_gr_mass_calibration, regime.binary_pulsar_secular_decay
+  check white_dwarf_binaries: zhu_2019_joint_dipole_drift accept chi2 <= 6
+  check lunar_drift: biskupek_2021_lunar_g_drift accept chi2 <= 9
+  check double_pulsar: j0737_damping_ratio accept chi2 <= 9
+}

@@ -1,0 +1,18 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "zhu_2019_joint_axes",
+  "items": [
+    {
+      "id": "secular_g_drift",
+      "role": "pulsar.zhu_drift_coordinate",
+      "unit": "Dimensionless",
+      "coordinate": "axis=1"
+    },
+    {
+      "id": "dipole_kappa",
+      "role": "pulsar.zhu_dipole_coordinate",
+      "unit": "Dimensionless",
+      "coordinate": "axis=2"
+    }
+  ]
+}

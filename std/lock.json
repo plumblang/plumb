@@ -1886,6 +1886,22 @@
       ],
       "artifacts": []
     },
+    "std.gravity.pulsar_dipole_drift": {
+      "path": "gravity/pulsar_dipole_drift.plumb",
+      "sha256": "dbc9d26fb4ec3c48fc8205795c3a8824876c4aa672be3158a38620ec396b6065",
+      "byte_length": 11553,
+      "revision": 1,
+      "imports": [
+        "std.core",
+        "std.gravity.lunar_ranging",
+        "std.orbital.pulsar_j0737_3039"
+      ],
+      "artifacts": [
+        "data/gravity_zhu_2019_joint.axes.json",
+        "data/gravity_zhu_2019_joint.cov.json",
+        "data/gravity_zhu_2019_joint.table.json"
+      ]
+    },
     "std.gravity.roles": {
       "path": "gravity/roles.plumb",
       "sha256": "7de0bdfc1b19585cc0d641f9960445b4132b47cb20cfec328e13941d7e4376f5",
@@ -3109,6 +3125,21 @@
       "path": "data/fluids_superpipe_princeton.table.json",
       "sha256": "0116e9962e994c366305e8eccf6ac2562bb0f6c562b34ab9f36a27e958830188",
       "byte_length": 2564
+    },
+    "data/gravity_zhu_2019_joint.axes.json": {
+      "path": "data/gravity_zhu_2019_joint.axes.json",
+      "sha256": "0ac0f2610bdefb07db8d3c28636755a64137ea98e5ab46d622c353ffc8c42536",
+      "byte_length": 393
+    },
+    "data/gravity_zhu_2019_joint.cov.json": {
+      "path": "data/gravity_zhu_2019_joint.cov.json",
+      "sha256": "e47e0e2ed00a929677736c1e0d985f76eabf25a49aca4d2c66006911ea50e1f2",
+      "byte_length": 371
+    },
+    "data/gravity_zhu_2019_joint.table.json": {
+      "path": "data/gravity_zhu_2019_joint.table.json",
+      "sha256": "82f181b5b4c3223eaeda2ae3b44647c43af162e11639f63383a34acb1b6c78ab",
+      "byte_length": 416
     },
     "data/gw170817_h0_bins.axes.json": {
       "path": "data/gw170817_h0_bins.axes.json",

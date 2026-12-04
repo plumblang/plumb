@@ -818,6 +818,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/gravity/microscope.plumb"),
     ),
     (
+        "std.gravity.pulsar_dipole_drift",
+        "std/gravity/pulsar_dipole_drift.plumb",
+        include_str!("../std/gravity/pulsar_dipole_drift.plumb"),
+    ),
+    (
         "std.gravity.roles",
         "std/gravity/roles.plumb",
         include_str!("../std/gravity/roles.plumb"),
@@ -1510,6 +1515,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/fluids_superpipe_princeton.table.json",
         include_str!("../std/data/fluids_superpipe_princeton.table.json"),
+    ),
+    (
+        "data/gravity_zhu_2019_joint.axes.json",
+        include_str!("../std/data/gravity_zhu_2019_joint.axes.json"),
+    ),
+    (
+        "data/gravity_zhu_2019_joint.cov.json",
+        include_str!("../std/data/gravity_zhu_2019_joint.cov.json"),
+    ),
+    (
+        "data/gravity_zhu_2019_joint.table.json",
+        include_str!("../std/data/gravity_zhu_2019_joint.table.json"),
     ),
     (
         "data/gw170817_h0_bins.axes.json",

@@ -1,0 +1,20 @@
+{
+  "schema_version": "plumb.matrix/v1",
+  "id": "zhu_2019_joint_covariance",
+  "axis_manifest_sha256": "0ac0f2610bdefb07db8d3c28636755a64137ea98e5ab46d622c353ffc8c42536",
+  "labels": [
+    "secular_g_drift",
+    "dipole_kappa"
+  ],
+  "includes": [],
+  "entries": [
+    [
+      "2025/9604",
+      "-495/4802"
+    ],
+    [
+      "-495/4802",
+      "3025/2401"
+    ]
+  ]
+}
