@@ -336,6 +336,7 @@ fn verify(
     body: &str,
     project: Option<&Project<'_>>,
     libraries: ProofLibraries<'_>,
+    cache: Option<&Path>,
 ) -> Result<Vec<String>, LeanFailure> {
     let ProofLibraries {
         project: project_libs,
@@ -388,25 +389,72 @@ fn verify(
     let trusted = dir.join("trusted");
     fs::create_dir(&trusted).map_err(unavailable)?;
     let target_search = backend.search_path(std::iter::once(&trusted).chain(target))?;
-    compile("PlumbTarget", &trusted, &target_search, target)?;
 
     let solution_libs: Vec<_> = target
         .iter()
         .cloned()
         .chain(project_libs.into_iter().filter(|lib| !target.contains(lib)))
         .collect();
+    let solution_compile_search = backend.search_path(&solution_libs)?;
     let comparator_mode = backend.mode == "lake_comparator";
-    let direct_solution =
-        full_module || project.is_some() || !target.is_empty() || !comparator_mode;
-    if direct_solution {
-        compile(
-            "Solution",
-            &build,
-            &backend.search_path(&solution_libs)?,
-            extra_ro,
-        )?;
+    let has_leanexport = backend
+        .lean
+        .with_file_name(exe_name("leanexport"))
+        .is_file();
+    let direct_challenge = comparator_mode && (!target.is_empty() || has_leanexport);
+    let direct_solution = full_module
+        || project.is_some()
+        || !target.is_empty()
+        || !comparator_mode
+        || has_leanexport;
+
+    // Wave 1: compile PlumbTarget, Solution, and Challenge in parallel, while ensuring the
+    // cached native VerifyKernel executable exists.
+    let (target_res, solution_res, challenge_res, native_vk) = std::thread::scope(|scope| {
+        let t_handle = scope.spawn(|| compile("PlumbTarget", &trusted, &target_search, target));
+        let s_handle = direct_solution.then(|| {
+            scope.spawn(|| compile("Solution", &build, &solution_compile_search, extra_ro))
+        });
+        let c_handle = direct_challenge
+            .then(|| scope.spawn(|| compile("Challenge", &trusted, &target_search, target)));
+        let vk_handle = scope.spawn(|| backend.ensure_verify_kernel(cache));
+        (
+            t_handle.join().expect("PlumbTarget worker panicked"),
+            s_handle.map(|h| h.join().expect("Solution worker panicked")),
+            c_handle.map(|h| h.join().expect("Challenge worker panicked")),
+            vk_handle.join().expect("VerifyKernel build panicked"),
+        )
+    });
+    target_res?;
+    if let Some(res) = solution_res {
+        res?;
     }
-    let libs = if comparator_mode {
+    if let Some(res) = challenge_res {
+        res?;
+    }
+
+    // Stage the native VerifyKernel binary (or source fallback) before Wave 2 so `trusted` stays
+    // read-only during sandboxed verification.
+    let staged_vk = if let Some(cached_vk) = native_vk
+        && backend.sysroot().is_some()
+    {
+        let dest = trusted.join(exe_name("verify_kernel"));
+        if fs::hard_link(&cached_vk, &dest)
+            .or_else(|_| fs::copy(&cached_vk, &dest).map(|_| ()))
+            .is_ok()
+        {
+            Some(dest)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if staged_vk.is_none() {
+        write("VerifyKernel.lean", include_str!("VerifyKernel.lean"))?;
+    }
+
+    if comparator_mode {
         write(
             "lakefile.toml",
             "name = \"plumb\"\n[[lean_lib]]\nname = \"Challenge\"\n[[lean_lib]]\nname = \"Solution\"\n",
@@ -416,6 +464,9 @@ fn verify(
             r#"{"version":"1.3.0","packagesDir":".lake/packages","packages":[],"name":"plumb","lakeDir":".lake","fixedToolchain":false}"#,
         )?;
         write("comparator.json",&serde_json::json!({"challenge_module":"Challenge","solution_module":"Solution","theorem_names":["plumb_checked"],"permitted_axioms":POLICY}).to_string())?;
+    }
+
+    let run_comparator = || -> Result<PathBuf, LeanFailure> {
         let mut comparator = backend.command(backend.lake.as_ref().unwrap(), dir, false, None);
         comparator.arg("comparator");
         // Lake's comparator also compares these kernel primitives to its independent challenge.
@@ -447,54 +498,104 @@ fn verify(
             }
             Ok(path)
         };
-        if !target.is_empty() {
-            compile("Challenge", &trusted, &target_search, target)?;
-            comparator.arg("--challenge-from-export").arg(export(
-                "Challenge",
-                &target_search,
-                target,
-            )?);
+        let solution_export_search = if direct_solution {
+            Some(backend.search_path(std::iter::once(&build).chain(&solution_libs))?)
+        } else {
+            None
+        };
+        let (challenge_export, solution_export) = std::thread::scope(|scope| {
+            let c = direct_challenge
+                .then(|| scope.spawn(|| export("Challenge", &target_search, target)));
+            let s = solution_export_search
+                .as_deref()
+                .map(|search| scope.spawn(|| export("Solution", search, extra_ro)));
+            (
+                c.map(|h| h.join().expect("Challenge export panicked")),
+                s.map(|h| h.join().expect("Solution export panicked")),
+            )
+        });
+        if let Some(path) = challenge_export {
+            comparator.arg("--challenge-from-export").arg(path?);
         }
-        if direct_solution {
-            let search = backend.search_path(std::iter::once(&build).chain(&solution_libs))?;
-            comparator
-                .arg("--solution-from-export")
-                .arg(export("Solution", &search, extra_ro)?);
+        if let Some(path) = solution_export {
+            comparator.arg("--solution-from-export").arg(path?);
         }
         run(&mut comparator)?;
-        if direct_solution {
-            build
+        Ok(if direct_solution {
+            build.clone()
         } else {
             dir.join(".lake/build/lib/lean")
-        }
-    } else {
-        build
+        })
     };
-    let libraries: Vec<_> = std::iter::once(libs).chain(solution_libs).collect();
-    let search = backend.search_path(std::iter::once(&trusted).chain(&libraries))?;
-    let report = run_mounted(
-        backend
-            .command_with_ro_dirs(&backend.lean, dir, true, None, extra_ro)
-            .env("LEAN_PATH", search)
-            .arg("Verify.lean"),
-        extra_ro,
-    )?;
-    let reported = inspect_axioms(&report);
-    write("VerifyKernel.lean", include_str!("VerifyKernel.lean"))?;
-    let result = run_mounted(
-        backend
-            .command_with_ro_dirs(&backend.lean, dir, true, None, extra_ro)
-            .args(["--run", "VerifyKernel.lean"])
-            .arg(trusted)
-            .args(
-                target
-                    .iter()
-                    .flat_map(|dir| [std::ffi::OsStr::new("--target"), dir.as_os_str()]),
+
+    let run_verify_and_kernel = |libs: PathBuf| -> Result<(String, String), LeanFailure> {
+        let libraries: Vec<_> = std::iter::once(libs).chain(solution_libs.clone()).collect();
+        let search = backend.search_path(std::iter::once(&trusted).chain(&libraries))?;
+        let run_verify = || {
+            run_mounted(
+                backend
+                    .command_with_ro_dirs(&backend.lean, dir, true, None, extra_ro)
+                    .env("LEAN_PATH", &search)
+                    .arg("Verify.lean"),
+                extra_ro,
             )
-            .arg("--")
-            .args(libraries),
-        extra_ro,
-    )?;
+        };
+        let run_kernel = || {
+            let mut cmd = if let Some(vk) = &staged_vk {
+                let mut c = backend.command_with_ro_dirs(vk, dir, true, None, extra_ro);
+                if let Some(sysroot) = backend.sysroot() {
+                    c.env("LEAN_SYSROOT", sysroot);
+                }
+                c
+            } else {
+                let mut c = backend.command_with_ro_dirs(&backend.lean, dir, true, None, extra_ro);
+                c.args(["--run", "VerifyKernel.lean"]);
+                c
+            };
+            cmd.arg(&trusted)
+                .args(
+                    target
+                        .iter()
+                        .flat_map(|dir| [std::ffi::OsStr::new("--target"), dir.as_os_str()]),
+                )
+                .arg("--")
+                .args(&libraries);
+            run_mounted(&mut cmd, extra_ro)
+        };
+        let (verify_res, kernel_res) = std::thread::scope(|scope| {
+            let v = scope.spawn(run_verify);
+            let k = scope.spawn(run_kernel);
+            (
+                v.join().expect("Verify.lean worker panicked"),
+                k.join().expect("VerifyKernel worker panicked"),
+            )
+        });
+        Ok((verify_res?, kernel_res?))
+    };
+
+    // Wave 2: when `Solution.olean` is already built in `build`, comparator, Verify.lean, and
+    // VerifyKernel are mutually independent and run in parallel.
+    let (report, result) = if comparator_mode && direct_solution {
+        let (comp_res, vk_res) = std::thread::scope(|scope| {
+            let c = scope.spawn(run_comparator);
+            let vk = scope.spawn(|| run_verify_and_kernel(build.clone()));
+            (
+                c.join().expect("comparator worker panicked"),
+                vk.join().expect("verify/kernel worker panicked"),
+            )
+        });
+        comp_res?;
+        vk_res?
+    } else {
+        let libs = if comparator_mode {
+            run_comparator()?
+        } else {
+            build.clone()
+        };
+        run_verify_and_kernel(libs)?
+    };
+
+    let reported = inspect_axioms(&report);
     let mut checked: Vec<_> = result
         .trim()
         .split(',')
@@ -742,10 +843,21 @@ pub(super) fn check_prepared(
     audit: Option<&check::audit::Audit<'_>>,
     memo: &CertificateSession,
 ) -> Report {
+    struct ReadyClaim<'a> {
+        name: String,
+        pin: Option<String>,
+        claim: &'a ResolvedClaim,
+        goal: LeanGoal,
+        from_std: bool,
+        domain_witnessed: bool,
+        needs_olean_cache: bool,
+    }
+
     let mut evidence = LeanEvidence::new();
     let mut backends = BTreeMap::new();
     let mut private = None;
     let mut oleans = None;
+    let mut ready = Vec::new();
     for name in prepared.obligation_order() {
         let Some(claim) = prepared
             .program
@@ -792,7 +904,7 @@ pub(super) fn check_prepared(
         let backend = backends
             .entry(pin.clone())
             .or_insert_with(|| discover(root, cache, pin.as_deref()));
-        let result = backend.as_ref().map_err(unavailable).and_then(|b| {
+        let prepared_claim = backend.as_ref().map_err(unavailable).and_then(|_| {
             let goal = goal.map_err(|err| match err {
                 LoweringError::UnsupportedWhere(detail) => {
                     LeanFailure::Blocked(RefusalReason::Unsupported, detail)
@@ -800,43 +912,95 @@ pub(super) fn check_prepared(
                 err => rejected(err),
             })?;
             let mut domain_witnessed = true;
-            for name in &goal.domain_theories {
+            for theory_name in &goal.domain_theories {
                 domain_witnessed &= crate::evaluate::compare::consistency::lean_domain_witnessed(
                     &prepared.program,
-                    &prepared.program.resolved.theories[name],
+                    &prepared.program.resolved.theories[theory_name],
                 )
                 .map_err(|(reason, detail)| LeanFailure::Blocked(reason, detail))?;
             }
-            let olean_cache = if matches!(claim.method.arg, Some(MethodArg::Lake { .. }))
-                || goal.carrier == LeanCarrier::Real
-            {
-                oleans
-                    .get_or_insert_with(|| {
-                        let path = olean_cache::location(cache);
-                        olean_cache::status(root, path.as_deref(), true).ok()
-                    })
-                    .as_deref()
-            } else {
-                None
-            };
-            verify_claim(
-                b,
+            let needs_olean_cache = matches!(claim.method.arg, Some(MethodArg::Lake { .. }))
+                || goal.carrier == LeanCarrier::Real;
+            if needs_olean_cache {
+                oleans.get_or_insert_with(|| {
+                    let path = olean_cache::location(cache);
+                    olean_cache::status(root, path.as_deref(), true).ok()
+                });
+            }
+            Ok(ReadyClaim {
+                name: name.clone(),
+                pin,
                 claim,
-                &goal,
-                ClaimInputs {
-                    root,
-                    store,
-                    from_std,
-                    cache,
-                    olean_cache,
-                },
-            )
-            .map(|mut proof| {
-                proof.domain_witnessed = domain_witnessed;
-                proof
+                goal,
+                from_std,
+                domain_witnessed,
+                needs_olean_cache,
             })
         });
-        evidence.insert(name.clone(), result);
+        match prepared_claim {
+            Ok(job) => ready.push(job),
+            Err(err) => {
+                evidence.insert(name.clone(), Err(err));
+            }
+        }
+    }
+    let cache = private.as_ref().and_then(|c| c.as_deref());
+    let olean_dir = oleans.as_ref().and_then(|c| c.as_deref());
+    let run_job = |job: &ReadyClaim<'_>| {
+        let backend = backends[&job.pin]
+            .as_ref()
+            .expect("ready claim has available backend");
+        let olean_cache = job.needs_olean_cache.then_some(olean_dir).flatten();
+        verify_claim(
+            backend,
+            job.claim,
+            &job.goal,
+            ClaimInputs {
+                root,
+                store,
+                from_std: job.from_std,
+                cache,
+                olean_cache,
+            },
+        )
+        .map(|mut proof| {
+            proof.domain_witnessed = job.domain_witnessed;
+            proof
+        })
+    };
+    if ready.len() <= 1 {
+        for job in &ready {
+            evidence.insert(job.name.clone(), run_job(job));
+        }
+    } else {
+        use std::sync::{
+            Mutex,
+            atomic::{AtomicUsize, Ordering},
+        };
+        let next = AtomicUsize::new(0);
+        let results = Mutex::new(BTreeMap::new());
+        let workers = ready
+            .len()
+            .min(std::thread::available_parallelism().map_or(1, usize::from));
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                let next = &next;
+                let results = &results;
+                let ready = &ready;
+                let run_job = &run_job;
+                scope.spawn(move || {
+                    loop {
+                        let idx = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(job) = ready.get(idx) else {
+                            break;
+                        };
+                        let res = run_job(job);
+                        results.lock().unwrap().insert(job.name.clone(), res);
+                    }
+                });
+            }
+        });
+        evidence.extend(results.into_inner().unwrap());
     }
     check::check_with_memo(prepared, &evidence, audit, memo)
 }
@@ -1099,6 +1263,7 @@ fn verify_claim(
                 target: &target_libs,
                 read_only: &extra_ro,
             },
+            cache,
         )
         .map_err(|failure| match failure {
             LeanFailure::Blocked(RefusalReason::DomainViolation, detail)

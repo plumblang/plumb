@@ -394,6 +394,15 @@ pub(super) fn discover(
     cache: Option<&Path>,
     project_pin: Option<&str>,
 ) -> Result<Backend, String> {
+    discover_inner(root, cache, true, project_pin)
+}
+
+fn discover_inner(
+    root: &Path,
+    cache: Option<&Path>,
+    write_cache: bool,
+    project_pin: Option<&str>,
+) -> Result<Backend, String> {
     if env::var("PLUMB_LEAN_DISABLE").as_deref() == Ok("1") {
         return Err("Lean disabled by PLUMB_LEAN_DISABLE".into());
     }
@@ -556,7 +565,7 @@ pub(super) fn discover(
                 continue;
             }
         }
-        if !proxy && (!probe_seatbelt || sandboxed) {
+        if write_cache && !proxy && (!probe_seatbelt || sandboxed) {
             save(cache, &key, &backend);
         }
         return Ok(backend);
@@ -574,7 +583,12 @@ fn shared_library_fingerprint(bin: &Path) -> Option<String> {
 
 pub fn doctor(root: &Path) -> serde_json::Value {
     let cache_status = private_cache_status(root, false);
-    let backend = discover(root, None, None);
+    let backend = discover_inner(
+        root,
+        cache_status.as_ref().ok().map(PathBuf::as_path),
+        false,
+        None,
+    );
     let olean_cache =
         super::olean_cache::location(cache_status.as_ref().ok().map(PathBuf::as_path));
     let olean_status = super::olean_cache::status(root, olean_cache.as_deref(), false);
@@ -675,6 +689,82 @@ fn macos_sandbox_command(
 }
 
 impl Backend {
+    /// Compile and cache `VerifyKernel.lean` as a native executable keyed by `self.identity`.
+    /// Returns `None` if caching is unavailable, macOS Seatbelt restricts exec to `TOOLS`,
+    /// or `leanc` fails, allowing callers to fall back cleanly to `lean --run VerifyKernel.lean`.
+    #[cfg(unix)]
+    pub(super) fn ensure_verify_kernel(&self, cache: Option<&Path>) -> Option<PathBuf> {
+        use std::os::unix::fs::PermissionsExt;
+        if self.sandbox_exec.is_some() {
+            return None;
+        }
+        let cache = cache?;
+        let leanc = self.lean.with_file_name(exe_name("leanc"));
+        if !leanc.is_file() {
+            return None;
+        }
+        let dest = cache.join(format!("verify-kernel-{}", self.identity));
+        if dest.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            return Some(dest);
+        }
+        static BUILD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = BUILD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if dest.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            return Some(dest);
+        }
+        let stage = tempfile::tempdir().ok()?;
+        fs::write(
+            stage.path().join("VerifyKernel.lean"),
+            include_str!("../VerifyKernel.lean"),
+        )
+        .ok()?;
+        let bin = self.lean.parent()?;
+        let path_env = env::join_paths([bin, Path::new("/usr/bin"), Path::new("/bin")]).ok()?;
+        let c_out = Command::new(&self.lean)
+            .current_dir(stage.path())
+            .env_clear()
+            .env("PATH", &path_env)
+            .env("HOME", stage.path())
+            .env("LANG", "C.UTF-8")
+            .args(["-c", "VerifyKernel.c", "VerifyKernel.lean"])
+            .output()
+            .ok()?;
+        if !c_out.status.success() {
+            return None;
+        }
+        let built = stage.path().join("verify_kernel");
+        let link_out = Command::new(&leanc)
+            .current_dir(stage.path())
+            .env_clear()
+            .env("PATH", &path_env)
+            .env("HOME", stage.path())
+            .env("LANG", "C.UTF-8")
+            .args(["-O0", "-o", "verify_kernel", "VerifyKernel.c"])
+            .output()
+            .ok()?;
+        if !link_out.status.success() || !built.is_file() {
+            return None;
+        }
+        let mut tmp = NamedTempFile::new_in(cache).ok()?;
+        let mut src = fs::File::open(&built).ok()?;
+        std::io::copy(&mut src, tmp.as_file_mut()).ok()?;
+        fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700)).ok()?;
+        match tmp.persist(&dest) {
+            Ok(_) => Some(dest),
+            Err(_) if dest.symlink_metadata().is_ok_and(|m| m.is_file()) => Some(dest),
+            Err(_) => None,
+        }
+    }
+
+    #[cfg(not(unix))]
+    pub(super) fn ensure_verify_kernel(&self, _cache: Option<&Path>) -> Option<PathBuf> {
+        None
+    }
+
+    pub(super) fn sysroot(&self) -> Option<&Path> {
+        self.lean.parent()?.parent()
+    }
+
     pub(super) fn search_path<'a>(
         &self,
         dirs: impl IntoIterator<Item = &'a PathBuf>,

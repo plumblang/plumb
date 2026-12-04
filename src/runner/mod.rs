@@ -817,19 +817,28 @@ pub fn validate_dir_with_cache(root: &Path, cache: bool) -> Result<ValidationSum
         Ok(report.findings.len())
     };
     let entries: Vec<_> = verified.modules.iter().collect();
-    let workers = std::thread::available_parallelism().map_or(1, usize::from);
-    let size = entries.len().div_ceil(workers).max(1);
+    let workers = entries
+        .len()
+        .min(std::thread::available_parallelism().map_or(1, usize::from))
+        .max(1);
+    let next = std::sync::atomic::AtomicUsize::new(0);
     let total_findings = std::thread::scope(|scope| {
-        let jobs = entries
-            .chunks(size)
-            .map(|chunk| {
+        let jobs = (0..workers)
+            .map(|_| {
                 let mut parses = verified.parses.clone();
                 let evaluate = &evaluate;
-                scope.spawn(move || {
-                    chunk
-                        .iter()
-                        .map(|&entry| evaluate(entry, &mut parses))
-                        .sum::<Result<usize, RunnerError>>()
+                let entries = &entries;
+                let next = &next;
+                scope.spawn(move || -> Result<usize, RunnerError> {
+                    let mut count = 0;
+                    loop {
+                        let idx = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(&entry) = entries.get(idx) else {
+                            break;
+                        };
+                        count += evaluate(entry, &mut parses)?;
+                    }
+                    Ok(count)
                 })
             })
             .collect::<Vec<_>>();
