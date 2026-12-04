@@ -25,7 +25,7 @@ env:
 jobs:
   linux:
     name: Verify Rust, Plumb, and Lean
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.CI_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 25
     defaults:
       run:

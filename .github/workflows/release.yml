@@ -20,7 +20,7 @@ jobs:
     permissions:
       contents: read
     if: github.ref == 'refs/heads/main' && github.actor == 'sprajs'
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     outputs:
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
@@ -74,7 +74,7 @@ jobs:
       contents: read
     name: Verify Rust, Plumb, and Lean
     needs: plan
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 25
     env:
       CARGO_PROFILE_DEV_OPT_LEVEL: '1'
@@ -136,19 +136,19 @@ jobs:
       matrix:
         include:
           - name: x86_64-unknown-linux-gnu
-            runner: ubuntu-24.04
+            runner: blacksmith-4vcpu-ubuntu-2404
             targets: x86_64-unknown-linux-gnu
           - name: x86_64-unknown-linux-musl
-            runner: ubuntu-24.04
+            runner: blacksmith-4vcpu-ubuntu-2404
             targets: x86_64-unknown-linux-musl
           - name: aarch64-unknown-linux-gnu
-            runner: ubuntu-24.04-arm
+            runner: blacksmith-4vcpu-ubuntu-2404-arm
             targets: aarch64-unknown-linux-gnu
           - name: aarch64-unknown-linux-musl
-            runner: ubuntu-24.04-arm
+            runner: blacksmith-4vcpu-ubuntu-2404-arm
             targets: aarch64-unknown-linux-musl
           - name: aarch64-apple-darwin
-            runner: macos-15
+            runner: blacksmith-6vcpu-macos-15
             targets: aarch64-apple-darwin
           - name: x86_64-pc-windows-msvc
             runner: windows-latest
@@ -239,7 +239,7 @@ jobs:
       contents: read
     name: Package VS Code extension
     needs: plan
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     defaults:
       run:
@@ -272,7 +272,7 @@ jobs:
   assemble:
     name: Assemble release files
     needs: [plan, verify, build, vscode-extension]
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     permissions:
       contents: read
