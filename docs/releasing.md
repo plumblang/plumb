@@ -2,7 +2,7 @@
 
 ## Current Status: `0.x` Releases (`v0.1.0`+)
 
-Plumb is in active `0.x` development. Minor releases (`0.1.0`, `0.2.0`, …) may introduce breaking language, schema, or `std/` changes as documented in [CHANGELOG.md](../CHANGELOG.md).
+Plumb is in active `0.x` development with zero backwards-compatibility guarantees until the papers are published (expected many `0.x` minor releases later). Minor releases (`0.1.0`, `0.2.0`, …) may introduce breaking language, schema, or `std/` changes as documented in [CHANGELOG.md](../CHANGELOG.md).
 
 - **Manual releases only.** Pushes, tags, and pull requests do not trigger **Release** (automated Linux CI runs separately in `.github/workflows/ci.yml`). The maintainer dispatches **Release** on `main` when ready to verify or publish a candidate.
 - **Versioning policy (`0.x.y` while in version 0):**
