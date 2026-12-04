@@ -30,7 +30,7 @@ Layer 0: Tiny Trusted Rust Kernel + Raw Data Artifacts
 Plumb's primary end-users are human physicists and their AI agents:
 - **`guide/` + `llms.txt` + `plumb doc` (`src/runner/doc.rs`):** Website-ready, agent-readable documentation written strictly for Plumb **users**, embedded into the `plumb` CLI with automated parity and runnable-example verification.
 - **`docs/architecture.md`, `docs/vocabulary.md`, `AGENTS.md`, `CONTRIBUTING.md`:** Internal engineering contracts and contributor rules.
-- **`../plumb-notes` (private sibling checkout, if present):** Maintainer rationale, planning and design-decision history, kept out of the public repository. `.local/` (gitignored) holds machine-local secrets only.
+- **`../notes` (private sibling checkout, if present):** Maintainer rationale, planning and design-decision history, kept out of the public repository. `.local/` (gitignored) holds machine-local secrets only.
 
 ## Rust Module DAG
 
@@ -97,7 +97,7 @@ A verification memo for the private cache binds the statement, premises, proof s
 
 ## Flagship Requirements
 
-The Hubble-tension flagship (`../plumb-hubble`, parked until Plumb is close to finished) is the reference workload for Layer 3. Its `ROADMAP.md` fixes verdict semantics, cross-module factor passing, fidelity tiers, latency targets and the trusted-kernel boundary. Under that boundary, external fitters propose and the pure kernel certifies; there are no in-kernel samplers, evidences or Boltzmann solvers.
+The Hubble-tension flagship (`../hubble-tension`, parked until Plumb is close to finished) is the reference workload for Layer 3. Its `ROADMAP.md` fixes verdict semantics, cross-module factor passing, fidelity tiers, latency targets and the trusted-kernel boundary. Under that boundary, external fitters propose and the pure kernel certifies; there are no in-kernel samplers, evidences or Boltzmann solvers.
 
 Linear fits share the comparison forward model and carry verified statistical
 covariance, affine emissions, and canonical systematic responses through the

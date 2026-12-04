@@ -1,6 +1,6 @@
 """Prepare source-ordered Plumb inputs from the three pinned SH0ES FITS images.
 
-Pass the directory populated by plumb-hubble/scripts/fetch_upstream.py.
+Pass the directory populated by hubble-tension/scripts/fetch_upstream.py.
 Only integer row/column selections and axis labels are generated here.
 """
 

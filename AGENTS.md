@@ -3,7 +3,7 @@
 **Audience: AI agents and maintainers BUILDING Plumb** (the Rust compiler, verification kernels, CLI, standard library `std/`, and website/user docs).
 **Not for Plumb end-users:** End-users (human physicists and their AI agents) install the packaged `plumb` binary and read `plumb doc`, `guide/`, `llms.txt`, and `README.md` — they do not clone this repository or read `AGENTS.md`.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md), [docs/architecture.md](docs/architecture.md), and [docs/vocabulary.md](docs/vocabulary.md) for contributor workflow, module boundaries, and domain terms. If the private sibling checkout `../plumb-notes` exists on this machine, read `../plumb-notes/AGENTS.md` and `../plumb-notes/plumb/BIG_IDEA.md` first for the full guiding rationale and past design decisions.
+Read [CONTRIBUTING.md](CONTRIBUTING.md), [docs/architecture.md](docs/architecture.md), and [docs/vocabulary.md](docs/vocabulary.md) for contributor workflow, module boundaries, and domain terms. If the private sibling checkout `../notes` exists on this machine, read `../notes/AGENTS.md` and `../notes/plumb/BIG_IDEA.md` first for the full guiding rationale and past design decisions.
 
 No PRs — work is pushed straight to `main` from several machines (including after `0.1.0`). Before starting new work, run `git fetch origin` and start from the latest `origin/main` (`git pull --rebase` on `main`; new worktrees branch from `origin/main`). Push finished work to `main` promptly.
 
@@ -19,7 +19,7 @@ Most serious mistakes in physics happen in hidden plumbing: smuggling theory ont
 - **Keep user documentation strictly separate from builder/contributor docs.**
   - **User-facing (`guide/`, `llms.txt`, `README.md`, `plumb doc`):** Written strictly for physicists and user AI agents using the installed `plumb` CLI and docs website. Never leak Rust internals, contributor rules, or internal dev decision history here.
   - **Contributor-facing (`AGENTS.md`, `CONTRIBUTING.md`, `docs/architecture.md`, `docs/vocabulary.md`, `docs/releasing.md`):** Written for open-source humans and builder agents modifying Plumb itself.
-  - **Private maintainer notes (`../plumb-notes`, if present):** Personal strategy, infra/release planning, and decision history kept out of the public repository. Write new plans there and push them, never into this repository; `.local/` (gitignored) holds machine-local secrets only.
+  - **Private maintainer notes (`../notes`, if present):** Personal strategy, infra/release planning, and decision history kept out of the public repository. Write new plans there and push them, never into this repository; `.local/` (gitignored) holds machine-local secrets only.
 
 ## Non-negotiable engineering & scientific rules
 
@@ -36,7 +36,7 @@ Most serious mistakes in physics happen in hidden plumbing: smuggling theory ont
 
 ## Flagship requirements
 
-Plumb’s standard library owns the reviewed Hubble observational reductions, uncertainty model, primary scope and companion scopes. The flagship in `../plumb-hubble` owns the baseline control, one analysis per proposed idea, and the resulting study receipts. Paper II uses these for standardized reanalysis of the literature. Use its `ROADMAP.md` as a requirements input for the language, kernels, receipts and standard library. In particular, check them against:
+Plumb’s standard library owns the reviewed Hubble observational reductions, uncertainty model, primary scope and companion scopes. The flagship in `../hubble-tension` owns the baseline control, one analysis per proposed idea, and the resulting study receipts. Paper II uses these for standardized reanalysis of the literature. Use its `ROADMAP.md` as a requirements input for the language, kernels, receipts and standard library. In particular, check them against:
 
 - the verdict semantics: `Contradicted`, `Uncovered`, `NotContradicted`, `SystematicsLimited`, `Unconstrained` (`vacuous`), `Unresolved`, and `Accommodation` (with per-block budgets and one shared witness; campaign-level `Explains` scoring is deferred);
 - the cross-module affine-Gaussian-plus-box factor form (`fit ... emit` / `pin`);
@@ -44,7 +44,7 @@ Plumb’s standard library owns the reviewed Hubble observational reductions, un
 - the per-candidate latency targets;
 - the do-not-build list (Plumb is the checker, not an autonomous swarm or orchestrator).
 
-Open items in `../plumb-hubble/GAPS_FOR_PLUMB.md` are Plumb bugs or capabilities to fix on `main`. Flagship results never enter `std/` without separate review.
+Open items in `../hubble-tension/GAPS_FOR_PLUMB.md` are Plumb bugs or capabilities to fix on `main`. Flagship results never enter `std/` without separate review.
 
 ## Verification before finishing work
 
