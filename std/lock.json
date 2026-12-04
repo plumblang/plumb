@@ -889,12 +889,13 @@
     },
     "std.cosmology.bbn": {
       "path": "cosmology/bbn.plumb",
-      "sha256": "d01ffe8285219d7ea418c3d46ff4b6942e306daf9418e37a12825dbf9b1905fa",
-      "byte_length": 424,
-      "revision": 12,
-      "supersedes": 11,
+      "sha256": "24aac4d39e2a566dccd9781dd6e920985425bfc81a58c6b61de84f318544d28d",
+      "byte_length": 1000,
+      "revision": 13,
+      "supersedes": 12,
       "imports": [
-        "std.cosmology.lcdm"
+        "std.cosmology.lcdm",
+        "std.cosmology.bbn.pisanti"
       ],
       "artifacts": []
     },
@@ -925,10 +926,10 @@
     },
     "std.cosmology.bbn.pisanti": {
       "path": "cosmology/bbn/pisanti.plumb",
-      "sha256": "060fbd77723d0f362861e250951ef328de9083b768bfe2ca980209234f1b80d1",
-      "byte_length": 4333,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "6670ba2504c7c2d3c021fcc58e1c2037ec0e6ca3c32811202b15884688646f46",
+      "byte_length": 7424,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.cosmology.bbn.primordial"
       ],

@@ -59,3 +59,62 @@ compare unqualified_release_hull: cooke_2018_dh ~ bbn_release_dh_at_0224
     assert!(q_from_str(&finding.measures["chi2.lo"]).unwrap() < q_int(9));
     assert!(q_from_str(&finding.measures["chi2.hi"]).unwrap() > q_int(9));
 }
+
+#[test]
+fn joint_lifetime_covariance_uses_both_signed_responses_and_retains_lineage() {
+    let report = check_bbn(
+        r#"
+import std.cosmology.bbn.pisanti
+import std.cosmology.bbn.primordial (cooke_2018_dh, aver_2021_yp, calibration.primordial_deuterium_fit, calibration.primordial_helium_fit)
+import std.cosmology.bbn.deuterium (mossa_2020_bbn_baryon_density)
+
+compare joint_pivot: pisanti_pivot_dh, pisanti_pivot_yp ~ pisanti_2021_bbn_pivot
+  at dh_error = 0, yp_error = 0
+  assuming calibration.primordial_deuterium_fit, calibration.primordial_helium_fit
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare duplicate_deuterium: cooke_2018_dh, pisanti_pivot_dh, pisanti_pivot_yp ~ pisanti_2021_bbn_pivot
+  at dh_error = 0, yp_error = 0
+  assuming calibration.primordial_deuterium_fit, calibration.primordial_helium_fit
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare duplicate_helium: aver_2021_yp, pisanti_pivot_dh, pisanti_pivot_yp ~ pisanti_2021_bbn_pivot
+  at dh_error = 0, yp_error = 0
+  assuming calibration.primordial_deuterium_fit, calibration.primordial_helium_fit
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare duplicate_bbn_baryons: mossa_2020_bbn_baryon_density, pisanti_pivot_dh, pisanti_pivot_yp ~ pisanti_2021_bbn_pivot
+  at dh_error = 0, yp_error = 0
+  assuming calibration.primordial_deuterium_fit, calibration.primordial_helium_fit
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare lifetime_outside_pivot: pisanti_pivot_dh, pisanti_pivot_yp ~ pisanti_2021_bbn
+  at baryon_density = 0.025, bbn_excess = 0, dh_error = 0, yp_error = 0
+  assuming calibration.primordial_deuterium_fit, calibration.primordial_helium_fit, regime.pisanti_lifetime_at_pivot
+  accept chi2 <= 9
+  expect blocked domain_violation from pisanti_pivot_deuterium
+  by gaussian_ldlt
+"#,
+    );
+    assert_eq!(report.expectations.len(), 5);
+
+    let q = |value: &str| q_from_str(value).unwrap();
+    let dh = q("2.527e-5") - q("1961233544168578357781045753/78125000000000000000000000000000");
+    let yp = q("0.2453") - q("19295351335526342334872764209/78125000000000000000000000000");
+    let from_lifetime_dh = q("2.51e-5") * q("0.43") * q("0.6") / q("879.4");
+    let from_lifetime_yp = q("0.2469") * q("0.72") * q("0.6") / q("879.4");
+    let var_dh = q("3e-7").pow(2) + from_lifetime_dh.pow(2);
+    let var_yp = q("0.0034").pow(2) + from_lifetime_yp.pow(2);
+    let cov = from_lifetime_dh * from_lifetime_yp;
+    let chi2 = (&var_yp * dh.pow(2) - q_int(2) * &cov * dh * yp.clone() + &var_dh * yp.pow(2))
+        / (var_dh * var_yp - cov.pow(2));
+    assert_eq!(q(&report.findings["joint_pivot"].measures["chi2"]), chi2);
+}

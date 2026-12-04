@@ -1,11 +1,13 @@
 -- Pisanti et al., JCAP 04 (2021) 020, arXiv:2011.11537v1, Eq. (14) and Appendix B.
-import std.cosmology.bbn.primordial (bbn.deuterium_ratio, bbn.helium_mass_fraction)
+import std.cosmology.bbn.primordial (bbn.deuterium_ratio, bbn.helium_mass_fraction, cooke_2018_dh, aver_2021_yp, calibration.primordial_deuterium_fit, calibration.primordial_helium_fit)
 
 roles bbn {
   omega_b "Physical baryon density at BBN in the standard normalization Omega_b h^2."
   expansion_excess "Signed radiation-equivalent expansion shift at BBN relative to N_eff = 3.045."
   yp_fit_residual "Signed fractional difference (polynomial - nominal network) / nominal network for PArthENoPE Y_p."
   dh_fit_residual "Signed fractional difference (polynomial - nominal network) / nominal network for PArthENoPE D/H."
+  pisanti_pivot_deuterium_ratio "D/H at the Pisanti et al. lifetime-response pivot."
+  pisanti_pivot_helium_fraction "Y_p at the Pisanti et al. lifetime-response pivot."
 }
 
 assumptions RegimeApproximation {
@@ -74,6 +76,57 @@ theory pisanti_2021_bbn {
   assume regime.pisanti_bbn_expansion, regime.pisanti_central_rates
   predict bbn.omega_b = baryon_density
   predict bbn.expansion_excess = bbn_excess
+  predict bbn.dh_fit_residual = dh_error
+  predict bbn.yp_fit_residual = yp_error
+}
+
+-- Eqs. (16)–(17) at their fiducial point: omega_b = 0.02242,
+-- N_eff = 3.045 and tau_n = 879.4 s. These derivatives are local.
+def pisanti_dh_lifetime_slope = 2.51e-5 * 0.43 / (879.4 s)
+def pisanti_yp_lifetime_slope = 0.2469 * 0.72 / (879.4 s)
+
+assumption regime.pisanti_lifetime_at_pivot: RegimeApproximation "Use the neutron beta-decay lifetime response of Pisanti Eqs. (16)–(17) only at their fiducial baryon density and radiation content, with all nuclear rates fixed to their nominal values."
+
+-- PDG 2020, Prog. Theor. Exp. Phys. 2020, 083C01, neutron mean life listing.
+assumption stat.pisanti_lifetime_at_pivot: StatisticalModel "Propagate the PDG 2020 lifetime of 879.4 ± 0.6 s used by Pisanti et al. as a common Gaussian shift using the published local derivatives. Treat the lifetime and Cooke and Aver errors as independent. Nuclear-rate errors require a separate covariance."
+
+nuisance pisanti_lifetime_shift: s ~ gaussian(sigma = 0.6 s)
+  assuming stat.pisanti_lifetime_at_pivot
+
+-- The slopes are negative on the data side of observation minus prediction.
+-- Their outer product supplies the lifetime contribution to the joint covariance.
+inference pisanti_pivot_dh: bbn.pisanti_pivot_deuterium_ratio {
+  value cooke_2018_dh
+  shared pisanti_lifetime_shift along -pisanti_dh_lifetime_slope
+  derived from benchmark.luna_mossa_2020_deuterium_burning
+  conditioned on pisanti_pivot_abundance requires regime.pisanti_lifetime_at_pivot
+}
+
+inference pisanti_pivot_yp: bbn.pisanti_pivot_helium_fraction {
+  value aver_2021_yp
+  shared pisanti_lifetime_shift along -pisanti_yp_lifetime_slope
+  conditioned on pisanti_pivot_abundance requires regime.pisanti_lifetime_at_pivot
+}
+
+rule pisanti_pivot_deuterium: (bbn.omega_b, bbn.expansion_excess, bbn.deuterium_ratio) -> bbn.pisanti_pivot_deuterium_ratio
+  requires regime.pisanti_bbn_expansion, regime.pisanti_central_rates, regime.pisanti_lifetime_at_pivot
+  valid when omega_b == 0.02242
+  valid when expansion_excess == 0
+  = deuterium_ratio
+
+rule pisanti_pivot_helium: (bbn.omega_b, bbn.expansion_excess, bbn.helium_mass_fraction) -> bbn.pisanti_pivot_helium_fraction
+  requires regime.pisanti_bbn_expansion, regime.pisanti_central_rates, regime.pisanti_lifetime_at_pivot
+  valid when omega_b == 0.02242
+  valid when expansion_excess == 0
+  = helium_mass_fraction
+
+theory pisanti_2021_bbn_pivot {
+  dh_error in [-pisanti_dh_fit_error, pisanti_dh_fit_error]
+  yp_error in [-pisanti_yp_fit_error, pisanti_yp_fit_error]
+  assume regime.pisanti_bbn_expansion, regime.pisanti_central_rates, regime.pisanti_lifetime_at_pivot
+  assume calibration.primordial_deuterium_fit, calibration.primordial_helium_fit
+  predict bbn.omega_b = 0.02242
+  predict bbn.expansion_excess = 0
   predict bbn.dh_fit_residual = dh_error
   predict bbn.yp_fit_residual = yp_error
 }
