@@ -3294,6 +3294,18 @@ impl Poly {
     }
 
     fn mul(&self, other: &Self) -> Option<Self> {
+        if let Some(product) = self
+            .is_one()
+            .then_some(other)
+            .or_else(|| other.is_one().then_some(self))
+        {
+            return (product.0.len() <= MAX_POLY_TERMS
+                && product
+                    .0
+                    .values()
+                    .all(|q| rational_bits(q) <= MAX_RATIONAL_BITS))
+            .then(|| product.clone());
+        }
         if self.0.len() * other.0.len() > MAX_POLY_TERMS * 16 {
             return None;
         }
@@ -3439,6 +3451,9 @@ pub struct Ratio {
 
 impl Ratio {
     fn new(num: Poly, den: Poly) -> Option<Self> {
+        if den.is_one() {
+            return Some(Self::polynomial(num));
+        }
         let leading = den.0.first_key_value()?.1.recip();
         let mut common = num.common_factor();
         let den_factor = den.common_factor();
@@ -3470,7 +3485,8 @@ impl Ratio {
         self.den.is_one().then_some(self.num)
     }
 
-    fn expression(&self) -> Scalar {
+    #[doc(hidden)]
+    pub fn expression(&self) -> Scalar {
         if self.den.is_one() {
             self.num.expression()
         } else {
@@ -3480,39 +3496,34 @@ impl Ratio {
 
     #[doc(hidden)]
     pub fn of(value: &Scalar) -> Option<Self> {
+        Self::normalize(value, false)
+    }
+
+    // Deep simplification has already normalized the arguments of opaque calls.
+    fn normalize(value: &Scalar, normalized_calls: bool) -> Option<Self> {
+        let normalize = |s| Self::normalize(s, normalized_calls);
         Some(match value {
             Scalar::Number(q) => Self::polynomial(Poly::constant(q.clone())),
             Scalar::Sum(a, b) | Scalar::Difference(a, b) => {
-                let a = Self::of(a)?;
-                let mut b = Self::of(b)?;
-                if matches!(value, Scalar::Difference(..)) {
-                    b.num = b.num.scale(q_int(-1));
-                }
-                if a.den == b.den {
-                    return Self::new(a.num.add(b.num)?, a.den);
-                }
-                let num = a.num.mul(&b.den)?.add(b.num.mul(&a.den)?)?;
-                return Self::new(num, a.den.mul(&b.den)?);
+                return normalize(a)?.sum(normalize(b)?, matches!(value, Scalar::Difference(..)));
             }
             Scalar::Product(a, b) => {
-                let (a, b) = (Self::of(a)?, Self::of(b)?);
-                return Self::new(a.num.mul(&b.num)?, a.den.mul(&b.den)?);
+                return normalize(a)?.product(normalize(b)?, false);
             }
             Scalar::Quotient(a, b) => {
-                let (a, b) = (Self::of(a)?, Self::of(b)?);
-                return Self::new(a.num.mul(&b.den)?, a.den.mul(&b.num)?);
+                return normalize(a)?.product(normalize(b)?, true);
             }
             Scalar::Power(base, exp) => {
-                let exp = Self::of(exp)?;
+                let exp = normalize(exp)?;
                 if exp.den.is_one()
                     && let Some(q) = exp.num.scalar()
                     && q.is_integer()
                 {
-                    return Self::power(base, integer(&q)?);
+                    return Self::power(base, integer(&q)?, normalized_calls);
                 }
                 Self::atom(Scalar::binary(
                     BinOp::Pow,
-                    Self::of(base)?.expression(),
+                    normalize(base)?.expression(),
                     exp.expression(),
                 ))
             }
@@ -3525,8 +3536,9 @@ impl Ratio {
                 if let [x, bound] = args.as_slice()
                     && bound.exact().is_some_and(|q| q.is_zero()) =>
             {
-                Self::of(&Scalar::call(f.clone(), vec![x.clone()]))?
+                Self::normalize(&Scalar::call(f.clone(), vec![x.clone()]), normalized_calls)?
             }
+            Scalar::Call(..) if normalized_calls => Self::atom(value.clone()),
             Scalar::Call(f, args) => {
                 let args = args
                     .iter()
@@ -3550,7 +3562,27 @@ impl Ratio {
         })
     }
 
-    fn power(base: &Scalar, n: i32) -> Option<Self> {
+    fn sum(self, mut rhs: Self, subtract: bool) -> Option<Self> {
+        if subtract {
+            rhs.num = rhs.num.scale(q_int(-1));
+        }
+        if self.den == rhs.den {
+            return Self::new(self.num.add(rhs.num)?, self.den);
+        }
+        let num = self.num.mul(&rhs.den)?.add(rhs.num.mul(&self.den)?)?;
+        Self::new(num, self.den.mul(&rhs.den)?)
+    }
+
+    fn product(self, rhs: Self, divide: bool) -> Option<Self> {
+        let (num, den) = if divide {
+            (rhs.den, rhs.num)
+        } else {
+            (rhs.num, rhs.den)
+        };
+        Self::new(self.num.mul(&num)?, self.den.mul(&den)?)
+    }
+
+    fn power(base: &Scalar, n: i32, normalized_calls: bool) -> Option<Self> {
         if n.unsigned_abs() > MAX_POWER {
             return None;
         }
@@ -3561,17 +3593,20 @@ impl Ratio {
                 .is_some_and(|q| q.is_positive() || (q.is_zero() && n >= 0))
             && n % 2 == 0
         {
-            return Self::power(radicand, n / 2);
+            return Self::power(radicand, n / 2, normalized_calls);
         }
         if let Scalar::Product(a, b) | Scalar::Quotient(a, b) = base {
-            let (a, b) = (Self::power(a, n)?, Self::power(b, n)?);
+            let (a, b) = (
+                Self::power(a, n, normalized_calls)?,
+                Self::power(b, n, normalized_calls)?,
+            );
             return if matches!(base, Scalar::Product(..)) {
                 Self::new(a.num.mul(&b.num)?, a.den.mul(&b.den)?)
             } else {
                 Self::new(a.num.mul(&b.den)?, a.den.mul(&b.num)?)
             };
         }
-        let base = Self::of(base)?;
+        let base = Self::normalize(base, normalized_calls)?;
         let (num, den) = if n < 0 {
             (base.den, base.num)
         } else {

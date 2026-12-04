@@ -86,7 +86,8 @@ fn global_ranges(
         .collect()
 }
 
-fn simplify_deep(s: &Scalar, project_arrays: bool) -> Option<Scalar> {
+#[doc(hidden)]
+pub fn simplify_deep(s: &Scalar, project_arrays: bool) -> Option<Scalar> {
     let simplify = |s: &Scalar| simplify_deep(s, project_arrays);
     let folded = match s {
         Scalar::Sum(a, b) => Scalar::binary(BinOp::Add, simplify(a)?, simplify(b)?),
@@ -147,6 +148,56 @@ fn simplify_deep(s: &Scalar, project_arrays: bool) -> Option<Scalar> {
         _ => s.clone(),
     };
     Some(Ratio::of(&folded)?.expression())
+}
+
+#[doc(hidden)]
+pub fn simplify_pricing(s: &Scalar) -> Option<Ratio> {
+    let simplify = |s| Some(simplify_pricing(s)?.expression());
+    let (op, a, b) = match s {
+        Scalar::Sum(a, b) => (BinOp::Add, a, b),
+        Scalar::Difference(a, b) => (BinOp::Sub, a, b),
+        Scalar::Product(a, b) => (BinOp::Mul, a, b),
+        Scalar::Quotient(a, b) => (BinOp::Div, a, b),
+        Scalar::Power(a, b) => {
+            return Ratio::normalize(
+                &Scalar::binary(BinOp::Pow, simplify(a)?, simplify(b)?),
+                true,
+            );
+        }
+        Scalar::Call(Function::Choice, args) if args.len() == 3 => {
+            let guard = simplify(&args[0])?;
+            let yes = simplify(&args[1])?;
+            let no = simplify(&args[2])?;
+            let value = if yes == no {
+                yes
+            } else {
+                Scalar::call(Function::Choice, vec![guard, yes, no])
+            };
+            return Ratio::normalize(&value, true);
+        }
+        Scalar::Call(f, args) => {
+            let args = args.iter().map(simplify).collect::<Option<_>>()?;
+            return Ratio::normalize(&Scalar::call(f.clone(), args), true);
+        }
+        Scalar::Integral { .. } => return Ratio::of(&simplify_deep(s, false)?),
+        _ => return Ratio::of(s),
+    };
+    let (a, b) = (simplify_pricing(a)?, simplify_pricing(b)?);
+    if [&a.num, &a.den, &b.num, &b.den]
+        .iter()
+        .any(|p| p.0.keys().any(|m| m.values().any(|d| *d > MAX_POWER)))
+    {
+        // Re-expanding a child would hit the power limit in the general normalizer.
+        return None;
+    }
+    let scalar = |r: &Ratio| r.den.is_one().then(|| r.num.scalar()).flatten();
+    if let Some((a, b)) = scalar(&a).zip(scalar(&b)) {
+        return Ratio::of(&Scalar::binary(op, Scalar::Number(a), Scalar::Number(b)));
+    }
+    match op {
+        BinOp::Add | BinOp::Sub => a.sum(b, op == BinOp::Sub),
+        _ => a.product(b, op == BinOp::Div),
+    }
 }
 
 /// Theory parameters that remain after exact rational/algebraic simplification of `expr`.
@@ -282,7 +333,7 @@ pub(crate) fn collect_non_structural_terms<'p>(
     ranges: Option<&BTreeMap<String, Interval>>,
     out: &mut BTreeSet<String>,
 ) -> bool {
-    fn walk(s: &Scalar, out: &mut BTreeSet<String>, depth: u32) {
+    fn walk(s: &Scalar, out: &mut BTreeSet<String>, depth: u32, normalized_calls: bool) {
         let Some(depth) = depth.checked_sub(1) else {
             return;
         };
@@ -295,37 +346,38 @@ pub(crate) fn collect_non_structural_terms<'p>(
             out.insert(format!("{s:?}"));
             return;
         }
-        if let Some(ratio) = Ratio::of(s) {
+        let visit = |s, out: &mut BTreeSet<String>| walk(s, out, depth, normalized_calls);
+        if let Some(ratio) = Ratio::normalize(s, normalized_calls) {
             for (monomial, coeff) in ratio.num.0.iter().chain(ratio.den.0.iter()) {
                 if !is_structural_rational(coeff) {
                     out.insert(format!("coeff:{}", q_canonical(&coeff.abs())));
                 }
                 for atom in monomial.keys() {
                     if !has_free_symbol(atom) {
-                        walk(atom, out, depth);
+                        visit(atom, out);
                         continue;
                     }
                     match atom {
                         Scalar::Call(_, args) => {
                             for arg in args {
-                                walk(arg, out, depth);
+                                visit(arg, out);
                             }
                         }
                         Scalar::Power(a, b) => {
-                            walk(a, out, depth);
-                            walk(b, out, depth);
+                            visit(a, out);
+                            visit(b, out);
                         }
                         Scalar::Integral { lo, hi, body, .. } => {
-                            walk(lo, out, depth);
-                            walk(hi, out, depth);
-                            walk(body, out, depth);
+                            visit(lo, out);
+                            visit(hi, out);
+                            visit(body, out);
                         }
                         Scalar::Sum(a, b)
                         | Scalar::Difference(a, b)
                         | Scalar::Product(a, b)
                         | Scalar::Quotient(a, b) => {
-                            walk(a, out, depth);
-                            walk(b, out, depth);
+                            visit(a, out);
+                            visit(b, out);
                         }
                         Scalar::Number(_) | Scalar::Variable(_) | Scalar::Unsupported => {}
                     }
@@ -339,18 +391,18 @@ pub(crate) fn collect_non_structural_terms<'p>(
             | Scalar::Product(a, b)
             | Scalar::Quotient(a, b)
             | Scalar::Power(a, b) => {
-                walk(a, out, depth);
-                walk(b, out, depth);
+                visit(a, out);
+                visit(b, out);
             }
             Scalar::Call(_, args) => {
                 for arg in args {
-                    walk(arg, out, depth);
+                    visit(arg, out);
                 }
             }
             Scalar::Integral { lo, hi, body, .. } => {
-                walk(lo, out, depth);
-                walk(hi, out, depth);
-                walk(body, out, depth);
+                visit(lo, out);
+                visit(hi, out);
+                visit(body, out);
             }
             Scalar::Number(_) | Scalar::Variable(_) | Scalar::Unsupported => {}
         }
@@ -363,11 +415,20 @@ pub(crate) fn collect_non_structural_terms<'p>(
         return false;
     };
     let shielded = shield_high_powers(&term);
-    if let Some(simplified) = simplify_deep(&shielded, false) {
-        walk(&simplified, out, 128);
+    let mut scalar_only = true;
+    shielded.visit_while(&mut |node| {
+        scalar_only &= node.items().is_none();
+        scalar_only
+    });
+    let fast = scalar_only
+        .then(|| simplify_pricing(&shielded))
+        .flatten()
+        .map(|r| r.expression());
+    if let Some(simplified) = fast.or_else(|| simplify_deep(&shielded, false)) {
+        walk(&simplified, out, 128, true);
         true
     } else {
-        walk(&shielded, out, 128);
+        walk(&shielded, out, 128, false);
         false
     }
 }
@@ -617,3 +678,4 @@ impl Expand<'_> {
         Some(out)
     }
 }
+
