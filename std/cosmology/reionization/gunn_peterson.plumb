@@ -1,3 +1,5 @@
+import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_background)
+
 -- Bosman et al., MNRAS 514, 55 (2022), arXiv:2108.03699, Table 4.
 -- Ascending redshift, bin centers 5.0 through 6.0, width 0.1 in z.
 assumption calibration.xqr30_lya_continuum: CalibrationAndInstrument "Compare to the pixel-weighting convention of the retained XQR-30 and archival Lyα sightlines, with the log-PCA continuum reconstruction and published masking."
@@ -115,7 +117,7 @@ table gaikwad_2020_spike_rate_trials(gamma_hi_per_second)
   | trial_2 => 0.750e-12
 
 assumption calibration.gaikwad_2020_spike_continuum: CalibrationAndInstrument "Use the five quasar sightlines, continuum placement, resolution and noise selection of the transmission-spike analysis."
-assumption regime.gaikwad_2020_spike_ionization: RegimeApproximation "Use its optically thin thermal models with the H I photoionization rate rescaled to match the observed mean flux and with the paper's pressure-smoothing treatment."
+assumption regime.gaikwad_2020_spike_ionization: RegimeApproximation "Use its optically thin flat ΛCDM cold-dark-matter hydrodynamical thermal models with the H I photoionization rate rescaled to match the observed mean flux and with the paper's pressure-smoothing treatment."
 assumption stat.gaikwad_2020_spike_width: StatisticalModel "Use each quoted one-sigma Table 3 width as a marginal interval, including the published continuum, mean-flux and Jeans-smoothing contributions."
 
 role igm.spike_temperature_z54: K "Temperature at mean density, inferred from spikes at 5.3 < z < 5.5."
@@ -124,7 +126,7 @@ inference gaikwad_2020_spike_temperature_z54: igm.spike_temperature_z54 {
   value 11000 K
   noise published_interval(lower = 11000 K - 1600 K, upper = 11000 K + 1600 K, level = 0.68) assuming stat.gaikwad_2020_spike_width
   derived from benchmark.gaikwad_2020_lya_spikes
-  conditioned on gaikwad_2020_optically_thin_spikes requires calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization
+  conditioned on gaikwad_2020_optically_thin_spikes requires calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization, ontology.cold_dark_matter, regime.flat_lcdm_background
 }
 
 role igm.spike_gamma_z54 "Slope of the temperature–density relation, inferred from spikes at 5.3 < z < 5.5."
@@ -133,7 +135,7 @@ inference gaikwad_2020_spike_gamma_z54: igm.spike_gamma_z54 {
   value 1.20
   noise published_interval(lower = 1.20 - 0.18, upper = 1.20 + 0.18, level = 0.68) assuming stat.gaikwad_2020_spike_width
   derived from benchmark.gaikwad_2020_lya_spikes
-  conditioned on gaikwad_2020_optically_thin_spikes requires calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization
+  conditioned on gaikwad_2020_optically_thin_spikes requires calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization, ontology.cold_dark_matter, regime.flat_lcdm_background
 }
 
 role igm.spike_temperature_z56: K "Temperature at mean density, inferred from spikes at 5.5 < z < 5.7."
@@ -142,7 +144,7 @@ inference gaikwad_2020_spike_temperature_z56: igm.spike_temperature_z56 {
   value 10500 K
   noise published_interval(lower = 10500 K - 2100 K, upper = 10500 K + 2100 K, level = 0.68) assuming stat.gaikwad_2020_spike_width
   derived from benchmark.gaikwad_2020_lya_spikes
-  conditioned on gaikwad_2020_optically_thin_spikes requires calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization
+  conditioned on gaikwad_2020_optically_thin_spikes requires calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization, ontology.cold_dark_matter, regime.flat_lcdm_background
 }
 
 role igm.spike_gamma_z56 "Slope of the temperature–density relation, inferred from spikes at 5.5 < z < 5.7."
@@ -151,7 +153,7 @@ inference gaikwad_2020_spike_gamma_z56: igm.spike_gamma_z56 {
   value 1.28
   noise published_interval(lower = 1.28 - 0.19, upper = 1.28 + 0.19, level = 0.68) assuming stat.gaikwad_2020_spike_width
   derived from benchmark.gaikwad_2020_lya_spikes
-  conditioned on gaikwad_2020_optically_thin_spikes requires calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization
+  conditioned on gaikwad_2020_optically_thin_spikes requires calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization, ontology.cold_dark_matter, regime.flat_lcdm_background
 }
 
 role igm.spike_temperature_z58: K "Temperature at mean density, inferred from spikes at 5.7 < z < 5.9."
@@ -160,7 +162,7 @@ inference gaikwad_2020_spike_temperature_z58: igm.spike_temperature_z58 {
   value 12000 K
   noise published_interval(lower = 12000 K - 2200 K, upper = 12000 K + 2200 K, level = 0.68) assuming stat.gaikwad_2020_spike_width
   derived from benchmark.gaikwad_2020_lya_spikes
-  conditioned on gaikwad_2020_optically_thin_spikes requires calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization
+  conditioned on gaikwad_2020_optically_thin_spikes requires calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization, ontology.cold_dark_matter, regime.flat_lcdm_background
 }
 
 role igm.spike_gamma_z58 "Slope of the temperature–density relation, inferred from spikes at 5.7 < z < 5.9."
@@ -169,7 +171,7 @@ inference gaikwad_2020_spike_gamma_z58: igm.spike_gamma_z58 {
   value 1.04
   noise published_interval(lower = 1.04 - 0.22, upper = 1.04 + 0.22, level = 0.68) assuming stat.gaikwad_2020_spike_width
   derived from benchmark.gaikwad_2020_lya_spikes
-  conditioned on gaikwad_2020_optically_thin_spikes requires calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization
+  conditioned on gaikwad_2020_optically_thin_spikes requires calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization, ontology.cold_dark_matter, regime.flat_lcdm_background
 }
 
 -- Appendix A.1 and Fig. B3 rescale the optical depth of each mock pixel

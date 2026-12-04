@@ -1845,10 +1845,13 @@
     },
     "std.cosmology.reionization.gunn_peterson": {
       "path": "cosmology/reionization/gunn_peterson.plumb",
-      "sha256": "b0c32c596f4d51bd624fcdc501ae0d9775dae1165451f05875861f3611a93167",
-      "byte_length": 10486,
-      "revision": 1,
-      "imports": [],
+      "sha256": "ed8536dde6d5ee05f2c5a65b554c1afc7004d69545c62635b4bc7f862835f3f1",
+      "byte_length": 10958,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.cosmology.recombination"
+      ],
       "artifacts": []
     },
     "std.cosmology.reionization.hera_phase1": {

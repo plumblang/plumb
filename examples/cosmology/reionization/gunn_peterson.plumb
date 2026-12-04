@@ -1,4 +1,5 @@
 import std.cosmology.reionization.gunn_peterson
+import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_background)
 
 theory forest_prediction {
   flux in [0, 1]
@@ -41,19 +42,19 @@ theory spike_temperature {
 
 compare spike_consistent: gaikwad_2020_spike_temperature_z56 ~ spike_temperature
   at temperature = 11000 K
-  assuming calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization
+  assuming calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization, ontology.cold_dark_matter, regime.flat_lcdm_background
   expect compared
   by exclusion_contour
 
 compare spike_hot: gaikwad_2020_spike_temperature_z56 ~ spike_temperature
   at temperature = 20000 K
-  assuming calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization
+  assuming calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization, ontology.cold_dark_matter, regime.flat_lcdm_background
   expect conflict declared_budget_exceeded
   by exclusion_contour
 
 compare spike_without_ionization_model: gaikwad_2020_spike_temperature_z56 ~ spike_temperature
   at temperature = 11000 K
-  assuming calibration.gaikwad_2020_spike_continuum
+  assuming calibration.gaikwad_2020_spike_continuum, ontology.cold_dark_matter, regime.flat_lcdm_background
   expect blocked incompatible_conditioning from regime.gaikwad_2020_spike_ionization
   by exclusion_contour
 
