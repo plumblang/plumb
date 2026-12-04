@@ -133,9 +133,13 @@ impl Report {
     }
 }
 
+fn cached_std_modules() -> &'static BTreeMap<String, SourceFile> {
+    static MODULES: std::sync::OnceLock<BTreeMap<String, SourceFile>> = std::sync::OnceLock::new();
+    MODULES.get_or_init(std_modules)
+}
+
 pub fn check(sources: &[SourceFile], store: &dyn ArtifactStore) -> Report {
-    let library = std_modules();
-    check_with_modules(sources, &library, store)
+    check_with_modules(sources, cached_std_modules(), store)
 }
 
 pub fn check_with_modules(
@@ -240,6 +244,19 @@ pub(crate) struct ParseCache(BTreeMap<(FileId, [u8; 32]), Arc<Parse>>);
 
 impl ParseCache {
     pub(crate) fn get(&mut self, file: &SourceFile) -> Arc<Parse> {
+        if let Some(idx) = file.id.0.checked_sub(crate::stdlib::STD_FILE_ID_BASE)
+            && let Some(&(_, _, embedded_text)) = crate::stdlib::EMBEDDED_STD.get(idx as usize)
+            && file.text == embedded_text
+        {
+            static STD_PARSES: std::sync::OnceLock<Vec<std::sync::OnceLock<Arc<Parse>>>> =
+                std::sync::OnceLock::new();
+            let slots = STD_PARSES.get_or_init(|| {
+                (0..crate::stdlib::EMBEDDED_STD.len())
+                    .map(|_| std::sync::OnceLock::new())
+                    .collect()
+            });
+            return Arc::clone(slots[idx as usize].get_or_init(|| Arc::new(parse(file))));
+        }
         use sha2::{Digest, Sha256};
         let digest: [u8; 32] = Sha256::digest(file.text.as_bytes()).into();
         let key = (file.id, digest);

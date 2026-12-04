@@ -10,9 +10,10 @@ use crate::evaluate::graph::{
 };
 use crate::evaluate::ledger::planned_compare_ledger;
 use crate::evaluate::num::{
-    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, ldlt_factor, q_canonical,
-    q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, quadrature,
-    unit_scale, unit_symbol_scale,
+    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, interval_add_rel, interval_div_rel,
+    interval_mul_rel, interval_sq_rel, interval_sub_rel, ldlt_factor, q_canonical, q_cmp, q_eq,
+    q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat, q_scale_pow2, q_zero,
+    quadrature, round_q_rel, unit_scale, unit_symbol_scale,
 };
 use crate::evaluate::roles::{ModelRef, Owner, Plan, PlanError, compare_plan, model_ref};
 use crate::syntax::ast::{
@@ -396,7 +397,12 @@ impl Real {
     }
 
     fn sq(&self) -> Self {
-        self.mul(self)
+        if let Some((a, p)) = self.parts()
+            && let Some(pc) = p.checked_add(p)
+        {
+            return Real::tracked(a * a, pc);
+        }
+        Real::from_interval(iv_sq(&self.iv()))
     }
 
     fn div(&self, o: &Self) -> Option<Self> {
@@ -462,7 +468,7 @@ impl Real {
     fn min(&self, o: &Self) -> Self {
         match (self.parts(), o.parts()) {
             (Some((a, p)), Some((b, r))) if p == r => {
-                if a <= b {
+                if q_cmp(a, b).is_le() {
                     self.clone()
                 } else {
                     o.clone()
@@ -475,7 +481,7 @@ impl Real {
     fn max(&self, o: &Self) -> Self {
         match (self.parts(), o.parts()) {
             (Some((a, p)), Some((b, r))) if p == r => {
-                if a >= b {
+                if q_cmp(a, b).is_ge() {
                     self.clone()
                 } else {
                     o.clone()
@@ -507,53 +513,30 @@ const REL_BITS: u64 = 128;
 /// Outward rounding to `REL_BITS` significant bits. `Interval` rounds on a fixed absolute grid, which
 /// would destroy relative precision for SI magnitudes such as H0 ~ 1e-18 / s.
 fn round_rel(iv: Interval) -> Interval {
-    Interval::new(round_q(&iv.lo, false), round_q(&iv.hi, true))
-}
-
-fn round_q(q: &Q, up: bool) -> Q {
-    if q.is_zero() || q.numer().bits() + q.denom().bits() <= 3 * REL_BITS {
-        return q.clone();
-    }
-    let g = q.numer().bits() as i64 - q.denom().bits() as i64 - REL_BITS as i64;
-    let pow = |e: i64| Q::from_integer(BigInt::one() << e.unsigned_abs());
-    let scaled = if g >= 0 { q / pow(g) } else { q * pow(g) };
-    let n = Q::from_integer(if up { scaled.ceil() } else { scaled.floor() }.to_integer());
-    if g >= 0 { n * pow(g) } else { n / pow(g) }
+    Interval::new(
+        round_q_rel(&iv.lo, REL_BITS, false),
+        round_q_rel(&iv.hi, REL_BITS, true),
+    )
 }
 
 fn iv_add(a: &Interval, b: &Interval) -> Interval {
-    round_rel(Interval::new(&a.lo + &b.lo, &a.hi + &b.hi))
+    interval_add_rel(a, b, REL_BITS)
 }
 
 fn iv_sub(a: &Interval, b: &Interval) -> Interval {
-    round_rel(Interval::new(&a.lo - &b.hi, &a.hi - &b.lo))
+    interval_sub_rel(a, b, REL_BITS)
 }
 
 fn iv_mul(a: &Interval, b: &Interval) -> Interval {
-    let p = [&a.lo * &b.lo, &a.lo * &b.hi, &a.hi * &b.lo, &a.hi * &b.hi];
-    let lo = p.iter().min().cloned().unwrap_or_else(q_zero);
-    let hi = p.iter().max().cloned().unwrap_or_else(q_zero);
-    round_rel(Interval::new(lo, hi))
+    interval_mul_rel(a, b, REL_BITS)
 }
 
 fn iv_sq(a: &Interval) -> Interval {
-    let (x, y) = (&a.lo * &a.lo, &a.hi * &a.hi);
-    let hi = if x >= y { x.clone() } else { y.clone() };
-    let lo = if a.contains_zero() {
-        q_zero()
-    } else if x <= y {
-        x
-    } else {
-        y
-    };
-    round_rel(Interval::new(lo, hi))
+    interval_sq_rel(a, REL_BITS)
 }
 
 fn iv_div(a: &Interval, b: &Interval) -> Option<Interval> {
-    if b.contains_zero() {
-        return None;
-    }
-    Some(iv_mul(a, &Interval::new(b.hi.recip(), b.lo.recip())))
+    interval_div_rel(a, b, REL_BITS)
 }
 
 fn iv_pow_int(a: &Interval, n: i32) -> Option<Interval> {
@@ -594,23 +577,13 @@ fn iv_pow_rat(a: &Interval, num: i64, den: i64) -> Option<Interval> {
     let e = a.lo.numer().bits() as i64 - a.lo.denom().bits() as i64;
     let k = e.div_euclid(den);
     let shift = k.checked_mul(den)?;
-    let pow = |e: i64| Q::from_integer(BigInt::one() << e.unsigned_abs());
-    let unshift = |q: &Q| {
-        if shift >= 0 {
-            q / pow(shift)
-        } else {
-            q * pow(shift)
-        }
-    };
-    let m = Interval::new(unshift(&a.lo), unshift(&a.hi));
+    let m = Interval::new(q_scale_pow2(&a.lo, -shift), q_scale_pow2(&a.hi, -shift));
     let r = m.pow_rat(num, den)?;
     let out_shift = k.checked_mul(num)?;
-    let f = if out_shift >= 0 {
-        pow(out_shift)
-    } else {
-        pow(out_shift).recip()
-    };
-    Some(round_rel(Interval::new(&r.lo * &f, &r.hi * &f)))
+    Some(round_rel(Interval::new(
+        q_scale_pow2(&r.lo, out_shift),
+        q_scale_pow2(&r.hi, out_shift),
+    )))
 }
 
 fn exact_root(a: &Q, n: i64) -> Option<Q> {
@@ -628,22 +601,28 @@ fn cmp3(op: CmpOp, a: &Real, b: &Real) -> Option<bool> {
         && p == r
     {
         return Some(match op {
-            CmpOp::Eq => x == y,
-            CmpOp::Ne => x != y,
-            CmpOp::Lt => x < y,
-            CmpOp::Le => x <= y,
-            CmpOp::Gt => x > y,
-            CmpOp::Ge => x >= y,
+            CmpOp::Eq => q_eq(x, y),
+            CmpOp::Ne => !q_eq(x, y),
+            CmpOp::Lt => q_cmp(x, y).is_lt(),
+            CmpOp::Le => q_cmp(x, y).is_le(),
+            CmpOp::Gt => q_cmp(x, y).is_gt(),
+            CmpOp::Ge => q_cmp(x, y).is_ge(),
         });
     }
     let (x, y) = (a.iv(), b.iv());
     match op {
-        CmpOp::Lt => decide(x.hi < y.lo, x.lo >= y.hi),
-        CmpOp::Le => decide(x.hi <= y.lo, x.lo > y.hi),
-        CmpOp::Gt => decide(x.lo > y.hi, x.hi <= y.lo),
-        CmpOp::Ge => decide(x.lo >= y.hi, x.hi < y.lo),
-        CmpOp::Eq => decide(false, x.hi < y.lo || y.hi < x.lo),
-        CmpOp::Ne => decide(x.hi < y.lo || y.hi < x.lo, false),
+        CmpOp::Lt => decide(q_cmp(&x.hi, &y.lo).is_lt(), q_cmp(&x.lo, &y.hi).is_ge()),
+        CmpOp::Le => decide(q_cmp(&x.hi, &y.lo).is_le(), q_cmp(&x.lo, &y.hi).is_gt()),
+        CmpOp::Gt => decide(q_cmp(&x.lo, &y.hi).is_gt(), q_cmp(&x.hi, &y.lo).is_le()),
+        CmpOp::Ge => decide(q_cmp(&x.lo, &y.hi).is_ge(), q_cmp(&x.hi, &y.lo).is_lt()),
+        CmpOp::Eq => decide(
+            false,
+            q_cmp(&x.hi, &y.lo).is_lt() || q_cmp(&y.hi, &x.lo).is_lt(),
+        ),
+        CmpOp::Ne => decide(
+            q_cmp(&x.hi, &y.lo).is_lt() || q_cmp(&y.hi, &x.lo).is_lt(),
+            false,
+        ),
     }
 }
 

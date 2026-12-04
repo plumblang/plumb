@@ -1572,6 +1572,165 @@ mod derivative;
 pub(in crate::evaluate) use derivative::{calculus, polynomial_integral};
 pub(crate) use derivative::{collect_non_structural_terms, effective_parameters};
 
+fn hoist_integral_invariants(
+    expr: &Scalar,
+    bound: &mut BTreeSet<String>,
+    hoisted: &mut BTreeMap<String, Interval>,
+    vars: &dyn Fn(&str) -> Result<Option<Interval>, Failure>,
+    uncertainty: &Cell<u64>,
+    tables: &TableEvaluation,
+) -> (Scalar, bool) {
+    let eval_invariant =
+        |candidate: &Scalar, hoisted: &mut BTreeMap<String, Interval>| -> Option<Scalar> {
+            let prev_table_err = tables.error.take();
+            let before_unc = uncertainty.get();
+            let local_failure = Cell::new(None);
+            let value = candidate.interval_tracking(
+                &|n| {
+                    if let Some(iv) = hoisted.get(n) {
+                        Ok(Some(iv.clone()))
+                    } else {
+                        vars(n)
+                    }
+                },
+                &local_failure,
+                uncertainty,
+                tables,
+            );
+            let new_table_err = tables.error.take();
+            if let Some(err) = prev_table_err {
+                tables.fail::<()>(err);
+            }
+            if local_failure.get().is_none()
+                && new_table_err.is_none()
+                && uncertainty.get() == before_unc
+                && let Some(iv) = value
+            {
+                let key = format!("\0h{}", hoisted.len());
+                hoisted.insert(key.clone(), iv);
+                Some(Scalar::Variable(key))
+            } else {
+                uncertainty.set(before_unc);
+                None
+            }
+        };
+
+    match expr {
+        Scalar::Number(_) => (expr.clone(), false),
+        Scalar::Variable(name) => {
+            if bound.contains(name.as_str()) {
+                (expr.clone(), true)
+            } else if hoisted.contains_key(name.as_str()) {
+                (expr.clone(), false)
+            } else if let Some(replacement) = eval_invariant(expr, hoisted) {
+                (replacement, false)
+            } else {
+                (expr.clone(), false)
+            }
+        }
+        Scalar::Sum(a, b)
+        | Scalar::Difference(a, b)
+        | Scalar::Product(a, b)
+        | Scalar::Quotient(a, b)
+        | Scalar::Power(a, b) => {
+            let (ha, da) = hoist_integral_invariants(a, bound, hoisted, vars, uncertainty, tables);
+            let (hb, db) = hoist_integral_invariants(b, bound, hoisted, vars, uncertainty, tables);
+            let rebuilt = match expr {
+                Scalar::Sum(_, _) => Scalar::Sum(Box::new(ha), Box::new(hb)),
+                Scalar::Difference(_, _) => Scalar::Difference(Box::new(ha), Box::new(hb)),
+                Scalar::Product(_, _) => Scalar::Product(Box::new(ha), Box::new(hb)),
+                Scalar::Quotient(_, _) => Scalar::Quotient(Box::new(ha), Box::new(hb)),
+                Scalar::Power(_, _) => Scalar::Power(Box::new(ha), Box::new(hb)),
+                _ => unreachable!(),
+            };
+            if !da
+                && !db
+                && let Some(replacement) = eval_invariant(&rebuilt, hoisted)
+            {
+                return (replacement, false);
+            }
+            (rebuilt, da || db)
+        }
+        Scalar::Call(Function::Let(name), args) if args.len() == 2 => {
+            let (hval, dval) =
+                hoist_integral_invariants(&args[0], bound, hoisted, vars, uncertainty, tables);
+            let let_iv = if !dval {
+                match &hval {
+                    Scalar::Number(q) => Some(Interval::point(q.clone())),
+                    Scalar::Variable(k) => hoisted.get(k.as_str()).cloned(),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if let Some(iv) = let_iv {
+                let prev_val = hoisted.insert(name.clone(), iv);
+                let was_bound = bound.remove(name.as_str());
+                let (hbody, dbody) =
+                    hoist_integral_invariants(&args[1], bound, hoisted, vars, uncertainty, tables);
+                if was_bound {
+                    bound.insert(name.clone());
+                }
+                match prev_val {
+                    Some(old) => {
+                        hoisted.insert(name.clone(), old);
+                    }
+                    None => {
+                        hoisted.remove(name.as_str());
+                    }
+                }
+                let rebuilt = Scalar::Call(Function::Let(name.clone()), vec![hval, hbody]);
+                if !dbody && let Some(replacement) = eval_invariant(&rebuilt, hoisted) {
+                    return (replacement, false);
+                }
+                (rebuilt, dbody)
+            } else {
+                let inserted = bound.insert(name.clone());
+                let (hbody, _) =
+                    hoist_integral_invariants(&args[1], bound, hoisted, vars, uncertainty, tables);
+                if inserted {
+                    bound.remove(name.as_str());
+                }
+                (
+                    Scalar::Call(Function::Let(name.clone()), vec![hval, hbody]),
+                    true,
+                )
+            }
+        }
+        Scalar::Call(
+            f @ (Function::Elementary(_)
+            | Function::Sqrt
+            | Function::Abs
+            | Function::Min
+            | Function::Max
+            | Function::Mod
+            | Function::Exp
+            | Function::Ln
+            | Function::Log10
+            | Function::Pi
+            | Function::Parsec),
+            args,
+        ) => {
+            let mut dep = false;
+            let mut hargs = Vec::with_capacity(args.len());
+            for arg in args {
+                let (h, d) =
+                    hoist_integral_invariants(arg, bound, hoisted, vars, uncertainty, tables);
+                dep |= d;
+                hargs.push(h);
+            }
+            let rebuilt = Scalar::Call(f.clone(), hargs);
+            if !dep && let Some(replacement) = eval_invariant(&rebuilt, hoisted) {
+                return (replacement, false);
+            }
+            (rebuilt, dep)
+        }
+        // Leave conditionals, table lookups, domain checks, and nested folds untouched so
+        // untaken branches are never evaluated speculatively.
+        _ => (expr.clone(), true),
+    }
+}
+
 fn integer(value: &Q) -> Option<i32> {
     value.is_integer().then(|| value.numer().to_i32()).flatten()
 }
@@ -2761,6 +2920,17 @@ impl Scalar {
                 if let Some(value) = integrate_poly(body, variable, &lo, &hi) {
                     return Some(Interval::point(value));
                 }
+                let mut hoisted: BTreeMap<String, Interval> = BTreeMap::new();
+                let mut bound: BTreeSet<String> = BTreeSet::from([variable.clone()]);
+                let (hoisted_body, _) = hoist_integral_invariants(
+                    body,
+                    &mut bound,
+                    &mut hoisted,
+                    vars,
+                    uncertainty,
+                    tables,
+                );
+                let body = &hoisted_body;
                 quadrature(
                     &lo,
                     &hi,
@@ -2771,6 +2941,8 @@ impl Scalar {
                             &|n| {
                                 if n == variable {
                                     Ok(Some(x.clone()))
+                                } else if let Some(iv) = hoisted.get(n) {
+                                    Ok(Some(iv.clone()))
                                 } else {
                                     vars(n)
                                 }
@@ -2784,6 +2956,8 @@ impl Scalar {
                         body.jet_with(&|n| {
                             if n == variable {
                                 Some(jet.clone())
+                            } else if let Some(iv) = hoisted.get(n) {
+                                Some(Jet6::constant(iv.clone()))
                             } else {
                                 Some(Jet6::constant(vars(n).ok()??))
                             }

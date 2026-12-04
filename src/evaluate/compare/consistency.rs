@@ -14,7 +14,8 @@ use crate::domain::{
 };
 use crate::evaluate::ledger::{collect_compare_ledger, default_boxes};
 use crate::evaluate::num::{
-    Interval, Q, QuadTolerance, UnitScale, ldlt_factor, q_canonical, q_int, q_one, q_zero,
+    Interval, Q, QuadTolerance, UnitScale, ldlt_factor, q_canonical, q_cmp, q_dyadic, q_eq, q_int,
+    q_one, q_zero,
 };
 use crate::evaluate::roles::{Owner, Plan, PlanError, domain_parameters_read};
 use crate::syntax::ast::{
@@ -2765,21 +2766,28 @@ struct Minimum {
 }
 
 fn projected_step(value: Q, bounds: &Interval) -> Q {
-    if value <= bounds.lo {
+    if q_cmp(&value, &bounds.lo).is_le() {
         return bounds.lo.clone();
     }
-    if value >= bounds.hi {
+    if q_cmp(&value, &bounds.hi).is_ge() {
         return bounds.hi.clone();
     }
     if value.numer().bits() + value.denom().bits() <= 192 {
         return value;
     }
     let width = bounds.width();
-    let grid = BigInt::one() << 64u32;
-    let bucket = (((value - &bounds.lo) / &width) * &grid)
-        .round()
-        .to_integer();
-    &bounds.lo + width * Q::new(bucket, grid)
+    // Compute `round(((value - lo) / width) * 2^64)` directly in integer arithmetic
+    // without running intermediate BigInt GCDs on high-precision rational iterates.
+    let diff_n = value.numer() * bounds.lo.denom() - bounds.lo.numer() * value.denom();
+    let diff_d = value.denom() * bounds.lo.denom();
+    let num = (diff_n * width.denom()) << 64u32;
+    let den = diff_d * width.numer();
+    let mut bucket = &num / &den;
+    let rem = num - &bucket * &den;
+    if (&rem << 1u32) >= den {
+        bucket += 1u8;
+    }
+    &bounds.lo + width * q_dyadic(bucket, 64)
 }
 
 struct Sweeps {
@@ -2851,11 +2859,9 @@ fn minimize(
             .map(|(v, d)| v * v / d)
             .sum();
         // Convexity makes the tangent a global minorant. Its minimum over the box is separable.
-        let lo = outer
-            .iter()
-            .zip(&point)
-            .zip(&dual_cols)
-            .fold(hi.clone(), |total, ((bound, z), col)| {
+        let lo = outer.iter().zip(&point).zip(&dual_cols).fold(
+            hi.clone(),
+            |total, ((bound, z), col)| {
                 let slope = q_int(2) * dot(col, &residual);
                 let end = if slope.is_negative() {
                     &bound.hi
@@ -2863,9 +2869,10 @@ fn minimize(
                     &bound.lo
                 };
                 total + slope * (end - z)
-            })
-            .max(q_zero());
-        if !changed || lo == hi {
+            },
+        );
+        let lo = if lo.is_negative() { q_zero() } else { lo };
+        if !changed || q_eq(&lo, &hi) {
             return Minimum { point, lo };
         }
         if sweep == sweeps.limit {

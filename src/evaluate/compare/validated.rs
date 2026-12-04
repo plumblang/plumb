@@ -830,17 +830,110 @@ impl Blocks {
                     lo..offset
                 })
                 .collect::<Vec<_>>();
-            let noise = Noise::Cov(joint, String::new());
-            factors = groups
-                .iter()
-                .map(|set| {
-                    let rows = set
-                        .iter()
-                        .flat_map(|&i| ranges[i].clone())
-                        .collect::<Vec<_>>();
-                    Factor::joint(memo, &noise, &rows)
-                })
-                .collect::<Run<_>>()?;
+            let map_joint_err = |err: Halt| match err {
+                Halt::Unresolved(detail) => {
+                    Halt::Blocked(RefusalReason::NonPositiveDefiniteCovariance, None, detail)
+                }
+                other => other,
+            };
+            if joint.hi.is_none() && joint.lo.len() <= EXACT_LDLT_MAX_N {
+                let (full_l, full_d) = ldlt_factor(&joint.lo).ok_or_else(|| {
+                    Halt::Blocked(
+                        RefusalReason::NonPositiveDefiniteCovariance,
+                        None,
+                        "invalid primitive covariance".into(),
+                    )
+                })?;
+                let n = joint.lo.len();
+                factors = groups
+                    .iter()
+                    .map(|set| {
+                        let rows = set
+                            .iter()
+                            .flat_map(|&i| ranges[i].clone())
+                            .collect::<Vec<_>>();
+                        if rows.iter().copied().eq(0..n) {
+                            return Ok(Factor::Exact(Ldlt {
+                                l: full_l.clone(),
+                                d: full_d.clone(),
+                            }));
+                        }
+                        let mut in_rows = vec![false; n];
+                        for &r in &rows {
+                            in_rows[r] = true;
+                        }
+                        let decoupled = rows.iter().all(|&i| {
+                            joint.lo[i]
+                                .iter()
+                                .enumerate()
+                                .all(|(j, v)| in_rows[j] || v.is_zero())
+                        });
+                        if decoupled {
+                            let l = rows
+                                .iter()
+                                .map(|&i| rows.iter().map(|&j| full_l[i][j].clone()).collect())
+                                .collect();
+                            let d = rows.iter().map(|&i| full_d[i].clone()).collect();
+                            return Ok(Factor::Exact(Ldlt { l, d }));
+                        }
+                        let sub: Matrix = rows
+                            .iter()
+                            .map(|&i| rows.iter().map(|&j| joint.lo[i][j].clone()).collect())
+                            .collect();
+                        ldlt_factor(&sub)
+                            .map(|(l, d)| Factor::Exact(Ldlt { l, d }))
+                            .ok_or_else(|| {
+                                Halt::Blocked(
+                                    RefusalReason::NonPositiveDefiniteCovariance,
+                                    None,
+                                    "invalid primitive covariance".into(),
+                                )
+                            })
+                    })
+                    .collect::<Run<_>>()?;
+            } else if joint.hi.is_none() {
+                let dense = floats(&joint.lo).map_err(map_joint_err)?;
+                let dense_data: &[f64] = &dense.data;
+                let n = dense.shape[0];
+                let full_cert = memo
+                    .certify(&dense, None, &(0..n).collect::<Vec<_>>(), &dense)
+                    .map_err(|e| map_joint_err(e.into()))?;
+                factors = groups
+                    .iter()
+                    .map(|set| {
+                        let rows = set
+                            .iter()
+                            .flat_map(|&i| ranges[i].clone())
+                            .collect::<Vec<_>>();
+                        if rows.iter().copied().eq(0..n) {
+                            return Ok(Factor::Dense(full_cert.clone()));
+                        }
+                        let selected = DenseArtifact {
+                            shape: vec![rows.len(); 2],
+                            data: rows
+                                .iter()
+                                .flat_map(|&i| rows.iter().map(move |&j| dense_data[i * n + j]))
+                                .collect(),
+                            exact: dense.exact,
+                        };
+                        memo.certify(&dense, None, &rows, &selected)
+                            .map(Factor::Dense)
+                            .map_err(|e| map_joint_err(e.into()))
+                    })
+                    .collect::<Run<_>>()?;
+            } else {
+                let noise = Noise::Cov(joint, String::new());
+                factors = groups
+                    .iter()
+                    .map(|set| {
+                        let rows = set
+                            .iter()
+                            .flat_map(|&i| ranges[i].clone())
+                            .collect::<Vec<_>>();
+                        Factor::joint(memo, &noise, &rows)
+                    })
+                    .collect::<Run<_>>()?;
+            }
             responses = groups
                 .iter()
                 .map(|set| {

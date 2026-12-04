@@ -1459,6 +1459,15 @@ impl Field for BJet {
     fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
         self.scalar()?.pow_rat(num, den).map(Self::new)
     }
+    fn recall(cx: &Ctx<'_>, key: &str) -> Option<Self> {
+        let memo_key = format!("jet:{key}");
+        cx.memo.borrow().get(&memo_key)?.rebind()
+    }
+    fn remember(&self, cx: &Ctx<'_>, key: String) {
+        if let Some(value) = self.rebind::<V>() {
+            cx.memo.borrow_mut().insert(format!("jet:{key}"), value);
+        }
+    }
     fn pow_general(&self, exponent: &Self) -> Option<Self> {
         if let Some(p) = exponent.constant() {
             return self.scalar()?.pow_constant(&p.iv()).map(Self::new);

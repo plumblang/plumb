@@ -524,15 +524,28 @@ impl Interval {
 
     pub(crate) fn compare(&self, op: crate::syntax::ast::CmpOp, b: &Self) -> Option<bool> {
         use crate::syntax::ast::CmpOp::*;
-        let disjoint = self.hi < b.lo || self.lo > b.hi;
-        let equal = self.is_point() && self == b;
+        use std::cmp::Ordering::*;
+        let disjoint = q_cmp(&self.hi, &b.lo) == Less || q_cmp(&self.lo, &b.hi) == Greater;
+        let equal = self.is_point() && q_eq(&self.lo, &b.lo) && q_eq(&self.hi, &b.hi);
         let (yes, no) = match op {
             Eq => (equal, disjoint),
             Ne => (disjoint, equal),
-            Lt => (self.hi < b.lo, self.lo >= b.hi),
-            Le => (self.hi <= b.lo, self.lo > b.hi),
-            Gt => (self.lo > b.hi, self.hi <= b.lo),
-            Ge => (self.lo >= b.hi, self.hi < b.lo),
+            Lt => (
+                q_cmp(&self.hi, &b.lo) == Less,
+                q_cmp(&self.lo, &b.hi) != Less,
+            ),
+            Le => (
+                q_cmp(&self.hi, &b.lo) != Greater,
+                q_cmp(&self.lo, &b.hi) == Greater,
+            ),
+            Gt => (
+                q_cmp(&self.lo, &b.hi) == Greater,
+                q_cmp(&self.hi, &b.lo) != Greater,
+            ),
+            Ge => (
+                q_cmp(&self.lo, &b.hi) != Less,
+                q_cmp(&self.hi, &b.lo) == Less,
+            ),
         };
         if yes {
             Some(true)
@@ -630,7 +643,10 @@ impl Interval {
     }
 
     pub fn new(lo: Q, hi: Q) -> Self {
-        debug_assert!(lo <= hi, "empty interval");
+        debug_assert!(
+            q_cmp(&lo, &hi) != std::cmp::Ordering::Greater,
+            "empty interval"
+        );
         Self { lo, hi }
     }
 
@@ -650,11 +666,11 @@ impl Interval {
     }
 
     pub fn is_point(&self) -> bool {
-        self.lo == self.hi
+        q_eq(&self.lo, &self.hi)
     }
 
     pub fn width(&self) -> Q {
-        &self.hi - &self.lo
+        q_sub_exact(&self.hi, &self.lo)
     }
 
     pub fn contains_zero(&self) -> bool {
@@ -662,19 +678,9 @@ impl Interval {
     }
 
     pub fn round_outward(&self, bits: u32) -> Self {
-        let scale = BigInt::one() << bits;
-        let down = |n: BigInt, d: &BigInt| {
-            if n.is_negative() {
-                -ceil_positive(-n, d)
-            } else {
-                n / d
-            }
-        };
-        let lo_scaled = down(self.lo.numer() << bits, self.lo.denom());
-        let hi_scaled = -down((-self.hi.numer()) << bits, self.hi.denom());
         Self {
-            lo: Q::new(lo_scaled, scale.clone()),
-            hi: Q::new(hi_scaled, scale),
+            lo: round_q_outward(&self.lo, bits, false),
+            hi: round_q_outward(&self.hi, bits, true),
         }
     }
 
@@ -687,26 +693,16 @@ impl Interval {
             if q.denom().bits() <= bits {
                 return q.clone();
             }
-            let scale = BigInt::one() << bits;
-            let scaled = q * &scale;
-            let n = if upper { scaled.ceil() } else { scaled.floor() };
-            Q::new(n.to_integer(), scale)
+            let bits = u32::try_from(bits).unwrap_or(u32::MAX);
+            round_q_outward(q, bits, upper)
         }
         Self::new(endpoint(&self.lo, false), endpoint(&self.hi, true))
     }
 
     pub fn hull(&self, other: &Self) -> Self {
         Self {
-            lo: if self.lo <= other.lo {
-                self.lo.clone()
-            } else {
-                other.lo.clone()
-            },
-            hi: if self.hi >= other.hi {
-                self.hi.clone()
-            } else {
-                other.hi.clone()
-            },
+            lo: q_min_clone(&self.lo, &other.lo),
+            hi: q_max_clone(&self.hi, &other.hi),
         }
     }
 
@@ -719,63 +715,122 @@ impl Interval {
 
     pub fn add(&self, rhs: &Self) -> Self {
         Self {
-            lo: &self.lo + &rhs.lo,
-            hi: &self.hi + &rhs.hi,
+            lo: q_add_bound(&self.lo, &rhs.lo, false),
+            hi: q_add_bound(&self.hi, &rhs.hi, true),
         }
         .round_if_large()
     }
 
     pub fn sub(&self, rhs: &Self) -> Self {
         Self {
-            lo: &self.lo - &rhs.hi,
-            hi: &self.hi - &rhs.lo,
+            lo: q_sub_bound(&self.lo, &rhs.hi, false),
+            hi: q_sub_bound(&self.hi, &rhs.lo, true),
         }
         .round_if_large()
     }
 
     pub fn mul(&self, rhs: &Self) -> Self {
         if rhs.is_point() {
+            if rhs.lo.is_zero() {
+                return Self::from_int(0);
+            }
             let (lo, hi) = if rhs.lo.is_negative() {
                 (&self.hi, &self.lo)
             } else {
                 (&self.lo, &self.hi)
             };
-            return Self::new(lo * &rhs.lo, hi * &rhs.lo).round_if_large();
+            return Self::new(
+                q_mul_bound(lo, &rhs.lo, false),
+                q_mul_bound(hi, &rhs.lo, true),
+            )
+            .round_if_large();
         }
         if self.is_point() {
             return rhs.mul(self);
         }
-        let products = [
-            &self.lo * &rhs.lo,
-            &self.lo * &rhs.hi,
-            &self.hi * &rhs.lo,
-            &self.hi * &rhs.hi,
-        ];
-        let mut lo = products[0].clone();
-        let mut hi = products[0].clone();
-        for p in &products[1..] {
-            if p < &lo {
-                lo = p.clone();
+        let a_nonneg = !self.lo.is_negative();
+        let a_nonpos = !self.hi.is_positive();
+        let b_nonneg = !rhs.lo.is_negative();
+        let b_nonpos = !rhs.hi.is_positive();
+        let (lo, hi) = match (a_nonneg, a_nonpos, b_nonneg, b_nonpos) {
+            (true, _, true, _) => (
+                q_mul_bound(&self.lo, &rhs.lo, false),
+                q_mul_bound(&self.hi, &rhs.hi, true),
+            ),
+            (_, true, _, true) => (
+                q_mul_bound(&self.hi, &rhs.hi, false),
+                q_mul_bound(&self.lo, &rhs.lo, true),
+            ),
+            (true, _, _, true) => (
+                q_mul_bound(&self.hi, &rhs.lo, false),
+                q_mul_bound(&self.lo, &rhs.hi, true),
+            ),
+            (_, true, true, _) => (
+                q_mul_bound(&self.lo, &rhs.hi, false),
+                q_mul_bound(&self.hi, &rhs.lo, true),
+            ),
+            (true, _, false, false) => (
+                q_mul_bound(&self.hi, &rhs.lo, false),
+                q_mul_bound(&self.hi, &rhs.hi, true),
+            ),
+            (_, true, false, false) => (
+                q_mul_bound(&self.lo, &rhs.hi, false),
+                q_mul_bound(&self.lo, &rhs.lo, true),
+            ),
+            (false, false, true, _) => (
+                q_mul_bound(&self.lo, &rhs.hi, false),
+                q_mul_bound(&self.hi, &rhs.hi, true),
+            ),
+            (false, false, _, true) => (
+                q_mul_bound(&self.hi, &rhs.lo, false),
+                q_mul_bound(&self.lo, &rhs.lo, true),
+            ),
+            (false, false, false, false) => {
+                let l1 = q_mul_bound(&self.lo, &rhs.hi, false);
+                let l2 = q_mul_bound(&self.hi, &rhs.lo, false);
+                let h1 = q_mul_bound(&self.lo, &rhs.lo, true);
+                let h2 = q_mul_bound(&self.hi, &rhs.hi, true);
+                let lo = if q_cmp(&l1, &l2) != std::cmp::Ordering::Greater {
+                    l1
+                } else {
+                    l2
+                };
+                let hi = if q_cmp(&h1, &h2) != std::cmp::Ordering::Less {
+                    h1
+                } else {
+                    h2
+                };
+                (lo, hi)
             }
-            if p > &hi {
-                hi = p.clone();
-            }
-        }
+        };
         Self { lo, hi }.round_if_large()
     }
 
     pub fn sq(&self) -> Self {
-        let a = &self.lo * &self.lo;
-        let b = &self.hi * &self.hi;
-        let hi = if a >= b { a.clone() } else { b.clone() };
-        let lo = if self.contains_zero() {
-            q_zero()
-        } else if a <= b {
-            a
+        if !self.lo.is_negative() {
+            return Self {
+                lo: q_mul_bound(&self.lo, &self.lo, false),
+                hi: q_mul_bound(&self.hi, &self.hi, true),
+            }
+            .round_if_large();
+        }
+        if !self.hi.is_positive() {
+            return Self {
+                lo: q_mul_bound(&self.hi, &self.hi, false),
+                hi: q_mul_bound(&self.lo, &self.lo, true),
+            }
+            .round_if_large();
+        }
+        let m = if q_cmp(&(-&self.lo), &self.hi) != std::cmp::Ordering::Less {
+            &self.lo
         } else {
-            b
+            &self.hi
         };
-        Self { lo, hi }.round_if_large()
+        Self {
+            lo: q_zero(),
+            hi: q_mul_bound(m, m, true),
+        }
+        .round_if_large()
     }
 
     pub fn recip(&self) -> Option<Self> {
@@ -806,37 +861,25 @@ impl Interval {
         let b = self.hi.abs();
         Self {
             lo: q_zero(),
-            hi: if a >= b { a } else { b },
+            hi: if q_cmp(&a, &b) != std::cmp::Ordering::Less {
+                a
+            } else {
+                b
+            },
         }
     }
 
     pub fn min(&self, rhs: &Self) -> Self {
         Self {
-            lo: if self.lo <= rhs.lo {
-                self.lo.clone()
-            } else {
-                rhs.lo.clone()
-            },
-            hi: if self.hi <= rhs.hi {
-                self.hi.clone()
-            } else {
-                rhs.hi.clone()
-            },
+            lo: q_min_clone(&self.lo, &rhs.lo),
+            hi: q_min_clone(&self.hi, &rhs.hi),
         }
     }
 
     pub fn max(&self, rhs: &Self) -> Self {
         Self {
-            lo: if self.lo >= rhs.lo {
-                self.lo.clone()
-            } else {
-                rhs.lo.clone()
-            },
-            hi: if self.hi >= rhs.hi {
-                self.hi.clone()
-            } else {
-                rhs.hi.clone()
-            },
+            lo: q_max_clone(&self.lo, &rhs.lo),
+            hi: q_max_clone(&self.hi, &rhs.hi),
         }
     }
 
@@ -1025,25 +1068,617 @@ fn machin_pi(bits: u32) -> Interval {
     .round_outward(bits)
 }
 
+/// If `d == 2^k` for `d > 0`, returns `Some(k)`.
+#[inline]
+fn dyadic_shift(d: &BigInt) -> Option<u32> {
+    let bits = d.bits();
+    if bits == 0 {
+        return None;
+    }
+    let tz = d.trailing_zeros()?;
+    (tz + 1 == bits).then_some(tz as u32)
+}
+
+/// Fast exact equality for reduced `BigRational` without calling `Ratio::cmp`.
+#[inline]
+pub(crate) fn q_eq(a: &Q, b: &Q) -> bool {
+    a.numer() == b.numer() && a.denom() == b.denom()
+}
+
+/// Fast exact comparison for `BigRational` without `num_rational`'s recursive continued-fraction
+/// `div_mod_floor` loop.
+pub(crate) fn q_cmp(a: &Q, b: &Q) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let sa = a.numer().sign();
+    let sb = b.numer().sign();
+    if sa != sb {
+        return sa.cmp(&sb);
+    }
+    if sa == num_bigint::Sign::NoSign {
+        return Ordering::Equal;
+    }
+    if a.denom() == b.denom() {
+        return a.numer().cmp(b.numer());
+    }
+    if let (Some(ka), Some(kb)) = (dyadic_shift(a.denom()), dyadic_shift(b.denom())) {
+        return if ka < kb {
+            (a.numer() << (kb - ka)).cmp(b.numer())
+        } else {
+            a.numer().cmp(&(b.numer() << (ka - kb)))
+        };
+    }
+    let ab = a.numer().bits() + b.denom().bits();
+    let ba = b.numer().bits() + a.denom().bits();
+    let mag_ord = if ab + 2 <= ba {
+        Some(Ordering::Less)
+    } else if ba + 2 <= ab {
+        Some(Ordering::Greater)
+    } else {
+        None
+    };
+    if let Some(ord) = mag_ord {
+        return if sa == num_bigint::Sign::Minus {
+            ord.reverse()
+        } else {
+            ord
+        };
+    }
+    (a.numer() * b.denom()).cmp(&(b.numer() * a.denom()))
+}
+
+#[inline]
+fn q_min_clone(a: &Q, b: &Q) -> Q {
+    if q_cmp(a, b) != std::cmp::Ordering::Greater {
+        a.clone()
+    } else {
+        b.clone()
+    }
+}
+
+#[inline]
+fn q_max_clone(a: &Q, b: &Q) -> Q {
+    if q_cmp(a, b) != std::cmp::Ordering::Less {
+        a.clone()
+    } else {
+        b.clone()
+    }
+}
+
+fn req_bits_for_ratio(num_bits: u64, den_bits: u64, is_zero: bool) -> u32 {
+    let bits = i64::from(interval_bits());
+    let mag = if is_zero {
+        0
+    } else {
+        num_bits as i64 - den_bits as i64
+    };
+    (bits - mag).clamp(bits, 1024) as u32
+}
+
+fn round_dyadic_outward(num: BigInt, shift: u32, bits: u32, upper: bool) -> Q {
+    if num.is_zero() || shift <= bits {
+        return q_dyadic(num, shift);
+    }
+    let drop = shift - bits;
+    let rounded = if upper {
+        if num.is_negative() {
+            -((-num) >> drop)
+        } else {
+            ceil_pow2(num, drop)
+        }
+    } else if num.is_negative() {
+        -ceil_pow2(-num, drop)
+    } else {
+        num >> drop
+    };
+    q_dyadic(rounded, bits)
+}
+
+fn round_ratio_outward(num: BigInt, den: &BigInt, bits: u32, upper: bool) -> Q {
+    if let Some(shift) = dyadic_shift(den) {
+        return round_dyadic_outward(num, shift, bits, upper);
+    }
+    let down = |n: BigInt, d: &BigInt| {
+        if n.is_negative() {
+            -ceil_positive(-n, d)
+        } else {
+            n / d
+        }
+    };
+    let scaled = if upper {
+        -down((-num) << bits, den)
+    } else {
+        down(num << bits, den)
+    };
+    q_dyadic(scaled, bits)
+}
+
+fn round_q_outward(q: &Q, bits: u32, upper: bool) -> Q {
+    if let Some(shift) = dyadic_shift(q.denom()) {
+        if shift <= bits {
+            return q.clone();
+        }
+        return round_dyadic_outward(q.numer().clone(), shift, bits, upper);
+    }
+    round_ratio_outward(q.numer().clone(), q.denom(), bits, upper)
+}
+
+fn q_add_sub_bound(a: &Q, b: &Q, sub: bool, upper: bool) -> Q {
+    if b.is_zero() {
+        return a.clone();
+    }
+    if a.is_zero() {
+        return if sub { -b } else { b.clone() };
+    }
+    if let (Some(ka), Some(kb)) = (dyadic_shift(a.denom()), dyadic_shift(b.denom())) {
+        let (sum, k) = if ka == kb {
+            let s = if sub {
+                a.numer() - b.numer()
+            } else {
+                a.numer() + b.numer()
+            };
+            (s, ka)
+        } else if ka > kb {
+            let shifted = b.numer() << (ka - kb);
+            let s = if sub {
+                a.numer() - shifted
+            } else {
+                a.numer() + shifted
+            };
+            (s, ka)
+        } else {
+            let shifted = a.numer() << (kb - ka);
+            let s = if sub {
+                shifted - b.numer()
+            } else {
+                shifted + b.numer()
+            };
+            (s, kb)
+        };
+        let req = req_bits_for_ratio(sum.bits(), u64::from(k) + 1, sum.is_zero());
+        return if k > req + 32 {
+            round_dyadic_outward(sum, k, req, upper)
+        } else {
+            q_dyadic(sum, k)
+        };
+    }
+    if a.denom() == b.denom() {
+        let sum = if sub {
+            a.numer() - b.numer()
+        } else {
+            a.numer() + b.numer()
+        };
+        let req = req_bits_for_ratio(sum.bits(), a.denom().bits(), sum.is_zero());
+        return if a.denom().bits() > u64::from(req + 32) {
+            round_ratio_outward(sum, a.denom(), req, upper)
+        } else {
+            Q::new(sum, a.denom().clone())
+        };
+    }
+    let den_bits_est = a.denom().bits() + b.denom().bits();
+    let max_req = u64::from(interval_bits() + 32);
+    if den_bits_est > max_req {
+        let ad = a.numer() * b.denom();
+        let bd = b.numer() * a.denom();
+        let sum = if sub { ad - bd } else { ad + bd };
+        let den = a.denom() * b.denom();
+        let req = req_bits_for_ratio(sum.bits(), den.bits(), sum.is_zero());
+        if den.bits() > u64::from(req + 32) {
+            return round_ratio_outward(sum, &den, req, upper);
+        }
+        return Q::new(sum, den);
+    }
+    if sub { a - b } else { a + b }
+}
+
+fn q_add_bound(a: &Q, b: &Q, upper: bool) -> Q {
+    q_add_sub_bound(a, b, false, upper)
+}
+
+fn q_sub_bound(a: &Q, b: &Q, upper: bool) -> Q {
+    q_add_sub_bound(a, b, true, upper)
+}
+
+fn q_sub_exact(a: &Q, b: &Q) -> Q {
+    if b.is_zero() {
+        return a.clone();
+    }
+    if a.is_zero() {
+        return -b;
+    }
+    if let (Some(ka), Some(kb)) = (dyadic_shift(a.denom()), dyadic_shift(b.denom())) {
+        let (diff, k) = if ka == kb {
+            (a.numer() - b.numer(), ka)
+        } else if ka > kb {
+            (a.numer() - (b.numer() << (ka - kb)), ka)
+        } else {
+            ((a.numer() << (kb - ka)) - b.numer(), kb)
+        };
+        return q_dyadic(diff, k);
+    }
+    a - b
+}
+
+fn q_mul_bound(a: &Q, b: &Q, upper: bool) -> Q {
+    if a.is_zero() || b.is_zero() {
+        return q_zero();
+    }
+    if let (Some(ka), Some(kb)) = (dyadic_shift(a.denom()), dyadic_shift(b.denom())) {
+        let prod = a.numer() * b.numer();
+        let k = ka + kb;
+        let req = req_bits_for_ratio(prod.bits(), u64::from(k) + 1, false);
+        return if k > req + 32 {
+            round_dyadic_outward(prod, k, req, upper)
+        } else if ka > 0 && kb > 0 {
+            // Reduced dyadic fractions with positive shift have odd numerators, so their product is odd.
+            Q::new_raw(prod, BigInt::one() << k)
+        } else {
+            q_dyadic(prod, k)
+        };
+    }
+    let den_bits_est = a.denom().bits() + b.denom().bits();
+    if den_bits_est > u64::from(interval_bits() + 32) {
+        let num = a.numer() * b.numer();
+        let den = a.denom() * b.denom();
+        let req = req_bits_for_ratio(num.bits(), den.bits(), false);
+        if den.bits() > u64::from(req + 32) {
+            return round_ratio_outward(num, &den, req, upper);
+        }
+        return Q::new(num, den);
+    }
+    a * b
+}
+
+/// Exact `q * 2^shift` without running Euclidean GCD when scaling by a power of 2.
+pub(crate) fn q_scale_pow2(q: &Q, shift: i64) -> Q {
+    if q.is_zero() || shift == 0 {
+        return q.clone();
+    }
+    let abs = shift.unsigned_abs();
+    if shift > 0 {
+        if let Some(tz) = q.denom().trailing_zeros() {
+            let cancel = tz.min(abs);
+            let rem = abs - cancel;
+            let numer = if rem > 0 {
+                q.numer() << (rem as usize)
+            } else {
+                q.numer().clone()
+            };
+            let denom = if cancel > 0 {
+                q.denom() >> (cancel as usize)
+            } else {
+                q.denom().clone()
+            };
+            return Q::new_raw(numer, denom);
+        }
+        return Q::new_raw(q.numer() << (abs as usize), q.denom().clone());
+    }
+    if let Some(tz) = q.numer().trailing_zeros() {
+        let cancel = tz.min(abs);
+        let rem = abs - cancel;
+        let numer = if cancel > 0 {
+            q.numer() >> (cancel as usize)
+        } else {
+            q.numer().clone()
+        };
+        let denom = if rem > 0 {
+            q.denom() << (rem as usize)
+        } else {
+            q.denom().clone()
+        };
+        return Q::new_raw(numer, denom);
+    }
+    Q::new_raw(q.numer().clone(), q.denom() << (abs as usize))
+}
+
+fn round_rel_dyadic(num: BigInt, shift: u32, rel_bits: u64, upper: bool) -> Q {
+    if num.is_zero() {
+        return q_zero();
+    }
+    if num.bits() + u64::from(shift) < 3 * rel_bits {
+        return q_dyadic(num, shift);
+    }
+    let g = num.bits() as i64 - (i64::from(shift) + 1) - rel_bits as i64;
+    if g >= 0 {
+        let e = g as u32;
+        let drop = shift.saturating_add(e);
+        let rounded = if upper {
+            if num.is_negative() {
+                -((-num) >> drop)
+            } else {
+                ceil_pow2(num, drop)
+            }
+        } else if num.is_negative() {
+            -ceil_pow2(-num, drop)
+        } else {
+            num >> drop
+        };
+        Q::from_integer(rounded << (e as usize))
+    } else {
+        round_dyadic_outward(num, shift, (-g) as u32, upper)
+    }
+}
+
+fn round_rel_ratio(num: BigInt, den: &BigInt, rel_bits: u64, upper: bool) -> Q {
+    if num.is_zero() {
+        return q_zero();
+    }
+    if let Some(shift) = dyadic_shift(den) {
+        return round_rel_dyadic(num, shift, rel_bits, upper);
+    }
+    if num.bits() + den.bits() <= 3 * rel_bits {
+        return Q::new(num, den.clone());
+    }
+    let g = num.bits() as i64 - den.bits() as i64 - rel_bits as i64;
+    let div_bound = |n: BigInt, d: &BigInt| {
+        if upper {
+            if n.is_negative() {
+                -((-n) / d)
+            } else {
+                ceil_positive(n, d)
+            }
+        } else if n.is_negative() {
+            -ceil_positive(-n, d)
+        } else {
+            n / d
+        }
+    };
+    if g >= 0 {
+        let e = g as u32;
+        let scaled_den = den << (e as usize);
+        Q::from_integer(div_bound(num, &scaled_den) << (e as usize))
+    } else {
+        let e = (-g) as u32;
+        let scaled_num = num << (e as usize);
+        q_dyadic(div_bound(scaled_num, den), e)
+    }
+}
+
+pub(crate) fn round_q_rel(q: &Q, rel_bits: u64, upper: bool) -> Q {
+    if q.is_zero() || q.numer().bits() + q.denom().bits() <= 3 * rel_bits {
+        return q.clone();
+    }
+    round_rel_ratio(q.numer().clone(), q.denom(), rel_bits, upper)
+}
+
+fn q_add_sub_rel_bound(a: &Q, b: &Q, subtract: bool, rel_bits: u64, upper: bool) -> Q {
+    if b.is_zero() {
+        return round_q_rel(a, rel_bits, upper);
+    }
+    if a.is_zero() {
+        let val = if subtract { -b } else { b.clone() };
+        return round_q_rel(&val, rel_bits, upper);
+    }
+    if a.denom() == b.denom() {
+        let sum = if subtract {
+            a.numer() - b.numer()
+        } else {
+            a.numer() + b.numer()
+        };
+        return round_rel_ratio(sum, a.denom(), rel_bits, upper);
+    }
+    if let (Some(ka), Some(kb)) = (dyadic_shift(a.denom()), dyadic_shift(b.denom())) {
+        let (sum, k) = if ka < kb {
+            let scaled = a.numer() << ((kb - ka) as usize);
+            let sum = if subtract {
+                scaled - b.numer()
+            } else {
+                scaled + b.numer()
+            };
+            (sum, kb)
+        } else {
+            let scaled = b.numer() << ((ka - kb) as usize);
+            let sum = if subtract {
+                a.numer() - scaled
+            } else {
+                a.numer() + scaled
+            };
+            (sum, ka)
+        };
+        return round_rel_dyadic(sum, k, rel_bits, upper);
+    }
+    let an_bd = a.numer() * b.denom();
+    let bn_ad = b.numer() * a.denom();
+    let sum = if subtract {
+        an_bd - bn_ad
+    } else {
+        an_bd + bn_ad
+    };
+    let den = a.denom() * b.denom();
+    round_rel_ratio(sum, &den, rel_bits, upper)
+}
+
+fn q_mul_rel_bound(a: &Q, b: &Q, rel_bits: u64, upper: bool) -> Q {
+    if a.is_zero() || b.is_zero() {
+        return q_zero();
+    }
+    if let (Some(ka), Some(kb)) = (dyadic_shift(a.denom()), dyadic_shift(b.denom())) {
+        return round_rel_dyadic(a.numer() * b.numer(), ka + kb, rel_bits, upper);
+    }
+    let num = a.numer() * b.numer();
+    let den = a.denom() * b.denom();
+    round_rel_ratio(num, &den, rel_bits, upper)
+}
+
+fn q_div_rel_bound(a: &Q, b: &Q, rel_bits: u64, upper: bool) -> Q {
+    if a.is_zero() {
+        return q_zero();
+    }
+    let mut num = a.numer() * b.denom();
+    let mut den = a.denom() * b.numer();
+    if den.is_negative() {
+        num = -num;
+        den = -den;
+    }
+    round_rel_ratio(num, &den, rel_bits, upper)
+}
+
+pub(crate) fn interval_add_rel(a: &Interval, b: &Interval, rel_bits: u64) -> Interval {
+    Interval::new(
+        q_add_sub_rel_bound(&a.lo, &b.lo, false, rel_bits, false),
+        q_add_sub_rel_bound(&a.hi, &b.hi, false, rel_bits, true),
+    )
+}
+
+pub(crate) fn interval_sub_rel(a: &Interval, b: &Interval, rel_bits: u64) -> Interval {
+    Interval::new(
+        q_add_sub_rel_bound(&a.lo, &b.hi, true, rel_bits, false),
+        q_add_sub_rel_bound(&a.hi, &b.lo, true, rel_bits, true),
+    )
+}
+
+pub(crate) fn interval_mul_rel(a: &Interval, b: &Interval, rel_bits: u64) -> Interval {
+    let a_lo_neg = a.lo.is_negative();
+    let a_hi_pos = a.hi.is_positive();
+    let b_lo_neg = b.lo.is_negative();
+    let b_hi_pos = b.hi.is_positive();
+    let (lo, hi) = if !a_lo_neg && !b_lo_neg {
+        (
+            q_mul_rel_bound(&a.lo, &b.lo, rel_bits, false),
+            q_mul_rel_bound(&a.hi, &b.hi, rel_bits, true),
+        )
+    } else if !a_hi_pos && !b_hi_pos {
+        (
+            q_mul_rel_bound(&a.hi, &b.hi, rel_bits, false),
+            q_mul_rel_bound(&a.lo, &b.lo, rel_bits, true),
+        )
+    } else if !a_lo_neg && !b_hi_pos {
+        (
+            q_mul_rel_bound(&a.hi, &b.lo, rel_bits, false),
+            q_mul_rel_bound(&a.lo, &b.hi, rel_bits, true),
+        )
+    } else if !a_hi_pos && !b_lo_neg {
+        (
+            q_mul_rel_bound(&a.lo, &b.hi, rel_bits, false),
+            q_mul_rel_bound(&a.hi, &b.lo, rel_bits, true),
+        )
+    } else if !a_lo_neg {
+        (
+            q_mul_rel_bound(&a.hi, &b.lo, rel_bits, false),
+            q_mul_rel_bound(&a.hi, &b.hi, rel_bits, true),
+        )
+    } else if !a_hi_pos {
+        (
+            q_mul_rel_bound(&a.lo, &b.hi, rel_bits, false),
+            q_mul_rel_bound(&a.lo, &b.lo, rel_bits, true),
+        )
+    } else if !b_lo_neg {
+        (
+            q_mul_rel_bound(&a.lo, &b.hi, rel_bits, false),
+            q_mul_rel_bound(&a.hi, &b.hi, rel_bits, true),
+        )
+    } else if !b_hi_pos {
+        (
+            q_mul_rel_bound(&a.hi, &b.lo, rel_bits, false),
+            q_mul_rel_bound(&a.lo, &b.lo, rel_bits, true),
+        )
+    } else {
+        let lo1 = q_mul_rel_bound(&a.lo, &b.hi, rel_bits, false);
+        let lo2 = q_mul_rel_bound(&a.hi, &b.lo, rel_bits, false);
+        let hi1 = q_mul_rel_bound(&a.lo, &b.lo, rel_bits, true);
+        let hi2 = q_mul_rel_bound(&a.hi, &b.hi, rel_bits, true);
+        (q_min_clone(&lo1, &lo2), q_max_clone(&hi1, &hi2))
+    };
+    Interval::new(lo, hi)
+}
+
+pub(crate) fn interval_sq_rel(a: &Interval, rel_bits: u64) -> Interval {
+    if !a.lo.is_negative() {
+        Interval::new(
+            q_mul_rel_bound(&a.lo, &a.lo, rel_bits, false),
+            q_mul_rel_bound(&a.hi, &a.hi, rel_bits, true),
+        )
+    } else if !a.hi.is_positive() {
+        Interval::new(
+            q_mul_rel_bound(&a.hi, &a.hi, rel_bits, false),
+            q_mul_rel_bound(&a.lo, &a.lo, rel_bits, true),
+        )
+    } else {
+        let neg_lo = -a.lo.clone();
+        let hi_base = if q_cmp(&neg_lo, &a.hi).is_ge() {
+            &a.lo
+        } else {
+            &a.hi
+        };
+        Interval::new(q_zero(), q_mul_rel_bound(hi_base, hi_base, rel_bits, true))
+    }
+}
+
+pub(crate) fn interval_div_rel(a: &Interval, b: &Interval, rel_bits: u64) -> Option<Interval> {
+    if b.contains_zero() {
+        return None;
+    }
+    let (lo, hi) = if b.lo.is_positive() {
+        let lo = if a.lo.is_negative() {
+            q_div_rel_bound(&a.lo, &b.lo, rel_bits, false)
+        } else {
+            q_div_rel_bound(&a.lo, &b.hi, rel_bits, false)
+        };
+        let hi = if a.hi.is_positive() {
+            q_div_rel_bound(&a.hi, &b.lo, rel_bits, true)
+        } else {
+            q_div_rel_bound(&a.hi, &b.hi, rel_bits, true)
+        };
+        (lo, hi)
+    } else {
+        let lo = if a.hi.is_positive() {
+            q_div_rel_bound(&a.hi, &b.hi, rel_bits, false)
+        } else {
+            q_div_rel_bound(&a.hi, &b.lo, rel_bits, false)
+        };
+        let hi = if a.lo.is_negative() {
+            q_div_rel_bound(&a.lo, &b.hi, rel_bits, true)
+        } else {
+            q_div_rel_bound(&a.lo, &b.lo, rel_bits, true)
+        };
+        (lo, hi)
+    };
+    Some(Interval::new(lo, hi))
+}
+
+/// Reduced exact rational `numer / 2^shift` without running Euclidean GCD.
+pub(crate) fn q_dyadic(numer: BigInt, shift: u32) -> Q {
+    if numer.is_zero() || shift == 0 {
+        return Q::from_integer(numer);
+    }
+    let tz = numer
+        .trailing_zeros()
+        .map_or(0, |z| z.min(u64::from(shift)) as u32);
+    Q::new_raw(numer >> tz, BigInt::one() << (shift - tz))
+}
+
+/// Exact `ceil(n / 2^shift)` for `n >= 0`.
+fn ceil_pow2(n: BigInt, shift: u32) -> BigInt {
+    if shift == 0 || n.is_zero() {
+        return n;
+    }
+    ((n - 1u8) >> shift) + 1u8
+}
+
+/// Exact `ceil(n / d)` for `n >= 0` and `d > 0`.
+fn ceil_positive_u64(n: BigInt, d: u64) -> BigInt {
+    if n.is_zero() {
+        return n;
+    }
+    (n + (d - 1)) / d
+}
+
 fn sqrt_point_lo(x: &Q, bits: u32) -> Q {
     if x.is_zero() {
         return q_zero();
     }
-    let scale2 = BigInt::one() << (2 * bits);
-    let scaled = (x * &scale2).floor().to_integer();
+    let scaled = (x.numer() << (2 * bits)) / x.denom();
     let r = scaled.sqrt();
-    Q::new(r, BigInt::one() << bits)
+    q_dyadic(r, bits)
 }
 
 fn sqrt_point_hi(x: &Q, bits: u32) -> Q {
     if x.is_zero() {
         return q_zero();
     }
-    let scale2 = BigInt::one() << (2 * bits);
-    let scaled = (x * &scale2).ceil().to_integer();
+    let scaled = ceil_positive(x.numer() << (2 * bits), x.denom());
     let r = scaled.sqrt();
     let r = if &r * &r < scaled { r + 1 } else { r };
-    Q::new(r, BigInt::one() << bits)
+    q_dyadic(r, bits)
 }
 
 fn exp_point(x: &Q, bits: u32) -> Interval {
@@ -1054,53 +1689,63 @@ fn exp_point(x: &Q, bits: u32) -> Interval {
         let pos = exp_point(&(-x), bits);
         return pos.recip().expect("exp is strictly positive");
     }
-    // Halve x until r <= 1/2.
-    let mut shifts: u32 = 0;
-    let mut r = x.clone();
-    let half = q_rat(1, 2);
-    while r > half {
-        r /= q_int(2);
+    // Find minimal shifts >= 0 so r = x / 2^shifts <= 1/2, i.e. 2 * x.numer() <= x.denom() << shifts.
+    let num2 = x.numer() << 1usize;
+    let mut shifts = num2.bits().saturating_sub(x.denom().bits()) as u32;
+    let mut r_den = x.denom() << shifts;
+    if num2 > r_den {
         shifts += 1;
+        r_den <<= 1usize;
     }
     let precision = bits + shifts + 16;
+    let r_shifted = x.numer() << precision;
+    let r_lo = &r_shifted / &r_den;
+    let r_hi = ceil_positive(r_shifted, &r_den);
     let scale = BigInt::one() << precision;
     let mut lower = scale.clone();
-    let mut upper = scale.clone();
+    let mut upper = scale;
     let mut sum_lo = lower.clone();
     let mut sum_hi = upper.clone();
     let terms = 44 + bits.saturating_sub(INTERVAL_BITS).div_ceil(6);
     for k in 1..=terms {
-        let denominator = r.denom() * k;
-        lower = lower * r.numer() / &denominator;
-        upper = ceil_positive(upper * r.numer(), &denominator);
+        lower = ((lower * &r_lo) >> precision) / k;
+        upper = ceil_positive_u64(ceil_pow2(upper * &r_hi, precision), u64::from(k));
         sum_lo += &lower;
         sum_hi += &upper;
     }
     // The nonnegative Taylor tail is at most twice the next term.
-    sum_hi += ceil_positive(upper * r.numer() * 2, &(r.denom() * (terms + 1)));
-    let mut acc = Interval::new(Q::new(sum_lo, scale.clone()), Q::new(sum_hi, scale));
+    sum_hi += ceil_positive_u64(
+        ceil_pow2(upper * &r_hi * 2u32, precision),
+        u64::from(terms + 1),
+    );
     for _ in 0..shifts {
-        acc = Interval::new(acc.lo.pow(2), acc.hi.pow(2)).round_outward(precision);
+        sum_lo = (&sum_lo * &sum_lo) >> precision;
+        sum_hi = ceil_pow2(&sum_hi * &sum_hi, precision);
     }
-    acc.round_outward(bits)
+    let drop = precision - bits;
+    Interval::new(
+        q_dyadic(sum_lo >> drop, bits),
+        q_dyadic(ceil_pow2(sum_hi, drop), bits),
+    )
 }
 
 // Factor out r for sine so rounding the series preserves the scale near zero.
 fn circular_series(r: &Interval, start: i128, bits: u32) -> Interval {
-    let scale = BigInt::one() << (bits + 16);
+    let precision = bits + 16;
+    let scale = BigInt::one() << precision;
     let factor = r.sq();
-    let factor_lo = factor.lo.numer() * &scale / factor.lo.denom();
-    let factor_hi = ceil_positive(factor.hi.numer() * &scale, factor.hi.denom());
+    let factor_lo = (factor.lo.numer() << precision) / factor.lo.denom();
+    let factor_hi = ceil_positive(factor.hi.numer() << precision, factor.hi.denom());
     let mut lower = scale.clone();
     let mut upper = scale.clone();
     let mut sum_lo = scale.clone();
-    let mut sum_hi = scale.clone();
+    let mut sum_hi = scale;
     let terms = 16 + i128::from(bits.saturating_sub(INTERVAL_BITS).div_ceil(10));
     for j in 1..=terms {
         let n = start + 2 * j;
-        let divisor = &scale * (n * (n - 1));
-        lower = lower * &factor_lo / &divisor;
-        upper = ceil_positive(upper * &factor_hi, &divisor);
+        let denom = (n * (n - 1)) as u64;
+        lower = ((lower * &factor_lo) >> precision) / denom;
+        upper = ceil_positive_u64(ceil_pow2(upper * &factor_hi, precision), denom);
         if j % 2 == 0 {
             sum_lo += &lower;
             sum_hi += &upper;
@@ -1111,10 +1756,11 @@ fn circular_series(r: &Interval, start: i128, bits: u32) -> Interval {
     }
     // On |r| <= 1 the first omitted alternating term bounds the tail.
     let n = start + 2 * (terms + 1);
-    let error = ceil_positive(upper * factor_hi, &(&scale * (n * (n - 1))));
+    let denom = (n * (n - 1)) as u64;
+    let error = ceil_positive_u64(ceil_pow2(upper * factor_hi, precision), denom);
     let enclosure = Interval::new(
-        Q::new(sum_lo - &error, scale.clone()),
-        Q::new(sum_hi + error, scale),
+        q_dyadic(sum_lo - &error, precision),
+        q_dyadic(sum_hi + error, precision),
     );
     if start == 0 {
         enclosure
@@ -1149,32 +1795,30 @@ fn ln_point_uncached(x: &Q, bits: u32) -> Option<Interval> {
     if k.unsigned_abs() > 100_000 {
         return None;
     }
-    let shift_scale = if k >= 0 {
-        Q::new(BigInt::one(), BigInt::one() << (k as usize))
+    let (mut m_num, mut m_den) = if k >= 0 {
+        (x.numer().clone(), x.denom() << (k as usize))
     } else {
-        Q::from_integer(BigInt::one() << ((-k) as usize))
+        (x.numer() << ((-k) as usize), x.denom().clone())
     };
-    let mut m = x * shift_scale;
-    let lo_cut = q_rat(2, 3);
-    let hi_cut = q_rat(4, 3);
-    let two = q_int(2);
-    while m > hi_cut {
-        m /= &two;
+    while &m_num * 3u8 > &m_den << 2usize {
+        m_den <<= 1usize;
         k += 1;
     }
-    while m < lo_cut {
-        m *= &two;
+    while &m_num * 3u8 < &m_den << 1usize {
+        m_num <<= 1usize;
         k -= 1;
     }
     let work_bits = bits + 24;
     // Keep simple ratios exact. Bound the series cost for large denominators by rounding outward.
-    let ln_m = if m.denom().bits() <= u64::from(work_bits + 16) {
-        ln_reduced(&m, work_bits)
+    let ln_m = if m_den.bits() <= u64::from(work_bits + 16) {
+        ln_reduced_ratio(&m_num, &m_den, work_bits)
     } else {
-        let m_iv = Interval::point(m).round_outward(work_bits + 16);
+        let round_bits = work_bits + 16;
+        let lo = round_ratio_outward(m_num.clone(), &m_den, round_bits, false);
+        let hi = round_ratio_outward(m_num, &m_den, round_bits, true);
         Interval::new(
-            ln_reduced(&m_iv.lo, work_bits).lo,
-            ln_reduced(&m_iv.hi, work_bits).hi,
+            ln_reduced_ratio(lo.numer(), lo.denom(), work_bits).lo,
+            ln_reduced_ratio(hi.numer(), hi.denom(), work_bits).hi,
         )
     };
     if k == 0 {
@@ -1188,36 +1832,41 @@ fn ln_point_uncached(x: &Q, bits: u32) -> Option<Interval> {
 }
 
 fn ln_reduced(m: &Q, bits: u32) -> Interval {
-    let one = q_one();
-    let u = (m - &one) / (m + &one);
-    let scale = BigInt::one() << (bits + 16);
-    let u_abs = u.abs();
-    let ratio = &u_abs * &u_abs;
-    let numerator = u_abs.numer() * &scale;
-    let mut lower = &numerator / u_abs.denom();
-    let mut upper = ceil_positive(numerator, u_abs.denom());
+    ln_reduced_ratio(m.numer(), m.denom(), bits)
+}
+
+fn ln_reduced_ratio(m_num: &BigInt, m_den: &BigInt, bits: u32) -> Interval {
+    let precision = bits + 16;
+    let diff = m_num - m_den;
+    let negative = diff.is_negative();
+    let u_num = diff.abs();
+    let u_den = m_num + m_den;
+    let ratio_num = &u_num * &u_num;
+    let ratio_den = &u_den * &u_den;
+    let ratio_shifted = &ratio_num << precision;
+    let r_lo = &ratio_shifted / &ratio_den;
+    let r_hi = ceil_positive(ratio_shifted, &ratio_den);
+    let u_shifted = &u_num << precision;
+    let mut lower = &u_shifted / &u_den;
+    let mut upper = ceil_positive(u_shifted, &u_den);
     let mut lo = BigInt::zero();
     let mut hi = BigInt::zero();
     let terms = 32 + bits.saturating_sub(INTERVAL_BITS + 24).div_ceil(4);
     for j in 0..terms {
-        let divisor = BigInt::from(2 * j + 1);
-        lo += &lower / &divisor;
-        hi += ceil_positive(upper.clone(), &divisor);
-        lower = lower * ratio.numer() / ratio.denom();
-        upper = ceil_positive(upper * ratio.numer(), ratio.denom());
+        let divisor = u64::from(2 * j + 1);
+        lo += &lower / divisor;
+        hi += ceil_positive_u64(upper.clone(), divisor);
+        lower = (&lower * &r_lo) >> precision;
+        upper = ceil_pow2(&upper * &r_hi, precision);
     }
     // Bound the first omitted power and its geometric tail before restoring the sign.
     hi += ceil_positive(
-        upper * ratio.denom(),
-        &((ratio.denom() - ratio.numer()) * (2 * terms + 1)),
+        upper * &ratio_den,
+        &((&ratio_den - &ratio_num) * u64::from(2 * terms + 1)),
     );
-    let positive = Interval::new(Q::new(lo * 2, scale.clone()), Q::new(hi * 2, scale));
-    if u.is_negative() {
-        positive.neg()
-    } else {
-        positive
-    }
-    .round_outward(bits)
+    // Multiply by 2 and round from `bits + 16` down to `bits` (net shift right by 15).
+    let positive = Interval::new(q_dyadic(lo >> 15, bits), q_dyadic(ceil_pow2(hi, 15), bits));
+    if negative { positive.neg() } else { positive }
 }
 
 fn ceil_positive(n: BigInt, d: &BigInt) -> BigInt {
@@ -1338,6 +1987,10 @@ impl Jet6 {
         (s, c)
     }
 
+    pub fn is_constant(&self) -> bool {
+        self.c[1..].iter().all(Interval::is_zero)
+    }
+
     pub fn constant(v: Interval) -> Self {
         let z = Interval::point(q_zero());
         Self {
@@ -1379,6 +2032,30 @@ impl Jet6 {
     }
 
     pub fn mul(&self, rhs: &Self) -> Self {
+        if self.is_constant() {
+            let s = &self.c[0];
+            return Self {
+                c: std::array::from_fn(|k| {
+                    if rhs.c[k].is_zero() {
+                        Interval::point(q_zero())
+                    } else {
+                        s.mul(&rhs.c[k])
+                    }
+                }),
+            };
+        }
+        if rhs.is_constant() {
+            let s = &rhs.c[0];
+            return Self {
+                c: std::array::from_fn(|k| {
+                    if self.c[k].is_zero() {
+                        Interval::point(q_zero())
+                    } else {
+                        self.c[k].mul(s)
+                    }
+                }),
+            };
+        }
         let c = std::array::from_fn(|k| {
             let mut acc = Interval::point(q_zero());
             for j in 0..=k {
@@ -1394,6 +2071,17 @@ impl Jet6 {
 
     pub fn div(&self, rhs: &Self) -> Option<Self> {
         let inv_b0 = rhs.c[0].recip()?;
+        if rhs.is_constant() {
+            return Some(Self {
+                c: std::array::from_fn(|k| {
+                    if self.c[k].is_zero() {
+                        Interval::point(q_zero())
+                    } else {
+                        self.c[k].mul(&inv_b0)
+                    }
+                }),
+            });
+        }
         let mut out: [Interval; 7] = std::array::from_fn(|_| Interval::point(q_zero()));
         for k in 0..7 {
             let mut sum = self.c[k].clone();
@@ -1413,6 +2101,9 @@ impl Jet6 {
     pub fn pow_int(&self, exp: i32) -> Option<Self> {
         if exp == 0 {
             return Some(Self::constant(Interval::point(q_one())));
+        }
+        if self.is_constant() {
+            return Some(Self::constant(self.c[0].pow_int(exp)?));
         }
         if exp < 0 {
             let pos = self.pow_int(exp.checked_neg()?)?;
@@ -1435,6 +2126,9 @@ impl Jet6 {
 
     pub fn sqrt(&self) -> Option<Self> {
         let s0 = self.c[0].sqrt()?;
+        if self.is_constant() {
+            return Some(Self::constant(s0));
+        }
         if s0.contains_zero() {
             return None;
         }
@@ -1457,9 +2151,12 @@ impl Jet6 {
         Some(Self { c: out })
     }
 
-    pub fn exp(&self) -> Self {
+    fn exp_with_c0(&self, e0: Interval) -> Self {
+        if self.is_constant() {
+            return Self::constant(e0);
+        }
         let mut out: [Interval; 7] = std::array::from_fn(|_| Interval::point(q_zero()));
-        out[0] = self.c[0].exp();
+        out[0] = e0;
         for k in 1..7 {
             let mut sum = Interval::point(q_zero());
             for j in 1..=k {
@@ -1476,10 +2173,18 @@ impl Jet6 {
         Self { c: out }
     }
 
+    pub fn exp(&self) -> Self {
+        self.exp_with_c0(self.c[0].exp())
+    }
+
     pub fn ln(&self) -> Option<Self> {
+        let l0 = self.c[0].ln()?;
+        if self.is_constant() {
+            return Some(Self::constant(l0));
+        }
         let inv_a0 = self.c[0].recip()?;
         let mut out: [Interval; 7] = std::array::from_fn(|_| Interval::point(q_zero()));
-        out[0] = self.c[0].ln()?;
+        out[0] = l0;
         for k in 1..7 {
             let mut sum = self.c[k].mul(&Interval::from_int(k as i128));
             for j in 1..k {
@@ -1511,15 +2216,15 @@ impl Jet6 {
     }
 
     pub(crate) fn pow_constant(&self, p: &Interval) -> Option<Self> {
+        if self.is_constant() {
+            return Some(Self::constant(self.c[0].pow_interval(p)?));
+        }
         if self.c[0].lo.is_positive() {
             let log = self.ln()?.mul(&Self::constant(p.clone()));
-            log.c[0].try_exp()?;
-            return Some(log.exp());
+            let e0 = log.c[0].try_exp()?;
+            return Some(log.exp_with_c0(e0));
         }
         let value = self.c[0].pow_interval(p)?;
-        if self.c[1..].iter().all(Interval::is_zero) {
-            return Some(Self::constant(value));
-        }
         if p.lo <= q_int(6) {
             return None;
         }
@@ -1844,10 +2549,13 @@ fn adaptive_enclosure(
             .iter()
             .fold(Interval::from_int(0), |acc, p| add(&acc, &p.enclosure));
         if let Some(prev) = previous {
-            total = Interval::new(total.lo.max(prev.lo), total.hi.min(prev.hi));
+            total = Interval::new(
+                q_max_clone(&total.lo, &prev.lo),
+                q_min_clone(&total.hi, &prev.hi),
+            );
         }
         let allowed = tolerance.width_for(&total);
-        if total.width() <= allowed || stop(&total) {
+        if q_cmp(&total.width(), &allowed) != std::cmp::Ordering::Greater || stop(&total) {
             return Some((total, false));
         }
         let capacity = (MAX_PANELS - panels.len()).min(remaining_evals / 2);
@@ -1859,12 +2567,14 @@ fn adaptive_enclosure(
             .enumerate()
             .filter_map(|(index, p)| {
                 let width = p.enclosure.width();
-                (p.depth < MAX_BISECTIONS && &width * &span > &allowed * (&p.x1 - &p.x0))
+                (p.depth < MAX_BISECTIONS
+                    && q_cmp(&(&width * &span), &(&allowed * q_sub_exact(&p.x1, &p.x0)))
+                        == std::cmp::Ordering::Greater)
                     .then_some((index, width))
             })
             .collect();
         if splits.len() > capacity {
-            splits.sort_unstable_by(|(i, a), (j, b)| b.cmp(a).then(i.cmp(j)));
+            splits.sort_unstable_by(|(i, a), (j, b)| q_cmp(b, a).then(i.cmp(j)));
             splits.truncate(capacity);
             splits.sort_unstable_by_key(|(index, _)| *index);
         }
@@ -1888,8 +2598,10 @@ fn adaptive_enclosure(
                 return limits.retain_on_failure.then_some((total, true));
             };
             if p.depth >= limits.stall_after
-                && left.enclosure.width() + right.enclosure.width()
-                    >= &stall_ratio * p.enclosure.width()
+                && q_cmp(
+                    &(left.enclosure.width() + right.enclosure.width()),
+                    &(&stall_ratio * p.enclosure.width()),
+                ) != std::cmp::Ordering::Less
             {
                 left.depth = MAX_BISECTIONS;
                 right.depth = MAX_BISECTIONS;
@@ -1901,6 +2613,7 @@ fn adaptive_enclosure(
     }
 }
 
+#[derive(Clone)]
 pub(super) struct GaussLegendre3 {
     node_offset: Interval,
     w_edge: Interval,
@@ -1909,6 +2622,18 @@ pub(super) struct GaussLegendre3 {
 
 impl GaussLegendre3 {
     pub(super) fn new() -> Option<Self> {
+        static STANDARD: OnceLock<GaussLegendre3> = OnceLock::new();
+        if interval_bits() == INTERVAL_BITS {
+            return Some(
+                STANDARD
+                    .get_or_init(|| Self {
+                        node_offset: Interval::point(q_rat(3, 5)).sqrt().expect("sqrt(3/5)"),
+                        w_edge: Interval::point(q_rat(5, 9)),
+                        w_mid: Interval::point(q_rat(8, 9)),
+                    })
+                    .clone(),
+            );
+        }
         Some(Self {
             node_offset: Interval::point(q_rat(3, 5)).sqrt()?,
             w_edge: Interval::point(q_rat(5, 9)),
@@ -1967,6 +2692,134 @@ impl GaussLegendre3 {
 // Exact rational LDL^T & validated interval quadratic form
 // ---------------------------------------------------------------------------
 
+fn bigint_lcm(a: &BigInt, b: &BigInt) -> BigInt {
+    if a == b || b.is_one() {
+        return a.clone();
+    }
+    if a.is_one() {
+        return b.clone();
+    }
+    // `Q::new(a, b).denom()` is `b / gcd(a, b)` via `num_bigint`'s binary GCD.
+    a * Q::new(a.clone(), b.clone()).denom()
+}
+
+fn ldlt_factor_component_rational(
+    cov: &[Vec<Q>],
+    comp: &[usize],
+    l: &mut [Vec<Q>],
+    d: &mut [Q],
+) -> bool {
+    let k = comp.len();
+    let mut row_nz: Vec<Vec<usize>> = vec![Vec::new(); k];
+    for j in 0..k {
+        let cj = comp[j];
+        let mut diag = cov[cj][cj].clone();
+        let mut ld_row: Vec<(usize, Q)> = Vec::with_capacity(row_nz[j].len());
+        for &m in &row_nz[j] {
+            let cm = comp[m];
+            let ljm = &l[cj][cm];
+            let u = ljm * &d[cm];
+            diag -= ljm * &u;
+            ld_row.push((cm, u));
+        }
+        if !diag.is_positive() {
+            return false;
+        }
+        d[cj] = diag;
+        l[cj][cj] = q_one();
+        for i in (j + 1)..k {
+            let ci = comp[i];
+            let mut sum = cov[ci][cj].clone();
+            if !ld_row.is_empty() && !row_nz[i].is_empty() {
+                for (cm, u) in &ld_row {
+                    if !l[ci][*cm].is_zero() {
+                        sum -= &l[ci][*cm] * u;
+                    }
+                }
+            }
+            if !sum.is_zero() {
+                l[ci][cj] = sum / &d[cj];
+                row_nz[i].push(j);
+            }
+        }
+    }
+    true
+}
+
+/// Fraction-free (Bareiss) exact LDL^T for a connected component scaled by `common_den`:
+/// avoids per-element rational GCD inside the O(k^3) elimination loop.
+fn ldlt_factor_component_bareiss(
+    cov: &[Vec<Q>],
+    comp: &[usize],
+    common_den: &BigInt,
+    l: &mut [Vec<Q>],
+    d: &mut [Q],
+) -> bool {
+    let k = comp.len();
+    let mut m: Vec<Vec<BigInt>> = Vec::with_capacity(k);
+    for (i, &ci) in comp.iter().enumerate() {
+        let mut row = Vec::with_capacity(i + 1);
+        for &cj in &comp[..=i] {
+            let entry = &cov[ci][cj];
+            if entry.is_zero() {
+                row.push(BigInt::zero());
+            } else if entry.denom() == common_den {
+                row.push(entry.numer().clone());
+            } else {
+                row.push(entry.numer() * (common_den / entry.denom()));
+            }
+        }
+        m.push(row);
+    }
+    let mut prev_pivot = BigInt::one();
+    for j in 0..k {
+        let pivot = m[j][j].clone();
+        if !pivot.is_positive() {
+            return false;
+        }
+        let cj = comp[j];
+        d[cj] = Q::new(pivot.clone(), &prev_pivot * common_den);
+        l[cj][cj] = q_one();
+        for i in (j + 1)..k {
+            if !m[i][j].is_zero() {
+                l[comp[i]][cj] = Q::new(m[i][j].clone(), pivot.clone());
+            }
+        }
+        if j + 1 < k {
+            let col_j: Vec<BigInt> = (j + 1..k).map(|i| m[i][j].clone()).collect();
+            let prev_is_one = prev_pivot.is_one();
+            for (di, i) in (j + 1..k).enumerate() {
+                let mij = &col_j[di];
+                let mij_zero = mij.is_zero();
+                let row_i = &mut m[i];
+                for (dr, r) in (j + 1..=i).enumerate() {
+                    let mrj = &col_j[dr];
+                    let mir = &row_i[r];
+                    if mir.is_zero() && (mij_zero || mrj.is_zero()) {
+                        continue;
+                    }
+                    let num = if mij_zero || mrj.is_zero() {
+                        &pivot * mir
+                    } else if mir.is_zero() {
+                        -(mij * mrj)
+                    } else {
+                        &pivot * mir - mij * mrj
+                    };
+                    if prev_is_one {
+                        row_i[r] = num;
+                    } else {
+                        let q = &num / &prev_pivot;
+                        debug_assert_eq!(&q * &prev_pivot, num);
+                        row_i[r] = q;
+                    }
+                }
+            }
+        }
+        prev_pivot = pivot;
+    }
+    true
+}
+
 pub fn ldlt_factor(cov: &[Vec<Q>]) -> Option<(Vec<Vec<Q>>, Vec<Q>)> {
     let n = cov.len();
     if n == 0 || cov.iter().any(|row| row.len() != n) {
@@ -1974,29 +2827,62 @@ pub fn ldlt_factor(cov: &[Vec<Q>]) -> Option<(Vec<Vec<Q>>, Vec<Q>)> {
     }
     for (i, row_i) in cov.iter().enumerate() {
         for (j, row_j) in cov.iter().enumerate().skip(i + 1) {
-            if row_i[j] != row_j[i] {
+            if !q_eq(&row_i[j], &row_j[i]) {
                 return None;
             }
         }
     }
     let mut l = vec![vec![q_zero(); n]; n];
     let mut d = vec![q_zero(); n];
-    for j in 0..n {
-        let mut diag = cov[j][j].clone();
-        for k in 0..j {
-            diag -= &l[j][k] * &l[j][k] * &d[k];
+    let mut visited = vec![false; n];
+    let mut stack = Vec::new();
+    for start in 0..n {
+        if visited[start] {
+            continue;
         }
-        if !diag.is_positive() {
-            return None;
-        }
-        d[j] = diag;
-        l[j][j] = q_one();
-        for i in (j + 1)..n {
-            let mut sum = cov[i][j].clone();
-            for k in 0..j {
-                sum -= &l[i][k] * &l[j][k] * &d[k];
+        visited[start] = true;
+        let mut comp = vec![start];
+        stack.push(start);
+        while let Some(u) = stack.pop() {
+            for (v, val) in cov[u].iter().enumerate() {
+                if !visited[v] && !val.is_zero() {
+                    visited[v] = true;
+                    comp.push(v);
+                    stack.push(v);
+                }
             }
-            l[i][j] = sum / &d[j];
+        }
+        if comp.len() == 1 {
+            let i = comp[0];
+            if !cov[i][i].is_positive() {
+                return None;
+            }
+            d[i] = cov[i][i].clone();
+            l[i][i] = q_one();
+            continue;
+        }
+        comp.sort_unstable();
+        let mut common_den = BigInt::one();
+        let mut use_bareiss = true;
+        'lcm: for (i, &ci) in comp.iter().enumerate() {
+            for &cj in &comp[..=i] {
+                let entry = &cov[ci][cj];
+                if !entry.is_zero() {
+                    common_den = bigint_lcm(&common_den, entry.denom());
+                    if common_den.bits() > 512 {
+                        use_bareiss = false;
+                        break 'lcm;
+                    }
+                }
+            }
+        }
+        let ok = if use_bareiss {
+            ldlt_factor_component_bareiss(cov, &comp, &common_den, &mut l, &mut d)
+        } else {
+            ldlt_factor_component_rational(cov, &comp, &mut l, &mut d)
+        };
+        if !ok {
+            return None;
         }
     }
     Some((l, d))
@@ -2409,5 +3295,101 @@ mod adaptive_tests {
         .unwrap();
         assert_eq!(splits, 8);
         assert_eq!(result, parameter);
+    }
+
+    #[test]
+    fn fast_dyadic_and_q_cmp_match_exact_rational_order_and_enclosure() {
+        let samples = [
+            q_zero(),
+            q_int(-12),
+            q_int(12),
+            q_rat(-12, 8),
+            q_rat(-3, 4),
+            q_rat(-1, 3),
+            q_rat(-1, 1024),
+            q_rat(1, 1024),
+            q_rat(1, 3),
+            q_rat(2, 3),
+            q_rat(3, 4),
+            q_rat(999_999, 1_000_000),
+            q_rat(1_000_000, 999_999),
+            q_dyadic(BigInt::from(-12), 2),
+            q_dyadic(BigInt::from(-12), 1),
+            q_dyadic(BigInt::from(-6), 3),
+            q_dyadic(BigInt::from(0), 17),
+        ];
+        for a in &samples {
+            assert!(a.denom().is_positive());
+            for b in &samples {
+                assert_eq!(q_cmp(a, b), a.cmp(b), "q_cmp({a}, {b})");
+                assert_eq!(q_eq(a, b), a == b, "q_eq({a}, {b})");
+            }
+        }
+        // Verify outward rounding encloses exact sums, differences, and products across sign quadrants.
+        let intervals = [
+            Interval::new(q_rat(-5, 3), q_rat(-1, 7)),
+            Interval::new(q_rat(-2, 3), q_rat(3, 5)),
+            Interval::new(q_rat(1, 11), q_rat(7, 3)),
+        ];
+        for a in &intervals {
+            for b in &intervals {
+                let prod = a.mul(b);
+                for x in [&a.lo, &a.hi] {
+                    for y in [&b.lo, &b.hi] {
+                        let exact = x * y;
+                        assert!(prod.lo <= exact && exact <= prod.hi, "{a:?} * {b:?}");
+                    }
+                }
+                let sum = a.add(b);
+                assert!(sum.lo <= &a.lo + &b.lo && &a.hi + &b.hi <= sum.hi);
+                let diff = a.sub(b);
+                assert!(diff.lo <= &a.lo - &b.hi && &a.hi - &b.lo <= diff.hi);
+            }
+        }
+    }
+
+    #[test]
+    fn bareiss_and_component_ldlt_match_exact_rational_ldlt() {
+        // Interleaved block-diagonal + coupled rational matrix (tests connected components & Bareiss).
+        let n = 6;
+        let mut cov = vec![vec![q_zero(); n]; n];
+        // Component {0, 2, 5}
+        let entries = [
+            (0, 0, q_rat(7, 3)),
+            (0, 2, q_rat(-2, 5)),
+            (0, 5, q_rat(1, 7)),
+            (2, 2, q_rat(9, 4)),
+            (2, 5, q_rat(3, 11)),
+            (5, 5, q_rat(5, 2)),
+            // Component {1, 4}
+            (1, 1, q_rat(4, 1)),
+            (1, 4, q_rat(-3, 2)),
+            (4, 4, q_rat(3, 1)),
+            // Singleton component {3}
+            (3, 3, q_rat(11, 13)),
+        ];
+        for (i, j, v) in entries {
+            cov[i][j] = v.clone();
+            cov[j][i] = v;
+        }
+        let (l, d) = ldlt_factor(&cov).expect("SPD matrix factors");
+        // Verify exact reconstruction L D L^T == cov.
+        for i in 0..n {
+            for j in 0..n {
+                let mut sum = q_zero();
+                for k in 0..n {
+                    sum += &l[i][k] * &d[k] * &l[j][k];
+                }
+                assert_eq!(sum, cov[i][j], "mismatch at ({i}, {j})");
+            }
+        }
+        // Verify non-SPD and asymmetric matrices return None.
+        let mut bad = cov.clone();
+        bad[1][4] = q_rat(4, 1);
+        bad[4][1] = q_rat(4, 1);
+        assert!(ldlt_factor(&bad).is_none());
+        let mut asym = cov;
+        asym[0][2] = q_rat(1, 5);
+        assert!(ldlt_factor(&asym).is_none());
     }
 }
