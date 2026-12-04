@@ -166,14 +166,17 @@ theory parameters, including inherited ones, need singleton bounds.
 
 | Backend binding | Quantity | Model settings |
 | --- | --- | --- |
-| `class.drag_horizon(h, wb, wc, n_ur, me, error)` | Comoving drag horizon in Mpc | Flat background, mass ratio *me* before an instantaneous transition at redshift 50, fixed fine-structure constant. `n_ur` counts the ultra-relativistic component separately from the massive state. |
-| `class.theta_star(h, wb, wc, n_ur, me, error)` | Dimensionless angle where Thomson optical depth reaches one | Same model. Plumb divides the reported 100θ by 100. |
+| `class.drag_horizon(h, wb, wc, n_ur, me, error)` | Comoving drag horizon in Mpc | Flat background, `reio_parametrization = reio_none`, mass ratio *me* before an instantaneous transition at redshift 50, fixed fine-structure constant. `n_ur` counts the ultra-relativistic component separately from the massive state. |
+| `class.theta_star(h, wb, wc, n_ur, me, error)` | Dimensionless angle where Thomson optical depth excluding reionization reaches one | Same public CLASS model (`reio_parametrization = reio_none`). Plumb divides the reported 100θ by 100. |
 | `class_ede.drag_horizon(h, wb, wc, f, logz, theta_i, error)` | Comoving drag horizon in Mpc | Axion-like scalar with index 3, `CC_scf = 1` and `N_ur = 2.0328`. |
 | `class_ede.theta_s(h, wb, wc, f, logz, theta_i, error)` | Dimensionless angle at maximum visibility | Same EDE model. The visibility maximum and unit optical depth define distinct epochs. |
 
 Both configurations use HyRec, BBN helium, one 0.06 eV massive neutrino
-and a 2.7255 K photon temperature. The public CLASS configuration uses the
-2025 BBN table and the EDE configuration uses the 2017 table. Use an
+and a 2.7255 K photon temperature. The public CLASS configuration uses
+`reio_parametrization = reio_none` and the 2025 BBN table, and refuses
+non-standard `me` or `n_ur` coordinates whenever the theory claims standard
+recombination, standard `N_eff = 3.046` neutrinos, or early-LCDM compression
+premises. The EDE configuration uses the 2017 BBN table. Use an
 installed CLASS or CLASS-EDE executable that supports the selected
 configuration, with its `external/` tables beside it. The adapter follows the
 settings and output formats in the reference sources.
@@ -239,11 +242,10 @@ example values illustrate syntax. Justify these allowances for your study.
 
 CAMB sets *z*<sub>*</sub> where the optical depth **excluding reionization**
 reaches one and prints 100 times the corresponding angle. Plumb divides it
-by 100. CLASS finds its unit-optical-depth crossing in the thermodynamics
-table and Plumb exposes that angle as `class.theta_star`. The quantity
-CLASS prints as `theta_s` is at peak visibility, exposed for CLASS-EDE
-as `class_ede.theta_s`. These epoch definitions give different acoustic
-angles. [CAMB recombination source](https://github.com/cmbant/CAMB/blob/53c1f1c0208f75223cf3da2b163187deb7310f42/fortran/results.f90#L2135),
+by 100. Plumb runs public CLASS with `reio_parametrization = reio_none`
+so `class.theta_star` uses the same unit-optical-depth convention for
+*z*<sub>*</sub>. CLASS-EDE exposes the angle at peak visibility as
+`class_ede.theta_s`. [CAMB recombination source](https://github.com/cmbant/CAMB/blob/53c1f1c0208f75223cf3da2b163187deb7310f42/fortran/results.f90#L2135),
 [CLASS thermodynamics source](https://github.com/lesgourg/class_public/blob/3ad9caf3f9425cc7d6e17298e82c5b7b61f7bee3/source/thermodynamics.c#L3955)
 
 The native configuration uses a flat ΛCDM background, Recfast, a 2.7255 K

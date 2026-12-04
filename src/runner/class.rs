@@ -4,17 +4,21 @@ use super::{
 };
 use crate::check::audit::AuditMode;
 use crate::check::{ParsedProgram, Report, audit::Audit};
-use crate::domain::verdict::{BackendPoint, BackendQuantity, BackendTier, BackendTrust};
+use crate::domain::verdict::{
+    BackendPoint, BackendQuantity, BackendTier, BackendTrust, Disposition,
+};
 use crate::evaluate::linalg::CertificateSession;
 use crate::evaluate::num::{Q, q_canonical, q_from_decimal, q_from_str, q_int};
+use crate::evaluate::roles::bridges_of;
 use crate::evidence::sha256_hex;
 use crate::loader::LoadedProgram;
 use crate::syntax::ast::{Decimal, Expr, ExprKind, Member, Param};
+use crate::syntax::ir::{ResolvedProgram, ResolvedTheory, symbol_id};
 use crate::syntax::parser::{parse_expr, type_text};
 use crate::syntax::span::{SourceFile, Spanned};
 use num_traits::Zero;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::Path,
     process::{Command, Stdio},
@@ -126,7 +130,7 @@ impl<'a> Solver<'a> {
             (Self::Class(_), [h, b, c, n, m]) => (
                 (h, b, c),
                 format!(
-                    "base_path = .\nsBBN file = /external/bbn/sBBN_2025.dat\nhyrec_path = /external/HyRec2020/\nGalli_file = /external/heating/Galli_et_al_2013.dat\nN_ur = {n}\nvarying_fundamental_constants = instantaneous\nvarying_transition_redshift = 50\nvarying_me = {m}\n"
+                    "base_path = .\nsBBN file = /external/bbn/sBBN_2025.dat\nhyrec_path = /external/HyRec2020/\nGalli_file = /external/heating/Galli_et_al_2013.dat\nreio_parametrization = reio_none\nN_ur = {n}\nvarying_fundamental_constants = instantaneous\nvarying_transition_redshift = 50\nvarying_me = {m}\n"
                 ),
             ),
             (Self::Ede(_), [h, b, c, f, z, t]) => (
@@ -220,6 +224,7 @@ struct Output {
 struct Request<'a> {
     solver: Solver<'a>,
     inputs: Vec<String>,
+    input_values: Vec<Q>,
     outputs: Vec<Output>,
 }
 
@@ -237,7 +242,7 @@ fn literal<'a>(expr: &'a Expr, unit: &str) -> Result<&'a Decimal, RunnerError> {
     }
 }
 
-fn coordinate(expr: &Expr, params: &[&Param]) -> Result<String, RunnerError> {
+fn coordinate(expr: &Expr, params: &[&Param]) -> Result<(String, Q), RunnerError> {
     let value = if let ExprKind::Name(path) = &expr.kind {
         let name = path.dotted();
         let p = params
@@ -267,7 +272,9 @@ fn coordinate(expr: &Expr, params: &[&Param]) -> Result<String, RunnerError> {
     if value.exp10.unsigned_abs() > 100 || value.digits.len() > 64 {
         return Err(invalid("backend coordinate exceeds numeric input range"));
     }
-    Ok(format!("{}e{}", value.digits, value.exp10))
+    let exact = q_from_decimal(value)
+        .ok_or_else(|| invalid("backend coordinate exceeds numeric input range"))?;
+    Ok((format!("{}e{}", value.digits, value.exp10), exact))
 }
 
 impl<'a> Request<'a> {
@@ -318,13 +325,16 @@ impl<'a> Request<'a> {
             } else {
                 coords
             };
-            let inputs = coords
+            let (inputs, input_values): (Vec<_>, Vec<_>) = coords
                 .iter()
                 .map(|a| coordinate(&a.value, &params))
-                .collect::<Result<Vec<_>, _>>()?;
+                .collect::<Result<Vec<_>, _>>()?
+                .into_iter()
+                .unzip();
             let r = request.get_or_insert_with(|| Self {
                 solver,
                 inputs: inputs.clone(),
+                input_values: input_values.clone(),
                 outputs: vec![],
             });
             if r.solver.name() != solver.name()
@@ -594,6 +604,79 @@ fn endpoint(q: &Q, unit: &str) -> Expr {
     value
 }
 
+const STANDARD_RECOMBINATION: (&str, &str) = (
+    "std.cosmology.recombination",
+    "ontology.standard_bbn_recombination",
+);
+const STANDARD_NEUTRINOS_3046: (&str, &str) = (
+    "std.cosmology.recombination",
+    "ontology.standard_neutrinos_neff3046",
+);
+const EARLY_CMB_COMPRESSION: (&str, &str) = (
+    "std.cosmology.cmb.early_lcdm",
+    "regime.early_cmb_compression",
+);
+
+fn validate_class_premises(
+    request: &Request<'_>,
+    resolved: &ResolvedProgram,
+    active: &ResolvedTheory,
+    report: Option<&Report>,
+) -> Result<(), RunnerError> {
+    if !matches!(request.solver, Solver::Class(_)) {
+        return Ok(());
+    }
+    let [_, _, _, n_ur, me] = request.input_values.as_slice() else {
+        return Ok(());
+    };
+    let mut claimed = BTreeSet::new();
+    for t in resolved.theory_chain(active) {
+        claimed.extend(t.grants.iter().map(|g| symbol_id(resolved, &g.dotted())));
+        claimed.extend(
+            bridges_of(resolved, t)
+                .into_iter()
+                .flat_map(|b| b.grants.iter())
+                .map(|g| symbol_id(resolved, &g.dotted())),
+        );
+    }
+    if let Some(report) = report {
+        for finding in report.findings.values() {
+            if matches!(finding.disposition, Disposition::Evaluated { .. }) {
+                claimed.extend(
+                    finding
+                        .assumptions
+                        .assumptions
+                        .keys()
+                        .map(|id| symbol_id(resolved, id)),
+                );
+            }
+        }
+    }
+    let has = |(module, name): (&str, &str)| claimed.contains(&(module.into(), name.into()));
+    let one = q_int(1);
+    let n_ur_3046 = q_from_str("2.0328").unwrap();
+    let n_ur_3044 = q_from_str("2.0308").unwrap();
+    if me != &one && (has(STANDARD_RECOMBINATION) || has(EARLY_CMB_COMPRESSION)) {
+        return Err(invalid(
+            "CLASS point with varying_me != 1 contradicts standard recombination or early-LCDM compression premises",
+        ));
+    }
+    if n_ur != &n_ur_3046 && has(STANDARD_NEUTRINOS_3046) {
+        return Err(invalid(
+            "CLASS point with N_ur != 2.0328 contradicts ontology.standard_neutrinos_neff3046",
+        ));
+    }
+    if n_ur != &n_ur_3046
+        && n_ur != &n_ur_3044
+        && (has(STANDARD_RECOMBINATION) || has(EARLY_CMB_COMPRESSION))
+    {
+        return Err(invalid(
+            "CLASS point with non-standard N_ur contradicts standard BBN/recombination or early-LCDM compression premises",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn audit(
     loaded: &mut LoadedProgram,
     theory: &str,
@@ -650,6 +733,7 @@ pub(super) fn audit(
     };
     let p = &prepared.program;
     let active = &p.resolved.theories[theory];
+    validate_class_premises(&request, &p.resolved, active, None)?;
     for name in crate::evaluate::consistency::free_parameters(p, active) {
         if !point.quantities.contains_key(name) {
             return Err(invalid(format!(
@@ -665,7 +749,31 @@ pub(super) fn audit(
         Some(&audit),
         memo,
     );
+    validate_class_premises(&request, &p.resolved, active, Some(&report))?;
     loaded.inputs_sha256 = sha256_hex(&serde_json::to_vec(&(&loaded.inputs_sha256, &point))?);
     report.backend_point = Some(point);
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reio_none_is_specific_to_public_class() {
+        let pin = BackendPin {
+            executable: Path::new("class"),
+            sha256: None,
+        };
+        let class = ["0.672512", "0.02223208", "0.11984693", "2.0328", "1"].map(String::from);
+        let ede = ["0.7087", "0.022606", "0.12736", "0.09", "3.54", "2.76"].map(String::from);
+        let class = Solver::Class(pin).config(&class, None).unwrap();
+        let ede = Solver::Ede(pin).config(&ede, None).unwrap();
+        assert!(
+            class
+                .lines()
+                .any(|line| line == "reio_parametrization = reio_none")
+        );
+        assert!(!ede.contains("reio_parametrization"));
+    }
 }

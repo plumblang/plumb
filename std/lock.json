@@ -1149,10 +1149,10 @@
     },
     "std.cosmology.cmb.early_lcdm": {
       "path": "cosmology/cmb/early_lcdm.plumb",
-      "sha256": "6f34ca48681dd022ac694523eef85c2f7f51d64e720fb77830ff571bd61a6e9c",
-      "byte_length": 2451,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "bdc210db97a8947a547e5e45a1f3f672d179deb612965c7af26984e8359cafff",
+      "byte_length": 2467,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.cosmology.recombination",
         "std.cosmology.cmb.planck_2018"

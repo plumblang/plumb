@@ -58,8 +58,8 @@ const PUBLIC: Example = Example {
     point: "h, 0.02269756303, 0.1199036898, 2.0308, 1.007901667",
     h: "0.6949951035",
     angle_fn: "theta_star",
-    angle: "0.01044100",
-    ruler: "146.061766",
+    angle: "0.01041013",
+    ruler: "146.058847",
     exe_env: "PLUMB_TEST_CLASS",
 };
 const EDE: Example = Example {
@@ -95,7 +95,7 @@ impl Example {
         lock_dir(dir).unwrap();
     }
 }
-fn cli(dir: &Path, cache: &Path) -> Command {
+fn cli(dir: &Path, cache: &Path, scope: &str) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_plumb"));
     c.current_dir(dir).env("PLUMB_CACHE_DIR", cache).args([
         "--json",
@@ -104,7 +104,7 @@ fn cli(dir: &Path, cache: &Path) -> Command {
         "--theory",
         "proposal",
         "--scope",
-        "frozen",
+        scope,
     ]);
     c
 }
@@ -114,7 +114,7 @@ fn a_backend_binding_cannot_be_fitted_as_a_free_parameter() {
     let dir = TempDir::new().unwrap();
     PUBLIC.write(dir.path(), PUBLIC.ruler, "0.01");
     assert_cli_refused(
-        cli(dir.path(), dir.path()).output().unwrap(),
+        cli(dir.path(), dir.path(), "frozen").output().unwrap(),
         "requires pinned backend evidence",
     );
 }
@@ -129,7 +129,7 @@ fn pinned_class_and_ede_numeric_routing() {
         let cache = TempDir::new().unwrap();
         let cachedir = cache.path().join("private");
         let execute = |pin: &str| {
-            cli(dir.path(), &cachedir)
+            cli(dir.path(), &cachedir, "frozen")
                 .args(["--class", &exe, "--class-sha256", pin])
                 .output()
                 .unwrap()
@@ -193,7 +193,7 @@ fn pinned_class_and_ede_numeric_routing() {
         .unwrap();
         lock_dir(dir.path()).unwrap();
         let attempt = dir.path().join("refusal");
-        let refusal = cli(dir.path(), &cachedir)
+        let refusal = cli(dir.path(), &cachedir, "frozen")
             .args(["--class", &exe, "--class-sha256", &sha, "--out"])
             .arg(&attempt)
             .output()
@@ -237,5 +237,327 @@ fn pinned_class_and_ede_numeric_routing() {
         .unwrap();
         lock_dir(dir.path()).unwrap();
         assert_cli_refused(execute(&sha), "singleton bounds");
+    }
+}
+
+#[cfg(unix)]
+mod mock_class {
+    use super::{assert_cli_refused, cli};
+    use plumb::domain::{Disposition, Receipt, RefusalReason};
+    use plumb::evidence::{sha256_file, sha256_hex};
+    use plumb::runner::load_receipt;
+    use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+
+    const SCOPE: &str = "std.cosmology.cmb.drag_ruler";
+    const BLOCK: &str = "std.cosmology.cmb.drag_ruler::ruler";
+    const COMPRESSION: &str = ", regime.early_cmb_compression";
+    const PIVOT: &str = "0.672512, 0.02223208, 0.11984693, 2.0328, 1";
+    const MOCK: &str = r#"#!/bin/sh
+set -eu
+[ "$1" = point.ini ]
+/usr/bin/grep -Fxq 'reio_parametrization = reio_none' "$1"
+printf '%s\n' 'Running CLASS version v3.4.4' 'Computing thermodynamics using HyRec 2020'
+printf '%s\n' '    giving an angle 100*theta_* = ANGLE'
+"#;
+
+    fn install_mock(dir: &Path, script: &str) {
+        let executable = dir.join("class");
+        fs::write(&executable, script).unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+        for table in [
+            "external/bbn/sBBN_2025.dat",
+            "external/HyRec2020/Alpha_inf.dat",
+            "external/HyRec2020/R_inf.dat",
+            "external/HyRec2020/fit_swift.dat",
+            "external/HyRec2020/two_photon_tables.dat",
+            "external/HyRec2020/two_photon_tables_hires.dat",
+            "external/heating/Galli_et_al_2013.dat",
+        ] {
+            let path = dir.join(table);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, table).unwrap();
+        }
+    }
+
+    fn write_pivot(dir: &Path, compression: &str, angle: &str) {
+        fs::write(
+            dir.join("proposal.plumb"),
+            format!(
+                "import std.cosmology.cmb.early_lcdm
+theory proposal {{
+  assume ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, ontology.planck_base_gravity{compression}
+  theta : Dimensionless from {angle}
+  predict early.theta_star = theta
+  predict cosmo.omega_b = 0.02223208
+  predict early.omega_bc = 0.14207901
+}}
+"
+            ),
+        )
+        .unwrap();
+    }
+
+    fn audit(dir: &Path, cache: &Path) -> Command {
+        let mut command = cli(dir, cache, SCOPE);
+        command.arg("--class").arg(dir.join("class"));
+        command
+    }
+
+    fn private_cache() -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap()
+    }
+
+    fn receipt(dir: &Path, cache: &Path) -> Receipt {
+        let attempt = tempfile::tempdir_in(dir).unwrap();
+        let evidence = attempt.path().join("evidence");
+        let output = audit(dir, cache)
+            .arg("--out")
+            .arg(&evidence)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        load_receipt(&evidence.join("receipt.json")).unwrap()
+    }
+
+    #[test]
+    fn class_theta_star_routes_to_the_pr4_compression() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = private_cache();
+        for (angle, error, expected) in [
+            ("1.041002", "0.0000001", "compared"),
+            ("1.044043", "0.0000001", "conflict"),
+            ("1.041640", "0.000001", "unresolved"),
+        ] {
+            let script = MOCK.replace("ANGLE", angle);
+            install_mock(dir.path(), &script);
+            write_pivot(
+                dir.path(),
+                COMPRESSION,
+                &format!("class.theta_star({PIVOT}, {error})"),
+            );
+            let result = receipt(dir.path(), cache.path());
+            let finding = &result.body.findings[BLOCK];
+            assert_eq!(finding.disposition.class_key(), expected, "{finding:?}");
+            assert_eq!(finding.observed[0].name, "planck_pr4_camspec_compressed");
+            assert_eq!(
+                finding.measures["supersession"],
+                "planck_2018_rd -> planck_pr4_camspec_compressed when not regime.flat_lcdm_background; when planck_pr4_camspec_compressed accept chi2 <= 7.815"
+            );
+            assert_eq!(finding.measures["backend.bindings"], "theta");
+
+            let point = result.body.backend_point.as_ref().unwrap();
+            assert_eq!(point.version, "v3.4.4");
+            assert_eq!(point.executable_sha256, sha256_hex(script.as_bytes()));
+            assert_eq!(point.data_sha256.len(), 7);
+            assert_eq!(
+                point.data_sha256["external/bbn/sBBN_2025.dat"],
+                sha256_file(&dir.path().join("external/bbn/sBBN_2025.dat"))
+                    .unwrap()
+                    .0
+            );
+            assert!(
+                point
+                    .configuration
+                    .lines()
+                    .any(|line| line == "reio_parametrization = reio_none")
+            );
+            assert!(
+                cache
+                    .path()
+                    .join("certificates")
+                    .join(format!("backend-{}", point.request_sha256))
+                    .is_file()
+            );
+            assert_eq!(receipt(dir.path(), cache.path()).body, result.body);
+        }
+    }
+
+    #[test]
+    fn class_drag_ruler_refuses_missing_conditioning_and_unauthorized_ede() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = private_cache();
+        install_mock(dir.path(), &MOCK.replace("ANGLE", "1.041002"));
+        write_pivot(
+            dir.path(),
+            "",
+            &format!("class.theta_star({PIVOT}, 0.0000001)"),
+        );
+        assert!(matches!(
+            &receipt(dir.path(), cache.path()).body.findings[BLOCK].disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::IncompatibleConditioning,
+                blocked_by: Some(premise),
+                ..
+            } if premise == "regime.early_cmb_compression"
+        ));
+
+        write_pivot(
+            dir.path(),
+            COMPRESSION,
+            "class_ede.theta_s(0.672512, 0.02223208, 0.11984693, 0.09, 3.54, 2.76, 0.0000001)",
+        );
+        assert_cli_refused(
+            audit(dir.path(), cache.path()).output().unwrap(),
+            "must authorize `backend class_ede`",
+        );
+    }
+
+    #[test]
+    fn class_refuses_an_unused_reionization_setting() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = private_cache();
+        let script = MOCK.replace("ANGLE", "1.041002")
+            + "echo 'WARNING: input line not used: reio_parametrization = reio_none'\n";
+        install_mock(dir.path(), &script);
+        write_pivot(
+            dir.path(),
+            COMPRESSION,
+            &format!("class.theta_star({PIVOT}, 0.0000001)"),
+        );
+        assert_cli_refused(
+            audit(dir.path(), cache.path()).output().unwrap(),
+            "CLASS did not consume the full configuration with HyRec 2020",
+        );
+    }
+
+    #[test]
+    fn class_refuses_non_standard_me_or_n_ur_under_standard_early_premises() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = private_cache();
+        install_mock(dir.path(), &MOCK.replace("ANGLE", "1.041002"));
+
+        // Non-standard me != 1 with theory-level standard recombination / compression premises.
+        write_pivot(
+            dir.path(),
+            COMPRESSION,
+            "class.theta_star(0.672512, 0.02223208, 0.11984693, 2.0328, 1.08, 0.0000001)",
+        );
+        assert_cli_refused(
+            audit(dir.path(), cache.path()).output().unwrap(),
+            "varying_me != 1 contradicts standard recombination or early-LCDM compression premises",
+        );
+
+        // Non-standard me != 1 with prediction-level premises instead of theory-level assume.
+        fs::write(
+            dir.path().join("proposal.plumb"),
+            "import std.cosmology.cmb.early_lcdm
+import std.cosmology.recombination
+theory proposal {
+  theta : Dimensionless from class.theta_star(0.672512, 0.02223208, 0.11984693, 2.0328, 1.08, 0.0000001)
+  predict early.theta_star = theta assuming ontology.standard_bbn_recombination, regime.early_cmb_compression
+  predict cosmo.omega_b = 0.02223208
+  predict early.omega_bc = 0.14207901
+}
+",
+        )
+        .unwrap();
+        assert_cli_refused(
+            audit(dir.path(), cache.path()).output().unwrap(),
+            "varying_me != 1 contradicts standard recombination or early-LCDM compression premises",
+        );
+
+        // Non-standard N_ur = 2.6 under PR4 early-LCDM premises (even without neff3046).
+        fs::write(
+            dir.path().join("proposal.plumb"),
+            "import std.cosmology.cmb.early_lcdm
+import std.cosmology.recombination
+theory proposal {
+  assume ontology.standard_bbn_recombination, regime.early_cmb_compression
+  theta : Dimensionless from class.theta_star(0.672512, 0.02223208, 0.11984693, 2.6, 1, 0.0000001)
+  predict early.theta_star = theta
+  predict cosmo.omega_b = 0.02223208
+  predict early.omega_bc = 0.14207901
+}
+",
+        )
+        .unwrap();
+        assert_cli_refused(
+            audit(dir.path(), cache.path()).output().unwrap(),
+            "non-standard N_ur contradicts standard BBN/recombination or early-LCDM compression premises",
+        );
+
+        // N_eff = 3.044 (N_ur = 2.0308) contradicts ontology.standard_neutrinos_neff3046...
+        write_pivot(
+            dir.path(),
+            COMPRESSION,
+            "class.theta_star(0.672512, 0.02223208, 0.11984693, 2.0308, 1, 0.0000001)",
+        );
+        assert_cli_refused(
+            audit(dir.path(), cache.path()).output().unwrap(),
+            "N_ur != 2.0328 contradicts ontology.standard_neutrinos_neff3046",
+        );
+
+        // ...but N_eff = 3.044 (N_ur = 2.0308) with me = 1 passes a direct PR4 scope when neff3046 is omitted.
+        let pr4_dir = tempfile::tempdir().unwrap();
+        install_mock(pr4_dir.path(), &MOCK.replace("ANGLE", "1.041002"));
+        fs::write(
+            pr4_dir.path().join("referee.plumb"),
+            "import std.cosmology.cmb.early_lcdm
+import std.cosmology.recombination
+scope pr4_only {
+  backend class
+  allow ontology.standard_bbn_recombination, regime.early_cmb_compression
+  check early: planck_pr4_camspec_compressed accept chi2 <= 7.815
+}
+",
+        )
+        .unwrap();
+        fs::write(
+            pr4_dir.path().join("proposal.plumb"),
+            "import referee
+import std.cosmology.cmb.early_lcdm
+import std.cosmology.recombination
+theory proposal {
+  assume ontology.standard_bbn_recombination, regime.early_cmb_compression
+  theta : Dimensionless from class.theta_star(0.672512, 0.02223208, 0.11984693, 2.0308, 1, 0.0000001)
+  predict early.theta_star = theta
+  predict cosmo.omega_b = 0.02223208
+  predict early.omega_bc = 0.14207901
+}
+",
+        )
+        .unwrap();
+        plumb::runner::lock_dir(pr4_dir.path()).unwrap();
+        let attempt = tempfile::tempdir_in(pr4_dir.path()).unwrap();
+        let evidence = attempt.path().join("evidence");
+        let output = cli(pr4_dir.path(), cache.path(), "pr4_only")
+            .arg("--class")
+            .arg(pr4_dir.path().join("class"))
+            .arg("--out")
+            .arg(&evidence)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let direct = load_receipt(&evidence.join("receipt.json")).unwrap();
+        assert_eq!(
+            direct.body.findings["pr4_only::early"]
+                .disposition
+                .class_key(),
+            "compared"
+        );
+
+        // Honest varying-me candidate omitting standard recombination premises is blocked by conditioning, not evaluated.
+        fs::write(
+            dir.path().join("proposal.plumb"),
+            "import std.cosmology.cmb.early_lcdm
+theory proposal {
+  theta : Dimensionless from class.theta_star(0.672512, 0.02223208, 0.11984693, 2.0308, 1.08, 0.0000001)
+  predict early.theta_star = theta
+  predict cosmo.omega_b = 0.02223208
+  predict early.omega_bc = 0.14207901
+}
+",
+        )
+        .unwrap();
+        assert!(matches!(
+            &receipt(dir.path(), cache.path()).body.findings[BLOCK].disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::IncompatibleConditioning,
+                ..
+            }
+        ));
     }
 }
