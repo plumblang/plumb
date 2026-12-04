@@ -1607,6 +1607,19 @@
       ],
       "artifacts": []
     },
+    "neutrino.extended_cosmology": {
+      "path": "neutrino/extended_cosmology.plumb",
+      "sha256": "347976075ca8f09482aa5357df638576bd62ba8ad7910410846f8bd797254abd",
+      "byte_length": 5113,
+      "revision": 1,
+      "imports": [
+        "std.neutrino.extended_cosmology",
+        "std.neutrino.oscillations",
+        "std.cosmology.cmb.planck_2018",
+        "std.cosmology.lss.lensing"
+      ],
+      "artifacts": []
+    },
     "neutrino.laboratory": {
       "path": "neutrino/laboratory.plumb",
       "sha256": "8049c95798bc12270dd0c16b6a3d5adbc0d1d540d90d0bb3902b7c112ee48525",

@@ -888,6 +888,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/molecular/electron_dipole.plumb"),
     ),
     (
+        "std.neutrino.extended_cosmology",
+        "std/neutrino/extended_cosmology.plumb",
+        include_str!("../std/neutrino/extended_cosmology.plumb"),
+    ),
+    (
         "std.neutrino.majorana_mass",
         "std/neutrino/majorana_mass.plumb",
         include_str!("../std/neutrino/majorana_mass.plumb"),

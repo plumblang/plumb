@@ -2027,6 +2027,18 @@
       "imports": [],
       "artifacts": []
     },
+    "std.neutrino.extended_cosmology": {
+      "path": "neutrino/extended_cosmology.plumb",
+      "sha256": "260713488e59282001da6047c0e88dbbeda23ac328942b97e307d2a3e680ac8d",
+      "byte_length": 5912,
+      "revision": 1,
+      "imports": [
+        "std.neutrino.mass_ordering",
+        "std.cosmology.lss.desi_dr2_bao",
+        "std.cosmology.cmb.planck_2018"
+      ],
+      "artifacts": []
+    },
     "std.neutrino.majorana_mass": {
       "path": "neutrino/majorana_mass.plumb",
       "sha256": "d79fa48ee11fe8d9df9fcbb8c000bad918081c2a0ee9398feb2c4a1ce3d8eff9",

@@ -1,0 +1,131 @@
+import std.neutrino.extended_cosmology
+import std.neutrino.oscillations
+import std.cosmology.cmb.planck_2018 (planck_2018_h0)
+import std.cosmology.lss.lensing (act_dr6_lensing_s8_cmbl)
+
+theory ordered_neutrino_profile {
+  m_lightest in [0, 0] eV
+  assume ontology.three_active_mass_eigenstates, ontology.desi_standard_neutrino_population
+  assume ontology.cold_dark_matter, ontology.planck_base_gravity, regime.template_near_fiducial
+  assume regime.desi_mass_sum_profile_transfer
+  assume ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint, stat.katrin_knm15_positive_flank
+  predict neutrino.sin_sq_theta12 = 0.308
+  predict cosmo.desi_profile_neff = 3.044
+}
+
+-- Trial spectra are near the ordering floors; oscillation measurements are
+-- compared with the squared differences predicted from the trial eigenvalues.
+theory normal_ordered_trial extends ordered_neutrino_profile {
+  assume regime.neutrino_normal_spectrum
+  predict neutrino.mass_1 = m_lightest
+  predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, 0.000075 eV^2)
+  predict neutrino.mass_3 = neutrino_mass_from_lightest(m_lightest, 0.002513 eV^2)
+  predict neutrino.sin_sq_theta13 = nufit6_ic24_normal_sin_sq_theta13
+}
+
+theory inverted_ordered_trial extends ordered_neutrino_profile {
+  assume regime.neutrino_inverted_spectrum
+  predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, 0.002409 eV^2)
+  predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, 0.002484 eV^2)
+  predict neutrino.mass_3 = m_lightest
+  predict neutrino.sin_sq_theta13 = nufit6_ic24_inverted_sin_sq_theta13
+}
+
+theory cpl_normal extends normal_ordered_trial {
+  assume regime.desi_flat_w0wa_background
+}
+
+theory cpl_inverted extends inverted_ordered_trial {
+  assume regime.desi_flat_w0wa_background
+}
+
+-- Evaluate the score offsets at zero mass before imposing oscillation data.
+theory zero_mass_profile_point extends ordered_neutrino_profile {
+  assume regime.flat_lcdm_background
+  predict neutrino.mass_1 = 0 eV
+  predict neutrino.mass_2 = 0 eV
+  predict neutrino.mass_3 = 0 eV
+  predict neutrino.sin_sq_theta13 = 0.022
+}
+
+compare normal_cpl_joint: nufit6_ic24_normal_atmospheric_splitting, desi_dr2_w0wa_neutrino_profile, katrin_knm15_beta_mass_profile ~ cpl_normal
+  accept chi2 <= 4
+  expect compared
+  by consistency_graph
+
+compare inverted_cpl_joint: nufit6_ic24_inverted_atmospheric_splitting, desi_dr2_w0wa_neutrino_profile, katrin_knm15_beta_mass_profile ~ cpl_inverted
+  accept chi2 <= 4
+  expect compared
+  by consistency_graph
+
+compare juno_solar_crosscheck: juno_59d_normal_solar_splitting ~ cpl_normal
+  at m_lightest = 0 eV
+  assuming regime.juno_reactor_fit
+  expect compared
+  by exclusion_contour
+
+-- The same test point can be scored by a different background's profile.
+compare normal_flat_profile: desi_dr2_flat_neutrino_profile ~ normal_ordered_trial
+  assuming regime.flat_lcdm_background
+  accept chi2 <= 6
+  expect compared
+  by consistency_graph
+
+compare inverted_flat_profile: desi_dr2_flat_neutrino_profile ~ inverted_ordered_trial
+  assuming regime.flat_lcdm_background
+  accept chi2 <= 6
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare zero_mass_desi_floor: desi_dr2_flat_neutrino_profile ~ zero_mass_profile_point
+  accept chi2 <= 1
+  expect compared
+  by consistency_graph
+
+compare zero_mass_katrin_floor: katrin_knm15_beta_mass_profile ~ zero_mass_profile_point
+  accept chi2 <= 2
+  expect compared
+  by consistency_graph
+
+theory free_neff_spectrum {
+  assume ontology.three_active_mass_eigenstates, ontology.cold_dark_matter, ontology.planck_base_gravity
+  assume regime.desi_flat_w0wa_background, regime.template_near_fiducial, regime.desi_mass_sum_profile_transfer
+  predict neutrino.mass_1 = 0 eV
+  predict neutrino.mass_2 = 0.00866 eV
+  predict neutrino.mass_3 = 0.05013 eV
+  predict cosmo.desi_profile_neff = 3.044
+}
+
+compare free_neff_requires_new_mass_profile: desi_dr2_w0wa_neutrino_profile ~ free_neff_spectrum
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from ontology.desi_standard_neutrino_population
+  by consistency_graph
+
+theory higher_neff_spectrum extends cpl_normal {
+  predict cosmo.desi_profile_neff = 3.4
+}
+
+compare neff_outside_desi_mass_profile: desi_dr2_w0wa_neutrino_profile ~ higher_neff_spectrum
+  accept chi2 <= 4
+  expect blocked domain_violation
+  by consistency_graph
+
+compare desi_profile_reuses_planck: desi_dr2_w0wa_neutrino_profile, planck_2018_h0 ~ cpl_normal
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare desi_profile_reuses_act: desi_dr2_w0wa_neutrino_profile, act_dr6_lensing_s8_cmbl ~ cpl_normal
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare desi_profile_reuses_bao: desi_dr2_w0wa_neutrino_profile, desi_dr2_bao ~ cpl_normal
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare juno_and_nufit_reuse_daya_bay: juno_59d_normal_solar_splitting, nufit6_ic24_normal_atmospheric_splitting ~ cpl_normal
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
