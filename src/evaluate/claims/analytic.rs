@@ -1,6 +1,7 @@
 use super::*;
 use crate::evaluate::num::{
-    INTERVAL_BITS, INTERVAL_RETRY_BITS, with_interval_attempt, with_quadrature_stop,
+    INTERVAL_BITS, INTERVAL_RETRY_BITS, with_interval_attempt, with_quadrature_budget,
+    with_quadrature_stop,
 };
 
 #[doc(hidden)]
@@ -12,9 +13,6 @@ pub fn interval_claim(
     let [Problem { bounds, comparison }] = problems else {
         return None;
     };
-    if certified_quadrature && !bounds.is_empty() {
-        return None;
-    }
     let vars = bounds
         .iter()
         .map(|b| {
@@ -24,6 +22,9 @@ pub fn interval_claim(
             Some((b.symbol.clone(), b.range.interval()?))
         })
         .collect::<Option<BTreeMap<_, _>>>()?;
+    if certified_quadrature && !bounds.is_empty() {
+        return Some(quantified_quadrature(comparison, bounds, vars, measures));
+    }
     let mut last = None;
     for bits in std::iter::once(INTERVAL_BITS).chain(INTERVAL_RETRY_BITS) {
         let mut attempt = Measures::new();
@@ -62,6 +63,100 @@ pub fn interval_claim(
     Some(result)
 }
 
+fn quantified_quadrature(
+    comparison: &Comparison,
+    bounds: &[BoundVariable],
+    vars: BTreeMap<String, Interval>,
+    measures: &mut Measures,
+) -> Disposition {
+    use std::collections::VecDeque;
+
+    const MAX_BOXES: usize = 1024;
+    const MAX_BOX_DEPTH: u32 = 40;
+    const MAX_PANELS: usize = 16_384;
+    const PANELS_PER_INTEGRAL: usize = 64;
+
+    let widths: BTreeMap<_, _> = vars.iter().map(|(k, v)| (k.clone(), v.width())).collect();
+    let mut queue = VecDeque::from([(vars, 0)]);
+    let mut panels = MAX_PANELS;
+    let mut leaves = 0;
+    let mut undecided = 0;
+    let mut visited = 0;
+    while let Some((vars, depth)) = queue.pop_front() {
+        if visited == MAX_BOXES || panels == 0 {
+            undecided += 1 + queue.len();
+            break;
+        }
+        visited += 1;
+        let mut cell_measures = Measures::new();
+        let (result, used) = with_quadrature_budget(panels, PANELS_PER_INTEGRAL, || {
+            interval_comparison_attempt(true, comparison, bounds, &vars, &mut cell_measures)
+        });
+        panels -= used;
+        match result {
+            Some(
+                result @ Disposition::Evaluated {
+                    outcome: Outcome::Conflict { .. },
+                },
+            ) => {
+                measures.extend(cell_measures);
+                for bound in bounds {
+                    enclosure(
+                        measures,
+                        &format!("counterexample.{}", bound.name),
+                        &vars[&bound.symbol],
+                    );
+                }
+                return result;
+            }
+            Some(Disposition::Evaluated {
+                outcome: Outcome::ConditionalResult { .. },
+            }) => {
+                leaves += 1;
+                if depth == 0 {
+                    measures.extend(cell_measures);
+                }
+                continue;
+            }
+            _ => {}
+        }
+        let split = vars
+            .iter()
+            .filter(|(_, v)| !v.is_point())
+            .max_by_key(|(k, v)| v.width() / &widths[*k]);
+        if let Some((k, v)) = split.filter(|_| depth < MAX_BOX_DEPTH) {
+            let mid = (&v.lo + &v.hi) / q_int(2);
+            let mut left = vars.clone();
+            left.insert(k.clone(), Interval::new(v.lo.clone(), mid.clone()));
+            let mut right = vars.clone();
+            right.insert(k.clone(), Interval::new(mid, v.hi.clone()));
+            queue.push_back((left, depth + 1));
+            queue.push_back((right, depth + 1));
+        } else {
+            undecided += 1;
+        }
+    }
+    measure(
+        measures,
+        "quadrature.parameter_boxes",
+        &q_int(visited as i128),
+    );
+    measure(measures, "quadrature.certified_boxes", &q_int(leaves));
+    measure(
+        measures,
+        "quadrature.panels",
+        &q_int((MAX_PANELS - panels) as i128),
+    );
+    if undecided == 0 {
+        conditional("validated quadrature enclosures meet the comparison over the parameter box")
+    } else {
+        unresolved(
+            UnresolvedReason::BoundTooLoose,
+            "the bounded quadrature search could not decide the full parameter box",
+        )
+    }
+}
+
 #[doc(hidden)]
 pub fn interval_comparison_attempt(
     certified_quadrature: bool,
@@ -80,7 +175,9 @@ pub fn interval_comparison_attempt(
         (first.sub(&target).abs(), first)
     } else {
         let first = if certified_quadrature
-            && let Scalar::Integral { .. } = &comparison.first
+            && let Scalar::Integral { lo, hi, .. } = &comparison.first
+            && lo.exact().is_some()
+            && hi.exact().is_some()
             && let [(op @ (CmpOp::Lt | CmpOp::Le | CmpOp::Gt | CmpOp::Ge), rhs)] =
                 comparison.links.as_slice()
             && !rhs.contains_integral()
@@ -108,7 +205,7 @@ pub fn interval_comparison_attempt(
                 let enclosure = left.hull(&right);
                 let width = enclosure.width();
                 let tolerance = QuadTolerance::standard().width_for(&enclosure);
-                if width <= tolerance {
+                if bounds.is_empty() && width <= tolerance {
                     measure(
                         measures,
                         &format!("equality.{index}.max_separation"),

@@ -20,6 +20,37 @@ thread_local! {
     #[doc(hidden)]
     pub static QUADRATURE_CAPPED: Cell<bool> = const { Cell::new(false) };
     static QUADRATURE_STOP: Cell<Option<QuadratureStop>> = const { Cell::new(None) };
+    static QUADRATURE_BUDGET: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
+}
+
+pub(super) fn with_quadrature_budget<T>(
+    total: usize,
+    per_integral: usize,
+    f: impl FnOnce() -> T,
+) -> (T, usize) {
+    struct Restore(Option<(usize, usize)>);
+
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            QUADRATURE_BUDGET.set(self.0);
+        }
+    }
+
+    let _restore = Restore(QUADRATURE_BUDGET.replace(Some((total, per_integral))));
+    let result = f();
+    let (remaining, _) = QUADRATURE_BUDGET.get().expect("active quadrature budget");
+    (result, total - remaining)
+}
+
+fn spend_quadrature_panels(count: usize) -> bool {
+    let Some((remaining, limit)) = QUADRATURE_BUDGET.get() else {
+        return true;
+    };
+    let Some(remaining) = remaining.checked_sub(count) else {
+        return false;
+    };
+    QUADRATURE_BUDGET.set(Some((remaining, limit)));
+    true
 }
 
 #[doc(hidden)]
@@ -2463,7 +2494,17 @@ where
     } else {
         MAX_QUAD_RETRY_EVALS
     };
+    let budget = QUADRATURE_BUDGET.get();
+    let max_evals = budget.map_or(max_evals, |(remaining, limit)| {
+        max_evals.min(remaining).min(limit)
+    });
+    if max_evals == 0 {
+        return None;
+    }
     let n = initial_panels.clamp(1, max_evals);
+    if !spend_quadrature_panels(n) {
+        return None;
+    }
     let span = b - a;
     let h = &span / q_int(n as i128);
     let rule = GaussLegendre3::new()?;
@@ -2476,15 +2517,15 @@ where
         &tolerance.at_working_precision(),
         &QuadLimits {
             max_evals,
-            stall_after: 12,
-            retain_on_failure: false,
+            stall_after: if budget.is_some() { 2 } else { 12 },
+            retain_on_failure: budget.is_some(),
         },
         |lo, hi| rule.panel(lo, hi, scalar, |panel| f(Jet6::var(panel))),
         |total| {
             stop.as_ref()
                 .is_some_and(|decided| decided(&orient(total.round_outward(interval_bits()))))
         },
-        |_| true,
+        |splits| spend_quadrature_panels(2 * splits),
         Interval::add,
     )?;
     if capped {

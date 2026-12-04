@@ -4848,7 +4848,10 @@ const CLAIM_METHODS: &[(&str, &[GoalShape])] = &[
         &[GoalShape::Holds, GoalShape::Forall, GoalShape::Relation],
     ),
     ("exact_quadrature", &[GoalShape::Holds]),
-    ("certified_quadrature", &[GoalShape::Holds]),
+    (
+        "certified_quadrature",
+        &[GoalShape::Holds, GoalShape::Forall],
+    ),
     (
         "lean",
         &[GoalShape::Holds, GoalShape::Forall, GoalShape::Exists],

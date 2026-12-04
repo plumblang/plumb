@@ -637,3 +637,67 @@ claim lake_refutation: 1 == 2 by lean refute theorem proof.result from lake "pro
         (string)
         (path
           (identifier))))))
+
+==================
+Precision noise and a quantified quadrature claim
+==================
+
+measurement readings : Vector[grid, mag] {
+  value numbers
+  noise gaussian(precision = inverse_covariance) assuming stat.gaussian
+}
+claim integral_bound : forall a in [1, 2], integral(x in range(0, a), exp(-x)) < 1
+  by certified_quadrature
+
+---
+
+(source_file
+  (observable_declaration
+    (identifier)
+    (observable_type
+      (path
+        (identifier))
+      (unit))
+    (observable_block
+      (value_clause
+        (path
+          (identifier)))
+      (noise_clause
+        (call_expression
+          (path
+            (identifier))
+          (named_argument
+            (identifier)
+            (path
+              (identifier)))))
+      (assuming_clause
+        (path
+          (identifier)
+          (identifier)))))
+  (claim_declaration
+    (identifier)
+    (quantified_proposition
+      (identifier)
+      (interval_domain
+        (number)
+        (number))
+      (comparison_expression
+        (fold_expression
+          (path
+            (identifier))
+          (identifier)
+          (call_expression
+            (path
+              (identifier))
+            (number)
+            (path
+              (identifier)))
+          (call_expression
+            (path
+              (identifier))
+            (unary_expression
+              (path
+                (identifier)))))
+        (number)))
+    (method_clause
+      (identifier))))

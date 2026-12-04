@@ -46,6 +46,11 @@ Use `def f(x) when x > 0 = 1 / x` to declare a definition's domain.
 A guard proved false gives `blocked domain_violation`. If Plumb cannot
 certify the guard over the input range, it gives `unresolved bound_too_loose`.
 
+Use `claim name : forall p in [lo, hi], abs(integral(...) - reference(p)) < e
+by certified_quadrature` to verify an integral error bound on a finite parameter
+box. Integration limits can depend on the parameters. Exhausted enclosure work
+returns `unresolved bound_too_loose`.
+
 Write `where w0 + wa < 0` inside a theory to restrict its parameter domain.
 Every clause, including those inherited via `extends`, must hold.
 `consistency_graph` searches the restricted domain and checks witnesses

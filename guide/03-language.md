@@ -445,7 +445,15 @@ Circular functions take an angle. For example, `sin(90 deg)` is exactly `1`, and
 
 Use `deriv(x, e)` for a partial derivative with respect to an independent scalar coordinate. Its unit is the unit of `e` divided by the unit of `x`. For example, `deriv(a, sin(a)) * 1 rad` equals `cos(a)`. A derivative at a pole, a domain hole, or an unresolved branch boundary cannot be certified.
 
-In predictions, integration limits may vary across a parameter box. The enclosure covers the integrals for every pair of limits in the evaluated ranges, including reversed limits. Claim-based `certified_quadrature` requires closed limits that evaluate exactly.
+Integration limits may depend on parameters in predictions and `certified_quadrature` claims. Plumb encloses the integral for each parameter assignment, including assignments that reverse the limits. Use consecutive `forall` binders with finite intervals to check a bound over a parameter box.
+
+<!-- plumb:check -->
+```plumb
+claim decay_integral : forall a in [1, 2],
+  integral(x in range(0, a), exp(-x)) < 0.9
+  expect conditional_result
+  by certified_quadrature
+```
 
 Use `certified_root` when a model defines a coordinate implicitly. The bracket endpoints must be strictly ordered with compatible units. Plumb checks that the residual has a derivative of one strict sign throughout the bracket and that the endpoint values enclose zero. An endpoint may itself be the root. For parameter boxes these conditions must hold for every assignment in the box being evaluated. The result encloses all corresponding roots. Its width can reflect parameter variation as well as numerical precision.
 

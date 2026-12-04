@@ -2932,11 +2932,19 @@ impl Scalar {
                 hi,
                 body,
             } => {
-                operands(lo, hi)?;
-                let (lo, hi) = (lo.exact()?, hi.exact()?);
-                if let Some(value) = integrate_poly(body, variable, &lo, &hi) {
-                    return Some(Interval::point(value));
-                }
+                let (lower, upper) = operands(lo, hi)?;
+                let (a, b, moving) = if let Some((a, b)) = lo.exact().zip(hi.exact()) {
+                    if let Some(value) = integrate_poly(body, variable, &a, &b) {
+                        return Some(Interval::point(value));
+                    }
+                    (a, b, None)
+                } else {
+                    let span = upper.sub(&lower);
+                    if span.is_zero() {
+                        return Some(span);
+                    }
+                    (q_zero(), q_one(), Some(span))
+                };
                 let mut hoisted: BTreeMap<String, Interval> = BTreeMap::new();
                 let mut bound: BTreeSet<String> = BTreeSet::from([variable.clone()]);
                 let (hoisted_body, _) = hoist_integral_invariants(
@@ -2948,12 +2956,17 @@ impl Scalar {
                     tables,
                 );
                 let body = &hoisted_body;
-                quadrature(
-                    &lo,
-                    &hi,
+                let total = quadrature(
+                    &a,
+                    &b,
                     8,
                     &QuadTolerance::standard(),
-                    &|x| {
+                    &|t| {
+                        let x = if moving.is_some() {
+                            lower.interpolate(&upper, &t)
+                        } else {
+                            t
+                        };
                         body.interval_tracking(
                             &|n| {
                                 if n == variable {
@@ -2970,6 +2983,13 @@ impl Scalar {
                         )
                     },
                     &|jet| {
+                        let jet = if let Some(span) = &moving {
+                            let mut x = Jet6::constant(lower.interpolate(&upper, &jet.c[0]));
+                            x.c[1] = span.clone();
+                            x
+                        } else {
+                            jet
+                        };
                         body.jet_with(&|n| {
                             if n == variable {
                                 Some(jet.clone())
@@ -2980,7 +3000,8 @@ impl Scalar {
                             }
                         })
                     },
-                )
+                )?;
+                Some(moving.map_or_else(|| total.clone(), |span| total.mul(&span)))
             }
             Self::Unsupported => None,
         }?;
