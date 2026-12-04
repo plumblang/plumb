@@ -84,6 +84,16 @@
       ],
       "artifacts": []
     },
+    "astronomy.galaxies_jwst_highz": {
+      "path": "astronomy/galaxies_jwst_highz.plumb",
+      "sha256": "cfd26612c3b278b2130cf1478a3072d1b81e8c68cb3f006c5351a6f9beed7b46",
+      "byte_length": 3405,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.galaxies.jwst_highz_counts"
+      ],
+      "artifacts": []
+    },
     "astronomy.galaxies_shmr": {
       "path": "astronomy/galaxies_shmr.plumb",
       "sha256": "82ecd36ef8ada6cae864c8dba4cca898882a32a272695e00a89fa2ccbc50636f",

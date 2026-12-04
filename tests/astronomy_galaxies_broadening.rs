@@ -40,3 +40,20 @@ fn universe_machine_refuses_to_score_its_calibration_as_held_out() {
     assert_eq!(fit.disposition.class_key(), "blocked");
     assert!(format!("{fit:?}").contains("zfourge_catalogue"));
 }
+
+#[test]
+fn early_galaxy_density_can_exceed_a_fixed_efficiency_without_exceeding_the_baryon_budget() {
+    let report = check_example("jwst_highz");
+    assert_eq!(
+        report.findings["ten_percent_efficiency"]
+            .disposition
+            .class_key(),
+        "conflict"
+    );
+    assert_eq!(
+        report.findings["absolute_baryon_ceiling"]
+            .disposition
+            .class_key(),
+        "conditional_result"
+    );
+}

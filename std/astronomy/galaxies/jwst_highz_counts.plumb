@@ -1,0 +1,80 @@
+-- Donnan et al. (2024), doi:10.1093/mnras/stae2037, arXiv:2403.03171v3,
+-- §§3–4 and Table 2. Published row order is redshift, then increasing absolute
+-- AB magnitude. Density units are 10^-6 Mpc^-3 per magnitude. The z=14.5
+-- estimate is tentative (total posterior weight equivalent to about 1.3 objects).
+roles galaxy {
+  donnan_uv_density: Mpc^-3 "Comoving rest-frame 1500 Å luminosity function per absolute AB magnitude."
+  donnan_uv_density_z9_m2075: Mpc^-3 "Donnan Table 2 UV luminosity function at z = 9 and absolute UV magnitude -20.75."
+  labbe_cumulative_mass: Msun "Cumulative stellar mass in a CEERS shell above the specified threshold."
+  labbe_mass_density_z9: Msun/Mpc^3 "Cumulative comoving stellar mass density above the released 2.49e10 solar mass threshold, for 8.5 < z < 10."
+}
+
+release donnan_2024_jwst: "Donnan et al. Table 2, PRIMER, JADES and NGDEEP photometric candidates and completeness simulations."
+assumption ontology.donnan_uv_volume: PhysicalOntology "Use the flat H0 = 70 km/s/Mpc, Omega_m = 0.3 reference volume and luminosity distance of Donnan et al."
+assumption calibration.donnan_photoz_sed: CalibrationAndInstrument "Use the Donnan EAZY/PEGASE SED templates, detection cuts and UV-LF photo-z prior, retaining posterior-weighted assignments to the redshift and 1500 Å luminosity bins."
+assumption regime.donnan_effective_volume: RegimeApproximation "Use each depth region's injection-recovery completeness times its comoving volume and the at-least-50-percent-complete cut, with the published magnitude windows."
+assumption regime.donnan_uv_population: RegimeApproximation "Use the emergent UV light of the selected candidates, including any unseparated AGN light. A stellar-mass or SFR interpretation needs its own stellar population, IMF, dust and AGN response."
+
+artifact donnan_uv_axes: Axes from "data/galaxies_jwst_donnan.axes.json" release donnan_2024_jwst rows 29
+artifact donnan_uv_table: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless] from "data/galaxies_jwst_donnan.table.json" axes donnan_uv_axes rows 29
+
+-- Table 2 supplies asymmetric Gehrels plus cosmic-variance error bars.
+-- It gives no joint likelihood or calibrated coverage for the combined errors.
+inference donnan_2024_uv_z9_m2075: galaxy.donnan_uv_density_z9_m2075 {
+  value 12e-6 Mpc^-3
+  derived from donnan_2024_jwst
+  conditioned on donnan_uv_selection requires ontology.donnan_uv_volume, calibration.donnan_photoz_sed, regime.donnan_effective_volume, regime.donnan_uv_population
+}
+
+-- Labbé et al. (2023), doi:10.1038/s41586-023-05786-2, arXiv:2207.12446v3,
+-- Fig. 4 and Methods; Boylan-Kolchin (2023), doi:10.1038/s41550-023-01937-7,
+-- arXiv:2208.01611 Fig. 2, Eqs. (2)–(4) and Data Availability.
+-- Use the Fig. 2 source tables mass_cumul_z8.dat and mass_cumul_z9.dat
+-- (mrbk/JWST_MstarDensity commit a5794dd5a2253510f422e47329016473bcfcc23c),
+-- first increasing threshold within 7 < z < 8.5, then within 8.5 < z < 10.
+-- The four mass columns are in Msun, before dividing by each shell volume.
+-- The photometric catalogue is ivolabbe/red-massive-candidates
+-- sample_revision3_2207.12446.ecsv at 59fbbfa012056ed16cd255e47c8a55ece7092e53.
+release labbe_2023_ceers: "Fiducial Labbé et al. CEERS photometric candidates, with cumulative masses used in Boylan-Kolchin Fig. 2."
+assumption calibration.labbe_photoz: CalibrationAndInstrument "Use the Labbé fiducial photometric-redshift solutions and double-break selection, accepting shell membership conditional on the photometric fits."
+assumption calibration.labbe_salpeter_sed: CalibrationAndInstrument "Use the fiducial Salpeter IMF stellar masses inferred from the photometric SEDs. Stellar populations, dust, star-formation history and line emission affect the resulting masses."
+assumption regime.labbe_no_agn: RegimeApproximation "Use the fiducial stellar interpretation of the continuum without an AGN template. Important AGN or exotic-line contributions would require re-inferring the candidate masses and densities."
+assumption regime.labbe_effective_volume: RegimeApproximation "Apply the geometric volume of the 38 square arcminute CEERS shell, as used in Boylan-Kolchin Fig. 2, conditional on the Labbé selection. Incompleteness or contamination corrections require a new effective volume."
+assumption stat.labbe_cumulative_interval: StatisticalModel "Use the nominal one-sigma Fig. 2 density range (mass estimation, Poisson counts and sample variance), conditional on the fiducial candidate interpretation and volume. It does not include a calibrated uncertainty for a different SED/AGN interpretation, and cumulative rows overlap."
+
+artifact labbe_cumulative_axes: Axes from "data/galaxies_jwst_labbe.axes.json" release labbe_2023_ceers rows 6
+artifact labbe_cumulative_table: Table[Dimensionless, Dimensionless, Msun, Msun, Msun, Msun] from "data/galaxies_jwst_labbe.table.json" axes labbe_cumulative_axes rows 6
+
+-- Boylan-Kolchin common.py: geometric shell volume in the paper's Planck
+-- reference cosmology, rounded from the numerical replay to 0.001 Mpc^3.
+def labbe_z9_volume = 104124.307 Mpc^3
+def labbe_z9_threshold = 2.49e10 Msun
+def labbe_z9_density = 2.49e10 Msun / labbe_z9_volume
+def labbe_z9_density_lower = 4.24e9 Msun / labbe_z9_volume
+def labbe_z9_density_upper = 8.82e10 Msun / labbe_z9_volume
+
+inference labbe_2023_density_z9: galaxy.labbe_mass_density_z9 {
+  value labbe_z9_density
+  noise published_interval(lower = labbe_z9_density_lower, upper = labbe_z9_density_upper, level = 0.68) assuming stat.labbe_cumulative_interval
+  derived from labbe_2023_ceers
+  conditioned on labbe_selection requires calibration.labbe_photoz, calibration.labbe_salpeter_sed, regime.labbe_no_agn, regime.labbe_effective_volume
+}
+
+assumption ontology.halo_baryon_budget: PhysicalOntology "Each halo's stellar content is at most epsilon times its cosmic baryon allotment f_b Mhalo. Count distinct host mass once and apply the same efficiency cap and halo definition to the cumulative mass function."
+assumption regime.boylan_kolchin_reference_hmf: RegimeApproximation "Use the Boylan-Kolchin Fig. 2 Planck base Lambda-CDM, Sheth–Tormen halo mass function and CAMB transfer, evaluated at the candidate's redshift. This benchmark does not cover changes to the halo mass function, volume or redshift, or departures from the assumed halo baryon allotment."
+
+def halo_mass_for_stellar_threshold(stellar_threshold: Msun, baryon_fraction, efficiency): Msun =
+  if stellar_threshold <= 0 Msun or baryon_fraction <= 0 or baryon_fraction > 1 or efficiency <= 0 or efficiency > 1 then 1 Msun / 0
+  else stellar_threshold / (efficiency * baryon_fraction)
+
+def stellar_mass_density_ceiling(halo_density_above_threshold: Msun/Mpc^3, baryon_fraction, efficiency): Msun/Mpc^3 =
+  if halo_density_above_threshold < 0 Msun/Mpc^3 or baryon_fraction <= 0 or baryon_fraction > 1 or efficiency <= 0 or efficiency > 1 then 1 Msun/Mpc^3 / 0
+  else efficiency * baryon_fraction * halo_density_above_threshold
+
+-- Replay common.py and fig2a.py at the released z = 9.07704544 coordinate.
+-- The reference Planck inputs are those of common.py. Cumulative matter
+-- densities above the two corresponding halo thresholds, rounded from
+-- hmf 3.4.4/CAMB 2.0.5/Astropy 6.1.7, are numerical benchmark ordinates.
+def boylan_kolchin_baryon_fraction = 0.022383 / (0.6732^2 * 0.3158)
+def boylan_kolchin_matter_density_z9_tenth = 1421.66 Msun/Mpc^3
+def boylan_kolchin_matter_density_z9_full = 1599443.26 Msun/Mpc^3

@@ -38,6 +38,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/galaxies/highz_smf.plumb"),
     ),
     (
+        "std.astronomy.galaxies.jwst_highz_counts",
+        "std/astronomy/galaxies/jwst_highz_counts.plumb",
+        include_str!("../std/astronomy/galaxies/jwst_highz_counts.plumb"),
+    ),
+    (
         "std.astronomy.galaxies.rotation",
         "std/astronomy/galaxies/rotation.plumb",
         include_str!("../std/astronomy/galaxies/rotation.plumb"),
@@ -1654,6 +1659,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/fluids_superpipe_princeton.table.json",
         include_str!("../std/data/fluids_superpipe_princeton.table.json"),
+    ),
+    (
+        "data/galaxies_jwst_donnan.axes.json",
+        include_str!("../std/data/galaxies_jwst_donnan.axes.json"),
+    ),
+    (
+        "data/galaxies_jwst_donnan.table.json",
+        include_str!("../std/data/galaxies_jwst_donnan.table.json"),
+    ),
+    (
+        "data/galaxies_jwst_labbe.axes.json",
+        include_str!("../std/data/galaxies_jwst_labbe.axes.json"),
+    ),
+    (
+        "data/galaxies_jwst_labbe.table.json",
+        include_str!("../std/data/galaxies_jwst_labbe.table.json"),
     ),
     (
         "data/galaxies_sfh_driver_mass.axes.json",

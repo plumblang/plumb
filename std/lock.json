@@ -57,6 +57,19 @@
         "data/galaxies_smf_zfourge_z250_z300.table.json"
       ]
     },
+    "std.astronomy.galaxies.jwst_highz_counts": {
+      "path": "astronomy/galaxies/jwst_highz_counts.plumb",
+      "sha256": "ebb95887d619a71c0c50c201e5e76e2ee46705272142115f4c5e53016f505f2c",
+      "byte_length": 7515,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/galaxies_jwst_donnan.axes.json",
+        "data/galaxies_jwst_donnan.table.json",
+        "data/galaxies_jwst_labbe.axes.json",
+        "data/galaxies_jwst_labbe.table.json"
+      ]
+    },
     "std.astronomy.galaxies.rotation": {
       "path": "astronomy/galaxies/rotation.plumb",
       "sha256": "5104ccee8373ba60079117fd9c307bb0d3b2d71722489202a510ffc31f003bd8",
@@ -3447,6 +3460,26 @@
       "path": "data/fluids_superpipe_princeton.table.json",
       "sha256": "0116e9962e994c366305e8eccf6ac2562bb0f6c562b34ab9f36a27e958830188",
       "byte_length": 2564
+    },
+    "data/galaxies_jwst_donnan.axes.json": {
+      "path": "data/galaxies_jwst_donnan.axes.json",
+      "sha256": "afd3a591f73cb8b85c859d467a4357e072a564d1dee2cb384f8ee4797bf3d742",
+      "byte_length": 4460
+    },
+    "data/galaxies_jwst_donnan.table.json": {
+      "path": "data/galaxies_jwst_donnan.table.json",
+      "sha256": "98887ef0bec52a55487c902858b03b5253a081496040fcdc7bc919b85eea4677",
+      "byte_length": 6229
+    },
+    "data/galaxies_jwst_labbe.axes.json": {
+      "path": "data/galaxies_jwst_labbe.axes.json",
+      "sha256": "b397f7b17b9449d368bebc8f0a5682d919098b8d0d057dc85e21946b91a507d5",
+      "byte_length": 1071
+    },
+    "data/galaxies_jwst_labbe.table.json": {
+      "path": "data/galaxies_jwst_labbe.table.json",
+      "sha256": "0a5ba726fc1183288492e3d14a3cf0e9931660a1b21f8bef8fadf6dab968e638",
+      "byte_length": 1892
     },
     "data/galaxies_sfh_driver_mass.axes.json": {
       "path": "data/galaxies_sfh_driver_mass.axes.json",

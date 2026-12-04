@@ -1,0 +1,81 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "labbe_cumulative_table",
+  "axis_manifest_sha256": "b397f7b17b9449d368bebc8f0a5682d919098b8d0d057dc85e21946b91a507d5",
+  "columns": [
+    "z_low",
+    "z_high",
+    "threshold_msun",
+    "cumulative_msun",
+    "lower_msun",
+    "upper_msun"
+  ],
+  "rows": [
+    {
+      "label": "z8_threshold_1",
+      "values": {
+        "z_low": "7",
+        "z_high": "8.5",
+        "threshold_msun": "1.07e+10",
+        "cumulative_msun": "9.42e+10",
+        "lower_msun": "4.07e+10",
+        "upper_msun": "2.08e+11"
+      }
+    },
+    {
+      "label": "z8_threshold_2",
+      "values": {
+        "z_low": "7",
+        "z_high": "8.5",
+        "threshold_msun": "1.37e+10",
+        "cumulative_msun": "8.35e+10",
+        "lower_msun": "3.28e+10",
+        "upper_msun": "1.97e+11"
+      }
+    },
+    {
+      "label": "z8_threshold_3",
+      "values": {
+        "z_low": "7",
+        "z_high": "8.5",
+        "threshold_msun": "1.52e+10",
+        "cumulative_msun": "6.97e+10",
+        "lower_msun": "2.25e+10",
+        "upper_msun": "1.85e+11"
+      }
+    },
+    {
+      "label": "z8_threshold_4",
+      "values": {
+        "z_low": "7",
+        "z_high": "8.5",
+        "threshold_msun": "5.46e+10",
+        "cumulative_msun": "5.46e+10",
+        "lower_msun": "9.28e+09",
+        "upper_msun": "1.93e+11"
+      }
+    },
+    {
+      "label": "z9_threshold_1",
+      "values": {
+        "z_low": "8.5",
+        "z_high": "10",
+        "threshold_msun": "1.04e+10",
+        "cumulative_msun": "3.53e+10",
+        "lower_msun": "1.14e+10",
+        "upper_msun": "9.36e+10"
+      }
+    },
+    {
+      "label": "z9_threshold_2",
+      "values": {
+        "z_low": "8.5",
+        "z_high": "10",
+        "threshold_msun": "2.49e+10",
+        "cumulative_msun": "2.49e+10",
+        "lower_msun": "4.24e+09",
+        "upper_msun": "8.82e+10"
+      }
+    }
+  ]
+}

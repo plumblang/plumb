@@ -1,0 +1,180 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "donnan_uv_axes",
+  "items": [
+    {
+      "id": "z9_m20p75",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=9,abs_uv_mag=-20.75"
+    },
+    {
+      "id": "z9_m20p25",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=9,abs_uv_mag=-20.25"
+    },
+    {
+      "id": "z9_m19p75",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=9,abs_uv_mag=-19.75"
+    },
+    {
+      "id": "z9_m19p25",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=9,abs_uv_mag=-19.25"
+    },
+    {
+      "id": "z9_m18p55",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=9,abs_uv_mag=-18.55"
+    },
+    {
+      "id": "z9_m18p05",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=9,abs_uv_mag=-18.05"
+    },
+    {
+      "id": "z9_m17p55",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=9,abs_uv_mag=-17.55"
+    },
+    {
+      "id": "z10_m20p75",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=10,abs_uv_mag=-20.75"
+    },
+    {
+      "id": "z10_m20p25",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=10,abs_uv_mag=-20.25"
+    },
+    {
+      "id": "z10_m19p75",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=10,abs_uv_mag=-19.75"
+    },
+    {
+      "id": "z10_m19p25",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=10,abs_uv_mag=-19.25"
+    },
+    {
+      "id": "z10_m18p55",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=10,abs_uv_mag=-18.55"
+    },
+    {
+      "id": "z10_m18p05",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=10,abs_uv_mag=-18.05"
+    },
+    {
+      "id": "z10_m17p55",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=10,abs_uv_mag=-17.55"
+    },
+    {
+      "id": "z11_m21p25",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=11,abs_uv_mag=-21.25"
+    },
+    {
+      "id": "z11_m20p75",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=11,abs_uv_mag=-20.75"
+    },
+    {
+      "id": "z11_m20p25",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=11,abs_uv_mag=-20.25"
+    },
+    {
+      "id": "z11_m19p75",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=11,abs_uv_mag=-19.75"
+    },
+    {
+      "id": "z11_m19p25",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=11,abs_uv_mag=-19.25"
+    },
+    {
+      "id": "z11_m18p75",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=11,abs_uv_mag=-18.75"
+    },
+    {
+      "id": "z11_m18p25",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=11,abs_uv_mag=-18.25"
+    },
+    {
+      "id": "z12p5_m21p25",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=12.5,abs_uv_mag=-21.25"
+    },
+    {
+      "id": "z12p5_m20p75",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=12.5,abs_uv_mag=-20.75"
+    },
+    {
+      "id": "z12p5_m20p25",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=12.5,abs_uv_mag=-20.25"
+    },
+    {
+      "id": "z12p5_m19p75",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=12.5,abs_uv_mag=-19.75"
+    },
+    {
+      "id": "z12p5_m19p25",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=12.5,abs_uv_mag=-19.25"
+    },
+    {
+      "id": "z12p5_m18p75",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=12.5,abs_uv_mag=-18.75"
+    },
+    {
+      "id": "z12p5_m18p25",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=12.5,abs_uv_mag=-18.25"
+    },
+    {
+      "id": "z14p5_m20p25",
+      "role": "galaxy.donnan_uv_density",
+      "unit": "Mpc^-3",
+      "coordinate": "z=14.5,abs_uv_mag=-20.25"
+    }
+  ]
+}

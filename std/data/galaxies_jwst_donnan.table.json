@@ -1,0 +1,304 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "donnan_uv_table",
+  "axis_manifest_sha256": "afd3a591f73cb8b85c859d467a4357e072a564d1dee2cb384f8ee4797bf3d742",
+  "columns": [
+    "z_center",
+    "m_uv_ab",
+    "density_1e6",
+    "minus_1e6",
+    "plus_1e6"
+  ],
+  "rows": [
+    {
+      "label": "z9_m20p75",
+      "values": {
+        "z_center": "9",
+        "m_uv_ab": "-20.75",
+        "density_1e6": "12",
+        "minus_1e6": "5",
+        "plus_1e6": "8"
+      }
+    },
+    {
+      "label": "z9_m20p25",
+      "values": {
+        "z_center": "9",
+        "m_uv_ab": "-20.25",
+        "density_1e6": "32",
+        "minus_1e6": "10",
+        "plus_1e6": "13"
+      }
+    },
+    {
+      "label": "z9_m19p75",
+      "values": {
+        "z_center": "9",
+        "m_uv_ab": "-19.75",
+        "density_1e6": "144",
+        "minus_1e6": "28",
+        "plus_1e6": "30"
+      }
+    },
+    {
+      "label": "z9_m19p25",
+      "values": {
+        "z_center": "9",
+        "m_uv_ab": "-19.25",
+        "density_1e6": "235",
+        "minus_1e6": "49",
+        "plus_1e6": "60"
+      }
+    },
+    {
+      "label": "z9_m18p55",
+      "values": {
+        "z_center": "9",
+        "m_uv_ab": "-18.55",
+        "density_1e6": "486",
+        "minus_1e6": "139",
+        "plus_1e6": "157"
+      }
+    },
+    {
+      "label": "z9_m18p05",
+      "values": {
+        "z_center": "9",
+        "m_uv_ab": "-18.05",
+        "density_1e6": "1110",
+        "minus_1e6": "310",
+        "plus_1e6": "310"
+      }
+    },
+    {
+      "label": "z9_m17p55",
+      "values": {
+        "z_center": "9",
+        "m_uv_ab": "-17.55",
+        "density_1e6": "1776",
+        "minus_1e6": "510",
+        "plus_1e6": "578"
+      }
+    },
+    {
+      "label": "z10_m20p75",
+      "values": {
+        "z_center": "10",
+        "m_uv_ab": "-20.75",
+        "density_1e6": "4",
+        "minus_1e6": "4",
+        "plus_1e6": "10"
+      }
+    },
+    {
+      "label": "z10_m20p25",
+      "values": {
+        "z_center": "10",
+        "m_uv_ab": "-20.25",
+        "density_1e6": "27",
+        "minus_1e6": "10",
+        "plus_1e6": "13"
+      }
+    },
+    {
+      "label": "z10_m19p75",
+      "values": {
+        "z_center": "10",
+        "m_uv_ab": "-19.75",
+        "density_1e6": "92",
+        "minus_1e6": "20",
+        "plus_1e6": "25"
+      }
+    },
+    {
+      "label": "z10_m19p25",
+      "values": {
+        "z_center": "10",
+        "m_uv_ab": "-19.25",
+        "density_1e6": "177",
+        "minus_1e6": "45",
+        "plus_1e6": "53"
+      }
+    },
+    {
+      "label": "z10_m18p55",
+      "values": {
+        "z_center": "10",
+        "m_uv_ab": "-18.55",
+        "density_1e6": "321",
+        "minus_1e6": "111",
+        "plus_1e6": "127"
+      }
+    },
+    {
+      "label": "z10_m18p05",
+      "values": {
+        "z_center": "10",
+        "m_uv_ab": "-18.05",
+        "density_1e6": "686",
+        "minus_1e6": "223",
+        "plus_1e6": "245"
+      }
+    },
+    {
+      "label": "z10_m17p55",
+      "values": {
+        "z_center": "10",
+        "m_uv_ab": "-17.55",
+        "density_1e6": "1278",
+        "minus_1e6": "432",
+        "plus_1e6": "486"
+      }
+    },
+    {
+      "label": "z11_m21p25",
+      "values": {
+        "z_center": "11",
+        "m_uv_ab": "-21.25",
+        "density_1e6": "7",
+        "minus_1e6": "5",
+        "plus_1e6": "9"
+      }
+    },
+    {
+      "label": "z11_m20p75",
+      "values": {
+        "z_center": "11",
+        "m_uv_ab": "-20.75",
+        "density_1e6": "14",
+        "minus_1e6": "7",
+        "plus_1e6": "11"
+      }
+    },
+    {
+      "label": "z11_m20p25",
+      "values": {
+        "z_center": "11",
+        "m_uv_ab": "-20.25",
+        "density_1e6": "38",
+        "minus_1e6": "13",
+        "plus_1e6": "16"
+      }
+    },
+    {
+      "label": "z11_m19p75",
+      "values": {
+        "z_center": "11",
+        "m_uv_ab": "-19.75",
+        "density_1e6": "100",
+        "minus_1e6": "30",
+        "plus_1e6": "37"
+      }
+    },
+    {
+      "label": "z11_m19p25",
+      "values": {
+        "z_center": "11",
+        "m_uv_ab": "-19.25",
+        "density_1e6": "144",
+        "minus_1e6": "63",
+        "plus_1e6": "81"
+      }
+    },
+    {
+      "label": "z11_m18p75",
+      "values": {
+        "z_center": "11",
+        "m_uv_ab": "-18.75",
+        "density_1e6": "234",
+        "minus_1e6": "96",
+        "plus_1e6": "118"
+      }
+    },
+    {
+      "label": "z11_m18p25",
+      "values": {
+        "z_center": "11",
+        "m_uv_ab": "-18.25",
+        "density_1e6": "641",
+        "minus_1e6": "281",
+        "plus_1e6": "361"
+      }
+    },
+    {
+      "label": "z12p5_m21p25",
+      "values": {
+        "z_center": "12.5",
+        "m_uv_ab": "-21.25",
+        "density_1e6": "3",
+        "minus_1e6": "2",
+        "plus_1e6": "4"
+      }
+    },
+    {
+      "label": "z12p5_m20p75",
+      "values": {
+        "z_center": "12.5",
+        "m_uv_ab": "-20.75",
+        "density_1e6": "4",
+        "minus_1e6": "3",
+        "plus_1e6": "5"
+      }
+    },
+    {
+      "label": "z12p5_m20p25",
+      "values": {
+        "z_center": "12.5",
+        "m_uv_ab": "-20.25",
+        "density_1e6": "16",
+        "minus_1e6": "6",
+        "plus_1e6": "9"
+      }
+    },
+    {
+      "label": "z12p5_m19p75",
+      "values": {
+        "z_center": "12.5",
+        "m_uv_ab": "-19.75",
+        "density_1e6": "34",
+        "minus_1e6": "15",
+        "plus_1e6": "23"
+      }
+    },
+    {
+      "label": "z12p5_m19p25",
+      "values": {
+        "z_center": "12.5",
+        "m_uv_ab": "-19.25",
+        "density_1e6": "43",
+        "minus_1e6": "22",
+        "plus_1e6": "35"
+      }
+    },
+    {
+      "label": "z12p5_m18p75",
+      "values": {
+        "z_center": "12.5",
+        "m_uv_ab": "-18.75",
+        "density_1e6": "80",
+        "minus_1e6": "36",
+        "plus_1e6": "51"
+      }
+    },
+    {
+      "label": "z12p5_m18p25",
+      "values": {
+        "z_center": "12.5",
+        "m_uv_ab": "-18.25",
+        "density_1e6": "217",
+        "minus_1e6": "104",
+        "plus_1e6": "153"
+      }
+    },
+    {
+      "label": "z14p5_m20p25",
+      "values": {
+        "z_center": "14.5",
+        "m_uv_ab": "-20.25",
+        "density_1e6": "3",
+        "minus_1e6": "2",
+        "plus_1e6": "6"
+      }
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "labbe_cumulative_axes",
+  "items": [
+    {
+      "id": "z8_threshold_1",
+      "role": "galaxy.labbe_cumulative_mass",
+      "unit": "Msun",
+      "coordinate": "mass_threshold=1.07e+10 Msun"
+    },
+    {
+      "id": "z8_threshold_2",
+      "role": "galaxy.labbe_cumulative_mass",
+      "unit": "Msun",
+      "coordinate": "mass_threshold=1.37e+10 Msun"
+    },
+    {
+      "id": "z8_threshold_3",
+      "role": "galaxy.labbe_cumulative_mass",
+      "unit": "Msun",
+      "coordinate": "mass_threshold=1.52e+10 Msun"
+    },
+    {
+      "id": "z8_threshold_4",
+      "role": "galaxy.labbe_cumulative_mass",
+      "unit": "Msun",
+      "coordinate": "mass_threshold=5.46e+10 Msun"
+    },
+    {
+      "id": "z9_threshold_1",
+      "role": "galaxy.labbe_cumulative_mass",
+      "unit": "Msun",
+      "coordinate": "mass_threshold=1.04e+10 Msun"
+    },
+    {
+      "id": "z9_threshold_2",
+      "role": "galaxy.labbe_cumulative_mass",
+      "unit": "Msun",
+      "coordinate": "mass_threshold=2.49e+10 Msun"
+    }
+  ]
+}
