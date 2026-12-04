@@ -23,6 +23,17 @@
         "data/grb_platinum.table.json"
       ]
     },
+    "std.astronomy.candles.quasar_uv_xray": {
+      "path": "astronomy/candles/quasar_uv_xray.plumb",
+      "sha256": "01dd079f006bc8e9d8793cc29e073024f35f1aa0c61836a2d600f7a764d72023",
+      "byte_length": 4264,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/quasar_lusso_fluxes.axes.json",
+        "data/quasar_lusso_fluxes.table.json"
+      ]
+    },
     "std.astronomy.galaxies.cosmic_sfh": {
       "path": "astronomy/galaxies/cosmic_sfh.plumb",
       "sha256": "9f8cbe77ed01531d441106e9642ec3199ca1879507b4d4184132567a8028b455",
@@ -4136,6 +4147,16 @@
       "path": "data/pv_desi_dr1_consensus.table.json",
       "sha256": "c31e86921b3715634e9726279127bda24d7072afbb4eafdfe4bed849f0da895c",
       "byte_length": 329
+    },
+    "data/quasar_lusso_fluxes.axes.json": {
+      "path": "data/quasar_lusso_fluxes.axes.json",
+      "sha256": "7cd4e2e8709854d508d18cdcfee2f765e4119c1d3e818305f28da287858b2b1c",
+      "byte_length": 379719
+    },
+    "data/quasar_lusso_fluxes.table.json": {
+      "path": "data/quasar_lusso_fluxes.table.json",
+      "sha256": "b2330bd77ec47735a9e91ecaec215014d1897be727351aed460f76b7a45cdb1b",
+      "byte_length": 734842
     },
     "data/radius_hydrogen_2026.axes.json": {
       "path": "data/radius_hydrogen_2026.axes.json",

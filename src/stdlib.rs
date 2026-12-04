@@ -33,6 +33,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/candles/grb_amati.plumb"),
     ),
     (
+        "std.astronomy.candles.quasar_uv_xray",
+        "std/astronomy/candles/quasar_uv_xray.plumb",
+        include_str!("../std/astronomy/candles/quasar_uv_xray.plumb"),
+    ),
+    (
         "std.astronomy.galaxies.cosmic_sfh",
         "std/astronomy/galaxies/cosmic_sfh.plumb",
         include_str!("../std/astronomy/galaxies/cosmic_sfh.plumb"),
@@ -2143,6 +2148,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/pv_desi_dr1_consensus.table.json",
         include_str!("../std/data/pv_desi_dr1_consensus.table.json"),
+    ),
+    (
+        "data/quasar_lusso_fluxes.axes.json",
+        include_str!("../std/data/quasar_lusso_fluxes.axes.json"),
+    ),
+    (
+        "data/quasar_lusso_fluxes.table.json",
+        include_str!("../std/data/quasar_lusso_fluxes.table.json"),
     ),
     (
         "data/radius_hydrogen_2026.axes.json",

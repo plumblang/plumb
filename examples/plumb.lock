@@ -225,6 +225,16 @@
       ],
       "artifacts": []
     },
+    "astronomy.quasar_uv_xray": {
+      "path": "astronomy/quasar_uv_xray.plumb",
+      "sha256": "9a8884afbd977c5fcd78bcd52404f1fc1b6eac453c36a95eaf0ac0e79532660b",
+      "byte_length": 3696,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.candles.quasar_uv_xray"
+      ],
+      "artifacts": []
+    },
     "astronomy.slsn_peak_decline": {
       "path": "astronomy/slsn_peak_decline.plumb",
       "sha256": "f5a316e32ffd7d0fe2189df450475b75383899f59503410ae3bcfdf8a5ff3f8b",

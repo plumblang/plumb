@@ -164,3 +164,44 @@ fn grb_catalogues_keep_the_published_event_overlap() {
         }
     ));
 }
+
+#[test]
+fn quasar_fluxes_require_scatter_selection_calibration_and_evolution() {
+    source_rows(
+        include_str!("../../std/data/quasar_lusso_fluxes.table.json"),
+        &[
+            "ra",
+            "dec",
+            "z",
+            "logFUV",
+            "logFUV_err",
+            "logFX",
+            "logFX_err",
+            "group",
+        ],
+        2421,
+        "1da334078a6fb06fc81a310462298ce116dc7eb485ec958988c13df5c65382a7",
+    );
+    let report = check_example("quasar_uv_xray");
+    for (comparison, premise) in [
+        ("missing_scatter_model", "stat.quasar_intrinsic_dispersion"),
+        (
+            "missing_absolute_calibration",
+            "calibration.quasar_intercept",
+        ),
+        ("missing_evolution_model", "stat.quasar_redshift_evolution"),
+        (
+            "missing_flux_selection",
+            "calibration.quasar_flux_selection",
+        ),
+    ] {
+        assert!(matches!(
+            &report.findings[comparison].disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::IncompatibleConditioning,
+                blocked_by: Some(missing),
+                ..
+            } if missing == premise
+        ));
+    }
+}
