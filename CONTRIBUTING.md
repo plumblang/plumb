@@ -52,7 +52,9 @@ cargo test --locked
 cargo run --locked --bin plumb -- validate
 ```
 
-Run these checks locally. When Lean 4 is installed and in Linux CI, use `PLUMB_REQUIRE_LEAN=1 cargo test --locked` so the Lean integration tests fail loudly instead of skipping. Contributors can open pull requests against `main`. Only the maintainer can update `main`, including by merging a pull request or pushing directly. GitHub Actions runs when the maintainer dispatches [Release](docs/releasing.md).
+Run these checks locally. When Lean 4 is installed, use `PLUMB_REQUIRE_LEAN=1 cargo test --locked` so the Lean integration tests fail loudly instead of skipping. Contributors can open pull requests against `main`. Only the maintainer can update `main`, including by merging a pull request or pushing directly.
+
+CI is kept cheap: each push to `main` runs formatting, lint, the test suite without Lean, and `plumb validate` on a 2-vCPU Linux runner, a newer push cancels a running check, and changes that touch only prose, editors, or release tooling skip it. Dispatch CI with `lean` to require the Lean-backed tests, or `cross_os` for macOS and Windows library tests. The verify job of [Release](docs/releasing.md) always runs the full suite with Lean.
 
 If you touched `std/` or `examples/`, also verify lockfiles:
 
