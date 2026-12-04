@@ -1,4 +1,5 @@
 use super::{DataError, DenseArtifact, RowIdentity, TableData, reject_lfs_pointer};
+use crate::domain::names::closest_names;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
@@ -56,6 +57,38 @@ fn decimal(s: &str) -> bool {
         && int.bytes().chain(frac.bytes()).all(|b| b.is_ascii_digit())
 }
 
+pub(crate) fn column_help<'a>(name: &str, columns: impl IntoIterator<Item = &'a str>) -> String {
+    let columns: Vec<_> = columns.into_iter().collect();
+    let suggestion = closest_names(name, columns.iter().copied(), 1)
+        .first()
+        .map_or_else(String::new, |closest| format!("did you mean `{closest}`? "));
+    let available = columns
+        .iter()
+        .map(|c| format!("`{c}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("{suggestion}available columns: {available}")
+}
+
+pub(super) fn row_identity<S: AsRef<str>>(
+    header: &[S],
+    labels: &[String],
+    objects: Option<&str>,
+) -> Result<RowIdentity, DataError> {
+    RowIdentity::new(header, labels, objects).map_err(|error| {
+        let columns = || header.iter().map(AsRef::as_ref);
+        let missing = labels
+            .iter()
+            .map(String::as_str)
+            .chain(objects)
+            .find(|&name| !columns().any(|column| column == name));
+        match missing {
+            Some(name) => DataError(format!("{error}. {}", column_help(name, columns()))),
+            None => error,
+        }
+    })
+}
+
 pub fn decode<'a>(bytes: &'a [u8], cfg: &Config) -> Result<Data<'a>, DataError> {
     reject_lfs_pointer(bytes)?;
     let text = std::str::from_utf8(bytes).map_err(|_| err("invalid UTF-8"))?;
@@ -90,7 +123,7 @@ pub fn decode<'a>(bytes: &'a [u8], cfg: &Config) -> Result<Data<'a>, DataError> 
                 ));
             }
         }
-        let mut identity = RowIdentity::new(&header, &cfg.labels, cfg.objects.as_deref())
+        let mut identity = row_identity(&header, &cfg.labels, cfg.objects.as_deref())
             .map_err(|e| DataError(format!("CSV line 1: {e}")))?;
         let mut rows = Vec::new();
         for (line_no, line) in lines {

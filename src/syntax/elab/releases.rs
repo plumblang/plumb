@@ -105,7 +105,7 @@ pub(super) fn register(
     let release_hashes: BTreeSet<_> = axes
         .keys()
         .filter_map(|key| match arts.get(key) {
-            Some(LoadedArtifact::Axes(_, sha)) => Some(sha),
+            Some(LoadedArtifact::Axes(_, sha)) => Some(sha.as_str()),
             _ => None,
         })
         .collect();
@@ -113,21 +113,21 @@ pub(super) fn register(
         let declared = art.axes.first().map(Path::dotted);
         let (embedded, rows): (_, Box<dyn Iterator<Item = &String>>) = match arts.get(name) {
             Some(LoadedArtifact::Table(t, _)) => (
-                &t.axis_manifest_sha256,
+                t.axis_manifest_sha256.as_deref(),
                 Box::new(t.rows.iter().map(|row| &row.label)),
             ),
             Some(LoadedArtifact::Matrix(m, _)) => {
-                (&m.axis_manifest_sha256, Box::new(m.labels.iter()))
+                (m.axis_manifest_sha256.as_deref(), Box::new(m.labels.iter()))
             }
             _ => continue,
         };
-        if !release_hashes.contains(embedded)
+        if !embedded.is_some_and(|sha| release_hashes.contains(sha))
             && !declared.as_ref().is_some_and(|ax| axes.contains_key(ax))
         {
             continue;
         }
         if !declared.as_ref().filter(|ax|axes.contains_key(*ax)).and_then(|ax|arts.get(ax))
-            .is_some_and(|a|matches!(a,LoadedArtifact::Axes(m,sha) if sha==embedded && rows.eq(m.items.iter().map(|r|&r.id)))) {
+            .is_some_and(|a|matches!(a,LoadedArtifact::Axes(m,sha) if Some(sha.as_str()) == embedded && rows.eq(m.items.iter().map(|r|&r.id)))) {
             report(Code::ArtifactShapeMismatch,art.span,format!("artifact `{name}` must declare the release manifest matching its pinned row order"));
         }
     }
@@ -139,7 +139,7 @@ pub(super) fn register(
         let valid = p.artifacts.get(&name).and_then(|art| art.axes.first()).is_some_and(|ax| {
             let ax = ax.dotted();
             axes.get(&ax).is_some_and(|a| a.release == id && a.rows.len() == n) &&
-            (matches!((arts.get(&ax),arts.get(&name)),(Some(LoadedArtifact::Axes(a,sha)),Some(LoadedArtifact::Matrix(m,_))) if &m.axis_manifest_sha256 == sha && m.labels.iter().eq(a.items.iter().map(|r| &r.id)) && m.entries.len()==n && m.entries.iter().all(|r|r.len()==n)) || matches!(arts.get(&name), Some(LoadedArtifact::Dense(d,_,_)) if d.shape==[n,n] && p.artifacts[&name].axes.iter().all(|a| matches!((arts.get(&a.dotted()),arts.get(&ax)), (Some(LoadedArtifact::Axes(_,s)),Some(LoadedArtifact::Axes(_,t))) if s==t))))
+            (matches!((arts.get(&ax),arts.get(&name)),(Some(LoadedArtifact::Axes(a,sha)),Some(LoadedArtifact::Matrix(m,_))) if m.axis_manifest_sha256.as_deref() == Some(sha.as_str()) && m.labels.iter().eq(a.items.iter().map(|r| &r.id)) && m.entries.len()==n && m.entries.iter().all(|r|r.len()==n)) || matches!(arts.get(&name), Some(LoadedArtifact::Dense(d,_,_)) if d.shape==[n,n] && p.artifacts[&name].axes.iter().all(|a| matches!((arts.get(&a.dotted()),arts.get(&ax)), (Some(LoadedArtifact::Axes(_,s)),Some(LoadedArtifact::Axes(_,t))) if s==t))))
         });
         if !valid {
             report(

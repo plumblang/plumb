@@ -1,6 +1,7 @@
 pub mod assumption;
 pub mod data;
 pub mod factor;
+pub(crate) mod names;
 pub use factor::{Factor, FactorAxis, FactorDomainBound, IntervalBound};
 pub mod json;
 pub mod units;

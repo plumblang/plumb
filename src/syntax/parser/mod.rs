@@ -8,7 +8,7 @@ pub(crate) use format::{
 pub use sexpr::{dump, dump_binding, dump_expr};
 pub(crate) use sexpr::{dump_replacement_budget, fit_header, sexpr};
 
-use crate::domain::units::is_known_unit;
+use crate::domain::units::{KNOWN_UNITS, is_known_unit};
 use crate::syntax::ast::*;
 use crate::syntax::diag::{Code, Diagnostic, Fix, Label};
 use crate::syntax::lexer::{Kw, Lexed, Token, TokenKind, lex};
@@ -1926,8 +1926,8 @@ impl<'a> Parser<'a> {
                 Code::UnknownUnit,
                 symbol.span,
                 format!("unknown unit `{}`", symbol.text),
-                "use a known unit symbol or insert `*` to multiply by a variable",
-            );
+                "use a built-in unit symbol (see `plumb doc language`). If this is a variable, insert `*` to multiply by it",
+            ).with_suggestion(&symbol.text, KNOWN_UNITS.iter().map(|unit| unit.symbol));
             if let Some(number) = quantity {
                 error.fix = Some(Fix {
                     span: Span::new(number.file, number.end, symbol.span.start),

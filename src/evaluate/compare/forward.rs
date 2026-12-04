@@ -1155,11 +1155,15 @@ impl<'a> Kernel<'a> {
                 };
                 match self.prog.artifacts.get(&name) {
                     Some(LoadedArtifact::Table(t, _)) => {
-                        if t.axis_manifest_sha256 != sha {
+                        if t.axis_manifest_sha256.as_deref() != Some(sha.as_str()) {
                             return mismatch("is pinned to a different revision of");
                         }
-                        if !t.rows.iter().map(|r| &r.label).eq(labels.iter()) {
-                            return mismatch("has rows out of the order of");
+                        if t.rows.len() != labels.len() {
+                            return mismatch(&format!("has {} rows, expected {} from", t.rows.len(), labels.len()));
+                        }
+                        if let Some(detail) = crate::syntax::ir::axis_label_mismatch(labels.iter().map(|s| Some(s.as_str())), t.rows.iter().map(|r| Some(r.label.as_str()))) {
+                            return Err(Halt::Blocked(RefusalReason::AxisMismatch, None,
+                                format!("table `{name}`: {detail}. Align the table rows with the manifest IDs in order")));
                         }
                     }
                     Some(LoadedArtifact::Dense(..)) => {
@@ -1168,11 +1172,15 @@ impl<'a> Kernel<'a> {
                         }
                     }
                     Some(LoadedArtifact::Matrix(m, _)) => {
-                        if m.axis_manifest_sha256 != sha {
+                        if m.axis_manifest_sha256.as_deref() != Some(sha.as_str()) {
                             return mismatch("is pinned to a different revision of");
                         }
-                        if m.labels != labels {
-                            return mismatch("has labels out of the order of");
+                        if m.labels.len() != labels.len() {
+                            return mismatch(&format!("has {} labels, expected {} from", m.labels.len(), labels.len()));
+                        }
+                        if let Some(detail) = crate::syntax::ir::axis_label_mismatch(labels.iter().map(|s| Some(s.as_str())), m.labels.iter().map(|s| Some(s.as_str()))) {
+                            return Err(Halt::Blocked(RefusalReason::AxisMismatch, None,
+                                format!("matrix `{name}`: {detail}. Align the matrix rows and columns with the manifest IDs in order")));
                         }
                         let n = labels.len();
                         if m.entries.len() != n || m.entries.iter().any(|r| r.len() != n) {

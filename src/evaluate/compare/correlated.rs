@@ -166,7 +166,7 @@ pub(super) fn assemble(
                     }
                 };
                 if let Some(LoadedArtifact::Matrix(m, _)) = prog.artifacts.get(&name)
-                    && (!matches!(prog.artifacts.get(&ax.dotted()), Some(LoadedArtifact::Axes(_,sha)) if sha==&m.axis_manifest_sha256)
+                    && (!matches!(prog.artifacts.get(&ax.dotted()), Some(LoadedArtifact::Axes(_,sha)) if Some(sha.as_str()) == m.axis_manifest_sha256.as_deref())
                         || row_keys != col_keys
                         || !m
                             .labels

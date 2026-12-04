@@ -738,8 +738,21 @@ impl Audit<'_> {
                 if let ItemKind::Assumption { name: path, .. } = &item.kind
                     && (path.segments.len() < 3 || path.segments[1].text != "cand")
                 {
-                    diags.push(diagnostic(Code::CandidateAssumptionNamespace, path.span,
-                        format!("candidate assumption `{name}` must be declared in the `*.cand.*` namespace (e.g. `<family>.cand.<rest>`)")));
+                    let corrected = match name.split_once('.') {
+                        Some((family, "cand")) => format!("{family}.cand.premise"),
+                        Some((family, rest)) => format!("{family}.cand.{rest}"),
+                        None => format!("candidate.cand.{name}"),
+                    };
+                    diags.push(Diagnostic::syntax_error(
+                        Code::CandidateAssumptionNamespace,
+                        path.span,
+                        format!(
+                            "candidate assumption `{name}` needs a `<family>.cand.<name>` path"
+                        ),
+                        format!(
+                            "rename `{name}` to `{corrected}` in the declaration and its references"
+                        ),
+                    ));
                 }
                 let mut record = |paths: &[Path]| {
                     candidate_grants.extend(paths.iter().map(|p| (p.span, name.clone())));

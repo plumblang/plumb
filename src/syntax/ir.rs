@@ -547,6 +547,7 @@ pub struct AxesItem {
     pub id: String,
     pub role: String,
     pub unit: String,
+    #[serde(deserialize_with = "crate::domain::json::exact_text")]
     pub coordinate: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object: Option<String>,
@@ -557,7 +558,12 @@ pub struct AxesItem {
 pub struct TableArtifact {
     pub schema_version: String,
     pub id: String,
-    pub axis_manifest_sha256: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "axis_digest"
+    )]
+    pub axis_manifest_sha256: Option<String>,
     pub columns: Vec<String>,
     pub rows: Vec<TableRow>,
     #[serde(
@@ -573,6 +579,7 @@ pub struct TableArtifact {
 #[serde(deny_unknown_fields)]
 pub struct TableRow {
     pub label: String,
+    #[serde(deserialize_with = "table_values")]
     pub values: BTreeMap<String, String>,
 }
 
@@ -588,9 +595,16 @@ pub(crate) struct TypedTable {
 pub struct MatrixArtifact {
     pub schema_version: String,
     pub id: String,
-    pub axis_manifest_sha256: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "axis_digest"
+    )]
+    pub axis_manifest_sha256: Option<String>,
     pub labels: Vec<String>,
+    #[serde(default)]
     pub includes: Vec<String>,
+    #[serde(deserialize_with = "matrix_entries")]
     pub entries: Vec<Vec<String>>,
     #[serde(
         rename = "$schema",
@@ -617,6 +631,52 @@ impl ArtifactSource {
             _ => Cow::Borrowed(&self.file_sha256),
         }
     }
+}
+
+pub(crate) fn axis_label_mismatch<'a, 'b>(
+    expected: impl Iterator<Item = Option<&'a str>>,
+    actual: impl Iterator<Item = Option<&'b str>>,
+) -> Option<String> {
+    expected
+        .zip(actual)
+        .enumerate()
+        .find_map(|(index, (want, got))| {
+            (want != got).then(|| {
+                let label =
+                    |s: Option<&str>| s.map_or_else(|| "no label".into(), |s| format!("`{s}`"));
+                format!(
+                    "data row {} has {}, but the manifest has {}",
+                    index + 1,
+                    label(got),
+                    label(want)
+                )
+            })
+        })
+}
+
+fn axis_digest<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(de).map(Some)
+}
+
+fn table_values<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> Result<BTreeMap<String, String>, D::Error> {
+    use crate::domain::json::ExactText;
+    BTreeMap::<String, ExactText>::deserialize(de).map(|values| {
+        values
+            .into_iter()
+            .map(|(name, value)| (name, value.0))
+            .collect()
+    })
+}
+
+fn matrix_entries<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<Vec<String>>, D::Error> {
+    use crate::domain::json::ExactText;
+    Vec::<Vec<ExactText>>::deserialize(de).map(|rows| {
+        rows.into_iter()
+            .map(|row| row.into_iter().map(|value| value.0).collect())
+            .collect()
+    })
 }
 
 #[derive(Debug, Clone, PartialEq)]

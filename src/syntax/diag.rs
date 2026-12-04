@@ -148,7 +148,7 @@ impl Code {
                 "Give the declarations distinct names or remove the redundant declaration."
             }
             Code::UnknownImport => {
-                "Check the module path in the `import` statement and supply the corresponding module."
+                "Check the `import` path or run `plumb list modules` to find the module."
             }
             Code::UnknownAssumptionKind => {
                 "Use `PhysicalOntology`, `RegimeApproximation`, `CalibrationAndInstrument`, `StatisticalModel`, or `MathematicalPremise` to classify the assumption."
@@ -166,7 +166,7 @@ impl Code {
                 "Compare quantities with the same observable role, and use a prediction to map a model onto a role. Name every axis manifest row by a declared role, and give a prediction or rule exactly one arm per target role."
             }
             Code::BoundedInCovariance => {
-                "A deterministic bounded systematic cannot be added to a statistical covariance matrix. Declare it in a separate `bounded` clause or explicitly introduce a prior with `nuisance ... assuming ...`."
+                "Keep the systematic in a separate `bounded ...` stage and compare with `by bounded_gaussian` or `by consistency_graph`."
             }
             Code::SplitFactorPin => {
                 "Pin the axes from one fit together in a single pin clause with their joint covariance."
@@ -278,7 +278,34 @@ pub struct Diagnostic {
     pub fix: Option<Fix>,
 }
 
+pub fn did_you_mean<'a>(
+    query: &str,
+    candidates: impl IntoIterator<Item = &'a str>,
+) -> Option<&'a str> {
+    crate::domain::names::closest_names(query, candidates, 1)
+        .into_iter()
+        .next()
+}
+
+pub fn did_you_mean_many<'a>(
+    query: &str,
+    candidates: impl IntoIterator<Item = &'a str>,
+) -> Vec<&'a str> {
+    crate::domain::names::closest_names(query, candidates, 3)
+}
+
 impl Diagnostic {
+    pub(crate) fn with_suggestion<'a>(
+        mut self,
+        query: &str,
+        candidates: impl IntoIterator<Item = &'a str>,
+    ) -> Self {
+        if let Some(name) = did_you_mean(query, candidates) {
+            self.help.insert(0, format!("did you mean `{name}`?"));
+        }
+        self
+    }
+
     pub(crate) fn syntax_error(
         code: Code,
         span: Span,

@@ -37,7 +37,7 @@ pub(super) fn materialize(
                 continue;
             };
             let axis_digest = match artifacts.get(&axes) {
-                Some(LoadedArtifact::Axes(_, digest)) => Some(digest),
+                Some(LoadedArtifact::Axes(_, digest)) => Some(digest.as_str()),
                 _ => None,
             };
             for stage in &observable.stages {
@@ -54,7 +54,7 @@ pub(super) fn materialize(
                     if column.is_some()
                         && tables.contains_key(&name)
                         && let Some(LoadedArtifact::Table(table, _)) = artifacts.get(&name)
-                        && axis_digest != Some(&table.axis_manifest_sha256)
+                        && axis_digest != table.axis_manifest_sha256.as_deref()
                     {
                         diags.push(error(
                             Code::InvalidFoldTable,
@@ -85,8 +85,22 @@ fn materialize_one(
         return Err("requires the pinned axis bytes".into());
     };
     let nrows = table.rows.len();
-    if table.axis_manifest_sha256 != *digest || nrows != axis.items.len() {
-        return Err("axis digest or row count disagrees with the declared manifest".into());
+    if table.axis_manifest_sha256.as_deref() != Some(digest.as_str()) {
+        return Err(format!("expected axis digest `{digest}`"));
+    }
+    if nrows != axis.items.len() {
+        return Err(format!(
+            "table has {nrows} rows, but the declared manifest has {}",
+            axis.items.len()
+        ));
+    }
+    if let Some(detail) = axis_label_mismatch(
+        axis.items.iter().map(|i| Some(i.id.as_str())),
+        table.rows.iter().map(|row| Some(row.label.as_str())),
+    ) {
+        return Err(format!(
+            "{detail}. Align the table rows with the manifest IDs in order"
+        ));
     }
     if nrows == 0 || nrows.saturating_mul(table.columns.len()) > MAX_CELLS {
         return Err(format!(
@@ -111,7 +125,7 @@ fn materialize_one(
     let mut labels = BTreeSet::new();
     let mut bits = 0;
     for (row, item) in table.rows.iter().zip(&axis.items) {
-        if row.label != item.id || row.label.trim().is_empty() || !labels.insert(&row.label) {
+        if row.label.trim().is_empty() || !labels.insert(&row.label) {
             return Err("row labels must be unique and match the manifest in order".into());
         }
         if item.unit != axis.items[0].unit {

@@ -17,9 +17,9 @@ use crate::syntax::ir::{
     ArtifactKind, ArtifactOptions, ArtifactSource, AxesArtifact, AxesRoleError, Dim, DimRatVec,
     ElaboratedProgram, ExpectationSpec, ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact,
     ObservableShape, ResolvedArtifact, ResolvedCompare, ResolvedObservable, ResolvedProgram,
-    ResolvedTheory, SymbolId, TableArtifact, TypedTable, symbol_id,
+    ResolvedTheory, SymbolId, TableArtifact, TypedTable, axis_label_mismatch, symbol_id,
 };
-use crate::syntax::parser::{dump_binding, dump_expr, quoted, sexpr};
+use crate::syntax::parser::{dump_binding, dump_expr, quoted, sexpr, type_text};
 use crate::syntax::resolve::resolve_included_nuisance;
 use crate::syntax::span::{SourceFile, Span};
 use sha2::{Digest, Sha256};
@@ -68,7 +68,13 @@ pub(crate) fn elaborate_with_dims(
         .collect();
     let axes_roles = check_declared_roles(&resolved, &artifacts, &mut diags);
     check_epistemics(&resolved, &mut diags);
-    let mut typer = Typer::new(&resolved, &typed_tables, &observable_shapes, def_dims);
+    let mut typer = Typer::new(
+        &resolved,
+        &typed_tables,
+        &artifacts,
+        &observable_shapes,
+        def_dims,
+    );
     typer.run();
     fits::check(&mut typer, &artifacts);
     diags.append(&mut typer.diags);
@@ -108,6 +114,7 @@ pub(crate) fn recheck_parity_compares(
     let mut typer = Typer::new(
         p,
         &program.typed_tables,
+        &program.artifacts,
         &program.observable_shapes,
         def_dims,
     );
@@ -284,20 +291,19 @@ fn load_artifacts(
             diags.push(error(
                 Code::InvalidDataArtifact,
                 lit.span,
-                format!("invalid data artifact `{name}`: {detail}"),
+                format!("invalid data artifact `{name}` (`{}`): {detail}", lit.value),
                 Code::InvalidDataArtifact.explanation(),
             ));
         }
         if let (Some(actual_rows), Some((expected_rows, rows_span))) = (rows, art.rows)
             && actual_rows as u64 != expected_rows
         {
+            let unit = if actual_rows == 1 { "row" } else { "rows" };
             diags.push(error(
                 Code::RowCountMismatch,
                 rows_span,
-                format!(
-                    "artifact `{name}` pins {expected_rows} rows but its bytes contain {actual_rows}"
-                ),
-                "check that the pinned artifact is the intended dataset and that the `rows` pin matches it",
+                format!("artifact `{name}` declares `rows {expected_rows}`, but `{}` contains {actual_rows} {unit}", lit.value),
+                format!("if this is the intended dataset, replace `rows {expected_rows}` with `rows {actual_rows}`"),
             ));
         }
         loaded.insert(name.clone(), artifact);
@@ -517,8 +523,32 @@ fn parse_artifact(
         }
         ArtifactKind::Table => {
             match parse_schema::<TableArtifact>(bytes, label, TABLE_SCHEMA, |a| &a.schema_version) {
-                Ok(a) => {
+                Ok(mut a) => {
                     let rows = a.rows.len();
+                    if matches!(&art.ty, Type::Named { args, .. } if args.is_empty())
+                        && let Some((row, column)) =
+                            a.rows.iter().enumerate().find_map(|(row, entry)| {
+                                entry
+                                    .values
+                                    .iter()
+                                    .find(|(_, value)| {
+                                        crate::domain::data::rational::q_from_str(value).is_none()
+                                    })
+                                    .map(|(column, _)| (row + 1, column))
+                            })
+                    {
+                        return invalid(format!(
+                            "JSON table data row {row}, column `{column}` requires a finite exact number"
+                        ));
+                    }
+                    bind_json_axis(
+                        art,
+                        loaded,
+                        &mut a.axis_manifest_sha256,
+                        rows,
+                        a.rows.iter().map(|row| row.label.as_str()),
+                        diags,
+                    );
                     (LoadedArtifact::Table(a, source(None)), Some(rows))
                 }
                 Err(e) => invalid(e),
@@ -527,14 +557,92 @@ fn parse_artifact(
         ArtifactKind::Matrix => {
             match parse_schema::<MatrixArtifact>(bytes, label, MATRIX_SCHEMA, |a| &a.schema_version)
             {
-                Ok(a) => {
+                Ok(mut a) => {
                     let rows = a.labels.len();
+                    if let Some((row, column)) =
+                        a.entries.iter().enumerate().find_map(|(row, cells)| {
+                            cells
+                                .iter()
+                                .position(|value| {
+                                    crate::domain::data::rational::q_from_str(value).is_none()
+                                })
+                                .map(|column| (row + 1, column + 1))
+                        })
+                    {
+                        return invalid(format!(
+                            "JSON matrix row {row}, column {column} requires a finite exact number"
+                        ));
+                    }
+                    let inferred_axis = a.axis_manifest_sha256.is_none();
+                    bind_json_axis(
+                        art,
+                        loaded,
+                        &mut a.axis_manifest_sha256,
+                        rows,
+                        a.labels.iter().map(String::as_str),
+                        diags,
+                    );
+                    if inferred_axis
+                        && (a.entries.len() != rows || a.entries.iter().any(|r| r.len() != rows))
+                    {
+                        diags.push(error(Code::ArtifactShapeMismatch, art.span,
+                            format!("matrix `{label}` must have {rows} rows and {rows} columns to match its labels"),
+                            "supply exactly one row and column per label in the declared axis order"));
+                    }
                     (LoadedArtifact::Matrix(a, sha), Some(rows))
                 }
                 Err(e) => invalid(e),
             }
         }
     }
+}
+
+fn bind_json_axis<'a>(
+    art: &ResolvedArtifact,
+    loaded: &BTreeMap<String, LoadedArtifact>,
+    digest: &mut Option<String>,
+    rows: usize,
+    labels: impl Iterator<Item = &'a str>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    let [path] = art.axes.as_slice() else {
+        return;
+    };
+    let name = path.dotted();
+    let Some(LoadedArtifact::Axes(axis, expected)) = loaded.get(&name) else {
+        return;
+    };
+    if let Some(actual) = digest {
+        if actual != expected {
+            diags.push(error(Code::ArtifactShapeMismatch, art.span,
+                format!("artifact `{}` supplies axis digest `{actual}`, but `{name}` has SHA-256 `{expected}`", art.name),
+                format!("after checking row order, omit `axis_manifest_sha256` or set it to `{expected}`")));
+        }
+        return;
+    }
+    if rows != axis.items.len() {
+        diags.push(error(
+            Code::ArtifactShapeMismatch,
+            art.span,
+            format!(
+                "artifact `{}` contains {rows} rows, but `{name}` has {}",
+                art.name,
+                axis.items.len()
+            ),
+            "supply one data row per axis item",
+        ));
+    } else if let Some(detail) = axis_label_mismatch(
+        axis.items.iter().map(|i| Some(i.id.as_str())),
+        labels.map(Some),
+    ) {
+        diags.push(error(
+            Code::ArtifactShapeMismatch,
+            art.span,
+            detail,
+            "align data rows with the manifest and use the manifest's axis IDs as labels",
+        ));
+    }
+    *digest = Some(expected.clone());
 }
 
 // ---------------------------------------------------------------------------
@@ -576,20 +684,22 @@ fn bind_raw_table(
         .artifacts
         .get(&axis_name)
         .is_some_and(|a| a.release.is_some());
-    let mismatch = |detail: String, diags: &mut Vec<Diagnostic>| {
+    let n = rows.len();
+    let mismatch = |detail: String, help: &str, diags: &mut Vec<Diagnostic>| {
         diags.push(error(
             Code::ArtifactShapeMismatch,
             art.span,
             detail.clone(),
-            Code::ArtifactShapeMismatch.explanation(),
+            help,
         ));
-        invalid(detail)
+        (LoadedArtifact::Invalid { error: detail }, Some(n))
     };
     if release_bound && labels.is_empty() && objects.is_empty() {
         return mismatch(
             format!(
                 "{format} table over a release-bound axis manifest must declare `labels` or `objects`"
             ),
+            "name the data columns containing the manifest IDs with `labels` or the object names with `objects`",
             diags,
         );
     }
@@ -599,6 +709,7 @@ fn bind_raw_table(
                 "{format} table requires exactly one axis manifest, found {}",
                 art.axes.len()
             ),
+            "declare one manifest with `axes <manifest>`",
             diags,
         );
     }
@@ -609,6 +720,7 @@ fn bind_raw_table(
                 rows.len(),
                 axis.items.len()
             ),
+            "supply one data row per manifest item, in manifest order",
             diags,
         );
     }
@@ -620,6 +732,7 @@ fn bind_raw_table(
                     i + 1,
                     item.id
                 ),
+                "align the data rows with the manifest order and make the `labels` column values match the manifest IDs",
                 diags,
             );
         }
@@ -633,6 +746,7 @@ fn bind_raw_table(
                     format!(
                         "{format} row {row} object `{actual}` does not match axis manifest `{axis_name}` object `{expected}`"
                     ),
+                    "align the data rows with the manifest order and make the `objects` column values match the manifest objects",
                     diags,
                 );
             }
@@ -641,12 +755,12 @@ fn bind_raw_table(
                     format!(
                         "{format} row {row} has object `{actual}`, but axis manifest `{axis_name}` has no object for that row"
                     ),
+                    "supply the corresponding `object` in the axis manifest after checking the row identity",
                     diags,
                 );
             }
         }
     }
-    let n = rows.len();
     let columns: Vec<_> = header
         .into_iter()
         .map(|name| (!metadata.contains(&name)).then_some(name))
@@ -655,7 +769,7 @@ fn bind_raw_table(
         json_schema: None,
         schema_version: TABLE_SCHEMA.into(),
         id: label.into(),
-        axis_manifest_sha256: axis_sha.clone(),
+        axis_manifest_sha256: Some(axis_sha.clone()),
         columns: columns.iter().flatten().cloned().collect(),
         rows: rows
             .into_iter()
@@ -997,6 +1111,13 @@ fn check_supersessions(
 
 fn check_epistemics(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
     for obs in resolved.observables.values() {
+        let inference_help = |assumption: &str| {
+            format!(
+                "use `inference {}: {} {{ ... conditioned on model requires {assumption} }}` and keep the existing value and noise clauses",
+                obs.name,
+                type_text(&obs.ty)
+            )
+        };
         let has_lineage = obs
             .stages
             .iter()
@@ -1034,7 +1155,7 @@ fn check_epistemics(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
                                 obs.name,
                                 path.dotted()
                             ),
-                            "declare the model-conditioned record as an `inference` with `conditioned on`",
+                            inference_help(&path.dotted()),
                         ));
                     }
                 }
@@ -1056,7 +1177,7 @@ fn check_epistemics(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
                                     path.dotted(),
                                     nuisance.dotted()
                                 ),
-                                "keep `PhysicalOntology` assumptions off measurements and their shared nuisances",
+                                inference_help(&path.dotted()),
                             ));
                         }
                     }
@@ -1091,7 +1212,7 @@ fn check_epistemics(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
                                 "measurement `{}` depends on `{ref_name}`, which carries a physical ontology",
                                 obs.name
                             ),
-                            "declare the model-conditioned record as an `inference` with `conditioned on`",
+                            inference_help("<assumption>"),
                         ));
                     }
                 }
@@ -1113,9 +1234,7 @@ fn check_epistemics(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
                         format!(
                             "bounded systematic `{name}` is added to a statistical noise model"
                         ),
-                        format!(
-                            "`{name}` is a deterministic bound: keep it in its separate `bounded` clause rather than adding it to a statistical covariance, or introduce an explicit prior with `nuisance ... assuming ...`"
-                        ),
+                        Code::BoundedInCovariance.explanation(),
                     ));
                 }
                 if resolved.artifacts.get(&name).is_some_and(|art| {
@@ -1280,7 +1399,7 @@ fn check_declared_roles(
                         ),
                     },
                     "declare the role with `role <path> : <unit>`, or name it in the manifest by its full dotted path",
-                )),
+                ).with_suggestion(&item.role, p.roles.keys().map(String::as_str))),
             }
         }
     }
@@ -1381,14 +1500,14 @@ fn frac_text(label: &str, f: Frac) -> String {
 
 fn vec_text(v: &DimRatVec) -> Vec<String> {
     [
-        ("L", v.l),
-        ("T", v.t),
-        ("M", v.m),
-        ("mag", v.mag),
-        ("K", v.temp),
-        ("ang", v.angle),
-        ("I", v.current),
-        ("N", v.amount),
+        ("length", v.l),
+        ("time", v.t),
+        ("mass", v.m),
+        ("magnitude", v.mag),
+        ("temperature", v.temp),
+        ("angle", v.angle),
+        ("electric current", v.current),
+        ("amount of substance", v.amount),
     ]
     .into_iter()
     .filter(|(_, f)| !f.is_zero())
@@ -1539,8 +1658,9 @@ pub(crate) fn certifies_scalar_input(
 ) -> bool {
     let shapes = BTreeMap::new();
     let typed_tables = BTreeMap::new();
+    let artifacts = BTreeMap::new();
     let mut memo = DefDimensions::new();
-    let mut typer = Typer::new(p, &typed_tables, &shapes, &mut memo);
+    let mut typer = Typer::new(p, &typed_tables, &artifacts, &shapes, &mut memo);
     typer.require_scalar = true;
     typer.infer(expr, &mut Scope::in_theory(theory));
     typer.diags.is_empty()
@@ -1550,6 +1670,7 @@ struct Typer<'p, 'm> {
     require_scalar: bool,
     p: &'p ResolvedProgram,
     typed_tables: &'p BTreeMap<String, TypedTable>,
+    artifacts: &'p BTreeMap<String, LoadedArtifact>,
     shapes: &'p BTreeMap<String, ObservableShape>,
     memo: &'m mut DefDimensions,
     active: BTreeSet<(String, String)>,
@@ -1560,6 +1681,7 @@ impl<'p, 'm> Typer<'p, 'm> {
     fn new(
         p: &'p ResolvedProgram,
         typed_tables: &'p BTreeMap<String, TypedTable>,
+        artifacts: &'p BTreeMap<String, LoadedArtifact>,
         shapes: &'p BTreeMap<String, ObservableShape>,
         memo: &'m mut DefDimensions,
     ) -> Self {
@@ -1567,6 +1689,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             require_scalar: false,
             p,
             typed_tables,
+            artifacts,
             shapes,
             memo,
             active: BTreeSet::new(),
@@ -1661,9 +1784,9 @@ impl<'p, 'm> Typer<'p, 'm> {
             self.dim_error(
                 expr.span,
                 format!(
-                    "{what} has dimension {} but {} is required",
-                    dim_text(&got),
-                    dim_text(want)
+                    "{what} requires dimension {}, but the value has dimension {}",
+                    dim_text(want),
+                    dim_text(&got)
                 ),
             );
         }
@@ -2127,7 +2250,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                     if self.diags.len() == before && !prev.compatible(&next) {
                         self.dim_error(
                             link.span,
-                            format!("comparison of {} with {}", dim_text(&prev), dim_text(&next)),
+                            format!("comparison requires matching dimensions. The left side has dimension {} and the right side has dimension {}", dim_text(&prev), dim_text(&next)),
                         );
                     }
                     prev = next;
@@ -2276,10 +2399,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                 if inline.columns.iter().any(|c| c.text == column.value) {
                     return Dim::dimensionless();
                 }
-                self.dim_error(
-                    column.span,
-                    format!("table has no column `{}`", column.value),
-                );
+                self.missing_column(column, inline.columns.iter().map(|name| name.text.as_str()));
                 return Dim::Any;
             }
             let table = match scope.local(&name) {
@@ -2291,15 +2411,32 @@ impl<'p, 'm> Typer<'p, 'm> {
                 if let Some((ty, _)) = table.columns.get(&column.value) {
                     return type_arg_dim(ty);
                 }
-                self.dim_error(
-                    column.span,
-                    format!("table has no column `{}`", column.value),
-                );
+                self.missing_column(column, table.columns.keys().map(String::as_str));
+                return Dim::Any;
+            }
+            if scope.local(&name).is_none()
+                && let Some(LoadedArtifact::Table(table, _)) = self.artifacts.get(&name)
+                && !table.columns.contains(&column.value)
+            {
+                self.missing_column(column, table.columns.iter().map(String::as_str));
                 return Dim::Any;
             }
         }
         self.infer(base, scope);
         Dim::Any
+    }
+
+    fn missing_column<'a>(
+        &mut self,
+        column: &crate::syntax::ast::StrLit,
+        columns: impl IntoIterator<Item = &'a str>,
+    ) {
+        self.diags.push(error(
+            Code::DimensionMismatch,
+            column.span,
+            format!("table has no column `{}`", column.value),
+            crate::domain::data::csv::column_help(&column.value, columns),
+        ));
     }
 
     fn derivative_dim(&mut self, var: &Path, body: &Expr, scope: &mut Scope<'p>) -> Dim {
@@ -2935,7 +3072,13 @@ impl<'p, 'm> Typer<'p, 'm> {
                 continue;
             }
             let mut memo = DefDimensions::new();
-            let mut checker = Typer::new(self.p, self.typed_tables, self.shapes, &mut memo);
+            let mut checker = Typer::new(
+                self.p,
+                self.typed_tables,
+                self.artifacts,
+                self.shapes,
+                &mut memo,
+            );
             checker.require_scalar = true;
             let mut scope = Scope::default();
             for judge in &compare.judges {
@@ -3097,9 +3240,9 @@ fn check_roles(
             Code::RoleMismatch,
             span,
             format!(
-                "the model is {} but the observation is {}",
-                shape_text(model),
-                shape_text(observed)
+                "expected {} to match the observation, but the model is {}",
+                shape_text(observed),
+                shape_text(model)
             ),
             "compare quantities with the same observable role, or map the model through a prediction",
         )
@@ -3289,13 +3432,32 @@ fn goal_shape(goal: &Goal) -> GoalShape {
     }
 }
 
-fn methods_accepting(shape: GoalShape) -> String {
-    CLAIM_METHODS
+fn claim_method_help(goal: &Goal) -> String {
+    let shape = goal_shape(goal);
+    let methods = CLAIM_METHODS
         .iter()
-        .filter(|(_, shapes)| shapes.contains(&shape))
-        .map(|(name, _)| *name)
-        .collect::<Vec<_>>()
-        .join(", ")
+        .filter_map(|(name, shapes)| {
+            if !shapes.contains(&shape) {
+                return None;
+            }
+            if *name == "lean" {
+                return matches!(
+                    goal,
+                    Goal::Prop(Prop::Holds(Expr {
+                        kind: ExprKind::Chain { .. },
+                        ..
+                    }))
+                )
+                .then_some("`by lean \"proof.lean\"`".into());
+            }
+            Some(format!("`by {name}`"))
+        })
+        .collect::<Vec<_>>();
+    format!(
+        "for a {} claim, try {}",
+        shape.describe(),
+        methods.join(", ")
+    )
 }
 
 fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
@@ -3312,7 +3474,7 @@ fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
                 Code::MethodGoalMismatch,
                 f.method.span,
                 "incompatible fit method or free coordinate",
-                "use validated_gls; linear design columns already specify the free coordinates",
+                "write `by validated_gls`. For a linear fit, list free coordinates as design columns",
             ));
         }
     }
@@ -3320,11 +3482,7 @@ fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
         let shape = goal_shape(&claim.goal);
         let method = &claim.method;
         let name = method.name.text.as_str();
-        let mut help = format!(
-            "{} goals require one of: {}",
-            shape.describe(),
-            methods_accepting(shape)
-        );
+        let mut help = claim_method_help(&claim.goal);
         let message = if COMPARE_METHODS.contains(&name) {
             Some(format!(
                 "`{name}` is a comparison method and cannot discharge claim `{}`",
@@ -3358,6 +3516,7 @@ fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
                         && !matches!(&method.arg, Some(MethodArg::Lake { .. }))
                         && !matches!(&method.arg, Some(MethodArg::Str(path)) if path.value.ends_with(".lean")) =>
                 {
+                    help = "write `by lean \"proof.lean\"` with the path to your proof".into();
                     Some("expected a .lean proof source path".into())
                 }
                 Some(_) => None,
@@ -3379,7 +3538,14 @@ fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
                 Code::MethodGoalMismatch,
                 compare.method.name.span,
                 format!("`{name}` is not a comparison method"),
-                format!("comparisons require one of: {}", COMPARE_METHODS.join(", ")),
+                format!(
+                    "for a comparison, try {}",
+                    COMPARE_METHODS
+                        .iter()
+                        .map(|name| format!("`by {name}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
             ));
         } else if compare.method.arg.is_some() {
             diags.push(error(

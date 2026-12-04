@@ -1,4 +1,4 @@
-use super::{DataError, DenseArtifact, RowIdentity, TableData, reject_lfs_pointer};
+use super::{DataError, DenseArtifact, TableData, csv::row_identity, reject_lfs_pointer};
 use num_rational::BigRational;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -110,7 +110,9 @@ impl<'a> Header<'a> {
         loop {
             let (block, rest) = bytes
                 .split_first_chunk::<BLOCK>()
-                .ok_or_else(|| err("truncated FITS header"))?;
+                .ok_or_else(|| {
+                    err("truncated FITS header. Supply a complete header with an END card and padding to a 2880-byte block")
+                })?;
             *bytes = rest;
             for (i, raw) in block.as_chunks::<80>().0.iter().enumerate() {
                 if !raw.iter().all(|b| (0x20..=0x7e).contains(b)) {
@@ -154,9 +156,11 @@ impl<'a> Header<'a> {
     }
 
     pub(super) fn number(&self, key: &str) -> Result<usize, DataError> {
-        self.get(key)?
-            .parse()
-            .map_err(|_| DataError(format!("invalid FITS integer {key}")))
+        self.get(key)?.parse().map_err(|_| {
+            DataError(format!(
+                "invalid FITS integer {key}. Supply a nonnegative integer"
+            ))
+        })
     }
 
     pub(super) fn positive(&self, key: &str) -> Result<usize, DataError> {
@@ -369,15 +373,25 @@ fn primary_image(hdu: &Hdu<'_>) -> Result<(Numeric, Vec<usize>), DataError> {
     }
     h.identity("BSCALE", 1)?;
     h.identity("BZERO", 0)?;
-    let numeric = match h.get("BITPIX")? {
+    let bitpix = h.get("BITPIX")?;
+    let numeric = match bitpix {
         "-32" => Numeric::F32,
         "-64" => Numeric::F64,
-        _ => return Err(err("unsupported primary FITS BITPIX")),
+        _ => {
+            return Err(DataError(format!(
+                "unsupported primary FITS BITPIX = {bitpix}. Export the primary image with BITPIX = -32 or -64"
+            )));
+        }
     };
-    let dims = match h.get("NAXIS")? {
+    let naxis = h.get("NAXIS")?;
+    let dims = match naxis {
         "1" => 1,
         "2" => 2,
-        _ => return Err(err("unsupported primary FITS NAXIS")),
+        _ => {
+            return Err(DataError(format!(
+                "unsupported primary FITS NAXIS = {naxis}. Export a one- or two-dimensional primary image"
+            )));
+        }
     };
     let mut shape = Vec::with_capacity(dims);
     for i in (1..=dims).rev() {
@@ -400,7 +414,13 @@ fn decode_primary(hdu: &Hdu<'_>) -> Result<DenseArtifact, DataError> {
             if value.is_finite() {
                 Ok(value)
             } else {
-                Err(DataError(format!("non-finite value at flat index {i}")))
+                let position = match shape.as_slice() {
+                    [_, columns] => format!("row {}, column {}", i / columns + 1, i % columns + 1),
+                    _ => format!("row {}", i + 1),
+                };
+                Err(DataError(format!(
+                    "non-finite FITS value at flat index {i} ({position}). Supply a finite value"
+                )))
             }
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -562,7 +582,8 @@ fn decode_table(hdu: &Hdu<'_>, cfg: &Config) -> Result<Data, DataError> {
         return Err(err("invalid FITS THEAP for fixed-width table"));
     }
     let header: Vec<_> = layout.columns.iter().map(|c| c.name.clone()).collect();
-    let mut identity = RowIdentity::new(&header, &cfg.labels, cfg.objects.as_deref())?;
+    let mut identity = row_identity(&header, &cfg.labels, cfg.objects.as_deref())
+        .map_err(|e| DataError(format!("FITS BINTABLE: {e}")))?;
     let mut text_columns = BTreeSet::new();
     for (i, column) in layout.columns.iter().enumerate() {
         if matches!(column.ty, ColumnType::Ascii) {
@@ -584,17 +605,16 @@ fn decode_table(hdu: &Hdu<'_>, cfg: &Config) -> Result<Data, DataError> {
                 let bytes = &row[c.start..c.end];
                 match c.ty {
                     ColumnType::Numeric(number) => number.text(bytes),
-                    ColumnType::Ascii => {
-                        if !bytes.iter().all(|b| (0x20..=0x7e).contains(b)) {
-                            return Err(err("non-printable ASCII in FITS table"));
-                        }
+                    ColumnType::Ascii if bytes.iter().all(|b| (0x20..=0x7e).contains(b)) => {
                         Ok(std::str::from_utf8(bytes)
                             .unwrap()
                             .trim_end_matches(' ')
                             .to_owned())
                     }
+                    ColumnType::Ascii => Err(err("non-printable ASCII in FITS table")),
                     ColumnType::Descriptor { .. } => unreachable!("fixed-width table"),
                 }
+                .map_err(|e| DataError(format!("FITS row {}, column `{}`: {e}", i + 1, c.name)))
             })
             .collect::<Result<Vec<_>, _>>()?;
         identity.push(&cells, format_args!("FITS row {}", i + 1))?;

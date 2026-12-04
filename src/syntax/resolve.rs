@@ -1,5 +1,5 @@
 use crate::domain::AssumptionKind;
-use crate::stdlib::std_modules;
+use crate::stdlib::{EMBEDDED_STD, std_modules};
 use crate::syntax::ast::{
     Arm, BindingValue, Def, Domain, Expr, ExprKind, Goal, Ident, Item, ItemKind, Judge, Member,
     Module, Param, Path, Pin, Prop, ROLE_REF, ScopeEntry, ScopePolicy, SelectMode, Stage, Type,
@@ -54,6 +54,17 @@ pub(crate) fn is_prelude_symbol(name: &str) -> bool {
 }
 
 const FOLD_OPERATORS: &[&str] = &["sum", "prod", "integral", "certified_root"];
+const ASSUMPTION_KINDS: &[(&str, AssumptionKind)] = &[
+    ("PhysicalOntology", AssumptionKind::PhysicalOntology),
+    ("RegimeApproximation", AssumptionKind::RegimeApproximation),
+    (
+        "CalibrationAndInstrument",
+        AssumptionKind::CalibrationAndInstrument,
+    ),
+    ("StatisticalModel", AssumptionKind::StatisticalModel),
+    ("MathematicalPremise", AssumptionKind::MathematicalPremise),
+];
+
 const ENTRY: &str = "<entry>";
 const PRELUDE: &str = "std.core";
 
@@ -168,10 +179,10 @@ pub(crate) fn resolve_with_witness(
                 continue;
             }
             let Some(lib_mod) = library.get(&name) else {
-                declarations.diagnostics.push(error(
-                    Code::UnknownImport,
+                declarations.diagnostics.push(unknown_import(
                     import.path.span,
-                    format!("unknown import `{name}`"),
+                    &name,
+                    library.keys().chain(entry_names).map(String::as_str),
                 ));
                 continue;
             };
@@ -257,10 +268,10 @@ pub(crate) fn resolve_with_witness(
                 continue;
             }
             let Some(dependency) = library.get(&target) else {
-                declarations.diagnostics.push(error(
-                    Code::UnknownImport,
+                declarations.diagnostics.push(unknown_import(
                     import.path.span,
-                    format!("unknown import `{target}`"),
+                    &target,
+                    library.keys().chain(entry_names).map(String::as_str),
                 ));
                 continue;
             };
@@ -326,6 +337,24 @@ pub(crate) fn resolve_with_witness(
     (declarations.program, declarations.diagnostics)
 }
 
+fn unknown_import<'a>(
+    span: Span,
+    name: &str,
+    available: impl IntoIterator<Item = &'a str>,
+) -> Diagnostic {
+    error(
+        Code::UnknownImport,
+        span,
+        format!("unknown import `{name}`"),
+    )
+    .with_suggestion(
+        name,
+        available
+            .into_iter()
+            .chain(EMBEDDED_STD.iter().map(|(module, _, _)| *module)),
+    )
+}
+
 fn export_index(
     module: &Module,
     owner: &str,
@@ -337,11 +366,18 @@ fn export_index(
         .iter()
         .position(|item| item_name(item).as_deref() == Some(&name.text));
     if index.is_none() {
-        diagnostics.push(unresolved(
-            name.span,
-            &name.text,
-            &format!("an export of `{owner}`"),
-        ));
+        diagnostics.push(
+            unresolved(name.span, &name.text, &format!("an export of `{owner}`")).with_suggestion(
+                &name.text,
+                module
+                    .items
+                    .iter()
+                    .filter_map(item_name)
+                    .collect::<Vec<_>>()
+                    .iter()
+                    .map(String::as_str),
+            ),
+        );
     }
     index
 }
@@ -739,26 +775,27 @@ impl Declarations {
                 discharge,
                 ..
             } => {
-                let kind = match kind.text.as_str() {
-                    "PhysicalOntology" => AssumptionKind::PhysicalOntology,
-                    "RegimeApproximation" => AssumptionKind::RegimeApproximation,
-                    "CalibrationAndInstrument" => AssumptionKind::CalibrationAndInstrument,
-                    "StatisticalModel" => AssumptionKind::StatisticalModel,
-                    "MathematicalPremise" => AssumptionKind::MathematicalPremise,
-                    _ => {
-                        self.diagnostics.push(error(
+                let Some((_, assumption_kind)) =
+                    ASSUMPTION_KINDS.iter().find(|(name, _)| *name == kind.text)
+                else {
+                    self.diagnostics.push(
+                        error(
                             Code::UnknownAssumptionKind,
                             kind.span,
                             format!("unknown assumption kind `{}`", kind.text),
-                        ));
-                        return;
-                    }
+                        )
+                        .with_suggestion(
+                            &kind.text,
+                            ASSUMPTION_KINDS.iter().map(|(name, _)| *name),
+                        ),
+                    );
+                    return;
                 };
                 self.program.assumptions.insert(
                     name.clone(),
                     ResolvedAssumption {
                         name,
-                        kind,
+                        kind: *assumption_kind,
                         discharge: discharge.clone(),
                         statement: statement
                             .as_ref()
@@ -1880,13 +1917,123 @@ impl<'a> Resolver<'a> {
         locals
     }
 
+    fn visible_names(&self, accept: &dyn Fn(&ResolvedProgram, &str) -> bool) -> Vec<String> {
+        let names = self.names;
+        let bare = self
+            .program
+            .symbol_origins
+            .keys()
+            .filter(|name| !name.contains("::"))
+            .chain(
+                names
+                    .exports
+                    .get(self.module)
+                    .into_iter()
+                    .flat_map(|m| m.keys()),
+            )
+            .chain(
+                names
+                    .selections
+                    .get(self.module)
+                    .into_iter()
+                    .flat_map(|m| m.keys()),
+            )
+            .filter(|name| {
+                accept(
+                    self.program,
+                    self.renamed(self.module, name).unwrap_or(name),
+                )
+            });
+        let qualified = names.exports.iter().flat_map(|(module, members)| {
+            members
+                .iter()
+                .filter(|(_, key)| accept(self.program, key))
+                .map(move |(name, _)| format!("{module}.{name}"))
+        });
+        bare.cloned().chain(qualified).collect()
+    }
+
+    fn missing_reference(&self, name: &str, span: Span, reference: Reference) -> Diagnostic {
+        let candidates = self.visible_names(&|program, key| reference.is_declared(program, key));
+        unresolved(span, name, reference.description())
+            .with_suggestion(name, candidates.iter().map(String::as_str))
+    }
+
+    fn missing_expression(&self, path: &Path, locals: &Locals<'_>, call: bool) -> Diagnostic {
+        let name = path.dotted();
+        let mut candidates = self.visible_names(&|_, key| {
+            if call {
+                self.is_callable(key)
+            } else {
+                self.is_value(key)
+            }
+        });
+        if let Some((owner, _)) = name.rsplit_once('.')
+            && let Some(key) = self.denoted(self.module, owner, &|p, key| {
+                p.theories.contains_key(key)
+                    || p.bridges.contains_key(key)
+                    || p.tables.contains_key(key)
+            })
+        {
+            if let Some(theory) = self.program.theories.get(&key) {
+                for level in self.theory_chain(theory) {
+                    candidates.extend(level.defs.keys().map(|def| format!("{owner}.{def}")));
+                    candidates.extend(
+                        level
+                            .params
+                            .iter()
+                            .map(|param| format!("{owner}.{}", param.name.text)),
+                    );
+                }
+            } else if let Some(bridge) = self.program.bridges.get(&key) {
+                candidates.extend(
+                    bridge
+                        .arms
+                        .iter()
+                        .map(|arm| format!("{owner}.{}", arm.leaf())),
+                );
+            } else if let Some(table) = self.program.tables.get(&key) {
+                candidates.extend(
+                    table
+                        .rows
+                        .iter()
+                        .map(|row| format!("{owner}.{}", row.label.text)),
+                );
+            }
+        }
+        let local = locals
+            .iter()
+            .filter(|(_, kind)| !call || !matches!(kind, BindingKind::Alias))
+            .map(|(name, _)| *name);
+        let roles = self
+            .arm_roles
+            .iter()
+            .flat_map(|roles| roles.by_name.keys().map(String::as_str));
+        let prelude = PRELUDE_FUNCTIONS
+            .iter()
+            .chain(PRELUDE_CONSTANTS.iter().filter(|_| !call))
+            .copied();
+        unresolved(
+            path.span,
+            &name,
+            if call { "a callable name" } else { "a name" },
+        )
+        .with_suggestion(
+            &name,
+            local
+                .chain(roles)
+                .chain(prelude)
+                .chain(candidates.iter().map(String::as_str)),
+        )
+    }
+
     /// The canonical key of the declared role `path` names, rewriting the reference to it.
     fn role(&mut self, path: &Path) -> Option<String> {
         let name = path.dotted();
         let Some(key) = self.denoted(self.module, &name, &|p, key| p.roles.contains_key(key))
         else {
             self.diagnostics
-                .push(unresolved(path.span, &name, Reference::Role.description()));
+                .push(self.missing_reference(&name, path.span, Reference::Role));
             return None;
         };
         // An alias of a library role denotes the role under its own key.
@@ -1924,7 +2071,7 @@ impl<'a> Resolver<'a> {
         let Some(key) = self.denoted(self.module, name, &|p, key| reference.is_declared(p, key))
         else {
             self.diagnostics
-                .push(unresolved(span, name, reference.description()));
+                .push(self.missing_reference(name, span, reference));
             return;
         };
         // Both an imported grant and a referee's requirement must use the defining assumption's key.
@@ -2212,17 +2359,26 @@ impl<'a> Resolver<'a> {
                     .denoted(self.module, &label, &|p, key| p.roles.contains_key(key))
                     .is_some() =>
                 {
-                    self.diagnostics.push(error(
-                        Code::RoleMismatch,
-                        arm.label.span,
-                        format!("role `{label}` is not a target of {owner}"),
-                    ));
+                    self.diagnostics.push(
+                        error(
+                            Code::RoleMismatch,
+                            arm.label.span,
+                            format!(
+                                "arm declares role `{label}`, but {owner} targets {}",
+                                target_paths
+                                    .iter()
+                                    .map(|p| format!("`{}`", p.dotted()))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ),
+                        )
+                        .with_suggestion(&label, labels.by_name.keys().map(String::as_str)),
+                    );
                 }
-                None => self.diagnostics.push(unresolved(
-                    arm.label.span,
-                    &label,
-                    &format!("a target role of {owner}"),
-                )),
+                None => self.diagnostics.push(
+                    unresolved(arm.label.span, &label, &format!("a target role of {owner}"))
+                        .with_suggestion(&label, labels.by_name.keys().map(String::as_str)),
+                ),
             }
         }
         for (path, key) in target_paths.iter().zip(targets) {
@@ -2364,7 +2520,7 @@ impl<'a> Resolver<'a> {
                         && path.segments.len() == 1))
                 {
                     self.diagnostics
-                        .push(unresolved(path.span, &path.dotted(), "a name"));
+                        .push(self.missing_expression(path, locals, false));
                 }
             }
             ExprKind::Unary { operand, .. } => self.expr(operand, locals, position),
@@ -2381,11 +2537,8 @@ impl<'a> Resolver<'a> {
             ExprKind::Call { callee, args } => {
                 self.check_row_value(callee, locals);
                 if !self.expr_path(callee, locals, true, position) {
-                    self.diagnostics.push(unresolved(
-                        callee.span,
-                        &callee.dotted(),
-                        "a callable name",
-                    ));
+                    self.diagnostics
+                        .push(self.missing_expression(callee, locals, true));
                 }
                 for arg in args {
                     self.expr(&arg.value, locals, position);
@@ -2449,8 +2602,10 @@ impl<'a> Resolver<'a> {
                 }
                 if !matches!(op.segments.as_slice(), [name] if FOLD_OPERATORS.contains(&name.text.as_str()))
                 {
-                    self.diagnostics
-                        .push(unresolved(op.span, &op.dotted(), "a fold operator"));
+                    self.diagnostics.push(
+                        unresolved(op.span, &op.dotted(), "a fold operator")
+                            .with_suggestion(&op.dotted(), FOLD_OPERATORS.iter().copied()),
+                    );
                 }
                 self.expr(over, locals, position);
                 let mut locals = locals.clone();

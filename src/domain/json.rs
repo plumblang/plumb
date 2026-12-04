@@ -96,8 +96,11 @@ pub fn parse_json_strict<T: for<'de> Deserialize<'de>>(
     let mut de = serde_json::Deserializer::from_slice(bytes);
     if let Err(err) = DuplicateKeyChecker.deserialize(&mut de) {
         let msg = err.to_string();
-        if let Some(rest) = msg.split("DUPLICATE_KEY:").nth(1) {
-            let key = rest.split_whitespace().next().unwrap_or(rest).to_string();
+        if let Some(rest) = msg.strip_prefix("DUPLICATE_KEY:") {
+            let key = rest
+                .rsplit_once(" at line ")
+                .map_or(rest, |(key, _)| key)
+                .to_string();
             return Err(StrictJsonError::DuplicateKey {
                 path: path_label.to_string(),
                 key,
@@ -112,4 +115,24 @@ pub fn parse_json_strict<T: for<'de> Deserialize<'de>>(
         path: path_label.to_string(),
         source,
     })
+}
+
+/// Keep decimal digits directly from JSON, without a binary floating-point conversion.
+#[derive(Deserialize)]
+#[serde(transparent)]
+pub(crate) struct ExactText(#[serde(deserialize_with = "exact_text")] pub(crate) String);
+
+pub(crate) fn exact_text<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: de::Deserializer<'de>,
+{
+    let raw = Box::<serde_json::value::RawValue>::deserialize(deserializer)?;
+    let text = raw.get();
+    match text.as_bytes().first() {
+        Some(b'"') => serde_json::from_str(text).map_err(de::Error::custom),
+        Some(b'-' | b'0'..=b'9') => Ok(text.to_owned()),
+        _ => Err(de::Error::custom(
+            "expected a JSON number or quoted exact value",
+        )),
+    }
 }
