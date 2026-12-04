@@ -1,6 +1,74 @@
 mod tests {
-    use num_traits::Signed;
+    use num_traits::{Signed, Zero};
     use plumb::evaluate::num::*;
+
+    #[test]
+    fn interval_products_match_four_corner_rounding() {
+        for a in -3..=3 {
+            for b in a..=3 {
+                for c in -3..=3 {
+                    for d in c..=3 {
+                        let left = Interval::new(q_rat(a, 3), q_rat(b, 3));
+                        let right = Interval::new(q_rat(c, 5), q_rat(d, 5));
+                        let corners = [a * c, a * d, b * c, b * d];
+                        let lo = q_rat(*corners.iter().min().unwrap(), 15);
+                        let hi = q_rat(*corners.iter().max().unwrap(), 15);
+                        assert_eq!(left.mul(&right), Interval::new(lo, hi));
+                    }
+                }
+            }
+        }
+        let iv = Interval::new(q_rat(-3, 7), q_rat(10, 13));
+        assert_eq!(
+            iv.round_outward(3),
+            Interval::new(q_rat(-1, 2), q_rat(7, 8))
+        );
+    }
+
+    #[test]
+    fn fraction_free_ldlt_matches_exact_factors_and_refuses_invalid_covariances() {
+        let mut covariance: Vec<Vec<Q>> = (0..8)
+            .map(|i| {
+                (0..8)
+                    .map(|j| {
+                        let rank_one = q_rat((i + 1) * (j + 1), 13);
+                        if i == j {
+                            rank_one + q_rat(3, 14)
+                        } else {
+                            rank_one
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        let (l, d) = ldlt_factor(&covariance).unwrap();
+        for (i, row) in covariance.iter().enumerate() {
+            assert_eq!(l[i][i], q_one());
+            assert!(d[i].is_positive());
+            assert!(l[i][i + 1..].iter().all(Zero::is_zero));
+            for (j, value) in row.iter().enumerate() {
+                let reconstructed = d
+                    .iter()
+                    .enumerate()
+                    .map(|(k, pivot)| &l[i][k] * pivot * &l[j][k])
+                    .sum::<Q>();
+                assert_eq!(&reconstructed, value);
+            }
+        }
+        let residual = vec![q_one(); 8];
+        let score = ldlt_chi2(&covariance, &residual).unwrap();
+        assert!(score > q_int(8) && score < q_int(9));
+
+        covariance[7] = covariance[6].clone();
+        for row in &mut covariance {
+            row[7] = row[6].clone();
+        }
+        assert!(ldlt_factor(&covariance).is_none());
+        covariance[7][7] -= q_one();
+        assert!(ldlt_factor(&covariance).is_none());
+        covariance[0][7] += q_one();
+        assert!(ldlt_factor(&covariance).is_none());
+    }
 
     #[test]
     fn interval_exponents_use_the_correct_upper_corner_at_zero() {
