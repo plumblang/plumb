@@ -1437,7 +1437,7 @@ impl<'a> Emitter<'a> {
         let (function, import) = match name {
             "sqrt" => {
                 conditions.insert(format!("({zero} ≤ {arg})"));
-                ("sqrt", "Mathlib.Analysis.Real.Sqrt")
+                ("sqrt", "Mathlib.Data.Real.Sqrt")
             }
             "exp" => ("exp", "Mathlib.Analysis.SpecialFunctions.Exp"),
             "ln" | "log10" => {

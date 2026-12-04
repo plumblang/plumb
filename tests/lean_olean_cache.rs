@@ -171,7 +171,7 @@ fn assert_refused(report: &Value, reason: &str, detail: &str) {
 }
 
 #[test]
-fn real_claim_reuses_existing_lake_packages_and_replays_their_proofs() {
+fn real_claim_requires_trusted_mathlib_and_refuses_workspace_shadowing() {
     let workspace = Workspace::new();
     let info = workspace.doctor();
     let Some(lean) = local_lean(&info) else {
@@ -190,57 +190,80 @@ fn real_claim_reuses_existing_lake_packages_and_replays_their_proofs() {
           {"name":"support","type":"path","dir":"support"}
         ]}"#,
     );
-    workspace.write(
-        "main.plumb",
-        "claim proof : sqrt(4) == 2 by lean theorem Demo.target from lake \"formal\" module Demo",
-    );
-    workspace.write(
-        "formal/Demo.lean",
-        "import Mathlib.Data.Real.Sqrt\ntheorem Demo.target : (0 : Real) ≤ 4 ∧ Real.sqrt (4 : Real) = 2 := ⟨by decide, sqrt_four⟩",
-    );
-    let check = || {
-        json(
-            workspace
-                .command()
-                .env_remove("PLUMB_LEAN_OLEAN_CACHE")
-                .env_remove("PLUMB_LEAN_BIN")
-                .args(["check", "main.plumb", "--json"])
-                .output()
-                .unwrap(),
+    let claim = |expected| {
+        workspace.write(
+            "main.plumb",
+            &format!("claim proof : sqrt(4) == {expected} by lean theorem Demo.target from lake \"formal\" module Demo"),
+        );
+    };
+    let theorem = |expected| {
+        format!(
+            "import Mathlib.Data.Real.Sqrt\ntheorem Demo.target : (0 : Real) ≤ 4 ∧ Real.sqrt (4 : Real) = {expected} := ⟨by decide, rfl⟩"
         )
     };
-    assert_refused(
-        &check(),
-        "backend_unavailable",
-        "Mathlib built in .lake/packages",
-    );
-    let lib = workspace
+    let workspace_lib = workspace
         .root
         .join("formal/.lake/packages/mathlib/.lake/build/lib/lean");
-    compile(
-        lean,
-        &workspace,
-        &lib,
-        "Mathlib/Data/Real/Basic",
-        "import Std\nabbrev Real := Rat",
-    );
-    let sqrt = |proof| {
+    let trusted_lib = workspace.cache.join("lib/lean");
+    // These stand-ins isolate library selection at the point sqrt(4).
+    for (lib, definition) in [
+        (&workspace_lib, "3"),
+        (&trusted_lib, "if x = 4 then 2 else 0"),
+    ] {
         compile(
             lean,
             &workspace,
-            &lib,
+            lib,
+            "Mathlib/Data/Real/Basic",
+            "import Std\nabbrev Real := Rat",
+        );
+        compile(
+            lean,
+            &workspace,
+            lib,
             "Mathlib/Data/Real/Sqrt",
             &format!(
-                "import Mathlib.Data.Real.Basic\ndef Real.sqrt (_ : Real) : Real := 2\n{proof}"
+                "import Mathlib.Data.Real.Basic\ndef Real.sqrt (x : Real) : Real := {definition}"
             ),
         );
-    };
-    sqrt("theorem sqrt_four : Real.sqrt (4 : Real) = 2 := rfl");
-    let report = check();
+    }
+
+    claim(3);
+    workspace.write("formal/Demo.lean", &theorem(3));
+    let without_shared = json(
+        workspace
+            .command()
+            .env_remove("PLUMB_LEAN_OLEAN_CACHE")
+            .args(["check", "main.plumb", "--json"])
+            .output()
+            .unwrap(),
+    );
+    assert_refused(
+        &without_shared,
+        "backend_unavailable",
+        "Real-valued Lean claims require a prebuilt Mathlib library in PLUMB_LEAN_OLEAN_CACHE",
+    );
+    assert_refused(&workspace.check(), "domain_violation", "");
+
+    claim(2);
+    workspace.write("formal/Demo.lean", &theorem(2));
+    let report = workspace.check();
+    assert_verified(&report, "target", RAT_AXIOMS);
     let finding = &report["findings"]["proof"];
+    let goal = json(
+        workspace
+            .command()
+            .args(["lean", "goal", "main.plumb", "--json"])
+            .output()
+            .unwrap(),
+    );
     assert_eq!(
-        finding["disposition"]["outcome"]["outcome"], "conditional_result",
-        "{report}"
+        goal[0]["imports"],
+        serde_json::json!(["Mathlib.Data.Real.Sqrt"])
+    );
+    assert_eq!(
+        finding["measures"]["statement_sha256"],
+        goal[0]["statement_sha256"]
     );
     assert_eq!(finding["measures"]["toolchain"], info["backend"]["version"]);
     assert_eq!(
@@ -249,6 +272,99 @@ fn real_claim_reuses_existing_lake_packages_and_replays_their_proofs() {
     );
     assert!(!workspace.root.join("plumb.lock").exists());
     assert!(!workspace.root.join("formal/.lake/build").exists());
+}
+
+#[test]
+fn workspace_built_libraries_are_replayed_without_a_shared_cache() {
+    let workspace = Workspace::new();
+    let info = workspace.doctor();
+    let Some(lean) = local_lean(&info) else {
+        return;
+    };
+    let command = || {
+        let mut cmd = workspace.command();
+        cmd.env_remove("PLUMB_LEAN_OLEAN_CACHE");
+        cmd
+    };
+    let check = || {
+        json(
+            command()
+                .args(["check", "main.plumb", "--json"])
+                .output()
+                .unwrap(),
+        )
+    };
+    let replay = || {
+        json(
+            command()
+                .env("PLUMB_LAKE_BIN", workspace.root.join("unavailable-lake"))
+                .args(["check", "main.plumb", "--json"])
+                .output()
+                .unwrap(),
+        )
+    };
+
+    workspace.write("formal/lakefile.toml", DEP_CONFIG);
+    workspace.write("formal/lake-manifest.json", MANIFEST);
+    workspace.write(
+        "formal/Demo.lean",
+        "import DepLib\ntheorem Demo.target : (1 : Rat) = 1 := dep_identity",
+    );
+    workspace.claim("target");
+    let package = workspace
+        .root
+        .join("formal/.lake/packages/dep_lib/.lake/build/lib/lean");
+    let rat_module = |text| compile(lean, &workspace, &package, "DepLib", text);
+    rat_module("import Std\ntheorem dep_identity : (1 : Rat) = 1 := rfl");
+    assert_verified(&check(), "target", RAT_AXIOMS);
+    rat_module("import Std\naxiom dep_identity : (1 : Rat) = 1");
+    assert_refused(
+        &replay(),
+        "domain_violation",
+        "proof depends on a forbidden axiom",
+    );
+
+    fs::remove_file(workspace.root.join("formal/lakefile.toml")).unwrap();
+    workspace.write(
+        "formal/lakefile.lean",
+        "import Lake\nopen Lake DSL\npackage formal\nlean_lib Demo",
+    );
+    workspace.write("main.plumb",
+        r#"claim proof : forall x in (0, inf), x == x by lean theorem Demo.target from lake "formal" module Demo"#);
+    let goal = json(
+        command()
+            .args(["lean", "goal", "main.plumb", "--json"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(goal[0]["carrier"], "OrderedField");
+    let proposition = goal[0]["proposition"].as_str().unwrap();
+    let own = workspace.root.join("formal/.lake/build/lib/lean");
+    let declarations = format!("import Std\ntheorem Demo.target : {proposition} := by intros; rfl");
+    compile(lean, &workspace, &own, "Demo", &declarations);
+    workspace.write("formal/Demo.lean", &declarations);
+    let report = check();
+    assert_verified(&report, "target", "");
+    assert!(
+        report["findings"]["proof"]["measures"]["proof_source_sha256"].is_null(),
+        "{report}"
+    );
+
+    compile(
+        lean,
+        &workspace,
+        &own,
+        "Demo",
+        &format!(
+            "import Std\naxiom bad : {proposition}\ntheorem Demo.target : {proposition} := bad"
+        ),
+    );
+    assert_refused(
+        &replay(),
+        "domain_violation",
+        "proof depends on a forbidden axiom",
+    );
+
     let lock = workspace.lock();
     assert!(
         lock["artifacts"]
@@ -256,25 +372,6 @@ fn real_claim_reuses_existing_lake_packages_and_replays_their_proofs() {
             .unwrap()
             .keys()
             .all(|path| !path.contains(".lake/") && !path.ends_with(".olean"))
-    );
-
-    sqrt(
-        "axiom rogue : Real.sqrt (4 : Real) = 2\ntheorem sqrt_four : Real.sqrt (4 : Real) = 2 := rogue",
-    );
-    assert_refused(&check(), "domain_violation", "axiom");
-    let kernel_only = json(
-        workspace
-            .command()
-            .env_remove("PLUMB_LEAN_OLEAN_CACHE")
-            .env("PLUMB_LAKE_BIN", workspace.root.join("unavailable-lake"))
-            .args(["check", "main.plumb", "--json"])
-            .output()
-            .unwrap(),
-    );
-    assert_refused(
-        &kernel_only,
-        "domain_violation",
-        "proof depends on a forbidden axiom",
     );
 }
 

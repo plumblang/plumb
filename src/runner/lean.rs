@@ -241,7 +241,6 @@ fn verify(
     backend: &Backend,
     dir: &Path,
     goal: &LeanGoal,
-    imports: &[&str],
     body: &str,
     project: Option<&Project<'_>>,
     libraries: ProofLibraries<'_>,
@@ -253,7 +252,8 @@ fn verify(
     } = libraries;
     let write = |path: &str, text: &str| fs::write(dir.join(path), text).map_err(unavailable);
     let ty = &goal.proposition;
-    let imports: String = imports
+    let imports: String = goal
+        .imports
         .iter()
         .map(|module| format!("import {module}\n"))
         .collect();
@@ -275,11 +275,11 @@ fn verify(
     )?;
     write(
         "Verify.lean",
-        "import Solution\nimport PlumbTarget\ntheorem plumb_verify : PlumbChallenge.Target := plumb_checked\n#print axioms plumb_verify\n",
+        "import PlumbTarget\nimport Solution\ntheorem plumb_verify : PlumbChallenge.Target := plumb_checked\n#print axioms plumb_verify\n",
     )?;
     let build = dir.join("build");
     fs::create_dir(&build).map_err(unavailable)?;
-    let compile = |file: &str, out: &Path, search: &std::ffi::OsStr| {
+    let compile = |file: &str, out: &Path, search: &std::ffi::OsStr, extra_ro: &[PathBuf]| {
         run_mounted(
             backend
                 .command_with_ro_dirs(&backend.lean, dir, true, Some(out), extra_ro)
@@ -293,12 +293,22 @@ fn verify(
     let trusted = dir.join("trusted");
     fs::create_dir(&trusted).map_err(unavailable)?;
     let target_search = backend.search_path(std::iter::once(&trusted).chain(target))?;
-    compile("PlumbTarget", &trusted, &target_search)?;
+    compile("PlumbTarget", &trusted, &target_search, target)?;
 
+    let solution_libs: Vec<_> = target
+        .iter()
+        .cloned()
+        .chain(project_libs.into_iter().filter(|lib| !target.contains(lib)))
+        .collect();
     let comparator_mode = backend.mode == "lake_comparator";
     let direct_solution = project.is_some() || !target.is_empty() || !comparator_mode;
     if direct_solution {
-        compile("Solution", &build, &backend.search_path(&project_libs)?)?;
+        compile(
+            "Solution",
+            &build,
+            &backend.search_path(&solution_libs)?,
+            extra_ro,
+        )?;
     }
     let libs = if comparator_mode {
         write(
@@ -314,7 +324,10 @@ fn verify(
         comparator.arg("comparator");
         // Lake's comparator also compares these kernel primitives to its independent challenge.
         let targets = "plumb_checked propext Quot.sound Classical.choice Quot Quot.mk Quot.lift Quot.ind Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble Nat.land Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight String.ofList Char.ofNat List eagerReduce Nat String String.mk Char optParam autoParam semiOutParam outParam";
-        let export = |module: &str, search: &std::ffi::OsStr| -> Result<PathBuf, LeanFailure> {
+        let export = |module: &str,
+                      search: &std::ffi::OsStr,
+                      extra_ro: &[PathBuf]|
+         -> Result<PathBuf, LeanFailure> {
             let path = dir.join(format!("{module}.ndjson"));
             let file = fs::File::create(&path).map_err(unavailable)?;
             let mut child = backend
@@ -339,16 +352,18 @@ fn verify(
             Ok(path)
         };
         if !target.is_empty() {
-            compile("Challenge", &trusted, &target_search)?;
-            comparator
-                .arg("--challenge-from-export")
-                .arg(export("Challenge", &target_search)?);
+            compile("Challenge", &trusted, &target_search, target)?;
+            comparator.arg("--challenge-from-export").arg(export(
+                "Challenge",
+                &target_search,
+                target,
+            )?);
         }
         if direct_solution {
-            let search = backend.search_path(std::iter::once(&build).chain(&project_libs))?;
+            let search = backend.search_path(std::iter::once(&build).chain(&solution_libs))?;
             comparator
                 .arg("--solution-from-export")
-                .arg(export("Solution", &search)?);
+                .arg(export("Solution", &search, extra_ro)?);
         }
         run(&mut comparator)?;
         if direct_solution {
@@ -359,7 +374,7 @@ fn verify(
     } else {
         build
     };
-    let libraries: Vec<_> = std::iter::once(libs).chain(project_libs).collect();
+    let libraries: Vec<_> = std::iter::once(libs).chain(solution_libs).collect();
     let search = backend.search_path(std::iter::once(&trusted).chain(&libraries))?;
     let report = run_mounted(
         backend
@@ -714,6 +729,37 @@ fn verify_claim(
         .and_then(|p| p.files.get("lake-manifest.json"))
         .map(|bytes| lake_manifest(bytes, "Lake manifest").map_err(rejected))
         .transpose()?;
+    let shared = olean_cache
+        .zip(project.zip(manifest.as_ref()))
+        .and_then(|(cache, (project, manifest))| {
+            olean_cache::dependencies(cache, b, project, manifest)
+        })
+        .unwrap_or_default();
+    // Only an explicitly configured shared cache can supply declarations for a Real target.
+    let target_libs: Vec<_> = if real {
+        let missing_mathlib = || {
+            unavailable(
+                "Real-valued Lean claims require a prebuilt Mathlib library in PLUMB_LEAN_OLEAN_CACHE",
+            )
+        };
+        let cache = olean_cache
+            .filter(|_| env::var_os("PLUMB_LEAN_OLEAN_CACHE").is_some())
+            .ok_or_else(missing_mathlib)?;
+        let libs: Vec<_> = olean_cache::standalone_library(cache)
+            .into_iter()
+            .chain(shared.iter().cloned())
+            .collect();
+        if !goal
+            .imports
+            .iter()
+            .all(|module| olean_cache::has_module(&libs, module))
+        {
+            return Err(missing_mathlib());
+        }
+        libs
+    } else {
+        Vec::new()
+    };
     let local = project_root
         .as_deref()
         .map(|root| olean_cache::workspace_libraries(root, manifest.as_ref()))
@@ -721,48 +767,14 @@ fn verify_claim(
         .map_err(|_| unavailable("unsafe library entry in the Lake project build"))?
         .unwrap_or_default();
     let uses_local_build = local.own.is_some() || !local.dependencies.is_empty();
-    let shared = olean_cache
-        .and_then(|cache| {
-            project
-                .zip(manifest.as_ref())
-                .and_then(|(project, manifest)| {
-                    olean_cache::dependencies(cache, b, project, manifest)
-                })
-                .or_else(|| {
-                    real.then(|| olean_cache::standalone_library(cache).map(|lib| vec![lib]))
-                        .flatten()
-                })
-        })
-        .unwrap_or_default();
-    let deps: Vec<_> = local
-        .dependencies
+    let mut seen = BTreeSet::new();
+    let deps: Vec<_> = target_libs
         .iter()
+        .chain(&local.dependencies)
+        .chain(&shared)
+        .filter(|path| seen.insert(*path))
         .cloned()
-        .chain(shared)
-        .filter({
-            let mut seen = BTreeSet::new();
-            move |path| seen.insert(path.clone())
-        })
         .collect();
-    let imports = goal
-        .imports
-        .iter()
-        .map(|module| {
-            if !real || olean_cache::has_module(&deps, module) {
-                Some(module.as_str())
-            } else if module == "Mathlib.Analysis.Real.Sqrt"
-                && olean_cache::has_module(&deps, "Mathlib.Data.Real.Sqrt")
-            {
-                Some("Mathlib.Data.Real.Sqrt")
-            } else {
-                None
-            }
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| unavailable(
-            "Real-valued Lean claims require Mathlib built in .lake/packages or PLUMB_LEAN_OLEAN_CACHE",
-        ))?;
-    let target_libs = if real { deps.as_slice() } else { &[] };
     // A Lean metaprogram can execute native I/O during elaboration. Without namespace
     // isolation only pass known closed tactic bodies to the compiler.
     if !b.can_sandbox()
@@ -842,7 +854,7 @@ fn verify_claim(
         let mut mounted = BTreeSet::new();
         let extra_ro: Vec<_> = project_libs
             .iter()
-            .chain(target_libs)
+            .chain(&target_libs)
             .filter(|p| !p.starts_with(&dir) && mounted.insert(*p))
             .cloned()
             .collect();
@@ -855,12 +867,11 @@ fn verify_claim(
             b,
             &dir,
             goal,
-            &imports,
             &body,
             project,
             ProofLibraries {
                 project: project_libs,
-                target: target_libs,
+                target: &target_libs,
                 read_only: &extra_ro,
             },
         )?;

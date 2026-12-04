@@ -11,6 +11,7 @@ fn cli(root: &Path, args: &[&str]) -> Value {
     let output = Command::new(env!("CARGO_BIN_EXE_plumb"))
         .current_dir(root)
         .env("PLUMB_LEAN_CACHE", root.join("../cache"))
+        .env_remove("PLUMB_LEAN_OLEAN_CACHE")
         .args(args)
         .output()
         .unwrap();
