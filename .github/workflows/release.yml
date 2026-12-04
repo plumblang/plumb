@@ -19,7 +19,7 @@ jobs:
   plan:
     permissions:
       contents: read
-    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    if: github.ref == 'refs/heads/main' && github.actor == 'sprajs'
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.plan.outputs.version }}
@@ -51,7 +51,7 @@ jobs:
           fi
           dist plan --tag "$tag" --output-format=json > plan.json
           jq -e '
-            ([.ci.github.artifacts_matrix[].targets[]] | sort) == [
+            ([.ci.github.artifacts_matrix.include[].targets[]] | sort) == [
               "aarch64-apple-darwin",
               "aarch64-pc-windows-msvc",
               "aarch64-unknown-linux-gnu",
