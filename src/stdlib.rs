@@ -28,6 +28,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/acoustics/gas_thermometry.plumb"),
     ),
     (
+        "std.astronomy.candles.frb_dm_z",
+        "std/astronomy/candles/frb_dm_z.plumb",
+        include_str!("../std/astronomy/candles/frb_dm_z.plumb"),
+    ),
+    (
         "std.astronomy.candles.grb_amati",
         "std/astronomy/candles/grb_amati.plumb",
         include_str!("../std/astronomy/candles/grb_amati.plumb"),
@@ -1704,6 +1709,38 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/fluids_superpipe_princeton.table.json",
         include_str!("../std/data/fluids_superpipe_princeton.table.json"),
+    ),
+    (
+        "data/frb_james_high_ism.axes.json",
+        include_str!("../std/data/frb_james_high_ism.axes.json"),
+    ),
+    (
+        "data/frb_james_high_ism.table.json",
+        include_str!("../std/data/frb_james_high_ism.table.json"),
+    ),
+    (
+        "data/frb_james_ics.axes.json",
+        include_str!("../std/data/frb_james_ics.axes.json"),
+    ),
+    (
+        "data/frb_james_ics.table.json",
+        include_str!("../std/data/frb_james_ics.table.json"),
+    ),
+    (
+        "data/frb_james_ics_redshifts.axes.json",
+        include_str!("../std/data/frb_james_ics_redshifts.axes.json"),
+    ),
+    (
+        "data/frb_james_ics_redshifts.table.json",
+        include_str!("../std/data/frb_james_ics_redshifts.table.json"),
+    ),
+    (
+        "data/frb_macquart_askap.axes.json",
+        include_str!("../std/data/frb_macquart_askap.axes.json"),
+    ),
+    (
+        "data/frb_macquart_askap.table.json",
+        include_str!("../std/data/frb_macquart_askap.table.json"),
     ),
     (
         "data/galaxies_jwst_donnan.axes.json",

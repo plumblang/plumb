@@ -50,6 +50,17 @@
       ],
       "artifacts": []
     },
+    "astronomy.frb_dm_z": {
+      "path": "astronomy/frb_dm_z.plumb",
+      "sha256": "9a03bf95bb714c64cdf5b7cd759a3c79bebd7609c6b3b47ff14dc60e15bd1f06",
+      "byte_length": 4384,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.candles.frb_dm_z",
+        "std.cosmology.flrw"
+      ],
+      "artifacts": []
+    },
     "astronomy.galaxies.zfourge_2014": {
       "path": "astronomy/galaxies/zfourge_2014.plumb",
       "sha256": "6b78ca4a65337a897812be2116279041f0f0a14bc79e675c5e7f83fe364fd233",

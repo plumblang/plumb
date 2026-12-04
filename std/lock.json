@@ -10,6 +10,26 @@
       "imports": [],
       "artifacts": []
     },
+    "std.astronomy.candles.frb_dm_z": {
+      "path": "astronomy/candles/frb_dm_z.plumb",
+      "sha256": "ed5441458fbb0ed8bb1d1ed7c42a551440310f44de5129eef59f73c8d50a2b53",
+      "byte_length": 6225,
+      "revision": 1,
+      "imports": [
+        "std.core",
+        "std.cosmology.flrw"
+      ],
+      "artifacts": [
+        "data/frb_james_high_ism.axes.json",
+        "data/frb_james_high_ism.table.json",
+        "data/frb_james_ics.axes.json",
+        "data/frb_james_ics.table.json",
+        "data/frb_james_ics_redshifts.axes.json",
+        "data/frb_james_ics_redshifts.table.json",
+        "data/frb_macquart_askap.axes.json",
+        "data/frb_macquart_askap.table.json"
+      ]
+    },
     "std.astronomy.candles.grb_amati": {
       "path": "astronomy/candles/grb_amati.plumb",
       "sha256": "5a8c70c83b003aef2539be7c5c3de72cc565bb8dbc8555658c375e8b0384ee05",
@@ -3592,6 +3612,46 @@
       "path": "data/fluids_superpipe_princeton.table.json",
       "sha256": "0116e9962e994c366305e8eccf6ac2562bb0f6c562b34ab9f36a27e958830188",
       "byte_length": 2564
+    },
+    "data/frb_james_high_ism.axes.json": {
+      "path": "data/frb_james_high_ism.axes.json",
+      "sha256": "b76b6ab6ee7cc675725064f013c0449c5b7fc2ff946b09b2ed00744143f6662d",
+      "byte_length": 1516
+    },
+    "data/frb_james_high_ism.table.json": {
+      "path": "data/frb_james_high_ism.table.json",
+      "sha256": "e0dbbfd13c22da62c250581549e1bc99173f917cd7bbf37718a9e510a02f5ecd",
+      "byte_length": 1869
+    },
+    "data/frb_james_ics.axes.json": {
+      "path": "data/frb_james_ics.axes.json",
+      "sha256": "0ecade06ade90a3214ca28748481e82e08f371e4c0dbc05322459100e37be1d7",
+      "byte_length": 3219
+    },
+    "data/frb_james_ics.table.json": {
+      "path": "data/frb_james_ics.table.json",
+      "sha256": "fd6d4f4b298221e297ea12e95e81f18508a3b1af598d14b3fee88e55aaa78c65",
+      "byte_length": 4716
+    },
+    "data/frb_james_ics_redshifts.axes.json": {
+      "path": "data/frb_james_ics_redshifts.axes.json",
+      "sha256": "66fb785f861ce085393bea51c5faf7f209b052ce7386882a6a769ffc4d9c09ea",
+      "byte_length": 2377
+    },
+    "data/frb_james_ics_redshifts.table.json": {
+      "path": "data/frb_james_ics_redshifts.table.json",
+      "sha256": "ca80999a99e8cc8db113b24896ed784ec2b7c5f31ecdb1c1f390e6016b5d7340",
+      "byte_length": 2298
+    },
+    "data/frb_macquart_askap.axes.json": {
+      "path": "data/frb_macquart_askap.axes.json",
+      "sha256": "b96c526cf5f697622910c218f60d8a5bd06a5ebc794c3fdc6cf0fdc6743231b6",
+      "byte_length": 924
+    },
+    "data/frb_macquart_askap.table.json": {
+      "path": "data/frb_macquart_askap.table.json",
+      "sha256": "e6becce9cae55b502d1f7ac3116428a32b36514578a6408952ffa652b26c5b79",
+      "byte_length": 1062
     },
     "data/galaxies_jwst_donnan.axes.json": {
       "path": "data/galaxies_jwst_donnan.axes.json",

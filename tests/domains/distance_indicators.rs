@@ -205,3 +205,48 @@ fn quasar_fluxes_require_scatter_selection_calibration_and_evolution() {
         ));
     }
 }
+
+#[test]
+fn frb_data_and_hubble_interval_use_the_published_conditioning() {
+    source_rows(
+        include_str!("../../std/data/frb_macquart_askap.table.json"),
+        &["DM", "DM_err", "z"],
+        6,
+        "5d629d806e9dae9c7855f11120f648d0b6d6e8f19f06f8c6c081e439300934d9",
+    );
+    source_rows(
+        include_str!("../../std/data/frb_james_ics.table.json"),
+        &["DM", "DM_ISM", "frequency", "SNR", "survey_band"],
+        22,
+        "1eb7e0de08d6c20748d5387a740c4ccd990c85aa71b01f970dea5fc199fc0ed1",
+    );
+    source_rows(
+        include_str!("../../std/data/frb_james_ics_redshifts.table.json"),
+        &["z", "host_probability"],
+        16,
+        "a301c9394d5641f8afeeb78554dab8057e00d86f388bb0a9f9c02aa61a671c6b",
+    );
+    source_rows(
+        include_str!("../../std/data/frb_james_high_ism.table.json"),
+        &["DM", "DM_ISM", "SNR", "survey"],
+        10,
+        "ee740dd50e4148824981ab73fd4cc8c0b1a098d6a7d0a4e8eb406d365f58d8b6",
+    );
+    let report = check_example("frb_dm_z");
+    let inside = &report.findings["inside_james_95_percent"];
+    assert_eq!(inside.measures["interval.lower"], "60");
+    assert_eq!(inside.measures["interval.upper"], "102");
+    assert!(
+        inside
+            .assumptions
+            .contains("calibration.frb_detection_selection")
+    );
+    assert_eq!(report.findings["anchored_mean"].measures["chi2"], "0");
+    assert!(matches!(
+        report.findings["mean_alone_cannot_measure_h0"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::MissingBridge,
+            ..
+        }
+    ));
+}

@@ -1,0 +1,116 @@
+import std.astronomy.candles.frb_dm_z
+import std.cosmology.flrw (cosmo.hubble_constant)
+
+claim dm_decomposition: frb_total_dm(0.5, 40 pc/cm^3, 50 pc/cm^3, 380 pc/cm^3, 90 pc/cm^3) == 530 pc/cm^3
+  assuming calibration.frb_milky_way, stat.frb_host_dispersion
+  expect conditional_result
+  by exact_rational
+
+theory macquart_normalization {
+  h0: km/s/Mpc
+  omega_b
+  f_d
+  predict product {
+    frb.baryon_expansion_product = omega_b * h0 * f_d
+  }
+}
+
+claim exact_baryon_expansion_degeneracy: forall s in (0, inf), invariant macquart_normalization.product under (h0, omega_b, f_d) -> (s * h0, omega_b / s, f_d)
+  expect conditional_result
+  by exact_scaling
+
+claim exact_diffuse_fraction_degeneracy: forall s in (0, inf), invariant macquart_normalization.product under (h0, omega_b, f_d) -> (s * h0, omega_b, f_d / s)
+  expect conditional_result
+  by exact_scaling
+
+claim cosmic_mean_at_half_redshift: 450.48 pc/cm^3 < frb_mean_dm(0.5, 0.3, 2.8 km/s/Mpc, 0.25) < 450.68 pc/cm^3
+  assuming regime.frb_ionized_diffuse_gas
+  expect conditional_result
+  by interval_enclosure
+
+prediction external_h0_control: cosmo.hubble_constant {
+  value 70 km/s/Mpc
+  noise gaussian(sigma = 1 km/s/Mpc)
+  derived from benchmark.synthetic_frb_external_expansion
+  conditioned on synthetic_baryon_anchor requires calibration.frb_baryons_and_diffuse_fraction
+}
+
+theory dm_mean_only {
+  product: km/s/Mpc
+  predict frb.baryon_expansion_product = product
+}
+
+theory dm_mean_with_external_baryons extends dm_mean_only {
+  predict frb.baryon_fraction = 0.05
+  predict frb.diffuse_fraction = 0.8
+}
+
+compare anchored_mean: external_h0_control ~ dm_mean_with_external_baryons
+  at product = 2.8 km/s/Mpc
+  assuming regime.frb_ionized_diffuse_gas, calibration.frb_baryons_and_diffuse_fraction
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare incompatible_mean: external_h0_control ~ dm_mean_with_external_baryons
+  at product = 3.2 km/s/Mpc
+  assuming regime.frb_ionized_diffuse_gas, calibration.frb_baryons_and_diffuse_fraction
+  accept chi2 <= 4
+  expect conflict
+  by gaussian_ldlt
+
+compare mean_alone_cannot_measure_h0: external_h0_control ~ dm_mean_only
+  at product = 2.8 km/s/Mpc
+  assuming regime.frb_ionized_diffuse_gas, calibration.frb_baryons_and_diffuse_fraction
+  accept chi2 <= 4
+  expect blocked missing_bridge
+  by gaussian_ldlt
+
+theory james_posterior_trial {
+  h0: km/s/Mpc
+  assume ontology.frb_james_background, calibration.frb_milky_way, stat.frb_host_dispersion, stat.frb_cosmic_dispersion, calibration.frb_detection_selection
+  predict cosmo.hubble_constant = h0
+}
+
+compare inside_james_95_percent: james_frb_hubble_constant ~ james_posterior_trial
+  at h0 = 89 km/s/Mpc
+  expect compared
+  by exclusion_contour
+
+compare outside_james_95_percent: james_frb_hubble_constant ~ james_posterior_trial
+  at h0 = 105 km/s/Mpc
+  expect conflict
+  by exclusion_contour
+
+theory james_without_selection {
+  assume ontology.frb_james_background, calibration.frb_milky_way, stat.frb_host_dispersion, stat.frb_cosmic_dispersion
+  predict cosmo.hubble_constant = 73 km/s/Mpc
+}
+
+compare james_requires_selection: james_frb_hubble_constant ~ james_without_selection
+  expect blocked incompatible_conditioning from calibration.frb_detection_selection
+  by exclusion_contour
+
+-- Flat survey efficiency and a host lognormal restricted to +/-1 normal
+-- coordinate. These are illustrative inputs, with the shape at z=0.5
+-- calibrated to unit mean and normalization on the positive half-line.
+claim selected_dm_ordinate: 0.005184583 < frb_selected_dm_density(0.5, 550 pc/cm^3, 90 pc/cm^3, 460 pc/cm^3, 0.2, 1.610806635149, 1.725743444401, 90 pc/cm^3, 0.2, -1, 1, 0.6, 0.6) < 0.0051949626
+  assuming calibration.frb_milky_way, stat.frb_host_dispersion, stat.frb_cosmic_dispersion, calibration.frb_detection_selection
+  expect conditional_result
+  by interval_enclosure
+
+claim macquart_askap_checksum: sum(r in macquart_askap, r["DM"]) == 2567.49 pc/cm^3
+  expect conditional_result
+  by exact_rational
+
+claim james_ics_checksum: sum(r in james_ics, r["DM"]) == 11646.55 pc/cm^3
+  expect conditional_result
+  by exact_rational
+
+claim james_ics_redshifts_checksum: sum(r in james_ics_redshifts, r["z"]) == 4.05936
+  expect conditional_result
+  by exact_rational
+
+claim james_high_ism_checksum: sum(r in james_high_ism, r["DM_ISM"]) == 2371.8 pc/cm^3
+  expect conditional_result
+  by exact_rational

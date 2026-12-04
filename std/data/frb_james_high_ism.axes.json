@@ -1,0 +1,66 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "frb_james_high_ism",
+  "items": [
+    {
+      "id": "frb_20150610",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_20150610"
+    },
+    {
+      "id": "frb_20151206",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_20151206"
+    },
+    {
+      "id": "frb_20171209",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_20171209"
+    },
+    {
+      "id": "frb_20180714",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_20180714"
+    },
+    {
+      "id": "frb_20150418",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_20150418"
+    },
+    {
+      "id": "frb_20010125",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_20010125"
+    },
+    {
+      "id": "frb_20010621",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_20010621"
+    },
+    {
+      "id": "frb_20150215",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_20150215"
+    },
+    {
+      "id": "frb_20180315",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_20180315"
+    },
+    {
+      "id": "frb_20180430",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_20180430"
+    }
+  ]
+}

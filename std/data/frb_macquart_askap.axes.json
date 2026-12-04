@@ -1,0 +1,42 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "frb_macquart_askap",
+  "items": [
+    {
+      "id": "frb_180924",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_180924"
+    },
+    {
+      "id": "frb_181112",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_181112"
+    },
+    {
+      "id": "frb_190102",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_190102"
+    },
+    {
+      "id": "frb_190608",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_190608"
+    },
+    {
+      "id": "frb_190611",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_190611"
+    },
+    {
+      "id": "frb_190711",
+      "role": "frb.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "frb_190711"
+    }
+  ]
+}

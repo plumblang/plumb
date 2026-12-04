@@ -1,0 +1,60 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "frb_macquart_askap",
+  "axis_manifest_sha256": "b96c526cf5f697622910c218f60d8a5bd06a5ebc794c3fdc6cf0fdc6743231b6",
+  "columns": [
+    "DM",
+    "DM_err",
+    "z"
+  ],
+  "rows": [
+    {
+      "label": "frb_180924",
+      "values": {
+        "DM": "361.42",
+        "DM_err": "0.06",
+        "z": "0.3214"
+      }
+    },
+    {
+      "label": "frb_181112",
+      "values": {
+        "DM": "589.27",
+        "DM_err": "0.03",
+        "z": "0.4755"
+      }
+    },
+    {
+      "label": "frb_190102",
+      "values": {
+        "DM": "363.6",
+        "DM_err": "0.3",
+        "z": "0.291"
+      }
+    },
+    {
+      "label": "frb_190608",
+      "values": {
+        "DM": "338.7",
+        "DM_err": "0.5",
+        "z": "0.1178"
+      }
+    },
+    {
+      "label": "frb_190611",
+      "values": {
+        "DM": "321.4",
+        "DM_err": "0.2",
+        "z": "0.378"
+      }
+    },
+    {
+      "label": "frb_190711",
+      "values": {
+        "DM": "593.1",
+        "DM_err": "0.4",
+        "z": "0.522"
+      }
+    }
+  ]
+}

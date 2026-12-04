@@ -1,0 +1,123 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "frb_james_ics_redshifts",
+  "axis_manifest_sha256": "66fb785f861ce085393bea51c5faf7f209b052ce7386882a6a769ffc4d9c09ea",
+  "columns": [
+    "z",
+    "host_probability"
+  ],
+  "rows": [
+    {
+      "label": "frb_20191001",
+      "values": {
+        "z": "0.23",
+        "host_probability": "0.973"
+      }
+    },
+    {
+      "label": "frb_20200430",
+      "values": {
+        "z": "0.161",
+        "host_probability": "1.000"
+      }
+    },
+    {
+      "label": "frb_20200906",
+      "values": {
+        "z": "0.36879",
+        "host_probability": "1.000"
+      }
+    },
+    {
+      "label": "frb_20210807",
+      "values": {
+        "z": "0.12927",
+        "host_probability": "0.957"
+      }
+    },
+    {
+      "label": "frb_20210320",
+      "values": {
+        "z": "0.2797",
+        "host_probability": "0.999"
+      }
+    },
+    {
+      "label": "frb_20180924",
+      "values": {
+        "z": "0.3214",
+        "host_probability": "0.999"
+      }
+    },
+    {
+      "label": "frb_20181112",
+      "values": {
+        "z": "0.4755",
+        "host_probability": "0.927"
+      }
+    },
+    {
+      "label": "frb_20190102",
+      "values": {
+        "z": "0.291",
+        "host_probability": "1.000"
+      }
+    },
+    {
+      "label": "frb_20190608",
+      "values": {
+        "z": "0.1178",
+        "host_probability": "1.000"
+      }
+    },
+    {
+      "label": "frb_20190611.2",
+      "values": {
+        "z": "0.378",
+        "host_probability": "0.980"
+      }
+    },
+    {
+      "label": "frb_20190711",
+      "values": {
+        "z": "0.522",
+        "host_probability": "0.999"
+      }
+    },
+    {
+      "label": "frb_20190714",
+      "values": {
+        "z": "0.209",
+        "host_probability": "1.000"
+      }
+    },
+    {
+      "label": "frb_20191228",
+      "values": {
+        "z": "0.243",
+        "host_probability": "1.000"
+      }
+    },
+    {
+      "label": "frb_20210117",
+      "values": {
+        "z": "0.2145",
+        "host_probability": "0.999"
+      }
+    },
+    {
+      "label": "frb_20211127",
+      "values": {
+        "z": "0.0469",
+        "host_probability": "0.998"
+      }
+    },
+    {
+      "label": "frb_20211212",
+      "values": {
+        "z": "0.0715",
+        "host_probability": "0.998"
+      }
+    }
+  ]
+}

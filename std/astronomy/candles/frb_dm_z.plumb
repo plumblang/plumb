@@ -1,0 +1,98 @@
+-- Macquart et al. (2020), Nature 581 391, doi:10.1038/s41586-020-2300-2,
+-- Table 1 and Methods (1), (3), (4). James et al. (2022), MNRAS 516 4862,
+-- doi:10.1093/mnras/stac2524, Tables 2, 3, 5 and Eqs. (1)–(9).
+import std.core (c, G)
+import std.cosmology.flrw (cosmo.hubble_constant, E_flat)
+
+roles frb {
+  catalog_event "FRB catalogue designation"
+  dispersion_measure: pc/cm^3 "Observer-frame total electron column"
+  baryon_expansion_product: km/s/Mpc "Omega_b times H0 times the diffuse baryon fraction"
+  baryon_fraction "Omega_b, the baryon density fraction of the critical density"
+  diffuse_fraction "Fraction of baryons in diffuse ionized gas"
+}
+
+-- Macquart Table 1 reports six localized bursts; its fiducial fit excludes
+-- FRB 190611. James Table 2 has measured redshifts for 16 of the 22 rows.
+artifact macquart_askap_axes: Axes
+  from "data/frb_macquart_askap.axes.json"
+  rows 6
+
+artifact macquart_askap: Table[pc/cm^3, pc/cm^3, Dimensionless]
+  from "data/frb_macquart_askap.table.json"
+  axes macquart_askap_axes
+  rows 6
+
+artifact james_ics_axes: Axes
+  from "data/frb_james_ics.axes.json"
+  rows 22
+
+artifact james_ics: Table[pc/cm^3, pc/cm^3, MHz, Dimensionless, MHz]
+  from "data/frb_james_ics.table.json"
+  axes james_ics_axes
+  rows 22
+
+artifact james_ics_redshift_axes: Axes
+  from "data/frb_james_ics_redshifts.axes.json"
+  rows 16
+
+artifact james_ics_redshifts: Table[Dimensionless, Dimensionless]
+  from "data/frb_james_ics_redshifts.table.json"
+  axes james_ics_redshift_axes
+  rows 16
+
+-- Table 3 survey code: 1 = Parkes/Mb, 2 = CRAFT/FE.
+artifact james_high_ism_axes: Axes
+  from "data/frb_james_high_ism.axes.json"
+  rows 10
+
+artifact james_high_ism: Table[pc/cm^3, pc/cm^3, Dimensionless, Dimensionless]
+  from "data/frb_james_high_ism.table.json"
+  axes james_high_ism_axes
+  rows 10
+
+assumption regime.frb_ionized_diffuse_gas: RegimeApproximation "With a specified fully ionized H/He mixture and fixed flat expansion shape, use a constant diffuse fraction to test the Macquart mean normalization."
+
+assumption calibration.frb_baryons_and_diffuse_fraction: CalibrationAndInstrument "Supply independent Omega_b and diffuse fraction constraints before interpreting the mean normalization as H0."
+
+assumption calibration.frb_milky_way: CalibrationAndInstrument "Supply the line-of-sight Milky Way ISM and halo electron columns and their calibrated uncertainties."
+
+assumption stat.frb_host_dispersion: StatisticalModel "Use a rest-frame lognormal host column, independent of intervening gas at fixed redshift. Declare the integration range in log host column if truncating the lognormal."
+
+assumption stat.frb_cosmic_dispersion: StatisticalModel "Use the Macquart alpha=beta=3 positive asymmetric distribution with sigma_DM=F/sqrt(z). Supply A and C0 from the normalization and unit-mean constraints at that z."
+
+assumption calibration.frb_detection_selection: CalibrationAndInstrument "Supply survey-specific efficiencies and their normalizing integral. A conditional DM density can use efficiency at the observed DM and mean efficiency at fixed redshift after integrating the pulse-population variables."
+
+assumption ontology.frb_james_background: PhysicalOntology "Use the James et al. flat background with physical baryon density fixed at Omega_b h^2=0.02242, their evolving diffuse fraction, and their fixed cosmic scatter F=0.32."
+
+assumption stat.frb_james_posterior: StatisticalModel "Use the James et al. Table 5 marginalized 95% H0 confidence interval constructed with the stated Feldman–Cousins prescription, FRB population, priors, SNR model and survey selection."
+
+-- James et al. Table 5, H0 = 73.0 -13/+29 km/s/Mpc (95%).
+inference james_frb_hubble_constant: cosmo.hubble_constant {
+  value 73 km/s/Mpc
+  noise published_interval(lower = 60 km/s/Mpc, upper = 102 km/s/Mpc, level = 0.95) assuming stat.frb_james_posterior
+  derived from benchmark.james_2022_frb_survey_likelihood, benchmark.frb_180924, benchmark.frb_181112, benchmark.frb_190102, benchmark.frb_190608, benchmark.frb_190611, benchmark.frb_190711
+  conditioned on james_posterior requires ontology.frb_james_background, calibration.frb_milky_way, stat.frb_host_dispersion, stat.frb_cosmic_dispersion, calibration.frb_detection_selection
+}
+
+-- CODATA 2022 adopted central proton mass, with its uncertainty unpropagated.
+def frb_mean_dm(z, omega_m, product: km/s/Mpc, helium_mass_fraction): pc/cm^3 = 3 * c * product * (1 - helium_mass_fraction / 2) / (8 * pi * G * 1.67262192595e-27 kg) * integral(u in range(0, z), (1 + u) / E_flat(u, omega_m))
+
+def frb_total_dm(z, mw_ism: pc/cm^3, mw_halo: pc/cm^3, cosmic: pc/cm^3, host: pc/cm^3): pc/cm^3 = mw_ism + mw_halo + cosmic + host / (1 + z)
+
+rule frb_h0_from_mean_normalization: (frb.baryon_expansion_product, frb.baryon_fraction, frb.diffuse_fraction) -> cosmo.hubble_constant
+  requires regime.frb_ionized_diffuse_gas, calibration.frb_baryons_and_diffuse_fraction
+  valid when baryon_expansion_product > 0 km/s/Mpc
+  valid when baryon_fraction > 0
+  valid when baryon_fraction <= 1
+  valid when diffuse_fraction > 0
+  valid when diffuse_fraction <= 1
+  = baryon_expansion_product / (baryon_fraction * diffuse_fraction)
+
+-- Density per numeric pc/cm^3. Divide by mean to transform Delta to DM.
+def frb_cosmic_dm_density(z, cosmic: pc/cm^3, mean: pc/cm^3, feedback, norm, center) = if cosmic > 0 pc/cm^3 then let delta = cosmic / mean in let sigma = feedback / sqrt(z) in norm * delta^-3 * exp(-((delta^-3 - center) / (3 * sigma))^2 / 2) / (mean / 1 pc/cm^3) else 0
+
+-- Integrate over standard-normal host coordinate, which absorbs the
+-- lognormal Jacobian. The returned density conditions on the host range
+-- [host_lo, host_hi] in normal units and the supplied selection model.
+def frb_selected_dm_density(z, observed: pc/cm^3, mw: pc/cm^3, mean: pc/cm^3, feedback, norm, center, host_median: pc/cm^3, host_log_sigma, host_lo, host_hi, efficiency, mean_efficiency) = let integrated = integral(u in range(host_lo, host_hi), exp(-u^2 / 2) * frb_cosmic_dm_density(z, observed - mw - host_median * exp(host_log_sigma * u) / (1 + z), mean, feedback, norm, center)) in integrated / integral(u in range(host_lo, host_hi), exp(-u^2 / 2)) * efficiency / mean_efficiency

@@ -1,0 +1,234 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "frb_james_ics",
+  "axis_manifest_sha256": "0ecade06ade90a3214ca28748481e82e08f371e4c0dbc05322459100e37be1d7",
+  "columns": [
+    "DM",
+    "DM_ISM",
+    "frequency",
+    "SNR",
+    "survey_band"
+  ],
+  "rows": [
+    {
+      "label": "frb_20191001",
+      "values": {
+        "DM": "506.92",
+        "DM_ISM": "44.2",
+        "frequency": "919.5",
+        "SNR": "62.0",
+        "survey_band": "900"
+      }
+    },
+    {
+      "label": "frb_20200430",
+      "values": {
+        "DM": "380.1",
+        "DM_ISM": "27.0",
+        "frequency": "864.5",
+        "SNR": "16.0",
+        "survey_band": "900"
+      }
+    },
+    {
+      "label": "frb_20200906",
+      "values": {
+        "DM": "577.8",
+        "DM_ISM": "35.9",
+        "frequency": "864.5",
+        "SNR": "19.2",
+        "survey_band": "900"
+      }
+    },
+    {
+      "label": "frb_20210807",
+      "values": {
+        "DM": "251.9",
+        "DM_ISM": "121.2",
+        "frequency": "920.5",
+        "SNR": "47.1",
+        "survey_band": "900"
+      }
+    },
+    {
+      "label": "frb_20200627",
+      "values": {
+        "DM": "294.0",
+        "DM_ISM": "40.0",
+        "frequency": "920.5",
+        "SNR": "11.0",
+        "survey_band": "900"
+      }
+    },
+    {
+      "label": "frb_20210320",
+      "values": {
+        "DM": "384.8",
+        "DM_ISM": "42.2",
+        "frequency": "864.5",
+        "SNR": "15.3",
+        "survey_band": "900"
+      }
+    },
+    {
+      "label": "frb_20210809",
+      "values": {
+        "DM": "651.5",
+        "DM_ISM": "190.1",
+        "frequency": "920.5",
+        "SNR": "16.8",
+        "survey_band": "900"
+      }
+    },
+    {
+      "label": "frb_20211203",
+      "values": {
+        "DM": "636.2",
+        "DM_ISM": "63.4",
+        "frequency": "920.5",
+        "SNR": "14.2",
+        "survey_band": "900"
+      }
+    },
+    {
+      "label": "frb_20180924",
+      "values": {
+        "DM": "362.4",
+        "DM_ISM": "40.5",
+        "frequency": "1297.5",
+        "SNR": "21.1",
+        "survey_band": "1300"
+      }
+    },
+    {
+      "label": "frb_20181112",
+      "values": {
+        "DM": "589.0",
+        "DM_ISM": "40.2",
+        "frequency": "1297.5",
+        "SNR": "19.3",
+        "survey_band": "1300"
+      }
+    },
+    {
+      "label": "frb_20190102",
+      "values": {
+        "DM": "364.5",
+        "DM_ISM": "57.3",
+        "frequency": "1271.5",
+        "SNR": "14",
+        "survey_band": "1300"
+      }
+    },
+    {
+      "label": "frb_20190608",
+      "values": {
+        "DM": "339.5",
+        "DM_ISM": "37.2",
+        "frequency": "1271.5",
+        "SNR": "16.1",
+        "survey_band": "1300"
+      }
+    },
+    {
+      "label": "frb_20190611.2",
+      "values": {
+        "DM": "322.2",
+        "DM_ISM": "57.6",
+        "frequency": "1271.5",
+        "SNR": "9.3",
+        "survey_band": "1300"
+      }
+    },
+    {
+      "label": "frb_20190711",
+      "values": {
+        "DM": "594.6",
+        "DM_ISM": "56.6",
+        "frequency": "1271.5",
+        "SNR": "23.8",
+        "survey_band": "1300"
+      }
+    },
+    {
+      "label": "frb_20190714",
+      "values": {
+        "DM": "504.7",
+        "DM_ISM": "38.5",
+        "frequency": "1271.5",
+        "SNR": "10.7",
+        "survey_band": "1300"
+      }
+    },
+    {
+      "label": "frb_20191228",
+      "values": {
+        "DM": "297.5",
+        "DM_ISM": "32.9",
+        "frequency": "1271.5",
+        "SNR": "22.9",
+        "survey_band": "1300"
+      }
+    },
+    {
+      "label": "frb_20210117",
+      "values": {
+        "DM": "730",
+        "DM_ISM": "34.4",
+        "frequency": "1271.5",
+        "SNR": "27.1",
+        "survey_band": "1300"
+      }
+    },
+    {
+      "label": "frb_20210214",
+      "values": {
+        "DM": "398.3",
+        "DM_ISM": "31.9",
+        "frequency": "1271.5",
+        "SNR": "11.6",
+        "survey_band": "1300"
+      }
+    },
+    {
+      "label": "frb_20210407",
+      "values": {
+        "DM": "1785.3",
+        "DM_ISM": "154",
+        "frequency": "1271.5",
+        "SNR": "19.1",
+        "survey_band": "1300"
+      }
+    },
+    {
+      "label": "frb_20210912",
+      "values": {
+        "DM": "1234.5",
+        "DM_ISM": "30.9",
+        "frequency": "1271.5",
+        "SNR": "31.7",
+        "survey_band": "1300"
+      }
+    },
+    {
+      "label": "frb_20211127",
+      "values": {
+        "DM": "234.83",
+        "DM_ISM": "42.5",
+        "frequency": "1271.5",
+        "SNR": "37.9",
+        "survey_band": "1300"
+      }
+    },
+    {
+      "label": "frb_20211212",
+      "values": {
+        "DM": "206",
+        "DM_ISM": "27.1",
+        "frequency": "1632.5",
+        "SNR": "12.8",
+        "survey_band": "1600"
+      }
+    }
+  ]
+}
