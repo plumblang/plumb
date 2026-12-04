@@ -1,0 +1,675 @@
+use plumb::evidence::sha256_hex;
+use serde_json::Value;
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+use tempfile::tempdir;
+
+const AXES: &str = r#"{"schema_version":"plumb.axis_manifest/v1","id":"samples","items":[
+  {"id":"sample","role":"demo.signal","unit":"1","coordinate":"sample"}
+]}
+"#;
+const CSV: &str = "id,signal,sigma\nsample,2,1\n";
+const DATA: &str = r#"role demo.signal : Dimensionless
+artifact samples : Axes from "axes.json" rows 1
+artifact readings : CSV from "readings.csv" axes samples labels "id" rows 1
+measurement observed: Vector[samples, Dimensionless] {
+  value readings["signal"]
+  noise gaussian(sigma = readings["sigma"])
+}
+theory constant_signal {
+  x : Dimensionless
+  predict demo.signal = x
+}
+compare signal_agrees: observed ~ constant_signal
+  at x = 2
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+"#;
+const REFEREE: &str = r#"role demo.signal : Dimensionless
+measurement sample : demo.signal = 2 +- 1 {}
+scope review {
+  check signal: sample accept chi2 <= 4
+  open precision "Independent precision measurement"
+}
+"#;
+const PROPOSAL: &str = r#"theory proposal {
+  x in [2, 2]
+  predict demo.signal = x
+}
+audit proposal against review
+"#;
+
+fn cli(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_plumb"))
+        .current_dir(dir)
+        .env("PLUMB_CACHE_DIR", dir.join(".test-cache"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn ok(dir: &Path, args: &[&str]) -> Output {
+    let out = cli(dir, args);
+    assert!(out.status.success(), "{args:?} {out:?}");
+    out
+}
+
+fn refuses(dir: &Path, args: &[&str], text: &str) -> Output {
+    let out = cli(dir, args);
+    assert_eq!(out.status.code(), Some(2), "{args:?} {out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains(text),
+        "{args:?} missing {text:?} in {stderr}"
+    );
+    out
+}
+
+fn write(dir: &Path, path: &str, content: &str) {
+    fs::write(dir.join(path), content).unwrap();
+}
+
+fn read_json(dir: &Path, path: &str) -> Value {
+    serde_json::from_slice(&fs::read(dir.join(path)).unwrap()).unwrap()
+}
+
+#[test]
+fn live_check_loads_csv_and_json_and_binds_their_exact_bytes() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let std = root.join("std");
+    let workspace = root.join("workspace");
+    fs::create_dir(&std).unwrap();
+    fs::create_dir(&workspace).unwrap();
+    let core = "-- empty prelude\n";
+    write(&std, "core.plumb", core);
+    ok(root, &["lock", "std"]);
+    write(&workspace, "main.plumb", DATA);
+    write(&workspace, "axes.json", AXES);
+    write(&workspace, "readings.csv", CSV);
+
+    let manifest = |source: &str, csv: &str| {
+        format!(
+            " {}\nstd.core {}\nartifact \"axes.json\" {}\nartifact \"readings.csv\" {}\n",
+            sha256_hex(source.as_bytes()),
+            sha256_hex(core.as_bytes()),
+            sha256_hex(AXES.as_bytes()),
+            sha256_hex(csv.as_bytes())
+        )
+    };
+    let check = |out: &str| {
+        ok(
+            &workspace,
+            &["check", "--std", "../std", "main.plumb", "--out", out],
+        );
+        read_json(&workspace, &format!("{out}/receipt.json"))
+    };
+    let cold = check("cold");
+    assert_eq!(cold["body"]["expectations"]["signal_agrees"], true);
+    assert_eq!(
+        cold["envelope"]["inputs_sha256"],
+        sha256_hex(manifest(DATA, CSV).as_bytes())
+    );
+    assert!(!workspace.join("plumb.lock").exists());
+    refuses(
+        &workspace,
+        &["check", "--locked", "--std", "../std", "main.plumb"],
+        "to update plumb.lock.",
+    );
+
+    ok(&workspace, &["lock"]);
+    let pins = fs::read(workspace.join("plumb.lock")).unwrap();
+    ok(
+        &workspace,
+        &["check", "--locked", "--std", "../std", "main.plumb"],
+    );
+    let changed = format!("{DATA}\n-- local edit\n");
+    write(&workspace, "main.plumb", &changed);
+    assert_eq!(
+        check("module-edit")["envelope"]["inputs_sha256"],
+        sha256_hex(manifest(&changed, CSV).as_bytes())
+    );
+    for args in [
+        &["check", "--locked", "--std", "../std", "main.plumb"][..],
+        &["validate", "."],
+        &["lock", "--check"],
+    ] {
+        let out = refuses(&workspace, args, "module");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("help: run `plumb lock "));
+    }
+    write(&workspace, "main.plumb", DATA);
+    let edited_csv = "id,signal,sigma\nsample,3,1\n";
+    write(&workspace, "readings.csv", edited_csv);
+    assert_eq!(
+        check("csv-edit")["envelope"]["inputs_sha256"],
+        sha256_hex(manifest(DATA, edited_csv).as_bytes())
+    );
+    for args in [
+        &["check", "--locked", "--std", "../std", "main.plumb"][..],
+        &["validate", "."],
+        &["lock", "--check"],
+    ] {
+        let out = refuses(&workspace, args, "readings.csv");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("help: run `plumb lock "));
+    }
+    assert_eq!(pins, fs::read(workspace.join("plumb.lock")).unwrap());
+
+    fs::remove_file(workspace.join("readings.csv")).unwrap();
+    let missing = refuses(
+        &workspace,
+        &["check", "--locked", "--std", "../std", "main.plumb"],
+        "readings.csv",
+    );
+    assert!(!String::from_utf8_lossy(&missing.stderr).contains("help: run `plumb lock "));
+    write(&workspace, "readings.csv", CSV);
+    write(&workspace, "new.plumb", DATA);
+    ok(&workspace, &["check", "--std", "../std", "new.plumb"]);
+    refuses(
+        &workspace,
+        &["check", "--locked", "--std", "../std", "new.plumb"],
+        "new.plumb` is not pinned",
+    );
+}
+
+#[test]
+fn live_check_rejects_malformed_strict_json_and_unmaterialized_inputs() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(root, "main.plumb", DATA);
+    write(root, "readings.csv", CSV);
+    for (bytes, error) in [
+        ("{", "invalid JSON"),
+        (
+            &AXES.replacen(
+                "\"id\":\"samples\"",
+                "\"id\":\"first\",\"id\":\"samples\"",
+                1,
+            ),
+            "duplicate JSON key `id`",
+        ),
+        (
+            &AXES.replacen(
+                "\"id\":\"samples\"",
+                "\"id\":\"samples\",\"surprise\":true",
+                1,
+            ),
+            "unknown field `surprise`",
+        ),
+        (
+            "version https://git-lfs.github.com/spec/v1\n",
+            "git lfs pull",
+        ),
+    ] {
+        write(root, "axes.json", bytes);
+        let out = refuses(root, &["check", "main.plumb"], error);
+        assert!(String::from_utf8_lossy(&out.stderr).contains("P0404"));
+    }
+    write(root, "axes.json", AXES);
+    fs::remove_file(root.join("readings.csv")).unwrap();
+    for (args, message) in [
+        (["check", "main.plumb"], "does not exist"),
+        (["lock", "."], "readings.csv"),
+    ] {
+        let missing = refuses(root, &args, message);
+        assert!(!String::from_utf8_lossy(&missing.stderr).contains("plumb lock"));
+    }
+    write(
+        root,
+        "readings.csv",
+        "version https://git-lfs.github.com/spec/v1\n",
+    );
+    refuses(root, &["check", "main.plumb"], "git lfs pull");
+    write(root, "readings.csv", "id,signal,sigma\nsample,2,1,extra\n");
+    refuses(root, &["check", "main.plumb"], "P0404");
+    write(
+        root,
+        "main.plumb",
+        "artifact bad : FITS from \"bad.fits\"\n",
+    );
+    write(root, "bad.fits", "missing FITS header\n");
+    refuses(root, &["check", "main.plumb"], "P0404");
+}
+
+#[test]
+fn init_templates_check_without_lockfiles_and_refuse_clobbering() {
+    let dir = tempdir().unwrap();
+    for template in ["basic", "data", "audit", "lean"] {
+        let args = ["init", template, "--template", template];
+        let created = ok(dir.path(), &args);
+        assert!(
+            String::from_utf8_lossy(&created.stdout)
+                .contains(&format!("plumb check {template}/main.plumb"))
+        );
+        let project = dir.path().join(template);
+        let mut check = vec!["--json", "check", "main.plumb", "--out", "attempt"];
+        if template == "lean" {
+            check.extend(["--deny", "conflict"]);
+            assert!(project.join("proof.lean").is_file());
+        }
+        let out = ok(&project, &check);
+        let receipt: Value = serde_json::from_slice(&out.stdout).unwrap();
+        if template == "lean" {
+            let doctor: Value =
+                serde_json::from_slice(&ok(&project, &["--json", "doctor", "--lean"]).stdout)
+                    .unwrap();
+            if doctor["backend"].is_object() {
+                assert_eq!(
+                    receipt["body"]["findings"]["add_one"]["disposition"]["disposition"],
+                    "evaluated",
+                    "{receipt}"
+                );
+            }
+        } else if template == "audit" {
+            assert_eq!(receipt["body"]["scope_id"], "std.gravity.cassini");
+            assert!(receipt["body"]["findings"]["std.gravity.cassini::cassini"].is_object());
+        } else {
+            let claim = if template == "basic" {
+                "distance_conversion"
+            } else {
+                "lengths_agree"
+            };
+            assert_eq!(receipt["body"]["expectations"][claim], true, "{receipt}");
+        }
+        assert!(!project.join("plumb.lock").exists());
+        write(&project, "main.plumb", "-- user edit\n");
+        write(&project, "notes.txt", "keep\n");
+        refuses(dir.path(), &args, "--force");
+        assert_eq!(
+            fs::read_to_string(project.join("main.plumb")).unwrap(),
+            "-- user edit\n"
+        );
+        ok(dir.path(), &[&args[..], &["--force"]].concat());
+        assert_eq!(
+            fs::read_to_string(project.join("notes.txt")).unwrap(),
+            "keep\n"
+        );
+    }
+    let default = dir.path().join("has spaces");
+    fs::create_dir(&default).unwrap();
+    let out = ok(dir.path(), &["init", "has spaces"]);
+    assert!(String::from_utf8_lossy(&out.stdout).contains("plumb check 'has spaces/main.plumb'"));
+    ok(&default, &["check", "main.plumb"]);
+}
+
+#[test]
+fn audit_and_parity_freeze_local_referees_and_infer_audit_selection() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let refs = format!("import reference\n{REFEREE}");
+    let reference = "artifact samples: Axes from \"axes.json\" rows 1\n";
+    write(root, "referee.plumb", &refs);
+    write(root, "reference.plumb", reference);
+    write(root, "axes.json", AXES);
+    write(root, "proposal.plumb", PROPOSAL);
+    write(root, "points.json", r#"{"x":"2"}"#);
+    let audit = ["audit", "proposal.plumb"];
+    let parity = [
+        "parity",
+        "proposal.plumb",
+        "--theory",
+        "proposal",
+        "--scope",
+        "review",
+        "--points",
+        "points.json",
+    ];
+    let freeze_hint = "to freeze the local referee scope before auditing against it.";
+    for args in [&audit[..], &parity[..]] {
+        refuses(root, args, freeze_hint);
+    }
+    ok(root, &["lock"]);
+    let run = ok(
+        root,
+        &["--json", "audit", "proposal.plumb", "--out", "first"],
+    );
+    let receipt: Value = serde_json::from_slice(&run.stdout).unwrap();
+    assert_eq!(receipt["body"]["scope_id"], "review");
+    assert!(receipt["body"]["findings"]["review::signal"].is_object());
+    let parity_json = [&["--json"], &parity[..]].concat();
+    let original: Value = serde_json::from_slice(&ok(root, &parity_json).stdout).unwrap();
+    assert_eq!(
+        original["points"][0]["blocks"]["review::signal"]["chi2"],
+        "0"
+    );
+    for args in [&audit[..], &parity[..]] {
+        ok(root, &[args, &["--locked"]].concat());
+    }
+
+    write(root, "helper.plumb", "-- new candidate helper\n");
+    write(
+        root,
+        "proposal.plumb",
+        &format!("import helper\n{PROPOSAL}"),
+    );
+    ok(root, &audit);
+    let edited: Value = serde_json::from_slice(&ok(root, &parity_json).stdout).unwrap();
+    assert_ne!(edited["inputs_sha256"], original["inputs_sha256"]);
+    assert_eq!(
+        edited["points"][0]["blocks"]["review::signal"],
+        original["points"][0]["blocks"]["review::signal"]
+    );
+    write(
+        root,
+        "helper.plumb",
+        "artifact bad: Table from \"missing.json\"\n",
+    );
+    refuses(root, &audit, "P0342");
+    write(root, "helper.plumb", "-- new candidate helper\n");
+
+    for (path, changed, original) in [
+        (
+            "referee.plumb",
+            refs.replace("<= 4", "<= 400"),
+            refs.as_str(),
+        ),
+        (
+            "reference.plumb",
+            format!("{reference}-- edit\n"),
+            reference,
+        ),
+        ("axes.json", format!("{AXES}\n"), AXES),
+    ] {
+        write(root, path, &changed);
+        for args in [&audit[..], &parity[..]] {
+            let refused = refuses(root, args, path);
+            let stderr = String::from_utf8_lossy(&refused.stderr);
+            assert!(
+                stderr.contains("lockfile pin") && stderr.contains(freeze_hint),
+                "{stderr}"
+            );
+        }
+        write(root, path, original);
+    }
+    fs::remove_file(root.join("axes.json")).unwrap();
+    let missing = refuses(root, &audit, "axes.json");
+    assert!(!String::from_utf8_lossy(&missing.stderr).contains("plumb lock"));
+    write(root, "axes.json", AXES);
+    write(
+        root,
+        "proposal.plumb",
+        &format!("{PROPOSAL}\ntheory alternative {{}}\n"),
+    );
+    refuses(root, &audit, "Available theories: proposal, alternative");
+    ok(root, &["audit", "proposal.plumb", "--theory", "proposal"]);
+    write(
+        root,
+        "proposal.plumb",
+        PROPOSAL.split("audit ").next().unwrap(),
+    );
+    refuses(root, &audit, "plumb list scopes");
+    ok(root, &["audit", "proposal.plumb", "--scope", "review"]);
+    write(root, "proposal.plumb", "-- empty\n");
+    refuses(
+        root,
+        &["audit", "proposal.plumb", "--scope", "review"],
+        "available theories: none",
+    );
+}
+
+#[test]
+fn referee_dependencies_cannot_be_supplied_by_the_candidate_or_the_workspace() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    write(root, "proposal.plumb", PROPOSAL);
+    write(
+        root,
+        "referee.plumb",
+        &format!("import proposal\n{REFEREE}"),
+    );
+    ok(root, &["lock"]);
+    refuses(
+        root,
+        &["audit", "proposal.plumb"],
+        "missing referee dependency `proposal`",
+    );
+
+    let std = root.join("std");
+    fs::create_dir(&std).unwrap();
+    write(&std, "referee.plumb", &format!("import helper\n{REFEREE}"));
+    write(root, "helper.plumb", "-- workspace declarations\n");
+    ok(root, &["lock", "std"]);
+    refuses(
+        root,
+        &["audit", "proposal.plumb"],
+        "cannot depend on workspace module `helper`",
+    );
+}
+
+#[test]
+fn force_replaces_attempt_outputs_and_default_refuses_overwrite() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    ok(root, &["init", "--template", "audit"]);
+    for mode in ["check", "audit"] {
+        let args = [mode, "main.plumb", "--out", mode];
+        ok(root, &args);
+        let out = root.join(mode);
+        let original = read_json(&out, "receipt.json");
+        write(&out, "notes.txt", "keep\n");
+        write(&out, "report.md", "previous report\n");
+        let refused = refuses(root, &args, "or pass --force to overwrite.");
+        let hint = String::from_utf8_lossy(&refused.stderr);
+        let previous = Path::new(mode).join("receipt.json");
+        assert!(hint.contains(previous.to_str().unwrap()), "{hint}");
+        let denied = cli(root, &[&["--json"], &args[..]].concat());
+        assert_eq!(denied.status.code(), Some(2));
+        assert!(!out.join("diagnostics.json").exists());
+        assert_eq!(original, read_json(&out, "receipt.json"));
+        let source = fs::read_to_string(root.join("main.plumb")).unwrap();
+        write(root, "main.plumb", &format!("{source}\n-- edit\n"));
+        ok(root, &[&args[..], &["--force"]].concat());
+        assert_ne!(
+            original["envelope"]["inputs_sha256"],
+            read_json(&out, "receipt.json")["envelope"]["inputs_sha256"]
+        );
+        assert_ne!(
+            fs::read_to_string(out.join("report.md")).unwrap(),
+            "previous report\n"
+        );
+        assert_eq!(fs::read_to_string(out.join("notes.txt")).unwrap(), "keep\n");
+    }
+}
+
+#[test]
+fn discovery_lists_and_filters_catalogs_and_suggests_corrections() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let list = |kind, filter| -> Value {
+        serde_json::from_slice(&ok(root, &["--json", "list", kind, "--filter", filter]).stdout)
+            .unwrap()
+    };
+    let units = list("units", "");
+    assert!(
+        units["length"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|u| u["symbol"] == "Mpc")
+    );
+    let plain = ok(root, &["list", "units", "--filter", "megaparsec"]);
+    assert!(String::from_utf8_lossy(&plain.stdout).contains("Mpc"));
+    let roles = list("roles", "HUBBLE");
+    let roles = roles.as_array().unwrap();
+    assert!(
+        roles
+            .iter()
+            .any(|r| r["role"] == "cosmo.hubble_constant" && r["unit"] == "km/s/Mpc")
+    );
+    assert!(roles.iter().all(|r| r.to_string().contains("hubble")));
+    let scopes = list("scopes", "cosmo");
+    assert!(
+        scopes
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["scope"] == "std.cosmology.expansion")
+    );
+    assert!(list("modules", "supernovae").as_array().unwrap().len() > 1);
+    let checkers = list("checkers", "exact_rational");
+    assert_eq!(checkers.as_array().unwrap().len(), 1);
+
+    for name in ["solar_and_cosmo", "std.gravity.solar_and_cosmo"] {
+        let shown = ok(root, &["--json", "show", name]);
+        let scope: Value = serde_json::from_slice(&shown.stdout).unwrap();
+        assert_eq!(scope["module"], "std.gravity");
+        assert!(
+            scope["checks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["name"] == "cassini")
+        );
+        assert_eq!(scope["open"][0]["name"], "strong_field_screening");
+        assert!(
+            scope["required_roles"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r == "gravity.ppn_gamma_minus_one")
+        );
+    }
+    for (args, expected) in [
+        (["show", "exact_rationl"], "did you mean `exact_rational`?"),
+        (["explain", "P0312x"], "did you mean `P0312`?"),
+        (["doc", "verdictss"], "did you mean `verdicts`?"),
+    ] {
+        refuses(root, &args, expected);
+    }
+    let shown = ok(root, &["show", "std.gravity.cassini"]);
+    assert!(!String::from_utf8_lossy(&shown.stdout).contains("Open items"));
+    refuses(
+        root,
+        &["doc", "cassini"],
+        "try `plumb show std.gravity.cassini`",
+    );
+    refuses(root, &["show", "HUBBLE"], "`std.cosmology.expansion.h0dn`");
+    write(root, "main.plumb", "import std.cosmology.flww\n");
+    let err = refuses(root, &["check", "main.plumb"], "`std.cosmology.flrw`");
+    assert!(String::from_utf8_lossy(&err.stderr).contains("plumb list modules"));
+}
+
+#[cfg(unix)]
+#[test]
+fn class_and_camb_hash_live_backends_and_enforce_explicit_pins() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("workspace");
+    let std = dir.path().join("std");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&std).unwrap();
+    write(
+        &std,
+        "referee.plumb",
+        r#"
+role demo.ruler : Mpc
+measurement ruler : demo.ruler = 146 +- 1 Mpc {}
+scope std.review {
+  backend class
+  backend camb
+  check ruler_fit: ruler accept chi2 <= 4
+}
+"#,
+    );
+    ok(dir.path(), &["lock", "std"]);
+    let class_tables = [
+        "external/HyRec2020/Alpha_inf.dat",
+        "external/HyRec2020/R_inf.dat",
+        "external/HyRec2020/fit_swift.dat",
+        "external/HyRec2020/two_photon_tables.dat",
+        "external/HyRec2020/two_photon_tables_hires.dat",
+        "external/heating/Galli_et_al_2013.dat",
+        "external/bbn/sBBN_2025.dat",
+    ];
+    const CAMB_TEMPLATE: &str = "HighLExtrapTemplate_lenspotentialCls.dat";
+    let class = r#"#!/bin/sh
+test -f external/bbn/sBBN_2025.dat || exit 1
+printf '%s\n' 'Running CLASS version 3.3.4-custom' 'Computing thermodynamics using HyRec 2020' 'with comoving sound horizon rs = 146.000000 Mpc'
+"#;
+    let camb = r#"#!/bin/sh
+test -f HighLExtrapTemplate_lenspotentialCls.dat || exit 1
+{
+  printf '%s\n' 'version_check = 1.6.6-custom'
+  while IFS= read -r line; do printf '%s\n' "$line"; done < point.ini
+} > point_params.ini
+printf '%s\n' 'r_s(zdrag)/Mpc = 146.00'
+"#;
+    for (solver, flag, sha_flag, executable, coords, version, tables) in [
+        (
+            "class",
+            "--class",
+            "--class-sha256",
+            class,
+            "0.7, 0.02, 0.12, 2.03, 1",
+            "3.3.4-custom",
+            &class_tables[..],
+        ),
+        (
+            "camb",
+            "--camb",
+            "--camb-sha256",
+            camb,
+            "0.7, 0.02, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054",
+            "1.6.6-custom",
+            &[CAMB_TEMPLATE][..],
+        ),
+    ] {
+        write(
+            &root,
+            "proposal.plumb",
+            &format!(
+                "import helper\ntheory proposal {{\n  ruler_value : Mpc from {solver}.drag_horizon({coords}, 0.01 Mpc)\n  predict demo.ruler = ruler_value\n}}\naudit proposal against std.review\n"
+            ),
+        );
+        write(&root, "helper.plumb", "-- live candidate helper\n");
+        for path in tables {
+            fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+            write(&root, path, path);
+        }
+        write(&root, solver, executable);
+        fs::set_permissions(root.join(solver), fs::Permissions::from_mode(0o700)).unwrap();
+        let args = ["audit", "proposal.plumb", "--std", "../std", flag, solver];
+        let run = |name: &str| -> Value {
+            let args = [&["--json"], &args[..], &["--out", name]].concat();
+            serde_json::from_slice(&ok(&root, &args).stdout).unwrap()
+        };
+        let cold = run(&format!("{solver}-cold"));
+        let expected = sha256_hex(executable.as_bytes());
+        let backend = &cold["body"]["backend_point"];
+        assert_eq!(backend["version"], version);
+        assert_eq!(backend["executable_sha256"], expected);
+        for path in tables {
+            assert_eq!(backend["data_sha256"][path], sha256_hex(path.as_bytes()));
+        }
+        assert!(!root.join("plumb.lock").exists());
+        write(&root, tables[0], "changed");
+        let changed = run(&format!("{solver}-changed"));
+        assert_eq!(
+            changed["body"]["backend_point"]["data_sha256"][tables[0]],
+            sha256_hex(b"changed")
+        );
+        assert_ne!(
+            changed["envelope"]["inputs_sha256"],
+            cold["envelope"]["inputs_sha256"]
+        );
+        refuses(
+            &root,
+            &[&args[..], &[sha_flag, &"0".repeat(64)]].concat(),
+            solver,
+        );
+        let pinned = [&args[..], &[sha_flag, &expected]].concat();
+        let failed = refuses(&root, &pinned, "SHA-256 mismatch");
+        assert!(String::from_utf8_lossy(&failed.stderr).contains(tables[0]));
+        ok(&root, &["lock"]);
+        refuses(&root, &[&args[..], &["--locked"]].concat(), sha_flag);
+        let failed = refuses(
+            &root,
+            &[pinned.as_slice(), &["--locked"]].concat(),
+            "SHA-256 mismatch",
+        );
+        assert!(String::from_utf8_lossy(&failed.stderr).contains(tables[0]));
+        fs::remove_file(root.join("plumb.lock")).unwrap();
+    }
+}

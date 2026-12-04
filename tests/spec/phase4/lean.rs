@@ -245,7 +245,15 @@ fn sidecar_verification_binds_the_statement_source_and_axioms() {
             .success()
     );
     fs::write(&path, "by sorry").unwrap();
-    for args in [vec!["lock", "--check", "."], vec!["check", "main.plumb"]] {
+    let live = cli_check(root, false);
+    assert_eq!(
+        live["findings"]["proof"]["disposition"]["disposition"],
+        "blocked"
+    );
+    for args in [
+        vec!["lock", "--check", "."],
+        vec!["check", "--locked", "main.plumb"],
+    ] {
         assert_eq!(
             command(root).args(args).output().unwrap().status.code(),
             Some(2)
@@ -363,9 +371,14 @@ claim use_fact : 2 == 2 assuming math.p by exact_rational
             .success()
     );
     fs::write(project.join("Demo.lean"), "").unwrap();
+    let live = cli_check(&root, false);
+    assert_eq!(
+        live["findings"]["supply"]["disposition"]["disposition"],
+        "blocked"
+    );
     assert_eq!(
         command(&root)
-            .args(["check", "main.plumb"])
+            .args(["check", "--locked", "main.plumb"])
             .output()
             .unwrap()
             .status

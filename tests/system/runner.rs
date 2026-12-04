@@ -4,7 +4,6 @@ use plumb::check::{MemoryStore, check_with_modules};
 use plumb::domain::{Disposition, RefusalReason};
 use plumb::runner::{lock_dir, run_check, validate_dir};
 use plumb::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, std_modules};
-use plumb::syntax::diag::Code;
 use plumb::syntax::span::SourceFile;
 use std::fs;
 use tempfile::tempdir;
@@ -102,30 +101,38 @@ compare flat_check : obs ~ flat_v.kinematics.v_los
     )
     .unwrap();
 
-    // Before locking: check emits P0403 warning and blocks on MissingAsset.
     let unlocked = run_check(&mod_path, None).unwrap();
-    assert!(
-        unlocked
-            .report
-            .diagnostics
-            .iter()
-            .any(|d| d.code == Code::HashHole)
+    assert!(unlocked.report.diagnostics.is_empty());
+    assert_eq!(
+        unlocked.report.findings["flat_check"]
+            .disposition
+            .class_key(),
+        "compared"
     );
-    assert!(matches!(
-        unlocked.report.findings["flat_check"].disposition,
-        Disposition::Blocked {
-            reason: RefusalReason::MissingAsset,
-            ..
-        }
-    ));
 
-    // After `plumb lock`: check is clean and `validate_dir` passes.
     let (lock_path, lock) = lock_dir(dir.path()).unwrap();
     assert!(lock_path.exists());
     assert_eq!(lock.modules.len(), 1);
     assert_eq!(lock.artifacts.len(), 2);
 
-    let locked = run_check(&mod_path, None).unwrap();
+    let run_locked = || {
+        plumb::runner::run_check_with_policy(
+            &mod_path,
+            None,
+            None,
+            plumb::runner::RunOptions {
+                parent: None,
+                cache: false,
+                boltzmann: None,
+                fix: None,
+            },
+            plumb::runner::RunPolicy {
+                locked: true,
+                force: false,
+            },
+        )
+    };
+    let locked = run_locked().unwrap();
     assert!(locked.report.diagnostics.is_empty());
     assert_eq!(
         locked.report.findings["flat_check"].disposition.class_key(),
@@ -133,10 +140,22 @@ compare flat_check : obs ~ flat_v.kinematics.v_los
     );
     validate_dir(dir.path()).unwrap();
 
-    // Tampering a data file fails lockfile verification with exit code 2.
-    fs::write(data_dir.join("ngc3198.table.json"), b"{\"tampered\": 1}\n").unwrap();
-    let err = run_check(&mod_path, None).expect_err("tampered artifact must fail");
-    assert_eq!(err.exit_code(), 2);
+    assert_eq!(unlocked.report, locked.report);
+    let mut edited = table_bytes;
+    edited.push(b'\n');
+    fs::write(data_dir.join("ngc3198.table.json"), edited).unwrap();
+    let live = run_check(&mod_path, None).unwrap();
+    assert_ne!(
+        unlocked.receipt.envelope.inputs_sha256,
+        live.receipt.envelope.inputs_sha256
+    );
+    let error = run_locked().unwrap_err();
+    assert_eq!(error.exit_code(), 2);
+    assert!(
+        error
+            .to_string()
+            .contains("does not match its lockfile pin")
+    );
 }
 
 #[test]

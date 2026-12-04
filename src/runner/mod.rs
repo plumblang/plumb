@@ -12,11 +12,12 @@ use crate::evaluate::compare_receipts;
 use crate::evidence::{EvidenceError, ReceiptMetadata, build_receipt, write_receipt_atomic};
 use crate::loader::{
     LoadedProgram, LoaderError, Lockfile, VerifiedLibrary, check_lockfile_up_to_date, embedded_std,
-    find_workspace_root_for_file, load_and_verify_lockfile, load_audit_program, load_program,
-    write_lockfile_atomic,
+    find_workspace_root_for_file, load_and_verify_lockfile, load_audit_program,
+    load_program_with_lock_mode, write_lockfile_atomic,
 };
 use crate::report::render_markdown;
 use crate::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, EMBEDDED_STD_LOCK};
+use crate::syntax::ast::ItemKind;
 use crate::syntax::diag::{Diagnostic, Severity, render as render_diag};
 use crate::syntax::span::SourceFile;
 use serde::{Deserialize, Serialize};
@@ -81,19 +82,45 @@ pub fn structure_diagnostics(
 pub fn write_diagnostics_atomic(
     out_dir: &Path,
     report: &StaticErrorReport,
+    force: bool,
 ) -> Result<(), RunnerError> {
-    fs::create_dir_all(out_dir)?;
+    prepare_output_dir(out_dir, force)?;
+    #[cfg(unix)]
+    let _lock = lock_output_dir(out_dir)?;
+    if !force && out_dir.join("receipt.json").exists() {
+        return Err(EvidenceError::AttemptExists(out_dir.display().to_string()).into());
+    }
     let mut bytes = serde_json::to_vec_pretty(report)?;
     bytes.push(b'\n');
-    let tmp = out_dir.join(".diagnostics.json.tmp");
-    let dst = out_dir.join("diagnostics.json");
-    {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(&bytes)?;
-        f.sync_all()?;
-    }
-    fs::rename(&tmp, &dst)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(out_dir)?;
+    tmp.write_all(&bytes)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(out_dir.join("diagnostics.json"))
+        .map_err(|e| e.error)?;
     Ok(())
+}
+
+fn prepare_output_dir(dir: &Path, force: bool) -> Result<(), RunnerError> {
+    if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    match fs::create_dir(dir) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            if force && dir.symlink_metadata()?.is_dir() {
+                return Ok(());
+            }
+            Err(EvidenceError::AttemptExists(dir.display().to_string()).into())
+        }
+        Err(err) => Err(err.into()),
+    }
+}
+
+#[cfg(unix)]
+fn lock_output_dir(dir: &Path) -> Result<fs::File, RunnerError> {
+    let lock = fs::File::open(dir)?;
+    lock.lock()?;
+    Ok(lock)
 }
 
 #[derive(Debug, Error)]
@@ -170,6 +197,14 @@ impl RunnerError {
             }
         }
     }
+
+    pub fn is_lock_error(&self) -> bool {
+        matches!(self, Self::Loader(error) if error.is_lock_error())
+    }
+
+    pub fn is_attempt_exists(&self) -> bool {
+        matches!(self, Self::Evidence(EvidenceError::AttemptExists(_)))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -208,7 +243,7 @@ pub fn run_check_with_std(
 #[derive(Clone, Copy)]
 pub struct BackendPin<'a> {
     pub executable: &'a Path,
-    pub sha256: &'a str,
+    pub sha256: Option<&'a str>,
 }
 
 #[derive(Clone, Copy)]
@@ -230,6 +265,19 @@ pub struct RunOptions<'a> {
     pub boltzmann: Option<BoltzmannPin<'a>>,
     pub fix: Option<&'a Path>,
 }
+
+#[derive(Clone, Copy, Default)]
+pub struct RunPolicy {
+    pub locked: bool,
+    pub force: bool,
+}
+
+pub struct AuditSelection<'a> {
+    pub theory: Option<&'a str>,
+    pub scope: Option<&'a str>,
+    pub witness: Option<&'a Path>,
+}
+
 pub fn run_check_with_parent(
     target: &Path,
     std_root: Option<&Path>,
@@ -254,6 +302,16 @@ pub fn run_check_with_options(
     out_dir: Option<&Path>,
     options: RunOptions,
 ) -> Result<CheckRun, RunnerError> {
+    run_check_with_policy(target, std_root, out_dir, options, RunPolicy::default())
+}
+
+pub fn run_check_with_policy(
+    target: &Path,
+    std_root: Option<&Path>,
+    out_dir: Option<&Path>,
+    options: RunOptions,
+    policy: RunPolicy,
+) -> Result<CheckRun, RunnerError> {
     if options.boltzmann.is_some() {
         return Err(RunnerError::Validation(
             "Boltzmann point evidence requires an audit theory and frozen scope".into(),
@@ -265,7 +323,7 @@ pub fn run_check_with_options(
         ));
     }
     let predecessor = load_parent(options.parent)?;
-    let mut loaded = load_program(target, None, std_root)?;
+    let mut loaded = load_program_with_lock_mode(target, None, std_root, policy.locked)?;
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
     let session = memo::session(disk.as_ref());
     let report = lean::check_program(
@@ -288,7 +346,15 @@ pub fn run_check_with_options(
             &keys,
         );
     }
-    finish_run(target, out_dir, loaded, report, predecessor, hits)
+    finish_run(
+        target,
+        out_dir,
+        loaded,
+        report,
+        predecessor,
+        hits,
+        policy.force,
+    )
 }
 
 pub fn run_audit(
@@ -335,9 +401,35 @@ pub fn run_audit_with_options(
     witness_path: Option<&Path>,
     options: RunOptions,
 ) -> Result<CheckRun, RunnerError> {
+    run_audit_with_policy(
+        target,
+        std_root,
+        out_dir,
+        AuditSelection {
+            theory: Some(theory),
+            scope: Some(scope),
+            witness: witness_path,
+        },
+        options,
+        RunPolicy::default(),
+    )
+}
+
+pub fn run_audit_with_policy(
+    target: &Path,
+    std_root: Option<&Path>,
+    out_dir: Option<&Path>,
+    selection: AuditSelection<'_>,
+    options: RunOptions,
+    policy: RunPolicy,
+) -> Result<CheckRun, RunnerError> {
     let predecessor = load_parent(options.parent)?;
-    let mut loaded = load_audit_program(target, std_root)?;
-    let witness_bytes = witness_path
+    let mut loaded = load_audit_program(target, std_root, selection.scope, policy.locked)?;
+    let entry = loaded.parses.get(&loaded.entry_file);
+    let (theory, scope) = select_audit(target, &loaded.entry_file, &entry, &selection)?;
+    let scope = scope.as_ref();
+    let witness_bytes = selection
+        .witness
         .map(|path| {
             fs::read(path).map_err(|source| RunnerError::IoPath {
                 path: path.display().to_string(),
@@ -381,6 +473,17 @@ pub fn run_audit_with_options(
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
     let session = memo::session(disk.as_ref());
     let report = if let Some(pin) = options.boltzmann {
+        if policy.locked {
+            let (executable, flag) = match pin {
+                BoltzmannPin::Class(pin) => (pin, "--class-sha256"),
+                BoltzmannPin::Camb(pin) => (pin.executable, "--camb-sha256"),
+            };
+            if executable.sha256.is_none() {
+                return Err(RunnerError::Validation(format!(
+                    "`--locked` requires `{flag}` to pin the backend executable"
+                )));
+            }
+        }
         if witness.is_some() || fixed.is_some() {
             return Err(RunnerError::Validation(
                 "a backend point uses only the singleton parameters declared by its theory".into(),
@@ -409,7 +512,70 @@ pub fn run_audit_with_options(
             &keys,
         );
     }
-    finish_run(target, out_dir, loaded, report, predecessor, hits)
+    finish_run(
+        target,
+        out_dir,
+        loaded,
+        report,
+        predecessor,
+        hits,
+        policy.force,
+    )
+}
+
+fn select_audit<'a>(
+    target: &Path,
+    source: &SourceFile,
+    entry: &'a crate::syntax::parser::Parse,
+    selection: &AuditSelection<'a>,
+) -> Result<(&'a str, std::borrow::Cow<'a, str>), RunnerError> {
+    if entry
+        .diagnostics
+        .iter()
+        .any(|d| d.severity == Severity::Error)
+    {
+        let sources = std::slice::from_ref(source);
+        return Err(RunnerError::Diagnostics {
+            path: target.display().to_string(),
+            rendered: entry
+                .diagnostics
+                .iter()
+                .map(|d| render_diag(d, sources))
+                .collect(),
+            diagnostics: structure_diagnostics(&entry.diagnostics, sources),
+        });
+    }
+    let theory = if let Some(theory) = selection.theory {
+        theory
+    } else {
+        let theories: Vec<_> = entry
+            .module
+            .items
+            .iter()
+            .filter_map(|item| match &item.kind {
+                ItemKind::Theory { name, .. } => Some(name.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        match theories.as_slice() {
+            [only] => *only,
+            [] => return Err(RunnerError::Validation(
+                "this file declares no theories (available theories: none). Declare a `theory` or pass `--theory <name>` for an imported theory.".into(),
+            )),
+            _ => return Err(RunnerError::Validation(format!(
+                "choose `--theory <name>`. Available theories: {}.", theories.join(", ")
+            ))),
+        }
+    };
+    let scope = selection.scope.map(std::borrow::Cow::Borrowed).or_else(|| {
+        entry.module.items.iter().find_map(|item| match &item.kind {
+            ItemKind::Audit { scope, .. } => Some(std::borrow::Cow::Owned(scope.dotted())),
+            _ => None,
+        })
+    }).ok_or_else(|| RunnerError::Validation(
+        "pass `--scope <name>` or add `audit <theory> against <scope>` to the file. Run `plumb list scopes` to see available scopes.".into(),
+    ))?;
+    Ok((theory, scope))
 }
 
 struct ParentReceipt {
@@ -443,6 +609,7 @@ fn finish_run(
     report: Report,
     predecessor: Option<ParentReceipt>,
     hits: Vec<String>,
+    force: bool,
 ) -> Result<CheckRun, RunnerError> {
     let mut all_sources = vec![loaded.entry_file];
     all_sources.extend(loaded.modules.into_values());
@@ -511,7 +678,26 @@ fn finish_run(
     receipt.envelope.certificate_memo_hits = hits;
     if let Some(dir) = out_dir {
         let md = render_markdown(&receipt);
-        write_receipt_atomic(dir, &receipt, &md)?;
+        prepare_output_dir(dir, force)?;
+        #[cfg(unix)]
+        let _lock = lock_output_dir(dir)?;
+        let artifacts = ["receipt.json", "report.md"];
+        for path in artifacts.map(|name| dir.join(name)) {
+            match path.symlink_metadata() {
+                Ok(meta) if !force || meta.is_dir() => {
+                    return Err(EvidenceError::AttemptExists(path.display().to_string()).into());
+                }
+                Ok(_) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => return Err(err.into()),
+            }
+        }
+        let staged = tempfile::tempdir_in(dir)?;
+        let attempt = staged.path().join("attempt");
+        write_receipt_atomic(&attempt, &receipt, &md)?;
+        for file in artifacts {
+            fs::rename(attempt.join(file), dir.join(file))?;
+        }
         let stale_diag = dir.join("diagnostics.json");
         if stale_diag.exists() {
             let _ = fs::remove_file(stale_diag);
@@ -939,7 +1125,19 @@ pub fn run_parity_with_cache(
     points_path: &Path,
     cache: bool,
 ) -> Result<ParityReport, RunnerError> {
-    let mut loaded = load_audit_program(target, std_root)?;
+    run_parity_with_lock_mode(target, std_root, theory, scope, points_path, cache, false)
+}
+
+pub fn run_parity_with_lock_mode(
+    target: &Path,
+    std_root: Option<&Path>,
+    theory: &str,
+    scope: &str,
+    points_path: &Path,
+    cache: bool,
+    locked: bool,
+) -> Result<ParityReport, RunnerError> {
+    let mut loaded = load_audit_program(target, std_root, Some(scope), locked)?;
     let disk = memo::DiskMemo::open(&loaded.workspace_root, cache);
     let memo = memo::session(disk.as_ref());
     let points_bytes = fs::read(points_path).map_err(|source| RunnerError::IoPath {
@@ -1236,13 +1434,13 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
         );
         fs::write(lock_path, serde_json::to_vec(&lock).unwrap()).unwrap();
 
-        let loaded = load_program(&entry, None, Some(&disk_std)).unwrap();
+        let loaded = load_program_with_lock_mode(&entry, None, Some(&disk_std), true).unwrap();
         assert_eq!(
             loaded.store.sha256_for_path(DESI_TABLE),
             Some(workspace_hash.as_str())
         );
         for std_root in [Some(disk_std.as_path()), None] {
-            let run = run_check_with_std(&entry, std_root, None).unwrap();
+            let run = locked_check(&entry, std_root).unwrap();
             assert_eq!(run.report, baseline.report);
         }
         validate_dir(root).unwrap();
@@ -1354,8 +1552,26 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
         ));
     }
 
+    fn locked_check(target: &Path, std_root: Option<&Path>) -> Result<CheckRun, RunnerError> {
+        run_check_with_policy(
+            target,
+            std_root,
+            None,
+            RunOptions {
+                parent: None,
+                cache: true,
+                boltzmann: None,
+                fix: None,
+            },
+            RunPolicy {
+                locked: true,
+                force: false,
+            },
+        )
+    }
+
     #[test]
-    fn check_refuses_a_locked_workspace_that_lock_check_refuses() {
+    fn locked_check_refuses_stale_and_unpinned_workspace_modules() {
         let dir = tempdir().unwrap();
         let root = dir.path();
         let claim = |value: u8| format!("claim two : 1 + 1 == {value}\n  by exact_rational\n");
@@ -1366,13 +1582,13 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
         fs::write(&bystander, claim(2)).unwrap();
         lock_dir(root).unwrap();
         check_lock_dir(root).unwrap();
-        let run = run_check_with_std(&entry, None, None).unwrap();
+        let run = locked_check(&entry, None).unwrap();
         assert_eq!(
             run.report.findings["two"].disposition.class_key(),
             "conditional_result"
         );
 
-        // Editing a locked module the entry never imports stales the lock for `check` too.
+        // Locked runs verify even modules the entry never imports.
         fs::write(&bystander, claim(3)).unwrap();
         let stale = |result: Result<(), RunnerError>| {
             let error = result.unwrap_err();
@@ -1387,21 +1603,23 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
             );
         };
         stale(check_lock_dir(root).map(drop));
-        stale(run_check_with_std(&entry, None, None).map(drop));
-        stale(run_check_with_std(&bystander, None, None).map(drop));
+        stale(locked_check(&entry, None).map(drop));
+        stale(locked_check(&bystander, None).map(drop));
+        run_check_with_std(&entry, None, None).unwrap();
+        run_check_with_std(&bystander, None, None).unwrap();
 
-        // A module written after locking is not checked until it is pinned.
         fs::write(&bystander, claim(2)).unwrap();
         let scratch = root.join("scratch.plumb");
         fs::write(&scratch, claim(2)).unwrap();
-        let error = run_check_with_std(&scratch, None, None).unwrap_err();
+        run_check_with_std(&scratch, None, None).unwrap();
+        let error = locked_check(&scratch, None).unwrap_err();
         assert_eq!(error.exit_code(), 2);
         assert!(matches!(
             error,
             RunnerError::Loader(LoaderError::UnpinnedModule(path)) if path.ends_with("scratch.plumb")
         ));
         lock_dir(root).unwrap();
-        run_check_with_std(&scratch, None, None).unwrap();
+        locked_check(&scratch, None).unwrap();
     }
 
     #[test]

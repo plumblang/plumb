@@ -1,8 +1,13 @@
+use crate::domain::units::{Dimension, KNOWN_UNITS};
+use crate::loader::embedded_std;
+pub use crate::loader::suggestion;
 use crate::stdlib::EMBEDDED_STD;
 use crate::syntax::ast::{ItemKind, ScopeEntry};
-use crate::syntax::parser::parse;
+use crate::syntax::ir::ObservableShape;
+use crate::syntax::parser::{parse, type_text};
 use crate::syntax::span::SourceFile;
 use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct StdModuleDoc {
@@ -24,6 +29,56 @@ pub struct StdScopeEntry {
     pub path: &'static str,
     pub checks: usize,
     pub open: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UnitEntry {
+    pub symbol: &'static str,
+    pub description: &'static str,
+}
+
+pub fn list_units(filter: &str) -> BTreeMap<Dimension, Vec<UnitEntry>> {
+    let mut units = BTreeMap::<_, Vec<_>>::new();
+    for unit in KNOWN_UNITS {
+        let dimension = format!("{:?}", unit.dimension).to_lowercase();
+        if contains_filter(filter, &[unit.symbol, unit.description, &dimension]) {
+            units.entry(unit.dimension).or_default().push(UnitEntry {
+                symbol: unit.symbol,
+                description: unit.description,
+            });
+        }
+    }
+    units
+}
+
+#[derive(Debug, Serialize)]
+pub struct StdRoleEntry {
+    pub role: String,
+    pub unit: String,
+    pub module: &'static str,
+}
+
+pub fn list_std_roles() -> Vec<StdRoleEntry> {
+    let mut roles = Vec::new();
+    for &(module, path, content) in EMBEDDED_STD {
+        for item in parse(&SourceFile::new(path, content)).module.items {
+            if let ItemKind::Role { name, ty, .. } = item.kind {
+                roles.push(StdRoleEntry {
+                    role: name.dotted(),
+                    unit: type_text(&ty),
+                    module,
+                });
+            }
+        }
+    }
+    roles.sort_by(|a, b| a.role.cmp(&b.role).then(a.module.cmp(b.module)));
+    roles
+}
+
+pub fn contains_filter(filter: &str, fields: &[&str]) -> bool {
+    fields
+        .iter()
+        .any(|field| field.to_lowercase().contains(filter))
 }
 
 pub fn list_std_modules() -> Vec<StdModuleEntry> {
@@ -65,6 +120,184 @@ pub fn list_std_scopes() -> Vec<StdScopeEntry> {
     }
     scopes.sort_by(|a, b| a.scope.cmp(&b.scope).then(a.module.cmp(b.module)));
     scopes
+}
+
+impl StdScopeEntry {
+    pub fn short_name(&self) -> &str {
+        self.scope.rsplit('.').next().unwrap_or(&self.scope)
+    }
+
+    pub fn qualified_name(&self) -> String {
+        format!("{}.{}", self.module, self.short_name())
+    }
+}
+
+pub fn discovery_suggestion<'a>(
+    query: &str,
+    candidates: impl IntoIterator<Item = &'a str>,
+) -> String {
+    let candidates: Vec<_> = candidates.into_iter().collect();
+    let query_lower = query.to_lowercase();
+    if !query_lower.is_empty()
+        && !candidates
+            .iter()
+            .any(|name| name.to_lowercase().contains(&query_lower))
+    {
+        // Module descriptions include search terms that do not appear in module names.
+        let names = DOC_PAGES
+            .iter()
+            .filter(|page| page.slug == "std")
+            .flat_map(|page| page.content.lines())
+            .filter_map(|line| line.strip_prefix("| `")?.split_once("` |"))
+            .filter(|(name, description)| {
+                candidates.contains(name) && description.to_lowercase().contains(&query_lower)
+            })
+            .map(|(name, _)| format!("`{name}`"))
+            .take(3)
+            .collect::<Vec<_>>();
+        if !names.is_empty() {
+            return format!("\nhelp: did you mean {}?", names.join(" or "));
+        }
+    }
+    suggestion(query, candidates)
+}
+
+#[derive(Debug, Serialize)]
+pub struct ScopeCheck {
+    pub name: String,
+    pub observations: Vec<String>,
+    pub accept: Vec<String>,
+    pub after: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ScopeOpen {
+    pub name: String,
+    pub phenomenon: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct StdScopeDoc {
+    pub scope: String,
+    pub module: &'static str,
+    pub path: &'static str,
+    pub checks: Vec<ScopeCheck>,
+    pub open: Vec<ScopeOpen>,
+    pub required_roles: BTreeSet<String>,
+}
+
+pub fn show_std_scope(entry: &StdScopeEntry) -> Result<StdScopeDoc, super::RunnerError> {
+    let embedded = embedded_std()?;
+    let mut parses = embedded.parses.clone();
+    let library = embedded
+        .modules
+        .iter()
+        .map(|(name, source)| (name.clone(), parses.get(source).module.clone()))
+        .collect();
+    let synthetic = SourceFile::new("scope discovery", format!("import {}\n", entry.module));
+    let (resolved, diagnostics) = crate::syntax::resolve::resolve_program(
+        &[parse(&synthetic).module],
+        &library,
+        &BTreeSet::new(),
+    );
+    if let Some(error) = diagnostics
+        .iter()
+        .find(|d| d.severity == crate::syntax::diag::Severity::Error)
+    {
+        return Err(super::RunnerError::Validation(error.message.clone()));
+    }
+    let sources: Vec<_> = embedded.modules.values().cloned().collect();
+    let (program, _) = crate::syntax::elab::elaborate(resolved, &sources, &embedded.store);
+    let resolved = &program.resolved;
+    let scope = resolved.scopes.get(&entry.scope).ok_or_else(|| {
+        super::RunnerError::Validation(format!("could not resolve scope `{}`", entry.scope))
+    })?;
+    let written_name = |name: &str| {
+        resolved
+            .symbol_origins
+            .get(name)
+            .map_or_else(|| name.to_owned(), |(_, name)| name.clone())
+    };
+    let mut result = StdScopeDoc {
+        scope: entry.scope.clone(),
+        module: entry.module,
+        path: entry.path,
+        checks: Vec::new(),
+        open: Vec::new(),
+        required_roles: BTreeSet::new(),
+    };
+    for item in &scope.entries {
+        let (name, observations, accept, after) = match &item.node {
+            ScopeEntry::AuditBlock {
+                name,
+                observed,
+                accept,
+                after,
+                ..
+            } => (
+                name.text.clone(),
+                Some(observed.as_slice()),
+                accept.as_slice(),
+                after,
+            ),
+            ScopeEntry::Obligation { target, after } => {
+                let name = target.dotted();
+                let observed = resolved
+                    .compares
+                    .get(&name)
+                    .map(|compare| compare.observed.as_slice());
+                (written_name(&name), observed, &[][..], after)
+            }
+            ScopeEntry::Open { name, phenomenon } => {
+                result.open.push(ScopeOpen {
+                    name: name.dotted(),
+                    phenomenon: phenomenon.value.clone(),
+                });
+                continue;
+            }
+            ScopeEntry::Policy(_) => continue,
+        };
+        let observations: Vec<_> = observations
+            .into_iter()
+            .flatten()
+            .map(|path| path.dotted())
+            .collect();
+        for observation in &observations {
+            match program.observable_shapes.get(observation) {
+                Some(ObservableShape::Scalar { role, .. }) => {
+                    result.required_roles.insert(written_name(role));
+                }
+                Some(ObservableShape::Vector { axes, .. }) => {
+                    result.required_roles.extend(
+                        program
+                            .axes_roles
+                            .get(axes)
+                            .into_iter()
+                            .flatten()
+                            .flatten()
+                            .map(|role| written_name(role)),
+                    );
+                }
+                None => {}
+            }
+        }
+        result.checks.push(ScopeCheck {
+            name,
+            observations: observations.iter().map(|name| written_name(name)).collect(),
+            accept: accept
+                .iter()
+                .filter_map(|expr| {
+                    let file = sources.iter().find(|file| file.id == expr.span.file)?;
+                    Some(file.slice(expr.span).to_owned())
+                })
+                .collect(),
+            after: after
+                .iter()
+                .map(|path| written_name(&path.dotted()))
+                .collect(),
+        });
+    }
+    Ok(result)
 }
 
 pub fn find_std_module(query: &str) -> Option<StdModuleDoc> {

@@ -426,24 +426,56 @@ fn pinned_libraries_and_workspace_are_verified_independently_of_candidate_import
     fs::write(ws.join("referee.plumb"), LIBRARY).unwrap();
     fs::write(ws.join("candidate.plumb"), CANDIDATE).unwrap();
     lock_dir(&ws).unwrap();
-    let run = || {
-        plumb::runner::run_audit(
+    let run = |locked| {
+        plumb::runner::run_audit_with_policy(
             &ws.join("candidate.plumb"),
             None,
             None,
-            "proposal",
-            "frozen",
-            None,
+            plumb::runner::AuditSelection {
+                theory: Some("proposal"),
+                scope: Some("frozen"),
+                witness: None,
+            },
+            plumb::runner::RunOptions {
+                parent: None,
+                cache: false,
+                boltzmann: None,
+                fix: None,
+            },
+            plumb::runner::RunPolicy {
+                locked,
+                force: false,
+            },
         )
     };
+    let original = run(false).unwrap();
     assert_eq!(
-        run().unwrap().report.findings["frozen::global_joint"]
+        original.report.findings["frozen::global_joint"]
             .disposition
             .class_key(),
         "compared"
     );
+    fs::write(
+        ws.join("candidate.plumb"),
+        format!("{CANDIDATE}\n-- live edit"),
+    )
+    .unwrap();
+    let live = run(false).unwrap();
+    assert_eq!(original.report, live.report);
+    assert_ne!(
+        original.receipt.envelope.inputs_sha256,
+        live.receipt.envelope.inputs_sha256
+    );
+    assert!(
+        run(true)
+            .unwrap_err()
+            .to_string()
+            .contains("candidate.plumb")
+    );
     fs::write(ws.join("referee.plumb"), LIBRARY.replace("<= 4", "<= 400")).unwrap();
-    assert_eq!(run().unwrap_err().exit_code(), 2);
+    let error = run(false).unwrap_err();
+    assert_eq!(error.exit_code(), 2);
+    assert!(error.to_string().contains("lockfile pin"));
 }
 
 #[test]
@@ -772,14 +804,19 @@ fn inline_audit_executes_the_frozen_referee_and_quarantines_the_entry() {
         plumb::runner::run_check_with_std(&fixture.target, Some(&fixture.std), None)
     };
     assert_eq!(check(&fixture).unwrap().report, fixture.report(&[]));
-    let unfrozen = Fixture::new("", &format!("import helper\n{candidate}"));
-    fs::write(unfrozen.dir.path().join("helper.plumb"), LIBRARY).unwrap();
-    assert!(
-        check(&unfrozen)
-            .unwrap_err()
-            .to_string()
-            .contains("not pinned")
+    let live = Fixture::new("", &format!("import helper\n{candidate}"));
+    fs::write(live.dir.path().join("helper.plumb"), LIBRARY).unwrap();
+    assert_eq!(
+        check(&live).unwrap().report.scope_id.as_deref(),
+        Some("frozen")
     );
+    live.refuses(
+        &[],
+        "to freeze the local referee scope before auditing against it.",
+    );
+    let locked = live.audit(&["--locked"]);
+    assert_eq!(locked.status.code(), Some(2), "{locked:?}");
+    assert!(String::from_utf8_lossy(&locked.stderr).contains("help: run `plumb lock "));
     for (extra, code) in [
         ("scope fake {}", "P0342"),
         ("measurement fake : particle.delta = 0 +- 1", "P0342"),

@@ -94,7 +94,8 @@ impl<'a> Solver<'a> {
             Self::Camb(_) => camb::SOURCE_REVISION,
         }
     }
-    fn tables(self) -> Vec<(&'static str, &'a str)> {
+    fn tables(self) -> Vec<(&'static str, Option<&'a str>)> {
+        let strict = self.executable().sha256.is_some();
         let bbn = match self {
             Self::Class(_) => (
                 "external/bbn/sBBN_2025.dat",
@@ -106,10 +107,15 @@ impl<'a> Solver<'a> {
             ),
             Self::Camb(pin) => {
                 let (file, digest) = camb::HIGH_L_TEMPLATE;
-                return vec![(file, pin.template_sha256.unwrap_or(digest))];
+                return vec![(file, pin.template_sha256.or(strict.then_some(digest)))];
             }
         };
-        TABLES.iter().copied().chain([bbn]).collect()
+        TABLES
+            .iter()
+            .copied()
+            .chain([bbn])
+            .map(|(path, digest)| (path, strict.then_some(digest)))
+            .collect()
     }
     fn config(self, inputs: &[String], max_ell: Option<usize>) -> Result<String, RunnerError> {
         if matches!(self, Self::Camb(_)) {
@@ -342,18 +348,29 @@ impl<'a> Request<'a> {
     }
 }
 
-fn snapshot(src: &Path, dst: &Path, digest: &str) -> Result<(), RunnerError> {
-    let bytes = fs::read(src)
-        .map_err(|e| invalid(format!("cannot read backend input {}: {e}", src.display())))?;
-    if sha256_hex(&bytes) != digest {
+fn snapshot(src: &Path, dst: &Path, expected: Option<&str>) -> Result<String, RunnerError> {
+    let read_error = |e| invalid(format!("cannot read backend input {}: {e}", src.display()));
+    if !fs::metadata(src).map_err(read_error)?.is_file() {
         return Err(invalid(format!(
-            "SHA-256 mismatch for backend input {}",
+            "backend input {} must be a file",
             src.display()
+        )));
+    }
+    let bytes = fs::read(src).map_err(read_error)?;
+    crate::domain::data::reject_lfs_pointer(&bytes)
+        .map_err(|e| invalid(format!("backend input {}: {e}", src.display())))?;
+    let digest = sha256_hex(&bytes);
+    if let Some(expected) = expected
+        && !digest.eq_ignore_ascii_case(expected)
+    {
+        return Err(invalid(format!(
+            "SHA-256 mismatch for backend input {} (expected {expected}, got {digest})",
+            src.display(),
         )));
     }
     fs::create_dir_all(dst.parent().unwrap())?;
     fs::write(dst, bytes)?;
-    Ok(())
+    Ok(digest)
 }
 
 fn execute(dir: &Path, solver: Solver<'_>) -> Result<String, RunnerError> {
@@ -397,21 +414,24 @@ fn execute(dir: &Path, solver: Solver<'_>) -> Result<String, RunnerError> {
     Ok(fs::read_to_string(log)?)
 }
 
-fn snapshot_point(dir: &Path, solver: Solver<'_>) -> Result<BTreeMap<String, String>, RunnerError> {
+fn snapshot_point(
+    dir: &Path,
+    solver: Solver<'_>,
+) -> Result<(String, BTreeMap<String, String>), RunnerError> {
     let pin = solver.executable();
     let exe = pin
         .executable
         .canonicalize()
         .map_err(|e| invalid(format!("{} executable unavailable: {e}", solver.name())))?;
     let local = dir.join(solver.name());
-    snapshot(&exe, &local, pin.sha256)?;
+    let executable_sha256 = snapshot(&exe, &local, pin.sha256)?;
     fs::set_permissions(&local, fs::metadata(&exe)?.permissions())?;
     let mut data = BTreeMap::new();
-    for (path, hash) in solver.tables() {
-        snapshot(&exe.parent().unwrap().join(path), &dir.join(path), hash)?;
-        data.insert(path.to_owned(), hash.to_owned());
+    for (path, expected) in solver.tables() {
+        let digest = snapshot(&exe.parent().unwrap().join(path), &dir.join(path), expected)?;
+        data.insert(path.to_owned(), digest);
     }
-    Ok(data)
+    Ok((executable_sha256, data))
 }
 
 fn run(
@@ -437,13 +457,12 @@ fn run(
         temporary.permissions(fs::Permissions::from_mode(0o700));
     }
     let tmp = temporary.tempdir()?;
-    let data = snapshot_point(tmp.path(), solver)?;
-    let executable_sha256 = solver.executable().sha256;
+    let (executable_sha256, data) = snapshot_point(tmp.path(), solver)?;
     // The executable bytes identify the solver before its reported version is available.
     let key = sha256_hex(&serde_json::to_vec(&(
         solver.name(),
         solver.adapter_source_revision(),
-        executable_sha256,
+        &executable_sha256,
         &data,
         &ini,
         std::env::consts::OS,
@@ -507,7 +526,7 @@ fn run(
         tier: BackendTier::T3,
         trust: BackendTrust::BackendEvaluated,
         theory: theory.into(),
-        executable_sha256: executable_sha256.into(),
+        executable_sha256,
         data_sha256: data,
         request_sha256: key,
         configuration: ini,
@@ -583,11 +602,6 @@ pub(super) fn audit(
     disk: Option<&DiskMemo>,
     memo: &CertificateSession,
 ) -> Result<Report, RunnerError> {
-    if !loaded.workspace_locked {
-        return Err(invalid(
-            "backend point audits require a lockfile-pinned entry; run plumb lock",
-        ));
-    }
     let mut parsed = match ParsedProgram::read(
         std::slice::from_ref(&loaded.entry_file),
         &loaded.modules,
