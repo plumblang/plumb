@@ -1,0 +1,205 @@
+import std.atomic.hydrogen_radius_network
+import std.atomic.muonic_hydrogen
+import std.core (c, h)
+
+roles hydrogenic_scalar {
+  mediator_energy: keV "Rest energy m_phi c^2 of the scalar."
+  electron_yukawa "Scalar coupling to the electron."
+  muon_yukawa "Scalar coupling to the muon."
+  proton_yukawa "Effective scalar coupling to the proton."
+  rydberg: m^-1 "One common Rydberg wavenumber for the transition predictions."
+  radius: m "One common electromagnetic proton charge radius."
+  optical_contrast: Hz "The electronic 2S–6P interval minus 8/27 of the 1S–2S interval."
+}
+
+assumption ontology.hydrogenic_yukawa: PhysicalOntology "A single spin-zero boson leads to the spin-independent proton-lepton potential -y_l y_p hbar c exp(-m_phi c^2 r/(hbar c))/(4 pi r). The electromagnetic charge radius is common to electronic and muonic hydrogen."
+
+assumption regime.hydrogenic_scalar_first_order: RegimeApproximation "Use first-order shifts with point-nucleus, nonrelativistic reduced-mass Coulomb wave functions. Restrict the muonic response to 10 keV through 1 MeV, with small coupling products. Relativistic, vacuum-polarization and finite-source corrections to the scalar shift are outside this approximation."
+
+assumption regime.hydrogenic_local_qed_response: RegimeApproximation "Use fixed published bound-state QED terms with local gross-structure and leading finite-size responses around their quoted Rydberg and radius points. Use the Maisenbacher Rydberg coordinate in the scalar wave functions. Across the validity range for the optical response, the fractional variation of the Bohr radii from Rydberg alone is below 2e-10."
+
+assumption regime.hydrogenic_theory_envelope: RegimeApproximation "Vary the four transition predictions within separate deterministic sensitivity intervals set by the published theory-error scales. The box allows every combination of shifts without assigning them probabilities. A precision fit needs the shared QED and calibration covariance."
+
+-- Potvliege et al., PRA 108, 052825 (2023), doi:10.1103/PhysRevA.108.052825,
+-- Eqs. (2), (4), (8) and Appendix A. The Coulomb expectation values below
+-- use x = m_phi c^2 a/(hbar c), where a uses the appropriate reduced mass.
+def scalar_alpha = 1 / 137.035999139
+
+def scalar_proton_electron_mass_ratio = 1836.15267389
+
+def scalar_muon_electron_mass_ratio = 206.7682827
+
+-- Maisenbacher et al., Eq. (9) and the optical fit under Eq. (7).
+def scalar_reference_rydberg = 10973731.568152 m^-1
+
+-- Use one rational pi in the wave functions and matching factors. Its
+-- rounding is far below the accuracy of the perturbative response.
+def scalar_pi = 3.1415926535897932384626433832795
+
+def scalar_hbar_c = h * c / (2 * scalar_pi)
+
+def scalar_electronic_a = scalar_alpha / (4 * scalar_pi * scalar_reference_rydberg) * (1 + 1 / scalar_proton_electron_mass_ratio)
+
+def scalar_muonic_a = scalar_alpha / (4 * scalar_pi * scalar_reference_rydberg) * (1 / scalar_muon_electron_mass_ratio + 1 / scalar_proton_electron_mass_ratio)
+
+def scalar_1s(x) = 4 / (2 + x)^2
+
+def scalar_2s(x) = (1 + 2 * x^2) / (4 * (1 + x)^4)
+
+def scalar_2p(x) = 1 / (4 * (1 + x)^4)
+
+-- Integral of t^3 [L_4^3(t)]^2 exp[-(1+3x)t] with the 6P normalization.
+def scalar_6p(x) = let z = (3 * x)^2 in (1 + z * (28 + z * (126 + z * (140 + 35 * z)))) / (36 * (1 + 3 * x)^12)
+
+def scalar_frequency_shift(a: m, product, lower, upper): Hz = if abs(product) > 1e-5 then 1 Hz / 0 else product * c * (lower - upper) / (8 * scalar_pi^2 * a)
+
+-- Horbatsch & Hessels, PRA 93, 022513 (2016), doi:10.1103/PhysRevA.93.022513,
+-- Eq. (30) supplies the electronic fine-structure correction at r_p=0.84087 fm.
+-- The centroid removes the hyperfine term. R_infinity is a candidate input.
+def scalar_electronic_reduced_ratio = scalar_proton_electron_mass_ratio / (1 + scalar_proton_electron_mass_ratio)
+
+def scalar_1s2s_reference_radius = 0.84087e-15 m
+
+def scalar_2s6p_reference_radius = 0.8406e-15 m
+
+-- Maisenbacher et al., Nature 650, 845 (2026), Extended Data Table 1.
+-- The leading 2S finite size term is 138130.9 Hz at the reference radius.
+-- Use the tabulated SM calculation as a Taylor reference. Varying R_infinity
+-- removes its fixed gross-structure normalization. Do not add the optical
+-- radius–Rydberg fit as a separate constraint on these same transitions.
+def scalar_radius_coefficient = 8 * 138130.9 Hz / (scalar_2s6p_reference_radius / 1e-15 m)^2
+
+def scalar_electronic_size_offset(radius: m, reference: m): Hz = scalar_radius_coefficient * ((radius / 1e-15 m)^2 - (reference / 1e-15 m)^2)
+
+def scalar_h_1s2s(m: keV, y_e, y_p, radius: m, rydberg: m^-1): Hz = let a = scalar_electronic_a in let x = m * a / scalar_hbar_c in leading_1s2s(c * rydberg * scalar_electronic_reduced_ratio, scalar_electronic_size_offset(radius, scalar_1s2s_reference_radius)) + 22989501.2 kHz + scalar_frequency_shift(a, y_e * y_p, scalar_1s(x), scalar_2s(x))
+
+def scalar_h_2s6p(m: keV, y_e, y_p, radius: m, rydberg: m^-1): Hz = let a = scalar_electronic_a in let x = m * a / scalar_hbar_c in six_p_sm_frequency + leading_2s6p(c * (rydberg - scalar_reference_rydberg) * scalar_electronic_reduced_ratio, scalar_electronic_size_offset(radius, scalar_2s6p_reference_radius)) + scalar_frequency_shift(a, y_e * y_p, scalar_2s(x), scalar_6p(x))
+
+-- York observes 2S minus 2P. CREMA reports the opposite sign.
+def scalar_york(m: keV, y_e, y_p, radius: m): Hz = let a = scalar_electronic_a in let x = m * a / scalar_hbar_c in york_transition(radius) + scalar_frequency_shift(a, y_e * y_p, scalar_2p(x), scalar_2s(x))
+
+def scalar_muonic_lamb(m: keV, y_mu, y_p, radius: m): eV = let a = scalar_muonic_a in let x = m * a / scalar_hbar_c in crema_lamb_theory(radius) + h * scalar_frequency_shift(a, y_mu * y_p, scalar_2s(x), scalar_2p(x))
+
+rule scalar_to_parthey: (hydrogenic_scalar.mediator_energy, hydrogenic_scalar.electron_yukawa, hydrogenic_scalar.proton_yukawa, hydrogenic_scalar.radius, hydrogenic_scalar.rydberg) -> hydrogen.one_s_two_s_centroid
+  requires ontology.hydrogenic_yukawa, regime.hydrogenic_scalar_first_order, regime.hydrogenic_local_qed_response
+  valid when mediator_energy >= 10 keV
+  valid when mediator_energy <= 1000 keV
+  valid when radius >= 0.82e-15 m
+  valid when radius <= 0.88e-15 m
+  valid when rydberg >= 10973731.566 m^-1
+  valid when rydberg <= 10973731.57 m^-1
+  = scalar_h_1s2s(mediator_energy, electron_yukawa, proton_yukawa, radius, rydberg)
+
+rule scalar_to_six_p: (hydrogenic_scalar.mediator_energy, hydrogenic_scalar.electron_yukawa, hydrogenic_scalar.proton_yukawa, hydrogenic_scalar.radius, hydrogenic_scalar.rydberg) -> hydrogen.six_p_centroid
+  requires ontology.hydrogenic_yukawa, regime.hydrogenic_scalar_first_order, regime.hydrogenic_local_qed_response
+  valid when mediator_energy >= 10 keV
+  valid when mediator_energy <= 1000 keV
+  valid when radius >= 0.82e-15 m
+  valid when radius <= 0.88e-15 m
+  valid when rydberg >= 10973731.566 m^-1
+  valid when rydberg <= 10973731.57 m^-1
+  = scalar_h_2s6p(mediator_energy, electron_yukawa, proton_yukawa, radius, rydberg)
+
+rule scalar_to_york: (hydrogenic_scalar.mediator_energy, hydrogenic_scalar.electron_yukawa, hydrogenic_scalar.proton_yukawa, hydrogenic_scalar.radius) -> hydrogen.york_interval
+  requires ontology.hydrogenic_yukawa, regime.hydrogenic_scalar_first_order, regime.hydrogenic_local_qed_response
+  valid when mediator_energy >= 10 keV
+  valid when mediator_energy <= 1000 keV
+  valid when radius >= 0.82e-15 m
+  valid when radius <= 0.88e-15 m
+  = scalar_york(mediator_energy, electron_yukawa, proton_yukawa, radius)
+
+rule scalar_to_crema: (hydrogenic_scalar.mediator_energy, hydrogenic_scalar.muon_yukawa, hydrogenic_scalar.proton_yukawa, hydrogenic_scalar.radius) -> muonic_h.lamb
+  requires ontology.hydrogenic_yukawa, regime.hydrogenic_scalar_first_order, regime.hydrogenic_local_qed_response
+  valid when mediator_energy >= 10 keV
+  valid when mediator_energy <= 1000 keV
+  valid when radius >= 0.82e-15 m
+  valid when radius <= 0.88e-15 m
+  = scalar_muonic_lamb(mediator_energy, muon_yukawa, proton_yukawa, radius)
+
+-- The gross-structure slope ratio is (1/4 - 1/36) / (1 - 1/4) = 8/27.
+-- The fixed-wave-function scalar shifts and the retained finite-size terms
+-- are independent of the floated Rydberg coordinate.
+rule scalar_to_optical_contrast: (hydrogenic_scalar.mediator_energy, hydrogenic_scalar.electron_yukawa, hydrogenic_scalar.proton_yukawa, hydrogenic_scalar.radius) -> hydrogenic_scalar.optical_contrast
+  requires ontology.hydrogenic_yukawa, regime.hydrogenic_scalar_first_order, regime.hydrogenic_local_qed_response
+  valid when mediator_energy >= 10 keV
+  valid when mediator_energy <= 1000 keV
+  valid when radius >= 0.82e-15 m
+  valid when radius <= 0.88e-15 m
+  = scalar_h_2s6p(mediator_energy, electron_yukawa, proton_yukawa, radius, scalar_reference_rydberg) - (8 / 27) * scalar_h_1s2s(mediator_energy, electron_yukawa, proton_yukawa, radius, scalar_reference_rydberg)
+
+theory hydrogenic_light_scalar {
+  scalar_mass_energy: keV
+  y_e
+  y_mu
+  y_p
+  radius: m
+  rydberg: m^-1
+  assume ontology.hydrogenic_yukawa, regime.hydrogenic_scalar_first_order, regime.hydrogenic_local_qed_response
+  assume regime.six_p_hyperfine_centroid, ontology.electronic_hydrogen_levels, calibration.york_2014_inputs, ontology.crema_2013_levels, ontology.crema_2013_structure
+  predict hydrogenic_scalar.mediator_energy = scalar_mass_energy
+  predict hydrogenic_scalar.electron_yukawa = y_e
+  predict hydrogenic_scalar.muon_yukawa = y_mu
+  predict hydrogenic_scalar.proton_yukawa = y_p
+  predict hydrogenic_scalar.radius = radius
+  predict hydrogenic_scalar.rydberg = rydberg
+}
+
+theory hydrogenic_lepton_universal extends hydrogenic_light_scalar {
+  def y_mu = y_e
+}
+
+-- Horbatsch and Hessels Eq. (30): 2.2 kHz on the fine-structure correction.
+-- Use the quoted uncertainty as a sensitivity half-width.
+inference scalar_parthey_with_qed: hydrogen.one_s_two_s_centroid {
+  value parthey_2011_centroid
+  bounded parthey_qed_shift: abs(delta) <= 2200 Hz along 1
+  assuming regime.hydrogenic_theory_envelope
+  derived from parthey_2011_centroid
+}
+
+-- Maisenbacher Eq. (10) discussion: 180 Hz QED contribution at fixed radius.
+inference scalar_six_p_with_qed: hydrogen.six_p_centroid {
+  value maisenbacher_2026_centroid
+  bounded six_p_qed_shift: abs(delta) <= 180 Hz along 1
+  assuming regime.hydrogenic_theory_envelope
+  derived from maisenbacher_2026_centroid
+}
+
+-- Bezginov thesis Eq. (5.5): use the 300 Hz total quoted theory scale as
+-- the sensitivity allowance at fixed radius.
+inference scalar_york_with_qed: hydrogen.york_interval {
+  value bezginov_2019_h_interval
+  bounded york_qed_shift: abs(delta) <= 300 Hz along 1
+  assuming regime.hydrogenic_theory_envelope
+  derived from bezginov_2019_h_interval
+}
+
+-- Antognini et al. Eq. (7): 0.002 meV proton two-photon exchange uncertainty.
+inference scalar_crema_with_qed: muonic_h.lamb {
+  value crema_2013_lamb
+  bounded crema_qed_shift: abs(delta) <= crema_tpe_sigma along 1
+  assuming regime.hydrogenic_theory_envelope
+  derived from crema_2013_lamb
+}
+
+-- The linear contrast carries both experimental errors and the two signed
+-- theory shifts. Its optical inputs are used once in the following scope.
+inference scalar_optical_contrast: hydrogenic_scalar.optical_contrast {
+  value scalar_six_p_with_qed - (8 / 27) * scalar_parthey_with_qed
+  derived from scalar_six_p_with_qed, scalar_parthey_with_qed
+}
+
+scope std.atomic.hydrogenic_scalar.transitions {
+  allow ontology.hydrogenic_yukawa, regime.hydrogenic_scalar_first_order, regime.hydrogenic_local_qed_response, regime.six_p_hyperfine_centroid, ontology.electronic_hydrogen_levels, calibration.york_2014_inputs, ontology.crema_2013_levels, ontology.crema_2013_structure
+  check parthey: scalar_parthey_with_qed accept chi2 <= 16
+  check six_p: scalar_six_p_with_qed accept chi2 <= 16
+  check york: scalar_york_with_qed accept chi2 <= 16
+  check crema: scalar_crema_with_qed accept chi2 <= 16
+}
+
+scope std.atomic.hydrogenic_scalar.rydberg_free_transitions {
+  allow ontology.hydrogenic_yukawa, regime.hydrogenic_scalar_first_order, regime.hydrogenic_local_qed_response, regime.six_p_hyperfine_centroid, ontology.electronic_hydrogen_levels, calibration.york_2014_inputs, ontology.crema_2013_levels, ontology.crema_2013_structure
+  check optical: scalar_optical_contrast accept chi2 <= 16
+  check york: scalar_york_with_qed accept chi2 <= 16
+  check crema: scalar_crema_with_qed accept chi2 <= 16
+}

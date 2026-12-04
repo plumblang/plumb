@@ -1,0 +1,80 @@
+import std.atomic.hydrogenic_scalar
+import std.atomic.hydrogen_radius_network
+import std.atomic.muonic_hydrogen
+import std.atomic.proton_radius (ontology.common_em_radius, proton.charge_radius)
+
+-- All four transitions use one radius. The two optical lines share a Rydberg
+-- coordinate, fixed at the published optical value for the weak benchmark.
+theory scalar_weak_muon_philic extends hydrogenic_light_scalar {
+  def scalar_mass_energy = 500 keV
+  def y_e = 0
+  def y_mu = 1e-6
+  def y_p = 0.001
+  def radius = 0.8406e-15 m
+  def rydberg = scalar_reference_rydberg
+  predict hydrogenic_scalar.mediator_energy = scalar_mass_energy
+    assuming ontology.hydrogenic_yukawa, regime.hydrogenic_scalar_first_order, regime.hydrogenic_local_qed_response, regime.six_p_hyperfine_centroid, ontology.crema_2013_levels
+}
+
+theory scalar_universal_candidate extends hydrogenic_lepton_universal {
+  def scalar_mass_energy = 500 keV
+  def y_e = 2e-6
+  def y_p = 0.001
+  def radius = 0.8406e-15 m
+  rydberg in [10973731.56798, 10973731.56822] m^-1
+  predict hydrogenic_scalar.mediator_energy = scalar_mass_energy
+    assuming ontology.hydrogenic_yukawa, regime.hydrogenic_scalar_first_order, regime.hydrogenic_local_qed_response, regime.six_p_hyperfine_centroid, ontology.crema_2013_levels
+}
+
+theory scalar_strong_muon_philic extends scalar_weak_muon_philic {
+  def y_mu = 0.006
+}
+
+compare weak_scalar_joint_transitions: scalar_parthey_with_qed, scalar_six_p_with_qed, scalar_york_with_qed, scalar_crema_with_qed ~ scalar_weak_muon_philic
+  accept scalar_parthey_with_qed.chi2 <= 16
+  accept scalar_six_p_with_qed.chi2 <= 16
+  accept scalar_york_with_qed.chi2 <= 16
+  accept scalar_crema_with_qed.chi2 <= 16
+  expect systematics_limited
+  by consistency_graph
+
+compare universal_scalar_parthey: scalar_parthey_with_qed ~ scalar_universal_candidate
+  accept chi2 <= 16
+  expect compared
+  by consistency_graph
+
+-- The optical contrast cancels the common Rydberg slope. It tests both
+-- optical lines over the entire box while York and CREMA use the same radius.
+compare universal_scalar_joint_transitions: scalar_optical_contrast, scalar_york_with_qed, scalar_crema_with_qed ~ scalar_universal_candidate
+  accept scalar_optical_contrast.chi2 <= 16
+  accept scalar_york_with_qed.chi2 <= 16
+  accept scalar_crema_with_qed.chi2 <= 16
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare muon_philic_crema: scalar_crema_with_qed ~ scalar_strong_muon_philic
+  accept chi2 <= 16
+  expect conflict declared_budget_exceeded
+  by bounded_gaussian
+
+-- The fitted radius–Rydberg pair already used Parthey. It cannot be scored
+-- in the same block as the Parthey centroid, even with a separate model arm.
+theory scalar_with_optical_fit_roles extends scalar_weak_muon_philic {
+  predict hydrogen.charge_radius_fm = radius / 1e-15 m
+  predict hydrogen.rydberg_per_metre = rydberg * 1 m
+}
+
+compare parthey_and_optical_radius_rydberg: scalar_parthey_with_qed, maisenbacher_2026_optical_fit ~ scalar_with_optical_fit_roles
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+theory scalar_with_crema_radius_role extends scalar_weak_muon_philic {
+  assume ontology.common_em_radius
+  predict proton.charge_radius = radius
+}
+
+compare crema_and_derived_radius: scalar_crema_with_qed, crema_2013_radius ~ scalar_with_crema_radius_role
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

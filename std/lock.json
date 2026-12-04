@@ -704,6 +704,18 @@
         "data/radius_hydrogen_2026.table.json"
       ]
     },
+    "std.atomic.hydrogenic_scalar": {
+      "path": "atomic/hydrogenic_scalar.plumb",
+      "sha256": "4f20c5d7c0e145ce0bd5dfcd2a31b196b9885103d0f694b10676d9efbb0b62d5",
+      "byte_length": 12450,
+      "revision": 1,
+      "imports": [
+        "std.atomic.hydrogen_radius_network",
+        "std.atomic.muonic_hydrogen",
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.atomic.mu_variation": {
       "path": "atomic/mu_variation.plumb",
       "sha256": "296d8fdf4c4bca7ef5ba8c50ab3405fac859782b5fd251a4fb1e6c4746d364e3",

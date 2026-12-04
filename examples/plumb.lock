@@ -504,6 +504,19 @@
       ],
       "artifacts": []
     },
+    "atomic.hydrogenic_scalar": {
+      "path": "atomic/hydrogenic_scalar.plumb",
+      "sha256": "9a84532307a0cddc0733dbee103b615684f19501f58d95aa90c5a0ec62d28a31",
+      "byte_length": 3431,
+      "revision": 1,
+      "imports": [
+        "std.atomic.hydrogenic_scalar",
+        "std.atomic.hydrogen_radius_network",
+        "std.atomic.muonic_hydrogen",
+        "std.atomic.proton_radius"
+      ],
+      "artifacts": []
+    },
     "atomic.muonic_hydrogen": {
       "path": "atomic/muonic_hydrogen.plumb",
       "sha256": "e5fb925b0028ab80229889d4fae335054ecd09c4441f02ec6419598b2ef2d2a7",
