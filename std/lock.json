@@ -1909,9 +1909,10 @@
     },
     "std.cosmology.reionization.optical_depth": {
       "path": "cosmology/reionization/optical_depth.plumb",
-      "sha256": "ddf5dc717466d49e327c0cc30fc629a693263bc06df5bc13da5c7fccb14d683d",
-      "byte_length": 3643,
-      "revision": 1,
+      "sha256": "e4eb9811798acbb6cc4ceb2381a62e7c64c7cd13beb024a1704469662d182a56",
+      "byte_length": 3722,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.cmb.planck_2018",
         "std.cosmology.recombination"

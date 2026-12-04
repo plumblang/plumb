@@ -6,8 +6,8 @@ roles reion {
   hydrogen_midpoint "Redshift at half hydrogen ionization in the declared history."
 }
 
-assumption stat.planck_2018_tau_interval: StatisticalModel "Use the asymmetric 68% marginalized TT,TE,EE+lowE interval in Planck 2018 VI Table 2 and Eq. (17)."
-assumption regime.planck_2018_tau_transfer: RegimeApproximation "Use the Planck VI §3.4 tanh-history optical-depth marginal as a conditional check on the stated late electron history. This assumes that replacing the original history at fixed optical depth preserves the CMB compression. Verify changes to the polarization transfer against the spectra themselves."
+assumption stat.planck_2018_tau_interval: StatisticalModel "Use the asymmetric 68% marginalized TT,TE,EE+lowE interval in Planck 2018 VI §3.3, Eq. (15)."
+assumption regime.planck_2018_tau_transfer: RegimeApproximation "Use the Planck VI §3.3 optical-depth marginal, conditioned on the footnote 15 tanh history with Δz=0.5 and helium double ionization at z=3.5, as a conditional check on the stated late electron history. This assumes that replacing the original history at fixed optical depth preserves the CMB compression. Verify changes to the polarization transfer against the spectra themselves."
 
 inference planck_2018_tau: reion.optical_depth {
   value 0.0544
