@@ -1,4 +1,4 @@
-use crate::check::{MemoryStore, ParseCache};
+use crate::check::{ArtifactStore, MemoryStore, ParseCache};
 use crate::domain::json::{StrictJsonError, parse_json_strict};
 use crate::evidence::sha256_hex;
 use crate::stdlib::{
@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 use thiserror::Error;
 
 const LOCK_SCHEMA: &str = "plumb.lock/v1";
@@ -150,7 +151,7 @@ impl LoaderError {
     }
 }
 
-fn verify_embedded_std_lock() -> Result<(), LoaderError> {
+fn verify_embedded_std_lock() -> Result<Lockfile, LoaderError> {
     let lock: Lockfile = parse_json_strict(EMBEDDED_STD_LOCK.as_bytes(), "embedded std lock")
         .map_err(|e| LoaderError::EmbeddedStdLock(e.to_string()))?;
     if lock.schema_version != LOCK_SCHEMA
@@ -179,7 +180,76 @@ fn verify_embedded_std_lock() -> Result<(), LoaderError> {
             return Err(LoaderError::EmbeddedStdLock(path.into()));
         }
     }
-    Ok(())
+    Ok(lock)
+}
+
+/// The compiled-in `std/` bundle, verified and decoded once per process.
+pub(crate) struct EmbeddedStd {
+    pub(crate) lock_sha256: String,
+    pub(crate) modules: BTreeMap<String, SourceFile>,
+    pub(crate) parses: ParseCache,
+    pub(crate) store: MemoryStore,
+    artifact_kinds: BTreeMap<String, ArtifactFormats>,
+}
+
+impl EmbeddedStd {
+    fn build() -> Result<Self, LoaderError> {
+        let lock = verify_embedded_std_lock()?;
+        let modules = std_modules();
+        let mut parses = ParseCache::default();
+        let root = Path::new("std");
+        let mut artifact_kinds = BTreeMap::new();
+        for source in modules.values() {
+            parses.get(source);
+            pinned_source_artifact_refs(root, source, &mut parses, &mut artifact_kinds)?;
+        }
+        let mut store = MemoryStore::default();
+        store.pin_path(STD_ARTIFACT_SEAL, "");
+        for &(path, text) in EMBEDDED_STD_ARTIFACTS {
+            validate_artifact(&root.join(path), text.as_bytes(), artifact_kinds.get(path))?;
+            store.insert_path(
+                format!("{STD_ARTIFACT_PREFIX}{path}"),
+                lock.artifacts[path].sha256.clone(),
+                text.as_bytes(),
+            );
+        }
+        Ok(Self {
+            lock_sha256: sha256_hex(EMBEDDED_STD_LOCK.as_bytes()),
+            modules,
+            parses,
+            store,
+            artifact_kinds,
+        })
+    }
+
+    /// Bytes identical to an embedded artifact validated under the same declared formats
+    /// need no second decode; their digest is the embedded pin's.
+    fn validated_artifact(
+        &self,
+        path: &str,
+        formats: Option<&ArtifactFormats>,
+        bytes: &[u8],
+    ) -> Option<(&str, &Arc<[u8]>)> {
+        if self.artifact_kinds.get(path) != formats {
+            return None;
+        }
+        let sha256 = self
+            .store
+            .sha256_for_path(&format!("{STD_ARTIFACT_PREFIX}{path}"))?;
+        let blob = self.store.shared_bytes(sha256)?;
+        (**blob == *bytes).then_some((sha256, blob))
+    }
+}
+
+pub(crate) fn embedded_std() -> Result<&'static EmbeddedStd, LoaderError> {
+    static EMBEDDED: OnceLock<Option<EmbeddedStd>> = OnceLock::new();
+    match EMBEDDED.get_or_init(|| EmbeddedStd::build().ok()) {
+        Some(embedded) => Ok(embedded),
+        // The build is deterministic, so rebuilding reproduces the exact refusal.
+        None => Err(EmbeddedStd::build()
+            .err()
+            .expect("embedded std build is deterministic")),
+    }
 }
 
 pub fn load_and_verify_lockfile(
@@ -208,7 +278,9 @@ pub fn load_and_verify_lockfile(
     } else {
         1..=STD_FILE_ID - 1
     };
-    let mut parses = ParseCache::default();
+    // The embedded bundle only memoizes work on bytes that were already read and pinned here.
+    let embedded = is_std.then(|| embedded_std().ok()).flatten();
+    let mut parses = embedded.map_or_else(ParseCache::default, |e| e.parses.clone());
     for (name, pin) in &lockfile.modules {
         if is_std {
             module_path_to_rel_file(name, None)?;
@@ -238,7 +310,14 @@ pub fn load_and_verify_lockfile(
     if is_std {
         store.pin_path(STD_ARTIFACT_SEAL, "");
     }
-    load_artifact_pins(&root, &lockfile, &artifact_kinds, is_std, &mut store)?;
+    load_artifact_pins(
+        &root,
+        &lockfile,
+        &artifact_kinds,
+        embedded,
+        is_std,
+        &mut store,
+    )?;
 
     Ok(VerifiedLibrary {
         parses,
@@ -315,6 +394,7 @@ fn load_artifact_pins(
     root: &Path,
     lockfile: &Lockfile,
     artifact_kinds: &BTreeMap<String, ArtifactFormats>,
+    embedded: Option<&EmbeddedStd>,
     is_std: bool,
     store: &mut MemoryStore,
 ) -> Result<(), LoaderError> {
@@ -327,15 +407,26 @@ fn load_artifact_pins(
         } else {
             pin.path.clone()
         };
-        validate_artifact(&path, &bytes, kind)?;
-        if let Some(actual) = pin_mismatch(&bytes, &pin.sha256, pin.byte_length) {
+        let shared = embedded.and_then(|e| e.validated_artifact(&pin.path, kind, &bytes));
+        if shared.is_none() {
+            validate_artifact(&path, &bytes, kind)?;
+        }
+        let mismatch = match shared {
+            Some((digest, _)) => (digest != pin.sha256 || bytes.len() as u64 != pin.byte_length)
+                .then(|| pin_label(digest, bytes.len() as u64)),
+            None => pin_mismatch(&bytes, &pin.sha256, pin.byte_length),
+        };
+        if let Some(actual) = mismatch {
             return Err(LoaderError::ArtifactHashMismatch {
                 path,
                 expected: pin_label(&pin.sha256, pin.byte_length),
                 actual,
             });
         }
-        store.insert_path(key, pin.sha256.clone(), bytes);
+        match shared {
+            Some((_, blob)) => store.insert_path(key, pin.sha256.clone(), Arc::clone(blob)),
+            None => store.insert_path(key, pin.sha256.clone(), bytes),
+        }
     }
     Ok(())
 }
@@ -362,6 +453,7 @@ pub(crate) fn add_embedded_std_artifacts(
     Ok(())
 }
 
+#[derive(PartialEq)]
 struct ArtifactFormats {
     kind: ArtifactKind,
     options: BTreeSet<ArtifactOptions>,
@@ -691,17 +783,13 @@ fn load_library(
                 )
             }
             None => {
-                let mut store = MemoryStore::default();
-                let modules = std_modules();
-                let mut parses = ParseCache::default();
-                verify_embedded_std_lock()?;
-                add_embedded_std_artifacts(&mut store, &modules, &mut parses)?;
+                let embedded = embedded_std()?;
                 (
-                    modules,
+                    embedded.modules.clone(),
                     None,
-                    store,
-                    sha256_hex(EMBEDDED_STD_LOCK.as_bytes()),
-                    parses,
+                    embedded.store.clone(),
+                    embedded.lock_sha256.clone(),
+                    embedded.parses.clone(),
                 )
             }
         };
@@ -869,7 +957,14 @@ fn load_library(
 
     let workspace_locked = workspace_lock.is_some();
     if let Some((root, lock)) = workspace_lock {
-        load_artifact_pins(&root, &lock, &workspace_artifact_kinds, false, &mut store)?;
+        load_artifact_pins(
+            &root,
+            &lock,
+            &workspace_artifact_kinds,
+            None,
+            false,
+            &mut store,
+        )?;
     } else {
         for relative in unlocked_refs {
             if !workspace_root
@@ -1337,6 +1432,119 @@ mod tests {
     #[test]
     fn embedded_lock_pins_every_module_and_artifact() {
         verify_embedded_std_lock().unwrap();
+    }
+
+    fn embedded_std_copy() -> (TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("std");
+        for &(_, path, text) in EMBEDDED_STD {
+            write(dir.path(), path, text.as_bytes());
+        }
+        for &(path, text) in EMBEDDED_STD_ARTIFACTS {
+            write(&root, path, text.as_bytes());
+        }
+        write(&root, STD_LOCK, EMBEDDED_STD_LOCK.as_bytes());
+        (dir, root)
+    }
+
+    fn json_artifact() -> (&'static str, &'static str) {
+        *EMBEDDED_STD_ARTIFACTS
+            .iter()
+            .find(|(path, _)| path.ends_with(".table.json"))
+            .unwrap()
+    }
+
+    #[test]
+    fn repeated_std_loads_share_the_cached_embedded_bundle() {
+        let embedded = embedded_std().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let entry = write(workspace.path(), "main.plumb", b"import std.core\n");
+        let first = load_program(&entry, None, None).unwrap();
+        let second = load_program(&entry, None, None).unwrap();
+        assert_eq!(
+            first.std_lock_sha256,
+            sha256_hex(EMBEDDED_STD_LOCK.as_bytes())
+        );
+        assert_eq!(first.std_lock_sha256, second.std_lock_sha256);
+        assert_eq!(first.inputs_sha256, second.inputs_sha256);
+        assert_eq!(first.store.path_pins(), second.store.path_pins());
+
+        let (_dir, root) = embedded_std_copy();
+        let mut disk = load_and_verify_lockfile(&root, STD_LOCK).unwrap();
+        assert_eq!(disk.lock_sha256, first.std_lock_sha256);
+        assert_eq!(disk.store.path_pins(), embedded.store.path_pins());
+        let (mut a, mut b) = (first.parses.clone(), second.parses.clone());
+        let mut cached = embedded.parses.clone();
+        for (name, source) in &embedded.modules {
+            let parsed = cached.get(source);
+            assert!(Arc::ptr_eq(&parsed, &a.get(source)), "{name}");
+            assert!(Arc::ptr_eq(&parsed, &b.get(source)), "{name}");
+            assert!(Arc::ptr_eq(&parsed, &disk.parses.get(&disk.modules[name])));
+        }
+        for sha256 in embedded
+            .store
+            .path_pins()
+            .values()
+            .filter(|s| !s.is_empty())
+        {
+            let blob = embedded.store.shared_bytes(sha256).unwrap();
+            for store in [&first.store, &second.store, &disk.store] {
+                assert!(Arc::ptr_eq(blob, store.shared_bytes(sha256).unwrap()));
+            }
+        }
+    }
+
+    #[test]
+    fn tampered_on_disk_std_is_never_masked_by_the_embedded_cache() {
+        embedded_std().unwrap();
+        let (_dir, root) = embedded_std_copy();
+        let load = || refusal(load_and_verify_lockfile(&root, STD_LOCK));
+
+        write(&root, STD_LOCK, &EMBEDDED_STD_LOCK.as_bytes()[1..]);
+        assert!(matches!(load(), LoaderError::StrictJson(_)));
+        let mut lock: Lockfile = serde_json::from_str(EMBEDDED_STD_LOCK).unwrap();
+        lock.modules.get_mut("std.core").unwrap().sha256 = sha256_hex(b"");
+        write(&root, STD_LOCK, &serde_json::to_vec(&lock).unwrap());
+        assert!(matches!(
+            load(),
+            LoaderError::ModuleHashMismatch { path, .. } if path.ends_with("core.plumb")
+        ));
+        let (artifact, text) = json_artifact();
+        let mut lock: Lockfile = serde_json::from_str(EMBEDDED_STD_LOCK).unwrap();
+        lock.artifacts.get_mut(artifact).unwrap().sha256 = sha256_hex(b"");
+        write(&root, STD_LOCK, &serde_json::to_vec(&lock).unwrap());
+        assert!(matches!(
+            load(),
+            LoaderError::ArtifactHashMismatch { path, .. } if path.ends_with(artifact)
+        ));
+        write(&root, STD_LOCK, EMBEDDED_STD_LOCK.as_bytes());
+
+        let core = root.join("core.plumb");
+        let core_text = fs::read(&core).unwrap();
+        fs::write(&core, [&core_text[..], b"\n"].concat()).unwrap();
+        assert!(matches!(
+            load(),
+            LoaderError::ModuleHashMismatch { path, .. } if path.ends_with("core.plumb")
+        ));
+        fs::write(&core, &core_text).unwrap();
+
+        write(&root, artifact, format!("{text} ").as_bytes());
+        assert!(matches!(
+            load(),
+            LoaderError::ArtifactHashMismatch { path, .. } if path.ends_with(artifact)
+        ));
+        write(&root, artifact, &text.as_bytes()[1..]);
+        assert!(matches!(
+            load(),
+            LoaderError::InvalidDataArtifact { path, .. } if path.ends_with(artifact)
+        ));
+        write(&root, artifact, text.as_bytes());
+
+        let stray = write(&root, "astronomy/stray.plumb", b"");
+        let expected = stray.canonicalize().unwrap();
+        assert!(matches!(load(), LoaderError::UnpinnedModule(path) if path == expected));
+        fs::remove_file(stray).unwrap();
+        load_and_verify_lockfile(&root, STD_LOCK).unwrap();
     }
 
     fn write_lock(root: &Path, lock: &Lockfile) -> Vec<u8> {

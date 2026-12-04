@@ -11,12 +11,12 @@ use crate::domain::{ComparisonVerdict, ExecutionState, Receipt};
 use crate::evaluate::compare_receipts;
 use crate::evidence::{EvidenceError, ReceiptMetadata, build_receipt, write_receipt_atomic};
 use crate::loader::{
-    LoadedProgram, LoaderError, Lockfile, VerifiedLibrary, add_embedded_std_artifacts,
-    check_lockfile_up_to_date, find_workspace_root_for_file, load_and_verify_lockfile,
-    load_audit_program, load_program, write_lockfile_atomic,
+    LoadedProgram, LoaderError, Lockfile, VerifiedLibrary, check_lockfile_up_to_date, embedded_std,
+    find_workspace_root_for_file, load_and_verify_lockfile, load_audit_program, load_program,
+    write_lockfile_atomic,
 };
 use crate::report::render_markdown;
-use crate::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, EMBEDDED_STD_LOCK, std_modules};
+use crate::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, EMBEDDED_STD_LOCK};
 use crate::syntax::diag::{Diagnostic, Severity, render as render_diag};
 use crate::syntax::span::SourceFile;
 use serde::{Deserialize, Serialize};
@@ -573,8 +573,10 @@ pub fn validate_dir_with_cache(root: &Path, cache: bool) -> Result<ValidationSum
         verify_embedded_std_parity(&verified)?;
         verified.modules.clone()
     } else {
-        let mut library = std_modules();
-        add_embedded_std_artifacts(&mut verified.store, &library, &mut verified.parses)?;
+        let embedded = embedded_std()?;
+        verified.store.extend_from(&embedded.store);
+        verified.parses.extend_from(&embedded.parses);
+        let mut library = embedded.modules.clone();
         library.extend(verified.modules.clone());
         library
     };

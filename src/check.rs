@@ -34,13 +34,13 @@ pub trait ArtifactStore {
 
 #[derive(Debug, Clone, Default)]
 pub struct MemoryStore {
-    blobs: BTreeMap<String, Vec<u8>>,
+    blobs: BTreeMap<String, Arc<[u8]>>,
     paths: BTreeMap<String, String>,
 }
 
 impl MemoryStore {
-    pub fn insert(&mut self, sha256: impl Into<String>, bytes: Vec<u8>) {
-        self.blobs.insert(sha256.into(), bytes);
+    pub fn insert(&mut self, sha256: impl Into<String>, bytes: impl Into<Arc<[u8]>>) {
+        self.blobs.insert(sha256.into(), bytes.into());
     }
 
     pub fn pin_path(&mut self, path: impl Into<String>, sha256: impl Into<String>) {
@@ -51,11 +51,11 @@ impl MemoryStore {
         &mut self,
         path: impl Into<String>,
         sha256: impl Into<String>,
-        bytes: Vec<u8>,
+        bytes: impl Into<Arc<[u8]>>,
     ) {
         let sha = sha256.into();
         self.paths.insert(path.into(), sha.clone());
-        self.blobs.insert(sha, bytes);
+        self.blobs.insert(sha, bytes.into());
     }
 
     pub fn remove_path(&mut self, path: &str) -> Option<String> {
@@ -63,7 +63,18 @@ impl MemoryStore {
     }
 
     pub fn remove_bytes(&mut self, sha256: &str) -> Option<Vec<u8>> {
-        self.blobs.remove(sha256)
+        self.blobs.remove(sha256).map(|bytes| bytes.to_vec())
+    }
+
+    pub(crate) fn shared_bytes(&self, sha256: &str) -> Option<&Arc<[u8]>> {
+        self.blobs.get(sha256)
+    }
+
+    pub(crate) fn extend_from(&mut self, other: &MemoryStore) {
+        self.paths
+            .extend(other.paths.iter().map(|(k, v)| (k.clone(), v.clone())));
+        self.blobs
+            .extend(other.blobs.iter().map(|(k, v)| (k.clone(), Arc::clone(v))));
     }
 
     pub fn path_pins(&self) -> &BTreeMap<String, String> {
@@ -73,7 +84,7 @@ impl MemoryStore {
 
 impl ArtifactStore for MemoryStore {
     fn bytes(&self, sha256: &str) -> Option<&[u8]> {
-        self.blobs.get(sha256).map(Vec::as_slice)
+        self.blobs.get(sha256).map(|bytes| &**bytes)
     }
 
     fn sha256_for_path(&self, path: &str) -> Option<&str> {
@@ -230,6 +241,15 @@ impl ParseCache {
         let parsed = Arc::new(parse(file));
         self.0.insert(key, Arc::clone(&parsed));
         parsed
+    }
+
+    pub(crate) fn extend_from(&mut self, other: &ParseCache) {
+        self.0.extend(
+            other
+                .0
+                .iter()
+                .map(|(&key, parsed)| (key, Arc::clone(parsed))),
+        );
     }
 }
 
