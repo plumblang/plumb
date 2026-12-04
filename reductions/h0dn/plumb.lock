@@ -1,0 +1,64 @@
+{
+  "schema_version": "plumb.lock/v1",
+  "modules": {
+    "h0dn": {
+      "path": "h0dn.plumb",
+      "sha256": "f18587d2599b95dc6bff0a7d54dbc28ceca66574cb5a4ec1e187e508d7673908",
+      "byte_length": 2264,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.ladder.h0dn",
+        "std.astronomy.ladder.same_host",
+        "std.astronomy.ladder.mw_parallax",
+        "std.astronomy.ladder.parallax",
+        "std.astronomy.supernovae"
+      ],
+      "artifacts": [
+        "data/basis.csv",
+        "data/covariance.csv",
+        "data/design.csv",
+        "data/parameters.json",
+        "data/response.json",
+        "data/retained.json",
+        "data/rows.json"
+      ]
+    }
+  },
+  "artifacts": {
+    "data/basis.csv": {
+      "path": "data/basis.csv",
+      "sha256": "243c00a3610ac6b0612e98c84dde1e1ea2d6d938c34065d05d2a3c75dabfc650",
+      "byte_length": 93330
+    },
+    "data/covariance.csv": {
+      "path": "data/covariance.csv",
+      "sha256": "7a963525068e7873ae57f36aaab9795594c3cdaffbcbd9971ff672684c955963",
+      "byte_length": 232229
+    },
+    "data/design.csv": {
+      "path": "data/design.csv",
+      "sha256": "25b875aa21aedb4f419f34ea7ed58c08199cc5139353115da3fff66c0a4bf98d",
+      "byte_length": 32673
+    },
+    "data/parameters.json": {
+      "path": "data/parameters.json",
+      "sha256": "77846e22ce25727c3ad2f6269df9151497098122f8a94fe48344bdfd3a723a45",
+      "byte_length": 5370
+    },
+    "data/response.json": {
+      "path": "data/response.json",
+      "sha256": "8cbc517bc4cfbdaa5c35699fa12040577a1f5e791eaf9c8b1df5d5dcc506b02c",
+      "byte_length": 12135
+    },
+    "data/retained.json": {
+      "path": "data/retained.json",
+      "sha256": "9e87cc300830b8c4d2308fd911f5e7716128672a2ca2963cbcb454e3fa2e2992",
+      "byte_length": 13949
+    },
+    "data/rows.json": {
+      "path": "data/rows.json",
+      "sha256": "d783ff8ae9e2b27e3fbb5bbbd64b66d9c8573aea95223a70d164aad10f8b7719",
+      "byte_length": 19191
+    }
+  }
+}

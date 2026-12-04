@@ -1,0 +1,45 @@
+import std.astronomy.ladder.h0dn (stat.h0dn_gls, stat.h0dn_range_projection, regime.h0dn_flow_cosmography,
+  h0dn.five_log10_h0, h0dn_shared_sample, h0dn_ngc4993_sbf_flow)
+import std.astronomy.ladder.same_host (r22_ceph_host_overlap, f25_trgb_overlap)
+import std.astronomy.ladder.mw_parallax (riess21_mw_inputs)
+import std.astronomy.ladder.parallax (ngc4258_maser, lmc_deb)
+import std.astronomy.supernovae (sn.m_b_pantheon_plus)
+
+role h0dn_replay.equation: mag
+
+artifact equation_rows: Axes from "data/rows.json" rows 255
+artifact parameters: Axes from "data/parameters.json" rows 64
+artifact retained: Axes from "data/retained.json" rows 183
+artifact response: Table from "data/response.json" axes equation_rows rows 255
+artifact design: CSV from "data/design.csv" axes parameters, equation_rows layout matrix
+artifact covariance: CSV from "data/covariance.csv" axes equation_rows, equation_rows layout matrix
+artifact basis: CSV from "data/basis.csv" axes equation_rows, retained layout matrix
+
+inference equations: Vector[equation_rows, mag] {
+  value response["value"]
+  noise gaussian(cov = covariance) assuming stat.h0dn_gls
+  derived from benchmark.pantheon_plus_magnitude_covariance, benchmark.sn2001ah_event, r22_ceph_host_overlap, riess21_mw_inputs, f25_trgb_overlap, h0dn_shared_sample, lmc_deb, ngc4258_maser, h0dn_ngc4993_sbf_flow
+  conditioned on v00_flow requires regime.h0dn_flow_cosmography
+}
+
+-- The release fit uses the Gaussian likelihood of the retained measurements.
+fit v00: equations ~ linear(design) as q
+  assuming regime.h0dn_flow_cosmography, stat.h0dn_range_projection
+  projected by basis discard contrasts rounding <= 1e-17
+  emit (five_log10_h0: h0dn.five_log10_h0 = q["five_log10_h0"],
+        M_B: sn.m_b_pantheon_plus = q["M_B"])
+  expect compared
+  by validated_gls
+
+fit full_support: equations ~ linear(design)
+  assuming regime.h0dn_flow_cosmography
+  projected by basis rounding <= 1e-17
+  expect blocked non_positive_definite_covariance
+  by validated_gls
+
+fit reused_v00: equations ~ linear(design)
+  assuming regime.h0dn_flow_cosmography, stat.h0dn_range_projection
+  projected by basis discard contrasts rounding <= 1e-17
+  pin (five_log10_h0, M_B) from v00
+  expect blocked unknown_dataset_dependence
+  by validated_gls
