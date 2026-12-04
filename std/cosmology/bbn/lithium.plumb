@@ -1,6 +1,7 @@
 import std.cosmology.bbn.primordial (cooke_rate_envelope)
 import std.cosmology.flrw (cosmo.omega_b)
-import std.cosmology.recombination (ontology.standard_bbn_recombination)
+import std.cosmology.recombination (ontology.standard_bbn_recombination, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, regime.flat_lcdm_background)
+import std.cosmology.cmb.planck_2018 (ontology.planck_base_gravity)
 
 roles bbn {
   li7_over_h "Primordial Li-7/H number ratio, including the decay of primordial Be-7."
@@ -62,12 +63,12 @@ prediction pitrou_2018_li7_at_reference_density: bbn.li7_over_h {
   conditioned on pitrou_2018_fixed_baryon_density requires ontology.standard_bbn_recombination
 }
 
-assumption stat.pitrou_2018_li7_cmb_marginal: StatisticalModel "Gaussian approximation to the Table VIII PRIMAT marginal with the Planck 2015 baryon-density prior and Monte Carlo nuclear and neutron-lifetime errors."
+assumption stat.pitrou_2018_li7_cmb_marginal: StatisticalModel "Gaussian approximation to the Table VIII PRIMAT marginal with the Planck 2015 TT+TE+EE+lowP base-ΛCDM baryon-density prior 0.02225 ± 0.00016 and Monte Carlo nuclear and neutron-lifetime errors."
 
 prediction pitrou_2018_cmb_li7: bbn.li7_over_h = 5.627e-10 +- 0.259e-10 {
   assuming stat.pitrou_2018_li7_cmb_marginal
   derived from benchmark.pitrou_2018_nuclear_network, benchmark.planck_hfi_high_ell_sky
-  conditioned on pitrou_2018_planck_2015_density requires ontology.standard_bbn_recombination
+  conditioned on pitrou_2018_planck_2015_density requires ontology.standard_bbn_recombination, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, regime.flat_lcdm_background, ontology.planck_base_gravity
 }
 
 -- Alternative sensitivity projection from the Cooke D/H inversion. This

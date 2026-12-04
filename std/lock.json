@@ -1155,13 +1155,15 @@
     },
     "std.cosmology.bbn.lithium": {
       "path": "cosmology/bbn/lithium.plumb",
-      "sha256": "5822055328a9864a9fef9d30e30d56bea95fce1ac5edd69703f1e75a381f1d55",
-      "byte_length": 4743,
-      "revision": 1,
+      "sha256": "69d9a5e95c5eff7c800aef227e99f2a7cee904bb4192e64ac2c81dec1024955f",
+      "byte_length": 5073,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.bbn.primordial",
         "std.cosmology.flrw",
-        "std.cosmology.recombination"
+        "std.cosmology.recombination",
+        "std.cosmology.cmb.planck_2018"
       ],
       "artifacts": []
     },
