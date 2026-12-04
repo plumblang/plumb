@@ -60,9 +60,10 @@
     },
     "std.astronomy.galaxies.jwst_highz_counts": {
       "path": "astronomy/galaxies/jwst_highz_counts.plumb",
-      "sha256": "ebb95887d619a71c0c50c201e5e76e2ee46705272142115f4c5e53016f505f2c",
-      "byte_length": 7515,
-      "revision": 1,
+      "sha256": "603366f7402ad9d074911d1e39a5594997157d9c1cd8ff9b4af42fdc0a8632aa",
+      "byte_length": 7690,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": [
         "data/galaxies_jwst_donnan.axes.json",

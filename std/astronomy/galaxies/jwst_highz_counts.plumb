@@ -35,6 +35,8 @@ inference donnan_2024_uv_z9_m2075: galaxy.donnan_uv_density_z9_m2075 {
 -- The four mass columns are in Msun, before dividing by each shell volume.
 -- The photometric catalogue is ivolabbe/red-massive-candidates
 -- sample_revision3_2207.12446.ecsv at 59fbbfa012056ed16cd255e47c8a55ece7092e53.
+-- Only the 8.5 < z < 10 rows match that catalogue. The 7 < z < 8.5 rows predate it:
+-- revision 3 gives 38094 log10(M/Msun) = 10.887, above their 5.46e10 Msun top threshold.
 release labbe_2023_ceers: "Fiducial Labbé et al. CEERS photometric candidates, with cumulative masses used in Boylan-Kolchin Fig. 2."
 assumption calibration.labbe_photoz: CalibrationAndInstrument "Use the Labbé fiducial photometric-redshift solutions and double-break selection, accepting shell membership conditional on the photometric fits."
 assumption calibration.labbe_salpeter_sed: CalibrationAndInstrument "Use the fiducial Salpeter IMF stellar masses inferred from the photometric SEDs. Stellar populations, dust, star-formation history and line emission affect the resulting masses."
