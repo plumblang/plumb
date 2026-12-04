@@ -8,16 +8,27 @@
 (type name: (identifier) @type)
 (assumption_kind (identifier) @type)
 (observable_type "Vector" @type)
+(theory_declaration name: (identifier) @type)
+(mixin_declaration name: (identifier) @type)
+(variant_declaration name: (identifier) @type)
+(include_clause mixin: (path (identifier) @type .))
 
 (definition name: (identifier) @function)
 (condition_declaration name: (identifier) @function)
 (rule_declaration name: (identifier) @function)
 (call_expression function: (path (identifier) @function .))
 (fold_expression function: (path (identifier) @function .))
+(lookup_expression function: (path (identifier) @function.builtin))
+((call_expression function: (path . (identifier) @function.builtin .))
+  (#match? @function.builtin "^(dot|len|matvec|transpose|interp_linear|interp_monotone|range)$"))
 (method_clause method: (identifier) @function)
+(endpoint_method method: (identifier) @function.builtin)
 
 (parameter name: (identifier) @variable.parameter)
 (theory_parameter name: (identifier) @variable.parameter)
+(variant_parameter name: (identifier) @variable.parameter)
+(mapping_arm parameter: (identifier) @variable.parameter)
+(lookup_expression parameter: (identifier) @variable.parameter)
 (transform_clause parameter: (identifier) @variable.parameter)
 (fold_expression parameter: (identifier) @variable.parameter)
 (quantified_proposition parameter: (identifier) @variable.parameter)
@@ -25,6 +36,7 @@
 (table_declaration column: (identifier) @variable.other.member)
 (index_expression column: (string) @variable.other.member)
 
+(assumption_bundle name: (path (identifier) @constant .))
 (convention_declaration name: (identifier) @constant)
 (expect_clause verdict: (identifier) @constant)
 ((identifier) @constant.builtin
@@ -35,13 +47,16 @@
   "artifact" "table" "convention" "nuisance" "measurement" "inference"
   "prediction" "correlated" "theory" "extends" "predict" "rule" "def"
   "condition" "fit" "claim" "compare" "scope" "audit" "against" "open" "check"
-  "from" "delimiter" "objects" "covariance" "labels" "layout" "rows" "axes" "includes"
+  "from" "delimiter" "objects" "covariance" "labels" "layout" "hdu" "rows" "axes" "includes"
   "value" "transform" "shared" "bounded" "noise" "none" "select" "model"
   "coordinate" "mask" "covariate" "censor" "truncate" "observed" "latent"
   "conditioned" "on" "derived" "supersedes_for" "along" "valid" "when" "cov"
   "assuming" "assume" "requires" "grants" "states" "discharged"
   "at" "witness" "accept" "expect" "projected" "emit" "view" "pin" "free" "linear"
-  "by" "theorem" "lake" "module"
+  "by" "refute" "theorem" "lake" "module"
+  "mixin" "include" "without" "where" "variant" "of" "swap" "relax"
+  "discard" "contrasts" "rounding" "defect"
+  "note" "q_dmap" "share" "with"
   "limit" "free_parameters" "price" "backend" "baseline" "allow" "alpha" "after"
   "supports" "conflicts" "invariant" "under" "as" "in" "∈"
   "if" "then" "else" "let" "forall" "∀" "exists" "∃"

@@ -18,22 +18,31 @@ module.exports = grammar({
     $._quantity_unit,
     $._interval_unit,
     $._type_unit,
+    $._where_gap,
+    $._include_gap,
     $._error_recovery,
   ],
 
-  // A release pin and a release declaration share the "release name" prefix.
-  conflicts: $ => [[$.artifact_declaration]],
+  conflicts: $ => [
+    // A release pin and a release declaration share the "release name" prefix.
+    [$.artifact_declaration],
+    // Lookup can also be the name of an ordinary function.
+    [$._lookup_function, $.path],
+    // A scope-wide threshold can follow a check with its own accept clauses.
+    [$.scope_check],
+  ],
 
   rules: {
     source_file: $ => seq(repeat($.import_declaration), repeat($._declaration)),
 
     _declaration: $ => choice(
       $.role_declaration, $.roles_declaration,
-      $.assumption_declaration, $.assumptions_declaration,
+      $.assumption_declaration, $.assumptions_declaration, $.assumption_bundle,
       $.catalogue_declaration, $.release_declaration, $.artifact_declaration,
       $.table_declaration, $.convention_declaration, $.nuisance_declaration,
       $.bounded_declaration, $.observable_declaration, $.correlated_declaration,
-      $.theory_declaration, $.rule_declaration, $.definition, $.condition_declaration,
+      $.theory_declaration, $.mixin_declaration, $.variant_declaration,
+      $.rule_declaration, $.definition, $.condition_declaration,
       $.fit_declaration, $.claim_declaration, $.compare_declaration,
       $.scope_declaration, $.audit_declaration,
     ),
@@ -56,6 +65,7 @@ module.exports = grammar({
     assumptions_declaration: $ => seq(
       'assumptions', field('kind', $.assumption_kind), block(repeat($.assumption_entry)),
     ),
+    assumption_bundle: $ => seq('assumptions', field('name', $.path), '=', list(field('member', $.path))),
     assumption_kind: $ => $.identifier,
     assumption_entry: $ => seq(field('name', $.path), optional($.string)),
     discharge_clause: $ => seq(
@@ -70,6 +80,7 @@ module.exports = grammar({
     artifact_declaration: $ => seq('artifact', field('name', $.identifier), ':', $.type, repeat($.artifact_clause)),
     artifact_clause: $ => choice(
       seq(choice('from', 'delimiter', 'objects'), $.string),
+      seq('hdu', choice($.string, alias($._integer, $.number))),
       seq('labels', list($.string)),
       seq('layout', choice('table', $.identifier)),
       seq('release', $.path),
@@ -144,11 +155,28 @@ module.exports = grammar({
     validity_clause: $ => seq('valid', 'when', field('predicate', $._expression)),
 
     theory_declaration: $ => seq(
-      'theory', field('name', $.identifier), optional(seq('extends', field('parent', $.path))),
-      block(repeat(choice($.theory_parameter, $.assume_clause, $.definition, $.predict_declaration))),
+      'theory', field('name', $.identifier), optional(seq(
+        'extends', field('parent', $.path), optional($.without_clause),
+      )),
+      block(repeat(choice($._theory_member, $.where_clause))),
     ),
+    without_clause: $ => seq('without', list(field('assumption', $.path))),
+    where_clause: $ => seq('where', $._where_gap, field('predicate', $._expression)),
+    mixin_declaration: $ => seq('mixin', field('name', $.identifier), block(repeat($._theory_member))),
+    _theory_member: $ => choice(
+      $.theory_parameter, $.assume_clause, $.include_clause, $.definition, $.predict_declaration,
+    ),
+    include_clause: $ => seq('include', $._include_gap, field('mixin', $.path)),
+    variant_declaration: $ => seq(
+      'variant', field('name', $.identifier), 'of', field('parent', $.path),
+      block(repeat(choice($.variant_parameter, $.swap_clause, $.relax_clause))),
+    ),
+    variant_parameter: $ => seq('free', field('name', $.identifier), optional(seq(':', $.type)), inWord, $.interval),
+    swap_clause: $ => seq('swap', choice($.definition, $.predict_declaration)),
+    relax_clause: $ => seq('relax', list(field('assumption', $.path))),
     theory_parameter: $ => seq(
-      field('name', $.identifier), optional(seq(':', $.type)),
+      field('name', choice($.identifier, alias(choice('include', 'where'), $.identifier))),
+      optional(seq(':', $.type)),
       optional(choice(seq(inWord, $.interval), seq('from', field('backend', $._expression)))),
     ),
     predict_declaration: $ => seq('predict', choice(
@@ -168,8 +196,9 @@ module.exports = grammar({
 
     definition: $ => seq(
       'def', field('name', $.identifier), optional($.parameters), optional(seq(':', $.type)),
-      '=', field('body', $._expression),
+      optional($.definition_guard), '=', field('body', $._expression),
     ),
+    definition_guard: $ => seq('when', field('predicate', $._expression)),
     condition_declaration: $ => seq(
       'condition', field('name', $.identifier), optional($.parameters), '=', field('body', $._proposition),
     ),
@@ -179,7 +208,10 @@ module.exports = grammar({
     fit_declaration: $ => seq(
       'fit', field('name', $.identifier), ':', list(field('observed', $.path)), '~',
       field('model', choice($.path, $.linear_model)), optional(seq('as', field('binder', $.identifier))),
-      repeat(choice($.emit_clause, $.view_clause, $.pin_clause, $.free_clause, $.projection_clause, $._judge)),
+      repeat(choice(
+        $.emit_clause, $.view_clause, $.pin_clause, $.free_clause, $.fit_validity_clause,
+        $.defect_clause, $.projection_clause, $._judge,
+      )),
       $.method_clause,
     ),
     linear_model: $ => seq('linear', parens(field('design', $.path)), optional(seq('+', field('offset', $._expression)))),
@@ -191,7 +223,13 @@ module.exports = grammar({
       'from', field('factor', $.path),
     ),
     free_clause: $ => seq('free', field('parameter', $.identifier), optional(seq(inWord, $.interval))),
-    projection_clause: $ => seq('projected', 'by', field('basis', $.path)),
+    fit_validity_clause: $ => seq('valid', field('parameter', $.identifier), inWord, $.interval),
+    defect_clause: $ => seq('defect', lessEqual, field('bound', $._expression)),
+    projection_clause: $ => seq(
+      'projected', 'by', field('basis', $.path), optional(seq('discard', 'contrasts')),
+      optional($.rounding_clause),
+    ),
+    rounding_clause: $ => seq('rounding', lessEqual, field('bound', $._expression)),
 
     claim_declaration: $ => seq(
       'claim', field('name', $.identifier), ':', field('goal', choice($._proposition, $.relation_goal)),
@@ -216,7 +254,9 @@ module.exports = grammar({
       optional(seq('from', list($.path))),
     ),
     method_clause: $ => seq('by', choice(
-      seq(field('method', alias('lean', $.identifier)), optional(choice($.string, $.lean_theorem))),
+      seq(field('method', alias('lean', $.identifier)), optional(seq(
+        optional('refute'), choice($.string, $.lean_theorem),
+      ))),
       seq(field('method', $.identifier), optional($.string)),
     )),
     lean_theorem: $ => seq(
@@ -224,23 +264,32 @@ module.exports = grammar({
     ),
 
     scope_declaration: $ => seq('scope', field('name', $.path), block(repeat(choice(
-      $.scope_policy, $.scope_check, $.scope_open,
+      $.scope_policy, $.scope_check, $.scope_open, $.scope_note, $.q_dmap_policy,
     )))),
     scope_policy: $ => choice(
       seq('limit', list(seq(choice('free_parameters', 'price'), lessEqual, alias($._integer, $.number)))),
       seq('backend', $.identifier),
       seq('baseline', $.path),
       seq('allow', list($.path)),
+      seq('share', 'witness', 'with', list($.path)),
       seq('alpha', $.number),
     ),
+    q_dmap_policy: $ => prec.dynamic(1, seq(
+      'accept', 'q_dmap', lessEqual, optional('-'), $.number, optional(seq('/', $.number)),
+    )),
     scope_check: $ => seq(
       'check', field('target', $.path),
-      optional(seq(':', list(field('observed', $.path)), repeat1($.accept_clause), repeat($.replacement_budget))),
+      optional(seq(':', choice(
+        seq(list(field('observed', $.path)), repeat1($.accept_clause), repeat($.replacement_budget)),
+        seq(field('observed', $.path), $.endpoint_method),
+      ))),
       optional($.after_clause),
     ),
+    endpoint_method: $ => seq('by', field('method', alias('exclusion_contour', $.identifier))),
     replacement_budget: $ => seq('when', list(field('observed', $.path)), 'accept', field('budget', $._expression)),
     after_clause: $ => seq('after', list($.path)),
     scope_open: $ => seq('open', field('name', $.path), $.string),
+    scope_note: $ => seq('note', optional(field('name', $.path)), $.string),
     audit_declaration: $ => seq('audit', field('theory', $.path), 'against', field('scope', $.path)),
 
     type: $ => choice(
@@ -271,13 +320,21 @@ module.exports = grammar({
     ),
 
     _expression: $ => choice(
-      $._atom, $.index_expression, $.unary_expression, $.binary_expression,
+      $._atom, $._indexed, $.unary_expression, $.binary_expression,
       $.comparison_expression, $.if_expression, $.let_expression,
     ),
-    _atom: $ => choice($.number, $.quantity, $.string, $.path, $.call_expression, $.fold_expression, $.parenthesized_expression),
+    _atom: $ => choice(
+      $.number, $.quantity, $.string, $.path, $.call_expression, $.fold_expression,
+      $.lookup_expression, $.array_expression, $.parenthesized_expression,
+    ),
+    array_expression: $ => seq('[', optional(list(field('element', $._expression))), ']'),
     parenthesized_expression: $ => parens($._expression),
+    _indexed: $ => choice($.index_expression, $.subscript_expression),
     index_expression: $ => prec.left(90, seq(
-      field('base', choice($._atom, $.index_expression)), '[', field('column', $.string), ']',
+      field('base', choice($._atom, $._indexed)), '[', field('column', $.string), ']',
+    )),
+    subscript_expression: $ => prec.left(90, seq(
+      field('base', choice($._atom, $._indexed)), '[', field('index', $._expression), ']',
     )),
     call_expression: $ => seq(field('function', $.path), parens(optional(list(choice($._expression, $.named_argument))))),
     named_argument: $ => seq(field('name', $.identifier), '=', field('value', $._expression)),
@@ -285,6 +342,12 @@ module.exports = grammar({
       field('function', $.path), '(',
       field('parameter', $.identifier), inWord, field('domain', $._expression), ',', field('body', $._expression), ')',
     ),
+    lookup_expression: $ => seq(
+      field('function', alias($._lookup_function, $.path)), '(',
+      field('parameter', $.identifier), inWord, field('table', $._expression),
+      'where', field('predicate', $._expression), ',', field('body', $._expression), ')',
+    ),
+    _lookup_function: $ => alias('lookup', $.identifier),
     let_expression: $ => prec.right(seq(
       'let', field('name', $.identifier), '=', field('value', $._expression), inWord, field('body', $._expression),
     )),
@@ -310,7 +373,7 @@ module.exports = grammar({
       field('right', $._expression),
     )),
 
-    path: $ => path($, $.identifier),
+    path: $ => path($, choice($.identifier, alias('lookup', $.identifier))),
     identifier: _ => /[A-Za-z_][A-Za-z_0-9]*|∞/,
     quantity: $ => seq($.number, field('unit', alias($._quantity_unit, $.unit))),
     number: _ => /[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?/,

@@ -4,6 +4,7 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 
 const GRAMMAR: &str = include_str!("../../editors/vscode/syntaxes/plumb.tmLanguage.json");
+const SCANNER: &str = include_str!("../../editors/tree-sitter-plumb/src/scanner.c");
 const CLAUSE_WORDS: &[&str] = &[
     "on",
     "when",
@@ -14,6 +15,26 @@ const CLAUSE_WORDS: &[&str] = &[
     "theorem",
     "lake",
     "module",
+    "hdu",
+    "mixin",
+    "include",
+    "without",
+    "where",
+    "variant",
+    "of",
+    "swap",
+    "relax",
+    "defect",
+    "projected",
+    "discard",
+    "contrasts",
+    "rounding",
+    "note",
+    "share",
+    "with",
+    "q_dmap",
+    "exclusion_contour",
+    "refute",
 ];
 const SELECT_WORDS: &[&str] = &[
     "mask",
@@ -75,42 +96,57 @@ fn grammar_highlights_every_keyword_and_contextual_word() {
     assert!(missing.is_empty(), "grammar never mentions {missing:?}");
 }
 
-#[test]
-fn grammar_never_reads_a_keyword_after_a_number_as_a_unit() {
-    let grammar = grammar();
-    let guard = grammar["repository"]["number"]["match"]
-        .as_str()
-        .expect("number rule");
-    let guarded = words(guard);
-    let expected = Kw::ALL
-        .iter()
-        .map(|kw| kw.as_str())
-        .chain(CLAUSE_WORDS.iter().copied());
-    let missing: Vec<&str> = expected.filter(|w| !guarded.contains(*w)).collect();
+fn assert_known_units<'a>(context: &str, symbols: impl Iterator<Item = &'a str>) {
+    let expected: BTreeSet<_> = KNOWN_UNITS.iter().map(|unit| unit.symbol).collect();
+    let found: BTreeSet<_> = symbols.collect();
+    let missing: Vec<_> = expected.difference(&found).collect();
+    let extra: Vec<_> = found.difference(&expected).collect();
     assert!(
-        missing.is_empty(),
-        "number rule would colour {missing:?} as a unit"
+        missing.is_empty() && extra.is_empty(),
+        "{context}: missing units {missing:?}, extra units {extra:?}"
     );
 }
 
 #[test]
-fn grammar_colours_every_known_unit_in_type_positions() {
+fn tree_sitter_scanner_units_match_compiler() {
+    let (_, after) = SCANNER
+        .split_once("units[] = {")
+        .expect("Tree-sitter unit symbol array");
+    let (array, _) = after.split_once("};").expect("end of unit symbol array");
+    let symbols = array.trim().trim_end_matches(',').split(',').map(|entry| {
+        entry
+            .trim()
+            .strip_prefix('"')
+            .and_then(|symbol| symbol.strip_suffix('"'))
+            .expect("quoted unit symbol")
+    });
+    assert_known_units("Tree-sitter scanner", symbols);
+}
+
+#[test]
+fn textmate_unit_alternations_match_compiler() {
     let grammar = grammar();
-    let unit_rule = grammar["repository"]["type-content"]["patterns"]
+    let repository = &grammar["repository"];
+    let type_rule = repository["type-content"]["patterns"]
         .as_array()
         .expect("type-content patterns")
         .iter()
-        .filter_map(|p| p["match"].as_str())
-        .find(|re| re.contains("Mpc"))
-        .expect("known-unit rule");
-    let listed = words(unit_rule);
-    let missing: Vec<&str> = KNOWN_UNITS
-        .iter()
-        .map(|u| u.symbol)
-        .filter(|s| !listed.contains(*s))
-        .collect();
-    assert!(
-        missing.is_empty(),
-        "type-content unit rule lacks {missing:?}"
-    );
+        .find(|pattern| pattern["name"] == "keyword.other.unit.plumb")
+        .expect("type-content unit rule");
+    for (context, rule) in [
+        ("type", type_rule),
+        ("quantity", &repository["number"]),
+        ("interval suffix", &repository["bracket-unit"]),
+    ] {
+        let regex = rule["match"].as_str().expect("unit match regex");
+        // Each context uses one alternation for the first factor and one for the tail.
+        let groups: Vec<_> = regex.match_indices(r")(?![\w.])").collect();
+        assert_eq!(groups.len(), 2, "{context}: expected two unit symbol lists");
+        for (end, _) in groups {
+            let (_, symbols) = regex[..end]
+                .rsplit_once("(?:")
+                .expect("unit symbol alternation");
+            assert_known_units(context, symbols.split('|'));
+        }
+    }
 }

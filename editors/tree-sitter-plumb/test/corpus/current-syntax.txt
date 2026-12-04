@@ -1,0 +1,639 @@
+==================
+Assumption bundles, mixins and coupled theory domains
+==================
+
+assumptions CalibrationAndInstrument { calibration.old }
+assumptions review.instrument = calibration.old, calibration.new
+
+mixin scaling {
+  include other.helpers
+  factor in [1, 2]
+  def scaled(x : m) : m when x >= 0 m = factor * x
+  predict demo.distance(x, y) = scaled(x) + y
+}
+theory refined extends survey.base without review.instrument, calibration.new {
+  include scaling
+  x : m in [0, 2]
+  where x / (1 m) + factor <= 3
+}
+
+---
+
+(source_file
+  (assumptions_declaration
+    (assumption_kind
+      (identifier))
+    (assumption_entry
+      (path
+        (identifier)
+        (identifier))))
+  (assumption_bundle
+    (path
+      (identifier)
+      (identifier))
+    (path
+      (identifier)
+      (identifier))
+    (path
+      (identifier)
+      (identifier)))
+  (mixin_declaration
+    (identifier)
+    (include_clause
+      (path
+        (identifier)
+        (identifier)))
+    (theory_parameter
+      (identifier)
+      (interval
+        (number)
+        (number)))
+    (definition
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (type
+            (unit))))
+      (type
+        (unit))
+      (definition_guard
+        (comparison_expression
+          (path
+            (identifier))
+          (quantity
+            (number)
+            (unit))))
+      (binary_expression
+        (path
+          (identifier))
+        (path
+          (identifier))))
+    (predict_declaration
+      (mapping_arm
+        (path
+          (identifier)
+          (identifier))
+        (identifier)
+        (identifier)
+        (binary_expression
+          (call_expression
+            (path
+              (identifier))
+            (path
+              (identifier)))
+          (path
+            (identifier))))))
+  (theory_declaration
+    (identifier)
+    (path
+      (identifier)
+      (identifier))
+    (without_clause
+      (path
+        (identifier)
+        (identifier))
+      (path
+        (identifier)
+        (identifier)))
+    (include_clause
+      (path
+        (identifier)))
+    (theory_parameter
+      (identifier)
+      (type
+        (unit))
+      (interval
+        (number)
+        (number)))
+    (where_clause
+      (comparison_expression
+        (binary_expression
+          (binary_expression
+            (path
+              (identifier))
+            (parenthesized_expression
+              (quantity
+                (number)
+                (unit))))
+          (path
+            (identifier)))
+        (number)))))
+
+==================
+Contextual words as theory parameters
+==================
+
+theory contextual {
+  where
+  x : m
+  include -- a parameter
+  y
+}
+theory backend {
+  where from cls.r(1)
+  def value_at(where) = where
+}
+theory ordinary { include : Dimensionless in [0, 1] where in [0, 1] }
+
+---
+
+(source_file
+  (theory_declaration
+    (identifier)
+    (theory_parameter
+      (identifier))
+    (theory_parameter
+      (identifier)
+      (type
+        (unit)))
+    (theory_parameter
+      (identifier))
+    (comment)
+    (theory_parameter
+      (identifier)))
+  (theory_declaration
+    (identifier)
+    (theory_parameter
+      (identifier)
+      (call_expression
+        (path
+          (identifier)
+          (identifier))
+        (number)))
+    (definition
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)))
+      (path
+        (identifier))))
+  (theory_declaration
+    (identifier)
+    (theory_parameter
+      (identifier)
+      (type
+        (identifier))
+      (interval
+        (number)
+        (number)))
+    (theory_parameter
+      (identifier)
+      (interval
+        (number)
+        (number)))))
+
+==================
+Variant parameters, definition guards and swaps
+==================
+
+variant tuned of refined {
+  free x : m in [1, 3]
+  swap def scaled(v: m) when v >= 0 m = 2 * v
+  swap predict demo.distance(x, y) = scaled(x + y)
+  relax calibration.new
+}
+
+---
+
+(source_file
+  (variant_declaration
+    (identifier)
+    (path
+      (identifier))
+    (variant_parameter
+      (identifier)
+      (type
+        (unit))
+      (interval
+        (number)
+        (number)))
+    (swap_clause
+      (definition
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (type
+              (unit))))
+        (definition_guard
+          (comparison_expression
+            (path
+              (identifier))
+            (quantity
+              (number)
+              (unit))))
+        (binary_expression
+          (number)
+          (path
+            (identifier)))))
+    (swap_clause
+      (predict_declaration
+        (mapping_arm
+          (path
+            (identifier)
+            (identifier))
+          (identifier)
+          (identifier)
+          (call_expression
+            (path
+              (identifier))
+            (binary_expression
+              (path
+                (identifier))
+              (path
+                (identifier)))))))
+    (relax_clause
+      (path
+        (identifier)
+        (identifier)))))
+
+==================
+Lookup, table and array subscripts, and built-ins
+==================
+
+table samples(key, reading)
+| first => 1, 2 m
+| second => 2, 3 m
+def lookup(where: Dimensionless) = where * 2
+def selected(k) = lookup(r in samples where r["key"] == k, lookup(r["key"]))
+def row_count = len(samples)
+def from_row(i) = samples[i]["reading"]
+def folded = sum(i in range(0, len(samples)), samples[i]["reading"])
+def v = [1 m, 2 m]
+def matrix = [[1, 2], [3, 4]]
+def cell = transpose(matrix)[0][1]
+def product = dot(matvec(matrix, v), v)
+def linear_sample = interp_linear(samples, "key", "reading", 2, 0.01 m)
+def smooth_sample = interp_monotone(samples, "key", "reading", 2)
+
+---
+
+(source_file
+  (table_declaration
+    (identifier)
+    (identifier)
+    (identifier)
+    (table_row
+      (identifier)
+      (number)
+      (quantity
+        (number)
+        (unit)))
+    (table_row
+      (identifier)
+      (number)
+      (quantity
+        (number)
+        (unit))))
+  (definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type
+          (identifier))))
+    (binary_expression
+      (path
+        (identifier))
+      (number)))
+  (definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)))
+    (lookup_expression
+      (path
+        (identifier))
+      (identifier)
+      (path
+        (identifier))
+      (comparison_expression
+        (index_expression
+          (path
+            (identifier))
+          (string))
+        (path
+          (identifier)))
+      (call_expression
+        (path
+          (identifier))
+        (index_expression
+          (path
+            (identifier))
+          (string)))))
+  (definition
+    (identifier)
+    (call_expression
+      (path
+        (identifier))
+      (path
+        (identifier))))
+  (definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)))
+    (index_expression
+      (subscript_expression
+        (path
+          (identifier))
+        (path
+          (identifier)))
+      (string)))
+  (definition
+    (identifier)
+    (fold_expression
+      (path
+        (identifier))
+      (identifier)
+      (call_expression
+        (path
+          (identifier))
+        (number)
+        (call_expression
+          (path
+            (identifier))
+          (path
+            (identifier))))
+      (index_expression
+        (subscript_expression
+          (path
+            (identifier))
+          (path
+            (identifier)))
+        (string))))
+  (definition
+    (identifier)
+    (array_expression
+      (quantity
+        (number)
+        (unit))
+      (quantity
+        (number)
+        (unit))))
+  (definition
+    (identifier)
+    (array_expression
+      (array_expression
+        (number)
+        (number))
+      (array_expression
+        (number)
+        (number))))
+  (definition
+    (identifier)
+    (subscript_expression
+      (subscript_expression
+        (call_expression
+          (path
+            (identifier))
+          (path
+            (identifier)))
+        (number))
+      (number)))
+  (definition
+    (identifier)
+    (call_expression
+      (path
+        (identifier))
+      (call_expression
+        (path
+          (identifier))
+        (path
+          (identifier))
+        (path
+          (identifier)))
+      (path
+        (identifier))))
+  (definition
+    (identifier)
+    (call_expression
+      (path
+        (identifier))
+      (path
+        (identifier))
+      (string)
+      (string)
+      (number)
+      (quantity
+        (number)
+        (unit))))
+  (definition
+    (identifier)
+    (call_expression
+      (path
+        (identifier))
+      (path
+        (identifier))
+      (string)
+      (string)
+      (number))))
+
+==================
+Axes declarations, FITS HDUs and factor certificates
+==================
+
+artifact grid : Axes from "grid.axes.json" rows 2
+artifact readings : Table from "readings.fits" hdu "GRID" axes grid
+artifact weights : Table from "readings.fits" hdu 2 axes grid
+fit linearized : readings ~ linear(design)
+  projected by basis discard contrasts rounding <= 1e-8
+  free distance in [0, 10] m
+  emit (distance : demo.distance = distance)
+  valid distance in [1, 8] m
+  defect <= 1 / 50
+  by validated_gls
+
+---
+
+(source_file
+  (artifact_declaration
+    (identifier)
+    (type
+      (identifier))
+    (artifact_clause
+      (string))
+    (artifact_clause
+      (number)))
+  (artifact_declaration
+    (identifier)
+    (type
+      (identifier))
+    (artifact_clause
+      (string))
+    (artifact_clause
+      (string))
+    (artifact_clause
+      (path
+        (identifier))))
+  (artifact_declaration
+    (identifier)
+    (type
+      (identifier))
+    (artifact_clause
+      (string))
+    (artifact_clause
+      (number))
+    (artifact_clause
+      (path
+        (identifier))))
+  (fit_declaration
+    (identifier)
+    (path
+      (identifier))
+    (linear_model
+      (path
+        (identifier)))
+    (projection_clause
+      (path
+        (identifier))
+      (rounding_clause
+        (number)))
+    (free_clause
+      (identifier)
+      (interval
+        (number)
+        (number)
+        (unit)))
+    (emit_clause
+      (emission
+        (identifier)
+        (path
+          (identifier)
+          (identifier))
+        (path
+          (identifier))))
+    (fit_validity_clause
+      (identifier)
+      (interval
+        (number)
+        (number)
+        (unit)))
+    (defect_clause
+      (binary_expression
+        (number)
+        (number)))
+    (method_clause
+      (identifier))))
+
+==================
+Scope notes, shared witnesses, thresholds and endpoints
+==================
+
+scope shared_review {
+  note "Uses a shared witness."
+  note lineage.summary "The contour is published."
+  share witness with second, third
+  check gauss_block: readings accept chi2 <= 4 accept pull <= 2
+    when replacement accept chi2 <= 9
+  accept q_dmap <= 5 / 4
+  check endpoint: upper_limit by exclusion_contour after gauss_block
+}
+
+scope adjacent {
+  check gauss_block: readings accept chi2 <= 4
+  accept q_dmap ≤ 2
+}
+
+---
+
+(source_file
+  (scope_declaration
+    (path
+      (identifier))
+    (scope_note
+      (string))
+    (scope_note
+      (path
+        (identifier)
+        (identifier))
+      (string))
+    (scope_policy
+      (path
+        (identifier))
+      (path
+        (identifier)))
+    (scope_check
+      (path
+        (identifier))
+      (path
+        (identifier))
+      (accept_clause
+        (comparison_expression
+          (path
+            (identifier))
+          (number)))
+      (accept_clause
+        (comparison_expression
+          (path
+            (identifier))
+          (number)))
+      (replacement_budget
+        (path
+          (identifier))
+        (comparison_expression
+          (path
+            (identifier))
+          (number))))
+    (q_dmap_policy
+      (number)
+      (number))
+    (scope_check
+      (path
+        (identifier))
+      (path
+        (identifier))
+      (endpoint_method
+        (identifier))
+      (after_clause
+        (path
+          (identifier)))))
+  (scope_declaration
+    (path
+      (identifier))
+    (scope_check
+      (path
+        (identifier))
+      (path
+        (identifier))
+      (accept_clause
+        (comparison_expression
+          (path
+            (identifier))
+          (number))))
+    (q_dmap_policy
+      (number))))
+
+==================
+Lean sidecar and Lake refutations
+==================
+
+claim refutation: 1 == 2 by lean refute "counterexample.lean"
+claim lake_refutation: 1 == 2 by lean refute theorem proof.result from lake "proofs" module Counterexample
+
+---
+
+(source_file
+  (claim_declaration
+    (identifier)
+    (comparison_expression
+      (number)
+      (number))
+    (method_clause
+      (identifier)
+      (string)))
+  (claim_declaration
+    (identifier)
+    (comparison_expression
+      (number)
+      (number))
+    (method_clause
+      (identifier)
+      (lean_theorem
+        (path
+          (identifier)
+          (identifier))
+        (string)
+        (path
+          (identifier))))))
