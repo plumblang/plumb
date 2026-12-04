@@ -228,6 +228,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astroparticle/dm/indirect.plumb"),
     ),
     (
+        "std.astroparticle.dm.lya_forest",
+        "std/astroparticle/dm/lya_forest.plumb",
+        include_str!("../std/astroparticle/dm/lya_forest.plumb"),
+    ),
+    (
         "std.astroparticle.dm.thermal_links",
         "std/astroparticle/dm/thermal_links.plumb",
         include_str!("../std/astroparticle/dm/thermal_links.plumb"),

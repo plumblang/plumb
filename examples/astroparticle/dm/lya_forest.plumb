@@ -1,0 +1,79 @@
+import std.astroparticle.dm.lya_forest
+import std.astroparticle.dm.thermal_links (planck_2018_thermal_cdm_density)
+import std.astroparticle.thermal_relics (relic.temperature_ratio, regime.separate_entropy_conservation)
+import std.cosmology.cmb.planck_2018 (ontology.planck_base_gravity)
+import std.cosmology.recombination (ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background)
+
+theory warm_thermal_structure extends forest_thermal_relic {
+  def mass_energy = 7 keV
+  assume ontology.thermal_fermion_dark_matter, regime.separate_entropy_conservation, regime.thermal_relic_cmb_cold_proxy
+  assume ontology.planck_base_gravity, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
+  assume regime.irsic_2024_igm_history, regime.irsic_2024_homogeneous_reionization, calibration.irsic_2024_flux_emulator
+  predict forest_wdm.thermal_rest_energy = mass_energy
+    assuming regime.viel_thermal_transfer, regime.irsic_thermal_flux_response
+  predict relic.temperature_ratio = 0.1172
+}
+
+theory lower_mass_thermal_structure extends warm_thermal_structure {
+  def mass_energy = 4 keV
+  predict forest_wdm.thermal_rest_energy = mass_energy
+    assuming regime.viel_thermal_transfer, regime.irsic_thermal_flux_response
+  predict relic.temperature_ratio = 0.1413
+}
+
+compare thermal_abundance: planck_2018_thermal_cdm_density ~ warm_thermal_structure
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare shared_planck_inputs: planck_2018_thermal_cdm_density, irsic_2024_thermal_limit ~ warm_thermal_structure
+  expect blocked unknown_dataset_dependence
+  by exclusion_contour
+
+compare thermal_above_endpoint: irsic_2024_thermal_limit ~ warm_thermal_structure
+  expect compared
+  by exclusion_contour
+
+compare thermal_below_endpoint: irsic_2024_thermal_limit ~ lower_mass_thermal_structure
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare missing_igm_history: irsic_2024_thermal_limit ~ forest_thermal_relic
+  at mass_energy = 7 keV
+  assuming regime.irsic_2024_homogeneous_reionization, calibration.irsic_2024_flux_emulator
+  expect blocked incompatible_conditioning from regime.irsic_2024_igm_history
+  by exclusion_contour
+
+compare mixed_without_flux_calibration: irsic_2024_thermal_limit ~ forest_half_mode_candidate
+  at half_mode = 60 Mpc^-1
+  assuming regime.irsic_2024_igm_history, regime.irsic_2024_homogeneous_reionization, calibration.irsic_2024_flux_emulator
+  expect blocked incompatible_conditioning from regime.irsic_calibrated_half_mode_transfer
+  by exclusion_contour
+
+-- Explicit sensitivity conditional on a flux calibration of the proposed model.
+compare mixed_if_flux_calibrated: irsic_2024_thermal_limit ~ forest_half_mode_candidate
+  at half_mode = 60 Mpc^-1
+  assuming regime.irsic_2024_igm_history, regime.irsic_2024_homogeneous_reionization, calibration.irsic_2024_flux_emulator, regime.irsic_calibrated_half_mode_transfer
+  expect compared
+  by exclusion_contour
+
+claim thermal_half_mode_is_quarter_power: abs(viel_thermal_transfer(viel_half_mode(viel_alpha_wdm(5.72 keV)), viel_alpha_wdm(5.72 keV))^2 - 0.25) < 1e-15
+  assuming regime.viel_thermal_transfer
+  expect conditional_result
+  by interval_enclosure
+
+scope forest_free_streaming {
+  check thermal_abundance
+  check shared_planck_inputs
+  check thermal_above_endpoint
+  check thermal_below_endpoint
+  check missing_igm_history
+  check mixed_without_flux_calibration
+  check mixed_if_flux_calibrated
+  check thermal_half_mode_is_quarter_power
+}
+
+claim thermal_endpoint_half_mode: 44.76 Mpc^-1 < viel_half_mode(viel_alpha_wdm(5.72 keV)) < 44.77 Mpc^-1
+  assuming regime.viel_thermal_transfer
+  expect conditional_result
+  by interval_enclosure

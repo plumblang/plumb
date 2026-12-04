@@ -319,6 +319,20 @@
       ],
       "artifacts": []
     },
+    "astroparticle.dm.lya_forest": {
+      "path": "astroparticle/dm/lya_forest.plumb",
+      "sha256": "cef5a33e71df8908dc86a2c638d143398eea6b4a66dc9808b3e03e3416b507cd",
+      "byte_length": 3750,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.dm.lya_forest",
+        "std.astroparticle.dm.thermal_links",
+        "std.astroparticle.thermal_relics",
+        "std.cosmology.cmb.planck_2018",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "astroparticle.dm.thermal_links": {
       "path": "astroparticle/dm/thermal_links.plumb",
       "sha256": "332b39ec60decbdc853cb3c1aee5d259c93964739fd1e16d538d5b2bf9ca243f",

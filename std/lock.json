@@ -499,6 +499,19 @@
         "data/fermi_lat_2015_dwarf_bb.table.json"
       ]
     },
+    "std.astroparticle.dm.lya_forest": {
+      "path": "astroparticle/dm/lya_forest.plumb",
+      "sha256": "dc3a9e9668895bbd5b800112ddc27cabb768eb88cd9847858344aa9d9a5dced1",
+      "byte_length": 8006,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.dm.thermal_links",
+        "std.astroparticle.thermal_relics",
+        "std.cosmology.cmb.planck_2018",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "std.astroparticle.dm.thermal_links": {
       "path": "astroparticle/dm/thermal_links.plumb",
       "sha256": "7bd09d3ea79d418fd2eef2315897a4c9187c059bcd3ddafcd4bb52b4d76cbbcd",
