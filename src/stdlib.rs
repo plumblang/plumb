@@ -458,6 +458,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/bbn/interacting_endpoints.plumb"),
     ),
     (
+        "std.cosmology.bbn.interacting_neutrinos",
+        "std/cosmology/bbn/interacting_neutrinos.plumb",
+        include_str!("../std/cosmology/bbn/interacting_neutrinos.plumb"),
+    ),
+    (
         "std.cosmology.bbn.pisanti",
         "std/cosmology/bbn/pisanti.plumb",
         include_str!("../std/cosmology/bbn/pisanti.plumb"),
@@ -1289,6 +1294,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
         include_str!("../std/data/astro_ladder_mw.table.json"),
     ),
     (
+        "data/bbn_interacting_history.axes.json",
+        include_str!("../std/data/bbn_interacting_history.axes.json"),
+    ),
+    (
+        "data/bbn_interacting_history.table.json",
+        include_str!("../std/data/bbn_interacting_history.table.json"),
+    ),
+    (
         "data/bbn_interacting_observed.axes.json",
         include_str!("../std/data/bbn_interacting_observed.axes.json"),
     ),
@@ -1311,6 +1324,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/bbn_interacting_planck.table.json",
         include_str!("../std/data/bbn_interacting_planck.table.json"),
+    ),
+    (
+        "data/bbn_interacting_yields.axes.json",
+        include_str!("../std/data/bbn_interacting_yields.axes.json"),
+    ),
+    (
+        "data/bbn_interacting_yields.table.json",
+        include_str!("../std/data/bbn_interacting_yields.table.json"),
     ),
     (
         "data/bison_triplets.axes.json",

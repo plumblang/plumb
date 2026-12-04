@@ -2085,6 +2085,23 @@
       ],
       "artifacts": []
     },
+    "particle.lmu_ltau_interacting_bbn": {
+      "path": "particle/lmu_ltau_interacting_bbn.plumb",
+      "sha256": "8e248dd06453bc4918f423f9f4d65f0d1c7f19cc91e3ef984f0f053d77da4184",
+      "byte_length": 4646,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.bbn.interacting_endpoints",
+        "std.cosmology.bbn.planck_free_helium",
+        "std.cosmology.bbn.interacting_neutrinos",
+        "std.cosmology.bbn.primordial",
+        "std.cosmology.cmb.planck_2018",
+        "std.cosmology.recombination",
+        "std.leptons",
+        "std.particle.neutrino_trident"
+      ],
+      "artifacts": []
+    },
     "particle.lmu_ltau_zprime": {
       "path": "particle/lmu_ltau_zprime.plumb",
       "sha256": "65f0fc318df927c0d2a22f6f1b5df1c31f5f72735c07dab374fa06db0fd7d0b7",

@@ -1,0 +1,64 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "bbn_interacting_yields_table",
+  "axis_manifest_sha256": "05f25bf4c872c43b073f1d049affa0deaf7e00c46ae4a75d3e53cf60e9c677d1",
+  "columns": [
+    "mass_index",
+    "transport",
+    "he4_per_baryon",
+    "d_per_baryon",
+    "h_per_baryon",
+    "primat_yp",
+    "primat_dh"
+  ],
+  "rows": [
+    {
+      "label": "m0_0",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "he4_per_baryon": "0.06177179621295",
+        "d_per_baryon": "1.884194547518e-05",
+        "h_per_baryon": "0.7528517901779",
+        "primat_yp": "0.2471999746296",
+        "primat_dh": "2.434457617921e-05"
+      }
+    },
+    {
+      "label": "m5_0",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "he4_per_baryon": "0.06209389760739",
+        "d_per_baryon": "2.097101883881e-05",
+        "h_per_baryon": "0.7515582773128",
+        "primat_yp": "0.2484776635562",
+        "primat_dh": "2.715026681918e-05"
+      }
+    },
+    {
+      "label": "m10_0",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "he4_per_baryon": "0.06179069107101",
+        "d_per_baryon": "1.946864675585e-05",
+        "h_per_baryon": "0.7527746977262",
+        "primat_yp": "0.2472713126644",
+        "primat_dh": "2.515927419006e-05"
+      }
+    },
+    {
+      "label": "m10_1",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "he4_per_baryon": "0.0634037306324",
+        "d_per_baryon": "2.004720113951e-05",
+        "h_per_baryon": "0.7463212714234",
+        "primat_yp": "0.2537170923234",
+        "primat_dh": "2.613426302332e-05"
+      }
+    }
+  ]
+}

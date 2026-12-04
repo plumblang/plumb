@@ -1012,6 +1012,26 @@
         "data/bbn_interacting_observed.table.json"
       ]
     },
+    "std.cosmology.bbn.interacting_neutrinos": {
+      "path": "cosmology/bbn/interacting_neutrinos.plumb",
+      "sha256": "765400c8dfdb963303e240051496c8c66d03d642cecd1b953b46dc8dd1f6c124",
+      "byte_length": 15016,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.bbn.interacting_endpoints",
+        "std.cosmology.bbn.planck_free_helium",
+        "std.cosmology.recombination",
+        "std.cosmology.cmb.planck_2018",
+        "std.particle.neutrino_trident",
+        "std.leptons"
+      ],
+      "artifacts": [
+        "data/bbn_interacting_history.axes.json",
+        "data/bbn_interacting_history.table.json",
+        "data/bbn_interacting_yields.axes.json",
+        "data/bbn_interacting_yields.table.json"
+      ]
+    },
     "std.cosmology.bbn.pisanti": {
       "path": "cosmology/bbn/pisanti.plumb",
       "sha256": "9a66d6c1ad0f16f8542ecb04b4a96810806a1655de5868d3e7757afb4b9e80e4",
@@ -2908,6 +2928,16 @@
       "sha256": "0f069b06066fb449909574654f1e4543a43e74641ec59006bd83bc7faec52504",
       "byte_length": 12173
     },
+    "data/bbn_interacting_history.axes.json": {
+      "path": "data/bbn_interacting_history.axes.json",
+      "sha256": "4eaad37aec972bc01dbeb9d663c0d513d6c06c9b79b363682f56de57175b6622",
+      "byte_length": 7842
+    },
+    "data/bbn_interacting_history.table.json": {
+      "path": "data/bbn_interacting_history.table.json",
+      "sha256": "b2e6e8924415acc6fdfe1657faba69d6a425b2c4ed59033d02f746a222f5244b",
+      "byte_length": 44997
+    },
     "data/bbn_interacting_observed.axes.json": {
       "path": "data/bbn_interacting_observed.axes.json",
       "sha256": "6625e860a2e06dcd4780f378bfe622b9f9c6dab428a92b49c9a2aff37b567cdd",
@@ -2937,6 +2967,16 @@
       "path": "data/bbn_interacting_planck.table.json",
       "sha256": "a149b8b45b41362334fcf8a9a9e07e106280713c8e3b051e9fc6cc3c510dca9c",
       "byte_length": 417
+    },
+    "data/bbn_interacting_yields.axes.json": {
+      "path": "data/bbn_interacting_yields.axes.json",
+      "sha256": "05f25bf4c872c43b073f1d049affa0deaf7e00c46ae4a75d3e53cf60e9c677d1",
+      "byte_length": 571
+    },
+    "data/bbn_interacting_yields.table.json": {
+      "path": "data/bbn_interacting_yields.table.json",
+      "sha256": "4321e1cc08673471fc7132c52d1c5eb569f0ae50e596edc04c25176ee26e6d69",
+      "byte_length": 1672
     },
     "data/bison_triplets.axes.json": {
       "path": "data/bison_triplets.axes.json",

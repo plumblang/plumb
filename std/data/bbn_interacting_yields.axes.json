@@ -1,0 +1,30 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "bbn_interacting_yields_axes",
+  "items": [
+    {
+      "id": "m0_0",
+      "role": "bbn.thermal_yields_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0",
+      "role": "bbn.thermal_yields_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0",
+      "role": "bbn.thermal_yields_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1",
+      "role": "bbn.thermal_yields_grid",
+      "unit": "1",
+      "coordinate": ""
+    }
+  ]
+}

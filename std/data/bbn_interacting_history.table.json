@@ -1,0 +1,1304 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "bbn_interacting_history_table",
+  "axis_manifest_sha256": "4eaad37aec972bc01dbeb9d663c0d513d6c06c9b79b363682f56de57175b6622",
+  "columns": [
+    "mass_index",
+    "transport",
+    "photon_mev",
+    "te_ratio",
+    "tx_ratio",
+    "time_s",
+    "scale_factor",
+    "rho_vector_mev4",
+    "hubble_per_s",
+    "n_to_p_per_s",
+    "p_to_n_per_s",
+    "n_over_p",
+    "em_entropy_a3_over_t0cubed",
+    "neutrino_entropy_a3_over_t0cubed",
+    "vector_entropy_a3_over_t0cubed"
+  ],
+  "rows": [
+    {
+      "label": "m0_0_t0",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "8",
+        "te_ratio": "0.9999987253822",
+        "tx_ratio": "0.9999987253822",
+        "time_s": "0.009153445391229",
+        "scale_factor": "2.098876877708e-11",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "43.34886633672",
+        "n_to_p_per_s": "28474.13717029",
+        "p_to_n_per_s": "24281.39668173",
+        "n_over_p": "0.8529784898656",
+        "em_entropy_a3_over_t0cubed": "0.881314926402",
+        "neutrino_entropy_a3_over_t0cubed": "0.8414890991229",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m0_0_t1",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "5",
+        "te_ratio": "0.9999878194666",
+        "tx_ratio": "0.9999878194666",
+        "time_s": "0.02715274767629",
+        "scale_factor": "3.358480968462e-11",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "16.93173717274",
+        "n_to_p_per_s": "2946.058124355",
+        "p_to_n_per_s": "2279.797697482",
+        "n_over_p": "0.7745750413486",
+        "em_entropy_a3_over_t0cubed": "0.8811465299265",
+        "neutrino_entropy_a3_over_t0cubed": "0.8416705326382",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m0_0_t2",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "3",
+        "te_ratio": "0.999885031229",
+        "tx_ratio": "0.999885031229",
+        "time_s": "0.07969100244393",
+        "scale_factor": "5.598895952625e-11",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "6.093381410967",
+        "n_to_p_per_s": "254.099550063",
+        "p_to_n_per_s": "165.4797526963",
+        "n_over_p": "0.655256534338",
+        "em_entropy_a3_over_t0cubed": "0.8806923524196",
+        "neutrino_entropy_a3_over_t0cubed": "0.8420550014675",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m0_0_t3",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "2",
+        "te_ratio": "0.9994731293673",
+        "tx_ratio": "0.9994731293673",
+        "time_s": "0.182480494936",
+        "scale_factor": "8.403685560123e-11",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "2.705918856977",
+        "n_to_p_per_s": "37.27352685636",
+        "p_to_n_per_s": "19.56612885996",
+        "n_over_p": "0.5391411233222",
+        "em_entropy_a3_over_t0cubed": "0.8801745383404",
+        "neutrino_entropy_a3_over_t0cubed": "0.8426205409315",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m0_0_t4",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "1.5",
+        "te_ratio": "0.998667691326",
+        "tx_ratio": "0.998667691326",
+        "time_s": "0.326819993062",
+        "scale_factor": "1.12160119364e-10",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "1.519939810677",
+        "n_to_p_per_s": "9.744803889441",
+        "p_to_n_per_s": "4.122382082787",
+        "n_over_p": "0.4540085943855",
+        "em_entropy_a3_over_t0cubed": "0.8797244630266",
+        "neutrino_entropy_a3_over_t0cubed": "0.8430852085251",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m0_0_t5",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "1",
+        "te_ratio": "0.995885691056",
+        "tx_ratio": "0.995885691056",
+        "time_s": "0.7422422783487",
+        "scale_factor": "1.687525646112e-10",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "0.6724667117021",
+        "n_to_p_per_s": "1.525918366032",
+        "p_to_n_per_s": "0.4187945826856",
+        "n_over_p": "0.3479875428",
+        "em_entropy_a3_over_t0cubed": "0.8790701579725",
+        "neutrino_entropy_a3_over_t0cubed": "0.8437211328731",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m0_0_t6",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "0.8",
+        "te_ratio": "0.9928599564676",
+        "tx_ratio": "0.9928599564676",
+        "time_s": "1.16754013406",
+        "scale_factor": "2.116082137695e-10",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "0.4282938487939",
+        "n_to_p_per_s": "0.5613264748826",
+        "p_to_n_per_s": "0.1112188518541",
+        "n_over_p": "0.3024173778117",
+        "em_entropy_a3_over_t0cubed": "0.878724759477",
+        "neutrino_entropy_a3_over_t0cubed": "0.8440162634307",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m0_0_t7",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "0.6",
+        "te_ratio": "0.9862297994712",
+        "tx_ratio": "0.9862297994712",
+        "time_s": "2.10275361173",
+        "scale_factor": "2.840829589117e-10",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "0.2383626994849",
+        "n_to_p_per_s": "0.1580457642344",
+        "p_to_n_per_s": "0.01813752338487",
+        "n_over_p": "0.258751319773",
+        "em_entropy_a3_over_t0cubed": "0.8783862253958",
+        "neutrino_entropy_a3_over_t0cubed": "0.8443897768408",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m0_0_t8",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "0.4",
+        "te_ratio": "0.96797841652",
+        "tx_ratio": "0.96797841652",
+        "time_s": "4.895281901208",
+        "scale_factor": "4.342323789296e-10",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "0.1028008412911",
+        "n_to_p_per_s": "0.02769027657473",
+        "p_to_n_per_s": "0.001054939063385",
+        "n_over_p": "0.2215735825106",
+        "em_entropy_a3_over_t0cubed": "0.878031228479",
+        "neutrino_entropy_a3_over_t0cubed": "0.8448175193956",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m0_0_t9",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "0.2",
+        "te_ratio": "0.891421135189",
+        "tx_ratio": "0.891421135189",
+        "time_s": "22.69604597193",
+        "scale_factor": "9.431939981717e-10",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "0.02240192111373",
+        "n_to_p_per_s": "0.002250379337819",
+        "p_to_n_per_s": "3.051856621408e-06",
+        "n_over_p": "0.1940791961686",
+        "em_entropy_a3_over_t0cubed": "0.8775588919538",
+        "neutrino_entropy_a3_over_t0cubed": "0.8452032485812",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m0_0_t10",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "0.1",
+        "te_ratio": "0.7656600996654",
+        "tx_ratio": "0.7656600996654",
+        "time_s": "118.9192746044",
+        "scale_factor": "2.196493707308e-09",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "0.004295577615785",
+        "n_to_p_per_s": "0.00116542633212",
+        "p_to_n_per_s": "9.201659144841e-10",
+        "n_over_p": "0.166875304533",
+        "em_entropy_a3_over_t0cubed": "0.8774274993317",
+        "neutrino_entropy_a3_over_t0cubed": "0.8455070662885",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m0_0_t11",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "0.07",
+        "te_ratio": "0.7275887434816",
+        "tx_ratio": "0.7275887434816",
+        "time_s": "264.7319810309",
+        "scale_factor": "3.302049619893e-09",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "0.001917860830989",
+        "n_to_p_per_s": "0.001141454948183",
+        "p_to_n_per_s": "1.46390733625e-12",
+        "n_over_p": "0.02948927449765",
+        "em_entropy_a3_over_t0cubed": "0.8773566594027",
+        "neutrino_entropy_a3_over_t0cubed": "0.8455165725714",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m0_0_t12",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "0.04",
+        "te_ratio": "0.7162104565529",
+        "tx_ratio": "0.7162104565529",
+        "time_s": "827.1653527416",
+        "scale_factor": "5.870459229927e-09",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "0.0006079809011346",
+        "n_to_p_per_s": "0.001137518106205",
+        "p_to_n_per_s": "3.651669890612e-19",
+        "n_over_p": "2.691003238559e-07",
+        "em_entropy_a3_over_t0cubed": "0.8773533068562",
+        "neutrino_entropy_a3_over_t0cubed": "0.8455464672096",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m0_0_t13",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "0.02",
+        "te_ratio": "0.7160540886813",
+        "tx_ratio": "0.7160540886813",
+        "time_s": "3295.90987742",
+        "scale_factor": "1.174345429746e-08",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "0.0001519302560058",
+        "n_to_p_per_s": "0.001137185488824",
+        "p_to_n_per_s": "5.312313423366e-34",
+        "n_over_p": "2.881375492637e-08",
+        "em_entropy_a3_over_t0cubed": "0.8773392794723",
+        "neutrino_entropy_a3_over_t0cubed": "0.8455404022093",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m0_0_t14",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "0.01",
+        "te_ratio": "0.7160543704558",
+        "tx_ratio": "0.7160543704558",
+        "time_s": "13169.55217508",
+        "scale_factor": "2.348695449875e-08",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "3.798265006851e-05",
+        "n_to_p_per_s": "0.001137181186287",
+        "p_to_n_per_s": "6.104100263554e-63",
+        "n_over_p": "3.002461716445e-09",
+        "em_entropy_a3_over_t0cubed": "0.87734441567",
+        "neutrino_entropy_a3_over_t0cubed": "0.8455463580945",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m0_0_t15",
+      "values": {
+        "mass_index": "0",
+        "transport": "0",
+        "photon_mev": "0.0052",
+        "te_ratio": "0.7160544052816",
+        "tx_ratio": "0.7160544052816",
+        "time_s": "48691.75682511",
+        "scale_factor": "4.516738742888e-08",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "1.027054859879e-05",
+        "n_to_p_per_s": "0.001137188818815",
+        "p_to_n_per_s": "1.287954733915e-115",
+        "n_over_p": "1.074235081425e-10",
+        "em_entropy_a3_over_t0cubed": "0.8773541612363",
+        "neutrino_entropy_a3_over_t0cubed": "0.8455558738194",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m5_0_t0",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "8",
+        "te_ratio": "1.000121193737",
+        "tx_ratio": "1.000121193737",
+        "time_s": "0.008711192442334",
+        "scale_factor": "2.020174895029e-11",
+        "rho_vector_mev4": "3857.928200533",
+        "hubble_per_s": "48.78537933582",
+        "n_to_p_per_s": "28484.54662547",
+        "p_to_n_per_s": "24286.84538515",
+        "n_over_p": "0.8528717315985",
+        "em_entropy_a3_over_t0cubed": "0.7858454544683",
+        "neutrino_entropy_a3_over_t0cubed": "0.7506095171427",
+        "vector_entropy_a3_over_t0cubed": "0.4029571259172"
+      }
+    },
+    {
+      "label": "m5_0_t1",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "5",
+        "te_ratio": "1.000932706677",
+        "tx_ratio": "1.000932706677",
+        "time_s": "0.02494031613151",
+        "scale_factor": "3.249231031246e-11",
+        "rho_vector_mev4": "551.1759422121",
+        "hubble_per_s": "18.93962831847",
+        "n_to_p_per_s": "2953.755279445",
+        "p_to_n_per_s": "2284.376177749",
+        "n_over_p": "0.7741749067506",
+        "em_entropy_a3_over_t0cubed": "0.7979234655495",
+        "neutrino_entropy_a3_over_t0cubed": "0.7643385005955",
+        "vector_entropy_a3_over_t0cubed": "0.3771725242528"
+      }
+    },
+    {
+      "label": "m5_0_t2",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "3",
+        "te_ratio": "1.00605593093",
+        "tx_ratio": "1.00605593093",
+        "time_s": "0.07309467341311",
+        "scale_factor": "5.468192215821e-11",
+        "rho_vector_mev4": "60.79300045515",
+        "hubble_per_s": "6.742957748524",
+        "n_to_p_per_s": "258.2176108177",
+        "p_to_n_per_s": "167.8971583112",
+        "n_over_p": "0.6544902304077",
+        "em_entropy_a3_over_t0cubed": "0.8204428821086",
+        "neutrino_entropy_a3_over_t0cubed": "0.7990625239289",
+        "vector_entropy_a3_over_t0cubed": "0.3199160917623"
+      }
+    },
+    {
+      "label": "m5_0_t3",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "2",
+        "te_ratio": "1.018502052198",
+        "tx_ratio": "1.018502052198",
+        "time_s": "0.1684841704275",
+        "scale_factor": "8.280254341516e-11",
+        "rho_vector_mev4": "9.315626969714",
+        "hubble_per_s": "2.968281241493",
+        "n_to_p_per_s": "39.10447831966",
+        "p_to_n_per_s": "20.52862902877",
+        "n_over_p": "0.539287353476",
+        "em_entropy_a3_over_t0cubed": "0.8419580431268",
+        "neutrino_entropy_a3_over_t0cubed": "0.8529548597458",
+        "vector_entropy_a3_over_t0cubed": "0.2448063507612"
+      }
+    },
+    {
+      "label": "m5_0_t4",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "1.5",
+        "te_ratio": "1.032964392853",
+        "tx_ratio": "1.032964392853",
+        "time_s": "0.3028918072714",
+        "scale_factor": "1.111217259256e-10",
+        "rho_vector_mev4": "2.174051713268",
+        "hubble_per_s": "1.659932548905",
+        "n_to_p_per_s": "10.60676167847",
+        "p_to_n_per_s": "4.516942674713",
+        "n_over_p": "0.4557498665373",
+        "em_entropy_a3_over_t0cubed": "0.8555161550795",
+        "neutrino_entropy_a3_over_t0cubed": "0.9072898870944",
+        "vector_entropy_a3_over_t0cubed": "0.177259322646"
+      }
+    },
+    {
+      "label": "m5_0_t5",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "1",
+        "te_ratio": "1.055093779132",
+        "tx_ratio": "1.055093779132",
+        "time_s": "0.6889605418552",
+        "scale_factor": "1.680923596538e-10",
+        "rho_vector_mev4": "0.2003733572075",
+        "hubble_per_s": "0.7317635427101",
+        "n_to_p_per_s": "1.758923182407",
+        "p_to_n_per_s": "0.4973392849042",
+        "n_over_p": "0.3512405960146",
+        "em_entropy_a3_over_t0cubed": "0.8687930005787",
+        "neutrino_entropy_a3_over_t0cubed": "0.9915997605823",
+        "vector_entropy_a3_over_t0cubed": "0.08019731471342"
+      }
+    },
+    {
+      "label": "m5_0_t6",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "0.8",
+        "te_ratio": "1.062803260913",
+        "tx_ratio": "1.062803260913",
+        "time_s": "1.083015501399",
+        "scale_factor": "2.111447028923e-10",
+        "rho_vector_mev4": "0.04072369416814",
+        "hubble_per_s": "0.465436862471",
+        "n_to_p_per_s": "0.6617232524862",
+        "p_to_n_per_s": "0.1376969804292",
+        "n_over_p": "0.30529864087",
+        "em_entropy_a3_over_t0cubed": "0.8729630694157",
+        "neutrino_entropy_a3_over_t0cubed": "1.028462525669",
+        "vector_entropy_a3_over_t0cubed": "0.03934126217911"
+      }
+    },
+    {
+      "label": "m5_0_t7",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "0.6",
+        "te_ratio": "1.063266307678",
+        "tx_ratio": "1.063266307678",
+        "time_s": "1.947864346744",
+        "scale_factor": "2.838132162401e-10",
+        "rho_vector_mev4": "0.003268346639232",
+        "hubble_per_s": "0.2586186397692",
+        "n_to_p_per_s": "0.1883911549747",
+        "p_to_n_per_s": "0.02331232401347",
+        "n_over_p": "0.2602286699752",
+        "em_entropy_a3_over_t0cubed": "0.8758864625641",
+        "neutrino_entropy_a3_over_t0cubed": "1.055108346481",
+        "vector_entropy_a3_over_t0cubed": "0.009981903715985"
+      }
+    },
+    {
+      "label": "m5_0_t8",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "0.4",
+        "te_ratio": "1.045426204499",
+        "tx_ratio": "1.045426204499",
+        "time_s": "4.528675072914",
+        "scale_factor": "4.341164454152e-10",
+        "rho_vector_mev4": "2.447580934309e-05",
+        "hubble_per_s": "0.111296468979",
+        "n_to_p_per_s": "0.03270394653772",
+        "p_to_n_per_s": "0.001380482380999",
+        "n_over_p": "0.2209872803849",
+        "em_entropy_a3_over_t0cubed": "0.8773281528254",
+        "neutrino_entropy_a3_over_t0cubed": "1.063403631484",
+        "vector_entropy_a3_over_t0cubed": "0.0003959547837747"
+      }
+    },
+    {
+      "label": "m5_0_t9",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "0.2",
+        "te_ratio": "0.9624024278405",
+        "tx_ratio": "0.9624024278405",
+        "time_s": "21.01789525872",
+        "scale_factor": "9.431680873398e-10",
+        "rho_vector_mev4": "5.359426121636e-12",
+        "hubble_per_s": "0.02414593819991",
+        "n_to_p_per_s": "0.002460090889332",
+        "p_to_n_per_s": "3.61116323613e-06",
+        "n_over_p": "0.1921291462389",
+        "em_entropy_a3_over_t0cubed": "0.8774865707038",
+        "neutrino_entropy_a3_over_t0cubed": "1.063522578828",
+        "vector_entropy_a3_over_t0cubed": "1.866280839796e-09"
+      }
+    },
+    {
+      "label": "m5_0_t10",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "0.1",
+        "te_ratio": "0.8265688477488",
+        "tx_ratio": "0.8265688477488",
+        "time_s": "110.6077412978",
+        "scale_factor": "2.196487585411e-09",
+        "rho_vector_mev4": "1.522695744153e-27",
+        "hubble_per_s": "0.00460550420552",
+        "n_to_p_per_s": "0.001172542760634",
+        "p_to_n_per_s": "1.257045295663e-09",
+        "n_over_p": "0.1662732865392",
+        "em_entropy_a3_over_t0cubed": "0.8774201628576",
+        "neutrino_entropy_a3_over_t0cubed": "1.063757569239",
+        "vector_entropy_a3_over_t0cubed": "1.441696486465e-23"
+      }
+    },
+    {
+      "label": "m5_0_t11",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "0.07",
+        "te_ratio": "0.7854618643328",
+        "tx_ratio": "0.7854618643328",
+        "time_s": "246.7128115949",
+        "scale_factor": "3.302046661368e-09",
+        "rho_vector_mev4": "4.973237426496e-41",
+        "hubble_per_s": "0.002053831597012",
+        "n_to_p_per_s": "0.001142843370274",
+        "p_to_n_per_s": "2.266706213038e-12",
+        "n_over_p": "0.03173228754441",
+        "em_entropy_a3_over_t0cubed": "0.8773543011587",
+        "neutrino_entropy_a3_over_t0cubed": "1.063747016046",
+        "vector_entropy_a3_over_t0cubed": "2.333749265265e-36"
+      }
+    },
+    {
+      "label": "m5_0_t12",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "0.04",
+        "te_ratio": "0.7731754668412",
+        "tx_ratio": "0.7731754668412",
+        "time_s": "772.0202862714",
+        "scale_factor": "5.870458275283e-09",
+        "rho_vector_mev4": "1.591460039078e-86",
+        "hubble_per_s": "0.0006509218214152",
+        "n_to_p_per_s": "0.001137656582051",
+        "p_to_n_per_s": "6.730937674429e-19",
+        "n_over_p": "3.353278030432e-07",
+        "em_entropy_a3_over_t0cubed": "0.8773528788353",
+        "neutrino_entropy_a3_over_t0cubed": "1.063774293328",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m5_0_t13",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "0.02",
+        "te_ratio": "0.7730060514876",
+        "tx_ratio": "0.7730060514876",
+        "time_s": "3077.908795043",
+        "scale_factor": "1.174345406161e-08",
+        "rho_vector_mev4": "2.555693062654e-143",
+        "hubble_per_s": "0.0001626604974579",
+        "n_to_p_per_s": "0.001137194099124",
+        "p_to_n_per_s": "1.128999638923e-33",
+        "n_over_p": "3.599048227518e-08",
+        "em_entropy_a3_over_t0cubed": "0.8773392266126",
+        "neutrino_entropy_a3_over_t0cubed": "1.06376459748",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m5_0_t14",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "0.01",
+        "te_ratio": "0.7730062792829",
+        "tx_ratio": "0.7730062792829",
+        "time_s": "12300.21597366",
+        "scale_factor": "2.348695444609e-08",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "4.066521505556e-05",
+        "n_to_p_per_s": "0.001137181721573",
+        "p_to_n_per_s": "1.385665798602e-62",
+        "n_over_p": "3.755369052372e-09",
+        "em_entropy_a3_over_t0cubed": "0.8773444097678",
+        "neutrino_entropy_a3_over_t0cubed": "1.063771832073",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m5_0_t15",
+      "values": {
+        "mass_index": "5",
+        "transport": "0",
+        "photon_mev": "0.0052",
+        "te_ratio": "0.7730063075241",
+        "tx_ratio": "0.7730063075241",
+        "time_s": "45479.1251549",
+        "scale_factor": "4.516738742554e-08",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "1.099591694972e-05",
+        "n_to_p_per_s": "0.001137188857584",
+        "p_to_n_per_s": "3.000513720948e-115",
+        "n_over_p": "1.355444937333e-10",
+        "em_entropy_a3_over_t0cubed": "0.8773541610418",
+        "neutrino_entropy_a3_over_t0cubed": "1.063783771994",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m10_0_t0",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "8",
+        "te_ratio": "1.00034975817",
+        "tx_ratio": "1.00034975817",
+        "time_s": "0.008799938427593",
+        "scale_factor": "1.985684534122e-11",
+        "rho_vector_mev4": "3391.051562959",
+        "hubble_per_s": "48.16935518611",
+        "n_to_p_per_s": "28503.98752724",
+        "p_to_n_per_s": "24297.02071924",
+        "n_over_p": "0.8526446024752",
+        "em_entropy_a3_over_t0cubed": "0.7462786132249",
+        "neutrino_entropy_a3_over_t0cubed": "0.7133056101005",
+        "vector_entropy_a3_over_t0cubed": "0.3277238973565"
+      }
+    },
+    {
+      "label": "m10_0_t1",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "5",
+        "te_ratio": "1.002168396862",
+        "tx_ratio": "1.002168396862",
+        "time_s": "0.02565538159665",
+        "scale_factor": "3.221329611673e-11",
+        "rho_vector_mev4": "410.1106363624",
+        "hubble_per_s": "18.46903847411",
+        "n_to_p_per_s": "2963.865029962",
+        "p_to_n_per_s": "2290.389178965",
+        "n_over_p": "0.7735368701983",
+        "em_entropy_a3_over_t0cubed": "0.7775439648702",
+        "neutrino_entropy_a3_over_t0cubed": "0.7475787048277",
+        "vector_entropy_a3_over_t0cubed": "0.262236239669"
+      }
+    },
+    {
+      "label": "m10_0_t2",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "3",
+        "te_ratio": "1.009780834444",
+        "tx_ratio": "1.009780834444",
+        "time_s": "0.0764572267545",
+        "scale_factor": "5.475741700746e-11",
+        "rho_vector_mev4": "30.5920455503",
+        "hubble_per_s": "6.467345642848",
+        "n_to_p_per_s": "260.7517115357",
+        "p_to_n_per_s": "169.3861908894",
+        "n_over_p": "0.6536108208786",
+        "em_entropy_a3_over_t0cubed": "0.8238457306008",
+        "neutrino_entropy_a3_over_t0cubed": "0.8113220890495",
+        "vector_entropy_a3_over_t0cubed": "0.1523596926007"
+      }
+    },
+    {
+      "label": "m10_0_t3",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "2",
+        "te_ratio": "1.019816194553",
+        "tx_ratio": "1.019816194553",
+        "time_s": "0.1773211318255",
+        "scale_factor": "8.322943806539e-11",
+        "rho_vector_mev4": "2.530278536276",
+        "hubble_per_s": "2.819656897905",
+        "n_to_p_per_s": "39.23582302787",
+        "p_to_n_per_s": "20.59797691569",
+        "n_over_p": "0.5385401748855",
+        "em_entropy_a3_over_t0cubed": "0.8550476274006",
+        "neutrino_entropy_a3_over_t0cubed": "0.8695726897223",
+        "vector_entropy_a3_over_t0cubed": "0.06339771090408"
+      }
+    },
+    {
+      "label": "m10_0_t4",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "1.5",
+        "te_ratio": "1.024435988617",
+        "tx_ratio": "1.024435988617",
+        "time_s": "0.3189438432243",
+        "scale_factor": "1.116626147185e-10",
+        "rho_vector_mev4": "0.2840287071986",
+        "hubble_per_s": "1.571016964412",
+        "n_to_p_per_s": "10.38209464933",
+        "p_to_n_per_s": "4.41327664671",
+        "n_over_p": "0.4544608986995",
+        "em_entropy_a3_over_t0cubed": "0.8680698249241",
+        "neutrino_entropy_a3_over_t0cubed": "0.8979888454076",
+        "vector_entropy_a3_over_t0cubed": "0.02225572536047"
+      }
+    },
+    {
+      "label": "m10_0_t5",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "1",
+        "te_ratio": "1.022935165699",
+        "tx_ratio": "1.022935165699",
+        "time_s": "0.7251853484642",
+        "scale_factor": "1.685358114873e-10",
+        "rho_vector_mev4": "0.004981174066475",
+        "hubble_per_s": "0.6912285820704",
+        "n_to_p_per_s": "1.626321807699",
+        "p_to_n_per_s": "0.4520542054004",
+        "n_over_p": "0.3488001095137",
+        "em_entropy_a3_over_t0cubed": "0.8756871592835",
+        "neutrino_entropy_a3_over_t0cubed": "0.9108360687286",
+        "vector_entropy_a3_over_t0cubed": "0.001954480000337"
+      }
+    },
+    {
+      "label": "m10_0_t6",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "0.8",
+        "te_ratio": "1.019164263107",
+        "tx_ratio": "1.019164263107",
+        "time_s": "1.140411980544",
+        "scale_factor": "2.114732007792e-10",
+        "rho_vector_mev4": "0.0002746788563305",
+        "hubble_per_s": "0.4396643827984",
+        "n_to_p_per_s": "0.5962658452422",
+        "p_to_n_per_s": "0.1201544013287",
+        "n_over_p": "0.3029479106075",
+        "em_entropy_a3_over_t0cubed": "0.8770438666273",
+        "neutrino_entropy_a3_over_t0cubed": "0.9111457249561",
+        "vector_entropy_a3_over_t0cubed": "0.0002634483345216"
+      }
+    },
+    {
+      "label": "m10_0_t7",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "0.6",
+        "te_ratio": "1.011692527547",
+        "tx_ratio": "1.011692527547",
+        "time_s": "2.053054536001",
+        "scale_factor": "2.840092673022e-10",
+        "rho_vector_mev4": "2.450660234847e-06",
+        "hubble_per_s": "0.2444709819562",
+        "n_to_p_per_s": "0.1672231826183",
+        "p_to_n_per_s": "0.01962451934604",
+        "n_over_p": "0.2587795035477",
+        "em_entropy_a3_over_t0cubed": "0.8777028379925",
+        "neutrino_entropy_a3_over_t0cubed": "0.9107857284624",
+        "vector_entropy_a3_over_t0cubed": "7.519274292789e-06"
+      }
+    },
+    {
+      "label": "m10_0_t8",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "0.4",
+        "te_ratio": "0.9925936861411",
+        "tx_ratio": "0.9925936861411",
+        "time_s": "4.778110993785",
+        "scale_factor": "4.342010014419e-10",
+        "rho_vector_mev4": "2.001920865334e-10",
+        "hubble_per_s": "0.1053572623299",
+        "n_to_p_per_s": "0.02915060102622",
+        "p_to_n_per_s": "0.001141917440405",
+        "n_over_p": "0.2210031220437",
+        "em_entropy_a3_over_t0cubed": "0.8778409034965",
+        "neutrino_entropy_a3_over_t0cubed": "0.9107229187123",
+        "vector_entropy_a3_over_t0cubed": "3.276630275015e-09"
+      }
+    },
+    {
+      "label": "m10_0_t9",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "0.2",
+        "te_ratio": "0.9139567436271",
+        "tx_ratio": "0.9139567436271",
+        "time_s": "22.16266037478",
+        "scale_factor": "9.431868196799e-10",
+        "rho_vector_mev4": "8.763307361029e-24",
+        "hubble_per_s": "0.02292641047041",
+        "n_to_p_per_s": "0.002311799598775",
+        "p_to_n_per_s": "3.200936570974e-06",
+        "n_over_p": "0.1931502382245",
+        "em_entropy_a3_over_t0cubed": "0.8775388552444",
+        "neutrino_entropy_a3_over_t0cubed": "0.9109182141833",
+        "vector_entropy_a3_over_t0cubed": "3.144475574928e-21"
+      }
+    },
+    {
+      "label": "m10_0_t10",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "0.1",
+        "te_ratio": "0.7849983747905",
+        "tx_ratio": "0.7849983747905",
+        "time_s": "116.2921954648",
+        "scale_factor": "2.196491943287e-09",
+        "rho_vector_mev4": "2.853204861276e-64",
+        "hubble_per_s": "0.004388618636712",
+        "n_to_p_per_s": "0.001167510149349",
+        "p_to_n_per_s": "1.015978576238e-09",
+        "n_over_p": "0.1664283265061",
+        "em_entropy_a3_over_t0cubed": "0.8774253853266",
+        "neutrino_entropy_a3_over_t0cubed": "0.9112014900795",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m10_0_t11",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "0.07",
+        "te_ratio": "0.7459631615454",
+        "tx_ratio": "0.7459631615454",
+        "time_s": "259.0490046447",
+        "scale_factor": "3.30204876029e-09",
+        "rho_vector_mev4": "2.967739239831e-98",
+        "hubble_per_s": "0.001958663064802",
+        "n_to_p_per_s": "0.001141861526217",
+        "p_to_n_per_s": "1.679161040211e-12",
+        "n_over_p": "0.03012346795863",
+        "em_entropy_a3_over_t0cubed": "0.8773559742116",
+        "neutrino_entropy_a3_over_t0cubed": "0.9112048308922",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m10_0_t12",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "0.04",
+        "te_ratio": "0.7342965183573",
+        "tx_ratio": "0.7342965183573",
+        "time_s": "809.8027573028",
+        "scale_factor": "5.870458951672e-09",
+        "rho_vector_mev4": "3.025826393522e-146",
+        "hubble_per_s": "0.0006208655365488",
+        "n_to_p_per_s": "0.001137558657948",
+        "p_to_n_per_s": "4.404160736616e-19",
+        "n_over_p": "2.874910399577e-07",
+        "em_entropy_a3_over_t0cubed": "0.8773531820984",
+        "neutrino_entropy_a3_over_t0cubed": "0.9112338674304",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m10_0_t13",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "0.02",
+        "te_ratio": "0.7341360002629",
+        "tx_ratio": "0.7341360002629",
+        "time_s": "3227.316023422",
+        "scale_factor": "1.174345422819e-08",
+        "rho_vector_mev4": "4.353087738854e-204",
+        "hubble_per_s": "0.0001551499165092",
+        "n_to_p_per_s": "0.001137188010256",
+        "p_to_n_per_s": "6.665096856112e-34",
+        "n_over_p": "3.081396869705e-08",
+        "em_entropy_a3_over_t0cubed": "0.8773392639484",
+        "neutrino_entropy_a3_over_t0cubed": "0.9112266941982",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m10_0_t14",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "0.01",
+        "te_ratio": "0.7341362637531",
+        "tx_ratio": "0.7341362637531",
+        "time_s": "12896.06130513",
+        "scale_factor": "2.348695448467e-08",
+        "rho_vector_mev4": "5.77123113199e-263",
+        "hubble_per_s": "3.878756660454e-05",
+        "n_to_p_per_s": "0.001137181343026",
+        "p_to_n_per_s": "7.804260609001e-63",
+        "n_over_p": "3.21192450326e-09",
+        "em_entropy_a3_over_t0cubed": "0.8773444140922",
+        "neutrino_entropy_a3_over_t0cubed": "0.911233032674",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m10_0_t15",
+      "values": {
+        "mass_index": "10",
+        "transport": "0",
+        "photon_mev": "0.0052",
+        "te_ratio": "0.7341362963888",
+        "tx_ratio": "0.7341362963888",
+        "time_s": "47681.11201",
+        "scale_factor": "4.516738742936e-08",
+        "rho_vector_mev4": "8.720370307934e-317",
+        "hubble_per_s": "1.048819886507e-05",
+        "n_to_p_per_s": "0.001137188830163",
+        "p_to_n_per_s": "1.658601958693e-115",
+        "n_over_p": "1.160124102516e-10",
+        "em_entropy_a3_over_t0cubed": "0.8773541612645",
+        "neutrino_entropy_a3_over_t0cubed": "0.9112432778707",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m10_1_t0",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "8",
+        "te_ratio": "1.000047986597",
+        "tx_ratio": "1.000980403597",
+        "time_s": "0.008794597957757",
+        "scale_factor": "2.001767917328e-11",
+        "rho_vector_mev4": "3400.31592928",
+        "hubble_per_s": "48.19404204562",
+        "n_to_p_per_s": "28478.32356727",
+        "p_to_n_per_s": "24283.58803521",
+        "n_over_p": "0.8529402166385",
+        "em_entropy_a3_over_t0cubed": "0.7645597121615",
+        "neutrino_entropy_a3_over_t0cubed": "0.7314805898126",
+        "vector_entropy_a3_over_t0cubed": "0.3364685351745"
+      }
+    },
+    {
+      "label": "m10_1_t1",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "5",
+        "te_ratio": "1.000265929835",
+        "tx_ratio": "1.005640079467",
+        "time_s": "0.02558276526208",
+        "scale_factor": "3.243914120427e-11",
+        "rho_vector_mev4": "416.8912650881",
+        "hubble_per_s": "18.51864520472",
+        "n_to_p_per_s": "2948.320582222",
+        "p_to_n_per_s": "2281.143507851",
+        "n_over_p": "0.7744756777319",
+        "em_entropy_a3_over_t0cubed": "0.7940128023038",
+        "neutrino_entropy_a3_over_t0cubed": "0.767273913612",
+        "vector_entropy_a3_over_t0cubed": "0.2713500995321"
+      }
+    },
+    {
+      "label": "m10_1_t2",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "3",
+        "te_ratio": "1.000982041655",
+        "tx_ratio": "1.022861268211",
+        "time_s": "0.07578166567518",
+        "scale_factor": "5.497619009138e-11",
+        "rho_vector_mev4": "32.90610246276",
+        "hubble_per_s": "6.524949774348",
+        "n_to_p_per_s": "254.824371424",
+        "p_to_n_per_s": "165.9050242316",
+        "n_over_p": "0.655209762975",
+        "em_entropy_a3_over_t0cubed": "0.8337598026979",
+        "neutrino_entropy_a3_over_t0cubed": "0.8355420231931",
+        "vector_entropy_a3_over_t0cubed": "0.1639265758535"
+      }
+    },
+    {
+      "label": "m10_1_t3",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "2",
+        "te_ratio": "1.001592233044",
+        "tx_ratio": "1.044624017343",
+        "time_s": "0.1748589351186",
+        "scale_factor": "8.335533391734e-11",
+        "rho_vector_mev4": "2.992535104923",
+        "hubble_per_s": "2.860306971259",
+        "n_to_p_per_s": "37.47091057121",
+        "p_to_n_per_s": "19.66949744906",
+        "n_over_p": "0.5394995631689",
+        "em_entropy_a3_over_t0cubed": "0.8589336272865",
+        "neutrino_entropy_a3_over_t0cubed": "0.9017327551117",
+        "vector_entropy_a3_over_t0cubed": "0.07369197701295"
+      }
+    },
+    {
+      "label": "m10_1_t4",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "1.5",
+        "te_ratio": "1.001412680323",
+        "tx_ratio": "1.056344629535",
+        "time_s": "0.3138375712555",
+        "scale_factor": "1.117245052595e-10",
+        "rho_vector_mev4": "0.3675259821166",
+        "hubble_per_s": "1.597326308183",
+        "n_to_p_per_s": "9.809812705086",
+        "p_to_n_per_s": "4.151828230824",
+        "n_over_p": "0.4549612474417",
+        "em_entropy_a3_over_t0cubed": "0.8695140440498",
+        "neutrino_entropy_a3_over_t0cubed": "0.9375153994754",
+        "vector_entropy_a3_over_t0cubed": "0.02804731849368"
+      }
+    },
+    {
+      "label": "m10_1_t5",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "1",
+        "te_ratio": "0.9991428751929",
+        "tx_ratio": "1.058922198113",
+        "time_s": "0.712687211653",
+        "scale_factor": "1.685532606045e-10",
+        "rho_vector_mev4": "0.007399464180893",
+        "hubble_per_s": "0.7035790351036",
+        "n_to_p_per_s": "1.537496442833",
+        "p_to_n_per_s": "0.422580271603",
+        "n_over_p": "0.3499667172509",
+        "em_entropy_a3_over_t0cubed": "0.8759591765443",
+        "neutrino_entropy_a3_over_t0cubed": "0.9568048703023",
+        "vector_entropy_a3_over_t0cubed": "0.002812357319563"
+      }
+    },
+    {
+      "label": "m10_1_t6",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "0.8",
+        "te_ratio": "0.9962681021972",
+        "tx_ratio": "1.055243649987",
+        "time_s": "1.120486129112",
+        "scale_factor": "2.114816055798e-10",
+        "rho_vector_mev4": "0.0004443398722589",
+        "hubble_per_s": "0.4475656158256",
+        "n_to_p_per_s": "0.5656727187519",
+        "p_to_n_per_s": "0.1123124138565",
+        "n_over_p": "0.3049354051354",
+        "em_entropy_a3_over_t0cubed": "0.877148442599",
+        "neutrino_entropy_a3_over_t0cubed": "0.9580684567576",
+        "vector_entropy_a3_over_t0cubed": "0.0004125146109878"
+      }
+    },
+    {
+      "label": "m10_1_t7",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "0.6",
+        "te_ratio": "0.989763110064",
+        "tx_ratio": "1.047343154627",
+        "time_s": "2.016943281241",
+        "scale_factor": "2.840122836369e-10",
+        "rho_vector_mev4": "4.554212848511e-06",
+        "hubble_per_s": "0.248854736325",
+        "n_to_p_per_s": "0.1592719886202",
+        "p_to_n_per_s": "0.01833189453556",
+        "n_over_p": "0.2618305800431",
+        "em_entropy_a3_over_t0cubed": "0.8777308033511",
+        "neutrino_entropy_a3_over_t0cubed": "0.9579770720732",
+        "vector_entropy_a3_over_t0cubed": "1.352237670035e-05"
+      }
+    },
+    {
+      "label": "m10_1_t8",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "0.4",
+        "te_ratio": "0.9715934128982",
+        "tx_ratio": "1.027388967754",
+        "time_s": "4.694246856485",
+        "scale_factor": "4.342010321014e-10",
+        "rho_vector_mev4": "4.967431110241e-10",
+        "hubble_per_s": "0.1072218564602",
+        "n_to_p_per_s": "0.02789741121295",
+        "p_to_n_per_s": "0.001066858860677",
+        "n_over_p": "0.2251437017553",
+        "em_entropy_a3_over_t0cubed": "0.8778410894529",
+        "neutrino_entropy_a3_over_t0cubed": "0.9579748164915",
+        "vector_entropy_a3_over_t0cubed": "7.86868616221e-09"
+      }
+    },
+    {
+      "label": "m10_1_t9",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "0.2",
+        "te_ratio": "0.8948973244323",
+        "tx_ratio": "0.9458730727397",
+        "time_s": "21.78514174731",
+        "scale_factor": "9.431857178982e-10",
+        "rho_vector_mev4": "5.855039338759e-23",
+        "hubble_per_s": "0.02331143192305",
+        "n_to_p_per_s": "0.002259555780878",
+        "p_to_n_per_s": "3.073444593593e-06",
+        "n_over_p": "0.1979930567951",
+        "em_entropy_a3_over_t0cubed": "0.8775357799624",
+        "neutrino_entropy_a3_over_t0cubed": "0.9581801818116",
+        "vector_entropy_a3_over_t0cubed": "2.03181688847e-20"
+      }
+    },
+    {
+      "label": "m10_1_t10",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "0.1",
+        "te_ratio": "0.7687121418546",
+        "tx_ratio": "0.8123681499977",
+        "time_s": "114.4325853731",
+        "scale_factor": "2.19649126062e-09",
+        "rho_vector_mev4": "5.861295022455e-63",
+        "hubble_per_s": "0.004457049777218",
+        "n_to_p_per_s": "0.001165744876254",
+        "p_to_n_per_s": "9.346407295943e-10",
+        "n_over_p": "0.1710829369098",
+        "em_entropy_a3_over_t0cubed": "0.8774245672181",
+        "neutrino_entropy_a3_over_t0cubed": "0.9584666313677",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m10_1_t11",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "0.07",
+        "te_ratio": "0.7305025554344",
+        "tx_ratio": "0.7719635761471",
+        "time_s": "255.0217725277",
+        "scale_factor": "3.302048384905e-09",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "0.001988683140185",
+        "n_to_p_per_s": "0.001141517401046",
+        "p_to_n_per_s": "1.495885984797e-12",
+        "n_over_p": "0.03146200711823",
+        "em_entropy_a3_over_t0cubed": "0.8773556749916",
+        "neutrino_entropy_a3_over_t0cubed": "0.9584673178353",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m10_1_t12",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "0.04",
+        "te_ratio": "0.7190851051177",
+        "tx_ratio": "0.7598863659895",
+        "time_s": "797.486824608",
+        "scale_factor": "5.870458827531e-09",
+        "rho_vector_mev4": "0",
+        "hubble_per_s": "0.0006303460709735",
+        "n_to_p_per_s": "0.001137524349613",
+        "p_to_n_per_s": "3.76030342474e-19",
+        "n_over_p": "3.105832670752e-07",
+        "em_entropy_a3_over_t0cubed": "0.8773531264392",
+        "neutrino_entropy_a3_over_t0cubed": "0.9584964845195",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m10_1_t13",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "0.02",
+        "te_ratio": "0.7189293991328",
+        "tx_ratio": "0.7597194639298",
+        "time_s": "3178.64140048",
+        "scale_factor": "1.174345419782e-08",
+        "rho_vector_mev4": "1.435258966124e-201",
+        "hubble_per_s": "0.0001575189525212",
+        "n_to_p_per_s": "0.001137185877205",
+        "p_to_n_per_s": "5.503327225025e-34",
+        "n_over_p": "3.327032133169e-08",
+        "em_entropy_a3_over_t0cubed": "0.8773392571408",
+        "neutrino_entropy_a3_over_t0cubed": "0.9584886622979",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m10_1_t14",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "0.01",
+        "te_ratio": "0.7189298430825",
+        "tx_ratio": "0.7597196380081",
+        "time_s": "12701.97182",
+        "scale_factor": "2.348695447677e-08",
+        "rho_vector_mev4": "6.781495885829e-259",
+        "hubble_per_s": "3.937982676665e-05",
+        "n_to_p_per_s": "0.00113718121043",
+        "p_to_n_per_s": "6.342031999019e-63",
+        "n_over_p": "3.463079405296e-09",
+        "em_entropy_a3_over_t0cubed": "0.8773444132058",
+        "neutrino_entropy_a3_over_t0cubed": "0.9584952951893",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    },
+    {
+      "label": "m10_1_t15",
+      "values": {
+        "mass_index": "10",
+        "transport": "1",
+        "photon_mev": "0.0052",
+        "te_ratio": "0.7189298978472",
+        "tx_ratio": "0.7597196596552",
+        "time_s": "46963.86638046",
+        "scale_factor": "4.516738742713e-08",
+        "rho_vector_mev4": "2.210189517459e-313",
+        "hubble_per_s": "1.064834663061e-05",
+        "n_to_p_per_s": "0.001137188820563",
+        "p_to_n_per_s": "1.339629022484e-115",
+        "n_over_p": "1.238414053511e-10",
+        "em_entropy_a3_over_t0cubed": "0.8773541611346",
+        "neutrino_entropy_a3_over_t0cubed": "0.9585060675017",
+        "vector_entropy_a3_over_t0cubed": "0"
+      }
+    }
+  ]
+}

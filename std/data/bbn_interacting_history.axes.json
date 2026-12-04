@@ -1,0 +1,390 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "bbn_interacting_history_axes",
+  "items": [
+    {
+      "id": "m0_0_t0",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m0_0_t1",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m0_0_t2",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m0_0_t3",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m0_0_t4",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m0_0_t5",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m0_0_t6",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m0_0_t7",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m0_0_t8",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m0_0_t9",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m0_0_t10",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m0_0_t11",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m0_0_t12",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m0_0_t13",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m0_0_t14",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m0_0_t15",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t0",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t1",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t2",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t3",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t4",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t5",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t6",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t7",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t8",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t9",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t10",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t11",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t12",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t13",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t14",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m5_0_t15",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t0",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t1",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t2",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t3",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t4",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t5",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t6",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t7",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t8",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t9",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t10",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t11",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t12",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t13",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t14",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_0_t15",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t0",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t1",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t2",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t3",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t4",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t5",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t6",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t7",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t8",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t9",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t10",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t11",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t12",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t13",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t14",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "m10_1_t15",
+      "role": "bbn.thermal_history_grid",
+      "unit": "1",
+      "coordinate": ""
+    }
+  ]
+}
