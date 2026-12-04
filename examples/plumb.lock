@@ -2020,6 +2020,16 @@
       ],
       "artifacts": []
     },
+    "particle.na64_mu": {
+      "path": "particle/na64_mu.plumb",
+      "sha256": "be5f6930483afa7fd39edc8bd7fab1401ba449151ee3e6ef549be01f8d9ba138",
+      "byte_length": 4216,
+      "revision": 1,
+      "imports": [
+        "std.particle.na64_mu"
+      ],
+      "artifacts": []
+    },
     "particle.neutral_b_phase": {
       "path": "particle/neutral_b_phase.plumb",
       "sha256": "3efebc2aa118c55b59a5e6862ce8bc417caae71350f9c240aca2e1838b4ac284",

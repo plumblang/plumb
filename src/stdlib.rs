@@ -1058,6 +1058,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/particle/muon_decay.plumb"),
     ),
     (
+        "std.particle.na64_mu",
+        "std/particle/na64_mu.plumb",
+        include_str!("../std/particle/na64_mu.plumb"),
+    ),
+    (
         "std.particle.neutral_b_phase",
         "std/particle/neutral_b_phase.plumb",
         include_str!("../std/particle/neutral_b_phase.plumb"),
@@ -1604,6 +1609,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/megamaser_2020_disks.table.json",
         include_str!("../std/data/megamaser_2020_disks.table.json"),
+    ),
+    (
+        "data/na64_mu_2022_pilot.axes.json",
+        include_str!("../std/data/na64_mu_2022_pilot.axes.json"),
+    ),
+    (
+        "data/na64_mu_2022_pilot.table.json",
+        include_str!("../std/data/na64_mu_2022_pilot.table.json"),
+    ),
+    (
+        "data/na64_mu_fig4_ccfr.axes.json",
+        include_str!("../std/data/na64_mu_fig4_ccfr.axes.json"),
+    ),
+    (
+        "data/na64_mu_fig4_ccfr.table.json",
+        include_str!("../std/data/na64_mu_fig4_ccfr.table.json"),
     ),
     (
         "data/pantheon_calibrator_axes.json",

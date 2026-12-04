@@ -1,0 +1,90 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "na64_mu_2022_pilot",
+  "items": [
+    {
+      "id": "m1",
+      "role": "na64.reference_equivalent_coupling",
+      "unit": "Dimensionless",
+      "coordinate": "m_Zprime_c2=1 MeV"
+    },
+    {
+      "id": "m3",
+      "role": "na64.reference_equivalent_coupling",
+      "unit": "Dimensionless",
+      "coordinate": "m_Zprime_c2=3 MeV"
+    },
+    {
+      "id": "m5",
+      "role": "na64.reference_equivalent_coupling",
+      "unit": "Dimensionless",
+      "coordinate": "m_Zprime_c2=5 MeV"
+    },
+    {
+      "id": "m7",
+      "role": "na64.reference_equivalent_coupling",
+      "unit": "Dimensionless",
+      "coordinate": "m_Zprime_c2=7 MeV"
+    },
+    {
+      "id": "m10",
+      "role": "na64.reference_equivalent_coupling",
+      "unit": "Dimensionless",
+      "coordinate": "m_Zprime_c2=10 MeV"
+    },
+    {
+      "id": "m20",
+      "role": "na64.reference_equivalent_coupling",
+      "unit": "Dimensionless",
+      "coordinate": "m_Zprime_c2=20 MeV"
+    },
+    {
+      "id": "m40",
+      "role": "na64.reference_equivalent_coupling",
+      "unit": "Dimensionless",
+      "coordinate": "m_Zprime_c2=40 MeV"
+    },
+    {
+      "id": "m70",
+      "role": "na64.reference_equivalent_coupling",
+      "unit": "Dimensionless",
+      "coordinate": "m_Zprime_c2=70 MeV"
+    },
+    {
+      "id": "m100",
+      "role": "na64.reference_equivalent_coupling",
+      "unit": "Dimensionless",
+      "coordinate": "m_Zprime_c2=100 MeV"
+    },
+    {
+      "id": "m200",
+      "role": "na64.reference_equivalent_coupling",
+      "unit": "Dimensionless",
+      "coordinate": "m_Zprime_c2=200 MeV"
+    },
+    {
+      "id": "m300",
+      "role": "na64.reference_equivalent_coupling",
+      "unit": "Dimensionless",
+      "coordinate": "m_Zprime_c2=300 MeV"
+    },
+    {
+      "id": "m500",
+      "role": "na64.reference_equivalent_coupling",
+      "unit": "Dimensionless",
+      "coordinate": "m_Zprime_c2=500 MeV"
+    },
+    {
+      "id": "m700",
+      "role": "na64.reference_equivalent_coupling",
+      "unit": "Dimensionless",
+      "coordinate": "m_Zprime_c2=700 MeV"
+    },
+    {
+      "id": "m1000",
+      "role": "na64.reference_equivalent_coupling",
+      "unit": "Dimensionless",
+      "coordinate": "m_Zprime_c2=1000 MeV"
+    }
+  ]
+}

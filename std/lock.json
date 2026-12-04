@@ -2385,6 +2385,22 @@
       ],
       "artifacts": []
     },
+    "std.particle.na64_mu": {
+      "path": "particle/na64_mu.plumb",
+      "sha256": "e0feca2dc39f27e5bacd4704557c80c4f7790cfe0d1e07d9371badd692416f70",
+      "byte_length": 7756,
+      "revision": 1,
+      "imports": [
+        "std.particle.neutrino_trident",
+        "std.leptons"
+      ],
+      "artifacts": [
+        "data/na64_mu_2022_pilot.axes.json",
+        "data/na64_mu_2022_pilot.table.json",
+        "data/na64_mu_fig4_ccfr.axes.json",
+        "data/na64_mu_fig4_ccfr.table.json"
+      ]
+    },
     "std.particle.neutral_b_phase": {
       "path": "particle/neutral_b_phase.plumb",
       "sha256": "e5d355c5ce64fb41924fbf71768059bf180d233e9be19845a20effbd466172f0",
@@ -3212,6 +3228,26 @@
       "path": "data/megamaser_2020_disks.table.json",
       "sha256": "4422f65685363a2af8b453830ac77972a90f6cde9ecade20e4243f95edf67c34",
       "byte_length": 1746
+    },
+    "data/na64_mu_2022_pilot.axes.json": {
+      "path": "data/na64_mu_2022_pilot.axes.json",
+      "sha256": "4be48ad1902bcfec6654ec4f4d06da0e25ee0adee7477aa2826e4e6b00171d3e",
+      "byte_length": 2286
+    },
+    "data/na64_mu_2022_pilot.table.json": {
+      "path": "data/na64_mu_2022_pilot.table.json",
+      "sha256": "b3cde099410034dcceddfc78b9e0edb329a1386bd43e9d6ac030af14096451d1",
+      "byte_length": 1942
+    },
+    "data/na64_mu_fig4_ccfr.axes.json": {
+      "path": "data/na64_mu_fig4_ccfr.axes.json",
+      "sha256": "a27b6407ccb5aa32a340e1834957a490532623100bf4d3ebb5f5a4c98f13a4ba",
+      "byte_length": 2131
+    },
+    "data/na64_mu_fig4_ccfr.table.json": {
+      "path": "data/na64_mu_fig4_ccfr.table.json",
+      "sha256": "d52795b3e8db940016015f64d5ab06da3854198dc48330f073b1b168685b92df",
+      "byte_length": 1941
     },
     "data/pantheon_calibrator_axes.json": {
       "path": "data/pantheon_calibrator_axes.json",

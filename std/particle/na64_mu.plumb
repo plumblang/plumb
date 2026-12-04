@@ -1,0 +1,124 @@
+import std.particle.neutrino_trident
+import std.leptons (lepton.delta_a_mu, vector_10mev_lo, vector_10mev_hi, delta_a_mu_wp25, delta_a_mu_wp20, stat.wp25_lattice_hvp, stat.wp20_dispersive_hvp)
+
+roles na64 {
+  signal_box_candidates "Observed candidate events in the 2022 NA64 muon signal box"
+  muons_on_target "Number of incident muons on target in the two trigger configurations"
+  invisible_branching_fraction "Fraction of produced Z' decays invisible to NA64"
+  reference_equivalent_coupling "Vanilla-model coupling yielding the same selected signal at the same mass"
+}
+
+release na64_mu_2022: "Andreev et al. (NA64), Phys. Rev. Lett. 132, 211803 (2024), doi:10.1103/PhysRevLett.132.211803. 2022 muon pilot data, Eq. (1), Table I and Fig. 4 left. Preprint arXiv:2401.01708, Fig. 3."
+
+assumption calibration.na64_mu_signal_box: CalibrationAndInstrument "Use the 160 GeV/c muon beam, active Pb/scintillator target, both trigger configurations, and the published acceptance and efficiency for p_out <= 80 GeV/c and E_CAL < 12 GeV, with the veto and pile-up corrections."
+
+assumption regime.na64_mu_bremsstrahlung: RegimeApproximation "At fixed mass the muon bremsstrahlung rate is proportional to g'^2 with the published Z' production kinematics, including the collaboration's cross-section and yield systematics."
+
+assumption regime.na64_mu_invisible_scaling: RegimeApproximation "All invisible decays have the same missing-momentum acceptance as neutrinos, visible decays give negligible accepted signal, and the new decay channels leave production and the narrow-width approximation intact. At or below the dimuon threshold, the reference tree-level invisible branching fraction is unity."
+
+assumption stat.na64_mu_2022_cls: StatisticalModel "Use the observed 90% modified-frequentist exclusion in Fig. 4, from the profile likelihood for the two trigger samples and the background and signal uncertainties. The data are zero candidates with estimated background 0.07 +/- 0.03."
+
+assumption regime.na64_mu_fig4_reading: RegimeApproximation "Use only the tabulated mass points digitized from the published vector paths. Allow 6% relative reading uncertainty (curve stroke, coordinate rounding and tabulation) as a deterministic shift."
+
+measurement na64_mu_2022_exposure: na64.muons_on_target = 1.98e10 +- 0.02e10 {
+  derived from benchmark.na64_mu_2022_pilot_triggers
+}
+
+measurement na64_mu_2022_observed: na64.signal_box_candidates {
+  value 0
+  derived from benchmark.na64_mu_2022_pilot_signal_box
+}
+
+-- Fig. 4 (left), magenta path of the journal PDF (SHA-256
+-- 7c2902192f47031ad343e7f08a934419a0139b11594716a72af3a6da0878614b).
+-- Read the path in log coordinates at fixed masses, following the printed
+-- segments, and round the ordinates to four significant digits. The raw
+-- table holds mass in MeV and the observed upper coupling; it has no likelihood.
+artifact na64_mu_2022_pilot_axes: Axes
+  from "data/na64_mu_2022_pilot.axes.json"
+  rows 14
+
+artifact na64_mu_2022_pilot_curve: Table[MeV, Dimensionless]
+  from "data/na64_mu_2022_pilot.table.json"
+  axes na64_mu_2022_pilot_axes
+  rows 14
+
+artifact na64_mu_2022_pilot_reading: Table
+  from "data/na64_mu_2022_pilot.table.json"
+  axes na64_mu_2022_pilot_axes
+  rows 14
+
+inference na64_mu_2022_coupling_limit: Vector[na64_mu_2022_pilot_axes, Dimensionless] {
+  value na64_mu_2022_pilot_curve["upper_limit"]
+  select model coordinate na64_mu_2022_pilot_curve["mass_mev"] == trident.zprime_mass
+  noise published_limit(confidence = 0.9) assuming stat.na64_mu_2022_cls
+  bounded na64_mu_fig4_digitization: abs(delta) <= 0.06 along na64_mu_2022_pilot_reading["upper_limit"]
+  derived from na64_mu_2022_exposure, na64_mu_2022_observed, benchmark.na64_mu_2022_signal_and_control_simulation
+  conditioned on na64_mu_pilot_limit requires ontology.lmu_ltau_vector, calibration.na64_mu_signal_box, regime.na64_mu_bremsstrahlung, regime.na64_mu_invisible_scaling, regime.na64_mu_fig4_reading valid when predicted >= 0
+}
+
+-- Twice the adopted CODATA muon rest energy is 211.316751 MeV.
+-- Fig. 4 does not specify the vanilla-curve normalization above that threshold.
+rule na64_signal_equivalent_coupling: (trident.zprime_mass, trident.zprime_coupling, na64.invisible_branching_fraction) -> na64.reference_equivalent_coupling
+  requires ontology.lmu_ltau_vector, calibration.na64_mu_signal_box, regime.na64_mu_bremsstrahlung, regime.na64_mu_invisible_scaling
+  valid when 1 MeV <= zprime_mass
+  valid when zprime_mass <= 211.316751 MeV
+  valid when 0 <= zprime_coupling
+  valid when 0 < invisible_branching_fraction
+  valid when invisible_branching_fraction <= 1
+  = zprime_coupling * sqrt(invisible_branching_fraction)
+
+-- The gray CCFR curve in NA64 Fig. 4 left uses a finite-mass mediator,
+-- from the CCFR reduction of Altmannshofer et al., PRL 113, 091801 (2014),
+-- Eq. (16) and Figs. 2–3 (arXiv:1406.2332v2). Its limit reuses the CCFR sample.
+assumption regime.ccfr_light_mediator_curve: RegimeApproximation "Use the finite-mass CCFR reduction in NA64 Fig. 4 left, with the same muon and muon-neutrino vector-model couplings and the published CCFR flux and rate normalization."
+
+assumption stat.ccfr_light_mediator_95: StatisticalModel "Use membership in the published 95% C.L. CCFR set for the L_mu - L_tau vector."
+
+artifact na64_mu_fig4_ccfr_axes: Axes
+  from "data/na64_mu_fig4_ccfr.axes.json"
+  rows 14
+
+artifact na64_mu_fig4_ccfr_curve: Table[MeV, Dimensionless]
+  from "data/na64_mu_fig4_ccfr.table.json"
+  axes na64_mu_fig4_ccfr_axes
+  rows 14
+
+artifact na64_mu_fig4_ccfr_reading: Table
+  from "data/na64_mu_fig4_ccfr.table.json"
+  axes na64_mu_fig4_ccfr_axes
+  rows 14
+
+inference ccfr_finite_zprime_coupling_limit: Vector[na64_mu_fig4_ccfr_axes, Dimensionless] {
+  value na64_mu_fig4_ccfr_curve["upper_limit"]
+  select model coordinate na64_mu_fig4_ccfr_curve["mass_mev"] == trident.zprime_mass
+  noise published_limit(confidence = 0.95) assuming stat.ccfr_light_mediator_95
+  bounded ccfr_fig4_digitization: abs(delta) <= 0.06 along na64_mu_fig4_ccfr_reading["upper_limit"]
+  derived from ccfr_muonic_trident
+  conditioned on ccfr_finite_zprime_recast requires ontology.lmu_ltau_vector, regime.ccfr_trident_reference, regime.ccfr_light_mediator_curve, regime.na64_mu_fig4_reading valid when predicted >= 0
+}
+
+assumption regime.lmu_ltau_one_loop: RegimeApproximation "The vector produces the perturbative one-loop contribution from Escudero et al., Eq. (2.4). At 10 MeV use the midpoint of the certified coefficient enclosure from std.leptons, with relative error below 5e-9."
+
+rule muon_anomaly_from_zprime_10mev: (trident.zprime_mass, trident.zprime_coupling) -> lepton.delta_a_mu
+  requires ontology.lmu_ltau_vector, regime.lmu_ltau_one_loop
+  valid when zprime_mass == 10 MeV
+  valid when 0 <= zprime_coupling
+  valid when zprime_coupling <= 0.01
+  = (vector_10mev_lo + vector_10mev_hi) / 2 * zprime_coupling^2
+
+-- The chi2 scopes require the candidate's CCFR cross-section ratio. The
+-- contact rule cannot supply that ratio for a 10 MeV vector. For light points,
+-- examples/particle/na64_mu.plumb tests the finite-mass CCFR and direct NA64
+-- contours alongside g-2 at one fixed point, using each published confidence set.
+scope std.particle.na64_mu.wp25 {
+  allow ontology.lmu_ltau_vector, regime.lmu_ltau_one_loop, stat.wp25_lattice_hvp, regime.ccfr_trident_reference, stat.ccfr_trident_gaussian
+  check muon: delta_a_mu_wp25 accept chi2 <= 4
+  check trident: ccfr_muonic_trident accept chi2 <= 4
+}
+
+scope std.particle.na64_mu.wp20 {
+  allow ontology.lmu_ltau_vector, regime.lmu_ltau_one_loop, stat.wp20_dispersive_hvp, regime.ccfr_trident_reference, stat.ccfr_trident_gaussian
+  check muon: delta_a_mu_wp20 accept chi2 <= 4
+  check trident: ccfr_muonic_trident accept chi2 <= 4
+}

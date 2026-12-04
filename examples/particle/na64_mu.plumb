@@ -1,0 +1,128 @@
+import std.particle.na64_mu
+
+theory lmu_ltau_pilot_candidate {
+  mass: MeV
+  g
+  invisible
+  assume ontology.lmu_ltau_vector, calibration.na64_mu_signal_box, regime.na64_mu_bremsstrahlung
+  assume regime.na64_mu_invisible_scaling, regime.na64_mu_fig4_reading
+  assume regime.ccfr_trident_reference, regime.ccfr_light_mediator_curve, regime.lmu_ltau_one_loop
+  predict trident.zprime_mass = mass
+  predict trident.zprime_coupling = g
+  predict na64.invisible_branching_fraction = invisible
+}
+
+theory wp25_light_point extends lmu_ltau_pilot_candidate {
+  mass in [10, 10] MeV
+  g in [0.0002, 0.0002]
+  invisible in [1, 1]
+  assume stat.wp25_lattice_hvp
+}
+
+theory wp20_light_point extends lmu_ltau_pilot_candidate {
+  mass in [10, 10] MeV
+  g in [0.00057, 0.00057]
+  invisible in [1, 1]
+  assume stat.wp20_dispersive_hvp
+}
+
+-- At zero coupling the vector leaves the CCFR Standard Model rate unchanged.
+theory wp25_zero_coupling extends wp25_light_point {
+  g in [0, 0]
+  predict trident.ccfr_cross_section_ratio = 1
+}
+
+theory wp20_zero_coupling extends wp20_light_point {
+  g in [0, 0]
+  predict trident.ccfr_cross_section_ratio = 1
+}
+
+compare wp25_na64: na64_mu_2022_coupling_limit ~ wp25_light_point
+  at mass = 10 MeV, g = 0.0002, invisible = 1
+  expect compared
+  by exclusion_contour
+
+compare wp25_ccfr: ccfr_finite_zprime_coupling_limit ~ wp25_light_point
+  at mass = 10 MeV, g = 0.0002, invisible = 1
+  expect compared
+  by exclusion_contour
+
+compare wp25_muon: delta_a_mu_wp25 ~ wp25_light_point
+  accept chi2 <= 4
+  expect compared
+  by consistency_graph
+
+-- This g-2 benchmark is close to the digitized NA64 edge. The next
+-- direct-production comparison tests a point farther past that edge.
+compare wp20_na64: na64_mu_2022_coupling_limit ~ wp20_light_point
+  at mass = 10 MeV, g = 0.00057, invisible = 1
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare wp20_ccfr: ccfr_finite_zprime_coupling_limit ~ wp20_light_point
+  at mass = 10 MeV, g = 0.00057, invisible = 1
+  expect compared
+  by exclusion_contour
+
+compare wp20_muon: delta_a_mu_wp20 ~ wp20_light_point
+  accept chi2 <= 4
+  expect compared
+  by consistency_graph
+
+compare na64_clearly_excludes_larger_coupling: na64_mu_2022_coupling_limit ~ lmu_ltau_pilot_candidate
+  at mass = 10 MeV, g = 0.00065, invisible = 1
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare ccfr_excludes_larger_coupling: ccfr_finite_zprime_coupling_limit ~ lmu_ltau_pilot_candidate
+  at mass = 10 MeV, g = 0.001, invisible = 1
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare reduced_invisible_fraction: na64_mu_2022_coupling_limit ~ lmu_ltau_pilot_candidate
+  at mass = 10 MeV, g = 0.0006, invisible = 0.25
+  expect compared
+  by exclusion_contour
+
+compare lowest_tabulated_mass: na64_mu_2022_coupling_limit ~ lmu_ltau_pilot_candidate
+  at mass = 1 MeV, g = 0.0004, invisible = 1
+  expect compared
+  by exclusion_contour
+
+compare na64_above_dimuon_threshold: na64_mu_2022_coupling_limit ~ lmu_ltau_pilot_candidate
+  at mass = 1 GeV, g = 0.005, invisible = 0.5
+  expect blocked domain_violation from na64_signal_equivalent_coupling
+  by exclusion_contour
+
+compare invalid_branching_fraction: na64_mu_2022_coupling_limit ~ lmu_ltau_pilot_candidate
+  at mass = 10 MeV, g = 0.0006, invisible = 1.1
+  expect blocked domain_violation
+  by exclusion_contour
+
+compare beyond_pilot_range: na64_mu_2022_coupling_limit ~ lmu_ltau_pilot_candidate
+  at mass = 1100 MeV, g = 0.0006, invisible = 1
+  expect unassessed no_applicable_checker
+  by exclusion_contour
+
+theory no_na64_acceptance {
+  assume ontology.lmu_ltau_vector, regime.na64_mu_bremsstrahlung, regime.na64_mu_invisible_scaling, regime.na64_mu_fig4_reading
+  predict trident.zprime_mass = 10 MeV
+  predict trident.zprime_coupling = 0.0002
+  predict na64.invisible_branching_fraction = 1
+}
+
+compare na64_requires_acceptance: na64_mu_2022_coupling_limit ~ no_na64_acceptance
+  expect blocked incompatible_conditioning from calibration.na64_mu_signal_box
+  by exclusion_contour
+
+scope wp25_direct_production {
+  check wp25_na64
+  check wp25_ccfr
+  check wp25_muon
+}
+
+scope wp20_direct_production {
+  check wp20_na64
+  check wp20_ccfr
+  check wp20_muon
+}
