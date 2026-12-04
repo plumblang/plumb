@@ -1,0 +1,83 @@
+-- In the same scalar model, the foil and the available stellar mass need their own screening calculations.
+import std.gravity.screened_fifth_force
+
+theory screened_scalar {
+  alpha in [20000, 20000]
+  foil_length in [5, 5] um
+  galaxy_charge in [1e-6, 1e-6]
+  scale in [0.0024, 0.0024] eV
+  assume ontology.conformal_scalar_charge, ontology.inverse_power_chameleon, ontology.cepheid_scalar_hydrostatics
+  assume calibration.sabulsky_2019_sphere, calibration.sabulsky_2019_vacuum, regime.sabulsky_screened_chameleon
+  assume calibration.jain_2013_distance_sample, regime.jain_cepheid_linear_distance
+  predict screening.conformal_strength = alpha
+  predict screening.inverse_power_scale = scale
+  predict screening.eotwash_range = 38.6 um
+  predict screening.eotwash_attractor_charge = 0.01
+  predict screening.eotwash_detector_charge = 0.01
+  predict screening.eotwash_foil_range = foil_length
+  predict screening.cepheid_unscreened_fraction = galaxy_charge
+}
+
+compare foil_suppresses_torque: lee_2020_unit_strength_crossing ~ screened_scalar
+  at alpha = 20000, foil_length = 5 um
+  assuming calibration.lee_2020_platinum_torque, regime.lee_factorized_screened_torque
+  expect compared
+  by exclusion_contour
+
+compare unsuppressed_foil_conflict: lee_2020_unit_strength_crossing ~ screened_scalar
+  at alpha = 20000, foil_length = 38.6 um
+  assuming calibration.lee_2020_platinum_torque, regime.lee_factorized_screened_torque
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare unknown_foil_transfer: lee_2020_unit_strength_crossing ~ screened_scalar
+  assuming calibration.lee_2020_platinum_torque
+  expect blocked incompatible_conditioning
+  by exclusion_contour
+
+compare screened_atom: sabulsky_2019_anomalous_acceleration ~ screened_scalar
+  at alpha = 20000, scale = 0.0024 eV
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare high_gradient_atom: sabulsky_2019_anomalous_acceleration ~ screened_scalar
+  at alpha = 2000000, scale = 0.01 eV
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare greater_stellar_force: jain_2013_cepheid_trgb ~ screened_scalar
+  at alpha = 20000, galaxy_charge = 1e-5
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare source_screening_not_certified: sabulsky_2019_anomalous_acceleration ~ screened_scalar
+  at alpha = 20000, scale = 0.024 eV
+  accept chi2 <= 9
+  expect blocked domain_violation
+  by gaussian_ldlt
+
+theory unit_yukawa {
+  range: um
+  assume ontology.newtonian_plus_yukawa, calibration.lee_2020_platinum_torque, regime.lee_unscreened_yukawa
+  predict screening.yukawa_strength = 1
+  predict screening.eotwash_range = range
+}
+
+compare unit_range_pass: lee_2020_unit_yukawa_range ~ unit_yukawa
+  at range = 30 um
+  expect compared
+  by exclusion_contour
+
+compare unit_range_conflict: lee_2020_unit_yukawa_range ~ unit_yukawa
+  at range = 50 um
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+scope screening_checks {
+  check foil_suppresses_torque
+  check screened_atom
+  check greater_stellar_force
+}

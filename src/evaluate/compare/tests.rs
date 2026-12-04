@@ -521,8 +521,8 @@ fn static_support_conditioning_and_bridges() {
 
     let bridged = Case::new(STATIC)
             .edit(
-                "compare yukawa_vs_torsion_balance: lee_2020_yukawa_range ~ yukawa_point_mass\n  at alpha = 1 / 10",
-                "compare yukawa_vs_torsion_balance: lee_2020_yukawa_range ~ yukawa_point_mass\n  at alpha = 1",
+                "compare yukawa_vs_torsion_balance: lee_2020_yukawa_range ~ yukawa_point_mass\n  at alpha = 1 / 10, lambda_rg = 200",
+                "compare yukawa_vs_torsion_balance: lee_2020_yukawa_range ~ yukawa_point_mass\n  at alpha = 1, lambda_rg = 3e26",
             );
     let src = format!(
             "{}\ndef r_g_lab = 1e-25 um\n",
@@ -531,7 +531,7 @@ fn static_support_conditioning_and_bridges() {
     let out = Case::new(&src).run();
     let f = &out["yukawa_vs_torsion_balance"];
     assert_eq!(class(f), "compared", "{:?}", f);
-    assert_eq!(measure(f, "predicted"), q("2e-23"));
+    assert_eq!(measure(f, "predicted"), q("30"));
     assert_eq!(
         f.bridge_id.as_deref(),
         Some("yukawa_point_mass.gravity.yukawa_range_limit_unit_strength")

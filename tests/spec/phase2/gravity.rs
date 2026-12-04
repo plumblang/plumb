@@ -139,13 +139,13 @@ fn torsion_balance_needs_a_bridge() {
     .edit(replace_in("yukawa_point_mass", "theory yukawa_point_mass {", "theory yukawa_point_mass {\n  predict gravity.yukawa_range_limit_unit_strength = lambda_rg * r_g_lab"))
     .edit(replace_in(
         "yukawa_vs_torsion_balance",
-        "alpha = 1 / 10",
-        "alpha = 1",
+        "alpha = 1 / 10, lambda_rg = 200",
+        "alpha = 1, lambda_rg = 3e26",
     ));
     let checked = bridged.check();
     checked
         .assert_no_code(Code::DimensionMismatch)
-        .assert_not_blocked_for("yukawa_vs_torsion_balance", RefusalReason::MissingBridge);
+        .assert_class("yukawa_vs_torsion_balance", "compared");
     let dimensionless = base_with_bare_bridge();
     dimensionless.assert_code(Code::DimensionMismatch);
 }

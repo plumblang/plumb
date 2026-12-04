@@ -193,7 +193,7 @@ prediction {name}: gravity.yukawa_range_limit_unit_strength {{
   derived from benchmark.upper_limit_probe
 }}
 compare test_{name}: lee_2020_yukawa_range ~ {name}
-  assuming ontology.newtonian_plus_yukawa
+  assuming ontology.newtonian_plus_yukawa, calibration.lee_2020_platinum_torque, regime.lee_unscreened_yukawa
   by exclusion_contour"
         )
         .unwrap();

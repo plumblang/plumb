@@ -1,0 +1,153 @@
+import std.core (c, hbar, G)
+import std.gravity.roles (gravity.yukawa_range_limit_unit_strength)
+
+roles screening {
+  conformal_strength "Unscreened scalar force relative to Newtonian gravity, 2 beta squared."
+  yukawa_strength "Relative strength of a generic attractive Yukawa interaction."
+  eotwash_range: um "Yukawa range of the exterior vacuum perturbation."
+  eotwash_attractor_charge "Effective charge per unit mass of the patterned platinum attractor."
+  eotwash_detector_charge "Effective charge per unit mass of the patterned platinum detector."
+  eotwash_foil_range: um "Linear perturbation decay length in the gold-coated BeCu isolation foil."
+  eotwash_template_strength "Coefficient multiplying Lee et al.'s finite-geometry Yukawa torque template."
+  inverse_power_scale: eV "Lambda of the chameleon potential Lambda^5/phi."
+  atom_extra_acceleration: nm/s^2 "Background-subtracted acceleration of Rb-87 toward the aluminum sphere."
+  cepheid_unscreened_fraction "Effective unscreened enclosed-mass fraction after Cepheid pulsation and sample weighting."
+  cepheid_g_excess "Pulsation-weighted fractional excess in G relative to the screened calibrators."
+  cepheid_trgb_distance_difference "Cepheid distance minus TRGB distance divided by the TRGB distance."
+}
+
+assumption ontology.newtonian_plus_yukawa: PhysicalOntology "Add one attractive Yukawa interaction to the Newtonian potential, with relative strength alpha and range lambda."
+
+assumption ontology.conformal_scalar_charge: PhysicalOntology "A universal attractive scalar couples to matter with beta = M_Pl/M, with reduced Planck mass and linear conformal coupling. The unscreened force has strength 2 beta^2."
+
+assumption ontology.inverse_power_chameleon: PhysicalOntology "Use V(phi) = Lambda^5/phi and linear matter coupling phi/M in the atom chamber."
+
+assumption ontology.cepheid_scalar_hydrostatics: PhysicalOntology "The conformal scalar adds 2 beta squared times the unscreened enclosed-mass fraction to the local force in the Cepheid pulsation equation."
+
+assumptions CalibrationAndInstrument {
+  calibration.lee_2020_platinum_torque "Lee et al. PRL 124, 101101 (2020), doi:10.1103/PhysRevLett.124.101101, Figs. 1 and 5. Keep the Fourier–Bessel torque template of the 55 mm perforated platinum bodies, 54 um detector and 99 um attractor, the 18, 54 and 120 harmonics, 52 um to 3 mm gaps, and the 10 um gold-coated BeCu foil in the vacuum gap."
+  calibration.sabulsky_2019_sphere "Sabulsky et al. PRL 123, 061102 (2019), doi:10.1103/PhysRevLett.123.061102, Figs. 1–2 and Table I. Alternate the 19 mm aluminum sphere at nominal 26.8 mm centre separation, project along its centre, and retain the Newtonian and electromagnetic subtractions of published Eq. (4) (arXiv:1812.08244 Eq. (5))."
+  calibration.sabulsky_2019_vacuum "Stainless-steel walls and the screened aluminum surface have phi approximately zero. Use the geometry correction xi = 1.11 with negligible gas at the reported 9.6e-10 mbar H2 pressure. For the screening guard, enclose the chamber between parallel planes a conservative 1 m from its centre on each side."
+  calibration.jain_2013_distance_sample "Jain, Vikram and Sakstein, ApJ 779, 39 (2013), doi:10.1088/0004-637X/779/1/39, Table 3 unscreened-galaxy subsample. Keep the published environmental selection, metallicity corrections, distance estimators and screened Cepheid anchors."
+}
+
+assumptions RegimeApproximation {
+  regime.lee_factorized_screened_torque "Use only scalar models whose two effective body charges and foil transmission multiply all fitted torque harmonics by a common factor at fixed vacuum range. Approximate transmission relative to a vacuum foil interval by the ratio of planar exponential attenuations. Models with altered transverse transfer, nonlinear foil boundary matching, or shape-dependent plate charges require a new torque calculation."
+  regime.lee_unscreened_yukawa "Use the unmodified attractive vacuum Yukawa torque template, with unit charge per unit mass and no extra shielding of the scalar by the foil."
+  regime.sabulsky_screened_chameleon "Use published Sabulsky Eqs. (6)–(8) (arXiv Eqs. (7), (8), (11)). Require the conservative upper bound on the source thin-shell charge to be at most 0.01, then use the 7.75 mm surface gap and the fitted near-surface gradient. The Rb-87 charge uses an effective spherical nucleus of mass 1.44e-25 kg and radius 5 fm. The fit applies in the wall-screened, negligible-gas regime discussed below Eq. (8)."
+  regime.jain_cepheid_linear_distance "Use the small-enhancement pulsation response of Jain et al. Eq. (14) with an independently supplied Epstein-weighted mean force excess. TRGB stars and Cepheid zero-point calibrators remain screened in this approximation."
+}
+
+assumption stat.lee_95_percent_slice: StatisticalModel "Use only the published 95% Yukawa contour crossing at vacuum range 38.6 um. This slice tests an equivalent attractive torque amplitude against unity without interpolating or assigning a likelihood."
+
+assumption stat.lee_95_percent_unit_range: StatisticalModel "Use the published 95% upper range limit of Lee et al. at unit Yukawa strength, within the 5 um to 9 mm range considered in the fit."
+
+assumption stat.sabulsky_2019_gaussian: StatisticalModel "Treat the published Eq. (4) statistical-noise-dominated 201 nm/s^2 width as one Gaussian scale of the background-subtracted estimate."
+
+assumption stat.jain_2013_empirical_scatter: StatisticalModel "Use the published Table 3 one-sigma scale of 0.017, which includes systematic errors as stated in the caption. The authors estimated the extra galaxy scatter empirically. Plumb adds no further systematic term to this scale."
+
+release lee_2020_torques: "Lee et al. 2020, 95 gap and alignment measurements of the three torsion harmonics in the platinum apparatus."
+
+release sabulsky_2019_rb_interferometry: "Sabulsky et al. 2019, November 2017 interferometry with the alternating aluminum sphere and Table I background estimates."
+
+release jain_2013_unscreened_distances: "Jain et al. 2013, 13 unscreened galaxies in the published Cepheid and TRGB distance comparison."
+
+-- Thickness of the foil is already included in Lee's separation. Its transmission is relative to vacuum.
+def eotwash_relative_foil_transmission(vacuum_range: um, foil_range: um) = exp(10 um / vacuum_range - 10 um / foil_range)
+
+rule eotwash_screened_template: (screening.conformal_strength, screening.eotwash_range, screening.eotwash_attractor_charge, screening.eotwash_detector_charge, screening.eotwash_foil_range) -> screening.eotwash_template_strength
+  requires ontology.conformal_scalar_charge, calibration.lee_2020_platinum_torque, regime.lee_factorized_screened_torque
+  valid when conformal_strength >= 0
+  valid when eotwash_range == 38.6 um
+  valid when eotwash_attractor_charge >= 0
+  valid when eotwash_attractor_charge <= 1
+  valid when eotwash_detector_charge >= 0
+  valid when eotwash_detector_charge <= 1
+  valid when eotwash_foil_range > 0 um
+  valid when eotwash_foil_range <= 38.6 um
+  = conformal_strength * eotwash_attractor_charge * eotwash_detector_charge * eotwash_relative_foil_transmission(eotwash_range, eotwash_foil_range)
+
+inference lee_2020_unit_strength_crossing: screening.eotwash_template_strength {
+  value 1
+  noise published_limit(confidence = 0.95) assuming stat.lee_95_percent_slice
+  derived from lee_2020_torques, benchmark.lee_2020_torque_harmonics
+  conditioned on lee_2020_slice requires calibration.lee_2020_platinum_torque, regime.lee_factorized_screened_torque
+}
+
+rule eotwash_unit_strength_range: (screening.yukawa_strength, screening.eotwash_range) -> gravity.yukawa_range_limit_unit_strength
+  requires ontology.newtonian_plus_yukawa, calibration.lee_2020_platinum_torque, regime.lee_unscreened_yukawa
+  valid when yukawa_strength == 1
+  = eotwash_range
+
+inference lee_2020_unit_yukawa_range: gravity.yukawa_range_limit_unit_strength {
+  value 38.6 um
+  noise published_limit(confidence = 0.95) assuming stat.lee_95_percent_unit_range
+  derived from lee_2020_torques, benchmark.lee_2020_torque_harmonics
+  conditioned on lee_2020_unit_yukawa requires ontology.newtonian_plus_yukawa, calibration.lee_2020_platinum_torque, regime.lee_unscreened_yukawa valid when 5 um <= predicted <= 9 mm
+}
+
+-- Dimensionless compactness gives 3 M phi/(rho R^2) = (phi/M)/(2 beta^2 GM_body/(R c^2)).
+def spherical_thin_shell_charge(field_over_m, strength, compactness) = min(1, field_over_m / (strength * compactness))
+
+def reduced_planck_energy: eV = sqrt(hbar * c^5 / (8 * pi * G))
+
+def sabulsky_gap: m = 7.75 mm
+
+-- Integrating the empty-vacuum Eq. (6) between planar walls at ±Z gives
+-- phi_max^3 = 8 Lambda^5 Z^2 / pi^2. Gas and additional zero-field walls lower the maximum.
+def sabulsky_chamber_field_upper_over_m(scale: eV, strength) = scale / reduced_planck_energy * sqrt(strength / 2) * exp(ln(8 * (scale * 1 m / (hbar * c))^2 / pi^2) / 3)
+
+def sabulsky_source_charge_upper(scale: eV, strength) = spherical_thin_shell_charge(sabulsky_chamber_field_upper_over_m(scale, strength), strength, 7.2 nm/s^2 * (26.8 mm)^2 / (19 mm * c^2))
+
+-- The upper charge scales as Lambda^(5/3) / sqrt(strength) before saturation.
+-- The rectangular guard uses the worst corner of the admitted parameter range.
+claim sabulsky_screened_source_domain: sabulsky_source_charge_upper(0.01 eV, 20000) < 0.01
+  expect conditional_result
+  by interval_enclosure
+
+-- Published Eq. (8), natural-unit length x/(hbar c), converted back to a dimensionless phi/M.
+def sabulsky_local_field_over_m(scale: eV, strength) = 1.11 * scale / reduced_planck_energy * sqrt(strength / 2) * exp(ln(4.5 * (scale * sabulsky_gap / (hbar * c))^2) / 3)
+
+def sabulsky_atom_charge(field_over_m, strength) = spherical_thin_shell_charge(field_over_m, strength, G * 1.44e-25 kg / (5e-15 m * c^2))
+
+-- Published Eq. (7) with the screened source boundary condition of Eq. (8).
+def sabulsky_thin_shell_acceleration(scale: eV, strength): nm/s^2 = sabulsky_atom_charge(sabulsky_local_field_over_m(scale, strength), strength) * c^2 * (2 / 3) * sabulsky_local_field_over_m(scale, strength) / sabulsky_gap
+
+rule sabulsky_chamber_acceleration: (screening.conformal_strength, screening.inverse_power_scale) -> screening.atom_extra_acceleration
+  requires ontology.conformal_scalar_charge, ontology.inverse_power_chameleon, calibration.sabulsky_2019_sphere, calibration.sabulsky_2019_vacuum, regime.sabulsky_screened_chameleon
+  valid when conformal_strength >= 20000
+  valid when conformal_strength < 2e20
+  valid when inverse_power_scale > 1e-5 eV
+  valid when inverse_power_scale <= 0.01 eV
+  = sabulsky_thin_shell_acceleration(inverse_power_scale, conformal_strength)
+
+inference sabulsky_2019_anomalous_acceleration: screening.atom_extra_acceleration = -77 +- 201 nm/s^2 {
+  assuming stat.sabulsky_2019_gaussian
+  derived from sabulsky_2019_rb_interferometry
+  conditioned on sabulsky_2019_eq4 requires calibration.sabulsky_2019_sphere
+}
+
+rule screened_cepheid_effective_g: (screening.conformal_strength, screening.cepheid_unscreened_fraction) -> screening.cepheid_g_excess
+  requires ontology.conformal_scalar_charge, ontology.cepheid_scalar_hydrostatics
+  valid when conformal_strength >= 0
+  valid when cepheid_unscreened_fraction >= 0
+  valid when cepheid_unscreened_fraction <= 1
+  = conformal_strength * cepheid_unscreened_fraction
+
+rule jain_cepheid_distance_response: (screening.cepheid_g_excess) -> screening.cepheid_trgb_distance_difference
+  requires calibration.jain_2013_distance_sample, regime.jain_cepheid_linear_distance
+  valid when cepheid_g_excess >= 0
+  valid when cepheid_g_excess <= 0.25
+  = -0.3 * cepheid_g_excess
+
+inference jain_2013_cepheid_trgb: screening.cepheid_trgb_distance_difference = 0.003 +- 0.017 {
+  assuming stat.jain_2013_empirical_scatter
+  derived from jain_2013_unscreened_distances
+  conditioned on jain_2013_table3 requires calibration.jain_2013_distance_sample
+}
+
+scope std.gravity.screened_fifth_force {
+  allow ontology.conformal_scalar_charge, ontology.inverse_power_chameleon, ontology.cepheid_scalar_hydrostatics, calibration.sabulsky_2019_sphere, calibration.sabulsky_2019_vacuum, calibration.jain_2013_distance_sample, regime.sabulsky_screened_chameleon, regime.jain_cepheid_linear_distance
+  check atom_chamber: sabulsky_2019_anomalous_acceleration accept chi2 <= 9
+  check stellar_distance: jain_2013_cepheid_trgb accept chi2 <= 9
+}

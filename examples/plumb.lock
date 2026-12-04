@@ -1449,14 +1449,25 @@
       ],
       "artifacts": []
     },
+    "gravity.screened_fifth_force": {
+      "path": "gravity/screened_fifth_force.plumb",
+      "sha256": "79d234b0a5a3a9efed02248e3fe59a37d64aac3476e20d4fd9d3a67c0e37bb5d",
+      "byte_length": 3085,
+      "revision": 1,
+      "imports": [
+        "std.gravity.screened_fifth_force"
+      ],
+      "artifacts": []
+    },
     "gravity.static_support": {
       "path": "gravity/static_support.plumb",
-      "sha256": "46e43092036b336889dcd2f28ebc67c98c274e8f2e55b6780e4ff6425528dbf1",
-      "byte_length": 5229,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "f799720581a89946dc7b0bb7b1186a0fef5837586cbcc77da6003a44044b6c85",
+      "byte_length": 4459,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
-        "std.gravity.roles"
+        "std.gravity.roles",
+        "std.gravity.screened_fifth_force"
       ],
       "artifacts": []
     },

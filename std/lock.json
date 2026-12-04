@@ -1897,6 +1897,17 @@
       ],
       "artifacts": []
     },
+    "std.gravity.screened_fifth_force": {
+      "path": "gravity/screened_fifth_force.plumb",
+      "sha256": "f721a0d5b31a0b4457b817c188d8fa6d8ff5933eb139c35db8ea9786a2367109",
+      "byte_length": 12403,
+      "revision": 1,
+      "imports": [
+        "std.core",
+        "std.gravity.roles"
+      ],
+      "artifacts": []
+    },
     "std.gravity.weak_field": {
       "path": "gravity/weak_field.plumb",
       "sha256": "761a957d0d7bb9daadffab87f0157ef3c3d8524feeffbff8ffdb0aeff9ce6d3e",
