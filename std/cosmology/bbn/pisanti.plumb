@@ -88,10 +88,23 @@ theory pisanti_2021_bbn {
   predict bbn.yp_fit_residual = yp_error
 }
 
--- Eqs. (16)–(17) at their fiducial point: omega_b = 0.02242,
--- N_eff = 3.045 and tau_n = 879.4 s. These derivatives are local.
-def pisanti_dh_lifetime_slope = 2.51e-5 * 0.43 / (879.4 s)
-def pisanti_yp_lifetime_slope = 0.2469 * 0.72 / (879.4 s)
+-- Pisanti et al., arXiv:2011.11537v1, at the fiducial point: omega_b = 0.02242,
+-- N_eff = 3.045 and tau_n = 879.4 s. The four rate directions are
+-- fractional changes of p(n,gamma)D, D(p,gamma)He3, D(d,n)He3 and D(d,p)T,
+-- in that order. These are directional derivatives of the published scaling
+-- laws at the pivot, with no finite-displacement remainder estimate.
+-- Eq. (16), including all four D/H rate exponents in the order above.
+def pisanti_pivot_dh_response(db, dn, dt: s, pn, dp, ddn, ddp): Dimensionless =
+  2.51e-5 * (-1.61 * db / 0.02242 + 0.41 * dn / 3.045 + 0.43 * dt / (879.4 s)
+            - 0.20 * pn - 0.31 * dp - 0.51 * ddn - 0.42 * ddp)
+
+-- Eq. (17), including all four Y_p rate exponents in the order above.
+def pisanti_pivot_yp_response(db, dn, dt: s, pn, dp, ddn, ddp): Dimensionless =
+  0.2469 * (0.04 * db / 0.02242 + 0.16 * dn / 3.045 + 0.72 * dt / (879.4 s)
+           + 0.005 * pn + 0.0002 * dp + 0.006 * ddn + 0.005 * ddp)
+
+def pisanti_dh_lifetime_slope = pisanti_pivot_dh_response(0, 0, 1 s, 0, 0, 0, 0) / (1 s)
+def pisanti_yp_lifetime_slope = pisanti_pivot_yp_response(0, 0, 1 s, 0, 0, 0, 0) / (1 s)
 
 assumption regime.pisanti_lifetime_at_pivot: RegimeApproximation "Use the neutron beta-decay lifetime response of Pisanti Eqs. (16)–(17) only at their fiducial baryon density and radiation content, with all nuclear rates fixed to their nominal values."
 
@@ -110,6 +123,8 @@ inference pisanti_pivot_dh: bbn.pisanti_pivot_deuterium_ratio {
   conditioned on pisanti_pivot_abundance requires regime.pisanti_lifetime_at_pivot
 }
 
+-- The helium row uses Aver data and the lifetime shift at fixed nuclear rates.
+-- The LUNA D/H calibration lineage belongs to the deuterium row.
 inference pisanti_pivot_yp: bbn.pisanti_pivot_helium_fraction {
   value aver_2021_yp
   shared pisanti_lifetime_shift along -pisanti_yp_lifetime_slope

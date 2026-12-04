@@ -1,7 +1,7 @@
 use plumb::check::Report;
-use plumb::domain::{Disposition, Outcome};
+use plumb::domain::{Disposition, Outcome, RefusalReason};
 use plumb::evaluate::num::{q_from_str, q_int};
-use plumb::runner::run_check_with_std;
+use plumb::runner::{run_audit, run_check_with_std};
 use std::fs;
 
 fn check_bbn(source: &str) -> Report {
@@ -100,6 +100,17 @@ import std.cosmology.bbn.pisanti
 import std.cosmology.bbn.primordial (cooke_2018_dh, aver_2021_yp, calibration.primordial_deuterium_fit, calibration.primordial_helium_fit)
 import std.cosmology.bbn.deuterium (mossa_2020_bbn_baryon_density)
 
+-- The nuclear-rate derivatives in Pisanti et al., arXiv:2011.11537v1,
+-- Eqs. (16) and (17) have opposite signs. Only the shared neutron-lifetime
+-- direction is propagated below. Matched nuclear-rate covariance remains open.
+claim dh_rate_direction: pisanti_pivot_dh_response(0, 0, 0 s, 1, 2, 3, 4) == -4.03 * 2.51e-5
+  expect conditional_result
+  by exact_rational
+
+claim yp_rate_direction: pisanti_pivot_yp_response(0, 0, 0 s, 1, 2, 3, 4) == 0.0434 * 0.2469
+  expect conditional_result
+  by exact_rational
+
 compare joint_pivot: pisanti_pivot_dh, pisanti_pivot_yp ~ pisanti_2021_bbn_pivot
   at dh_error = 0, yp_error = 0
   assuming calibration.primordial_deuterium_fit, calibration.primordial_helium_fit
@@ -136,7 +147,7 @@ compare lifetime_outside_pivot: pisanti_pivot_dh, pisanti_pivot_yp ~ pisanti_202
   by gaussian_ldlt
 "#,
     );
-    assert_eq!(report.expectations.len(), 5);
+    assert_eq!(report.expectations.len(), 7);
 
     let q = |value: &str| q_from_str(value).unwrap();
     let dh = q("2.527e-5") - q("1961233544168578357781045753/78125000000000000000000000000000");
@@ -186,7 +197,7 @@ compare outside_radiation_fit: cooke_2018_dh, aver_2021_yp ~ pisanti_2021_bbn
   expect blocked domain_violation from pisanti_deuterium_from_bbn_inputs
   by consistency_graph
 
-theory unspecified_weak_rates {
+theory unspecified_expansion_regime {
   assume regime.pisanti_central_rates
   predict bbn.omega_b = 0.02242
   predict bbn.expansion_excess = 0
@@ -194,7 +205,7 @@ theory unspecified_weak_rates {
   predict bbn.yp_fit_residual = 0
 }
 
-compare missing_weak_rates: cooke_2018_dh, aver_2021_yp ~ unspecified_weak_rates
+compare missing_expansion_regime: cooke_2018_dh, aver_2021_yp ~ unspecified_expansion_regime
   assuming calibration.primordial_deuterium_fit, calibration.primordial_helium_fit
   accept chi2 <= 9
   expect blocked incompatible_conditioning from regime.pisanti_bbn_expansion
@@ -204,4 +215,61 @@ compare missing_weak_rates: cooke_2018_dh, aver_2021_yp ~ unspecified_weak_rates
     assert_eq!(report.expectations.len(), 5);
     let finding = &report.findings["joint_high_density_box"];
     assert_eq!(finding.measures["conflict_core"], "cooke_2018_dh");
+}
+
+#[test]
+fn pivot_rules_and_frozen_scope_cover_pass_conflict_and_refusal() {
+    let candidates = r#"
+import std.cosmology.bbn.pisanti
+
+theory at_pivot {
+  assume regime.pisanti_bbn_expansion, regime.pisanti_central_rates, regime.pisanti_lifetime_at_pivot
+  assume calibration.primordial_deuterium_fit, calibration.primordial_helium_fit
+  predict bbn.omega_b = 0.02242
+  predict bbn.expansion_excess = 0
+  predict bbn.deuterium_ratio = 2.527e-5
+  predict bbn.helium_mass_fraction = 0.2453
+}
+
+theory offset_dh extends at_pivot {
+  predict bbn.deuterium_ratio = 3e-5
+}
+
+theory off_pivot extends at_pivot {
+  predict bbn.omega_b = 0.025
+}
+"#;
+    let report = check_bbn(&format!(
+        "{candidates}{}",
+        r#"
+compare offset_pivot: pisanti_pivot_dh, pisanti_pivot_yp ~ offset_dh
+  accept chi2 <= 9
+  expect conflict
+  by gaussian_ldlt
+"#
+    ));
+    assert_eq!(report.expectations.len(), 1);
+
+    let directory = tempfile::tempdir().unwrap();
+    let entry = directory.path().join("candidate.plumb");
+    fs::write(&entry, candidates).unwrap();
+    let scope = "std.cosmology.bbn.pisanti_pivot";
+    for (theory, expected) in [
+        ("at_pivot", "compared"),
+        ("offset_dh", "conflict"),
+        ("off_pivot", "blocked"),
+    ] {
+        let run = run_audit(&entry, None, None, theory, scope, None).unwrap();
+        let finding = &run.report.findings[&format!("{scope}::abundances")];
+        assert_eq!(finding.disposition.class_key(), expected, "{finding:?}");
+        if theory == "off_pivot" {
+            assert!(matches!(
+                finding.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::DomainViolation,
+                    ..
+                }
+            ));
+        }
+    }
 }
