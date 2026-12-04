@@ -74,9 +74,26 @@ compare unqualified_release_hull: cooke_2018_dh ~ bbn_release_dh_at_0224
   accept chi2 <= 9
   expect blocked incompatible_conditioning from calibration.primordial_deuterium_fit
   by bounded_gaussian
+
+compare missing_release_regime: sensitive_density_dh_residual, aver_2021_yp ~ release_hull_with_free_helium
+  at helium_fraction = 0.2453
+  assuming calibration.primordial_deuterium_fit, calibration.primordial_helium_fit
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from regime.bbn_two_release_dh
+  by consistency_graph
 "#,
     );
-    assert_eq!(report.expectations.len(), 6);
+    assert_eq!(report.expectations.len(), 7);
+    let witness = &report.findings["prescription_witness"];
+    assert!(matches!(
+        &witness.disposition,
+        Disposition::Evaluated {
+            outcome: Outcome::SystematicsLimited { limited_by, .. },
+        } if limited_by.iter().any(|bias| bias == "bbn_dh_prescription")
+    ));
+    let offset = q_from_str(&witness.measures["witness.systematic.bbn_dh_prescription"]).unwrap();
+    assert!(offset != q_int(0) && -q_int(1) <= offset && offset <= q_int(1));
+    assert!(q_from_str(&witness.measures["chi2_with_sys.hi"]).unwrap() <= q_int(9));
     let finding = &report.findings["prescription_sensitive"];
     assert!(matches!(
         &finding.disposition,
