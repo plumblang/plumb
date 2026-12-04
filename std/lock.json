@@ -900,10 +900,10 @@
     },
     "std.cosmology.bbn.deuterium": {
       "path": "cosmology/bbn/deuterium.plumb",
-      "sha256": "f67e15e0ce426f11fddbc4dcce249eec59df9d5d0b6303c3d193ed9a40d8d70b",
-      "byte_length": 5863,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "6d7b2507a49d16305d13da5638a5a6b14a3f5ef4b75cdc625ac401a9e932545b",
+      "byte_length": 8968,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.cosmology.bbn.pisanti",
         "std.cosmology.bbn.primordial",
