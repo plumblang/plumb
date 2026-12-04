@@ -84,6 +84,18 @@
       ],
       "artifacts": []
     },
+    "astronomy.galaxies_shmr": {
+      "path": "astronomy/galaxies_shmr.plumb",
+      "sha256": "82ecd36ef8ada6cae864c8dba4cca898882a32a272695e00a89fa2ccbc50636f",
+      "byte_length": 2968,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.galaxies.shmr",
+        "std.astronomy.galaxies.stellar_mass_function",
+        "std.astronomy.galaxies.zfourge_2014"
+      ],
+      "artifacts": []
+    },
     "astronomy.gw170817_joint": {
       "path": "astronomy/gw170817_joint.plumb",
       "sha256": "7d7f45493b66feacc58fcbd559352b5f9731df50b50dbf24a4f0719fc04a251c",

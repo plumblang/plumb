@@ -1,0 +1,60 @@
+import std.astronomy.galaxies.shmr
+import std.astronomy.galaxies.stellar_mass_function (galaxy.stellar_density_per_ln_mass)
+import std.astronomy.galaxies.zfourge_2014 (zfourge_2014_total_smf_z020_z050, zfourge_axes, zfourge_hod, ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness, stat.zfourge_hod_covariance)
+
+-- Match the author's released evaluator at two redshifts.
+claim appendix_j_z01: 10.462412 < universe_machine_log_stellar_mass(universe_machine_z01_mass, universe_machine_z01) < 10.462414
+  assuming ontology.universe_machine_halos, calibration.universe_machine_stellar_masses, regime.universe_machine_median
+  expect conditional_result
+  by interval_enclosure
+
+claim appendix_j_z2: 10.019903 < universe_machine_log_stellar_mass(12, 2) < 10.019905
+  assuming ontology.universe_machine_halos, calibration.universe_machine_stellar_masses, regime.universe_machine_median
+  expect conditional_result
+  by interval_enclosure
+
+claim intrinsic_scatter_at_reference_mass: sum(row in universe_machine_z01_table, if row["log10_mpeak"] == universe_machine_z01_mass then row["intrinsic_scatter"] else 0) == 0.244635
+  expect conditional_result
+  by exact_rational
+
+theory trial_median_relation {
+  median_log_ratio
+  assume calibration.universe_machine_stellar_masses, regime.universe_machine_median
+  predict galaxy.universe_machine_log_ratio_z01 = median_log_ratio
+}
+
+theory trial_mpeak_relation extends trial_median_relation {
+  assume ontology.universe_machine_halos
+}
+
+compare trial_inside_posterior: universe_machine_raw_ratio_z01 ~ trial_mpeak_relation
+  at median_log_ratio = -1.64
+  expect compared
+  by exclusion_contour
+
+compare trial_outside_posterior: universe_machine_raw_ratio_z01 ~ trial_mpeak_relation
+  at median_log_ratio = -1.75
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare unspecified_halo_mass: universe_machine_raw_ratio_z01 ~ trial_median_relation
+  at median_log_ratio = -1.64
+  expect blocked incompatible_conditioning from ontology.universe_machine_halos
+  by exclusion_contour
+
+compare fit_to_its_own_mock_median: universe_machine_raw_ratio_z01 ~ universe_machine_fit_ratio_z01
+  expect blocked circular_calibration
+  by exclusion_contour
+
+-- This deliberately reuses the calibration in a trial SMF prediction.
+-- The circularity check runs before any residual can be interpreted.
+prediction calibrated_smf_demo: Vector[zfourge_axes, Mpc^-3] {
+  value zfourge_hod["hod_per_ln"] * 10^(universe_machine_fit_ratio_z01 + 1.64)
+  derived from universe_machine_calibration
+  assuming ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness, stat.zfourge_hod_covariance, ontology.universe_machine_halos, calibration.universe_machine_stellar_masses, regime.universe_machine_median
+}
+
+compare calibration_is_not_held_out: zfourge_2014_total_smf_z020_z050 ~ calibrated_smf_demo
+  accept chi2 <= 24
+  expect blocked circular_calibration
+  by gaussian_ldlt

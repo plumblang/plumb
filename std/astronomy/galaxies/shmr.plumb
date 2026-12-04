@@ -1,0 +1,68 @@
+-- Behroozi et al. (2019), doi:10.1093/mnras/stz1182, arXiv:1806.07893,
+-- Appendix J (J1–J8) and Table J1, observed masses, all galaxies, excluding
+-- intrahalo light. UniverseMachine DR1, doi:10.25422/azu.data.12093972.v1,
+-- CC BY 4.0. data.zip MD5 14081b3f3a86f0c32f51c8a0fb6a873c.
+import std.astronomy.galaxies.zfourge_2014 (zfourge_catalogue)
+
+roles galaxy {
+  universe_machine_log_ratio_z01 "Median log10(Mstar/Mpeak) in the bin centred on log10(Mpeak/Msun) = 12.1, at simulation scale factor 0.911187."
+}
+
+assumption ontology.universe_machine_halos: PhysicalOntology "Use Bolshoi-Planck flat Lambda-CDM halo histories (h = 0.678, Omega_m = 0.307, sigma8 = 0.823 and ns = 0.96). Mpeak is the maximum past Bryan–Norman virial halo mass over the halo's history."
+assumption calibration.universe_machine_stellar_masses: CalibrationAndInstrument "Use Chabrier IMF observed stellar masses on the UniverseMachine calibration, including its forward stellar mass offsets and observational scatter. The selected relation includes centrals and satellites, excludes intrahalo light and conditions on the stellar mass function, SFR, clustering and other calibration data."
+assumption regime.universe_machine_median: RegimeApproximation "Use the conditional median at fixed Mpeak and redshift. Appendix J smooths the median mock-catalogue relation. Abundance predictions must forward-model the mass-dependent intrinsic galaxy scatter and observational mass scatter. The intrinsic scatter is distinct from posterior uncertainty in the median."
+assumption stat.universe_machine_z01_posterior: StatisticalModel "Use the 68% posterior interval of the observed median stellar-to-halo mass ratio from the raw simulation table, conditional on the calibrated model and the redshift/mass bin. No covariance with other points or input data is supplied."
+
+release universe_machine_cosmos_smf: "UniverseMachine DR1 observational_constraints/muzzin_ilbert_*.smf, the UltraVISTA COSMOS stellar mass functions in Behroozi Table C2."
+release universe_machine_sdss_smf: "UniverseMachine DR1 low-redshift SDSS stellar mass functions including the adjusted Moustakas et al. mass function in Behroozi Appendix C2."
+release universe_machine_other_inputs: "Other Behroozi §2.2 and Appendix C calibration inputs including SMFs, UV luminosity functions, quenched fractions, SFRs and galaxy clustering."
+
+role galaxy.universe_machine_lineage: Dimensionless
+inference universe_machine_calibration: galaxy.universe_machine_lineage {
+  derived from zfourge_catalogue, universe_machine_cosmos_smf, universe_machine_sdss_smf, universe_machine_other_inputs
+}
+
+-- Central coefficients from data/smhm/params/smhm_med_params.txt, SHA-256
+-- 83b993cffd3ec7d4ed28b512036241debcc3980b295f389fcecae73de23836be.
+-- Use the conservative upper mass cut of the release's gen_smhm.py, 14.5 - 0.35 z.
+def universe_machine_log_stellar_mass(log_peak_mass, z) = if z < 0 or z > 10 or log_peak_mass < 10.5 or log_peak_mass > 14.5 - 0.35 * z then 1 / 0 else
+  let a = 1 / (1 + z) in
+  let u = a - 1 in
+  let l = ln(a) in
+  let epsilon = (-1.434595e+00) + (1.831346e+00) * u - (1.368294e+00) * l + (-2.169429e-01) * z in
+  let log_m1 = (1.203538e+01) + (4.556205e+00) * u - (4.417054e+00) * l + (-7.313717e-01) * z in
+  let alpha = (1.963342e+00) + (-2.315609e+00) * u - (-1.732084e+00) * l + (1.775980e-01) * z in
+  let beta = (4.817875e-01) + (-8.405796e-01) * u + (-4.706532e-01) * z in
+  let delta = (4.108514e-01) in
+  let gamma = 10^((-1.034197e+00) + (-3.100399e+00) * u + (-1.054511e+00) * z) in
+  let x = log_peak_mass - log_m1 in
+  log_m1 + epsilon - log10(10^(-alpha * x) + 10^(-beta * x)) + gamma * exp(-(x / delta)^2 / 2)
+
+-- data/smhm/median_raw/smhm_a0.911187.dat, cols. 0–3, SHA-256
+-- f20b2706db58471e1ee0001939d4fb7276d6b10fe2e2efb3d515755919056d23.
+-- smhm_scatter_a0.911187.dat, cols. 22–24 (true All), SHA-256
+-- 5229acc46f4523edb01863f817b22f544c769bf085aa37d1b10a6ca173ab37d7.
+-- Increasing halo mass, all bins in the fit script's domain. Masses and
+-- ratios are base-10 logs in solar units. Scatter and errors are in dex.
+artifact universe_machine_z01_axes: Axes from "data/galaxies_shmr_dr1_z01.axes.json" rows 20
+artifact universe_machine_z01_table: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless] from "data/galaxies_shmr_dr1_z01.table.json" axes universe_machine_z01_axes rows 20
+
+def universe_machine_z01 = 1 / 0.911187 - 1
+def universe_machine_z01_mass = 12.1
+
+def universe_machine_z01_median = -1.637268
+def universe_machine_z01_median_lo = universe_machine_z01_median - 0.021868
+def universe_machine_z01_median_hi = universe_machine_z01_median + 0.012003
+
+inference universe_machine_raw_ratio_z01: galaxy.universe_machine_log_ratio_z01 {
+  value universe_machine_z01_median
+  noise published_interval(lower = universe_machine_z01_median_lo, upper = universe_machine_z01_median_hi, level = 0.68) assuming stat.universe_machine_z01_posterior
+  derived from universe_machine_calibration
+  conditioned on universe_machine_dr1 requires ontology.universe_machine_halos, calibration.universe_machine_stellar_masses, regime.universe_machine_median
+}
+
+prediction universe_machine_fit_ratio_z01: galaxy.universe_machine_log_ratio_z01 {
+  value universe_machine_log_stellar_mass(universe_machine_z01_mass, universe_machine_z01) - universe_machine_z01_mass
+  derived from universe_machine_calibration
+  conditioned on universe_machine_dr1 requires ontology.universe_machine_halos, calibration.universe_machine_stellar_masses, regime.universe_machine_median
+}

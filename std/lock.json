@@ -67,6 +67,19 @@
       ],
       "artifacts": []
     },
+    "std.astronomy.galaxies.shmr": {
+      "path": "astronomy/galaxies/shmr.plumb",
+      "sha256": "fb25499b779285725629858b2409d76138b3fae80695ee79cb7511ed6449ddb1",
+      "byte_length": 5596,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.galaxies.zfourge_2014"
+      ],
+      "artifacts": [
+        "data/galaxies_shmr_dr1_z01.axes.json",
+        "data/galaxies_shmr_dr1_z01.table.json"
+      ]
+    },
     "std.astronomy.galaxies.sparc": {
       "path": "astronomy/galaxies/sparc.plumb",
       "sha256": "2e466a4641c789fe0a5737c444a124a5e181b8584f12d14fb42bd4d3c8711752",
@@ -3454,6 +3467,16 @@
       "path": "data/galaxies_sfh_driver_sfr.table.json",
       "sha256": "1ffed5a4648846d642631777b137e22d18ecec4ccc1acbeb2c1676332bae2ab2",
       "byte_length": 6578
+    },
+    "data/galaxies_shmr_dr1_z01.axes.json": {
+      "path": "data/galaxies_shmr_dr1_z01.axes.json",
+      "sha256": "25c1584c778cd9588282781e5e75cf556ba991e5c9094d577ae6201ec9c73d28",
+      "byte_length": 3423
+    },
+    "data/galaxies_shmr_dr1_z01.table.json": {
+      "path": "data/galaxies_shmr_dr1_z01.table.json",
+      "sha256": "9cef5d1d55d98aaab222b576170d3a63efaf2c96f849a0fb4ec7573da1853d4d",
+      "byte_length": 6946
     },
     "data/galaxies_smf_zfourge_z050_z075.axes.json": {
       "path": "data/galaxies_smf_zfourge_z050_z075.axes.json",

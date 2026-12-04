@@ -1,0 +1,126 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "universe_machine_z01_axes",
+  "items": [
+    {
+      "id": "m10p5",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=10.500000"
+    },
+    {
+      "id": "m10p7",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=10.700000"
+    },
+    {
+      "id": "m10p9",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=10.900000"
+    },
+    {
+      "id": "m11p1",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=11.100000"
+    },
+    {
+      "id": "m11p3",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=11.300000"
+    },
+    {
+      "id": "m11p5",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=11.500000"
+    },
+    {
+      "id": "m11p7",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=11.700000"
+    },
+    {
+      "id": "m11p9",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=11.900000"
+    },
+    {
+      "id": "m12p1",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=12.100000"
+    },
+    {
+      "id": "m12p3",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=12.300000"
+    },
+    {
+      "id": "m12p5",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=12.500000"
+    },
+    {
+      "id": "m12p7",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=12.700000"
+    },
+    {
+      "id": "m12p9",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=12.900000"
+    },
+    {
+      "id": "m13p1",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=13.100000"
+    },
+    {
+      "id": "m13p3",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=13.300000"
+    },
+    {
+      "id": "m13p5",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=13.500000"
+    },
+    {
+      "id": "m13p7",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=13.700000"
+    },
+    {
+      "id": "m13p9",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=13.900000"
+    },
+    {
+      "id": "m14p1",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=14.100000"
+    },
+    {
+      "id": "m14p3",
+      "role": "galaxy.universe_machine_log_ratio_z01",
+      "unit": "Dimensionless",
+      "coordinate": "log_peak_mass=14.300000"
+    }
+  ]
+}

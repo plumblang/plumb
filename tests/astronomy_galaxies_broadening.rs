@@ -32,3 +32,11 @@ fn higher_redshift_mass_functions_keep_covariance_and_survey_lineage() {
     assert_eq!(joint.disposition.class_key(), "blocked");
     assert!(format!("{joint:?}").contains("zfourge_catalogue"));
 }
+
+#[test]
+fn universe_machine_refuses_to_score_its_calibration_as_held_out() {
+    let report = check_example("shmr");
+    let fit = &report.findings["calibration_is_not_held_out"];
+    assert_eq!(fit.disposition.class_key(), "blocked");
+    assert!(format!("{fit:?}").contains("zfourge_catalogue"));
+}

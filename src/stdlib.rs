@@ -43,6 +43,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/galaxies/rotation.plumb"),
     ),
     (
+        "std.astronomy.galaxies.shmr",
+        "std/astronomy/galaxies/shmr.plumb",
+        include_str!("../std/astronomy/galaxies/shmr.plumb"),
+    ),
+    (
         "std.astronomy.galaxies.sparc",
         "std/astronomy/galaxies/sparc.plumb",
         include_str!("../std/astronomy/galaxies/sparc.plumb"),
@@ -1665,6 +1670,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/galaxies_sfh_driver_sfr.table.json",
         include_str!("../std/data/galaxies_sfh_driver_sfr.table.json"),
+    ),
+    (
+        "data/galaxies_shmr_dr1_z01.axes.json",
+        include_str!("../std/data/galaxies_shmr_dr1_z01.axes.json"),
+    ),
+    (
+        "data/galaxies_shmr_dr1_z01.table.json",
+        include_str!("../std/data/galaxies_shmr_dr1_z01.table.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z050_z075.axes.json",
