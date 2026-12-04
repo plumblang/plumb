@@ -580,7 +580,7 @@ impl Parameters {
             witness: None,
         };
         let mut seen = BTreeSet::new();
-        let defaults = default_boxes(compare, plan);
+        let defaults = default_boxes(&ev.cx.program.resolved, compare, plan);
         let declared = compare
             .judges
             .iter()

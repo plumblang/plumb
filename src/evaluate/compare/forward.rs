@@ -996,12 +996,23 @@ impl<'a> Kernel<'a> {
         Ctx::new(self.prog).with_rows(rows)
     }
 
-    pub(super) fn context(&self) -> Run<Ctx<'a>> {
+    pub(super) fn context(&self, model: &Model<'a>) -> Run<Ctx<'a>> {
         let mut cx = self.comparison_context();
         let one = UnitScale::one();
         let mut globals = BTreeMap::new();
+        let scoped_contour =
+            self.method() == "exclusion_contour" && self.p.is_scope_block(&self.cmp.name);
         {
             let ev = Ev::root(&cx, None, &one);
+            let enclose = |lo: Real, hi: Real| -> Run<Real> {
+                if lo == hi {
+                    return Ok(lo);
+                }
+                if lo.hi() > hi.lo() {
+                    return failed("parameter interval endpoints are unordered");
+                }
+                Ok(Real::from_interval(Interval::new(lo.lo(), hi.hi())))
+            };
             for j in &self.cmp.judges {
                 if let Judge::At(bindings) = &j.node {
                     for b in bindings {
@@ -1012,18 +1023,11 @@ impl<'a> Kernel<'a> {
                         let v = match &b.value {
                             BindingValue::Exact(e) => eval(e)?,
                             BindingValue::Interval { lo, hi }
-                                if self.p.backend_point
-                                    && self.p.is_scope_block(&self.cmp.name) =>
+                                if scoped_contour
+                                    || (self.p.backend_point
+                                        && self.p.is_scope_block(&self.cmp.name)) =>
                             {
-                                let (lo, hi) = (eval(lo)?, eval(hi)?);
-                                if lo == hi {
-                                    lo
-                                } else {
-                                    if lo.hi() > hi.lo() {
-                                        return failed("backend interval endpoints are unordered");
-                                    }
-                                    Real::from_interval(Interval::new(lo.lo(), hi.hi()))
-                                }
+                                enclose(eval(lo)?, eval(hi)?)?
                             }
                             _ => {
                                 return failed(format!(
@@ -1034,6 +1038,28 @@ impl<'a> Kernel<'a> {
                         };
                         globals.insert(b.name.text.clone(), v);
                     }
+                }
+            }
+            if scoped_contour && let Model::Plan(plan) = model {
+                for (name, lo, hi) in crate::evaluate::ledger::default_boxes(self.p, self.cmp, plan)
+                {
+                    globals.insert(
+                        name.to_owned(),
+                        enclose(ev.real(lo, &Env::new())?, ev.real(hi, &Env::new())?)?,
+                    );
+                }
+                if let Some(name) = plan
+                    .parameters_read()
+                    .into_iter()
+                    .find(|name| !globals.contains_key(*name))
+                {
+                    return Err(Halt::Blocked(
+                        RefusalReason::IncompatibleConditioning,
+                        Some(name.to_owned()),
+                        format!(
+                            "published contour requires declared bounds for parameter `{name}`"
+                        ),
+                    ));
                 }
             }
         }

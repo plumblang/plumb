@@ -522,6 +522,8 @@ scope distance_tests {
 }
 ```
 
+For a single published limit or interval, omit `accept` (for example, `check mass: published_mass_ceiling`). Plumb compares the predicted enclosure with the published endpoints. A box that straddles an endpoint can remain unresolved. The contour contributes no χ² term to the joint Gaussian check.
+
 Frozen scope policies:
 - `baseline <theory>` — sets the reference theory used to measure a candidate's added `free_parameters` (when the candidate extends the baseline) and `dropped_assumptions`.
 - `limit price <= N, free_parameters <= M` — caps candidate complexity (`price = free_parameters + numeric_literals + dropped_assumptions`) and added free parameters. `plumb fmt` normalizes each limit onto its own `limit ...` clause.

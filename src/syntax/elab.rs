@@ -116,8 +116,10 @@ pub(crate) fn recheck_parity_compares(
         if let ScopeEntry::AuditBlock { name, .. } = &entry.node {
             let compare = &p.compares[&scope.block_id(&name.text)];
             debug_assert!(
-                compare.method.name.text == "bounded_gaussian"
-                    && compare.method.arg.is_none()
+                matches!(
+                    compare.method.name.text.as_str(),
+                    "bounded_gaussian" | "exclusion_contour"
+                ) && compare.method.arg.is_none()
                     && compare
                         .judges
                         .iter()
@@ -1602,11 +1604,34 @@ impl<'p, 'm> Typer<'p, 'm> {
         for scope in self.p.scopes.values() {
             for entry in &scope.entries {
                 if let ScopeEntry::AuditBlock {
+                    observed,
                     accept,
                     replacements,
                     ..
                 } = &entry.node
                 {
+                    if accept.is_empty() {
+                        let contour = match observed.as_slice() {
+                            [name] => p.observables.get(&name.dotted()).is_some_and(|obs| {
+                                matches!(self.shapes.get(&obs.name), Some(ObservableShape::Scalar { .. }))
+                                    && obs.stages.iter().any(|stage| {
+                                        matches!(&stage.node, Stage::Noise {
+                                            model: Expr { kind: ExprKind::Call { callee, .. }, .. },
+                                            ..
+                                        } if matches!(callee.dotted().as_str(), "published_limit" | "published_interval"))
+                                    })
+                            }),
+                            _ => false,
+                        };
+                        if !contour || !replacements.is_empty() {
+                            self.diags.push(error(
+                                Code::MissingClause,
+                                entry.span,
+                                "a block without an accept budget must use one scalar published limit or interval",
+                                "supply an accept budget for a Gaussian block or use a single published contour without replacement budgets",
+                            ));
+                        }
+                    }
                     let mut groups = BTreeSet::new();
                     for budget in replacements {
                         let members: BTreeSet<_> =

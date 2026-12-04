@@ -902,7 +902,7 @@ impl<'a> Kernel<'a> {
         }
         self.gate_conditioning(&observed, planned)?;
         let model = self.resolve_model(&observed, planned)?;
-        let mut ctx = self.context()?;
+        let mut ctx = self.context(&model)?;
         self.gate_axes(&observed, &model)?;
         self.gate_covariate_masks(&observed, Some(&model))?;
         ctx.model_coordinates = self.model_coordinates(&ctx, &observed, &model)?;

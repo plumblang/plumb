@@ -16,7 +16,7 @@ pub(super) fn check(
     plan: &Plan<'_>,
     eval: impl Fn(&Ev<'_>, &Expr) -> Result<Real, String>,
 ) -> Run<()> {
-    let bindings = input_bindings(compare, plan);
+    let bindings = input_bindings(&ctx.program.resolved, compare, plan);
     let mut checked_roles = BTreeSet::new();
     let mut checked_rules = BTreeSet::new();
     let scale = UnitScale::one();
@@ -49,6 +49,7 @@ pub(super) fn check(
 }
 
 fn input_bindings<'p>(
+    program: &ResolvedProgram,
     compare: &'p ResolvedCompare,
     plan: &Plan<'p>,
 ) -> BTreeMap<&'p str, Vec<&'p Expr>> {
@@ -60,7 +61,7 @@ fn input_bindings<'p>(
             }
         }
     }
-    for (name, lo, hi) in crate::evaluate::ledger::default_boxes(compare, plan) {
+    for (name, lo, hi) in crate::evaluate::ledger::default_boxes(program, compare, plan) {
         bindings.insert(name, vec![lo, hi]);
     }
     bindings
@@ -125,7 +126,7 @@ pub(super) fn model_coordinate(
     };
     let refuse =
         |why: String| Halt::Blocked(RefusalReason::DomainViolation, Some(role.to_owned()), why);
-    let bindings = input_bindings(compare, plan);
+    let bindings = input_bindings(&ctx.program.resolved, compare, plan);
     check_input_units(plan, &ev, role, &bindings).map_err(&refuse)?;
     check_role_domain(
         plan,

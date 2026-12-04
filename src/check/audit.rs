@@ -731,7 +731,9 @@ impl Audit<'_> {
                         node: Judge::Accept(expr.clone()),
                         span: expr.span,
                     }));
-                    let method_name = if self.mode != AuditMode::Search {
+                    let method_name = if accept.is_empty() {
+                        "exclusion_contour"
+                    } else if self.mode != AuditMode::Search {
                         "bounded_gaussian"
                     } else {
                         "consistency_graph"
@@ -802,7 +804,10 @@ impl Audit<'_> {
             if let ScopeEntry::AuditBlock { name, .. } = &entry.node {
                 let id = scope.block_id(&name.text);
                 let cmp = block(p, routed, &id);
-                if matches!(findings[&id].disposition, Disposition::Evaluated { .. }) {
+                // Contour passes certify the full admitted box and supply no joint likelihood.
+                if cmp.method.name.text != "exclusion_contour"
+                    && matches!(findings[&id].disposition, Disposition::Evaluated { .. })
+                {
                     covered.push(cmp);
                 }
             }
@@ -944,6 +949,89 @@ mod tests {
     use crate::check::{MemoryStore, audit_with_modules};
     use crate::domain::RefusalReason;
     use crate::syntax::parser::{format, parse};
+
+    const CONTOUR_SCOPE: &str = r#"
+role demo.shift: Dimensionless
+assumption stat.published: StatisticalModel
+assumption regime.fit: RegimeApproximation
+inference contour: demo.shift {
+  noise published_interval(lower = -1, upper = 1, level = 0.9) assuming stat.published
+  conditioned on published_fit requires regime.fit
+}
+scope frozen {
+  allow regime.fit
+  check region: contour
+}
+"#;
+
+    #[test]
+    fn scope_contours_certify_the_admitted_box_without_a_gaussian_score() {
+        let limit_scope = CONTOUR_SCOPE.replace(
+            "noise published_interval(lower = -1, upper = 1, level = 0.9)",
+            "value 1\n  noise published_limit(confidence = 0.9)",
+        );
+        for library in [CONTOUR_SCOPE, &limit_scope] {
+            let library_file = SourceFile::with_id(FileId(1), "referee.plumb", library);
+            let canonical = format(&parse(&library_file).module, &library_file);
+            assert!(canonical.contains("check region: contour\n"));
+            let libraries = BTreeMap::from([("referee".into(), library_file)]);
+            for (bounds, grant, expected) in [
+                ("in [0, 1]", "assume regime.fit", "compared"),
+                ("in [2, 3]", "assume regime.fit", "conflict"),
+                ("in [0, 2]", "assume regime.fit", "unresolved"),
+                ("in [0, 1]", "", "blocked"),
+                ("", "assume regime.fit", "blocked"),
+            ] {
+                let candidate =
+                    format!("theory proposal {{ x {bounds}\n {grant}\n predict demo.shift = x }}");
+                let report = audit_with_modules(
+                    &[SourceFile::new("candidate.plumb", &candidate)],
+                    &libraries,
+                    &MemoryStore::default(),
+                    "proposal",
+                    "frozen",
+                    None,
+                );
+                assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+                let finding = &report.findings["frozen::region"];
+                assert_eq!(finding.disposition.class_key(), expected, "{finding:?}");
+                assert!(!finding.measures.contains_key("chi2"));
+            }
+        }
+    }
+
+    #[test]
+    fn scope_contour_without_accept_rejects_replacement_budgets() {
+        let library = CONTOUR_SCOPE.replace(
+            "check region: contour",
+            "check region: contour when contour accept chi2 <= 4",
+        );
+        let report = audit_with_modules(
+            &[SourceFile::new(
+                "candidate.plumb",
+                "theory proposal { assume regime.fit predict demo.shift = 0 }",
+            )],
+            &BTreeMap::from([(
+                "referee".into(),
+                SourceFile::with_id(FileId(1), "referee.plumb", &library),
+            )]),
+            &MemoryStore::default(),
+            "proposal",
+            "frozen",
+            None,
+        );
+        let [diagnostic] = report.diagnostics.as_slice() else {
+            panic!("expected one diagnostic, got {:?}", report.diagnostics);
+        };
+        assert_eq!(diagnostic.code, Code::MissingClause);
+        assert!(diagnostic.message.contains("without an accept budget"));
+        assert!(
+            diagnostic
+                .help
+                .iter()
+                .any(|help| help.contains("without replacement budgets"))
+        );
+    }
 
     #[test]
     fn global_joint_checks_conditioning_with_each_blocks_own_role_plan() {

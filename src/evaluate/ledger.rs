@@ -42,13 +42,17 @@ struct Closure<'p> {
 
 /// The box a comparison searches for a parameter it leaves unbound: the theory's declared default.
 pub(crate) fn default_boxes<'p>(
+    p: &ResolvedProgram,
     compare: &ResolvedCompare,
     plan: &Plan<'p>,
 ) -> Vec<(&'p str, &'p Expr, &'p Expr)> {
     let Some(theory) = plan.theory else {
         return Vec::new();
     };
-    if compare.method.name.text != "consistency_graph" {
+    let method = compare.method.name.text.as_str();
+    if method != "consistency_graph"
+        && !(method == "exclusion_contour" && p.is_scope_block(&compare.name))
+    {
         return Vec::new();
     }
     let bound: BTreeSet<&str> = compare
@@ -446,7 +450,7 @@ impl<'p> Closure<'p> {
                 if let Some(plan) = plan
                     && let Some(theory) = plan.theory
                 {
-                    for (name, lo, hi) in default_boxes(compare, &plan) {
+                    for (name, lo, hi) in default_boxes(p, compare, &plan) {
                         let binding = Binding {
                             name: crate::syntax::ast::Ident {
                                 text: name.to_string(),

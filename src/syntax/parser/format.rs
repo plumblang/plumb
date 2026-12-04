@@ -630,12 +630,11 @@ impl Formatter<'_> {
                             replacements,
                             after,
                         } => {
-                            let mut text = format!(
-                                "check {}: {} accept {}",
-                                name.text,
-                                paths_text(observed),
-                                exprs_text(accept)
-                            );
+                            let mut text = format!("check {}: {}", name.text, paths_text(observed));
+                            if !accept.is_empty() {
+                                text.push_str(" accept ");
+                                text.push_str(&exprs_text(accept));
+                            }
                             for budget in replacements {
                                 text.push(' ');
                                 text.push_str(&replacement_budget_text(budget));

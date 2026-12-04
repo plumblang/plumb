@@ -462,10 +462,11 @@ fn baseline_conflict_core(
     let covered: Vec<_> = blocks
         .iter()
         .filter(|b| {
-            matches!(
-                evaluated[&b.name].disposition,
-                Disposition::Evaluated { .. }
-            )
+            b.method.name.text != "exclusion_contour"
+                && matches!(
+                    evaluated[&b.name].disposition,
+                    Disposition::Evaluated { .. }
+                )
         })
         .collect();
     if covered.len() >= 2 {

@@ -1406,8 +1406,7 @@ impl<'a> Parser<'a> {
                         ));
                     };
                     let observed = self.list(Self::path)?;
-                    self.expect_kw(Kw::Accept)?;
-                    let mut accept = self.list(Self::expr)?;
+                    let mut accept = Vec::new();
                     while self.eat_kw(Kw::Accept).is_some() {
                         accept.extend(self.list(Self::expr)?);
                     }

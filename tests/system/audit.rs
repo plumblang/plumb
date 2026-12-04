@@ -405,7 +405,7 @@ fn scope_format_resolution_dependencies_and_ir_are_checked() {
         ("local: near", "local: identity", "P0120"),
         ("local: near", "distant: near", "P0121"),
         ("local: near", "global_joint: near", "P0121"),
-        ("near accept chi2 <= 4", "near", "P0102"),
+        ("near accept chi2 <= 4", "near", "P0106"),
     ] {
         Fixture::new(&LIBRARY.replace(from, to), CANDIDATE).refuses(&[], code);
     }
