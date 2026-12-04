@@ -9,9 +9,9 @@ const SCOPE: &str = "std.cosmology.duality";
 const BLOCK: &str = "std.cosmology.duality::duality_tilt";
 const PREMISE: &str = "math.cand.etherington_reciprocity";
 const CLAIM: &str = "etherington_reciprocity";
-const THEOREM: &str = "Etherington.reciprocity_eta_eq_one";
+const THEOREM: &str = "Etherington.reciprocity_and_tolman";
 const OBSERVATION: &str = "artola_2026_duality_tilt";
-const AXIOMS: [&str; 3] = ["Classical.choice", "Quot.sound", "propext"];
+const AXIOM: &str = "propext";
 
 #[test]
 fn lean_reciprocity_reaches_the_distance_duality_audit() {
@@ -54,17 +54,33 @@ fn lean_reciprocity_reaches_the_distance_duality_audit() {
     let mut check = command(root);
     check.args(["check", EXAMPLE, "--json"]);
     let report: Value = serde_json::from_str(&run(check)).unwrap();
-    for claim in [CLAIM, "photon_loss_strictly_dims"] {
+    let mut goal = command(root);
+    goal.args(["lean", "goal", EXAMPLE, "--json"]);
+    let goals: Vec<Value> = serde_json::from_str(&run(goal)).unwrap();
+    for (claim, theorem) in [
+        (CLAIM, THEOREM),
+        (
+            "photon_loss_strictly_dims",
+            "Etherington.photon_loss_flux_and_eta",
+        ),
+    ] {
         let formal = &report["findings"][claim];
         assert_eq!(
             formal["disposition"]["outcome"]["outcome"], "conditional_result",
             "{formal}",
         );
-        let axioms = formal["measures"]["axioms"].as_str().unwrap();
-        assert!(
-            axioms.is_empty() || axioms.split(", ").all(|axiom| AXIOMS.contains(&axiom)),
+        assert_eq!(
+            formal["disposition"]["outcome"]["method"], "machine_checked_certificate",
             "{formal}",
         );
+        let goal = goals.iter().find(|goal| goal["claim"] == claim).unwrap();
+        assert_eq!(goal["carrier"], "OrderedField");
+        assert_eq!(
+            formal["measures"]["statement_sha256"],
+            goal["statement_sha256"]
+        );
+        assert_eq!(formal["premise_admissibility"]["witness"], theorem);
+        assert_eq!(formal["measures"]["axioms"], AXIOM);
     }
 
     for (theory, status) in [
@@ -109,16 +125,13 @@ fn lean_reciprocity_reaches_the_distance_duality_audit() {
         let proof = &assumptions[PREMISE]["discharged_by"];
         assert_eq!(proof["claim"], CLAIM, "{block}");
         assert_eq!(proof["theorem"], THEOREM, "{block}");
-        assert_eq!(proof["axioms"], serde_json::json!(AXIOMS), "{block}");
+        assert_eq!(proof["axioms"], serde_json::json!([AXIOM]), "{block}");
 
         let mut trace = command(root);
         trace.arg("trace").arg(receipt_path).arg(BLOCK);
         let trace = run(trace);
         for line in [
-            &format!(
-                "discharged by {CLAIM} via {THEOREM} (axioms: [{}])",
-                AXIOMS.join(", ")
-            ),
+            &format!("discharged by {CLAIM} via {THEOREM} (axioms: [{AXIOM}])"),
             OBSERVATION,
             "stat.gaussian_compressed",
             "regime.flat_lcdm_background",

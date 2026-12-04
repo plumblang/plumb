@@ -142,10 +142,6 @@ private theorem nonzero {a : R} (ha : 𝟘 < a) : a ≠ 𝟘 := by
   intro h
   exact ((F.lt_iff _ _).mp ha).2 (h ▸ F.le_refl _)
 
-private theorem lt_of_le_lt {a b c : R} (hab : a ≤ b) (hbc : b < c) : a < c := by
-  obtain ⟨le, nle⟩ := (F.lt_iff _ _).mp hbc
-  exact (F.lt_iff _ _).mpr ⟨F.le_trans _ _ _ hab le, fun h => nle (F.le_trans _ _ _ h hab)⟩
-
 private theorem add_lt_left {a b : R} (c : R) (h : a < b) : c + a < c + b := by
   obtain ⟨le, nle⟩ := (F.lt_iff _ _).mp h
   apply (F.lt_iff _ _).mpr
@@ -270,41 +266,6 @@ private theorem luminosity_over_flux (b : PhotonBundle z da) (hz : 𝟘 ≤ z) (
     _ = sq (distance z da) / 𝟙 := cancel_luminosity hm (Ne.symm F.zero_ne_one) hd
     _ = _ := div_one _
 
-private theorem sq_strict {a b : R} (ha : 𝟘 < a) (hb : 𝟘 < b) (h : a < b) :
-    sq a < sq b := by
-  have h₁ := mul_lt_left ha h
-  have h₂ := mul_lt_left hb h
-  change F.lt (F.mul b a) (F.mul b b) at h₂
-  rw [F.mul_comm b a] at h₂
-  exact lt_of_le_lt ((F.lt_iff _ _).mp h₁).1 h₂
-
-private theorem eq_of_pos_sq_eq {a b : R} (ha : 𝟘 < a) (hb : 𝟘 < b)
-    (h : sq a = sq b) : a = b := by
-  have forward : a ≤ b := by
-    rcases F.le_total a b with ab | ba
-    · exact ab
-    · apply Classical.byContradiction
-      intro ab
-      have bad := sq_strict hb ha ((F.lt_iff _ _).mpr ⟨ba, ab⟩)
-      exact ((F.lt_iff _ _).mp bad).2 (h ▸ F.le_refl _)
-  have backward : b ≤ a := by
-    apply Classical.byContradiction
-    intro ba
-    have bad := sq_strict ha hb ((F.lt_iff _ _).mpr ⟨forward, ba⟩)
-    exact ((F.lt_iff _ _).mp bad).2 (h ▸ F.le_refl _)
-  exact F.le_antisymm _ _ forward backward
-
--- Luminosity distance is the positive root of the luminosity-to-flux ratio.
-private theorem distance_duality (b : PhotonBundle z da) (hz : 𝟘 ≤ z) (hda : 𝟘 < da)
-    {dl : R} (hdl : 𝟘 < dl) (flux : sq dl = b.luminosity / b.flux) : dl = distance z da :=
-  eq_of_pos_sq_eq hdl (distance_pos hz hda) (flux.trans (luminosity_over_flux b hz hda))
-
-private theorem eta_eq_one (b : PhotonBundle z da) (hz : 𝟘 ≤ z) (hda : 𝟘 < da)
-    {dl : R} (hdl : 𝟘 < dl) (flux : sq dl = b.luminosity / b.flux) :
-    dl / distance z da = 𝟙 := by
-  rw [distance_duality b hz hda hdl flux]
-  exact F.mul_inv _ (nonzero (distance_pos hz hda))
-
 -- A surviving flux fraction s² scales the inferred distance by the inverse of s.
 private theorem photon_loss (b : PhotonBundle z da) (hz : 𝟘 ≤ z) (hda : 𝟘 < da)
     {s : R} (hs : 𝟘 < s) (hs₁ : s < 𝟙) :
@@ -335,17 +296,29 @@ private theorem photon_loss (b : PhotonBundle z da) (hz : 𝟘 ≤ z) (hda : �
     rw [F.mul_comm s⁻¹ s, F.mul_inv _ hs', mul_one] at less
     exact less
 
-private def unitEmission (z da : R) : PhotonBundle z da where
+private def emission (z da rate energy : R) (hr : 𝟘 < rate) (he : 𝟘 < energy) :
+    PhotonBundle z da where
   observerAreaDistance := (𝟙 + z) * da
-  emittedRate := 𝟙
-  receivedRate := 𝟙 / (𝟙 + z)
-  emittedEnergy := 𝟙
-  receivedEnergy := 𝟙 / (𝟙 + z)
+  emittedRate := rate
+  receivedRate := rate / (𝟙 + z)
+  emittedEnergy := energy
+  receivedEnergy := energy / (𝟙 + z)
   reciprocal := rfl
-  emittedRate_pos := F.zero_lt_one
-  emittedEnergy_pos := F.zero_lt_one
+  emittedRate_pos := hr
+  emittedEnergy_pos := he
   rate_dilation := rfl
   energy_redshift := rfl
+
+private theorem div_pos {a b : R} (ha : 𝟘 < a) (hb : 𝟘 < b) : 𝟘 < a / b :=
+  F.mul_pos _ _ ha (inv_pos hb)
+
+private theorem flux_pos (b : PhotonBundle z da) (hz : 𝟘 ≤ z) (hda : 𝟘 < da) :
+    𝟘 < b.flux := by
+  unfold PhotonBundle.flux
+  rw [b.rate_dilation, b.energy_redshift, b.reciprocal]
+  have h := redshift_pos hz
+  exact div_pos (F.mul_pos _ _ (div_pos b.emittedRate_pos h) (div_pos b.emittedEnergy_pos h))
+    (sq_pos (F.mul_pos _ _ h hda))
 
 -- The caller supplies each law explicitly. Pack them once for the derivations.
 private abbrev OverOrderedField (p : (R : Type) → [OrderedField R] → Prop) : Prop :=
@@ -377,18 +350,6 @@ private abbrev OverOrderedField (p : (R : Type) → [OrderedField R] → Prop) :
       neg_add, sub_eq, mul_assoc, mul_comm, one_mul, mul_add, zero_ne_one, mul_inv,
       le_refl, le_trans, le_antisymm, le_total, lt_iff, add_le, mul_pos, zero_lt_one⟩
 
-private abbrev twice (x : R) : R := (𝟙 + 𝟙) * x
-
-private abbrev twicePlusOne (x : R) : R := 𝟙 + twice x
-
-private abbrev ten : R := twice (twicePlusOne (𝟙 + 𝟙))
-
-private abbrev tenThousand : R :=
-  twice (twice (twice (twice (twicePlusOne (twice (twice (twice (twicePlusOne (twicePlusOne (twicePlusOne (twice (𝟙 + 𝟙))))))))))))
-
-private abbrev InDomain (p : R → R → Prop) : Prop :=
-  ∀ z, 𝟘 ≤ z → z ≤ ten → ∀ da, 𝟘 < da → da ≤ tenThousand → p z da
-
 private theorem overOrderedField {p : (R : Type) → [OrderedField R] → Prop}
     (prove : (R : Type) → [field : OrderedField R] → @p R field) : OverOrderedField p :=
   fun R zero one add sub mul neg inv le lt ha hc hz hn hsub hm hmc ho hd hne hi
@@ -396,18 +357,46 @@ private theorem overOrderedField {p : (R : Type) → [OrderedField R] → Prop}
       @prove R ⟨zero, one, add, sub, mul, neg, inv, le, lt, ha, hc, hz, hn,
         hsub, hm, hmc, ho, hd, hne, hi, hr, ht, hant, htot, hiff, hle, hpos, h01⟩
 
-theorem reciprocity_eta_eq_one : OverOrderedField (fun (R : Type) [_field : OrderedField R] =>
-    InDomain (R := R) fun z da => distance z da ≠ 𝟘 ∧ distance z da / distance z da = 𝟙) :=
-  overOrderedField fun _ _ z hz _ da hda _ =>
-    ⟨nonzero (distance_pos hz hda),
-      eta_eq_one (unitEmission z da) hz hda (distance_pos hz hda)
-        (luminosity_over_flux (unitEmission z da) hz hda).symm⟩
+theorem reciprocity_and_tolman : OverOrderedField (fun (R : Type) [_field : OrderedField R] =>
+    ∀ (z : R), 𝟘 ≤ z → ∀ (da : R), 𝟘 < da →
+      ∀ (rate : R) (hr : 𝟘 < rate) (energy : R) (he : 𝟘 < energy),
+      let b := emission z da rate energy hr he
+      (𝟙 + z) ≠ 𝟘 ∧
+      sq b.observerAreaDistance ≠ 𝟘 ∧
+      b.flux ≠ 𝟘 ∧
+      b.luminosity / sq da ≠ 𝟘 ∧
+      sq da ≠ 𝟘 ∧
+      sq (sq (𝟙 + z)) ≠ 𝟘 ∧
+      b.luminosity / b.flux = sq (distance z da) ∧
+      b.flux / (b.luminosity / sq da) = 𝟙 / sq (sq (𝟙 + z))) := by
+  apply overOrderedField
+  intro R field z hz da hda rate hr energy he
+  let b := emission z da rate energy hr he
+  have h := redshift_pos hz
+  have hArea : 𝟘 < b.observerAreaDistance := field.mul_pos _ _ h hda
+  exact ⟨nonzero h, nonzero (sq_pos hArea), nonzero (flux_pos b hz hda),
+    nonzero (div_pos (field.mul_pos _ _ hr he) (sq_pos hda)), nonzero (sq_pos hda),
+    nonzero (sq_pos (sq_pos h)), luminosity_over_flux b hz hda, flux_suppression b hz hda⟩
 
-theorem photon_loss_eta_gt_one : OverOrderedField (fun (R : Type) [_field : OrderedField R] =>
-    InDomain (R := R) fun z da => ∀ s, 𝟘 < s → s < 𝟙 →
-      distance z da ≠ 𝟘 ∧ s ≠ 𝟘 ∧ 𝟙 < (distance z da / s) / distance z da) :=
-  overOrderedField fun _ _ z hz _ da hda _ _s hs hs₁ =>
-    ⟨nonzero (distance_pos hz hda), nonzero hs,
-      (photon_loss (unitEmission z da) hz hda hs hs₁).2.2⟩
+theorem photon_loss_flux_and_eta : OverOrderedField (fun (R : Type) [_field : OrderedField R] =>
+    ∀ (z : R), 𝟘 ≤ z → ∀ (da : R), 𝟘 < da →
+      ∀ (rate : R) (hr : 𝟘 < rate) (energy : R) (he : 𝟘 < energy),
+      ∀ s, 𝟘 < s → s < 𝟙 →
+        let b := emission z da rate energy hr he
+        (𝟙 + z) ≠ 𝟘 ∧
+        distance z da ≠ 𝟘 ∧
+        sq b.observerAreaDistance ≠ 𝟘 ∧
+        sq (distance z da / s) ≠ 𝟘 ∧
+        s ≠ 𝟘 ∧
+        b.luminosity / sq (distance z da / s) = sq s * b.flux ∧
+        𝟙 < (distance z da / s) / distance z da) := by
+  apply overOrderedField
+  intro R field z hz da hda rate hr energy he s hs hs₁
+  let b := emission z da rate energy hr he
+  have h := redshift_pos hz
+  have hArea : 𝟘 < b.observerAreaDistance := field.mul_pos _ _ h hda
+  obtain ⟨hDistance, flux, eta⟩ := photon_loss b hz hda hs hs₁
+  exact ⟨nonzero h, nonzero (distance_pos hz hda), nonzero (sq_pos hArea),
+    nonzero (sq_pos hDistance), nonzero hs, flux, eta⟩
 
 end Etherington

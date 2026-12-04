@@ -935,9 +935,10 @@
     },
     "cosmology.etherington_duality_lean": {
       "path": "cosmology/etherington_duality_lean.plumb",
-      "sha256": "4c60cd844d049252665a462e3f68248524396fb0ca1d9266ee58ccb8fff32a1a",
-      "byte_length": 1860,
-      "revision": 1,
+      "sha256": "7e2d85333dbd4584e344dcf7c9b91b21b91da40d5859e1ca9c65f97986dec1e7",
+      "byte_length": 2726,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.duality",
         "std.cosmology.propagation",
@@ -2581,8 +2582,8 @@
   "artifacts": {
     "cosmology/formal/etherington/Etherington.lean": {
       "path": "cosmology/formal/etherington/Etherington.lean",
-      "sha256": "6e204a12a0ec4736d80518e604fd924938cc6ccff333f11e591eda51bd6d6f3e",
-      "byte_length": 17891
+      "sha256": "06b6a4bdf71846db7d807053db349530c7bf0cc44deb1acabb39158cef8a7594",
+      "byte_length": 17384
     },
     "cosmology/formal/etherington/lake-manifest.json": {
       "path": "cosmology/formal/etherington/lake-manifest.json",
