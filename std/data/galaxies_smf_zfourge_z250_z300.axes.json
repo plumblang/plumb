@@ -1,0 +1,60 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "zfourge_z250_z300_axes",
+  "items": [
+    {
+      "id": "z250_z300_m9p50",
+      "role": "galaxy.smf_per_ln_z250_z300",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=9.50"
+    },
+    {
+      "id": "z250_z300_m9p75",
+      "role": "galaxy.smf_per_ln_z250_z300",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=9.75"
+    },
+    {
+      "id": "z250_z300_m10p00",
+      "role": "galaxy.smf_per_ln_z250_z300",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=10.00"
+    },
+    {
+      "id": "z250_z300_m10p25",
+      "role": "galaxy.smf_per_ln_z250_z300",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=10.25"
+    },
+    {
+      "id": "z250_z300_m10p50",
+      "role": "galaxy.smf_per_ln_z250_z300",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=10.50"
+    },
+    {
+      "id": "z250_z300_m10p75",
+      "role": "galaxy.smf_per_ln_z250_z300",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=10.75"
+    },
+    {
+      "id": "z250_z300_m11p00",
+      "role": "galaxy.smf_per_ln_z250_z300",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=11.00"
+    },
+    {
+      "id": "z250_z300_m11p25",
+      "role": "galaxy.smf_per_ln_z250_z300",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=11.25"
+    },
+    {
+      "id": "z250_z300_m11p50",
+      "role": "galaxy.smf_per_ln_z250_z300",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=11.50"
+    }
+  ]
+}

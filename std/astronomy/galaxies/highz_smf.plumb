@@ -1,0 +1,116 @@
+-- Tomczak et al. (2014), doi:10.1088/0004-637X/783/2/85, arXiv:1309.5972v2,
+-- Table 1 Total, with Benson (2019), doi:10.1093/mnras/sty2676, Eq. (11) and Appendix A.
+-- Galacticus datasets MIT, © Andrew Benson and contributors, commit
+-- 31479db33cd5ace78d5be423300b86980036a31b, static/observations/massFunctionsStellar.
+-- Each shell keeps all the published mass bins in increasing log10(Mstar/Msun).
+-- HDF5 massFunctionObserved is linear Mpc^-3 per ln mass. Recover the published
+-- per-dex coordinate by multiplying by ln(10). The fitted massFunction is a
+-- template, and the per-shell covariance is in Mpc^-6 for the per-ln vector.
+-- Table 1 marginal errors are retained separately from the Benson matrices.
+-- Cross-redshift covariance is unavailable.
+-- Stellar_Mass_Function_ZFOURGE_2014.xml SHA-256
+-- 359578d5ef060aaeb443fa0025ceeb1ee7caaab308c17ff02c55009afbfd2f71.
+import std.astronomy.galaxies.zfourge_2014 (zfourge_catalogue, ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness, stat.zfourge_hod_covariance)
+
+roles galaxy {
+  smf_per_ln_z050_z075: Mpc^-3 "Total comoving stellar mass function per unit natural log mass in the redshift shell 0.5 < z < 0.75."
+  smf_per_ln_z075_z100: Mpc^-3 "Total comoving stellar mass function per unit natural log mass in the redshift shell 0.75 < z < 1.0."
+  smf_per_ln_z100_z125: Mpc^-3 "Total comoving stellar mass function per unit natural log mass in the redshift shell 1.0 < z < 1.25."
+  smf_per_ln_z125_z150: Mpc^-3 "Total comoving stellar mass function per unit natural log mass in the redshift shell 1.25 < z < 1.5."
+  smf_per_ln_z150_z200: Mpc^-3 "Total comoving stellar mass function per unit natural log mass in the redshift shell 1.5 < z < 2.0."
+  smf_per_ln_z200_z250: Mpc^-3 "Total comoving stellar mass function per unit natural log mass in the redshift shell 2.0 < z < 2.5."
+  smf_per_ln_z250_z300: Mpc^-3 "Total comoving stellar mass function per unit natural log mass in the redshift shell 2.5 < z < 3.0."
+}
+
+assumption stat.zfourge_highz_gaussian: StatisticalModel "Approximate the linear per-ln-mass densities by a Gaussian within each redshift shell using the fixed Benson HOD covariance. Table 1 marginal Poisson, cosmic-variance and SED errors use a separate construction. There is no independent product over shells with shared ZFOURGE/NMBS lineage."
+
+-- Stellar_Mass_Function_ZFOURGE_2014_z0.50_0.75.hdf5
+-- SHA-256 2d6500af366472a723104db6c5b22a210b9c9559a3b13283133ca02b2aca9c1d
+artifact zfourge_z050_z075_axes: Axes from "data/galaxies_smf_zfourge_z050_z075.axes.json" rows 13
+artifact zfourge_z050_z075_table: Table[Dimensionless, Dimensionless, Mpc^-3, Mpc^-3, Dimensionless, Dimensionless, Dimensionless] from "data/galaxies_smf_zfourge_z050_z075.table.json" axes zfourge_z050_z075_axes rows 13
+artifact zfourge_z050_z075_covariance: Matrix from "data/galaxies_smf_zfourge_z050_z075.cov.json" axes zfourge_z050_z075_axes
+
+inference zfourge_total_smf_z050_z075: Vector[zfourge_z050_z075_axes, Mpc^-3] {
+  value zfourge_z050_z075_table["observed_per_ln"]
+  noise gaussian(cov = zfourge_z050_z075_covariance) assuming stat.zfourge_highz_gaussian
+  derived from zfourge_catalogue
+  conditioned on zfourge_reduction requires ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness, stat.zfourge_hod_covariance
+}
+
+-- Stellar_Mass_Function_ZFOURGE_2014_z0.75_1.00.hdf5
+-- SHA-256 38a5bdfa08dd2d0d21e514fecce20c8d6a813c1cff78da138f511a972448485e
+artifact zfourge_z075_z100_axes: Axes from "data/galaxies_smf_zfourge_z075_z100.axes.json" rows 12
+artifact zfourge_z075_z100_table: Table[Dimensionless, Dimensionless, Mpc^-3, Mpc^-3, Dimensionless, Dimensionless, Dimensionless] from "data/galaxies_smf_zfourge_z075_z100.table.json" axes zfourge_z075_z100_axes rows 12
+artifact zfourge_z075_z100_covariance: Matrix from "data/galaxies_smf_zfourge_z075_z100.cov.json" axes zfourge_z075_z100_axes
+
+inference zfourge_total_smf_z075_z100: Vector[zfourge_z075_z100_axes, Mpc^-3] {
+  value zfourge_z075_z100_table["observed_per_ln"]
+  noise gaussian(cov = zfourge_z075_z100_covariance) assuming stat.zfourge_highz_gaussian
+  derived from zfourge_catalogue
+  conditioned on zfourge_reduction requires ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness, stat.zfourge_hod_covariance
+}
+
+-- Stellar_Mass_Function_ZFOURGE_2014_z1.00_1.25.hdf5
+-- SHA-256 8d25d5bc7b2b67dace28f7d00986264e5addf9567e73b28b813a602e17f471fb
+artifact zfourge_z100_z125_axes: Axes from "data/galaxies_smf_zfourge_z100_z125.axes.json" rows 11
+artifact zfourge_z100_z125_table: Table[Dimensionless, Dimensionless, Mpc^-3, Mpc^-3, Dimensionless, Dimensionless, Dimensionless] from "data/galaxies_smf_zfourge_z100_z125.table.json" axes zfourge_z100_z125_axes rows 11
+artifact zfourge_z100_z125_covariance: Matrix from "data/galaxies_smf_zfourge_z100_z125.cov.json" axes zfourge_z100_z125_axes
+
+inference zfourge_total_smf_z100_z125: Vector[zfourge_z100_z125_axes, Mpc^-3] {
+  value zfourge_z100_z125_table["observed_per_ln"]
+  noise gaussian(cov = zfourge_z100_z125_covariance) assuming stat.zfourge_highz_gaussian
+  derived from zfourge_catalogue
+  conditioned on zfourge_reduction requires ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness, stat.zfourge_hod_covariance
+}
+
+-- Stellar_Mass_Function_ZFOURGE_2014_z1.25_1.50.hdf5
+-- SHA-256 9c8ec8dac3e77858ba447c76bf3f570d2602960f5ff0a593203fbe5df474d5ab
+artifact zfourge_z125_z150_axes: Axes from "data/galaxies_smf_zfourge_z125_z150.axes.json" rows 12
+artifact zfourge_z125_z150_table: Table[Dimensionless, Dimensionless, Mpc^-3, Mpc^-3, Dimensionless, Dimensionless, Dimensionless] from "data/galaxies_smf_zfourge_z125_z150.table.json" axes zfourge_z125_z150_axes rows 12
+artifact zfourge_z125_z150_covariance: Matrix from "data/galaxies_smf_zfourge_z125_z150.cov.json" axes zfourge_z125_z150_axes
+
+inference zfourge_total_smf_z125_z150: Vector[zfourge_z125_z150_axes, Mpc^-3] {
+  value zfourge_z125_z150_table["observed_per_ln"]
+  noise gaussian(cov = zfourge_z125_z150_covariance) assuming stat.zfourge_highz_gaussian
+  derived from zfourge_catalogue
+  conditioned on zfourge_reduction requires ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness, stat.zfourge_hod_covariance
+}
+
+-- Stellar_Mass_Function_ZFOURGE_2014_z1.50_2.00.hdf5
+-- SHA-256 47bc5727d652f284e804ee4b06f39e83010492251dcab27aa62ac2c98483dace
+artifact zfourge_z150_z200_axes: Axes from "data/galaxies_smf_zfourge_z150_z200.axes.json" rows 11
+artifact zfourge_z150_z200_table: Table[Dimensionless, Dimensionless, Mpc^-3, Mpc^-3, Dimensionless, Dimensionless, Dimensionless] from "data/galaxies_smf_zfourge_z150_z200.table.json" axes zfourge_z150_z200_axes rows 11
+artifact zfourge_z150_z200_covariance: Matrix from "data/galaxies_smf_zfourge_z150_z200.cov.json" axes zfourge_z150_z200_axes
+
+inference zfourge_total_smf_z150_z200: Vector[zfourge_z150_z200_axes, Mpc^-3] {
+  value zfourge_z150_z200_table["observed_per_ln"]
+  noise gaussian(cov = zfourge_z150_z200_covariance) assuming stat.zfourge_highz_gaussian
+  derived from zfourge_catalogue
+  conditioned on zfourge_reduction requires ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness, stat.zfourge_hod_covariance
+}
+
+-- Stellar_Mass_Function_ZFOURGE_2014_z2.00_2.50.hdf5
+-- SHA-256 7bc3fd37eb0a09108a82bd280e110eb764f67b202bce220cf93b25b7ee8f0ff0
+artifact zfourge_z200_z250_axes: Axes from "data/galaxies_smf_zfourge_z200_z250.axes.json" rows 10
+artifact zfourge_z200_z250_table: Table[Dimensionless, Dimensionless, Mpc^-3, Mpc^-3, Dimensionless, Dimensionless, Dimensionless] from "data/galaxies_smf_zfourge_z200_z250.table.json" axes zfourge_z200_z250_axes rows 10
+artifact zfourge_z200_z250_covariance: Matrix from "data/galaxies_smf_zfourge_z200_z250.cov.json" axes zfourge_z200_z250_axes
+
+inference zfourge_total_smf_z200_z250: Vector[zfourge_z200_z250_axes, Mpc^-3] {
+  value zfourge_z200_z250_table["observed_per_ln"]
+  noise gaussian(cov = zfourge_z200_z250_covariance) assuming stat.zfourge_highz_gaussian
+  derived from zfourge_catalogue
+  conditioned on zfourge_reduction requires ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness, stat.zfourge_hod_covariance
+}
+
+-- Stellar_Mass_Function_ZFOURGE_2014_z2.50_3.00.hdf5
+-- SHA-256 7555beb97e8792b0cba74d6640d9fe4a25e95799fbe304c85a54eb25ddeb7d24
+artifact zfourge_z250_z300_axes: Axes from "data/galaxies_smf_zfourge_z250_z300.axes.json" rows 9
+artifact zfourge_z250_z300_table: Table[Dimensionless, Dimensionless, Mpc^-3, Mpc^-3, Dimensionless, Dimensionless, Dimensionless] from "data/galaxies_smf_zfourge_z250_z300.table.json" axes zfourge_z250_z300_axes rows 9
+artifact zfourge_z250_z300_covariance: Matrix from "data/galaxies_smf_zfourge_z250_z300.cov.json" axes zfourge_z250_z300_axes
+
+inference zfourge_total_smf_z250_z300: Vector[zfourge_z250_z300_axes, Mpc^-3] {
+  value zfourge_z250_z300_table["observed_per_ln"]
+  noise gaussian(cov = zfourge_z250_z300_covariance) assuming stat.zfourge_highz_gaussian
+  derived from zfourge_catalogue
+  conditioned on zfourge_reduction requires ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness, stat.zfourge_hod_covariance
+}

@@ -25,6 +25,38 @@
         "data/galaxies_sfh_driver_sfr.table.json"
       ]
     },
+    "std.astronomy.galaxies.highz_smf": {
+      "path": "astronomy/galaxies/highz_smf.plumb",
+      "sha256": "02e9026094c6f6da2c2c377d7d47b99f658c4b9b0896d8fd22231d1ffbdcfd8e",
+      "byte_length": 9320,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.galaxies.zfourge_2014"
+      ],
+      "artifacts": [
+        "data/galaxies_smf_zfourge_z050_z075.axes.json",
+        "data/galaxies_smf_zfourge_z050_z075.cov.json",
+        "data/galaxies_smf_zfourge_z050_z075.table.json",
+        "data/galaxies_smf_zfourge_z075_z100.axes.json",
+        "data/galaxies_smf_zfourge_z075_z100.cov.json",
+        "data/galaxies_smf_zfourge_z075_z100.table.json",
+        "data/galaxies_smf_zfourge_z100_z125.axes.json",
+        "data/galaxies_smf_zfourge_z100_z125.cov.json",
+        "data/galaxies_smf_zfourge_z100_z125.table.json",
+        "data/galaxies_smf_zfourge_z125_z150.axes.json",
+        "data/galaxies_smf_zfourge_z125_z150.cov.json",
+        "data/galaxies_smf_zfourge_z125_z150.table.json",
+        "data/galaxies_smf_zfourge_z150_z200.axes.json",
+        "data/galaxies_smf_zfourge_z150_z200.cov.json",
+        "data/galaxies_smf_zfourge_z150_z200.table.json",
+        "data/galaxies_smf_zfourge_z200_z250.axes.json",
+        "data/galaxies_smf_zfourge_z200_z250.cov.json",
+        "data/galaxies_smf_zfourge_z200_z250.table.json",
+        "data/galaxies_smf_zfourge_z250_z300.axes.json",
+        "data/galaxies_smf_zfourge_z250_z300.cov.json",
+        "data/galaxies_smf_zfourge_z250_z300.table.json"
+      ]
+    },
     "std.astronomy.galaxies.rotation": {
       "path": "astronomy/galaxies/rotation.plumb",
       "sha256": "5104ccee8373ba60079117fd9c307bb0d3b2d71722489202a510ffc31f003bd8",
@@ -3422,6 +3454,111 @@
       "path": "data/galaxies_sfh_driver_sfr.table.json",
       "sha256": "1ffed5a4648846d642631777b137e22d18ecec4ccc1acbeb2c1676332bae2ab2",
       "byte_length": 6578
+    },
+    "data/galaxies_smf_zfourge_z050_z075.axes.json": {
+      "path": "data/galaxies_smf_zfourge_z050_z075.axes.json",
+      "sha256": "70b9af9456980d8592c381c463290fec5d026b22e04ea3ee191c2f142dd5d0f3",
+      "byte_length": 2049
+    },
+    "data/galaxies_smf_zfourge_z050_z075.cov.json": {
+      "path": "data/galaxies_smf_zfourge_z050_z075.cov.json",
+      "sha256": "a4cce54c3628f6875aa93571b2e3d08e4f4d3202c13a6fcd0a71590dd6a84693",
+      "byte_length": 6081
+    },
+    "data/galaxies_smf_zfourge_z050_z075.table.json": {
+      "path": "data/galaxies_smf_zfourge_z050_z075.table.json",
+      "sha256": "b78055e088962fa8cafc31f6ce48d0b1e21d73a2d9143e70a6f440d249962c2d",
+      "byte_length": 4916
+    },
+    "data/galaxies_smf_zfourge_z075_z100.axes.json": {
+      "path": "data/galaxies_smf_zfourge_z075_z100.axes.json",
+      "sha256": "5720b89e98bdb9a898f701f53300f684b11036f6c1d5ba385306bb43b2f028e6",
+      "byte_length": 1900
+    },
+    "data/galaxies_smf_zfourge_z075_z100.cov.json": {
+      "path": "data/galaxies_smf_zfourge_z075_z100.cov.json",
+      "sha256": "aa258ad91565ae567d20aa5fe4932a2b6ba66dd6b21cc8ec80f4f64c1fd91357",
+      "byte_length": 5251
+    },
+    "data/galaxies_smf_zfourge_z075_z100.table.json": {
+      "path": "data/galaxies_smf_zfourge_z075_z100.table.json",
+      "sha256": "3acfc83b9d7982f4a7455a1d7427b24605749ad71def8b324460e9ca017da206",
+      "byte_length": 4567
+    },
+    "data/galaxies_smf_zfourge_z100_z125.axes.json": {
+      "path": "data/galaxies_smf_zfourge_z100_z125.axes.json",
+      "sha256": "b1570b75efbc06b9a5861329997296863844de80915bedae6c420793e5d17f5b",
+      "byte_length": 1751
+    },
+    "data/galaxies_smf_zfourge_z100_z125.cov.json": {
+      "path": "data/galaxies_smf_zfourge_z100_z125.cov.json",
+      "sha256": "898e792c3a548fda8b2a3102aa0bd26c1edf187564aa2d5a86b57a5ad1ab8e52",
+      "byte_length": 4480
+    },
+    "data/galaxies_smf_zfourge_z100_z125.table.json": {
+      "path": "data/galaxies_smf_zfourge_z100_z125.table.json",
+      "sha256": "1469b0707084eba64862b45cdec1a29196602dd4c6d7c3be75b63e9fad7ad239",
+      "byte_length": 4221
+    },
+    "data/galaxies_smf_zfourge_z125_z150.axes.json": {
+      "path": "data/galaxies_smf_zfourge_z125_z150.axes.json",
+      "sha256": "a377ac112cd083f8cc94b0e6a89ba8a9fcf468c9cd83f9f8fa62f86ae3fe04a6",
+      "byte_length": 1902
+    },
+    "data/galaxies_smf_zfourge_z125_z150.cov.json": {
+      "path": "data/galaxies_smf_zfourge_z125_z150.cov.json",
+      "sha256": "afe89121637d6064e39b9127c274cc3ae268d2dd68d120051622581a74cf9e09",
+      "byte_length": 5244
+    },
+    "data/galaxies_smf_zfourge_z125_z150.table.json": {
+      "path": "data/galaxies_smf_zfourge_z125_z150.table.json",
+      "sha256": "872d68e73f0e0db1a88f71e269d8f6465643149db6fabf929f54c63261537fdf",
+      "byte_length": 4578
+    },
+    "data/galaxies_smf_zfourge_z150_z200.axes.json": {
+      "path": "data/galaxies_smf_zfourge_z150_z200.axes.json",
+      "sha256": "934d75d3bb43ba9db509bec93925e0e4dfe280da4574cd229fe0a666b621af61",
+      "byte_length": 1753
+    },
+    "data/galaxies_smf_zfourge_z150_z200.cov.json": {
+      "path": "data/galaxies_smf_zfourge_z150_z200.cov.json",
+      "sha256": "52340b69f58ff570e27b1cb19e5ab9d14134812a2fac788f44d32073f28a35b8",
+      "byte_length": 4499
+    },
+    "data/galaxies_smf_zfourge_z150_z200.table.json": {
+      "path": "data/galaxies_smf_zfourge_z150_z200.table.json",
+      "sha256": "7a17f31e93ae4dab522bd0032e997e61e85733ecadf04d97042373ea475202d1",
+      "byte_length": 4227
+    },
+    "data/galaxies_smf_zfourge_z200_z250.axes.json": {
+      "path": "data/galaxies_smf_zfourge_z200_z250.axes.json",
+      "sha256": "b9f37dc6a2168f0b8cec85db2af128016c3df43379c497c793b5925d2b50b05d",
+      "byte_length": 1604
+    },
+    "data/galaxies_smf_zfourge_z200_z250.cov.json": {
+      "path": "data/galaxies_smf_zfourge_z200_z250.cov.json",
+      "sha256": "f5ad4703af054b27f5520d4af808ffcee1486078b4885df8912a6e4aec612924",
+      "byte_length": 3775
+    },
+    "data/galaxies_smf_zfourge_z200_z250.table.json": {
+      "path": "data/galaxies_smf_zfourge_z200_z250.table.json",
+      "sha256": "85c5de112106a9f1fb5cecd878d3744e5458e9fe6468a0b0199373b90c92c9f3",
+      "byte_length": 3884
+    },
+    "data/galaxies_smf_zfourge_z250_z300.axes.json": {
+      "path": "data/galaxies_smf_zfourge_z250_z300.axes.json",
+      "sha256": "851c2c974c51f9cf1e486bbdbcd79bf4040817206aaa1cb2d4482182a205f515",
+      "byte_length": 1455
+    },
+    "data/galaxies_smf_zfourge_z250_z300.cov.json": {
+      "path": "data/galaxies_smf_zfourge_z250_z300.cov.json",
+      "sha256": "e30dac56439498f6a9451a4e549de323a9758efa0345e01cb62d27a63f31b163",
+      "byte_length": 3147
+    },
+    "data/galaxies_smf_zfourge_z250_z300.table.json": {
+      "path": "data/galaxies_smf_zfourge_z250_z300.table.json",
+      "sha256": "6ba78d8e44f215b20fa8d2f4689f2255bbebc0caaea8d0da3050e3ed2a86bac7",
+      "byte_length": 3534
     },
     "data/gravity_zhu_2019_joint.axes.json": {
       "path": "data/gravity_zhu_2019_joint.axes.json",

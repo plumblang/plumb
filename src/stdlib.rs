@@ -33,6 +33,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/galaxies/cosmic_sfh.plumb"),
     ),
     (
+        "std.astronomy.galaxies.highz_smf",
+        "std/astronomy/galaxies/highz_smf.plumb",
+        include_str!("../std/astronomy/galaxies/highz_smf.plumb"),
+    ),
+    (
         "std.astronomy.galaxies.rotation",
         "std/astronomy/galaxies/rotation.plumb",
         include_str!("../std/astronomy/galaxies/rotation.plumb"),
@@ -1660,6 +1665,90 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/galaxies_sfh_driver_sfr.table.json",
         include_str!("../std/data/galaxies_sfh_driver_sfr.table.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z050_z075.axes.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z050_z075.axes.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z050_z075.cov.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z050_z075.cov.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z050_z075.table.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z050_z075.table.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z075_z100.axes.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z075_z100.axes.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z075_z100.cov.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z075_z100.cov.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z075_z100.table.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z075_z100.table.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z100_z125.axes.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z100_z125.axes.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z100_z125.cov.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z100_z125.cov.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z100_z125.table.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z100_z125.table.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z125_z150.axes.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z125_z150.axes.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z125_z150.cov.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z125_z150.cov.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z125_z150.table.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z125_z150.table.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z150_z200.axes.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z150_z200.axes.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z150_z200.cov.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z150_z200.cov.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z150_z200.table.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z150_z200.table.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z200_z250.axes.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z200_z250.axes.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z200_z250.cov.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z200_z250.cov.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z200_z250.table.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z200_z250.table.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z250_z300.axes.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z250_z300.axes.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z250_z300.cov.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z250_z300.cov.json"),
+    ),
+    (
+        "data/galaxies_smf_zfourge_z250_z300.table.json",
+        include_str!("../std/data/galaxies_smf_zfourge_z250_z300.table.json"),
     ),
     (
         "data/gravity_zhu_2019_joint.axes.json",

@@ -24,3 +24,11 @@ fn sfh_keeps_agn_classification_separate_from_statistical_excursions() {
     assert_eq!(fit.measures["interval.upper"], "-61/50");
     assert_eq!(fit.measures["interval.level"], "9/25");
 }
+
+#[test]
+fn higher_redshift_mass_functions_keep_covariance_and_survey_lineage() {
+    let report = check_example("highz_smf");
+    let joint = &report.findings["cross_shells_need_covariance"];
+    assert_eq!(joint.disposition.class_key(), "blocked");
+    assert!(format!("{joint:?}").contains("zfourge_catalogue"));
+}

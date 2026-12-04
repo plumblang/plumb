@@ -1,0 +1,148 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "zfourge_z150_z200_table",
+  "axis_manifest_sha256": "934d75d3bb43ba9db509bec93925e0e4dfe280da4574cd229fe0a666b621af61",
+  "columns": [
+    "log10_mass",
+    "mass_solar",
+    "observed_per_ln",
+    "hod_per_ln",
+    "log10_phi_dex",
+    "tomczak_minus_dex",
+    "tomczak_plus_dex"
+  ],
+  "rows": [
+    {
+      "label": "z150_z200_m9p00",
+      "values": {
+        "log10_mass": "9.00",
+        "mass_solar": "1000000000",
+        "observed_per_ln": "0.0027402129302407699",
+        "hod_per_ln": "0.0036252079999685716",
+        "log10_phi_dex": "-2.20",
+        "tomczak_minus_dex": "0.06",
+        "tomczak_plus_dex": "0.05"
+      }
+    },
+    {
+      "label": "z150_z200_m9p25",
+      "values": {
+        "log10_mass": "9.25",
+        "mass_solar": "1778279410.0389228",
+        "observed_per_ln": "0.0021270823860480566",
+        "hod_per_ln": "0.0031342749741106626",
+        "log10_phi_dex": "-2.31",
+        "tomczak_minus_dex": "0.06",
+        "tomczak_plus_dex": "0.05"
+      }
+    },
+    {
+      "label": "z150_z200_m9p50",
+      "values": {
+        "log10_mass": "9.50",
+        "mass_solar": "3162277660.1683793",
+        "observed_per_ln": "0.0016896015968226651",
+        "hod_per_ln": "0.0030447485726462489",
+        "log10_phi_dex": "-2.41",
+        "tomczak_minus_dex": "0.06",
+        "tomczak_plus_dex": "0.05"
+      }
+    },
+    {
+      "label": "z150_z200_m9p75",
+      "values": {
+        "log10_mass": "9.75",
+        "mass_solar": "5623413251.903491",
+        "observed_per_ln": "0.0012525189674430256",
+        "hod_per_ln": "-0.044403382280384596",
+        "log10_phi_dex": "-2.54",
+        "tomczak_minus_dex": "0.06",
+        "tomczak_plus_dex": "0.06"
+      }
+    },
+    {
+      "label": "z150_z200_m10p00",
+      "values": {
+        "log10_mass": "10.00",
+        "mass_solar": "10000000000",
+        "observed_per_ln": "0.00092850513798916571",
+        "hod_per_ln": "0.00061315435794879168",
+        "log10_phi_dex": "-2.67",
+        "tomczak_minus_dex": "0.07",
+        "tomczak_plus_dex": "0.06"
+      }
+    },
+    {
+      "label": "z150_z200_m10p25",
+      "values": {
+        "log10_mass": "10.25",
+        "mass_solar": "17782794100.389229",
+        "observed_per_ln": "0.000754717310572752",
+        "hod_per_ln": "0.00070514010903753859",
+        "log10_phi_dex": "-2.76",
+        "tomczak_minus_dex": "0.07",
+        "tomczak_plus_dex": "0.06"
+      }
+    },
+    {
+      "label": "z150_z200_m10p50",
+      "values": {
+        "log10_mass": "10.50",
+        "mass_solar": "31622776601.683792",
+        "observed_per_ln": "0.00058584713620185905",
+        "hod_per_ln": "0.0005609536304591623",
+        "log10_phi_dex": "-2.87",
+        "tomczak_minus_dex": "0.08",
+        "tomczak_plus_dex": "0.07"
+      }
+    },
+    {
+      "label": "z150_z200_m10p75",
+      "values": {
+        "log10_mass": "10.75",
+        "mass_solar": "56234132519.034904",
+        "observed_per_ln": "0.00040530719304861094",
+        "hod_per_ln": "0.00040605819267249823",
+        "log10_phi_dex": "-3.03",
+        "tomczak_minus_dex": "0.09",
+        "tomczak_plus_dex": "0.08"
+      }
+    },
+    {
+      "label": "z150_z200_m11p00",
+      "values": {
+        "log10_mass": "11.00",
+        "mass_solar": "100000000000",
+        "observed_per_ln": "0.00032194694717535663",
+        "hod_per_ln": "0.00032175123206188788",
+        "log10_phi_dex": "-3.13",
+        "tomczak_minus_dex": "0.10",
+        "tomczak_plus_dex": "0.08"
+      }
+    },
+    {
+      "label": "z150_z200_m11p25",
+      "values": {
+        "log10_mass": "11.25",
+        "mass_solar": "177827941003.89227",
+        "observed_per_ln": "0.00011961463277593138",
+        "hod_per_ln": "0.00012445676299581966",
+        "log10_phi_dex": "-3.56",
+        "tomczak_minus_dex": "0.13",
+        "tomczak_plus_dex": "0.10"
+      }
+    },
+    {
+      "label": "z150_z200_m11p50",
+      "values": {
+        "log10_mass": "11.50",
+        "mass_solar": "316227766016.83795",
+        "observed_per_ln": "2.3322994577019176e-05",
+        "hod_per_ln": "2.4272343962970059e-05",
+        "log10_phi_dex": "-4.27",
+        "tomczak_minus_dex": "0.15",
+        "tomczak_plus_dex": "0.12"
+      }
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "zfourge_z075_z100_axes",
+  "items": [
+    {
+      "id": "z075_z100_m8p50",
+      "role": "galaxy.smf_per_ln_z075_z100",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=8.50"
+    },
+    {
+      "id": "z075_z100_m8p75",
+      "role": "galaxy.smf_per_ln_z075_z100",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=8.75"
+    },
+    {
+      "id": "z075_z100_m9p00",
+      "role": "galaxy.smf_per_ln_z075_z100",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=9.00"
+    },
+    {
+      "id": "z075_z100_m9p25",
+      "role": "galaxy.smf_per_ln_z075_z100",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=9.25"
+    },
+    {
+      "id": "z075_z100_m9p50",
+      "role": "galaxy.smf_per_ln_z075_z100",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=9.50"
+    },
+    {
+      "id": "z075_z100_m9p75",
+      "role": "galaxy.smf_per_ln_z075_z100",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=9.75"
+    },
+    {
+      "id": "z075_z100_m10p00",
+      "role": "galaxy.smf_per_ln_z075_z100",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=10.00"
+    },
+    {
+      "id": "z075_z100_m10p25",
+      "role": "galaxy.smf_per_ln_z075_z100",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=10.25"
+    },
+    {
+      "id": "z075_z100_m10p50",
+      "role": "galaxy.smf_per_ln_z075_z100",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=10.50"
+    },
+    {
+      "id": "z075_z100_m10p75",
+      "role": "galaxy.smf_per_ln_z075_z100",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=10.75"
+    },
+    {
+      "id": "z075_z100_m11p00",
+      "role": "galaxy.smf_per_ln_z075_z100",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=11.00"
+    },
+    {
+      "id": "z075_z100_m11p25",
+      "role": "galaxy.smf_per_ln_z075_z100",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=11.25"
+    }
+  ]
+}
