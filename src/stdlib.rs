@@ -753,6 +753,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/reionization/hera_phase1.plumb"),
     ),
     (
+        "std.cosmology.reionization.optical_depth",
+        "std/cosmology/reionization/optical_depth.plumb",
+        include_str!("../std/cosmology/reionization/optical_depth.plumb"),
+    ),
+    (
         "std.cosmology.same_host",
         "std/cosmology/same_host.plumb",
         include_str!("../std/cosmology/same_host.plumb"),

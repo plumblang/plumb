@@ -1837,6 +1837,17 @@
       "imports": [],
       "artifacts": []
     },
+    "std.cosmology.reionization.optical_depth": {
+      "path": "cosmology/reionization/optical_depth.plumb",
+      "sha256": "ddf5dc717466d49e327c0cc30fc629a693263bc06df5bc13da5c7fccb14d683d",
+      "byte_length": 3643,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb.planck_2018",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.same_host": {
       "path": "cosmology/same_host.plumb",
       "sha256": "181211998d4f5c390caaf34e81a3a6030c656041a4dbe58a5d68d2edcc7efa37",

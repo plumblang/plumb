@@ -1,0 +1,53 @@
+import std.cosmology.reionization.optical_depth
+import std.cosmology.cmb.early_lcdm
+
+-- Fixed Planck VI Table 2 matter, baryon and helium abundances and H0.
+-- Transition widths are illustrative and interpolation is linear in H(z).
+theory ionization_history {
+  z_h in [5, 20]
+  assume ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
+  predict reion.optical_depth = reion_two_stage_optical_depth(3, 4, z_h - 0.5, z_h + 0.5, 0.02236, 0.2454, 0.6727, 0.1432)
+    assuming regime.reion_matter_lambda_expansion
+}
+
+compare consistent_history: planck_2018_tau ~ ionization_history
+  at z_h = 7.68
+  assuming regime.planck_2018_tau_transfer
+  expect compared
+  by exclusion_contour
+
+compare early_history: planck_2018_tau ~ ionization_history
+  at z_h = 12
+  assuming regime.planck_2018_tau_transfer
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+theory midpoint_only {
+  predict reion.hydrogen_midpoint = 7.68
+}
+
+compare no_history: planck_2018_tau ~ midpoint_only
+  assuming regime.planck_2018_tau_transfer, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
+  expect blocked missing_bridge
+  by exclusion_contour
+
+theory planck_overlap_probe {
+  predict reion.optical_depth = 0.0544
+  predict cosmo.hubble_constant = 67.36 km/s/Mpc
+  predict early.theta_star = 0.01041
+  predict cosmo.omega_b = 0.0224
+  predict early.omega_bc = 0.142
+  assume ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity, regime.planck_2018_tau_transfer
+}
+
+compare shared_planck_h0: planck_2018_tau, planck_2018_h0 ~ planck_overlap_probe
+  assuming regime.planck_2018_tau_transfer
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare shared_planck_pr4: planck_2018_tau, planck_pr4_camspec_compressed ~ planck_overlap_probe
+  assuming regime.planck_2018_tau_transfer, regime.early_cmb_compression
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph

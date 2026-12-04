@@ -1221,6 +1221,17 @@
       ],
       "artifacts": []
     },
+    "cosmology.reionization.optical_depth": {
+      "path": "cosmology/reionization/optical_depth.plumb",
+      "sha256": "757ead51e9d9d868f72e4283f1ebf237a3c59b51f8cbf26ab14c7ce3dc85bd07",
+      "byte_length": 2244,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.reionization.optical_depth",
+        "std.cosmology.cmb.early_lcdm"
+      ],
+      "artifacts": []
+    },
     "cosmology.rotation_curve": {
       "path": "cosmology/rotation_curve.plumb",
       "sha256": "314685d8b4acf6eed68a0d31ceb5cc8ca543c04e52ee26fa30d4b4859bbb7240",
