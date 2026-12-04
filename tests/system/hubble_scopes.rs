@@ -1,3 +1,4 @@
+use crate::support::for_each_parallel;
 use plumb::domain::AuditStatus;
 use plumb::evaluate::num::{q_from_str, q_int};
 use plumb::runner::run_audit;
@@ -8,7 +9,6 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
     // Independent fixed coordinates exercise the referee. These are synthetic
     // responses, not models of the expansion history.
     let directory = tempfile::tempdir().unwrap();
-    let candidate = directory.path().join("candidate.plumb");
     let cases = [
         (
             "std.cosmology",
@@ -111,12 +111,32 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             "",
         ),
     ];
+    let mut jobs = Vec::with_capacity(cases.len() * 3);
     for (scope, block, prediction, centre, displaced, grants, parent, refusal) in cases {
         for (value, expected, status) in [
             (centre, "compared", AuditStatus::NotContradicted),
             (displaced, "conflict", AuditStatus::Contradicted),
             (centre, "blocked", AuditStatus::Uncovered),
         ] {
+            jobs.push((
+                jobs.len(),
+                scope,
+                block,
+                prediction,
+                value,
+                expected,
+                status,
+                grants,
+                parent,
+                refusal,
+            ));
+        }
+    }
+    let dir_path = directory.path();
+    for_each_parallel(
+        &jobs,
+        |&(idx, scope, block, prediction, value, expected, status, grants, parent, refusal)| {
+            let candidate = dir_path.join(format!("candidate_{idx}.plumb"));
             let bridge = if expected == "blocked" {
                 refusal.to_owned()
             } else {
@@ -170,8 +190,8 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
                     assert!(q_from_str(upper).unwrap() <= q_int(budget));
                 }
             }
-        }
-    }
+        },
+    );
 }
 
 #[test]

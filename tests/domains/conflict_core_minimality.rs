@@ -36,33 +36,46 @@ fn flat_lcdm_has_a_certified_minimal_core_in_both_cosmology_scopes() {
         r#"{"little_h":"0.68339","b":"0.022389","bc":"0.13983","M_B":"-19.408 mag","delay":"0.25 Gyr"}"#,
     )
     .unwrap();
-    for (scope, baseline, proposal) in [
-        ("std.cosmology", "flat_lcdm_growth", None),
-        (
-            "std.cosmology.expansion",
-            "flat_lcdm_background",
-            Some(witness.path()),
-        ),
-    ] {
-        let candidate = tempfile::NamedTempFile::with_suffix(".plumb").unwrap();
-        fs::write(
-            candidate.path(),
-            format!("import {scope}\ntheory control extends {baseline} {{}}\n"),
-        )
-        .unwrap();
-        let report = run_audit(candidate.path(), None, None, "control", scope, proposal)
-            .unwrap()
-            .report;
-        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
-        assert_eq!(
-            report.audit_summary.unwrap().status,
-            AuditStatus::Contradicted
-        );
-        assert_core(
-            &report.findings[&format!("{scope}::global_joint")],
-            COSMOLOGY_CORE,
-        );
-    }
+    let witness_path = witness.path();
+    std::thread::scope(|s| {
+        let handles: Vec<_> = [
+            ("std.cosmology", "flat_lcdm_growth", None),
+            (
+                "std.cosmology.expansion",
+                "flat_lcdm_background",
+                Some(witness_path),
+            ),
+        ]
+        .into_iter()
+        .map(|(scope, baseline, proposal)| {
+            s.spawn(move || {
+                let candidate = tempfile::NamedTempFile::with_suffix(".plumb").unwrap();
+                fs::write(
+                    candidate.path(),
+                    format!("import {scope}\ntheory control extends {baseline} {{}}\n"),
+                )
+                .unwrap();
+                let report = run_audit(candidate.path(), None, None, "control", scope, proposal)
+                    .unwrap()
+                    .report;
+                assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+                assert_eq!(
+                    report.audit_summary.unwrap().status,
+                    AuditStatus::Contradicted
+                );
+                assert_core(
+                    &report.findings[&format!("{scope}::global_joint")],
+                    COSMOLOGY_CORE,
+                );
+            })
+        })
+        .collect();
+        for handle in handles {
+            if let Err(payload) = handle.join() {
+                std::panic::resume_unwind(payload);
+            }
+        }
+    });
 }
 
 #[test]

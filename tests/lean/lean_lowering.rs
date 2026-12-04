@@ -28,8 +28,14 @@ fn check(root: &Path) -> Value {
     cli(root, &["check", "main.plumb", "--json"])
 }
 
-fn live_backend(root: &Path, needs_lake: bool) -> Option<Value> {
-    let info = cli(root, &["doctor", "--lean", "--json"]);
+fn live_backend(_root: &Path, needs_lake: bool) -> Option<Value> {
+    static DOCTOR: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let info = DOCTOR.get_or_init(|| {
+        let temp = tempfile::tempdir().unwrap();
+        let probe_root = temp.path().join("workspace");
+        fs::create_dir(&probe_root).unwrap();
+        cli(&probe_root, &["doctor", "--lean", "--json"])
+    });
     let backend = &info["backend"];
     let available = info["available"] == true
         && (!backend["bwrap"].is_null()
@@ -40,7 +46,7 @@ fn live_backend(root: &Path, needs_lake: bool) -> Option<Value> {
         available || std::env::var("PLUMB_REQUIRE_LEAN").as_deref() != Ok("1"),
         "required sandboxed Lean backend is unavailable (Lake required: {needs_lake}): {info}"
     );
-    available.then_some(info)
+    available.then(|| info.clone())
 }
 
 fn goal(root: &Path, claim: &str) -> Value {

@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const EXAMPLE: &str = "examples/particle/lmu_ltau_interacting_bbn.plumb";
-const SOURCE: &str = include_str!("../examples/particle/lmu_ltau_interacting_bbn.plumb");
+const SOURCE: &str = include_str!("../../examples/particle/lmu_ltau_interacting_bbn.plumb");
 const BBN_ONLY: &str = "std.cosmology.bbn.interacting_neutrinos.bbn_only";
 const JOINT: &str = "std.cosmology.bbn.interacting_neutrinos.joint";
 const PRIMARY: &str = "lmu_ltau_interacting_bbn";

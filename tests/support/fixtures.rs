@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
 
 pub fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -47,67 +48,115 @@ pub fn files_with_extension(dir: &Path, ext: &str) -> Vec<PathBuf> {
 
 /// Every `.plumb` file under `examples/`, as paths relative to `examples/`.
 pub fn example_names() -> Vec<String> {
-    let root = examples_dir();
-    files_with_extension(&root, "plumb")
-        .iter()
-        .map(|p| {
-            p.strip_prefix(&root)
-                .unwrap()
-                .to_string_lossy()
-                .replace('\\', "/")
-        })
-        .collect()
+    static NAMES: LazyLock<Vec<String>> = LazyLock::new(|| {
+        let root = examples_dir();
+        files_with_extension(&root, "plumb")
+            .iter()
+            .map(|p| {
+                p.strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect()
+    });
+    NAMES.clone()
 }
 
 #[track_caller]
 pub fn read_example(rel: &str) -> String {
-    let path = examples_dir().join(rel);
-    fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("HARNESS: cannot read example {}: {e}", path.display()))
+    static EXAMPLES: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
+        let root = examples_dir();
+        example_names()
+            .into_iter()
+            .map(|rel| {
+                let path = root.join(&rel);
+                let text = fs::read_to_string(&path).unwrap_or_else(|e| {
+                    panic!("HARNESS: cannot read example {}: {e}", path.display())
+                });
+                (rel, text)
+            })
+            .collect()
+    });
+    EXAMPLES.get(rel).cloned().unwrap_or_else(|| {
+        let path = examples_dir().join(rel);
+        fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("HARNESS: cannot read example {}: {e}", path.display()))
+    })
+}
+
+pub fn shared_data_files() -> &'static BTreeMap<String, Arc<[u8]>> {
+    static DATA: LazyLock<BTreeMap<String, Arc<[u8]>>> = LazyLock::new(|| {
+        files_with_extension(&data_dir(), "json")
+            .into_iter()
+            .chain(files_with_extension(&data_dir(), "fits"))
+            .chain(files_with_extension(&data_dir(), "csv"))
+            .map(|p| {
+                let name = p.file_name().unwrap().to_string_lossy().to_string();
+                let bytes = fs::read(&p)
+                    .unwrap_or_else(|e| panic!("HARNESS: cannot read {}: {e}", p.display()));
+                (name, Arc::from(bytes))
+            })
+            .collect()
+    });
+    &DATA
 }
 
 /// Example data artifacts by file name.
 pub fn data_files() -> BTreeMap<String, Vec<u8>> {
-    files_with_extension(&data_dir(), "json")
-        .into_iter()
-        .chain(files_with_extension(&data_dir(), "fits"))
-        .chain(files_with_extension(&data_dir(), "csv"))
-        .map(|p| {
-            let name = p.file_name().unwrap().to_string_lossy().to_string();
-            let bytes = fs::read(&p)
-                .unwrap_or_else(|e| panic!("HARNESS: cannot read {}: {e}", p.display()));
-            (name, bytes)
-        })
+    shared_data_files()
+        .iter()
+        .map(|(k, v)| (k.clone(), v.to_vec()))
         .collect()
 }
 
 #[track_caller]
 pub fn data(name: &str) -> Vec<u8> {
-    data_files()
-        .remove(name)
+    shared_data_files()
+        .get(name)
+        .map(|b| b.to_vec())
         .unwrap_or_else(|| panic!("HARNESS: no artifact `examples/data/{name}`"))
 }
 
 #[track_caller]
 pub fn json(name: &str) -> Value {
-    serde_json::from_slice(&data(name))
-        .unwrap_or_else(|e| panic!("HARNESS: `{name}` is not JSON: {e}"))
+    let bytes = shared_data_files()
+        .get(name)
+        .unwrap_or_else(|| panic!("HARNESS: no artifact `examples/data/{name}`"));
+    serde_json::from_slice(bytes).unwrap_or_else(|e| panic!("HARNESS: `{name}` is not JSON: {e}"))
+}
+
+pub fn shared_blobs() -> &'static BTreeMap<String, Arc<[u8]>> {
+    static BLOBS: LazyLock<BTreeMap<String, Arc<[u8]>>> = LazyLock::new(|| {
+        shared_data_files()
+            .values()
+            .map(|b| (sha256_hex(b), Arc::clone(b)))
+            .collect()
+    });
+    &BLOBS
+}
+
+pub fn shared_path_pins() -> &'static BTreeMap<String, String> {
+    static PINS: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
+        shared_data_files()
+            .iter()
+            .map(|(name, b)| (format!("data/{name}"), sha256_hex(b)))
+            .collect()
+    });
+    &PINS
 }
 
 /// Blobs keyed by the SHA-256 of their exact bytes.
 pub fn blobs() -> BTreeMap<String, Vec<u8>> {
-    data_files()
-        .into_values()
-        .map(|b| (sha256_hex(&b), b))
+    shared_blobs()
+        .iter()
+        .map(|(k, v)| (k.clone(), v.to_vec()))
         .collect()
 }
 
 /// Lockfile-style map from `"data/<name>"` to exact-byte SHA-256.
 pub fn path_pins() -> BTreeMap<String, String> {
-    data_files()
-        .into_iter()
-        .map(|(name, b)| (format!("data/{name}"), sha256_hex(&b)))
-        .collect()
+    shared_path_pins().clone()
 }
 
 pub fn render(value: &Value) -> Vec<u8> {

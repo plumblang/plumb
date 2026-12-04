@@ -1,0 +1,11 @@
+mod authoring_diagnostics;
+mod cli_ergonomics;
+mod def_guards;
+mod fidelity_budgets;
+mod lsp;
+mod non_rect_and_multi_coord;
+mod scope_completeness;
+mod table_primitives;
+mod theory_composition;
+mod variants_and_hitting_sets;
+mod vectors_and_interpolation;

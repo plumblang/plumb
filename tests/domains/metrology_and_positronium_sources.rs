@@ -58,7 +58,7 @@ claim converted_josephson_hall_current: ampere_90_to_si * ((70 GHz / K_J90) / (R
 fn historical_planck_comparisons_keep_their_adjustment_lineage() {
     let report = verify_source(
         concat!(
-            include_str!("../examples/metrology/planck_determinations.plumb"),
+            include_str!("../../examples/metrology/planck_determinations.plumb"),
             r#"
 
 -- Bartl Eq. (17), CODATA 2014 Table XXXIII, and the independent first-order terms.
@@ -115,7 +115,7 @@ compare planck_adjustment_without_electrical_scale: codata_2017_special_h ~ hist
 fn positronium_orders_reproduce_the_published_triplet_intervals() {
     verify_source(
         concat!(
-            include_str!("../examples/atomic/positronium.plumb"),
+            include_str!("../../examples/atomic/positronium.plumb"),
             r#"
 
 -- Czarnecki, Melnikov and Yelkhovsky, doi:10.1103/PhysRevA.59.4316,

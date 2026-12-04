@@ -3,7 +3,7 @@ use crate::support::edit::{
 };
 use crate::support::fixtures::example_names;
 use crate::support::generator::{Gen, seeds};
-use crate::support::{Case, assert_same_verdicts};
+use crate::support::{Case, assert_same_verdicts, for_each_parallel};
 use plumb::syntax::parser::{format, parse};
 use plumb::syntax::span::SourceFile;
 
@@ -15,20 +15,24 @@ fn hash_of(case: &Case) -> String {
 
 #[test]
 fn reports_are_deterministic() {
-    for name in example_names() {
-        let case = Case::example(&name);
-        let (a, b) = (case.check(), case.check());
+    let names = example_names();
+    for_each_parallel(&names, |name| {
+        let a = Case::checked_example(name);
+        let b = Case::example(name).check();
         a.assert_has_findings();
         a.ir_hash();
         assert!(a.json() == b.json(), "SPEC-RED: {name}: two runs differ");
-    }
+    });
 }
 
 #[test]
 fn layout_does_not_change_the_ir_hash() {
-    for name in example_names() {
-        let base = Case::example(&name);
-        let h = hash_of(&base);
+    let names = example_names();
+    for_each_parallel(&names, |name| {
+        let base = Case::example(name);
+        let checked_base = Case::checked_example(name);
+        checked_base.assert_has_findings();
+        let h = checked_base.ir_hash().to_string();
         let commented = base
             .clone()
             .edit(append("-- a trailing remark\n\n-- and another"));
@@ -43,7 +47,7 @@ fn layout_does_not_change_the_ir_hash() {
             hash_of(&reformatted) == h,
             "SPEC-RED: {name}: `format` changed the IR hash"
         );
-    }
+    });
 }
 
 #[test]
@@ -122,13 +126,15 @@ fn renaming_is_invisible_to_verdicts() {
 
 #[test]
 fn expectations_never_drive_dispositions() {
-    for name in example_names() {
-        let base = Case::example(&name);
+    let names = example_names();
+    for_each_parallel(&names, |name| {
+        let base = Case::example(name);
         if !base.source().contains("\n  expect ") {
-            continue;
+            return;
         }
         let stripped = base.clone().edit(delete_lines_starting("expect "));
-        let (a, b) = (base.check(), stripped.check());
+        let a = Case::checked_example(name);
+        let b = stripped.check();
         assert!(
             !a.report.expectations.is_empty(),
             "SPEC-RED: {name}: declared expectations are not reported"
@@ -138,7 +144,7 @@ fn expectations_never_drive_dispositions() {
             b.report.expectations.is_empty(),
             "SPEC-RED: {name}: expectations survive without `expect`"
         );
-    }
+    });
 }
 
 #[test]
@@ -159,7 +165,8 @@ fn flipping_an_expectation_flips_only_that_expectation() {
 #[test]
 fn check_is_total_on_seeded_corruptions() {
     let names = example_names();
-    for seed in seeds() {
+    let all_seeds: Vec<_> = seeds().collect();
+    for_each_parallel(&all_seeds, |&seed| {
         let mut g = Gen::new(seed);
         let name = g.pick(&names).clone();
         let base = Case::example(&name);
@@ -180,5 +187,5 @@ fn check_is_total_on_seeded_corruptions() {
             !checked.report.diagnostics.is_empty() || !checked.report.findings.is_empty(),
             "SPEC-RED: {name} seed {seed}: corrupted source produced neither diagnostics nor findings"
         );
-    }
+    });
 }

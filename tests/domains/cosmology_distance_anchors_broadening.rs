@@ -204,11 +204,13 @@ fn tdcosmo_population_sheet_and_external_data_overlap() {
     }
     let slacs_vrms = format!(
         "{}#vrms",
-        sha256_hex(include_bytes!("../std/data/tdcosmo_slacs_j0029.table.json"))
+        sha256_hex(include_bytes!(
+            "../../std/data/tdcosmo_slacs_j0029.table.json"
+        ))
     );
     let desi_value = format!(
         "{}#value",
-        sha256_hex(include_bytes!("../std/data/desi_dr2_bao.table.json"))
+        sha256_hex(include_bytes!("../../std/data/desi_dr2_bao.table.json"))
     );
     for (finding, class, identity) in [
         ("no_reused_slacs_ifu", "Duplicate", slacs_vrms.as_str()),

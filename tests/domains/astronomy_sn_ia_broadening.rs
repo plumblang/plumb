@@ -228,7 +228,7 @@ fn maoz_graur_table2_matches_the_printed_rows() {
         "sys_reported",
     ];
     let table: TableArtifact = parse_json_strict(
-        include_bytes!("../std/data/maoz_graur_dtd.table.json"),
+        include_bytes!("../../std/data/maoz_graur_dtd.table.json"),
         "maoz_graur_dtd.table.json",
     )
     .unwrap();

@@ -1,4 +1,5 @@
 use crate::support::fixtures::repo_root;
+use crate::support::for_each_parallel;
 use plumb::check::{MemoryStore, check};
 use plumb::domain::{AssumptionKind, ConflictKind, Disposition, Outcome, RefusalReason};
 use plumb::evaluate::num::{q_from_str, q_int};
@@ -529,9 +530,13 @@ fn std_distance_ladder_formats_idempotently() {
 #[test]
 fn hubble_observational_controls() {
     let root = repo_root().join("tests/system/hubble");
-    for entry in fs::read_dir(root).unwrap() {
-        let path = entry.unwrap().path();
-        let run = run_check(&path, None).unwrap_or_else(|error| panic!("{path:?}: {error:?}"));
+    let mut paths: Vec<_> = fs::read_dir(root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    paths.sort();
+    for_each_parallel(&paths, |path| {
+        let run = run_check(path, None).unwrap_or_else(|error| panic!("{path:?}: {error:?}"));
         if path.file_stem().is_some_and(|stem| stem == "same_host") {
             let findings = &run.receipt.body.findings;
             let contrast = &findings["zero_offset"].measures;
@@ -568,7 +573,7 @@ fn hubble_observational_controls() {
                 run.receipt.body.findings[name]
             );
         }
-    }
+    });
 }
 
 #[test]

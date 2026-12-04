@@ -10,6 +10,7 @@ use plumb::syntax::diag::{Code, Diagnostic, Severity};
 use plumb::syntax::span::{FileId, SourceFile};
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, LazyLock, Mutex};
 
 macro_rules! red {
     ($($arg:tt)*) => {
@@ -17,20 +18,67 @@ macro_rules! red {
     };
 }
 
+fn base_store() -> &'static MemoryStore {
+    static BASE_STORE: LazyLock<MemoryStore> = LazyLock::new(|| {
+        let mut store = plumb::loader::load_and_verify_lockfile(
+            &fixtures::repo_root().join("std"),
+            "lock.json",
+        )
+        .expect("HARNESS: verified standard library artifacts")
+        .store;
+        for (path, sha) in fixtures::shared_path_pins() {
+            store.pin_path(path.clone(), sha.clone());
+        }
+        for (sha, bytes) in fixtures::shared_blobs() {
+            store.insert(sha.clone(), Arc::clone(bytes));
+        }
+        store
+    });
+    &BASE_STORE
+}
+
 #[derive(Clone, Debug)]
 pub struct Case {
     files: Vec<(String, String)>,
-    path_pins: BTreeMap<String, String>,
-    blobs: BTreeMap<String, Vec<u8>>,
+    added_pins: BTreeMap<String, String>,
+    removed_pins: BTreeSet<String>,
+    added_blobs: BTreeMap<String, Arc<[u8]>>,
+    removed_blobs: BTreeSet<String>,
 }
 
 impl Case {
+    fn pin_sha(&self, path: &str) -> Option<String> {
+        if let Some(sha) = self.added_pins.get(path) {
+            return Some(sha.clone());
+        }
+        if self.removed_pins.contains(path) {
+            return None;
+        }
+        fixtures::shared_path_pins().get(path).cloned()
+    }
+
+    fn has_blob(&self, sha: &str) -> bool {
+        if self.added_blobs.contains_key(sha) {
+            return true;
+        }
+        if self.removed_blobs.contains(sha) {
+            return false;
+        }
+        fixtures::shared_blobs().contains_key(sha)
+    }
+
+    fn has_overlay(&self) -> bool {
+        !self.added_pins.is_empty()
+            || !self.removed_pins.is_empty()
+            || !self.added_blobs.is_empty()
+            || !self.removed_blobs.is_empty()
+    }
+
     /// An example file with every pinned artifact it references loaded into the store.
     #[track_caller]
     pub fn example(rel: &str) -> Case {
         let text = fixtures::read_example(rel);
-        let path_pins = fixtures::path_pins();
-        let blobs = fixtures::blobs();
+        let path_pins = fixtures::shared_path_pins();
         for (artifact, path) in fixtures::pins(&text) {
             if let Some(path) = path {
                 assert!(
@@ -41,16 +89,20 @@ impl Case {
         }
         Case {
             files: vec![(format!("examples/{rel}"), text)],
-            path_pins,
-            blobs,
+            added_pins: BTreeMap::new(),
+            removed_pins: BTreeSet::new(),
+            added_blobs: BTreeMap::new(),
+            removed_blobs: BTreeSet::new(),
         }
     }
 
     pub fn inline(name: &str, text: &str) -> Case {
         Case {
             files: vec![(name.to_string(), text.to_string())],
-            path_pins: fixtures::path_pins(),
-            blobs: fixtures::blobs(),
+            added_pins: BTreeMap::new(),
+            removed_pins: BTreeSet::new(),
+            added_blobs: BTreeMap::new(),
+            removed_blobs: BTreeSet::new(),
         }
     }
 
@@ -75,8 +127,10 @@ impl Case {
     pub fn with_artifact(mut self, artifact: &str, bytes: Vec<u8>) -> Case {
         let path = fixtures::pin_of(self.source(), artifact);
         let new = fixtures::sha256_hex(&bytes);
-        self.path_pins.insert(path, new.clone());
-        self.blobs.insert(new, bytes);
+        self.removed_pins.remove(&path);
+        self.added_pins.insert(path, new.clone());
+        self.removed_blobs.remove(&new);
+        self.added_blobs.insert(new, Arc::from(bytes));
         self
     }
 
@@ -85,14 +139,14 @@ impl Case {
     pub fn without_bytes(mut self, artifact: &str) -> Case {
         let path = fixtures::pin_of(self.source(), artifact);
         let sha = self
-            .path_pins
-            .get(&path)
-            .cloned()
+            .pin_sha(&path)
             .unwrap_or_else(|| panic!("HARNESS: `{artifact}` (`{path}`) has no lockfile pin"));
         assert!(
-            self.blobs.remove(&sha).is_some(),
+            self.has_blob(&sha),
             "HARNESS: `{artifact}` had no bytes to drop"
         );
+        self.added_blobs.remove(&sha);
+        self.removed_blobs.insert(sha);
         self
     }
 
@@ -101,9 +155,11 @@ impl Case {
     pub fn without_lock_pin(mut self, artifact: &str) -> Case {
         let path = fixtures::pin_of(self.source(), artifact);
         assert!(
-            self.path_pins.remove(&path).is_some(),
+            self.pin_sha(&path).is_some(),
             "HARNESS: `{artifact}` (`{path}`) had no lockfile pin to drop"
         );
+        self.added_pins.remove(&path);
+        self.removed_pins.insert(path);
         self
     }
 
@@ -112,15 +168,14 @@ impl Case {
     pub fn with_corrupt_bytes(mut self, artifact: &str, bytes: Vec<u8>) -> Case {
         let path = fixtures::pin_of(self.source(), artifact);
         let sha = self
-            .path_pins
-            .get(&path)
-            .cloned()
+            .pin_sha(&path)
             .unwrap_or_else(|| panic!("HARNESS: `{artifact}` (`{path}`) has no lockfile pin"));
         assert!(
             fixtures::sha256_hex(&bytes) != sha,
             "HARNESS: corrupt bytes hash to the pin"
         );
-        self.blobs.insert(sha, bytes);
+        self.removed_blobs.remove(&sha);
+        self.added_blobs.insert(sha, Arc::from(bytes));
         self
     }
 
@@ -135,24 +190,27 @@ impl Case {
     }
 
     pub(crate) fn store(&self) -> MemoryStore {
-        static STD_STORE: std::sync::LazyLock<MemoryStore> = std::sync::LazyLock::new(|| {
-            plumb::loader::load_and_verify_lockfile(&fixtures::repo_root().join("std"), "lock.json")
-                .expect("HARNESS: verified standard library artifacts")
-                .store
-        });
-        let mut store = STD_STORE.clone();
-        for (path, sha) in &self.path_pins {
+        let mut store = base_store().clone();
+        for path in &self.removed_pins {
+            store.remove_path(path);
+        }
+        for sha in &self.removed_blobs {
+            store.remove_bytes(sha);
+        }
+        for (path, sha) in &self.added_pins {
             store.pin_path(path.clone(), sha.clone());
         }
-        for (sha, bytes) in &self.blobs {
-            store.insert(sha.clone(), bytes.clone());
+        for (sha, bytes) in &self.added_blobs {
+            store.insert(sha.clone(), Arc::clone(bytes));
         }
         store
     }
 
     /// Add raw bytes to the store without pinning them anywhere in the source.
     pub fn with_blob(mut self, bytes: Vec<u8>) -> Case {
-        self.blobs.insert(fixtures::sha256_hex(&bytes), bytes);
+        let sha = fixtures::sha256_hex(&bytes);
+        self.removed_blobs.remove(&sha);
+        self.added_blobs.insert(sha, Arc::from(bytes));
         self
     }
 
@@ -179,18 +237,41 @@ impl Case {
     /// Check a fixture whose spec asserts on syntax-level diagnostics itself.
     pub fn check_expecting_diagnostics(&self) -> Checked {
         let sources = self.sources();
-        let report = check(&sources, &self.store());
+        let report = if self.has_overlay() {
+            check(&sources, &self.store())
+        } else {
+            check(&sources, base_store())
+        };
         Checked { report, sources }
     }
 
     /// `check` must be total: a panic inside plumb is a red spec, not a harness failure.
     pub fn check_total(&self) -> Checked {
         let sources = self.sources();
-        let store = self.store();
-        match catch_unwind(AssertUnwindSafe(|| check(&sources, &store))) {
+        let result = if self.has_overlay() {
+            let store = self.store();
+            catch_unwind(AssertUnwindSafe(|| check(&sources, &store)))
+        } else {
+            catch_unwind(AssertUnwindSafe(|| check(&sources, base_store())))
+        };
+        match result {
             Ok(report) => Checked { report, sources },
             Err(_) => red!("`check` panicked on `{}`", self.files[0].0),
         }
+    }
+
+    /// Cached check of an unmodified example, shared across read-only assertions in the same test
+    /// binary while determinism and mutation tests still run fresh `Case::check()` calls.
+    #[track_caller]
+    pub fn checked_example(rel: &str) -> Arc<Checked> {
+        static CACHE: LazyLock<Mutex<BTreeMap<String, Arc<Checked>>>> =
+            LazyLock::new(|| Mutex::new(BTreeMap::new()));
+        if let Some(hit) = CACHE.lock().unwrap().get(rel) {
+            return Arc::clone(hit);
+        }
+        let checked = Arc::new(Case::example(rel).check());
+        let mut guard = CACHE.lock().unwrap();
+        Arc::clone(guard.entry(rel.to_string()).or_insert(checked))
     }
 }
 

@@ -87,7 +87,7 @@ fn screened_charge_tests_use_apparatus_and_stellar_response() {
     );
     let scope = "std.gravity.screened_fifth_force";
     let audit = example_audit(
-        include_str!("../examples/gravity/screened_fifth_force.plumb"),
+        include_str!("../../examples/gravity/screened_fifth_force.plumb"),
         "screened_scalar",
         scope,
         AuditStatus::NotContradicted,
@@ -146,7 +146,7 @@ fn the_three_pulsar_fit_preserves_covariance_and_refuses_its_projections() {
 
     let scope = "std.gravity.pulsar_dipole_drift";
     let audit = example_audit(
-        include_str!("../examples/gravity/pulsar_dipole_drift.plumb"),
+        include_str!("../../examples/gravity/pulsar_dipole_drift.plumb"),
         "secular_gravity",
         scope,
         AuditStatus::NotContradicted,
@@ -209,7 +209,7 @@ fn propagation_and_ringdown_preserve_their_conditioning() {
 
 #[test]
 fn the_frozen_gw_scope_checks_observables_and_marks_polarization_open() {
-    let source = include_str!("../examples/gravity/gw_strong_field.plumb");
+    let source = include_str!("../../examples/gravity/gw_strong_field.plumb");
     let scope = "std.gravity.gw_strong_field";
     let audit = example_audit(
         source,

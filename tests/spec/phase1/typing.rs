@@ -1,14 +1,15 @@
 use crate::support::edit::{append, replace_in, set_cell};
 use crate::support::fixtures::{example_names, json, render, set_table_value};
-use crate::support::{Case, declared_expectations, declared_obligations};
+use crate::support::{Case, declared_expectations, declared_obligations, for_each_parallel};
 use plumb::domain::ConflictKind;
 use plumb::syntax::diag::Code;
 
 #[test]
 fn every_example_checks_cleanly_with_one_finding_per_obligation() {
-    for name in example_names() {
-        let case = Case::example(&name);
-        let checked = case.check();
+    let names = example_names();
+    for_each_parallel(&names, |name| {
+        let case = Case::example(name);
+        let checked = Case::checked_example(name);
         checked.assert_clean().assert_has_findings();
         checked.ir_hash();
         let mut declared = declared_obligations(case.source());
@@ -68,17 +69,18 @@ fn every_example_checks_cleanly_with_one_finding_per_obligation() {
             "SPEC-RED: {name}: coverage denominators {coverage:?} do not match {} obligations",
             declared.len()
         );
-    }
+    });
 }
 
 #[test]
 fn every_declared_expectation_is_reported_and_holds() {
-    for name in example_names() {
-        let case = Case::example(&name);
-        let checked = case.check();
+    let names = example_names();
+    for_each_parallel(&names, |name| {
+        let case = Case::example(name);
+        let checked = Case::checked_example(name);
         checked.assert_has_findings();
         checked.assert_expectations_hold(&declared_expectations(case.source()));
-    }
+    });
 }
 
 #[test]
