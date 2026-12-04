@@ -1,0 +1,51 @@
+import std.astroparticle.dm.dwarf_dynamics
+
+-- Use the corrected observable at its adopted geometry and the same pressure
+-- term in the candidate and reference reductions. Its value cancels at that
+-- geometry. The template transfer supplies baryonic forces at the same angle.
+theory ddo154_fiducial_core extends ddo154_isothermal_ring {
+  def distance = 3.7 Mpc
+  def inclination = 68.2 deg
+  def radius = 0.95 kpc
+  def density = 3.601056e-21 kg/m^3
+  def stellar_ml = 0.5
+  def gas_drift = 0 km^2/s^2
+  def reference_drift = gas_drift
+}
+
+compare core_inner_ring: ddo154_little_things_circular_curve ~ ddo154_fiducial_core
+  at ring = 0.208944
+  assuming calibration.ddo154_tilted_rings
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare core_outer_ring: ddo154_little_things_circular_curve ~ ddo154_fiducial_core
+  at ring = 1.473604
+  assuming calibration.ddo154_tilted_rings
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare core_missing_inclination_conditioning: ddo154_little_things_circular_curve ~ ddo154_fiducial_core
+  at ring = 0.208944
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from calibration.ddo154_tilted_rings
+  by gaussian_ldlt
+
+-- A fixed illustrative dense cusp is incompatible at the inner ring.
+-- These ring checks do not prefer a core over the best fit of the NFW family.
+compare dense_cusp_inner_ring: ddo154_little_things_circular_curve ~ ddo154_nfw_ring
+  at ring = 0.208944, distance = 3.7 Mpc, inclination = 68.2 deg, radius = 2 kpc, density = 1e-20 kg/m^3, stellar_ml = 0.5, gas_drift = 0 km^2/s^2, reference_drift = 0 km^2/s^2
+  assuming calibration.ddo154_tilted_rings
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+scope ddo154_conditional_halo_checks {
+  check core_inner_ring
+  check core_outer_ring
+  check core_missing_inclination_conditioning
+  check dense_cusp_inner_ring
+  open joint_rotation_likelihood "The DDO 154 rows share the tilted-ring geometry and gas reduction. A joint profile fit needs ring covariance, the reference pressure profile and a common gas and stellar decomposition."
+}

@@ -1,0 +1,564 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "dm_ddo154_little_things_source",
+  "axis_manifest_sha256": "eb8b818b1c34ef4f7e3eca64ce3b8d09bf6f3cb5299fc84ce8ca6946e4a8e641",
+  "columns": [
+    "reference_radius",
+    "reference_speed",
+    "radius_ratio",
+    "speed_ratio",
+    "error_ratio"
+  ],
+  "rows": [
+    {
+      "label": "r01",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.051320",
+        "speed_ratio": "0.152404",
+        "error_ratio": "0.063666"
+      }
+    },
+    {
+      "label": "r02",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.106305",
+        "speed_ratio": "0.281211",
+        "error_ratio": "0.059733"
+      }
+    },
+    {
+      "label": "r03",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.157624",
+        "speed_ratio": "0.372899",
+        "error_ratio": "0.052850"
+      }
+    },
+    {
+      "label": "r04",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.208944",
+        "speed_ratio": "0.409279",
+        "error_ratio": "0.075956"
+      }
+    },
+    {
+      "label": "r05",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.263929",
+        "speed_ratio": "0.483515",
+        "error_ratio": "0.064403"
+      }
+    },
+    {
+      "label": "r06",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.315249",
+        "speed_ratio": "0.547427",
+        "error_ratio": "0.064157"
+      }
+    },
+    {
+      "label": "r07",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.366568",
+        "speed_ratio": "0.608880",
+        "error_ratio": "0.057520"
+      }
+    },
+    {
+      "label": "r08",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.421553",
+        "speed_ratio": "0.625841",
+        "error_ratio": "0.073007"
+      }
+    },
+    {
+      "label": "r09",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.472873",
+        "speed_ratio": "0.672300",
+        "error_ratio": "0.132493"
+      }
+    },
+    {
+      "label": "r10",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.527858",
+        "speed_ratio": "0.742848",
+        "error_ratio": "0.154125"
+      }
+    },
+    {
+      "label": "r11",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.579178",
+        "speed_ratio": "0.797665",
+        "error_ratio": "0.155846"
+      }
+    },
+    {
+      "label": "r12",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.630497",
+        "speed_ratio": "0.846827",
+        "error_ratio": "0.174282"
+      }
+    },
+    {
+      "label": "r13",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.685483",
+        "speed_ratio": "0.864280",
+        "error_ratio": "0.179690"
+      }
+    },
+    {
+      "label": "r14",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.736802",
+        "speed_ratio": "0.882470",
+        "error_ratio": "0.161499"
+      }
+    },
+    {
+      "label": "r15",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.788122",
+        "speed_ratio": "0.907789",
+        "error_ratio": "0.156092"
+      }
+    },
+    {
+      "label": "r16",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.843107",
+        "speed_ratio": "0.910493",
+        "error_ratio": "0.135935"
+      }
+    },
+    {
+      "label": "r17",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.894426",
+        "speed_ratio": "0.939253",
+        "error_ratio": "0.128806"
+      }
+    },
+    {
+      "label": "r18",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "0.945746",
+        "speed_ratio": "0.965801",
+        "error_ratio": "0.121923"
+      }
+    },
+    {
+      "label": "r19",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.000731",
+        "speed_ratio": "1.000461",
+        "error_ratio": "0.119220"
+      }
+    },
+    {
+      "label": "r20",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.052051",
+        "speed_ratio": "1.017668",
+        "error_ratio": "0.118236"
+      }
+    },
+    {
+      "label": "r21",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.103370",
+        "speed_ratio": "1.034137",
+        "error_ratio": "0.106437"
+      }
+    },
+    {
+      "label": "r22",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.158355",
+        "speed_ratio": "1.056015",
+        "error_ratio": "0.101521"
+      }
+    },
+    {
+      "label": "r23",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.209675",
+        "speed_ratio": "1.075926",
+        "error_ratio": "0.092917"
+      }
+    },
+    {
+      "label": "r24",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.260995",
+        "speed_ratio": "1.086250",
+        "error_ratio": "0.082839"
+      }
+    },
+    {
+      "label": "r25",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.315980",
+        "speed_ratio": "1.104440",
+        "error_ratio": "0.083822"
+      }
+    },
+    {
+      "label": "r26",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.367299",
+        "speed_ratio": "1.118206",
+        "error_ratio": "0.082839"
+      }
+    },
+    {
+      "label": "r27",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.418619",
+        "speed_ratio": "1.133200",
+        "error_ratio": "0.084314"
+      }
+    },
+    {
+      "label": "r28",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.473604",
+        "speed_ratio": "1.152865",
+        "error_ratio": "0.091197"
+      }
+    },
+    {
+      "label": "r29",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.524924",
+        "speed_ratio": "1.164418",
+        "error_ratio": "0.089722"
+      }
+    },
+    {
+      "label": "r30",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.579909",
+        "speed_ratio": "1.179905",
+        "error_ratio": "0.102750"
+      }
+    },
+    {
+      "label": "r31",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.631228",
+        "speed_ratio": "1.188754",
+        "error_ratio": "0.116024"
+      }
+    },
+    {
+      "label": "r32",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.682548",
+        "speed_ratio": "1.180642",
+        "error_ratio": "0.111845"
+      }
+    },
+    {
+      "label": "r33",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.737533",
+        "speed_ratio": "1.188017",
+        "error_ratio": "0.111354"
+      }
+    },
+    {
+      "label": "r34",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.788853",
+        "speed_ratio": "1.178921",
+        "error_ratio": "0.113812"
+      }
+    },
+    {
+      "label": "r35",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.840172",
+        "speed_ratio": "1.154832",
+        "error_ratio": "0.115041"
+      }
+    },
+    {
+      "label": "r36",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.895158",
+        "speed_ratio": "1.195145",
+        "error_ratio": "0.118236"
+      }
+    },
+    {
+      "label": "r37",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.946477",
+        "speed_ratio": "1.192933",
+        "error_ratio": "0.115778"
+      }
+    },
+    {
+      "label": "r38",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "1.997797",
+        "speed_ratio": "1.162944",
+        "error_ratio": "0.123398"
+      }
+    },
+    {
+      "label": "r39",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.052782",
+        "speed_ratio": "1.130005",
+        "error_ratio": "0.126840"
+      }
+    },
+    {
+      "label": "r40",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.104101",
+        "speed_ratio": "1.130742",
+        "error_ratio": "0.122169"
+      }
+    },
+    {
+      "label": "r41",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.155421",
+        "speed_ratio": "1.141066",
+        "error_ratio": "0.134952"
+      }
+    },
+    {
+      "label": "r42",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.210406",
+        "speed_ratio": "1.171301",
+        "error_ratio": "0.129052"
+      }
+    },
+    {
+      "label": "r43",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.261726",
+        "speed_ratio": "1.141804",
+        "error_ratio": "0.117499"
+      }
+    },
+    {
+      "label": "r44",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.313045",
+        "speed_ratio": "1.142049",
+        "error_ratio": "0.141097"
+      }
+    },
+    {
+      "label": "r45",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.368031",
+        "speed_ratio": "1.163189",
+        "error_ratio": "0.141834"
+      }
+    },
+    {
+      "label": "r46",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.419350",
+        "speed_ratio": "1.122630",
+        "error_ratio": "0.151913"
+      }
+    },
+    {
+      "label": "r47",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.470670",
+        "speed_ratio": "1.112552",
+        "error_ratio": "0.146259"
+      }
+    },
+    {
+      "label": "r48",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.525655",
+        "speed_ratio": "1.152374",
+        "error_ratio": "0.132985"
+      }
+    },
+    {
+      "label": "r49",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.576974",
+        "speed_ratio": "1.161714",
+        "error_ratio": "0.137164"
+      }
+    },
+    {
+      "label": "r50",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.631959",
+        "speed_ratio": "1.124597",
+        "error_ratio": "0.117007"
+      }
+    },
+    {
+      "label": "r51",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.683279",
+        "speed_ratio": "1.176463",
+        "error_ratio": "0.139130"
+      }
+    },
+    {
+      "label": "r52",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.734599",
+        "speed_ratio": "1.247503",
+        "error_ratio": "0.160762"
+      }
+    },
+    {
+      "label": "r53",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.789584",
+        "speed_ratio": "1.256844",
+        "error_ratio": "0.125857"
+      }
+    },
+    {
+      "label": "r54",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.840904",
+        "speed_ratio": "1.193916",
+        "error_ratio": "0.170103"
+      }
+    },
+    {
+      "label": "r55",
+      "values": {
+        "reference_radius": "2.728005",
+        "reference_speed": "40.681252",
+        "radius_ratio": "2.892223",
+        "speed_ratio": "1.241604",
+        "error_ratio": "0.137901"
+      }
+    }
+  ]
+}

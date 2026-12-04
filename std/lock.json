@@ -488,6 +488,20 @@
         "data/dark_matter_xenonnt_sr0_si.table.json"
       ]
     },
+    "std.astroparticle.dm.dwarf_dynamics": {
+      "path": "astroparticle/dm/dwarf_dynamics.plumb",
+      "sha256": "ec08b0298d20ac366836515b9d13404816e441bc9a685f2acc20de2d0788289a",
+      "byte_length": 9694,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.galaxies.rotation",
+        "std.core"
+      ],
+      "artifacts": [
+        "data/dm_ddo154_little_things.axes.json",
+        "data/dm_ddo154_little_things.table.json"
+      ]
+    },
     "std.astroparticle.dm.indirect": {
       "path": "astroparticle/dm/indirect.plumb",
       "sha256": "81258b61b73c10dfff177d7fe7c44582d920a2204652e6610370668e4da83d9a",
@@ -3002,6 +3016,16 @@
       "path": "data/desi_dr2_bao.table.json",
       "sha256": "fce14139684e50e19a65461b4c07701f6ff7885ce3773b1e3e5a20d79fa0a8b8",
       "byte_length": 1575
+    },
+    "data/dm_ddo154_little_things.axes.json": {
+      "path": "data/dm_ddo154_little_things.axes.json",
+      "sha256": "eb8b818b1c34ef4f7e3eca64ce3b8d09bf6f3cb5299fc84ce8ca6946e4a8e641",
+      "byte_length": 7306
+    },
+    "data/dm_ddo154_little_things.table.json": {
+      "path": "data/dm_ddo154_little_things.table.json",
+      "sha256": "da9738394d1a4cb6380e5a01627266e6421495f3129855c500aa43db7b4381e1",
+      "byte_length": 13847
     },
     "data/dovekie_split_axes.json": {
       "path": "data/dovekie_split_axes.json",

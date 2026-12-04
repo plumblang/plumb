@@ -309,6 +309,16 @@
       ],
       "artifacts": []
     },
+    "astroparticle.dm.dwarf_dynamics": {
+      "path": "astroparticle/dm/dwarf_dynamics.plumb",
+      "sha256": "1167083d802dc1d78962d6734d10d77ca6fec83055041d6565467ae7a7ee75e4",
+      "byte_length": 2119,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.dm.dwarf_dynamics"
+      ],
+      "artifacts": []
+    },
     "astroparticle.dm.indirect": {
       "path": "astroparticle/dm/indirect.plumb",
       "sha256": "067bab1cb0e894c9c9b6f0a9a5a62f02ba1ca75420ae0a1f3a4f6103a77ae441",

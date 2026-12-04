@@ -1,0 +1,336 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "dm_ddo154_little_things",
+  "items": [
+    {
+      "id": "r01",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.051320"
+    },
+    {
+      "id": "r02",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.106305"
+    },
+    {
+      "id": "r03",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.157624"
+    },
+    {
+      "id": "r04",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.208944"
+    },
+    {
+      "id": "r05",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.263929"
+    },
+    {
+      "id": "r06",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.315249"
+    },
+    {
+      "id": "r07",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.366568"
+    },
+    {
+      "id": "r08",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.421553"
+    },
+    {
+      "id": "r09",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.472873"
+    },
+    {
+      "id": "r10",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.527858"
+    },
+    {
+      "id": "r11",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.579178"
+    },
+    {
+      "id": "r12",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.630497"
+    },
+    {
+      "id": "r13",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.685483"
+    },
+    {
+      "id": "r14",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.736802"
+    },
+    {
+      "id": "r15",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.788122"
+    },
+    {
+      "id": "r16",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.843107"
+    },
+    {
+      "id": "r17",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.894426"
+    },
+    {
+      "id": "r18",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=0.945746"
+    },
+    {
+      "id": "r19",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.000731"
+    },
+    {
+      "id": "r20",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.052051"
+    },
+    {
+      "id": "r21",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.103370"
+    },
+    {
+      "id": "r22",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.158355"
+    },
+    {
+      "id": "r23",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.209675"
+    },
+    {
+      "id": "r24",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.260995"
+    },
+    {
+      "id": "r25",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.315980"
+    },
+    {
+      "id": "r26",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.367299"
+    },
+    {
+      "id": "r27",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.418619"
+    },
+    {
+      "id": "r28",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.473604"
+    },
+    {
+      "id": "r29",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.524924"
+    },
+    {
+      "id": "r30",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.579909"
+    },
+    {
+      "id": "r31",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.631228"
+    },
+    {
+      "id": "r32",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.682548"
+    },
+    {
+      "id": "r33",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.737533"
+    },
+    {
+      "id": "r34",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.788853"
+    },
+    {
+      "id": "r35",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.840172"
+    },
+    {
+      "id": "r36",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.895158"
+    },
+    {
+      "id": "r37",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.946477"
+    },
+    {
+      "id": "r38",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=1.997797"
+    },
+    {
+      "id": "r39",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.052782"
+    },
+    {
+      "id": "r40",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.104101"
+    },
+    {
+      "id": "r41",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.155421"
+    },
+    {
+      "id": "r42",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.210406"
+    },
+    {
+      "id": "r43",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.261726"
+    },
+    {
+      "id": "r44",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.313045"
+    },
+    {
+      "id": "r45",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.368031"
+    },
+    {
+      "id": "r46",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.419350"
+    },
+    {
+      "id": "r47",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.470670"
+    },
+    {
+      "id": "r48",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.525655"
+    },
+    {
+      "id": "r49",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.576974"
+    },
+    {
+      "id": "r50",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.631959"
+    },
+    {
+      "id": "r51",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.683279"
+    },
+    {
+      "id": "r52",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.734599"
+    },
+    {
+      "id": "r53",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.789584"
+    },
+    {
+      "id": "r54",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.840904"
+    },
+    {
+      "id": "r55",
+      "role": "ddo154.circular_speed",
+      "unit": "km/s",
+      "coordinate": "R/R0.3=2.892223"
+    }
+  ]
+}

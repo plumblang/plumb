@@ -223,6 +223,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astroparticle/dark_matter_recoil.plumb"),
     ),
     (
+        "std.astroparticle.dm.dwarf_dynamics",
+        "std/astroparticle/dm/dwarf_dynamics.plumb",
+        include_str!("../std/astroparticle/dm/dwarf_dynamics.plumb"),
+    ),
+    (
         "std.astroparticle.dm.indirect",
         "std/astroparticle/dm/indirect.plumb",
         include_str!("../std/astroparticle/dm/indirect.plumb"),
@@ -1398,6 +1403,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/desi_dr2_bao.table.json",
         include_str!("../std/data/desi_dr2_bao.table.json"),
+    ),
+    (
+        "data/dm_ddo154_little_things.axes.json",
+        include_str!("../std/data/dm_ddo154_little_things.axes.json"),
+    ),
+    (
+        "data/dm_ddo154_little_things.table.json",
+        include_str!("../std/data/dm_ddo154_little_things.table.json"),
     ),
     (
         "data/dovekie_split_axes.json",
