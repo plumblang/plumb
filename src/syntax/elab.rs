@@ -2023,7 +2023,6 @@ pub(crate) fn check_coordinate_arm(
         coordinates,
         matched_column: None,
     });
-    typer.known_dimensions = true;
     typer.coordinate_arm(role, dimensions);
     typer
         .diags
