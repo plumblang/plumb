@@ -15,18 +15,29 @@ assumptions RegimeApproximation {
   regime.pisanti_central_rates "Use the PArthENoPE 2.1 nominal nuclear rates of Pisanti et al., including the LUNA proton capture and updated deuteron-transfer rates, with neutron lifetime 879.4 s."
 }
 
--- b = Omega_b h^2, d = N_eff(BBN) - 3.045. Rows follow ascending powers of b,
--- columns ascending powers of d. D/H is the number ratio without a 10^5 rescaling.
+-- Appendix B gives ascending powers of b in each d-column. Translate the
+-- b-polynomial exactly to the fiducial density by the binomial theorem.
+-- Evaluating the unshifted terms separately loses their cancellation on boxes.
+def pisanti_baryon_polynomial(b, a0, a1, a2, a3, a4, a5, a6, a7): Dimensionless =
+  let pivot = 0.02242 in
+  let x = b - pivot in
+  let p0 = a0 + pivot * (a1 + pivot * (a2 + pivot * (a3 + pivot * (a4 + pivot * (a5 + pivot * (a6 + pivot * a7)))))) in
+  let p1 = a1 + pivot * (2 * a2 + pivot * (3 * a3 + pivot * (4 * a4 + pivot * (5 * a5 + pivot * (6 * a6 + pivot * 7 * a7))))) in
+  let p2 = a2 + pivot * (3 * a3 + pivot * (6 * a4 + pivot * (10 * a5 + pivot * (15 * a6 + pivot * 21 * a7)))) in
+  let p3 = a3 + pivot * (4 * a4 + pivot * (10 * a5 + pivot * (20 * a6 + pivot * 35 * a7))) in
+  let p4 = a4 + pivot * (5 * a5 + pivot * (15 * a6 + pivot * 35 * a7)) in
+  let p5 = a5 + pivot * (6 * a6 + pivot * 21 * a7) in
+  let p6 = a6 + pivot * 7 * a7 in
+  p0 + x * (p1 + x * (p2 + x * (p3 + x * (p4 + x * (p5 + x * (p6 + x * a7))))))
+
+-- b = Omega_b h^2, d = N_eff(BBN) - 3.045. D/H is the unscaled number ratio.
 def pisanti_2021_dh(b, d): Dimensionless =
   if 0.01 <= b <= 0.03 and -3 <= d <= 3 then (
-    (7.4930781e-4 + 1.1653472e-4*d + 6.290673e-6*d^2 - 7.4481692e-7*d^3)
-    + b   * (-0.17962147 - 0.029246304*d - 2.0550163e-3*d^2 + 3.4355779e-4*d^3)
-    + b^2 * (21.264426 + 3.5653547*d + 0.29138904*d^2 - 0.063198045*d^3)
-    + b^3 * (-1485.3582 - 255.00941*d - 23.025325*d^2 + 6.1447324*d^3)
-    + b^4 * (64085.229 + 11250.861*d + 1086.7839*d^2 - 344.1985*d^3)
-    + b^5 * (-1.6828042e6 - 302010.18*d - 30515.713*d^2 + 11173.375*d^3)
-    + b^6 * (2.4702764e7 + 4.5304844e6*d + 471076.15*d^2 - 195500.17*d^3)
-    + b^7 * (-1.5564167e8 - 2.9152507e7*d - 3.0818069e6*d^2 + 1.4274025e6*d^3)
+    let c0 = pisanti_baryon_polynomial(b, 7.4930781e-4, -0.17962147, 21.264426, -1485.3582, 64085.229, -1.6828042e6, 2.4702764e7, -1.5564167e8) in
+    let c1 = pisanti_baryon_polynomial(b, 1.1653472e-4, -0.029246304, 3.5653547, -255.00941, 11250.861, -302010.18, 4.5304844e6, -2.9152507e7) in
+    let c2 = pisanti_baryon_polynomial(b, 6.290673e-6, -2.0550163e-3, 0.29138904, -23.025325, 1086.7839, -30515.713, 471076.15, -3.0818069e6) in
+    let c3 = pisanti_baryon_polynomial(b, -7.4481692e-7, 3.4355779e-4, -0.063198045, 6.1447324, -344.1985, 11173.375, -195500.17, 1.4274025e6) in
+    c0 + d * (c1 + d * (c2 + d * c3))
   ) else 1 / 0
 
 def pisanti_dh_fit_error = 0.001
@@ -43,17 +54,14 @@ rule pisanti_deuterium_from_bbn_inputs: (bbn.omega_b, bbn.expansion_excess, bbn.
   valid when dh_fit_residual <= 0.001
   = pisanti_2021_dh(omega_b, expansion_excess) / (1 + dh_fit_residual)
 
--- Appendix B helium-4 mass fraction, in the same row and column order as D/H.
+-- Appendix B helium-4 mass fraction, with the same powers as D/H.
 def pisanti_2021_yp(b, d): Dimensionless =
   if 0.01 <= b <= 0.03 and -3 <= d <= 3 then (
-    (0.219017 + 8.95576e-3*d - 5.16856e-3*d^2 + 3.96732e-4*d^3)
-    + b   * (2.59343 + 1.55837*d + 1.58478*d^2 - 0.110667*d^3)
-    + b^2 * (-5.61747 - 237.504*d - 254.63*d^2 + 16.9548*d^3)
-    + b^3 * (-12989 + 20072.2*d + 22201.4*d^2 - 1375.53*d^3)
-    + b^4 * (1.00162e6 - 1.00573e6*d - 1.13728e6*d^2 + 63629.8*d^3)
-    + b^5 * (-3.54918e7 + 2.97276e7*d + 3.42807e7*d^2 - 1.66343e6*d^3)
-    + b^6 * (6.28119e8 - 4.78915e8*d - 5.63747e8*d^2 + 2.23671e7*d^3)
-    + b^7 * (-4.48551e9 + 3.24118e9*d + 3.90654e9*d^2 - 1.15002e8*d^3)
+    let c0 = pisanti_baryon_polynomial(b, 0.219017, 2.59343, -5.61747, -12989, 1.00162e6, -3.54918e7, 6.28119e8, -4.48551e9) in
+    let c1 = pisanti_baryon_polynomial(b, 8.95576e-3, 1.55837, -237.504, 20072.2, -1.00573e6, 2.97276e7, -4.78915e8, 3.24118e9) in
+    let c2 = pisanti_baryon_polynomial(b, -5.16856e-3, 1.58478, -254.63, 22201.4, -1.13728e6, 3.42807e7, -5.63747e8, 3.90654e9) in
+    let c3 = pisanti_baryon_polynomial(b, 3.96732e-4, -0.110667, 16.9548, -1375.53, 63629.8, -1.66343e6, 2.23671e7, -1.15002e8) in
+    c0 + d * (c1 + d * (c2 + d * c3))
   ) else 1 / 0
 
 def pisanti_yp_fit_error = 0.0008

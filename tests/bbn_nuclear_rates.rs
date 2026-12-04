@@ -118,3 +118,58 @@ compare lifetime_outside_pivot: pisanti_pivot_dh, pisanti_pivot_yp ~ pisanti_202
         / (var_dh * var_yp - cov.pow(2));
     assert_eq!(q(&report.findings["joint_pivot"].measures["chi2"]), chi2);
 }
+
+#[test]
+fn nominal_abundance_box_is_qualified_in_density_and_radiation() {
+    let report = check_bbn(
+        r#"
+import std.cosmology.bbn.pisanti
+
+compare joint_standard_box: cooke_2018_dh, aver_2021_yp ~ pisanti_2021_bbn
+  at baryon_density in [0.0223, 0.0226], bbn_excess in [-0.05, 0.05]
+  witness baryon_density = 0.02242, bbn_excess = 0, dh_error = 0, yp_error = 0
+  assuming calibration.primordial_deuterium_fit, calibration.primordial_helium_fit
+  accept chi2 <= 9
+  expect compared
+  by consistency_graph
+
+compare joint_high_density_box: cooke_2018_dh, aver_2021_yp ~ pisanti_2021_bbn
+  at baryon_density in [0.0249, 0.0251], bbn_excess in [-0.02, 0.02]
+  assuming calibration.primordial_deuterium_fit, calibration.primordial_helium_fit
+  accept chi2 <= 9
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare outside_density_fit: cooke_2018_dh, aver_2021_yp ~ pisanti_2021_bbn
+  at baryon_density in [0.0299, 0.0301], bbn_excess = 0
+  assuming calibration.primordial_deuterium_fit, calibration.primordial_helium_fit
+  accept chi2 <= 9
+  expect blocked domain_violation from pisanti_deuterium_from_bbn_inputs
+  by consistency_graph
+
+compare outside_radiation_fit: cooke_2018_dh, aver_2021_yp ~ pisanti_2021_bbn
+  at baryon_density = 0.02242, bbn_excess in [2.99, 3.01]
+  assuming calibration.primordial_deuterium_fit, calibration.primordial_helium_fit
+  accept chi2 <= 9
+  expect blocked domain_violation from pisanti_deuterium_from_bbn_inputs
+  by consistency_graph
+
+theory unspecified_weak_rates {
+  assume regime.pisanti_central_rates
+  predict bbn.omega_b = 0.02242
+  predict bbn.expansion_excess = 0
+  predict bbn.dh_fit_residual = 0
+  predict bbn.yp_fit_residual = 0
+}
+
+compare missing_weak_rates: cooke_2018_dh, aver_2021_yp ~ unspecified_weak_rates
+  assuming calibration.primordial_deuterium_fit, calibration.primordial_helium_fit
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from regime.pisanti_bbn_expansion
+  by consistency_graph
+"#,
+    );
+    assert_eq!(report.expectations.len(), 5);
+    let finding = &report.findings["joint_high_density_box"];
+    assert_eq!(finding.measures["conflict_core"], "cooke_2018_dh");
+}
