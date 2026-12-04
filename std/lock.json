@@ -570,6 +570,21 @@
       ],
       "artifacts": []
     },
+    "std.astronomy.supernovae.type_ii": {
+      "path": "astronomy/supernovae/type_ii.plumb",
+      "sha256": "ab52c6fb47df1bb40c09b5cf70bd4e378e840198381aca45420213180da842e5",
+      "byte_length": 4238,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/sn_type_ii_hamuy_pinto_cmb.axes.json",
+        "data/sn_type_ii_hamuy_pinto_cmb.table.json",
+        "data/sn_type_ii_hamuy_pinto_i_band.axes.json",
+        "data/sn_type_ii_hamuy_pinto_i_band.table.json",
+        "data/sn_type_ii_hamuy_pinto_plateau.axes.json",
+        "data/sn_type_ii_hamuy_pinto_plateau.table.json"
+      ]
+    },
     "std.astroparticle.cosmic_electrons.calet_2018": {
       "path": "astroparticle/cosmic_electrons/calet_2018.plumb",
       "sha256": "3442696042fda667b35a38ab4e427b2e2b66cf6fee1f15190bb4264a05182069",
@@ -4313,6 +4328,36 @@
       "path": "data/sky_clocks_bacon_2025.table.json",
       "sha256": "7938706f66887da554072251f6c71ff8bfacbf93a42ab000e2a708954dcc5a71",
       "byte_length": 549
+    },
+    "data/sn_type_ii_hamuy_pinto_cmb.axes.json": {
+      "path": "data/sn_type_ii_hamuy_pinto_cmb.axes.json",
+      "sha256": "d4c780c7d97398795cded19b52b569d5a338811fc2584da9fffaab4d876c8546",
+      "byte_length": 2332
+    },
+    "data/sn_type_ii_hamuy_pinto_cmb.table.json": {
+      "path": "data/sn_type_ii_hamuy_pinto_cmb.table.json",
+      "sha256": "11d4d1f3a3296d888430071b340ef1f9bb5447a3817583b0dfdafb2ed2881b00",
+      "byte_length": 1688
+    },
+    "data/sn_type_ii_hamuy_pinto_i_band.axes.json": {
+      "path": "data/sn_type_ii_hamuy_pinto_i_band.axes.json",
+      "sha256": "0981d8dad77247e6ed7325d82146ef80eda6372b9308baf8054ef3f008108d4c",
+      "byte_length": 2197
+    },
+    "data/sn_type_ii_hamuy_pinto_i_band.table.json": {
+      "path": "data/sn_type_ii_hamuy_pinto_i_band.table.json",
+      "sha256": "396fa07f90a4a709ab584aea29c777592b50bce6a6ed91630e5d9c5c886bd37e",
+      "byte_length": 1954
+    },
+    "data/sn_type_ii_hamuy_pinto_plateau.axes.json": {
+      "path": "data/sn_type_ii_hamuy_pinto_plateau.axes.json",
+      "sha256": "4eb1b94f542eebdd0dcd6451e0299dee9ccc002340ed0f12c4b9cf940640156f",
+      "byte_length": 2474
+    },
+    "data/sn_type_ii_hamuy_pinto_plateau.table.json": {
+      "path": "data/sn_type_ii_hamuy_pinto_plateau.table.json",
+      "sha256": "ab1ec9b45a802f54a43b1d3fff0648ac13b7e97a1ba7af36dc05d661053c2b43",
+      "byte_length": 4173
     },
     "data/sno_three_phase.axes.json": {
       "path": "data/sno_three_phase.axes.json",

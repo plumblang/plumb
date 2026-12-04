@@ -1,0 +1,202 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "sn_type_ii_hamuy_pinto_plateau",
+  "axis_manifest_sha256": "4eb1b94f542eebdd0dcd6451e0299dee9ccc002340ed0f12c4b9cf940640156f",
+  "columns": [
+    "A_gal_V",
+    "A_host_V",
+    "V",
+    "sigma_V",
+    "v_FeII",
+    "sigma_v_FeII"
+  ],
+  "rows": [
+    {
+      "label": "sn_1986l",
+      "values": {
+        "A_gal_V": "0.099",
+        "A_host_V": "0.00",
+        "V": "14.57",
+        "sigma_V": "0.05",
+        "v_FeII": "4150",
+        "sigma_v_FeII": "300"
+      }
+    },
+    {
+      "label": "sn_1987a",
+      "values": {
+        "A_gal_V": "0.249",
+        "A_host_V": "0.22",
+        "V": "3.42",
+        "sigma_V": "0.05",
+        "v_FeII": "2391",
+        "sigma_v_FeII": "300"
+      }
+    },
+    {
+      "label": "sn_1988a",
+      "values": {
+        "A_gal_V": "0.136",
+        "A_host_V": "0.00",
+        "V": "15.00",
+        "sigma_V": "0.05",
+        "v_FeII": "4613",
+        "sigma_v_FeII": "300"
+      }
+    },
+    {
+      "label": "sn_1990e",
+      "values": {
+        "A_gal_V": "0.082",
+        "A_host_V": "1.00",
+        "V": "15.90",
+        "sigma_V": "0.20",
+        "v_FeII": "5324",
+        "sigma_v_FeII": "300"
+      }
+    },
+    {
+      "label": "sn_1990k",
+      "values": {
+        "A_gal_V": "0.047",
+        "A_host_V": "0.50",
+        "V": "14.50",
+        "sigma_V": "0.20",
+        "v_FeII": "6142",
+        "sigma_v_FeII": "2000"
+      }
+    },
+    {
+      "label": "sn_1991al",
+      "values": {
+        "A_gal_V": "0.168",
+        "A_host_V": "0.15",
+        "V": "16.62",
+        "sigma_V": "0.05",
+        "v_FeII": "7330",
+        "sigma_v_FeII": "2000"
+      }
+    },
+    {
+      "label": "sn_1992af",
+      "values": {
+        "A_gal_V": "0.171",
+        "A_host_V": "0.00",
+        "V": "17.06",
+        "sigma_V": "0.20",
+        "v_FeII": "5322",
+        "sigma_v_FeII": "2000"
+      }
+    },
+    {
+      "label": "sn_1992am",
+      "values": {
+        "A_gal_V": "0.164",
+        "A_host_V": "0.30",
+        "V": "18.44",
+        "sigma_V": "0.05",
+        "v_FeII": "7868",
+        "sigma_v_FeII": "300"
+      }
+    },
+    {
+      "label": "sn_1992ba",
+      "values": {
+        "A_gal_V": "0.193",
+        "A_host_V": "0.00",
+        "V": "15.43",
+        "sigma_V": "0.05",
+        "v_FeII": "3523",
+        "sigma_v_FeII": "300"
+      }
+    },
+    {
+      "label": "sn_1993a",
+      "values": {
+        "A_gal_V": "0.572",
+        "A_host_V": "0.00",
+        "V": "19.64",
+        "sigma_V": "0.05",
+        "v_FeII": "4290",
+        "sigma_v_FeII": "300"
+      }
+    },
+    {
+      "label": "sn_1993s",
+      "values": {
+        "A_gal_V": "0.054",
+        "A_host_V": "0.30",
+        "V": "18.96",
+        "sigma_V": "0.05",
+        "v_FeII": "4569",
+        "sigma_v_FeII": "300"
+      }
+    },
+    {
+      "label": "sn_1999br",
+      "values": {
+        "A_gal_V": "0.078",
+        "A_host_V": "0.00",
+        "V": "17.58",
+        "sigma_V": "0.05",
+        "v_FeII": "1545",
+        "sigma_v_FeII": "300"
+      }
+    },
+    {
+      "label": "sn_1999ca",
+      "values": {
+        "A_gal_V": "0.361",
+        "A_host_V": "0.30",
+        "V": "16.65",
+        "sigma_V": "0.05",
+        "v_FeII": "5353",
+        "sigma_v_FeII": "2000"
+      }
+    },
+    {
+      "label": "sn_1999cr",
+      "values": {
+        "A_gal_V": "0.324",
+        "A_host_V": "0.00",
+        "V": "18.33",
+        "sigma_V": "0.05",
+        "v_FeII": "4389",
+        "sigma_v_FeII": "300"
+      }
+    },
+    {
+      "label": "sn_1999eg",
+      "values": {
+        "A_gal_V": "0.388",
+        "A_host_V": "0.00",
+        "V": "18.65",
+        "sigma_V": "0.05",
+        "v_FeII": "4012",
+        "sigma_v_FeII": "300"
+      }
+    },
+    {
+      "label": "sn_1999em",
+      "values": {
+        "A_gal_V": "0.130",
+        "A_host_V": "0.18",
+        "V": "13.98",
+        "sigma_V": "0.05",
+        "v_FeII": "3557",
+        "sigma_v_FeII": "300"
+      }
+    },
+    {
+      "label": "sn_2000cb",
+      "values": {
+        "A_gal_V": "0.373",
+        "A_host_V": "0.00",
+        "V": "16.56",
+        "sigma_V": "0.05",
+        "v_FeII": "4732",
+        "sigma_v_FeII": "300"
+      }
+    }
+  ]
+}

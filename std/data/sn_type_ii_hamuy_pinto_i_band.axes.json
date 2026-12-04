@@ -1,0 +1,96 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "sn_type_ii_hamuy_pinto_i_band",
+  "items": [
+    {
+      "id": "sn_1987a",
+      "role": "type_ii.plateau_event",
+      "unit": "Dimensionless",
+      "coordinate": "sn_1987a"
+    },
+    {
+      "id": "sn_1990e",
+      "role": "type_ii.plateau_event",
+      "unit": "Dimensionless",
+      "coordinate": "sn_1990e"
+    },
+    {
+      "id": "sn_1990k",
+      "role": "type_ii.plateau_event",
+      "unit": "Dimensionless",
+      "coordinate": "sn_1990k"
+    },
+    {
+      "id": "sn_1991al",
+      "role": "type_ii.plateau_event",
+      "unit": "Dimensionless",
+      "coordinate": "sn_1991al"
+    },
+    {
+      "id": "sn_1992af",
+      "role": "type_ii.plateau_event",
+      "unit": "Dimensionless",
+      "coordinate": "sn_1992af"
+    },
+    {
+      "id": "sn_1992am",
+      "role": "type_ii.plateau_event",
+      "unit": "Dimensionless",
+      "coordinate": "sn_1992am"
+    },
+    {
+      "id": "sn_1992ba",
+      "role": "type_ii.plateau_event",
+      "unit": "Dimensionless",
+      "coordinate": "sn_1992ba"
+    },
+    {
+      "id": "sn_1993a",
+      "role": "type_ii.plateau_event",
+      "unit": "Dimensionless",
+      "coordinate": "sn_1993a"
+    },
+    {
+      "id": "sn_1993s",
+      "role": "type_ii.plateau_event",
+      "unit": "Dimensionless",
+      "coordinate": "sn_1993s"
+    },
+    {
+      "id": "sn_1999br",
+      "role": "type_ii.plateau_event",
+      "unit": "Dimensionless",
+      "coordinate": "sn_1999br"
+    },
+    {
+      "id": "sn_1999ca",
+      "role": "type_ii.plateau_event",
+      "unit": "Dimensionless",
+      "coordinate": "sn_1999ca"
+    },
+    {
+      "id": "sn_1999cr",
+      "role": "type_ii.plateau_event",
+      "unit": "Dimensionless",
+      "coordinate": "sn_1999cr"
+    },
+    {
+      "id": "sn_1999eg",
+      "role": "type_ii.plateau_event",
+      "unit": "Dimensionless",
+      "coordinate": "sn_1999eg"
+    },
+    {
+      "id": "sn_1999em",
+      "role": "type_ii.plateau_event",
+      "unit": "Dimensionless",
+      "coordinate": "sn_1999em"
+    },
+    {
+      "id": "sn_2000cb",
+      "role": "type_ii.plateau_event",
+      "unit": "Dimensionless",
+      "coordinate": "sn_2000cb"
+    }
+  ]
+}

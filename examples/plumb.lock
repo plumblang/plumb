@@ -276,6 +276,16 @@
       ],
       "artifacts": []
     },
+    "astronomy.sn_type_ii": {
+      "path": "astronomy/sn_type_ii.plumb",
+      "sha256": "d8e715ba3b52c4fb966d1a14ee92da1b483852ce14795ea56f10d4fb239c46b2",
+      "byte_length": 3419,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.supernovae.type_ii"
+      ],
+      "artifacts": []
+    },
     "astronomy.sparc_rotation": {
       "path": "astronomy/sparc_rotation.plumb",
       "sha256": "0377a0ddbf2145296f53c77760fa9138e24a01e59b76078d08e6be613f9719bb",

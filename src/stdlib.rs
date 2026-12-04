@@ -238,6 +238,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/supernovae/tripp_standardization.plumb"),
     ),
     (
+        "std.astronomy.supernovae.type_ii",
+        "std/astronomy/supernovae/type_ii.plumb",
+        include_str!("../std/astronomy/supernovae/type_ii.plumb"),
+    ),
+    (
         "std.astroparticle.cosmic_electrons.calet_2018",
         "std/astroparticle/cosmic_electrons/calet_2018.plumb",
         include_str!("../std/astroparticle/cosmic_electrons/calet_2018.plumb"),
@@ -2297,6 +2302,30 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/sky_clocks_bacon_2025.table.json",
         include_str!("../std/data/sky_clocks_bacon_2025.table.json"),
+    ),
+    (
+        "data/sn_type_ii_hamuy_pinto_cmb.axes.json",
+        include_str!("../std/data/sn_type_ii_hamuy_pinto_cmb.axes.json"),
+    ),
+    (
+        "data/sn_type_ii_hamuy_pinto_cmb.table.json",
+        include_str!("../std/data/sn_type_ii_hamuy_pinto_cmb.table.json"),
+    ),
+    (
+        "data/sn_type_ii_hamuy_pinto_i_band.axes.json",
+        include_str!("../std/data/sn_type_ii_hamuy_pinto_i_band.axes.json"),
+    ),
+    (
+        "data/sn_type_ii_hamuy_pinto_i_band.table.json",
+        include_str!("../std/data/sn_type_ii_hamuy_pinto_i_band.table.json"),
+    ),
+    (
+        "data/sn_type_ii_hamuy_pinto_plateau.axes.json",
+        include_str!("../std/data/sn_type_ii_hamuy_pinto_plateau.axes.json"),
+    ),
+    (
+        "data/sn_type_ii_hamuy_pinto_plateau.table.json",
+        include_str!("../std/data/sn_type_ii_hamuy_pinto_plateau.table.json"),
     ),
     (
         "data/sno_three_phase.axes.json",

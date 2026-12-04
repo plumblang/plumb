@@ -1,0 +1,116 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "sn_type_ii_hamuy_pinto_i_band",
+  "axis_manifest_sha256": "0981d8dad77247e6ed7325d82146ef80eda6372b9308baf8054ef3f008108d4c",
+  "columns": [
+    "I",
+    "sigma_I"
+  ],
+  "rows": [
+    {
+      "label": "sn_1987a",
+      "values": {
+        "I": "2.45",
+        "sigma_I": "0.05"
+      }
+    },
+    {
+      "label": "sn_1990e",
+      "values": {
+        "I": "14.56",
+        "sigma_I": "0.20"
+      }
+    },
+    {
+      "label": "sn_1990k",
+      "values": {
+        "I": "13.90",
+        "sigma_I": "0.05"
+      }
+    },
+    {
+      "label": "sn_1991al",
+      "values": {
+        "I": "16.16",
+        "sigma_I": "0.05"
+      }
+    },
+    {
+      "label": "sn_1992af",
+      "values": {
+        "I": "16.56",
+        "sigma_I": "0.20"
+      }
+    },
+    {
+      "label": "sn_1992am",
+      "values": {
+        "I": "17.99",
+        "sigma_I": "0.05"
+      }
+    },
+    {
+      "label": "sn_1992ba",
+      "values": {
+        "I": "14.76",
+        "sigma_I": "0.05"
+      }
+    },
+    {
+      "label": "sn_1993a",
+      "values": {
+        "I": "18.89",
+        "sigma_I": "0.05"
+      }
+    },
+    {
+      "label": "sn_1993s",
+      "values": {
+        "I": "18.25",
+        "sigma_I": "0.05"
+      }
+    },
+    {
+      "label": "sn_1999br",
+      "values": {
+        "I": "16.71",
+        "sigma_I": "0.05"
+      }
+    },
+    {
+      "label": "sn_1999ca",
+      "values": {
+        "I": "15.77",
+        "sigma_I": "0.05"
+      }
+    },
+    {
+      "label": "sn_1999cr",
+      "values": {
+        "I": "17.63",
+        "sigma_I": "0.05"
+      }
+    },
+    {
+      "label": "sn_1999eg",
+      "values": {
+        "I": "17.94",
+        "sigma_I": "0.05"
+      }
+    },
+    {
+      "label": "sn_1999em",
+      "values": {
+        "I": "13.35",
+        "sigma_I": "0.05"
+      }
+    },
+    {
+      "label": "sn_2000cb",
+      "values": {
+        "I": "15.69",
+        "sigma_I": "0.05"
+      }
+    }
+  ]
+}

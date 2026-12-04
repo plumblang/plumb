@@ -1,0 +1,106 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "sn_type_ii_hamuy_pinto_cmb",
+  "axis_manifest_sha256": "d4c780c7d97398795cded19b52b569d5a338811fc2584da9fffaab4d876c8546",
+  "columns": [
+    "cz_CMB"
+  ],
+  "rows": [
+    {
+      "label": "sn_1986l",
+      "values": {
+        "cz_CMB": "1293"
+      }
+    },
+    {
+      "label": "sn_1988a",
+      "values": {
+        "cz_CMB": "1842"
+      }
+    },
+    {
+      "label": "sn_1990e",
+      "values": {
+        "cz_CMB": "1023"
+      }
+    },
+    {
+      "label": "sn_1990k",
+      "values": {
+        "cz_CMB": "1303"
+      }
+    },
+    {
+      "label": "sn_1991al",
+      "values": {
+        "cz_CMB": "4484"
+      }
+    },
+    {
+      "label": "sn_1992af",
+      "values": {
+        "cz_CMB": "5438"
+      }
+    },
+    {
+      "label": "sn_1992am",
+      "values": {
+        "cz_CMB": "14009"
+      }
+    },
+    {
+      "label": "sn_1992ba",
+      "values": {
+        "cz_CMB": "1165"
+      }
+    },
+    {
+      "label": "sn_1993a",
+      "values": {
+        "cz_CMB": "8933"
+      }
+    },
+    {
+      "label": "sn_1993s",
+      "values": {
+        "cz_CMB": "9649"
+      }
+    },
+    {
+      "label": "sn_1999br",
+      "values": {
+        "cz_CMB": "1292"
+      }
+    },
+    {
+      "label": "sn_1999ca",
+      "values": {
+        "cz_CMB": "3105"
+      }
+    },
+    {
+      "label": "sn_1999cr",
+      "values": {
+        "cz_CMB": "6376"
+      }
+    },
+    {
+      "label": "sn_1999eg",
+      "values": {
+        "cz_CMB": "6494"
+      }
+    },
+    {
+      "label": "sn_1999em",
+      "values": {
+        "cz_CMB": "669"
+      }
+    },
+    {
+      "label": "sn_2000cb",
+      "values": {
+        "cz_CMB": "2038"
+      }
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+import std.astronomy.supernovae.type_ii
+
+-- The Hamuy–Pinto catalogue does not supply early flux/temperature epochs
+-- or modern H-beta measurements. These controls exercise the two bridges.
+prediction epm_control: type_ii.epm_distance {
+  value 10 Mpc
+  noise gaussian(sigma = 0.2 Mpc)
+  derived from benchmark.synthetic_type_ii_epm
+  conditioned on synthetic_epm requires regime.type_ii_epm, calibration.type_ii_epm_atmosphere
+}
+
+theory epm_observables {
+  def phase = 10 d
+  def speed = 5000 km/s
+  dilution
+  predict type_ii.epm_phase = phase
+  predict type_ii.epm_velocity = speed
+  predict type_ii.epm_blackbody_angle = 5000 km/s * 10 d * 0.5 / 10 Mpc
+  predict type_ii.epm_dilution = dilution
+}
+
+compare epm_agrees: epm_control ~ epm_observables
+  at dilution = 0.5
+  assuming regime.type_ii_epm, calibration.type_ii_epm_atmosphere
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare epm_wrong_dilution: epm_control ~ epm_observables
+  at dilution = 0.6
+  assuming regime.type_ii_epm, calibration.type_ii_epm_atmosphere
+  accept chi2 <= 4
+  expect conflict
+  by gaussian_ldlt
+
+compare epm_needs_atmosphere: epm_control ~ epm_observables
+  at dilution = 0.5
+  assuming regime.type_ii_epm
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning
+  by gaussian_ldlt
+
+prediction scm_control: type_ii.scm_modulus {
+  value 34.006114754244 mag
+  noise gaussian(sigma = 0.28 mag)
+  derived from benchmark.synthetic_type_ii_scm
+  conditioned on synthetic_scm requires calibration.type_ii_scm_photometry, calibration.type_ii_scm_velocity, calibration.type_ii_scm_zero_point
+}
+
+-- Table 2 fiducial central alpha, beta, M_i and sigma_int are used at this
+-- invented event. The fitted parameter uncertainty is outside this control.
+theory scm_observables {
+  absolute_i: mag
+  predict type_ii.scm_i = 17 mag
+  predict type_ii.scm_absolute_i = absolute_i
+  predict type_ii.scm_velocity_ratio = 1.25
+  predict type_ii.scm_color_offset = 0.1 mag
+  predict type_ii.scm_alpha = 4.17 mag
+  predict type_ii.scm_beta = 0.98
+}
+
+compare scm_agrees: scm_control ~ scm_observables
+  at absolute_i = -16.7 mag
+  assuming calibration.type_ii_scm_photometry, calibration.type_ii_scm_velocity, calibration.type_ii_scm_zero_point
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare scm_wrong_zero_point: scm_control ~ scm_observables
+  at absolute_i = -15.7 mag
+  assuming calibration.type_ii_scm_photometry, calibration.type_ii_scm_velocity, calibration.type_ii_scm_zero_point
+  accept chi2 <= 4
+  expect conflict
+  by gaussian_ldlt
+
+compare scm_needs_hbeta: scm_control ~ scm_observables
+  at absolute_i = -16.7 mag
+  assuming calibration.type_ii_scm_photometry, calibration.type_ii_scm_zero_point
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning
+  by gaussian_ldlt
+
+compare epm_does_not_standardize: scm_control ~ epm_observables
+  assuming calibration.type_ii_scm_photometry, calibration.type_ii_scm_velocity, calibration.type_ii_scm_zero_point
+  accept chi2 <= 4
+  expect blocked missing_bridge
+  by gaussian_ldlt
+
+claim plateau_checksum: sum(r in hamuy_pinto_plateau, r["v_FeII"]) == 79110 km/s
+  expect conditional_result
+  by exact_rational
+
+claim cmb_checksum: sum(r in hamuy_pinto_cmb, r["cz_CMB"]) == 69113 km/s
+  expect conditional_result
+  by exact_rational
+
+claim i_band_checksum: sum(r in hamuy_pinto_i_band, r["I"]) == 230.61 mag
+  expect conditional_result
+  by exact_rational

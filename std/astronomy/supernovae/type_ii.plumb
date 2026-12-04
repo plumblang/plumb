@@ -1,0 +1,73 @@
+-- Hamuy & Pinto (2002), ApJ 566 L63, doi:10.1086/339676, Table 1.
+-- All 17 SNe retain their source order. The CMB and I tables omit only
+-- unreported cells. Magnitudes and absorption velocities are at day 50.
+roles type_ii {
+  plateau_event "Hamuy–Pinto Table 1 event identifier"
+  epm_distance: Mpc "Nearby expanding-photosphere distance"
+  epm_phase: d "Rest-frame time since explosion"
+  epm_velocity: km/s "Atmosphere-calibrated photosphere velocity"
+  epm_blackbody_angle "Dereddened undiluted blackbody angular radius in radians"
+  epm_dilution "Atmosphere dilution of the angular radius inferred from flux"
+  scm_modulus: mag "43-day standardized i-band distance modulus"
+  scm_i: mag "Milky Way, K- and S-corrected apparent i magnitude"
+  scm_absolute_i: mag "Calibrated standardized absolute i magnitude"
+  scm_velocity_ratio "H-beta velocity divided by its calibration-sample pivot"
+  scm_color_offset: mag "Corrected colour minus the calibration-sample colour pivot"
+  scm_alpha: mag "Velocity coefficient in the corrected i magnitude"
+  scm_beta "Colour coefficient in the corrected i magnitude"
+}
+
+artifact hamuy_pinto_plateau_axes: Axes
+  from "data/sn_type_ii_hamuy_pinto_plateau.axes.json"
+  rows 17
+
+artifact hamuy_pinto_plateau: Table[mag, mag, mag, mag, km/s, km/s]
+  from "data/sn_type_ii_hamuy_pinto_plateau.table.json"
+  axes hamuy_pinto_plateau_axes
+  rows 17
+
+-- Table 1 assigns a common 0.3 mag host extinction uncertainty and quotes
+-- +/-300 km/s for cz. This catalogue declares no covariance or pooled fit.
+artifact hamuy_pinto_cmb_axes: Axes
+  from "data/sn_type_ii_hamuy_pinto_cmb.axes.json"
+  rows 16
+
+artifact hamuy_pinto_cmb: Table[km/s]
+  from "data/sn_type_ii_hamuy_pinto_cmb.table.json"
+  axes hamuy_pinto_cmb_axes
+  rows 16
+
+artifact hamuy_pinto_i_axes: Axes
+  from "data/sn_type_ii_hamuy_pinto_i_band.axes.json"
+  rows 15
+
+artifact hamuy_pinto_i_band: Table[mag, mag]
+  from "data/sn_type_ii_hamuy_pinto_i_band.table.json"
+  axes hamuy_pinto_i_axes
+  rows 15
+
+-- Bose & Kumar (2014), ApJ 782 98, doi:10.1088/0004-637X/782/2/98,
+-- Eq. (6): theta_BB = sqrt(f_dered / b_lambda) = xi * theta_ph.
+assumption regime.type_ii_epm: RegimeApproximation "Nearby spherical homologous ejecta with negligible initial radius. Use rest-frame phase and identify physical distance with radius divided by angular radius."
+
+assumption calibration.type_ii_epm_atmosphere: CalibrationAndInstrument "Use an epoch- and band-matched dilution factor, extinction-corrected continuum normalization and a calibrated line-to-photospheric velocity correction."
+
+rule type_ii_epm_distance: (type_ii.epm_phase, type_ii.epm_velocity, type_ii.epm_blackbody_angle, type_ii.epm_dilution) -> type_ii.epm_distance
+  requires regime.type_ii_epm, calibration.type_ii_epm_atmosphere
+  valid when epm_phase > 0 d
+  valid when epm_velocity > 0 km/s
+  valid when epm_blackbody_angle > 0
+  valid when epm_dilution > 0
+  = epm_velocity * epm_phase * epm_dilution / epm_blackbody_angle
+
+-- de Jaeger et al. (2022), MNRAS 514 4620, doi:10.1093/mnras/stac1661, Eq. (1).
+assumption calibration.type_ii_scm_photometry: CalibrationAndInstrument "Use the 43-day i-band magnitude and colour with consistent Milky Way extinction, K and S corrections. The fitted colour term carries the empirical colour standardization."
+
+assumption calibration.type_ii_scm_velocity: CalibrationAndInstrument "Use H-beta absorption and the H-beta sample pivot at the same rest-frame epoch. The day-50 Fe-II catalogue requires a separate line and phase transfer."
+
+assumption calibration.type_ii_scm_zero_point: CalibrationAndInstrument "Use a joint i-band zero point and colour/velocity calibration tied to the geometric, Cepheid and TRGB hosts. The Hubble-flow fit requires its stated velocity-flow and distance-redshift prescription."
+
+rule type_ii_scm_modulus: (type_ii.scm_i, type_ii.scm_absolute_i, type_ii.scm_velocity_ratio, type_ii.scm_color_offset, type_ii.scm_alpha, type_ii.scm_beta) -> type_ii.scm_modulus
+  requires calibration.type_ii_scm_photometry, calibration.type_ii_scm_velocity, calibration.type_ii_scm_zero_point
+  valid when scm_velocity_ratio > 0
+  = scm_i - scm_absolute_i + scm_alpha * log10(scm_velocity_ratio) - scm_beta * scm_color_offset
