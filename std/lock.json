@@ -988,10 +988,10 @@
     },
     "std.cosmology.cpl": {
       "path": "cosmology/cpl.plumb",
-      "sha256": "7b37c0638ada36b953d2fa85b723a5f15a4a03fe6954696534839ab20c578aa1",
-      "byte_length": 2919,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "fafb9e781b71decb3d90f694b3159996ab9dddaff8eaa0312591df3df8f6f39f",
+      "byte_length": 4527,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.recombination"
       ],
