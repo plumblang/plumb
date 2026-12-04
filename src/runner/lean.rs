@@ -289,7 +289,7 @@ fn record_lake_packages(metadata: &mut BTreeMap<String, String>, manifest: &[u8]
 }
 
 enum ProjectBuild<'a> {
-    Cached(Vec<PathBuf>),
+    Cached(olean_cache::CachedBuild),
     Existing(Vec<PathBuf>),
     Direct(Vec<PathBuf>),
     Lake(Option<(&'a Path, PathBuf)>),
@@ -298,7 +298,8 @@ enum ProjectBuild<'a> {
 impl ProjectBuild<'_> {
     fn external_libraries(&self) -> &[PathBuf] {
         match self {
-            Self::Cached(libs) | Self::Existing(libs) | Self::Direct(libs) => libs,
+            Self::Cached(build) => &build.libraries,
+            Self::Existing(libs) | Self::Direct(libs) => libs,
             Self::Lake(_) => &[],
         }
     }
@@ -505,7 +506,8 @@ fn plan_project<'a>(
 ) -> Result<ProjectBuild<'a>, LeanFailure> {
     // Lake traces tie a workspace build to current sources and package configuration.
     // Check the traces in a private copy so Lake can rebuild only stale proof sources.
-    if let Some(root) = &project.root
+    if backend.lake.as_ref().is_some_and(|lake| lake.is_file())
+        && let Some(root) = &project.root
         && (prebuilt.own.as_ref().is_some_and(|own| {
             own.join(format!("{}.trace", project.module.replace('.', "/")))
                 .is_file()
@@ -531,11 +533,11 @@ fn plan_project<'a>(
         }
     }
     let warm = cache.map(|cache| (cache, olean_cache::build_key(backend, project)));
-    if let Some(libs) = warm
+    if let Some(build) = warm
         .as_ref()
         .and_then(|(cache, key)| olean_cache::warm_build(cache, key, &project.module))
     {
-        return Ok(ProjectBuild::Cached(libs));
+        return Ok(ProjectBuild::Cached(build));
     }
     if manifest.is_some_and(|manifest| {
         manifest["packages"]
@@ -556,9 +558,7 @@ impl Project<'_> {
             self.relative
         )
     }
-}
 
-impl Project<'_> {
     fn build_failure(&self, failure: LeanFailure) -> LeanFailure {
         match failure {
             LeanFailure::Blocked(reason, detail) => {
@@ -577,7 +577,8 @@ fn build_project(
     metadata: &mut BTreeMap<String, String>,
 ) -> Result<Vec<PathBuf>, LeanFailure> {
     let (dependencies, warm) = match plan {
-        ProjectBuild::Cached(libs) | ProjectBuild::Existing(libs) => return Ok(libs),
+        ProjectBuild::Cached(build) => return Ok(build.libraries),
+        ProjectBuild::Existing(libs) => return Ok(libs),
         ProjectBuild::Direct(deps) => (Some(deps), None),
         ProjectBuild::Lake(warm) => (None, warm),
     };
@@ -619,7 +620,8 @@ fn build_project(
         stage(
             &mut backend.command(lake, &project_dir, true, Some(&project_dir)),
             &["update"],
-        )?;
+        )
+        .map_err(|failure| project.build_failure(failure))?;
     }
     stage(
         &mut backend.command(lake, &project_dir, true, Some(&project_dir)),
@@ -656,10 +658,16 @@ fn build_project(
         }
     }
     if let Some((cache, key)) = warm
-        && olean_cache::save_build(cache, &key, &libs).is_some()
+        && olean_cache::save_build(
+            cache,
+            &key,
+            &libs,
+            metadata.get("lake_packages").map(String::as_str),
+        )
+        .is_some()
         && let Some(saved) = olean_cache::warm_build(cache, &key, &project.module)
     {
-        return Ok(saved);
+        return Ok(saved.libraries);
     }
     Ok(libs)
 }
@@ -943,6 +951,7 @@ fn verify_claim(
         })
         .transpose()?;
     let verifies_built_project = matches!(plan, Some(ProjectBuild::Existing(_)));
+    let builds_with_lake = matches!(plan, Some(ProjectBuild::Lake(_)));
     // Lake can rebuild its workspace in place. Always replay mutable local builds,
     // without digesting all of Mathlib just to look up an earlier proof.
     let proof_cache = if uses_local_build || real {
@@ -995,6 +1004,11 @@ fn verify_claim(
         if let Some(bytes) = project.files.get("lake-manifest.json") {
             record_lake_packages(&mut metadata, bytes);
         }
+    }
+    if let Some(ProjectBuild::Cached(build)) = &plan
+        && let Some(packages) = &build.lake_packages
+    {
+        metadata.insert("lake_packages".into(), packages.clone());
     }
     let selected = libs_digest(plan.as_ref().map_or(&[], ProjectBuild::external_libraries))?;
     let axioms = if let Some(a) = cached::<Vec<String>>(proof_cache, &memo_key(&selected))
@@ -1052,7 +1066,9 @@ fn verify_claim(
                 "cached Lean libraries changed during verification",
             ));
         }
-        save(proof_cache, &memo_key(&verified), &axioms);
+        if !builds_with_lake || verified.is_some() {
+            save(proof_cache, &memo_key(&verified), &axioms);
+        }
         axioms
     };
     metadata.insert("axioms".into(), axioms.join(", "));

@@ -573,6 +573,47 @@ fn warm_build_serves_a_second_theorem_and_replays_it() {
 }
 
 #[test]
+fn cached_builds_keep_generated_lake_package_provenance() {
+    let workspace = Workspace::new();
+    let info = workspace.doctor();
+    if local_lean(&info).is_none() || info["backend"]["lake"].is_null() {
+        return;
+    }
+    workspace.write(
+        "formal/lakefile.toml",
+        &format!("{SIMPLE_CONFIG}\n[[require]]\nname = \"dependency\"\npath = \"vendor\"\n"),
+    );
+    fs::create_dir(workspace.root.join("formal/vendor")).unwrap();
+    workspace.write(
+        "formal/vendor/lakefile.toml",
+        "name = \"dependency\"\n[[lean_lib]]\nname = \"Dependency\"\n",
+    );
+    workspace.write(
+        "formal/vendor/Dependency.lean",
+        "import Std\ntheorem dependencyFact : (1 : Rat) = 1 := rfl\n",
+    );
+    workspace.write(
+        "formal/Demo.lean",
+        "import Dependency\ntheorem Demo.target : (1 : Rat) = 1 := dependencyFact\n",
+    );
+    workspace.claim("target");
+
+    let cold = workspace.check();
+    assert_verified(&cold, "target", RAT_AXIOMS);
+    assert_eq!(
+        cold["findings"]["proof"]["measures"]["lake_packages"],
+        "dependency"
+    );
+    let warm = workspace.check();
+    assert_verified(&warm, "target", RAT_AXIOMS);
+    assert_eq!(
+        warm["findings"]["proof"]["measures"],
+        cold["findings"]["proof"]["measures"]
+    );
+    assert!(!workspace.root.join("formal/lake-manifest.json").exists());
+}
+
+#[test]
 fn cached_dependencies_stay_read_only_and_direct_build_honors_project_configuration() {
     let workspace = Workspace::new();
     let info = workspace.doctor();

@@ -324,6 +324,7 @@ pub(super) fn build_key(backend: &Backend, project: &Project<'_>) -> PathBuf {
         .map(|(name, bytes)| (name, sha256_hex(bytes)))
         .collect();
     Path::new("builds").join(key((
+        "lake-build-with-provenance",
         &backend.version,
         &backend.identity,
         &project.module,
@@ -331,16 +332,32 @@ pub(super) fn build_key(backend: &Backend, project: &Project<'_>) -> PathBuf {
     )))
 }
 
-pub(super) fn warm_build(cache: &Path, entry: &Path, module: &str) -> Option<Vec<PathBuf>> {
-    let dir = directory(cache, entry)?;
-    let count = fs::read_dir(dir).ok()?.count();
-    let libs: Vec<_> = (0..count)
-        .map(|i| library(cache, &entry.join(i.to_string())))
-        .collect::<Option<_>>()?;
-    has_module(&libs, module).then_some(libs)
+pub(super) struct CachedBuild {
+    pub libraries: Vec<PathBuf>,
+    pub lake_packages: Option<String>,
 }
 
-pub(super) fn save_build(cache: &Path, entry: &Path, libs: &[PathBuf]) -> Option<()> {
+pub(super) fn warm_build(cache: &Path, entry: &Path, module: &str) -> Option<CachedBuild> {
+    let dir = directory(cache, entry)?;
+    let (count, lake_packages) = cached::<(usize, Option<String>)>(Some(&dir), "provenance")?;
+    if fs::read_dir(dir).ok()?.count() != count.checked_add(1)? {
+        return None;
+    }
+    let libraries: Vec<_> = (0..count)
+        .map(|i| library(cache, &entry.join(i.to_string())))
+        .collect::<Option<_>>()?;
+    has_module(&libraries, module).then_some(CachedBuild {
+        libraries,
+        lake_packages,
+    })
+}
+
+pub(super) fn save_build(
+    cache: &Path,
+    entry: &Path,
+    libs: &[PathBuf],
+    lake_packages: Option<&str>,
+) -> Option<()> {
     let builds = entry.parent()?;
     match fs::create_dir(cache.join(builds)) {
         Ok(()) => (),
@@ -349,7 +366,7 @@ pub(super) fn save_build(cache: &Path, entry: &Path, libs: &[PathBuf]) -> Option
     }
     let builds = directory(cache, builds)?;
     let tmp = tempfile::tempdir_in(builds).ok()?;
-    let mut i = 0;
+    let mut i = 0_usize;
     for lib in libs {
         let files = module_files(lib).ok()?;
         if !contains_olean(&files) {
@@ -369,6 +386,7 @@ pub(super) fn save_build(cache: &Path, entry: &Path, libs: &[PathBuf]) -> Option
         }
         i += 1;
     }
+    save(Some(tmp.path()), "provenance", &(i, lake_packages))?;
     // A concurrent build can win publication. Readers only see complete entries.
     fs::rename(tmp.path(), cache.join(entry)).ok()
 }
@@ -610,8 +628,9 @@ mod tests {
         fs::create_dir(&lib).unwrap();
         fs::write(lib.join("Demo.olean"), b"synthetic cache bytes").unwrap();
         let entry = Path::new("builds/key");
-        save_build(dir.path(), entry, &[empty, lib]).unwrap();
+        save_build(dir.path(), entry, &[empty, lib], Some("dep")).unwrap();
         let result = warm_build(dir.path(), entry, "Demo").unwrap();
-        assert_eq!(result, [dir.path().join("builds/key/0")]);
+        assert_eq!(result.libraries, [dir.path().join("builds/key/0")]);
+        assert_eq!(result.lake_packages.as_deref(), Some("dep"));
     }
 }
