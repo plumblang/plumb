@@ -68,7 +68,11 @@ fn wait_child(child: &mut Child, timeout: Duration) -> Result<ExitStatus, LeanFa
     }
 }
 
-fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Result<String, LeanFailure> {
+fn run_with_timeout(
+    cmd: &mut Command,
+    timeout: Duration,
+    stage: Option<&Path>,
+) -> Result<String, LeanFailure> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -95,7 +99,7 @@ fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Result<String, Lean
     let stdout = out_reader.join().unwrap_or_default();
     let stderr = err_reader.join().unwrap_or_default();
     if !status.success() {
-        let excerpt = diagnostic_excerpt(&[stdout, stderr].concat(), cmd.get_current_dir());
+        let excerpt = diagnostic_excerpt(&[stdout, stderr].concat(), cmd.get_current_dir(), stage);
         return Err(rejected(if excerpt.is_empty() {
             REJECTED.to_owned()
         } else {
@@ -110,16 +114,16 @@ const MAX_EXCERPT_CHARS: usize = 512;
 
 /// The verifier's messages from its first error on, without build traces or the private working
 /// directories, capped in length.
-fn diagnostic_excerpt(output: &[u8], dir: Option<&Path>) -> String {
+fn diagnostic_excerpt(output: &[u8], dir: Option<&Path>, stage: Option<&Path>) -> String {
     let spellings = |root: PathBuf| {
         let canonical = root.canonicalize().ok();
         std::iter::once(root).chain(canonical)
     };
-    // The working directory first, so its files read as relative paths; then any other per-run
-    // directory under the system temp root, dropped together with its random name.
+    // Lake runs in a subdirectory of the stage and can print paths elsewhere in it.
     let roots = dir
-        .map(Path::to_path_buf)
         .into_iter()
+        .chain(stage)
+        .map(Path::to_path_buf)
         .flat_map(spellings)
         .map(|root| (root, false))
         .chain(spellings(env::temp_dir()).map(|root| (root, true)));
@@ -161,8 +165,8 @@ fn diagnostic_excerpt(output: &[u8], dir: Option<&Path>) -> String {
     }
 }
 
-fn run(cmd: &mut Command) -> Result<String, LeanFailure> {
-    run_with_timeout(cmd, timeout_duration())
+fn run(cmd: &mut Command, stage: &Path) -> Result<String, LeanFailure> {
+    run_with_timeout(cmd, timeout_duration(), Some(stage))
 }
 
 fn inspect_axioms(output: &str) -> Result<Vec<String>, String> {
@@ -305,23 +309,21 @@ fn verify(
     let build = dir.join("build");
     fs::create_dir(&build).map_err(unavailable)?;
     let compile = |file: &str, out: &Path, libs: &Path| {
-        run(backend
-            .command(&backend.lean, dir, true, Some(out))
-            .env("LEAN_PATH", libs)
-            .arg("-o")
-            .arg(out.join(format!("{file}.olean")))
-            .arg(format!("{file}.lean")))
+        run(
+            backend
+                .command(&backend.lean, dir, true, Some(out))
+                .env("LEAN_PATH", libs)
+                .arg("-o")
+                .arg(out.join(format!("{file}.olean")))
+                .arg(format!("{file}.lean")),
+            dir,
+        )
     };
     let mut project_libs = Vec::new();
     if let Some(project) = project {
         project_libs = build_project(backend, dir, project, metadata)?;
         let search = env::join_paths(&project_libs).map_err(unavailable)?;
-        compile("Solution", &build, Path::new(&search)).map_err(|failure| match failure {
-            LeanFailure::Blocked(reason, detail) if detail.contains(".olean") => {
-                LeanFailure::Blocked(reason, project.build_hint(&detail))
-            }
-            failure => failure,
-        })?;
+        compile("Solution", &build, Path::new(&search))?;
     }
     let libs = if backend.mode == "lake_comparator" {
         write(
@@ -358,7 +360,7 @@ fn verify(
             }
             comparator.arg("--solution-from-export").arg(export);
         }
-        run(&mut comparator)?;
+        run(&mut comparator, dir)?;
         if project.is_some() {
             build
         } else {
@@ -376,17 +378,23 @@ fn verify(
     let libraries: Vec<_> = std::iter::once(libs).chain(project_libs).collect();
     let search =
         env::join_paths(std::iter::once(&trusted).chain(&libraries)).map_err(unavailable)?;
-    let report = run(backend
-        .command(&backend.lean, dir, true, None)
-        .env("LEAN_PATH", search)
-        .arg("Verify.lean"))?;
+    let report = run(
+        backend
+            .command(&backend.lean, dir, true, None)
+            .env("LEAN_PATH", search)
+            .arg("Verify.lean"),
+        dir,
+    )?;
     let reported = inspect_axioms(&report).map_err(rejected)?;
     write("VerifyKernel.lean", include_str!("VerifyKernel.lean"))?;
-    let result = run(backend
-        .command(&backend.lean, dir, true, None)
-        .args(["--run", "VerifyKernel.lean"])
-        .arg(trusted)
-        .args(libraries))?;
+    let result = run(
+        backend
+            .command(&backend.lean, dir, true, None)
+            .args(["--run", "VerifyKernel.lean"])
+            .arg(trusted)
+            .args(libraries),
+        dir,
+    )?;
     let mut checked: Vec<_> = result
         .trim()
         .split(',')
@@ -431,23 +439,27 @@ fn build_project(
     let dot_lake = project_dir.join(".lake");
     fs::create_dir(&dot_lake).map_err(unavailable)?;
     if let Some(local) = &project.local {
-        snapshot_lake_cache(&local.join(".lake"), &dot_lake);
+        snapshot_lake_cache(&local.join(".lake"), &dot_lake).map_err(|error| {
+            let detail = diagnostic_excerpt(error.as_bytes(), Some(&project_dir), Some(dir));
+            unavailable(format!(
+                "Could not copy the Lake cache for {}: {detail}. Check permissions on its .lake directory and free disk space, then re-run `plumb check`.",
+                project.relative
+            ))
+        })?;
     }
-    // Stage dependency resolution too: project configuration is executable Lean.
-    let stage = |cmd: &mut Command, args: &[&str]| -> Result<String, LeanFailure> {
-        cmd.env("MATHLIB_NO_CACHE_ON_UPDATE", "1").args(args);
-        run(cmd).map_err(|failure| match failure {
-            LeanFailure::Blocked(reason, detail) => {
-                LeanFailure::Blocked(reason, project.build_hint(&detail))
-            }
-            LeanFailure::Timeout(detail) => LeanFailure::Timeout(project.build_hint(&detail)),
-        })
-    };
     // Lake can create its initial manifest in the private project if one was not supplied.
-    stage(
-        &mut backend.command(lake, &project_dir, true, Some(&project_dir)),
-        &["--keep-toolchain", "build", &format!("+{}", project.module)],
-    )?;
+    run(
+        backend
+            .command(lake, &project_dir, true, Some(&project_dir))
+            .args(["build", &format!("+{}", project.module)]),
+        dir,
+    )
+    .map_err(|failure| match failure {
+        LeanFailure::Blocked(reason, detail) => {
+            LeanFailure::Blocked(reason, project.build_hint(&detail))
+        }
+        LeanFailure::Timeout(detail) => LeanFailure::Timeout(project.build_hint(&detail)),
+    })?;
     let manifest = project_dir.join("lake-manifest.json");
     if let Some(bytes) = project.files.get("lake-manifest.json") {
         record_lake_packages(metadata, bytes);
@@ -458,9 +470,11 @@ fn build_project(
     {
         record_lake_packages(metadata, &bytes);
     }
-    let paths = stage(
-        &mut backend.command(lake, &project_dir, true, Some(&project_dir)),
-        &["env", "printenv", "LEAN_PATH"],
+    let paths = run(
+        backend
+            .command(lake, &project_dir, true, Some(&project_dir))
+            .args(["env", "printenv", "LEAN_PATH"]),
+        dir,
     )?;
     let mut libs = Vec::new();
     for path in env::split_paths(paths.trim()) {
@@ -881,7 +895,7 @@ mod tests {
 
         let mut sleeper = Command::new("/bin/sleep");
         sleeper.arg("60");
-        let timed_out = finding(run_with_timeout(&mut sleeper, Duration::ZERO).unwrap_err());
+        let timed_out = finding(run_with_timeout(&mut sleeper, Duration::ZERO, None).unwrap_err());
         assert_eq!(timed_out.execution, ExecutionState::Completed);
         assert_eq!(
             timed_out.premise_admissibility,
@@ -906,7 +920,7 @@ mod tests {
              echo \"$PWD/Solution.lean:3:2: error: type mismatch\"; \
              echo \"  in $(dirname \"$PWD\")/.tmpOther/Verify.lean\" >&2; exit 1",
         ]);
-        let rejected = finding(run(&mut failing).unwrap_err());
+        let rejected = finding(run(&mut failing, stage.path()).unwrap_err());
         let Disposition::Blocked { reason, detail, .. } = &rejected.disposition else {
             panic!("{rejected:?}");
         };
@@ -919,7 +933,7 @@ mod tests {
 
         let mut quiet = Command::new("/bin/sh");
         quiet.args(["-c", "printf 'x%.0s' $(seq 600); exit 1"]);
-        let capped = finding(run(&mut quiet).unwrap_err());
+        let capped = finding(run(&mut quiet, stage.path()).unwrap_err());
         let Disposition::Blocked { detail, .. } = &capped.disposition else {
             panic!("{capped:?}");
         };
@@ -936,11 +950,26 @@ mod tests {
                 RefusalReason::BackendUnavailable,
             ),
         ] {
-            let blocked = finding(run(&mut cmd).unwrap_err());
+            let blocked = finding(run(&mut cmd, stage.path()).unwrap_err());
             assert_eq!(blocked.execution, ExecutionState::NotRun);
             assert!(
                 matches!(blocked.disposition, Disposition::Blocked { reason, .. } if reason == expected)
             );
         }
+    }
+
+    #[test]
+    fn diagnostics_hide_the_private_lake_stage_outside_the_system_temp_dir() {
+        let stage = Path::new("/home/physicist/.cache/plumb/lean-cache/.tmpExample");
+        let project = stage.join("project");
+        let output = format!(
+            "error: {}/Demo.lean:1:0: failed to import {}/build/Dependency.olean",
+            project.display(),
+            stage.display()
+        );
+        assert_eq!(
+            diagnostic_excerpt(output.as_bytes(), Some(&project), Some(stage)),
+            "error: Demo.lean:1:0: failed to import build/Dependency.olean"
+        );
     }
 }

@@ -3,6 +3,24 @@ import Lean.Util.FoldConsts
 
 open Lean
 
+partial def replayDependencies (base proposed : Kernel.Environment) (todo : List Name)
+    (added : Std.HashMap Name ConstantInfo) : IO (Std.HashMap Name ConstantInfo) := do
+  match todo with
+  | [] => return added
+  | n :: rest =>
+    if base.find? n |>.isSome then return ← replayDependencies base proposed rest added
+    if added.contains n then return ← replayDependencies base proposed rest added
+    let some c := proposed.find? n | throw (IO.userError s!"missing proof dependency: {n}")
+    -- Replay reconstructs whole inductive families and checks their constructors and recursors.
+    let family := match c with
+      | .inductInfo v => v.all ++ v.ctors
+      | .ctorInfo v => [v.induct]
+      | .recInfo v => v.all
+      | .quotInfo _ => [`Eq]
+      | _ => []
+    replayDependencies base proposed (c.getUsedConstantsAsSet.toList ++ family ++ rest)
+      (added.insert n c)
+
 -- Inspect kernel declarations directly. Imported elaborator extensions can carry
 -- their own axiom summaries, so they are never evidence for this check.
 partial def axiomsOf (env : Environment) (todo : List Name)
@@ -24,8 +42,7 @@ unsafe def main (args : List String) : IO Unit := do
   let base ← importModules #[{module := `PlumbTarget}] {}
   initSearchPath sysroot (libs.map System.FilePath.mk)
   let proposed ← importModules #[{module := `Solution}] {} (loadExts := false)
-  let added := proposed.constants.map₁.fold (init := {}) fun acc n c =>
-    if base.contains n then acc else acc.insert n c
+  let added ← replayDependencies base.toKernelEnv proposed.toKernelEnv [`plumb_checked] {}
   let env ← base.replay added
   let some (.thmInfo proof) := env.toKernelEnv.find? `plumb_checked | throw (IO.userError "missing theorem")
   unless Kernel.isDefEqGuarded env {} proof.type (.const `PlumbChallenge.Target []) do

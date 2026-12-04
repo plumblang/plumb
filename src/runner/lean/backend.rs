@@ -215,15 +215,22 @@ pub(super) fn save<T: Serialize>(cache: Option<&Path>, key: &str, value: &T) -> 
     Some(())
 }
 
-pub(super) fn snapshot_lake_cache(source: &Path, destination: &Path) {
-    if !source.symlink_metadata().is_ok_and(|m| m.is_dir()) {
-        return;
+pub(super) fn snapshot_lake_cache(source: &Path, destination: &Path) -> Result<(), String> {
+    let is_directory = |path: &Path| match path.symlink_metadata() {
+        Ok(metadata) => Ok(metadata.is_dir()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    };
+    if !is_directory(source).map_err(|error| format!("could not inspect .lake: {error}"))? {
+        return Ok(());
     }
     // Let Lake update its private copy. Reflinks keep large prebuilt libraries cheap to stage
     // on supported filesystems, and no file is shared writable with the user's project.
     for name in ["packages", "build"] {
         let source = source.join(name);
-        if !source.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        if !is_directory(&source)
+            .map_err(|error| format!("could not inspect .lake/{name}: {error}"))?
+        {
             continue;
         }
         let dest = destination.join(name);
@@ -234,15 +241,21 @@ pub(super) fn snapshot_lake_cache(source: &Path, destination: &Path) {
         } else {
             cp.arg("-p");
         }
-        if !cp
+        let output = cp
             .arg(source)
             .arg(&dest)
             .output()
-            .is_ok_and(|o| o.status.success())
-        {
-            let _ = fs::remove_dir_all(dest);
+            .map_err(|error| format!("could not start cp for .lake/{name}: {error}"))?;
+        if !output.status.success() {
+            let detail = String::from_utf8_lossy(&output.stderr);
+            return Err(format!(
+                "cp failed for .lake/{name} ({}): {}",
+                output.status,
+                detail.trim()
+            ));
         }
     }
+    Ok(())
 }
 
 #[cfg(not(unix))]
@@ -593,6 +606,18 @@ impl Backend {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn lake_cache_copy_reports_a_failed_cp() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("source");
+        let destination = tmp.path().join("destination");
+        fs::create_dir_all(source.join("build")).unwrap();
+        fs::create_dir(&destination).unwrap();
+        fs::write(destination.join("build"), "file in place of directory").unwrap();
+        let error = snapshot_lake_cache(&source, &destination).unwrap_err();
+        assert!(error.contains("cp failed for .lake/build"), "{error}");
+    }
 
     #[test]
     fn cache_allows_home_dotfiles_git_but_rejects_project_repos_and_open_modes() {

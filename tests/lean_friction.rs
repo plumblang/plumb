@@ -1,8 +1,8 @@
 use serde_json::Value;
 use std::{
-    fs,
+    env, fs,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Output},
 };
 
 const UNAVAILABLE_PROJECT_PIN: &str = "leanprover/lean4:v4.998.0";
@@ -57,6 +57,16 @@ fn verified(finding: &Value) {
     );
 }
 
+fn successful(output: Output) -> String {
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
 #[test]
 fn full_module_sidecars_bind_the_target_and_refuse_forbidden_axioms() {
     let ws = Workspace::new("claim proof : 1 == 1 by lean \"proof.lean\"\n");
@@ -79,6 +89,7 @@ fn full_module_sidecars_bind_the_target_and_refuse_forbidden_axioms() {
     for body in [
         "import Std\ntheorem plumb_checked : (1 : Rat) = 1 := by sorry\n",
         "import Std\naxiom cheat : (1 : Rat) = 1\ntheorem plumb_checked : (1 : Rat) = 1 := cheat\n",
+        "import Std\ntheorem plumb_checked : (1 : Rat) = 1 := by native_decide\n",
     ] {
         fs::write(&path, body).unwrap();
         let result = ws.proof();
@@ -95,6 +106,94 @@ fn full_module_sidecars_bind_the_target_and_refuse_forbidden_axioms() {
             "{detail}"
         );
     }
+}
+
+#[test]
+fn kernel_replay_follows_mutual_inductives_recursors_and_opaque_theorems() {
+    let ws = Workspace::new("");
+    let doctor = ws.cli(&["doctor", "--lean"]);
+    if doctor["available"] != true {
+        eprintln!("Skipping kernel replay without Lean: {doctor}");
+        return;
+    }
+    let lean = Path::new(doctor["backend"]["lean"].as_str().unwrap());
+    let path = env::var_os("PATH").unwrap_or_default();
+    let path = env::join_paths(
+        lean.parent()
+            .into_iter()
+            .map(Path::to_path_buf)
+            .chain(env::split_paths(&path)),
+    )
+    .unwrap();
+    let command = |args: &[&str]| {
+        Command::new(lean)
+            .current_dir(&ws.root)
+            .env_remove("LEAN_PATH")
+            .env("PATH", &path)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    fs::create_dir(ws.root.join("trusted")).unwrap();
+    fs::create_dir(ws.root.join("build")).unwrap();
+    fs::write(
+        ws.root.join("PlumbTarget.lean"),
+        "import Std\nabbrev PlumbChallenge.Target : Prop := (1 : Rat) = 1\n",
+    )
+    .unwrap();
+    fs::write(
+        ws.root.join("VerifyKernel.lean"),
+        include_str!("../src/runner/VerifyKernel.lean"),
+    )
+    .unwrap();
+    successful(command(&[
+        "-o",
+        "trusted/PlumbTarget.olean",
+        "PlumbTarget.lean",
+    ]));
+
+    let replay = |source: &str| {
+        fs::write(ws.root.join("Solution.lean"), source).unwrap();
+        successful(command(&["-o", "build/Solution.olean", "Solution.lean"]));
+        command(&["--run", "VerifyKernel.lean", "trusted", "build"])
+    };
+    let proof = r#"import Std
+mutual
+  inductive ProofTree where
+    | leaf : (1 : Rat) = 1 → ProofTree
+    | branch : ProofForest → ProofTree
+  inductive ProofForest where
+    | single : ProofTree → ProofForest
+end
+
+theorem extractProof (tree : ProofTree) : (1 : Rat) = 1 :=
+  ProofTree.rec (motive_1 := fun _ => (1 : Rat) = 1)
+    (motive_2 := fun _ => (1 : Rat) = 1)
+    (fun proof => proof) (fun _ proof => proof) (fun _ proof => proof) tree
+
+axiom customAxiom : (1 : Rat) = 1
+theorem intermediate : (1 : Rat) = 1 := rfl
+theorem plumb_checked : (1 : Rat) = 1 :=
+  extractProof (.branch (.single (.leaf intermediate)))
+"#;
+    let cases: [(&str, &[&str]); 3] = [
+        ("rfl", &[]),
+        ("by sorry", &["sorryAx"]),
+        ("customAxiom", &["customAxiom"]),
+    ];
+    for (body, expected) in cases {
+        let source = proof.replace(":= rfl", &format!(":= {body}"));
+        let report = successful(replay(&source));
+        let forbidden: Vec<_> = report
+            .trim()
+            .split(',')
+            .filter(|axiom| !matches!(*axiom, "" | "Classical.choice" | "Quot.sound" | "propext"))
+            .collect();
+        assert_eq!(forbidden, expected);
+    }
+    let mismatch = replay("import Std\ntheorem plumb_checked : (1 : Nat) = 1 := rfl\n");
+    assert!(!mismatch.status.success());
+    assert!(String::from_utf8_lossy(&mismatch.stderr).contains("theorem type differs"));
 }
 
 #[test]
@@ -154,16 +253,12 @@ name = "Demo"
     )
     .unwrap();
     let lake = doctor["backend"]["lake"].as_str().unwrap();
-    let output = Command::new(lake)
-        .current_dir(&project)
-        .args(["--keep-toolchain", "build", "+Demo"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
+    successful(
+        Command::new(lake)
+            .current_dir(&project)
+            .args(["build", "+Demo"])
+            .output()
+            .unwrap(),
     );
     let manifest = project.join("lake-manifest.json");
     let manifest_bytes = fs::read(&manifest).unwrap();
@@ -206,20 +301,39 @@ name = "Demo"
     .unwrap();
     assert_eq!(ws.proof()["disposition"]["reason"], "domain_violation");
 
-    // A foreign or corrupted build artifact can be rebuilt, or diagnosed with a repair command.
+    // Lake's warm trace still reports success. Lean refuses the invalid dependency header.
     fs::write(project.join("Demo.lean"), proof).unwrap();
     fs::write(&targets[1], b"foreign Lean artifact").unwrap();
-    let finding = ws.proof();
-    if finding["disposition"]["disposition"] == "blocked" {
-        assert!(
-            finding["disposition"]["detail"]
-                .as_str()
-                .unwrap()
-                .contains("Run `lake build` in formal"),
-            "{finding}"
-        );
-    } else {
-        verified(&finding);
-    }
+    let corrupted = ws.proof();
+    assert_eq!(corrupted["disposition"]["reason"], "domain_violation");
+    let detail = corrupted["disposition"]["detail"].as_str().unwrap();
+    assert!(detail.contains("Solution.lean"), "{detail}");
+    assert!(detail.contains("Dependency.olean"), "{detail}");
+    assert!(detail.contains("invalid header"), "{detail}");
+    assert!(!detail.contains("Run `lake build`"), "{detail}");
+    assert!(!detail.contains(".tmp"), "{detail}");
     assert_eq!(fs::read(&targets[1]).unwrap(), b"foreign Lean artifact");
+    fs::write(&targets[1], &before[1].0).unwrap();
+
+    fs::write(project.join("Demo.lean"), "theorem Demo.valid :").unwrap();
+    let build_error = ws.proof();
+    assert_eq!(build_error["disposition"]["reason"], "domain_violation");
+    let detail = build_error["disposition"]["detail"].as_str().unwrap();
+    assert!(detail.contains("Demo.lean"), "{detail}");
+    assert!(detail.contains("Run `lake build` in formal"), "{detail}");
+    assert!(!detail.contains(".tmp"), "{detail}");
+
+    fs::write(
+        project.join("Demo.lean"),
+        "theorem Demo.valid : (1 : Nat) = 1 := rfl\n",
+    )
+    .unwrap();
+    let proof_error = ws.proof();
+    assert_eq!(proof_error["disposition"]["reason"], "domain_violation");
+    let detail = proof_error["disposition"]["detail"].as_str().unwrap();
+    assert!(
+        detail.to_ascii_lowercase().contains("type mismatch"),
+        "{detail}"
+    );
+    assert!(!detail.contains("Run `lake build`"), "{detail}");
 }
