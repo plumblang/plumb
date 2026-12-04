@@ -1,0 +1,66 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "hera_phase2_spw01_axes",
+  "items": [
+    {
+      "id": "spw01_bin02",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=102"
+    },
+    {
+      "id": "spw01_bin03",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=103"
+    },
+    {
+      "id": "spw01_bin04",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=104"
+    },
+    {
+      "id": "spw01_bin05",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=105"
+    },
+    {
+      "id": "spw01_bin06",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=106"
+    },
+    {
+      "id": "spw01_bin07",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=107"
+    },
+    {
+      "id": "spw01_bin08",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=108"
+    },
+    {
+      "id": "spw01_bin09",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=109"
+    },
+    {
+      "id": "spw01_bin10",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=110"
+    },
+    {
+      "id": "spw01_bin11",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=111"
+    }
+  ]
+}

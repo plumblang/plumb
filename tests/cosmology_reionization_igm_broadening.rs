@@ -46,3 +46,25 @@ fn gunn_peterson_flux_and_spikes_keep_their_sightline_and_model_conditions() {
         &["xqr30_bosman_2022_lya_sightlines"],
     );
 }
+
+#[test]
+fn hera_phase_two_uses_the_native_windows_and_every_covariance_block_is_spd() {
+    use plumb::domain::parse_json_strict;
+    use plumb::evaluate::num::{ldlt_factor, q_from_str};
+    use plumb::stdlib::std_artifacts;
+    use plumb::syntax::ir::MatrixArtifact;
+
+    check_example("reionization/hera_phase2", 5);
+    let artifacts = std_artifacts();
+    for (i, count) in [10, 9, 10, 6, 10, 9, 8, 7].into_iter().enumerate() {
+        let path = format!("data/reion_hera_phase2_spw{:02}.cov.json", i + 1);
+        let covariance: MatrixArtifact = parse_json_strict(&artifacts[&path], &path).unwrap();
+        assert_eq!(covariance.labels.len(), count, "{path}");
+        let entries: Vec<Vec<_>> = covariance
+            .entries
+            .iter()
+            .map(|row| row.iter().map(|cell| q_from_str(cell).unwrap()).collect())
+            .collect();
+        assert!(ldlt_factor(&entries).is_some(), "{path}");
+    }
+}

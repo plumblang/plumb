@@ -758,6 +758,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/reionization/hera_phase1.plumb"),
     ),
     (
+        "std.cosmology.reionization.hera_phase2",
+        "std/cosmology/reionization/hera_phase2.plumb",
+        include_str!("../std/cosmology/reionization/hera_phase2.plumb"),
+    ),
+    (
         "std.cosmology.reionization.optical_depth",
         "std/cosmology/reionization/optical_depth.plumb",
         include_str!("../std/cosmology/reionization/optical_depth.plumb"),
@@ -2109,6 +2114,102 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/radius_hydrogen_2026.table.json",
         include_str!("../std/data/radius_hydrogen_2026.table.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw01.axes.json",
+        include_str!("../std/data/reion_hera_phase2_spw01.axes.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw01.cov.json",
+        include_str!("../std/data/reion_hera_phase2_spw01.cov.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw01.csv",
+        include_str!("../std/data/reion_hera_phase2_spw01.csv"),
+    ),
+    (
+        "data/reion_hera_phase2_spw02.axes.json",
+        include_str!("../std/data/reion_hera_phase2_spw02.axes.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw02.cov.json",
+        include_str!("../std/data/reion_hera_phase2_spw02.cov.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw02.csv",
+        include_str!("../std/data/reion_hera_phase2_spw02.csv"),
+    ),
+    (
+        "data/reion_hera_phase2_spw03.axes.json",
+        include_str!("../std/data/reion_hera_phase2_spw03.axes.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw03.cov.json",
+        include_str!("../std/data/reion_hera_phase2_spw03.cov.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw03.csv",
+        include_str!("../std/data/reion_hera_phase2_spw03.csv"),
+    ),
+    (
+        "data/reion_hera_phase2_spw04.axes.json",
+        include_str!("../std/data/reion_hera_phase2_spw04.axes.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw04.cov.json",
+        include_str!("../std/data/reion_hera_phase2_spw04.cov.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw04.csv",
+        include_str!("../std/data/reion_hera_phase2_spw04.csv"),
+    ),
+    (
+        "data/reion_hera_phase2_spw05.axes.json",
+        include_str!("../std/data/reion_hera_phase2_spw05.axes.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw05.cov.json",
+        include_str!("../std/data/reion_hera_phase2_spw05.cov.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw05.csv",
+        include_str!("../std/data/reion_hera_phase2_spw05.csv"),
+    ),
+    (
+        "data/reion_hera_phase2_spw06.axes.json",
+        include_str!("../std/data/reion_hera_phase2_spw06.axes.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw06.cov.json",
+        include_str!("../std/data/reion_hera_phase2_spw06.cov.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw06.csv",
+        include_str!("../std/data/reion_hera_phase2_spw06.csv"),
+    ),
+    (
+        "data/reion_hera_phase2_spw07.axes.json",
+        include_str!("../std/data/reion_hera_phase2_spw07.axes.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw07.cov.json",
+        include_str!("../std/data/reion_hera_phase2_spw07.cov.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw07.csv",
+        include_str!("../std/data/reion_hera_phase2_spw07.csv"),
+    ),
+    (
+        "data/reion_hera_phase2_spw08.axes.json",
+        include_str!("../std/data/reion_hera_phase2_spw08.axes.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw08.cov.json",
+        include_str!("../std/data/reion_hera_phase2_spw08.cov.json"),
+    ),
+    (
+        "data/reion_hera_phase2_spw08.csv",
+        include_str!("../std/data/reion_hera_phase2_spw08.csv"),
     ),
     (
         "data/said_2020_growth.axes.json",

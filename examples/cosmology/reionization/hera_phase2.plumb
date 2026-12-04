@@ -1,0 +1,55 @@
+import std.cosmology.reionization.hera_phase2
+import std.cosmology.reionization.hera_phase1 (calibration.hera_band2_c_window)
+
+-- Constant dimensional P(k) control. The first populated low-k row
+-- includes a stipulated foreground contribution. Use unit signal retention
+-- to test the released window response directly.
+theory phase2_control extends hera_phase2_projection {
+  amplitude: K^2
+  def delta2(z, k): K^2 = amplitude * k^3
+  def foreground(band): K^2 = if band == 701 then 0.0028 K^2 else 0 K^2
+}
+
+compare thermal_residual: hera_phase2_spw07 ~ phase2_control
+  at amplitude = 0 K^2
+  assuming calibration.hera_phase2_spw07_window, regime.hera_phase2_foreground_response
+  accept chi2 <= 16
+  expect compared
+  by gaussian_ldlt
+
+compare excess_power: hera_phase2_spw07 ~ phase2_control
+  at amplitude = 0.1 K^2
+  assuming calibration.hera_phase2_spw07_window, regime.hera_phase2_foreground_response
+  accept chi2 <= 16
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare phase1_window_for_phase2: hera_phase2_spw07 ~ phase2_control
+  at amplitude = 0 K^2
+  assuming calibration.hera_band2_c_window, regime.hera_phase2_foreground_response
+  accept chi2 <= 16
+  expect blocked incompatible_conditioning from calibration.hera_phase2_spw07_window
+  by gaussian_ldlt
+
+theory bin_centres_only {
+  predict hera.phase2_unwindowed_power = 1e-4 K^2
+}
+
+compare unwindowed_spectrum: hera_phase2_spw07 ~ bin_centres_only
+  assuming calibration.hera_phase2_spw07_window, regime.hera_phase2_foreground_response
+  accept chi2 <= 16
+  expect blocked missing_bridge
+  by gaussian_ldlt
+
+-- Put a narrow feature at the first populated input coordinate. Its
+-- neighboring output rows respond through the published window tails.
+theory narrow_feature extends phase2_control {
+  def delta2(z, k): K^2 = if k == 0.44446194702725084 then amplitude else 0 K^2
+}
+
+compare exact_window_response: hera_phase2_spw07 ~ narrow_feature
+  at amplitude = 0.002 K^2
+  assuming calibration.hera_phase2_spw07_window, regime.hera_phase2_foreground_response
+  accept 48.09 < chi2 < 48.10
+  expect compared
+  by gaussian_ldlt

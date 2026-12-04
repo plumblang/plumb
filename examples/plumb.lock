@@ -1231,6 +1231,18 @@
       ],
       "artifacts": []
     },
+    "cosmology.reionization.hera_phase2": {
+      "path": "cosmology/reionization/hera_phase2.plumb",
+      "sha256": "dcf63d87c73b05b6e608778bbba37d801b1a2b1748e76de22c8e7f537ff6b71f",
+      "byte_length": 2116,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.cosmology.reionization.hera_phase2",
+        "std.cosmology.reionization.hera_phase1"
+      ],
+      "artifacts": []
+    },
     "cosmology.reionization.optical_depth": {
       "path": "cosmology/reionization/optical_depth.plumb",
       "sha256": "757ead51e9d9d868f72e4283f1ebf237a3c59b51f8cbf26ab14c7ce3dc85bd07",

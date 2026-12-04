@@ -1,0 +1,42 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "hera_phase2_spw04_axes",
+  "items": [
+    {
+      "id": "spw04_bin01",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=401"
+    },
+    {
+      "id": "spw04_bin02",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=402"
+    },
+    {
+      "id": "spw04_bin03",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=403"
+    },
+    {
+      "id": "spw04_bin04",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=404"
+    },
+    {
+      "id": "spw04_bin05",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=405"
+    },
+    {
+      "id": "spw04_bin06",
+      "role": "hera.phase2_bandpower",
+      "unit": "K^2",
+      "coordinate": "band=406"
+    }
+  ]
+}

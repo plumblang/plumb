@@ -1845,6 +1845,40 @@
       "imports": [],
       "artifacts": []
     },
+    "std.cosmology.reionization.hera_phase2": {
+      "path": "cosmology/reionization/hera_phase2.plumb",
+      "sha256": "2ff6529a46c43fad2edf10a05b526e8eb9fedf6165047d68202c1439c3fdffcd",
+      "byte_length": 83277,
+      "revision": 3,
+      "supersedes": 2,
+      "imports": [],
+      "artifacts": [
+        "data/reion_hera_phase2_spw01.axes.json",
+        "data/reion_hera_phase2_spw01.cov.json",
+        "data/reion_hera_phase2_spw01.csv",
+        "data/reion_hera_phase2_spw02.axes.json",
+        "data/reion_hera_phase2_spw02.cov.json",
+        "data/reion_hera_phase2_spw02.csv",
+        "data/reion_hera_phase2_spw03.axes.json",
+        "data/reion_hera_phase2_spw03.cov.json",
+        "data/reion_hera_phase2_spw03.csv",
+        "data/reion_hera_phase2_spw04.axes.json",
+        "data/reion_hera_phase2_spw04.cov.json",
+        "data/reion_hera_phase2_spw04.csv",
+        "data/reion_hera_phase2_spw05.axes.json",
+        "data/reion_hera_phase2_spw05.cov.json",
+        "data/reion_hera_phase2_spw05.csv",
+        "data/reion_hera_phase2_spw06.axes.json",
+        "data/reion_hera_phase2_spw06.cov.json",
+        "data/reion_hera_phase2_spw06.csv",
+        "data/reion_hera_phase2_spw07.axes.json",
+        "data/reion_hera_phase2_spw07.cov.json",
+        "data/reion_hera_phase2_spw07.csv",
+        "data/reion_hera_phase2_spw08.axes.json",
+        "data/reion_hera_phase2_spw08.cov.json",
+        "data/reion_hera_phase2_spw08.csv"
+      ]
+    },
     "std.cosmology.reionization.optical_depth": {
       "path": "cosmology/reionization/optical_depth.plumb",
       "sha256": "ddf5dc717466d49e327c0cc30fc629a693263bc06df5bc13da5c7fccb14d683d",
@@ -4032,6 +4066,126 @@
       "path": "data/radius_hydrogen_2026.table.json",
       "sha256": "3c9ac94634b37bf959f7a5a3c69e47b65c20972a1c4a534e1f5ce3ad2f48b875",
       "byte_length": 431
+    },
+    "data/reion_hera_phase2_spw01.axes.json": {
+      "path": "data/reion_hera_phase2_spw01.axes.json",
+      "sha256": "be0c61360029b85dae7c5991ee089ea5fab8d6f6f03fbd4f04a5c166af145029",
+      "byte_length": 1410
+    },
+    "data/reion_hera_phase2_spw01.cov.json": {
+      "path": "data/reion_hera_phase2_spw01.cov.json",
+      "sha256": "314dfa06b4ecb737b8f6dfe31a1b088ee900c82dfc3b594a7bfbc822db98039d",
+      "byte_length": 3633
+    },
+    "data/reion_hera_phase2_spw01.csv": {
+      "path": "data/reion_hera_phase2_spw01.csv",
+      "sha256": "72cfafb9b12bb75cbfb493317f90152bd57ce80afc4ab1bf5f57c7a373ca1ff0",
+      "byte_length": 920
+    },
+    "data/reion_hera_phase2_spw02.axes.json": {
+      "path": "data/reion_hera_phase2_spw02.axes.json",
+      "sha256": "d913834ef771a3bb88c37d26c9c0eec4995c7b83df244d7ec9ef1cdbe50f8525",
+      "byte_length": 1279
+    },
+    "data/reion_hera_phase2_spw02.cov.json": {
+      "path": "data/reion_hera_phase2_spw02.cov.json",
+      "sha256": "c61fccb50f450564e041fa35f0691b94ce273ab625c64c89c5601dc300a5a475",
+      "byte_length": 2995
+    },
+    "data/reion_hera_phase2_spw02.csv": {
+      "path": "data/reion_hera_phase2_spw02.csv",
+      "sha256": "90e33c17f66cbc6a0ed84a63488b19007bf41657e274f7a1ad78d1fe09537776",
+      "byte_length": 831
+    },
+    "data/reion_hera_phase2_spw03.axes.json": {
+      "path": "data/reion_hera_phase2_spw03.axes.json",
+      "sha256": "37c1a4baa58c8794b380c8e60daf81bb2aa08ab1e5b5e9686889b5936a36d1b4",
+      "byte_length": 1410
+    },
+    "data/reion_hera_phase2_spw03.cov.json": {
+      "path": "data/reion_hera_phase2_spw03.cov.json",
+      "sha256": "ff81a4b527b3736323900192ed083bf3850663c3fdcc554b1d55ae5e00ef7ade",
+      "byte_length": 3637
+    },
+    "data/reion_hera_phase2_spw03.csv": {
+      "path": "data/reion_hera_phase2_spw03.csv",
+      "sha256": "ff11fd0c7a984cd8fd9a137a57bb70ea56652939f84b2b165fa1aadb912293af",
+      "byte_length": 922
+    },
+    "data/reion_hera_phase2_spw04.axes.json": {
+      "path": "data/reion_hera_phase2_spw04.axes.json",
+      "sha256": "b4b0a5cfb7da38b4c6cb5757495670e57cce79a028489b10be5ef87a0fd89557",
+      "byte_length": 886
+    },
+    "data/reion_hera_phase2_spw04.cov.json": {
+      "path": "data/reion_hera_phase2_spw04.cov.json",
+      "sha256": "62a3de03f08781025c596ed91c4067a33cdcb9fd96938065084c3959ab5bb697",
+      "byte_length": 1555
+    },
+    "data/reion_hera_phase2_spw04.csv": {
+      "path": "data/reion_hera_phase2_spw04.csv",
+      "sha256": "9bc294ce5502f6668aac280c413c10659c1761cad6d9679fffb19b1528f07266",
+      "byte_length": 601
+    },
+    "data/reion_hera_phase2_spw05.axes.json": {
+      "path": "data/reion_hera_phase2_spw05.axes.json",
+      "sha256": "e157a9250ad7dad22b804bb7ad0bd26c7d1a169e8f7054db671201200cc4f0cf",
+      "byte_length": 1410
+    },
+    "data/reion_hera_phase2_spw05.cov.json": {
+      "path": "data/reion_hera_phase2_spw05.cov.json",
+      "sha256": "4e301a086c2143d92d0b4de60437d904b1ca57004a8550fbc5d305baad3e0f80",
+      "byte_length": 3753
+    },
+    "data/reion_hera_phase2_spw05.csv": {
+      "path": "data/reion_hera_phase2_spw05.csv",
+      "sha256": "cc152491e55fcfc48d476cabfce1ce510e882067acf750923f299c28e747678f",
+      "byte_length": 972
+    },
+    "data/reion_hera_phase2_spw06.axes.json": {
+      "path": "data/reion_hera_phase2_spw06.axes.json",
+      "sha256": "9ad122491bccb822294b96a17a5ddecc63cd6bde8fba85638d3b5930391c16b0",
+      "byte_length": 1279
+    },
+    "data/reion_hera_phase2_spw06.cov.json": {
+      "path": "data/reion_hera_phase2_spw06.cov.json",
+      "sha256": "d3ae91e61bca1257d6379686aaf3f6ae0fdf3bc88b7cbd819e9302285f8c8636",
+      "byte_length": 3109
+    },
+    "data/reion_hera_phase2_spw06.csv": {
+      "path": "data/reion_hera_phase2_spw06.csv",
+      "sha256": "cb3c7ba294fc603612de1c77880369f9039db45dcc8934320a48ff6e03f99a23",
+      "byte_length": 898
+    },
+    "data/reion_hera_phase2_spw07.axes.json": {
+      "path": "data/reion_hera_phase2_spw07.axes.json",
+      "sha256": "93b37289335b7adf49a467f848c3b6cd78f94e3ecbf02602066f02a1926c4e0b",
+      "byte_length": 1148
+    },
+    "data/reion_hera_phase2_spw07.cov.json": {
+      "path": "data/reion_hera_phase2_spw07.cov.json",
+      "sha256": "1114c8cdcd06df858d9c304c2c2cf8fb2d1a5cdac6ba4ba60ceb05b1bd314a58",
+      "byte_length": 2532
+    },
+    "data/reion_hera_phase2_spw07.csv": {
+      "path": "data/reion_hera_phase2_spw07.csv",
+      "sha256": "b348e068b79e4bc988fa46f61afcaa1d37e7eee84456fceff5acf734053148f6",
+      "byte_length": 806
+    },
+    "data/reion_hera_phase2_spw08.axes.json": {
+      "path": "data/reion_hera_phase2_spw08.axes.json",
+      "sha256": "f858bb0a4a9c41cc77b11c77dffdc4d4713dcc27f35b96626b8322d47f2bbc70",
+      "byte_length": 1017
+    },
+    "data/reion_hera_phase2_spw08.cov.json": {
+      "path": "data/reion_hera_phase2_spw08.cov.json",
+      "sha256": "468fa17729bb09710850cfcfaf844f179bb5625988013ca6a65e2db4085bf976",
+      "byte_length": 2010
+    },
+    "data/reion_hera_phase2_spw08.csv": {
+      "path": "data/reion_hera_phase2_spw08.csv",
+      "sha256": "4591ccd69e495de70658e5a8ab8f7f2828863f507a24557f2ad4f3cec5f10576",
+      "byte_length": 727
     },
     "data/said_2020_growth.axes.json": {
       "path": "data/said_2020_growth.axes.json",
