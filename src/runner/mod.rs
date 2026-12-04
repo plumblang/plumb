@@ -8,6 +8,10 @@ pub mod lean;
 #[doc(hidden)]
 pub mod memo;
 
+pub use memo::{
+    BUILD_ID, CacheBucketStatus, CacheCleanReport, CacheStatus, cache_clean, cache_status,
+};
+
 use crate::check::{ArtifactStore, Report};
 use crate::domain::json::{StrictJsonError, parse_json_strict};
 use crate::domain::{ComparisonVerdict, ExecutionState, Receipt};
@@ -338,17 +342,7 @@ pub fn run_check_with_policy(
         &mut loaded.parses,
         &session,
     );
-    let (hits, keys) = memo::persist(disk.as_ref(), &session);
-    if report.scope_id.is_some()
-        && let Some(disk) = disk.as_ref()
-    {
-        disk.record_pack(
-            &loaded.std_lock_sha256,
-            &loaded.inputs_sha256,
-            &report.ir_sha256,
-            &keys,
-        );
-    }
+    let (hits, _) = memo::persist(disk.as_ref(), &session);
     finish_run(
         target,
         out_dir,
@@ -459,13 +453,22 @@ pub fn run_audit_with_policy(
         .transpose()?;
     let witness_sha = witness_bytes.as_deref().map(crate::evidence::sha256_hex);
     let fix_sha = fix_bytes.as_deref().map(crate::evidence::sha256_hex);
-    loaded.inputs_sha256 = if let Some(fix_sha) = fix_sha {
-        let inputs = (&loaded.inputs_sha256, theory, scope, witness_sha, fix_sha);
+    loaded.inputs_sha256 = if let Some(fix_sha) = fix_sha.as_deref() {
+        let inputs = (
+            &loaded.inputs_sha256,
+            theory,
+            scope,
+            witness_sha.as_deref(),
+            fix_sha,
+        );
         crate::evidence::sha256_hex(&serde_json::to_vec(&inputs)?)
     } else {
-        let inputs = (&loaded.inputs_sha256, theory, scope, witness_sha);
+        let inputs = (&loaded.inputs_sha256, theory, scope, witness_sha.as_deref());
         crate::evidence::sha256_hex(&serde_json::to_vec(&inputs)?)
     };
+    let workspace_lock_sha256 = fs::read(loaded.workspace_root.join("plumb.lock"))
+        .ok()
+        .map(|bytes| crate::evidence::sha256_hex(&bytes));
     let audit = crate::check::audit::Audit {
         theory,
         scope,
@@ -474,8 +477,7 @@ pub fn run_audit_with_policy(
         mode: AuditMode::Search,
     };
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
-    let session = memo::session(disk.as_ref());
-    let report = if let Some(pin) = options.boltzmann {
+    if let Some(pin) = options.boltzmann {
         if policy.locked {
             let (executable, flag) = match pin {
                 BoltzmannPin::Class(pin) => (pin, "--class-sha256"),
@@ -492,28 +494,126 @@ pub fn run_audit_with_policy(
                 "a backend point uses only the singleton parameters declared by its theory".into(),
             ));
         }
-        class::audit(&mut loaded, theory, scope, pin, disk.as_ref(), &session)?
-    } else {
-        lean::check_program(
-            &loaded.entry_file,
-            &loaded.modules,
-            &loaded.store,
-            &loaded.workspace_root,
-            Some(&audit),
-            &mut loaded.parses,
-            &session,
-        )
-    };
-    let (hits, keys) = memo::persist(disk.as_ref(), &session);
-    if report.scope_id.is_some()
-        && let Some(disk) = disk.as_ref()
-    {
-        disk.record_pack(
-            &loaded.std_lock_sha256,
-            &loaded.inputs_sha256,
-            &report.ir_sha256,
-            &keys,
+        let session = memo::session(disk.as_ref());
+        let report = class::audit(&mut loaded, theory, scope, pin, disk.as_ref(), &session)?;
+        let (hits, _) = memo::persist(disk.as_ref(), &session);
+        return finish_run(
+            target,
+            out_dir,
+            loaded,
+            report,
+            predecessor,
+            hits,
+            policy.force,
         );
+    }
+
+    let cache_input = memo::AuditCacheInput {
+        std_lock_sha256: &loaded.std_lock_sha256,
+        inputs_sha256: &loaded.inputs_sha256,
+        workspace_lock_sha256: workspace_lock_sha256.as_deref(),
+        theory,
+        scope,
+        witness_sha256: witness_sha.as_deref(),
+        fix_sha256: fix_sha.as_deref(),
+        locked: policy.locked,
+        backend_tag: "native",
+    };
+
+    if let Some(disk) = disk.as_ref()
+        && let Some(pack) = disk.scope_pack(&cache_input)
+        && !pack.has_lean_claims
+        && let Some(report) = disk.audit_report(&cache_input, &pack.ir_sha256)
+    {
+        return finish_run(
+            target,
+            out_dir,
+            loaded,
+            report,
+            predecessor,
+            Vec::new(),
+            policy.force,
+        );
+    }
+
+    let parsed = match crate::check::ParsedProgram::read(
+        std::slice::from_ref(&loaded.entry_file),
+        &loaded.modules,
+        true,
+        &mut loaded.parses,
+    ) {
+        Ok(p) => p,
+        Err(d) => {
+            return finish_run(
+                target,
+                out_dir,
+                loaded,
+                crate::check::empty_report(d),
+                predecessor,
+                Vec::new(),
+                policy.force,
+            );
+        }
+    };
+    let prepared = match parsed.prepare(&loaded.store, Some(&audit)) {
+        Ok(p) => p,
+        Err(d) => {
+            return finish_run(
+                target,
+                out_dir,
+                loaded,
+                crate::check::empty_report(d),
+                predecessor,
+                Vec::new(),
+                policy.force,
+            );
+        }
+    };
+    let lean_claims = has_lean_claims(&prepared);
+    if !lean_claims
+        && let Some(disk) = disk.as_ref()
+        && let Some(report) = disk.audit_report(&cache_input, &prepared.program.ir_sha256)
+    {
+        if report.scope_id.is_some() {
+            disk.save_scope_pack(
+                &cache_input,
+                &report.ir_sha256,
+                false,
+                &std::collections::BTreeSet::new(),
+            );
+        }
+        return finish_run(
+            target,
+            out_dir,
+            loaded,
+            report,
+            predecessor,
+            Vec::new(),
+            policy.force,
+        );
+    }
+
+    let session = memo::session(disk.as_ref());
+    let report = lean::check_prepared(
+        &prepared,
+        &loaded.store,
+        &loaded.workspace_root,
+        parsed.entry_name().unwrap_or(""),
+        Some(&audit),
+        &session,
+    );
+    let (hits, keys) = memo::persist(disk.as_ref(), &session);
+    let has_errors = report
+        .diagnostics
+        .iter()
+        .any(|d| d.severity == Severity::Error);
+    if !has_errors && let Some(disk) = disk.as_ref() {
+        if report.scope_id.is_some() {
+            disk.save_scope_pack(&cache_input, &report.ir_sha256, lean_claims, &keys);
+        }
+        if !lean_claims {
+            disk.save_audit_report(&cache_input, &report);
+        }
     }
     finish_run(
         target,
@@ -524,6 +624,17 @@ pub fn run_audit_with_policy(
         hits,
         policy.force,
     )
+}
+
+fn has_lean_claims(prepared: &crate::check::Prepared) -> bool {
+    prepared.obligation_order().iter().any(|name| {
+        prepared
+            .program
+            .resolved
+            .claims
+            .get(name)
+            .is_some_and(|c| c.method.name.text == "lean")
+    })
 }
 
 fn select_audit<'a>(
@@ -1207,15 +1318,7 @@ pub fn run_parity_with_lock_mode(
             Some(&audit),
             &memo,
         );
-        let (_, keys) = memo::persist(disk.as_ref(), &memo);
-        if let Some(disk) = &disk {
-            disk.record_pack(
-                &loaded.std_lock_sha256,
-                &inputs_sha256,
-                &report.ir_sha256,
-                &keys,
-            );
-        }
+        memo::persist(disk.as_ref(), &memo);
         let blocks = report
             .findings
             .iter()

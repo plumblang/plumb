@@ -213,6 +213,8 @@ Use `--json` for machine-readable CLI output. On `plumb check --json` and `plumb
 | `plumb explain <CODE>` | Explain a diagnostic code (e.g., `plumb explain P0315`). |
 | `plumb lean goal <file.plumb> [--claim <name>]` | Print the Plumb-generated Lean 4 theorem target for the selected claim. |
 | `plumb lean init <file.plumb> --claim <name> [--force]` | Scaffold a sidecar `.lean` proof file for a `by lean "..."` claim. |
+| `plumb cache status` | Show the private cache location, build ID, and cached entry counts. |
+| `plumb cache clean [--all]` | Clear cached certificates, scope packs, and audit results (add `--all` to also clear cached Lean proof builds). |
 | `plumb doctor [--lean]` | Show Plumb’s version. Use `--lean` for backend and cache diagnostics. The JSON report includes those diagnostics with either spelling. |
 | `plumb doc [topic \| module \| --all \| --search <q> \| --llms]` | Read or search the guide and print standard library modules. |
 | `plumb lsp` | Start the editor language server over standard input and output. See the [editor setup](../editors/README.md). |
@@ -233,7 +235,7 @@ Use `plumb show <scope>` for a scope's observations and budgets.
   unpinned local referee, and an existing `--out` attempt without `--force`.
 - **`3`** means an internal or I/O execution error.
 
-Dense covariance checks can reuse an authenticated positive-definiteness certificate in your private cache. The attempt envelope lists reused certificate keys in `certificate_memo_hits`. The checker recomputes residuals and test statistics on every attempt. Use `--no-cache` with `check`, `audit`, or `parity` to reproduce a cold check. Set `PLUMB_CACHE_DIR` to choose an owner-only cache directory outside the workspace.
+Dense covariance checks can reuse an authenticated positive-definiteness certificate in your private cache, recording reused certificate keys in `certificate_memo_hits`. Repeated `plumb audit` runs with unchanged inputs, witness/fix files, lockfiles, flags, and Plumb build ID can also reuse an authenticated cached audit result to skip redundant consistency searches while emitting a deterministic receipt and report. Use `--no-cache` with `check`, `audit`, `parity`, or `validate` to force a fresh uncached evaluation. Set `PLUMB_CACHE_DIR` to choose an owner-only cache directory outside the workspace, and use `plumb cache status` or `plumb cache clean` to inspect or clear it.
 
 A successful linear fit writes its emitted views under `body.emitted`. Each
 view includes named axes with roles and units, certified mean and statistical

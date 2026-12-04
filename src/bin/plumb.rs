@@ -5,9 +5,9 @@ use plumb::report::{
 };
 use plumb::runner::{
     AuditSelection, BackendPin, BoltzmannPin, CambPin, RunOptions, RunPolicy, RunnerError,
-    check_lock_dir, default_std_root, doc, load_receipt, lock_dir, run_audit_with_policy,
-    run_check_with_policy, run_compare, run_parity_with_lock_mode, validate_dir_with_cache,
-    write_diagnostics_atomic,
+    cache_clean, cache_status, check_lock_dir, default_std_root, doc, load_receipt, lock_dir,
+    run_audit_with_policy, run_check_with_policy, run_compare, run_parity_with_lock_mode,
+    validate_dir_with_cache, write_diagnostics_atomic,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
 use plumb::syntax::parser::{format as format_module, parse};
@@ -16,6 +16,18 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+#[derive(Subcommand)]
+enum CacheAction {
+    /// Remove cached evaluation certificates, scope packs, and audit results.
+    Clean {
+        /// Also remove cached Lean proof verifications and compiled libraries.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Show the private cache directory, build ID, and cached entry counts.
+    Status,
+}
 
 #[derive(Subcommand)]
 enum LeanAction {
@@ -146,7 +158,7 @@ struct CambArgs {
 
 #[derive(Args)]
 struct CheckOptions {
-    /// Disable the on-disk evaluation certificate cache.
+    /// Disable the on-disk evaluation cache (certificates, scope packs, and audits).
     #[arg(long)]
     no_cache: bool,
     /// Require all workspace inputs to match plumb.lock.
@@ -308,6 +320,11 @@ enum Commands {
     Lean {
         #[command(subcommand)]
         action: LeanAction,
+    },
+    #[command(about = "Inspect or clear the private evaluation cache")]
+    Cache {
+        #[command(subcommand)]
+        action: CacheAction,
     },
     #[command(about = "Inspect installed verification backends")]
     Doctor {
@@ -804,6 +821,53 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                         );
                     } else {
                         println!("{}", path.display());
+                    }
+                }
+            }
+            Ok(())
+        }
+        Commands::Cache { action } => {
+            let cwd = std::env::current_dir().map_err(|e| (2, e.to_string()))?;
+            match action {
+                CacheAction::Status => {
+                    let status = cache_status(&cwd).map_err(|e| (e.exit_code(), e.to_string()))?;
+                    if cli.json {
+                        print_json(&status)?;
+                    } else {
+                        println!("cache dir: {}", status.cache_dir);
+                        println!("build id:  {}", status.build_id);
+                        println!(
+                            "entries:   {} ({} bytes)",
+                            status.total_entries, status.total_bytes
+                        );
+                        for bucket in &status.buckets {
+                            println!(
+                                "  {:<14} {} ({} bytes)",
+                                format!("{}:", bucket.name),
+                                bucket.entries,
+                                bucket.bytes
+                            );
+                        }
+                    }
+                }
+                CacheAction::Clean { all } => {
+                    let report =
+                        cache_clean(&cwd, all).map_err(|e| (e.exit_code(), e.to_string()))?;
+                    if cli.json {
+                        print_json(&report)?;
+                    } else if report.buckets_cleaned.is_empty() {
+                        println!(
+                            "plumb cache clean ok  dir={}  nothing to remove",
+                            report.cache_dir
+                        );
+                    } else {
+                        println!(
+                            "plumb cache clean ok  dir={}  removed_entries={}  removed_bytes={}  buckets={}",
+                            report.cache_dir,
+                            report.removed_entries,
+                            report.removed_bytes,
+                            report.buckets_cleaned.join(",")
+                        );
                     }
                 }
             }

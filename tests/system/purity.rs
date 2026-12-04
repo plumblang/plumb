@@ -38,10 +38,37 @@ fn non_test_code(text: &str) -> &str {
 #[test]
 fn pure_modules_use_no_io_clocks_or_unordered_maps() {
     let root = repo_root();
-    assert!(
-        !root.join("build.rs").exists(),
-        "repository must not add a build.rs script"
-    );
+    let build_rs = fs::read_to_string(root.join("build.rs"))
+        .expect("repository must provide deterministic build.rs for PLUMB_BUILD_ID");
+    let build_code = code_without_line_comments(&build_rs);
+    for forbidden in [
+        "OUT_DIR",
+        "fs::write",
+        "File::create",
+        "OpenOptions",
+        "std::process",
+        "Command",
+        "SystemTime",
+        "Instant",
+        "HashMap",
+        "HashSet",
+        "std::net",
+        "unsafe",
+    ] {
+        assert!(
+            !build_code.contains(forbidden),
+            "build.rs must remain a deterministic read-only build-ID script (found `{forbidden}`)"
+        );
+    }
+    for line in build_code.lines() {
+        if let Some((_, rest)) = line.split_once("cargo:") {
+            assert!(
+                rest.starts_with("rerun-if-changed=")
+                    || rest.starts_with("rustc-env=PLUMB_BUILD_ID="),
+                "build.rs may only emit rerun-if-changed and PLUMB_BUILD_ID directives: {line}"
+            );
+        }
+    }
 
     let mut checked = 0;
     for file in files_with_extension(&root.join("src"), "rs") {

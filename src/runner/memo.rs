@@ -1,35 +1,31 @@
+use super::RunnerError;
+use crate::check::Report;
+use crate::domain::json::parse_json_strict;
 use crate::evaluate::linalg::{CertificateMemo, CertificateSession, SpdCertificate, SpdKey};
+use crate::syntax::diag::Severity;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
+    sync::Arc,
 };
 use tempfile::NamedTempFile;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
-const MAGIC: &[u8; 8] = b"PLMBSPD1";
+pub const BUILD_ID: &str = env!("PLUMB_BUILD_ID");
 
-fn build_version() -> &'static str {
-    static ID: OnceLock<String> = OnceLock::new();
-    ID.get_or_init(|| {
-        let mut hash = Sha256::new();
-        hash.update(VERSION.as_bytes());
-        for source in [
-            include_bytes!("../evaluate/linalg/mod.rs").as_slice(),
-            include_bytes!("../evaluate/linalg/dense.rs").as_slice(),
-            include_bytes!("../evaluate/linalg/small.rs").as_slice(),
-            include_bytes!("../evaluate/linalg/session.rs").as_slice(),
-            include_bytes!("../evaluate/linalg/validated.rs").as_slice(),
-            include_bytes!("memo.rs").as_slice(),
-        ] {
-            hash.update((source.len() as u64).to_le_bytes());
-            hash.update(source);
-        }
-        format!("{VERSION}:{:x}", hash.finalize())
-    })
+const MAGIC: &[u8; 8] = b"PLMBSPD1";
+const SCOPE_PACK_SCHEMA: &str = "plumb.scope_pack/v1";
+const AUDIT_CACHE_SCHEMA: &str = "plumb.audit_cache/v1";
+const MAX_SCOPE_PACK_BYTES: u64 = 1024 * 1024;
+const MAX_AUDIT_CACHE_BYTES: u64 = 64 * 1024 * 1024;
+const MANAGED_BUCKETS: [&str; 3] = ["certificates", "scope-packs", "audits"];
+const LEAN_BUCKET: &str = "lean-cache";
+
+pub(super) fn build_version() -> &'static str {
+    BUILD_ID
 }
 
 #[doc(hidden)]
@@ -50,7 +46,38 @@ pub fn mac(key: &[u8; 32], id: &str, bytes: &[u8]) -> [u8; 32] {
     result.finalize().into()
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+fn mac_eq(expected: &[u8; 32], actual: &[u8]) -> bool {
+    actual.len() == 32
+        && expected
+            .iter()
+            .zip(actual)
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0
+}
+
+fn is_sha256_hex(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn configured_cache_root() -> Option<(PathBuf, Option<PathBuf>)> {
+    let home =
+        std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    let root = std::env::var_os("PLUMB_CACHE_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            if cfg!(unix) {
+                std::env::var_os("XDG_CACHE_HOME")
+                    .map(PathBuf::from)
+                    .or_else(|| home.as_ref().map(|p| p.join(".cache")))
+                    .map(|p| p.join("plumb"))
+            } else {
+                std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("plumb"))
+            }
+        })?;
+    Some((root, home))
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[doc(hidden)]
 pub struct BackendOutput {
@@ -58,33 +85,128 @@ pub struct BackendOutput {
     pub camb: Option<super::camb::Output>,
 }
 
+#[derive(Clone, Copy)]
+#[doc(hidden)]
+pub struct AuditCacheInput<'a> {
+    pub std_lock_sha256: &'a str,
+    pub inputs_sha256: &'a str,
+    pub workspace_lock_sha256: Option<&'a str>,
+    pub theory: &'a str,
+    pub scope: &'a str,
+    pub witness_sha256: Option<&'a str>,
+    pub fix_sha256: Option<&'a str>,
+    pub locked: bool,
+    pub backend_tag: &'a str,
+}
+
+impl AuditCacheInput<'_> {
+    fn pack_key(&self) -> Option<String> {
+        let bytes = serde_json::to_vec(&(
+            "plumb.scope_pack_key/v1",
+            build_version(),
+            self.std_lock_sha256,
+            self.inputs_sha256,
+            self.workspace_lock_sha256,
+            self.theory,
+            self.scope,
+            self.witness_sha256,
+            self.fix_sha256,
+            self.locked,
+            self.backend_tag,
+        ))
+        .ok()?;
+        Some(crate::evidence::sha256_hex(&bytes))
+    }
+
+    fn audit_key(&self, ir_sha256: &str) -> Option<String> {
+        let bytes = serde_json::to_vec(&(
+            "plumb.audit_cache_key/v1",
+            build_version(),
+            self.std_lock_sha256,
+            self.inputs_sha256,
+            self.workspace_lock_sha256,
+            ir_sha256,
+            self.theory,
+            self.scope,
+            self.witness_sha256,
+            self.fix_sha256,
+            self.locked,
+            self.backend_tag,
+        ))
+        .ok()?;
+        Some(crate::evidence::sha256_hex(&bytes))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[doc(hidden)]
+pub struct ScopePack {
+    pub schema_version: String,
+    pub build_id: String,
+    pub ir_sha256: String,
+    pub has_lean_claims: bool,
+    pub certificate_keys: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CachedAudit {
+    schema_version: String,
+    build_id: String,
+    ir_sha256: String,
+    report: Report,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CacheBucketStatus {
+    pub name: String,
+    pub exists: bool,
+    pub entries: usize,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CacheStatus {
+    pub cache_dir: String,
+    pub build_id: String,
+    pub exists: bool,
+    pub total_entries: usize,
+    pub total_bytes: u64,
+    pub buckets: Vec<CacheBucketStatus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CacheCleanReport {
+    pub cache_dir: String,
+    pub removed_entries: usize,
+    pub removed_bytes: u64,
+    pub buckets_cleaned: Vec<String>,
+}
+
 #[doc(hidden)]
 pub struct DiskMemo {
     pub dir: PathBuf,
     pub key: [u8; 32],
     pub packs: PathBuf,
+    pub audits: PathBuf,
 }
+
 impl DiskMemo {
     #[cfg(unix)]
     pub(super) fn open(workspace: &Path, enabled: bool) -> Option<Self> {
         if !enabled {
             return None;
         }
-        let home = std::env::var_os("HOME").map(PathBuf::from);
-        let root = std::env::var_os("PLUMB_CACHE_DIR")
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("XDG_CACHE_HOME")
-                    .map(PathBuf::from)
-                    .or_else(|| home.as_ref().map(|p| p.join(".cache")))
-                    .map(|p| p.join("plumb"))
-            })?;
+        let (root, home) = configured_cache_root()?;
         Self::open_at(workspace, &root, home.as_deref())
     }
+
     #[cfg(not(unix))]
     pub(super) fn open(_: &Path, _: bool) -> Option<Self> {
         None
     }
+
     #[cfg(unix)]
     fn open_at(workspace: &Path, path: &Path, home: Option<&Path>) -> Option<Self> {
         use std::os::unix::fs::MetadataExt;
@@ -92,7 +214,11 @@ impl DiskMemo {
         let root = private(path)?;
         let dir = private(&root.join("certificates"))?;
         let packs = private(&root.join("scope-packs"))?;
-        if dir.parent() != Some(&root) || packs.parent() != Some(&root) {
+        let audits = private(&root.join("audits"))?;
+        if dir.parent() != Some(&root)
+            || packs.parent() != Some(&root)
+            || audits.parent() != Some(&root)
+        {
             return None;
         }
         let path = dir.join("key");
@@ -123,24 +249,43 @@ impl DiskMemo {
             dir,
             key: fs::read(path).ok()?.try_into().ok()?,
             packs,
+            audits,
         })
+    }
+
+    fn read_authenticated(
+        &self,
+        dir: &Path,
+        file: &str,
+        mac_id: &str,
+        max_bytes: u64,
+    ) -> Option<Vec<u8>> {
+        let path = dir.join(file);
+        let meta = path.symlink_metadata().ok()?;
+        if !meta.is_file() || meta.len() > max_bytes {
+            return None;
+        }
+        let bytes = fs::read(path).ok()?;
+        let (tag, body) = bytes.split_at_checked(32)?;
+        if !mac_eq(&mac(&self.key, mac_id, body), tag) {
+            return None;
+        }
+        Some(body.to_vec())
+    }
+
+    fn write_authenticated(&self, dir: &Path, file: &str, mac_id: &str, body: &[u8]) -> Option<()> {
+        let mut bytes = Vec::with_capacity(32 + body.len());
+        bytes.extend_from_slice(&mac(&self.key, mac_id, body));
+        bytes.extend_from_slice(body);
+        atomic(dir, file, &bytes)
     }
 
     #[doc(hidden)]
     pub fn backend_output(&self, digest: &str) -> Option<BackendOutput> {
         let id = format!("backend-{digest}");
-        let path = self.dir.join(&id);
-        let meta = path.symlink_metadata().ok()?;
         // Bound the JSON encoding of 1 MiB of spectra and two 64 KiB text files.
-        if !meta.is_file() || meta.len() > 8 * 1024 * 1024 {
-            return None;
-        }
-        let bytes = fs::read(path).ok()?;
-        let (tag, body) = bytes.split_at_checked(32)?;
-        if tag != mac(&self.key, &id, body) {
-            return None;
-        }
-        serde_json::from_slice(body).ok()
+        let body = self.read_authenticated(&self.dir, &id, &id, 8 * 1024 * 1024)?;
+        serde_json::from_slice(&body).ok()
     }
 
     #[doc(hidden)]
@@ -149,9 +294,7 @@ impl DiskMemo {
             return;
         };
         let id = format!("backend-{digest}");
-        let mut bytes = mac(&self.key, &id, &body).to_vec();
-        bytes.extend_from_slice(&body);
-        atomic(&self.dir, &id, &bytes);
+        self.write_authenticated(&self.dir, &id, &id, &body);
     }
 
     fn save(&self, id: &str, cert: &SpdCertificate) -> Option<()> {
@@ -169,23 +312,105 @@ impl DiskMemo {
         body.extend(mac(&self.key, id, &body));
         atomic(&self.dir, id, &body)
     }
-    // TODO(performance): read back persisted scope-packs to avoid per-process std reload and
-    // elaboration overhead (deferred until core language and kernels stabilize).
-    pub(super) fn record_pack(
+
+    #[doc(hidden)]
+    pub fn scope_pack(&self, input: &AuditCacheInput<'_>) -> Option<ScopePack> {
+        let key = input.pack_key()?;
+        let mac_id = format!("pack-{key}");
+        let body = self.read_authenticated(&self.packs, &key, &mac_id, MAX_SCOPE_PACK_BYTES)?;
+        let pack: ScopePack = parse_json_strict(&body, "scope pack").ok()?;
+        if pack.schema_version != SCOPE_PACK_SCHEMA
+            || pack.build_id != build_version()
+            || !is_sha256_hex(&pack.ir_sha256)
+            || !pack.certificate_keys.iter().all(|k| is_sha256_hex(k))
+        {
+            return None;
+        }
+        Some(pack)
+    }
+
+    #[doc(hidden)]
+    pub fn save_scope_pack(
         &self,
-        lock: &str,
-        inputs: &str,
-        ir: &str,
-        keys: &BTreeSet<String>,
+        input: &AuditCacheInput<'_>,
+        ir_sha256: &str,
+        has_lean_claims: bool,
+        certificate_keys: &BTreeSet<String>,
     ) -> Option<()> {
-        let parts = serde_json::to_vec(&(build_version(), lock, inputs, ir)).ok()?;
-        atomic(
-            &self.packs,
-            &crate::evidence::sha256_hex(&parts),
-            &serde_json::to_vec(keys).ok()?,
-        )
+        if !is_sha256_hex(ir_sha256) {
+            return None;
+        }
+        let key = input.pack_key()?;
+        let pack = ScopePack {
+            schema_version: SCOPE_PACK_SCHEMA.to_owned(),
+            build_id: build_version().to_owned(),
+            ir_sha256: ir_sha256.to_owned(),
+            has_lean_claims,
+            certificate_keys: certificate_keys.clone(),
+        };
+        let body = serde_json::to_vec(&pack).ok()?;
+        let mac_id = format!("pack-{key}");
+        self.write_authenticated(&self.packs, &key, &mac_id, &body)
+    }
+
+    #[doc(hidden)]
+    pub fn audit_report(
+        &self,
+        input: &AuditCacheInput<'_>,
+        expected_ir: &str,
+    ) -> Option<Report> {
+        if !is_sha256_hex(expected_ir) {
+            return None;
+        }
+        let key = input.audit_key(expected_ir)?;
+        let mac_id = format!("audit-{key}");
+        let body = self.read_authenticated(&self.audits, &key, &mac_id, MAX_AUDIT_CACHE_BYTES)?;
+        let cached: CachedAudit = parse_json_strict(&body, "audit cache").ok()?;
+        if cached.schema_version != AUDIT_CACHE_SCHEMA
+            || cached.build_id != build_version()
+            || cached.ir_sha256 != expected_ir
+            || cached.report.ir_sha256 != expected_ir
+            || cached
+                .report
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == Severity::Error)
+        {
+            return None;
+        }
+        Some(cached.report)
+    }
+
+    #[doc(hidden)]
+    pub fn save_audit_report(
+        &self,
+        input: &AuditCacheInput<'_>,
+        report: &Report,
+    ) -> Option<()> {
+        if !is_sha256_hex(&report.ir_sha256)
+            || report
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == Severity::Error)
+        {
+            return None;
+        }
+        let key = input.audit_key(&report.ir_sha256)?;
+        let entry = CachedAudit {
+            schema_version: AUDIT_CACHE_SCHEMA.to_owned(),
+            build_id: build_version().to_owned(),
+            ir_sha256: report.ir_sha256.clone(),
+            report: report.clone(),
+        };
+        let body = serde_json::to_vec(&entry).ok()?;
+        if body.len() as u64 > MAX_AUDIT_CACHE_BYTES {
+            return None;
+        }
+        let mac_id = format!("audit-{key}");
+        self.write_authenticated(&self.audits, &key, &mac_id, &body)
     }
 }
+
 fn atomic(dir: &Path, name: &str, bytes: &[u8]) -> Option<()> {
     let mut tmp = NamedTempFile::new_in(dir).ok()?;
     tmp.write_all(bytes).ok()?;
@@ -212,12 +437,7 @@ impl CertificateMemo for DiskMemo {
             return None;
         }
         let (body, tag) = bytes.split_at(length - 32);
-        if mac(&self.key, &id, body)
-            .iter()
-            .zip(tag)
-            .fold(0, |v, (a, b)| v | (a ^ b))
-            != 0
-        {
+        if !mac_eq(&mac(&self.key, &id, body), tag) {
             return None;
         }
         let body = body.strip_prefix(MAGIC)?;
@@ -250,6 +470,7 @@ pub(super) fn session(disk: Option<&DiskMemo>) -> CertificateSession<'_> {
     disk.map(|d| CertificateSession::new(d, build_version()))
         .unwrap_or_default()
 }
+
 pub(super) fn persist(
     disk: Option<&DiskMemo>,
     session: &CertificateSession,
@@ -264,4 +485,177 @@ pub(super) fn persist(
         }
     }
     (hits.into_iter().collect(), keys)
+}
+
+#[cfg(unix)]
+fn validated_cache_root(cwd: &Path) -> Result<PathBuf, RunnerError> {
+    let (root, home) = configured_cache_root().ok_or_else(|| {
+        RunnerError::Validation(
+            "no private cache directory configured (set HOME, XDG_CACHE_HOME, or PLUMB_CACHE_DIR)"
+                .into(),
+        )
+    })?;
+    super::lean::validate_cache_path(cwd, &root, home.as_deref(), false)
+        .map_err(RunnerError::Validation)
+}
+
+#[cfg(not(unix))]
+fn validated_cache_root(_cwd: &Path) -> Result<PathBuf, RunnerError> {
+    let (root, _) = configured_cache_root().ok_or_else(|| {
+        RunnerError::Validation(
+            "no private cache directory configured (set PLUMB_CACHE_DIR or LOCALAPPDATA)".into(),
+        )
+    })?;
+    if !root.is_absolute() {
+        return Err(RunnerError::Validation(format!(
+            "cache path `{}` must be absolute",
+            root.display()
+        )));
+    }
+    Ok(root)
+}
+
+fn dir_stats_no_symlinks(dir: &Path) -> Result<(usize, u64), RunnerError> {
+    let mut entries = 0usize;
+    let mut bytes = 0u64;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let meta = path.symlink_metadata()?;
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            let (sub_entries, sub_bytes) = dir_stats_no_symlinks(&path)?;
+            entries += sub_entries;
+            bytes += sub_bytes;
+        } else if meta.is_file() {
+            entries += 1;
+            bytes += meta.len();
+        }
+    }
+    Ok((entries, bytes))
+}
+
+fn remove_dir_no_symlinks(dir: &Path) -> Result<(usize, u64), RunnerError> {
+    let mut removed_entries = 0usize;
+    let mut removed_bytes = 0u64;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let meta = path.symlink_metadata()?;
+        if meta.file_type().is_symlink() {
+            fs::remove_file(&path)?;
+            removed_entries += 1;
+        } else if meta.is_dir() {
+            let (sub_entries, sub_bytes) = remove_dir_no_symlinks(&path)?;
+            removed_entries += sub_entries;
+            removed_bytes += sub_bytes;
+        } else {
+            removed_bytes += meta.len();
+            fs::remove_file(&path)?;
+            removed_entries += 1;
+        }
+    }
+    fs::remove_dir(dir)?;
+    Ok((removed_entries, removed_bytes))
+}
+
+pub fn cache_status(cwd: &Path) -> Result<CacheStatus, RunnerError> {
+    let root = validated_cache_root(cwd)?;
+    let exists = root.exists();
+    let mut buckets = Vec::new();
+    let mut total_entries = 0usize;
+    let mut total_bytes = 0u64;
+    for name in MANAGED_BUCKETS.into_iter().chain([LEAN_BUCKET]) {
+        let path = root.join(name);
+        match path.symlink_metadata() {
+            Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {
+                let (entries, bytes) = dir_stats_no_symlinks(&path)?;
+                total_entries += entries;
+                total_bytes += bytes;
+                buckets.push(CacheBucketStatus {
+                    name: name.to_owned(),
+                    exists: true,
+                    entries,
+                    bytes,
+                });
+            }
+            Ok(_) => {
+                return Err(RunnerError::Validation(format!(
+                    "cache bucket `{}` is not a regular directory",
+                    path.display()
+                )));
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                buckets.push(CacheBucketStatus {
+                    name: name.to_owned(),
+                    exists: false,
+                    entries: 0,
+                    bytes: 0,
+                });
+            }
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Ok(CacheStatus {
+        cache_dir: root.display().to_string(),
+        build_id: build_version().to_owned(),
+        exists,
+        total_entries,
+        total_bytes,
+        buckets,
+    })
+}
+
+pub fn cache_clean(cwd: &Path, include_lean: bool) -> Result<CacheCleanReport, RunnerError> {
+    let root = validated_cache_root(cwd)?;
+    let cache_dir = root.display().to_string();
+    if !root.exists() {
+        return Ok(CacheCleanReport {
+            cache_dir,
+            removed_entries: 0,
+            removed_bytes: 0,
+            buckets_cleaned: Vec::new(),
+        });
+    }
+    let mut targets: Vec<&str> = MANAGED_BUCKETS.to_vec();
+    if include_lean {
+        targets.push(LEAN_BUCKET);
+    }
+    let mut removed_entries = 0usize;
+    let mut removed_bytes = 0u64;
+    let mut buckets_cleaned = Vec::new();
+    for name in targets {
+        let path = root.join(name);
+        match path.symlink_metadata() {
+            Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {
+                if path.canonicalize()?.parent() != Some(root.as_path()) {
+                    return Err(RunnerError::Validation(format!(
+                        "cache bucket `{}` resolves outside `{}`",
+                        path.display(),
+                        root.display()
+                    )));
+                }
+                let (entries, bytes) = remove_dir_no_symlinks(&path)?;
+                removed_entries += entries;
+                removed_bytes += bytes;
+                buckets_cleaned.push(name.to_owned());
+            }
+            Ok(_) => {
+                return Err(RunnerError::Validation(format!(
+                    "refusing to remove non-directory cache bucket `{}`",
+                    path.display()
+                )));
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Ok(CacheCleanReport {
+        cache_dir,
+        removed_entries,
+        removed_bytes,
+        buckets_cleaned,
+    })
 }

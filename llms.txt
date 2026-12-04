@@ -152,6 +152,7 @@ verified theorems into empirical audits (`plumb trace`). Run
 | `plumb trace <receipt.json> [check]` | Inspect assumptions, biases and discharged premises. |
 | `plumb compare <left.json> <right.json>` | Check that receipts use comparable observations, uncertainties and test conditions. |
 | `plumb fmt <file.plumb>` | Format a file in place. |
+| `plumb cache status\|clean [--all]` | Inspect or clear the private evaluation cache. |
 | `plumb lsp` | Start the editor language server for diagnostics, navigation and formatting. |
 
 Use `--json` for structured output from checks and audits. See the [editor
