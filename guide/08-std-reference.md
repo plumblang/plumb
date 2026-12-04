@@ -96,6 +96,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.cosmology.bbn` | Cooke primordial deuterium and Aver helium. |
 | `std.cosmology.bbn.deuterium` | Primordial deuterium from metal-poor absorbers, CMB-calibrated BBN predictions and baryon-density comparisons. The `std.cosmology.bbn.baryon_density` scope switches to `cooke_2018_dh_for_bbn` when the Mossa rates or baryon-to-photon conservation premise is missing. The routed block checks `bbn.deuterium_ratio` directly and leaves `cosmo.omega_b` untested. |
 | `std.cosmology.bbn.helium` | Local primordial helium response to neutron lifetime at fixed baryon density and nuclear rates. |
+| `std.cosmology.bbn.lithium` | Sbordone halo-dwarf lithium plateau and PRIMAT Li-7/H predictions at fixed, CMB-calibrated and deuterium-calibrated baryon density. Comparing the plateau with a primordial prediction needs an explicit stellar retention factor. |
 | `std.cosmology.bbn.pisanti` | Helium and deuterium from the PArthENoPE expansion-rate fits, with standard weak rates, fixed nuclear inputs and separate numerical error bounds. |
 | `std.cosmology.bbn.primordial` | Cooke deuterium and Aver helium, excess-radiation rules and central-rate abundance responses. |
 | `std.cosmology.chronometers` | Correlated cosmic chronometer rates. |
@@ -123,7 +124,12 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.cosmology.particle_cosmo` | Muon anomaly, helium, free radiation, ruler, deuterium and CCFR trident production. |
 | `std.cosmology.propagation` | Etherington distance duality and the measured tilt. |
 | `std.cosmology.recombination` | Baryon–photon ratio, plasma sound speed, and a certified integral for the drag horizon in scale factor. |
+| `std.cosmology.reionization.gunn_peterson` | Mean Lyα forest transmission at redshifts 5.0–6.0 with shared sightlines, and transmission-spike IGM temperatures conditioned on their simulations. A neutral fraction alone needs a radiative-transfer prediction. |
 | `std.cosmology.reionization.hera_phase1` | HERA Phase I limits at redshifts 7.9 and 10.4 on window-projected 21 cm fluctuation power. |
+| `std.cosmology.reionization.hera_phase2` | HERA Phase II windowed Δ² bandpowers in eight spectral windows at redshifts 5.6–24.4, with native window functions and per-window thermal covariance. Predictions must include foreground residuals. |
+| `std.cosmology.reionization.lya_thermal_history` | IGM temperature at mean density and temperature–density slope from the Lyα forest at redshifts 2.0–3.8, as separate marginals with their error budgets. |
+| `std.cosmology.reionization.monopole_21cm` | EDGES flattened-Gaussian absorption parameters and the SARAS 3 scale of the EDGES best-fit profile. A sky-averaged monopole does not predict spatial 21 cm power. |
+| `std.cosmology.reionization.optical_depth` | Planck 2018 Thomson optical depth and an exact optical-depth integral for piecewise-linear hydrogen and helium ionization histories. |
 | `std.cosmology.same_host` | Cepheid and TRGB differences in ten paired hosts. |
 | `std.cosmology.sirens` | GW170817 host recession and flow constraints on the product of distance and Hubble constant, with the strain likelihood open. |
 | `std.cosmology.time_delays` | B1608+656 and HE0435−1223 lens distances with a shared expansion history and fixed calibration prescriptions. |
