@@ -258,10 +258,10 @@
     },
     "astronomy.stars_47tuc_wd_age": {
       "path": "astronomy/stars_47tuc_wd_age.plumb",
-      "sha256": "1339e241b6da981067ebd4c75df09bc70e5a76216559992437dac08f22750a03",
-      "byte_length": 2726,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "9f1aa77a9b02e668a2fdd96c9ac1bd380eb08f0e67bde6651873bd04b87d168b",
+      "byte_length": 3420,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.astronomy.stars.wd_cooling_47tuc",
         "std.astronomy.stars.ngc6397",
@@ -271,10 +271,10 @@
     },
     "astronomy.stars_population_ages": {
       "path": "astronomy/stars_population_ages.plumb",
-      "sha256": "aa72d5ec56ad71e0c7225567759c18feb67a28f601dd0e4331c612d3593a8559",
-      "byte_length": 3848,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "fc758543f75d8f94662932fb33dad6ccec233545ae47a3ac3d089a5aa811a635",
+      "byte_length": 4614,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.astronomy.stars.stellar_population_ages",
         "std.cosmology.age"
@@ -283,13 +283,13 @@
     },
     "astronomy.stars_subgiant_isochrones": {
       "path": "astronomy/stars_subgiant_isochrones.plumb",
-      "sha256": "7e15b45e3b938c038d4f89c92e5b0a5fae8bc9a5d66ac7ff8285f114a854ba2a",
-      "byte_length": 2988,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "4201ff9a3729a3b52addd8dfd56bad8025ad0ec4ff998ddcd8ca2f453e7e03ec",
+      "byte_length": 3187,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.astronomy.stars.subgiant_isochrones",
-        "std.astronomy.supernovae.ia_rates_dtd",
+        "std.cosmology.age",
         "std.astronomy.ladder.parallax"
       ],
       "artifacts": []

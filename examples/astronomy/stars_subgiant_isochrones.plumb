@@ -1,12 +1,12 @@
 -- The Bond et al. clock measures elapsed age after this particular star formed.
 import std.astronomy.stars.subgiant_isochrones
-import std.astronomy.supernovae.ia_rates_dtd (ia_formation_age)
+import std.cosmology.age (flat_age_at_redshift, regime.flat_matter_lambda_age)
 import std.astronomy.ladder.parallax (stat.box_bound_modeling)
 
 theory hd140283_background {
   hubble: km/s/Mpc
-  assume regime.hd140283_cosmic_clock, calibration.bond_2013_fgs, regime.bond_2013_victoria
-  predict hd140283.cosmic_age = ia_formation_age(0, hubble, 0.315)
+  assume regime.flat_matter_lambda_age, regime.hd140283_cosmic_clock, calibration.bond_2013_fgs, regime.bond_2013_victoria
+  predict hd140283.cosmic_age = flat_age_at_redshift(hubble, 0.315, 0)
 }
 
 theory hd140283_birth_epoch extends hd140283_background {
@@ -14,6 +14,8 @@ theory hd140283_birth_epoch extends hd140283_background {
   predict hd140283.formation_delay = birth_time
 }
 
+-- H0 = 64 km/s/Mpc clears the conditional +-0.31 Gyr width (Planck 67.4/0.315
+-- gives chi2 ~ 7.8 before accounting for the oxygen sensitivity below).
 compare bond_conditional_age: bond_2013_hd140283_age ~ hd140283_birth_epoch
   at hubble = 64 km/s/Mpc, birth_time = 0.2 Gyr
   assuming calibration.bond_2013_abundances
@@ -40,7 +42,7 @@ compare bond_zero_formation_time: bond_2013_hd140283_age ~ hd140283_birth_epoch
   expect blocked domain_violation
   by gaussian_ldlt
 
-compare bond_changed_abundances_need_refit: bond_2013_hd140283_age ~ hd140283_birth_epoch
+compare bond_omitted_abundances_refused: bond_2013_hd140283_age ~ hd140283_birth_epoch
   at hubble = 64 km/s/Mpc, birth_time = 0.2 Gyr
   expect blocked incompatible_conditioning from calibration.bond_2013_abundances
   by gaussian_ldlt

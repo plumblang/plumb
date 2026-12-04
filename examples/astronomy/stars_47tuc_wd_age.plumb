@@ -60,3 +60,21 @@ theory tuc47_with_progenitor extends tuc47_cooling_only {
 compare tuc47_envelope_is_not_gaussian: salaris_2025_tuc47_age ~ tuc47_with_progenitor
   expect blocked non_positive_definite_covariance
   by bounded_gaussian
+
+theory tuc47_zero_progenitor extends tuc47_cooling_only {
+  predict tuc47.progenitor_lifetime = 0 Gyr
+}
+
+compare tuc47_zero_progenitor_lifetime: salaris_2025_tuc47_age ~ tuc47_zero_progenitor
+  expect blocked domain_violation from tuc47_age_from_member
+  by bounded_gaussian
+
+theory tuc47_negative_cooling {
+  assume regime.tuc47_coeval_member, regime.salaris_2025_tracks, calibration.salaris_2025_lf, regime.salaris_2025_peak_envelope
+  predict tuc47.progenitor_lifetime = 0.7 Gyr
+  predict tuc47.cooling_time = -0.1 Gyr
+}
+
+compare tuc47_negative_cooling_time: salaris_2025_tuc47_age ~ tuc47_negative_cooling
+  expect blocked domain_violation from tuc47_age_from_member
+  by bounded_gaussian

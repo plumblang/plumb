@@ -10,9 +10,9 @@ roles tuc47 {
 }
 
 assumption regime.tuc47_coeval_member: RegimeApproximation "The progenitor and white dwarf are successive stages of the same coeval member population of 47 Tuc (NGC 104)."
-assumption regime.salaris_2025_tracks: RegimeApproximation "Use BaSTI-IAC alpha-enhanced progenitor lifetimes ([Fe/H] = −0.75, [alpha/Fe] = +0.4), the Cummings et al. initial-to-final mass relation and the Salaris et al. cooling physics, including crystallization, CO phase separation and neon-22 diffusion."
-assumption calibration.salaris_2025_lf: CalibrationAndInstrument "Use the proper-motion-selected JWST GO-2559 blue F150W2 luminosity function with the HST GO-11677 baseline and artificial-star completeness. Use eclipsing-binary distance modulus 13.29 mag and E(B−V) = 0.024 mag as the reference values."
-assumption regime.salaris_2025_peak_envelope: RegimeApproximation "Compare only the blue luminosity-function peak under the published calibration variations (§5): ±0.05 mag in distance modulus, ±0.1 dex in [Fe/H], and reddening 0.024–0.04 mag. The age range represents peak compatibility over these variations."
+assumption regime.salaris_2025_tracks: RegimeApproximation "Use BaSTI-IAC alpha-enhanced progenitor lifetimes ([Fe/H] = −0.75, [alpha/Fe] = +0.4), the Cummings et al. initial-to-final mass relation, mass-function slope alpha = −2.35, and hydrogen-atmosphere Salaris et al. cooling physics with Cassisi et al. (2007) conductive opacities, crystallization, CO phase separation and neon-22 diffusion."
+assumption calibration.salaris_2025_lf: CalibrationAndInstrument "Use the proper-motion-selected JWST GO-2559 F150W2 luminosity function (plotted in blue in Fig. 4) with the HST GO-11677 baseline and artificial-star completeness. Use eclipsing-binary distance modulus 13.29 mag and E(B−V) = 0.024 mag as the reference values."
+assumption regime.salaris_2025_peak_envelope: RegimeApproximation "Compare only the F150W2 luminosity-function peak under the published calibration and population variations (§5–§5.1): ±0.05 mag in distance modulus, ±0.1 dex in [Fe/H], reddening 0.024–0.04 mag, and helium spread Delta Y. The age range represents peak compatibility over these variations."
 
 def tuc47_elapsed_age(progenitor_lifetime: Gyr, cooling_time: Gyr): Gyr = progenitor_lifetime + cooling_time
 
@@ -25,7 +25,10 @@ rule tuc47_age_from_member: (tuc47.progenitor_lifetime, tuc47.cooling_time) -> t
 def salaris_2025_tuc47_age_centre = 11.8 Gyr
 def salaris_2025_tuc47_peak_halfwidth = 0.5 Gyr
 
--- §5 gives [11.3, 12.3] Gyr without a confidence level or likelihood.
+-- §5 gives [11.3, 12.3] Gyr without a confidence level or likelihood, so no
+-- compare kernel scores this pure-envelope inference directly; test peak
+-- compatibility via deterministic claims on tuc47_elapsed_age while keeping
+-- the bridge, guard, and refusal checks on this inference.
 -- The parent catalogues contain NGC 104, but the Valcin oldest-cluster
 -- compressions use the metal-poor cut. The comparable overlapping object is NGC 6397.
 bounded salaris_2025_tuc47_peak_range: abs(delta) <= salaris_2025_tuc47_peak_halfwidth

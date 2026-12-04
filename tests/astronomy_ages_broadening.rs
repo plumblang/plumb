@@ -45,7 +45,7 @@ fn subgiant_clock_requires_a_positive_formation_time_and_fixed_abundances() {
     );
     assert_blocked(
         &report,
-        "bond_changed_abundances_need_refit",
+        "bond_omitted_abundances_refused",
         RefusalReason::IncompatibleConditioning,
     );
     assert_eq!(
@@ -69,6 +69,16 @@ fn white_dwarf_clocks_refuse_joint_scoring_for_the_shared_cluster() {
             .bridge_id
             .as_deref()
             .is_some_and(|bridge| bridge.starts_with("tuc47_age_from_member("))
+    );
+    assert_blocked(
+        &report,
+        "tuc47_zero_progenitor_lifetime",
+        RefusalReason::DomainViolation,
+    );
+    assert_blocked(
+        &report,
+        "tuc47_negative_cooling_time",
+        RefusalReason::DomainViolation,
     );
     for finding in [
         "ngc6397_overlaps_valcin_2021",
@@ -94,6 +104,11 @@ fn galaxy_age_rejects_insufficient_cosmic_time_on_one_side_only() {
     assert_blocked(
         &report,
         "zfuds7329_missing_sfh",
+        RefusalReason::IncompatibleConditioning,
+    );
+    assert_blocked(
+        &report,
+        "zfuds7329_missing_fiducial_cosmology",
         RefusalReason::IncompatibleConditioning,
     );
     assert_blocked(

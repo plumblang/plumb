@@ -19,8 +19,9 @@ def flat_age_at_redshift(h: km/s/Mpc, om, z): Gyr =
       let x = sqrt((1 - om) / om) / (1 + z)^(3 / 2) in ln(x + sqrt(1 + x^2)) / (3 / 2 * h * sqrt(1 - om))
   else 1 Gyr / 0
 
--- NGC 6397 is in Valcin 2021 Table 6 and meets the reused HST catalogue
--- metallicity cut (Valcin 2025 Table 5; 2026 §§2–3). NGC 104 does not.
+-- Partial cluster-level lineage: NGC 6397 is one of the 36–38 metal-poor
+-- clusters in Valcin 2021 Table 6 and the reused HST catalogue metallicity cut
+-- (Valcin 2025 Table 5; 2026 §§2–3). NGC 104 does not meet that cut.
 inference valcin_clusters: cosmo.posterior_lineage {
   derived from benchmark.cluster_ngc6397
 }

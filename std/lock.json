@@ -292,10 +292,10 @@
     },
     "std.astronomy.stars.stellar_population_ages": {
       "path": "astronomy/stars/stellar_population_ages.plumb",
-      "sha256": "0ca3b72b8805a7effcd3a11f3314c2ae0b40d3be7e73690089fab3625d12eb30",
-      "byte_length": 3302,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "a80a3aa5195937e68829c6ff0c1df33e085c30bc4878af5b30e20436797b2d9c",
+      "byte_length": 3623,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.flrw"
       ],
@@ -319,9 +319,10 @@
     },
     "std.astronomy.stars.wd_cooling_47tuc": {
       "path": "astronomy/stars/wd_cooling_47tuc.plumb",
-      "sha256": "dd461cae760e47c91ea952f446f7bddd3b8a79299200a42a54530cd81b2876d1",
-      "byte_length": 4267,
-      "revision": 1,
+      "sha256": "5a0188bf0383f20bceb791180daffb44fa87f5dba6a1449aee4a5ff9fdfb3f11",
+      "byte_length": 4647,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astronomy.ladder.parallax",
         "std.astronomy.stars.ngc6397"
@@ -995,10 +996,10 @@
     },
     "std.cosmology.age": {
       "path": "cosmology/age.plumb",
-      "sha256": "518eadee1e30339b4cc3e1d097ae30c48d5e898b35f150889c4a7241c607ae96",
-      "byte_length": 2375,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "aac9d070824aae784ecf6c47adb3408e684444e4218eb7c4efd388acc5cd2700",
+      "byte_length": 2456,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.cosmology.flrw",
         "std.astronomy.ladder.parallax"
