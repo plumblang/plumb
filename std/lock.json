@@ -1208,10 +1208,10 @@
     },
     "std.cosmology.lcdm": {
       "path": "cosmology/lcdm.plumb",
-      "sha256": "d6fa18909767fce696cae54f5c5e6aaa9eed9063ac92192697848680cb3c5d31",
-      "byte_length": 7775,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "c884c239cca7094b0c0bf017dd588b9d76841ecfe419e18989b48407fe99af92",
+      "byte_length": 8177,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.cosmology.lss.sixdf_2011_bao",
         "std.cosmology.time_delays.b1608_656",
@@ -2923,8 +2923,8 @@
     },
     "data/early_cmb.table.json": {
       "path": "data/early_cmb.table.json",
-      "sha256": "bb72824b923a214542c5f30a5ce0f8c0bf6aee7add8684e6d868d286099ccc97",
-      "byte_length": 493
+      "sha256": "2d19aece86de10817c123516785648b6d49a3f54eb6d2757c646abb1f13a18e1",
+      "byte_length": 612
     },
     "data/eboss_dr16_overlap_desi_dr2_lya.axes.json": {
       "path": "data/eboss_dr16_overlap_desi_dr2_lya.axes.json",

@@ -14,17 +14,21 @@ import std.cosmology.lss.lensing
 
 assumptions RegimeApproximation {
   regime.gl8_quadrature "Eight-point Gauss-Legendre distance and age evaluation, with residual checked at selected points only."
-  regime.linearized_theta_star "First-order acoustic-angle response at the DESI early-CMB mean baryon and baryon-plus-CDM densities. The residual across the parameter box is unbounded by the two reference checks."
+  regime.linearized_theta_star "First-order response at the DESI early-CMB mean densities. The 0.00002161 rad triangle bound combines the 0.0000215 rad flat T1 certificate in scripts/certify_theta.py at plumb-hubble 79c9fb92e0b4b2a791eb3288c64f59e5f10cbc46 with the affine coefficient change. It covers h in [0.6, 0.8], omega_b in [0.0214, 0.0234], omega_bc in [0.13, 0.15], and N_eff = 3.046 with the same background and recombination prescriptions. A uniform bound relative to a Boltzmann and recombination calculation remains open."
   regime.fields_central_rates "Fields et al., arXiv:1912.01132v1, Eqs. 16–17 and A24, central rates, neutron lifetime 879.4 s and T_CMB = 2.7255 K. Off-pivot sensitivity has no uniform residual certificate."
 }
+
+convention flat_theta_star_t1_error_limit: Dimensionless = 0.00002161
+
+bounded flat_theta_star_t1_error: abs(delta) <= flat_theta_star_t1_error_limit
+  assuming regime.linearized_theta_star
 
 def gl8_flat_chi(z, om) = z * (0.050614268145 * (1 / E_flat(z * 0.019855071751, om) + 1 / E_flat(z * 0.980144928249, om)) + 0.111190517227 * (1 / E_flat(z * 0.101666761293, om) + 1 / E_flat(z * 0.898333238707, om)) + 0.156853322939 * (1 / E_flat(z * 0.237233795042, om) + 1 / E_flat(z * 0.762766204958, om)) + 0.181341891689 * (1 / E_flat(z * 0.408282678752, om) + 1 / E_flat(z * 0.591717321248, om)))
 
 def gl8_flat_age(h: km/s/Mpc, om): Gyr = (0.050614268145 * (age_kernel(0.019855071751, om) + age_kernel(0.980144928249, om)) + 0.111190517227 * (age_kernel(0.101666761293, om) + age_kernel(0.898333238707, om)) + 0.156853322939 * (age_kernel(0.237233795042, om) + age_kernel(0.762766204958, om)) + 0.181341891689 * (age_kernel(0.408282678752, om) + age_kernel(0.591717321248, om))) / h
 
--- Linearized CMB acoustic-angle response surface of flrw_acoustic_angle(camb_star(b, bc), b, bc, 3.046, h, 0)
--- at the DESI early-CMB mean densities and a chosen h pivot of 0.672512.
--- Coefficients use the native blackbody photon density at 2.7255 K.
+-- Tangent of flrw_acoustic_angle(camb_star(b, bc), b, bc, 3.046, h, 0)
+-- at the DESI mean densities and h = 0.672512, with T_CMB = 2.7255 K.
 def early_lcdm_theta_linear(h, b, bc) = 0.0104102693761 + 0.002994150913 * (h - 0.672512) - 0.037713102510 * (b - 0.02223208) + 0.010601193032 * (bc - 0.14207901)
 
 -- In flat matter-plus-Lambda geometry E(p)/E(z) is positive. Normalizing the

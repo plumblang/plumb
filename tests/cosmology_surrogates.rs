@@ -1,6 +1,120 @@
 use plumb::domain::ExecutionState;
+use plumb::evaluate::num::{q_from_str, q_int};
 use plumb::runner::run_check;
 use std::fs;
+
+#[test]
+fn flat_acoustic_tangent_certificate_matches_the_native_response() {
+    let source = tempfile::NamedTempFile::with_suffix(".plumb").unwrap();
+    fs::write(
+        source.path(),
+        r#"
+import std.cosmology.lcdm
+
+def original_tangent(h, b, bc) = 0.01041037 + 0.00299418 * (h - 0.672512) - 0.03771543 * (b - 0.02223208) + 0.01060092 * (bc - 0.14207901)
+def tangent_change(h, b, bc) = -0.0000001006239 - 0.000000029087 * (h - 0.672512) + 0.000002327490 * (b - 0.02223208) + 0.000000273032 * (bc - 0.14207901)
+
+claim coefficient_change: forall h in [0.6, 0.8], forall b in [0.0214, 0.0234], forall bc in [0.13, 0.15], early_lcdm_theta_linear(h, b, bc) - original_tangent(h, b, bc) == tangent_change(h, b, bc)
+  expect conditional_result
+  by exact_symbolic
+
+-- The first term is the pinned plumb-hubble 79c9fb9 T1 certificate.
+claim uniform_coefficient_change: forall h in [0.6, 0.8], forall b in [0.0214, 0.0234], forall bc in [0.13, 0.15], 0.0000215 + abs(tangent_change(h, b, bc)) < flat_theta_star_t1_error_limit
+  expect conditional_result
+  by interval_enclosure
+
+def corner_residual = early_lcdm_theta_linear(0.8, 0.0234, 0.13) - flrw_acoustic_angle(camb_star(0.0234, 0.13), 0.0234, 0.13, 3.046, 0.8, 0)
+
+claim corner_within_certified_limit: 0.00002134 < corner_residual < flat_theta_star_t1_error_limit
+  assuming regime.linearized_theta_star
+  expect conditional_result
+  by certified_quadrature
+
+"#,
+    )
+    .unwrap();
+    let run = run_check(source.path(), None).unwrap();
+    assert_eq!(run.receipt.body.expectations.len(), 3);
+    for (name, passed) in &run.receipt.body.expectations {
+        assert!(*passed, "{name}: {:?}", run.receipt.body.findings[name]);
+    }
+}
+
+#[test]
+fn flat_t1_error_profiles_only_the_acoustic_coordinate() {
+    let source = tempfile::NamedTempFile::with_suffix(".plumb").unwrap();
+    fs::write(
+        source.path(),
+        r#"
+import std.cosmology.lcdm
+
+inference compressed_with_tangent_error: Vector[cmb_axes, Dimensionless] {
+  value planck_pr4_camspec_compressed
+  shared flat_theta_star_t1_error along cmb_mean["theta_direction"]
+}
+
+theory compressed_coordinates {
+  theta
+  baryons
+  predict coordinates assuming regime.early_cmb_compression, ontology.standard_bbn_recombination {
+    early.theta_star = theta
+    cosmo.omega_b = baryons
+    early.omega_bc = 0.14207901
+  }
+}
+
+compare beyond_bound: compressed_with_tangent_error ~ compressed_coordinates
+  at theta = 0.010445, baryons = 0.02223208
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by bounded_gaussian
+
+compare displaced_density: compressed_with_tangent_error ~ compressed_coordinates
+  at theta = 0.01041027, baryons = 0.023
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by bounded_gaussian
+
+theory flat_boundary extends flat_lcdm_background {}
+
+compare flat_tangent_at_cut: compressed_with_tangent_error ~ flat_boundary
+  at little_h = 0.67016111, b = 0.02223208, bc = 0.14207901
+  accept chi2 <= 9
+  expect systematics_limited
+  by bounded_gaussian
+
+compare flat_tangent_central: planck_pr4_camspec_compressed ~ flat_boundary
+  at little_h = 0.67016111, b = 0.02223208, bc = 0.14207901
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+"#,
+    )
+    .unwrap();
+    let run = run_check(source.path(), None).unwrap();
+    assert_eq!(run.receipt.body.expectations.len(), 4);
+    for (name, passed) in &run.receipt.body.expectations {
+        assert!(*passed, "{name}: {:?}", run.receipt.body.findings[name]);
+    }
+    for name in ["beyond_bound", "displaced_density", "flat_tangent_at_cut"] {
+        let finding = &run.receipt.body.findings[name];
+        assert!(
+            finding
+                .active_biases
+                .iter()
+                .any(|bias| bias.ends_with(".shared.flat_theta_star_t1_error"))
+        );
+        assert!(
+            finding
+                .assumptions
+                .assumptions
+                .contains_key("regime.linearized_theta_star")
+        );
+    }
+    let boundary = &run.receipt.body.findings["flat_tangent_at_cut"];
+    assert!(q_from_str(&boundary.measures["chi2.lo"]).unwrap() <= q_int(9));
+    assert!(q_from_str(&boundary.measures["chi2.hi"]).unwrap() > q_int(9));
+}
 
 #[test]
 fn wide_cpl_domain_checks_the_continuous_history() {

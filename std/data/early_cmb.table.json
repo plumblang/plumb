@@ -3,25 +3,29 @@
   "id": "early_cmb_mean",
   "axis_manifest_sha256": "b06d926109f99500f6883daef43c98519a9fbc4df3773e4d689268fd0cf2ffd9",
   "columns": [
-    "value"
+    "value",
+    "theta_direction"
   ],
   "rows": [
     {
       "label": "thetastar",
       "values": {
-        "value": "0.01041027"
+        "value": "0.01041027",
+        "theta_direction": "1"
       }
     },
     {
       "label": "ombh2",
       "values": {
-        "value": "0.02223208"
+        "value": "0.02223208",
+        "theta_direction": "0"
       }
     },
     {
       "label": "ombch2",
       "values": {
-        "value": "0.14207901"
+        "value": "0.14207901",
+        "theta_direction": "0"
       }
     }
   ]
