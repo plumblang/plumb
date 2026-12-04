@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/sprajs/plumb/schemas/v1/parity.schema.json",
+  "$id": "https://github.com/plumblang/plumb/schemas/v1/parity.schema.json",
   "title": "Plumb Parity Report v1",
   "type": "object",
   "additionalProperties": false,

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/sprajs/plumb/schemas/v1/axis_manifest.schema.json",
+  "$id": "https://github.com/plumblang/plumb/schemas/v1/axis_manifest.schema.json",
   "title": "Plumb Axis Manifest v1",
   "description": "Ordered records identifying the axes used by a Plumb data artifact.",
   "type": "object",

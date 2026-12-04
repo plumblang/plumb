@@ -20,7 +20,7 @@ On Windows, in PowerShell:
 irm https://plumb-lang.sh/install.ps1 | iex
 ```
 
-Prebuilt binaries and Windows installers are available on [GitHub Releases](https://github.com/sprajs/plumb/releases).
+Prebuilt binaries and Windows installers are available on [GitHub Releases](https://github.com/plumblang/plumb/releases).
 
 ## Run your first check
 

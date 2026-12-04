@@ -5,7 +5,7 @@
   "homepage": "https://plumb-lang.sh",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sprajs/plumb.git"
+    "url": "git+https://github.com/plumblang/plumb.git"
   },
   "license": "BSD-3-Clause",
   "bin": {

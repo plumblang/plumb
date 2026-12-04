@@ -131,9 +131,9 @@ artifact full_cov : Matrix from "data/full.cov.json"  axes my_axes includes zp_c
 
 JSON artifacts reject duplicate keys and unknown fields. An optional
 `"$schema"` string enables editor completion and validation. Use the schema
-for [Axes](https://raw.githubusercontent.com/sprajs/plumb/main/schemas/v1/axis_manifest.schema.json),
-[Table](https://raw.githubusercontent.com/sprajs/plumb/main/schemas/v1/table.schema.json),
-or [Matrix](https://raw.githubusercontent.com/sprajs/plumb/main/schemas/v1/matrix.schema.json).
+for [Axes](https://raw.githubusercontent.com/plumblang/plumb/main/schemas/v1/axis_manifest.schema.json),
+[Table](https://raw.githubusercontent.com/plumblang/plumb/main/schemas/v1/table.schema.json),
+or [Matrix](https://raw.githubusercontent.com/plumblang/plumb/main/schemas/v1/matrix.schema.json).
 
 Write numbers in tables and matrices as finite JSON numbers or exact strings
 such as `"67.4"` and `"1/3"`. Plumb parses both forms exactly. A `Table` or

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/sprajs/plumb/schemas/v1/matrix.schema.json",
+  "$id": "https://github.com/plumblang/plumb/schemas/v1/matrix.schema.json",
   "title": "Plumb Matrix v1",
   "description": "A matrix of raw data arranged in axis-manifest order.",
   "type": "object",

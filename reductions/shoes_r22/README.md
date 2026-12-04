@@ -25,7 +25,7 @@ photometric calibration may still correlate it with other supernova data.
 Download the three files matching `all{y,l,c}_shoes_ceph_topantheonwt6.0_112221.fits`
 from the [pinned SH0ES release](https://github.com/PantheonPlusSH0ES/DataRelease/tree/c447f0fea703fcd0fff57de5000947b5ca81286b/SH0ES_Data)
 into one directory. Use the actual Git LFS object for the covariance. The
-Plumb Hubble study's [pinned downloader](https://github.com/sprajs/plumb-hubble/blob/f7a324e/scripts/fetch_upstream.py)
+Plumb Hubble study's [pinned downloader](https://github.com/plumblang/plumb-hubble/blob/f7a324e/scripts/fetch_upstream.py)
 also retrieves these files.
 
 The checked replay used Astropy 8.0.3, NumPy 2.5.5 and SciPy 1.18.1.

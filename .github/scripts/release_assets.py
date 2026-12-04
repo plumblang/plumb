@@ -3,7 +3,7 @@
 import hashlib
 import re
 
-REPOSITORY = "https://github.com/sprajs/plumb"
+REPOSITORY = "https://github.com/plumblang/plumb"
 WINDOWS_TARGETS = {
     "x64": "x86_64-pc-windows-msvc",
     "arm64": "aarch64-pc-windows-msvc",

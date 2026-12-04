@@ -9,7 +9,7 @@
   "homepage": "https://plumb-lang.sh",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sprajs/plumb",
+    "url": "https://github.com/plumblang/plumb",
     "directory": "editors/vscode"
   },
   "engines": {

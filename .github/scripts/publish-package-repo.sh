@@ -5,13 +5,13 @@ channel=$1
 version=$2
 case "$channel" in
     homebrew)
-        repository=sprajs/homebrew-tap
+        repository=plumblang/homebrew-tap
         source_file=channels/homebrew/plumb.rb
         target_file=Formula/plumb.rb
         secret=HOMEBREW_TAP_TOKEN
         ;;
     scoop)
-        repository=sprajs/scoop-bucket
+        repository=plumblang/scoop-bucket
         source_file=channels/scoop/plumb.json
         target_file=bucket/plumb.json
         secret=SCOOP_BUCKET_TOKEN

@@ -45,4 +45,4 @@ else
 fi
 gh pr create --repo "$upstream" --base master --head "sprajs:$branch" \
     --title "New version: sprajs.plumb version $version" \
-    --body "Plumb release https://github.com/sprajs/plumb/releases/tag/v$version"
+    --body "Plumb release https://github.com/plumblang/plumb/releases/tag/v$version"

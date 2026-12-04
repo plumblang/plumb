@@ -15,7 +15,7 @@
     "license": "BSD-3-Clause",
     "description": "Tree-sitter grammar for Plumb",
     "links": {
-      "repository": "https://github.com/sprajs/plumb"
+      "repository": "https://github.com/plumblang/plumb"
     }
   },
   "bindings": {

@@ -6,7 +6,7 @@
   "private": true,
   "repository": {
     "type": "git",
-    "url": "https://github.com/sprajs/plumb.git",
+    "url": "https://github.com/plumblang/plumb.git",
     "directory": "editors/tree-sitter-plumb"
   },
   "files": ["grammar.js", "tree-sitter.json", "queries", "src"],

@@ -39,7 +39,7 @@ Each run uses the commit on `main` at dispatch. You can keep pushing while it ru
 
 If a failed publish run leaves a draft release, delete that draft before starting a new run for the same tag. Rerunning the failed jobs from the original run reuses its draft.
 
-The GitHub Release ships all seven Linux, macOS (Apple Silicon) and Windows archives, both Windows MSI installers, the shell and PowerShell installers, the Homebrew formula (`plumb.rb`), `source.tar.gz`, `dist-manifest.json`, `sha256.sum`, and individual `.sha256` files for release artifacts. You can verify GitHub artifact provenance with `gh attestation verify FILE --repo sprajs/plumb`.
+The GitHub Release ships all seven Linux, macOS (Apple Silicon) and Windows archives, both Windows MSI installers, the shell and PowerShell installers, the Homebrew formula (`plumb.rb`), `source.tar.gz`, `dist-manifest.json`, `sha256.sum`, and individual `.sha256` files for release artifacts. You can verify GitHub artifact provenance with `gh attestation verify FILE --repo plumblang/plumb`.
 
 ### One-Time Setup
 
@@ -49,12 +49,12 @@ Add the following repository secrets in **Settings → Secrets and variables →
 
 | Channel | Setup |
 | --- | --- |
-| Homebrew | `HOMEBREW_TAP_TOKEN` with Contents write access to `sprajs/homebrew-tap`. The job updates `Formula/plumb.rb`. |
-| Scoop | `SCOOP_BUCKET_TOKEN` with Contents write access to `sprajs/scoop-bucket`. The job updates `bucket/plumb.json` for x64 and ARM64. |
+| Homebrew | `HOMEBREW_TAP_TOKEN` with Contents write access to `plumblang/homebrew-tap`. The job updates `Formula/plumb.rb`. |
+| Scoop | `SCOOP_BUCKET_TOKEN` with Contents write access to `plumblang/scoop-bucket`. The job updates `bucket/plumb.json` for x64 and ARM64. |
 | crates.io | `CARGO_REGISTRY_TOKEN` with publish access to `plumb-lang`. The staged manifest publishes the `plumb-lang` crate, with a `plumb` binary and library. Install it with `cargo install plumb-lang --locked`. |
 | WinGet | Fork `microsoft/winget-pkgs` as `sprajs/winget-pkgs` and set `WINGET_TOKEN` to a classic personal access token with `public_repo` and `workflow` scopes. The `workflow` scope allows `gh repo sync` to bring upstream workflow changes into the fork. Keep the fork's `master` ready to sync from upstream. The job can submit the first `sprajs.plumb` version and subsequent updates from the verified x64 and ARM64 MSIs. |
 
-On npm, add a GitHub Actions trusted publisher for the existing `plumb-lang` package. Set the owner to `sprajs`, repository to `plumb`, workflow filename to `release.yml`, and allowed action to `npm publish`. Leave the environment field blank. The workflow uses OIDC and requests provenance. [npm documentation](https://docs.npmjs.com/trusted-publishers/)
+On npm, add a GitHub Actions trusted publisher for the existing `plumb-lang` package. Set the owner to `plumblang`, repository to `plumb`, workflow filename to `release.yml`, and allowed action to `npm publish`. Leave the environment field blank. The workflow uses OIDC and requests provenance. [npm documentation](https://docs.npmjs.com/trusted-publishers/)
 
 ## Docs Website & Single Source of Truth
 
