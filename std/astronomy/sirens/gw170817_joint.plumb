@@ -67,7 +67,7 @@ def gw170817_interpolated_density(distance: Mpc, inclination: deg): Dimensionles
 
 -- Below the active cutoff there is no strain likelihood from this crop.
 -- In (D, angle) coordinates the isotropic sampling density includes sin(angle).
-def gw170817_strain_likelihood(distance: Mpc, inclination: deg): Dimensionless = let density = gw170817_interpolated_density(distance, inclination) in density / (if 10 Mpc <= distance <= 55 Mpc and 100 deg <= inclination <= 175 deg and density >= 0.00006990698706134972594 then (distance / 1 Mpc)^2 * sin(inclination) else 0)
+def gw170817_strain_likelihood(distance: Mpc, inclination: deg): Dimensionless when 10 Mpc <= distance <= 55 Mpc and 100 deg <= inclination <= 175 deg and gw170817_interpolated_density(distance, inclination) >= 0.00006990698706134972594 = gw170817_interpolated_density(distance, inclination) / ((distance / 1 Mpc)^2 * sin(inclination))
 
 -- cos(175 deg) and cos(100 deg), rounded toward the supported inclinations.
 rule gw170817_strain_response: (siren.luminosity_distance, siren.cos_inclination) -> siren.relative_strain_likelihood
@@ -78,7 +78,7 @@ rule gw170817_strain_response: (siren.luminosity_distance, siren.cos_inclination
   valid when cos_inclination <= -0.1736481776669304
   = gw170817_strain_likelihood(luminosity_distance, acos(cos_inclination))
 
-def gw170817_predicted_displacement(distance_em: Mpc, viewing: deg, opening: deg): mas = (if distance_em > 0 Mpc and 0 deg <= opening < viewing then c * 155 d / (distance_em * ((viewing - opening) / 1 rad)) else 1 / 0) * 1 rad
+def gw170817_predicted_displacement(distance_em: Mpc, viewing: deg, opening: deg): mas when distance_em > 0 Mpc and 0 deg <= opening < viewing = c * 155 d / (distance_em * ((viewing - opening) / 1 rad)) * 1 rad
 
 def gw170817_vlbi_likelihood(distance_em: Mpc, viewing: deg, opening: deg): Dimensionless = let residual = (gw170817_predicted_displacement(distance_em, viewing, opening) - gw170817_vlbi_displacement_center) / gw170817_vlbi_displacement_sigma in exp(-residual^2 / 2)
 

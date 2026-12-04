@@ -29,6 +29,21 @@ claim increasing_em_distance_reduces_centroid_shift: gw170817_predicted_displace
   expect conditional_result
   by interval_enclosure
 
+claim centroid_displacement_matches_narrow_jet_response: 2.18871921161 mas < gw170817_predicted_displacement(41 Mpc, 20 deg, 0.05 rad) < 2.18871921162 mas
+  assuming regime.gw170817_vlbi_narrow_jet
+  expect conditional_result
+  by interval_enclosure
+
+claim centroid_displacement_refuses_zero_distance: gw170817_predicted_displacement(0 Mpc, 20 deg, 0.05 rad) > 0 mas
+  assuming regime.gw170817_vlbi_narrow_jet
+  expect blocked domain_violation
+  by interval_enclosure
+
+claim centroid_displacement_refuses_jet_edge: gw170817_predicted_displacement(41 Mpc, 20 deg, 20 deg) > 0 mas
+  assuming regime.gw170817_vlbi_narrow_jet
+  expect blocked domain_violation
+  by interval_enclosure
+
 theory photon_distance_only {
   assume calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_strain_distance_priors
   predict siren.em_luminosity_distance = 42 Mpc
@@ -98,6 +113,18 @@ compare strain_rule_refuses_below_grid: strain_ordinate_reference ~ strain_trial
   at inclination_cosine = -0.0871557427476582
   accept chi2 <= 1
   expect blocked domain_violation from gw170817_strain_response
+  by gaussian_ldlt
+
+-- At 42 Mpc and 120 degrees the Fig. 4 KDE is below the 1% cutoff.
+claim strain_likelihood_refuses_below_kde_cutoff: gw170817_strain_likelihood(42 Mpc, 120 deg) >= 0
+  assuming calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid
+  expect blocked domain_violation
+  by interval_enclosure
+
+compare strain_rule_refuses_below_kde_cutoff: strain_ordinate_reference ~ strain_trial
+  at inclination_cosine = -0.5
+  accept chi2 <= 1
+  expect blocked domain_violation
   by gaussian_ldlt
 
 compare angle_and_centroid_reuse_vlbi: gw170817_gaussian_jet_viewing_angle, gw170817_vlbi_centroid_displacement ~ gaussian_jet_trial

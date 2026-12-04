@@ -80,9 +80,36 @@ fn gw170817_joint_response_and_distance_roles() {
     ] {
         assert_blocked(&report, finding, RefusalReason::DomainViolation);
     }
+    for (finding, definition) in [
+        (
+            "strain_likelihood_refuses_below_kde_cutoff",
+            "gw170817_strain_likelihood",
+        ),
+        (
+            "strain_rule_refuses_below_kde_cutoff",
+            "gw170817_strain_likelihood",
+        ),
+        (
+            "centroid_displacement_refuses_zero_distance",
+            "gw170817_predicted_displacement",
+        ),
+        (
+            "centroid_displacement_refuses_jet_edge",
+            "gw170817_predicted_displacement",
+        ),
+    ] {
+        let disposition = &report.findings[finding].disposition;
+        assert!(
+            matches!(disposition, Disposition::Blocked { reason: RefusalReason::DomainViolation, detail, .. }
+                if detail.contains("domain guard") && detail.contains(definition)),
+            "{finding}: {disposition:?}"
+        );
+    }
     for finding in [
         "strain_response_matches_full_grid",
         "centroid_likelihood_has_a_tail",
+        "increasing_em_distance_reduces_centroid_shift",
+        "centroid_displacement_matches_narrow_jet_response",
     ] {
         assert_eq!(
             report.findings[finding].disposition.class_key(),
