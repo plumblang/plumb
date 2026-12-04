@@ -86,3 +86,17 @@ fn igm_temperature_and_slope_share_flux_and_simulation_lineage() {
         ],
     );
 }
+
+#[test]
+fn lithium_requires_a_stellar_bridge_and_keeps_the_shared_nuclear_rates() {
+    let run = check_example("bbn_lithium", 7);
+    assert_lineage(&run, "reuses_cmb_for_baryons", &["planck_hfi_high_ell_sky"]);
+    let finding = &run.report.findings["cooke_rate_box_propagates"];
+    assert!(
+        finding
+            .active_biases
+            .iter()
+            .any(|bias| bias == "cooke_rate_envelope.shared.bbn_nuclear_rates"),
+        "{finding:?}"
+    );
+}

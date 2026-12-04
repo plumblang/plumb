@@ -1,0 +1,80 @@
+import std.cosmology.bbn.primordial (cooke_rate_envelope)
+import std.cosmology.flrw (cosmo.omega_b)
+import std.cosmology.recombination (ontology.standard_bbn_recombination)
+
+roles bbn {
+  li7_over_h "Primordial Li-7/H number ratio, including the decay of primordial Be-7."
+}
+
+roles star {
+  spite_lithium "Surface lithium abundance A(Li) = 12 + log10(n_Li/n_H) for the specified halo-star sample."
+  lithium_retention "Surface Li-7/H divided by primordial Li-7/H for the selected sample."
+}
+
+assumption calibration.sbordone_2010_3d_nlte: CalibrationAndInstrument "Use the VLT/UVES halo dwarf sample with [Fe/H] >= -2.8 on the 3D temperature scale and the 3D non-LTE Li I 670.8 nm analysis."
+assumption stat.spite_sample_dispersion: StatisticalModel "Use the reported star-to-star dispersion (0.086 dex) as the scale of a Gaussian residual diagnostic. It is a sample dispersion, not a standard error on the mean or a likelihood for the stellar population."
+
+-- Sbordone et al., A&A 522, A26 (2010), §7.3 and Table 6.
+-- Pitrou et al. (2018), Table VIII, gives the rounded converted ratio
+-- of 1.58 (+0.35, -0.28) × 10^-10. Both report the same stellar data.
+inference sbordone_2010_spite_lithium: star.spite_lithium = 2.199 +- 0.086 {
+  assuming stat.spite_sample_dispersion
+  derived from benchmark.sbordone_2010_halo_dwarfs
+  conditioned on sbordone_2010_halo_surface requires calibration.sbordone_2010_3d_nlte
+}
+
+def spite_surface_ratio_from_dex(abundance_dex) = 10^(abundance_dex - 12)
+
+-- Pitrou et al. Table VIII rounds the stellar ratio at the center and
+-- at the two displaced A(Li) values. These are dispersion offsets.
+table sbordone_2010_surface_ratio_summary(abundance_dex, ratio)
+  | lower_dispersion => 2.113, 1.30e-10
+  | centre => 2.199, 1.58e-10
+  | upper_dispersion => 2.285, 1.93e-10
+
+assumption ontology.lithium_stellar_depletion: PhysicalOntology "Apply the declared sample-level survival factor D_Li to Li-7/H, taking it as the Li abundance measured in the stars, with no Galactic enrichment, other isotope contribution or independent changes in hydrogen."
+assumption regime.pitrou_2018_local_lithium: RegimeApproximation "Use the local linear PRIMAT response about omega_b=0.02225 at fixed neutron lifetime 879.5 s and three species, with Table V central rates and no quantified remainder away from the pivot."
+
+-- Pitrou et al., Phys. Rep. 754, 1 (2018), arXiv:1801.08023,
+-- Table V last line and Eq. (145d). The local density window is a
+-- stipulated analysis range, not a uniform bound on the linearization.
+def pitrou_2018_li7_linear(b) = 5.670e-10 * (1 + 2.08 * (b / 0.02225 - 1))
+
+rule pitrou_2018_li7_from_baryons: (cosmo.omega_b) -> bbn.li7_over_h
+  requires ontology.standard_bbn_recombination, regime.pitrou_2018_local_lithium
+  valid when omega_b >= 0.02175
+  valid when omega_b <= 0.02275
+  = pitrou_2018_li7_linear(omega_b)
+
+rule spite_lithium_from_primordial: (bbn.li7_over_h, star.lithium_retention) -> star.spite_lithium
+  requires ontology.lithium_stellar_depletion
+  valid when li7_over_h > 0
+  valid when lithium_retention > 0
+  valid when lithium_retention <= 1
+  = 12 + ln(li7_over_h * lithium_retention) / ln(10)
+
+assumption stat.pitrou_2018_li7_quantiles: StatisticalModel "Use the Table VII Monte Carlo median and central 68.27% reaction-rate and neutron-lifetime interval at fixed baryon density."
+
+prediction pitrou_2018_li7_at_reference_density: bbn.li7_over_h {
+  value 5.627e-10
+  noise published_interval(lower = 5.392e-10, upper = 5.858e-10, level = 0.6827) assuming stat.pitrou_2018_li7_quantiles
+  derived from benchmark.pitrou_2018_nuclear_network
+  conditioned on pitrou_2018_fixed_baryon_density requires ontology.standard_bbn_recombination
+}
+
+assumption stat.pitrou_2018_li7_cmb_marginal: StatisticalModel "Gaussian approximation to the Table VIII PRIMAT marginal with the Planck 2015 baryon-density prior and Monte Carlo nuclear and neutron-lifetime errors."
+
+prediction pitrou_2018_cmb_li7: bbn.li7_over_h = 5.627e-10 +- 0.259e-10 {
+  assuming stat.pitrou_2018_li7_cmb_marginal
+  derived from benchmark.pitrou_2018_nuclear_network, benchmark.planck_hfi_high_ell_sky
+  conditioned on pitrou_2018_planck_2015_density requires ontology.standard_bbn_recombination
+}
+
+-- Alternative sensitivity projection from the Cooke D/H inversion. This
+-- inherits the shared bbn_nuclear_rates box through the baryon-density
+-- input. It does not assign a direct Li-7 loading to that rate-choice box.
+prediction pitrou_2018_cooke_li7_sensitivity: bbn.li7_over_h {
+  value pitrou_2018_li7_linear(cooke_rate_envelope)
+  derived from benchmark.pitrou_2018_nuclear_network
+  conditioned on pitrou_2018_cooke_density requires ontology.standard_bbn_recombination, regime.pitrou_2018_local_lithium
+}

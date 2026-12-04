@@ -882,6 +882,19 @@
       ],
       "artifacts": []
     },
+    "cosmology.bbn_lithium": {
+      "path": "cosmology/bbn_lithium.plumb",
+      "sha256": "483dc8e6b797754d8ddeec6142974320232329c956c641f7c4205ae5d766618f",
+      "byte_length": 2655,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.bbn.lithium",
+        "std.cosmology.bbn.primordial",
+        "std.cosmology.cmb.planck_2018",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "cosmology.cluster_erass1": {
       "path": "cosmology/cluster_erass1.plumb",
       "sha256": "f888fa410efe11a3f903701b36caf7187539a1613e6b2996324d1c8b4582f83a",

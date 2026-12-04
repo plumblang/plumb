@@ -1153,6 +1153,18 @@
         "data/bbn_interacting_yields.table.json"
       ]
     },
+    "std.cosmology.bbn.lithium": {
+      "path": "cosmology/bbn/lithium.plumb",
+      "sha256": "5822055328a9864a9fef9d30e30d56bea95fce1ac5edd69703f1e75a381f1d55",
+      "byte_length": 4743,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.bbn.primordial",
+        "std.cosmology.flrw",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.bbn.pisanti": {
       "path": "cosmology/bbn/pisanti.plumb",
       "sha256": "9a66d6c1ad0f16f8542ecb04b4a96810806a1655de5868d3e7757afb4b9e80e4",
