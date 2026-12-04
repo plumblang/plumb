@@ -1,0 +1,12 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "stars_pop_age_glazebrook",
+  "items": [
+    {
+      "id": "zf_uds_7329",
+      "role": "zfuds7329.half_mass_lookback",
+      "unit": "Gyr",
+      "coordinate": "zf_uds_7329"
+    }
+  ]
+}

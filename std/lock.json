@@ -290,6 +290,20 @@
       ],
       "artifacts": []
     },
+    "std.astronomy.stars.stellar_population_ages": {
+      "path": "astronomy/stars/stellar_population_ages.plumb",
+      "sha256": "0ca3b72b8805a7effcd3a11f3314c2ae0b40d3be7e73690089fab3625d12eb30",
+      "byte_length": 3302,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.cosmology.flrw"
+      ],
+      "artifacts": [
+        "data/stars_pop_age_glazebrook.axes.json",
+        "data/stars_pop_age_glazebrook.table.json"
+      ]
+    },
     "std.astronomy.stars.subgiant_isochrones": {
       "path": "astronomy/stars/subgiant_isochrones.plumb",
       "sha256": "be5d1a7727cd4122d2089a2c04e11c2a097e200407f24372cea41f17bab2d4f2",
@@ -981,10 +995,10 @@
     },
     "std.cosmology.age": {
       "path": "cosmology/age.plumb",
-      "sha256": "5d02d38973e2a883bbf03c44ee887b062f45a7f5b1c6fdd5af8be130a3084188",
-      "byte_length": 1845,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "518eadee1e30339b4cc3e1d097ae30c48d5e898b35f150889c4a7241c607ae96",
+      "byte_length": 2375,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.flrw",
         "std.astronomy.ladder.parallax"
@@ -3932,6 +3946,16 @@
       "path": "data/stars_47tuc_salaris_peak.table.json",
       "sha256": "ae384b38a5eff112f4e231335f549445e9c37c24afd455f44bb55799edfb5ab1",
       "byte_length": 764
+    },
+    "data/stars_pop_age_glazebrook.axes.json": {
+      "path": "data/stars_pop_age_glazebrook.axes.json",
+      "sha256": "a5d8ecf17642a1f90f1f1c06a04b2769c25ad7623aeaafc0386c33fafd0d9fab",
+      "byte_length": 243
+    },
+    "data/stars_pop_age_glazebrook.table.json": {
+      "path": "data/stars_pop_age_glazebrook.table.json",
+      "sha256": "424ee8b7c2213627d37135773828b16a8ad3e845013bf1c6c2878cdd8e15d302",
+      "byte_length": 434
     },
     "data/stars_subgiant_bond_2013_errors.axes.json": {
       "path": "data/stars_subgiant_bond_2013_errors.axes.json",

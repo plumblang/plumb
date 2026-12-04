@@ -10,6 +10,15 @@ def age_kernel(x, om) = 2 * x^2 / sqrt(om + (1 - om) * x^6)
 
 def flat_age(h: km/s/Mpc, om): Gyr = integral(x in range(0, 1), age_kernel(x, om)) / h
 
+assumption regime.flat_matter_lambda_age: RegimeApproximation "Use the cosmic proper time in a spatially flat matter-plus-Lambda background with radiation neglected."
+
+-- Integrate the same age kernel up to a = 1/(1+z), using the asinh primitive.
+def flat_age_at_redshift(h: km/s/Mpc, om, z): Gyr =
+  if h > 0 km/s/Mpc and 0 < om <= 1 and z >= 0 then
+    if om == 1 then 2 / (3 * h * (1 + z)^(3 / 2)) else
+      let x = sqrt((1 - om) / om) / (1 + z)^(3 / 2) in ln(x + sqrt(1 + x^2)) / (3 / 2 * h * sqrt(1 - om))
+  else 1 Gyr / 0
+
 -- NGC 6397 is in Valcin 2021 Table 6 and meets the reused HST catalogue
 -- metallicity cut (Valcin 2025 Table 5; 2026 §§2–3). NGC 104 does not.
 inference valcin_clusters: cosmo.posterior_lineage {

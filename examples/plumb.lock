@@ -269,6 +269,18 @@
       ],
       "artifacts": []
     },
+    "astronomy.stars_population_ages": {
+      "path": "astronomy/stars_population_ages.plumb",
+      "sha256": "aa72d5ec56ad71e0c7225567759c18feb67a28f601dd0e4331c612d3593a8559",
+      "byte_length": 3848,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.astronomy.stars.stellar_population_ages",
+        "std.cosmology.age"
+      ],
+      "artifacts": []
+    },
     "astronomy.stars_subgiant_isochrones": {
       "path": "astronomy/stars_subgiant_isochrones.plumb",
       "sha256": "7e15b45e3b938c038d4f89c92e5b0a5fae8bc9a5d66ac7ff8285f114a854ba2a",

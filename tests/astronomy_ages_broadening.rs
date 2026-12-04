@@ -81,3 +81,29 @@ fn white_dwarf_clocks_refuse_joint_scoring_for_the_shared_cluster() {
         assert!(measures["overlap.first"].contains("benchmark.cluster_ngc6397"));
     }
 }
+
+#[test]
+fn galaxy_age_rejects_insufficient_cosmic_time_on_one_side_only() {
+    let report = check_example("stars_population_ages");
+    let pass = &report.findings["zfuds7329_flat_lcdm_allows_age"];
+    let fast = &report.findings["zfuds7329_fast_expansion_excludes_age"];
+    let older = &report.findings["zfuds7329_older_background_still_allows_age"];
+    assert_eq!(pass.disposition.class_key(), "compared");
+    assert_eq!(fast.disposition.class_key(), "conflict");
+    assert_eq!(older.disposition.class_key(), "compared");
+    assert_blocked(
+        &report,
+        "zfuds7329_missing_sfh",
+        RefusalReason::IncompatibleConditioning,
+    );
+    assert_blocked(
+        &report,
+        "zfuds7329_missing_formation_bridge",
+        RefusalReason::MissingBridge,
+    );
+    assert_blocked(
+        &report,
+        "zfuds7329_shared_spectrum",
+        RefusalReason::UnknownDatasetDependence,
+    );
+}

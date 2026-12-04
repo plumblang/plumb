@@ -1,0 +1,69 @@
+-- Test the time available for half the stellar mass to form in ZF-UDS-7329.
+import std.astronomy.stars.stellar_population_ages
+import std.cosmology.age (flat_age_at_redshift, regime.flat_matter_lambda_age)
+
+-- The cosmological models here describe the late-time dust + Lambda
+-- background. Trial z_form = 11 specifies a lower bound on the time of
+-- half-mass formation; it is not a redshift measurement.
+def zfuds7329_trial_age(hubble: km/s/Mpc, z): Gyr = flat_age_at_redshift(hubble, 0.3, z)
+
+-- Use the high side of the redshift width for the pass and the low side
+-- for the conflict, making the available time smaller and larger respectively.
+-- The two-sigma excess threshold is a declared one-sided budget.
+compare zfuds7329_flat_lcdm_allows_age: glazebrook_2024_zfuds7329_t50 ~ zfuds7329_cosmic_age_bound(zfuds7329_trial_age(70 km/s/Mpc, zfuds7329_redshift + zfuds7329_redshift_width), zfuds7329_trial_age(70 km/s/Mpc, 11))
+  assuming regime.flat_matter_lambda_age, regime.zfuds7329_fastpp_sfh, regime.zfuds7329_chabrier_imf, calibration.zfuds7329_fastpp_sed
+  accept excess <= 2
+  expect compared
+  by gaussian_bound
+
+compare zfuds7329_fast_expansion_excludes_age: glazebrook_2024_zfuds7329_t50 ~ zfuds7329_cosmic_age_bound(zfuds7329_trial_age(130 km/s/Mpc, zfuds7329_redshift - zfuds7329_redshift_width), zfuds7329_trial_age(130 km/s/Mpc, 11))
+  assuming regime.flat_matter_lambda_age, regime.zfuds7329_fastpp_sfh, regime.zfuds7329_chabrier_imf, calibration.zfuds7329_fastpp_sed
+  accept excess <= 2
+  expect conflict declared_budget_exceeded
+  by gaussian_bound
+
+compare zfuds7329_older_background_still_allows_age: glazebrook_2024_zfuds7329_t50 ~ zfuds7329_cosmic_age_bound(zfuds7329_trial_age(50 km/s/Mpc, zfuds7329_redshift), zfuds7329_trial_age(50 km/s/Mpc, 11))
+  assuming regime.flat_matter_lambda_age, regime.zfuds7329_fastpp_sfh, regime.zfuds7329_chabrier_imf, calibration.zfuds7329_fastpp_sed
+  accept excess <= 2
+  expect compared
+  by gaussian_bound
+
+compare zfuds7329_missing_sfh: glazebrook_2024_zfuds7329_t50 ~ zfuds7329_cosmic_age_bound(zfuds7329_trial_age(70 km/s/Mpc, zfuds7329_redshift), zfuds7329_trial_age(70 km/s/Mpc, 11))
+  assuming regime.flat_matter_lambda_age, regime.zfuds7329_chabrier_imf, calibration.zfuds7329_fastpp_sed
+  expect blocked incompatible_conditioning from regime.zfuds7329_fastpp_sfh
+  by gaussian_bound
+
+theory cosmic_age_without_galaxy_formation {
+  predict zfuds7329.observation_epoch = zfuds7329_trial_age(70 km/s/Mpc, zfuds7329_redshift)
+}
+
+compare zfuds7329_missing_formation_bridge: glazebrook_2024_zfuds7329_t50 ~ cosmic_age_without_galaxy_formation
+  assuming regime.flat_matter_lambda_age, regime.zfuds7329_fastpp_sfh, regime.zfuds7329_chabrier_imf, calibration.zfuds7329_fastpp_sed
+  expect blocked missing_bridge
+  by gaussian_ldlt
+
+claim zfuds7329_spectroscopic_redshift:
+  sum(r in glazebrook_2024_zfuds7329_summary, abs(r["z"] - zfuds7329_redshift) + abs(r["z_error"] - zfuds7329_redshift_width)) == 0
+  expect conditional_result
+  by exact_rational
+
+claim zfuds7329_fastpp_reported_age:
+  sum(r in glazebrook_2024_zfuds7329_summary, abs(r["t50"] - zfuds7329_t50) + abs(r["t50_error"] - zfuds7329_t50_width)) == 0 Gyr
+  expect conditional_result
+  by exact_rational
+
+theory zfuds7329_spectral_summaries {
+  predict zfuds7329.redshift = 3.205
+  predict zfuds7329.half_mass_lookback = 1.52 Gyr
+}
+
+compare zfuds7329_shared_spectrum: glazebrook_2024_zfuds7329_z, glazebrook_2024_zfuds7329_t50 ~ zfuds7329_spectral_summaries
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- In the matter-only limit the age scales as a^(3/2).
+claim flat_matter_only_age_at_redshift:
+  abs(8 * flat_age_at_redshift(70 km/s/Mpc, 1, 3) / flat_age_at_redshift(70 km/s/Mpc, 1, 0) - 1) <= 1e-12
+  assuming regime.flat_matter_lambda_age
+  expect conditional_result
+  by interval_enclosure

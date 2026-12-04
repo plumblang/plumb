@@ -1,0 +1,22 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "stars_pop_age_glazebrook_table",
+  "axis_manifest_sha256": "a5d8ecf17642a1f90f1f1c06a04b2769c25ad7623aeaafc0386c33fafd0d9fab",
+  "columns": [
+    "z",
+    "z_error",
+    "t50",
+    "t50_error"
+  ],
+  "rows": [
+    {
+      "label": "zf_uds_7329",
+      "values": {
+        "z": "3.205",
+        "z_error": "0.005",
+        "t50": "1.52",
+        "t50_error": "0.16"
+      }
+    }
+  ]
+}

@@ -148,6 +148,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/stars/solar_cno.plumb"),
     ),
     (
+        "std.astronomy.stars.stellar_population_ages",
+        "std/astronomy/stars/stellar_population_ages.plumb",
+        include_str!("../std/astronomy/stars/stellar_population_ages.plumb"),
+    ),
+    (
         "std.astronomy.stars.subgiant_isochrones",
         "std/astronomy/stars/subgiant_isochrones.plumb",
         include_str!("../std/astronomy/stars/subgiant_isochrones.plumb"),
@@ -2082,6 +2087,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/stars_47tuc_salaris_peak.table.json",
         include_str!("../std/data/stars_47tuc_salaris_peak.table.json"),
+    ),
+    (
+        "data/stars_pop_age_glazebrook.axes.json",
+        include_str!("../std/data/stars_pop_age_glazebrook.axes.json"),
+    ),
+    (
+        "data/stars_pop_age_glazebrook.table.json",
+        include_str!("../std/data/stars_pop_age_glazebrook.table.json"),
     ),
     (
         "data/stars_subgiant_bond_2013_errors.axes.json",
