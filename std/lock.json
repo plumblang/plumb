@@ -1836,6 +1836,17 @@
       ],
       "artifacts": []
     },
+    "std.gravity.gw_strong_field": {
+      "path": "gravity/gw_strong_field.plumb",
+      "sha256": "64584be6257c35cb54af3c3ec421076a75d378ec0cae8d8c2dee2434e1e310ab",
+      "byte_length": 12166,
+      "revision": 1,
+      "imports": [
+        "std.gravity.gw_propagation",
+        "std.gravity.horizon_scale"
+      ],
+      "artifacts": []
+    },
     "std.gravity.horizon_scale": {
       "path": "gravity/horizon_scale.plumb",
       "sha256": "db2dcf23c5263dcf8f3e67f8343ff044c4e6331c2963b60e90cfa5495a42c3fd",

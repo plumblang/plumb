@@ -1,0 +1,201 @@
+import std.gravity.gw_strong_field
+import std.gravity.gw_propagation
+import std.gravity.horizon_scale
+import std.relativity (gw170817_grb_lag, multimessenger.photon_minus_gw_emission)
+
+theory massive_graviton_propagation {
+  mass_energy in [1e-23, 1e-23] eV
+  assume ontology.gwtc4_massive_graviton, regime.gwtc4_single_dispersion, regime.gwtc4_dispersion_distance
+  predict gw_dispersion.a_zero = mass_energy^2
+}
+
+theory quartic_propagation {
+  quartic: eV^-2
+  assume regime.gwtc4_single_dispersion, regime.gwtc4_dispersion_distance
+  predict gw_dispersion.a_four = quartic
+}
+
+theory propagation {
+  a2 in [0, 0]
+  assume regime.gw170817_constant_a_two, regime.gw170817_common_path
+  predict gw_dispersion.a_two = a2
+  predict multimessenger.photon_minus_gw_emission = 1.74 s
+    assuming regime.gw170817_emission_window
+  predict gravity.ngc4993_path_mpc = 40
+    assuming regime.ngc4993_distance_box
+}
+
+-- The massless propagation and unshifted Kerr controls for the frozen strong-field scope.
+theory strong_field_reference extends propagation {
+  assume ontology.gwtc4_massive_graviton, regime.gwtc4_single_dispersion, regime.gwtc4_dispersion_distance
+  assume calibration.gw250114_imr_kerr_reference, regime.gw250114_220_and_221
+  assume regime.common_shadow_scale_transfer, calibration.eht_m87_kerr_plasma, ontology.m87_stellar_dynamics
+  assume ontology.schwarzschild_distant_shadow, ontology.sgra_relativistic_stellar_orbits, calibration.sgra_eht_fiducial_shadow
+  predict gw_dispersion.a_zero = 0 eV^2
+  predict gw250114.overtone_start_over_remnant_time = 6
+  predict gw250114.frequency_221_fraction = 0
+  predict horizon.common_shadow_scale_shift = 0
+}
+
+compare catalog_mass_pass: gwtc4_graviton_mass_ceiling ~ massive_graviton_propagation
+  at mass_energy = 1e-23 eV
+  expect compared
+  by exclusion_contour
+
+compare catalog_mass_conflict: gwtc4_graviton_mass_ceiling ~ massive_graviton_propagation
+  at mass_energy = 3e-23 eV
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare catalog_quartic_pass: gwtc4_a_four ~ quartic_propagation
+  at quartic = 0 eV^-2
+  expect compared
+  by exclusion_contour
+
+compare catalog_quartic_conflict: gwtc4_a_four ~ quartic_propagation
+  at quartic = 300 eV^-2
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare timing_quadratic_pass: gw170817_grb_lag ~ propagation
+  at a2 = 0
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare timing_quadratic_conflict: gw170817_grb_lag ~ propagation
+  at a2 = 2e-15
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+theory unknown_gw_distance {
+  assume ontology.gwtc4_massive_graviton, regime.gwtc4_single_dispersion
+  predict gw_dispersion.a_zero = (1e-23 eV)^2
+}
+
+compare changed_distance_needs_refit: gwtc4_graviton_mass_ceiling ~ unknown_gw_distance
+  expect blocked incompatible_conditioning from regime.gwtc4_dispersion_distance
+  by exclusion_contour
+
+theory ringdown {
+  start in [6, 6]
+  overtone_shift in [0, 0]
+  overtone_damping_shift in [0, 0]
+  damping_shift in [0, 0]
+  assume calibration.gw250114_imr_kerr_reference, regime.gw250114_220_and_221, regime.gw250114_full_signal_pseobnr
+  predict gw250114.overtone_start_over_remnant_time = start
+  predict gw250114.frequency_221_fraction = overtone_shift
+  predict gw250114.damping_221_fraction = overtone_damping_shift
+  predict gw250114.frequency_220_fraction = 0
+  predict gw250114.damping_220_fraction = damping_shift
+}
+
+compare kerr_overtone: gw250114_overtone_frequency ~ ringdown
+  at overtone_shift = 0, start = 6
+  expect compared
+  by exclusion_contour
+
+compare doubled_overtone_frequency: gw250114_overtone_frequency ~ ringdown
+  at overtone_shift = 1, start = 6
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare shifted_ringdown_start: gw250114_overtone_frequency ~ ringdown
+  at overtone_shift = 0, start = 3
+  expect blocked domain_violation
+  by exclusion_contour
+
+compare kerr_overtone_damping: gw250114_overtone_damping ~ ringdown
+  at overtone_damping_shift = 0, start = 6
+  expect compared
+  by exclusion_contour
+
+compare tripled_overtone_damping: gw250114_overtone_damping ~ ringdown
+  at overtone_damping_shift = 2, start = 6
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare overtone_summaries_reuse_strain: gw250114_overtone_frequency, gw250114_overtone_damping ~ ringdown
+  expect blocked unknown_dataset_dependence
+  by exclusion_contour
+
+theory ringdown_without_imr_reference {
+  assume regime.gw250114_220_and_221
+  predict gw250114.overtone_start_over_remnant_time = 6
+  predict gw250114.frequency_221_fraction = 0
+}
+
+compare overtone_requires_imr_reference: gw250114_overtone_frequency ~ ringdown_without_imr_reference
+  expect blocked incompatible_conditioning from calibration.gw250114_imr_kerr_reference
+  by exclusion_contour
+
+compare kerr_fundamental_frequency: gw250114_fundamental_frequency ~ ringdown
+  expect compared
+  by exclusion_contour
+
+compare kerr_fundamental_damping: gw250114_fundamental_damping ~ ringdown
+  at damping_shift = 0
+  expect compared
+  by exclusion_contour
+
+compare doubled_fundamental_damping: gw250114_fundamental_damping ~ ringdown
+  at damping_shift = 1
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+theory shadow_geometry {
+  shift in [0, 0]
+  assume regime.common_shadow_scale_transfer, calibration.eht_m87_kerr_plasma
+  assume ontology.schwarzschild_distant_shadow, ontology.sgra_relativistic_stellar_orbits, calibration.sgra_eht_fiducial_shadow
+  predict horizon.common_shadow_scale_shift = shift
+}
+
+theory stellar_shadow_geometry extends shadow_geometry {
+  assume ontology.m87_stellar_dynamics
+}
+
+theory gas_shadow_geometry extends shadow_geometry {
+  assume ontology.m87_gas_dynamics
+}
+
+compare m87_stellar_kerr: eht_m87_stellar_scale ~ stellar_shadow_geometry
+  at shift = 0
+  expect compared
+  by exclusion_contour
+
+compare m87_gas_kerr: eht_m87_gas_scale ~ gas_shadow_geometry
+  at shift = 0
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare m87_stellar_prior_required: eht_m87_stellar_scale ~ gas_shadow_geometry
+  expect blocked incompatible_conditioning from ontology.m87_stellar_dynamics
+  by exclusion_contour
+
+compare m87_prior_branches_reuse_visibilities: eht_m87_stellar_scale, eht_m87_gas_scale ~ gas_shadow_geometry
+  expect blocked unknown_dataset_dependence
+  by exclusion_contour
+
+compare sgra_zero_shadow_shift: eht_sgra_vlti_shadow_deviation ~ shadow_geometry
+  at shift = 0
+  expect compared
+  by exclusion_contour
+
+-- These targets are independent. The checker still needs a joint likelihood
+-- for a pooled inference and applies each published interval separately.
+compare independent_shadows_need_joint_checker: eht_m87_stellar_scale, eht_sgra_vlti_shadow_deviation ~ stellar_shadow_geometry
+  at shift = 0
+  expect blocked incompatible_conditioning
+  by exclusion_contour
+
+scope separate_shadow_sources {
+  check m87_stellar_kerr
+  check sgra_zero_shadow_shift
+}
+
+scope dispersion_and_counterpart_checks {
+  check catalog_mass_pass
+  check catalog_quartic_pass
+  check timing_quadratic_pass
+}
