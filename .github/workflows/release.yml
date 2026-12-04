@@ -24,7 +24,6 @@ jobs:
     outputs:
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
-      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -51,11 +50,24 @@ jobs:
             fi
           fi
           dist plan --tag "$tag" --output-format=json > plan.json
-          matrix=$(jq -ce '.ci.github.artifacts_matrix' plan.json)
+          jq -e '
+            ([.ci.github.artifacts_matrix[].targets[]] | sort) == [
+              "aarch64-apple-darwin",
+              "aarch64-pc-windows-msvc",
+              "aarch64-unknown-linux-gnu",
+              "aarch64-unknown-linux-musl",
+              "x86_64-apple-darwin",
+              "x86_64-pc-windows-msvc",
+              "x86_64-unknown-linux-gnu",
+              "x86_64-unknown-linux-musl"
+            ]
+          ' plan.json > /dev/null || {
+            echo "dist-workspace.toml targets drifted from release.yml build matrix." >&2
+            exit 1
+          }
           {
             echo "version=$version"
             echo "tag=$tag"
-            echo "matrix=$matrix"
           } >> "$GITHUB_OUTPUT"
 
   verify:
@@ -72,6 +84,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-verify
       - name: Test release scripts
         run: python3 -B -m unittest discover -s .github/scripts
       - name: Verify the crates.io package
@@ -119,15 +134,38 @@ jobs:
     needs: plan
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+      matrix:
+        include:
+          - name: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+            targets: x86_64-unknown-linux-gnu
+          - name: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+            targets: x86_64-unknown-linux-musl
+          - name: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+            targets: aarch64-unknown-linux-gnu
+          - name: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+            targets: aarch64-unknown-linux-musl
+          # Build both macOS targets on one macos-15 runner to halve queue contention and share Cargo cache.
+          - name: apple-darwin
+            runner: macos-15
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+          - name: x86_64-pc-windows-msvc
+            runner: windows-latest
+            targets: x86_64-pc-windows-msvc
+          - name: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+            targets: aarch64-pc-windows-msvc
     runs-on: ${{ matrix.runner }}
-    name: Package ${{ matrix.targets[0] }}
+    name: Package ${{ matrix.name }}
     timeout-minutes: 30
     defaults:
       run:
         shell: bash
     env:
-      TARGET: ${{ matrix.targets[0] }}
+      TARGETS: ${{ matrix.targets }}
       VERSION: ${{ needs.plan.outputs.version }}
       TAG: ${{ needs.plan.outputs.tag }}
       CARGO_PROFILE_DIST_INHERITS: release
@@ -135,9 +173,16 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-build-${{ matrix.name }}
       - uses: ./.github/workflows/install-dist
-      - run: rustup target add "$TARGET"
-      - if: endsWith(matrix.targets[0], '-musl')
+      - name: Install Rust targets
+        run: |
+          for target in $TARGETS; do
+            rustup target add "$target"
+          done
+      - if: contains(matrix.targets, '-musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - name: Prepare WiX 3 and installer source
         if: runner.os == 'Windows'
@@ -158,30 +203,36 @@ jobs:
           set -euo pipefail
           if [[ "$RUNNER_OS" == Windows ]]; then py=python; else py=python3; fi
           mkdir -p upload
-          dist build --artifacts=local --target "$TARGET" --tag "$TAG" \
-            --output-format=json > "upload/$TARGET-dist-manifest.json"
+          for target in $TARGETS; do
+            dist build --artifacts=local --target "$target" --tag "$TAG" \
+              --output-format=json > "upload/$target-dist-manifest.json"
+          done
           "$py" - <<'PY'
           import glob, json, shutil
-          with open(glob.glob('upload/*-dist-manifest.json')[0], encoding='utf-8') as manifest:
-              for path in json.load(manifest)['upload_files']:
-                  shutil.copy2(path, 'upload')
+          for manifest_path in sorted(glob.glob('upload/*-dist-manifest.json')):
+              with open(manifest_path, encoding='utf-8') as manifest:
+                  for path in json.load(manifest)['upload_files']:
+                      shutil.copy2(path, 'upload')
           PY
       - name: Smoke-test the native binary
         env:
           PLUMB_LEAN_DISABLE: '1'
         run: |
-          case "$RUNNER_ARCH:$TARGET" in
-            X64:x86_64-*|ARM64:aarch64-*)
-              binary="target/$TARGET/dist/plumb"
-              if [[ "$RUNNER_OS" == Windows ]]; then binary+=.exe; fi
-              test "$("$binary" --version)" = "plumb $VERSION"
-              "$binary" lsp --help >/dev/null
-              "$binary" validate
-              ;;
-          esac
+          set -euo pipefail
+          for target in $TARGETS; do
+            case "$RUNNER_ARCH:$target" in
+              X64:x86_64-*|ARM64:aarch64-*)
+                binary="target/$target/dist/plumb"
+                if [[ "$RUNNER_OS" == Windows ]]; then binary+=.exe; fi
+                test "$("$binary" --version)" = "plumb $VERSION"
+                "$binary" lsp --help >/dev/null
+                "$binary" validate
+                ;;
+            esac
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: dist-${{ matrix.targets[0] }}
+          name: dist-${{ matrix.name }}
           path: upload/
           if-no-files-found: error
 
