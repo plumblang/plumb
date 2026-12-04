@@ -522,7 +522,7 @@ scope distance_tests {
 }
 ```
 
-For a single published limit or interval, omit `accept` (for example, `check mass: published_mass_ceiling`). Plumb compares the predicted enclosure with the published endpoints. A box that straddles an endpoint can remain unresolved. The contour contributes no χ² term to the joint Gaussian check.
+For a single published limit or interval, write `check endpoint: observation by exclusion_contour`. Its published endpoints supply the acceptance criterion. Plumb compares the predicted enclosure (or point value when parameters are fixed via `plumb audit --fix`) against the published endpoints; a box that straddles an endpoint remains unresolved. Plumb evaluates each endpoint block individually, lists evaluated block IDs in `global_joint.measures["joint.endpoints"]`, and builds the joint Gaussian score from Gaussian blocks only.
 
 Frozen scope policies:
 - `baseline <theory>` — sets the reference theory used to measure a candidate's added `free_parameters` (when the candidate extends the baseline) and `dropped_assumptions`.

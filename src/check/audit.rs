@@ -1,5 +1,7 @@
 use super::{Disposition, ElaboratedProgram, Finding, resolve_program};
-use crate::domain::{ObligationId, RefusalReason};
+use crate::domain::{
+    EvidenceMethod, ExecutionState, ObligationId, Outcome, PremiseAdmissibility, RefusalReason,
+};
 use crate::evaluate::consistency::evaluate_joint_blocks;
 use crate::evaluate::graph::{audit_observation, detect_aliased_data_leaves};
 use crate::stdlib::is_std_module;
@@ -800,33 +802,65 @@ impl Audit<'_> {
             }
         }
         let mut covered = Vec::new();
+        let mut endpoints = Vec::new();
         for entry in &scope.entries {
             if let ScopeEntry::AuditBlock { name, .. } = &entry.node {
                 let id = scope.block_id(&name.text);
                 let cmp = block(p, routed, &id);
-                // Contour passes certify the full admitted box and supply no joint likelihood.
-                if cmp.method.name.text != "exclusion_contour"
-                    && matches!(findings[&id].disposition, Disposition::Evaluated { .. })
-                {
-                    covered.push(cmp);
+                if matches!(findings[&id].disposition, Disposition::Evaluated { .. }) {
+                    if cmp.method.name.text == "exclusion_contour" {
+                        endpoints.push(id);
+                    } else {
+                        covered.push(cmp);
+                    }
                 }
             }
         }
-        if self.mode != AuditMode::BackendPoint && covered.len() >= 2 {
-            let (joint, excluded) = global_joint(
+        if self.mode == AuditMode::BackendPoint {
+            return Vec::new();
+        }
+        let joint_id = scope.block_id("global_joint");
+        let (mut joint, excluded) = if covered.len() >= 2 {
+            global_joint(
                 program,
-                &scope.block_id("global_joint"),
+                &joint_id,
                 &covered,
                 findings,
                 self.mode != AuditMode::Search,
                 memo,
                 factors,
-            );
-            findings.insert(joint.obligation_id.clone(), joint);
-            excluded
+            )
+        } else if endpoints.is_empty() || self.mode != AuditMode::Search {
+            return Vec::new();
         } else {
-            Vec::new()
+            (
+                Finding {
+                    obligation_id: joint_id.clone(),
+                    observed: Vec::new(),
+                    execution: ExecutionState::Completed,
+                    premise_admissibility: PremiseAdmissibility::Unchecked,
+                    disposition: Disposition::Evaluated {
+                        outcome: Outcome::ConditionalResult {
+                            method: EvidenceMethod::StatisticalComparison,
+                            detail: "Published endpoints were evaluated individually.".into(),
+                        },
+                    },
+                    assumptions: Default::default(),
+                    active_biases: Vec::new(),
+                    checker_id: None,
+                    bridge_id: None,
+                    measures: BTreeMap::new(),
+                },
+                Vec::new(),
+            )
+        };
+        if !endpoints.is_empty() {
+            joint
+                .measures
+                .insert("joint.endpoints".into(), endpoints.join(","));
         }
+        findings.insert(joint_id, joint);
+        excluded
     }
 }
 
@@ -947,7 +981,7 @@ pub(super) fn global_joint(
 mod tests {
     use super::*;
     use crate::check::{MemoryStore, audit_with_modules};
-    use crate::domain::RefusalReason;
+    use crate::domain::{AuditStatus, ConflictKind, Outcome, RefusalReason};
     use crate::syntax::parser::{format, parse};
 
     const CONTOUR_SCOPE: &str = r#"
@@ -960,7 +994,7 @@ inference contour: demo.shift {
 }
 scope frozen {
   allow regime.fit
-  check region: contour
+  check region: contour by exclusion_contour
 }
 "#;
 
@@ -973,7 +1007,7 @@ scope frozen {
         for library in [CONTOUR_SCOPE, &limit_scope] {
             let library_file = SourceFile::with_id(FileId(1), "referee.plumb", library);
             let canonical = format(&parse(&library_file).module, &library_file);
-            assert!(canonical.contains("check region: contour\n"));
+            assert!(canonical.contains("check region: contour by exclusion_contour\n"));
             let libraries = BTreeMap::from([("referee".into(), library_file)]);
             for (bounds, grant, expected) in [
                 ("in [0, 1]", "assume regime.fit", "compared"),
@@ -1003,34 +1037,155 @@ scope frozen {
     #[test]
     fn scope_contour_without_accept_rejects_replacement_budgets() {
         let library = CONTOUR_SCOPE.replace(
-            "check region: contour",
-            "check region: contour when contour accept chi2 <= 4",
+            "check region: contour by exclusion_contour",
+            "check region: contour by exclusion_contour when contour accept chi2 <= 4",
         );
+        let parsed = parse(&SourceFile::with_id(FileId(1), "referee.plumb", &library));
+        assert!(
+            parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.code == Code::UnexpectedToken),
+            "expected UnexpectedToken, got {:?}",
+            parsed.diagnostics
+        );
+    }
+
+    fn audit_endpoint_scope(library: &str, candidate: &str) -> crate::check::Report {
         let report = audit_with_modules(
-            &[SourceFile::new(
-                "candidate.plumb",
-                "theory proposal { assume regime.fit predict demo.shift = 0 }",
-            )],
+            &[SourceFile::new("candidate.plumb", candidate)],
             &BTreeMap::from([(
                 "referee".into(),
-                SourceFile::with_id(FileId(1), "referee.plumb", &library),
+                SourceFile::with_id(FileId(1), "referee.plumb", library),
             )]),
             &MemoryStore::default(),
             "proposal",
             "frozen",
             None,
         );
-        let [diagnostic] = report.diagnostics.as_slice() else {
-            panic!("expected one diagnostic, got {:?}", report.diagnostics);
-        };
-        assert_eq!(diagnostic.code, Code::MissingClause);
-        assert!(diagnostic.message.contains("without an accept budget"));
-        assert!(
-            diagnostic
-                .help
-                .iter()
-                .any(|help| help.contains("without replacement budgets"))
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        report
+    }
+
+    const ENDPOINT_SCOPE_DATA: &str = r#"
+role test.first: Dimensionless
+role test.second: Dimensionless
+role test.signal: Dimensionless
+measurement data_a: test.first = 0 +- 1
+measurement data_b: test.second = 4 +- 1
+measurement edge: test.signal {
+  value 1
+  noise published_limit(confidence = 0.95)
+}
+"#;
+
+    #[test]
+    fn evaluated_endpoints_leave_passing_audits_covered() {
+        let gaussian_checks = [
+            "check first: data_a accept chi2 <= 1",
+            "check second: data_b accept chi2 <= 1",
+        ];
+        for count in 0..=gaussian_checks.len() {
+            let gaussian = gaussian_checks[..count].join("\n");
+            let report = audit_endpoint_scope(
+                &format!(
+                    "{ENDPOINT_SCOPE_DATA}\nscope frozen {{\ncheck endpoint: edge by exclusion_contour\n{gaussian}\n}}"
+                ),
+                "theory proposal { predict test.first = 0 predict test.second = 4 predict test.signal = 1 }",
+            );
+            let summary = report.audit_summary.unwrap();
+            assert_eq!(summary.status, AuditStatus::NotContradicted, "{count}");
+            assert!(summary.secondary_statuses.is_empty());
+            assert_eq!(report.coverage.uncovered, Some(0));
+            assert!(report.coverage.joint_excluded.is_empty());
+            let endpoint = &report.findings["frozen::endpoint"];
+            assert_eq!(endpoint.disposition.class_key(), "compared");
+            let joint = &report.findings["frozen::global_joint"];
+            assert_eq!(joint.measures["joint.endpoints"], "frozen::endpoint");
+            assert!(!joint.measures.contains_key("joint.excluded"));
+            if count == 2 {
+                assert_eq!(joint.disposition.class_key(), "compared");
+                assert_eq!(
+                    joint.measures["joint.blocks"],
+                    "frozen::first,frozen::second"
+                );
+            } else {
+                assert_eq!(joint.disposition.class_key(), "conditional_result");
+                assert!(!joint.measures.contains_key("joint.blocks"));
+            }
+        }
+    }
+
+    #[test]
+    fn endpoint_scope_block_refuses_gaussian_data() {
+        let report = audit_endpoint_scope(
+            &format!(
+                "{ENDPOINT_SCOPE_DATA}\nscope frozen {{ check endpoint: data_a by exclusion_contour }}"
+            ),
+            "theory proposal { predict test.first = 0 }",
         );
+        assert_eq!(report.audit_summary.unwrap().status, AuditStatus::Uncovered);
+        assert_eq!(report.coverage.uncovered, Some(1));
+        assert!(report.coverage.joint_excluded.is_empty());
+        assert!(matches!(
+            &report.findings["frozen::endpoint"].disposition,
+            Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(name), detail }
+                if name == "data_a" && detail.contains("requires a published upper limit or scalar interval")
+        ));
+        assert!(!report.findings.contains_key("frozen::global_joint"));
+    }
+
+    #[test]
+    fn endpoint_conflicts_are_evidence_alongside_gaussian_conflict_cores() {
+        let scope = r#"
+theory reference {
+  x in [0, 4]
+  predict test.first = x
+  predict test.second = x
+  predict test.signal = 2
+}
+scope frozen {
+  baseline reference
+  check endpoint: edge by exclusion_contour
+  check first: data_a accept chi2 <= 1
+  check second: data_b accept chi2 <= 1
+}
+"#;
+        let library = format!("{ENDPOINT_SCOPE_DATA}{scope}");
+        let report = audit_endpoint_scope(
+            &library,
+            "theory proposal extends reference { predict test.second = 4 }",
+        );
+        let summary = report.audit_summary.unwrap();
+        assert_eq!(summary.status, AuditStatus::Contradicted);
+        assert!(summary.secondary_statuses.is_empty());
+        assert!(matches!(
+            report.findings["frozen::endpoint"].disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Conflict {
+                    kind: ConflictKind::DeclaredBudgetExceeded,
+                    ..
+                }
+            }
+        ));
+        let joint = &report.findings["frozen::global_joint"];
+        assert_eq!(joint.disposition.class_key(), "compared");
+        assert_eq!(joint.measures["joint.endpoints"], "frozen::endpoint");
+        assert!(report.coverage.joint_excluded.is_empty());
+
+        let accommodated = audit_endpoint_scope(
+            &library,
+            r#"theory proposal extends reference {
+  step in [0, 4]
+  predict test.second = x + step
+  predict test.signal = 1
+}"#,
+        );
+        let summary = accommodated.audit_summary.unwrap();
+        assert_eq!(summary.status, AuditStatus::Accommodation, "{summary:?}");
+        let evidence = summary.accommodation.unwrap();
+        assert_eq!(evidence.parameters, ["step"]);
+        assert_eq!(evidence.conflict_core, ["data_a", "data_b", "edge"]);
     }
 
     #[test]

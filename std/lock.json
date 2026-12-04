@@ -1839,9 +1839,10 @@
     },
     "std.gravity.gw_strong_field": {
       "path": "gravity/gw_strong_field.plumb",
-      "sha256": "64584be6257c35cb54af3c3ec421076a75d378ec0cae8d8c2dee2434e1e310ab",
-      "byte_length": 12166,
-      "revision": 1,
+      "sha256": "06e6fd3a870cd18b21d937903b655d57e0f999d029a77443e015fa8899a7a8c0",
+      "byte_length": 12250,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.gravity.gw_propagation",
         "std.gravity.horizon_scale"

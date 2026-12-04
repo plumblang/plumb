@@ -631,7 +631,9 @@ impl Formatter<'_> {
                             after,
                         } => {
                             let mut text = format!("check {}: {}", name.text, paths_text(observed));
-                            if !accept.is_empty() {
+                            if accept.is_empty() {
+                                text.push_str(" by exclusion_contour");
+                            } else {
                                 text.push_str(" accept ");
                                 text.push_str(&exprs_text(accept));
                             }

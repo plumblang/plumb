@@ -162,9 +162,9 @@ scope std.gravity.gw_strong_field {
   allow regime.gw170817_constant_a_two, regime.tensor_speed_in_gw_band, regime.gw170817_common_path, regime.ngc4993_distance_box, regime.gw170817_emission_window, ontology.gwtc4_massive_graviton, regime.gwtc4_single_dispersion, regime.gwtc4_dispersion_distance, calibration.gw250114_imr_kerr_reference, regime.gw250114_220_and_221, regime.common_shadow_scale_transfer, calibration.eht_m87_kerr_plasma, ontology.m87_stellar_dynamics, ontology.schwarzschild_distant_shadow, ontology.sgra_relativistic_stellar_orbits, calibration.sgra_eht_fiducial_shadow
   check counterpart_arrival: gw170817_grb_lag accept chi2 <= 1
   -- One published reduction per shared strain or visibility dataset.
-  check graviton_mass: gwtc4_graviton_mass_ceiling
-  check overtone_frequency: gw250114_overtone_frequency
-  check m87_shadow: eht_m87_stellar_scale
-  check sgra_shadow: eht_sgra_vlti_shadow_deviation
+  check graviton_mass: gwtc4_graviton_mass_ceiling by exclusion_contour
+  check overtone_frequency: gw250114_overtone_frequency by exclusion_contour
+  check m87_shadow: eht_m87_stellar_scale by exclusion_contour
+  check sgra_shadow: eht_sgra_vlti_shadow_deviation by exclusion_contour
   open polarization_evidence "GWTC-4.0 Tests of GR Paper I (LVK P2500065-v7, Sec. 5, Tables 8–9) reports log10 Bayes factors of -14.72 ± 0.59 for pure scalar versus tensor and -5.33 ± 0.58 for pure vector versus tensor. These compare hypotheses under the published priors. Arbitrary mixtures need a strain and detector-response model plus a Bayesian evidence checker."
 }

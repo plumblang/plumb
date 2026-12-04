@@ -1406,28 +1406,51 @@ impl<'a> Parser<'a> {
                         ));
                     };
                     let observed = self.list(Self::path)?;
-                    let mut accept = Vec::new();
-                    while self.eat_kw(Kw::Accept).is_some() {
-                        accept.extend(self.list(Self::expr)?);
-                    }
-                    let mut replacements = Vec::new();
-                    while self.eat_word("when").is_some() {
-                        let observed = self.list(Self::path)?;
-                        self.expect_kw(Kw::Accept)?;
-                        let accept = self.expr()?;
-                        if !matches!(&accept.kind, ExprKind::Chain { first, links }
-                            if matches!(&first.kind, ExprKind::Name(p) if p.dotted() == "chi2")
-                            && matches!(links.as_slice(), [(CmpOp::Lt | CmpOp::Le, Expr { kind: ExprKind::Number(_), .. })]))
-                        {
+                    let (accept, replacements) = if self.eat_kw(Kw::By).is_some() {
+                        let method = self.ident()?;
+                        if method.text != "exclusion_contour" || observed.len() != 1 {
                             return Err(Box::new(Diagnostic::syntax_error(
-                                Code::InvalidSupersession,
-                                accept.span,
-                                "a replacement budget requires a fixed upper cut on the block's chi2",
-                                "use `when observation accept chi2 <= 4` with a nonnegative, dimensionless number",
+                                Code::UnexpectedToken,
+                                method.span,
+                                "a published endpoint block requires one observation and exclusion_contour",
+                                "write `check name: observation by exclusion_contour`",
                             )));
                         }
-                        replacements.push(ReplacementBudget { observed, accept });
-                    }
+                        if let Some(when_span) = self.eat_word("when") {
+                            return Err(Box::new(Diagnostic::syntax_error(
+                                Code::UnexpectedToken,
+                                when_span,
+                                "a published endpoint block cannot declare replacement budgets",
+                                "remove `when ...` or supply an `accept` budget for a Gaussian block",
+                            )));
+                        }
+                        (Vec::new(), Vec::new())
+                    } else {
+                        self.expect_kw(Kw::Accept)?;
+                        let mut accept = self.list(Self::expr)?;
+                        while self.eat_kw(Kw::Accept).is_some() {
+                            accept.extend(self.list(Self::expr)?);
+                        }
+                        let mut replacements = Vec::new();
+                        while self.eat_word("when").is_some() {
+                            let observed = self.list(Self::path)?;
+                            self.expect_kw(Kw::Accept)?;
+                            let accept = self.expr()?;
+                            if !matches!(&accept.kind, ExprKind::Chain { first, links }
+                                if matches!(&first.kind, ExprKind::Name(p) if p.dotted() == "chi2")
+                                && matches!(links.as_slice(), [(CmpOp::Lt | CmpOp::Le, Expr { kind: ExprKind::Number(_), .. })]))
+                            {
+                                return Err(Box::new(Diagnostic::syntax_error(
+                                    Code::InvalidSupersession,
+                                    accept.span,
+                                    "a replacement budget requires a fixed upper cut on the block's chi2",
+                                    "use `when observation accept chi2 <= 4` with a nonnegative, dimensionless number",
+                                )));
+                            }
+                            replacements.push(ReplacementBudget { observed, accept });
+                        }
+                        (accept, replacements)
+                    };
                     ScopeEntry::AuditBlock {
                         name: name.clone(),
                         observed,
@@ -2454,6 +2477,49 @@ fn cmp_direction(op: CmpOp) -> Option<bool> {
         CmpOp::Lt | CmpOp::Le => Some(true),
         CmpOp::Gt | CmpOp::Ge => Some(false),
         CmpOp::Eq | CmpOp::Ne => None,
+    }
+}
+
+#[cfg(test)]
+mod endpoint_scope_tests {
+    use super::*;
+
+    #[test]
+    fn endpoint_block_requires_the_contour_checker_and_one_observation() {
+        for block in [
+            "check endpoint: edge by gaussian_ldlt",
+            "check endpoint: edge, other by exclusion_contour",
+        ] {
+            let file = SourceFile::new("entry.plumb", format!("scope frozen {{ {block} }}"));
+            let parsed = parse(&file);
+            assert_eq!(parsed.diagnostics.len(), 1, "{block}: {parsed:?}");
+            let diagnostic = &parsed.diagnostics[0];
+            assert_eq!(diagnostic.code, Code::UnexpectedToken, "{block}");
+            assert_eq!(
+                file.slice(diagnostic.primary.span),
+                block.rsplit_once(" by ").unwrap().1,
+            );
+        }
+    }
+
+    #[test]
+    fn endpoint_scope_block_formats_and_round_trips() {
+        let file = SourceFile::new(
+            "entry.plumb",
+            "scope frozen { check endpoint:edge by exclusion_contour }",
+        );
+        let parsed = parse(&file);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let formatted = format(&parsed.module, &file);
+        assert_eq!(
+            formatted,
+            "scope frozen {\n  check endpoint: edge by exclusion_contour\n}\n"
+        );
+        let canonical = SourceFile::new("formatted.plumb", &formatted);
+        let again = parse(&canonical);
+        assert!(again.diagnostics.is_empty(), "{:?}", again.diagnostics);
+        assert_eq!(dump(&again.module), dump(&parsed.module));
+        assert_eq!(format(&again.module, &canonical), formatted);
     }
 }
 
