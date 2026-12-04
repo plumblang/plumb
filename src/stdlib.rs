@@ -148,6 +148,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/stars/solar_cno.plumb"),
     ),
     (
+        "std.astronomy.stars.subgiant_isochrones",
+        "std/astronomy/stars/subgiant_isochrones.plumb",
+        include_str!("../std/astronomy/stars/subgiant_isochrones.plumb"),
+    ),
+    (
         "std.astronomy.supernovae",
         "std/astronomy/supernovae.plumb",
         include_str!("../std/astronomy/supernovae.plumb"),
@@ -2056,6 +2061,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/spt_d1_ee_tail_windows.csv",
         include_str!("../std/data/spt_d1_ee_tail_windows.csv"),
+    ),
+    (
+        "data/stars_subgiant_bond_2013_errors.axes.json",
+        include_str!("../std/data/stars_subgiant_bond_2013_errors.axes.json"),
+    ),
+    (
+        "data/stars_subgiant_bond_2013_errors.table.json",
+        include_str!("../std/data/stars_subgiant_bond_2013_errors.table.json"),
     ),
     (
         "data/sz_tcmb_hurier_2014.axes.json",

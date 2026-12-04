@@ -289,6 +289,19 @@
       ],
       "artifacts": []
     },
+    "std.astronomy.stars.subgiant_isochrones": {
+      "path": "astronomy/stars/subgiant_isochrones.plumb",
+      "sha256": "be5d1a7727cd4122d2089a2c04e11c2a097e200407f24372cea41f17bab2d4f2",
+      "byte_length": 2629,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw"
+      ],
+      "artifacts": [
+        "data/stars_subgiant_bond_2013_errors.axes.json",
+        "data/stars_subgiant_bond_2013_errors.table.json"
+      ]
+    },
     "std.astronomy.supernovae": {
       "path": "astronomy/supernovae.plumb",
       "sha256": "43b8ee25c33ac343c21f6415f12b22c356137a7e147ab26af9d724eca304b964",
@@ -3882,6 +3895,16 @@
       "path": "data/spt_d1_ee_tail_windows.csv",
       "sha256": "43be9caa4c43bc4af5e63ce5ee407715bd5b0d75542eece755940f55984fec98",
       "byte_length": 2083753
+    },
+    "data/stars_subgiant_bond_2013_errors.axes.json": {
+      "path": "data/stars_subgiant_bond_2013_errors.axes.json",
+      "sha256": "d5aede4ab31242aeed46fde6b1cd2ad88d07a1d2289502e3255f549a88eaaf0f",
+      "byte_length": 1056
+    },
+    "data/stars_subgiant_bond_2013_errors.table.json": {
+      "path": "data/stars_subgiant_bond_2013_errors.table.json",
+      "sha256": "9e83d137d575c469cba36f26273f54dad94446f2fe4507a1d5d59074da2d2c2b",
+      "byte_length": 923
     },
     "data/sz_tcmb_hurier_2014.axes.json": {
       "path": "data/sz_tcmb_hurier_2014.axes.json",

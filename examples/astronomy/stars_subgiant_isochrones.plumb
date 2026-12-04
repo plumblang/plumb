@@ -1,0 +1,73 @@
+-- The Bond et al. clock measures elapsed age after this particular star formed.
+import std.astronomy.stars.subgiant_isochrones
+import std.astronomy.supernovae.ia_rates_dtd (ia_formation_age)
+import std.astronomy.ladder.parallax (stat.box_bound_modeling)
+
+theory hd140283_background {
+  hubble: km/s/Mpc
+  assume regime.hd140283_cosmic_clock, calibration.bond_2013_fgs, regime.bond_2013_victoria
+  predict hd140283.cosmic_age = ia_formation_age(0, hubble, 0.315)
+}
+
+theory hd140283_birth_epoch extends hd140283_background {
+  birth_time: Gyr
+  predict hd140283.formation_delay = birth_time
+}
+
+compare bond_conditional_age: bond_2013_hd140283_age ~ hd140283_birth_epoch
+  at hubble = 64 km/s/Mpc, birth_time = 0.2 Gyr
+  assuming calibration.bond_2013_abundances
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare bond_fast_expansion: bond_2013_hd140283_age ~ hd140283_birth_epoch
+  at hubble = 85 km/s/Mpc, birth_time = 0.2 Gyr
+  assuming calibration.bond_2013_abundances
+  accept chi2 <= 4
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare bond_no_formation_time: bond_2013_hd140283_age ~ hd140283_background
+  at hubble = 64 km/s/Mpc
+  assuming calibration.bond_2013_abundances
+  expect blocked missing_bridge
+  by gaussian_ldlt
+
+compare bond_zero_formation_time: bond_2013_hd140283_age ~ hd140283_birth_epoch
+  at hubble = 64 km/s/Mpc, birth_time = 0 Gyr
+  assuming calibration.bond_2013_abundances
+  expect blocked domain_violation
+  by gaussian_ldlt
+
+compare bond_changed_abundances_need_refit: bond_2013_hd140283_age ~ hd140283_birth_epoch
+  at hubble = 64 km/s/Mpc, birth_time = 0.2 Gyr
+  expect blocked incompatible_conditioning from calibration.bond_2013_abundances
+  by gaussian_ldlt
+
+-- Fig. 1 gives about 13.8 and 13.3 Gyr for initial oxygen increases of 0.15
+-- and 0.30 dex. Test the envelope of those examples and the nominal fit;
+-- its endpoints are rounded and it is a sensitivity trial at fixed microphysics.
+assumption regime.bond_fig1_oxygen_trial: RegimeApproximation "Allow the age offset within the envelope spanned by the three Figure 1 examples and keep the nominal photometric width fixed."
+
+bounded bond_fig1_oxygen_range: abs(delta) <= 0.58 Gyr assuming stat.box_bound_modeling
+
+inference bond_fig1_oxygen_trial: hd140283.elapsed_age = 14.46 +- 0.31 Gyr {
+  assuming stat.gaussian_compressed
+  derived from benchmark.bond_2013_hd140283
+  transform x => x - 0.58 Gyr
+  shared bond_fig1_oxygen_range along 1
+  conditioned on bond_oxygen_trial requires regime.bond_fig1_oxygen_trial, calibration.bond_2013_fgs, regime.bond_2013_victoria
+}
+
+compare bond_oxygen_sensitive: bond_fig1_oxygen_trial ~ hd140283_birth_epoch
+  at hubble = 67.4 km/s/Mpc, birth_time = 0.2 Gyr
+  assuming regime.bond_fig1_oxygen_trial
+  accept chi2 <= 4
+  expect systematics_limited
+  by bounded_gaussian
+
+claim bond_table1_error_budget:
+  sum(r in bond_2013_error_budget, r["age_sigma"]^2) == 0.6452 Gyr^2
+  expect conditional_result
+  by exact_rational

@@ -1,0 +1,48 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "stars_subgiant_bond_2013_errors",
+  "items": [
+    {
+      "id": "parallax",
+      "role": "hd140283.elapsed_age",
+      "unit": "Gyr",
+      "coordinate": "parallax"
+    },
+    {
+      "id": "v",
+      "role": "hd140283.elapsed_age",
+      "unit": "Gyr",
+      "coordinate": "v"
+    },
+    {
+      "id": "reddening",
+      "role": "hd140283.elapsed_age",
+      "unit": "Gyr",
+      "coordinate": "reddening"
+    },
+    {
+      "id": "effective_temperature",
+      "role": "hd140283.elapsed_age",
+      "unit": "Gyr",
+      "coordinate": "effective_temperature"
+    },
+    {
+      "id": "iron_to_hydrogen",
+      "role": "hd140283.elapsed_age",
+      "unit": "Gyr",
+      "coordinate": "iron_to_hydrogen"
+    },
+    {
+      "id": "oxygen_to_hydrogen",
+      "role": "hd140283.elapsed_age",
+      "unit": "Gyr",
+      "coordinate": "oxygen_to_hydrogen"
+    },
+    {
+      "id": "solar_oxygen",
+      "role": "hd140283.elapsed_age",
+      "unit": "Gyr",
+      "coordinate": "solar_oxygen"
+    }
+  ]
+}
