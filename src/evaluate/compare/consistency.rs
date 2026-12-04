@@ -3753,10 +3753,6 @@ fn validated_consistency<'a>(
     });
     let mut shared_exclusion = false;
     while let Some(domain) = boxes.pop_front() {
-        if checked == box_limit {
-            exhaustion = Some(search.exhausted(SearchCap::ValidatedBoxes, checked));
-            break;
-        }
         checked += 1;
         let point = if checked == 1 {
             params.witness.clone()
@@ -3946,7 +3942,7 @@ fn validated_consistency<'a>(
                 }
             }
         }
-        if checked == 1 && !domain.iter().all(Interval::is_point) {
+        if checked == 1 && checked < box_limit && !domain.iter().all(Interval::is_point) {
             local_proposal = proposal::point(kernel, runs, plan, params, budgets, integrals);
             if local_proposal.is_some() {
                 boxes.push_front(domain);
@@ -3962,6 +3958,12 @@ fn validated_consistency<'a>(
             indivisible = true;
             continue;
         };
+        // The cap stops refinement, not validation: boxes already queued are still
+        // certified, so a partition reached within the budget can exclude the domain.
+        if checked >= box_limit {
+            exhaustion = Some(search.exhausted(SearchCap::ValidatedBoxes, checked));
+            break;
+        }
         let mid = midpoint(v);
         let mut lhs = domain.clone();
         let mut rhs = domain;
@@ -4889,6 +4891,49 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
             observations.join(", ")
         ));
         src
+    }
+
+    #[test]
+    fn validated_box_cap_stops_refinement_but_certifies_queued_boxes() {
+        // The dependency problem in x^2 - 2*x needs 19 validated boxes, of which
+        // only the first 11 are refined.
+        let src = dense_source()
+            .replace("predict square = x^2", "predict square = x^2 - 2*x")
+            .replace("target: square = 1 +- 1", "target: square = -3 +- 1");
+        let cap = SearchCap::ValidatedBoxes;
+        let reference = run(&src);
+        assert_eq!(
+            reference.disposition.class_key(),
+            "conflict",
+            "{reference:?}"
+        );
+        let search = SearchBudget::default().with_limit(cap, 12).unwrap();
+        let conflict = run_with_budget(&src, &search);
+        assert!(
+            matches!(
+                &conflict.disposition,
+                Disposition::Evaluated {
+                    outcome: Outcome::Conflict {
+                        kind: ConflictKind::CertifiedEnclosure,
+                        ..
+                    }
+                }
+            ),
+            "{conflict:?}"
+        );
+        assert!(!conflict.measures.contains_key("search.exhausted_cap"));
+        assert_eq!(conflict.measures["chi2.lo"], reference.measures["chi2.lo"]);
+        assert!(number(&conflict, "chi2.lo") > q_rat(1, 4));
+        for (limit, progress) in [(11, 11), (8, 10)] {
+            let search = SearchBudget::default().with_limit(cap, limit).unwrap();
+            assert_exhaustion(
+                &run_with_budget(&src, &search),
+                "search",
+                cap,
+                limit,
+                progress,
+            );
+        }
     }
 
     #[test]
