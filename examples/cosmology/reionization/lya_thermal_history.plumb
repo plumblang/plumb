@@ -1,0 +1,32 @@
+import std.cosmology.reionization.lya_thermal_history
+
+theory thermal_state {
+  temperature: K
+  predict igm.lya_t0_z30 = temperature
+  predict igm.lya_gamma_z30 = 1.225
+}
+
+compare thermal_peak: gaikwad_2021_t0_z30 ~ thermal_state
+  at temperature = 14750 K
+  assuming calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal
+  expect compared
+  by exclusion_contour
+
+compare cool_igm: gaikwad_2021_t0_z30 ~ thermal_state
+  at temperature = 10000 K
+  assuming calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare unspecified_continuum: gaikwad_2021_t0_z30 ~ thermal_state
+  at temperature = 14750 K
+  assuming regime.gaikwad_2021_sherwood_thermal
+  expect blocked incompatible_conditioning from calibration.gaikwad_2021_continuum
+  by exclusion_contour
+
+compare correlated_thermal_marginals: gaikwad_2021_t0_z30, gaikwad_2021_gamma_z30 ~ thermal_state
+  at temperature = 14750 K
+  assuming calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph

@@ -73,3 +73,16 @@ fn hera_phase_two_uses_the_native_windows_and_every_covariance_block_is_spd() {
 fn the_edges_monopole_does_not_predict_hera_spatial_power() {
     check_example("reionization/monopole_21cm", 7);
 }
+
+#[test]
+fn igm_temperature_and_slope_share_flux_and_simulation_lineage() {
+    let run = check_example("reionization/lya_thermal_history", 4);
+    assert_lineage(
+        &run,
+        "correlated_thermal_marginals",
+        &[
+            "gaikwad_2021_lya_flux_spectra",
+            "gaikwad_2021_sherwood_thermal_grid",
+        ],
+    );
+}

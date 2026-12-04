@@ -1879,6 +1879,14 @@
         "data/reion_hera_phase2_spw08.csv"
       ]
     },
+    "std.cosmology.reionization.lya_thermal_history": {
+      "path": "cosmology/reionization/lya_thermal_history.plumb",
+      "sha256": "c7b72111c1666d8bc571ffc5c9e064cf29700545da0ce29f73a5fa49b7ec468a",
+      "byte_length": 15973,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.cosmology.reionization.monopole_21cm": {
       "path": "cosmology/reionization/monopole_21cm.plumb",
       "sha256": "c12d3304e561817bed41824ad27b521b42a23fb7d719ed16992064d8cd35ee6a",

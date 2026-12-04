@@ -1243,6 +1243,16 @@
       ],
       "artifacts": []
     },
+    "cosmology.reionization.lya_thermal_history": {
+      "path": "cosmology/reionization/lya_thermal_history.plumb",
+      "sha256": "42e65a57afea6a16e965aa8147a8578568e51f34aa895663d6740d421769963b",
+      "byte_length": 1160,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.reionization.lya_thermal_history"
+      ],
+      "artifacts": []
+    },
     "cosmology.reionization.monopole_21cm": {
       "path": "cosmology/reionization/monopole_21cm.plumb",
       "sha256": "0e2b867a97a003c3957b4a1c133d269e778ccca912f7906fd8b70ac960010369",
