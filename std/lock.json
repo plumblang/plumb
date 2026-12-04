@@ -477,9 +477,10 @@
     },
     "std.astroparticle.dark_matter_recoil": {
       "path": "astroparticle/dark_matter_recoil.plumb",
-      "sha256": "7f3edf19c86b5dde2accfc08b9f39efdfee334f450bee807433a3c98c4c05b49",
-      "byte_length": 6241,
-      "revision": 1,
+      "sha256": "b3a382fce383e8bafe79eb23e944ddf7eaf76b48a8e38a81bb21806ed3d1d133",
+      "byte_length": 6331,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": [
         "data/dark_matter_lz_ws2022_ws2024_si.axes.json",
@@ -500,6 +501,24 @@
       "artifacts": [
         "data/dm_ddo154_little_things.axes.json",
         "data/dm_ddo154_little_things.table.json"
+      ]
+    },
+    "std.astroparticle.dm.electron_absorption": {
+      "path": "astroparticle/dm/electron_absorption.plumb",
+      "sha256": "21299c4dd6405b50af4de33f0306e3390160915a9c26fd3faa8e73d91619f592",
+      "byte_length": 7752,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.dark_matter_recoil",
+        "std.atomic",
+        "std.atomic.electron_moment",
+        "std.core"
+      ],
+      "artifacts": [
+        "data/dm_lz_electron_alp.axes.json",
+        "data/dm_lz_electron_alp.table.json",
+        "data/dm_lz_electron_hidden_photon.axes.json",
+        "data/dm_lz_electron_hidden_photon.table.json"
       ]
     },
     "std.astroparticle.dm.indirect": {
@@ -3026,6 +3045,26 @@
       "path": "data/dm_ddo154_little_things.table.json",
       "sha256": "da9738394d1a4cb6380e5a01627266e6421495f3129855c500aa43db7b4381e1",
       "byte_length": 13847
+    },
+    "data/dm_lz_electron_alp.axes.json": {
+      "path": "data/dm_lz_electron_alp.axes.json",
+      "sha256": "714fc0a46ac3c84bfbb0648243554283ba4e0e4a76bbf1a27d60f5ddce0000a8",
+      "byte_length": 2950
+    },
+    "data/dm_lz_electron_alp.table.json": {
+      "path": "data/dm_lz_electron_alp.table.json",
+      "sha256": "b88e24b16936b54e839deb3a55b0a0baed8704c96dd4065602cd124f56840367",
+      "byte_length": 2800
+    },
+    "data/dm_lz_electron_hidden_photon.axes.json": {
+      "path": "data/dm_lz_electron_hidden_photon.axes.json",
+      "sha256": "0ff1cdca060c0d1d0973afea7b13594944b707b99f48d83aa02fbe430e45ed5d",
+      "byte_length": 3000
+    },
+    "data/dm_lz_electron_hidden_photon.table.json": {
+      "path": "data/dm_lz_electron_hidden_photon.table.json",
+      "sha256": "0062f9fd43afffe38311f88a2113bf99ef98b71fa055a0e4aae4880c624fa214",
+      "byte_length": 2808
     },
     "data/dovekie_split_axes.json": {
       "path": "data/dovekie_split_axes.json",

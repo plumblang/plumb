@@ -228,6 +228,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astroparticle/dm/dwarf_dynamics.plumb"),
     ),
     (
+        "std.astroparticle.dm.electron_absorption",
+        "std/astroparticle/dm/electron_absorption.plumb",
+        include_str!("../std/astroparticle/dm/electron_absorption.plumb"),
+    ),
+    (
         "std.astroparticle.dm.indirect",
         "std/astroparticle/dm/indirect.plumb",
         include_str!("../std/astroparticle/dm/indirect.plumb"),
@@ -1411,6 +1416,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/dm_ddo154_little_things.table.json",
         include_str!("../std/data/dm_ddo154_little_things.table.json"),
+    ),
+    (
+        "data/dm_lz_electron_alp.axes.json",
+        include_str!("../std/data/dm_lz_electron_alp.axes.json"),
+    ),
+    (
+        "data/dm_lz_electron_alp.table.json",
+        include_str!("../std/data/dm_lz_electron_alp.table.json"),
+    ),
+    (
+        "data/dm_lz_electron_hidden_photon.axes.json",
+        include_str!("../std/data/dm_lz_electron_hidden_photon.axes.json"),
+    ),
+    (
+        "data/dm_lz_electron_hidden_photon.table.json",
+        include_str!("../std/data/dm_lz_electron_hidden_photon.table.json"),
     ),
     (
         "data/dovekie_split_axes.json",

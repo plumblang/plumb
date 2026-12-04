@@ -43,7 +43,7 @@ inference lz_ws2022_ws2024_si_limit: Vector[lz_ws2022_ws2024_si_axes, cm^2] {
   value lz_ws2022_ws2024_si_curve["upper_limit"]
   select model coordinate lz_ws2022_ws2024_si_curve["rest_energy"] == wimp.rest_energy
   noise published_limit(confidence = 0.9) assuming stat.lz_ws2022_ws2024_si_power_constraint
-  derived from benchmark.lz_ws2022_nr_events, benchmark.lz_ws2024_nr_events
+  derived from benchmark.lz_ws2022_nr_events, benchmark.lz_ws2024_nr_events, benchmark.lz_ws2022_exposure, benchmark.lz_ws2024_exposure
   conditioned on lz_ws2022_ws2024_si_fit requires ontology.wimp_elastic_isoscalar_contact, regime.wimp_baxter_standard_halo, regime.lz_si_nuclear_response, calibration.lz_ws2022_nr, calibration.lz_ws2024_nr valid when predicted >= 0 cm^2
 }
 
@@ -53,7 +53,7 @@ inference lz_ws2022_ws2024_si_limit: Vector[lz_ws2022_ws2024_si_axes, cm^2] {
 inference lz_ws2022_si_limit_36_gev: wimp.si_nucleon_cross_section_at_36_gev {
   value 9.2e-48 cm^2
   noise published_limit(confidence = 0.9) assuming stat.lz_ws2022_si_power_constraint
-  derived from benchmark.lz_ws2022_nr_events
+  derived from benchmark.lz_ws2022_nr_events, benchmark.lz_ws2022_exposure
   conditioned on lz_ws2022_si_fit requires ontology.wimp_elastic_isoscalar_contact, regime.wimp_baxter_standard_halo, regime.lz_si_nuclear_response, calibration.lz_ws2022_nr valid when predicted >= 0 cm^2
 }
 

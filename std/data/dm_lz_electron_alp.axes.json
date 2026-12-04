@@ -1,0 +1,126 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "dm_lz_electron_alp",
+  "items": [
+    {
+      "id": "m01",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=1.0 keV"
+    },
+    {
+      "id": "m02",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=1.171 keV"
+    },
+    {
+      "id": "m03",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=1.371 keV"
+    },
+    {
+      "id": "m04",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=1.605 keV"
+    },
+    {
+      "id": "m05",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=1.879 keV"
+    },
+    {
+      "id": "m06",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=2.2 keV"
+    },
+    {
+      "id": "m07",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=2.575 keV"
+    },
+    {
+      "id": "m08",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=3.015 keV"
+    },
+    {
+      "id": "m09",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=3.53 keV"
+    },
+    {
+      "id": "m10",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=4.133 keV"
+    },
+    {
+      "id": "m11",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=4.839 keV"
+    },
+    {
+      "id": "m12",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=5.665 keV"
+    },
+    {
+      "id": "m13",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=6.633 keV"
+    },
+    {
+      "id": "m14",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=7.766 keV"
+    },
+    {
+      "id": "m15",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=9.092 keV"
+    },
+    {
+      "id": "m16",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=10.64 keV"
+    },
+    {
+      "id": "m17",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=12.46 keV"
+    },
+    {
+      "id": "m18",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=14.59 keV"
+    },
+    {
+      "id": "m19",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=17.08 keV"
+    },
+    {
+      "id": "m20",
+      "role": "absorption.equivalent_gae",
+      "unit": "Dimensionless",
+      "coordinate": "m_c2=20.0 keV"
+    }
+  ]
+}

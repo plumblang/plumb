@@ -1,0 +1,151 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "dm_lz_electron_alp_observed",
+  "axis_manifest_sha256": "714fc0a46ac3c84bfbb0648243554283ba4e0e4a76bbf1a27d60f5ddce0000a8",
+  "columns": [
+    "rest_energy",
+    "upper_limit"
+  ],
+  "rows": [
+    {
+      "label": "m01",
+      "values": {
+        "rest_energy": "1.0",
+        "upper_limit": "1.142e-14"
+      }
+    },
+    {
+      "label": "m02",
+      "values": {
+        "rest_energy": "1.171",
+        "upper_limit": "1.037e-14"
+      }
+    },
+    {
+      "label": "m03",
+      "values": {
+        "rest_energy": "1.371",
+        "upper_limit": "9.767e-15"
+      }
+    },
+    {
+      "label": "m04",
+      "values": {
+        "rest_energy": "1.605",
+        "upper_limit": "1.042e-14"
+      }
+    },
+    {
+      "label": "m05",
+      "values": {
+        "rest_energy": "1.879",
+        "upper_limit": "1.166e-14"
+      }
+    },
+    {
+      "label": "m06",
+      "values": {
+        "rest_energy": "2.2",
+        "upper_limit": "1.247e-14"
+      }
+    },
+    {
+      "label": "m07",
+      "values": {
+        "rest_energy": "2.575",
+        "upper_limit": "1.246e-14"
+      }
+    },
+    {
+      "label": "m08",
+      "values": {
+        "rest_energy": "3.015",
+        "upper_limit": "1.522e-14"
+      }
+    },
+    {
+      "label": "m09",
+      "values": {
+        "rest_energy": "3.53",
+        "upper_limit": "1.577e-14"
+      }
+    },
+    {
+      "label": "m10",
+      "values": {
+        "rest_energy": "4.133",
+        "upper_limit": "2.188e-14"
+      }
+    },
+    {
+      "label": "m11",
+      "values": {
+        "rest_energy": "4.839",
+        "upper_limit": "1.765e-14"
+      }
+    },
+    {
+      "label": "m12",
+      "values": {
+        "rest_energy": "5.665",
+        "upper_limit": "1.221e-14"
+      }
+    },
+    {
+      "label": "m13",
+      "values": {
+        "rest_energy": "6.633",
+        "upper_limit": "9.753e-15"
+      }
+    },
+    {
+      "label": "m14",
+      "values": {
+        "rest_energy": "7.766",
+        "upper_limit": "1.41e-14"
+      }
+    },
+    {
+      "label": "m15",
+      "values": {
+        "rest_energy": "9.092",
+        "upper_limit": "2.139e-14"
+      }
+    },
+    {
+      "label": "m16",
+      "values": {
+        "rest_energy": "10.64",
+        "upper_limit": "2.298e-14"
+      }
+    },
+    {
+      "label": "m17",
+      "values": {
+        "rest_energy": "12.46",
+        "upper_limit": "2.986e-14"
+      }
+    },
+    {
+      "label": "m18",
+      "values": {
+        "rest_energy": "14.59",
+        "upper_limit": "4.044e-14"
+      }
+    },
+    {
+      "label": "m19",
+      "values": {
+        "rest_energy": "17.08",
+        "upper_limit": "4.727e-14"
+      }
+    },
+    {
+      "label": "m20",
+      "values": {
+        "rest_energy": "20.0",
+        "upper_limit": "7.407e-14"
+      }
+    }
+  ]
+}

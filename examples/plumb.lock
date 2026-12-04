@@ -319,6 +319,18 @@
       ],
       "artifacts": []
     },
+    "astroparticle.dm.electron_absorption": {
+      "path": "astroparticle/dm/electron_absorption.plumb",
+      "sha256": "381cd6874fe2914db0164a3069b6259a1eb1c3a200f1fd54325089c256639a5e",
+      "byte_length": 4349,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.dm.electron_absorption",
+        "std.astroparticle.dark_matter_recoil",
+        "std.atomic.electron_moment"
+      ],
+      "artifacts": []
+    },
     "astroparticle.dm.indirect": {
       "path": "astroparticle/dm/indirect.plumb",
       "sha256": "067bab1cb0e894c9c9b6f0a9a5a62f02ba1ca75420ae0a1f3a4f6103a77ae441",

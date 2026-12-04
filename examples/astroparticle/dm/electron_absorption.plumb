@@ -1,0 +1,101 @@
+import std.astroparticle.dm.electron_absorption
+import std.astroparticle.dark_matter_recoil
+import std.atomic.electron_moment (fan_2023_electron_anomaly, wp25_rb_inverse_alpha_centre)
+
+theory hidden_photon_precision_point extends hidden_photon_electron_moment {
+  def mass_energy = 1 keV
+  def kinetic_mixing = 1e-16
+  def local_fraction = 0.25
+  def inverse_alpha = wp25_rb_inverse_alpha_centre
+  assume calibration.lz_combined_1d_er
+  predict absorption.kappa = kinetic_mixing
+    assuming ontology.kinetically_mixed_light_vector, regime.hidden_photon_electron_anomaly, ontology.qed_electron_moment, regime.wp25_electron_series
+  predict absorption.hidden_photon_fraction = local_fraction
+    assuming ontology.lz_hidden_photoelectric, regime.wimp_baxter_standard_halo
+}
+
+theory hidden_photon_full_halo extends hidden_photon_precision_point {
+  def local_fraction = 1
+  predict absorption.hidden_photon_fraction = local_fraction
+    assuming ontology.lz_hidden_photoelectric, regime.wimp_baxter_standard_halo
+}
+
+compare hidden_photon_trap_anomaly: fan_2023_electron_anomaly ~ hidden_photon_precision_point
+  accept chi2 <= 16
+  expect compared
+  by gaussian_ldlt
+
+claim hidden_photon_loop_benchmark: 1.1543e-13 < hidden_photon_anomaly_shift(1 keV, 1e-5, wp25_rb_inverse_alpha_centre) < 1.1545e-13
+  assuming ontology.kinetically_mixed_light_vector, regime.hidden_photon_electron_anomaly
+  expect conditional_result
+  by interval_enclosure
+
+compare hidden_photon_outside_precision_benchmark: fan_2023_electron_anomaly ~ hidden_photon_electron_moment
+  at mass_energy = 0.1 keV, kinetic_mixing = 1e-16, inverse_alpha = wp25_rb_inverse_alpha_centre
+  accept chi2 <= 16
+  expect blocked domain_violation from hidden_photon_to_electron_anomaly
+  by gaussian_ldlt
+
+-- At 1 keV, the full-density ALP endpoint is 1.142e-14. This candidate
+-- has twice the equivalent coupling at full density as at quarter density.
+compare alp_quarter_density: lz_er_alp_limit ~ local_alp
+  at mass_energy = 1 keV, electron_coupling = 2e-14, local_fraction = 0.25
+  assuming calibration.lz_combined_1d_er
+  expect compared
+  by exclusion_contour
+
+compare alp_full_density: lz_er_alp_limit ~ local_alp
+  at mass_energy = 1 keV, electron_coupling = 2e-14, local_fraction = 1
+  assuming calibration.lz_combined_1d_er
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare hidden_photon_quarter_density: lz_er_hp_limit ~ hidden_photon_precision_point
+  expect compared
+  by exclusion_contour
+
+compare hidden_photon_full_density: lz_er_hp_limit ~ hidden_photon_full_halo
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare unphysical_local_fraction: lz_er_hp_limit ~ local_hidden_photon
+  at mass_energy = 1 keV, kinetic_mixing = 1e-16, local_fraction = 2
+  assuming calibration.lz_combined_1d_er
+  expect blocked domain_violation
+  by exclusion_contour
+
+theory both_absorption_signals {
+  assume ontology.lz_axioelectric, ontology.lz_hidden_photoelectric, regime.wimp_baxter_standard_halo
+  predict absorption.alp_rest_energy = 1 keV
+  predict absorption.hidden_photon_rest_energy = 1 keV
+  predict absorption.gae = 1e-14
+  predict absorption.kappa = 5e-17
+  predict absorption.alp_fraction = 0.5
+  predict absorption.hidden_photon_fraction = 0.5
+}
+
+compare shared_lz_electron_exposure: lz_er_alp_limit, lz_er_hp_limit ~ both_absorption_signals
+  assuming calibration.lz_combined_1d_er
+  expect blocked unknown_dataset_dependence
+  by exclusion_contour
+
+theory two_lz_recoil_channels extends hidden_photon_precision_point {
+  assume ontology.wimp_elastic_isoscalar_contact, regime.lz_si_nuclear_response, calibration.lz_ws2022_nr, calibration.lz_ws2024_nr
+  predict wimp.rest_energy = 36 GeV
+  predict wimp.si_nucleon_cross_section = 0 cm^2
+}
+
+compare shared_lz_electronic_and_nuclear_exposure: lz_er_hp_limit, lz_ws2022_ws2024_si_limit ~ two_lz_recoil_channels
+  expect blocked unknown_dataset_dependence
+  by exclusion_contour
+
+scope lz_boson_absorption {
+  check alp_quarter_density
+  check alp_full_density
+  check hidden_photon_quarter_density
+  check hidden_photon_full_density
+  check unphysical_local_fraction
+  check shared_lz_electron_exposure
+  check shared_lz_electronic_and_nuclear_exposure
+  open simultaneous_signals "A simultaneous ALP and hidden-photon test needs the shared event likelihood with both templates."
+}
