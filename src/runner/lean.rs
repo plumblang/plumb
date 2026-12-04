@@ -1374,8 +1374,10 @@ mod tests {
         assert_eq!(excerpt, format!("{}…", "x".repeat(MAX_EXCERPT_CHARS)));
 
         let missing = tempdir().unwrap();
+        let mut exit_failure = Command::new("/bin/sh");
+        exit_failure.args(["-c", "exit 1"]);
         for (mut cmd, expected) in [
-            (Command::new("/bin/false"), RefusalReason::DomainViolation),
+            (exit_failure, RefusalReason::DomainViolation),
             (
                 Command::new(missing.path().join("absent")),
                 RefusalReason::BackendUnavailable,
