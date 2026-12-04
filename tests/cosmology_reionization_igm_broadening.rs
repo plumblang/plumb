@@ -68,3 +68,8 @@ fn hera_phase_two_uses_the_native_windows_and_every_covariance_block_is_spd() {
         assert!(ldlt_factor(&entries).is_some(), "{path}");
     }
 }
+
+#[test]
+fn the_edges_monopole_does_not_predict_hera_spatial_power() {
+    check_example("reionization/monopole_21cm", 7);
+}

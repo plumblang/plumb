@@ -1879,6 +1879,14 @@
         "data/reion_hera_phase2_spw08.csv"
       ]
     },
+    "std.cosmology.reionization.monopole_21cm": {
+      "path": "cosmology/reionization/monopole_21cm.plumb",
+      "sha256": "c12d3304e561817bed41824ad27b521b42a23fb7d719ed16992064d8cd35ee6a",
+      "byte_length": 4429,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.cosmology.reionization.optical_depth": {
       "path": "cosmology/reionization/optical_depth.plumb",
       "sha256": "ddf5dc717466d49e327c0cc30fc629a693263bc06df5bc13da5c7fccb14d683d",

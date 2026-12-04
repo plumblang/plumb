@@ -1,0 +1,63 @@
+-- Bowman et al., Nature 555, 67 (2018), doi:10.1038/nature25792.
+-- Eqs. (5)–(6), Fig. 1 and Extended Data Table 1 (P8).
+roles global21 {
+  absorption_depth: K "Positive depth of the sky-averaged flattened-Gaussian absorption component."
+  centre_frequency: MHz "Frequency at the centre of the sky-averaged absorption component."
+  fwhm: MHz "Full width at half maximum of the absorption component."
+  flattening "Flattened-Gaussian optical-shape parameter, unrelated to Thomson optical depth."
+  edges_best_fit_scale "Signed multiplier of the complete EDGES best-fitting monopole template in the SARAS 3 band."
+}
+
+assumption calibration.edges_2018_foreground_chromaticity: CalibrationAndInstrument "Use the EDGES low-band foreground model, beam chromaticity, instrument calibration and validation cuts used to identify the flattened Gaussian."
+assumption stat.edges_2018_trial_envelope: StatisticalModel "Use the published envelope of the 99% marginal statistical intervals and the best-fit shifts across hardware and processing trials. Compare individual coordinates only."
+
+inference edges_2018_monopole_depth: global21.absorption_depth {
+  value 0.5 K
+  noise published_interval(lower = 0.3 K, upper = 1.0 K, level = 0.99) assuming stat.edges_2018_trial_envelope
+  derived from benchmark.edges_2018_low_band
+  conditioned on edges_2018_flattened_gaussian requires calibration.edges_2018_foreground_chromaticity
+}
+
+inference edges_2018_monopole_centre: global21.centre_frequency {
+  value 78 MHz
+  noise published_interval(lower = 77 MHz, upper = 79 MHz, level = 0.99) assuming stat.edges_2018_trial_envelope
+  derived from benchmark.edges_2018_low_band
+  conditioned on edges_2018_flattened_gaussian requires calibration.edges_2018_foreground_chromaticity
+}
+
+inference edges_2018_monopole_width: global21.fwhm {
+  value 19 MHz
+  noise published_interval(lower = 17 MHz, upper = 23 MHz, level = 0.99) assuming stat.edges_2018_trial_envelope
+  derived from benchmark.edges_2018_low_band
+  conditioned on edges_2018_flattened_gaussian requires calibration.edges_2018_foreground_chromaticity
+}
+
+inference edges_2018_monopole_flattening: global21.flattening {
+  value 7
+  noise published_interval(lower = 4, upper = 12, level = 0.99) assuming stat.edges_2018_trial_envelope
+  derived from benchmark.edges_2018_low_band
+  conditioned on edges_2018_flattened_gaussian requires calibration.edges_2018_foreground_chromaticity
+}
+
+def flattened_21cm_monopole(frequency: MHz, depth: K, centre: MHz, width: MHz, flattening): K = let b = 4 * ((frequency - centre) / width)^2 * ln(-ln((1 + exp(-flattening)) / 2) / flattening) in -depth * (1 - exp(-flattening * exp(b))) / (1 - exp(-flattening))
+
+def edges_2018_best_fit_monopole(frequency: MHz): K = flattened_21cm_monopole(frequency, 0.53 K, 78.1 MHz, 18.7 MHz, 7)
+
+-- Singh et al., Nat. Astron. 6, 607 (2022), arXiv:2112.06778, Eq. (1)
+-- and Figs. 3–4. The scale is specific to the full EDGES template.
+assumption calibration.saras_3_foreground_chromaticity: CalibrationAndInstrument "Use the sixth-order log-frequency foreground and calibration polynomial, SARAS 3 efficiency, water emission and receiver corrections over its 55–85 MHz analysis band."
+assumption regime.saras_3_edges_best_fit_shape: RegimeApproximation "Scale the complete fixed EDGES best-fitting template in the SARAS 3 band without changing its frequency, width or flattening."
+assumption stat.saras_3_scale_envelope: StatisticalModel "Use the published approximately one-sigma scale interval including the calibration and residual systematics sensitivity. The statistics-only errors on the scale are +0.50 and -0.51; the authors report ±0.60 after including those sensitivities."
+
+inference saras_3_edges_best_fit_scale: global21.edges_best_fit_scale {
+  value -0.01
+  noise published_interval(lower = -0.61, upper = 0.59, level = 0.68) assuming stat.saras_3_scale_envelope
+  derived from benchmark.saras_3_lake_radiometer, benchmark.edges_2018_low_band
+  conditioned on saras_3_fixed_edges_profile requires calibration.edges_2018_foreground_chromaticity, calibration.saras_3_foreground_chromaticity, regime.saras_3_edges_best_fit_shape
+}
+
+-- Reported template-specific tests, including the paper's systematics.
+-- These confidence values are not confidence levels for arbitrary monopoles.
+table saras_3_edges_rejections(rejection_confidence)
+  | fixed_best_fit => 0.953
+  | edges_weighted_family => 0.904

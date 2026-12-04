@@ -1,0 +1,48 @@
+import std.cosmology.reionization.monopole_21cm
+import std.cosmology.reionization.hera_phase1
+
+claim template_centre: abs(edges_2018_best_fit_monopole(78.1 MHz) + 0.53 K) < 1e-9 K
+  expect conditional_result
+  by certified_quadrature
+
+claim template_half_width: abs(edges_2018_best_fit_monopole(78.1 MHz + 18.7 MHz / 2) + 0.53 K / 2) < 1e-9 K
+  expect conditional_result
+  by certified_quadrature
+
+theory fixed_shape {
+  scale in [0, 1]
+  predict global21.edges_best_fit_scale = scale
+    assuming regime.saras_3_edges_best_fit_shape
+}
+
+compare saras_null_profile: saras_3_edges_best_fit_scale ~ fixed_shape
+  at scale = 0
+  assuming calibration.edges_2018_foreground_chromaticity, calibration.saras_3_foreground_chromaticity
+  expect compared
+  by exclusion_contour
+
+compare saras_edges_profile: saras_3_edges_best_fit_scale ~ fixed_shape
+  at scale = 1
+  assuming calibration.edges_2018_foreground_chromaticity, calibration.saras_3_foreground_chromaticity
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare saras_without_foreground: saras_3_edges_best_fit_scale ~ fixed_shape
+  at scale = 1
+  assuming calibration.edges_2018_foreground_chromaticity
+  expect blocked incompatible_conditioning from calibration.saras_3_foreground_chromaticity
+  by exclusion_contour
+
+theory depth_only {
+  predict global21.absorption_depth = 0.53 K
+}
+
+compare edges_depth: edges_2018_monopole_depth ~ depth_only
+  assuming calibration.edges_2018_foreground_chromaticity
+  expect compared
+  by exclusion_contour
+
+compare monopole_needs_spatial_power_bridge: hera_2023_power_limit_band2_c ~ depth_only
+  assuming calibration.hera_band2_c_window
+  expect blocked missing_bridge
+  by exclusion_contour

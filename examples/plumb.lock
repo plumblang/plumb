@@ -1243,6 +1243,17 @@
       ],
       "artifacts": []
     },
+    "cosmology.reionization.monopole_21cm": {
+      "path": "cosmology/reionization/monopole_21cm.plumb",
+      "sha256": "0e2b867a97a003c3957b4a1c133d269e778ccca912f7906fd8b70ac960010369",
+      "byte_length": 1705,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.reionization.monopole_21cm",
+        "std.cosmology.reionization.hera_phase1"
+      ],
+      "artifacts": []
+    },
     "cosmology.reionization.optical_depth": {
       "path": "cosmology/reionization/optical_depth.plumb",
       "sha256": "757ead51e9d9d868f72e4283f1ebf237a3c59b51f8cbf26ab14c7ce3dc85bd07",
