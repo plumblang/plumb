@@ -948,6 +948,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/nuclear/lifetime.plumb"),
     ),
     (
+        "std.nuclear.oklo_sm149",
+        "std/nuclear/oklo_sm149.plumb",
+        include_str!("../std/nuclear/oklo_sm149.plumb"),
+    ),
+    (
         "std.nuclear.reactor_off",
         "std/nuclear/reactor_off.plumb",
         include_str!("../std/nuclear/reactor_off.plumb"),

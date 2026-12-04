@@ -1751,6 +1751,17 @@
       ],
       "artifacts": []
     },
+    "nuclear.oklo_alpha": {
+      "path": "nuclear/oklo_alpha.plumb",
+      "sha256": "2b5558385bc69bc894655232d20fd205943dbad16ac48aca974314ca002cb47f",
+      "byte_length": 4724,
+      "revision": 1,
+      "imports": [
+        "std.nuclear.oklo_sm149",
+        "std.atomic.clock_drifts"
+      ],
+      "artifacts": []
+    },
     "nuclear.reactor_off": {
       "path": "nuclear/reactor_off.plumb",
       "sha256": "0cf09cd24cc86f3a0dd01fe3d486fc6f6364066d7ffaa36e36d7004d1fa91b65",

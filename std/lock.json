@@ -2146,6 +2146,16 @@
       ],
       "artifacts": []
     },
+    "std.nuclear.oklo_sm149": {
+      "path": "nuclear/oklo_sm149.plumb",
+      "sha256": "f7ae26544749f433c6cd88cff9cc8149ae2890fe3f71891383dcbdb319064033",
+      "byte_length": 7130,
+      "revision": 1,
+      "imports": [
+        "std.atomic"
+      ],
+      "artifacts": []
+    },
     "std.nuclear.reactor_off": {
       "path": "nuclear/reactor_off.plumb",
       "sha256": "4e0dae3e2d4b172e43753152ec881da1cacf0b7f78e26b8b520ac9e19a317734",
