@@ -477,6 +477,56 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
     }
 
     #[test]
+    fn nonlinear_search_splits_read_coordinates_before_unused_witness_axes() {
+        let source = SINGLE
+            .replace(
+                "theta : Dimensionless",
+                "theta : Dimensionless\n  spare : Dimensionless",
+            )
+            .replace("predict demo = theta", "predict demo = theta * (4 - theta)")
+            .replace("at theta = 0", "at spare in [0, 4], theta in [0, 4]");
+        let search = SearchBudget::default()
+            .with_limit(SearchCap::BbNodes, 3)
+            .unwrap();
+        let pass = run_with_budget(&source.replace("value 3", "value 4"), &search);
+        assert_eq!(pass.disposition.class_key(), "compared", "{pass:?}");
+        let conflict = run_with_budget(&source.replace("value 3", "value 10"), &search);
+        assert_core(&conflict, "obs", 1);
+        let refused = run_with_budget(
+            &source.replace("accept chi2", "witness spare = 2, theta = 5\n  accept chi2"),
+            &search,
+        );
+        assert!(
+            matches!(
+                refused.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::DomainViolation,
+                    ..
+                }
+            ),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn gram_sweeps_certify_the_same_correlated_quadratic() {
+        let covariance = (0..4)
+            .map(|i| (0..4).map(|j| q_int(i128::from(i == j))).collect())
+            .collect::<Vec<_>>();
+        let base = vec![q_int(2), q_one(), q_zero(), q_zero()];
+        let columns = vec![
+            vec![q_one(), q_one(), q_zero(), q_zero()],
+            vec![q_one(), q_zero(), q_zero(), q_zero()],
+        ];
+        let inside = vec![Interval::new(-q_one(), q_zero()); 2];
+        let fit = minimize_affine_box(&covariance, &base, &columns, &inside, 4).unwrap();
+        assert_eq!(fit, (vec![-q_one(), -q_one()], q_zero(), false));
+        let outside = vec![Interval::new(q_zero(), q_one()); 2];
+        let conflict = minimize_affine_box(&covariance, &base, &columns, &outside, 4).unwrap();
+        assert_eq!(conflict, (vec![q_zero(), q_zero()], q_int(5), false));
+    }
+
+    #[test]
     fn affine_sweep_cap_is_distinct_from_branch_exhaustion() {
         let source = AFFINE.replace("value 6", "value 1");
         let tight = SearchBudget::default()

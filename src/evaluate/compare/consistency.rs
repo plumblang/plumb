@@ -28,7 +28,7 @@ use crate::syntax::ir::{
 };
 use num_bigint::BigInt;
 use num_traits::{One, Signed, Zero};
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::Range;
 use std::rc::Rc;
@@ -1394,6 +1394,15 @@ impl<'a> Prediction<'a> {
     }
 
     fn evaluate<T: Field>(&self, ctx: &Ctx<'_>, globals: &Env<T>) -> EvalResult<T> {
+        self.evaluate_with_memo(ctx, globals, None)
+    }
+
+    fn evaluate_with_memo<T: Field>(
+        &self,
+        ctx: &Ctx<'_>,
+        globals: &Env<T>,
+        memo: Option<&DefinitionMemo<T>>,
+    ) -> EvalResult<T> {
         let row = &self.run.rows[self.row];
         let mut binders = Env::new();
         let mut errors = GuardScan::new(ctx.guard_scan);
@@ -1418,15 +1427,15 @@ impl<'a> Prediction<'a> {
             theory: root.arm_theory(self.owner),
             ..root
         };
-        let result = GraphEval::new(ev, self.plan.theory.or(ev.theory), globals)
-            .eval(&self.arm.body, &binders)
-            .and_then(|value| {
-                let scale =
-                    T::lift(&Real::unit(self.run.row_unit(self.row))).ok_or("inexact row scale")?;
-                value
-                    .div(&scale)
-                    .ok_or_else(|| "cannot scale prediction".into())
-            });
+        let mut graph = GraphEval::new(ev, self.plan.theory.or(ev.theory), globals);
+        graph.definitions = memo;
+        let result = graph.eval(&self.arm.body, &binders).and_then(|value| {
+            let scale =
+                T::lift(&Real::unit(self.run.row_unit(self.row))).ok_or("inexact row scale")?;
+            value
+                .div(&scale)
+                .ok_or_else(|| "cannot scale prediction".into())
+        });
         errors.finish(result)
     }
 }
@@ -1478,7 +1487,7 @@ impl FactorCache {
         }
         let (l, d) = ldlt_factor(matrix)?;
         let factor = Rc::new(Ldlt { l, d });
-        if self.0.len() == 8 {
+        if self.0.len() == 24 {
             self.0.pop_front();
         }
         self.0.push_back((matrix.to_vec(), Rc::clone(&factor)));
@@ -1819,6 +1828,7 @@ fn evaluation_dependencies<'a>(
 }
 
 type PredictionCache = VecDeque<(Vec<Interval>, BTreeMap<usize, Real>)>;
+type AffineRow = (Real, Vec<Q>);
 
 struct Joint<'a> {
     program: &'a ElaboratedProgram,
@@ -1829,6 +1839,8 @@ struct Joint<'a> {
     covariance: CovSandwich,
     factors: RefCell<FactorCache>,
     predictions: RefCell<PredictionCache>,
+    prediction_axes: Vec<Vec<usize>>,
+    affine_rows: Vec<OnceCell<Option<AffineRow>>>,
     integrals: IntegralMemo,
     noise: CovSandwich,
     gaussian: BTreeMap<String, Vec<Q>>,
@@ -1858,6 +1870,7 @@ impl<'a> Joint<'a> {
         let mut box_columns = Vec::<BoxColumn>::new();
         let mut box_indices = BTreeMap::<BoxKey, usize>::new();
         let mut groups = Vec::new();
+        let mut prediction_axes = Vec::new();
         let mut factors = FactorCache::default();
         let mut rows = Vec::new();
         let one = UnitScale::one();
@@ -1868,6 +1881,30 @@ impl<'a> Joint<'a> {
             for &row in &run.selected {
                 rows.push(Prediction::for_row(run, row, plan)?);
             }
+            let roles = rows[start..]
+                .iter()
+                .map(|row| row.arm.label.dotted())
+                .collect();
+            let mut fallback = BTreeSet::new();
+            for row in &rows[start..] {
+                if let Ok(coordinates) = run.rows[row.row].coordinate_binders(row.arm) {
+                    fallback.extend(row.arm.binders.iter().zip(coordinates).filter_map(
+                        |(binder, coordinate)| coordinate.is_none().then_some(binder.span),
+                    ));
+                } else {
+                    fallback.extend(row.arm.binders.iter().map(|binder| binder.span));
+                }
+            }
+            let reads = plan.parameters_read_for_selection(roles, fallback);
+            prediction_axes.push(
+                parameters
+                    .names
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, name)| reads.contains(name.as_str()))
+                    .map(|(i, _)| i)
+                    .collect(),
+            );
             groups.push(start..rows.len());
             if run.selected.is_empty() {
                 continue;
@@ -1954,6 +1991,7 @@ impl<'a> Joint<'a> {
             !col.bound.as_ref().is_some_and(Zero::is_zero)
                 && col.weights.iter().any(|w| !w.is_zero())
         });
+        let affine_rows = (0..rows.len()).map(|_| OnceCell::new()).collect();
         Ok(Self {
             program,
             theory: plan.theory,
@@ -1963,6 +2001,8 @@ impl<'a> Joint<'a> {
             covariance,
             factors: RefCell::new(factors),
             predictions: Default::default(),
+            prediction_axes,
+            affine_rows,
             integrals: integrals.clone(),
             noise,
             gaussian: shared,
@@ -1986,23 +2026,6 @@ impl<'a> Joint<'a> {
     }
 
     fn predict(&self, rows: &[usize], values: &[Interval]) -> EvalResult<Vec<Real>> {
-        // A joint fixes the program, plan, rows, and non-varying parameters. Cache a
-        // few recent parameter boxes for repeated witness, bound, and core evaluations.
-        let mut cache = self.predictions.borrow_mut();
-        let index = cache
-            .iter()
-            .position(|(at, _)| at == values)
-            .unwrap_or_else(|| {
-                if cache.len() == 8 {
-                    cache.pop_front();
-                }
-                cache.push_back((values.to_vec(), BTreeMap::new()));
-                cache.len() - 1
-            });
-        let cached = &mut cache[index].1;
-        if rows.iter().all(|row| cached.contains_key(row)) {
-            return Ok(rows.iter().map(|i| cached[i].clone()).collect());
-        }
         let mut ctx = Ctx::new(self.program).with_rows(self.rows.len());
         ctx.graph_integrals = self.integrals.clone();
         let globals = self
@@ -2010,13 +2033,80 @@ impl<'a> Joint<'a> {
             .values(values)
             .map(|(name, value)| (name, V::new(value)))
             .collect();
+        let mut cache = self.predictions.borrow_mut();
+        let mut group_domains = vec![None; self.groups.len()];
+        let mut group_environments = (0..self.groups.len()).map(|_| None).collect::<Vec<_>>();
+        let definitions = DefinitionMemo::default();
         rows.iter()
             .map(|&i| {
-                if let Some(hit) = cached.get(&i) {
-                    return Ok(hit.clone());
+                let group = self.groups.partition_point(|rows| rows.end <= i);
+                let domain = group_domains[group].get_or_insert_with(|| {
+                    // The cached result encloses the omitted coordinates over their full domain.
+                    let mut domain: Vec<_> = self
+                        .parameters
+                        .outer
+                        .iter()
+                        .zip(values)
+                        .map(|(outer, value)| outer.hull(value))
+                        .collect();
+                    for &axis in &self.prediction_axes[group] {
+                        domain[axis] = values[axis].clone();
+                    }
+                    domain
+                });
+                for key in [domain.as_slice(), values] {
+                    if let Some(hit) = cache
+                        .iter()
+                        .find(|(at, _)| at == key)
+                        .and_then(|(_, predictions)| predictions.get(&i))
+                    {
+                        return Ok(hit.clone());
+                    }
                 }
-                let value = self.rows[i].evaluate::<V>(&ctx, &globals)?.into_real()?;
-                cached.insert(i, value.clone());
+                let (key, value) = if domain != values {
+                    let (wider_context, wider, memo) = group_environments[group]
+                        .get_or_insert_with(|| {
+                            let wider = self
+                                .parameters
+                                .values(domain)
+                                .map(|(name, value)| (name, V::new(value)))
+                                .collect();
+                            let mut wider_context =
+                                Ctx::new(self.program).with_rows(self.rows.len());
+                            wider_context.graph_integrals = self.integrals.clone();
+                            (wider_context, wider, DefinitionMemo::default())
+                        });
+                    match self.rows[i]
+                        .evaluate_with_memo::<V>(wider_context, wider, Some(memo))
+                        .and_then(V::into_real)
+                    {
+                        Ok(value) => (domain.as_slice(), value),
+                        Err(_) => (
+                            values,
+                            self.rows[i]
+                                .evaluate_with_memo::<V>(&ctx, &globals, Some(&definitions))?
+                                .into_real()?,
+                        ),
+                    }
+                } else {
+                    (
+                        values,
+                        self.rows[i]
+                            .evaluate_with_memo::<V>(&ctx, &globals, Some(&definitions))?
+                            .into_real()?,
+                    )
+                };
+                let index = cache
+                    .iter()
+                    .position(|(at, _)| at == key)
+                    .unwrap_or_else(|| {
+                        if cache.len() == 64 {
+                            cache.pop_front();
+                        }
+                        cache.push_back((key.to_vec(), BTreeMap::new()));
+                        cache.len() - 1
+                    });
+                cache[index].1.insert(i, value.clone());
                 Ok(value)
             })
             .collect()
@@ -2045,22 +2135,27 @@ impl<'a> Joint<'a> {
         let mut residual = Vec::new();
         let mut columns = vec![Vec::new(); dims];
         for &i in rows {
-            let row = &self.rows[i];
-            let mut base = row.run.vals[row.row].clone();
-            let MPoly(poly, pc) = row.evaluate(&ctx, &globals).ok()?;
-            if pc != 0 && !poly.is_empty() {
-                return None;
-            }
-            let mut coeffs = vec![q_zero(); dims];
-            for (monomial, coeff) in poly {
-                match monomial.as_slice() {
-                    [] => base = base.sub(&Real::Exact(coeff)),
-                    [(id, 1)] => *coeffs.get_mut(*id as usize)? = -coeff,
-                    _ => return None,
-                }
-            }
-            residual.push(base);
-            for (col, coeff) in columns.iter_mut().zip(coeffs) {
+            let (base, coeffs) = self.affine_rows[i]
+                .get_or_init(|| {
+                    let row = &self.rows[i];
+                    let mut base = row.run.vals[row.row].clone();
+                    let MPoly(poly, pc) = row.evaluate(&ctx, &globals).ok()?;
+                    if pc != 0 && !poly.is_empty() {
+                        return None;
+                    }
+                    let mut coeffs = vec![q_zero(); dims];
+                    for (monomial, coeff) in poly {
+                        match monomial.as_slice() {
+                            [] => base = base.sub(&Real::Exact(coeff)),
+                            [(id, 1)] => *coeffs.get_mut(*id as usize)? = -coeff,
+                            _ => return None,
+                        }
+                    }
+                    Some((base, coeffs))
+                })
+                .as_ref()?;
+            residual.push(base.clone());
+            for (col, coeff) in columns.iter_mut().zip(coeffs.iter().cloned()) {
                 col.push(coeff);
             }
         }
@@ -2084,6 +2179,19 @@ fn qualified_theory<'p>(
         .or_else(|| p.theories.get(owner))
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct DefinitionKey {
+    name: String,
+    body: crate::syntax::span::Span,
+    lexical: Option<String>,
+    instance: Option<String>,
+    plan: bool,
+    scale: (Q, i32),
+}
+
+// One prediction environment and plan. Refined environments don't share it.
+type DefinitionMemo<T> = RefCell<BTreeMap<DefinitionKey, T>>;
+
 // Bridges need typed free parameters inside definitions as well as lexical arguments.
 #[doc(hidden)]
 pub struct GraphEval<'a, T> {
@@ -2093,6 +2201,7 @@ pub struct GraphEval<'a, T> {
     /// The theory whose parameters the current body reads; only the root's are bound.
     instance: Option<&'a ResolvedTheory>,
     globals: &'a Env<'a, T>,
+    definitions: Option<&'a DefinitionMemo<T>>,
 }
 
 impl<'a, T: Field> GraphEval<'a, T> {
@@ -2103,6 +2212,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             root,
             instance: root,
             globals,
+            definitions: None,
         };
         graph.instance = graph.enter(ev.theory);
         graph
@@ -2117,6 +2227,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             root: self.root,
             instance: self.instance,
             globals,
+            definitions: None,
         }
     }
 
@@ -2206,6 +2317,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             root: self.root,
             instance: self.instance,
             globals: self.globals,
+            definitions: self.definitions,
         }
     }
 
@@ -2408,6 +2520,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             root: self.root,
             instance: self.enter(theory),
             globals: self.globals,
+            definitions: self.definitions,
         })
     }
 
@@ -2430,8 +2543,35 @@ impl<'a, T: Field> GraphEval<'a, T> {
         args: &Env<T>,
     ) -> EvalResult<T> {
         let inner = self.nested(theory, None)?;
-        super::check_def_guard(def, self.ev.cx.guard_scan, |expr| inner.eval(expr, args))?;
-        inner.eval(&def.body, args)
+        let cx = self.ev.cx;
+        let eval = || {
+            super::check_def_guard(def, cx.guard_scan, |expr| inner.eval(expr, args))?;
+            inner.eval(&def.body, args)
+        };
+        let Some(memo) = inner.definitions.filter(|_| def.params.is_empty()) else {
+            return eval();
+        };
+        let key = DefinitionKey {
+            name: def.name.text.clone(),
+            body: def.body.span,
+            lexical: theory.map(|t| t.name.clone()),
+            instance: inner.instance.map(|t| t.name.clone()),
+            plan: inner.ev.plan.is_some(),
+            scale: (
+                inner.ev.cell_scale.exact.clone(),
+                inner.ev.cell_scale.pc_pow,
+            ),
+        };
+        if let Some(hit) = memo.borrow().get(&key) {
+            return Ok(hit.clone());
+        }
+        let reads = cx.row_reads.get();
+        let interpolations = cx.uncertain_interpolations.get();
+        let value = eval()?;
+        if cx.row_reads.get() == reads && cx.uncertain_interpolations.get() == interpolations {
+            memo.borrow_mut().insert(key, value.clone());
+        }
+        Ok(value)
     }
 
     fn call(&self, path: &Path, args: &[Arg], env: &Env<T>, explicit: bool) -> EvalResult<T> {
@@ -2740,11 +2880,19 @@ fn map_env<'b, T, U>(
 }
 
 fn split_box(at: &[Interval], outer: &[Interval]) -> Option<[Vec<Interval>; 2]> {
+    split_box_on(at, outer, |_| true)
+}
+
+fn split_box_on(
+    at: &[Interval],
+    outer: &[Interval],
+    active: impl Fn(usize) -> bool,
+) -> Option<[Vec<Interval>; 2]> {
     let (i, _) = at
         .iter()
         .zip(outer)
         .enumerate()
-        .filter(|(_, (a, _))| !a.is_point())
+        .filter(|(i, (a, _))| active(*i) && !a.is_point())
         .map(|(i, (a, b))| (i, a.width() / b.width()))
         .max_by(|(i, a), (j, b)| a.cmp(b).then_with(|| j.cmp(i)))?;
     let mut left = at.to_vec();
@@ -2814,6 +2962,24 @@ impl Sweeps {
     }
 }
 
+
+#[doc(hidden)]
+pub fn minimize_affine_box(
+    covariance: &[Vec<Q>],
+    base: &[Q],
+    columns: &[Vec<Q>],
+    bounds: &[Interval],
+    sweep_limit: usize,
+) -> Option<(Vec<Q>, Q, bool)> {
+    let (l, d) = ldlt_factor(covariance)?;
+    let sweeps = Sweeps {
+        limit: sweep_limit,
+        exhausted: Cell::new(false),
+    };
+    let result = minimize(&Ldlt { l, d }, base, columns, bounds, bounds, &sweeps);
+    Some((result.point, result.lo, sweeps.exhaustion().is_some()))
+}
+
 fn minimize(
     factor: &Ldlt,
     base: &[Q],
@@ -2822,27 +2988,11 @@ fn minimize(
     inner: &[Interval],
     sweeps: &Sweeps,
 ) -> Minimum {
-    let forward = |r: &[Q]| {
-        let mut y: Vec<Q> = Vec::with_capacity(r.len());
-        for (row, rhs) in factor.l.iter().zip(r) {
-            let value = row
-                .iter()
-                .zip(&y)
-                .filter(|(l, _)| !l.is_zero())
-                .fold(rhs.clone(), |sum, (l, v)| sum - l * v);
-            y.push(value);
-        }
-        y
-    };
-    let mut residual = forward(base);
-    let cols: Vec<_> = columns.iter().map(|c| forward(c)).collect();
-    let weighted = |r: &[Q]| {
-        r.iter()
-            .zip(&factor.d)
-            .map(|(v, d)| v / d)
-            .collect::<Vec<_>>()
-    };
-    let dual_cols: Vec<_> = cols.iter().map(|c| weighted(c)).collect();
+    let (mut residual, cols, dual_cols) = whiten_quadratic(factor, base, columns);
+    if cols.len() > 1 && cols.len() * 2 <= base.len() {
+        return Quadratic::from_whitened(&residual, &cols, &dual_cols, &factor.d)
+            .minimize(outer, inner, sweeps);
+    }
     let curvature: Vec<_> = cols
         .iter()
         .zip(&dual_cols)
@@ -2904,6 +3054,129 @@ fn minimize(
         }
     }
     unreachable!()
+}
+
+type WhitenedQuadratic = (Vec<Q>, Vec<Vec<Q>>, Vec<Vec<Q>>);
+
+fn whiten_quadratic(factor: &Ldlt, base: &[Q], columns: &[Vec<Q>]) -> WhitenedQuadratic {
+    let forward = |r: &[Q]| {
+        let mut y: Vec<Q> = Vec::with_capacity(r.len());
+        for (row, rhs) in factor.l.iter().zip(r) {
+            let value = row
+                .iter()
+                .zip(&y)
+                .filter(|(l, v)| !l.is_zero() && !v.is_zero())
+                .fold(rhs.clone(), |sum, (l, v)| sum - l * v);
+            y.push(value);
+        }
+        y
+    };
+    let residual = forward(base);
+    let columns: Vec<_> = columns.iter().map(|column| forward(column)).collect();
+    let dual = columns
+        .iter()
+        .map(|column| column.iter().zip(&factor.d).map(|(v, d)| v / d).collect())
+        .collect();
+    (residual, columns, dual)
+}
+
+// Exact coefficients of c + 2g'z + z'Gz. Affine boxes share these coefficients.
+struct Quadratic {
+    constant: Q,
+    linear: Vec<Q>,
+    gram: Vec<Vec<Q>>,
+}
+
+impl Quadratic {
+    fn new(factor: &Ldlt, base: &[Q], columns: &[Vec<Q>]) -> Self {
+        let (residual, columns, dual) = whiten_quadratic(factor, base, columns);
+        Self::from_whitened(&residual, &columns, &dual, &factor.d)
+    }
+
+    fn from_whitened(residual: &[Q], columns: &[Vec<Q>], dual: &[Vec<Q>], diagonal: &[Q]) -> Self {
+        let constant = residual
+            .iter()
+            .zip(diagonal)
+            .filter(|(v, _)| !v.is_zero())
+            .map(|(v, d)| v * v / d)
+            .sum();
+        let linear = dual.iter().map(|col| dot(col, residual)).collect();
+        let mut gram = vec![vec![q_zero(); columns.len()]; columns.len()];
+        for (i, col) in dual.iter().enumerate() {
+            for (j, other) in columns[..=i].iter().enumerate() {
+                let entry = dot(col, other);
+                gram[i][j] = entry.clone();
+                gram[j][i] = entry;
+            }
+        }
+        Self {
+            constant,
+            linear,
+            gram,
+        }
+    }
+
+    fn minimize(&self, outer: &[Interval], inner: &[Interval], sweeps: &Sweeps) -> Minimum {
+        let mut gradient = self.linear.clone();
+        let mut point: Vec<_> = inner.iter().map(midpoint).collect();
+        let update = |gradient: &mut [Q], row: &[Q], step: &Q| {
+            if !step.is_zero() {
+                for (g, w) in gradient.iter_mut().zip(row).filter(|(_, w)| !w.is_zero()) {
+                    *g += step * w;
+                }
+            }
+        };
+        for (z, row) in point.iter().zip(&self.gram) {
+            update(&mut gradient, row, z);
+        }
+        let mut changed = true;
+        for sweep in 0..=sweeps.limit {
+            let optimal = gradient
+                .iter()
+                .zip(&point)
+                .zip(outer)
+                .all(|((g, z), bound)| g.is_zero() || z == descent_end(g, bound));
+            if optimal || !changed || sweep == sweeps.limit {
+                if !optimal && changed {
+                    sweeps.exhausted.set(true);
+                }
+                let score = &self.constant + dot(&self.linear, &point) + dot(&gradient, &point);
+                // The minimum of the supporting tangent over the box is separable.
+                let tangent: Q = gradient
+                    .iter()
+                    .zip(&point)
+                    .zip(outer)
+                    .filter(|((g, _), _)| !g.is_zero())
+                    .map(|((g, z), bound)| g * (descent_end(g, bound) - z))
+                    .sum();
+                return Minimum {
+                    point,
+                    lo: (score + q_int(2) * tangent).max(q_zero()),
+                };
+            }
+            changed = false;
+            for (j, bounds) in inner.iter().enumerate() {
+                let curvature = &self.gram[j][j];
+                if curvature.is_zero() || bounds.is_point() {
+                    continue;
+                }
+                let next = projected_step(&point[j] - &gradient[j] / curvature, bounds);
+                let step = &next - &point[j];
+                changed |= !step.is_zero();
+                update(&mut gradient, &self.gram[j], &step);
+                point[j] = next;
+            }
+        }
+        unreachable!()
+    }
+}
+
+fn descent_end<'a>(slope: &Q, bound: &'a Interval) -> &'a Q {
+    if slope.is_negative() {
+        &bound.hi
+    } else {
+        &bound.lo
+    }
 }
 
 #[derive(Clone)]
@@ -2987,6 +3260,7 @@ struct Metric<'a> {
     projection: Option<Vec<Vec<Q>>>,
     columns: Vec<Vec<Q>>,
     affine: Option<(Vec<Real>, Vec<Vec<Q>>)>,
+    affine_lower: OnceCell<(Quadratic, Vec<Interval>)>,
     priors: usize,
 }
 
@@ -3040,28 +3314,25 @@ impl Metric<'_> {
 
     fn lower(&self, eval: &mut Residuals<'_>, at: &[Interval], sweeps: &Sweeps) -> Q {
         if let Some((base, cols)) = &self.affine {
-            let centers = residual_centers(base);
-            let mut cols = cols.clone();
-            let mut bounds = at.to_vec();
-            // Relax inexact constant residuals to independent row intervals.
-            for (i, (r, c)) in base.iter().zip(&centers).enumerate() {
-                let v = r.iv();
-                if !v.is_point() {
-                    let mut col = vec![q_zero(); base.len()];
-                    col[i] = q_one();
-                    cols.push(col);
-                    bounds.push(Interval::new(v.lo - c, v.hi - c));
+            let (quadratic, slack) = self.affine_lower.get_or_init(|| {
+                let centers = residual_centers(base);
+                let mut cols = cols.clone();
+                let mut slack = Vec::new();
+                // Relax inexact constant residuals to independent row intervals.
+                for (i, (r, c)) in base.iter().zip(&centers).enumerate() {
+                    let v = r.iv();
+                    if !v.is_point() {
+                        let mut col = vec![q_zero(); base.len()];
+                        col[i] = q_one();
+                        cols.push(col);
+                        slack.push(Interval::new(v.lo - c, v.hi - c));
+                    }
                 }
-            }
-            return minimize(
-                &self.factor_lower,
-                &centers,
-                &cols,
-                &bounds,
-                &bounds,
-                sweeps,
-            )
-            .lo;
+                (Quadratic::new(&self.factor_lower, &centers, &cols), slack)
+            });
+            let mut bounds = at.to_vec();
+            bounds.extend_from_slice(slack);
+            return quadratic.minimize(&bounds, &bounds, sweeps).lo;
         }
         let n = eval.at.len();
         let Some(mut residual) = self.residual(eval) else {
@@ -3121,6 +3392,7 @@ struct Problem<'a> {
     normals: Vec<(&'a String, &'a Vec<Q>)>,
     outer: Vec<Interval>,
     inner: Vec<Interval>,
+    active_axes: Vec<bool>,
     /// Outside the Gaussian search box the joint prior alone supplies this lower bound.
     exterior: Option<Q>,
 }
@@ -3276,6 +3548,7 @@ impl<'a> Problem<'a> {
                 projection,
                 columns,
                 affine: None,
+                affine_lower: OnceCell::new(),
                 priors: priors.len(),
             };
             m.affine = joint.affine(&m.rows).map(|(mut base, cols)| {
@@ -3305,6 +3578,14 @@ impl<'a> Problem<'a> {
                 .collect();
             metrics.push(metric(Some(ids), Some(budget), rows));
         }
+        let n = joint.parameters.names.len();
+        let mut active_axes = vec![true; outer.len()];
+        if !restricted(joint.theory) {
+            active_axes[..n].fill(false);
+            for &axis in groups.iter().flat_map(|&i| &joint.prediction_axes[i]) {
+                active_axes[axis] = true;
+            }
+        }
         Self {
             joint,
             search,
@@ -3317,6 +3598,7 @@ impl<'a> Problem<'a> {
             normals,
             outer,
             inner,
+            active_axes,
             exterior,
         }
     }
@@ -3338,13 +3620,21 @@ impl<'a> Problem<'a> {
             return None;
         }
         let mut eval = Residuals::new(self.joint, &at);
-        let scores = self
-            .metrics
-            .iter()
-            .map(|m| m.point_score(&mut eval, &point))
-            .collect::<Option<Vec<_>>>()?;
+        let (joint, blocks) = self.metrics.split_first().expect("joint metric");
+        let mut scores = Vec::with_capacity(self.metrics.len());
+        for metric in blocks.iter().chain([joint]) {
+            let score = metric.point_score(&mut eval, &point)?;
+            if metric
+                .budget
+                .is_some_and(|budget| !budget.accepts(&score.hi()))
+            {
+                return None;
+            }
+            scores.push(score);
+        }
+        scores.rotate_right(1);
         let offsets = point.split_off(self.joint.parameters.names.len());
-        self.accepts(&scores).then_some(Fit {
+        Some(Fit {
             parameters: at,
             offsets,
             scores,
@@ -3518,7 +3808,10 @@ impl<'a> Problem<'a> {
     }
 
     fn split(&self, at: &[Interval]) -> Option<[Vec<Interval>; 2]> {
-        split_box(at, &self.outer)
+        // Retain the whole inactive coordinate in every enclosure. Only the
+        // scheduling of splits changes, so a missed dependency cannot exclude it.
+        split_box_on(at, &self.outer, |i| self.active_axes[i])
+            .or_else(|| split_box(at, &self.outer))
     }
 
     fn feasible(&self, fit: Fit, frontier: Frontier) -> Decision {
