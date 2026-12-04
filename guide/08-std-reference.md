@@ -67,6 +67,10 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.astronomy.galaxies.rotation` | Line-of-sight and in-plane speeds, disk projection, radius rescaling and baryonic force contributions. |
 | `std.astronomy.galaxies.sparc` | SPARC rotation curves for UGC 6930 and UGC 7577 and the published flat-speed selection. |
 | `std.astronomy.galaxies.stellar_mass_function` | Stellar mass-function density per natural logarithm and per decade of mass. |
+| `std.astronomy.galaxies.cosmic_sfh` | Madau–Dickinson, Madau–Fragos and Driver cosmic star-formation and stellar-mass histories with IMF conversion factors and a separate bounded AGN uncertainty. |
+| `std.astronomy.galaxies.highz_smf` | ZFOURGE total-population stellar mass functions across seven shells from z = 0.50 to 3.00 with Galacticus HOD covariances and cross-shell survey lineage. |
+| `std.astronomy.galaxies.jwst_highz_counts` | Donnan JWST high-redshift UV luminosity counts and Labbé/Boylan-Kolchin cumulative stellar-mass densities against the cosmic baryon budget. |
+| `std.astronomy.galaxies.shmr` | UniverseMachine DR1 empirical stellar-to-halo mass relation at z = 0.1 with explicit Tomczak/ZFOURGE calibration lineage. |
 | `std.astronomy.galaxies.zfourge_2014` | Fourteen total-population stellar mass bins at 0.20 < z < 0.50 with a fixed Galacticus halo-occupation covariance. |
 | `std.astronomy.ladder.cepheids` | Near-infrared Wesenheit period–luminosity–metallicity relation and conditioned Magellanic Cloud period and iron-abundance slopes. |
 | `std.astronomy.ladder.h0dn` | H0DN V00 projected local distance scale. |
