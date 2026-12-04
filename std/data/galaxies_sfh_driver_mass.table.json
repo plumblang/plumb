@@ -1,0 +1,264 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "driver_mass_table",
+  "axis_manifest_sha256": "81df10550273c525cb4eeb53121fd7fb4940aa844643b7213005485e6edc8e58",
+  "columns": [
+    "lookback_gyr",
+    "z_low",
+    "z_high",
+    "log10_density",
+    "eddington_dex",
+    "poisson_dex",
+    "cosmic_variance_dex",
+    "agn_half_range_dex"
+  ],
+  "rows": [
+    {
+      "label": "mass_z002_008",
+      "values": {
+        "lookback_gyr": "0.85",
+        "z_low": "0.02",
+        "z_high": "0.08",
+        "log10_density": "8.30",
+        "eddington_dex": "0.01",
+        "poisson_dex": "0.01",
+        "cosmic_variance_dex": "0.08",
+        "agn_half_range_dex": "0.00"
+      }
+    },
+    {
+      "label": "mass_z006_014",
+      "values": {
+        "lookback_gyr": "1.52",
+        "z_low": "0.06",
+        "z_high": "0.14",
+        "log10_density": "8.33",
+        "eddington_dex": "0.01",
+        "poisson_dex": "0.00",
+        "cosmic_variance_dex": "0.05",
+        "agn_half_range_dex": "0.00"
+      }
+    },
+    {
+      "label": "mass_z014_020",
+      "values": {
+        "lookback_gyr": "2.16",
+        "z_low": "0.14",
+        "z_high": "0.20",
+        "log10_density": "8.27",
+        "eddington_dex": "0.02",
+        "poisson_dex": "0.00",
+        "cosmic_variance_dex": "0.03",
+        "agn_half_range_dex": "0.00"
+      }
+    },
+    {
+      "label": "mass_z020_028",
+      "values": {
+        "lookback_gyr": "2.90",
+        "z_low": "0.20",
+        "z_high": "0.28",
+        "log10_density": "8.28",
+        "eddington_dex": "0.00",
+        "poisson_dex": "0.00",
+        "cosmic_variance_dex": "0.04",
+        "agn_half_range_dex": "0.00"
+      }
+    },
+    {
+      "label": "mass_z028_036",
+      "values": {
+        "lookback_gyr": "3.65",
+        "z_low": "0.28",
+        "z_high": "0.36",
+        "log10_density": "8.30",
+        "eddington_dex": "-0.01",
+        "poisson_dex": "0.00",
+        "cosmic_variance_dex": "0.04",
+        "agn_half_range_dex": "0.00"
+      }
+    },
+    {
+      "label": "mass_z036_045",
+      "values": {
+        "lookback_gyr": "4.35",
+        "z_low": "0.36",
+        "z_high": "0.45",
+        "log10_density": "8.18",
+        "eddington_dex": "-0.01",
+        "poisson_dex": "0.00",
+        "cosmic_variance_dex": "0.06",
+        "agn_half_range_dex": "0.01"
+      }
+    },
+    {
+      "label": "mass_z045_056",
+      "values": {
+        "lookback_gyr": "5.11",
+        "z_low": "0.45",
+        "z_high": "0.56",
+        "log10_density": "8.09",
+        "eddington_dex": "-0.01",
+        "poisson_dex": "0.00",
+        "cosmic_variance_dex": "0.07",
+        "agn_half_range_dex": "0.02"
+      }
+    },
+    {
+      "label": "mass_z056_068",
+      "values": {
+        "lookback_gyr": "5.86",
+        "z_low": "0.56",
+        "z_high": "0.68",
+        "log10_density": "8.29",
+        "eddington_dex": "-0.03",
+        "poisson_dex": "0.01",
+        "cosmic_variance_dex": "0.09",
+        "agn_half_range_dex": "0.01"
+      }
+    },
+    {
+      "label": "mass_z068_082",
+      "values": {
+        "lookback_gyr": "6.59",
+        "z_low": "0.68",
+        "z_high": "0.82",
+        "log10_density": "8.23",
+        "eddington_dex": "0.01",
+        "poisson_dex": "0.01",
+        "cosmic_variance_dex": "0.07",
+        "agn_half_range_dex": "0.02"
+      }
+    },
+    {
+      "label": "mass_z082_100",
+      "values": {
+        "lookback_gyr": "7.36",
+        "z_low": "0.82",
+        "z_high": "1.00",
+        "log10_density": "8.29",
+        "eddington_dex": "0.01",
+        "poisson_dex": "0.00",
+        "cosmic_variance_dex": "0.07",
+        "agn_half_range_dex": "0.00"
+      }
+    },
+    {
+      "label": "mass_z100_120",
+      "values": {
+        "lookback_gyr": "8.11",
+        "z_low": "1.00",
+        "z_high": "1.20",
+        "log10_density": "8.08",
+        "eddington_dex": "0.01",
+        "poisson_dex": "0.00",
+        "cosmic_variance_dex": "0.07",
+        "agn_half_range_dex": "0.01"
+      }
+    },
+    {
+      "label": "mass_z120_145",
+      "values": {
+        "lookback_gyr": "8.82",
+        "z_low": "1.20",
+        "z_high": "1.45",
+        "log10_density": "8.02",
+        "eddington_dex": "0.01",
+        "poisson_dex": "0.00",
+        "cosmic_variance_dex": "0.06",
+        "agn_half_range_dex": "0.02"
+      }
+    },
+    {
+      "label": "mass_z145_175",
+      "values": {
+        "lookback_gyr": "9.50",
+        "z_low": "1.45",
+        "z_high": "1.75",
+        "log10_density": "7.97",
+        "eddington_dex": "0.01",
+        "poisson_dex": "0.00",
+        "cosmic_variance_dex": "0.05",
+        "agn_half_range_dex": "0.02"
+      }
+    },
+    {
+      "label": "mass_z175_220",
+      "values": {
+        "lookback_gyr": "10.21",
+        "z_low": "1.75",
+        "z_high": "2.20",
+        "log10_density": "7.92",
+        "eddington_dex": "0.01",
+        "poisson_dex": "0.01",
+        "cosmic_variance_dex": "0.07",
+        "agn_half_range_dex": "0.07"
+      }
+    },
+    {
+      "label": "mass_z220_260",
+      "values": {
+        "lookback_gyr": "10.78",
+        "z_low": "2.20",
+        "z_high": "2.60",
+        "log10_density": "7.75",
+        "eddington_dex": "0.01",
+        "poisson_dex": "0.01",
+        "cosmic_variance_dex": "0.05",
+        "agn_half_range_dex": "0.15"
+      }
+    },
+    {
+      "label": "mass_z260_325",
+      "values": {
+        "lookback_gyr": "11.29",
+        "z_low": "2.60",
+        "z_high": "3.25",
+        "log10_density": "7.54",
+        "eddington_dex": "0.04",
+        "poisson_dex": "0.03",
+        "cosmic_variance_dex": "0.05",
+        "agn_half_range_dex": "0.23"
+      }
+    },
+    {
+      "label": "mass_z325_375",
+      "values": {
+        "lookback_gyr": "11.69",
+        "z_low": "3.25",
+        "z_high": "3.75",
+        "log10_density": "7.33",
+        "eddington_dex": "0.05",
+        "poisson_dex": "0.03",
+        "cosmic_variance_dex": "0.04",
+        "agn_half_range_dex": "0.13"
+      }
+    },
+    {
+      "label": "mass_z375_425",
+      "values": {
+        "lookback_gyr": "11.95",
+        "z_low": "3.75",
+        "z_high": "4.25",
+        "log10_density": "7.33",
+        "eddington_dex": "0.01",
+        "poisson_dex": "0.08",
+        "cosmic_variance_dex": "0.04",
+        "agn_half_range_dex": "0.09"
+      }
+    },
+    {
+      "label": "mass_z425_500",
+      "values": {
+        "lookback_gyr": "12.19",
+        "z_low": "4.25",
+        "z_high": "5.00",
+        "log10_density": "7.11",
+        "eddington_dex": "0.02",
+        "poisson_dex": "0.02",
+        "cosmic_variance_dex": "0.03",
+        "agn_half_range_dex": "0.12"
+      }
+    }
+  ]
+}

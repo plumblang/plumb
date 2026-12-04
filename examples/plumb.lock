@@ -61,6 +61,17 @@
       ],
       "artifacts": []
     },
+    "astronomy.galaxies_cosmic_sfh": {
+      "path": "astronomy/galaxies_cosmic_sfh.plumb",
+      "sha256": "118caa0d308dd59c57ae3f2f5ad2876bc5502fd265918b993a5d44748e2c1cdd",
+      "byte_length": 1965,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.galaxies.cosmic_sfh",
+        "std.astronomy.supernovae.ia_rates_dtd"
+      ],
+      "artifacts": []
+    },
     "astronomy.gw170817_joint": {
       "path": "astronomy/gw170817_joint.plumb",
       "sha256": "7d7f45493b66feacc58fcbd559352b5f9731df50b50dbf24a4f0719fc04a251c",

@@ -1,0 +1,49 @@
+import std.astronomy.galaxies.cosmic_sfh
+import std.astronomy.supernovae.ia_rates_dtd (madau_fragos_sfr)
+
+-- Compare representative SFH values on their published IMF scales.
+claim salpeter_curve_at_z2: 0.131 Msun/yr/Mpc^3 < madau_dickinson_sfr(2) < 0.133 Msun/yr/Mpc^3
+  expect conditional_result
+  by interval_enclosure
+
+claim driver_shell_is_unique: sum(row in driver_sfr_table, if row["z_low"] == 1.75 and row["z_high"] == 2.20 then 1 else 0) == 1
+  expect conditional_result
+  by exact_rational
+
+theory shell_average {
+  log_density
+  assume ontology.driver_sfh_volume, regime.driver_sfh_completeness
+  predict galaxy.driver_log_sfr_density = log_density
+}
+
+theory matched_driver_sed extends shell_average {
+  assume calibration.driver_sfh_sed
+}
+
+compare matching_shell: driver_2018_sfr_z175_z220 ~ matched_driver_sed
+  at log_density = -1.30
+  expect systematics_limited
+  by exclusion_contour
+
+compare low_formation_rate: driver_2018_sfr_z175_z220 ~ matched_driver_sed
+  at log_density = -1.60
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare unmatched_sed: driver_2018_sfr_z175_z220 ~ shell_average
+  at log_density = -1.30
+  expect blocked incompatible_conditioning from calibration.driver_sfh_sed
+  by exclusion_contour
+
+claim kroupa_curve_at_z2: 0.104 Msun/yr/Mpc^3 < madau_fragos_sfr(2) < 0.105 Msun/yr/Mpc^3
+  assuming ontology.sfh_kroupa, calibration.sfh_uv_ir, regime.sfh_uv_completeness
+  expect conditional_result
+  by interval_enclosure
+
+claim driver_sfr_center: sum(row in driver_sfr_table, if row["z_low"] == 1.75 then row["log10_density"] else 0) == driver_sfr_z175_z220
+  expect conditional_result
+  by exact_rational
+
+claim driver_sfr_error_components: sum(row in driver_sfr_table, if row["z_low"] == 1.75 then abs(row["poisson_dex"] + row["cosmic_variance_dex"] - driver_sfr_z175_z220_stat) + abs(2 * row["agn_half_range_dex"] - driver_sfr_z175_z220_agn) else 0) == 0
+  expect conditional_result
+  by exact_rational

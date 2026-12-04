@@ -1,0 +1,120 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "driver_sfr_axes",
+  "items": [
+    {
+      "id": "sfr_z002_008",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=0.02,z_high=0.08"
+    },
+    {
+      "id": "sfr_z006_014",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=0.06,z_high=0.14"
+    },
+    {
+      "id": "sfr_z014_020",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=0.14,z_high=0.20"
+    },
+    {
+      "id": "sfr_z020_028",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=0.20,z_high=0.28"
+    },
+    {
+      "id": "sfr_z028_036",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=0.28,z_high=0.36"
+    },
+    {
+      "id": "sfr_z036_045",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=0.36,z_high=0.45"
+    },
+    {
+      "id": "sfr_z045_056",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=0.45,z_high=0.56"
+    },
+    {
+      "id": "sfr_z056_068",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=0.56,z_high=0.68"
+    },
+    {
+      "id": "sfr_z068_082",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=0.68,z_high=0.82"
+    },
+    {
+      "id": "sfr_z082_100",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=0.82,z_high=1.00"
+    },
+    {
+      "id": "sfr_z100_120",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=1.00,z_high=1.20"
+    },
+    {
+      "id": "sfr_z120_145",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=1.20,z_high=1.45"
+    },
+    {
+      "id": "sfr_z145_175",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=1.45,z_high=1.75"
+    },
+    {
+      "id": "sfr_z175_220",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=1.75,z_high=2.20"
+    },
+    {
+      "id": "sfr_z220_260",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=2.20,z_high=2.60"
+    },
+    {
+      "id": "sfr_z260_325",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=2.60,z_high=3.25"
+    },
+    {
+      "id": "sfr_z325_375",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=3.25,z_high=3.75"
+    },
+    {
+      "id": "sfr_z375_425",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=3.75,z_high=4.25"
+    },
+    {
+      "id": "sfr_z425_500",
+      "role": "galaxy.driver_log_sfr_density",
+      "unit": "Dimensionless",
+      "coordinate": "z_low=4.25,z_high=5.00"
+    }
+  ]
+}

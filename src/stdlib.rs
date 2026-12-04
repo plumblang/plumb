@@ -28,6 +28,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/acoustics/gas_thermometry.plumb"),
     ),
     (
+        "std.astronomy.galaxies.cosmic_sfh",
+        "std/astronomy/galaxies/cosmic_sfh.plumb",
+        include_str!("../std/astronomy/galaxies/cosmic_sfh.plumb"),
+    ),
+    (
         "std.astronomy.galaxies.rotation",
         "std/astronomy/galaxies/rotation.plumb",
         include_str!("../std/astronomy/galaxies/rotation.plumb"),
@@ -1639,6 +1644,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/fluids_superpipe_princeton.table.json",
         include_str!("../std/data/fluids_superpipe_princeton.table.json"),
+    ),
+    (
+        "data/galaxies_sfh_driver_mass.axes.json",
+        include_str!("../std/data/galaxies_sfh_driver_mass.axes.json"),
+    ),
+    (
+        "data/galaxies_sfh_driver_mass.table.json",
+        include_str!("../std/data/galaxies_sfh_driver_mass.table.json"),
+    ),
+    (
+        "data/galaxies_sfh_driver_sfr.axes.json",
+        include_str!("../std/data/galaxies_sfh_driver_sfr.axes.json"),
+    ),
+    (
+        "data/galaxies_sfh_driver_sfr.table.json",
+        include_str!("../std/data/galaxies_sfh_driver_sfr.table.json"),
     ),
     (
         "data/gravity_zhu_2019_joint.axes.json",
