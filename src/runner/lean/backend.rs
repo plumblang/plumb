@@ -854,9 +854,9 @@ mod tests {
     fn macos_sandbox_scopes_writes_and_denies_network() {
         let tools = Path::new("/private/var/Lean Toolchain");
         let stage = Path::new("/private/tmp/stage");
-        let output = stage.join("build");
-        let exe = tools.join("bin/lean");
-        let args = macos_sandbox_args(tools, stage, Some(&output), &exe, &[]);
+        let output = Path::new("/private/tmp/stage/build");
+        let exe = Path::new("/private/var/Lean Toolchain/bin/lean");
+        let args = macos_sandbox_args(tools, stage, Some(output), exe, &[]);
         assert_eq!(
             &args[..7],
             [
@@ -886,10 +886,10 @@ mod tests {
             [r#"(allow file-write* (subpath (param "OUTPUT")) (literal "/dev/null"))"#]
         );
         assert_eq!(args[8], exe.as_os_str());
-        let read_only = macos_sandbox_args(tools, stage, None, &exe, &[]);
+        let read_only = macos_sandbox_args(tools, stage, None, exe, &[]);
         assert_eq!(read_only[5], "OUTPUT=/dev/null");
         let library = PathBuf::from("/private/var/prebuilt/mathlib");
-        let args = macos_sandbox_args(tools, stage, None, &exe, &[library]);
+        let args = macos_sandbox_args(tools, stage, None, exe, &[library]);
         assert_eq!(args[6], "-D");
         assert_eq!(args[7], "OLEAN0=/private/var/prebuilt/mathlib");
         let profile = args[9].to_str().unwrap();

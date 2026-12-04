@@ -126,8 +126,14 @@ const MAX_EXCERPT_CHARS: usize = 512;
 /// directories, capped in length.
 fn diagnostic_excerpt(output: &[u8], dir: Option<&Path>) -> String {
     let spellings = |root: PathBuf| {
-        let canonical = root.canonicalize().ok();
-        std::iter::once(root).chain(canonical)
+        let mut variants = Vec::with_capacity(2);
+        if let Ok(canonical) = root.canonicalize() {
+            variants.push(canonical);
+        }
+        variants.push(root);
+        variants.sort_by_key(|a| std::cmp::Reverse(a.as_os_str().len()));
+        variants.dedup();
+        variants
     };
     // The working directory first, so its files read as relative paths; then any other per-run
     // directory under the system temp root, dropped together with its random name.
@@ -136,7 +142,11 @@ fn diagnostic_excerpt(output: &[u8], dir: Option<&Path>) -> String {
         .into_iter()
         .flat_map(spellings)
         .map(|root| (root, false))
-        .chain(spellings(env::temp_dir()).map(|root| (root, true)));
+        .chain(
+            spellings(env::temp_dir())
+                .into_iter()
+                .map(|root| (root, true)),
+        );
     let mut text = String::from_utf8_lossy(output).into_owned();
     for (root, random_child) in roots {
         let root = root.to_string_lossy().replace('\\', "/");
@@ -152,6 +162,12 @@ fn diagnostic_excerpt(output: &[u8], dir: Option<&Path>) -> String {
                 continue;
             }
             let prefix = &normalized[start..at];
+            if at > 0
+                && !prefix.ends_with("//?/")
+                && normalized.as_bytes()[at - 1].is_ascii_alphanumeric()
+            {
+                continue;
+            }
             let prefix = prefix.strip_suffix("//?/").unwrap_or(prefix);
             kept.push_str(&text[start..start + prefix.len()]);
             let mut rest = normalized[at + root.len()..].trim_start_matches('/');
@@ -1371,5 +1387,25 @@ mod tests {
                 matches!(blocked.disposition, Disposition::Blocked { reason, .. } if reason == expected)
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn diagnostic_excerpt_strips_canonical_prefix_before_symlink_suffix() {
+        let root = tempdir().unwrap();
+        let canonical_dir = root.path().join("private/stage");
+        fs::create_dir_all(&canonical_dir).unwrap();
+        let link_dir = root.path().join("stage");
+        std::os::unix::fs::symlink(&canonical_dir, &link_dir).unwrap();
+        let canonical = canonical_dir.canonicalize().unwrap();
+        let raw = format!(
+            "{}/Solution.lean:3:2: error: type mismatch in {}/Verify.lean\n",
+            canonical.display(),
+            link_dir.display()
+        );
+        assert_eq!(
+            diagnostic_excerpt(raw.as_bytes(), Some(&link_dir)),
+            "Solution.lean:3:2: error: type mismatch in Verify.lean"
+        );
     }
 }
