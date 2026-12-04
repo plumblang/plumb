@@ -21,7 +21,7 @@
         "id": {"type": "string", "description": "Row identifier used by the corresponding table or matrix."},
         "role": {"type": "string", "description": "Observable role for this row."},
         "unit": {"type": "string", "description": "Unit for values on this row."},
-        "coordinate": {"type": "string", "description": "Coordinate of this row, for example z=0.3473."},
+        "coordinate": {"type": ["number", "string"], "description": "Coordinate of this row, for example 0.3473 or \"z=0.3473\"."},
         "object": {"type": ["string", "null"], "description": "Object identifier, when supplied."}
       }
     }

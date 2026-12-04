@@ -5,12 +5,12 @@
   "description": "Tabular measurements or other raw data arranged in axis-manifest order.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "id", "axis_manifest_sha256", "columns", "rows"],
+  "required": ["schema_version", "id", "columns", "rows"],
   "properties": {
     "$schema": {"type": "string", "description": "Schema URL for editor validation."},
     "schema_version": {"const": "plumb.table/v1", "description": "Plumb artifact format tag."},
     "id": {"type": "string", "description": "Identifier for the table."},
-    "axis_manifest_sha256": {"type": "string", "description": "SHA-256 of the exact manifest bytes, checked by Plumb where the table is used."},
+    "axis_manifest_sha256": {"type": "string", "description": "Optional SHA-256 of the exact manifest bytes. Plumb can bind the table to its declared axis manifest when this field is omitted."},
     "columns": {"type": "array", "items": {"type": "string"}, "description": "Column names in header order."},
     "rows": {"type": "array", "items": {"$ref": "#/$defs/row"}, "description": "Rows in axis-manifest order."}
   },
@@ -23,8 +23,8 @@
         "label": {"type": "string", "description": "Identifier of the corresponding axis record."},
         "values": {
           "type": "object",
-          "additionalProperties": {"type": "string"},
-          "description": "Cells keyed by column name. Write numeric values as strings to preserve exact values."
+          "additionalProperties": {"type": ["number", "string"]},
+          "description": "Cells keyed by column name. Use JSON numbers or exact values in strings such as \"1/3\"."
         }
       }
     }

@@ -28,6 +28,7 @@ fn matches(value: &Value, schema: &Value, root: &Value) -> bool {
         "object" => value.is_object(),
         "array" => value.is_array(),
         "string" => value.is_string(),
+        "number" => value.is_number(),
         "integer" => value.is_i64() || value.is_u64(),
         "null" => value.is_null(),
         other => panic!("unsupported type {other}"),
@@ -171,7 +172,7 @@ fn plumb_checks_data_artifacts_with_schema_metadata() {
 }
 
 #[test]
-fn invalid_data_artifacts_are_rejected_by_schemas_and_loader() {
+fn data_artifact_schemas_and_loader_agree_on_fields() {
     let dir = tempfile::tempdir().unwrap();
     let root = &dir.path().canonicalize().unwrap();
     fs::write(
@@ -187,32 +188,33 @@ artifact mat : Matrix from "matrix.json" axes ax
             "axis_manifest",
             AXES,
             Some("/items/0"),
-            &["/items/0/coordinate", "/items/0/object"][..],
+            "/items/0/coordinate",
+            &[][..],
+            &["/items/0/object"][..],
         ),
         (
             "table",
             TABLE,
             Some("/rows/0"),
-            &[
-                "/axis_manifest_sha256",
-                "/columns/0",
-                "/rows/0/values/reading",
-            ][..],
+            "/rows/0/values/reading",
+            &["axis_manifest_sha256"][..],
+            &["/axis_manifest_sha256", "/columns/0"][..],
         ),
         (
             "matrix",
             MATRIX,
             None,
+            "/entries/0/0",
+            &["axis_manifest_sha256", "includes"][..],
             &[
                 "/axis_manifest_sha256",
                 "/labels/0",
                 "/includes",
                 "/includes/0",
-                "/entries/0/0",
             ][..],
         ),
     ];
-    for (name, raw, _, _) in fixtures {
+    for (name, raw, ..) in fixtures {
         fs::write(root.join(format!("{name}.json")), raw).unwrap();
     }
     // The loader accepts empty digest strings. Manifest checks use the pinned bytes.
@@ -224,7 +226,7 @@ artifact mat : Matrix from "matrix.json" axes ax
         fixtures.len()
     );
 
-    for (name, raw, nested, wrong_types) in fixtures {
+    for (name, raw, nested, numeric, optional, wrong_types) in fixtures {
         let schema = data_schema(name);
         let path = root.join(format!("{name}.json"));
         let check_loader = |bytes: &[u8], expected: &str| {
@@ -243,6 +245,28 @@ artifact mat : Matrix from "matrix.json" axes ax
         let valid: Value = parse_json_strict(raw.as_bytes(), name).unwrap();
         assert!(matches(&valid, &schema, &schema), "{name}");
 
+        let mut flexible = valid.clone();
+        *flexible.pointer_mut(numeric).unwrap() = json!(0.125);
+        for key in optional {
+            flexible.as_object_mut().unwrap().remove(*key);
+        }
+        assert!(matches(&flexible, &schema, &schema), "{name}: {flexible}");
+        fs::write(&path, serde_json::to_vec(&flexible).unwrap()).unwrap();
+        assert_eq!(
+            generate_lockfile_with_prefix(root, None)
+                .unwrap()
+                .artifacts
+                .len(),
+            fixtures.len()
+        );
+
+        let mut invalid_value = valid.clone();
+        *invalid_value.pointer_mut(numeric).unwrap() = json!(false);
+        check(
+            &invalid_value,
+            "expected a JSON number or quoted exact value",
+        );
+
         let mut wrong_version = valid.clone();
         wrong_version["schema_version"] = json!("plumb.unknown/v1");
         check(&wrong_version, "schema_version");
@@ -250,6 +274,9 @@ artifact mat : Matrix from "matrix.json" axes ax
         for pointer in std::iter::once("").chain(nested) {
             let object = valid.pointer(pointer).unwrap().as_object().unwrap();
             for key in object.keys() {
+                if pointer.is_empty() && optional.contains(&key.as_str()) {
+                    continue;
+                }
                 let mut missing = valid.clone();
                 missing
                     .pointer_mut(pointer)
