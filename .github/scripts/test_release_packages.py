@@ -72,15 +72,16 @@ class ReleasePackageTests(unittest.TestCase):
     def test_homebrew_checks_hashes_and_preserves_symbol_alias_lookup(self):
         contents = [f'  version "{self.VERSION}"']
         checksums = {}
-        targets = []
-        for cpu in ("aarch64", "x86_64"):
-            for platform in ("apple-darwin", "unknown-linux-gnu"):
-                target = f"{cpu}-{platform}"
-                targets.append(target)
-                name = f"plumb-{target}.tar.xz"
-                digest = hashlib.sha256(name.encode()).hexdigest()
-                checksums[name] = digest
-                contents += [f'  url "{release_url(self.VERSION)}/{name}"', f'  sha256 "{digest}"']
+        targets = [
+            "aarch64-apple-darwin",
+            "aarch64-unknown-linux-gnu",
+            "x86_64-unknown-linux-gnu",
+        ]
+        for target in targets:
+            name = f"plumb-{target}.tar.xz"
+            digest = hashlib.sha256(name.encode()).hexdigest()
+            checksums[name] = digest
+            contents += [f'  url "{release_url(self.VERSION)}/{name}"', f'  sha256 "{digest}"']
         contents += [
             "  BINARY_ALIASES = {",
             *(f'    "{target}": {{}},' for target in targets),

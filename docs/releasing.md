@@ -31,7 +31,7 @@ Each run uses the commit on `main` at dispatch. You can keep pushing while it ru
 
 ### What the Workflow Does
 
-1. Read the committed Cargo version and plan the eight-target `cargo-dist` build. A publishing run requires an unused tag.
+1. Read the committed Cargo version and plan the seven-target `cargo-dist` build. A publishing run requires an unused tag.
 2. Run the full Linux test suite with sandboxed Lean and smoke-test the native packages. Verify the staged crates.io source package, generate the Homebrew, Scoop and WinGet manifests, and check the npm package contents. These checks also run with `publish=false`.
 3. Require SHA-256 verification in both installers before extraction. The shell installer requires `sha256sum`, `shasum` or `openssl`. The PowerShell installer uses `Get-FileHash`. Both pin the archive digests from the release. The npm launcher verifies its platform archive against the digest in the package before installing it to the user's cache, then verifies the binary before each launch.
 4. Upload every asset to a draft GitHub Release, compare the uploaded digests with the assembled files, and attest the files. Publish the draft as Latest after those checks pass.
@@ -39,7 +39,7 @@ Each run uses the commit on `main` at dispatch. You can keep pushing while it ru
 
 If a failed publish run leaves a draft release, delete that draft before starting a new run for the same tag. Rerunning the failed jobs from the original run reuses its draft.
 
-The GitHub Release ships all eight Linux, macOS and Windows archives, both Windows MSI installers, the shell and PowerShell installers, the Homebrew formula (`plumb.rb`), `source.tar.gz`, `dist-manifest.json`, `sha256.sum`, and individual `.sha256` files for release artifacts. You can verify GitHub artifact provenance with `gh attestation verify FILE --repo sprajs/plumb`.
+The GitHub Release ships all seven Linux, macOS (Apple Silicon) and Windows archives, both Windows MSI installers, the shell and PowerShell installers, the Homebrew formula (`plumb.rb`), `source.tar.gz`, `dist-manifest.json`, `sha256.sum`, and individual `.sha256` files for release artifacts. You can verify GitHub artifact provenance with `gh attestation verify FILE --repo sprajs/plumb`.
 
 ### One-Time Setup
 

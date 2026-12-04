@@ -56,7 +56,6 @@ jobs:
               "aarch64-pc-windows-msvc",
               "aarch64-unknown-linux-gnu",
               "aarch64-unknown-linux-musl",
-              "x86_64-apple-darwin",
               "x86_64-pc-windows-msvc",
               "x86_64-unknown-linux-gnu",
               "x86_64-unknown-linux-musl"
@@ -148,10 +147,9 @@ jobs:
           - name: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
             targets: aarch64-unknown-linux-musl
-          # Build both macOS targets on one macos-15 runner to halve queue contention and share Cargo cache.
-          - name: apple-darwin
+          - name: aarch64-apple-darwin
             runner: macos-15
-            targets: aarch64-apple-darwin x86_64-apple-darwin
+            targets: aarch64-apple-darwin
           - name: x86_64-pc-windows-msvc
             runner: windows-latest
             targets: x86_64-pc-windows-msvc

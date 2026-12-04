@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parents[2]
 ARCHIVES = {
     "linux-x64": "plumb-x86_64-unknown-linux-musl.tar.xz",
     "linux-arm64": "plumb-aarch64-unknown-linux-musl.tar.xz",
-    "darwin-x64": "plumb-x86_64-apple-darwin.tar.xz",
     "darwin-arm64": "plumb-aarch64-apple-darwin.tar.xz",
     "win32-x64": f"plumb-{WINDOWS_TARGETS['x64']}.zip",
     "win32-arm64": f"plumb-{WINDOWS_TARGETS['arm64']}.zip",

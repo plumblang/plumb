@@ -44,9 +44,12 @@ def homebrew_formula(formula, version, checksums):
     base_url = release_url(version)
     archives = dict(re.findall(r'^\s*url "([^"]+)"\n\s*sha256 "([0-9a-f]{64})"$', formula, re.M))
     expected = {
-        f"{base_url}/plumb-{cpu}-{target}.tar.xz": require_checksum(checksums, f"plumb-{cpu}-{target}.tar.xz")
-        for cpu in ("aarch64", "x86_64")
-        for target in ("apple-darwin", "unknown-linux-gnu")
+        f"{base_url}/plumb-{target}.tar.xz": require_checksum(checksums, f"plumb-{target}.tar.xz")
+        for target in (
+            "aarch64-apple-darwin",
+            "aarch64-unknown-linux-gnu",
+            "x86_64-unknown-linux-gnu",
+        )
     }
     if archives != expected or f'  version "{version}"' not in formula:
         raise ValueError("Homebrew formula version, archive URLs or checksums differ from the release")
