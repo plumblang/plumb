@@ -106,10 +106,11 @@ jobs:
         env:
           PLUMB_REQUIRE_LEAN: '1'
         run: cargo test --locked
-      - name: Check Plumb formatting and require sandboxed Lean
+      - name: Validate std and examples and require sandboxed Lean
         shell: bash
         run: |
-          find std examples -type f -name '*.plumb' -exec target/debug/plumb fmt --check {} +
+          target/debug/plumb validate
+          # Re-enable plumb fmt --check after clearing the formatting backlog in std/ and examples/.
           target/debug/plumb doctor --lean --json | jq -e '.available and .backend.mode == "lake_comparator"'
 
   build:

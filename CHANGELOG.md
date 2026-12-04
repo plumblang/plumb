@@ -2,9 +2,11 @@
 
 All notable user-facing changes to Plumb are documented in this file.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plumb is currently **pre-`0.1.0` (unfrozen)** — manual `0.0.x` releases are cut for installation and testing while syntax, schemas, and `std/` remain unfrozen until `0.1.0`.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plumb is in `0.x` development: minor releases (`0.1`, `0.2`, …) cover user-facing feature, `std/`, documentation, or breaking language changes; patch releases (`0.1.1`, `0.1.2`, …) cover non-breaking fixes and efficiency improvements.
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-04
 
 ### Migrating from 0.0.1
 

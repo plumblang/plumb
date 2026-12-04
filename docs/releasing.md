@@ -1,17 +1,16 @@
 # Release & Packaging Strategy
 
-## Current Status: Pre-`0.1.0` (`0.0.x`, Unfrozen)
+## Current Status: `0.x` Releases (`v0.1.0`+)
 
-Plumb is in active pre-`0.1.0` development. Language syntax, receipt schemas, and `std/` modules remain unfrozen on `main` until `v0.1.0` is deliberately cut.
+Plumb is in active `0.x` development. Minor releases (`0.1.0`, `0.2.0`, …) may introduce breaking language, schema, or `std/` changes as documented in [CHANGELOG.md](../CHANGELOG.md).
 
 - **Manual releases only.** Pushes, tags, and pull requests do not trigger **Release** (automated Linux CI runs separately in `.github/workflows/ci.yml`). The maintainer dispatches **Release** on `main` when ready to verify or publish a candidate.
 - **Versioning policy (`0.x.y` while in version 0):**
-  - Pre-`0.1.0` releases start at **`v0.0.1`**; `v0.1.0` is the first public milestone.
   - **Patch (`0.x.y` → `0.x.(y+1)`):** Bug fixes, efficiency/performance improvements, internal refactors, or CI/build/packaging fixes that do not require updating user-facing documentation.
   - **Minor (`0.x.y` → `0.(x+1).0`):** Changes that require updating user-facing documentation — new language features, CLI/UX or format changes, documented `std/` additions or changes, and (while still in `0.x`) breaking language or syntax changes.
   - **Major (`1.0.0`, `2.0.0`, …):** Complete language or syntax overhauls after `1.0`. While Plumb is in `0.x`, breaking changes (even full language/syntax rewrites) are expected and bump the minor version rather than the major.
 - **`Cargo.toml` and `Cargo.lock` match the released tag.** Commit the version bump on `main` so the source and compiled binaries report the same version.
-- **Published as GitHub `Latest` (not `--prerelease`):** `https://plumb-lang.sh/install.sh` and `https://plumb-lang.sh/install.ps1` redirect to GitHub's `/releases/latest/download/plumb-installer.sh` and `/releases/latest/download/plumb-installer.ps1`. Because GitHub's `/releases/latest` endpoint skips releases marked `--prerelease`, `v0.0.x` releases are published as normal `latest` releases, with the `0.0.x` semver and release note banner clearly marking them as pre-`0.1.0`.
+- **Published as GitHub `Latest` (not `--prerelease`):** `https://plumb-lang.sh/install.sh` and `https://plumb-lang.sh/install.ps1` redirect to GitHub's `/releases/latest/download/plumb-installer.sh` and `/releases/latest/download/plumb-installer.ps1`. Because GitHub's `/releases/latest` endpoint skips releases marked `--prerelease`, releases are published as normal `latest` releases.
 
 ## Cutting a Manual Release
 

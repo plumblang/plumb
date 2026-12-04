@@ -1,6 +1,6 @@
 {
   "name": "tree-sitter-plumb",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Tree-sitter grammar for Plumb",
   "license": "BSD-3-Clause",
   "private": true,

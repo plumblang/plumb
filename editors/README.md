@@ -6,10 +6,13 @@ and put it on your editor's PATH.
 
 ## VS Code, Cursor, Windsurf and VSCodium
 
-See the [VS Code extension](vscode/) for syntax highlighting, snippets, and
-`plumb lsp` integration. Build a local package by running
-`npm ci && npm run package` in `editors/vscode/`, then select
-**Install from VSIX…** in the editor's Extensions view.
+Install the **Plumb** extension (`sprajs.plumb`) from the
+[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=sprajs.plumb)
+(VS Code) or [Open VSX](https://open-vsx.org/extension/sprajs/plumb)
+(Cursor, Windsurf, VSCodium) for syntax highlighting, snippets, and `plumb lsp`
+integration. You can also download the signed `.vsix` from
+[GitHub Releases](https://github.com/sprajs/plumb/releases/latest) or build
+locally with `npm ci && npm run package` in [editors/vscode/](vscode/).
 
 ## Neovim
 

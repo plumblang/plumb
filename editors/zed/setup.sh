@@ -20,7 +20,7 @@ toml_repo=${toml_repo//\"/\\\"}
 cat > extension.toml <<MANIFEST
 id = "plumb"
 name = "Plumb"
-version = "0.0.1"
+version = "0.1.0"
 schema_version = 1
 
 [grammars.plumb]
@@ -45,7 +45,7 @@ LANGUAGE
 cat > Cargo.toml <<'CARGO'
 [package]
 name = "plumb-zed"
-version = "0.0.1"
+version = "0.1.0"
 edition = "2021"
 
 [lib]

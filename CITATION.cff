@@ -1,6 +1,8 @@
 cff-version: 1.2.0
 message: If you use Plumb in your research, please cite it using this metadata.
 title: Plumb
+version: 0.1.0
+date-released: '2026-12-04'
 type: software
 authors:
   - given-names: Szymon
