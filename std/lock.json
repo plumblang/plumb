@@ -1864,10 +1864,10 @@
     },
     "std.cosmology.reionization.hera_phase2": {
       "path": "cosmology/reionization/hera_phase2.plumb",
-      "sha256": "2ff6529a46c43fad2edf10a05b526e8eb9fedf6165047d68202c1439c3fdffcd",
-      "byte_length": 83277,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "76c0b15835959541f4a527f1ee7db4a6349ac74bea0096bb74a1d05c35a65a87",
+      "byte_length": 83602,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [],
       "artifacts": [
         "data/reion_hera_phase2_spw01.axes.json",
