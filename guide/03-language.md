@@ -479,6 +479,11 @@ claim grav_u1 : sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"]) == 0
 -- Existing local Lake project theorem:
 claim balance : 1 / 2 + 1 / 2 == 1
   by lean theorem Model.balance from lake "formal" module Model
+
+-- Explicit Lean 4 counterproof (verifies ¬P and reports `conflict`):
+claim impossible : 1 == 0
+  expect conflict
+  by lean refute "proofs/impossible.lean"
 ```
 
 Claims can also test theory-condition correspondence (`T supports cond(...)` / `T conflicts cond(...)`), supply explicit `witness x = ...`, and declare `assuming ...`.

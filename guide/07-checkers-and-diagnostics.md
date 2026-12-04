@@ -15,28 +15,41 @@
 | `exact_quadrature` | Exact polynomial integrals | Exact integration of polynomial integrands. |
 | `certified_quadrature` | Transcendental integrals (e.g., `r_d_comoving`, `I_flat`) | Certified adaptive Gauss-Legendre quadrature with rigorous remainder bounds. |
 | `asymptotic_ratio` | Limit ratios with explicit remainder premises | Asymptotic limit ratio verification. |
-| `lean` | External machine-checked Lean 4 proofs | Verifies a sidecar proof (`by lean "proofs/file.lean"`) or local Lake theorem (`by lean theorem Mod.thm from lake "formal" module Mod`) against the Plumb-generated target and checks the axioms it depends on. |
+| `lean` | External machine-checked Lean 4 proofs and counterproofs | Verifies a sidecar proof (`by lean "proofs/file.lean"`), local Lake theorem (`by lean theorem Mod.thm from lake "formal" module Mod`), or explicit counterproof (`by lean refute ...`) against the generated target and checks the axioms it depends on. |
 
 ### Check a proof with Lean 4
 
-Use `by lean` to check a proof of a closed rational comparison. Supported
-expressions include rational arithmetic, quantities with units, integer powers,
-`def` calls and sums or products over inline tables. Choose another checker for
-claims with free variables or functions such as `sqrt` or `sin`.
+Use `by lean` to check a mathematical claim or refutation in Lean 4:
+
+- **Closed rational comparisons** (exact rational arithmetic, unit quantities,
+  integer powers, `def` calls, and sums or products over inline tables) lower to
+  `Rat` and check offline with `Std`.
+- **Quantified or symbolic algebraic claims** (`forall`, `exists`, theory
+  parameters, `if`/`let`, boolean connectives, and polynomial `deriv`) lower to
+  universal ordered-field targets that hold over the reals and check offline
+  with `Std`. Empty intervals are refused.
+- **Real-valued claims** involving `sqrt`, `exp`, `ln`, `log10`, trigonometric
+  or hyperbolic functions, `pi`, `pc`, fractional powers, or Mathlib's `deriv`
+  lower to `Real` and require a prebuilt Mathlib library configured in
+  `PLUMB_LEAN_OLEAN_CACHE`.
 
 Run `plumb lean goal model.plumb --claim balance` to see the exact statement.
 Use `by lean "proofs/balance.lean"` with a tactic body or a complete module
 that declares `theorem plumb_checked`.
 `plumb lean init model.plumb --claim balance` creates a sidecar with the
 proposition in a `-- Target:` comment. To use a theorem in a Lake project,
-write `by lean theorem Model.balance from lake "formal" module Model`.
-See the [worked examples](02-quickstart.md#plug-in-your-existing-lean-4-proof-in-60-seconds).
+write `by lean theorem Model.balance from lake "formal" module Model`. Add
+`refute` after `by lean` (`by lean refute "proofs/counter.lean"` or
+`by lean refute theorem Mod.disproof from lake "formal" module Mod`) to verify
+the negation and report `conflict` (`exact_witness`). See the
+[worked examples](02-quickstart.md#plug-in-your-existing-lean-4-proof-in-60-seconds)
+and [the Etherington distance-duality audit](../examples/cosmology/etherington_duality_lean.plumb).
 
 Plumb tries the project's declared Lean 4 toolchain and falls back to an
-available installed toolchain if needed. For a Lake proof, it reads the
-local `.lake` cache into a private copy, including available Mathlib or Physlib
-packages, and builds offline. Use `plumb doctor --lean` to inspect
-toolchain and cache availability.
+available installed toolchain if needed. For a Lake proof, it reuses local
+`.lake` builds and packages read-only in the sandbox without rebuilding
+Mathlib or Physlib, and builds offline. Compiled `.lake/` files never enter
+`plumb.lock`. Use `plumb doctor --lean` to inspect toolchain and cache status.
 
 Lean checks that the proof establishes the generated statement. Plumb
 replays the theorem's dependency closure in the Lean kernel and verifies
@@ -46,15 +59,16 @@ and `propext`. A proof that relies on `sorry` or another axiom is blocked.
 | Result | Meaning |
 | --- | --- |
 | `conditional_result` | The proof passed. The receipt records the actual `toolchain`, proof inputs and axioms, plus `declared_toolchain` and `lake_packages` when available. |
+| `conflict` | A `by lean refute` counterproof verified the negation (`exact_witness`) using only permitted axioms. A failed counterproof is `blocked`, never `conflict`. |
 | `blocked missing_asset` | The Lean sidecar or project proof sources are unavailable. Check the path. |
-| `blocked domain_violation` | The claim is outside the supported fragment, or Lean rejected the proof, statement or axioms. Read the finding detail. |
-| `blocked backend_unavailable` | Plumb could not find a usable Lean backend. Run `plumb doctor --lean`. |
+| `blocked domain_violation` | The claim is outside the supported fragment (or has an empty interval), or Lean rejected the proof, statement or axioms. Read the finding detail. |
+| `blocked backend_unavailable` | Plumb could not find a usable Lean backend or required `PLUMB_LEAN_OLEAN_CACHE` library for a `Real` target. Run `plumb doctor --lean`. |
 | `unresolved timeout` | Verification ran out of time. Set `PLUMB_LEAN_TIMEOUT_SECS` to change the 120-second timeout. |
 
 Use `assumption math.balance: MathematicalPremise states <proposition>
-discharged by balance` to use a verified claim as a premise. The proof must
-establish the same proposition. Use `plumb trace` to see its assumptions and
-axioms in downstream checks.
+discharged by balance` to use a verified claim as a premise (a refuted claim
+cannot discharge a premise). The proof must establish the same proposition.
+Use `plumb trace` to see its assumptions and axioms in downstream checks.
 
 ## Built-In Compare Checkers (`compare ... by <method>`)
 

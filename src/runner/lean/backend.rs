@@ -973,6 +973,7 @@ mod tests {
     #[test]
     fn cache_paths_refuse_relative_traversal_overlap_and_git_repositories() {
         let tmp = tempfile::tempdir().unwrap();
+        let home = env::var_os("HOME").map(PathBuf::from);
         let workspace = tmp.path().join("workspace");
         let repo = tmp.path().join("repo");
         fs::create_dir(&workspace).unwrap();
@@ -989,12 +990,12 @@ mod tests {
             (tmp.path().to_owned(), "overlaps workspace root"),
             (repo.join("cache"), "inside a git repository"),
         ] {
-            let e = validate_cache_path(&workspace, &path, None, true).unwrap_err();
+            let e = validate_cache_path(&workspace, &path, home.as_deref(), true).unwrap_err();
             assert!(e.contains(error), "{e}");
         }
-        validate_cache_path(&workspace, &cache, None, false).unwrap();
+        validate_cache_path(&workspace, &cache, home.as_deref(), false).unwrap();
         assert!(!cache.exists());
-        let created = validate_cache_path(&workspace, &cache, None, true).unwrap();
+        let created = validate_cache_path(&workspace, &cache, home.as_deref(), true).unwrap();
         assert_eq!(created, cache.canonicalize().unwrap());
     }
 

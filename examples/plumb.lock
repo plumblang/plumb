@@ -935,10 +935,10 @@
     },
     "cosmology.etherington_duality_lean": {
       "path": "cosmology/etherington_duality_lean.plumb",
-      "sha256": "7e2d85333dbd4584e344dcf7c9b91b21b91da40d5859e1ca9c65f97986dec1e7",
-      "byte_length": 2726,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "c4edc5e71645759f2a6e9db60880fa55e686487e904f4368dbffad893738e050",
+      "byte_length": 2733,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.duality",
         "std.cosmology.propagation",

@@ -52,7 +52,7 @@ cargo test --locked
 cargo run --locked --bin plumb -- validate
 ```
 
-Run these checks locally. Contributors can open pull requests against `main`. Only the maintainer can update `main`, including by merging a pull request or pushing directly. GitHub Actions runs when the maintainer dispatches [Release](docs/releasing.md).
+Run these checks locally. When Lean 4 is installed and in Linux CI, use `PLUMB_REQUIRE_LEAN=1 cargo test --locked` so the Lean integration tests fail loudly instead of skipping. Contributors can open pull requests against `main`. Only the maintainer can update `main`, including by merging a pull request or pushing directly. GitHub Actions runs when the maintainer dispatches [Release](docs/releasing.md).
 
 If you touched `std/` or `examples/`, also verify lockfiles:
 

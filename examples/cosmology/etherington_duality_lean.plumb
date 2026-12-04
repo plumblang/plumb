@@ -10,7 +10,7 @@ def emitted_luminosity(rate: s^-1, energy: J): W = rate * energy
 def observer_area_distance(da: m, z): m = (1 + z) * da
 
 -- Bolometric flux times 4π, with rate dilation, energy redshift and metric area reciprocity.
-def bolometric_flux(rate: s^-1, energy: J, z, da: m) = rate / (1 + z) * (energy / (1 + z)) / observer_area_distance(da, z)^2
+def bolometric_flux(rate: s^-1, energy: J, z, da: m): W/m^2 = rate / (1 + z) * (energy / (1 + z)) / observer_area_distance(da, z)^2
 
 def conserved_dl(da: m, z): m = (1 + z)^2 * da
 
