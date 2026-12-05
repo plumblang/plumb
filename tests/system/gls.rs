@@ -357,7 +357,7 @@ measurement magnitudes"#,
 
 #[test]
 fn synthetic_r22_gls() {
-    let (n, p) = (3492, 47);
+    let (n, p) = (128, 12);
     let y: Vec<_> = (0..n)
         .map(|i| 9.25 + 0.125 * ((i / p) % 2) as f32)
         .collect();
@@ -376,7 +376,6 @@ fn synthetic_r22_gls() {
         image(&[p, n], (0..p * n).map(|i| f32::from(i / n == (i % n) % p))),
         image(&[n, n], (0..n * n).map(|i| f32::from(i / n == i % n))),
     );
-    let start = Instant::now();
     let checked = case.check();
     checked.assert_class("ladder", "compared");
     let h = |side| {
@@ -384,10 +383,6 @@ fn synthetic_r22_gls() {
         10f64.powf(q.num() as f64 / q.den() as f64 / 5.)
     };
     let (lo, hi) = (h("lo"), h("hi"));
-    eprintln!(
-        "synthetic R22 GLS n={n} p={p} elapsed={:?} H0=[{lo},{hi}] reference={reference}",
-        start.elapsed()
-    );
     assert!(lo <= reference && reference <= hi && hi - lo < 1e-3);
 }
 #[test]

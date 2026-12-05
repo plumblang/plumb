@@ -63,10 +63,30 @@ fn flat_lcdm_has_a_certified_minimal_core_in_both_cosmology_scopes() {
                     report.audit_summary.unwrap().status,
                     AuditStatus::Contradicted
                 );
-                assert_core(
-                    &report.findings[&format!("{scope}::global_joint")],
-                    COSMOLOGY_CORE,
-                );
+                let joint = &report.findings[&format!("{scope}::global_joint")];
+                assert_core(joint, COSMOLOGY_CORE);
+                if scope == "std.cosmology.expansion" {
+                    for name in [
+                        "ladder",
+                        "sn_shape",
+                        "bao",
+                        "early",
+                        "deuterium",
+                        "helium",
+                        "clocks",
+                        "age",
+                        "global_joint",
+                    ] {
+                        assert!(
+                            report.findings.contains_key(&format!("{scope}::{name}")),
+                            "missing {scope}::{name}"
+                        );
+                    }
+                    assert_eq!(
+                        joint.measures["conditional.observed"],
+                        "pantheon_plus_disjoint_sn"
+                    );
+                }
             })
         })
         .collect();

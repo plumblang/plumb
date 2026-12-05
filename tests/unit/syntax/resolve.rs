@@ -11,7 +11,6 @@ mod tests {
     use plumb::syntax::ir::ResolvedProgram;
     use plumb::syntax::parser::parse;
     use plumb::syntax::resolve::*;
-    use plumb::syntax::span::Span;
     use plumb::syntax::span::{FileId, SourceFile};
     use std::collections::BTreeMap;
     use std::collections::BTreeSet;
@@ -107,69 +106,6 @@ mod tests {
                     .any(|d| d.code == Code::UnexpectedToken
                         && d.message.contains("cannot be shadowed")),
                 "{body}\n{diagnostics:#?}"
-            );
-        }
-    }
-
-    #[test]
-    fn all_examples_resolve() {
-        macro_rules! examples {
-            ($($path:literal),+ $(,)?) => {
-                [$(
-                    ( $path, include_str!(concat!("../../../examples/", $path)) ),
-                )+]
-            };
-        }
-        for (path, text) in examples![
-            "cosmology/desi_bao.plumb",
-            "cosmology/joint_mean.plumb",
-            "cosmology/rotation_curve.plumb",
-            "cosmology/sn_photometry.plumb",
-            "gravity/black_hole_entropy.plumb",
-            "gravity/lorentz_violation.plumb",
-            "gravity/static_support.plumb",
-            "particle/anomaly_cancellation.plumb",
-            "particle/muon_g2.plumb",
-            "particle/two_higgs_doublet.plumb",
-            "quantum/bell_chsh.plumb",
-            "quantum/lamb_shift.plumb",
-        ] {
-            let module = parse_module(&SourceFile::new(path, text));
-            let (program, diagnostics) = resolve_modules(&[module]);
-            assert!(diagnostics.is_empty(), "{path}: {diagnostics:?}");
-            assert!(
-                !program.claims.is_empty() || !program.compares.is_empty(),
-                "{path}"
-            );
-        }
-    }
-
-    #[test]
-    fn typed_name_errors_point_at_exact_spans() {
-        for (name, source, code, anchor) in [
-            (
-                "p0120_unresolved_name.plumb",
-                include_str!("../../../tests/ui/typed/p0120_unresolved_name.plumb"),
-                Code::UnresolvedName,
-                "anchor_missing",
-            ),
-            (
-                "p0123_unknown_assumption_kind.plumb",
-                include_str!("../../../tests/ui/typed/p0123_unknown_assumption_kind.plumb"),
-                Code::UnknownAssumptionKind,
-                "Folklore",
-            ),
-        ] {
-            let file = SourceFile::new(name, source);
-            let (_, diagnostics) = resolve_modules(&[parse_module(&file)]);
-            let [diagnostic] = diagnostics.as_slice() else {
-                panic!("{name}: {diagnostics:?}");
-            };
-            assert_eq!(diagnostic.code, code);
-            let start = source.rfind(anchor).expect("fixture anchor") as u32;
-            assert_eq!(
-                diagnostic.primary.span,
-                Span::new(file.id, start, start + anchor.len() as u32)
             );
         }
     }

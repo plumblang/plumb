@@ -4,7 +4,6 @@ use plumb::check::{MemoryStore, check};
 use plumb::domain::{AssumptionKind, ConflictKind, Disposition, Outcome, RefusalReason};
 use plumb::evaluate::num::{q_from_str, q_int};
 use plumb::runner::run_check;
-use plumb::syntax::parser::{format, parse};
 use plumb::syntax::span::SourceFile;
 use std::fs;
 
@@ -497,37 +496,6 @@ compare triangle_mus : local_h0, early_rd, bao_hrd, ngc4258_maser ~ indirect_tri
 }
 
 #[test]
-fn std_distance_ladder_formats_idempotently() {
-    let root = repo_root();
-    for rel in [
-        "std/astronomy/ladder/parallax.plumb",
-        "std/astronomy/ladder/cepheids.plumb",
-        "std/astronomy/supernovae/shoes_2022.plumb",
-        "std/cosmology/recombination.plumb",
-        "std/cosmology/lss/desi_dr2_bao.plumb",
-        "examples/cosmology/hubble_tension.plumb",
-    ] {
-        let text = fs::read_to_string(root.join(rel)).unwrap();
-        let src = SourceFile::new(rel, &text);
-        let parsed = parse(&src);
-        assert!(
-            parsed.diagnostics.is_empty(),
-            "{rel}: {:?}",
-            parsed.diagnostics
-        );
-        let first = format(&parsed.module, &src);
-        let reparsed = parse(&SourceFile::new(rel, &first));
-        assert!(
-            reparsed.diagnostics.is_empty(),
-            "{rel} after fmt: {:?}",
-            reparsed.diagnostics
-        );
-        let second = format(&reparsed.module, &SourceFile::new(rel, &first));
-        assert_eq!(first, second, "{rel} formatter must be idempotent");
-    }
-}
-
-#[test]
 fn hubble_observational_controls() {
     let root = repo_root().join("tests/system/hubble");
     let mut paths: Vec<_> = fs::read_dir(root)
@@ -600,47 +568,4 @@ compare age_2026: valcin_2026_gc_age ~ cluster_clock
     let premise = &finding.assumptions.assumptions[id];
     assert_eq!(premise.kind, AssumptionKind::StatisticalModel);
     assert!(premise.statement.contains("intrinsic dispersion"));
-}
-
-#[test]
-fn installed_hubble_scope_reports_all_primary_blocks() {
-    let directory = tempfile::tempdir().unwrap();
-    let candidate = directory.path().join("candidate.plumb");
-    fs::write(
-        &candidate,
-        include_str!("../../examples/cosmology/expansion_audit.plumb"),
-    )
-    .unwrap();
-    let scope = "std.cosmology.expansion";
-    let run =
-        plumb::runner::run_audit(&candidate, None, None, "baseline_lcdm", scope, None).unwrap();
-    for name in [
-        "ladder",
-        "sn_shape",
-        "bao",
-        "early",
-        "deuterium",
-        "helium",
-        "clocks",
-        "age",
-        "global_joint",
-    ] {
-        assert!(
-            run.report
-                .findings
-                .contains_key(&format!("{scope}::{name}"))
-        );
-    }
-    let joint = &run.report.findings[&format!("{scope}::global_joint")];
-    assert_eq!(joint.disposition.class_key(), "conflict");
-    assert_eq!(
-        joint.measures["conflict_core"],
-        "pantheon_plus_calibrator_mb,pantheon_plus_disjoint_sn,planck_pr4_camspec_compressed"
-    );
-    assert_eq!(joint.measures["conflict_core.minimal"], "proved");
-    assert_eq!(joint.measures["conflict_cores.complete"], "true");
-    assert_eq!(
-        joint.measures["conditional.observed"],
-        "pantheon_plus_disjoint_sn"
-    );
 }

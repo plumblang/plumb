@@ -15,7 +15,6 @@ mod examples;
 mod gls;
 mod hubble_scopes;
 mod includes_double_count;
-mod json;
 mod ladder;
 mod matrix_includes;
 mod native_reductions;

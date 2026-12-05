@@ -1,11 +1,11 @@
-use plumb::check::{MemoryStore, Report, audit_with_modules};
+use plumb::check::{MemoryStore, Report, audit_with_modules, audit_with_modules_and_fixed};
 use plumb::domain::{AuditStatus, Disposition, Finding, RefusalReason};
 use plumb::runner::{ParityReport, lock_dir, run_parity};
 use plumb::syntax::span::{FileId, SourceFile};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
-use std::process::{Command, Output};
 use tempfile::{TempDir, tempdir};
 
 const OBSERVATIONS: &str = r#"
@@ -58,60 +58,93 @@ theory proposal {
 }
 "#;
 
+fn mem_store() -> MemoryStore {
+    let mut store = MemoryStore::default();
+    let bytes = AXES.as_bytes().to_vec();
+    let sha = format!("{:x}", Sha256::digest(&bytes));
+    store.insert_path("axes.json", sha, bytes);
+    store
+}
+
+fn point_map() -> BTreeMap<String, String> {
+    BTreeMap::from([("x".into(), "2".into())])
+}
+
+fn audit_mem(
+    library: &str,
+    candidate: &str,
+    witness: Option<&BTreeMap<String, String>>,
+    fixed: Option<&BTreeMap<String, String>>,
+) -> Report {
+    audit_with_modules_and_fixed(
+        &[SourceFile::new("proposal.plumb", candidate)],
+        &BTreeMap::from([(
+            "referee".into(),
+            SourceFile::with_id(FileId(1), "referee.plumb", library),
+        )]),
+        &mem_store(),
+        "proposal",
+        "frozen",
+        witness,
+        fixed,
+    )
+}
+
 struct Fixture {
-    _dir: TempDir,
-    library: PathBuf,
-    candidate: PathBuf,
-    point: PathBuf,
+    library: String,
+    candidate: String,
+    disk: Option<(TempDir, PathBuf, PathBuf, PathBuf)>,
 }
 
 impl Fixture {
     fn new(library: &str, candidate: &str) -> Self {
-        let dir = tempdir().unwrap();
-        let library_dir = dir.path().join("std");
-        fs::create_dir(&library_dir).unwrap();
-        fs::write(library_dir.join("referee.plumb"), library).unwrap();
-        fs::write(library_dir.join("axes.json"), AXES).unwrap();
-        lock_dir(&library_dir).unwrap();
-        let proposal = dir.path().join("proposal.plumb");
-        fs::write(&proposal, candidate).unwrap();
-        let point = dir.path().join("point.json");
-        fs::write(&point, r#"{"x":"2"}"#).unwrap();
         Self {
-            _dir: dir,
-            library: library_dir,
-            candidate: proposal,
-            point,
+            library: library.to_owned(),
+            candidate: candidate.to_owned(),
+            disk: None,
         }
     }
 
-    fn run(&self, options: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_plumb"))
-            .arg("audit")
-            .arg(&self.candidate)
-            .args(["--theory", "proposal", "--scope", "frozen", "--std"])
-            .arg(&self.library)
-            .args(options)
-            .arg("--json")
-            .output()
-            .unwrap()
-    }
-
     fn audit(&self, options: &[&str]) -> Report {
-        let output = self.run(options);
-        assert!(output.status.success(), "{output:?}");
-        serde_json::from_slice(&output.stdout).unwrap()
+        let report = self.run(options);
+        assert!(
+            !report
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == plumb::syntax::diag::Severity::Error),
+            "{:#?}",
+            report.diagnostics
+        );
+        report
     }
 
-    fn parity(&self) -> ParityReport {
-        run_parity(
-            &self.candidate,
-            Some(&self.library),
-            "proposal",
-            "frozen",
-            &self.point,
-        )
-        .unwrap()
+    fn run(&self, options: &[&str]) -> Report {
+        let point = point_map();
+        let (witness, fixed) = match options.first().copied() {
+            Some("--witness") => (Some(&point), None),
+            Some("--fix") => (None, Some(&point)),
+            None => (None, None),
+            other => panic!("unsupported test option: {other:?}"),
+        };
+        audit_mem(&self.library, &self.candidate, witness, fixed)
+    }
+
+    fn parity(&mut self) -> ParityReport {
+        if self.disk.is_none() {
+            let dir = tempdir().unwrap();
+            let library_dir = dir.path().join("std");
+            fs::create_dir(&library_dir).unwrap();
+            fs::write(library_dir.join("referee.plumb"), &self.library).unwrap();
+            fs::write(library_dir.join("axes.json"), AXES).unwrap();
+            lock_dir(&library_dir).unwrap();
+            let proposal = dir.path().join("proposal.plumb");
+            fs::write(&proposal, &self.candidate).unwrap();
+            let point = dir.path().join("point.json");
+            fs::write(&point, r#"{"x":"2"}"#).unwrap();
+            self.disk = Some((dir, library_dir, proposal, point));
+        }
+        let (_, library, candidate, point) = self.disk.as_ref().unwrap();
+        run_parity(candidate, Some(library), "proposal", "frozen", point).unwrap()
     }
 }
 
@@ -286,7 +319,7 @@ fn a_group_cut_covers_retained_observations_and_keeps_their_own_cuts() {
 scope frozen {{ check early: compressed, anchor accept chi2 <= 16, anchor.chi2 {retained} {budgets} }}"
         );
         let fixture = Fixture::new(&library, CANDIDATE);
-        fixture.audit(&["--fix", fixture.point.to_str().unwrap()])
+        fixture.audit(&["--fix"])
     };
     // Direct contributes 4, while the retained observation is exactly on its budget.
     let complete = "when direct, anchor accept chi2 <= 4";
@@ -332,8 +365,8 @@ scope frozen {{
   check late: bystander accept chi2 <= 1
 }}"
         );
-        let fixture = Fixture::new(&library, &candidate);
-        let audit = fixture.audit(&["--fix", fixture.point.to_str().unwrap()]);
+        let mut fixture = Fixture::new(&library, &candidate);
+        let audit = fixture.audit(&["--fix"]);
         let parity = fixture.parity();
         for id in ["early", "global_joint"] {
             outcome(&audit, id, expected);
@@ -356,7 +389,7 @@ scope frozen {{
     when direct, anchor accept chi2 <= 5
 }}"
         );
-        let fixture = Fixture::new(&library, CANDIDATE);
+        let mut fixture = Fixture::new(&library, CANDIDATE);
         let report = fixture.audit(&[]);
         outcome(&report, "early", "blocked");
         assert_eq!(report.audit_summary.unwrap().status, AuditStatus::Uncovered);
@@ -446,30 +479,28 @@ fn cycles_refuse_and_duplicate_budget_groups_fail_preflight() {
             "{observations}{FIRST_HOP}
 scope frozen {{ check early: {group} accept chi2 <= 16 }}"
         );
-        let output = Fixture::new(&cycle, CANDIDATE).run(&[]);
-        assert_eq!(output.status.code(), Some(2), "{output:?}");
-        let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        let diagnostics = error["diagnostics"].as_array().unwrap();
+        let report = Fixture::new(&cycle, CANDIDATE).run(&[]);
         assert!(
-            diagnostics.iter().any(|diagnostic| {
-                diagnostic["code"] == "P0330"
-                    && diagnostic["message"].as_str().is_some_and(|message| {
-                        message.contains("supersession of `compressed`")
-                            && message.contains("supersession of `middle`")
-                    })
+            report.diagnostics.iter().any(|diagnostic| {
+                diagnostic.code.as_str() == "P0330"
+                    && diagnostic.message.contains("supersession of `compressed`")
+                    && diagnostic.message.contains("supersession of `middle`")
             }),
-            "{error:#}"
+            "{:#?}",
+            report.diagnostics
         );
     }
 
     let duplicate = format!("{OBSERVATIONS}{SCALAR}
 scope frozen {{ check early: compressed accept chi2 <= 4 when direct accept chi2 <= 1 when direct accept chi2 <= 4 }}");
-    let output = Fixture::new(&duplicate, CANDIDATE).run(&[]);
-    assert_eq!(output.status.code(), Some(2), "{output:?}");
-    let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let report = Fixture::new(&duplicate, CANDIDATE).run(&[]);
     assert!(
-        error.to_string().contains("repeated observation group"),
-        "{error:#}"
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("repeated observation group")),
+        "{:#?}",
+        report.diagnostics
     );
 }
 
@@ -542,8 +573,7 @@ scope frozen {{
             }}"
         );
         let fixture = Fixture::new(&library, CANDIDATE);
-        let path = fixture.point.to_str().unwrap();
-        for options in [&[][..], &["--witness", path][..], &["--fix", path][..]] {
+        for options in [&[][..], &["--witness"][..], &["--fix"][..]] {
             let report = fixture.audit(options);
             outcome(&report, "late", "compared");
             outcome(&report, "global_joint", expected);
@@ -602,7 +632,7 @@ scope frozen {
         .replace("predict probe.direct = x", "predict probe.direct = x - 2")
         .replace("predict probe.anchor = x", "predict probe.anchor = x - 2");
     for (cut, expected) in [("3", "compared"), ("0.6", "conflict")] {
-        let fixture = Fixture::new(&library.replace("CUT", cut), &candidate);
+        let mut fixture = Fixture::new(&library.replace("CUT", cut), &candidate);
         let report = fixture.parity();
         let blocks = &report.points[0].blocks;
         assert_eq!(blocks["frozen::early"].disposition, "compared");

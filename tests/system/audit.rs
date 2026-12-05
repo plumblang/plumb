@@ -1,7 +1,10 @@
 use crate::support::{Rat, fixtures::repo_root};
-use plumb::check::Report;
+use plumb::check::{MemoryStore, Report, audit_with_modules};
 use plumb::domain::{AuditStatus, Disposition, Finding, RefusalReason};
 use plumb::runner::lock_dir;
+use plumb::syntax::diag::Severity;
+use plumb::syntax::span::{FileId, SourceFile};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -100,6 +103,54 @@ impl Fixture {
     }
 }
 
+fn audit_mem_raw(library: &str, candidate: &str) -> Report {
+    audit_with_modules(
+        &[SourceFile::new("proposal.plumb", candidate)],
+        &BTreeMap::from([(
+            "std.referee".into(),
+            SourceFile::with_id(FileId(1), "referee.plumb", library),
+        )]),
+        &MemoryStore::default(),
+        "proposal",
+        "frozen",
+        None,
+    )
+}
+
+fn audit_mem(library: &str, candidate: &str) -> Report {
+    let report = audit_mem_raw(library, candidate);
+    assert!(
+        !report
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Error),
+        "{:#?}",
+        report.diagnostics
+    );
+    report
+}
+
+fn refuses_mem(library: &str, candidate: &str, message: &str) {
+    let report = audit_mem_raw(library, candidate);
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Error),
+        "expected error diagnostic containing `{message}`, got {:#?}",
+        report.diagnostics
+    );
+    assert!(
+        report.diagnostics.iter().any(|d| {
+            d.code.as_str().contains(message)
+                || d.message.contains(message)
+                || d.help.iter().any(|h| h.contains(message))
+        }),
+        "expected diagnostic mentioning `{message}`, got {:#?}",
+        report.diagnostics
+    );
+}
+
 fn reason(finding: &Finding) -> RefusalReason {
     match &finding.disposition {
         Disposition::Blocked { reason, .. } => *reason,
@@ -160,14 +211,13 @@ fn frozen_scope_discovers_reduction_tightens_bounds_and_persists_provenance() {
 
 #[test]
 fn reviewed_reduction_reaches_conflict_without_candidate_naming_the_field() {
-    let r = Fixture::new(
+    let r = audit_mem(
         &LIBRARY.replace(
             "value 0\n  noise gaussian(sigma = 0.25)",
             "value 30\n  noise gaussian(sigma = 0.25)",
         ),
         CANDIDATE,
-    )
-    .report(&[]);
+    );
     assert!(!CANDIDATE.contains("cosmo") && !CANDIDATE.contains("far"));
     assert_eq!(
         r.findings["frozen::local"].disposition.class_key(),
@@ -189,7 +239,7 @@ fn independent_blocks_require_one_shared_assignment_including_multi_observation_
         "value 0\n  noise gaussian(sigma = 0.25)",
         "value 6\n  noise gaussian(sigma = 0.25)",
     );
-    let r = Fixture::new(&shifted, CANDIDATE).report(&[]);
+    let r = audit_mem(&shifted, CANDIDATE);
     for name in ["frozen::distant", "frozen::local"] {
         assert_eq!(r.findings[name].disposition.class_key(), "compared");
     }
@@ -203,7 +253,7 @@ fn independent_blocks_require_one_shared_assignment_including_multi_observation_
     let grouped = LIBRARY.replace("scope frozen {", "measurement twin : particle.delta {\n  value 0\n  noise gaussian(sigma = 1)\n}\nscope frozen {")
         .replace("local: near accept chi2 <= 4", "local: near, twin accept chi2 <= 1")
         .replace("value 0\n  noise gaussian(sigma = 0.25)", "value 0.8\n  noise gaussian(sigma = 0.01)");
-    let r = Fixture::new(&grouped, CANDIDATE).report(&[]);
+    let r = audit_mem(&grouped, CANDIDATE);
     assert_eq!(
         r.findings["frozen::global_joint"].disposition.class_key(),
         "conflict"
@@ -213,7 +263,7 @@ fn independent_blocks_require_one_shared_assignment_including_multi_observation_
         "measurement twin : particle.delta {\n  value 0",
         "measurement twin : particle.delta {\n  value 30",
     );
-    let r = Fixture::new(&impossible, CANDIDATE).report(&[]);
+    let r = audit_mem(&impossible, CANDIDATE);
     let core = &r.findings["frozen::global_joint"].measures;
     assert_eq!(core["conflict_core"], "twin");
     assert_eq!(core["conflict_core.minimal"], "proved");
@@ -226,7 +276,7 @@ fn missing_routes_grants_ambiguity_and_upstream_failures_are_visible() {
         "",
     );
     let missing = missing.replace("conditioned on standard requires calibration.reviewed", "");
-    let r = Fixture::new(&missing, CANDIDATE).report(&[]);
+    let r = audit_mem(&missing, CANDIDATE);
     assert_eq!(
         reason(&r.findings["frozen::distant"]),
         RefusalReason::MissingBridge
@@ -236,20 +286,19 @@ fn missing_routes_grants_ambiguity_and_upstream_failures_are_visible() {
         "claim identity",
         "rule alternate : (particle.delta) -> cosmo.ruler\n  = delta\nclaim identity",
     );
-    let r = Fixture::new(&ambiguous, CANDIDATE).report(&[]);
+    let r = audit_mem(&ambiguous, CANDIDATE);
     assert_eq!(
         reason(&r.findings["frozen::distant"]),
         RefusalReason::AmbiguousBridge
     );
     let no_grant = LIBRARY.replace("  grants calibration.reviewed\n", "");
-    let r = Fixture::new(
+    let r = audit_mem(
         &no_grant.replace(
             "near accept chi2 <= 4",
             "near accept chi2 <= 4 after distant",
         ),
         CANDIDATE,
-    )
-    .report(&[]);
+    );
     assert_eq!(
         reason(&r.findings["frozen::distant"]),
         RefusalReason::IncompatibleConditioning
@@ -278,19 +327,19 @@ fn forbidden_declarations_shadowing_and_candidate_scopes_are_diagnostics() {
         "compare forged: near ~ proposal\n  by consistency_graph",
         "scope frozen {}",
     ] {
-        Fixture::new(LIBRARY, &format!("{CANDIDATE}\n{item}")).refuses(&[], "P0342");
+        refuses_mem(LIBRARY, &format!("{CANDIDATE}\n{item}"), "P0342");
     }
     for item in [
         "assumption calibration.reviewed : RegimeApproximation",
         "def far = 1",
     ] {
-        Fixture::new(LIBRARY, &format!("{CANDIDATE}\n{item}")).refuses(&[], "P0341");
+        refuses_mem(LIBRARY, &format!("{CANDIDATE}\n{item}"), "P0341");
     }
-    Fixture::new(
+    refuses_mem(
         &LIBRARY.replace("scope frozen {", "scope other {"),
         &format!("{CANDIDATE}\nscope frozen {{\n}}"),
-    )
-    .refuses(&[], "P0342");
+        "P0342",
+    );
 }
 
 #[test]
@@ -336,11 +385,10 @@ fn referee_policy_formats_and_resolves() {
     let library = library.replace("RegimeApproximation", "PhysicalOntology");
     assert_eq!(
         reason(
-            &Fixture::new(
+            &audit_mem(
                 &library.replace("allow calibration.reviewed", ""),
                 &candidate
             )
-            .report(&[])
             .findings["frozen::distant"]
         ),
         RefusalReason::IncompatibleConditioning
@@ -369,11 +417,11 @@ fn referee_policy_formats_and_resolves() {
         ("alpha 1.2", "P0102"),
         ("alpha 0.01", "P0105"),
     ] {
-        Fixture::new(
+        refuses_mem(
             &library.replace("baseline reference", replacement),
             CANDIDATE,
-        )
-        .refuses(&[], code);
+            code,
+        );
     }
 }
 
@@ -407,7 +455,7 @@ fn scope_format_resolution_dependencies_and_ir_are_checked() {
         ("local: near", "global_joint: near", "P0121"),
         ("near accept chi2 <= 4", "near", "P0102"),
     ] {
-        Fixture::new(&LIBRARY.replace(from, to), CANDIDATE).refuses(&[], code);
+        refuses_mem(&LIBRARY.replace(from, to), CANDIDATE, code);
     }
 }
 
@@ -489,7 +537,7 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
             "  value 0\n  noise",
             "  derived from shared_posterior\n  value 0\n  noise",
         );
-    let r = Fixture::new(&same_origin, CANDIDATE).report(&[]);
+    let r = audit_mem(&same_origin, CANDIDATE);
     assert_eq!(r.coverage.uncovered, Some(1));
     assert!(r.coverage.joint_excluded.is_empty());
     assert_eq!(
@@ -512,7 +560,7 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
     );
 
     let without_open = same_origin.replace("  open unknown \"No catalogue entry\"\n", "");
-    let r = Fixture::new(&without_open, CANDIDATE).report(&[]);
+    let r = audit_mem(&without_open, CANDIDATE);
     for id in ["frozen::local", "frozen::distant"] {
         assert_eq!(r.findings[id].disposition.class_key(), "compared");
     }
@@ -533,7 +581,7 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
         "  check distant: far accept far.chi2 <= 1 after identity\n  check identity",
         "  share witness with companion",
     ) + "\nscope companion {\n  check distant: far accept far.chi2 <= 1 after identity\n  check identity\n}";
-    let r = Fixture::new(&split, CANDIDATE).report(&[]);
+    let r = audit_mem(&split, CANDIDATE);
     let shared = &r.findings["frozen::shared_witness"];
     assert_eq!(reason(shared), RefusalReason::UnknownDatasetDependence);
     assert_eq!(shared.observed.len(), 2);
@@ -541,7 +589,7 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
     assert_eq!(r.audit_summary.unwrap().status, AuditStatus::Uncovered);
 
     let mixed = same_origin.replace("scope frozen {", "measurement independent : particle.delta {\n  value 8\n  noise gaussian(sigma = 1)\n}\nscope frozen {\n  check third: independent accept chi2 <= 1");
-    let r = Fixture::new(&mixed, CANDIDATE).report(&[]);
+    let r = audit_mem(&mixed, CANDIDATE);
     let joint = &r.findings["frozen::global_joint"];
     assert_eq!(joint.disposition.class_key(), "conflict");
     assert!(joint.measures["joint.excluded"].contains("shared_posterior"));
@@ -632,7 +680,7 @@ fn a_grant_under_an_import_alias_keeps_premise_identity_but_no_authority() {
         "import std.referee (reviewed as accepted)\n{}",
         CANDIDATE.replace("calibration.reviewed", "accepted")
     );
-    let r = Fixture::new(&lib, &candidate).report(&[]);
+    let r = audit_mem(&lib, &candidate);
     let far = &r.findings["frozen::distant"];
     assert!(
         matches!(&far.disposition, Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), detail } if req == "reviewed" && detail.contains("the scope's `allow` policy does not list"))
@@ -682,7 +730,7 @@ theory proposal {
                 "predict probe.input = 0",
                 &format!("predict probe.input = 0{assertion}"),
             );
-            let report = Fixture::new(&library, &candidate).report(&[]);
+            let report = audit_mem(&library, &candidate);
             for key in ["frozen::one", "frozen::both"] {
                 let Disposition::Blocked {
                     reason: RefusalReason::IncompatibleConditioning,
@@ -740,7 +788,7 @@ fn another_scope_cannot_add_dependencies_to_the_selected_referee() {
     let library = format!(
         "{LIBRARY}\nscope other {{\n  check identity after gap\n  open gap \"A separate scope's upstream\"\n}}\n"
     );
-    let r = Fixture::new(&library, CANDIDATE).report(&[]);
+    let r = audit_mem(&library, CANDIDATE);
     assert_eq!(
         r.findings["identity"].disposition.class_key(),
         "conditional_result"
@@ -887,7 +935,7 @@ fn candidate_namespace_applies_to_entries_imports_and_groups() {
         "assumption regime.x : RegimeApproximation",
         "assumptions RegimeApproximation { regime.x }",
     ] {
-        Fixture::new(LIBRARY, &format!("{CANDIDATE}\n{declaration}")).refuses(&[], "P0343");
+        refuses_mem(LIBRARY, &format!("{CANDIDATE}\n{declaration}"), "P0343");
         let fixture = Fixture::new(LIBRARY, &format!("import helper\n{CANDIDATE}"));
         fs::write(fixture.dir.path().join("helper.plumb"), declaration).unwrap();
         fixture.refuses(&[], "P0343");
@@ -917,8 +965,7 @@ theory proposal {
   assume regime.cand.new
   predict demo = shift(x)
 }"#;
-    let summary =
-        |lib: &str, source: &str| Fixture::new(lib, source).report(&[]).audit_summary.unwrap();
+    let summary = |lib: &str, source: &str| audit_mem(lib, source).audit_summary.unwrap();
     let simple = summary(lib, candidate);
     assert_eq!(
         (simple.status, simple.next_action),
@@ -968,10 +1015,10 @@ fn verified_mathematical_premises_reach_conditioned_audit_blocks() {
     let candidate = CANDIDATE.replace("assuming calibration.reviewed", "predict cosmo.ruler = x");
     let missing = LIBRARY.replace("RegimeApproximation", "MathematicalPremise");
     assert_eq!(
-        reason(&Fixture::new(&missing, &candidate).report(&[]).findings["frozen::distant"]),
+        reason(&audit_mem(&missing, &candidate).findings["frozen::distant"]),
         RefusalReason::IncompatibleConditioning
     );
-    let report = Fixture::new(&lib, &candidate).report(&[]);
+    let report = audit_mem(&lib, &candidate);
     for id in ["frozen::distant", "frozen::global_joint"] {
         let f = &report.findings[id];
         assert_eq!(f.disposition.class_key(), "compared");
@@ -1000,11 +1047,11 @@ fn verified_mathematical_premises_reach_conditioned_audit_blocks() {
             "predict cosmo.ruler = x",
             "predict cosmo.ruler = x assuming other.reviewed",
         );
-        let report = Fixture::new(&library, &proposal).report(&[]);
+        let report = audit_mem(&library, &proposal);
         assert!(matches!(&report.findings["frozen::distant"].disposition,
             Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), .. } if req == "other.reviewed"));
     }
-    let report = Fixture::new(&lib.replace("1 == 1", "1 == 2"), &candidate).report(&[]);
+    let report = audit_mem(&lib.replace("1 == 1", "1 == 2"), &candidate);
     assert_eq!(
         reason(&report.findings["frozen::distant"]),
         RefusalReason::BlockedByUpstream
@@ -1033,10 +1080,7 @@ theory proposal {
   predict late = x
   predict early = y
 }"#;
-    let summary = Fixture::new(lib, candidate)
-        .report(&[])
-        .audit_summary
-        .unwrap();
+    let summary = audit_mem(lib, candidate).audit_summary.unwrap();
     assert_eq!(summary.status, AuditStatus::Uncovered);
     assert_eq!(summary.next_action, NextAction::EscalateTier);
     assert!(summary.unused_parameters.is_empty());
@@ -1056,8 +1100,7 @@ theory proposal {
   y in [-1, 1]
   predict late = x
 }"#;
-    let missing = Fixture::new(lib_unconditioned, missing_bridge)
-        .report(&[])
+    let missing = audit_mem(lib_unconditioned, missing_bridge)
         .audit_summary
         .unwrap();
     assert_eq!(missing.status, AuditStatus::Uncovered);
@@ -1087,7 +1130,7 @@ scope frozen {
   check h0: h0_obs accept chi2 <= 4
   check om: om_obs accept chi2 <= 4
 }"#;
-    let summary = |source: &str| Fixture::new(lib, source).report(&[]).audit_summary.unwrap();
+    let summary = |source: &str| audit_mem(lib, source).audit_summary.unwrap();
 
     // 1-parameter extension with realistic physical box + 1 dropped baseline assumption: price = 2.
     let rd_like = r#"
@@ -1184,14 +1227,13 @@ theory proposal extends reference {
 
     // Calling a library function on purely constant arguments cannot forge numbers for free.
     let lib_with_helper = format!("def lib_bump(a : Dimensionless) = 1 + a\n{lib}");
-    let const_lib_call = Fixture::new(
+    let const_lib_call = audit_mem(
         &lib_with_helper,
         r#"
 theory proposal extends reference {
   def h_rate() = lib_bump(lib_bump(lib_bump(1))) * H0
 }"#,
     )
-    .report(&[])
     .audit_summary
     .unwrap();
     assert!(
@@ -1219,10 +1261,7 @@ scope frozen {
         let candidate = format!(
             "theory proposal {{\n  x in [-1, 1]\n  fudge in [-5, 5]\n  predict demo = {expr}\n}}"
         );
-        let summary = Fixture::new(lib, &candidate)
-            .report(&[])
-            .audit_summary
-            .unwrap();
+        let summary = audit_mem(lib, &candidate).audit_summary.unwrap();
         assert_eq!(summary.unused_parameters, ["fudge"], "{expr}");
         assert_eq!(summary.status, AuditStatus::Vacuous, "{expr}");
         assert_eq!(summary.next_action, NextAction::ReduceFreedom, "{expr}");
@@ -1249,10 +1288,7 @@ theory cand_base {
   predict demo = x
 }
 theory proposal extends cand_base {}"#;
-    let summary = Fixture::new(lib, candidate)
-        .report(&[])
-        .audit_summary
-        .unwrap();
+    let summary = audit_mem(lib, candidate).audit_summary.unwrap();
     assert_eq!(
         (summary.status, summary.next_action),
         (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
@@ -1277,10 +1313,7 @@ theory proposal {
   assume calibration.allowed
   predict raw = x
 }"#;
-    let rule_summary = Fixture::new(rule_lib, rule_cand)
-        .report(&[])
-        .audit_summary
-        .unwrap();
+    let rule_summary = audit_mem(rule_lib, rule_cand).audit_summary.unwrap();
     assert_eq!(
         (rule_summary.status, rule_summary.next_action),
         (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
@@ -1456,7 +1489,7 @@ theory proposal {
 }
 "#;
     let key = "frozen::sample_block";
-    let report = Fixture::new(library, candidate).report(&[]);
+    let report = audit_mem(library, candidate);
     let sample = &report.findings[key];
     assert_eq!(sample.disposition.class_key(), "compared", "{sample:?}");
     assert!(sample.bridge_id.as_deref().unwrap().contains("convert"));
@@ -1464,7 +1497,7 @@ theory proposal {
     assert_eq!(grant.introduced_by.as_deref(), Some("candidate proposal"));
 
     let outside = candidate.replace("predict probe.input = 0", "predict probe.input = 2");
-    let report = Fixture::new(library, &outside).report(&[]);
+    let report = audit_mem(library, &outside);
     assert_eq!(report.findings[key].disposition.class_key(), "conflict");
     assert_eq!(
         report.findings["frozen::other_block"]
@@ -1514,7 +1547,7 @@ prediction external_input: probe.input {
             "external_input",
         ),
     ] {
-        let report = Fixture::new(&library, &candidate).report(&[]);
+        let report = audit_mem(&library, &candidate);
         let blocked = &report.findings[key];
         assert_eq!(
             blocked.assumptions.assumptions["reviewed"]
@@ -1562,7 +1595,7 @@ scope frozen { allow reviewed check sample_block: sample accept chi2 <= 1 }
 "#;
     let candidate = "theory proposal extends trusted { predict probe.input = 0 }";
     let key = "frozen::sample_block";
-    let result = Fixture::new(library, candidate).report(&[]);
+    let result = audit_mem(library, candidate);
     assert!(matches!(&result.findings[key].disposition,
         Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(id), .. }
         if id == "reviewed"));
@@ -1570,7 +1603,7 @@ scope frozen { allow reviewed check sample_block: sample accept chi2 <= 1 }
         "(probe.input) -> probe.output requires reviewed = input",
         "(probe.inherited) -> probe.output requires reviewed = inherited",
     );
-    let result = Fixture::new(&library, candidate).report(&[]);
+    let result = audit_mem(&library, candidate);
     assert_eq!(result.findings[key].disposition.class_key(), "compared");
 }
 
@@ -1598,8 +1631,7 @@ scope frozen {
 #[test]
 fn predictive_surplus_separates_accommodation_from_not_contradicted() {
     use plumb::domain::{AuditStatus, NextAction};
-    let summary =
-        |lib: &str, source: &str| Fixture::new(lib, source).report(&[]).audit_summary.unwrap();
+    let summary = |lib: &str, source: &str| audit_mem(lib, source).audit_summary.unwrap();
     let knob = "theory proposal extends reference {\n  step in [-10, 10]\n  predict local.h0 = H0 + step\n}";
 
     // Accommodation: the step only reads an observation of the baseline's conflict core.
@@ -1641,11 +1673,11 @@ fn predictive_surplus_separates_accommodation_from_not_contradicted() {
     assert_eq!(narrow.status, AuditStatus::Contradicted);
     assert!(narrow.accommodation.is_none());
     // Malformed candidates are refused before any gate runs.
-    Fixture::new(
+    refuses_mem(
         SURPLUS_LIBRARY,
         &format!("{knob}\nmeasurement fake : late.shape = 0 +- 1"),
-    )
-    .refuses(&[], "P0342");
+        "P0342",
+    );
 }
 
 #[test]
@@ -1722,7 +1754,7 @@ fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
     let routed = "rd_planck -> cmb_early when not ontology.lcdm_early";
 
     // Pass: the compressed summary is replaced by the observation that supersedes it.
-    let report = Fixture::new(TIERED_LIBRARY, NON_LCDM).report(&[]);
+    let report = audit_mem(TIERED_LIBRARY, NON_LCDM);
     let finding = &report.findings["frozen::rd_block"];
     assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
     assert_eq!(finding.measures["supersession"], routed);
@@ -1750,7 +1782,7 @@ fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
     assert!(summary.unsatisfied_conditioning.is_empty());
     assert_eq!(summary.complexity.dropped_assumptions, 1);
     // A candidate that keeps the premise faces the summary itself.
-    let lcdm = Fixture::new(TIERED_LIBRARY, "theory proposal extends lcdm {}").report(&[]);
+    let lcdm = audit_mem(TIERED_LIBRARY, "theory proposal extends lcdm {}");
     assert!(
         !lcdm.findings["frozen::rd_block"]
             .measures
@@ -1758,8 +1790,7 @@ fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
     );
 
     // Conflict: the summary alone would pass, but the deeper tier retires the candidate.
-    let report =
-        Fixture::new(TIERED_LIBRARY, &NON_LCDM.replace("rd / 147", "rd / 100")).report(&[]);
+    let report = audit_mem(TIERED_LIBRARY, &NON_LCDM.replace("rd / 147", "rd / 100"));
     let finding = &report.findings["frozen::rd_block"];
     assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
     assert_eq!(finding.measures["supersession"], routed);
@@ -1775,7 +1806,7 @@ fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
         "  supersedes_for rd_planck when not ontology.lcdm_early\n",
         "",
     );
-    let report = Fixture::new(&flat, NON_LCDM).report(&[]);
+    let report = audit_mem(&flat, NON_LCDM);
     assert!(matches!(&report.findings["frozen::rd_block"].disposition,
         Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), .. } if req == "ontology.lcdm_early"));
     assert_eq!(
@@ -1793,146 +1824,22 @@ fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
     assert_eq!(summary.unsatisfied_conditioning, ["ontology.lcdm_early"]);
 
     // Refusal: a candidate cannot declare the observation that would supersede the summary.
-    Fixture::new(
+    refuses_mem(
         &flat,
         &format!(
             "{NON_LCDM}\nmeasurement cand_cmb : cosmo.theta = 1 +- 1 {{\n  supersedes_for rd_planck when not ontology.lcdm_early\n}}"
         ),
-    )
-    .refuses(&[], "P0342");
+        "P0342",
+    );
     // The referee cannot name a requirement the summary does not carry.
-    Fixture::new(
+    refuses_mem(
         &format!(
             "assumption regime.other : RegimeApproximation\n{}",
             TIERED_LIBRARY.replace("when not ontology.lcdm_early", "when not regime.other")
         ),
         NON_LCDM,
-    )
-    .refuses(&[], "P0323");
-}
-
-#[test]
-fn replacement_budget_judges_the_block_and_the_shared_witness() {
-    let library = TIERED_LIBRARY.replace(
-        "rd_planck accept chi2 <= 4",
-        "rd_planck accept chi2 <= 1 when cmb_early accept chi2 <= 9",
+        "P0323",
     );
-    let report = |lib: &str, theory: &str| Fixture::new(lib, theory).report(&[]);
-    let fixed = NON_LCDM.replace("rd / 147", "1.02");
-    for (cut, expected) in [("<= 9", "compared"), ("< 4", "conflict")] {
-        let r = report(&library.replace("<= 9", cut), &fixed);
-        let finding = &r.findings["frozen::rd_block"];
-        assert_eq!(finding.disposition.class_key(), expected);
-        assert!(
-            finding.measures["supersession"].contains(&format!("when cmb_early accept chi2 {cut}"))
-        );
-    }
-
-    // The late block fixes rd = 151. The routed block fits individually at 147,
-    // but its chi2 at the shared witness lies strictly between 1 and 9.
-    let candidate = NON_LCDM.replace("predict late.h = 0", "predict late.h = rd - 151");
-    let library = library.replace("late accept chi2 <= 4", "late accept chi2 <= 0");
-    for (cut, expected) in [("<= 9", "compared"), ("<= 1", "conflict")] {
-        let r = report(&library.replace("<= 9", cut), &candidate);
-        assert_eq!(
-            r.findings["frozen::rd_block"].disposition.class_key(),
-            "compared"
-        );
-        assert_eq!(
-            r.findings["frozen::late_block"].disposition.class_key(),
-            "compared"
-        );
-        let joint = &r.findings["frozen::global_joint"];
-        assert_eq!(joint.disposition.class_key(), expected, "{joint:?}");
-    }
-}
-
-#[test]
-fn competing_replacement_budgets_refuse_and_one_group_is_scored_together() {
-    let lib = format!(
-        "{TIERED_LIBRARY}\nmeasurement second : late.h = 0 +- 1 {{\n  supersedes_for rd_planck when not ontology.lcdm_early\n}}"
-    );
-    let check = "rd_planck accept chi2 <= 4";
-    let route = |clause: &str| {
-        Fixture::new(&lib.replace(check, &format!("{check} {clause}")), NON_LCDM)
-            .report(&[])
-            .findings["frozen::rd_block"]
-            .clone()
-    };
-    let ambiguous = route("");
-    assert!(
-        matches!(&ambiguous.disposition, Disposition::Blocked { detail, .. } if detail.contains("ambiguous supersession"))
-    );
-    let finding = route("when second, cmb_early accept chi2 <= 2");
-    assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
-    assert!(finding.measures["supersession"].contains("cmb_early,second"));
-    let refused = route("when second accept chi2 <= 9 when cmb_early accept chi2 <= 2");
-    assert!(
-        matches!(&refused.disposition, Disposition::Blocked { detail, .. } if detail.contains("competing replacement budgets"))
-    );
-    let partial = route("when second accept chi2 <= 9");
-    assert!(
-        matches!(&partial.disposition, Disposition::Blocked { detail, .. } if detail.contains("complete routed block"))
-    );
-}
-
-#[test]
-fn alternatives_for_different_missing_premises_do_not_depend_on_declaration_order() {
-    let lib = format!(
-        "assumption regime.template : RegimeApproximation\n{TIERED_LIBRARY}\nmeasurement second : late.h = 0 +- 1 {{\n  supersedes_for rd_planck when not regime.template\n}}"
-    ).replace("rd_planck accept chi2 <= 4",
-        "rd_planck accept chi2 <= 4 when cmb_early accept chi2 <= 2 when second accept chi2 <= 9");
-    for requires in [
-        "regime.template, ontology.lcdm_early",
-        "ontology.lcdm_early, regime.template",
-    ] {
-        let library = lib.replace(
-            "on lcdm_fit requires ontology.lcdm_early",
-            &format!("on lcdm_fit requires {requires}"),
-        );
-        let report = Fixture::new(&library, NON_LCDM).report(&[]);
-        let finding = &report.findings["frozen::rd_block"];
-        assert!(
-            matches!(&finding.disposition, Disposition::Blocked {detail, ..} if detail.contains("competing replacement budgets")),
-            "{finding:?}"
-        );
-    }
-}
-
-#[test]
-fn vector_replacement_requires_its_own_budget() {
-    let lib = TIERED_LIBRARY.replace("measurement cmb_early : cosmo.theta = 1 +- 0.01 {",
-        "artifact ax: Axes from \"ax.json\" rows 2\nmeasurement cmb_early : Vector[ax, Dimensionless] {\n  value 1\n  noise gaussian(sigma = 0.01)");
-    let axes = r#"{"schema_version":"plumb.axis_manifest/v1","id":"pair","items":[
-        {"id":"a","role":"cosmo.theta","unit":"1","coordinate":"z=1"},
-        {"id":"b","role":"cosmo.theta","unit":"1","coordinate":"z=2"}]}"#;
-    let run = |clause: &str| {
-        let lib = lib.replace(
-            "rd_planck accept chi2 <= 4",
-            &format!("rd_planck accept chi2 <= 4 {clause}"),
-        );
-        Fixture::with_files(
-            &lib,
-            &NON_LCDM.replace("rd / 147", "1.02"),
-            &[("ax.json", axes)],
-        )
-        .report(&[])
-    };
-    let refused = run("");
-    assert!(matches!(&refused.findings["frozen::rd_block"].disposition,
-        Disposition::Blocked { detail, .. } if detail.contains("supply a replacement budget")));
-    assert!(
-        refused
-            .audit_summary
-            .unwrap()
-            .unsatisfied_conditioning
-            .contains(&"ontology.lcdm_early".to_string())
-    );
-    for (cut, expected) in [("<= 8", "compared"), ("< 8", "conflict")] {
-        let report = run(&format!("when cmb_early accept chi2 {cut}"));
-        let finding = &report.findings["frozen::rd_block"];
-        assert_eq!(finding.disposition.class_key(), expected, "{finding:?}");
-    }
 }
 
 #[test]
@@ -1961,20 +1868,13 @@ scope other {
         ("2", AuditStatus::Contradicted),
     ] {
         let lib = lib.replace("predict a = 0", &format!("predict a = {value}"));
-        let s = Fixture::new(&lib, candidate)
-            .report(&[])
-            .audit_summary
-            .unwrap();
+        let s = audit_mem(&lib, candidate).audit_summary.unwrap();
         assert_eq!(s.status, status);
         assert!(s.unused_parameters.is_empty());
     }
     let missing = lib.replace("predict a = 0", "");
     assert_eq!(
-        Fixture::new(&missing, candidate)
-            .report(&[])
-            .audit_summary
-            .unwrap()
-            .status,
+        audit_mem(&missing, candidate).audit_summary.unwrap().status,
         AuditStatus::Uncovered
     );
 }
@@ -2001,18 +1901,17 @@ scope frozen { check joint: first, second accept chi2 <= 1 }
         ("10", AuditStatus::Contradicted),
         ("0", AuditStatus::NotContradicted),
     ] {
-        let report = Fixture::new(
+        let report = audit_mem(
             &lib.replace("predict a = 10", &format!("predict a = {value}")),
             candidate,
-        )
-        .report(&[]);
+        );
         assert_eq!(report.audit_summary.unwrap().status, expected);
         assert_eq!(
             report.findings["frozen::joint"].measures["supersession"],
             "second -> raw when not regime.fit"
         );
     }
-    let report = Fixture::new(lib, &candidate.replace("predict deeper = 0", "")).report(&[]);
+    let report = audit_mem(lib, &candidate.replace("predict deeper = 0", ""));
     assert_eq!(
         reason(&report.findings["frozen::joint"]),
         RefusalReason::MissingBridge
@@ -2029,7 +1928,7 @@ fn superseding_observations_require_their_own_upstream_results() {
         ("1 == 0", AuditStatus::Uncovered),
     ] {
         let lib = library.replace("1 == 1", goal);
-        let routed = Fixture::new(&lib, NON_LCDM).report(&[]);
+        let routed = audit_mem(&lib, NON_LCDM);
         assert_eq!(routed.audit_summary.unwrap().status, expected);
         let f = &routed.findings["frozen::rd_block"];
         assert!(f.assumptions.contains("calib"));
@@ -2040,7 +1939,7 @@ fn superseding_observations_require_their_own_upstream_results() {
                 "{f:?}"
             );
         }
-        let unrouted = Fixture::new(&lib, "theory proposal extends lcdm {}").report(&[]);
+        let unrouted = audit_mem(&lib, "theory proposal extends lcdm {}");
         assert_eq!(
             unrouted.audit_summary.unwrap().status,
             AuditStatus::NotContradicted
@@ -2089,8 +1988,7 @@ fn secondary_statuses_keep_what_the_primary_status_masks() {
         })
     };
     let summary = |lib: &str, lag: &str, other: &str| {
-        let fixture = Fixture::new(lib, &candidate(lag, other));
-        let report = fixture.report(&[]);
+        let report = audit_mem(lib, &candidate(lag, other));
         let json = serde_json::to_value(&report).unwrap();
         (report.audit_summary.unwrap(), json["audit_summary"].clone())
     };

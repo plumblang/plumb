@@ -397,3 +397,42 @@ theory model {
     report["points"][0].as_object_mut().unwrap().remove("index");
     assert!(!matches(&report, &schema, &schema));
 }
+
+#[test]
+fn shipped_covariances_are_symmetric_positive_definite() {
+    use plumb::evaluate::num::{ldlt_factor, q_from_str};
+    use plumb::stdlib::std_artifacts;
+    use plumb::syntax::ir::MatrixArtifact;
+
+    let mut checked = 0;
+    let root = repo_root();
+    for file in files_with_extension(&root.join("examples/data"), "json") {
+        let name = file.file_name().unwrap().to_string_lossy();
+        let bytes = fs::read(&file).unwrap();
+        let value: Value = parse_json_strict(&bytes, &name).unwrap();
+        if value.get("schema_version").and_then(Value::as_str) == Some("plumb.matrix/v1") {
+            let matrix: MatrixArtifact = parse_json_strict(&bytes, &name).unwrap();
+            let entries: Vec<Vec<_>> = matrix
+                .entries
+                .iter()
+                .map(|row| row.iter().map(|cell| q_from_str(cell).unwrap()).collect())
+                .collect();
+            assert!(ldlt_factor(&entries).is_some(), "{name} must be SPD");
+            checked += 1;
+        }
+    }
+    assert!(checked >= 2);
+
+    let artifacts = std_artifacts();
+    for (i, count) in [10, 9, 10, 6, 10, 9, 8, 7].into_iter().enumerate() {
+        let path = format!("data/reion_hera_phase2_spw{:02}.cov.json", i + 1);
+        let covariance: MatrixArtifact = parse_json_strict(&artifacts[&path], &path).unwrap();
+        assert_eq!(covariance.labels.len(), count, "{path}");
+        let entries: Vec<Vec<_>> = covariance
+            .entries
+            .iter()
+            .map(|row| row.iter().map(|cell| q_from_str(cell).unwrap()).collect())
+            .collect();
+        assert!(ldlt_factor(&entries).is_some(), "{path}");
+    }
+}

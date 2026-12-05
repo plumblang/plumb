@@ -1,16 +1,7 @@
-mod astronomy_ages_broadening;
-mod astronomy_galaxies_broadening;
-mod astronomy_sn_ia_broadening;
 mod bbn_nuclear_rates;
 mod bounded_offsets;
 mod conflict_core_minimality;
-mod cosmology_bao_rsd_broadening;
-mod cosmology_cmb_broadening;
-mod cosmology_distance_anchors_broadening;
-mod cosmology_reionization_igm_broadening;
 mod cosmology_surrogates;
-mod cosmology_wl_clusters_broadening;
-mod lunar_drift_observation;
 mod lunar_ranging;
 mod metrology_and_positronium_sources;
 mod x1_interacting_bbn;

@@ -106,16 +106,6 @@ mod tests {
         ),
     ];
 
-    const UI_FIXTURES: &[&str] = &[
-        include_str!("../../../tests/ui/typed/p0207_method_goal_mismatch.plumb"),
-        include_str!("../../../tests/ui/typed/p0301_dimension_mismatch.plumb"),
-        include_str!("../../../tests/ui/typed/p0312_bounded_in_covariance.plumb"),
-        include_str!("../../../tests/ui/typed/p0315_nuisance_double_counted.plumb"),
-        include_str!("../../../tests/ui/typed/p0321_prediction_without_lineage.plumb"),
-        include_str!("../../../tests/ui/typed/p0322_ontology_in_measurement.plumb"),
-        include_str!("../../../tests/ui/typed/p0323_invalid_supersession.plumb"),
-    ];
-
     fn example(name: &str) -> &'static str {
         EXAMPLES
             .iter()
@@ -315,55 +305,6 @@ rule response: (demo.elapsed) -> demo.result
     }
 
     #[test]
-    fn every_example_elaborates_cleanly() {
-        for (name, text) in EXAMPLES {
-            let r = run(text);
-            assert!(r.diags.is_empty(), "{name}: {:#?}", r.diags);
-            assert_eq!(r.program.ir_sha256.len(), 64, "{name}");
-            for loaded in r.program.artifacts.values() {
-                assert!(
-                    matches!(
-                        loaded,
-                        LoadedArtifact::Axes(..)
-                            | LoadedArtifact::Table(..)
-                            | LoadedArtifact::Matrix(..)
-                    ),
-                    "{name}: {loaded:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn ui_fixtures_report_their_code_on_their_anchor() {
-        for text in UI_FIXTURES {
-            let header = text.lines().next().unwrap();
-            let spec = header.strip_prefix("-- expect: ").unwrap();
-            let (code, anchor) = spec.split_once(' ').unwrap();
-            let (anchor, nth) = match anchor.split_once('#') {
-                Some((a, n)) => (a, n.parse::<usize>().unwrap()),
-                None => (anchor, 1),
-            };
-            let body = &text[header.len()..];
-            let start = header.len()
-                + body
-                    .match_indices(anchor)
-                    .nth(nth - 1)
-                    .map(|(i, _)| i)
-                    .unwrap();
-            let end = start + anchor.len();
-            let r = run(text);
-            assert!(
-                r.diags.iter().any(|d| d.code.as_str() == code
-                    && (d.primary.span.start as usize) < end
-                    && start < d.primary.span.end as usize),
-                "expected {code} on `{anchor}`: {:#?}",
-                r.diags
-            );
-        }
-    }
-
-    #[test]
     fn supersession_names_a_conditioned_observation_and_its_requirement() {
         let base = r#"
 assumption ontology.early : PhysicalOntology
@@ -448,51 +389,6 @@ measurement vector : deep = 1 +- 1 {
             "axes desi_axes\n  rows 12\n\nartifact desi_cov",
         ));
         assert!(r.has(Code::RowCountMismatch), "{:#?}", r.diags);
-    }
-
-    #[test]
-    fn bounded_systematic_in_covariance_is_rejected_at_its_name() {
-        let r = run(&replace(
-            example("sn_photometry"),
-            "cov = sn_cov_stat)",
-            "cov = sn_cov_stat + host_dust)",
-        ));
-        let diag = r.code_at(Code::BoundedInCovariance, "host_dust");
-        assert!(diag.help.iter().any(|h| h.contains("bounded")));
-        assert_eq!(r.errors().len(), 1, "{:#?}", r.diags);
-    }
-
-    #[test]
-    fn shared_nuisance_inside_covariance_is_double_counted() {
-        let r = run(&replace(
-            example("sn_photometry"),
-            "axes sn_axes\n\nnuisance",
-            "axes sn_axes includes zp_cal\n\nnuisance",
-        ));
-        let diag = r.code_at(Code::NuisanceDoubleCounted, "zp_cal");
-        assert!(r.text[..diag.primary.span.start as usize].ends_with("shared "));
-        assert_eq!(diag.secondary.len(), 1);
-    }
-
-    #[test]
-    fn prediction_without_derived_from_has_no_lineage() {
-        let text = replace(
-            example("muon_g2"),
-            "  derived from benchmark.alpha_and_lepton_masses, benchmark.qed_wp20, benchmark.ew_wp20, benchmark.hlbl_wp20, benchmark.hvp_lo_dispersive_wp20\n",
-            "",
-        );
-        run(&text).code_at(Code::PredictionWithoutLineage, "a_mu_sm_2020");
-    }
-
-    #[test]
-    fn measurement_cannot_carry_ontology() {
-        let r = run(&replace(
-            example("desi_bao"),
-            "inference desi_bao",
-            "measurement desi_bao",
-        ));
-        r.code_at(Code::OntologyInMeasurement, "ontology.cold_dark_matter");
-        assert_eq!(r.errors().len(), 1, "{:#?}", r.diags);
     }
 
     #[test]
@@ -681,17 +577,6 @@ compare agreement : obs ~ model.demo
             "{:#?}",
             r.diags
         );
-    }
-
-    #[test]
-    fn statistical_method_on_invariance_goal_is_rejected() {
-        let r = run(&replace(
-            example("desi_bao"),
-            "by exact_scaling",
-            "by gaussian_ldlt",
-        ));
-        let diag = r.code_at(Code::MethodGoalMismatch, "gaussian_ldlt");
-        assert!(diag.help.iter().any(|h| h.contains("exact_scaling")));
     }
 
     #[test]

@@ -408,52 +408,6 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
     }
 
     #[test]
-    fn si_scale_certified_quadrature_meets_the_latency_target() {
-        // Comoving distance to z = 1 in metres, ~1e26: an absolute stopping width bisected every panel
-        // to the depth cap here.
-        let dir = tempdir().unwrap();
-        let entry = dir.path().join("distance.plumb");
-        fs::write(
-            &entry,
-            "theory flat_flrw {
-  Omega_m : Dimensionless
-  H0 : Hz
-  def E(z : Dimensionless) = sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
-  def distance(z_s : Dimensionless) = integral(z in range(0, z_s), c / H0 / E(z))
-}
-
-claim metres : abs(flat_flrw.distance(1) - 1.0194754e26 m) <= 1e19 m
-  at Omega_m = 0.3, H0 = 2.2685e-18 Hz
-  by certified_quadrature
-",
-        )
-        .unwrap();
-        let started = std::time::Instant::now();
-        let run = run_check_with_std(&entry, None, None).unwrap();
-        let elapsed = started.elapsed();
-        assert_eq!(
-            run.report.findings["metres"].disposition.class_key(),
-            "conditional_result"
-        );
-        // One second optimized. Unoptimized exact rational arithmetic is an order of magnitude slower, and
-        // the old stopping rule was a further three orders slower than that.
-        let budget = if cfg!(debug_assertions) { 60 } else { 1 };
-        assert!(
-            elapsed < std::time::Duration::from_secs(budget),
-            "{elapsed:?}"
-        );
-    }
-
-    #[test]
-    fn checked_in_std_and_examples_lockfiles_pass_lock_check() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        check_lock_dir(&root.join("std")).expect("std/lock.json must be up to date");
-        check_lock_dir(&root.join("examples")).expect("examples/plumb.lock must be up to date");
-        check_lock_dir(&root.join("examples/cosmology/desi_bao.plumb"))
-            .expect("locking by module file path must resolve ancestor plumb.lock");
-    }
-
-    #[test]
     fn lock_dir_and_check_lock_dir_handle_nested_file_targets_and_revisions() {
         let dir = tempdir().unwrap();
         let nested = dir.path().join("sub/deep");

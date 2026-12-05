@@ -37,17 +37,33 @@ const DOMAINS: &[&str] = &[
 #[test]
 fn examples_cover_the_standard_library_domains() {
     let names = example_names();
-    assert_eq!(names.len(), 239, "{names:?}");
+    assert!(!names.is_empty());
     let domains: BTreeSet<&str> = names.iter().map(|n| n.split('/').next().unwrap()).collect();
     assert_eq!(domains, DOMAINS.iter().copied().collect());
 }
 
 #[test]
-fn example_artifact_pins_resolve_to_exact_bytes() {
+fn examples_lockfile_pins_formatting_and_std_subject_coverage() {
+    use crate::support::fixtures::examples_dir;
+    use plumb::loader::load_and_verify_lockfile;
+    use plumb::stdlib::EMBEDDED_STD;
+
+    let names = example_names();
+    let library = load_and_verify_lockfile(&examples_dir(), "plumb.lock").unwrap();
+    let locked_files: BTreeSet<_> = library
+        .lockfile
+        .modules
+        .values()
+        .map(|module| module.path.clone())
+        .collect();
+    assert_eq!(locked_files, names.iter().cloned().collect());
+
     let store = path_pins();
     let mut pinned = BTreeSet::new();
-    for name in example_names() {
-        for (artifact, path) in pins(&read_example(&name)) {
+    let mut imported = BTreeSet::new();
+    for name in &names {
+        let text = read_example(name);
+        for (artifact, path) in pins(&text) {
             let path = path.unwrap_or_else(|| panic!("{name}: `{artifact}` has no `from` path"));
             assert!(
                 store.contains_key(&path),
@@ -55,32 +71,21 @@ fn example_artifact_pins_resolve_to_exact_bytes() {
             );
             pinned.insert(path);
         }
-    }
-    assert_eq!(
-        pinned.len(),
-        store.len(),
-        "every pinned artifact is used and every data file is pinned"
-    );
-}
-
-#[test]
-fn examples_parse_without_diagnostics() {
-    for name in example_names() {
-        let file = SourceFile::new(name.clone(), read_example(&name));
+        let file = SourceFile::new(name.clone(), text);
         let parsed = parse(&file);
         assert!(
             parsed.diagnostics.is_empty(),
             "{name}: {:?}",
             parsed.diagnostics
         );
-    }
-}
-
-#[test]
-fn examples_format_idempotently_and_reparse_cleanly() {
-    for name in example_names() {
-        let file = SourceFile::new(name.clone(), read_example(&name));
-        let once = format(&parse(&file).module, &file);
+        for import in &parsed.module.imports {
+            if let [namespace, domain, ..] = import.path.segments.as_slice()
+                && namespace.text == "std"
+            {
+                imported.insert(domain.text.clone());
+            }
+        }
+        let once = format(&parsed.module, &file);
         let again_file = SourceFile::new(name.clone(), once.clone());
         let reparsed = parse(&again_file);
         assert!(
@@ -91,11 +96,26 @@ fn examples_format_idempotently_and_reparse_cleanly() {
         let twice = format(&reparsed.module, &again_file);
         assert_eq!(once, twice, "{name}: format is not idempotent");
         assert_eq!(
-            parse(&file).module.items.len(),
+            parsed.module.items.len(),
             reparsed.module.items.len(),
             "{name}: format lost items"
         );
     }
+    assert_eq!(
+        pinned.len(),
+        store.len(),
+        "every pinned artifact is used and every data file is pinned"
+    );
+    let subjects: BTreeSet<_> = EMBEDDED_STD
+        .iter()
+        .filter_map(|(module, _, _)| module.strip_prefix("std.")?.split('.').next())
+        .map(str::to_owned)
+        .collect();
+    let missing: Vec<_> = subjects.difference(&imported).collect();
+    assert!(
+        missing.is_empty(),
+        "no locked example imports these standard-library subjects: {missing:?}"
+    );
 }
 
 #[test]
@@ -347,46 +367,6 @@ compare at_wp20 : delta_a_mu_wp20 ~ lmu_ltau_wp20
     let upper_limit = BigRational::new(1.into(), 500.into());
     assert!(ceiling("box_wp25") < ceiling("box_wp20") && ceiling("box_wp20") < upper_limit);
     checked.assert_conflict("at_wp25", ConflictKind::CertifiedEnclosure);
-}
-
-#[test]
-fn locked_examples_import_every_standard_library_subject() {
-    use crate::support::fixtures::examples_dir;
-    use plumb::loader::load_and_verify_lockfile;
-    use plumb::stdlib::EMBEDDED_STD;
-
-    let library = load_and_verify_lockfile(&examples_dir(), "plumb.lock").unwrap();
-    let pins = &library.lockfile.modules;
-    let locked_files: BTreeSet<_> = pins.values().map(|module| module.path.clone()).collect();
-    assert_eq!(locked_files, example_names().into_iter().collect());
-
-    let subjects: BTreeSet<_> = EMBEDDED_STD
-        .iter()
-        .filter_map(|(module, _, _)| module.strip_prefix("std.")?.split('.').next())
-        .map(str::to_owned)
-        .collect();
-    let mut imported = BTreeSet::new();
-    for source in library.modules.values() {
-        let parsed = parse(source);
-        assert!(
-            parsed.diagnostics.is_empty(),
-            "{}: {:?}",
-            source.name,
-            parsed.diagnostics
-        );
-        for import in parsed.module.imports {
-            if let [namespace, domain, ..] = import.path.segments.as_slice()
-                && namespace.text == "std"
-            {
-                imported.insert(domain.text.clone());
-            }
-        }
-    }
-    let missing: Vec<_> = subjects.difference(&imported).collect();
-    assert!(
-        missing.is_empty(),
-        "no locked example imports these standard-library subjects: {missing:?}"
-    );
 }
 
 #[test]

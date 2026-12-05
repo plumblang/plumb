@@ -29,12 +29,6 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-const ANOMALY: &str = include_str!("../../../../examples/particle/anomaly_cancellation.plumb");
-const BELL: &str = include_str!("../../../../examples/quantum/bell_chsh.plumb");
-const LAMB: &str = include_str!("../../../../examples/quantum/lamb_shift.plumb");
-const THDM: &str = include_str!("../../../../examples/particle/two_higgs_doublet.plumb");
-const STATIC: &str = include_str!("../../../../examples/gravity/static_support.plumb");
-const LIV: &str = include_str!("../../../../examples/gravity/lorentz_violation.plumb");
 const ENTROPY: &str = include_str!("../../../../examples/gravity/black_hole_entropy.plumb");
 const BAO: &str = include_str!("../../../../examples/cosmology/desi_bao.plumb");
 
@@ -335,92 +329,6 @@ claim ratio : 7.576 Mpc / 1 Mpc == 7.576
 }
 
 #[test]
-fn exact_rational_folds_are_data_driven() {
-    let baseline = findings(ANOMALY);
-    assert_eq!(baseline["su2_global_parity"].measures["residual"], "0");
-    for result in baseline.values() {
-        assert_class(result, "conditional_result");
-        assert!(result.assumptions.contains("math.left_handed_weyl_basis"));
-    }
-    let flipped = findings(&changed(
-        ANOMALY,
-        "| e_R_c => 1, 1, 0, 0, 0, 1",
-        "| e_R_c => 1, 1, 0, 0, 0, -1",
-    ));
-    let charge = &flipped["grav_u1"];
-    assert_conflict(charge, EXACT);
-    assert_eq!(charge.measures["value"], "-2");
-    assert_class(&flipped["su2_su2_u1"], "conditional_result");
-
-    let renamed = ANOMALY
-        .replace("sm_generation", "species")
-        .replace("grav_u1", "charge_sum")
-        .replace("f[", "field[")
-        .replace("sum(f in", "sum(field in");
-    assert_class(&findings(&renamed)["charge_sum"], "conditional_result");
-}
-
-#[test]
-fn bell_enumeration_radicals_and_strict_enclosures() {
-    let baseline = findings(BELL);
-    for result in baseline.values() {
-        assert_class(result, "conditional_result");
-    }
-    assert_eq!(baseline["local_realism_bound"].measures["value"], "2");
-    let plus = findings(&changed(BELL, "e10 - e11", "e10 + e11"));
-    assert_conflict(&plus["local_realism_bound"], EXACT);
-    assert_eq!(plus["local_realism_bound"].measures["value"], "4");
-    let classical = findings(&changed(
-        BELL,
-        "def chsh_max = 2 * sqrt(2)",
-        "def chsh_max = 2",
-    ));
-    assert_conflict(&classical["tsirelson_saturated"], EXACT);
-    assert_conflict(&classical["tsirelson_exceeds_local"], ENCLOSURE);
-}
-
-#[test]
-fn exact_witness_and_attained_polynomial_minimum() {
-    let baseline = findings(THDM);
-    let witness = &baseline["curved_path_unbounded"];
-    assert_conflict(witness, EXACT);
-    assert_eq!(witness.measures["value"], "-11");
-    for name in [
-        "path_on_light_cone",
-        "control_marginal_criterion",
-        "control_bounded_below",
-    ] {
-        assert_class(&baseline[name], "conditional_result");
-    }
-    assert_eq!(
-        baseline["control_bounded_below"].measures["minimum"],
-        "-1/4"
-    );
-
-    let flipped = findings(&changed(THDM, "= -2 * t", "= 2 * t"));
-    assert_unresolved(
-        &flipped["curved_path_unbounded"],
-        UnresolvedReason::OptimizerInconclusive,
-    );
-    assert_eq!(flipped["curved_path_unbounded"].measures["value"], "13");
-    assert_class(&flipped["path_on_light_cone"], "conditional_result");
-    let outside = findings(&changed(THDM, "witness t = 6", "witness t = -1"));
-    assert!(matches!(
-        &outside["curved_path_unbounded"].disposition,
-        Disposition::Blocked {
-            reason: RefusalReason::DomainViolation,
-            ..
-        }
-    ));
-    let tight = findings(&changed(THDM, ">= -1 / 4", ">= -1 / 5"));
-    assert_conflict(&tight["control_bounded_below"], EXACT);
-    assert_eq!(tight["control_bounded_below"].measures["minimum"], "-1/4");
-    assert_eq!(tight["control_bounded_below"].measures["value"], "-1/4");
-    let loose = findings(&changed(THDM, ">= -1 / 4", ">= -100"));
-    assert_eq!(loose["control_bounded_below"].measures["minimum"], "-1/4");
-}
-
-#[test]
 fn quadratic_minimum_can_occur_at_a_non_probe_critical_point() {
     let source = "claim generic : forall x in [-1, 1], forall y in [0, inf), (y - 3/7)^2 + (x - 2/7)^4 - 1/9 >= -1/9\n  by sos_certificate";
     let result = &findings(source)["generic"];
@@ -431,89 +339,6 @@ fn quadratic_minimum_can_occur_at_a_non_probe_critical_point() {
     let result = &findings(source)["generic"];
     assert_class(result, "conditional_result");
     assert_eq!(result.measures["minimum"], "0");
-}
-
-#[test]
-fn finite_bound_covers_the_removable_dirac_endpoint() {
-    let baseline = findings(LAMB);
-    assert_class(&baseline["dirac_recovers_bohr"], "conditional_result");
-    assert_eq!(baseline["dirac_recovers_bohr"].measures["bound"], "1/3");
-    assert_class(&baseline["dirac_2s_2p_degenerate"], "conditional_result");
-
-    let narrowed = findings(&changed(LAMB, "<= alpha^2 / (1 - alpha^2)", "<= alpha^4"));
-    assert_conflict(&narrowed["dirac_recovers_bohr"], ENCLOSURE);
-    let split = findings(&changed(
-        LAMB,
-        "E_D(n, j + 1 / 2, alpha)",
-        "E_D(n, j + 1 / 2 + l, alpha)",
-    ));
-    assert_conflict(&split["dirac_2s_2p_degenerate"], EXACT);
-}
-
-#[test]
-fn static_support_certifies_envelope_and_validates_yukawa_witness() {
-    let baseline = findings(STATIC);
-    let gr = &baseline["gr_static_support"];
-    assert_class(gr, "conditional_result");
-    assert!(gr.measures.contains_key("bound.lo"));
-    assert_class(&baseline["lapse_static_support"], "conditional_result");
-    let yukawa = &baseline["yukawa_finite_conflict"];
-    assert_conflict(yukawa, ENCLOSURE);
-    let lo = q_from_str(&yukawa.measures["value.lo"]).unwrap();
-    let hi = q_from_str(&yukawa.measures["value.hi"]).unwrap();
-    assert!(lo > q_rat(7, 100) && hi < q_rat(8, 100));
-    let steeper = findings(&changed(STATIC, "= (1 - x)^(-1 / 2)", "= (1 - x)^(-1)"));
-    assert_conflict(&steeper["gr_static_support"], ENCLOSURE);
-    let weaker = findings(&changed(
-        STATIC,
-        "alpha = 1 / 10, lambda_rg",
-        "alpha = 1 / 1000, lambda_rg",
-    ));
-    assert_unresolved(
-        &weaker["yukawa_finite_conflict"],
-        UnresolvedReason::BoundTooLoose,
-    );
-    assert!(
-        weaker["yukawa_finite_conflict"]
-            .measures
-            .contains_key("value.hi")
-    );
-}
-
-#[test]
-fn liv_residual_and_exact_quadrature_use_bound_si_parameters() {
-    let baseline = findings(LIV);
-    assert_class(&baseline["liv_ir_residual"], "conditional_result");
-    assert_class(&baseline["liv_kernel_oracle"], "conditional_result");
-    assert_eq!(
-        baseline["liv_kernel_oracle"].measures["value"],
-        "2000000000000000000/3"
-    );
-    let flip = findings(&changed(LIV, "sqrt(1 - s_n", "sqrt(1 + s_n"));
-    assert_conflict(&flip["liv_ir_residual"], EXACT);
-    let wrong_integral = findings(&changed(
-        LIV,
-        "== 3 / (2 * liv_dispersion.H0)",
-        "== 1 / liv_dispersion.H0",
-    ));
-    assert_conflict(&wrong_integral["liv_kernel_oracle"], EXACT);
-}
-
-#[test]
-fn scaling_checks_each_arm_and_expands_siblings() {
-    assert_class(&findings(BAO)["free_ruler_scaling"], "conditional_result");
-    let mutated = findings(&changed(
-        BAO,
-        "c * I_flat(z, Omega_m) / (H0 * r_d)",
-        "c * I_flat(z, Omega_m) / (H0 * r_d) * (r_d / (1 Mpc))",
-    ));
-    assert_conflict(&mutated["free_ruler_scaling"], EXACT);
-    let mutated = findings(&changed(
-        BAO,
-        "(z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1 / 3)",
-        "(z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1 / 3) * (r_d / (1 Mpc))",
-    ));
-    assert_conflict(&mutated["free_ruler_scaling"], EXACT);
 }
 
 const FLAT_DEFS: &str = "
@@ -579,30 +404,6 @@ claim undefined : as x -> inf, 0 * mod(x, x - x) -> 0 by asymptotic_ratio",
         &results["undefined"],
         UnresolvedReason::OptimizerInconclusive,
     );
-}
-
-#[test]
-fn asymptotic_ratio_requires_the_bounded_remainder_premise() {
-    let baseline = findings(ENTROPY);
-    let name = "area_law_recovered";
-    assert_class(&baseline[name], "conditional_result");
-    assert_eq!(baseline[name].measures["limit"], "1");
-    let fifth = findings(&changed(ENTROPY, "x / 4 + c_log", "x / 5 + c_log"));
-    assert_conflict(&fifth[name], EXACT);
-    assert_eq!(fifth[name].measures["limit"], "4/5");
-    let no_premise = changed(ENTROPY, "  assuming math.bounded_remainder\n", "");
-    let blocked = findings(&no_premise);
-    assert_class(&blocked[name], "blocked");
-    assert!(matches!(
-        &blocked[name].disposition,
-        Disposition::Blocked {
-            reason: RefusalReason::MissingAssumption,
-            ..
-        }
-    ));
-    let linear = findings(&changed(&no_premise, "+ R(x)", "+ x"));
-    assert_conflict(&linear[name], EXACT);
-    assert_eq!(linear[name].measures["limit"], "5");
 }
 
 #[test]

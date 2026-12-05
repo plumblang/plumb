@@ -7,6 +7,38 @@ use crate::support::{Case, assert_same_verdicts, for_each_parallel};
 use plumb::syntax::parser::{format, parse};
 use plumb::syntax::span::SourceFile;
 
+/// Stratified sample covering every checker, domain family, bias/selection/conditioning path,
+/// inline audit, and covariance/quadrature pattern. Full-corpus checking runs in
+/// `typing::every_example_checks_cleanly_with_one_finding_per_obligation` and `plumb validate`.
+const IDENTITY_SAMPLE: &[&str] = &[
+    "astronomy/cepheid_calibration.plumb",
+    "astroparticle/early_singlet_audit.plumb",
+    "astroparticle/dm/electron_absorption.plumb",
+    "atomic/recombination_mass.plumb",
+    "atomic/spectroscopy.plumb",
+    "atomic/varying_alpha.plumb",
+    "condensed/hall_fractional.plumb",
+    "cosmology/desi_bao.plumb",
+    "cosmology/hubble_tension.plumb",
+    "cosmology/joint_mean.plumb",
+    "cosmology/rotation_curve.plumb",
+    "cosmology/sn_photometry.plumb",
+    "gravity/black_hole_entropy.plumb",
+    "gravity/lorentz_violation.plumb",
+    "gravity/static_support.plumb",
+    "gravity/tensor_speed.plumb",
+    "gravity/varying_g_lunar_ranging.plumb",
+    "metrology/planck_determinations.plumb",
+    "neutrino/extended_cosmology.plumb",
+    "nuclear/oklo_alpha.plumb",
+    "particle/anomaly_cancellation.plumb",
+    "particle/lmu_ltau_zprime.plumb",
+    "particle/muon_g2.plumb",
+    "particle/two_higgs_doublet.plumb",
+    "quantum/bell_chsh.plumb",
+    "quantum/lamb_shift.plumb",
+];
+
 fn hash_of(case: &Case) -> String {
     let checked = case.check();
     checked.assert_has_findings();
@@ -15,8 +47,7 @@ fn hash_of(case: &Case) -> String {
 
 #[test]
 fn reports_are_deterministic() {
-    let names = example_names();
-    for_each_parallel(&names, |name| {
+    for_each_parallel(IDENTITY_SAMPLE, |&name| {
         let a = Case::checked_example(name);
         let b = Case::example(name).check();
         a.assert_has_findings();
@@ -27,8 +58,7 @@ fn reports_are_deterministic() {
 
 #[test]
 fn layout_does_not_change_the_ir_hash() {
-    let names = example_names();
-    for_each_parallel(&names, |name| {
+    for_each_parallel(IDENTITY_SAMPLE, |&name| {
         let base = Case::example(name);
         let checked_base = Case::checked_example(name);
         checked_base.assert_has_findings();
@@ -40,7 +70,7 @@ fn layout_does_not_change_the_ir_hash() {
             hash_of(&commented) == h,
             "SPEC-RED: {name}: comments changed the IR hash"
         );
-        let file = SourceFile::new(name.clone(), base.source().to_string());
+        let file = SourceFile::new(name, base.source().to_string());
         let formatted = format(&parse(&file).module, &file);
         let reformatted = Case::inline(&format!("examples/{name}"), &formatted);
         assert!(
@@ -126,8 +156,7 @@ fn renaming_is_invisible_to_verdicts() {
 
 #[test]
 fn expectations_never_drive_dispositions() {
-    let names = example_names();
-    for_each_parallel(&names, |name| {
+    for_each_parallel(IDENTITY_SAMPLE, |&name| {
         let base = Case::example(name);
         if !base.source().contains("\n  expect ") {
             return;
