@@ -238,7 +238,15 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
         );
         assert_eq!(nominal.disposition.class_key(), "conflict", "{nominal:?}");
         let finding = run_with_budget_and_store(&source, &search, &store);
-        assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+        assert!(
+            matches!(
+                &finding.disposition,
+                Disposition::Evaluated { outcome: Outcome::SystematicsLimited { limited_by, .. } }
+                    if limited_by == &["nuclear_rate"]
+            ),
+            "{finding:?}"
+        );
+        assert!(number(&finding, "chi2_no_sys.lo") > q_rat(1, 2));
         let shift = finding
             .measures
             .keys()
@@ -264,7 +272,11 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
                 &format!("accept {group}.chi2 <= 1/4"),
             );
             let single = run_with_budget_and_store(&single_cuts, &search, &store);
-            assert_eq!(single.disposition.class_key(), "compared", "{single:?}");
+            assert_eq!(
+                single.disposition.class_key(),
+                "systematics_limited",
+                "{single:?}"
+            );
         }
         let finding = run_with_budget_and_store(&source, &search, &store);
         assert!(

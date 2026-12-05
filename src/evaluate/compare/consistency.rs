@@ -4690,6 +4690,7 @@ fn validated_consistency<'a>(
     search: &SearchBudget,
 ) -> Run<Outcome> {
     let independent_noise = joint.is_none();
+    let nominal_noise = joint.clone();
     let defects = runs
         .iter()
         .map(|run| kernel.factor_defect(run, runs.iter()))
@@ -4814,6 +4815,7 @@ fn validated_consistency<'a>(
                 .collect()
         });
         let mut excluded = false;
+        let mut shifted = BTreeSet::new();
         let mut domain_node_limit = None;
         let mut split_axes = vec![false; params.names.len()];
         'evaluate: for (witness, values) in [(true, &point), (false, &domain)] {
@@ -4898,6 +4900,16 @@ fn validated_consistency<'a>(
                 group_scores.extend(budgets.iter().zip(scores).filter_map(
                     |((group, defect, _, _), score)| group.map(|ids| (ids, score.hi + *defect)),
                 ));
+                shifted = offsets
+                    .iter()
+                    .filter(|(_, q)| !q.is_zero())
+                    .filter_map(|(key, _)| {
+                        runs.iter()
+                            .flat_map(|r| &r.boxes)
+                            .find(|b| &b.key == key)
+                            .map(|b| b.label.clone())
+                    })
+                    .collect::<BTreeSet<_>>();
                 // The solver adds its coordinates to the residual. A forward shift subtracts them.
                 for (key, offset) in offsets {
                     kernel.measures.insert(
@@ -4987,16 +4999,84 @@ fn validated_consistency<'a>(
                         _ => None,
                     })
                     .collect::<Vec<_>>();
-                return Ok(Outcome::Compared {
-                    record: kernel.record(
-                        runs,
-                        &Model::Plan(plan),
-                        "chi2",
-                        super::real_text(&Real::from_interval(joint)),
-                        "1",
-                        Some(hashes.join(";")),
-                    ),
-                });
+                let record = kernel.record(
+                    runs,
+                    &Model::Plan(plan),
+                    "chi2",
+                    super::real_text(&Real::from_interval(joint.clone())),
+                    "1",
+                    Some(hashes.join(";")),
+                );
+                if shifted.is_empty() {
+                    return Ok(Outcome::Compared { record });
+                }
+                // As in the exact solver, a pass that uses a bounded shift is SystematicsLimited
+                // when the budgets fail at zero shift throughout the domain.
+                let nominal: Vec<_> = runs
+                    .iter()
+                    .map(|run| ObsRun {
+                        boxes: Vec::new(),
+                        ..run.clone()
+                    })
+                    .collect();
+                let mut probe = Kernel {
+                    measures: BTreeMap::new(),
+                    assumption_hitting_sets: None,
+                    bridge_id: kernel.bridge_id.clone(),
+                    ..*kernel
+                };
+                let nominal_outcome = validated_consistency(
+                    &mut probe,
+                    &nominal,
+                    plan,
+                    params,
+                    budgets,
+                    nominal_noise,
+                    (integrals, discrete_access),
+                    search,
+                );
+                let capped = probe
+                    .measures
+                    .keys()
+                    .any(|key| key.starts_with("search.") && key.ends_with("exhausted_cap"));
+                return match nominal_outcome {
+                    Ok(Outcome::Conflict { .. }) => {
+                        let hi = q_canonical(&joint.hi);
+                        kernel
+                            .measures
+                            .insert("chi2_with_sys.hi".into(), hi.clone());
+                        let lo = probe.measures.get("chi2.lo").cloned();
+                        if let Some(lo) = &lo {
+                            kernel.measures.insert("chi2_no_sys.lo".into(), lo.clone());
+                        }
+                        Ok(Outcome::SystematicsLimited {
+                            limited_by: shifted.into_iter().collect(),
+                            enclosure: match lo {
+                                Some(lo) => format!(
+                                    "chi2 without systematics >= {lo}, feasible chi2 with systematics <= {hi}"
+                                ),
+                                None => format!(
+                                    "the budgets fail without systematics, feasible chi2 with systematics <= {hi}"
+                                ),
+                            },
+                        })
+                    }
+                    Err(Halt::Unresolved(detail)) if capped => {
+                        for (key, value) in probe.measures {
+                            if let Some(rest) = key.strip_prefix("search.") {
+                                kernel
+                                    .measures
+                                    .insert(format!("search.no_sys.{rest}"), value.clone());
+                                kernel.measures.insert(key, value);
+                            }
+                        }
+                        Err(Halt::Unresolved(format!(
+                            "the nominal no-systematics check hit a search cap, so SystematicsLimited versus NotContradicted cannot be certified: {detail}"
+                        )))
+                    }
+                    Ok(_) | Err(Halt::Unresolved(_)) => Ok(Outcome::Compared { record }),
+                    Err(halt) => Err(halt),
+                };
             }
             // A projected root omits points, so its scores bound only the projection.
             if !witness && checked == 1 && projected.is_none() {

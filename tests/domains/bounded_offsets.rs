@@ -67,10 +67,17 @@ fn a_bounded_drift_widens_its_affine_projection_by_its_support() {
     assert_eq!(finding.measures["conflict_core"], "a,b");
     assert_eq!(finding.measures["conflict_core.minimal"], "proved");
 
-    // |x| <= 1 + 2.5 meets [3, 5], so a shared offset admits a common point.
+    // |x| <= 1 + 2.5 meets [3, 5], so only the drift admits a common point.
     let report = drifted("2.5");
     let finding = &report.findings["agreement"];
-    assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+    assert!(
+        matches!(
+            &finding.disposition,
+            Disposition::Evaluated { outcome: Outcome::SystematicsLimited { limited_by, .. } }
+                if limited_by == &["drift"]
+        ),
+        "{finding:?}"
+    );
 }
 
 #[test]
@@ -125,4 +132,80 @@ compare early_and_ladder_with_t1: compressed_with_tangent_error, pantheon_plus_c
             .iter()
             .any(|bias| bias.ends_with(".shared.flat_theta_star_t1_error"))
     );
+}
+
+// The Valcin age carries a 0.23 Gyr stellar-scale bound beside its 0.25 Gyr width.
+// At 12.76 Gyr the central chi2 is 11.56 and the shifted chi2 is 6.15; at 12.6 Gyr
+// even the shifted chi2 exceeds 9. The marginal check and the dense joint check, which
+// use different kernels, must give the same verdict.
+#[test]
+fn marginal_and_joint_checks_agree_on_a_bounded_age_shift() {
+    let report = checked(
+        r#"
+import std.cosmology.expansion
+
+theory clock {
+  t0 in [10, 16] Gyr
+  M_B in [-19.6, -19.1] mag
+  predict age.globular_cluster = t0
+    assuming calibration.cluster_clock
+  predict sn.m_b_pantheon_plus = M_B
+    assuming calibration.shoes_2022_baseline, calibration.pantheon_cepheid_distances, calibration.sn_standardization
+}
+
+compare single_shifted: valcin_2026_gc_age ~ clock
+  at t0 = 12.76 Gyr
+  accept chi2 <= 9
+  by consistency_graph
+
+compare joint_shifted: pantheon_plus_calibrator_mb, valcin_2026_gc_age ~ clock
+  at t0 = 12.76 Gyr, M_B = -19.25 mag
+  accept pantheon_plus_calibrator_mb.chi2 <= 9
+  accept valcin_2026_gc_age.chi2 <= 9
+  by consistency_graph
+
+compare single_free: valcin_2026_gc_age ~ clock
+  witness t0 = 12.76 Gyr
+  accept chi2 <= 9
+  by consistency_graph
+
+compare joint_free: pantheon_plus_calibrator_mb, valcin_2026_gc_age ~ clock
+  witness t0 = 12.76 Gyr, M_B = -19.25 mag
+  accept pantheon_plus_calibrator_mb.chi2 <= 9
+  accept valcin_2026_gc_age.chi2 <= 9
+  by consistency_graph
+
+compare single_beyond: valcin_2026_gc_age ~ clock
+  at t0 = 12.6 Gyr
+  accept chi2 <= 9
+  by consistency_graph
+
+compare joint_beyond: pantheon_plus_calibrator_mb, valcin_2026_gc_age ~ clock
+  at t0 = 12.6 Gyr, M_B = -19.25 mag
+  accept pantheon_plus_calibrator_mb.chi2 <= 9
+  accept valcin_2026_gc_age.chi2 <= 9
+  by consistency_graph
+"#,
+    );
+    for (case, verdict) in [
+        ("shifted", "systematics_limited"),
+        ("free", "compared"),
+        ("beyond", "conflict"),
+    ] {
+        for kernel in ["single", "joint"] {
+            let finding = &report.findings[&format!("{kernel}_{case}")];
+            assert_eq!(
+                finding.disposition.class_key(),
+                verdict,
+                "{kernel}_{case}: {finding:?}"
+            );
+        }
+    }
+    let joint = &report.findings["joint_shifted"];
+    assert!(matches!(
+        &joint.disposition,
+        Disposition::Evaluated { outcome: Outcome::SystematicsLimited { limited_by, .. } }
+            if limited_by == &["valcin_stellar_scale"]
+    ));
+    assert!(joint.measures.contains_key("chi2_no_sys.lo"));
 }
