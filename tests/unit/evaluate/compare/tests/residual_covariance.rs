@@ -112,7 +112,7 @@ compare repeated_source: calibration ~ twice by gaussian_ldlt
 
 #[test]
 fn validated_vector_residuals_transform_both_signed_responses_and_units() {
-    let n = crate::evaluate::linalg::EXACT_LDLT_MAX_N + 1;
+    let n = plumb::evaluate::linalg::EXACT_LDLT_MAX_N + 1;
     let items: Vec<_> = (0..n)
         .map(|i| {
             serde_json::json!({
@@ -241,7 +241,7 @@ compare internal: naive_difference ~ zero by gaussian_ldlt
 
 #[test]
 fn validated_residual_uses_the_projected_joint_covariance_once() {
-    let n = crate::evaluate::linalg::EXACT_LDLT_MAX_N + 1;
+    let n = plumb::evaluate::linalg::EXACT_LDLT_MAX_N + 1;
     let axis = |id: &str| {
         let items = (0..n)
             .map(|i| {

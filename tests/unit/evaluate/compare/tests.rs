@@ -2,63 +2,88 @@ mod bounded_boxes;
 mod residual_covariance;
 mod unspecified_uncertainty;
 
-use super::*;
-use crate::check::MemoryStore;
-use crate::syntax::diag::Severity;
-use crate::syntax::elab::elaborate;
-use crate::syntax::parser::parse;
-use crate::syntax::resolve::resolve_modules;
-use crate::syntax::span::{FileId, SourceFile};
+use num_traits::{Signed, ToPrimitive};
+use plumb::check::MemoryStore;
+use plumb::domain::ConflictKind;
+use plumb::domain::Disposition;
+use plumb::domain::ExecutionState;
+use plumb::domain::Finding;
+use plumb::domain::Outcome;
+use plumb::domain::RefusalReason;
+use plumb::evaluate::compare::eval::{
+    BJet, Ctx, Env, Ev, EvalError, Field, MPoly, RowCtx, V, power,
+};
+use plumb::evaluate::compare::forward::parse_coordinate;
+use plumb::evaluate::compare::*;
+use plumb::evaluate::num::Interval;
+use plumb::evaluate::num::Q;
+use plumb::evaluate::num::UnitScale;
+use plumb::evaluate::num::q_from_str;
+use plumb::evaluate::num::q_int;
+use plumb::evaluate::num::q_one;
+use plumb::evaluate::num::q_rat;
+use plumb::evaluate::num::q_zero;
+use plumb::evaluate::num::unit_symbol_scale;
+use plumb::syntax::ast::Expr;
+use plumb::syntax::diag::Severity;
+use plumb::syntax::elab::elaborate;
+use plumb::syntax::ir::ElaboratedProgram;
+use plumb::syntax::ir::ResolvedProgram;
+use plumb::syntax::parser::parse;
+use plumb::syntax::resolve::resolve_modules;
+use plumb::syntax::span::{FileId, SourceFile};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 const DATA: &[(&str, &[u8])] = &[
     (
         "desi_bao.axes.json",
-        include_bytes!("../../../examples/data/desi_bao.axes.json"),
+        include_bytes!("../../../../examples/data/desi_bao.axes.json"),
     ),
     (
         "desi_bao.cov.json",
-        include_bytes!("../../../examples/data/desi_bao.cov.json"),
+        include_bytes!("../../../../examples/data/desi_bao.cov.json"),
     ),
     (
         "desi_bao.table.json",
-        include_bytes!("../../../examples/data/desi_bao.table.json"),
+        include_bytes!("../../../../examples/data/desi_bao.table.json"),
     ),
     (
         "desi_bao.template.json",
-        include_bytes!("../../../examples/data/desi_bao.template.json"),
+        include_bytes!("../../../../examples/data/desi_bao.template.json"),
     ),
     (
         "ngc3198.axes.json",
-        include_bytes!("../../../examples/data/ngc3198.axes.json"),
+        include_bytes!("../../../../examples/data/ngc3198.axes.json"),
     ),
     (
         "ngc3198.table.json",
-        include_bytes!("../../../examples/data/ngc3198.table.json"),
+        include_bytes!("../../../../examples/data/ngc3198.table.json"),
     ),
     (
         "sn.axes.json",
-        include_bytes!("../../../examples/data/sn.axes.json"),
+        include_bytes!("../../../../examples/data/sn.axes.json"),
     ),
     (
         "sn.cov_stat.json",
-        include_bytes!("../../../examples/data/sn.cov_stat.json"),
+        include_bytes!("../../../../examples/data/sn.cov_stat.json"),
     ),
     (
         "sn.table.json",
-        include_bytes!("../../../examples/data/sn.table.json"),
+        include_bytes!("../../../../examples/data/sn.table.json"),
     ),
 ];
 
-const DESI: &str = include_str!("../../../examples/cosmology/desi_bao.plumb");
-const JOINT: &str = include_str!("../../../examples/cosmology/joint_mean.plumb");
-const ROTATION: &str = include_str!("../../../examples/cosmology/rotation_curve.plumb");
-const SN: &str = include_str!("../../../examples/cosmology/sn_photometry.plumb");
-const LIV: &str = include_str!("../../../examples/gravity/lorentz_violation.plumb");
-const STATIC: &str = include_str!("../../../examples/gravity/static_support.plumb");
-const MUON: &str = include_str!("../../../examples/particle/muon_g2.plumb");
-const BELL: &str = include_str!("../../../examples/quantum/bell_chsh.plumb");
-const LAMB: &str = include_str!("../../../examples/quantum/lamb_shift.plumb");
+const DESI: &str = include_str!("../../../../examples/cosmology/desi_bao.plumb");
+const JOINT: &str = include_str!("../../../../examples/cosmology/joint_mean.plumb");
+const ROTATION: &str = include_str!("../../../../examples/cosmology/rotation_curve.plumb");
+const SN: &str = include_str!("../../../../examples/cosmology/sn_photometry.plumb");
+const LIV: &str = include_str!("../../../../examples/gravity/lorentz_violation.plumb");
+const STATIC: &str = include_str!("../../../../examples/gravity/static_support.plumb");
+const MUON: &str = include_str!("../../../../examples/particle/muon_g2.plumb");
+const BELL: &str = include_str!("../../../../examples/quantum/bell_chsh.plumb");
+const LAMB: &str = include_str!("../../../../examples/quantum/lamb_shift.plumb");
 
 pub(super) fn empty_program() -> ElaboratedProgram {
     elaborate(ResolvedProgram::default(), &[], &MemoryStore::default()).0
@@ -237,20 +262,20 @@ fn manifest_coordinate_products_match_source_unit_arithmetic() {
 #[test]
 fn shipped_axis_coordinates_parse() {
     let examples = [
-        include_str!("../../../examples/data/daya_bay_621d_capture_channels.axes.json"),
-        include_str!("../../../examples/data/daya_bay_621d_capture_parameters.axes.json"),
-        include_str!("../../../examples/data/desi_bao.axes.json"),
-        include_str!("../../../examples/data/ngc3198.axes.json"),
-        include_str!("../../../examples/data/sn.axes.json"),
-        include_str!("../../../examples/data/synthetic_flux.axes.json"),
+        include_str!("../../../../examples/data/daya_bay_621d_capture_channels.axes.json"),
+        include_str!("../../../../examples/data/daya_bay_621d_capture_parameters.axes.json"),
+        include_str!("../../../../examples/data/desi_bao.axes.json"),
+        include_str!("../../../../examples/data/ngc3198.axes.json"),
+        include_str!("../../../../examples/data/sn.axes.json"),
+        include_str!("../../../../examples/data/synthetic_flux.axes.json"),
     ];
-    for text in crate::stdlib::EMBEDDED_STD_ARTIFACTS
+    for text in plumb::stdlib::EMBEDDED_STD_ARTIFACTS
         .iter()
         .filter(|(name, _)| name.ends_with("axes.json"))
         .map(|(_, text)| *text)
         .chain(examples)
     {
-        let manifest: crate::syntax::ir::AxesArtifact = serde_json::from_str(text).unwrap();
+        let manifest: plumb::syntax::ir::AxesArtifact = serde_json::from_str(text).unwrap();
         for row in manifest.items {
             assert!(
                 parse_coordinate(&row.coordinate).is_ok(),
@@ -1466,7 +1491,7 @@ pub(super) fn resolved_expr(text: &str, params: &str, members: &str) -> Expr {
         format!("theory fixture {{\n{members}\ndef body({params}) = {text}\n}}"),
     );
     let (mut program, diagnostics) =
-        crate::syntax::resolve::resolve_modules(&[crate::syntax::parser::parse(&source).module]);
+        plumb::syntax::resolve::resolve_modules(&[plumb::syntax::parser::parse(&source).module]);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     program
         .theories
@@ -1963,7 +1988,7 @@ fn parsec_powers_cancel_exactly_and_meet_the_metre_by_enclosure() {
     assert!(!f.measures.contains_key("chi2"), "{:?}", f.measures);
     let (lo, hi) = (measure(f, "chi2.lo"), measure(f, "chi2.hi"));
     assert!(
-        crate::evaluate::num::q_rat(1, 25) < lo && hi < crate::evaluate::num::q_rat(1, 20),
+        plumb::evaluate::num::q_rat(1, 25) < lo && hi < plumb::evaluate::num::q_rat(1, 20),
         "[{lo}, {hi}]"
     );
 }
@@ -2002,7 +2027,7 @@ fn elaborated(src: String) -> ElaboratedProgram {
             let file = SourceFile::with_id(FileId(0), "deep.plumb", src);
             let parsed = parse(&file);
             let (resolved, mut diags) = resolve_modules(&[parsed.module]);
-            diags.extend(crate::evaluate::graph::check_cycles(&resolved));
+            diags.extend(plumb::evaluate::graph::check_cycles(&resolved));
             let (elab, more) = elaborate(
                 resolved,
                 std::slice::from_ref(&file),
@@ -2027,7 +2052,7 @@ fn on_small_stack(elab: ElaboratedProgram) -> (Finding, BTreeSet<String>) {
             let compare = &elab.resolved.compares["deep"];
             (
                 evaluate_compare(&elab, compare),
-                crate::evaluate::graph::derived_upstreams(&elab, "deep"),
+                plumb::evaluate::graph::derived_upstreams(&elab, "deep"),
             )
         })
         .unwrap()
@@ -2103,12 +2128,12 @@ fn deep_lineage_chains_gate_on_a_small_stack() {
 }
 
 fn check_finding(src: &str, store: &MemoryStore) -> Finding {
-    let report = crate::check::check(&[SourceFile::new("test.plumb", src)], store);
+    let report = plumb::check::check(&[SourceFile::new("test.plumb", src)], store);
     assert!(
         report
             .diagnostics
             .iter()
-            .all(|d| d.severity != crate::syntax::diag::Severity::Error),
+            .all(|d| d.severity != plumb::syntax::diag::Severity::Error),
         "{:?}",
         report.diagnostics
     );
@@ -2199,7 +2224,7 @@ compare agreement : downstream ~ clean.demo.b
     );
 
     let nuis_meas = nuis_inf.replace("inference downstream", "measurement downstream");
-    let report = crate::check::check(
+    let report = plumb::check::check(
         &[SourceFile::new("nuis_meas.plumb", &nuis_meas)],
         &MemoryStore::default(),
     );
@@ -2207,7 +2232,7 @@ compare agreement : downstream ~ clean.demo.b
         report
             .diagnostics
             .iter()
-            .any(|d| d.code == crate::syntax::diag::Code::OntologyInMeasurement),
+            .any(|d| d.code == plumb::syntax::diag::Code::OntologyInMeasurement),
         "{:?}",
         report.diagnostics
     );
@@ -2585,7 +2610,7 @@ theory m {
     let library = BTreeMap::from([(
         "lib".to_string(),
         SourceFile::with_id(
-            crate::syntax::span::FileId(1),
+            plumb::syntax::span::FileId(1),
             "lib.plumb",
             header.replace("includes zp", ""),
         ),
@@ -2594,7 +2619,7 @@ theory m {
         let entry = format!(
             "import lib (obs_inc, obs_shared, obs_shared_a, m)\nnuisance zp : Dimensionless ~ gaussian(sigma = 1)\ncompare agreement : {observed} ~ m\n  at y = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
         );
-        let report = crate::check::check_with_modules(
+        let report = plumb::check::check_with_modules(
             &[SourceFile::new("entry.plumb", entry)],
             &library,
             &store,
@@ -2614,8 +2639,8 @@ theory m {
 
 #[test]
 fn fiducial_of_does_not_hijack_observable_from_imported_module() {
-    use crate::check::check_with_modules;
-    use crate::syntax::span::{FileId, SourceFile};
+    use plumb::check::check_with_modules;
+    use plumb::syntax::span::{FileId, SourceFile};
 
     let mut libs = BTreeMap::new();
     libs.insert(
@@ -2840,7 +2865,7 @@ compare diagram: y ~ flat
     assert_eq!(ctx.step_limit, 500_000_000);
     ctx.steps.set(ctx.step_limit);
     let source = SourceFile::new("heavy.plumb", "1 + 1");
-    let (expr, _) = crate::syntax::parser::parse_expr(&source);
+    let (expr, _) = plumb::syntax::parser::parse_expr(&source);
     assert_eq!(
         Ev::root(&ctx, None, &UnitScale::one())
             .real(&expr, &Env::new())
@@ -3229,7 +3254,7 @@ compare agreement: y ~ flat accept chi2 <= 10 by gaussian_ldlt
     assert!(
         diags
             .iter()
-            .any(|d| d.code == crate::syntax::diag::Code::ArtifactShapeMismatch),
+            .any(|d| d.code == plumb::syntax::diag::Code::ArtifactShapeMismatch),
         "{diags:?}"
     );
 }
@@ -3438,7 +3463,7 @@ compare joint_test: a, b ~ zero accept chi2 <= 4 by gaussian_ldlt
         ] {
             store.insert_path(p, sha(&b), b);
         }
-        let report = crate::check::check(&[SourceFile::new("entry.plumb", &src)], &store);
+        let report = plumb::check::check(&[SourceFile::new("entry.plumb", &src)], &store);
         assert!(
             !report
                 .diagnostics

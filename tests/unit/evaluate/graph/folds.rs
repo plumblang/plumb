@@ -1,10 +1,13 @@
-use super::*;
-use crate::check::MemoryStore;
-use crate::syntax::elab::elaborate;
-use crate::syntax::parser::parse;
-use crate::syntax::resolve::resolve_modules;
-use crate::syntax::span::SourceFile;
+use plumb::check::MemoryStore;
+use plumb::evaluate::graph::*;
+use plumb::syntax::elab::elaborate;
+use plumb::syntax::ir::ElaboratedProgram;
+use plumb::syntax::ir::LoadedArtifact;
+use plumb::syntax::parser::parse;
+use plumb::syntax::resolve::resolve_modules;
+use plumb::syntax::span::SourceFile;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 
 const SOURCE: &str = r#"
 role signal: Dimensionless
@@ -139,7 +142,7 @@ fn folded_claim_alias_overlaps_direct_column_by_content_hash() {
 
 #[test]
 fn passing_folded_claim_preserves_refusals_through_pure_check() {
-    use crate::domain::{Disposition, RefusalReason};
+    use plumb::domain::{Disposition, RefusalReason};
 
     let source = SOURCE
         .replace("from \"y\" axes bx", "from \"y\" axes ax")
@@ -152,7 +155,7 @@ fn passing_folded_claim_preserves_refusals_through_pure_check() {
         source.replace("by exact_rational", "by interval_enclosure"),
     ] {
         let (file, store) = inputs(&source, "0", true);
-        let report = crate::check::check(&[file], &store);
+        let report = plumb::check::check(&[file], &store);
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
         assert_eq!(
             report.findings["folded"].disposition.class_key(),
@@ -182,7 +185,7 @@ fn independent_fold_lineage_allows_comparison_and_conflict_through_pure_check() 
         ),
     ] {
         let (file, store) = inputs(&source, "0", false);
-        let report = crate::check::check(&[file], &store);
+        let report = plumb::check::check(&[file], &store);
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
         assert_eq!(
             report.findings["folded"].disposition.class_key(),
@@ -203,7 +206,7 @@ fn folded_claim_is_scheduled_before_explicit_and_derived_dependents() {
         "{SOURCE}\nclaim dependent: 1 == 1 by exact_rational\nscope ordered {{ check dependent after folded }}\n"
     );
     let program = fixture(&source, "0", false);
-    let (order, dependencies) = crate::check::obligation_plan(&program);
+    let (order, dependencies) = plumb::check::obligation_plan(&program);
     for name in ["dependent", "pair", "stacked", "circular"] {
         assert!(dependencies[name].contains(&"folded".into()));
         let before = order.iter().position(|name| name == "folded").unwrap();

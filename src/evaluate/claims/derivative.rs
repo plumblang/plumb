@@ -152,7 +152,8 @@ fn simplify_deep(s: &Scalar, project_arrays: bool) -> Option<Scalar> {
 /// Theory parameters that remain after exact rational/algebraic simplification of `expr`.
 /// Returns `None` when the expression is outside the symbolic fragment so callers can fall back
 /// conservatively to syntactic reads without false positives.
-pub(crate) fn effective_parameters<'p>(
+#[doc(hidden)]
+pub fn effective_parameters<'p>(
     program: &'p ResolvedProgram,
     theory: &'p str,
     expr: &Expr,

@@ -19,7 +19,8 @@ pub(super) fn dot(x: &[f64], y: &[f64]) -> f64 {
 }
 
 #[derive(Clone)]
-pub(crate) struct Lower {
+#[doc(hidden)]
+pub struct Lower {
     data: Vec<f64>,
     n: usize,
     first: Vec<usize>,

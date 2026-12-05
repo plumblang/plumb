@@ -54,7 +54,8 @@ fn coordinate_bounds(joint: &Joint<'_>, cutoff: &Q) -> Option<Vec<(usize, Interv
 
 /// Twice the support minimum of u'r minus u'Cu is a lower bound for r'C^-1r.
 /// Floating-point coordinate ascent proposes u. Only the exact dual inequality certifies.
-fn dual_lower(cov: &Matrix, r: &[Interval]) -> Option<Q> {
+#[doc(hidden)]
+pub fn dual_lower(cov: &Matrix, r: &[Interval]) -> Option<Q> {
     let floats = cov
         .iter()
         .map(|row| row.iter().map(Q::to_f64).collect::<Option<Vec<_>>>())
@@ -506,25 +507,5 @@ impl<'a, 'k> MarginalSubsets<'a, 'k> {
             return SubsetDecision::Feasible;
         }
         SubsetDecision::Inconclusive(None)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn residual_box_dual_separates_only_disjoint_ellipsoids() {
-        let c = vec![vec![q_int(2), q_one()], vec![q_one(), q_int(2)]];
-        let separated = [
-            Interval::new(q_int(3), q_int(4)),
-            Interval::new(q_int(3), q_int(4)),
-        ];
-        let lo = dual_lower(&c, &separated).unwrap();
-        assert!(lo > q_int(5) && lo <= q_int(6));
-        let touching = [
-            Interval::new(q_zero(), q_int(4)),
-            Interval::new(q_zero(), q_int(4)),
-        ];
-        assert_eq!(dual_lower(&c, &touching), Some(q_zero()));
     }
 }

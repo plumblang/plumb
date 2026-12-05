@@ -80,7 +80,8 @@ impl SourceFile {
         offset
     }
 
-    pub(crate) fn slice(&self, span: Span) -> &str {
+    #[doc(hidden)]
+    pub fn slice(&self, span: Span) -> &str {
         self.text
             .get(span.start as usize..span.end as usize)
             .unwrap_or_default()

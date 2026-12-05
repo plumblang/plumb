@@ -11,6 +11,7 @@ repository = "https://github.com/plumblang/plumb"
 [lib]
 name = "plumb"
 path = "src/lib.rs"
+test = false
 doctest = false
 
 [[bin]]

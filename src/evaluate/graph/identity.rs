@@ -4,7 +4,8 @@ use crate::evaluate::num::q_from_str;
 use num_traits::Zero;
 
 #[derive(Default)]
-pub(super) struct Identity {
+#[doc(hidden)]
+pub struct Identity {
     pub leaves: BTreeMap<DataLeaf, String>,
     tables: BTreeMap<TableOrigin, TableIdentity>,
     releases: BTreeMap<SymbolId, Mark<u32>>,

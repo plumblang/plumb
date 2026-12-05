@@ -24,16 +24,23 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-const EXACT: ConflictKind = ConflictKind::ExactWitness;
-const ENCLOSURE: ConflictKind = ConflictKind::CertifiedEnclosure;
-const ANALYTIC: EvidenceMethod = EvidenceMethod::ReviewedAnalytic;
-const MAX_LOWERING_NODES: usize = 750_000;
-const MAX_DEF_EXPANSIONS: usize = 4_096;
+#[doc(hidden)]
+pub const EXACT: ConflictKind = ConflictKind::ExactWitness;
+#[doc(hidden)]
+pub const ENCLOSURE: ConflictKind = ConflictKind::CertifiedEnclosure;
+#[doc(hidden)]
+pub const ANALYTIC: EvidenceMethod = EvidenceMethod::ReviewedAnalytic;
+#[doc(hidden)]
+pub const MAX_LOWERING_NODES: usize = 750_000;
+#[doc(hidden)]
+pub const MAX_DEF_EXPANSIONS: usize = 4_096;
 const MAX_POLY_TERMS: usize = 2_048;
 const MAX_POWER: u32 = 64;
 const MAX_RATIONAL_BITS: u64 = 65_536;
-type Measures = BTreeMap<String, String>;
-type Symbols = BTreeMap<String, Scalar>;
+#[doc(hidden)]
+pub type Measures = BTreeMap<String, String>;
+#[doc(hidden)]
+pub type Symbols = BTreeMap<String, Scalar>;
 
 pub fn evaluate_claim(program: &ElaboratedProgram, claim: &ResolvedClaim) -> Finding {
     let mut assumptions = collect_claim_ledger(program, claim);
@@ -310,28 +317,31 @@ impl<'a> BoundRow<'a> {
 }
 
 #[derive(Clone)]
-struct Theory<'a> {
+#[doc(hidden)]
+pub struct Theory<'a> {
     decl: &'a ResolvedTheory,
     params: Rc<Symbols>,
 }
 
-struct Expand<'a> {
-    typed_tables: Option<&'a BTreeMap<String, TypedTable>>,
-    artifacts: Option<&'a BTreeMap<String, LoadedArtifact>>,
-    share_lets: bool,
-    candidate_only: bool,
-    check_arguments: Cell<bool>,
-    program: &'a ResolvedProgram,
-    bindings: Symbols,
-    parameter_bindings: Option<Theory<'a>>,
-    nodes: Cell<usize>,
-    definitions: Cell<usize>,
-    guards: GuardChecks,
-    track_ranges: bool,
+#[doc(hidden)]
+pub struct Expand<'a> {
+    pub typed_tables: Option<&'a BTreeMap<String, TypedTable>>,
+    pub artifacts: Option<&'a BTreeMap<String, LoadedArtifact>>,
+    pub share_lets: bool,
+    pub candidate_only: bool,
+    pub check_arguments: Cell<bool>,
+    pub program: &'a ResolvedProgram,
+    pub bindings: Symbols,
+    pub parameter_bindings: Option<Theory<'a>>,
+    pub nodes: Cell<usize>,
+    pub definitions: Cell<usize>,
+    pub guards: GuardChecks,
+    pub track_ranges: bool,
 }
 
 #[derive(Default)]
-struct GuardChecks {
+#[doc(hidden)]
+pub struct GuardChecks {
     effects: RefCell<GuardEffects>,
     coordinates: RefCell<Vec<String>>,
 }
@@ -1516,7 +1526,8 @@ fn type_is(ty: &Type, expected: &str) -> bool {
 
 // Expanded expressions keep lexical bindings and source spans out of algebraic comparisons.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Scalar {
+#[doc(hidden)]
+pub enum Scalar {
     Number(Q),
     Variable(String),
     Sum(Box<Self>, Box<Self>),
@@ -1535,7 +1546,8 @@ pub(super) enum Scalar {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Function {
+#[doc(hidden)]
+pub enum Function {
     CheckDomain,
     Let(String),
     Root(String),
@@ -1568,7 +1580,8 @@ pub(super) enum Function {
     Parameter(String, String),
 }
 
-mod derivative;
+#[doc(hidden)]
+pub mod derivative;
 pub(in crate::evaluate) use derivative::{calculus, polynomial_integral};
 pub(crate) use derivative::{collect_non_structural_terms, effective_parameters};
 
@@ -1882,7 +1895,8 @@ impl Scalar {
         found
     }
 
-    fn int(value: i128) -> Self {
+    #[doc(hidden)]
+    pub fn int(value: i128) -> Self {
         Self::Number(q_int(value))
     }
 
@@ -1946,7 +1960,8 @@ impl Scalar {
         }
     }
 
-    fn balanced(op: BinOp, values: Vec<Self>) -> Option<Self> {
+    #[doc(hidden)]
+    pub fn balanced(op: BinOp, values: Vec<Self>) -> Option<Self> {
         Self::balanced_by(values, |a, b| Self::binary(op, a, b))
     }
 
@@ -2033,7 +2048,8 @@ impl Scalar {
         ))
     }
 
-    fn binary(op: BinOp, lhs: Self, rhs: Self) -> Self {
+    #[doc(hidden)]
+    pub fn binary(op: BinOp, lhs: Self, rhs: Self) -> Self {
         match (op, lhs.items(), rhs.items()) {
             (BinOp::Add | BinOp::Sub, Some(a), Some(b)) if a.len() == b.len() => {
                 return Self::array(
@@ -2127,7 +2143,8 @@ impl Scalar {
         }
     }
 
-    fn builtin(name: &str, args: Vec<Self>) -> Self {
+    #[doc(hidden)]
+    pub fn builtin(name: &str, args: Vec<Self>) -> Self {
         match (name, args.as_slice()) {
             ("len", [v]) if let Some(items) = v.items() => {
                 if items.first().is_some_and(|row| row.items().is_some()) {
@@ -3115,7 +3132,8 @@ impl Scalar {
         }
     }
 
-    fn contains_integral(&self) -> bool {
+    #[doc(hidden)]
+    pub fn contains_integral(&self) -> bool {
         let mut contains = false;
         self.visit(&mut |value| contains |= matches!(value, Self::Integral { .. }));
         contains
@@ -3195,17 +3213,21 @@ fn interval_call(f: &Function, args: &[Interval]) -> Option<Interval> {
     }
 }
 
-type Monomial = BTreeMap<Scalar, u32>;
+#[doc(hidden)]
+pub type Monomial = BTreeMap<Scalar, u32>;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Poly(BTreeMap<Monomial, Q>);
+#[doc(hidden)]
+pub struct Poly(pub BTreeMap<Monomial, Q>);
 
 impl Poly {
-    fn constant(coefficient: Q) -> Self {
+    #[doc(hidden)]
+    pub fn constant(coefficient: Q) -> Self {
         Self::term(Monomial::new(), coefficient)
     }
 
-    fn atom(atom: Scalar) -> Self {
+    #[doc(hidden)]
+    pub fn atom(atom: Scalar) -> Self {
         Self::term(BTreeMap::from([(atom, 1)]), q_one())
     }
 
@@ -3304,7 +3326,8 @@ impl Poly {
         Some(product)
     }
 
-    fn pow(&self, mut power: u32) -> Option<Self> {
+    #[doc(hidden)]
+    pub fn pow(&self, mut power: u32) -> Option<Self> {
         if power > MAX_POWER {
             return None;
         }
@@ -3408,7 +3431,8 @@ impl Poly {
 }
 
 #[derive(Clone)]
-struct Ratio {
+#[doc(hidden)]
+pub struct Ratio {
     num: Poly,
     den: Poly,
 }
@@ -3441,7 +3465,8 @@ impl Ratio {
         }
     }
 
-    fn into_poly(self) -> Option<Poly> {
+    #[doc(hidden)]
+    pub fn into_poly(self) -> Option<Poly> {
         self.den.is_one().then_some(self.num)
     }
 
@@ -3453,7 +3478,8 @@ impl Ratio {
         }
     }
 
-    fn of(value: &Scalar) -> Option<Self> {
+    #[doc(hidden)]
+    pub fn of(value: &Scalar) -> Option<Self> {
         Some(match value {
             Scalar::Number(q) => Self::polynomial(Poly::constant(q.clone())),
             Scalar::Sum(a, b) | Scalar::Difference(a, b) => {
@@ -3727,7 +3753,8 @@ fn is_inf(expr: &Expr) -> bool {
 }
 
 #[derive(Clone)]
-struct BoundVariable {
+#[doc(hidden)]
+pub struct BoundVariable {
     kind: QuantifierKind,
     name: String,
     symbol: String,
@@ -3740,10 +3767,11 @@ enum QuantifierKind {
     Exists,
 }
 
-struct Comparison {
-    first: Scalar,
-    links: Vec<(CmpOp, Scalar)>,
-    first_is_mod: bool,
+#[doc(hidden)]
+pub struct Comparison {
+    pub first: Scalar,
+    pub links: Vec<(CmpOp, Scalar)>,
+    pub first_is_mod: bool,
 }
 
 impl Comparison {
@@ -3941,9 +3969,10 @@ fn check_points(comparison: &Comparison, points: &Symbols) -> Option<(Certificat
     Some((result, detail))
 }
 
-struct Problem {
-    bounds: Vec<BoundVariable>,
-    comparison: Comparison,
+#[doc(hidden)]
+pub struct Problem {
+    pub bounds: Vec<BoundVariable>,
+    pub comparison: Comparison,
 }
 
 impl Problem {
@@ -4521,10 +4550,9 @@ fn collect_problems<'a>(
     Some(())
 }
 
-mod analytic;
-mod symbolic;
+#[doc(hidden)]
+pub mod analytic;
+#[doc(hidden)]
+pub mod symbolic;
 use analytic::*;
 use symbolic::*;
-
-#[cfg(test)]
-mod tests;

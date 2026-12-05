@@ -61,7 +61,8 @@ const TABLES: &[(&str, &str)] = &[
 const POINT_ENV: [(&str, &str); 2] = [("LC_ALL", "C"), ("OMP_NUM_THREADS", "1")];
 
 #[derive(Clone, Copy)]
-enum Solver<'a> {
+#[doc(hidden)]
+pub enum Solver<'a> {
     Class(BackendPin<'a>),
     Ede(BackendPin<'a>),
     Camb(CambPin<'a>),
@@ -121,7 +122,8 @@ impl<'a> Solver<'a> {
             .map(|(path, digest)| (path, strict.then_some(digest)))
             .collect()
     }
-    fn config(self, inputs: &[String], max_ell: Option<usize>) -> Result<String, RunnerError> {
+    #[doc(hidden)]
+    pub fn config(self, inputs: &[String], max_ell: Option<usize>) -> Result<String, RunnerError> {
         if matches!(self, Self::Camb(_)) {
             return camb::config(inputs, max_ell);
         }
@@ -565,7 +567,8 @@ pub(super) fn reported_version<'a>(
         .ok_or_else(|| invalid(format!("missing or malformed {backend} version")))
 }
 
-fn validate_class_output<'a>(solver: Solver<'_>, log: &'a str) -> Result<&'a str, RunnerError> {
+#[doc(hidden)]
+pub fn validate_class_output<'a>(solver: Solver<'_>, log: &'a str) -> Result<&'a str, RunnerError> {
     let version = reported_version("CLASS", version::header(log).map_err(invalid)?)?;
     if log.contains("WARNING: input line not used")
         || !log.contains("Computing thermodynamics using HyRec 2020")
@@ -753,27 +756,4 @@ pub(super) fn audit(
     loaded.inputs_sha256 = sha256_hex(&serde_json::to_vec(&(&loaded.inputs_sha256, &point))?);
     report.backend_point = Some(point);
     Ok(report)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reio_none_is_specific_to_public_class() {
-        let pin = BackendPin {
-            executable: Path::new("class"),
-            sha256: None,
-        };
-        let class = ["0.672512", "0.02223208", "0.11984693", "2.0328", "1"].map(String::from);
-        let ede = ["0.7087", "0.022606", "0.12736", "0.09", "3.54", "2.76"].map(String::from);
-        let class = Solver::Class(pin).config(&class, None).unwrap();
-        let ede = Solver::Ede(pin).config(&ede, None).unwrap();
-        assert!(
-            class
-                .lines()
-                .any(|line| line == "reio_parametrization = reio_none")
-        );
-        assert!(!ede.contains("reio_parametrization"));
-    }
 }

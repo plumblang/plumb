@@ -268,7 +268,8 @@ fn decimal_prefix(text: &str) -> usize {
     end
 }
 
-pub(super) fn parse_coordinate(text: &str) -> Result<Vec<Coord>, String> {
+#[doc(hidden)]
+pub fn parse_coordinate(text: &str) -> Result<Vec<Coord>, String> {
     if !text.contains('=') {
         return Ok(Vec::new());
     }

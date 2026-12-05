@@ -311,14 +311,16 @@ pub(super) fn guard_truth<T: Field>(
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct DefGuardFailure {
-    pub(super) violated: bool,
-    pub(super) retry: bool,
-    pub(super) detail: String,
+#[doc(hidden)]
+pub struct DefGuardFailure {
+    pub violated: bool,
+    pub retry: bool,
+    pub detail: String,
 }
 
 #[derive(Clone, Debug)]
-pub(super) enum EvalError {
+#[doc(hidden)]
+pub enum EvalError {
     Unbound(String),
     Domain(String),
     Unresolved(String),
@@ -1084,7 +1086,8 @@ fn or3(a: Option<bool>, b: Option<bool>) -> Option<bool> {
 // Evaluation domains: keyed reals, Taylor jets (certified quadrature), exact polynomials
 // ---------------------------------------------------------------------------
 
-pub(super) trait Field: Clone + 'static {
+#[doc(hidden)]
+pub trait Field: Clone + 'static {
     fn array(_items: Vec<Self>) -> Option<Self> {
         None
     }
@@ -1180,7 +1183,8 @@ pub(super) fn divide<T: Field>(a: &T, b: &T) -> EvalResult<T> {
     })
 }
 
-pub(super) fn power<T: Field>(base: &T, exponent: &T) -> EvalResult<T> {
+#[doc(hidden)]
+pub fn power<T: Field>(base: &T, exponent: &T) -> EvalResult<T> {
     let constant = exponent.constant();
     let q = constant.as_ref().and_then(Real::exact);
     let error = || {
@@ -1237,7 +1241,8 @@ pub(super) fn power<T: Field>(base: &T, exponent: &T) -> EvalResult<T> {
 
 /// A real value; `key` names a pure call with exact arguments, so equal keys denote equal values.
 #[derive(Debug, Clone)]
-pub(super) struct V {
+#[doc(hidden)]
+pub struct V {
     value: Value,
     key: Option<String>,
 }
@@ -1249,7 +1254,8 @@ enum Value {
 }
 
 impl V {
-    pub(super) fn new(x: Real) -> Self {
+    #[doc(hidden)]
+    pub fn new(x: Real) -> Self {
         Self {
             value: Value::Scalar(x),
             key: None,
@@ -1263,7 +1269,8 @@ impl V {
         }
     }
 
-    pub(super) fn into_real(self) -> EvalResult<Real> {
+    #[doc(hidden)]
+    pub fn into_real(self) -> EvalResult<Real> {
         match self.value {
             Value::Scalar(x) => Ok(x),
             Value::Array(_) => Err("expected a scalar, found a vector or matrix".into()),
@@ -1363,7 +1370,8 @@ impl Field for V {
 /// Taylor jets are evaluated boxed: a `Jet6` held by value in every recursive frame would exhaust a
 /// small thread stack long before the nesting limit.
 #[derive(Clone)]
-pub(super) enum BJet {
+#[doc(hidden)]
+pub enum BJet {
     Scalar(Box<Jet6>),
     Array(Rc<[Self]>),
 }
@@ -1490,7 +1498,8 @@ type Monomial = Vec<(u64, u32)>;
 /// never confuse an inner binder with an outer one); integrals of polynomial integrands are exact.
 /// Every term carries the same parsec power, the second field, so its coefficients stay rational.
 #[derive(Debug, Clone)]
-pub(super) struct MPoly(pub(super) BTreeMap<Monomial, Q>, pub(super) i32);
+#[doc(hidden)]
+pub struct MPoly(pub BTreeMap<Monomial, Q>, pub i32);
 
 impl MPoly {
     pub(super) fn var(id: u64) -> Self {
@@ -1668,7 +1677,8 @@ impl Field for MPoly {
 // ---------------------------------------------------------------------------
 
 #[derive(Clone)]
-pub(super) struct Env<'a, T> {
+#[doc(hidden)]
+pub struct Env<'a, T> {
     pub(super) values: BTreeMap<String, T>,
     uncertain: BTreeMap<String, std::rc::Rc<Cell<u64>>>,
     delayed: BTreeMap<String, std::rc::Rc<Deferred<'a, T>>>,
@@ -1711,7 +1721,8 @@ impl<T> Deferred<'_, T> {
 }
 
 impl<'a, T> Env<'a, T> {
-    pub(super) fn new() -> Self {
+    #[doc(hidden)]
+    pub fn new() -> Self {
         Self {
             values: BTreeMap::new(),
             free_refinements: BTreeMap::new(),
@@ -2077,22 +2088,30 @@ impl<T, const N: usize> From<[(String, T); N]> for Env<'_, T> {
     }
 }
 
-type IntegralKey = (crate::syntax::span::Span, Vec<(String, String)>, String);
-type IntegralCache = BTreeMap<IntegralKey, BTreeMap<Q, Interval>>;
+#[doc(hidden)]
+pub type IntegralKey = (crate::syntax::span::Span, Vec<(String, String)>, String);
+#[doc(hidden)]
+pub type IntegralCache = BTreeMap<IntegralKey, BTreeMap<Q, Interval>>;
 
-pub(super) struct Ctx<'a> {
+#[doc(hidden)]
+pub struct Ctx<'a> {
     pub(super) program: &'a ElaboratedProgram,
-    pub(super) globals: BTreeMap<String, Real>,
+    #[doc(hidden)]
+    pub globals: BTreeMap<String, Real>,
     pub(super) model_coordinates: BTreeMap<String, Real>,
-    pub(super) integrals: RefCell<IntegralCache>,
-    pub(super) graph_integrals: super::consistency::IntegralMemo,
+    #[doc(hidden)]
+    pub integrals: RefCell<IntegralCache>,
+    #[doc(hidden)]
+    pub graph_integrals: super::consistency::IntegralMemo,
     pub(super) guard_scan: bool,
     graph_quadrature: bool,
     pub(super) memo: RefCell<BTreeMap<String, V>>,
     pub(super) row_reads: Cell<u64>,
     pub(super) uncertain_interpolations: std::rc::Rc<Cell<u64>>,
-    pub(super) step_limit: u64,
-    pub(super) steps: Cell<u64>,
+    #[doc(hidden)]
+    pub step_limit: u64,
+    #[doc(hidden)]
+    pub steps: Cell<u64>,
     pub(super) nesting: Cell<u32>,
     pub(super) fresh: Cell<u64>,
 }
@@ -2110,7 +2129,8 @@ impl Ctx<'_> {
         }
     }
 
-    pub(super) fn new(program: &ElaboratedProgram) -> Ctx<'_> {
+    #[doc(hidden)]
+    pub fn new(program: &ElaboratedProgram) -> Ctx<'_> {
         Ctx {
             program,
             globals: BTreeMap::new(),
@@ -2141,14 +2161,16 @@ impl Ctx<'_> {
         }
     }
 
-    pub(super) fn with_rows(mut self, rows: usize) -> Self {
+    #[doc(hidden)]
+    pub fn with_rows(mut self, rows: usize) -> Self {
         self.step_limit = MAX_EVAL_STEPS
             .saturating_add(50_000u64.saturating_mul(rows as u64))
             .min(500_000_000);
         self
     }
 
-    pub(super) fn use_graph_quadrature(&mut self, memo: &super::consistency::IntegralMemo) {
+    #[doc(hidden)]
+    pub fn use_graph_quadrature(&mut self, memo: &super::consistency::IntegralMemo) {
         self.graph_integrals = memo.clone();
         self.graph_quadrature = true;
     }
@@ -2161,17 +2183,20 @@ impl Ctx<'_> {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct RowCtx {
-    pub(super) index: Option<usize>,
-    pub(super) id: Option<String>,
-    pub(super) role: Option<String>,
-    pub(super) coords: Vec<Coord>,
+#[doc(hidden)]
+pub struct RowCtx {
+    pub index: Option<usize>,
+    pub id: Option<String>,
+    pub role: Option<String>,
+    pub coords: Vec<Coord>,
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct Coord {
+#[doc(hidden)]
+pub struct Coord {
     pub(super) name: String,
-    pub(super) unit_scale: UnitScale,
+    #[doc(hidden)]
+    pub unit_scale: UnitScale,
     pub(super) dim: DimRatVec,
     pub(super) value_si: Real,
 }
@@ -2199,11 +2224,14 @@ impl RowCtx {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Ev<'e> {
+#[doc(hidden)]
+pub struct Ev<'e> {
     pub(super) cx: &'e Ctx<'e>,
-    pub(super) theory: Option<&'e ResolvedTheory>,
+    #[doc(hidden)]
+    pub theory: Option<&'e ResolvedTheory>,
     /// The theory that supplies parameter values across lexical scope changes.
-    pub(super) parameter_theory: Option<&'e ResolvedTheory>,
+    #[doc(hidden)]
+    pub parameter_theory: Option<&'e ResolvedTheory>,
     /// The bridge or reduction whose arm is being evaluated.
     pub(super) owner: Option<Owner<'e>>,
     /// Which arm produces each role the comparison reads, and for which theory.
@@ -2213,7 +2241,8 @@ pub(super) struct Ev<'e> {
     pub(super) depth: u32,
 }
 
-pub(super) type EvalResult<T> = Result<T, EvalError>;
+#[doc(hidden)]
+pub type EvalResult<T> = Result<T, EvalError>;
 
 pub(super) fn strict_operands<T, U>(
     lhs: EvalResult<T>,
@@ -2263,11 +2292,8 @@ impl From<Failure> for EvalError {
 }
 
 impl<'e> Ev<'e> {
-    pub(super) fn root(
-        cx: &'e Ctx<'e>,
-        row: Option<&'e RowCtx>,
-        cell_scale: &'e UnitScale,
-    ) -> Self {
+    #[doc(hidden)]
+    pub fn root(cx: &'e Ctx<'e>, row: Option<&'e RowCtx>, cell_scale: &'e UnitScale) -> Self {
         Self {
             cx,
             theory: None,
@@ -2280,11 +2306,13 @@ impl<'e> Ev<'e> {
         }
     }
 
-    pub(super) fn real(&self, e: &Expr, env: &Env<V>) -> EvalResult<Real> {
+    #[doc(hidden)]
+    pub fn real(&self, e: &Expr, env: &Env<V>) -> EvalResult<Real> {
         self.eval::<V>(e, env)?.into_real()
     }
 
-    pub(super) fn eval<T: Field>(&self, e: &Expr, env: &Env<T>) -> EvalResult<T> {
+    #[doc(hidden)]
+    pub fn eval<T: Field>(&self, e: &Expr, env: &Env<T>) -> EvalResult<T> {
         let cx = self.cx;
         let steps = cx.steps.get() + 1;
         cx.steps.set(steps);
@@ -2832,12 +2860,8 @@ impl<'e> Ev<'e> {
 
     // Row/cell access is the only implicit row input. Tracking it through nested calls also
     // covers data-dependent branches and failed speculative polynomial evaluations.
-    pub(super) fn eval_bound<T: Field>(
-        &self,
-        body: &Expr,
-        qual: &str,
-        env: Env<T>,
-    ) -> EvalResult<T> {
+    #[doc(hidden)]
+    pub fn eval_bound<T: Field>(&self, body: &Expr, qual: &str, env: Env<T>) -> EvalResult<T> {
         let key = if env.uncertain.is_empty() {
             Self::call_key(qual, &env.values)
         } else {

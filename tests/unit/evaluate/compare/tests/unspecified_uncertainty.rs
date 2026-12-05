@@ -120,7 +120,7 @@ compare profile: estimate ~ candidate accept chi2 <= 1 by consistency_graph
 
 #[test]
 fn validated_gaussian_refuses_unknown_vector_model_and_noisy_stack() {
-    let n = crate::evaluate::linalg::EXACT_LDLT_MAX_N + 1;
+    let n = plumb::evaluate::linalg::EXACT_LDLT_MAX_N + 1;
     let items: Vec<_> = (0..n)
         .map(|i| {
             serde_json::json!({
@@ -164,7 +164,7 @@ measurement tally: count { value 8 }
 inference estimate: count { value tally noise gaussian(sigma = 1) }
 scope frozen { check counts: estimate accept chi2 <= 1 }
 "#;
-    let report = crate::check::audit_with_modules(
+    let report = plumb::check::audit_with_modules(
         &[SourceFile::new(
             "proposal.plumb",
             "theory proposal { rate in [1, 10] predict count = rate }",
@@ -184,7 +184,7 @@ scope frozen { check counts: estimate accept chi2 <= 1 }
     );
     assert_eq!(
         report.audit_summary.unwrap().status,
-        crate::domain::AuditStatus::Uncovered
+        plumb::domain::AuditStatus::Uncovered
     );
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use plumb::domain::{UnassessedReason, UnresolvedReason};
 
 const SCALAR: &str = r#"
 assumption stat.example: StatisticalModel

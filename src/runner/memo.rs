@@ -32,7 +32,8 @@ fn build_version() -> &'static str {
     })
 }
 
-fn mac(key: &[u8; 32], id: &str, bytes: &[u8]) -> [u8; 32] {
+#[doc(hidden)]
+pub fn mac(key: &[u8; 32], id: &str, bytes: &[u8]) -> [u8; 32] {
     let mut inner = [0x36; 64];
     let mut outer = [0x5c; 64];
     for (i, b) in key.iter().enumerate() {
@@ -51,15 +52,17 @@ fn mac(key: &[u8; 32], id: &str, bytes: &[u8]) -> [u8; 32] {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct BackendOutput {
+#[doc(hidden)]
+pub struct BackendOutput {
     pub stdout: String,
     pub camb: Option<super::camb::Output>,
 }
 
-pub(super) struct DiskMemo {
-    dir: PathBuf,
-    key: [u8; 32],
-    packs: PathBuf,
+#[doc(hidden)]
+pub struct DiskMemo {
+    pub dir: PathBuf,
+    pub key: [u8; 32],
+    pub packs: PathBuf,
 }
 impl DiskMemo {
     #[cfg(unix)]
@@ -123,7 +126,8 @@ impl DiskMemo {
         })
     }
 
-    pub(super) fn backend_output(&self, digest: &str) -> Option<BackendOutput> {
+    #[doc(hidden)]
+    pub fn backend_output(&self, digest: &str) -> Option<BackendOutput> {
         let id = format!("backend-{digest}");
         let path = self.dir.join(&id);
         let meta = path.symlink_metadata().ok()?;
@@ -139,7 +143,8 @@ impl DiskMemo {
         serde_json::from_slice(body).ok()
     }
 
-    pub(super) fn save_backend(&self, digest: &str, output: &BackendOutput) {
+    #[doc(hidden)]
+    pub fn save_backend(&self, digest: &str, output: &BackendOutput) {
         let Ok(body) = serde_json::to_vec(output) else {
             return;
         };
@@ -259,47 +264,4 @@ pub(super) fn persist(
         }
     }
     (hits.into_iter().collect(), keys)
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn cached_backend_output_is_bound_to_the_request_and_resists_corruption() {
-        let tmp = tempfile::tempdir().unwrap();
-        let cache = super::DiskMemo {
-            dir: tmp.path().to_owned(),
-            key: [17; 32],
-            packs: tmp.path().to_owned(),
-        };
-        let (a, b) = ("a".repeat(64), "b".repeat(64));
-        cache.save_backend(
-            &a,
-            &super::BackendOutput {
-                stdout: "solver output".to_owned(),
-                camb: None,
-            },
-        );
-        assert_eq!(cache.backend_output(&a).unwrap().stdout, "solver output");
-        let file = tmp.path().join(format!("backend-{a}"));
-        std::fs::copy(&file, tmp.path().join(format!("backend-{b}"))).unwrap();
-        assert!(cache.backend_output(&b).is_none());
-        let mut bytes = std::fs::read(&file).unwrap();
-        *bytes.last_mut().unwrap() ^= 1;
-        std::fs::write(&file, bytes).unwrap();
-        assert!(cache.backend_output(&a).is_none());
-    }
-
-    #[test]
-    fn rfc4231_case_one() {
-        let mut key = [0; 32];
-        key[..20].fill(0x0b);
-        let hex: String = super::mac(&key, "", b"Hi There")
-            .iter()
-            .map(|v| format!("{v:02x}"))
-            .collect();
-        assert_eq!(
-            hex,
-            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
-        );
-    }
 }

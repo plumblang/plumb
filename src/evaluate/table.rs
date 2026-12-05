@@ -43,7 +43,8 @@ impl<'a> Table<'a> {
 const MAX_RANGE_LEN: usize = 65_536;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum TableError {
+#[doc(hidden)]
+pub enum TableError {
     Domain(String),
     Indeterminate(String),
 }

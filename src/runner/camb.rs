@@ -249,7 +249,8 @@ fn ini_values(contents: &str) -> Result<BTreeMap<&str, &str>, RunnerError> {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Output {
+#[doc(hidden)]
+pub struct Output {
     params: String,
     lensed: Option<String>,
 }

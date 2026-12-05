@@ -3,7 +3,8 @@ use num_traits::Zero;
 
 const MAX_DOF: usize = 16_384;
 
-pub(super) fn critical(dof: usize, alpha: &Q) -> Option<Interval> {
+#[doc(hidden)]
+pub fn critical(dof: usize, alpha: &Q) -> Option<Interval> {
     if !(1..=MAX_DOF).contains(&dof) || *alpha <= q_zero() || *alpha >= q_one() {
         return None;
     }
@@ -27,7 +28,8 @@ pub(super) fn critical(dof: usize, alpha: &Q) -> Option<Interval> {
 
 // Q(a+1,x) = Q(a,x) + exp(-x) x^a / Gamma(a+1), with a = dof/2.
 // Keep the exponential outside the recurrence to preserve relative accuracy in the tail.
-fn survival(dof: usize, x: &Q) -> Option<Interval> {
+#[doc(hidden)]
+pub fn survival(dof: usize, x: &Q) -> Option<Interval> {
     if x.is_zero() {
         return Some(Interval::from_int(1));
     }
@@ -129,22 +131,4 @@ pub(super) fn read_cutoff(
     measures.insert(format!("{prefix}.cutoff.lo"), q_canonical(&value.lo));
     measures.insert(format!("{prefix}.cutoff.hi"), q_canonical(&value.hi));
     Ok(value)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::evaluate::num::q_from_str;
-
-    #[test]
-    fn encloses_even_and_large_odd_degree_cutoffs() {
-        for (dof, lo, hi) in [(2, "5.991464", "5.991465"), (61, "80.232097", "80.232098")] {
-            let alpha = q_rat(1, 20);
-            let cutoff = critical(dof, &alpha).unwrap();
-            assert!(cutoff.lo > q_from_str(lo).unwrap(), "{dof}: {cutoff:?}");
-            assert!(cutoff.hi < q_from_str(hi).unwrap(), "{dof}: {cutoff:?}");
-            assert!(survival(dof, &(&cutoff.lo / q_int(2))).unwrap().lo > alpha);
-            assert!(survival(dof, &(&cutoff.hi / q_int(2))).unwrap().hi < alpha);
-        }
-    }
 }

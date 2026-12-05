@@ -1,20 +1,42 @@
-use super::*;
-use crate::check::MemoryStore;
-use crate::evaluate::num::q_from_str;
-use crate::syntax::elab::elaborate;
-use crate::syntax::parser::parse;
-use crate::syntax::resolve::resolve_modules;
-use crate::syntax::span::SourceFile;
+use plumb::check::MemoryStore;
+use plumb::domain::ConflictKind;
+use plumb::domain::Disposition;
+use plumb::domain::ExecutionState;
+use plumb::domain::Finding;
+use plumb::domain::Outcome;
+use plumb::domain::RefusalReason;
+use plumb::domain::UnresolvedReason;
+use plumb::evaluate::claims::derivative::effective_parameters;
+use plumb::evaluate::claims::symbolic::scaling_outputs;
+use plumb::evaluate::claims::*;
+use plumb::evaluate::num::Elementary;
+use plumb::evaluate::num::Interval;
+use plumb::evaluate::num::Jet6;
+use plumb::evaluate::num::q_canonical;
+use plumb::evaluate::num::q_from_str;
+use plumb::evaluate::num::q_one;
+use plumb::evaluate::num::q_rat;
+use plumb::evaluate::num::q_zero;
+use plumb::syntax::ast::BinOp;
+use plumb::syntax::ast::ExprKind;
+use plumb::syntax::elab::elaborate;
+use plumb::syntax::parser::parse;
+use plumb::syntax::parser::parse_expr;
+use plumb::syntax::resolve::resolve_modules;
+use plumb::syntax::span::SourceFile;
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-const ANOMALY: &str = include_str!("../../../examples/particle/anomaly_cancellation.plumb");
-const BELL: &str = include_str!("../../../examples/quantum/bell_chsh.plumb");
-const LAMB: &str = include_str!("../../../examples/quantum/lamb_shift.plumb");
-const THDM: &str = include_str!("../../../examples/particle/two_higgs_doublet.plumb");
-const STATIC: &str = include_str!("../../../examples/gravity/static_support.plumb");
-const LIV: &str = include_str!("../../../examples/gravity/lorentz_violation.plumb");
-const ENTROPY: &str = include_str!("../../../examples/gravity/black_hole_entropy.plumb");
-const BAO: &str = include_str!("../../../examples/cosmology/desi_bao.plumb");
+const ANOMALY: &str = include_str!("../../../../examples/particle/anomaly_cancellation.plumb");
+const BELL: &str = include_str!("../../../../examples/quantum/bell_chsh.plumb");
+const LAMB: &str = include_str!("../../../../examples/quantum/lamb_shift.plumb");
+const THDM: &str = include_str!("../../../../examples/particle/two_higgs_doublet.plumb");
+const STATIC: &str = include_str!("../../../../examples/gravity/static_support.plumb");
+const LIV: &str = include_str!("../../../../examples/gravity/lorentz_violation.plumb");
+const ENTROPY: &str = include_str!("../../../../examples/gravity/black_hole_entropy.plumb");
+const BAO: &str = include_str!("../../../../examples/cosmology/desi_bao.plumb");
 
 fn findings(source: &str) -> BTreeMap<String, Finding> {
     let source = SourceFile::new("claim_test.plumb", source);
@@ -26,7 +48,7 @@ fn findings(source: &str) -> BTreeMap<String, Finding> {
     assert!(
         diags
             .iter()
-            .all(|d| d.severity != crate::syntax::diag::Severity::Error),
+            .all(|d| d.severity != plumb::syntax::diag::Severity::Error),
         "{diags:?}"
     );
     program
@@ -87,8 +109,8 @@ fn small_claim_measures_keep_relative_precision_and_enclose_both_signs() {
 }
 
 fn checked_math(source: &str) -> BTreeMap<String, Finding> {
-    use crate::check::check;
-    use crate::syntax::parser::format;
+    use plumb::check::check;
+    use plumb::syntax::parser::format;
     let file = SourceFile::new("math.plumb", source);
     let canonical = format(&parse(&file).module, &file);
     let formatted = SourceFile::new("math.plumb", canonical);
@@ -103,12 +125,12 @@ fn checked_math(source: &str) -> BTreeMap<String, Finding> {
 
 fn rejects_math(source: &str) {
     let file = SourceFile::new("invalid.plumb", source);
-    let report = crate::check::check(&[file], &MemoryStore::default());
+    let report = plumb::check::check(&[file], &MemoryStore::default());
     assert!(
         report
             .diagnostics
             .iter()
-            .any(|d| d.severity == crate::syntax::diag::Severity::Error)
+            .any(|d| d.severity == plumb::syntax::diag::Severity::Error)
     );
 }
 
@@ -946,14 +968,14 @@ fn mismatched_physical_dimensions_are_refused() {
         ("1 rad * 1 AU ==", "1 rad * 1 AU + 1 AU =="),
         ("1 T * 1 A * 1 m == 1 N", "1 T * 1 A * 1 m + 1 Pa == 1 N"),
     ] {
-        let report = crate::check::check(
+        let report = plumb::check::check(
             &[SourceFile::new("units.plumb", changed(UNITS, from, to))],
             &MemoryStore::default(),
         );
         let codes: Vec<_> = report.diagnostics.iter().map(|d| d.code).collect();
         assert_eq!(
             codes,
-            [crate::syntax::diag::Code::DimensionMismatch],
+            [plumb::syntax::diag::Code::DimensionMismatch],
             "{to}"
         );
         assert!(report.findings.is_empty());

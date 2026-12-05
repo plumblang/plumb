@@ -112,7 +112,8 @@ const LAKE_BUILD_LIB: &str = ".lake/build/lib/lean";
 const LAKE_PACKAGES: &str = ".lake/packages";
 
 #[derive(Default)]
-pub(super) struct LocalLibraries {
+#[doc(hidden)]
+pub struct LocalLibraries {
     pub own: Option<PathBuf>,
     pub dependencies: Vec<PathBuf>,
 }
@@ -332,12 +333,14 @@ pub(super) fn build_key(backend: &Backend, project: &Project<'_>) -> PathBuf {
     )))
 }
 
-pub(super) struct CachedBuild {
+#[doc(hidden)]
+pub struct CachedBuild {
     pub libraries: Vec<PathBuf>,
     pub lake_packages: Option<String>,
 }
 
-pub(super) fn warm_build(cache: &Path, entry: &Path, module: &str) -> Option<CachedBuild> {
+#[doc(hidden)]
+pub fn warm_build(cache: &Path, entry: &Path, module: &str) -> Option<CachedBuild> {
     let dir = directory(cache, entry)?;
     let (count, lake_packages) = cached::<(usize, Option<String>)>(Some(&dir), "provenance")?;
     if fs::read_dir(dir).ok()?.count() != count.checked_add(1)? {
@@ -352,7 +355,8 @@ pub(super) fn warm_build(cache: &Path, entry: &Path, module: &str) -> Option<Cac
     })
 }
 
-pub(super) fn save_build(
+#[doc(hidden)]
+pub fn save_build(
     cache: &Path,
     entry: &Path,
     libs: &[PathBuf],
@@ -479,7 +483,8 @@ struct Import {
     module: String,
 }
 
-pub(super) fn compile_project(
+#[doc(hidden)]
+pub fn compile_project(
     backend: &Backend,
     dir: &Path,
     project: &Project<'_>,
@@ -538,7 +543,12 @@ pub(super) fn compile_project(
     Ok(build)
 }
 
-fn source_imports(backend: &Backend, dir: &Path, source: &str) -> Result<Vec<String>, LeanFailure> {
+#[doc(hidden)]
+pub fn source_imports(
+    backend: &Backend,
+    dir: &Path,
+    source: &str,
+) -> Result<Vec<String>, LeanFailure> {
     let path = dir.join(source);
     let output = run(backend
         .command(&backend.lean, dir, true, None)
@@ -565,72 +575,4 @@ fn source_imports(backend: &Backend, dir: &Path, source: &str) -> Result<Vec<Str
         );
     };
     Ok(header.imports.into_iter().map(|i| i.module).collect())
-}
-
-#[cfg(all(test, target_os = "linux"))]
-mod tests {
-    use super::*;
-    use crate::domain::RefusalReason;
-    use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn import_inspection_is_lazy_and_tool_failures_are_unavailable() {
-        let stage = tempfile::tempdir().unwrap();
-        let dir = stage.path();
-        let lean = dir.join("lean");
-        fs::write(&lean, concat!(
-            "#!/bin/sh\n",
-            "if [ \"$1\" = --deps ]; then\n",
-            "  case \"$#:$3\" in\n",
-            "    3:*/Demo.lean) echo '{\"imports\":[{\"result\":{\"imports\":[{\"module\":\"Helper\"}]}}]}' ;;\n",
-            "    3:*/Helper.lean) echo '{\"imports\":[{\"result\":{\"imports\":[]}}]}' ;;\n",
-            "    *) echo 'unsupported option --deps-json' >&2; exit 1 ;;\n",
-            "  esac\n",
-            "else touch \"$2\"; fi\n",
-        )).unwrap();
-        fs::set_permissions(&lean, fs::Permissions::from_mode(0o700)).unwrap();
-        let backend = Backend {
-            lean,
-            lake: None,
-            bwrap: None,
-            namespace: None,
-            sandbox_exec: None,
-            identity: String::new(),
-            version: String::new(),
-            mode: String::new(),
-        };
-        let project = Project {
-            relative: "project",
-            root: None,
-            module: "Demo".into(),
-            theorem: String::new(),
-            files: ["Demo.lean", "Helper.lean", "Unused.lean"]
-                .into_iter()
-                .map(|path| (path.into(), b"".as_slice()))
-                .collect(),
-        };
-        let build = compile_project(&backend, dir, &project, &[]).unwrap();
-        assert!(build.join("Helper.olean").is_file());
-        assert!(build.join("Demo.olean").is_file());
-        assert!(!build.join("Unused.olean").exists());
-        assert!(matches!(
-            source_imports(&backend, dir, "Unused.lean"),
-            Err(LeanFailure::Blocked(RefusalReason::BackendUnavailable, _))
-        ));
-    }
-
-    #[test]
-    fn empty_library_directories_do_not_leave_gaps_in_warm_builds() {
-        let dir = tempfile::tempdir().unwrap();
-        let empty = dir.path().join("empty");
-        let lib = dir.path().join("lib");
-        fs::create_dir(&empty).unwrap();
-        fs::create_dir(&lib).unwrap();
-        fs::write(lib.join("Demo.olean"), b"synthetic cache bytes").unwrap();
-        let entry = Path::new("builds/key");
-        save_build(dir.path(), entry, &[empty, lib], Some("dep")).unwrap();
-        let result = warm_build(dir.path(), entry, "Demo").unwrap();
-        assert_eq!(result.libraries, [dir.path().join("builds/key/0")]);
-        assert_eq!(result.lake_packages.as_deref(), Some("dep"));
-    }
 }

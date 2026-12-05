@@ -6,7 +6,8 @@ use num_traits::{Signed, ToPrimitive};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub(super) enum Failure {
+#[doc(hidden)]
+pub enum Failure {
     Domain(&'static str),
     Unresolved(&'static str),
 }
@@ -125,7 +126,8 @@ pub(super) fn matrix(
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub(super) struct Grid<E = Failure> {
+#[doc(hidden)]
+pub struct Grid<E = Failure> {
     identity: (SymbolId, String, String),
     x: Result<Vec<Q>, E>,
     endpoints: (Option<Q>, Option<Q>),

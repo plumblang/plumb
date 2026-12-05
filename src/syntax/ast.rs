@@ -1178,7 +1178,8 @@ pub(crate) fn walk_expression_names<'e: 'l, 'l>(
     }
 }
 
-pub(crate) struct RuleInputBound<'a> {
+#[doc(hidden)]
+pub struct RuleInputBound<'a> {
     pub role: &'a str,
     pub input: &'a Expr,
     pub modulus: Option<&'a Expr>,
@@ -1229,7 +1230,8 @@ impl Expr {
     }
 
     /// A scalar input bound, normalised so the resolved input role is on the left.
-    pub(crate) fn rule_input_bound(&self) -> Option<RuleInputBound<'_>> {
+    #[doc(hidden)]
+    pub fn rule_input_bound(&self) -> Option<RuleInputBound<'_>> {
         let ExprKind::Chain { first, links } = &self.kind else {
             return None;
         };

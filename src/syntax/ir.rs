@@ -621,7 +621,8 @@ pub struct TableRow {
 
 /// Exact numeric columns in the pinned axis order, with units from the declaration.
 #[derive(Debug, Clone)]
-pub(crate) struct TypedTable {
+#[doc(hidden)]
+pub struct TypedTable {
     pub(crate) columns: BTreeMap<String, (TypeArg, Vec<num_rational::BigRational>)>,
     pub(crate) nrows: usize,
 }
@@ -658,7 +659,8 @@ pub struct ArtifactSource {
 }
 
 impl ArtifactSource {
-    pub(crate) fn dataset_sha256(&self) -> Cow<'_, str> {
+    #[doc(hidden)]
+    pub fn dataset_sha256(&self) -> Cow<'_, str> {
         match self.fits_hdu {
             Some(index) if index > 1 => {
                 let qualified = format!("{}#hdu{index}", self.file_sha256);

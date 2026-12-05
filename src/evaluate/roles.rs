@@ -151,10 +151,8 @@ pub(crate) fn bridges_of<'p>(
         .collect()
 }
 
-pub(crate) fn authority_scopes<'p>(
-    p: &'p ResolvedProgram,
-    obligation: &str,
-) -> Vec<&'p ResolvedScope> {
+#[doc(hidden)]
+pub fn authority_scopes<'p>(p: &'p ResolvedProgram, obligation: &str) -> Vec<&'p ResolvedScope> {
     let Some(primary) = p.audit_scope.as_ref() else {
         return Vec::new();
     };
@@ -170,7 +168,8 @@ pub(crate) fn authority_scopes<'p>(
         .collect()
 }
 
-pub(crate) fn has_authority(p: &ResolvedProgram, scopes: &[&ResolvedScope], path: &Path) -> bool {
+#[doc(hidden)]
+pub fn has_authority(p: &ResolvedProgram, scopes: &[&ResolvedScope], path: &Path) -> bool {
     if scopes.is_empty() || !p.candidate_files.contains(&path.span.file) {
         return true;
     }

@@ -30,19 +30,24 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::evaluate::linalg::CertificateSession;
-mod chi_square;
+#[doc(hidden)]
+pub mod chi_square;
 pub mod consistency;
-mod factors;
+#[doc(hidden)]
+pub mod factors;
 mod fit;
 pub(crate) use fit::{check_emissions, evaluate_fit};
 mod correlated;
-mod eval;
+#[doc(hidden)]
+pub mod eval;
 mod exclusion;
-mod forward;
+#[doc(hidden)]
+pub mod forward;
 mod kernels;
 mod rule_validity;
 mod systematics;
-mod validated;
+#[doc(hidden)]
+pub mod validated;
 use eval::*;
 pub(crate) use eval::{ConstVal, LiteralSite, eval_const_expr, literal_site};
 use forward::*;
@@ -51,10 +56,12 @@ pub(crate) use forward::{
 };
 use kernels::*;
 
-const MAX_BOX_DIMENSIONS: usize = 10;
+#[doc(hidden)]
+pub const MAX_BOX_DIMENSIONS: usize = 10;
 const MAX_CALL_DEPTH: u32 = 40;
 const MAX_EVAL_NESTING: u32 = 128;
-const MAX_EVAL_STEPS: u64 = 200_000;
+#[doc(hidden)]
+pub const MAX_EVAL_STEPS: u64 = 200_000;
 const MAX_EXPONENT: u32 = 4_096;
 const MAX_POLY_TERMS: usize = 4_096;
 const MAX_POLY_DEGREE: u32 = 64;
@@ -62,14 +69,16 @@ const REPORT_BITS: usize = 64;
 
 pub(crate) type Factors = BTreeMap<String, std::sync::Arc<crate::domain::Factor>>;
 
-pub(crate) struct ComparisonMemo<'a> {
+#[doc(hidden)]
+pub struct ComparisonMemo<'a> {
     pub(crate) certificates: &'a CertificateSession<'a>,
     integrals: consistency::IntegralMemo,
     selected_parameters: RefCell<BTreeMap<String, BTreeSet<String>>>,
 }
 
 impl<'a> ComparisonMemo<'a> {
-    pub(crate) fn new(certificates: &'a CertificateSession<'a>) -> Self {
+    #[doc(hidden)]
+    pub fn new(certificates: &'a CertificateSession<'a>) -> Self {
         Self {
             certificates,
             integrals: Default::default(),
@@ -297,14 +306,16 @@ fn evaluate_with_kernel(
 /// An exact rational SI value, an exact rational times a nonzero power of the parsec (kept symbolic so
 /// parsec powers cancel exactly), or a certified SI enclosure.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Real {
+#[doc(hidden)]
+pub enum Real {
     Exact(Q),
     Parsec(Q, i32),
     Approx(Interval),
 }
 
 impl Real {
-    fn int(n: i128) -> Self {
+    #[doc(hidden)]
+    pub fn int(n: i128) -> Self {
         Real::Exact(q_int(n))
     }
 
@@ -320,7 +331,8 @@ impl Real {
         Real::tracked(s.exact.clone(), s.pc_pow)
     }
 
-    fn from_interval(iv: Interval) -> Self {
+    #[doc(hidden)]
+    pub fn from_interval(iv: Interval) -> Self {
         if iv.is_point() {
             Real::Exact(iv.lo)
         } else {
@@ -337,7 +349,8 @@ impl Real {
         }
     }
 
-    fn iv(&self) -> Interval {
+    #[doc(hidden)]
+    pub fn iv(&self) -> Interval {
         match self {
             Real::Exact(q) => Interval::point(q.clone()),
             Real::Parsec(q, p) => round_rel(
@@ -352,14 +365,16 @@ impl Real {
         }
     }
 
-    fn exact(&self) -> Option<&Q> {
+    #[doc(hidden)]
+    pub fn exact(&self) -> Option<&Q> {
         match self {
             Real::Exact(q) => Some(q),
             Real::Parsec(..) | Real::Approx(_) => None,
         }
     }
 
-    fn lo(&self) -> Q {
+    #[doc(hidden)]
+    pub fn lo(&self) -> Q {
         match self {
             Real::Exact(q) => q.clone(),
             other => other.iv().lo,
@@ -443,7 +458,8 @@ impl Real {
         iv_pow_rat(&self.iv(), num, den).map(Real::from_interval)
     }
 
-    fn exp(&self) -> Option<Self> {
+    #[doc(hidden)]
+    pub fn exp(&self) -> Option<Self> {
         match self {
             Real::Exact(a) if a.is_zero() => Some(Real::Exact(q_one())),
             _ => self.iv().try_exp().map(Real::from_interval),
@@ -670,14 +686,16 @@ fn real_text(x: &Real) -> String {
 // Kernel
 // ---------------------------------------------------------------------------
 
-enum Halt {
+#[doc(hidden)]
+pub enum Halt {
     DefGuard(DefGuardFailure),
     Unresolved(String),
     Blocked(RefusalReason, Option<String>, String),
     Failed(String),
 }
 
-type Run<T> = Result<T, Halt>;
+#[doc(hidden)]
+pub type Run<T> = Result<T, Halt>;
 
 impl From<String> for Halt {
     fn from(detail: String) -> Self {
@@ -714,10 +732,12 @@ enum Model<'a> {
     },
 }
 
-type Matrix = Vec<Vec<Q>>;
+#[doc(hidden)]
+pub type Matrix = Vec<Vec<Q>>;
 
 #[derive(Clone, Default)]
-struct CovSandwich {
+#[doc(hidden)]
+pub struct CovSandwich {
     lo: Matrix,
     hi: Option<Matrix>,
 }
@@ -767,7 +787,8 @@ impl CovSandwich {
 }
 
 #[derive(Clone)]
-enum Noise {
+#[doc(hidden)]
+pub enum Noise {
     Dense(std::sync::Arc<crate::domain::data::DenseArtifact>, String),
     Absent,
     Sigma(Vec<Real>),
@@ -778,7 +799,8 @@ enum Noise {
 }
 
 #[derive(Clone)]
-struct PublishedInterval {
+#[doc(hidden)]
+pub struct PublishedInterval {
     lower: Q,
     upper: Q,
     level: Q,
@@ -786,46 +808,49 @@ struct PublishedInterval {
 }
 
 #[derive(Clone)]
-struct BoxTerm {
+#[doc(hidden)]
+pub struct BoxTerm {
     /// Canonical pooling symbol: `module::name` for a shared systematic, private to one observable otherwise.
-    key: String,
-    label: String,
-    bound: Option<Q>,
-    strict: bool,
+    pub key: String,
+    pub label: String,
+    pub bound: Option<Q>,
+    pub strict: bool,
     /// Certified lower / upper half-width ratio. A strict bound excludes its endpoints.
-    inner_fraction: Q,
-    weights: Vec<Q>,
+    pub inner_fraction: Q,
+    pub weights: Vec<Q>,
 }
 
 #[derive(Clone)]
-struct ObsRun {
-    row_units: Vec<UnitScale>,
-    response_radii: BTreeMap<String, Vec<Q>>,
-    residual_constrained: BTreeSet<String>,
-    validated_noise: bool,
+#[doc(hidden)]
+pub struct ObsRun {
+    pub row_units: Vec<UnitScale>,
+    pub response_radii: BTreeMap<String, Vec<Q>>,
+    pub residual_constrained: BTreeSet<String>,
+    pub validated_noise: bool,
     /// First empirical value source without a declared uncertainty model.
-    unspecified_uncertainty: Option<String>,
-    rescaled: bool,
-    name: String,
-    scale: UnitScale,
-    unit: String,
-    rows: Vec<RowCtx>,
-    axis_sha: Option<String>,
-    value_sha: Option<String>,
-    conditioning: Vec<String>,
-    vals: Vec<Real>,
-    selected: Vec<usize>,
-    noise: Noise,
+    pub unspecified_uncertainty: Option<String>,
+    pub rescaled: bool,
+    pub name: String,
+    pub scale: UnitScale,
+    pub unit: String,
+    pub rows: Vec<RowCtx>,
+    pub axis_sha: Option<String>,
+    pub value_sha: Option<String>,
+    pub conditioning: Vec<String>,
+    pub vals: Vec<Real>,
+    pub selected: Vec<usize>,
+    pub noise: Noise,
     /// Per canonical nuisance, the response of every row to one prior standard deviation, in row units.
-    shared: Vec<(String, Vec<Q>)>,
-    boxes: Vec<BoxTerm>,
-    pending: Vec<(SelectMode, Expr)>,
+    pub shared: Vec<(String, Vec<Q>)>,
+    pub boxes: Vec<BoxTerm>,
+    pub pending: Vec<(SelectMode, Expr)>,
     /// Per primitive noisy observable, the loadings of every row on its noise and that noise's covariance.
-    prims: BTreeMap<String, Primitive>,
+    pub prims: BTreeMap<String, Primitive>,
 }
 
 #[derive(Clone)]
-struct Primitive {
+#[doc(hidden)]
+pub struct Primitive {
     loadings: Vec<Vec<Q>>,
     cov: CovSandwich,
 }
@@ -1099,6 +1124,3 @@ impl<'a> Kernel<'a> {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

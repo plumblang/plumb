@@ -11,7 +11,8 @@ pub fn reject_lfs_pointer(bytes: &[u8]) -> Result<(), DataError> {
     Ok(())
 }
 
-mod deflate;
+#[doc(hidden)]
+pub mod deflate;
 pub mod fits;
 mod fits_tiles;
 mod rice;
@@ -24,7 +25,8 @@ pub struct DenseArtifact {
 }
 
 pub mod csv;
-pub(crate) mod rational;
+#[doc(hidden)]
+pub mod rational;
 
 #[derive(Debug)]
 pub struct TableData {
