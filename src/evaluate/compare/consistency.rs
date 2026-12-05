@@ -4722,7 +4722,13 @@ fn validated_consistency<'a>(
         .map(|(i, r)| RowPredictionCache::new(kernel, r, i, params))
         .collect();
     let scoped = budgets.0.len() > 1;
-    let mut boxes = VecDeque::from([params.outer.clone()]);
+    // Outside the singleton budget projections every bounded offset fails some budget.
+    let projected = (joint_defect.is_zero() && !restricted(plan.theory))
+        .then(|| ellipsoid::domain(kernel, runs, plan, params, budgets, integrals))
+        .flatten();
+    let root = projected.clone().unwrap_or_else(|| params.outer.clone());
+    let duals = ellipsoid::DualBlocks::new(runs, budgets);
+    let mut boxes = VecDeque::from([root.clone()]);
     let mut checked = 0;
     let mut root_score = None;
     let mut lower: Option<Q> = None;
@@ -4835,7 +4841,7 @@ fn validated_consistency<'a>(
                         .map(|(p, &i)| run.vals[i].sub(p))
                         .collect())
                 })
-                .collect::<Run<Vec<_>>>();
+                .collect::<Run<Vec<Vec<Real>>>>();
             let residuals = match residuals {
                 Ok(residuals) => residuals,
                 Err(err) if restricted(plan.theory) && prediction_domain_error(&err) => {
@@ -4860,6 +4866,19 @@ fn validated_consistency<'a>(
                 }
                 Err(err) => return Err(err),
             };
+            // The exact box dual bound is tighter than the Gram enclosure of a residual box.
+            if !witness
+                && residuals.iter().enumerate().any(|(i, r)| {
+                    cuts.get(&Some(&[i][..])).is_some_and(|(budget, defect)| {
+                        defect.is_zero()
+                            && duals
+                                .lower(i, &r.iter().map(Real::iv).collect::<Vec<_>>())
+                                .is_some_and(|lower| budget.rejects(&lower))
+                    })
+                })
+            {
+                excluded = true;
+            }
             let grams = blocks.grams(residuals)?;
             let mut group_scores = Vec::new();
             let joint = if witness && let Some((budgets, cuts, _)) = &box_cuts {
@@ -4979,18 +4998,16 @@ fn validated_consistency<'a>(
                     ),
                 });
             }
-            if !witness && checked == 1 {
+            // A projected root omits points, so its scores bound only the projection.
+            if !witness && checked == 1 && projected.is_none() {
                 root_score = Some(joint.clone());
             }
-            if !witness && excluded {
+            if !witness && excluded && projected.is_none() {
                 lower = Some(lower.map_or(joint.lo.clone(), |v| v.min(joint.lo)));
                 upper = Some(upper.map_or(joint.hi.clone(), |v| v.max(joint.hi)));
             }
         }
-        if excluded {
-            continue;
-        }
-        shared_box_node_limit = shared_box_node_limit.or(domain_node_limit);
+        // A projected root can be excluded whole. Its core comes from the projection.
         if checked == 1 && joint_defect.is_zero() && !restricted(plan.theory) {
             if let Some(conflict) = ellipsoid::conflict(
                 kernel,
@@ -5012,6 +5029,10 @@ fn validated_consistency<'a>(
                 }
             }
         }
+        if excluded {
+            continue;
+        }
+        shared_box_node_limit = shared_box_node_limit.or(domain_node_limit);
         if checked == 1 && checked < box_limit && !domain.iter().all(Interval::is_point) {
             local_proposal = proposal::point(kernel, runs, plan, params, budgets, integrals);
             if local_proposal.is_some() {
@@ -5023,7 +5044,7 @@ fn validated_consistency<'a>(
             .iter()
             .enumerate()
             .filter(|(_, v)| !v.is_point())
-            .max_by_key(|(i, v)| (v.width() / params.outer[*i].width(), split_axes[*i]))
+            .max_by_key(|(i, v)| (v.width() / root[*i].width(), split_axes[*i]))
         else {
             indivisible = true;
             continue;

@@ -1,8 +1,9 @@
 use super::*;
 use num_traits::ToPrimitive;
 
-/// If r = b + Ax lies in r'C^-1r <= t, each row u of A^-1 gives
-/// x_i in -u'b +/- sqrt(t u'Cu). Zero columns are unconstrained coordinates.
+/// If r - Wd = b + Ax lies in r'C^-1r <= t for some |d_k| <= h_k, each row u of A^-1
+/// gives x_i in -u'b +/- (sqrt(t u'Cu) + sum_k |u'w_k| h_k). Zero columns are unconstrained
+/// coordinates, and so is a coordinate that an unbounded systematic moves.
 fn coordinate_bounds(joint: &Joint<'_>, cutoff: &Q) -> Option<Vec<(usize, Interval)>> {
     let n = joint.rows.len();
     let (base, columns) = joint.affine(&(0..n).collect::<Vec<_>>())?;
@@ -23,46 +24,65 @@ fn coordinate_bounds(joint: &Joint<'_>, cutoff: &Q) -> Option<Vec<(usize, Interv
         })
         .collect();
     let inverse = crate::evaluate::linalg::small::inverse(&matrix)?;
-    active
-        .iter()
-        .zip(inverse)
-        .map(|((axis, _), row)| {
-            let u = row
-                .into_iter()
-                .map(|x| x.is_point().then_some(x.lo))
-                .collect::<Option<Vec<_>>>()?;
-            let centre = base
-                .iter()
-                .zip(&u)
-                .fold(Real::int(0), |s, (b, w)| s.sub(&b.scale(w)))
-                .iv();
-            let variance = joint
-                .covariance
-                .upper()
-                .iter()
-                .zip(&u)
-                .map(|(r, w)| w * dot(r, &u))
-                .sum::<Q>();
-            let radius = Interval::point(cutoff * variance).sqrt()?.hi;
-            Some((
-                *axis,
-                Interval::new(centre.lo - &radius, centre.hi + radius),
-            ))
-        })
-        .collect()
+    let mut bounds = Vec::new();
+    for ((axis, _), row) in active.iter().zip(inverse) {
+        let u = row
+            .into_iter()
+            .map(|x| x.is_point().then_some(x.lo))
+            .collect::<Option<Vec<_>>>()?;
+        let Some(support) = joint
+            .boxes
+            .iter()
+            .map(|col| {
+                let shift = dot(&col.weights, &u).abs();
+                if shift.is_zero() {
+                    Some(shift)
+                } else {
+                    col.bound.as_ref().map(|h| shift * h)
+                }
+            })
+            .sum::<Option<Q>>()
+        else {
+            continue;
+        };
+        let centre = base
+            .iter()
+            .zip(&u)
+            .fold(Real::int(0), |s, (b, w)| s.sub(&b.scale(w)))
+            .iv();
+        let variance = joint
+            .covariance
+            .upper()
+            .iter()
+            .zip(&u)
+            .map(|(r, w)| w * dot(r, &u))
+            .sum::<Q>();
+        let radius = Interval::point(cutoff * variance).sqrt()?.hi + support;
+        bounds.push((
+            *axis,
+            Interval::new(centre.lo - &radius, centre.hi + radius),
+        ));
+    }
+    Some(bounds)
 }
 
-/// Twice the support minimum of u'r minus u'Cu is a lower bound for r'C^-1r.
-/// Floating-point coordinate ascent proposes u. Only the exact dual inequality certifies.
+/// For r in the residual box, d in [-1,1]^k and response columns w_k, twice the support
+/// minimum of u'(r - Wd) minus u'Cu is a lower bound for min (r - Wd)'C^-1(r - Wd).
+/// Floating-point coordinate ascent on the hull of r - Wd proposes u. Only the exact dual
+/// inequality, with the exact support sum_k |u'w_k| of the offsets, certifies.
 #[doc(hidden)]
-pub fn dual_lower(cov: &Matrix, r: &[Interval]) -> Option<Q> {
+pub fn dual_lower(cov: &Matrix, r: &[Interval], offsets: &[Vec<Q>]) -> Option<Q> {
     let floats = cov
         .iter()
         .map(|row| row.iter().map(Q::to_f64).collect::<Option<Vec<_>>>())
         .collect::<Option<Vec<_>>>()?;
     let bounds = r
         .iter()
-        .map(|v| Some((v.lo.to_f64()?, v.hi.to_f64()?)))
+        .enumerate()
+        .map(|(i, v)| {
+            let spread = offsets.iter().map(|w| w[i].abs()).sum::<Q>();
+            Some(((&v.lo - &spread).to_f64()?, (&v.hi + spread).to_f64()?))
+        })
         .collect::<Option<Vec<_>>>()?;
     let mut u = vec![0.; r.len()];
     for _ in 0..24 {
@@ -82,8 +102,9 @@ pub fn dual_lower(cov: &Matrix, r: &[Interval]) -> Option<Q> {
         .into_iter()
         .map(Q::from_float)
         .collect::<Option<Vec<_>>>()?;
+    let support = offsets.iter().map(|w| dot(w, &u).abs()).sum::<Q>();
     Some(
-        u.iter()
+        (u.iter()
             .zip(r)
             .zip(cov)
             .map(|((w, v), row)| {
@@ -91,8 +112,88 @@ pub fn dual_lower(cov: &Matrix, r: &[Interval]) -> Option<Q> {
                 w * (edge * q_int(2) - dot(row, &u))
             })
             .sum::<Q>()
-            .max(q_zero()),
+            - support * q_int(2))
+        .max(q_zero()),
     )
+}
+
+const SLICES: usize = 16;
+
+/// r'C^-1r <= t implies (e_j'r)^2 <= t C_jj, so each residual row of a feasible point lies in
+/// a band widened by that row's bounded responses. Shave every axis the run reads from both
+/// ends while a slice's validated residual enclosure misses some band.
+#[allow(clippy::too_many_arguments)]
+fn contract(
+    kernel: &Kernel<'_>,
+    plan: &Plan<'_>,
+    params: &Parameters,
+    integrals: &IntegralMemo,
+    (index, run): (usize, &ObsRun),
+    cutoff: &Interval,
+    cov: &Matrix,
+    offsets: &[Vec<Q>],
+) -> Vec<(usize, Interval)> {
+    let Some(bands) = cov
+        .iter()
+        .enumerate()
+        .map(|(j, row)| {
+            let spread = offsets.iter().map(|w| w[j].abs()).sum::<Q>();
+            Some(cutoff.mul(&Interval::point(row[j].clone())).sqrt()?.hi + spread)
+        })
+        .collect::<Option<Vec<_>>>()
+    else {
+        return Vec::new();
+    };
+    let axes: Vec<_> = RowPredictionCache::new(kernel, run, index, params)
+        .axes
+        .into_iter()
+        .filter(|&a| !params.outer[a].is_point())
+        .collect();
+    let mut ctx = kernel.comparison_context();
+    ctx.use_graph_quadrature(integrals);
+    let mut excluded = |domain: &[Interval]| {
+        ctx.globals = params.values(domain).collect();
+        ctx.memo.get_mut().clear();
+        kernel.plan_predictions(&ctx, run, plan).is_ok_and(|pred| {
+            run.selected
+                .iter()
+                .zip(pred)
+                .zip(&bands)
+                .any(|((&j, p), band)| {
+                    let r = run.vals[j].sub(&p).iv();
+                    &r.lo > band || r.hi < -band
+                })
+        })
+    };
+    let mut domain = params.outer.clone();
+    for &a in &axes {
+        let whole = domain[a].clone();
+        let step = whole.width() / q_int(SLICES as i128);
+        let slice = |k: usize| {
+            let lo = &whole.lo + &step * q_int(k as i128);
+            let hi = if k + 1 == SLICES {
+                whole.hi.clone()
+            } else {
+                &lo + &step
+            };
+            Interval::new(lo, hi)
+        };
+        let mut at = |k: usize| {
+            let mut d = domain.clone();
+            d[a] = slice(k);
+            !excluded(&d)
+        };
+        let Some(first) = (0..SLICES).find(|&k| at(k)) else {
+            // No slice meets the bands: a bound past the domain empties this projection.
+            return vec![(a, Interval::point(&whole.hi + q_one()))];
+        };
+        let last = (first..SLICES).rev().find(|&k| at(k)).unwrap_or(first);
+        domain[a] = Interval::new(slice(first).lo, slice(last).hi);
+    }
+    axes.into_iter()
+        .filter(|&a| domain[a] != params.outer[a])
+        .map(|a| (a, domain[a].clone()))
+        .collect()
 }
 
 #[derive(Clone)]
@@ -102,11 +203,59 @@ enum Proof {
     Joint(Q),
 }
 
+/// Singleton-budget runs the dual bound can test, with each covariance and its bounded
+/// responses at full half-width. A derived run's noise is the exact marginal covariance of its
+/// primitives.
+pub(super) struct DualBlocks(BTreeMap<usize, (CovSandwich, Vec<Vec<Q>>)>);
+
+impl DualBlocks {
+    pub(super) fn new(runs: &[ObsRun], budgets: &Budgets) -> Self {
+        let mut blocks = BTreeMap::new();
+        for (i, run) in runs.iter().enumerate() {
+            if !run.shared.is_empty()
+                || !run.response_radii.is_empty()
+                || run.selected.len() > 64
+                || !budgets.0.contains_key(&Some(vec![i]))
+            {
+                continue;
+            }
+            let Ok(Some(cov)) = covariance_block(&run.noise, &run.selected, &q_one()) else {
+                continue;
+            };
+            let keys: BTreeSet<_> = run.boxes.iter().map(|b| &b.key).collect();
+            let Ok(offsets) = keys
+                .into_iter()
+                .map(|key| {
+                    super::super::systematics::response(run, key, true)?
+                        .into_iter()
+                        .map(|w| {
+                            w.exact()
+                                .cloned()
+                                .ok_or_else(|| Halt::Failed(String::new()))
+                        })
+                        .collect::<Run<Vec<_>>>()
+                })
+                .collect::<Run<Vec<_>>>()
+            else {
+                continue;
+            };
+            blocks.insert(i, (cov, offsets));
+        }
+        Self(blocks)
+    }
+
+    /// A certified lower bound on run `i`'s statistic over a residual box and all offsets.
+    pub(super) fn lower(&self, i: usize, residual: &[Interval]) -> Option<Q> {
+        let (cov, offsets) = self.0.get(&i)?;
+        dual_lower(cov.upper(), residual, offsets)
+    }
+}
+
 struct Projection<'a> {
     runs: &'a [ObsRun],
     budgets: &'a Budgets,
     coordinates: BTreeMap<usize, Vec<(usize, Interval)>>,
-    covariances: BTreeMap<usize, CovSandwich>,
+    duals: DualBlocks,
 }
 
 impl<'a> Projection<'a> {
@@ -118,36 +267,43 @@ impl<'a> Projection<'a> {
         budgets: &'a Budgets,
         integrals: &IntegralMemo,
     ) -> Self {
+        let duals = DualBlocks::new(runs, budgets);
         let mut coordinates = BTreeMap::new();
-        let mut covariances = BTreeMap::new();
-        for (i, run) in runs.iter().enumerate() {
-            if !run.shared.is_empty()
-                || !run.boxes.is_empty()
-                || !run.response_radii.is_empty()
-                || !run.prims.is_empty()
-                || run.selected.len() > 64
-            {
+        for (&i, (cov, offsets)) in &duals.0 {
+            let run = &runs[i];
+            let Some(cutoff) = budgets.0[&Some(vec![i])]
+                .0
+                .iter()
+                .map(|c| &c.value.hi)
+                .min()
+            else {
+                continue;
+            };
+            if run.selected.len() > 4 {
                 continue;
             }
-            let Some(budget) = budgets.0.get(&Some(vec![i])) else {
-                continue;
-            };
-            let Ok(Some(cov)) = covariance_block(&run.noise, &run.selected, &q_one()) else {
-                continue;
-            };
-            covariances.insert(i, cov);
-            if run.selected.len() <= 4
-                && let Ok(joint) = Joint::assemble(
-                    kernel.prog,
-                    params.clone(),
-                    std::slice::from_ref(run),
-                    plan,
-                    None,
-                    integrals,
-                )
-                && let Some(cutoff) = budget.0.iter().map(|c| &c.value.hi).min()
-                && let Some(bounds) = coordinate_bounds(&joint, cutoff)
+            let mut bounds = contract(
+                kernel,
+                plan,
+                params,
+                integrals,
+                (i, run),
+                &Interval::point(cutoff.clone()),
+                cov.upper(),
+                offsets,
+            );
+            if let Ok(joint) = Joint::assemble(
+                kernel.prog,
+                params.clone(),
+                std::slice::from_ref(run),
+                plan,
+                None,
+                integrals,
+            ) && let Some(affine) = coordinate_bounds(&joint, cutoff)
             {
+                bounds.extend(affine);
+            }
+            if !bounds.is_empty() {
                 coordinates.insert(i, bounds);
             }
         }
@@ -155,7 +311,7 @@ impl<'a> Projection<'a> {
             runs,
             budgets,
             coordinates,
-            covariances,
+            duals,
         }
     }
 
@@ -206,7 +362,7 @@ impl<'a> Projection<'a> {
         let mut ctx = kernel.comparison_context();
         ctx.use_graph_quadrature(integrals);
         ctx.globals = params.values(&domain).collect();
-        for (&i, cov) in &self.covariances {
+        for &i in self.duals.0.keys() {
             if !subset.contains(&i) || sources.contains(&i) {
                 continue;
             }
@@ -220,7 +376,7 @@ impl<'a> Projection<'a> {
                 .zip(pred)
                 .map(|(&i, p)| run.vals[i].sub(&p).iv())
                 .collect();
-            if let Some(lower) = dual_lower(cov.upper(), &residual)
+            if let Some(lower) = self.duals.lower(i, &residual)
                 && self.budgets.0[&Some(vec![i])].rejects(&lower)
             {
                 sources.insert(i);
@@ -252,7 +408,7 @@ impl Proof {
             }
             Self::Disjoint { axis } => {
                 format!(
-                    "the affine budget projections on {} are disjoint",
+                    "the budget projections on {} are disjoint",
                     params.names[axis]
                 )
             }
@@ -272,6 +428,21 @@ impl Proof {
             witness: format!("core [{}]: {reason}", kernel.measures["conflict_core"]),
         }
     }
+}
+
+/// The parameter box outside of which some singleton budget fails for every bounded offset.
+pub(super) fn domain(
+    kernel: &Kernel<'_>,
+    runs: &[ObsRun],
+    plan: &Plan<'_>,
+    params: &Parameters,
+    budgets: &Budgets,
+    integrals: &IntegralMemo,
+) -> Option<Vec<Interval>> {
+    let projection = Projection::new(kernel, runs, plan, params, budgets, integrals);
+    let all: Vec<_> = (0..runs.len()).collect();
+    let (domain, sources) = projection.restrict(&all, &params.outer).ok()?;
+    (!sources.is_empty()).then_some(domain)
 }
 
 pub(super) enum Seed<'a, 'b> {
@@ -454,26 +625,42 @@ impl<'a, 'k> MarginalSubsets<'a, 'k> {
             }
         }
 
-        let mut params = self.params.clone();
+        let mut wide = self.params.clone();
         // A rejected submitted witness may lie outside the projected proposal box.
-        params.witness = None;
-        for (bound, restricted) in params.inner.iter_mut().zip(domain) {
-            let lo = bound.lo.clone().max(restricted.lo.clone());
-            let hi = bound.hi.clone().min(restricted.hi.clone());
+        wide.witness = None;
+        let mut params = wide.clone();
+        let mut restricted = true;
+        for (bound, projected) in params.inner.iter_mut().zip(domain) {
+            let lo = bound.lo.clone().max(projected.lo.clone());
+            let hi = bound.hi.clone().min(projected.hi.clone());
             if lo > hi {
-                return SubsetDecision::Inconclusive(None);
+                restricted = false;
+                break;
             }
             *bound = Interval::new(lo, hi);
         }
-        let midpoint = params
-            .inner
-            .iter()
-            .map(|b| Interval::point(midpoint(b)))
-            .collect::<Vec<_>>();
-        if self.score(subset, &midpoint).0 {
-            self.witnesses.push(midpoint);
+        if restricted {
+            let midpoint = params
+                .inner
+                .iter()
+                .map(|b| Interval::point(midpoint(b)))
+                .collect::<Vec<_>>();
+            if self.score(subset, &midpoint).0 {
+                self.witnesses.push(midpoint);
+                return SubsetDecision::Feasible;
+            }
+            if self.propose(subset, &params) {
+                return SubsetDecision::Feasible;
+            }
+        }
+        // The local proposal can converge from the full box where a tight projection stalls.
+        if params.inner != wide.inner && self.propose(subset, &wide) {
             return SubsetDecision::Feasible;
         }
+        SubsetDecision::Inconclusive(None)
+    }
+
+    fn propose(&mut self, subset: &[usize], params: &Parameters) -> bool {
         let active: Vec<_> = subset
             .iter()
             .copied()
@@ -500,12 +687,12 @@ impl<'a, 'k> MarginalSubsets<'a, 'k> {
                 .collect(),
         );
         if let Some(point) =
-            proposal::point(&kernel, &runs, self.plan, &params, &budgets, self.integrals)
+            proposal::point(&kernel, &runs, self.plan, params, &budgets, self.integrals)
             && self.score(subset, &point).0
         {
             self.witnesses.push(point);
-            return SubsetDecision::Feasible;
+            return true;
         }
-        SubsetDecision::Inconclusive(None)
+        false
     }
 }

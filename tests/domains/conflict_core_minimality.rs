@@ -323,7 +323,15 @@ compare agreement: ladder, cmb, diagram, {} ~ reference
     .unwrap();
     let report = checked(&source);
     let finding = &report.findings["agreement"];
-    assert_eq!(finding.measures["conditional.observed"], "diagram");
+    // The diagram band x^2 in [0.9, 1.1] misses the ladder window |x| <= 0.1.
+    assert!(
+        matches!(
+            &finding.disposition,
+            Disposition::Evaluated { outcome: Outcome::Conflict { witness, .. } }
+                if witness.contains("budget projections on x are disjoint")
+        ),
+        "{finding:?}"
+    );
     assert_core(finding, "diagram,ladder");
 }
 

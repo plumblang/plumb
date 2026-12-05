@@ -529,7 +529,14 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
 
     #[test]
     fn dense_split_breaks_equal_width_ties_using_an_undecided_named_budget() {
+        // Roots at 0, 1 and 3.9 keep both end slices inside the target band, so the
+        // projection leaves the root box whole and its midpoint x = 2 fails.
         let src = dense_source()
+            .replace(
+                "predict square = x^2",
+                "predict square = x * (x - 1) * (x - 3.9)",
+            )
+            .replace("target: square = 1 +- 1", "target: square = 0 +- 1")
             .replace("x in [0,4]", "x in [0,4]\n z in [-0.1,0.1]")
             .replace("predict fixed = 0", "predict fixed = z")
             .replace(
@@ -2266,10 +2273,16 @@ compare agreement : obs ~ M
             "compare agreement: {} ~ m\n accept a.chi2 <= 1\n accept b.chi2 <= 1\n by consistency_graph\n",
             observations.join(", ")
         ));
+        // The principal blocks give x in [0, 1] and x^2 in [8, 10].
         let conflict = run(&source);
-        assert_eq!(conflict.disposition.class_key(), "conflict");
-        assert_eq!(conflict.measures["conditional.observed"], "b");
-        assert!(number(&conflict, "conditional.chi2.lo") > q_one());
+        assert!(
+            matches!(
+                &conflict.disposition,
+                Disposition::Evaluated { outcome: Outcome::Conflict { witness, .. } }
+                    if witness.contains("core [a,b]: the budget projections on x are disjoint")
+            ),
+            "{conflict:?}"
+        );
         let pass = run(&source.replace("square = 9 +- 1", "square = 1 +- 1"));
         assert_eq!(pass.disposition.class_key(), "compared");
         let invalid = run(&source.replace("cov 0.5", "cov 2"));

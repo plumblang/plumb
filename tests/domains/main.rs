@@ -2,6 +2,7 @@ mod astronomy_ages_broadening;
 mod astronomy_galaxies_broadening;
 mod astronomy_sn_ia_broadening;
 mod bbn_nuclear_rates;
+mod bounded_offsets;
 mod conflict_core_minimality;
 mod cosmology_bao_rsd_broadening;
 mod cosmology_cmb_broadening;
