@@ -1,6 +1,9 @@
 -- Cao, Dainotti & Ratra, arXiv:2201.05245v2, Table A1 and Eqs. (9)–(14).
 -- Khadka et al., arXiv:2105.12692v3, Table 7 and Eqs. (4.1)–(4.6).
 -- Both catalogues preserve their respective printed row and column orders.
+-- Printed scale factors stay outside the Dimensionless columns: Platinum
+-- Fpeak and Fpeak_err are in 1e-8 erg/cm^2/s and A118 Sbolo and Sbolo_err
+-- are in 1e-5 erg/cm^2. Apply them before using either catalogue as input.
 roles grb {
   catalog_event "GRB catalogue event identifier"
   sample_lineage "Input bursts used to fit one GRB relation"
@@ -42,12 +45,12 @@ assumption calibration.amati_grb_relation: CalibrationAndInstrument "Use the A11
 
 assumption stat.grb_projected_log_noise: StatisticalModel "Project independent log-coordinate errors through the fitted slopes and include intrinsic scatter. Supply symmetric statistical errors explicitly when the raw table gives asymmetric limits. Treat any separately bounded calibration shifts outside the likelihood variance."
 
-def platinum_log_area(z, distance: Mpc, beta_x) = log10(4 * pi * (distance / 1 cm)^2) + (beta_x - 1) * log10(1 + z)
+def platinum_log_area(z, luminosity_distance: Mpc, beta_x) = log10(4 * pi * (luminosity_distance / 1 cm)^2) + (beta_x - 1) * log10(1 + z)
 
-def platinum_log_flux(z, distance: Mpc, beta_x, log_duration, prompt_flux: erg/cm^2/s, intercept, time_slope, peak_slope) = let log_area = platinum_log_area(z, distance, beta_x) in intercept + time_slope * log_duration + peak_slope * (log10(prompt_flux / 1 erg/cm^2/s) + log_area) - log_area
+def platinum_log_flux(z, luminosity_distance: Mpc, beta_x, log_duration, prompt_flux: erg/cm^2/s, intercept, time_slope, peak_slope) = let log_area = platinum_log_area(z, luminosity_distance, beta_x) in intercept + time_slope * log_duration + peak_slope * (log10(prompt_flux / 1 erg/cm^2/s) + log_area) - log_area
 
 def platinum_log_likelihood(residual, sigma_x, sigma_duration, sigma_peak, scatter, time_slope, peak_slope) = let variance = sigma_x^2 + (time_slope * sigma_duration)^2 + (peak_slope * sigma_peak)^2 + scatter^2 in -(residual^2 / variance + ln(2 * pi * variance)) / 2
 
-def amati_fluence(z, distance: Mpc, peak_energy: keV, intercept, slope): erg/cm^2 = (1 + z) * 10^(intercept + slope * log10(peak_energy / 1 keV)) * 1 erg / (4 * pi * distance^2)
+def amati_fluence(z, luminosity_distance: Mpc, peak_energy: keV, intercept, slope): erg/cm^2 = (1 + z) * 10^(intercept + slope * log10(peak_energy / 1 keV)) * 1 erg / (4 * pi * luminosity_distance^2)
 
 def amati_log_likelihood(log_residual, sigma_fluence, sigma_energy, scatter, slope) = let variance = sigma_fluence^2 + (slope * sigma_energy)^2 + scatter^2 in -(log_residual^2 / variance + ln(2 * pi * variance)) / 2

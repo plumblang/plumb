@@ -38,6 +38,13 @@ compare amati_flux: amati_150314a ~ one_burst_control
   expect compared
   by gaussian_ldlt
 
+compare platinum_wrong_distance: platinum_150314a ~ one_burst_control
+  at distance = 16000 Mpc
+  assuming calibration.platinum_grb_plane
+  accept chi2 <= 4
+  expect conflict
+  by gaussian_ldlt
+
 compare amati_wrong_distance: amati_150314a ~ one_burst_control
   at distance = 16000 Mpc
   assuming calibration.amati_grb_relation
