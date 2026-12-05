@@ -40,7 +40,7 @@ mod tests {
         let exe = Path::new("/private/var/Lean Toolchain/bin/lean");
         let args = macos_sandbox_args(tools, stage, Some(output), exe, &[]);
         assert_eq!(
-            &args[..7],
+            args,
             [
                 "-D",
                 "STAGE=/private/tmp/stage",
@@ -48,18 +48,43 @@ mod tests {
                 "TOOLS=/private/var/Lean Toolchain",
                 "-D",
                 "OUTPUT=/private/tmp/stage/build",
+                "-D",
+                "ANCESTOR0=/private",
+                "-D",
+                "ANCESTOR1=/private/tmp",
+                "-D",
+                "ANCESTOR2=/private/var",
                 "-p",
+                args[13].to_str().unwrap(),
+                exe.to_str().unwrap(),
             ]
         );
-        let profile = args[7].to_str().unwrap();
+        let profile = args[13].to_str().unwrap();
         assert!(profile.contains("(deny default)"));
         assert!(profile.contains("(deny network*)"));
-        for forbidden in ["(allow process*)", "(allow mach-lookup)", "/private/tmp"] {
-            assert!(!profile.contains(forbidden));
+        for forbidden in [
+            "(allow process*)",
+            "(allow mach-lookup)",
+            "(allow sysctl-read)",
+            "(allow file-read*)",
+            "(allow file-read-data)",
+            "(allow file-read-metadata)",
+            "/private/tmp",
+            "/Users",
+        ] {
+            assert!(!profile.contains(forbidden), "{forbidden}");
         }
         assert!(profile.contains("(allow process-fork)"));
         assert!(profile.contains(r#"(allow process-exec (subpath (param "TOOLS")))"#));
+        assert!(profile.contains(r#"(allow sysctl-read (sysctl-name "hw.ncpu"))"#));
+        assert!(profile.contains(r#"(allow file-read-data file-read-metadata (literal "/"))"#));
         assert!(profile.contains(r#"(subpath "/private/var/db/dyld")"#));
+        for i in 0..3 {
+            assert!(profile.contains(&format!(
+                r#"(allow file-read-metadata (literal (param "ANCESTOR{i}")))"#
+            )));
+        }
+        assert_eq!(profile.matches("ANCESTOR").count(), 3);
         assert_eq!(
             profile
                 .lines()
@@ -67,16 +92,93 @@ mod tests {
                 .collect::<Vec<_>>(),
             [r#"(allow file-write* (subpath (param "OUTPUT")) (literal "/dev/null"))"#]
         );
-        assert_eq!(args[8], exe.as_os_str());
         let read_only = macos_sandbox_args(tools, stage, None, exe, &[]);
         assert_eq!(read_only[5], "OUTPUT=/dev/null");
         let library = PathBuf::from("/private/var/prebuilt/mathlib");
         let args = macos_sandbox_args(tools, stage, None, exe, &[library]);
         assert_eq!(args[6], "-D");
         assert_eq!(args[7], "OLEAN0=/private/var/prebuilt/mathlib");
-        let profile = args[9].to_str().unwrap();
+        assert_eq!(args[9], "ANCESTOR0=/private");
+        let profile = args[args.len() - 2].to_str().unwrap();
+        assert_eq!(args[args.len() - 3], "-p");
         assert!(profile.contains(r#"(allow file-read* (subpath (param "OLEAN0")))"#));
         assert_eq!(profile.matches("file-write").count(), 1);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_sandbox_confines_reads_writes_and_network_at_runtime() {
+        use std::process::{Command, Stdio};
+        const CODESIGN: &str = "/usr/bin/codesign";
+        if !Path::new(SANDBOX_EXEC).is_file() || !Path::new(CODESIGN).is_file() {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let tools = root.join("tools");
+        let stage = root.join("stage");
+        let output = stage.join("build");
+        fs::create_dir_all(tools.join("bin")).unwrap();
+        fs::create_dir_all(&output).unwrap();
+        // Copied platform binaries are killed outside system paths unless re-signed.
+        for tool in ["/bin/cat", "/bin/cp", "/bin/ls", "/usr/bin/nc"] {
+            let copy = tools.join("bin").join(Path::new(tool).file_name().unwrap());
+            fs::copy(tool, &copy).unwrap();
+            let signed = Command::new(CODESIGN)
+                .args(["--force", "--sign", "-"])
+                .arg(&copy)
+                .output()
+                .unwrap();
+            assert!(signed.status.success(), "{signed:?}");
+        }
+        fs::write(stage.join("inside"), "inside").unwrap();
+        fs::write(root.join("outside"), "outside").unwrap();
+        let run = |exe: &str, args: &[&Path]| {
+            macos_sandbox_command(
+                Path::new(SANDBOX_EXEC),
+                &tools,
+                &stage,
+                Some(&output),
+                &tools.join("bin").join(exe),
+                &[],
+            )
+            .args(args)
+            .current_dir(&stage)
+            .env_clear()
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+        };
+        let inside = run("cat", &[&stage.join("inside")]);
+        assert!(inside.status.success(), "{inside:?}");
+        assert_eq!(inside.stdout, b"inside");
+        assert!(!run("cat", &[&root.join("outside")]).status.success());
+        assert!(!run("ls", &[&root]).status.success());
+        assert!(run("ls", &[&stage]).status.success());
+        assert!(
+            run("cp", &[&stage.join("inside"), &output.join("copy")])
+                .status
+                .success()
+        );
+        assert_eq!(fs::read(output.join("copy")).unwrap(), b"inside");
+        assert!(
+            !run("cp", &[&stage.join("inside"), &root.join("escaped")])
+                .status
+                .success()
+        );
+        assert!(!root.join("escaped").exists());
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port().to_string();
+        let connect = run(
+            "nc",
+            &[Path::new("-z"), Path::new("127.0.0.1"), Path::new(&port)],
+        );
+        assert!(!connect.status.success(), "{connect:?}");
+        let control = Command::new(tools.join("bin/nc"))
+            .args(["-z", "127.0.0.1", &port])
+            .output()
+            .unwrap();
+        assert!(control.status.success(), "{control:?}");
     }
 
     #[cfg(unix)]

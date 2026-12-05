@@ -1,6 +1,7 @@
 use crate::evidence::sha256_hex;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeSet,
     env,
     ffi::OsString,
     fs,
@@ -636,6 +637,8 @@ pub fn macos_sandbox_args(
 (deny network*)
 (allow process-fork)
 (allow process-exec (subpath (param "TOOLS")))
+(allow sysctl-read (sysctl-name "hw.ncpu"))
+(allow file-read-data file-read-metadata (literal "/"))
 (allow file-read*
     (subpath "/System")
     (subpath "/usr")
@@ -665,6 +668,19 @@ pub fn macos_sandbox_args(
         let name = format!("OLEAN{i}");
         args.extend(["-D".into(), param(&format!("{name}="), path)]);
         profile.push_str(&format!(r#"(allow file-read* (subpath (param "{name}")))"#));
+    }
+    // Lean resolves its own path and the working directory, which needs metadata of each ancestor.
+    let ancestors: BTreeSet<_> = [tools, stage]
+        .into_iter()
+        .flat_map(|path| path.ancestors().skip(1))
+        .filter(|path| path.parent().is_some())
+        .collect();
+    for (i, path) in ancestors.into_iter().enumerate() {
+        let name = format!("ANCESTOR{i}");
+        args.extend(["-D".into(), param(&format!("{name}="), path)]);
+        profile.push_str(&format!(
+            r#"(allow file-read-metadata (literal (param "{name}")))"#
+        ));
     }
     args.extend(["-p".into(), profile.into(), exe.into()]);
     args
