@@ -67,6 +67,9 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.astronomy.galaxies.rotation` | Line-of-sight and in-plane speeds, disk projection, radius rescaling and baryonic force contributions. |
 | `std.astronomy.galaxies.sparc` | SPARC rotation curves for UGC 6930 and UGC 7577 and the published flat-speed selection. |
 | `std.astronomy.galaxies.stellar_mass_function` | Stellar mass-function density per natural logarithm and per decade of mass. |
+| `std.astronomy.candles.frb_dm_z` | Macquart localized and James CRAFT/ICS fast-radio-burst dispersion measures with separate Milky Way, host and cosmic electron columns, the Ω_b H0 f_d mean degeneracy and the conditioned James H0 interval. |
+| `std.astronomy.candles.grb_amati` | Platinum gamma-ray-burst plateau plane and A118 Amati peak-energy relation with their 17 shared bursts declared as common lineage. |
+| `std.astronomy.candles.quasar_uv_xray` | Lusso quasar rest-frame UV and X-ray fluxes with explicit intrinsic scatter, flux-limit selection, intercept calibration and redshift evolution. |
 | `std.astronomy.galaxies.cosmic_sfh` | Madau–Dickinson, Madau–Fragos and Driver cosmic star-formation and stellar-mass histories with IMF conversion factors and a separate bounded AGN uncertainty. |
 | `std.astronomy.galaxies.highz_smf` | ZFOURGE total-population stellar mass functions across seven shells from z = 0.50 to 3.00 with Galacticus HOD covariances and cross-shell survey lineage. |
 | `std.astronomy.galaxies.jwst_highz_counts` | Donnan JWST high-redshift UV luminosity counts and Labbé/Boylan-Kolchin cumulative stellar-mass densities against the cosmic baryon budget. |
@@ -95,6 +98,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.astronomy.supernovae.ptf_rates` | PTF volumetric core-collapse and hydrogen-poor superluminous supernova rates, shared survey efficiency and distance-scale convention. |
 | `std.astronomy.supernovae.shoes_2022` | SH0ES 2022 calibrator magnitude, Hubble-flow intercept and local Hubble constant with shared fit lineage. |
 | `std.astronomy.supernovae.slsne` | SLSN-I rest-frame 400 nm peak–decline fit with separate coefficient intervals and photometry requirements. |
+| `std.astronomy.supernovae.type_ii` | Hamuy–Pinto Type II plateau supernovae with separate expanding-photosphere and standardized-candle distance bridges. |
 | `std.cosmology` | Eight expansion blocks, DES Y6 shear and the B1608+656 time-delay distance, evaluated at one shared point. |
 | `std.cosmology.age` | Globular-cluster age constraints. |
 | `std.cosmology.bbn` | Cooke primordial deuterium and Aver helium. |
