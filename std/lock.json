@@ -46,9 +46,10 @@
     },
     "std.astronomy.candles.quasar_uv_xray": {
       "path": "astronomy/candles/quasar_uv_xray.plumb",
-      "sha256": "01dd079f006bc8e9d8793cc29e073024f35f1aa0c61836a2d600f7a764d72023",
-      "byte_length": 4264,
-      "revision": 1,
+      "sha256": "f4b5782c092337186a77572fa937c9db28f9f4fd1526fcdddaa248d48d1712e3",
+      "byte_length": 4236,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": [
         "data/quasar_lusso_fluxes.axes.json",

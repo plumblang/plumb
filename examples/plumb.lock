@@ -239,9 +239,10 @@
     },
     "astronomy.quasar_uv_xray": {
       "path": "astronomy/quasar_uv_xray.plumb",
-      "sha256": "9a8884afbd977c5fcd78bcd52404f1fc1b6eac453c36a95eaf0ac0e79532660b",
-      "byte_length": 3696,
-      "revision": 1,
+      "sha256": "1ac64b28faafcd97f3d74df60df58be599f60f974a982a6f1c3610e29fdd2eb2",
+      "byte_length": 3694,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astronomy.candles.quasar_uv_xray"
       ],

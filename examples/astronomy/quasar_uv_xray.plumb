@@ -14,7 +14,7 @@ theory quasar_flux_trial {
   predict quasar.luminosity_distance = distance
   predict quasar.slope = 0.6
   predict quasar.slope_evolution = 0
-  predict quasar.intercept = -11.5
+  predict quasar.intercept = 8.5
   predict quasar.intercept_evolution = 0
   predict quasar.intrinsic_scatter = scatter
   predict quasar.log_flux_limit = limit
@@ -23,7 +23,7 @@ theory quasar_flux_trial {
 }
 
 prediction quasar_row_reference: quasar.flux_deviance {
-  value -0.934471777414
+  value -1.103221918461
   noise gaussian(sigma = 0.01)
   derived from benchmark.lusso_2020_table_3, benchmark.synthetic_quasar_calibration
   conditioned on selected_row requires stat.quasar_intrinsic_dispersion, calibration.quasar_flux_selection, calibration.quasar_intercept, stat.quasar_redshift_evolution

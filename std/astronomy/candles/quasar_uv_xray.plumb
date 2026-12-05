@@ -14,7 +14,7 @@ roles quasar {
   luminosity_distance: Mpc
   slope
   slope_evolution "Slope change per log10(1+z)"
-  intercept "Calibration intercept in catalogue flux coordinates and Mpc"
+  intercept "Lusso beta in catalogue log10 erg/s/Hz luminosity coordinates"
   intercept_evolution "Intercept change per log10(1+z)"
   intrinsic_scatter "Conditional X-ray scatter in dex"
   log_flux_limit "Log10 flux limit at rest-frame 2 keV for this exposure"
@@ -36,13 +36,12 @@ assumption stat.quasar_intrinsic_dispersion: StatisticalModel "Use a positive in
 
 assumption calibration.quasar_flux_selection: CalibrationAndInstrument "Condition on selection with a fixed pre-fit expected 2 keV flux and a per-source 2 keV sensitivity, using the same catalogue band conversion and selection padding. The final flux catalogue alone contains no sensitivity column."
 
-assumption calibration.quasar_intercept: CalibrationAndInstrument "Use the absolute scale of a separately constrained intercept in Mpc, carrying the provenance of the cross-calibrating distance ladder."
+assumption calibration.quasar_intercept: CalibrationAndInstrument "Use the absolute scale of a separately constrained cgs luminosity intercept, carrying the provenance of the cross-calibrating distance ladder."
 
 assumption stat.quasar_redshift_evolution: StatisticalModel "Allow both slope and intercept to vary linearly in log10(1+z) about z=0. Setting either evolution coefficient to zero is an explicit model choice."
 
--- Eq. (4) with (gamma−1) log10(4 pi) and the distance-unit conversion
--- absorbed into the intercept at the slope used for the row.
-def quasar_x_log_flux(uv, distance: Mpc, gamma, beta) = gamma * uv + beta + 2 * (gamma - 1) * log10(distance / 1 Mpc)
+-- Eq. (4) in cgs, so beta and its evolution keep Lusso's meaning.
+def quasar_x_log_flux(uv, luminosity_distance: Mpc, gamma, beta) = gamma * uv + beta + (gamma - 1) * log10(4 * pi * (luminosity_distance / 1 cm)^2)
 
 def quasar_log_flux_deviance(observed, mean, gamma, sigma_uv, sigma_x, delta) = let variance = sigma_x^2 + (gamma * sigma_uv)^2 + delta^2 in (observed - mean)^2 / variance + ln(2 * pi * variance)
 
