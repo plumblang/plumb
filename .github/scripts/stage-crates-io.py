@@ -48,7 +48,7 @@ def stage_package(directory):
     lock_path.write_text(renamed_lock, encoding="utf-8")
 
 
-def package(publish):
+def package(publish, no_verify=False):
     if publish and not os.environ.get("CARGO_REGISTRY_TOKEN"):
         raise ValueError("Set the CARGO_REGISTRY_TOKEN repository secret for crates.io")
     with tempfile.TemporaryDirectory(prefix="plumb-crates-") as tmp:
@@ -59,16 +59,21 @@ def package(publish):
         with tarfile.open(archive) as sources:
             sources.extractall(source, filter="data")
         stage_package(source)
-        command = ["cargo", "publish", "--locked"] if publish else [
-            "cargo", "package", "--locked", "--allow-dirty",
-        ]
+        if publish:
+            command = ["cargo", "publish", "--locked"]
+            if no_verify:
+                command.append("--no-verify")
+        else:
+            command = ["cargo", "package", "--locked", "--allow-dirty"]
         subprocess.run(command, cwd=source, check=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--publish", action="store_true")
+    parser.add_argument("--no-verify", action="store_true")
+    args = parser.parse_args()
     try:
-        package(parser.parse_args().publish)
+        package(args.publish, no_verify=args.no_verify)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")

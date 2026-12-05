@@ -41,8 +41,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CARGO_PROFILE_DEV_OPT_LEVEL: '1'
   CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
 
 jobs:
   linux:
@@ -56,14 +57,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Configure fast linker
+        run: |
+          if command -v mold >/dev/null 2>&1; then
+            echo "RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
+          elif command -v ld.lld >/dev/null 2>&1; then
+            echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld" >> "$GITHUB_ENV"
+          fi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ci-linux
+          key: ci-linux-nodebug
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check Rust formatting and lint
         run: |
           cargo fmt --all -- --check
           cargo clippy --all-targets --locked -- -D warnings
+      - name: Cache Lean 4 toolchain
+        if: inputs.lean
+        id: lean-cache
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: ~/.elan
+          key: lean-linux-x64-elan-4.5.0-v4.36.0
       - name: Install Lean 4 and bubblewrap
         if: inputs.lean
         working-directory: ${{ runner.temp }}
@@ -80,10 +95,12 @@ jobs:
           PROFILE
             bwrap --ro-bind / / --unshare-all -- /bin/true
           fi
-          curl -fsSLO --retry 3 https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
-          echo '797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  elan-x86_64-unknown-linux-gnu.tar.gz' | sha256sum -c -
-          tar -xzf elan-x86_64-unknown-linux-gnu.tar.gz
-          ./elan-init -y --no-modify-path --default-toolchain leanprover/lean4:v4.36.0
+          if [[ ! -x "$HOME/.elan/bin/lean" ]]; then
+            curl -fsSLO --retry 3 https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
+            echo '797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  elan-x86_64-unknown-linux-gnu.tar.gz' | sha256sum -c -
+            tar -xzf elan-x86_64-unknown-linux-gnu.tar.gz
+            ./elan-init -y --no-modify-path --default-toolchain leanprover/lean4:v4.36.0
+          fi
           "$HOME/.elan/bin/lean" --version
       - name: Run the test suite
         env:

@@ -74,18 +74,26 @@ jobs:
       contents: read
     name: Verify Rust, Plumb, and Lean
     needs: plan
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 25
     env:
-      CARGO_PROFILE_DEV_OPT_LEVEL: '1'
       CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Configure fast linker
+        run: |
+          if command -v mold >/dev/null 2>&1; then
+            echo "RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
+          elif command -v ld.lld >/dev/null 2>&1; then
+            echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld" >> "$GITHUB_ENV"
+          fi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: release-verify
+          key: release-verify-nodebug
       - name: Test release scripts
         run: python3 -B -m unittest discover -s .github/scripts
       - name: Verify the crates.io package
@@ -96,6 +104,11 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo clippy --all-targets --locked -- -D warnings
+      - name: Cache Lean 4 toolchain
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: ~/.elan
+          key: lean-linux-x64-elan-4.5.0-v4.36.0
       - name: Install Lean 4 and bubblewrap
         working-directory: ${{ runner.temp }}
         run: |
@@ -111,10 +124,12 @@ jobs:
           PROFILE
             bwrap --ro-bind / / --unshare-all -- /bin/true
           fi
-          curl -fsSLO --retry 3 https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
-          echo '797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  elan-x86_64-unknown-linux-gnu.tar.gz' | sha256sum -c -
-          tar -xzf elan-x86_64-unknown-linux-gnu.tar.gz
-          ./elan-init -y --no-modify-path --default-toolchain leanprover/lean4:v4.36.0
+          if [[ ! -x "$HOME/.elan/bin/lean" ]]; then
+            curl -fsSLO --retry 3 https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
+            echo '797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  elan-x86_64-unknown-linux-gnu.tar.gz' | sha256sum -c -
+            tar -xzf elan-x86_64-unknown-linux-gnu.tar.gz
+            ./elan-init -y --no-modify-path --default-toolchain leanprover/lean4:v4.36.0
+          fi
           "$HOME/.elan/bin/lean" --version
       - name: Run the full test suite
         env:
@@ -136,16 +151,16 @@ jobs:
       matrix:
         include:
           - name: x86_64-unknown-linux-gnu
-            runner: blacksmith-4vcpu-ubuntu-2404
+            runner: blacksmith-8vcpu-ubuntu-2404
             targets: x86_64-unknown-linux-gnu
           - name: x86_64-unknown-linux-musl
-            runner: blacksmith-4vcpu-ubuntu-2404
+            runner: blacksmith-8vcpu-ubuntu-2404
             targets: x86_64-unknown-linux-musl
           - name: aarch64-unknown-linux-gnu
-            runner: blacksmith-4vcpu-ubuntu-2404-arm
+            runner: blacksmith-8vcpu-ubuntu-2404-arm
             targets: aarch64-unknown-linux-gnu
           - name: aarch64-unknown-linux-musl
-            runner: blacksmith-4vcpu-ubuntu-2404-arm
+            runner: blacksmith-8vcpu-ubuntu-2404-arm
             targets: aarch64-unknown-linux-musl
           - name: aarch64-apple-darwin
             runner: blacksmith-6vcpu-macos-15
@@ -271,8 +286,8 @@ jobs:
 
   assemble:
     name: Assemble release files
-    needs: [plan, verify, build, vscode-extension]
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    needs: [plan, build, vscode-extension]
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -353,7 +368,7 @@ jobs:
   release:
     name: Attest and publish the GitHub Release
     if: inputs.publish
-    needs: [plan, assemble]
+    needs: [plan, verify, assemble]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -482,7 +497,7 @@ jobs:
       - name: Publish plumb-lang to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: python3 -B .github/scripts/stage-crates-io.py --publish
+        run: python3 -B .github/scripts/stage-crates-io.py --publish --no-verify
 
   publish-npm:
     if: inputs.publish
@@ -552,7 +567,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
-          package-manager-cache: false
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
       - run: npm ci
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

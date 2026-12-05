@@ -43,7 +43,7 @@ The GitHub Release ships all seven Linux, macOS (Apple Silicon) and Windows arch
 
 ### One-Time Setup
 
-Linux and macOS jobs run on [Blacksmith](https://docs.blacksmith.sh/) runners, so the Blacksmith GitHub App must be installed on the `plumblang` organization with access to `plumb`. Windows builds, attestation and the publish jobs stay on GitHub-hosted runners: Blacksmith has no Windows ARM64 runner, and npm Trusted Publishing and provenance accept only GitHub-hosted runners. CI honours the `CI_RUNNER` repository variable when it is set.
+Linux and macOS build and verification jobs run on [Blacksmith](https://docs.blacksmith.sh/) runners, so the Blacksmith GitHub App must be installed on the `plumblang` organization with access to `plumb`. Windows builds, release assembly, attestation and the publish jobs stay on GitHub-hosted runners: Blacksmith has no Windows ARM64 runner, assembly runs beside GitHub artifact storage, and npm Trusted Publishing and provenance accept only GitHub-hosted runners. CI honours the `CI_RUNNER` repository variable when it is set.
 
 In **Settings → General → Releases**, turn on **Enable release immutability** for new GitHub releases. [GitHub documentation](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)
 
