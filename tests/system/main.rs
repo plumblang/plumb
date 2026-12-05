@@ -3,6 +3,7 @@
 mod support;
 
 mod audit;
+mod audit_cache;
 mod block_budgets;
 mod camb_point;
 mod class_point;

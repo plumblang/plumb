@@ -23,7 +23,10 @@ pub fn interval_claim(
         })
         .collect::<Option<BTreeMap<_, _>>>()?;
     if certified_quadrature && !bounds.is_empty() {
-        return Some(quantified_quadrature(comparison, bounds, vars, measures));
+        let (result, _) = with_interval_attempt(INTERVAL_BITS, || {
+            quantified_quadrature(comparison, bounds, vars, measures)
+        });
+        return Some(result);
     }
     let mut last = None;
     for bits in std::iter::once(INTERVAL_BITS).chain(INTERVAL_RETRY_BITS) {

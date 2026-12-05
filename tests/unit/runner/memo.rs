@@ -48,7 +48,10 @@ mod tests {
         let (ver, digest) = BUILD_ID.split_once(':').expect("version:sha256 format");
         assert_eq!(ver, env!("CARGO_PKG_VERSION"));
         assert!(
-            digest.len() == 64 && digest.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+            digest.len() == 64
+                && digest
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
             "unexpected build id digest: {digest}"
         );
     }

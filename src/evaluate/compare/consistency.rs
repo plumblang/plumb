@@ -1827,7 +1827,7 @@ fn evaluation_dependencies<'a>(
     (dependencies, !detect_discrete_access && cacheable)
 }
 
-type PredictionCache = VecDeque<(Vec<Interval>, BTreeMap<usize, Real>)>;
+type PredictionCache = VecDeque<(Vec<Interval>, BTreeMap<usize, Option<Real>>)>;
 type AffineRow = (Real, Vec<Q>);
 
 struct Joint<'a> {
@@ -2054,16 +2054,33 @@ impl<'a> Joint<'a> {
                     }
                     domain
                 });
+                let mut wide_failed = false;
                 for key in [domain.as_slice(), values] {
                     if let Some(hit) = cache
                         .iter()
                         .find(|(at, _)| at == key)
                         .and_then(|(_, predictions)| predictions.get(&i))
                     {
-                        return Ok(hit.clone());
+                        if let Some(value) = hit {
+                            return Ok(value.clone());
+                        }
+                        wide_failed |= key == domain.as_slice();
                     }
                 }
-                let (key, value) = if domain != values {
+                let mut record = |key: &[Interval], value: Option<Real>| {
+                    let index = cache
+                        .iter()
+                        .position(|(at, _)| at == key)
+                        .unwrap_or_else(|| {
+                            if cache.len() == 64 {
+                                cache.pop_front();
+                            }
+                            cache.push_back((key.to_vec(), BTreeMap::new()));
+                            cache.len() - 1
+                        });
+                    cache[index].1.insert(i, value);
+                };
+                if domain != values && !wide_failed {
                     let (wider_context, wider, memo) = group_environments[group]
                         .get_or_insert_with(|| {
                             let wider = self
@@ -2076,37 +2093,19 @@ impl<'a> Joint<'a> {
                             wider_context.graph_integrals = self.integrals.clone();
                             (wider_context, wider, DefinitionMemo::default())
                         });
-                    match self.rows[i]
+                    let wide = self.rows[i]
                         .evaluate_with_memo::<V>(wider_context, wider, Some(memo))
                         .and_then(V::into_real)
-                    {
-                        Ok(value) => (domain.as_slice(), value),
-                        Err(_) => (
-                            values,
-                            self.rows[i]
-                                .evaluate_with_memo::<V>(&ctx, &globals, Some(&definitions))?
-                                .into_real()?,
-                        ),
+                        .ok();
+                    record(domain, wide.clone());
+                    if let Some(value) = wide {
+                        return Ok(value);
                     }
-                } else {
-                    (
-                        values,
-                        self.rows[i]
-                            .evaluate_with_memo::<V>(&ctx, &globals, Some(&definitions))?
-                            .into_real()?,
-                    )
-                };
-                let index = cache
-                    .iter()
-                    .position(|(at, _)| at == key)
-                    .unwrap_or_else(|| {
-                        if cache.len() == 64 {
-                            cache.pop_front();
-                        }
-                        cache.push_back((key.to_vec(), BTreeMap::new()));
-                        cache.len() - 1
-                    });
-                cache[index].1.insert(i, value.clone());
+                }
+                let value = self.rows[i]
+                    .evaluate_with_memo::<V>(&ctx, &globals, Some(&definitions))?
+                    .into_real()?;
+                record(values, Some(value.clone()));
                 Ok(value)
             })
             .collect()
@@ -2181,6 +2180,7 @@ fn qualified_theory<'p>(
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct DefinitionKey {
+    // All rows sharing a memo use the same root theory from their comparison plan.
     name: String,
     body: crate::syntax::span::Span,
     lexical: Option<String>,
@@ -2961,7 +2961,6 @@ impl Sweeps {
         })
     }
 }
-
 
 #[doc(hidden)]
 pub fn minimize_affine_box(
@@ -4884,7 +4883,7 @@ fn exact_pair_conflict<'a>(
 
 struct RowPredictionCache {
     axes: Vec<usize>,
-    recent: VecDeque<(Vec<Interval>, Vec<Real>)>,
+    recent: VecDeque<(Vec<Interval>, Option<Vec<Real>>)>,
 }
 
 impl RowPredictionCache {
@@ -4925,7 +4924,9 @@ impl RowPredictionCache {
         }
         let key: Vec<_> = self.axes.iter().map(|&i| values[i].clone()).collect();
         if let Some((_, v)) = self.recent.iter().find(|(k, _)| k == &key) {
-            return Ok(v.clone());
+            return v
+                .clone()
+                .map_or_else(|| kernel.plan_predictions(ctx, run, plan), Ok);
         }
         // Enclose omitted coordinates over their full domain. Even a missed dependency in
         // the proposed cache key cannot turn a point evaluation into a universal bound.
@@ -4935,17 +4936,14 @@ impl RowPredictionCache {
         }
         let saved = std::mem::replace(&mut ctx.globals, params.values(&domain).collect());
         ctx.memo.get_mut().clear();
-        let result = kernel.plan_predictions(ctx, run, plan);
+        let result = kernel.plan_predictions(ctx, run, plan).ok();
         ctx.globals = saved;
         ctx.memo.get_mut().clear();
-        let Ok(result) = result else {
-            return kernel.plan_predictions(ctx, run, plan);
-        };
         if self.recent.len() == 16 {
             self.recent.pop_front();
         }
         self.recent.push_back((key, result.clone()));
-        Ok(result)
+        result.map_or_else(|| kernel.plan_predictions(ctx, run, plan), Ok)
     }
 }
 

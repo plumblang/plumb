@@ -12,7 +12,8 @@ enum MatrixData {
 }
 
 #[derive(Clone)]
-pub(super) struct PrecisionNoise {
+#[doc(hidden)]
+pub struct PrecisionNoise {
     matrix: MatrixData,
     slopes: Vec<Q>,
     normalization: Q,
@@ -66,6 +67,9 @@ impl PrecisionNoise {
         selected: &[usize],
         sha: &str,
     ) -> Run<PrecisionFactor> {
+        if selected.is_empty() {
+            return Err(Halt::Unresolved("empty covariance block".into()));
+        }
         let n = self.slopes.len();
         let missing: Vec<_> = (0..n)
             .filter(|i| selected.binary_search(i).is_err())
@@ -121,6 +125,9 @@ impl PrecisionNoise {
 
     // Covariance coordinates are needed for stacking and explicitly correlated data.
     pub(super) fn covariance(&self, selected: &[usize], scale: &Q, sha: &str) -> Run<CovSandwich> {
+        if selected.is_empty() {
+            return Err(Halt::Unresolved("empty covariance block".into()));
+        }
         if selected.len() > EXACT_LDLT_MAX_N {
             return Err(Halt::Unresolved(
                 "this operation requires a covariance block beyond the precision conversion limit"

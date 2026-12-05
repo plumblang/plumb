@@ -354,11 +354,7 @@ impl DiskMemo {
     }
 
     #[doc(hidden)]
-    pub fn audit_report(
-        &self,
-        input: &AuditCacheInput<'_>,
-        expected_ir: &str,
-    ) -> Option<Report> {
+    pub fn audit_report(&self, input: &AuditCacheInput<'_>, expected_ir: &str) -> Option<Report> {
         if !is_sha256_hex(expected_ir) {
             return None;
         }
@@ -382,11 +378,7 @@ impl DiskMemo {
     }
 
     #[doc(hidden)]
-    pub fn save_audit_report(
-        &self,
-        input: &AuditCacheInput<'_>,
-        report: &Report,
-    ) -> Option<()> {
+    pub fn save_audit_report(&self, input: &AuditCacheInput<'_>, report: &Report) -> Option<()> {
         if !is_sha256_hex(&report.ir_sha256)
             || report
                 .diagnostics

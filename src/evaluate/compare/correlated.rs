@@ -104,12 +104,14 @@ pub(super) fn assemble(
     let total = runs.iter().map(|r| r.selected.len()).sum();
     let mut matrix = CovSandwich::zeros(total);
     let mut offsets = Vec::new();
+    let mut enclosed_precision = Vec::new();
     let mut start = 0;
     for r in runs {
         offsets.push(start);
         require_uncertainty(&r.unspecified_uncertainty)?;
         let block = selected_noise(prog, &r.noise, &r.selected)?
             .ok_or_else(|| Halt::Failed("cross covariance requires Gaussian noise".into()))?;
+        enclosed_precision.push(matches!(&r.noise, Noise::Precision(..)) && block.hi.is_some());
         matrix.add_block(&block, start);
         start += r.selected.len();
     }
@@ -227,18 +229,20 @@ pub(super) fn assemble(
                             }
                         } else if let Some(q) = value {
                             // Compare against the primitive, before any cross-entry rounding envelope.
-                            let (run, off) = if u < split {
-                                (a, offsets[i])
-                            } else {
-                                (b, offsets[j])
-                            };
+                            let run_index = if u < split { i } else { j };
+                            let (run, off) = (&runs[run_index], offsets[run_index]);
                             let row = run.selected[r - off];
                             let col = run.selected[s - off];
                             let matches = match &run.noise {
                                 Noise::Dense(d, sha) => dense_cell(prog, d, sha, row, col)? == q,
                                 Noise::Cov(c, _) => c.lo[row][col] == q && c.upper()[row][col] == q,
                                 Noise::Precision(..) => {
-                                    matrix.lo[r][s] == q && matrix.upper()[r][s] == q
+                                    if enclosed_precision[run_index] {
+                                        return Err(Halt::Unresolved(
+                                            "cannot verify the supplied covariance entries against a precision block enclosed numerically".into(),
+                                        ));
+                                    }
+                                    matrix.lo[r][s] == q
                                 }
                                 Noise::Sigma(sig) if row == col => {
                                     sig[row].sq().exact() == Some(&q)

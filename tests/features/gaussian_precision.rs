@@ -230,6 +230,94 @@ fn precision_requires_one_matrix_argument() {
 }
 
 #[test]
+fn precision_fit_refuses_an_empty_selection() {
+    let source = SOURCE
+        .replace("mask[\"keep\"] == 1", "mask[\"keep\"] == -1")
+        .replace("fit summary: observed", "fit summary: selected");
+    let report = checked(
+        &source,
+        &fixture(2, matrix(2, [["4", "1"], ["1", "2"]], "1")),
+    );
+    let fit = &report.findings["summary"];
+    assert!(
+        matches!(&fit.disposition, Disposition::Evaluated {
+            outcome: Outcome::Unresolved { detail, .. },
+        } if detail == "empty covariance block"),
+        "{fit:?}"
+    );
+}
+
+#[test]
+fn correlated_covariance_requires_certifiable_precision_entries() {
+    let mut store = MemoryStore::default();
+    let mut put = |path: &str, bytes: Vec<u8>| {
+        let sha = format!("{:x}", Sha256::digest(&bytes));
+        store.insert_path(path, sha.clone(), bytes);
+        sha
+    };
+    let axes = |ids: &[&str]| {
+        json!({
+            "schema_version": "plumb.axis_manifest/v1",
+            "id": "test",
+            "items": ids.iter().map(|id| json!({
+                "id": id, "role": "signal", "unit": "1", "coordinate": ""
+            })).collect::<Vec<_>>()
+        })
+        .to_string()
+        .into_bytes()
+    };
+    put("left.json", axes(&["left"]));
+    put("right.json", axes(&["right"]));
+    let joint_sha = put("joint.json", axes(&["left", "right"]));
+    put(
+        "cross.json",
+        json!({
+            "schema_version": "plumb.matrix/v1", "id": "cross",
+            "axis_manifest_sha256": joint_sha, "labels": ["left", "right"],
+            "entries": [["10/3", "1/10"], ["1/10", "1"]]
+        })
+        .to_string()
+        .into_bytes(),
+    );
+    put("p.csv", b"0.3\n".to_vec());
+    put(
+        "p.json",
+        json!({
+            "schema_version": "plumb.matrix/v1", "id": "precision",
+            "labels": ["left"], "entries": [["3/10"]]
+        })
+        .to_string()
+        .into_bytes(),
+    );
+    let source = r#"
+role signal: Dimensionless
+artifact left_axis: Axes from "left.json"
+artifact right_axis: Axes from "right.json"
+artifact joint_axis: Axes from "joint.json"
+artifact cross: Matrix from "cross.json" axes joint_axis
+artifact p: CSV layout matrix from "p.csv" axes left_axis, left_axis
+measurement a: Vector[left_axis, Dimensionless] { value 0 noise gaussian(precision = p) }
+measurement b: Vector[right_axis, Dimensionless] { value 0 noise gaussian(sigma = 1) }
+correlated pair: a, b cov cross
+theory zero { predict signal = 0 }
+compare joint: a, b ~ zero accept chi2 < 1 by gaussian_ldlt
+"#;
+    let exact = source.replace(
+        "CSV layout matrix from \"p.csv\" axes left_axis, left_axis",
+        "Matrix from \"p.json\" axes left_axis",
+    );
+    score(&checked(&exact, &store), "joint", q_int(0), "compared");
+    let report = checked(source, &store);
+    let joint = &report.findings["joint"];
+    assert!(
+        matches!(&joint.disposition, Disposition::Evaluated {
+            outcome: Outcome::Unresolved { detail, .. },
+        } if detail.contains("precision block enclosed numerically")),
+        "{joint:?}"
+    );
+}
+
+#[test]
 fn typed_precision_uses_the_inverse_square_unit_scale() {
     let mut store = MemoryStore::default();
     let axes = json!({
