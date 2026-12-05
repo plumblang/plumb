@@ -12,9 +12,10 @@
     },
     "std.astronomy.candles.frb_dm_z": {
       "path": "astronomy/candles/frb_dm_z.plumb",
-      "sha256": "ed5441458fbb0ed8bb1d1ed7c42a551440310f44de5129eef59f73c8d50a2b53",
-      "byte_length": 6225,
-      "revision": 1,
+      "sha256": "0046ef4793dcf757762394bd55103128ffb8c4c7b584237a4479ff1c495784f4",
+      "byte_length": 6767,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core",
         "std.cosmology.flrw"

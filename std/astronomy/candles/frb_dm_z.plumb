@@ -68,10 +68,12 @@ assumption ontology.frb_james_background: PhysicalOntology "Use the James et al.
 assumption stat.frb_james_posterior: StatisticalModel "Use the James et al. Table 5 marginalized 95% H0 confidence interval constructed with the stated Feldman–Cousins prescription, FRB population, priors, SNR model and survey selection."
 
 -- James et al. Table 5, H0 = 73.0 -13/+29 km/s/Mpc (95%).
+-- Lineage names all 22 Table 2 CRAFT/ICS bursts as frb_YYYYMMDD, so Macquart
+-- FRB 190611 and James 20190611.2 are the same frb_20190611 event.
 inference james_frb_hubble_constant: cosmo.hubble_constant {
   value 73 km/s/Mpc
   noise published_interval(lower = 60 km/s/Mpc, upper = 102 km/s/Mpc, level = 0.95) assuming stat.frb_james_posterior
-  derived from benchmark.james_2022_frb_survey_likelihood, benchmark.frb_180924, benchmark.frb_181112, benchmark.frb_190102, benchmark.frb_190608, benchmark.frb_190611, benchmark.frb_190711
+  derived from benchmark.james_2022_frb_survey_likelihood, benchmark.frb_20191001, benchmark.frb_20200430, benchmark.frb_20200906, benchmark.frb_20210807, benchmark.frb_20200627, benchmark.frb_20210320, benchmark.frb_20210809, benchmark.frb_20211203, benchmark.frb_20180924, benchmark.frb_20181112, benchmark.frb_20190102, benchmark.frb_20190608, benchmark.frb_20190611, benchmark.frb_20190711, benchmark.frb_20190714, benchmark.frb_20191228, benchmark.frb_20210117, benchmark.frb_20210214, benchmark.frb_20210407, benchmark.frb_20210912, benchmark.frb_20211127, benchmark.frb_20211212
   conditioned on james_posterior requires ontology.frb_james_background, calibration.frb_milky_way, stat.frb_host_dispersion, stat.frb_cosmic_dispersion, calibration.frb_detection_selection
 }
 
