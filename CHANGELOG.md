@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+### Core Language & Verification Kernels
+
+- **Gaussian precision matrices:** `noise gaussian(precision = P)` scores observations directly against released symmetric positive definite inverse covariance matrices (with unit scaling, row-mask marginalization, `"includes"` nuisance pooling, and linear-fit factor emission).
+- **Quantified certified quadrature:** `certified_quadrature` claims now verify integral bounds over finite `forall` parameter boxes (including parameter-dependent integration limits), with certified conflict detection and `unresolved bound_too_loose` when the work budget is exhausted.
+- **Bounded systematic budget projection & verdict parity:** `consistency_graph` now projects singleton and dual lower bounds along bounded systematic directions, and validated passes that rely on a nonzero bounded shift now report `systematics_limited` with `chi2_no_sys.lo` and `chi2_with_sys.hi`, matching the exact affine solver.
+- **Substantial verification & Lean speed-ups:** faster dyadic rational arithmetic, outward-rounded intervals, component-aware Bareiss LDLT factorization, parallelized Lean 4 claim verification with cached native kernel compilation, prediction/certificate reuse in consistency search, and work-stealing `plumb validate`.
+
+### CLI, Caching & Editors
+
+- **Authenticated audit & scope-pack cache:** added MAC-verified persistent caching keyed by a full cryptographic build ID, along with `plumb cache status` and `plumb cache clean [--all]`.
+- **Editor syntax updates:** updated VS Code TextMate and `tree-sitter-plumb` grammars for `precision` Gaussian noise and quantified `certified_quadrature` syntax.
+
 ## [0.1.0] - 2026-12-04
 
 ### Migrating from 0.0.1
