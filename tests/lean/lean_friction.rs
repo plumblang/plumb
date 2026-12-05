@@ -47,7 +47,7 @@ fn sandboxed(doctor: &Value) -> bool {
     doctor["available"] == true
         && (!doctor["backend"]["bwrap"].is_null()
             || !doctor["backend"]["namespace"].is_null()
-            || (cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file()))
+            || !doctor["backend"]["sandbox_exec"].is_null())
 }
 
 fn verified(finding: &Value) {

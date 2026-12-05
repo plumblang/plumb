@@ -195,6 +195,12 @@ impl Drop for Client {
     }
 }
 
+/// Definition targets outside the open document come back with symlinks resolved
+/// (`/var` is `/private/var` on macOS).
+fn target_uri(path: &Path) -> String {
+    uri(&path.canonicalize().unwrap())
+}
+
 fn uri(path: &Path) -> String {
     use std::fmt::Write;
     let mut uri = "file://".to_owned();
@@ -418,6 +424,7 @@ fn hover_and_definition_follow_aliases_overlays_and_embedded_std() {
     .unwrap();
     let uri = uri(&workspace.join("model.plumb"));
     let helper_uri = self::uri(&helper);
+    let helper_target = target_uri(&helper);
     let mut client = Client::start(root.path());
     client.initialize(&workspace);
     let text = concat!(
@@ -451,14 +458,14 @@ fn hover_and_definition_follow_aliases_overlays_and_embedded_std() {
     assert_eq!(local["uri"], uri);
     assert_eq!(local["range"]["start"], json!({"line": 4, "character": 4}));
     let imported = client.at("textDocument/definition", &uri, 4, 18);
-    assert_eq!(imported["uri"], helper_uri);
+    assert_eq!(imported["uri"], helper_target);
     assert_eq!(
         imported["range"]["start"],
         json!({"line": 1, "character": 4})
     );
     assert_eq!(
         client.at("textDocument/definition", &uri, 0, 10)["uri"],
-        helper_uri
+        helper_target
     );
     let std = client.at("textDocument/definition", &uri, 5, 20);
     let std_uri = std["uri"].as_str().unwrap();
@@ -647,7 +654,7 @@ fn definition_prefers_workspace_parent_std_source() {
     let document = uri(&project.join("uses_core.plumb"));
     assert_empty(client.open(&document, "def speed: m/s = c\n"));
     let location = client.at("textDocument/definition", &document, 0, 17);
-    assert_eq!(location["uri"], uri(&core));
+    assert_eq!(location["uri"], target_uri(&core));
     assert_eq!(
         location["range"]["start"],
         json!({"line": 2, "character": 11})
@@ -712,7 +719,7 @@ fn unlocked_imports_start_at_the_document_parent() {
     ));
     assert_eq!(
         client.at("textDocument/definition", &document, 1, 17)["uri"],
-        uri(&helper)
+        target_uri(&helper)
     );
     client.finish(true);
 }
@@ -736,7 +743,7 @@ fn imports_discover_a_lock_above_the_opened_folder() {
     assert_empty(client.open(&document, source));
     assert_eq!(
         client.at("textDocument/definition", &document, 1, 17)["uri"],
-        uri(&helper)
+        target_uri(&helper)
     );
     client.finish(true);
 }

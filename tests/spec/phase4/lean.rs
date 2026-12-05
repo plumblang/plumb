@@ -52,7 +52,7 @@ fn lean_test_available(info: &Value, needs_lake: bool, require_lean: Option<&str
     let backend = &info["backend"];
     let sandboxed = backend["bwrap"].is_string()
         || backend["namespace"].is_string()
-        || (cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file());
+        || backend["sandbox_exec"].is_string();
     let available =
         info["available"] == true && (!needs_lake || (backend["lake"].is_string() && sandboxed));
     let required = match require_lean.map(|value| value.trim().to_ascii_lowercase()) {

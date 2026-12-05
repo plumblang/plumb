@@ -1977,7 +1977,10 @@ claim direct : proposal.p <= 0 by lean "probe.lean"
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
     };
     let info = cli(&["doctor", "--lean", "--json"]);
-    if info["available"] != true {
+    let sandboxed = ["bwrap", "namespace", "sandbox_exec"]
+        .iter()
+        .any(|key| info["backend"][key].is_string());
+    if info["available"] != true || !sandboxed {
         assert_ne!(
             std::env::var("PLUMB_REQUIRE_LEAN").as_deref(),
             Ok("1"),
