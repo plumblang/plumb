@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     fs,
-    io::{Read, Write},
+    io::Write,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -209,6 +209,7 @@ impl DiskMemo {
 
     #[cfg(unix)]
     fn open_at(workspace: &Path, path: &Path, home: Option<&Path>) -> Option<Self> {
+        use std::io::Read;
         use std::os::unix::fs::MetadataExt;
         let private = |p: &Path| super::lean::validate_cache_path(workspace, p, home, true).ok();
         let root = private(path)?;

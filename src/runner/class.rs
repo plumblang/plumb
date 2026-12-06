@@ -462,12 +462,14 @@ fn run(
     let solver = request.solver;
     let ini = solver.config(&request.inputs, max_ell)?;
     let camb_run = matches!(solver, Solver::Camb(_));
-    let mut temporary = tempfile::Builder::new();
+    let temporary = tempfile::Builder::new();
     #[cfg(unix)]
-    {
+    let temporary = {
         use std::os::unix::fs::PermissionsExt;
+        let mut temporary = temporary;
         temporary.permissions(fs::Permissions::from_mode(0o700));
-    }
+        temporary
+    };
     let tmp = temporary.tempdir()?;
     let (executable_sha256, data) = snapshot_point(tmp.path(), solver)?;
     // The executable bytes identify the solver before its reported version is available.
