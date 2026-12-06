@@ -322,8 +322,9 @@ pub fn render_trace(receipt: &Receipt, obligation_filter: Option<&str>) -> Strin
                 ));
                 if let Some(d) = &a.discharged_by {
                     out.push_str(&format!(
-                        "    discharged by {}{} (axioms: [{}])\n",
+                        "    discharged by {} ({}){} (axioms: [{}])\n",
                         d.claim,
+                        d.checker,
                         d.theorem
                             .as_ref()
                             .map(|n| format!(" via {n}"))

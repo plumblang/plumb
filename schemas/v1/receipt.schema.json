@@ -252,9 +252,10 @@
         "discharged_by": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["claim", "theorem", "axioms"],
+          "required": ["claim", "checker", "theorem", "axioms"],
           "properties": {
             "claim": {"type": "string"},
+            "checker": {"type": "string"},
             "theorem": {"type": ["string", "null"]},
             "axioms": {"type": "array", "items": {"type": "string"}}
           }

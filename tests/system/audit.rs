@@ -1022,13 +1022,13 @@ fn verified_mathematical_premises_reach_conditioned_audit_blocks() {
     for id in ["frozen::distant", "frozen::global_joint"] {
         let f = &report.findings[id];
         assert_eq!(f.disposition.class_key(), "compared");
+        let proof = f.assumptions.assumptions["calibration.reviewed"]
+            .discharged_by
+            .as_ref()
+            .unwrap();
         assert_eq!(
-            f.assumptions.assumptions["calibration.reviewed"]
-                .discharged_by
-                .as_ref()
-                .unwrap()
-                .claim,
-            "identity"
+            (proof.claim.as_str(), proof.checker.as_str()),
+            ("identity", "exact_rational")
         );
     }
     for kind in [

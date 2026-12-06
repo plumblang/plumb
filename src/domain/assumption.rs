@@ -18,6 +18,7 @@ pub enum AssumptionKind {
 #[serde(deny_unknown_fields)]
 pub struct DischargedBy {
     pub claim: String,
+    pub checker: String,
     pub theorem: Option<String>,
     pub axioms: Vec<String>,
 }

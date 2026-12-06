@@ -1171,6 +1171,7 @@ pub fn evaluate_obligations(
                 .and_then(|a| a.discharge.as_ref())
                 && let Some(f) = findings.get(&d.claim.dotted())
                 && upstream_state(&f.disposition).is_none()
+                && let Some(checker) = &f.checker_id
             {
                 let theorem = match &f.premise_admissibility {
                     PremiseAdmissibility::Witnessed { witness }
@@ -1190,6 +1191,7 @@ pub fn evaluate_obligations(
                     .collect();
                 a.discharged_by = Some(crate::domain::assumption::DischargedBy {
                     claim: d.claim.dotted(),
+                    checker: checker.clone(),
                     theorem,
                     axioms,
                 });

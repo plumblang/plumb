@@ -563,7 +563,10 @@ claim use_fact : 2 == 2 assuming math.p by exact_rational
         .args(["trace", "receipt/receipt.json", "use_fact"])
         .output()
         .unwrap();
-    assert!(String::from_utf8_lossy(&trace.stdout).contains("discharged by supply via Demo.valid"));
+    assert!(
+        String::from_utf8_lossy(&trace.stdout)
+            .contains("discharged by supply (lean) via Demo.valid")
+    );
     for theorem in ["wrong", "tainted"] {
         fs::write(
             &path,

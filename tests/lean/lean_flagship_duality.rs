@@ -124,6 +124,7 @@ fn lean_reciprocity_reaches_the_distance_duality_audit() {
 
         let proof = &assumptions[PREMISE]["discharged_by"];
         assert_eq!(proof["claim"], CLAIM, "{block}");
+        assert_eq!(proof["checker"], "lean", "{block}");
         assert_eq!(proof["theorem"], THEOREM, "{block}");
         assert_eq!(proof["axioms"], serde_json::json!([AXIOM]), "{block}");
 
@@ -131,7 +132,7 @@ fn lean_reciprocity_reaches_the_distance_duality_audit() {
         trace.arg("trace").arg(receipt_path).arg(BLOCK);
         let trace = run(trace);
         for line in [
-            &format!("discharged by {CLAIM} via {THEOREM} (axioms: [{AXIOM}])"),
+            &format!("discharged by {CLAIM} (lean) via {THEOREM} (axioms: [{AXIOM}])"),
             OBSERVATION,
             "stat.gaussian_compressed",
             "regime.flat_lcdm_background",
