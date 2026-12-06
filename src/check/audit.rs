@@ -250,6 +250,49 @@ pub(super) fn routing_premises(
     groups
 }
 
+/// The deeper observations declaring `supersedes_for observation when not ...` for any of
+/// `premises`, each with the premises it routes around. Under an audit only the referee's routes count.
+pub(super) fn promotion_targets(
+    p: &ResolvedProgram,
+    scope: Option<&str>,
+    observation: &str,
+    premises: &[String],
+) -> Vec<(String, Vec<String>)> {
+    let target = symbol_id(p, observation);
+    let revoked = |unless: &BTreeSet<SymbolId>| -> Vec<String> {
+        premises
+            .iter()
+            .filter(|premise| unless.contains(&symbol_id(p, premise)))
+            .cloned()
+            .collect()
+    };
+    let mut found = BTreeMap::new();
+    if let Some(scope) = scope {
+        for (name, unless) in routes(p, scope)
+            .remove(&target)
+            .into_iter()
+            .flat_map(|c| c.into_values())
+        {
+            found.insert(name.to_owned(), revoked(&unless));
+        }
+    } else {
+        for obs in p.observables.values() {
+            for stage in &obs.stages {
+                if let Stage::SupersedesFor { target: t, unless } = &stage.node
+                    && symbol_id(p, &t.dotted()) == target
+                {
+                    let unless = unless.iter().map(|u| symbol_id(p, &u.dotted())).collect();
+                    found.insert(obs.name.clone(), revoked(&unless));
+                }
+            }
+        }
+    }
+    found
+        .into_iter()
+        .filter(|(_, revoked)| !revoked.is_empty())
+        .collect()
+}
+
 pub(super) fn supersedable_observations(p: &ResolvedProgram, scope: &str) -> BTreeSet<SymbolId> {
     routes(p, scope).into_keys().collect()
 }

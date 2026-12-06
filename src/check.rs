@@ -3,6 +3,7 @@ use crate::evaluate::ledger::{discharge_suppliers, own_obligation_ledger};
 #[doc(hidden)]
 pub mod audit;
 mod audit_summary;
+mod goals;
 
 use crate::domain::{
     AssumptionLedger, AuditBody, CoverageMatrix, Disposition, ExecutionState, Finding, Outcome,
@@ -895,7 +896,15 @@ pub(crate) fn check_with_memo(
             ]
         })
         .collect();
-    findings.retain(|id, _| resolved.entry_obligations.contains(id) || synthetic.contains(id));
+    let retained = |id: &String| resolved.entry_obligations.contains(id) || synthetic.contains(id);
+    let open_goals = goals::open_goals(
+        elaborated,
+        &findings,
+        findings.keys().filter(|id| retained(id)),
+        &routed,
+        audit.map(|a| a.scope),
+    );
+    findings.retain(|id, _| retained(id));
 
     let expectations = elaborated
         .expectations
@@ -926,7 +935,7 @@ pub(crate) fn check_with_memo(
     Report {
         backend_point: None,
         audit_summary,
-        open_goals: Vec::new(),
+        open_goals,
         scope_id: audit.map(|a| a.scope.to_owned()),
         scope_notes: elaborated
             .resolved

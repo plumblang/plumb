@@ -951,7 +951,7 @@ impl<'a> Kernel<'a> {
                     .map(|(_, halt)| halt)
             };
             let missing_bridge_grants = if p.audit_scope.is_none()
-                && matches!(local_plan, Some(Err(PlanError::Missing(_))))
+                && matches!(local_plan, Some(Err(PlanError::Missing { .. })))
                 && let Some(model) = model
             {
                 missing_role_grants(p, model, &roles)
@@ -1133,7 +1133,7 @@ impl<'a> Kernel<'a> {
                         self.bridge_id = Some(plan.id());
                         Ok(Model::Plan(plan))
                     }
-                    Some(Err(PlanError::Missing(detail))) => missing(detail.clone()),
+                    Some(Err(PlanError::Missing { detail, .. })) => missing(detail.clone()),
                     Some(Err(PlanError::Ambiguous { detail, .. })) => Err(Halt::Blocked(
                         RefusalReason::AmbiguousBridge,
                         None,

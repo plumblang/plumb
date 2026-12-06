@@ -1,0 +1,326 @@
+//! Typed open goals: what a module, theory or scope still needs before its findings settle.
+
+use super::audit::{Routed, block, promotion_targets};
+use crate::domain::goals::{GoalKind, OpenGoal, ResolutionPath, sort_goals, unit_suffix};
+use crate::domain::{Disposition, Finding, RefusalReason, UnassessedReason};
+use crate::evaluate::graph::{Node, Target, lineage};
+use crate::evaluate::roles::{ModelRef, missing_roles, model_ref};
+use crate::syntax::ast::Stage;
+use crate::syntax::ir::{ElaboratedProgram, ResolvedCompare};
+use crate::syntax::parser::type_text;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Open goals of the findings in `roots`, attributed to the obligation that blocks each of them.
+/// Goals never feed a disposition or an audit status.
+pub(super) fn open_goals<'a>(
+    program: &ElaboratedProgram,
+    findings: &BTreeMap<String, Finding>,
+    roots: impl IntoIterator<Item = &'a String>,
+    routed: &Routed,
+    audit_scope: Option<&str>,
+) -> Vec<OpenGoal> {
+    let mut causes = BTreeSet::new();
+    for id in roots {
+        causes.insert(root_cause(findings, id));
+    }
+    let mut goals = Vec::new();
+    for id in causes {
+        let Some(finding) = findings.get(id) else {
+            continue;
+        };
+        let scope = audit_scope.map(|scope| id.rsplit_once("::").map_or(scope, |(own, _)| own));
+        let goals_of = Goals {
+            program,
+            id,
+            compare: program
+                .resolved
+                .compares
+                .contains_key(id)
+                .then(|| block(&program.resolved, routed, id)),
+            scope,
+        };
+        goals.extend(goals_of.of(finding));
+    }
+    goals.extend(unproved_assumption_goals());
+    sort_goals(goals)
+}
+
+/// Undischarged burn-down targets become `unproved_assumption` goals once the reachable
+/// assumptions are classified; they never block a scope block.
+fn unproved_assumption_goals() -> Vec<OpenGoal> {
+    Vec::new()
+}
+
+fn root_cause<'a>(findings: &'a BTreeMap<String, Finding>, id: &'a str) -> &'a str {
+    let mut current = id;
+    let mut seen = BTreeSet::new();
+    while seen.insert(current)
+        && let Some(Finding {
+            disposition:
+                Disposition::Blocked {
+                    reason: RefusalReason::BlockedByUpstream,
+                    blocked_by: Some(upstream),
+                    ..
+                },
+            ..
+        }) = findings.get(current)
+        && findings.contains_key(upstream)
+    {
+        current = upstream;
+    }
+    current
+}
+
+fn reason_text(reason: RefusalReason) -> String {
+    serde_json::to_value(reason)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+struct Goals<'a> {
+    program: &'a ElaboratedProgram,
+    id: &'a str,
+    compare: Option<&'a ResolvedCompare>,
+    scope: Option<&'a str>,
+}
+
+impl Goals<'_> {
+    fn of(&self, finding: &Finding) -> Vec<OpenGoal> {
+        match &finding.disposition {
+            Disposition::Unassessed {
+                reason: UnassessedReason::OpenObligation,
+            } => {
+                let phenomenon = finding
+                    .measures
+                    .get("phenomenon")
+                    .filter(|text| !text.is_empty())
+                    .map_or_else(String::new, |text| format!(": {text}"));
+                vec![self.missing_data(
+                    None,
+                    "open_obligation",
+                    format!("open obligation `{}` has no evidence{phenomenon}", self.id),
+                )]
+            }
+            Disposition::Blocked {
+                reason:
+                    reason @ (RefusalReason::UnknownDatasetDependence
+                    | RefusalReason::MissingAsset
+                    | RefusalReason::UnspecifiedUncertainty),
+                blocked_by,
+                detail,
+            } => {
+                let observation = blocked_by
+                    .as_deref()
+                    .filter(|name| self.program.resolved.observables.contains_key(*name))
+                    .map(str::to_owned)
+                    .or_else(|| self.single_observation());
+                vec![self.missing_data(observation, &reason_text(*reason), detail.clone())]
+            }
+            Disposition::Blocked {
+                reason: RefusalReason::MissingBridge,
+                blocked_by,
+                detail,
+            } => self.missing_predictions(blocked_by.as_deref(), detail),
+            Disposition::Blocked {
+                reason:
+                    reason
+                    @ (RefusalReason::IncompatibleConditioning | RefusalReason::MissingAssumption),
+                blocked_by,
+                detail,
+            } => self.broken_premises(finding, *reason, blocked_by.as_deref(), detail),
+            _ => Vec::new(),
+        }
+    }
+
+    fn theory(&self) -> Option<String> {
+        let p = &self.program.resolved;
+        match model_ref(p, self.compare?)? {
+            ModelRef::Theory(theory) => Some(theory.name.clone()),
+            ModelRef::Bridge(bridge) => {
+                crate::evaluate::graph::bridge_theory(p, bridge).map(|t| t.name.clone())
+            }
+        }
+    }
+
+    fn single_observation(&self) -> Option<String> {
+        match self.compare?.observed.as_slice() {
+            [only] => Some(only.dotted()),
+            _ => None,
+        }
+    }
+
+    fn missing_data(&self, observation: Option<String>, reason: &str, detail: String) -> OpenGoal {
+        let target = observation.clone().unwrap_or_else(|| self.id.to_owned());
+        let mut goal = OpenGoal::new(GoalKind::MissingData, Some(self.id), &target, detail);
+        goal.observation = observation;
+        goal.resolution_paths = vec![ResolutionPath::SupplyEmpiricalInput {
+            target,
+            reason: reason.to_owned(),
+        }];
+        goal
+    }
+
+    fn missing_predictions(&self, blocked_by: Option<&str>, detail: &str) -> Vec<OpenGoal> {
+        let p = &self.program.resolved;
+        let theory = self.theory();
+        let mut missing: BTreeMap<String, (Option<String>, BTreeSet<String>)> = self
+            .compare
+            .map(|compare| missing_roles(self.program, compare))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|m| (m.role, (Some(m.observation), m.coordinate_axes)))
+            .collect();
+        if let Some(role) = blocked_by.and_then(|r| p.canonical_role(r))
+            && !missing.contains_key(role)
+        {
+            missing.insert(
+                role.to_owned(),
+                (self.single_observation(), BTreeSet::new()),
+            );
+        }
+        if missing.is_empty() {
+            let mut goal = OpenGoal::new(
+                GoalKind::MissingPrediction,
+                Some(self.id),
+                self.id,
+                detail.to_owned(),
+            );
+            goal.theory = theory;
+            goal.observation = self.single_observation();
+            return vec![goal];
+        }
+        missing
+            .into_iter()
+            .map(|(role, (observation, axes))| {
+                let unit = p
+                    .roles
+                    .get(&role)
+                    .map_or_else(|| "?".to_owned(), |r| type_text(&r.ty));
+                let owner = theory.clone().unwrap_or_else(|| "the model".to_owned());
+                let on = observation
+                    .as_ref()
+                    .map_or_else(String::new, |o| format!(" for `{o}`"));
+                let mut goal = OpenGoal::new(
+                    GoalKind::MissingPrediction,
+                    Some(self.id),
+                    &role,
+                    format!("`{owner}` predicts no `{role}`{}{on}", unit_suffix(&unit)),
+                );
+                let axes: Vec<_> = axes.into_iter().collect();
+                goal.resolution_paths = theory
+                    .iter()
+                    .map(|theory| ResolutionPath::AddPredictionArm {
+                        theory: theory.clone(),
+                        role: role.clone(),
+                        expected_unit: unit.clone(),
+                        coordinate_axes: axes.clone(),
+                    })
+                    .collect();
+                goal.observation = observation;
+                goal.role = Some(role);
+                goal.expected_unit = Some(unit);
+                goal.coordinate_axes = axes;
+                goal.theory = theory.clone();
+                goal
+            })
+            .collect()
+    }
+
+    fn broken_premises(
+        &self,
+        finding: &Finding,
+        reason: RefusalReason,
+        blocked_by: Option<&str>,
+        detail: &str,
+    ) -> Vec<OpenGoal> {
+        let p = &self.program.resolved;
+        let mut by_observation: BTreeMap<Option<String>, BTreeSet<String>> = finding
+            .measures
+            .iter()
+            .filter_map(|(key, value)| {
+                let observation = key.strip_prefix("conditioning.missing.")?;
+                Some((
+                    Some(observation.to_owned()),
+                    value.split(',').map(str::to_owned).collect(),
+                ))
+            })
+            .collect();
+        if by_observation.is_empty()
+            && let Some(premise) = blocked_by.filter(|id| p.assumptions.contains_key(*id))
+        {
+            let observation = self
+                .requiring(premise)
+                .or_else(|| self.single_observation());
+            by_observation.insert(observation, BTreeSet::from([premise.to_owned()]));
+        }
+        if by_observation.is_empty() {
+            if reason != RefusalReason::MissingAssumption {
+                return Vec::new();
+            }
+            by_observation.insert(None, BTreeSet::new());
+        }
+        let theory = self.theory();
+        by_observation
+            .into_iter()
+            .map(|(observation, premises)| {
+                let premises: Vec<_> = premises.into_iter().collect();
+                let target = observation.clone().unwrap_or_else(|| self.id.to_owned());
+                let summary = match &observation {
+                    Some(o) if !premises.is_empty() => format!(
+                        "`{o}` requires `{}`, which the model does not grant",
+                        premises.join("`, `")
+                    ),
+                    _ => detail.to_owned(),
+                };
+                let mut goal =
+                    OpenGoal::new(GoalKind::BrokenPremise, Some(self.id), &target, summary);
+                if let Some(o) = &observation
+                    && !premises.is_empty()
+                {
+                    for (deeper, revoked) in promotion_targets(p, self.scope, o, &premises) {
+                        goal.promotion_target.get_or_insert_with(|| deeper.clone());
+                        goal.resolution_paths
+                            .push(ResolutionPath::PromoteViaSupersedes {
+                                from_observation: o.clone(),
+                                to_observation: deeper,
+                                revoked_premises: revoked,
+                            });
+                    }
+                    goal.resolution_paths
+                        .push(ResolutionPath::SupplyTransferBridge {
+                            observation: o.clone(),
+                            revoked_premises: premises.clone(),
+                        });
+                }
+                goal.observation = observation;
+                goal.missing_or_revoked_premises = premises;
+                goal.theory = theory.clone();
+                goal
+            })
+            .collect()
+    }
+
+    /// The observation in the compared lineage whose conditioning requires `premise`.
+    fn requiring(&self, premise: &str) -> Option<String> {
+        let compare = self.compare?;
+        let p = &self.program.resolved;
+        let roots: Vec<String> = compare.observed.iter().map(|o| o.dotted()).collect();
+        let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
+        lineage(self.program, &roots)
+            .into_iter()
+            .find_map(|target| {
+                let Target::Node(Node::Observable(name)) = target else {
+                    return None;
+                };
+                p.observables[&name]
+                    .stages
+                    .iter()
+                    .any(|stage| {
+                        matches!(&stage.node, Stage::Conditioned { requires, .. }
+                            if requires.iter().any(|r| r.dotted() == premise))
+                    })
+                    .then_some(name)
+            })
+    }
+}

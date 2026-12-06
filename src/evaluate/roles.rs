@@ -81,7 +81,8 @@ pub(crate) struct Producer<'p> {
 
 #[derive(Debug, Clone)]
 pub(crate) enum PlanError {
-    Missing(String),
+    /// No producer reaches `role`, which the comparison or another arm reads.
+    Missing { role: String, detail: String },
     Ambiguous {
         role: String,
         owners: Vec<String>,
@@ -361,7 +362,7 @@ pub(crate) fn has_theory_authority(program: &ElaboratedProgram, theory: &Resolve
             b.targets.iter().any(|r| {
                 !matches!(
                     trusted_search.producer(&r.dotted()),
-                    Err(PlanError::Missing(_))
+                    Err(PlanError::Missing { .. })
                 )
             })
         })
@@ -730,6 +731,15 @@ fn constraint_roots(theory: &ResolvedTheory) -> impl Iterator<Item = (&Expr, Vec
         .map(|constraint| (&constraint.predicate, Vec::new()))
 }
 
+impl PlanError {
+    fn missing(role: &str, detail: String) -> Self {
+        Self::Missing {
+            role: role.to_owned(),
+            detail,
+        }
+    }
+}
+
 impl<'p> Search<'p, '_> {
     fn producer(&mut self, role: &str) -> Result<Producer<'p>, PlanError> {
         if let Some(hit) = self.memo.get(role) {
@@ -751,10 +761,10 @@ impl<'p> Search<'p, '_> {
         if let Some(bridge) = self.named {
             return match bridge.arm(role) {
                 Some(arm) => Ok(direct(bridge, arm)),
-                None => Err(PlanError::Missing(format!(
-                    "prediction `{}` does not target role `{role}`",
-                    bridge.name
-                ))),
+                None => Err(PlanError::missing(
+                    role,
+                    format!("prediction `{}` does not target role `{role}`", bridge.name),
+                )),
             };
         }
         // The nearest theory with a bridge onto the role decides: a child's bridge replaces its parent's.
@@ -772,9 +782,10 @@ impl<'p> Search<'p, '_> {
             }
             match hits.as_slice() {
                 [] => {
-                    return Err(PlanError::Missing(format!(
-                        "no selected prediction for `{role}`"
-                    )));
+                    return Err(PlanError::missing(
+                        role,
+                        format!("no selected prediction for `{role}`"),
+                    ));
                 }
                 [(bridge, arm)] => return Ok(direct(bridge, arm)),
                 [(first, _), (second, _), ..] => {
@@ -791,9 +802,10 @@ impl<'p> Search<'p, '_> {
         }
         let theory = self.chain.first().map_or("?", |t| t.name.as_str());
         if self.active.iter().any(|r| r == role) {
-            return Err(PlanError::Missing(format!(
-                "role `{role}` is only reached through itself"
-            )));
+            return Err(PlanError::missing(
+                role,
+                format!("role `{role}` is only reached through itself"),
+            ));
         }
         self.active.push(role.to_string());
         let mut viable: Vec<(&'p ResolvedReduction, &'p Arm, usize)> = Vec::new();
@@ -813,7 +825,7 @@ impl<'p> Search<'p, '_> {
             for input in &reduction.inputs {
                 match self.producer(&input.dotted()) {
                     Ok(upstream) => hops = hops.max(upstream.hops),
-                    Err(PlanError::Missing(_)) => {
+                    Err(PlanError::Missing { .. }) => {
                         reached = false;
                         break;
                     }
@@ -844,9 +856,12 @@ impl<'p> Search<'p, '_> {
                 hops: *hops,
             }),
             [] => Err({
-                PlanError::Missing(format!(
-                    "no prediction maps theory `{theory}` onto role `{role}`, and no chain of at most {MAX_REDUCTION_HOPS} rules reaches it"
-                ))
+                PlanError::missing(
+                    role,
+                    format!(
+                        "no prediction maps theory `{theory}` onto role `{role}`, and no chain of at most {MAX_REDUCTION_HOPS} rules reaches it"
+                    ),
+                )
             }),
             [(first, ..), (second, ..), ..] => Err(PlanError::Ambiguous {
                 role: role.to_owned(),
@@ -1597,7 +1612,7 @@ fn explore_plan_premises(
                 {
                     plan
                 }
-                Ok(_) | Err(PlanError::Missing(_)) => continue,
+                Ok(_) | Err(PlanError::Missing { .. }) => continue,
                 Err(PlanError::Ambiguous { role, owners, .. }) => {
                     pending.extend(owners.into_iter().map(|owner| {
                         let mut alternate = choices.clone();
@@ -1704,7 +1719,7 @@ pub(crate) fn missing_role_grants(
         }
         for role in std::mem::take(&mut pending) {
             if seen.insert(role.clone())
-                && matches!(search.producer(&role), Err(PlanError::Missing(_)))
+                && matches!(search.producer(&role), Err(PlanError::Missing { .. }))
             {
                 for rule in rules.iter().filter(|rule| rule.arm(&role).is_some()) {
                     grants.extend(rule.grants.iter().map(Path::dotted));
@@ -1916,6 +1931,54 @@ pub(crate) fn compare_plan<'p>(
     let (roles, row_coordinates) = observation_coordinates(p, program, &compare.observed);
     let plan = Plan::build(p, program, model, &roles, row_coordinates, &BTreeMap::new());
     Some(plan.map(|plan| plan.for_obligation(&compare.name)))
+}
+
+/// A role no prediction or rule chain of the compared model reaches.
+pub(crate) struct MissingRole {
+    pub(crate) observation: String,
+    pub(crate) role: String,
+    pub(crate) coordinate_axes: BTreeSet<String>,
+}
+
+/// Every role of the comparison's observations, and every role their arms read, that the model
+/// cannot produce, probed one observed role at a time.
+pub(crate) fn missing_roles(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+) -> Vec<MissingRole> {
+    let p = &program.resolved;
+    let Some(model) = model_ref(p, compare) else {
+        return Vec::new();
+    };
+    let mut missing = BTreeMap::<String, MissingRole>::new();
+    for path in &compare.observed {
+        let (roles, coordinates) = observation_coordinates(p, Some(program), [path]);
+        for role in roles {
+            let Err(PlanError::Missing { role: absent, .. }) =
+                Plan::for_model(program, model, std::slice::from_ref(&role))
+            else {
+                continue;
+            };
+            let entry = missing
+                .entry(absent.clone())
+                .or_insert_with(|| MissingRole {
+                    observation: path.dotted(),
+                    role: absent.clone(),
+                    coordinate_axes: BTreeSet::new(),
+                });
+            if absent == role {
+                entry.coordinate_axes.extend(
+                    coordinates
+                        .get(&role)
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                        .flat_map(|text| row_coordinate_names(text)),
+                );
+            }
+        }
+    }
+    missing.into_values().collect()
 }
 
 /// What the model side of a comparison reads.

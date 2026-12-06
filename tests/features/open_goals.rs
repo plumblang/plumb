@@ -1,0 +1,462 @@
+use plumb::check::{MemoryStore, Report, audit_with_modules, check_with_modules};
+use plumb::domain::{AuditStatus, ExecutionState, GoalKind, OpenGoal, Receipt, ResolutionPath};
+use plumb::evidence::{ReceiptMetadata, build_receipt};
+use plumb::syntax::span::{FileId, SourceFile};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+
+const REFEREE: &str = r#"
+role probe.speed: km/s
+role probe.ratio
+assumption regime.compression: RegimeApproximation
+assumption regime.template: RegimeApproximation
+measurement speed: probe.speed = 10 +- 1 km/s
+measurement ratio: probe.ratio = 2 +- 1
+inference summary: probe.ratio = 2 +- 1 {
+  conditioned on compressed requires regime.compression, regime.template
+}
+scope frozen {
+    check speed_block: speed accept chi2 <= 4
+    check ratio_block: ratio accept chi2 <= 4
+}
+"#;
+
+const CANDIDATE: &str = r#"
+theory proposal {
+  v in [8, 12] km/s
+  x in [1, 3]
+  predict probe.speed = v
+  predict probe.ratio = x
+}
+"#;
+
+fn audit(library: &str, candidate: &str) -> Report {
+    let report = audit_with_modules(
+        &[SourceFile::new("proposal.plumb", candidate)],
+        &BTreeMap::from([(
+            "referee".into(),
+            SourceFile::with_id(FileId(1), "referee.plumb", library),
+        )]),
+        &MemoryStore::default(),
+        "proposal",
+        "frozen",
+        None,
+    );
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+    report
+}
+
+fn check(source: &str, store: &MemoryStore) -> Report {
+    let report = check_with_modules(
+        &[SourceFile::new("module.plumb", source)],
+        &BTreeMap::new(),
+        store,
+    );
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+    report
+}
+
+fn status(report: &Report) -> AuditStatus {
+    report.audit_summary.as_ref().unwrap().status
+}
+
+fn goals(report: &Report, kind: GoalKind) -> Vec<&OpenGoal> {
+    report
+        .open_goals
+        .iter()
+        .filter(|g| g.kind == kind)
+        .collect()
+}
+
+fn only(report: &Report, kind: GoalKind) -> &OpenGoal {
+    match goals(report, kind).as_slice() {
+        [goal] => goal,
+        other => panic!("expected one {kind:?} goal, found {other:#?}"),
+    }
+}
+
+fn with_summary_block(library: &str) -> String {
+    library.replace(
+        "    check ratio_block: ratio accept chi2 <= 4\n",
+        "    check ratio_block: ratio accept chi2 <= 4\n    check summary_block: summary accept chi2 <= 4\n",
+    )
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn receipt(report: &Report) -> Receipt {
+    let receipt = build_receipt(
+        ReceiptMetadata {
+            predecessor_attempt_id: None,
+            target: "proposal.plumb".into(),
+            std_lock_sha256: String::new(),
+            inputs_sha256: String::new(),
+            execution: ExecutionState::Completed,
+        },
+        report.to_audit_body(None),
+    )
+    .unwrap();
+    let parsed: Receipt = serde_json::from_slice(&serde_json::to_vec(&receipt).unwrap()).unwrap();
+    assert_eq!(parsed.body, receipt.body);
+    parsed
+}
+
+#[test]
+fn missing_prediction_names_the_role_unit_and_theory() {
+    let complete = audit(REFEREE, CANDIDATE);
+    assert_eq!(status(&complete), AuditStatus::Consistent);
+    assert!(complete.open_goals.is_empty(), "{:#?}", complete.open_goals);
+
+    let report = audit(
+        REFEREE,
+        &CANDIDATE.replace("  predict probe.speed = v\n", ""),
+    );
+    assert_eq!(status(&report), AuditStatus::Incomplete);
+    let goal = only(&report, GoalKind::MissingPrediction);
+    assert_eq!(
+        goal.id,
+        "goal:frozen::speed_block:missing_prediction:probe.speed"
+    );
+    assert_eq!(goal.block.as_deref(), Some("frozen::speed_block"));
+    assert_eq!(goal.observation.as_deref(), Some("speed"));
+    assert_eq!(goal.role.as_deref(), Some("probe.speed"));
+    assert_eq!(goal.expected_unit.as_deref(), Some("km/s"));
+    assert_eq!(goal.theory.as_deref(), Some("proposal"));
+    assert_eq!(
+        goal.resolution_paths,
+        [ResolutionPath::AddPredictionArm {
+            theory: "proposal".into(),
+            role: "probe.speed".into(),
+            expected_unit: "km/s".into(),
+            coordinate_axes: Vec::new(),
+        }]
+    );
+    assert_eq!(report.open_goals.len(), 1, "{:#?}", report.open_goals);
+}
+
+#[test]
+fn adding_the_missing_arm_exposes_a_certified_conflict() {
+    let missing = audit(
+        REFEREE,
+        &CANDIDATE.replace("  predict probe.ratio = x\n", ""),
+    );
+    assert_eq!(status(&missing), AuditStatus::Incomplete);
+    only(&missing, GoalKind::MissingPrediction);
+
+    let conflict = audit(
+        REFEREE,
+        &CANDIDATE.replace("predict probe.ratio = x", "predict probe.ratio = x + 10"),
+    );
+    assert_eq!(status(&conflict), AuditStatus::Contradicted);
+    assert!(conflict.open_goals.is_empty(), "{:#?}", conflict.open_goals);
+}
+
+#[test]
+fn missing_vector_prediction_lists_its_coordinate_axes() {
+    let axes = br#"{"schema_version":"plumb.axis_manifest/v1","id":"axis","items":[
+      {"id":"near","role":"demo.flux","unit":"mag","coordinate":"z=1"},
+      {"id":"far","role":"demo.flux","unit":"mag","coordinate":"z=2"}
+    ]}"#;
+    let mut store = MemoryStore::default();
+    store.insert_path("axis.json", sha256_hex(axes), axes.to_vec());
+    let source = r#"
+role demo.flux : mag
+artifact flux_axes : Axes from "axis.json" rows 2
+measurement raw : Vector[flux_axes, mag] { value 2 mag noise gaussian(sigma = 0.1 mag) }
+theory proposal { k in [0, 1] mag }
+compare row_fit : raw ~ proposal accept chi2 <= 1 by consistency_graph
+"#;
+    let report = check(source, &store);
+    let goal = only(&report, GoalKind::MissingPrediction);
+    assert_eq!(goal.id, "goal:row_fit:missing_prediction:demo.flux");
+    assert_eq!(goal.expected_unit.as_deref(), Some("mag"));
+    assert_eq!(goal.coordinate_axes, ["z"]);
+    assert!(report.audit_summary.is_none());
+
+    let predicted = check(
+        &source.replace(
+            "theory proposal { k in [0, 1] mag }",
+            "theory proposal { k in [2, 2] mag predict demo.flux(z) = k + 0 mag * z }",
+        ),
+        &store,
+    );
+    assert_eq!(
+        predicted.findings["row_fit"].disposition.class_key(),
+        "compared"
+    );
+    assert!(
+        predicted.open_goals.is_empty(),
+        "{:#?}",
+        predicted.open_goals
+    );
+}
+
+#[test]
+fn broken_premise_lists_the_exact_missing_premises() {
+    let library = with_summary_block(REFEREE);
+    let report = audit(&library, CANDIDATE);
+    assert_eq!(status(&report), AuditStatus::Incomplete);
+    let goal = only(&report, GoalKind::BrokenPremise);
+    assert_eq!(goal.id, "goal:frozen::summary_block:broken_premise:summary");
+    assert_eq!(goal.observation.as_deref(), Some("summary"));
+    assert_eq!(
+        goal.missing_or_revoked_premises,
+        ["regime.compression", "regime.template"]
+    );
+    assert_eq!(goal.promotion_target, None);
+    assert_eq!(
+        goal.resolution_paths,
+        [ResolutionPath::SupplyTransferBridge {
+            observation: "summary".into(),
+            revoked_premises: vec!["regime.compression".into(), "regime.template".into()],
+        }]
+    );
+    assert!(goals(&report, GoalKind::MissingPrediction).is_empty());
+}
+
+#[test]
+fn a_revoked_inherited_premise_is_listed_alone() {
+    let library = with_summary_block(REFEREE).replace(
+        "scope frozen {",
+        "scope frozen {\n    allow regime.compression, regime.template",
+    );
+    let granted = CANDIDATE.replace(
+        "theory proposal {",
+        "theory proposal {\n  assume regime.compression\n  assume regime.template",
+    );
+    assert_eq!(status(&audit(&library, &granted)), AuditStatus::Consistent);
+
+    let revoked = granted.replace("theory proposal {", "theory base {")
+        + "theory proposal extends base without regime.template {}\n";
+    let report = audit(&library, &revoked);
+    assert_eq!(status(&report), AuditStatus::Incomplete);
+    let goal = only(&report, GoalKind::BrokenPremise);
+    assert_eq!(goal.missing_or_revoked_premises, ["regime.template"]);
+}
+
+#[test]
+fn a_transfer_bridge_or_supersession_resolves_the_broken_premise() {
+    let library = with_summary_block(REFEREE).replace(
+        "scope frozen {",
+        "scope frozen {\n    allow regime.compression, regime.template",
+    );
+    let bridged = CANDIDATE.replace(
+        "theory proposal {",
+        "theory proposal {\n  assume regime.compression\n  assume regime.template",
+    );
+    let report = audit(&library, &bridged);
+    assert_eq!(status(&report), AuditStatus::Consistent);
+    assert!(report.open_goals.is_empty(), "{:#?}", report.open_goals);
+
+    let deeper = with_summary_block(REFEREE).replace(
+        "scope frozen {",
+        "measurement raw_ratio: probe.ratio = 2 +- 1 {\n  supersedes_for summary when not regime.compression, regime.template\n}\nscope frozen {",
+    );
+    let report = audit(&deeper, CANDIDATE);
+    assert_eq!(status(&report), AuditStatus::Consistent);
+    assert!(report.open_goals.is_empty(), "{:#?}", report.open_goals);
+}
+
+#[test]
+fn supplying_the_premise_can_expose_a_conflict() {
+    let library = with_summary_block(REFEREE)
+        .replace(
+            "inference summary: probe.ratio = 2",
+            "inference summary: probe.ratio = 20",
+        )
+        .replace(
+            "scope frozen {",
+            "scope frozen {\n    allow regime.compression, regime.template",
+        );
+    let blocked = audit(&library, CANDIDATE);
+    assert_eq!(status(&blocked), AuditStatus::Incomplete);
+    only(&blocked, GoalKind::BrokenPremise);
+
+    let bridged = CANDIDATE.replace(
+        "theory proposal {",
+        "theory proposal {\n  assume regime.compression\n  assume regime.template",
+    );
+    let report = audit(&library, &bridged);
+    assert_eq!(status(&report), AuditStatus::Contradicted);
+    assert!(report.open_goals.is_empty(), "{:#?}", report.open_goals);
+}
+
+#[test]
+fn an_unrouted_superseding_observation_becomes_the_promotion_target() {
+    let source = r#"
+role probe.ratio
+assumption regime.compression: RegimeApproximation
+inference summary: probe.ratio = 2 +- 1 {
+  conditioned on compressed requires regime.compression
+}
+measurement raw_ratio: probe.ratio = 2 +- 1 {
+  supersedes_for summary when not regime.compression
+}
+theory proposal { x in [1, 3] predict probe.ratio = x }
+compare summary_fit : summary ~ proposal accept chi2 <= 4 by consistency_graph
+"#;
+    let report = check(source, &MemoryStore::default());
+    let goal = only(&report, GoalKind::BrokenPremise);
+    assert_eq!(goal.block.as_deref(), Some("summary_fit"));
+    assert_eq!(goal.missing_or_revoked_premises, ["regime.compression"]);
+    assert_eq!(goal.promotion_target.as_deref(), Some("raw_ratio"));
+    assert_eq!(
+        goal.resolution_paths,
+        [
+            ResolutionPath::PromoteViaSupersedes {
+                from_observation: "summary".into(),
+                to_observation: "raw_ratio".into(),
+                revoked_premises: vec!["regime.compression".into()],
+            },
+            ResolutionPath::SupplyTransferBridge {
+                observation: "summary".into(),
+                revoked_premises: vec!["regime.compression".into()],
+            },
+        ]
+    );
+
+    let promoted = check(
+        &source.replace("summary ~ proposal", "raw_ratio ~ proposal"),
+        &MemoryStore::default(),
+    );
+    assert!(promoted.open_goals.is_empty(), "{:#?}", promoted.open_goals);
+}
+
+#[test]
+fn open_obligations_are_missing_data_not_missing_predictions() {
+    let library = REFEREE.replace(
+        "    check ratio_block: ratio accept chi2 <= 4\n",
+        "    check ratio_block: ratio accept chi2 <= 4\n    open depth \"A deeper probe is needed.\"\n",
+    );
+    let report = audit(&library, CANDIDATE);
+    assert_eq!(status(&report), AuditStatus::Incomplete);
+    let goal = only(&report, GoalKind::MissingData);
+    assert_eq!(goal.id, "goal:depth:missing_data:depth");
+    assert!(
+        goal.summary.contains("A deeper probe is needed."),
+        "{goal:#?}"
+    );
+    assert_eq!(
+        goal.resolution_paths,
+        [ResolutionPath::SupplyEmpiricalInput {
+            target: "depth".into(),
+            reason: "open_obligation".into(),
+        }]
+    );
+    assert!(goals(&report, GoalKind::MissingPrediction).is_empty());
+    assert!(goals(&report, GoalKind::BrokenPremise).is_empty());
+}
+
+#[test]
+fn supplying_the_data_closes_or_contradicts() {
+    let open = REFEREE.replace(
+        "    check ratio_block: ratio accept chi2 <= 4\n",
+        "    check ratio_block: ratio accept chi2 <= 4\n    open depth \"A deeper probe is needed.\"\n",
+    );
+    only(&audit(&open, CANDIDATE), GoalKind::MissingData);
+
+    let supplied = |value: &str| {
+        REFEREE
+            .replace(
+                "scope frozen {",
+                &format!("measurement depth: probe.ratio = {value} +- 1\nscope frozen {{"),
+            )
+            .replace(
+                "    check ratio_block: ratio accept chi2 <= 4\n",
+                "    check ratio_block: ratio accept chi2 <= 4\n    check depth_block: depth accept chi2 <= 4\n",
+            )
+    };
+    let closed = audit(&supplied("2"), CANDIDATE);
+    assert_eq!(status(&closed), AuditStatus::Consistent);
+    assert!(closed.open_goals.is_empty(), "{:#?}", closed.open_goals);
+
+    let conflict = audit(&supplied("40"), CANDIDATE);
+    assert_eq!(status(&conflict), AuditStatus::Contradicted);
+    assert!(conflict.open_goals.is_empty(), "{:#?}", conflict.open_goals);
+}
+
+#[test]
+fn shared_data_is_missing_data_even_with_every_prediction_present() {
+    let source = r#"
+role r
+measurement a: r = 1 +- 1
+measurement b: r {
+  value a + 0
+}
+theory proposal { x in [0, 4] predict r = x }
+compare twice : a, b ~ proposal accept chi2 <= 4 by gaussian_ldlt
+"#;
+    let report = check(source, &MemoryStore::default());
+    let goal = only(&report, GoalKind::MissingData);
+    assert_eq!(goal.block.as_deref(), Some("twice"));
+    assert_eq!(
+        goal.resolution_paths,
+        [ResolutionPath::SupplyEmpiricalInput {
+            target: "twice".into(),
+            reason: "unknown_dataset_dependence".into(),
+        }]
+    );
+    assert!(goals(&report, GoalKind::MissingPrediction).is_empty());
+}
+
+#[test]
+fn unproved_assumptions_never_change_the_status() {
+    let library = REFEREE.replace(
+        "scope frozen {",
+        "scope frozen {\n    allow regime.compression",
+    );
+    let assuming = CANDIDATE.replace(
+        "theory proposal {",
+        "theory proposal {\n  assume regime.compression",
+    );
+    let report = audit(&library, &assuming);
+    assert_eq!(status(&report), AuditStatus::Consistent);
+    assert!(
+        report
+            .open_goals
+            .iter()
+            .all(|g| g.kind == GoalKind::UnprovedAssumption),
+        "{:#?}",
+        report.open_goals
+    );
+
+    let conflict = audit(
+        &library,
+        &assuming.replace("predict probe.ratio = x", "predict probe.ratio = x + 10"),
+    );
+    assert_eq!(status(&conflict), AuditStatus::Contradicted);
+}
+
+#[test]
+fn goals_are_sorted_deterministically_and_round_trip_strictly() {
+    let library = with_summary_block(REFEREE).replace(
+        "    check ratio_block: ratio accept chi2 <= 4\n",
+        "    check ratio_block: ratio accept chi2 <= 4\n    open depth \"A deeper probe is needed.\"\n",
+    );
+    let candidate = CANDIDATE.replace("  predict probe.speed = v\n", "");
+    let first = audit(&library, &candidate);
+    let second = audit(&library, &candidate);
+    assert_eq!(first.open_goals, second.open_goals);
+    let kinds: Vec<_> = first.open_goals.iter().map(|g| g.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            GoalKind::MissingPrediction,
+            GoalKind::BrokenPremise,
+            GoalKind::MissingData
+        ]
+    );
+    let mut sorted = first.open_goals.clone();
+    sorted.sort_by(|a, b| {
+        (a.kind, &a.block, &a.observation, &a.id).cmp(&(b.kind, &b.block, &b.observation, &b.id))
+    });
+    assert_eq!(sorted, first.open_goals);
+
+    let parsed = receipt(&first);
+    assert_eq!(parsed.body.open_goals, first.open_goals);
+    let mut value = serde_json::to_value(&first.open_goals[0]).unwrap();
+    value["unexpected"] = serde_json::json!(true);
+    assert!(serde_json::from_value::<OpenGoal>(value).is_err());
+}

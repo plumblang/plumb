@@ -6,6 +6,7 @@ mod fidelity_budgets;
 mod gaussian_precision;
 mod lsp;
 mod non_rect_and_multi_coord;
+mod open_goals;
 mod quantified_quadrature;
 mod scope_completeness;
 mod table_primitives;
