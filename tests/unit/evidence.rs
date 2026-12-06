@@ -12,6 +12,7 @@ mod tests {
             backend_point: None,
             axiom_summary: Default::default(),
             audit_summary: None,
+            open_goals: Vec::new(),
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: "0".repeat(64),
             scope_id: None,

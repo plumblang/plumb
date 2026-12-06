@@ -105,6 +105,8 @@ pub struct Report {
     pub backend_point: Option<crate::domain::verdict::BackendPoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit_summary: Option<crate::domain::AuditSummary>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_goals: Vec<crate::domain::OpenGoal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope_id: Option<ScopeId>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -128,6 +130,7 @@ impl Report {
                 None,
             )
             .summary(),
+            open_goals: self.open_goals.clone(),
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: self.ir_sha256.clone(),
             scope_id: self.scope_id.clone().or(scope_id),
@@ -923,6 +926,7 @@ pub(crate) fn check_with_memo(
     Report {
         backend_point: None,
         audit_summary,
+        open_goals: Vec::new(),
         scope_id: audit.map(|a| a.scope.to_owned()),
         scope_notes: elaborated
             .resolved
@@ -1326,6 +1330,7 @@ pub(crate) fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
     Report {
         backend_point: None,
         audit_summary: None,
+        open_goals: Vec::new(),
         scope_id: None,
         scope_notes: BTreeMap::new(),
         diagnostics,

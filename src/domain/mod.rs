@@ -1,8 +1,10 @@
 pub mod assumption;
 pub mod data;
 pub mod factor;
+pub mod goals;
 pub(crate) mod names;
 pub use factor::{Factor, FactorAxis, FactorDomainBound, IntervalBound};
+pub use goals::{GoalKind, OpenGoal, ResolutionPath};
 pub mod json;
 pub mod units;
 pub mod verdict;

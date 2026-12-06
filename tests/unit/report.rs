@@ -82,6 +82,7 @@ mod tests {
             backend_point: None,
             axiom_summary: Default::default(),
             audit_summary: None,
+            open_goals: Vec::new(),
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: "0123456789abcdef".to_string(),
             scope_id: None,
@@ -123,6 +124,7 @@ mod tests {
             body: AuditBody {
                 backend_point: None,
                 axiom_summary: Default::default(),
+                open_goals: Vec::new(),
                 audit_summary: Some(AuditSummary {
                     status: AuditStatus::Incomplete,
                     secondary_statuses: Vec::new(),
@@ -174,6 +176,7 @@ mod tests {
             backend_point: None,
             axiom_summary: Default::default(),
             audit_summary: None,
+            open_goals: Vec::new(),
             schema_version: "plumb.audit_body/v1".into(),
             ir_sha256: String::new(),
             scope_id: Some("frozen".into()),

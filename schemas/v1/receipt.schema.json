@@ -55,6 +55,7 @@
             "burn_down_targets": {"type": "array", "items": {"type": "string"}}
           }
         },
+        "open_goals": {"type": "array", "items": {"$ref": "#/$defs/open_goal"}},
         "scope_id": {"type": "string"},
         "scope_notes": {
           "type": "object",
@@ -127,6 +128,34 @@
           }
         }
       }
+    },
+    "open_goal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "summary"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^goal:"},
+        "kind": {"enum": ["missing_prediction", "broken_premise", "missing_data", "unproved_assumption"]},
+        "block": {"type": "string"},
+        "observation": {"type": "string"},
+        "role": {"type": "string"},
+        "expected_unit": {"type": "string"},
+        "coordinate_axes": {"type": "array", "items": {"type": "string"}},
+        "theory": {"type": "string"},
+        "missing_or_revoked_premises": {"type": "array", "items": {"type": "string"}},
+        "promotion_target": {"type": "string"},
+        "resolution_paths": {"type": "array", "items": {"$ref": "#/$defs/resolution_path"}},
+        "summary": {"type": "string"}
+      }
+    },
+    "resolution_path": {
+      "oneOf": [
+        {"type": "object", "additionalProperties": false, "required": ["action", "theory", "role", "expected_unit"], "properties": {"action": {"const": "add_prediction_arm"}, "theory": {"type": "string"}, "role": {"type": "string"}, "expected_unit": {"type": "string"}, "coordinate_axes": {"type": "array", "items": {"type": "string"}}}},
+        {"type": "object", "additionalProperties": false, "required": ["action", "from_observation", "to_observation", "revoked_premises"], "properties": {"action": {"const": "promote_via_supersedes"}, "from_observation": {"type": "string"}, "to_observation": {"type": "string"}, "revoked_premises": {"type": "array", "items": {"type": "string"}}}},
+        {"type": "object", "additionalProperties": false, "required": ["action", "observation", "revoked_premises"], "properties": {"action": {"const": "supply_transfer_bridge"}, "observation": {"type": "string"}, "revoked_premises": {"type": "array", "items": {"type": "string"}}}},
+        {"type": "object", "additionalProperties": false, "required": ["action", "assumption_id", "suggested_checkers"], "properties": {"action": {"const": "discharge_assumption"}, "assumption_id": {"type": "string"}, "suggested_checkers": {"type": "array", "items": {"type": "string"}}}},
+        {"type": "object", "additionalProperties": false, "required": ["action", "target", "reason"], "properties": {"action": {"const": "supply_empirical_input"}, "target": {"type": "string"}, "reason": {"type": "string"}}}
+      ]
     },
     "refusal_reason": {
       "enum": [
