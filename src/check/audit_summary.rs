@@ -1319,28 +1319,28 @@ pub(super) fn summarize(
     }
     let unused_parameters: Vec<_> = unused.into_iter().map(str::to_owned).collect();
     let has = |key| assessed.iter().any(|f| f.disposition.class_key() == key);
-    let uncovered = has("blocked")
+    let incomplete = has("blocked")
         || has("unassessed")
         || has("out_of_scope")
         || assessed.is_empty()
         || has_joint_excluded;
-    let vacuous = !exceeded_limits.is_empty()
+    let unaffected = !exceeded_limits.is_empty()
         || has("non_identifiable")
         || (!unused_parameters.is_empty() && has("compared"));
     let mut statuses = [
         (has("conflict"), AuditStatus::Contradicted),
-        (uncovered, AuditStatus::Uncovered),
-        (vacuous, AuditStatus::Vacuous),
+        (incomplete, AuditStatus::Incomplete),
+        (unaffected, AuditStatus::Unaffected),
         (has("unresolved"), AuditStatus::Unresolved),
         (has("systematics_limited"), AuditStatus::SystematicsLimited),
     ]
     .into_iter()
     .filter_map(|(present, status)| present.then_some(status));
-    let mut status = statuses.next().unwrap_or(AuditStatus::NotContradicted);
+    let mut status = statuses.next().unwrap_or(AuditStatus::Consistent);
     let secondary_statuses: Vec<_> = statuses.collect();
     let mut next_action = match status {
         AuditStatus::Contradicted => NextAction::Retire,
-        AuditStatus::Uncovered => {
+        AuditStatus::Incomplete => {
             let missing = assessed.iter().any(|f| {
                 matches!(
                     f.disposition,
@@ -1356,13 +1356,13 @@ pub(super) fn summarize(
                 NextAction::EscalateTier
             }
         }
-        AuditStatus::Vacuous => NextAction::ReduceFreedom,
+        AuditStatus::Unaffected => NextAction::ReduceFreedom,
         AuditStatus::Unresolved => NextAction::SupplyWitness,
         AuditStatus::SystematicsLimited => NextAction::TightenOrJustify,
-        AuditStatus::NotContradicted | AuditStatus::Accommodation => NextAction::HoldForPromotion,
+        AuditStatus::Consistent | AuditStatus::Accommodation => NextAction::HoldForPromotion,
     };
     let mut accommodation = None;
-    if status == AuditStatus::NotContradicted && !free.is_empty() {
+    if status == AuditStatus::Consistent && !free.is_empty() {
         let mut checked = BTreeSet::new();
         let mut parameters = BTreeSet::new();
         let mut conflict_core = BTreeSet::new();

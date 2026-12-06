@@ -8,10 +8,10 @@ fn siren_host_velocities_constrain_the_product_of_hubble_rate_and_distance() {
     let candidate = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/system/siren_controls.plumb");
     let scope = "std.cosmology.sirens";
     for (theory, expected, status) in [
-        ("nearby_host", "compared", AuditStatus::Uncovered),
-        ("rescaled_host", "compared", AuditStatus::Uncovered),
+        ("nearby_host", "compared", AuditStatus::Incomplete),
+        ("rescaled_host", "compared", AuditStatus::Incomplete),
         ("faster_expansion", "conflict", AuditStatus::Contradicted),
-        ("hubble_only", "blocked", AuditStatus::Uncovered),
+        ("hubble_only", "blocked", AuditStatus::Incomplete),
     ] {
         let run = run_audit(&candidate, None, None, theory, scope, None).unwrap();
         let host = &run.report.findings["std.cosmology.sirens::host_velocities"];

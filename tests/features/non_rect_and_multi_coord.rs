@@ -851,7 +851,7 @@ scope frozen {
 }
 
 #[test]
-fn a_parameter_read_only_by_where_is_unused_and_vacuous() {
+fn a_parameter_read_only_by_where_is_unused_and_unaffected() {
     let library = r#"
 role demo.reading : Dimensionless
 measurement reading : demo.reading = 0 +- 1
@@ -873,7 +873,7 @@ theory candidate {
     assert_class(&report, "frozen::probe", "compared");
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.unused_parameters, ["z"]);
-    assert_eq!(summary.status, AuditStatus::Vacuous);
+    assert_eq!(summary.status, AuditStatus::Unaffected);
 }
 
 #[test]

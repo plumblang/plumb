@@ -229,7 +229,7 @@ pub struct Finding {
 pub struct CoverageMatrix {
     pub total_obligations: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub uncovered: Option<usize>,
+    pub incomplete: Option<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub joint_excluded: Vec<ObligationId>,
     pub counts: BTreeMap<String, usize>,
@@ -250,7 +250,7 @@ impl CoverageMatrix {
         }
         Self {
             total_obligations: findings.len(),
-            uncovered: None,
+            incomplete: None,
             joint_excluded: Vec::new(),
             counts,
             first_blocked,
@@ -262,10 +262,10 @@ impl CoverageMatrix {
 #[serde(rename_all = "snake_case")]
 pub enum AuditStatus {
     Contradicted,
-    Uncovered,
-    NotContradicted,
+    Incomplete,
+    Consistent,
     Unresolved,
-    Vacuous,
+    Unaffected,
     SystematicsLimited,
     Accommodation,
 }
@@ -274,10 +274,10 @@ impl AuditStatus {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Contradicted => "contradicted",
-            Self::Uncovered => "uncovered",
-            Self::NotContradicted => "not_contradicted",
+            Self::Incomplete => "incomplete",
+            Self::Consistent => "consistent",
             Self::Unresolved => "unresolved",
-            Self::Vacuous => "vacuous",
+            Self::Unaffected => "unaffected",
             Self::SystematicsLimited => "systematics_limited",
             Self::Accommodation => "accommodation",
         }

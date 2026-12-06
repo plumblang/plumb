@@ -1171,7 +1171,7 @@ theory proposal {{
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
         let summary = report.audit_summary.unwrap();
         assert!(summary.unused_parameters.is_empty(), "{summary:?}");
-        assert_eq!(summary.status, AuditStatus::NotContradicted, "{summary:?}");
+        assert_eq!(summary.status, AuditStatus::Consistent, "{summary:?}");
     }
 }
 
@@ -1754,7 +1754,7 @@ compare point : observed ~ calibrated
 
         let sources = [SourceFile::new("candidate.plumb", candidate)];
         for (knob, measure, chi2, status) in [
-            ("0", "chi2.hi", "0", AuditStatus::NotContradicted),
+            ("0", "chi2.hi", "0", AuditStatus::Consistent),
             ("4", "chi2_min.lo", "16", AuditStatus::Contradicted),
         ] {
             let fixed = [("knob".to_owned(), knob.to_owned())].into();
@@ -1947,7 +1947,7 @@ theory model extends base {
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.unused_parameters, ["knob"], "{summary:?}");
-    assert_eq!(summary.status, AuditStatus::Vacuous, "{summary:?}");
+    assert_eq!(summary.status, AuditStatus::Unaffected, "{summary:?}");
 }
 
 #[test]
@@ -2228,6 +2228,6 @@ theory calibrated extends baseline {
     );
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     let summary = report.audit_summary.unwrap();
-    assert_eq!(summary.status, AuditStatus::NotContradicted, "{summary:?}");
+    assert_eq!(summary.status, AuditStatus::Consistent, "{summary:?}");
     assert!(summary.unused_parameters.is_empty(), "{summary:?}");
 }

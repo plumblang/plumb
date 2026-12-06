@@ -3666,7 +3666,7 @@ audit proposal against frozen",
     assert_eq!(inline, external);
     assert_eq!(
         inline.audit_summary.as_ref().unwrap().status,
-        plumb::domain::AuditStatus::NotContradicted
+        plumb::domain::AuditStatus::Consistent
     );
     assert!(
         inline

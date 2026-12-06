@@ -2312,10 +2312,10 @@
     },
     "particle.lmu_ltau_interacting_bbn": {
       "path": "particle/lmu_ltau_interacting_bbn.plumb",
-      "sha256": "c03ce97b327bca18ae9199745bb172566249b95b1734f5f582b8fc70fafbde99",
-      "byte_length": 4665,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "503b8005ada06ab4d547ea226b7ebed810dd55b0014d5ac54c42016e245fb72c",
+      "byte_length": 4655,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.bbn.interacting_endpoints",
         "std.cosmology.bbn.planck_free_helium",

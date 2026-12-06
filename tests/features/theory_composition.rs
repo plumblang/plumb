@@ -523,7 +523,7 @@ fn withholding_applies_down_the_chain_and_counts_against_the_baseline() {
     // The explicit withdrawal also revokes automatic authority for ancestor-wide grants.
     blocked(&report, "referee::global_check", "regime.global");
     let summary = report.audit_summary.unwrap();
-    assert_eq!(summary.status, AuditStatus::Uncovered);
+    assert_eq!(summary.status, AuditStatus::Incomplete);
     assert_eq!(summary.complexity.dropped_assumptions, 2);
 
     let report = audit(
@@ -937,7 +937,7 @@ scope referee {
     for report in [aliased, qualified] {
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.free_parameters, 0);
-        assert_eq!(summary.status, AuditStatus::NotContradicted);
+        assert_eq!(summary.status, AuditStatus::Consistent);
     }
 }
 
@@ -1491,7 +1491,7 @@ fn routed_baseline_and_empty_extension_have_zero_price() {
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.dropped_assumptions, 0);
         assert_eq!(summary.complexity.price, 0);
-        assert_eq!(summary.status, AuditStatus::NotContradicted);
+        assert_eq!(summary.status, AuditStatus::Consistent);
     }
 }
 
@@ -1590,7 +1590,7 @@ scope referee {
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.complexity.dropped_assumptions, 0);
     assert_eq!(summary.complexity.price, 0);
-    assert_eq!(summary.status, AuditStatus::NotContradicted);
+    assert_eq!(summary.status, AuditStatus::Consistent);
 }
 
 #[test]
@@ -1686,7 +1686,10 @@ fn ambiguous_direct_predictions_do_not_route_to_a_conflicting_observation() {
         ),
         "{finding:?}"
     );
-    assert_eq!(report.audit_summary.unwrap().status, AuditStatus::Uncovered);
+    assert_eq!(
+        report.audit_summary.unwrap().status,
+        AuditStatus::Incomplete
+    );
 }
 
 #[test]
@@ -1841,12 +1844,12 @@ fn pricing_ignores_grants_from_a_baseline_rule_with_an_unsatisfied_requirement()
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.complexity.dropped_assumptions, 0);
     assert_eq!(summary.complexity.price, 0);
-    assert_eq!(summary.status, AuditStatus::NotContradicted);
+    assert_eq!(summary.status, AuditStatus::Consistent);
 
     let report = audit(candidate, &referee.replace(" requires sci.q", ""));
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.complexity.dropped_assumptions, 1);
-    assert_eq!(summary.status, AuditStatus::Vacuous);
+    assert_eq!(summary.status, AuditStatus::Unaffected);
 }
 
 #[test]
@@ -2055,7 +2058,7 @@ scope referee {
         assert_eq!(finding.measures["chi2_min.lo"], "0", "{extension}");
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.dropped_assumptions, 1, "{extension}");
-        assert_eq!(summary.status, AuditStatus::Vacuous, "{extension}");
+        assert_eq!(summary.status, AuditStatus::Unaffected, "{extension}");
     }
 }
 
@@ -2079,7 +2082,7 @@ fn shadowing_a_rule_that_grants_a_routing_premise_costs_one() {
         assert_eq!(finding.measures["chi2_min.lo"], "0");
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.dropped_assumptions, 1);
-        assert_eq!(summary.status, AuditStatus::Vacuous);
+        assert_eq!(summary.status, AuditStatus::Unaffected);
     }
 }
 
@@ -2097,14 +2100,14 @@ fn a_sibling_block_does_not_exclude_carried_ontology_from_pricing() {
     );
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.complexity.dropped_assumptions, 1);
-    assert_eq!(summary.status, AuditStatus::Vacuous);
+    assert_eq!(summary.status, AuditStatus::Unaffected);
 }
 
 #[test]
 fn shadowing_a_rule_costs_only_grants_inside_its_numeric_domain() {
     for (raw, dropped, status) in [
-        (1, 0, AuditStatus::NotContradicted),
-        (3, 1, AuditStatus::Vacuous),
+        (1, 0, AuditStatus::Consistent),
+        (3, 1, AuditStatus::Unaffected),
     ] {
         let scope = ROUTED_SCOPE
             .replace("raw_data : demo.raw = 10", "raw_data : demo.raw = 1")
@@ -2146,7 +2149,7 @@ fn competing_rules_cannot_jointly_replace_a_prediction_granting_both_premises() 
     );
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.complexity.dropped_assumptions, 2);
-    assert_eq!(summary.status, AuditStatus::Vacuous);
+    assert_eq!(summary.status, AuditStatus::Unaffected);
 }
 
 #[test]
@@ -2177,7 +2180,10 @@ fn disabled_rules_do_not_hide_a_grant_from_an_independent_prediction() {
             ),
             "{finding:?}"
         );
-        assert_eq!(report.audit_summary.unwrap().status, AuditStatus::Uncovered);
+        assert_eq!(
+            report.audit_summary.unwrap().status,
+            AuditStatus::Incomplete
+        );
     }
 }
 
@@ -2219,7 +2225,7 @@ theory proposal extends baseline {
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.complexity.dropped_assumptions, 0);
     assert_eq!(summary.complexity.price, 1);
-    assert_eq!(summary.status, AuditStatus::NotContradicted);
+    assert_eq!(summary.status, AuditStatus::Consistent);
 
     let report = audit(
         candidate,
@@ -2227,7 +2233,7 @@ theory proposal extends baseline {
     );
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.complexity.dropped_assumptions, 1);
-    assert_eq!(summary.status, AuditStatus::Vacuous);
+    assert_eq!(summary.status, AuditStatus::Unaffected);
 }
 
 #[test]
@@ -2368,7 +2374,7 @@ fn routing_premise_pricing_is_independent_of_how_the_grant_was_dropped() {
         );
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.dropped_assumptions, 1, "{candidate}");
-        assert_eq!(summary.status, AuditStatus::NotContradicted);
+        assert_eq!(summary.status, AuditStatus::Consistent);
     }
 }
 
@@ -2401,7 +2407,7 @@ scope referee {
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.dropped_assumptions, 1, "{blocks}");
         assert_eq!(summary.complexity.price, 1);
-        assert_eq!(summary.status, AuditStatus::Uncovered);
+        assert_eq!(summary.status, AuditStatus::Incomplete);
     }
 }
 
@@ -2449,9 +2455,9 @@ fn rule_guards_read_the_parameter_box_when_routing_and_pricing() {
             "{prediction}"
         );
         let status = if inside {
-            AuditStatus::Vacuous
+            AuditStatus::Unaffected
         } else {
-            AuditStatus::NotContradicted
+            AuditStatus::Consistent
         };
         assert_eq!(summary.status, status, "{prediction}");
     }
@@ -2529,7 +2535,7 @@ role demo.spare : Dimensionless"#,
         );
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.dropped_assumptions, 1, "{grant}");
-        assert_eq!(summary.status, AuditStatus::Vacuous, "{grant}");
+        assert_eq!(summary.status, AuditStatus::Unaffected, "{grant}");
     }
 }
 
@@ -2580,7 +2586,7 @@ scope referee {
         );
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.dropped_assumptions, 1, "{extra}");
-        assert_eq!(summary.status, AuditStatus::Vacuous, "{extra}");
+        assert_eq!(summary.status, AuditStatus::Unaffected, "{extra}");
 
         let report = audit(
             "import referee\ntheory proposal extends baseline { predict demo.a = 1 predict demo.b = 1 predict demo.spare = 1 }",
@@ -2591,6 +2597,6 @@ scope referee {
         blocked(&report, "referee::checked", "ont.o");
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.dropped_assumptions, 2, "{extra}");
-        assert_eq!(summary.status, AuditStatus::Uncovered, "{extra}");
+        assert_eq!(summary.status, AuditStatus::Incomplete, "{extra}");
     }
 }

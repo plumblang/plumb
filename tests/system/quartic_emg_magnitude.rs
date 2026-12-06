@@ -23,7 +23,7 @@ scope local_magnitude {
     for (h, magnitude, expected) in [
         ("0.6963271", "-19.37624", AuditStatus::Contradicted),
         // Moving only H0 permits a common M_B, at the same Omega_m and cuts.
-        ("0.7366", "-19.25", AuditStatus::NotContradicted),
+        ("0.7366", "-19.25", AuditStatus::Consistent),
     ] {
         fs::write(&candidate, source.replace("0.6963271", h)).unwrap();
         fs::write(&point, format!(r#"{{"M_B":"{magnitude} mag"}}"#)).unwrap();

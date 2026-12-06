@@ -239,14 +239,14 @@ fn emitted_receipt_matches_the_v1_schema_structure() {
     audit["body"]["audit_summary"]["next_action"] = "unknown".into();
     assert!(!matches_structure(&audit, &schema, &schema));
     let coverage = &mut receipt["body"]["coverage"];
-    coverage["uncovered"] = 1.into();
+    coverage["incomplete"] = 1.into();
     assert!(matches_structure(&receipt, &schema, &schema));
-    receipt["body"]["coverage"]["uncovered"] = "one".into();
+    receipt["body"]["coverage"]["incomplete"] = "one".into();
     assert!(!matches_structure(&receipt, &schema, &schema));
     receipt["body"]["coverage"]
         .as_object_mut()
         .unwrap()
-        .remove("uncovered");
+        .remove("incomplete");
     receipt["body"]["findings"]["desi_without_cdm"]["disposition"]
         .as_object_mut()
         .unwrap()

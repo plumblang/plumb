@@ -228,7 +228,7 @@ theory linear_demo {
         let base = run("base", &[]);
         assert_eq!(
             base.body.audit_summary.as_ref().unwrap().status.as_str(),
-            "not_contradicted"
+            "consistent"
         );
         assert_eq!(count_files(&cache.join("audits")), 1);
 
@@ -238,7 +238,7 @@ theory linear_demo {
         let w1 = run("w1", &["--witness", witness.to_str().unwrap()]);
         assert_eq!(
             w1.body.audit_summary.as_ref().unwrap().status.as_str(),
-            "not_contradicted"
+            "consistent"
         );
         assert_eq!(count_files(&cache.join("audits")), 2);
 
@@ -253,7 +253,7 @@ theory linear_demo {
         let f1 = run("f1", &["--fix", fix.to_str().unwrap()]);
         assert_eq!(
             f1.body.audit_summary.as_ref().unwrap().status.as_str(),
-            "not_contradicted"
+            "consistent"
         );
         fs::write(&fix, r#"{"a": "0"}"#).unwrap();
         let f2 = run("f2", &["--fix", fix.to_str().unwrap()]);

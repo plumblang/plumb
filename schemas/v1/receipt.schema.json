@@ -63,7 +63,7 @@
           "required": ["total_obligations", "counts", "first_blocked"],
           "properties": {
             "total_obligations": {"type": "integer", "minimum": 0},
-            "uncovered": {"type": "integer", "minimum": 0},
+            "incomplete": {"type": "integer", "minimum": 0},
             "joint_excluded": {"type": "array", "items": {"type": "string"}},
             "counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
             "first_blocked": {"type": ["string", "null"]}
@@ -86,8 +86,8 @@
       "additionalProperties": false,
       "required": ["status", "next_action", "complexity"],
       "properties": {
-        "status": {"enum": ["contradicted", "uncovered", "not_contradicted", "unresolved", "vacuous", "systematics_limited", "accommodation"]},
-        "secondary_statuses": {"type": "array", "items": {"enum": ["uncovered", "unresolved", "vacuous", "systematics_limited"]}},
+        "status": {"enum": ["contradicted", "incomplete", "consistent", "unresolved", "unaffected", "systematics_limited", "accommodation"]},
+        "secondary_statuses": {"type": "array", "items": {"enum": ["incomplete", "unresolved", "unaffected", "systematics_limited"]}},
         "next_action": {"enum": ["retire", "escalate_tier", "provide_bridge", "supply_witness", "reduce_freedom", "hold_for_promotion", "tighten_or_justify"]},
         "exceeded_limits": {"type": "array", "items": {"type": "string"}},
         "unused_parameters": {"type": "array", "items": {"type": "string"}},

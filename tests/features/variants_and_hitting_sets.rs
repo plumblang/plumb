@@ -82,7 +82,7 @@ fn audit(referee: &str, proposal: &str) -> Report {
 fn scoped_variant_passes_and_is_priced() {
     let report = audit(REFEREE, VARIANT);
     let summary = report.audit_summary.unwrap();
-    assert_eq!(summary.status, AuditStatus::NotContradicted);
+    assert_eq!(summary.status, AuditStatus::Consistent);
     assert_eq!(summary.complexity.free_parameters, 1);
     assert_eq!(summary.complexity.numeric_literals, 2);
     assert_eq!(summary.complexity.dropped_assumptions, 3);
@@ -146,27 +146,27 @@ scope frozen {
         (
             "variant proposal of base { free rate in [0, 2] }",
             1,
-            AuditStatus::Vacuous,
+            AuditStatus::Unaffected,
         ),
         (
             "theory proposal extends base { rate in [0, 2] }",
             1,
-            AuditStatus::Vacuous,
+            AuditStatus::Unaffected,
         ),
         (
             "variant wide of base { free rate in [0, 2] } theory proposal extends wide { rate in [0, 2] }",
             1,
-            AuditStatus::Vacuous,
+            AuditStatus::Unaffected,
         ),
         (
             "theory proposal extends base {}",
             0,
-            AuditStatus::NotContradicted,
+            AuditStatus::Consistent,
         ),
         (
             "variant wide of base { free rate in [0, 2] } theory proposal extends wide { rate in [0, 1/2] }",
             0,
-            AuditStatus::NotContradicted,
+            AuditStatus::Consistent,
         ),
         (
             "theory proposal extends base { rate in [2, 2] }",
@@ -199,7 +199,7 @@ scope frozen {
     ] {
         let summary = audit(referee, proposal).audit_summary.unwrap();
         assert_eq!(summary.complexity.free_parameters, 1, "{proposal}");
-        assert_eq!(summary.status, AuditStatus::Vacuous, "{proposal}");
+        assert_eq!(summary.status, AuditStatus::Unaffected, "{proposal}");
     }
 }
 
@@ -215,22 +215,22 @@ scope frozen { baseline base check test: observed accept chi2 <= 1 }
     for (proposal, status, price) in [
         (
             "theory proposal extends base { x in [0, 1/2] }",
-            AuditStatus::NotContradicted,
+            AuditStatus::Consistent,
             0,
         ),
         (
             "variant proposal of base { free x in [0, 1/2] }",
-            AuditStatus::NotContradicted,
+            AuditStatus::Consistent,
             0,
         ),
         (
             "theory proposal extends base { x in [0, 10] }",
-            AuditStatus::Uncovered,
+            AuditStatus::Incomplete,
             2,
         ),
         (
             "variant proposal of base { free x in [0, 10] }",
-            AuditStatus::Uncovered,
+            AuditStatus::Incomplete,
             2,
         ),
     ] {
@@ -238,7 +238,7 @@ scope frozen { baseline base check test: observed accept chi2 <= 1 }
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.status, status, "{proposal}");
         assert_eq!(summary.complexity.price, price, "{proposal}");
-        if status == AuditStatus::Uncovered {
+        if status == AuditStatus::Incomplete {
             assert!(matches!(
                 &report.findings["frozen::test"].disposition,
                 Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(id), .. }
@@ -546,17 +546,14 @@ scope frozen {
 }
 "#;
     for (proposal, expected) in [
-        (
-            "theory proposal extends base {}",
-            AuditStatus::NotContradicted,
-        ),
+        ("theory proposal extends base {}", AuditStatus::Consistent),
         (
             "variant proposal of base { free calibration in [10, 10] }",
-            AuditStatus::Uncovered,
+            AuditStatus::Incomplete,
         ),
         (
             "theory proposal extends base { def calibration() = 10 }",
-            AuditStatus::Uncovered,
+            AuditStatus::Incomplete,
         ),
     ] {
         let report = audit(referee, proposal);
@@ -571,7 +568,7 @@ scope frozen {
             ("unrelated", "regime.theory"),
         ] {
             let f = &report.findings[&format!("frozen::{block}")];
-            if expected == AuditStatus::Uncovered {
+            if expected == AuditStatus::Incomplete {
                 assert!(
                     matches!(&f.disposition, Disposition::Blocked {
                     reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(id), ..
@@ -620,7 +617,7 @@ scope frozen {
             ),
         );
         let summary = report.audit_summary.unwrap();
-        assert_eq!(summary.status, AuditStatus::Vacuous, "{expr}");
+        assert_eq!(summary.status, AuditStatus::Unaffected, "{expr}");
         assert_eq!(summary.complexity.numeric_literals, 1, "{expr}");
     }
 }
@@ -670,10 +667,10 @@ scope frozen {
     ] {
         let proposal = format!("variant relaxed of base {{ relax regime.reviewed }}\n{descendant}");
         let denied = audit(referee, &proposal).audit_summary.unwrap();
-        assert_eq!(denied.status, AuditStatus::Uncovered);
+        assert_eq!(denied.status, AuditStatus::Incomplete);
         assert_eq!(denied.complexity.dropped_assumptions, 1);
         let allowed = audit(&allowing, &proposal).audit_summary.unwrap();
-        assert_eq!(allowed.status, AuditStatus::NotContradicted);
+        assert_eq!(allowed.status, AuditStatus::Consistent);
         assert_eq!(allowed.complexity.dropped_assumptions, 0);
         assert_eq!(allowed.complexity.candidate_assumptions, 1);
     }
@@ -704,10 +701,13 @@ scope frozen { baseline base check test: observed accept chi2 <= 1 }
         let unchanged = audit(&library, "variant proposal of base {}");
         assert_eq!(
             unchanged.audit_summary.unwrap().status,
-            AuditStatus::NotContradicted
+            AuditStatus::Consistent
         );
         let report = audit(&library, "variant proposal of base { relax reg.a }");
-        assert_eq!(report.audit_summary.unwrap().status, AuditStatus::Uncovered);
+        assert_eq!(
+            report.audit_summary.unwrap().status,
+            AuditStatus::Incomplete
+        );
         assert!(
             matches!(
                 &report.findings["frozen::test"].disposition,
@@ -736,7 +736,7 @@ fn relaxed_prediction_grants_stay_withheld_in_descendants() {
         "variant relaxed of base { relax regime.old }\ntheory proposal extends relaxed {}",
     );
     let summary = report.audit_summary.unwrap();
-    assert_eq!(summary.status, AuditStatus::Uncovered);
+    assert_eq!(summary.status, AuditStatus::Incomplete);
     assert_eq!(summary.complexity.dropped_assumptions, 2);
     for (block, required) in [("anchor", "regime.old"), ("control", "regime.bank")] {
         let f = &report.findings[&format!("frozen::{block}")];

@@ -76,7 +76,7 @@ fn alpha_encloses_one_and_five_degree_cutoffs() {
             names.join(", ")
         ));
         for (value, verdict) in [
-            (pass, AuditStatus::NotContradicted),
+            (pass, AuditStatus::Consistent),
             (fail, AuditStatus::Contradicted),
         ] {
             let report = run(
@@ -104,7 +104,7 @@ fn calibrated_cut_requires_a_valid_scope_alpha_and_fixed_cuts_still_work() {
     }
     let library = "role r\nmeasurement a: r = 0 +- 1\nscope frozen { alpha 0.05\n check probe: a accept chi2 <= 4 }";
     let report = run(library, "theory proposal { predict r = 2 }");
-    assert_eq!(status(&report), AuditStatus::NotContradicted);
+    assert_eq!(status(&report), AuditStatus::Consistent);
     assert!(
         !report.findings["frozen::probe"]
             .measures
@@ -121,7 +121,7 @@ fn notes_hash_and_render_without_adding_an_obligation() {
     let annotated = library.replace("scope frozen {", &format!("scope frozen {{ {notes}\n"));
     let report = run(&annotated, THEORY);
     let plain = run(library, THEORY);
-    assert_eq!(status(&report), AuditStatus::NotContradicted);
+    assert_eq!(status(&report), AuditStatus::Consistent);
     assert_eq!(report.coverage, plain.coverage);
     assert_ne!(report.ir_sha256, plain.ir_sha256);
     let notes = &report.scope_notes["frozen"];
@@ -134,8 +134,8 @@ fn notes_hash_and_render_without_adding_an_obligation() {
         &annotated.replace("note sample.caveat", "open sample.caveat"),
         THEORY,
     );
-    assert_eq!(status(&open), AuditStatus::Uncovered);
-    assert_eq!(open.coverage.uncovered, Some(1));
+    assert_eq!(status(&open), AuditStatus::Incomplete);
+    assert_eq!(open.coverage.incomplete, Some(1));
     assert_eq!(
         open.findings["sample.caveat"].disposition.class_key(),
         "unassessed"
@@ -165,7 +165,7 @@ fn q_dmap_gates_an_otherwise_compared_audit() {
     let pass = tension("4", "8");
     assert_eq!(
         status(&pass),
-        AuditStatus::NotContradicted,
+        AuditStatus::Consistent,
         "{:?}",
         pass.findings
     );
@@ -187,7 +187,7 @@ fn q_dmap_gates_an_otherwise_compared_audit() {
     );
 
     let initial = tension("exp(1)", "9");
-    assert_eq!(status(&initial), AuditStatus::NotContradicted);
+    assert_eq!(status(&initial), AuditStatus::Consistent);
     let lo = number(&initial, "frozen::q_dmap", "q_dmap.lo");
     let hi = number(&initial, "frozen::q_dmap", "q_dmap.hi");
     assert!(lo < hi, "{:?}", initial.findings);
@@ -307,7 +307,7 @@ scope frozen {
         y in [0, 8] predict s = y predict control = y - 4
     }";
     let report = run(&library, shared_parameter);
-    assert_eq!(status(&report), AuditStatus::NotContradicted);
+    assert_eq!(status(&report), AuditStatus::Consistent);
     assert!(report.audit_summary.unwrap().accommodation.is_none());
 
     let separate_parameters = "theory proposal extends reference {
@@ -556,7 +556,7 @@ scope companion {
 #[test]
 fn linked_scopes_need_one_witness_and_refuse_unknown_or_cyclic_links() {
     let pass = run(&SCOPES.replace("= 5", "= 2"), THEORY);
-    assert_eq!(status(&pass), AuditStatus::NotContradicted);
+    assert_eq!(status(&pass), AuditStatus::Consistent);
     let x = number(&pass, "frozen::shared_witness", "witness.x");
     assert!((q_int(1)..=q_int(2)).contains(&x));
     let fail = run(SCOPES, THEORY);
@@ -600,7 +600,7 @@ fn named_comparison_preserves_the_linked_witness() {
         "check right: b accept chi2 <= 1\n    check control_check",
     ) + NAMED_CONTROL;
     let report = run(&library, THEORY);
-    assert_eq!(status(&report), AuditStatus::NotContradicted);
+    assert_eq!(status(&report), AuditStatus::Consistent);
     assert_eq!(
         report.findings["control_check"].disposition.class_key(),
         "compared"
@@ -701,7 +701,7 @@ compare p2: d ~ control accept chi2 <= 0 by consistency_graph
         .replace("d: r = 8", "d: r = 0");
     for library in [independent, fixed, unobserved, singleton] {
         let report = run(&library, THEORY);
-        assert_eq!(status(&report), AuditStatus::NotContradicted);
+        assert_eq!(status(&report), AuditStatus::Consistent);
         assert_eq!(report.findings[id].disposition.class_key(), "compared");
         assert_eq!(number(&report, id, "witness.x"), q_from_str("3/2").unwrap());
     }
@@ -777,7 +777,7 @@ const MODEL_SELECT: &str = r#"select model coordinate tab["keep"] == pick"#;
 #[test]
 fn named_comparison_reads_only_selected_vector_roles() {
     for (flags, verdict, disposition) in [
-        (["1", "0"], AuditStatus::NotContradicted, "compared"),
+        (["1", "0"], AuditStatus::Consistent, "compared"),
         (["0", "1"], AuditStatus::Unresolved, "unresolved"),
     ] {
         let report = selected_vector_report("predict r = 0", MASK, flags, "");
@@ -786,7 +786,7 @@ fn named_comparison_reads_only_selected_vector_roles() {
         assert_eq!(report.findings[id].disposition.class_key(), disposition);
         assert_eq!(report.findings["p1"].measures["n_selected"], "1");
         assert_eq!(number(&report, "p2", "witness.z"), q_int(8));
-        if verdict == AuditStatus::NotContradicted {
+        if verdict == AuditStatus::Consistent {
             assert_eq!(number(&report, id, "witness.x"), q_from_str("3/2").unwrap());
         } else {
             assert_eq!(number(&report, "p1", "witness.z"), q_int(0));
@@ -798,7 +798,7 @@ fn named_comparison_reads_only_selected_vector_roles() {
 fn shared_witness_tracks_arm_binders_without_a_row_coordinate() {
     for (coord, verdict, disposition) in [
         ("", AuditStatus::Unresolved, "unresolved"),
-        ("z=0", AuditStatus::NotContradicted, "compared"),
+        ("z=0", AuditStatus::Consistent, "compared"),
     ] {
         let report = selected_vector_report("predict r(z) = z", MASK, ["1", "0"], coord);
         assert_eq!(status(&report), verdict, "{:?}", report.findings);
@@ -826,7 +826,7 @@ fn shared_witness_uses_model_coordinates_in_either_selector_order() {
         let report = selected_vector_report("predict r = 0", &selectors, ["1", "0"], "");
         assert_eq!(
             status(&report),
-            AuditStatus::NotContradicted,
+            AuditStatus::Consistent,
             "{:?}",
             report.findings
         );
@@ -904,7 +904,7 @@ scope frozen {
     for (scope, expected_status, id, measure, expected, class) in [
         (
             linked.as_str(),
-            AuditStatus::NotContradicted,
+            AuditStatus::Consistent,
             "frozen::shared_witness",
             "witness.x",
             "3/2",
@@ -990,7 +990,7 @@ scope companion {
     );
     for (library, has_contour) in [(passing, true), (note, false)] {
         let report = run(&library, proposal);
-        assert_eq!(status(&report), AuditStatus::NotContradicted);
+        assert_eq!(status(&report), AuditStatus::Consistent);
         let joint = &report.findings["frozen::shared_witness"];
         assert_eq!(joint.disposition.class_key(), "compared");
         assert_eq!(joint.assumptions.contains("stat.published"), has_contour);
@@ -1023,10 +1023,10 @@ scope companion {
 "#;
     let single = library.replace("share witness with companion\n}\nscope companion {", "");
     let single = run(&single, THEORY);
-    assert_eq!(status(&single), AuditStatus::NotContradicted);
+    assert_eq!(status(&single), AuditStatus::Consistent);
 
     let linked = run(library, THEORY);
-    assert_eq!(status(&linked), AuditStatus::NotContradicted);
+    assert_eq!(status(&linked), AuditStatus::Consistent);
     let joint = &linked.findings["frozen::shared_witness"];
     assert_eq!(joint.disposition.class_key(), "compared");
     assert!(joint.assumptions.contains("stat.published"));
@@ -1057,7 +1057,7 @@ scope companion {
         ),
         THEORY,
     );
-    assert_eq!(status(&report), AuditStatus::Uncovered);
+    assert_eq!(status(&report), AuditStatus::Incomplete);
     assert_eq!(
         report.findings["frozen::shared_witness"]
             .disposition
@@ -1082,7 +1082,7 @@ fn repeated_observation_cuts_have_the_same_witness_within_and_across_scopes() {
         "check right: a accept a.chi2 <= 1",
     );
     for (proposal, expected) in [
-        (THEORY, AuditStatus::NotContradicted),
+        (THEORY, AuditStatus::Consistent),
         (
             "theory proposal { predict r = 3 }",
             AuditStatus::Contradicted,
@@ -1098,7 +1098,7 @@ fn repeated_observation_cuts_have_the_same_witness_within_and_across_scopes() {
         assert_eq!(global.disposition, shared.disposition);
         assert_eq!(global.observed, shared.observed);
         assert_eq!(global.observed.len(), 1);
-        if expected == AuditStatus::NotContradicted {
+        if expected == AuditStatus::Consistent {
             assert_eq!(global.measures["witness.x"], shared.measures["witness.x"]);
         } else {
             assert_eq!(shared.disposition.class_key(), "conflict");
@@ -1113,14 +1113,14 @@ fn open_companion_obligation_withholds_the_shared_witness() {
         "check right: b accept chi2 <= 1\n    note depth \"A deeper probe is needed.\"",
     );
     let report = run(&noted, THEORY);
-    assert_eq!(status(&report), AuditStatus::NotContradicted);
+    assert_eq!(status(&report), AuditStatus::Consistent);
     let shared = &report.findings["frozen::shared_witness"];
     assert_eq!(shared.disposition.class_key(), "compared");
     assert!(shared.measures.contains_key("witness.x"));
 
     let report = run(&noted.replace("note depth", "open depth"), THEORY);
-    assert_eq!(status(&report), AuditStatus::Uncovered);
-    assert_eq!(report.coverage.uncovered, Some(1));
+    assert_eq!(status(&report), AuditStatus::Incomplete);
+    assert_eq!(report.coverage.incomplete, Some(1));
     let shared = &report.findings["frozen::shared_witness"];
     assert_eq!(shared.disposition.class_key(), "unresolved");
     assert!(
@@ -1138,7 +1138,7 @@ fn a_companions_named_open_check_withholds_the_shared_witness() {
         "check right: b accept chi2 <= 1\n    check depth",
     ) + "\nscope deeper { open depth \"A deeper probe is needed.\" }\n";
     let report = run(&library, THEORY);
-    assert_eq!(status(&report), AuditStatus::Uncovered);
+    assert_eq!(status(&report), AuditStatus::Incomplete);
     assert_eq!(
         report.findings["depth"].disposition.class_key(),
         "unassessed"
@@ -1180,7 +1180,7 @@ fn formatter_and_selective_scope_dependencies_keep_the_link() {
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     assert!(report.scope_notes.is_empty());
     let qualified = run(&source.replace("= 5", "= 2"), THEORY);
-    assert_eq!(status(&qualified), AuditStatus::NotContradicted);
+    assert_eq!(status(&qualified), AuditStatus::Consistent);
     assert_eq!(qualified.scope_notes["frozen"].len(), 1);
 }
 
@@ -1204,7 +1204,7 @@ const TIER_THEORY: &str = "theory proposal { x in [0, 8] predict r = x predict d
 #[test]
 fn supersession_checks_the_active_observation_at_the_joint_witness() {
     let pass = run(&ROUTE.replace("= 5", "= 2"), TIER_THEORY);
-    assert_eq!(status(&pass), AuditStatus::NotContradicted);
+    assert_eq!(status(&pass), AuditStatus::Consistent);
     let theta = number(&pass, "frozen::global_joint", "witness.x");
     assert!((q_int(1)..=q_int(2)).contains(&theta));
     assert!(
@@ -1239,7 +1239,7 @@ fn supersession_checks_the_active_observation_at_the_joint_witness() {
         ),
         TIER_THEORY,
     );
-    assert_eq!(status(&ambiguous), AuditStatus::Uncovered);
+    assert_eq!(status(&ambiguous), AuditStatus::Incomplete);
     assert!(
         matches!(&ambiguous.findings["frozen::baseline"].disposition,
         plumb::domain::Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, detail, .. }
@@ -1279,7 +1279,7 @@ scope frozen {
     assert!(!joint.measures.contains_key("witness.x"));
 
     let passing = run(&library.replace("UPPER", "8"), THEORY);
-    assert_eq!(status(&passing), AuditStatus::NotContradicted);
+    assert_eq!(status(&passing), AuditStatus::Consistent);
     let joint = &passing.findings["frozen::global_joint"];
     assert_eq!(joint.disposition.class_key(), "compared");
     assert!(joint.assumptions.contains("stat.published"));
@@ -1307,7 +1307,7 @@ measurement deep: deeper = 1 +- 1 { supersedes_for middle when not regime.compre
     let report = run(&chain, TIER_THEORY);
     assert_eq!(
         status(&report),
-        AuditStatus::NotContradicted,
+        AuditStatus::Consistent,
         "{:?}",
         report.findings
     );
@@ -1480,7 +1480,7 @@ fn companion_grants_stay_with_their_own_scope() {
         ),
         candidate,
     );
-    assert_eq!(status(&permitted), AuditStatus::NotContradicted);
+    assert_eq!(status(&permitted), AuditStatus::Consistent);
     assert_eq!(
         permitted.findings["frozen::shared_witness"]
             .disposition
@@ -1496,7 +1496,7 @@ fn companion_grants_stay_with_their_own_scope() {
         &library.replace("scope frozen {", "scope frozen { allow regime.compression"),
         candidate,
     );
-    assert_eq!(status(&refused), AuditStatus::Uncovered);
+    assert_eq!(status(&refused), AuditStatus::Incomplete);
     assert_eq!(
         refused.findings["companion::right"].disposition.class_key(),
         "blocked"
@@ -1518,7 +1518,7 @@ fn a_failed_active_replacement_withholds_a_partial_witness() {
         "measurement third: r = 1 +- 1\nscope frozen { check third: third accept chi2 <= 1",
     );
     let report = run(&library, THEORY);
-    assert_eq!(status(&report), AuditStatus::Uncovered);
+    assert_eq!(status(&report), AuditStatus::Incomplete);
     assert_eq!(
         report.findings["frozen::baseline"].disposition.class_key(),
         "blocked"
@@ -1557,7 +1557,7 @@ scope companion {
     let report = run(library, theory);
     assert_eq!(
         status(&report),
-        AuditStatus::Vacuous,
+        AuditStatus::Unaffected,
         "{:?}",
         report.findings
     );
@@ -1584,7 +1584,7 @@ scope companion {
             .replace("limit free_parameters <= 0, price <= 1", "limit price <= 1"),
         &theory.replace("predict r = x", "predict r = x assuming calibration.p"),
     );
-    assert_eq!(status(&permitted), AuditStatus::NotContradicted);
+    assert_eq!(status(&permitted), AuditStatus::Consistent);
     assert_eq!(
         permitted
             .audit_summary
@@ -1623,7 +1623,7 @@ scope third {
 "#;
     let proposal = "theory proposal { assume regime.p predict r = 1 }";
     let report = run(library, proposal);
-    assert_eq!(status(&report), AuditStatus::Vacuous);
+    assert_eq!(status(&report), AuditStatus::Unaffected);
     assert_eq!(
         report.findings["frozen::shared_witness"]
             .disposition
@@ -1659,7 +1659,7 @@ scope companion {
 "#;
     let proposal = "theory proposal extends reference {}";
     let report = run(library, proposal);
-    assert_eq!(status(&report), AuditStatus::Vacuous);
+    assert_eq!(status(&report), AuditStatus::Unaffected);
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.complexity.free_parameters, 0);
     assert_eq!(
@@ -1671,7 +1671,7 @@ scope companion {
         &library.replace("baseline other", "baseline reference"),
         proposal,
     );
-    assert_eq!(status(&allowed), AuditStatus::NotContradicted);
+    assert_eq!(status(&allowed), AuditStatus::Consistent);
     assert!(allowed.audit_summary.unwrap().exceeded_limits.is_empty());
 }
 
@@ -1695,7 +1695,7 @@ scope companion {
     let report = run(library, proposal);
     assert_eq!(
         status(&report),
-        AuditStatus::NotContradicted,
+        AuditStatus::Consistent,
         "{:?}",
         report.findings
     );
@@ -1749,10 +1749,7 @@ scope frozen {
     assert_eq!(summary.accommodation.unwrap().parameters, ["y"]);
 
     let proposal = proposal.replace("predict s = y", "predict s = y predict r = y - 4");
-    assert_eq!(
-        status(&run(library, &proposal)),
-        AuditStatus::NotContradicted
-    );
+    assert_eq!(status(&run(library, &proposal)), AuditStatus::Consistent);
 }
 
 #[test]
@@ -1784,7 +1781,7 @@ scope companion {
                 "proposal",
                 scope,
             );
-            assert_eq!(status(&report), AuditStatus::Vacuous, "{scope}");
+            assert_eq!(status(&report), AuditStatus::Unaffected, "{scope}");
             let summary = report.audit_summary.unwrap();
             assert_eq!(summary.unused_parameters, ["y"], "{scope}");
             assert_eq!(
@@ -1958,7 +1955,7 @@ scope companion {
 "#;
     let proposal = "theory proposal { predict r = 0 }";
     let partial = run(library, proposal);
-    assert_eq!(status(&partial), AuditStatus::Uncovered);
+    assert_eq!(status(&partial), AuditStatus::Incomplete);
     assert_eq!(
         partial.findings["frozen::left"].disposition.class_key(),
         "systematics_limited"
@@ -2080,7 +2077,7 @@ scope frozen {
     let report = run(library, THEORY);
     assert_eq!(
         status(&report),
-        AuditStatus::NotContradicted,
+        AuditStatus::Consistent,
         "{:?}",
         report.findings
     );

@@ -95,7 +95,7 @@ fn decoupled_passes_and_a_fully_thermalized_five_mev_vector_conflicts() {
     for (theory, status, bbn_chi2, joint_chi2) in [
         (
             "lmu_ltau_decoupled_bbn",
-            AuditStatus::NotContradicted,
+            AuditStatus::Consistent,
             "0.5769434",
             "0.7022516",
         ),
@@ -118,7 +118,7 @@ fn ten_mev_verdict_depends_on_transport_and_both_rate_sets_are_scored() {
     for (theory, status, transport, rates, bbn_chi2, joint_chi2) in [
         (
             PRIMARY,
-            AuditStatus::NotContradicted,
+            AuditStatus::Consistent,
             "regime.full_flavor_equilibration",
             "regime.parthenope_nuclear_rates",
             "2.1101413",
@@ -134,7 +134,7 @@ fn ten_mev_verdict_depends_on_transport_and_both_rate_sets_are_scored() {
         ),
         (
             "lmu_ltau_primat_bbn",
-            AuditStatus::NotContradicted,
+            AuditStatus::Consistent,
             "regime.full_flavor_equilibration",
             "regime.primat_nuclear_rates",
             "0.3982410",

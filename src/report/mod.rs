@@ -33,8 +33,8 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
         "coverage     total={}",
         body.coverage.total_obligations
     ));
-    if let Some(count) = body.coverage.uncovered {
-        out.push_str(&format!("  uncovered={count}"));
+    if let Some(count) = body.coverage.incomplete {
+        out.push_str(&format!("  incomplete={count}"));
     }
     let joint_excluded = &body.coverage.joint_excluded;
     if !joint_excluded.is_empty() {

@@ -46,12 +46,12 @@ fn planck_drag_ruler_routes_to_the_full_early_cmb_vector() {
     assert_eq!(finding.disposition.class_key(), "compared");
     assert_eq!(
         standard.audit_summary.unwrap().status,
-        AuditStatus::NotContradicted
+        AuditStatus::Consistent
     );
 
     for (theta, expected, status) in [
         // These residuals give chi2 about 5.55 and 8.2, bracketing the vector cut.
-        ("0.0104158", "compared", AuditStatus::NotContradicted),
+        ("0.0104158", "compared", AuditStatus::Consistent),
         ("0.010417", "conflict", AuditStatus::Contradicted),
     ] {
         let report = run(&format!(
@@ -94,7 +94,7 @@ fn planck_drag_ruler_routes_to_the_full_early_cmb_vector() {
         }
     ));
     let summary = missing.audit_summary.unwrap();
-    assert_eq!(summary.status, AuditStatus::Uncovered);
+    assert_eq!(summary.status, AuditStatus::Incomplete);
     assert_eq!(summary.next_action, NextAction::ProvideBridge);
 }
 
@@ -125,7 +125,7 @@ fn routed_early_cmb_vector_leaves_the_drag_horizon_unchecked() {
     );
     assert_eq!(
         report.audit_summary.unwrap().status,
-        AuditStatus::NotContradicted
+        AuditStatus::Consistent
     );
 }
 
@@ -159,7 +159,7 @@ fn routed_early_cmb_vector_requires_valid_compression() {
         } if premise == "regime.early_cmb_compression"
     ));
     let summary = report.audit_summary.unwrap();
-    assert_eq!(summary.status, AuditStatus::Uncovered);
+    assert_eq!(summary.status, AuditStatus::Incomplete);
     assert_eq!(summary.next_action, NextAction::EscalateTier);
     assert_eq!(
         summary.unsatisfied_conditioning,
@@ -179,7 +179,7 @@ fn mossa_baryon_density_routes_to_the_absorber_abundance() {
     assert_eq!(finding.disposition.class_key(), "compared");
     assert_eq!(
         standard.audit_summary.unwrap().status,
-        AuditStatus::NotContradicted
+        AuditStatus::Consistent
     );
 
     for (ratio, kept, dropped, expected, status) in [
@@ -188,7 +188,7 @@ fn mossa_baryon_density_routes_to_the_absorber_abundance() {
             "regime.conserved_baryon_photon_ratio",
             "regime.mossa_2020_rates",
             "compared",
-            AuditStatus::NotContradicted,
+            AuditStatus::Consistent,
         ),
         (
             "2.587e-5",
@@ -226,7 +226,7 @@ fn mossa_baryon_density_routes_to_the_absorber_abundance() {
 #[test]
 fn mossa_density_routes_once_when_both_bbn_premises_are_missing() {
     for (ratio, expected, status) in [
-        ("2.527e-5", "compared", AuditStatus::NotContradicted),
+        ("2.527e-5", "compared", AuditStatus::Consistent),
         ("2.587e-5", "conflict", AuditStatus::Contradicted),
     ] {
         let report = audit(
@@ -276,7 +276,7 @@ fn routed_mossa_density_requires_a_deuterium_bridge() {
         }
     ));
     let summary = report.audit_summary.unwrap();
-    assert_eq!(summary.status, AuditStatus::Uncovered);
+    assert_eq!(summary.status, AuditStatus::Incomplete);
     assert_eq!(summary.next_action, NextAction::ProvideBridge);
 }
 
@@ -318,7 +318,7 @@ fn routed_mossa_density_requires_absorber_calibration() {
             } if premise == "calibration.primordial_deuterium_fit"
         ));
         let summary = report.audit_summary.unwrap();
-        assert_eq!(summary.status, AuditStatus::Uncovered);
+        assert_eq!(summary.status, AuditStatus::Incomplete);
         assert_eq!(summary.next_action, NextAction::EscalateTier);
         assert_eq!(
             summary.unsatisfied_conditioning,
@@ -350,7 +350,7 @@ fn expansion_still_requires_valid_cmb_compression() {
         } if premise == "regime.early_cmb_compression"
     ));
     let summary = report.audit_summary.unwrap();
-    assert_eq!(summary.status, AuditStatus::Uncovered);
+    assert_eq!(summary.status, AuditStatus::Incomplete);
     assert!(
         summary
             .unsatisfied_conditioning

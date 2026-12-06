@@ -34,7 +34,7 @@ fn screened_fifth_force_scope_audits_the_screened_scalar() {
         include_str!("../../examples/gravity/screened_fifth_force.plumb"),
         "screened_scalar",
         scope,
-        AuditStatus::NotContradicted,
+        AuditStatus::Consistent,
     );
     point(&audit, &format!("{scope}::global_joint"), "compared");
 }
@@ -46,7 +46,7 @@ fn pulsar_dipole_drift_scope_audits_secular_gravity() {
         include_str!("../../examples/gravity/pulsar_dipole_drift.plumb"),
         "secular_gravity",
         scope,
-        AuditStatus::NotContradicted,
+        AuditStatus::Consistent,
     );
     let lunar = point(&audit, &format!("{scope}::lunar_drift"), "compared");
     assert_eq!(lunar.measures["chi2_min.hi"], "625/2304");
@@ -66,7 +66,7 @@ fn the_frozen_gw_scope_checks_observables_and_marks_polarization_open() {
         source,
         "strong_field_reference",
         scope,
-        AuditStatus::Uncovered,
+        AuditStatus::Incomplete,
     );
     for check in [
         "counterpart_arrival",

@@ -458,7 +458,7 @@ fn cli_lists_modules_and_scopes_and_enforces_deny_statuses() {
         "evaluated"
     );
 
-    // 4. `--deny` on `plumb audit`: contradicted matches `--deny contradicted` and `--deny conflict`, not `--deny uncovered`.
+    // 4. `--deny` on `plumb audit`: contradicted matches `--deny contradicted` and `--deny conflict`, not `--deny incomplete`.
     let std_dir = dir.path().join("std");
     fs::create_dir_all(&std_dir).unwrap();
     fs::write(
@@ -498,13 +498,13 @@ theory proposal {
         run(&args)
     };
     assert_eq!(audit_args(&[]).status.code(), Some(0));
-    assert_eq!(audit_args(&["--deny", "uncovered"]).status.code(), Some(0));
+    assert_eq!(audit_args(&["--deny", "incomplete"]).status.code(), Some(0));
     assert_eq!(
         audit_args(&["--deny", "contradicted"]).status.code(),
         Some(1)
     );
     assert_eq!(
-        audit_args(&["--deny", "uncovered", "--deny", "contradicted"])
+        audit_args(&["--deny", "incomplete", "--deny", "contradicted"])
             .status
             .code(),
         Some(1)

@@ -616,7 +616,7 @@ fn audit_candidate(source: &str, policy: &str) -> plumb::domain::AuditSummary {
 }
 
 #[test]
-fn a_redundant_guard_preserves_unused_parameters_and_vacuous_status() {
+fn a_redundant_guard_preserves_unused_parameters_and_unaffected_status() {
     let candidate = r#"
 theory candidate {
   z in [1, 2]
@@ -628,7 +628,7 @@ theory candidate {
     for source in [candidate.replace(" when z > 0", ""), candidate.to_owned()] {
         let summary = audit_candidate(&source, "");
         assert_eq!(summary.unused_parameters, ["fudge"]);
-        assert_eq!(summary.status, plumb::domain::AuditStatus::Vacuous);
+        assert_eq!(summary.status, plumb::domain::AuditStatus::Unaffected);
     }
 }
 
@@ -651,7 +651,7 @@ theory candidate {{
             let summary = audit_candidate(&source, "limit price <= 1");
             assert_eq!(summary.complexity.numeric_literals, 1, "{guard}");
             assert_eq!(summary.exceeded_limits, ["limit price <= 1"]);
-            assert_eq!(summary.status, plumb::domain::AuditStatus::Vacuous);
+            assert_eq!(summary.status, plumb::domain::AuditStatus::Unaffected);
         }
     }
 }

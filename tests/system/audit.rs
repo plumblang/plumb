@@ -164,7 +164,7 @@ fn frozen_scope_discovers_reduction_tightens_bounds_and_persists_provenance() {
     let r = f.report(&[]);
     let body = r.to_audit_body(None);
     assert_eq!(body.scope_id.as_deref(), Some("frozen"));
-    assert_eq!(body.coverage.uncovered, Some(1));
+    assert_eq!(body.coverage.incomplete, Some(1));
     assert_eq!(
         body.findings["unknown"].disposition.class_key(),
         "unassessed"
@@ -281,7 +281,7 @@ fn missing_routes_grants_ambiguity_and_upstream_failures_are_visible() {
         reason(&r.findings["frozen::distant"]),
         RefusalReason::MissingBridge
     );
-    assert_eq!(r.coverage.uncovered, Some(2));
+    assert_eq!(r.coverage.incomplete, Some(2));
     let ambiguous = LIBRARY.replace(
         "claim identity",
         "rule alternate : (particle.delta) -> cosmo.ruler\n  = delta\nclaim identity",
@@ -538,7 +538,7 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
             "  derived from shared_posterior\n  value 0\n  noise",
         );
     let r = audit_mem(&same_origin, CANDIDATE);
-    assert_eq!(r.coverage.uncovered, Some(1));
+    assert_eq!(r.coverage.incomplete, Some(1));
     assert!(r.coverage.joint_excluded.is_empty());
     assert_eq!(
         reason(&r.findings["frozen::global_joint"]),
@@ -564,7 +564,7 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
     for id in ["frozen::local", "frozen::distant"] {
         assert_eq!(r.findings[id].disposition.class_key(), "compared");
     }
-    assert_eq!(r.coverage.uncovered, Some(0));
+    assert_eq!(r.coverage.incomplete, Some(0));
     assert!(r.coverage.joint_excluded.is_empty());
     assert_eq!(r.coverage.counts["blocked"], 1);
     assert_eq!(
@@ -575,7 +575,7 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
         reason(&r.findings["frozen::global_joint"]),
         RefusalReason::UnknownDatasetDependence
     );
-    assert_eq!(r.audit_summary.unwrap().status, AuditStatus::Uncovered);
+    assert_eq!(r.audit_summary.unwrap().status, AuditStatus::Incomplete);
 
     let split = without_open.replace(
         "  check distant: far accept far.chi2 <= 1 after identity\n  check identity",
@@ -586,7 +586,7 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
     assert_eq!(reason(shared), RefusalReason::UnknownDatasetDependence);
     assert_eq!(shared.observed.len(), 2);
     assert_ne!(shared.observed[0].name, shared.observed[1].name);
-    assert_eq!(r.audit_summary.unwrap().status, AuditStatus::Uncovered);
+    assert_eq!(r.audit_summary.unwrap().status, AuditStatus::Incomplete);
 
     let mixed = same_origin.replace("scope frozen {", "measurement independent : particle.delta {\n  value 8\n  noise gaussian(sigma = 1)\n}\nscope frozen {\n  check third: independent accept chi2 <= 1");
     let r = audit_mem(&mixed, CANDIDATE);
@@ -839,7 +839,7 @@ fn alpha_referee_reaches_the_clock_through_h0_and_refutes_the_ppm_branches() {
     let ledger = &clocks.assumptions.assumptions;
     assert!(ledger.contains_key("regime.alpha_log_slope_today"));
     assert!(ledger.contains_key("ontology.cand.light_scalar_alpha_coupling"));
-    assert_eq!(allowed.coverage.uncovered, Some(1));
+    assert_eq!(allowed.coverage.incomplete, Some(1));
 
     // The quasar accepts either ppm-level branch; the clock, reached only through the reduction, refutes both.
     for theory in ["log_varying_alpha_rising", "log_varying_alpha_falling"] {
@@ -969,7 +969,7 @@ theory proposal {
     let simple = summary(lib, candidate);
     assert_eq!(
         (simple.status, simple.next_action),
-        (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
+        (AuditStatus::Consistent, NextAction::HoldForPromotion)
     );
     assert_eq!(simple.complexity.free_parameters, 1);
     assert_eq!(simple.complexity.numeric_literals, 1);
@@ -1001,7 +1001,7 @@ theory proposal {
         ),
     );
     assert_eq!(unused.complexity.free_parameters, 2);
-    assert_eq!(unused.status, AuditStatus::Vacuous);
+    assert_eq!(unused.status, AuditStatus::Unaffected);
     assert_eq!(unused.unused_parameters, ["fudge"]);
     assert_eq!(unused.exceeded_limits, ["limit free_parameters <= 1"]);
 }
@@ -1059,7 +1059,7 @@ fn verified_mathematical_premises_reach_conditioned_audit_blocks() {
 }
 
 #[test]
-fn partially_covered_scope_reports_uncovered_not_vacuous() {
+fn partially_covered_scope_reports_incomplete_not_unaffected() {
     use plumb::domain::{AuditStatus, NextAction};
     let lib = r#"
 assumption cond.early : PhysicalOntology
@@ -1081,7 +1081,7 @@ theory proposal {
   predict early = y
 }"#;
     let summary = audit_mem(lib, candidate).audit_summary.unwrap();
-    assert_eq!(summary.status, AuditStatus::Uncovered);
+    assert_eq!(summary.status, AuditStatus::Incomplete);
     assert_eq!(summary.next_action, NextAction::EscalateTier);
     assert!(summary.unused_parameters.is_empty());
 
@@ -1103,7 +1103,7 @@ theory proposal {
     let missing = audit_mem(lib_unconditioned, missing_bridge)
         .audit_summary
         .unwrap();
-    assert_eq!(missing.status, AuditStatus::Uncovered);
+    assert_eq!(missing.status, AuditStatus::Incomplete);
     assert_eq!(missing.next_action, NextAction::ProvideBridge);
 }
 
@@ -1143,7 +1143,7 @@ theory proposal extends reference {
     let ok = summary(rd_like);
     assert_eq!(
         (ok.status, ok.next_action),
-        (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
+        (AuditStatus::Consistent, NextAction::HoldForPromotion)
     );
     assert_eq!(ok.complexity.free_parameters, 1);
     assert_eq!(ok.complexity.numeric_literals, 0);
@@ -1263,7 +1263,7 @@ scope frozen {
         );
         let summary = audit_mem(lib, &candidate).audit_summary.unwrap();
         assert_eq!(summary.unused_parameters, ["fudge"], "{expr}");
-        assert_eq!(summary.status, AuditStatus::Vacuous, "{expr}");
+        assert_eq!(summary.status, AuditStatus::Unaffected, "{expr}");
         assert_eq!(summary.next_action, NextAction::ReduceFreedom, "{expr}");
     }
 }
@@ -1291,7 +1291,7 @@ theory proposal extends cand_base {}"#;
     let summary = audit_mem(lib, candidate).audit_summary.unwrap();
     assert_eq!(
         (summary.status, summary.next_action),
-        (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
+        (AuditStatus::Consistent, NextAction::HoldForPromotion)
     );
 
     // Explicitly `allow`ed grant on candidate theory also satisfies a downstream `rule ... requires`.
@@ -1316,12 +1316,12 @@ theory proposal {
     let rule_summary = audit_mem(rule_lib, rule_cand).audit_summary.unwrap();
     assert_eq!(
         (rule_summary.status, rule_summary.next_action),
-        (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
+        (AuditStatus::Consistent, NextAction::HoldForPromotion)
     );
 }
 
 #[test]
-fn joint_excluded_maps_to_uncovered_and_renders_snake_case_and_markdown() {
+fn joint_excluded_maps_to_incomplete_and_renders_snake_case_and_markdown() {
     use plumb::domain::NextAction;
     use plumb::report::render_terminal_summary;
     use plumb::runner::{load_receipt, run_audit};
@@ -1379,7 +1379,7 @@ theory proposal {
     let (clean, json, md) = audit(&lib.replace("  derived from base_m\n", ""));
     assert_eq!(
         clean.report.audit_summary.unwrap().status,
-        AuditStatus::NotContradicted
+        AuditStatus::Consistent
     );
     assert!(clean.receipt.body.coverage.joint_excluded.is_empty());
     assert!(json["body"]["coverage"].get("joint_excluded").is_none());
@@ -1392,11 +1392,11 @@ theory proposal {
         "scope frozen {\n  check blocked: unpredicted_m accept chi2 <= 4\n  open unknown \"No observation\"",
     );
     let conflicting = lib.replace("other_m : b = 0", "other_m : b = 8");
-    for (library, status, next_action, uncovered) in [
-        (lib, AuditStatus::Uncovered, NextAction::EscalateTier, 0),
+    for (library, status, next_action, incomplete) in [
+        (lib, AuditStatus::Incomplete, NextAction::EscalateTier, 0),
         (
             &blocked,
-            AuditStatus::Uncovered,
+            AuditStatus::Incomplete,
             NextAction::ProvideBridge,
             2,
         ),
@@ -1414,7 +1414,7 @@ theory proposal {
         let coverage = &run.receipt.body.coverage;
         let excluded = ["frozen::z_alias", "frozen::a_alias"];
         assert_eq!(coverage.joint_excluded, excluded);
-        assert_eq!(coverage.uncovered, Some(uncovered));
+        assert_eq!(coverage.incomplete, Some(incomplete));
         assert_eq!(json["body"]["coverage"]["joint_excluded"], json!(excluded));
         let joint = &run.report.findings["frozen::global_joint"];
         assert_eq!(joint.measures["joint.blocks"], "frozen::ba,frozen::bb");
@@ -1426,7 +1426,7 @@ theory proposal {
             assert_eq!(run.report.findings[id].disposition.class_key(), "compared");
         }
         if status == AuditStatus::Contradicted {
-            assert_eq!(summary.secondary_statuses, [AuditStatus::Uncovered]);
+            assert_eq!(summary.secondary_statuses, [AuditStatus::Incomplete]);
             assert_eq!(joint.disposition.class_key(), "conflict");
         } else {
             assert_eq!(joint.disposition.class_key(), "compared");
@@ -1438,10 +1438,10 @@ theory proposal {
             status.as_str(),
             next_action.as_str()
         )));
-        assert!(terminal.contains(&format!("  uncovered={uncovered}  joint_excluded=2")));
+        assert!(terminal.contains(&format!("  incomplete={incomplete}  joint_excluded=2")));
         assert!(terminal.contains("\njoint_excl   frozen::z_alias, frozen::a_alias\n"));
         assert!(!terminal.contains("Dimensionless"));
-        if uncovered != 0 {
+        if incomplete != 0 {
             assert_eq!(
                 reason(&run.report.findings["frozen::blocked"]),
                 RefusalReason::MissingBridge
@@ -1629,7 +1629,7 @@ scope frozen {
 }"#;
 
 #[test]
-fn predictive_surplus_separates_accommodation_from_not_contradicted() {
+fn predictive_surplus_separates_accommodation_from_consistent() {
     use plumb::domain::{AuditStatus, NextAction};
     let summary = |lib: &str, source: &str| audit_mem(lib, source).audit_summary.unwrap();
     let knob = "theory proposal extends reference {\n  step in [-10, 10]\n  predict local.h0 = H0 + step\n}";
@@ -1655,7 +1655,7 @@ fn predictive_surplus_separates_accommodation_from_not_contradicted() {
     );
     assert_eq!(
         (surplus.status, surplus.next_action),
-        (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
+        (AuditStatus::Consistent, NextAction::HoldForPromotion)
     );
     assert!(surplus.accommodation.is_none());
 
@@ -1665,7 +1665,7 @@ fn predictive_surplus_separates_accommodation_from_not_contradicted() {
         SURPLUS_LIBRARY.replace("  baseline reference\n", ""),
     ] {
         let plain = summary(&lib, knob);
-        assert_eq!(plain.status, AuditStatus::NotContradicted, "{lib}");
+        assert_eq!(plain.status, AuditStatus::Consistent, "{lib}");
         assert!(plain.accommodation.is_none());
     }
     // A knob the conflicting rows cannot absorb is still retired, not relabelled.
@@ -1777,7 +1777,7 @@ fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
     let summary = report.audit_summary.unwrap();
     assert_eq!(
         (summary.status, summary.next_action),
-        (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
+        (AuditStatus::Consistent, NextAction::HoldForPromotion)
     );
     assert!(summary.unsatisfied_conditioning.is_empty());
     assert_eq!(summary.complexity.dropped_assumptions, 1);
@@ -1801,7 +1801,7 @@ fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
         (AuditStatus::Contradicted, NextAction::Retire)
     );
 
-    // Uncovered: with no superseding observation the dropped premise is reported, not excused.
+    // Incomplete: with no superseding observation the dropped premise is reported, not excused.
     let flat = TIERED_LIBRARY.replace(
         "  supersedes_for rd_planck when not ontology.lcdm_early\n",
         "",
@@ -1819,7 +1819,7 @@ fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
     let summary = report.audit_summary.unwrap();
     assert_eq!(
         (summary.status, summary.next_action),
-        (AuditStatus::Uncovered, NextAction::EscalateTier)
+        (AuditStatus::Incomplete, NextAction::EscalateTier)
     );
     assert_eq!(summary.unsatisfied_conditioning, ["ontology.lcdm_early"]);
 
@@ -1864,7 +1864,7 @@ scope other {
 }"#;
     let candidate = "theory proposal extends reference {\n  shift in [0,1]\n  predict b = shift\n}";
     for (value, status) in [
-        ("0", AuditStatus::NotContradicted),
+        ("0", AuditStatus::Consistent),
         ("2", AuditStatus::Contradicted),
     ] {
         let lib = lib.replace("predict a = 0", &format!("predict a = {value}"));
@@ -1875,7 +1875,7 @@ scope other {
     let missing = lib.replace("predict a = 0", "");
     assert_eq!(
         audit_mem(&missing, candidate).audit_summary.unwrap().status,
-        AuditStatus::Uncovered
+        AuditStatus::Incomplete
     );
 }
 
@@ -1899,7 +1899,7 @@ scope frozen { check joint: first, second accept chi2 <= 1 }
     let candidate = "theory proposal extends reference { predict b = 0\n predict deeper = 0 }";
     for (value, expected) in [
         ("10", AuditStatus::Contradicted),
-        ("0", AuditStatus::NotContradicted),
+        ("0", AuditStatus::Consistent),
     ] {
         let report = audit_mem(
             &lib.replace("predict a = 10", &format!("predict a = {value}")),
@@ -1924,15 +1924,15 @@ fn superseding_observations_require_their_own_upstream_results() {
     let library = TIERED_LIBRARY.replace("measurement cmb_early", "assumption calib: CalibrationAndInstrument\nclaim calibrated: 1 == 1 assuming calib by exact_rational\nmeasurement cmb_early")
         .replace("  supersedes_for", "  derived from calibrated\n  supersedes_for");
     for (goal, expected) in [
-        ("1 == 1", AuditStatus::NotContradicted),
-        ("1 == 0", AuditStatus::Uncovered),
+        ("1 == 1", AuditStatus::Consistent),
+        ("1 == 0", AuditStatus::Incomplete),
     ] {
         let lib = library.replace("1 == 1", goal);
         let routed = audit_mem(&lib, NON_LCDM);
         assert_eq!(routed.audit_summary.unwrap().status, expected);
         let f = &routed.findings["frozen::rd_block"];
         assert!(f.assumptions.contains("calib"));
-        if expected == AuditStatus::Uncovered {
+        if expected == AuditStatus::Incomplete {
             assert!(
                 matches!(&f.disposition, Disposition::Blocked {
                 reason: RefusalReason::BlockedByUpstream, blocked_by: Some(name), .. } if name == "calibrated"),
@@ -1942,7 +1942,7 @@ fn superseding_observations_require_their_own_upstream_results() {
         let unrouted = audit_mem(&lib, "theory proposal extends lcdm {}");
         assert_eq!(
             unrouted.audit_summary.unwrap().status,
-            AuditStatus::NotContradicted
+            AuditStatus::Consistent
         );
         assert!(
             !unrouted.findings["frozen::rd_block"]
@@ -1993,9 +1993,9 @@ fn secondary_statuses_keep_what_the_primary_status_masks() {
         (report.audit_summary.unwrap(), json["audit_summary"].clone())
     };
 
-    // Uncovered masks both the unresolved claim and the systematics-limited block.
+    // Incomplete masks both the unresolved claim and the systematics-limited block.
     let (mixed, json) = summary(&library(&[]), "3", "0");
-    assert_eq!(mixed.status, AuditStatus::Uncovered);
+    assert_eq!(mixed.status, AuditStatus::Incomplete);
     assert_eq!(mixed.next_action, NextAction::ProvideBridge);
     assert_eq!(
         mixed.secondary_statuses,
@@ -2006,9 +2006,9 @@ fn secondary_statuses_keep_what_the_primary_status_masks() {
         serde_json::json!(["unresolved", "systematics_limited"])
     );
 
-    // Uncovered and systematics-limited, without the claim.
+    // Incomplete and systematics-limited, without the claim.
     let (limited, _) = summary(&library(&["check undecided"]), "3", "0");
-    assert_eq!(limited.status, AuditStatus::Uncovered);
+    assert_eq!(limited.status, AuditStatus::Incomplete);
     assert_eq!(
         limited.secondary_statuses,
         [AuditStatus::SystematicsLimited]
@@ -2020,7 +2020,7 @@ fn secondary_statuses_keep_what_the_primary_status_masks() {
     assert_eq!(
         conflict.secondary_statuses,
         [
-            AuditStatus::Uncovered,
+            AuditStatus::Incomplete,
             AuditStatus::Unresolved,
             AuditStatus::SystematicsLimited
         ]
@@ -2032,7 +2032,7 @@ fn secondary_statuses_keep_what_the_primary_status_masks() {
         "check undecided",
     ]);
     let (clean, json) = summary(&covered, "0", "0");
-    assert_eq!(clean.status, AuditStatus::NotContradicted);
+    assert_eq!(clean.status, AuditStatus::Consistent);
     assert!(clean.secondary_statuses.is_empty());
     assert!(json.get("secondary_statuses").is_none(), "{json}");
     let (single, json) = summary(&covered, "3", "0");
@@ -2099,7 +2099,7 @@ theory proposal {
     )
     .unwrap();
     let unfixed_summary = unfixed.report.audit_summary.as_ref().unwrap();
-    assert_eq!(unfixed_summary.status, AuditStatus::NotContradicted);
+    assert_eq!(unfixed_summary.status, AuditStatus::Consistent);
     assert!(unfixed_summary.fixed_parameters.is_empty());
     let unfixed_json = serde_json::to_value(&unfixed.receipt).unwrap();
     assert!(
@@ -2137,7 +2137,7 @@ theory proposal {
     let ok_out = dir.path().join("ok_out");
     let fixed_ok = run_with_fix(r#"{"x": "10 m"}"#, None, Some(&ok_out)).unwrap();
     let ok_summary = fixed_ok.report.audit_summary.as_ref().unwrap();
-    assert_eq!(ok_summary.status, AuditStatus::NotContradicted);
+    assert_eq!(ok_summary.status, AuditStatus::Consistent);
     assert_eq!(
         ok_summary.fixed_parameters.get("x").map(String::as_str),
         Some("10 m")
@@ -2155,7 +2155,7 @@ theory proposal {
     // 1b. Pass with combined `--fix` + `--witness` on disjoint parameters.
     let combined = run_with_fix(r#"{"x": "10 m"}"#, Some(r#"{"m0": "-19.3 mag"}"#), None).unwrap();
     let combined_summary = combined.report.audit_summary.as_ref().unwrap();
-    assert_eq!(combined_summary.status, AuditStatus::NotContradicted);
+    assert_eq!(combined_summary.status, AuditStatus::Consistent);
     assert_eq!(
         combined_summary
             .fixed_parameters

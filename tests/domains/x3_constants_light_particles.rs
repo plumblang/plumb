@@ -65,7 +65,7 @@ fn frozen_scopes_run_with_one_shared_candidate_per_epoch_or_ordering() {
         let report = audit_example(path, theory, scope);
         assert_eq!(
             report.audit_summary.unwrap().status,
-            AuditStatus::NotContradicted,
+            AuditStatus::Consistent,
             "{:?}",
             report.findings
         );
@@ -90,7 +90,7 @@ fn frozen_scopes_run_with_one_shared_candidate_per_epoch_or_ordering() {
 #[test]
 fn na64_companion_scopes_check_g_minus_two_and_ccfr() {
     for (branch, status, muon_verdict) in [
-        ("wp25", AuditStatus::NotContradicted, "compared"),
+        ("wp25", AuditStatus::Consistent, "compared"),
         ("wp20", AuditStatus::Contradicted, "conflict"),
     ] {
         let theory = format!("{branch}_zero_coupling");

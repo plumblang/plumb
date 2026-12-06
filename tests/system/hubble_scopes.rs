@@ -114,9 +114,9 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
     let mut jobs = Vec::with_capacity(cases.len() * 3);
     for (scope, block, prediction, centre, displaced, grants, parent, refusal) in cases {
         for (value, expected, status) in [
-            (centre, "compared", AuditStatus::NotContradicted),
+            (centre, "compared", AuditStatus::Consistent),
             (displaced, "conflict", AuditStatus::Contradicted),
-            (centre, "blocked", AuditStatus::Uncovered),
+            (centre, "blocked", AuditStatus::Incomplete),
         ] {
             jobs.push((
                 jobs.len(),
@@ -152,7 +152,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             fs::write(&candidate, source).unwrap();
             let run = run_audit(&candidate, None, None, "response", scope, None).unwrap();
             let status = if block == "shoes_mb" && expected == "compared" {
-                AuditStatus::Uncovered
+                AuditStatus::Incomplete
             } else {
                 status
             };

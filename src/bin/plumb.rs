@@ -74,8 +74,8 @@ enum DenyStatus {
     Conflict,
     /// Deny an audit with status `contradicted`.
     Contradicted,
-    /// Deny an audit with status `uncovered`.
-    Uncovered,
+    /// Deny an audit with status `incomplete`.
+    Incomplete,
     /// Deny any finding with disposition `blocked`.
     Blocked,
     /// Deny any finding with disposition `unassessed`.
@@ -84,8 +84,8 @@ enum DenyStatus {
     OutOfScope,
     /// Deny any `unresolved` finding or audit status.
     Unresolved,
-    /// Deny any `vacuous` audit status or `non_identifiable` finding.
-    Vacuous,
+    /// Deny any `unaffected` audit status or `non_identifiable` finding.
+    Unaffected,
     /// Deny any finding with disposition `non_identifiable`.
     NonIdentifiable,
     /// Deny any `systematics_limited` finding or audit status.
@@ -99,12 +99,12 @@ impl DenyStatus {
         match self {
             Self::Conflict => "conflict",
             Self::Contradicted => "contradicted",
-            Self::Uncovered => "uncovered",
+            Self::Incomplete => "incomplete",
             Self::Blocked => "blocked",
             Self::Unassessed => "unassessed",
             Self::OutOfScope => "out_of_scope",
             Self::Unresolved => "unresolved",
-            Self::Vacuous => "vacuous",
+            Self::Unaffected => "unaffected",
             Self::NonIdentifiable => "non_identifiable",
             Self::SystematicsLimited => "systematics_limited",
             Self::Accommodation => "accommodation",
@@ -127,12 +127,12 @@ impl DenyStatus {
         match self {
             Self::Conflict => has_finding("conflict"),
             Self::Contradicted => has_audit(AuditStatus::Contradicted),
-            Self::Uncovered => has_audit(AuditStatus::Uncovered),
+            Self::Incomplete => has_audit(AuditStatus::Incomplete),
             Self::Blocked => has_finding("blocked"),
             Self::Unassessed => has_finding("unassessed"),
             Self::OutOfScope => has_finding("out_of_scope"),
             Self::Unresolved => has_finding("unresolved") || has_audit(AuditStatus::Unresolved),
-            Self::Vacuous => has_audit(AuditStatus::Vacuous),
+            Self::Unaffected => has_audit(AuditStatus::Unaffected),
             Self::NonIdentifiable => has_finding("non_identifiable"),
             Self::SystematicsLimited => {
                 has_finding("systematics_limited") || has_audit(AuditStatus::SystematicsLimited)

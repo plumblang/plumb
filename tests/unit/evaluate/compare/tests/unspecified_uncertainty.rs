@@ -157,7 +157,7 @@ compare lhs: combined ~ fixed accept chi2 <= 1 by gaussian_ldlt
 }
 
 #[test]
-fn uncovered_audit_block_cannot_claim_a_joint_test_of_the_missing_uncertainty() {
+fn incomplete_audit_block_cannot_claim_a_joint_test_of_the_missing_uncertainty() {
     let library = r#"
 role count: Dimensionless
 measurement tally: count { value 8 }
@@ -184,7 +184,7 @@ scope frozen { check counts: estimate accept chi2 <= 1 }
     );
     assert_eq!(
         report.audit_summary.unwrap().status,
-        plumb::domain::AuditStatus::Uncovered
+        plumb::domain::AuditStatus::Incomplete
     );
 }
 

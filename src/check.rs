@@ -902,7 +902,7 @@ pub(crate) fn check_with_memo(
     let ordered_findings: Vec<Finding> = findings.values().cloned().collect();
     let mut coverage = CoverageMatrix::from_findings(&ordered_findings);
     coverage.joint_excluded = joint_excluded;
-    coverage.uncovered = audit.map(|_| {
+    coverage.incomplete = audit.map(|_| {
         ordered_findings
             .iter()
             .filter(|f| {

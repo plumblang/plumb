@@ -188,10 +188,10 @@ scope frozen {{ check early: compressed accept chi2 <= 4 {cut} }}"
     );
     assert_eq!(
         refused.audit_summary.unwrap().status,
-        AuditStatus::Uncovered
+        AuditStatus::Incomplete
     );
     for (cut, disposition, verdict) in [
-        ("<= 8", "compared", AuditStatus::NotContradicted),
+        ("<= 8", "compared", AuditStatus::Consistent),
         ("< 8", "conflict", AuditStatus::Contradicted),
     ] {
         let report = run(VECTOR, &format!("when direct accept chi2 {cut}"));
@@ -263,7 +263,10 @@ scope frozen {{ check early: {check} }}"
             Some(note) => assert!(finding.measures["supersession"].contains(note)),
             None => assert!(!finding.measures.contains_key("supersession")),
         }
-        assert_eq!(report.audit_summary.unwrap().status, AuditStatus::Uncovered);
+        assert_eq!(
+            report.audit_summary.unwrap().status,
+            AuditStatus::Incomplete
+        );
     }
     outcome(
         &run(
@@ -392,7 +395,10 @@ scope frozen {{
         let mut fixture = Fixture::new(&library, CANDIDATE);
         let report = fixture.audit(&[]);
         outcome(&report, "early", "blocked");
-        assert_eq!(report.audit_summary.unwrap().status, AuditStatus::Uncovered);
+        assert_eq!(
+            report.audit_summary.unwrap().status,
+            AuditStatus::Incomplete
+        );
 
         let parity = fixture.parity();
         let block = &parity.points[0].blocks["frozen::early"];
@@ -560,7 +566,7 @@ fn aliases_cannot_duplicate_a_replacement_budget() {
 #[test]
 fn joint_search_witness_and_fix_share_the_routed_cut() {
     for (cut, expected, verdict) in [
-        ("<= 4", "compared", AuditStatus::NotContradicted),
+        ("<= 4", "compared", AuditStatus::Consistent),
         ("<= 1", "conflict", AuditStatus::Contradicted),
     ] {
         let library = format!(
@@ -666,7 +672,7 @@ theory proposal extends reference {
 #[test]
 fn accommodation_refits_the_baseline_on_the_routed_observations_and_cuts() {
     for (cut, expected) in [
-        ("<= 4", AuditStatus::NotContradicted),
+        ("<= 4", AuditStatus::Consistent),
         ("<= 1", AuditStatus::Accommodation),
     ] {
         let library = format!(

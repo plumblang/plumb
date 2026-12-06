@@ -46,7 +46,7 @@ fn lunar_ranges_reject_persistent_evolution_but_admit_a_late_plateau() {
     assert!(q_from_str(&drift.measures["chi2_min.lo"]).unwrap() > q_int(4000));
 
     for theory in ["constant_g", "late_g_plateau"] {
-        let zero = lunar_audit(theory, AuditStatus::NotContradicted);
+        let zero = lunar_audit(theory, AuditStatus::Consistent);
         assert_eq!(zero.disposition.class_key(), "compared");
         assert_eq!(zero.measures["chi2_min.hi"], "625/2304");
     }
@@ -54,7 +54,7 @@ fn lunar_ranges_reject_persistent_evolution_but_admit_a_late_plateau() {
 
 #[test]
 fn lunar_ranges_need_both_a_present_derivative_and_a_local_transfer() {
-    let no_transfer = lunar_audit("varying_g_without_local_transfer", AuditStatus::Uncovered);
+    let no_transfer = lunar_audit("varying_g_without_local_transfer", AuditStatus::Incomplete);
     assert!(matches!(
         no_transfer.disposition,
         Disposition::Blocked {
@@ -63,7 +63,7 @@ fn lunar_ranges_need_both_a_present_derivative_and_a_local_transfer() {
             ..
         } if premise == "ontology.lunar_g_tracks_background"
     ));
-    let no_slope = lunar_audit("early_g_only", AuditStatus::Uncovered);
+    let no_slope = lunar_audit("early_g_only", AuditStatus::Incomplete);
     assert!(matches!(
         no_slope.disposition,
         Disposition::Blocked {

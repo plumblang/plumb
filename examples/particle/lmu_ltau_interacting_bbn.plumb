@@ -74,10 +74,10 @@ theory lmu_ltau_light_bbn extends lmu_ltau_interacting_bbn {
 -- 3.5962 with separate flavors. It uses Escudero et al., JHEP 03 (2019)
 -- 071, Eqs. (3.6)–(3.14) with the August 2019 neutrino-electron rate
 -- correction. The equilibrated value is about 0.15–0.2 below pre-fix Fig. 5.
--- With PArthENoPE, lmu_ltau_interacting_bbn is NotContradicted
+-- With PArthENoPE, lmu_ltau_interacting_bbn is Consistent
 -- (BBN chi2 = 2.1101, BBN+CMB chi2 = 5.7509).
 -- lmu_ltau_flavor_separated_bbn is Contradicted (19.0597 and 30.9028).
--- lmu_ltau_primat_bbn is NotContradicted (0.3982 and 4.0619).
+-- lmu_ltau_primat_bbn is Consistent (0.3982 and 4.0619).
 --
 -- Sabti et al., arXiv:2107.11232, Table 1, find BBN-only limits of 3.1 MeV
 -- and combined BBN+Planck limits of 8.6–10.1 MeV across rate choices for a

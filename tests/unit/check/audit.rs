@@ -118,9 +118,9 @@ measurement edge: test.signal {
                 "theory proposal { predict test.first = 0 predict test.second = 4 predict test.signal = 1 }",
             );
             let summary = report.audit_summary.unwrap();
-            assert_eq!(summary.status, AuditStatus::NotContradicted, "{count}");
+            assert_eq!(summary.status, AuditStatus::Consistent, "{count}");
             assert!(summary.secondary_statuses.is_empty());
-            assert_eq!(report.coverage.uncovered, Some(0));
+            assert_eq!(report.coverage.incomplete, Some(0));
             assert!(report.coverage.joint_excluded.is_empty());
             let endpoint = &report.findings["frozen::endpoint"];
             assert_eq!(endpoint.disposition.class_key(), "compared");
@@ -148,8 +148,11 @@ measurement edge: test.signal {
             ),
             "theory proposal { predict test.first = 0 }",
         );
-        assert_eq!(report.audit_summary.unwrap().status, AuditStatus::Uncovered);
-        assert_eq!(report.coverage.uncovered, Some(1));
+        assert_eq!(
+            report.audit_summary.unwrap().status,
+            AuditStatus::Incomplete
+        );
+        assert_eq!(report.coverage.incomplete, Some(1));
         assert!(report.coverage.joint_excluded.is_empty());
         assert!(matches!(
             &report.findings["frozen::endpoint"].disposition,

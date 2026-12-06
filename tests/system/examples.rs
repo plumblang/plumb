@@ -142,7 +142,7 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
     let physical = audit("lmu_ltau_wp25", scope);
     assert_eq!(
         physical.audit_summary.unwrap().status,
-        AuditStatus::Uncovered
+        AuditStatus::Incomplete
     );
     let lattice = physical.findings;
     let muon = &lattice[&format!("{scope}::muon_wp25")];
@@ -416,7 +416,7 @@ fn methanol_requires_a_mass_history_at_the_absorber() {
     let transient = audit("mass_restored_before_absorber");
     assert_eq!(
         transient.audit_summary.unwrap().status,
-        AuditStatus::NotContradicted
+        AuditStatus::Consistent
     );
     assert_eq!(transient.findings[clock].measures["chi2"], "4/81");
     assert_eq!(transient.findings[block].measures["chi2"], "25/16");
@@ -430,7 +430,7 @@ fn methanol_requires_a_mass_history_at_the_absorber() {
     let missing = audit("recombination_mass_only");
     assert_eq!(
         missing.audit_summary.unwrap().status,
-        AuditStatus::Uncovered
+        AuditStatus::Incomplete
     );
     assert!(matches!(
         missing.findings[block].disposition,
@@ -464,7 +464,7 @@ fn gw170817_timing_audits_local_tensor_propagation() {
     };
 
     let (status, luminal) = audit("luminal_tensor");
-    assert_eq!(status, AuditStatus::NotContradicted);
+    assert_eq!(status, AuditStatus::Consistent);
     assert_eq!(luminal.disposition.class_key(), "compared");
     assert_eq!(luminal.measures["at.source_lag.lo"], "0");
     assert_eq!(luminal.measures["at.source_lag.hi"], "10");
@@ -500,7 +500,7 @@ fn gw170817_timing_audits_local_tensor_propagation() {
         ("without_emission_window", "regime.gw170817_emission_window"),
     ] {
         let (status, blocked) = audit(theory);
-        assert_eq!(status, AuditStatus::Uncovered);
+        assert_eq!(status, AuditStatus::Incomplete);
         assert!(matches!(
             blocked.disposition,
             Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(ref premise), .. }

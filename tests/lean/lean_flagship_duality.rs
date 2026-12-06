@@ -84,7 +84,7 @@ fn lean_reciprocity_reaches_the_distance_duality_audit() {
     }
 
     for (theory, status) in [
-        ("conserved_metric_photons", "not_contradicted"),
+        ("conserved_metric_photons", "consistent"),
         ("strong_photon_opacity", "contradicted"),
     ] {
         let out = temp.path().join(theory);

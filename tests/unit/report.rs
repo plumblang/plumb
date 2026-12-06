@@ -122,7 +122,7 @@ mod tests {
             body: AuditBody {
                 backend_point: None,
                 audit_summary: Some(AuditSummary {
-                    status: AuditStatus::Uncovered,
+                    status: AuditStatus::Incomplete,
                     secondary_statuses: Vec::new(),
                     next_action: NextAction::EscalateTier,
                     complexity: Default::default(),

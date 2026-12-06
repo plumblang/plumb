@@ -5362,7 +5362,7 @@ fn validated_consistency<'a>(
                             }
                         }
                         Err(Halt::Unresolved(format!(
-                            "the nominal no-systematics check hit a search cap, so SystematicsLimited versus NotContradicted cannot be certified: {detail}"
+                            "the nominal no-systematics check hit a search cap, so SystematicsLimited versus Consistent cannot be certified: {detail}"
                         )))
                     }
                     Ok(_) | Err(Halt::Unresolved(_)) => Ok(Outcome::Compared { record }),
@@ -6113,7 +6113,7 @@ fn solve_joint(
                 exhausted.record(&mut kernel.measures, "search.no_sys");
                 exhausted.record(&mut kernel.measures, "search");
                 return Err(Halt::Unresolved(format!(
-                    "the nominal no-systematics check hit a search cap, so SystematicsLimited versus NotContradicted cannot be certified: {}",
+                    "the nominal no-systematics check hit a search cap, so SystematicsLimited versus Consistent cannot be certified: {}",
                     exhausted.detail()
                 )));
             }
