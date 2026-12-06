@@ -88,7 +88,7 @@
       ]
     },
     "assumptions-block": {
-      "begin": "^\\s*(assumptions)\\s+(?:(PhysicalOntology|RegimeApproximation|CalibrationAndInstrument|StatisticalModel|MathematicalPremise)|([A-Za-z_]\\w*))\\s*(\\{)",
+      "begin": "^\\s*(assumptions)\\s+(?:(PhysicalOntology|RegimeApproximation|NumericalApproximation|CalibrationAndInstrument|StatisticalModel|MathematicalPremise)|([A-Za-z_]\\w*))\\s*(\\{)",
       "beginCaptures": {
         "1": { "name": "storage.type.assumption.plumb" },
         "2": { "name": "support.class.assumption-kind.plumb" },
@@ -117,7 +117,7 @@
       }
     },
     "assumption-decl": {
-      "match": "^\\s*(assumption)\\s+([A-Za-z_][\\w.]*)(?:\\s*(:)\\s*(?:(PhysicalOntology|RegimeApproximation|CalibrationAndInstrument|StatisticalModel|MathematicalPremise)|([A-Za-z_]\\w*))\\b)?",
+      "match": "^\\s*(assumption)\\s+([A-Za-z_][\\w.]*)(?:\\s*(:)\\s*(?:(PhysicalOntology|RegimeApproximation|NumericalApproximation|CalibrationAndInstrument|StatisticalModel|MathematicalPremise)|([A-Za-z_]\\w*))\\b)?",
       "captures": {
         "1": { "name": "storage.type.assumption.plumb" },
         "2": {

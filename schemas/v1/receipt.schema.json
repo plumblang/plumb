@@ -241,6 +241,7 @@
           "enum": [
             "physical_ontology",
             "regime_approximation",
+            "numerical_approximation",
             "calibration_and_instrument",
             "statistical_model",
             "mathematical_premise"

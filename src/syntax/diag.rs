@@ -153,7 +153,7 @@ impl Code {
                 "Check the `import` path or run `plumb list modules` to find the module."
             }
             Code::UnknownAssumptionKind => {
-                "Use `PhysicalOntology`, `RegimeApproximation`, `CalibrationAndInstrument`, `StatisticalModel`, or `MathematicalPremise` to classify the assumption."
+                "Use `PhysicalOntology`, `RegimeApproximation`, `NumericalApproximation`, `CalibrationAndInstrument`, `StatisticalModel`, or `MathematicalPremise` to classify the assumption."
             }
             Code::UnknownUnit => {
                 "Use a recognized Plumb unit symbol. If the name is a variable, insert `*` to multiply by it."

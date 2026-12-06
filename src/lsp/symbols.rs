@@ -663,6 +663,7 @@ pub(super) fn assumption_help(name: &str) -> Option<String> {
     let kind = match name {
         "PhysicalOntology" => PhysicalOntology,
         "RegimeApproximation" => RegimeApproximation,
+        "NumericalApproximation" => NumericalApproximation,
         "CalibrationAndInstrument" => CalibrationAndInstrument,
         "StatisticalModel" => StatisticalModel,
         "MathematicalPremise" => MathematicalPremise,
@@ -681,6 +682,9 @@ fn assumption_description(kind: AssumptionKind) -> &'static str {
         }
         AssumptionKind::RegimeApproximation => {
             "A premise that restricts a calculation to a regime or approximation."
+        }
+        AssumptionKind::NumericalApproximation => {
+            "A premise that a numerical method, such as quadrature, a surrogate, or a truncated series, stays within a stated error bound."
         }
         AssumptionKind::CalibrationAndInstrument => {
             "A premise about how an instrument or calibration connects readings to a quantity."

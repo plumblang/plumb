@@ -8,6 +8,7 @@ pub type AssumptionId = String;
 pub enum AssumptionKind {
     PhysicalOntology,
     RegimeApproximation,
+    NumericalApproximation,
     CalibrationAndInstrument,
     StatisticalModel,
     MathematicalPremise,

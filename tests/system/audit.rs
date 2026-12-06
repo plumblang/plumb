@@ -1035,6 +1035,7 @@ fn verified_mathematical_premises_reach_conditioned_audit_blocks() {
         "PhysicalOntology",
         "CalibrationAndInstrument",
         "RegimeApproximation",
+        "NumericalApproximation",
     ] {
         let library = format!(
             "assumption other.reviewed : {kind}\n{}",

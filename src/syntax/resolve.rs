@@ -46,6 +46,10 @@ const ASSUMPTION_KINDS: &[(&str, AssumptionKind)] = &[
     ("PhysicalOntology", AssumptionKind::PhysicalOntology),
     ("RegimeApproximation", AssumptionKind::RegimeApproximation),
     (
+        "NumericalApproximation",
+        AssumptionKind::NumericalApproximation,
+    ),
+    (
         "CalibrationAndInstrument",
         AssumptionKind::CalibrationAndInstrument,
     ),

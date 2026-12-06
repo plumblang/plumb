@@ -85,10 +85,11 @@ To convert Planck lengths to metres, derive the length from $\sqrt{\hbar G/c^3}$
 
 ### `assumption` — Typed Epistemic Premises
 
-Each assumption has one of five kinds.
+Each assumption has one of six kinds.
 
 - `PhysicalOntology` — postulates physical entities or couplings (forbidden on raw `measurement`!)
 - `RegimeApproximation` — validity regime (flat FLRW, weak field, low redshift, etc.)
+- `NumericalApproximation` — numerical error bound (quadrature, surrogate, truncated series, etc.)
 - `CalibrationAndInstrument` — telescope/detector/anchor calibration model
 - `StatisticalModel` — likelihood or error distribution assumption
 - `MathematicalPremise` — mathematical regularity or remainder premise
@@ -96,6 +97,7 @@ Each assumption has one of five kinds.
 ```plumb
 assumption ontology.cold_dark_matter   : PhysicalOntology "Pressureless cold dark matter."
 assumption regime.low_z_cosmography    : RegimeApproximation
+assumption numeric.distance_quadrature : NumericalApproximation "Gauss-Legendre error stays below 1e-6."
 assumption calibration.hst_wfc3        : CalibrationAndInstrument
 assumption stat.gaussian_errors        : StatisticalModel
 assumption math.smooth_integrand       : MathematicalPremise

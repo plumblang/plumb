@@ -13,12 +13,12 @@
   },
   "Assumption": {
     "prefix": "assumption",
-    "body": "assumption ${1:stat.gaussian_lab}: ${2|StatisticalModel,CalibrationAndInstrument,RegimeApproximation,MathematicalPremise,PhysicalOntology|} \"${3:Gaussian laboratory reading errors}\""
+    "body": "assumption ${1:stat.gaussian_lab}: ${2|StatisticalModel,CalibrationAndInstrument,RegimeApproximation,NumericalApproximation,MathematicalPremise,PhysicalOntology|} \"${3:Gaussian laboratory reading errors}\""
   },
   "Assumption group": {
     "prefix": "assumptions",
     "body": [
-      "assumptions ${1|RegimeApproximation,StatisticalModel,CalibrationAndInstrument,MathematicalPremise,PhysicalOntology|} {",
+      "assumptions ${1|RegimeApproximation,NumericalApproximation,StatisticalModel,CalibrationAndInstrument,MathematicalPremise,PhysicalOntology|} {",
       "  ${2:regime.reference_geometry} \"${3:Reference geometry applies}\"",
       "}"
     ]
