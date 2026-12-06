@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ## [Unreleased]
 
+### CLI & Receipts
+
+- **Assumption burn-down (`plumb axioms`):** `plumb axioms <file> [--theory T] [--scope S] [--claim C] [--json]` sorts every assumption a module, audit or claim reaches into `discharged`, `postulates`, `calibration_floor` and `burn_down_targets`. Discharged premises show their claim and checker, plus the Lean theorem and axioms. Receipts record the counts and burn-down ids in `body.axiom_summary`, `report.md` shows them on one line, and each `discharged_by` records its `checker`.
+
+### Core Language
+
+- **`NumericalApproximation` assumption kind:** declare quadrature, surrogate and truncation error bounds apart from physical `RegimeApproximation` limits. Both behave the same in checks and audits. `regime.gl8_quadrature` in `std.cosmology.lcdm` now uses it.
+
 ## [0.2.0] - 2026-12-05
 
 ### Core Language & Verification Kernels
