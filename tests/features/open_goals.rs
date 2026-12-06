@@ -478,3 +478,38 @@ fn goals_are_sorted_deterministically_and_round_trip_strictly() {
         "{terminal}"
     );
 }
+
+#[test]
+fn plumb_goals_prints_a_grouped_list_and_strict_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("module.plumb");
+    std::fs::write(
+        &file,
+        "role probe.ratio\nmeasurement ratio: probe.ratio = 2 +- 1\ntheory proposal { x in [1, 3] }\ncompare ratio_fit : ratio ~ proposal accept chi2 <= 4 by consistency_graph\n",
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .current_dir(dir.path())
+            .env("PLUMB_CACHE_DIR", dir.path().join(".cache"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?} {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let text = run(&["goals", "module.plumb"]);
+    assert!(text.contains("missing_prediction (1)"), "{text}");
+    assert!(
+        text.contains("next: predict `probe.ratio` from `proposal`"),
+        "{text}"
+    );
+
+    let json: serde_json::Value =
+        serde_json::from_str(&run(&["goals", "module.plumb", "--json"])).unwrap();
+    assert_eq!(json.as_object().unwrap().len(), 2, "{json}");
+    assert_eq!(json["status"], serde_json::Value::Null);
+    let goals: Vec<OpenGoal> = serde_json::from_value(json["open_goals"].clone()).unwrap();
+    assert_eq!(goals.len(), 1);
+    assert_eq!(goals[0].id, "goal:ratio_fit:missing_prediction:probe.ratio");
+}

@@ -1,8 +1,8 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use plumb::evaluate::CheckerRegistry;
 use plumb::report::{
-    render_axioms, render_compare_verdicts, render_receipt_summary, render_terminal_summary,
-    render_trace,
+    render_axioms, render_compare_verdicts, render_goals, render_receipt_summary,
+    render_terminal_summary, render_trace,
 };
 use plumb::runner::{
     AuditSelection, BackendPin, BoltzmannPin, CambPin, RunOptions, RunPolicy, RunnerError,
@@ -219,6 +219,26 @@ enum Commands {
         fix: Option<PathBuf>,
         #[command(flatten)]
         options: CheckOptions,
+    },
+    #[command(about = "List what a module or audit still needs: its typed open goals")]
+    Goals {
+        /// Path to the .plumb module.
+        target: PathBuf,
+        /// Audit this candidate theory (defaults to the only theory in the file).
+        #[arg(long)]
+        theory: Option<String>,
+        /// Audit against this referee scope (defaults to the scope in the file's audit declaration).
+        #[arg(long)]
+        scope: Option<String>,
+        /// Path to a local standard library overriding embedded std.
+        #[arg(long)]
+        std: Option<PathBuf>,
+        /// Require all workspace inputs to match plumb.lock.
+        #[arg(long)]
+        locked: bool,
+        /// Disable the on-disk evaluation cache (certificates, scope packs, and audits).
+        #[arg(long)]
+        no_cache: bool,
     },
     #[command(about = "Create a starter .plumb project")]
     Init {
@@ -440,6 +460,28 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 }),
             )
         }
+        Commands::Goals {
+            target,
+            theory,
+            scope,
+            std,
+            locked,
+            no_cache,
+        } => goals_command(
+            cli.json,
+            &target,
+            AuditSelection {
+                theory: theory.as_deref(),
+                scope: scope.as_deref(),
+                witness: None,
+            },
+            std,
+            RunPolicy {
+                locked,
+                force: false,
+            },
+            !no_cache,
+        ),
         Commands::Init {
             dir,
             template,
@@ -1505,6 +1547,57 @@ fn axioms_command(
     }
     println!("{header}");
     print!("{}", render_axioms(&report));
+    Ok(())
+}
+
+fn goals_command(
+    json: bool,
+    target: &Path,
+    selection: AuditSelection<'_>,
+    std: Option<PathBuf>,
+    policy: RunPolicy,
+    cache: bool,
+) -> Result<(), (i32, String)> {
+    let on_error = |error| emit_static_error(json, None, error, Some(target), false);
+    if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
+        return Err(on_error(RunnerError::Validation(format!(
+            "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
+            target.display()
+        ))));
+    }
+    let std = std.or_else(default_std_root);
+    let options = RunOptions {
+        parent: None,
+        cache,
+        boltzmann: None,
+        fix: None,
+    };
+    let checked = if selection.theory.is_some() || selection.scope.is_some() {
+        run_audit_with_policy(target, std.as_deref(), None, selection, options, policy)
+    } else {
+        run_check_with_policy(target, std.as_deref(), None, options, policy)
+    }
+    .map_err(on_error)?;
+    let body = &checked.receipt.body;
+    let status = body.audit_summary.as_ref().map(|s| s.status);
+    if json {
+        return print_json(&serde_json::json!({
+            "status": status,
+            "open_goals": body.open_goals,
+        }));
+    }
+    for d in &checked.report.diagnostics {
+        eprint!("{}", render_diag(d, &checked.sources));
+    }
+    let mut header = format!("plumb goals  {}", target.display());
+    if let Some(scope) = &body.scope_id {
+        header.push_str(&format!("  scope={scope}"));
+    }
+    if let Some(status) = status {
+        header.push_str(&format!("  status={}", status.as_str()));
+    }
+    println!("{header}");
+    print!("{}", render_goals(&body.open_goals));
     Ok(())
 }
 
