@@ -459,4 +459,22 @@ fn goals_are_sorted_deterministically_and_round_trip_strictly() {
     let mut value = serde_json::to_value(&first.open_goals[0]).unwrap();
     value["unexpected"] = serde_json::json!(true);
     assert!(serde_json::from_value::<OpenGoal>(value).is_err());
+
+    let markdown = plumb::report::render_markdown(&parsed);
+    let summary = markdown.find("## Audit Summary").unwrap();
+    let table = markdown.find("## Open Goals").unwrap();
+    let coverage = markdown.find("## Coverage").unwrap();
+    assert!(summary < table && table < coverage, "{markdown}");
+    assert!(
+        markdown.contains("| Kind | Block / Target | Missing / Revoked | Suggested Next Step |")
+    );
+    assert!(markdown.contains("`regime.compression`, `regime.template`"));
+
+    let terminal = plumb::report::render_terminal_summary(&parsed.body);
+    assert!(
+        terminal.contains(
+            "goals        open=3  missing_prediction=1  broken_premise=1  missing_data=1"
+        ),
+        "{terminal}"
+    );
 }

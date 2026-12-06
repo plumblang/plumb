@@ -1,6 +1,7 @@
 use crate::domain::assumption::AxiomReport;
 use crate::domain::{
-    AssumptionKind, AuditBody, ComparisonVerdict, Disposition, Finding, Outcome, Receipt,
+    AssumptionKind, AuditBody, ComparisonVerdict, Disposition, Finding, GoalKind, OpenGoal,
+    Outcome, Receipt,
 };
 
 pub fn render_terminal_summary(body: &AuditBody) -> String {
@@ -111,6 +112,7 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
                 a.relabeled_assumptions.join(", ")
             ));
         }
+        write_goal_summary(&mut out, &body.open_goals);
     }
     if !body.expectations.is_empty() {
         let passed = body.expectations.values().filter(|&&ok| ok).count();
@@ -166,6 +168,121 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
         }
     }
     out
+}
+
+const TOP_GOALS: usize = 3;
+
+fn goal_counts(goals: &[OpenGoal]) -> String {
+    GoalKind::ALL
+        .into_iter()
+        .filter_map(|kind| {
+            let n = goals.iter().filter(|g| g.kind == kind).count();
+            (n > 0).then(|| format!("{}={n}", kind.as_str()))
+        })
+        .collect::<Vec<_>>()
+        .join("  ")
+}
+
+fn goal_target(goal: &OpenGoal) -> String {
+    let target = goal
+        .role
+        .as_deref()
+        .or(goal.observation.as_deref())
+        .unwrap_or_default();
+    match goal.block.as_deref() {
+        Some(block) if !target.is_empty() => format!("{block} / {target}"),
+        Some(block) => block.to_owned(),
+        None => target.to_owned(),
+    }
+}
+
+fn write_goal_summary(out: &mut String, goals: &[OpenGoal]) {
+    if goals.is_empty() {
+        return;
+    }
+    out.push_str(&format!(
+        "goals        open={}  {}\n",
+        goals.len(),
+        goal_counts(goals)
+    ));
+    for goal in goals.iter().take(TOP_GOALS) {
+        out.push_str(&format!(
+            "  - {} {}: {}\n",
+            goal.kind.as_str(),
+            goal_target(goal),
+            goal.next_step()
+        ));
+    }
+    if goals.len() > TOP_GOALS {
+        out.push_str(&format!(
+            "  ... {} more; run `plumb goals` for the full list\n",
+            goals.len() - TOP_GOALS
+        ));
+    }
+}
+
+/// The goals grouped by kind, one aligned line per goal.
+pub fn render_goals(goals: &[OpenGoal]) -> String {
+    if goals.is_empty() {
+        return "no open goals\n".to_owned();
+    }
+    let mut out = format!("open goals   {}  {}\n", goals.len(), goal_counts(goals));
+    for kind in GoalKind::ALL {
+        let group: Vec<_> = goals.iter().filter(|g| g.kind == kind).collect();
+        if group.is_empty() {
+            continue;
+        }
+        out.push_str(&format!("\n{} ({})\n", kind.as_str(), group.len()));
+        for goal in group {
+            out.push_str(&format!("  - {}\n", goal_target(goal)));
+            out.push_str(&format!("    {}\n", goal.summary));
+            if !goal.missing_or_revoked_premises.is_empty() {
+                out.push_str(&format!(
+                    "    missing: {}\n",
+                    goal.missing_or_revoked_premises.join(", ")
+                ));
+            }
+            for path in &goal.resolution_paths {
+                out.push_str(&format!("    next: {}\n", path.text()));
+            }
+        }
+    }
+    out
+}
+
+fn markdown_cell(text: &str) -> String {
+    text.replace('|', "\\|").replace('\n', " ")
+}
+
+fn write_goal_table(out: &mut String, goals: &[OpenGoal]) {
+    if goals.is_empty() {
+        return;
+    }
+    out.push_str(&format!(
+        "## Open Goals\n\n{} open: {}\n\n| Kind | Block / Target | Missing / Revoked | Suggested Next Step |\n| --- | --- | --- | --- |\n",
+        goals.len(),
+        goal_counts(goals)
+    ));
+    for goal in goals {
+        let missing = if goal.missing_or_revoked_premises.is_empty() {
+            match (&goal.role, &goal.expected_unit) {
+                (Some(role), Some(unit)) => {
+                    format!("`{role}`{}", crate::domain::goals::unit_suffix(unit))
+                }
+                _ => String::new(),
+            }
+        } else {
+            format!("`{}`", goal.missing_or_revoked_premises.join("`, `"))
+        };
+        out.push_str(&format!(
+            "| `{}` | `{}` | {} | {} |\n",
+            goal.kind.as_str(),
+            markdown_cell(&goal_target(goal)),
+            markdown_cell(&missing),
+            markdown_cell(&goal.next_step()),
+        ));
+    }
+    out.push('\n');
 }
 
 fn parse_big_rat_approx(text: &str) -> Option<(bool, f64)> {
@@ -482,6 +599,7 @@ pub fn render_markdown(receipt: &Receipt) -> String {
         }
         out.push('\n');
     }
+    write_goal_table(&mut out, &receipt.body.open_goals);
     out.push_str("## Coverage\n\n| Class | Count |\n| --- | ---: |\n");
     out.push_str(&format!(
         "| total_obligations | {} |\n",
