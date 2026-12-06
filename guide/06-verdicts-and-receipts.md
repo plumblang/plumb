@@ -55,7 +55,7 @@ record the digests of the files they actually read. Pass `--force` with
 `--out` to replace an existing attempt.
 
 - The `envelope` records the attempt ID, optional `predecessor_attempt_id`, time, Plumb version, target, execution state, and evidence digests. Passing `--parent <receipt.json>` on `plumb check` or `plumb audit` verifies the parent receipt's digests, completed execution state, and matching scope before linking `predecessor_attempt_id` (exiting `2` if tampered, missing, incomplete, or from a different scope). When `--parent` is passed with `--json` (even without `--out`), stdout emits the full `Receipt` JSON so the attempt chain stays intact.
-- The `body` records coverage counts, findings, expectation checks, `axiom_summary`, and (for audits) `audit_summary`. Each finding gives its disposition, assumptions, active biases, checker and relevant measures. The `bridge_id` field identifies the prediction or rule chain when applicable.
+- The `body` records coverage counts, findings, expectation checks, `axiom_summary`, `open_goals` when anything is missing, and (for audits) `audit_summary`. Each finding gives its disposition, assumptions, active biases, checker and relevant measures. The `bridge_id` field identifies the prediction or rule chain when applicable.
 - In an audit, `coverage.incomplete` counts individually blocked and unassessed obligations. `coverage.joint_excluded` lists evaluated Gaussian blocks skipped by `global_joint` because they share data with included blocks, or because shared nuisances are already absorbed into the reported covariances and the cross-covariance is unknown. Published endpoint blocks (`by exclusion_contour`) are evaluated individually and recorded in `global_joint.measures["joint.endpoints"]` rather than `coverage.joint_excluded`. The field is omitted when the list is empty. The terminal summary and `report.md` show the count and IDs when any blocks were skipped.
 
 ## What a result rests on (`plumb axioms`)
@@ -147,6 +147,50 @@ For example, `provide_bridge` calls for a missing prediction or rule and
   leaves a parameter's membership in a conflict core uncertain, the gate
   can report `unresolved`.
 
+### Open goals
+
+An `incomplete` result says that something is missing. The receipt's
+`body.open_goals` says what. Each goal names one gap, the block it blocks and
+the step that closes it, so a physicist or an agent can act on it without
+reading the findings:
+
+| Kind | Meaning | Typical next step |
+| --- | --- | --- |
+| `missing_prediction` | The theory supplies no prediction for an observed role. The goal names the `role`, its `expected_unit`, the observation's `coordinate_axes` and the `theory`. | `add_prediction_arm`: add `predict <role> = ...` to the theory. |
+| `broken_premise` | A conditioned observation requires premises the model does not grant. `missing_or_revoked_premises` lists every one, including premises an extending theory withdrew. | `supply_transfer_bridge`: grant the premises through a reviewed prediction or rule. `promote_via_supersedes`: face the deeper observation named in `promotion_target` instead. |
+| `missing_data` | The gap is empirical: an `open` phenomenon, combined observations whose shared data is unknown, a missing data file, or a value without an uncertainty model. | `supply_empirical_input`, with the `reason` (`open_obligation`, `unknown_dataset_dependence`, `missing_asset` or `unspecified_uncertainty`). |
+| `unproved_assumption` | A mathematical premise or approximation in the ledger has not been discharged. | `discharge_assumption` with the checkers that could prove it. |
+
+Missing data is never reported as a missing prediction: the first three kinds
+separate gaps in the published data from gaps in the candidate theory.
+`unproved_assumption` goals are a to-do list and never change a check's
+disposition or the audit status, so a `consistent` audit stays `consistent`.
+
+A goal on a blocked check is attributed to the check that caused it, so a
+check blocked only by an upstream check adds no goal of its own. Blocks
+refused for other reasons, such as an axis mismatch or a non-positive-definite
+covariance, keep their disposition and add no goal. An `incomplete` audit can
+therefore have fewer goals than blocked checks.
+
+Each goal has a stable `id` of the form `goal:<block>:<kind>:<target>`, where
+the target is the role, observation or check. Goals are sorted by kind, block,
+observation and `id`. `report.md` shows them in an **Open Goals** table under
+the audit summary, and `plumb audit` prints their count and the first three.
+
+Run `plumb goals` to get only the work list:
+
+```sh
+plumb goals candidate.plumb --scope std.cosmology.expansion
+plumb goals candidate.plumb --scope std.cosmology.expansion --json
+```
+
+Without `--theory` or `--scope`, `plumb goals` checks the file as `plumb check`
+does, including an `audit ... against ...` declaration in it. With `--json` it
+prints `{"status": ..., "open_goals": [...]}`, where `status` is the audit
+status, or `null` when the file runs no audit. Close goals one at a time and
+rerun: a closed `missing_prediction` or `broken_premise` can expose a
+certified conflict that was hidden behind the gap.
+
 `scope_notes` records the text and optional name of each `note` grouped by scope. These entries are included in `report.md`. Use `open` when a phenomenon should count as an unassessed obligation.
 
 Plumb evaluates `accept q_dmap <= T` in search mode. A declared `q_dmap` cut has its own finding. Its measures give the threshold, the certified bounds when available, and the result. The cut passes when the upper bound is at or below the threshold. It contradicts the audit when the lower bound is above the threshold.
@@ -225,6 +269,7 @@ Use `--json` for machine-readable CLI output. On `plumb check --json` and `plumb
 | `plumb init [dir] [--template basic \| data \| audit \| lean]` | Create a starter project. |
 | `plumb check <file.plumb> [--locked] [--out <dir>] [--force]` | Run a module's checks. Use `--locked` to verify pinned inputs and `--force` to replace an existing output attempt. |
 | `plumb audit <file.plumb> --scope <name> [--theory <name>] [--locked] [--out <dir>] [--force]` | Test a theory against a frozen scope and emit `audit_summary`. |
+| `plumb goals <file.plumb> [--scope <name>] [--theory <name>] [--locked]` | List the open goals of a check or audit, grouped by kind. With `--json`, print `{"status": ..., "open_goals": [...]}`. |
 | `plumb parity <file.plumb> --theory <name> --scope <name> --points <file.json> [--locked] [--std <dir>]` | Export exact per-block $\chi^2$ and Gaussian log-likelihood at fixed parameter points for external MCMC/fitter parity checks. |
 | `plumb fmt <file.plumb>... [--check]` | Format one or more `.plumb` modules into canonical layout. |
 | `plumb lock [path] [--check]` | Generate or verify `plumb.lock` (or `std/lock.json` for `std`), automatically pinning referenced `.lean` proofs and local Lake inputs. |

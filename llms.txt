@@ -22,6 +22,15 @@ require pins, including for inline `audit ... against ...`.
 attempt. A completed check can report `conflict`, `blocked` or `unresolved`
 and exit 0. Read the verdict. Use `--deny <status>` to fail on that status.
 
+When an audit is `incomplete`, `plumb goals <file.plumb> --scope <S> --json`
+prints `{"status": ..., "open_goals": [...]}`: one typed goal per gap, with
+its block, observation and next step. `missing_prediction` names the role,
+expected unit and coordinate axes to predict. `broken_premise` lists every
+conditioning premise the model does not grant, and any deeper observation
+that supersedes the summary. `missing_data` marks an empirical gap, not a
+theory gap. `unproved_assumption` never changes the status. Close a goal and
+rerun; the same goals appear in `receipt.json` under `body.open_goals`.
+
 Declare a `role` to connect data with `theory ... predict`. Use
 `inference ... conditioned on ... requires ...` for model-dependent
 summaries. Keep `bounded` systematics separate from Gaussian covariance.
@@ -158,6 +167,7 @@ targets to drive their count toward zero.
 | `plumb explain <code>` | Read about a reported diagnostic. |
 | `plumb check <file.plumb>` | Check a module. Add `--out <dir>` for a receipt. |
 | `plumb audit <file.plumb> --scope <S> [--theory <T>]` | Test a theory against a scope. The only declared theory is selected automatically. |
+| `plumb goals <file.plumb> [--scope <S>] [--theory <T>] [--json]` | List what an incomplete check or audit still needs, as typed open goals. |
 | `plumb parity <file.plumb> --theory <T> --scope <S> --points <points.json>` | Get per-block chi-square and Gaussian log-likelihood at supplied points. |
 | `plumb axioms <file.plumb> [--theory <T>] [--scope <S>] [--claim <C>]` | Group the assumptions a result rests on into discharged, postulates, calibration floor and burn-down targets. |
 | `plumb trace <receipt.json> [check]` | Inspect assumptions, biases and discharged premises. |
