@@ -1,3 +1,4 @@
+use crate::domain::assumption::AxiomReport;
 use crate::domain::{
     AssumptionKind, AuditBody, ComparisonVerdict, Disposition, Finding, Outcome, Receipt,
 };
@@ -338,6 +339,42 @@ pub fn render_trace(receipt: &Receipt, obligation_filter: Option<&str>) -> Strin
     out
 }
 
+pub fn render_axioms(report: &AxiomReport) -> String {
+    let mut out = String::new();
+    let c = &report.counts;
+    out.push_str(&format!(
+        "discharged={}  postulates={}  calibration_floor={}  burn_down_targets={}\n",
+        c.discharged, c.postulates, c.calibration_floor, c.burn_down_targets
+    ));
+    for (title, bucket) in [
+        ("Discharged", &report.discharged),
+        ("Postulates", &report.postulates),
+        ("Calibration Floor", &report.calibration_floor),
+        ("Burn-Down Targets", &report.burn_down_targets),
+    ] {
+        out.push_str(&format!("\n{title} ({})\n", bucket.len()));
+        for a in bucket {
+            let src = a.introduced_by.as_deref().unwrap_or("declared");
+            out.push_str(&format!("  [{:?}] {}  ({src})", a.kind, a.id));
+            if !a.statement.is_empty() {
+                out.push_str(&format!(" — {}", a.statement));
+            }
+            out.push('\n');
+            if let Some(d) = &a.discharged_by {
+                out.push_str(&format!("    by {} ({})", d.claim, d.checker));
+                if let Some(theorem) = &d.theorem {
+                    out.push_str(&format!(" via {theorem}"));
+                }
+                if d.checker == "lean" {
+                    out.push_str(&format!(" (axioms: [{}])", d.axioms.join(", ")));
+                }
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
 pub fn render_markdown(receipt: &Receipt) -> String {
     let mut out = String::new();
     let coverage = &receipt.body.coverage;
@@ -459,6 +496,19 @@ pub fn render_markdown(receipt: &Receipt) -> String {
         out.push('\n');
         out.push_str(line);
     }
+    let axioms = &receipt.body.axiom_summary;
+    out.push_str(&format!(
+        "\n- Assumptions: {} discharged, {} postulates, {} calibration floor, {} burn-down targets{}\n",
+        axioms.discharged,
+        axioms.postulates,
+        axioms.calibration_floor,
+        axioms.burn_down_targets.len(),
+        if axioms.burn_down_targets.is_empty() {
+            String::new()
+        } else {
+            format!(" (`{}`)", axioms.burn_down_targets.join("`, `"))
+        }
+    ));
     if !receipt.body.scope_notes.is_empty() {
         out.push_str("\n## Scope Notes\n\n");
         for (scope, notes) in &receipt.body.scope_notes {

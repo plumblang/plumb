@@ -1,4 +1,5 @@
 mod authoring_diagnostics;
+mod axioms;
 mod cli_ergonomics;
 mod def_guards;
 mod fidelity_budgets;

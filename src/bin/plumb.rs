@@ -1,7 +1,8 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use plumb::evaluate::CheckerRegistry;
 use plumb::report::{
-    render_compare_verdicts, render_receipt_summary, render_terminal_summary, render_trace,
+    render_axioms, render_compare_verdicts, render_receipt_summary, render_terminal_summary,
+    render_trace,
 };
 use plumb::runner::{
     AuditSelection, BackendPin, BoltzmannPin, CambPin, RunOptions, RunPolicy, RunnerError,
@@ -278,6 +279,25 @@ enum Commands {
         /// Diagnostic code to explain (for example `P0301` or `P0312`).
         code: String,
     },
+    #[command(
+        about = "Group the assumptions a module, claim or audit rests on into discharged, postulates, calibration floor and burn-down targets"
+    )]
+    Axioms {
+        /// Path to the .plumb module.
+        target: PathBuf,
+        /// Audit this theory (defaults to the only theory in the file).
+        #[arg(long)]
+        theory: Option<String>,
+        /// Audit against this scope (defaults to the scope in the file's audit declaration).
+        #[arg(long)]
+        scope: Option<String>,
+        /// Only the assumptions reached by this claim, comparison or scope check.
+        #[arg(long)]
+        claim: Option<String>,
+        /// Path to a local standard library overriding embedded std.
+        #[arg(long)]
+        std: Option<PathBuf>,
+    },
     #[command(about = "Print the full transitive assumption and bias chain for a receipt")]
     Trace {
         /// Path to a `receipt.json` emitted by `plumb check` or `plumb audit`.
@@ -547,6 +567,13 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             }
             Ok(())
         }
+        Commands::Axioms {
+            target,
+            theory,
+            scope,
+            claim,
+            std,
+        } => axioms_command(cli.json, target, theory, scope, claim, std),
         Commands::Trace {
             receipt,
             obligation,
@@ -1407,6 +1434,77 @@ fn check_command(
         };
         return Err((1, msg));
     }
+    Ok(())
+}
+
+fn axioms_command(
+    json: bool,
+    target: PathBuf,
+    theory: Option<String>,
+    scope: Option<String>,
+    claim: Option<String>,
+    std: Option<PathBuf>,
+) -> Result<(), (i32, String)> {
+    let on_error = |error| emit_static_error(json, None, error, Some(target.as_path()), false);
+    if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
+        return Err(on_error(RunnerError::Validation(format!(
+            "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
+            target.display()
+        ))));
+    }
+    let std = std.or_else(default_std_root);
+    let options = RunOptions {
+        parent: None,
+        cache: true,
+        boltzmann: None,
+        fix: None,
+    };
+    let checked = if theory.is_some() || scope.is_some() {
+        run_audit_with_policy(
+            &target,
+            std.as_deref(),
+            None,
+            AuditSelection {
+                theory: theory.as_deref(),
+                scope: scope.as_deref(),
+                witness: None,
+            },
+            options,
+            RunPolicy::default(),
+        )
+    } else {
+        run_check_with_policy(&target, std.as_deref(), None, options, RunPolicy::default())
+    }
+    .map_err(on_error)?;
+    let findings = &checked.report.findings;
+    let only = claim
+        .as_deref()
+        .map(|name| {
+            findings.get(name).map(|f| &f.assumptions).ok_or_else(|| {
+                on_error(RunnerError::Validation(format!(
+                    "nothing named `{name}` was checked. Choose a claim, comparison or scope check: {}.",
+                    findings.keys().cloned().collect::<Vec<_>>().join(", ")
+                )))
+            })
+        })
+        .transpose()?;
+    let report =
+        plumb::evaluate::ledger::axiom_report(findings.values().map(|f| &f.assumptions), only);
+    if json {
+        return print_json(&report);
+    }
+    for d in &checked.report.diagnostics {
+        eprint!("{}", render_diag(d, &checked.sources));
+    }
+    let mut header = format!("plumb axioms target={}", target.display());
+    if let Some(scope) = &checked.receipt.body.scope_id {
+        header.push_str(&format!("  scope={scope}"));
+    }
+    if let Some(claim) = &claim {
+        header.push_str(&format!("  claim={claim}"));
+    }
+    println!("{header}");
+    print!("{}", render_axioms(&report));
     Ok(())
 }
 

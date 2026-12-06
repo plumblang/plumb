@@ -65,3 +65,94 @@ impl AssumptionLedger {
             .collect()
     }
 }
+
+/// Where an assumption stands in the burn-down from premises to proved results.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AxiomBucket {
+    Discharged,
+    Postulates,
+    CalibrationFloor,
+    BurnDownTargets,
+}
+
+impl AxiomBucket {
+    pub fn of(assumption: &Assumption) -> Self {
+        if assumption.discharged_by.is_some() {
+            return Self::Discharged;
+        }
+        match assumption.kind {
+            AssumptionKind::PhysicalOntology => Self::Postulates,
+            AssumptionKind::CalibrationAndInstrument | AssumptionKind::StatisticalModel => {
+                Self::CalibrationFloor
+            }
+            AssumptionKind::RegimeApproximation
+            | AssumptionKind::NumericalApproximation
+            | AssumptionKind::MathematicalPremise => Self::BurnDownTargets,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AxiomCounts {
+    pub discharged: usize,
+    pub postulates: usize,
+    pub calibration_floor: usize,
+    pub burn_down_targets: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AxiomReport {
+    pub counts: AxiomCounts,
+    pub discharged: Vec<Assumption>,
+    pub postulates: Vec<Assumption>,
+    pub calibration_floor: Vec<Assumption>,
+    pub burn_down_targets: Vec<Assumption>,
+}
+
+impl AxiomReport {
+    /// Partitions a ledger into the four buckets, each sorted by assumption id.
+    pub fn from_ledger(ledger: &AssumptionLedger) -> Self {
+        let mut report = Self::default();
+        for assumption in ledger.assumptions.values() {
+            let bucket = match AxiomBucket::of(assumption) {
+                AxiomBucket::Discharged => &mut report.discharged,
+                AxiomBucket::Postulates => &mut report.postulates,
+                AxiomBucket::CalibrationFloor => &mut report.calibration_floor,
+                AxiomBucket::BurnDownTargets => &mut report.burn_down_targets,
+            };
+            bucket.push(assumption.clone());
+        }
+        report.counts = AxiomCounts {
+            discharged: report.discharged.len(),
+            postulates: report.postulates.len(),
+            calibration_floor: report.calibration_floor.len(),
+            burn_down_targets: report.burn_down_targets.len(),
+        };
+        report
+    }
+
+    pub fn summary(&self) -> AxiomSummary {
+        AxiomSummary {
+            discharged: self.counts.discharged,
+            postulates: self.counts.postulates,
+            calibration_floor: self.counts.calibration_floor,
+            burn_down_targets: self
+                .burn_down_targets
+                .iter()
+                .map(|a| a.id.clone())
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AxiomSummary {
+    pub discharged: usize,
+    pub postulates: usize,
+    pub calibration_floor: usize,
+    pub burn_down_targets: Vec<AssumptionId>,
+}

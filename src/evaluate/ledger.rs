@@ -1,3 +1,4 @@
+use crate::domain::assumption::AxiomReport;
 use crate::domain::{Assumption, AssumptionKind, AssumptionLedger};
 use crate::evaluate::graph::{Lexical, Node, Target, bridge_theory, resolve, resolve_global};
 use crate::evaluate::roles::{
@@ -711,6 +712,29 @@ fn shared_key<'p>(p: &'p ResolvedProgram, name: &str) -> Option<&'p str> {
         .get_key_value(name)
         .map(|(k, _)| k.as_str())
         .or_else(|| p.bounded.get_key_value(name).map(|(k, _)| k.as_str()))
+}
+
+/// Buckets the assumptions on `only` (or on every ledger) from the evaluated `ledgers`. A premise
+/// counts as discharged when any ledger records its discharge, because findings blocked upstream
+/// never record one.
+pub fn axiom_report<'a>(
+    ledgers: impl IntoIterator<Item = &'a AssumptionLedger>,
+    only: Option<&AssumptionLedger>,
+) -> AxiomReport {
+    let mut merged = AssumptionLedger::default();
+    for assumption in ledgers.into_iter().flat_map(|l| l.assumptions.values()) {
+        match merged.assumptions.get_mut(&assumption.id) {
+            Some(seen) if seen.discharged_by.is_none() => {
+                seen.discharged_by.clone_from(&assumption.discharged_by);
+            }
+            Some(_) => {}
+            None => merged.insert(assumption.clone()),
+        }
+    }
+    if let Some(only) = only {
+        merged.assumptions.retain(|id, _| only.contains(id));
+    }
+    AxiomReport::from_ledger(&merged)
 }
 
 pub fn collect_claim_ledger<'p>(

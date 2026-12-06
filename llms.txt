@@ -138,6 +138,16 @@ dependency closure in the Lean kernel and checks its axioms. Use
 verified theorems into empirical audits (`plumb trace`). Run
 `plumb doctor --lean` to diagnose setup.
 
+Assumption kinds are `PhysicalOntology`, `RegimeApproximation`,
+`NumericalApproximation` (quadrature, surrogate or truncation error),
+`CalibrationAndInstrument`, `StatisticalModel` and `MathematicalPremise`.
+`plumb axioms <file.plumb>` sorts every reachable assumption into
+`discharged` (proved by a passing claim), `postulates` (unproved
+`PhysicalOntology`), `calibration_floor` (unproved calibration and statistical
+premises) and `burn_down_targets` (unproved regime, numerical and mathematical
+premises). Receipts record the counts in `body.axiom_summary`. Prove burn-down
+targets to drive their count toward zero.
+
 ## CLI reference
 
 | Command | Use |
@@ -149,6 +159,7 @@ verified theorems into empirical audits (`plumb trace`). Run
 | `plumb check <file.plumb>` | Check a module. Add `--out <dir>` for a receipt. |
 | `plumb audit <file.plumb> --scope <S> [--theory <T>]` | Test a theory against a scope. The only declared theory is selected automatically. |
 | `plumb parity <file.plumb> --theory <T> --scope <S> --points <points.json>` | Get per-block chi-square and Gaussian log-likelihood at supplied points. |
+| `plumb axioms <file.plumb> [--theory <T>] [--scope <S>] [--claim <C>]` | Group the assumptions a result rests on into discharged, postulates, calibration floor and burn-down targets. |
 | `plumb trace <receipt.json> [check]` | Inspect assumptions, biases and discharged premises. |
 | `plumb compare <left.json> <right.json>` | Check that receipts use comparable observations, uncertainties and test conditions. |
 | `plumb fmt <file.plumb>` | Format a file in place. |

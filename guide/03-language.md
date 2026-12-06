@@ -115,6 +115,8 @@ assumptions StatisticalModel {
 
 Use `assumptions <Kind> { ... }` to group assumptions of one kind. Each entry keeps its full name and can carry a short description.
 
+Use `NumericalApproximation` for the error of a numerical method and `RegimeApproximation` for the physical limit a calculation assumes. Both behave the same in checks and audits. `plumb axioms` lists them separately from postulates and calibration so you can see which approximations remain to be proved (see [What a result rests on](06-verdicts-and-receipts.md#what-a-result-rests-on-plumb-axioms)).
+
 ### `artifact` — External Raw Data Files
 
 Give each external file a path relative to the project folder. Use `Axes` to

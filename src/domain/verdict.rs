@@ -412,6 +412,7 @@ pub struct AuditBody {
     pub backend_point: Option<BackendPoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit_summary: Option<AuditSummary>,
+    pub axiom_summary: super::assumption::AxiomSummary,
     pub schema_version: String,
     pub ir_sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

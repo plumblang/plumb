@@ -78,6 +78,7 @@ mod tests {
             },
             body: AuditBody {
                 backend_point: None,
+                axiom_summary: Default::default(),
                 audit_summary: None,
                 schema_version: "plumb.audit_body/v1".to_string(),
                 ir_sha256: "ir_sha".to_string(),

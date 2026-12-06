@@ -38,12 +38,23 @@
     "body": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema_version", "ir_sha256", "coverage", "findings"],
+      "required": ["schema_version", "ir_sha256", "axiom_summary", "coverage", "findings"],
       "properties": {
         "schema_version": {"const": "plumb.audit_body/v1"},
         "ir_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
         "backend_point": {"$ref": "#/$defs/backend_point"},
         "audit_summary": {"$ref": "#/$defs/audit_summary"},
+        "axiom_summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["discharged", "postulates", "calibration_floor", "burn_down_targets"],
+          "properties": {
+            "discharged": {"type": "integer", "minimum": 0},
+            "postulates": {"type": "integer", "minimum": 0},
+            "calibration_floor": {"type": "integer", "minimum": 0},
+            "burn_down_targets": {"type": "array", "items": {"type": "string"}}
+          }
+        },
         "scope_id": {"type": "string"},
         "scope_notes": {
           "type": "object",

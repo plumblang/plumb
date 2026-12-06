@@ -55,8 +55,31 @@ record the digests of the files they actually read. Pass `--force` with
 `--out` to replace an existing attempt.
 
 - The `envelope` records the attempt ID, optional `predecessor_attempt_id`, time, Plumb version, target, execution state, and evidence digests. Passing `--parent <receipt.json>` on `plumb check` or `plumb audit` verifies the parent receipt's digests, completed execution state, and matching scope before linking `predecessor_attempt_id` (exiting `2` if tampered, missing, incomplete, or from a different scope). When `--parent` is passed with `--json` (even without `--out`), stdout emits the full `Receipt` JSON so the attempt chain stays intact.
-- The `body` records coverage counts, findings, expectation checks, and (for audits) `audit_summary`. Each finding gives its disposition, assumptions, active biases, checker and relevant measures. The `bridge_id` field identifies the prediction or rule chain when applicable.
+- The `body` records coverage counts, findings, expectation checks, `axiom_summary`, and (for audits) `audit_summary`. Each finding gives its disposition, assumptions, active biases, checker and relevant measures. The `bridge_id` field identifies the prediction or rule chain when applicable.
 - In an audit, `coverage.incomplete` counts individually blocked and unassessed obligations. `coverage.joint_excluded` lists evaluated Gaussian blocks skipped by `global_joint` because they share data with included blocks, or because shared nuisances are already absorbed into the reported covariances and the cross-covariance is unknown. Published endpoint blocks (`by exclusion_contour`) are evaluated individually and recorded in `global_joint.measures["joint.endpoints"]` rather than `coverage.joint_excluded`. The field is omitted when the list is empty. The terminal summary and `report.md` show the count and IDs when any blocks were skipped.
+
+## What a result rests on (`plumb axioms`)
+
+`plumb axioms target.plumb` lists every assumption the module's checks reach,
+including those inherited through imports, predictions and rules. It sorts
+each assumption into exactly one of four groups:
+
+| Group | Contains | How it changes |
+| --- | --- | --- |
+| **Discharged** | Premises proved by a passing claim. Shows the claim, its checker, and for Lean the theorem and the axioms it uses. | Grows as you prove more. |
+| **Postulates** | Unproved `PhysicalOntology`, the physical claims that define the theory. | Can only be tested against data, never proved away. |
+| **Calibration floor** | Unproved `CalibrationAndInstrument` and `StatisticalModel` premises behind the measurements. | Changes only with deeper raw observations or new systematics. |
+| **Burn-down targets** | Unproved `RegimeApproximation`, `NumericalApproximation` and `MathematicalPremise` premises. | Shrinks as you replace approximations with proved results. |
+
+Add `--theory <name>` or `--scope <name>` to inspect an audit, with the same
+defaults as `plumb audit`. Add `--claim <name>` to keep only what one claim,
+comparison or scope check reaches. `--json` prints the four groups as sorted
+arrays with their `counts`. A name that was not checked, or a module that does
+not compile, exits with code `2`.
+
+Every receipt records the counts in `body.axiom_summary`, with the ids of the
+burn-down targets, and `report.md` shows them on one line. Track the number of
+burn-down targets across attempts to see a study's assumptions being proved.
 
 ## Auditing a candidate theory
 
@@ -206,6 +229,7 @@ Use `--json` for machine-readable CLI output. On `plumb check --json` and `plumb
 | `plumb fmt <file.plumb>... [--check]` | Format one or more `.plumb` modules into canonical layout. |
 | `plumb lock [path] [--check]` | Generate or verify `plumb.lock` (or `std/lock.json` for `std`), automatically pinning referenced `.lean` proofs and local Lake inputs. |
 | `plumb validate [path]` | Verify lockfiles, strict JSON schemas, every module, and every `expect`. |
+| `plumb axioms <file.plumb> [--theory <name>] [--scope <name>] [--claim <name>]` | Group the assumptions a module, audit or claim rests on into discharged, postulates, calibration floor and burn-down targets. |
 | `plumb trace <receipt.json> [check]` | Print the full transitive assumption, bias, and discharged-premise/Lean-axiom chain for a receipt. |
 | `plumb compare <left.json> <right.json>` | Run the comparability gate across two receipts. |
 | `plumb show <receipt.json \| checker \| module \| scope>` | Inspect a receipt, checker, standard library module or scope. |

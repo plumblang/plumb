@@ -80,6 +80,7 @@ mod tests {
         ];
         let body = AuditBody {
             backend_point: None,
+            axiom_summary: Default::default(),
             audit_summary: None,
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: "0123456789abcdef".to_string(),
@@ -121,6 +122,7 @@ mod tests {
             },
             body: AuditBody {
                 backend_point: None,
+                axiom_summary: Default::default(),
                 audit_summary: Some(AuditSummary {
                     status: AuditStatus::Incomplete,
                     secondary_statuses: Vec::new(),
@@ -144,15 +146,17 @@ mod tests {
         };
         let table = "## Coverage\n\n| Class | Count |\n| --- | ---: |\n| total_obligations | 1 |\n| `compared` | 1 |\n";
         let note = "- Joint Excluded (1): `frozen::overlap`\n";
+        let axioms =
+            "- Assumptions: 0 discharged, 0 postulates, 0 calibration floor, 0 burn-down targets\n";
 
         let markdown = render_markdown(&receipt);
         let (_, summary) = markdown.split_once("## Audit Summary\n").unwrap();
-        assert!(summary.contains(&format!("{note}\n{table}\n## Findings\n")));
+        assert!(summary.contains(&format!("{note}\n{table}\n{axioms}\n## Findings\n")));
         assert_eq!(markdown.matches(note).count(), 1);
 
         receipt.body.audit_summary = None;
         let markdown = render_markdown(&receipt);
-        assert!(markdown.contains(&format!("{table}\n{note}\n## Findings\n")));
+        assert!(markdown.contains(&format!("{table}\n{note}\n{axioms}\n## Findings\n")));
         assert_eq!(markdown.matches(note).count(), 1);
     }
 
@@ -168,6 +172,7 @@ mod tests {
         ]);
         let body = AuditBody {
             backend_point: None,
+            axiom_summary: Default::default(),
             audit_summary: None,
             schema_version: "plumb.audit_body/v1".into(),
             ir_sha256: String::new(),

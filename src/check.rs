@@ -123,6 +123,11 @@ impl Report {
         AuditBody {
             backend_point: self.backend_point.clone(),
             audit_summary: self.audit_summary.clone(),
+            axiom_summary: crate::evaluate::ledger::axiom_report(
+                self.findings.values().map(|f| &f.assumptions),
+                None,
+            )
+            .summary(),
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: self.ir_sha256.clone(),
             scope_id: self.scope_id.clone().or(scope_id),

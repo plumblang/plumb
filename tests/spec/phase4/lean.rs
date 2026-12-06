@@ -552,6 +552,7 @@ claim use_fact : 2 == 2 assuming math.p by exact_rational
     let f = &receipt["body"]["findings"]["use_fact"];
     let proof = &f["assumptions"]["assumptions"]["math.p"]["discharged_by"];
     assert_eq!(proof["theorem"], "Demo.valid", "{receipt}");
+    assert_eq!(proof["checker"], "lean", "{receipt}");
     let expected: Vec<_> = receipt["body"]["findings"]["supply"]["measures"]["axioms"]
         .as_str()
         .unwrap()
@@ -567,6 +568,14 @@ claim use_fact : 2 == 2 assuming math.p by exact_rational
         String::from_utf8_lossy(&trace.stdout)
             .contains("discharged by supply (lean) via Demo.valid")
     );
+    let axioms = command(&root)
+        .args(["--json", "axioms", "main.plumb", "--claim", "use_fact"])
+        .output()
+        .unwrap();
+    let axioms: serde_json::Value = serde_json::from_slice(&axioms.stdout).unwrap();
+    assert_eq!(axioms["discharged"][0]["id"], "math.p", "{axioms}");
+    assert_eq!(axioms["discharged"][0]["discharged_by"], *proof, "{axioms}");
+    assert_eq!(axioms["counts"]["burn_down_targets"], 0, "{axioms}");
     for theorem in ["wrong", "tainted"] {
         fs::write(
             &path,
