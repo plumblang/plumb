@@ -1535,10 +1535,10 @@
     },
     "std.cosmology.lcdm": {
       "path": "cosmology/lcdm.plumb",
-      "sha256": "c884c239cca7094b0c0bf017dd588b9d76841ecfe419e18989b48407fe99af92",
-      "byte_length": 8177,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "3de20557bc53c63f9b2400f805f82ac0b13a6c4d89b0736609b99b35155b07cd",
+      "byte_length": 8211,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.cosmology.lss.sixdf_2011_bao",
         "std.cosmology.time_delays.b1608_656",
