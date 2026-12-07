@@ -386,6 +386,17 @@ pub fn embedded_std() -> Result<&'static EmbeddedStd, LoaderError> {
     embedded(EmbeddedStd::verified)
 }
 
+/// Verifies the embedded standard library in full once per process, as `--no-cache` runs do,
+/// even when this process loaded the bundle from its seal.
+pub fn verify_embedded_std_once() -> Result<(), LoaderError> {
+    static VERIFIED: OnceLock<bool> = OnceLock::new();
+    if *VERIFIED.get_or_init(|| EmbeddedStd::verified().is_ok()) {
+        Ok(())
+    } else {
+        EmbeddedStd::verified().map(|_| ())
+    }
+}
+
 /// Uses the bundle without re-verifying it, for a build whose embedded standard library an
 /// authenticated seal records as verified. A bundle this process already loaded is kept.
 #[doc(hidden)]

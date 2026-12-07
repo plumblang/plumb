@@ -276,8 +276,9 @@ Relative paths resolve against the server's working directory.
 {"id": 1, "exit_code": 0, "result": {"diagnostics": [], "findings": {}}, "modules": {"reused": 1, "checked": 0, "seeded": 1}}
 ```
 
-The response's `result` is exactly the JSON that the matching command prints
-with `--json`, and `exit_code` is the code that command would exit with. A
+The response's `result` is the same JSON value that the matching command prints
+with `--json`, written on one line, and `exit_code` is the code that command
+would exit with. A
 command that fails before producing JSON output, such as `show` with an
 unknown name, answers with a `message` instead of a `result`. Plumb re-reads
 and re-hashes every file a request touches, so an edit is always seen by the
@@ -290,12 +291,14 @@ next request, and each verdict is identical to a fresh command-line run.
 | `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
 | `axioms` | `target`, optional `theory`, `scope`, `claim`, `std`, `no_cache` | `plumb --json axioms` |
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |
-| `invalidate` | none | Drops the checked modules held in memory. |
+| `invalidate` | none | Drops the checked module results and covariance certificates held in memory; the private cache is untouched. |
 
 Flags are booleans, `deny` is a list of `--deny` statuses, and `force`
-requires `out`. `no_cache` evaluates that request without any cached result,
-as `--no-cache` does. An `id` is a number or a string and is echoed back
-unchanged. For `check`, `audit`, `goals` and `axioms`, `modules` counts the
+requires `out`. `no_cache` evaluates that request without any cached result
+in memory or in the private cache, as `--no-cache` does; the server also
+verifies its built-in standard library in full before the first such request.
+`params` is a JSON object. An `id` is a whole number from 0 to 2^64 − 1 or a
+string and is echoed back unchanged. For `check`, `audit`, `goals` and `axioms`, `modules` counts the
 imported modules whose checked results were `reused` or freshly `checked`, and
 the upstream claims and fits `seeded` from them. Editing only the claims,
 comparisons and definitions of the module you check reuses the results of the
@@ -310,9 +313,10 @@ running:
 
 | `code` | Cause |
 | --- | --- |
-| `parse_error` | The line is not JSON. The `id` is `null`. |
-| `invalid_request` | The request has an unknown `method`, an unknown or duplicate key, or no `id`. The `id` is echoed only when the request is otherwise well-formed JSON without duplicate keys. |
-| `invalid_params` | A parameter is unknown, missing, of the wrong type or inconsistent. |
+| `parse_error` | The line is not UTF-8 JSON. The `id` is `null`. |
+| `invalid_request` | The request is not a JSON object, or has an unknown `method`, an unknown or duplicate key, or a missing or invalid `id`. The `id` is echoed only when the request is otherwise a well-formed object without duplicate keys. |
+| `invalid_params` | `params` is not an object, or a parameter is unknown, missing, of the wrong type or inconsistent. |
+| `internal_error` | The checker stopped while answering this request, which is a Plumb bug. The server restarts it with nothing held in memory and answers later requests as a new server would. |
 
 The server does not take the `--class` or `--camb` backend options. Run those
 audits with `plumb audit`.

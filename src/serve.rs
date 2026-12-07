@@ -1,5 +1,12 @@
 //! `plumb serve`: newline-delimited JSON requests on stdin, one response line each on stdout.
-//! A response's `result` is exactly what the matching CLI command prints with `--json`.
+//! A response's `result` is the JSON value the matching CLI command prints with `--json`.
+//!
+//! The process reading stdin only relays lines to a worker (`plumb serve --worker`) that holds
+//! the warm caches. Release builds abort on panic, and a stack overflow aborts in any build,
+//! so a failing request cannot be caught in-process. When the worker dies the relay answers that
+//! request with `internal_error` and starts a fresh worker. Nothing the dead worker held in
+//! memory survives, and its disk cache writes are atomic and authenticated, so later answers are
+//! exactly those of a new server.
 
 use super::{
     AuditArgs, AxiomsQuery, CheckOptions, DenyStatus, Out, check_command, goals_command,
@@ -11,8 +18,9 @@ use plumb::runner::modules::{CheckCache, ModuleStats};
 use plumb::runner::{AuditSelection, RunPolicy};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -168,7 +176,31 @@ fn invalid(id: Option<Id>, code: &'static str, message: impl Into<String>) -> Re
 
 fn params<T: for<'de> Deserialize<'de>>(raw: Option<&RawValue>) -> Result<T, String> {
     let text = raw.map_or("{}", RawValue::get);
+    if !text.starts_with('{') {
+        return Err("params must be a JSON object".into());
+    }
     parse_json_strict(text.as_bytes(), "params").map_err(|e| e.to_string())
+}
+
+/// The request's `id`, echoed only from a well-formed object, never one of several duplicates.
+fn echo_id(line: &[u8]) -> Option<Id> {
+    let value = parse_json_strict::<serde_json::Value>(line, "request").ok()?;
+    serde_json::from_value(value.as_object()?.get("id")?.clone()).ok()
+}
+
+/// Whether the params ask for an uncached evaluation; malformed params are rejected later.
+fn no_cache(raw: Option<&RawValue>) -> bool {
+    #[derive(Deserialize)]
+    struct Flag {
+        #[serde(default)]
+        no_cache: bool,
+    }
+    raw.and_then(|raw| serde_json::from_str::<Flag>(raw.get()).ok())
+        .is_some_and(|flag| flag.no_cache)
+}
+
+fn is_blank(line: &[u8]) -> bool {
+    line.iter().all(u8::is_ascii_whitespace)
 }
 
 fn deny(statuses: &[String]) -> Result<Vec<DenyStatus>, String> {
@@ -183,26 +215,38 @@ struct Server {
 }
 
 impl Server {
-    fn answer(&mut self, line: &str) -> Response {
-        let request: Request = match parse_json_strict(line.as_bytes(), "request") {
+    fn answer(&mut self, line: &[u8]) -> Response {
+        let Ok(text) = std::str::from_utf8(line) else {
+            return invalid(None, "parse_error", "request: the line is not valid UTF-8");
+        };
+        let parsed = serde_json::from_str::<serde_json::Value>(text);
+        if parsed.as_ref().is_ok_and(|v| !v.is_object()) {
+            return invalid(None, "invalid_request", "request must be a JSON object");
+        }
+        let request: Request = match parse_json_strict(line, "request") {
             Ok(request) => request,
             Err(error) => {
-                // Echo the id only from a well-formed object, never one of several duplicates.
-                let value = parse_json_strict::<serde_json::Value>(line.as_bytes(), "request");
-                let id = value
-                    .as_ref()
-                    .ok()
-                    .and_then(|v| serde_json::from_value(v.get("id")?.clone()).ok());
-                let code = if serde_json::from_str::<serde_json::Value>(line).is_ok() {
+                let code = if parsed.is_ok() {
                     "invalid_request"
                 } else {
                     "parse_error"
                 };
-                return invalid(id, code, error.to_string());
+                return invalid(echo_id(line), code, error.to_string());
             }
         };
         let id = request.id;
         let raw = request.params.as_deref();
+        if no_cache(raw)
+            && let Err(error) = plumb::loader::verify_embedded_std_once()
+        {
+            return Response::Answer {
+                id,
+                exit_code: 3,
+                result: None,
+                message: Some(error.to_string()),
+                modules: None,
+            };
+        }
         let mut out = Out::Capture(None);
         let before = self.cache.stats;
         let mut fresh = CheckCache::default();
@@ -348,22 +392,119 @@ fn check_request(
     Ok((target, options, audit))
 }
 
-pub(super) fn run() -> Result<(), (i32, String)> {
+fn io_error(error: std::io::Error) -> (i32, String) {
+    (3, error.to_string())
+}
+
+pub(super) fn run(worker: bool) -> Result<(), (i32, String)> {
+    if worker { serve() } else { relay() }
+}
+
+/// Answers each request line in this process, holding the caches warm between requests.
+fn serve() -> Result<(), (i32, String)> {
     let mut server = Server {
         cache: CheckCache::in_memory(),
     };
-    let stdin = std::io::stdin();
+    let mut input = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let line = line.map_err(|e| (3, e.to_string()))?;
-        if line.trim().is_empty() {
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if input.read_until(b'\n', &mut line).map_err(io_error)? == 0 {
+            return Ok(());
+        }
+        if is_blank(&line) {
             continue;
         }
-        let response = server.answer(&line);
+        let response = server.answer(line.trim_ascii_end());
         let text = serde_json::to_string(&response).map_err(|e| (3, e.to_string()))?;
         writeln!(stdout, "{text}")
             .and_then(|()| stdout.flush())
-            .map_err(|e| (3, e.to_string()))?;
+            .map_err(io_error)?;
     }
-    Ok(())
+}
+
+struct Worker {
+    child: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+}
+
+impl Worker {
+    fn start() -> Result<Self, (i32, String)> {
+        let exe = std::env::current_exe().map_err(io_error)?;
+        let mut child = Command::new(exe)
+            .args(["serve", "--worker"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(io_error)?;
+        let input = child.stdin.take().ok_or((3, "worker stdin".to_owned()))?;
+        let output = child.stdout.take().ok_or((3, "worker stdout".to_owned()))?;
+        Ok(Self {
+            child,
+            input,
+            output: BufReader::new(output),
+        })
+    }
+
+    /// The worker's one response line, or `None` if it stopped before completing it.
+    fn ask(&mut self, line: &[u8]) -> Option<Vec<u8>> {
+        self.input.write_all(line).ok()?;
+        if !line.ends_with(b"\n") {
+            self.input.write_all(b"\n").ok()?;
+        }
+        self.input.flush().ok()?;
+        let mut response = Vec::new();
+        self.output.read_until(b'\n', &mut response).ok()?;
+        response.ends_with(b"\n").then_some(response)
+    }
+
+    fn stop(mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Relays request lines to a worker, replacing it with a fresh one whenever it dies.
+fn relay() -> Result<(), (i32, String)> {
+    let mut worker = Worker::start()?;
+    let mut input = std::io::stdin().lock();
+    let mut stdout = std::io::stdout().lock();
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if input.read_until(b'\n', &mut line).map_err(io_error)? == 0 {
+            break;
+        }
+        if is_blank(&line) {
+            continue;
+        }
+        let response = match worker.ask(&line) {
+            Some(response) => response,
+            None => {
+                std::mem::replace(&mut worker, Worker::start()?).stop();
+                let error = invalid(
+                    echo_id(line.trim_ascii_end()),
+                    "internal_error",
+                    "the checker stopped while answering this request; it was restarted with nothing held in memory",
+                );
+                let mut text = serde_json::to_vec(&error).map_err(|e| (3, e.to_string()))?;
+                text.push(b'\n');
+                text
+            }
+        };
+        stdout
+            .write_all(&response)
+            .and_then(|()| stdout.flush())
+            .map_err(io_error)?;
+    }
+    drop(worker.input);
+    let status = worker.child.wait().map_err(io_error)?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err((3, format!("serve worker exited with {status}")))
+    }
 }

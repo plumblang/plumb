@@ -192,7 +192,10 @@ enum Commands {
     #[command(
         about = "Answer check, audit, goals, axioms and show requests as JSON lines over stdio, keeping checked modules warm"
     )]
-    Serve,
+    Serve {
+        #[arg(long, hide = true)]
+        worker: bool,
+    },
     #[command(about = "Check a .plumb module and optionally write an atomic receipt")]
     Check {
         /// Path to the .plumb module to check.
@@ -438,7 +441,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
         Commands::Lsp => plumb::lsp::run_stdio()
             .map_err(|error| (3, error.to_string()))
             .and_then(|shutdown| shutdown.then_some(()).ok_or((1, String::new()))),
-        Commands::Serve => serve::run(),
+        Commands::Serve { worker } => serve::run(worker),
         Commands::Check { target, options } => check_command(
             cli.json,
             target,

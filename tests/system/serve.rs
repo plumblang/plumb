@@ -33,7 +33,12 @@ impl Session {
     }
 
     fn send(&mut self, line: &str) -> Value {
-        writeln!(self.input, "{line}").unwrap();
+        self.send_bytes(line.as_bytes())
+    }
+
+    fn send_bytes(&mut self, line: &[u8]) -> Value {
+        self.input.write_all(line).unwrap();
+        self.input.write_all(b"\n").unwrap();
         self.input.flush().unwrap();
         let mut response = String::new();
         self.output.read_line(&mut response).unwrap();
@@ -215,11 +220,35 @@ fn serve_rejects_malformed_requests_and_stays_alive() {
             json!(9),
             "invalid_params",
         ),
+        (r#"[12, "invalidate"]"#, Value::Null, "invalid_request"),
+        (
+            r#"{"id": 13, "method": "show", "params": ["certified_quadrature"]}"#,
+            json!(13),
+            "invalid_params",
+        ),
+        (
+            r#"{"id": 14, "method": "check", "params": "a.plumb"}"#,
+            json!(14),
+            "invalid_params",
+        ),
+        (
+            r#"{"id": -1, "method": "invalidate"}"#,
+            Value::Null,
+            "invalid_request",
+        ),
     ] {
         let response = session.send(line);
         assert_eq!(response["id"], id, "{line}");
         assert_eq!(response["error"]["code"], code, "{line}");
         assert!(response.get("result").is_none(), "{line}");
+    }
+    for line in [
+        &b"\xff\xfe not utf-8"[..],
+        b"{\"id\": 15, \"method\": \"show\", \"params\": {\"target\": \"\xc3\"}}",
+    ] {
+        let response = session.send_bytes(line);
+        assert_eq!(response["id"], Value::Null);
+        assert_eq!(response["error"]["code"], "parse_error");
     }
     let shown = session.call(10, "show", json!({"target": "certified_quadrature"}));
     assert_eq!(shown["exit_code"], 0);
@@ -297,5 +326,32 @@ fn serve_checks_a_point_parameter_box_and_keeps_serving() {
             "conditional_result"
         );
     }
+    session.finish();
+}
+
+#[cfg(unix)]
+#[test]
+fn serve_answers_a_request_whose_worker_dies_and_restarts_it() {
+    let tmp = tempdir().unwrap();
+    let mut session = Session::start(tmp.path(), &tmp.path().join("cache"));
+    let shown = session.call(1, "show", json!({"target": "certified_quadrature"}));
+    assert_eq!(shown["exit_code"], 0);
+    let workers = Command::new("pgrep")
+        .args(["-P", &session.child.id().to_string()])
+        .output()
+        .unwrap();
+    let pids = String::from_utf8(workers.stdout).unwrap();
+    let [worker] = pids
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
+    let killed = Command::new("kill").args(["-9", worker]).status().unwrap();
+    assert!(killed.success());
+    let failed = session.call(2, "show", json!({"target": "certified_quadrature"}));
+    assert_eq!(failed["error"]["code"], "internal_error", "{failed}");
+    assert!(failed.get("result").is_none());
+    let again = session.call(3, "show", json!({"target": "certified_quadrature"}));
+    assert_eq!(again["result"], shown["result"]);
     session.finish();
 }
