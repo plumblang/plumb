@@ -1079,9 +1079,10 @@
     },
     "cosmology.derivation_tower.audit": {
       "path": "cosmology/derivation_tower/audit.plumb",
-      "sha256": "5c9ff199973e8f31ebc0cf83c015e0385d783f1b337321d1f5306956e353ab9b",
-      "byte_length": 1490,
-      "revision": 1,
+      "sha256": "01ff93d5adf2f85b80d02b1fc2ab8e8cfa2249225f585aee3a5b36a15f0c2659",
+      "byte_length": 1506,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "cosmology.derivation_tower.background",
         "std.cosmology.time_delays"
