@@ -9,7 +9,7 @@ Plumb is in active `0.x` development with zero backwards-compatibility guarantee
   - **Patch (`0.x.y` → `0.x.(y+1)`):** Bug fixes, efficiency/performance improvements, internal refactors, or CI/build/packaging fixes that do not require updating user-facing documentation.
   - **Minor (`0.x.y` → `0.(x+1).0`):** Changes that require updating user-facing documentation — new language features, CLI/UX or format changes, documented `std/` additions or changes, and (while still in `0.x`) breaking language or syntax changes.
   - **Major (`1.0.0`, `2.0.0`, …):** Complete language or syntax overhauls after `1.0`. While Plumb is in `0.x`, breaking changes (even full language/syntax rewrites) are expected and bump the minor version rather than the major.
-- **`Cargo.toml` and `Cargo.lock` match the released tag.** Commit the version bump on `main` so the source and compiled binaries report the same version.
+- **`Cargo.toml` and `Cargo.lock` match the released tag.** Every workspace crate inherits the `[workspace.package]` version. Commit the version bump on `main` so the source and compiled binaries report the same version.
 - **Published as GitHub `Latest` (not `--prerelease`):** `https://plumb-lang.sh/install.sh` and `https://plumb-lang.sh/install.ps1` redirect to GitHub's `/releases/latest/download/plumb-installer.sh` and `/releases/latest/download/plumb-installer.ps1`. Because GitHub's `/releases/latest` endpoint skips releases marked `--prerelease`, releases are published as normal `latest` releases.
 
 ## Cutting a Manual Release

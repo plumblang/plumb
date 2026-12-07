@@ -1,12 +1,12 @@
 # Domain-owner review required for semantics, standard library, schemas, and golden tests.
 /schemas/ @sprajs
 /std/ @sprajs
-/src/domain/ @sprajs
-/src/evaluate/ @sprajs
-/src/syntax/ @sprajs
-/src/check.rs @sprajs
-/src/check/ @sprajs
-/src/stdlib.rs @sprajs
+/crates/clippy.toml @sprajs
+/crates/plumb-check/ @sprajs
+/crates/plumb-domain/ @sprajs
+/crates/plumb-evaluate/ @sprajs
+/crates/plumb-stdlib/ @sprajs
+/crates/plumb-syntax/ @sprajs
 /tests/spec/ @sprajs
 /tests/support/ @sprajs
 /tests/system/ @sprajs

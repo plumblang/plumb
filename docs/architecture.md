@@ -28,25 +28,34 @@ Layer 0: Tiny Trusted Rust Kernel + Raw Data Artifacts
 ## User Documentation vs Contributor Docs
 
 Plumb's primary end-users are human physicists and their AI agents:
-- **`guide/` + `llms.txt` + `plumb doc` (`src/runner/doc.rs`):** Website-ready, agent-readable documentation written strictly for Plumb **users**, embedded into the `plumb` CLI with automated parity and runnable-example verification.
+- **`guide/` + `llms.txt` + `plumb doc` (`crates/plumb-io/src/runner/doc.rs`):** Website-ready, agent-readable documentation written strictly for Plumb **users**, embedded into the `plumb` CLI with automated parity and runnable-example verification.
 - **`docs/architecture.md`, `docs/vocabulary.md`, `AGENTS.md`, `CONTRIBUTING.md`:** Internal engineering contracts and contributor rules.
 - **`../notes` (private sibling checkout, if present):** Maintainer rationale, planning and design-decision history, kept out of the public repository. `.local/` (gitignored) holds machine-local secrets only.
 
-## Rust Module DAG
+## Rust Crate DAG
+
+Plumb is a Cargo workspace. Each crate lists the workspace crates it depends on:
 
 ```text
-domain    (pure types: assumptions, biases, observables, units, scopes, verdicts, receipts)
-  ├── syntax      (pure: .plumb lexer, parser, multi-module resolver, type/bias elaborator, IR)
-  ├── evaluate    (pure: exact rationals, intervals, quadrature, LDLT, bias forward models,
-  │                Lean target lowering, dependency/cycle & indirect-consistency graph engine)
-  ├── report      (pure: AuditBody / Report -> terminal / Markdown projection)
-  ├── loader/io   (I/O: .plumb std/module loader, lockfile verifier, raw data artifact SHA-256)
-  └── evidence    (I/O: exact-byte hashing, atomic receipt.json + report.md writer)
-        └── runner        (orchestrates load -> check/graph -> evaluate -> persist -> render)
-              └── bin/plumb.rs  (thin CLI + exit codes)
+crates/plumb-domain    pure  []                     assumptions, biases, observables, units, scopes,
+                                                     verdicts, receipts, ArtifactStore, raw data parsers
+crates/plumb-stdlib    pure  []                     embedded std/ sources, data artifacts and lock
+crates/plumb-syntax    pure  [domain, stdlib]       .plumb lexer, parser, multi-module resolver,
+                                                     type/bias elaborator, IR
+crates/plumb-evaluate  pure  [domain, syntax]       exact rationals, intervals, Taylor models, quadrature,
+                                                     LDLT, bias forward models, Lean target lowering,
+                                                     dependency/cycle & indirect-consistency graph engine
+crates/plumb-report    pure  [domain]               AuditBody / Report -> terminal / Markdown projection
+crates/plumb-check     pure  [domain, stdlib,       check / audit / goals / axioms orchestration
+                              syntax, evaluate]     over in-memory sources
+crates/plumb-io        I/O   [all pure crates]      loader (module loader, lockfile verifier, artifact
+                                                     SHA-256), evidence (atomic receipt.json + report.md),
+                                                     runner (Lean, CLASS, CAMB, memo cache, plumb doc), lsp
+plumb (src/)           I/O   [plumb-io, pure crates] thin CLI (src/main.rs) + exit codes; src/lib.rs
+                                                     re-exports the crates as plumb::{domain, syntax, ...}
 ```
 
-`src/domain/`, `src/syntax/`, `src/evaluate/`, `src/report/`, and `src/check.rs` must remain strictly pure (no filesystem, environment, clock, process, network, or non-deterministic `HashMap`/`HashSet` iteration).
+The pure crates must remain strictly pure (no filesystem, environment, clock, process, network, or non-deterministic `HashMap`/`HashSet` iteration). Crate boundaries keep `plumb-io` and its dependencies out of their reach. `crates/clippy.toml` bans the corresponding std APIs by resolved path (`crates/plumb-io/clippy.toml` opts the I/O crate out), and `tests/system/purity.rs` scans their sources, requires every crate under `crates/` to be classified as pure or I/O, forbids build scripts in pure crates and keeps their dependencies to an allowlist. `PLUMB_BUILD_ID` comes from `crates/plumb-io/build.rs`, which hashes the workspace `Cargo.toml`, `Cargo.lock`, `crates/`, `src/` and `std/`. The root package is the default workspace member alongside every crate, so `cargo build`, `cargo clippy` and `cargo test` at the root cover the whole workspace.
 
 ## Compositional Stacking, Bias Algebra & Graph Verification
 
@@ -54,7 +63,7 @@ domain    (pure types: assumptions, biases, observables, units, scopes, verdicts
 2. **Result stacking:** Verified `claim`s, `compare`s, and derived `inference`s can be referenced as typed inputs/constraints by downstream `.plumb` modules, transitively carrying their `AssumptionLedger`, conditioning requirements, and bias lineage.
 3. **Bias composition & cancellation:** Each measurement declares an ordered forward model (`transform`, `shared`, `bounded`, `noise`, `select`, `conditioned on`). Module-scoped `nuisance` (Gaussian) and `bounded` (deterministic) systematic symbols pool by nominal identity across imported measurements — adding coherently when combined, cancelling in differences/derived observables, rejecting double-counting (`P0315`), and forbidding deterministic bounds from entering Gaussian covariance (`P0312`).
 4. **Circular dependency detection:** A pure graph pass over the unified IR rejects structural cycles (`import`, `def`, `extends`, `rule`, `derived from`, `after`) and detects epistemic/calibration loops (for example, a measurement conditioned on a model or constant that was itself calibrated or inferred from that measurement).
-5. **Role plans:** Observables record declared `role`s; a theory’s `predict` declaration maps its parameters and definitions onto roles and a `rule` maps roles onto roles. `src/evaluate/roles.rs` resolves, per comparison, the one arm that produces each observed role: the nearest prediction along the theory's `extends` chain, else a unique chain of at most six rules. Missing and ambiguous routes produce the receipt reasons `missing_bridge` and `ambiguous_bridge`. The ledger, the conditioning gate, the dependency graph and both comparison kernels read that one plan, so a grant counts only where its prediction or rule is evaluated, and an inherited prediction stops granting once the compared theory replaces a member or role it reads.
+5. **Role plans:** Observables record declared `role`s; a theory’s `predict` declaration maps its parameters and definitions onto roles and a `rule` maps roles onto roles. `crates/plumb-evaluate/src/roles.rs` resolves, per comparison, the one arm that produces each observed role: the nearest prediction along the theory's `extends` chain, else a unique chain of at most six rules. Missing and ambiguous routes produce the receipt reasons `missing_bridge` and `ambiguous_bridge`. The ledger, the conditioning gate, the dependency graph and both comparison kernels read that one plan, so a grant counts only where its prediction or rule is evaluated, and an inherited prediction stops granting once the compared theory replaces a member or role it reads.
 6. **Indirect contradiction detection:** Beyond explicit joint `compare a, b ~ theory` obligations, the graph analyzer tracks connected components of measurements and inferences coupled through chains of predictions and shared parameters across imported modules, surfacing indirect contradictions (even when no direct edge connects two measurements) along with minimal conflicting subsets and their exact assumption ledgers.
 
 ## Receipt & Storage Invariants
@@ -74,7 +83,7 @@ domain    (pure types: assumptions, biases, observables, units, scopes, verdicts
 
 Plumb owns the `.plumb` language, module & dependency graph, assumption closures, bias composition/cancellation, comparability gates, deterministic verification kernels (exact rationals, validated intervals, certified quadrature, LDLT, convex vertex bounds), and receipts. External formal proofs (`Lean 4` / `Physlib`), certified arithmetic (`Gappa`), and heavy numerical solvers attach as explicit, versioned verification backends — never as arbitrary shell commands inside library modules.
 
-For Lean 4 (`src/runner/lean.rs`), pure checking (`src/evaluate/lean.rs`) lowers claims to a deterministic Lean proposition and consumes only crate-private, non-deserializable `VerifiedLeanProof` handles constructed by the runner. Toolchains with `lake comparator` and `bwrap` also verify an isolated declaration export. On a fresh verification, `VerifyKernel.lean` imports the proposed environment with `loadExts := false` and replays only the transitive dependencies of `plumb_checked` into an independent target environment. It checks definitional equality with the target and walks the replayed declarations to cross-check `#print axioms`. Lake projects require a sandbox. Without a sandbox, only closed sidecar tactics from the runner's allowlist can run. Proof verification subprocesses have a bounded timeout (`PLUMB_LEAN_TIMEOUT_SECS`, default 120 seconds).
+For Lean 4 (`crates/plumb-io/src/runner/lean.rs`), pure checking (`crates/plumb-evaluate/src/lean.rs`) lowers claims to a deterministic Lean proposition and consumes only non-deserializable `VerifiedLeanProof` handles constructed by the runner. Toolchains with `lake comparator` and `bwrap` also verify an isolated declaration export. On a fresh verification, `VerifyKernel.lean` imports the proposed environment with `loadExts := false` and replays only the transitive dependencies of `plumb_checked` into an independent target environment. It checks definitional equality with the target and walks the replayed declarations to cross-check `#print axioms`. Lake projects require a sandbox. Without a sandbox, only closed sidecar tactics from the runner's allowlist can run. Proof verification subprocesses have a bounded timeout (`PLUMB_LEAN_TIMEOUT_SECS`, default 120 seconds).
 
 `PLUMB_LEAN_OLEAN_CACHE` selects the compiled library cache. It defaults to `<private_cache>/oleans`. The root must be an absolute path owned by the current user with permissions `0700`, outside the workspace and Git repositories. Plumb resolves existing ancestors and skips cache entries containing symlinks.
 

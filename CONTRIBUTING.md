@@ -24,12 +24,12 @@ When adding or updating a module in `std/`:
 4. **Separate deterministic bounds from statistical covariance:** Put worst-case systematic limits in `bounded`, never inside `gaussian(...)`. Share cross-rung calibration errors by canonical symbol so they pool coherently and cancel cleanly in differences.
 5. **Re-lock and register embedded parity:**
    - Run `cargo run --locked --bin plumb -- lock std` to regenerate `std/lock.json` (in pre-`0.1.0`, overwriting lockfiles freely is expected — nothing is frozen yet).
-   - Register any new `std/` module or `std/data/` file in `src/stdlib.rs` (`EMBEDDED_STD` / `EMBEDDED_STD_ARTIFACTS`).
+   - Register any new `std/` module or `std/data/` file in `crates/plumb-stdlib/src/lib.rs` (`EMBEDDED_STD` / `EMBEDDED_STD_ARTIFACTS`).
 6. **Ship a triad of checks:** Include passing identities/comparisons, intended conflicts (where applicable), and refusal cases (e.g., incompatible conditioning, circular calibration, or shared-posterior double-counting).
 
-### 2. Improving the Compiler, Verification Kernels, or CLI (`src/`)
+### 2. Improving the Compiler, Verification Kernels, or CLI (`crates/`, `src/`)
 
-- **Respect the pure-core boundary:** `src/domain/`, `src/syntax/`, `src/evaluate/`, `src/report/`, `src/check.rs`, and `src/stdlib.rs` must stay 100% pure (no `std::fs`, `SystemTime`, `HashMap`, `HashSet`, or `build.rs` — enforced by `tests/system/purity.rs`). All I/O belongs in `src/loader/`, `src/evidence/`, `src/runner/`, and `src/bin/`.
+- **Respect the pure-core boundary:** the Cargo workspace splits Plumb into the pure crates `plumb-domain`, `plumb-stdlib`, `plumb-syntax`, `plumb-evaluate`, `plumb-report`, and `plumb-check`, the I/O crate `plumb-io` (loader, evidence, runner, lsp), and the thin `plumb` binary in `src/` (see [docs/architecture.md](docs/architecture.md#rust-crate-dag)). Pure crates must stay 100% pure (no `std::fs`, `SystemTime`, `HashMap`, `HashSet`, or `build.rs`): `crates/clippy.toml` bans these APIs, and `tests/system/purity.rs` scans their sources and keeps their dependencies to an allowlist. Classify any new crate there.
 - **Pre-`0.1.0` unfrozen:** Nothing is frozen yet (manual `0.0.x` releases; see [docs/releasing.md](docs/releasing.md)). Do not add backwards-compatibility shims or keep dead code around; update tests, examples, and lockfiles cleanly in place.
 - **One focused change per commit:** Keep commits atomic (one claim/rung/checker/fix per commit). Never weaken a tolerance or drop rows just to turn CI green.
 
@@ -37,7 +37,7 @@ When adding or updating a module in `std/`:
 
 - Write strictly for **Plumb end-users** (human physicists and their AI agents using the installed CLI or docs website) — keep contributor rules and Rust internals out of `guide/`.
 - Mark full standalone `.plumb` examples with `<!-- plumb:check -->` directly above the ```` ```plumb ```` fence so `cargo test --locked` automatically verifies that every example compiles and passes its `expect` clauses.
-- If you add a new guide page, register it in `guide/SUMMARY.md`, `llms.txt`, and `src/runner/doc.rs` (`DOC_PAGES`).
+- If you add a new guide page, register it in `guide/SUMMARY.md`, `llms.txt`, and `crates/plumb-io/src/runner/doc.rs` (`DOC_PAGES`).
 
 ---
 
@@ -52,7 +52,7 @@ cargo test --locked
 cargo run --locked --bin plumb -- validate
 ```
 
-Run these checks locally. When Lean 4 is installed, use `PLUMB_REQUIRE_LEAN=1 cargo test --locked` so the Lean integration tests fail loudly instead of skipping. Contributors can open pull requests against `main`. Only the maintainer can update `main`, including by merging a pull request or pushing directly.
+The workspace's default members include every crate, so these commands cover the whole workspace from its root. Run these checks locally. When Lean 4 is installed, use `PLUMB_REQUIRE_LEAN=1 cargo test --locked` so the Lean integration tests fail loudly instead of skipping. Contributors can open pull requests against `main`. Only the maintainer can update `main`, including by merging a pull request or pushing directly.
 
 CI is kept cheap: each push to `main` runs formatting, lint, the test suite without Lean, and `plumb validate` on a 2-vCPU Linux runner, a newer push cancels a running check, and changes that touch only prose, editors, or release tooling skip it. Dispatch CI with `lean` to require the Lean-backed tests, or `cross_os` for macOS and Windows library tests. The verify job of [Release](docs/releasing.md) always runs the full suite with Lean.
 
@@ -65,6 +65,6 @@ cargo run --locked --bin plumb -- lock --check examples
 
 ## Review & Admission Policy
 
-- Changes to `std/`, `src/evaluate/`, `src/syntax/`, `schemas/`, or `tests/` require domain-owner sign-off ([.github/CODEOWNERS](.github/CODEOWNERS)).
+- Changes to `std/`, `crates/plumb-evaluate/`, `crates/plumb-syntax/`, `schemas/`, or `tests/` require domain-owner sign-off ([.github/CODEOWNERS](.github/CODEOWNERS)).
 - Passing `plumb check` never auto-promotes a candidate result into `std/`; standard-library admission is always a separate reviewed commit.
 - See [docs/releasing.md](docs/releasing.md) for our pre-`0.1.0` development status, release channels, and packaging model.
