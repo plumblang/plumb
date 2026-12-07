@@ -71,9 +71,11 @@ Theory `where` clauses, including inherited clauses, become hypotheses of the Le
 | `unresolved timeout` | Verification ran out of time. Set `PLUMB_LEAN_TIMEOUT_SECS` to change the 120-second timeout. |
 
 Use `assumption math.balance: MathematicalPremise states <proposition>
-discharged by balance` to use a verified claim as a premise (a refuted claim
-cannot discharge a premise). The proof must establish the same proposition.
-Use `plumb trace` to see its assumptions and axioms in downstream checks.
+discharged by balance`, or `discharges math.balance` on the claim, to use a
+verified claim as a premise (a refuted claim cannot discharge a premise). The
+proof must establish the same proposition. A `NumericalApproximation` that
+states its error bound can be discharged the same way. Use `plumb trace` or
+`plumb axioms` to see the proof's assumptions and axioms in downstream checks.
 
 ## Built-In Compare Checkers (`compare ... by <method>`)
 

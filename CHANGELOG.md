@@ -9,9 +9,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 ### CLI & Receipts
 
 - **Assumption burn-down (`plumb axioms`):** `plumb axioms <file> [--theory T] [--scope S] [--claim C] [--json]` sorts every assumption a module, audit or claim reaches into `discharged`, `postulates`, `calibration_floor`, `burn_down_targets` and `tested_domain`. The tested domain holds the parameter boxes a comparison's verdict is quantified over (`<compare>::box.<param>`, now of kind `parameter_domain` in receipts); they are not proof obligations, so they never count as burn-down targets. Discharged premises show their claim and checker, plus the Lean theorem and axioms. Receipts record the counts and burn-down ids in `body.axiom_summary`, `report.md` shows the five counts on one line, and each `discharged_by` records its `checker`.
+- **Multi-tier promotion in `broken_premise` goals:** when a dropped premise is also required by the observation that supersedes a summary, `promotion_target` names the deepest tier the `supersedes_for` routes reach, and the summary lists the chain. Two competing next tiers stop the chain and are named in the summary.
 
 ### Core Language
 
+- **Derivation towers across files:** a claim can discharge stated premises declared in an imported module with `discharges <premise>, ...`, and `states <proposition>` no longer needs a `discharged by` clause. A `NumericalApproximation` that states its error bound can now be discharged like a `MathematicalPremise`. `plumb axioms` and the receipt's `axiom_summary` show the cross-file proof with its claim and checker. A failed proof leaves the premise a burn-down target. The discharge must prove the same proposition and name each premise once. Standard library premises are discharged only inside the standard library, and an audit candidate discharges only its own premises (`P0342`). `examples/cosmology/derivation_tower/` audits a running-vacuum background (arXiv:1409.7048) built across three files against the lens time-delay distances.
 - **`NumericalApproximation` assumption kind:** declare quadrature, surrogate and truncation error bounds apart from physical `RegimeApproximation` limits. Both behave the same in checks and audits. `regime.gl8_quadrature` in `std.cosmology.lcdm` now uses it.
 
 ### Standard Library (`std/`)

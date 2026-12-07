@@ -143,8 +143,10 @@ using a prebuilt Mathlib library in `PLUMB_LEAN_OLEAN_CACHE`.
 `plumb lean goal <file.plumb> --claim <name>` prints the exact target, and
 `plumb lean init` scaffolds the sidecar. Plumb replays the theorem's
 dependency closure in the Lean kernel and checks its axioms. Use
-`states <prop> discharged by <claim>` on a `MathematicalPremise` to propagate
-verified theorems into empirical audits (`plumb trace`). Run
+`states <prop> discharged by <claim>` on a `MathematicalPremise` or
+`NumericalApproximation`, or `discharges <premise>` on a claim in a downstream
+module, to propagate verified theorems into empirical audits (`plumb trace`,
+`plumb axioms`). Run
 `plumb doctor --lean` to diagnose setup.
 
 Assumption kinds are `PhysicalOntology`, `RegimeApproximation`,
@@ -158,6 +160,18 @@ premises) and `tested_domain` (the parameter ranges a verdict is quantified
 over, `<compare>::box.<param>`; widen or narrow them by changing the box, they
 are not proof obligations). Receipts record the counts in
 `body.axiom_summary`. Prove burn-down targets to drive their count toward zero.
+
+Build a model across files as a tower: `action.plumb` states premises with
+`states <prop>`, `background.plumb` imports it and proves them with
+`claim ... discharges <premise> by <checker>`, and `audit.plumb` assumes them
+and audits the theory. `plumb axioms audit.plumb` shows each premise as
+discharged with its claim and checker. A claim must prove the premise's exact
+proposition. Each premise has one discharging claim. Standard library premises
+are discharged only inside the standard library. Under audit a candidate
+discharges only its own premises and cannot declare rules, fits or
+observations (`P0342`). When a dropped premise is required at several
+`supersedes_for` tiers, the `broken_premise` goal's `promotion_target` names
+the deepest tier. Example: `examples/cosmology/derivation_tower/`.
 
 ## CLI reference
 

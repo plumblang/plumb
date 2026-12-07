@@ -102,7 +102,7 @@ assumption calibration.hst_wfc3        : CalibrationAndInstrument
 assumption stat.gaussian_errors        : StatisticalModel
 assumption math.smooth_integrand       : MathematicalPremise
 
--- Optional: discharge a MathematicalPremise from a verified claim (Lean or built-in):
+-- Optional: state the proposition a verified claim (Lean or built-in) proves:
 assumption math.hypercharge_sum : MathematicalPremise "Multiplicity-weighted hypercharges sum to zero."
   states sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"]) == 0
   discharged by grav_u1
@@ -114,6 +114,8 @@ assumptions StatisticalModel {
 ```
 
 Use `assumptions <Kind> { ... }` to group assumptions of one kind. Each entry keeps its full name and can carry a short description.
+
+A `MathematicalPremise` or `NumericalApproximation` can state the proposition it assumes with `states <proposition>`. A passing claim of the same proposition discharges it. Name that claim on the premise with `discharged by <claim>`, or write `discharges <premise>` on a claim in a module that imports the premise (see [Build a derivation tower across files](05-composition-and-ladders.md#build-a-derivation-tower-across-files)). Each premise has one discharging claim. Until the claim passes, the premise stays an open assumption.
 
 Use `NumericalApproximation` for the error of a numerical method and `RegimeApproximation` for the physical limit a calculation assumes. Both behave the same in checks and audits. `plumb axioms` lists them separately from postulates and calibration so you can see which approximations remain to be proved (see [What a result rests on](06-verdicts-and-receipts.md#what-a-result-rests-on-plumb-axioms)).
 
@@ -672,6 +674,14 @@ claim impossible : 1 == 0
   by lean refute "proofs/impossible.lean"
 ```
 
+A claim can discharge stated premises, including premises declared in an imported module. Write `discharges <premise>, ...` on its own line after the proposition:
+
+```plumb
+claim rvm_expansion_positive: forall z in [0, 2], forall om in [0.2, 0.4], forall nu in [-0.01, 0.01], rvm_e2(z, om, nu) > 0
+  discharges math.cand.rvm_expansion_positive
+  by certified_quadrature
+```
+
 Claims can also test theory-condition correspondence (`T supports cond(...)` / `T conflicts cond(...)`), supply explicit `witness x = ...`, and declare `assuming ...`.
 
 **`compare`** tests one or more observables against a model: a `theory` (each observed role is produced by the theory's one prediction onto it, or by a chain of rules), a named prediction group (which must target every observed role), another observable `obs1 ~ obs2`, or a `condition`:
@@ -737,7 +747,7 @@ Frozen scope policies:
 - `alpha <p>` sets a decimal upper-tail probability strictly between zero and one. A block with `accept chi2 <= alpha` uses the χ² critical value for its selected Gaussian rows. Each row contributes one degree of freedom at a candidate point. This calibrates the block's acceptance region. The audit still searches the declared parameter box for a common point. Write a numeric cut to set a fixed budget.
 - `accept q_dmap <= <number>` adds a cut on the difference between the overall minimum χ² and the sum of the minima of the scope's blocks. Declare at least two observation check blocks in that scope. The cut requires certified bounds for a complete, independent partition and is unresolved if the bounds straddle the threshold or the partition cannot be certified.
 - `share witness with <scope>` also audits the linked scope against the same theory. Use a qualified path for an imported scope. A comma-separated list links several scopes. Links can be followed transitively and must be acyclic. Every linked scope keeps its own checks and conditioning policies. The audit also checks their budgets at one common parameter assignment.
-- `allow <assumptions>` — explicitly authorizes listed library assumptions when asserted by a candidate theory or prediction under audit. Any library `MathematicalPremise` that is `discharged by` a passing library claim is also admitted automatically into conditioned audit blocks without requiring an `allow` entry.
+- `allow <assumptions>` — explicitly authorizes listed library assumptions when asserted by a candidate theory or prediction under audit. Any library `MathematicalPremise` or `NumericalApproximation` that a passing library claim discharges is also admitted automatically into conditioned audit blocks without requiring an `allow` entry.
 
 In a linked audit, the primary scope's `baseline` and `allow` declarations determine the reported complexity and `price`, and each scope applies its own `limit`s using its own baseline, authorized assumptions, and observation checks.
 Plumb checks for accommodation and unused parameters against each linked scope's own baseline, so a parameter inherited from the primary baseline can still count as added against a companion baseline.
