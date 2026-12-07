@@ -32,14 +32,16 @@ class ReleasePackageTests(unittest.TestCase):
         manifest = self.directory / "Cargo.toml"
         lock = self.directory / "Cargo.lock"
         old_manifest = manifest.read_text(encoding="utf-8").replace(
-            "publish = false", 'keywords = ["physics", "verification"]\npublish = false', 1
+            "publish.workspace = true",
+            'keywords = ["physics", "verification"]\npublish.workspace = true',
+            1,
         )
         manifest.write_text(old_manifest, encoding="utf-8")
         old_lock = lock.read_text(encoding="utf-8")
         crates.stage_package(self.directory)
         self.assertEqual(manifest.read_text(encoding="utf-8"),
                          old_manifest.replace('name = "plumb"', 'name = "plumb-lang"', 1)
-                         .replace("publish = false", "publish = true", 1))
+                         .replace("publish.workspace = true", "publish = true", 1))
         self.assertEqual(lock.read_text(encoding="utf-8"),
                          old_lock.replace('name = "plumb"', 'name = "plumb-lang"', 1))
 

@@ -17,9 +17,15 @@ def stage_package(directory):
     manifest_path = directory / "Cargo.toml"
     manifest = manifest_path.read_text(encoding="utf-8")
     metadata = tomllib.loads(manifest)
+    inherited = metadata.get("workspace", {}).get("package", {})
+
+    def field(key):
+        value = metadata["package"].get(key)
+        return inherited.get(key) if isinstance(value, dict) and value.get("workspace") else value
+
     if (
         metadata["package"]["name"] != "plumb"
-        or metadata["package"]["publish"] is not False
+        or field("publish") is not False
         or metadata["lib"]["name"] != "plumb"
         or not any(binary["name"] == "plumb" for binary in metadata["bin"])
     ):
@@ -30,10 +36,12 @@ def stage_package(directory):
         raise ValueError("Could not locate the Cargo package section")
     package = package_section[0]
     renamed, name_count = re.subn(r'^name = "plumb"$', 'name = "plumb-lang"', package, flags=re.M)
-    publishable, publish_count = re.subn(r"^publish = false$", "publish = true", renamed, flags=re.M)
+    publishable, publish_count = re.subn(
+        r"^publish(?:\.workspace = true| = false)$", "publish = true", renamed, flags=re.M
+    )
     lock_path = directory / "Cargo.lock"
     lock = lock_path.read_text(encoding="utf-8")
-    version = re.escape(metadata["package"]["version"])
+    version = re.escape(field("version"))
     renamed_lock, lock_count = re.subn(
         rf'(\[\[package\]\]\nname = ")plumb("\nversion = "{version}"\n)',
         r"\g<1>plumb-lang\2",

@@ -14,19 +14,23 @@ CARGO_LOCK = ROOT / "Cargo.lock"
 
 SEMVER_RE = re.compile(r"^(0)\.([0-9]+)\.([0-9]+)$")
 PACKAGE_VERSION_RE = re.compile(
-    r'(\[package\][^\[]*?^version\s*=\s*")([^"]+)(")',
+    r'(\[workspace\.package\][^\[]*?^version\s*=\s*")([^"]+)(")',
     re.MULTILINE | re.DOTALL,
 )
 LOCK_PLUMB_VERSION_RE = re.compile(
-    r'(\[\[package\]\]\r?\nname\s*=\s*"plumb"\r?\nversion\s*=\s*")([^"]+)(")',
+    r'(\[\[package\]\]\r?\nname\s*=\s*"plumb(?:-[a-z]+)?"\r?\nversion\s*=\s*")([^"]+)("\r?\n(?!source))',
 )
+
+
+def workspace_packages() -> int:
+    return 1 + len(list((ROOT / "crates").glob("*/Cargo.toml")))
 
 
 def read_current_version() -> str:
     text = CARGO_TOML.read_text(encoding="utf-8")
     match = PACKAGE_VERSION_RE.search(text)
     if not match:
-        sys.exit("Could not find [package] version in Cargo.toml")
+        sys.exit("Could not find [workspace.package] version in Cargo.toml")
     return match.group(2)
 
 
@@ -57,14 +61,19 @@ def set_version(version: str) -> None:
         rf"\g<1>{version}\g<3>", toml_text, count=1
     )
     if toml_count != 1:
-        sys.exit(f"Expected 1 [package] version in Cargo.toml, replaced {toml_count}")
+        sys.exit(
+            f"Expected 1 [workspace.package] version in Cargo.toml, replaced {toml_count}"
+        )
 
     lock_text = CARGO_LOCK.read_text(encoding="utf-8")
     new_lock, lock_count = LOCK_PLUMB_VERSION_RE.subn(
         rf"\g<1>{version}\g<3>", lock_text
     )
-    if lock_count != 1:
-        sys.exit(f"Expected 1 plumb package entry in Cargo.lock, replaced {lock_count}")
+    expected = workspace_packages()
+    if lock_count != expected:
+        sys.exit(
+            f"Expected {expected} workspace package entries in Cargo.lock, replaced {lock_count}"
+        )
 
     CARGO_TOML.write_text(new_toml, encoding="utf-8")
     CARGO_LOCK.write_text(new_lock, encoding="utf-8")
