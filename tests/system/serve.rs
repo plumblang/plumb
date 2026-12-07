@@ -277,3 +277,25 @@ fn serve_never_carries_upstream_results_between_importers() {
         session.finish();
     }
 }
+
+#[test]
+fn serve_checks_a_point_parameter_box_and_keeps_serving() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("ws");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(
+        root.join("point.plumb"),
+        "def decay_hat(t, k) = 1 - k * t + (k * t)^2 / 2 - (k * t)^3 / 6 + (k * t)^4 / 24 - (k * t)^5 / 120 + (k * t)^6 / 720 - (k * t)^7 / 5040 + (k * t)^8 / 40320\n\nclaim point_box: forall k in [1, 1],\n  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= 0.0001\n  by ode_residual\n",
+    )
+    .unwrap();
+    let mut session = Session::start(&root, &tmp.path().join("cache"));
+    for id in 1..=2 {
+        let response = session.call(id, "check", json!({"target": "point.plumb"}));
+        assert_eq!(response["exit_code"], 0, "{response}");
+        assert_eq!(
+            response["result"]["findings"]["point_box"]["disposition"]["outcome"]["outcome"],
+            "conditional_result"
+        );
+    }
+    session.finish();
+}

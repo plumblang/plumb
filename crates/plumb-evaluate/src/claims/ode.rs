@@ -253,7 +253,14 @@ impl OdeCertificate {
         let widest = cell
             .iter()
             .zip(&self.domain)
-            .map(|(x, (lo, hi))| x.width() / (hi - lo))
+            .map(|(x, (lo, hi))| {
+                // A point axis (`forall k in [1, 1]`) never splits; time always has positive length.
+                if lo == hi {
+                    q_zero()
+                } else {
+                    x.width() / (hi - lo)
+                }
+            })
             .enumerate()
             .fold(
                 (0, q_zero()),

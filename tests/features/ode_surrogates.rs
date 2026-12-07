@@ -104,6 +104,29 @@ claim oscillator:
 }
 
 #[test]
+fn a_point_parameter_box_is_a_single_parameter_value() {
+    let report = report(
+        r#"
+claim point_box: forall k in [1, 1],
+  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+
+claim point_and_range: forall k in [1, 1], forall j in [0.5, 1],
+  ode t in [0, 1] { y' = -k * j * y from 1 ~ decay_hat(t, k * j) } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+
+claim wrong_point: forall k in [2, 2],
+  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, 1) } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+"#,
+    );
+    expect(&report, "point_box", "conditional_result");
+    expect(&report, "point_and_range", "conditional_result");
+    expect(&report, "wrong_point", "conflict");
+    assert!(detail(&report, "wrong_point").contains("k = 2"));
+}
+
+#[test]
 fn a_perturbed_surrogate_or_initial_value_is_a_certified_conflict() {
     let report = report(
         r#"
