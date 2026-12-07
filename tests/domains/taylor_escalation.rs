@@ -101,3 +101,32 @@ fn unresolved(report: &Report) {
 fn no_taylor_model_encloses_a_logarithm_across_zero() {
     unresolved(&checked("3", "0.000001", "1000 * (ln(x) - ln(x))"));
 }
+
+// q^3 + q = x^3 + x has the root q = x. A root enclosed over a box drops its dependence on x;
+// its Taylor model keeps it.
+const ROOT: &str = "certified_root(q in range(-2, 2), q * q * q + q - x * x * x - x";
+
+#[test]
+fn a_taylor_model_root_proposes_a_passing_witness() {
+    let report = checked("0.3", "0.001", &format!("10 * ({ROOT}) - x)"));
+    let finding = &report.findings["agreement"];
+    assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+    assert_eq!(finding.measures["search.escalation"], "taylor_model");
+}
+
+#[test]
+fn taylor_model_roots_exclude_every_undecided_box() {
+    let report = checked("3", "0.001", &format!("1000 * ({ROOT}) - x)"));
+    let finding = &report.findings["agreement"];
+    assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
+    assert_eq!(finding.measures["search.escalation"], "taylor_model");
+}
+
+#[test]
+fn no_taylor_model_root_takes_a_logarithm_across_zero() {
+    unresolved(&checked(
+        "3",
+        "0.001",
+        &format!("1000 * ({ROOT} + ln(x) - ln(x)) - x)"),
+    ));
+}

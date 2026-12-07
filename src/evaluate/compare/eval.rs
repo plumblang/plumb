@@ -1170,6 +1170,16 @@ pub trait Field: Clone + 'static {
     fn from_mpoly(m: MPoly) -> Option<Self> {
         Self::lift(&m.constant()?)
     }
+    fn taylor(&self) -> Option<&TaylorModel> {
+        None
+    }
+    fn from_taylor(_model: TaylorModel) -> Option<Self> {
+        None
+    }
+    /// The value at the centre of the parameter box.
+    fn center(&self) -> Option<Self> {
+        Some(self.clone())
+    }
 }
 
 pub(super) fn divide<T: Field>(a: &T, b: &T) -> EvalResult<T> {
@@ -1551,6 +1561,20 @@ impl Field for Tm {
     }
     fn guard_range(&self) -> Option<Real> {
         Some(Real::from_interval(self.scalar()?.range()))
+    }
+    fn taylor(&self) -> Option<&TaylorModel> {
+        self.scalar()
+    }
+    fn from_taylor(model: TaylorModel) -> Option<Self> {
+        Some(Self::new(model))
+    }
+    fn center(&self) -> Option<Self> {
+        match self {
+            Self::Scalar(value) => Some(Self::new(TaylorModel::constant(&value.evaluate(&[])))),
+            Self::Array(items) => {
+                Self::array(items.iter().map(Self::center).collect::<Option<_>>()?)
+            }
+        }
     }
     fn hull(&self, other: &Self) -> Option<Self> {
         match (self.scalar(), other.scalar()) {

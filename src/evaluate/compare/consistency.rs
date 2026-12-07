@@ -16,8 +16,8 @@ use crate::domain::{
 };
 use crate::evaluate::ledger::{collect_compare_ledger, default_boxes};
 use crate::evaluate::num::{
-    Interval, Q, QuadTolerance, UnitScale, ldlt_factor, q_canonical, q_cmp, q_dyadic, q_eq, q_int,
-    q_one, q_zero,
+    Interval, Jet6, Q, QuadTolerance, TaylorModel, UnitScale, ldlt_factor, q_canonical, q_cmp,
+    q_dyadic, q_eq, q_int, q_one, q_zero,
 };
 use crate::evaluate::roles::{Owner, Plan, PlanError, domain_parameters_read};
 use crate::syntax::ast::{
@@ -2761,6 +2761,74 @@ impl<'a, T: Field> GraphEval<'a, T> {
     }
 
     fn root(&self, var: &str, over: &Expr, body: &Expr, env: &Env<T>) -> EvalResult<T> {
+        let enclosure = self.interval_root(var, over, body, env)?;
+        Ok(self
+            .taylor_root(var, over, body, env, &enclosure)
+            .unwrap_or(enclosure))
+    }
+
+    /// Over a parameter box the interval root q* in Q loses its dependence on the parameters p(u).
+    /// For any guess g(u) in X, a hull of Q and the guesses, F(q*, p) = 0 gives the mean-value form
+    /// q*(u) in g(u) - F(g(u), p(u)) / D with D enclosing dF/dq over X and the whole box. Each step
+    /// takes the polynomial part of the previous model as its guess, starting from the centre root.
+    fn taylor_root(
+        &self,
+        var: &str,
+        over: &Expr,
+        body: &Expr,
+        env: &Env<T>,
+        enclosure: &T,
+    ) -> Option<T> {
+        const STEPS: usize = 3;
+        let moving = |v: &T| v.taylor().is_some_and(|m| !m.is_constant());
+        if !self.globals.values.values().any(moving) && !env.values.values().any(moving) {
+            return None;
+        }
+        let q = enclosure.constant()?.iv();
+        let globals = self.globals.map(T::center)?;
+        let local = env.map(T::center)?;
+        let center = self
+            .with(&globals)
+            .interval_root(var, over, body, &local)
+            .ok()?
+            .constant()?
+            .iv();
+        let jet_globals = self
+            .globals
+            .map(|v| v.items().is_none().then(|| v.rebind::<BJet>()).flatten())?;
+        let jet_env = env.map(Field::rebind::<BJet>)?;
+        let jet = self.with(&jet_globals);
+        let mut guess = TaylorModel::constant(&Interval::point(midpoint(&center)));
+        let mut best: Option<TaylorModel> = None;
+        for _ in 0..STEPS {
+            let hull = q.hull(&guess.range());
+            let mut at_guess = env.clone();
+            at_guess.insert(var.to_owned(), T::from_taylor(guess.clone())?);
+            let residual = self.eval(body, &at_guess).ok()?;
+            let residual = residual.taylor()?;
+            let mut jets = jet_env.clone();
+            jets.insert(var.to_owned(), BJet::new(Jet6::var(hull)));
+            let slope = jet.eval(body, &jets).ok()?.into_scalar()?.c[1].clone();
+            let inverse = slope.recip()?;
+            let mid = midpoint(&inverse);
+            let spread = Interval::new(&inverse.lo - &mid, &inverse.hi - &mid);
+            let model = guess
+                .sub(&residual.scale(&mid))
+                .widen(&residual.range().mul(&spread).neg());
+            if best
+                .as_ref()
+                .is_some_and(|b| model.remainder().width() >= b.remainder().width())
+            {
+                break;
+            }
+            guess = model.polynomial();
+            best = Some(model);
+        }
+        let model = best?;
+        (model.range().width() < q.width()).then(|| T::from_taylor(model))?
+    }
+
+    fn interval_root(&self, var: &str, over: &Expr, body: &Expr, env: &Env<T>) -> EvalResult<T> {
         let (lo, hi) = super::range_bounds(over)
             .ok_or_else(|| EvalError::Domain("certified_root needs range(lo, hi)".into()))?;
         let unsupported = || EvalError::Domain("certified_root needs scalar parameters".into());
