@@ -329,6 +329,12 @@ fn a_revoked_premise_is_promoted_through_every_tier_to_the_raw_floor() {
             .contains("promotion chain summary -> middle -> raw"),
         "{goal:#?}"
     );
+    assert!(
+        goal.resolution_paths
+            .iter()
+            .any(|path| path.text() == "face `raw` in place of `summary`"),
+        "{goal:#?}"
+    );
     assert_eq!(
         report.findings["raw_fit"].disposition.class_key(),
         "compared"

@@ -348,7 +348,16 @@ impl Goals<'_> {
                         Ok(mut chain) if chain.len() > 2 => {
                             goal.summary
                                 .push_str(&format!("; promotion chain {}", chain.join(" -> ")));
-                            goal.promotion_target = chain.pop();
+                            let deepest = chain.pop();
+                            for path in &mut goal.resolution_paths {
+                                if let ResolutionPath::PromoteViaSupersedes {
+                                    to_observation, ..
+                                } = path
+                                {
+                                    to_observation.clone_from(deepest.as_ref().unwrap());
+                                }
+                            }
+                            goal.promotion_target = deepest;
                         }
                         Ok(_) => {}
                         Err(refusal) => {
