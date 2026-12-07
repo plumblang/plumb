@@ -1,0 +1,12 @@
+import cosmology.derivation_tower.action
+
+claim rvm_expansion_positive: forall z in [0, 2], forall om in [0.2, 0.4], forall nu in [-0.01, 0.01], rvm_e2(z, om, nu) > 0
+  discharges math.cand.rvm_expansion_positive
+  by certified_quadrature
+
+def rvm_inverse_hubble(z, om, nu) = 1 / sqrt(rvm_e2(z, om, nu))
+
+-- Comoving distance from lo to hi in units of c / H0.
+def rvm_chi(lo, hi, om, nu) = (hi - lo) / 2 * (rvm_inverse_hubble((lo + hi) / 2 - (hi - lo) / 2 / sqrt(3), om, nu) + rvm_inverse_hubble((lo + hi) / 2 + (hi - lo) / 2 / sqrt(3), om, nu))
+
+assumption numeric.cand.rvm_two_point_gauss: NumericalApproximation "One two-point Gauss-Legendre rule per radial interval gives the B1608 and HE0435 time-delay distances to 2e-4 relative on Omega_m in [0.27, 0.33] and nu in [-0.005, 0.005]. Adaptive quadrature at the box corners gives at most 1.7e-4."

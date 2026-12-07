@@ -1,0 +1,10 @@
+-- Running vacuum model A1 of Gómez-Valent, Solà and Basilakos, JCAP 01 (2015) 004,
+-- arXiv:1409.7048v3, Sec. 4.1: rho_Lambda(H) = rho_Lambda0 + 3 nu M_P^2 (H^2 - H0^2) / (8 pi).
+-- Eq. 4.5 with alpha = 0 (xi = 1 - nu) gives E^2(z) = 1 + Omega_m [(1 + z)^(3 (1 - nu)) - 1] / (1 - nu).
+-- Flat, radiation neglected, background expansion only.
+assumption ontology.cand.running_vacuum: PhysicalOntology "Vacuum energy density runs as rho_Lambda0 + 3 nu M_P^2 (H^2 - H0^2) / (8 pi) and exchanges energy with pressureless matter in a flat universe without radiation."
+
+def rvm_e2(z, om, nu) = 1 + om / (1 - nu) * ((1 + z)^(3 * (1 - nu)) - 1)
+
+assumption math.cand.rvm_expansion_positive: MathematicalPremise "E^2 stays positive on the redshift range and parameter box, so H(z) is real."
+  states forall z in [0, 2], forall om in [0.2, 0.4], forall nu in [-0.01, 0.01], rvm_e2(z, om, nu) > 0

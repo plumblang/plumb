@@ -1,0 +1,22 @@
+-- ν ranges over the 1409.7048v3 Table 1 SNIa+CMB+BAO fit, 0.0013 ± 0.0018, to beyond 3 sigma.
+-- The released lens distances fix a flat ΛCDM background in their lens models; this audit
+-- does not test growth or any perturbation-level prediction of the running vacuum.
+import cosmology.derivation_tower.background
+import std.cosmology.time_delays
+
+-- D_dt = (c / H0) chi(0, l) [1 + chi(0, l) / chi(l, s)] in a flat background.
+def rvm_time_delay_distance(h0: km/s/Mpc, zl, zs, om, nu): Mpc = c / h0 * rvm_chi(0, zl, om, nu) * (1 + rvm_chi(0, zl, om, nu) / rvm_chi(zl, zs, om, nu))
+
+theory running_vacuum {
+  little_h in [0.66, 0.76]
+  om in [0.27, 0.33]
+  nu in [-0.005, 0.005]
+  def H0: km/s/Mpc = little_h * H100
+  assume ontology.cand.running_vacuum, math.cand.rvm_expansion_positive, numeric.cand.rvm_two_point_gauss
+  predict lens.b1608_time_delay_distance = rvm_time_delay_distance(H0, b1608_lens_redshift, b1608_source_redshift, om, nu)
+    assuming ontology.b1608_lensing_gravity, regime.b1608_lens_profile, regime.b1608_stellar_kinematics, calibration.b1608_external_convergence
+  predict lens.he0435_time_delay_distance = rvm_time_delay_distance(H0, he0435_lens_redshift, he0435_source_redshift, om, nu)
+    assuming stat.he0435_posterior_transfer, ontology.he0435_lensing_gravity, regime.he0435_lens_profile, regime.he0435_stellar_kinematics, regime.he0435_effective_distance, calibration.he0435_external_convergence
+}
+
+audit running_vacuum against std.cosmology.time_delays

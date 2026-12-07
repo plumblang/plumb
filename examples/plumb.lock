@@ -1068,6 +1068,35 @@
       ],
       "artifacts": []
     },
+    "cosmology.derivation_tower.action": {
+      "path": "cosmology/derivation_tower/action.plumb",
+      "sha256": "3fcdf91c3d838df112272f704b69ebe0dbb1c2780ffbb023af3b3353501078f5",
+      "byte_length": 889,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
+    "cosmology.derivation_tower.audit": {
+      "path": "cosmology/derivation_tower/audit.plumb",
+      "sha256": "5c9ff199973e8f31ebc0cf83c015e0385d783f1b337321d1f5306956e353ab9b",
+      "byte_length": 1490,
+      "revision": 1,
+      "imports": [
+        "cosmology.derivation_tower.background",
+        "std.cosmology.time_delays"
+      ],
+      "artifacts": []
+    },
+    "cosmology.derivation_tower.background": {
+      "path": "cosmology/derivation_tower/background.plumb",
+      "sha256": "de7900ac7c19ef9091d849b1b47605e49a63430ef3ebfd32bde238c151ea0c91",
+      "byte_length": 851,
+      "revision": 1,
+      "imports": [
+        "cosmology.derivation_tower.action"
+      ],
+      "artifacts": []
+    },
     "cosmology.desi_bao": {
       "path": "cosmology/desi_bao.plumb",
       "sha256": "7725883a4a79c5b4a1a12fb51e44023b608900508f63ca561789f1cd706dcf17",
