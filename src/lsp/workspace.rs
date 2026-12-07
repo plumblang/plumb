@@ -1,7 +1,8 @@
 use super::analysis::{Document, EditorDiagnostic, analyze, contains};
 use super::protocol::{Position, Range};
 use super::symbols::{Symbol, assumption_help, find_symbol, markdown_code, word_at};
-use crate::check::{ArtifactStore, MemoryStore, ParseCache};
+use crate::check::{MemoryStore, ParseCache};
+use crate::domain::ArtifactStore;
 use crate::domain::units::lookup_unit;
 use crate::evaluate::CheckerRegistry;
 use crate::evidence::sha256_hex;

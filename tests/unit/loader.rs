@@ -1,5 +1,5 @@
 mod tests {
-    use plumb::check::ArtifactStore;
+    use plumb::domain::ArtifactStore;
     use plumb::domain::json::StrictJsonError;
     use plumb::evidence::sha256_hex;
     use plumb::loader::*;

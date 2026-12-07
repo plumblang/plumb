@@ -4,7 +4,7 @@ mod lean;
 mod memo;
 
 mod tests {
-    use plumb::check::ArtifactStore;
+    use plumb::domain::ArtifactStore;
     use plumb::domain::{Disposition, RefusalReason};
     use plumb::evaluate::compare_receipts;
     use plumb::evidence::sha256_hex;

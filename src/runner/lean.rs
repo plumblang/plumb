@@ -1,5 +1,6 @@
 use super::RunnerError;
-use crate::check::{self, ArtifactStore, Report};
+use crate::check::{self, Report};
+use crate::domain::ArtifactStore;
 use crate::domain::{RefusalReason, UnresolvedReason};
 use crate::evaluate::lean::{
     LeanCarrier, LeanEvidence, LeanFailure, LeanGoal, LoweringError, VerifiedLeanProof, lower,

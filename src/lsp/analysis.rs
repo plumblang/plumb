@@ -1,7 +1,7 @@
 use super::protocol::{Position, Range};
 use super::symbols::{Symbol, outline};
-use crate::check::ArtifactStore;
 use crate::check::elaborate;
+use crate::domain::ArtifactStore;
 use crate::evaluate::graph::check_cycles;
 use crate::syntax::ast::{ItemKind, Module};
 use crate::syntax::diag::{Diagnostic, Severity};

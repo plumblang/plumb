@@ -1,4 +1,5 @@
-use crate::check::{ArtifactStore, MemoryStore, ParseCache};
+use crate::check::{MemoryStore, ParseCache};
+use crate::domain::ArtifactStore;
 use crate::domain::json::{StrictJsonError, parse_json_strict};
 use crate::evidence::sha256_hex;
 use crate::stdlib::{

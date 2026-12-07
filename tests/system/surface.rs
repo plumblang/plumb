@@ -3608,7 +3608,7 @@ theory child extends parent {{ def cal = 2 }}"
     assert!(result.assumptions.contains("fit_noise"));
 
     let dir = tempfile::tempdir().unwrap();
-    use plumb::check::ArtifactStore;
+    use plumb::domain::ArtifactStore;
     for path in ["rows.json", "params.json", "design.csv"] {
         let sha = store.sha256_for_path(path).unwrap();
         std::fs::write(dir.path().join(path), store.bytes(sha).unwrap()).unwrap();

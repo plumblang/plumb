@@ -1,12 +1,11 @@
 mod fits;
 mod releases;
 mod typed_tables;
-use crate::check::ArtifactStore;
-use crate::domain::AssumptionKind;
 use crate::domain::data::rational::q_from_str;
 use crate::domain::data::{DenseArtifact, TableData, csv, fits as fits_data};
 use crate::domain::json::parse_json_strict;
 use crate::domain::units::normalize_unit_factors;
+use crate::domain::{ArtifactStore, AssumptionKind};
 use crate::stdlib::{STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, is_std_module, is_std_source_path};
 use crate::syntax::ast::{
     Arg, Arm, BinOp, BindingValue, Decimal, Def, Domain, Expr, ExprKind, Goal, ItemKind, Judge,

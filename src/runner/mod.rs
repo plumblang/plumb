@@ -12,7 +12,8 @@ pub use memo::{
     BUILD_ID, CacheBucketStatus, CacheCleanReport, CacheStatus, cache_clean, cache_status,
 };
 
-use crate::check::{ArtifactStore, Report};
+use crate::check::Report;
+use crate::domain::ArtifactStore;
 use crate::domain::json::{StrictJsonError, parse_json_strict};
 use crate::domain::{ComparisonVerdict, ExecutionState, Receipt};
 use crate::evaluate::compare_receipts;

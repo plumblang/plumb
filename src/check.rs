@@ -6,8 +6,8 @@ mod audit_summary;
 mod goals;
 
 use crate::domain::{
-    AssumptionLedger, AuditBody, CoverageMatrix, Disposition, ExecutionState, Finding, Outcome,
-    PremiseAdmissibility, RefusalReason, ScopeId, ScopeNote, UnassessedReason,
+    ArtifactStore, AssumptionLedger, AuditBody, CoverageMatrix, Disposition, ExecutionState,
+    Finding, Outcome, PremiseAdmissibility, RefusalReason, ScopeId, ScopeNote, UnassessedReason,
 };
 use crate::evaluate::claims::evaluate_claim;
 use crate::evaluate::compare::{ComparisonMemo, evaluate_compare_with_memo};
@@ -31,13 +31,6 @@ use crate::syntax::span::{SourceFile, Spanned};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-
-pub trait ArtifactStore {
-    fn bytes(&self, sha256: &str) -> Option<&[u8]>;
-    fn sha256_for_path(&self, _path: &str) -> Option<&str> {
-        None
-    }
-}
 
 #[derive(Debug, Clone, Default)]
 pub struct MemoryStore {
