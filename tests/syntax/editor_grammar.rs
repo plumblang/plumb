@@ -12,6 +12,7 @@ const CLAUSE_WORDS: &[&str] = &[
     "after",
     "states",
     "discharged",
+    "discharges",
     "theorem",
     "lake",
     "module",

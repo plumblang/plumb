@@ -2,6 +2,7 @@ mod authoring_diagnostics;
 mod axioms;
 mod cli_ergonomics;
 mod def_guards;
+mod derivation_towers;
 mod fidelity_budgets;
 mod gaussian_precision;
 mod lsp;

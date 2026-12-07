@@ -1068,6 +1068,16 @@
     "type": "claim_declaration",
     "named": true,
     "fields": {
+      "discharges": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "path",
+            "named": true
+          }
+        ]
+      },
       "goal": {
         "multiple": false,
         "required": true,
@@ -2141,7 +2151,7 @@
     "fields": {
       "claim": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "path",
@@ -7707,6 +7717,10 @@
   },
   {
     "type": "discharged",
+    "named": false
+  },
+  {
+    "type": "discharges",
     "named": false
   },
   {

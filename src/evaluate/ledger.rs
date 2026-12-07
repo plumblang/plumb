@@ -792,7 +792,7 @@ pub(crate) fn discharge_suppliers(program: &ElaboratedProgram, name: &str) -> Ve
         .resolved
         .assumptions
         .values()
-        .any(|a| a.discharge.is_some())
+        .any(|a| a.discharging_claim().is_some())
     {
         return Vec::new();
     }
@@ -805,9 +805,7 @@ pub(crate) fn discharge_suppliers(program: &ElaboratedProgram, name: &str) -> Ve
                     .resolved
                     .assumptions
                     .get(key)?
-                    .discharge
-                    .as_ref()?
-                    .claim
+                    .discharging_claim()?
                     .dotted(),
             )
         })

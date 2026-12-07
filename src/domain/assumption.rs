@@ -16,6 +16,16 @@ pub enum AssumptionKind {
     ParameterDomain,
 }
 
+impl AssumptionKind {
+    /// Kinds a passing claim of the stated proposition can discharge.
+    pub fn dischargeable(self) -> bool {
+        matches!(
+            self,
+            Self::MathematicalPremise | Self::NumericalApproximation
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DischargedBy {

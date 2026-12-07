@@ -69,7 +69,7 @@ module.exports = grammar({
     assumption_kind: $ => $.identifier,
     assumption_entry: $ => seq(field('name', $.path), optional($.string)),
     discharge_clause: $ => seq(
-      'states', field('proposition', $._proposition), 'discharged', 'by', field('claim', $.path),
+      'states', field('proposition', $._proposition), optional(seq('discharged', 'by', field('claim', $.path))),
     ),
 
     catalogue_declaration: $ => seq('catalogue', field('name', $.identifier), ':', $.string),
@@ -233,6 +233,7 @@ module.exports = grammar({
 
     claim_declaration: $ => seq(
       'claim', field('name', $.identifier), ':', field('goal', choice($._proposition, $.relation_goal)),
+      optional(seq('discharges', list(field('discharges', $.path)))),
       repeat($._judge), $.method_clause,
     ),
     relation_goal: $ => seq(

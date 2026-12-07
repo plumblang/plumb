@@ -299,7 +299,9 @@ impl Formatter<'_> {
                 self.header(span, None, text);
                 if let Some(d) = discharge {
                     self.clause(span, format!("states {}", prop_text(&d.states)));
-                    self.clause(d.claim.span, format!("discharged by {}", d.claim.dotted()));
+                    if let Some(claim) = &d.claim {
+                        self.clause(claim.span, format!("discharged by {}", claim.dotted()));
+                    }
                 }
             }
             ItemKind::Catalogue { name, statement } => self.header(
@@ -586,6 +588,7 @@ impl Formatter<'_> {
             ItemKind::Claim {
                 name,
                 goal,
+                discharges,
                 judges,
                 method,
             } => {
@@ -602,7 +605,14 @@ impl Formatter<'_> {
                         expr_text(condition, 0)
                     ),
                 };
-                self.obligation(span, format!("claim {}: {goal}", name.text), judges, method);
+                let text = format!("claim {}: {goal}", name.text);
+                if let Some(first) = discharges.first() {
+                    self.header(span, Some(first.span), text);
+                    self.clause(first.span, format!("discharges {}", paths_text(discharges)));
+                    self.clauses(judges, method);
+                } else {
+                    self.obligation(span, text, judges, method);
+                }
             }
             ItemKind::Compare {
                 name,
@@ -829,6 +839,10 @@ impl Formatter<'_> {
             Some(judges.first().map_or(method.span, |judge| judge.span)),
             text,
         );
+        self.clauses(judges, method);
+    }
+
+    fn clauses(&mut self, judges: &[Spanned<Judge>], method: &Method) {
         for judge in judges {
             self.clause(judge.span, judge_text(&judge.node));
         }

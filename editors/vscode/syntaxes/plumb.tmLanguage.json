@@ -578,7 +578,7 @@
       "name": "keyword.other.clause.plumb"
     },
     "assumption-refs": {
-      "begin": "(?<![\\w.])(grants|assume|assuming|requires)\\b",
+      "begin": "(?<![\\w.])(grants|assume|assuming|requires|discharges)\\b",
       "beginCaptures": { "1": { "name": "keyword.other.clause.plumb" } },
       "end": "(?=\\bvalid\\s+when\\b|[^\\s\\w.,])|$",
       "patterns": [

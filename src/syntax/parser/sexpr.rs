@@ -169,11 +169,10 @@ pub(crate) fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
             [name.dotted(), kind.text.clone()]
                 .into_iter()
                 .chain(statement.iter().map(|s| quoted(&s.value)))
-                .chain(
-                    discharge
-                        .iter()
-                        .map(|d| sexpr("discharge", [dump_prop(&d.states), d.claim.dotted()])),
-                ),
+                .chain(discharge.iter().map(|d| match &d.claim {
+                    Some(claim) => sexpr("discharge", [dump_prop(&d.states), claim.dotted()]),
+                    None => sexpr("states", [dump_prop(&d.states)]),
+                })),
         ),
         ItemKind::Catalogue { name, statement } => {
             sexpr("catalogue", [name.text.clone(), quoted(&statement.value)])
@@ -370,6 +369,7 @@ pub(crate) fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
         ItemKind::Claim {
             name,
             goal,
+            discharges,
             judges,
             method,
         } => {
@@ -384,7 +384,11 @@ pub(crate) fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
                     [dump_expr(subject), dump_expr(condition)],
                 ),
             };
-            dump_obligation("claim", [name.text.clone(), goal], judges, method)
+            let mut head = vec![name.text.clone(), goal];
+            if !discharges.is_empty() {
+                head.push(dump_paths("discharges", discharges));
+            }
+            dump_obligation("claim", head, judges, method)
         }
         ItemKind::Compare {
             name,

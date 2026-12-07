@@ -504,12 +504,13 @@ impl<'a> Parser<'a> {
                 let statement = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
                 let discharge = if self.eat_word("states").is_some() {
                     let states = self.prop()?;
-                    self.expect_word("discharged")?;
-                    self.expect_kw(Kw::By)?;
-                    Some(Box::new(Discharge {
-                        states,
-                        claim: self.path()?,
-                    }))
+                    let claim = if self.eat_word("discharged").is_some() {
+                        self.expect_kw(Kw::By)?;
+                        Some(self.path()?)
+                    } else {
+                        None
+                    };
+                    Some(Box::new(Discharge { states, claim }))
                 } else {
                     None
                 };
@@ -614,11 +615,17 @@ impl<'a> Parser<'a> {
                 self.expect(TokenKind::Colon, "`:`")?;
                 let goal = self.goal()?;
                 let header = self.through(start);
+                let discharges = if self.eat_word("discharges").is_some() {
+                    self.list(Self::path)?.into_boxed_slice()
+                } else {
+                    Box::default()
+                };
                 let judges = self.judges()?;
                 let method = self.method(header)?;
                 Ok(ItemKind::Claim {
                     name,
                     goal,
+                    discharges,
                     judges,
                     method,
                 })

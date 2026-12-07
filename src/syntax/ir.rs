@@ -777,6 +777,13 @@ pub struct ResolvedAssumption {
     pub name_span: Span,
 }
 
+impl ResolvedAssumption {
+    /// The claim that discharges this premise, declared with it or by a claim's `discharges`.
+    pub fn discharging_claim(&self) -> Option<&Path> {
+        self.discharge.as_ref()?.claim.as_ref()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ResolvedFit {
     pub decl: crate::syntax::ast::FitDecl,
@@ -1135,6 +1142,7 @@ pub struct ResolvedDef {
 pub struct ResolvedClaim {
     pub name: String,
     pub goal: Goal,
+    pub discharges: Vec<Path>,
     pub judges: Vec<Spanned<crate::syntax::ast::Judge>>,
     pub method: Method,
     pub span: Span,

@@ -4531,31 +4531,45 @@ impl<'p, 'm> Typer<'p, 'm> {
             let Some(d) = &premise.discharge else {
                 continue;
             };
-            let claim = self.p.claims.get(&d.claim.dotted());
-            if premise.kind == AssumptionKind::MathematicalPremise
+            let Some(by) = &d.claim else {
+                continue;
+            };
+            let claim = self.p.claims.get(&by.dotted());
+            if premise.kind.dischargeable()
                 && claim
                     .is_some_and(|c| c.method.arg.as_ref().is_some_and(MethodArg::is_refutation))
             {
                 self.diags.push(error(
                     Code::MethodGoalMismatch,
-                    d.claim.span,
-                    "a Lean refutation claim cannot discharge a MathematicalPremise",
+                    by.span,
+                    "a Lean refutation claim cannot discharge a premise",
                     "supply a claim proving the stated proposition",
                 ));
                 continue;
             }
-            let valid = premise.kind == AssumptionKind::MathematicalPremise
-                && claim.is_some_and(|c| {
-                    matches!(&c.goal, Goal::Prop(prop) if c_prop(prop)==c_prop(&d.states))
-                        && c.judges
-                            .iter()
-                            .all(|j| matches!(j.node, Judge::Expect { .. } | Judge::Assuming(_)))
-                });
+            if !premise.kind.dischargeable() {
+                self.diags.push(error(
+                    Code::MethodGoalMismatch,
+                    by.span,
+                    format!(
+                        "`{}` is a {:?}; only a MathematicalPremise or NumericalApproximation can be discharged",
+                        premise.name, premise.kind
+                    ),
+                    "test this premise against data instead of proving it",
+                ));
+                continue;
+            }
+            let valid = claim.is_some_and(|c| {
+                matches!(&c.goal, Goal::Prop(prop) if same_proposition(prop, &d.states))
+                    && c.judges
+                        .iter()
+                        .all(|j| matches!(j.node, Judge::Expect { .. } | Judge::Assuming(_)))
+            });
             if !valid {
                 self.diags.push(error(
                     Code::MethodGoalMismatch,
-                    d.claim.span,
-                    "discharge requires a MathematicalPremise and a claim of the same proposition",
+                    by.span,
+                    "discharge requires a claim of the same proposition the premise states",
                     "supply a matching claim without witness or acceptance restrictions",
                 ));
             }
@@ -5235,6 +5249,22 @@ fn c_domain(domain: &Domain) -> String {
     }
 }
 
+/// Compares propositions written in different modules, where a reference to an imported
+/// declaration carries a marker the declaring module's own reference lacks.
+fn same_proposition(a: &Prop, b: &Prop) -> bool {
+    let key = |prop: &Prop| {
+        let mut prop = prop.clone();
+        let mut unmark = |_: &str, path: &mut Path| path.declaration = false;
+        crate::syntax::resolve::Paths {
+            key: "",
+            f: &mut unmark,
+        }
+        .prop(&mut prop);
+        c_prop(&prop)
+    };
+    key(a) == key(b)
+}
+
 fn c_prop(prop: &Prop) -> String {
     match prop {
         Prop::Forall { var, domain, body } => {
@@ -5406,11 +5436,10 @@ fn canonical_items(
                     quoted(&a.statement),
                 ]
                 .into_iter()
-                .chain(
-                    a.discharge
-                        .iter()
-                        .map(|d| sexpr("discharge", [c_prop(&d.states), d.claim.dotted()])),
-                ),
+                .chain(a.discharge.iter().map(|d| match &d.claim {
+                    Some(claim) => sexpr("discharge", [c_prop(&d.states), claim.dotted()]),
+                    None => sexpr("states", [c_prop(&d.states)]),
+                })),
             ),
         );
     }

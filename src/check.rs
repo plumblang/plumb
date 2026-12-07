@@ -788,7 +788,7 @@ fn check_witness(
         .resolved
         .assumptions
         .values()
-        .any(|a| a.discharge.is_some())
+        .any(|a| a.discharging_claim().is_some())
     {
         let errors = crate::evaluate::graph::discharge_cycles(elaborated);
         if !errors.is_empty() {
@@ -1011,8 +1011,8 @@ fn referee_math_premise<'a>(
     id: &str,
 ) -> Option<&'a crate::syntax::ir::ResolvedAssumption> {
     let a = p.assumptions.get(id)?;
-    let claim = p.claims.get(&a.discharge.as_ref()?.claim.dotted())?;
-    (a.kind == crate::domain::AssumptionKind::MathematicalPremise
+    let claim = p.claims.get(&a.discharging_claim()?.dotted())?;
+    (a.kind.dischargeable()
         && !p.candidate_files.contains(&a.span.file)
         && !p.candidate_files.contains(&claim.span.file))
     .then_some(a)
@@ -1061,13 +1061,17 @@ fn discharged_premises(
     findings: &BTreeMap<String, Finding>,
 ) -> Vec<String> {
     let p = &elaborated.resolved;
-    if p.audit_scope.is_some() && p.assumptions.values().any(|a| a.discharge.is_some()) {
+    if p.audit_scope.is_some()
+        && p.assumptions
+            .values()
+            .any(|a| a.discharging_claim().is_some())
+    {
         crate::evaluate::ledger::collect_compare_ledger(elaborated, compare)
             .assumptions
             .keys()
             .filter_map(|id| {
                 let premise = referee_math_premise(p, id)?;
-                let supplier = premise.discharge.as_ref()?.claim.dotted();
+                let supplier = premise.discharging_claim()?.dotted();
                 upstream_state(&findings.get(&supplier)?.disposition)
                     .is_none()
                     .then(|| id.clone())
@@ -1143,6 +1147,7 @@ pub fn evaluate_obligations(
         if let Some(blocker) = blocker {
             let mut ledger = own_obligation_ledger(elaborated, name);
             ledger.extend_from(&upstream_ledger);
+            record_discharges(elaborated, &findings, &mut ledger);
             findings.insert(name.clone(), blocked_upstream(name, ledger, blocker));
             continue;
         }
@@ -1181,40 +1186,7 @@ pub fn evaluate_obligations(
             }
         };
         finding.assumptions.extend_from(&upstream_ledger);
-        for a in finding.assumptions.assumptions.values_mut() {
-            if let Some(d) = elaborated
-                .resolved
-                .assumptions
-                .get(&a.id)
-                .and_then(|a| a.discharge.as_ref())
-                && let Some(f) = findings.get(&d.claim.dotted())
-                && upstream_state(&f.disposition).is_none()
-                && let Some(checker) = &f.checker_id
-            {
-                let theorem = match &f.premise_admissibility {
-                    PremiseAdmissibility::Witnessed { witness }
-                        if f.checker_id.as_deref() == Some("lean") =>
-                    {
-                        Some(witness.clone())
-                    }
-                    _ => None,
-                };
-                let axioms = f
-                    .measures
-                    .get("axioms")
-                    .into_iter()
-                    .flat_map(|s| s.split(", "))
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-                    .collect();
-                a.discharged_by = Some(crate::domain::assumption::DischargedBy {
-                    claim: d.claim.dotted(),
-                    checker: checker.clone(),
-                    theorem,
-                    axioms,
-                });
-            }
-        }
+        record_discharges(elaborated, &findings, &mut finding.assumptions);
         if elaborated.resolved.fits.contains_key(name) {
             for factor in factors.values_mut().filter(|f| f.fit == *name) {
                 Arc::make_mut(factor).assumptions = finding.assumptions.clone();
@@ -1224,6 +1196,48 @@ pub fn evaluate_obligations(
     }
 
     findings
+}
+
+/// Marks each premise of `ledger` whose discharging claim passed with the proof that discharged it.
+fn record_discharges(
+    elaborated: &ElaboratedProgram,
+    findings: &BTreeMap<String, Finding>,
+    ledger: &mut AssumptionLedger,
+) {
+    for a in ledger.assumptions.values_mut() {
+        if let Some(d) = elaborated
+            .resolved
+            .assumptions
+            .get(&a.id)
+            .and_then(|a| a.discharging_claim())
+            && let Some(f) = findings.get(&d.dotted())
+            && upstream_state(&f.disposition).is_none()
+            && let Some(checker) = &f.checker_id
+        {
+            let theorem = match &f.premise_admissibility {
+                PremiseAdmissibility::Witnessed { witness }
+                    if f.checker_id.as_deref() == Some("lean") =>
+                {
+                    Some(witness.clone())
+                }
+                _ => None,
+            };
+            let axioms = f
+                .measures
+                .get("axioms")
+                .into_iter()
+                .flat_map(|s| s.split(", "))
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect();
+            a.discharged_by = Some(crate::domain::assumption::DischargedBy {
+                claim: d.dotted(),
+                checker: checker.clone(),
+                theorem,
+                axioms,
+            });
+        }
+    }
 }
 
 fn scope_predecessors(p: &crate::syntax::ir::ResolvedProgram) -> BTreeMap<String, Vec<String>> {

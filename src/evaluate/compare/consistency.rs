@@ -4198,18 +4198,11 @@ fn core_assumptions(kernel: &Kernel<'_>, core: &[usize]) -> BTreeSet<String> {
                 deps.extend(after.iter().map(Path::dotted));
             }
         }
-        deps.extend(assumptions.iter().filter_map(|id| {
-            Some(
-                kernel
-                    .p
-                    .assumptions
-                    .get(id)?
-                    .discharge
-                    .as_ref()?
-                    .claim
-                    .dotted(),
-            )
-        }));
+        deps.extend(
+            assumptions
+                .iter()
+                .filter_map(|id| Some(kernel.p.assumptions.get(id)?.discharging_claim()?.dotted())),
+        );
         for finding in deps.iter().filter_map(|dep| findings.get(dep)) {
             assumptions.extend(finding.assumptions.assumptions.keys().cloned());
         }

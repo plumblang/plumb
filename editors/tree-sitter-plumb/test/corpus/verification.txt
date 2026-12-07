@@ -545,3 +545,56 @@ claim pinned: f(x) == x
         module: (path
           (identifier)
           segment: (identifier))))))
+
+==================
+Stated premises discharged by a later claim
+==================
+
+assumption math.positive: MathematicalPremise
+  states forall x in [0, 1], x + 1 > 0
+claim positive: forall x in [0, 1], x + 1 > 0
+  discharges math.positive, numeric.bound
+  by certified_quadrature
+
+---
+
+(source_file
+  (assumption_declaration
+    (path
+      (identifier)
+      (identifier))
+    (assumption_kind
+      (identifier))
+    (discharge_clause
+      (quantified_proposition
+        (identifier)
+        (interval_domain
+          (number)
+          (number))
+        (comparison_expression
+          (binary_expression
+            (path
+              (identifier))
+            (number))
+          (number)))))
+  (claim_declaration
+    (identifier)
+    (quantified_proposition
+      (identifier)
+      (interval_domain
+        (number)
+        (number))
+      (comparison_expression
+        (binary_expression
+          (path
+            (identifier))
+          (number))
+        (number)))
+    (path
+      (identifier)
+      (identifier))
+    (path
+      (identifier)
+      (identifier))
+    (method_clause
+      (identifier))))

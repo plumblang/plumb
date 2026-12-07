@@ -303,7 +303,7 @@ fn route_dependencies(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> BTr
         .resolved
         .assumptions
         .values()
-        .any(|a| a.discharge.is_some())
+        .any(|a| a.discharging_claim().is_some())
     {
         deps.extend(
             crate::evaluate::ledger::collect_compare_ledger(program, cmp)
@@ -315,9 +315,7 @@ fn route_dependencies(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> BTr
                             .resolved
                             .assumptions
                             .get(name)?
-                            .discharge
-                            .as_ref()?
-                            .claim
+                            .discharging_claim()?
                             .dotted(),
                     )
                 }),

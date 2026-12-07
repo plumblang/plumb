@@ -340,6 +340,15 @@ pub(crate) fn resolve_with_witness(
         for_each_path(&mut declarations.program, apply);
         witness_paths(witness, apply);
     });
+    let entry_is_std = !entry_names.is_empty()
+        && entry_names
+            .iter()
+            .all(|name| crate::stdlib::is_std_module(name));
+    attach_claim_discharges(
+        &mut declarations.program,
+        entry_is_std,
+        &mut declarations.diagnostics,
+    );
     composition::finish(&mut declarations);
     inherit_theory_members(&mut declarations.program, &mut declarations.diagnostics);
     infer_scalar_units(&mut declarations.program);
@@ -1332,6 +1341,7 @@ impl Declarations {
             }
             ItemKind::Claim {
                 goal,
+                discharges,
                 judges,
                 method,
                 ..
@@ -1341,6 +1351,7 @@ impl Declarations {
                     ResolvedClaim {
                         name,
                         goal: goal.clone(),
+                        discharges: discharges.to_vec(),
                         judges: judges.clone(),
                         method: method.clone(),
                         span,
@@ -2056,11 +2067,14 @@ impl<'a> Resolver<'a> {
             if let Some(d) = &a.discharge {
                 self.enter(key);
                 self.prop(&d.states, &global);
-                self.require(&d.claim, Reference::Obligation);
+                if let Some(claim) = &d.claim {
+                    self.require(claim, Reference::Obligation);
+                }
             }
         }
         for (key, claim) in &program.claims {
             self.enter(key);
+            self.require_all(&claim.discharges, Reference::Assumption);
             match &claim.goal {
                 Goal::Relation {
                     subject, condition, ..
@@ -3924,7 +3938,7 @@ impl Paths<'_> {
         }
     }
 
-    fn prop(&mut self, prop: &mut Prop) {
+    pub(crate) fn prop(&mut self, prop: &mut Prop) {
         match prop {
             Prop::Forall { domain, body, .. } | Prop::Exists { domain, body, .. } => {
                 match domain {
@@ -4059,7 +4073,9 @@ pub fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut
         if let Some(d) = &mut a.discharge {
             let mut visit = Paths { key, f: &mut *f };
             visit.prop(&mut d.states);
-            visit.path(&mut d.claim);
+            if let Some(claim) = &mut d.claim {
+                visit.path(claim);
+            }
         }
     }
     for (key, fit) in &mut program.fits {
@@ -4228,6 +4244,7 @@ pub fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut
             }
             Goal::Prop(prop) => visit.prop(prop),
         }
+        visit.paths(&mut claim.discharges);
         visit.judges(&mut claim.judges);
     }
     for (key, compare) in &mut program.compares {
@@ -4305,6 +4322,95 @@ fn apply_rewrites(
                     &rewrite.segments.join("."),
                     "a name in scope",
                 ));
+            }
+        }
+    }
+}
+
+/// Records each claim's `discharges` on the premise it names, so a downstream module can prove a
+/// premise stated upstream. A premise outside the claim's trust domain stays undischarged.
+fn attach_claim_discharges(
+    program: &mut ResolvedProgram,
+    entry_is_std: bool,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let in_std = |p: &ResolvedProgram, key: &str| {
+        p.symbol_origins
+            .get(key)
+            .is_some_and(|(module, _)| match module.as_str() {
+                ENTRY => entry_is_std,
+                module => crate::stdlib::is_std_module(module),
+            })
+    };
+    let mut attached = Vec::new();
+    for claim in program.claims.values() {
+        for target in &claim.discharges {
+            let name = target.dotted();
+            let Some(premise) = program.assumptions.get(&name) else {
+                if program.assumption_bundles.contains_key(&name) {
+                    diagnostics.push(error(
+                        Code::MethodGoalMismatch,
+                        target.span,
+                        format!(
+                            "`{name}` is an assumption bundle; discharge its premises one by one"
+                        ),
+                    ));
+                }
+                continue;
+            };
+            let candidate = |span: Span| program.candidate_files.contains(&span.file);
+            if in_std(program, &name) && !in_std(program, &claim.name) {
+                diagnostics.push(error(
+                    Code::MethodGoalMismatch,
+                    target.span,
+                    format!("`{name}` is a standard library premise; only the standard library can discharge it"),
+                ));
+            } else if candidate(claim.span) && !candidate(premise.span) {
+                diagnostics.push(error(
+                    Code::CandidateForbiddenItem,
+                    target.span,
+                    format!(
+                        "candidate claim `{}` cannot discharge referee premise `{name}`",
+                        claim.name
+                    ),
+                ));
+            } else if premise.discharge.is_none() {
+                diagnostics.push(error(
+                    Code::MethodGoalMismatch,
+                    target.span,
+                    format!("premise `{name}` states no proposition; declare it with `states <proposition>`"),
+                ));
+            } else if let Some(other) = premise.discharging_claim() {
+                diagnostics.push(error(
+                    Code::DuplicateDefinition,
+                    target.span,
+                    format!(
+                        "premise `{name}` is already discharged by `{}`",
+                        other.dotted()
+                    ),
+                ));
+            } else {
+                attached.push((name, Path::named(&claim.name, target.span)));
+            }
+        }
+    }
+    for (name, claim) in attached {
+        if let Some(d) = program
+            .assumptions
+            .get_mut(&name)
+            .and_then(|a| a.discharge.as_mut())
+        {
+            if let Some(other) = &d.claim {
+                diagnostics.push(error(
+                    Code::DuplicateDefinition,
+                    claim.span,
+                    format!(
+                        "premise `{name}` is already discharged by `{}`",
+                        other.dotted()
+                    ),
+                ));
+            } else {
+                d.claim = Some(claim);
             }
         }
     }

@@ -243,6 +243,7 @@ pub enum ItemKind {
     Claim {
         name: Ident,
         goal: Goal,
+        discharges: Box<[Path]>,
         judges: Vec<Spanned<Judge>>,
         method: Method,
     },
@@ -476,7 +477,7 @@ pub struct Method {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Discharge {
     pub states: Prop,
-    pub claim: Path,
+    pub claim: Option<Path>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

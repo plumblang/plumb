@@ -648,10 +648,7 @@ claim proof: {goal} by lean "proof.lean""#
             run(&source).assert_clean();
             let result = run(&source.replace("by lean ", "by lean refute "));
             let diag = result.code_at(Code::MethodGoalMismatch, "proof");
-            assert!(
-                diag.message
-                    .contains("cannot discharge a MathematicalPremise")
-            );
+            assert!(diag.message.contains("cannot discharge a premise"));
         }
     }
 

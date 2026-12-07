@@ -1,0 +1,6 @@
+-- expect: P0207 math.unstated#2
+assumption math.unstated : MathematicalPremise "No proposition is stated."
+
+claim one : 1 == 1
+  discharges math.unstated
+  by exact_rational

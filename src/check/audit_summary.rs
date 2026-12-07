@@ -1090,7 +1090,9 @@ pub(super) fn summarize(
     let baseline_replays: BTreeMap<_, _> = baselines()
         .filter(|base| base.name != theory.name)
         .filter(|_| {
-            p.assumptions.values().any(|a| a.discharge.is_some())
+            p.assumptions
+                .values()
+                .any(|a| a.discharging_claim().is_some())
                 || p.active_scopes()
                     .any(|member| !supersedable_observations(p, &member.name).is_empty())
         })
