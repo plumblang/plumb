@@ -93,7 +93,7 @@ measurement quintessence_mock_fraction: quintessence.dark_energy_fraction = 0.65
 }
 
 theory thawing_quintessence {
-  lam : Dimensionless in [0.5, 1]
+  lam : Dimensionless in [lambda_lo, lambda_hi]
   predict quintessence.dark_energy_fraction = omega_phi(quintessence_x(0, lam), quintessence_v(0, lam))
 }
 
