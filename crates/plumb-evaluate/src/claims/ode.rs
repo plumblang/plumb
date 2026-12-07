@@ -629,10 +629,17 @@ impl<'a> Checker<'a> {
             Some((residuals, defects, jacobian))
         })();
         let Some((residuals, defects, jacobian)) = lowered else {
-            return Some(blocked(
-                RefusalReason::Unsupported,
-                "the surrogates and right-hand sides must be differentiable expressions",
-            ));
+            return Some(if expand.nodes.get() == 0 {
+                unresolved(
+                    UnresolvedReason::BoundTooLoose,
+                    "differentiating the surrogates and right-hand sides exhausted the work budget; use lower-degree surrogates",
+                )
+            } else {
+                blocked(
+                    RefusalReason::Unsupported,
+                    "the surrogates and right-hand sides must be differentiable expressions",
+                )
+            });
         };
         domain.insert(0, (t0, t1));
         let certificate = OdeCertificate {
