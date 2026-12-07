@@ -677,8 +677,7 @@ fn a_standard_library_premise_suggests_no_workspace_discharge() {
             "{name}"
         );
     }
-    let mut marked = SourceFile::new("std/demo_entry.plumb", &module);
-    marked.module = Some("std.demo_entry".into());
+    let marked = SourceFile::new("std/demo_entry.plumb", &module).verified_as("std.demo_entry");
     let std_entry = check_with_std_premise(marked);
     assert!(dischargeable(&std_entry).contains(&"math.std_sum"));
 }
@@ -692,8 +691,7 @@ fn only_a_marked_standard_library_entry_discharges_a_standard_library_premise() 
     )]);
     let run = |entry: SourceFile| check_with_modules(&[entry], &library, &MemoryStore::default());
 
-    let mut marked = SourceFile::new("std/demo_entry.plumb", module);
-    marked.module = Some("std.demo_entry".into());
+    let marked = SourceFile::new("std/demo_entry.plumb", module).verified_as("std.demo_entry");
     let report = run(marked);
     assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
 

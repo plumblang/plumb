@@ -36,8 +36,9 @@ pub struct SourceFile {
     pub name: String,
     pub text: String,
     /// The dotted module path the loader verified for this file: a workspace module, or a `std.*`
-    /// module only for a file of the embedded or deliberately selected standard library.
-    pub module: Option<String>,
+    /// module only for a file of the embedded or deliberately selected standard library. Private so
+    /// that only `verified_as` can grant it.
+    module: Option<String>,
     line_starts: Vec<u32>,
 }
 
@@ -61,6 +62,20 @@ impl SourceFile {
             module: None,
             line_starts,
         }
+    }
+
+    /// Records that this file is the verified source of `module`. A `std.*` module lets the
+    /// file's claims discharge standard library premises, so only the loader, `plumb validate` and
+    /// the language server call this, after checking the file against its lock pin and location.
+    #[doc(hidden)]
+    pub fn verified_as(mut self, module: impl Into<String>) -> Self {
+        self.module = Some(module.into());
+        self
+    }
+
+    /// The module path recorded by `verified_as`.
+    pub fn module(&self) -> Option<&str> {
+        self.module.as_deref()
     }
 
     /// Whether the loader marked this file as a standard library module. Never inferred from its

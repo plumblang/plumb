@@ -1003,7 +1003,9 @@ pub fn validate_dir_with_cache(root: &Path, cache: bool) -> Result<ValidationSum
             path.clone()
         };
         // Parity with the embedded standard library makes this root the standard library.
-        entry.module = is_std.then(|| mod_name.clone());
+        if is_std {
+            entry = entry.verified_as(mod_name.clone());
+        }
         let report = lean::check_program(
             &entry,
             &library,

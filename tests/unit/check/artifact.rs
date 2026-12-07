@@ -28,8 +28,7 @@ fn canonical_module_ignores_layout_and_comments_only() {
 
 fn library(text: &str) -> std::collections::BTreeMap<String, SourceFile> {
     let mut modules = std_modules();
-    let mut lib = SourceFile::with_id(FileId(1), "lib.plumb", text);
-    lib.module = Some("lib".into());
+    let lib = SourceFile::with_id(FileId(1), "lib.plumb", text).verified_as("lib");
     modules.insert("lib".into(), lib);
     modules
 }

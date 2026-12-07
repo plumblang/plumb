@@ -888,7 +888,7 @@ pub(super) fn check_prepared(
             .symbol_origins
             .get(name)
             .is_some_and(|(m, _)| {
-                is_std_module(m) || (m == "<entry>" && prepared.program.resolved.entry_is_std)
+                is_std_module(m) || (m == "<entry>" && prepared.program.resolved.entry_is_std())
             });
         let cache = private
             .get_or_insert_with(|| private_cache(root))

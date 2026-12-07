@@ -1271,7 +1271,8 @@ pub struct ResolvedProgram {
     /// Obligation names (claims, compares, open obligations) declared in the entry module(s).
     pub entry_obligations: BTreeSet<String>,
     /// The entry modules are standard-library modules, so their claims may discharge std premises.
-    pub entry_is_std: bool,
+    /// Set only by resolution, from `SourceFile::verified_as`.
+    pub(crate) entry_is_std: bool,
     pub assumptions: BTreeMap<String, ResolvedAssumption>,
     pub(crate) assumption_bundles: BTreeMap<String, Vec<Path>>,
     pub mixins: BTreeMap<String, crate::ast::Item>,
@@ -1307,6 +1308,10 @@ pub enum AxesRoleError {
 }
 
 impl ResolvedProgram {
+    pub fn entry_is_std(&self) -> bool {
+        self.entry_is_std
+    }
+
     pub fn bridge_grant_withheld(
         &self,
         theory: &ResolvedTheory,

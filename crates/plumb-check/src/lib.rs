@@ -482,8 +482,8 @@ impl ParsedProgram {
         let mut all_sources: Vec<SourceFile> = sources.to_vec();
 
         for source in sources {
-            if let Some(mod_name) = source.module.clone() {
-                entry_names.insert(mod_name);
+            if let Some(mod_name) = source.module() {
+                entry_names.insert(mod_name.to_owned());
             }
             let parsed = cache.get(source);
             diagnostics.extend_from_slice(&parsed.diagnostics);

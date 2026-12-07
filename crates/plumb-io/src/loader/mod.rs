@@ -1081,7 +1081,7 @@ fn load_library(
                     let source = library.modules.get_mut(name).expect("verified module pin");
                     source.id = FileId(0);
                     source.name = format!("std/{}", pin.path);
-                    source.module = Some(name.clone());
+                    *source = source.clone().verified_as(name.clone());
                     Some(source.clone())
                 } else {
                     None
@@ -1170,7 +1170,7 @@ fn load_library(
         if module_path_to_rel_file(&module, None)
             .is_ok_and(|path| path == Path::new(relative.as_ref()))
         {
-            file.module = Some(module);
+            file = file.verified_as(module);
         }
         file.name = relative.into_owned();
         file
