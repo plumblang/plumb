@@ -209,6 +209,7 @@ compare downstream_check : downstream ~ level.demo.b
             &mut BTreeMap::new(),
             &mut BTreeMap::new(),
             &Default::default(),
+            None,
         );
         for (name, upstream) in [
             ("downstream_check", "upstream_check"),

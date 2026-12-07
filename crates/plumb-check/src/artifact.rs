@@ -1,31 +1,34 @@
 //! Per-module checked results that a module-artifact cache can persist and seed back.
 //!
-//! Resolution and elaboration stay whole-program. What a module contributes independently of
-//! its importer is the verdict of each claim and fit it declares, with the ledger and factors
-//! those carry. Only claims and fits whose dependency closure consists of further claims and
-//! fits qualify: comparisons depend on the importer's audit context and Lean verdicts on the
-//! installed toolchain, so both are always re-evaluated.
+//! Resolution and elaboration stay whole-program. A module's artifact holds the kernel result
+//! of each claim and fit it declares, with the factors those emit, as computed inside one
+//! importing program. Kernels read program-wide declarations (correlations, bridges, scopes,
+//! reductions, the audit selection), so the artifact is keyed to `context_sha256` of that
+//! program. Whether the obligation runs and the upstream assumptions and discharges its ledger
+//! records are never stored: `evaluate_obligations` derives them from the importer's own
+//! dependencies on every run. Comparisons depend on the importer's audit context and Lean
+//! verdicts on the installed toolchain, so both, and anything ordered after them, are always
+//! re-evaluated.
 
 use crate::audit::Routed;
-use crate::{
-    ParseCache, ParsedProgram, Prepared, evaluate_obligations, has_errors, obligation_plan,
-};
-use plumb_domain::{ArtifactStore, Disposition, Factor, Finding};
+use crate::{Prepared, evaluate_obligations, plan_for};
+use plumb_domain::{Disposition, Factor, Finding};
 use plumb_evaluate::compare::{ComparisonMemo, Factors};
 use plumb_evaluate::lean::LeanEvidence;
 use plumb_evaluate::linalg::CertificateSession;
 use plumb_syntax::ast::Module;
 use plumb_syntax::ir::ElaboratedProgram;
-use plumb_syntax::span::{FileId, SourceFile};
+use plumb_syntax::span::FileId;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-pub const MODULE_ARTIFACT_SCHEMA: &str = "plumb.module_artifact/v1";
+pub const MODULE_ARTIFACT_SCHEMA: &str = "plumb.module_artifact/v2";
 const MODULE_INTERFACE_TAG: &str = "plumb.module_interface/v1";
+const MODULE_CONTEXT_TAG: &str = "plumb.module_context/v1";
 
-/// Upstream findings and factors to reuse instead of re-evaluating, keyed by obligation id.
+/// Upstream kernel results and factors to reuse instead of re-evaluating, keyed by obligation id.
 #[derive(Debug, Clone, Default)]
 pub struct Seeds {
     pub findings: BTreeMap<String, Finding>,
@@ -38,12 +41,29 @@ impl Seeds {
     }
 }
 
+/// Kernel results of claims and fits, and the factors they emit, before the dependency merge.
+#[derive(Debug, Clone, Default)]
+pub struct Captured {
+    pub findings: BTreeMap<String, Finding>,
+    pub factors: BTreeMap<String, Factor>,
+}
+
+impl Captured {
+    pub(crate) fn record(&mut self, name: &str, finding: &Finding, factors: &Factors) {
+        self.findings.insert(name.to_owned(), finding.clone());
+        for (id, factor) in factors.iter().filter(|(_, f)| f.fit == name) {
+            self.factors.insert(id.clone(), Factor::clone(factor));
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckedObligation {
     /// SHA-256 of the obligation's canonical elaborated form; seeding requires the importer's
     /// elaboration of the same obligation to match it.
     pub item_sha256: String,
+    /// The kernel result, without upstream assumptions or discharges.
     pub finding: Finding,
 }
 
@@ -127,6 +147,7 @@ pub struct ArtifactKeyInput<'a> {
     pub source_sha256: &'a str,
     pub data: &'a BTreeMap<String, Option<String>>,
     pub imports: &'a BTreeMap<String, String>,
+    pub context_sha256: &'a str,
 }
 
 pub fn artifact_key(input: &ArtifactKeyInput<'_>) -> String {
@@ -138,6 +159,7 @@ pub fn artifact_key(input: &ArtifactKeyInput<'_>) -> String {
         input.source_sha256,
         input.data,
         input.imports,
+        input.context_sha256,
     ))
     .expect("artifact key fields serialize");
     sha256_hex(&bytes)
@@ -185,56 +207,103 @@ pub fn seed_requests(prepared: &Prepared) -> BTreeMap<FileId, BTreeMap<String, S
     requests
 }
 
-/// Checks library module `name` as every importer sees it, under an entry that only imports
-/// it, and returns the verdicts of the claims and fits it declares that do not depend on a
-/// comparison, a Lean proof or an unevaluated obligation. Returns `None` when the module does
-/// not check cleanly on its own.
-pub fn check_module(
-    name: &str,
-    library: &BTreeMap<String, SourceFile>,
-    store: &dyn ArtifactStore,
-    cache: &mut ParseCache,
-    memo: &CertificateSession,
-) -> Option<ModuleResults> {
-    let file = library.get(name)?.id;
-    let entry = SourceFile::new("<module artifact>", format!("import {name}\n"));
-    let parsed = ParsedProgram::read(std::slice::from_ref(&entry), library, false, cache).ok()?;
-    let mut prepared = parsed.prepare(store, None).ok()?;
-    if has_errors(&prepared.diagnostics) {
-        return None;
-    }
-    let program = &mut prepared.program;
-    let own: BTreeSet<String> = program
-        .resolved
-        .claims
+/// Hash of everything in the importing program that a claim or fit kernel may read: the
+/// canonical form of every elaborated item, imports and symbol origins, and the audit selection.
+/// Only the claims, comparisons and definitions declared in the entry module are left out; no
+/// kernel of an imported claim or fit can reach them, so editing them keeps upstream results.
+pub fn context_sha256(prepared: &Prepared) -> String {
+    let program = &prepared.program;
+    let p = &program.resolved;
+    let entry = |file: FileId| prepared.entry_files.contains(&file);
+    let mut skipped = BTreeSet::new();
+    skipped.extend(
+        p.claims
+            .values()
+            .filter(|c| entry(c.span.file))
+            .map(|c| format!("claim:{}", c.name)),
+    );
+    skipped.extend(
+        p.compares
+            .values()
+            .filter(|c| entry(c.span.file))
+            .map(|c| format!("compare:{}", c.name)),
+    );
+    skipped.extend(
+        p.defs
+            .iter()
+            .filter(|(_, d)| entry(d.span.file))
+            .map(|(name, _)| format!("def:{name}")),
+    );
+    let items: BTreeMap<&str, String> = program
+        .canonical_items
         .iter()
-        .filter(|(_, c)| c.span.file == file)
-        .map(|(id, _)| id.clone())
-        .chain(
-            program
-                .resolved
-                .fits
-                .iter()
-                .filter(|(_, f)| f.span.file == file)
-                .map(|(id, _)| id.clone()),
-        )
+        .filter(|(key, _)| !skipped.contains(*key))
+        .map(|(key, text)| (key.as_str(), sha256_hex(text.as_bytes())))
         .collect();
-    program.resolved.entry_obligations = own.clone();
-    let plan = obligation_plan(program);
-    let mut factors = Factors::new();
-    let findings = evaluate_obligations(
+    let module_imports: BTreeMap<&str, BTreeSet<&str>> = p
+        .module_imports
+        .iter()
+        .map(|(module, imports)| {
+            (
+                module.as_str(),
+                imports.iter().map(|(name, _)| name.as_str()).collect(),
+            )
+        })
+        .collect();
+    let candidate_grants: Vec<_> = p
+        .candidate_grants
+        .iter()
+        .filter(|(span, _)| !entry(span.file))
+        .collect();
+    let bytes = serde_json::to_vec(&(
+        MODULE_CONTEXT_TAG,
+        items,
+        &p.imports,
+        &p.import_items,
+        &p.symbol_origins,
+        module_imports,
+        &p.audit_scope,
+        &p.audit_obligation_scopes,
+        &p.candidate_files,
+        candidate_grants,
+        p.entry_is_std,
+        p.backend_point,
+    ))
+    .expect("context fields serialize");
+    sha256_hex(&bytes)
+}
+
+/// Evaluates the requested upstream claims and fits inside the importing program and returns,
+/// per declaring file, the kernel results that do not depend on a comparison, a Lean proof or an
+/// obligation that did not run. `seeds` are reused artifacts of other files.
+pub fn check_upstream(
+    prepared: &Prepared,
+    requests: &BTreeMap<FileId, BTreeMap<String, String>>,
+    seeds: &Seeds,
+    memo: &CertificateSession,
+) -> BTreeMap<FileId, ModuleResults> {
+    let program = &prepared.program;
+    let roots: BTreeSet<String> = requests
+        .values()
+        .flat_map(|ids| ids.keys().cloned())
+        .collect();
+    let plan = plan_for(program, &roots);
+    let mut captured = Captured::default();
+    evaluate_obligations(
         program,
         &LeanEvidence::new(),
         &plan,
         &ComparisonMemo::new(memo),
-        &mut factors,
+        &mut Factors::new(),
         &mut Routed::new(),
-        &Seeds::default(),
+        seeds,
+        Some(&mut captured),
     );
     let (order, deps) = &plan;
     let mut sound = BTreeSet::new();
     for id in order {
-        let evaluated = findings
+        let evaluated = captured
+            .findings
             .get(id)
             .is_some_and(|f| matches!(f.disposition, Disposition::Evaluated { .. }));
         if evaluated
@@ -248,23 +317,24 @@ pub fn check_module(
             sound.insert(id.clone());
         }
     }
-    let mut results = ModuleResults::default();
-    for id in own.iter().filter(|id| sound.contains(*id)) {
-        let Some(item_sha256) = item_sha256(program, id) else {
-            continue;
-        };
-        results.obligations.insert(
-            id.clone(),
-            CheckedObligation {
-                item_sha256,
-                finding: findings[id].clone(),
-            },
-        );
-        for (factor_id, factor) in factors.iter().filter(|(_, f)| f.fit == *id) {
-            results
-                .factors
-                .insert(factor_id.clone(), Factor::clone(factor));
+    let mut out: BTreeMap<FileId, ModuleResults> = BTreeMap::new();
+    for (file, ids) in requests {
+        let results = out.entry(*file).or_default();
+        for (id, item_sha256) in ids {
+            if !sound.contains(id) {
+                continue;
+            }
+            results.obligations.insert(
+                id.clone(),
+                CheckedObligation {
+                    item_sha256: item_sha256.clone(),
+                    finding: captured.findings[id].clone(),
+                },
+            );
+            for (factor_id, factor) in captured.factors.iter().filter(|(_, f)| f.fit == *id) {
+                results.factors.insert(factor_id.clone(), factor.clone());
+            }
         }
     }
-    Some(results)
+    out
 }

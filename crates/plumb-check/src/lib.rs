@@ -866,6 +866,7 @@ pub fn check_with_memo(
         &mut factors,
         &mut routed,
         seeds,
+        None,
     );
     let joint_excluded = audit.map_or_else(Vec::new, |audit| {
         audit.finish(elaborated, &mut findings, &routed, &memo, &factors)
@@ -1117,7 +1118,13 @@ fn blocked_upstream(
 }
 
 /// Evaluates entry obligations and their transitive dependencies, including imported obligations.
+///
+/// A seed stands in only for the kernel result of a claim or fit. Whether the obligation runs at
+/// all, and the upstream assumptions and discharges its ledger records, always come from this
+/// program's own dependencies. `capture` receives each claim's and fit's kernel result, with the
+/// factors it emits, before that merge.
 #[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
 pub fn evaluate_obligations(
     elaborated: &ElaboratedProgram,
     evidence: &LeanEvidence,
@@ -1126,17 +1133,11 @@ pub fn evaluate_obligations(
     factors: &mut plumb_evaluate::compare::Factors,
     routed: &mut audit::Routed,
     seeds: &artifact::Seeds,
+    mut capture: Option<&mut artifact::Captured>,
 ) -> BTreeMap<String, Finding> {
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
 
     for name in order {
-        if let Some(finding) = seeds.findings.get(name) {
-            for (id, factor) in seeds.factors.iter().filter(|(_, f)| f.fit == *name) {
-                factors.insert(id.clone(), Arc::clone(factor));
-            }
-            findings.insert(name.clone(), finding.clone());
-            continue;
-        }
         let (upstream_ledger, blocker) =
             upstream_evidence(deps.get(name).into_iter().flatten(), &findings);
         if let Some(blocker) = blocker {
@@ -1147,7 +1148,12 @@ pub fn evaluate_obligations(
             continue;
         }
 
-        let mut finding = if let Some(claim) = elaborated.resolved.claims.get(name) {
+        let mut finding = if let Some(seeded) = seeds.findings.get(name) {
+            for (id, factor) in seeds.factors.iter().filter(|(_, f)| f.fit == *name) {
+                factors.insert(id.clone(), Arc::clone(factor));
+            }
+            seeded.clone()
+        } else if let Some(claim) = elaborated.resolved.claims.get(name) {
             if claim.method.name.text == "lean" {
                 evaluate_lean_claim(elaborated, claim, evidence)
             } else {
@@ -1180,6 +1186,12 @@ pub fn evaluate_obligations(
                 assumption_hitting_sets: None,
             }
         };
+        if let Some(capture) = capture.as_deref_mut()
+            && (elaborated.resolved.claims.contains_key(name)
+                || elaborated.resolved.fits.contains_key(name))
+        {
+            capture.record(name, &finding, factors);
+        }
         finding.assumptions.extend_from(&upstream_ledger);
         record_discharges(elaborated, &findings, &mut finding.assumptions);
         if elaborated.resolved.fits.contains_key(name) {
@@ -1254,8 +1266,14 @@ fn scope_predecessors(p: &plumb_syntax::ir::ResolvedProgram) -> BTreeMap<String,
 pub fn obligation_plan(
     elaborated: &ElaboratedProgram,
 ) -> (Vec<String>, BTreeMap<String, Vec<String>>) {
+    plan_for(elaborated, &elaborated.resolved.entry_obligations)
+}
+
+fn plan_for(
+    elaborated: &ElaboratedProgram,
+    entry_names: &BTreeSet<String>,
+) -> (Vec<String>, BTreeMap<String, Vec<String>>) {
     let after = scope_predecessors(&elaborated.resolved);
-    let entry_names = &elaborated.resolved.entry_obligations;
     let mut deps: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut optional = audit::route_predecessors(elaborated);
     let mut schedule = BTreeMap::new();

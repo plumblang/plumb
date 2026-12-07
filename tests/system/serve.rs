@@ -233,3 +233,47 @@ fn serve_rejects_malformed_requests_and_stays_alive() {
     );
     session.finish();
 }
+
+#[test]
+fn serve_never_carries_upstream_results_between_importers() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("ws");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(
+        root.join("up.plumb"),
+        "assumption math.p: MathematicalPremise \"Two equals three.\"\n  states 2 == 3\n\nclaim x: 1 + 1 == 2\n  assuming math.p\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n  discharged by x\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("side.plumb"),
+        "import up\n\nclaim y: 2 == 3\n  discharges math.p\n  by exact_rational\n",
+    )
+    .unwrap();
+    let z = "claim z: 3 == 3\n  assuming math.q\n  by exact_rational\n";
+    fs::write(root.join("alone.plumb"), format!("import up\n\n{z}")).unwrap();
+    fs::write(
+        root.join("sided.plumb"),
+        format!("import up\nimport side\n\n{z}"),
+    )
+    .unwrap();
+    lock_dir(&root).unwrap();
+    let cli_cache = tmp.path().join("cli-cache");
+    let expected = |target: &str| cli(&root, &cli_cache, &["check", "--no-cache", target]);
+    assert_eq!(
+        expected("sided.plumb")["findings"]["z"]["disposition"]["disposition"],
+        "blocked"
+    );
+    for order in [
+        ["alone.plumb", "sided.plumb"],
+        ["sided.plumb", "alone.plumb"],
+    ] {
+        let mut session = Session::start(&root, &tmp.path().join(order[0]));
+        let mut id = 0;
+        for target in order.iter().chain(&order) {
+            id += 1;
+            let response = session.call(id, "check", json!({"target": target}));
+            assert_eq!(response["result"], expected(target), "{order:?} {target}");
+        }
+        session.finish();
+    }
+}

@@ -1,5 +1,5 @@
-use plumb::check::artifact::{canonical_module, check_module};
-use plumb::check::{MemoryStore, ParseCache};
+use plumb::check::artifact::{Seeds, canonical_module, check_upstream, seed_requests};
+use plumb::check::{MemoryStore, prepare};
 use plumb::evaluate::linalg::CertificateSession;
 use plumb::syntax::parser::parse;
 use plumb::syntax::resolve::std_modules;
@@ -35,14 +35,31 @@ fn library(text: &str) -> std::collections::BTreeMap<String, SourceFile> {
 }
 
 fn checked(text: &str) -> Option<Vec<String>> {
-    check_module(
-        "lib",
+    // The entry reaches every upstream claim through the premises those claims discharge.
+    let entry = SourceFile::new(
+        "main.plumb",
+        "import lib\n\nclaim top: 1 == 1\n  assuming math.p_plain, math.p_refuted, math.p_uses\n  by exact_rational\n",
+    );
+    let prepared = prepare(
+        std::slice::from_ref(&entry),
         &library(text),
         &MemoryStore::default(),
-        &mut ParseCache::default(),
-        &CertificateSession::default(),
+        None,
     )
-    .map(|results| results.obligations.into_keys().collect())
+    .ok()?;
+    let requests = seed_requests(&prepared);
+    let results = check_upstream(
+        &prepared,
+        &requests,
+        &Seeds::default(),
+        &CertificateSession::default(),
+    );
+    Some(
+        results
+            .into_values()
+            .flat_map(|r| r.obligations.into_keys())
+            .collect(),
+    )
 }
 
 #[test]
@@ -63,6 +80,18 @@ claim plain: 3 > 2
 
 claim refuted: 3 < 2
   by exact_rational
+
+assumption math.p_plain: MathematicalPremise "Three exceeds two."
+  states 3 > 2
+  discharged by plain
+
+assumption math.p_refuted: MathematicalPremise "Three is below two."
+  states 3 < 2
+  discharged by refuted
+
+assumption math.p_uses: MathematicalPremise "Three exceeds one."
+  states 3 > 1
+  discharged by uses
 "#;
     assert_eq!(
         checked(text),

@@ -151,6 +151,251 @@ fn uncached_tower_status() -> Option<plumb::domain::AuditStatus> {
         .map(|s| s.status)
 }
 
+const ASSUMES_Q: &str = "import up\n\nclaim z: 3 == 3\n  assuming math.q\n  by exact_rational\n";
+
+/// Upstream claims and fits whose verdict or ledger depends on declarations the importer adds,
+/// each with an importer that leaves them out.
+type Workspace = (
+    &'static str,
+    &'static [(&'static str, &'static str)],
+    &'static str,
+);
+
+const ADVERSARIAL: &[Workspace] = &[
+    (
+        "entry scope orders an upstream claim after a failing check",
+        &[
+            (
+                "up.plumb",
+                "claim x: 1 + 1 == 2\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n  discharged by x\n",
+            ),
+            (
+                "main.plumb",
+                "import up\n\nclaim y: 2 == 3\n  by exact_rational\n\nscope s {\n  check y\n  check up.x after y\n}\n\nclaim z: 3 == 3\n  assuming math.q\n  by exact_rational\n",
+            ),
+        ],
+        ASSUMES_Q,
+    ),
+    (
+        "sibling refutes a premise an upstream claim assumes",
+        &[
+            (
+                "up.plumb",
+                "assumption math.p: MathematicalPremise \"Two equals three.\"\n  states 2 == 3\n\nclaim x: 1 + 1 == 2\n  assuming math.p\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n  discharged by x\n",
+            ),
+            (
+                "side.plumb",
+                "import up\n\nclaim y: 2 == 3\n  discharges math.p\n  by exact_rational\n",
+            ),
+            (
+                "main.plumb",
+                "import up\nimport side\n\nclaim z: 3 == 3\n  assuming math.q\n  by exact_rational\n",
+            ),
+        ],
+        ASSUMES_Q,
+    ),
+    (
+        "entry refutes a premise an upstream claim assumes",
+        &[
+            (
+                "up.plumb",
+                "assumption math.p: MathematicalPremise \"Two equals three.\"\n  states 2 == 3\n\nclaim x: 1 + 1 == 2\n  assuming math.p\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n  discharged by x\n",
+            ),
+            (
+                "main.plumb",
+                "import up\n\nclaim y: 2 == 3\n  discharges math.p\n  by exact_rational\n\nclaim z: 3 == 3\n  assuming math.q\n  by exact_rational\n",
+            ),
+        ],
+        ASSUMES_Q,
+    ),
+    (
+        "sibling discharger rests on a calibration",
+        &[
+            (
+                "up.plumb",
+                "assumption math.p: MathematicalPremise \"Two equals two.\"\n  states 2 == 2\n\nclaim x: 1 + 1 == 2\n  assuming math.p\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n  discharged by x\n",
+            ),
+            (
+                "side.plumb",
+                "import up\n\nassumption calibration.r: CalibrationAndInstrument \"A calibration the discharging claim rests on.\"\n\nclaim y: 2 == 2\n  discharges math.p\n  assuming calibration.r\n  by exact_rational\n",
+            ),
+            (
+                "main.plumb",
+                "import up\nimport side\n\nclaim z: 3 == 3\n  assuming math.q\n  by exact_rational\n",
+            ),
+        ],
+        ASSUMES_Q,
+    ),
+    (
+        "entry correlates the data of two pinned upstream fits",
+        &[
+            ("up.plumb", PINNED_FITS),
+            (
+                "main.plumb",
+                "import up\n\ncorrelated pair: source.p, later cov 0.5 mag^2\ntheory point { predict phot.magnitude = 2 mag }\ncompare uses: stacked.p ~ point accept chi2 <= 100 by gaussian_ldlt\n",
+            ),
+        ],
+        "import up\n\ntheory point { predict phot.magnitude = 2 mag }\ncompare uses: stacked.p ~ point accept chi2 <= 100 by gaussian_ldlt\n",
+    ),
+];
+
+const PINNED_FITS: &str = r#"role phot.magnitude: mag
+artifact prior_rows: Axes from "prior.json"
+artifact later_rows: Axes from "later.json"
+artifact params: Axes from "params.json"
+artifact prior_design: CSV layout matrix from "prior.csv" axes params, prior_rows
+artifact later_design: CSV layout matrix from "later.csv" axes params, later_rows
+measurement prior: phot.magnitude {value 0 mag noise gaussian(sigma = 1 mag)}
+measurement later: phot.magnitude {value 4 mag noise gaussian(sigma = 1 mag)}
+fit source: prior ~ linear(prior_design)
+  valid p in [-1 mag, 5 mag]
+  emit (p: phot.magnitude = q["p"])
+  by validated_gls
+fit stacked: later ~ linear(later_design)
+  pin p from source.p
+  emit (p: phot.magnitude = q["p"])
+  accept chi2 <= 8
+  by validated_gls
+"#;
+
+fn write_workspace(root: &Path, files: &[(&str, &str)], benign: &str) -> PathBuf {
+    fs::create_dir_all(root).unwrap();
+    let axis = |id: &str| {
+        serde_json::json!({
+            "schema_version": "plumb.axis_manifest/v1",
+            "id": "manifest",
+            "items": [{"id": id, "role": "phot.magnitude", "unit": "mag", "coordinate": ""}],
+        })
+        .to_string()
+    };
+    for (name, id) in [
+        ("prior.json", "prior"),
+        ("later.json", "later"),
+        ("params.json", "p"),
+    ] {
+        fs::write(root.join(name), axis(id)).unwrap();
+    }
+    fs::write(root.join("prior.csv"), "1\n").unwrap();
+    fs::write(root.join("later.csv"), "1\n").unwrap();
+    for (name, text) in files {
+        fs::write(root.join(name), text).unwrap();
+    }
+    fs::write(root.join("benign.plumb"), benign).unwrap();
+    lock_dir(root).unwrap();
+    root.join("main.plumb")
+}
+
+#[test]
+fn importer_declarations_reach_reused_upstream_results() {
+    for (label, files, benign) in ADVERSARIAL {
+        let tmp = tempdir().unwrap();
+        let main = write_workspace(tmp.path(), files, benign);
+        let benign = tmp.path().join("benign.plumb");
+        let expected = uncached(&main).report;
+        let shared = |report: &plumb::check::Report| {
+            let mut findings = report.findings.clone();
+            findings.retain(|name, _| name == "z" || name == "uses");
+            findings
+        };
+        assert_ne!(
+            shared(&expected),
+            shared(&uncached(&benign).report),
+            "{label}: the importer's declarations must change a verdict or ledger"
+        );
+        // Upstream results reused from a benign importer, then from this one, and the reverse.
+        let mut cache = CheckCache::in_memory();
+        check(&benign, &mut cache);
+        assert_eq!(
+            check(&main, &mut cache).report,
+            expected,
+            "{label}: after benign"
+        );
+        assert_eq!(check(&main, &mut cache).report, expected, "{label}: warm");
+        let mut cache = CheckCache::in_memory();
+        assert_eq!(check(&main, &mut cache).report, expected, "{label}: cold");
+        assert_eq!(
+            check(&benign, &mut cache).report,
+            uncached(&benign).report,
+            "{label}: benign after"
+        );
+        assert_eq!(
+            check(&main, &mut cache).report,
+            expected,
+            "{label}: rewarmed"
+        );
+    }
+}
+
+#[test]
+fn entry_claims_comparisons_and_definitions_keep_upstream_results() {
+    let tmp = tempdir().unwrap();
+    let (_, files, benign) = ADVERSARIAL[1];
+    let main = write_workspace(tmp.path(), files, benign);
+    let mut cache = CheckCache::in_memory();
+    assert_eq!(check(&main, &mut cache).report, uncached(&main).report);
+    let warm = check(&main, &mut cache);
+    assert_eq!(warm.modules.checked, 0);
+    assert!(warm.modules.reused > 0);
+    edit(
+        &main,
+        "claim z: 3 == 3",
+        "def w(a) = a + 1\n\nclaim z: w(3) == 4",
+    );
+    let added = check(&main, &mut cache);
+    assert!(
+        added.modules.checked > 0,
+        "a new entry name changes the context"
+    );
+    assert_eq!(added.report, uncached(&main).report);
+    edit(&main, "def w(a) = a + 1", "def w(a) = a + 2");
+    edit(&main, "claim z: w(3) == 4", "claim z: w(3) == 5");
+    let edited = check(&main, &mut cache);
+    assert_eq!(edited.modules.checked, 0);
+    assert_eq!(edited.report, uncached(&main).report);
+    edit(&main, "import side\n", "");
+    let unimported = check(&main, &mut cache);
+    assert!(
+        unimported.modules.checked > 0,
+        "dropping a sibling changes the context"
+    );
+    assert_eq!(unimported.report, uncached(&main).report);
+}
+
+#[test]
+fn every_example_checks_identically_with_shared_module_artifacts() {
+    let root = crate::support::fixtures::examples_dir();
+    let lock = plumb::loader::load_and_verify_lockfile(&root, "plumb.lock").unwrap();
+    let targets: Vec<PathBuf> = lock
+        .lockfile
+        .modules
+        .values()
+        .map(|module| root.join(&module.path))
+        .collect();
+    assert!(targets.len() > 100);
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let chunks: Vec<&[PathBuf]> = targets.chunks(targets.len().div_ceil(workers)).collect();
+    let seeded: usize = std::thread::scope(|scope| {
+        let workers: Vec<_> = chunks
+            .into_iter()
+            .map(|chunk| {
+                scope.spawn(move || {
+                    let mut cache = CheckCache::in_memory();
+                    let expected: Vec<_> = chunk.iter().map(|t| uncached(t).report).collect();
+                    for pass in ["cold", "warm"] {
+                        for (target, expected) in chunk.iter().zip(&expected) {
+                            let run = check(target, &mut cache);
+                            assert_eq!(&run.report, expected, "{pass}: {}", target.display());
+                        }
+                    }
+                    cache.stats.seeded
+                })
+            })
+            .collect();
+        workers.into_iter().map(|w| w.join().unwrap()).sum()
+    });
+    assert!(seeded > 20, "{seeded}");
+}
+
 #[cfg(unix)]
 mod disk {
     use super::*;
@@ -184,7 +429,7 @@ mod disk {
     }
 
     fn artifacts(cache: &Path) -> Vec<PathBuf> {
-        entries(cache, "plumb.module_artifact/v1")
+        entries(cache, "plumb.module_artifact/v2")
     }
 
     fn body(path: &Path) -> serde_json::Value {
@@ -301,6 +546,41 @@ mod disk {
         assert_eq!(modules["entries"], 2, "the artifact and the std seal");
         assert!(plumb(&root, &cache, &["cache", "clean"]).status.success());
         assert!(!cache.join("modules").exists());
+    }
+
+    #[test]
+    fn adversarial_receipts_and_axioms_are_identical_cold_warm_uncached() {
+        for (label, files, benign) in ADVERSARIAL {
+            let tmp = tempdir().unwrap();
+            let root = tmp.path().join("ws");
+            write_workspace(&root, files, benign);
+            let cache = tmp.path().join("cache");
+            let run = |run: &str, extra: &[&str]| {
+                let out = tmp.path().join(run);
+                let mut args = vec!["check", "main.plumb", "--out", out.to_str().unwrap()];
+                args.extend(extra);
+                let check = plumb(&root, &cache, &args);
+                let mut args = vec!["--json", "axioms", "main.plumb"];
+                args.extend(extra);
+                let axioms = plumb(&root, &cache, &args);
+                assert!(axioms.status.success(), "{label} {run}: {axioms:?}");
+                (
+                    check.status.code(),
+                    stable_receipt(&out),
+                    fs::read(out.join("report.md")).unwrap(),
+                    axioms.stdout,
+                )
+            };
+            // Leave artifacts from an importer without the adversarial declarations first.
+            assert!(
+                plumb(&root, &cache, &["check", "benign.plumb"])
+                    .status
+                    .success()
+            );
+            let uncached = run("uncached", &["--no-cache"]);
+            assert_eq!(run("cold", &[]), uncached, "{label}: cold");
+            assert_eq!(run("warm", &[]), uncached, "{label}: warm");
+        }
     }
 
     #[test]

@@ -2,8 +2,8 @@ use super::memo::{BUILD_ID, CertificateMemory, DiskMemo, ModuleArtifactId};
 use crate::evidence::sha256_hex;
 use crate::loader::{LoadedProgram, module_file_refs};
 use plumb_check::artifact::{
-    ArtifactKeyInput, ModuleResults, Seeds, artifact_key, canonical_module, check_module,
-    interface_sha256, seed_requests,
+    ArtifactKeyInput, ModuleResults, Seeds, artifact_key, canonical_module, check_upstream,
+    context_sha256, interface_sha256, seed_requests,
 };
 use plumb_check::{MemoryStore, ParseCache, Prepared};
 use plumb_domain::ArtifactStore;
@@ -126,9 +126,9 @@ impl Interfaces<'_> {
 }
 
 impl CheckCache {
-    /// Seeds `prepared` with the verdicts of upstream claims and fits from checked module
-    /// artifacts, checking and storing any artifact that is missing. Without a private cache
-    /// or memory-backed server nothing is seeded, so every obligation is evaluated in place.
+    /// Seeds `prepared` with the kernel results of upstream claims and fits from checked module
+    /// artifacts, evaluating and storing those that are missing. Without a private cache or
+    /// memory-backed server nothing is seeded, so every obligation is evaluated in place.
     pub fn seed(
         &mut self,
         prepared: &mut Prepared,
@@ -143,13 +143,13 @@ impl CheckCache {
         if requests.is_empty() {
             return;
         }
+        let context = context_sha256(prepared);
         let by_file: BTreeMap<FileId, String> = loaded
             .modules
             .iter()
             .filter(|(_, source)| source.id != loaded.entry_file.id)
             .map(|(name, source)| (source.id, name.clone()))
             .collect();
-        let mut seeds = Seeds::default();
         let mut owners = BTreeMap::new();
         {
             let mut interfaces = Interfaces {
@@ -180,41 +180,48 @@ impl CheckCache {
                     source_sha256: &source_sha256,
                     data: &data,
                     imports: &imports,
+                    context_sha256: &context,
                 });
                 owners.insert(*file, (name.clone(), key, source_sha256, interface));
             }
         }
-        for (file, (name, key, source_sha256, interface)) in owners {
+        let mut seeds = Seeds::default();
+        let mut missing = BTreeMap::new();
+        for (file, (name, key, source_sha256, interface)) in &owners {
             let id = ModuleArtifactId {
-                key: &key,
-                module: &name,
-                source_sha256: &source_sha256,
-                interface_sha256: &interface,
+                key,
+                module: name,
+                source_sha256,
+                interface_sha256: interface,
             };
             let results =
-                if let Some(results) = self.memory.as_ref().and_then(|memory| memory.get(&key)) {
-                    self.stats.reused += 1;
+                if let Some(results) = self.memory.as_ref().and_then(|memory| memory.get(key)) {
                     Arc::clone(results)
                 } else if let Some(results) = disk.and_then(|disk| disk.module_artifact(&id)) {
-                    self.stats.reused += 1;
-                    self.remember(&key, Arc::new(results))
+                    self.remember(key, Arc::new(results))
                 } else {
-                    let Some(results) = check_module(
-                        &name,
-                        &loaded.modules,
-                        &loaded.store as &dyn ArtifactStore,
-                        &mut loaded.parses,
-                        session,
-                    ) else {
-                        continue;
-                    };
-                    self.stats.checked += 1;
-                    if let Some(disk) = disk {
-                        disk.save_module_artifact(&id, &results);
-                    }
-                    self.remember(&key, Arc::new(results))
+                    missing.insert(*file, requests[file].clone());
+                    continue;
                 };
-            self.stats.seeded += results.seed(&requests[&file], &mut seeds);
+            self.stats.reused += 1;
+            self.stats.seeded += results.seed(&requests[file], &mut seeds);
+        }
+        if !missing.is_empty() {
+            for (file, results) in check_upstream(prepared, &missing, &seeds, session) {
+                let (name, key, source_sha256, interface) = &owners[&file];
+                let id = ModuleArtifactId {
+                    key,
+                    module: name,
+                    source_sha256,
+                    interface_sha256: interface,
+                };
+                self.stats.checked += 1;
+                if let Some(disk) = disk {
+                    disk.save_module_artifact(&id, &results);
+                }
+                let results = self.remember(key, Arc::new(results));
+                self.stats.seeded += results.seed(&requests[&file], &mut seeds);
+            }
         }
         if !seeds.is_empty() {
             prepared.seed(seeds);

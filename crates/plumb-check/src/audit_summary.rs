@@ -1114,6 +1114,7 @@ pub(super) fn summarize(
                 &mut factors,
                 &mut routes,
                 seeds,
+                None,
             );
             (base.name.clone(), (replay, findings, routes))
         })
