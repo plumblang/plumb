@@ -4,7 +4,7 @@
 use super::edit::{Edit, replace_in};
 use super::fixtures;
 use super::oracle::{Interval, Rat};
-use plumb::check::{MemoryStore, Report, check};
+use plumb::check::{MemoryStore, Report, check, check_with_modules};
 use plumb::domain::{ConflictKind, Disposition, Finding, Outcome, RefusalReason, UnassessedReason};
 use plumb::syntax::diag::{Code, Diagnostic, Severity};
 use plumb::syntax::span::{FileId, SourceFile};
@@ -44,6 +44,23 @@ pub struct Case {
     removed_pins: BTreeSet<String>,
     added_blobs: BTreeMap<String, Arc<[u8]>>,
     removed_blobs: BTreeSet<String>,
+    workspace: BTreeMap<String, String>,
+}
+
+/// Example modules reachable through non-`std` imports, by module name.
+fn example_imports(text: &str, out: &mut BTreeMap<String, String>) {
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("import ") else {
+            continue;
+        };
+        let module = rest.split([' ', '(']).next().unwrap_or_default();
+        if module.starts_with("std.") || out.contains_key(module) {
+            continue;
+        }
+        let imported = fixtures::read_example(&format!("{}.plumb", module.replace('.', "/")));
+        out.insert(module.to_string(), imported.clone());
+        example_imports(&imported, out);
+    }
 }
 
 impl Case {
@@ -87,12 +104,15 @@ impl Case {
                 );
             }
         }
+        let mut workspace = BTreeMap::new();
+        example_imports(&text, &mut workspace);
         Case {
             files: vec![(format!("examples/{rel}"), text)],
             added_pins: BTreeMap::new(),
             removed_pins: BTreeSet::new(),
             added_blobs: BTreeMap::new(),
             removed_blobs: BTreeSet::new(),
+            workspace,
         }
     }
 
@@ -103,6 +123,7 @@ impl Case {
             removed_pins: BTreeSet::new(),
             added_blobs: BTreeMap::new(),
             removed_blobs: BTreeSet::new(),
+            workspace: BTreeMap::new(),
         }
     }
 
@@ -189,6 +210,21 @@ impl Case {
             .collect()
     }
 
+    fn run(&self, sources: &[SourceFile], store: &MemoryStore) -> Report {
+        if self.workspace.is_empty() {
+            return check(sources, store);
+        }
+        let mut library = plumb::stdlib::std_modules();
+        for (idx, (module, text)) in self.workspace.iter().enumerate() {
+            let path = format!("examples/{}.plumb", module.replace('.', "/"));
+            library.insert(
+                module.clone(),
+                SourceFile::with_id(FileId(0x4000_0000 + idx as u32), path, text.clone()),
+            );
+        }
+        check_with_modules(sources, &library, store)
+    }
+
     pub(crate) fn store(&self) -> MemoryStore {
         let mut store = base_store().clone();
         for path in &self.removed_pins {
@@ -238,9 +274,9 @@ impl Case {
     pub fn check_expecting_diagnostics(&self) -> Checked {
         let sources = self.sources();
         let report = if self.has_overlay() {
-            check(&sources, &self.store())
+            self.run(&sources, &self.store())
         } else {
-            check(&sources, base_store())
+            self.run(&sources, base_store())
         };
         Checked { report, sources }
     }
@@ -250,9 +286,9 @@ impl Case {
         let sources = self.sources();
         let result = if self.has_overlay() {
             let store = self.store();
-            catch_unwind(AssertUnwindSafe(|| check(&sources, &store)))
+            catch_unwind(AssertUnwindSafe(|| self.run(&sources, &store)))
         } else {
-            catch_unwind(AssertUnwindSafe(|| check(&sources, base_store())))
+            catch_unwind(AssertUnwindSafe(|| self.run(&sources, base_store())))
         };
         match result {
             Ok(report) => Checked { report, sources },

@@ -34,6 +34,12 @@ fn every_example_checks_cleanly_with_one_finding_per_obligation() {
                         .map(|b| format!("std.astroparticle.light_relics::{b}")),
                 );
             }
+            "cosmology/derivation_tower/audit.plumb" => {
+                declared.extend(
+                    ["b1608", "he0435", "global_joint"]
+                        .map(|b| format!("std.cosmology.time_delays::{b}")),
+                );
+            }
             "gravity/varying_g_lunar_ranging.plumb" => {
                 declared.push("std.gravity.lunar_ranging::secular_drift".into());
             }
