@@ -327,6 +327,28 @@ impl EmbeddedStd {
     }
 }
 
+/// Parses embedded standard library modules across threads into the process-wide parse slots.
+fn parse_in_parallel<'a>(sources: impl Iterator<Item = &'a SourceFile>) {
+    let sources: Vec<_> = sources.collect();
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(4);
+    if workers < 2 || sources.len() < 2 {
+        return;
+    }
+    let chunk = sources.len().div_ceil(workers);
+    std::thread::scope(|scope| {
+        for part in sources.chunks(chunk) {
+            scope.spawn(move || {
+                let mut parses = ParseCache::default();
+                for source in part {
+                    parses.get(source);
+                }
+            });
+        }
+    });
+}
+
 /// Whether the bundle a seal admits is the one full verification builds, compared field by
 /// field without touching the process-wide bundle.
 #[doc(hidden)]
@@ -1157,6 +1179,7 @@ fn load_library(
     }
     let mut std_has_scope = false;
     if audit {
+        parse_in_parallel(std_sources.values());
         for (name, file) in &std_sources {
             let parsed = parses.get(file);
             std_has_scope |= scope.is_some_and(|scope| declares_scope(&parsed.module, scope));
