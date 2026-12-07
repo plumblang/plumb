@@ -982,14 +982,14 @@ pub fn verify_embedded_std_parity(verified: &VerifiedLibrary) -> Result<(), Runn
             || path.strip_prefix("std/") != Some(&verified.lockfile.modules[name].path)
         {
             return Err(RunnerError::Validation(format!(
-                "on-disk std module `{name}` differs from embedded `src/stdlib.rs`"
+                "on-disk std module `{name}` differs from embedded `crates/plumb-stdlib/src/lib.rs`"
             )));
         }
     }
     for name in verified.modules.keys() {
         if !EMBEDDED_STD.iter().any(|(embedded, _, _)| embedded == name) {
             return Err(RunnerError::Validation(format!(
-                "on-disk std module `{name}` is not registered in `src/stdlib.rs`"
+                "on-disk std module `{name}` is not registered in `crates/plumb-stdlib/src/lib.rs`"
             )));
         }
     }
@@ -1007,7 +1007,7 @@ pub fn verify_embedded_std_parity(verified: &VerifiedLibrary) -> Result<(), Runn
         };
         if verified.store.bytes(sha256) != Some(text.as_bytes()) {
             return Err(RunnerError::Validation(format!(
-                "on-disk std artifact `{path}` differs from embedded `src/stdlib.rs`"
+                "on-disk std artifact `{path}` differs from embedded `crates/plumb-stdlib/src/lib.rs`"
             )));
         }
     }
@@ -1017,13 +1017,13 @@ pub fn verify_embedded_std_parity(verified: &VerifiedLibrary) -> Result<(), Runn
             .any(|(embedded, _)| embedded == path)
         {
             return Err(RunnerError::Validation(format!(
-                "on-disk std artifact `{path}` is not registered in `src/stdlib.rs`"
+                "on-disk std artifact `{path}` is not registered in `crates/plumb-stdlib/src/lib.rs`"
             )));
         }
     }
     if verified.lock_bytes != EMBEDDED_STD_LOCK.as_bytes() {
         return Err(RunnerError::Validation(
-            "on-disk std lock differs from embedded src/stdlib.rs".into(),
+            "on-disk std lock differs from embedded crates/plumb-stdlib/src/lib.rs".into(),
         ));
     }
     Ok(())
