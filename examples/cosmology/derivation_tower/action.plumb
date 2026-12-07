@@ -6,5 +6,9 @@ assumption ontology.cand.running_vacuum: PhysicalOntology "Vacuum energy density
 
 def rvm_e2(z, om, nu) = 1 + om / (1 - nu) * ((1 + z)^(3 * (1 - nu)) - 1)
 
+-- Eq. 4.5 is normalized so that H(z = 0) = H0.
+claim rvm_normalized: forall om in [0.2, 0.4], forall nu in [-0.01, 0.01], rvm_e2(0, om, nu) == 1
+  by exact_symbolic
+
 assumption math.cand.rvm_expansion_positive: MathematicalPremise "E^2 stays positive on the redshift range and parameter box, so H(z) is real."
   states forall z in [0, 2], forall om in [0.2, 0.4], forall nu in [-0.01, 0.01], rvm_e2(z, om, nu) > 0

@@ -1070,9 +1070,10 @@
     },
     "cosmology.derivation_tower.action": {
       "path": "cosmology/derivation_tower/action.plumb",
-      "sha256": "3fcdf91c3d838df112272f704b69ebe0dbb1c2780ffbb023af3b3353501078f5",
-      "byte_length": 889,
-      "revision": 1,
+      "sha256": "118c9f981074ba96a517b6b25a380aefa9f79b14a9018bb61702457447577b0f",
+      "byte_length": 1056,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": []
     },
