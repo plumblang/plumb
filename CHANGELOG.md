@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 ### Standard Library (`std/`)
 
 - **ACT DR6 CMB-only bandpowers (`std.cosmology.cmb.act_dr6_spectra`):** the 135 foreground-marginalized TT, TE and EE bandpowers of the ACT DR6 v1.0 release (ℓ = 576–6325) with their covariance, top-hat windows, the A_act calibration prior and the P_act efficiency range. They are the first raw-spectrum rung beneath the early-CMB compression: the `std.cosmology.cmb.act_dr6_floor` scope checks `planck_pr4_camspec_compressed` and switches to the ACT bandpowers and calibration prior (cut χ² ≤ 164.216 on 136 rows) when a candidate drops `regime.early_cmb_compression` or `ontology.standard_bbn_recombination`. Supplied bandpowers resolve exactly. Spectra from `camb.lensed_*` backend bindings (converted with `act_dr6_camb_power`) can certify a conflict, but a passing point currently stays `unresolved bound_too_loose`: the χ² enclosure widens through the 135 correlated bands.
+- **SLSN magnetar light curves (`std.astronomy.supernovae.slsn_magnetar`):** vacuum-dipole spin-down through one-zone diffusion to a rest-frame 400 nm AB peak and 30-day decline, compared with the Inserra Table 2 photometry and fitted peak–decline line. The peak phase is the point where the magnitude slope changes sign, certified to within 0.001 rest-frame days, and declared as `numeric.slsn_peak_phase`.
 
 ## [0.2.0] - 2026-12-05
 
