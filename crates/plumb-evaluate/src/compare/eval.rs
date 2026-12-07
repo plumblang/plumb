@@ -3144,7 +3144,7 @@ impl<'e> Ev<'e> {
                     .filter(|n| n.is_integer() && !n.is_negative())
                     .and_then(|n| n.numer().to_usize())
                     .filter(|n| *n <= crate::claims::MAX_CHEBYSHEV_DEGREE)
-                    .ok_or("`chebyshev` needs an exact integer degree from 0 to 64")?;
+                    .ok_or_else(|| EvalError::Domain(crate::claims::CHEBYSHEV_DEGREE.into()))?;
                 let one = lift(Real::int(1))?;
                 if degree == 0 {
                     return Ok(one);

@@ -1746,6 +1746,7 @@ fn hoist_integral_invariants(
 
 #[doc(hidden)]
 pub const MAX_CHEBYSHEV_DEGREE: usize = 64;
+pub(crate) const CHEBYSHEV_DEGREE: &str = "`chebyshev` needs an exact integer degree from 0 to 64";
 
 /// Power-basis coefficients of the Chebyshev polynomial T_n, from T_{k+1} = 2x T_k - T_{k-1}.
 #[doc(hidden)]
@@ -2207,9 +2208,10 @@ impl Scalar {
                     .unwrap_or(Self::Unsupported);
             }
             ("chebyshev", [n, x]) => {
-                return n
-                    .exact()
-                    .and_then(|n| chebyshev_coefficients(&n))
+                let Some(coefficients) = n.exact().and_then(|n| chebyshev_coefficients(&n)) else {
+                    return Self::invalid(Failure::Domain(CHEBYSHEV_DEGREE));
+                };
+                return Some(coefficients)
                     .and_then(|coefficients| {
                         let terms = coefficients
                             .into_iter()

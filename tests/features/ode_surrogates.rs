@@ -380,8 +380,6 @@ claim slope: forall x in [-1, 1], deriv(x, chebyshev(4, x)) == 32 * x^3 - 16 * x
   by exact_symbolic
 claim folded: sum(r in series, r["c"] * chebyshev(r["i"], 0.9)) == 0.5 + 0.25 * 0.216
   by exact_rational
-claim fractional_degree: chebyshev(1.5, 0.3) == 0
-  by exact_rational
 role demo.v : Dimensionless
 measurement m : demo.v = 0.216 +- 0.1
 theory cubic {
@@ -400,8 +398,63 @@ compare at_root : m ~ cubic
     for name in ["t5", "slope", "folded"] {
         expect(&report, name, "conditional_result");
     }
-    expect(&report, "fractional_degree", "unresolved");
     expect(&report, "at_root", "compared");
+    for degree in ["65", "-1", "1.5"] {
+        let literal = check(
+            &[SourceFile::new(
+                "cheb.plumb",
+                format!("claim c: chebyshev({degree}, 0.5) == 1\n  by exact_rational\n"),
+            )],
+            &MemoryStore::default(),
+        );
+        assert!(
+            literal
+                .diagnostics
+                .iter()
+                .any(|d| d.code.as_str() == "P0301"
+                    && d.message.contains("exact integer degree from 0 to 64")),
+            "{degree}: {:?}",
+            literal.diagnostics
+        );
+    }
+    let computed = check(
+        &[SourceFile::new(
+            "cheb.plumb",
+            r#"
+table degrees(i)
+  | high => 65
+table halves(i)
+  | half => 1.5
+claim high: sum(r in degrees, chebyshev(r["i"], 0.5)) == 1
+  by exact_rational
+claim half: sum(r in halves, chebyshev(r["i"], 0.5)) == 1
+  by exact_rational
+claim boxed: forall n in [1, 2], chebyshev(n, 0.5) <= 1
+  by interval_enclosure
+def high_degree_of(k) = 60 + k
+role demo.v : Dimensionless
+measurement m : demo.v = 0.216 +- 0.1
+theory high_degree {
+  a : Dimensionless
+  predict demo.v = chebyshev(high_degree_of(5), a)
+}
+compare too_high : m ~ high_degree
+  at a = 0.9
+  accept chi2 <= 4
+  by gaussian_ldlt
+"#,
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(
+        computed.diagnostics.is_empty(),
+        "{:?}",
+        computed.diagnostics
+    );
+    for name in ["high", "half", "boxed", "too_high"] {
+        refused(&computed, name, RefusalReason::DomainViolation);
+        assert!(detail(&computed, name).contains("exact integer degree from 0 to 64"));
+    }
     let wrong = check(
         &[SourceFile::new(
             "cheb.plumb",
