@@ -298,4 +298,25 @@ fn magnetar_model_reaches_the_inserra_band_and_needs_a_photosphere() {
             ..
         }
     ));
+    let injected = &report.findings["injected_phase_still_bright"];
+    assert!(injected.assumptions.contains("numeric.slsn_peak_phase"));
+    assert!(
+        !injected
+            .bridge_id
+            .as_deref()
+            .is_some_and(|bridge| bridge.contains("peak_phase"))
+    );
+    assert!(matches!(
+        injected.disposition,
+        Disposition::Evaluated {
+            outcome: Outcome::Conflict { .. }
+        }
+    ));
+    assert!(matches!(
+        report.findings["injected_phase_still_unlocated"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::DomainViolation,
+            ..
+        }
+    ));
 }

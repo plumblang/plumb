@@ -113,3 +113,31 @@ claim floor_photosphere_slope: abs((reference_magnitude(100.001 d) - reference_m
   assuming ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400
   expect conditional_result
   by certified_quadrature
+
+-- A predicted peak phase does not replace the certified one, so an
+-- injected 8 d phase leaves the 2 ms engine about 1.5 mag too bright.
+theory phase_injected_event extends magnetar_event {
+  predict slsn_engine.peak_phase = 8 d
+}
+
+theory weak_field_phase_injected extends weak_field_event {
+  predict slsn_engine.peak_phase = 8 d
+}
+
+prediction faint_peak: slsn_engine.peak_400 {
+  value -20.5 mag
+  noise gaussian(sigma = 0.3 mag)
+  derived from benchmark.synthetic_slsn_magnetar_faint_peak
+}
+
+compare injected_phase_still_bright: faint_peak ~ phase_injected_event
+  at period = 2 ms
+  accept chi2 <= 4
+  expect conflict
+  by gaussian_ldlt
+
+compare injected_phase_still_unlocated: faint_peak ~ weak_field_phase_injected
+  at period = 2 ms
+  accept chi2 <= 4
+  expect blocked domain_violation
+  by gaussian_ldlt

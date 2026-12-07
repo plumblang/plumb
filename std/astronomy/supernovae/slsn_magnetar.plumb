@@ -73,6 +73,15 @@ def slsn_phase_grid(phase: d, lower: d, width: d): d = let g0 = lower in let g1 
 -- after it, so a maximum lies within 0.001 d of the reported phase.
 def slsn_peak_phase(energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): d = let t0 = 6 / 5 * diffusion in let s0 = slsn_400_ab_slope(t0, energy, spin_time, diffusion, speed, floor) in let t1 = 3 / 2 * diffusion in let s1 = slsn_400_ab_slope(t1, energy, spin_time, diffusion, speed, floor) in let t2 = slsn_phase_grid(t1 - s1 * (t1 - t0) / (s1 - s0), diffusion / 2, 2 * diffusion) in let s2 = slsn_400_ab_slope(t2, energy, spin_time, diffusion, speed, floor) in let t3 = slsn_phase_grid(t2 - s2 * (t2 - t1) / (s2 - s1), diffusion / 2, 2 * diffusion) in let s3 = slsn_400_ab_slope(t3, energy, spin_time, diffusion, speed, floor) in let t4 = slsn_phase_grid(t3 - s3 * (t3 - t2) / (s3 - s2), diffusion / 2, 2 * diffusion) in if s0 < 0 mag/d and s1 > 0 mag/d then if slsn_400_ab_slope(t4 - 0.001 d, energy, spin_time, diffusion, speed, floor) < 0 mag/d and slsn_400_ab_slope(t4 + 0.001 d, energy, spin_time, diffusion, speed, floor) > 0 mag/d then t4 else 1 d / 0 else 1 d / 0
 
+-- Photometry calls the certified phase rather than reading a role, so a
+-- predicted peak phase cannot stand in for the certificate. Exact engine
+-- parameters let one evaluation of the phase serve both photometry rules.
+def slsn_certified_phase(period: ms, field: gauss, ejecta: Msun, speed: km/s, kappa: cm^2/g, floor: K): d = slsn_peak_phase(slsn_rotational_energy(period), slsn_spin_down_time(period, field), slsn_diffusion_time(ejecta, speed, kappa), speed, floor)
+
+def slsn_certified_peak_400(period: ms, field: gauss, ejecta: Msun, speed: km/s, kappa: cm^2/g, floor: K): mag = slsn_400_ab_magnitude(slsn_certified_phase(period, field, ejecta, speed, kappa, floor), slsn_rotational_energy(period), slsn_spin_down_time(period, field), slsn_diffusion_time(ejecta, speed, kappa), speed, floor)
+
+def slsn_certified_decline_400(period: ms, field: gauss, ejecta: Msun, speed: km/s, kappa: cm^2/g, floor: K): mag = slsn_400_ab_magnitude(slsn_certified_phase(period, field, ejecta, speed, kappa, floor) + 30 d, slsn_rotational_energy(period), slsn_spin_down_time(period, field), slsn_diffusion_time(ejecta, speed, kappa), speed, floor) - slsn_certified_peak_400(period, field, ejecta, speed, kappa, floor)
+
 rule slsn_magnetar_peak_phase: (slsn_engine.spin_period, slsn_engine.dipole_perpendicular, slsn_engine.ejecta_mass, slsn_engine.ejecta_speed, slsn_engine.opacity, slsn_engine.floor_temperature) -> slsn_engine.peak_phase
   requires ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400, regime.slsn_unimodal_peak, numeric.slsn_peak_phase
   valid when spin_period > 0 ms
@@ -81,15 +90,27 @@ rule slsn_magnetar_peak_phase: (slsn_engine.spin_period, slsn_engine.dipole_perp
   valid when ejecta_speed > 0 km/s
   valid when opacity > 0 cm^2/g
   valid when floor_temperature > 0 K
-  = slsn_peak_phase(slsn_rotational_energy(spin_period), slsn_spin_down_time(spin_period, dipole_perpendicular), slsn_diffusion_time(ejecta_mass, ejecta_speed, opacity), ejecta_speed, floor_temperature)
+  = slsn_certified_phase(spin_period, dipole_perpendicular, ejecta_mass, ejecta_speed, opacity, floor_temperature)
 
-rule slsn_magnetar_peak_400: (slsn_engine.peak_phase, slsn_engine.spin_period, slsn_engine.dipole_perpendicular, slsn_engine.ejecta_mass, slsn_engine.ejecta_speed, slsn_engine.opacity, slsn_engine.floor_temperature) -> slsn_engine.peak_400
+rule slsn_magnetar_peak_400: (slsn_engine.spin_period, slsn_engine.dipole_perpendicular, slsn_engine.ejecta_mass, slsn_engine.ejecta_speed, slsn_engine.opacity, slsn_engine.floor_temperature) -> slsn_engine.peak_400
   requires ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400, regime.slsn_unimodal_peak, numeric.slsn_peak_phase
-  = slsn_400_ab_magnitude(peak_phase, slsn_rotational_energy(spin_period), slsn_spin_down_time(spin_period, dipole_perpendicular), slsn_diffusion_time(ejecta_mass, ejecta_speed, opacity), ejecta_speed, floor_temperature)
+  valid when spin_period > 0 ms
+  valid when dipole_perpendicular > 0 gauss
+  valid when ejecta_mass > 0 Msun
+  valid when ejecta_speed > 0 km/s
+  valid when opacity > 0 cm^2/g
+  valid when floor_temperature > 0 K
+  = slsn_certified_peak_400(spin_period, dipole_perpendicular, ejecta_mass, ejecta_speed, opacity, floor_temperature)
 
-rule slsn_magnetar_decline_400: (slsn_engine.peak_phase, slsn_engine.peak_400, slsn_engine.spin_period, slsn_engine.dipole_perpendicular, slsn_engine.ejecta_mass, slsn_engine.ejecta_speed, slsn_engine.opacity, slsn_engine.floor_temperature) -> slsn_engine.decline_400
+rule slsn_magnetar_decline_400: (slsn_engine.spin_period, slsn_engine.dipole_perpendicular, slsn_engine.ejecta_mass, slsn_engine.ejecta_speed, slsn_engine.opacity, slsn_engine.floor_temperature) -> slsn_engine.decline_400
   requires ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400, regime.slsn_unimodal_peak, numeric.slsn_peak_phase
-  = slsn_400_ab_magnitude(peak_phase + 30 d, slsn_rotational_energy(spin_period), slsn_spin_down_time(spin_period, dipole_perpendicular), slsn_diffusion_time(ejecta_mass, ejecta_speed, opacity), ejecta_speed, floor_temperature) - peak_400
+  valid when spin_period > 0 ms
+  valid when dipole_perpendicular > 0 gauss
+  valid when ejecta_mass > 0 Msun
+  valid when ejecta_speed > 0 km/s
+  valid when opacity > 0 cm^2/g
+  valid when floor_temperature > 0 K
+  = slsn_certified_decline_400(spin_period, dipole_perpendicular, ejecta_mass, ejecta_speed, opacity, floor_temperature)
 
 rule slsn_inserra_magnitude_offset: (slsn_engine.peak_400, slsn_engine.decline_400) -> slsn_engine.inserra_residual
   requires regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
