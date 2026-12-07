@@ -23,6 +23,7 @@ const AUDIT_CACHE_SCHEMA: &str = "plumb.audit_cache/v1";
 const MAX_SCOPE_PACK_BYTES: u64 = 1024 * 1024;
 const MAX_AUDIT_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_MODULE_ARTIFACT_BYTES: u64 = 64 * 1024 * 1024;
+const STD_SEAL_SCHEMA: &str = "plumb.std_seal/v1";
 const MANAGED_BUCKETS: [&str; 4] = ["certificates", "scope-packs", "audits", "modules"];
 const LEAN_BUCKET: &str = "lean-cache";
 
@@ -486,6 +487,50 @@ impl DiskMemo {
         }
         let mac_id = format!("module-{}", id.key);
         self.write_authenticated(&self.modules, id.key, &mac_id, &body)
+    }
+}
+
+/// Records that this build's embedded standard library passed full verification.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[doc(hidden)]
+pub struct StdSeal {
+    pub schema_version: String,
+    pub build_id: String,
+    pub std_lock_sha256: String,
+}
+
+impl DiskMemo {
+    fn std_seal_name() -> String {
+        crate::evidence::sha256_hex(
+            &serde_json::to_vec(&(STD_SEAL_SCHEMA, build_version())).expect("seal id serializes"),
+        )
+    }
+
+    /// Whether an authenticated seal records this build's embedded std lock as verified.
+    #[doc(hidden)]
+    pub fn std_sealed(&self, std_lock_sha256: &str) -> bool {
+        let name = Self::std_seal_name();
+        let mac_id = format!("std-seal-{name}");
+        self.read_authenticated(&self.modules, &name, &mac_id, 4096)
+            .and_then(|body| parse_json_strict::<StdSeal>(&body, "std seal").ok())
+            .is_some_and(|seal| {
+                seal.schema_version == STD_SEAL_SCHEMA
+                    && seal.build_id == build_version()
+                    && seal.std_lock_sha256 == std_lock_sha256
+            })
+    }
+
+    #[doc(hidden)]
+    pub fn save_std_seal(&self, std_lock_sha256: &str) -> Option<()> {
+        let name = Self::std_seal_name();
+        let body = serde_json::to_vec(&StdSeal {
+            schema_version: STD_SEAL_SCHEMA.to_owned(),
+            build_id: build_version().to_owned(),
+            std_lock_sha256: std_lock_sha256.to_owned(),
+        })
+        .ok()?;
+        self.write_authenticated(&self.modules, &name, &format!("std-seal-{name}"), &body)
     }
 }
 

@@ -173,13 +173,18 @@ mod disk {
         serde_json::to_string_pretty(&value).unwrap()
     }
 
-    fn artifacts(cache: &Path) -> Vec<PathBuf> {
+    fn entries(cache: &Path, schema: &str) -> Vec<PathBuf> {
         let mut files: Vec<_> = fs::read_dir(cache.join("modules"))
             .unwrap()
             .map(|entry| entry.unwrap().path())
+            .filter(|path| body(path)["schema_version"] == schema)
             .collect();
         files.sort();
         files
+    }
+
+    fn artifacts(cache: &Path) -> Vec<PathBuf> {
+        entries(cache, "plumb.module_artifact/v1")
     }
 
     fn body(path: &Path) -> serde_json::Value {
@@ -293,8 +298,58 @@ mod disk {
             .iter()
             .find(|b| b["name"] == "modules")
             .unwrap();
-        assert_eq!(modules["entries"], 1);
+        assert_eq!(modules["entries"], 2, "the artifact and the std seal");
         assert!(plumb(&root, &cache, &["cache", "clean"]).status.success());
         assert!(!cache.join("modules").exists());
+    }
+
+    #[test]
+    fn std_seal_is_written_once_and_never_trusted_unauthenticated() {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path().join("ws");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("main.plumb"),
+            "import std.cosmology.lcdm\n\nclaim two: 1 + 1 == 2\n  by exact_rational\n",
+        )
+        .unwrap();
+        let cache = tmp.path().join("cache");
+        let run = |extra: &[&str]| {
+            let mut args = vec!["--json", "check", "main.plumb"];
+            args.extend(extra);
+            let output = plumb(&root, &cache, &args);
+            assert!(output.status.success());
+            assert!(output.stderr.is_empty());
+            output.stdout
+        };
+        let first = run(&[]);
+        let [seal] = entries(&cache, "plumb.std_seal/v1").try_into().unwrap();
+        let stored = fs::read(&seal).unwrap();
+        assert_eq!(body(&seal)["build_id"], BUILD_ID);
+        assert_eq!(run(&[]), first);
+        assert_eq!(fs::read(&seal).unwrap(), stored);
+        assert_eq!(run(&["--no-cache"]), first);
+
+        let mut tampered = stored.clone();
+        tampered[40] ^= 1;
+        fs::write(&seal, &tampered).unwrap();
+        assert_eq!(run(&[]), first);
+        assert_eq!(fs::read(&seal).unwrap(), stored);
+
+        let key: [u8; 32] = fs::read(cache.join("certificates/key"))
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let name = seal.file_name().unwrap().to_str().unwrap();
+        for change in [("build_id", "0.0.0:other"), ("std_lock_sha256", "00")] {
+            let mut value = body(&seal);
+            value[change.0] = change.1.into();
+            let bytes = serde_json::to_vec(&value).unwrap();
+            let mut file = mac(&key, &format!("std-seal-{name}"), &bytes).to_vec();
+            file.extend(bytes);
+            fs::write(&seal, file).unwrap();
+            assert_eq!(run(&[]), first, "{}", change.0);
+            assert_eq!(fs::read(&seal).unwrap(), stored, "{}", change.0);
+        }
     }
 }

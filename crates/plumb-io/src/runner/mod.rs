@@ -353,6 +353,7 @@ pub fn run_check_in(
         ));
     }
     let predecessor = load_parent(options.parent)?;
+    open_embedded_std(target, options.cache);
     let mut loaded = load_program_with_lock_mode(target, None, std_root, policy.locked)?;
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
     let session = memo::session(disk.as_ref());
@@ -495,6 +496,7 @@ fn audit_in(
     cache: &mut modules::ModuleCache,
 ) -> Result<CheckRun, RunnerError> {
     let predecessor = load_parent(options.parent)?;
+    open_embedded_std(target, options.cache);
     let mut loaded = load_audit_program(target, std_root, selection.scope, policy.locked)?;
     let entry = loaded.parses.get(&loaded.entry_file);
     let (theory, scope) = select_audit(target, &loaded.entry_file, &entry, &selection)?;
@@ -700,6 +702,25 @@ fn audit_in(
         hits,
         policy.force,
     )
+}
+
+/// Verifies the embedded standard library in full once per build: after a run records an
+/// authenticated seal in the private cache, later runs reuse the verified bundle and parse
+/// its modules only when a program imports them.
+pub fn open_embedded_std(target: &Path, cache: bool) {
+    let Some(disk) = cache
+        .then(|| find_workspace_root_for_file(target).ok())
+        .flatten()
+        .and_then(|workspace| memo::DiskMemo::open(&workspace, true))
+    else {
+        return;
+    };
+    let lock = crate::evidence::sha256_hex(EMBEDDED_STD_LOCK.as_bytes());
+    if disk.std_sealed(&lock) {
+        let _ = crate::loader::sealed_embedded_std();
+    } else if embedded_std().is_ok() {
+        disk.save_std_seal(&lock);
+    }
 }
 
 fn has_lean_claims(prepared: &plumb_check::Prepared) -> bool {
@@ -1340,6 +1361,7 @@ pub fn run_parity_with_lock_mode(
     cache: bool,
     locked: bool,
 ) -> Result<ParityReport, RunnerError> {
+    open_embedded_std(target, cache);
     let mut loaded = load_audit_program(target, std_root, Some(scope), locked)?;
     let disk = memo::DiskMemo::open(&loaded.workspace_root, cache);
     let memo = memo::session(disk.as_ref());

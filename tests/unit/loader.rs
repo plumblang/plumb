@@ -65,6 +65,11 @@ mod tests {
         verify_embedded_std_lock().unwrap();
     }
 
+    #[test]
+    fn sealed_embedded_std_is_the_verified_bundle() {
+        assert!(plumb::loader::sealed_bundle_matches_verified().unwrap());
+    }
+
     fn embedded_std_copy() -> (TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("std");

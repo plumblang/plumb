@@ -233,11 +233,12 @@ pub struct EmbeddedStd {
     pub modules: BTreeMap<String, SourceFile>,
     pub parses: ParseCache,
     pub store: MemoryStore,
-    artifact_kinds: BTreeMap<String, ArtifactFormats>,
+    artifact_kinds: OnceLock<Option<BTreeMap<String, ArtifactFormats>>>,
 }
 
 impl EmbeddedStd {
-    fn build() -> Result<Self, LoaderError> {
+    /// Hashes every pin, parses every module and decodes every artifact of the bundle.
+    fn verified() -> Result<Self, LoaderError> {
         let lock = verify_embedded_std_lock()?;
         let modules = std_modules();
         let mut parses = ParseCache::default();
@@ -262,8 +263,49 @@ impl EmbeddedStd {
             modules,
             parses,
             store,
-            artifact_kinds,
+            artifact_kinds: OnceLock::from(Some(artifact_kinds)),
         })
+    }
+
+    /// The bundle of a build whose verification an authenticated seal records: digests come
+    /// from the embedded lock and modules parse on first use.
+    fn sealed() -> Result<Self, LoaderError> {
+        let lock: Lockfile = parse_json_strict(EMBEDDED_STD_LOCK.as_bytes(), "embedded std lock")
+            .map_err(|e| LoaderError::EmbeddedStdLock(e.to_string()))?;
+        let mut store = MemoryStore::default();
+        store.pin_path(STD_ARTIFACT_SEAL, "");
+        for &(path, text) in EMBEDDED_STD_ARTIFACTS {
+            let pin = lock
+                .artifacts
+                .get(path)
+                .ok_or_else(|| LoaderError::EmbeddedStdLock(path.into()))?;
+            store.insert_path(
+                format!("{STD_ARTIFACT_PREFIX}{path}"),
+                pin.sha256.clone(),
+                text.as_bytes(),
+            );
+        }
+        Ok(Self {
+            lock_sha256: sha256_hex(EMBEDDED_STD_LOCK.as_bytes()),
+            modules: std_modules(),
+            parses: ParseCache::default(),
+            store,
+            artifact_kinds: OnceLock::new(),
+        })
+    }
+
+    fn artifact_kinds(&self) -> Option<&BTreeMap<String, ArtifactFormats>> {
+        self.artifact_kinds
+            .get_or_init(|| {
+                let mut kinds = BTreeMap::new();
+                let mut parses = ParseCache::default();
+                for source in self.modules.values() {
+                    pinned_source_artifact_refs(Path::new("std"), source, &mut parses, &mut kinds)
+                        .ok()?;
+                }
+                Some(kinds)
+            })
+            .as_ref()
     }
 
     /// Bytes identical to an embedded artifact validated under the same declared formats
@@ -274,7 +316,7 @@ impl EmbeddedStd {
         formats: Option<&ArtifactFormats>,
         bytes: &[u8],
     ) -> Option<(&str, &Arc<[u8]>)> {
-        if self.artifact_kinds.get(path) != formats {
+        if self.artifact_kinds()?.get(path) != formats {
             return None;
         }
         let sha256 = self
@@ -285,16 +327,48 @@ impl EmbeddedStd {
     }
 }
 
+/// Whether the bundle a seal admits is the one full verification builds, compared field by
+/// field without touching the process-wide bundle.
+#[doc(hidden)]
+pub fn sealed_bundle_matches_verified() -> Result<bool, LoaderError> {
+    let verified = EmbeddedStd::verified()?;
+    let sealed = EmbeddedStd::sealed()?;
+    let same_blobs = verified.store.path_pins() == sealed.store.path_pins()
+        && verified.store.path_pins().values().all(|sha| {
+            verified.store.shared_bytes(sha).map(|b| &**b)
+                == sealed.store.shared_bytes(sha).map(|b| &**b)
+        });
+    Ok(verified.lock_sha256 == sealed.lock_sha256
+        && verified.modules == sealed.modules
+        && same_blobs
+        && verified.artifact_kinds().is_some()
+        && verified.artifact_kinds() == sealed.artifact_kinds())
+}
+
+static EMBEDDED: OnceLock<Option<EmbeddedStd>> = OnceLock::new();
+
+fn embedded(
+    bundle: fn() -> Result<EmbeddedStd, LoaderError>,
+) -> Result<&'static EmbeddedStd, LoaderError> {
+    match EMBEDDED.get_or_init(|| bundle().ok()) {
+        Some(embedded) => Ok(embedded),
+        // Verification is deterministic, so repeating it reproduces the exact refusal.
+        None => Err(EmbeddedStd::verified().err().unwrap_or_else(|| {
+            LoaderError::EmbeddedStdLock("sealed bundle does not match its lock".into())
+        })),
+    }
+}
+
 #[doc(hidden)]
 pub fn embedded_std() -> Result<&'static EmbeddedStd, LoaderError> {
-    static EMBEDDED: OnceLock<Option<EmbeddedStd>> = OnceLock::new();
-    match EMBEDDED.get_or_init(|| EmbeddedStd::build().ok()) {
-        Some(embedded) => Ok(embedded),
-        // The build is deterministic, so rebuilding reproduces the exact refusal.
-        None => Err(EmbeddedStd::build()
-            .err()
-            .expect("embedded std build is deterministic")),
-    }
+    embedded(EmbeddedStd::verified)
+}
+
+/// Uses the bundle without re-verifying it, for a build whose embedded standard library an
+/// authenticated seal records as verified. A bundle this process already loaded is kept.
+#[doc(hidden)]
+pub fn sealed_embedded_std() -> Result<&'static EmbeddedStd, LoaderError> {
+    embedded(EmbeddedStd::sealed)
 }
 
 pub fn load_and_verify_lockfile(
