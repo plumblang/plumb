@@ -14,6 +14,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 - **`NumericalApproximation` assumption kind:** declare quadrature, surrogate and truncation error bounds apart from physical `RegimeApproximation` limits. Both behave the same in checks and audits. `regime.gl8_quadrature` in `std.cosmology.lcdm` now uses it.
 
+### Standard Library (`std/`)
+
+- **ACT DR6 CMB-only bandpowers (`std.cosmology.cmb.act_dr6_spectra`):** the 135 foreground-marginalized TT, TE and EE bandpowers of the ACT DR6 v1.0 release (ℓ = 576–6325) with their covariance, top-hat windows, the A_act calibration prior and the P_act efficiency range. They are the first raw-spectrum rung beneath the early-CMB compression: the `std.cosmology.cmb.act_dr6_floor` scope checks `planck_pr4_camspec_compressed` and switches to the ACT bandpowers and calibration prior (cut χ² ≤ 164.216 on 136 rows) when a candidate drops `regime.early_cmb_compression` or `ontology.standard_bbn_recombination`. Spectra can come from `camb.lensed_*` backend bindings converted with `act_dr6_camb_power`.
+
 ## [0.2.0] - 2026-12-05
 
 ### Core Language & Verification Kernels
