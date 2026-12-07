@@ -68,6 +68,15 @@ fn goals(report: &Report, kind: GoalKind) -> Vec<&OpenGoal> {
         .collect()
 }
 
+/// Goals that keep a check from settling; `unproved_assumption` goals never do.
+fn blocking(report: &Report) -> Vec<&OpenGoal> {
+    report
+        .open_goals
+        .iter()
+        .filter(|g| g.kind != GoalKind::UnprovedAssumption)
+        .collect()
+}
+
 fn only(report: &Report, kind: GoalKind) -> &OpenGoal {
     match goals(report, kind).as_slice() {
         [goal] => goal,
@@ -107,7 +116,7 @@ fn receipt(report: &Report) -> Receipt {
 fn missing_prediction_names_the_role_unit_and_theory() {
     let complete = audit(REFEREE, CANDIDATE);
     assert_eq!(status(&complete), AuditStatus::Consistent);
-    assert!(complete.open_goals.is_empty(), "{:#?}", complete.open_goals);
+    assert!(blocking(&complete).is_empty(), "{:#?}", complete.open_goals);
 
     let report = audit(
         REFEREE,
@@ -133,7 +142,7 @@ fn missing_prediction_names_the_role_unit_and_theory() {
             coordinate_axes: Vec::new(),
         }]
     );
-    assert_eq!(report.open_goals.len(), 1, "{:#?}", report.open_goals);
+    assert_eq!(blocking(&report).len(), 1, "{:#?}", report.open_goals);
 }
 
 #[test]
@@ -150,7 +159,7 @@ fn adding_the_missing_arm_exposes_a_certified_conflict() {
         &CANDIDATE.replace("predict probe.ratio = x", "predict probe.ratio = x + 10"),
     );
     assert_eq!(status(&conflict), AuditStatus::Contradicted);
-    assert!(conflict.open_goals.is_empty(), "{:#?}", conflict.open_goals);
+    assert!(blocking(&conflict).is_empty(), "{:#?}", conflict.open_goals);
 }
 
 #[test]
@@ -187,7 +196,7 @@ compare row_fit : raw ~ proposal accept chi2 <= 1 by consistency_graph
         "compared"
     );
     assert!(
-        predicted.open_goals.is_empty(),
+        blocking(&predicted).is_empty(),
         "{:#?}",
         predicted.open_goals
     );
@@ -248,7 +257,7 @@ fn a_transfer_bridge_or_supersession_resolves_the_broken_premise() {
     );
     let report = audit(&library, &bridged);
     assert_eq!(status(&report), AuditStatus::Consistent);
-    assert!(report.open_goals.is_empty(), "{:#?}", report.open_goals);
+    assert!(blocking(&report).is_empty(), "{:#?}", report.open_goals);
 
     let deeper = with_summary_block(REFEREE).replace(
         "scope frozen {",
@@ -256,7 +265,7 @@ fn a_transfer_bridge_or_supersession_resolves_the_broken_premise() {
     );
     let report = audit(&deeper, CANDIDATE);
     assert_eq!(status(&report), AuditStatus::Consistent);
-    assert!(report.open_goals.is_empty(), "{:#?}", report.open_goals);
+    assert!(blocking(&report).is_empty(), "{:#?}", report.open_goals);
 }
 
 #[test]
@@ -282,7 +291,7 @@ fn a_routed_block_names_the_deeper_prediction_it_needs() {
     );
     let report = audit(&library, &predicted);
     assert_eq!(status(&report), AuditStatus::Consistent);
-    assert!(report.open_goals.is_empty(), "{:#?}", report.open_goals);
+    assert!(blocking(&report).is_empty(), "{:#?}", report.open_goals);
 }
 
 #[test]
@@ -340,7 +349,7 @@ fn supplying_the_premise_can_expose_a_conflict() {
     );
     let report = audit(&library, &bridged);
     assert_eq!(status(&report), AuditStatus::Contradicted);
-    assert!(report.open_goals.is_empty(), "{:#?}", report.open_goals);
+    assert!(blocking(&report).is_empty(), "{:#?}", report.open_goals);
 }
 
 #[test]
@@ -381,7 +390,7 @@ compare summary_fit : summary ~ proposal accept chi2 <= 4 by consistency_graph
         &source.replace("summary ~ proposal", "raw_ratio ~ proposal"),
         &MemoryStore::default(),
     );
-    assert!(promoted.open_goals.is_empty(), "{:#?}", promoted.open_goals);
+    assert!(blocking(&promoted).is_empty(), "{:#?}", promoted.open_goals);
 }
 
 #[test]
@@ -430,11 +439,11 @@ fn supplying_the_data_closes_or_contradicts() {
     };
     let closed = audit(&supplied("2"), CANDIDATE);
     assert_eq!(status(&closed), AuditStatus::Consistent);
-    assert!(closed.open_goals.is_empty(), "{:#?}", closed.open_goals);
+    assert!(blocking(&closed).is_empty(), "{:#?}", closed.open_goals);
 
     let conflict = audit(&supplied("40"), CANDIDATE);
     assert_eq!(status(&conflict), AuditStatus::Contradicted);
-    assert!(conflict.open_goals.is_empty(), "{:#?}", conflict.open_goals);
+    assert!(blocking(&conflict).is_empty(), "{:#?}", conflict.open_goals);
 }
 
 #[test]
@@ -461,25 +470,113 @@ compare twice : a, b ~ proposal accept chi2 <= 4 by gaussian_ldlt
     assert!(goals(&report, GoalKind::MissingPrediction).is_empty());
 }
 
+const PREMISES: &str = r#"
+assumption numeric.series_cutoff : NumericalApproximation "Three series terms suffice."
+assumption math.sum : MathematicalPremise "One and one make two."
+  states 1 + 1 == 2
+  discharged by sum_is_two
+
+claim sum_is_two : 1 + 1 == 2
+  by exact_rational
+
+role demo.signal : Dimensionless
+measurement reading : demo.signal = 2 +- 1
+theory steady {
+  x : Dimensionless
+  predict demo.signal = x assuming numeric.series_cutoff, math.sum
+}
+compare steady_fits : reading ~ steady
+  at x = 2
+  accept chi2 <= 4
+  by gaussian_ldlt
+"#;
+
+fn unproved(report: &Report) -> Vec<&str> {
+    goals(report, GoalKind::UnprovedAssumption)
+        .into_iter()
+        .map(|g| match g.resolution_paths.as_slice() {
+            [ResolutionPath::DischargeAssumption { assumption_id, .. }] => assumption_id.as_str(),
+            other => panic!("{other:#?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn each_burn_down_target_is_an_unproved_assumption_goal_until_proved() {
+    let proved = check(PREMISES, &MemoryStore::default());
+    assert_eq!(
+        proved.findings["steady_fits"].disposition.class_key(),
+        "compared"
+    );
+    assert!(blocking(&proved).is_empty(), "{:#?}", proved.open_goals);
+    assert!(unproved(&proved).contains(&"numeric.series_cutoff"));
+    assert!(!unproved(&proved).contains(&"math.sum"));
+    let goal = goals(&proved, GoalKind::UnprovedAssumption)
+        .into_iter()
+        .find(|g| g.id == "goal:module:unproved_assumption:numeric.series_cutoff")
+        .unwrap();
+    assert_eq!(
+        goal.resolution_paths,
+        [ResolutionPath::DischargeAssumption {
+            assumption_id: "numeric.series_cutoff".into(),
+            suggested_checkers: vec![
+                "certified_quadrature".into(),
+                "interval_enclosure".into(),
+                "lean".into()
+            ],
+        }]
+    );
+    let burn_down = &proved.to_audit_body(None).axiom_summary.burn_down_targets;
+    assert_eq!(
+        unproved(&proved),
+        burn_down.iter().map(String::as_str).collect::<Vec<_>>()
+    );
+
+    let unproved_premise = check(
+        &PREMISES.replace("  states 1 + 1 == 2\n  discharged by sum_is_two\n", ""),
+        &MemoryStore::default(),
+    );
+    assert_eq!(
+        unproved_premise.findings["steady_fits"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    assert!(unproved(&unproved_premise).contains(&"math.sum"));
+
+    let conflict = check(
+        &PREMISES.replace("demo.signal = 2 +- 1", "demo.signal = 20 +- 1"),
+        &MemoryStore::default(),
+    );
+    assert_eq!(
+        conflict.findings["steady_fits"].disposition.class_key(),
+        "conflict"
+    );
+    assert!(blocking(&conflict).is_empty(), "{:#?}", conflict.open_goals);
+    assert!(unproved(&conflict).contains(&"numeric.series_cutoff"));
+}
+
 #[test]
 fn unproved_assumptions_never_change_the_status() {
     let library = REFEREE.replace(
         "scope frozen {",
-        "scope frozen {\n    allow regime.compression",
+        "assumption numeric.truncation: NumericalApproximation\nscope frozen {\n    allow regime.compression, numeric.truncation",
     );
     let assuming = CANDIDATE.replace(
         "theory proposal {",
-        "theory proposal {\n  assume regime.compression",
+        "theory proposal {\n  assume regime.compression\n  assume numeric.truncation",
     );
     let report = audit(&library, &assuming);
     assert_eq!(status(&report), AuditStatus::Consistent);
+    assert!(blocking(&report).is_empty(), "{:#?}", report.open_goals);
     assert!(
-        report
-            .open_goals
-            .iter()
-            .all(|g| g.kind == GoalKind::UnprovedAssumption),
+        unproved(&report).contains(&"numeric.truncation"),
         "{:#?}",
         report.open_goals
+    );
+    assert_eq!(
+        report.audit_summary.as_ref().unwrap().next_action.as_str(),
+        "hold_for_promotion"
     );
 
     let conflict = audit(
@@ -487,6 +584,7 @@ fn unproved_assumptions_never_change_the_status() {
         &assuming.replace("predict probe.ratio = x", "predict probe.ratio = x + 10"),
     );
     assert_eq!(status(&conflict), AuditStatus::Contradicted);
+    assert!(unproved(&conflict).contains(&"numeric.truncation"));
 }
 
 #[test]
@@ -499,13 +597,15 @@ fn goals_are_sorted_deterministically_and_round_trip_strictly() {
     let first = audit(&library, &candidate);
     let second = audit(&library, &candidate);
     assert_eq!(first.open_goals, second.open_goals);
-    let kinds: Vec<_> = first.open_goals.iter().map(|g| g.kind).collect();
+    let mut kinds: Vec<_> = first.open_goals.iter().map(|g| g.kind).collect();
+    kinds.dedup();
     assert_eq!(
         kinds,
         [
             GoalKind::MissingPrediction,
             GoalKind::BrokenPremise,
-            GoalKind::MissingData
+            GoalKind::MissingData,
+            GoalKind::UnprovedAssumption,
         ]
     );
     let mut sorted = first.open_goals.clone();
@@ -531,10 +631,16 @@ fn goals_are_sorted_deterministically_and_round_trip_strictly() {
     assert!(markdown.contains("`regime.compression`, `regime.template`"));
 
     let terminal = plumb::report::render_terminal_summary(&parsed.body);
+    let unproved = goals(&first, GoalKind::UnprovedAssumption).len();
     assert!(
-        terminal.contains(
-            "goals        open=3  missing_prediction=1  broken_premise=1  missing_data=1"
-        ),
+        terminal.contains(&format!(
+            "goals        open={}  missing_prediction=1  broken_premise=1  missing_data=1  unproved_assumption={unproved}",
+            3 + unproved
+        )),
+        "{terminal}"
+    );
+    assert!(
+        terminal.contains("  - missing_prediction frozen::speed_block / probe.speed"),
         "{terminal}"
     );
 }
@@ -570,6 +676,11 @@ fn plumb_goals_prints_a_grouped_list_and_strict_json() {
     assert_eq!(json.as_object().unwrap().len(), 2, "{json}");
     assert_eq!(json["status"], serde_json::Value::Null);
     let goals: Vec<OpenGoal> = serde_json::from_value(json["open_goals"].clone()).unwrap();
-    assert_eq!(goals.len(), 1);
     assert_eq!(goals[0].id, "goal:ratio_fit:missing_prediction:probe.ratio");
+    assert!(
+        goals[1..]
+            .iter()
+            .all(|g| g.kind == GoalKind::UnprovedAssumption),
+        "{goals:#?}"
+    );
 }

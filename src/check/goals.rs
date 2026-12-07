@@ -2,8 +2,11 @@
 
 use super::audit::{Routed, block, promotion_targets};
 use crate::domain::goals::{GoalKind, OpenGoal, ResolutionPath, sort_goals, unit_suffix};
-use crate::domain::{Disposition, Finding, RefusalReason, UnassessedReason};
+use crate::domain::{
+    AssumptionKind, AssumptionLedger, Disposition, Finding, RefusalReason, UnassessedReason,
+};
 use crate::evaluate::graph::{Node, Target, lineage};
+use crate::evaluate::ledger::axiom_report;
 use crate::evaluate::roles::{ModelRef, missing_roles, model_ref};
 use crate::syntax::ast::Stage;
 use crate::syntax::ir::{ElaboratedProgram, ResolvedCompare};
@@ -19,8 +22,9 @@ pub(super) fn open_goals<'a>(
     routed: &Routed,
     audit_scope: Option<&str>,
 ) -> Vec<OpenGoal> {
+    let roots: Vec<_> = roots.into_iter().collect();
     let mut causes = BTreeSet::new();
-    for id in roots {
+    for id in &roots {
         causes.insert(root_cause(findings, id));
     }
     let mut goals = Vec::new();
@@ -41,14 +45,55 @@ pub(super) fn open_goals<'a>(
         };
         goals.extend(goals_of.of(finding));
     }
-    goals.extend(unproved_assumption_goals());
+    goals.extend(unproved_assumption_goals(
+        roots
+            .iter()
+            .filter_map(|id| findings.get(*id))
+            .map(|f| &f.assumptions),
+    ));
     sort_goals(goals)
 }
 
-/// Undischarged burn-down targets become `unproved_assumption` goals once the reachable
-/// assumptions are classified; they never block a scope block.
-fn unproved_assumption_goals() -> Vec<OpenGoal> {
-    Vec::new()
+/// One goal per burn-down target of the reachable assumptions. These goals never block a check.
+fn unproved_assumption_goals<'a>(
+    ledgers: impl IntoIterator<Item = &'a AssumptionLedger>,
+) -> Vec<OpenGoal> {
+    axiom_report(ledgers, None)
+        .burn_down_targets
+        .into_iter()
+        .map(|assumption| {
+            let checkers: &[&str] = match assumption.kind {
+                AssumptionKind::MathematicalPremise => &[
+                    "lean",
+                    "exact_symbolic",
+                    "interval_enclosure",
+                    "sos_certificate",
+                ],
+                AssumptionKind::NumericalApproximation => {
+                    &["certified_quadrature", "interval_enclosure", "lean"]
+                }
+                _ => &["finite_monotone_bound", "lean"],
+            };
+            let kind = serde_json::to_value(assumption.kind)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default();
+            let mut goal = OpenGoal::new(
+                GoalKind::UnprovedAssumption,
+                None,
+                &assumption.id,
+                format!(
+                    "`{}` ({kind}) is not discharged: {}",
+                    assumption.id, assumption.statement
+                ),
+            );
+            goal.resolution_paths = vec![ResolutionPath::DischargeAssumption {
+                assumption_id: assumption.id,
+                suggested_checkers: checkers.iter().map(|c| (*c).to_owned()).collect(),
+            }];
+            goal
+        })
+        .collect()
 }
 
 fn root_cause<'a>(findings: &'a BTreeMap<String, Finding>, id: &'a str) -> &'a str {
