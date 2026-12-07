@@ -3,6 +3,7 @@ mod releases;
 mod typed_tables;
 use crate::check::ArtifactStore;
 use crate::domain::AssumptionKind;
+use crate::domain::data::rational::q_from_str;
 use crate::domain::data::{DenseArtifact, TableData, csv, fits as fits_data};
 use crate::domain::json::parse_json_strict;
 use crate::domain::units::normalize_unit_factors;
@@ -23,6 +24,7 @@ use crate::syntax::ir::{
 use crate::syntax::parser::{dump_binding, dump_expr, dump_item, quoted, sexpr, type_text};
 use crate::syntax::resolve::resolve_included_nuisance;
 use crate::syntax::span::{SourceFile, Span};
+use num_traits::{One, Signed};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -2172,9 +2174,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                             "add another observation check block to this scope or remove the q_dmap cut",
                         ));
                     }
-                    if crate::evaluate::num::q_from_str(value)
-                        .is_none_or(|q| q < crate::evaluate::num::q_zero())
-                    {
+                    if q_from_str(value).is_none_or(|q| q.is_negative()) {
                         self.diags.push(error(
                             Code::UnexpectedToken,
                             entry.span,
@@ -2206,11 +2206,8 @@ impl<'p, 'm> Typer<'p, 'm> {
                         if is_alpha_cut(expr) {
                             if scope
                                 .alpha()
-                                .and_then(crate::evaluate::num::q_from_str)
-                                .is_none_or(|p| {
-                                    p <= crate::evaluate::num::q_zero()
-                                        || p >= crate::evaluate::num::q_one()
-                                })
+                                .and_then(q_from_str)
+                                .is_none_or(|p| !p.is_positive() || p >= One::one())
                             {
                                 self.diags.push(error(Code::MissingClause, expr.span,
                                     "`accept chi2 <= alpha` requires a scope alpha strictly between zero and one",
