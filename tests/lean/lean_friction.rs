@@ -337,3 +337,29 @@ name = "Demo"
     );
     assert!(!detail.contains("Run `lake build`"), "{detail}");
 }
+
+#[test]
+fn a_lean_proof_discharges_a_premise_stated_in_an_imported_module() {
+    let ws = Workspace::new(
+        "import action\nclaim proof : 1 == 1\n  discharges math.unit\n  by lean \"proof.lean\"\nrole toy.signal : Dimensionless\ntheory model {\n  a : Dimensionless\n  predict toy.signal = a assuming math.unit\n}\nmeasurement reading : toy.signal = 1 +- 1\ncompare fits : reading ~ model\n  at a = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n",
+    );
+    let doctor = ws.cli(&["doctor", "--lean"]);
+    if !sandboxed(&doctor) {
+        eprintln!("Skipping cross-file Lean discharge without sandboxed Lean: {doctor}");
+        return;
+    }
+    fs::write(
+        ws.root.join("action.plumb"),
+        "assumption math.unit : MathematicalPremise \"One is one.\"\n  states 1 == 1\n",
+    )
+    .unwrap();
+    fs::write(ws.root.join("proof.lean"), "by decide +kernel").unwrap();
+    let report = ws.cli(&["axioms", "main.plumb"]);
+    let discharged = &report["discharged"][0];
+    assert_eq!(discharged["id"], "math.unit", "{report}");
+    let proof = &discharged["discharged_by"];
+    assert_eq!(proof["claim"], "proof");
+    assert_eq!(proof["checker"], "lean");
+    assert!(proof["theorem"].is_string(), "{proof}");
+    assert!(proof["axioms"].is_array(), "{proof}");
+}

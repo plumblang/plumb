@@ -219,6 +219,10 @@ assumption math.cand.coupling_positive : MathematicalPremise "The coupling stays
 "#;
 
 fn audit_tower(proposal: &str) -> plumb::check::Report {
+    audit_tower_with(CANDIDATE_ACTION, proposal)
+}
+
+fn audit_tower_with(action: &str, proposal: &str) -> plumb::check::Report {
     use plumb::syntax::span::{FileId, SourceFile};
     plumb::check::audit_with_modules(
         &[SourceFile::new("proposal.plumb", proposal)],
@@ -229,7 +233,7 @@ fn audit_tower(proposal: &str) -> plumb::check::Report {
             ),
             (
                 "action".into(),
-                SourceFile::with_id(FileId(2), "action.plumb", CANDIDATE_ACTION),
+                SourceFile::with_id(FileId(2), "action.plumb", action),
             ),
         ]),
         &plumb::check::MemoryStore::default(),
@@ -264,6 +268,20 @@ fn a_candidate_proof_discharges_its_own_premise_without_granting_authority() {
         .expect("discharged");
     assert_eq!(proof.claim, "coupling_positive");
     assert_eq!(proof.checker, "certified_quadrature");
+
+    // A premise stated lower in the candidate's tower is still a candidate premise.
+    let unmarked = audit_tower_with(
+        &CANDIDATE_ACTION.replace("math.cand.", "math."),
+        &PROPOSAL.replace("math.cand.", "math."),
+    );
+    assert!(
+        unmarked
+            .diagnostics
+            .iter()
+            .any(|d| d.code.as_str() == "P0343"),
+        "{:#?}",
+        unmarked.diagnostics
+    );
 
     // A candidate proof never stands in for a referee premise.
     let stolen = PROPOSAL.replace(
