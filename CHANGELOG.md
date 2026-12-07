@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ### CLI & Receipts
 
-- **Assumption burn-down (`plumb axioms`):** `plumb axioms <file> [--theory T] [--scope S] [--claim C] [--json]` sorts every assumption a module, audit or claim reaches into `discharged`, `postulates`, `calibration_floor` and `burn_down_targets`. Discharged premises show their claim and checker, plus the Lean theorem and axioms. Receipts record the counts and burn-down ids in `body.axiom_summary`, `report.md` shows them on one line, and each `discharged_by` records its `checker`.
+- **Assumption burn-down (`plumb axioms`):** `plumb axioms <file> [--theory T] [--scope S] [--claim C] [--json]` sorts every assumption a module, audit or claim reaches into `discharged`, `postulates`, `calibration_floor`, `burn_down_targets` and `tested_domain`. The tested domain holds the parameter boxes a comparison's verdict is quantified over (`<compare>::box.<param>`, now of kind `parameter_domain` in receipts); they are not proof obligations, so they never count as burn-down targets. Discharged premises show their claim and checker, plus the Lean theorem and axioms. Receipts record the counts and burn-down ids in `body.axiom_summary`, `report.md` shows the five counts on one line, and each `discharged_by` records its `checker`.
 
 ### Core Language
 

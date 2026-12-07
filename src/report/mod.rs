@@ -460,14 +460,15 @@ pub fn render_axioms(report: &AxiomReport) -> String {
     let mut out = String::new();
     let c = &report.counts;
     out.push_str(&format!(
-        "discharged={}  postulates={}  calibration_floor={}  burn_down_targets={}\n",
-        c.discharged, c.postulates, c.calibration_floor, c.burn_down_targets
+        "discharged={}  postulates={}  calibration_floor={}  burn_down_targets={}  tested_domain={}\n",
+        c.discharged, c.postulates, c.calibration_floor, c.burn_down_targets, c.tested_domain
     ));
     for (title, bucket) in [
         ("Discharged", &report.discharged),
         ("Postulates", &report.postulates),
         ("Calibration Floor", &report.calibration_floor),
         ("Burn-Down Targets", &report.burn_down_targets),
+        ("Tested Domain", &report.tested_domain),
     ] {
         out.push_str(&format!("\n{title} ({})\n", bucket.len()));
         for a in bucket {
@@ -616,16 +617,12 @@ pub fn render_markdown(receipt: &Receipt) -> String {
     }
     let axioms = &receipt.body.axiom_summary;
     out.push_str(&format!(
-        "\n- Assumptions: {} discharged, {} postulates, {} calibration floor, {} burn-down targets{}\n",
+        "\n- Assumptions: {} discharged, {} postulates, {} calibration floor, {} burn-down targets, {} tested domain\n",
         axioms.discharged,
         axioms.postulates,
         axioms.calibration_floor,
         axioms.burn_down_targets.len(),
-        if axioms.burn_down_targets.is_empty() {
-            String::new()
-        } else {
-            format!(" (`{}`)", axioms.burn_down_targets.join("`, `"))
-        }
+        axioms.tested_domain,
     ));
     if !receipt.body.scope_notes.is_empty() {
         out.push_str("\n## Scope Notes\n\n");

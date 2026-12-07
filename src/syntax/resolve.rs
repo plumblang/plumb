@@ -1055,6 +1055,14 @@ impl Declarations {
                 let Some((_, assumption_kind)) =
                     ASSUMPTION_KINDS.iter().find(|(name, _)| *name == kind.text)
                 else {
+                    if kind.text == "ParameterDomain" {
+                        self.diagnostics.push(error(
+                            Code::UnknownAssumptionKind,
+                            kind.span,
+                            "`ParameterDomain` is reserved for the parameter boxes a `compare` searches; declare the range with `at <param> in [lo, hi]` or a theory parameter box instead".to_owned(),
+                        ));
+                        return;
+                    }
                     self.diagnostics.push(
                         error(
                             Code::UnknownAssumptionKind,

@@ -62,7 +62,7 @@ record the digests of the files they actually read. Pass `--force` with
 
 `plumb axioms target.plumb` lists every assumption the module's checks reach,
 including those inherited through imports, predictions and rules. It sorts
-each assumption into exactly one of four groups:
+each assumption into exactly one of five groups:
 
 | Group | Contains | How it changes |
 | --- | --- | --- |
@@ -70,16 +70,19 @@ each assumption into exactly one of four groups:
 | **Postulates** | Unproved `PhysicalOntology`, the physical claims that define the theory. | Can only be tested against data, never proved away. |
 | **Calibration floor** | Unproved `CalibrationAndInstrument` and `StatisticalModel` premises behind the measurements. | Changes only with deeper raw observations or new systematics. |
 | **Burn-down targets** | Unproved `RegimeApproximation`, `NumericalApproximation` and `MathematicalPremise` premises. | Shrinks as you replace approximations with proved results. |
+| **Tested domain** | The parameter ranges a verdict is quantified over: each `compare ... at <param> in [lo, hi]` box, and each theory parameter box a search uses when `at` leaves the parameter unbound (ids `<compare>::box.<param>`). | Widen or narrow them by changing the box. They are not proof obligations. |
 
 Add `--theory <name>` or `--scope <name>` to inspect an audit, with the same
 defaults as `plumb audit`. Add `--claim <name>` to keep only what one claim,
-comparison or scope check reaches. `--json` prints the four groups as sorted
+comparison or scope check reaches. `--json` prints the five groups as sorted
 arrays with their `counts`. A name that was not checked, or a module that does
 not compile, exits with code `2`.
 
 Every receipt records the counts in `body.axiom_summary`, with the ids of the
-burn-down targets, and `report.md` shows them on one line. Track the number of
-burn-down targets across attempts to see a study's assumptions being proved.
+burn-down targets, and `report.md` shows the five counts on one line. Track the
+number of burn-down targets across attempts to see a study's assumptions being
+proved; a contradiction over a wider tested domain is a stronger result, not a
+larger debt.
 
 ## Auditing a candidate theory
 
@@ -274,7 +277,7 @@ Use `--json` for machine-readable CLI output. On `plumb check --json` and `plumb
 | `plumb fmt <file.plumb>... [--check]` | Format one or more `.plumb` modules into canonical layout. |
 | `plumb lock [path] [--check]` | Generate or verify `plumb.lock` (or `std/lock.json` for `std`), automatically pinning referenced `.lean` proofs and local Lake inputs. |
 | `plumb validate [path]` | Verify lockfiles, strict JSON schemas, every module, and every `expect`. |
-| `plumb axioms <file.plumb> [--theory <name>] [--scope <name>] [--claim <name>]` | Group the assumptions a module, audit or claim rests on into discharged, postulates, calibration floor and burn-down targets. |
+| `plumb axioms <file.plumb> [--theory <name>] [--scope <name>] [--claim <name>]` | Group the assumptions a module, audit or claim rests on into discharged, postulates, calibration floor, burn-down targets and tested domain. |
 | `plumb trace <receipt.json> [check]` | Print the full transitive assumption, bias, and discharged-premise/Lean-axiom chain for a receipt. |
 | `plumb compare <left.json> <right.json>` | Run the comparability gate across two receipts. |
 | `plumb show <receipt.json \| checker \| module \| scope>` | Inspect a receipt, checker, standard library module or scope. |

@@ -498,7 +498,7 @@ impl<'p> Closure<'p> {
                             if matches!(&binding.value, BindingValue::Interval { .. }) {
                                 self.ledger.insert(Assumption {
                                     id: format!("{}::box.{}", compare.name, binding.name.text),
-                                    kind: AssumptionKind::MathematicalPremise,
+                                    kind: AssumptionKind::ParameterDomain,
                                     statement: crate::syntax::parser::bindings_text(
                                         std::slice::from_ref(binding),
                                     ),
@@ -539,7 +539,7 @@ impl<'p> Closure<'p> {
                         };
                         self.ledger.insert(Assumption {
                             id: format!("{}::box.{name}", compare.name),
-                            kind: AssumptionKind::MathematicalPremise,
+                            kind: AssumptionKind::ParameterDomain,
                             statement: crate::syntax::parser::bindings_text(std::slice::from_ref(
                                 &binding,
                             )),

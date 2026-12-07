@@ -695,5 +695,8 @@ fn assumption_description(kind: AssumptionKind) -> &'static str {
         AssumptionKind::MathematicalPremise => {
             "A mathematical hypothesis used to establish a result."
         }
+        AssumptionKind::ParameterDomain => {
+            "A parameter range a comparison's verdict is quantified over."
+        }
     }
 }

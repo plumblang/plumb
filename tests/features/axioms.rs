@@ -81,7 +81,7 @@ fn every_assumption_kind_lands_in_exactly_one_bucket() {
     let kinds: Vec<AssumptionKind> =
         serde_json::from_value(schema["$defs"]["assumption"]["properties"]["kind"]["enum"].clone())
             .unwrap();
-    assert_eq!(kinds.len(), 6);
+    assert_eq!(kinds.len(), 7);
     let mut ledger = AssumptionLedger::default();
     for (i, &kind) in kinds.iter().enumerate() {
         let expected = match kind {
@@ -92,6 +92,7 @@ fn every_assumption_kind_lands_in_exactly_one_bucket() {
             AssumptionKind::RegimeApproximation
             | AssumptionKind::NumericalApproximation
             | AssumptionKind::MathematicalPremise => AxiomBucket::BurnDownTargets,
+            AssumptionKind::ParameterDomain => AxiomBucket::TestedDomain,
         };
         let open = assumption(&format!("open.{i}"), kind, false);
         let proved = assumption(&format!("proved.{i}"), kind, true);
@@ -110,6 +111,7 @@ fn every_assumption_kind_lands_in_exactly_one_bucket() {
         &report.postulates,
         &report.calibration_floor,
         &report.burn_down_targets,
+        &report.tested_domain,
     ]
     .into_iter()
     .flatten()
@@ -124,9 +126,10 @@ fn every_assumption_kind_lands_in_exactly_one_bucket() {
             c.discharged,
             c.postulates,
             c.calibration_floor,
-            c.burn_down_targets
+            c.burn_down_targets,
+            c.tested_domain
         ),
-        (6, 1, 2, 3)
+        (7, 1, 2, 3, 1)
     );
 }
 
@@ -180,7 +183,7 @@ fn proved_premises_are_discharged_and_numerical_bounds_stay_burn_down_targets() 
     );
     assert_eq!(
         report["counts"],
-        serde_json::json!({"discharged": 1, "postulates": 1, "calibration_floor": 1, "burn_down_targets": 1})
+        serde_json::json!({"discharged": 1, "postulates": 1, "calibration_floor": 1, "burn_down_targets": 1, "tested_domain": 0})
     );
 
     let claim = axioms(MODULE, &["--claim", "sum_is_two"]);
@@ -230,25 +233,111 @@ fn receipts_and_reports_carry_the_burn_down_summary() {
             "discharged": 1,
             "postulates": 1,
             "calibration_floor": 1,
-            "burn_down_targets": ["numeric.series_cutoff"]
+            "burn_down_targets": ["numeric.series_cutoff"],
+            "tested_domain": 0
         })
     );
     let report = fs::read_to_string(dir.path().join("run/report.md")).unwrap();
     assert!(
         report.contains(
-            "- Assumptions: 1 discharged, 1 postulates, 1 calibration floor, 1 burn-down targets (`numeric.series_cutoff`)"
+            "- Assumptions: 1 discharged, 1 postulates, 1 calibration floor, 1 burn-down targets, 0 tested domain"
         ),
         "{report}"
     );
     let text = cli(dir.path(), &["axioms", "main.plumb"]);
     let text = String::from_utf8(text.stdout).unwrap();
     for line in [
-        "discharged=1  postulates=1  calibration_floor=1  burn_down_targets=1",
+        "discharged=1  postulates=1  calibration_floor=1  burn_down_targets=1  tested_domain=0",
         "Burn-Down Targets (1)",
         "[NumericalApproximation] numeric.series_cutoff",
         "by sum_is_two (exact_rational)",
     ] {
         assert!(text.contains(line), "{text}");
+    }
+}
+
+const BOXED: &str = r#"assumption stat.gaussian_readings : StatisticalModel "Gaussian reading errors."
+assumption regime.linear : RegimeApproximation "The response is linear."
+
+role demo.signal : Dimensionless
+measurement reading : demo.signal = 2 +- 1 {
+  assuming stat.gaussian_readings
+}
+theory boxed {
+  x : Dimensionless in [0, 4]
+  y : Dimensionless in [-1, 1]
+  predict demo.signal = x + y assuming regime.linear
+}
+compare boxed_fits : reading ~ boxed
+  at x in [1, 3]
+  accept chi2 <= 4
+  by consistency_graph
+"#;
+
+#[test]
+fn parameter_boxes_are_the_tested_domain_not_burn_down_targets() {
+    // The explicit `at` box and the theory's default box for the unbound `y` are the ranges the
+    // verdict is quantified over, so only the declared regime stays a burn-down target.
+    let report = axioms(BOXED, &[]);
+    assert_eq!(
+        ids(&report, "tested_domain"),
+        ["boxed_fits::box.x", "boxed_fits::box.y"]
+    );
+    assert_eq!(ids(&report, "burn_down_targets"), ["regime.linear"]);
+    for (i, statement) in ["x in [1, 3]", "y in [-1, 1]"].into_iter().enumerate() {
+        let premise = &report["tested_domain"][i];
+        assert_eq!(premise["kind"], "parameter_domain");
+        assert_eq!(premise["statement"], statement);
+    }
+    assert_eq!(report["counts"]["tested_domain"], 2);
+    assert_eq!(report["counts"]["burn_down_targets"], 1);
+
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("main.plumb"), BOXED).unwrap();
+    let out = cli(dir.path(), &["check", "main.plumb", "--out", "run"]);
+    assert!(out.status.success(), "{out:?}");
+    let receipt: Value =
+        serde_json::from_slice(&fs::read(dir.path().join("run/receipt.json")).unwrap()).unwrap();
+    assert_eq!(receipt["body"]["axiom_summary"]["tested_domain"], 2);
+    assert_eq!(
+        receipt["body"]["axiom_summary"]["burn_down_targets"],
+        serde_json::json!(["regime.linear"])
+    );
+    let markdown = fs::read_to_string(dir.path().join("run/report.md")).unwrap();
+    assert!(
+        markdown.contains(
+            "- Assumptions: 0 discharged, 0 postulates, 1 calibration floor, 1 burn-down targets, 2 tested domain\n"
+        ),
+        "{markdown}"
+    );
+    let text = String::from_utf8(cli(dir.path(), &["axioms", "main.plumb"]).stdout).unwrap();
+    for line in [
+        "Tested Domain (2)",
+        "[ParameterDomain] boxed_fits::box.x  (boxed_fits) — x in [1, 3]",
+        "[ParameterDomain] boxed_fits::box.y  (boxed) — y in [-1, 1]",
+    ] {
+        assert!(text.contains(line), "{text}");
+    }
+}
+
+#[test]
+fn the_parameter_domain_kind_cannot_be_declared() {
+    let dir = tempdir().unwrap();
+    for source in [
+        "assumption box.x : ParameterDomain \"x lies in [0, 1].\"\n",
+        "assumptions ParameterDomain {\n  box.x \"x lies in [0, 1].\"\n}\n",
+    ] {
+        fs::write(dir.path().join("main.plumb"), source).unwrap();
+        let out = cli(dir.path(), &["check", "main.plumb"]);
+        assert_eq!(out.status.code(), Some(2), "{source} {out:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains(
+                "`ParameterDomain` is reserved for the parameter boxes a `compare` searches"
+            ),
+            "{source} {stderr}"
+        );
+        assert!(!stderr.contains("did you mean"), "{stderr}");
     }
 }
 

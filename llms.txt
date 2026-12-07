@@ -153,9 +153,11 @@ Assumption kinds are `PhysicalOntology`, `RegimeApproximation`,
 `plumb axioms <file.plumb>` sorts every reachable assumption into
 `discharged` (proved by a passing claim), `postulates` (unproved
 `PhysicalOntology`), `calibration_floor` (unproved calibration and statistical
-premises) and `burn_down_targets` (unproved regime, numerical and mathematical
-premises). Receipts record the counts in `body.axiom_summary`. Prove burn-down
-targets to drive their count toward zero.
+premises), `burn_down_targets` (unproved regime, numerical and mathematical
+premises) and `tested_domain` (the parameter ranges a verdict is quantified
+over, `<compare>::box.<param>`; widen or narrow them by changing the box, they
+are not proof obligations). Receipts record the counts in
+`body.axiom_summary`. Prove burn-down targets to drive their count toward zero.
 
 ## CLI reference
 
@@ -169,7 +171,7 @@ targets to drive their count toward zero.
 | `plumb audit <file.plumb> --scope <S> [--theory <T>]` | Test a theory against a scope. The only declared theory is selected automatically. |
 | `plumb goals <file.plumb> [--scope <S>] [--theory <T>] [--json]` | List what an incomplete check or audit still needs, as typed open goals. |
 | `plumb parity <file.plumb> --theory <T> --scope <S> --points <points.json>` | Get per-block chi-square and Gaussian log-likelihood at supplied points. |
-| `plumb axioms <file.plumb> [--theory <T>] [--scope <S>] [--claim <C>]` | Group the assumptions a result rests on into discharged, postulates, calibration floor and burn-down targets. |
+| `plumb axioms <file.plumb> [--theory <T>] [--scope <S>] [--claim <C>]` | Group the assumptions a result rests on into discharged, postulates, calibration floor, burn-down targets and tested domain. |
 | `plumb trace <receipt.json> [check]` | Inspect assumptions, biases and discharged premises. |
 | `plumb compare <left.json> <right.json>` | Check that receipts use comparable observations, uncertainties and test conditions. |
 | `plumb fmt <file.plumb>` | Format a file in place. |

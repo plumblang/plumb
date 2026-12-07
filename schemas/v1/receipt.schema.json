@@ -47,12 +47,13 @@
         "axiom_summary": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["discharged", "postulates", "calibration_floor", "burn_down_targets"],
+          "required": ["discharged", "postulates", "calibration_floor", "burn_down_targets", "tested_domain"],
           "properties": {
             "discharged": {"type": "integer", "minimum": 0},
             "postulates": {"type": "integer", "minimum": 0},
             "calibration_floor": {"type": "integer", "minimum": 0},
-            "burn_down_targets": {"type": "array", "items": {"type": "string"}}
+            "burn_down_targets": {"type": "array", "items": {"type": "string"}},
+            "tested_domain": {"type": "integer", "minimum": 0}
           }
         },
         "open_goals": {"type": "array", "items": {"$ref": "#/$defs/open_goal"}},
@@ -284,7 +285,8 @@
             "numerical_approximation",
             "calibration_and_instrument",
             "statistical_model",
-            "mathematical_premise"
+            "mathematical_premise",
+            "parameter_domain"
           ]
         },
         "statement": {"type": "string"},
