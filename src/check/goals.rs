@@ -1,6 +1,6 @@
 //! Typed open goals: what a module, theory or scope still needs before its findings settle.
 
-use super::audit::{Routed, block, promotion_targets};
+use super::audit::{Routed, block, promotion_chain, promotion_targets};
 use crate::domain::goals::{GoalKind, OpenGoal, ResolutionPath, sort_goals, unit_suffix};
 use crate::domain::{
     AssumptionKind, AssumptionLedger, Disposition, Finding, RefusalReason, UnassessedReason,
@@ -343,6 +343,17 @@ impl Goals<'_> {
                                 to_observation: deeper,
                                 revoked_premises: revoked,
                             });
+                    }
+                    match promotion_chain(self.program, self.scope, o, &premises) {
+                        Ok(mut chain) if chain.len() > 2 => {
+                            goal.summary
+                                .push_str(&format!("; promotion chain {}", chain.join(" -> ")));
+                            goal.promotion_target = chain.pop();
+                        }
+                        Ok(_) => {}
+                        Err(refusal) => {
+                            goal.summary.push_str(&format!("; {}", refusal.detail()));
+                        }
                     }
                     if refused.is_none() {
                         goal.resolution_paths.rotate_left(1);

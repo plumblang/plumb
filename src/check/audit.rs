@@ -293,6 +293,69 @@ pub(super) fn promotion_targets(
         .collect()
 }
 
+/// Several observations supersede `from` for the revoked premises, so the chain stops there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AmbiguousPromotion {
+    pub from: String,
+    pub targets: Vec<String>,
+}
+
+impl AmbiguousPromotion {
+    pub fn detail(&self) -> String {
+        format!(
+            "ambiguous promotion from `{}` to `{}`",
+            self.from,
+            self.targets.join("`, `")
+        )
+    }
+}
+
+/// The observations a model that revokes `premises` is promoted through by `supersedes_for`,
+/// starting at `observation` and ending at the first that requires none of them or has no
+/// deeper tier. Under an audit only the referee's routes count.
+pub fn promotion_chain(
+    program: &ElaboratedProgram,
+    scope: Option<&str>,
+    observation: &str,
+    premises: &[String],
+) -> Result<Vec<String>, AmbiguousPromotion> {
+    use crate::evaluate::graph::{Node, Target, lineage};
+    let p = &program.resolved;
+    let mut chain = vec![observation.to_owned()];
+    let mut missing = premises.to_vec();
+    while !missing.is_empty() {
+        let current = chain.last().expect("the chain starts at the observation");
+        let mut targets = promotion_targets(p, scope, current, &missing);
+        let next = match targets.len() {
+            0 => break,
+            1 => targets.remove(0).0,
+            _ => {
+                return Err(AmbiguousPromotion {
+                    from: current.clone(),
+                    targets: targets.into_iter().map(|(name, _)| name).collect(),
+                });
+            }
+        };
+        // Preflight (P0330) refuses supersession cycles, so the walk ends.
+        chain.push(next);
+        let required: BTreeSet<SymbolId> = lineage(program, &[chain.last().unwrap().as_str()])
+            .into_iter()
+            .filter_map(|target| match target {
+                Target::Node(Node::Observable(name)) => Some(name),
+                _ => None,
+            })
+            .flat_map(|name| &p.observables[&name].stages)
+            .flat_map(|stage| match &stage.node {
+                Stage::Conditioned { requires, .. } => requires.as_slice(),
+                _ => &[],
+            })
+            .map(|path| symbol_id(p, &path.dotted()))
+            .collect();
+        missing.retain(|premise| required.contains(&symbol_id(p, premise)));
+    }
+    Ok(chain)
+}
+
 pub(super) fn supersedable_observations(p: &ResolvedProgram, scope: &str) -> BTreeSet<SymbolId> {
     routes(p, scope).into_keys().collect()
 }

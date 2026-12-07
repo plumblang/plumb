@@ -279,3 +279,185 @@ fn a_candidate_proof_discharges_its_own_premise_without_granting_authority() {
         report.diagnostics
     );
 }
+
+const LADDER: &str = r#"
+role probe.ratio
+assumption regime.compression : RegimeApproximation
+assumption regime.template : RegimeApproximation
+inference summary : probe.ratio = 2 +- 1 {
+  conditioned on compressed requires regime.compression, regime.template
+}
+inference middle : probe.ratio = 2 +- 1 {
+  conditioned on reduced requires regime.compression
+  supersedes_for summary when not regime.compression
+}
+measurement raw : probe.ratio = RAW +- 1 {
+  supersedes_for middle when not regime.compression
+}
+theory proposal { x in [1, 3] predict probe.ratio = x }
+compare summary_fit : summary ~ proposal accept chi2 <= 4 by consistency_graph
+compare raw_fit : raw ~ proposal accept chi2 <= 4 by consistency_graph
+"#;
+
+fn check_ladder(source: &str) -> plumb::check::Report {
+    plumb::check::check_with_modules(
+        &[plumb::syntax::span::SourceFile::new("ladder.plumb", source)],
+        &std::collections::BTreeMap::new(),
+        &plumb::check::MemoryStore::default(),
+    )
+}
+
+fn broken_premise(report: &plumb::check::Report) -> &plumb::domain::OpenGoal {
+    let goals: Vec<_> = report
+        .open_goals
+        .iter()
+        .filter(|g| g.kind == plumb::domain::GoalKind::BrokenPremise)
+        .collect();
+    assert_eq!(goals.len(), 1, "{:#?}", report.open_goals);
+    goals[0]
+}
+
+#[test]
+fn a_revoked_premise_is_promoted_through_every_tier_to_the_raw_floor() {
+    let report = check_ladder(&LADDER.replace("RAW", "2"));
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+    let goal = broken_premise(&report);
+    assert_eq!(goal.observation.as_deref(), Some("summary"));
+    assert_eq!(goal.promotion_target.as_deref(), Some("raw"));
+    assert!(
+        goal.summary
+            .contains("promotion chain summary -> middle -> raw"),
+        "{goal:#?}"
+    );
+    assert_eq!(
+        report.findings["raw_fit"].disposition.class_key(),
+        "compared"
+    );
+
+    let far = check_ladder(&LADDER.replace("RAW", "20"));
+    assert_eq!(far.findings["raw_fit"].disposition.class_key(), "conflict");
+    assert_eq!(
+        broken_premise(&far).promotion_target.as_deref(),
+        Some("raw")
+    );
+}
+
+#[test]
+fn an_ambiguous_promotion_stops_and_a_cyclic_ladder_is_refused() {
+    let ambiguous = LADDER.replace("RAW", "2").replace(
+        "theory proposal",
+        "measurement raw_b : probe.ratio = 2 +- 1 {\n  supersedes_for middle when not regime.compression\n}\ntheory proposal",
+    );
+    let report = check_ladder(&ambiguous);
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+    let goal = broken_premise(&report);
+    assert_eq!(goal.promotion_target.as_deref(), Some("middle"));
+    assert!(
+        goal.summary
+            .contains("ambiguous promotion from `middle` to `raw`, `raw_b`"),
+        "{goal:#?}"
+    );
+
+    let cyclic = LADDER.replace("RAW", "2").replace(
+        "  supersedes_for middle when not regime.compression\n",
+        "  supersedes_for middle when not regime.compression\n  conditioned on raw_premise requires regime.compression\n",
+    ).replace(
+        "inference summary : probe.ratio = 2 +- 1 {\n",
+        "inference summary : probe.ratio = 2 +- 1 {\n  supersedes_for raw when not regime.compression\n",
+    );
+    let report = check_ladder(&cyclic);
+    assert!(
+        report.diagnostics.iter().any(|d| d.code.as_str() == "P0330"
+            && d.message
+                .contains("supersession of `raw` -> supersession of `summary`")),
+        "{:#?}",
+        report.diagnostics
+    );
+}
+
+const TIERED_REFEREE: &str = r#"
+role probe.ratio
+assumption regime.compression : RegimeApproximation
+assumption regime.template : RegimeApproximation
+inference summary : probe.ratio = 2 +- 1 {
+  conditioned on compressed requires regime.compression, regime.template
+}
+inference middle : probe.ratio = 2 +- 1 {
+  conditioned on reduced requires regime.template
+  supersedes_for summary when not regime.compression
+}
+measurement raw : probe.ratio = RAW +- 1 {
+  supersedes_for middle when not regime.template
+}
+scope frozen {
+  check ratio_block: summary accept chi2 <= 4
+}
+"#;
+
+fn audit_ladder(raw: &str, candidate: &str) -> plumb::check::Report {
+    audit_ladder_with(raw, "", candidate)
+}
+
+fn audit_ladder_with(raw: &str, policy: &str, candidate: &str) -> plumb::check::Report {
+    use plumb::syntax::span::{FileId, SourceFile};
+    plumb::check::audit_with_modules(
+        &[SourceFile::new("proposal.plumb", candidate)],
+        &std::collections::BTreeMap::from([(
+            "referee".into(),
+            SourceFile::with_id(
+                FileId(1),
+                "referee.plumb",
+                TIERED_REFEREE
+                    .replace("RAW", raw)
+                    .replace("scope frozen {\n", &format!("scope frozen {{\n{policy}")),
+            ),
+        )]),
+        &plumb::check::MemoryStore::default(),
+        "proposal",
+        "frozen",
+        None,
+    )
+}
+
+#[test]
+fn an_audit_routes_each_revoked_premise_down_to_the_raw_floor() {
+    let candidate = "import referee\ntheory proposal { x in [1, 3] predict probe.ratio = x }\n";
+    let report = audit_ladder("2", candidate);
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+    let block = &report.findings["frozen::ratio_block"];
+    assert_eq!(block.observed[0].name, "raw");
+    let route = &block.measures["supersession"];
+    assert!(
+        route.contains("summary -> middle when not regime.compression")
+            && route.contains("middle -> raw when not regime.template"),
+        "{route}"
+    );
+    assert_eq!(
+        report.audit_summary.as_ref().unwrap().status,
+        plumb::domain::AuditStatus::Consistent
+    );
+
+    let far = audit_ladder("20", candidate);
+    assert_eq!(
+        far.audit_summary.as_ref().unwrap().status,
+        plumb::domain::AuditStatus::Contradicted
+    );
+
+    // A candidate's own grant carries authority only where the scope allows it.
+    let granting = candidate.replace(
+        "predict probe.ratio = x",
+        "assume regime.template\n  predict probe.ratio = x",
+    );
+    let unallowed = audit_ladder("2", &granting);
+    assert_eq!(
+        unallowed.findings["frozen::ratio_block"].observed[0].name,
+        "raw"
+    );
+    let allowed = audit_ladder_with("2", "  allow regime.template\n", &granting);
+    let block = &allowed.findings["frozen::ratio_block"];
+    assert_eq!(block.observed[0].name, "middle", "{block:#?}");
+    assert_eq!(
+        allowed.audit_summary.as_ref().unwrap().status,
+        plumb::domain::AuditStatus::Consistent
+    );
+}
