@@ -1,0 +1,72 @@
+{
+ "schema_version": "plumb.axis_manifest/v1",
+ "id": "quintessence_chebyshev_orders",
+ "items": [
+  {
+   "id": "t0",
+   "role": "quintessence.chebyshev_coefficient",
+   "unit": "1",
+   "coordinate": "i=0"
+  },
+  {
+   "id": "t1",
+   "role": "quintessence.chebyshev_coefficient",
+   "unit": "1",
+   "coordinate": "i=1"
+  },
+  {
+   "id": "t2",
+   "role": "quintessence.chebyshev_coefficient",
+   "unit": "1",
+   "coordinate": "i=2"
+  },
+  {
+   "id": "t3",
+   "role": "quintessence.chebyshev_coefficient",
+   "unit": "1",
+   "coordinate": "i=3"
+  },
+  {
+   "id": "t4",
+   "role": "quintessence.chebyshev_coefficient",
+   "unit": "1",
+   "coordinate": "i=4"
+  },
+  {
+   "id": "t5",
+   "role": "quintessence.chebyshev_coefficient",
+   "unit": "1",
+   "coordinate": "i=5"
+  },
+  {
+   "id": "t6",
+   "role": "quintessence.chebyshev_coefficient",
+   "unit": "1",
+   "coordinate": "i=6"
+  },
+  {
+   "id": "t7",
+   "role": "quintessence.chebyshev_coefficient",
+   "unit": "1",
+   "coordinate": "i=7"
+  },
+  {
+   "id": "t8",
+   "role": "quintessence.chebyshev_coefficient",
+   "unit": "1",
+   "coordinate": "i=8"
+  },
+  {
+   "id": "t9",
+   "role": "quintessence.chebyshev_coefficient",
+   "unit": "1",
+   "coordinate": "i=9"
+  },
+  {
+   "id": "t10",
+   "role": "quintessence.chebyshev_coefficient",
+   "unit": "1",
+   "coordinate": "i=10"
+  }
+ ]
+}
