@@ -171,6 +171,16 @@ impl OpenGoal {
         }
     }
 
+    /// The role, observation, check or assumption the goal names, from its `id`.
+    pub fn target(&self) -> &str {
+        let prefix = format!(
+            "goal:{}:{}:",
+            self.block.as_deref().unwrap_or("module"),
+            self.kind.as_str()
+        );
+        self.id.strip_prefix(&prefix).unwrap_or(&self.id)
+    }
+
     /// The text of the first resolution path, or the summary when none applies.
     pub fn next_step(&self) -> String {
         self.resolution_paths

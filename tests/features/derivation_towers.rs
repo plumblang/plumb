@@ -298,6 +298,31 @@ fn a_candidate_proof_discharges_its_own_premise_without_granting_authority() {
     );
 }
 
+#[test]
+fn an_unproved_candidate_premise_suggests_checkers_but_a_referee_premise_does_not() {
+    let unproved = PROPOSAL
+        .replace(
+            "claim coupling_positive : forall x in [0, 2], coupling(x) > 0\n  discharges math.cand.coupling_positive\n  by certified_quadrature\n",
+            "",
+        )
+        .replace(
+            "assuming regime.compression, math.cand.coupling_positive",
+            "assuming regime.compression, math.cand.coupling_positive, math.referee_bound",
+        );
+    let report = audit_tower(&unproved);
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+    let suggested = |id: &str| {
+        let goal = report
+            .open_goals
+            .iter()
+            .find(|g| g.kind == plumb::domain::GoalKind::UnprovedAssumption && g.target() == id)
+            .unwrap_or_else(|| panic!("{id}: {:#?}", report.open_goals));
+        !goal.resolution_paths.is_empty()
+    };
+    assert!(suggested("math.cand.coupling_positive"));
+    assert!(!suggested("math.referee_bound"));
+}
+
 const LADDER: &str = r#"
 role probe.ratio
 assumption regime.compression : RegimeApproximation

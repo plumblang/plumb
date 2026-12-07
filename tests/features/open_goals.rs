@@ -494,8 +494,20 @@ compare steady_fits : reading ~ steady
 fn unproved(report: &Report) -> Vec<&str> {
     goals(report, GoalKind::UnprovedAssumption)
         .into_iter()
-        .map(|g| match g.resolution_paths.as_slice() {
-            [ResolutionPath::DischargeAssumption { assumption_id, .. }] => assumption_id.as_str(),
+        .map(OpenGoal::target)
+        .collect()
+}
+
+/// The unproved assumptions whose goal suggests discharging them with a claim.
+fn dischargeable(report: &Report) -> Vec<&str> {
+    goals(report, GoalKind::UnprovedAssumption)
+        .into_iter()
+        .filter_map(|g| match g.resolution_paths.as_slice() {
+            [ResolutionPath::DischargeAssumption { assumption_id, .. }] => {
+                assert_eq!(assumption_id, g.target());
+                Some(assumption_id.as_str())
+            }
+            [] => None,
             other => panic!("{other:#?}"),
         })
         .collect()
@@ -554,6 +566,68 @@ fn each_burn_down_target_is_an_unproved_assumption_goal_until_proved() {
     );
     assert!(blocking(&conflict).is_empty(), "{:#?}", conflict.open_goals);
     assert!(unproved(&conflict).contains(&"numeric.series_cutoff"));
+    assert!(dischargeable(&conflict).contains(&"numeric.series_cutoff"));
+}
+
+#[test]
+fn only_a_premise_the_module_may_discharge_suggests_checkers() {
+    let module = PREMISES.replace(
+        "assuming numeric.series_cutoff, math.sum",
+        "assuming numeric.series_cutoff, math.sum, regime.linear",
+    ) + "assumption regime.linear : RegimeApproximation \"Linear response suffices.\"\n";
+    let report = check(&module, &MemoryStore::default());
+    assert!(unproved(&report).contains(&"regime.linear"));
+    assert!(!dischargeable(&report).contains(&"regime.linear"));
+    assert!(dischargeable(&report).contains(&"numeric.series_cutoff"));
+    let goal = goals(&report, GoalKind::UnprovedAssumption)
+        .into_iter()
+        .find(|g| g.target() == "regime.linear")
+        .unwrap();
+    assert_eq!(goal.next_step(), goal.summary);
+
+    let rendered = plumb::report::render_goals(&report.open_goals);
+    assert!(rendered.contains("\n  - regime.linear\n"), "{rendered}");
+    assert!(!rendered.contains("  - \n"), "{rendered}");
+    assert!(
+        !rendered.contains("discharge `regime.linear`"),
+        "{rendered}"
+    );
+}
+
+const STD_PREMISE: &str = r#"
+assumption math.std_sum : MathematicalPremise "One and one make two."
+  states 1 + 1 == 2
+"#;
+
+fn check_with_std_premise(entry: SourceFile) -> Report {
+    let report = check_with_modules(
+        &[entry],
+        &BTreeMap::from([(
+            "std.demo_premises".into(),
+            SourceFile::with_id(FileId(1), "std/demo_premises.plumb", STD_PREMISE),
+        )]),
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+    report
+}
+
+#[test]
+fn a_standard_library_premise_suggests_no_workspace_discharge() {
+    let module = format!(
+        "import std.demo_premises\n{}",
+        PREMISES.replace(
+            "assuming numeric.series_cutoff, math.sum",
+            "assuming numeric.series_cutoff, math.sum, math.std_sum",
+        )
+    );
+    let workspace = check_with_std_premise(SourceFile::new("module.plumb", &module));
+    assert!(unproved(&workspace).contains(&"math.std_sum"));
+    assert!(!dischargeable(&workspace).contains(&"math.std_sum"));
+    assert!(dischargeable(&workspace).contains(&"numeric.series_cutoff"));
+
+    let std_entry = check_with_std_premise(SourceFile::new("std/demo_entry.plumb", &module));
+    assert!(dischargeable(&std_entry).contains(&"math.std_sum"));
 }
 
 #[test]
@@ -571,6 +645,12 @@ fn unproved_assumptions_never_change_the_status() {
     assert!(blocking(&report).is_empty(), "{:#?}", report.open_goals);
     assert!(
         unproved(&report).contains(&"numeric.truncation"),
+        "{:#?}",
+        report.open_goals
+    );
+    // A candidate never discharges a referee premise, so no checker is suggested.
+    assert!(
+        !dischargeable(&report).contains(&"numeric.truncation"),
         "{:#?}",
         report.open_goals
     );

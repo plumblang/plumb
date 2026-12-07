@@ -355,15 +355,11 @@ pub fn resolve_with_witness(
         for_each_path(&mut declarations.program, apply);
         witness_paths(witness, apply);
     });
-    let entry_is_std = !entry_names.is_empty()
+    declarations.program.entry_is_std = !entry_names.is_empty()
         && entry_names
             .iter()
             .all(|name| plumb_stdlib::is_std_module(name));
-    attach_claim_discharges(
-        &mut declarations.program,
-        entry_is_std,
-        &mut declarations.diagnostics,
-    );
+    attach_claim_discharges(&mut declarations.program, &mut declarations.diagnostics);
     composition::finish(&mut declarations);
     inherit_theory_members(&mut declarations.program, &mut declarations.diagnostics);
     infer_scalar_units(&mut declarations.program);
@@ -4342,21 +4338,60 @@ fn apply_rewrites(
     }
 }
 
+/// Why a claim cannot discharge a premise outside its trust domain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DischargeBarrier {
+    /// Only the standard library discharges a standard-library premise.
+    StdPremise,
+    /// Under an audit a candidate discharges only its own premises.
+    RefereePremise,
+}
+
+fn in_std(program: &ResolvedProgram, key: &str) -> bool {
+    program
+        .symbol_origins
+        .get(key)
+        .is_some_and(|(module, _)| match module.as_str() {
+            ENTRY => program.entry_is_std,
+            module => plumb_stdlib::is_std_module(module),
+        })
+}
+
+/// The barrier that keeps a claim, standard-library or audit candidate as flagged, from
+/// discharging `premise`.
+pub fn discharge_barrier(
+    program: &ResolvedProgram,
+    premise: &ResolvedAssumption,
+    claim_in_std: bool,
+    claim_is_candidate: bool,
+) -> Option<DischargeBarrier> {
+    if in_std(program, &premise.name) && !claim_in_std {
+        Some(DischargeBarrier::StdPremise)
+    } else if claim_is_candidate && !program.candidate_files.contains(&premise.span.file) {
+        Some(DischargeBarrier::RefereePremise)
+    } else {
+        None
+    }
+}
+
+/// Whether a claim written in the entry module could discharge `premise`: a declared premise of a
+/// dischargeable kind inside the entry's trust domain.
+pub fn entry_can_discharge(program: &ResolvedProgram, premise: &str) -> bool {
+    program.assumptions.get(premise).is_some_and(|premise| {
+        premise.kind.dischargeable()
+            && discharge_barrier(
+                program,
+                premise,
+                program.entry_is_std,
+                !program.candidate_files.is_empty(),
+            )
+            .is_none()
+    })
+}
+
 /// Records each claim's `discharges` on the premise it names, so a downstream module can prove a
 /// premise stated upstream. A premise outside the claim's trust domain stays undischarged.
-fn attach_claim_discharges(
-    program: &mut ResolvedProgram,
-    entry_is_std: bool,
-    diagnostics: &mut Vec<Diagnostic>,
-) {
-    let in_std = |p: &ResolvedProgram, key: &str| {
-        p.symbol_origins
-            .get(key)
-            .is_some_and(|(module, _)| match module.as_str() {
-                ENTRY => entry_is_std,
-                module => plumb_stdlib::is_std_module(module),
-            })
-    };
+fn attach_claim_discharges(program: &mut ResolvedProgram, diagnostics: &mut Vec<Diagnostic>) {
     let mut attached = Vec::new();
     for claim in program.claims.values() {
         for target in &claim.discharges {
@@ -4373,14 +4408,19 @@ fn attach_claim_discharges(
                 }
                 continue;
             };
-            let candidate = |span: Span| program.candidate_files.contains(&span.file);
-            if in_std(program, &name) && !in_std(program, &claim.name) {
+            let barrier = discharge_barrier(
+                program,
+                premise,
+                in_std(program, &claim.name),
+                program.candidate_files.contains(&claim.span.file),
+            );
+            if barrier == Some(DischargeBarrier::StdPremise) {
                 diagnostics.push(error(
                     Code::MethodGoalMismatch,
                     target.span,
                     format!("`{name}` is a standard library premise; only the standard library can discharge it"),
                 ));
-            } else if candidate(claim.span) && !candidate(premise.span) {
+            } else if barrier == Some(DischargeBarrier::RefereePremise) {
                 diagnostics.push(error(
                     Code::CandidateForbiddenItem,
                     target.span,

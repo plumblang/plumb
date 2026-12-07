@@ -9,8 +9,9 @@ use plumb_evaluate::graph::{Node, Target, lineage};
 use plumb_evaluate::ledger::axiom_report;
 use plumb_evaluate::roles::{ModelRef, missing_roles, model_ref};
 use plumb_syntax::ast::Stage;
-use plumb_syntax::ir::{ElaboratedProgram, ResolvedCompare};
+use plumb_syntax::ir::{ElaboratedProgram, ResolvedCompare, ResolvedProgram};
 use plumb_syntax::parser::type_text;
+use plumb_syntax::resolve::entry_can_discharge;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Open goals of the findings in `roots`, attributed to the obligation that blocks each of them.
@@ -46,6 +47,7 @@ pub(super) fn open_goals<'a>(
         goals.extend(goals_of.of(finding));
     }
     goals.extend(unproved_assumption_goals(
+        &program.resolved,
         roots
             .iter()
             .filter_map(|id| findings.get(*id))
@@ -55,25 +57,16 @@ pub(super) fn open_goals<'a>(
 }
 
 /// One goal per burn-down target of the reachable assumptions. These goals never block a check.
+/// Only a premise the entry module could discharge suggests checkers; any other target stays an
+/// acknowledged burn-down target with no action.
 fn unproved_assumption_goals<'a>(
+    p: &ResolvedProgram,
     ledgers: impl IntoIterator<Item = &'a AssumptionLedger>,
 ) -> Vec<OpenGoal> {
     axiom_report(ledgers, None)
         .burn_down_targets
         .into_iter()
         .map(|assumption| {
-            let checkers: &[&str] = match assumption.kind {
-                AssumptionKind::MathematicalPremise => &[
-                    "lean",
-                    "exact_symbolic",
-                    "interval_enclosure",
-                    "sos_certificate",
-                ],
-                AssumptionKind::NumericalApproximation => {
-                    &["certified_quadrature", "interval_enclosure", "lean"]
-                }
-                _ => &["finite_monotone_bound", "lean"],
-            };
             let kind = serde_json::to_value(assumption.kind)
                 .ok()
                 .and_then(|v| v.as_str().map(str::to_owned))
@@ -87,10 +80,21 @@ fn unproved_assumption_goals<'a>(
                     assumption.id, assumption.statement
                 ),
             );
-            goal.resolution_paths = vec![ResolutionPath::DischargeAssumption {
-                assumption_id: assumption.id,
-                suggested_checkers: checkers.iter().map(|c| (*c).to_owned()).collect(),
-            }];
+            if entry_can_discharge(p, &assumption.id) {
+                let checkers: &[&str] = match assumption.kind {
+                    AssumptionKind::MathematicalPremise => &[
+                        "lean",
+                        "exact_symbolic",
+                        "interval_enclosure",
+                        "sos_certificate",
+                    ],
+                    _ => &["certified_quadrature", "interval_enclosure", "lean"],
+                };
+                goal.resolution_paths = vec![ResolutionPath::DischargeAssumption {
+                    assumption_id: assumption.id,
+                    suggested_checkers: checkers.iter().map(|c| (*c).to_owned()).collect(),
+                }];
+            }
             goal
         })
         .collect()

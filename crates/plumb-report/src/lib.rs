@@ -188,9 +188,9 @@ fn goal_target(goal: &OpenGoal) -> String {
         .role
         .as_deref()
         .or(goal.observation.as_deref())
-        .unwrap_or_default();
+        .unwrap_or_else(|| goal.target());
     match goal.block.as_deref() {
-        Some(block) if !target.is_empty() => format!("{block} / {target}"),
+        Some(block) if target != block => format!("{block} / {target}"),
         Some(block) => block.to_owned(),
         None => target.to_owned(),
     }
