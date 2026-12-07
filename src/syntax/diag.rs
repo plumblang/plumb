@@ -147,7 +147,7 @@ impl Code {
                 "Check the spelling and qualification of the name, then declare it in scope or import the module that provides it."
             }
             Code::DuplicateDefinition => {
-                "Give the declarations distinct names or remove the redundant declaration."
+                "Give the declarations distinct names or remove the redundant declaration. A premise takes one discharging claim."
             }
             Code::UnknownImport => {
                 "Check the `import` path or run `plumb list modules` to find the module."
@@ -159,7 +159,7 @@ impl Code {
                 "Use a recognized Plumb unit symbol. If the name is a variable, insert `*` to multiply by it."
             }
             Code::MethodGoalMismatch => {
-                "Choose a verification method that accepts this goal shape, such as `exact_scaling` for a scaling invariance."
+                "Choose a verification method that accepts this goal shape, such as `exact_scaling` for a scaling invariance. A claim that discharges a premise must prove exactly the proposition the premise states, and only the standard library discharges its own premises."
             }
             Code::DimensionMismatch => {
                 "Check the units and arithmetic so the expression has the physical dimension required by the declaration or comparison."
