@@ -685,6 +685,18 @@ claim rvm_expansion_positive: forall z in [0, 2], forall om in [0.2, 0.4], foral
 
 Claims can also test theory-condition correspondence (`T supports cond(...)` / `T conflicts cond(...)`), supply explicit `witness x = ...`, and declare `assuming ...`.
 
+An `ode` proposition states that closed-form surrogates track the solution of an initial value problem within a residual and an error bound. Check it `by ode_residual` (see [Certify an ODE surrogate](07-checkers-and-diagnostics.md#certify-an-ode-surrogate)):
+
+```plumb
+-- Taylor polynomials of sin t and cos t for x' = v, v' = -x.
+claim oscillator:
+  ode t in [0, 1] {
+    x' = v from 0 ~ t - t^3 / 6 + t^5 / 120 - t^7 / 5040,
+    v' = -x from 1 ~ 1 - t^2 / 2 + t^4 / 24 - t^6 / 720 + t^8 / 40320
+  } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+```
+
 **`compare`** tests one or more observables against a model: a `theory` (each observed role is produced by the theory's one prediction onto it, or by a chain of rules), a named prediction group (which must target every observed role), another observable `obs1 ~ obs2`, or a `condition`:
 
 ```plumb

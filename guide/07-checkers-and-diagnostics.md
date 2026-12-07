@@ -14,10 +14,53 @@
 | `interval_enclosure` | Inequalities involving `sin`/`cos`/`tan`, `sinh`/`cosh`/`tanh`, `atan`/`asin`/`acos`, `log10`/`ln`/`exp`/`sqrt`, `let`, `if`, `deriv`, `certified_root`, `pi`, `pc` | Outward-rounded interval bounds, including table folds and reads whose row selection is determined throughout the input enclosure. |
 | `exact_quadrature` | Exact polynomial integrals | Exact integration of polynomial integrands. |
 | `certified_quadrature` | Transcendental integral bounds at a point or over a finite `forall` parameter box | Adaptive integration panels and parameter cells with outward-rounded enclosures. |
+| `ode_residual` | A proposed approximate solution (surrogate) of an ODE system, at a point or over a finite `forall` parameter box | The residual bound and a uniform error bound between the surrogate and the unique true solution, from Taylor-model cells and a logarithmic-norm Grönwall bound. |
 | `asymptotic_ratio` | Limit ratios with explicit remainder premises | Asymptotic limit ratio verification. |
 | `lean` | External machine-checked Lean 4 proofs and counterproofs | Verifies a sidecar proof (`by lean "proofs/file.lean"`), local Lake theorem (`by lean theorem Mod.thm from lake "formal" module Mod`), or explicit counterproof (`by lean refute ...`) against the generated target and checks the axioms it depends on. |
 
 In a quantified quadrature claim, each cell must satisfy the comparison. A certified violation on a cell gives a conflict. If the work budget runs out before Plumb decides the whole box, the claim returns `unresolved bound_too_loose`. Use an explicit error inequality to check the accuracy of a quadrature result over a box.
+
+### Certify an ODE surrogate
+
+An `ode` proposition states that a closed-form surrogate tracks the solution of an initial value problem:
+
+```plumb
+-- Degree-8 Taylor polynomial of exp(-k t).
+def decay_hat(t, k) = 1 - k * t + (k * t)^2 / 2 - (k * t)^3 / 6 + (k * t)^4 / 24 - (k * t)^5 / 120 + (k * t)^6 / 720 - (k * t)^7 / 5040 + (k * t)^8 / 40320
+
+claim decay_certificate: forall k in [0.5, 1],
+  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+```
+
+Each equation `y' = F from y0 ~ s` names a state `y`, its right-hand side `F`, its initial value `y0` at the start of the interval and the surrogate `s`. Separate equations with commas. `F` can read the time variable, every state and the enclosing `forall` parameters. The surrogate can read the time variable and the parameters. The initial value and both bounds can only read the parameters. `F` has the dimension of the state per unit of the time variable. The residual bound has that dimension too, and the error bound has the dimension of the state.
+
+The claim holds when, for every parameter point in the box, the system has a unique solution on the interval and every component stays within `error` of its surrogate. Plumb certifies this in three steps:
+
+- It differentiates each surrogate exactly and encloses its residual, the surrogate's derivative minus `F` evaluated on the surrogates, on adaptively split cells of the time-parameter box. Every enclosure must lie within `residual`.
+- It bounds the logarithmic norm (the largest row sum of the Jacobian of `F`, counting the diagonal entry with its sign and the others by magnitude) over the tube within `error` of the surrogates.
+- It chains a Grönwall bound across the cells, starting from the surrogates' miss at the initial values. The bound must stay strictly below `error`. The true solution therefore never leaves the tube, which also proves that it exists and is unique.
+
+| Result | Meaning |
+| --- | --- |
+| `conditional_result` | Both bounds hold over the whole box. The receipt records `cells`, `residual.hi`, `initial_defect.hi`, `log_norm.hi` and `error.hi`. |
+| `conflict` | The residual at a certified point exceeds `residual`, or a surrogate misses its initial value by more than `error`. The detail names the state and the point. |
+| `blocked domain_violation` | The interval or a parameter range is unbounded or empty, a bound is not a positive exact number, or `F` is undefined or has no bounded Jacobian on the tube (`sqrt(y)` at zero, a pole, `abs` at its kink). Without a Lipschitz bound, the solution need not be unique. |
+| `blocked unsupported` | A surrogate or `F` cannot be differentiated (for example, it reads a table row selected by a varying value). |
+| `unresolved bound_too_loose` | The work budget ran out (4096 cells, or a surrogate too large to differentiate), or the Grönwall bound reached `error`. Tighten or simplify the surrogate, shrink the box or declare a larger `error`. |
+
+Discharge a `NumericalApproximation` premise that states the same `ode` proposition. Its consumers then rest on the checked bound instead of an unproved approximation. Lean cannot check `ode` goals.
+
+### External solver certificates
+
+A stiff solver, an emulator or an AI agent can propose a surrogate, but Plumb never runs it. The proposer writes the surrogate's coefficients, its parameter box and its claimed bounds as table data. The `.plumb` module reads them and states the `ode` claim. Then `ode_residual` checks every number again with outward-rounded arithmetic. A wrong or over-optimistic proposal gives a conflict or an unresolved result, never a pass.
+
+- Write the surrogate as a finite sum over coefficient rows, for example `sum(r in coefficients, r["c"] * chebyshev(r["i"], u))` with `u` the time mapped onto `[-1, 1]`. `chebyshev` expands to exact polynomials, so `deriv` is exact.
+- Keep the degree modest. The work grows with the size of the expanded surrogate, and the cell budget is fixed. Degree 10 in time and 4 in one parameter certifies in a few seconds.
+- Claim a residual with a safety margin over the measured one (twice is typical). Estimate `error` from the same chained bound with a padded logarithmic norm.
+- Carry the certified error to observables with `forall` offsets bounded by `error` around the surrogate. Then enter the result as a `bounded` systematic, not as variance.
+
+[`examples/cosmology/ode_surrogate/`](../examples/cosmology/ode_surrogate/quintessence.plumb) certifies a thawing-quintessence trajectory from a SciPy-fitted Chebyshev surrogate, bounds `w_phi` today and compares the resulting `Omega_phi` with a reading. Its producer script pins its Python, NumPy and SciPy versions and reproduces the committed data exactly.
 
 ### Check a proof with Lean 4
 
