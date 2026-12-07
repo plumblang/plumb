@@ -214,7 +214,7 @@ fn broken_premise_lists_the_exact_missing_premises() {
         goal.missing_or_revoked_premises,
         ["regime.compression", "regime.template"]
     );
-    assert_eq!(goal.promotion_target, None);
+    assert!(goal.promotion_targets.is_empty());
     assert_eq!(
         goal.resolution_paths,
         [ResolutionPath::SupplyTransferBridge {
@@ -295,6 +295,44 @@ fn a_routed_block_names_the_deeper_prediction_it_needs() {
 }
 
 #[test]
+fn competing_tiers_without_a_budget_stay_an_ambiguous_promotion() {
+    let library = with_summary_block(REFEREE).replace(
+        "scope frozen {",
+        "measurement raw_a: probe.ratio = 2 +- 1 {\n  supersedes_for summary when not regime.compression\n}\nmeasurement raw_b: probe.ratio = 2 +- 1 {\n  supersedes_for summary when not regime.template\n}\nscope frozen {",
+    );
+    let report = audit(&library, CANDIDATE);
+    let goal = only(&report, GoalKind::BrokenPremise);
+    assert!(goal.promotion_targets.is_empty(), "{goal:#?}");
+    assert!(
+        goal.summary
+            .contains("ambiguous promotion from `summary` to `raw_a`, `raw_b`"),
+        "{goal:#?}"
+    );
+    let faced: Vec<_> = goal
+        .resolution_paths
+        .iter()
+        .filter_map(|path| match path {
+            ResolutionPath::PromoteViaSupersedes {
+                to_observations,
+                revoked_premises,
+                ..
+            } => Some((to_observations.clone(), revoked_premises.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        faced,
+        [
+            (
+                vec!["raw_a".to_owned()],
+                vec!["regime.compression".to_owned()]
+            ),
+            (vec!["raw_b".to_owned()], vec!["regime.template".to_owned()]),
+        ]
+    );
+}
+
+#[test]
 fn a_refused_supersession_keeps_the_candidate_bridge_first() {
     let route = |name: &str| {
         format!(
@@ -312,9 +350,13 @@ fn a_refused_supersession_keeps_the_candidate_bridge_first() {
         goal.missing_or_revoked_premises,
         ["regime.compression", "regime.template"]
     );
-    assert_eq!(goal.promotion_target.as_deref(), Some("raw_a"));
+    // Without a replacement budget neither the router nor the promotion picks a tier.
+    assert!(goal.promotion_targets.is_empty(), "{goal:#?}");
     assert!(
-        goal.summary.contains("supersession was refused"),
+        goal.summary.contains("supersession was refused")
+            && goal
+                .summary
+                .contains("ambiguous promotion from `summary` to `raw_a`, `raw_b`"),
         "{goal:#?}"
     );
     let actions: Vec<_> = goal.resolution_paths.iter().map(|p| p.action()).collect();
@@ -370,13 +412,13 @@ compare summary_fit : summary ~ proposal accept chi2 <= 4 by consistency_graph
     let goal = only(&report, GoalKind::BrokenPremise);
     assert_eq!(goal.block.as_deref(), Some("summary_fit"));
     assert_eq!(goal.missing_or_revoked_premises, ["regime.compression"]);
-    assert_eq!(goal.promotion_target.as_deref(), Some("raw_ratio"));
+    assert_eq!(goal.promotion_targets, ["raw_ratio"]);
     assert_eq!(
         goal.resolution_paths,
         [
             ResolutionPath::PromoteViaSupersedes {
                 from_observation: "summary".into(),
-                to_observation: "raw_ratio".into(),
+                to_observations: vec!["raw_ratio".into()],
                 revoked_premises: vec!["regime.compression".into()],
             },
             ResolutionPath::SupplyTransferBridge {

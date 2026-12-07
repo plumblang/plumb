@@ -459,6 +459,42 @@ fn act_dr6_bandpowers_replace_the_early_compression() {
 }
 
 #[test]
+fn act_dr6_bandpowers_and_calibration_prior_are_one_promotion_hop() {
+    let dir = tempfile::tempdir().unwrap();
+    let module = dir.path().join("module.plumb");
+    fs::write(
+        &module,
+        format!(
+            "import {ACT_MODULE}
+theory candidate {{
+  assume ontology.standard_bbn_recombination
+  predict early.theta_star = 0.0104112
+  predict cosmo.omega_b = 0.02249754018
+  predict early.omega_bc = 0.14168939108
+}}
+compare early : planck_pr4_camspec_compressed ~ candidate accept chi2 <= 9 by gaussian_ldlt
+"
+        ),
+    )
+    .unwrap();
+    let report = plumb::runner::run_check(&module, None).unwrap().report;
+    let goal = report
+        .open_goals
+        .iter()
+        .find(|g| g.observation.as_deref() == Some("planck_pr4_camspec_compressed"))
+        .unwrap_or_else(|| panic!("{:#?}", report.open_goals));
+    assert_eq!(
+        goal.promotion_targets,
+        ["act_dr6_calibration_prior", "act_dr6_cmb_only"]
+    );
+    assert!(!goal.summary.contains("ambiguous"), "{goal:#?}");
+    assert_eq!(
+        goal.next_step(),
+        "face `act_dr6_calibration_prior` and `act_dr6_cmb_only` together in place of `planck_pr4_camspec_compressed`"
+    );
+}
+
+#[test]
 fn act_dr6_floor_keeps_the_compression_for_early_lcdm_candidates() {
     let coordinates = "predict early.theta_star = 0.0104112
          predict cosmo.omega_b = 0.02249754018

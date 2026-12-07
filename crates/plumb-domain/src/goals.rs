@@ -40,7 +40,8 @@ pub enum ResolutionPath {
     },
     PromoteViaSupersedes {
         from_observation: String,
-        to_observation: String,
+        /// Every observation that replaces `from_observation` together.
+        to_observations: Vec<String>,
         revoked_premises: Vec<String>,
     },
     SupplyTransferBridge {
@@ -89,9 +90,19 @@ impl ResolutionPath {
             }
             Self::PromoteViaSupersedes {
                 from_observation,
-                to_observation,
+                to_observations,
                 ..
-            } => format!("face `{to_observation}` in place of `{from_observation}`"),
+            } => {
+                let together = if to_observations.len() > 1 {
+                    " together"
+                } else {
+                    ""
+                };
+                format!(
+                    "face `{}`{together} in place of `{from_observation}`",
+                    to_observations.join("` and `")
+                )
+            }
             Self::SupplyTransferBridge {
                 observation,
                 revoked_premises,
@@ -142,8 +153,9 @@ pub struct OpenGoal {
     pub theory: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing_or_revoked_premises: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub promotion_target: Option<String>,
+    /// The observations of the deepest tier the promotion reaches.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub promotion_targets: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resolution_paths: Vec<ResolutionPath>,
     pub summary: String,
@@ -165,7 +177,7 @@ impl OpenGoal {
             coordinate_axes: Vec::new(),
             theory: None,
             missing_or_revoked_premises: Vec::new(),
-            promotion_target: None,
+            promotion_targets: Vec::new(),
             resolution_paths: Vec::new(),
             summary,
         }

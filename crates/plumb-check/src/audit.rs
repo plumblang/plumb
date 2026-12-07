@@ -152,20 +152,24 @@ fn referee_modules<'a>(p: &'a ResolvedProgram, scope: &str) -> BTreeSet<&'a str>
     reached
 }
 
-/// Referee-owned tier transitions indexed by the compressed observation.
+/// Tier transitions indexed by the compressed observation.
 type Routes<'p> = BTreeMap<SymbolId, BTreeMap<SymbolId, (&'p str, BTreeSet<SymbolId>)>>;
 
-fn routes<'a>(p: &'a ResolvedProgram, scope: &str) -> Routes<'a> {
+/// The referee-owned routes of `scope` under an audit, or every declared route without a scope.
+fn routes<'a>(p: &'a ResolvedProgram, scope: Option<&str>) -> Routes<'a> {
     let mut routes = Routes::new();
-    if p.audit_scope.is_none() {
-        return routes;
-    }
-    let referee = referee_modules(p, scope);
+    let referee = match scope {
+        Some(_) if p.audit_scope.is_none() => return routes,
+        Some(scope) => Some(referee_modules(p, scope)),
+        None => None,
+    };
     for obs in p.observables.values().filter(|o| {
-        !p.candidate_files.contains(&o.span.file)
-            && p.symbol_origins
-                .get(&o.name)
-                .is_some_and(|(module, _)| referee.contains(module.as_str()))
+        referee.as_ref().is_none_or(|referee| {
+            !p.candidate_files.contains(&o.span.file)
+                && p.symbol_origins
+                    .get(&o.name)
+                    .is_some_and(|(module, _)| referee.contains(module.as_str()))
+        })
     }) {
         for stage in &obs.stages {
             if let Stage::SupersedesFor { target, unless } = &stage.node {
@@ -197,7 +201,7 @@ pub(super) fn routing_premises(
     use plumb_evaluate::graph::{Node, Target, lineage};
 
     let p = &program.resolved;
-    let routes = routes(p, scope);
+    let routes = routes(p, Some(scope));
     let assumptions: BTreeMap<_, _> = p
         .assumptions
         .keys()
@@ -250,50 +254,8 @@ pub(super) fn routing_premises(
     groups
 }
 
-/// The deeper observations declaring `supersedes_for observation when not ...` for any of
-/// `premises`, each with the premises it routes around. Under an audit only the referee's routes count.
-pub(super) fn promotion_targets(
-    p: &ResolvedProgram,
-    scope: Option<&str>,
-    observation: &str,
-    premises: &[String],
-) -> Vec<(String, Vec<String>)> {
-    let target = symbol_id(p, observation);
-    let revoked = |unless: &BTreeSet<SymbolId>| -> Vec<String> {
-        premises
-            .iter()
-            .filter(|premise| unless.contains(&symbol_id(p, premise)))
-            .cloned()
-            .collect()
-    };
-    let mut found = BTreeMap::new();
-    if let Some(scope) = scope {
-        for (name, unless) in routes(p, scope)
-            .remove(&target)
-            .into_iter()
-            .flat_map(|c| c.into_values())
-        {
-            found.insert(name.to_owned(), revoked(&unless));
-        }
-    } else {
-        for obs in p.observables.values() {
-            for stage in &obs.stages {
-                if let Stage::SupersedesFor { target: t, unless } = &stage.node
-                    && symbol_id(p, &t.dotted()) == target
-                {
-                    let unless = unless.iter().map(|u| symbol_id(p, &u.dotted())).collect();
-                    found.insert(obs.name.clone(), revoked(&unless));
-                }
-            }
-        }
-    }
-    found
-        .into_iter()
-        .filter(|(_, revoked)| !revoked.is_empty())
-        .collect()
-}
-
-/// Several observations supersede `from` for the revoked premises, so the chain stops there.
+/// Several observations supersede `from` for the revoked premises without a replacement budget
+/// that runs them together, so the promotion stops there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AmbiguousPromotion {
     pub from: String,
@@ -310,54 +272,148 @@ impl AmbiguousPromotion {
     }
 }
 
-/// The observations a model that revokes `premises` is promoted through by `supersedes_for`,
-/// starting at `observation` and ending at the first that requires none of them or has no
-/// deeper tier. Under an audit only the referee's routes count.
+/// How a model that revokes premises is promoted through `supersedes_for`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Promotion {
+    /// The observations faced at each tier after the starting observation. A tier holds every
+    /// observation that replaces the previous one jointly, as the audit router would.
+    pub tiers: Vec<Vec<String>>,
+    /// The first hop's targets, each with the revoked premises it routes around.
+    pub first: Vec<(String, Vec<String>)>,
+    pub ambiguous: Option<AmbiguousPromotion>,
+}
+
+/// Whether a scope declares a replacement budget naming every observation of `step`, so the
+/// referee intends them to run together.
+fn budgeted_anywhere(p: &ResolvedProgram, step: &Transition) -> bool {
+    p.scopes
+        .values()
+        .flat_map(|scope| &scope.entries)
+        .any(|entry| {
+            let ScopeEntry::AuditBlock { replacements, .. } = &entry.node else {
+                return false;
+            };
+            replacements.iter().any(|budget| {
+                let members: BTreeSet<_> = budget
+                    .observed
+                    .iter()
+                    .map(|path| symbol_id(p, &path.dotted()))
+                    .collect();
+                step.replacements.keys().all(|id| members.contains(id))
+            })
+        })
+}
+
+fn required_premises(program: &ElaboratedProgram, observations: &[String]) -> BTreeSet<SymbolId> {
+    use plumb_evaluate::graph::{Node, Target, lineage};
+    let p = &program.resolved;
+    let roots: Vec<&str> = observations.iter().map(String::as_str).collect();
+    lineage(program, &roots)
+        .into_iter()
+        .filter_map(|target| match target {
+            Target::Node(Node::Observable(name)) => Some(name),
+            _ => None,
+        })
+        .flat_map(|name| &p.observables[&name].stages)
+        .flat_map(|stage| match &stage.node {
+            Stage::Conditioned { requires, .. } => requires.as_slice(),
+            _ => &[],
+        })
+        .map(|path| symbol_id(p, &path.dotted()))
+        .collect()
+}
+
+/// The tiers a model that revokes `premises` at `observation` of `block` is promoted through by
+/// `supersedes_for`, ending where no revoked premise is required or no deeper tier exists. Each hop
+/// replaces an observation exactly as the audit router would; under an audit only the referee's
+/// routes and the block's replacement budgets count.
 pub fn promotion_chain(
     program: &ElaboratedProgram,
     scope: Option<&str>,
+    block: &str,
     observation: &str,
     premises: &[String],
-) -> Result<Vec<String>, AmbiguousPromotion> {
-    use plumb_evaluate::graph::{Node, Target, lineage};
+) -> Promotion {
     let p = &program.resolved;
-    let mut chain = vec![observation.to_owned()];
-    let mut missing = premises.to_vec();
-    while !missing.is_empty() {
-        let current = chain.last().expect("the chain starts at the observation");
-        let mut targets = promotion_targets(p, scope, current, &missing);
-        let next = match targets.len() {
-            0 => break,
-            1 => targets.remove(0).0,
-            _ => {
-                return Err(AmbiguousPromotion {
-                    from: current.clone(),
+    let routes = routes(p, scope);
+    let budgets = scope.and_then(|_| replacement_budgets(p, block));
+    let mut promotion = Promotion::default();
+    let mut tier = vec![observation.to_owned()];
+    let mut missing: BTreeMap<String, Vec<&str>> = BTreeMap::from([(
+        observation.to_owned(),
+        premises.iter().map(String::as_str).collect(),
+    )]);
+    loop {
+        let mut next = Vec::new();
+        let mut moved = false;
+        for member in &tier {
+            let step = missing.get(member).and_then(|revoked| {
+                Transition::of(
+                    p,
+                    routes.get(&symbol_id(p, member)),
+                    revoked.iter().copied(),
+                )
+            });
+            let Some(step) = step else {
+                next.push(member.clone());
+                continue;
+            };
+            let targets = step.targets();
+            if promotion.first.is_empty() {
+                promotion.first = targets
+                    .iter()
+                    .map(|(name, revoked)| {
+                        (
+                            name.clone(),
+                            revoked.iter().map(|r| (*r).to_owned()).collect(),
+                        )
+                    })
+                    .collect();
+            }
+            let budgeted = match budgets {
+                Some(budgets) => !budgets.is_empty(),
+                None => budgeted_anywhere(p, &step),
+            };
+            if step.ambiguous(budgeted) {
+                promotion.ambiguous = Some(AmbiguousPromotion {
+                    from: member.clone(),
                     targets: targets.into_iter().map(|(name, _)| name).collect(),
                 });
+                return promotion;
             }
-        };
-        // Preflight (P0330) refuses supersession cycles, so the walk ends.
-        chain.push(next);
-        let required: BTreeSet<SymbolId> = lineage(program, &[chain.last().unwrap().as_str()])
-            .into_iter()
-            .filter_map(|target| match target {
-                Target::Node(Node::Observable(name)) => Some(name),
-                _ => None,
+            moved = true;
+            next.extend(targets.into_iter().map(|(name, _)| name));
+        }
+        next.sort_unstable();
+        next.dedup();
+        // Preflight (P0330) refuses supersession cycles; a repeated tier still ends the walk.
+        if !moved || promotion.tiers.contains(&next) {
+            return promotion;
+        }
+        let revoked: BTreeSet<&str> = missing.values().flatten().copied().collect();
+        missing = next
+            .iter()
+            .map(|member| {
+                let required = required_premises(program, std::slice::from_ref(member));
+                let still: Vec<&str> = revoked
+                    .iter()
+                    .copied()
+                    .filter(|premise| required.contains(&symbol_id(p, premise)))
+                    .collect();
+                (member.clone(), still)
             })
-            .flat_map(|name| &p.observables[&name].stages)
-            .flat_map(|stage| match &stage.node {
-                Stage::Conditioned { requires, .. } => requires.as_slice(),
-                _ => &[],
-            })
-            .map(|path| symbol_id(p, &path.dotted()))
+            .filter(|(_, still)| !still.is_empty())
             .collect();
-        missing.retain(|premise| required.contains(&symbol_id(p, premise)));
+        tier = next.clone();
+        promotion.tiers.push(next);
+        if missing.is_empty() {
+            return promotion;
+        }
     }
-    Ok(chain)
 }
 
 pub(super) fn supersedable_observations(p: &ResolvedProgram, scope: &str) -> BTreeSet<SymbolId> {
-    routes(p, scope).into_keys().collect()
+    routes(p, Some(scope)).into_keys().collect()
 }
 
 fn route_dependencies(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> BTreeSet<String> {
@@ -404,7 +460,7 @@ pub(super) fn route_predecessors(
             .expect("audit block names include the scope");
         let routes = scope_routes
             .entry(scope)
-            .or_insert_with(|| routes(p, scope));
+            .or_insert_with(|| routes(p, Some(scope)));
         let mut todo: Vec<_> = cmp.observed.iter().map(Path::dotted).collect();
         let mut seen = BTreeSet::new();
         while let Some(name) = todo.pop() {
@@ -638,10 +694,74 @@ fn evaluate_scope_compare(
     finding
 }
 
-struct Transition<'a> {
-    replacements: BTreeMap<SymbolId, &'a str>,
-    premises: Vec<&'a str>,
+/// One supersession hop: the observations that replace one observation whose model withholds some
+/// premises, each with the withheld premises it routes around.
+struct Transition<'a, 'm> {
+    replacements: BTreeMap<SymbolId, (&'a str, Vec<&'m str>)>,
+    premises: Vec<&'m str>,
+    /// Some withheld premise is routed around by only part of the replacements.
     competing: bool,
+}
+
+impl<'a, 'm> Transition<'a, 'm> {
+    fn of(
+        p: &ResolvedProgram,
+        alternatives: Option<&BTreeMap<SymbolId, (&'a str, BTreeSet<SymbolId>)>>,
+        missing: impl IntoIterator<Item = &'m str>,
+    ) -> Option<Self> {
+        let missing: Vec<&'m str> = missing.into_iter().collect();
+        let mut by_requirement = BTreeMap::<&'m str, BTreeSet<SymbolId>>::new();
+        let mut replacements = BTreeMap::new();
+        for (replacement, (name, unless)) in alternatives.into_iter().flatten() {
+            let revoked: Vec<&'m str> = missing
+                .iter()
+                .copied()
+                .filter(|req| unless.contains(&symbol_id(p, req)))
+                .collect();
+            for req in &revoked {
+                by_requirement
+                    .entry(req)
+                    .or_default()
+                    .insert(replacement.clone());
+            }
+            if !revoked.is_empty() {
+                replacements.insert(replacement.clone(), (*name, revoked));
+            }
+        }
+        if replacements.is_empty() {
+            return None;
+        }
+        let competing = by_requirement
+            .values()
+            .any(|group| group.len() != replacements.len());
+        Some(Self {
+            replacements,
+            premises: by_requirement.into_keys().collect(),
+            competing,
+        })
+    }
+
+    /// Without a replacement budget, a hop is ambiguous when its replacements compete or when
+    /// several observations would have to run together.
+    fn ambiguous(&self, budgeted: bool) -> bool {
+        !budgeted && (self.competing || self.replacements.len() > 1)
+    }
+
+    fn names(&self) -> Vec<&'a str> {
+        let mut names: Vec<_> = self.replacements.values().map(|(name, _)| *name).collect();
+        names.sort_unstable();
+        names
+    }
+
+    fn targets(&self) -> Vec<(String, Vec<&'m str>)> {
+        let mut targets: Vec<_> = self
+            .replacements
+            .values()
+            .map(|(name, revoked)| ((*name).to_owned(), revoked.clone()))
+            .collect();
+        targets.sort();
+        targets
+    }
 }
 
 /// Replaces each observation of `compare` whose conditioning requirements the candidate does not
@@ -655,7 +775,7 @@ fn supersede(
 ) -> Result<Option<(ResolvedCompare, Vec<String>)>, String> {
     let p = &program.resolved;
     let (scope, _) = compare.name.rsplit_once("::").expect("scope block name");
-    let alternatives = routes(p, scope);
+    let alternatives = routes(p, Some(scope));
     let calibrated_only = compare.scope_alpha.is_some()
         && !compare
             .judges
@@ -671,34 +791,9 @@ fn supersede(
             continue;
         };
         let id = symbol_id(p, &target);
-        let mut by_requirement = BTreeMap::<_, BTreeSet<_>>::new();
-        let mut replacements = BTreeMap::new();
-        for (replacement, (name, unless)) in alternatives.get(&id).into_iter().flatten() {
-            for req in missing
-                .split(',')
-                .filter(|req| unless.contains(&symbol_id(p, req)))
-            {
-                by_requirement
-                    .entry(req)
-                    .or_default()
-                    .insert(replacement.clone());
-                replacements.insert(replacement.clone(), *name);
-            }
+        if let Some(step) = Transition::of(p, alternatives.get(&id), missing.split(',')) {
+            transitions.insert(id, step);
         }
-        if replacements.is_empty() {
-            continue;
-        }
-        let competing = by_requirement
-            .values()
-            .any(|group| group.len() != replacements.len());
-        transitions.insert(
-            id,
-            Transition {
-                replacements,
-                premises: by_requirement.into_keys().collect(),
-                competing,
-            },
-        );
     }
     if transitions.is_empty() {
         return Ok(None);
@@ -744,14 +839,13 @@ fn supersede(
             .entry(id)
             .or_default()
             .extend(step.replacements.keys().cloned());
-        needs_budget |= step.competing || step.replacements.len() > 1;
+        needs_budget |= step.ambiguous(false);
         needs_budget |= !calibrated_only
             && !matches!(
                 program.observable_shapes.get(&target),
                 Some(ObservableShape::Scalar { .. })
             );
-        let mut names = step.replacements.values().copied().collect::<Vec<_>>();
-        names.sort_unstable();
+        let names = step.names();
         notes.push(format!(
             "{target} -> {} when not {}",
             names.join(","),
@@ -780,7 +874,7 @@ fn supersede(
     next.observed = observed;
     if let Some((target, _)) = transitions
         .iter()
-        .find(|(_, step)| budgets.is_empty() && (step.competing || step.replacements.len() > 1))
+        .find(|(_, step)| step.ambiguous(!budgets.is_empty()))
     {
         let target = &target.1;
         return Err(format!(

@@ -366,7 +366,7 @@ fn a_revoked_premise_is_promoted_through_every_tier_to_the_raw_floor() {
     assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
     let goal = broken_premise(&report);
     assert_eq!(goal.observation.as_deref(), Some("summary"));
-    assert_eq!(goal.promotion_target.as_deref(), Some("raw"));
+    assert_eq!(goal.promotion_targets, ["raw"]);
     assert!(
         goal.summary
             .contains("promotion chain summary -> middle -> raw"),
@@ -385,10 +385,7 @@ fn a_revoked_premise_is_promoted_through_every_tier_to_the_raw_floor() {
 
     let far = check_ladder(&LADDER.replace("RAW", "20"));
     assert_eq!(far.findings["raw_fit"].disposition.class_key(), "conflict");
-    assert_eq!(
-        broken_premise(&far).promotion_target.as_deref(),
-        Some("raw")
-    );
+    assert_eq!(broken_premise(&far).promotion_targets, ["raw"]);
 }
 
 #[test]
@@ -400,7 +397,7 @@ fn an_ambiguous_promotion_stops_and_a_cyclic_ladder_is_refused() {
     let report = check_ladder(&ambiguous);
     assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
     let goal = broken_premise(&report);
-    assert_eq!(goal.promotion_target.as_deref(), Some("middle"));
+    assert_eq!(goal.promotion_targets, ["middle"]);
     assert!(
         goal.summary
             .contains("ambiguous promotion from `middle` to `raw`, `raw_b`"),
@@ -421,6 +418,28 @@ fn an_ambiguous_promotion_stops_and_a_cyclic_ladder_is_refused() {
                 .contains("supersession of `raw` -> supersession of `summary`")),
         "{:#?}",
         report.diagnostics
+    );
+}
+
+#[test]
+fn observations_a_budget_runs_together_are_one_promotion_hop() {
+    let joint = LADDER.replace("RAW", "2").replace(
+        "theory proposal",
+        "measurement raw_b : probe.ratio = 2 +- 1 {\n  supersedes_for middle when not regime.compression\n}\nscope together {\n  check middle_block: middle accept chi2 <= 4 when raw, raw_b accept chi2 <= 8\n}\ntheory proposal",
+    );
+    let report = check_ladder(&joint);
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+    let goal = broken_premise(&report);
+    assert_eq!(goal.promotion_targets, ["raw", "raw_b"]);
+    assert!(
+        goal.summary
+            .contains("promotion chain summary -> middle -> raw + raw_b")
+            && !goal.summary.contains("ambiguous"),
+        "{goal:#?}"
+    );
+    assert_eq!(
+        goal.next_step(),
+        "face `raw` and `raw_b` together in place of `summary`"
     );
 }
 

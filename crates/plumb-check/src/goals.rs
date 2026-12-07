@@ -1,6 +1,6 @@
 //! Typed open goals: what a module, theory or scope still needs before its findings settle.
 
-use super::audit::{Routed, block, promotion_chain, promotion_targets};
+use super::audit::{Routed, block, promotion_chain};
 use plumb_domain::goals::{GoalKind, OpenGoal, ResolutionPath, sort_goals, unit_suffix};
 use plumb_domain::{
     AssumptionKind, AssumptionLedger, Disposition, Finding, RefusalReason, UnassessedReason,
@@ -339,34 +339,40 @@ impl Goals<'_> {
                             observation: o.clone(),
                             revoked_premises: premises.clone(),
                         });
-                    for (deeper, revoked) in promotion_targets(p, self.scope, o, &premises) {
-                        goal.promotion_target.get_or_insert_with(|| deeper.clone());
+                    let promotion =
+                        promotion_chain(self.program, self.scope, self.id, o, &premises);
+                    if let Some(deepest) = promotion.tiers.last() {
+                        let revoked: BTreeSet<_> = promotion
+                            .first
+                            .iter()
+                            .flat_map(|(_, revoked)| revoked.iter().cloned())
+                            .collect();
                         goal.resolution_paths
                             .push(ResolutionPath::PromoteViaSupersedes {
                                 from_observation: o.clone(),
-                                to_observation: deeper,
-                                revoked_premises: revoked,
+                                to_observations: deepest.clone(),
+                                revoked_premises: revoked.into_iter().collect(),
                             });
+                        goal.promotion_targets.clone_from(deepest);
+                    } else {
+                        for (deeper, revoked) in &promotion.first {
+                            goal.resolution_paths
+                                .push(ResolutionPath::PromoteViaSupersedes {
+                                    from_observation: o.clone(),
+                                    to_observations: vec![deeper.clone()],
+                                    revoked_premises: revoked.clone(),
+                                });
+                        }
                     }
-                    match promotion_chain(self.program, self.scope, o, &premises) {
-                        Ok(mut chain) if chain.len() > 2 => {
-                            goal.summary
-                                .push_str(&format!("; promotion chain {}", chain.join(" -> ")));
-                            let deepest = chain.pop();
-                            for path in &mut goal.resolution_paths {
-                                if let ResolutionPath::PromoteViaSupersedes {
-                                    to_observation, ..
-                                } = path
-                                {
-                                    to_observation.clone_from(deepest.as_ref().unwrap());
-                                }
-                            }
-                            goal.promotion_target = deepest;
-                        }
-                        Ok(_) => {}
-                        Err(refusal) => {
-                            goal.summary.push_str(&format!("; {}", refusal.detail()));
-                        }
+                    if promotion.tiers.len() > 1 {
+                        let chain: Vec<_> = std::iter::once(o.clone())
+                            .chain(promotion.tiers.iter().map(|tier| tier.join(" + ")))
+                            .collect();
+                        goal.summary
+                            .push_str(&format!("; promotion chain {}", chain.join(" -> ")));
+                    }
+                    if let Some(ambiguous) = &promotion.ambiguous {
+                        goal.summary.push_str(&format!("; {}", ambiguous.detail()));
                     }
                     if refused.is_none() {
                         goal.resolution_paths.rotate_left(1);
