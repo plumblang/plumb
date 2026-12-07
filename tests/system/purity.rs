@@ -66,6 +66,9 @@ fn manifest_dependencies(manifest: &str) -> Vec<(String, String)> {
     for line in manifest.lines().map(str::trim) {
         if line.starts_with('[') {
             section = line.trim_matches(['[', ']']).to_string();
+            if let Some((table, name)) = section.rsplit_once("dependencies.") {
+                deps.push((format!("{table}dependencies"), name.to_string()));
+            }
         } else if section.ends_with("dependencies")
             && let Some(name) = line.split(['.', '=', ' ']).next()
             && !name.is_empty()
