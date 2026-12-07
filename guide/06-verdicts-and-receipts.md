@@ -288,7 +288,7 @@ next request, and each verdict is identical to a fresh command-line run.
 | `check` | `target`, optional `std`, `locked`, `no_cache`, `out`, `force`, `parent`, `deny` | `plumb --json check` |
 | `audit` | the `check` parameters plus optional `theory`, `scope`, `witness`, `fix` | `plumb --json audit` |
 | `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
-| `axioms` | `target`, optional `theory`, `scope`, `claim`, `std` | `plumb --json axioms` |
+| `axioms` | `target`, optional `theory`, `scope`, `claim`, `std`, `no_cache` | `plumb --json axioms` |
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |
 | `invalidate` | none | Drops the checked modules held in memory. |
 
@@ -330,7 +330,7 @@ Use `--json` for machine-readable CLI output. On `plumb check --json` and `plumb
 | `plumb fmt <file.plumb>... [--check]` | Format one or more `.plumb` modules into canonical layout. |
 | `plumb lock [path] [--check]` | Generate or verify `plumb.lock` (or `std/lock.json` for `std`), automatically pinning referenced `.lean` proofs and local Lake inputs. |
 | `plumb validate [path]` | Verify lockfiles, strict JSON schemas, every module, and every `expect`. |
-| `plumb axioms <file.plumb> [--theory <name>] [--scope <name>] [--claim <name>]` | Group the assumptions a module, audit or claim rests on into discharged, postulates, calibration floor, burn-down targets and tested domain. |
+| `plumb axioms <file.plumb> [--theory <name>] [--scope <name>] [--claim <name>] [--no-cache]` | Group the assumptions a module, audit or claim rests on into discharged, postulates, calibration floor, burn-down targets and tested domain. |
 | `plumb trace <receipt.json> [check]` | Print the full transitive assumption, bias, and discharged-premise/Lean-axiom chain for a receipt. |
 | `plumb compare <left.json> <right.json>` | Run the comparability gate across two receipts. |
 | `plumb show <receipt.json \| checker \| module \| scope>` | Inspect a receipt, checker, standard library module or scope. |
@@ -361,7 +361,7 @@ Use `plumb show <scope>` for a scope's observations and budgets.
   unpinned local referee, and an existing `--out` attempt without `--force`.
 - **`3`** means an internal or I/O execution error.
 
-Dense covariance checks can reuse an authenticated positive-definiteness certificate in your private cache, recording reused certificate keys in `certificate_memo_hits`. Repeated `plumb audit` runs with unchanged inputs, witness/fix files, lockfiles, flags, and Plumb build ID can also reuse an authenticated cached audit result to skip redundant consistency searches while emitting a deterministic receipt and report. When a module imports other modules, Plumb also keeps an authenticated checked result for the claims and fits each imported module declares, keyed to that module's exact source, the data files it reads, and the modules it imports. Rewording a comment or changing the layout of an imported module keeps the results of the modules that import it; changing any declaration, expression or proof re-checks them. Lean proofs, comparisons and anything that depends on them are always checked again, and cached results never change a verdict, receipt or report. Use `--no-cache` with `check`, `audit`, `parity`, or `validate` to force a fresh uncached evaluation. Set `PLUMB_CACHE_DIR` to choose an owner-only cache directory outside the workspace, and use `plumb cache status` or `plumb cache clean` to inspect or clear it.
+Dense covariance checks can reuse an authenticated positive-definiteness certificate in your private cache, recording reused certificate keys in `certificate_memo_hits`. Repeated `plumb audit` runs with unchanged inputs, witness/fix files, lockfiles, flags, and Plumb build ID can also reuse an authenticated cached audit result to skip redundant consistency searches while emitting a deterministic receipt and report. When a module imports other modules, Plumb also keeps an authenticated checked result for the claims and fits each imported module declares, keyed to that module's exact source, the data files it reads, and the modules it imports. Rewording a comment or changing the layout of an imported module keeps the results of the modules that import it; changing any declaration, expression or proof re-checks them. Lean proofs, comparisons and anything that depends on them are always checked again, and cached results never change a verdict, receipt or report. Use `--no-cache` with `check`, `audit`, `goals`, `axioms`, `parity`, or `validate` to force a fresh uncached evaluation. Set `PLUMB_CACHE_DIR` to choose an owner-only cache directory outside the workspace, and use `plumb cache status` or `plumb cache clean` to inspect or clear it.
 
 A successful linear fit writes its emitted views under `body.emitted`. Each
 view includes named axes with roles and units, certified mean and statistical

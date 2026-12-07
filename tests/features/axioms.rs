@@ -381,3 +381,39 @@ fn unknown_selections_and_malformed_modules_are_refused() {
     let error: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(error["status"], "error");
 }
+
+#[test]
+fn axioms_no_cache_reads_and_writes_no_cached_module_results() {
+    let dir = tempdir().unwrap();
+    let cache = tempdir().unwrap();
+    fs::write(
+        dir.path().join("up.plumb"),
+        "claim sum_is_two : 1 + 1 == 2\n  by exact_rational\n\nassumption math.sum : MathematicalPremise \"One and one make two.\"\n  states 1 + 1 == 2\n  discharged by sum_is_two\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("main.plumb"),
+        "import up\n\nclaim three : 3 == 3\n  assuming math.sum\n  by exact_rational\n",
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .current_dir(dir.path())
+            .env("PLUMB_CACHE_DIR", cache.path().join("plumb"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        out.stdout
+    };
+    run(&["lock"]);
+    let modules = cache.path().join("plumb/modules");
+    let artifacts = || fs::read_dir(&modules).map_or(0, |d| d.count());
+    let uncached = run(&["--json", "axioms", "main.plumb", "--no-cache"]);
+    assert_eq!(artifacts(), 0);
+    let cached = run(&["--json", "axioms", "main.plumb"]);
+    assert!(artifacts() > 0);
+    assert_eq!(uncached, cached);
+    let report: Value = serde_json::from_slice(&uncached).unwrap();
+    assert_eq!(ids(&report, "discharged"), ["math.sum"]);
+}

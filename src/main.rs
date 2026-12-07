@@ -324,6 +324,9 @@ enum Commands {
         /// Path to a local standard library overriding embedded std.
         #[arg(long)]
         std: Option<PathBuf>,
+        /// Disable the on-disk evaluation cache (certificates, scope packs, audits, and checked modules).
+        #[arg(long)]
+        no_cache: bool,
     },
     #[command(about = "Print the full transitive assumption and bias chain for a receipt")]
     Trace {
@@ -634,6 +637,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             scope,
             claim,
             std,
+            no_cache,
         } => axioms_command(
             cli.json,
             target,
@@ -642,6 +646,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 scope,
                 claim,
                 std,
+                no_cache,
             },
             &mut Out::Stdout,
             &mut CheckCache::default(),
@@ -1529,6 +1534,7 @@ struct AxiomsQuery {
     scope: Option<String>,
     claim: Option<String>,
     std: Option<PathBuf>,
+    no_cache: bool,
 }
 
 fn axioms_command(
@@ -1543,6 +1549,7 @@ fn axioms_command(
         scope,
         claim,
         std,
+        no_cache,
     } = query;
     let on_error = |error, sink: &mut Out| {
         emit_static_error(json, None, error, Some(target.as_path()), false, sink)
@@ -1559,7 +1566,7 @@ fn axioms_command(
     let std = std.or_else(default_std_root);
     let options = RunOptions {
         parent: None,
-        cache: true,
+        cache: !no_cache,
         boltzmann: None,
         fix: None,
     };

@@ -117,6 +117,8 @@ struct AxiomsParams {
     claim: Option<String>,
     #[serde(default)]
     std: Option<PathBuf>,
+    #[serde(default)]
+    no_cache: bool,
 }
 
 #[derive(Deserialize)]
@@ -259,9 +261,14 @@ impl Server {
                     scope: p.scope,
                     claim: p.claim,
                     std: p.std,
+                    no_cache: p.no_cache,
                 };
-                let outcome =
-                    super::axioms_command(true, p.target, query, &mut out, &mut self.cache);
+                let cache = if p.no_cache {
+                    &mut fresh
+                } else {
+                    &mut self.cache
+                };
+                let outcome = super::axioms_command(true, p.target, query, &mut out, cache);
                 (outcome, true)
             }
             Method::Show => {
