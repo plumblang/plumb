@@ -1,0 +1,3 @@
+{"schema_version": "plumb.axis_manifest/v1", "id": "act_dr6_calibration_axes", "items": [
+    {"id": "a_act", "role": "cmb.act_dr6_calibration", "unit": "1", "coordinate": ""}
+]}

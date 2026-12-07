@@ -1303,15 +1303,17 @@
     },
     "std.cosmology.cmb.act_dr6_spectra": {
       "path": "cosmology/cmb/act_dr6_spectra.plumb",
-      "sha256": "59f9ea6da4dcddfa19cef89b1b86ddc77253e1f694421144fff39b9a3564631c",
-      "byte_length": 6127,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "87decb9adbd12ccf3ccf2748da461168efe2d9aa77c26fec1c00840bf596e564",
+      "byte_length": 7047,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.recombination",
         "std.cosmology.cmb.early_lcdm"
       ],
       "artifacts": [
+        "data/act_dr6_calibration.axes.json",
+        "data/act_dr6_calibration_cmbonly_cross.csv",
         "data/act_dr6_cmbonly.axes.json",
         "data/act_dr6_cmbonly_bandpowers.csv",
         "data/act_dr6_cmbonly_covariance.csv"
@@ -3223,6 +3225,16 @@
     }
   },
   "artifacts": {
+    "data/act_dr6_calibration.axes.json": {
+      "path": "data/act_dr6_calibration.axes.json",
+      "sha256": "c68e0c3349d66a44c95d61ee2d735233879a85cb6662f4b40c1a15e1c4f20657",
+      "byte_length": 179
+    },
+    "data/act_dr6_calibration_cmbonly_cross.csv": {
+      "path": "data/act_dr6_calibration_cmbonly_cross.csv",
+      "sha256": "b21ba71710c3fe6a923a8a870a54de9b1de8ffec70abbb5e6fc3c7b4c7e62ff6",
+      "byte_length": 270
+    },
     "data/act_dr6_cmbonly.axes.json": {
       "path": "data/act_dr6_cmbonly.axes.json",
       "sha256": "29396f4113c1519e5ecb3412f7763d5cc6162512a9aa7a8b8be359c767275e7f",

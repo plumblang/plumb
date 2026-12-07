@@ -30,13 +30,18 @@ assumption stat.act_dr6_lite_marginal: StatisticalModel "Use the released Gaussi
 
 assumption stat.act_dr6_external_calibration: StatisticalModel "Use the Gaussian overall calibration prior of the ACT-alone fit at the same supplied A_act."
 
+assumption stat.act_dr6_calibration_factorized: StatisticalModel "The released CMB-only covariance is conditional on A_act, and the DR6-ACT-lite likelihood multiplies in the calibration prior as an independent Gaussian factor. Both rest on Planck HFI temperature maps, so the prior has zero covariance with the bandpowers only through this factorization."
+
 -- §V.3 refines each array-band calibration against Planck temperature maps.
--- DR6-ACT-lite yamls/act-lcdm.yaml, cal_dip_prior: A_act ~ N(1, 0.003). The
--- release multiplies this prior into the bandpower likelihood as a separate
--- factor; its tag names that map-level ACT-Planck calibration.
-inference act_dr6_calibration_prior: cmb.act_dr6_calibration = 1 +- 0.003 {
-  assuming stat.act_dr6_external_calibration
-  derived from benchmark.act_dr6_planck_map_calibration
+-- DR6-ACT-lite yamls/act-lcdm.yaml, cal_dip_prior: A_act ~ N(1, 0.003).
+artifact act_dr6_calibration_axes: Axes
+  from "data/act_dr6_calibration.axes.json"
+  rows 1
+
+inference act_dr6_calibration_prior: Vector[act_dr6_calibration_axes, Dimensionless] {
+  value 1
+  noise gaussian(sigma = 0.003) assuming stat.act_dr6_external_calibration
+  derived from benchmark.act_dr6_planck_map_calibration, benchmark.planck_hfi_high_ell_sky
   supersedes_for planck_pr4_camspec_compressed when not regime.early_cmb_compression, ontology.standard_bbn_recombination
 }
 
@@ -72,6 +77,18 @@ inference act_dr6_cmb_only: Vector[act_dr6_cmbonly_axes, K^2] {
   conditioned on act_dr6_lensed_spectra requires regime.lensed_primary_cmb_spectra, regime.act_dr6_foreground_model, calibration.act_dr6_lite_response
   supersedes_for planck_pr4_camspec_compressed when not regime.early_cmb_compression, ontology.standard_bbn_recombination
 }
+
+-- The release multiplies the calibration prior into the bandpower likelihood
+-- as a separate factor (act_dr6_cmbonly.py with act-lcdm.yaml), so the
+-- cross-covariance is zero.
+artifact act_dr6_calibration_cmbonly_cross: CSV
+  from "data/act_dr6_calibration_cmbonly_cross.csv"
+  axes act_dr6_calibration_axes, act_dr6_cmbonly_axes
+  layout matrix
+  rows 1
+
+correlated act_dr6_calibration_factor: act_dr6_calibration_prior, act_dr6_cmb_only
+  cov act_dr6_calibration_cmbonly_cross assuming stat.act_dr6_calibration_factorized
 
 -- Convert a CAMB backend D_ell (CMB_outputscale = 1, temp_cmb = 2.7255 K) to K^2.
 def act_dr6_camb_power(D_ell): K^2 = D_ell * (2.7255 K)^2

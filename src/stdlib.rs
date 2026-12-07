@@ -1381,6 +1381,14 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
 
 pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
+        "data/act_dr6_calibration.axes.json",
+        include_str!("../std/data/act_dr6_calibration.axes.json"),
+    ),
+    (
+        "data/act_dr6_calibration_cmbonly_cross.csv",
+        include_str!("../std/data/act_dr6_calibration_cmbonly_cross.csv"),
+    ),
+    (
         "data/act_dr6_cmbonly.axes.json",
         include_str!("../std/data/act_dr6_cmbonly.axes.json"),
     ),
