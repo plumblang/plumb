@@ -371,7 +371,7 @@ pub fn run_check_in(
     ) {
         Ok(parsed) => match parsed.prepare(&loaded.store, None) {
             Ok(mut prepared) => {
-                cache.seed(&mut prepared, &mut loaded, disk.as_ref(), &session);
+                cache.seed(&mut prepared, &mut loaded, "", disk.as_ref(), &session);
                 lean::check_prepared(
                     &prepared,
                     &loaded.store,
@@ -682,7 +682,21 @@ fn audit_in(
         memory: certificates.as_deref(),
     };
     let session = warm.session();
-    cache.seed(&mut prepared, &mut loaded, disk.as_ref(), &session);
+    let selection = serde_json::to_string(&(
+        "audit",
+        theory,
+        scope,
+        witness_sha.as_deref(),
+        fix_sha.as_deref(),
+    ))
+    .expect("audit selection serializes");
+    cache.seed(
+        &mut prepared,
+        &mut loaded,
+        &selection,
+        disk.as_ref(),
+        &session,
+    );
     let report = lean::check_prepared(
         &prepared,
         &loaded.store,

@@ -208,10 +208,13 @@ pub fn seed_requests(prepared: &Prepared) -> BTreeMap<FileId, BTreeMap<String, S
 }
 
 /// Hash of everything in the importing program that a claim or fit kernel may read: the
-/// canonical form of every elaborated item, imports and symbol origins, and the audit selection.
-/// Only the claims, comparisons and definitions declared in the entry module are left out; no
-/// kernel of an imported claim or fit can reach them, so editing them keeps upstream results.
-pub fn context_sha256(prepared: &Prepared) -> String {
+/// canonical form of every elaborated item (with the bytes of every data artifact), imports and
+/// symbol origins, the audit fields of the program, and `selection`, the run's audit theory,
+/// scope, witness and fix. Only the claims and comparisons declared in the entry module are left
+/// out: no kernel of an imported claim or fit reads them, and no other item can name them in a
+/// way the kernel evaluates. Entry definitions stay in, because a hashed item such as a
+/// `correlated` covariance refers to a definition by name only.
+pub fn context_sha256(prepared: &Prepared, selection: &str) -> String {
     let program = &prepared.program;
     let p = &program.resolved;
     let entry = |file: FileId| prepared.entry_files.contains(&file);
@@ -227,12 +230,6 @@ pub fn context_sha256(prepared: &Prepared) -> String {
             .values()
             .filter(|c| entry(c.span.file))
             .map(|c| format!("compare:{}", c.name)),
-    );
-    skipped.extend(
-        p.defs
-            .iter()
-            .filter(|(_, d)| entry(d.span.file))
-            .map(|(name, _)| format!("def:{name}")),
     );
     let items: BTreeMap<&str, String> = program
         .canonical_items
@@ -268,6 +265,7 @@ pub fn context_sha256(prepared: &Prepared) -> String {
         candidate_grants,
         p.entry_is_std(),
         p.backend_point,
+        selection,
     ))
     .expect("context fields serialize");
     sha256_hex(&bytes)

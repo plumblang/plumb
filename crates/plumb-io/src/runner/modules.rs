@@ -129,10 +129,12 @@ impl CheckCache {
     /// Seeds `prepared` with the kernel results of upstream claims and fits from checked module
     /// artifacts, evaluating and storing those that are missing. Without a private cache or
     /// memory-backed server nothing is seeded, so every obligation is evaluated in place.
+    /// `selection` names the audit theory, scope, witness and fix of the run, empty for a check.
     pub fn seed(
         &mut self,
         prepared: &mut Prepared,
         loaded: &mut LoadedProgram,
+        selection: &str,
         disk: Option<&DiskMemo>,
         session: &CertificateSession,
     ) {
@@ -143,7 +145,7 @@ impl CheckCache {
         if requests.is_empty() {
             return;
         }
-        let context = context_sha256(prepared);
+        let context = context_sha256(prepared, selection);
         let by_file: BTreeMap<FileId, String> = loaded
             .modules
             .iter()

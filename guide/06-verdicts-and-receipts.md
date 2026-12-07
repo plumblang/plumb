@@ -300,9 +300,9 @@ verifies its built-in standard library in full before the first such request.
 `params` is a JSON object. An `id` is a whole number from 0 to 2^64 − 1 or a
 string and is echoed back unchanged. For `check`, `audit`, `goals` and `axioms`, `modules` counts the
 imported modules whose checked results were `reused` or freshly `checked`, and
-the upstream claims and fits `seeded` from them. Editing only the claims,
-comparisons and definitions of the module you check reuses the results of the
-modules it imports.
+the upstream claims and fits `seeded` from them. Editing only the claims and
+comparisons of the module you check reuses the results of the modules it
+imports.
 
 A request that cannot be served gets a structured error, and the server keeps
 running:
@@ -366,7 +366,7 @@ Use `plumb show <scope>` for a scope's observations and budgets.
   unpinned local referee, and an existing `--out` attempt without `--force`.
 - **`3`** means an internal or I/O execution error.
 
-Dense covariance checks can reuse an authenticated positive-definiteness certificate in your private cache, recording reused certificate keys in `certificate_memo_hits`. Repeated `plumb audit` runs with unchanged inputs, witness/fix files, lockfiles, flags, and Plumb build ID can also reuse an authenticated cached audit result to skip redundant consistency searches while emitting a deterministic receipt and report. When a module imports other modules, Plumb also keeps an authenticated checked result for the claims and fits each imported module declares, keyed to that module's exact source, the data files it reads, and everything else the checked program declares except the claims, comparisons and definitions of the file you check. Editing those, or rewording comments and changing the layout of any module, keeps the results; any other change re-checks them. Whether an imported claim or fit runs, and the assumptions and discharges recorded for it, always come from the program you check. Lean proofs, comparisons and anything that depends on them are always checked again, and cached results never change a verdict, receipt or report. Use `--no-cache` with `check`, `audit`, `goals`, `axioms`, `parity`, or `validate` to force a fresh uncached evaluation. Set `PLUMB_CACHE_DIR` to choose an owner-only cache directory outside the workspace, and use `plumb cache status` or `plumb cache clean` to inspect or clear it.
+Dense covariance checks can reuse an authenticated positive-definiteness certificate in your private cache, recording reused certificate keys in `certificate_memo_hits`. Repeated `plumb audit` runs with unchanged inputs, witness/fix files, lockfiles, flags, and Plumb build ID can also reuse an authenticated cached audit result to skip redundant consistency searches while emitting a deterministic receipt and report. When a module imports other modules, Plumb also keeps an authenticated checked result for the claims and fits each imported module declares, keyed to that module's exact source, the data files it reads, and everything else the checked program declares except the claims and comparisons of the file you check. Editing those, or rewording comments and changing the layout of any module, keeps the results; any other change re-checks them. Whether an imported claim or fit runs, and the assumptions and discharges recorded for it, always come from the program you check. Lean proofs, comparisons and anything that depends on them are always checked again, and cached results never change a verdict, receipt or report. Use `--no-cache` with `check`, `audit`, `goals`, `axioms`, `parity`, or `validate` to force a fresh uncached evaluation. Set `PLUMB_CACHE_DIR` to choose an owner-only cache directory outside the workspace, and use `plumb cache status` or `plumb cache clean` to inspect or clear it.
 
 A successful linear fit writes its emitted views under `body.emitted`. Each
 view includes named axes with roles and units, certified mean and statistical

@@ -1,5 +1,8 @@
 use plumb::runner::modules::{CheckCache, ModuleStats};
-use plumb::runner::{BUILD_ID, CheckRun, RunOptions, RunPolicy, lock_dir, memo::mac, run_check_in};
+use plumb::runner::{
+    AuditSelection, BUILD_ID, CheckRun, RunOptions, RunPolicy, lock_dir, memo::mac, run_audit_in,
+    run_check_in,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -237,7 +240,30 @@ const ADVERSARIAL: &[Workspace] = &[
         ],
         "import up\n\ntheory point { predict phot.magnitude = 2 mag }\ncompare uses: stacked.p ~ point accept chi2 <= 100 by gaussian_ldlt\n",
     ),
+    (
+        "entry definition sets the covariance of an upstream joint fit",
+        &[
+            ("up.plumb", JOINT_FIT),
+            (
+                "main.plumb",
+                "import up\n\ndef k = 0.5 mag^2\ncorrelated pair: prior, later cov k\ntheory point { predict phot.magnitude = 2 mag }\ncompare uses: original.p ~ point accept chi2 <= 100 by gaussian_ldlt\n",
+            ),
+        ],
+        "import up\n\ndef k = -0.5 mag^2\ncorrelated pair: prior, later cov k\ntheory point { predict phot.magnitude = 2 mag }\ncompare uses: original.p ~ point accept chi2 <= 100 by gaussian_ldlt\n",
+    ),
 ];
+
+const JOINT_FIT: &str = r#"role phot.magnitude: mag
+artifact params: Axes from "params.json"
+artifact joint_rows: Axes from "joint_rows.json"
+artifact joint_design: CSV layout matrix from "joint.csv" axes params, joint_rows
+measurement prior: phot.magnitude {value 0 mag noise gaussian(sigma = 1 mag)}
+measurement later: phot.magnitude {value 4 mag noise gaussian(sigma = 1 mag)}
+fit original: prior, later ~ linear(joint_design)
+  emit (p: phot.magnitude = q["p"])
+  accept chi2 <= 10
+  by validated_gls
+"#;
 
 const PINNED_FITS: &str = r#"role phot.magnitude: mag
 artifact prior_rows: Axes from "prior.json"
@@ -260,23 +286,29 @@ fit stacked: later ~ linear(later_design)
 
 fn write_workspace(root: &Path, files: &[(&str, &str)], benign: &str) -> PathBuf {
     fs::create_dir_all(root).unwrap();
-    let axis = |id: &str| {
+    let axis = |ids: &[&str]| {
+        let items: Vec<_> = ids
+            .iter()
+            .map(|id| serde_json::json!({"id": id, "role": "phot.magnitude", "unit": "mag", "coordinate": ""}))
+            .collect();
         serde_json::json!({
             "schema_version": "plumb.axis_manifest/v1",
             "id": "manifest",
-            "items": [{"id": id, "role": "phot.magnitude", "unit": "mag", "coordinate": ""}],
+            "items": items,
         })
         .to_string()
     };
-    for (name, id) in [
-        ("prior.json", "prior"),
-        ("later.json", "later"),
-        ("params.json", "p"),
+    for (name, ids) in [
+        ("prior.json", &["prior"][..]),
+        ("later.json", &["later"]),
+        ("params.json", &["p"]),
+        ("joint_rows.json", &["prior", "later"]),
     ] {
-        fs::write(root.join(name), axis(id)).unwrap();
+        fs::write(root.join(name), axis(ids)).unwrap();
     }
     fs::write(root.join("prior.csv"), "1\n").unwrap();
     fs::write(root.join("later.csv"), "1\n").unwrap();
+    fs::write(root.join("joint.csv"), "1,1\n").unwrap();
     for (name, text) in files {
         fs::write(root.join(name), text).unwrap();
     }
@@ -323,11 +355,27 @@ fn importer_declarations_reach_reused_upstream_results() {
             expected,
             "{label}: rewarmed"
         );
+        // The same entry file rewritten in place, then restored.
+        let original = fs::read_to_string(&main).unwrap();
+        fs::write(&main, fs::read_to_string(&benign).unwrap()).unwrap();
+        lock_dir(tmp.path()).unwrap();
+        assert_eq!(
+            check(&main, &mut cache).report,
+            uncached(&main).report,
+            "{label}: rewritten"
+        );
+        fs::write(&main, original).unwrap();
+        lock_dir(tmp.path()).unwrap();
+        assert_eq!(
+            check(&main, &mut cache).report,
+            expected,
+            "{label}: restored"
+        );
     }
 }
 
 #[test]
-fn entry_claims_comparisons_and_definitions_keep_upstream_results() {
+fn entry_claims_and_comparisons_keep_upstream_results() {
     let tmp = tempdir().unwrap();
     let (_, files, benign) = ADVERSARIAL[1];
     let main = write_workspace(tmp.path(), files, benign);
@@ -347,11 +395,17 @@ fn entry_claims_comparisons_and_definitions_keep_upstream_results() {
         "a new entry name changes the context"
     );
     assert_eq!(added.report, uncached(&main).report);
-    edit(&main, "def w(a) = a + 1", "def w(a) = a + 2");
     edit(&main, "claim z: w(3) == 4", "claim z: w(3) == 5");
     let edited = check(&main, &mut cache);
     assert_eq!(edited.modules.checked, 0);
     assert_eq!(edited.report, uncached(&main).report);
+    edit(&main, "def w(a) = a + 1", "def w(a) = a + 2");
+    let redefined = check(&main, &mut cache);
+    assert!(
+        redefined.modules.checked > 0,
+        "an entry definition is part of the context"
+    );
+    assert_eq!(redefined.report, uncached(&main).report);
     edit(&main, "import side\n", "");
     let unimported = check(&main, &mut cache);
     assert!(
@@ -359,6 +413,39 @@ fn entry_claims_comparisons_and_definitions_keep_upstream_results() {
         "dropping a sibling changes the context"
     );
     assert_eq!(unimported.report, uncached(&main).report);
+}
+
+#[test]
+fn audits_reuse_upstream_results_only_within_their_selection() {
+    let tmp = tempdir().unwrap();
+    let target = write_tower(tmp.path());
+    let audit = |theory: Option<&str>, cache: &mut CheckCache| {
+        run_audit_in(
+            &target,
+            None,
+            None,
+            AuditSelection {
+                theory,
+                scope: None,
+                witness: None,
+            },
+            options(false),
+            RunPolicy::default(),
+            cache,
+        )
+        .unwrap()
+    };
+    let expected = audit(None, &mut CheckCache::default()).report;
+    let mut cache = CheckCache::in_memory();
+    assert_eq!(audit(None, &mut cache).report, expected, "cold");
+    let warm = audit(None, &mut cache);
+    assert_eq!(warm.report, expected, "warm");
+    assert_eq!(warm.modules.checked, 0);
+    assert!(warm.modules.seeded > 0);
+    let checked = check(&target, &mut cache);
+    assert!(checked.modules.checked > 0, "a check is another selection");
+    assert_eq!(checked.report, uncached(&target).report);
+    assert_eq!(audit(None, &mut cache).report, expected, "after check");
 }
 
 #[test]
