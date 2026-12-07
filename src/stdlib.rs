@@ -243,6 +243,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/supernovae/shoes_2022.plumb"),
     ),
     (
+        "std.astronomy.supernovae.slsn_magnetar",
+        "std/astronomy/supernovae/slsn_magnetar.plumb",
+        include_str!("../std/astronomy/supernovae/slsn_magnetar.plumb"),
+    ),
+    (
         "std.astronomy.supernovae.slsne",
         "std/astronomy/supernovae/slsne.plumb",
         include_str!("../std/astronomy/supernovae/slsne.plumb"),
@@ -2390,6 +2395,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/sky_clocks_bacon_2025.table.json",
         include_str!("../std/data/sky_clocks_bacon_2025.table.json"),
+    ),
+    (
+        "data/slsn_magnetar_inserra_400.axes.json",
+        include_str!("../std/data/slsn_magnetar_inserra_400.axes.json"),
+    ),
+    (
+        "data/slsn_magnetar_inserra_400.table.json",
+        include_str!("../std/data/slsn_magnetar_inserra_400.table.json"),
     ),
     (
         "data/sn_type_ii_hamuy_pinto_cmb.axes.json",

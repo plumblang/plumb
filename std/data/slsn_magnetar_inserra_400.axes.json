@@ -1,0 +1,126 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "slsn_magnetar_inserra_400",
+  "items": [
+    {
+      "id": "Gaia16apd",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "Gaia16apd"
+    },
+    {
+      "id": "SN2011ke",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "SN2011ke"
+    },
+    {
+      "id": "SN2012il",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "SN2012il"
+    },
+    {
+      "id": "PTF11rks",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "PTF11rks"
+    },
+    {
+      "id": "SN2010gx",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "SN2010gx"
+    },
+    {
+      "id": "SN2011kf",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "SN2011kf"
+    },
+    {
+      "id": "LSQ12dlf",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "LSQ12dlf"
+    },
+    {
+      "id": "LSQ14mo",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "LSQ14mo"
+    },
+    {
+      "id": "PTF09cnd",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "PTF09cnd"
+    },
+    {
+      "id": "SN2013dg",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "SN2013dg"
+    },
+    {
+      "id": "PS1-10bzj",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "PS1-10bzj"
+    },
+    {
+      "id": "iPTF13ajg",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "iPTF13ajg"
+    },
+    {
+      "id": "DES15X3hm",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "DES15X3hm"
+    },
+    {
+      "id": "DES17X1amf",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "DES17X1amf"
+    },
+    {
+      "id": "PS1-10ky",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "PS1-10ky"
+    },
+    {
+      "id": "PS1-11aib",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "PS1-11aib"
+    },
+    {
+      "id": "SCP-06F6",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "SCP-06F6"
+    },
+    {
+      "id": "PS1-11tt",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "PS1-11tt"
+    },
+    {
+      "id": "PS1-11bam",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "PS1-11bam"
+    },
+    {
+      "id": "DES16C2nm",
+      "role": "slsn_engine.catalog_event",
+      "unit": "Dimensionless",
+      "coordinate": "DES16C2nm"
+    }
+  ]
+}

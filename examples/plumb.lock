@@ -248,6 +248,18 @@
       ],
       "artifacts": []
     },
+    "astronomy.slsn_magnetar": {
+      "path": "astronomy/slsn_magnetar.plumb",
+      "sha256": "72a6e0d0d30b10603fce563365302834154d9a50a072e722090fc11a8a7dde8a",
+      "byte_length": 5227,
+      "revision": 4,
+      "supersedes": 3,
+      "imports": [
+        "std.astronomy.supernovae.slsn_magnetar",
+        "std.astronomy.supernovae.slsne"
+      ],
+      "artifacts": []
+    },
     "astronomy.slsn_peak_decline": {
       "path": "astronomy/slsn_peak_decline.plumb",
       "sha256": "f5a316e32ffd7d0fe2189df450475b75383899f59503410ae3bcfdf8a5ff3f8b",

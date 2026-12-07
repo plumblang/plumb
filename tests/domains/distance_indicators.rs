@@ -1,5 +1,5 @@
 use plumb::check::Report;
-use plumb::domain::{Disposition, RefusalReason, parse_json_strict};
+use plumb::domain::{Disposition, Outcome, RefusalReason, parse_json_strict};
 use plumb::runner::run_check_with_std;
 use plumb::syntax::ir::TableArtifact;
 use sha2::{Digest, Sha256};
@@ -244,6 +244,55 @@ fn frb_data_and_hubble_interval_use_the_published_conditioning() {
     assert_eq!(report.findings["anchored_mean"].measures["chi2"], "0");
     assert!(matches!(
         report.findings["mean_alone_cannot_measure_h0"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::MissingBridge,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn magnetar_model_reaches_the_inserra_band_and_needs_a_photosphere() {
+    source_rows(
+        include_str!("../../std/data/slsn_magnetar_inserra_400.table.json"),
+        &[
+            "z",
+            "subtype",
+            "M400_peak",
+            "M400_peak_err",
+            "delta_M400_30",
+            "delta_M400_30_err",
+        ],
+        20,
+        "d060701a7a3b58f303ed99c142d3bb84d4360888d8cbc29b7e9611e3c77fa08e",
+    );
+    let report = check_example("slsn_magnetar");
+    let matched = &report.findings["compatible_with_inserra_line"];
+    assert!(matched.assumptions.contains("regime.slsn_blackbody_400"));
+    assert!(matched.assumptions.contains("regime.slsn_unimodal_peak"));
+    assert!(matched.assumptions.contains("numeric.slsn_peak_phase"));
+    assert!(matched.assumptions.contains("ontology.slsn_distance_scale"));
+    assert!(matches!(
+        matched.disposition,
+        Disposition::Evaluated {
+            outcome: Outcome::Compared { .. }
+        }
+    ));
+    assert!(matches!(
+        report.findings["faint_at_matched_decline"].disposition,
+        Disposition::Evaluated {
+            outcome: Outcome::Conflict { .. }
+        }
+    ));
+    assert!(matches!(
+        report.findings["weak_field_peak_unlocated"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::DomainViolation,
+            ..
+        }
+    ));
+    assert!(matches!(
+        report.findings["spin_does_not_predict_photometry"].disposition,
         Disposition::Blocked {
             reason: RefusalReason::MissingBridge,
             ..
