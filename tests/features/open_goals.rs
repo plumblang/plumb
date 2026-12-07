@@ -260,6 +260,66 @@ fn a_transfer_bridge_or_supersession_resolves_the_broken_premise() {
 }
 
 #[test]
+fn a_routed_block_names_the_deeper_prediction_it_needs() {
+    let library = with_summary_block(REFEREE).replace(
+        "scope frozen {",
+        "role probe.deep: km/s\nmeasurement deep: probe.deep = 10 +- 1 km/s {\n  supersedes_for summary when not regime.compression, regime.template\n}\nscope frozen {",
+    );
+    let report = audit(&library, CANDIDATE);
+    assert_eq!(status(&report), AuditStatus::Incomplete);
+    assert!(goals(&report, GoalKind::BrokenPremise).is_empty());
+    let goal = only(&report, GoalKind::MissingPrediction);
+    assert_eq!(
+        goal.id,
+        "goal:frozen::summary_block:missing_prediction:probe.deep"
+    );
+    assert_eq!(goal.observation.as_deref(), Some("deep"));
+    assert_eq!(goal.expected_unit.as_deref(), Some("km/s"));
+
+    let predicted = CANDIDATE.replace(
+        "  predict probe.ratio = x\n",
+        "  predict probe.ratio = x\n  predict probe.deep = v\n",
+    );
+    let report = audit(&library, &predicted);
+    assert_eq!(status(&report), AuditStatus::Consistent);
+    assert!(report.open_goals.is_empty(), "{:#?}", report.open_goals);
+}
+
+#[test]
+fn a_refused_supersession_keeps_the_candidate_bridge_first() {
+    let route = |name: &str| {
+        format!(
+            "measurement {name}: probe.ratio = 2 +- 1 {{\n  supersedes_for summary when not regime.compression\n}}\n"
+        )
+    };
+    let library = with_summary_block(REFEREE).replace(
+        "scope frozen {",
+        &format!("{}{}scope frozen {{", route("raw_a"), route("raw_b")),
+    );
+    let report = audit(&library, CANDIDATE);
+    assert_eq!(status(&report), AuditStatus::Incomplete);
+    let goal = only(&report, GoalKind::BrokenPremise);
+    assert_eq!(
+        goal.missing_or_revoked_premises,
+        ["regime.compression", "regime.template"]
+    );
+    assert_eq!(goal.promotion_target.as_deref(), Some("raw_a"));
+    assert!(
+        goal.summary.contains("supersession was refused"),
+        "{goal:#?}"
+    );
+    let actions: Vec<_> = goal.resolution_paths.iter().map(|p| p.action()).collect();
+    assert_eq!(
+        actions,
+        [
+            "supply_transfer_bridge",
+            "promote_via_supersedes",
+            "promote_via_supersedes"
+        ]
+    );
+}
+
+#[test]
 fn supplying_the_premise_can_expose_a_conflict() {
     let library = with_summary_block(REFEREE)
         .replace(

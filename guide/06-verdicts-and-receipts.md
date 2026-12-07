@@ -157,8 +157,8 @@ reading the findings:
 | Kind | Meaning | Typical next step |
 | --- | --- | --- |
 | `missing_prediction` | The theory supplies no prediction for an observed role. The goal names the `role`, its `expected_unit`, the observation's `coordinate_axes` and the `theory`. | `add_prediction_arm`: add `predict <role> = ...` to the theory. |
-| `broken_premise` | A conditioned observation requires premises the model does not grant. `missing_or_revoked_premises` lists every one, including premises an extending theory withdrew. | `supply_transfer_bridge`: grant the premises through a reviewed prediction or rule. `promote_via_supersedes`: face the deeper observation named in `promotion_target` instead. |
-| `missing_data` | The gap is empirical: an `open` phenomenon, combined observations whose shared data is unknown, a missing data file, or a value without an uncertainty model. | `supply_empirical_input`, with the `reason` (`open_obligation`, `unknown_dataset_dependence`, `missing_asset` or `unspecified_uncertainty`). |
+| `broken_premise` | A conditioned observation requires premises the model does not grant. `missing_or_revoked_premises` lists every one, including premises an extending theory withdrew. | `supply_transfer_bridge`: grant the premises through a reviewed prediction or rule. `promote_via_supersedes`: face the deeper observation named in `promotion_target` instead. When the scope refused that route, the summary says why. |
+| `missing_data` | The gap is empirical: an `open` phenomenon, combined observations whose shared data is unknown, a comparison whose data artifact is unpinned or absent, or a value without an uncertainty model. | `supply_empirical_input`, with the `reason` (`open_obligation`, `unknown_dataset_dependence`, `missing_asset` or `unspecified_uncertainty`). |
 | `unproved_assumption` | A mathematical premise or approximation in the ledger has not been discharged. | `discharge_assumption` with the checkers that could prove it. |
 
 Missing data is never reported as a missing prediction: the first three kinds

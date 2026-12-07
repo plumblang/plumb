@@ -109,7 +109,7 @@ impl Goals<'_> {
                     | RefusalReason::UnspecifiedUncertainty),
                 blocked_by,
                 detail,
-            } => {
+            } if !self.program.resolved.claims.contains_key(self.id) => {
                 let observation = blocked_by
                     .as_deref()
                     .filter(|name| self.program.resolved.observables.contains_key(*name))
@@ -266,18 +266,30 @@ impl Goals<'_> {
             .map(|(observation, premises)| {
                 let premises: Vec<_> = premises.into_iter().collect();
                 let target = observation.clone().unwrap_or_else(|| self.id.to_owned());
-                let summary = match &observation {
+                let mut summary = match &observation {
                     Some(o) if !premises.is_empty() => format!(
                         "`{o}` requires `{}`, which the model does not grant",
                         premises.join("`, `")
                     ),
                     _ => detail.to_owned(),
                 };
+                // A refused route is the referee's to fix, so the candidate's own bridge comes first.
+                let refused = finding.measures.get("supersession.refused");
+                if let Some(refusal) = refused {
+                    summary.push_str(&format!(
+                        "; the scope's supersession was refused: {refusal}"
+                    ));
+                }
                 let mut goal =
                     OpenGoal::new(GoalKind::BrokenPremise, Some(self.id), &target, summary);
                 if let Some(o) = &observation
                     && !premises.is_empty()
                 {
+                    goal.resolution_paths
+                        .push(ResolutionPath::SupplyTransferBridge {
+                            observation: o.clone(),
+                            revoked_premises: premises.clone(),
+                        });
                     for (deeper, revoked) in promotion_targets(p, self.scope, o, &premises) {
                         goal.promotion_target.get_or_insert_with(|| deeper.clone());
                         goal.resolution_paths
@@ -287,11 +299,9 @@ impl Goals<'_> {
                                 revoked_premises: revoked,
                             });
                     }
-                    goal.resolution_paths
-                        .push(ResolutionPath::SupplyTransferBridge {
-                            observation: o.clone(),
-                            revoked_premises: premises.clone(),
-                        });
+                    if refused.is_none() {
+                        goal.resolution_paths.rotate_left(1);
+                    }
                 }
                 goal.observation = observation;
                 goal.missing_or_revoked_premises = premises;
