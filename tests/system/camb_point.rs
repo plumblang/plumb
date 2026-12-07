@@ -614,4 +614,5 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
     let lcdm = run(2);
     let finding = &lcdm.body.findings[block];
     assert_eq!(finding.disposition.class_key(), "unresolved", "{finding:?}");
+    assert!(format!("{:?}", finding.disposition).contains("BoundTooLoose"));
 }
