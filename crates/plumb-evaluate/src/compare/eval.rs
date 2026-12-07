@@ -1,8 +1,8 @@
 use super::*;
-use crate::evaluate::claims::CalculusLocals;
-use crate::evaluate::structured::{self, Failure};
-use crate::evaluate::table::{LookupMatch, Table, TableError, integer_range, row_index};
-use crate::syntax::ast::InterpolationCall;
+use crate::claims::CalculusLocals;
+use crate::structured::{self, Failure};
+use crate::table::{LookupMatch, Table, TableError, integer_range, row_index};
+use plumb_syntax::ast::InterpolationCall;
 use std::rc::Rc;
 
 pub(super) fn eval_calculus<T: Field>(
@@ -50,7 +50,7 @@ pub(super) fn eval_calculus<T: Field>(
             }
         }
     }
-    let term = crate::evaluate::claims::calculus(
+    let term = crate::claims::calculus(
         program,
         Some(&ev.cx.program.typed_tables),
         Some(&ev.cx.program.artifacts),
@@ -69,7 +69,7 @@ pub(super) fn eval_calculus<T: Field>(
     })?;
 
     let lookup = |n: &str| {
-        if let Some((owner, member)) = crate::evaluate::claims::parameter_symbol(n) {
+        if let Some((owner, member)) = crate::claims::parameter_symbol(n) {
             let owner = ev
                 .cx
                 .program
@@ -100,11 +100,11 @@ pub(super) fn eval_calculus<T: Field>(
 }
 
 fn calculus_value<T: Field>(
-    e: &crate::evaluate::claims::Scalar,
+    e: &crate::claims::Scalar,
     lookup: &impl Fn(&str) -> EvalResult<Option<T>>,
     ev: &Ev<'_>,
 ) -> EvalResult<T> {
-    use crate::evaluate::claims::{Function as F, Scalar as S};
+    use crate::claims::{Function as F, Scalar as S};
     let steps = ev.cx.steps.get() + 1;
     if steps > ev.cx.step_limit {
         return Err("evaluation step budget exhausted".into());
@@ -224,10 +224,7 @@ fn calculus_value<T: Field>(
             lo,
             hi,
             body,
-        } => v(
-            &crate::evaluate::claims::polynomial_integral(variable, lo, hi, body)
-                .ok_or_else(domain)?,
-        ),
+        } => v(&crate::claims::polynomial_integral(variable, lo, hi, body).ok_or_else(domain)?),
         S::Unsupported => Err(domain()),
     }
 }
@@ -651,8 +648,7 @@ fn table_cell<'a, T: Field>(
                 .columns
                 .get(col)
                 .ok_or_else(|| format!("table has no column `{col}`"))?;
-            let scale =
-                crate::evaluate::num::type_arg_scale(unit).ok_or("column unit has no SI scale")?;
+            let scale = crate::num::type_arg_scale(unit).ok_or("column unit has no SI scale")?;
             let value = values.get(row).ok_or("missing table cell")?;
             lift(Real::Exact(value.clone()).scale_unit(&scale))
         }
@@ -736,8 +732,8 @@ fn visit_rows<'a: 'env, 'env, T: Field>(
                 .iter()
                 .filter(|(col, _)| columns.contains(col.as_str()))
                 .map(|(col, (unit, values))| {
-                    let scale = crate::evaluate::num::type_arg_scale(unit)
-                        .ok_or("column unit has no SI scale")?;
+                    let scale =
+                        crate::num::type_arg_scale(unit).ok_or("column unit has no SI scale")?;
                     Ok::<_, EvalError>((format!("{var}[{col}]"), scale, values))
                 })
                 .collect::<EvalResult<_>>()?;
@@ -773,7 +769,7 @@ pub(super) fn lookup_table<'a, T: Field>(
     let table = table(ev, source)?;
     let mut matched = LookupMatch::default();
     let mut selected = None;
-    let keys = crate::syntax::ast::row_columns(&var.text, [predicate.as_ref()]);
+    let keys = plumb_syntax::ast::row_columns(&var.text, [predicate.as_ref()]);
     visit_rows(
         ev,
         &table,
@@ -797,7 +793,7 @@ pub(super) fn lookup_table<'a, T: Field>(
     let row = matched.finish(&Table::name(source))?;
     let mut inner = selected.expect("one row matched");
     let (table, eval) = (&table, &eval);
-    for &column in crate::syntax::ast::row_columns(&var.text, [body.as_ref()]).difference(&keys) {
+    for &column in plumb_syntax::ast::row_columns(&var.text, [body.as_ref()]).difference(&keys) {
         inner.defer(
             format!("{}[{column}]", var.text),
             ev.cx.uncertain_interpolations.clone(),
@@ -853,7 +849,7 @@ pub(super) fn table_fold<'a, T: Field>(
         }
     } else {
         let table = table(ev, over)?;
-        let columns = crate::syntax::ast::row_columns(var, [body]);
+        let columns = plumb_syntax::ast::row_columns(var, [body]);
         visit_rows(ev, &table, (var, &columns), env, &eval, |_, inner| {
             combine(eval(ev, body, &inner))
         })?;
@@ -908,7 +904,7 @@ pub(super) fn box_quadrature(
     let mut cost = None;
     let mut settled = true;
     let failure = RefCell::new(None);
-    let sum = crate::evaluate::num::quadrature_unit(
+    let sum = crate::num::quadrature_unit(
         tolerance,
         |t| quadrature_sample(scalar(a.interpolate(&b, &t)), &failure),
         |t| {
@@ -980,7 +976,7 @@ pub(super) fn root_value<T: Field>(
     };
     let sampled = Cell::new(false);
     let invalid_residual = RefCell::new(None);
-    let root = crate::evaluate::num::certified_root(
+    let root = crate::num::certified_root(
         &lo,
         &hi,
         |x| {
@@ -2186,7 +2182,7 @@ impl<'a, T> Env<'a, T> {
         T: Clone,
     {
         let mut names = BTreeSet::new();
-        crate::syntax::ast::free_names(body, &mut vec![var], &mut |path, column| {
+        plumb_syntax::ast::free_names(body, &mut vec![var], &mut |path, column| {
             let name = path.dotted();
             if let Some(column) = column {
                 names.insert(format!("{name}[{column}]"));
@@ -2260,7 +2256,7 @@ impl<T, const N: usize> From<[(String, T); N]> for Env<'_, T> {
 }
 
 #[doc(hidden)]
-pub type IntegralKey = (crate::syntax::span::Span, Vec<(String, String)>, String);
+pub type IntegralKey = (plumb_syntax::span::Span, Vec<(String, String)>, String);
 #[doc(hidden)]
 pub type IntegralCache = BTreeMap<IntegralKey, BTreeMap<Q, Interval>>;
 
@@ -2385,7 +2381,7 @@ impl RowCtx {
 
     pub(super) fn coordinate_binders(&self, arm: &Arm) -> Result<Vec<Option<&Coord>>, String> {
         let keys: Vec<_> = self.coords.iter().map(|c| c.name.as_str()).collect();
-        crate::evaluate::roles::coordinate_binders(arm, &keys).map(|indices| {
+        crate::roles::coordinate_binders(arm, &keys).map(|indices| {
             indices
                 .into_iter()
                 .map(|i| i.map(|i| &self.coords[i]))
@@ -3343,7 +3339,7 @@ impl<'e> Ev<'e> {
                 self.owner.map(|o| o.name()),
                 self.plan.is_some(),
                 var,
-                crate::syntax::parser::dump_expr(body)
+                plumb_syntax::parser::dump_expr(body)
             );
             let key = (body.span, bindings, context);
             let previous = self
@@ -3403,8 +3399,7 @@ impl<'e> Ev<'e> {
             let q = values
                 .get(index)
                 .ok_or_else(|| format!("`{name}` has no row {index}"))?;
-            let scale =
-                crate::evaluate::num::type_arg_scale(unit).ok_or("column unit has no SI scale")?;
+            let scale = crate::num::type_arg_scale(unit).ok_or("column unit has no SI scale")?;
             return Ok(Real::Exact(q.clone()).scale_unit(&scale));
         }
         let raw = table
@@ -3566,7 +3561,7 @@ impl ConstVal {
     }
 }
 
-pub(crate) type LiteralSite = (crate::syntax::span::Span, Option<String>);
+pub(crate) type LiteralSite = (plumb_syntax::span::Span, Option<String>);
 
 pub(crate) fn literal_site(expr: &Expr, owner: Option<&ResolvedTheory>) -> LiteralSite {
     (expr.span, owner.map(|theory| theory.name.clone()))
@@ -3583,8 +3578,8 @@ pub(crate) fn eval_const_expr(
     locals: &BTreeSet<&str>,
     inlined: &mut BTreeSet<LiteralSite>,
 ) -> Option<ConstVal> {
-    use crate::evaluate::graph::{Lexical, Node, Target, resolve};
-    use crate::syntax::ir::Frac;
+    use crate::graph::{Lexical, Node, Target, resolve};
+    use plumb_syntax::ir::Frac;
     let p = &program.resolved;
     let ctx = Ctx::new(program);
     let one = UnitScale::one();
@@ -3682,7 +3677,7 @@ pub(crate) fn eval_const_expr(
             }
             ExprKind::Call { callee, args } => {
                 let name = callee.builtin_ref()?;
-                if !crate::syntax::ast::MATH_BUILTINS.contains(&name) {
+                if !plumb_syntax::ast::MATH_BUILTINS.contains(&name) {
                     return None;
                 }
                 let vals: Vec<_> = args
@@ -3765,7 +3760,7 @@ pub(crate) fn eval_const_expr(
                         owner: None,
                     },
                     path,
-                    crate::syntax::ast::NameUse::Value,
+                    plumb_syntax::ast::NameUse::Value,
                 ) {
                     Some(Target::Node(Node::Def(name))) => (&p.defs[&name].def, None, false),
                     Some(Target::Node(Node::TheoryDef(t_name, member))) => {

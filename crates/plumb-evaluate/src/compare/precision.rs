@@ -1,6 +1,6 @@
 use super::*;
-use crate::domain::data::DenseArtifact;
-use crate::evaluate::linalg::{EXACT_LDLT_MAX_N, SpdCertificate};
+use crate::linalg::{EXACT_LDLT_MAX_N, SpdCertificate};
+use plumb_domain::data::DenseArtifact;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use validated::{Factor, floats, loose};

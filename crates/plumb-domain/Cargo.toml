@@ -1,0 +1,21 @@
+[package]
+name = "plumb-domain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Pure domain types: units, assumptions, factors, goals, verdicts and receipts"
+homepage.workspace = true
+repository.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+num-bigint.workspace = true
+num-rational.workspace = true
+num-traits.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

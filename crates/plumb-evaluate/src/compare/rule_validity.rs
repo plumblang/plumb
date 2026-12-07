@@ -1,7 +1,7 @@
 //! Certify input domains on the selected role plan before scoring or searching for a witness.
 
 use super::*;
-use crate::syntax::elab::certifies_scalar_input;
+use plumb_syntax::elab::certifies_scalar_input;
 
 pub(super) fn needed(plan: &Plan<'_>) -> bool {
     plan.owners()
@@ -88,7 +88,7 @@ fn input_bindings<'p>(
             }
         }
     }
-    for (name, lo, hi) in crate::evaluate::ledger::default_boxes(program, compare, plan) {
+    for (name, lo, hi) in crate::ledger::default_boxes(program, compare, plan) {
         bindings.insert(name, vec![lo, hi]);
     }
     bindings
@@ -135,7 +135,7 @@ fn check_role_domain<'p>(
                 Some(false) => "input is outside the required domain",
                 None => "cannot certify the full input range",
             };
-            let required = crate::syntax::parser::input_bound_text(&bound);
+            let required = plumb_syntax::parser::input_bound_text(&bound);
             return Err(refuse(format!("{why} (`{required}`)")));
         }
     }

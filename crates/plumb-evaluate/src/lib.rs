@@ -14,7 +14,7 @@ pub mod table;
 
 pub use compare::consistency;
 
-use crate::domain::{
+use plumb_domain::{
     ComparisonVerdict, Disposition, EvidenceMethod, Outcome, Receipt, RefusalReason,
 };
 use serde::{Deserialize, Serialize};

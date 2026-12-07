@@ -1,7 +1,7 @@
 use super::*;
-use crate::evaluate::roles::{ConditioningPremises, incomplete_plan_premises, missing_role_grants};
-use crate::syntax::ir::ResolvedReduction;
-use crate::syntax::{ast::BindingValue, elab, elab::check_bound_arm_dimensions, ir::Dim};
+use crate::roles::{ConditioningPremises, incomplete_plan_premises, missing_role_grants};
+use plumb_syntax::ir::ResolvedReduction;
+use plumb_syntax::{ast::BindingValue, elab, elab::check_bound_arm_dimensions, ir::Dim};
 
 pub(crate) fn carried_ontology<'a>(
     p: &'a ResolvedProgram,
@@ -13,7 +13,7 @@ pub(crate) fn carried_ontology<'a>(
             .get(&path.dotted())
             .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology)
     };
-    let judged = |judges: &'a [crate::syntax::span::Spanned<Judge>]| -> Vec<&'a Path> {
+    let judged = |judges: &'a [plumb_syntax::span::Spanned<Judge>]| -> Vec<&'a Path> {
         judges
             .iter()
             .flat_map(|j| match &j.node {
@@ -104,27 +104,21 @@ fn model_premises(
     candidate_allowed_only: bool,
 ) -> BTreeSet<String> {
     let p = &program.resolved;
-    let scopes = crate::evaluate::roles::authority_scopes(p, &compare.name);
+    let scopes = crate::roles::authority_scopes(p, &compare.name);
     let mut out = BTreeSet::new();
     let theory = |t: &ResolvedTheory, out: &mut BTreeSet<String>| {
         let theory_auth = !enforce_authority
-            || (!candidate_allowed_only
-                && crate::evaluate::roles::has_theory_authority(program, t));
+            || (!candidate_allowed_only && crate::roles::has_theory_authority(program, t));
         out.extend(
             t.grants
                 .iter()
                 .filter(|g| {
                     if candidate_allowed_only {
                         p.candidate_files.contains(&g.span.file)
-                            && crate::evaluate::roles::has_authority(p, &scopes, g)
+                            && crate::roles::has_authority(p, &scopes, g)
                     } else {
                         !enforce_authority
-                            || crate::evaluate::roles::theory_grant_authorized(
-                                p,
-                                &scopes,
-                                g,
-                                theory_auth,
-                            )
+                            || crate::roles::theory_grant_authorized(p, &scopes, g, theory_auth)
                     }
                 })
                 .map(Path::dotted),
@@ -243,7 +237,7 @@ fn observable_unit(obs: &ResolvedObservable) -> Result<(UnitScale, String), Stri
 }
 
 pub(super) fn parse_unit_text(text: &str) -> Option<UnitScale> {
-    crate::domain::units::fold_unit_text(text, UnitScale::one(), |acc, sym, exp| {
+    plumb_domain::units::fold_unit_text(text, UnitScale::one(), |acc, sym, exp| {
         acc.mul(&unit_symbol_scale(sym)?.pow(exp)?)
     })
 }
@@ -307,7 +301,7 @@ pub fn parse_coordinate(text: &str) -> Result<Vec<Coord>, String> {
             let unit_scale = parse_unit_text(unit)
                 .ok_or_else(|| format!("invalid unit on coordinate `{name}`: `{}`", unit.trim()))?;
             let dim =
-                crate::domain::units::fold_unit_text(unit, DimRatVec::ZERO, |acc, sym, exp| {
+                plumb_domain::units::fold_unit_text(unit, DimRatVec::ZERO, |acc, sym, exp| {
                     acc.checked_add(
                         DimRatVec::from_unit_symbol(sym)?.checked_scale(Frac::from_int(exp))?,
                     )
@@ -500,9 +494,9 @@ impl<'a> Kernel<'a> {
             .filter(|m| {
                 !matches!(
                     m,
-                    crate::evaluate::graph::DataLeaf::Opaque { .. }
-                        | crate::evaluate::graph::DataLeaf::LiteralOrigin {
-                            kind: crate::evaluate::graph::LiteralOriginKind::Lineage,
+                    crate::graph::DataLeaf::Opaque { .. }
+                        | crate::graph::DataLeaf::LiteralOrigin {
+                            kind: crate::graph::LiteralOriginKind::Lineage,
                             ..
                         }
                 )
@@ -638,7 +632,7 @@ impl<'a> Kernel<'a> {
             out.push(axes);
         }
         let refs = |e: &Expr, out: &mut Vec<String>| {
-            use crate::syntax::ast::{NameUse, expression_names};
+            use plumb_syntax::ast::{NameUse, expression_names};
 
             expression_names(e, &mut Vec::new(), false, &mut |path, usage| {
                 let n = path.dotted();
@@ -847,7 +841,7 @@ impl<'a> Kernel<'a> {
         planned: &Planned<'_>,
     ) -> Run<()> {
         let p = self.p;
-        let scopes = crate::evaluate::roles::authority_scopes(p, &self.cmp.name);
+        let scopes = crate::roles::authority_scopes(p, &self.cmp.name);
         let missing_detail = |req: &str,
                               mut message: String,
                               plan: Option<&Plan<'_>>,
@@ -862,9 +856,7 @@ impl<'a> Kernel<'a> {
                     .flat_map(|plan| plan.effective_grants_for_roles(roles)),
             );
             if let Some(owner) = grants
-                .filter(|g| {
-                    g.dotted() == req && !crate::evaluate::roles::has_authority(p, &scopes, g)
-                })
+                .filter(|g| g.dotted() == req && !crate::roles::has_authority(p, &scopes, g))
                 .find_map(|g| p.candidate_grants.get(&g.span))
             {
                 message.push_str(&format!(". Candidate `{owner}` asserts it, but the scope's `allow` policy does not list `{req}`"));
@@ -909,12 +901,11 @@ impl<'a> Kernel<'a> {
         let mut missing_bridge = false;
         let mut unusable_ambiguous_bridge = None;
         for root in observed {
-            let roles: Vec<_> =
-                crate::evaluate::roles::observable_roles(Some(&self.prog.axes_roles), root)
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .collect();
+            let roles: Vec<_> = crate::roles::observable_roles(Some(&self.prog.axes_roles), root)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .collect();
             let model = model_ref(p, self.cmp);
             let single;
             let local_plan = match planned {
@@ -1230,8 +1221,7 @@ impl<'a> Kernel<'a> {
             if (boxes || scoped_contour)
                 && let Some(plan) = plan
             {
-                for (name, lo, hi) in crate::evaluate::ledger::default_boxes(self.p, self.cmp, plan)
-                {
+                for (name, lo, hi) in crate::ledger::default_boxes(self.p, self.cmp, plan) {
                     globals.insert(
                         name.to_owned(),
                         enclose(ev.real(lo, &Env::new())?, ev.real(hi, &Env::new())?)?,
@@ -1350,7 +1340,7 @@ impl<'a> Kernel<'a> {
                         if t.rows.len() != labels.len() {
                             return mismatch(&format!("has {} rows, expected {} from", t.rows.len(), labels.len()));
                         }
-                        if let Some(detail) = crate::syntax::ir::axis_label_mismatch(labels.iter().map(|s| Some(s.as_str())), t.rows.iter().map(|r| Some(r.label.as_str()))) {
+                        if let Some(detail) = plumb_syntax::ir::axis_label_mismatch(labels.iter().map(|s| Some(s.as_str())), t.rows.iter().map(|r| Some(r.label.as_str()))) {
                             return Err(Halt::Blocked(RefusalReason::AxisMismatch, None,
                                 format!("table `{name}`: {detail}. Align the table rows with the manifest IDs in order")));
                         }
@@ -1367,7 +1357,7 @@ impl<'a> Kernel<'a> {
                         if m.labels.len() != labels.len() {
                             return mismatch(&format!("has {} labels, expected {} from", m.labels.len(), labels.len()));
                         }
-                        if let Some(detail) = crate::syntax::ir::axis_label_mismatch(labels.iter().map(|s| Some(s.as_str())), m.labels.iter().map(|s| Some(s.as_str()))) {
+                        if let Some(detail) = plumb_syntax::ir::axis_label_mismatch(labels.iter().map(|s| Some(s.as_str())), m.labels.iter().map(|s| Some(s.as_str()))) {
                             return Err(Halt::Blocked(RefusalReason::AxisMismatch, None,
                                 format!("matrix `{name}`: {detail}. Align the matrix rows and columns with the manifest IDs in order")));
                         }
@@ -1421,7 +1411,7 @@ impl<'a> Kernel<'a> {
                         .ok_or_else(|| "zero model coordinate unit".to_string())?,
                 );
                 self.measures
-                    .insert(format!("{key}.unit"), crate::syntax::parser::type_text(ty));
+                    .insert(format!("{key}.unit"), plumb_syntax::parser::type_text(ty));
                 coordinates.insert(role, value);
             }
         }
@@ -2535,7 +2525,7 @@ impl<'a> Kernel<'a> {
                             }
                         }
                         let dataset_sha256 = source.dataset_sha256().into_owned();
-                        if n > crate::evaluate::linalg::EXACT_LDLT_MAX_N || !d.exact {
+                        if n > crate::linalg::EXACT_LDLT_MAX_N || !d.exact {
                             if precision {
                                 return Ok(Noise::Precision(
                                     precision::PrecisionNoise::dense(d.clone(), n, normalization),
@@ -3024,15 +3014,13 @@ pub(super) fn covariance_block(
     Ok(match noise {
         Noise::Dense(data, _) => {
             let n = data.shape[0];
-            if n > crate::evaluate::linalg::EXACT_LDLT_MAX_N
-                || sel.len() > crate::evaluate::linalg::EXACT_LDLT_MAX_N
-            {
+            if n > crate::linalg::EXACT_LDLT_MAX_N || sel.len() > crate::linalg::EXACT_LDLT_MAX_N {
                 return failed(format!(
                     "dense {n} x {n} covariance exceeds the exact rational limit ({}); requires validated comparison path",
-                    crate::evaluate::linalg::EXACT_LDLT_MAX_N
+                    crate::linalg::EXACT_LDLT_MAX_N
                 ));
             }
-            crate::evaluate::linalg::SpdCertificate::certify(data)?;
+            crate::linalg::SpdCertificate::certify(data)?;
             let mut c = CovSandwich::zeros(sel.len());
             for (i, &a) in sel.iter().enumerate() {
                 for (j, &b) in sel.iter().enumerate() {

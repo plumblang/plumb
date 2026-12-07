@@ -286,11 +286,100 @@ dependencies = [
  "num-bigint",
  "num-rational",
  "num-traits",
+ "plumb-check",
+ "plumb-domain",
+ "plumb-evaluate",
+ "plumb-io",
+ "plumb-report",
+ "plumb-stdlib",
+ "plumb-syntax",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
+name = "plumb-check"
+version = "0.2.0"
+dependencies = [
+ "plumb-domain",
+ "plumb-evaluate",
+ "plumb-stdlib",
+ "plumb-syntax",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "plumb-domain"
+version = "0.2.0"
+dependencies = [
+ "num-bigint",
+ "num-rational",
+ "num-traits",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "plumb-evaluate"
+version = "0.2.0"
+dependencies = [
+ "num-bigint",
+ "num-rational",
+ "num-traits",
+ "plumb-domain",
+ "plumb-syntax",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
+name = "plumb-io"
+version = "0.2.0"
+dependencies = [
+ "num-traits",
+ "plumb-check",
+ "plumb-domain",
+ "plumb-evaluate",
+ "plumb-report",
+ "plumb-stdlib",
+ "plumb-syntax",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "thiserror",
+]
+
+[[package]]
+name = "plumb-report"
+version = "0.2.0"
+dependencies = [
+ "num-rational",
+ "num-traits",
+ "plumb-domain",
+]
+
+[[package]]
+name = "plumb-stdlib"
+version = "0.2.0"
+
+[[package]]
+name = "plumb-syntax"
+version = "0.2.0"
+dependencies = [
+ "num-rational",
+ "num-traits",
+ "plumb-domain",
+ "plumb-stdlib",
+ "serde",
+ "sha2",
 ]
 
 [[package]]

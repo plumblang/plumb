@@ -1,4 +1,4 @@
-use crate::syntax::span::{SourceFile, Span};
+use crate::span::{SourceFile, Span};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 
@@ -287,7 +287,7 @@ pub fn did_you_mean<'a>(
     query: &str,
     candidates: impl IntoIterator<Item = &'a str>,
 ) -> Option<&'a str> {
-    crate::domain::names::closest_names(query, candidates, 1)
+    plumb_domain::names::closest_names(query, candidates, 1)
         .into_iter()
         .next()
 }
@@ -296,7 +296,7 @@ pub fn did_you_mean_many<'a>(
     query: &str,
     candidates: impl IntoIterator<Item = &'a str>,
 ) -> Vec<&'a str> {
-    crate::domain::names::closest_names(query, candidates, 3)
+    plumb_domain::names::closest_names(query, candidates, 3)
 }
 
 impl Diagnostic {

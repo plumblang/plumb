@@ -1,14 +1,14 @@
-use crate::domain::data::{csv, fits};
-use crate::domain::units::lookup_unit;
-use crate::domain::{
-    AssumptionKind, ConflictKind, Disposition, ExclusionReason, Finding, Outcome, RefusalReason,
-    UnassessedReason, UnresolvedReason,
-};
-use crate::syntax::ast::{
+use crate::ast::{
     Arm, Def, Discharge, Expr, ExprKind, Goal, HduPin, Ident, Layer, Method, Param, Path, Pin,
     Prop, Row, ScopeEntry, Stage, StrLit, Type, TypeArg, UnitExpr,
 };
-use crate::syntax::span::{Span, Spanned};
+use crate::span::{Span, Spanned};
+use plumb_domain::data::{csv, fits};
+use plumb_domain::units::lookup_unit;
+use plumb_domain::{
+    AssumptionKind, ConflictKind, Disposition, ExclusionReason, Finding, Outcome, RefusalReason,
+    UnassessedReason, UnresolvedReason,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
@@ -237,7 +237,7 @@ impl DimRatVec {
     }
 
     pub fn from_unit_symbol(sym: &str) -> Option<Self> {
-        use crate::domain::units::Dimension;
+        use plumb_domain::units::Dimension;
         let def = lookup_unit(sym)?;
         Some(match def.dimension {
             Dimension::Dimensionless => Self::ZERO,
@@ -583,7 +583,7 @@ pub struct AxesItem {
     #[serde(skip)]
     pub(crate) role_module: Option<String>,
     pub unit: String,
-    #[serde(deserialize_with = "crate::domain::json::exact_text")]
+    #[serde(deserialize_with = "plumb_domain::json::exact_text")]
     pub coordinate: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object: Option<String>,
@@ -699,7 +699,7 @@ fn axis_digest<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<String>
 fn table_values<'de, D: serde::Deserializer<'de>>(
     de: D,
 ) -> Result<BTreeMap<String, String>, D::Error> {
-    use crate::domain::json::ExactText;
+    use plumb_domain::json::ExactText;
     BTreeMap::<String, ExactText>::deserialize(de).map(|values| {
         values
             .into_iter()
@@ -709,7 +709,7 @@ fn table_values<'de, D: serde::Deserializer<'de>>(
 }
 
 fn matrix_entries<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<Vec<String>>, D::Error> {
-    use crate::domain::json::ExactText;
+    use plumb_domain::json::ExactText;
     Vec::<Vec<ExactText>>::deserialize(de).map(|rows| {
         rows.into_iter()
             .map(|row| row.into_iter().map(|value| value.0).collect())
@@ -733,7 +733,7 @@ impl MatrixArtifact {
 #[derive(Debug, Clone, PartialEq)]
 pub enum LoadedArtifact {
     Dense(
-        std::sync::Arc<crate::domain::data::DenseArtifact>,
+        std::sync::Arc<plumb_domain::data::DenseArtifact>,
         ArtifactSource,
         Vec<String>,
     ),
@@ -786,7 +786,7 @@ impl ResolvedAssumption {
 
 #[derive(Debug, Clone)]
 pub struct ResolvedFit {
-    pub decl: crate::syntax::ast::FitDecl,
+    pub decl: crate::ast::FitDecl,
     pub span: Span,
 }
 
@@ -1143,7 +1143,7 @@ pub struct ResolvedClaim {
     pub name: String,
     pub goal: Goal,
     pub discharges: Vec<Path>,
-    pub judges: Vec<Spanned<crate::syntax::ast::Judge>>,
+    pub judges: Vec<Spanned<crate::ast::Judge>>,
     pub method: Method,
     pub span: Span,
     pub name_span: Span,
@@ -1155,7 +1155,7 @@ pub struct ResolvedCompare {
     pub scope_alpha: Option<String>,
     pub observed: Vec<Path>,
     pub model: Expr,
-    pub judges: Vec<Spanned<crate::syntax::ast::Judge>>,
+    pub judges: Vec<Spanned<crate::ast::Judge>>,
     pub method: Method,
     pub span: Span,
     pub name_span: Span,
@@ -1175,14 +1175,14 @@ impl ResolvedCompare {
     /// The model's name when it is a plain reference, alone or as the single argument of `joint`.
     pub fn model_name(&self) -> String {
         let mut model = &self.model;
-        if let crate::syntax::ast::ExprKind::Call { callee, args } = &model.kind
+        if let crate::ast::ExprKind::Call { callee, args } = &model.kind
             && callee.builtin_ref() == Some("joint")
             && let [only] = args.as_slice()
         {
             model = &only.value;
         }
         match &model.kind {
-            crate::syntax::ast::ExprKind::Name(path) => path.dotted(),
+            crate::ast::ExprKind::Name(path) => path.dotted(),
             _ => String::new(),
         }
     }
@@ -1203,18 +1203,14 @@ impl ResolvedScope {
 
     pub(crate) fn alpha(&self) -> Option<&str> {
         self.entries.iter().find_map(|entry| match &entry.node {
-            ScopeEntry::Policy(crate::syntax::ast::ScopePolicy::Alpha(value)) => {
-                Some(value.as_str())
-            }
+            ScopeEntry::Policy(crate::ast::ScopePolicy::Alpha(value)) => Some(value.as_str()),
             _ => None,
         })
     }
 
     pub(crate) fn q_dmap_limit(&self) -> Option<&str> {
         self.entries.iter().find_map(|entry| match &entry.node {
-            ScopeEntry::Policy(crate::syntax::ast::ScopePolicy::QDmap(limit)) => {
-                Some(limit.as_str())
-            }
+            ScopeEntry::Policy(crate::ast::ScopePolicy::QDmap(limit)) => Some(limit.as_str()),
             _ => None,
         })
     }
@@ -1231,9 +1227,7 @@ impl ResolvedScope {
 
     pub(crate) fn shared_scopes(&self) -> impl Iterator<Item = &Path> {
         self.entries.iter().flat_map(|entry| match &entry.node {
-            ScopeEntry::Policy(crate::syntax::ast::ScopePolicy::ShareWitness(paths)) => {
-                paths.as_slice()
-            }
+            ScopeEntry::Policy(crate::ast::ScopePolicy::ShareWitness(paths)) => paths.as_slice(),
             _ => &[],
         })
     }
@@ -1262,7 +1256,7 @@ pub struct ResolvedProgram {
     pub(crate) backend_point: bool,
     pub audit_scope: Option<String>,
     pub(crate) audit_obligation_scopes: BTreeMap<String, BTreeSet<String>>,
-    pub candidate_files: BTreeSet<crate::syntax::span::FileId>,
+    pub candidate_files: BTreeSet<crate::span::FileId>,
     /// Grant sites in the audit candidate, recorded before theory inheritance and import rewrites.
     pub candidate_grants: BTreeMap<Span, String>,
     pub imports: BTreeSet<String>,
@@ -1278,7 +1272,7 @@ pub struct ResolvedProgram {
     pub entry_obligations: BTreeSet<String>,
     pub assumptions: BTreeMap<String, ResolvedAssumption>,
     pub(crate) assumption_bundles: BTreeMap<String, Vec<Path>>,
-    pub(crate) mixins: BTreeMap<String, crate::syntax::ast::Item>,
+    pub(crate) mixins: BTreeMap<String, crate::ast::Item>,
     pub roles: BTreeMap<String, ResolvedRole>,
     pub catalogues: BTreeMap<String, String>,
     pub releases: BTreeMap<String, ResolvedRelease>,
@@ -1388,7 +1382,7 @@ impl ResolvedProgram {
             .emissions()
             .map(|e| &e.label)
             .chain(fit.decl.clauses.iter().filter_map(|c| match &c.node {
-                crate::syntax::ast::FitClause::View(v, _) => Some(v),
+                crate::ast::FitClause::View(v, _) => Some(v),
                 _ => None,
             }))
             .find(|id| id.text == member)?;
@@ -1471,8 +1465,8 @@ impl ResolvedProgram {
         match goal {
             Goal::Relation { subject, .. } => {
                 let path = match &subject.kind {
-                    crate::syntax::ast::ExprKind::Call { callee, .. } => callee,
-                    crate::syntax::ast::ExprKind::Name(path) => path,
+                    crate::ast::ExprKind::Call { callee, .. } => callee,
+                    crate::ast::ExprKind::Name(path) => path,
                     _ => return None,
                 };
                 return self.theories.get(&path.dotted());
@@ -1487,8 +1481,8 @@ impl ResolvedProgram {
                         theories.push(t);
                     }
                 };
-                crate::syntax::ast::prop_exprs(prop, &mut Vec::new(), &mut |expr, bound| {
-                    crate::syntax::ast::free_names(expr, &mut bound.to_vec(), &mut |path, _| {
+                crate::ast::prop_exprs(prop, &mut Vec::new(), &mut |expr, bound| {
+                    crate::ast::free_names(expr, &mut bound.to_vec(), &mut |path, _| {
                         if let [owner, _] = path.segments.as_slice() {
                             insert(self.theories.get(&owner.text));
                         }
@@ -1529,11 +1523,7 @@ impl ResolvedProgram {
         chain
     }
 
-    pub(crate) fn theory_chain_contains(
-        &self,
-        theory: &ResolvedTheory,
-        owner: &ResolvedTheory,
-    ) -> bool {
+    pub fn theory_chain_contains(&self, theory: &ResolvedTheory, owner: &ResolvedTheory) -> bool {
         if theory.name == owner.name {
             return true;
         }
@@ -1575,7 +1565,7 @@ impl ResolvedProgram {
         let name = self.role_name(key);
         let module = self.symbol_origins.get(key).map(|origin| origin.0.as_str());
         match module {
-            Some(crate::syntax::resolve::ENTRY) => self
+            Some(crate::resolve::ENTRY) => self
                 .names
                 .entry_module()
                 .map_or_else(|| name.to_owned(), |module| format!("{module}.{name}")),
@@ -1637,10 +1627,11 @@ impl ResolvedProgram {
                     }),
                 );
             } else if ignore_case || hits.is_empty() {
-                hits.extend(self.roles_named(
-                    |_, name| matches(crate::syntax::ast::role_leaf(name)),
-                    &|key| visible(key, false),
-                ));
+                hits.extend(
+                    self.roles_named(|_, name| matches(crate::ast::role_leaf(name)), &|key| {
+                        visible(key, false)
+                    }),
+                );
             }
             hits
         };

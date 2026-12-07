@@ -1,0 +1,15 @@
+[package]
+name = "plumb-stdlib"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Embedded Plumb standard-library sources and data artifacts"
+homepage.workspace = true
+repository.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]

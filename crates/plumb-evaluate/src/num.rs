@@ -1,9 +1,9 @@
-use crate::domain::data::rational::MAX_EXP10;
-pub use crate::domain::data::rational::q_from_str;
-use crate::syntax::ast::{Decimal, TypeArg, UnitExpr};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
+use plumb_domain::data::rational::MAX_EXP10;
+pub use plumb_domain::data::rational::q_from_str;
+use plumb_syntax::ast::{Decimal, TypeArg, UnitExpr};
 use std::cell::Cell;
 use std::sync::OnceLock;
 
@@ -561,8 +561,8 @@ impl Interval {
             .map(|v| v.mul(&Self::from_int(2)))
     }
 
-    pub(crate) fn compare(&self, op: crate::syntax::ast::CmpOp, b: &Self) -> Option<bool> {
-        use crate::syntax::ast::CmpOp::*;
+    pub(crate) fn compare(&self, op: plumb_syntax::ast::CmpOp, b: &Self) -> Option<bool> {
+        use plumb_syntax::ast::CmpOp::*;
         use std::cmp::Ordering::*;
         let disjoint = q_cmp(&self.hi, &b.lo) == Less || q_cmp(&self.lo, &b.hi) == Greater;
         let equal = self.is_point() && q_eq(&self.lo, &b.lo) && q_eq(&self.hi, &b.hi);
@@ -594,8 +594,8 @@ impl Interval {
             None
         }
     }
-    pub(crate) fn restrict(&self, op: crate::syntax::ast::CmpOp, b: &Q, yes: bool) -> Self {
-        use crate::syntax::ast::CmpOp::*;
+    pub(crate) fn restrict(&self, op: plumb_syntax::ast::CmpOp, b: &Q, yes: bool) -> Self {
+        use plumb_syntax::ast::CmpOp::*;
         match (op, yes) {
             (Ge | Gt, true) | (Le | Lt, false) => {
                 Self::new(self.lo.clone().max(b.clone()), self.hi.clone())

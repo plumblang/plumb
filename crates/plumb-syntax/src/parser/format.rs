@@ -1,7 +1,7 @@
 use super::{CMP_BP, POSTFIX_BP, binary_spec, cmp_spelling, unary_spec};
-use crate::syntax::ast::*;
-use crate::syntax::lexer::{Token, TokenKind, lex};
-use crate::syntax::span::{SourceFile, Span, Spanned};
+use crate::ast::*;
+use crate::lexer::{Token, TokenKind, lex};
+use crate::span::{SourceFile, Span, Spanned};
 
 pub(super) fn layer_spelling(layer: Layer) -> &'static str {
     match layer {

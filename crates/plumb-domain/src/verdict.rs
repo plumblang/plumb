@@ -1,4 +1,4 @@
-use crate::domain::assumption::AssumptionLedger;
+use crate::assumption::AssumptionLedger;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 

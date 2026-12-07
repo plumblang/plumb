@@ -1,29 +1,29 @@
 use super::{Disposition, ElaboratedProgram, Finding, resolve_program};
-use crate::domain::{
+use plumb_domain::{
     AssumptionLedger, ComparisonRecord, ConflictKind, EvidenceMethod, ExecutionState, ObligationId,
     Outcome, PremiseAdmissibility, RefusalReason, UnresolvedReason,
 };
-use crate::evaluate::compare::consistency::free_parameters;
-use crate::evaluate::compare::{ComparisonMemo, Factors};
-use crate::evaluate::consistency::{evaluate_joint_blocks, evaluate_joint_likelihood};
-use crate::evaluate::graph::{
+use plumb_evaluate::compare::consistency::free_parameters;
+use plumb_evaluate::compare::{ComparisonMemo, Factors};
+use plumb_evaluate::consistency::{evaluate_joint_blocks, evaluate_joint_likelihood};
+use plumb_evaluate::graph::{
     audit_observation, bridge_theory, detect_aliased_data_leaves, observable_nuisance_sets,
     pin_overlap,
 };
-use crate::evaluate::num::{q_canonical, q_from_str};
-use crate::evaluate::roles::{ModelRef, model_ref};
-use crate::stdlib::is_std_module;
-use crate::syntax::ast::{
+use plumb_evaluate::num::{q_canonical, q_from_str};
+use plumb_evaluate::roles::{ModelRef, model_ref};
+use plumb_stdlib::is_std_module;
+use plumb_syntax::ast::{
     Binding, BindingValue, CmpOp, Expr, ExprKind, Ident, Import, ItemKind, Judge, Method, Module,
     Path, ReplacementBudget, ScopeEntry, Stage, is_alpha_cut, visit_names,
 };
-use crate::syntax::diag::{Code, Diagnostic};
-use crate::syntax::ir::{
+use plumb_syntax::diag::{Code, Diagnostic};
+use plumb_syntax::ir::{
     ObservableShape, ResolvedCompare, ResolvedProgram, ResolvedTheory, SymbolId, symbol_id,
 };
-use crate::syntax::parser::{parse_expr, replacement_budget_text};
-use crate::syntax::resolve::item_name;
-use crate::syntax::span::{FileId, SourceFile, Span, Spanned};
+use plumb_syntax::parser::{parse_expr, replacement_budget_text};
+use plumb_syntax::resolve::item_name;
+use plumb_syntax::span::{FileId, SourceFile, Span, Spanned};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Scope blocks evaluated against superseding observations instead of their declared ones.
@@ -102,7 +102,7 @@ impl CheckInputs {
             || self.paths.iter().any(|left| {
                 other.paths.iter().any(|right| {
                     pin_overlap(program, left, right).is_some()
-                        || crate::evaluate::graph::cross_covariance_source(program, left, right)
+                        || plumb_evaluate::graph::cross_covariance_source(program, left, right)
                             .is_some()
                 })
             })
@@ -194,7 +194,7 @@ pub(super) fn routing_premises(
     scope: &str,
     roots: &[&str],
 ) -> Vec<BTreeSet<String>> {
-    use crate::evaluate::graph::{Node, Target, lineage};
+    use plumb_evaluate::graph::{Node, Target, lineage};
 
     let p = &program.resolved;
     let routes = routes(p, scope);
@@ -221,7 +221,7 @@ pub(super) fn routing_premises(
         let mut direct = fixed.clone();
         direct.push(root);
         for target in lineage(program, &[root]) {
-            let (_, carried) = crate::evaluate::compare::carried_ontology(p, &direct, &target);
+            let (_, carried) = plumb_evaluate::compare::carried_ontology(p, &direct, &target);
             premises.extend(carried.into_iter().map(|path| path.dotted()));
             let Target::Node(Node::Observable(name)) = target else {
                 continue;
@@ -319,7 +319,7 @@ pub fn promotion_chain(
     observation: &str,
     premises: &[String],
 ) -> Result<Vec<String>, AmbiguousPromotion> {
-    use crate::evaluate::graph::{Node, Target, lineage};
+    use plumb_evaluate::graph::{Node, Target, lineage};
     let p = &program.resolved;
     let mut chain = vec![observation.to_owned()];
     let mut missing = premises.to_vec();
@@ -361,7 +361,7 @@ pub(super) fn supersedable_observations(p: &ResolvedProgram, scope: &str) -> BTr
 }
 
 fn route_dependencies(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> BTreeSet<String> {
-    let mut deps = crate::evaluate::graph::compare_upstreams(program, cmp);
+    let mut deps = plumb_evaluate::graph::compare_upstreams(program, cmp);
     if program
         .resolved
         .assumptions
@@ -369,7 +369,7 @@ fn route_dependencies(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> BTr
         .any(|a| a.discharging_claim().is_some())
     {
         deps.extend(
-            crate::evaluate::ledger::collect_compare_ledger(program, cmp)
+            plumb_evaluate::ledger::collect_compare_ledger(program, cmp)
                 .assumptions
                 .keys()
                 .filter_map(|name| {
@@ -862,7 +862,7 @@ pub(super) fn evaluate_block(
     }
     if p.backend_point
         && matches!(finding.disposition, Disposition::Evaluated { .. })
-        && let Some(Ok(plan)) = crate::evaluate::roles::compare_plan(p, Some(program), &current)
+        && let Some(Ok(plan)) = plumb_evaluate::roles::compare_plan(p, Some(program), &current)
         && let Some(theory) = plan.theory
     {
         let read = plan.parameters_read();
@@ -901,7 +901,7 @@ pub(super) fn evaluate_routed_block(
     let deps = route_dependencies(program, compare);
     let (upstream, blocker) = super::upstream_evidence(&deps, findings);
     let mut finding = if let Some(blocker) = blocker {
-        let ledger = crate::evaluate::ledger::collect_compare_ledger(program, compare);
+        let ledger = plumb_evaluate::ledger::collect_compare_ledger(program, compare);
         super::blocked_upstream(&compare.name, ledger, blocker)
     } else {
         evaluate_scope_compare(&program.resolved, compare, |c| {
@@ -1076,7 +1076,7 @@ impl Audit<'_> {
                         format!("candidate declaration `{name}` is forbidden in audit mode"),
                     ));
                 } else if protected.contains(&name)
-                    || crate::syntax::resolve::is_prelude_symbol(&name)
+                    || plumb_syntax::resolve::is_prelude_symbol(&name)
                 {
                     diags.push(diagnostic(
                         Code::CandidateShadowing,
@@ -1090,7 +1090,7 @@ impl Audit<'_> {
                     if let Some(alias) = &selection.alias
                         && alias.text != selection.name.text
                         && (protected.contains(&alias.text)
-                            || crate::syntax::resolve::is_prelude_symbol(&alias.text))
+                            || plumb_syntax::resolve::is_prelude_symbol(&alias.text))
                     {
                         diags.push(diagnostic(
                             Code::CandidateShadowing,

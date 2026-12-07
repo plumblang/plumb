@@ -9,31 +9,32 @@ fn main() {
     verify_sha256_vectors();
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let root = manifest_dir
+        .parent()
+        .and_then(Path::parent)
+        .expect("plumb-io lives at <workspace>/crates/plumb-io")
+        .to_path_buf();
     let version = env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION");
 
     let mut dirs = BTreeSet::new();
     let mut files = BTreeSet::new();
 
-    for top in ["Cargo.toml", "Cargo.lock", "build.rs"] {
-        println!("cargo:rerun-if-changed={top}");
-        let path = manifest_dir.join(top);
-        if path.is_file() {
+    for top in ["Cargo.toml", "Cargo.lock"] {
+        println!("cargo:rerun-if-changed={}", root.join(top).display());
+        if root.join(top).is_file() {
             files.insert(top.to_string());
         }
     }
 
-    for tree in ["src", "std"] {
-        let root = manifest_dir.join(tree);
-        if root.is_dir() {
-            collect_tree(&manifest_dir, &root, &mut dirs, &mut files);
+    for tree in ["crates", "src", "std"] {
+        let dir = root.join(tree);
+        if dir.is_dir() {
+            collect_tree(&root, &dir, &mut dirs, &mut files);
         }
     }
 
-    for dir in &dirs {
-        println!("cargo:rerun-if-changed={dir}");
-    }
-    for file in &files {
-        println!("cargo:rerun-if-changed={file}");
+    for rel in dirs.iter().chain(&files) {
+        println!("cargo:rerun-if-changed={}", root.join(rel).display());
     }
 
     let mut hasher = Sha256::new();
@@ -43,7 +44,7 @@ fn main() {
         hash_chunk(&mut hasher, b"Cargo.lock\0missing");
     }
     for rel in &files {
-        let bytes = fs::read(manifest_dir.join(rel))
+        let bytes = fs::read(root.join(rel))
             .unwrap_or_else(|err| panic!("failed to read `{rel}` for PLUMB_BUILD_ID: {err}"));
         hash_chunk(&mut hasher, rel.as_bytes());
         hash_chunk(&mut hasher, &bytes);
@@ -59,12 +60,12 @@ fn main() {
 }
 
 fn collect_tree(
-    manifest_dir: &Path,
+    root: &Path,
     dir: &Path,
     dirs: &mut BTreeSet<String>,
     files: &mut BTreeSet<String>,
 ) {
-    let rel_dir = normalize_rel(manifest_dir, dir);
+    let rel_dir = normalize_rel(root, dir);
     dirs.insert(rel_dir);
 
     let mut entries = fs::read_dir(dir)
@@ -83,16 +84,16 @@ fn collect_tree(
             .file_type()
             .unwrap_or_else(|err| panic!("failed to stat `{}`: {err}", path.display()));
         if file_type.is_dir() {
-            collect_tree(manifest_dir, &path, dirs, files);
+            collect_tree(root, &path, dirs, files);
         } else if file_type.is_file() {
-            files.insert(normalize_rel(manifest_dir, &path));
+            files.insert(normalize_rel(root, &path));
         }
     }
 }
 
-fn normalize_rel(manifest_dir: &Path, path: &Path) -> String {
-    path.strip_prefix(manifest_dir)
-        .expect("path under manifest dir")
+fn normalize_rel(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .expect("path under workspace root")
         .to_str()
         .expect("UTF-8 repository path")
         .replace('\\', "/")

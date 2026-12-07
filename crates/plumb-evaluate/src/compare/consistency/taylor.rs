@@ -1,6 +1,6 @@
 use super::*;
-use crate::evaluate::compare::{MAX_BOX_DIMENSIONS, Tm};
-use crate::evaluate::num::{Exponents, TaylorModel};
+use crate::compare::{MAX_BOX_DIMENSIONS, Tm};
+use crate::num::{Exponents, TaylorModel};
 
 /// Order of the Taylor models of the free parameter coordinates.
 const ORDER: u8 = 4;

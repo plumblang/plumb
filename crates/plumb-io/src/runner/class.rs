@@ -2,21 +2,21 @@ use super::{
     BackendPin, BoltzmannPin, CambPin, RunnerError, camb, lean,
     memo::{BackendOutput, DiskMemo},
 };
-use crate::check::audit::AuditMode;
-use crate::check::{ParsedProgram, Report, audit::Audit};
-use crate::domain::verdict::{
-    BackendPoint, BackendQuantity, BackendTier, BackendTrust, Disposition,
-};
-use crate::evaluate::linalg::CertificateSession;
-use crate::evaluate::num::{Q, q_canonical, q_from_decimal, q_from_str, q_int};
-use crate::evaluate::roles::bridges_of;
 use crate::evidence::sha256_hex;
 use crate::loader::LoadedProgram;
-use crate::syntax::ast::{Decimal, Expr, ExprKind, Member, Param};
-use crate::syntax::ir::{ResolvedProgram, ResolvedTheory, symbol_id};
-use crate::syntax::parser::{parse_expr, type_text};
-use crate::syntax::span::{SourceFile, Spanned};
 use num_traits::Zero;
+use plumb_check::audit::AuditMode;
+use plumb_check::{ParsedProgram, Report, audit::Audit};
+use plumb_domain::verdict::{
+    BackendPoint, BackendQuantity, BackendTier, BackendTrust, Disposition,
+};
+use plumb_evaluate::linalg::CertificateSession;
+use plumb_evaluate::num::{Q, q_canonical, q_from_decimal, q_from_str, q_int};
+use plumb_evaluate::roles::bridges_of;
+use plumb_syntax::ast::{Decimal, Expr, ExprKind, Member, Param};
+use plumb_syntax::ir::{ResolvedProgram, ResolvedTheory, symbol_id};
+use plumb_syntax::parser::{parse_expr, type_text};
+use plumb_syntax::span::{SourceFile, Spanned};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -369,7 +369,7 @@ fn snapshot(src: &Path, dst: &Path, expected: Option<&str>) -> Result<String, Ru
         )));
     }
     let bytes = fs::read(src).map_err(read_error)?;
-    crate::domain::data::reject_lfs_pointer(&bytes)
+    plumb_domain::data::reject_lfs_pointer(&bytes)
         .map_err(|e| invalid(format!("backend input {}: {e}", src.display())))?;
     let digest = sha256_hex(&bytes);
     if let Some(expected) = expected
@@ -697,12 +697,12 @@ pub(super) fn audit(
         &mut loaded.parses,
     ) {
         Ok(p) => p,
-        Err(diags) => return Ok(crate::check::empty_report(diags)),
+        Err(diags) => return Ok(plumb_check::empty_report(diags)),
     };
     let request = Request::read(members(&mut parsed, theory)?, pin)?;
     let unauthorized = match parsed.unauthorized_backend_scope(scope, request.solver.name()) {
         Ok(unauthorized) => unauthorized,
-        Err(diags) => return Ok(crate::check::empty_report(diags)),
+        Err(diags) => return Ok(plumb_check::empty_report(diags)),
     };
     if let Some(scope) = unauthorized {
         return Err(invalid(format!(
@@ -734,12 +734,12 @@ pub(super) fn audit(
     }
     let prepared = match parsed.prepare(&loaded.store, Some(&audit)) {
         Ok(p) => p,
-        Err(diags) => return Ok(crate::check::empty_report(diags)),
+        Err(diags) => return Ok(plumb_check::empty_report(diags)),
     };
     let p = &prepared.program;
     let active = &p.resolved.theories[theory];
     validate_class_premises(&request, &p.resolved, active, None)?;
-    for name in crate::evaluate::consistency::free_parameters(p, active) {
+    for name in plumb_evaluate::consistency::free_parameters(p, active) {
         if !point.quantities.contains_key(name) {
             return Err(invalid(format!(
                 "backend point requires singleton bounds for `{name}`; a point cannot certify a parameter box"

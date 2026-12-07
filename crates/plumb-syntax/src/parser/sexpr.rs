@@ -3,8 +3,8 @@ use super::format::{
     unit_text, verb_spelling,
 };
 use super::{binary_spec, cmp_spelling, unary_spec};
-use crate::syntax::ast::*;
-use crate::syntax::span::Spanned;
+use crate::ast::*;
+use crate::span::Spanned;
 
 pub fn dump(module: &Module) -> String {
     let mut variant = false;

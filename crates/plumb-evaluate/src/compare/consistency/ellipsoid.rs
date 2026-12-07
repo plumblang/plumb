@@ -23,7 +23,7 @@ fn coordinate_bounds(joint: &Joint<'_>, cutoff: &Q) -> Option<Vec<(usize, Interv
                 .collect()
         })
         .collect();
-    let inverse = crate::evaluate::linalg::small::inverse(&matrix)?;
+    let inverse = crate::linalg::small::inverse(&matrix)?;
     let mut bounds = Vec::new();
     for ((axis, _), row) in active.iter().zip(inverse) {
         let u = row

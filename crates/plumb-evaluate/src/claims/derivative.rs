@@ -1,6 +1,6 @@
 use super::*;
 
-pub(in crate::evaluate) fn calculus<'p>(
+pub(crate) fn calculus<'p>(
     program: &'p ResolvedProgram,
     typed_tables: Option<&'p BTreeMap<String, TypedTable>>,
     artifacts: Option<&'p BTreeMap<String, LoadedArtifact>>,
@@ -480,7 +480,7 @@ fn stable(guard: &Scalar) -> Option<Scalar> {
     }
 }
 
-pub(in crate::evaluate) fn polynomial_integral(
+pub(crate) fn polynomial_integral(
     variable: &str,
     lo: &Scalar,
     hi: &Scalar,

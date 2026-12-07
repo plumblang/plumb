@@ -1,25 +1,25 @@
-use crate::domain::{
-    AssumptionKind, AssumptionLedger, ConflictKind, Disposition, EvidenceMethod, ExecutionState,
-    Finding, Outcome, PremiseAdmissibility, RefusalReason, UnassessedReason, UnresolvedReason,
-};
-use crate::evaluate::ledger::collect_claim_ledger;
-use crate::evaluate::num::{
+use crate::ledger::collect_claim_ledger;
+use crate::num::{
     Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, pc_pi_metres, pc_si_interval,
     q_canonical, q_from_decimal, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, quadrature,
     type_arg_scale, unit_scale,
 };
-use crate::evaluate::structured::{self, Failure, Grid};
-use crate::evaluate::table::{LookupMatch, Table, TableError, integer_range, row_index};
-use crate::syntax::ast::{
+use crate::structured::{self, Failure, Grid};
+use crate::table::{LookupMatch, Table, TableError, integer_range, row_index};
+use num_traits::{One, Signed, ToPrimitive, Zero};
+use plumb_domain::{
+    AssumptionKind, AssumptionLedger, ConflictKind, Disposition, EvidenceMethod, ExecutionState,
+    Finding, Outcome, PremiseAdmissibility, RefusalReason, UnassessedReason, UnresolvedReason,
+};
+use plumb_syntax::ast::{
     Arg, BinOp, CmpOp, Def, Domain, Expr, ExprKind, Goal, InterpolationCall, Judge, Param, Path,
     Prop, Type, UnOp, Verb,
 };
-use crate::syntax::ir::{
+use plumb_syntax::ir::{
     ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedClaim, ResolvedProgram,
     ResolvedTable, ResolvedTheory, TypedTable,
 };
-use crate::syntax::{parser::parse_expr, span::SourceFile};
-use num_traits::{One, Signed, ToPrimitive, Zero};
+use plumb_syntax::{parser::parse_expr, span::SourceFile};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -235,7 +235,7 @@ impl<'a> Scope<'a> {
 type CapturedLets = BTreeMap<String, Rc<(Rc<Expr>, CalculusLocals)>>;
 
 #[derive(Default, Clone)]
-pub(in crate::evaluate) struct CalculusLocals {
+pub(crate) struct CalculusLocals {
     pub names: BTreeMap<String, String>,
     pub lets: CapturedLets,
     pub inline_rows: BTreeMap<String, (String, usize)>,
@@ -797,7 +797,7 @@ impl<'a> Expand<'a> {
 
     fn lookup(
         &self,
-        var: &crate::syntax::ast::Ident,
+        var: &plumb_syntax::ast::Ident,
         source: &Expr,
         predicate: &Expr,
         body: &Expr,
@@ -850,7 +850,7 @@ impl<'a> Expand<'a> {
     fn integer_fold(
         &self,
         product: bool,
-        var: &crate::syntax::ast::Ident,
+        var: &plumb_syntax::ast::Ident,
         over: &Expr,
         body: &Expr,
         scope: &Scope<'a>,
@@ -1273,7 +1273,7 @@ impl<'a> Expand<'a> {
                     self.clone_scalar(symbol)
                 } else {
                     Some(Scalar::Call(
-                        Function::Parameter(crate::syntax::ast::ROLE_REF.into(), role.into()),
+                        Function::Parameter(plumb_syntax::ast::ROLE_REF.into(), role.into()),
                         self.call_args(args, caller, depth)?,
                     ))
                 };
@@ -1582,7 +1582,7 @@ pub enum Function {
 
 #[doc(hidden)]
 pub mod derivative;
-pub(in crate::evaluate) use derivative::{calculus, polynomial_integral};
+pub(crate) use derivative::{calculus, polynomial_integral};
 pub(crate) use derivative::{collect_non_structural_terms, effective_parameters};
 
 fn hoist_integral_invariants(
@@ -2810,7 +2810,7 @@ impl Scalar {
                         return record(Err(error));
                     }
                 }
-                crate::evaluate::num::certified_root(
+                crate::num::certified_root(
                     &lo,
                     &hi,
                     |x| residual(x, &Cell::new(None)),

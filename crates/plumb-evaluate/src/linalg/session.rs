@@ -1,5 +1,5 @@
 use super::{CertError, SpdCertificate};
-use crate::domain::data::DenseArtifact;
+use plumb_domain::data::DenseArtifact;
 use sha2::{Digest, Sha256};
 use std::{
     cell::RefCell,

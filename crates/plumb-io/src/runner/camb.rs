@@ -2,9 +2,9 @@ use super::{
     RunnerError,
     class::{invalid, reported_version},
 };
-use crate::evaluate::num::{Q, q_canonical, q_from_decimal, q_from_str, q_int, q_pow_i32, q_rat};
-use crate::syntax::ast::{Arg, ExprKind};
 use num_traits::{ToPrimitive, Zero};
+use plumb_evaluate::num::{Q, q_canonical, q_from_decimal, q_from_str, q_int, q_pow_i32, q_rat};
+use plumb_syntax::ast::{Arg, ExprKind};
 use std::{collections::BTreeMap, fs, io::Read, path::Path};
 
 pub(super) const SOURCE_REVISION: &str = "53c1f1c0208f75223cf3da2b163187deb7310f42";

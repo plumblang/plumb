@@ -1,4 +1,4 @@
-use crate::evaluate::num::{Interval, Q, q_one, q_zero};
+use crate::num::{Interval, Q, q_one, q_zero};
 use num_traits::{Signed, ToPrimitive, Zero};
 
 fn midpoint(v: &Interval) -> Q {

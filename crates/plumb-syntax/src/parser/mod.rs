@@ -9,11 +9,11 @@ pub(crate) use sexpr::dump_item;
 pub use sexpr::{dump, dump_binding, dump_expr};
 pub(crate) use sexpr::{dump_replacement_budget, fit_header, sexpr};
 
-use crate::domain::units::{KNOWN_UNITS, is_known_unit};
-use crate::syntax::ast::*;
-use crate::syntax::diag::{Code, Diagnostic, Fix, Label};
-use crate::syntax::lexer::{Kw, Lexed, Token, TokenKind, lex};
-use crate::syntax::span::{SourceFile, Span, Spanned};
+use crate::ast::*;
+use crate::diag::{Code, Diagnostic, Fix, Label};
+use crate::lexer::{Kw, Lexed, Token, TokenKind, lex};
+use crate::span::{SourceFile, Span, Spanned};
+use plumb_domain::units::{KNOWN_UNITS, is_known_unit};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parse {

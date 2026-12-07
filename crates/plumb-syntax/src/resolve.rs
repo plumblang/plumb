@@ -1,24 +1,24 @@
 mod composition;
 
-use crate::domain::AssumptionKind;
-use crate::stdlib::{EMBEDDED_STD, STD_FILE_ID_BASE};
-use crate::syntax::ast::{
+use crate::ast::{
     Arm, BUILTIN_PREFIX, BindingValue, Def, Domain, Expr, ExprKind, Goal, Ident, Item, ItemKind,
     Judge, MATH_BUILTINS, Member, Module, Param, Path, Pin, Prop, ROLE_REF, ScopeEntry,
     ScopePolicy, SelectMode, Stage, Type, TypeArg, is_alpha_cut, role_leaf, visit_names,
 };
-use crate::syntax::diag::{Code, Diagnostic, Label};
-use crate::syntax::ir::ResolvedCorrelation;
-use crate::syntax::ir::{
+use crate::diag::{Code, Diagnostic, Label};
+use crate::ir::ResolvedCorrelation;
+use crate::ir::{
     ArtifactKind, ResolvedArtifact, ResolvedAssumption, ResolvedBounded, ResolvedBridge,
     ResolvedClaim, ResolvedCompare, ResolvedCondition, ResolvedConvention, ResolvedDef,
     ResolvedNuisance, ResolvedObservable, ResolvedOpen, ResolvedProgram, ResolvedReduction,
     ResolvedRole, ResolvedScope, ResolvedTable, ResolvedTheory, TheoryConstraint, role_type_dim,
     symbol_id, type_arg_dim,
 };
-use crate::syntax::parser::parse;
-use crate::syntax::span::{FileId, SourceFile, Span, Spanned};
-use crate::syntax::{ast::FitClause, ir::ResolvedFit};
+use crate::parser::parse;
+use crate::span::{FileId, SourceFile, Span, Spanned};
+use crate::{ast::FitClause, ir::ResolvedFit};
+use plumb_domain::AssumptionKind;
+use plumb_stdlib::{EMBEDDED_STD, STD_FILE_ID_BASE};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 const PRELUDE_FUNCTIONS: &[&str] = &[
@@ -146,7 +146,7 @@ pub(crate) fn resolve_with_witness(
     witness: &mut BTreeMap<String, Expr>,
     witness_scope: Option<&mut WitnessScope>,
     artifact_names: impl Fn(&str, &ResolvedArtifact) -> Option<Vec<String>>,
-    candidate_files: &BTreeSet<crate::syntax::span::FileId>,
+    candidate_files: &BTreeSet<crate::span::FileId>,
 ) -> (ResolvedProgram, Vec<Diagnostic>) {
     let mut declarations = Declarations::default();
     let mut imported_locals = BTreeMap::new();
@@ -358,7 +358,7 @@ pub(crate) fn resolve_with_witness(
     let entry_is_std = !entry_names.is_empty()
         && entry_names
             .iter()
-            .all(|name| crate::stdlib::is_std_module(name));
+            .all(|name| plumb_stdlib::is_std_module(name));
     attach_claim_discharges(
         &mut declarations.program,
         entry_is_std,
@@ -1127,7 +1127,7 @@ impl Declarations {
             } => {
                 self.program.releases.insert(
                     name.clone(),
-                    crate::syntax::ir::ResolvedRelease {
+                    crate::ir::ResolvedRelease {
                         name,
                         statement: statement.value.clone(),
                         objects: objects.clone(),
@@ -1440,7 +1440,7 @@ impl Declarations {
                 return;
             }
         };
-        let options = match crate::syntax::ir::ArtifactOptions::from_pins(kind, pins) {
+        let options = match crate::ir::ArtifactOptions::from_pins(kind, pins) {
             Ok(c) => c,
             Err(e) => {
                 self.diagnostics
@@ -4354,7 +4354,7 @@ fn attach_claim_discharges(
             .get(key)
             .is_some_and(|(module, _)| match module.as_str() {
                 ENTRY => entry_is_std,
-                module => crate::stdlib::is_std_module(module),
+                module => plumb_stdlib::is_std_module(module),
             })
     };
     let mut attached = Vec::new();
@@ -4575,7 +4575,7 @@ fn check_variant_swaps(
         }
     }
 
-    let id = |name| crate::syntax::ir::symbol_id(program, name);
+    let id = |name| crate::ir::symbol_id(program, name);
     let owner = id(&theory.name);
     let ancestors: BTreeSet<_> = program
         .theory_chain(parent)

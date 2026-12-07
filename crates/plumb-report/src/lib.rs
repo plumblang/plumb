@@ -1,5 +1,5 @@
-use crate::domain::assumption::AxiomReport;
-use crate::domain::{
+use plumb_domain::assumption::AxiomReport;
+use plumb_domain::{
     AssumptionKind, AuditBody, ComparisonVerdict, Disposition, Finding, GoalKind, OpenGoal,
     Outcome, Receipt,
 };
@@ -267,7 +267,7 @@ fn write_goal_table(out: &mut String, goals: &[OpenGoal]) {
         let missing = if goal.missing_or_revoked_premises.is_empty() {
             match (&goal.role, &goal.expected_unit) {
                 (Some(role), Some(unit)) => {
-                    format!("`{role}`{}", crate::domain::goals::unit_suffix(unit))
+                    format!("`{role}`{}", plumb_domain::goals::unit_suffix(unit))
                 }
                 _ => String::new(),
             }

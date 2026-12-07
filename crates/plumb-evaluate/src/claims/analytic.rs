@@ -1,5 +1,5 @@
 use super::*;
-use crate::evaluate::num::{
+use crate::num::{
     INTERVAL_BITS, INTERVAL_RETRY_BITS, with_interval_attempt, with_quadrature_budget,
     with_quadrature_stop,
 };

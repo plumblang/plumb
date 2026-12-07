@@ -1,7 +1,7 @@
 use super::*;
-use crate::domain::data::rational::q_from_str;
-use crate::syntax::ast::{NameUse, expression_names};
-use crate::syntax::ir::TypedTable;
+use crate::ast::{NameUse, expression_names};
+use crate::ir::TypedTable;
+use plumb_domain::data::rational::q_from_str;
 
 const MAX_CELLS: usize = 65_536;
 const MAX_CELL_BYTES: usize = 1_024;

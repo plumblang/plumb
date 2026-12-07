@@ -1,29 +1,29 @@
 mod fits;
 mod releases;
 mod typed_tables;
-use crate::domain::data::rational::q_from_str;
-use crate::domain::data::{DenseArtifact, TableData, csv, fits as fits_data};
-use crate::domain::json::parse_json_strict;
-use crate::domain::units::normalize_unit_factors;
-use crate::domain::{ArtifactStore, AssumptionKind};
-use crate::stdlib::{STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, is_std_module, is_std_source_path};
-use crate::syntax::ast::{
+use crate::ast::{
     Arg, Arm, BinOp, BindingValue, Decimal, Def, Domain, Expr, ExprKind, Goal, ItemKind, Judge,
     Layer, MATH_BUILTINS, Member, Method, MethodArg, Param, Path, Prop, ScopeEntry, SelectMode,
     Stage, Type, TypeArg, UnOp, UnitExpr, Verb, is_alpha_cut, proposition_names, visit_names,
 };
-use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
-use crate::syntax::ir::{
+use crate::diag::{Code, Diagnostic, Label, Severity};
+use crate::ir::{
     ArtifactKind, ArtifactOptions, ArtifactSource, AxesArtifact, AxesRoleError, Dim, DimRatVec,
     ElaboratedProgram, ExpectationSpec, ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact,
     ObservableShape, ResolvedArtifact, ResolvedBridge, ResolvedCompare, ResolvedObservable,
     ResolvedProgram, ResolvedTheory, SymbolId, TableArtifact, TypedTable, axis_label_mismatch,
     symbol_id, type_arg_dim, unit_dim,
 };
-use crate::syntax::parser::{dump_binding, dump_expr, dump_item, quoted, sexpr, type_text};
-use crate::syntax::resolve::resolve_included_nuisance;
-use crate::syntax::span::{SourceFile, Span};
+use crate::parser::{dump_binding, dump_expr, dump_item, quoted, sexpr, type_text};
+use crate::resolve::resolve_included_nuisance;
+use crate::span::{SourceFile, Span};
 use num_traits::{One, Signed};
+use plumb_domain::data::rational::q_from_str;
+use plumb_domain::data::{DenseArtifact, TableData, csv, fits as fits_data};
+use plumb_domain::json::parse_json_strict;
+use plumb_domain::units::normalize_unit_factors;
+use plumb_domain::{ArtifactStore, AssumptionKind};
+use plumb_stdlib::{STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, is_std_module, is_std_source_path};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -537,7 +537,7 @@ fn parse_artifact(
     diags: &mut Vec<Diagnostic>,
 ) -> (LoadedArtifact, Option<usize>) {
     let invalid = |error| (LoadedArtifact::Invalid { error }, None);
-    if let Err(error) = crate::domain::data::reject_lfs_pointer(bytes) {
+    if let Err(error) = plumb_domain::data::reject_lfs_pointer(bytes) {
         return invalid(error.to_string());
     }
     let source = |fits_hdu| ArtifactSource {
@@ -622,7 +622,7 @@ fn parse_artifact(
                                     .values
                                     .iter()
                                     .find(|(_, value)| {
-                                        crate::domain::data::rational::q_from_str(value).is_none()
+                                        plumb_domain::data::rational::q_from_str(value).is_none()
                                     })
                                     .map(|(column, _)| (row + 1, column))
                             })
@@ -654,7 +654,7 @@ fn parse_artifact(
                             cells
                                 .iter()
                                 .position(|value| {
-                                    crate::domain::data::rational::q_from_str(value).is_none()
+                                    plumb_domain::data::rational::q_from_str(value).is_none()
                                 })
                                 .map(|column| (row + 1, column + 1))
                         })
@@ -864,7 +864,7 @@ fn bind_raw_table(
         rows: rows
             .into_iter()
             .zip(&axis.items)
-            .map(|(row, item)| crate::syntax::ir::TableRow {
+            .map(|(row, item)| crate::ir::TableRow {
                 label: item.id.clone(),
                 values: columns
                     .iter()
@@ -908,7 +908,7 @@ fn is_numeric_cell(expr: &Expr) -> bool {
         ExprKind::Call { callee, args } => {
             if let Some(call) = callee
                 .builtin_ref()
-                .and_then(|n| crate::syntax::ast::InterpolationCall::parse(n, args))
+                .and_then(|n| crate::ast::InterpolationCall::parse(n, args))
             {
                 is_numeric_cell(call.x) && call.bound.is_none_or(is_numeric_cell)
             } else {
@@ -938,7 +938,7 @@ fn is_numeric_cell(expr: &Expr) -> bool {
 
 fn bounded_names(
     resolved: &ResolvedProgram,
-    stages: &[crate::syntax::span::Spanned<Stage>],
+    stages: &[crate::span::Spanned<Stage>],
 ) -> BTreeSet<String> {
     stages
         .iter()
@@ -1018,14 +1018,14 @@ fn carries_ontology(
     let whole = |path: &Path| (path.dotted(), None);
     let mut todo = vec![(name.to_string(), column.map(str::to_owned))];
     let reads = |e: &Expr, locals: &[&str], todo: &mut Vec<(String, Option<String>)>| {
-        crate::syntax::ast::data_names(
+        crate::ast::data_names(
             e,
             &mut locals.to_vec(),
             &|source| resolved.is_table_name(source, None),
             &mut |path, column| todo.push((path.dotted(), column.map(str::to_owned))),
         );
     };
-    let judges_ontology = |judges: &[crate::syntax::span::Spanned<Judge>],
+    let judges_ontology = |judges: &[crate::span::Spanned<Judge>],
                            accept_locals: &[&str],
                            todo: &mut Vec<(String, Option<String>)>| {
         for judge in judges {
@@ -1344,7 +1344,7 @@ pub(crate) fn check_epistemics(
                     _ => {}
                 }
                 for (expr, mut locals) in stage_reads(obs, &stage.node) {
-                    crate::syntax::ast::data_names(
+                    crate::ast::data_names(
                         expr,
                         &mut locals,
                         &|source| resolved.is_table_name(source, None),
@@ -2160,9 +2160,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                 .filter(|entry| matches!(entry.node, ScopeEntry::AuditBlock { .. }))
                 .count();
             for entry in &scope.entries {
-                if let ScopeEntry::Policy(crate::syntax::ast::ScopePolicy::QDmap(value)) =
-                    &entry.node
-                {
+                if let ScopeEntry::Policy(crate::ast::ScopePolicy::QDmap(value)) = &entry.node {
                     if check_blocks < 2 {
                         self.diags.push(error(
                             Code::MissingClause,
@@ -3099,7 +3097,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         args: &[Arg],
         scope: &mut Scope<'p>,
     ) -> Dim {
-        let Some(call) = crate::syntax::ast::InterpolationCall::parse(name, args) else {
+        let Some(call) = crate::ast::InterpolationCall::parse(name, args) else {
             let help = match name {
                 "interp_monotone" if args.len() == 5 => {
                     "only `interp_linear` accepts an error bound. Remove the fifth argument or use `interp_linear`"
@@ -3545,7 +3543,7 @@ impl<'p, 'm> Typer<'p, 'm> {
     fn index_dim(
         &mut self,
         base: &Expr,
-        column: &crate::syntax::ast::StrLit,
+        column: &crate::ast::StrLit,
         scope: &mut Scope<'p>,
     ) -> Dim {
         let table = match &base.kind {
@@ -3623,14 +3621,14 @@ impl<'p, 'm> Typer<'p, 'm> {
 
     fn missing_column<'a>(
         &mut self,
-        column: &crate::syntax::ast::StrLit,
+        column: &crate::ast::StrLit,
         columns: impl IntoIterator<Item = &'a str>,
     ) {
         self.diags.push(error(
             Code::DimensionMismatch,
             column.span,
             format!("table has no column `{}`", column.value),
-            crate::domain::data::csv::column_help(&column.value, columns),
+            plumb_domain::data::csv::column_help(&column.value, columns),
         ));
     }
 
@@ -4466,7 +4464,7 @@ impl<'p, 'm> Typer<'p, 'm> {
 
     fn judges(
         &mut self,
-        judges: &[crate::syntax::span::Spanned<Judge>],
+        judges: &[crate::span::Spanned<Judge>],
         theory: Option<&'p ResolvedTheory>,
         compare: Option<&ResolvedCompare>,
     ) {
@@ -4595,7 +4593,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             };
             let mut typed = false;
             let mut names = BTreeSet::new();
-            crate::syntax::ast::free_names(predicate, &mut Vec::new(), &mut |path, column| {
+            crate::ast::free_names(predicate, &mut Vec::new(), &mut |path, column| {
                 let name = path.dotted();
                 typed |= column.is_some() && self.typed_tables.contains_key(&name);
                 if column.is_none() {
@@ -4626,11 +4624,15 @@ impl<'p, 'm> Typer<'p, 'm> {
                             continue;
                         }
                         let dim = match &b.value {
-                            crate::syntax::ast::BindingValue::Exact(e) => {
+                            crate::ast::BindingValue::Exact(e) => {
                                 checker.infer(e, &mut Scope::default())
                             }
-                            crate::syntax::ast::BindingValue::Interval { lo, hi } => checker
-                                .range_dim(lo, hi, &mut Scope::default(), checker.require_scalar),
+                            crate::ast::BindingValue::Interval { lo, hi } => checker.range_dim(
+                                lo,
+                                hi,
+                                &mut Scope::default(),
+                                checker.require_scalar,
+                            ),
                         };
                         scope.push(n, Bind::Val(dim));
                     }
@@ -4962,7 +4964,7 @@ fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
             || (f.linear
                 && f.clauses
                     .iter()
-                    .any(|c| matches!(c.node, crate::syntax::ast::FitClause::Free(..))))
+                    .any(|c| matches!(c.node, crate::ast::FitClause::Free(..))))
         {
             diags.push(error(
                 Code::MethodGoalMismatch,
@@ -5249,7 +5251,7 @@ fn same_proposition(a: &Prop, b: &Prop) -> bool {
     let key = |prop: &Prop| {
         let mut prop = prop.clone();
         let mut unmark = |_: &str, path: &mut Path| path.declaration = false;
-        crate::syntax::resolve::Paths {
+        crate::resolve::Paths {
             key: "",
             f: &mut unmark,
         }
@@ -5292,7 +5294,7 @@ fn c_prop(prop: &Prop) -> String {
     }
 }
 
-fn c_judges(judges: &[crate::syntax::span::Spanned<Judge>]) -> Vec<String> {
+fn c_judges(judges: &[crate::span::Spanned<Judge>]) -> Vec<String> {
     judges
         .iter()
         .filter_map(|judge| match &judge.node {
@@ -5449,7 +5451,7 @@ fn canonical_items(
             format!("fit:{name}"),
             sexpr(
                 "agreement",
-                crate::syntax::parser::fit_header(f)
+                crate::parser::fit_header(f)
                     .into_iter()
                     .chain(c_judges(&f.judges))
                     .chain([c_method(&f.method)]),
@@ -5785,7 +5787,7 @@ fn canonical_items(
                             .chain(
                                 replacements
                                     .iter()
-                                    .map(crate::syntax::parser::dump_replacement_budget),
+                                    .map(crate::parser::dump_replacement_budget),
                             )
                             .chain([c_paths("after", after)]),
                         ),
@@ -5793,28 +5795,22 @@ fn canonical_items(
                             sexpr("obligation", [target.dotted(), c_paths("after", after)])
                         }
                         ScopeEntry::Policy(policy) => match policy {
-                            crate::syntax::ast::ScopePolicy::Backend(b) => {
-                                sexpr("backend", [b.clone()])
-                            }
-                            crate::syntax::ast::ScopePolicy::Baseline(p) => {
-                                sexpr("baseline", [p.dotted()])
-                            }
-                            crate::syntax::ast::ScopePolicy::FreeParameters(n) => {
+                            crate::ast::ScopePolicy::Backend(b) => sexpr("backend", [b.clone()]),
+                            crate::ast::ScopePolicy::Baseline(p) => sexpr("baseline", [p.dotted()]),
+                            crate::ast::ScopePolicy::FreeParameters(n) => {
                                 sexpr("limit_free_parameters", [n.to_string()])
                             }
-                            crate::syntax::ast::ScopePolicy::Price(n) => {
+                            crate::ast::ScopePolicy::Price(n) => {
                                 sexpr("limit_price", [n.to_string()])
                             }
-                            crate::syntax::ast::ScopePolicy::QDmap(value) => {
+                            crate::ast::ScopePolicy::QDmap(value) => {
                                 sexpr("q_dmap", [value.clone()])
                             }
-                            crate::syntax::ast::ScopePolicy::ShareWitness(paths) => {
+                            crate::ast::ScopePolicy::ShareWitness(paths) => {
                                 c_paths("share_witness", paths)
                             }
-                            crate::syntax::ast::ScopePolicy::Alpha(a) => {
-                                sexpr("alpha", [a.clone()])
-                            }
-                            crate::syntax::ast::ScopePolicy::Allow(paths) => {
+                            crate::ast::ScopePolicy::Alpha(a) => sexpr("alpha", [a.clone()]),
+                            crate::ast::ScopePolicy::Allow(paths) => {
                                 let mut sorted: Vec<_> = paths.iter().map(Path::dotted).collect();
                                 sorted.sort();
                                 sorted.dedup();

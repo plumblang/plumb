@@ -1,4 +1,4 @@
-use crate::domain::{AttemptEnvelope, AuditBody, ExecutionState, Receipt};
+use plumb_domain::{AttemptEnvelope, AuditBody, ExecutionState, Receipt};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Write;

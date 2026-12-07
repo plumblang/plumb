@@ -1,22 +1,22 @@
 //! Which bridge or reduction arm produces each observable role for a theory.
 
-use crate::evaluate::compare::{box_narrowed, row_coordinate_names};
-use crate::evaluate::graph::{
+use crate::compare::{box_narrowed, row_coordinate_names};
+use crate::graph::{
     Lexical, Node, Target, bridge_maps, bridge_theory, prediction_grant_available, resolve,
     symbol_id,
 };
-use crate::syntax::ast::{
+use plumb_syntax::ast::{
     Arm, Expr, ExprKind, Ident, NameUse, Param, Path, ScopeEntry, ScopePolicy, Type, TypeArg,
     expression_names, free_names,
 };
-use crate::syntax::diag::{Code, Diagnostic};
-use crate::syntax::ir::{
+use plumb_syntax::diag::{Code, Diagnostic};
+use plumb_syntax::ir::{
     DimRatVec, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
     ResolvedObservable, ResolvedProgram, ResolvedReduction, ResolvedScope, ResolvedTheory,
     SymbolId, role_type_dim,
 };
-use crate::syntax::parser::dump_expr;
-use crate::syntax::span::Span;
+use plumb_syntax::parser::dump_expr;
+use plumb_syntax::span::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The longest chain of reductions composed between a theory's bridges and a role.
@@ -134,10 +134,7 @@ struct Search<'p, 's> {
 }
 
 /// The bridges declared for exactly `theory`, one per canonical symbol.
-pub(crate) fn bridges_of<'p>(
-    p: &'p ResolvedProgram,
-    theory: &ResolvedTheory,
-) -> Vec<&'p ResolvedBridge> {
+pub fn bridges_of<'p>(p: &'p ResolvedProgram, theory: &ResolvedTheory) -> Vec<&'p ResolvedBridge> {
     let mut seen = BTreeSet::new();
     p.bridges
         .values()
@@ -551,7 +548,7 @@ fn member_references<'p>(
     let mut visited = BTreeSet::new();
     let mut visited_tables = BTreeSet::new();
     while let Some((theory, body, mut locals)) = todo.pop() {
-        crate::syntax::ast::walk_expression_names(
+        plumb_syntax::ast::walk_expression_names(
             body,
             &mut locals,
             true,
@@ -1026,12 +1023,8 @@ impl<'p> Plan<'p> {
         out
     }
 
-    pub(crate) fn domains_hold(
-        &self,
-        program: &ElaboratedProgram,
-        compare: &ResolvedCompare,
-    ) -> bool {
-        crate::evaluate::compare::rule_domains_hold(program, compare, self, &self.needed)
+    pub fn domains_hold(&self, program: &ElaboratedProgram, compare: &ResolvedCompare) -> bool {
+        crate::compare::rule_domains_hold(program, compare, self, &self.needed)
     }
 
     /// Visit input producers before their consumers so a failed guard names the source rule.
@@ -1501,10 +1494,7 @@ pub(crate) struct ConditioningPremises {
 }
 
 impl ConditioningPremises {
-    pub(crate) fn missing_rule<'p>(
-        &self,
-        plan: &Plan<'p>,
-    ) -> Option<(&'p ResolvedReduction, String)> {
+    pub fn missing_rule<'p>(&self, plan: &Plan<'p>) -> Option<(&'p ResolvedReduction, String)> {
         plan.missing_requirement(&self.compare, &self.theory, &self.candidate)
     }
 
@@ -1741,12 +1731,7 @@ pub(crate) fn standalone_bridge_grants<'p>(
             .grants
             .iter()
             .filter(|grant| {
-                crate::evaluate::graph::prediction_grant_available(
-                    p,
-                    bridge_theory(p, bridge),
-                    bridge,
-                    grant,
-                )
+                crate::graph::prediction_grant_available(p, bridge_theory(p, bridge), bridge, grant)
             })
             .collect();
     }
@@ -1756,10 +1741,7 @@ pub(crate) fn standalone_bridge_grants<'p>(
         .unwrap_or_default()
 }
 
-pub(crate) fn model_ref<'p>(
-    p: &'p ResolvedProgram,
-    compare: &ResolvedCompare,
-) -> Option<ModelRef<'p>> {
+pub fn model_ref<'p>(p: &'p ResolvedProgram, compare: &ResolvedCompare) -> Option<ModelRef<'p>> {
     let mut model = &compare.model;
     if let ExprKind::Call { callee, args } = &model.kind
         && callee.builtin_ref() == Some("joint")
@@ -1895,11 +1877,8 @@ fn incomplete_compare_grants<'p>(
 }
 
 /// Whether the checked comparison or its structurally incomplete model carries physical ontology.
-pub(crate) fn compare_carries_ontology(
-    program: &ElaboratedProgram,
-    compare: &ResolvedCompare,
-) -> bool {
-    use crate::domain::AssumptionKind::PhysicalOntology;
+pub fn compare_carries_ontology(program: &ElaboratedProgram, compare: &ResolvedCompare) -> bool {
+    use plumb_domain::AssumptionKind::PhysicalOntology;
     let plan = compare_plan(&program.resolved, Some(program), compare);
     if matches!(&plan, Some(Err(_)))
         && incomplete_compare_grants(program, compare)
@@ -1914,7 +1893,7 @@ pub(crate) fn compare_carries_ontology(
     {
         return true;
     }
-    crate::evaluate::ledger::planned_compare_ledger(program, compare, plan.and_then(Result::ok))
+    crate::ledger::planned_compare_ledger(program, compare, plan.and_then(Result::ok))
         .assumptions
         .values()
         .any(|a| a.kind == PhysicalOntology)
@@ -1942,10 +1921,7 @@ pub(crate) struct MissingRole {
 
 /// Every role of the comparison's observations, and every role their arms read, that the model
 /// cannot produce, probed one observed role at a time.
-pub(crate) fn missing_roles(
-    program: &ElaboratedProgram,
-    compare: &ResolvedCompare,
-) -> Vec<MissingRole> {
+pub fn missing_roles(program: &ElaboratedProgram, compare: &ResolvedCompare) -> Vec<MissingRole> {
     let p = &program.resolved;
     let Some(model) = model_ref(p, compare) else {
         return Vec::new();

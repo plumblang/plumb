@@ -2,27 +2,27 @@ use super::audit::{
     Audit, Routed, block, evaluate_routed_block, global_joint, jointly_eligible, q_dmap_gate,
     routing_premises, supersedable_observations,
 };
-use crate::domain::{
+use plumb_domain::{
     Accommodation, AuditStatus, AuditSummary, Complexity, Disposition, Finding, NextAction,
     Outcome, RefusalReason,
 };
-use crate::evaluate::claims::{collect_non_structural_terms, effective_parameters};
-use crate::evaluate::compare::{
+use plumb_evaluate::claims::{collect_non_structural_terms, effective_parameters};
+use plumb_evaluate::compare::{
     ComparisonMemo, ConstVal, Factors, LiteralSite, box_narrowed, conditioning_premises,
     eval_const_expr, literal_site,
 };
-use crate::evaluate::consistency::{free_parameters, theory_parameter_ranges};
-use crate::evaluate::graph::{Lexical, Node, Target, resolve};
-use crate::evaluate::lean::LeanEvidence;
-use crate::evaluate::ledger::collect_compare_ledger;
-use crate::evaluate::roles::{
+use plumb_evaluate::consistency::{free_parameters, theory_parameter_ranges};
+use plumb_evaluate::graph::{Lexical, Node, Target, resolve};
+use plumb_evaluate::lean::LeanEvidence;
+use plumb_evaluate::ledger::collect_compare_ledger;
+use plumb_evaluate::roles::{
     Owner, Plan, bridges_of, compare_plan, has_authority, has_theory_authority,
     routing_rule_grants, surviving_compare_grants, theory_bridge_grants, theory_grant_authorized,
 };
-use crate::syntax::ast::{
+use plumb_syntax::ast::{
     BinOp, Expr, ExprKind, Judge, Path, ScopeEntry, ScopePolicy, UnOp, expression_names,
 };
-use crate::syntax::ir::{
+use plumb_syntax::ir::{
     ElaboratedProgram, ResolvedCompare, ResolvedProgram, ResolvedScope, ResolvedTheory, symbol_id,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -45,7 +45,7 @@ fn resolve_candidate_const_def<'p>(
             owner: None,
         },
         path,
-        crate::syntax::ast::NameUse::Value,
+        plumb_syntax::ast::NameUse::Value,
     ) {
         Some(Target::Node(Node::Def(name))) => (&p.defs[&name].def, None, false),
         Some(Target::Node(Node::TheoryDef(t_name, member))) => {
@@ -114,7 +114,7 @@ fn flatten_mul<'a>(expr: &'a Expr, div: bool, out: &mut Vec<(bool, &'a Expr)>) {
 
 struct LiteralPricer<'a> {
     program: &'a ElaboratedProgram,
-    ranges: BTreeMap<String, BTreeMap<String, crate::evaluate::num::Interval>>,
+    ranges: BTreeMap<String, BTreeMap<String, plumb_evaluate::num::Interval>>,
     inlined: BTreeSet<LiteralSite>,
     charged_const_defs: BTreeSet<LiteralSite>,
     where_literals: usize,
@@ -341,7 +341,7 @@ struct LiteralRoot<'a> {
 
 impl<'a> LiteralRoot<'a> {
     fn def(
-        def: &'a crate::syntax::ast::Def,
+        def: &'a plumb_syntax::ast::Def,
         theory: Option<&'a ResolvedTheory>,
         mixed: bool,
     ) -> Self {
@@ -354,7 +354,7 @@ impl<'a> LiteralRoot<'a> {
     }
 
     fn def_expressions(
-        def: &'a crate::syntax::ast::Def,
+        def: &'a plumb_syntax::ast::Def,
         theory: Option<&'a ResolvedTheory>,
         mixed: bool,
     ) -> impl Iterator<Item = Self> {
@@ -477,7 +477,7 @@ fn numeric_literals(
                             .chain(bridge.targets.iter().map(|target| {
                                 format!(
                                     "{}.{role}",
-                                    crate::syntax::ast::ROLE_REF,
+                                    plumb_syntax::ast::ROLE_REF,
                                     role = target.dotted()
                                 )
                             }))
@@ -495,7 +495,7 @@ fn numeric_literals(
         seen: &mut BTreeSet<LiteralSite>,
         pricer: &mut LiteralPricer<'a>,
         normal_terms: &mut BTreeSet<String>,
-        where_clauses: &BTreeSet<crate::syntax::span::Span>,
+        where_clauses: &BTreeSet<plumb_syntax::span::Span>,
     ) -> usize {
         let mut count = 0;
         while let Some(root) = roots.pop() {

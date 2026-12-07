@@ -1,7 +1,7 @@
 use super::dense::{Lower, dot};
-use crate::domain::data::DenseArtifact;
-use crate::evaluate::num::{Interval, Q};
+use crate::num::{Interval, Q};
 use num_traits::{Signed, Zero};
+use plumb_domain::data::DenseArtifact;
 use std::hint::black_box;
 
 const U: f64 = f64::EPSILON / 2.;

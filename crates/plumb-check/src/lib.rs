@@ -1,32 +1,32 @@
 use self::audit::AuditMode;
-use crate::evaluate::ledger::{discharge_suppliers, own_obligation_ledger};
+use plumb_evaluate::ledger::{discharge_suppliers, own_obligation_ledger};
 #[doc(hidden)]
 pub mod audit;
 mod audit_summary;
 mod goals;
 
-use crate::domain::{
+use plumb_domain::{
     ArtifactStore, AssumptionLedger, AuditBody, CoverageMatrix, Disposition, ExecutionState,
     Finding, Outcome, PremiseAdmissibility, RefusalReason, ScopeId, ScopeNote, UnassessedReason,
 };
-use crate::evaluate::claims::evaluate_claim;
-use crate::evaluate::compare::{ComparisonMemo, evaluate_compare_with_memo};
-use crate::evaluate::graph::{check_cycles, derived_upstreams};
-use crate::evaluate::lean::{LeanEvidence, evaluate_lean_claim};
-use crate::evaluate::linalg::CertificateSession;
-use crate::evaluate::roles::{
+use plumb_evaluate::claims::evaluate_claim;
+use plumb_evaluate::compare::{ComparisonMemo, evaluate_compare_with_memo};
+use plumb_evaluate::graph::{check_cycles, derived_upstreams};
+use plumb_evaluate::lean::{LeanEvidence, evaluate_lean_claim};
+use plumb_evaluate::linalg::CertificateSession;
+use plumb_evaluate::roles::{
     compare_carries_ontology, effective_theory_grants, standalone_bridge_grants,
 };
-use crate::syntax::ast::{ItemKind, Member, Module};
-use crate::syntax::diag::{Code, Diagnostic, Severity};
-use crate::syntax::elab::{
+use plumb_syntax::ast::{ItemKind, Member, Module};
+use plumb_syntax::diag::{Code, Diagnostic, Severity};
+use plumb_syntax::elab::{
     DefDimensions, check_epistemics, recheck_parity_compares, sort_diagnostics,
 };
-use crate::syntax::ir::{ElaboratedProgram, ResolvedProgram, expectation_matches, symbol_id};
-use crate::syntax::parser::{Parse, parse};
-use crate::syntax::resolve::{WitnessScope, resolve_program, std_modules};
-use crate::syntax::span::FileId;
-use crate::syntax::span::{SourceFile, Spanned};
+use plumb_syntax::ir::{ElaboratedProgram, ResolvedProgram, expectation_matches, symbol_id};
+use plumb_syntax::parser::{Parse, parse};
+use plumb_syntax::resolve::{WitnessScope, resolve_program, std_modules};
+use plumb_syntax::span::FileId;
+use plumb_syntax::span::{SourceFile, Spanned};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -95,11 +95,11 @@ impl ArtifactStore for MemoryStore {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub backend_point: Option<crate::domain::verdict::BackendPoint>,
+    pub backend_point: Option<plumb_domain::verdict::BackendPoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub audit_summary: Option<crate::domain::AuditSummary>,
+    pub audit_summary: Option<plumb_domain::AuditSummary>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub open_goals: Vec<crate::domain::OpenGoal>,
+    pub open_goals: Vec<plumb_domain::OpenGoal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope_id: Option<ScopeId>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -108,7 +108,7 @@ pub struct Report {
     pub findings: BTreeMap<String, Finding>,
     pub expectations: BTreeMap<String, bool>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub emitted: BTreeMap<String, crate::domain::Factor>,
+    pub emitted: BTreeMap<String, plumb_domain::Factor>,
     pub coverage: CoverageMatrix,
     pub ir_sha256: String,
 }
@@ -118,7 +118,7 @@ impl Report {
         AuditBody {
             backend_point: self.backend_point.clone(),
             audit_summary: self.audit_summary.clone(),
-            axiom_summary: crate::evaluate::ledger::axiom_report(
+            axiom_summary: plumb_evaluate::ledger::axiom_report(
                 self.findings.values().map(|f| &f.assumptions),
                 None,
             )
@@ -157,9 +157,9 @@ pub fn check_with_modules_and_memo(
     sources: &[SourceFile],
     library: &BTreeMap<String, SourceFile>,
     store: &dyn ArtifactStore,
-    memo: &dyn crate::evaluate::linalg::CertificateMemo,
+    memo: &dyn plumb_evaluate::linalg::CertificateMemo,
     version: &str,
-) -> (Report, Vec<crate::evaluate::linalg::SpdCertificate>) {
+) -> (Report, Vec<plumb_evaluate::linalg::SpdCertificate>) {
     let session = CertificateSession::new(memo, version);
     let report = match prepare(sources, library, store, None) {
         Ok(prepared) => check_with_memo(&prepared, &LeanEvidence::new(), None, &session),
@@ -249,14 +249,14 @@ pub struct ParseCache(BTreeMap<(FileId, [u8; 32]), Arc<Parse>>);
 impl ParseCache {
     #[doc(hidden)]
     pub fn get(&mut self, file: &SourceFile) -> Arc<Parse> {
-        if let Some(idx) = file.id.0.checked_sub(crate::stdlib::STD_FILE_ID_BASE)
-            && let Some(&(_, _, embedded_text)) = crate::stdlib::EMBEDDED_STD.get(idx as usize)
+        if let Some(idx) = file.id.0.checked_sub(plumb_stdlib::STD_FILE_ID_BASE)
+            && let Some(&(_, _, embedded_text)) = plumb_stdlib::EMBEDDED_STD.get(idx as usize)
             && file.text == embedded_text
         {
             static STD_PARSES: std::sync::OnceLock<Vec<std::sync::OnceLock<Arc<Parse>>>> =
                 std::sync::OnceLock::new();
             let slots = STD_PARSES.get_or_init(|| {
-                (0..crate::stdlib::EMBEDDED_STD.len())
+                (0..plumb_stdlib::EMBEDDED_STD.len())
                     .map(|_| std::sync::OnceLock::new())
                     .collect()
             });
@@ -420,7 +420,7 @@ impl ParsedProgram {
         scope: &str,
         provider: &str,
     ) -> Result<Option<String>, Vec<Diagnostic>> {
-        use crate::syntax::ast::{ScopeEntry, ScopePolicy};
+        use plumb_syntax::ast::{ScopeEntry, ScopePolicy};
         let mut owners = self
             .library_modules
             .iter()
@@ -435,8 +435,8 @@ impl ParsedProgram {
         if owners.next().is_some() {
             return Ok(Some(scope.into()));
         }
-        let import = crate::syntax::ast::Import {
-            path: crate::syntax::ast::Path::named(owner, span),
+        let import = plumb_syntax::ast::Import {
+            path: plumb_syntax::ast::Path::named(owner, span),
             items: Vec::new(),
             span,
         };
@@ -516,7 +516,7 @@ impl ParsedProgram {
         let directive = directives.next();
         if let Some((_, _, span)) = directives.next() {
             return Err(vec![Diagnostic::syntax_error(
-                crate::syntax::diag::Code::DuplicateClause,
+                plumb_syntax::diag::Code::DuplicateClause,
                 span,
                 "an audit entry selects one theory and frozen scope",
                 "put each audit in its own entry module",
@@ -622,14 +622,14 @@ impl ParsedProgram {
         let witness_keys: BTreeSet<String> = witness.keys().cloned().collect();
         let mut external = std::mem::take(&mut witness);
         external.extend(std::mem::take(&mut fixed));
-        let (mut resolved, mut resolve_diags) = crate::syntax::resolve::resolve_with_witness(
+        let (mut resolved, mut resolve_diags) = plumb_syntax::resolve::resolve_with_witness(
             &entry_modules,
             library_modules,
             entry_names,
             &mut external,
             witness_scope,
             |module, artifact| {
-                crate::syntax::elab::artifact_dependency_names(store, all_sources, module, artifact)
+                plumb_syntax::elab::artifact_dependency_names(store, all_sources, module, artifact)
             },
             &candidate_files,
         );
@@ -662,7 +662,7 @@ impl ParsedProgram {
                     && param.bounds.is_none()
                 {
                     diagnostics.push(Diagnostic::syntax_error(
-                        crate::syntax::diag::Code::MissingClause,
+                        plumb_syntax::diag::Code::MissingClause,
                         call.span,
                         format!(
                             "parameter `{}` requires pinned backend evidence",
@@ -681,14 +681,13 @@ impl ParsedProgram {
         let mut def_dims = DefDimensions::new();
         let (elaborated, mut elab_diags) =
             elaborate_with_dims(resolved, all_sources, store, &mut def_dims);
-        diagnostics.extend(crate::evaluate::compare::check_emissions(&elaborated));
-        diagnostics.extend(crate::evaluate::roles::check_variant_relaxations(
+        diagnostics.extend(plumb_evaluate::compare::check_emissions(&elaborated));
+        diagnostics.extend(plumb_evaluate::roles::check_variant_relaxations(
             &elaborated,
         ));
         diagnostics.append(&mut elab_diags);
         if diagnostics.iter().any(|d| {
-            d.severity == Severity::Error
-                && d.code != crate::syntax::diag::Code::InvalidDataArtifact
+            d.severity == Severity::Error && d.code != plumb_syntax::diag::Code::InvalidDataArtifact
         }) {
             return Err(diagnostics);
         }
@@ -724,7 +723,7 @@ fn elaborate_with_dims(
     def_dims: &mut DefDimensions,
 ) -> (ElaboratedProgram, Vec<Diagnostic>) {
     let (program, mut diagnostics) =
-        crate::syntax::elab::elaborate_with_dims(resolved, sources, store, def_dims);
+        plumb_syntax::elab::elaborate_with_dims(resolved, sources, store, def_dims);
     check_withholding(&program, &mut diagnostics);
     check_epistemics(
         &program,
@@ -773,8 +772,8 @@ fn check_withholding(program: &ElaboratedProgram, diags: &mut Vec<Diagnostic>) {
 fn check_witness(
     elaborated: &ElaboratedProgram,
     audit: Option<&audit::Audit<'_>>,
-    witness: &BTreeMap<String, crate::syntax::ast::Expr>,
-    fixed: &BTreeMap<String, crate::syntax::ast::Expr>,
+    witness: &BTreeMap<String, plumb_syntax::ast::Expr>,
+    fixed: &BTreeMap<String, plumb_syntax::ast::Expr>,
 ) -> Result<(), Vec<Diagnostic>> {
     if elaborated
         .resolved
@@ -782,7 +781,7 @@ fn check_witness(
         .values()
         .any(|a| a.discharging_claim().is_some())
     {
-        let errors = crate::evaluate::graph::discharge_cycles(elaborated);
+        let errors = plumb_evaluate::graph::discharge_cycles(elaborated);
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -793,18 +792,18 @@ fn check_witness(
 fn check_witness_values_and_bounds(
     elaborated: &ElaboratedProgram,
     audit: Option<&audit::Audit<'_>>,
-    witness: &BTreeMap<String, crate::syntax::ast::Expr>,
-    fixed: &BTreeMap<String, crate::syntax::ast::Expr>,
+    witness: &BTreeMap<String, plumb_syntax::ast::Expr>,
+    fixed: &BTreeMap<String, plumb_syntax::ast::Expr>,
 ) -> Result<(), Vec<Diagnostic>> {
-    if let Err(diag) = crate::evaluate::consistency::check_witness_values(elaborated, witness) {
+    if let Err(diag) = plumb_evaluate::consistency::check_witness_values(elaborated, witness) {
         return Err(vec![*diag]);
     }
-    if let Err(diag) = crate::evaluate::consistency::check_witness_values(elaborated, fixed) {
+    if let Err(diag) = plumb_evaluate::consistency::check_witness_values(elaborated, fixed) {
         return Err(vec![*diag]);
     }
     if let Some(audit) = audit {
         if !fixed.is_empty()
-            && let Err(diag) = crate::evaluate::consistency::check_fixed_point_bounds(
+            && let Err(diag) = plumb_evaluate::consistency::check_fixed_point_bounds(
                 elaborated,
                 audit.theory,
                 fixed,
@@ -813,7 +812,7 @@ fn check_witness_values_and_bounds(
             return Err(vec![*diag]);
         }
         if audit.mode == AuditMode::Parity
-            && let Err(diag) = crate::evaluate::consistency::check_fixed_point_bounds(
+            && let Err(diag) = plumb_evaluate::consistency::check_fixed_point_bounds(
                 elaborated,
                 audit.theory,
                 witness,
@@ -938,12 +937,11 @@ pub(crate) fn check_with_memo(
                     .entries
                     .iter()
                     .filter_map(|entry| {
-                        let crate::syntax::ast::ScopeEntry::Note { name, text } = &entry.node
-                        else {
+                        let plumb_syntax::ast::ScopeEntry::Note { name, text } = &entry.node else {
                             return None;
                         };
                         Some(ScopeNote {
-                            name: name.as_ref().map(crate::syntax::ast::Path::dotted),
+                            name: name.as_ref().map(plumb_syntax::ast::Path::dotted),
                             text: text.value.clone(),
                         })
                     })
@@ -999,9 +997,9 @@ fn upstream_state(disposition: &Disposition) -> Option<&'static str> {
 }
 
 fn referee_math_premise<'a>(
-    p: &'a crate::syntax::ir::ResolvedProgram,
+    p: &'a plumb_syntax::ir::ResolvedProgram,
     id: &str,
-) -> Option<&'a crate::syntax::ir::ResolvedAssumption> {
+) -> Option<&'a plumb_syntax::ir::ResolvedAssumption> {
     let a = p.assumptions.get(id)?;
     let claim = p.claims.get(&a.discharging_claim()?.dotted())?;
     (a.kind.dischargeable()
@@ -1013,10 +1011,10 @@ fn referee_math_premise<'a>(
 /// Evaluates a comparison, crediting library mathematical premises whose discharging claims passed.
 pub(crate) fn evaluate_with_discharged_premises(
     elaborated: &ElaboratedProgram,
-    compare: &crate::syntax::ir::ResolvedCompare,
+    compare: &plumb_syntax::ir::ResolvedCompare,
     findings: &BTreeMap<String, Finding>,
     memo: &ComparisonMemo,
-    factors: &crate::evaluate::compare::Factors,
+    factors: &plumb_evaluate::compare::Factors,
 ) -> Finding {
     let proved = discharged_premises(elaborated, compare, findings);
     evaluate_compare_with_memo(elaborated, compare, memo, factors, Some(findings), &proved)
@@ -1025,20 +1023,20 @@ pub(crate) fn evaluate_with_discharged_premises(
 /// Adds the library mathematical premises whose discharging claims passed as conditioning premises.
 pub(crate) fn with_discharged_premises<'a>(
     elaborated: &ElaboratedProgram,
-    compare: &'a crate::syntax::ir::ResolvedCompare,
+    compare: &'a plumb_syntax::ir::ResolvedCompare,
     findings: &BTreeMap<String, Finding>,
-) -> std::borrow::Cow<'a, crate::syntax::ir::ResolvedCompare> {
+) -> std::borrow::Cow<'a, plumb_syntax::ir::ResolvedCompare> {
     let proved = discharged_premises(elaborated, compare, findings);
     if proved.is_empty() {
         return std::borrow::Cow::Borrowed(compare);
     }
     let p = &elaborated.resolved;
     let mut compare = compare.clone();
-    compare.judges.push(crate::syntax::span::Spanned {
-        node: crate::syntax::ast::Judge::Assuming(
+    compare.judges.push(plumb_syntax::span::Spanned {
+        node: plumb_syntax::ast::Judge::Assuming(
             proved
                 .iter()
-                .map(|id| crate::syntax::ast::Path::named(id, p.assumptions[id].name_span))
+                .map(|id| plumb_syntax::ast::Path::named(id, p.assumptions[id].name_span))
                 .collect(),
         ),
         span: compare.span,
@@ -1049,7 +1047,7 @@ pub(crate) fn with_discharged_premises<'a>(
 /// Library mathematical premises of a comparison whose discharging claims passed.
 fn discharged_premises(
     elaborated: &ElaboratedProgram,
-    compare: &crate::syntax::ir::ResolvedCompare,
+    compare: &plumb_syntax::ir::ResolvedCompare,
     findings: &BTreeMap<String, Finding>,
 ) -> Vec<String> {
     let p = &elaborated.resolved;
@@ -1058,7 +1056,7 @@ fn discharged_premises(
             .values()
             .any(|a| a.discharging_claim().is_some())
     {
-        crate::evaluate::ledger::collect_compare_ledger(elaborated, compare)
+        plumb_evaluate::ledger::collect_compare_ledger(elaborated, compare)
             .assumptions
             .keys()
             .filter_map(|id| {
@@ -1128,7 +1126,7 @@ pub fn evaluate_obligations(
     evidence: &LeanEvidence,
     (order, deps): &ObligationPlan,
     memo: &ComparisonMemo,
-    factors: &mut crate::evaluate::compare::Factors,
+    factors: &mut plumb_evaluate::compare::Factors,
     routed: &mut audit::Routed,
 ) -> BTreeMap<String, Finding> {
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
@@ -1151,7 +1149,7 @@ pub fn evaluate_obligations(
                 evaluate_claim(elaborated, claim)
             }
         } else if let Some(fit) = elaborated.resolved.fits.get(name) {
-            crate::evaluate::compare::evaluate_fit(elaborated, fit, memo.certificates, factors)
+            plumb_evaluate::compare::evaluate_fit(elaborated, fit, memo.certificates, factors)
         } else if let Some(compare) = elaborated.resolved.compares.get(name) {
             audit::evaluate_block(elaborated, compare, &findings, memo, factors, routed)
         } else {
@@ -1222,7 +1220,7 @@ fn record_discharges(
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned)
                 .collect();
-            a.discharged_by = Some(crate::domain::assumption::DischargedBy {
+            a.discharged_by = Some(plumb_domain::assumption::DischargedBy {
                 claim: d.dotted(),
                 checker: checker.clone(),
                 theorem,
@@ -1232,7 +1230,7 @@ fn record_discharges(
     }
 }
 
-fn scope_predecessors(p: &crate::syntax::ir::ResolvedProgram) -> BTreeMap<String, Vec<String>> {
+fn scope_predecessors(p: &plumb_syntax::ir::ResolvedProgram) -> BTreeMap<String, Vec<String>> {
     let mut after: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for scope in p.active_scopes() {
         for (name, deps) in scope.dependencies() {

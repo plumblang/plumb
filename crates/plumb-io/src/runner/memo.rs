@@ -1,8 +1,8 @@
 use super::RunnerError;
-use crate::check::Report;
-use crate::domain::json::parse_json_strict;
-use crate::evaluate::linalg::{CertificateMemo, CertificateSession, SpdCertificate, SpdKey};
-use crate::syntax::diag::Severity;
+use plumb_check::Report;
+use plumb_domain::json::parse_json_strict;
+use plumb_evaluate::linalg::{CertificateMemo, CertificateSession, SpdCertificate, SpdKey};
+use plumb_syntax::diag::Severity;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{

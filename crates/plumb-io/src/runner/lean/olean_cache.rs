@@ -555,7 +555,7 @@ pub fn source_imports(
         .args(["--deps", "--deps-json"])
         .arg(&path))
     .map_err(|err| match err {
-        LeanFailure::Blocked(crate::domain::RefusalReason::DomainViolation, _) => {
+        LeanFailure::Blocked(plumb_domain::RefusalReason::DomainViolation, _) => {
             unavailable("Lean --deps --deps-json could not inspect the project imports")
         }
         other => other,

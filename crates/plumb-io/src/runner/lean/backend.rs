@@ -240,7 +240,7 @@ pub(super) fn cached<T: serde::de::DeserializeOwned>(cache: Option<&Path>, key: 
         return None;
     }
     let bytes = fs::read(path).ok()?;
-    crate::domain::json::parse_json_strict(&bytes, "private Lean cache").ok()
+    plumb_domain::json::parse_json_strict(&bytes, "private Lean cache").ok()
 }
 pub(super) fn save<T: Serialize>(cache: Option<&Path>, key: &str, value: &T) -> Option<()> {
     let cache = cache?;

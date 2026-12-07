@@ -1,6 +1,6 @@
 use super::*;
-use crate::domain::{Factor, FactorAxis, FactorDomainBound, IntervalBound};
-use crate::syntax::ast::{FitClause, FitDecl};
+use plumb_domain::{Factor, FactorAxis, FactorDomainBound, IntervalBound};
+use plumb_syntax::ast::{FitClause, FitDecl};
 
 pub(super) fn bound(v: &Interval) -> IntervalBound {
     if v.is_point() {
@@ -154,12 +154,8 @@ impl Kernel<'_> {
             inputs
                 .filter(|other| other.name != run.name)
                 .find_map(|other| {
-                    crate::evaluate::graph::cross_covariance_source(
-                        self.prog,
-                        &run.name,
-                        &other.name,
-                    )
-                    .map(|covariance| (other, covariance))
+                    crate::graph::cross_covariance_source(self.prog, &run.name, &other.name)
+                        .map(|covariance| (other, covariance))
                 })
         {
             return Err(Halt::Blocked(
@@ -209,7 +205,7 @@ impl Kernel<'_> {
             let (offset, weights) = super::fit::emission(self.prog, f, e, params)
                 .ok_or_else(|| Halt::Failed("invalid affine emission".into()))?;
             let role = &self.p.roles[&e.role.dotted()];
-            let unit = crate::syntax::parser::type_text(&role.ty);
+            let unit = plumb_syntax::parser::type_text(&role.ty);
             axes.push(FactorAxis {
                 id: e.label.text.clone(),
                 role: role.name.clone(),
@@ -274,7 +270,7 @@ impl Kernel<'_> {
                 views.push((label.text.clone(), ids));
             }
         }
-        let identity = crate::evaluate::graph::fit_identity(self.prog, &f.name.text);
+        let identity = crate::graph::fit_identity(self.prog, &f.name.text);
         let inputs: BTreeMap<_, _> = self
             .measures
             .iter()
@@ -329,7 +325,7 @@ impl Kernel<'_> {
                 .iter()
                 .map(|r| r.iter().map(interval).collect::<Run<Vec<_>>>())
                 .collect::<Run<Vec<_>>>()?;
-            let fisher = crate::evaluate::linalg::small::inverse(&covariance)
+            let fisher = crate::linalg::small::inverse(&covariance)
                 .map(|m| m.iter().map(|r| r.iter().map(bound).collect()).collect());
             let mut validity_domain = BTreeMap::new();
             let mut retained = BTreeSet::new();
@@ -375,14 +371,11 @@ impl Kernel<'_> {
                 nuisance_loadings: projected(&solution.sensitivities.gaussian),
                 bounded_responses: projected(&solution.sensitivities.bounded),
                 residual_constrained_systematics: solution.sensitivities.constrained.clone(),
-                included_nuisances: crate::evaluate::graph::observable_nuisance_sets(
-                    self.prog,
-                    &f.name.text,
-                )
-                .0
-                .into_keys()
-                .map(|(m, n)| format!("{m}::{n}"))
-                .collect(),
+                included_nuisances: crate::graph::observable_nuisance_sets(self.prog, &f.name.text)
+                    .0
+                    .into_keys()
+                    .map(|(m, n)| format!("{m}::{n}"))
+                    .collect(),
                 chi2_min: bound(solution.loss),
                 dof: solution.dof,
                 affine: true,
@@ -407,10 +400,7 @@ impl Kernel<'_> {
                             .flat_map(|v| v.conditioning.iter().cloned()),
                     )
                     .collect(),
-                assumptions: crate::evaluate::ledger::own_obligation_ledger(
-                    self.prog,
-                    &f.name.text,
-                ),
+                assumptions: crate::ledger::own_obligation_ledger(self.prog, &f.name.text),
             };
             output.insert(key, std::sync::Arc::new(value));
         }
@@ -527,7 +517,7 @@ pub(super) fn covariance_box(c: &[Vec<Interval>]) -> Run<CovSandwich> {
             "emitted covariance midpoint has no positive floor".into(),
         ));
     }
-    let inv = crate::evaluate::linalg::small::inverse(
+    let inv = crate::linalg::small::inverse(
         &mid.iter()
             .map(|r| r.iter().cloned().map(Interval::point).collect())
             .collect::<Vec<_>>(),
@@ -538,10 +528,9 @@ pub(super) fn covariance_box(c: &[Vec<Interval>]) -> Run<CovSandwich> {
         .map(|r| r.iter().map(|v| v.lo.abs().max(v.hi.abs())).sum::<Q>())
         .max()
         .unwrap_or_else(q_zero);
-    let (lower, upper) = crate::evaluate::linalg::small::inverse_inflation(&norm, &rad)
-        .ok_or_else(|| {
-            Halt::Unresolved("factor covariance radius exceeds midpoint floor".into())
-        })?;
+    let (lower, upper) = crate::linalg::small::inverse_inflation(&norm, &rad).ok_or_else(|| {
+        Halt::Unresolved("factor covariance radius exceeds midpoint floor".into())
+    })?;
     let endpoint = |v: &Q| {
         mid.iter()
             .map(|r| r.iter().map(|q| q / v).collect())

@@ -766,7 +766,7 @@ fn replay_rejects_an_axiom_free_theorem_of_a_different_type() {
     );
     workspace.write(
         "VerifyKernel.lean",
-        include_str!("../../src/runner/VerifyKernel.lean"),
+        include_str!("../../crates/plumb-io/src/runner/VerifyKernel.lean"),
     );
     let output = Command::new(lean)
         .current_dir(&workspace.root)
@@ -794,7 +794,7 @@ fn replay_typechecks_axiom_free_kernel_declarations() {
     };
     let source = concat!(
         "import Lean.Elab.Command\n",
-        include_str!("../../src/runner/VerifyKernel.lean"),
+        include_str!("../../crates/plumb-io/src/runner/VerifyKernel.lean"),
         r#"
 
 abbrev PlumbChallenge.Target : Prop := True

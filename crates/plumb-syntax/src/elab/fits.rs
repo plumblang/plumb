@@ -1,6 +1,6 @@
 use super::*;
-use crate::syntax::ast::{FitClause, Ident};
-use crate::syntax::ir::{AxesItem, ResolvedFit, ResolvedObservable};
+use crate::ast::{FitClause, Ident};
+use crate::ir::{AxesItem, ResolvedFit, ResolvedObservable};
 
 fn manifest<'a>(
     artifacts: &'a BTreeMap<String, LoadedArtifact>,
@@ -66,7 +66,7 @@ pub(super) fn register(
                     let Some(role) = p.roles.get(&key) else {
                         continue;
                     };
-                    let unit = crate::syntax::parser::type_text(&role.ty);
+                    let unit = crate::parser::type_text(&role.ty);
                     rows.push(AxesItem {
                         id: e.label.text.clone(),
                         role: p.role_name(&key).to_owned(),
@@ -339,7 +339,7 @@ fn check_fit(
                     continue;
                 }
             };
-            let dim = crate::domain::units::fold_unit_text(
+            let dim = plumb_domain::units::fold_unit_text(
                 &row.unit,
                 DimRatVec::ZERO,
                 |sum, sym, power| {
@@ -382,7 +382,7 @@ fn check_fit(
             _ => None,
         }))
     {
-        crate::syntax::ast::free_names(expr, &mut Vec::new(), &mut |path, col| {
+        crate::ast::free_names(expr, &mut Vec::new(), &mut |path, col| {
             if path.dotted() == binder
                 && !col.is_some_and(|c| params.items.iter().any(|i| i.id == c))
             {

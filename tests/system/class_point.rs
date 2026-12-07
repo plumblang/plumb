@@ -3,7 +3,7 @@ use plumb::runner::lock_dir;
 use std::{fs, path::Path, process::Command};
 use tempfile::TempDir;
 
-#[path = "../../src/runner/class/version.rs"]
+#[path = "../../crates/plumb-io/src/runner/class/version.rs"]
 mod version;
 
 #[test]

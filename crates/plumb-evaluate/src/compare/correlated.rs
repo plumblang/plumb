@@ -1,6 +1,6 @@
 use super::*;
-use crate::domain::units::fold_unit_text;
-use crate::syntax::ir::{Dim, DimRatVec, Frac, ObservableShape, SymbolId};
+use plumb_domain::units::fold_unit_text;
+use plumb_syntax::ir::{Dim, DimRatVec, Frac, ObservableShape, SymbolId};
 
 fn parse_unit_spec(text: &str) -> Option<(Dim, UnitScale)> {
     let dim = fold_unit_text(text, DimRatVec::ZERO, |sum, sym, power| {
@@ -335,7 +335,7 @@ pub(super) fn residual(
 
 fn dense_cell(
     prog: &ElaboratedProgram,
-    d: &crate::domain::data::DenseArtifact,
+    d: &plumb_domain::data::DenseArtifact,
     sha: &str,
     r: usize,
     s: usize,

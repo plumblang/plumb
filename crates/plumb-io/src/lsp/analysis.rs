@@ -1,15 +1,15 @@
 use super::protocol::{Position, Range};
 use super::symbols::{Symbol, outline};
-use crate::check::elaborate;
-use crate::domain::ArtifactStore;
-use crate::evaluate::graph::check_cycles;
-use crate::syntax::ast::{ItemKind, Module};
-use crate::syntax::diag::{Diagnostic, Severity};
-use crate::syntax::ir::ResolvedProgram;
-use crate::syntax::lexer::{Lexed, lex};
-use crate::syntax::parser::{Parse, format, parse};
-use crate::syntax::resolve::resolve_program;
-use crate::syntax::span::{SourceFile, Span};
+use plumb_check::elaborate;
+use plumb_domain::ArtifactStore;
+use plumb_evaluate::graph::check_cycles;
+use plumb_syntax::ast::{ItemKind, Module};
+use plumb_syntax::diag::{Diagnostic, Severity};
+use plumb_syntax::ir::ResolvedProgram;
+use plumb_syntax::lexer::{Lexed, lex};
+use plumb_syntax::parser::{Parse, format, parse};
+use plumb_syntax::resolve::resolve_program;
+use plumb_syntax::span::{SourceFile, Span};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
@@ -193,7 +193,7 @@ pub(super) fn analyze(
                 .collect::<Vec<_>>();
             let (elaborated, type_diags) = elaborate(resolved, &sources, store);
             diagnostics.extend(type_diags);
-            diagnostics.extend(crate::evaluate::compare::check_emissions(&elaborated));
+            diagnostics.extend(plumb_evaluate::compare::check_emissions(&elaborated));
             resolved = elaborated.resolved;
         }
     }

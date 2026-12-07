@@ -1,5 +1,5 @@
 use super::*;
-use crate::syntax::ir::{AxesIdentity, AxesItem, ReleaseRows, SymbolId, symbol_id};
+use crate::ir::{AxesIdentity, AxesItem, ReleaseRows, SymbolId, symbol_id};
 
 pub(super) fn register(
     p: &ResolvedProgram,

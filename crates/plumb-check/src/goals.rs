@@ -1,16 +1,16 @@
 //! Typed open goals: what a module, theory or scope still needs before its findings settle.
 
 use super::audit::{Routed, block, promotion_chain, promotion_targets};
-use crate::domain::goals::{GoalKind, OpenGoal, ResolutionPath, sort_goals, unit_suffix};
-use crate::domain::{
+use plumb_domain::goals::{GoalKind, OpenGoal, ResolutionPath, sort_goals, unit_suffix};
+use plumb_domain::{
     AssumptionKind, AssumptionLedger, Disposition, Finding, RefusalReason, UnassessedReason,
 };
-use crate::evaluate::graph::{Node, Target, lineage};
-use crate::evaluate::ledger::axiom_report;
-use crate::evaluate::roles::{ModelRef, missing_roles, model_ref};
-use crate::syntax::ast::Stage;
-use crate::syntax::ir::{ElaboratedProgram, ResolvedCompare};
-use crate::syntax::parser::type_text;
+use plumb_evaluate::graph::{Node, Target, lineage};
+use plumb_evaluate::ledger::axiom_report;
+use plumb_evaluate::roles::{ModelRef, missing_roles, model_ref};
+use plumb_syntax::ast::Stage;
+use plumb_syntax::ir::{ElaboratedProgram, ResolvedCompare};
+use plumb_syntax::parser::type_text;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Open goals of the findings in `roots`, attributed to the obligation that blocks each of them.
@@ -183,7 +183,7 @@ impl Goals<'_> {
         match model_ref(p, self.compare?)? {
             ModelRef::Theory(theory) => Some(theory.name.clone()),
             ModelRef::Bridge(bridge) => {
-                crate::evaluate::graph::bridge_theory(p, bridge).map(|t| t.name.clone())
+                plumb_evaluate::graph::bridge_theory(p, bridge).map(|t| t.name.clone())
             }
         }
     }

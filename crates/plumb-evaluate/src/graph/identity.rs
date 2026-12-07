@@ -1,7 +1,7 @@
 use super::*;
-use crate::domain::verdict::{AuditObservation, ObservationLineage};
-use crate::evaluate::num::q_from_str;
+use crate::num::q_from_str;
 use num_traits::Zero;
+use plumb_domain::verdict::{AuditObservation, ObservationLineage};
 
 #[derive(Default)]
 #[doc(hidden)]

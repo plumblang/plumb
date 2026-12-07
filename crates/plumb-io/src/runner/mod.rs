@@ -1,4 +1,4 @@
-use crate::check::audit::AuditMode;
+use plumb_check::audit::AuditMode;
 #[doc(hidden)]
 pub mod camb;
 #[doc(hidden)]
@@ -12,22 +12,22 @@ pub use memo::{
     BUILD_ID, CacheBucketStatus, CacheCleanReport, CacheStatus, cache_clean, cache_status,
 };
 
-use crate::check::Report;
-use crate::domain::ArtifactStore;
-use crate::domain::json::{StrictJsonError, parse_json_strict};
-use crate::domain::{ComparisonVerdict, ExecutionState, Receipt};
-use crate::evaluate::compare_receipts;
 use crate::evidence::{EvidenceError, ReceiptMetadata, build_receipt, write_receipt_atomic};
 use crate::loader::{
     LoadedProgram, LoaderError, Lockfile, VerifiedLibrary, check_lockfile_up_to_date, embedded_std,
     find_workspace_root_for_file, load_and_verify_lockfile, load_audit_program,
     load_program_with_lock_mode, write_lockfile_atomic,
 };
-use crate::report::render_markdown;
-use crate::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, EMBEDDED_STD_LOCK};
-use crate::syntax::ast::ItemKind;
-use crate::syntax::diag::{Diagnostic, Severity, render as render_diag};
-use crate::syntax::span::SourceFile;
+use plumb_check::Report;
+use plumb_domain::ArtifactStore;
+use plumb_domain::json::{StrictJsonError, parse_json_strict};
+use plumb_domain::{ComparisonVerdict, ExecutionState, Receipt};
+use plumb_evaluate::compare_receipts;
+use plumb_report::render_markdown;
+use plumb_stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, EMBEDDED_STD_LOCK};
+use plumb_syntax::ast::ItemKind;
+use plumb_syntax::diag::{Diagnostic, Severity, render as render_diag};
+use plumb_syntax::span::SourceFile;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -470,7 +470,7 @@ pub fn run_audit_with_policy(
     let workspace_lock_sha256 = fs::read(loaded.workspace_root.join("plumb.lock"))
         .ok()
         .map(|bytes| crate::evidence::sha256_hex(&bytes));
-    let audit = crate::check::audit::Audit {
+    let audit = plumb_check::audit::Audit {
         theory,
         scope,
         witness: witness.as_ref(),
@@ -537,7 +537,7 @@ pub fn run_audit_with_policy(
         );
     }
 
-    let parsed = match crate::check::ParsedProgram::read(
+    let parsed = match plumb_check::ParsedProgram::read(
         std::slice::from_ref(&loaded.entry_file),
         &loaded.modules,
         true,
@@ -549,7 +549,7 @@ pub fn run_audit_with_policy(
                 target,
                 out_dir,
                 loaded,
-                crate::check::empty_report(d),
+                plumb_check::empty_report(d),
                 predecessor,
                 Vec::new(),
                 policy.force,
@@ -563,7 +563,7 @@ pub fn run_audit_with_policy(
                 target,
                 out_dir,
                 loaded,
-                crate::check::empty_report(d),
+                plumb_check::empty_report(d),
                 predecessor,
                 Vec::new(),
                 policy.force,
@@ -627,7 +627,7 @@ pub fn run_audit_with_policy(
     )
 }
 
-fn has_lean_claims(prepared: &crate::check::Prepared) -> bool {
+fn has_lean_claims(prepared: &plumb_check::Prepared) -> bool {
     prepared.obligation_order().iter().any(|name| {
         prepared
             .program
@@ -641,7 +641,7 @@ fn has_lean_claims(prepared: &crate::check::Prepared) -> bool {
 fn select_audit<'a>(
     target: &Path,
     source: &SourceFile,
-    entry: &'a crate::syntax::parser::Parse,
+    entry: &'a plumb_syntax::parser::Parse,
     selection: &AuditSelection<'a>,
 ) -> Result<(&'a str, std::borrow::Cow<'a, str>), RunnerError> {
     if entry
@@ -740,11 +740,11 @@ fn finish_run(
         if report
             .diagnostics
             .iter()
-            .any(|d| d.code == crate::syntax::diag::Code::InvalidDataArtifact)
+            .any(|d| d.code == plumb_syntax::diag::Code::InvalidDataArtifact)
         {
             for (id, f) in &report.findings {
-                if let crate::domain::Disposition::Blocked {
-                    reason: crate::domain::RefusalReason::MissingAsset,
+                if let plumb_domain::Disposition::Blocked {
+                    reason: plumb_domain::RefusalReason::MissingAsset,
                     detail,
                     ..
                 } = &f.disposition
@@ -884,7 +884,7 @@ pub fn validate_dir_with_cache(root: &Path, cache: bool) -> Result<ValidationSum
 
     let disk = memo::DiskMemo::open(root, cache);
     let evaluate = |(mod_name, source): (&String, &SourceFile),
-                    parses: &mut crate::check::ParseCache|
+                    parses: &mut plumb_check::ParseCache|
      -> Result<usize, RunnerError> {
         let session = memo::session(disk.as_ref());
         let mut entry = source.clone();
@@ -1183,12 +1183,12 @@ fn parse_parity_points(
 }
 
 fn neg_half(value: &str) -> Option<String> {
-    let q = crate::evaluate::num::q_from_str(value)?;
-    let half = crate::evaluate::num::q_rat(-1, 2);
-    Some(crate::evaluate::num::q_canonical(&(q * half)))
+    let q = plumb_evaluate::num::q_from_str(value)?;
+    let half = plumb_evaluate::num::q_rat(-1, 2);
+    Some(plumb_evaluate::num::q_canonical(&(q * half)))
 }
 
-fn finding_to_parity_block(finding: &crate::domain::Finding) -> ParityBlockReport {
+fn finding_to_parity_block(finding: &plumb_domain::Finding) -> ParityBlockReport {
     let chi2 = finding.measures.get("chi2").cloned();
     let chi2_lo = finding.measures.get("chi2.lo").cloned();
     let chi2_hi = finding.measures.get("chi2.hi").cloned();
@@ -1196,21 +1196,21 @@ fn finding_to_parity_block(finding: &crate::domain::Finding) -> ParityBlockRepor
     let log_likelihood_lo = chi2_hi.as_deref().and_then(neg_half);
     let log_likelihood_hi = chi2_lo.as_deref().and_then(neg_half);
     let detail = match &finding.disposition {
-        crate::domain::Disposition::Blocked { detail, .. } => Some(detail.clone()),
-        crate::domain::Disposition::Evaluated {
-            outcome: crate::domain::Outcome::Conflict { witness, .. },
+        plumb_domain::Disposition::Blocked { detail, .. } => Some(detail.clone()),
+        plumb_domain::Disposition::Evaluated {
+            outcome: plumb_domain::Outcome::Conflict { witness, .. },
         } => Some(witness.clone()),
-        crate::domain::Disposition::Evaluated {
-            outcome: crate::domain::Outcome::Unresolved { detail, .. },
+        plumb_domain::Disposition::Evaluated {
+            outcome: plumb_domain::Outcome::Unresolved { detail, .. },
         } => Some(detail.clone()),
-        crate::domain::Disposition::Evaluated {
+        plumb_domain::Disposition::Evaluated {
             outcome:
-                crate::domain::Outcome::NonIdentifiable {
+                plumb_domain::Outcome::NonIdentifiable {
                     degeneracy_witness, ..
                 },
         } => Some(degeneracy_witness.clone()),
-        crate::domain::Disposition::Evaluated {
-            outcome: crate::domain::Outcome::SystematicsLimited { enclosure, .. },
+        plumb_domain::Disposition::Evaluated {
+            outcome: plumb_domain::Outcome::SystematicsLimited { enclosure, .. },
         } => Some(enclosure.clone()),
         _ => None,
     };
@@ -1278,7 +1278,7 @@ pub fn run_parity_with_lock_mode(
     );
     let inputs_sha256 = crate::evidence::sha256_hex(&serde_json::to_vec(&inputs)?);
 
-    let diagnostics_error = |diagnostics: Vec<crate::syntax::diag::Diagnostic>| {
+    let diagnostics_error = |diagnostics: Vec<plumb_syntax::diag::Diagnostic>| {
         let mut all_sources = vec![loaded.entry_file.clone()];
         all_sources.extend(loaded.modules.values().cloned());
         let mut rendered = String::new();
@@ -1291,7 +1291,7 @@ pub fn run_parity_with_lock_mode(
             diagnostics: structure_diagnostics(&diagnostics, &all_sources),
         }
     };
-    let parsed = crate::check::ParsedProgram::read(
+    let parsed = plumb_check::ParsedProgram::read(
         std::slice::from_ref(&loaded.entry_file),
         &loaded.modules,
         true,
@@ -1299,9 +1299,9 @@ pub fn run_parity_with_lock_mode(
     )
     .map_err(diagnostics_error)?;
     let mut points = Vec::with_capacity(point_list.len());
-    let mut session = crate::check::ParitySession::new(theory, scope);
+    let mut session = plumb_check::ParitySession::new(theory, scope);
     for (index, parameters) in point_list.into_iter().enumerate() {
-        let audit = crate::check::audit::Audit {
+        let audit = plumb_check::audit::Audit {
             theory,
             scope,
             witness: Some(&parameters),

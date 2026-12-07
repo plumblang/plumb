@@ -1,11 +1,11 @@
-use crate::domain::units::{Dimension, KNOWN_UNITS};
 use crate::loader::embedded_std;
 pub use crate::loader::suggestion;
-use crate::stdlib::EMBEDDED_STD;
-use crate::syntax::ast::{ItemKind, ScopeEntry};
-use crate::syntax::ir::ObservableShape;
-use crate::syntax::parser::{parse, type_text};
-use crate::syntax::span::SourceFile;
+use plumb_domain::units::{Dimension, KNOWN_UNITS};
+use plumb_stdlib::EMBEDDED_STD;
+use plumb_syntax::ast::{ItemKind, ScopeEntry};
+use plumb_syntax::ir::ObservableShape;
+use plumb_syntax::parser::{parse, type_text};
+use plumb_syntax::span::SourceFile;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -195,19 +195,19 @@ pub fn show_std_scope(entry: &StdScopeEntry) -> Result<StdScopeDoc, super::Runne
         .map(|(name, source)| (name.clone(), parses.get(source).module.clone()))
         .collect();
     let synthetic = SourceFile::new("scope discovery", format!("import {}\n", entry.module));
-    let (resolved, diagnostics) = crate::syntax::resolve::resolve_program(
+    let (resolved, diagnostics) = plumb_syntax::resolve::resolve_program(
         &[parse(&synthetic).module],
         &library,
         &BTreeSet::new(),
     );
     if let Some(error) = diagnostics
         .iter()
-        .find(|d| d.severity == crate::syntax::diag::Severity::Error)
+        .find(|d| d.severity == plumb_syntax::diag::Severity::Error)
     {
         return Err(super::RunnerError::Validation(error.message.clone()));
     }
     let sources: Vec<_> = embedded.modules.values().cloned().collect();
-    let (program, _) = crate::check::elaborate(resolved, &sources, &embedded.store);
+    let (program, _) = plumb_check::elaborate(resolved, &sources, &embedded.store);
     let resolved = &program.resolved;
     let scope = resolved.scopes.get(&entry.scope).ok_or_else(|| {
         super::RunnerError::Validation(format!("could not resolve scope `{}`", entry.scope))
@@ -340,8 +340,8 @@ pub struct DocSearchHit {
     pub snippet: String,
 }
 
-pub const LLMS_TXT: &str = include_str!("../../llms.txt");
-pub const SUMMARY_MD: &str = include_str!("../../guide/SUMMARY.md");
+pub const LLMS_TXT: &str = include_str!("../../../../llms.txt");
+pub const SUMMARY_MD: &str = include_str!("../../../../guide/SUMMARY.md");
 
 pub const DOC_PAGES: &[DocPage] = &[
     DocPage {
@@ -350,7 +350,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         path: "guide/01-mental-model.md",
         title: "Mental Model: How Plumb Thinks",
         summary: "Core philosophy, .plumb vs raw JSON vs lockfiles, built-in checkers vs. Lean 4 and external MCMC/fitters, and the four non-negotiable rules.",
-        content: include_str!("../../guide/01-mental-model.md"),
+        content: include_str!("../../../../guide/01-mental-model.md"),
     },
     DocPage {
         slug: "quickstart",
@@ -358,7 +358,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         path: "guide/02-quickstart.md",
         title: "Quickstart & Everyday Workflow",
         summary: "First runnable .plumb file and day-to-day commands (check, fmt, lock, trace, compare, validate).",
-        content: include_str!("../../guide/02-quickstart.md"),
+        content: include_str!("../../../../guide/02-quickstart.md"),
     },
     DocPage {
         slug: "language",
@@ -375,7 +375,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         path: "guide/03-language.md",
         title: "The .plumb Language Reference",
         summary: "Syntax, built-in units, JSON data formats, roles, observables, theories, predictions, rules, checks, and audits.",
-        content: include_str!("../../guide/03-language.md"),
+        content: include_str!("../../../../guide/03-language.md"),
     },
     DocPage {
         slug: "biases",
@@ -383,7 +383,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         path: "guide/04-biases-and-errors.md",
         title: "Uncertainties, Biases & Selection",
         summary: "Statistical covariance vs deterministic bounded systematics, shared bias pooling vs exact cancellation, includes rules, and covariate masks vs truncation.",
-        content: include_str!("../../guide/04-biases-and-errors.md"),
+        content: include_str!("../../../../guide/04-biases-and-errors.md"),
     },
     DocPage {
         slug: "ladders",
@@ -400,7 +400,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         path: "guide/05-composition-and-ladders.md",
         title: "Stacking Modules, Lineage & Indirect Contradictions",
         summary: "Module composition, prediction inheritance, rule chains, data lineage, conditioning, and minimal conflict cores.",
-        content: include_str!("../../guide/05-composition-and-ladders.md"),
+        content: include_str!("../../../../guide/05-composition-and-ladders.md"),
     },
     DocPage {
         slug: "verdicts",
@@ -418,7 +418,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         path: "guide/06-verdicts-and-receipts.md",
         title: "Verdicts, Receipts & CLI Reference",
         summary: "Every Disposition and RefusalReason, expect syntax, receipt.json structure, plumb parity for MCMC/fitters, CLI commands, and exit codes.",
-        content: include_str!("../../guide/06-verdicts-and-receipts.md"),
+        content: include_str!("../../../../guide/06-verdicts-and-receipts.md"),
     },
     DocPage {
         slug: "checkers",
@@ -434,7 +434,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         path: "guide/07-checkers-and-diagnostics.md",
         title: "Built-In Checkers & Diagnostics",
         summary: "All claim and compare verification methods, Lean 4 proofs (`by lean`), and troubleshooting table for P0xxx diagnostic codes.",
-        content: include_str!("../../guide/07-checkers-and-diagnostics.md"),
+        content: include_str!("../../../../guide/07-checkers-and-diagnostics.md"),
     },
     DocPage {
         slug: "std",
@@ -442,7 +442,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         path: "guide/08-std-reference.md",
         title: "Standard Library (std/) Reference",
         summary: "Standard-library modules, including the astronomical and cosmological distance ladder.",
-        content: include_str!("../../guide/08-std-reference.md"),
+        content: include_str!("../../../../guide/08-std-reference.md"),
     },
 ];
 

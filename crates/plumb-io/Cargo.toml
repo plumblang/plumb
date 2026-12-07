@@ -1,0 +1,27 @@
+[package]
+name = "plumb-io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Plumb loader, evidence writer, runner backends and language server"
+homepage.workspace = true
+repository.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+num-traits.workspace = true
+plumb-check.workspace = true
+plumb-domain.workspace = true
+plumb-evaluate.workspace = true
+plumb-report.workspace = true
+plumb-stdlib.workspace = true
+plumb-syntax.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true

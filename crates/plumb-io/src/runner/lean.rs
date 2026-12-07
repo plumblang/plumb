@@ -1,16 +1,16 @@
 use super::RunnerError;
-use crate::check::{self, Report};
-use crate::domain::ArtifactStore;
-use crate::domain::{RefusalReason, UnresolvedReason};
-use crate::evaluate::lean::{
+use crate::evidence::sha256_hex;
+use crate::loader::{lake_manifest, lake_source, load_program, validate_relative};
+use plumb_check::Report;
+use plumb_domain::ArtifactStore;
+use plumb_domain::{RefusalReason, UnresolvedReason};
+use plumb_evaluate::lean::{
     LeanCarrier, LeanEvidence, LeanFailure, LeanGoal, LoweringError, VerifiedLeanProof, lower,
     lower_checked,
 };
-use crate::evaluate::linalg::CertificateSession;
-use crate::evidence::sha256_hex;
-use crate::loader::{lake_manifest, lake_source, load_program, validate_relative};
-use crate::stdlib::{STD_ARTIFACT_PREFIX, is_std_module, is_std_source_path};
-use crate::syntax::{ast::MethodArg, ir::ResolvedClaim, span::SourceFile};
+use plumb_evaluate::linalg::CertificateSession;
+use plumb_stdlib::{STD_ARTIFACT_PREFIX, is_std_module, is_std_source_path};
+use plumb_syntax::{ast::MethodArg, ir::ResolvedClaim, span::SourceFile};
 #[doc(hidden)]
 pub mod backend;
 #[doc(hidden)]
@@ -290,7 +290,7 @@ fn is_lean_module(source: &str) -> bool {
 #[doc(hidden)]
 pub fn record_lake_packages(metadata: &mut BTreeMap<String, String>, manifest: &[u8]) {
     let Ok(manifest) =
-        crate::domain::json::parse_json_strict::<serde_json::Value>(manifest, "Lake manifest")
+        plumb_domain::json::parse_json_strict::<serde_json::Value>(manifest, "Lake manifest")
     else {
         return;
     };
@@ -805,34 +805,34 @@ fn build_project(
 pub(super) fn check_program(
     source: &SourceFile,
     modules: &BTreeMap<String, SourceFile>,
-    store: &crate::check::MemoryStore,
+    store: &plumb_check::MemoryStore,
     root: &Path,
-    audit: Option<&check::audit::Audit<'_>>,
-    cache: &mut check::ParseCache,
+    audit: Option<&plumb_check::audit::Audit<'_>>,
+    cache: &mut plumb_check::ParseCache,
     memo: &CertificateSession,
 ) -> Report {
-    let parsed = match check::ParsedProgram::read(
+    let parsed = match plumb_check::ParsedProgram::read(
         std::slice::from_ref(source),
         modules,
         audit.is_some(),
         cache,
     ) {
         Ok(p) => p,
-        Err(d) => return check::empty_report(d),
+        Err(d) => return plumb_check::empty_report(d),
     };
     check_parsed(&parsed, store, root, audit, memo)
 }
 
 pub(super) fn check_parsed(
-    parsed: &check::ParsedProgram,
-    store: &check::MemoryStore,
+    parsed: &plumb_check::ParsedProgram,
+    store: &plumb_check::MemoryStore,
     root: &Path,
-    audit: Option<&check::audit::Audit<'_>>,
+    audit: Option<&plumb_check::audit::Audit<'_>>,
     memo: &CertificateSession,
 ) -> Report {
     let prepared = match parsed.prepare(store, audit) {
         Ok(p) => p,
-        Err(d) => return check::empty_report(d),
+        Err(d) => return plumb_check::empty_report(d),
     };
     check_prepared(
         &prepared,
@@ -845,11 +845,11 @@ pub(super) fn check_parsed(
 }
 
 pub(super) fn check_prepared(
-    prepared: &check::Prepared,
-    store: &check::MemoryStore,
+    prepared: &plumb_check::Prepared,
+    store: &plumb_check::MemoryStore,
     root: &Path,
     entry_name: &str,
-    audit: Option<&check::audit::Audit<'_>>,
+    audit: Option<&plumb_check::audit::Audit<'_>>,
     memo: &CertificateSession,
 ) -> Report {
     struct ReadyClaim<'a> {
@@ -922,7 +922,7 @@ pub(super) fn check_prepared(
             })?;
             let mut domain_witnessed = true;
             for theory_name in &goal.domain_theories {
-                domain_witnessed &= crate::evaluate::compare::consistency::lean_domain_witnessed(
+                domain_witnessed &= plumb_evaluate::compare::consistency::lean_domain_witnessed(
                     &prepared.program,
                     &prepared.program.resolved.theories[theory_name],
                 )
@@ -1011,12 +1011,12 @@ pub(super) fn check_prepared(
         });
         evidence.extend(results.into_inner().unwrap());
     }
-    check::check_with_memo(prepared, &evidence, audit, memo)
+    plumb_check::check_with_memo(prepared, &evidence, audit, memo)
 }
 
 struct ClaimInputs<'a> {
     root: &'a Path,
-    store: &'a crate::check::MemoryStore,
+    store: &'a plumb_check::MemoryStore,
     from_std: bool,
     cache: Option<&'a Path>,
     olean_cache: Option<&'a Path>,
@@ -1314,7 +1314,7 @@ fn verify_claim(
 
 pub fn goals(file: &Path, claim: Option<&str>) -> Result<Vec<LeanGoal>, RunnerError> {
     let loaded = load_program(file, None, super::default_std_root().as_deref())?;
-    let prepared = check::prepare(
+    let prepared = plumb_check::prepare(
         std::slice::from_ref(&loaded.entry_file),
         &loaded.modules,
         &loaded.store,
@@ -1327,7 +1327,7 @@ pub fn goals(file: &Path, claim: Option<&str>) -> Result<Vec<LeanGoal>, RunnerEr
         RunnerError::Validation(
             diagnostics
                 .iter()
-                .map(|d| crate::syntax::diag::render(d, &sources))
+                .map(|d| plumb_syntax::diag::render(d, &sources))
                 .collect(),
         )
     })?;
@@ -1363,13 +1363,13 @@ pub fn init(file: &Path, claim: &str, force: bool) -> Result<PathBuf, RunnerErro
             source,
         })?,
     );
-    let parsed = crate::syntax::parser::parse(&source);
+    let parsed = plumb_syntax::parser::parse(&source);
     if let Some(diag) = parsed
         .diagnostics
         .iter()
-        .find(|d| d.severity == crate::syntax::diag::Severity::Error)
+        .find(|d| d.severity == plumb_syntax::diag::Severity::Error)
     {
-        return Err(RunnerError::Validation(crate::syntax::diag::render(
+        return Err(RunnerError::Validation(plumb_syntax::diag::render(
             diag,
             &[source],
         )));
@@ -1379,7 +1379,7 @@ pub fn init(file: &Path, claim: &str, force: bool) -> Result<PathBuf, RunnerErro
         .items
         .iter()
         .find_map(|item| match &item.kind {
-            crate::syntax::ast::ItemKind::Claim { name, method, .. }
+            plumb_syntax::ast::ItemKind::Claim { name, method, .. }
                 if name.text == claim && method.name.text == "lean" =>
             {
                 match &method.arg {

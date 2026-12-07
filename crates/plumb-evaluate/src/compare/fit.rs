@@ -1,6 +1,6 @@
 use super::*;
-use crate::syntax::ast::{Emission, FitDecl};
-use crate::syntax::diag::{Code, Diagnostic};
+use plumb_syntax::ast::{Emission, FitDecl};
+use plumb_syntax::diag::{Code, Diagnostic};
 
 fn design_axis<'a>(
     prog: &'a ElaboratedProgram,
@@ -79,11 +79,10 @@ pub(crate) fn check_emissions(prog: &ElaboratedProgram) -> Vec<Diagnostic> {
     }
     if !prog.resolved.fits.is_empty() {
         for cmp in prog.resolved.compares.values() {
-            if crate::evaluate::graph::derived_upstreams(prog, &cmp.name)
+            if crate::graph::derived_upstreams(prog, &cmp.name)
                 .iter()
                 .any(|k| prog.resolved.fits.contains_key(k))
-                && let Some(detail) =
-                    crate::evaluate::graph::detect_unmodeled_included_nuisance(prog, cmp)
+                && let Some(detail) = crate::graph::detect_unmodeled_included_nuisance(prog, cmp)
             {
                 diags.push(Diagnostic::syntax_error(
                     Code::NuisanceDoubleCounted,
@@ -98,7 +97,7 @@ pub(crate) fn check_emissions(prog: &ElaboratedProgram) -> Vec<Diagnostic> {
 }
 
 use super::validated::Factor as Precision;
-use crate::syntax::{ast::FitClause, ir::ResolvedFit};
+use plumb_syntax::{ast::FitClause, ir::ResolvedFit};
 
 #[derive(Default)]
 struct DeclaredLimits {
@@ -111,7 +110,7 @@ fn declared_limits(
     ctx: &Ctx<'_>,
     fit: &FitDecl,
     params: &[AxesItem],
-) -> Result<DeclaredLimits, (crate::syntax::span::Span, &'static str)> {
+) -> Result<DeclaredLimits, (plumb_syntax::span::Span, &'static str)> {
     let mut limits = DeclaredLimits::default();
     let one = UnitScale::one();
     let eval = Ev::root(ctx, None, &one);
@@ -246,9 +245,9 @@ fn check_pins(prog: &ElaboratedProgram, f: &FitDecl, diags: &mut Vec<Diagnostic>
                 );
             }
         }
-        let (inc, loaded) = crate::evaluate::graph::observable_nuisance_sets(prog, &key);
+        let (inc, loaded) = crate::graph::observable_nuisance_sets(prog, &key);
         for input in &inputs {
-            let (other, shared) = crate::evaluate::graph::observable_nuisance_sets(prog, input);
+            let (other, shared) = crate::graph::observable_nuisance_sets(prog, input);
             if let Some((_, label)) = inc
                 .iter()
                 .find(|(k, _)| other.contains_key(*k) || shared.contains_key(*k))
@@ -458,7 +457,7 @@ impl FitData {
             responses.columns.len() - responses.bounded.len(),
         )?;
         let n = g[k..].iter().map(|r| r[k..].to_vec()).collect::<Vec<_>>();
-        let inv = crate::evaluate::linalg::small::inverse(&n).ok_or_else(|| {
+        let inv = crate::linalg::small::inverse(&n).ok_or_else(|| {
             Halt::Unresolved("cannot certify the marginalized normal inverse".into())
         })?;
         let mut qhat: Vec<_> = proposal.iter().cloned().map(Interval::point).collect();
@@ -524,7 +523,7 @@ pub(crate) fn evaluate_fit(
             k.gls(fit, &mut output)
         });
     factors.extend(output);
-    finding.assumptions = crate::evaluate::ledger::own_obligation_ledger(prog, &cmp.name);
+    finding.assumptions = crate::ledger::own_obligation_ledger(prog, &cmp.name);
     finding
 }
 
@@ -571,7 +570,7 @@ impl Kernel<'_> {
                 return Err(systematics::constrained_error(sym));
             }
             for earlier in &consumed {
-                if let Some(hit) = crate::evaluate::graph::pin_overlap(self.prog, earlier, &name) {
+                if let Some(hit) = crate::graph::pin_overlap(self.prog, earlier, &name) {
                     self.measures.extend(hit.measures);
                     return Err(Halt::Blocked(
                         RefusalReason::UnknownDatasetDependence,
@@ -583,7 +582,7 @@ impl Kernel<'_> {
                     ));
                 }
                 if let Some(covariance) =
-                    crate::evaluate::graph::cross_covariance_source(self.prog, earlier, &name)
+                    crate::graph::cross_covariance_source(self.prog, earlier, &name)
                 {
                     return Err(Halt::Blocked(
                         RefusalReason::UnknownDatasetDependence,
@@ -811,7 +810,7 @@ impl Kernel<'_> {
                     let full = (0..r.rows.len()).collect::<Vec<_>>();
                     // Only an explicit projection licenses singular noise. A row mask
                     // still needs the original primitive covariance to be semidefinite.
-                    if full.len() > crate::evaluate::linalg::EXACT_LDLT_MAX_N {
+                    if full.len() > crate::linalg::EXACT_LDLT_MAX_N {
                         match Precision::from_noise_classified(self.memo, &r.noise, &full) {
                             Ok(_) => continue,
                             Err(validated::NoiseFactorError::Definitive(err)) => return Err(err),
@@ -1040,7 +1039,7 @@ impl Kernel<'_> {
         let p = params.len();
         let normal: Vec<_> = g[..p].iter().map(|row| row[..p].to_vec()).collect();
         let rhs: Vec<_> = g[..p].iter().map(|row| row[p].clone()).collect();
-        let Some((inv, alpha)) = crate::evaluate::linalg::small::inverse_with_alpha(&normal) else {
+        let Some((inv, alpha)) = crate::linalg::small::inverse_with_alpha(&normal) else {
             let rows: Vec<_> = (0..data.y.len())
                 .map(|i| data.x.iter().map(|col| col[i].clone()).collect())
                 .collect();
@@ -1329,7 +1328,7 @@ fn positive_semidefinite(c: &Matrix) -> bool {
 // A small backward error is a diagnostic only. It never authorizes inversion
 // or discarding a mode. Verify the proposed direction against the original data.
 fn approximate_contrast(
-    c: &crate::domain::data::DenseArtifact,
+    c: &plumb_domain::data::DenseArtifact,
     x: &[Vec<Q>],
     y: &[Real],
     rows: std::ops::Range<usize>,
@@ -1423,10 +1422,7 @@ fn approximate_contrast(
     }
     candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
     if candidates.is_empty() {
-        candidates.push((
-            0.,
-            crate::evaluate::linalg::SpdCertificate::breakdown_direction(c)?,
-        ));
+        candidates.push((0., crate::linalg::SpdCertificate::breakdown_direction(c)?));
     }
     for (_, direction) in candidates {
         let v: Vec<_> = direction

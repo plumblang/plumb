@@ -1,35 +1,35 @@
-use crate::domain::AssumptionKind;
-use crate::domain::{
-    AssumptionHittingSets, ComparisonRecord, ConflictKind, Disposition, EvidenceMethod,
-    ExecutionState, Finding, Outcome, PremiseAdmissibility, RefusalReason, UnassessedReason,
-    UnresolvedReason,
-};
-use crate::evaluate::graph::{
+use crate::graph::{
     Node, Target, bridge_theory, detect_aliased_data_leaves, detect_circular_calibration,
     expr_data_leaves, free_names, lineage, resolve_global, symbol_id,
 };
-use crate::evaluate::ledger::planned_compare_ledger;
-use crate::evaluate::num::{
+use crate::ledger::planned_compare_ledger;
+use crate::num::{
     Elementary, Interval, Jet6, Q, QuadTolerance, TaylorModel, UnitScale, interval_add_rel,
     interval_div_rel, interval_mul_rel, interval_sq_rel, interval_sub_rel, ldlt_factor,
     q_canonical, q_cmp, q_eq, q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat,
     q_scale_pow2, q_zero, quadrature, round_q_rel, unit_scale, unit_symbol_scale,
 };
-use crate::evaluate::roles::{ModelRef, Owner, Plan, PlanError, compare_plan, model_ref};
-use crate::syntax::ast::{
+use crate::roles::{ModelRef, Owner, Plan, PlanError, compare_plan, model_ref};
+use num_bigint::BigInt;
+use num_traits::{One, Signed, ToPrimitive, Zero};
+use plumb_domain::AssumptionKind;
+use plumb_domain::{
+    AssumptionHittingSets, ComparisonRecord, ConflictKind, Disposition, EvidenceMethod,
+    ExecutionState, Finding, Outcome, PremiseAdmissibility, RefusalReason, UnassessedReason,
+    UnresolvedReason,
+};
+use plumb_syntax::ast::{
     Arg, Arm, BinOp, CmpOp, Def, Expr, ExprKind, Judge, Layer, Param, Path, Prop, SelectMode,
     Stage, Type, TypeArg, UnOp, visit_names,
 };
-use crate::syntax::ir::{
+use plumb_syntax::ir::{
     AxesItem, DimRatVec, ElaboratedProgram, Frac, LoadedArtifact, ResolvedCompare,
     ResolvedCondition, ResolvedObservable, ResolvedProgram, ResolvedTheory,
 };
-use num_bigint::BigInt;
-use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::evaluate::linalg::CertificateSession;
+use crate::linalg::CertificateSession;
 #[doc(hidden)]
 pub mod chi_square;
 pub mod consistency;
@@ -52,9 +52,7 @@ pub mod validated;
 use eval::*;
 pub(crate) use eval::{ConstVal, LiteralSite, eval_const_expr, literal_site};
 use forward::*;
-pub(crate) use forward::{
-    box_narrowed, carried_ontology, conditioning_premises, row_coordinate_names,
-};
+pub use forward::{box_narrowed, carried_ontology, conditioning_premises, row_coordinate_names};
 use kernels::*;
 
 #[doc(hidden)]
@@ -68,7 +66,7 @@ const MAX_POLY_TERMS: usize = 4_096;
 const MAX_POLY_DEGREE: u32 = 64;
 const REPORT_BITS: usize = 64;
 
-pub(crate) type Factors = BTreeMap<String, std::sync::Arc<crate::domain::Factor>>;
+pub(crate) type Factors = BTreeMap<String, std::sync::Arc<plumb_domain::Factor>>;
 
 #[doc(hidden)]
 pub struct ComparisonMemo<'a> {
@@ -790,7 +788,7 @@ impl CovSandwich {
 #[derive(Clone)]
 #[doc(hidden)]
 pub enum Noise {
-    Dense(std::sync::Arc<crate::domain::data::DenseArtifact>, String),
+    Dense(std::sync::Arc<plumb_domain::data::DenseArtifact>, String),
     Absent,
     Sigma(Vec<Real>),
     Cov(CovSandwich, String),

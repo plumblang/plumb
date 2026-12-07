@@ -1,5 +1,5 @@
 use super::{DataError, DenseArtifact, RowIdentity, TableData, reject_lfs_pointer};
-use crate::domain::names::closest_names;
+use crate::names::closest_names;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 

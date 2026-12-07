@@ -1,4 +1,4 @@
-use crate::evaluate::num::{Interval, Q, q_int, q_one, q_rat, q_zero};
+use crate::num::{Interval, Q, q_int, q_one, q_rat, q_zero};
 use num_traits::Zero;
 
 const MAX_DOF: usize = 16_384;
@@ -118,7 +118,7 @@ pub(super) fn read_cutoff(
     alpha: &str,
     dof: usize,
 ) -> super::Run<Interval> {
-    use crate::evaluate::num::{q_canonical, q_from_str};
+    use crate::num::{q_canonical, q_from_str};
     let value = q_from_str(alpha)
         .and_then(|p| critical(dof, &p))
         .ok_or_else(|| {

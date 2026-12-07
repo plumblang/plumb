@@ -1,17 +1,17 @@
-use crate::domain::{
-    ConflictKind, Disposition, EvidenceMethod, ExecutionState, Finding, Outcome,
-    PremiseAdmissibility, RefusalReason, UnresolvedReason,
-};
-use crate::evaluate::ledger::collect_claim_ledger;
-use crate::evaluate::num::{
+use crate::ledger::collect_claim_ledger;
+use crate::num::{
     Q, pc_pi_metres, q_canonical, q_from_decimal, q_int, q_pow_i32, unit_scale, unit_symbol_scale,
-};
-use crate::syntax::ast::*;
-use crate::syntax::ir::{
-    Dim, DimRatVec, ElaboratedProgram, Frac, ResolvedClaim, ResolvedTheory, role_type_dim,
 };
 use num_bigint::BigUint;
 use num_traits::{One, Signed, ToPrimitive, Zero};
+use plumb_domain::{
+    ConflictKind, Disposition, EvidenceMethod, ExecutionState, Finding, Outcome,
+    PremiseAdmissibility, RefusalReason, UnresolvedReason,
+};
+use plumb_syntax::ast::*;
+use plumb_syntax::ir::{
+    Dim, DimRatVec, ElaboratedProgram, Frac, ResolvedClaim, ResolvedTheory, role_type_dim,
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -90,7 +90,7 @@ impl LeanFailure {
     fn finding(
         &self,
         claim: &ResolvedClaim,
-        assumptions: crate::domain::AssumptionLedger,
+        assumptions: plumb_domain::AssumptionLedger,
     ) -> Finding {
         let (execution, disposition) = match self {
             Self::Unresolved(reason, detail) => (
@@ -536,7 +536,7 @@ impl<'a> Emitter<'a> {
     pub fn claim(
         &mut self,
         prop: &Prop,
-        judges: &[crate::syntax::span::Spanned<Judge>],
+        judges: &[plumb_syntax::span::Spanned<Judge>],
         refutation: bool,
     ) -> Result<String, LoweringError> {
         for judge in judges {
@@ -1330,12 +1330,12 @@ impl<'a> Emitter<'a> {
                     if !index.dim.is_dimensionless() {
                         return Err("row index must be dimensionless".into());
                     }
-                    let row = crate::evaluate::table::row_index(
+                    let row = crate::table::row_index(
                         &table.name,
                         index.exact.as_ref(),
                         table.rows.len(),
                     )
-                    .map_err(crate::evaluate::table::TableError::detail)?;
+                    .map_err(crate::table::TableError::detail)?;
                     let col = table
                         .columns
                         .iter()

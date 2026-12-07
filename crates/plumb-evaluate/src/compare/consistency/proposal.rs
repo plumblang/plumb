@@ -1,5 +1,5 @@
 use super::*;
-use crate::evaluate::linalg::Lower;
+use crate::linalg::Lower;
 use num_traits::ToPrimitive;
 
 /// Search a local linearization of the whitened rows. The caller checks every

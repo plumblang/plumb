@@ -1,19 +1,19 @@
 #[doc(hidden)]
 pub mod identity;
-use crate::evaluate::roles::{
+use crate::roles::{
     ModelReads, ModelRef, Owner, Plan, compare_plan, compare_reads, model_ref,
     standalone_bridge_grants,
 };
-use crate::syntax::ast::{Def, Expr, ExprKind, Goal, Judge, NameUse, Path, Prop, Stage};
-use crate::syntax::diag::{Code, Diagnostic, Label};
-use crate::syntax::ir::{
+pub use identity::OverlapRefusal;
+pub use identity::audit_observation;
+use identity::{Identity, overlap};
+use plumb_syntax::ast::{Def, Expr, ExprKind, Goal, Judge, NameUse, Path, Prop, Stage};
+use plumb_syntax::diag::{Code, Diagnostic, Label};
+use plumb_syntax::ir::{
     ArtifactKind, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
     ResolvedObservable, ResolvedProgram, ResolvedReduction, ResolvedTheory,
 };
-use crate::syntax::span::Span;
-pub use identity::OverlapRefusal;
-pub(crate) use identity::audit_observation;
-use identity::{Identity, overlap};
+use plumb_syntax::span::Span;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -220,7 +220,7 @@ pub(crate) fn resolve_global<'p>(p: &'p ResolvedProgram, n: &str) -> Option<Targ
     }
 }
 
-pub(crate) use crate::syntax::ast::free_names;
+pub(crate) use plumb_syntax::ast::free_names;
 
 // ---------------------------------------------------------------------------
 // Structural cycles
@@ -249,7 +249,7 @@ impl Edges {
     ) {
         let mut locals = locals.to_vec();
         let mut found = Vec::new();
-        crate::syntax::ast::expression_names(e, &mut locals, false, &mut |path, call| {
+        plumb_syntax::ast::expression_names(e, &mut locals, false, &mut |path, call| {
             if let Some(n) = resolve(p, lex, path, call).and_then(Target::node) {
                 found.push((n, path.span));
             }
@@ -263,7 +263,7 @@ impl Edges {
         &mut self,
         p: &'p ResolvedProgram,
         from: &Node,
-        judges: &'p [crate::syntax::span::Spanned<Judge>],
+        judges: &'p [plumb_syntax::span::Spanned<Judge>],
         accept_locals: &[&str],
     ) {
         for judge in judges {
@@ -396,14 +396,14 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
             edge(o);
         }
         for c in &f.clauses {
-            if let crate::syntax::ast::FitClause::Projected { basis: v, .. }
-            | crate::syntax::ast::FitClause::Pin(_, v) = &c.node
+            if let plumb_syntax::ast::FitClause::Projected { basis: v, .. }
+            | plumb_syntax::ast::FitClause::Pin(_, v) = &c.node
             {
                 edge(v);
             }
         }
         for c in &f.clauses {
-            use crate::syntax::ast::FitClause;
+            use plumb_syntax::ast::FitClause;
             match &c.node {
                 FitClause::Valid(_, (lo, hi)) => {
                     g.expr(p, &node, none, lo, &[]);
@@ -492,7 +492,7 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
                 g.expr(p, &from, none, condition, &[]);
             }
             Goal::Prop(prop) => {
-                crate::syntax::ast::proposition_names(
+                plumb_syntax::ast::proposition_names(
                     prop,
                     &mut Vec::new(),
                     None,
@@ -597,7 +597,7 @@ pub(crate) fn discharge_cycles(program: &ElaboratedProgram) -> Vec<Diagnostic> {
         .map(|(n, c)| (n, c.span))
         .chain(p.compares.iter().map(|(n, c)| (n, c.span)))
     {
-        for supplier in crate::evaluate::ledger::discharge_suppliers(program, name) {
+        for supplier in crate::ledger::discharge_suppliers(program, name) {
             edges.add(
                 &Node::Obligation(name.clone()),
                 Node::Obligation(supplier),
@@ -704,7 +704,7 @@ fn cycle_diagnostic(
 // Canonical symbols
 // ---------------------------------------------------------------------------
 
-pub(crate) use crate::syntax::ir::{SymbolId, symbol_id};
+pub(crate) use plumb_syntax::ir::{SymbolId, symbol_id};
 
 /// The symbol a name written inside `bridge` denotes, read in the module that declares the bridge.
 pub(crate) fn bridge_ref(p: &ResolvedProgram, bridge: &ResolvedBridge, local: &str) -> SymbolId {
@@ -781,7 +781,7 @@ fn expr_steps<'p>(
     out: &mut Vec<Step<'p>>,
 ) {
     let mut locals = locals.to_vec();
-    crate::syntax::ast::walk_expression_names(
+    plumb_syntax::ast::walk_expression_names(
         e,
         &mut locals,
         false,
@@ -806,7 +806,7 @@ fn prop_steps<'p>(
     out: &mut Vec<Step<'p>>,
 ) {
     let lex = Lexical::default();
-    crate::syntax::ast::proposition_names(
+    plumb_syntax::ast::proposition_names(
         prop,
         &mut locals.to_vec(),
         Some(&|path| p.is_table_name(path, None)),
@@ -824,7 +824,7 @@ fn prop_steps<'p>(
 
 fn judge_steps<'p>(
     p: &'p ResolvedProgram,
-    judges: &'p [crate::syntax::span::Spanned<Judge>],
+    judges: &'p [plumb_syntax::span::Spanned<Judge>],
     accept_locals: &[&str],
     out: &mut Vec<Step<'p>>,
 ) {
@@ -894,7 +894,7 @@ fn model_steps<'p>(
             if let Some(t) = plan.theory {
                 out.extend(t.grants.iter().map(|g| step(Target::Premise(&t.name, g))));
             }
-            for (_, lo, hi) in crate::evaluate::ledger::default_boxes(p, cmp, &plan) {
+            for (_, lo, hi) in crate::ledger::default_boxes(p, cmp, &plan) {
                 for bound in [lo, hi] {
                     expr_steps(p, bound, Lexical::default(), &[], true, out);
                 }
@@ -959,13 +959,13 @@ pub(super) fn has_structured_predictions<'p>(p: &'p ResolvedProgram, plan: &Plan
             ExprKind::Array(_) | ExprKind::Subscript { .. } => true,
             ExprKind::Call { callee, args } => callee
                 .builtin_ref()
-                .and_then(|n| crate::syntax::ast::InterpolationCall::parse(n, args))
+                .and_then(|n| plumb_syntax::ast::InterpolationCall::parse(n, args))
                 .is_some(),
             _ => false,
         }) {
             return true;
         }
-        crate::syntax::ast::expression_names(body, &mut locals, false, &mut |path, usage| {
+        plumb_syntax::ast::expression_names(body, &mut locals, false, &mut |path, usage| {
             match resolve(
                 p,
                 Lexical {
@@ -1282,7 +1282,7 @@ fn children<'p>(
 
 pub(crate) fn prediction_guard<'p>(
     p: &'p ResolvedProgram,
-    plan: &crate::evaluate::roles::Plan<'p>,
+    plan: &crate::roles::Plan<'p>,
 ) -> Option<&'p Def> {
     if !p.has_def_guards() {
         return None;
@@ -1672,9 +1672,9 @@ impl<'p> Leaves<'p> {
         }
         if let Target::Node(Node::Observable(o)) = &step.target
             && let Some(obs) = self.p.observables.get(o)
-            && let crate::syntax::ast::Type::Named { name, args, .. } = &obs.ty
+            && let plumb_syntax::ast::Type::Named { name, args, .. } = &obs.ty
             && name.text == "Vector"
-            && let Some(crate::syntax::ast::TypeArg::Name(axis)) = args.first()
+            && let Some(plumb_syntax::ast::TypeArg::Name(axis)) = args.first()
         {
             self.out.axes(self.prog, axis);
         }
@@ -1987,7 +1987,7 @@ pub(crate) fn observable_nuisance_sets(
         if let Some((_, f, _)) = p.fit_target(&name) {
             todo.extend(f.decl.observed.iter().map(Path::dotted));
             todo.extend(f.decl.clauses.iter().filter_map(|c| {
-                if let crate::syntax::ast::FitClause::Pin(_, s) = &c.node {
+                if let plumb_syntax::ast::FitClause::Pin(_, s) = &c.node {
                     Some(s.dotted())
                 } else {
                     None

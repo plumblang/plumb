@@ -1,20 +1,20 @@
-use crate::check::{MemoryStore, ParseCache};
-use crate::domain::ArtifactStore;
-use crate::domain::json::{StrictJsonError, parse_json_strict};
 use crate::evidence::sha256_hex;
-use crate::stdlib::{
+use plumb_check::{MemoryStore, ParseCache};
+use plumb_domain::ArtifactStore;
+use plumb_domain::json::{StrictJsonError, parse_json_strict};
+use plumb_stdlib::{
     EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, EMBEDDED_STD_LOCK, STD_ARTIFACT_PREFIX,
     STD_ARTIFACT_SEAL, STD_FILE_ID_BASE as STD_FILE_ID, is_std_module, is_std_source_path,
     std_artifacts,
 };
-use crate::syntax::ast::{ItemKind, Module, Pin, Type};
-use crate::syntax::ir::{
+use plumb_syntax::ast::{ItemKind, Module, Pin, Type};
+use plumb_syntax::ir::{
     ArtifactKind, ArtifactOptions, AxesArtifact, MatrixArtifact, TableArtifact,
 };
-use crate::syntax::lexer::Kw;
-use crate::syntax::parser::parse;
-use crate::syntax::resolve::std_modules;
-use crate::syntax::span::{FileId, SourceFile};
+use plumb_syntax::lexer::Kw;
+use plumb_syntax::parser::parse;
+use plumb_syntax::resolve::std_modules;
+use plumb_syntax::span::{FileId, SourceFile};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -516,7 +516,7 @@ fn validate_artifact(
     bytes: &[u8],
     format: Option<&ArtifactFormats>,
 ) -> Result<(), LoaderError> {
-    crate::domain::data::reject_lfs_pointer(bytes).map_err(|e| {
+    plumb_domain::data::reject_lfs_pointer(bytes).map_err(|e| {
         LoaderError::InvalidDataArtifact {
             path: path.into(),
             detail: e.to_string(),
@@ -529,10 +529,10 @@ fn validate_artifact(
             format.unwrap().options.iter().try_for_each(|option| {
                 match option {
                     ArtifactOptions::Csv(cfg) => {
-                        crate::domain::data::csv::decode(bytes, cfg).map(|_| ())
+                        plumb_domain::data::csv::decode(bytes, cfg).map(|_| ())
                     }
                     ArtifactOptions::Fits(cfg) => {
-                        crate::domain::data::fits::decode_with(bytes, cfg).map(|_| ())
+                        plumb_domain::data::fits::decode_with(bytes, cfg).map(|_| ())
                     }
                     ArtifactOptions::Json => {
                         unreachable!("binary and text formats have decoding options")
@@ -1592,13 +1592,13 @@ fn record_artifact_refs(
         {
             match &method.arg {
                 Some(
-                    crate::syntax::ast::MethodArg::Str(path)
-                    | crate::syntax::ast::MethodArg::LeanRefute(path),
+                    plumb_syntax::ast::MethodArg::Str(path)
+                    | plumb_syntax::ast::MethodArg::LeanRefute(path),
                 ) => {
                     validate_relative(&path.value)?;
                     paths.insert(path.value.clone());
                 }
-                Some(crate::syntax::ast::MethodArg::Lake { project, .. }) => {
+                Some(plumb_syntax::ast::MethodArg::Lake { project, .. }) => {
                     paths.extend(lake_files(root, &project.value)?)
                 }
                 _ => (),

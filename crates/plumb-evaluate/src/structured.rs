@@ -1,8 +1,8 @@
 use super::num::{Interval, Q, UnitScale, type_arg_scale};
-use crate::domain::data::rational::q_from_str;
-use crate::syntax::ast::{Expr, InterpolationCall, Type};
-use crate::syntax::ir::{LoadedArtifact, ResolvedProgram, SymbolId, TypedTable};
 use num_traits::{Signed, ToPrimitive};
+use plumb_domain::data::rational::q_from_str;
+use plumb_syntax::ast::{Expr, InterpolationCall, Type};
+use plumb_syntax::ir::{LoadedArtifact, ResolvedProgram, SymbolId, TypedTable};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -203,7 +203,7 @@ pub(super) fn grid<E: Clone + From<Failure>>(
     }
     let endpoints = (x.first().cloned().flatten(), x.last().cloned().flatten());
     let identity = (
-        crate::syntax::ir::symbol_id(program, &name),
+        plumb_syntax::ir::symbol_id(program, &name),
         call.x_column.to_owned(),
         call.y_column.to_owned(),
     );

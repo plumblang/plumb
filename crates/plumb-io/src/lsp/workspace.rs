@@ -1,18 +1,18 @@
 use super::analysis::{Document, EditorDiagnostic, analyze, contains};
 use super::protocol::{Position, Range};
 use super::symbols::{Symbol, assumption_help, find_symbol, markdown_code, word_at};
-use crate::check::{MemoryStore, ParseCache};
-use crate::domain::ArtifactStore;
-use crate::domain::units::lookup_unit;
-use crate::evaluate::CheckerRegistry;
 use crate::evidence::sha256_hex;
 use crate::loader::{add_embedded_std_artifacts, locked_file, module_path_to_rel_file};
-use crate::stdlib::{STD_ARTIFACT_PREFIX, STD_FILE_ID_BASE, is_std_module};
-use crate::syntax::ast::{ItemKind, Member, Pin};
-use crate::syntax::ir::ResolvedProgram;
-use crate::syntax::resolve::is_prelude_symbol;
-use crate::syntax::resolve::std_modules;
-use crate::syntax::span::{FileId, SourceFile, Span};
+use plumb_check::{MemoryStore, ParseCache};
+use plumb_domain::ArtifactStore;
+use plumb_domain::units::lookup_unit;
+use plumb_evaluate::CheckerRegistry;
+use plumb_stdlib::{STD_ARTIFACT_PREFIX, STD_FILE_ID_BASE, is_std_module};
+use plumb_syntax::ast::{ItemKind, Member, Pin};
+use plumb_syntax::ir::ResolvedProgram;
+use plumb_syntax::resolve::is_prelude_symbol;
+use plumb_syntax::resolve::std_modules;
+use plumb_syntax::span::{FileId, SourceFile, Span};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -497,14 +497,14 @@ impl Buffer {
             ));
         }
 
-        let has_reference = |paths: &[crate::syntax::ast::Path]| {
+        let has_reference = |paths: &[plumb_syntax::ast::Path]| {
             paths.iter().any(|path| contains(path.span, offset))
         };
         let prediction_grant = |kind: &ItemKind| {
             matches!(kind, ItemKind::Predict { grants: Some(grants), .. }
                 if has_reference(&grants.node))
         };
-        let member_grant = |members: &[crate::syntax::span::Spanned<Member>]| {
+        let member_grant = |members: &[plumb_syntax::span::Spanned<Member>]| {
             members
                 .iter()
                 .any(|member| matches!(&member.node, Member::Assume(paths) if has_reference(paths)))

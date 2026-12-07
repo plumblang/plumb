@@ -1,4 +1,4 @@
-use crate::syntax::span::{Span, Spanned};
+use crate::span::{Span, Spanned};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

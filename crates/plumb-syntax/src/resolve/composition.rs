@@ -1,5 +1,5 @@
 use super::*;
-use crate::syntax::ir::{MixinMemberOrigin, OverriddenMixinMember, OverriddenMixinParam, SymbolId};
+use crate::ir::{MixinMemberOrigin, OverriddenMixinMember, OverriddenMixinParam, SymbolId};
 
 pub(super) fn instantiate(declarations: &mut Declarations) {
     let p = &mut declarations.program;

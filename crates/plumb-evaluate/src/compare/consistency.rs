@@ -10,25 +10,25 @@ use super::{
     left_null_basis, power, require_uncertainty, visit_names,
 };
 use super::{CovSandwich, GuardScan, Matrix};
-use crate::domain::{
-    AssumptionHittingSets, ConflictKind, EvidenceMethod, Finding, Outcome, RefusalReason,
-    UnresolvedReason,
-};
-use crate::evaluate::ledger::{collect_compare_ledger, default_boxes};
-use crate::evaluate::num::{
+use crate::ledger::{collect_compare_ledger, default_boxes};
+use crate::num::{
     Interval, Jet6, Q, QuadTolerance, TaylorModel, UnitScale, ldlt_factor, q_canonical, q_cmp,
     q_dyadic, q_eq, q_int, q_one, q_zero,
 };
-use crate::evaluate::roles::{Owner, Plan, PlanError, domain_parameters_read};
-use crate::syntax::ast::{
+use crate::roles::{Owner, Plan, PlanError, domain_parameters_read};
+use num_bigint::BigInt;
+use num_traits::{One, Signed, Zero};
+use plumb_domain::{
+    AssumptionHittingSets, ConflictKind, EvidenceMethod, Finding, Outcome, RefusalReason,
+    UnresolvedReason,
+};
+use plumb_syntax::ast::{
     Arg, Arm, BinOp, BindingValue, CmpOp, Def, Expr, ExprKind, Judge, NameUse, Path, Stage, UnOp,
     expression_names,
 };
-use crate::syntax::ir::{
+use plumb_syntax::ir::{
     DimRatVec, ElaboratedProgram, ResolvedCompare, ResolvedProgram, ResolvedTheory,
 };
-use num_bigint::BigInt;
-use num_traits::{One, Signed, Zero};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::Range;
@@ -246,7 +246,7 @@ pub(crate) fn evaluate_joint_likelihood(
     findings: &BTreeMap<String, Finding>,
     memo: &ComparisonMemo<'_>,
     factors: &super::Factors,
-    proved_premises: &[crate::domain::AssumptionId],
+    proved_premises: &[plumb_domain::AssumptionId],
 ) -> Finding {
     evaluate_with_kernel(
         program,
@@ -290,8 +290,8 @@ fn evaluate_graph(
 pub(crate) fn check_witness_values(
     program: &ElaboratedProgram,
     witness: &BTreeMap<String, Expr>,
-) -> Result<(), Box<crate::syntax::diag::Diagnostic>> {
-    use crate::syntax::diag::{Code, Diagnostic};
+) -> Result<(), Box<plumb_syntax::diag::Diagnostic>> {
+    use plumb_syntax::diag::{Code, Diagnostic};
     if witness.is_empty() {
         return Ok(());
     }
@@ -355,8 +355,8 @@ pub(crate) fn check_fixed_point_bounds(
     program: &ElaboratedProgram,
     theory_name: &str,
     witness: &BTreeMap<String, Expr>,
-) -> Result<(), Box<crate::syntax::diag::Diagnostic>> {
-    use crate::syntax::diag::{Code, Diagnostic};
+) -> Result<(), Box<plumb_syntax::diag::Diagnostic>> {
+    use plumb_syntax::diag::{Code, Diagnostic};
     let Some(theory) = program.resolved.theories.get(theory_name) else {
         return Ok(());
     };
@@ -1150,8 +1150,8 @@ impl Parameters {
                 .flat_map(|t| &t.params)
                 .filter_map(|p| {
                     let scale = match &p.ty {
-                        crate::syntax::ast::Type::Unit(unit) => super::unit_scale(unit)?,
-                        crate::syntax::ast::Type::Named { name, .. }
+                        plumb_syntax::ast::Type::Unit(unit) => super::unit_scale(unit)?,
+                        plumb_syntax::ast::Type::Named { name, .. }
                             if name.text == "Dimensionless" =>
                         {
                             UnitScale::one()
@@ -1160,7 +1160,7 @@ impl Parameters {
                     };
                     Some((
                         p.name.text.clone(),
-                        (crate::syntax::parser::type_text(&p.ty), scale),
+                        (plumb_syntax::parser::type_text(&p.ty), scale),
                     ))
                 })
                 .collect(),
@@ -1529,8 +1529,8 @@ pub(super) struct IntegralInput {
     variable: String,
     theory: Option<String>,
     roles: BTreeSet<(
-        crate::syntax::span::Span,
-        crate::syntax::span::Span,
+        plumb_syntax::span::Span,
+        plumb_syntax::span::Span,
         Option<String>,
     )>,
     lo: IntegralValue,
@@ -1571,7 +1571,7 @@ impl IntegralInput {
         };
         Some(Self {
             evaluator,
-            integrand: crate::syntax::parser::dump_expr(body),
+            integrand: plumb_syntax::parser::dump_expr(body),
             variable: var.to_owned(),
             theory: ev.theory.map(|t| t.name.clone()),
             roles: dependencies.roles,
@@ -1647,8 +1647,8 @@ struct IntegralDependencies {
     bindings: BTreeSet<String>,
     parameters: BTreeSet<String>,
     roles: BTreeSet<(
-        crate::syntax::span::Span,
-        crate::syntax::span::Span,
+        plumb_syntax::span::Span,
+        plumb_syntax::span::Span,
         Option<String>,
     )>,
 }
@@ -1814,7 +1814,7 @@ fn evaluation_dependencies<'a>(
             }
         };
         let is_table = |path: &Path| program.is_table_name(path, ev.theory);
-        crate::syntax::ast::walk_expression_names(
+        plumb_syntax::ast::walk_expression_names(
             expr,
             &mut bound,
             true,
@@ -2169,12 +2169,12 @@ fn qualified_theory<'p>(
     scope: Option<&'p ResolvedTheory>,
     owner: &str,
 ) -> Option<&'p ResolvedTheory> {
-    let id = crate::syntax::ir::symbol_id(p, owner);
+    let id = plumb_syntax::ir::symbol_id(p, owner);
     scope
         .and_then(|scope| {
             p.theory_chain(scope)
                 .into_iter()
-                .find(|theory| crate::syntax::ir::symbol_id(p, &theory.name) == id)
+                .find(|theory| plumb_syntax::ir::symbol_id(p, &theory.name) == id)
         })
         .or_else(|| p.theories.get(owner))
 }
@@ -2183,7 +2183,7 @@ fn qualified_theory<'p>(
 struct DefinitionKey {
     // All rows sharing a memo use the same root theory from their comparison plan.
     name: String,
-    body: crate::syntax::span::Span,
+    body: plumb_syntax::span::Span,
     lexical: Option<String>,
     instance: Option<String>,
     plan: bool,
@@ -2631,7 +2631,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 {
                     return value;
                 }
-                if let Some(call) = crate::syntax::ast::InterpolationCall::parse(name, args) {
+                if let Some(call) = plumb_syntax::ast::InterpolationCall::parse(name, args) {
                     return ev.interpolation(
                         &call,
                         |e| self.eval(e, env),
@@ -4240,10 +4240,10 @@ fn core_assumptions(kernel: &Kernel<'_>, core: &[usize]) -> BTreeSet<String> {
         }
     }
     let mut ledger = collect_compare_ledger(program, &reduced);
-    crate::evaluate::ledger::record_conflict_bindings(&reduced.name, &reduced.judges, &mut ledger);
+    crate::ledger::record_conflict_bindings(&reduced.name, &reduced.judges, &mut ledger);
     let mut assumptions: BTreeSet<_> = ledger.assumptions.into_keys().collect();
     if let Some(findings) = kernel.evidence.findings {
-        let mut deps = crate::evaluate::graph::compare_upstreams(program, &reduced);
+        let mut deps = crate::graph::compare_upstreams(program, &reduced);
         let contributing_blocks: BTreeSet<_> = kernel
             .evidence
             .blocks
@@ -5678,7 +5678,7 @@ fn check_scoped_conditioning(
         })
         .collect();
     for cmp in blocks {
-        let planned = crate::evaluate::roles::compare_plan(kernel.p, Some(kernel.prog), cmp);
+        let planned = crate::roles::compare_plan(kernel.p, Some(kernel.prog), cmp);
         let observed: Vec<_> = cmp
             .observed
             .iter()
@@ -5696,7 +5696,7 @@ fn check_scoped_conditioning(
             .map(|p| (**p).clone())
             .collect();
         if !proved.is_empty() {
-            scoped.judges.push(crate::syntax::span::Spanned {
+            scoped.judges.push(plumb_syntax::span::Spanned {
                 node: Judge::Assuming(proved),
                 span: cmp.span,
             });
@@ -5799,7 +5799,7 @@ fn evaluate<'k>(
         check_conditioning(kernel)?;
     }
     let plan = resolve_plan(kernel.cmp, planned)?;
-    let guarded = crate::evaluate::graph::prediction_guard(kernel.p, plan).is_some();
+    let guarded = crate::graph::prediction_guard(kernel.p, plan).is_some();
     let parameters = Parameters::read(kernel.cmp, &ev, plan)?;
     let discrete_access = plan_has_discrete_access(ev, plan);
     for ((name, iv), &pc) in parameters

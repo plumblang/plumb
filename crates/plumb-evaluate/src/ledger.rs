@@ -1,15 +1,13 @@
-use crate::domain::assumption::AxiomReport;
-use crate::domain::{Assumption, AssumptionKind, AssumptionLedger};
-use crate::evaluate::graph::{Lexical, Node, Target, bridge_theory, resolve, resolve_global};
-use crate::evaluate::roles::{
-    ModelRef, Owner, Plan, compare_plan, model_ref, standalone_bridge_grants,
-};
-use crate::syntax::ast::{Binding, BindingValue, Expr, Goal, Judge, Path, Prop, Stage};
-use crate::syntax::ir::{
+use crate::graph::{Lexical, Node, Target, bridge_theory, resolve, resolve_global};
+use crate::roles::{ModelRef, Owner, Plan, compare_plan, model_ref, standalone_bridge_grants};
+use plumb_domain::assumption::AxiomReport;
+use plumb_domain::{Assumption, AssumptionKind, AssumptionLedger};
+use plumb_syntax::ast::{Binding, BindingValue, Expr, Goal, Judge, Path, Prop, Stage};
+use plumb_syntax::ir::{
     ElaboratedProgram, ResolvedBridge, ResolvedClaim, ResolvedCompare, ResolvedProgram,
     ResolvedReduction, ResolvedTheory,
 };
-use crate::syntax::span::Spanned;
+use plumb_syntax::span::Spanned;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One pending step of the closure walk; effects stay in declaration order because children are
@@ -38,7 +36,7 @@ fn expr_targets<'p: 'l, 'l>(
     locals: &mut Vec<&'l str>,
     out: &mut Vec<Work<'p>>,
 ) {
-    crate::syntax::ast::walk_expression_names(
+    plumb_syntax::ast::walk_expression_names(
         expr,
         locals,
         false,
@@ -87,7 +85,7 @@ pub(crate) fn default_boxes<'p>(
         .map(|b| b.name.text.as_str())
         .collect();
     let mut read = plan.parameters_read();
-    read.extend(crate::evaluate::roles::domain_parameters_read(p, theory));
+    read.extend(crate::roles::domain_parameters_read(p, theory));
     theory
         .params
         .iter()
@@ -156,7 +154,7 @@ impl<'p> Closure<'p> {
         match work {
             Work::Target(target) => return self.target(target),
             Work::Expr(e, lex, mut locals) => {
-                crate::syntax::ast::walk_expression_names(
+                plumb_syntax::ast::walk_expression_names(
                     e,
                     &mut locals,
                     false,
@@ -169,7 +167,7 @@ impl<'p> Closure<'p> {
                 );
             }
             Work::Prop(prop, mut locals) => {
-                crate::syntax::ast::proposition_names(
+                plumb_syntax::ast::proposition_names(
                     prop,
                     &mut locals,
                     Some(&|path| p.is_table_name(path, None)),
@@ -271,7 +269,7 @@ impl<'p> Closure<'p> {
                             kind: AssumptionKind::MathematicalPremise,
                             statement: format!(
                                 "where {}",
-                                crate::syntax::parser::expr_text(predicate, 0)
+                                plumb_syntax::parser::expr_text(predicate, 0)
                             ),
                             discharged_by: None,
                             introduced_by: Some(constraint.origin.clone()),
@@ -369,7 +367,7 @@ impl<'p> Closure<'p> {
                         .observed
                         .iter()
                         .chain(fit.clauses.iter().filter_map(|c| match &c.node {
-                            crate::syntax::ast::FitClause::Pin(_, p) => Some(p),
+                            plumb_syntax::ast::FitClause::Pin(_, p) => Some(p),
                             _ => None,
                         }))
                     {
@@ -378,7 +376,7 @@ impl<'p> Closure<'p> {
                         }
                     }
                     for clause in &fit.clauses {
-                        use crate::syntax::ast::FitClause;
+                        use plumb_syntax::ast::FitClause;
                         if let FitClause::Projected {
                             basis,
                             rounding,
@@ -400,7 +398,7 @@ impl<'p> Closure<'p> {
                                 out.push(Work::Expr(bound, none, Vec::new()));
                                 statement.push_str(&format!(
                                     ", allowing covariance rounding up to {} per entry",
-                                    crate::syntax::parser::expr_text(bound, 0)
+                                    plumb_syntax::parser::expr_text(bound, 0)
                                 ));
                             }
                             self.ledger.insert(Assumption {
@@ -421,8 +419,8 @@ impl<'p> Closure<'p> {
                                     "fit `{}` is valid for `{}` in [{}, {}]",
                                     fit.name.text,
                                     id.text,
-                                    crate::syntax::parser::expr_text(lo, 0),
-                                    crate::syntax::parser::expr_text(hi, 0),
+                                    plumb_syntax::parser::expr_text(lo, 0),
+                                    plumb_syntax::parser::expr_text(hi, 0),
                                 ),
                                 discharged_by: None,
                                 introduced_by: Some(fit.name.text.clone()),
@@ -436,7 +434,7 @@ impl<'p> Closure<'p> {
                                 statement: format!(
                                     "fit `{}` declares a uniform absolute chi-square discrepancy at most {} for its emitted likelihood",
                                     fit.name.text,
-                                    crate::syntax::parser::expr_text(bound, 0),
+                                    plumb_syntax::parser::expr_text(bound, 0),
                                 ),
                                 discharged_by: None,
                                 introduced_by: Some(fit.name.text.clone()),
@@ -499,7 +497,7 @@ impl<'p> Closure<'p> {
                                 self.ledger.insert(Assumption {
                                     id: format!("{}::box.{}", compare.name, binding.name.text),
                                     kind: AssumptionKind::ParameterDomain,
-                                    statement: crate::syntax::parser::bindings_text(
+                                    statement: plumb_syntax::parser::bindings_text(
                                         std::slice::from_ref(binding),
                                     ),
                                     discharged_by: None,
@@ -528,7 +526,7 @@ impl<'p> Closure<'p> {
                         out.push(Work::Expr(lo, none, Vec::new()));
                         out.push(Work::Expr(hi, none, Vec::new()));
                         let binding = Binding {
-                            name: crate::syntax::ast::Ident {
+                            name: plumb_syntax::ast::Ident {
                                 text: name.to_string(),
                                 span: lo.span,
                             },
@@ -540,7 +538,7 @@ impl<'p> Closure<'p> {
                         self.ledger.insert(Assumption {
                             id: format!("{}::box.{name}", compare.name),
                             kind: AssumptionKind::ParameterDomain,
-                            statement: crate::syntax::parser::bindings_text(std::slice::from_ref(
+                            statement: plumb_syntax::parser::bindings_text(std::slice::from_ref(
                                 &binding,
                             )),
                             discharged_by: None,
@@ -762,7 +760,7 @@ pub(super) fn record_conflict_bindings(
             ledger.insert(Assumption {
                 id: format!("{name}::fixed.{}", binding.name.text),
                 kind: AssumptionKind::MathematicalPremise,
-                statement: crate::syntax::parser::bindings_text(std::slice::from_ref(binding)),
+                statement: plumb_syntax::parser::bindings_text(std::slice::from_ref(binding)),
                 discharged_by: None,
                 introduced_by: Some(name.to_owned()),
             });
@@ -812,10 +810,7 @@ pub(crate) fn discharge_suppliers(program: &ElaboratedProgram, name: &str) -> Ve
         .collect()
 }
 
-pub(crate) fn own_obligation_ledger(
-    elaborated: &ElaboratedProgram,
-    name: &str,
-) -> AssumptionLedger {
+pub fn own_obligation_ledger(elaborated: &ElaboratedProgram, name: &str) -> AssumptionLedger {
     if let Some(f) = elaborated.resolved.fits.get(name) {
         let mut closure = Closure::new(elaborated);
         closure.run(Work::Obligation(&f.decl.name.text));

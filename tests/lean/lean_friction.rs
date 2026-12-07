@@ -143,7 +143,7 @@ fn kernel_replay_follows_mutual_inductives_recursors_and_opaque_theorems() {
     .unwrap();
     fs::write(
         ws.root.join("VerifyKernel.lean"),
-        include_str!("../../src/runner/VerifyKernel.lean"),
+        include_str!("../../crates/plumb-io/src/runner/VerifyKernel.lean"),
     )
     .unwrap();
     successful(command(&[

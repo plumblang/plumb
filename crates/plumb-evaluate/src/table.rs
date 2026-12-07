@@ -1,7 +1,7 @@
 use super::num::Q;
-use crate::syntax::ast::{Expr, ExprKind};
-use crate::syntax::ir::{ResolvedProgram, ResolvedTable, TypedTable};
 use num_traits::{Signed, ToPrimitive};
+use plumb_syntax::ast::{Expr, ExprKind};
+use plumb_syntax::ir::{ResolvedProgram, ResolvedTable, TypedTable};
 use std::collections::BTreeMap;
 
 pub(super) enum Table<'a> {

@@ -1,0 +1,21 @@
+[package]
+name = "plumb-syntax"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Pure .plumb lexer, parser, resolver, elaborator and IR"
+homepage.workspace = true
+repository.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+num-rational.workspace = true
+num-traits.workspace = true
+plumb-domain.workspace = true
+plumb-stdlib.workspace = true
+serde.workspace = true
+sha2.workspace = true

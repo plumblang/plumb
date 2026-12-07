@@ -1,5 +1,5 @@
-use crate::syntax::diag::{Code, Diagnostic};
-use crate::syntax::span::{SourceFile, Span};
+use crate::diag::{Code, Diagnostic};
+use crate::span::{SourceFile, Span};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

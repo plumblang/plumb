@@ -1,8 +1,6 @@
 use super::*;
-use crate::domain::data::DenseArtifact;
-use crate::evaluate::linalg::{
-    CertError, EXACT_LDLT_MAX_N, ProjectedSpdCertificate, SpdCertificate, small,
-};
+use crate::linalg::{CertError, EXACT_LDLT_MAX_N, ProjectedSpdCertificate, SpdCertificate, small};
+use plumb_domain::data::DenseArtifact;
 use std::rc::Rc;
 
 impl From<CertError> for Halt {

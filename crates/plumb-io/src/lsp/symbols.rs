@@ -1,10 +1,10 @@
 use super::analysis::{Document, contains};
 use super::protocol::Range;
-use crate::domain::AssumptionKind;
-use crate::syntax::ast::*;
-use crate::syntax::lexer::{Kw, TokenKind};
-use crate::syntax::parser::type_text;
-use crate::syntax::span::Span;
+use plumb_domain::AssumptionKind;
+use plumb_syntax::ast::*;
+use plumb_syntax::lexer::{Kw, TokenKind};
+use plumb_syntax::parser::type_text;
+use plumb_syntax::span::Span;
 use serde::Serialize;
 
 #[derive(Clone, Copy, PartialEq)]
