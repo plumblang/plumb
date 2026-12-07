@@ -1,5 +1,7 @@
 use crate::support::fixtures::{files_with_extension, repo_root};
+use serde_json::Value;
 use std::fs;
+use std::process::Command;
 
 const PURE_CRATES: &[&str] = &[
     "plumb-check",
@@ -28,10 +30,16 @@ const CLIPPY_BANS: &[&str] = &[
     "std::time::Instant",
     "std::time::SystemTime",
     "std::fs::File",
+    "std::fs::DirBuilder",
     "std::fs::read",
+    "std::fs::exists",
     "std::env::var",
+    "std::env::current_exe",
     "std::path::Path::exists",
     "std::process::Command",
+    "std::thread::Builder",
+    "std::thread::scope",
+    "std::thread::spawn",
 ];
 
 const FORBIDDEN: &[&str] = &[
@@ -40,7 +48,10 @@ const FORBIDDEN: &[&str] = &[
     "std::net",
     "std::process",
     "std::io",
-    "std::{fs",
+    "std::os",
+    "std::thread",
+    "std as ",
+    "extern crate",
     "read_dir",
     "SystemTime",
     "Instant::now",
@@ -48,6 +59,120 @@ const FORBIDDEN: &[&str] = &[
     "HashSet",
     "env!",
 ];
+
+/// Standard library modules a pure crate may not name, including inside `use std::{...}`.
+const FORBIDDEN_STD_MODULES: &[&str] = &["fs", "env", "net", "process", "io", "os", "thread"];
+
+/// The first path segment of every item in each `std::{...}` group, nested groups included.
+fn std_group_heads(code: &str) -> Vec<String> {
+    let compact: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut heads = Vec::new();
+    let mut rest = compact.as_str();
+    while let Some(start) = rest.find("std::{") {
+        let group = &rest[start + "std::{".len()..];
+        let mut depth = 0usize;
+        let mut item_start = true;
+        for (i, c) in group.char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' if depth == 0 => break,
+                '}' => depth -= 1,
+                ',' if depth == 0 => item_start = true,
+                _ if item_start && depth == 0 => {
+                    let head: String = group[i..]
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect();
+                    heads.push(head);
+                    item_start = false;
+                }
+                _ => {}
+            }
+        }
+        rest = group;
+    }
+    heads
+}
+
+#[test]
+fn std_groups_are_read_item_by_item() {
+    assert_eq!(
+        std_group_heads("use std::{\n    collections::{BTreeMap, BTreeSet},\n    thread,\n};"),
+        ["collections", "thread"]
+    );
+    assert_eq!(
+        std_group_heads("use std::{sync::Arc, fs::File};"),
+        ["sync", "fs"]
+    );
+}
+
+/// Workspace packages with their dependencies and targets, as Cargo itself resolves them.
+fn cargo_metadata(root: &std::path::Path) -> Vec<Value> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let output = Command::new(cargo)
+        .args([
+            "metadata",
+            "--no-deps",
+            "--format-version",
+            "1",
+            "--offline",
+        ])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let metadata: Value = serde_json::from_slice(&output.stdout).unwrap();
+    metadata["packages"].as_array().unwrap().clone()
+}
+
+/// Why `package` may not be a pure crate: a non-library target (such as a build script) or a
+/// dependency outside the allowlist, judged by its real package name and dependency kind.
+fn impurities(package: &Value) -> Vec<String> {
+    let mut found = Vec::new();
+    for target in package["targets"].as_array().unwrap() {
+        if !target["kind"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|k| k == "lib")
+        {
+            found.push(format!("target {}", target["kind"]));
+        }
+    }
+    for dep in package["dependencies"].as_array().unwrap() {
+        // `name` is the real package even when the manifest renames it with `package =`.
+        let real = dep["name"].as_str().unwrap();
+        if !dep["kind"].is_null() || !dep["target"].is_null() {
+            found.push(format!("`{real}` outside [dependencies]"));
+        }
+        if !PURE_CRATES.contains(&real) && !PURE_EXTERNAL_DEPS.contains(&real) {
+            found.push(format!("dependency `{real}`"));
+        }
+    }
+    found
+}
+
+#[test]
+fn renamed_dependencies_and_build_scripts_are_impure() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::create_dir_all(tmp.path().join("src")).unwrap();
+    fs::write(tmp.path().join("src/lib.rs"), "").unwrap();
+    fs::write(tmp.path().join("gen.rs"), "fn main() {}\n").unwrap();
+    fs::write(
+        tmp.path().join("Cargo.toml"),
+        "[package]\nname = \"probe\"\nversion = \"0.0.0\"\nedition = \"2024\"\nbuild=\"gen.rs\"\n\n[dependencies]\nserde = { package = \"tempfile\", version = \"3\" }\n\n[target.'cfg(unix)'.dependencies]\nsha2 = \"0.10\"\n",
+    )
+    .unwrap();
+    let [probe] = cargo_metadata(tmp.path()).try_into().unwrap();
+    assert_eq!(
+        impurities(&probe),
+        [
+            "target [\"custom-build\"]",
+            "dependency `tempfile`",
+            "`sha2` outside [dependencies]",
+        ]
+    );
+}
 
 fn code_without_line_comments(text: &str) -> String {
     text.lines()
@@ -58,25 +183,6 @@ fn code_without_line_comments(text: &str) -> String {
 
 fn non_test_code(text: &str) -> &str {
     text.split("#[cfg(test)]").next().unwrap_or(text)
-}
-
-fn manifest_dependencies(manifest: &str) -> Vec<(String, String)> {
-    let mut section = String::new();
-    let mut deps = Vec::new();
-    for line in manifest.lines().map(str::trim) {
-        if line.starts_with('[') {
-            section = line.trim_matches(['[', ']']).to_string();
-            if let Some((table, name)) = section.rsplit_once("dependencies.") {
-                deps.push((format!("{table}dependencies"), name.to_string()));
-            }
-        } else if section.ends_with("dependencies")
-            && let Some(name) = line.split(['.', '=', ' ']).next()
-            && !name.is_empty()
-        {
-            deps.push((section.clone(), name.to_string()));
-        }
-    }
-    deps
 }
 
 #[test]
@@ -112,28 +218,21 @@ fn pure_crates_depend_only_on_pure_crates_and_allowlisted_libraries() {
     for name in PURE_CRATES {
         let dir = crates.join(name);
         assert!(
-            !dir.join("build.rs").exists(),
-            "pure crate {name} must not have a build script"
-        );
-        assert!(
             !dir.join("clippy.toml").exists() && !dir.join(".clippy.toml").exists(),
             "pure crate {name} must not override crates/clippy.toml"
         );
-        let manifest = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
-        assert!(
-            !manifest.contains("build ="),
-            "pure crate {name} must not declare a build script"
+    }
+    let packages = cargo_metadata(&repo_root());
+    for name in PURE_CRATES {
+        let package = packages
+            .iter()
+            .find(|p| p["name"] == *name)
+            .unwrap_or_else(|| panic!("cargo metadata lists no package {name}"));
+        assert_eq!(
+            impurities(package),
+            Vec::<String>::new(),
+            "pure crate {name}"
         );
-        for (section, dep) in manifest_dependencies(&manifest) {
-            assert_eq!(
-                section, "dependencies",
-                "pure crate {name} must not declare [{section}]"
-            );
-            assert!(
-                PURE_CRATES.contains(&dep.as_str()) || PURE_EXTERNAL_DEPS.contains(&dep.as_str()),
-                "pure crate {name} must not depend on `{dep}`"
-            );
-        }
     }
 }
 
@@ -188,6 +287,12 @@ fn pure_modules_use_no_io_clocks_or_unordered_maps() {
             assert!(
                 !code.contains(word),
                 "pure module {rel} must not use `{word}`"
+            );
+        }
+        for head in std_group_heads(&code) {
+            assert!(
+                !FORBIDDEN_STD_MODULES.contains(&head.as_str()),
+                "pure module {rel} must not use `std::{head}`"
             );
         }
         // Rust also supports out-of-line unit test modules.
