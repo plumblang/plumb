@@ -23,7 +23,7 @@ use plumb_domain::data::{DenseArtifact, TableData, csv, fits as fits_data};
 use plumb_domain::json::parse_json_strict;
 use plumb_domain::units::normalize_unit_factors;
 use plumb_domain::{ArtifactStore, AssumptionKind};
-use plumb_stdlib::{STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, is_std_module, is_std_source_path};
+use plumb_stdlib::{STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, is_std_module};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -273,7 +273,7 @@ fn artifact_from_std(module: &str, art: &ResolvedArtifact, sources: &[SourceFile
         || (module == "<entry>"
             && sources
                 .iter()
-                .any(|source| source.id == art.span.file && is_std_source_path(&source.name)))
+                .any(|source| source.id == art.span.file && source.is_std()))
 }
 
 /// Selective imports need the dependencies named in pinned matrix and axis manifests.

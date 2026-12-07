@@ -174,9 +174,10 @@ impl Workspace {
         };
         let std_entry = embedded_entry.or_else(|| std_entry(path?, std_root.as_deref()?));
         let std_name = std_entry.as_ref().map(|(name, _)| name);
-        let std_doc = std_entry.as_ref().map(|(_, name)| {
+        let std_doc = std_entry.as_ref().map(|(module, name)| {
             let mut source = buffer.doc.source.clone();
             source.name.clone_from(name);
+            source.module = Some(module.clone());
             Document::new(source, Some(buffer.doc.parsed.clone()))
         });
         let entry = std_doc.as_ref().unwrap_or(&buffer.doc);

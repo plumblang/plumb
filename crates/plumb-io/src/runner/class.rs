@@ -750,7 +750,6 @@ pub(super) fn audit(
         &prepared,
         &loaded.store,
         &loaded.workspace_root,
-        &loaded.entry_file.name,
         Some(&audit),
         memo,
     );

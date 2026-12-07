@@ -462,10 +462,6 @@ impl ParsedProgram {
             .map(str::to_owned))
     }
 
-    pub fn entry_name(&self) -> Option<&str> {
-        self.all_sources.first().map(|s| s.name.as_str())
-    }
-
     pub fn read(
         sources: &[SourceFile],
         library_sources: &BTreeMap<String, SourceFile>,
@@ -479,11 +475,7 @@ impl ParsedProgram {
         let mut all_sources: Vec<SourceFile> = sources.to_vec();
 
         for source in sources {
-            if let Some(mod_name) = source
-                .workspace_module
-                .clone()
-                .or_else(|| infer_std_module_name(&source.name))
-            {
+            if let Some(mod_name) = source.module.clone() {
                 entry_names.insert(mod_name);
             }
             let parsed = cache.get(source);
@@ -959,18 +951,6 @@ pub fn check_with_memo(
         coverage,
         ir_sha256: elaborated.ir_sha256.clone(),
     }
-}
-
-pub(crate) fn infer_std_module_name(path: &str) -> Option<String> {
-    let norm = path.replace('\\', "/");
-    let rest = norm
-        .strip_prefix("std/")
-        .or_else(|| norm.rsplit_once("/std/").map(|(_, r)| r))?;
-    let stem = rest.strip_suffix(".plumb")?;
-    if stem.is_empty() {
-        return None;
-    }
-    Some(format!("std.{}", stem.replace('/', ".")))
 }
 
 fn upstream_state(disposition: &Disposition) -> Option<&'static str> {

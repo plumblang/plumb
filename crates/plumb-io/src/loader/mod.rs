@@ -974,6 +974,7 @@ fn load_library(
                     let source = library.modules.get_mut(name).expect("verified module pin");
                     source.id = FileId(0);
                     source.name = format!("std/{}", pin.path);
+                    source.module = Some(name.clone());
                     Some(source.clone())
                 } else {
                     None
@@ -1062,7 +1063,7 @@ fn load_library(
         if module_path_to_rel_file(&module, None)
             .is_ok_and(|path| path == Path::new(relative.as_ref()))
         {
-            file.workspace_module = Some(module);
+            file.module = Some(module);
         }
         file.name = relative.into_owned();
         file
@@ -1219,7 +1220,7 @@ fn load_library(
         let sources = std::iter::once(("", &entry_file))
             .chain(modules.iter().map(|(name, source)| (name.as_str(), source)));
         for (name, source) in sources {
-            if is_std_module(name) || source == &entry_file && is_std_source_path(&source.name) {
+            if is_std_module(name) || source == &entry_file && entry_file.is_std() {
                 continue;
             }
             // The checker diagnoses forbidden candidate data declarations before elaboration.

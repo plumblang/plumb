@@ -668,8 +668,44 @@ fn a_standard_library_premise_suggests_no_workspace_discharge() {
     assert!(!dischargeable(&workspace).contains(&"math.std_sum"));
     assert!(dischargeable(&workspace).contains(&"numeric.series_cutoff"));
 
-    let std_entry = check_with_std_premise(SourceFile::new("std/demo_entry.plumb", &module));
+    // Standard library trust comes only from the loader's marker, never from a path.
+    for name in ["std/demo_entry.plumb", "my-proj/std/demo_entry.plumb"] {
+        let unmarked = check_with_std_premise(SourceFile::new(name, &module));
+        assert!(
+            !dischargeable(&unmarked).contains(&"math.std_sum"),
+            "{name}"
+        );
+    }
+    let mut marked = SourceFile::new("std/demo_entry.plumb", &module);
+    marked.module = Some("std.demo_entry".into());
+    let std_entry = check_with_std_premise(marked);
     assert!(dischargeable(&std_entry).contains(&"math.std_sum"));
+}
+
+#[test]
+fn only_a_marked_standard_library_entry_discharges_a_standard_library_premise() {
+    let module = "import std.demo_premises\nclaim std_sum : 1 + 1 == 2\n  discharges math.std_sum\n  by exact_rational\n";
+    let library = BTreeMap::from([(
+        "std.demo_premises".to_owned(),
+        SourceFile::with_id(FileId(1), "std/demo_premises.plumb", STD_PREMISE),
+    )]);
+    let run = |entry: SourceFile| check_with_modules(&[entry], &library, &MemoryStore::default());
+
+    let mut marked = SourceFile::new("std/demo_entry.plumb", module);
+    marked.module = Some("std.demo_entry".into());
+    let report = run(marked);
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+
+    for name in ["std/demo_entry.plumb", "my-proj/std/demo_entry.plumb"] {
+        let report = run(SourceFile::new(name, module));
+        assert!(
+            report.diagnostics.iter().any(|d| d.code.as_str() == "P0207"
+                && d.message
+                    .contains("only the standard library can discharge it")),
+            "{name}: {:#?}",
+            report.diagnostics
+        );
+    }
 }
 
 #[test]

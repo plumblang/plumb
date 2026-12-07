@@ -9,7 +9,7 @@ use plumb_evaluate::lean::{
     lower_checked,
 };
 use plumb_evaluate::linalg::CertificateSession;
-use plumb_stdlib::{STD_ARTIFACT_PREFIX, is_std_module, is_std_source_path};
+use plumb_stdlib::{STD_ARTIFACT_PREFIX, is_std_module};
 use plumb_syntax::{ast::MethodArg, ir::ResolvedClaim, span::SourceFile};
 #[doc(hidden)]
 pub mod backend;
@@ -834,21 +834,13 @@ pub(super) fn check_parsed(
         Ok(p) => p,
         Err(d) => return plumb_check::empty_report(d),
     };
-    check_prepared(
-        &prepared,
-        store,
-        root,
-        parsed.entry_name().unwrap_or(""),
-        audit,
-        memo,
-    )
+    check_prepared(&prepared, store, root, audit, memo)
 }
 
 pub(super) fn check_prepared(
     prepared: &plumb_check::Prepared,
     store: &plumb_check::MemoryStore,
     root: &Path,
-    entry_name: &str,
     audit: Option<&plumb_check::audit::Audit<'_>>,
     memo: &CertificateSession,
 ) -> Report {
@@ -896,7 +888,7 @@ pub(super) fn check_prepared(
             .symbol_origins
             .get(name)
             .is_some_and(|(m, _)| {
-                is_std_module(m) || (m == "<entry>" && is_std_source_path(entry_name))
+                is_std_module(m) || (m == "<entry>" && prepared.program.resolved.entry_is_std)
             });
         let cache = private
             .get_or_insert_with(|| private_cache(root))

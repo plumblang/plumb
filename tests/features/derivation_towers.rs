@@ -198,6 +198,27 @@ fn a_workspace_claim_cannot_discharge_a_standard_library_premise() {
     refused(dir.path(), "main.plumb", "P0207", "standard library");
 }
 
+#[test]
+fn a_workspace_module_under_a_std_directory_cannot_discharge_a_standard_library_premise() {
+    let dir = tempdir().unwrap();
+    let nested = dir.path().join("proj/std");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(
+        nested.join("main.plumb"),
+        "import std.astroparticle.cosmic_electrons.dampe_shape\nclaim mine : 1 == 1\n  discharges math.monotone_scaled_power_law\n  by exact_rational\n",
+    )
+    .unwrap();
+    let lock = cli(dir.path(), &["lock", "."]);
+    assert!(lock.status.success(), "{lock:?}");
+    let out = cli(dir.path(), &["validate", "."]);
+    assert!(!out.status.success(), "{out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("P0207") && stderr.contains("only the standard library can discharge it"),
+        "{stderr}"
+    );
+}
+
 const REFEREE: &str = r#"
 role probe.summary
 assumption regime.compression : RegimeApproximation

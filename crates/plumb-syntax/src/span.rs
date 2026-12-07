@@ -35,7 +35,9 @@ pub struct SourceFile {
     pub id: FileId,
     pub name: String,
     pub text: String,
-    pub workspace_module: Option<String>,
+    /// The dotted module path the loader verified for this file: a workspace module, or a `std.*`
+    /// module only for a file of the embedded or deliberately selected standard library.
+    pub module: Option<String>,
     line_starts: Vec<u32>,
 }
 
@@ -56,9 +58,17 @@ impl SourceFile {
             id,
             name: name.into(),
             text,
-            workspace_module: None,
+            module: None,
             line_starts,
         }
+    }
+
+    /// Whether the loader marked this file as a standard library module. Never inferred from its
+    /// name or path.
+    pub fn is_std(&self) -> bool {
+        self.module
+            .as_deref()
+            .is_some_and(plumb_stdlib::is_std_module)
     }
 
     pub fn line_col(&self, offset: u32) -> (u32, u32) {

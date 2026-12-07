@@ -599,7 +599,6 @@ pub fn run_audit_with_policy(
         &prepared,
         &loaded.store,
         &loaded.workspace_root,
-        parsed.entry_name().unwrap_or(""),
         Some(&audit),
         &session,
     );
@@ -895,6 +894,8 @@ pub fn validate_dir_with_cache(root: &Path, cache: bool) -> Result<ValidationSum
         } else {
             path.clone()
         };
+        // Parity with the embedded standard library makes this root the standard library.
+        entry.module = is_std.then(|| mod_name.clone());
         let report = lean::check_program(
             &entry,
             &library,
@@ -1315,7 +1316,6 @@ pub fn run_parity_with_lock_mode(
             point,
             &loaded.store,
             &loaded.workspace_root,
-            parsed.entry_name().unwrap_or(""),
             Some(&audit),
             &memo,
         );
