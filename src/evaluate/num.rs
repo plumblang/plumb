@@ -9,6 +9,9 @@ use std::sync::OnceLock;
 
 pub type Q = BigRational;
 
+mod taylor;
+pub use taylor::{Exponents, MAX_TAYLOR_ORDER, TaylorModel};
+
 pub const INTERVAL_BITS: u32 = 80;
 const MAX_INTERVAL_BITS: u32 = 384;
 pub(super) const INTERVAL_RETRY_BITS: [u32; 3] = [160, 256, MAX_INTERVAL_BITS];

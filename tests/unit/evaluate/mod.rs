@@ -4,6 +4,7 @@ mod graph;
 mod lean;
 mod linalg;
 mod num;
+mod taylor;
 
 mod tests {
     use plumb::domain::ComparisonVerdict;
