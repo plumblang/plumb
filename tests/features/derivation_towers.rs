@@ -461,3 +461,163 @@ fn an_audit_routes_each_revoked_premise_down_to_the_raw_floor() {
         plumb::domain::AuditStatus::Consistent
     );
 }
+
+fn axis_manifest(id: &str) -> String {
+    format!(
+        r#"{{"schema_version":"plumb.axis_manifest/v1","id":"manifest","items":[{{"id":"{id}","role":"phot.magnitude","unit":"mag","coordinate":""}}]}}"#
+    )
+}
+
+const UPSTREAM_FIT: &str = r#"role phot.magnitude: mag
+artifact prior_rows: Axes from "prior.json"
+artifact params: Axes from "params.json"
+artifact prior_design: CSV layout matrix from "prior.csv" axes params, prior_rows
+measurement prior: phot.magnitude {value 0 mag noise gaussian(sigma = 1 mag)}
+fit source: prior ~ linear(prior_design)
+  valid p in [-1 mag, 5 mag]
+  emit (p: phot.magnitude = q["p"])
+  by validated_gls
+"#;
+
+const DOWNSTREAM_FIT: &str = r#"import upstream
+artifact later_rows: Axes from "later.json"
+artifact later_design: CSV layout matrix from "later.csv" axes params, later_rows
+measurement later: phot.magnitude {value LATER mag noise gaussian(sigma = 1 mag)}
+fit stacked: later ~ linear(later_design)
+  pin p from source.p
+  emit (p: phot.magnitude = q["p"])
+  accept chi2 <= 4
+  by validated_gls
+"#;
+
+#[test]
+fn a_downstream_fit_pins_a_factor_emitted_upstream() {
+    let check = |main: String| {
+        let dir = tower(&[
+            ("upstream.plumb", UPSTREAM_FIT),
+            ("main.plumb", &main),
+            ("prior.json", &axis_manifest("prior")),
+            ("later.json", &axis_manifest("later")),
+            ("params.json", &axis_manifest("p")),
+            ("prior.csv", "1\n"),
+            ("later.csv", "1\n"),
+        ]);
+        let out = cli(dir.path(), &["check", "main.plumb"]);
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let later = |value: &str| DOWNSTREAM_FIT.replace("LATER", value);
+    assert!(check(later("2")).contains("COMPARED(chi2_min=2)"));
+    assert!(check(later("4")).contains("CONFLICT(CertifiedEnclosure): chi2_min = 8"));
+    // The downstream range must lie inside the range the upstream fit certified.
+    let wider = check(later("2").replace("  emit", "  valid p in [-1 mag, 7 mag]\n  emit"));
+    assert!(
+        wider.contains("BLOCKED(DomainViolation)")
+            && wider.contains("must lie within the validity domain of `source.p`"),
+        "{wider}"
+    );
+}
+
+const THERMAL_REFEREE: &str = r#"role probe.temperature: K
+role probe.ratio
+assumption regime.blackbody: RegimeApproximation "The source radiates as a blackbody."
+inference ratio_summary: probe.ratio = SUMMARY +- 1 {
+  conditioned on thermal requires regime.blackbody
+}
+scope frozen {
+  check ratio_block: ratio_summary accept chi2 <= 4
+}
+"#;
+
+const THERMAL_BRIDGE: &str = r#"import referee
+rule ratio_from_temperature: (probe.temperature) -> probe.ratio
+  grants regime.blackbody
+  = temperature / 1 K
+"#;
+
+#[test]
+fn a_rule_in_one_module_grants_the_premise_a_downstream_comparison_needs() {
+    let check = |summary: &str, bridge: &str| {
+        let dir = tower(&[
+            (
+                "referee.plumb",
+                &THERMAL_REFEREE.replace("SUMMARY", summary),
+            ),
+            ("bridge.plumb", bridge),
+            (
+                "main.plumb",
+                "import bridge\ntheory hot { t: K in [1 K, 3 K] predict probe.temperature = t }\ncompare fits: ratio_summary ~ hot accept chi2 <= 4 by consistency_graph\n",
+            ),
+        ]);
+        let out = cli(dir.path(), &["check", "main.plumb"]);
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    assert!(check("2", THERMAL_BRIDGE).contains("COMPARED(chi2=0"));
+    assert!(check("20", THERMAL_BRIDGE).contains("CONFLICT(CertifiedEnclosure)"));
+    let ungranted = check(
+        "2",
+        &THERMAL_BRIDGE.replace("  grants regime.blackbody\n", ""),
+    );
+    assert!(
+        ungranted.contains("BLOCKED(IncompatibleConditioning)"),
+        "{ungranted}"
+    );
+}
+
+#[test]
+fn a_candidate_cannot_supply_its_own_bridge_or_fit_under_audit() {
+    use plumb::syntax::span::{FileId, SourceFile};
+    let audit = |candidate: &str| {
+        plumb::check::audit_with_modules(
+            &[SourceFile::new(
+                "proposal.plumb",
+                "import referee\nimport bridge\ntheory hot { t: K in [1 K, 3 K] predict probe.temperature = t }\n",
+            )],
+            &std::collections::BTreeMap::from([
+                (
+                    "referee".into(),
+                    SourceFile::with_id(
+                        FileId(1),
+                        "referee.plumb",
+                        THERMAL_REFEREE.replace("SUMMARY", "2"),
+                    ),
+                ),
+                (
+                    "bridge".into(),
+                    SourceFile::with_id(FileId(2), "bridge.plumb", candidate),
+                ),
+            ]),
+            &plumb::check::MemoryStore::default(),
+            "proposal",
+            "frozen",
+            None,
+        )
+    };
+    let forbidden = |report: &plumb::check::Report, name: &str| {
+        assert!(
+            report.diagnostics.iter().any(|d| d.code.as_str() == "P0342"
+                && d.message
+                    .contains(&format!("candidate declaration `{name}` is forbidden"))),
+            "{:#?}",
+            report.diagnostics
+        );
+    };
+    forbidden(&audit(THERMAL_BRIDGE), "ratio_from_temperature");
+    forbidden(
+        &audit(
+            "import referee\nfit stacked: ratio_summary ~ linear(design) as q\n  emit (r: probe.ratio = q[\"r\"])\n  by validated_gls\n",
+        ),
+        "stacked",
+    );
+
+    // Nor can a rule in the candidate's own file grant a standard-library premise.
+    let dir = tower(&[(
+        "main.plumb",
+        "import std.cosmology.time_delays\nrule lens_from_h0: (cosmo.hubble_constant) -> lens.b1608_time_delay_distance\n  grants regime.b1608_lens_profile\n  = c / hubble_constant\ntheory t { h in [60 km/s/Mpc, 80 km/s/Mpc] predict cosmo.hubble_constant = h }\naudit t against std.cosmology.time_delays\n",
+    )]);
+    refused(
+        dir.path(),
+        "main.plumb",
+        "P0342",
+        "candidate declaration `lens_from_h0` is forbidden",
+    );
+}
