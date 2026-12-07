@@ -3,6 +3,7 @@ use crate::domain::data::DenseArtifact;
 use crate::evaluate::linalg::{
     CertError, EXACT_LDLT_MAX_N, ProjectedSpdCertificate, SpdCertificate, small,
 };
+use std::rc::Rc;
 
 impl From<CertError> for Halt {
     fn from(value: CertError) -> Self {
@@ -693,6 +694,7 @@ pub fn box_extrema(g: &[Vec<Interval>], inner: Option<&[Q]>) -> Run<BoxExtrema> 
     })
 }
 
+#[derive(Clone)]
 struct BoxCoordinate {
     key: String,
     label: String,
@@ -737,7 +739,7 @@ impl BoxConstraint<'_> {
 #[doc(hidden)]
 pub struct Blocks {
     groups: Vec<Vec<usize>>,
-    factors: Vec<Factor>,
+    factors: Rc<Vec<Factor>>,
     responses: Vec<Vec<Vec<Real>>>,
     normals: usize,
     boxes: Vec<BoxCoordinate>,
@@ -974,7 +976,7 @@ impl Blocks {
         }
         Ok(Self {
             groups,
-            factors,
+            factors: Rc::new(factors),
             responses,
             normals: normals.len(),
             boxes: boxes
@@ -987,6 +989,67 @@ impl Blocks {
                 .collect(),
         })
     }
+    /// The same blocks with further bounded coordinates in [-1, 1]: `columns[run][k]` is the response
+    /// of the selected rows of `run` to coordinate `k`. Exclusion over the enlarged box covers every
+    /// assignment of the original coordinates.
+    pub(super) fn with_bounded_columns(&self, columns: &[Vec<Vec<Real>>], label: &str) -> Self {
+        let count = columns.first().map_or(0, Vec::len);
+        let at = self.boxes.len();
+        let responses = self
+            .groups
+            .iter()
+            .zip(&self.responses)
+            .map(|(group, existing)| {
+                let mut cols = existing.clone();
+                for k in (0..count).rev() {
+                    let col = group
+                        .iter()
+                        .flat_map(|&run| columns[run][k].iter().cloned())
+                        .collect();
+                    cols.insert(at, col);
+                }
+                cols
+            })
+            .collect();
+        let mut boxes = self.boxes.clone();
+        boxes.extend((0..count).map(|k| BoxCoordinate {
+            key: format!("{label}.{k}"),
+            label: label.to_owned(),
+            inner: q_one(),
+        }));
+        Self {
+            groups: self.groups.clone(),
+            factors: self.factors.clone(),
+            responses,
+            normals: self.normals,
+            boxes,
+        }
+    }
+
+    pub(super) fn bounded_dimensions(&self) -> usize {
+        self.boxes.len()
+    }
+
+    /// The minimizer over [-1, 1]^n of the midpoint quadratic of an effective score, as a proposal.
+    pub(super) fn argmin(
+        &self,
+        grams: &[Vec<Vec<Interval>>],
+        groups: impl Iterator<Item = usize>,
+        marginalize: bool,
+    ) -> Option<Vec<Q>> {
+        let g = self.effective_gram(grams, groups, marginalize).ok()?;
+        let n = g.len() - 1;
+        if n == 0 || n > MAX_BOX_DIMENSIONS {
+            return None;
+        }
+        let h: Matrix = g[1..]
+            .iter()
+            .map(|r| r[1..].iter().map(midpoint).collect())
+            .collect();
+        let b: Vec<Q> = g[0][1..].iter().map(midpoint).collect();
+        box_minimizer(&h, &b)
+    }
+
     #[doc(hidden)]
     pub fn grams(&self, residuals: Vec<Vec<Real>>) -> Run<Vec<Vec<Vec<Interval>>>> {
         self.factors

@@ -1,0 +1,103 @@
+use num_traits::Signed;
+use plumb::check::Report;
+use plumb::domain::{Disposition, Outcome, UnresolvedReason};
+use plumb::evaluate::num::{q_from_str, q_rat};
+use plumb::runner::run_check;
+use std::fmt::Write as _;
+use std::fs;
+
+// One pinned row, correlated with one of 98 padding rows, takes the validated path without the
+// floating-point local proposal. The prediction is x plus a multiple of an identically zero term
+// that plain intervals cannot cancel, so no box below the 64-box cap is narrow enough to decide.
+fn checked(value: &str, sigma: &str, zero: &str) -> Report {
+    let mut source = format!(
+        "role near: Dimensionless
+role fixed: Dimensionless
+measurement a: near = {value} +- {sigma} {{}}
+measurement b: fixed = 0 +- 1 {{}}
+correlated pair: a, b cov 0.0000001
+"
+    );
+    let mut padding = Vec::new();
+    for i in 0..97 {
+        writeln!(source, "measurement pad{i}: fixed = 0 +- 1 {{}}").unwrap();
+        padding.push(format!("pad{i}"));
+    }
+    writeln!(
+        source,
+        "theory model {{
+  x in [-1, 1]
+  predict near = x + {zero}
+  predict fixed = 0
+}}
+compare agreement: a, b, {} ~ model
+  accept a.chi2 <= 1
+  by consistency_graph",
+        padding.join(", ")
+    )
+    .unwrap();
+    let candidate = tempfile::NamedTempFile::with_suffix(".plumb").unwrap();
+    fs::write(candidate.path(), source).unwrap();
+    let report = run_check(candidate.path(), None).unwrap().report;
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    report
+}
+
+#[test]
+fn a_taylor_model_proposal_passes_the_ordinary_witness_check() {
+    let report = checked("0.3", "0.000001", "1000 * (exp(x) * exp(-x) - 1)");
+    let finding = &report.findings["agreement"];
+    assert!(
+        matches!(
+            &finding.disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Compared { .. }
+            }
+        ),
+        "{finding:?}"
+    );
+    assert_eq!(finding.measures["search.escalation"], "taylor_model");
+    let x = q_from_str(&finding.measures["witness.x"]).unwrap();
+    assert!((x - q_rat(3, 10)).abs() < q_rat(1, 1_000_000));
+}
+
+#[test]
+fn taylor_model_enclosures_exclude_every_undecided_box() {
+    let report = checked("3", "0.000001", "1000 * (exp(x) * exp(-x) - 1)");
+    let finding = &report.findings["agreement"];
+    assert!(
+        matches!(
+            &finding.disposition,
+            Disposition::Evaluated { outcome: Outcome::Conflict { witness, .. } }
+                if witness.contains("certified block lower bound exceeds its budget")
+        ),
+        "{finding:?}"
+    );
+    assert_eq!(finding.measures["search.escalation"], "taylor_model");
+}
+
+fn unresolved(report: &Report) {
+    let finding = &report.findings["agreement"];
+    assert!(
+        matches!(
+            &finding.disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Unresolved {
+                    reason: UnresolvedReason::BoundTooLoose,
+                    ..
+                }
+            }
+        ),
+        "{finding:?}"
+    );
+    assert_eq!(
+        finding.measures["search.exhausted_cap"],
+        "max_validated_boxes"
+    );
+    assert!(!finding.measures.contains_key("search.escalation"));
+}
+
+#[test]
+fn no_taylor_model_encloses_a_logarithm_across_zero() {
+    unresolved(&checked("3", "0.000001", "1000 * (ln(x) - ln(x))"));
+}

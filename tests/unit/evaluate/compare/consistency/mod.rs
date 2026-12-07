@@ -404,8 +404,8 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
 
     #[test]
     fn validated_box_cap_stops_refinement_but_certifies_queued_boxes() {
-        // The dependency problem in x^2 - 2*x needs 19 validated boxes, of which
-        // only the first 11 are refined.
+        // The dependency problem in x^2 - 2*x needs 19 validated interval boxes, of
+        // which only the first 11 are refined.
         let src = dense_source()
             .replace("predict square = x^2", "predict square = x^2 - 2*x")
             .replace("target: square = 1 +- 1", "target: square = -3 +- 1");
@@ -433,15 +433,18 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
         assert!(!conflict.measures.contains_key("search.exhausted_cap"));
         assert_eq!(conflict.measures["chi2.lo"], reference.measures["chi2.lo"]);
         assert!(number(&conflict, "chi2.lo") > q_rat(1, 4));
-        for (limit, progress) in [(11, 11), (8, 10)] {
+        // Below that, Taylor models of the undecided leaves exclude them without new boxes.
+        for limit in [11, 8] {
             let search = SearchBudget::default().with_limit(cap, limit).unwrap();
-            assert_exhaustion(
-                &run_with_budget(&src, &search),
-                "search",
-                cap,
-                limit,
-                progress,
+            let escalated = run_with_budget(&src, &search);
+            assert_eq!(
+                escalated.disposition.class_key(),
+                "conflict",
+                "{escalated:?}"
             );
+            assert!(!escalated.measures.contains_key("search.exhausted_cap"));
+            assert_eq!(escalated.measures["search.escalation"], "taylor_model");
+            assert!(number(&escalated, "chi2.lo") > q_rat(1, 4));
         }
     }
 
@@ -452,28 +455,38 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
             .replace("at theta = 0", "at theta in [0,4]")
             .replace("value 3", "value 1")
             .replace("chi2 <= 1", "chi2 <= 0.25");
-        for (cap, src) in [
-            (SearchCap::ValidatedBoxes, dense_source()),
-            (SearchCap::BbNodes, exact),
-        ] {
-            let search = SearchBudget::default().with_limit(cap, 1).unwrap();
-            let tight = run_with_budget(&src, &search);
-            assert_exhaustion(&tight, "search", cap, 1, 1);
-            assert_eq!(
-                tight.measures[&format!("search.budget.{}", cap.name())],
-                "1"
-            );
-            let search = search.with_limit(cap, 2).unwrap();
-            let pass = run_with_budget(&src, &search);
-            assert_eq!(pass.disposition.class_key(), "compared", "{pass:?}");
-            assert_eq!(pass.measures[&format!("search.budget.{}", cap.name())], "2");
-            assert!(!pass.measures.contains_key("search.exhausted_cap"));
-            assert!(
-                !run(&src)
-                    .measures
-                    .contains_key(&format!("search.budget.{}", cap.name()))
-            );
-        }
+        // One validated box is enough once its Taylor model proposes the witness x = 1.
+        let cap = SearchCap::ValidatedBoxes;
+        let search = SearchBudget::default().with_limit(cap, 1).unwrap();
+        let escalated = run_with_budget(&dense_source(), &search);
+        assert_eq!(
+            escalated.disposition.class_key(),
+            "compared",
+            "{escalated:?}"
+        );
+        assert_eq!(escalated.measures["search.budget.max_validated_boxes"], "1");
+        assert_eq!(escalated.measures["search.escalation"], "taylor_model");
+        assert!(!escalated.measures.contains_key("search.exhausted_cap"));
+        assert!(
+            !run(&dense_source())
+                .measures
+                .contains_key("search.budget.max_validated_boxes")
+        );
+        let cap = SearchCap::BbNodes;
+        let search = SearchBudget::default().with_limit(cap, 1).unwrap();
+        let tight = run_with_budget(&exact, &search);
+        assert_exhaustion(&tight, "search", cap, 1, 1);
+        assert_eq!(tight.measures["search.budget.max_bb_nodes"], "1");
+        let search = search.with_limit(cap, 2).unwrap();
+        let pass = run_with_budget(&exact, &search);
+        assert_eq!(pass.disposition.class_key(), "compared", "{pass:?}");
+        assert_eq!(pass.measures["search.budget.max_bb_nodes"], "2");
+        assert!(!pass.measures.contains_key("search.exhausted_cap"));
+        assert!(
+            !run(&exact)
+                .measures
+                .contains_key("search.budget.max_bb_nodes")
+        );
     }
 
     #[test]

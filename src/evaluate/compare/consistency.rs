@@ -1,6 +1,7 @@
 #[doc(hidden)]
 pub mod ellipsoid;
 mod proposal;
+mod taylor;
 use super::validated::{Blocks, BoxConstraint, BoxFeasibility};
 use super::{
     BJet, ComparisonMemo, Ctx, Env, Ev, EvalError, EvalResult, Field, Halt, Kernel, Ldlt,
@@ -2765,11 +2766,11 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let unsupported = || EvalError::Domain("certified_root needs scalar parameters".into());
         let scalar_globals = self
             .globals
-            .map(|v| V::lift(&v.constant()?))
+            .map(|v| v.items().is_none().then(|| v.rebind::<V>()).flatten())
             .ok_or_else(unsupported)?;
         let jet_globals = self
             .globals
-            .map(|v| BJet::lift(&v.constant()?))
+            .map(|v| v.items().is_none().then(|| v.rebind::<BJet>()).flatten())
             .ok_or_else(unsupported)?;
         let scalar = self.with(&scalar_globals);
         let jet = self.with(&jet_globals);
@@ -5082,6 +5083,73 @@ fn validated_consistency<'a>(
             }
         }
     }
+    let mut escalated = false;
+    let mut retry = None;
+    // The cap escalates the undecided leaves, or the whole root, to Taylor-model enclosures. Only an
+    // exclusion of every remaining point, or a witness that passes the ordinary point check, changes
+    // the outcome; no box is split.
+    let read: BTreeSet<usize> = predictions.iter().flat_map(|p| p.axes.clone()).collect();
+    let escalate = |kernel: &mut Kernel<'a>, cx: &Ctx<'_>, leaves: &VecDeque<Vec<Interval>>| {
+        let exclusion = taylor::Exclusion {
+            cuts: &cuts,
+            shared: box_cuts.as_ref().map(|(_, _, domain)| domain.as_slice()),
+            joint_defect: &joint_defect,
+        };
+        // The enclosures get one comparison context of their own, beside the spent search context.
+        let mut context = kernel.comparison_context();
+        context.use_graph_quadrature(integrals);
+        // Leaves that differ only in coordinates no row reads share one enclosure over the root
+        // extent of those coordinates, which covers them whatever the rows actually read.
+        let mut enclosed = Vec::new();
+        let mut proposal = None;
+        let mut excludes = |at: &[Interval]| {
+            let widened: Vec<_> = at
+                .iter()
+                .zip(&root)
+                .enumerate()
+                .map(|(axis, (leaf, whole))| {
+                    if read.contains(&axis) { leaf } else { whole }.clone()
+                })
+                .collect();
+            if let Some((_, joint)) = enclosed.iter().find(|(key, _)| key == &widened) {
+                return Option::<Interval>::clone(joint);
+            }
+            let joint = match taylor::escalate(
+                runs,
+                plan,
+                params,
+                &blocks,
+                &mut context,
+                &widened,
+                &exclusion,
+            ) {
+                taylor::Escalation::Excluded(joint) => Some(joint),
+                taylor::Escalation::Undecided(point) => {
+                    proposal = point.or(proposal.take());
+                    None
+                }
+            };
+            enclosed.push((widened, joint.clone()));
+            joint
+        };
+        let mut scores = Vec::new();
+        let whole = excludes(&root).map(|joint| scores.push(joint)).is_some();
+        // The first leaf that stays undecided, else the root, proposes its minimizer.
+        let covered = whole
+            || leaves.iter().all(|leaf| {
+                params.domain_truth(cx, plan.theory, leaf) == Some(false)
+                    || excludes(leaf).map(|joint| scores.push(joint)).is_some()
+            });
+        let count = enclosed.len();
+        if covered {
+            kernel.measures.extend([
+                ("search.escalation".into(), "taylor_model".into()),
+                ("search.escalation.enclosures".into(), count.to_string()),
+            ]);
+            return Some(Ok((scores, whole)));
+        }
+        proposal.map(Err)
+    };
     while let Some(domain) = boxes.pop_front() {
         checked += 1;
         if params.domain_truth(&cx, plan.theory, &domain) == Some(false) {
@@ -5103,6 +5171,9 @@ fn validated_consistency<'a>(
         let mut domain_node_limit = None;
         let mut split_axes = vec![false; params.names.len()];
         'evaluate: for (witness, values) in [(true, &point), (false, &domain)] {
+            if !witness && retry.is_some() {
+                break;
+            }
             if witness
                 && (values
                     .iter()
@@ -5254,6 +5325,11 @@ fn validated_consistency<'a>(
             };
             let joint = super::factors::with_defect(joint, &joint_defect);
             if witness {
+                if retry.is_some() {
+                    kernel
+                        .measures
+                        .insert("search.escalation".into(), "taylor_model".into());
+                }
                 for (ids, score) in group_scores {
                     let name = ids
                         .iter()
@@ -5416,7 +5492,39 @@ fn validated_consistency<'a>(
         // The cap stops refinement, not validation: boxes already queued are still
         // certified, so a partition reached within the budget can exclude the domain.
         if checked >= box_limit {
-            exhaustion = Some(search.exhausted(SearchCap::ValidatedBoxes, checked));
+            let cap = search.exhausted(SearchCap::ValidatedBoxes, checked);
+            if !escalated {
+                escalated = true;
+                boxes.push_front(domain);
+                match escalate(kernel, &cx, &boxes) {
+                    Some(Ok((mut scores, whole))) => {
+                        // Boxes the interval search excluded keep their own bounds.
+                        if !whole && let (Some(lo), Some(hi)) = (lower.take(), upper.take()) {
+                            scores.push(Interval::new(lo, hi));
+                        }
+                        if projected.is_none() {
+                            lower = scores.iter().map(|s| s.lo.clone()).min();
+                            upper = scores.iter().map(|s| s.hi.clone()).max();
+                        }
+                        break;
+                    }
+                    Some(Err(proposal)) => {
+                        // One ordinary witness check at the proposed point, without a new box.
+                        retry = Some((cap, shared_box_node_limit));
+                        local_proposal = Some(proposal);
+                        boxes = VecDeque::from([root.clone()]);
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            exhaustion = Some(match retry.take() {
+                Some((first, node_limit)) => {
+                    shared_box_node_limit = node_limit;
+                    first
+                }
+                None => cap,
+            });
             break;
         }
         let mid = midpoint(v);

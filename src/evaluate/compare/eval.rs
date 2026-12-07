@@ -1148,6 +1148,10 @@ pub trait Field: Clone + 'static {
     fn elementary(&self, op: Elementary) -> Option<Self> {
         Self::lift(&Real::from_interval(op.interval(&self.constant()?.iv())?))
     }
+    fn extreme(&self, other: &Self, max: bool) -> Option<Self> {
+        let (a, b) = (self.constant()?, other.constant()?);
+        Self::lift(&if max { a.max(&b) } else { a.min(&b) })
+    }
     fn exp(&self) -> Option<Self>;
     fn ln(&self) -> Option<Self>;
     fn key(&self) -> Option<&str> {
@@ -1489,6 +1493,149 @@ impl Field for BJet {
     }
     fn ln(&self) -> Option<Self> {
         self.scalar()?.ln().map(Self::new)
+    }
+}
+
+/// Taylor models over the normalized parameter box. A non-constant model has no `constant()`:
+/// other domains receive its range enclosure through `rebind`.
+#[derive(Clone, Debug)]
+#[doc(hidden)]
+pub enum Tm {
+    Scalar(Box<TaylorModel>),
+    Array(Rc<[Self]>),
+}
+
+impl Tm {
+    #[doc(hidden)]
+    pub fn new(value: TaylorModel) -> Self {
+        Self::Scalar(Box::new(value))
+    }
+
+    #[doc(hidden)]
+    pub fn scalar(&self) -> Option<&TaylorModel> {
+        match self {
+            Self::Scalar(value) => Some(value),
+            Self::Array(_) => None,
+        }
+    }
+
+    fn map(&self, f: impl FnOnce(&TaylorModel) -> Option<TaylorModel>) -> Option<Self> {
+        f(self.scalar()?).map(Self::new)
+    }
+}
+
+impl Field for Tm {
+    fn array(items: Vec<Self>) -> Option<Self> {
+        Some(Self::Array(items.into()))
+    }
+    fn items(&self) -> Option<&[Self]> {
+        match self {
+            Self::Scalar(_) => None,
+            Self::Array(items) => Some(items),
+        }
+    }
+    fn rebind<T: Field>(&self) -> Option<T> {
+        match self {
+            Self::Scalar(value) => T::lift(&Real::from_interval(value.range())),
+            Self::Array(items) => T::array(items.iter().map(Self::rebind).collect::<Option<_>>()?),
+        }
+    }
+    fn lift(x: &Real) -> Option<Self> {
+        Some(Self::new(TaylorModel::constant(&x.iv())))
+    }
+    fn constant(&self) -> Option<Real> {
+        let value = self.scalar()?;
+        value
+            .is_constant()
+            .then(|| Real::from_interval(value.range()))
+    }
+    fn guard_range(&self) -> Option<Real> {
+        Some(Real::from_interval(self.scalar()?.range()))
+    }
+    fn hull(&self, other: &Self) -> Option<Self> {
+        match (self.scalar(), other.scalar()) {
+            (Some(a), Some(b)) => Some(Self::new(TaylorModel::constant(
+                &a.range().hull(&b.range()),
+            ))),
+            _ => self.zip_array(other, Self::hull),
+        }
+    }
+    fn abs(&self) -> Option<Self> {
+        let value = self.scalar()?;
+        let range = value.range();
+        if !range.lo.is_negative() {
+            Some(self.clone())
+        } else if !range.hi.is_positive() {
+            self.neg()
+        } else {
+            Self::lift(&Real::from_interval(range.abs()))
+        }
+    }
+    fn extreme(&self, other: &Self, max: bool) -> Option<Self> {
+        let (a, b) = (self.scalar()?.range(), other.scalar()?.range());
+        let (low, high) = if a.hi <= b.lo {
+            (self, other)
+        } else if b.hi <= a.lo {
+            (other, self)
+        } else {
+            let range = if max { a.max(&b) } else { a.min(&b) };
+            return Self::lift(&Real::from_interval(range));
+        };
+        Some(if max { high } else { low }.clone())
+    }
+    fn elementary(&self, op: Elementary) -> Option<Self> {
+        self.map(|x| x.compose(|j| op.jet(j)))
+    }
+    fn add(&self, o: &Self) -> Option<Self> {
+        match (self.scalar(), o.scalar()) {
+            (Some(a), Some(b)) => Some(Self::new(a.add(b))),
+            _ => self.zip_array(o, Self::add),
+        }
+    }
+    fn sub(&self, o: &Self) -> Option<Self> {
+        match (self.scalar(), o.scalar()) {
+            (Some(a), Some(b)) => Some(Self::new(a.sub(b))),
+            _ => self.zip_array(o, Self::sub),
+        }
+    }
+    fn mul(&self, o: &Self) -> Option<Self> {
+        match (self.scalar(), o.scalar()) {
+            (Some(a), Some(b)) => Some(Self::new(a.mul(b))),
+            (Some(_), None) => o.map_array(|item| self.mul(item)),
+            (None, Some(_)) => self.map_array(|item| item.mul(o)),
+            (None, None) => None,
+        }
+    }
+    fn div(&self, o: &Self) -> Option<Self> {
+        let b = o.scalar()?;
+        match self.scalar() {
+            Some(a) => a.div(b).map(Self::new),
+            None => self.map_array(|item| item.div(o)),
+        }
+    }
+    fn neg(&self) -> Option<Self> {
+        match self.scalar() {
+            Some(a) => Some(Self::new(a.neg())),
+            None => self.map_array(Self::neg),
+        }
+    }
+    fn pow_int(&self, n: i32) -> Option<Self> {
+        self.map(|x| x.pow_int(n))
+    }
+    fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
+        self.map(|x| x.pow_rat(num, den))
+    }
+    fn pow_general(&self, exponent: &Self) -> Option<Self> {
+        if let Some(p) = exponent.constant() {
+            return self.map(|x| x.pow_constant(&p.iv()));
+        }
+        self.ln()?.mul(exponent)?.exp()
+    }
+    fn exp(&self) -> Option<Self> {
+        self.map(TaylorModel::exp)
+    }
+    fn ln(&self) -> Option<Self> {
+        self.map(TaylorModel::ln)
     }
 }
 
@@ -3020,14 +3167,10 @@ impl<'e> Ev<'e> {
                 x.ln().and_then(|l| l.div(&ten.ln()?))
             }
             ("abs", [x]) => x.abs(),
-            ("min", [_, _]) => {
-                let c = consts()?;
-                T::lift(&c[0].min(&c[1]))
-            }
-            ("max", [_, _]) => {
-                let c = consts()?;
-                T::lift(&c[0].max(&c[1]))
-            }
+            ("min" | "max", [a, b]) => Some(
+                a.extreme(b, name == "max")
+                    .ok_or_else(|| format!("`{name}` needs constant arguments"))?,
+            ),
             ("mod", [_, _]) => {
                 let c = consts()?;
                 match (c[0].exact(), c[1].exact()) {
