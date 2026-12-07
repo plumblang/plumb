@@ -816,6 +816,9 @@ impl<'a> Emitter<'a> {
             Prop::Limit { .. } | Prop::Invariant { .. } => {
                 return Err("Lean cannot lower limit or invariance goals".into());
             }
+            Prop::Ode(_) => {
+                return Err("Lean cannot lower ode goals; use ode_residual".into());
+            }
         };
         let Domain::Interval {
             lo,

@@ -3813,9 +3813,49 @@ impl<'p, 'm> Typer<'p, 'm> {
                     }
                 }
             }
+            Prop::Ode(ode) => self.ode(ode, scope),
             Prop::Holds(expr) => {
                 self.infer(expr, scope);
             }
+        }
+    }
+
+    // States carry the dimension of their initial values; each right-hand side is a rate per unit
+    // of the independent variable, and both tolerances apply to every component.
+    fn ode(&mut self, ode: &crate::ast::Ode, scope: &mut Scope<'p>) {
+        let Domain::Interval { lo, hi, .. } = &ode.domain else {
+            return;
+        };
+        let time = self.range_dim(lo, hi, scope, self.require_scalar);
+        let states: Vec<Dim> = ode
+            .equations
+            .iter()
+            .map(|eq| self.infer(&eq.initial, scope))
+            .collect();
+        scope.push(&ode.var.text, Bind::Val(time.clone()));
+        for (eq, dim) in ode.equations.iter().zip(&states) {
+            let what = format!("the surrogate for `{}`", eq.state.text);
+            self.expect_dim(&eq.surrogate, dim, scope, &what);
+        }
+        for (eq, dim) in ode.equations.iter().zip(&states) {
+            scope.push(&eq.state.text, Bind::Val(dim.clone()));
+        }
+        for (eq, dim) in ode.equations.iter().zip(&states) {
+            let what = format!("the rate of `{}`", eq.state.text);
+            self.expect_dim(&eq.rhs, &dim.div_dim(&time), scope, &what);
+        }
+        for _ in &ode.equations {
+            scope.pop();
+        }
+        scope.pop();
+        for dim in &states {
+            self.expect_dim(
+                &ode.residual,
+                &dim.div_dim(&time),
+                scope,
+                "the residual bound",
+            );
+            self.expect_dim(&ode.error, dim, scope, "the error bound");
         }
     }
 
@@ -4819,6 +4859,7 @@ enum GoalShape {
     Forall,
     Exists,
     Limit,
+    Ode,
     Holds,
 }
 
@@ -4830,6 +4871,7 @@ impl GoalShape {
             GoalShape::Forall => "universally quantified",
             GoalShape::Exists => "existential",
             GoalShape::Limit => "limit",
+            GoalShape::Ode => "ode",
             GoalShape::Holds => "closed-form",
         }
     }
@@ -4838,6 +4880,7 @@ impl GoalShape {
 const CLAIM_METHODS: &[(&str, &[GoalShape])] = &[
     ("exact_scaling", &[GoalShape::Invariant]),
     ("asymptotic_ratio", &[GoalShape::Limit]),
+    ("ode_residual", &[GoalShape::Ode]),
     ("exact_rational", &[GoalShape::Holds, GoalShape::Forall]),
     ("exact_enumeration", &[GoalShape::Forall]),
     (
@@ -4892,12 +4935,13 @@ pub fn accepted_methods() -> (Vec<&'static str>, Vec<&'static str>) {
 fn prop_shape(prop: &Prop) -> GoalShape {
     match prop {
         Prop::Forall { body, .. } => match prop_shape(body) {
-            GoalShape::Invariant => GoalShape::Invariant,
+            shape @ (GoalShape::Invariant | GoalShape::Ode) => shape,
             _ => GoalShape::Forall,
         },
         Prop::Exists { .. } => GoalShape::Exists,
         Prop::Limit { .. } => GoalShape::Limit,
         Prop::Invariant { .. } => GoalShape::Invariant,
+        Prop::Ode(_) => GoalShape::Ode,
         Prop::Holds(_) => GoalShape::Holds,
     }
 }
@@ -4935,7 +4979,7 @@ fn lean_proposition(prop: &Prop) -> bool {
     match prop {
         Prop::Forall { body, .. } | Prop::Exists { body, .. } => lean_proposition(body),
         Prop::Holds(expr) => is_predicate(expr),
-        Prop::Limit { .. } | Prop::Invariant { .. } => false,
+        Prop::Limit { .. } | Prop::Invariant { .. } | Prop::Ode(_) => false,
     }
 }
 
@@ -5288,6 +5332,29 @@ fn c_prop(prop: &Prop) -> String {
                 target.dotted(),
                 sexpr("vars", vars.iter().map(|v| v.text.clone())),
                 sexpr("images", images.iter().map(dump_expr)),
+            ],
+        ),
+        Prop::Ode(ode) => sexpr(
+            "ode",
+            [
+                ode.var.text.clone(),
+                c_domain(&ode.domain),
+                sexpr(
+                    "equations",
+                    ode.equations.iter().map(|eq| {
+                        sexpr(
+                            "equation",
+                            [
+                                eq.state.text.clone(),
+                                dump_expr(&eq.rhs),
+                                dump_expr(&eq.initial),
+                                dump_expr(&eq.surrogate),
+                            ],
+                        )
+                    }),
+                ),
+                dump_expr(&ode.residual),
+                dump_expr(&ode.error),
             ],
         ),
         Prop::Holds(expr) => sexpr("holds", [dump_expr(expr)]),

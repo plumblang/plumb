@@ -60,13 +60,13 @@
   "discard" "contrasts" "rounding" "defect"
   "note" "q_dmap" "share" "with"
   "limit" "free_parameters" "price" "backend" "baseline" "allow" "alpha" "after"
-  "supports" "conflicts" "invariant" "under" "as" "in" "∈"
+  "supports" "conflicts" "invariant" "under" "as" "in" "∈" "ode" "residual" "error"
   "if" "then" "else" "let" "forall" "∀" "exists" "∃"
 ] @keyword
 
 [
   "=" "~" "+-" "+" "-" "*" "/" "^" "==" "!=" "≠" "<" "<=" "≤" ">" ">=" "≥"
-  "->" "→" "=>" "⇒"
+  "->" "→" "=>" "⇒" "'"
 ] @operator
 
 ["and" "or" "not"] @keyword.operator

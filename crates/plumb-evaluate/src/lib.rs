@@ -87,6 +87,11 @@ impl CheckerRegistry {
                 EvidenceMethod::ReviewedAnalytic,
             ),
             (
+                "ode_residual",
+                "Claim: a polynomial surrogate of an initial-value problem meets its residual bound on Taylor-model cells and stays within its error bound by a logarithmic-norm Gronwall estimate over the surrogate's tube.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
                 "sos_certificate",
                 "Claim: exact lower bound of a polynomial in one finite-interval variable and one nonnegative variable entering at most quadratically, via Sturm and discriminant checks at rational critical points.",
                 EvidenceMethod::ReviewedAnalytic,

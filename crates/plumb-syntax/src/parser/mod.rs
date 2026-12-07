@@ -1994,8 +1994,60 @@ impl<'a> Parser<'a> {
                     images,
                 })
             }
+            TokenKind::Ident if self.at_word("ode") && self.next().kind == TokenKind::Ident => {
+                self.advance();
+                self.ode().map(|ode| Prop::Ode(Box::new(ode)))
+            }
             _ => self.expr().map(Prop::Holds),
         }
+    }
+
+    fn ode(&mut self) -> Parsed<Ode> {
+        let var = self.ident()?;
+        self.expect_kw(Kw::In)?;
+        let domain = self.domain()?;
+        if !matches!(domain, Domain::Interval { .. }) {
+            return Err(Box::new(Diagnostic::syntax_error(
+                Code::MalformedGoal,
+                var.span,
+                "an ode runs over an interval",
+                "write `ode t in [t0, t1] { ... }`",
+            )));
+        }
+        let open = self.expect(TokenKind::LBrace, "`{`")?;
+        let equations = self.list(|p| {
+            let state = p.ident()?;
+            p.expect(TokenKind::Prime, "`'`")?;
+            p.expect(TokenKind::Eq, "`=`")?;
+            let rhs = p.expr()?;
+            p.eat_word("from").ok_or_else(|| p.expected("`from`"))?;
+            let initial = p.expr()?;
+            p.expect(TokenKind::Tilde, "`~`")?;
+            let surrogate = p.expr()?;
+            Ok(OdeEquation {
+                state,
+                rhs,
+                initial,
+                surrogate,
+            })
+        })?;
+        self.close(TokenKind::RBrace, "`}`", open)?;
+        self.eat_word("residual")
+            .ok_or_else(|| self.expected("`residual`"))?;
+        self.expect(TokenKind::Le, "`<=`")?;
+        let residual = self.expr()?;
+        self.expect(TokenKind::Comma, "`,`")?;
+        self.eat_word("error")
+            .ok_or_else(|| self.expected("`error`"))?;
+        self.expect(TokenKind::Le, "`<=`")?;
+        let error = self.expr()?;
+        Ok(Ode {
+            var,
+            domain,
+            equations,
+            residual,
+            error,
+        })
     }
 
     fn domain(&mut self) -> Parsed<Domain> {
@@ -2529,7 +2581,10 @@ impl<'a> Parser<'a> {
         }
         if !self.at(TokenKind::Ident)
             || self.current().newline_before
-            || matches!(self.file.slice(self.current().span), "after" | "when")
+            || matches!(
+                self.file.slice(self.current().span),
+                "after" | "when" | "from"
+            )
         {
             return Ok(ExprTree::leaf(ExprKind::Number(value), start));
         }

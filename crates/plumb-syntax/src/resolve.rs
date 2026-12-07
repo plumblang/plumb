@@ -3307,6 +3307,26 @@ impl<'a> Resolver<'a> {
             } => {
                 self.invariant(target, vars, images, outer);
             }
+            Prop::Ode(ode) => {
+                let mut seen = BTreeSet::new();
+                for eq in &ode.equations {
+                    if eq.state.text == ode.var.text || !seen.insert(eq.state.text.as_str()) {
+                        self.diagnostics.push(Diagnostic::syntax_error(
+                            Code::DuplicateDefinition,
+                            eq.state.span,
+                            format!("`{}` names more than one ode variable", eq.state.text),
+                            "give each state and the independent variable distinct names",
+                        ));
+                    }
+                }
+                ode.exprs(|expr, bound| {
+                    let mut locals = outer.clone();
+                    for name in bound {
+                        locals.insert(name, BindingKind::Coordinate);
+                    }
+                    self.expr(expr, &locals, Position::Plain);
+                });
+            }
             Prop::Holds(expr) => self.expr(expr, outer, Position::Plain),
         }
     }
@@ -3971,6 +3991,19 @@ impl Paths<'_> {
                 for image in images {
                     self.expr(image);
                 }
+            }
+            Prop::Ode(ode) => {
+                if let Domain::Interval { lo, hi, .. } = &mut ode.domain {
+                    self.expr(lo);
+                    self.expr(hi);
+                }
+                for eq in &mut ode.equations {
+                    self.expr(&mut eq.rhs);
+                    self.expr(&mut eq.initial);
+                    self.expr(&mut eq.surrogate);
+                }
+                self.expr(&mut ode.residual);
+                self.expr(&mut ode.error);
             }
             Prop::Holds(expr) => self.expr(expr),
         }

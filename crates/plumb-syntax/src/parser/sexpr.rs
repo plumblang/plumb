@@ -604,6 +604,29 @@ fn dump_prop(prop: &Prop) -> String {
                 sexpr("images", images.iter().map(dump_expr)),
             ],
         ),
+        Prop::Ode(ode) => sexpr(
+            "ode",
+            [
+                ode.var.text.clone(),
+                dump_domain(&ode.domain),
+                sexpr(
+                    "equations",
+                    ode.equations.iter().map(|eq| {
+                        sexpr(
+                            "equation",
+                            [
+                                eq.state.text.clone(),
+                                dump_expr(&eq.rhs),
+                                dump_expr(&eq.initial),
+                                dump_expr(&eq.surrogate),
+                            ],
+                        )
+                    }),
+                ),
+                sexpr("residual", [dump_expr(&ode.residual)]),
+                sexpr("error", [dump_expr(&ode.error)]),
+            ],
+        ),
         Prop::Holds(expr) => dump_expr(expr),
     }
 }

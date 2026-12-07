@@ -1204,6 +1204,24 @@ fn prop_text(prop: &Prop) -> String {
             idents_text(vars),
             exprs_text(images)
         ),
+        Prop::Ode(ode) => format!(
+            "ode {} in {} {{ {} }} residual <= {}, error <= {}",
+            ode.var.text,
+            domain_text(&ode.domain),
+            ode.equations
+                .iter()
+                .map(|eq| format!(
+                    "{}' = {} from {} ~ {}",
+                    eq.state.text,
+                    expr_text(&eq.rhs, 0),
+                    expr_text(&eq.initial, 0),
+                    expr_text(&eq.surrogate, 0)
+                ))
+                .collect::<Vec<_>>()
+                .join(", "),
+            expr_text(&ode.residual, 0),
+            expr_text(&ode.error, 0)
+        ),
         Prop::Holds(expr) => expr_text(expr, 0),
     }
 }

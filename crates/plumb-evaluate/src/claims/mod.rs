@@ -4114,6 +4114,7 @@ impl<'a> Checker<'a> {
                 | "exact_quadrature"
                 | "certified_quadrature"
                 | "asymptotic_ratio"
+                | "ode_residual"
         ) {
             return Disposition::Unassessed {
                 reason: UnassessedReason::NoApplicableChecker,
@@ -4126,7 +4127,11 @@ impl<'a> Checker<'a> {
             parameter_bindings: None,
             share_lets: matches!(
                 method,
-                "exact_rational" | "exact_witness" | "interval_enclosure" | "certified_quadrature"
+                "exact_rational"
+                    | "exact_witness"
+                    | "interval_enclosure"
+                    | "certified_quadrature"
+                    | "ode_residual"
             ),
             candidate_only: false,
             program: self.program,
@@ -4147,6 +4152,7 @@ impl<'a> Checker<'a> {
         let result = match method {
             "exact_scaling" => self.scaling(&expand),
             "asymptotic_ratio" => self.asymptotic(&expand, measures),
+            "ode_residual" => self.ode(&expand, measures),
             _ => self.goal(&expand).and_then(|goal| {
                 let LoweredGoal {
                     verb,
@@ -4608,6 +4614,8 @@ fn collect_problems<'a>(
 
 #[doc(hidden)]
 pub mod analytic;
+#[doc(hidden)]
+pub mod ode;
 #[doc(hidden)]
 pub mod symbolic;
 use analytic::*;

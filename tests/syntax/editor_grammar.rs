@@ -37,6 +37,9 @@ const CLAUSE_WORDS: &[&str] = &[
     "q_dmap",
     "exclusion_contour",
     "refute",
+    "ode",
+    "residual",
+    "error",
 ];
 const SELECT_WORDS: &[&str] = &[
     "mask",

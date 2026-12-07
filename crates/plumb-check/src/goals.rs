@@ -88,7 +88,12 @@ fn unproved_assumption_goals<'a>(
                         "interval_enclosure",
                         "sos_certificate",
                     ],
-                    _ => &["certified_quadrature", "interval_enclosure", "lean"],
+                    _ => &[
+                        "certified_quadrature",
+                        "ode_residual",
+                        "interval_enclosure",
+                        "lean",
+                    ],
                 };
                 goal.resolution_paths = vec![ResolutionPath::DischargeAssumption {
                     assumption_id: assumption.id,

@@ -598,3 +598,57 @@ claim positive: forall x in [0, 1], x + 1 > 0
       (identifier))
     (method_clause
       (identifier))))
+
+================================================================================
+ODE surrogate certificate
+================================================================================
+
+claim decay: forall k in [0.5, 1],
+  ode t in [0, 1] {
+    y' = -k * y from 1 ~ decay_hat(t, k),
+    z' = y from 0 ~ t
+  } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+
+---
+
+(source_file
+  (claim_declaration
+    name: (identifier)
+    goal: (quantified_proposition
+      parameter: (identifier)
+      domain: (interval_domain
+        lower: (number)
+        upper: (number))
+      body: (ode_proposition
+        parameter: (identifier)
+        domain: (interval_domain
+          lower: (number)
+          upper: (number))
+        equation: (ode_equation
+          state: (identifier)
+          rate: (binary_expression
+            left: (unary_expression
+              operand: (path
+                (identifier)))
+            right: (path
+              (identifier)))
+          initial: (number)
+          surrogate: (call_expression
+            function: (path
+              (identifier))
+            (path
+              (identifier))
+            (path
+              (identifier))))
+        equation: (ode_equation
+          state: (identifier)
+          rate: (path
+            (identifier))
+          initial: (number)
+          surrogate: (path
+            (identifier)))
+        residual: (number)
+        error: (number)))
+    (method_clause
+      method: (identifier))))

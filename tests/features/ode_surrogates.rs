@@ -1,0 +1,335 @@
+use plumb::check::{MemoryStore, Report, check};
+use plumb::domain::{Disposition, Outcome, RefusalReason, UnresolvedReason};
+use plumb::evaluate::num::q_from_str;
+use plumb::syntax::span::SourceFile;
+use serde_json::Value;
+use std::fs;
+use std::process::Command;
+use tempfile::tempdir;
+
+const DECAY: &str = r#"
+def decay_hat(t, k) = 1 - k * t + (k * t)^2 / 2 - (k * t)^3 / 6 + (k * t)^4 / 24 - (k * t)^5 / 120 + (k * t)^6 / 720 - (k * t)^7 / 5040 + (k * t)^8 / 40320
+"#;
+
+fn report(source: &str) -> Report {
+    let report = check(
+        &[SourceFile::new("ode.plumb", format!("{DECAY}{source}"))],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    report
+}
+
+fn expect(report: &Report, name: &str, key: &str) {
+    let finding = &report.findings[name];
+    assert_eq!(finding.disposition.class_key(), key, "{finding:?}");
+}
+
+fn detail(report: &Report, name: &str) -> String {
+    match &report.findings[name].disposition {
+        Disposition::Evaluated {
+            outcome:
+                Outcome::ConditionalResult { detail, .. }
+                | Outcome::Conflict {
+                    witness: detail, ..
+                }
+                | Outcome::Unresolved { detail, .. },
+        }
+        | Disposition::Blocked { detail, .. } => detail.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn refused(report: &Report, name: &str, reason: RefusalReason) {
+    assert!(
+        matches!(
+            &report.findings[name].disposition,
+            Disposition::Blocked { reason: r, .. } if *r == reason
+        ),
+        "{:?}",
+        report.findings[name]
+    );
+}
+
+fn too_loose(report: &Report, name: &str) {
+    assert!(
+        matches!(
+            report.findings[name].disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Unresolved {
+                    reason: UnresolvedReason::BoundTooLoose,
+                    ..
+                }
+            }
+        ),
+        "{:?}",
+        report.findings[name]
+    );
+}
+
+#[test]
+fn a_surrogate_within_its_residual_bound_certifies_the_solution_error() {
+    let report = report(
+        r#"
+claim decay: forall k in [0.5, 1],
+  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+
+claim growth: forall k in [0.5, 1],
+  ode t in [0, 1] { y' = k * y from 1 ~ decay_hat(t, -k) } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+
+claim oscillator:
+  ode t in [0, 1] {
+    x' = v from 0 ~ t - t^3 / 6 + t^5 / 120 - t^7 / 5040,
+    v' = -x from 1 ~ 1 - t^2 / 2 + t^4 / 24 - t^6 / 720 + t^8 / 40320
+  } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+"#,
+    );
+    for name in ["decay", "growth", "oscillator"] {
+        expect(&report, name, "conditional_result");
+        let measures = &report.findings[name].measures;
+        let error = q_from_str(&measures["error.hi"]).unwrap();
+        assert!(error < q_from_str("0.0001").unwrap(), "{measures:?}");
+        assert!(q_from_str(&measures["residual.hi"]).unwrap() <= q_from_str("0.00003").unwrap());
+    }
+    // The exact errors at t = 1 are 3.1e-6 (growth) and below 2.5e-7 (decay at k = 1).
+    let growth = q_from_str(&report.findings["growth"].measures["error.hi"]).unwrap();
+    assert!(growth > q_from_str("0.0000031").unwrap());
+    assert_eq!(
+        report.findings["decay"].measures["log_norm.hi"], "-1/2",
+        "the decay rate bounds the logarithmic norm"
+    );
+}
+
+#[test]
+fn a_perturbed_surrogate_or_initial_value_is_a_certified_conflict() {
+    let report = report(
+        r#"
+claim perturbed_coefficient: forall k in [0.5, 1],
+  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) + 0.001 * t^2 } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+
+claim wrong_start: forall k in [0.5, 1],
+  ode t in [0, 1] { y' = -k * y from 1.01 ~ decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+"#,
+    );
+    expect(&report, "perturbed_coefficient", "conflict");
+    assert!(
+        detail(&report, "perturbed_coefficient").contains("residual of `y`"),
+        "{}",
+        detail(&report, "perturbed_coefficient")
+    );
+    expect(&report, "wrong_start", "conflict");
+    assert!(detail(&report, "wrong_start").contains("initial value"));
+}
+
+#[test]
+fn unbounded_boxes_and_non_lipschitz_right_hand_sides_are_refused() {
+    let report = report(
+        r#"
+claim unbounded: forall k in [0.5, inf),
+  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+
+claim forever:
+  ode t in [0, inf) { y' = -y from 1 ~ 1 } residual <= 1, error <= 1
+  by ode_residual
+
+-- y = 0 has zero residual, yet y = t^2 / 4 also solves this problem.
+claim non_unique:
+  ode t in [0, 1] { y' = sqrt(y) from 0 ~ 0 } residual <= 0.001, error <= 0.01
+  by ode_residual
+
+-- The tube of radius 2 around y = sqrt(1 + 2 t) reaches the pole at y = 0.
+claim pole:
+  ode t in [0, 0.1] { y' = 1 / y from 1 ~ 1 + t - t^2 / 2 + t^3 / 2 } residual <= 0.01, error <= 2
+  by ode_residual
+
+-- abs is Lipschitz, but the certificate needs a bounded Jacobian on the tube.
+claim kink:
+  ode t in [0, 1] { y' = abs(y) from 0 ~ 0 } residual <= 0.001, error <= 0.01
+  by ode_residual
+
+claim zero_tolerance:
+  ode t in [0, 1] { y' = 0 * y from 1 ~ 1 } residual <= 0, error <= 0.01
+  by ode_residual
+"#,
+    );
+    for name in [
+        "unbounded",
+        "forever",
+        "non_unique",
+        "pole",
+        "kink",
+        "zero_tolerance",
+    ] {
+        refused(&report, name, RefusalReason::DomainViolation);
+    }
+    assert!(detail(&report, "unbounded").contains("bounded box"));
+    for name in ["non_unique", "pole", "kink"] {
+        assert!(detail(&report, name).contains("Lipschitz"), "{name}");
+    }
+}
+
+#[test]
+fn an_exhausted_budget_or_a_loose_gronwall_bound_is_unresolved_not_a_pass() {
+    let report = report(
+        r#"
+-- The residual -(t - 1)^6 reaches the bound exactly at t = 0. The exponentials cancel only up to
+-- enclosure remainders, so no cell next to t = 0 is ever settled.
+claim tight_residual:
+  ode t in [0, 1] { y' = 1 + exp(t) from 8 / 7 ~ t - (t - 1)^7 / 7 + exp(t) } residual <= 1, error <= 100
+  by ode_residual
+
+claim tight_error: forall k in [0.5, 1],
+  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= 0.00001
+  by ode_residual
+"#,
+    );
+    too_loose(&report, "tight_residual");
+    assert!(detail(&report, "tight_residual").contains("work budget"));
+    too_loose(&report, "tight_error");
+    assert!(detail(&report, "tight_error").contains("Gronwall"));
+    assert!(
+        report.findings["tight_error"]
+            .measures
+            .contains_key("error.hi")
+    );
+}
+
+#[test]
+fn ode_goals_need_the_ode_checker_and_consistent_dimensions() {
+    let source = |text: &str| SourceFile::new("ode.plumb", format!("{DECAY}{text}"));
+    let wrong_method = check(
+        &[source(
+            "claim c:\n  ode t in [0, 1] { y' = -y from 1 ~ 1 - t } residual <= 0.5, error <= 1\n  by interval_enclosure\n",
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(
+        wrong_method
+            .diagnostics
+            .iter()
+            .any(|d| d.code.as_str() == "P0207"),
+        "{:?}",
+        wrong_method.diagnostics
+    );
+    let wrong_rate = check(
+        &[source(
+            "claim c:\n  ode t in [0 s, 1 s] { y' = -y from 1 m ~ 1 m } residual <= 0.5 m/s, error <= 1 m\n  by ode_residual\n",
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(
+        wrong_rate
+            .diagnostics
+            .iter()
+            .any(|d| d.code.as_str() == "P0301"),
+        "{:?}",
+        wrong_rate.diagnostics
+    );
+    let repeated = check(
+        &[source(
+            "claim c:\n  ode t in [0, 1] { y' = 0 from 1 ~ 1, y' = 0 from 1 ~ 1 } residual <= 1, error <= 1\n  by ode_residual\n",
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(
+        repeated
+            .diagnostics
+            .iter()
+            .any(|d| d.code.as_str() == "P0121"),
+        "{:?}",
+        repeated.diagnostics
+    );
+}
+
+const DOWNSTREAM: &str = r#"
+def decay_hat(t, k) = 1 - k * t + (k * t)^2 / 2 - (k * t)^3 / 6 + (k * t)^4 / 24 - (k * t)^5 / 120 + (k * t)^6 / 720 - (k * t)^7 / 5040 + (k * t)^8 / 40320
+
+convention decay_error: Dimensionless = 0.0001
+
+assumption numeric.decay_surrogate : NumericalApproximation "The polynomial stays within decay_error of exp(-k t)."
+  states forall k in [0.5, 1], ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= decay_error
+  discharged by decay_certificate
+
+claim decay_certificate: forall k in [0.5, 1],
+  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= decay_error
+  by ode_residual
+
+assumption stat.gaussian_reading : StatisticalModel "Gaussian reading errors."
+bounded decay_surrogate_error: abs(delta) <= decay_error assuming numeric.decay_surrogate
+
+role demo.survival : Dimensionless
+measurement survival : demo.survival = 0.47 +- 0.01 {
+  assuming stat.gaussian_reading
+  shared decay_surrogate_error along 1
+}
+theory decay {
+  k : Dimensionless in [0.5, 1]
+  predict demo.survival = decay_hat(1, k)
+}
+compare survival_fits : survival ~ decay
+  at k = 0.75
+  accept chi2 <= 4
+  by bounded_gaussian
+"#;
+
+fn axioms(source: &str) -> Value {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("main.plumb"), source).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_plumb"))
+        .current_dir(dir.path())
+        .env("PLUMB_CACHE_DIR", dir.path().join(".test-cache"))
+        .args(["--json", "axioms", "main.plumb"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+fn ids(report: &Value, bucket: &str) -> Vec<String> {
+    report[bucket]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_certified_surrogate_discharges_the_error_premise_of_a_comparison() {
+    let report = check(
+        &[SourceFile::new("main.plumb", DOWNSTREAM)],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    expect(&report, "decay_certificate", "conditional_result");
+    expect(&report, "survival_fits", "compared");
+    let axioms_report = axioms(DOWNSTREAM);
+    assert_eq!(
+        ids(&axioms_report, "discharged"),
+        ["numeric.decay_surrogate"]
+    );
+    let proof = &axioms_report["discharged"][0]["discharged_by"];
+    assert_eq!(proof["claim"], "decay_certificate");
+    assert_eq!(proof["checker"], "ode_residual");
+
+    for (from, to) in [
+        // A perturbed surrogate is refuted and proves nothing.
+        ("~ decay_hat(t, k) }", "~ decay_hat(t, k) + 0.001 * t^2 }"),
+        // A bound the certificate cannot reach stays open.
+        ("error <= decay_error", "error <= 0.00001"),
+    ] {
+        let source = DOWNSTREAM.replace(from, to);
+        let report = axioms(&source);
+        assert!(ids(&report, "discharged").is_empty(), "{from} -> {to}");
+        assert_eq!(
+            ids(&report, "burn_down_targets"),
+            ["numeric.decay_surrogate"]
+        );
+    }
+}

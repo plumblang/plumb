@@ -616,7 +616,50 @@ pub enum Prop {
         vars: Vec<Ident>,
         images: Vec<Expr>,
     },
+    Ode(Box<Ode>),
     Holds(Expr),
+}
+
+/// `ode t in [t0, t1] { y' = F from y0 ~ yhat, ... } residual <= eps, error <= delta`: the
+/// surrogates satisfy the system to within `eps`, and the solution from `y(t0) = y0` stays within
+/// `delta` of them on the whole interval.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ode {
+    pub var: Ident,
+    pub domain: Domain,
+    pub equations: Vec<OdeEquation>,
+    pub residual: Expr,
+    pub error: Expr,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OdeEquation {
+    pub state: Ident,
+    pub rhs: Expr,
+    pub initial: Expr,
+    pub surrogate: Expr,
+}
+
+impl Ode {
+    /// Calls `f` with every expression and the names it binds beyond `locals`: the bounds,
+    /// tolerances and initial values see none, a surrogate sees the independent variable, and a
+    /// right-hand side also sees the states.
+    pub fn exprs<'e>(&'e self, mut f: impl FnMut(&'e Expr, &[&'e str])) {
+        if let Domain::Interval { lo, hi, .. } = &self.domain {
+            f(lo, &[]);
+            f(hi, &[]);
+        }
+        f(&self.residual, &[]);
+        f(&self.error, &[]);
+        let var = [self.var.text.as_str()];
+        let mut states = vec![self.var.text.as_str()];
+        states.extend(self.equations.iter().map(|eq| eq.state.text.as_str()));
+        for eq in &self.equations {
+            f(&eq.initial, &[]);
+            f(&eq.surrogate, &var);
+            f(&eq.rhs, &states);
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -854,6 +897,12 @@ pub(crate) fn prop_exprs<'e>(
             }
             locals.truncate(depth);
         }
+        Prop::Ode(ode) => ode.exprs(|e, bound| {
+            let depth = locals.len();
+            locals.extend(bound);
+            f(e, locals);
+            locals.truncate(depth);
+        }),
         Prop::Holds(e) => f(e, locals),
     }
 }
@@ -990,6 +1039,12 @@ pub fn proposition_names<'e>(
             }
             locals.truncate(depth);
         }
+        Prop::Ode(ode) => ode.exprs(|e, bound| {
+            let depth = locals.len();
+            locals.extend(bound);
+            expr(e, locals, name);
+            locals.truncate(depth);
+        }),
         Prop::Holds(e) => expr(e, locals, name),
     }
 }

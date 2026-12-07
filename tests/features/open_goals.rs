@@ -575,6 +575,7 @@ fn each_burn_down_target_is_an_unproved_assumption_goal_until_proved() {
             assumption_id: "numeric.series_cutoff".into(),
             suggested_checkers: vec![
                 "certified_quadrature".into(),
+                "ode_residual".into(),
                 "interval_enclosure".into(),
                 "lean".into()
             ],

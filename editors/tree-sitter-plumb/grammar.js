@@ -299,7 +299,9 @@ module.exports = grammar({
     ),
     _type_argument: $ => choice(alias($._type_unit, $.unit), $.path),
 
-    _proposition: $ => choice($._expression, $.quantified_proposition, $.limit_proposition, $.invariant_proposition),
+    _proposition: $ => choice(
+      $._expression, $.quantified_proposition, $.limit_proposition, $.invariant_proposition, $.ode_proposition,
+    ),
     quantified_proposition: $ => seq(
       choice('forall', '∀', 'exists', '∃'), field('parameter', $.identifier), inWord,
       field('domain', choice($.path, $.interval_domain)), ',', field('body', $._proposition),
@@ -311,6 +313,16 @@ module.exports = grammar({
     invariant_proposition: $ => seq(
       'invariant', field('target', $.path), 'under', parens(list(field('parameter', $.identifier))), arrow,
       parens(list(field('image', $._expression))),
+    ),
+    ode_proposition: $ => seq(
+      'ode', field('parameter', $.identifier), inWord, field('domain', $.interval_domain),
+      '{', list(field('equation', $.ode_equation)), '}',
+      'residual', choice('<=', '≤'), field('residual', $._expression), ',',
+      'error', choice('<=', '≤'), field('error', $._expression),
+    ),
+    ode_equation: $ => seq(
+      field('state', $.identifier), "'", '=', field('rate', $._expression),
+      'from', field('initial', $._expression), '~', field('surrogate', $._expression),
     ),
     interval: $ => seq(
       '[', field('lower', $._expression), ',', field('upper', $._expression), ']',
