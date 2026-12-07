@@ -1,4 +1,4 @@
-use super::memo::{BUILD_ID, DiskMemo, ModuleArtifactId};
+use super::memo::{BUILD_ID, CertificateMemory, DiskMemo, ModuleArtifactId};
 use crate::evidence::sha256_hex;
 use crate::loader::{LoadedProgram, module_file_refs};
 use plumb_check::artifact::{
@@ -13,6 +13,7 @@ use plumb_syntax::span::{FileId, SourceFile};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// Module-artifact activity, reported outside receipts and `--json` payloads.
@@ -36,11 +37,13 @@ impl ModuleStats {
     }
 }
 
-/// Checked module artifacts shared across checks: always backed by the private cache when it
-/// is enabled, and additionally held in memory by a long-lived server.
+/// State shared across checks: checked module artifacts, always backed by the private cache
+/// when it is enabled, and, in a long-lived server, the artifacts and dense-covariance
+/// certificates held in memory.
 #[derive(Default)]
-pub struct ModuleCache {
+pub struct CheckCache {
     memory: Option<BTreeMap<String, Arc<ModuleResults>>>,
+    certificates: Option<Rc<CertificateMemory>>,
     pub stats: ModuleStats,
 }
 
@@ -122,7 +125,7 @@ impl Interfaces<'_> {
     }
 }
 
-impl ModuleCache {
+impl CheckCache {
     /// Seeds `prepared` with the verdicts of upstream claims and fits from checked module
     /// artifacts, checking and storing any artifact that is missing. Without a private cache
     /// or memory-backed server nothing is seeded, so every obligation is evaluated in place.
@@ -218,12 +221,17 @@ impl ModuleCache {
         }
     }
 
-    /// A cache that also keeps artifacts in memory for the life of a server.
+    /// A cache that also keeps artifacts and certificates in memory for the life of a server.
     pub fn in_memory() -> Self {
         Self {
             memory: Some(BTreeMap::new()),
+            certificates: Some(Rc::default()),
             stats: ModuleStats::default(),
         }
+    }
+
+    pub(super) fn certificates(&self) -> Option<Rc<CertificateMemory>> {
+        self.certificates.clone()
     }
 
     fn remember(&mut self, key: &str, results: Arc<ModuleResults>) -> Arc<ModuleResults> {
@@ -233,9 +241,13 @@ impl ModuleCache {
         results
     }
 
+    /// Drops everything held in memory; the private cache is untouched.
     pub fn clear_memory(&mut self) {
         if let Some(memory) = &mut self.memory {
             memory.clear();
+        }
+        if let Some(certificates) = &self.certificates {
+            certificates.borrow_mut().clear();
         }
     }
 }

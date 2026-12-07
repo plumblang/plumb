@@ -329,7 +329,7 @@ pub fn run_check_with_policy(
         out_dir,
         options,
         policy,
-        &mut modules::ModuleCache::default(),
+        &mut modules::CheckCache::default(),
     )
 }
 
@@ -340,7 +340,7 @@ pub fn run_check_in(
     out_dir: Option<&Path>,
     options: RunOptions,
     policy: RunPolicy,
-    cache: &mut modules::ModuleCache,
+    cache: &mut modules::CheckCache,
 ) -> Result<CheckRun, RunnerError> {
     if options.boltzmann.is_some() {
         return Err(RunnerError::Validation(
@@ -356,7 +356,12 @@ pub fn run_check_in(
     open_embedded_std(target, options.cache);
     let mut loaded = load_program_with_lock_mode(target, None, std_root, policy.locked)?;
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
-    let session = memo::session(disk.as_ref());
+    let certificates = cache.certificates();
+    let warm = memo::WarmMemo {
+        disk: disk.as_ref(),
+        memory: certificates.as_deref(),
+    };
+    let session = warm.session();
     let before = cache.stats;
     let report = match plumb_check::ParsedProgram::read(
         std::slice::from_ref(&loaded.entry_file),
@@ -379,7 +384,7 @@ pub fn run_check_in(
         },
         Err(d) => plumb_check::empty_report(d),
     };
-    let (hits, _) = memo::persist(disk.as_ref(), &session);
+    let (hits, _) = warm.persist(&session);
     let mut run = finish_run(
         target,
         out_dir,
@@ -466,7 +471,7 @@ pub fn run_audit_with_policy(
         selection,
         options,
         policy,
-        &mut modules::ModuleCache::default(),
+        &mut modules::CheckCache::default(),
     )
 }
 
@@ -478,7 +483,7 @@ pub fn run_audit_in(
     selection: AuditSelection<'_>,
     options: RunOptions,
     policy: RunPolicy,
-    cache: &mut modules::ModuleCache,
+    cache: &mut modules::CheckCache,
 ) -> Result<CheckRun, RunnerError> {
     let before = cache.stats;
     let mut run = audit_in(target, std_root, out_dir, selection, options, policy, cache)?;
@@ -493,7 +498,7 @@ fn audit_in(
     selection: AuditSelection<'_>,
     options: RunOptions,
     policy: RunPolicy,
-    cache: &mut modules::ModuleCache,
+    cache: &mut modules::CheckCache,
 ) -> Result<CheckRun, RunnerError> {
     let predecessor = load_parent(options.parent)?;
     open_embedded_std(target, options.cache);
@@ -671,7 +676,12 @@ fn audit_in(
         );
     }
 
-    let session = memo::session(disk.as_ref());
+    let certificates = cache.certificates();
+    let warm = memo::WarmMemo {
+        disk: disk.as_ref(),
+        memory: certificates.as_deref(),
+    };
+    let session = warm.session();
     cache.seed(&mut prepared, &mut loaded, disk.as_ref(), &session);
     let report = lean::check_prepared(
         &prepared,
@@ -680,7 +690,7 @@ fn audit_in(
         Some(&audit),
         &session,
     );
-    let (hits, keys) = memo::persist(disk.as_ref(), &session);
+    let (hits, keys) = warm.persist(&session);
     let has_errors = report
         .diagnostics
         .iter()

@@ -4,11 +4,12 @@ use plumb::report::{
     render_axioms, render_compare_verdicts, render_goals, render_receipt_summary,
     render_terminal_summary, render_trace,
 };
+use plumb::runner::modules::CheckCache;
 use plumb::runner::{
     AuditSelection, BackendPin, BoltzmannPin, CambPin, RunOptions, RunPolicy, RunnerError,
     cache_clean, cache_status, check_lock_dir, default_std_root, doc, load_receipt, lock_dir,
-    run_audit_with_policy, run_check_with_policy, run_compare, run_parity_with_lock_mode,
-    validate_dir_with_cache, write_diagnostics_atomic,
+    run_audit_in, run_check_in, run_compare, run_parity_with_lock_mode, validate_dir_with_cache,
+    write_diagnostics_atomic,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
 use plumb::syntax::parser::{format as format_module, parse};
@@ -17,6 +18,8 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+mod serve;
 
 #[derive(Subcommand)]
 enum CacheAction {
@@ -186,6 +189,10 @@ struct CheckOptions {
 enum Commands {
     #[command(about = "Serve the Plumb Language Server Protocol over stdio")]
     Lsp,
+    #[command(
+        about = "Answer check, audit, goals, axioms and show requests as JSON lines over stdio, keeping checked modules warm"
+    )]
+    Serve,
     #[command(about = "Check a .plumb module and optionally write an atomic receipt")]
     Check {
         /// Path to the .plumb module to check.
@@ -428,7 +435,15 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
         Commands::Lsp => plumb::lsp::run_stdio()
             .map_err(|error| (3, error.to_string()))
             .and_then(|shutdown| shutdown.then_some(()).ok_or((1, String::new()))),
-        Commands::Check { target, options } => check_command(cli.json, target, options, None),
+        Commands::Serve => serve::run(),
+        Commands::Check { target, options } => check_command(
+            cli.json,
+            target,
+            options,
+            None,
+            &mut Out::Stdout,
+            &mut CheckCache::default(),
+        ),
         Commands::Audit {
             class,
             class_sha256,
@@ -458,6 +473,8 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                     camb: camb.map(|path| (path, camb_sha256)),
                     camb_template_sha256,
                 }),
+                &mut Out::Stdout,
+                &mut CheckCache::default(),
             )
         }
         Commands::Goals {
@@ -481,6 +498,8 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 force: false,
             },
             !no_cache,
+            &mut Out::Stdout,
+            &mut CheckCache::default(),
         ),
         Commands::Init {
             dir,
@@ -615,7 +634,18 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             scope,
             claim,
             std,
-        } => axioms_command(cli.json, target, theory, scope, claim, std),
+        } => axioms_command(
+            cli.json,
+            target,
+            AxiomsQuery {
+                theory,
+                scope,
+                claim,
+                std,
+            },
+            &mut Out::Stdout,
+            &mut CheckCache::default(),
+        ),
         Commands::Trace {
             receipt,
             obligation,
@@ -644,125 +674,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             Ok(())
         }
         Commands::List { kind, filter } => list_command(cli.json, kind, filter.as_deref()),
-        Commands::Show { target } => {
-            let as_path = PathBuf::from(&target);
-            if as_path.exists() && as_path.is_file() {
-                let receipt = load_receipt(&as_path).map_err(|e| (e.exit_code(), e.to_string()))?;
-                if cli.json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&receipt).map_err(|e| (3, e.to_string()))?
-                    );
-                } else {
-                    print!("{}", render_receipt_summary(&receipt));
-                }
-                return Ok(());
-            }
-
-            let checkers = CheckerRegistry::builtin();
-            if let Some(c) = checkers.get(&target) {
-                if cli.json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(c).map_err(|e| (3, e.to_string()))?
-                    );
-                } else {
-                    println!("{} [{:?}] {}", c.id, c.evidence_method, c.summary);
-                }
-                return Ok(());
-            }
-
-            let scopes = doc::list_std_scopes();
-            let scope = scopes
-                .iter()
-                .find(|scope| scope.scope == target || scope.qualified_name() == target);
-            let short_matches: Vec<_> = scopes
-                .iter()
-                .filter(|scope| scope.short_name() == target)
-                .collect();
-            if let Some(scope) = scope.or(match short_matches.as_slice() {
-                [only] => Some(*only),
-                _ => None,
-            }) {
-                let details =
-                    doc::show_std_scope(scope).map_err(|e| (e.exit_code(), e.to_string()))?;
-                if cli.json {
-                    print_json(&details)?;
-                } else {
-                    println!("{} ({})", details.scope, details.module);
-                    println!("Checks");
-                    for check in &details.checks {
-                        let observations = check.observations.join(", ");
-                        let after = check.after.join(", ");
-                        print!("  {}", check.name);
-                        if !observations.is_empty() {
-                            print!(" — {observations}");
-                        }
-                        for condition in &check.accept {
-                            print!(" | accept {condition}");
-                        }
-                        if !after.is_empty() {
-                            print!(" (after {after})");
-                        }
-                        println!();
-                    }
-                    if !details.open.is_empty() {
-                        println!("Open items");
-                        for item in &details.open {
-                            println!("  {} — {}", item.name, item.phenomenon);
-                        }
-                    }
-                    println!("Required roles");
-                    for role in &details.required_roles {
-                        println!("  {role}");
-                    }
-                }
-                return Ok(());
-            }
-            if !short_matches.is_empty() {
-                let names = short_matches
-                    .iter()
-                    .map(|scope| scope.scope.as_str())
-                    .collect::<Vec<_>>();
-                return Err((
-                    2,
-                    format!(
-                        "scope `{target}` is ambiguous. Choose one of {}.",
-                        names.join(", ")
-                    ),
-                ));
-            }
-
-            if let Some(std_mod) = doc::find_std_module(&target) {
-                if cli.json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&std_mod).map_err(|e| (3, e.to_string()))?
-                    );
-                } else {
-                    print!("{}", std_mod.content);
-                }
-                return Ok(());
-            }
-
-            let modules = doc::list_std_modules();
-            let candidates = checkers.list();
-            let hint = doc::discovery_suggestion(
-                &target,
-                modules
-                    .iter()
-                    .map(|m| m.module)
-                    .chain(scopes.iter().map(|s| s.scope.as_str()))
-                    .chain(scopes.iter().map(doc::StdScopeEntry::short_name))
-                    .chain(candidates.iter().map(|c| c.id.as_str())),
-            );
-            Err((
-                2,
-                format!(
-                    "unknown target `{target}`.{hint} Run `plumb list modules`, `plumb list scopes`, or `plumb list checkers`."
-                ),
-            ))
-        }
+        Commands::Show { target } => show_command(cli.json, &target, &mut Out::Stdout),
         Commands::Validate { no_cache, path } => {
             let roots = match path {
                 Some(p) => vec![p],
@@ -1062,6 +974,136 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
     }
 }
 
+fn show_command(json: bool, target: &str, out: &mut Out) -> Result<(), (i32, String)> {
+    let as_path = PathBuf::from(target);
+    if as_path.exists() && as_path.is_file() {
+        let receipt = load_receipt(&as_path).map_err(|e| (e.exit_code(), e.to_string()))?;
+        if json {
+            out.json(&receipt)?;
+        } else {
+            print!("{}", render_receipt_summary(&receipt));
+        }
+        return Ok(());
+    }
+
+    let checkers = CheckerRegistry::builtin();
+    if let Some(c) = checkers.get(target) {
+        if json {
+            out.json(c)?;
+        } else {
+            println!("{} [{:?}] {}", c.id, c.evidence_method, c.summary);
+        }
+        return Ok(());
+    }
+
+    let scopes = doc::list_std_scopes();
+    let scope = scopes
+        .iter()
+        .find(|scope| scope.scope == target || scope.qualified_name() == target);
+    let short_matches: Vec<_> = scopes
+        .iter()
+        .filter(|scope| scope.short_name() == target)
+        .collect();
+    if let Some(scope) = scope.or(match short_matches.as_slice() {
+        [only] => Some(*only),
+        _ => None,
+    }) {
+        let details = doc::show_std_scope(scope).map_err(|e| (e.exit_code(), e.to_string()))?;
+        if json {
+            out.json(&details)?;
+        } else {
+            println!("{} ({})", details.scope, details.module);
+            println!("Checks");
+            for check in &details.checks {
+                let observations = check.observations.join(", ");
+                let after = check.after.join(", ");
+                print!("  {}", check.name);
+                if !observations.is_empty() {
+                    print!(" — {observations}");
+                }
+                for condition in &check.accept {
+                    print!(" | accept {condition}");
+                }
+                if !after.is_empty() {
+                    print!(" (after {after})");
+                }
+                println!();
+            }
+            if !details.open.is_empty() {
+                println!("Open items");
+                for item in &details.open {
+                    println!("  {} — {}", item.name, item.phenomenon);
+                }
+            }
+            println!("Required roles");
+            for role in &details.required_roles {
+                println!("  {role}");
+            }
+        }
+        return Ok(());
+    }
+    if !short_matches.is_empty() {
+        let names = short_matches
+            .iter()
+            .map(|scope| scope.scope.as_str())
+            .collect::<Vec<_>>();
+        return Err((
+            2,
+            format!(
+                "scope `{target}` is ambiguous. Choose one of {}.",
+                names.join(", ")
+            ),
+        ));
+    }
+
+    if let Some(std_mod) = doc::find_std_module(target) {
+        if json {
+            out.json(&std_mod)?;
+        } else {
+            print!("{}", std_mod.content);
+        }
+        return Ok(());
+    }
+
+    let modules = doc::list_std_modules();
+    let candidates = checkers.list();
+    let hint = doc::discovery_suggestion(
+        target,
+        modules
+            .iter()
+            .map(|m| m.module)
+            .chain(scopes.iter().map(|s| s.scope.as_str()))
+            .chain(scopes.iter().map(doc::StdScopeEntry::short_name))
+            .chain(candidates.iter().map(|c| c.id.as_str())),
+    );
+    Err((
+        2,
+        format!(
+            "unknown target `{target}`.{hint} Run `plumb list modules`, `plumb list scopes`, or `plumb list checkers`."
+        ),
+    ))
+}
+
+/// Where a command's `--json` payload goes: stdout for the CLI, or one captured value for
+/// `plumb serve`, which frames it as a compact JSON line.
+enum Out {
+    Stdout,
+    Capture(Option<Box<serde_json::value::RawValue>>),
+}
+
+impl Out {
+    fn json(&mut self, value: &impl serde::Serialize) -> Result<(), (i32, String)> {
+        match self {
+            Out::Stdout => print_json(value),
+            Out::Capture(slot) => {
+                *slot =
+                    Some(serde_json::value::to_raw_value(value).map_err(|e| (3, e.to_string()))?);
+                Ok(())
+            }
+        }
+    }
+}
+
 fn print_json(value: &impl serde::Serialize) -> Result<(), (i32, String)> {
     println!(
         "{}",
@@ -1327,6 +1369,7 @@ fn emit_static_error(
     err: RunnerError,
     lock_target: Option<&Path>,
     force: bool,
+    sink: &mut Out,
 ) -> (i32, String) {
     let mut report = err.to_static_error_report();
     let message = if err.is_attempt_exists() {
@@ -1356,7 +1399,7 @@ fn emit_static_error(
         report.message.push('\n');
         report.message.push_str(&output_hint(dir));
     }
-    match print_json(&report) {
+    match sink.json(&report) {
         Ok(()) => (report.exit_code, String::new()),
         Err(error) => error,
     }
@@ -1367,6 +1410,8 @@ fn check_command(
     target: PathBuf,
     args: CheckOptions,
     audit: Option<AuditArgs>,
+    sink: &mut Out,
+    cache: &mut CheckCache,
 ) -> Result<(), (i32, String)> {
     let CheckOptions {
         no_cache,
@@ -1377,7 +1422,7 @@ fn check_command(
         parent,
         deny,
     } = args;
-    let on_error = |error| {
+    let on_error = |error, sink: &mut Out| {
         let referee_error = matches!(
             &error,
             RunnerError::Loader(plumb::loader::LoaderError::LocalReferee { .. })
@@ -1388,6 +1433,7 @@ fn check_command(
             error,
             (locked || audit.is_some() || referee_error).then_some(target.as_path()),
             force,
+            sink,
         )
     };
     if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
@@ -1395,7 +1441,7 @@ fn check_command(
             "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
             target.display()
         ));
-        return Err(on_error(err));
+        return Err(on_error(err, sink));
     }
     let std = std.or_else(default_std_root);
     let std_root = std.as_deref();
@@ -1429,7 +1475,7 @@ fn check_command(
             scope,
             witness,
             ..
-        }) => run_audit_with_policy(
+        }) => run_audit_in(
             &target,
             std_root,
             out.as_deref(),
@@ -1440,18 +1486,17 @@ fn check_command(
             },
             options,
             policy,
+            cache,
         ),
-        None => run_check_with_policy(&target, std_root, out.as_deref(), options, policy),
+        None => run_check_in(&target, std_root, out.as_deref(), options, policy, cache),
     }
-    .map_err(on_error)?;
+    .map_err(|error| on_error(error, sink))?;
     if json {
-        let payload = if out.is_some() || parent.is_some() {
-            serde_json::to_string_pretty(&checked.receipt)
+        if out.is_some() || parent.is_some() {
+            sink.json(&checked.receipt)?;
         } else {
-            serde_json::to_string_pretty(&checked.report)
+            sink.json(&checked.report)?;
         }
-        .map_err(|e| (3, e.to_string()))?;
-        println!("{payload}");
     } else {
         for d in &checked.report.diagnostics {
             eprint!("{}", render_diag(d, &checked.sources));
@@ -1479,20 +1524,37 @@ fn check_command(
     Ok(())
 }
 
-fn axioms_command(
-    json: bool,
-    target: PathBuf,
+struct AxiomsQuery {
     theory: Option<String>,
     scope: Option<String>,
     claim: Option<String>,
     std: Option<PathBuf>,
+}
+
+fn axioms_command(
+    json: bool,
+    target: PathBuf,
+    query: AxiomsQuery,
+    sink: &mut Out,
+    cache: &mut CheckCache,
 ) -> Result<(), (i32, String)> {
-    let on_error = |error| emit_static_error(json, None, error, Some(target.as_path()), false);
+    let AxiomsQuery {
+        theory,
+        scope,
+        claim,
+        std,
+    } = query;
+    let on_error = |error, sink: &mut Out| {
+        emit_static_error(json, None, error, Some(target.as_path()), false, sink)
+    };
     if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
-        return Err(on_error(RunnerError::Validation(format!(
-            "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
-            target.display()
-        ))));
+        return Err(on_error(
+            RunnerError::Validation(format!(
+                "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
+                target.display()
+            )),
+            sink,
+        ));
     }
     let std = std.or_else(default_std_root);
     let options = RunOptions {
@@ -1502,7 +1564,7 @@ fn axioms_command(
         fix: None,
     };
     let checked = if theory.is_some() || scope.is_some() {
-        run_audit_with_policy(
+        run_audit_in(
             &target,
             std.as_deref(),
             None,
@@ -1513,11 +1575,19 @@ fn axioms_command(
             },
             options,
             RunPolicy::default(),
+            cache,
         )
     } else {
-        run_check_with_policy(&target, std.as_deref(), None, options, RunPolicy::default())
+        run_check_in(
+            &target,
+            std.as_deref(),
+            None,
+            options,
+            RunPolicy::default(),
+            cache,
+        )
     }
-    .map_err(on_error)?;
+    .map_err(|error| on_error(error, sink))?;
     let findings = &checked.report.findings;
     let only = claim
         .as_deref()
@@ -1526,14 +1596,14 @@ fn axioms_command(
                 on_error(RunnerError::Validation(format!(
                     "nothing named `{name}` was checked. Choose a claim, comparison or scope check: {}.",
                     findings.keys().cloned().collect::<Vec<_>>().join(", ")
-                )))
+                )), sink)
             })
         })
         .transpose()?;
     let report =
         plumb::evaluate::ledger::axiom_report(findings.values().map(|f| &f.assumptions), only);
     if json {
-        return print_json(&report);
+        return sink.json(&report);
     }
     for d in &checked.report.diagnostics {
         eprint!("{}", render_diag(d, &checked.sources));
@@ -1550,6 +1620,7 @@ fn axioms_command(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn goals_command(
     json: bool,
     target: &Path,
@@ -1557,13 +1628,19 @@ fn goals_command(
     std: Option<PathBuf>,
     policy: RunPolicy,
     cache: bool,
+    sink: &mut Out,
+    checks: &mut CheckCache,
 ) -> Result<(), (i32, String)> {
-    let on_error = |error| emit_static_error(json, None, error, Some(target), false);
+    let on_error =
+        |error, sink: &mut Out| emit_static_error(json, None, error, Some(target), false, sink);
     if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
-        return Err(on_error(RunnerError::Validation(format!(
-            "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
-            target.display()
-        ))));
+        return Err(on_error(
+            RunnerError::Validation(format!(
+                "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
+                target.display()
+            )),
+            sink,
+        ));
     }
     let std = std.or_else(default_std_root);
     let options = RunOptions {
@@ -1573,15 +1650,23 @@ fn goals_command(
         fix: None,
     };
     let checked = if selection.theory.is_some() || selection.scope.is_some() {
-        run_audit_with_policy(target, std.as_deref(), None, selection, options, policy)
+        run_audit_in(
+            target,
+            std.as_deref(),
+            None,
+            selection,
+            options,
+            policy,
+            checks,
+        )
     } else {
-        run_check_with_policy(target, std.as_deref(), None, options, policy)
+        run_check_in(target, std.as_deref(), None, options, policy, checks)
     }
-    .map_err(on_error)?;
+    .map_err(|error| on_error(error, sink))?;
     let body = &checked.receipt.body;
     let status = body.audit_summary.as_ref().map(|s| s.status);
     if json {
-        return print_json(&serde_json::json!({
+        return sink.json(&serde_json::json!({
             "status": status,
             "open_goals": body.open_goals,
         }));

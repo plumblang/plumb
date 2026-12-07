@@ -191,6 +191,18 @@ the observations of the deepest tier. Example: `examples/cosmology/derivation_to
 | `plumb fmt <file.plumb>` | Format a file in place. |
 | `plumb cache status\|clean [--all]` | Inspect or clear the private evaluation cache. |
 | `plumb lsp` | Start the editor language server for diagnostics, navigation and formatting. |
+| `plumb serve` | Keep one checker running: send `check`, `audit`, `goals`, `axioms` or `show` requests as JSON lines and get the `--json` output back for each. |
+
+For a tight edit-and-check loop, start `plumb serve` once and write one
+request per line, such as `{"id": 1, "method": "audit", "params": {"target":
+"candidate.plumb", "scope": "std.cosmology.expansion"}}`. Each response line
+carries the same `id`, the command's `exit_code`, and its `--json` output as
+`result` (or a `message`). Parameters are the command's options in snake
+case. Unknown fields, duplicate keys and malformed lines get an `error` with
+`code` `parse_error`, `invalid_request` or `invalid_params`, and the server
+keeps running. Edited files are re-read on every request, and unchanged
+imported modules are not checked again. See [Verdicts and
+receipts](guide/06-verdicts-and-receipts.md#a-long-lived-checker-for-agents-plumb-serve).
 
 Use `--json` for structured output from checks and audits. See the [editor
 setup](editors/README.md) for VS Code, Neovim, Helix and Zed.

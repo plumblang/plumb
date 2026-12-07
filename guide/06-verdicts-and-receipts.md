@@ -263,6 +263,59 @@ Typical 2-model pattern:
 2. Create `model_a.plumb` and `model_b.plumb`, each doing `import data_module` and declaring `compare main_fit: my_obs ~ ...` with the same check name `main_fit`.
 3. Run `plumb check model_a.plumb --out runs/a`, `plumb check model_b.plumb --out runs/b`, and `plumb compare runs/a/receipt.json runs/b/receipt.json`.
 
+## A long-lived checker for agents (`plumb serve`)
+
+An agent iterating on a module can keep one `plumb serve` process open instead
+of starting `plumb` for every check. The server reads one JSON request per line
+on standard input and writes exactly one JSON response line per request to
+standard output, in order. It exits with code `0` when standard input closes.
+Relative paths resolve against the server's working directory.
+
+```json
+{"id": 1, "method": "check", "params": {"target": "audit.plumb"}}
+{"id": 1, "exit_code": 0, "result": {"diagnostics": [], "findings": {}}, "modules": {"reused": 1, "checked": 0, "seeded": 1}}
+```
+
+The response's `result` is exactly the JSON that the matching command prints
+with `--json`, and `exit_code` is the code that command would exit with. A
+command that fails before producing JSON output, such as `show` with an
+unknown name, answers with a `message` instead of a `result`. Plumb re-reads
+and re-hashes every file a request touches, so an edit is always seen by the
+next request, and each verdict is identical to a fresh command-line run.
+
+| `method` | `params` | Matches |
+| --- | --- | --- |
+| `check` | `target`, optional `std`, `locked`, `no_cache`, `out`, `force`, `parent`, `deny` | `plumb --json check` |
+| `audit` | the `check` parameters plus optional `theory`, `scope`, `witness`, `fix` | `plumb --json audit` |
+| `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
+| `axioms` | `target`, optional `theory`, `scope`, `claim`, `std` | `plumb --json axioms` |
+| `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |
+| `invalidate` | none | Drops the checked modules held in memory. |
+
+Flags are booleans, `deny` is a list of `--deny` statuses, and `force`
+requires `out`. `no_cache` evaluates that request without any cached result,
+as `--no-cache` does. An `id` is a number or a string and is echoed back
+unchanged. For `check`, `audit`, `goals` and `axioms`, `modules` counts the
+imported modules whose checked results were `reused` or freshly `checked`, and
+the upstream claims and fits `seeded` from them. Editing only the module you
+check re-checks only that module.
+
+A request that cannot be served gets a structured error, and the server keeps
+running:
+
+```json
+{"id": 2, "error": {"code": "invalid_params", "message": "params: unknown field `scopes` ..."}}
+```
+
+| `code` | Cause |
+| --- | --- |
+| `parse_error` | The line is not JSON. The `id` is `null`. |
+| `invalid_request` | The request has an unknown `method`, an unknown or duplicate key, or no `id`. The `id` is echoed only when the request is otherwise well-formed JSON without duplicate keys. |
+| `invalid_params` | A parameter is unknown, missing, of the wrong type or inconsistent. |
+
+The server does not take the `--class` or `--camb` backend options. Run those
+audits with `plumb audit`.
+
 ## CLI Reference & Exit Codes
 
 Use `--json` for machine-readable CLI output. On `plumb check --json` and `plumb audit --json`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2` — or `3` for I/O/internal failures — and `diagnostics: [...]`) to stdout and, when `--out <dir>` is passed, atomically write `<dir>/diagnostics.json`.
@@ -290,6 +343,7 @@ Use `--json` for machine-readable CLI output. On `plumb check --json` and `plumb
 | `plumb doctor [--lean]` | Show Plumb’s version. Use `--lean` for backend and cache diagnostics. The JSON report includes those diagnostics with either spelling. |
 | `plumb doc [topic \| module \| --all \| --search <q> \| --llms]` | Read or search the guide and print standard library modules. |
 | `plumb lsp` | Start the editor language server over standard input and output. See the [editor setup](../editors/README.md). |
+| `plumb serve` | Answer `check`, `audit`, `goals`, `axioms` and `show` requests as JSON lines over standard input and output, keeping checked modules warm between requests. See [below](#a-long-lived-checker-for-agents-plumb-serve). |
 
 Use `plumb show <scope>` for a scope's observations and budgets.
 `plumb doc <name>` prints the module when that name also identifies a module.

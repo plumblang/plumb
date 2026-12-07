@@ -1,0 +1,235 @@
+use plumb::runner::lock_dir;
+use serde_json::{Value, json};
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use tempfile::tempdir;
+
+struct Session {
+    child: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+}
+
+impl Session {
+    fn start(root: &Path, cache: &Path) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .arg("serve")
+            .current_dir(root)
+            .env("PLUMB_CACHE_DIR", cache)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let input = child.stdin.take().unwrap();
+        let output = BufReader::new(child.stdout.take().unwrap());
+        Self {
+            child,
+            input,
+            output,
+        }
+    }
+
+    fn send(&mut self, line: &str) -> Value {
+        writeln!(self.input, "{line}").unwrap();
+        self.input.flush().unwrap();
+        let mut response = String::new();
+        self.output.read_line(&mut response).unwrap();
+        assert!(response.ends_with('\n'), "one response line per request");
+        serde_json::from_str(&response).unwrap()
+    }
+
+    fn call(&mut self, id: u64, method: &str, params: Value) -> Value {
+        let response =
+            self.send(&json!({"id": id, "method": method, "params": params}).to_string());
+        assert_eq!(response["id"], id, "{response}");
+        response
+    }
+
+    fn finish(mut self) {
+        drop(self.input);
+        assert!(self.child.wait().unwrap().success());
+    }
+}
+
+fn cli(root: &Path, cache: &Path, args: &[&str]) -> Value {
+    let output = Command::new(env!("CARGO_BIN_EXE_plumb"))
+        .arg("--json")
+        .args(args)
+        .current_dir(root)
+        .env("PLUMB_CACHE_DIR", cache)
+        .output()
+        .unwrap();
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn write_tower(root: &Path) -> PathBuf {
+    let dir = root.join("cosmology/derivation_tower");
+    fs::create_dir_all(&dir).unwrap();
+    for name in ["action", "background", "audit"] {
+        let file = format!("{name}.plumb");
+        fs::copy(
+            Path::new("examples/cosmology/derivation_tower").join(&file),
+            dir.join(&file),
+        )
+        .unwrap();
+    }
+    lock_dir(root).unwrap();
+    dir
+}
+
+fn append(path: &Path, text: &str) {
+    let mut file = fs::OpenOptions::new().append(true).open(path).unwrap();
+    file.write_all(text.as_bytes()).unwrap();
+}
+
+#[test]
+fn serve_rechecks_only_edited_modules_and_answers_like_the_cli() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("ws");
+    let dir = write_tower(&root);
+    let cache = tmp.path().join("cache");
+    let cli_cache = tmp.path().join("cli-cache");
+    let target = "cosmology/derivation_tower/audit.plumb";
+    let mut session = Session::start(&root, &cache);
+
+    let first = session.call(1, "check", json!({"target": target}));
+    assert_eq!(first["exit_code"], 0);
+    assert_eq!(
+        first["modules"],
+        json!({"reused": 0, "checked": 1, "seeded": 1})
+    );
+    assert_eq!(first["result"], cli(&root, &cli_cache, &["check", target]));
+
+    append(&dir.join("audit.plumb"), "\n-- edited leaf\n");
+    let leaf = session.call(2, "check", json!({"target": target}));
+    assert_eq!(
+        leaf["modules"],
+        json!({"reused": 1, "checked": 0, "seeded": 1})
+    );
+    assert_eq!(leaf["result"], cli(&root, &cli_cache, &["check", target]));
+    assert_eq!(
+        leaf["result"],
+        cli(&root, &cli_cache, &["check", "--no-cache", target])
+    );
+
+    append(&dir.join("background.plumb"), "\n-- edited upstream\n");
+    let upstream = session.call(3, "check", json!({"target": target}));
+    assert_eq!(
+        upstream["modules"],
+        json!({"reused": 0, "checked": 1, "seeded": 1})
+    );
+    assert_eq!(upstream["result"], first["result"]);
+
+    for (id, method, args) in [
+        (4, "goals", vec!["goals", target]),
+        (5, "axioms", vec!["axioms", target]),
+        (6, "show", vec!["show", "certified_quadrature"]),
+    ] {
+        let params = if method == "show" {
+            json!({"target": "certified_quadrature"})
+        } else {
+            json!({"target": target})
+        };
+        let response = session.call(id, method, params);
+        assert_eq!(response["exit_code"], 0, "{method}");
+        assert_eq!(
+            response["result"],
+            cli(&root, &cli_cache, &args),
+            "{method}"
+        );
+    }
+
+    let unknown = session.call(
+        7,
+        "audit",
+        json!({"target": target, "scope": "no.such.scope"}),
+    );
+    assert_eq!(unknown["exit_code"], 2);
+    assert_eq!(
+        unknown["result"],
+        cli(
+            &root,
+            &cli_cache,
+            &["audit", target, "--scope", "no.such.scope"]
+        )
+    );
+
+    let invalidated = session.call(8, "invalidate", json!({}));
+    assert_eq!(invalidated, json!({"id": 8, "exit_code": 0}));
+    let reloaded = session.call(9, "check", json!({"target": target}));
+    assert_eq!(
+        reloaded["modules"],
+        json!({"reused": 1, "checked": 0, "seeded": 1}),
+        "the private cache still holds the artifact"
+    );
+    session.finish();
+}
+
+#[test]
+fn serve_rejects_malformed_requests_and_stays_alive() {
+    let tmp = tempdir().unwrap();
+    let mut session = Session::start(tmp.path(), &tmp.path().join("cache"));
+    for (line, id, code) in [
+        ("not json", Value::Null, "parse_error"),
+        (
+            r#"{"id": 1, "method": "bogus"}"#,
+            json!(1),
+            "invalid_request",
+        ),
+        (r#"{"id": 2, "method": "show"}"#, json!(2), "invalid_params"),
+        (
+            r#"{"id": 3, "method": "show", "params": {"target": "x", "extra": 1}}"#,
+            json!(3),
+            "invalid_params",
+        ),
+        (
+            r#"{"id": 4, "method": "show", "params": {"target": "x", "target": "y"}}"#,
+            Value::Null,
+            "invalid_request",
+        ),
+        (
+            r#"{"id": 5, "id": 6, "method": "invalidate"}"#,
+            Value::Null,
+            "invalid_request",
+        ),
+        (
+            r#"{"id": 7, "method": "invalidate", "trace": true}"#,
+            json!(7),
+            "invalid_request",
+        ),
+        (
+            r#"{"method": "invalidate"}"#,
+            Value::Null,
+            "invalid_request",
+        ),
+        (
+            r#"{"id": 8, "method": "check", "params": {"target": "a.plumb", "force": true}}"#,
+            json!(8),
+            "invalid_params",
+        ),
+        (
+            r#"{"id": 9, "method": "check", "params": {"target": "a.plumb", "deny": ["nope"]}}"#,
+            json!(9),
+            "invalid_params",
+        ),
+    ] {
+        let response = session.send(line);
+        assert_eq!(response["id"], id, "{line}");
+        assert_eq!(response["error"]["code"], code, "{line}");
+        assert!(response.get("result").is_none(), "{line}");
+    }
+    let shown = session.call(10, "show", json!({"target": "certified_quadrature"}));
+    assert_eq!(shown["exit_code"], 0);
+    let missing = session.call(11, "show", json!({"target": "no_such_thing"}));
+    assert_eq!(missing["exit_code"], 2);
+    assert!(
+        missing["message"]
+            .as_str()
+            .unwrap()
+            .contains("no_such_thing")
+    );
+    session.finish();
+}

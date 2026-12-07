@@ -25,6 +25,7 @@ mod quartic_emg_magnitude;
 mod receipts;
 mod runner;
 mod schemas;
+mod serve;
 mod sirens;
 mod stream1_gravity;
 mod surface;

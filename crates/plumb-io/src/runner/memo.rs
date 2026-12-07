@@ -7,7 +7,8 @@ use plumb_syntax::diag::Severity;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeSet,
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::Write,
     path::{Path, PathBuf},
@@ -584,6 +585,54 @@ impl CertificateMemo for DiskMemo {
 pub(super) fn session(disk: Option<&DiskMemo>) -> CertificateSession<'_> {
     disk.map(|d| CertificateSession::new(d, build_version()))
         .unwrap_or_default()
+}
+
+pub type CertificateMemory = RefCell<BTreeMap<String, Arc<SpdCertificate>>>;
+
+/// Dense-covariance certificates kept in memory by a long-lived process, over the private cache.
+pub(super) struct WarmMemo<'a> {
+    pub disk: Option<&'a DiskMemo>,
+    pub memory: Option<&'a CertificateMemory>,
+}
+
+impl CertificateMemo for WarmMemo<'_> {
+    fn spd(&self, key: &SpdKey) -> Option<Arc<SpdCertificate>> {
+        let id = key.digest(build_version());
+        if let Some(cert) = self.memory.and_then(|m| m.borrow().get(&id).cloned()) {
+            return Some(cert);
+        }
+        let cert = self.disk?.spd(key)?;
+        if let Some(memory) = self.memory {
+            memory.borrow_mut().insert(id, Arc::clone(&cert));
+        }
+        Some(cert)
+    }
+}
+
+impl WarmMemo<'_> {
+    pub(super) fn session(&self) -> CertificateSession<'_> {
+        if self.disk.is_none() && self.memory.is_none() {
+            return CertificateSession::default();
+        }
+        CertificateSession::new(self, build_version())
+    }
+
+    pub(super) fn persist(&self, session: &CertificateSession) -> (Vec<String>, BTreeSet<String>) {
+        let hits = session.take_hits();
+        let mut keys = hits.clone();
+        for (id, cert) in session.take_fresh() {
+            if let Some(memory) = self.memory {
+                memory.borrow_mut().insert(id.clone(), Arc::clone(&cert));
+            }
+            if self
+                .disk
+                .is_some_and(|disk| disk.save(&id, &cert).is_some())
+            {
+                keys.insert(id);
+            }
+        }
+        (hits.into_iter().collect(), keys)
+    }
 }
 
 pub(super) fn persist(

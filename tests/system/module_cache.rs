@@ -1,4 +1,4 @@
-use plumb::runner::modules::{ModuleCache, ModuleStats};
+use plumb::runner::modules::{CheckCache, ModuleStats};
 use plumb::runner::{BUILD_ID, CheckRun, RunOptions, RunPolicy, lock_dir, memo::mac, run_check_in};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,7 +27,7 @@ fn options(cache: bool) -> RunOptions<'static> {
     }
 }
 
-fn check(target: &Path, cache: &mut ModuleCache) -> CheckRun {
+fn check(target: &Path, cache: &mut CheckCache) -> CheckRun {
     run_check_in(
         target,
         None,
@@ -40,7 +40,7 @@ fn check(target: &Path, cache: &mut ModuleCache) -> CheckRun {
 }
 
 fn uncached(target: &Path) -> CheckRun {
-    check(target, &mut ModuleCache::default())
+    check(target, &mut CheckCache::default())
 }
 
 fn edit(path: &Path, from: &str, to: &str) {
@@ -62,7 +62,7 @@ fn module_artifacts_follow_interfaces_and_never_change_results() {
     let tmp = tempdir().unwrap();
     let audit = write_tower(tmp.path());
     let dir = audit.parent().unwrap();
-    let mut cache = ModuleCache::in_memory();
+    let mut cache = CheckCache::in_memory();
 
     let cold = check(&audit, &mut cache);
     assert_eq!(cold.modules, stats(0, 1, 1));
@@ -127,7 +127,7 @@ fn failing_upstream_verdicts_are_reused_only_as_failures() {
         "rvm_e2(z, om, nu) > 0\n  discharges",
         "rvm_e2(z, om, nu) > 2\n  discharges",
     );
-    let mut cache = ModuleCache::in_memory();
+    let mut cache = CheckCache::in_memory();
     let expected = uncached(&audit).report;
     let summary = expected.audit_summary.as_ref().map(|s| s.status);
     assert_ne!(
