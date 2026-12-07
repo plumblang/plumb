@@ -1,0 +1,94 @@
+import std.cosmology.recombination
+import std.cosmology.cmb.early_lcdm (planck_pr4_camspec_compressed, regime.early_cmb_compression)
+
+-- Louis et al., arXiv:2503.14452v2, §§V.3, VI.2 and VII.2: ACT DR6 CMB-only
+-- (foreground-marginalized) TT, TE and EE bandpowers, release v1.0.
+-- https://lambda.gsfc.nasa.gov/data/act/pspipe/sacc_files/dr6_data_cmbonly.tar.gz
+-- SHA256 3f057c2569211ada03759530b74848b322edc3d68d66b6b8c2db0679547dbbd8;
+-- v1.0/dr6_data_cmbonly.fits SHA256 c887dc9178d81f5e5e0ce76eca0cd3c9f089056630ab78a1cc4bb28ff8751c29.
+-- Likelihood: https://github.com/ACTCollaboration/DR6-ACT-lite/blob/880eacb40d66722eb1c32d7b5621e91662b4d808/act_dr6_cmbonly/act_dr6_cmbonly.py
+-- Neither the LAMBDA archive nor the likelihood repository states a separate data license.
+-- Read with sacc 2.4 in data-index order: 45 TT, 45 TE, then 45 EE bands.
+-- All 135 bands lie inside the release's ell cuts of 600–6500.
+roles cmb {
+  act_dr6_tt_bandpower: K^2 "ACT DR6 CMB-only lensed TT bandpower, the window average of D_ell = ell(ell+1) C_ell / (2 pi)"
+  act_dr6_te_bandpower: K^2 "ACT DR6 CMB-only lensed TE bandpower, the window average of D_ell = ell(ell+1) C_ell / (2 pi)"
+  act_dr6_ee_bandpower: K^2 "ACT DR6 CMB-only lensed EE bandpower, the window average of D_ell = ell(ell+1) C_ell / (2 pi)"
+  act_dr6_calibration "ACT DR6 CMB-only overall temperature calibration A_act"
+  act_dr6_polarization_efficiency "ACT DR6 CMB-only polarization efficiency P_act"
+}
+
+assumptions RegimeApproximation {
+  regime.lensed_primary_cmb_spectra "Supply lensed TT, TE and EE D_ell at every multipole from 576 to 6325 from a specified recombination, radiative-transfer and lensing model with a specified primordial spectrum. A compressed acoustic angle or density vector supplies no bandpowers."
+  -- §VI.1.1: radio sources, clustered and Poisson CIB, tSZ, kSZ, tSZ x CIB and Galactic dust.
+  regime.act_dr6_foreground_model "The multi-frequency DR6 foreground model describes the non-CMB power, so the released CMB-only bandpowers carry no foreground contribution from the candidate's physics."
+}
+
+assumption calibration.act_dr6_lite_response: CalibrationAndInstrument "Average the predicted D_ell over each band's released window, then divide TT by A_act^2, TE by A_act^2 P_act and EE by A_act^2 P_act^2, with A_act in [0.5, 1.5] and P_act in [0.9, 1.1]."
+
+assumption stat.act_dr6_lite_marginal: StatisticalModel "Use the released Gaussian CMB-only covariance, which marginalizes the foreground model and the relative per-array calibrations and passbands, conditional on the supplied A_act and P_act."
+
+assumption stat.act_dr6_external_calibration: StatisticalModel "Use the Gaussian overall calibration prior of the ACT-alone fit at the same supplied A_act."
+
+-- §V.3 refines each array-band calibration against Planck temperature maps.
+-- DR6-ACT-lite yamls/act-lcdm.yaml, cal_dip_prior: A_act ~ N(1, 0.003). The
+-- release multiplies this prior into the bandpower likelihood as a separate
+-- factor; its tag names that map-level ACT-Planck calibration.
+inference act_dr6_calibration_prior: cmb.act_dr6_calibration = 1 +- 0.003 {
+  assuming stat.act_dr6_external_calibration
+  derived from benchmark.act_dr6_planck_map_calibration
+  supersedes_for planck_pr4_camspec_compressed when not regime.early_cmb_compression, ontology.standard_bbn_recombination
+}
+
+artifact act_dr6_cmbonly_axes: Axes
+  from "data/act_dr6_cmbonly.axes.json"
+  rows 135
+
+-- Each released window is a top-hat with binary64 weight 1/n over the n
+-- contiguous multipoles ell_min..ell_max (n = 50, 100, 200 or 400); the
+-- windows of different bands do not overlap and TT, TE and EE share them.
+artifact act_dr6_cmbonly_bandpowers: CSV
+  from "data/act_dr6_cmbonly_bandpowers.csv"
+  axes act_dr6_cmbonly_axes
+  layout table
+  labels "id"
+  rows 135
+
+-- Multiply the released microkelvin^4 covariance by 10^-24 (an exact decimal
+-- shift of each binary64 entry's shortest representation) to obtain K^4.
+artifact act_dr6_cmbonly_covariance: CSV
+  from "data/act_dr6_cmbonly_covariance.csv"
+  axes act_dr6_cmbonly_axes
+  layout matrix
+  rows 135
+
+-- A different instrument and sky area from Planck: it replaces the PR4 CamSpec
+-- compression only above ell = 576 and does not cover the first acoustic
+-- peak, low-ell polarization or the optical depth.
+inference act_dr6_cmb_only: Vector[act_dr6_cmbonly_axes, K^2] {
+  value act_dr6_cmbonly_bandpowers["power_uk2"] * 1e-12 K^2
+  noise gaussian(cov = act_dr6_cmbonly_covariance) assuming stat.act_dr6_lite_marginal
+  derived from benchmark.act_dr6_primary_ttteee, benchmark.planck_hfi_high_ell_sky
+  conditioned on act_dr6_lensed_spectra requires regime.lensed_primary_cmb_spectra, regime.act_dr6_foreground_model, calibration.act_dr6_lite_response
+  supersedes_for planck_pr4_camspec_compressed when not regime.early_cmb_compression, ontology.standard_bbn_recombination
+}
+
+-- Convert a CAMB backend D_ell (CMB_outputscale = 1, temp_cmb = 2.7255 K) to K^2.
+def act_dr6_camb_power(D_ell): K^2 = D_ell * (2.7255 K)^2
+
+def act_dr6_tt_response(D_mean: K^2, A_act): K^2 when 0.5 <= A_act <= 1.5 = D_mean / A_act^2
+
+def act_dr6_te_response(D_mean: K^2, A_act, P_act): K^2 when 0.5 <= A_act <= 1.5 and 0.9 <= P_act <= 1.1 = D_mean / (A_act^2 * P_act)
+
+def act_dr6_ee_response(D_mean: K^2, A_act, P_act): K^2 when 0.5 <= A_act <= 1.5 and 0.9 <= P_act <= 1.1 = D_mean / (A_act^2 * P_act^2)
+
+-- A candidate that keeps the early-LCDM compression and standard recombination
+-- faces the PR4 CamSpec vector. Dropping either routes the block to the ACT
+-- bandpowers with their calibration prior: 135 + 1 rows at the nominal 95%
+-- fixed-point cut of 164.216. The CamSpec vector, with its PR4 lensing and
+-- low-ell inputs, leaves the block as a whole.
+scope std.cosmology.cmb.act_dr6_floor {
+  backend camb
+  allow ontology.standard_bbn_recombination, regime.early_cmb_compression, regime.lensed_primary_cmb_spectra, regime.act_dr6_foreground_model, calibration.act_dr6_lite_response
+  check early: planck_pr4_camspec_compressed accept chi2 <= 7.815 when act_dr6_cmb_only, act_dr6_calibration_prior accept chi2 <= 164.216
+}

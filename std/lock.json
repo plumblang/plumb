@@ -1285,6 +1285,22 @@
         "data/cc_moresco15_means.json"
       ]
     },
+    "std.cosmology.cmb.act_dr6_spectra": {
+      "path": "cosmology/cmb/act_dr6_spectra.plumb",
+      "sha256": "59f9ea6da4dcddfa19cef89b1b86ddc77253e1f694421144fff39b9a3564631c",
+      "byte_length": 6127,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.cosmology.recombination",
+        "std.cosmology.cmb.early_lcdm"
+      ],
+      "artifacts": [
+        "data/act_dr6_cmbonly.axes.json",
+        "data/act_dr6_cmbonly_bandpowers.csv",
+        "data/act_dr6_cmbonly_covariance.csv"
+      ]
+    },
     "std.cosmology.cmb.aps_lensing": {
       "path": "cosmology/cmb/aps_lensing.plumb",
       "sha256": "a4f1ec8d834b94f5728392fd7cf94900a68d3a41eae2b8efa677e9c27343eaa1",
@@ -3191,6 +3207,21 @@
     }
   },
   "artifacts": {
+    "data/act_dr6_cmbonly.axes.json": {
+      "path": "data/act_dr6_cmbonly.axes.json",
+      "sha256": "29396f4113c1519e5ecb3412f7763d5cc6162512a9aa7a8b8be359c767275e7f",
+      "byte_length": 13018
+    },
+    "data/act_dr6_cmbonly_bandpowers.csv": {
+      "path": "data/act_dr6_cmbonly_bandpowers.csv",
+      "sha256": "fb1f8236564a4328704f0270eb948f28c2368cf209daa56c7a3865d890184b25",
+      "byte_length": 5289
+    },
+    "data/act_dr6_cmbonly_covariance.csv": {
+      "path": "data/act_dr6_cmbonly_covariance.csv",
+      "sha256": "a06f86394d7b7785a1d5bf114301ea8dfd1587a52f2e69c270d278a5003df28c",
+      "byte_length": 415362
+    },
     "data/astro_ladder_mw.axes.json": {
       "path": "data/astro_ladder_mw.axes.json",
       "sha256": "ab5ed560f056f9d86411979081dc63465786b3b31ac02a6321f03a0cb35c9516",

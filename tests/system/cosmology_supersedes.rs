@@ -10,6 +10,7 @@ const EARLY_GRANTS: &str = "ontology.cold_dark_matter, ontology.standard_neutrin
 const BBN: &str = "std.cosmology.bbn.baryon_density";
 const BBN_BLOCK: &str = "std.cosmology.bbn.baryon_density::deuterium";
 const EXPANSION: &str = "std.cosmology.expansion";
+const ACT_MODULE: &str = "std.cosmology.cmb.act_dr6_spectra\nimport std.cosmology.cmb.early_lcdm";
 
 fn audit(module: &str, scope: &str, predictions: &str) -> Report {
     let dir = tempfile::tempdir().unwrap();
@@ -355,5 +356,140 @@ fn expansion_still_requires_valid_cmb_compression() {
         summary
             .unsatisfied_conditioning
             .contains(&"regime.early_cmb_compression".into())
+    );
+}
+
+const ACT: &str = "std.cosmology.cmb.act_dr6_floor";
+const ACT_BLOCK: &str = "std.cosmology.cmb.act_dr6_floor::early";
+const ACT_GRANTS: &str = "ontology.standard_bbn_recombination, regime.lensed_primary_cmb_spectra, regime.act_dr6_foreground_model";
+
+/// Reads one column of the pinned CAMB reference table in the ACT DR6 example.
+fn act_reference(column: usize) -> [String; 3] {
+    let example = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("examples/cosmology/cmb_act_dr6_spectra.plumb"),
+    )
+    .unwrap();
+    let mut spectra: [Vec<&str>; 3] = Default::default();
+    for row in example.lines().filter_map(|l| l.strip_prefix("  | ")) {
+        let fields: Vec<_> = row.split(" => ").nth(1).unwrap().split(", ").collect();
+        spectra[fields[0].parse::<usize>().unwrap()].push(fields[column]);
+    }
+    spectra.map(|bands| {
+        assert_eq!(bands.len(), 45);
+        format!("1e-12 K^2 * [{}][band]", bands.join(", "))
+    })
+}
+
+fn act_candidate(column: usize, grants: &str) -> String {
+    let [tt, te, ee] = act_reference(column);
+    format!(
+        "A_act in [1, 1]
+         P_act in [1, 1]
+         assume {grants}
+         predict cmb.act_dr6_tt_bandpower(band) = act_dr6_tt_response({tt}, A_act)
+         predict cmb.act_dr6_te_bandpower(band) = act_dr6_te_response({te}, A_act, P_act)
+         predict cmb.act_dr6_ee_bandpower(band) = act_dr6_ee_response({ee}, A_act, P_act)
+         predict cmb.act_dr6_calibration = A_act"
+    )
+}
+
+fn assert_act_routed(report: &Report) {
+    let finding = &report.findings[ACT_BLOCK];
+    let observed: Vec<_> = finding.observed.iter().map(|o| o.name.as_str()).collect();
+    assert_eq!(observed, ["act_dr6_calibration_prior", "act_dr6_cmb_only"]);
+    assert!(
+        finding.measures["supersession"].starts_with("planck_pr4_camspec_compressed -> "),
+        "{:?}",
+        finding.measures["supersession"]
+    );
+    assert!(
+        finding.measures["supersession"].ends_with("accept chi2 <= 164.216"),
+        "{:?}",
+        finding.measures["supersession"]
+    );
+}
+
+#[test]
+fn act_dr6_bandpowers_replace_the_early_compression() {
+    let calibrated = format!("{ACT_GRANTS}, calibration.act_dr6_lite_response");
+    for (column, expected, status) in [
+        (2, "compared", AuditStatus::Consistent),
+        (3, "conflict", AuditStatus::Contradicted),
+    ] {
+        let report = audit(ACT_MODULE, ACT, &act_candidate(column, &calibrated));
+        assert_act_routed(&report);
+        let finding = &report.findings[ACT_BLOCK];
+        assert_eq!(finding.disposition.class_key(), expected, "{finding:?}");
+        assert!(!finding.assumptions.contains("regime.early_cmb_compression"));
+        assert_eq!(report.audit_summary.unwrap().status, status);
+    }
+
+    // Keeping the compression but dropping standard recombination also routes.
+    let nonstandard = audit(
+        ACT_MODULE,
+        ACT,
+        &act_candidate(
+            2,
+            &calibrated.replace(
+                "ontology.standard_bbn_recombination",
+                "regime.early_cmb_compression",
+            ),
+        ),
+    );
+    assert_act_routed(&nonstandard);
+    assert_eq!(
+        nonstandard.findings[ACT_BLOCK].disposition.class_key(),
+        "compared"
+    );
+
+    let uncalibrated = audit(ACT_MODULE, ACT, &act_candidate(2, ACT_GRANTS));
+    assert_act_routed(&uncalibrated);
+    assert!(matches!(
+        &uncalibrated.findings[ACT_BLOCK].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::IncompatibleConditioning,
+            blocked_by: Some(premise),
+            ..
+        } if premise == "calibration.act_dr6_lite_response"
+    ));
+    let summary = uncalibrated.audit_summary.unwrap();
+    assert_eq!(summary.status, AuditStatus::Incomplete);
+    assert_eq!(summary.next_action, NextAction::EscalateTier);
+}
+
+#[test]
+fn act_dr6_floor_keeps_the_compression_for_early_lcdm_candidates() {
+    let coordinates = "predict early.theta_star = 0.0104112
+         predict cosmo.omega_b = 0.02249754018
+         predict early.omega_bc = 0.14168939108";
+    let standard = audit(
+        ACT_MODULE,
+        ACT,
+        &format!(
+            "assume ontology.standard_bbn_recombination, regime.early_cmb_compression\n{coordinates}"
+        ),
+    );
+    let finding = &standard.findings[ACT_BLOCK];
+    assert_eq!(finding.observed[0].name, "planck_pr4_camspec_compressed");
+    assert!(!finding.measures.contains_key("supersession"));
+    assert_eq!(finding.disposition.class_key(), "compared");
+
+    let compressed_only = audit(
+        ACT_MODULE,
+        ACT,
+        &format!("assume {ACT_GRANTS}, calibration.act_dr6_lite_response\n{coordinates}"),
+    );
+    assert_act_routed(&compressed_only);
+    assert!(matches!(
+        compressed_only.findings[ACT_BLOCK].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::MissingBridge,
+            ..
+        }
+    ));
+    assert_eq!(
+        compressed_only.audit_summary.unwrap().status,
+        AuditStatus::Incomplete
     );
 }

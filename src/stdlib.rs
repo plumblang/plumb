@@ -543,6 +543,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/chronometers.plumb"),
     ),
     (
+        "std.cosmology.cmb.act_dr6_spectra",
+        "std/cosmology/cmb/act_dr6_spectra.plumb",
+        include_str!("../std/cosmology/cmb/act_dr6_spectra.plumb"),
+    ),
+    (
         "std.cosmology.cmb.aps_lensing",
         "std/cosmology/cmb/aps_lensing.plumb",
         include_str!("../std/cosmology/cmb/aps_lensing.plumb"),
@@ -1370,6 +1375,18 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
 ];
 
 pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
+    (
+        "data/act_dr6_cmbonly.axes.json",
+        include_str!("../std/data/act_dr6_cmbonly.axes.json"),
+    ),
+    (
+        "data/act_dr6_cmbonly_bandpowers.csv",
+        include_str!("../std/data/act_dr6_cmbonly_bandpowers.csv"),
+    ),
+    (
+        "data/act_dr6_cmbonly_covariance.csv",
+        include_str!("../std/data/act_dr6_cmbonly_covariance.csv"),
+    ),
     (
         "data/astro_ladder_mw.axes.json",
         include_str!("../std/data/astro_ladder_mw.axes.json"),

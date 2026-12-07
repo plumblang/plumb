@@ -480,3 +480,138 @@ fn pinned_native_camb_checks_consumed_drag_and_spectrum_settings() {
         }
     }
 }
+
+const ACT_INPUTS: &str = "0.6767354479, 0.02249754018, 0.1191918509, 3.044, 0.2459100771, 2.123076565e-9, 0.9711681806, 0.06013004225";
+
+/// Band edges from the std data and one column of the example's pinned CAMB bandpowers.
+fn act_bands(column: usize) -> Vec<(String, usize, usize, f64)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let edges = fs::read_to_string(root.join("std/data/act_dr6_cmbonly_bandpowers.csv")).unwrap();
+    let example =
+        fs::read_to_string(root.join("examples/cosmology/cmb_act_dr6_spectra.plumb")).unwrap();
+    let powers = example
+        .lines()
+        .filter_map(|l| l.strip_prefix("  | "))
+        .map(|row| row.split(", ").nth(column).unwrap().parse::<f64>().unwrap());
+    edges
+        .lines()
+        .skip(1)
+        .zip(powers)
+        .map(|(row, power)| {
+            let f: Vec<_> = row.split(',').collect();
+            (
+                f[0].into(),
+                f[1].parse().unwrap(),
+                f[2].parse().unwrap(),
+                power,
+            )
+        })
+        .collect()
+}
+
+fn write_act_point(dir: &Path, column: usize) {
+    let bands = act_bands(column);
+    let mut spectra = vec![[1e-10, 1e-12, 0.0]; 7326];
+    let mut bindings = String::new();
+    let mut means = String::new();
+    for (index, (id, lo, hi, power)) in bands.iter().enumerate() {
+        let (spectrum, name) = [(0, "tt"), (2, "te"), (1, "ee")][index / 45];
+        let terms: Vec<_> = (*lo..=*hi).map(|l| format!("{name}{l}")).collect();
+        for (l, row) in spectra.iter_mut().enumerate().take(hi + 1).skip(*lo) {
+            row[spectrum] = power * 1e-12 / (2.7255f64 * 2.7255);
+            bindings.push_str(&format!(
+                "  {name}{l} : Dimensionless from camb.lensed_{name}({ACT_INPUTS}, {l}, 1e-18)\n"
+            ));
+        }
+        fn tree(terms: &[String]) -> String {
+            match terms {
+                [one] => one.clone(),
+                _ => {
+                    let (a, b) = terms.split_at(terms.len() / 2);
+                    format!("({} + {})", tree(a), tree(b))
+                }
+            }
+        }
+        means.push_str(&format!(
+            "  def {id}m = act_dr6_camb_power({} / {})\n",
+            tree(&terms),
+            terms.len()
+        ));
+    }
+    let chain = |name: &str| {
+        (0..44).fold(String::new(), |acc, b| {
+            acc + &format!("if band == {b} then {name}{b:02}m else ")
+        }) + &format!("{name}44m")
+    };
+    fs::write(
+        dir.join("proposal.plumb"),
+        format!(
+            "import std.cosmology.cmb.act_dr6_spectra\nimport std.cosmology.cmb.early_lcdm\ntheory proposal {{
+  A_act in [1, 1]
+  P_act in [1, 1]
+  assume ontology.standard_bbn_recombination, regime.lensed_primary_cmb_spectra, regime.act_dr6_foreground_model, calibration.act_dr6_lite_response
+{bindings}{means}  predict cmb.act_dr6_tt_bandpower(band) = act_dr6_tt_response({}, A_act)
+  predict cmb.act_dr6_te_bandpower(band) = act_dr6_te_response({}, A_act, P_act)
+  predict cmb.act_dr6_ee_bandpower(band) = act_dr6_ee_response({}, A_act, P_act)
+  predict cmb.act_dr6_calibration = A_act
+}}
+",
+            chain("tt"),
+            chain("te"),
+            chain("ee")
+        ),
+    )
+    .unwrap();
+    let mut table =
+        String::from("#    L               TT             EE             BB             TE\n");
+    for (l, [tt, ee, te]) in spectra.iter().enumerate().skip(2) {
+        table.push_str(&format!(
+            "{l:6}   {tt:.6E}   {ee:.6E}   1.000000E-15   {te:.6E}\n"
+        ));
+    }
+    fs::write(dir.join("lensed.txt"), table).unwrap();
+    lock_dir(dir).unwrap();
+}
+
+#[test]
+fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = MOCK
+        .split("/bin/cat > point_lensed.dat")
+        .next()
+        .unwrap()
+        .to_owned()
+        + &format!(
+            "/bin/cp {} point_lensed.dat\n",
+            dir.path().join("lensed.txt").display()
+        );
+    let block = "std.cosmology.cmb.act_dr6_floor::early";
+    let run = |column| {
+        write_act_point(dir.path(), column);
+        let pins = install_mock(dir.path(), &mock);
+        success_receipt(
+            dir.path(),
+            camb(
+                dir.path(),
+                "std.cosmology.cmb.act_dr6_floor",
+                Path::new("camb"),
+                &pins,
+            )
+            .arg("--no-cache"),
+        )
+    };
+    let shifted = run(3);
+    let point = shifted.body.backend_point.as_ref().unwrap();
+    assert_eq!(point.quantities.len(), 3 * 5750);
+    assert_eq!(point.quantities["tt576"].quantity, "camb.lensed_tt[576]");
+    assert!(point.configuration.contains("l_max_scalar = 7325"));
+    let finding = &shifted.body.findings[block];
+    assert!(finding.measures["supersession"].starts_with("planck_pr4_camspec_compressed -> "));
+    assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
+
+    // Interval forward substitution through the 135 correlated bands widens the
+    // enclosure far beyond the six printed digits, so the LCDM point stays open.
+    let lcdm = run(2);
+    let finding = &lcdm.body.findings[block];
+    assert_eq!(finding.disposition.class_key(), "unresolved", "{finding:?}");
+}
