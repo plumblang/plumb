@@ -351,7 +351,7 @@ pub fn is_known_unit(symbol: &str) -> bool {
 }
 
 /// Fold a manifest's product or quotient of unit symbols with integer powers.
-pub(crate) fn fold_unit_text<T>(
+pub fn fold_unit_text<T>(
     text: &str,
     mut value: T,
     mut combine: impl FnMut(T, &str, i32) -> Option<T>,

@@ -70,7 +70,7 @@ impl MemoryStore {
         self.blobs.get(sha256)
     }
 
-    pub(crate) fn extend_from(&mut self, other: &MemoryStore) {
+    pub fn extend_from(&mut self, other: &MemoryStore) {
         self.paths
             .extend(other.paths.iter().map(|(k, v)| (k.clone(), v.clone())));
         self.blobs
@@ -273,7 +273,7 @@ impl ParseCache {
         parsed
     }
 
-    pub(crate) fn extend_from(&mut self, other: &ParseCache) {
+    pub fn extend_from(&mut self, other: &ParseCache) {
         self.0.extend(
             other
                 .0
@@ -329,12 +329,12 @@ impl Prepared {
         Ok(())
     }
 
-    pub(crate) fn obligation_order(&self) -> &[String] {
+    pub fn obligation_order(&self) -> &[String] {
         &self.plan.0
     }
 }
 
-pub(crate) struct ParitySession<'a> {
+pub struct ParitySession<'a> {
     theory: &'a str,
     scope: &'a str,
     names: WitnessScope,
@@ -342,7 +342,7 @@ pub(crate) struct ParitySession<'a> {
 }
 
 impl<'a> ParitySession<'a> {
-    pub(crate) fn new(theory: &'a str, scope: &'a str) -> Self {
+    pub fn new(theory: &'a str, scope: &'a str) -> Self {
         Self {
             theory,
             scope,
@@ -351,7 +351,7 @@ impl<'a> ParitySession<'a> {
         }
     }
 
-    pub(crate) fn prepare_point(
+    pub fn prepare_point(
         &mut self,
         parsed: &ParsedProgram,
         store: &dyn ArtifactStore,
@@ -393,7 +393,7 @@ pub fn prepare(
     .prepare(store, audit)
 }
 
-pub(crate) struct ParsedProgram {
+pub struct ParsedProgram {
     entry_modules: Vec<Module>,
     entry_names: BTreeSet<String>,
     library_modules: BTreeMap<String, Module>,
@@ -403,7 +403,7 @@ pub(crate) struct ParsedProgram {
 }
 
 impl ParsedProgram {
-    pub(crate) fn entry_theory_members(&mut self, name: &str) -> Option<&mut [Spanned<Member>]> {
+    pub fn entry_theory_members(&mut self, name: &str) -> Option<&mut [Spanned<Member>]> {
         self.entry_modules
             .iter_mut()
             .flat_map(|module| &mut module.items)
@@ -415,7 +415,7 @@ impl ParsedProgram {
             })
     }
 
-    pub(crate) fn unauthorized_backend_scope(
+    pub fn unauthorized_backend_scope(
         &self,
         scope: &str,
         provider: &str,
@@ -462,11 +462,11 @@ impl ParsedProgram {
             .map(str::to_owned))
     }
 
-    pub(crate) fn entry_name(&self) -> Option<&str> {
+    pub fn entry_name(&self) -> Option<&str> {
         self.all_sources.first().map(|s| s.name.as_str())
     }
 
-    pub(crate) fn read(
+    pub fn read(
         sources: &[SourceFile],
         library_sources: &BTreeMap<String, SourceFile>,
         external_audit: bool,
@@ -571,7 +571,7 @@ impl ParsedProgram {
         })
     }
 
-    pub(crate) fn prepare(
+    pub fn prepare(
         &self,
         store: &dyn ArtifactStore,
         audit: Option<&audit::Audit<'_>>,
@@ -832,7 +832,7 @@ pub fn check_with_lean_evidence(
 ) -> Report {
     check_with_memo(prepared, evidence, audit, &CertificateSession::default())
 }
-pub(crate) fn check_with_memo(
+pub fn check_with_memo(
     prepared: &Prepared,
     evidence: &LeanEvidence,
     audit: Option<&audit::Audit<'_>>,
@@ -1339,7 +1339,7 @@ pub fn has_errors(diagnostics: &[Diagnostic]) -> bool {
         .any(|diag| diag.severity == Severity::Error)
 }
 
-pub(crate) fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
+pub fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
     Report {
         backend_point: None,
         audit_summary: None,

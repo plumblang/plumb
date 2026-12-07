@@ -27,7 +27,7 @@ pub(crate) type AxesRoles = BTreeMap<String, Vec<Option<String>>>;
 type RowCoordinates<'a> = BTreeMap<String, BTreeSet<Option<&'a str>>>;
 
 #[derive(Clone, Copy)]
-pub(crate) enum Owner<'p> {
+pub enum Owner<'p> {
     Bridge(&'p ResolvedBridge),
     Reduction(&'p ResolvedReduction),
 }
@@ -80,7 +80,7 @@ pub(crate) struct Producer<'p> {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) enum PlanError {
+pub enum PlanError {
     /// No producer reaches `role`, which the comparison or another arm reads.
     Missing { role: String, detail: String },
     Ambiguous {
@@ -91,11 +91,11 @@ pub(crate) enum PlanError {
 }
 
 /// The roles a comparison needs from one theory, each with the arm that produces it.
-pub(crate) struct Plan<'p> {
+pub struct Plan<'p> {
     p: &'p ResolvedProgram,
     scopes: Vec<&'p ResolvedScope>,
     /// The theory whose parameters and defs every bridge arm reads, inherited bridges included.
-    pub(crate) theory: Option<&'p ResolvedTheory>,
+    pub theory: Option<&'p ResolvedTheory>,
     producers: BTreeMap<String, Producer<'p>>,
     /// The roles the comparison asked for, in the order it reads them.
     needed: Vec<String>,
@@ -189,7 +189,7 @@ pub fn has_authority(p: &ResolvedProgram, scopes: &[&ResolvedScope], path: &Path
         })
 }
 
-pub(crate) fn theory_grant_authorized(
+pub fn theory_grant_authorized(
     p: &ResolvedProgram,
     scopes: &[&ResolvedScope],
     grant: &Path,
@@ -294,7 +294,7 @@ fn preserves_constraints(program: &ElaboratedProgram, chain: &[&ResolvedTheory])
     })
 }
 
-pub(crate) fn has_theory_authority(program: &ElaboratedProgram, theory: &ResolvedTheory) -> bool {
+pub fn has_theory_authority(program: &ElaboratedProgram, theory: &ResolvedTheory) -> bool {
     let p = &program.resolved;
     let Some(scope) = p.audit_scope.as_ref().and_then(|name| p.scopes.get(name)) else {
         return true;
@@ -452,7 +452,7 @@ fn shadows_inherited_member(
     })
 }
 
-pub(crate) fn check_variant_relaxations(program: &ElaboratedProgram) -> Vec<Diagnostic> {
+pub fn check_variant_relaxations(program: &ElaboratedProgram) -> Vec<Diagnostic> {
     let p = &program.resolved;
     let mut diagnostics = Vec::new();
     let mut checked = BTreeSet::new();
@@ -1013,7 +1013,7 @@ impl<'p> Plan<'p> {
     }
 
     /// Every bridge and reduction the plan evaluates, once each, in role order.
-    pub(crate) fn owners(&self) -> Vec<Owner<'p>> {
+    pub fn owners(&self) -> Vec<Owner<'p>> {
         let mut out: Vec<Owner<'p>> = Vec::new();
         for producer in self.producers.values() {
             if !out.iter().any(|o| o.same(producer.owner)) {
@@ -1088,7 +1088,7 @@ impl<'p> Plan<'p> {
     }
 
     /// The arms of `owner` the plan evaluates.
-    pub(crate) fn arms_of(&self, owner: Owner<'p>) -> Vec<&'p Arm> {
+    pub fn arms_of(&self, owner: Owner<'p>) -> Vec<&'p Arm> {
         self.producers
             .values()
             .filter(|producer| producer.owner.same(owner))
@@ -1257,7 +1257,7 @@ impl<'p> Plan<'p> {
     }
 
     /// Assumptions the plan's bridges and reductions vouch for, with the declaration that grants each.
-    pub(crate) fn grants(&self) -> Vec<(&'p Path, &'p str)> {
+    pub fn grants(&self) -> Vec<(&'p Path, &'p str)> {
         let mut out = Vec::new();
         for owner in self.owners() {
             out.extend(self.effective_grants(owner).map(|g| (g, owner.name())));
@@ -1266,7 +1266,7 @@ impl<'p> Plan<'p> {
     }
 
     /// Parameters of the theory that the evaluated prediction and rule arms read.
-    pub(crate) fn parameters_read(&self) -> BTreeSet<&'p str> {
+    pub fn parameters_read(&self) -> BTreeSet<&'p str> {
         self.parameters_read_by(self.producers.values().copied())
     }
 
@@ -1371,7 +1371,7 @@ impl<'p> Plan<'p> {
     }
 
     /// Binders supplied by a row coordinate or an explicit call, for each way the arm is reached.
-    pub(crate) fn arm_locals(&self, arm: &'p Arm) -> Vec<Vec<&'p str>> {
+    pub fn arm_locals(&self, arm: &'p Arm) -> Vec<Vec<&'p str>> {
         self.arm_bindings.get(&arm.label.dotted()).map_or_else(
             || vec![Vec::new()],
             |bindings| bindings.iter().cloned().collect(),
@@ -1441,7 +1441,7 @@ pub(crate) fn observable_roles(
 
 /// The model of a comparison when it is a theory or a bridge.
 #[derive(Clone, Copy)]
-pub(crate) enum ModelRef<'p> {
+pub enum ModelRef<'p> {
     Theory(&'p ResolvedTheory),
     Bridge(&'p ResolvedBridge),
 }
@@ -1456,7 +1456,7 @@ fn prediction_targets(p: &ResolvedProgram, theory: &ResolvedTheory) -> BTreeSet<
 }
 
 /// Grants supplied by the theory's effective predictions, independent of the roles a scope tests.
-pub(crate) fn theory_bridge_grants<'p>(
+pub fn theory_bridge_grants<'p>(
     program: &'p ElaboratedProgram,
     theory: &'p ResolvedTheory,
 ) -> Vec<&'p Path> {
@@ -1473,7 +1473,7 @@ pub(crate) fn theory_bridge_grants<'p>(
         .collect()
 }
 
-pub(crate) fn effective_theory_grants(
+pub fn effective_theory_grants(
     program: &ElaboratedProgram,
     theory: &ResolvedTheory,
 ) -> BTreeSet<SymbolId> {
@@ -1487,7 +1487,7 @@ pub(crate) fn effective_theory_grants(
 }
 
 /// Premises available before a comparison evaluates any of its role producers.
-pub(crate) struct ConditioningPremises {
+pub struct ConditioningPremises {
     pub(crate) compare: BTreeSet<String>,
     pub(crate) theory: BTreeSet<String>,
     pub(crate) candidate: BTreeSet<String>,
@@ -1656,7 +1656,7 @@ fn explore_plan_premises(
     Some((common, rule_supplied))
 }
 
-pub(crate) fn routing_rule_grants(
+pub fn routing_rule_grants(
     program: &ElaboratedProgram,
     theory: &ResolvedTheory,
     compare: &ResolvedCompare,
@@ -1721,7 +1721,7 @@ pub(crate) fn missing_role_grants(
     grants
 }
 
-pub(crate) fn standalone_bridge_grants<'p>(
+pub fn standalone_bridge_grants<'p>(
     program: &'p ElaboratedProgram,
     bridge: &'p ResolvedBridge,
 ) -> Vec<&'p Path> {
@@ -1807,7 +1807,7 @@ fn observation_coordinates<'p>(
     (roles, row_coordinates)
 }
 
-pub(crate) fn surviving_compare_grants<'p>(
+pub fn surviving_compare_grants<'p>(
     program: &'p ElaboratedProgram,
     compare: &ResolvedCompare,
     premises: &ConditioningPremises,
@@ -1901,7 +1901,7 @@ pub fn compare_carries_ontology(program: &ElaboratedProgram, compare: &ResolvedC
 
 /// The plan of a comparison against a theory or a bridge, for the roles of the observations whose
 /// rows are known. `None` for any other model.
-pub(crate) fn compare_plan<'p>(
+pub fn compare_plan<'p>(
     p: &'p ResolvedProgram,
     program: Option<&ElaboratedProgram>,
     compare: &ResolvedCompare,
@@ -1913,10 +1913,10 @@ pub(crate) fn compare_plan<'p>(
 }
 
 /// A role no prediction or rule chain of the compared model reaches.
-pub(crate) struct MissingRole {
-    pub(crate) observation: String,
-    pub(crate) role: String,
-    pub(crate) coordinate_axes: BTreeSet<String>,
+pub struct MissingRole {
+    pub observation: String,
+    pub role: String,
+    pub coordinate_axes: BTreeSet<String>,
 }
 
 /// Every role of the comparison's observations, and every role their arms read, that the model

@@ -58,7 +58,7 @@ pub(super) fn method_arg_text(arg: &MethodArg) -> String {
     }
 }
 
-pub(crate) fn quoted(text: &str) -> String {
+pub fn quoted(text: &str) -> String {
     let mut out = String::from("\"");
     for ch in text.chars() {
         match ch {
@@ -952,7 +952,7 @@ fn literal_text(value: &Decimal) -> String {
         .unwrap_or_else(|| decimal_text(value))
 }
 
-pub(crate) fn input_bound_text(bound: &RuleInputBound<'_>) -> String {
+pub fn input_bound_text(bound: &RuleInputBound<'_>) -> String {
     let input = bound.modulus.map_or_else(
         || bound.role.to_owned(),
         |m| format!("mod({}, {})", bound.role, expr_text(m, 0)),
@@ -965,7 +965,7 @@ pub(crate) fn input_bound_text(bound: &RuleInputBound<'_>) -> String {
     )
 }
 
-pub(crate) fn expr_text(expr: &Expr, min_bp: u8) -> String {
+pub fn expr_text(expr: &Expr, min_bp: u8) -> String {
     let (text, bp) = match &expr.kind {
         ExprKind::Number(value) => (literal_text(value), u8::MAX),
         ExprKind::Quantity { value, unit } => (
@@ -1226,7 +1226,7 @@ fn domain_text(domain: &Domain) -> String {
     }
 }
 
-pub(crate) fn type_text(ty: &Type) -> String {
+pub fn type_text(ty: &Type) -> String {
     match ty {
         Type::Named { name, args, .. } if args.is_empty() => name.text.clone(),
         Type::Named { name, args, .. } => format!(
@@ -1327,7 +1327,7 @@ fn interval_text(lo: &Expr, hi: &Expr) -> String {
     }
 }
 
-pub(crate) fn bindings_text(bindings: &[Binding]) -> String {
+pub fn bindings_text(bindings: &[Binding]) -> String {
     join(bindings.iter().map(|b| match &b.value {
         BindingValue::Exact(value) => format!("{} = {}", b.name.text, expr_text(value, 0)),
         BindingValue::Interval { lo, hi } => {
@@ -1344,7 +1344,7 @@ fn paths_text(paths: &[Path]) -> String {
     join(paths.iter().map(Path::dotted))
 }
 
-pub(crate) fn replacement_budget_text(budget: &ReplacementBudget) -> String {
+pub fn replacement_budget_text(budget: &ReplacementBudget) -> String {
     format!(
         "when {} accept {}",
         paths_text(&budget.observed),

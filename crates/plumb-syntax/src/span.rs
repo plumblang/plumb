@@ -35,7 +35,7 @@ pub struct SourceFile {
     pub id: FileId,
     pub name: String,
     pub text: String,
-    pub(crate) workspace_module: Option<String>,
+    pub workspace_module: Option<String>,
     line_starts: Vec<u32>,
 }
 
@@ -72,7 +72,7 @@ impl SourceFile {
         ((idx + 1) as u32, col)
     }
 
-    pub(crate) fn floor_boundary(&self, offset: u32) -> usize {
+    pub fn floor_boundary(&self, offset: u32) -> usize {
         let mut offset = (offset as usize).min(self.text.len());
         while !self.text.is_char_boundary(offset) {
             offset -= 1;

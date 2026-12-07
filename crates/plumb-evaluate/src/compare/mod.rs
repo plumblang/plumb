@@ -36,7 +36,7 @@ pub mod consistency;
 #[doc(hidden)]
 pub mod factors;
 mod fit;
-pub(crate) use fit::{check_emissions, evaluate_fit};
+pub use fit::{check_emissions, evaluate_fit};
 mod correlated;
 #[doc(hidden)]
 pub mod eval;
@@ -50,7 +50,7 @@ mod systematics;
 #[doc(hidden)]
 pub mod validated;
 use eval::*;
-pub(crate) use eval::{ConstVal, LiteralSite, eval_const_expr, literal_site};
+pub use eval::{ConstVal, LiteralSite, eval_const_expr, literal_site};
 use forward::*;
 pub use forward::{box_narrowed, carried_ontology, conditioning_premises, row_coordinate_names};
 use kernels::*;
@@ -66,11 +66,11 @@ const MAX_POLY_TERMS: usize = 4_096;
 const MAX_POLY_DEGREE: u32 = 64;
 const REPORT_BITS: usize = 64;
 
-pub(crate) type Factors = BTreeMap<String, std::sync::Arc<plumb_domain::Factor>>;
+pub type Factors = BTreeMap<String, std::sync::Arc<plumb_domain::Factor>>;
 
 #[doc(hidden)]
 pub struct ComparisonMemo<'a> {
-    pub(crate) certificates: &'a CertificateSession<'a>,
+    pub certificates: &'a CertificateSession<'a>,
     integrals: consistency::IntegralMemo,
     selected_parameters: RefCell<BTreeMap<String, BTreeSet<String>>>,
 }
@@ -85,7 +85,7 @@ impl<'a> ComparisonMemo<'a> {
         }
     }
 
-    pub(crate) fn parameters_read(&self, comparison: &str) -> Option<BTreeSet<String>> {
+    pub fn parameters_read(&self, comparison: &str) -> Option<BTreeSet<String>> {
         self.selected_parameters.borrow().get(comparison).cloned()
     }
 
@@ -150,7 +150,7 @@ pub fn evaluate_compare(program: &ElaboratedProgram, compare: &ResolvedCompare) 
         &[],
     )
 }
-pub(crate) fn evaluate_compare_with_memo(
+pub fn evaluate_compare_with_memo(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
     memo: &ComparisonMemo<'_>,

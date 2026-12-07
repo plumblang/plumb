@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-pub(crate) fn closest_names<'a>(
+pub fn closest_names<'a>(
     query: &str,
     candidates: impl IntoIterator<Item = &'a str>,
     limit: usize,

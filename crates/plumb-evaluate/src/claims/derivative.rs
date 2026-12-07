@@ -325,7 +325,7 @@ fn shield_high_powers(s: &Scalar) -> Scalar {
 /// Expands a candidate expression into rational/algebraic normal form (inlining candidate `let`s
 /// and candidate `def`s while keeping library symbols opaque) and inserts every distinct
 /// non-structural rational coefficient or constant subterm into `out`.
-pub(crate) fn collect_non_structural_terms<'p>(
+pub fn collect_non_structural_terms<'p>(
     program: &'p ResolvedProgram,
     theory: Option<&'p str>,
     expr: &Expr,

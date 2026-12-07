@@ -57,7 +57,7 @@ fn decimal(s: &str) -> bool {
         && int.bytes().chain(frac.bytes()).all(|b| b.is_ascii_digit())
 }
 
-pub(crate) fn column_help<'a>(name: &str, columns: impl IntoIterator<Item = &'a str>) -> String {
+pub fn column_help<'a>(name: &str, columns: impl IntoIterator<Item = &'a str>) -> String {
     let columns: Vec<_> = columns.into_iter().collect();
     let suggestion = closest_names(name, columns.iter().copied(), 1)
         .first()

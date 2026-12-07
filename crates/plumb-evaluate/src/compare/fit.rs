@@ -45,7 +45,7 @@ pub(super) fn emission(
     normalized.affine_terms(&ids)
 }
 
-pub(crate) fn check_emissions(prog: &ElaboratedProgram) -> Vec<Diagnostic> {
+pub fn check_emissions(prog: &ElaboratedProgram) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
     for f in prog.resolved.fits.values() {
         let f = &f.decl;
@@ -497,7 +497,7 @@ impl FitData {
     }
 }
 
-pub(crate) fn evaluate_fit(
+pub fn evaluate_fit(
     prog: &ElaboratedProgram,
     fit: &ResolvedFit,
     memo: &CertificateSession,

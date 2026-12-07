@@ -311,7 +311,7 @@ impl Diagnostic {
         self
     }
 
-    pub(crate) fn syntax_error(
+    pub fn syntax_error(
         code: Code,
         span: Span,
         message: impl Into<String>,

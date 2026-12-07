@@ -35,7 +35,7 @@ const PRELUDE_FUNCTIONS: &[&str] = &[
 ];
 
 const PRELUDE_CONSTANTS: &[&str] = &["inf", "ones", "pi"];
-pub(crate) fn is_prelude_symbol(name: &str) -> bool {
+pub fn is_prelude_symbol(name: &str) -> bool {
     PRELUDE_CONSTANTS.contains(&name)
         || PRELUDE_FUNCTIONS.contains(&name)
         || MATH_BUILTINS.contains(&name)
@@ -122,13 +122,13 @@ pub fn resolve_program(
 
 /// The declaration namespace before path rewriting and member inheritance.
 #[derive(Default)]
-pub(crate) struct WitnessScope {
+pub struct WitnessScope {
     program: ResolvedProgram,
     names: Names,
 }
 
 impl WitnessScope {
-    pub(crate) fn resolve(&self, witness: &mut BTreeMap<String, Expr>) -> Vec<Diagnostic> {
+    pub fn resolve(&self, witness: &mut BTreeMap<String, Expr>) -> Vec<Diagnostic> {
         let mut diagnostics = Vec::new();
         let mut resolver = Resolver::new(&self.program, &self.names, &mut diagnostics);
         resolver.check_witness(witness);
@@ -139,7 +139,7 @@ impl WitnessScope {
     }
 }
 
-pub(crate) fn resolve_with_witness(
+pub fn resolve_with_witness(
     entry_modules: &[Module],
     library: &BTreeMap<String, Module>,
     entry_names: &BTreeSet<String>,
@@ -794,7 +794,7 @@ fn record_imports(program: &mut ResolvedProgram, module_name: &str, module: &Mod
     }
 }
 
-pub(crate) fn item_name(item: &Item) -> Option<String> {
+pub fn item_name(item: &Item) -> Option<String> {
     match &item.kind {
         ItemKind::Fit(fit) => Some(fit.name.text.clone()),
         ItemKind::Assumption { name, .. }

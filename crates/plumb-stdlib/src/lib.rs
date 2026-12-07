@@ -2,14 +2,14 @@ use std::collections::BTreeMap;
 
 pub const EMBEDDED_STD_LOCK: &str = include_str!("../../../std/lock.json");
 pub const STD_FILE_ID_BASE: u32 = 0x8000_0000;
-pub(crate) const STD_ARTIFACT_PREFIX: &str = "std::";
-pub(crate) const STD_ARTIFACT_SEAL: &str = "std::/sealed";
+pub const STD_ARTIFACT_PREFIX: &str = "std::";
+pub const STD_ARTIFACT_SEAL: &str = "std::/sealed";
 
-pub(crate) fn is_std_module(name: &str) -> bool {
+pub fn is_std_module(name: &str) -> bool {
     name == "std" || name.starts_with("std.")
 }
 
-pub(crate) fn is_std_source_path(path: &str) -> bool {
+pub fn is_std_source_path(path: &str) -> bool {
     let normalized = path.replace('\\', "/");
     normalized
         .strip_prefix("std/")

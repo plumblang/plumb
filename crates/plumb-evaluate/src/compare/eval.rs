@@ -3475,27 +3475,27 @@ pub(super) fn domain() -> EvalError {
 
 /// Evaluated value and physical dimension of a pure candidate constant expression.
 #[derive(Clone)]
-pub(crate) struct ConstVal {
+pub struct ConstVal {
     real: Real,
     dim: Option<DimRatVec>,
 }
 
 impl ConstVal {
-    pub(crate) fn one() -> Self {
+    pub fn one() -> Self {
         Self {
             real: Real::Exact(q_one()),
             dim: Some(DimRatVec::ZERO),
         }
     }
 
-    pub(crate) fn neg(&self) -> Self {
+    pub fn neg(&self) -> Self {
         Self {
             real: self.real.neg(),
             dim: self.dim,
         }
     }
 
-    pub(crate) fn add(&self, rhs: &Self) -> Option<Self> {
+    pub fn add(&self, rhs: &Self) -> Option<Self> {
         let dim = match (self.dim, rhs.dim) {
             (Some(a), Some(b)) if a == b => Some(a),
             (Some(a), Some(_)) if rhs.real.iv().is_zero() => Some(a),
@@ -3521,7 +3521,7 @@ impl ConstVal {
         })
     }
 
-    pub(crate) fn mul(&self, rhs: &Self) -> Option<Self> {
+    pub fn mul(&self, rhs: &Self) -> Option<Self> {
         let dim = match (self.dim, rhs.dim) {
             (Some(a), Some(b)) => a.checked_add(b),
             _ => None,
@@ -3532,7 +3532,7 @@ impl ConstVal {
         })
     }
 
-    pub(crate) fn div(&self, rhs: &Self) -> Option<Self> {
+    pub fn div(&self, rhs: &Self) -> Option<Self> {
         let dim = match (self.dim, rhs.dim) {
             (Some(a), Some(b)) => a.checked_sub(b),
             _ => None,
@@ -3544,7 +3544,7 @@ impl ConstVal {
     }
 
     /// Structural constants: exact zero in any unit, or exact dimensionless `±1`, `±2`, `±1/2`.
-    pub(crate) fn is_structural(&self) -> bool {
+    pub fn is_structural(&self) -> bool {
         if self.real.iv().is_zero() {
             return true;
         }
@@ -3561,9 +3561,9 @@ impl ConstVal {
     }
 }
 
-pub(crate) type LiteralSite = (plumb_syntax::span::Span, Option<String>);
+pub type LiteralSite = (plumb_syntax::span::Span, Option<String>);
 
-pub(crate) fn literal_site(expr: &Expr, owner: Option<&ResolvedTheory>) -> LiteralSite {
+pub fn literal_site(expr: &Expr, owner: Option<&ResolvedTheory>) -> LiteralSite {
     (expr.span, owner.map(|theory| theory.name.clone()))
 }
 
@@ -3571,7 +3571,7 @@ pub(crate) fn literal_site(expr: &Expr, owner: Option<&ResolvedTheory>) -> Liter
 /// pure math builtins, constant `let` bindings, and 0-argument candidate definitions (no free
 /// parameters, binders, or library symbols). Records every inlined 0-argument candidate `def` body
 /// location and theory instance in `inlined`.
-pub(crate) fn eval_const_expr(
+pub fn eval_const_expr(
     program: &ElaboratedProgram,
     owner: Option<&ResolvedTheory>,
     expr: &Expr,

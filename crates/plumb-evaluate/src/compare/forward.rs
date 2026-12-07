@@ -3,7 +3,7 @@ use crate::roles::{ConditioningPremises, incomplete_plan_premises, missing_role_
 use plumb_syntax::ir::ResolvedReduction;
 use plumb_syntax::{ast::BindingValue, elab, elab::check_bound_arm_dimensions, ir::Dim};
 
-pub(crate) fn carried_ontology<'a>(
+pub fn carried_ontology<'a>(
     p: &'a ResolvedProgram,
     roots: &[&str],
     target: &Target<'a>,
@@ -155,7 +155,7 @@ fn model_premises(
     out
 }
 
-pub(crate) fn conditioning_premises(
+pub fn conditioning_premises(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
 ) -> ConditioningPremises {
@@ -325,7 +325,7 @@ fn axis_binding_error(observation: &str, row: &str, detail: String) -> Halt {
     )
 }
 
-pub(crate) fn row_coordinate_names(text: &str) -> Vec<String> {
+pub fn row_coordinate_names(text: &str) -> Vec<String> {
     parse_coordinate(text)
         .map(|coords| coords.into_iter().map(|c| c.name).collect())
         .unwrap_or_default()
@@ -357,7 +357,7 @@ pub(super) fn bounded_limit(bound: &Expr) -> Result<Option<&Expr>, String> {
     }
 }
 
-pub(crate) fn box_narrowed(prog: &ElaboratedProgram, child: &Param, ancestor: &Param) -> bool {
+pub fn box_narrowed(prog: &ElaboratedProgram, child: &Param, ancestor: &Param) -> bool {
     if child.bounds == ancestor.bounds {
         return true;
     }

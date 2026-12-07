@@ -2,7 +2,7 @@ use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::Zero;
 
-pub(crate) const MAX_EXP10: u32 = 10_000;
+pub const MAX_EXP10: u32 = 10_000;
 
 fn q_from_decimal_str(text: &str) -> Option<BigRational> {
     let s = text.trim();

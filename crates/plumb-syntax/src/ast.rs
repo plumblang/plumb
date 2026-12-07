@@ -47,13 +47,13 @@ pub struct Ident {
 pub struct Path {
     // Resolved declaration keys may share a spelling with a lexical binder.
     #[serde(skip)]
-    pub(crate) declaration: bool,
+    pub declaration: bool,
     pub segments: Vec<Ident>,
     pub span: Span,
 }
 
 impl Path {
-    pub(crate) fn named(text: &str, span: Span) -> Self {
+    pub fn named(text: &str, span: Span) -> Self {
         Self {
             declaration: false,
             segments: text
@@ -79,7 +79,7 @@ impl Path {
 /// Resolved builtins use a key outside the declaration namespace.
 pub(crate) const BUILTIN_PREFIX: &str = "@builtin:";
 
-pub(crate) const MATH_BUILTINS: &[&str] = &[
+pub const MATH_BUILTINS: &[&str] = &[
     "abs",
     "sin",
     "cos",
@@ -106,12 +106,12 @@ pub(crate) const MATH_BUILTINS: &[&str] = &[
 ];
 
 impl Path {
-    pub(crate) fn display_name(&self) -> String {
+    pub fn display_name(&self) -> String {
         self.builtin_ref()
             .map_or_else(|| self.dotted(), str::to_owned)
     }
 
-    pub(crate) fn builtin_ref(&self) -> Option<&str> {
+    pub fn builtin_ref(&self) -> Option<&str> {
         let [name] = self.segments.as_slice() else {
             return None;
         };
@@ -387,7 +387,7 @@ pub struct Def {
 }
 
 impl Def {
-    pub(crate) fn expressions(&self) -> impl DoubleEndedIterator<Item = &Expr> {
+    pub fn expressions(&self) -> impl DoubleEndedIterator<Item = &Expr> {
         self.guard.iter().chain(std::iter::once(&self.body))
     }
 }
@@ -493,7 +493,7 @@ pub enum MethodArg {
 }
 
 impl MethodArg {
-    pub(crate) fn is_refutation(&self) -> bool {
+    pub fn is_refutation(&self) -> bool {
         matches!(self, Self::LeanRefute(_) | Self::Lake { refute: true, .. })
     }
 }
@@ -511,7 +511,7 @@ pub enum ScopePolicy {
 }
 
 impl ScopePolicy {
-    pub(crate) fn text(&self) -> String {
+    pub fn text(&self) -> String {
         match self {
             Self::Backend(name) => format!("backend {name}"),
             Self::Baseline(path) => format!("baseline {}", path.dotted()),
@@ -569,7 +569,7 @@ pub enum ScopeEntry {
     },
 }
 
-pub(crate) fn is_alpha_cut(expr: &Expr) -> bool {
+pub fn is_alpha_cut(expr: &Expr) -> bool {
     let ExprKind::Chain { first, links } = &expr.kind else {
         return false;
     };
@@ -739,7 +739,7 @@ pub struct Emission {
 }
 
 impl FitDecl {
-    pub(crate) fn observations_with_pins(&self) -> impl Iterator<Item = &Path> {
+    pub fn observations_with_pins(&self) -> impl Iterator<Item = &Path> {
         self.observed
             .iter()
             .chain(self.clauses.iter().filter_map(|c| match &c.node {
@@ -858,12 +858,12 @@ pub(crate) fn prop_exprs<'e>(
     }
 }
 
-pub(crate) fn visit_names<'e>(expr: &'e Expr, f: &mut impl FnMut(&'e Path)) {
+pub fn visit_names<'e>(expr: &'e Expr, f: &mut impl FnMut(&'e Path)) {
     free_names(expr, &mut Vec::new(), &mut |path, _| f(path));
 }
 
 /// Calls `f` with every name in `e` not bound by `locals`, plus any selected table column.
-pub(crate) fn free_names<'e>(
+pub fn free_names<'e>(
     e: &'e Expr,
     locals: &mut Vec<&'e str>,
     f: &mut impl FnMut(&'e Path, Option<&'e str>),
@@ -872,7 +872,7 @@ pub(crate) fn free_names<'e>(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NameUse<'e> {
+pub enum NameUse<'e> {
     FoldSource,
     FoldShape,
     Value,
@@ -882,7 +882,7 @@ pub(crate) enum NameUse<'e> {
 }
 
 impl<'e> NameUse<'e> {
-    pub(crate) fn column(&self) -> Option<&'e str> {
+    pub fn column(&self) -> Option<&'e str> {
         match self {
             Self::TableColumn(column) | Self::InterpolationColumn(column) => Some(column),
             Self::Value | Self::Call | Self::FoldSource | Self::FoldShape => None,
@@ -890,7 +890,7 @@ impl<'e> NameUse<'e> {
     }
 }
 
-pub(crate) fn expression_names<'e: 'l, 'l>(
+pub fn expression_names<'e: 'l, 'l>(
     e: &'e Expr,
     locals: &mut Vec<&'l str>,
     include_bound_calls: bool,
@@ -912,7 +912,7 @@ pub(crate) fn data_names<'e>(
     });
 }
 
-pub(crate) fn row_columns<'e>(
+pub fn row_columns<'e>(
     binder: &str,
     exprs: impl IntoIterator<Item = &'e Expr>,
 ) -> std::collections::BTreeSet<&'e str> {
@@ -929,7 +929,7 @@ pub(crate) fn row_columns<'e>(
     columns
 }
 
-pub(crate) fn proposition_names<'e>(
+pub fn proposition_names<'e>(
     prop: &'e Prop,
     locals: &mut Vec<&'e str>,
     data_only: Option<&dyn Fn(&Path) -> bool>,
@@ -994,7 +994,7 @@ pub(crate) fn proposition_names<'e>(
     }
 }
 
-pub(crate) fn walk_expression_names<'e: 'l, 'l>(
+pub fn walk_expression_names<'e: 'l, 'l>(
     e: &'e Expr,
     locals: &mut Vec<&'l str>,
     include_bound_calls: bool,
@@ -1189,7 +1189,7 @@ pub struct RuleInputBound<'a> {
 }
 
 impl Stage {
-    pub(crate) fn model_coordinate(&self) -> Option<(&Expr, &Path, &Path)> {
+    pub fn model_coordinate(&self) -> Option<(&Expr, &Path, &Path)> {
         let Stage::Select {
             mode: SelectMode::ModelCoordinate,
             predicate,
@@ -1214,7 +1214,7 @@ impl Stage {
 }
 
 impl Expr {
-    pub(crate) fn positional_range(&self) -> Option<(&Expr, &Expr)> {
+    pub fn positional_range(&self) -> Option<(&Expr, &Expr)> {
         let ExprKind::Call { callee, args } = &self.kind else {
             return None;
         };
@@ -1303,11 +1303,11 @@ impl Expr {
         None
     }
 
-    pub(crate) fn contains_derivative(&self) -> bool {
+    pub fn contains_derivative(&self) -> bool {
         self.any_subexpression(&|expr| matches!(expr.kind, ExprKind::Deriv { .. }))
     }
 
-    pub(crate) fn indexes(&self, name: &str) -> bool {
+    pub fn indexes(&self, name: &str) -> bool {
         self.any_subexpression(&|expr| {
             matches!(&expr.kind, ExprKind::Index { base, .. }
                 if matches!(&base.kind, ExprKind::Name(path)
@@ -1315,7 +1315,7 @@ impl Expr {
         })
     }
 
-    pub(crate) fn has_discrete_access(&self) -> bool {
+    pub fn has_discrete_access(&self) -> bool {
         self.any_subexpression(&|e| match &e.kind {
             ExprKind::Lookup { .. } | ExprKind::RowIndex { .. } => true,
             ExprKind::Fold { op, over, .. } => {
@@ -1325,7 +1325,7 @@ impl Expr {
         })
     }
 
-    pub(crate) fn any_subexpression(&self, test: &impl Fn(&Expr) -> bool) -> bool {
+    pub fn any_subexpression(&self, test: &impl Fn(&Expr) -> bool) -> bool {
         if test(self) {
             return true;
         }
@@ -1366,7 +1366,7 @@ impl Expr {
         }
     }
 
-    pub(crate) fn reads(&self, name: &str) -> bool {
+    pub fn reads(&self, name: &str) -> bool {
         let mut found = false;
         expression_names(self, &mut Vec::new(), false, &mut |p, usage| {
             found |= !matches!(
@@ -1379,7 +1379,7 @@ impl Expr {
     }
 }
 
-pub(crate) struct InterpolationCall<'a> {
+pub struct InterpolationCall<'a> {
     pub table: &'a Path,
     pub x_column: &'a str,
     pub y_column: &'a str,
@@ -1389,7 +1389,7 @@ pub(crate) struct InterpolationCall<'a> {
 }
 
 impl<'a> InterpolationCall<'a> {
-    pub(crate) fn parse(name: &str, args: &'a [Arg]) -> Option<Self> {
+    pub fn parse(name: &str, args: &'a [Arg]) -> Option<Self> {
         let monotone = match name {
             "interp_linear" => false,
             "interp_monotone" => true,

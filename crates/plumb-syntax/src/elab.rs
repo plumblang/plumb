@@ -31,13 +31,13 @@ const AXES_SCHEMA: &str = "plumb.axis_manifest/v1";
 const TABLE_SCHEMA: &str = "plumb.table/v1";
 const MATRIX_SCHEMA: &str = "plumb.matrix/v1";
 
-pub(crate) type DefDimensions = BTreeMap<(String, String), Dim>;
+pub type DefDimensions = BTreeMap<(String, String), Dim>;
 
 type RoleArm<'p> = (Option<&'p ResolvedTheory>, &'p Arm);
 type RoleArms<'p> = dyn Fn(&str) -> Option<RoleArm<'p>> + 'p;
 type RowCoordinates<'p> = Vec<(&'p str, DimRatVec)>;
 
-pub(crate) fn check_bound_arm_dimensions<'p>(
+pub fn check_bound_arm_dimensions<'p>(
     program: &'p ElaboratedProgram,
     compare: &'p ResolvedCompare,
     theory: Option<&'p ResolvedTheory>,
@@ -113,7 +113,7 @@ pub(crate) fn check_bound_arm_dimensions<'p>(
     Ok(())
 }
 
-pub(crate) fn elaborate_with_dims(
+pub fn elaborate_with_dims(
     mut resolved: ResolvedProgram,
     sources: &[SourceFile],
     store: &dyn ArtifactStore,
@@ -177,7 +177,7 @@ pub(crate) fn elaborate_with_dims(
 }
 
 /// Only the synthetic scope block judges change between fixed parameter points.
-pub(crate) fn recheck_parity_compares(
+pub fn recheck_parity_compares(
     program: &mut ElaboratedProgram,
     scope: &str,
     def_dims: &mut DefDimensions,
@@ -222,7 +222,7 @@ pub(crate) fn recheck_parity_compares(
     program.ir_sha256 = ir_hash(p, &program.canonical_items);
 }
 
-pub(crate) fn sort_diagnostics(diags: &mut [Diagnostic]) {
+pub fn sort_diagnostics(diags: &mut [Diagnostic]) {
     diags.sort_by_key(|d| {
         (
             d.primary.span.file,
@@ -277,7 +277,7 @@ fn artifact_from_std(module: &str, art: &ResolvedArtifact, sources: &[SourceFile
 }
 
 /// Selective imports need the dependencies named in pinned matrix and axis manifests.
-pub(crate) fn artifact_dependency_names(
+pub fn artifact_dependency_names(
     store: &dyn ArtifactStore,
     sources: &[SourceFile],
     module: &str,
@@ -1245,7 +1245,7 @@ fn check_supersessions(
 type BridgeGrants = for<'p> fn(&'p ElaboratedProgram, &'p ResolvedBridge) -> Vec<&'p Path>;
 type CompareOntology = fn(&ElaboratedProgram, &ResolvedCompare) -> bool;
 
-pub(crate) fn check_epistemics(
+pub fn check_epistemics(
     program: &ElaboratedProgram,
     bridge_grants: BridgeGrants,
     compare_carries_ontology: CompareOntology,
@@ -1919,7 +1919,7 @@ enum Callee<'p> {
 }
 
 /// A rule bound needs a known dimension throughout its scalar input expression.
-pub(crate) fn certifies_scalar_input(
+pub fn certifies_scalar_input(
     p: &ResolvedProgram,
     theory: Option<&ResolvedTheory>,
     expr: &Expr,
@@ -1962,7 +1962,7 @@ struct CoordinateRow<'p> {
     matched_column: Option<&'p str>,
 }
 
-pub(crate) fn coordinate_binding_dimensions<'p>(
+pub fn coordinate_binding_dimensions<'p>(
     program: &ElaboratedProgram,
     at: &BTreeMap<&'p str, &BindingValue>,
     theory: Option<&'p ResolvedTheory>,
@@ -1998,7 +1998,7 @@ pub(crate) fn coordinate_binding_dimensions<'p>(
     dimensions
 }
 
-pub(crate) fn check_coordinate_arm(
+pub fn check_coordinate_arm(
     program: &ElaboratedProgram,
     role: &str,
     dimensions: impl Iterator<Item = Dim>,
@@ -2031,7 +2031,7 @@ pub(crate) fn check_coordinate_arm(
         .map_or(Ok(()), |diag| Err(diag.message))
 }
 
-pub(crate) fn check_coordinate_stage(
+pub fn check_coordinate_stage(
     program: &ElaboratedProgram,
     observable: &ResolvedObservable,
     stage: &Stage,

@@ -785,7 +785,7 @@ pub(super) fn planned_compare_ledger<'p>(
     closure.run(Work::Compare(compare, plan));
     closure.ledger
 }
-pub(crate) fn discharge_suppliers(program: &ElaboratedProgram, name: &str) -> Vec<String> {
+pub fn discharge_suppliers(program: &ElaboratedProgram, name: &str) -> Vec<String> {
     if !program
         .resolved
         .assumptions

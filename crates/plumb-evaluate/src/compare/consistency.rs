@@ -216,7 +216,7 @@ pub(super) fn evaluate_with_memo(
     )
 }
 
-pub(crate) fn evaluate_joint_blocks(
+pub fn evaluate_joint_blocks(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
     blocks: &[&ResolvedCompare],
@@ -239,7 +239,7 @@ pub(crate) fn evaluate_joint_blocks(
     )
 }
 
-pub(crate) fn evaluate_joint_likelihood(
+pub fn evaluate_joint_likelihood(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
     blocks: &[&ResolvedCompare],
@@ -287,7 +287,7 @@ fn evaluate_graph(
     )
 }
 
-pub(crate) fn check_witness_values(
+pub fn check_witness_values(
     program: &ElaboratedProgram,
     witness: &BTreeMap<String, Expr>,
 ) -> Result<(), Box<plumb_syntax::diag::Diagnostic>> {
@@ -311,7 +311,7 @@ pub(crate) fn check_witness_values(
     Ok(())
 }
 
-pub(crate) fn free_parameters<'a>(
+pub fn free_parameters<'a>(
     program: &ElaboratedProgram,
     theory: &'a ResolvedTheory,
 ) -> BTreeSet<&'a str> {
@@ -331,7 +331,7 @@ pub(crate) fn free_parameters<'a>(
         .collect()
 }
 
-pub(crate) fn theory_parameter_ranges(
+pub fn theory_parameter_ranges(
     program: &ElaboratedProgram,
     theory: &ResolvedTheory,
 ) -> BTreeMap<String, Interval> {
@@ -351,7 +351,7 @@ pub(crate) fn theory_parameter_ranges(
         .collect()
 }
 
-pub(crate) fn check_fixed_point_bounds(
+pub fn check_fixed_point_bounds(
     program: &ElaboratedProgram,
     theory_name: &str,
     witness: &BTreeMap<String, Expr>,
@@ -1227,7 +1227,7 @@ impl Parameters {
     }
 }
 
-pub(crate) fn lean_domain_witnessed(
+pub fn lean_domain_witnessed(
     program: &ElaboratedProgram,
     theory: &ResolvedTheory,
 ) -> Result<bool, (RefusalReason, String)> {

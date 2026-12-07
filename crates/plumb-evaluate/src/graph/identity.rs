@@ -85,7 +85,7 @@ fn qualified(module: &str, name: &str) -> String {
     }
 }
 
-pub(crate) fn audit_observation(program: &ElaboratedProgram, path: &Path) -> AuditObservation {
+pub fn audit_observation(program: &ElaboratedProgram, path: &Path) -> AuditObservation {
     let name = path.dotted();
     let canonical = |key: &str| {
         let (module, name) = symbol_id(&program.resolved, key);

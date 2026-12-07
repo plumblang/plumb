@@ -63,7 +63,7 @@ impl Node {
 
 /// What a free name in an expression refers to, in the evaluator's lookup order.
 #[derive(Clone)]
-pub(crate) enum Target<'p> {
+pub enum Target<'p> {
     Node(Node),
     Artifact(&'p str),
     InlineTable(&'p str, Option<&'p str>),
@@ -93,10 +93,10 @@ impl Target<'_> {
 }
 
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Lexical<'p> {
-    pub(crate) theory: Option<&'p ResolvedTheory>,
+pub struct Lexical<'p> {
+    pub theory: Option<&'p ResolvedTheory>,
     /// The bridge or reduction whose arm is being read.
-    pub(crate) owner: Option<Owner<'p>>,
+    pub owner: Option<Owner<'p>>,
 }
 
 fn arm_node(owner: Owner<'_>, role: &str) -> Node {
@@ -106,7 +106,7 @@ fn arm_node(owner: Owner<'_>, role: &str) -> Node {
     }
 }
 
-pub(crate) fn resolve<'p>(
+pub fn resolve<'p>(
     p: &'p ResolvedProgram,
     lex: Lexical<'p>,
     path: &Path,
@@ -588,7 +588,7 @@ pub fn check_cycles(program: &ResolvedProgram) -> Vec<Diagnostic> {
     cycles_in(structural_edges(program))
 }
 
-pub(crate) fn discharge_cycles(program: &ElaboratedProgram) -> Vec<Diagnostic> {
+pub fn discharge_cycles(program: &ElaboratedProgram) -> Vec<Diagnostic> {
     let p = &program.resolved;
     let mut edges = structural_edges(p);
     for (name, span) in p
@@ -744,7 +744,7 @@ pub(crate) fn bridge_maps(p: &ResolvedProgram, bridge: &ResolvedBridge, theory: 
     bridge_ref(p, bridge, &bridge.theory) == symbol_id(p, theory)
 }
 
-pub(crate) fn bridge_theory<'p>(
+pub fn bridge_theory<'p>(
     p: &'p ResolvedProgram,
     bridge: &ResolvedBridge,
 ) -> Option<&'p ResolvedTheory> {
@@ -1331,7 +1331,7 @@ pub fn derived_upstreams(program: &ElaboratedProgram, obligation: &str) -> BTree
     upstreams(program, obligation, todo)
 }
 
-pub(crate) fn compare_upstreams(
+pub fn compare_upstreams(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
 ) -> BTreeSet<String> {
@@ -1367,7 +1367,7 @@ fn upstreams<'p>(
 /// The observables `roots`, then every declaration they descend from through observable `value` and
 /// `derived from`, theories (with their defs), bridges (with their theory and arms), claims, comparisons,
 /// defs and conventions.
-pub(crate) fn lineage<'p>(program: &'p ElaboratedProgram, roots: &[&str]) -> Vec<Target<'p>> {
+pub fn lineage<'p>(program: &'p ElaboratedProgram, roots: &[&str]) -> Vec<Target<'p>> {
     let p = &program.resolved;
     let mut todo: Vec<Target<'p>> = roots
         .iter()
@@ -1783,7 +1783,7 @@ pub fn observed_leaves(program: &ElaboratedProgram, obs: &str) -> Identity {
     leaves.out
 }
 
-pub(crate) fn cross_covariance_source<'p>(
+pub fn cross_covariance_source<'p>(
     program: &'p ElaboratedProgram,
     a: &str,
     b: &str,
@@ -1834,7 +1834,7 @@ fn unpropagated_correlation(
     })
 }
 
-pub(crate) fn pin_overlap(program: &ElaboratedProgram, a: &str, b: &str) -> Option<OverlapRefusal> {
+pub fn pin_overlap(program: &ElaboratedProgram, a: &str, b: &str) -> Option<OverlapRefusal> {
     overlap(
         program,
         &observed_leaves(program, a),
@@ -1971,7 +1971,7 @@ fn direct_shared_nuisances(
     out
 }
 
-pub(crate) fn observable_nuisance_sets(
+pub fn observable_nuisance_sets(
     program: &ElaboratedProgram,
     obs_name: &str,
 ) -> (BTreeMap<SymbolId, String>, BTreeMap<SymbolId, String>) {

@@ -35,7 +35,7 @@ pub enum LeanFailure {
 #[doc(hidden)]
 pub type LeanEvidence = BTreeMap<String, Result<VerifiedLeanProof, LeanFailure>>;
 
-pub(crate) fn evaluate_lean_claim(
+pub fn evaluate_lean_claim(
     program: &ElaboratedProgram,
     claim: &ResolvedClaim,
     evidence: &LeanEvidence,
@@ -154,7 +154,7 @@ impl LeanCarrier {
 #[derive(Debug, Serialize)]
 pub struct LeanGoal {
     #[serde(skip)]
-    pub(crate) domain_theories: Vec<String>,
+    pub domain_theories: Vec<String>,
     pub claim: String,
     pub proposition: String,
     pub carrier: LeanCarrier,
@@ -254,7 +254,7 @@ pub fn lower(program: &ElaboratedProgram, claim: &ResolvedClaim) -> Result<LeanG
     lower_checked(program, claim).map_err(|error| error.to_string())
 }
 
-pub(crate) fn lower_checked(
+pub fn lower_checked(
     program: &ElaboratedProgram,
     claim: &ResolvedClaim,
 ) -> Result<LeanGoal, LoweringError> {

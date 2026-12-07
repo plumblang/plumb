@@ -120,9 +120,9 @@ pub fn parse_json_strict<T: for<'de> Deserialize<'de>>(
 /// Keep decimal digits directly from JSON, without a binary floating-point conversion.
 #[derive(Deserialize)]
 #[serde(transparent)]
-pub(crate) struct ExactText(#[serde(deserialize_with = "exact_text")] pub(crate) String);
+pub struct ExactText(#[serde(deserialize_with = "exact_text")] pub String);
 
-pub(crate) fn exact_text<'de, D>(deserializer: D) -> Result<String, D::Error>
+pub fn exact_text<'de, D>(deserializer: D) -> Result<String, D::Error>
 where
     D: de::Deserializer<'de>,
 {

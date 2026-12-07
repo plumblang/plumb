@@ -623,8 +623,8 @@ pub struct TableRow {
 #[derive(Debug, Clone)]
 #[doc(hidden)]
 pub struct TypedTable {
-    pub(crate) columns: BTreeMap<String, (TypeArg, Vec<num_rational::BigRational>)>,
-    pub(crate) nrows: usize,
+    pub columns: BTreeMap<String, (TypeArg, Vec<num_rational::BigRational>)>,
+    pub nrows: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -654,7 +654,7 @@ pub struct MatrixArtifact {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArtifactSource {
-    pub(crate) file_sha256: String,
+    pub file_sha256: String,
     pub(crate) fits_hdu: Option<usize>,
 }
 
@@ -671,7 +671,7 @@ impl ArtifactSource {
     }
 }
 
-pub(crate) fn axis_label_mismatch<'a, 'b>(
+pub fn axis_label_mismatch<'a, 'b>(
     expected: impl Iterator<Item = Option<&'a str>>,
     actual: impl Iterator<Item = Option<&'b str>>,
 ) -> Option<String> {
@@ -718,7 +718,7 @@ fn matrix_entries<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<Vec<Str
 }
 
 impl MatrixArtifact {
-    pub(crate) fn matches_manifest(&self, manifest: Option<&LoadedArtifact>) -> bool {
+    pub fn matches_manifest(&self, manifest: Option<&LoadedArtifact>) -> bool {
         let Some(LoadedArtifact::Axes(axis, digest)) = manifest else {
             return false;
         };
@@ -925,11 +925,11 @@ pub struct ResolvedTable {
 }
 
 impl ResolvedTable {
-    pub(crate) fn column_index(&self, name: &str) -> Option<usize> {
+    pub fn column_index(&self, name: &str) -> Option<usize> {
         self.columns.iter().position(|column| column.text == name)
     }
 
-    pub(crate) fn cells(&self, column: Option<&str>) -> impl Iterator<Item = &Expr> {
+    pub fn cells(&self, column: Option<&str>) -> impl Iterator<Item = &Expr> {
         let index = column.map(|name| self.column_index(name));
         self.rows.iter().flat_map(move |row| match index {
             Some(Some(i)) => row.cells.get(i..=i).unwrap_or_default(),
@@ -950,7 +950,7 @@ pub struct ResolvedNuisance {
 }
 
 impl ResolvedNuisance {
-    pub(crate) fn gaussian_sigma(&self) -> Option<&Expr> {
+    pub fn gaussian_sigma(&self) -> Option<&Expr> {
         let ExprKind::Call { callee, args } = &self.prior.kind else {
             return None;
         };
@@ -1041,7 +1041,7 @@ pub struct ResolvedTheory {
     pub relaxations: Vec<Path>,
     pub relaxed: BTreeSet<String>,
     pub(crate) includes: Vec<Path>,
-    pub(crate) without: Vec<Path>,
+    pub without: Vec<Path>,
     pub params: Vec<Param>,
     pub grants: Vec<Path>,
     /// Grants declared on this theory, before inclusion and inheritance.
@@ -1051,27 +1051,27 @@ pub struct ResolvedTheory {
     pub constraints: Vec<TheoryConstraint>,
     /// The theory that declares each effective parameter and def.
     pub origins: BTreeMap<String, String>,
-    pub(crate) member_mixins: BTreeMap<String, MixinMemberOrigin>,
+    pub member_mixins: BTreeMap<String, MixinMemberOrigin>,
     // A direct member supersedes this mixin member. Keep its original parameter box, if any.
-    pub(crate) overridden_mixin_members: BTreeMap<String, OverriddenMixinMember>,
+    pub overridden_mixin_members: BTreeMap<String, OverriddenMixinMember>,
     pub span: Span,
     pub name_span: Span,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct MixinMemberOrigin {
+pub struct MixinMemberOrigin {
     pub mixin: String,
     pub site: Span,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct OverriddenMixinMember {
+pub struct OverriddenMixinMember {
     pub mixin: String,
     pub parameter: Option<OverriddenMixinParam>,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct OverriddenMixinParam {
+pub struct OverriddenMixinParam {
     pub key: String,
     pub param: Param,
 }
@@ -1089,7 +1089,7 @@ pub struct ResolvedBridge {
     pub name: String,
     pub theory: String,
     pub theory_span: Span,
-    pub(crate) mixin: Option<String>,
+    pub mixin: Option<String>,
     pub targets: Vec<Path>,
     pub grants: Vec<Path>,
     pub arms: Vec<Arm>,
@@ -1162,7 +1162,7 @@ pub struct ResolvedCompare {
 }
 
 impl ResolvedCompare {
-    pub(crate) fn accept_statistic_names(&self) -> Vec<String> {
+    pub fn accept_statistic_names(&self) -> Vec<String> {
         let mut names = ["chi2", "pull", "p_value", "excess"]
             .map(String::from)
             .to_vec();
@@ -1201,21 +1201,21 @@ impl ResolvedScope {
         format!("{}::{name}", self.name)
     }
 
-    pub(crate) fn alpha(&self) -> Option<&str> {
+    pub fn alpha(&self) -> Option<&str> {
         self.entries.iter().find_map(|entry| match &entry.node {
             ScopeEntry::Policy(crate::ast::ScopePolicy::Alpha(value)) => Some(value.as_str()),
             _ => None,
         })
     }
 
-    pub(crate) fn q_dmap_limit(&self) -> Option<&str> {
+    pub fn q_dmap_limit(&self) -> Option<&str> {
         self.entries.iter().find_map(|entry| match &entry.node {
             ScopeEntry::Policy(crate::ast::ScopePolicy::QDmap(limit)) => Some(limit.as_str()),
             _ => None,
         })
     }
 
-    pub(crate) fn obligation_id(&self, entry: &ScopeEntry) -> Option<String> {
+    pub fn obligation_id(&self, entry: &ScopeEntry) -> Option<String> {
         match entry {
             ScopeEntry::AuditBlock { name, .. } => Some(self.block_id(&name.text)),
             ScopeEntry::Open { name, .. } | ScopeEntry::Obligation { target: name, .. } => {
@@ -1225,7 +1225,7 @@ impl ResolvedScope {
         }
     }
 
-    pub(crate) fn shared_scopes(&self) -> impl Iterator<Item = &Path> {
+    pub fn shared_scopes(&self) -> impl Iterator<Item = &Path> {
         self.entries.iter().flat_map(|entry| match &entry.node {
             ScopeEntry::Policy(crate::ast::ScopePolicy::ShareWitness(paths)) => paths.as_slice(),
             _ => &[],
@@ -1253,9 +1253,9 @@ pub struct ResolvedOpen {
 
 #[derive(Debug, Clone, Default)]
 pub struct ResolvedProgram {
-    pub(crate) backend_point: bool,
+    pub backend_point: bool,
     pub audit_scope: Option<String>,
-    pub(crate) audit_obligation_scopes: BTreeMap<String, BTreeSet<String>>,
+    pub audit_obligation_scopes: BTreeMap<String, BTreeSet<String>>,
     pub candidate_files: BTreeSet<crate::span::FileId>,
     /// Grant sites in the audit candidate, recorded before theory inheritance and import rewrites.
     pub candidate_grants: BTreeMap<Span, String>,
@@ -1272,7 +1272,7 @@ pub struct ResolvedProgram {
     pub entry_obligations: BTreeSet<String>,
     pub assumptions: BTreeMap<String, ResolvedAssumption>,
     pub(crate) assumption_bundles: BTreeMap<String, Vec<Path>>,
-    pub(crate) mixins: BTreeMap<String, crate::ast::Item>,
+    pub mixins: BTreeMap<String, crate::ast::Item>,
     pub roles: BTreeMap<String, ResolvedRole>,
     pub catalogues: BTreeMap<String, String>,
     pub releases: BTreeMap<String, ResolvedRelease>,
@@ -1305,7 +1305,7 @@ pub enum AxesRoleError {
 }
 
 impl ResolvedProgram {
-    pub(crate) fn bridge_grant_withheld(
+    pub fn bridge_grant_withheld(
         &self,
         theory: &ResolvedTheory,
         bridge: &ResolvedBridge,
@@ -1324,14 +1324,14 @@ impl ResolvedProgram {
             })
     }
 
-    pub(crate) fn candidate_mixin_member(&self, theory: &ResolvedTheory, name: &str) -> bool {
+    pub fn candidate_mixin_member(&self, theory: &ResolvedTheory, name: &str) -> bool {
         theory
             .member_mixins
             .get(name)
             .is_some_and(|origin| self.candidate_files.contains(&origin.site.file))
     }
 
-    pub(crate) fn is_table_name(&self, path: &Path, theory: Option<&ResolvedTheory>) -> bool {
+    pub fn is_table_name(&self, path: &Path, theory: Option<&ResolvedTheory>) -> bool {
         let name = path.dotted();
         if !path.declaration
             && theory.is_some_and(|t| {
@@ -1347,7 +1347,7 @@ impl ResolvedProgram {
                 .is_some_and(ResolvedArtifact::is_table)
     }
 
-    pub(crate) fn has_def_guards(&self) -> bool {
+    pub fn has_def_guards(&self) -> bool {
         self.defs.values().any(|d| d.def.guard.is_some())
             || self
                 .theories
@@ -1356,7 +1356,7 @@ impl ResolvedProgram {
                 .any(|d| d.guard.is_some())
     }
 
-    pub(crate) fn is_scope_block(&self, name: &str) -> bool {
+    pub fn is_scope_block(&self, name: &str) -> bool {
         let (Some(primary), Some((scope, name))) =
             (self.audit_scope.as_deref(), name.rsplit_once("::"))
         else {
@@ -1371,7 +1371,7 @@ impl ResolvedProgram {
             })
     }
 
-    pub(crate) fn fit_target(&self, name: &str) -> Option<(&String, &ResolvedFit, Option<&str>)> {
+    pub fn fit_target(&self, name: &str) -> Option<(&String, &ResolvedFit, Option<&str>)> {
         if let Some((k, f)) = self.fits.get_key_value(name) {
             return Some((k, f, None));
         }
@@ -1388,7 +1388,7 @@ impl ResolvedProgram {
             .find(|id| id.text == member)?;
         Some((key, fit, Some(&label.text)))
     }
-    pub(crate) fn correlation(&self, a: &str, b: &str) -> Option<(&String, &ResolvedCorrelation)> {
+    pub fn correlation(&self, a: &str, b: &str) -> Option<(&String, &ResolvedCorrelation)> {
         let a = symbol_id(self, a);
         let b = symbol_id(self, b);
         self.correlations.iter().find(|(_, c)| {
@@ -1396,7 +1396,7 @@ impl ResolvedProgram {
             (left == a && right == b) || (left == b && right == a)
         })
     }
-    pub(crate) fn active_scopes(&self) -> impl Iterator<Item = &ResolvedScope> {
+    pub fn active_scopes(&self) -> impl Iterator<Item = &ResolvedScope> {
         let active = self
             .audit_scope
             .as_deref()
@@ -1408,7 +1408,7 @@ impl ResolvedProgram {
         })
     }
 
-    pub(crate) fn scope_closure<'a>(&'a self, name: &'a str) -> BTreeSet<&'a str> {
+    pub fn scope_closure<'a>(&'a self, name: &'a str) -> BTreeSet<&'a str> {
         let mut active = BTreeSet::new();
         let mut seen = BTreeSet::new();
         let mut todo = vec![name.to_owned()];
@@ -1424,7 +1424,7 @@ impl ResolvedProgram {
     }
 
     /// A scalar can retain call syntax when `free` replaces a theory definition.
-    pub(crate) fn variant_parameter(&self, theory: &ResolvedTheory, name: &str) -> bool {
+    pub fn variant_parameter(&self, theory: &ResolvedTheory, name: &str) -> bool {
         theory.params.iter().any(|param| param.name.text == name)
             && self.theory_chain(theory).windows(2).any(|levels| {
                 let [child, parent] = levels else {
@@ -1440,7 +1440,7 @@ impl ResolvedProgram {
             })
     }
 
-    pub(crate) fn reads_parameter(&self, theory: &ResolvedTheory, name: &str, call: bool) -> bool {
+    pub fn reads_parameter(&self, theory: &ResolvedTheory, name: &str, call: bool) -> bool {
         theory.params.iter().any(|param| {
             param.name.text == name
                 && (!call
@@ -1449,7 +1449,7 @@ impl ResolvedProgram {
         })
     }
 
-    pub(crate) fn supplies_parameter(
+    pub fn supplies_parameter(
         &self,
         active: &ResolvedTheory,
         owner: &ResolvedTheory,
@@ -1460,7 +1460,7 @@ impl ResolvedProgram {
     }
 
     /// The explicitly named theory whose parameters a bare claim binding can supply.
-    pub(crate) fn claim_theory<'p>(&'p self, goal: &Goal) -> Option<&'p ResolvedTheory> {
+    pub fn claim_theory<'p>(&'p self, goal: &Goal) -> Option<&'p ResolvedTheory> {
         let mut theories = Vec::new();
         match goal {
             Goal::Relation { subject, .. } => {
@@ -1588,7 +1588,7 @@ impl ResolvedProgram {
             .collect()
     }
 
-    pub(crate) fn axis_item_role(&self, item: &AxesItem) -> Result<&str, AxesRoleError> {
+    pub fn axis_item_role(&self, item: &AxesItem) -> Result<&str, AxesRoleError> {
         match &item.role_key {
             Some(key) => self.canonical_role(key).ok_or(AxesRoleError::Undeclared),
             None => self.axes_role_in(&item.role, |key, qualified| {
@@ -1792,7 +1792,7 @@ pub struct ExpectationSpec {
 pub type SymbolId = (String, String);
 
 /// The defining `(module, original name)` of a top-level name, so an imported alias is the symbol it renames.
-pub(crate) fn symbol_id(p: &ResolvedProgram, name: &str) -> SymbolId {
+pub fn symbol_id(p: &ResolvedProgram, name: &str) -> SymbolId {
     p.symbol_origins
         .get(name)
         .cloned()
@@ -1814,8 +1814,8 @@ pub struct AxesIdentity {
 
 #[derive(Debug, Clone)]
 pub struct ElaboratedProgram {
-    pub(crate) subscript_lengths: BTreeMap<(Option<Span>, Span), usize>,
-    pub(crate) typed_tables: BTreeMap<String, TypedTable>,
+    pub subscript_lengths: BTreeMap<(Option<Span>, Span), usize>,
+    pub typed_tables: BTreeMap<String, TypedTable>,
     pub decimal_covariances: BTreeMap<String, std::sync::Arc<[String]>>,
     pub asymmetric_decimals: BTreeMap<String, (usize, usize)>,
     pub releases: BTreeMap<SymbolId, ReleaseRows>,

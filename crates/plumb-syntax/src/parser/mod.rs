@@ -2,7 +2,7 @@ mod format;
 mod sexpr;
 
 pub use format::format;
-pub(crate) use format::{
+pub use format::{
     bindings_text, expr_text, input_bound_text, quoted, replacement_budget_text, type_text,
 };
 pub(crate) use sexpr::dump_item;
