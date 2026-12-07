@@ -1,6 +1,7 @@
 mod tests {
     use plumb::check::ArtifactStore;
     use plumb::check::MemoryStore;
+    use plumb::check::elaborate;
     use plumb::syntax::ast::ExprKind;
     use plumb::syntax::ast::UnOp;
     use plumb::syntax::diag::Code;

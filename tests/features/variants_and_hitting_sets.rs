@@ -1717,8 +1717,9 @@ fn lean_goals(source: &str) -> BTreeMap<String, String> {
 }
 
 fn lean_lowering(source: &str) -> BTreeMap<String, Result<String, String>> {
+    use plumb::check::elaborate;
     use plumb::evaluate::lean::lower;
-    use plumb::syntax::{elab::elaborate, resolve::resolve_program};
+    use plumb::syntax::resolve::resolve_program;
     use std::collections::BTreeSet;
 
     let file = entry(source);

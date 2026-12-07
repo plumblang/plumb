@@ -207,7 +207,7 @@ pub fn show_std_scope(entry: &StdScopeEntry) -> Result<StdScopeDoc, super::Runne
         return Err(super::RunnerError::Validation(error.message.clone()));
     }
     let sources: Vec<_> = embedded.modules.values().cloned().collect();
-    let (program, _) = crate::syntax::elab::elaborate(resolved, &sources, &embedded.store);
+    let (program, _) = crate::check::elaborate(resolved, &sources, &embedded.store);
     let resolved = &program.resolved;
     let scope = resolved.scopes.get(&entry.scope).ok_or_else(|| {
         super::RunnerError::Validation(format!("could not resolve scope `{}`", entry.scope))

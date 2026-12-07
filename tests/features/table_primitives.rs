@@ -671,8 +671,9 @@ claim trapezoids:
 
 #[test]
 fn lean_lowering_pins_inline_cells_and_refuses_keyed_selection() {
+    use plumb::check::elaborate;
     use plumb::evaluate::lean;
-    use plumb::syntax::{elab::elaborate, resolve::resolve_modules};
+    use plumb::syntax::resolve::resolve_modules;
     let lower = |value, expr| {
         let text = format!(
             "table values(v)\n  | first => {value}\nclaim c: {expr} == 3 by lean \"proof.lean\""

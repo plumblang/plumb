@@ -76,9 +76,10 @@ mod tests {
     #[test]
     fn validated_direct_comparison_uses_attained_scores_for_systematics_limits() {
         use plumb::check::MemoryStore;
+        use plumb::check::elaborate;
         use plumb::syntax::diag::Severity;
         use plumb::syntax::span::{FileId, SourceFile};
-        use plumb::syntax::{elab::elaborate, parser::parse, resolve::resolve_modules};
+        use plumb::syntax::{parser::parse, resolve::resolve_modules};
         use sha2::{Digest, Sha256};
 
         let rows: Vec<_> = (0..=EXACT_LDLT_MAX_N)

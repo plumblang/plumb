@@ -1,12 +1,13 @@
 mod tests {
     use plumb::check::MemoryStore;
+    use plumb::check::elaborate;
     use plumb::domain::{Disposition, Finding, Outcome, RefusalReason};
     use plumb::evaluate::claims::symbolic::*;
     use plumb::evaluate::claims::*;
     use plumb::evaluate::num::{q_one, q_rat, q_zero};
     use plumb::syntax::ast::BinOp;
     use plumb::syntax::span::SourceFile;
-    use plumb::syntax::{elab::elaborate, parser::parse, resolve::resolve_modules};
+    use plumb::syntax::{parser::parse, resolve::resolve_modules};
     use std::collections::{BTreeMap, BTreeSet};
 
     fn findings(source: &str) -> BTreeMap<String, Finding> {

@@ -1828,7 +1828,7 @@ compare agreement : obs_a, obs_b ~ model
         let file = SourceFile::new("network.plumb", src);
         let parsed = plumb::syntax::parser::parse(&file);
         let (resolved, _) = plumb::syntax::resolve::resolve_modules(&[parsed.module]);
-        let (elab, diags) = plumb::syntax::elab::elaborate(
+        let (elab, diags) = plumb::check::elaborate(
             resolved,
             std::slice::from_ref(&file),
             &MemoryStore::default(),
@@ -1972,11 +1972,8 @@ measurement obs"#,
                 &[plumb::syntax::parser::parse(&source).module],
             );
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
-        let (program, _) = plumb::syntax::elab::elaborate(
-            program,
-            &[source],
-            &plumb::check::MemoryStore::default(),
-        );
+        let (program, _) =
+            plumb::check::elaborate(program, &[source], &plumb::check::MemoryStore::default());
         let unit = UnitScale::one();
         for evaluator in [IntegralEvaluator::Graph, IntegralEvaluator::Comparison] {
             let memo = IntegralMemo::default();

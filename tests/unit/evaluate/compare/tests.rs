@@ -4,6 +4,7 @@ mod unspecified_uncertainty;
 
 use num_traits::ToPrimitive;
 use plumb::check::MemoryStore;
+use plumb::check::elaborate;
 use plumb::domain::ConflictKind;
 use plumb::domain::Disposition;
 use plumb::domain::ExecutionState;
@@ -26,7 +27,6 @@ use plumb::evaluate::num::q_zero;
 use plumb::evaluate::num::unit_symbol_scale;
 use plumb::syntax::ast::Expr;
 use plumb::syntax::diag::Severity;
-use plumb::syntax::elab::elaborate;
 use plumb::syntax::ir::ElaboratedProgram;
 use plumb::syntax::ir::ResolvedProgram;
 use plumb::syntax::parser::parse;

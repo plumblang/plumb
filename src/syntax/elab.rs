@@ -32,8 +32,6 @@ const AXES_SCHEMA: &str = "plumb.axis_manifest/v1";
 const TABLE_SCHEMA: &str = "plumb.table/v1";
 const MATRIX_SCHEMA: &str = "plumb.matrix/v1";
 
-pub use crate::check::elaborate;
-
 pub(crate) type DefDimensions = BTreeMap<(String, String), Dim>;
 
 type RoleArm<'p> = (Option<&'p ResolvedTheory>, &'p Arm);

@@ -194,7 +194,7 @@ compare downstream_check : downstream ~ level.demo.b
         let (resolved, diags) = plumb::syntax::resolve::resolve_modules(&[parse(&file).module]);
         assert!(diags.is_empty(), "{diags:?}");
         assert_eq!(check_cycles(&resolved)[0].code, Code::DependencyCycle);
-        let (elaborated, diags) = plumb::syntax::elab::elaborate(
+        let (elaborated, diags) = plumb::check::elaborate(
             resolved,
             std::slice::from_ref(&file),
             &MemoryStore::default(),

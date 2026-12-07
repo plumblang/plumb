@@ -1,9 +1,8 @@
-use plumb::check::{MemoryStore, Report, audit_with_modules, check_with_modules};
+use plumb::check::{MemoryStore, Report, audit_with_modules, check_with_modules, elaborate};
 use plumb::domain::{AssumptionKind, AuditStatus, Disposition, RefusalReason};
 use plumb::evaluate::lean;
 use plumb::syntax::{
     diag::Code,
-    elab::elaborate,
     parser::{dump, format, parse},
     resolve::resolve_program,
     span::{FileId, SourceFile},

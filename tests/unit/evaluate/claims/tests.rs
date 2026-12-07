@@ -1,4 +1,5 @@
 use plumb::check::MemoryStore;
+use plumb::check::elaborate;
 use plumb::domain::ConflictKind;
 use plumb::domain::Disposition;
 use plumb::domain::ExecutionState;
@@ -19,7 +20,6 @@ use plumb::evaluate::num::q_rat;
 use plumb::evaluate::num::q_zero;
 use plumb::syntax::ast::BinOp;
 use plumb::syntax::ast::ExprKind;
-use plumb::syntax::elab::elaborate;
 use plumb::syntax::parser::parse;
 use plumb::syntax::parser::parse_expr;
 use plumb::syntax::resolve::resolve_modules;

@@ -1,10 +1,10 @@
 use super::protocol::{Position, Range};
 use super::symbols::{Symbol, outline};
 use crate::check::ArtifactStore;
+use crate::check::elaborate;
 use crate::evaluate::graph::check_cycles;
 use crate::syntax::ast::{ItemKind, Module};
 use crate::syntax::diag::{Diagnostic, Severity};
-use crate::syntax::elab::elaborate;
 use crate::syntax::ir::ResolvedProgram;
 use crate::syntax::lexer::{Lexed, lex};
 use crate::syntax::parser::{Parse, format, parse};

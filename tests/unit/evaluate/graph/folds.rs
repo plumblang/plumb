@@ -1,6 +1,6 @@
 use plumb::check::MemoryStore;
+use plumb::check::elaborate;
 use plumb::evaluate::graph::*;
-use plumb::syntax::elab::elaborate;
 use plumb::syntax::ir::ElaboratedProgram;
 use plumb::syntax::ir::LoadedArtifact;
 use plumb::syntax::parser::parse;
