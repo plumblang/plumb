@@ -1,0 +1,241 @@
+use super::memo::{BUILD_ID, DiskMemo, ModuleArtifactId};
+use crate::evidence::sha256_hex;
+use crate::loader::{LoadedProgram, module_file_refs};
+use plumb_check::artifact::{
+    ArtifactKeyInput, ModuleResults, Seeds, artifact_key, canonical_module, check_module,
+    interface_sha256, seed_requests,
+};
+use plumb_check::{MemoryStore, ParseCache, Prepared};
+use plumb_domain::ArtifactStore;
+use plumb_evaluate::linalg::CertificateSession;
+use plumb_stdlib::is_std_module;
+use plumb_syntax::span::{FileId, SourceFile};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::sync::Arc;
+
+/// Module-artifact activity, reported outside receipts and `--json` payloads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModuleStats {
+    /// Artifacts reused from memory or the private cache.
+    pub reused: usize,
+    /// Upstream modules checked to produce an artifact.
+    pub checked: usize,
+    /// Upstream obligations whose verdict was reused instead of re-evaluated.
+    pub seeded: usize,
+}
+
+impl ModuleStats {
+    pub fn since(self, before: ModuleStats) -> ModuleStats {
+        ModuleStats {
+            reused: self.reused - before.reused,
+            checked: self.checked - before.checked,
+            seeded: self.seeded - before.seeded,
+        }
+    }
+}
+
+/// Checked module artifacts shared across checks: always backed by the private cache when it
+/// is enabled, and additionally held in memory by a long-lived server.
+#[derive(Default)]
+pub struct ModuleCache {
+    memory: Option<BTreeMap<String, Arc<ModuleResults>>>,
+    pub stats: ModuleStats,
+}
+
+struct Interfaces<'a> {
+    modules: &'a BTreeMap<String, SourceFile>,
+    parses: &'a mut ParseCache,
+    store: &'a MemoryStore,
+    root: &'a Path,
+    std_lock_sha256: &'a str,
+    done: BTreeMap<String, Option<String>>,
+    active: BTreeSet<String>,
+}
+
+impl Interfaces<'_> {
+    fn data(&mut self, name: &str) -> Option<BTreeMap<String, Option<String>>> {
+        if is_std_module(name) {
+            return Some(BTreeMap::new());
+        }
+        let parsed = self.parses.get(self.modules.get(name)?);
+        let refs = module_file_refs(self.root, &parsed.module)?;
+        Some(
+            refs.into_iter()
+                .map(|path| {
+                    let sha = self.store.sha256_for_path(&path).map(str::to_owned);
+                    (path, sha)
+                })
+                .collect(),
+        )
+    }
+
+    fn imports(&mut self, name: &str) -> Option<BTreeMap<String, String>> {
+        let parsed = self.parses.get(self.modules.get(name)?);
+        let mut names: BTreeSet<String> = parsed
+            .module
+            .imports
+            .iter()
+            .map(|i| i.path.dotted())
+            .collect();
+        if name != "std.core" && self.modules.contains_key("std.core") {
+            names.insert("std.core".to_owned());
+        }
+        names
+            .into_iter()
+            .map(|import| Some((import.clone(), self.interface(&import)?)))
+            .collect()
+    }
+
+    fn interface(&mut self, name: &str) -> Option<String> {
+        if let Some(done) = self.done.get(name) {
+            return done.clone();
+        }
+        if !self.active.insert(name.to_owned()) {
+            return None;
+        }
+        let interface = if is_std_module(name) {
+            // The standard library lock pins every std module's exact bytes.
+            self.modules.get(name).map(|_| {
+                interface_sha256(
+                    name,
+                    self.std_lock_sha256,
+                    &BTreeMap::new(),
+                    &BTreeMap::new(),
+                )
+            })
+        } else {
+            self.workspace_interface(name)
+        };
+        self.active.remove(name);
+        self.done.insert(name.to_owned(), interface.clone());
+        interface
+    }
+
+    fn workspace_interface(&mut self, name: &str) -> Option<String> {
+        let parsed = self.parses.get(self.modules.get(name)?);
+        let canonical = canonical_module(&parsed.module);
+        let data = self.data(name)?;
+        let imports = self.imports(name)?;
+        Some(interface_sha256(name, &canonical, &data, &imports))
+    }
+}
+
+impl ModuleCache {
+    /// Seeds `prepared` with the verdicts of upstream claims and fits from checked module
+    /// artifacts, checking and storing any artifact that is missing. Without a private cache
+    /// or memory-backed server nothing is seeded, so every obligation is evaluated in place.
+    pub fn seed(
+        &mut self,
+        prepared: &mut Prepared,
+        loaded: &mut LoadedProgram,
+        disk: Option<&DiskMemo>,
+        session: &CertificateSession,
+    ) {
+        if disk.is_none() && self.memory.is_none() {
+            return;
+        }
+        let requests = seed_requests(prepared);
+        if requests.is_empty() {
+            return;
+        }
+        let by_file: BTreeMap<FileId, String> = loaded
+            .modules
+            .iter()
+            .filter(|(_, source)| source.id != loaded.entry_file.id)
+            .map(|(name, source)| (source.id, name.clone()))
+            .collect();
+        let mut seeds = Seeds::default();
+        let mut owners = BTreeMap::new();
+        {
+            let mut interfaces = Interfaces {
+                modules: &loaded.modules,
+                parses: &mut loaded.parses,
+                store: &loaded.store,
+                root: &loaded.workspace_root,
+                std_lock_sha256: &loaded.std_lock_sha256,
+                done: BTreeMap::new(),
+                active: BTreeSet::new(),
+            };
+            for file in requests.keys() {
+                let Some(name) = by_file.get(file) else {
+                    continue;
+                };
+                let Some(interface) = interfaces.interface(name) else {
+                    continue;
+                };
+                let (Some(data), Some(imports)) = (interfaces.data(name), interfaces.imports(name))
+                else {
+                    continue;
+                };
+                let source_sha256 = sha256_hex(loaded.modules[name].text.as_bytes());
+                let key = artifact_key(&ArtifactKeyInput {
+                    build_id: BUILD_ID,
+                    std_lock_sha256: &loaded.std_lock_sha256,
+                    module: name,
+                    source_sha256: &source_sha256,
+                    data: &data,
+                    imports: &imports,
+                });
+                owners.insert(*file, (name.clone(), key, source_sha256, interface));
+            }
+        }
+        for (file, (name, key, source_sha256, interface)) in owners {
+            let id = ModuleArtifactId {
+                key: &key,
+                module: &name,
+                source_sha256: &source_sha256,
+                interface_sha256: &interface,
+            };
+            let results =
+                if let Some(results) = self.memory.as_ref().and_then(|memory| memory.get(&key)) {
+                    self.stats.reused += 1;
+                    Arc::clone(results)
+                } else if let Some(results) = disk.and_then(|disk| disk.module_artifact(&id)) {
+                    self.stats.reused += 1;
+                    self.remember(&key, Arc::new(results))
+                } else {
+                    let Some(results) = check_module(
+                        &name,
+                        &loaded.modules,
+                        &loaded.store as &dyn ArtifactStore,
+                        &mut loaded.parses,
+                        session,
+                    ) else {
+                        continue;
+                    };
+                    self.stats.checked += 1;
+                    if let Some(disk) = disk {
+                        disk.save_module_artifact(&id, &results);
+                    }
+                    self.remember(&key, Arc::new(results))
+                };
+            self.stats.seeded += results.seed(&requests[&file], &mut seeds);
+        }
+        if !seeds.is_empty() {
+            prepared.seed(seeds);
+        }
+    }
+
+    /// A cache that also keeps artifacts in memory for the life of a server.
+    pub fn in_memory() -> Self {
+        Self {
+            memory: Some(BTreeMap::new()),
+            stats: ModuleStats::default(),
+        }
+    }
+
+    fn remember(&mut self, key: &str, results: Arc<ModuleResults>) -> Arc<ModuleResults> {
+        if let Some(memory) = &mut self.memory {
+            memory.insert(key.to_owned(), Arc::clone(&results));
+        }
+        results
+    }
+
+    pub fn clear_memory(&mut self) {
+        if let Some(memory) = &mut self.memory {
+            memory.clear();
+        }
+    }
+}

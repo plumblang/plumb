@@ -385,7 +385,7 @@ theory linear_demo {
         assert_eq!(status_json["exists"], true);
         assert!(status_json["total_entries"].as_u64().unwrap() >= 3);
 
-        // Default `plumb cache clean` clears certificates, scope-packs, audits,
+        // Default `plumb cache clean` clears certificates, scope-packs, audits, modules,
         // preserves lean-cache, unrelated files, and never follows symlinks.
         let clean = Command::new(plumb_bin())
             .current_dir(&root)
@@ -405,8 +405,12 @@ theory linear_demo {
             .iter()
             .map(|v| v.as_str().unwrap())
             .collect();
-        assert_eq!(buckets, vec!["certificates", "scope-packs", "audits"]);
+        assert_eq!(
+            buckets,
+            vec!["certificates", "scope-packs", "audits", "modules"]
+        );
         assert!(!cache.join("certificates").exists());
+        assert!(!cache.join("modules").exists());
         assert!(!cache.join("scope-packs").exists());
         assert!(!cache.join("audits").exists());
         assert!(cache.join("lean-cache/proof.json").is_file());

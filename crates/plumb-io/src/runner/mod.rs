@@ -7,6 +7,7 @@ pub mod doc;
 pub mod lean;
 #[doc(hidden)]
 pub mod memo;
+pub mod modules;
 
 pub use memo::{
     BUILD_ID, CacheBucketStatus, CacheCleanReport, CacheStatus, cache_clean, cache_status,
@@ -221,6 +222,8 @@ pub struct CheckRun {
     pub receipt: Receipt,
     #[serde(skip)]
     pub sources: Vec<SourceFile>,
+    #[serde(skip)]
+    pub modules: modules::ModuleStats,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -320,6 +323,25 @@ pub fn run_check_with_policy(
     options: RunOptions,
     policy: RunPolicy,
 ) -> Result<CheckRun, RunnerError> {
+    run_check_in(
+        target,
+        std_root,
+        out_dir,
+        options,
+        policy,
+        &mut modules::ModuleCache::default(),
+    )
+}
+
+/// Runs a check that reuses and records checked module artifacts in `cache`.
+pub fn run_check_in(
+    target: &Path,
+    std_root: Option<&Path>,
+    out_dir: Option<&Path>,
+    options: RunOptions,
+    policy: RunPolicy,
+    cache: &mut modules::ModuleCache,
+) -> Result<CheckRun, RunnerError> {
     if options.boltzmann.is_some() {
         return Err(RunnerError::Validation(
             "Boltzmann point evidence requires an audit theory and frozen scope".into(),
@@ -334,17 +356,30 @@ pub fn run_check_with_policy(
     let mut loaded = load_program_with_lock_mode(target, None, std_root, policy.locked)?;
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
     let session = memo::session(disk.as_ref());
-    let report = lean::check_program(
-        &loaded.entry_file,
+    let before = cache.stats;
+    let report = match plumb_check::ParsedProgram::read(
+        std::slice::from_ref(&loaded.entry_file),
         &loaded.modules,
-        &loaded.store,
-        &loaded.workspace_root,
-        None,
+        false,
         &mut loaded.parses,
-        &session,
-    );
+    ) {
+        Ok(parsed) => match parsed.prepare(&loaded.store, None) {
+            Ok(mut prepared) => {
+                cache.seed(&mut prepared, &mut loaded, disk.as_ref(), &session);
+                lean::check_prepared(
+                    &prepared,
+                    &loaded.store,
+                    &loaded.workspace_root,
+                    None,
+                    &session,
+                )
+            }
+            Err(d) => plumb_check::empty_report(d),
+        },
+        Err(d) => plumb_check::empty_report(d),
+    };
     let (hits, _) = memo::persist(disk.as_ref(), &session);
-    finish_run(
+    let mut run = finish_run(
         target,
         out_dir,
         loaded,
@@ -352,7 +387,9 @@ pub fn run_check_with_policy(
         predecessor,
         hits,
         policy.force,
-    )
+    )?;
+    run.modules = cache.stats.since(before);
+    Ok(run)
 }
 
 pub fn run_audit(
@@ -420,6 +457,42 @@ pub fn run_audit_with_policy(
     selection: AuditSelection<'_>,
     options: RunOptions,
     policy: RunPolicy,
+) -> Result<CheckRun, RunnerError> {
+    run_audit_in(
+        target,
+        std_root,
+        out_dir,
+        selection,
+        options,
+        policy,
+        &mut modules::ModuleCache::default(),
+    )
+}
+
+/// Runs an audit that reuses and records checked module artifacts in `cache`.
+pub fn run_audit_in(
+    target: &Path,
+    std_root: Option<&Path>,
+    out_dir: Option<&Path>,
+    selection: AuditSelection<'_>,
+    options: RunOptions,
+    policy: RunPolicy,
+    cache: &mut modules::ModuleCache,
+) -> Result<CheckRun, RunnerError> {
+    let before = cache.stats;
+    let mut run = audit_in(target, std_root, out_dir, selection, options, policy, cache)?;
+    run.modules = cache.stats.since(before);
+    Ok(run)
+}
+
+fn audit_in(
+    target: &Path,
+    std_root: Option<&Path>,
+    out_dir: Option<&Path>,
+    selection: AuditSelection<'_>,
+    options: RunOptions,
+    policy: RunPolicy,
+    cache: &mut modules::ModuleCache,
 ) -> Result<CheckRun, RunnerError> {
     let predecessor = load_parent(options.parent)?;
     let mut loaded = load_audit_program(target, std_root, selection.scope, policy.locked)?;
@@ -509,9 +582,11 @@ pub fn run_audit_with_policy(
         );
     }
 
+    let (std_lock_sha256, inputs_sha256) =
+        (loaded.std_lock_sha256.clone(), loaded.inputs_sha256.clone());
     let cache_input = memo::AuditCacheInput {
-        std_lock_sha256: &loaded.std_lock_sha256,
-        inputs_sha256: &loaded.inputs_sha256,
+        std_lock_sha256: &std_lock_sha256,
+        inputs_sha256: &inputs_sha256,
         workspace_lock_sha256: workspace_lock_sha256.as_deref(),
         theory,
         scope,
@@ -556,7 +631,7 @@ pub fn run_audit_with_policy(
             );
         }
     };
-    let prepared = match parsed.prepare(&loaded.store, Some(&audit)) {
+    let mut prepared = match parsed.prepare(&loaded.store, Some(&audit)) {
         Ok(p) => p,
         Err(d) => {
             return finish_run(
@@ -595,6 +670,7 @@ pub fn run_audit_with_policy(
     }
 
     let session = memo::session(disk.as_ref());
+    cache.seed(&mut prepared, &mut loaded, disk.as_ref(), &session);
     let report = lean::check_prepared(
         &prepared,
         &loaded.store,
@@ -822,6 +898,7 @@ fn finish_run(
         report,
         receipt,
         sources: all_sources,
+        modules: modules::ModuleStats::default(),
     })
 }
 

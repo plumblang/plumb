@@ -1580,6 +1580,11 @@ fn pinned_source_artifact_refs(
     record_artifact_refs(root, &parses.get(source).module, kinds, true)
 }
 
+/// Paths of the data artifacts and Lean sources a workspace module references.
+pub(crate) fn module_file_refs(root: &Path, module: &Module) -> Option<BTreeSet<String>> {
+    record_artifact_refs(root, module, &mut BTreeMap::new(), true).ok()
+}
+
 fn record_artifact_refs(
     root: &Path,
     module: &Module,

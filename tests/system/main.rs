@@ -17,6 +17,7 @@ mod hubble_scopes;
 mod includes_double_count;
 mod ladder;
 mod matrix_includes;
+mod module_cache;
 mod native_reductions;
 mod oracle_self;
 mod purity;

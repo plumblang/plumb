@@ -1,5 +1,6 @@
 use self::audit::AuditMode;
 use plumb_evaluate::ledger::{discharge_suppliers, own_obligation_ledger};
+pub mod artifact;
 #[doc(hidden)]
 pub mod audit;
 mod audit_summary;
@@ -292,9 +293,15 @@ pub struct Prepared {
     def_dims: DefDimensions,
     diagnostics: Vec<Diagnostic>,
     inline_audit: Option<(String, String)>,
+    seeds: artifact::Seeds,
 }
 
 impl Prepared {
+    /// Reuses these upstream verdicts instead of re-evaluating the obligations they name.
+    pub fn seed(&mut self, seeds: artifact::Seeds) {
+        self.seeds = seeds;
+    }
+
     fn set_parity_point(
         &mut self,
         names: &WitnessScope,
@@ -695,6 +702,7 @@ impl ParsedProgram {
             program: elaborated,
             diagnostics,
             inline_audit: directive.clone(),
+            seeds: artifact::Seeds::default(),
         })
     }
 }
@@ -836,6 +844,7 @@ pub fn check_with_memo(
         inline_audit,
         plan,
         entry_files,
+        seeds,
         ..
     } = prepared;
     let owned_audit = inline_audit.as_ref().map(|(theory, scope)| audit::Audit {
@@ -849,8 +858,15 @@ pub fn check_with_memo(
     let mut factors = BTreeMap::new();
     let memo = ComparisonMemo::new(memo);
     let mut routed = audit::Routed::new();
-    let mut findings =
-        evaluate_obligations(elaborated, evidence, plan, &memo, &mut factors, &mut routed);
+    let mut findings = evaluate_obligations(
+        elaborated,
+        evidence,
+        plan,
+        &memo,
+        &mut factors,
+        &mut routed,
+        seeds,
+    );
     let joint_excluded = audit.map_or_else(Vec::new, |audit| {
         audit.finish(elaborated, &mut findings, &routed, &memo, &factors)
     });
@@ -863,6 +879,7 @@ pub fn check_with_memo(
             &memo,
             &factors,
             evidence,
+            seeds,
             !joint_excluded.is_empty(),
         )
     });
@@ -1108,10 +1125,18 @@ pub fn evaluate_obligations(
     memo: &ComparisonMemo,
     factors: &mut plumb_evaluate::compare::Factors,
     routed: &mut audit::Routed,
+    seeds: &artifact::Seeds,
 ) -> BTreeMap<String, Finding> {
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
 
     for name in order {
+        if let Some(finding) = seeds.findings.get(name) {
+            for (id, factor) in seeds.factors.iter().filter(|(_, f)| f.fit == *name) {
+                factors.insert(id.clone(), Arc::clone(factor));
+            }
+            findings.insert(name.clone(), finding.clone());
+            continue;
+        }
         let (upstream_ledger, blocker) =
             upstream_evidence(deps.get(name).into_iter().flatten(), &findings);
         if let Some(blocker) = blocker {

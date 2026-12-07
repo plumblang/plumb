@@ -1,3 +1,4 @@
+mod artifact;
 mod audit;
 
 mod tests {
@@ -207,6 +208,7 @@ compare downstream_check : downstream ~ level.demo.b
             &ComparisonMemo::new(&CertificateSession::default()),
             &mut BTreeMap::new(),
             &mut BTreeMap::new(),
+            &Default::default(),
         );
         for (name, upstream) in [
             ("downstream_check", "upstream_check"),

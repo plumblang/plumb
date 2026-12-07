@@ -1,5 +1,6 @@
 use super::RunnerError;
 use plumb_check::Report;
+use plumb_check::artifact::{MODULE_ARTIFACT_SCHEMA, ModuleResults};
 use plumb_domain::json::parse_json_strict;
 use plumb_evaluate::linalg::{CertificateMemo, CertificateSession, SpdCertificate, SpdKey};
 use plumb_syntax::diag::Severity;
@@ -21,7 +22,8 @@ const SCOPE_PACK_SCHEMA: &str = "plumb.scope_pack/v1";
 const AUDIT_CACHE_SCHEMA: &str = "plumb.audit_cache/v1";
 const MAX_SCOPE_PACK_BYTES: u64 = 1024 * 1024;
 const MAX_AUDIT_CACHE_BYTES: u64 = 64 * 1024 * 1024;
-const MANAGED_BUCKETS: [&str; 3] = ["certificates", "scope-packs", "audits"];
+const MAX_MODULE_ARTIFACT_BYTES: u64 = 64 * 1024 * 1024;
+const MANAGED_BUCKETS: [&str; 4] = ["certificates", "scope-packs", "audits", "modules"];
 const LEAN_BUCKET: &str = "lean-cache";
 
 pub(super) fn build_version() -> &'static str {
@@ -158,6 +160,28 @@ struct CachedAudit {
     report: Report,
 }
 
+/// The authenticated identity of a module artifact, echoed in its body and re-checked on load.
+#[derive(Debug, Clone, Copy)]
+pub struct ModuleArtifactId<'a> {
+    pub key: &'a str,
+    pub module: &'a str,
+    pub source_sha256: &'a str,
+    pub interface_sha256: &'a str,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[doc(hidden)]
+pub struct ModuleArtifact {
+    pub schema_version: String,
+    pub build_id: String,
+    pub key: String,
+    pub module: String,
+    pub source_sha256: String,
+    pub interface_sha256: String,
+    pub results: ModuleResults,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CacheBucketStatus {
     pub name: String,
@@ -190,6 +214,7 @@ pub struct DiskMemo {
     pub key: [u8; 32],
     pub packs: PathBuf,
     pub audits: PathBuf,
+    pub modules: PathBuf,
 }
 
 impl DiskMemo {
@@ -216,9 +241,10 @@ impl DiskMemo {
         let dir = private(&root.join("certificates"))?;
         let packs = private(&root.join("scope-packs"))?;
         let audits = private(&root.join("audits"))?;
-        if dir.parent() != Some(&root)
-            || packs.parent() != Some(&root)
-            || audits.parent() != Some(&root)
+        let modules = private(&root.join("modules"))?;
+        if [&dir, &packs, &audits, &modules]
+            .iter()
+            .any(|bucket| bucket.parent() != Some(&root))
         {
             return None;
         }
@@ -251,6 +277,7 @@ impl DiskMemo {
             key: fs::read(path).ok()?.try_into().ok()?,
             packs,
             audits,
+            modules,
         })
     }
 
@@ -410,6 +437,56 @@ fn atomic(dir: &Path, name: &str, bytes: &[u8]) -> Option<()> {
     tmp.as_file().sync_all().ok()?;
     tmp.persist(dir.join(name)).ok()?;
     Some(())
+}
+
+impl DiskMemo {
+    /// Returns the stored results only when the tag authenticates the exact body and the body
+    /// names this build, key, module and source.
+    #[doc(hidden)]
+    pub fn module_artifact(&self, id: &ModuleArtifactId<'_>) -> Option<ModuleResults> {
+        if !is_sha256_hex(id.key) {
+            return None;
+        }
+        let mac_id = format!("module-{}", id.key);
+        let body =
+            self.read_authenticated(&self.modules, id.key, &mac_id, MAX_MODULE_ARTIFACT_BYTES)?;
+        let artifact: ModuleArtifact = parse_json_strict(&body, "module artifact").ok()?;
+        (artifact.schema_version == MODULE_ARTIFACT_SCHEMA
+            && artifact.build_id == build_version()
+            && artifact.key == id.key
+            && artifact.module == id.module
+            && artifact.source_sha256 == id.source_sha256
+            && artifact.interface_sha256 == id.interface_sha256)
+            .then_some(artifact.results)
+    }
+
+    #[doc(hidden)]
+    pub fn save_module_artifact(
+        &self,
+        id: &ModuleArtifactId<'_>,
+        results: &ModuleResults,
+    ) -> Option<()> {
+        if !is_sha256_hex(id.key) {
+            return None;
+        }
+        let artifact = ModuleArtifact {
+            schema_version: MODULE_ARTIFACT_SCHEMA.to_owned(),
+            build_id: build_version().to_owned(),
+            key: id.key.to_owned(),
+            module: id.module.to_owned(),
+            source_sha256: id.source_sha256.to_owned(),
+            interface_sha256: id.interface_sha256.to_owned(),
+            results: results.clone(),
+        };
+        let body = serde_json::to_vec(&artifact).ok()?;
+        // Persist only what reads back as exactly the verdicts that were checked.
+        let reread: ModuleArtifact = parse_json_strict(&body, "module artifact").ok()?;
+        if body.len() as u64 > MAX_MODULE_ARTIFACT_BYTES || reread.results != *results {
+            return None;
+        }
+        let mac_id = format!("module-{}", id.key);
+        self.write_authenticated(&self.modules, id.key, &mac_id, &body)
+    }
 }
 
 impl CertificateMemo for DiskMemo {

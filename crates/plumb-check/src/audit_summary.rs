@@ -1006,6 +1006,7 @@ pub(super) fn summarize(
     memo: &ComparisonMemo,
     factors: &Factors,
     evidence: &LeanEvidence,
+    seeds: &crate::artifact::Seeds,
     has_joint_excluded: bool,
 ) -> AuditSummary {
     let p = &program.resolved;
@@ -1112,6 +1113,7 @@ pub(super) fn summarize(
                 memo,
                 &mut factors,
                 &mut routes,
+                seeds,
             );
             (base.name.clone(), (replay, findings, routes))
         })

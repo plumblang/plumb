@@ -9,14 +9,16 @@ mod tests {
         let dir = root.join("certificates");
         let packs = root.join("scope-packs");
         let audits = root.join("audits");
-        fs::create_dir_all(&dir).unwrap();
-        fs::create_dir_all(&packs).unwrap();
-        fs::create_dir_all(&audits).unwrap();
+        let modules = root.join("modules");
+        for bucket in [&dir, &packs, &audits, &modules] {
+            fs::create_dir_all(bucket).unwrap();
+        }
         DiskMemo {
             dir,
             key: [17; 32],
             packs,
             audits,
+            modules,
         }
     }
 
