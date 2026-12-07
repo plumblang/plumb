@@ -237,14 +237,16 @@ impl OdeCertificate {
     }
 
     /// The enclosure of `value` over the cell: Taylor-model form first, plain intervals second.
+    /// Disjoint enclosures cannot both be sound, so they enclose nothing and the cell is split.
     fn enclose(&self, value: &Scalar, cell: &[Interval]) -> Option<Interval> {
         let tm = value.taylor_with(&self.models(cell)).map(|m| m.range());
         let iv = value.interval_with(&self.intervals(cell, &[]));
         match (tm, iv) {
-            (Some(a), Some(b)) => Some(Interval::new(
-                a.lo.clone().max(b.lo.clone()),
-                a.hi.clone().min(b.hi.clone()),
-            )),
+            (Some(a), Some(b)) => {
+                let lo = a.lo.max(b.lo);
+                let hi = a.hi.min(b.hi);
+                (lo <= hi).then(|| Interval::new(lo, hi))
+            }
             (a, b) => a.or(b),
         }
     }
