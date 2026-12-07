@@ -333,3 +333,54 @@ fn a_certified_surrogate_discharges_the_error_premise_of_a_comparison() {
         );
     }
 }
+
+#[test]
+fn chebyshev_polynomials_are_exact_in_claims_and_comparisons() {
+    let report = check(
+        &[SourceFile::new(
+            "cheb.plumb",
+            r#"
+table series(i, c)
+  | t0 => 0, 0.5
+  | t3 => 3, 0.25
+claim t5: chebyshev(5, 0.3) == 16 * 0.3^5 - 20 * 0.3^3 + 5 * 0.3
+  by exact_rational
+claim slope: forall x in [-1, 1], deriv(x, chebyshev(4, x)) == 32 * x^3 - 16 * x
+  by exact_symbolic
+claim folded: sum(r in series, r["c"] * chebyshev(r["i"], 0.9)) == 0.5 + 0.25 * 0.216
+  by exact_rational
+claim fractional_degree: chebyshev(1.5, 0.3) == 0
+  by exact_rational
+role demo.v : Dimensionless
+measurement m : demo.v = 0.216 +- 0.1
+theory cubic {
+  a : Dimensionless
+  predict demo.v = chebyshev(3, a)
+}
+compare at_root : m ~ cubic
+  at a = 0.9
+  accept chi2 <= 0
+  by gaussian_ldlt
+"#,
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    for name in ["t5", "slope", "folded"] {
+        expect(&report, name, "conditional_result");
+    }
+    expect(&report, "fractional_degree", "unresolved");
+    expect(&report, "at_root", "compared");
+    let wrong = check(
+        &[SourceFile::new(
+            "cheb.plumb",
+            "claim c: chebyshev(2, 1 m) == 1\n  by exact_rational\n",
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(
+        wrong.diagnostics.iter().any(|d| d.code.as_str() == "P0301"),
+        "{:?}",
+        wrong.diagnostics
+    );
+}

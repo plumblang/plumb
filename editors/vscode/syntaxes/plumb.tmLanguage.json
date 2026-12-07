@@ -745,7 +745,7 @@
       }
     },
     "builtin-call": {
-      "match": "(?<![\\w.])(abs|sqrt|sin|cos|tan|sinh|cosh|tanh|atan|asin|acos|deriv|exp|ln|log10|min|max|mod|sum|prod|integral|len|range|dot|matvec|transpose|interp_linear|interp_monotone|certified_root|gaussian|published_null|published_limit|published_interval|joint|coincidence|linear)(?=\\s*\\()",
+      "match": "(?<![\\w.])(abs|sqrt|sin|cos|tan|sinh|cosh|tanh|atan|asin|acos|deriv|exp|ln|log10|min|max|mod|chebyshev|sum|prod|integral|len|range|dot|matvec|transpose|interp_linear|interp_monotone|certified_root|gaussian|published_null|published_limit|published_interval|joint|coincidence|linear)(?=\\s*\\()",
       "name": "support.function.builtin.plumb"
     },
     "constants": {

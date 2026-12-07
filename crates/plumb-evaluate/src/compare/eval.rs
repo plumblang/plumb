@@ -3137,6 +3137,26 @@ impl<'e> Ev<'e> {
                     structured::transpose(&rows).ok_or("matrix rows must have equal lengths")?;
                 return array(cols.into_iter().map(array).collect::<EvalResult<_>>()?);
             }
+            ("chebyshev", [n, x]) => {
+                let degree = n
+                    .constant()
+                    .and_then(|n| n.exact().cloned())
+                    .filter(|n| n.is_integer() && !n.is_negative())
+                    .and_then(|n| n.numer().to_usize())
+                    .filter(|n| *n <= crate::claims::MAX_CHEBYSHEV_DEGREE)
+                    .ok_or("`chebyshev` needs an exact integer degree from 0 to 64")?;
+                let one = lift(Real::int(1))?;
+                if degree == 0 {
+                    return Ok(one);
+                }
+                let two_x = x.mul(&lift(Real::int(2))?).ok_or_else(domain)?;
+                let (mut previous, mut current) = (one, x.clone());
+                for _ in 1..degree {
+                    let next = two_x.mul(&current).and_then(|v| v.sub(&previous));
+                    previous = std::mem::replace(&mut current, next.ok_or_else(domain)?);
+                }
+                return Ok(current);
+            }
             ("matvec", [m, v]) => {
                 let rows = m.items().ok_or("`matvec` requires a matrix")?;
                 return array(

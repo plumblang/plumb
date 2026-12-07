@@ -60,6 +60,7 @@ Join compound unit symbols without spaces, as in `km/s/Mpc`, `kg*m^2/s`, or `m/s
 
 - **Elementary functions:**
   - `abs(x)`, `sqrt(x)`, `min(a, b)`, `max(a, b)`, `mod(a, b)`
+  - `chebyshev(n, x)`: the Chebyshev polynomial of the first kind T_n(x) for an exact integer degree `n` from 0 to 64 (`Dimensionless -> Dimensionless`). Plumb expands it into exact rational coefficients, so a sum over a coefficient table is an exact polynomial that `deriv` differentiates exactly.
   - `exp(x)`, `ln(x)`, `log10(x)`, `sinh(x)`, `cosh(x)`, `tanh(x)` (`Dimensionless -> Dimensionless`)
   - `sin(a)`, `cos(a)`, `tan(a)` (`Angle -> Dimensionless`; pass a dimensionless phase as `sin(p * 1 rad)`)
   - `atan(x)`, `asin(x)`, `acos(x)` (`Dimensionless -> Angle`; divide by `1 rad` for a dimensionless radian count)

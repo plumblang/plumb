@@ -97,6 +97,7 @@ pub const MATH_BUILTINS: &[&str] = &[
     "min",
     "max",
     "mod",
+    "chebyshev",
     "dot",
     "len",
     "matvec",

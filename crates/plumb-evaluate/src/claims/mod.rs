@@ -1744,6 +1744,34 @@ fn hoist_integral_invariants(
     }
 }
 
+#[doc(hidden)]
+pub const MAX_CHEBYSHEV_DEGREE: usize = 64;
+
+/// Power-basis coefficients of the Chebyshev polynomial T_n, from T_{k+1} = 2x T_k - T_{k-1}.
+#[doc(hidden)]
+pub fn chebyshev_coefficients(n: &Q) -> Option<Vec<Q>> {
+    let n = n
+        .is_integer()
+        .then(|| n.numer().to_usize())
+        .flatten()
+        .filter(|n| *n <= MAX_CHEBYSHEV_DEGREE)?;
+    let (mut previous, mut current) = (vec![q_one()], vec![q_zero(), q_one()]);
+    if n == 0 {
+        return Some(previous);
+    }
+    for _ in 1..n {
+        let mut next = vec![q_zero(); current.len() + 1];
+        for (k, c) in current.iter().enumerate() {
+            next[k + 1] += c * q_int(2);
+        }
+        for (k, c) in previous.iter().enumerate() {
+            next[k] -= c;
+        }
+        previous = std::mem::replace(&mut current, next);
+    }
+    Some(current)
+}
+
 fn integer(value: &Q) -> Option<i32> {
     value.is_integer().then(|| value.numer().to_i32()).flatten()
 }
@@ -2176,6 +2204,25 @@ impl Scalar {
                     .map(|row| Self::dot(row.items()?, v))
                     .collect::<Option<Vec<_>>>()
                     .map(Self::array)
+                    .unwrap_or(Self::Unsupported);
+            }
+            ("chebyshev", [n, x]) => {
+                return n
+                    .exact()
+                    .and_then(|n| chebyshev_coefficients(&n))
+                    .and_then(|coefficients| {
+                        let terms = coefficients
+                            .into_iter()
+                            .enumerate()
+                            .filter(|(_, c)| !c.is_zero())
+                            .map(|(k, c)| {
+                                let power =
+                                    Self::binary(BinOp::Pow, x.clone(), Self::int(k as i128));
+                                Self::binary(BinOp::Mul, Self::Number(c), power)
+                            })
+                            .collect();
+                        Self::balanced(BinOp::Add, terms)
+                    })
                     .unwrap_or(Self::Unsupported);
             }
             _ => {}

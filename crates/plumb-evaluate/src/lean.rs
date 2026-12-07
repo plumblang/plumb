@@ -1762,7 +1762,8 @@ impl<'a> Emitter<'a> {
             "min" | "max" => 2,
             "abs" | "sqrt" | "exp" | "ln" | "log10" | "sin" | "cos" | "tan" | "sinh" | "cosh"
             | "tanh" | "asin" | "acos" | "atan" => 1,
-            "dot" | "len" | "matvec" | "transpose" | "interp_linear" | "interp_monotone" => {
+            "dot" | "len" | "matvec" | "transpose" | "interp_linear" | "interp_monotone"
+            | "chebyshev" => {
                 return Err(format!("Lean lowering does not support `{name}`").into());
             }
             _ => return Err(format!("unsupported or unbound Lean reference {name}").into()),

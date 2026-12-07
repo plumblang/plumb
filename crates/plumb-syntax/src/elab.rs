@@ -3017,8 +3017,12 @@ impl<'p, 'm> Typer<'p, 'm> {
                 }
                 Dim::dimensionless()
             }
-            "log10" | "ln" | "exp" | "mod" => {
-                let arity = if name == "mod" { 2 } else { 1 };
+            "log10" | "ln" | "exp" | "mod" | "chebyshev" => {
+                let arity = if matches!(name, "mod" | "chebyshev") {
+                    2
+                } else {
+                    1
+                };
                 self.positional(name, span, args, arity);
                 for arg in args {
                     let what = format!("the argument of `{name}`");
