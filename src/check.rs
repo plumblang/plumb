@@ -17,7 +17,6 @@ use crate::evaluate::linalg::CertificateSession;
 use crate::evaluate::roles::{
     compare_carries_ontology, effective_theory_grants, standalone_bridge_grants,
 };
-use crate::stdlib::std_modules;
 use crate::syntax::ast::{ItemKind, Member, Module};
 use crate::syntax::diag::{Code, Diagnostic, Severity};
 use crate::syntax::elab::{
@@ -25,7 +24,7 @@ use crate::syntax::elab::{
 };
 use crate::syntax::ir::{ElaboratedProgram, ResolvedProgram, expectation_matches, symbol_id};
 use crate::syntax::parser::{Parse, parse};
-use crate::syntax::resolve::{WitnessScope, resolve_program};
+use crate::syntax::resolve::{WitnessScope, resolve_program, std_modules};
 use crate::syntax::span::FileId;
 use crate::syntax::span::{SourceFile, Spanned};
 use serde::{Deserialize, Serialize};

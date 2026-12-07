@@ -1,7 +1,7 @@
 mod composition;
 
 use crate::domain::AssumptionKind;
-use crate::stdlib::{EMBEDDED_STD, std_modules};
+use crate::stdlib::{EMBEDDED_STD, STD_FILE_ID_BASE};
 use crate::syntax::ast::{
     Arm, BUILTIN_PREFIX, BindingValue, Def, Domain, Expr, ExprKind, Goal, Ident, Item, ItemKind,
     Judge, MATH_BUILTINS, Member, Module, Param, Path, Pin, Prop, ROLE_REF, ScopeEntry,
@@ -17,7 +17,7 @@ use crate::syntax::ir::{
     symbol_id, type_arg_dim,
 };
 use crate::syntax::parser::parse;
-use crate::syntax::span::{Span, Spanned};
+use crate::syntax::span::{FileId, SourceFile, Span, Spanned};
 use crate::syntax::{ast::FitClause, ir::ResolvedFit};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
@@ -78,6 +78,21 @@ enum Load {
     Dependency,
     /// An unselected declaration available only to dependency discovery.
     Candidate,
+}
+
+pub fn std_modules() -> BTreeMap<String, SourceFile> {
+    let mut out = BTreeMap::new();
+    for (idx, (module_name, rel_path, text)) in EMBEDDED_STD.iter().enumerate() {
+        out.insert(
+            (*module_name).to_string(),
+            SourceFile::with_id(
+                FileId(STD_FILE_ID_BASE + idx as u32),
+                (*rel_path).to_string(),
+                (*text).to_string(),
+            ),
+        );
+    }
+    out
 }
 
 pub fn resolve_modules(modules: &[Module]) -> (ResolvedProgram, Vec<Diagnostic>) {

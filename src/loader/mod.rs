@@ -5,7 +5,7 @@ use crate::evidence::sha256_hex;
 use crate::stdlib::{
     EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, EMBEDDED_STD_LOCK, STD_ARTIFACT_PREFIX,
     STD_ARTIFACT_SEAL, STD_FILE_ID_BASE as STD_FILE_ID, is_std_module, is_std_source_path,
-    std_artifacts, std_modules,
+    std_artifacts,
 };
 use crate::syntax::ast::{ItemKind, Module, Pin, Type};
 use crate::syntax::ir::{
@@ -13,6 +13,7 @@ use crate::syntax::ir::{
 };
 use crate::syntax::lexer::Kw;
 use crate::syntax::parser::parse;
+use crate::syntax::resolve::std_modules;
 use crate::syntax::span::{FileId, SourceFile};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

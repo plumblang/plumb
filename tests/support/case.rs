@@ -214,7 +214,7 @@ impl Case {
         if self.workspace.is_empty() {
             return check(sources, store);
         }
-        let mut library = plumb::stdlib::std_modules();
+        let mut library = plumb::syntax::resolve::std_modules();
         for (idx, (module, text)) in self.workspace.iter().enumerate() {
             let path = format!("examples/{}.plumb", module.replace('.', "/"));
             library.insert(

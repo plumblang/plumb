@@ -428,7 +428,7 @@ fn selective_imports_follow_arrays_indices_and_table_references() {
         "{TABLES}\ndef i = 0\ndef inputs = [interp_linear(peak, \"x\", \"y\", 1)]\ndef selected = inputs[i]\n"
     );
     let module = SourceFile::with_id(FileId(1), "helpers.plumb", lib);
-    let mut modules = plumb::stdlib::std_modules();
+    let mut modules = plumb::syntax::resolve::std_modules();
     modules.insert("helpers".to_owned(), module);
     let entry = SourceFile::new(
         "l4.plumb",
@@ -1137,7 +1137,7 @@ compare same : observed ~ model
 fn pinned_table_input_remains_an_effective_audit_parameter() {
     let mut store = MemoryStore::default();
     pin_unit_grid(&mut store);
-    let mut modules = plumb::stdlib::std_modules();
+    let mut modules = plumb::syntax::resolve::std_modules();
     modules.insert(
         "std.referee".into(),
         SourceFile::with_id(
@@ -1694,7 +1694,7 @@ compare graph : observed ~ model
 
 #[test]
 fn inline_table_cells_keep_inherited_parameters_effective_in_audit() {
-    let mut modules = plumb::stdlib::std_modules();
+    let mut modules = plumb::syntax::resolve::std_modules();
     modules.insert(
         "std.referee".into(),
         SourceFile::with_id(
@@ -1902,7 +1902,7 @@ claim wrong_point : candidate.from_grid == 0 at knob = 4 by exact_symbolic
 
 #[test]
 fn interpolation_audit_ignores_parameters_in_unread_columns() {
-    let mut modules = plumb::stdlib::std_modules();
+    let mut modules = plumb::syntax::resolve::std_modules();
     modules.insert(
         "std.referee".into(),
         SourceFile::with_id(
@@ -2190,7 +2190,7 @@ compare graph : observed ~ {model}
 
 #[test]
 fn qualified_ancestor_array_reads_keep_audit_parameters_effective() {
-    let mut modules = plumb::stdlib::std_modules();
+    let mut modules = plumb::syntax::resolve::std_modules();
     modules.insert(
         "std.referee".into(),
         SourceFile::with_id(

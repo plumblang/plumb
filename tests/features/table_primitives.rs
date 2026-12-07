@@ -195,7 +195,7 @@ compare mixed_graph: mixed_obs ~ mixed_model accept chi2 <= 1 expect compared by
 
 #[test]
 fn selective_import_keeps_table_key_body_and_index_dependencies() {
-    let mut library = plumb::stdlib::std_modules();
+    let mut library = plumb::syntax::resolve::std_modules();
     library.insert(
         "samples_lib".into(),
         source(

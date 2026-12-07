@@ -8,9 +8,9 @@ mod tests {
     use plumb::evaluate::graph::check_cycles;
     use plumb::evaluate::lean::LeanEvidence;
     use plumb::evaluate::linalg::CertificateSession;
-    use plumb::stdlib::std_modules;
     use plumb::syntax::diag::Code;
     use plumb::syntax::parser::parse;
+    use plumb::syntax::resolve::std_modules;
     use plumb::syntax::span::{FileId, SourceFile};
     use std::collections::BTreeMap;
 

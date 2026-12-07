@@ -1,5 +1,4 @@
 mod tests {
-    use plumb::stdlib::std_modules;
     use plumb::syntax::ast::Expr;
     use plumb::syntax::ast::ExprKind;
     use plumb::syntax::ast::Module;
@@ -10,6 +9,7 @@ mod tests {
     use plumb::syntax::diag::Severity;
     use plumb::syntax::ir::ResolvedProgram;
     use plumb::syntax::parser::parse;
+    use plumb::syntax::resolve::std_modules;
     use plumb::syntax::resolve::*;
     use plumb::syntax::span::{FileId, SourceFile};
     use std::collections::BTreeMap;

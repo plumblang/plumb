@@ -1,4 +1,3 @@
-use crate::syntax::span::{FileId, SourceFile};
 use std::collections::BTreeMap;
 
 pub const EMBEDDED_STD_LOCK: &str = include_str!("../std/lock.json");
@@ -2571,19 +2570,4 @@ pub fn std_artifacts() -> BTreeMap<String, Vec<u8>> {
         .iter()
         .map(|(path, text)| (path.to_string(), text.as_bytes().to_vec()))
         .collect()
-}
-
-pub fn std_modules() -> BTreeMap<String, SourceFile> {
-    let mut out = BTreeMap::new();
-    for (idx, (module_name, rel_path, text)) in EMBEDDED_STD.iter().enumerate() {
-        out.insert(
-            (*module_name).to_string(),
-            SourceFile::with_id(
-                FileId(STD_FILE_ID_BASE + idx as u32),
-                (*rel_path).to_string(),
-                (*text).to_string(),
-            ),
-        );
-    }
-    out
 }

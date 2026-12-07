@@ -103,7 +103,7 @@ fn artifact_folds_agree_across_pure_library_loaded_cli_and_format() {
     assert!(pure.expectations.values().all(|passed| *passed));
 
     let header = SOURCE.split_once("claim checksum:").unwrap().0;
-    let mut library = plumb::stdlib::std_modules();
+    let mut library = plumb::syntax::resolve::std_modules();
     library.insert(
         "numeric_data".into(),
         SourceFile::new("numeric_data.plumb", header),
@@ -349,7 +349,7 @@ fn selectively_imported_fold_uses_its_module_table_and_current_pin() {
 
     let mut fixture = Fixture::new();
     let module = SourceFile::with_id(FileId(1), "lab.plumb", SOURCE);
-    let mut library = plumb::stdlib::std_modules();
+    let mut library = plumb::syntax::resolve::std_modules();
     library.insert("lab".to_owned(), module);
     let entry = SourceFile::new(
         "entry.plumb",
