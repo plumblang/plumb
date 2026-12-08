@@ -568,6 +568,22 @@ fn discovery_lists_and_filters_catalogs_and_suggests_corrections() {
     ] {
         refuses(root, &args, expected);
     }
+    for (topic, heading) in [
+        ("goals", "### Open goals"),
+        ("axioms", "## What a result rests on (`plumb axioms`)"),
+        (
+            "serve",
+            "## A long-lived checker for agents (`plumb serve`)",
+        ),
+        ("ode", "`ode_residual`"),
+        ("surrogate", "`ode_residual`"),
+    ] {
+        let page = ok(root, &["doc", topic]);
+        assert!(
+            String::from_utf8_lossy(&page.stdout).contains(heading),
+            "{topic}"
+        );
+    }
     let shown = ok(root, &["show", "std.gravity.cassini"]);
     assert!(!String::from_utf8_lossy(&shown.stdout).contains("Open items"));
     refuses(
