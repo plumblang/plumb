@@ -181,10 +181,6 @@ fn code_without_line_comments(text: &str) -> String {
         .join("\n")
 }
 
-fn non_test_code(text: &str) -> &str {
-    text.split("#[cfg(test)]").next().unwrap_or(text)
-}
-
 #[test]
 fn pure_crates_depend_only_on_pure_crates_and_allowlisted_libraries() {
     let crates = repo_root().join("crates");
@@ -295,37 +291,13 @@ fn pure_modules_use_no_io_clocks_or_unordered_maps() {
                 "pure module {rel} must not use `std::{head}`"
             );
         }
-        // Rust also supports out-of-line unit test modules.
-        let standalone_tests = file.ends_with("tests.rs")
-            && fs::read_to_string(file.with_file_name("mod.rs")).is_ok_and(|parent| {
-                let mut prev_cfg_test = false;
-                parent.lines().any(|line| {
-                    let trimmed = line.trim();
-                    if trimmed == "#[cfg(test)]" {
-                        prev_cfg_test = true;
-                        false
-                    } else if prev_cfg_test && trimmed == "mod tests;" {
-                        true
-                    } else {
-                        if !trimmed.is_empty() && !trimmed.starts_with("//") {
-                            prev_cfg_test = false;
-                        }
-                        false
-                    }
-                })
-            });
-        let prod = if standalone_tests {
-            String::new()
-        } else {
-            code_without_line_comments(non_test_code(&raw))
-        };
         for embed in ["include_str!", "include_bytes!"] {
-            if prod.contains(embed) {
+            if code.contains(embed) {
                 assert!(
                     rel == "crates/plumb-stdlib/src/lib.rs",
-                    "pure production code in {rel} must not use `{embed}` (confined to crates/plumb-stdlib/src/lib.rs)"
+                    "pure module {rel} must not use `{embed}` (confined to crates/plumb-stdlib/src/lib.rs)"
                 );
-                for line in prod.lines().filter(|l| l.contains(embed)) {
+                for line in code.lines().filter(|l| l.contains(embed)) {
                     assert!(
                         line.contains("\"../../../std/"),
                         "plumb-stdlib `{embed}` must only reference the workspace `std/`: {line}"
