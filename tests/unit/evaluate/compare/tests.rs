@@ -11,6 +11,7 @@ use plumb::domain::ExecutionState;
 use plumb::domain::Finding;
 use plumb::domain::Outcome;
 use plumb::domain::RefusalReason;
+use plumb::domain::UnresolvedReason;
 use plumb::evaluate::compare::eval::{
     BJet, Ctx, Env, Ev, EvalError, Field, MPoly, RowCtx, V, power,
 };
@@ -216,6 +217,22 @@ fn blocked(f: &Finding) -> (RefusalReason, Option<String>) {
             reason, blocked_by, ..
         } => (*reason, blocked_by.clone()),
         other => panic!("`{}` not blocked: {other:?}", f.obligation_id),
+    }
+}
+
+fn work_limit(f: &Finding) -> &str {
+    match &f.disposition {
+        Disposition::Evaluated {
+            outcome:
+                Outcome::Unresolved {
+                    reason: UnresolvedReason::WorkLimit,
+                    detail,
+                },
+        } => detail,
+        other => panic!(
+            "`{}` did not reach a work limit: {other:?}",
+            f.obligation_id
+        ),
     }
 }
 
@@ -957,11 +974,14 @@ fn runaway_evaluations_return_cleanly_on_a_small_stack() {
         .spawn(move || {
             cases
                 .iter()
-                .map(|c| class(&c.run()["toy_vs_model"]))
+                .map(|c| c.run().remove("toy_vs_model").unwrap())
                 .collect::<Vec<_>>()
         })
         .unwrap();
-    assert_eq!(handle.join().unwrap(), ["unassessed"; 3]);
+    let [nested, doubled, overflow] = <[Finding; 3]>::try_from(handle.join().unwrap()).unwrap();
+    assert_eq!(class(&nested), "unassessed");
+    assert!(work_limit(&doubled).contains("evaluation step budget"), "{doubled:?}");
+    assert_eq!(class(&overflow), "unassessed");
     assert!(
         parse_coordinate(
             &plumb::syntax::resolve::resolve_modules(&[]).0.units,
@@ -2332,11 +2352,19 @@ fn heavy_definition_exhausts_scalar_budget() {
             "def f{i}(x: Dimensionless) = f{prev}(2*x+1) + f{prev}(2*x)\n"
         ));
     }
-    src.push_str("measurement y: test.level = 0 +- 1\ntheory flat {predict test.level = f18(0)}\ncompare agreement: y ~ flat accept chi2 <= 1 by gaussian_ldlt");
-    let finding = Case::new(&src).run().remove("agreement").unwrap();
+    src.push_str("measurement y: test.level = 6 +- 1\ntheory flat {predict test.level = f18(0)}\ncompare agreement: y ~ flat accept chi2 <= 1 by gaussian_ldlt");
+    let finding = |src: &str| Case::new(src).run().remove("agreement").unwrap();
+    let heavy = finding(&src);
+    assert_eq!(heavy.execution, ExecutionState::Completed);
     assert!(
-        matches!(&finding.execution,ExecutionState::Failed{error} if error.contains("evaluation step budget exhausted")),
-        "{finding:?}"
+        work_limit(&heavy).contains("evaluation step budget of 250000 steps ran out"),
+        "{heavy:?}"
+    );
+    let light = src.replace("f18(0)", "f2(0)");
+    assert_eq!(class(&finding(&light)), "compared");
+    assert_eq!(
+        class(&finding(&light.replace("= 6 +- 1", "= 0 +- 1"))),
+        "conflict"
     );
 }
 
@@ -2353,7 +2381,7 @@ fn heavy_integrand_reports_the_exhausted_budget() {
     let exhausted = |src: &str| {
         let finding = Case::new(src).run().remove("agreement").unwrap();
         assert!(
-            matches!(&finding.execution,ExecutionState::Failed{error} if error.contains("evaluation step budget exhausted")),
+            work_limit(&finding).contains("evaluation step budget"),
             "{finding:?}"
         );
     };
@@ -2410,7 +2438,7 @@ compare diagram: y ~ flat
             .real(&expr, &Env::new())
             .unwrap_err()
             .to_string(),
-        "evaluation step budget exhausted"
+        "the evaluation step budget of 500000000 steps ran out; simplify the expression or bind repeated subexpressions with `let`"
     );
 }
 

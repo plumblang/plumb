@@ -935,7 +935,11 @@ impl Parameters {
             }
             match check(&at) {
                 Ok(()) => continue,
-                Err(Halt::Blocked(RefusalReason::DomainViolation, ..) | Halt::Unresolved(_)) => {
+                Err(
+                    Halt::Blocked(RefusalReason::DomainViolation, ..)
+                    | Halt::Unresolved(_)
+                    | Halt::WorkLimit(_),
+                ) => {
                     if let Some(inner) = self.inner_box(&at) {
                         // A pole can lie on a closed boundary that midpoint sampling never reaches.
                         for sample in [
@@ -2340,8 +2344,13 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let ctx = self.ev.cx;
         let steps = ctx.steps.get() + 1;
         let nesting = ctx.nesting.get();
-        if steps > ctx.step_limit || nesting >= MAX_EVAL_NESTING {
-            return Err(ctx.work_limit("prediction expression exceeded its evaluation work limit"));
+        if steps > ctx.step_limit {
+            return Err(ctx.work_limit(ctx.steps_exhausted()));
+        }
+        if nesting >= MAX_EVAL_NESTING {
+            return Err(
+                ctx.work_limit("prediction expression exceeded its evaluation work limit".into())
+            );
         }
         ctx.steps.set(steps);
         ctx.nesting.set(nesting + 1);
@@ -2447,7 +2456,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     return result;
                 }
                 match result {
-                    Err(error @ EvalError::Failed(_)) => {
+                    Err(error @ (EvalError::Failed(_) | EvalError::WorkLimit(_))) => {
                         let mut errors = GuardScan::new(true);
                         errors.visit::<T>(Err(error))?;
                         errors.finish(fallback())
@@ -5311,7 +5320,7 @@ fn validated_consistency<'a>(
                     // The enclosure may cross a pole excluded by the feasible theory domain.
                     break;
                 }
-                Err(Halt::Failed(_)) if splittable => continue,
+                Err(Halt::Failed(_) | Halt::WorkLimit(_)) if splittable => continue,
                 Err(Halt::Unresolved(_)) => continue 'evaluate,
                 Err(Halt::Blocked(RefusalReason::DomainViolation, _, _)) if !fixed => {
                     continue 'evaluate;
@@ -5977,7 +5986,7 @@ fn evaluate<'k>(
                 domain.globals = parameters.values(&parameters.outer).collect();
                 domain.memo.get_mut().clear();
                 match kernel.plan_predictions(&domain, run, plan) {
-                    Ok(_) | Err(Halt::Failed(_)) => {}
+                    Ok(_) | Err(Halt::Failed(_) | Halt::WorkLimit(_)) => {}
                     Err(Halt::Unresolved(_)) if !fixed => {}
                     Err(halt) => return Err(halt),
                 }
@@ -6017,7 +6026,7 @@ fn evaluate<'k>(
                 }
                 EvalError::Unresolved(_) if !fixed => {}
                 error => match Halt::from(error) {
-                    Halt::Failed(_) => {}
+                    Halt::Failed(_) | Halt::WorkLimit(_) => {}
                     halt => return Err(halt),
                 },
             }
@@ -6039,6 +6048,7 @@ fn evaluate<'k>(
                             "cannot certify the validity domain of `{}`: {err}",
                             run.name
                         )),
+                        EvalError::WorkLimit(detail) => Halt::WorkLimit(detail),
                         err => observation_domain_error(run, &err.to_string()),
                     })?;
                     kernel.gate_validity(&ctx, run, Some(&preds))
@@ -6208,6 +6218,7 @@ fn solve_joint(
                     .map(|_| ())
                     .map_err(|err| match err {
                         EvalError::Unresolved(detail) => Halt::Unresolved(detail),
+                        EvalError::WorkLimit(detail) => Halt::WorkLimit(detail),
                         err => blocked(
                             RefusalReason::DomainViolation,
                             format!("the model is undefined on its parameter box: {err}"),

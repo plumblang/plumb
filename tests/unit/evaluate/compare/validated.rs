@@ -57,9 +57,12 @@ mod tests {
     fn ready<T>(result: Run<T>) -> T {
         match result {
             Ok(value) => value,
-            Err(Halt::Unresolved(detail) | Halt::Blocked(_, _, detail) | Halt::Failed(detail)) => {
-                panic!("{detail}")
-            }
+            Err(
+                Halt::Unresolved(detail)
+                | Halt::Blocked(_, _, detail)
+                | Halt::Failed(detail)
+                | Halt::WorkLimit(detail),
+            ) => panic!("{detail}"),
             Err(Halt::DefGuard(failure)) => panic!("{}", failure.detail),
         }
     }

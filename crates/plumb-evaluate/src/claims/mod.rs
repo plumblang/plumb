@@ -343,8 +343,34 @@ pub struct Expand<'a> {
     pub parameter_bindings: Option<Theory<'a>>,
     pub nodes: Cell<usize>,
     pub definitions: Cell<usize>,
+    pub exhausted: Cell<Option<LoweringLimit>>,
     pub guards: GuardChecks,
     pub track_ranges: bool,
+}
+
+/// A fixed lowering limit that stopped a claim from being expanded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
+pub enum LoweringLimit {
+    Steps,
+    Definitions,
+}
+
+impl LoweringLimit {
+    fn detail(self) -> String {
+        match self {
+            Self::Steps => steps_exhausted(),
+            Self::Definitions => format!(
+                "the claim expands more than {MAX_DEF_EXPANSIONS} definition calls; simplify the definitions or bind repeated calls with `let`"
+            ),
+        }
+    }
+}
+
+fn steps_exhausted() -> String {
+    format!(
+        "the claim's evaluation budget of {MAX_LOWERING_NODES} expression steps ran out; simplify the expression or bind repeated subexpressions with `let`"
+    )
 }
 
 #[derive(Default)]
@@ -461,9 +487,32 @@ enum Arguments<'a> {
 }
 
 impl<'a> Expand<'a> {
-    fn spend(budget: &Cell<usize>) -> Option<()> {
-        budget.set(budget.get().checked_sub(1)?);
+    fn spend_nodes(&self, count: usize) -> Option<()> {
+        let Some(left) = self.nodes.get().checked_sub(count) else {
+            return self.exhaust(LoweringLimit::Steps);
+        };
+        self.nodes.set(left);
         Some(())
+    }
+
+    fn limit(&self) -> Option<Disposition> {
+        let limit = self.exhausted.get()?;
+        Some(unresolved(UnresolvedReason::WorkLimit, &limit.detail()))
+    }
+
+    fn spend_definition(&self) -> Option<()> {
+        let Some(left) = self.definitions.get().checked_sub(1) else {
+            return self.exhaust(LoweringLimit::Definitions);
+        };
+        self.definitions.set(left);
+        Some(())
+    }
+
+    fn exhaust<T>(&self, limit: LoweringLimit) -> Option<T> {
+        if self.exhausted.get().is_none() {
+            self.exhausted.set(Some(limit));
+        }
+        None
     }
 
     fn clone_scalar(&self, value: &Scalar) -> Option<Scalar> {
@@ -473,7 +522,7 @@ impl<'a> Expand<'a> {
 
     fn check_size(&self, value: &Scalar, depth: u32) -> Option<()> {
         let depth = depth.checked_sub(1)?;
-        Self::spend(&self.nodes)?;
+        self.spend_nodes(1)?;
         match value {
             Scalar::Sum(a, b)
             | Scalar::Difference(a, b)
@@ -499,7 +548,7 @@ impl<'a> Expand<'a> {
     }
 
     fn expr<'e>(&self, expr: &'e Expr, scope: &Scope<'e>, depth: u32) -> Option<Scalar> {
-        Self::spend(&self.nodes)?;
+        self.spend_nodes(1)?;
         let depth = depth.checked_sub(1)?;
         Some(match &expr.kind {
             ExprKind::Number(value) => Scalar::Number(q_from_decimal(value)?),
@@ -766,7 +815,7 @@ impl<'a> Expand<'a> {
         let name = Table::name(source);
         let index = self.expr(index, scope, depth)?;
         let cell = |row: usize| {
-            Self::spend(&self.nodes)?;
+            self.spend_nodes(1)?;
             match &table {
                 Table::Inline(table) => BoundRow::Inline {
                     table,
@@ -838,7 +887,7 @@ impl<'a> Expand<'a> {
                 self.expr(body, &inner, depth)
             }
             Err(error @ TableError::Domain(_)) => Some(Scalar::table_error(error)),
-            Err(TableError::Indeterminate(_)) => {
+            Err(TableError::Indeterminate(_) | TableError::WorkLimit(_)) => {
                 let mut args = Vec::new();
                 for (row, guard, truth) in candidates {
                     if truth != Some(false) {
@@ -890,7 +939,7 @@ impl<'a> Expand<'a> {
         inner.let_checks.remove(&var.text);
         match integer_range(lo.exact().as_ref(), hi.exact().as_ref()) {
             Ok((lo, count)) => {
-                self.nodes.set(self.nodes.get().checked_sub(count)?);
+                self.spend_nodes(count)?;
                 let mut values = Vec::with_capacity(count);
                 for offset in 0..count {
                     inner.locals.insert(
@@ -906,7 +955,7 @@ impl<'a> Expand<'a> {
                 )
             }
             Err(error @ TableError::Domain(_)) => Some(Scalar::table_error(error)),
-            Err(TableError::Indeterminate(_)) => {
+            Err(TableError::Indeterminate(_) | TableError::WorkLimit(_)) => {
                 let symbol = format!(
                     "@range:{}:{}:{}",
                     var.span.file.0,
@@ -932,7 +981,7 @@ impl<'a> Expand<'a> {
 
     fn predicate<'e>(&self, expr: &'e Expr, scope: &Scope<'e>, depth: u32) -> Option<Scalar> {
         let depth = depth.checked_sub(1)?;
-        Self::spend(&self.nodes)?;
+        self.spend_nodes(1)?;
         match &expr.kind {
             ExprKind::Chain { first, links } => {
                 let mut lhs = self.expr(first, scope, depth)?;
@@ -1077,7 +1126,7 @@ impl<'a> Expand<'a> {
         let mut fits = Some(());
         value.visit(&mut |node| {
             if fits.is_some() {
-                fits = Self::spend(&self.nodes);
+                fits = self.spend_nodes(1);
                 if let Scalar::Variable(n) = node
                     && let Some(v) = actuals.get(n)
                 {
@@ -1102,7 +1151,7 @@ impl<'a> Expand<'a> {
         mut visit: impl FnMut(BoundRow<'a>) -> Option<()>,
     ) -> Option<()> {
         // Charge rows before expansion, including repeated traversals in nested folds.
-        self.nodes.set(self.nodes.get().checked_sub(table.len())?);
+        self.spend_nodes(table.len())?;
         let table = match table {
             Table::Inline(table) => {
                 for index in 0..table.rows.len() {
@@ -1118,7 +1167,7 @@ impl<'a> Expand<'a> {
         };
         let mut columns = ScaledColumns::new();
         for (name, (unit, values)) in &table.columns {
-            Self::spend(&self.nodes)?;
+            self.spend_nodes(1)?;
             let scale = type_arg_scale(&self.program.units, unit)?;
             columns.insert(name, (values, scale));
         }
@@ -1289,7 +1338,7 @@ impl<'a> Expand<'a> {
             }
             let arm = bridge?.arm(role)?;
             let bridge = bridge?;
-            Self::spend(&self.definitions)?;
+            self.spend_definition()?;
             let names: Vec<_> = arm
                 .binders
                 .iter()
@@ -1344,7 +1393,7 @@ impl<'a> Expand<'a> {
                         Scalar::Call(Function::Parameter(theory.name.clone(), name.into()), args)
                     });
                 }
-                Self::spend(&self.definitions)?;
+                self.spend_definition()?;
                 let locals = self.bind(
                     &param_names(&def.params),
                     args,
@@ -1382,7 +1431,7 @@ impl<'a> Expand<'a> {
                     Scalar::Call(Function::Parameter("@lib".into(), name.into()), args)
                 });
             }
-            Self::spend(&self.definitions)?;
+            self.spend_definition()?;
             let locals = self.bind(
                 &param_names(&def.def.params),
                 args,
@@ -1408,7 +1457,7 @@ impl<'a> Expand<'a> {
             {
                 return Some(Scalar::Variable(format!("@lib:{name}")));
             }
-            Self::spend(&self.definitions)?;
+            self.spend_definition()?;
             return self.framed(&convention.value, &caller.global(), depth);
         }
         if matches!(arguments, Arguments::Reference)
@@ -1935,9 +1984,7 @@ impl TableEvaluation {
     fn spend(&self, count: usize) -> Option<()> {
         let steps = self.steps.get() + count;
         if steps > MAX_LOWERING_NODES {
-            return self.fail(TableError::Indeterminate(
-                "table evaluation work limit exceeded".into(),
-            ));
+            return self.fail(TableError::WorkLimit(steps_exhausted()));
         }
         self.steps.set(steps);
         Some(())
@@ -1962,7 +2009,7 @@ impl TableEvaluation {
             let test = truth(predicate);
             let test = match self.error.take() {
                 Some(error @ TableError::Domain(_)) => return self.fail(error),
-                Some(TableError::Indeterminate(_)) => None,
+                Some(TableError::Indeterminate(_) | TableError::WorkLimit(_)) => None,
                 None => test,
             };
             matched.record(i, test);
@@ -4330,16 +4377,21 @@ impl<'a> Checker<'a> {
             bindings: Symbols::new(),
             nodes: Cell::new(MAX_LOWERING_NODES),
             definitions: Cell::new(MAX_DEF_EXPANSIONS),
+            exhausted: Cell::new(None),
             guards: GuardChecks::default(),
             track_ranges: self.program.has_def_guards(),
         };
         let Some(witnesses) = self.bindings(&mut expand) else {
-            return expand.guards.disposition().unwrap_or_else(|| {
-                unresolved(
-                    UnresolvedReason::OptimizerInconclusive,
-                    "claim bindings are not exact scalars",
-                )
-            });
+            return expand
+                .guards
+                .disposition()
+                .or_else(|| expand.limit())
+                .unwrap_or_else(|| {
+                    unresolved(
+                        UnresolvedReason::OptimizerInconclusive,
+                        "claim bindings are not exact scalars",
+                    )
+                });
         };
         let result = match method {
             "exact_scaling" => self.scaling(&expand),
@@ -4413,7 +4465,7 @@ impl<'a> Checker<'a> {
                 return disposition;
             }
         }
-        result.unwrap_or_else(|| {
+        result.or_else(|| expand.limit()).unwrap_or_else(|| {
             let reason = match method {
                 "interval_enclosure" | "certified_quadrature" | "finite_monotone_bound" => {
                     UnresolvedReason::BoundTooLoose
@@ -4727,6 +4779,7 @@ fn table_disposition(error: TableError) -> Disposition {
     match error {
         TableError::Domain(detail) => blocked(RefusalReason::DomainViolation, &detail),
         TableError::Indeterminate(detail) => unresolved(UnresolvedReason::BoundTooLoose, &detail),
+        TableError::WorkLimit(detail) => unresolved(UnresolvedReason::WorkLimit, &detail),
     }
 }
 
@@ -4739,7 +4792,7 @@ fn collect_problems<'a>(
     depth: u32,
 ) -> Option<()> {
     let depth = depth.checked_sub(1)?;
-    Expand::spend(&expand.nodes)?;
+    expand.spend_nodes(1)?;
     match prop {
         Prop::Holds(expr) => {
             result.push(Problem {

@@ -14,12 +14,17 @@ Use `expect ...` in a `claim` or `compare` to record its intended result.
 | `Conflict` | `expect conflict exact_witness`<br>`expect conflict certified_enclosure`<br>`expect conflict declared_budget_exceeded` | Certified conflict (exact point witness, certified enclosure across the full domain/box, or declared budget exceeded at the fixed point). |
 | `NonIdentifiable` | `expect non_identifiable` | Exact structural degeneracy / unbounded direction along a nonzero response. |
 | `SystematicsLimited` | `expect systematics_limited [from <id>, ...]` | Deterministic bounded systematic box straddles the acceptance budget. |
-| `Unresolved` | `expect unresolved bound_too_loose`<br>`expect unresolved optimizer_inconclusive` | Checker could not certify pass or conflict within its precision/node budget. |
+| `Unresolved` | `expect unresolved bound_too_loose`<br>`expect unresolved work_limit`<br>`expect unresolved optimizer_inconclusive` | Checker could not certify pass or conflict within its precision or work limits. |
 | `Blocked` | `expect blocked <reason> [from <id>]` | Scientific prerequisite failed (see refusal reasons below). |
 | `OutOfScope` | `expect out_of_scope out_of_claimed_scope`<br>`expect out_of_scope regime_not_applicable` | Reserved for explicit scope exclusions. Current checks do not emit this disposition. |
 | `Unassessed` | `expect unassessed open_obligation`<br>`expect unassessed no_applicable_checker` | Declared `open` or no applicable checker exists. |
 
 A Lean proof check can also report `unresolved timeout`.
+
+`unresolved work_limit` means the check stopped at a fixed work limit before it
+could decide, such as the evaluation step budget of a claim or comparison. The
+detail names the limit and how to stay within it, for example by binding
+repeated subexpressions with `let`.
 
 ### Why a check was blocked
 

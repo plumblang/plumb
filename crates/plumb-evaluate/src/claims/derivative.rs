@@ -53,6 +53,7 @@ fn expand_expr<'p>(
         parameter_bindings: None,
         nodes: Cell::new(32768),
         definitions: Cell::new(128),
+        exhausted: Cell::new(None),
         guards: GuardChecks::default(),
         track_ranges: program.has_def_guards(),
     };
@@ -554,7 +555,7 @@ impl Expand<'_> {
     }
 
     fn slope(&self, e: &Scalar, x: &str, memo: &mut BTreeMap<Scalar, Scalar>) -> Option<Scalar> {
-        Self::spend(&self.nodes)?;
+        self.spend_nodes(1)?;
         if let Some(d) = memo.get(e) {
             return self.clone_scalar(d);
         }

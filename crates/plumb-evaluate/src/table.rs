@@ -47,12 +47,13 @@ const MAX_RANGE_LEN: usize = 65_536;
 pub enum TableError {
     Domain(String),
     Indeterminate(String),
+    WorkLimit(String),
 }
 
 impl TableError {
     pub(super) fn detail(self) -> String {
         match self {
-            Self::Domain(detail) | Self::Indeterminate(detail) => detail,
+            Self::Domain(detail) | Self::Indeterminate(detail) | Self::WorkLimit(detail) => detail,
         }
     }
 }

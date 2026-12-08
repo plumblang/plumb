@@ -112,6 +112,7 @@ impl RefusalReason {
 pub enum UnresolvedReason {
     BoundTooLoose,
     Timeout,
+    WorkLimit,
     OptimizerInconclusive,
     InsufficientPower,
 }

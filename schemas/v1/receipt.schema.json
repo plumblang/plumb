@@ -408,7 +408,7 @@
           "required": ["outcome", "reason", "detail"],
           "properties": {
             "outcome": {"const": "unresolved"},
-            "reason": {"enum": ["bound_too_loose", "timeout", "optimizer_inconclusive", "insufficient_power"]},
+            "reason": {"enum": ["bound_too_loose", "timeout", "work_limit", "optimizer_inconclusive", "insufficient_power"]},
             "detail": {"type": "string"}
           }
         }

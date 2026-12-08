@@ -105,11 +105,7 @@ fn calculus_value<T: Field>(
     ev: &Ev<'_>,
 ) -> EvalResult<T> {
     use crate::claims::{Function as F, Scalar as S};
-    let steps = ev.cx.steps.get() + 1;
-    if steps > ev.cx.step_limit {
-        return Err("evaluation step budget exhausted".into());
-    }
-    ev.cx.steps.set(steps);
+    ev.cx.step()?;
     let v = |e: &S| calculus_value(e, lookup, ev);
     let binary = |a: &S, b: &S, op: fn(&T, &T) -> Option<T>| {
         let (a, b) = strict_operands(v(a), || v(b))?;
@@ -323,6 +319,8 @@ pub enum EvalError {
     Unresolved(String),
     PartialDomain(String),
     Failed(String),
+    /// A fixed evaluation limit was reached; the detail names it.
+    WorkLimit(String),
     UnavailableStatistic(String),
     DefGuard(DefGuardFailure),
 }
@@ -343,6 +341,7 @@ impl std::fmt::Display for EvalError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Failed(detail)
+            | Self::WorkLimit(detail)
             | Self::Unbound(detail)
             | Self::Domain(detail)
             | Self::Unresolved(detail)
@@ -362,6 +361,7 @@ impl EvalError {
             | Self::UnavailableStatistic(detail) => fallback(detail),
             Self::Domain(detail) => Halt::Blocked(RefusalReason::DomainViolation, None, detail),
             Self::Unresolved(detail) => Halt::Unresolved(detail),
+            Self::WorkLimit(detail) => Halt::WorkLimit(detail),
             Self::DefGuard(failure) => Halt::DefGuard(failure),
         }
     }
@@ -413,6 +413,7 @@ impl GuardScan {
     fn priority(error: &EvalError) -> u8 {
         match error {
             EvalError::Failed(_)
+            | EvalError::WorkLimit(_)
             | EvalError::Unbound(_)
             | EvalError::PartialDomain(_)
             | EvalError::Unresolved(_) => 0,
@@ -614,12 +615,7 @@ fn integer_value<T: Field>(value: &T) -> Option<Q> {
 }
 
 fn charge_table_row(ev: &Ev<'_>) -> EvalResult<()> {
-    let steps = ev.cx.steps.get() + 1;
-    if steps > ev.cx.step_limit {
-        return Err("evaluation step budget exhausted".into());
-    }
-    ev.cx.steps.set(steps);
-    Ok(())
+    ev.cx.step()
 }
 
 fn table_cell<'a, T: Field>(
@@ -923,7 +919,7 @@ pub(super) fn box_quadrature(
     .ok_or_else(|| {
         failure.into_inner().unwrap_or_else(|| {
             if steps.get() >= cx.step_limit {
-                "evaluation step budget exhausted".into()
+                EvalError::WorkLimit(cx.steps_exhausted())
             } else {
                 EvalError::PartialDomain(
                     "quadrature: integrand is not defined over its integration domain".into(),
@@ -939,14 +935,16 @@ fn quadrature_sample<T>(sample: EvalResult<T>, failure: &RefCell<Option<EvalErro
         Ok(value) => Some(value),
         Err(error @ (EvalError::DefGuard(_) | EvalError::Domain(_) | EvalError::Unresolved(_))) => {
             let mut failure = failure.borrow_mut();
-            if matches!(*failure, None | Some(EvalError::Failed(_)))
-                || matches!(error, EvalError::Domain(_))
+            if matches!(
+                *failure,
+                None | Some(EvalError::Failed(_) | EvalError::WorkLimit(_))
+            ) || matches!(error, EvalError::Domain(_))
             {
                 *failure = Some(error);
             }
             None
         }
-        Err(error @ EvalError::Failed(_)) => {
+        Err(error @ (EvalError::Failed(_) | EvalError::WorkLimit(_))) => {
             failure.borrow_mut().get_or_insert(error);
             None
         }
@@ -2385,7 +2383,7 @@ impl Ctx<'_> {
         out
     }
 
-    pub(super) fn work_limit(&self, detail: &str) -> EvalError {
+    pub(super) fn work_limit(&self, detail: String) -> EvalError {
         if self.guard_scan {
             EvalError::DefGuard(DefGuardFailure {
                 violated: false,
@@ -2393,8 +2391,24 @@ impl Ctx<'_> {
                 detail: format!("domain guard certification incomplete: {detail}"),
             })
         } else {
-            detail.into()
+            EvalError::WorkLimit(detail)
         }
+    }
+
+    pub(super) fn step(&self) -> EvalResult<()> {
+        let steps = self.steps.get() + 1;
+        if steps > self.step_limit {
+            return Err(EvalError::WorkLimit(self.steps_exhausted()));
+        }
+        self.steps.set(steps);
+        Ok(())
+    }
+
+    pub(super) fn steps_exhausted(&self) -> String {
+        format!(
+            "the evaluation step budget of {} steps ran out; simplify the expression or bind repeated subexpressions with `let`",
+            self.step_limit
+        )
     }
 
     #[doc(hidden)]
@@ -2514,6 +2528,7 @@ impl From<TableError> for EvalError {
         match error {
             TableError::Domain(detail) => Self::Domain(detail),
             TableError::Indeterminate(detail) => Self::Unresolved(detail),
+            TableError::WorkLimit(detail) => Self::WorkLimit(detail),
         }
     }
 }
@@ -2550,11 +2565,7 @@ impl<'e> Ev<'e> {
     #[doc(hidden)]
     pub fn eval<T: Field>(&self, e: &Expr, env: &Env<T>) -> EvalResult<T> {
         let cx = self.cx;
-        let steps = cx.steps.get() + 1;
-        cx.steps.set(steps);
-        if steps > cx.step_limit {
-            return Err("evaluation step budget exhausted".into());
-        }
+        cx.step()?;
         let nesting = cx.nesting.get();
         if nesting >= MAX_EVAL_NESTING {
             return Err("expression nesting too deep to evaluate".into());
@@ -3088,7 +3099,7 @@ impl<'e> Ev<'e> {
 
     pub(super) fn deeper(&self) -> EvalResult<u32> {
         if self.depth >= MAX_CALL_DEPTH {
-            return Err(self.cx.work_limit("call depth exceeded"));
+            return Err(self.cx.work_limit("call depth exceeded".into()));
         }
         Ok(self.depth + 1)
     }

@@ -408,6 +408,7 @@ fn scaling_treats_integrals_free_of_scaled_symbols_as_invariant_atoms() {
         parameter_bindings: None,
         nodes: Cell::new(MAX_LOWERING_NODES),
         definitions: Cell::new(MAX_DEF_EXPANSIONS),
+        exhausted: Cell::new(None),
         guards: GuardChecks::default(),
         track_ranges: false,
     };
@@ -521,6 +522,45 @@ claim discontinuous : certified_root(x in range(0, 1), if x < 0.5 then x - 1 els
     rejects_math(
         "claim bracket : certified_root(x in range(1, 2, 3), x) > 0 by interval_enclosure",
     );
+}
+
+#[test]
+fn exhausted_claim_budgets_name_the_limit() {
+    let mut source = String::from("def f0(x : Dimensionless) = x\n");
+    for i in 1..=18 {
+        let prev = i - 1;
+        source.push_str(&format!(
+            "def f{i}(x : Dimensionless) = f{prev}(2 * x + 1) + f{prev}(2 * x)\n"
+        ));
+    }
+    source.push_str(
+        r#"claim light : f2(0) > 5
+  by interval_enclosure
+claim wrong : f2(0) > 7
+  by interval_enclosure
+claim calls : f18(0) > -1
+  by interval_enclosure
+claim small_fold : sum(i in range(0, 100), sum(j in range(0, 100), i * j)) > 0
+  by exact_rational
+claim large_fold : sum(i in range(0, 1000), sum(j in range(0, 1000), i * j)) > 0
+  by exact_rational"#,
+    );
+    let result = findings(&source);
+    for name in ["light", "small_fold"] {
+        assert_class(&result[name], "conditional_result");
+    }
+    assert_conflict(&result["wrong"], ENCLOSURE);
+    for (name, limit) in [
+        ("calls", "more than 4096 definition calls"),
+        ("large_fold", "evaluation budget of 750000 expression steps"),
+    ] {
+        assert_unresolved(&result[name], UnresolvedReason::WorkLimit);
+        assert!(
+            format!("{:?}", result[name]).contains(limit),
+            "{:?}",
+            result[name]
+        );
+    }
 }
 
 #[test]

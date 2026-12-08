@@ -260,6 +260,15 @@ fn evaluate_with_kernel(
                 },
             },
         ),
+        Err(Halt::WorkLimit(detail)) => (
+            ExecutionState::Completed,
+            Disposition::Evaluated {
+                outcome: Outcome::Unresolved {
+                    reason: UnresolvedReason::WorkLimit,
+                    detail,
+                },
+            },
+        ),
         Err(Halt::Failed(error)) => (
             ExecutionState::Failed { error },
             Disposition::Unassessed {
@@ -692,6 +701,7 @@ pub enum Halt {
     Unresolved(String),
     Blocked(RefusalReason, Option<String>, String),
     Failed(String),
+    WorkLimit(String),
 }
 
 #[doc(hidden)]
