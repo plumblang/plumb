@@ -334,6 +334,28 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
         assert!(number(&finding, "chi2.hi") >= q_rat(10, 3));
         assert!(!finding.measures.contains_key("witness.theta"));
 
+        let fixed_point = run_with_budget_and_store(
+            &source.replace("at theta in [-0.01,0]", "at theta = 0"),
+            &SearchBudget::default(),
+            &dense_store("0.2"),
+        );
+        assert!(
+            matches!(
+                &fixed_point.disposition,
+                Disposition::Evaluated {
+                    outcome: Outcome::Unresolved {
+                        reason: UnresolvedReason::WorkLimit,
+                        detail,
+                    },
+                } if detail.contains("max_shared_box_nodes")
+            ),
+            "{fixed_point:?}"
+        );
+        assert_eq!(
+            fixed_point.measures["search.shared_box.exhausted_cap"],
+            "max_shared_box_nodes"
+        );
+
         let non_pd = run_with_budget_and_store(&source, &search, &dense_store("2.2"));
         assert!(
             matches!(
@@ -375,9 +397,13 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
             assert!(
                 matches!(
                     &finding.disposition,
-                    Disposition::Evaluated { outcome: Outcome::Unresolved { detail, .. } }
-                        if detail.contains(cap.name())
-                            && detail.contains(&format!("progress {progress}, limit {limit}"))
+                    Disposition::Evaluated {
+                        outcome: Outcome::Unresolved {
+                            reason: UnresolvedReason::WorkLimit,
+                            detail,
+                        },
+                    } if detail.contains(cap.name())
+                        && detail.contains(&format!("progress {progress}, limit {limit}"))
                 ),
                 "{finding:?}"
             );
@@ -596,8 +622,12 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
         assert_exhaustion(&limited, "search.no_sys", cap, 1, 1);
         assert!(matches!(
             limited.disposition,
-            Disposition::Evaluated { outcome: Outcome::Unresolved { detail, .. } }
-                if detail.contains("nominal no-systematics check")
+            Disposition::Evaluated {
+                outcome: Outcome::Unresolved {
+                    reason: UnresolvedReason::WorkLimit,
+                    detail,
+                },
+            } if detail.contains("nominal no-systematics check")
         ));
         assert_eq!(run(&source).disposition.class_key(), "systematics_limited");
     }
@@ -653,8 +683,12 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
         assert!(!finding.measures.contains_key("search.exhausted_cap"));
         assert!(matches!(
             finding.disposition,
-            Disposition::Evaluated { outcome: Outcome::Unresolved { detail, .. } }
-                if detail == "validated enclosures straddle a block budget at an indivisible point"
+            Disposition::Evaluated {
+                outcome: Outcome::Unresolved {
+                    reason: UnresolvedReason::BoundTooLoose,
+                    detail,
+                },
+            } if detail == "validated enclosures straddle a block budget at an indivisible point"
         ));
     }
 
@@ -851,10 +885,64 @@ compare agreement : obs ~ model witness t = 1/2 accept chi2 <= 1 by consistency_
         assert!(
             matches!(
                 &finding.disposition,
-                Disposition::Evaluated { outcome: Outcome::Unresolved { detail, .. } }
-                    if detail.contains("cannot certify prediction definedness")
+                Disposition::Evaluated {
+                    outcome: Outcome::Unresolved {
+                        reason: UnresolvedReason::WorkLimit,
+                        detail,
+                    },
+                } if detail.contains("cannot certify prediction definedness")
+                    && detail.contains("max_bb_nodes")
             ),
             "{finding:?}"
+        );
+    }
+
+    #[test]
+    fn restricted_domain_nonemptiness_budget_is_work_limit() {
+        let source = r#"
+role demo : Dimensionless
+measurement obs : demo = 10 +- 1
+theory model {
+  t in [-1, 1]
+  where (t - 0.123456) * (t - 0.123456) <= 0.0001
+  predict demo = 0
+}
+compare agreement : obs ~ model accept chi2 <= 1 by consistency_graph
+"#;
+        let tight = SearchBudget::default()
+            .with_limit(SearchCap::BbNodes, 1)
+            .unwrap();
+        let limited = run_with_budget(source, &tight);
+        assert!(
+            matches!(
+                &limited.disposition,
+                Disposition::Evaluated {
+                    outcome: Outcome::Unresolved {
+                        reason: UnresolvedReason::WorkLimit,
+                        detail,
+                    },
+                } if detail.contains("where") && detail.contains("max_bb_nodes")
+            ),
+            "{limited:?}"
+        );
+        assert_core(&run(source), "obs", 1);
+        let pass = run(&source
+            .replace("demo = 10 +- 1", "demo = 0 +- 1")
+            .replace("accept chi2", "witness t = 0.123456 accept chi2"));
+        assert_eq!(pass.disposition.class_key(), "compared", "{pass:?}");
+        let empty = run(&source.replace(
+            "(t - 0.123456) * (t - 0.123456) <= 0.0001",
+            "t * t + 1 <= 0",
+        ));
+        assert!(
+            matches!(
+                empty.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::DomainViolation,
+                    ..
+                }
+            ),
+            "{empty:?}"
         );
     }
 

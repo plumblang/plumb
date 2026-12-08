@@ -343,7 +343,7 @@ compare straddles: open_box ~ fixed accept chi2 <= 0 by bounded_gaussian
             |r: &ObsRun| Blocks::prepare(&memo, std::slice::from_ref(r), None, std::iter::empty());
         assert!(matches!(
             prepare(&observation),
-            Err(Halt::Unresolved(detail)) if detail.contains("max_box_dimensions")
+            Err(Halt::WorkLimit(detail)) if detail.contains("max_box_dimensions")
         ));
         let blocks = ready(Blocks::prepare_with_box_limit(
             &memo,

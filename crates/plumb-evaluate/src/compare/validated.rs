@@ -958,7 +958,7 @@ impl Blocks {
                 .collect();
         }
         if boxes.len() > max_boxes {
-            return Err(Halt::Unresolved(format!(
+            return Err(Halt::WorkLimit(format!(
                 "too many bounded systematics ({} exceeds max_box_dimensions {max_boxes})",
                 boxes.len()
             )));

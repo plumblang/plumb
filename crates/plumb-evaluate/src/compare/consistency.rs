@@ -927,8 +927,10 @@ impl Parameters {
         }
         let mut pending = VecDeque::from([outer.to_vec()]);
         let mut indeterminate = false;
+        let mut visited = 0;
         for _ in 0..search.limit(SearchCap::BbNodes) {
             let Some(at) = pending.pop_front() else { break };
+            visited += 1;
             let truth = self.domain_truth(ctx, theory, &at);
             if truth == Some(false) {
                 continue;
@@ -968,9 +970,15 @@ impl Parameters {
         }
         if pending.is_empty() && !indeterminate {
             Ok(())
+        } else if !pending.is_empty() {
+            let exhausted = search.exhausted(SearchCap::BbNodes, visited);
+            Err(Halt::WorkLimit(format!(
+                "cannot certify {validity} over the feasible theory domain: {}",
+                exhausted.detail()
+            )))
         } else {
             Err(Halt::Unresolved(format!(
-                "cannot certify {validity} over the feasible theory domain within the search limits"
+                "cannot certify {validity} over the feasible theory domain at an indivisible point"
             )))
         }
     }
@@ -1003,8 +1011,10 @@ impl Parameters {
         }
         let mut pending = VecDeque::from([self.domain_enclosure(ctx, theory)?]);
         let mut indeterminate = false;
+        let mut visited = 0;
         for _ in 0..search.limit(SearchCap::BbNodes) {
             let Some(at) = pending.pop_front() else { break };
+            visited += 1;
             if self.domain_truth(ctx, theory, &at) == Some(false) {
                 continue;
             }
@@ -1031,8 +1041,17 @@ impl Parameters {
         }
         if pending.is_empty() && !indeterminate {
             Err(domain_violation(theory, "the feasible domain is empty"))
+        } else if !pending.is_empty() {
+            let exhausted = search.exhausted(SearchCap::BbNodes, visited);
+            Err(Halt::WorkLimit(format!(
+                "cannot certify a point satisfying the theory's `where` clauses: {}",
+                exhausted.detail()
+            )))
         } else {
-            Err(Halt::Unresolved("cannot certify a point satisfying the theory's `where` clauses within the search limits".into()))
+            Err(Halt::Unresolved(
+                "cannot certify a point satisfying the theory's `where` clauses at an indivisible point"
+                    .into(),
+            ))
         }
     }
 
@@ -4962,14 +4981,18 @@ fn systematics_limited(
 }
 
 fn unresolved(kernel: &mut Kernel<'_>, exhausted: Option<Exhaustion>) -> Outcome {
-    Outcome::Unresolved {
-        reason: UnresolvedReason::OptimizerInconclusive,
-        detail: if let Some(exhausted) = exhausted {
-            exhausted.record(&mut kernel.measures, "search");
-            exhausted.detail()
-        } else {
-            "certified bounds and feasible witnesses did not decide the fixed chi2 budget".into()
-        },
+    if let Some(exhausted) = exhausted {
+        exhausted.record(&mut kernel.measures, "search");
+        Outcome::Unresolved {
+            reason: UnresolvedReason::WorkLimit,
+            detail: exhausted.detail(),
+        }
+    } else {
+        Outcome::Unresolved {
+            reason: UnresolvedReason::OptimizerInconclusive,
+            detail: "certified bounds and feasible witnesses did not decide the fixed chi2 budget"
+                .into(),
+        }
     }
 }
 
@@ -5478,7 +5501,7 @@ impl<'a> BoxSearch<'_, 'a> {
                     },
                 }))
             }
-            Err(Halt::Unresolved(detail)) if capped => {
+            Err(Halt::WorkLimit(detail) | Halt::Unresolved(detail)) if capped => {
                 for (key, value) in probe.measures {
                     if let Some(rest) = key.strip_prefix("search.") {
                         kernel
@@ -5487,7 +5510,7 @@ impl<'a> BoxSearch<'_, 'a> {
                         kernel.measures.insert(key, value);
                     }
                 }
-                Err(Halt::Unresolved(format!(
+                Err(Halt::WorkLimit(format!(
                     "the nominal no-systematics check hit a search cap, so SystematicsLimited versus Consistent cannot be certified: {detail}"
                 )))
             }
@@ -5606,7 +5629,7 @@ fn validated_consistency<'a>(
         search.limit(dimension_cap),
     )
     .map_err(|halt| match halt {
-        Halt::Unresolved(detail) if detail.contains(dimension_cap.name()) => {
+        Halt::WorkLimit(detail) if detail.contains(dimension_cap.name()) => {
             let dimensions = runs
                 .iter()
                 .flat_map(|r| r.boxes.iter().map(|b| &b.key))
@@ -5614,7 +5637,7 @@ fn validated_consistency<'a>(
                 .len();
             let exhausted = search.exhausted(dimension_cap, dimensions);
             exhausted.record(&mut kernel.measures, "search");
-            Halt::Unresolved(exhausted.detail())
+            Halt::WorkLimit(exhausted.detail())
         }
         other => other,
     })?;
@@ -5944,17 +5967,18 @@ fn validated_consistency<'a>(
                 ),
             ]);
         }
-        let detail = if let Some(exhausted) = exhaustion {
+        return Err(if let Some(exhausted) = exhaustion {
             exhausted.record(&mut kernel.measures, "search");
-            exhausted.detail()
+            Halt::WorkLimit(exhausted.detail())
         } else if let Some(limit) = shared_box_node_limit {
-            format!(
+            Halt::WorkLimit(format!(
                 "shared bounded-offset search reached max_shared_box_nodes (progress {limit}, limit {limit}) at an indivisible parameter point"
-            )
+            ))
         } else {
-            "validated enclosures straddle a block budget at an indivisible point".into()
-        };
-        return Err(Halt::Unresolved(detail));
+            Halt::Unresolved(
+                "validated enclosures straddle a block budget at an indivisible point".into(),
+            )
+        });
     }
     params.certify_nonempty(&cx, plan.theory, search)?;
     if let (Some(lo), Some(hi)) = (lower, upper) {
@@ -6597,7 +6621,7 @@ fn solve_joint(
             (None, Some(exhausted)) => {
                 exhausted.record(&mut kernel.measures, "search.no_sys");
                 exhausted.record(&mut kernel.measures, "search");
-                return Err(Halt::Unresolved(format!(
+                return Err(Halt::WorkLimit(format!(
                     "the nominal no-systematics check hit a search cap, so SystematicsLimited versus Consistent cannot be certified: {}",
                     exhausted.detail()
                 )));
