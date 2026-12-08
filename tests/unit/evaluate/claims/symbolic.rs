@@ -9,6 +9,7 @@ mod tests {
     use plumb::syntax::span::SourceFile;
     use plumb::syntax::{parser::parse, resolve::resolve_modules};
     use std::collections::{BTreeMap, BTreeSet};
+    use std::rc::Rc;
 
     fn findings(source: &str) -> BTreeMap<String, Finding> {
         let source = SourceFile::new("symbolic_test.plumb", source);
@@ -213,5 +214,32 @@ claim sqrt_crossing : forall x in [-1,1], sqrt(x)^2 == x by exact_symbolic
         let equivalent = Scalar::binary(BinOp::Mul, Scalar::int(2), sqrt(2));
         assert_eq!(probe.opaque(&function, &[equivalent]), Some(first.clone()));
         assert_ne!(probe.opaque(&function, &[sqrt(3)]), Some(first));
+    }
+
+    #[test]
+    fn scalars_order_by_variant_then_exact_value() {
+        let x = Rc::new(Scalar::Variable("x".into()));
+        let ordered = [
+            Scalar::Number(q_rat(-7, 3)),
+            Scalar::Number(q_zero()),
+            Scalar::Number(q_rat(1, 3)),
+            Scalar::Number(q_rat(1, 2)),
+            Scalar::Number(q_one()),
+            Scalar::Variable("a".into()),
+            Scalar::Sum(x.clone(), Rc::new(Scalar::int(1))),
+            Scalar::Sum(x.clone(), Rc::new(Scalar::int(2))),
+            Scalar::Product(Rc::new(Scalar::int(1)), x.clone()),
+            Scalar::Unsupported,
+        ];
+        for (i, a) in ordered.iter().enumerate() {
+            for (j, b) in ordered.iter().enumerate() {
+                assert_eq!(a.cmp(b), i.cmp(&j), "{a:?} vs {b:?}");
+            }
+        }
+        let unshared = Scalar::Sum(
+            Rc::new(Scalar::Variable("x".into())),
+            Rc::new(Scalar::int(1)),
+        );
+        assert_eq!(unshared.cmp(&ordered[6]), std::cmp::Ordering::Equal);
     }
 }

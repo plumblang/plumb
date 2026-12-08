@@ -1,7 +1,7 @@
 use crate::ledger::collect_claim_ledger;
 use crate::num::{
     Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, pc_pi_metres, pc_si_interval,
-    q_canonical, q_from_decimal, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, quadrature,
+    q_canonical, q_cmp, q_from_decimal, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, quadrature,
     type_arg_scale, unit_scale,
 };
 use crate::structured::{self, Failure, Grid};
@@ -1525,7 +1525,7 @@ fn type_is(ty: &Type, expected: &str) -> bool {
 }
 
 // Expanded expressions keep lexical bindings and source spans out of algebraic comparisons.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[doc(hidden)]
 pub enum Scalar {
     Number(Q),
@@ -1543,6 +1543,55 @@ pub enum Scalar {
         body: Rc<Self>,
     },
     Unsupported,
+}
+
+// Derived order, except that rationals compare by value cheaply and shared subterms short-circuit.
+impl Ord for Scalar {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        use Scalar::*;
+        fn shared(a: &Rc<Scalar>, b: &Rc<Scalar>) -> std::cmp::Ordering {
+            if Rc::ptr_eq(a, b) {
+                std::cmp::Ordering::Equal
+            } else {
+                a.cmp(b)
+            }
+        }
+        match (self, other) {
+            (Number(a), Number(b)) => q_cmp(a, b),
+            (Variable(a), Variable(b)) => a.cmp(b),
+            (Sum(a, b), Sum(c, d))
+            | (Difference(a, b), Difference(c, d))
+            | (Product(a, b), Product(c, d))
+            | (Quotient(a, b), Quotient(c, d))
+            | (Power(a, b), Power(c, d)) => shared(a, c).then_with(|| shared(b, d)),
+            (Call(f, a), Call(g, b)) => f.cmp(g).then_with(|| a.cmp(b)),
+            (
+                Integral {
+                    variable: v,
+                    lo: a,
+                    hi: b,
+                    body: c,
+                },
+                Integral {
+                    variable: w,
+                    lo: d,
+                    hi: e,
+                    body: f,
+                },
+            ) => v
+                .cmp(w)
+                .then_with(|| shared(a, d))
+                .then_with(|| shared(b, e))
+                .then_with(|| shared(c, f)),
+            _ => self.rank().cmp(&other.rank()),
+        }
+    }
+}
+
+impl PartialOrd for Scalar {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -1902,6 +1951,21 @@ impl TableEvaluation {
 }
 
 impl Scalar {
+    fn rank(&self) -> u8 {
+        match self {
+            Self::Number(_) => 0,
+            Self::Variable(_) => 1,
+            Self::Sum(..) => 2,
+            Self::Difference(..) => 3,
+            Self::Product(..) => 4,
+            Self::Quotient(..) => 5,
+            Self::Power(..) => 6,
+            Self::Call(..) => 7,
+            Self::Integral { .. } => 8,
+            Self::Unsupported => 9,
+        }
+    }
+
     fn table_error(error: TableError) -> Self {
         Self::Call(Function::TableError(error), Vec::new())
     }
