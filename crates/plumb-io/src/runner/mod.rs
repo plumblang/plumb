@@ -20,6 +20,7 @@ use crate::loader::{
     load_program_with_lock_mode, write_lockfile_atomic,
 };
 use plumb_check::Report;
+use plumb_check::module_cache::ReplaySession;
 use plumb_domain::ArtifactStore;
 use plumb_domain::json::{StrictJsonError, parse_json_strict};
 use plumb_domain::{ComparisonVerdict, ExecutionState, Receipt};
@@ -345,6 +346,7 @@ pub fn run_check_in(
                     &loaded.workspace_root,
                     None,
                     &session,
+                    &ReplaySession::default(),
                 )
             }
             Err(d) => plumb_check::empty_report(d),
@@ -587,13 +589,18 @@ fn audit_in(
         disk.as_ref(),
         &session,
     );
+    let replays = cache.replays(&loaded, disk.as_ref());
+    let replay_session = replays.session();
     let report = lean::check_prepared(
         &prepared,
         &loaded.store,
         &loaded.workspace_root,
         Some(&audit),
         &session,
+        &replay_session,
     );
+    replays.persist(&replay_session);
+    cache.stats.replays_reused += replay_session.reused();
     let (hits, keys) = warm.persist(&session);
     let has_errors = report
         .diagnostics
@@ -1331,6 +1338,7 @@ pub fn run_parity_with_lock_mode(
             &loaded.workspace_root,
             Some(&audit),
             &memo,
+            &ReplaySession::default(),
         );
         warm.persist(&memo);
         let blocks = report

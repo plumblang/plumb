@@ -2,6 +2,7 @@ use super::audit::{
     Audit, Routed, block, evaluate_routed_block, global_joint, jointly_eligible, q_dmap_gate,
     route_predecessors, routing_premises, supersedable_observations,
 };
+use crate::module_cache::ReplaySession;
 use plumb_domain::{
     Accommodation, AuditStatus, AuditSummary, Complexity, Disposition, Finding, NextAction,
     Outcome, RefusalReason,
@@ -1007,6 +1008,7 @@ pub(super) fn summarize(
     factors: &Factors,
     evidence: &LeanEvidence,
     seeds: &crate::module_cache::Seeds,
+    replays: &ReplaySession,
     has_joint_excluded: bool,
 ) -> AuditSummary {
     let p = &program.resolved;
@@ -1104,35 +1106,37 @@ pub(super) fn summarize(
                 replay.resolved.compares.insert(id, compare);
             }
             let plan = super::obligation_plan(&replay);
-            // Pricing reads only the routes and the discharging claims, so a block no obligation
-            // consumes stops at its supersession decision.
-            let consumed: BTreeSet<_> = plan
-                .1
-                .values()
-                .flatten()
-                .chain(route_predecessors(&replay).values().flatten())
-                .cloned()
-                .collect();
-            let routing_only = p
-                .active_scopes()
-                .flat_map(scope_blocks)
-                .filter(|id| !p.backend_point && !consumed.contains(id))
-                .collect();
-            let mut routes = Routed::new();
-            let mut factors = Factors::new();
-            let findings = memo.routing_only(routing_only, || {
-                super::evaluate_obligations(
-                    &replay,
-                    evidence,
-                    &plan,
-                    memo,
-                    &mut factors,
-                    &mut routes,
-                    seeds,
-                    None,
-                )
+            let (replayed, routes) = replays.replay(&replay, &plan, &base.name, || {
+                // Pricing reads only the routes and the discharging claims, so a block no
+                // obligation consumes stops at its supersession decision.
+                let consumed: BTreeSet<_> = plan
+                    .1
+                    .values()
+                    .flatten()
+                    .chain(route_predecessors(&replay).values().flatten())
+                    .cloned()
+                    .collect();
+                let routing_only = p
+                    .active_scopes()
+                    .flat_map(scope_blocks)
+                    .filter(|id| !p.backend_point && !consumed.contains(id))
+                    .collect();
+                let mut routes = Routed::new();
+                let findings = memo.routing_only(routing_only, || {
+                    super::evaluate_obligations(
+                        &replay,
+                        evidence,
+                        &plan,
+                        memo,
+                        &mut Factors::new(),
+                        &mut routes,
+                        seeds,
+                        None,
+                    )
+                });
+                (findings, routes)
             });
-            (base.name.clone(), (replay, findings, routes))
+            (base.name.clone(), (replay, replayed, routes))
         })
         .collect();
     let mut grants = |scope: &ResolvedScope, t: &ResolvedTheory, selected: bool| {
@@ -1177,12 +1181,11 @@ pub(super) fn summarize(
             let unplayed;
             let (pricing_program, compare, proof_findings) = if selected || t.name == theory.name {
                 (program, block(p, routed, &id), Some(findings))
-            } else if let Some((replay, baseline_findings, routes)) = baseline_replays.get(&t.name)
-            {
+            } else if let Some((replay, replayed, routes)) = baseline_replays.get(&t.name) {
                 (
                     replay,
                     block(&replay.resolved, routes, &id),
-                    Some(baseline_findings),
+                    Some(&replayed.findings),
                 )
             } else {
                 unplayed = baseline_block(&p.compares[&id], t);

@@ -5638,7 +5638,8 @@ fn c_compare(c: &ResolvedCompare) -> String {
     )
 }
 
-fn canonical_items(
+/// The canonical text of every declaration, keyed by kind and name.
+pub fn canonical_items(
     p: &ResolvedProgram,
     artifacts: &BTreeMap<String, LoadedArtifact>,
 ) -> BTreeMap<String, String> {

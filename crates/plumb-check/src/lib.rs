@@ -220,7 +220,13 @@ pub fn check_with_modules_and_memo(
 ) -> (Report, Vec<plumb_evaluate::linalg::SpdCertificate>) {
     let session = CertificateSession::new(memo, version);
     let report = match prepare(sources, library, store, None) {
-        Ok(prepared) => check_with_memo(&prepared, &LeanEvidence::new(), None, &session),
+        Ok(prepared) => check_with_memo(
+            &prepared,
+            &LeanEvidence::new(),
+            None,
+            &session,
+            &module_cache::ReplaySession::default(),
+        ),
         Err(errors) => empty_report(errors),
     };
     let certificates = session
@@ -902,13 +908,20 @@ pub fn check_with_lean_evidence(
     evidence: &LeanEvidence,
     audit: Option<&audit::Audit<'_>>,
 ) -> Report {
-    check_with_memo(prepared, evidence, audit, &CertificateSession::default())
+    check_with_memo(
+        prepared,
+        evidence,
+        audit,
+        &CertificateSession::default(),
+        &module_cache::ReplaySession::default(),
+    )
 }
 pub fn check_with_memo(
     prepared: &Prepared,
     evidence: &LeanEvidence,
     audit: Option<&audit::Audit<'_>>,
     memo: &CertificateSession,
+    replays: &module_cache::ReplaySession,
 ) -> Report {
     let Prepared {
         program: elaborated,
@@ -953,6 +966,7 @@ pub fn check_with_memo(
             &factors,
             evidence,
             seeds,
+            replays,
             !joint_excluded.is_empty(),
         )
     });

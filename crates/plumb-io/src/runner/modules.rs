@@ -2,8 +2,8 @@ use super::memo::{BUILD_ID, CertificateMemory, CheckedModuleId, DiskMemo};
 use crate::evidence::sha256_hex;
 use crate::loader::{LoadedProgram, module_file_refs};
 use plumb_check::module_cache::{
-    ModuleCacheKeyInput, ModuleResults, Seeds, check_upstream, context_sha256, interface_sha256,
-    module_cache_key, seed_requests,
+    BaselineReplay, ModuleCacheKeyInput, ModuleResults, ReplayMemo, ReplaySession, Seeds,
+    check_upstream, context_sha256, interface_sha256, module_cache_key, seed_requests,
 };
 use plumb_check::{MemoryStore, ParseCache, Prepared};
 use plumb_domain::ArtifactStore;
@@ -12,6 +12,7 @@ use plumb_stdlib::is_std_module;
 use plumb_syntax::canonical::canonical_module;
 use plumb_syntax::span::{FileId, SourceFile};
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::rc::Rc;
@@ -26,6 +27,8 @@ pub struct ModuleStats {
     pub checked: usize,
     /// Upstream obligations whose verdict was reused instead of re-evaluated.
     pub obligations_reused: usize,
+    /// Baseline replays of an audit summary reused instead of re-evaluated.
+    pub replays_reused: usize,
 }
 
 impl ModuleStats {
@@ -34,18 +37,76 @@ impl ModuleStats {
             reused: self.reused - before.reused,
             checked: self.checked - before.checked,
             obligations_reused: self.obligations_reused - before.obligations_reused,
+            replays_reused: self.replays_reused - before.replays_reused,
         }
     }
 }
 
-/// State shared across checks: checked modules, always backed by the private cache
-/// when it is enabled, and, in a long-lived server, the checked modules and dense-covariance
-/// certificates held in memory.
+type ReplayMemory = RefCell<BTreeMap<String, Arc<BaselineReplay>>>;
+
+/// State shared across checks: checked modules and baseline replays, always backed by the
+/// private cache when it is enabled, and, in a long-lived server, the checked modules, baseline
+/// replays and dense-covariance certificates held in memory.
 #[derive(Default)]
 pub struct CheckCache {
     memory: Option<BTreeMap<String, Arc<ModuleResults>>>,
     certificates: Option<Rc<CertificateMemory>>,
+    replays: Option<Rc<ReplayMemory>>,
     pub stats: ModuleStats,
+}
+
+/// Baseline replays in memory and the private cache, stored under their replay context and the
+/// file id each module was loaded as, since the program names source positions by file id.
+pub(super) struct Replays<'a> {
+    disk: Option<&'a DiskMemo>,
+    memory: Option<Rc<ReplayMemory>>,
+    files_sha256: String,
+}
+
+impl ReplayMemo for Replays<'_> {
+    fn replay(&self, context_sha256: &str) -> Option<Arc<BaselineReplay>> {
+        let key = self.key(context_sha256);
+        if let Some(replay) = self
+            .memory
+            .as_ref()
+            .and_then(|m| m.borrow().get(&key).cloned())
+        {
+            return Some(replay);
+        }
+        let replay = Arc::new(self.disk?.baseline_replay(&key, context_sha256)?);
+        if let Some(memory) = &self.memory {
+            memory.borrow_mut().insert(key, Arc::clone(&replay));
+        }
+        Some(replay)
+    }
+}
+
+impl Replays<'_> {
+    fn key(&self, context_sha256: &str) -> String {
+        sha256_hex(
+            &serde_json::to_vec(&(BUILD_ID, &self.files_sha256, context_sha256))
+                .expect("replay key fields serialize"),
+        )
+    }
+
+    pub(super) fn session(&self) -> ReplaySession<'_> {
+        if self.disk.is_none() && self.memory.is_none() {
+            return ReplaySession::default();
+        }
+        ReplaySession::new(self)
+    }
+
+    pub(super) fn persist(&self, session: &ReplaySession) {
+        for (context, replay) in session.take_fresh() {
+            let key = self.key(&context);
+            if let Some(disk) = self.disk {
+                disk.save_baseline_replay(&key, &context, &replay);
+            }
+            if let Some(memory) = &self.memory {
+                memory.borrow_mut().insert(key, replay);
+            }
+        }
+    }
 }
 
 /// What a dependent observes of a module through an import.
@@ -254,17 +315,39 @@ impl CheckCache {
         }
     }
 
-    /// A cache that also keeps checked modules and certificates in memory for the life of a server.
+    /// A cache that also keeps checked modules, baseline replays and certificates in memory for
+    /// the life of a server.
     pub fn in_memory() -> Self {
         Self {
             memory: Some(BTreeMap::new()),
             certificates: Some(Rc::default()),
+            replays: Some(Rc::default()),
             stats: ModuleStats::default(),
         }
     }
 
     pub(super) fn certificates(&self) -> Option<Rc<CertificateMemory>> {
         self.certificates.clone()
+    }
+
+    pub(super) fn replays<'a>(
+        &self,
+        loaded: &LoadedProgram,
+        disk: Option<&'a DiskMemo>,
+    ) -> Replays<'a> {
+        let files: BTreeMap<&str, u32> = loaded
+            .modules
+            .iter()
+            .map(|(name, source)| (name.as_str(), source.id.0))
+            .collect();
+        let files_sha256 = sha256_hex(
+            &serde_json::to_vec(&(loaded.entry_file.id.0, files)).expect("loaded files serialize"),
+        );
+        Replays {
+            disk,
+            memory: self.replays.clone(),
+            files_sha256,
+        }
     }
 
     fn remember(&mut self, key: &str, results: Arc<ModuleResults>) -> Arc<ModuleResults> {
@@ -281,6 +364,9 @@ impl CheckCache {
         }
         if let Some(certificates) = &self.certificates {
             certificates.borrow_mut().clear();
+        }
+        if let Some(replays) = &self.replays {
+            replays.borrow_mut().clear();
         }
     }
 }

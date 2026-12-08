@@ -6,6 +6,7 @@ use crate::evidence::sha256_hex;
 use crate::loader::LoadedProgram;
 use num_traits::Zero;
 use plumb_check::audit::AuditMode;
+use plumb_check::module_cache::ReplaySession;
 use plumb_check::{ParsedProgram, Report, audit::Audit};
 use plumb_domain::verdict::{
     BackendPoint, BackendQuantity, BackendTier, BackendTrust, Disposition,
@@ -755,6 +756,7 @@ pub(super) fn audit(
         &loaded.workspace_root,
         Some(&audit),
         memo,
+        &ReplaySession::default(),
     );
     validate_class_premises(&request, &p.resolved, active, Some(&report))?;
     loaded.inputs_sha256 = sha256_hex(&serde_json::to_vec(&(&loaded.inputs_sha256, &point))?);

@@ -1,4 +1,4 @@
-//! Per-module checked results that a module cache can persist and seed back.
+//! Per-module checked results and baseline replays that a module cache can persist and seed back.
 //!
 //! Resolution and elaboration stay whole-program. A checked module holds the kernel result
 //! of each claim and fit it declares, with the factors those emit, as computed inside one
@@ -8,7 +8,9 @@
 //! records are never stored: `evaluate_obligations` derives them from the importer's own
 //! dependencies on every run. Comparisons depend on the importer's audit context and Lean
 //! verdicts on the installed toolchain, so both, and anything ordered after them, are always
-//! re-evaluated.
+//! re-evaluated, except in a baseline replay: an audit summary re-evaluates the frozen scope
+//! against its baseline, and that replay is keyed to its own complete program, which audits of
+//! one candidate under different theories, witnesses or fixed points share.
 
 use crate::audit::Routed;
 use crate::{Prepared, evaluate_obligations, plan_for};
@@ -16,16 +18,18 @@ use plumb_domain::{Disposition, Factor, Finding};
 use plumb_evaluate::compare::{ComparisonMemo, Factors};
 use plumb_evaluate::lean::LeanEvidence;
 use plumb_evaluate::linalg::CertificateSession;
-use plumb_syntax::ir::ElaboratedProgram;
+use plumb_syntax::ir::{ElaboratedProgram, LoadedArtifact};
 use plumb_syntax::span::FileId;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub const CHECKED_MODULE_SCHEMA: &str = "plumb.checked_module/v1";
 const MODULE_INTERFACE_TAG: &str = "plumb.module_interface/v1";
 const MODULE_CONTEXT_TAG: &str = "plumb.module_context/v1";
+const REPLAY_CONTEXT_TAG: &str = "plumb.baseline_replay_context/v1";
 
 /// Upstream kernel results and factors to reuse instead of re-evaluating, keyed by obligation id.
 #[derive(Debug, Clone, Default)]
@@ -308,4 +312,135 @@ pub fn check_upstream(
         }
     }
     out
+}
+
+/// The scope blocks evaluated against a scope's baseline theory, kept only when no superseding
+/// observation rerouted a block.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BaselineReplay {
+    pub findings: BTreeMap<String, Finding>,
+}
+
+/// Stored baseline replays, looked up by the hash of their replay program.
+pub trait ReplayMemo {
+    fn replay(&self, context_sha256: &str) -> Option<Arc<BaselineReplay>>;
+}
+
+/// The baseline replays of one run: reused from a memo or evaluated and kept for it.
+#[derive(Default)]
+pub struct ReplaySession<'a> {
+    memo: Option<&'a dyn ReplayMemo>,
+    fresh: RefCell<BTreeMap<String, Arc<BaselineReplay>>>,
+    reused: Cell<usize>,
+}
+
+impl<'a> ReplaySession<'a> {
+    pub fn new(memo: &'a dyn ReplayMemo) -> Self {
+        Self {
+            memo: Some(memo),
+            ..Self::default()
+        }
+    }
+
+    pub fn take_fresh(&self) -> BTreeMap<String, Arc<BaselineReplay>> {
+        self.fresh.take()
+    }
+
+    pub fn reused(&self) -> usize {
+        self.reused.get()
+    }
+
+    pub(crate) fn replay(
+        &self,
+        program: &ElaboratedProgram,
+        plan: &crate::ObligationPlan,
+        baseline: &str,
+        evaluate: impl FnOnce() -> (BTreeMap<String, Finding>, Routed),
+    ) -> (Arc<BaselineReplay>, Routed) {
+        let context = self
+            .memo
+            .and_then(|_| replay_context_sha256(program, plan, baseline));
+        if let Some((memo, context)) = self.memo.zip(context.as_deref())
+            && let Some(replay) = memo.replay(context)
+        {
+            self.reused.set(self.reused.get() + 1);
+            return (replay, Routed::new());
+        }
+        let (findings, routes) = evaluate();
+        let replay = Arc::new(BaselineReplay { findings });
+        if let Some(context) = context
+            && routes.is_empty()
+        {
+            self.fresh.borrow_mut().insert(context, Arc::clone(&replay));
+        }
+        (replay, routes)
+    }
+}
+
+/// Hash of everything a baseline replay reads: the canonical form of every item of the replay
+/// program, recomputed after its scope blocks face `baseline`, the program fields those items
+/// leave out, and the typer's subscript lengths. The other elaborated tables derive from tables,
+/// artifacts, releases and observables, never from comparisons. `None` when the replay plan
+/// holds a Lean claim or a data artifact did not load, since a canonical artifact names only
+/// its pinned hash.
+fn replay_context_sha256(
+    program: &ElaboratedProgram,
+    (order, _): &crate::ObligationPlan,
+    baseline: &str,
+) -> Option<String> {
+    let p = &program.resolved;
+    let lean = order.iter().any(|id| {
+        p.claims
+            .get(id)
+            .is_some_and(|c| c.method.name.text == "lean")
+    });
+    let unloaded = program.artifacts.values().any(|artifact| {
+        matches!(
+            artifact,
+            LoadedArtifact::HashHole
+                | LoadedArtifact::MissingBytes { .. }
+                | LoadedArtifact::HashMismatch { .. }
+                | LoadedArtifact::Invalid { .. }
+        )
+    });
+    if lean || unloaded {
+        return None;
+    }
+    let items: BTreeMap<String, String> =
+        plumb_syntax::elab::canonical_items(p, &program.artifacts)
+            .into_iter()
+            .map(|(key, text)| (key, sha256_hex(text.as_bytes())))
+            .collect();
+    let module_imports: BTreeMap<&str, BTreeSet<&str>> = p
+        .module_imports
+        .iter()
+        .map(|(module, imports)| {
+            (
+                module.as_str(),
+                imports.iter().map(|(name, _)| name.as_str()).collect(),
+            )
+        })
+        .collect();
+    let candidate_grants: Vec<_> = p.candidate_grants.iter().collect();
+    let subscript_lengths: Vec<_> = program.subscript_lengths.iter().collect();
+    let bytes = serde_json::to_vec(&(
+        REPLAY_CONTEXT_TAG,
+        baseline,
+        items,
+        &p.imports,
+        &p.import_items,
+        &p.symbol_origins,
+        module_imports,
+        &p.audit_scope,
+        &p.audit_obligation_scopes,
+        &p.candidate_files,
+        candidate_grants,
+        &p.entry_obligations,
+        p.entry_is_std(),
+        p.backend_point,
+        subscript_lengths,
+    ))
+    .expect("replay context fields serialize");
+    Some(sha256_hex(&bytes))
 }

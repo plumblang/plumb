@@ -2,6 +2,7 @@ use super::RunnerError;
 use crate::evidence::sha256_hex;
 use crate::loader::{lake_manifest, lake_source, load_program, validate_relative};
 use plumb_check::Report;
+use plumb_check::module_cache::ReplaySession;
 use plumb_domain::ArtifactStore;
 use plumb_domain::{RefusalReason, UnresolvedReason};
 use plumb_evaluate::lean::{
@@ -895,7 +896,14 @@ pub(super) fn check_parsed(
         Ok(p) => p,
         Err(d) => return plumb_check::empty_report(d),
     };
-    check_prepared(&prepared, store, root, audit, memo)
+    check_prepared(
+        &prepared,
+        store,
+        root,
+        audit,
+        memo,
+        &ReplaySession::default(),
+    )
 }
 
 pub(super) fn check_prepared(
@@ -904,6 +912,7 @@ pub(super) fn check_prepared(
     root: &Path,
     audit: Option<&plumb_check::audit::Audit<'_>>,
     memo: &CertificateSession,
+    replays: &ReplaySession,
 ) -> Report {
     struct ReadyClaim<'a> {
         name: String,
@@ -1064,7 +1073,7 @@ pub(super) fn check_prepared(
         });
         evidence.extend(results.into_inner().unwrap());
     }
-    plumb_check::check_with_memo(prepared, &evidence, audit, memo)
+    plumb_check::check_with_memo(prepared, &evidence, audit, memo, replays)
 }
 
 struct ClaimInputs<'a> {

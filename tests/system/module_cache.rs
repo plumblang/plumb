@@ -31,7 +31,19 @@ fn stats(reused: usize, checked: usize, obligations_reused: usize) -> ModuleStat
         reused,
         checked,
         obligations_reused,
+        replays_reused: 0,
     }
+}
+
+/// The derivation tower audit with a second theory identical to `running_vacuum`.
+fn write_twin_tower(root: &Path) -> PathBuf {
+    let target = write_tower(root).join("audit.plumb");
+    let source = fs::read_to_string(&target).unwrap();
+    let theory = &source[source.find("theory running_vacuum {").unwrap()..];
+    let theory = &theory[..=theory.find("\n}").unwrap() + 1];
+    let twin = theory.replacen("running_vacuum", "running_vacuum_twin", 1);
+    fs::write(&target, format!("{source}\n{twin}\n")).unwrap();
+    target
 }
 
 #[test]
@@ -394,12 +406,7 @@ fn entry_claims_and_comparisons_keep_upstream_results() {
 #[test]
 fn audits_reuse_upstream_results_only_within_their_selection() {
     let tmp = tempdir().unwrap();
-    let target = write_tower(tmp.path()).join("audit.plumb");
-    let source = fs::read_to_string(&target).unwrap();
-    let theory = &source[source.find("theory running_vacuum {").unwrap()..];
-    let theory = &theory[..=theory.find("\n}").unwrap() + 1];
-    let twin = theory.replacen("running_vacuum", "running_vacuum_twin", 1);
-    fs::write(&target, format!("{source}\n{twin}\n")).unwrap();
+    let target = write_twin_tower(tmp.path());
     let file = |name: &str, json: &str| {
         let path = tmp.path().join(name);
         fs::write(&path, json).unwrap();
@@ -463,6 +470,72 @@ fn audits_reuse_upstream_results_only_within_their_selection() {
     assert!(checked.modules.checked > 0, "a check is another selection");
     assert_eq!(checked.report, uncached(&target).report);
     assert_eq!(audit(selections[0], &mut cache).report, expected[0]);
+}
+
+#[test]
+fn baseline_replays_are_reused_only_for_an_identical_replay_program() {
+    let tmp = tempdir().unwrap();
+    let target = write_twin_tower(tmp.path());
+    let near = tmp.path().join("near.json");
+    fs::write(&near, r#"{"little_h": "0.7", "om": "0.3", "nu": "0"}"#).unwrap();
+    let fixed = tmp.path().join("fixed.json");
+    fs::write(&fixed, r#"{"nu": "0.001"}"#).unwrap();
+    let selections: [(&str, Option<&Path>, Option<&Path>); 4] = [
+        ("running_vacuum", None, None),
+        ("running_vacuum_twin", None, None),
+        ("running_vacuum", Some(&near), None),
+        ("running_vacuum", None, Some(&fixed)),
+    ];
+    let audit = |(theory, witness, fix): (&str, Option<&Path>, Option<&Path>),
+                 cache: &mut CheckCache| {
+        run_audit_in(
+            &target,
+            AuditSelection {
+                theory: Some(theory),
+                scope: None,
+                witness,
+            },
+            RunOptions {
+                fix,
+                cache: false,
+                ..RunOptions::default()
+            },
+            cache,
+        )
+        .unwrap()
+    };
+    let mut cache = CheckCache::in_memory();
+    for (index, selection) in selections.into_iter().enumerate() {
+        let run = audit(selection, &mut cache);
+        assert_eq!(
+            run.modules.replays_reused,
+            usize::from(index > 0),
+            "{selection:?}"
+        );
+        assert_eq!(
+            run.report,
+            audit(selection, &mut CheckCache::default()).report,
+            "{selection:?}"
+        );
+    }
+    edit(
+        &tmp.path().join("cosmology/derivation_tower/audit.plumb"),
+        "(1 + rvm_chi(0, zl, om, nu) / rvm_chi(zl, zs, om, nu))",
+        "(1 + rvm_chi(0, zl, om, nu) / rvm_chi(zl, zs, om, nu) + 0 * nu)",
+    );
+    for selection in selections {
+        let run = audit(selection, &mut cache);
+        assert_eq!(
+            run.modules.replays_reused,
+            usize::from(selection != selections[0]),
+            "an edited candidate definition is part of the replay program: {selection:?}"
+        );
+        assert_eq!(
+            run.report,
+            audit(selection, &mut CheckCache::default()).report,
+            "{selection:?}"
+        );
+    }
 }
 
 #[test]
@@ -540,7 +613,12 @@ mod disk {
         serde_json::from_slice(&fs::read(path).unwrap()[32..]).unwrap()
     }
 
-    fn forge(cache: &Path, path: &Path, change: impl FnOnce(&mut serde_json::Value)) {
+    fn forge(
+        cache: &Path,
+        path: &Path,
+        purpose: &str,
+        change: impl FnOnce(&mut serde_json::Value),
+    ) {
         let key: [u8; 32] = fs::read(cache.join("certificates/key"))
             .unwrap()
             .try_into()
@@ -549,7 +627,7 @@ mod disk {
         change(&mut value);
         let bytes = serde_json::to_vec(&value).unwrap();
         let name = path.file_name().unwrap().to_str().unwrap();
-        let mut file = mac(&key, &format!("module-{name}"), &bytes).to_vec();
+        let mut file = mac(&key, &format!("{purpose}-{name}"), &bytes).to_vec();
         file.extend(bytes);
         fs::write(path, file).unwrap();
     }
@@ -633,7 +711,7 @@ mod disk {
             }),
         ];
         for (label, change) in forgeries {
-            forge(&cache, &checked, change);
+            forge(&cache, &checked, "module", change);
             assert_ne!(fs::read(&checked).unwrap(), stored, "{label}");
             assert_eq!(run(label, &[]), cold, "{label}");
             assert_eq!(fs::read(&checked).unwrap(), stored, "{label}");
@@ -650,6 +728,93 @@ mod disk {
         assert_eq!(modules["entries"], 2, "the checked module and the std seal");
         assert!(plumb(&root, &cache, &["cache", "clean"]).status.success());
         assert!(!cache.join("modules").exists());
+    }
+
+    #[test]
+    fn baseline_replays_are_authenticated_and_receipts_identical_to_uncached() {
+        use std::os::unix::fs::MetadataExt;
+        let tmp = tempdir().unwrap();
+        let root = tmp.path().join("ws");
+        let audit = write_tower(&root).join("audit.plumb");
+        let cache = tmp.path().join("cache");
+        let target = audit.to_str().unwrap();
+        let mut point = 0;
+        // Each run audits a new witness, so no stored audit report answers it.
+        let mut run = |label: &str| {
+            point += 1;
+            let witness = tmp.path().join(format!("{label}.json"));
+            fs::write(
+                &witness,
+                format!(r#"{{"little_h": "0.7", "om": "0.3", "nu": "0.000{point}"}}"#),
+            )
+            .unwrap();
+            let audited = |cache: &Path, out: &str, extra: &[&str]| {
+                let out = tmp.path().join(out);
+                let mut args = vec![
+                    "audit",
+                    target,
+                    "--witness",
+                    witness.to_str().unwrap(),
+                    "--out",
+                    out.to_str().unwrap(),
+                ];
+                args.extend(extra);
+                let output = plumb(&root, cache, &args);
+                (output.status.code(), stable_receipt(&out))
+            };
+            let uncached = audited(
+                &tmp.path().join("unused-cache"),
+                &format!("{label}-uncached"),
+                &["--no-cache"],
+            );
+            assert_eq!(audited(&cache, label, &[]), uncached, "{label}");
+        };
+
+        run("cold");
+        let [replay] = entries(&cache, "plumb.baseline_replay/v1")
+            .try_into()
+            .unwrap();
+        let stored = fs::read(&replay).unwrap();
+        let inode = fs::metadata(&replay).unwrap().ino();
+        assert_eq!(body(&replay)["build_id"], BUILD_ID);
+        run("warm");
+        assert_eq!(
+            fs::metadata(&replay).unwrap().ino(),
+            inode,
+            "a reused replay is not written again"
+        );
+
+        let mut tampered = stored.clone();
+        *tampered.last_mut().unwrap() ^= 1;
+        fs::write(&replay, &tampered).unwrap();
+        run("tampered");
+        assert_eq!(fs::read(&replay).unwrap(), stored);
+
+        fs::write(&replay, &stored[..stored.len() / 2]).unwrap();
+        run("truncated");
+        assert_eq!(fs::read(&replay).unwrap(), stored);
+
+        let forgeries: [(&str, Forgery); 4] = [
+            ("other-build", |v| v["build_id"] = "0.0.0:other".into()),
+            ("other-context", |v| {
+                v["context_sha256"] = "0".repeat(64).into()
+            }),
+            ("unknown-field", |v| {
+                let findings = v["replay"]["findings"].as_object_mut().unwrap();
+                let (_, finding) = findings.iter_mut().next().unwrap();
+                finding["unexpected"] = true.into();
+            }),
+            ("other-schema", |v| {
+                v["schema_version"] = "plumb.baseline_replay/v0".into()
+            }),
+        ];
+        for (label, change) in forgeries {
+            forge(&cache, &replay, "replay", change);
+            assert_ne!(fs::read(&replay).unwrap(), stored, "{label}");
+            run(label);
+            assert_eq!(fs::read(&replay).unwrap(), stored, "{label}");
+        }
+        assert!(!tmp.path().join("unused-cache").exists());
     }
 
     #[test]

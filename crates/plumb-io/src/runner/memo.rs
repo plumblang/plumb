@@ -1,7 +1,7 @@
 use super::RunnerError;
 use crate::loader::StdFacts;
 use plumb_check::Report;
-use plumb_check::module_cache::{CHECKED_MODULE_SCHEMA, ModuleResults};
+use plumb_check::module_cache::{BaselineReplay, CHECKED_MODULE_SCHEMA, ModuleResults};
 use plumb_domain::json::parse_json_strict;
 use plumb_evaluate::linalg::{CertificateMemo, CertificateSession, SpdCertificate, SpdKey};
 use plumb_syntax::diag::Severity;
@@ -25,6 +25,8 @@ const AUDIT_CACHE_SCHEMA: &str = "plumb.audit_cache/v1";
 const MAX_SCOPE_PACK_BYTES: u64 = 1024 * 1024;
 const MAX_AUDIT_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_CHECKED_MODULE_BYTES: u64 = 64 * 1024 * 1024;
+const BASELINE_REPLAY_SCHEMA: &str = "plumb.baseline_replay/v1";
+const MAX_BASELINE_REPLAY_BYTES: u64 = 64 * 1024 * 1024;
 const STD_SEAL_SCHEMA: &str = "plumb.std_seal/v1";
 const MAX_STD_SEAL_BYTES: u64 = 1024 * 1024;
 const MANAGED_BUCKETS: [&str; 4] = ["certificates", "scope-packs", "audits", "modules"];
@@ -180,6 +182,16 @@ pub struct CheckedModule {
     pub source_sha256: String,
     pub interface_sha256: String,
     pub results: ModuleResults,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredReplay {
+    schema_version: String,
+    build_id: String,
+    key: String,
+    context_sha256: String,
+    replay: BaselineReplay,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -474,6 +486,48 @@ impl DiskMemo {
         }
         let mac_id = format!("module-{}", id.key);
         self.write_authenticated(&self.modules, id.key, &mac_id, &body)
+    }
+
+    /// Returns the stored replay only when the tag authenticates the exact body and the body
+    /// names this build, key and replay context.
+    #[doc(hidden)]
+    pub fn baseline_replay(&self, key: &str, context_sha256: &str) -> Option<BaselineReplay> {
+        if !is_sha256_hex(key) {
+            return None;
+        }
+        let mac_id = format!("replay-{key}");
+        let body =
+            self.read_authenticated(&self.modules, key, &mac_id, MAX_BASELINE_REPLAY_BYTES)?;
+        let stored: StoredReplay = parse_json_strict(&body, "baseline replay").ok()?;
+        (stored.schema_version == BASELINE_REPLAY_SCHEMA
+            && stored.build_id == BUILD_ID
+            && stored.key == key
+            && stored.context_sha256 == context_sha256)
+            .then_some(stored.replay)
+    }
+
+    #[doc(hidden)]
+    pub fn save_baseline_replay(
+        &self,
+        key: &str,
+        context_sha256: &str,
+        replay: &BaselineReplay,
+    ) -> Option<()> {
+        if !is_sha256_hex(key) {
+            return None;
+        }
+        let stored = StoredReplay {
+            schema_version: BASELINE_REPLAY_SCHEMA.to_owned(),
+            build_id: BUILD_ID.to_owned(),
+            key: key.to_owned(),
+            context_sha256: context_sha256.to_owned(),
+            replay: replay.clone(),
+        };
+        let body = serde_json::to_vec(&stored).ok()?;
+        if body.len() as u64 > MAX_BASELINE_REPLAY_BYTES {
+            return None;
+        }
+        self.write_authenticated(&self.modules, key, &format!("replay-{key}"), &body)
     }
 
     fn std_seal_name() -> String {
