@@ -377,7 +377,7 @@ fn load_artifacts(
         let (mut artifact, rows) = parse_artifact(
             resolved,
             art,
-            bytes,
+            (store, bytes),
             (name, actual),
             &loaded,
             csv_covariances,
@@ -537,7 +537,7 @@ fn parse_schema<T: for<'de> serde::Deserialize<'de>>(
 fn parse_artifact(
     p: &ResolvedProgram,
     art: &ResolvedArtifact,
-    bytes: &[u8],
+    (store, bytes): (&dyn ArtifactStore, &[u8]),
     (label, sha): (&str, String),
     loaded: &BTreeMap<String, LoadedArtifact>,
     csv_covariances: &mut CsvCovariances,
@@ -591,7 +591,10 @@ fn parse_artifact(
             };
         }
         ArtifactOptions::Fits(cfg) => {
-            return match fits_data::decode_with(bytes, cfg) {
+            let decoded = store
+                .fits(&sha, cfg)
+                .map_or_else(|| fits_data::decode_with(bytes, cfg), Ok);
+            return match decoded {
                 Ok((fits_data::Data::Dense(data), hdu)) => dense(data, source(Some(hdu))),
                 Ok((fits_data::Data::Table(table, text_columns), hdu)) => bind_raw_table(
                     p,

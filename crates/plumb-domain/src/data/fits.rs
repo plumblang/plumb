@@ -19,7 +19,7 @@ pub struct Config {
     pub objects: Option<String>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Data {
     Dense(DenseArtifact),
     Table(TableData, BTreeSet<String>),

@@ -264,6 +264,51 @@ fn fits_and_quoted_csv_pass_and_conflict_with_the_same_exact_covariance() {
     }
 }
 
+// Elaboration takes the FITS decodings a store kept while validating a digest instead of decoding
+// the bytes again, and decodes them itself for any other selection.
+#[test]
+fn elaboration_reads_the_fits_decodings_a_store_kept_for_a_digest() {
+    use plumb::domain::data::fits::{Config, HduSelection, decode_with};
+    let axes = axes();
+    let served = fits("GZIP_1", GZIP1, b"south    ");
+    let mut doubled = empty_primary();
+    extend_flux_table(&mut doubled, "PHOTOMETRY", [2., 4.], b"south    ");
+    extend_covariance(&mut doubled, "COVARIANCE", 2, "GZIP_1", &GZIP1);
+    let photometry = Config {
+        hdu: Some(HduSelection::Name("PHOTOMETRY".into())),
+        labels: vec!["id".into()],
+        objects: Some("object".into()),
+    };
+    let covariance = Config {
+        hdu: Some(HduSelection::Index(3)),
+        ..Config::default()
+    };
+    let kept = |bytes: &[u8], configs: &[&Config]| {
+        let mut store = store(&served, CSV.as_bytes(), &axes);
+        store.keep_fits(
+            &sha256_hex(&served),
+            configs
+                .iter()
+                .map(|&cfg| (cfg.clone(), decode_with(bytes, cfg).unwrap())),
+        );
+        check(&[SourceFile::new("example.plumb", SOURCE)], &store)
+    };
+    let plain = pure_check(SOURCE, &served, CSV.as_bytes(), &axes);
+    assert_eq!(plain.findings["fits_agreement"].measures["chi2"], "4");
+    let same = kept(&served, &[&photometry, &covariance]);
+    assert_eq!(same.findings, plain.findings);
+    assert_eq!(same.ir_sha256, plain.ir_sha256);
+    let replaced = kept(&doubled, &[&photometry, &covariance]);
+    let finding = &replaced.findings["fits_agreement"];
+    assert_eq!(finding.measures["chi2"], "16");
+    assert_eq!(finding.disposition.class_key(), "conflict");
+    let elsewhere = Config {
+        hdu: Some(HduSelection::Index(2)),
+        ..photometry.clone()
+    };
+    assert_eq!(kept(&doubled, &[&elsewhere]).findings, plain.findings);
+}
+
 #[test]
 fn scaled_fits_and_csv_columns_read_the_printed_numbers_times_the_scale() {
     let fits = fits("GZIP_1", GZIP1, b"south    ");

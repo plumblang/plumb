@@ -1,6 +1,7 @@
 use crate::evidence::sha256_hex;
 use plumb_check::{MemoryStore, ParseCache};
 use plumb_domain::ArtifactStore;
+use plumb_domain::data::fits;
 use plumb_domain::json::{StrictJsonError, parse_json_strict};
 use plumb_stdlib::{
     EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, EMBEDDED_STD_LOCK, STD_ARTIFACT_PREFIX,
@@ -595,9 +596,11 @@ fn load_artifact_pins<'a>(
             pin.path.clone()
         };
         let shared = embedded.and_then(|e| e.validated_artifact(&pin.path, kind, &bytes));
-        if shared.is_none() && !lake_metadata(&path) {
-            validate_artifact(&path, &bytes, kind)?;
-        }
+        let decoded = if shared.is_none() && !lake_metadata(&path) {
+            validate_artifact(&path, &bytes, kind)?
+        } else {
+            Vec::new()
+        };
         let length = bytes.len() as u64;
         let digest = match shared {
             Some((digest, blob)) => {
@@ -613,6 +616,7 @@ fn load_artifact_pins<'a>(
                 actual: pin_label(&digest, length),
             });
         }
+        store.keep_fits(&digest, decoded);
         if shared.is_none() && lake_metadata(&path) {
             validate_artifact(&path, store.bytes(&digest).expect("inserted above"), kind)?;
         }
@@ -632,8 +636,9 @@ pub(crate) fn add_embedded_std_artifacts(
     }
     store.pin_path(STD_ARTIFACT_SEAL, "");
     for (path, bytes) in std_artifacts() {
-        validate_artifact(&root.join(&path), &bytes, kinds.get(&path))?;
-        store.insert_hashed(format!("{STD_ARTIFACT_PREFIX}{path}"), bytes);
+        let decoded = validate_artifact(&root.join(&path), &bytes, kinds.get(&path))?;
+        let sha256 = store.insert_hashed(format!("{STD_ARTIFACT_PREFIX}{path}"), bytes);
+        store.keep_fits(&sha256, decoded);
     }
     Ok(())
 }
@@ -644,11 +649,13 @@ struct ArtifactFormats {
     options: BTreeSet<ArtifactOptions>,
 }
 
+/// Checks that the bytes decode in every declared format, and returns the FITS decodings so the
+/// store can keep them.
 fn validate_artifact(
     path: &Path,
     bytes: &[u8],
     format: Option<&ArtifactFormats>,
-) -> Result<(), LoaderError> {
+) -> Result<Vec<(fits::Config, (fits::Data, usize))>, LoaderError> {
     plumb_domain::data::reject_lfs_pointer(bytes).map_err(|e| {
         LoaderError::InvalidDataArtifact {
             path: path.into(),
@@ -657,6 +664,7 @@ fn validate_artifact(
     })?;
     let label = path.to_string_lossy();
     let kind = format.map(|f| f.kind);
+    let mut decoded = Vec::new();
     let result = match kind {
         Some(ArtifactKind::Csv | ArtifactKind::Fits) => {
             format.unwrap().options.iter().try_for_each(|option| {
@@ -665,7 +673,7 @@ fn validate_artifact(
                         plumb_domain::data::csv::decode(bytes, cfg).map(|_| ())
                     }
                     ArtifactOptions::Fits(cfg) => {
-                        plumb_domain::data::fits::decode_with(bytes, cfg).map(|_| ())
+                        fits::decode_with(bytes, cfg).map(|data| decoded.push((cfg.clone(), data)))
                     }
                     ArtifactOptions::Json => {
                         unreachable!("binary and text formats have decoding options")
@@ -699,13 +707,15 @@ fn validate_artifact(
         }
         None => Ok(()),
     };
-    result.map_err(|detail| LoaderError::InvalidDataArtifact {
-        path: path.to_path_buf(),
-        detail: match kind {
-            Some(kind) => format!("expected {kind:?}: {detail}"),
-            None => detail,
-        },
-    })
+    result
+        .map(|()| decoded)
+        .map_err(|detail| LoaderError::InvalidDataArtifact {
+            path: path.to_path_buf(),
+            detail: match kind {
+                Some(kind) => format!("expected {kind:?}: {detail}"),
+                None => detail,
+            },
+        })
 }
 
 pub(crate) fn lake_manifest(bytes: &[u8], label: &str) -> Result<serde_json::Value, String> {
@@ -1393,8 +1403,10 @@ fn load_library(
                 Err(error) => return Err(error),
             };
             let bytes = io_at(&path, fs::read(&path))?;
-            validate_artifact(&path, &bytes, workspace_artifact_kinds.get(&relative))?;
-            store.insert_hashed(relative, bytes);
+            let decoded =
+                validate_artifact(&path, &bytes, workspace_artifact_kinds.get(&relative))?;
+            let sha256 = store.insert_hashed(relative, bytes);
+            store.keep_fits(&sha256, decoded);
         }
     }
     let inputs_sha256 = hash_inputs(&entry_file, &modules, &store, &std_digests);

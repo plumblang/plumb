@@ -6,6 +6,7 @@ mod audit_summary;
 mod goals;
 pub mod module_cache;
 
+use plumb_domain::data::fits;
 use plumb_domain::{
     ArtifactStore, AssumptionLedger, AuditBody, CoverageMatrix, Disposition, ExecutionState,
     Finding, Outcome, PremiseAdmissibility, RefusalReason, ScopeId, ScopeNote, UnassessedReason,
@@ -37,6 +38,8 @@ pub struct MemoryStore {
     /// Bytes by digest, and whether the store computed that digest from them itself.
     blobs: BTreeMap<String, (Arc<[u8]>, bool)>,
     paths: BTreeMap<String, String>,
+    /// FITS decodings made while validating the bytes of a digest, so elaboration need not repeat them.
+    fits: BTreeMap<(String, fits::Config), (fits::Data, usize)>,
 }
 
 impl MemoryStore {
@@ -78,7 +81,21 @@ impl MemoryStore {
     }
 
     pub fn remove_bytes(&mut self, sha256: &str) -> Option<Vec<u8>> {
+        self.fits.retain(|(sha, _), _| sha != sha256);
         self.blobs.remove(sha256).map(|(bytes, _)| bytes.to_vec())
+    }
+
+    /// Keeps FITS decodings of the bytes stored for `sha256`.
+    pub fn keep_fits(
+        &mut self,
+        sha256: &str,
+        decoded: impl IntoIterator<Item = (fits::Config, (fits::Data, usize))>,
+    ) {
+        self.fits.extend(
+            decoded
+                .into_iter()
+                .map(|(cfg, data)| ((sha256.to_owned(), cfg), data)),
+        );
     }
 
     #[doc(hidden)]
@@ -95,6 +112,8 @@ impl MemoryStore {
                 .iter()
                 .map(|(k, (v, hashed))| (k.clone(), (Arc::clone(v), *hashed))),
         );
+        self.fits
+            .extend(other.fits.iter().map(|(k, v)| (k.clone(), v.clone())));
     }
 
     pub fn path_pins(&self) -> &BTreeMap<String, String> {
@@ -113,6 +132,10 @@ impl ArtifactStore for MemoryStore {
 
     fn sha256_for_path(&self, path: &str) -> Option<&str> {
         self.paths.get(path).map(String::as_str)
+    }
+
+    fn fits(&self, sha256: &str, cfg: &fits::Config) -> Option<(fits::Data, usize)> {
+        self.fits.get(&(sha256.to_owned(), cfg.clone())).cloned()
     }
 }
 

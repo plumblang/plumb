@@ -28,7 +28,7 @@ pub mod csv;
 #[doc(hidden)]
 pub mod rational;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct TableData {
     pub header: Vec<String>,
     pub rows: Vec<Vec<String>>,
