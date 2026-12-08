@@ -598,29 +598,29 @@
     },
     "std.astronomy.supernovae.slsn_magnetar": {
       "path": "astronomy/supernovae/slsn_magnetar.plumb",
-      "sha256": "7005986e120e5dc46b5d34f66e4ee9b791781e33e569414481280146219cface",
-      "byte_length": 10246,
-      "revision": 24,
-      "supersedes": 23,
+      "sha256": "fca4e9a33932a05dd3b397fb581f24c8ed52fa38e18f21553c7eb55766a52ab2",
+      "byte_length": 9758,
+      "revision": 25,
+      "supersedes": 24,
       "imports": [
         "std.core",
         "std.thermo",
         "std.astronomy.photometry",
         "std.astronomy.supernovae.slsne"
       ],
-      "artifacts": [
-        "data/slsn_magnetar_inserra_400.axes.json",
-        "data/slsn_magnetar_inserra_400.table.json"
-      ]
+      "artifacts": []
     },
     "std.astronomy.supernovae.slsne": {
       "path": "astronomy/supernovae/slsne.plumb",
-      "sha256": "62451d7b474560ac27a6c10efa2bce4cee7d84dcff564b9e81332fb10150087b",
-      "byte_length": 4461,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "1ed9b3fe7036322d33b76cc820fc6a313a202f5070f74ba0a6eb27b19bdf4ae0",
+      "byte_length": 5407,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [],
-      "artifacts": []
+      "artifacts": [
+        "data/slsne_inserra_400.axes.json",
+        "data/slsne_inserra_400.table.json"
+      ]
     },
     "std.astronomy.supernovae.tripp_standardization": {
       "path": "astronomy/supernovae/tripp_standardization.plumb",
@@ -4574,15 +4574,15 @@
       "sha256": "7938706f66887da554072251f6c71ff8bfacbf93a42ab000e2a708954dcc5a71",
       "byte_length": 549
     },
-    "data/slsn_magnetar_inserra_400.axes.json": {
-      "path": "data/slsn_magnetar_inserra_400.axes.json",
-      "sha256": "62b26ad46bbebe1581f4b7d07cf86901dc12dc8cd3b8b752c48685c0a2757a17",
-      "byte_length": 2819
+    "data/slsne_inserra_400.axes.json": {
+      "path": "data/slsne_inserra_400.axes.json",
+      "sha256": "421d2b9d9af9d3afe2f0e4074aa21a393ac63b9e9f667f9d09b2c35eb55a4e1d",
+      "byte_length": 2811
     },
-    "data/slsn_magnetar_inserra_400.table.json": {
-      "path": "data/slsn_magnetar_inserra_400.table.json",
-      "sha256": "950ca2606b2bb3fbf25f3e4a078408003ad80b57f7731124396b7f13b30cbb5e",
-      "byte_length": 5223
+    "data/slsne_inserra_400.table.json": {
+      "path": "data/slsne_inserra_400.table.json",
+      "sha256": "ac7abd831039a7c3b23afb41eefd65160eca82bbb15c63f368a1d71a38bce3b1",
+      "byte_length": 5215
     },
     "data/sn_type_ii_hamuy_pinto_cmb.axes.json": {
       "path": "data/sn_type_ii_hamuy_pinto_cmb.axes.json",

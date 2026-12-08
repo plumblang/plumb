@@ -254,7 +254,7 @@ fn frb_data_and_hubble_interval_use_the_published_conditioning() {
 #[test]
 fn magnetar_model_reaches_the_inserra_band_and_needs_a_photosphere() {
     source_rows(
-        include_str!("../../std/data/slsn_magnetar_inserra_400.table.json"),
+        include_str!("../../std/data/slsne_inserra_400.table.json"),
         &[
             "z",
             "subtype",

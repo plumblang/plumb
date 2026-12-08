@@ -15,6 +15,18 @@ roles slsn {
   inserra_residual: mag "Single-event peak magnitude relative to the Inserra population mean at its decline"
 }
 
+-- Table 2, the 20 fit events in source order, with subtype coded 1 for F and
+-- 2 for NS. These are calibrated absolute magnitudes and declines in mag
+-- under ontology.slsn_distance_scale.
+artifact inserra_400_axes: Axes
+  from "data/slsne_inserra_400.axes.json"
+  rows 20
+
+artifact inserra_400_photometry: Table[Dimensionless, Dimensionless, mag, mag, mag, mag]
+  from "data/slsne_inserra_400.table.json"
+  axes inserra_400_axes
+  rows 20
+
 assumption regime.slsn_fast_unclassified: RegimeApproximation "SLSNe I passing the spectroscopic, light-curve and four-observable cuts of Inserra et al., excluding objects classified as slow"
 
 assumption calibration.slsn_rest_photometry: CalibrationAndInstrument "Milky Way extinction correction, negligible host extinction, phase-dependent cross-filter K corrections to synthetic 400 and 520 nm bands and Matern-3/2 light-curve interpolation"
@@ -45,6 +57,17 @@ inference inserra_peak_decline_intercept: slsn.peak_decline_intercept = -22.62 +
 
 -- For an affine population mean, two evaluations within the sampled decline
 -- range determine both coefficients. Neither point represents a single event.
+-- Table 2 samples declines on both sides of the two evaluation points.
+claim inserra_declines_reach_half_mag: sum(r in inserra_400_photometry, if r["delta_M400_30"] <= 0.5 mag then 1 else 0) > 0
+  assuming calibration.slsn_rest_photometry
+  expect conditional_result
+  by exact_rational
+
+claim inserra_declines_reach_one_mag: sum(r in inserra_400_photometry, if r["delta_M400_30"] >= 1 mag then 1 else 0) > 0
+  assuming calibration.slsn_rest_photometry
+  expect conditional_result
+  by exact_rational
+
 rule slsn_slope_from_mean_peaks: (slsn.peak_at_half_mag_decline, slsn.peak_at_one_mag_decline) -> slsn.peak_decline_slope
   requires stat.slsn_linear_population
   = (peak_at_one_mag_decline - peak_at_half_mag_decline) / 0.5 mag

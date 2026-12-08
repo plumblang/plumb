@@ -2442,12 +2442,12 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &[u8])] = &[
         include_bytes!("../../../std/data/sky_clocks_bacon_2025.table.json"),
     ),
     (
-        "data/slsn_magnetar_inserra_400.axes.json",
-        include_bytes!("../../../std/data/slsn_magnetar_inserra_400.axes.json"),
+        "data/slsne_inserra_400.axes.json",
+        include_bytes!("../../../std/data/slsne_inserra_400.axes.json"),
     ),
     (
-        "data/slsn_magnetar_inserra_400.table.json",
-        include_bytes!("../../../std/data/slsn_magnetar_inserra_400.table.json"),
+        "data/slsne_inserra_400.table.json",
+        include_bytes!("../../../std/data/slsne_inserra_400.table.json"),
     ),
     (
         "data/sn_type_ii_hamuy_pinto_cmb.axes.json",

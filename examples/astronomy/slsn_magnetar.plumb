@@ -1,5 +1,5 @@
 import std.astronomy.supernovae.slsn_magnetar
-import std.astronomy.supernovae.slsne (inserra_peak_decline_fit, regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population)
+import std.astronomy.supernovae.slsne (inserra_peak_decline_fit, inserra_400_photometry, regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population)
 
 theory spin_only {
   period: ms

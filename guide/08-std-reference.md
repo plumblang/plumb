@@ -98,8 +98,8 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.astronomy.supernovae.pantheon_plus` | Cepheid-calibrated absolute magnitude and retained 20-bin Pantheon+ diagram with their cross-covariance. |
 | `std.astronomy.supernovae.ptf_rates` | PTF volumetric core-collapse and hydrogen-poor superluminous supernova rates, shared survey efficiency and distance-scale convention. |
 | `std.astronomy.supernovae.shoes_2022` | SH0ES 2022 calibrator magnitude, Hubble-flow intercept and local Hubble constant with shared fit lineage. |
-| `std.astronomy.supernovae.slsn_magnetar` | Magnetar-powered SLSN-I 400 nm peak and 30-day decline from vacuum-dipole spin-down and one-zone diffusion, with a certified peak phase, and the Inserra Table 2 photometry. |
-| `std.astronomy.supernovae.slsne` | SLSN-I rest-frame 400 nm peak–decline fit with separate coefficient intervals and photometry requirements. |
+| `std.astronomy.supernovae.slsn_magnetar` | Magnetar-powered SLSN-I 400 nm peak and 30-day decline from vacuum-dipole spin-down and one-zone diffusion, with a certified peak phase. |
+| `std.astronomy.supernovae.slsne` | SLSN-I rest-frame 400 nm photometry roles, the Inserra Table 2 per-event photometry and the peak–decline fit with separate coefficient intervals and photometry requirements. |
 | `std.astronomy.supernovae.type_ii` | Hamuy–Pinto Type II plateau supernovae with separate expanding-photosphere and standardized-candle distance bridges. |
 | `std.cosmology` | Eight expansion blocks, DES Y6 shear and the B1608+656 time-delay distance, evaluated at one shared point. |
 | `std.cosmology.age` | Globular-cluster age constraints. |
