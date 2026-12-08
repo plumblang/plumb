@@ -306,14 +306,19 @@ The native configuration uses a flat ΛCDM background, Recfast, a 2.7255 K
 photon temperature and one massive neutrino with fixed `omnuh2 = 0.000645`
 and `share_delta_neff = T`. The neutrino mass is roughly 0.06 eV near the
 standard *N*<sub>eff</sub> of 3.044 and varies when scanning *N*<sub>eff</sub>.
-The configuration sets `accurate_reionization = T` and `do_nonlinear = 0`. It sets
-`do_lensing = T` when a spectrum is requested and `do_lensing = F` for
-thermodynamics alone. The lensed spectra use linear matter power. CAMB's
-Python `lens_potential_accuracy` setting belongs to a separate
-configuration. For example, `lens_potential_accuracy = 8` in
-`set_for_lmax` enables nonlinear lensing by default and raises the
-wavenumber cutoff. Account for these differences in high-ℓ comparisons.
-[CAMB Python configuration](https://github.com/cmbant/CAMB/blob/53c1f1c0208f75223cf3da2b163187deb7310f42/camb/model.py#L956)
+The configuration sets `accurate_reionization = T`. For thermodynamics alone
+it sets `do_lensing = F` and `do_nonlinear = 0`. When a spectrum is
+requested it applies the accuracy settings of the ACT DR6 likelihood's CAMB
+theory (`lens_potential_accuracy = 8`, `lens_margin = 2050`,
+`lAccuracyBoost = 1.2`, `DoLateRadTruncation = False`) up to the adapter's
+multipole limit of 9000: `do_lensing = T`, HMcode 2020 nonlinear lensing (`do_nonlinear = 2`,
+`halofit_version = 9`), `l_max_scalar = 11050`, `k_eta_max_scalar = 144000`,
+`l_accuracy_boost = 1.2` and `do_late_rad_truncation = F`. Unlike that
+theory, the adapter keeps Recfast rather than CosmoRec and CAMB's default
+`min_l_logl_sampling = 5000` rather than 6000. A spectrum point takes
+minutes rather than seconds.
+[CAMB Python configuration](https://github.com/cmbant/CAMB/blob/53c1f1c0208f75223cf3da2b163187deb7310f42/camb/model.py#L956),
+[ACT DR6 likelihood CAMB settings](https://github.com/ACTCollaboration/DR6-ACT-lite/blob/880eacb40d66722eb1c32d7b5621e91662b4d808/yamls/theories/camb.yaml)
 
 Use an installed native CAMB executable that accepts the requested settings
 and reports compatible point outputs. Place

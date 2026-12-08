@@ -175,7 +175,8 @@ fn camb_receipts_pin_the_solver_request_and_template() {
         "compared"
     );
     assert!(point.configuration.contains("accurate_reionization = T"));
-    assert!(point.configuration.contains("do_nonlinear = 0"));
+    assert!(point.configuration.contains("do_nonlinear = 2"));
+    assert!(point.configuration.contains("k_eta_max_scalar = 144000"));
     assert!(point.configuration.contains("do_lensing = T"));
     assert!(
         point
@@ -443,13 +444,17 @@ fn pinned_native_camb_checks_consumed_drag_and_spectrum_settings() {
         );
         let point = receipt.body.backend_point.unwrap();
         // These settings were checked against CAMB's own point_params.ini before the receipt was emitted.
-        let lensing = if spectra { "T" } else { "F" };
+        let (lensing, nonlinear) = if spectra { ("T", 2) } else { ("F", 0) };
         assert!(
             point
                 .configuration
                 .contains(&format!("do_lensing = {lensing}"))
         );
-        assert!(point.configuration.contains("do_nonlinear = 0"));
+        assert!(
+            point
+                .configuration
+                .contains(&format!("do_nonlinear = {nonlinear}"))
+        );
         assert!(point.configuration.contains("accurate_reionization = T"));
         let quantity = |name: &str| {
             q_from_str(&point.quantities[name].value)
@@ -459,7 +464,7 @@ fn pinned_native_camb_checks_consumed_drag_and_spectrum_settings() {
         };
         assert!((147.05..147.09).contains(&quantity("rd")));
         eprintln!(
-            "CAMB {} do_lensing = {lensing}, do_nonlinear = 0, accurate_reionization = T, r_drag = {:.2} Mpc",
+            "CAMB {} do_lensing = {lensing}, do_nonlinear = {nonlinear}, accurate_reionization = T, r_drag = {:.2} Mpc",
             point.version,
             quantity("rd"),
         );
@@ -605,7 +610,7 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
     let point = shifted.body.backend_point.as_ref().unwrap();
     assert_eq!(point.quantities.len(), 3 * 5750);
     assert_eq!(point.quantities["tt576"].quantity, "camb.lensed_tt[576]");
-    assert!(point.configuration.contains("l_max_scalar = 7325"));
+    assert!(point.configuration.contains("l_max_scalar = 11050"));
     let finding = &shifted.body.findings[block];
     assert!(finding.measures["supersession"].starts_with("planck_pr4_camspec_compressed -> "));
     assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");

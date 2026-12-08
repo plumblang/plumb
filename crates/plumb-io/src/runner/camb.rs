@@ -69,7 +69,7 @@ impl Quantity {
     }
 }
 
-pub(super) fn config(inputs: &[String], max_ell: Option<usize>) -> Result<String, RunnerError> {
+pub(super) fn config(inputs: &[String], spectra: bool) -> Result<String, RunnerError> {
     let [
         h,
         baryons,
@@ -126,16 +126,29 @@ pub(super) fn config(inputs: &[String], max_ell: Option<usize>) -> Result<String
         let mantissa = massless / q_pow_i32(&q_int(10), scale).unwrap();
         format!("{}e{scale}", q_canonical(&mantissa))
     };
-    let lensing = if max_ell.is_some() { "T" } else { "F" };
-    let lmax = max_ell.map_or(300, |ell| (ell + 1000).max(2500));
-    let kmax = if max_ell.is_some() { 25000 } else { 750 };
+    // Spectra apply DR6-ACT-lite 880eacb4 yamls/theories/camb.yaml (lens_potential_accuracy = 8,
+    // lens_margin = 2050, lAccuracyBoost = 1.2, DoLateRadTruncation = False) to the
+    // multipole limit of 9000, as Python set_for_lmax would.
+    let (lensing, nonlinear, halofit, lmax, kmax, l_accuracy, late_truncation) = if spectra {
+        (
+            "T",
+            2,
+            "halofit_version = 9\n",
+            11050,
+            144000,
+            "1.2",
+            "do_late_rad_truncation = F\n",
+        )
+    } else {
+        ("F", 0, "", 300, 750, "1", "")
+    };
     let template = HIGH_L_TEMPLATE.0;
     Ok(format!(
         "# camb.drag_horizon gives the comoving sound horizon at drag in Mpc.\n\
          # camb.theta_s gives the angle in radians at z_star, where optical depth excluding reionization reaches one.\n\
          # CLASS theta_s uses peak visibility. CLASS theta_star uses the thermodynamics table crossing.\n\
          # camb.lensed_tt/ee/te give dimensionless D_ell = ell*(ell+1)*C_ell/(2*pi).\n\
-         # Lensing uses linear matter power when enabled. Python lens_potential_accuracy = 8 defaults to nonlinear lensing.\n\
+         # Lensing, when enabled, uses HMcode 2020 nonlinear matter power at DR6-ACT-lite accuracy settings.\n\
          output_root = point\n\
          feedback_level = 1\n\
          number_of_threads = 1\n\
@@ -145,8 +158,8 @@ pub(super) fn config(inputs: &[String], max_ell: Option<usize>) -> Result<String
          get_tensor_cls = F\n\
          get_transfer = F\n\
          do_lensing = {lensing}\n\
-         do_nonlinear = 0\n\
-         l_max_scalar = {lmax}\n\
+         do_nonlinear = {nonlinear}\n\
+         {halofit}l_max_scalar = {lmax}\n\
          k_eta_max_scalar = {kmax}\n\
          highL_unlensed_cl_template = {template}\n\
          scalar_output_file =\n\
@@ -178,7 +191,8 @@ pub(super) fn config(inputs: &[String], max_ell: Option<usize>) -> Result<String
          scalar_amp(1) = {amplitude}\n\
          scalar_spectral_index(1) = {slope}\n\
          accuracy_boost = 1\n\
-         l_accuracy_boost = 1\n"
+         l_accuracy_boost = {l_accuracy}\n\
+         {late_truncation}"
     ))
 }
 

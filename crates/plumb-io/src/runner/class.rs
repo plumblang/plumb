@@ -123,9 +123,9 @@ impl<'a> Solver<'a> {
             .collect()
     }
     #[doc(hidden)]
-    pub fn config(self, inputs: &[String], max_ell: Option<usize>) -> Result<String, RunnerError> {
+    pub fn config(self, inputs: &[String], spectra: bool) -> Result<String, RunnerError> {
         if matches!(self, Self::Camb(_)) {
-            return camb::config(inputs, max_ell);
+            return camb::config(inputs, spectra);
         }
         let common = "N_ncdm = 1\nm_ncdm = 0.06\nT_cmb = 2.7255\nYHe = BBN\nrecombination = HyRec\nbackground_verbose = 1\nthermodynamics_verbose = 1\nwrite_warnings = yes\nroot = point_\n";
         let (cosmology, mechanism) = match (self, inputs) {
@@ -451,16 +451,12 @@ fn run(
     disk: Option<&DiskMemo>,
     theory: &str,
 ) -> Result<BackendPoint, RunnerError> {
-    let max_ell = request
+    let spectra = request
         .outputs
         .iter()
-        .filter_map(|output| match output.quantity {
-            Quantity::Camb(quantity) => quantity.ell(),
-            _ => None,
-        })
-        .max();
+        .any(|output| matches!(output.quantity, Quantity::Camb(q) if q.ell().is_some()));
     let solver = request.solver;
-    let ini = solver.config(&request.inputs, max_ell)?;
+    let ini = solver.config(&request.inputs, spectra)?;
     let camb_run = matches!(solver, Solver::Camb(_));
     let temporary = tempfile::Builder::new();
     #[cfg(unix)]
@@ -491,7 +487,7 @@ fn run(
             fs::write(tmp.path().join("point.ini"), &ini)?;
             let stdout = execute(tmp.path(), solver)?;
             let camb = if camb_run {
-                Some(camb::Output::read(tmp.path(), max_ell.is_some())?)
+                Some(camb::Output::read(tmp.path(), spectra)?)
             } else {
                 None
             };
