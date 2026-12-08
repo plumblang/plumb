@@ -575,9 +575,10 @@ fn audit_in(
                 "a backend point uses only the singleton parameters declared by its theory".into(),
             ));
         }
-        let session = memo::session(disk.as_ref());
+        let warm = memo::WarmMemo::disk(disk.as_ref());
+        let session = warm.session();
         let report = class::audit(&mut loaded, theory, scope, pin, disk.as_ref(), &session)?;
-        let (hits, _) = memo::persist(disk.as_ref(), &session);
+        let (hits, _) = warm.persist(&session);
         return finish_run(
             target,
             out_dir,
@@ -1007,7 +1008,8 @@ pub fn validate_dir_with_cache(root: &Path, cache: bool) -> Result<ValidationSum
     let evaluate = |(mod_name, source): (&String, &SourceFile),
                     parses: &mut plumb_check::ParseCache|
      -> Result<usize, RunnerError> {
-        let session = memo::session(disk.as_ref());
+        let warm = memo::WarmMemo::disk(disk.as_ref());
+        let session = warm.session();
         let mut entry = source.clone();
 
         let path = &verified.lockfile.modules[mod_name].path;
@@ -1029,7 +1031,7 @@ pub fn validate_dir_with_cache(root: &Path, cache: bool) -> Result<ValidationSum
             parses,
             &session,
         );
-        memo::persist(disk.as_ref(), &session);
+        warm.persist(&session);
         if report
             .diagnostics
             .iter()
@@ -1390,7 +1392,8 @@ pub fn run_parity_with_lock_mode(
     open_embedded_std(target, cache);
     let mut loaded = load_audit_program(target, std_root, Some(scope), locked)?;
     let disk = memo::DiskMemo::open(&loaded.workspace_root, cache);
-    let memo = memo::session(disk.as_ref());
+    let warm = memo::WarmMemo::disk(disk.as_ref());
+    let memo = warm.session();
     let points_bytes = fs::read(points_path).map_err(|source| RunnerError::IoPath {
         path: points_path.display().to_string(),
         source,
@@ -1444,7 +1447,7 @@ pub fn run_parity_with_lock_mode(
             Some(&audit),
             &memo,
         );
-        memo::persist(disk.as_ref(), &memo);
+        warm.persist(&memo);
         let blocks = report
             .findings
             .iter()

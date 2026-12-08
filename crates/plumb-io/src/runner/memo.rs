@@ -28,10 +28,6 @@ const STD_SEAL_SCHEMA: &str = "plumb.std_seal/v1";
 const MANAGED_BUCKETS: [&str; 4] = ["certificates", "scope-packs", "audits", "modules"];
 const LEAN_BUCKET: &str = "lean-cache";
 
-pub(super) fn build_version() -> &'static str {
-    BUILD_ID
-}
-
 #[doc(hidden)]
 pub fn mac(key: &[u8; 32], id: &str, bytes: &[u8]) -> [u8; 32] {
     let mut inner = [0x36; 64];
@@ -107,7 +103,7 @@ impl AuditCacheInput<'_> {
     fn pack_key(&self) -> Option<String> {
         let bytes = serde_json::to_vec(&(
             "plumb.scope_pack_key/v1",
-            build_version(),
+            BUILD_ID,
             self.std_lock_sha256,
             self.inputs_sha256,
             self.workspace_lock_sha256,
@@ -125,7 +121,7 @@ impl AuditCacheInput<'_> {
     fn audit_key(&self, ir_sha256: &str) -> Option<String> {
         let bytes = serde_json::to_vec(&(
             "plumb.audit_cache_key/v1",
-            build_version(),
+            BUILD_ID,
             self.std_lock_sha256,
             self.inputs_sha256,
             self.workspace_lock_sha256,
@@ -350,7 +346,7 @@ impl DiskMemo {
         let body = self.read_authenticated(&self.packs, &key, &mac_id, MAX_SCOPE_PACK_BYTES)?;
         let pack: ScopePack = parse_json_strict(&body, "scope pack").ok()?;
         if pack.schema_version != SCOPE_PACK_SCHEMA
-            || pack.build_id != build_version()
+            || pack.build_id != BUILD_ID
             || !is_sha256_hex(&pack.ir_sha256)
             || !pack.certificate_keys.iter().all(|k| is_sha256_hex(k))
         {
@@ -373,7 +369,7 @@ impl DiskMemo {
         let key = input.pack_key()?;
         let pack = ScopePack {
             schema_version: SCOPE_PACK_SCHEMA.to_owned(),
-            build_id: build_version().to_owned(),
+            build_id: BUILD_ID.to_owned(),
             ir_sha256: ir_sha256.to_owned(),
             has_lean_claims,
             certificate_keys: certificate_keys.clone(),
@@ -393,7 +389,7 @@ impl DiskMemo {
         let body = self.read_authenticated(&self.audits, &key, &mac_id, MAX_AUDIT_CACHE_BYTES)?;
         let cached: CachedAudit = parse_json_strict(&body, "audit cache").ok()?;
         if cached.schema_version != AUDIT_CACHE_SCHEMA
-            || cached.build_id != build_version()
+            || cached.build_id != BUILD_ID
             || cached.ir_sha256 != expected_ir
             || cached.report.ir_sha256 != expected_ir
             || cached
@@ -420,7 +416,7 @@ impl DiskMemo {
         let key = input.audit_key(&report.ir_sha256)?;
         let entry = CachedAudit {
             schema_version: AUDIT_CACHE_SCHEMA.to_owned(),
-            build_id: build_version().to_owned(),
+            build_id: BUILD_ID.to_owned(),
             ir_sha256: report.ir_sha256.clone(),
             report: report.clone(),
         };
@@ -431,17 +427,7 @@ impl DiskMemo {
         let mac_id = format!("audit-{key}");
         self.write_authenticated(&self.audits, &key, &mac_id, &body)
     }
-}
 
-fn atomic(dir: &Path, name: &str, bytes: &[u8]) -> Option<()> {
-    let mut tmp = NamedTempFile::new_in(dir).ok()?;
-    tmp.write_all(bytes).ok()?;
-    tmp.as_file().sync_all().ok()?;
-    tmp.persist(dir.join(name)).ok()?;
-    Some(())
-}
-
-impl DiskMemo {
     /// Returns the stored results only when the tag authenticates the exact body and the body
     /// names this build, key, module and source.
     #[doc(hidden)]
@@ -454,7 +440,7 @@ impl DiskMemo {
             self.read_authenticated(&self.modules, id.key, &mac_id, MAX_MODULE_ARTIFACT_BYTES)?;
         let artifact: ModuleArtifact = parse_json_strict(&body, "module artifact").ok()?;
         (artifact.schema_version == MODULE_ARTIFACT_SCHEMA
-            && artifact.build_id == build_version()
+            && artifact.build_id == BUILD_ID
             && artifact.key == id.key
             && artifact.module == id.module
             && artifact.source_sha256 == id.source_sha256
@@ -473,7 +459,7 @@ impl DiskMemo {
         }
         let artifact = ModuleArtifact {
             schema_version: MODULE_ARTIFACT_SCHEMA.to_owned(),
-            build_id: build_version().to_owned(),
+            build_id: BUILD_ID.to_owned(),
             key: id.key.to_owned(),
             module: id.module.to_owned(),
             source_sha256: id.source_sha256.to_owned(),
@@ -489,22 +475,10 @@ impl DiskMemo {
         let mac_id = format!("module-{}", id.key);
         self.write_authenticated(&self.modules, id.key, &mac_id, &body)
     }
-}
 
-/// Records that this build's embedded standard library passed full verification.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[doc(hidden)]
-pub struct StdSeal {
-    pub schema_version: String,
-    pub build_id: String,
-    pub std_lock_sha256: String,
-}
-
-impl DiskMemo {
     fn std_seal_name() -> String {
         crate::evidence::sha256_hex(
-            &serde_json::to_vec(&(STD_SEAL_SCHEMA, build_version())).expect("seal id serializes"),
+            &serde_json::to_vec(&(STD_SEAL_SCHEMA, BUILD_ID)).expect("seal id serializes"),
         )
     }
 
@@ -517,7 +491,7 @@ impl DiskMemo {
             .and_then(|body| parse_json_strict::<StdSeal>(&body, "std seal").ok())
             .is_some_and(|seal| {
                 seal.schema_version == STD_SEAL_SCHEMA
-                    && seal.build_id == build_version()
+                    && seal.build_id == BUILD_ID
                     && seal.std_lock_sha256 == std_lock_sha256
             })
     }
@@ -527,7 +501,7 @@ impl DiskMemo {
         let name = Self::std_seal_name();
         let body = serde_json::to_vec(&StdSeal {
             schema_version: STD_SEAL_SCHEMA.to_owned(),
-            build_id: build_version().to_owned(),
+            build_id: BUILD_ID.to_owned(),
             std_lock_sha256: std_lock_sha256.to_owned(),
         })
         .ok()?;
@@ -535,9 +509,26 @@ impl DiskMemo {
     }
 }
 
+/// Records that this build's embedded standard library passed full verification.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StdSeal {
+    schema_version: String,
+    build_id: String,
+    std_lock_sha256: String,
+}
+
+fn atomic(dir: &Path, name: &str, bytes: &[u8]) -> Option<()> {
+    let mut tmp = NamedTempFile::new_in(dir).ok()?;
+    tmp.write_all(bytes).ok()?;
+    tmp.as_file().sync_all().ok()?;
+    tmp.persist(dir.join(name)).ok()?;
+    Some(())
+}
+
 impl CertificateMemo for DiskMemo {
     fn spd(&self, key: &SpdKey) -> Option<Arc<SpdCertificate>> {
-        let id = key.digest(build_version());
+        let id = key.digest(BUILD_ID);
         let n = *key.matrix.shape.first()?;
         let packed = n.checked_mul(n.checked_add(1)?)? / 2;
         let length = 64usize
@@ -582,11 +573,6 @@ impl CertificateMemo for DiskMemo {
     }
 }
 
-pub(super) fn session(disk: Option<&DiskMemo>) -> CertificateSession<'_> {
-    disk.map(|d| CertificateSession::new(d, build_version()))
-        .unwrap_or_default()
-}
-
 pub type CertificateMemory = RefCell<BTreeMap<String, Arc<SpdCertificate>>>;
 
 /// Dense-covariance certificates kept in memory by a long-lived process, over the private cache.
@@ -597,7 +583,7 @@ pub(super) struct WarmMemo<'a> {
 
 impl CertificateMemo for WarmMemo<'_> {
     fn spd(&self, key: &SpdKey) -> Option<Arc<SpdCertificate>> {
-        let id = key.digest(build_version());
+        let id = key.digest(BUILD_ID);
         if let Some(cert) = self.memory.and_then(|m| m.borrow().get(&id).cloned()) {
             return Some(cert);
         }
@@ -609,12 +595,17 @@ impl CertificateMemo for WarmMemo<'_> {
     }
 }
 
-impl WarmMemo<'_> {
+impl<'a> WarmMemo<'a> {
+    /// Certificates of the private cache alone, for a run without a long-lived process.
+    pub(super) fn disk(disk: Option<&'a DiskMemo>) -> Self {
+        Self { disk, memory: None }
+    }
+
     pub(super) fn session(&self) -> CertificateSession<'_> {
         if self.disk.is_none() && self.memory.is_none() {
             return CertificateSession::default();
         }
-        CertificateSession::new(self, build_version())
+        CertificateSession::new(self, BUILD_ID)
     }
 
     pub(super) fn persist(&self, session: &CertificateSession) -> (Vec<String>, BTreeSet<String>) {
@@ -633,22 +624,6 @@ impl WarmMemo<'_> {
         }
         (hits.into_iter().collect(), keys)
     }
-}
-
-pub(super) fn persist(
-    disk: Option<&DiskMemo>,
-    session: &CertificateSession,
-) -> (Vec<String>, BTreeSet<String>) {
-    let hits = session.take_hits();
-    let mut keys = hits.clone();
-    if let Some(disk) = disk {
-        for (id, cert) in session.take_fresh() {
-            if disk.save(&id, &cert).is_some() {
-                keys.insert(id);
-            }
-        }
-    }
-    (hits.into_iter().collect(), keys)
 }
 
 #[cfg(unix)]
@@ -764,7 +739,7 @@ pub fn cache_status(cwd: &Path) -> Result<CacheStatus, RunnerError> {
     }
     Ok(CacheStatus {
         cache_dir: root.display().to_string(),
-        build_id: build_version().to_owned(),
+        build_id: BUILD_ID.to_owned(),
         exists,
         total_entries,
         total_bytes,
