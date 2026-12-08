@@ -710,6 +710,9 @@ assumption numeric.survival_today : NumericalApproximation "Every certified hist
   states forall k in [0.5, 1], 0.36 < numeric.decay_surrogate.y(1, k) < 0.61
 claim survival_today discharges numeric.survival_today
   by surrogate_certificate
+claim uses_survival_today : 1 == 1
+  assuming numeric.survival_today
+  by exact_rational
 "#;
 
 #[test]
