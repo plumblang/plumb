@@ -122,18 +122,22 @@ fn examples_lockfile_pins_formatting_and_std_subject_coverage() {
 fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
     use crate::support::fixtures::repo_root;
     use plumb::domain::{AuditStatus, RefusalReason};
-    use plumb::runner::run_audit;
+    use plumb::runner::{AuditSelection, RunOptions, run_audit};
 
     let root = repo_root();
     let candidate = root.join("examples/particle/lmu_ltau_zprime.plumb");
     let audit = |theory, scope| {
         run_audit(
             &candidate,
-            Some(&root.join("std")),
-            None,
-            theory,
-            scope,
-            None,
+            AuditSelection {
+                theory: Some(theory),
+                scope: Some(scope),
+                witness: None,
+            },
+            RunOptions {
+                std_root: Some(&root.join("std")),
+                ..RunOptions::default()
+            },
         )
         .unwrap()
         .report
@@ -374,17 +378,18 @@ fn methanol_requires_a_mass_history_at_the_absorber() {
     use crate::support::fixtures::repo_root;
     use plumb::domain::{AuditStatus, Disposition, RefusalReason};
     use plumb::evaluate::num::q_from_str;
-    use plumb::runner::run_audit;
+    use plumb::runner::{AuditSelection, RunOptions, run_audit};
 
     let candidate = repo_root().join("examples/atomic/recombination_mass.plumb");
     let audit = |theory| {
         run_audit(
             &candidate,
-            None,
-            None,
-            theory,
-            "std.atomic.mu_variation",
-            None,
+            AuditSelection {
+                theory: Some(theory),
+                scope: Some("std.atomic.mu_variation"),
+                witness: None,
+            },
+            RunOptions::default(),
         )
         .unwrap()
         .report
@@ -444,17 +449,18 @@ fn methanol_requires_a_mass_history_at_the_absorber() {
 #[test]
 fn gw170817_timing_audits_local_tensor_propagation() {
     use plumb::domain::{AuditStatus, ConflictKind, Disposition, Outcome, RefusalReason};
-    use plumb::runner::run_audit;
+    use plumb::runner::{AuditSelection, RunOptions, run_audit};
 
     let example = crate::support::fixtures::repo_root().join("examples/gravity/tensor_speed.plumb");
     let audit = |theory| {
         let report = run_audit(
             &example,
-            None,
-            None,
-            theory,
-            "std.gravity.gw_propagation",
-            None,
+            AuditSelection {
+                theory: Some(theory),
+                scope: Some("std.gravity.gw_propagation"),
+                witness: None,
+            },
+            RunOptions::default(),
         )
         .unwrap()
         .report;

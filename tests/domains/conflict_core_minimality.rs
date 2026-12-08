@@ -1,7 +1,7 @@
 use plumb::check::Report;
 use plumb::domain::{AuditStatus, Disposition, Finding, Outcome, RefusalReason};
 use plumb::evaluate::num::{q_canonical, q_int, unit_symbol_scale};
-use plumb::runner::{lock_dir, run_audit, run_check};
+use plumb::runner::{AuditSelection, RunOptions, default_std_root, lock_dir, run_audit, run_check};
 use std::fmt::Write as _;
 use std::fs;
 
@@ -11,7 +11,15 @@ const COSMOLOGY_CORE: &str =
 fn checked(source: &str) -> Report {
     let candidate = tempfile::NamedTempFile::with_suffix(".plumb").unwrap();
     fs::write(candidate.path(), source).unwrap();
-    let report = run_check(candidate.path(), None).unwrap().report;
+    let report = run_check(
+        candidate.path(),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     report
 }
@@ -55,9 +63,17 @@ fn flat_lcdm_has_a_certified_minimal_core_in_both_cosmology_scopes() {
                     format!("import {scope}\ntheory control extends {baseline} {{}}\n"),
                 )
                 .unwrap();
-                let report = run_audit(candidate.path(), None, None, "control", scope, proposal)
-                    .unwrap()
-                    .report;
+                let report = run_audit(
+                    candidate.path(),
+                    AuditSelection {
+                        theory: Some("control"),
+                        scope: Some(scope),
+                        witness: proposal,
+                    },
+                    RunOptions::default(),
+                )
+                .unwrap()
+                .report;
                 assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
                 assert_eq!(
                     report.audit_summary.unwrap().status,
@@ -390,11 +406,15 @@ theory screened extends reference {
     fs::write(&witness, r#"{"x": "1", "y": "0", "enhancement": "0.227"}"#).unwrap();
     let report = run_audit(
         &candidate,
-        Some(&std),
-        None,
-        "screened",
-        "frozen",
-        Some(&witness),
+        AuditSelection {
+            theory: Some("screened"),
+            scope: Some("frozen"),
+            witness: Some(&witness),
+        },
+        RunOptions {
+            std_root: Some(&std),
+            ..RunOptions::default()
+        },
     )
     .unwrap()
     .report;

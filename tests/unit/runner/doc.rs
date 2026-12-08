@@ -1,6 +1,6 @@
 mod tests {
     use plumb::runner::doc::*;
-    use plumb::runner::run_check_with_std;
+    use plumb::runner::{RunOptions, run_check};
     use plumb::syntax::diag::Severity;
     use std::fs;
     use std::path::Path;
@@ -108,7 +108,7 @@ mod tests {
             for (line, code) in extract_checked_plumb_blocks(page.content) {
                 total += 1;
                 fs::write(&entry, code).unwrap();
-                let report = run_check_with_std(&entry, None, None)
+                let report = run_check(&entry, RunOptions::default())
                     .unwrap_or_else(|err| panic!("guide example {}:{line}: {err}", page.path))
                     .report;
                 assert!(

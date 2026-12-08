@@ -1,7 +1,7 @@
 use plumb::check::Report;
 use plumb::domain::{AuditStatus, ConflictKind, Disposition, Finding, Outcome};
 use plumb::evaluate::num::q_from_str;
-use plumb::runner::run_audit;
+use plumb::runner::{AuditSelection, RunOptions, run_audit};
 use std::fs;
 use std::path::Path;
 
@@ -19,9 +19,20 @@ fn audit_example(path: &str, theory: &str, scope: &str) -> Report {
     let dir = tempfile::tempdir().unwrap();
     let entry = dir.path().join("candidate.plumb");
     fs::write(&entry, candidate).unwrap();
-    run_audit(&entry, Some(&root().join("std")), None, theory, scope, None)
-        .unwrap()
-        .report
+    run_audit(
+        &entry,
+        AuditSelection {
+            theory: Some(theory),
+            scope: Some(scope),
+            witness: None,
+        },
+        RunOptions {
+            std_root: Some(&root().join("std")),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report
 }
 
 #[track_caller]

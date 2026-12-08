@@ -2,7 +2,7 @@ use num_traits::Signed;
 use plumb::check::Report;
 use plumb::domain::{Disposition, Outcome, UnresolvedReason};
 use plumb::evaluate::num::{q_from_str, q_rat};
-use plumb::runner::run_check;
+use plumb::runner::{RunOptions, default_std_root, run_check};
 use std::fmt::Write as _;
 use std::fs;
 
@@ -38,7 +38,15 @@ compare agreement: a, b, {} ~ model
     .unwrap();
     let candidate = tempfile::NamedTempFile::with_suffix(".plumb").unwrap();
     fs::write(candidate.path(), source).unwrap();
-    let report = run_check(candidate.path(), None).unwrap().report;
+    let report = run_check(
+        candidate.path(),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     report
 }

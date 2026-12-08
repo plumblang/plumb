@@ -1,7 +1,7 @@
 use plumb::check::Report;
 use plumb::domain::{ConflictKind, Disposition, Finding, Outcome, RefusalReason};
 use plumb::evaluate::num::{Q, q_from_str, q_int};
-use plumb::runner::run_check;
+use plumb::runner::{RunOptions, default_std_root, run_check};
 use std::fs;
 use std::process::Command;
 
@@ -171,7 +171,15 @@ compare shared_fit : cassini_gamma, messenger_beta ~ gr_control
 "#,
     )
     .unwrap();
-    let report = run_check(&path, None).unwrap().report;
+    let report = run_check(
+        &path,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     let ruler = &report.findings["two_hops"];
     assert_eq!(ruler.disposition.class_key(), "compared");
@@ -235,7 +243,15 @@ compare missing_ruler: independent ~ ratio_only accept chi2 <= 9 by gaussian_ldl
 theory missing_scaling extends ratio_only { predict cosmo.reference_drag_horizon = 150 Mpc }
 compare missing_approximation: independent ~ missing_scaling accept chi2 <= 9 by gaussian_ldlt
 "#].concat()).unwrap();
-    let report = run_check(&path, None).unwrap().report;
+    let report = run_check(
+        &path,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     assert!(
         matches!(&report.findings["fixed_gr_extraction"].disposition, Disposition::Blocked {
@@ -301,7 +317,15 @@ compare contracting: sample ~ dust
 "#,
     )
     .unwrap();
-    let report = run_check(&path, None).unwrap().report;
+    let report = run_check(
+        &path,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     assert_eq!(report.expectations.len(), 3);
     assert!(report.expectations.values().all(|passed| *passed));
@@ -346,7 +370,15 @@ compare missing_correction: b1913_corrected_timing ~ intrinsic_without_galactic_
 "#,
     )
     .unwrap();
-    let report = run_check(&path, None).unwrap().report;
+    let report = run_check(
+        &path,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     assert_eq!(report.expectations.len(), 3);
     assert!(report.expectations.values().all(|passed| *passed));

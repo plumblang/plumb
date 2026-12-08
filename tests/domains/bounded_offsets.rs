@@ -1,13 +1,21 @@
 use plumb::check::Report;
 use plumb::domain::{Disposition, Outcome};
-use plumb::runner::run_check;
+use plumb::runner::{RunOptions, default_std_root, run_check};
 use std::fmt::Write as _;
 use std::fs;
 
 fn checked(source: &str) -> Report {
     let candidate = tempfile::NamedTempFile::with_suffix(".plumb").unwrap();
     fs::write(candidate.path(), source).unwrap();
-    let report = run_check(candidate.path(), None).unwrap().report;
+    let report = run_check(
+        candidate.path(),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     report
 }
@@ -116,7 +124,14 @@ compare early_and_ladder_with_t1: compressed_with_tangent_error, pantheon_plus_c
 "#;
     let candidate = tempfile::NamedTempFile::with_suffix(".plumb").unwrap();
     fs::write(candidate.path(), source).unwrap();
-    let run = run_check(candidate.path(), None).unwrap();
+    let run = run_check(
+        candidate.path(),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap();
     assert!(
         run.report.diagnostics.is_empty(),
         "{:?}",

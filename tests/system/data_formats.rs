@@ -2,7 +2,7 @@ use crate::support::fixtures::sha256_hex;
 use plumb::check::{MemoryStore, Report, check, check_with_modules_and_memo};
 use plumb::domain::{Disposition, Outcome, RefusalReason};
 use plumb::evaluate::linalg::{CertificateMemo, SpdCertificate, SpdKey};
-use plumb::runner::{lock_dir, run_check};
+use plumb::runner::{RunOptions, default_std_root, lock_dir, run_check};
 use plumb::syntax::diag::Code;
 use plumb::syntax::parser::{dump, format, parse};
 use plumb::syntax::resolve::std_modules;
@@ -244,7 +244,15 @@ fn fits_and_quoted_csv_pass_and_conflict_with_the_same_exact_covariance() {
                 lock.artifacts["observations.fits"].sha256,
                 sha256_hex(&fits)
             );
-            let loaded = run_check(&file, None).unwrap().report;
+            let loaded = run_check(
+                &file,
+                RunOptions {
+                    std_root: default_std_root().as_deref(),
+                    ..RunOptions::default()
+                },
+            )
+            .unwrap()
+            .report;
             assert_eq!(loaded.findings, pure.findings);
             assert_eq!(loaded.ir_sha256, pure.ir_sha256);
         }

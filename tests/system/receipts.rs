@@ -1,5 +1,5 @@
 use crate::support::fixtures::repo_root;
-use plumb::runner::{load_receipt, run_check};
+use plumb::runner::{RunOptions, default_std_root, load_receipt, run_check};
 use tempfile::tempdir;
 
 const RECEIPT_SCHEMA: &str = include_str!("../../schemas/v1/receipt.schema.json");
@@ -11,7 +11,15 @@ fn receipt_is_written_atomically_and_refuses_overwrite() {
     let attempt = dir.path().join("attempt-1");
     let target = root.join("examples/cosmology/desi_bao.plumb");
 
-    let run = run_check(&target, Some(&attempt)).unwrap();
+    let run = run_check(
+        &target,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            out_dir: Some(&attempt),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap();
     assert!(attempt.join("receipt.json").exists());
     assert!(attempt.join("report.md").exists());
 
@@ -35,8 +43,15 @@ fn receipt_is_written_atomically_and_refuses_overwrite() {
         run.receipt.envelope.body_sha256
     );
 
-    let err =
-        run_check(&target, Some(&attempt)).expect_err("reusing an attempt directory must fail");
+    let err = run_check(
+        &target,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            out_dir: Some(&attempt),
+            ..RunOptions::default()
+        },
+    )
+    .expect_err("reusing an attempt directory must fail");
     assert_eq!(err.exit_code(), 2);
 }
 
@@ -47,7 +62,15 @@ fn receipt_requires_a_supported_audit_body_even_when_its_digest_matches() {
     let dir = tempdir().unwrap();
     let target = dir.path().join("simple.plumb");
     std::fs::write(&target, "claim truth: 1 == 1 by exact_rational").unwrap();
-    let receipt = run_check(&target, None).unwrap().receipt;
+    let receipt = run_check(
+        &target,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .receipt;
     let mut body = receipt.body;
     body.schema_version = "unrecognized".into();
     let envelope = receipt.envelope;
@@ -76,7 +99,15 @@ fn receipt_rejects_noncanonical_sha256_fields() {
     let dir = tempdir().unwrap();
     let target = dir.path().join("simple.plumb");
     std::fs::write(&target, "claim truth: 1 == 1 by exact_rational").unwrap();
-    let source = run_check(&target, None).unwrap().receipt;
+    let source = run_check(
+        &target,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .receipt;
     let path = dir.path().join("receipt.json");
     for field in [
         "std_lock_sha256",
@@ -114,7 +145,16 @@ fn fixed_claim_bindings_are_load_bearing_only_on_conflict() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("fixed.plumb");
     std::fs::write(&path, "theory t {\n x\n def prediction_x = x\n}\nclaim pass: t.prediction_x == 1\n at x = 1\n by exact_rational\nclaim fails: t.prediction_x == 1\n at x = 2\n by exact_rational").unwrap();
-    let findings = run_check(&path, None).unwrap().report.findings;
+    let findings = run_check(
+        &path,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report
+    .findings;
     assert_eq!(findings["fails"].disposition.class_key(), "conflict");
     assert!(findings["fails"].assumptions.contains("fails::fixed.x"));
     assert!(!findings["pass"].assumptions.contains("pass::fixed.x"));
@@ -124,8 +164,24 @@ fn fixed_claim_bindings_are_load_bearing_only_on_conflict() {
 fn receipt_body_is_deterministic_across_attempts() {
     let root = repo_root();
     let target = root.join("examples/cosmology/desi_bao.plumb");
-    let a = run_check(&target, None).unwrap().receipt;
-    let b = run_check(&target, None).unwrap().receipt;
+    let a = run_check(
+        &target,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .receipt;
+    let b = run_check(
+        &target,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .receipt;
     assert_eq!(
         serde_json::to_string(&a.body).unwrap(),
         serde_json::to_string(&b.body).unwrap()
@@ -216,7 +272,11 @@ fn emitted_receipt_matches_the_v1_schema_structure() {
     let attempt = tmp.path().join("attempt");
     run_check(
         &repo_root().join("examples/cosmology/desi_bao.plumb"),
-        Some(&attempt),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            out_dir: Some(&attempt),
+            ..RunOptions::default()
+        },
     )
     .unwrap();
     let mut receipt: serde_json::Value =
@@ -225,11 +285,12 @@ fn emitted_receipt_matches_the_v1_schema_structure() {
     assert!(receipt["body"].get("audit_summary").is_none());
     let audit = plumb::runner::run_audit(
         &repo_root().join("examples/atomic/varying_alpha.plumb"),
-        None,
-        None,
-        "log_varying_alpha_clock_allowed",
-        "std.atomic.alpha_variation",
-        None,
+        plumb::runner::AuditSelection {
+            theory: Some("log_varying_alpha_clock_allowed"),
+            scope: Some("std.atomic.alpha_variation"),
+            witness: None,
+        },
+        plumb::runner::RunOptions::default(),
     )
     .unwrap()
     .receipt;
@@ -263,7 +324,15 @@ fn receipt_joint_excluded_requires_an_array_of_strings() {
     let dir = tempdir().unwrap();
     let target = dir.path().join("simple.plumb");
     std::fs::write(&target, "claim truth: 1 == 1 by exact_rational").unwrap();
-    let receipt = run_check(&target, None).unwrap().receipt;
+    let receipt = run_check(
+        &target,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .receipt;
     let mut value = serde_json::to_value(receipt).unwrap();
     let path = dir.path().join("receipt.json");
     value["body"]["coverage"]["joint_excluded"] = json!(["scope::block"]);
@@ -288,21 +357,42 @@ fn parent_receipts_link_repeated_attempts_and_reject_tampering() {
     let target = dir.path().join("simple.plumb");
     std::fs::write(&target, "claim truth: 1 == 1\n  by exact_rational\n").unwrap();
     let parent = dir.path().join("first");
-    let first = run_check(&target, Some(&parent)).unwrap().receipt;
+    let first = run_check(
+        &target,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            out_dir: Some(&parent),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .receipt;
     let parent = parent.join("receipt.json");
-    let child = plumb::runner::run_check_with_parent(&target, None, None, Some(&parent))
-        .unwrap()
-        .receipt;
+    let child = plumb::runner::run_check(
+        &target,
+        plumb::runner::RunOptions {
+            parent: Some(&parent),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .receipt;
     assert_eq!(
         child.envelope.predecessor_attempt_id.as_ref(),
         Some(&first.envelope.attempt_id)
     );
     assert_ne!(child.envelope.attempt_id, first.envelope.attempt_id);
     let child_dir = dir.path().join("second");
-    let child_written =
-        plumb::runner::run_check_with_parent(&target, None, Some(&child_dir), Some(&parent))
-            .unwrap()
-            .receipt;
+    let child_written = plumb::runner::run_check(
+        &target,
+        plumb::runner::RunOptions {
+            out_dir: Some(&child_dir),
+            parent: Some(&parent),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .receipt;
     let child_md = std::fs::read_to_string(child_dir.join("report.md")).unwrap();
     assert!(child_md.contains(&format!(
         "- Predecessor Attempt: `{}`",
@@ -329,14 +419,17 @@ fn parent_receipts_link_repeated_attempts_and_reject_tampering() {
     }
     // Scope mismatch between parent (non-scoped check) and an audit run is refused with exit code 2.
     std::fs::write(&parent, serde_json::to_vec(&value).unwrap()).unwrap();
-    let audit_err = plumb::runner::run_audit_with_parent(
+    let audit_err = plumb::runner::run_audit(
         &repo_root().join("examples/atomic/varying_alpha.plumb"),
-        None,
-        None,
-        "log_varying_alpha_clock_allowed",
-        "std.atomic.alpha_variation",
-        None,
-        Some(&parent),
+        plumb::runner::AuditSelection {
+            theory: Some("log_varying_alpha_clock_allowed"),
+            scope: Some("std.atomic.alpha_variation"),
+            witness: None,
+        },
+        plumb::runner::RunOptions {
+            parent: Some(&parent),
+            ..Default::default()
+        },
     )
     .unwrap_err();
     assert_eq!(audit_err.exit_code(), 2);
@@ -359,12 +452,21 @@ fn parent_receipts_link_repeated_attempts_and_reject_tampering() {
     .unwrap();
     plumb::runner::lock_dir(&alt_std).unwrap();
     let alt_dir = dir.path().join("alt_parent");
-    plumb::runner::run_check_with_std(&target, Some(&alt_std), Some(&alt_dir)).unwrap();
-    let std_err = plumb::runner::run_check_with_parent(
+    plumb::runner::run_check(
         &target,
-        None,
-        None,
-        Some(&alt_dir.join("receipt.json")),
+        plumb::runner::RunOptions {
+            std_root: Some(&alt_std),
+            out_dir: Some(&alt_dir),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let std_err = plumb::runner::run_check(
+        &target,
+        plumb::runner::RunOptions {
+            parent: Some(&alt_dir.join("receipt.json")),
+            ..Default::default()
+        },
     )
     .unwrap_err();
     assert_eq!(std_err.exit_code(), 2);
@@ -407,7 +509,15 @@ compare agreement: reading ~ events
 "#,
     )
     .unwrap();
-    let receipt = run_check(&source, None).unwrap().receipt;
+    let receipt = run_check(
+        &source,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .receipt;
     assert!(receipt.body.expectations["agreement"]);
     assert_eq!(
         receipt.body.coverage.counts,

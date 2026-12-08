@@ -6,10 +6,10 @@ use plumb::report::{
 };
 use plumb::runner::modules::CheckCache;
 use plumb::runner::{
-    AuditSelection, BackendPin, BoltzmannPin, CambPin, CheckRun, RunOptions, RunPolicy,
-    RunnerError, cache_clean, cache_status, check_lock_dir, default_std_root, doc, load_receipt,
-    lock_dir, run_audit_in, run_check_in, run_compare, run_parity_with_lock_mode,
-    validate_dir_with_cache, write_diagnostics_atomic,
+    AuditSelection, BackendPin, BoltzmannPin, CambPin, CheckRun, RunOptions, RunnerError,
+    cache_clean, cache_status, check_lock_dir, default_std_root, doc, load_receipt, lock_dir,
+    run_audit_in, run_check_in, run_compare, run_parity_with_lock_mode, validate_dir_with_cache,
+    write_diagnostics_atomic,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
 use plumb::syntax::parser::{format as format_module, parse};
@@ -1505,6 +1505,8 @@ fn check_command(
     let std = std.or_else(default_std_root);
     let std_root = std.as_deref();
     let options = RunOptions {
+        std_root,
+        out_dir: out.as_deref(),
         boltzmann: audit.as_ref().and_then(|a| {
             if let Some((path, sha256)) = &a.camb {
                 Some(BoltzmannPin::Camb(CambPin {
@@ -1526,8 +1528,9 @@ fn check_command(
         fix: audit.as_ref().and_then(|a| a.fix.as_deref()),
         parent: parent.as_deref(),
         cache: !no_cache,
+        locked,
+        force,
     };
-    let policy = RunPolicy { locked, force };
     let checked = match &audit {
         Some(AuditArgs {
             theory,
@@ -1536,18 +1539,15 @@ fn check_command(
             ..
         }) => run_audit_in(
             &target,
-            std_root,
-            out.as_deref(),
             AuditSelection {
                 theory: theory.as_deref(),
                 scope: scope.as_deref(),
                 witness: witness.as_deref(),
             },
             options,
-            policy,
             cache,
         ),
-        None => run_check_in(&target, std_root, out.as_deref(), options, policy, cache),
+        None => run_check_in(&target, options, cache),
     }
     .map_err(|error| on_error(error, sink))?;
     if json {
@@ -1597,14 +1597,10 @@ impl Inspection {
         require_plumb_file(target)?;
         let std = self.std.clone().or_else(default_std_root);
         let options = RunOptions {
-            parent: None,
+            std_root: std.as_deref(),
             cache: !self.no_cache,
-            boltzmann: None,
-            fix: None,
-        };
-        let policy = RunPolicy {
             locked: self.locked,
-            force: false,
+            ..RunOptions::default()
         };
         if self.theory.is_some() || self.scope.is_some() {
             let selection = AuditSelection {
@@ -1612,17 +1608,9 @@ impl Inspection {
                 scope: self.scope.as_deref(),
                 witness: None,
             };
-            run_audit_in(
-                target,
-                std.as_deref(),
-                None,
-                selection,
-                options,
-                policy,
-                cache,
-            )
+            run_audit_in(target, selection, options, cache)
         } else {
-            run_check_in(target, std.as_deref(), None, options, policy, cache)
+            run_check_in(target, options, cache)
         }
     }
 }

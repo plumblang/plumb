@@ -1,5 +1,5 @@
 use plumb::evaluate::num::{q_from_str, q_int};
-use plumb::runner::run_check;
+use plumb::runner::{RunOptions, default_std_root, run_check};
 use std::fs;
 
 #[test]
@@ -31,7 +31,14 @@ compare full_box : {observations}
         ),
     )
     .unwrap();
-    let run = run_check(&entry, None).unwrap();
+    let run = run_check(
+        &entry,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap();
     assert!(
         run.report.diagnostics.is_empty(),
         "{:?}",

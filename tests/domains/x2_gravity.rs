@@ -1,6 +1,6 @@
 use plumb::check::Report;
 use plumb::domain::{AuditStatus, Finding};
-use plumb::runner::run_audit;
+use plumb::runner::{AuditSelection, RunOptions, run_audit};
 use std::fs;
 
 fn point<'a>(report: &'a Report, name: &str, verdict: &str) -> &'a Finding {
@@ -14,9 +14,17 @@ fn example_audit(source: &str, theory: &str, scope: &str, status: AuditStatus) -
     let path = dir.path().join("candidate.plumb");
     let (candidate, _) = source.split_once("\ncompare ").unwrap();
     fs::write(&path, candidate).unwrap();
-    let report = run_audit(&path, None, None, theory, scope, None)
-        .unwrap()
-        .report;
+    let report = run_audit(
+        &path,
+        AuditSelection {
+            theory: Some(theory),
+            scope: Some(scope),
+            witness: None,
+        },
+        RunOptions::default(),
+    )
+    .unwrap()
+    .report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     assert_eq!(
         report.audit_summary.as_ref().unwrap().status,

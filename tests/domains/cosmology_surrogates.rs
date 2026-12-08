@@ -1,6 +1,6 @@
 use plumb::domain::{Disposition, ExecutionState, RefusalReason};
 use plumb::evaluate::num::{q_from_str, q_int};
-use plumb::runner::run_check;
+use plumb::runner::{RunOptions, default_std_root, run_check};
 use std::fs;
 
 #[test]
@@ -33,7 +33,14 @@ claim corner_within_certified_limit: 0.00002134 < corner_residual < flat_theta_s
 "#,
     )
     .unwrap();
-    let run = run_check(source.path(), None).unwrap();
+    let run = run_check(
+        source.path(),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap();
     assert_eq!(run.receipt.body.expectations.len(), 3);
     for (name, passed) in &run.receipt.body.expectations {
         assert!(*passed, "{name}: {:?}", run.receipt.body.findings[name]);
@@ -91,7 +98,14 @@ compare flat_tangent_central: planck_pr4_camspec_compressed ~ flat_boundary
 "#,
     )
     .unwrap();
-    let run = run_check(source.path(), None).unwrap();
+    let run = run_check(
+        source.path(),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap();
     assert_eq!(run.receipt.body.expectations.len(), 4);
     for (name, passed) in &run.receipt.body.expectations {
         assert!(*passed, "{name}: {:?}", run.receipt.body.findings[name]);
@@ -221,7 +235,14 @@ compare early_distance_across_gap: early_distance ~ narrow_gap
 "#,
     )
     .unwrap();
-    let run = run_check(source.path(), None).unwrap();
+    let run = run_check(
+        source.path(),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap();
     assert_eq!(run.receipt.body.expectations.len(), 15);
     for (name, passed) in &run.receipt.body.expectations {
         assert!(*passed, "{name}: {:?}", run.receipt.body.findings[name]);

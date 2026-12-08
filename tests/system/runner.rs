@@ -2,7 +2,7 @@ use crate::support::Case;
 use crate::support::fixtures::{example_names, repo_root};
 use plumb::check::{MemoryStore, check_with_modules};
 use plumb::domain::RefusalReason;
-use plumb::runner::{lock_dir, run_check, validate_dir};
+use plumb::runner::{RunOptions, default_std_root, lock_dir, run_check, validate_dir};
 use plumb::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS};
 use plumb::syntax::resolve::std_modules;
 use plumb::syntax::span::SourceFile;
@@ -77,7 +77,14 @@ compare flat_check : obs ~ flat_v.kinematics.v_los
     )
     .unwrap();
 
-    let unlocked = run_check(&mod_path, None).unwrap();
+    let unlocked = run_check(
+        &mod_path,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap();
     assert!(unlocked.report.diagnostics.is_empty());
     assert_eq!(
         unlocked.report.findings["flat_check"]
@@ -92,19 +99,12 @@ compare flat_check : obs ~ flat_v.kinematics.v_los
     assert_eq!(lock.artifacts.len(), 2);
 
     let run_locked = || {
-        plumb::runner::run_check_with_policy(
+        plumb::runner::run_check(
             &mod_path,
-            None,
-            None,
             plumb::runner::RunOptions {
-                parent: None,
                 cache: false,
-                boltzmann: None,
-                fix: None,
-            },
-            plumb::runner::RunPolicy {
                 locked: true,
-                force: false,
+                ..Default::default()
             },
         )
     };
@@ -120,7 +120,14 @@ compare flat_check : obs ~ flat_v.kinematics.v_los
     let mut edited = table_bytes;
     edited.push(b'\n');
     fs::write(data_dir.join("ngc3198.table.json"), edited).unwrap();
-    let live = run_check(&mod_path, None).unwrap();
+    let live = run_check(
+        &mod_path,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap();
     assert_ne!(
         unlocked.receipt.envelope.inputs_sha256,
         live.receipt.envelope.inputs_sha256

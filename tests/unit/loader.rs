@@ -118,18 +118,14 @@ mod tests {
     #[test]
     #[ignore = "run in its own process by an_uncached_run_verifies_the_std_a_seal_admitted"]
     fn sealed_then_uncached_probe() {
-        use plumb::runner::{RunOptions, RunPolicy, modules::CheckCache, run_check_in};
+        use plumb::runner::{RunOptions, modules::CheckCache, run_check_in};
         let entry = PathBuf::from(std::env::var_os("PLUMB_SEALED_STD_PROBE").unwrap());
         let run = |cache| {
             let options = RunOptions {
-                parent: None,
                 cache,
-                boltzmann: None,
-                fix: None,
+                ..RunOptions::default()
             };
-            let policy = RunPolicy::default();
-            let mut modules = CheckCache::default();
-            run_check_in(&entry, None, None, options, policy, &mut modules).unwrap();
+            run_check_in(&entry, options, &mut CheckCache::default()).unwrap();
         };
         run(true);
         assert!(!embedded_std_verified());
@@ -1020,7 +1016,14 @@ mod tests {
             write(root, WORKSPACE_LOCK, &serde_json::to_vec(&lock).unwrap());
             check_error(refusal(load_and_verify_lockfile(root, WORKSPACE_LOCK)));
             if error == "git lfs pull" {
-                let error = plumb::runner::run_check(&entry, None).unwrap_err();
+                let error = plumb::runner::run_check(
+                    &entry,
+                    plumb::runner::RunOptions {
+                        std_root: plumb::runner::default_std_root().as_deref(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap_err();
                 assert_eq!(error.exit_code(), 2);
                 assert!(error.to_string().contains("P0404"));
             } else {

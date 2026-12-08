@@ -1,6 +1,6 @@
 use plumb::check::{MemoryStore, Report, check};
 use plumb::domain::{Disposition, Outcome, UnresolvedReason};
-use plumb::runner::run_check_with_std;
+use plumb::runner::{RunOptions, run_check};
 use plumb::syntax::span::SourceFile;
 
 fn expect(report: &Report, name: &str, key: &str) {
@@ -65,7 +65,7 @@ claim theta_error: forall h in [0.67251199, 0.67251201], forall b in [0.02223207
     by certified_quadrature
 "#,
     ).unwrap();
-    let report = run_check_with_std(&entry, None, None).unwrap().report;
+    let report = run_check(&entry, RunOptions::default()).unwrap().report;
     expect(&report, "theta_error", "conditional_result");
 }
 

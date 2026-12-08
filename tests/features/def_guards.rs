@@ -1641,7 +1641,14 @@ claim violated: isolated(1) == 1 by lean "proof.lean"
 "#,
     )
     .unwrap();
-    let run = plumb::runner::run_check(&entry, None).unwrap();
+    let run = plumb::runner::run_check(
+        &entry,
+        plumb::runner::RunOptions {
+            std_root: plumb::runner::default_std_root().as_deref(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     check_clean(&run.report);
     unresolved(disposition(&run.report, "external"), "`isolated`");
     unresolved(disposition(&run.report, "forwarded"), "`isolated`");
@@ -1665,7 +1672,14 @@ claim inactive_native: (let y = isolated(1) in if 1 == 1 then 0 else y) == 0 by 
 "#,
     )
     .unwrap();
-    let run = plumb::runner::run_check(&entry, None).unwrap();
+    let run = plumb::runner::run_check(
+        &entry,
+        plumb::runner::RunOptions {
+            std_root: plumb::runner::default_std_root().as_deref(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     check_clean(&run.report);
     for name in ["external", "native"] {
         violation(disposition(&run.report, name), "`f`");

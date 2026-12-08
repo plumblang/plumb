@@ -1,7 +1,7 @@
 use crate::support::{Rat, fixtures::repo_root};
 use plumb::check::{MemoryStore, Report, audit_with_modules};
 use plumb::domain::{AuditStatus, Disposition, Finding, RefusalReason};
-use plumb::runner::lock_dir;
+use plumb::runner::{AuditSelection, RunOptions, lock_dir};
 use plumb::syntax::diag::Severity;
 use plumb::syntax::span::{FileId, SourceFile};
 use std::collections::BTreeMap;
@@ -475,24 +475,17 @@ fn pinned_libraries_and_workspace_are_verified_independently_of_candidate_import
     fs::write(ws.join("candidate.plumb"), CANDIDATE).unwrap();
     lock_dir(&ws).unwrap();
     let run = |locked| {
-        plumb::runner::run_audit_with_policy(
+        plumb::runner::run_audit(
             &ws.join("candidate.plumb"),
-            None,
-            None,
             plumb::runner::AuditSelection {
                 theory: Some("proposal"),
                 scope: Some("frozen"),
                 witness: None,
             },
             plumb::runner::RunOptions {
-                parent: None,
                 cache: false,
-                boltzmann: None,
-                fix: None,
-            },
-            plumb::runner::RunPolicy {
                 locked,
-                force: false,
+                ..Default::default()
             },
         )
     };
@@ -775,8 +768,14 @@ fn candidate_helper_grants_are_disclosed_only_under_audit() {
         matches!(&report.findings["frozen::distant"].disposition, Disposition::Blocked {reason: RefusalReason::IncompatibleConditioning, detail, ..} if detail.contains("Candidate `helper_model.particle.delta` asserts it"))
     );
     fs::write(&fixture.target, "import helper\nimport std.referee\ntheory proposal extends helper_model {}\ncompare plain: far ~ proposal\n at x = 0\n accept chi2 <= 1\n by gaussian_ldlt").unwrap();
-    let plain =
-        plumb::runner::run_check_with_std(&fixture.target, Some(&fixture.std), None).unwrap();
+    let plain = plumb::runner::run_check(
+        &fixture.target,
+        plumb::runner::RunOptions {
+            std_root: Some(&fixture.std),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     assert_eq!(
         plain.report.findings["plain"].disposition.class_key(),
         "compared"
@@ -810,11 +809,15 @@ fn alpha_referee_reaches_the_clock_through_h0_and_refutes_the_ppm_branches() {
     let audit = |theory: &str| {
         plumb::runner::run_audit(
             &target,
-            Some(&repo_root().join("std")),
-            None,
-            theory,
-            "std.atomic.alpha_variation",
-            None,
+            plumb::runner::AuditSelection {
+                theory: Some(theory),
+                scope: Some("std.atomic.alpha_variation"),
+                witness: None,
+            },
+            plumb::runner::RunOptions {
+                std_root: Some(&repo_root().join("std")),
+                ..Default::default()
+            },
         )
         .unwrap()
         .receipt
@@ -860,7 +863,13 @@ fn inline_audit_executes_the_frozen_referee_and_quarantines_the_entry() {
     let candidate = format!("{CANDIDATE}\naudit proposal against frozen");
     let fixture = Fixture::new(LIBRARY, &candidate);
     let check = |fixture: &Fixture| {
-        plumb::runner::run_check_with_std(&fixture.target, Some(&fixture.std), None)
+        plumb::runner::run_check(
+            &fixture.target,
+            plumb::runner::RunOptions {
+                std_root: Some(&fixture.std),
+                ..Default::default()
+            },
+        )
     };
     assert_eq!(check(&fixture).unwrap().report, fixture.report(&[]));
 
@@ -1367,11 +1376,16 @@ theory proposal {
         let out = fixture.dir.path().join("attempt");
         let run = run_audit(
             &fixture.target,
-            Some(&fixture.std),
-            Some(&out),
-            "proposal",
-            "frozen",
-            None,
+            AuditSelection {
+                theory: Some("proposal"),
+                scope: Some("frozen"),
+                witness: None,
+            },
+            RunOptions {
+                std_root: Some(&fixture.std),
+                out_dir: Some(&out),
+                ..RunOptions::default()
+            },
         )
         .unwrap();
         let path = out.join("receipt.json");
@@ -2048,11 +2062,16 @@ fn secondary_statuses_keep_what_the_primary_status_masks() {
     let out = dir.path().join("attempt-1");
     let run = plumb::runner::run_audit(
         &fixture.target,
-        Some(&fixture.std),
-        Some(&out),
-        "proposal",
-        "frozen",
-        None,
+        plumb::runner::AuditSelection {
+            theory: Some("proposal"),
+            scope: Some("frozen"),
+            witness: None,
+        },
+        plumb::runner::RunOptions {
+            std_root: Some(&fixture.std),
+            out_dir: Some(&out),
+            ..Default::default()
+        },
     )
     .unwrap();
     let terminal = plumb::report::render_terminal_summary(&run.receipt.body);
@@ -2094,11 +2113,15 @@ theory proposal {
     // Baseline unfixed audit: passes and records original complexity/price.
     let unfixed = plumb::runner::run_audit(
         &fixture.target,
-        Some(&fixture.std),
-        None,
-        "proposal",
-        "frozen",
-        None,
+        plumb::runner::AuditSelection {
+            theory: Some("proposal"),
+            scope: Some("frozen"),
+            witness: None,
+        },
+        plumb::runner::RunOptions {
+            std_root: Some(&fixture.std),
+            ..Default::default()
+        },
     )
     .unwrap();
     let unfixed_summary = unfixed.report.audit_summary.as_ref().unwrap();
@@ -2120,18 +2143,19 @@ theory proposal {
                 fs::write(&path, body).unwrap();
                 path
             });
-            plumb::runner::run_audit_with_options(
+            plumb::runner::run_audit(
                 &fixture.target,
-                Some(&fixture.std),
-                out_dir,
-                "proposal",
-                "frozen",
-                witness_path.as_deref(),
+                plumb::runner::AuditSelection {
+                    theory: Some("proposal"),
+                    scope: Some("frozen"),
+                    witness: witness_path.as_deref(),
+                },
                 plumb::runner::RunOptions {
-                    parent: None,
+                    std_root: Some(&fixture.std),
+                    out_dir,
                     cache: false,
-                    boltzmann: None,
                     fix: Some(&fix_path),
+                    ..Default::default()
                 },
             )
         };

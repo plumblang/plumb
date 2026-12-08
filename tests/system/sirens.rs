@@ -1,6 +1,6 @@
 use plumb::domain::{AuditStatus, Disposition, RefusalReason};
 use plumb::evaluate::num::{q_from_str, q_int};
-use plumb::runner::run_audit;
+use plumb::runner::{AuditSelection, RunOptions, run_audit};
 use std::path::Path;
 
 #[test]
@@ -13,7 +13,16 @@ fn siren_host_velocities_constrain_the_product_of_hubble_rate_and_distance() {
         ("faster_expansion", "conflict", AuditStatus::Contradicted),
         ("hubble_only", "blocked", AuditStatus::Incomplete),
     ] {
-        let run = run_audit(&candidate, None, None, theory, scope, None).unwrap();
+        let run = run_audit(
+            &candidate,
+            AuditSelection {
+                theory: Some(theory),
+                scope: Some(scope),
+                witness: None,
+            },
+            RunOptions::default(),
+        )
+        .unwrap();
         let host = &run.report.findings["std.cosmology.sirens::host_velocities"];
         assert_eq!(host.disposition.class_key(), expected, "{theory}: {host:?}");
         if expected == "compared" {

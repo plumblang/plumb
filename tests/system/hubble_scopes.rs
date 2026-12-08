@@ -1,7 +1,7 @@
 use crate::support::for_each_parallel;
 use plumb::domain::AuditStatus;
 use plumb::evaluate::num::{q_from_str, q_int};
-use plumb::runner::run_audit;
+use plumb::runner::{AuditSelection, RunOptions, run_audit};
 use std::fs;
 
 #[test]
@@ -150,7 +150,16 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
                 include_str!("hubble_scope_fixtures.plumb")
             );
             fs::write(&candidate, source).unwrap();
-            let run = run_audit(&candidate, None, None, "response", scope, None).unwrap();
+            let run = run_audit(
+                &candidate,
+                AuditSelection {
+                    theory: Some("response"),
+                    scope: Some(scope),
+                    witness: None,
+                },
+                RunOptions::default(),
+            )
+            .unwrap();
             let status = if block == "shoes_mb" && expected == "compared" {
                 AuditStatus::Incomplete
             } else {
@@ -210,11 +219,12 @@ theory independent_abundances {
     let scope = "std.cosmology.expansion";
     let run = run_audit(
         &candidate,
-        None,
-        None,
-        "independent_abundances",
-        scope,
-        None,
+        AuditSelection {
+            theory: Some("independent_abundances"),
+            scope: Some(scope),
+            witness: None,
+        },
+        RunOptions::default(),
     )
     .unwrap();
     for (block, expected) in [
@@ -246,11 +256,12 @@ fn combined_cosmology_rejects_flat_lcdm_with_one_supernova_absolute_magnitude() 
     let scope = "std.cosmology";
     let run = run_audit(
         candidate.path(),
-        None,
-        None,
-        "tied_absolute_magnitude",
-        scope,
-        None,
+        AuditSelection {
+            theory: Some("tied_absolute_magnitude"),
+            scope: Some(scope),
+            witness: None,
+        },
+        RunOptions::default(),
     )
     .unwrap();
     let summary = run.report.audit_summary.as_ref().unwrap();

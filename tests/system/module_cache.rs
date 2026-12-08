@@ -1,7 +1,6 @@
 use plumb::runner::modules::{CheckCache, ModuleStats};
 use plumb::runner::{
-    AuditSelection, BUILD_ID, CheckRun, RunOptions, RunPolicy, lock_dir, memo::mac, run_audit_in,
-    run_check_in,
+    AuditSelection, BUILD_ID, CheckRun, RunOptions, lock_dir, memo::mac, run_audit_in, run_check_in,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,25 +20,12 @@ fn write_tower(root: &Path) -> PathBuf {
     dir.join("audit.plumb")
 }
 
-fn options(cache: bool) -> RunOptions<'static> {
-    RunOptions {
-        parent: None,
-        cache,
-        boltzmann: None,
-        fix: None,
-    }
-}
-
 fn check(target: &Path, cache: &mut CheckCache) -> CheckRun {
-    run_check_in(
-        target,
-        None,
-        None,
-        options(false),
-        RunPolicy::default(),
-        cache,
-    )
-    .unwrap()
+    let options = RunOptions {
+        cache: false,
+        ..RunOptions::default()
+    };
+    run_check_in(target, options, cache).unwrap()
 }
 
 fn uncached(target: &Path) -> CheckRun {
@@ -455,8 +441,6 @@ fn audits_reuse_upstream_results_only_within_their_selection() {
                  cache: &mut CheckCache| {
         run_audit_in(
             &target,
-            None,
-            None,
             AuditSelection {
                 theory: Some(theory.unwrap_or("running_vacuum")),
                 scope: None,
@@ -464,9 +448,9 @@ fn audits_reuse_upstream_results_only_within_their_selection() {
             },
             RunOptions {
                 fix,
-                ..options(false)
+                cache: false,
+                ..RunOptions::default()
             },
-            RunPolicy::default(),
             cache,
         )
         .unwrap()

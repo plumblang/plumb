@@ -3390,19 +3390,13 @@ artifact cov : Matrix from "cov.json" axes row_axes
         std::fs::write(&entry, format!("import {module}")).unwrap();
         plumb::runner::lock_dir(artifact_root).unwrap();
         for target in [&entry, &calibration] {
-            let run = plumb::runner::run_check_with_policy(
+            let run = plumb::runner::run_check(
                 target,
-                (subdir == "std").then_some(artifact_root),
-                None,
                 plumb::runner::RunOptions {
-                    parent: None,
+                    std_root: (subdir == "std").then_some(artifact_root),
                     cache: false,
-                    boltzmann: None,
-                    fix: None,
-                },
-                plumb::runner::RunPolicy {
                     locked: subdir != "std",
-                    force: false,
+                    ..Default::default()
                 },
             )
             .unwrap();

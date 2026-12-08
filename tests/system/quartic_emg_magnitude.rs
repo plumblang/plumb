@@ -1,6 +1,6 @@
 use plumb::domain::{AuditStatus, Disposition, Outcome};
 use plumb::evaluate::num::{q_from_str, q_int};
-use plumb::runner::{lock_dir, run_audit};
+use plumb::runner::{AuditSelection, RunOptions, lock_dir, run_audit};
 use std::fs;
 
 #[test]
@@ -30,11 +30,12 @@ scope local_magnitude {
         lock_dir(workspace.path()).unwrap();
         let report = run_audit(
             &candidate,
-            None,
-            None,
-            "quartic_optimizer_a",
-            "local_magnitude",
-            Some(&point),
+            AuditSelection {
+                theory: Some("quartic_optimizer_a"),
+                scope: Some("local_magnitude"),
+                witness: Some(&point),
+            },
+            RunOptions::default(),
         )
         .unwrap()
         .report;

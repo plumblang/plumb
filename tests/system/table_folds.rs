@@ -1,6 +1,6 @@
 use crate::support::fixtures::sha256_hex;
 use plumb::check::{MemoryStore, Report, check, check_with_modules};
-use plumb::runner::{lock_dir, run_check};
+use plumb::runner::{RunOptions, default_std_root, lock_dir, run_check};
 use plumb::syntax::diag::{Code, Severity};
 use plumb::syntax::parser::{format, parse};
 use plumb::syntax::span::SourceFile;
@@ -123,7 +123,15 @@ fn artifact_folds_agree_across_pure_library_loaded_cli_and_format() {
 
     lock_dir(fixture.dir.path()).unwrap();
     let path = fixture.dir.path().join("folds.plumb");
-    let loaded = run_check(&path, None).unwrap().report;
+    let loaded = run_check(
+        &path,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert_eq!(loaded.findings, pure.findings);
     let cli = Command::new(env!("CARGO_BIN_EXE_plumb"))
         .args(["--json", "check"])
@@ -143,7 +151,15 @@ fn artifact_folds_agree_across_pure_library_loaded_cli_and_format() {
     let formatted = format(&parse(&file).module, &file);
     fixture.write(&formatted);
     lock_dir(fixture.dir.path()).unwrap();
-    let after = run_check(&path, None).unwrap().report;
+    let after = run_check(
+        &path,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert_eq!(loaded.findings, after.findings);
     assert_eq!(loaded.ir_sha256, after.ir_sha256);
     let docs = Command::new(env!("CARGO_BIN_EXE_plumb"))
@@ -156,7 +172,15 @@ fn artifact_folds_agree_across_pure_library_loaded_cli_and_format() {
             .unwrap()
             .contains("Table[Dimensionless, mag]")
     );
-    let repeated = run_check(&path, None).unwrap().report;
+    let repeated = run_check(
+        &path,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert_eq!(after.findings, repeated.findings);
     assert_eq!(after.ir_sha256, repeated.ir_sha256);
 }
@@ -190,12 +214,41 @@ fn artifact_fold_bytes_and_pins_are_required_on_every_attempt() {
 
     lock_dir(fixture.dir.path()).unwrap();
     let path = fixture.dir.path().join("folds.plumb");
-    assert!(run_check(&path, None).is_ok());
+    assert!(
+        run_check(
+            &path,
+            RunOptions {
+                std_root: default_std_root().as_deref(),
+                ..RunOptions::default()
+            }
+        )
+        .is_ok()
+    );
     fs::write(fixture.dir.path().join("readings.json"), b"{}").unwrap();
-    assert_eq!(run_check(&path, None).unwrap_err().exit_code(), 2);
+    assert_eq!(
+        run_check(
+            &path,
+            RunOptions {
+                std_root: default_std_root().as_deref(),
+                ..RunOptions::default()
+            }
+        )
+        .unwrap_err()
+        .exit_code(),
+        2
+    );
     fixture.write(SOURCE);
     assert_eq!(
-        run_check(&path, None).unwrap().report.findings["checksum"]
+        run_check(
+            &path,
+            RunOptions {
+                std_root: default_std_root().as_deref(),
+                ..RunOptions::default()
+            }
+        )
+        .unwrap()
+        .report
+        .findings["checksum"]
             .disposition
             .class_key(),
         "conditional_result"

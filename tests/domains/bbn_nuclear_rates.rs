@@ -1,14 +1,14 @@
 use plumb::check::Report;
 use plumb::domain::{Disposition, Outcome, RefusalReason};
 use plumb::evaluate::num::{q_from_str, q_int};
-use plumb::runner::{run_audit, run_check_with_std};
+use plumb::runner::{AuditSelection, RunOptions, run_audit, run_check};
 use std::fs;
 
 fn check_bbn(source: &str) -> Report {
     let directory = tempfile::tempdir().unwrap();
     let entry = directory.path().join("bbn.plumb");
     fs::write(&entry, source).unwrap();
-    let report = run_check_with_std(&entry, None, None).unwrap().report;
+    let report = run_check(&entry, RunOptions::default()).unwrap().report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     for (id, passed) in &report.expectations {
         assert!(*passed, "{id}: {:?}", report.findings[id]);
@@ -276,7 +276,16 @@ compare offset_pivot: pisanti_pivot_dh, pisanti_pivot_yp ~ offset_dh
         ("offset_dh", "conflict"),
         ("off_pivot", "blocked"),
     ] {
-        let run = run_audit(&entry, None, None, theory, scope, None).unwrap();
+        let run = run_audit(
+            &entry,
+            AuditSelection {
+                theory: Some(theory),
+                scope: Some(scope),
+                witness: None,
+            },
+            RunOptions::default(),
+        )
+        .unwrap();
         let finding = &run.report.findings[&format!("{scope}::abundances")];
         assert_eq!(finding.disposition.class_key(), expected, "{finding:?}");
         if theory == "off_pivot" {

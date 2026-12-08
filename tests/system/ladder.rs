@@ -3,7 +3,7 @@ use crate::support::for_each_parallel;
 use plumb::check::{MemoryStore, check};
 use plumb::domain::{AssumptionKind, ConflictKind, Disposition, Outcome, RefusalReason};
 use plumb::evaluate::num::{q_from_str, q_int};
-use plumb::runner::run_check;
+use plumb::runner::{RunOptions, default_std_root, run_check};
 use plumb::syntax::span::SourceFile;
 use std::fs;
 
@@ -11,8 +11,14 @@ use std::fs;
 fn std_distance_ladder_checks_end_to_end() {
     let root = repo_root();
 
-    let hubble = run_check(&root.join("examples/cosmology/hubble_tension.plumb"), None)
-        .expect("examples/cosmology/hubble_tension.plumb must check cleanly");
+    let hubble = run_check(
+        &root.join("examples/cosmology/hubble_tension.plumb"),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .expect("examples/cosmology/hubble_tension.plumb must check cleanly");
     assert!(hubble.receipt.body.expectations.values().all(|&ok| ok));
 
     let conflict = &hubble.receipt.body.findings["planck_vs_shoes_h0"];
@@ -111,7 +117,10 @@ fn std_distance_ladder_checks_end_to_end() {
 
     let sne = run_check(
         &root.join("std/astronomy/supernovae/shoes_2022.plumb"),
-        None,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
     )
     .expect("std/astronomy/supernovae/shoes_2022.plumb must check cleanly");
     assert!(sne.receipt.body.expectations.values().all(|&ok| ok));
@@ -344,7 +353,15 @@ compare reused_calibrator: jla_2014_host_mass_step, shoes_2022_calibrator_mb ~ c
 "#,
     )
     .unwrap();
-    let report = run_check(entry.path(), None).unwrap().report;
+    let report = run_check(
+        entry.path(),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     let finding = &report.findings["reused_calibrator"];
     assert!(
         matches!(
@@ -504,7 +521,14 @@ fn hubble_observational_controls() {
         .collect();
     paths.sort();
     for_each_parallel(&paths, |path| {
-        let run = run_check(path, None).unwrap_or_else(|error| panic!("{path:?}: {error:?}"));
+        let run = run_check(
+            path,
+            RunOptions {
+                std_root: default_std_root().as_deref(),
+                ..RunOptions::default()
+            },
+        )
+        .unwrap_or_else(|error| panic!("{path:?}: {error:?}"));
         if path.file_stem().is_some_and(|stem| stem == "same_host") {
             let findings = &run.receipt.body.findings;
             let contrast = &findings["zero_offset"].measures;

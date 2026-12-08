@@ -166,7 +166,7 @@ fn plumb_checks_data_artifacts_with_schema_metadata() {
         fs::write(data.join(file), bytes).unwrap();
     }
     plumb::runner::lock_dir(dir.path()).unwrap();
-    let run = plumb::runner::run_check_with_std(&entry, None, None).unwrap();
+    let run = plumb::runner::run_check(&entry, plumb::runner::RunOptions::default()).unwrap();
     assert_eq!(
         run.report.findings["desi_vs_synthetic_template"]
             .disposition

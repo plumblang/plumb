@@ -1,6 +1,6 @@
 use plumb::domain::{AuditStatus, ConflictKind, Disposition, Finding, Outcome, RefusalReason};
 use plumb::evaluate::num::{q_from_str, q_int};
-use plumb::runner::{run_audit, run_check};
+use plumb::runner::{AuditSelection, RunOptions, default_std_root, run_audit, run_check};
 use std::fs;
 use std::path::Path;
 
@@ -9,11 +9,15 @@ fn lunar_audit(theory: &str, expected: AuditStatus) -> Finding {
     let scope = "std.gravity.lunar_ranging";
     let mut report = run_audit(
         &root.join("examples/gravity/varying_g_lunar_ranging.plumb"),
-        Some(&root.join("std")),
-        None,
-        theory,
-        scope,
-        None,
+        AuditSelection {
+            theory: Some(theory),
+            scope: Some(scope),
+            witness: None,
+        },
+        RunOptions {
+            std_root: Some(&root.join("std")),
+            ..RunOptions::default()
+        },
     )
     .unwrap()
     .report;
@@ -108,7 +112,15 @@ compare missing_fit: biskupek_2021_lunar_g_drift ~ different_ephemeris
 "#,
     )
     .unwrap();
-    let report = run_check(&path, None).unwrap().report;
+    let report = run_check(
+        &path,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     let centre = &report.findings["centre"];
     assert_eq!(centre.disposition.class_key(), "compared");

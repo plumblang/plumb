@@ -1,6 +1,6 @@
 use plumb::domain::{ConflictKind, Disposition, Outcome, RefusalReason, factor::IntervalBound};
 use plumb::evaluate::num::{q_from_str, q_zero};
-use plumb::runner::{lock_dir, run_check};
+use plumb::runner::{RunOptions, default_std_root, lock_dir, run_check};
 use std::{fs, path::Path};
 
 const R22: &str = "std/astronomy/supernovae/shoes_2022.plumb";
@@ -20,7 +20,15 @@ fn contains(bound: &IntervalBound, expected: &str) {
 
 #[test]
 fn rung_factor_preserves_marginals_and_refuses_a_second_use() {
-    let report = run_check(Path::new(R22), None).unwrap().report;
+    let report = run_check(
+        Path::new(R22),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert!(report.expectations.values().all(|value| *value));
     let mb = &report.emitted["shoes_2022_r22_summary.absolute_magnitude"];
     let flow = &report.emitted["shoes_2022_r22_summary.flow_intercept"];
@@ -85,7 +93,15 @@ fit disagreement: shifted ~ linear(probe_design)
     )
     .unwrap();
     lock_dir(dir.path()).unwrap();
-    let report = run_check(&entry, None).unwrap().report;
+    let report = run_check(
+        &entry,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert!(
         report.expectations.values().all(|value| *value),
         "{:?}",
@@ -109,7 +125,15 @@ fit disagreement: shifted ~ linear(probe_design)
 
 #[test]
 fn pantheon_calibrator_factor_retains_the_source_lineage() {
-    let report = run_check(Path::new(PANTHEON), None).unwrap().report;
+    let report = run_check(
+        Path::new(PANTHEON),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert!(report.expectations["pantheon_plus_calibrator_summary"]);
     let factor = &report.emitted["pantheon_plus_calibrator_summary"];
     assert_eq!(factor.axes[0].role, "sn.m_b_pantheon_plus");
@@ -144,7 +168,15 @@ fit pin_calibrator: pantheon_plus_disjoint_sn ~ linear(offset_design)
     )
     .unwrap();
     lock_dir(dir.path()).unwrap();
-    let report = run_check(&entry, None).unwrap().report;
+    let report = run_check(
+        &entry,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     let refusal = &report.findings["pin_calibrator"].disposition;
     assert!(
         matches!(
@@ -162,7 +194,15 @@ fit pin_calibrator: pantheon_plus_disjoint_sn ~ linear(offset_design)
 
 #[test]
 fn des_marginal_uses_joint_means_and_the_principal_covariance() {
-    let report = run_check(Path::new(DOVEKIE), None).unwrap().report;
+    let report = run_check(
+        Path::new(DOVEKIE),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert!(report.expectations["des_dovekie_summary"]);
     let split = &report.emitted["des_dovekie_summary"];
     let des = &report.emitted["des_dovekie_summary.des_only"];
@@ -202,7 +242,15 @@ fit pin_des: des_dovekie_split_sn ~ linear(dovekie_summary_design)
     )
     .unwrap();
     lock_dir(dir.path()).unwrap();
-    let report = run_check(&entry, None).unwrap().report;
+    let report = run_check(
+        &entry,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     let refusal = &report.findings["pin_des"].disposition;
     assert!(
         matches!(

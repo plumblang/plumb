@@ -1,11 +1,18 @@
 use plumb::domain::{Disposition, RefusalReason};
-use plumb::runner::{CheckRun, RunnerError, run_check};
+use plumb::runner::{CheckRun, RunOptions, RunnerError, default_std_root, run_check};
 use std::fs;
 
 fn check_source(source: &str) -> CheckRun {
     let entry = tempfile::NamedTempFile::with_suffix(".plumb").unwrap();
     fs::write(entry.path(), source).unwrap();
-    run_check(entry.path(), None).unwrap()
+    run_check(
+        entry.path(),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
 }
 
 fn assert_included_overlap(source: &str, passing: &str, nuisance: &str) {
@@ -85,7 +92,13 @@ inference double_count: Vector[cc15_axes, km/s/Mpc] {
 "#,
     )
     .unwrap();
-    let Err(RunnerError::Diagnostics { diagnostics, .. }) = run_check(entry.path(), None) else {
+    let Err(RunnerError::Diagnostics { diagnostics, .. }) = run_check(
+        entry.path(),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    ) else {
         panic!("expected duplicate-nuisance diagnostics");
     };
     assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");

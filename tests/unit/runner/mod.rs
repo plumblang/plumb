@@ -51,7 +51,7 @@ mod tests {
     fn standalone_check_loads_embedded_std_modules_and_artifacts() {
         let dir = tempdir().unwrap();
         let entry = write_ladder_entry(dir.path());
-        let run = run_check_with_std(&entry, None, None).unwrap();
+        let run = run_check(&entry, RunOptions::default()).unwrap();
         assert!(run.report.diagnostics.is_empty());
         for (name, class) in [
             ("planck_vs_shoes_h0", "conflict"),
@@ -71,7 +71,17 @@ mod tests {
         let entry = dir.path().join("case.plumb");
         let source = "role test.a: Dimensionless\nmeasurement obs: test.a = 0 +- 1\ntheory model { predict test.a = 0 }\ncompare trial: obs ~ model\n  accept chi2 <= 4\n  by gaussian_ldlt\n";
         fs::write(&entry, source).unwrap();
-        let check = |std| run_check_with_std(&entry, std, None).unwrap().receipt;
+        let check = |std| {
+            run_check(
+                &entry,
+                RunOptions {
+                    std_root: std,
+                    ..RunOptions::default()
+                },
+            )
+            .unwrap()
+            .receipt
+        };
         let embedded = check(None);
         let explicit = check(Some(&disk));
         assert_eq!(
@@ -109,7 +119,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let entry = dir.path().join("joint.plumb");
         fs::write(&entry, source).unwrap();
-        let run = run_check_with_std(&entry, None, None).unwrap();
+        let run = run_check(&entry, RunOptions::default()).unwrap();
         assert!(
             run.report.diagnostics.is_empty(),
             "{:?}",
@@ -198,7 +208,14 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
         let root = workspace.path();
         let entry = write_ladder_entry(root);
         let disk_std = Path::new(env!("CARGO_MANIFEST_DIR")).join("std");
-        let baseline = run_check_with_std(&entry, Some(&disk_std), None).unwrap();
+        let baseline = run_check(
+            &entry,
+            RunOptions {
+                std_root: Some(&disk_std),
+                ..RunOptions::default()
+            },
+        )
+        .unwrap();
         assert_eq!(
             baseline.report.findings["desi_shoes_rd_honest"]
                 .disposition
@@ -268,7 +285,7 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
         fs::rename(path, &fake_core).unwrap();
         fs::remove_file(&lock_path).unwrap();
         assert!(matches!(
-            run_check_with_std(&fake_core, None, None),
+            run_check(&fake_core, RunOptions::default()),
             Err(RunnerError::Loader(LoaderError::ReservedStdModule(_)))
         ));
 
@@ -300,7 +317,7 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
 
         lock_dir(&root).unwrap();
         validate_dir(&root).unwrap();
-        let run = run_check_with_std(&entry, None, None).unwrap();
+        let run = run_check(&entry, RunOptions::default()).unwrap();
         assert!(
             run.report.diagnostics.is_empty(),
             "{:?}",
@@ -339,19 +356,12 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
     }
 
     fn locked_check(target: &Path, std_root: Option<&Path>) -> Result<CheckRun, RunnerError> {
-        run_check_with_policy(
+        run_check(
             target,
-            std_root,
-            None,
             RunOptions {
-                parent: None,
-                cache: true,
-                boltzmann: None,
-                fix: None,
-            },
-            RunPolicy {
+                std_root,
                 locked: true,
-                force: false,
+                ..RunOptions::default()
             },
         )
     }
@@ -391,13 +401,13 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
         stale(check_lock_dir(root).map(drop));
         stale(locked_check(&entry, None).map(drop));
         stale(locked_check(&bystander, None).map(drop));
-        run_check_with_std(&entry, None, None).unwrap();
-        run_check_with_std(&bystander, None, None).unwrap();
+        run_check(&entry, RunOptions::default()).unwrap();
+        run_check(&bystander, RunOptions::default()).unwrap();
 
         fs::write(&bystander, claim(2)).unwrap();
         let scratch = root.join("scratch.plumb");
         fs::write(&scratch, claim(2)).unwrap();
-        run_check_with_std(&scratch, None, None).unwrap();
+        run_check(&scratch, RunOptions::default()).unwrap();
         let error = locked_check(&scratch, None).unwrap_err();
         assert_eq!(error.exit_code(), 2);
         assert!(matches!(
@@ -701,7 +711,7 @@ compare joint_marginals: planck_2018_h0, planck_2018_rd ~ planck_pair
   accept chi2 <= 9 by consistency_graph
 "#;
         fs::write(&entry, source).unwrap();
-        let check = run_check_with_std(&entry, None, None).unwrap();
+        let check = run_check(&entry, RunOptions::default()).unwrap();
         let finding = &check.report.findings["joint_marginals"];
         assert!(
             matches!(
@@ -720,7 +730,7 @@ compare joint_marginals: planck_2018_h0, planck_2018_rd ~ planck_pair
         );
         fs::write(&entry, source.replace("0.0367 km/s", "0.0367 s")).unwrap();
         assert!(
-            run_check_with_std(&entry, None, None)
+            run_check(&entry, RunOptions::default())
                 .unwrap_err()
                 .to_string()
                 .contains("P0301")

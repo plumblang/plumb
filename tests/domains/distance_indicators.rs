@@ -1,6 +1,6 @@
 use plumb::check::Report;
 use plumb::domain::{Disposition, Outcome, RefusalReason, parse_json_strict};
-use plumb::runner::run_check_with_std;
+use plumb::runner::{RunOptions, run_check};
 use plumb::syntax::ir::TableArtifact;
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
@@ -10,7 +10,7 @@ fn check_example(name: &str) -> Report {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("examples/astronomy")
         .join(format!("{name}.plumb"));
-    let report = run_check_with_std(&path, None, None).unwrap().report;
+    let report = run_check(&path, RunOptions::default()).unwrap().report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     assert!(!report.expectations.is_empty());
     for (name, passed) in &report.expectations {

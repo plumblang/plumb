@@ -1,6 +1,6 @@
 use plumb::check::Report;
 use plumb::domain::{AuditStatus, Disposition, NextAction, RefusalReason};
-use plumb::runner::run_audit;
+use plumb::runner::{AuditSelection, RunOptions, run_audit};
 use std::fs;
 
 const CMB: &str = "std.cosmology.cmb.drag_ruler";
@@ -20,9 +20,17 @@ fn audit(module: &str, scope: &str, predictions: &str) -> Report {
         format!("import {module}\ntheory candidate {{\n{predictions}\n}}"),
     )
     .unwrap();
-    run_audit(&candidate, None, None, "candidate", scope, None)
-        .unwrap()
-        .report
+    run_audit(
+        &candidate,
+        AuditSelection {
+            theory: Some("candidate"),
+            scope: Some(scope),
+            witness: None,
+        },
+        RunOptions::default(),
+    )
+    .unwrap()
+    .report
 }
 
 fn assert_routed(report: &Report, block: &str, from: &str, to: &str, premise: &str, cut: &str) {
@@ -488,7 +496,15 @@ compare early : planck_pr4_camspec_compressed ~ candidate accept chi2 <= 9 by ga
         ),
     )
     .unwrap();
-    let report = plumb::runner::run_check(&module, None).unwrap().report;
+    let report = plumb::runner::run_check(
+        &module,
+        plumb::runner::RunOptions {
+            std_root: plumb::runner::default_std_root().as_deref(),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .report;
     let goal = report
         .open_goals
         .iter()

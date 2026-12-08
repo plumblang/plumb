@@ -1,7 +1,7 @@
 use plumb::check::Report;
 use plumb::domain::{AuditStatus, ConflictKind, Disposition, Finding, Outcome};
 use plumb::evaluate::num::q_from_str;
-use plumb::runner::run_audit;
+use plumb::runner::{AuditSelection, RunOptions, run_audit};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -17,9 +17,17 @@ fn audited(relative: &str, theory: &str, scope: &str) -> Report {
     let scratch = tempfile::tempdir().unwrap();
     let path = scratch.path().join("candidate.plumb");
     fs::write(&path, candidates).unwrap();
-    let report = run_audit(&path, None, None, theory, scope, None)
-        .unwrap()
-        .report;
+    let report = run_audit(
+        &path,
+        AuditSelection {
+            theory: Some(theory),
+            scope: Some(scope),
+            witness: None,
+        },
+        RunOptions::default(),
+    )
+    .unwrap()
+    .report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     report
 }

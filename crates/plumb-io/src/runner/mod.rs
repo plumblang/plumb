@@ -239,18 +239,6 @@ pub fn default_std_root() -> Option<PathBuf> {
     if local.is_dir() { Some(local) } else { None }
 }
 
-pub fn run_check(target: &Path, out_dir: Option<&Path>) -> Result<CheckRun, RunnerError> {
-    run_check_with_std(target, default_std_root().as_deref(), out_dir)
-}
-
-pub fn run_check_with_std(
-    target: &Path,
-    std_root: Option<&Path>,
-    out_dir: Option<&Path>,
-) -> Result<CheckRun, RunnerError> {
-    run_check_with_parent(target, std_root, out_dir, None)
-}
-
 #[derive(Clone, Copy)]
 pub struct BackendPin<'a> {
     pub executable: &'a Path,
@@ -271,16 +259,31 @@ pub enum BoltzmannPin<'a> {
 
 #[derive(Clone, Copy)]
 pub struct RunOptions<'a> {
+    /// The standard library root to load instead of the embedded one.
+    pub std_root: Option<&'a Path>,
+    /// Where to write the attempt's receipt and report.
+    pub out_dir: Option<&'a Path>,
     pub parent: Option<&'a Path>,
-    pub cache: bool,
     pub boltzmann: Option<BoltzmannPin<'a>>,
     pub fix: Option<&'a Path>,
-}
-
-#[derive(Clone, Copy, Default)]
-pub struct RunPolicy {
+    pub cache: bool,
     pub locked: bool,
     pub force: bool,
+}
+
+impl Default for RunOptions<'_> {
+    fn default() -> Self {
+        Self {
+            std_root: None,
+            out_dir: None,
+            parent: None,
+            boltzmann: None,
+            fix: None,
+            cache: true,
+            locked: false,
+            force: false,
+        }
+    }
 }
 
 pub struct AuditSelection<'a> {
@@ -289,59 +292,23 @@ pub struct AuditSelection<'a> {
     pub witness: Option<&'a Path>,
 }
 
-pub fn run_check_with_parent(
-    target: &Path,
-    std_root: Option<&Path>,
-    out_dir: Option<&Path>,
-    parent: Option<&Path>,
-) -> Result<CheckRun, RunnerError> {
-    run_check_with_options(
-        target,
-        std_root,
-        out_dir,
-        RunOptions {
-            parent,
-            cache: true,
-            boltzmann: None,
-            fix: None,
-        },
-    )
-}
-pub fn run_check_with_options(
-    target: &Path,
-    std_root: Option<&Path>,
-    out_dir: Option<&Path>,
-    options: RunOptions,
-) -> Result<CheckRun, RunnerError> {
-    run_check_with_policy(target, std_root, out_dir, options, RunPolicy::default())
-}
-
-pub fn run_check_with_policy(
-    target: &Path,
-    std_root: Option<&Path>,
-    out_dir: Option<&Path>,
-    options: RunOptions,
-    policy: RunPolicy,
-) -> Result<CheckRun, RunnerError> {
-    run_check_in(
-        target,
-        std_root,
-        out_dir,
-        options,
-        policy,
-        &mut modules::CheckCache::default(),
-    )
+pub fn run_check(target: &Path, options: RunOptions) -> Result<CheckRun, RunnerError> {
+    run_check_in(target, options, &mut modules::CheckCache::default())
 }
 
 /// Runs a check that reuses and records checked modules in `cache`.
 pub fn run_check_in(
     target: &Path,
-    std_root: Option<&Path>,
-    out_dir: Option<&Path>,
     options: RunOptions,
-    policy: RunPolicy,
     cache: &mut modules::CheckCache,
 ) -> Result<CheckRun, RunnerError> {
+    let RunOptions {
+        std_root,
+        out_dir,
+        locked,
+        force,
+        ..
+    } = options;
     if options.boltzmann.is_some() {
         return Err(RunnerError::Validation(
             "Boltzmann point evidence requires an audit theory and frozen scope".into(),
@@ -354,7 +321,7 @@ pub fn run_check_in(
     }
     let predecessor = load_parent(options.parent)?;
     prepare_embedded_std(target, options.cache)?;
-    let mut loaded = load_program_with_lock_mode(target, None, std_root, policy.locked)?;
+    let mut loaded = load_program_with_lock_mode(target, None, std_root, locked)?;
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
     let certificates = cache.certificates();
     let warm = memo::WarmMemo {
@@ -385,92 +352,20 @@ pub fn run_check_in(
         Err(d) => plumb_check::empty_report(d),
     };
     let (hits, _) = warm.persist(&session);
-    let mut run = finish_run(
-        target,
-        out_dir,
-        loaded,
-        report,
-        predecessor,
-        hits,
-        policy.force,
-    )?;
+    let mut run = finish_run(target, out_dir, loaded, report, predecessor, hits, force)?;
     run.modules = cache.stats.since(before);
     Ok(run)
 }
 
 pub fn run_audit(
     target: &Path,
-    std_root: Option<&Path>,
-    out_dir: Option<&Path>,
-    theory: &str,
-    scope: &str,
-    witness_path: Option<&Path>,
-) -> Result<CheckRun, RunnerError> {
-    run_audit_with_parent(target, std_root, out_dir, theory, scope, witness_path, None)
-}
-
-pub fn run_audit_with_parent(
-    target: &Path,
-    std_root: Option<&Path>,
-    out_dir: Option<&Path>,
-    theory: &str,
-    scope: &str,
-    witness_path: Option<&Path>,
-    parent: Option<&Path>,
-) -> Result<CheckRun, RunnerError> {
-    run_audit_with_options(
-        target,
-        std_root,
-        out_dir,
-        theory,
-        scope,
-        witness_path,
-        RunOptions {
-            parent,
-            cache: true,
-            boltzmann: None,
-            fix: None,
-        },
-    )
-}
-pub fn run_audit_with_options(
-    target: &Path,
-    std_root: Option<&Path>,
-    out_dir: Option<&Path>,
-    theory: &str,
-    scope: &str,
-    witness_path: Option<&Path>,
-    options: RunOptions,
-) -> Result<CheckRun, RunnerError> {
-    run_audit_with_policy(
-        target,
-        std_root,
-        out_dir,
-        AuditSelection {
-            theory: Some(theory),
-            scope: Some(scope),
-            witness: witness_path,
-        },
-        options,
-        RunPolicy::default(),
-    )
-}
-
-pub fn run_audit_with_policy(
-    target: &Path,
-    std_root: Option<&Path>,
-    out_dir: Option<&Path>,
     selection: AuditSelection<'_>,
     options: RunOptions,
-    policy: RunPolicy,
 ) -> Result<CheckRun, RunnerError> {
     run_audit_in(
         target,
-        std_root,
-        out_dir,
         selection,
         options,
-        policy,
         &mut modules::CheckCache::default(),
     )
 }
@@ -478,31 +373,32 @@ pub fn run_audit_with_policy(
 /// Runs an audit that reuses and records checked modules in `cache`.
 pub fn run_audit_in(
     target: &Path,
-    std_root: Option<&Path>,
-    out_dir: Option<&Path>,
     selection: AuditSelection<'_>,
     options: RunOptions,
-    policy: RunPolicy,
     cache: &mut modules::CheckCache,
 ) -> Result<CheckRun, RunnerError> {
     let before = cache.stats;
-    let mut run = audit_in(target, std_root, out_dir, selection, options, policy, cache)?;
+    let mut run = audit_in(target, selection, options, cache)?;
     run.modules = cache.stats.since(before);
     Ok(run)
 }
 
 fn audit_in(
     target: &Path,
-    std_root: Option<&Path>,
-    out_dir: Option<&Path>,
     selection: AuditSelection<'_>,
     options: RunOptions,
-    policy: RunPolicy,
     cache: &mut modules::CheckCache,
 ) -> Result<CheckRun, RunnerError> {
+    let RunOptions {
+        std_root,
+        out_dir,
+        locked,
+        force,
+        ..
+    } = options;
     let predecessor = load_parent(options.parent)?;
     prepare_embedded_std(target, options.cache)?;
-    let mut loaded = load_audit_program(target, std_root, selection.scope, policy.locked)?;
+    let mut loaded = load_audit_program(target, std_root, selection.scope, locked)?;
     let entry = loaded.parses.get(&loaded.entry_file);
     let (theory, scope) = select_audit(target, &loaded.entry_file, &entry, &selection)?;
     let scope = scope.as_ref();
@@ -559,7 +455,7 @@ fn audit_in(
     };
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
     if let Some(pin) = options.boltzmann {
-        if policy.locked {
+        if locked {
             let (executable, flag) = match pin {
                 BoltzmannPin::Class(pin) => (pin, "--class-sha256"),
                 BoltzmannPin::Camb(pin) => (pin.executable, "--camb-sha256"),
@@ -579,15 +475,7 @@ fn audit_in(
         let session = warm.session();
         let report = class::audit(&mut loaded, theory, scope, pin, disk.as_ref(), &session)?;
         let (hits, _) = warm.persist(&session);
-        return finish_run(
-            target,
-            out_dir,
-            loaded,
-            report,
-            predecessor,
-            hits,
-            policy.force,
-        );
+        return finish_run(target, out_dir, loaded, report, predecessor, hits, force);
     }
 
     let (std_lock_sha256, inputs_sha256) =
@@ -600,7 +488,7 @@ fn audit_in(
         scope,
         witness_sha256: witness_sha.as_deref(),
         fix_sha256: fix_sha.as_deref(),
-        locked: policy.locked,
+        locked,
         backend_tag: "native",
     };
 
@@ -616,7 +504,7 @@ fn audit_in(
             report,
             predecessor,
             Vec::new(),
-            policy.force,
+            force,
         );
     }
 
@@ -636,7 +524,7 @@ fn audit_in(
                 plumb_check::empty_report(d),
                 predecessor,
                 Vec::new(),
-                policy.force,
+                force,
             );
         }
     };
@@ -650,7 +538,7 @@ fn audit_in(
                 plumb_check::empty_report(d),
                 predecessor,
                 Vec::new(),
-                policy.force,
+                force,
             );
         }
     };
@@ -674,7 +562,7 @@ fn audit_in(
             report,
             predecessor,
             Vec::new(),
-            policy.force,
+            force,
         );
     }
 
@@ -719,15 +607,7 @@ fn audit_in(
             disk.save_audit_report(&cache_input, &report);
         }
     }
-    finish_run(
-        target,
-        out_dir,
-        loaded,
-        report,
-        predecessor,
-        hits,
-        policy.force,
-    )
+    finish_run(target, out_dir, loaded, report, predecessor, hits, force)
 }
 
 /// Establishes the embedded standard library for this run: in full once per build when the

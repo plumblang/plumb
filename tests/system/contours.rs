@@ -425,7 +425,15 @@ fn equal_endpoints_with_different_statistical_constructions_refuse_receipt_compa
             "role rate: Dimensionless\nassumption stat.set: StatisticalModel \"{construction}\"\ninference band: rate {{ noise published_interval(lower = 1, upper = 2, level = 0.9) assuming stat.set }}\ntheory fixed {{ predict rate = 1.5 }}\ncompare test: band ~ fixed by exclusion_contour"
         );
         std::fs::write(&path, src).unwrap();
-        plumb::runner::run_check(&path, None).unwrap().receipt
+        plumb::runner::run_check(
+            &path,
+            plumb::runner::RunOptions {
+                std_root: plumb::runner::default_std_root().as_deref(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .receipt
     };
     let confidence = run("Central confidence interval from the sampling model.");
     let credible = run("Equal-tail posterior interval under a uniform prior.");

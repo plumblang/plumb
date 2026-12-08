@@ -1,13 +1,21 @@
 use plumb::check::Report;
 use plumb::domain::Disposition;
-use plumb::runner::run_check;
+use plumb::runner::{RunOptions, default_std_root, run_check};
 use std::fs;
 
 fn verify_source(source: &str, expected_checks: usize) -> Report {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("source_verification.plumb");
     fs::write(&path, source).unwrap();
-    let report = run_check(&path, None).unwrap().report;
+    let report = run_check(
+        &path,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     assert_eq!(report.expectations.len(), expected_checks);
     for (name, passed) in &report.expectations {

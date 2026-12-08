@@ -113,9 +113,15 @@ fn loaded_check_accepts_json_without_manual_axis_digests() {
         std::fs::write(root.join(path), data).unwrap();
     }
     plumb::runner::lock_dir(root).unwrap();
-    let actual = plumb::runner::run_check(&root.join("entry.plumb"), None)
-        .unwrap()
-        .report;
+    let actual = plumb::runner::run_check(
+        &root.join("entry.plumb"),
+        plumb::runner::RunOptions {
+            std_root: plumb::runner::default_std_root().as_deref(),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .report;
     let expected = json_run(SOURCE, TABLE, MATRIX);
     assert!(actual.diagnostics.is_empty(), "{:?}", actual.diagnostics);
     assert_eq!(actual.findings, expected.findings);

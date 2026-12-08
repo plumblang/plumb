@@ -1,7 +1,7 @@
 use plumb::check::Report;
 use plumb::domain::{AuditStatus, Disposition, Finding, RefusalReason};
 use plumb::evaluate::num::{Q, q_from_str};
-use plumb::runner::{run_audit, run_check_with_std};
+use plumb::runner::{AuditSelection, RunOptions, run_audit, run_check};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -22,9 +22,15 @@ fn root() -> PathBuf {
 }
 
 fn check(path: &Path) -> Report {
-    let report = run_check_with_std(path, Some(&root().join("std")), None)
-        .unwrap()
-        .report;
+    let report = run_check(
+        path,
+        RunOptions {
+            std_root: Some(&root().join("std")),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     report
 }
@@ -39,11 +45,15 @@ fn fixture(source: &str) -> Report {
 fn audit(theory: &str, scope: &str, status: AuditStatus) -> Report {
     let report = run_audit(
         &root().join(EXAMPLE),
-        Some(&root().join("std")),
-        None,
-        theory,
-        scope,
-        None,
+        AuditSelection {
+            theory: Some(theory),
+            scope: Some(scope),
+            witness: None,
+        },
+        RunOptions {
+            std_root: Some(&root().join("std")),
+            ..RunOptions::default()
+        },
     )
     .unwrap()
     .report;
