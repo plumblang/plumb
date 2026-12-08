@@ -194,6 +194,35 @@ fn a_claim_without_a_proposition_proves_what_its_premise_states() {
 }
 
 #[test]
+fn only_provable_premise_kinds_state_a_proposition() {
+    let dir = tower(&[("action.plumb", ACTION)]);
+    assert!(cli(dir.path(), &["check", "action.plumb"]).status.success());
+    for (kind, help) in [
+        ("PhysicalOntology", "test this premise against data"),
+        (
+            "CalibrationAndInstrument",
+            "describe this premise with a string literal",
+        ),
+        (
+            "StatisticalModel",
+            "describe this premise with a string literal",
+        ),
+    ] {
+        let action = ACTION.replace(
+            "math.energy_positive : MathematicalPremise",
+            &format!("math.energy_positive : {kind}"),
+        );
+        let dir = tower(&[("action.plumb", &action)]);
+        refused(
+            dir.path(),
+            "action.plumb",
+            "P0207",
+            &format!("help: remove `states` and {help}"),
+        );
+    }
+}
+
+#[test]
 fn discharges_must_name_one_stated_premise_of_the_same_proposition() {
     for (from, to, code, text) in [
         (
