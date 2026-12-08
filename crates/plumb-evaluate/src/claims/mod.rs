@@ -1251,7 +1251,12 @@ impl<'a> Expand<'a> {
             _ => return None,
         };
         let theory = self.program.theories.get(&name)?;
-        let params = self.bind(&param_names(&theory.params), args, scope, MAX_LOWERING_DEPTH)?;
+        let params = self.bind(
+            &param_names(&theory.params),
+            args,
+            scope,
+            MAX_LOWERING_DEPTH,
+        )?;
         let mut bound = scope
             .parameters
             .as_ref()
@@ -3005,10 +3010,11 @@ impl Scalar {
                         return record(Err(error));
                     }
                 }
-                crate::num::certified_root(
+                let samples = Cell::new(None);
+                let root = crate::num::certified_root(
                     &lo,
                     &hi,
-                    |x| residual(x, &Cell::new(None)),
+                    |x| residual(x, &samples),
                     |x| {
                         let x = Jet6::var(x);
                         let jet = body.jet_in(
@@ -3023,8 +3029,24 @@ impl Scalar {
                         )?;
                         Some(jet.c[1].clone())
                     },
-                )
-                .ok()
+                );
+                match root {
+                    Ok(root) => Some(root),
+                    Err(crate::num::RootFailure::PanelLimit) => {
+                        record(Err(Failure::WorkLimit(crate::num::LEIBNIZ_PANEL_LIMIT)))
+                    }
+                    Err(_) => {
+                        // Slope certification can fail before the first residual sample.
+                        if samples.get().is_none() {
+                            residual(lo.clone(), &samples);
+                            residual(hi.clone(), &samples);
+                        }
+                        match samples.get() {
+                            Some(error @ Failure::Domain(_)) => record(Err(error)),
+                            _ => None,
+                        }
+                    }
+                }
             }
             Self::Call(Function::Invalid(err), _) => record(Err(*err)),
             Self::Call(Function::Index, args) => {
@@ -4109,7 +4131,8 @@ impl Comparison {
                                 | Function::Index
                                 | Function::Len
                                 | Function::CheckDomain
-                                | Function::Invalid(_),
+                                | Function::Invalid(_)
+                                | Function::Root(_),
                             _
                         )
                 );
@@ -4330,6 +4353,7 @@ fn structured_disposition(issue: Failure) -> Disposition {
     match issue {
         Failure::Domain(_) => blocked(RefusalReason::DomainViolation, issue.detail()),
         Failure::Unresolved(_) => unresolved(UnresolvedReason::BoundTooLoose, issue.detail()),
+        Failure::WorkLimit(_) => unresolved(UnresolvedReason::WorkLimit, issue.detail()),
     }
 }
 
@@ -4419,7 +4443,14 @@ impl<'a> Checker<'a> {
                     Err(error) => return Some(table_disposition(error)),
                 };
                 let mut problems = Vec::new();
-                collect_problems(&expand, prop, scope, bounds, &mut problems, MAX_LOWERING_DEPTH)?;
+                collect_problems(
+                    &expand,
+                    prop,
+                    scope,
+                    bounds,
+                    &mut problems,
+                    MAX_LOWERING_DEPTH,
+                )?;
                 if problems
                     .iter()
                     .any(|p| p.bounds.iter().any(|b| b.range.is_empty()))

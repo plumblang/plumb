@@ -979,8 +979,14 @@ fn runaway_evaluations_return_cleanly_on_a_small_stack() {
         })
         .unwrap();
     let [nested, doubled, overflow] = <[Finding; 3]>::try_from(handle.join().unwrap()).unwrap();
-    assert!(work_limit(&nested).contains("nests deeper than 128 levels"), "{nested:?}");
-    assert!(work_limit(&doubled).contains("evaluation step budget"), "{doubled:?}");
+    assert!(
+        work_limit(&nested).contains("nests deeper than 128 levels"),
+        "{nested:?}"
+    );
+    assert!(
+        work_limit(&doubled).contains("evaluation step budget"),
+        "{doubled:?}"
+    );
     assert_eq!(class(&overflow), "unassessed");
     assert!(
         parse_coordinate(

@@ -1006,6 +1006,10 @@ pub(super) fn root_value<T: Field>(
                     invalid_residual.replace(Some(error));
                     None
                 }
+                Err(error @ EvalError::WorkLimit(_)) => {
+                    invalid_residual.borrow_mut().get_or_insert(error);
+                    None
+                }
                 Err(_) => None,
             }
         },
@@ -1017,7 +1021,8 @@ pub(super) fn root_value<T: Field>(
                 Err(
                     error @ (EvalError::DefGuard(_)
                     | EvalError::Domain(_)
-                    | EvalError::Unresolved(_)),
+                    | EvalError::Unresolved(_)
+                    | EvalError::WorkLimit(_)),
                 ) => {
                     let mut invalid = invalid_residual.borrow_mut();
                     if invalid.is_none() || matches!(error, EvalError::Domain(_)) {
@@ -1041,6 +1046,9 @@ pub(super) fn root_value<T: Field>(
         {
             return error;
         }
+        let crate::num::RootFailure::Uncertified(e) = e else {
+            return EvalError::WorkLimit(crate::num::LEIBNIZ_PANEL_LIMIT.into());
+        };
         let detail = format!("certified_root: {e}");
         if uncertain {
             EvalError::Unresolved(detail)
@@ -1524,13 +1532,20 @@ impl Field for BJet {
         panel: impl Fn(Interval) -> EvalResult<Self>,
     ) -> Option<EvalResult<Self>> {
         let failure = RefCell::new(None);
+        let vector = Cell::new(false);
         let jet = crate::num::leibniz_jet(lo, hi, |t| {
-            quadrature_sample(panel(t), &failure)?.into_scalar()
+            let jet = quadrature_sample(panel(t), &failure)?.into_scalar();
+            vector.set(jet.is_none());
+            jet
         });
         Some(jet.map(Self::new).ok_or_else(|| {
-            failure
-                .into_inner()
-                .unwrap_or_else(|| "certified_root needs a scalar integrand".into())
+            failure.into_inner().unwrap_or_else(|| {
+                if vector.get() {
+                    "certified_root needs a scalar integrand".into()
+                } else {
+                    domain()
+                }
+            })
         }))
     }
     fn recall(cx: &Ctx<'_>, key: &str) -> Option<Self> {
@@ -2544,6 +2559,7 @@ impl From<Failure> for EvalError {
         match failure {
             Failure::Domain(detail) => Self::Domain(detail.into()),
             Failure::Unresolved(detail) => Self::Unresolved(detail.into()),
+            Failure::WorkLimit(detail) => Self::WorkLimit(detail.into()),
         }
     }
 }

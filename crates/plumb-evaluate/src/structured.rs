@@ -10,12 +10,13 @@ use std::collections::BTreeMap;
 pub enum Failure {
     Domain(&'static str),
     Unresolved(&'static str),
+    WorkLimit(&'static str),
 }
 
 impl Failure {
     pub(super) fn detail(self) -> &'static str {
         match self {
-            Self::Domain(detail) | Self::Unresolved(detail) => detail,
+            Self::Domain(detail) | Self::Unresolved(detail) | Self::WorkLimit(detail) => detail,
         }
     }
 }

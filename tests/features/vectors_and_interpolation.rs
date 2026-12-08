@@ -2,7 +2,7 @@ use plumb::check::{
     MemoryStore, Report, audit_with_modules, audit_with_modules_and_fixed, check,
     check_with_modules,
 };
-use plumb::domain::{AuditStatus, Disposition, RefusalReason};
+use plumb::domain::{AuditStatus, Disposition, Outcome, RefusalReason, UnresolvedReason};
 use plumb::syntax::diag::Code;
 use plumb::syntax::parser::{format, parse};
 use plumb::syntax::span::{FileId, SourceFile};
@@ -1507,6 +1507,89 @@ compare moving_graph : observed ~ moving
         assert!(
             format!("{:?}", finding.disposition).contains("limits depend on the root variable"),
             "{finding:?}"
+        );
+    }
+}
+
+#[test]
+fn certified_root_reports_what_stopped_its_bracket() {
+    let mut chain = String::from("def f0(x : Dimensionless) = x\n");
+    for i in 1..=18 {
+        let prev = i - 1;
+        chain.push_str(&format!(
+            "def f{i}(x : Dimensionless) = f{prev}(2 * x + 1) + f{prev}(2 * x)\n"
+        ));
+    }
+    let root = |residual: &str| format!("certified_root(x in range(1/2, 2), {residual})");
+    let defined = root("x - 1 + 0 * sqrt(x)");
+    let undefined = root("x - 1 + 0 * sqrt(x - 3/2)");
+    let heavy = root("x - 1 + 0 * f18(x)");
+    let capped = root("integral(t in range(0, 1), x * (exp(t) - 1.717)) - 0.0013");
+    let source = format!(
+        r#"{SCALAR_OBSERVATION}{chain}
+theory defined {{ predict demo.value = {defined} - 1 }}
+theory shifted {{ predict demo.value = {defined} + 4 }}
+theory undefined {{ predict demo.value = {undefined} - 1 }}
+theory heavy {{ predict demo.value = {heavy} - 1 }}
+theory capped {{ predict demo.value = {capped} - 1 }}
+compare pass : observed ~ defined
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare far : observed ~ shifted
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare undefined_point : observed ~ undefined
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare undefined_graph : observed ~ undefined
+  accept chi2 <= 1
+  by consistency_graph
+compare heavy_point : observed ~ heavy
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare capped_point : observed ~ capped
+  accept chi2 <= 1
+  by gaussian_ldlt
+claim enclosed : {defined} < 2
+  by interval_enclosure
+claim wrong : {defined} > 2
+  by interval_enclosure
+claim undefined_claim : {undefined} < 2
+  by interval_enclosure
+claim capped_claim : {capped} < 2
+  by interval_enclosure
+"#
+    );
+    let report = checked(&source, &MemoryStore::default());
+    class(&report, "pass", "compared");
+    class(&report, "enclosed", "conditional_result");
+    for name in ["far", "wrong"] {
+        class(&report, name, "conflict");
+    }
+    for name in ["undefined_point", "undefined_graph", "undefined_claim"] {
+        let finding = &report.findings[name];
+        assert!(
+            matches!(
+                &finding.disposition,
+                Disposition::Blocked { reason: RefusalReason::DomainViolation, detail, .. }
+                    if detail.contains("square root requires a nonnegative argument")
+            ),
+            "{name}: {finding:?}"
+        );
+    }
+    for (name, limit) in [
+        ("heavy_point", "evaluation step budget"),
+        ("capped_point", "limit of 128 panels"),
+        ("capped_claim", "limit of 128 panels"),
+    ] {
+        let finding = &report.findings[name];
+        assert!(
+            matches!(
+                &finding.disposition,
+                Disposition::Evaluated { outcome: Outcome::Unresolved { reason: UnresolvedReason::WorkLimit, detail } }
+                    if detail.contains(limit)
+            ),
+            "{name}: {finding:?}"
         );
     }
 }

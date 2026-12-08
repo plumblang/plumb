@@ -26,6 +26,7 @@ thread_local! {
     pub static QUADRATURE_CAPPED: Cell<bool> = const { Cell::new(false) };
     static QUADRATURE_STOP: Cell<Option<QuadratureStop>> = const { Cell::new(None) };
     static QUADRATURE_BUDGET: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
+    static LEIBNIZ_CAPPED: Cell<bool> = const { Cell::new(false) };
 }
 
 pub(super) fn with_quadrature_budget<T>(
@@ -2245,12 +2246,25 @@ impl Jet6 {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RootFailure {
+    Uncertified(&'static str),
+    /// The residual's slope reached the Leibniz panel limit without one strict sign.
+    PanelLimit,
+}
+
+impl From<&'static str> for RootFailure {
+    fn from(detail: &'static str) -> Self {
+        Self::Uncertified(detail)
+    }
+}
+
 pub(super) fn certified_root(
     lo: &Interval,
     hi: &Interval,
     residual: impl Fn(Interval) -> Option<Interval>,
     slope: impl Fn(Interval) -> Option<Interval>,
-) -> Result<Interval, &'static str> {
+) -> Result<Interval, RootFailure> {
     fn monotone_slope(
         bracket: &Interval,
         slope: &impl Fn(Interval) -> Option<Interval>,
@@ -2276,20 +2290,26 @@ pub(super) fn certified_root(
     }
 
     if lo.hi >= hi.lo {
-        return Err("bracket endpoints are not strictly ordered");
+        return Err("bracket endpoints are not strictly ordered".into());
     }
     let mut bracket = Interval::new(lo.lo.clone(), hi.hi.clone());
-    let derivative = monotone_slope(&bracket, &slope, 5)
-        .ok_or("could not certify a derivative with one strict sign throughout the bracket")?;
+    LEIBNIZ_CAPPED.set(false);
+    let Some(derivative) = monotone_slope(&bracket, &slope, 5) else {
+        return Err(if LEIBNIZ_CAPPED.get() {
+            RootFailure::PanelLimit
+        } else {
+            "could not certify a derivative with one strict sign throughout the bracket".into()
+        });
+    };
     let increasing = derivative.lo.is_positive();
-    let signed = |x| {
+    let signed = |x| -> Result<Interval, RootFailure> {
         let fx = residual(x).ok_or("residual is not defined throughout the bracket")?;
         Ok(if increasing { fx } else { fx.neg() })
     };
     let left = signed(lo.clone())?;
     let right = signed(hi.clone())?;
     if left.hi.is_positive() || right.lo.is_negative() {
-        return Err("could not certify opposite endpoint signs");
+        return Err("could not certify opposite endpoint signs".into());
     }
     if left.is_zero() {
         return Ok(lo.clone());
@@ -2325,7 +2345,7 @@ pub(super) fn certified_root(
             bracket.hi = bracket.hi.min(mid);
         }
         if bracket.lo > bracket.hi {
-            return Err("inconsistent root enclosures");
+            return Err("inconsistent root enclosures".into());
         }
         if bracket.width() == width {
             break;
@@ -2443,7 +2463,11 @@ where
     )
 }
 
-const LEIBNIZ_PANELS: i128 = 128;
+const LEIBNIZ_FIRST_PANELS: i128 = 8;
+const LEIBNIZ_MAX_PANELS: i128 = 128;
+/// Refinement stops once the slope enclosure is this many times narrower than its magnitude.
+const LEIBNIZ_SETTLED_RATIO: i128 = 1024;
+pub(super) const LEIBNIZ_PANEL_LIMIT: &str = "certified_root: the slope of an integral in the residual kept both signs at the limit of 128 panels; narrow the bracket";
 
 /// Leibniz rule for `integral(t in range(lo, hi), f(t, x))` with limits independent of `x`: each
 /// Taylor coefficient in `x` is the integral of the integrand's coefficient. `integrand` encloses
@@ -2456,7 +2480,7 @@ pub fn leibniz_jet(
 ) -> Option<Jet6> {
     let span = hi.sub(lo);
     let mut previous: Option<Q> = None;
-    let mut panels = 8;
+    let mut panels = LEIBNIZ_FIRST_PANELS;
     loop {
         let width = Interval::point(q_rat(1, panels));
         let mut total = Jet6::constant(Interval::from_int(0));
@@ -2469,9 +2493,12 @@ pub fn leibniz_jet(
         }
         let spread = total.c[1].width();
         let scale = total.c[1].lo.abs().max(total.c[1].hi.abs());
-        let settled = spread <= scale / q_int(1024);
+        let settled = spread <= scale / q_int(LEIBNIZ_SETTLED_RATIO);
         let stalled = previous.is_some_and(|p| &spread * q_int(4) > p * q_int(3));
-        if settled || stalled || panels >= LEIBNIZ_PANELS {
+        if settled || stalled || panels >= LEIBNIZ_MAX_PANELS {
+            if !settled && !stalled {
+                LEIBNIZ_CAPPED.set(true);
+            }
             return Some(Jet6 {
                 c: std::array::from_fn(|k| total.c[k].mul(&span)),
             });
