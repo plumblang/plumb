@@ -320,7 +320,8 @@ impl SpdCertificate {
     }
     /// A lower bound for the smallest eigenvalue of the scaled matrix, at least
     /// `floor`, from a second factorization shifted just below an inverse-iteration
-    /// estimate of that eigenvalue.
+    /// estimate of that eigenvalue. A projected certificate's center must not use it:
+    /// its floor also absorbs the projection error.
     pub fn spectral_floor(&self) -> f64 {
         *self.spectral_floor.get_or_init(|| {
             let n = self.scales.len();
