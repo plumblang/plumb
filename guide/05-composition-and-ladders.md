@@ -182,7 +182,7 @@ assumption math.cand.rvm_expansion_positive: MathematicalPremise "E^2 stays posi
 import cosmology.derivation_tower.action
 
 claim rvm_expansion_positive discharges math.cand.rvm_expansion_positive
-  by certified_quadrature
+  by interval_enclosure
 ```
 
 `plumb axioms audit.plumb` then lists the premise under `discharged`, with the claim and checker that proved it, and the receipt's `axiom_summary` counts it as discharged. Declaring a premise and its proof in different files changes nothing else. Plumb schedules the proof before every check that uses the premise. If the proof fails or is unresolved, the premise stays an open premise and `plumb goals` suggests the checkers that could discharge it.

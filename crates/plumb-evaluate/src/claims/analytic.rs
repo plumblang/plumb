@@ -24,7 +24,7 @@ pub fn interval_claim(
         .collect::<Option<BTreeMap<_, _>>>()?;
     if certified_quadrature && !bounds.is_empty() {
         let (result, _) = with_interval_attempt(INTERVAL_BITS, || {
-            quantified_quadrature(comparison, bounds, vars, measures)
+            parameter_box_search(true, comparison, bounds, vars, measures)
         });
         return Some(result);
     }
@@ -41,15 +41,7 @@ pub fn interval_claim(
             )
         });
         if let Some(result) = result {
-            let retry = matches!(
-                result,
-                Disposition::Evaluated {
-                    outcome: Outcome::Unresolved {
-                        reason: UnresolvedReason::BoundTooLoose,
-                        ..
-                    }
-                }
-            );
+            let retry = is_bound_too_loose(&result);
             if retry && capped && bits > INTERVAL_BITS && last.is_some() {
                 break;
             }
@@ -62,11 +54,35 @@ pub fn interval_claim(
         }
     }
     let (result, attempt) = last?;
+    let integral = std::iter::once(&comparison.first)
+        .chain(comparison.links.iter().map(|(_, rhs)| rhs))
+        .any(Scalar::contains_integral);
+    if !bounds.is_empty() && !integral && is_bound_too_loose(&result) {
+        let (result, _) = with_interval_attempt(INTERVAL_BITS, || {
+            parameter_box_search(false, comparison, bounds, vars, measures)
+        });
+        return Some(result);
+    }
     measures.extend(attempt);
     Some(result)
 }
 
-fn quantified_quadrature(
+fn is_bound_too_loose(result: &Disposition) -> bool {
+    matches!(
+        result,
+        Disposition::Evaluated {
+            outcome: Outcome::Unresolved {
+                reason: UnresolvedReason::BoundTooLoose,
+                ..
+            }
+        }
+    )
+}
+
+/// Bisects the parameter box until every cell certifies the comparison or one cell refutes it.
+/// Integrals are only evaluated, under a shared panel budget, for `certified_quadrature`.
+fn parameter_box_search(
+    certified_quadrature: bool,
     comparison: &Comparison,
     bounds: &[BoundVariable],
     vars: BTreeMap<String, Interval>,
@@ -93,7 +109,13 @@ fn quantified_quadrature(
         visited += 1;
         let mut cell_measures = Measures::new();
         let (result, used) = with_quadrature_budget(panels, PANELS_PER_INTEGRAL, || {
-            interval_comparison_attempt(true, comparison, bounds, &vars, &mut cell_measures)
+            interval_comparison_attempt(
+                certified_quadrature,
+                comparison,
+                bounds,
+                &vars,
+                &mut cell_measures,
+            )
         });
         panels -= used;
         match result {
@@ -138,6 +160,24 @@ fn quantified_quadrature(
         } else {
             undecided += 1;
         }
+    }
+    if !certified_quadrature {
+        measure(
+            measures,
+            "enclosure.parameter_boxes",
+            &q_int(visited as i128),
+        );
+        measure(measures, "enclosure.certified_boxes", &q_int(leaves));
+        return if undecided == 0 {
+            conditional(
+                "validated enclosures meet the comparison on every cell of the parameter box",
+            )
+        } else {
+            unresolved(
+                UnresolvedReason::BoundTooLoose,
+                "the bounded box search could not decide the full parameter box",
+            )
+        };
     }
     measure(
         measures,

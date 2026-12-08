@@ -68,3 +68,45 @@ claim theta_error: forall h in [0.67251199, 0.67251201], forall b in [0.02223207
     let report = run_check_with_std(&entry, None, None).unwrap().report;
     expect(&report, "theta_error", "conditional_result");
 }
+
+#[test]
+fn interval_enclosure_bisects_a_parameter_box_but_never_an_integral() {
+    let source = SourceFile::new(
+        "cells.plumb",
+        r#"
+claim positive: forall x in [0, 1], x^2 - x + 0.3 > 0
+  by interval_enclosure
+claim dips: forall x in [0, 1], x^2 - x + 0.2 > 0
+  by interval_enclosure
+claim touches: forall x in [0, 1], x * (1 - x) < 0.25
+  by interval_enclosure
+claim integral_box: forall a in [0.1, 1], integral(x in range(0, a), exp(x)) < 1
+  by interval_enclosure
+"#,
+    );
+    let report = check(&[source], &MemoryStore::default());
+    expect(&report, "positive", "conditional_result");
+    expect(&report, "dips", "conflict");
+    expect(&report, "touches", "unresolved");
+    let cells = |name: &str| {
+        report.findings[name]
+            .measures
+            .get("enclosure.parameter_boxes")
+            .cloned()
+    };
+    assert!(
+        cells("positive").is_some_and(|n| n != "1"),
+        "{:?}",
+        report.findings["positive"]
+    );
+    assert!(cells("touches").is_some());
+    assert_eq!(cells("integral_box"), None);
+    assert!(
+        !report.findings["integral_box"]
+            .measures
+            .keys()
+            .any(|k| k.starts_with("quadrature.")),
+        "{:?}",
+        report.findings["integral_box"]
+    );
+}

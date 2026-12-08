@@ -683,7 +683,7 @@ A claim can discharge stated premises, including premises declared in an importe
 ```plumb
 claim rvm_expansion_positive: forall z in [0, 2], forall om in [0.2, 0.4], forall nu in [-0.01, 0.01], rvm_e2(z, om, nu) > 0
   discharges math.cand.rvm_expansion_positive
-  by certified_quadrature
+  by interval_enclosure
 ```
 
 Claims can also test theory-condition correspondence (`T supports cond(...)` / `T conflicts cond(...)`), supply explicit `witness x = ...`, and declare `assuming ...`.

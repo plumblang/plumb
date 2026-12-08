@@ -15,7 +15,7 @@ assumption numeric.energy_sum : NumericalApproximation "Three-term sum of the en
 const BACKGROUND: &str = r#"import action
 claim energy_positive : forall x in [0, 10], energy(x) > 0
   discharges math.energy_positive
-  by certified_quadrature
+  by interval_enclosure
 claim energy_sum : energy(0) + energy(1) + energy(2) == 8
   discharges numeric.energy_sum
   by exact_rational
@@ -103,7 +103,7 @@ fn a_downstream_claim_discharges_a_premise_declared_upstream() {
     assert_eq!(
         proofs,
         [
-            ("energy_positive", "certified_quadrature"),
+            ("energy_positive", "interval_enclosure"),
             ("energy_sum", "exact_rational")
         ]
     );
@@ -140,7 +140,7 @@ fn a_failed_downstream_proof_leaves_the_premise_an_open_premise() {
 const RESTATING: &str = r#"import action (toy.signal, math.energy_positive, numeric.energy_sum)
 def energy(x): Dimensionless = x - 5
 claim energy_positive discharges math.energy_positive
-  by certified_quadrature
+  by interval_enclosure
 claim energy_sum discharges numeric.energy_sum
   by exact_rational
 theory model {

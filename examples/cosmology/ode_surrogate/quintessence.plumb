@@ -64,7 +64,7 @@ def omega_phi_shift(x, v, dx, dv) = dx * (2 * x + dx) + exp(2 * v) * (exp(2 * dv
 claim present_equation_of_state: forall lam in [lambda_lo, lambda_hi], forall dx in [-surrogate_error, surrogate_error], forall dv in [-surrogate_error, surrogate_error], -0.98 <= w_phi(quintessence_x(0, lam) + dx, quintessence_v(0, lam) + dv) <= -0.85
   assuming numeric.quintessence_surrogate
   expect conditional_result
-  by certified_quadrature
+  by interval_enclosure
 
 convention omega_phi_error: Dimensionless = 0.00005
 
