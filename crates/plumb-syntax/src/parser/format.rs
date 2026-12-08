@@ -1463,37 +1463,116 @@ impl Formatter<'_> {
         self.group(mark, body)
     }
 
+    fn ode_bounds(&mut self, bounds: &Option<OdeBounds>, out: &mut Vec<Doc>) {
+        if let Some(b) = bounds {
+            out.push(" residual <= ".into());
+            out.push(self.expr(&b.residual, 0));
+            out.push(", error <= ".into());
+            out.push(self.expr(&b.error, 0));
+        }
+    }
+
     fn ode(&mut self, ode: &Ode) -> Vec<Doc> {
+        let inline = match ode.pieces.as_slice() {
+            [piece] if piece.on.is_none() => Some(piece),
+            _ => None,
+        };
         let mut equations = Vec::new();
+        let mut eq_end = 0;
         for (index, equation) in ode.equations.iter().enumerate() {
             if index > 0 {
                 equations.push(",".into());
             }
             equations.push(self.sep(equation.state.span.start, " "));
-            equations.push(self.ode_equation(equation));
+            let surrogate = inline.and_then(|piece| {
+                piece
+                    .surrogates
+                    .iter()
+                    .find(|s| s.state.text == equation.state.text)
+            });
+            eq_end = surrogate
+                .map(|s| {
+                    s.bounds
+                        .as_ref()
+                        .map_or(s.value.span.end, |b| b.error.span.end)
+                })
+                .unwrap_or_else(|| {
+                    equation
+                        .within
+                        .as_ref()
+                        .map_or(equation.initial.span.end, |w| w.span.end)
+                });
+            equations.push(self.ode_equation(equation, surrogate));
         }
-        let close = self.sep(ode.residual.span.start, " ");
-        vec![
+        let close = self.sep(self.closer(eq_end), " ");
+        let mut out = vec![
             format!("ode {} in {} {{", ode.var.text, domain_text(&ode.domain)).into(),
             Doc::nest(equations),
             close,
-            "} residual <= ".into(),
-            self.expr(&ode.residual, 0),
-            ", error <= ".into(),
-            self.expr(&ode.error, 0),
-        ]
+            "}".into(),
+        ];
+        for piece in &ode.pieces {
+            match &piece.on {
+                None => self.ode_bounds(&piece.bounds, &mut out),
+                Some(on) => {
+                    out.push(self.sep(on.span.start, " "));
+                    let mark = self.attached;
+                    let lo = self.expr(&on.lo, 0);
+                    let hi = self.expr(&on.hi, 0);
+                    let mut surrogates = Vec::new();
+                    let mut s_end = on.hi.span.end;
+                    for (index, s) in piece.surrogates.iter().enumerate() {
+                        if index > 0 {
+                            surrogates.push(",".into());
+                        }
+                        surrogates.push(self.sep(s.state.span.start, " "));
+                        let mut parts = vec![
+                            format!("{} approx ", s.state.text).into(),
+                            self.expr(&s.value, 0),
+                        ];
+                        self.ode_bounds(&s.bounds, &mut parts);
+                        surrogates.push(parts.into());
+                        s_end = s
+                            .bounds
+                            .as_ref()
+                            .map_or(s.value.span.end, |b| b.error.span.end);
+                    }
+                    let piece_close = self.sep(self.closer(s_end), " ");
+                    let mut piece_docs = vec![
+                        "on [".into(),
+                        lo,
+                        ", ".into(),
+                        hi,
+                        "] {".into(),
+                        Doc::nest(surrogates),
+                        piece_close,
+                        "}".into(),
+                    ];
+                    self.ode_bounds(&piece.bounds, &mut piece_docs);
+                    out.push(self.group(mark, piece_docs));
+                }
+            }
+        }
+        out
     }
 
-    fn ode_equation(&mut self, equation: &OdeEquation) -> Doc {
-        vec![
+    fn ode_equation(&mut self, equation: &OdeEquation, surrogate: Option<&OdeSurrogate>) -> Doc {
+        let mut parts = vec![
             format!("{}' = ", equation.state.text).into(),
             self.expr(&equation.rhs, 0),
             " from ".into(),
             self.expr(&equation.initial, 0),
-            " ~ ".into(),
-            self.expr(&equation.surrogate, 0),
-        ]
-        .into()
+        ];
+        if let Some(within) = &equation.within {
+            parts.push(" within ".into());
+            parts.push(self.expr(within, 0));
+        }
+        if let Some(surrogate) = surrogate {
+            parts.push(" approx ".into());
+            parts.push(self.expr(&surrogate.value, 0));
+            self.ode_bounds(&surrogate.bounds, &mut parts);
+        }
+        parts.into()
     }
 
     fn expr(&mut self, expr: &Expr, min_bp: u8) -> Doc {

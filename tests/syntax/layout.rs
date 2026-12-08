@@ -247,21 +247,33 @@ fn layout_hangs_long_lists_and_statements() {
 fn layout_opens_ode_blocks_one_equation_per_line() {
     assert_eq!(
         canonical(
-            "claim oscillator: ode t in [0, 1] { x' = v from 0 ~ t - t^3 / 6 + t^5 / 120 - t^7 / 5040, v' = -x from 1 ~ 1 - t^2 / 2 + t^4 / 24 - t^6 / 720 + t^8 / 40320 } residual <= 0.00003, error <= 0.0001\n  by ode_residual"
+            "claim oscillator: ode t in [0, 1] { x' = v from 0 approx t - t^3 / 6 + t^5 / 120 - t^7 / 5040, v' = -x from 1 approx 1 - t^2 / 2 + t^4 / 24 - t^6 / 720 + t^8 / 40320 } residual <= 0.00003, error <= 0.0001\n  by ode_residual"
         ),
         "claim oscillator: ode t in [0, 1] {
-    x' = v from 0 ~ t - t^3 / 6 + t^5 / 120 - t^7 / 5040,
-    v' = -x from 1 ~ 1 - t^2 / 2 + t^4 / 24 - t^6 / 720 + t^8 / 40320
+    x' = v from 0 approx t - t^3 / 6 + t^5 / 120 - t^7 / 5040,
+    v' = -x from 1 approx 1 - t^2 / 2 + t^4 / 24 - t^6 / 720 + t^8 / 40320
 } residual <= 0.00003, error <= 0.0001
   by ode_residual
 "
     );
     assert_eq!(
         canonical(
-            "claim decay: forall k in [0.5, 1], ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= 0.0001\n  by ode_residual"
+            "claim decay: forall k in [0.5, 1], ode t in [0, 1] { y' = -k * y from 1 approx hat(t, k) } residual <= 0.00003, error <= 0.0001\n  by ode_residual"
         ),
         "claim decay: forall k in [0.5, 1],
-    ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+    ode t in [0, 1] { y' = -k * y from 1 approx hat(t, k) } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+"
+    );
+    assert_eq!(
+        canonical(
+            "claim piecewise: ode t in [0, 2] { y' = -k * y from 1 within 0.001 } on [0, 1] { y approx s0(t, k) } residual <= 3e-5, error <= 1e-4 on [1, 2] { y approx s1(t, k) } residual <= 1e-4, error <= 1e-3\n  by ode_residual"
+        ),
+        "claim piecewise: ode t in [0, 2] {
+    y' = -k * y from 1 within 0.001
+}
+on [0, 1] { y approx s0(t, k) } residual <= 3e-5, error <= 1e-4
+on [1, 2] { y approx s1(t, k) } residual <= 1e-4, error <= 1e-3
   by ode_residual
 "
     );
