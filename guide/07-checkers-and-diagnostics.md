@@ -18,7 +18,7 @@
 | `asymptotic_ratio` | Limit ratios with explicit remainder premises | Asymptotic limit ratio verification. |
 | `lean` | External machine-checked Lean 4 proofs and counterproofs | Verifies a sidecar proof (`by lean "proofs/file.lean"`), local Lake theorem (`by lean theorem Mod.thm from lake "formal" module Mod`), or explicit counterproof (`by lean refute ...`) against the generated target and checks the axioms it depends on. |
 
-In a quantified `interval_enclosure` or `certified_quadrature` claim, Plumb splits the parameter box into cells and each cell must satisfy the comparison. A certified violation on a cell gives a conflict. If the work budget runs out before Plumb decides the whole box, the claim returns `unresolved bound_too_loose`. Use an explicit error inequality to check the accuracy of a quadrature result over a box.
+In a quantified `interval_enclosure` or `certified_quadrature` claim, Plumb splits the parameter box into cells and each cell must satisfy the comparison. A certified violation on a cell gives a conflict. If the search reaches its limit of 1,024 cells, or 16,384 quadrature panels, before Plumb decides the whole box, the claim returns `unresolved work_limit`. A cell that remains undecided after 40 bisections returns `unresolved bound_too_loose`. Use an explicit error inequality to check the accuracy of a quadrature result over a box.
 
 ### Certify an ODE surrogate
 

@@ -2533,6 +2533,12 @@ impl From<TableError> for EvalError {
     }
 }
 
+pub(super) fn nesting_exceeded() -> String {
+    format!(
+        "the expression nests deeper than {MAX_EVAL_NESTING} levels; group long chains of terms or bind intermediate results with `let`"
+    )
+}
+
 impl From<Failure> for EvalError {
     fn from(failure: Failure) -> Self {
         match failure {
@@ -2568,7 +2574,7 @@ impl<'e> Ev<'e> {
         cx.step()?;
         let nesting = cx.nesting.get();
         if nesting >= MAX_EVAL_NESTING {
-            return Err("expression nesting too deep to evaluate".into());
+            return Err(EvalError::WorkLimit(nesting_exceeded()));
         }
         cx.nesting.set(nesting + 1);
         let out = self.eval_node(e, env);
@@ -3099,7 +3105,9 @@ impl<'e> Ev<'e> {
 
     pub(super) fn deeper(&self) -> EvalResult<u32> {
         if self.depth >= MAX_CALL_DEPTH {
-            return Err(self.cx.work_limit("call depth exceeded".into()));
+            return Err(self.cx.work_limit(format!(
+                "definition calls nest deeper than {MAX_CALL_DEPTH} levels; call fewer definitions in a chain"
+            )));
         }
         Ok(self.depth + 1)
     }

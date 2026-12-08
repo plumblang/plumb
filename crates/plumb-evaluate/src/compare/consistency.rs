@@ -2348,9 +2348,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             return Err(ctx.work_limit(ctx.steps_exhausted()));
         }
         if nesting >= MAX_EVAL_NESTING {
-            return Err(
-                ctx.work_limit("prediction expression exceeded its evaluation work limit".into())
-            );
+            return Err(ctx.work_limit(super::nesting_exceeded()));
         }
         ctx.steps.set(steps);
         ctx.nesting.set(nesting + 1);

@@ -564,6 +564,46 @@ claim large_fold : sum(i in range(0, 1000), sum(j in range(0, 1000), i * j)) > 0
 }
 
 #[test]
+fn claim_nesting_and_box_limits_name_the_limit() {
+    let mut source = String::from("def d0 = 1\n");
+    for k in 1..=3 {
+        let mut e = format!("d{}", k - 1);
+        for _ in 0..60 {
+            e = format!("({e} + 0)");
+        }
+        source.push_str(&format!("def d{k} = {e}\n"));
+    }
+    source.push_str(
+        r#"claim short_chain : d1 > 0
+  by interval_enclosure
+claim long_chain : d3 > 0
+  by interval_enclosure
+claim separated : forall x in [0, 1], forall y in [0, 1], (x - y)^2 + 1 > 0
+  by interval_enclosure
+claim negative : forall x in [0, 1], forall y in [0, 1], (x - y)^2 + 1 < 0
+  by interval_enclosure
+claim touching : forall x in [0, 1], forall y in [0, 1], (x - y)^2 > 0
+  by interval_enclosure"#,
+    );
+    let result = findings(&source);
+    for name in ["short_chain", "separated"] {
+        assert_class(&result[name], "conditional_result");
+    }
+    assert_conflict(&result["negative"], ENCLOSURE);
+    for (name, limit) in [
+        ("long_chain", "deeper than 128 levels"),
+        ("touching", "limit of 1024 parameter cells"),
+    ] {
+        assert_unresolved(&result[name], UnresolvedReason::WorkLimit);
+        assert!(
+            format!("{:?}", result[name]).contains(limit),
+            "{:?}",
+            result[name]
+        );
+    }
+}
+
+#[test]
 fn certified_root_differentiates_under_constant_limit_integrals() {
     let result = checked_math(
         r#"def located(p : Dimensionless) =

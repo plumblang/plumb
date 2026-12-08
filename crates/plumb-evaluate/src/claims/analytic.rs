@@ -101,9 +101,11 @@ fn parameter_box_search(
     let mut leaves = 0;
     let mut undecided = 0;
     let mut visited = 0;
+    let mut capped = false;
     while let Some((vars, depth)) = queue.pop_front() {
         if visited == MAX_BOXES || panels == 0 {
             undecided += 1 + queue.len();
+            capped = true;
             break;
         }
         visited += 1;
@@ -195,6 +197,19 @@ fn parameter_box_search(
             undecided += 1;
         }
     }
+    let limit = || {
+        let limit = if panels == 0 {
+            format!("{MAX_PANELS} quadrature panels")
+        } else {
+            format!("{MAX_BOXES} parameter cells")
+        };
+        unresolved(
+            UnresolvedReason::WorkLimit,
+            &format!(
+                "the box search used its limit of {limit} before deciding the full parameter box; narrow the box or split the claim into smaller boxes"
+            ),
+        )
+    };
     if !certified_quadrature {
         measure(
             measures,
@@ -206,6 +221,8 @@ fn parameter_box_search(
             conditional(
                 "validated enclosures meet the comparison on every cell of the parameter box",
             )
+        } else if capped {
+            limit()
         } else {
             unresolved(
                 UnresolvedReason::BoundTooLoose,
@@ -226,6 +243,8 @@ fn parameter_box_search(
     );
     if undecided == 0 {
         conditional("validated quadrature enclosures meet the comparison over the parameter box")
+    } else if capped {
+        limit()
     } else {
         unresolved(
             UnresolvedReason::BoundTooLoose,

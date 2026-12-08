@@ -22,9 +22,10 @@ Use `expect ...` in a `claim` or `compare` to record its intended result.
 A Lean proof check can also report `unresolved timeout`.
 
 `unresolved work_limit` means the check stopped at a fixed work limit before it
-could decide, such as the evaluation step budget of a claim or comparison. The
-detail names the limit and how to stay within it, for example by binding
-repeated subexpressions with `let`.
+could decide. Examples are the evaluation step budget of a claim or comparison,
+expressions nested more than 128 levels deep and the cell limit of a box
+search. The detail names the limit and how to stay within it, for example by
+binding repeated subexpressions with `let`.
 
 ### Why a check was blocked
 

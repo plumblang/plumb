@@ -34,6 +34,7 @@ pub const ANALYTIC: EvidenceMethod = EvidenceMethod::ReviewedAnalytic;
 pub const MAX_LOWERING_NODES: usize = 750_000;
 #[doc(hidden)]
 pub const MAX_DEF_EXPANSIONS: usize = 4_096;
+const MAX_LOWERING_DEPTH: u32 = 128;
 const MAX_POLY_TERMS: usize = 2_048;
 const MAX_POWER: u32 = 64;
 const MAX_RATIONAL_BITS: u64 = 65_536;
@@ -263,7 +264,7 @@ impl CalculusLocals {
                 BoundRow::Inline {
                     table: program.tables.get(name)?,
                     index: *index,
-                    depth: 128,
+                    depth: MAX_LOWERING_DEPTH,
                 },
             );
         }
@@ -354,6 +355,7 @@ pub struct Expand<'a> {
 pub enum LoweringLimit {
     Steps,
     Definitions,
+    Depth,
 }
 
 impl LoweringLimit {
@@ -362,6 +364,9 @@ impl LoweringLimit {
             Self::Steps => steps_exhausted(),
             Self::Definitions => format!(
                 "the claim expands more than {MAX_DEF_EXPANSIONS} definition calls; simplify the definitions or bind repeated calls with `let`"
+            ),
+            Self::Depth => format!(
+                "the claim nests expressions deeper than {MAX_LOWERING_DEPTH} levels; group long chains of terms or bind intermediate results with `let`"
             ),
         }
     }
@@ -508,6 +513,12 @@ impl<'a> Expand<'a> {
         Some(())
     }
 
+    fn deeper(&self, depth: u32) -> Option<u32> {
+        depth
+            .checked_sub(1)
+            .or_else(|| self.exhaust(LoweringLimit::Depth))
+    }
+
     fn exhaust<T>(&self, limit: LoweringLimit) -> Option<T> {
         if self.exhausted.get().is_none() {
             self.exhausted.set(Some(limit));
@@ -549,7 +560,7 @@ impl<'a> Expand<'a> {
 
     fn expr<'e>(&self, expr: &'e Expr, scope: &Scope<'e>, depth: u32) -> Option<Scalar> {
         self.spend_nodes(1)?;
-        let depth = depth.checked_sub(1)?;
+        let depth = self.deeper(depth)?;
         Some(match &expr.kind {
             ExprKind::Number(value) => Scalar::Number(q_from_decimal(value)?),
             ExprKind::Quantity { value, unit } => Scalar::quantity(
@@ -980,7 +991,7 @@ impl<'a> Expand<'a> {
     }
 
     fn predicate<'e>(&self, expr: &'e Expr, scope: &Scope<'e>, depth: u32) -> Option<Scalar> {
-        let depth = depth.checked_sub(1)?;
+        let depth = self.deeper(depth)?;
         self.spend_nodes(1)?;
         match &expr.kind {
             ExprKind::Chain { first, links } => {
@@ -1182,7 +1193,7 @@ impl<'a> Expand<'a> {
     }
 
     fn scalar(&self, expr: &Expr, scope: &Scope<'a>) -> Option<Scalar> {
-        let value = self.framed(expr, scope, 128)?;
+        let value = self.framed(expr, scope, MAX_LOWERING_DEPTH)?;
         self.check_size(&value, 192)?;
         Some(value)
     }
@@ -1240,7 +1251,7 @@ impl<'a> Expand<'a> {
             _ => return None,
         };
         let theory = self.program.theories.get(&name)?;
-        let params = self.bind(&param_names(&theory.params), args, scope, 128)?;
+        let params = self.bind(&param_names(&theory.params), args, scope, MAX_LOWERING_DEPTH)?;
         let mut bound = scope
             .parameters
             .as_ref()
@@ -4408,7 +4419,7 @@ impl<'a> Checker<'a> {
                     Err(error) => return Some(table_disposition(error)),
                 };
                 let mut problems = Vec::new();
-                collect_problems(&expand, prop, scope, bounds, &mut problems, 128)?;
+                collect_problems(&expand, prop, scope, bounds, &mut problems, MAX_LOWERING_DEPTH)?;
                 if problems
                     .iter()
                     .any(|p| p.bounds.iter().any(|b| b.range.is_empty()))
@@ -4606,7 +4617,7 @@ impl<'a> Checker<'a> {
                             names.push(param.name.text.as_str());
                         }
                     }
-                    let locals = expand.bind(&names, args, &scope, 128)?;
+                    let locals = expand.bind(&names, args, &scope, MAX_LOWERING_DEPTH)?;
                     Some((subject, scope, names, theories, locals))
                 })();
                 expand.check_arguments.set(false);
@@ -4791,7 +4802,7 @@ fn collect_problems<'a>(
     result: &mut Vec<Problem>,
     depth: u32,
 ) -> Option<()> {
-    let depth = depth.checked_sub(1)?;
+    let depth = expand.deeper(depth)?;
     expand.spend_nodes(1)?;
     match prop {
         Prop::Holds(expr) => {
