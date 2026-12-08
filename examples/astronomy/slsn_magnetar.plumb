@@ -7,7 +7,7 @@ theory spin_only {
 }
 
 theory magnetar_event extends spin_only {
-  assume ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400, regime.slsn_unimodal_peak, numeric.slsn_peak_phase
+  assume slsn_magnetar_model
   predict slsn_magnetar.dipole_perpendicular = 1e14 gauss
   predict slsn_magnetar.ejecta_mass = 5 Msun
   predict slsn_magnetar.ejecta_speed = 10000 km/s
@@ -136,7 +136,7 @@ compare faint_at_matched_decline: population_residual ~ magnetar_event
 -- magnitude slope is still negative at 3/2 diffusion times and the peak
 -- phase is refused.
 theory weak_field_event extends spin_only {
-  assume ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400, regime.slsn_unimodal_peak, numeric.slsn_peak_phase
+  assume slsn_magnetar_model
   predict slsn_magnetar.dipole_perpendicular = 3e13 gauss
   predict slsn_magnetar.ejecta_mass = 5 Msun
   predict slsn_magnetar.ejecta_speed = 10000 km/s
