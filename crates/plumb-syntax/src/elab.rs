@@ -3842,7 +3842,8 @@ impl<'p, 'm> Typer<'p, 'm> {
     }
 
     // States carry the dimension of their initial values; each right-hand side is a rate per unit
-    // of the independent variable, and both tolerances apply to every component.
+    // of the independent variable, and both tolerances apply to every component, so every state
+    // shares one dimension.
     fn ode(&mut self, ode: &crate::ast::Ode, scope: &mut Scope<'p>) {
         let Domain::Interval { lo, hi, .. } = &ode.domain else {
             return;
@@ -3869,7 +3870,27 @@ impl<'p, 'm> Typer<'p, 'm> {
             scope.pop();
         }
         scope.pop();
-        for dim in &states {
+        if let Some((eq, dim)) = ode
+            .equations
+            .iter()
+            .zip(&states)
+            .skip(1)
+            .find(|(_, dim)| !dim.compatible(&states[0]))
+        {
+            self.expression_error(
+                eq.initial.span,
+                format!(
+                    "the states of an `ode` share one dimension, because one residual bound and one error bound apply to every state, but `{}` has dimension {} and `{}` has dimension {}",
+                    ode.equations[0].state.text,
+                    dim_text(&states[0]),
+                    eq.state.text,
+                    dim_text(dim)
+                ),
+                "nondimensionalize the states, for example by dividing each by a reference scale",
+            );
+            return;
+        }
+        if let Some(dim) = states.first() {
             self.expect_dim(
                 &ode.residual,
                 &dim.div_dim(&time),

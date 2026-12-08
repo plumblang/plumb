@@ -33,7 +33,7 @@ claim decay_certificate: forall k in [0.5, 1],
   by ode_residual
 ```
 
-Each equation `y' = F from y0 ~ s` names a state `y`, its right-hand side `F`, its initial value `y0` at the start of the interval and the surrogate `s`. Separate equations with commas. `F` can read the time variable, every state and the enclosing `forall` parameters. The surrogate can read the time variable and the parameters. The initial value and both bounds can only read the parameters. `F` has the dimension of the state per unit of the time variable. The residual bound has that dimension too, and the error bound has the dimension of the state.
+Each equation `y' = F from y0 ~ s` names a state `y`, its right-hand side `F`, its initial value `y0` at the start of the interval and the surrogate `s`. Separate equations with commas. `F` can read the time variable, every state and the enclosing `forall` parameters. The surrogate can read the time variable and the parameters. The initial value and both bounds can only read the parameters. `F` has the dimension of the state per unit of the time variable. The residual bound has that dimension too, and the error bound has the dimension of the state. One residual bound and one error bound apply to every state, so all states of an `ode` must share one dimension (`P0301`). Nondimensionalize a system with mixed units, for example by dividing each state by a reference scale.
 
 The claim holds when, for every parameter point in the box, the system has a unique solution on the interval and every component stays within `error` of its surrogate. Plumb certifies this in three steps:
 

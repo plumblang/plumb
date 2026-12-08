@@ -262,6 +262,20 @@ fn ode_goals_need_the_ode_checker_and_consistent_dimensions() {
         "{:?}",
         wrong_rate.diagnostics
     );
+    let mixed = check(
+        &[source(
+            "claim c:\n  ode t in [0 s, 1 s] { x' = v from 0 m ~ 0 m, v' = 0 m/s^2 from 0 m/s ~ 0 m/s } residual <= 1 m/s, error <= 1 m\n  by ode_residual\n",
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(
+        mixed.diagnostics.iter().any(|d| d.code.as_str() == "P0301"
+            && d.message.contains("share one dimension")
+            && d.message.contains("`v`")),
+        "{:?}",
+        mixed.diagnostics
+    );
+    assert_eq!(mixed.diagnostics.len(), 1, "{:?}", mixed.diagnostics);
     let repeated = check(
         &[source(
             "claim c:\n  ode t in [0, 1] { y' = 0 from 1 ~ 1, y' = 0 from 1 ~ 1 } residual <= 1, error <= 1\n  by ode_residual\n",
