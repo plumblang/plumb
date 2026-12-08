@@ -609,7 +609,7 @@ scope cosmo.survey {
 }
 artifact unused : Axes from "unused.json" rows 1
 "#;
-        let entry = "import cosmos (\n    cosmo.drag_horizon as rd,\n    cosmo.hubble_constant,\n    regime.drag as drag,\n    cosmo.survey\n)\n";
+        let entry = "import cosmos (cosmo.drag_horizon as rd, cosmo.hubble_constant, regime.drag as drag, cosmo.survey)\n";
         let file = SourceFile::new("entry", entry);
         assert_eq!(
             plumb::syntax::parser::format(&parse_module(&file), &file),

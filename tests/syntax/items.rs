@@ -547,7 +547,7 @@ fn formatter_keeps_comments_inside_multiline_expressions() {
     let canonical = format(&parsed.module, &file);
     assert_eq!(
         canonical,
-        "-- head\n-- inside\ndef f = 1 + 2 -- trailing\n-- end\n"
+        "-- head\ndef f =\n    1 -- inside\n        + 2 -- trailing\n-- end\n"
     );
     let canonical_file = SourceFile::new("canonical.plumb", &canonical);
     let reparsed = parse_valid(&canonical_file);

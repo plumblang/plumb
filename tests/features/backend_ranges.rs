@@ -26,9 +26,24 @@ fn range_binding_formats_and_needs_backend_evidence_once() {
     let file = SourceFile::new("proposal.plumb", &text);
     let parsed = parse(&file);
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
-    assert!(format(&parsed.module, &file).contains(&format!(
-        "  tt(l in range(576, 580)) from camb.lensed_tt({COSMOLOGY}, l, 1e-18)\n"
-    )));
+    let formatted = format(&parsed.module, &file);
+    assert!(
+        formatted.contains(
+            "  tt(l in range(576, 580)) from camb.lensed_tt(\n\
+             \x20     0.674,\n\
+             \x20     0.0224,\n\
+             \x20     0.12,\n\
+             \x20     3.044,\n\
+             \x20     0.245,\n\
+             \x20     2.1e-9,\n\
+             \x20     0.965,\n\
+             \x20     0.054,\n\
+             \x20     l,\n\
+             \x20     1e-18\n\
+             \x20 )\n"
+        ),
+        "unexpected formatted output:\n{formatted}"
+    );
     let report = check(&[file], &MemoryStore::default());
     let [diagnostic] = report.diagnostics.as_slice() else {
         panic!("{:?}", report.diagnostics);
