@@ -51,7 +51,7 @@ artifact act_dr6_cmbonly_axes: Axes
 -- Each released window is a top-hat with binary64 weight 1/n over the n
 -- contiguous multipoles ell_min..ell_max (n = 50, 100, 200 or 400); the
 -- windows of different bands do not overlap and TT, TE and EE share them.
-artifact act_dr6_cmbonly_bandpowers: CSV[Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+artifact act_dr6_cmbonly_bandpowers: CSV[Dimensionless, Dimensionless, Dimensionless, uK^2]
   from "data/act_dr6_cmbonly_bandpowers.csv"
   axes act_dr6_cmbonly_axes
   layout table
@@ -70,7 +70,7 @@ artifact act_dr6_cmbonly_covariance: CSV
 -- compression only above ell = 576 and does not cover the first acoustic
 -- peak, low-ell polarization or the optical depth.
 inference act_dr6_cmb_only: Vector[act_dr6_cmbonly_axes, K^2] {
-  value act_dr6_cmbonly_bandpowers["power_uk2"] * 1e-12 K^2
+  value act_dr6_cmbonly_bandpowers["power_uk2"]
   noise gaussian(cov = act_dr6_cmbonly_covariance) assuming stat.act_dr6_lite_marginal
   derived from benchmark.act_dr6_primary_ttteee, benchmark.planck_hfi_high_ell_sky
   conditioned on act_dr6_lensed_spectra requires regime.lensed_primary_cmb_spectra, regime.act_dr6_foreground_model, calibration.act_dr6_lite_response
