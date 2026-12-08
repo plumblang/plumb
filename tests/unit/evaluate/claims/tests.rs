@@ -1093,7 +1093,7 @@ theory candidate extends baseline {
 }
 
 // The parser caps nesting at 64 and tree height at 192, and evaluation stops at 128 nested
-// expansions; 1 MiB holds these worst cases only at the workspace dev profile's opt-level 1.
+// expansions. Exercise inputs near those limits on half the default test-thread stack.
 #[test]
 fn expressions_at_the_nesting_limits_evaluate_on_a_small_stack() {
     let lets: String = (1..56)
@@ -1122,13 +1122,28 @@ claim parens_{method} : forall x in [0, 1], {parens} >= 30 by {method}"
         )
         .unwrap();
     }
+    let residual = ["z"; 110].join(" + ");
+    writeln!(
+        source,
+        "claim deep_root : certified_root(z in range(1, 2), {residual} - 110) == 1 by interval_enclosure"
+    )
+    .unwrap();
+    let sum = ["t"; 90].join(" + ");
+    writeln!(
+        source,
+        "claim deep_ode : ode t in [0, 1] {{ y' = {sum} - 90 * t from 0 ~ 0 }}
+  residual <= 0.000001, error <= 1 by ode_residual"
+    )
+    .unwrap();
     let results = std::thread::Builder::new()
         .stack_size(1 << 20)
         .spawn(move || findings(&source))
         .unwrap()
         .join()
         .unwrap();
-    assert_eq!(results.len(), 13);
+    assert_eq!(results.len(), 15);
+    assert_eq!(results["deep_ode"].measures["cells"], "1");
+    assert_eq!(results["deep_ode"].measures["residual.hi"], "0");
     for (name, finding) in &results {
         if name.starts_with("longest_sum") {
             assert_unresolved(finding, UnresolvedReason::WorkLimit);

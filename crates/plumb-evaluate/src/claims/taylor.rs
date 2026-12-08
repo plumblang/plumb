@@ -66,106 +66,12 @@ impl Scalar {
         let model = match self {
             Self::Number(q) => TaylorModel::constant(&Interval::point(q.clone())),
             Self::Variable(name) => vars(name)?,
-            Self::Sum(a, b) => a.taylor_memo(vars, memo)?.add(&b.taylor_memo(vars, memo)?),
-            Self::Difference(a, b) => a.taylor_memo(vars, memo)?.sub(&b.taylor_memo(vars, memo)?),
-            Self::Product(a, b) => a.taylor_memo(vars, memo)?.mul(&b.taylor_memo(vars, memo)?),
-            Self::Quotient(a, b) => a
-                .taylor_memo(vars, memo)?
-                .div(&b.taylor_memo(vars, memo)?)?,
-            Self::Power(a, b) => {
-                let base = a.taylor_memo(vars, memo)?;
-                match b.exact() {
-                    Some(p) if p.is_integer() => base.pow_int(p.numer().to_i32()?)?,
-                    Some(p) => base.pow_rat(p.numer().to_i64()?, p.denom().to_i64()?)?,
-                    None => {
-                        let exponent = b.taylor_memo(vars, memo)?;
-                        if exponent.is_constant() && exponent.remainder().is_zero() {
-                            base.pow_constant(&exponent.range())?
-                        } else {
-                            base.ln()?.mul(&exponent).exp()?
-                        }
-                    }
-                }
-            }
-            Self::Call(f, args) => match (f, args.as_slice()) {
-                (Function::Let(name), [value, body]) => {
-                    let value = value.taylor_memo(vars, memo)?;
-                    body.taylor_with(&|n| {
-                        if n == name {
-                            Some(value.clone())
-                        } else {
-                            vars(n)
-                        }
-                    })?
-                }
-                (Function::CheckDomain, _) => {
-                    let (body, checks) = args.split_last()?;
-                    for check in checks {
-                        check.taylor_memo(vars, memo)?;
-                    }
-                    body.taylor_memo(vars, memo)?
-                }
-                (Function::Choice, [g, a, b]) => {
-                    let truth = g.taylor_memo(vars, memo)?.range();
-                    if !truth.is_point() {
-                        return None;
-                    }
-                    if truth.is_zero() { b } else { a }.taylor_memo(vars, memo)?
-                }
-                (Function::Compare(op), [a, b]) => {
-                    let (a, b) = (
-                        a.taylor_memo(vars, memo)?.range(),
-                        b.taylor_memo(vars, memo)?.range(),
-                    );
-                    if a.hi >= b.lo && b.hi >= a.lo {
-                        return None;
-                    }
-                    let truth = a.compare(*op, &b)?;
-                    TaylorModel::constant(&Interval::from_int(i128::from(truth)))
-                }
-                (Function::And | Function::Or | Function::Not, _) => {
-                    let values = args
-                        .iter()
-                        .map(|a| Some(a.taylor_memo(vars, memo)?.range()))
-                        .collect::<Option<Vec<_>>>()?;
-                    TaylorModel::constant(&interval_call(f, &values)?)
-                }
-                (Function::Elementary(op), [a]) => {
-                    let a = a.taylor_memo(vars, memo)?;
-                    match op {
-                        Elementary::Sin => a.sin()?,
-                        Elementary::Cos => a.cos()?,
-                        _ => {
-                            op.interval(&a.range())?;
-                            a.compose(|x| op.jet(x))?
-                        }
-                    }
-                }
-                (Function::Abs, [a]) => {
-                    let a = a.taylor_memo(vars, memo)?;
-                    let range = a.range();
-                    if !range.lo.is_negative() {
-                        a
-                    } else if !range.hi.is_positive() {
-                        a.neg()
-                    } else {
-                        TaylorModel::constant(&range.abs())
-                    }
-                }
-                (Function::Sqrt, [a]) => a.taylor_memo(vars, memo)?.sqrt()?,
-                (Function::Exp, [a]) => a.taylor_memo(vars, memo)?.exp()?,
-                (Function::Ln, [a]) => a.taylor_memo(vars, memo)?.ln()?,
-                (Function::Log10, [a]) => {
-                    let ln10 = Interval::from_int(10).ln()?;
-                    a.taylor_memo(vars, memo)?
-                        .ln()?
-                        .div(&TaylorModel::constant(&ln10))?
-                }
-                (Function::Pi | Function::UnitPi, []) => {
-                    TaylorModel::constant(&interval_call(f, &[])?)
-                }
-                _ => return None,
-            },
+            Self::Sum(a, b) => Self::taylor_binary(a, b, vars, memo, |a, b| Some(a.add(b)))?,
+            Self::Difference(a, b) => Self::taylor_binary(a, b, vars, memo, |a, b| Some(a.sub(b)))?,
+            Self::Product(a, b) => Self::taylor_binary(a, b, vars, memo, |a, b| Some(a.mul(b)))?,
+            Self::Quotient(a, b) => Self::taylor_binary(a, b, vars, memo, TaylorModel::div)?,
+            Self::Power(a, b) => Self::taylor_power(a, b, vars, memo)?,
+            Self::Call(f, args) => Self::taylor_call(f, args, vars, memo)?,
             Self::Integral {
                 variable,
                 lo,
@@ -176,6 +82,146 @@ impl Scalar {
         };
         memo.insert(self, model.clone());
         Some(model)
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn taylor_binary<'s>(
+        a: &'s Self,
+        b: &'s Self,
+        vars: &dyn Fn(&str) -> Option<TaylorModel>,
+        memo: &mut BTreeMap<&'s Scalar, TaylorModel>,
+        op: fn(&TaylorModel, &TaylorModel) -> Option<TaylorModel>,
+    ) -> Option<TaylorModel> {
+        op(&a.taylor_memo(vars, memo)?, &b.taylor_memo(vars, memo)?)
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn taylor_power<'s>(
+        a: &'s Self,
+        b: &'s Self,
+        vars: &dyn Fn(&str) -> Option<TaylorModel>,
+        memo: &mut BTreeMap<&'s Scalar, TaylorModel>,
+    ) -> Option<TaylorModel> {
+        let base = a.taylor_memo(vars, memo)?;
+        match b.exact() {
+            Some(p) if p.is_integer() => base.pow_int(p.numer().to_i32()?),
+            Some(p) => base.pow_rat(p.numer().to_i64()?, p.denom().to_i64()?),
+            None => {
+                let exponent = b.taylor_memo(vars, memo)?;
+                if exponent.is_constant() && exponent.remainder().is_zero() {
+                    base.pow_constant(&exponent.range())
+                } else {
+                    base.ln()?.mul(&exponent).exp()
+                }
+            }
+        }
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn taylor_call<'s>(
+        f: &Function,
+        args: &'s [Self],
+        vars: &dyn Fn(&str) -> Option<TaylorModel>,
+        memo: &mut BTreeMap<&'s Scalar, TaylorModel>,
+    ) -> Option<TaylorModel> {
+        Some(match (f, args) {
+            (Function::Let(name), [value, body]) => {
+                let value = value.taylor_memo(vars, memo)?;
+                body.taylor_with(&|n| {
+                    if n == name {
+                        Some(value.clone())
+                    } else {
+                        vars(n)
+                    }
+                })?
+            }
+            (Function::CheckDomain, _) => {
+                let (body, checks) = args.split_last()?;
+                for check in checks {
+                    check.taylor_memo(vars, memo)?;
+                }
+                body.taylor_memo(vars, memo)?
+            }
+            (Function::Choice, [g, a, b]) => {
+                let truth = g.taylor_memo(vars, memo)?.range();
+                if !truth.is_point() {
+                    return None;
+                }
+                if truth.is_zero() { b } else { a }.taylor_memo(vars, memo)?
+            }
+            (Function::Compare(op), [a, b]) => {
+                let (a, b) = (
+                    a.taylor_memo(vars, memo)?.range(),
+                    b.taylor_memo(vars, memo)?.range(),
+                );
+                if a.hi >= b.lo && b.hi >= a.lo {
+                    return None;
+                }
+                let truth = a.compare(*op, &b)?;
+                TaylorModel::constant(&Interval::from_int(i128::from(truth)))
+            }
+            (Function::And | Function::Or | Function::Not, _) => {
+                let values = args
+                    .iter()
+                    .map(|a| Some(a.taylor_memo(vars, memo)?.range()))
+                    .collect::<Option<Vec<_>>>()?;
+                TaylorModel::constant(&interval_call(f, &values)?)
+            }
+            (
+                Function::Elementary(_)
+                | Function::Abs
+                | Function::Sqrt
+                | Function::Exp
+                | Function::Ln
+                | Function::Log10,
+                [a],
+            ) => a.taylor_unary(f, vars, memo)?,
+            (Function::Pi | Function::UnitPi, []) => TaylorModel::constant(&interval_call(f, &[])?),
+            _ => return None,
+        })
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn taylor_unary<'s>(
+        &'s self,
+        f: &Function,
+        vars: &dyn Fn(&str) -> Option<TaylorModel>,
+        memo: &mut BTreeMap<&'s Scalar, TaylorModel>,
+    ) -> Option<TaylorModel> {
+        Some(match (f, self) {
+            (Function::Elementary(op), a) => {
+                let a = a.taylor_memo(vars, memo)?;
+                match op {
+                    Elementary::Sin => a.sin()?,
+                    Elementary::Cos => a.cos()?,
+                    _ => {
+                        op.interval(&a.range())?;
+                        a.compose(|x| op.jet(x))?
+                    }
+                }
+            }
+            (Function::Abs, a) => {
+                let a = a.taylor_memo(vars, memo)?;
+                let range = a.range();
+                if !range.lo.is_negative() {
+                    a
+                } else if !range.hi.is_positive() {
+                    a.neg()
+                } else {
+                    TaylorModel::constant(&range.abs())
+                }
+            }
+            (Function::Sqrt, a) => a.taylor_memo(vars, memo)?.sqrt()?,
+            (Function::Exp, a) => a.taylor_memo(vars, memo)?.exp()?,
+            (Function::Ln, a) => a.taylor_memo(vars, memo)?.ln()?,
+            (Function::Log10, a) => {
+                let ln10 = Interval::from_int(10).ln()?;
+                a.taylor_memo(vars, memo)?
+                    .ln()?
+                    .div(&TaylorModel::constant(&ln10))?
+            }
+            _ => return None,
+        })
     }
 }
 
