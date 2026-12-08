@@ -330,14 +330,24 @@ module.exports = grammar({
     ode_proposition: $ => seq(
       'ode', field('parameter', $.identifier), inWord, field('domain', $.interval_domain),
       '{', list(field('equation', $.ode_equation)), '}',
-      'residual', choice('<=', '≤'), field('residual', $._expression), ',',
-      'error', choice('<=', '≤'), field('error', $._expression),
+      optional(field('bounds', $.ode_bounds)), repeat(field('piece', $.ode_piece)),
     ),
     ode_equation: $ => seq(
       field('state', $.identifier), "'", '=', field('rate', $._expression),
       'from', field('initial', $._expression), optional(seq('within', field('within', $._expression))),
-      'approx', field('surrogate', $._expression),
+      optional(seq('approx', field('surrogate', $._expression), optional(field('bounds', $.ode_bounds)))),
     ),
+    ode_piece: $ => seq(
+      'on', '[', field('lower', $._expression), ',', field('upper', $._expression), ']',
+      '{', list(field('surrogate', $.ode_surrogate)), '}', optional(field('bounds', $.ode_bounds)),
+    ),
+    ode_surrogate: $ => seq(
+      field('state', $.identifier), 'approx', field('value', $._expression), optional(field('bounds', $.ode_bounds)),
+    ),
+    ode_bounds: $ => prec.right(seq(
+      'residual', choice('<=', '≤'), field('residual', $._expression), ',',
+      'error', choice('<=', '≤'), field('error', $._expression),
+    )),
     interval: $ => seq(
       '[', field('lower', $._expression), ',', field('upper', $._expression), ']',
       optional(field('unit', alias($._interval_unit, $.unit))),

@@ -14,7 +14,7 @@ use crate::ir::{
     ResolvedProgram, ResolvedTheory, SymbolId, TableArtifact, TypedTable, axis_label_mismatch,
     symbol_id, type_arg_dim, unit_dim,
 };
-use crate::parser::{dump_binding, dump_expr, dump_item, quoted, sexpr, type_text};
+use crate::parser::{dump_binding, dump_expr, dump_item, dump_ode, quoted, sexpr, type_text};
 use crate::resolve::resolve_included_nuisance;
 use crate::span::{SourceFile, Span};
 use num_traits::{One, Signed};
@@ -3918,9 +3918,9 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
     }
 
-    // States carry the dimension of their initial values; each right-hand side is a rate per unit
-    // of the independent variable, and both tolerances apply to every component, so every state
-    // shares one dimension.
+    // States carry the dimension of their initial values and each right-hand side is a rate per
+    // unit of the independent variable. A residual bound is a rate of its state and an error bound
+    // has the state's dimension, so bounds shared by a piece need states of one dimension.
     fn ode(&mut self, ode: &crate::ast::Ode, scope: &mut Scope<'p>) {
         let Domain::Interval { lo, hi, .. } = &ode.domain else {
             return;
@@ -3931,16 +3931,28 @@ impl<'p, 'm> Typer<'p, 'm> {
             .iter()
             .map(|eq| self.infer(&eq.initial, scope))
             .collect();
+        let dim_of = |name: &str| {
+            ode.equations
+                .iter()
+                .position(|eq| eq.state.text == name)
+                .map(|i| states[i].clone())
+        };
         for (eq, dim) in ode.equations.iter().zip(&states) {
             if let Some(within) = &eq.within {
                 let what = format!("the initial tolerance for `{}`", eq.state.text);
                 self.expect_dim(within, dim, scope, &what);
             }
         }
+        for on in ode.pieces.iter().filter_map(|piece| piece.on.as_ref()) {
+            self.expect_dim(&on.lo, &time, scope, "the start of a piece");
+            self.expect_dim(&on.hi, &time, scope, "the end of a piece");
+        }
         scope.push(&ode.var.text, Bind::Val(time.clone()));
-        for (eq, dim) in ode.equations.iter().zip(&states) {
-            let what = format!("the surrogate for `{}`", eq.state.text);
-            self.expect_dim(&eq.surrogate, dim, scope, &what);
+        for surrogate in ode.pieces.iter().flat_map(|piece| &piece.surrogates) {
+            if let Some(dim) = dim_of(&surrogate.state.text) {
+                let what = format!("the surrogate for `{}`", surrogate.state.text);
+                self.expect_dim(&surrogate.value, &dim, scope, &what);
+            }
         }
         for (eq, dim) in ode.equations.iter().zip(&states) {
             scope.push(&eq.state.text, Bind::Val(dim.clone()));
@@ -3953,35 +3965,54 @@ impl<'p, 'm> Typer<'p, 'm> {
             scope.pop();
         }
         scope.pop();
-        if let Some((eq, dim)) = ode
-            .equations
-            .iter()
-            .zip(&states)
-            .skip(1)
-            .find(|(_, dim)| !dim.compatible(&states[0]))
-        {
-            self.expression_error(
-                eq.initial.span,
-                format!(
-                    "the states of an `ode` share one dimension, because one residual bound and one error bound apply to every state, but `{}` has dimension {} and `{}` has dimension {}",
-                    ode.equations[0].state.text,
-                    dim_text(&states[0]),
-                    eq.state.text,
-                    dim_text(dim)
-                ),
-                "nondimensionalize the states, for example by dividing each by a reference scale",
-            );
-            return;
+        for piece in &ode.pieces {
+            for surrogate in &piece.surrogates {
+                if let (Some(bounds), Some(dim)) =
+                    (&surrogate.bounds, dim_of(&surrogate.state.text))
+                {
+                    self.ode_bounds(bounds, &dim, &time, scope, &surrogate.state.text);
+                }
+            }
+            let Some(bounds) = &piece.bounds else {
+                continue;
+            };
+            let shared: Vec<(&str, Dim)> = piece
+                .surrogates
+                .iter()
+                .filter(|s| s.bounds.is_none())
+                .filter_map(|s| Some((s.state.text.as_str(), dim_of(&s.state.text)?)))
+                .collect();
+            let Some((first, dim)) = shared.first() else {
+                continue;
+            };
+            if let Some((other, other_dim)) = shared.iter().find(|(_, d)| !d.compatible(dim)) {
+                self.expression_error(
+                    bounds.residual.span,
+                    format!(
+                        "one residual bound and one error bound apply to `{first}` with dimension {} and `{other}` with dimension {}",
+                        dim_text(dim),
+                        dim_text(other_dim)
+                    ),
+                    "give each surrogate its own bounds: `y approx s residual <= eps, error <= delta`",
+                );
+                continue;
+            }
+            self.ode_bounds(bounds, dim, &time, scope, first);
         }
-        if let Some(dim) = states.first() {
-            self.expect_dim(
-                &ode.residual,
-                &dim.div_dim(&time),
-                scope,
-                "the residual bound",
-            );
-            self.expect_dim(&ode.error, dim, scope, "the error bound");
-        }
+    }
+
+    fn ode_bounds(
+        &mut self,
+        bounds: &crate::ast::OdeBounds,
+        dim: &Dim,
+        time: &Dim,
+        scope: &mut Scope<'p>,
+        state: &str,
+    ) {
+        let what = format!("the residual bound for `{state}`");
+        self.expect_dim(&bounds.residual, &dim.div_dim(time), scope, &what);
+        let what = format!("the error bound for `{state}`");
+        self.expect_dim(&bounds.error, dim, scope, &what);
     }
 
     fn check_nuisances(&mut self) {
@@ -5477,27 +5508,9 @@ fn c_prop(prop: &Prop) -> String {
         ),
         Prop::Ode(ode) => sexpr(
             "ode",
-            [
-                ode.var.text.clone(),
-                c_domain(&ode.domain),
-                sexpr(
-                    "equations",
-                    ode.equations.iter().map(|eq| {
-                        sexpr(
-                            "equation",
-                            [
-                                eq.state.text.clone(),
-                                dump_expr(&eq.rhs),
-                                dump_expr(&eq.initial),
-                                sexpr("within", eq.within.iter().map(dump_expr)),
-                                dump_expr(&eq.surrogate),
-                            ],
-                        )
-                    }),
-                ),
-                dump_expr(&ode.residual),
-                dump_expr(&ode.error),
-            ],
+            [ode.var.text.clone(), c_domain(&ode.domain)]
+                .into_iter()
+                .chain(dump_ode(ode)),
         ),
         Prop::Holds(expr) => sexpr("holds", [dump_expr(expr)]),
     }

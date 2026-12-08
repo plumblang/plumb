@@ -635,14 +635,17 @@ pub enum Prop {
 
 /// `ode t in [t0, t1] { y' = F from y0 within d0 approx yhat, ... } residual <= eps, error <= delta`:
 /// the surrogates satisfy the system to within `eps`, and every solution from `|y(t0) - y0| <= d0`
-/// stays within `delta` of them on the whole interval.
+/// stays within `delta` of them on the whole interval. The piecewise form declares the system once,
+/// `{ y' = F from y0, ... }`, and supplies the surrogates in contiguous pieces
+/// `on [a, b] { y approx yhat, ... } residual <= eps, error <= delta`. A surrogate may carry its own
+/// `residual <= eps, error <= delta`, which states of different dimensions need.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ode {
     pub var: Ident,
     pub domain: Domain,
     pub equations: Vec<OdeEquation>,
-    pub residual: Expr,
-    pub error: Expr,
+    /// One piece without `on` holds inline surrogates; otherwise one piece per `on` clause.
+    pub pieces: Vec<OdePiece>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -651,20 +654,45 @@ pub struct OdeEquation {
     pub rhs: Expr,
     pub initial: Expr,
     pub within: Option<Expr>,
-    pub surrogate: Expr,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OdePiece {
+    pub on: Option<OdeSpan>,
+    pub surrogates: Vec<OdeSurrogate>,
+    pub bounds: Option<OdeBounds>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OdeSpan {
+    pub lo: Expr,
+    pub hi: Expr,
+    /// The `on` keyword.
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OdeSurrogate {
+    pub state: Ident,
+    pub value: Expr,
+    pub bounds: Option<OdeBounds>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OdeBounds {
+    pub residual: Expr,
+    pub error: Expr,
 }
 
 impl Ode {
     /// Calls `f` with every expression and the names it binds beyond `locals`: the bounds,
-    /// tolerances and initial values see none, a surrogate sees the independent variable, and a
-    /// right-hand side also sees the states.
+    /// tolerances, piece ends and initial values see none, a surrogate sees the independent
+    /// variable, and a right-hand side also sees the states.
     pub fn exprs<'e>(&'e self, mut f: impl FnMut(&'e Expr, &[&'e str])) {
         if let Domain::Interval { lo, hi, .. } = &self.domain {
             f(lo, &[]);
             f(hi, &[]);
         }
-        f(&self.residual, &[]);
-        f(&self.error, &[]);
         let var = [self.var.text.as_str()];
         let mut states = vec![self.var.text.as_str()];
         states.extend(self.equations.iter().map(|eq| eq.state.text.as_str()));
@@ -673,9 +701,62 @@ impl Ode {
             if let Some(within) = &eq.within {
                 f(within, &[]);
             }
-            f(&eq.surrogate, &var);
             f(&eq.rhs, &states);
         }
+        for piece in &self.pieces {
+            if let Some(on) = &piece.on {
+                f(&on.lo, &[]);
+                f(&on.hi, &[]);
+            }
+            for surrogate in &piece.surrogates {
+                f(&surrogate.value, &var);
+                if let Some(bounds) = &surrogate.bounds {
+                    f(&bounds.residual, &[]);
+                    f(&bounds.error, &[]);
+                }
+            }
+            if let Some(bounds) = &piece.bounds {
+                f(&bounds.residual, &[]);
+                f(&bounds.error, &[]);
+            }
+        }
+    }
+
+    /// Mutable access to every expression, in the order of [`Ode::exprs`].
+    pub fn exprs_mut(&mut self, mut f: impl FnMut(&mut Expr)) {
+        if let Domain::Interval { lo, hi, .. } = &mut self.domain {
+            f(lo);
+            f(hi);
+        }
+        for eq in &mut self.equations {
+            f(&mut eq.initial);
+            if let Some(within) = &mut eq.within {
+                f(within);
+            }
+            f(&mut eq.rhs);
+        }
+        for piece in &mut self.pieces {
+            if let Some(on) = &mut piece.on {
+                f(&mut on.lo);
+                f(&mut on.hi);
+            }
+            for surrogate in &mut piece.surrogates {
+                f(&mut surrogate.value);
+                if let Some(bounds) = &mut surrogate.bounds {
+                    f(&mut bounds.residual);
+                    f(&mut bounds.error);
+                }
+            }
+            if let Some(bounds) = &mut piece.bounds {
+                f(&mut bounds.residual);
+                f(&mut bounds.error);
+            }
+        }
+    }
+
+    /// Each piece's bounds for `state`: its own, else the piece's.
+    pub fn bounds<'o>(piece: &'o OdePiece, surrogate: &'o OdeSurrogate) -> Option<&'o OdeBounds> {
+        surrogate.bounds.as_ref().or(piece.bounds.as_ref())
     }
 }
 

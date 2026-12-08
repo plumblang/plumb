@@ -72,7 +72,10 @@ certify an approximate ODE solution proposed elsewhere, for example a Chebyshev
 fit (`chebyshev(n, x)`) from an external solver stored as table data. Plumb
 bounds the residual and proves that the true solution stays within `delta` of
 the surrogate over the whole box. Write `from y0 within d0 approx s` for an
-initial value known only to within `d0`. Discharge a `NumericalApproximation` that
+initial value known only to within `d0`. Give a surrogate its own bounds with
+`approx s residual <= eps, error <= delta`, or declare the system without
+surrogates and list contiguous pieces `on [a, b] { y approx s } residual <= eps,
+error <= delta`. Discharge a `NumericalApproximation` that
 states the same proposition, then carry `delta` into a `bounded` systematic.
 
 Write `where w0 + wa < 0` inside a theory to restrict its parameter domain.

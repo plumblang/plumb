@@ -35,21 +35,36 @@ claim decay_certificate: forall k in [0.5, 1],
   by ode_residual
 ```
 
-Each equation `y' = F from y0 approx s` names a state `y`, its right-hand side `F`, its initial value `y0` at the start of the interval and the surrogate `s`. Separate equations with commas. Write `y' = F from y0 within d0 approx s` when the initial value is only known to within `d0`: the claim then covers every solution that starts within `d0` of `y0`, so `d0` adds to the initial error the certificate starts from. `F` can read the time variable, every state and the enclosing `forall` parameters. The surrogate can read the time variable and the parameters. The initial value, its tolerance and both bounds can only read the parameters. `F` has the dimension of the state per unit of the time variable. The residual bound has that dimension too, and the error bound has the dimension of the state. One residual bound and one error bound apply to every state, so all states of an `ode` must share one dimension (`P0301`). Nondimensionalize a system with mixed units, for example by dividing each state by a reference scale.
+Each equation `y' = F from y0 approx s` names a state `y`, its right-hand side `F`, its initial value `y0` at the start of the interval and the surrogate `s`. Separate equations with commas. Write `y' = F from y0 within d0 approx s` when the initial value is only known to within `d0`: the claim then covers every solution that starts within `d0` of `y0`, so `d0` adds to the initial error the certificate starts from. `F` can read the time variable, every state and the enclosing `forall` parameters. The surrogate can read the time variable and the parameters. The initial value, its tolerance and both bounds can only read the parameters. `F` has the dimension of the state per unit of the time variable. The residual bound has that dimension too, and the error bound has the dimension of the state.
+
+The `residual <= eps, error <= delta` after `}` applies to every state. A surrogate can state its own bounds instead, `y' = F from y0 approx s residual <= eps, error <= delta`, which states of different dimensions need (`P0301` otherwise). Bounds that apply to no surrogate are `P0105`, and a surrogate without bounds is `P0106`.
+
+A solution with a sharp transition is easier to approximate in pieces. Declare the system once without surrogates, then list contiguous pieces `on [a, b] { y approx s, ... }`, each followed by its own bounds:
+
+```plumb
+claim decay_in_two_pieces: forall k in [0.5, 1],
+  ode t in [0, 2] { y' = -k * y from 1 }
+  on [0, 1] { y approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  on [1, 2] { y approx decay_hat(1, k) * decay_hat(t - 1, k) } residual <= 0.0001, error <= 0.001
+  by ode_residual
+```
+
+Every piece gives a surrogate for every state. The pieces must tile the interval in order with exactly equal ends. Write surrogates either inline on every equation or in `on` pieces, not both (`P0110`).
 
 The claim holds when, for every parameter point in the box, the system has a unique solution on the interval and every component stays within `error` of its surrogate. Plumb certifies this in three steps:
 
 - It differentiates each surrogate exactly and encloses its residual, the surrogate's derivative minus `F` evaluated on the surrogates, on adaptively split cells of the time-parameter box. Every enclosure must lie within `residual`.
-- It bounds the logarithmic norm (the largest row sum of the Jacobian of `F`, counting the diagonal entry with its sign and the others by magnitude) over the tube within `error` of the surrogates.
-- It chains a Grönwall bound across the cells, starting from the surrogates' miss at the initial values. The bound must stay strictly below `error`. The true solution therefore never leaves the tube, which also proves that it exists and is unique.
+- It bounds the logarithmic norm (the largest row sum of the Jacobian of `F`, counting the diagonal entry with its sign and the others by magnitude, each scaled by the ratio of the error bounds) over the tube within `error` of the surrogates.
+- It chains a Grönwall bound across the cells, starting from the surrogates' miss at the initial values. The bound, as a fraction of each state's `error`, must stay strictly below 1. The true solution therefore never leaves the tube, which also proves that it exists and is unique.
+- With pieces, each piece starts from the error certified at the end of the previous piece plus the jump between the two surrogates at the knot.
 
 | Result | Meaning |
 | --- | --- |
-| `conditional_result` | Both bounds hold over the whole box. The receipt records `cells`, `residual.hi`, `initial_defect.hi`, `log_norm.hi` and `error.hi`. |
-| `conflict` | The residual at a certified point exceeds `residual`, or a surrogate misses an initial value (anywhere within `d0` of `y0`) by more than `error`. The detail names the state and the point. |
-| `blocked domain_violation` | The interval or a parameter range is unbounded or empty, a bound is not a positive exact number, or `F` is undefined or has no bounded Jacobian on the tube (`sqrt(y)` at zero, a pole, `abs` at its kink). Without a Lipschitz bound, the solution need not be unique. |
+| `conditional_result` | Both bounds hold over the whole box. The receipt records `cells`, `log_norm.hi` and, for each state `y`, `residual.y.hi`, `initial_defect.y.hi` and `error.y.hi`. With pieces it also records `piece.k.cells` and `piece.k.error_fraction.hi` for each piece `k`, counted from 0. |
+| `conflict` | The residual at a certified point exceeds `residual`, a surrogate misses an initial value (anywhere within `d0` of `y0`) by more than `error`, or a surrogate jumps at a knot by more than the previous piece's certified error plus `error`. The detail names the state and the point. |
+| `blocked domain_violation` | The interval or a parameter range is unbounded or empty, a bound is not a positive exact number, the pieces do not tile the interval, or `F` is undefined or has no bounded Jacobian on the tube (`sqrt(y)` at zero, a pole, `abs` at its kink). Without a Lipschitz bound, the solution need not be unique. |
 | `blocked unsupported` | A surrogate or `F` cannot be differentiated (for example, it reads a table row selected by a varying value). |
-| `unresolved bound_too_loose` | The work budget ran out (4096 cells, or a surrogate too large to differentiate), or the Grönwall bound reached `error`. Tighten or simplify the surrogate, shrink the box or declare a larger `error`. |
+| `unresolved bound_too_loose` | The work budget ran out (4096 cells, or a surrogate too large to differentiate), or the Grönwall bound reached `error` on some piece. Tighten or simplify the surrogate, shrink the box or declare a larger `error`. |
 
 Discharge a `NumericalApproximation` premise that states the same `ode` proposition. Its consumers then rest on the checked bound instead of an unproved approximation. Lean cannot check `ode` goals.
 

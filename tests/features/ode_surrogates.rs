@@ -88,15 +88,22 @@ claim oscillator:
   by ode_residual
 "#,
     );
-    for name in ["decay", "growth", "oscillator"] {
+    for (name, states) in [
+        ("decay", &["y"][..]),
+        ("growth", &["y"]),
+        ("oscillator", &["x", "v"]),
+    ] {
         expect(&report, name, "conditional_result");
         let measures = &report.findings[name].measures;
-        let error = q_from_str(&measures["error.hi"]).unwrap();
-        assert!(error < q_from_str("0.0001").unwrap(), "{measures:?}");
-        assert!(q_from_str(&measures["residual.hi"]).unwrap() <= q_from_str("0.00003").unwrap());
+        for state in states {
+            let error = q_from_str(&measures[&format!("error.{state}.hi")]).unwrap();
+            assert!(error < q_from_str("0.0001").unwrap(), "{measures:?}");
+            let residual = q_from_str(&measures[&format!("residual.{state}.hi")]).unwrap();
+            assert!(residual <= q_from_str("0.00003").unwrap(), "{measures:?}");
+        }
     }
     // The exact errors at t = 1 are 3.1e-6 (growth) and below 2.5e-7 (decay at k = 1).
-    let growth = q_from_str(&report.findings["growth"].measures["error.hi"]).unwrap();
+    let growth = q_from_str(&report.findings["growth"].measures["error.y.hi"]).unwrap();
     assert!(growth > q_from_str("0.0000031").unwrap());
     assert_eq!(
         report.findings["decay"].measures["log_norm.hi"], "-1/2",
@@ -126,7 +133,7 @@ claim dimensional:
 "#,
     );
     expect(&report, "tolerant", "conditional_result");
-    let defect = q_from_str(&report.findings["tolerant"].measures["initial_defect.hi"]).unwrap();
+    let defect = q_from_str(&report.findings["tolerant"].measures["initial_defect.y.hi"]).unwrap();
     assert!(defect >= q_from_str("0.00002").unwrap());
     expect(&report, "too_tolerant", "conflict");
     assert!(detail(&report, "too_tolerant").contains("initial value"));
@@ -148,6 +155,142 @@ claim dimensional:
         "{:?}",
         wrong.diagnostics
     );
+}
+
+#[test]
+fn states_of_different_dimensions_carry_their_own_bounds() {
+    let report = report(
+        r#"
+claim per_state:
+  ode t in [0 s, 1 s] {
+    x' = v from 0 m approx t * 1 m/s residual <= 0.001 m/s, error <= 1 cm,
+    v' = 0 m/s^2 from 1 m/s approx 1 m/s residual <= 0.001 m/s^2, error <= 1 cm/s
+  }
+  by ode_residual
+
+claim one_shared:
+  ode t in [0, 1] {
+    x' = v from 0 approx t - t^3 / 6 + t^5 / 120 - t^7 / 5040 residual <= 0.00003, error <= 0.0002,
+    v' = -x from 1 approx 1 - t^2 / 2 + t^4 / 24 - t^6 / 720 + t^8 / 40320
+  } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+"#,
+    );
+    expect(&report, "per_state", "conditional_result");
+    let measures = &report.findings["per_state"].measures;
+    assert!(measures.contains_key("error.x.hi") && measures.contains_key("error.v.hi"));
+    expect(&report, "one_shared", "conditional_result");
+    let measures = &report.findings["one_shared"].measures;
+    assert!(q_from_str(&measures["error.x.hi"]).unwrap() < q_from_str("0.0002").unwrap());
+    assert!(q_from_str(&measures["error.v.hi"]).unwrap() < q_from_str("0.0001").unwrap());
+}
+
+const PIECEWISE: &str = r#"
+claim piecewise: forall k in [0.5, 1],
+  ode t in [0, 2] { y' = -k * y from 1 }
+  on [0, 1] { y approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  on [1, 2] { y approx decay_hat(1, k) * decay_hat(t - 1, k) } residual <= 0.0001, error <= 0.001
+  by ode_residual
+
+claim knot_jump: forall k in [0.5, 1],
+  ode t in [0, 2] { y' = -k * y from 1 }
+  on [0, 1] { y approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  on [1, 2] { y approx 1.01 * decay_hat(1, k) * decay_hat(t - 1, k) } residual <= 0.0001, error <= 0.001
+  by ode_residual
+
+claim gap: forall k in [0.5, 1],
+  ode t in [0, 2] { y' = -k * y from 1 }
+  on [0, 1] { y approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  on [1.5, 2] { y approx decay_hat(1.5, k) * decay_hat(t - 1.5, k) } residual <= 0.0001, error <= 0.001
+  by ode_residual
+
+claim overrun: forall k in [0.5, 1],
+  ode t in [0, 1] { y' = -k * y from 1 }
+  on [0, 1] { y approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  on [1, 2] { y approx decay_hat(1, k) * decay_hat(t - 1, k) } residual <= 0.0001, error <= 0.001
+  by ode_residual
+
+claim tight_knot: forall k in [0.5, 1],
+  ode t in [0, 2] { y' = -k * y from 1 }
+  on [0, 1] { y approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  on [1, 2] { y approx decay_hat(1, k) * decay_hat(t - 1, k) } residual <= 0.0001, error <= 0.0000001
+  by ode_residual
+"#;
+
+#[test]
+fn piecewise_surrogates_chain_the_error_across_exactly_contiguous_knots() {
+    let report = report(PIECEWISE);
+    expect(&report, "piecewise", "conditional_result");
+    let measures = &report.findings["piecewise"].measures;
+    assert!(q_from_str(&measures["error.y.hi"]).unwrap() < q_from_str("0.001").unwrap());
+    for key in ["piece.0.cells", "piece.1.error_fraction.hi"] {
+        assert!(measures.contains_key(key), "{measures:?}");
+    }
+    expect(&report, "knot_jump", "conflict");
+    assert!(detail(&report, "knot_jump").contains("jumps by more than"));
+    for name in ["gap", "overrun"] {
+        refused(&report, name, RefusalReason::DomainViolation);
+        assert!(detail(&report, name).contains("tile"), "{name}");
+    }
+    assert!(detail(&report, "gap").contains("should start at 1"));
+    too_loose(&report, "tight_knot");
+    assert!(detail(&report, "tight_knot").contains("on the piece [1, 2]"));
+}
+
+#[test]
+fn surrogates_are_inline_on_every_equation_or_listed_in_pieces() {
+    let diagnostics = |text: &str| {
+        check(
+            &[SourceFile::new("ode.plumb", format!("{DECAY}{text}"))],
+            &MemoryStore::default(),
+        )
+        .diagnostics
+    };
+    for (source, code, message) in [
+        (
+            "claim c:\n  ode t in [0, 1] { y' = -y from 1 approx 1 - t } residual <= 1, error <= 1\n  on [0, 1] { y approx 1 - t } residual <= 1, error <= 1\n  by ode_residual\n",
+            "P0110",
+            "cannot combine",
+        ),
+        (
+            "claim c:\n  ode t in [0, 1] { x' = 0 from 1 approx 1, y' = 0 from 1 } residual <= 1, error <= 1\n  by ode_residual\n",
+            "P0110",
+            "every equation",
+        ),
+        (
+            "claim c:\n  ode t in [0, 1] { y' = 0 from 1 approx 1 }\n  by ode_residual\n",
+            "P0106",
+            "no residual and error bounds",
+        ),
+        (
+            "claim c:\n  ode t in [0, 1] { y' = 0 from 1 approx 1 residual <= 1, error <= 1 } residual <= 1, error <= 1\n  by ode_residual\n",
+            "P0105",
+            "applies to none",
+        ),
+        (
+            "claim c:\n  ode t in [0, 1] { x' = 0 from 1, y' = 0 from 1 }\n  on [0, 1] { x approx 1 } residual <= 1, error <= 1\n  by ode_residual\n",
+            "P0106",
+            "no surrogate for `y`",
+        ),
+        (
+            "claim c:\n  ode t in [0, 1] { y' = 0 from 1 }\n  on [0, 1] { y approx 1, z approx 1 } residual <= 1, error <= 1\n  by ode_residual\n",
+            "P0120",
+            "not a state",
+        ),
+        (
+            "claim c:\n  ode t in [0, 1] { y' = 0 from 1 }\n  by ode_residual\n",
+            "P0102",
+            "on [a, b]",
+        ),
+    ] {
+        let found = diagnostics(source);
+        assert!(
+            found
+                .iter()
+                .any(|d| d.code.as_str() == code && d.message.contains(message)),
+            "{source}: {found:?}"
+        );
+    }
 }
 
 #[test]
@@ -274,7 +417,7 @@ claim oversized: forall k in [0, 1],
     assert!(
         report.findings["tight_error"]
             .measures
-            .contains_key("error.hi")
+            .contains_key("error.y.hi")
     );
 }
 
@@ -317,7 +460,7 @@ fn ode_goals_need_the_ode_checker_and_consistent_dimensions() {
     );
     assert!(
         mixed.diagnostics.iter().any(|d| d.code.as_str() == "P0301"
-            && d.message.contains("share one dimension")
+            && d.message.contains("one residual bound and one error bound")
             && d.message.contains("`v`")),
         "{:?}",
         mixed.diagnostics

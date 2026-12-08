@@ -5,8 +5,8 @@ pub use format::format;
 pub use format::{
     bindings_text, expr_text, input_bound_text, quoted, replacement_budget_text, type_text,
 };
-pub(crate) use sexpr::dump_item;
 pub use sexpr::{dump, dump_binding, dump_expr};
+pub(crate) use sexpr::{dump_item, dump_ode};
 pub(crate) use sexpr::{dump_replacement_budget, fit_header, sexpr};
 
 use crate::ast::*;
@@ -2104,6 +2104,7 @@ impl<'a> Parser<'a> {
             )));
         }
         let open = self.expect(TokenKind::LBrace, "`{`")?;
+        let mut inline = Vec::new();
         let equations = self.list(|p| {
             let state = p.ident()?;
             p.expect(TokenKind::Prime, "`'`")?;
@@ -2112,19 +2113,95 @@ impl<'a> Parser<'a> {
             p.eat_word("from").ok_or_else(|| p.expected("`from`"))?;
             let initial = p.expr()?;
             let within = p.eat_word("within").map(|_| p.expr()).transpose()?;
-            p.eat_word("approx").ok_or_else(|| p.expected("`approx`"))?;
-            let surrogate = p.expr()?;
+            if p.eat_word("approx").is_some() {
+                let value = p.expr()?;
+                let bounds = p.ode_bounds()?;
+                inline.push(OdeSurrogate {
+                    state: state.clone(),
+                    value,
+                    bounds,
+                });
+            }
             Ok(OdeEquation {
                 state,
                 rhs,
                 initial,
                 within,
-                surrogate,
             })
         })?;
         self.close(TokenKind::RBrace, "`}`", open)?;
-        self.eat_word("residual")
-            .ok_or_else(|| self.expected("`residual`"))?;
+        let pieces = if inline.is_empty() {
+            if !self.at_word("on") {
+                return Err(self.expected("`on [a, b] { ... }` surrogate pieces"));
+            }
+            let mut pieces = Vec::new();
+            while let Some(on) = self.eat_word("on") {
+                let open = self.expect(TokenKind::LBracket, "`[`")?;
+                let lo = self.expr()?;
+                self.expect(TokenKind::Comma, "`,`")?;
+                let hi = self.expr()?;
+                self.close(TokenKind::RBracket, "`]`", open)?;
+                let open = self.expect(TokenKind::LBrace, "`{`")?;
+                let surrogates = self.list(|p| {
+                    let state = p.ident()?;
+                    p.eat_word("approx").ok_or_else(|| p.expected("`approx`"))?;
+                    let value = p.expr()?;
+                    let bounds = p.ode_bounds()?;
+                    Ok(OdeSurrogate {
+                        state,
+                        value,
+                        bounds,
+                    })
+                })?;
+                self.close(TokenKind::RBrace, "`}`", open)?;
+                let bounds = self.ode_bounds()?;
+                pieces.push(OdePiece {
+                    on: Some(OdeSpan { lo, hi, span: on }),
+                    surrogates,
+                    bounds,
+                });
+            }
+            pieces
+        } else if inline.len() < equations.len() {
+            let missing = equations
+                .iter()
+                .find(|eq| !inline.iter().any(|s| s.state.text == eq.state.text))
+                .map_or(var.span, |eq| eq.state.span);
+            return Err(Box::new(Diagnostic::syntax_error(
+                Code::MalformedGoal,
+                missing,
+                "give every equation a surrogate with `approx`, or none and list the surrogates in `on [a, b] { ... }` pieces",
+                "write `y' = F from y0 approx s` for each state",
+            )));
+        } else {
+            let bounds = self.ode_bounds()?;
+            if let Some(on) = self.eat_word("on") {
+                return Err(Box::new(Diagnostic::syntax_error(
+                    Code::MalformedGoal,
+                    on,
+                    "cannot combine inline `approx` surrogates with piecewise `on [a, b]` clauses",
+                    "supply surrogates either inline on every equation or in `on [a, b] { ... }` pieces after `}`",
+                )));
+            }
+            vec![OdePiece {
+                on: None,
+                surrogates: inline,
+                bounds,
+            }]
+        };
+        Ok(Ode {
+            var,
+            domain,
+            equations,
+            pieces,
+        })
+    }
+
+    /// An optional `residual <= eps, error <= delta`.
+    fn ode_bounds(&mut self) -> Parsed<Option<OdeBounds>> {
+        if self.eat_word("residual").is_none() {
+            return Ok(None);
+        }
         self.expect(TokenKind::Le, "`<=`")?;
         let residual = self.expr()?;
         self.expect(TokenKind::Comma, "`,`")?;
@@ -2132,13 +2209,7 @@ impl<'a> Parser<'a> {
             .ok_or_else(|| self.expected("`error`"))?;
         self.expect(TokenKind::Le, "`<=`")?;
         let error = self.expr()?;
-        Ok(Ode {
-            var,
-            domain,
-            equations,
-            residual,
-            error,
-        })
+        Ok(Some(OdeBounds { residual, error }))
     }
 
     fn domain(&mut self) -> Parsed<Domain> {

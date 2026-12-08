@@ -726,6 +726,8 @@ claim oscillator:
   by ode_residual
 ```
 
+A surrogate can carry its own `residual <= eps, error <= delta`. Surrogates can also come in contiguous pieces after a system declared without them, `ode t in [0, 2] { y' = -y from 1 } on [0, 1] { y approx s0 } residual <= eps, error <= delta on [1, 2] { y approx s1 } residual <= eps, error <= delta`.
+
 **`compare`** tests one or more observables against a model: a `theory` (each observed role is produced by the theory's one prediction onto it, or by a chain of rules), a named prediction group (which must target every observed role), another observable `obs1 ~ obs2`, or a `condition`:
 
 ```plumb

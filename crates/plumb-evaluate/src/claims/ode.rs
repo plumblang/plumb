@@ -1,65 +1,72 @@
 //! `ode_residual`: a surrogate certificate for an initial-value problem y' = F(t, y; p).
 //!
-//! Over every cell of the (t, p) box the residual r = yhat' - F(t, yhat; p) is enclosed in
-//! Taylor-model form and must lie in [-eps, eps]. On the tube T = {|y - yhat(t; p)|_inf <= delta}
-//! the logarithmic norm mu_inf(dF/dy) = max_i (J_ii + sum_{j != i} |J_ij|) is bounded above by
-//! interval evaluation. While the solution stays in T, the error e = y - yhat obeys
-//! D+|e| <= mu |e| + eps, so on a slab of width h starting from |e| <= e0
-//!   |e(t)| <= (e0 + eps h) max(1, exp(mu h))   and   |e(end)| <= e0 exp(mu h) + eps h max(1, exp(mu h)).
-//! A chained bound strictly below delta keeps the solution inside T on the whole interval, so it
-//! exists, is unique and stays within delta of the surrogate.
+//! Errors are measured in the weighted norm E = max_i |e_i| / delta_i of each piece. Over every
+//! cell of the (t, p) box the residual r_i = yhat_i' - F_i(t, yhat; p) is enclosed in Taylor-model
+//! form and must lie in [-eps_i, eps_i]. On the tube T = {|y_i - yhat_i(t; p)| <= delta_i} the
+//! weighted logarithmic norm mu = max_i (J_ii + sum_{j != i} |J_ij| delta_j / delta_i) is bounded
+//! above by interval evaluation. While the solution stays in T, D+E <= mu E + rho with
+//! rho = max_i |r_i| / delta_i, so on a slab of width h starting from E <= E0
+//!   E(t) <= (E0 + rho h) max(1, exp(mu h))   and   E(end) <= E0 exp(mu h) + rho h max(1, exp(mu h)).
+//! A chained bound strictly below 1 keeps the solution inside T on the whole piece, so it exists,
+//! is unique and stays within delta of the surrogate. The next piece starts from the end error
+//! plus the jump between the surrogates at the knot.
 
 use super::*;
 use crate::num::TaylorModel;
 use plumb_syntax::ast::Ode;
 
 const ORDER: u8 = 5;
-#[doc(hidden)]
-pub const MAX_ODE_CELLS: usize = 4_096;
+const MAX_ODE_CELLS: usize = 4_096;
 
-/// The lowered certificate: surrogates, their slopes, right-hand sides, initial defects and Jacobian
-/// entries as expressions in the
-/// independent variable, the box parameters and (for the Jacobian) the states.
-#[doc(hidden)]
-pub struct OdeCertificate {
-    pub time: String,
-    pub params: Vec<String>,
-    pub states: Vec<String>,
-    /// Cell 0 is the independent variable; the rest follow `params`.
-    pub domain: Vec<(Q, Q)>,
-    pub surrogates: Vec<Scalar>,
-    /// The derivatives of the surrogates along the independent variable.
-    pub slopes: Vec<Scalar>,
+/// The lowered certificate. Every cell lists the independent variable first and then `params`;
+/// the pieces partition the interval in order.
+struct OdeCertificate {
+    time: String,
+    params: Vec<String>,
+    states: Vec<String>,
+    /// The parameter box.
+    parameters: Vec<(Q, Q)>,
     /// The right-hand sides, in the independent variable, the parameters and the states.
-    pub rhs: Vec<Scalar>,
-    /// yhat - y0, read on the face at t0.
-    pub defects: Vec<Scalar>,
+    rhs: Vec<Scalar>,
+    /// dF_i/dy_j.
+    jacobian: Vec<Vec<Scalar>>,
     /// The radius of the set of initial values around y0, per state.
-    pub within: Vec<Q>,
-    pub jacobian: Vec<Vec<Scalar>>,
-    pub epsilon: Q,
-    pub delta: Q,
+    within: Vec<Q>,
+    pieces: Vec<Piece>,
 }
 
-#[doc(hidden)]
-#[derive(Debug)]
-pub enum OdeVerdict {
-    Certified(Box<OdeBounds>),
-    /// A certified point where a residual or the initial defect breaks its bound.
+struct Piece {
+    span: (Q, Q),
+    surrogates: Vec<Scalar>,
+    /// The derivatives of the surrogates along the independent variable.
+    slopes: Vec<Scalar>,
+    /// Read at the piece's start: yhat - y0 on the first piece, the jump yhat_k - yhat_{k-1} on
+    /// later ones.
+    starts: Vec<Scalar>,
+    epsilon: Vec<Q>,
+    delta: Vec<Q>,
+}
+
+enum OdeVerdict {
+    Certified(Vec<PieceBounds>),
+    /// A certified point where a residual, an initial value or a knot breaks its bound.
     Violated(String),
     /// A point of the box or of the tube where the claim's expressions are undefined.
     Undefined(String),
-    Unresolved(String, Option<Box<OdeBounds>>),
+    Unresolved(String, Vec<PieceBounds>),
 }
 
-#[doc(hidden)]
+/// What one piece certified. Ratios are fractions of each state's error bound on the piece.
 #[derive(Debug, Clone)]
-pub struct OdeBounds {
-    pub cells: usize,
-    pub residual: Q,
-    pub defect: Q,
-    pub log_norm: Q,
-    pub error: Q,
+struct PieceBounds {
+    cells: usize,
+    residual: Vec<Q>,
+    /// What the piece starts from, per state: |yhat - y0| + within, or the jump plus the previous
+    /// piece's end error.
+    start: Vec<Q>,
+    log_norm: Q,
+    error_ratio: Q,
+    end_ratio: Q,
 }
 
 type Cell = Vec<Interval>;
@@ -71,6 +78,7 @@ struct Along {
 
 struct Accepted {
     time: Interval,
+    /// max_i |r_i| / delta_i over the cell.
     residual: Q,
     log_norm: Q,
 }
@@ -81,6 +89,14 @@ fn upper_abs(x: &Interval) -> Q {
 
 fn midpoint(cell: &[Interval]) -> Vec<Q> {
     cell.iter().map(|x| (&x.lo + &x.hi) / q_int(2)).collect()
+}
+
+fn meet(tm: Option<Interval>, iv: Option<Interval>) -> Option<Interval> {
+    // Disjoint enclosures cannot both be sound, so they enclose nothing and the cell is split.
+    match (tm, iv) {
+        (Some(a), Some(b)) => a.intersection(&b),
+        (a, b) => a.or(b),
+    }
 }
 
 impl OdeCertificate {
@@ -125,44 +141,46 @@ impl OdeCertificate {
             .join(", ")
     }
 
-    /// The enclosure of `value` over the cell: Taylor-model form first, plain intervals second.
-    /// Disjoint enclosures cannot both be sound, so they enclose nothing and the cell is split.
+    /// The enclosure of `value` over the cell: Taylor-model form met with plain intervals.
     fn enclose(&self, value: &Scalar, cell: &[Interval]) -> Option<Interval> {
-        let tm = value.taylor_with(&self.models(cell)).map(|m| m.range());
-        let iv = value.interval_with(&self.intervals(cell, &[]));
-        match (tm, iv) {
-            (Some(a), Some(b)) => a.intersection(&b),
-            (a, b) => a.or(b),
-        }
+        meet(
+            value.taylor_with(&self.models(cell)).map(|m| m.range()),
+            value.interval_with(&self.intervals(cell, &[])),
+        )
     }
 
-    /// The surrogates over the cell as Taylor models and as intersected enclosures, computed once
-    /// so the right-hand sides read the states without substituting the surrogates into them.
-    fn along(&self, cell: &[Interval]) -> Along {
+    /// The surrogates over the cell as Taylor models and as met enclosures, computed once so the
+    /// right-hand sides read the states without substituting the surrogates into them.
+    fn along(&self, piece: &Piece, cell: &[Interval]) -> Along {
         let models = self.models(cell);
-        let models: Option<Vec<TaylorModel>> = self
+        let models: Option<Vec<TaylorModel>> = piece
             .surrogates
             .iter()
             .map(|s| s.taylor_with(&models))
             .collect();
-        let ranges = self
+        let ranges = piece
             .surrogates
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                let tm = models.as_ref().map(|m| m[i].range());
-                match (tm, s.interval_with(&self.intervals(cell, &[]))) {
-                    (Some(a), Some(b)) => a.intersection(&b),
-                    (a, b) => a.or(b),
-                }
+                meet(
+                    models.as_ref().map(|m| m[i].range()),
+                    s.interval_with(&self.intervals(cell, &[])),
+                )
             })
             .collect();
         Along { models, ranges }
     }
 
     /// The residual yhat_i' - F_i(t, yhat) over the cell, in Taylor-model form with the states
-    /// bound to the surrogates' models, intersected with its interval enclosure.
-    fn residual(&self, i: usize, cell: &[Interval], along: &Along) -> Option<Interval> {
+    /// bound to the surrogates' models, met with its interval enclosure.
+    fn residual(
+        &self,
+        piece: &Piece,
+        i: usize,
+        cell: &[Interval],
+        along: &Along,
+    ) -> Option<Interval> {
         let tm = along.models.as_ref().and_then(|states| {
             let models = self.models(cell);
             let vars = |name: &str| match self.states.iter().position(|s| s == name) {
@@ -170,7 +188,7 @@ impl OdeCertificate {
                 None => models(name),
             };
             Some(
-                self.slopes[i]
+                piece.slopes[i]
                     .taylor_with(&vars)?
                     .sub(&self.rhs[i].taylor_with(&vars)?)
                     .range(),
@@ -179,21 +197,18 @@ impl OdeCertificate {
         let iv = along.ranges.as_ref().and_then(|states| {
             let vars = self.intervals(cell, states);
             Some(
-                self.slopes[i]
+                piece.slopes[i]
                     .interval_with(&vars)?
                     .sub(&self.rhs[i].interval_with(&vars)?),
             )
         });
-        match (tm, iv) {
-            (Some(a), Some(b)) => a.intersection(&b),
-            (a, b) => a.or(b),
-        }
+        meet(tm, iv)
     }
 
-    fn split(&self, cell: &[Interval]) -> (Cell, Cell) {
+    fn split(&self, cell: &[Interval], domain: &[(Q, Q)]) -> (Cell, Cell) {
         let widest = cell
             .iter()
-            .zip(&self.domain)
+            .zip(domain)
             .map(|(x, (lo, hi))| {
                 // A point axis (`forall k in [1, 1]`) never splits; time always has positive length.
                 if lo == hi {
@@ -216,188 +231,291 @@ impl OdeCertificate {
         (lower, upper)
     }
 
-    fn log_norm(&self, cell: &[Interval], tube: &[Interval]) -> Option<Q> {
+    /// The logarithmic norm in the norm max_i |e_i| / delta_i:
+    /// max_i (J_ii + sum_{j != i} |J_ij| delta_j / delta_i).
+    fn log_norm(&self, piece: &Piece, cell: &[Interval], tube: &[Interval]) -> Option<Q> {
         let vars = self.intervals(cell, tube);
         let mut worst: Option<Q> = None;
         for (i, row) in self.jacobian.iter().enumerate() {
             let mut sum = q_zero();
             for (j, entry) in row.iter().enumerate() {
                 let value = entry.interval_with(&vars)?;
-                sum += if i == j { value.hi } else { upper_abs(&value) };
+                sum += if i == j {
+                    value.hi
+                } else {
+                    upper_abs(&value) * &piece.delta[j] / &piece.delta[i]
+                };
             }
             worst = Some(worst.map_or(sum.clone(), |w| w.max(sum)));
         }
         worst
     }
 
-    fn tube(&self, along: &Along) -> Option<Vec<Interval>> {
-        let radius = Interval::new(-&self.delta, self.delta.clone());
+    fn tube(&self, piece: &Piece, along: &Along) -> Option<Vec<Interval>> {
         Some(
             along
                 .ranges
                 .as_ref()?
                 .iter()
-                .map(|s| s.add(&radius))
+                .zip(&piece.delta)
+                .map(|(s, delta)| s.add(&Interval::new(-delta, delta.clone())))
                 .collect(),
         )
     }
 
-    /// The largest initial defect over the cell's face at t0, or `None` to split the cell.
-    fn initial_defect(&self, cell: &[Interval]) -> Result<Option<Q>, OdeVerdict> {
+    /// The largest start defect per state over the cell's face at the piece's start, plus
+    /// `carry`, or `None` to split the cell. On the first piece a point where some initial value
+    /// lies beyond the error bound is a conflict; on a later piece, a point where the jump exceeds
+    /// the previous piece's certified end error plus this piece's error bound.
+    fn start(
+        &self,
+        k: usize,
+        cell: &[Interval],
+        carry: &[Q],
+    ) -> Result<Option<Vec<Q>>, OdeVerdict> {
+        let piece = &self.pieces[k];
         let mut face = cell.to_vec();
-        face[0] = Interval::point(self.domain[0].0.clone());
+        face[0] = Interval::point(piece.span.0.clone());
         let point = self.point(&face);
-        let mut bound = q_zero();
-        for ((state, d), within) in self.states.iter().zip(&self.defects).zip(&self.within) {
+        let mut bounds = Vec::new();
+        for (i, (state, d)) in self.states.iter().zip(&piece.starts).enumerate() {
             let at_point = d.interval_with(&self.intervals(&point, &[]));
-            // Some initial value of the set lies |d| + within from the surrogate.
-            let reach = &self.delta - within;
-            if let Some(value) = &at_point
-                && (value.lo > reach || -&value.hi > reach)
-            {
-                return Err(OdeVerdict::Violated(format!(
-                    "the surrogate for `{}` misses an initial value by more than {} at {}",
-                    display_name(state),
-                    show(&self.delta),
-                    self.describe(&point)
-                )));
+            if let Some(value) = &at_point {
+                let distance = value.abs().lo;
+                let beyond = if k == 0 {
+                    distance + &carry[i] > piece.delta[i]
+                } else {
+                    distance - &carry[i] > piece.delta[i]
+                };
+                if beyond {
+                    return Err(OdeVerdict::Violated(if k == 0 {
+                        format!(
+                            "the surrogate for `{}` misses an initial value by more than {} at {}",
+                            display_name(state),
+                            show(&piece.delta[i]),
+                            self.describe(&point)
+                        )
+                    } else {
+                        format!(
+                            "the surrogate for `{}` jumps by more than the certified error of the previous piece plus {} at the knot {}",
+                            display_name(state),
+                            show(&piece.delta[i]),
+                            self.describe(&point)
+                        )
+                    }));
+                }
             }
             let Some(range) = self.enclose(d, &face) else {
                 if at_point.is_none() {
                     return Err(OdeVerdict::Undefined(format!(
-                        "the initial value of `{}` is undefined at {}",
+                        "the {} of `{}` is undefined at {}",
+                        if k == 0 { "initial value" } else { "surrogate" },
                         display_name(state),
                         self.describe(&point)
                     )));
                 }
                 return Ok(None);
             };
-            bound = bound.max(upper_abs(&range) + within);
+            bounds.push(upper_abs(&range) + &carry[i]);
         }
-        Ok(Some(bound))
+        Ok(Some(bounds))
     }
 
-    #[doc(hidden)]
-    pub fn certify(&self, budget: usize) -> OdeVerdict {
-        let epsilon = Interval::new(-&self.epsilon, self.epsilon.clone());
+    fn certify(&self, budget: usize) -> OdeVerdict {
+        let mut done: Vec<PieceBounds> = Vec::new();
+        let mut used = 0;
+        let mut carry = self.within.clone();
+        for k in 0..self.pieces.len() {
+            let bounds = match self.certify_piece(k, &carry, budget, &mut used) {
+                Ok(bounds) => bounds,
+                Err(OdeVerdict::Unresolved(detail, _)) => {
+                    return OdeVerdict::Unresolved(detail, done);
+                }
+                Err(verdict) => return verdict,
+            };
+            let piece = &self.pieces[k];
+            let reached = bounds.error_ratio >= q_one();
+            carry = piece
+                .delta
+                .iter()
+                .map(|delta| &bounds.end_ratio * delta)
+                .collect();
+            let worst = bounds.error_ratio.clone();
+            done.push(bounds);
+            if reached {
+                let detail = if self.pieces.len() == 1 && self.states.len() == 1 {
+                    format!(
+                        "the residual holds, but the Grönwall bound {} does not fall below {}",
+                        show(&(&worst * &piece.delta[0])),
+                        show(&piece.delta[0])
+                    )
+                } else {
+                    format!(
+                        "the residual holds, but the Grönwall bound reaches {} of the error bounds{}",
+                        show(&worst),
+                        self.on_piece(k)
+                    )
+                };
+                return OdeVerdict::Unresolved(detail, done);
+            }
+        }
+        OdeVerdict::Certified(done)
+    }
+
+    fn on_piece(&self, k: usize) -> String {
+        if self.pieces.len() == 1 {
+            String::new()
+        } else {
+            let (lo, hi) = &self.pieces[k].span;
+            format!(" on the piece [{}, {}]", show(lo), show(hi))
+        }
+    }
+
+    fn certify_piece(
+        &self,
+        k: usize,
+        carry: &[Q],
+        budget: usize,
+        used: &mut usize,
+    ) -> Result<PieceBounds, OdeVerdict> {
+        let piece = &self.pieces[k];
+        let domain: Vec<(Q, Q)> = std::iter::once(piece.span.clone())
+            .chain(self.parameters.iter().cloned())
+            .collect();
         let mut stack: Vec<Cell> = vec![
-            self.domain
+            domain
                 .iter()
                 .map(|(lo, hi)| Interval::new(lo.clone(), hi.clone()))
                 .collect(),
         ];
         let mut accepted = Vec::new();
-        let mut defect = q_zero();
-        let mut processed = 0;
-        let t0 = self.domain[0].0.clone();
+        let mut residual = vec![q_zero(); self.states.len()];
+        let mut start = vec![q_zero(); self.states.len()];
+        let mut cells = 0;
         while let Some(cell) = stack.pop() {
-            processed += 1;
-            if processed > budget {
-                return OdeVerdict::Unresolved(
+            cells += 1;
+            *used += 1;
+            if *used > budget {
+                return Err(OdeVerdict::Unresolved(
                     format!(
                         "the work budget of {budget} cells ran out before the residual was enclosed"
                     ),
-                    None,
-                );
+                    Vec::new(),
+                ));
             }
             let point = self.point(&cell);
-            let (along, at_point) = (self.along(&cell), self.along(&point));
+            let (along, at_point) = (self.along(piece, &cell), self.along(piece, &point));
             let ranges: Option<Vec<Interval>> = (0..self.states.len())
-                .map(|i| self.residual(i, &cell, &along))
+                .map(|i| self.residual(piece, i, &cell, &along))
                 .collect();
             let Some(ranges) = ranges else {
                 for (i, state) in self.states.iter().enumerate() {
-                    if self.residual(i, &point, &at_point).is_none() {
-                        return OdeVerdict::Undefined(format!(
+                    if self.residual(piece, i, &point, &at_point).is_none() {
+                        return Err(OdeVerdict::Undefined(format!(
                             "the residual of `{}` is undefined at {}",
                             display_name(state),
                             self.describe(&point)
-                        ));
+                        )));
                     }
                 }
-                let (a, b) = self.split(&cell);
+                let (a, b) = self.split(&cell, &domain);
                 stack.extend([b, a]);
                 continue;
             };
             if !ranges
                 .iter()
-                .all(|r| r.lo >= epsilon.lo && r.hi <= epsilon.hi)
+                .zip(&piece.epsilon)
+                .all(|(r, epsilon)| upper_abs(r) <= *epsilon)
             {
                 for (i, state) in self.states.iter().enumerate() {
-                    if let Some(value) = self.residual(i, &point, &at_point)
-                        && (value.lo > epsilon.hi || value.hi < epsilon.lo)
+                    if let Some(value) = self.residual(piece, i, &point, &at_point)
+                        && value.abs().lo > piece.epsilon[i]
                     {
-                        return OdeVerdict::Violated(format!(
+                        return Err(OdeVerdict::Violated(format!(
                             "the residual of `{}` at {} lies in [{}, {}], beyond the bound {}",
                             display_name(state),
                             self.describe(&point),
                             show(&value.round_for_measure().lo),
                             show(&value.round_for_measure().hi),
-                            show(&self.epsilon)
-                        ));
+                            show(&piece.epsilon[i])
+                        )));
                     }
                 }
-                let (a, b) = self.split(&cell);
+                let (a, b) = self.split(&cell, &domain);
                 stack.extend([b, a]);
                 continue;
             }
-            let tube = self.tube(&along);
-            let Some(log_norm) = tube.as_ref().and_then(|tube| self.log_norm(&cell, tube)) else {
-                let slice = self.tube(&at_point);
+            let tube = self.tube(piece, &along);
+            let Some(log_norm) = tube
+                .as_ref()
+                .and_then(|tube| self.log_norm(piece, &cell, tube))
+            else {
+                let slice = self.tube(piece, &at_point);
                 if slice
                     .as_ref()
-                    .and_then(|slice| self.log_norm(&point, slice))
+                    .and_then(|slice| self.log_norm(piece, &point, slice))
                     .is_none()
                 {
-                    return OdeVerdict::Undefined(format!(
-                        "the right-hand side has no certified Lipschitz bound (a bounded Jacobian) within {} of the surrogate at {}",
-                        show(&self.delta),
+                    return Err(OdeVerdict::Undefined(format!(
+                        "the right-hand side has no certified Lipschitz bound (a bounded Jacobian) within the error bound of the surrogate at {}",
                         self.describe(&point)
-                    ));
+                    )));
                 }
-                let (a, b) = self.split(&cell);
+                let (a, b) = self.split(&cell, &domain);
                 stack.extend([b, a]);
                 continue;
             };
-            if cell[0].lo == t0 {
-                match self.initial_defect(&cell) {
-                    Ok(Some(bound)) => defect = defect.max(bound),
-                    Ok(None) => {
-                        let (a, b) = self.split(&cell);
+            if cell[0].lo == piece.span.0 {
+                match self.start(k, &cell, carry)? {
+                    Some(bounds) => {
+                        for (s, b) in start.iter_mut().zip(bounds) {
+                            *s = s.clone().max(b);
+                        }
+                    }
+                    None => {
+                        let (a, b) = self.split(&cell, &domain);
                         stack.extend([b, a]);
                         continue;
                     }
-                    Err(verdict) => return verdict,
                 }
+            }
+            let mut ratio = q_zero();
+            for (i, r) in ranges.iter().enumerate() {
+                residual[i] = residual[i].clone().max(upper_abs(r));
+                ratio = ratio.max(upper_abs(r) / &piece.delta[i]);
             }
             accepted.push(Accepted {
                 time: cell[0].clone(),
-                residual: ranges.iter().map(upper_abs).fold(q_zero(), Q::max),
+                residual: ratio,
                 log_norm,
             });
         }
-        let bounds = gronwall(&accepted, defect, processed);
-        match bounds {
-            Some(bounds) if bounds.error < self.delta => OdeVerdict::Certified(Box::new(bounds)),
-            Some(bounds) => OdeVerdict::Unresolved(
-                format!(
-                    "the residual holds, but the Grönwall bound {} does not fall below {}",
-                    show(&bounds.error),
-                    show(&self.delta)
-                ),
-                Some(Box::new(bounds)),
-            ),
-            None => OdeVerdict::Unresolved(
+        let start_ratio = start
+            .iter()
+            .zip(&piece.delta)
+            .map(|(s, delta)| s / delta)
+            .fold(q_zero(), Q::max);
+        let Some((log_norm, error_ratio, end_ratio)) = gronwall(&accepted, start_ratio) else {
+            return Err(OdeVerdict::Unresolved(
                 "the Grönwall factor exp(mu h) could not be enclosed".into(),
-                None,
-            ),
-        }
+                Vec::new(),
+            ));
+        };
+        Ok(PieceBounds {
+            cells,
+            residual,
+            start,
+            log_norm,
+            error_ratio,
+            end_ratio,
+        })
     }
 }
 
-/// Chains the slab bounds along t. Each slab takes the largest residual and logarithmic norm of
-/// the accepted cells that cover it, uniformly over the parameters.
-fn gronwall(accepted: &[Accepted], defect: Q, cells: usize) -> Option<OdeBounds> {
+/// Chains the slab bounds along t from the weighted start error. Each slab takes the largest
+/// weighted residual and logarithmic norm of the accepted cells that cover it, uniformly over the
+/// parameters. Returns the largest logarithmic norm, the largest error and the error at the end.
+fn gronwall(accepted: &[Accepted], start: Q) -> Option<(Q, Q, Q)> {
     let mut cuts: Vec<Q> = accepted
         .iter()
         .flat_map(|cell| [cell.time.lo.clone(), cell.time.hi.clone()])
@@ -405,9 +523,8 @@ fn gronwall(accepted: &[Accepted], defect: Q, cells: usize) -> Option<OdeBounds>
     cuts.sort();
     cuts.dedup();
     let bits = crate::num::interval_bits();
-    let mut error = Interval::point(defect.clone());
-    let mut worst = defect.clone();
-    let mut residual_max = q_zero();
+    let mut error = Interval::point(start.clone());
+    let mut worst = start;
     let mut log_norm_max: Option<Q> = None;
     for slab in cuts.windows(2) {
         let (a, b) = (&slab[0], &slab[1]);
@@ -421,7 +538,6 @@ fn gronwall(accepted: &[Accepted], defect: Q, cells: usize) -> Option<OdeBounds>
                 Some(log_norm.map_or(cell.log_norm.clone(), |m| m.max(cell.log_norm.clone())));
         }
         let log_norm = log_norm?;
-        residual_max = residual_max.max(residual.clone());
         log_norm_max = Some(log_norm_max.map_or(log_norm.clone(), |m| m.max(log_norm.clone())));
         let h = Interval::point(b - a);
         let growth = Interval::point(log_norm).mul(&h).try_exp()?;
@@ -434,13 +550,7 @@ fn gronwall(accepted: &[Accepted], defect: Q, cells: usize) -> Option<OdeBounds>
         worst = worst.max(within.hi);
         error = Interval::point(error.mul(&growth).add(&drift.mul(&factor)).hi).round_outward(bits);
     }
-    Some(OdeBounds {
-        cells,
-        residual: residual_max,
-        defect,
-        log_norm: log_norm_max?,
-        error: worst,
-    })
+    Some((log_norm_max?, worst, error.hi))
 }
 
 // Short integers print exactly; every other value prints as a rounded decimal, in scientific
@@ -476,31 +586,89 @@ fn display_name(symbol: &str) -> &str {
 }
 
 impl OdeCertificate {
+    fn record(&self, measures: &mut Measures, done: &[PieceBounds]) {
+        if done.is_empty() {
+            return;
+        }
+        let cells: usize = done.iter().map(|b| b.cells).sum();
+        measure(measures, "cells", &q_int(cells as i128));
+        let log_norm = done
+            .iter()
+            .map(|b| b.log_norm.clone())
+            .reduce(Q::max)
+            .unwrap_or_else(q_zero);
+        measure(measures, "log_norm.hi", &log_norm);
+        for (i, state) in self.states.iter().enumerate() {
+            let name = display_name(state);
+            let residual = done
+                .iter()
+                .map(|b| b.residual[i].clone())
+                .fold(q_zero(), Q::max);
+            let error = done
+                .iter()
+                .zip(&self.pieces)
+                .map(|(b, piece)| &b.error_ratio * &piece.delta[i])
+                .fold(q_zero(), Q::max);
+            measure(measures, &format!("residual.{name}.hi"), &residual);
+            measure(measures, &format!("error.{name}.hi"), &error);
+            measure(
+                measures,
+                &format!("initial_defect.{name}.hi"),
+                &done[0].start[i],
+            );
+        }
+        if self.pieces.len() > 1 {
+            for (k, b) in done.iter().enumerate() {
+                measure(
+                    measures,
+                    &format!("piece.{k}.cells"),
+                    &q_int(b.cells as i128),
+                );
+                measure(
+                    measures,
+                    &format!("piece.{k}.error_fraction.hi"),
+                    &b.error_ratio,
+                );
+            }
+        }
+    }
+
     fn disposition(&self, measures: &mut Measures) -> Disposition {
-        let record = |measures: &mut Measures, bounds: &OdeBounds| {
-            measure(measures, "cells", &q_int(bounds.cells as i128));
-            measure(measures, "residual.hi", &bounds.residual);
-            measure(measures, "initial_defect.hi", &bounds.defect);
-            measure(measures, "log_norm.hi", &bounds.log_norm);
-            measure(measures, "error.hi", &bounds.error);
-        };
         match self.certify(MAX_ODE_CELLS) {
-            OdeVerdict::Certified(bounds) => {
-                record(measures, &bounds);
-                conditional(&format!(
-                    "the residual stays within {} on {} cells, and the logarithmic-norm Grönwall bound keeps the solution within {} < {} of the surrogate",
-                    show(&self.epsilon),
-                    bounds.cells,
-                    show(&bounds.error),
-                    show(&self.delta)
-                ))
+            OdeVerdict::Certified(done) => {
+                self.record(measures, &done);
+                let cells: usize = done.iter().map(|b| b.cells).sum();
+                let fraction = done
+                    .iter()
+                    .map(|b| b.error_ratio.clone())
+                    .fold(q_zero(), Q::max);
+                let piece = &self.pieces[0];
+                let uniform = self.pieces.len() == 1
+                    && piece.epsilon.iter().all(|e| e == &piece.epsilon[0])
+                    && piece.delta.iter().all(|d| d == &piece.delta[0]);
+                conditional(&if uniform {
+                    format!(
+                        "the residual stays within {} on {cells} cells, and the logarithmic-norm Grönwall bound keeps the solution within {} < {} of the surrogate",
+                        show(&piece.epsilon[0]),
+                        show(&(&fraction * &piece.delta[0])),
+                        show(&piece.delta[0])
+                    )
+                } else {
+                    format!(
+                        "the residuals stay within their bounds on {cells} cells{}, and the logarithmic-norm Grönwall bound keeps every state below {} times its error bound",
+                        if self.pieces.len() > 1 {
+                            format!(" over {} pieces", self.pieces.len())
+                        } else {
+                            String::new()
+                        },
+                        show(&fraction)
+                    )
+                })
             }
             OdeVerdict::Violated(witness) => conflict(ENCLOSURE, witness),
             OdeVerdict::Undefined(detail) => blocked(RefusalReason::DomainViolation, &detail),
-            OdeVerdict::Unresolved(detail, bounds) => {
-                if let Some(bounds) = &bounds {
-                    record(measures, bounds);
-                }
+            OdeVerdict::Unresolved(detail, done) => {
+                self.record(measures, &done);
                 unresolved(UnresolvedReason::BoundTooLoose, &detail)
             }
         }
@@ -557,7 +725,7 @@ impl<'a> Checker<'a> {
     }
 
     fn lower_ode(&self, expand: &Expand<'a>) -> Lowered<Option<OdeCertificate>> {
-        let Some((ode, scope, params, mut domain)) = self.ode_box(expand)? else {
+        let Some((ode, scope, params, parameters)) = self.ode_box(expand)? else {
             return Ok(None);
         };
         let (t0, t1) = self.ode_range(expand, &scope, &ode.domain)?;
@@ -567,26 +735,12 @@ impl<'a> Checker<'a> {
                 "the `ode` interval must have positive length",
             )));
         }
-        let tolerance = |expr: &Expr| {
-            expand
-                .scalar(expr, &scope)
-                .and_then(|value| value.exact())
-                .filter(Signed::is_positive)
-        };
-        let (Some(epsilon), Some(delta)) = (tolerance(&ode.residual), tolerance(&ode.error)) else {
-            return Err(Box::new(blocked(
-                RefusalReason::DomainViolation,
-                "the residual and error bounds must be positive exact numbers",
-            )));
-        };
+        let exact = |expr: &Expr| expand.scalar(expr, &scope).and_then(|value| value.exact());
         let within = ode
             .equations
             .iter()
             .map(|eq| match &eq.within {
-                Some(expr) => expand
-                    .scalar(expr, &scope)
-                    .and_then(|value| value.exact())
-                    .filter(|q| !q.is_negative()),
+                Some(expr) => exact(expr).filter(|q| !q.is_negative()),
                 None => Some(q_zero()),
             })
             .collect::<Option<Vec<_>>>()
@@ -596,25 +750,20 @@ impl<'a> Checker<'a> {
                     "each initial tolerance after `within` must be a nonnegative exact number",
                 ))
             })?;
+        let spans = self.ode_spans(ode, &exact, (&t0, &t1))?;
         let initials = ode
             .equations
             .iter()
             .map(|eq| expand.scalar(&eq.initial, &scope))
             .collect::<Option<Vec<_>>>();
         let time = format!("@ode:{}", ode.var.text);
-        let mut timed = scope.clone();
-        bind(&mut timed, &ode.var.text, &time, &t0, &t1);
-        let surrogates = ode
-            .equations
-            .iter()
-            .map(|eq| expand.scalar(&eq.surrogate, &timed))
-            .collect::<Option<Vec<_>>>();
         let states: Vec<String> = ode
             .equations
             .iter()
             .map(|eq| format!("@ode:{}", eq.state.text))
             .collect();
-        let mut stated = timed.clone();
+        let mut stated = scope.clone();
+        bind(&mut stated, &ode.var.text, &time, &t0, &t1);
         for (eq, symbol) in ode.equations.iter().zip(&states) {
             stated.rows.remove(&eq.state.text);
             stated
@@ -627,40 +776,166 @@ impl<'a> Checker<'a> {
             .iter()
             .map(|eq| expand.scalar(&eq.rhs, &stated))
             .collect::<Option<Vec<_>>>();
-        let (Some(initials), Some(surrogates), Some(rhs)) = (initials, surrogates, rhs) else {
-            return if expand.nodes.get() == 0 {
+        let lowering_failed = || {
+            if expand.nodes.get() == 0 {
                 Err(Box::new(exhausted()))
             } else {
                 Ok(None)
-            };
+            }
         };
-        let Some((slopes, defects, jacobian)) =
-            lower_system(expand, &time, &states, &surrogates, &rhs, &initials)
-        else {
-            return Err(Box::new(if expand.nodes.get() == 0 {
+        let (Some(initials), Some(rhs)) = (initials, rhs) else {
+            return lowering_failed();
+        };
+        let not_differentiable = || {
+            Box::new(if expand.nodes.get() == 0 {
                 exhausted()
             } else {
                 blocked(
                     RefusalReason::Unsupported,
                     "the surrogates and right-hand sides must be differentiable expressions",
                 )
-            }));
+            })
         };
-        domain.insert(0, (t0, t1));
+        let jacobian = rhs
+            .iter()
+            .map(|f| {
+                states
+                    .iter()
+                    .map(|y| expand.derivative(f, y))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(not_differentiable)?;
+        let mut pieces: Vec<Piece> = Vec::new();
+        for (piece, span) in ode.pieces.iter().zip(spans) {
+            let mut timed = scope.clone();
+            bind(&mut timed, &ode.var.text, &time, &span.0, &span.1);
+            let mut surrogates = Vec::new();
+            let mut epsilon = Vec::new();
+            let mut delta = Vec::new();
+            for eq in &ode.equations {
+                let Some(surrogate) = piece
+                    .surrogates
+                    .iter()
+                    .find(|s| s.state.text == eq.state.text)
+                else {
+                    return Ok(None);
+                };
+                let Some(bounds) = Ode::bounds(piece, surrogate) else {
+                    return Ok(None);
+                };
+                let positive = |expr: &Expr| exact(expr).filter(Signed::is_positive);
+                let (Some(e), Some(d)) = (positive(&bounds.residual), positive(&bounds.error))
+                else {
+                    return Err(Box::new(blocked(
+                        RefusalReason::DomainViolation,
+                        "the residual and error bounds must be positive exact numbers",
+                    )));
+                };
+                epsilon.push(e);
+                delta.push(d);
+                let Some(value) = expand.scalar(&surrogate.value, &timed) else {
+                    return lowering_failed();
+                };
+                surrogates.push(value);
+            }
+            let slopes = surrogates
+                .iter()
+                .map(|s| expand.derivative(s, &time))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(not_differentiable)?;
+            let before = match pieces.last() {
+                Some(previous) => &previous.surrogates,
+                None => &initials,
+            };
+            let starts = surrogates
+                .iter()
+                .zip(before)
+                .map(|(s, b)| Scalar::binary(BinOp::Sub, s.clone(), b.clone()))
+                .collect();
+            pieces.push(Piece {
+                span,
+                surrogates,
+                slopes,
+                starts,
+                epsilon,
+                delta,
+            });
+        }
         Ok(Some(OdeCertificate {
             time,
             params,
             states,
-            domain,
-            surrogates,
-            slopes,
+            parameters,
             rhs,
-            defects,
-            within,
             jacobian,
-            epsilon,
-            delta,
+            within,
+            pieces,
         }))
+    }
+
+    /// The pieces' intervals, which must tile [t0, t1] in order with exact endpoints.
+    fn ode_spans(
+        &self,
+        ode: &Ode,
+        exact: &dyn Fn(&Expr) -> Option<Q>,
+        (t0, t1): (&Q, &Q),
+    ) -> Lowered<Vec<(Q, Q)>> {
+        let mut spans: Vec<(Q, Q)> = Vec::new();
+        for piece in &ode.pieces {
+            let Some(on) = &piece.on else {
+                spans.push((t0.clone(), t1.clone()));
+                continue;
+            };
+            let (Some(lo), Some(hi)) = (exact(&on.lo), exact(&on.hi)) else {
+                return Err(Box::new(blocked(
+                    RefusalReason::DomainViolation,
+                    "the ends of each `on [a, b]` piece must be exact numbers",
+                )));
+            };
+            let expected = spans.last().map_or(t0, |(_, hi)| hi);
+            let fault = if &lo != expected {
+                Some(format!(
+                    "the piece [{}, {}] should start at {}",
+                    show(&lo),
+                    show(&hi),
+                    show(expected)
+                ))
+            } else if lo >= hi {
+                Some(format!(
+                    "the piece [{}, {}] must have positive length",
+                    show(&lo),
+                    show(&hi)
+                ))
+            } else {
+                None
+            };
+            if let Some(fault) = fault {
+                return Err(Box::new(blocked(
+                    RefusalReason::DomainViolation,
+                    &format!(
+                        "{fault}; the pieces must tile [{}, {}] in order",
+                        show(t0),
+                        show(t1)
+                    ),
+                )));
+            }
+            spans.push((lo, hi));
+        }
+        match spans.last() {
+            Some((_, hi)) if hi == t1 => Ok(spans),
+            Some((_, hi)) => Err(Box::new(blocked(
+                RefusalReason::DomainViolation,
+                &format!(
+                    "the pieces end at {} instead of {}; the pieces must tile [{}, {}] in order",
+                    show(hi),
+                    show(t1),
+                    show(t0),
+                    show(t1)
+                ),
+            ))),
+            None => Ok(spans),
+        }
     }
 
     fn ode_range(
@@ -700,37 +975,6 @@ fn exhausted() -> Disposition {
         UnresolvedReason::BoundTooLoose,
         "lowering and differentiating the surrogates and right-hand sides exhausted the work budget; use lower-degree surrogates",
     )
-}
-
-type System = (Vec<Scalar>, Vec<Scalar>, Vec<Vec<Scalar>>);
-
-/// The surrogates' slopes yhat', the initial defects yhat - y0 and the Jacobian dF/dy.
-fn lower_system(
-    expand: &Expand<'_>,
-    time: &str,
-    states: &[String],
-    surrogates: &[Scalar],
-    rhs: &[Scalar],
-    initials: &[Scalar],
-) -> Option<System> {
-    let mut slopes = Vec::new();
-    let mut defects = Vec::new();
-    let mut jacobian = Vec::new();
-    for ((surrogate, f), initial) in surrogates.iter().zip(rhs).zip(initials) {
-        slopes.push(expand.derivative(surrogate, time)?);
-        defects.push(Scalar::binary(
-            BinOp::Sub,
-            surrogate.clone(),
-            initial.clone(),
-        ));
-        jacobian.push(
-            states
-                .iter()
-                .map(|y| expand.derivative(f, y))
-                .collect::<Option<Vec<_>>>()?,
-        );
-    }
-    Some((slopes, defects, jacobian))
 }
 
 fn bind(scope: &mut Scope<'_>, name: &str, symbol: &str, lo: &Q, hi: &Q) {

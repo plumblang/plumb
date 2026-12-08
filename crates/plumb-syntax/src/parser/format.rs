@@ -1242,30 +1242,85 @@ fn prop_text(prop: &Prop) -> String {
             idents_text(vars),
             exprs_text(images)
         ),
-        Prop::Ode(ode) => format!(
-            "ode {} in {} {{ {} }} residual <= {}, error <= {}",
-            ode.var.text,
-            domain_text(&ode.domain),
-            ode.equations
-                .iter()
-                .map(|eq| format!(
-                    "{}' = {} from {}{} approx {}",
-                    eq.state.text,
-                    expr_text(&eq.rhs, 0),
-                    expr_text(&eq.initial, 0),
-                    eq.within
-                        .as_ref()
-                        .map(|d| format!(" within {}", expr_text(d, 0)))
-                        .unwrap_or_default(),
-                    expr_text(&eq.surrogate, 0)
-                ))
-                .collect::<Vec<_>>()
-                .join(", "),
-            expr_text(&ode.residual, 0),
-            expr_text(&ode.error, 0)
-        ),
+        Prop::Ode(ode) => ode_text(ode),
         Prop::Holds(expr) => expr_text(expr, 0),
     }
+}
+
+fn ode_text(ode: &Ode) -> String {
+    let bounds = |b: &Option<OdeBounds>| {
+        b.as_ref()
+            .map(|b| {
+                format!(
+                    " residual <= {}, error <= {}",
+                    expr_text(&b.residual, 0),
+                    expr_text(&b.error, 0)
+                )
+            })
+            .unwrap_or_default()
+    };
+    let inline = match ode.pieces.as_slice() {
+        [piece] if piece.on.is_none() => Some(piece),
+        _ => None,
+    };
+    let equations = ode
+        .equations
+        .iter()
+        .map(|eq| {
+            let surrogate = inline
+                .and_then(|piece| {
+                    piece
+                        .surrogates
+                        .iter()
+                        .find(|s| s.state.text == eq.state.text)
+                })
+                .map(|s| format!(" approx {}{}", expr_text(&s.value, 0), bounds(&s.bounds)))
+                .unwrap_or_default();
+            format!(
+                "{}' = {} from {}{}{}",
+                eq.state.text,
+                expr_text(&eq.rhs, 0),
+                expr_text(&eq.initial, 0),
+                eq.within
+                    .as_ref()
+                    .map(|d| format!(" within {}", expr_text(d, 0)))
+                    .unwrap_or_default(),
+                surrogate
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let pieces = ode
+        .pieces
+        .iter()
+        .map(|piece| match &piece.on {
+            None => bounds(&piece.bounds),
+            Some(on) => format!(
+                " on [{}, {}] {{ {} }}{}",
+                expr_text(&on.lo, 0),
+                expr_text(&on.hi, 0),
+                piece
+                    .surrogates
+                    .iter()
+                    .map(|s| format!(
+                        "{} approx {}{}",
+                        s.state.text,
+                        expr_text(&s.value, 0),
+                        bounds(&s.bounds)
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                bounds(&piece.bounds)
+            ),
+        })
+        .collect::<String>();
+    format!(
+        "ode {} in {} {{ {} }}{}",
+        ode.var.text,
+        domain_text(&ode.domain),
+        equations,
+        pieces
+    )
 }
 
 fn domain_text(domain: &Domain) -> String {

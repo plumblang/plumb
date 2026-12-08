@@ -614,30 +614,66 @@ fn dump_prop(prop: &Prop) -> String {
         ),
         Prop::Ode(ode) => sexpr(
             "ode",
-            [
-                ode.var.text.clone(),
-                dump_domain(&ode.domain),
-                sexpr(
-                    "equations",
-                    ode.equations.iter().map(|eq| {
-                        sexpr(
-                            "equation",
-                            [
-                                eq.state.text.clone(),
-                                dump_expr(&eq.rhs),
-                                dump_expr(&eq.initial),
-                                sexpr("within", eq.within.iter().map(dump_expr)),
-                                dump_expr(&eq.surrogate),
-                            ],
-                        )
-                    }),
-                ),
-                sexpr("residual", [dump_expr(&ode.residual)]),
-                sexpr("error", [dump_expr(&ode.error)]),
-            ],
+            [ode.var.text.clone(), dump_domain(&ode.domain)]
+                .into_iter()
+                .chain(dump_ode(ode)),
         ),
         Prop::Holds(expr) => dump_expr(expr),
     }
+}
+
+/// The equations and pieces of an `ode`, shared by the syntax dump and the canonical IR.
+pub(crate) fn dump_ode(ode: &Ode) -> [String; 2] {
+    let bounds = |b: &Option<OdeBounds>| {
+        sexpr(
+            "bounds",
+            b.iter()
+                .flat_map(|b| [dump_expr(&b.residual), dump_expr(&b.error)]),
+        )
+    };
+    [
+        sexpr(
+            "equations",
+            ode.equations.iter().map(|eq| {
+                sexpr(
+                    "equation",
+                    [
+                        eq.state.text.clone(),
+                        dump_expr(&eq.rhs),
+                        dump_expr(&eq.initial),
+                        sexpr("within", eq.within.iter().map(dump_expr)),
+                    ],
+                )
+            }),
+        ),
+        sexpr(
+            "pieces",
+            ode.pieces.iter().map(|piece| {
+                sexpr(
+                    "piece",
+                    [
+                        sexpr(
+                            "on",
+                            piece
+                                .on
+                                .iter()
+                                .flat_map(|on| [dump_expr(&on.lo), dump_expr(&on.hi)]),
+                        ),
+                        sexpr(
+                            "surrogates",
+                            piece.surrogates.iter().map(|s| {
+                                sexpr(
+                                    "approx",
+                                    [s.state.text.clone(), dump_expr(&s.value), bounds(&s.bounds)],
+                                )
+                            }),
+                        ),
+                        bounds(&piece.bounds),
+                    ],
+                )
+            }),
+        ),
+    ]
 }
 
 fn dump_domain(domain: &Domain) -> String {

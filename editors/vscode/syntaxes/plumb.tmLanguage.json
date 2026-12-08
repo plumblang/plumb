@@ -762,7 +762,7 @@
         { "name": "keyword.other.clause.plumb", "match": "(?<![\\w.])where(?=\\s+(?!from\\b|in\\b)[A-Za-z_0-9(\\[\\\"∞-])" },
         { "name": "keyword.control.quantifier.plumb", "match": "(?<![\\w.])(?:forall|exists)\\b|[∀∃]" },
         { "name": "keyword.control.relation.plumb", "match": "(?<![\\w.])(?:supports|conflicts|invariant|under)\\b" },
-        { "name": "keyword.control.ode.plumb", "match": "(?<![\\w.])(?:ode(?=\\s+[A-Za-z_]\\w*\\s*(?:in\\b|∈))|(?:residual|error)(?=\\s*(?:<=|≤))|within|approx)\\b" },
+        { "name": "keyword.control.ode.plumb", "match": "(?<![\\w.])(?:ode(?=\\s+[A-Za-z_]\\w*\\s*(?:in\\b|∈))|(?:residual|error)(?=\\s*(?:<=|≤))|on(?=\\s*\\[)|within|approx)\\b" },
         { "name": "keyword.control.by.plumb", "match": "(?<![\\w.])by\\b" },
         { "name": "keyword.operator.wordlike.logical.plumb", "match": "(?<![\\w.])(?:and|or|not)\\b" },
         { "name": "keyword.operator.wordlike.plumb", "match": "(?<![\\w.])(?:let|if|then|else|in|as)\\b|∈" }

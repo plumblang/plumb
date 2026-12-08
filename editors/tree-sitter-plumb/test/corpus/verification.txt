@@ -649,8 +649,93 @@ claim decay: forall k in [0.5, 1],
           within: (number)
           surrogate: (path
             (identifier)))
-        residual: (number)
-        error: (number)))
+        bounds: (ode_bounds
+          residual: (number)
+          error: (number))))
+    (method_clause
+      method: (identifier))))
+
+================================================================================
+Piecewise ODE surrogate certificate
+================================================================================
+
+claim recombination:
+  ode n in [0, 2] {
+    x' = -x * y from 1 within 0.001,
+    y' = x from 0
+  }
+  on [0, 1] { x approx p0(n) residual <= 0.001, error <= 0.01, y approx q0(n) } residual <= 0.1, error <= 0.2
+  on [1, 2] { x approx p1(n), y approx q1(n) } residual <= 0.001, error <= 0.01
+  by ode_residual
+
+---
+
+(source_file
+  (claim_declaration
+    name: (identifier)
+    goal: (ode_proposition
+      parameter: (identifier)
+      domain: (interval_domain
+        lower: (number)
+        upper: (number))
+      equation: (ode_equation
+        state: (identifier)
+        rate: (binary_expression
+          left: (unary_expression
+            operand: (path
+              (identifier)))
+          right: (path
+            (identifier)))
+        initial: (number)
+        within: (number))
+      equation: (ode_equation
+        state: (identifier)
+        rate: (path
+          (identifier))
+        initial: (number))
+      piece: (ode_piece
+        lower: (number)
+        upper: (number)
+        surrogate: (ode_surrogate
+          state: (identifier)
+          value: (call_expression
+            function: (path
+              (identifier))
+            (path
+              (identifier)))
+          bounds: (ode_bounds
+            residual: (number)
+            error: (number)))
+        surrogate: (ode_surrogate
+          state: (identifier)
+          value: (call_expression
+            function: (path
+              (identifier))
+            (path
+              (identifier))))
+        bounds: (ode_bounds
+          residual: (number)
+          error: (number)))
+      piece: (ode_piece
+        lower: (number)
+        upper: (number)
+        surrogate: (ode_surrogate
+          state: (identifier)
+          value: (call_expression
+            function: (path
+              (identifier))
+            (path
+              (identifier))))
+        surrogate: (ode_surrogate
+          state: (identifier)
+          value: (call_expression
+            function: (path
+              (identifier))
+            (path
+              (identifier))))
+        bounds: (ode_bounds
+          residual: (number)
+          error: (number))))
     (method_clause
       method: (identifier))))
 

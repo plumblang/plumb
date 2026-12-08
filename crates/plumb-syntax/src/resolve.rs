@@ -3,8 +3,9 @@ mod units;
 
 use crate::ast::{
     Arm, BUILTIN_PREFIX, BindingValue, Decimal, Def, Domain, Expr, ExprKind, Goal, Ident, Item,
-    ItemKind, Judge, MATH_BUILTINS, Member, Module, Param, Path, Pin, Prop, ROLE_REF, ScopeEntry,
-    ScopePolicy, SelectMode, Stage, Type, TypeArg, is_alpha_cut, role_leaf, visit_names,
+    ItemKind, Judge, MATH_BUILTINS, Member, Module, Ode, Param, Path, Pin, Prop, ROLE_REF,
+    ScopeEntry, ScopePolicy, SelectMode, Stage, Type, TypeArg, is_alpha_cut, role_leaf,
+    visit_names,
 };
 use crate::diag::{Code, Diagnostic, Label};
 use crate::ir::ResolvedCorrelation;
@@ -3410,6 +3411,7 @@ impl<'a> Resolver<'a> {
                         ));
                     }
                 }
+                self.ode_pieces(ode);
                 ode.exprs(|expr, bound| {
                     let mut locals = outer.clone();
                     for name in bound {
@@ -3419,6 +3421,62 @@ impl<'a> Resolver<'a> {
                 });
             }
             Prop::Holds(expr) => self.expr(expr, outer, Position::Plain),
+        }
+    }
+
+    fn ode_pieces(&mut self, ode: &Ode) {
+        let states: BTreeSet<&str> = ode
+            .equations
+            .iter()
+            .map(|eq| eq.state.text.as_str())
+            .collect();
+        for piece in &ode.pieces {
+            let mut seen = BTreeSet::new();
+            for surrogate in &piece.surrogates {
+                let name = surrogate.state.text.as_str();
+                if !states.contains(name) {
+                    self.diagnostics.push(Diagnostic::syntax_error(
+                        Code::UnresolvedName,
+                        surrogate.state.span,
+                        format!("`{name}` is not a state of this `ode`"),
+                        "give surrogates only for the states declared in `{ y' = F from y0, ... }`",
+                    ));
+                } else if !seen.insert(name) {
+                    self.diagnostics.push(Diagnostic::syntax_error(
+                        Code::DuplicateClause,
+                        surrogate.state.span,
+                        format!("`{name}` has more than one surrogate on this piece"),
+                        "give each state one surrogate per piece",
+                    ));
+                } else if Ode::bounds(piece, surrogate).is_none() {
+                    self.diagnostics.push(Diagnostic::syntax_error(
+                        Code::MissingClause,
+                        surrogate.state.span,
+                        format!("the surrogate for `{name}` has no residual and error bounds"),
+                        "write `residual <= eps, error <= delta` after the surrogate or after the piece",
+                    ));
+                }
+            }
+            let anchor = piece.on.as_ref().map_or(ode.var.span, |on| on.span);
+            for eq in &ode.equations {
+                if !seen.contains(eq.state.text.as_str()) && states.contains(eq.state.text.as_str())
+                {
+                    self.diagnostics.push(Diagnostic::syntax_error(
+                        Code::MissingClause,
+                        anchor,
+                        format!("the piece has no surrogate for `{}`", eq.state.text),
+                        format!("add `{} approx ...` to the piece", eq.state.text),
+                    ));
+                }
+            }
+            if piece.bounds.is_some() && piece.surrogates.iter().all(|s| s.bounds.is_some()) {
+                self.diagnostics.push(Diagnostic::syntax_error(
+                    Code::DuplicateClause,
+                    anchor,
+                    "every surrogate of the piece states its own bounds, so the piece's `residual <= ..., error <= ...` applies to none",
+                    "remove the piece's bounds or the surrogates' own",
+                ));
+            }
         }
     }
 
@@ -4113,20 +4171,7 @@ impl Paths<'_> {
                 }
             }
             Prop::Ode(ode) => {
-                if let Domain::Interval { lo, hi, .. } = &mut ode.domain {
-                    self.expr(lo);
-                    self.expr(hi);
-                }
-                for eq in &mut ode.equations {
-                    self.expr(&mut eq.rhs);
-                    self.expr(&mut eq.initial);
-                    if let Some(within) = &mut eq.within {
-                        self.expr(within);
-                    }
-                    self.expr(&mut eq.surrogate);
-                }
-                self.expr(&mut ode.residual);
-                self.expr(&mut ode.error);
+                ode.exprs_mut(|expr| self.expr(expr));
             }
             Prop::Holds(expr) => self.expr(expr),
         }
