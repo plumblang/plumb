@@ -9,13 +9,12 @@
 //! exactly those of a new server.
 
 use super::{
-    AuditArgs, AxiomsQuery, CheckOptions, DenyStatus, Out, check_command, goals_command,
+    AuditArgs, CheckOptions, DenyStatus, Inspection, Out, check_command, goals_command,
     show_command,
 };
 use clap::ValueEnum;
 use plumb::domain::json::parse_json_strict;
 use plumb::runner::modules::{CheckCache, ModuleStats};
-use plumb::runner::{AuditSelection, RunPolicy};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::io::{BufRead, BufReader, Write};
@@ -122,9 +121,11 @@ struct AxiomsParams {
     #[serde(default)]
     scope: Option<String>,
     #[serde(default)]
-    claim: Option<String>,
+    obligation: Option<String>,
     #[serde(default)]
     std: Option<PathBuf>,
+    #[serde(default)]
+    locked: bool,
     #[serde(default)]
     no_cache: bool,
 }
@@ -276,23 +277,14 @@ impl Server {
                 } else {
                     &mut self.cache
                 };
-                let outcome = goals_command(
-                    true,
-                    &p.target,
-                    AuditSelection {
-                        theory: p.theory.as_deref(),
-                        scope: p.scope.as_deref(),
-                        witness: None,
-                    },
-                    p.std,
-                    RunPolicy {
-                        locked: p.locked,
-                        force: false,
-                    },
-                    !p.no_cache,
-                    &mut out,
-                    cache,
-                );
+                let inspection = Inspection {
+                    theory: p.theory,
+                    scope: p.scope,
+                    std: p.std,
+                    locked: p.locked,
+                    no_cache: p.no_cache,
+                };
+                let outcome = goals_command(true, p.target, inspection, &mut out, cache);
                 (outcome, true)
             }
             Method::Axioms => {
@@ -300,11 +292,11 @@ impl Server {
                     Ok(p) => p,
                     Err(message) => return invalid(Some(id), "invalid_params", message),
                 };
-                let query = AxiomsQuery {
+                let inspection = Inspection {
                     theory: p.theory,
                     scope: p.scope,
-                    claim: p.claim,
                     std: p.std,
+                    locked: p.locked,
                     no_cache: p.no_cache,
                 };
                 let cache = if p.no_cache {
@@ -312,7 +304,14 @@ impl Server {
                 } else {
                     &mut self.cache
                 };
-                let outcome = super::axioms_command(true, p.target, query, &mut out, cache);
+                let outcome = super::axioms_command(
+                    true,
+                    p.target,
+                    inspection,
+                    p.obligation,
+                    &mut out,
+                    cache,
+                );
                 (outcome, true)
             }
             Method::Show => {

@@ -183,7 +183,7 @@ fn proved_premises_are_discharged_and_numerical_bounds_stay_open_premises() {
         serde_json::json!({"discharged": 1, "postulates": 1, "empirical_floor": 1, "open_premises": 1, "tested_domain": 0})
     );
 
-    let claim = axioms(MODULE, &["--claim", "sum_is_two"]);
+    let claim = axioms(MODULE, &["--obligation", "sum_is_two"]);
     assert_eq!(claim["counts"]["discharged"], 0);
     assert!(ids(&claim, "open_premises").is_empty());
 }
@@ -386,9 +386,22 @@ fn unknown_selections_and_malformed_modules_are_refused() {
     fs::write(dir.path().join("broken.plumb"), "claim broken : 1 ==\n").unwrap();
     fs::write(dir.path().join("notes.txt"), MODULE).unwrap();
     fs::write(dir.path().join("candidate.plumb"), CANDIDATE).unwrap();
+    fs::write(
+        dir.path().join("empty.plumb"),
+        "role demo.signal : Dimensionless\n",
+    )
+    .unwrap();
     for (args, text) in [
         (
-            &["axioms", "main.plumb", "--claim", "nope"][..],
+            &["axioms", "empty.plumb", "--obligation", "nope"][..],
+            "nothing named `nope` was checked; this file produced no findings.",
+        ),
+        (
+            &["axioms", "main.plumb", "--locked"][..],
+            "missing required workspace lockfile",
+        ),
+        (
+            &["axioms", "main.plumb", "--obligation", "nope"][..],
             "nothing named `nope` was checked. Choose a claim, comparison or scope check: steady_fits, sum_is_two.",
         ),
         (
@@ -413,7 +426,7 @@ fn unknown_selections_and_malformed_modules_are_refused() {
     }
     let out = cli(
         dir.path(),
-        &["--json", "axioms", "main.plumb", "--claim", "nope"],
+        &["--json", "axioms", "main.plumb", "--obligation", "nope"],
     );
     assert_eq!(out.status.code(), Some(2));
     let error: Value = serde_json::from_slice(&out.stdout).unwrap();

@@ -73,7 +73,7 @@ each assumption into exactly one of five groups:
 | **Tested domain** | The parameter ranges a verdict is quantified over: each `compare ... at <param> in [lo, hi]` box and each theory parameter box a search uses when `at` leaves the parameter unbound (ids `<compare>::box.<param>`), each exact `at <param> = <value>` point of a conflict (`<compare>::fixed.<param>`), and each theory `where` constraint (`<theory>::where.<n>`). | Widen or narrow them by changing the box, point or constraint. They are not proof obligations. |
 
 Add `--theory <name>` or `--scope <name>` to inspect an audit, with the same
-defaults as `plumb audit`. Add `--claim <name>` to keep only what one claim,
+defaults as `plumb audit`. Add `--obligation <name>` to keep only what one claim,
 comparison or scope check reaches. `--json` prints the five groups as sorted
 arrays with their `counts`. A name that was not checked, or a module that does
 not compile, exits with code `2`.
@@ -291,7 +291,7 @@ next request, and each verdict is identical to a fresh command-line run.
 | `check` | `target`, optional `std`, `locked`, `no_cache`, `out`, `force`, `parent`, `deny` | `plumb --json check` |
 | `audit` | the `check` parameters plus optional `theory`, `scope`, `witness`, `fix` | `plumb --json audit` |
 | `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
-| `axioms` | `target`, optional `theory`, `scope`, `claim`, `std`, `no_cache` | `plumb --json axioms` |
+| `axioms` | `target`, optional `theory`, `scope`, `obligation`, `std`, `locked`, `no_cache` | `plumb --json axioms` |
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |
 | `invalidate` | none | Drops the checked module results and covariance certificates held in memory; the private cache is untouched. |
 
@@ -337,8 +337,8 @@ Use `--json` for machine-readable CLI output. On `plumb check --json` and `plumb
 | `plumb fmt <file.plumb>... [--check]` | Format one or more `.plumb` modules into canonical layout. |
 | `plumb lock [path] [--check]` | Generate or verify `plumb.lock` (or `std/lock.json` for `std`), automatically pinning referenced `.lean` proofs and local Lake inputs. |
 | `plumb validate [path]` | Verify lockfiles, strict JSON schemas, every module, and every `expect`. |
-| `plumb axioms <file.plumb> [--theory <name>] [--scope <name>] [--claim <name>] [--no-cache]` | Group the assumptions a module, audit or claim rests on into discharged, postulates, empirical floor, open premises and tested domain. |
-| `plumb trace <receipt.json> [check]` | Print the full transitive assumption, bias, and discharged-premise/Lean-axiom chain for a receipt. |
+| `plumb axioms <file.plumb> [--theory <name>] [--scope <name>] [--obligation <name>] [--locked]` | Group the assumptions a module, audit or obligation rests on into discharged, postulates, empirical floor, open premises and tested domain. |
+| `plumb trace <receipt.json> [--obligation <name>]` | Print the full transitive assumption, bias, and discharged-premise/Lean-axiom chain for a receipt. |
 | `plumb compare <left.json> <right.json>` | Run the comparability gate across two receipts. |
 | `plumb show <receipt.json \| checker \| module \| scope>` | Inspect a receipt, checker, standard library module or scope. |
 | `plumb list <units \| roles \| modules \| scopes \| checkers> [--filter <q>]` | List entries, optionally filtering by substring. |

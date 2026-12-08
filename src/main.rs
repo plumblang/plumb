@@ -6,10 +6,10 @@ use plumb::report::{
 };
 use plumb::runner::modules::CheckCache;
 use plumb::runner::{
-    AuditSelection, BackendPin, BoltzmannPin, CambPin, RunOptions, RunPolicy, RunnerError,
-    cache_clean, cache_status, check_lock_dir, default_std_root, doc, load_receipt, lock_dir,
-    run_audit_in, run_check_in, run_compare, run_parity_with_lock_mode, validate_dir_with_cache,
-    write_diagnostics_atomic,
+    AuditSelection, BackendPin, BoltzmannPin, CambPin, CheckRun, RunOptions, RunPolicy,
+    RunnerError, cache_clean, cache_status, check_lock_dir, default_std_root, doc, load_receipt,
+    lock_dir, run_audit_in, run_check_in, run_compare, run_parity_with_lock_mode,
+    validate_dir_with_cache, write_diagnostics_atomic,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
 use plumb::syntax::parser::{format as format_module, parse};
@@ -23,7 +23,7 @@ mod serve;
 
 #[derive(Subcommand)]
 enum CacheAction {
-    /// Remove cached evaluation certificates, scope packs, and audit results.
+    /// Remove cached certificates, scope packs, checked modules, and audit results.
     Clean {
         /// Also remove cached Lean proof verifications and compiled libraries.
         #[arg(long)]
@@ -88,7 +88,7 @@ enum DenyStatus {
     OutOfScope,
     /// Deny any `unresolved` finding or audit status.
     Unresolved,
-    /// Deny any `unaffected` audit status or `non_identifiable` finding.
+    /// Deny an audit with status `unaffected`.
     Unaffected,
     /// Deny any finding with disposition `non_identifiable`.
     NonIdentifiable,
@@ -162,7 +162,7 @@ struct CambArgs {
 
 #[derive(Args)]
 struct CheckOptions {
-    /// Disable the on-disk evaluation cache (certificates, scope packs, and audits).
+    /// Disable the private evaluation cache for this run.
     #[arg(long)]
     no_cache: bool,
     /// Require all workspace inputs to match plumb.lock.
@@ -246,7 +246,7 @@ enum Commands {
         /// Require all workspace inputs to match plumb.lock.
         #[arg(long)]
         locked: bool,
-        /// Disable the on-disk evaluation cache (certificates, scope packs, and audits).
+        /// Disable the private evaluation cache for this run.
         #[arg(long)]
         no_cache: bool,
     },
@@ -269,7 +269,7 @@ enum Commands {
         /// Require all workspace inputs to match plumb.lock.
         #[arg(long)]
         locked: bool,
-        /// Disable the on-disk evaluation certificate cache for this run.
+        /// Disable the private evaluation cache for this run.
         #[arg(long)]
         no_cache: bool,
         /// Path to the candidate `.plumb` module containing the theory.
@@ -310,7 +310,7 @@ enum Commands {
         code: String,
     },
     #[command(
-        about = "Group the assumptions a module, claim or audit rests on into discharged, postulates, empirical floor and open premises"
+        about = "Group the assumptions a module, obligation or audit rests on into discharged, postulates, empirical floor, open premises and tested domain"
     )]
     Axioms {
         /// Path to the .plumb module.
@@ -323,11 +323,14 @@ enum Commands {
         scope: Option<String>,
         /// Only the assumptions reached by this claim, comparison or scope check.
         #[arg(long)]
-        claim: Option<String>,
+        obligation: Option<String>,
         /// Path to a local standard library overriding embedded std.
         #[arg(long)]
         std: Option<PathBuf>,
-        /// Disable the on-disk evaluation cache (certificates, scope packs, audits, and checked modules).
+        /// Require all workspace inputs to match plumb.lock.
+        #[arg(long)]
+        locked: bool,
+        /// Disable the private evaluation cache for this run.
         #[arg(long)]
         no_cache: bool,
     },
@@ -335,7 +338,8 @@ enum Commands {
     Trace {
         /// Path to a `receipt.json` emitted by `plumb check` or `plumb audit`.
         receipt: PathBuf,
-        /// Optional obligation ID to filter the trace to a single finding.
+        /// Only the finding of this claim, comparison or scope check.
+        #[arg(long)]
         obligation: Option<String>,
     },
     #[command(about = "List checkers, modules, scopes, units, or roles")]
@@ -356,7 +360,7 @@ enum Commands {
         about = "Validate locked .plumb modules, strict JSON data artifacts, and expectations"
     )]
     Validate {
-        /// Disable the on-disk evaluation certificate cache for this run.
+        /// Disable the private evaluation cache for this run.
         #[arg(long)]
         no_cache: bool,
         /// Directory to validate (defaults to local `std/` and `examples/` when present).
@@ -492,18 +496,14 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             no_cache,
         } => goals_command(
             cli.json,
-            &target,
-            AuditSelection {
-                theory: theory.as_deref(),
-                scope: scope.as_deref(),
-                witness: None,
-            },
-            std,
-            RunPolicy {
+            target,
+            Inspection {
+                theory,
+                scope,
+                std,
                 locked,
-                force: false,
+                no_cache,
             },
-            !no_cache,
             &mut Out::Stdout,
             &mut CheckCache::default(),
         ),
@@ -638,19 +638,21 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             target,
             theory,
             scope,
-            claim,
+            obligation,
             std,
+            locked,
             no_cache,
         } => axioms_command(
             cli.json,
             target,
-            AxiomsQuery {
+            Inspection {
                 theory,
                 scope,
-                claim,
                 std,
+                locked,
                 no_cache,
             },
+            obligation,
             &mut Out::Stdout,
             &mut CheckCache::default(),
         ),
@@ -1452,11 +1454,7 @@ fn check_command(
             sink,
         )
     };
-    if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
-        let err = RunnerError::Validation(format!(
-            "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
-            target.display()
-        ));
+    if let Err(err) = require_plumb_file(&target) {
         return Err(on_error(err, sink));
     }
     let std = std.or_else(default_std_root);
@@ -1540,81 +1538,89 @@ fn check_command(
     Ok(())
 }
 
-struct AxiomsQuery {
+/// Which check or audit an inspection command runs before reporting on it.
+struct Inspection {
     theory: Option<String>,
     scope: Option<String>,
-    claim: Option<String>,
     std: Option<PathBuf>,
+    locked: bool,
     no_cache: bool,
+}
+
+impl Inspection {
+    /// Runs the audit when a theory or scope is named, and the module's checks otherwise.
+    fn run(&self, target: &Path, cache: &mut CheckCache) -> Result<CheckRun, RunnerError> {
+        require_plumb_file(target)?;
+        let std = self.std.clone().or_else(default_std_root);
+        let options = RunOptions {
+            parent: None,
+            cache: !self.no_cache,
+            boltzmann: None,
+            fix: None,
+        };
+        let policy = RunPolicy {
+            locked: self.locked,
+            force: false,
+        };
+        if self.theory.is_some() || self.scope.is_some() {
+            let selection = AuditSelection {
+                theory: self.theory.as_deref(),
+                scope: self.scope.as_deref(),
+                witness: None,
+            };
+            run_audit_in(
+                target,
+                std.as_deref(),
+                None,
+                selection,
+                options,
+                policy,
+                cache,
+            )
+        } else {
+            run_check_in(target, std.as_deref(), None, options, policy, cache)
+        }
+    }
+}
+
+fn require_plumb_file(target: &Path) -> Result<(), RunnerError> {
+    if target.extension().and_then(|s| s.to_str()) == Some("plumb") {
+        return Ok(());
+    }
+    Err(RunnerError::Validation(format!(
+        "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
+        target.display()
+    )))
 }
 
 fn axioms_command(
     json: bool,
     target: PathBuf,
-    query: AxiomsQuery,
+    inspection: Inspection,
+    obligation: Option<String>,
     sink: &mut Out,
     cache: &mut CheckCache,
 ) -> Result<(), (i32, String)> {
-    let AxiomsQuery {
-        theory,
-        scope,
-        claim,
-        std,
-        no_cache,
-    } = query;
     let on_error = |error, sink: &mut Out| {
         emit_static_error(json, None, error, Some(target.as_path()), false, sink)
     };
-    if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
-        return Err(on_error(
-            RunnerError::Validation(format!(
-                "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
-                target.display()
-            )),
-            sink,
-        ));
-    }
-    let std = std.or_else(default_std_root);
-    let options = RunOptions {
-        parent: None,
-        cache: !no_cache,
-        boltzmann: None,
-        fix: None,
-    };
-    let checked = if theory.is_some() || scope.is_some() {
-        run_audit_in(
-            &target,
-            std.as_deref(),
-            None,
-            AuditSelection {
-                theory: theory.as_deref(),
-                scope: scope.as_deref(),
-                witness: None,
-            },
-            options,
-            RunPolicy::default(),
-            cache,
-        )
-    } else {
-        run_check_in(
-            &target,
-            std.as_deref(),
-            None,
-            options,
-            RunPolicy::default(),
-            cache,
-        )
-    }
-    .map_err(|error| on_error(error, sink))?;
+    let checked = inspection
+        .run(&target, cache)
+        .map_err(|error| on_error(error, sink))?;
     let findings = &checked.report.findings;
-    let only = claim
+    let only = obligation
         .as_deref()
         .map(|name| {
             findings.get(name).map(|f| &f.assumptions).ok_or_else(|| {
-                on_error(RunnerError::Validation(format!(
-                    "nothing named `{name}` was checked. Choose a claim, comparison or scope check: {}.",
-                    findings.keys().cloned().collect::<Vec<_>>().join(", ")
-                )), sink)
+                let message = if findings.is_empty() {
+                    format!("nothing named `{name}` was checked; this file produced no findings.")
+                } else {
+                    format!(
+                        "nothing named `{name}` was checked. Choose a claim, comparison or scope check: {}.",
+                        findings.keys().cloned().collect::<Vec<_>>().join(", ")
+                    )
+                };
+                on_error(RunnerError::Validation(message), sink)
             })
         })
         .transpose()?;
@@ -1626,61 +1632,28 @@ fn axioms_command(
     for d in &checked.report.diagnostics {
         eprint!("{}", render_diag(d, &checked.sources));
     }
-    let mut header = format!("plumb axioms target={}", target.display());
+    let mut header = format!("{:<12} {}", "plumb axioms", target.display());
     if let Some(scope) = &checked.receipt.body.scope_id {
         header.push_str(&format!("  scope={scope}"));
     }
-    if let Some(claim) = &claim {
-        header.push_str(&format!("  claim={claim}"));
+    if let Some(obligation) = &obligation {
+        header.push_str(&format!("  obligation={obligation}"));
     }
     println!("{header}");
     print!("{}", render_axioms(&report));
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn goals_command(
     json: bool,
-    target: &Path,
-    selection: AuditSelection<'_>,
-    std: Option<PathBuf>,
-    policy: RunPolicy,
-    cache: bool,
+    target: PathBuf,
+    inspection: Inspection,
     sink: &mut Out,
-    checks: &mut CheckCache,
+    cache: &mut CheckCache,
 ) -> Result<(), (i32, String)> {
-    let on_error =
-        |error, sink: &mut Out| emit_static_error(json, None, error, Some(target), false, sink);
-    if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
-        return Err(on_error(
-            RunnerError::Validation(format!(
-                "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
-                target.display()
-            )),
-            sink,
-        ));
-    }
-    let std = std.or_else(default_std_root);
-    let options = RunOptions {
-        parent: None,
-        cache,
-        boltzmann: None,
-        fix: None,
-    };
-    let checked = if selection.theory.is_some() || selection.scope.is_some() {
-        run_audit_in(
-            target,
-            std.as_deref(),
-            None,
-            selection,
-            options,
-            policy,
-            checks,
-        )
-    } else {
-        run_check_in(target, std.as_deref(), None, options, policy, checks)
-    }
-    .map_err(|error| on_error(error, sink))?;
+    let checked = inspection
+        .run(&target, cache)
+        .map_err(|error| emit_static_error(json, None, error, Some(&target), false, sink))?;
     let body = &checked.receipt.body;
     let status = body.audit_summary.as_ref().map(|s| s.status);
     if json {
@@ -1692,7 +1665,7 @@ fn goals_command(
     for d in &checked.report.diagnostics {
         eprint!("{}", render_diag(d, &checked.sources));
     }
-    let mut header = format!("plumb goals  {}", target.display());
+    let mut header = format!("{:<12} {}", "plumb goals", target.display());
     if let Some(scope) = &body.scope_id {
         header.push_str(&format!("  scope={scope}"));
     }
@@ -1715,15 +1688,7 @@ fn parity_command(
     cache: bool,
     locked: bool,
 ) -> Result<(), (i32, String)> {
-    if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
-        return Err((
-            2,
-            format!(
-                "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
-                target.display()
-            ),
-        ));
-    }
+    require_plumb_file(&target).map_err(|e| (e.exit_code(), e.to_string()))?;
     let std = std.or_else(default_std_root);
     let std_root = std.as_deref();
     let report =

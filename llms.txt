@@ -195,8 +195,8 @@ the observations of the deepest tier. Example: `examples/cosmology/derivation_to
 | `plumb audit <file.plumb> --scope <S> [--theory <T>]` | Test a theory against a scope. The only declared theory is selected automatically. |
 | `plumb goals <file.plumb> [--scope <S>] [--theory <T>] [--json]` | List what an incomplete check or audit still needs, as typed open goals. |
 | `plumb parity <file.plumb> --theory <T> --scope <S> --points <points.json>` | Get per-block chi-square and Gaussian log-likelihood at supplied points. |
-| `plumb axioms <file.plumb> [--theory <T>] [--scope <S>] [--claim <C>] [--no-cache]` | Group the assumptions a result rests on into discharged, postulates, empirical floor, open premises and tested domain. |
-| `plumb trace <receipt.json> [check]` | Inspect assumptions, biases and discharged premises. |
+| `plumb axioms <file.plumb> [--theory <T>] [--scope <S>] [--obligation <O>] [--locked]` | Group the assumptions a result rests on into discharged, postulates, empirical floor, open premises and tested domain. |
+| `plumb trace <receipt.json> [--obligation <O>]` | Inspect assumptions, biases and discharged premises. |
 | `plumb compare <left.json> <right.json>` | Check that receipts use comparable observations, uncertainties and test conditions. |
 | `plumb fmt <file.plumb>` | Format a file in place. |
 | `plumb cache status\|clean [--all]` | Inspect or clear the private evaluation cache. |

@@ -625,7 +625,7 @@ claim use_fact : 2 == 2 assuming math.p by exact_rational
         .collect();
     assert_eq!(proof["axioms"], serde_json::json!(expected));
     let trace = command(&root)
-        .args(["trace", "receipt/receipt.json", "use_fact"])
+        .args(["trace", "receipt/receipt.json", "--obligation", "use_fact"])
         .output()
         .unwrap();
     assert!(
@@ -633,7 +633,7 @@ claim use_fact : 2 == 2 assuming math.p by exact_rational
             .contains("discharged by supply (lean) via Demo.valid")
     );
     let axioms = command(&root)
-        .args(["--json", "axioms", "main.plumb", "--claim", "use_fact"])
+        .args(["--json", "axioms", "main.plumb", "--obligation", "use_fact"])
         .output()
         .unwrap();
     let axioms: serde_json::Value = serde_json::from_slice(&axioms.stdout).unwrap();

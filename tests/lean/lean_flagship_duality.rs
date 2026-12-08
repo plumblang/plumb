@@ -129,7 +129,15 @@ fn lean_reciprocity_reaches_the_distance_duality_audit() {
         assert_eq!(proof["axioms"], serde_json::json!([AXIOM]), "{block}");
         let mut axioms = command(root);
         axioms.args([
-            "--json", "axioms", EXAMPLE, "--theory", theory, "--scope", SCOPE, "--claim", BLOCK,
+            "--json",
+            "axioms",
+            EXAMPLE,
+            "--theory",
+            theory,
+            "--scope",
+            SCOPE,
+            "--obligation",
+            BLOCK,
         ]);
         let axioms: Value = serde_json::from_str(&run(axioms)).unwrap();
         let discharged = axioms["discharged"].as_array().unwrap();
@@ -137,7 +145,11 @@ fn lean_reciprocity_reaches_the_distance_duality_audit() {
         assert_eq!(entry.unwrap()["discharged_by"], *proof, "{axioms}");
 
         let mut trace = command(root);
-        trace.arg("trace").arg(receipt_path).arg(BLOCK);
+        trace
+            .arg("trace")
+            .arg(receipt_path)
+            .arg("--obligation")
+            .arg(BLOCK);
         let trace = run(trace);
         for line in [
             &format!("discharged by {CLAIM} (lean) via {THEOREM} (axioms: [{AXIOM}])"),

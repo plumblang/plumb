@@ -179,7 +179,7 @@ the observations and budgets in a library scope.
 
 ```sh
 plumb check demo.plumb --out runs/attempt-1
-plumb trace runs/attempt-1/receipt.json check_consistent
+plumb trace runs/attempt-1/receipt.json --obligation check_consistent
 plumb audit candidate.plumb --scope std.cosmology.expansion
 ```
 
