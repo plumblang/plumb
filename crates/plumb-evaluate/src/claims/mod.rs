@@ -3636,7 +3636,7 @@ impl IntervalEvaluation<'_> {
             self.tables,
         );
         let body = &hoisted_body;
-        let total = quadrature(
+        let total = match quadrature(
             &a,
             &b,
             8,
@@ -3676,7 +3676,15 @@ impl IntervalEvaluation<'_> {
                     }
                 })
             },
-        )?;
+        ) {
+            Ok(total) => total,
+            Err(crate::num::QuadratureFailure::InconsistentEnclosure) => {
+                return self.record(Err(Failure::Domain(
+                    crate::num::QuadratureFailure::INCONSISTENT_DETAIL,
+                )));
+            }
+            Err(crate::num::QuadratureFailure::Undefined) => return None,
+        };
         bounded_interval(moving.map_or_else(|| total.clone(), |span| total.mul(&span)))
     }
 }

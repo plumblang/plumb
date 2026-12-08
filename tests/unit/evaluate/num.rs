@@ -386,12 +386,63 @@ mod adaptive_tests {
             )
         };
         for retain in [false, true] {
-            assert_eq!(refine(Interval::point(q_int(3)), retain), None);
+            assert_eq!(
+                refine(Interval::point(q_int(3)), retain),
+                Err(QuadratureFailure::InconsistentEnclosure)
+            );
             assert_eq!(
                 refine(Interval::new(q_int(1), q_int(2)), retain),
-                Some((Interval::point(q_int(2)), false))
+                Ok((Interval::point(q_int(2)), false))
             );
         }
+        assert_eq!(
+            adaptive_enclosure(
+                vec![(q_zero(), q_one())],
+                &QuadTolerance {
+                    abs: q_zero(),
+                    rel: q_zero(),
+                },
+                &QuadLimits {
+                    max_evals: 3,
+                    stall_after: 12,
+                    retain_on_failure: false,
+                },
+                |_, _| None,
+                |_| false,
+                |_| true,
+                Interval::add,
+            ),
+            Err(QuadratureFailure::Undefined)
+        );
+        // Through quadrature_unit and quadrature, disjoint refinements surface InconsistentEnclosure
+        // rather than masquerading as an undefined integrand.
+        let disjoint_unit = quadrature_unit(
+            &QuadTolerance {
+                abs: q_zero(),
+                rel: q_zero(),
+            },
+            |t| {
+                Some(if t.width() == q_rat(1, 8) {
+                    Interval::new(q_zero(), q_int(2))
+                } else {
+                    Interval::point(q_int(3))
+                })
+            },
+            |_| None,
+            |_| true,
+            Interval::add,
+        );
+        assert_eq!(disjoint_unit, Err(QuadratureFailure::InconsistentEnclosure));
+        let undefined_unit = quadrature_unit(
+            &QuadTolerance::standard(),
+            |_| None,
+            |_| None,
+            |_| true,
+            Interval::add,
+        );
+        assert_eq!(undefined_unit, Err(QuadratureFailure::Undefined));
+        assert!(QuadratureFailure::INCONSISTENT_DETAIL.contains("disjoint"));
+        assert!(!QuadratureFailure::INCONSISTENT_DETAIL.contains("not defined"));
     }
 
     #[test]

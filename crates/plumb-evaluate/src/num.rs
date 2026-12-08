@@ -2461,6 +2461,7 @@ where
         &|x| Some(f(Jet6::constant(x))?.c[0].clone()),
         f,
     )
+    .ok()
 }
 
 const LEIBNIZ_FIRST_PANELS: i128 = 8;
@@ -2509,6 +2510,17 @@ pub fn leibniz_jet(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
+pub enum QuadratureFailure {
+    Undefined,
+    InconsistentEnclosure,
+}
+
+impl QuadratureFailure {
+    pub const INCONSISTENT_DETAIL: &'static str = "quadrature: refined enclosure is disjoint from its parent enclosure (internal numerical inconsistency)";
+}
+
 // The scalar and jet evaluators must interpret the same integrand.
 #[doc(hidden)]
 pub fn quadrature<S, F>(
@@ -2518,7 +2530,7 @@ pub fn quadrature<S, F>(
     tolerance: &QuadTolerance,
     scalar: &S,
     f: &F,
-) -> Option<Interval>
+) -> Result<Interval, QuadratureFailure>
 where
     S: Fn(Interval) -> Option<Interval>,
     F: Fn(Jet6) -> Option<Jet6>,
@@ -2526,7 +2538,7 @@ where
     // Consume the predicate before evaluating any nested integrals.
     let stop = QUADRATURE_STOP.take();
     if a == b {
-        return Some(Interval::point(q_zero()));
+        return Ok(Interval::point(q_zero()));
     }
     let reversed = a > b;
     let (a, b) = if reversed { (b, a) } else { (a, b) };
@@ -2541,15 +2553,15 @@ where
         max_evals.min(remaining).min(limit)
     });
     if max_evals == 0 {
-        return None;
+        return Err(QuadratureFailure::Undefined);
     }
     let n = initial_panels.clamp(1, max_evals);
     if !spend_quadrature_panels(n) {
-        return None;
+        return Err(QuadratureFailure::Undefined);
     }
     let span = b - a;
     let h = &span / q_int(n as i128);
-    let rule = GaussLegendre3::new()?;
+    let rule = GaussLegendre3::new().ok_or(QuadratureFailure::Undefined)?;
 
     let initial = (0..n)
         .map(|i| (a + &h * q_int(i as i128), a + &h * q_int((i + 1) as i128)))
@@ -2573,7 +2585,7 @@ where
     if capped {
         QUADRATURE_CAPPED.set(true);
     }
-    Some(orient(total.round_outward(interval_bits())))
+    Ok(orient(total.round_outward(interval_bits())))
 }
 
 #[doc(hidden)]
@@ -2590,8 +2602,8 @@ pub fn quadrature_unit(
     jet: impl Fn(Interval) -> Option<Jet6>,
     budget: impl FnMut(usize) -> bool,
     add: impl Fn(&Interval, &Interval) -> Interval,
-) -> Option<Interval> {
-    let rule = GaussLegendre3::new()?;
+) -> Result<Interval, QuadratureFailure> {
+    let rule = GaussLegendre3::new().ok_or(QuadratureFailure::Undefined)?;
     let initial = (0..8).map(|i| (q_rat(i, 8), q_rat(i + 1, 8))).collect();
     adaptive_enclosure(
         initial,
@@ -2619,12 +2631,13 @@ pub fn adaptive_enclosure(
     stop: impl Fn(&Interval) -> bool,
     mut budget: impl FnMut(usize) -> bool,
     add: impl Fn(&Interval, &Interval) -> Interval,
-) -> Option<(Interval, bool)> {
+) -> Result<(Interval, bool), QuadratureFailure> {
     debug_assert!(
         initial.iter().all(|(a, b)| a < b),
         "adaptive_enclosure requires ascending panels"
     );
-    let span = &initial.last()?.1 - &initial.first()?.0;
+    let span = &initial.last().ok_or(QuadratureFailure::Undefined)?.1
+        - &initial.first().ok_or(QuadratureFailure::Undefined)?.0;
     let mut remaining_evals = limits.max_evals - initial.len();
     let mut make = |x0: Q, x1: Q, depth| {
         let PanelEnclosure { enclosure, floor } = panel(&x0, &x1)?;
@@ -2639,7 +2652,8 @@ pub fn adaptive_enclosure(
     let mut panels = initial
         .into_iter()
         .map(|(a, b)| make(a, b, 0))
-        .collect::<Option<Vec<_>>>()?;
+        .collect::<Option<Vec<_>>>()
+        .ok_or(QuadratureFailure::Undefined)?;
     let stall_ratio = q_rat(3, 4);
     let mut previous: Option<Interval> = None;
     loop {
@@ -2648,15 +2662,17 @@ pub fn adaptive_enclosure(
             .fold(Interval::from_int(0), |acc, p| add(&acc, &p.enclosure));
         // Sound enclosures of one integral always overlap; disjoint ones prove a panel unsound.
         if let Some(prev) = previous {
-            total = total.intersection(&prev)?;
+            total = total
+                .intersection(&prev)
+                .ok_or(QuadratureFailure::InconsistentEnclosure)?;
         }
         let allowed = tolerance.width_for(&total);
         if q_cmp(&total.width(), &allowed) != std::cmp::Ordering::Greater || stop(&total) {
-            return Some((total, false));
+            return Ok((total, false));
         }
         let capacity = (MAX_PANELS - panels.len()).min(remaining_evals / 2);
         if capacity == 0 {
-            return Some((total, true));
+            return Ok((total, true));
         }
         let mut splits: Vec<_> = panels
             .iter()
@@ -2678,7 +2694,7 @@ pub fn adaptive_enclosure(
         }
         let count = splits.len();
         if count == 0 || !budget(count) {
-            return Some((total, true));
+            return Ok((total, true));
         }
         remaining_evals -= 2 * count;
         let mut splits = splits.into_iter().map(|(index, _)| index).peekable();
@@ -2693,7 +2709,11 @@ pub fn adaptive_enclosure(
             let Some((mut left, mut right)) = make(p.x0, mid.clone(), depth)
                 .and_then(|left| Some((left, make(mid, p.x1, depth)?)))
             else {
-                return limits.retain_on_failure.then_some((total, true));
+                return if limits.retain_on_failure {
+                    Ok((total, true))
+                } else {
+                    Err(QuadratureFailure::Undefined)
+                };
             };
             if p.depth >= limits.stall_after
                 && q_cmp(

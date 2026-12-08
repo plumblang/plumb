@@ -905,7 +905,7 @@ pub(super) fn box_quadrature(
     let mut cost = None;
     let mut settled = true;
     let failure = RefCell::new(None);
-    let sum = crate::num::quadrature_unit(
+    let sum = match crate::num::quadrature_unit(
         tolerance,
         |t| quadrature_sample(scalar(a.interpolate(&b, &t)), &failure),
         |t| {
@@ -919,18 +919,25 @@ pub(super) fn box_quadrature(
             settled
         },
         iv_add,
-    )
-    .ok_or_else(|| {
-        failure.into_inner().unwrap_or_else(|| {
-            if steps.get() >= cx.step_limit {
-                EvalError::WorkLimit(cx.steps_exhausted())
-            } else {
-                EvalError::PartialDomain(
-                    "quadrature: integrand is not defined over its integration domain".into(),
-                )
-            }
-        })
-    })?;
+    ) {
+        Ok(sum) => sum,
+        Err(crate::num::QuadratureFailure::InconsistentEnclosure) => {
+            return Err(EvalError::Domain(
+                crate::num::QuadratureFailure::INCONSISTENT_DETAIL.into(),
+            ));
+        }
+        Err(crate::num::QuadratureFailure::Undefined) => {
+            return Err(failure.into_inner().unwrap_or_else(|| {
+                if steps.get() >= cx.step_limit {
+                    EvalError::WorkLimit(cx.steps_exhausted())
+                } else {
+                    EvalError::PartialDomain(
+                        "quadrature: integrand is not defined over its integration domain".into(),
+                    )
+                }
+            }));
+        }
+    };
     Ok((Real::from_interval(iv_mul(&sum, &span)), settled))
 }
 
@@ -3596,19 +3603,22 @@ impl<'e> Ev<'e> {
         };
         let integrate_seg = |a_pt: &Q, b_pt: &Q| {
             let failure = RefCell::new(None);
-            quadrature(
+            match quadrature(
                 a_pt,
                 b_pt,
                 8,
                 &target,
                 &|x| quadrature_sample(scalar(x), &failure),
                 &|x| quadrature_sample(jet(x), &failure),
-            )
-            .ok_or_else(|| {
-                failure
+            ) {
+                Ok(iv) => Ok(iv),
+                Err(crate::num::QuadratureFailure::InconsistentEnclosure) => Err(
+                    EvalError::Domain(crate::num::QuadratureFailure::INCONSISTENT_DETAIL.into()),
+                ),
+                Err(crate::num::QuadratureFailure::Undefined) => Err(failure
                     .into_inner()
-                    .unwrap_or_else(|| "certified quadrature failed".into())
-            })
+                    .unwrap_or_else(|| "certified quadrature failed".into())),
+            }
         };
 
         // Reuse cumulative segments `[0, hi]` when `lo == 0` and `hi >= 0` with exact captured bindings.
