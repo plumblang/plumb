@@ -337,95 +337,6 @@ pub fn collect_non_structural_terms<'p>(
     ranges: Option<&BTreeMap<String, Interval>>,
     out: &mut BTreeSet<String>,
 ) -> bool {
-    type Seen = BTreeMap<Scalar, u32>;
-    fn walk(
-        s: &Scalar,
-        out: &mut BTreeSet<String>,
-        seen: &mut Seen,
-        depth: u32,
-        normalized_calls: bool,
-    ) {
-        let Some(depth) = depth.checked_sub(1) else {
-            return;
-        };
-        // Repeated subterms add nothing unless they now have more depth to explore.
-        if seen.get(s).is_some_and(|explored| *explored >= depth) {
-            return;
-        }
-        seen.insert(s.clone(), depth);
-        if !has_free_symbol(s) {
-            if let Some((q, pi_pow)) = s.exact_pi(&Symbols::new())
-                && (q.is_zero() || (pi_pow == 0 && is_structural_rational(&q)))
-            {
-                return;
-            }
-            out.insert(format!("{s:?}"));
-            return;
-        }
-        let visit = |s, out: &mut BTreeSet<String>, seen: &mut Seen| {
-            walk(s, out, seen, depth, normalized_calls)
-        };
-        if let Some(ratio) = Ratio::normalize(s, normalized_calls) {
-            for (monomial, coeff) in ratio.num.0.iter().chain(ratio.den.0.iter()) {
-                if !is_structural_rational(coeff) {
-                    out.insert(format!("coeff:{}", q_canonical(&coeff.abs())));
-                }
-                for atom in monomial.keys() {
-                    if !has_free_symbol(atom) {
-                        visit(atom, out, seen);
-                        continue;
-                    }
-                    match atom {
-                        Scalar::Call(_, args) => {
-                            for arg in args {
-                                visit(arg, out, seen);
-                            }
-                        }
-                        Scalar::Power(a, b) => {
-                            visit(a, out, seen);
-                            visit(b, out, seen);
-                        }
-                        Scalar::Integral { lo, hi, body, .. } => {
-                            visit(lo, out, seen);
-                            visit(hi, out, seen);
-                            visit(body, out, seen);
-                        }
-                        Scalar::Sum(a, b)
-                        | Scalar::Difference(a, b)
-                        | Scalar::Product(a, b)
-                        | Scalar::Quotient(a, b) => {
-                            visit(a, out, seen);
-                            visit(b, out, seen);
-                        }
-                        Scalar::Number(_) | Scalar::Variable(_) | Scalar::Unsupported => {}
-                    }
-                }
-            }
-            return;
-        }
-        match s {
-            Scalar::Sum(a, b)
-            | Scalar::Difference(a, b)
-            | Scalar::Product(a, b)
-            | Scalar::Quotient(a, b)
-            | Scalar::Power(a, b) => {
-                visit(a, out, seen);
-                visit(b, out, seen);
-            }
-            Scalar::Call(_, args) => {
-                for arg in args {
-                    visit(arg, out, seen);
-                }
-            }
-            Scalar::Integral { lo, hi, body, .. } => {
-                visit(lo, out, seen);
-                visit(hi, out, seen);
-                visit(body, out, seen);
-            }
-            Scalar::Number(_) | Scalar::Variable(_) | Scalar::Unsupported => {}
-        }
-    }
-
     let theory = theory.and_then(|n| program.theories.get(n));
     let mut scope = calculus_scope(theory, theory, binders);
     scope.ranges = Rc::new(global_ranges(theory.map(|t| t.name.as_str()), ranges));
@@ -442,12 +353,87 @@ pub fn collect_non_structural_terms<'p>(
         .then(|| simplify_pricing(&shielded))
         .flatten()
         .map(|r| r.expression());
-    if let Some(simplified) = fast.or_else(|| simplify_deep(&shielded, false)) {
-        walk(&simplified, out, &mut Seen::new(), 128, true);
-        true
-    } else {
-        walk(&shielded, out, &mut Seen::new(), 128, false);
-        false
+    let (term, normalized_calls) = match fast.or_else(|| simplify_deep(&shielded, false)) {
+        Some(simplified) => (simplified, true),
+        None => (shielded, false),
+    };
+    Walker {
+        out,
+        seen: BTreeMap::new(),
+        normalized_calls,
+    }
+    .walk(&term, 128);
+    normalized_calls
+}
+
+/// Prices the non-structural rational coefficients and constant subterms of an expression.
+struct Walker<'a> {
+    out: &'a mut BTreeSet<String>,
+    /// The deepest remaining depth each subterm was explored at.
+    seen: BTreeMap<Scalar, u32>,
+    normalized_calls: bool,
+}
+
+impl Walker<'_> {
+    fn walk(&mut self, s: &Scalar, depth: u32) {
+        let Some(depth) = depth.checked_sub(1) else {
+            return;
+        };
+        // Repeated subterms add nothing unless they now have more depth to explore.
+        if self.seen.get(s).is_some_and(|explored| *explored >= depth) {
+            return;
+        }
+        self.seen.insert(s.clone(), depth);
+        if !has_free_symbol(s) {
+            if let Some((q, pi_pow)) = s.exact_pi(&Symbols::new())
+                && (q.is_zero() || (pi_pow == 0 && is_structural_rational(&q)))
+            {
+                return;
+            }
+            self.out.insert(format!("{s:?}"));
+            return;
+        }
+        let Some(ratio) = Ratio::normalize(s, self.normalized_calls) else {
+            self.visit_children(s, depth);
+            return;
+        };
+        for (monomial, coeff) in ratio.num.0.iter().chain(ratio.den.0.iter()) {
+            if !is_structural_rational(coeff) {
+                self.out
+                    .insert(format!("coeff:{}", q_canonical(&coeff.abs())));
+            }
+            for atom in monomial.keys() {
+                if has_free_symbol(atom) {
+                    self.visit_children(atom, depth);
+                } else {
+                    self.walk(atom, depth);
+                }
+            }
+        }
+    }
+
+    fn visit_children(&mut self, s: &Scalar, depth: u32) {
+        match s {
+            Scalar::Sum(a, b)
+            | Scalar::Difference(a, b)
+            | Scalar::Product(a, b)
+            | Scalar::Quotient(a, b)
+            | Scalar::Power(a, b) => {
+                self.walk(a, depth);
+                self.walk(b, depth);
+            }
+            Scalar::Call(_, args) => {
+                for arg in args {
+                    self.walk(arg, depth);
+                }
+            }
+            Scalar::Integral { lo, hi, body, .. } => {
+                self.walk(lo, depth);
+                self.walk(hi, depth);
+                self.walk(body, depth);
+            }
+            Scalar::Number(_) | Scalar::Variable(_) | Scalar::Unsupported => {}
+        }
     }
 }
 
