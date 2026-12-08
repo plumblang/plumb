@@ -1,7 +1,6 @@
 use super::analysis::{Document, EditorDiagnostic, analyze, contains};
 use super::protocol::{Position, Range};
 use super::symbols::{Symbol, assumption_help, find_symbol, markdown_code, word_at};
-use crate::evidence::sha256_hex;
 use crate::loader::{add_embedded_std_artifacts, locked_file, module_path_to_rel_file};
 use plumb_check::{MemoryStore, ParseCache};
 use plumb_domain::ArtifactStore;
@@ -377,7 +376,7 @@ impl Workspace {
                     } else {
                         path.to_owned()
                     };
-                    store.insert_path(key, sha256_hex(&bytes), bytes);
+                    store.insert_hashed(key, bytes);
                 }
             }
         }

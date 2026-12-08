@@ -118,7 +118,7 @@ mod tests {
     fn store() -> MemoryStore {
         let mut store = MemoryStore::default();
         for (path, bytes) in DATA {
-            store.insert_path(*path, sha256_hex(bytes), bytes.to_vec());
+            store.insert_hashed(*path, bytes.to_vec());
         }
         store
     }
@@ -346,7 +346,9 @@ measurement vector : deep = 1 +- 1 {
             .sha256_for_path("data/desi_bao.table.json")
             .unwrap()
             .to_string();
+        assert!(store.hashed(&pin));
         store.insert(pin.clone(), b"{\"tampered\": true}".to_vec());
+        assert!(!store.hashed(&pin), "replaced bytes are hashed again");
         let r = run_with(text, &store);
         r.code_at(Code::ArtifactHashMismatch, "\"data/desi_bao.table.json\"");
         assert!(matches!(

@@ -591,24 +591,23 @@ fn load_artifact_pins<'a>(
         if shared.is_none() && !lake_metadata(&path) {
             validate_artifact(&path, &bytes, kind)?;
         }
-        let mismatch = match shared {
-            Some((digest, _)) => (digest != pin.sha256 || bytes.len() as u64 != pin.byte_length)
-                .then(|| pin_label(digest, bytes.len() as u64)),
-            None => pin_mismatch(&bytes, &pin.sha256, pin.byte_length),
+        let length = bytes.len() as u64;
+        let digest = match shared {
+            Some((digest, blob)) => {
+                store.insert_path(key, digest, Arc::clone(blob));
+                digest.to_owned()
+            }
+            None => store.insert_hashed(key, bytes),
         };
-        if let Some(actual) = mismatch {
+        if digest != pin.sha256 || length != pin.byte_length {
             return Err(LoaderError::ArtifactHashMismatch {
                 path,
                 expected: pin_label(&pin.sha256, pin.byte_length),
-                actual,
+                actual: pin_label(&digest, length),
             });
         }
         if shared.is_none() && lake_metadata(&path) {
-            validate_artifact(&path, &bytes, kind)?;
-        }
-        match shared {
-            Some((_, blob)) => store.insert_path(key, pin.sha256.clone(), Arc::clone(blob)),
-            None => store.insert_path(key, pin.sha256.clone(), bytes),
+            validate_artifact(&path, store.bytes(&digest).expect("inserted above"), kind)?;
         }
     }
     Ok(())
@@ -627,11 +626,7 @@ pub(crate) fn add_embedded_std_artifacts(
     store.pin_path(STD_ARTIFACT_SEAL, "");
     for (path, bytes) in std_artifacts() {
         validate_artifact(&root.join(&path), &bytes, kinds.get(&path))?;
-        store.insert_path(
-            format!("{STD_ARTIFACT_PREFIX}{path}"),
-            sha256_hex(&bytes),
-            bytes,
-        );
+        store.insert_hashed(format!("{STD_ARTIFACT_PREFIX}{path}"), bytes);
     }
     Ok(())
 }
@@ -1384,7 +1379,7 @@ fn load_library(
             };
             let bytes = io_at(&path, fs::read(&path))?;
             validate_artifact(&path, &bytes, workspace_artifact_kinds.get(&relative))?;
-            store.insert_path(relative, sha256_hex(&bytes), bytes);
+            store.insert_hashed(relative, bytes);
         }
     }
     let inputs_sha256 = hash_inputs(&entry_file, &modules, &store, &std_digests);

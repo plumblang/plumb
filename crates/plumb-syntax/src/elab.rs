@@ -285,7 +285,9 @@ pub fn artifact_dependency_names(
 ) -> Option<Vec<String>> {
     let path = &artifact.from.as_ref()?.0.value;
     let sha = artifact_pin(store, artifact_from_std(module, artifact, sources), path)?;
-    let bytes = store.bytes(sha).filter(|bytes| sha256_hex(bytes) == sha)?;
+    let bytes = store
+        .bytes(sha)
+        .filter(|bytes| store.hashed(sha) || sha256_hex(bytes) == sha)?;
     match artifact.kind {
         ArtifactKind::Matrix => {
             parse_schema::<MatrixArtifact>(bytes, path, MATRIX_SCHEMA, |a| &a.schema_version)
@@ -350,7 +352,11 @@ fn load_artifacts(
             );
             continue;
         };
-        let actual = sha256_hex(bytes);
+        let actual = if store.hashed(expected_sha) {
+            expected_sha.to_owned()
+        } else {
+            sha256_hex(bytes)
+        };
         if actual != expected_sha {
             diags.push(error(
                 Code::ArtifactHashMismatch,

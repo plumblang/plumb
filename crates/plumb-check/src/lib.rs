@@ -34,13 +34,28 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone, Default)]
 pub struct MemoryStore {
-    blobs: BTreeMap<String, Arc<[u8]>>,
+    /// Bytes by digest, and whether the store computed that digest from them itself.
+    blobs: BTreeMap<String, (Arc<[u8]>, bool)>,
     paths: BTreeMap<String, String>,
 }
 
 impl MemoryStore {
     pub fn insert(&mut self, sha256: impl Into<String>, bytes: impl Into<Arc<[u8]>>) {
-        self.blobs.insert(sha256.into(), bytes.into());
+        self.blobs.insert(sha256.into(), (bytes.into(), false));
+    }
+
+    /// Pins `path` to the SHA-256 of `bytes`, computed here so that readers need not hash them
+    /// again, and returns it.
+    pub fn insert_hashed(
+        &mut self,
+        path: impl Into<String>,
+        bytes: impl Into<Arc<[u8]>>,
+    ) -> String {
+        let bytes = bytes.into();
+        let sha = artifact::sha256_hex(&bytes);
+        self.paths.insert(path.into(), sha.clone());
+        self.blobs.insert(sha.clone(), (bytes, true));
+        sha
     }
 
     pub fn pin_path(&mut self, path: impl Into<String>, sha256: impl Into<String>) {
@@ -55,7 +70,7 @@ impl MemoryStore {
     ) {
         let sha = sha256.into();
         self.paths.insert(path.into(), sha.clone());
-        self.blobs.insert(sha, bytes.into());
+        self.blobs.insert(sha, (bytes.into(), false));
     }
 
     pub fn remove_path(&mut self, path: &str) -> Option<String> {
@@ -63,19 +78,23 @@ impl MemoryStore {
     }
 
     pub fn remove_bytes(&mut self, sha256: &str) -> Option<Vec<u8>> {
-        self.blobs.remove(sha256).map(|bytes| bytes.to_vec())
+        self.blobs.remove(sha256).map(|(bytes, _)| bytes.to_vec())
     }
 
     #[doc(hidden)]
     pub fn shared_bytes(&self, sha256: &str) -> Option<&Arc<[u8]>> {
-        self.blobs.get(sha256)
+        self.blobs.get(sha256).map(|(bytes, _)| bytes)
     }
 
     pub fn extend_from(&mut self, other: &MemoryStore) {
         self.paths
             .extend(other.paths.iter().map(|(k, v)| (k.clone(), v.clone())));
-        self.blobs
-            .extend(other.blobs.iter().map(|(k, v)| (k.clone(), Arc::clone(v))));
+        self.blobs.extend(
+            other
+                .blobs
+                .iter()
+                .map(|(k, (v, hashed))| (k.clone(), (Arc::clone(v), *hashed))),
+        );
     }
 
     pub fn path_pins(&self) -> &BTreeMap<String, String> {
@@ -85,7 +104,11 @@ impl MemoryStore {
 
 impl ArtifactStore for MemoryStore {
     fn bytes(&self, sha256: &str) -> Option<&[u8]> {
-        self.blobs.get(sha256).map(|bytes| &**bytes)
+        self.blobs.get(sha256).map(|(bytes, _)| &**bytes)
+    }
+
+    fn hashed(&self, sha256: &str) -> bool {
+        self.blobs.get(sha256).is_some_and(|(_, hashed)| *hashed)
     }
 
     fn sha256_for_path(&self, path: &str) -> Option<&str> {
