@@ -1364,6 +1364,23 @@
       ],
       "artifacts": []
     },
+    "cosmology.ode_surrogate.peebles": {
+      "path": "cosmology/ode_surrogate/peebles.plumb",
+      "sha256": "89e9a3ce8a2ce1dac38c655920566ebde4cc58e6a9f1f0f06c8d13fcbe6f2d59",
+      "byte_length": 13230,
+      "revision": 1,
+      "imports": [
+        "std.thermo",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": [
+        "data/peebles.axes.json",
+        "data/peebles_bounds.axes.json",
+        "data/peebles_bounds.table.json",
+        "data/peebles_piece0.table.json",
+        "data/peebles_piece1.table.json"
+      ]
+    },
     "cosmology.ode_surrogate.quintessence": {
       "path": "cosmology/ode_surrogate/quintessence.plumb",
       "sha256": "9f2a83185c12bb480e99e4e0932aecc429749bbfda5137d3e8460a804daa30fe",
@@ -3044,6 +3061,31 @@
       "path": "data/ngc3198.table.json",
       "sha256": "6e6a384bf8a15c02cc74f5af5d9c26107238d9c5b93d29cdf62c57c298f16ec9",
       "byte_length": 1201
+    },
+    "data/peebles.axes.json": {
+      "path": "data/peebles.axes.json",
+      "sha256": "f84e903782a99048846231125c3350eac358680d00106695245482ea66a3f1b0",
+      "byte_length": 776
+    },
+    "data/peebles_bounds.axes.json": {
+      "path": "data/peebles_bounds.axes.json",
+      "sha256": "6b39fa9fd6519440f24f82e011afb09038a756059bdb90e5feebd7fd2e9888a0",
+      "byte_length": 312
+    },
+    "data/peebles_bounds.table.json": {
+      "path": "data/peebles_bounds.table.json",
+      "sha256": "3ee5cfb363840fd67f5155bf9841ce34b261f7bec7b60588c8517bc9175996a4",
+      "byte_length": 437
+    },
+    "data/peebles_piece0.table.json": {
+      "path": "data/peebles_piece0.table.json",
+      "sha256": "5005857285f3bf211b5925ae471b479de1a4cb00d1f7a00b018133a7cedfac8e",
+      "byte_length": 1298
+    },
+    "data/peebles_piece1.table.json": {
+      "path": "data/peebles_piece1.table.json",
+      "sha256": "0bda0743e6cb555963503bfeb1e3e236dca03037a4f8b10a8da24b5cd2e061bb",
+      "byte_length": 1296
     },
     "data/plik_lite_camb_reference.csv": {
       "path": "data/plik_lite_camb_reference.csv",

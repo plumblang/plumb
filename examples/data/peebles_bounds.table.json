@@ -1,0 +1,30 @@
+{
+ "schema_version": "plumb.table/v1",
+ "id": "peebles_bounds",
+ "columns": [
+  "n_start",
+  "n_end",
+  "residual",
+  "error"
+ ],
+ "rows": [
+  {
+   "label": "piece0",
+   "values": {
+    "n_start": "-7.01",
+    "n_end": "-6.99",
+    "residual": "0.0001",
+    "error": "0.00001"
+   }
+  },
+  {
+   "label": "piece1",
+   "values": {
+    "n_start": "-6.99",
+    "n_end": "-6.97",
+    "residual": "0.0001",
+    "error": "0.00001"
+   }
+  }
+ ]
+}

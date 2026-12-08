@@ -1,0 +1,18 @@
+{
+ "schema_version": "plumb.axis_manifest/v1",
+ "id": "peebles_bounds",
+ "items": [
+  {
+   "id": "piece0",
+   "role": "recombination.piece_bounds",
+   "unit": "1",
+   "coordinate": "piece=0"
+  },
+  {
+   "id": "piece1",
+   "role": "recombination.piece_bounds",
+   "unit": "1",
+   "coordinate": "piece=1"
+  }
+ ]
+}
