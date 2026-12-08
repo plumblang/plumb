@@ -1810,6 +1810,8 @@ claim invalid_residual : certified_root(t in range(0, 1), t - 1/2 + [0][1]) == 1
   by interval_enclosure
 claim partial_residual : certified_root(t in range(0, 1), sqrt(t - 1/2) - 1/2) == 3/4
   by interval_enclosure
+claim singular_slope_residual : certified_root(t in range(0, 1), sqrt(t) - 1/2) == 1/4
+  by interval_enclosure
 claim invalid_upper : forall x in [-1, 1], certified_root(t in range({undecided}, [0][1]), t - 1/2) == 1/2
   by interval_enclosure
 claim invalid_lower : forall x in [-1, 1], certified_root(t in range([0][1], {undecided}), t - 1/2) == 1/2
@@ -1825,12 +1827,13 @@ claim invalid_lower : forall x in [-1, 1], certified_root(t in range([0][1], {un
         "invalid_bound",
         "invalid_query",
         "invalid_residual",
+        "partial_residual",
         "invalid_upper",
         "invalid_lower",
     ] {
         violation(&report, id);
     }
-    class(&report, "partial_residual", "unresolved");
+    class(&report, "singular_slope_residual", "unresolved");
 }
 
 #[test]

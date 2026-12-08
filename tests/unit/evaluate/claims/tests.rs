@@ -1130,10 +1130,8 @@ claim parens_{method} : forall x in [0, 1], {parens} >= 30 by {method}"
         .unwrap();
     assert_eq!(results.len(), 13);
     for (name, finding) in &results {
-        if name == "longest_sum_interval_enclosure" {
-            assert_unresolved(finding, UnresolvedReason::BoundTooLoose);
-        } else if name.starts_with("longest_sum") {
-            assert_unresolved(finding, UnresolvedReason::OptimizerInconclusive);
+        if name.starts_with("longest_sum") {
+            assert_unresolved(finding, UnresolvedReason::WorkLimit);
         } else {
             assert_class(finding, "conditional_result");
         }
