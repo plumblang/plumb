@@ -2331,6 +2331,44 @@ fn heavy_definition_exhausts_scalar_budget() {
 }
 
 #[test]
+fn heavy_integrand_reports_the_exhausted_budget() {
+    let mut src = String::from("role test.level: Dimensionless\ndef f0(x: Dimensionless) = x\n");
+    for i in 1..=18 {
+        let prev = i - 1;
+        src.push_str(&format!(
+            "def f{i}(x: Dimensionless) = f{prev}(2*x+1) + f{prev}(2*x)\n"
+        ));
+    }
+    src.push_str("measurement y: test.level = 0 +- 1\ntheory flat {predict test.level = integral(t in range(0, 1), f18(t))}\ncompare agreement: y ~ flat accept chi2 <= 1 by gaussian_ldlt");
+    let exhausted = |src: &str| {
+        let finding = Case::new(src).run().remove("agreement").unwrap();
+        assert!(
+            matches!(&finding.execution,ExecutionState::Failed{error} if error.contains("evaluation step budget exhausted")),
+            "{finding:?}"
+        );
+    };
+    exhausted(&src);
+    exhausted(&src.replace(
+        "integral(t in range(0, 1), f18(t))",
+        "integral(s in range(0, 1), integral(t in range(0, 1), f18(t)))",
+    ));
+    let light = Case::new(&src.replace("f18(t)", "f2(t)"))
+        .run()
+        .remove("agreement")
+        .unwrap();
+    assert_eq!(class(&light), "conflict", "{light:?}");
+    let undefined = Case::new(&src.replace("f18(t)", "sqrt(t - 2)"))
+        .run()
+        .remove("agreement")
+        .unwrap();
+    assert_eq!(blocked(&undefined).0, RefusalReason::DomainViolation);
+    assert!(
+        format!("{undefined:?}").contains("square root requires a nonnegative argument"),
+        "{undefined:?}"
+    );
+}
+
+#[test]
 fn large_diagram_budget() {
     let items: Vec<_> = (0..1701).map(|i| serde_json::json!({"id": format!("SN{i}"),"role":"sn.y","unit":"1","coordinate":format!("z={i}")})).collect();
     let axes =

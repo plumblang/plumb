@@ -938,9 +938,15 @@ fn quadrature_sample<T>(sample: EvalResult<T>, failure: &RefCell<Option<EvalErro
         Ok(value) => Some(value),
         Err(error @ (EvalError::DefGuard(_) | EvalError::Domain(_) | EvalError::Unresolved(_))) => {
             let mut failure = failure.borrow_mut();
-            if failure.is_none() || matches!(error, EvalError::Domain(_)) {
+            if matches!(*failure, None | Some(EvalError::Failed(_)))
+                || matches!(error, EvalError::Domain(_))
+            {
                 *failure = Some(error);
             }
+            None
+        }
+        Err(error @ EvalError::Failed(_)) => {
+            failure.borrow_mut().get_or_insert(error);
             None
         }
         Err(_) => None,
@@ -1002,7 +1008,10 @@ pub(super) fn root_value<T: Field>(
         },
     )
     .map_err(|e| {
-        if let Some(error) = invalid_residual.into_inner() {
+        if let Some(error) = invalid_residual
+            .into_inner()
+            .filter(|error| !matches!(error, EvalError::Failed(_)))
+        {
             return error;
         }
         // Derivative certification can fail before the first residual sample.
