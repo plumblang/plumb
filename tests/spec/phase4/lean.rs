@@ -158,27 +158,40 @@ fn assert_blocked(finding: &Value, reason: &str) {
 fn lean_that_fails_inside_seatbelt_is_refused_not_run_unsandboxed() {
     use std::os::unix::fs::PermissionsExt;
     let temp = tempfile::tempdir().unwrap();
-    let toolchain = temp.path().canonicalize().unwrap().join("toolchain");
-    let lean = toolchain.join("bin/lean");
-    fs::create_dir_all(lean.parent().unwrap()).unwrap();
+    let temp = temp.path().canonicalize().unwrap();
+    let launcher = |name: &str, prefix: &Path, otherwise: &str| {
+        let path = temp.join(name).join("bin/lean");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in\n--version) echo 'Lean (version 4.36.0)' ;;\n--print-prefix) echo '{}' ;;\n*) {otherwise} ;;\nesac\n",
+                prefix.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    };
     // Seatbelt refuses to launch this shell-script Lean, which only works unsandboxed.
-    fs::write(
-        &lean,
-        format!(
-            "#!/bin/sh\ncase \"$1\" in\n--version) echo 'Lean (version 4.36.0)' ;;\n--print-prefix) echo '{}' ;;\n*) /bin/cat /etc/hosts > /dev/null ;;\nesac\n",
-            toolchain.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&lean, fs::Permissions::from_mode(0o755)).unwrap();
+    let script = launcher(
+        "script",
+        &temp.join("script"),
+        "/bin/cat /etc/hosts > /dev/null",
+    );
     assert!(
-        std::process::Command::new(&lean)
+        std::process::Command::new(&script)
             .arg("Probe.lean")
             .status()
             .unwrap()
             .success()
     );
-    let root = temp.path().join("workspace");
+    // This toolchain's Lean is /usr/bin/false, which Seatbelt starts and which then fails.
+    let failing = temp.join("failing");
+    fs::create_dir_all(failing.join("bin")).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/false", failing.join("bin/lean")).unwrap();
+    let starts = launcher("launcher", &failing, "exit 0");
+    let root = temp.join("workspace");
     fs::create_dir(&root).unwrap();
     fs::write(
         root.join("main.plumb"),
@@ -186,36 +199,42 @@ fn lean_that_fails_inside_seatbelt_is_refused_not_run_unsandboxed() {
     )
     .unwrap();
     fs::write(root.join("proof.lean"), "by decide").unwrap();
-    let run = |args: &[&str]| -> Value {
-        let output = command(&root)
-            .env("PLUMB_LEAN_BIN", &lean)
-            .args(args)
-            .output()
-            .unwrap();
-        serde_json::from_slice(&output.stdout).unwrap()
-    };
-    let info = run(&["doctor", "--lean", "--json"]);
-    assert_eq!(info["available"], false, "{info}");
-    let detail = info["detail"].as_str().unwrap();
-    assert!(
-        detail.starts_with(
-            "the macOS Seatbelt sandbox could not start Lean (sandbox-exec: execvp() of "
+    for (lean, expected) in [
+        (
+            &script,
+            "the macOS Seatbelt sandbox could not start Lean (sandbox-exec: execvp() of ",
         ),
-        "{detail}"
-    );
-    assert!(!detail.contains("another sandbox"), "{detail}");
-    let proof = &run(&["check", "main.plumb", "--json"])["findings"]["proof"];
-    assert_eq!(
-        proof["disposition"]["reason"], "backend_unavailable",
-        "{proof}"
-    );
-    assert!(
-        proof["disposition"]["detail"]
-            .as_str()
-            .unwrap()
-            .contains("macOS Seatbelt sandbox"),
-        "{proof}"
-    );
+        (
+            &starts,
+            "Lean failed inside the macOS Seatbelt sandbox, and Plumb does not check Lean proofs outside it on macOS: exit status: 1",
+        ),
+    ] {
+        let run = |args: &[&str]| -> Value {
+            let output = command(&root)
+                .env("PLUMB_LEAN_BIN", lean)
+                .args(args)
+                .output()
+                .unwrap();
+            serde_json::from_slice(&output.stdout).unwrap()
+        };
+        let info = run(&["doctor", "--lean", "--json"]);
+        assert_eq!(info["available"], false, "{info}");
+        let detail = info["detail"].as_str().unwrap();
+        assert!(detail.starts_with(expected), "{detail}");
+        assert!(!detail.contains("another sandbox"), "{detail}");
+        let proof = &run(&["check", "main.plumb", "--json"])["findings"]["proof"];
+        assert_eq!(
+            proof["disposition"]["reason"], "backend_unavailable",
+            "{proof}"
+        );
+        assert!(
+            proof["disposition"]["detail"]
+                .as_str()
+                .unwrap()
+                .contains("macOS Seatbelt sandbox"),
+            "{proof}"
+        );
+    }
 }
 
 #[test]

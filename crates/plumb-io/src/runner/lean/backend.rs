@@ -565,14 +565,15 @@ fn discover_inner(
                 Ok(captured) if captured.status.success() => None,
                 Ok(captured) => {
                     Some(super::seatbelt_start_failure(&captured).unwrap_or_else(|| {
-                        super::seatbelt_lean_failure(&format!(
-                            "{} ({})",
-                            super::diagnostic_excerpt(
-                                &[captured.stdout, captured.stderr].concat(),
-                                Some(probe.path())
-                            ),
-                            captured.status
-                        ))
+                        let excerpt = super::diagnostic_excerpt(
+                            &[captured.stdout, captured.stderr].concat(),
+                            Some(probe.path()),
+                        );
+                        super::seatbelt_lean_failure(&if excerpt.is_empty() {
+                            captured.status.to_string()
+                        } else {
+                            format!("{excerpt} ({})", captured.status)
+                        })
                     }))
                 }
                 Err(LeanFailure::Blocked(_, detail) | LeanFailure::Unresolved(_, detail)) => {
