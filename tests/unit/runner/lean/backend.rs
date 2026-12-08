@@ -39,29 +39,19 @@ mod tests {
         let output = Path::new("/private/tmp/stage/build");
         let exe = Path::new("/private/var/Lean Toolchain/bin/lean");
         let args = macos_sandbox_args(tools, stage, Some(output), exe, &[]);
+        let (defines, profile) = split_sandbox_args(&args, exe);
         assert_eq!(
-            args,
+            defines,
             [
-                "-D",
                 "STAGE=/private/tmp/stage",
-                "-D",
                 "TOOLS=/private/var/Lean Toolchain",
-                "-D",
                 "OUTPUT=/private/tmp/stage/build",
-                "-D",
                 "PROGRAM=/private/var/Lean Toolchain/bin/lean",
-                "-D",
                 "ANCESTOR0=/private",
-                "-D",
                 "ANCESTOR1=/private/tmp",
-                "-D",
                 "ANCESTOR2=/private/var",
-                "-p",
-                args[15].to_str().unwrap(),
-                exe.to_str().unwrap(),
             ]
         );
-        let profile = args[15].to_str().unwrap();
         assert!(profile.contains("(deny default)"));
         assert!(profile.contains("(deny network*)"));
         for forbidden in [
@@ -97,16 +87,40 @@ mod tests {
             [r#"(allow file-write* (subpath (param "OUTPUT")) (literal "/dev/null"))"#]
         );
         let read_only = macos_sandbox_args(tools, stage, None, exe, &[]);
-        assert_eq!(read_only[5], "OUTPUT=/dev/null");
+        assert_eq!(split_sandbox_args(&read_only, exe).0[2], "OUTPUT=/dev/null");
         let library = PathBuf::from("/private/var/prebuilt/mathlib");
         let args = macos_sandbox_args(tools, stage, None, exe, &[library]);
-        assert_eq!(args[8], "-D");
-        assert_eq!(args[9], "OLEAN0=/private/var/prebuilt/mathlib");
-        assert_eq!(args[11], "ANCESTOR0=/private");
-        let profile = args[args.len() - 2].to_str().unwrap();
-        assert_eq!(args[args.len() - 3], "-p");
+        let (defines, profile) = split_sandbox_args(&args, exe);
+        assert_eq!(
+            defines[3..6],
+            [
+                "PROGRAM=/private/var/Lean Toolchain/bin/lean",
+                "OLEAN0=/private/var/prebuilt/mathlib",
+                "ANCESTOR0=/private",
+            ]
+        );
         assert!(profile.contains(r#"(allow file-read* (subpath (param "OLEAN0")))"#));
         assert_eq!(profile.matches("file-write").count(), 1);
+    }
+
+    fn split_sandbox_args<'a>(
+        args: &'a [std::ffi::OsString],
+        exe: &Path,
+    ) -> (Vec<&'a str>, &'a str) {
+        let [defines @ .., flag, profile, program] = args else {
+            panic!("{args:?}");
+        };
+        assert_eq!(flag, "-p");
+        assert_eq!(program, exe);
+        let defines = defines
+            .chunks(2)
+            .map(|pair| {
+                assert_eq!(pair.len(), 2, "{args:?}");
+                assert_eq!(pair[0], "-D", "{args:?}");
+                pair[1].to_str().unwrap()
+            })
+            .collect();
+        (defines, profile.to_str().unwrap())
     }
 
     #[cfg(target_os = "macos")]

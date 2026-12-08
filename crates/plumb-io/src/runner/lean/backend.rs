@@ -562,8 +562,12 @@ fn discover_inner(
                 super::timeout_duration(),
             );
             let failure = match probed {
-                Ok((status, _, _)) if status.success() => None,
-                Ok((status, stdout, stderr)) => Some(format!(
+                Ok(captured) if captured.status.success() => None,
+                Ok(super::Captured {
+                    status,
+                    stdout,
+                    stderr,
+                }) => Some(format!(
                     "{} ({status})",
                     super::diagnostic_excerpt(&[stdout, stderr].concat(), Some(probe.path()))
                 )),

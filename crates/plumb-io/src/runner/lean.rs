@@ -76,6 +76,12 @@ fn wait_child(child: &mut Child, timeout: Duration) -> Result<ExitStatus, LeanFa
     }
 }
 
+struct Captured {
+    status: ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
 fn capture(cmd: &mut Command, timeout: Duration) -> Result<Captured, LeanFailure> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -102,10 +108,12 @@ fn capture(cmd: &mut Command, timeout: Duration) -> Result<Captured, LeanFailure
     let status = wait_child(&mut child, timeout)?;
     let stdout = out_reader.join().unwrap_or_default();
     let stderr = err_reader.join().unwrap_or_default();
-    Ok((status, stdout, stderr))
+    Ok(Captured {
+        status,
+        stdout,
+        stderr,
+    })
 }
-
-type Captured = (ExitStatus, Vec<u8>, Vec<u8>);
 
 #[doc(hidden)]
 pub fn run_with_timeout(
@@ -113,7 +121,11 @@ pub fn run_with_timeout(
     timeout: Duration,
     extra_ro: &[PathBuf],
 ) -> Result<String, LeanFailure> {
-    let (status, stdout, stderr) = capture(cmd, timeout)?;
+    let Captured {
+        status,
+        stdout,
+        stderr,
+    } = capture(cmd, timeout)?;
     if !status.success() {
         // sandbox-exec reports its own failures before Lean starts, so Lean never judged the proof.
         if cmd.get_program() == backend::SANDBOX_EXEC
