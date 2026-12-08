@@ -1822,8 +1822,7 @@ pub const MAX_CHEBYSHEV_DEGREE: usize = 64;
 pub(crate) const CHEBYSHEV_DEGREE: &str = "`chebyshev` needs an exact integer degree from 0 to 64";
 
 /// Power-basis coefficients of the Chebyshev polynomial T_n, from T_{k+1} = 2x T_k - T_{k-1}.
-#[doc(hidden)]
-pub fn chebyshev_coefficients(n: &Q) -> Option<Vec<Q>> {
+fn chebyshev_coefficients(n: &Q) -> Option<Vec<Q>> {
     let n = n
         .is_integer()
         .then(|| n.numer().to_usize())
@@ -4809,8 +4808,7 @@ fn collect_problems<'a>(
 
 #[doc(hidden)]
 pub mod analytic;
-#[doc(hidden)]
-pub mod ode;
+mod ode;
 #[doc(hidden)]
 pub mod symbolic;
 mod taylor;
