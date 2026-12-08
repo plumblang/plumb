@@ -1505,12 +1505,13 @@
     },
     "std.cosmology.cpl": {
       "path": "cosmology/cpl.plumb",
-      "sha256": "83f60b4c862448d30f2a85eb175563930361a7ca130b269e82d55b14f700bf7a",
-      "byte_length": 4528,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "416222dd79df851dca67c7661b1013dbd14f6f00e1b6c8e787621f56bfe0bc83",
+      "byte_length": 3530,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
-        "std.cosmology.recombination"
+        "std.cosmology.recombination",
+        "std.math.quadrature"
       ],
       "artifacts": []
     },
@@ -2461,10 +2462,10 @@
     },
     "std.math.quadrature": {
       "path": "math/quadrature.plumb",
-      "sha256": "ae9cb98ebddcf1f6daaf240cf7cb8cbcd96be73f3ef2d5f22f0d3a456385a1bf",
-      "byte_length": 2301,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "22da668ee21865346c7fca9a2dd344e1d77b876a0bce43b9be72efdd02f3af57",
+      "byte_length": 4683,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [],
       "artifacts": []
     },

@@ -22,6 +22,8 @@ In a quantified `interval_enclosure` or `certified_quadrature` claim, Plumb spli
 
 With `interval_enclosure`, an outer `forall` over a table can give each row its own interval bounds. The row boxes share the cell budget. A conflict names the failing case in enumeration order, starting at one. The [CPL distance example](../examples/cosmology/cpl_gl8_bernstein.plumb) uses this form to tile a Bernstein ellipse and bound the error of the rounded eight-point Gauss–Legendre rule.
 
+The [CPL age example](../examples/cosmology/cpl_gl8_age.plumb) bounds the same rounded rule with quadratic-weighted Chebyshev moments and a cutoff-tail estimate. It checks the ellipse contour and uses the argument principle to extend the bound through the interior.
+
 ### Certify an ODE surrogate
 
 An `ode` proposition states that a closed-form surrogate tracks the solution of an initial value problem:

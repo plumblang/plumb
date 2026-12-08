@@ -1089,11 +1089,22 @@
       ],
       "artifacts": []
     },
+    "cosmology.cpl_gl8_age": {
+      "path": "cosmology/cpl_gl8_age.plumb",
+      "sha256": "e43d22c794d0dff43e0e386c105b9a34ae64f9e564a4cf004246f363b41a7c55",
+      "byte_length": 7027,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cpl"
+      ],
+      "artifacts": []
+    },
     "cosmology.cpl_gl8_bernstein": {
       "path": "cosmology/cpl_gl8_bernstein.plumb",
-      "sha256": "3a46677874a2b502f3dca6cf51efd439a7bde4c83d930d9ebe62d4573d1b732a",
-      "byte_length": 4368,
-      "revision": 1,
+      "sha256": "d720694fa543b04019e56125b57220e5bb619a7d4b6ee7c6d5309bae510d9052",
+      "byte_length": 3990,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.math.quadrature"
       ],

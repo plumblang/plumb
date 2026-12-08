@@ -59,36 +59,25 @@ claim cpl_ellipse_bound discharges math.cpl_gl8_ellipse
   expect conditional_result
   by interval_enclosure
 
--- Positive nodes t and weights on [0,1] from std.cosmology.cpl.gl8_cpl_chi_late.
--- Each row also supplies the reflected node 1-t at the same weight.
-table rounded_rule(node, weight)
-  | n1 => 0.019855071751, 0.050614268145
-  | n2 => 0.101666761293, 0.111190517227
-  | n3 => 0.237233795042, 0.156853322939
-  | n4 => 0.408282678752, 0.181341891689
-
-claim rounded_rule_mass: 2 * sum(r in rounded_rule, r["weight"]) == 1
+claim rounded_rule_mass: 2 * sum(r in rounded_gauss_legendre_8, r["weight"]) == 1
   expect conditional_result
   by exact_rational
 
-claim rounded_rule_support: forall r in rounded_rule, 0 < r["node"] < 1
+claim rounded_rule_support: forall r in rounded_gauss_legendre_8, 0 < r["node"] < 1
   expect conditional_result
   by exact_rational
 
-claim rounded_rule_positive: forall r in rounded_rule, r["weight"] > 0
+claim rounded_rule_positive: forall r in rounded_gauss_legendre_8, r["weight"] > 0
   expect conditional_result
   by exact_rational
-
-def moment_defect(k) =
-  abs(1 / (1 - k^2) - 2 * sum(r in rounded_rule, r["weight"] * chebyshev(k, 1 - 2 * r["node"])))
 
 def first_omitted_degree = 26
-def weighted_defects = sum(j in range(0, first_omitted_degree / 2), moment_defect(2*j) / ellipse_radius^(2*j))
+def weighted_defects = sum(j in range(0, first_omitted_degree / 2), rounded_gl8_even_moment_defect(2*j) / ellipse_radius^(2*j))
 
 -- The normalized error bounds |chi(z) - gl8_cpl_chi_late(z)| / z.
 claim rounded_cpl_gl8_error_per_redshift:
   bernstein_symmetric_mean_error(ellipse_radius, inverse_expansion_bound, weighted_defects, first_omitted_degree) < 0.00042
-  assuming math.cpl_gl8_ellipse, math.bernstein_chebyshev_moments
+  assuming math.cpl_gl8_ellipse, math.rounded_gauss_legendre_8_measure, math.bernstein_chebyshev_moments
   expect conditional_result
   by exact_rational
 
