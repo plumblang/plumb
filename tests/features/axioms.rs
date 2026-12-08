@@ -1,11 +1,11 @@
+use crate::{cli, ids};
 use plumb::domain::{
     Assumption, AssumptionKind, AssumptionLedger, AxiomBucket, AxiomReport, DischargedBy,
 };
 use plumb::evaluate::ledger::axiom_report;
 use serde_json::Value;
 use std::fs;
-use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Command;
 use tempfile::tempdir;
 
 const MODULE: &str = r#"assumption ontology.steady : PhysicalOntology "The signal does not vary."
@@ -32,15 +32,6 @@ compare steady_fits : reading ~ steady
   by gaussian_ldlt
 "#;
 
-fn cli(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_plumb"))
-        .current_dir(dir)
-        .env("PLUMB_CACHE_DIR", dir.join(".test-cache"))
-        .args(args)
-        .output()
-        .unwrap()
-}
-
 fn axioms(source: &str, args: &[&str]) -> Value {
     let dir = tempdir().unwrap();
     fs::write(dir.path().join("main.plumb"), source).unwrap();
@@ -49,15 +40,6 @@ fn axioms(source: &str, args: &[&str]) -> Value {
     let out = cli(dir.path(), &full);
     assert!(out.status.success(), "{out:?}");
     serde_json::from_slice(&out.stdout).unwrap()
-}
-
-fn ids(report: &Value, bucket: &str) -> Vec<String> {
-    report[bucket]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|a| a["id"].as_str().unwrap().to_owned())
-        .collect()
 }
 
 fn assumption(id: &str, kind: AssumptionKind, discharged: bool) -> Assumption {

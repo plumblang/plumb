@@ -1,7 +1,7 @@
+use crate::{cli, ids};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
 use tempfile::tempdir;
 
 const ACTION: &str = r#"role toy.signal : Dimensionless
@@ -34,15 +34,6 @@ compare model_fits : reading ~ model
   by gaussian_ldlt
 "#;
 
-fn cli(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_plumb"))
-        .current_dir(dir)
-        .env("PLUMB_CACHE_DIR", dir.join(".test-cache"))
-        .args(args)
-        .output()
-        .unwrap()
-}
-
 fn tower(files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempdir().unwrap();
     for (name, text) in files {
@@ -55,15 +46,6 @@ fn axioms(dir: &Path, entry: &str) -> Value {
     let out = cli(dir, &["--json", "axioms", entry]);
     assert!(out.status.success(), "{out:?}");
     serde_json::from_slice(&out.stdout).unwrap()
-}
-
-fn ids(report: &Value, bucket: &str) -> Vec<String> {
-    report[bucket]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|a| a["id"].as_str().unwrap().to_owned())
-        .collect()
 }
 
 fn refused(dir: &Path, entry: &str, code: &str, text: &str) {

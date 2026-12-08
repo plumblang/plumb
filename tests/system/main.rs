@@ -97,3 +97,18 @@ fn validated_ldlt_r22_shape() {
     eprintln!("synthetic n={n} k=48 cold={cold:?} gram={gram:?} VmHWM={rss} KiB");
     assert!(cold.as_secs_f64() <= 10. && gram.as_secs_f64() <= 1. && rss <= 512 * 1024);
 }
+
+fn write_tower(root: &std::path::Path) -> std::path::PathBuf {
+    let dir = root.join("cosmology/derivation_tower");
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["action", "background", "audit"] {
+        let file = format!("{name}.plumb");
+        std::fs::copy(
+            std::path::Path::new("examples/cosmology/derivation_tower").join(&file),
+            dir.join(&file),
+        )
+        .unwrap();
+    }
+    plumb::runner::lock_dir(root).unwrap();
+    dir
+}

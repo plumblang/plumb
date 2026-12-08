@@ -1,8 +1,9 @@
+use crate::write_tower;
 use plumb::runner::lock_dir;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use tempfile::tempdir;
 
@@ -84,21 +85,6 @@ fn cli(root: &Path, cache: &Path, args: &[&str]) -> Value {
         .output()
         .unwrap();
     serde_json::from_slice(&output.stdout).unwrap()
-}
-
-fn write_tower(root: &Path) -> PathBuf {
-    let dir = root.join("cosmology/derivation_tower");
-    fs::create_dir_all(&dir).unwrap();
-    for name in ["action", "background", "audit"] {
-        let file = format!("{name}.plumb");
-        fs::copy(
-            Path::new("examples/cosmology/derivation_tower").join(&file),
-            dir.join(&file),
-        )
-        .unwrap();
-    }
-    lock_dir(root).unwrap();
-    dir
 }
 
 fn append(path: &Path, text: &str) {

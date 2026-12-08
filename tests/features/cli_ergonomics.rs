@@ -1,8 +1,9 @@
+use crate::cli;
 use plumb::evidence::sha256_hex;
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 use tempfile::tempdir;
 
 const AXES: &str = r#"{"schema_version":"plumb.axis_manifest/v1","id":"samples","items":[
@@ -40,15 +41,6 @@ const PROPOSAL: &str = r#"theory proposal {
 }
 audit proposal against review
 "#;
-
-fn cli(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_plumb"))
-        .current_dir(dir)
-        .env("PLUMB_CACHE_DIR", dir.join(".test-cache"))
-        .args(args)
-        .output()
-        .unwrap()
-}
 
 fn ok(dir: &Path, args: &[&str]) -> Output {
     let out = cli(dir, args);

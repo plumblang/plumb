@@ -1,3 +1,4 @@
+use crate::ids;
 use plumb::check::{MemoryStore, Report, check};
 use plumb::domain::{Disposition, Outcome, RefusalReason, UnresolvedReason};
 use plumb::evaluate::num::q_from_str;
@@ -334,15 +335,6 @@ fn axioms(source: &str) -> Value {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     serde_json::from_slice(&out.stdout).unwrap()
-}
-
-fn ids(report: &Value, bucket: &str) -> Vec<String> {
-    report[bucket]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|a| a["id"].as_str().unwrap().to_owned())
-        .collect()
 }
 
 #[test]

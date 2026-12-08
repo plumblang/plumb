@@ -1,3 +1,4 @@
+use crate::write_tower;
 use plumb::runner::modules::{CheckCache, ModuleStats};
 use plumb::runner::{
     AuditSelection, BUILD_ID, CheckRun, RunOptions, lock_dir, memo::mac, run_audit_in, run_check_in,
@@ -6,19 +7,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tempfile::tempdir;
-
-const TOWER: &str = "examples/cosmology/derivation_tower";
-
-fn write_tower(root: &Path) -> PathBuf {
-    let dir = root.join("cosmology/derivation_tower");
-    fs::create_dir_all(&dir).unwrap();
-    for name in ["action", "background", "audit"] {
-        let file = format!("{name}.plumb");
-        fs::copy(Path::new(TOWER).join(&file), dir.join(&file)).unwrap();
-    }
-    lock_dir(root).unwrap();
-    dir.join("audit.plumb")
-}
 
 fn check(target: &Path, cache: &mut CheckCache) -> CheckRun {
     let options = RunOptions {
@@ -49,7 +37,7 @@ fn stats(reused: usize, checked: usize, obligations_reused: usize) -> ModuleStat
 #[test]
 fn checked_modules_follow_interfaces_and_never_change_results() {
     let tmp = tempdir().unwrap();
-    let audit = write_tower(tmp.path());
+    let audit = write_tower(tmp.path()).join("audit.plumb");
     let dir = audit.parent().unwrap();
     let mut cache = CheckCache::in_memory();
 
@@ -110,7 +98,7 @@ fn checked_modules_follow_interfaces_and_never_change_results() {
 #[test]
 fn failing_upstream_verdicts_are_reused_only_as_failures() {
     let tmp = tempdir().unwrap();
-    let audit = write_tower(tmp.path());
+    let audit = write_tower(tmp.path()).join("audit.plumb");
     let dir = audit.parent().unwrap();
     // The premise, and so the claim that proves what it states, no longer holds on the box.
     edit(
@@ -134,7 +122,7 @@ fn failing_upstream_verdicts_are_reused_only_as_failures() {
 
 fn uncached_tower_status() -> Option<plumb::domain::AuditStatus> {
     let tmp = tempdir().unwrap();
-    let audit = write_tower(tmp.path());
+    let audit = write_tower(tmp.path()).join("audit.plumb");
     uncached(&audit)
         .report
         .audit_summary
@@ -406,7 +394,7 @@ fn entry_claims_and_comparisons_keep_upstream_results() {
 #[test]
 fn audits_reuse_upstream_results_only_within_their_selection() {
     let tmp = tempdir().unwrap();
-    let target = write_tower(tmp.path());
+    let target = write_tower(tmp.path()).join("audit.plumb");
     let source = fs::read_to_string(&target).unwrap();
     let theory = &source[source.find("theory running_vacuum {").unwrap()..];
     let theory = &theory[..=theory.find("\n}").unwrap() + 1];
@@ -572,7 +560,7 @@ mod disk {
     fn checked_modules_are_authenticated_and_receipts_identical_cold_warm_uncached() {
         let tmp = tempdir().unwrap();
         let root = tmp.path().join("ws");
-        let audit = write_tower(&root);
+        let audit = write_tower(&root).join("audit.plumb");
         let cache = tmp.path().join("cache");
         let target = audit.to_str().unwrap();
         let run = |label: &str, extra: &[&str]| {
