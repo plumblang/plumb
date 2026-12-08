@@ -23,10 +23,10 @@ def reference_slope(t: d): mag/d = slsn_400_ab_slope(t, slsn_rotational_energy(2
 -- brackets at 32.979 to 32.982 d for period = 2 ms. The reported peak and the
 -- magnitude 30 days later each move by at most 0.001 d times the largest
 -- slope within 0.001 d of the bracket, or of the bracket 30 days later.
-assumption numeric.slsn_reference_maximum: MathematicalPremise "The 400 nm magnitude slope of the 2 ms reference engine changes sign between 32.979 and 32.982 rest-frame days."
+assumption math.slsn_reference_maximum: MathematicalPremise "The 400 nm magnitude slope of the 2 ms reference engine changes sign between 32.979 and 32.982 rest-frame days."
   states reference_slope(32.979 d) < 0 mag/d < reference_slope(32.982 d)
 
-claim reference_maximum_bracket discharges numeric.slsn_reference_maximum
+claim reference_maximum_bracket discharges math.slsn_reference_maximum
   assuming ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400
   expect conditional_result
   by interval_enclosure
@@ -51,9 +51,9 @@ claim reference_day30_shift discharges numeric.slsn_reference_day30_shift
   expect conditional_result
   by interval_enclosure
 
-bounded slsn_reference_peak_shift: abs(delta) <= peak_phase_shift assuming numeric.slsn_peak_phase, regime.slsn_unimodal_peak, numeric.slsn_reference_maximum, numeric.slsn_reference_peak_shift
+bounded slsn_reference_peak_shift: abs(delta) <= peak_phase_shift assuming numeric.slsn_peak_phase, regime.slsn_unimodal_peak, math.slsn_reference_maximum, numeric.slsn_reference_peak_shift
 
-bounded slsn_reference_day30_shift: abs(delta) <= day30_phase_shift assuming numeric.slsn_peak_phase, regime.slsn_unimodal_peak, numeric.slsn_reference_maximum, numeric.slsn_reference_day30_shift
+bounded slsn_reference_day30_shift: abs(delta) <= day30_phase_shift assuming numeric.slsn_peak_phase, regime.slsn_unimodal_peak, math.slsn_reference_maximum, numeric.slsn_reference_day30_shift
 
 -- Independent 25-digit adaptive quadrature and a root of the numerical
 -- magnitude derivative give a maximum at 32.9802 d, a peak of -22.0023 mag
