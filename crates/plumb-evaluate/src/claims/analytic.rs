@@ -23,9 +23,23 @@ pub fn interval_claim(
             .iter()
             .map(ParameterBox::new)
             .collect::<Option<Vec<_>>>()?;
-        let (result, _) = with_interval_attempt(INTERVAL_BITS, || {
-            parameter_box_search(false, &boxes, measures)
-        });
+        let point_only = boxes.iter().all(|cell| cell.vars.is_empty());
+        let mut last = None;
+        for bits in std::iter::once(INTERVAL_BITS).chain(INTERVAL_RETRY_BITS) {
+            let mut attempt = Measures::new();
+            let (result, capped) =
+                with_interval_attempt(bits, || parameter_box_search(false, &boxes, &mut attempt));
+            let retry = point_only && is_bound_too_loose(&result);
+            if retry && capped && bits > INTERVAL_BITS && last.is_some() {
+                break;
+            }
+            last = Some((result, attempt));
+            if !retry || capped {
+                break;
+            }
+        }
+        let (result, attempt) = last?;
+        measures.extend(attempt);
         return Some(result);
     };
     let cell = ParameterBox::new(problem)?;

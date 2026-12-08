@@ -7,12 +7,16 @@ pub(super) fn rational_claim(
 ) -> Option<Disposition> {
     let mut maximum: Option<Q> = None;
     let mut failure: Option<String> = None;
+    let mut unresolved = false;
     let mut key = "value";
     for problem in problems {
         if !problem.bounds.is_empty() {
             return None;
         }
-        let (value, holds, witness) = problem.comparison.exact(&Symbols::new())?;
+        let Some((value, holds, witness)) = problem.comparison.exact(&Symbols::new()) else {
+            unresolved = true;
+            continue;
+        };
         if let Some(value) = value {
             maximum = Some(maximum.map_or_else(|| value.clone(), |max| max.max(value.clone())));
         }
@@ -30,10 +34,10 @@ pub(super) fn rational_claim(
     if let Some(value) = maximum {
         measure(measures, key, &value);
     }
-    Some(match failure {
-        Some(witness) => conflict(EXACT, witness),
-        None => conditional("the exact rational comparisons hold on the declared inputs"),
-    })
+    if let Some(witness) = failure {
+        return Some(conflict(EXACT, witness));
+    }
+    (!unresolved).then(|| conditional("the exact rational comparisons hold on the declared inputs"))
 }
 
 pub(super) enum WitnessPoints {

@@ -5103,10 +5103,7 @@ fn collect_problems<'a>(
     expand.spend_nodes(1)?;
     match prop {
         Prop::Holds(expr) => {
-            result.push(Problem {
-                bounds,
-                comparison: Comparison::from_expr(expand, &scope, expr)?,
-            });
+            collect_conjuncts(expand, expr, &scope, &bounds, result, depth)?;
         }
         Prop::Forall { var, domain, body } | Prop::Exists { var, domain, body } => match domain {
             Domain::Family(table) => {
@@ -5162,6 +5159,35 @@ fn collect_problems<'a>(
         },
         _ => return None,
     }
+    Some(())
+}
+
+fn collect_conjuncts<'a>(
+    expand: &Expand<'a>,
+    expr: &Expr,
+    scope: &Scope<'a>,
+    bounds: &[BoundVariable],
+    result: &mut Vec<Problem>,
+    depth: u32,
+) -> Option<()> {
+    let depth = expand.deeper(depth)?;
+    expand.spend_nodes(1)?;
+    if let ExprKind::Binary {
+        op: BinOp::And,
+        lhs,
+        rhs,
+    } = &expr.kind
+    {
+        if bounds.iter().any(|b| b.kind == QuantifierKind::Exists) {
+            return None;
+        }
+        collect_conjuncts(expand, lhs, scope, bounds, result, depth)?;
+        return collect_conjuncts(expand, rhs, scope, bounds, result, depth);
+    }
+    result.push(Problem {
+        bounds: bounds.to_vec(),
+        comparison: Comparison::from_expr(expand, scope, expr)?,
+    });
     Some(())
 }
 

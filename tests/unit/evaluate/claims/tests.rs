@@ -1160,3 +1160,71 @@ claim parens_{method} : forall x in [0, 1], {parens} >= 30 by {method}"
         }
     }
 }
+
+#[test]
+fn conjunction_claims_certify_conflict_and_refuse_in_interval_and_rational_checkers() {
+    let source = r#"
+table samples(a, b)
+  | r1 => 1, 2
+  | r2 => 2, 3
+
+def pos(x) when x > 0 = x
+
+claim iv_pass : 3 < pi and pi < 4 by interval_enclosure
+claim iv_nested : 1 < 2 and 2 < 3 and 3 < 4 by interval_enclosure
+claim iv_quantified : forall x in [0, 1], 0 <= x and x <= 1 by interval_enclosure
+claim iv_conflict_first : 4 < pi and pi < 4 by interval_enclosure
+claim iv_conflict_second : 3 < pi and pi < 3 by interval_enclosure
+claim iv_conflict_over_loose : exp(1) * exp(-1) == 1 and 4 < 3 by interval_enclosure
+claim iv_loose : 3 < pi and exp(1) * exp(-1) == 1 by interval_enclosure
+claim iv_refusal_guard : 3 < pi and pos(-1) > 0 by interval_enclosure
+claim iv_refusal_domain : forall x in [2, 1], 0 <= x and x <= 1 by interval_enclosure
+
+claim rat_folds_pass : sum(r in samples, r["a"]) == 3 and prod(r in samples, r["b"]) == 6 by exact_rational
+claim rat_nested : 1 + 1 == 2 and 2 * 3 == 6 and 5 - 2 == 3 by exact_rational
+claim rat_conflict_second : sum(r in samples, r["a"]) == 3 and prod(r in samples, r["b"]) == 7 by exact_rational
+claim rat_conflict_over_irrational : exp(1) > 0 and 1 == 2 by exact_rational
+claim rat_unresolved : sum(r in samples, r["a"]) == 3 and exp(1) > 0 by exact_rational
+claim rat_refusal_guard : sum(r in samples, r["a"]) == 3 and pos(-1) == 0 by exact_rational
+"#;
+    let results = findings(source);
+
+    for name in [
+        "iv_pass",
+        "iv_nested",
+        "iv_quantified",
+        "rat_folds_pass",
+        "rat_nested",
+    ] {
+        assert_class(&results[name], "conditional_result");
+    }
+    for name in [
+        "iv_conflict_first",
+        "iv_conflict_second",
+        "iv_conflict_over_loose",
+    ] {
+        assert_conflict(&results[name], ENCLOSURE);
+    }
+    for name in ["rat_conflict_second", "rat_conflict_over_irrational"] {
+        assert_conflict(&results[name], EXACT);
+    }
+    assert_unresolved(&results["iv_loose"], UnresolvedReason::BoundTooLoose);
+    assert_unresolved(
+        &results["rat_unresolved"],
+        UnresolvedReason::OptimizerInconclusive,
+    );
+    for name in ["iv_refusal_guard", "iv_refusal_domain", "rat_refusal_guard"] {
+        assert_class(&results[name], "blocked");
+        assert!(
+            matches!(
+                results[name].disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::DomainViolation,
+                    ..
+                }
+            ),
+            "{name}: {:?}",
+            results[name]
+        );
+    }
+}
