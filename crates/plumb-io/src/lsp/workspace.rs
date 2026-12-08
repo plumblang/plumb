@@ -10,8 +10,9 @@ use plumb_evaluate::CheckerRegistry;
 use plumb_stdlib::{STD_ARTIFACT_PREFIX, STD_FILE_ID_BASE, is_std_module};
 use plumb_syntax::ast::{ItemKind, Member, Pin};
 use plumb_syntax::ir::ResolvedProgram;
+use plumb_syntax::parser::expr_text;
 use plumb_syntax::resolve::is_prelude_symbol;
-use plumb_syntax::resolve::std_modules;
+use plumb_syntax::resolve::{std_modules, std_units};
 use plumb_syntax::span::{FileId, SourceFile, Span};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -388,12 +389,27 @@ impl Workspace {
         let word = word_at(&buffer.doc, offset)?;
         let offset = offset.min(word.span.end.saturating_sub(1));
         let unit = || {
-            lookup_unit(&word.text).map(|unit| {
-                format!(
-                    "`{}` — {}\n\nPhysical dimension: {:?}.",
-                    unit.symbol, unit.description, unit.dimension
-                )
-            })
+            let unit = lookup_unit(&word.text)?;
+            let declared = match &buffer.snapshot {
+                Some(snapshot) => snapshot.resolved.units.get(unit.symbol).cloned(),
+                None => std_units().remove(unit.symbol),
+            };
+            let scale = declared.as_ref().map(|d| match &d.scale {
+                Some(scale) => format!(
+                    "\n\n`{} = {}`. {}",
+                    unit.symbol,
+                    expr_text(scale, 0),
+                    d.authority
+                ),
+                None => format!("\n\nBase unit. {}", d.authority),
+            });
+            Some(format!(
+                "`{}` — {}{}\n\nPhysical dimension: {:?}.",
+                unit.symbol,
+                unit.name,
+                scale.unwrap_or_default(),
+                unit.dimension
+            ))
         };
         let method = || {
             self.checkers

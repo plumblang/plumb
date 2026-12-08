@@ -519,8 +519,29 @@ fn discovery_lists_and_filters_catalogs_and_suggests_corrections() {
             .iter()
             .any(|u| u["symbol"] == "Mpc")
     );
+    let declared = |symbol: &str| {
+        units["length"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|u| u["symbol"] == symbol)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(declared("pc")["scale"], "648000 / pi * 1 AU");
+    assert_eq!(
+        declared("pc")["authority"],
+        "IAU 2015 Resolution B2 exact definition."
+    );
+    assert_eq!(declared("m")["scale"], Value::Null);
+    assert_eq!(declared("m")["authority"], "SI 2019 base unit of length.");
     let plain = ok(root, &["list", "units", "--filter", "megaparsec"]);
-    assert!(String::from_utf8_lossy(&plain.stdout).contains("Mpc"));
+    let plain = String::from_utf8_lossy(&plain.stdout);
+    assert!(
+        plain.contains("Mpc") && plain.contains("= 1e6 pc") && plain.contains("SI prefix mega.")
+    );
+    let by_authority = list("units", "IAU 2015 Resolution B2");
+    assert_eq!(by_authority["length"][0]["symbol"], "pc");
     let roles = list("roles", "HUBBLE");
     let roles = roles.as_array().unwrap();
     assert!(

@@ -1176,7 +1176,15 @@ fn list_command(json: bool, kind: ListKind, filter: Option<&str>) -> Result<(), 
             for (dimension, entries) in units {
                 println!("{dimension:?}");
                 for entry in entries {
-                    println!("  {:<12} {}", entry.symbol, entry.description);
+                    let scale = match (&entry.scale, &entry.authority) {
+                        (Some(scale), _) => format!("= {scale}"),
+                        (None, Some(_)) => "base unit".into(),
+                        (None, None) => String::new(),
+                    };
+                    println!("  {:<8} {:<26} {}", entry.symbol, entry.name, scale);
+                    if let Some(authority) = entry.authority {
+                        println!("  {:<8} {authority}", "");
+                    }
                 }
             }
         }

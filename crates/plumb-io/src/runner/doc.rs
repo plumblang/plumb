@@ -4,7 +4,8 @@ use plumb_domain::units::{Dimension, KNOWN_UNITS};
 use plumb_stdlib::EMBEDDED_STD;
 use plumb_syntax::ast::{ItemKind, ScopeEntry};
 use plumb_syntax::ir::ObservableShape;
-use plumb_syntax::parser::{parse, type_text};
+use plumb_syntax::parser::{expr_text, parse, type_text};
+use plumb_syntax::resolve::std_units;
 use plumb_syntax::span::SourceFile;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,17 +35,36 @@ pub struct StdScopeEntry {
 #[derive(Debug, Serialize)]
 pub struct UnitEntry {
     pub symbol: &'static str,
-    pub description: &'static str,
+    pub name: &'static str,
+    /// The std.core scale expression; `None` for a base unit and for `1`.
+    pub scale: Option<String>,
+    /// The authority std.core cites for the scale; `None` only for `1`.
+    pub authority: Option<String>,
 }
 
 pub fn list_units(filter: &str) -> BTreeMap<Dimension, Vec<UnitEntry>> {
+    let declared = std_units();
     let mut units = BTreeMap::<_, Vec<_>>::new();
     for unit in KNOWN_UNITS {
+        let declaration = declared.get(unit.symbol);
+        let scale = declaration
+            .and_then(|d| d.scale.as_ref())
+            .map(|e| expr_text(e, 0));
+        let authority = declaration.map(|d| d.authority.clone());
         let dimension = format!("{:?}", unit.dimension).to_lowercase();
-        if contains_filter(filter, &[unit.symbol, unit.description, &dimension]) {
+        let fields = [
+            unit.symbol,
+            unit.name,
+            &dimension,
+            scale.as_deref().unwrap_or_default(),
+            authority.as_deref().unwrap_or_default(),
+        ];
+        if contains_filter(filter, &fields) {
             units.entry(unit.dimension).or_default().push(UnitEntry {
                 symbol: unit.symbol,
-                description: unit.description,
+                name: unit.name,
+                scale,
+                authority,
             });
         }
     }

@@ -463,6 +463,7 @@ fn hover_and_definition_follow_aliases_overlays_and_embedded_std() {
     for (line, col, expected) in [
         (2, 11, "Travelled distance."),
         (2, 22, "kilometre"),
+        (2, 22, "`km = 1e3 m`. SI prefix kilo."),
         (3, 16, "Simple premise."),
         (3, 30, "assumption kind"),
         (4, 17, "def distance: km"),

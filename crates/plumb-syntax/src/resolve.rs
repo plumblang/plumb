@@ -12,8 +12,8 @@ use crate::ir::{
     ArtifactKind, Discharge, ResolvedArtifact, ResolvedAssumption, ResolvedBounded, ResolvedBridge,
     ResolvedClaim, ResolvedCompare, ResolvedCondition, ResolvedConvention, ResolvedDef,
     ResolvedNuisance, ResolvedObservable, ResolvedOpen, ResolvedProgram, ResolvedReduction,
-    ResolvedRole, ResolvedScope, ResolvedTable, ResolvedTheory, TheoryConstraint, role_type_dim,
-    symbol_id, type_arg_dim,
+    ResolvedRole, ResolvedScope, ResolvedTable, ResolvedTheory, ResolvedUnit, TheoryConstraint,
+    role_type_dim, symbol_id, type_arg_dim,
 };
 use crate::parser::parse;
 use crate::span::{FileId, SourceFile, Span, Spanned};
@@ -104,6 +104,11 @@ fn embedded_prelude() -> Module {
         .expect("the standard library embeds std.core");
     let file = SourceFile::with_id(FileId(STD_FILE_ID_BASE + index as u32), *path, *text);
     parse(&file).module
+}
+
+/// The unit scales the embedded std.core declares, keyed by symbol.
+pub fn std_units() -> BTreeMap<String, ResolvedUnit> {
+    units::unit_table(&embedded_prelude()).0
 }
 
 pub fn resolve_modules(modules: &[Module]) -> (ResolvedProgram, Vec<Diagnostic>) {
