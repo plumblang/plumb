@@ -2101,3 +2101,75 @@ scope frozen {
         report.diagnostics
     );
 }
+
+#[test]
+fn a_standard_quadrature_rule_costs_nothing_while_typed_rule_constants_are_priced() {
+    // The integral of exp over [-1, 1] is e - 1/e = 2.3504.
+    let library = "role r\nmeasurement integral_reading: r = 2.35 +- 0.01\nscope frozen {\n  limit price <= 2\n  check probe: integral_reading accept chi2 <= 4\n}";
+    let rule = plumb::stdlib::EMBEDDED_STD
+        .iter()
+        .find(|(name, ..)| *name == "std.math.quadrature")
+        .map(|(_, _, text)| *text)
+        .unwrap();
+    let prediction = "theory proposal { s in [0.99, 1.01] predict r = s * sum(q in gauss_legendre_8, q[\"weight\"] * exp(q[\"node\"])) }";
+    let standard = audit_with_modules(
+        &[SourceFile::new(
+            "proposal.plumb",
+            format!("import std.math.quadrature\n{prediction}"),
+        )],
+        &BTreeMap::from([
+            (
+                "referee".into(),
+                SourceFile::with_id(FileId(1), "referee.plumb", library),
+            ),
+            (
+                "std.math.quadrature".into(),
+                SourceFile::with_id(FileId(2), "std/math/quadrature.plumb", rule),
+            ),
+        ]),
+        &MemoryStore::default(),
+        "proposal",
+        "frozen",
+        None,
+    );
+    assert!(
+        standard.diagnostics.is_empty(),
+        "{:?}",
+        standard.diagnostics
+    );
+    assert_eq!(
+        standard.findings["frozen::probe"].disposition.class_key(),
+        "compared"
+    );
+    let summary = standard.audit_summary.unwrap();
+    assert_eq!(summary.complexity.numeric_literals, 0);
+    assert!(summary.exceeded_limits.is_empty());
+
+    let typed = [
+        ("0.960289856497536", "0.101228536290376"),
+        ("0.796666477413627", "0.222381034453374"),
+        ("0.525532409916329", "0.313706645877887"),
+        ("0.183434642495650", "0.362683783378362"),
+    ]
+    .map(|(node, weight)| format!("{weight} * (exp(-{node}) + exp({node}))"))
+    .join(" + ");
+    let written = run(
+        library,
+        &format!("theory proposal {{ s in [0.99, 1.01] predict r = s * ({typed}) }}"),
+    );
+    let summary = written.audit_summary.unwrap();
+    assert!(summary.complexity.numeric_literals >= 8, "{summary:?}");
+    assert_eq!(summary.exceeded_limits, ["limit price <= 2"]);
+
+    // A candidate cannot declare its own copy of the table.
+    let table = &rule[rule.find("table ").unwrap()..rule.find("\n\n--").unwrap()];
+    let copied = run(library, &format!("{table}\n{prediction}"));
+    assert!(
+        copied
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::CandidateForbiddenItem),
+        "{:?}",
+        copied.diagnostics
+    );
+}

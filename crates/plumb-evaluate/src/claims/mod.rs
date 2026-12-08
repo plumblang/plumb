@@ -305,6 +305,14 @@ impl<'a> BoundRow<'a> {
                     .iter()
                     .position(|column| column.text == name)?;
                 let cell = table.rows.get(*index)?.cells.get(col)?;
+                if expand.candidate_only
+                    && !expand.program.candidate_files.contains(&table.span.file)
+                {
+                    return Some(Scalar::Variable(format!(
+                        "@lib:{}[{index}].{name}",
+                        table.name
+                    )));
+                }
                 let scope = Scope { ..caller.global() };
                 expand.expr(cell, &scope, *depth)
             }

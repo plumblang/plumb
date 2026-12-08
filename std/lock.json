@@ -2457,6 +2457,14 @@
       "imports": [],
       "artifacts": []
     },
+    "std.math.quadrature": {
+      "path": "math/quadrature.plumb",
+      "sha256": "bdd06fa904d86b61de6f1eb45ebf93e8fc19faff1fdc1024627ad3e9ccdacb67",
+      "byte_length": 1375,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.math.rational": {
       "path": "math/rational.plumb",
       "sha256": "672ae9fc1342ab16df703745f6d8d1393aada2f88a83d962b0c83d7ebb927383",

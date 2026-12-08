@@ -1,0 +1,18 @@
+-- Eight-point Gauss-Legendre rule on [-1, 1]: the nodes are the roots of P_8, and the rule
+-- integrates every polynomial of degree at most 15 exactly. The 30-decimal values agree with
+-- Abramowitz and Stegun (1964), Table 25.4, n = 8. Over [a, b], f integrates as
+-- (b - a) / 2 * sum(r in gauss_legendre_8, r["weight"] * f((a + b) / 2 + (b - a) / 2 * r["node"])).
+-- Use it inside a candidate when a NumericalApproximation premise bounds the rule's error.
+table gauss_legendre_8(node, weight)
+  | n1 => -0.960289856497536231683560868569, 0.101228536290376259152531354310
+  | n2 => -0.796666477413626739591553936476, 0.222381034453374470544355994426
+  | n3 => -0.525532409916328985817739049189, 0.313706645877887287337962201987
+  | n4 => -0.183434642495649804939476142360, 0.362683783378361982965150449277
+  | n5 => 0.183434642495649804939476142360, 0.362683783378361982965150449277
+  | n6 => 0.525532409916328985817739049189, 0.313706645877887287337962201987
+  | n7 => 0.796666477413626739591553936476, 0.222381034453374470544355994426
+  | n8 => 0.960289856497536231683560868569, 0.101228536290376259152531354310
+
+-- The moments of x^k on [-1, 1] for k = 0..15 fix the eight nodes and weights uniquely.
+claim gauss_legendre_8_moments: sum(k in range(0, 16), abs(sum(r in gauss_legendre_8, r["weight"] * r["node"]^k) - (1 + (-1)^k) / (k + 1))) < 1e-28
+  by exact_rational

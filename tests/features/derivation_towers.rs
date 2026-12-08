@@ -800,3 +800,27 @@ fn a_candidate_cannot_supply_its_own_bridge_or_fit_under_audit() {
         "candidate declaration `lens_from_h0` is forbidden",
     );
 }
+
+#[test]
+fn the_standard_gauss_legendre_rule_certifies_its_moments_and_a_perturbed_node_does_not() {
+    let rule = plumb::stdlib::EMBEDDED_STD
+        .iter()
+        .find(|(name, ..)| *name == "std.math.quadrature")
+        .map(|(_, _, text)| *text)
+        .unwrap();
+    let check = |text: &str| {
+        let report = check_ladder(text);
+        assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+        report.findings["gauss_legendre_8_moments"]
+            .disposition
+            .class_key()
+    };
+    assert_eq!(check(rule), "conditional_result");
+    let perturbed = rule.replacen(
+        "0.183434642495649804939476142360, 0.362683783378361982965150449277",
+        "0.183434642495649904939476142360, 0.362683783378361982965150449277",
+        1,
+    );
+    assert_ne!(perturbed, rule);
+    assert_eq!(check(&perturbed), "conflict");
+}

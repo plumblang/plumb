@@ -56,6 +56,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | --- | --- |
 | `std.core` | SI and IAU constants including `c`, `h`, `hbar`, `k_B`, `e_charge: C`, `N_A: 1/mol`, `R_gas: J/mol/K`, `AU`, `pc`, and `GM_sun: m^3/s^2`. Supplies adopted `m_e` and `G` and the uncertainty-bearing CODATA 2022 records `m_e_codata2022` and `G_codata2022`. |
 | `std.math.correlated_estimates` | Two-input best linear unbiased estimation (BLUE), its covariance conditions and variance identities. |
+| `std.math.quadrature` | `gauss_legendre_8`, the eight-point Gauss–Legendre rule on $[-1, 1]$ as a `node`, `weight` table, with its moments through degree 15 certified. A candidate that folds over it adds no numeric literals to its price. |
 | `std.math.rational` | `equal_half_weights`, a Lean proof that two equal half-weights sum to one. |
 | `std.metrology.gravitational_constant` | The correlated CODATA 2022 adjustment of Newton’s constant and its common uncertainty expansion. |
 | `std.statistics` | The dimensionless common-mean role, the Birge ratio and chi-square under a common uncertainty scale. |
