@@ -9,7 +9,7 @@
 //! exactly those of a new server.
 
 use super::{
-    AuditArgs, CheckOptions, DenyStatus, Inspection, Out, check_command, goals_command,
+    AuditArgs, CheckOptions, CliError, DenyStatus, Inspection, Out, check_command, goals_command,
     show_command,
 };
 use clap::ValueEnum;
@@ -338,7 +338,8 @@ impl Server {
         };
         let (exit_code, message) = match outcome {
             Ok(()) => (0, None),
-            Err((code, message)) => (code, (!message.is_empty()).then_some(message)),
+            Err(CliError::Message(code, message)) => (code, Some(message)),
+            Err(CliError::Rendered(code, text)) => (code, (!text.is_empty()).then_some(text)),
         };
         let stats = self.cache.stats.since(before);
         Response::Answer {
@@ -441,12 +442,12 @@ fn io_error(error: std::io::Error) -> (i32, String) {
     (3, error.to_string())
 }
 
-pub(super) fn run(worker: bool) -> Result<(), (i32, String)> {
+pub(super) fn run(worker: bool) -> Result<(), CliError> {
     if worker { serve() } else { relay() }
 }
 
 /// Answers each request line in this process, holding the caches warm between requests.
-fn serve() -> Result<(), (i32, String)> {
+fn serve() -> Result<(), CliError> {
     let mut server = Server {
         cache: CheckCache::in_memory(),
     };
@@ -476,7 +477,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn start() -> Result<Self, (i32, String)> {
+    fn start() -> Result<Self, CliError> {
         let exe = std::env::current_exe().map_err(io_error)?;
         let mut child = Command::new(exe)
             .args(["serve", "--worker"])
@@ -513,7 +514,7 @@ impl Worker {
 }
 
 /// Relays request lines to a worker, replacing it with a fresh one whenever it dies.
-fn relay() -> Result<(), (i32, String)> {
+fn relay() -> Result<(), CliError> {
     let mut worker = Worker::start()?;
     let mut input = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
@@ -550,6 +551,9 @@ fn relay() -> Result<(), (i32, String)> {
     if status.success() {
         Ok(())
     } else {
-        Err((3, format!("serve worker exited with {status}")))
+        Err(CliError::Message(
+            3,
+            format!("serve worker exited with {status}"),
+        ))
     }
 }

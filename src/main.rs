@@ -427,24 +427,45 @@ enum Template {
     Lean,
 }
 
+/// Why a command failed: its exit code and what `main` prints on stderr.
+enum CliError {
+    /// A problem printed after `error: `.
+    Message(i32, String),
+    /// Text already rendered for the terminal, such as compiler diagnostics, printed as is; empty
+    /// when the command reported the failure on stdout.
+    Rendered(i32, String),
+}
+
+impl From<(i32, String)> for CliError {
+    fn from((code, message): (i32, String)) -> Self {
+        Self::Message(code, message)
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match dispatch(cli) {
         Ok(()) => ExitCode::SUCCESS,
-        Err((code, msg)) => {
-            if !msg.is_empty() {
-                eprintln!("error: {msg}");
-            }
+        Err(CliError::Message(code, message)) => {
+            eprintln!("error: {message}");
+            ExitCode::from(code as u8)
+        }
+        Err(CliError::Rendered(code, text)) => {
+            eprint!("{text}");
             ExitCode::from(code as u8)
         }
     }
 }
 
-fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
+fn dispatch(cli: Cli) -> Result<(), CliError> {
     match cli.command {
         Commands::Lsp => plumb::lsp::run_stdio()
-            .map_err(|error| (3, error.to_string()))
-            .and_then(|shutdown| shutdown.then_some(()).ok_or((1, String::new()))),
+            .map_err(|error| CliError::Message(3, error.to_string()))
+            .and_then(|shutdown| {
+                shutdown
+                    .then_some(())
+                    .ok_or(CliError::Rendered(1, String::new()))
+            }),
         Commands::Serve { worker } => serve::run(worker),
         Commands::Check { target, options } => check_command(
             cli.json,
@@ -539,16 +560,18 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                     .iter()
                     .any(|d| d.severity == Severity::Error)
                 {
-                    for d in &parsed.diagnostics {
-                        eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
-                    }
-                    return Err((2, String::new()));
+                    let rendered = parsed
+                        .diagnostics
+                        .iter()
+                        .map(|d| render_diag(d, std::slice::from_ref(&file)))
+                        .collect();
+                    return Err(CliError::Rendered(2, rendered));
                 }
                 let formatted = format_module(&parsed.module, &file);
                 let changed = formatted != text;
                 if check_only && changed {
                     if !cli.json {
-                        return Err((
+                        return Err(CliError::Message(
                             2,
                             format!("`{}` is not canonically formatted", target.display()),
                         ));
@@ -579,7 +602,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 );
             }
             if needs_format {
-                return Err((2, String::new()));
+                return Err(CliError::Rendered(2, String::new()));
             }
             Ok(())
         }
@@ -618,7 +641,10 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             let Some(found) = Code::ALL.iter().copied().find(|c| c.as_str() == norm) else {
                 let codes: Vec<_> = Code::ALL.iter().map(|code| code.as_str()).collect();
                 let hint = doc::suggestion(&norm, codes.iter().map(String::as_str));
-                return Err((2, format!("unknown diagnostic code `{code}`.{hint}")));
+                return Err(CliError::Message(
+                    2,
+                    format!("unknown diagnostic code `{code}`.{hint}"),
+                ));
             };
             if cli.json {
                 let payload = serde_json::json!({
@@ -937,7 +963,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                             || scope.short_name().eq_ignore_ascii_case(&name)
                             || scope.qualified_name().eq_ignore_ascii_case(&name)
                     }) {
-                        return Err((
+                        return Err(CliError::Message(
                             2,
                             format!(
                                 "scope `{}`\nhelp: try `plumb show {}`.",
@@ -959,7 +985,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                             .chain(modules.iter().map(|m| m.module))
                             .chain(scopes.iter().map(|scope| scope.scope.as_str())),
                     );
-                    return Err((
+                    return Err(CliError::Message(
                         2,
                         format!(
                             "unknown doc topic `{name}`.{hint} Run `plumb doc` to see available topics."
@@ -992,7 +1018,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
     }
 }
 
-fn show_command(json: bool, target: &str, out: &mut Out) -> Result<(), (i32, String)> {
+fn show_command(json: bool, target: &str, out: &mut Out) -> Result<(), CliError> {
     let as_path = PathBuf::from(target);
     if as_path.exists() && as_path.is_file() {
         let receipt = load_receipt(&as_path).map_err(|e| (e.exit_code(), e.to_string()))?;
@@ -1065,7 +1091,7 @@ fn show_command(json: bool, target: &str, out: &mut Out) -> Result<(), (i32, Str
             .iter()
             .map(|scope| scope.scope.as_str())
             .collect::<Vec<_>>();
-        return Err((
+        return Err(CliError::Message(
             2,
             format!(
                 "scope `{target}` is ambiguous. Choose one of {}.",
@@ -1094,7 +1120,7 @@ fn show_command(json: bool, target: &str, out: &mut Out) -> Result<(), (i32, Str
             .chain(scopes.iter().map(doc::StdScopeEntry::short_name))
             .chain(candidates.iter().map(|c| c.id.as_str())),
     );
-    Err((
+    Err(CliError::Message(
         2,
         format!(
             "unknown target `{target}`.{hint} Run `plumb list modules`, `plumb list scopes`, or `plumb list checkers`."
@@ -1110,7 +1136,7 @@ enum Out {
 }
 
 impl Out {
-    fn json(&mut self, value: &impl serde::Serialize) -> Result<(), (i32, String)> {
+    fn json(&mut self, value: &impl serde::Serialize) -> Result<(), CliError> {
         match self {
             Out::Stdout => print_json(value),
             Out::Capture(slot) => {
@@ -1122,7 +1148,7 @@ impl Out {
     }
 }
 
-fn print_json(value: &impl serde::Serialize) -> Result<(), (i32, String)> {
+fn print_json(value: &impl serde::Serialize) -> Result<(), CliError> {
     println!(
         "{}",
         serde_json::to_string_pretty(value).map_err(|e| (3, e.to_string()))?
@@ -1130,7 +1156,7 @@ fn print_json(value: &impl serde::Serialize) -> Result<(), (i32, String)> {
     Ok(())
 }
 
-fn list_command(json: bool, kind: ListKind, filter: Option<&str>) -> Result<(), (i32, String)> {
+fn list_command(json: bool, kind: ListKind, filter: Option<&str>) -> Result<(), CliError> {
     let filter = filter.unwrap_or_default().to_lowercase();
     let matches = |fields: &[&str]| doc::contains_filter(&filter, fields);
     match kind {
@@ -1218,12 +1244,7 @@ fn shell_path(path: &Path) -> String {
     }
 }
 
-fn init_command(
-    json: bool,
-    dir: &Path,
-    template: Template,
-    force: bool,
-) -> Result<(), (i32, String)> {
+fn init_command(json: bool, dir: &Path, template: Template, force: bool) -> Result<(), CliError> {
     const BASIC: &str = "claim distance_conversion: 1 km == 1000 m
   expect conditional_result
   by exact_rational
@@ -1282,7 +1303,7 @@ audit starter against std.gravity.cassini
     for path in &paths {
         match path.symlink_metadata() {
             Ok(meta) if !force || meta.is_dir() => {
-                return Err((
+                return Err(CliError::Message(
                     2,
                     format!(
                         "starter path `{}` already exists. Use an empty directory or pass `--force` to replace starter files.",
@@ -1292,7 +1313,12 @@ audit starter against std.gravity.cassini
             }
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err((2, format!("cannot inspect `{}`: {e}", path.display()))),
+            Err(e) => {
+                return Err(CliError::Message(
+                    2,
+                    format!("cannot inspect `{}`: {e}", path.display()),
+                ));
+            }
         }
     }
     fs::create_dir_all(dir).map_err(|e| (2, format!("cannot create `{}`: {e}", dir.display())))?;
@@ -1397,7 +1423,7 @@ fn emit_static_error(
     lock_target: Option<&Path>,
     force: bool,
     sink: &mut Out,
-) -> (i32, String) {
+) -> CliError {
     let mut report = err.to_static_error_report();
     let diagnostics = matches!(err, RunnerError::Diagnostics { .. });
     let message = if err.is_attempt_exists() {
@@ -1417,24 +1443,24 @@ fn emit_static_error(
         }
     }
     if !json {
-        if diagnostics {
-            eprint!("{}", report.message);
-            return (report.exit_code, String::new());
-        }
-        return (report.exit_code, report.message);
+        return if diagnostics {
+            CliError::Rendered(report.exit_code, report.message)
+        } else {
+            CliError::Message(report.exit_code, report.message)
+        };
     }
     if !err.is_attempt_exists()
         && let Some(dir) = out
         && let Err(write_err) = write_diagnostics_atomic(dir, &report, force)
     {
         if !write_err.is_attempt_exists() {
-            return (write_err.exit_code(), write_err.to_string());
+            return CliError::Message(write_err.exit_code(), write_err.to_string());
         }
         report.message.push('\n');
         report.message.push_str(&output_hint(dir));
     }
     match sink.json(&report) {
-        Ok(()) => (report.exit_code, String::new()),
+        Ok(()) => CliError::Rendered(report.exit_code, String::new()),
         Err(error) => error,
     }
 }
@@ -1446,7 +1472,7 @@ fn check_command(
     audit: Option<AuditArgs>,
     sink: &mut Out,
     cache: &mut CheckCache,
-) -> Result<(), (i32, String)> {
+) -> Result<(), CliError> {
     let CheckOptions {
         no_cache,
         locked,
@@ -1544,12 +1570,11 @@ fn check_command(
         .map(DenyStatus::as_str)
         .collect();
     if !matched.is_empty() {
-        let msg = if json {
-            String::new()
+        return Err(if json {
+            CliError::Rendered(1, String::new())
         } else {
-            format!("denied status matched: {}", matched.join(", "))
-        };
-        return Err((1, msg));
+            CliError::Message(1, format!("denied status matched: {}", matched.join(", ")))
+        });
     }
     Ok(())
 }
@@ -1616,7 +1641,7 @@ fn axioms_command(
     obligation: Option<String>,
     sink: &mut Out,
     cache: &mut CheckCache,
-) -> Result<(), (i32, String)> {
+) -> Result<(), CliError> {
     let on_error = |error, sink: &mut Out| {
         emit_static_error(json, None, error, Some(target.as_path()), false, sink)
     };
@@ -1666,7 +1691,7 @@ fn goals_command(
     inspection: Inspection,
     sink: &mut Out,
     cache: &mut CheckCache,
-) -> Result<(), (i32, String)> {
+) -> Result<(), CliError> {
     let checked = inspection
         .run(&target, cache)
         .map_err(|error| emit_static_error(json, None, error, Some(&target), false, sink))?;
@@ -1703,7 +1728,7 @@ fn parity_command(
     points: PathBuf,
     cache: bool,
     locked: bool,
-) -> Result<(), (i32, String)> {
+) -> Result<(), CliError> {
     require_plumb_file(&target).map_err(|e| (e.exit_code(), e.to_string()))?;
     let std = std.or_else(default_std_root);
     let std_root = std.as_deref();
