@@ -49,17 +49,19 @@ mod tests {
                 "-D",
                 "OUTPUT=/private/tmp/stage/build",
                 "-D",
+                "PROGRAM=/private/var/Lean Toolchain/bin/lean",
+                "-D",
                 "ANCESTOR0=/private",
                 "-D",
                 "ANCESTOR1=/private/tmp",
                 "-D",
                 "ANCESTOR2=/private/var",
                 "-p",
-                args[13].to_str().unwrap(),
+                args[15].to_str().unwrap(),
                 exe.to_str().unwrap(),
             ]
         );
-        let profile = args[13].to_str().unwrap();
+        let profile = args[15].to_str().unwrap();
         assert!(profile.contains("(deny default)"));
         assert!(profile.contains("(deny network*)"));
         for forbidden in [
@@ -75,7 +77,9 @@ mod tests {
             assert!(!profile.contains(forbidden), "{forbidden}");
         }
         assert!(profile.contains("(allow process-fork)"));
-        assert!(profile.contains(r#"(allow process-exec (subpath (param "TOOLS")))"#));
+        assert!(profile.contains(
+            r#"(allow process-exec (subpath (param "TOOLS")) (literal (param "PROGRAM")))"#
+        ));
         assert!(profile.contains(r#"(allow sysctl-read (sysctl-name "hw.ncpu"))"#));
         assert!(profile.contains(r#"(allow file-read-data file-read-metadata (literal "/"))"#));
         assert!(profile.contains(r#"(subpath "/private/var/db/dyld")"#));
@@ -96,9 +100,9 @@ mod tests {
         assert_eq!(read_only[5], "OUTPUT=/dev/null");
         let library = PathBuf::from("/private/var/prebuilt/mathlib");
         let args = macos_sandbox_args(tools, stage, None, exe, &[library]);
-        assert_eq!(args[6], "-D");
-        assert_eq!(args[7], "OLEAN0=/private/var/prebuilt/mathlib");
-        assert_eq!(args[9], "ANCESTOR0=/private");
+        assert_eq!(args[8], "-D");
+        assert_eq!(args[9], "OLEAN0=/private/var/prebuilt/mathlib");
+        assert_eq!(args[11], "ANCESTOR0=/private");
         let profile = args[args.len() - 2].to_str().unwrap();
         assert_eq!(args[args.len() - 3], "-p");
         assert!(profile.contains(r#"(allow file-read* (subpath (param "OLEAN0")))"#));
@@ -120,9 +124,17 @@ mod tests {
         let output = stage.join("build");
         fs::create_dir_all(tools.join("bin")).unwrap();
         fs::create_dir_all(&output).unwrap();
+        fs::create_dir_all(stage.join("bin")).unwrap();
         // Copied platform binaries are killed outside system paths unless re-signed.
-        for tool in ["/bin/cat", "/bin/cp", "/bin/ls", "/usr/bin/nc"] {
-            let copy = tools.join("bin").join(Path::new(tool).file_name().unwrap());
+        for (tool, dir) in [
+            ("/bin/cat", &tools),
+            ("/bin/cp", &tools),
+            ("/bin/ls", &tools),
+            ("/usr/bin/nc", &tools),
+            ("/bin/bash", &stage),
+            ("/bin/cat", &stage),
+        ] {
+            let copy = dir.join("bin").join(Path::new(tool).file_name().unwrap());
             fs::copy(tool, &copy).unwrap();
             let signed = Command::new(CODESIGN)
                 .args(["--force", "--sign", "-"])
@@ -133,13 +145,13 @@ mod tests {
         }
         fs::write(stage.join("inside"), "inside").unwrap();
         fs::write(root.join("outside"), "outside").unwrap();
-        let run = |exe: &str, args: &[&Path]| {
+        let sandboxed = |exe: &Path, args: &[&Path]| {
             macos_sandbox_command(
                 Path::new(SANDBOX_EXEC),
                 &tools,
                 &stage,
                 Some(&output),
-                &tools.join("bin").join(exe),
+                exe,
                 &[],
             )
             .args(args)
@@ -149,6 +161,7 @@ mod tests {
             .output()
             .unwrap()
         };
+        let run = |exe: &str, args: &[&Path]| sandboxed(&tools.join("bin").join(exe), args);
         let inside = run("cat", &[&stage.join("inside")]);
         assert!(inside.status.success(), "{inside:?}");
         assert_eq!(inside.stdout, b"inside");
@@ -167,6 +180,17 @@ mod tests {
                 .success()
         );
         assert!(!root.join("escaped").exists());
+        // The launched program may live in STAGE, but it cannot exec anything else there.
+        let staged = |script: &str| {
+            sandboxed(
+                &stage.join("bin/bash"),
+                &[Path::new("-c"), Path::new(script)],
+            )
+        };
+        let started = staged("echo started");
+        assert!(started.status.success(), "{started:?}");
+        assert!(!staged("exec ./bin/cat inside").status.success());
+        assert!(staged("exec ../tools/bin/cat inside").status.success());
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port().to_string();
         let connect = run(

@@ -650,7 +650,7 @@ pub fn macos_sandbox_args(
 (deny default)
 (deny network*)
 (allow process-fork)
-(allow process-exec (subpath (param "TOOLS")))
+(allow process-exec (subpath (param "TOOLS")) (literal (param "PROGRAM")))
 (allow sysctl-read (sysctl-name "hw.ncpu"))
 (allow file-read-data file-read-metadata (literal "/"))
 (allow file-read*
@@ -676,6 +676,8 @@ pub fn macos_sandbox_args(
         param("TOOLS=", tools),
         "-D".into(),
         param("OUTPUT=", writable.unwrap_or(Path::new("/dev/null"))),
+        "-D".into(),
+        param("PROGRAM=", exe),
     ];
     let mut profile = PROFILE.to_owned();
     for (i, path) in extra_ro.iter().enumerate() {
@@ -713,13 +715,14 @@ pub fn macos_sandbox_command(
     let tools = canonical(tools);
     let stage = canonical(stage);
     let output = writable.map(canonical);
+    let exe = canonical(exe);
     let mut cmd = Command::new(sandbox_exec);
     let extra_ro: Vec<_> = extra_ro.iter().map(|path| canonical(path)).collect();
     cmd.args(macos_sandbox_args(
         &tools,
         &stage,
         output.as_deref(),
-        exe,
+        &exe,
         &extra_ro,
     ));
     cmd
@@ -727,14 +730,11 @@ pub fn macos_sandbox_command(
 
 impl Backend {
     /// Compile and cache `VerifyKernel.lean` as a native executable keyed by `self.identity`.
-    /// Returns `None` if caching is unavailable, macOS Seatbelt restricts exec to `TOOLS`,
-    /// or `leanc` fails, allowing callers to fall back cleanly to `lean --run VerifyKernel.lean`.
+    /// Returns `None` if caching is unavailable or `leanc` fails, allowing callers to fall back
+    /// cleanly to `lean --run VerifyKernel.lean`.
     #[cfg(unix)]
     pub(super) fn ensure_verify_kernel(&self, cache: Option<&Path>) -> Option<PathBuf> {
         use std::os::unix::fs::PermissionsExt;
-        if self.sandbox_exec.is_some() {
-            return None;
-        }
         let cache = cache?;
         let leanc = self.lean.with_file_name(exe_name("leanc"));
         if !leanc.is_file() {
