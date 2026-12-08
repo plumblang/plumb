@@ -5164,6 +5164,377 @@ fn prediction_domain_error(err: &Halt) -> bool {
     }
 }
 
+enum BoxEscalation {
+    /// Taylor-model enclosures exclude the whole root, or every undecided leaf.
+    Excluded {
+        scores: Vec<Interval>,
+        whole: bool,
+    },
+    /// The minimizer of an undecided enclosure, for one ordinary witness check.
+    Propose(Vec<Interval>),
+    Undecided,
+}
+
+enum WitnessCheck {
+    Passed(Outcome),
+    Rejected { node_limit: Option<usize> },
+}
+
+type BoxBudget<'b> = (Option<&'b [usize]>, &'b Q, Interval, bool);
+
+/// Shared-box budgets with their witness and domain constraints.
+type BoxCuts<'b> = (
+    &'b Vec<BoxBudget<'b>>,
+    Vec<BoxConstraint<'b>>,
+    Vec<BoxConstraint<'b>>,
+);
+
+/// The fixed inputs of one validated box search.
+struct BoxSearch<'s, 'a> {
+    runs: &'s [ObsRun],
+    plan: &'a Plan<'a>,
+    params: &'s Parameters,
+    budgets: &'s Budgets,
+    nominal_noise: &'s Option<CovSandwich>,
+    integrals: &'s IntegralMemo,
+    discrete_access: bool,
+    search: &'s SearchBudget,
+    blocks: &'s Blocks,
+    cuts: &'s BTreeMap<Option<&'s [usize]>, (&'s Budget, Q)>,
+    box_cuts: Option<&'s BoxCuts<'s>>,
+    all: &'s [usize],
+    scoped: bool,
+    fixed: bool,
+    joint_defect: &'s Q,
+    root: &'s [Interval],
+    /// Coordinates some row reads.
+    read: &'s BTreeSet<usize>,
+}
+
+impl<'a> BoxSearch<'_, 'a> {
+    fn residuals(
+        &self,
+        kernel: &Kernel<'a>,
+        cx: &mut Ctx<'_>,
+        predictions: &mut [RowPredictionCache],
+        values: &[Interval],
+    ) -> Run<Vec<Vec<Real>>> {
+        cx.forget_parameter_calls();
+        cx.set_globals(self.params.values(values).collect());
+        predictions
+            .iter_mut()
+            .zip(self.runs)
+            .map(|(cache, run)| {
+                let predicted =
+                    cache.predictions(kernel, cx, self.plan, run, self.params, values)?;
+                Ok(predicted
+                    .iter()
+                    .zip(&run.selected)
+                    .map(|(p, &i)| run.vals[i].sub(p))
+                    .collect())
+            })
+            .collect()
+    }
+
+    /// The ordinary point check: the witness passes when every budget admits it. A domain error at
+    /// a supplied witness is a refusal; any other failure only rejects the point.
+    #[allow(clippy::too_many_arguments)]
+    fn witness(
+        &self,
+        kernel: &mut Kernel<'a>,
+        cx: &mut Ctx<'_>,
+        predictions: &mut [RowPredictionCache],
+        point: &[Interval],
+        supplied: bool,
+        splittable: bool,
+        escalated: bool,
+    ) -> Run<WitnessCheck> {
+        let (runs, plan, params) = (self.runs, self.plan, self.params);
+        let rejected = Ok(WitnessCheck::Rejected { node_limit: None });
+        if point
+            .iter()
+            .zip(&params.inner)
+            .any(|(x, bound)| x.lo < bound.lo || x.hi > bound.hi)
+            || params.domain_truth(cx, plan.theory, point) != Some(true)
+        {
+            return rejected;
+        }
+        let residuals = match self.residuals(kernel, cx, predictions, point) {
+            Ok(residuals) => residuals,
+            Err(err) if restricted(plan.theory) && prediction_domain_error(&err) => {
+                if supplied {
+                    return Err(match err {
+                        Halt::Failed(detail) => blocked(RefusalReason::DomainViolation, detail),
+                        other => other,
+                    });
+                }
+                return rejected;
+            }
+            Err(Halt::Failed(_) | Halt::WorkLimit(_)) if splittable => return rejected,
+            Err(Halt::Unresolved(_)) => return rejected,
+            Err(Halt::Blocked(RefusalReason::DomainViolation, _, _)) if !self.fixed => {
+                return rejected;
+            }
+            Err(err) => return Err(err),
+        };
+        let grams = self.blocks.grams(residuals)?;
+        let mut group_scores = Vec::new();
+        let mut shifted = BTreeSet::new();
+        let joint = if let Some((budgets, cuts, _)) = self.box_cuts {
+            let (offsets, scores, joint) = match self
+                .blocks
+                .check_shared_box_feasibility(&grams, cuts, self.all, true)?
+            {
+                BoxFeasibility::Feasible {
+                    offsets,
+                    scores,
+                    joint,
+                } => (offsets, scores, joint),
+                BoxFeasibility::Inconclusive { node_limit } => {
+                    return Ok(WitnessCheck::Rejected { node_limit });
+                }
+                BoxFeasibility::Infeasible => return rejected,
+            };
+            group_scores.extend(budgets.iter().zip(scores).filter_map(
+                |((group, defect, _, _), score)| group.map(|ids| (ids, score.hi + *defect)),
+            ));
+            shifted = offsets
+                .iter()
+                .filter(|(_, q)| !q.is_zero())
+                .filter_map(|(key, _)| {
+                    runs.iter()
+                        .flat_map(|r| &r.boxes)
+                        .find(|b| &b.key == key)
+                        .map(|b| b.label.clone())
+                })
+                .collect::<BTreeSet<_>>();
+            // The solver adds its coordinates to the residual. A forward shift subtracts them.
+            for (key, offset) in offsets {
+                kernel.measures.insert(
+                    format!("witness.systematic_fraction.{key}"),
+                    q_canonical(&-offset),
+                );
+            }
+            joint
+        } else {
+            // A rejected named cut discards the witness before computing the joint score.
+            for (group, (budget, defect)) in self
+                .cuts
+                .iter()
+                .filter(|(group, _)| group.is_some())
+                .chain(self.cuts.get_key_value(&None))
+            {
+                let ids = group.unwrap_or(self.all);
+                // Scoped budgets must admit one common Gaussian pull. Zero is a shared feasible proposal.
+                let iv = super::factors::with_defect(
+                    self.blocks
+                        .range(&grams, ids.iter().copied(), !self.scoped)?,
+                    defect,
+                );
+                if !budget.accepts(&iv.hi) {
+                    return rejected;
+                }
+                if group.is_some() {
+                    group_scores.push((ids, iv.hi));
+                }
+            }
+            self.blocks.range(&grams, 0..runs.len(), true)?
+        };
+        let joint = super::factors::with_defect(joint, self.joint_defect);
+        if escalated {
+            kernel
+                .measures
+                .insert("search.escalation".into(), "taylor_model".into());
+        }
+        for (ids, score) in group_scores {
+            let name = ids
+                .iter()
+                .map(|&i| kernel.cmp.observed[i].dotted())
+                .collect::<Vec<_>>()
+                .join(",");
+            kernel
+                .measures
+                .insert(format!("{name}.chi2.hi"), q_canonical(&score));
+        }
+        kernel.put_bound("chi2.lo", &joint.lo, false);
+        kernel.put_bound("chi2.hi", &joint.hi, true);
+        for (name, x) in cx.globals() {
+            let unit = params.units.get(name);
+            kernel.measures.insert(
+                format!("witness.{name}"),
+                display_value(&in_unit(x.clone(), unit)),
+            );
+            kernel
+                .measures
+                .insert(format!("witness.{name}.unit"), unit_name(unit));
+        }
+        let hashes = runs
+            .iter()
+            .filter_map(|r| match &r.noise {
+                Noise::Dense(_, s) | Noise::Cov(_, s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let record = kernel.record(
+            runs,
+            &Model::Plan(plan),
+            "chi2",
+            super::real_text(&Real::from_interval(joint.clone())),
+            "1",
+            Some(hashes.join(";")),
+        );
+        if shifted.is_empty() {
+            return Ok(WitnessCheck::Passed(Outcome::Compared { record }));
+        }
+        // As in the exact solver, a pass that uses a bounded shift is SystematicsLimited
+        // when the budgets fail at zero shift throughout the domain.
+        let nominal: Vec<_> = runs
+            .iter()
+            .map(|run| ObsRun {
+                boxes: Vec::new(),
+                ..run.clone()
+            })
+            .collect();
+        let mut probe = Kernel {
+            measures: BTreeMap::new(),
+            assumption_hitting_sets: None,
+            bridge_id: kernel.bridge_id.clone(),
+            ..*kernel
+        };
+        let nominal_outcome = validated_consistency(
+            &mut probe,
+            &nominal,
+            plan,
+            params,
+            self.budgets,
+            self.nominal_noise.clone(),
+            (self.integrals, self.discrete_access),
+            self.search,
+        );
+        let capped = probe
+            .measures
+            .keys()
+            .any(|key| key.starts_with("search.") && key.ends_with("exhausted_cap"));
+        match nominal_outcome {
+            Ok(Outcome::Conflict { .. }) => {
+                let hi = q_canonical(&joint.hi);
+                kernel
+                    .measures
+                    .insert("chi2_with_sys.hi".into(), hi.clone());
+                let lo = probe.measures.get("chi2.lo").cloned();
+                if let Some(lo) = &lo {
+                    kernel.measures.insert("chi2_no_sys.lo".into(), lo.clone());
+                }
+                Ok(WitnessCheck::Passed(Outcome::SystematicsLimited {
+                    limited_by: shifted.into_iter().collect(),
+                    enclosure: match lo {
+                        Some(lo) => format!(
+                            "chi2 without systematics >= {lo}, feasible chi2 with systematics <= {hi}"
+                        ),
+                        None => format!(
+                            "the budgets fail without systematics, feasible chi2 with systematics <= {hi}"
+                        ),
+                    },
+                }))
+            }
+            Err(Halt::Unresolved(detail)) if capped => {
+                for (key, value) in probe.measures {
+                    if let Some(rest) = key.strip_prefix("search.") {
+                        kernel
+                            .measures
+                            .insert(format!("search.no_sys.{rest}"), value.clone());
+                        kernel.measures.insert(key, value);
+                    }
+                }
+                Err(Halt::Unresolved(format!(
+                    "the nominal no-systematics check hit a search cap, so SystematicsLimited versus Consistent cannot be certified: {detail}"
+                )))
+            }
+            Ok(_) | Err(Halt::Unresolved(_)) => {
+                Ok(WitnessCheck::Passed(Outcome::Compared { record }))
+            }
+            Err(halt) => Err(halt),
+        }
+    }
+
+    /// Taylor-model enclosures of the whole root, else of every undecided leaf. Leaves that differ
+    /// only in coordinates no row reads share one enclosure over the root extent of those
+    /// coordinates, which covers them whatever the rows actually read. No box is split.
+    fn escalate(
+        &self,
+        kernel: &mut Kernel<'a>,
+        cx: &Ctx<'_>,
+        leaves: &VecDeque<Vec<Interval>>,
+    ) -> BoxEscalation {
+        let exclusion = taylor::Exclusion {
+            cuts: self.cuts,
+            shared: self.box_cuts.map(|(_, _, domain)| domain.as_slice()),
+            joint_defect: self.joint_defect,
+        };
+        // The enclosures get one comparison context of their own, beside the spent search context.
+        let mut context = kernel.comparison_context();
+        context.use_graph_quadrature(self.integrals);
+        let mut enclosed: Vec<(Vec<Interval>, Option<Interval>)> = Vec::new();
+        let mut proposal = None;
+        let mut excludes = |at: &[Interval]| {
+            let widened: Vec<_> = at
+                .iter()
+                .zip(self.root)
+                .enumerate()
+                .map(|(axis, (leaf, whole))| {
+                    if self.read.contains(&axis) {
+                        leaf
+                    } else {
+                        whole
+                    }
+                    .clone()
+                })
+                .collect();
+            if let Some((_, joint)) = enclosed.iter().find(|(key, _)| key == &widened) {
+                return joint.clone();
+            }
+            let joint = match taylor::escalate(
+                self.runs,
+                self.plan,
+                self.params,
+                self.blocks,
+                &mut context,
+                &widened,
+                &exclusion,
+            ) {
+                taylor::Escalation::Excluded(joint) => Some(joint),
+                taylor::Escalation::Undecided(point) => {
+                    proposal = point.or(proposal.take());
+                    None
+                }
+            };
+            enclosed.push((widened, joint.clone()));
+            joint
+        };
+        let mut scores = Vec::new();
+        let whole = excludes(self.root)
+            .map(|joint| scores.push(joint))
+            .is_some();
+        // The first leaf that stays undecided, else the root, proposes its minimizer.
+        let covered = whole
+            || leaves.iter().all(|leaf| {
+                self.params.domain_truth(cx, self.plan.theory, leaf) == Some(false)
+                    || excludes(leaf).map(|joint| scores.push(joint)).is_some()
+            });
+        if covered {
+            kernel.measures.extend([
+                ("search.escalation".into(), "taylor_model".into()),
+                (
+                    "search.escalation.enclosures".into(),
+                    enclosed.len().to_string(),
+                ),
+            ]);
+            return BoxEscalation::Excluded { scores, whole };
+        }
+        proposal.map_or(BoxEscalation::Undecided, BoxEscalation::Propose)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn validated_consistency<'a>(
     kernel: &mut Kernel<'a>,
@@ -5284,72 +5655,25 @@ fn validated_consistency<'a>(
             }
         }
     }
-    let mut escalated = false;
-    let mut retry = None;
-    // The cap escalates the undecided leaves, or the whole root, to Taylor-model enclosures. Only an
-    // exclusion of every remaining point, or a witness that passes the ordinary point check, changes
-    // the outcome; no box is split.
     let read: BTreeSet<usize> = predictions.iter().flat_map(|p| p.axes.clone()).collect();
-    let escalate = |kernel: &mut Kernel<'a>, cx: &Ctx<'_>, leaves: &VecDeque<Vec<Interval>>| {
-        let exclusion = taylor::Exclusion {
-            cuts: &cuts,
-            shared: box_cuts.as_ref().map(|(_, _, domain)| domain.as_slice()),
-            joint_defect: &joint_defect,
-        };
-        // The enclosures get one comparison context of their own, beside the spent search context.
-        let mut context = kernel.comparison_context();
-        context.use_graph_quadrature(integrals);
-        // Leaves that differ only in coordinates no row reads share one enclosure over the root
-        // extent of those coordinates, which covers them whatever the rows actually read.
-        let mut enclosed = Vec::new();
-        let mut proposal = None;
-        let mut excludes = |at: &[Interval]| {
-            let widened: Vec<_> = at
-                .iter()
-                .zip(&root)
-                .enumerate()
-                .map(|(axis, (leaf, whole))| {
-                    if read.contains(&axis) { leaf } else { whole }.clone()
-                })
-                .collect();
-            if let Some((_, joint)) = enclosed.iter().find(|(key, _)| key == &widened) {
-                return Option::<Interval>::clone(joint);
-            }
-            let joint = match taylor::escalate(
-                runs,
-                plan,
-                params,
-                &blocks,
-                &mut context,
-                &widened,
-                &exclusion,
-            ) {
-                taylor::Escalation::Excluded(joint) => Some(joint),
-                taylor::Escalation::Undecided(point) => {
-                    proposal = point.or(proposal.take());
-                    None
-                }
-            };
-            enclosed.push((widened, joint.clone()));
-            joint
-        };
-        let mut scores = Vec::new();
-        let whole = excludes(&root).map(|joint| scores.push(joint)).is_some();
-        // The first leaf that stays undecided, else the root, proposes its minimizer.
-        let covered = whole
-            || leaves.iter().all(|leaf| {
-                params.domain_truth(cx, plan.theory, leaf) == Some(false)
-                    || excludes(leaf).map(|joint| scores.push(joint)).is_some()
-            });
-        let count = enclosed.len();
-        if covered {
-            kernel.measures.extend([
-                ("search.escalation".into(), "taylor_model".into()),
-                ("search.escalation.enclosures".into(), count.to_string()),
-            ]);
-            return Some(Ok((scores, whole)));
-        }
-        proposal.map(Err)
+    let check = BoxSearch {
+        runs,
+        plan,
+        params,
+        budgets,
+        nominal_noise: &nominal_noise,
+        integrals,
+        discrete_access,
+        search,
+        blocks: &blocks,
+        cuts: &cuts,
+        box_cuts: box_cuts.as_ref(),
+        all: &all,
+        scoped,
+        fixed,
+        joint_defect: &joint_defect,
+        root: &root,
+        read: &read,
     };
     while let Some(domain) = boxes.pop_front() {
         checked += 1;
@@ -5367,283 +5691,93 @@ fn validated_consistency<'a>(
                 .map(|v| Interval::point(v.midpoint()))
                 .collect()
         });
+        let splittable = domain.iter().any(|v| !v.is_point());
+        let supplied = checked == 1 && params.witness.is_some();
+        let mut domain_node_limit = match check.witness(
+            kernel,
+            &mut cx,
+            &mut predictions,
+            &point,
+            supplied,
+            splittable,
+            false,
+        )? {
+            WitnessCheck::Passed(outcome) => return Ok(outcome),
+            WitnessCheck::Rejected { node_limit } => node_limit,
+        };
         let mut excluded = false;
-        let mut shifted = BTreeSet::new();
-        let mut domain_node_limit = None;
         let mut split_axes = vec![false; params.names.len()];
-        'evaluate: for (witness, values) in [(true, &point), (false, &domain)] {
-            if !witness && retry.is_some() {
-                break;
-            }
-            if witness
-                && (values
-                    .iter()
-                    .zip(&params.inner)
-                    .any(|(x, bound)| x.lo < bound.lo || x.hi > bound.hi)
-                    || params.domain_truth(&cx, plan.theory, values) != Some(true))
-            {
-                continue;
-            }
-            cx.forget_parameter_calls();
-            cx.set_globals(params.values(values).collect());
-            let splittable = domain.iter().any(|v| !v.is_point());
-            let residuals = predictions
-                .iter_mut()
-                .zip(runs)
-                .map(|(cache, run)| {
-                    let predicted =
-                        cache.predictions(kernel, &mut cx, plan, run, params, values)?;
-                    Ok(predicted
-                        .iter()
-                        .zip(&run.selected)
-                        .map(|(p, &i)| run.vals[i].sub(p))
-                        .collect())
-                })
-                .collect::<Run<Vec<Vec<Real>>>>();
-            let residuals = match residuals {
+        'domain: {
+            let residuals = match check.residuals(kernel, &mut cx, &mut predictions, &domain) {
                 Ok(residuals) => residuals,
                 Err(err) if restricted(plan.theory) && prediction_domain_error(&err) => {
-                    if (witness && checked == 1 && params.witness.is_some())
-                        || (!witness && domain.iter().all(Interval::is_point))
-                    {
+                    if domain.iter().all(Interval::is_point) {
                         return Err(match err {
                             Halt::Failed(detail) => blocked(RefusalReason::DomainViolation, detail),
                             other => other,
                         });
                     }
-                    if witness {
-                        continue;
-                    }
                     // The enclosure may cross a pole excluded by the feasible theory domain.
-                    break;
+                    break 'domain;
                 }
-                Err(Halt::Failed(_) | Halt::WorkLimit(_)) if splittable => continue,
-                Err(Halt::Unresolved(_)) => continue 'evaluate,
+                Err(Halt::Failed(_) | Halt::WorkLimit(_)) if splittable => break 'domain,
+                Err(Halt::Unresolved(_)) => break 'domain,
                 Err(Halt::Blocked(RefusalReason::DomainViolation, _, _)) if !fixed => {
-                    continue 'evaluate;
+                    break 'domain;
                 }
                 Err(err) => return Err(err),
             };
             // The exact box dual bound is tighter than the Gram enclosure of a residual box.
-            if !witness
-                && residuals.iter().enumerate().any(|(i, r)| {
-                    cuts.get(&Some(&[i][..])).is_some_and(|(budget, defect)| {
-                        defect.is_zero()
-                            && duals
-                                .lower(i, &r.iter().map(Real::iv).collect::<Vec<_>>())
-                                .is_some_and(|lower| budget.rejects(&lower))
-                    })
+            if residuals.iter().enumerate().any(|(i, r)| {
+                cuts.get(&Some(&[i][..])).is_some_and(|(budget, defect)| {
+                    defect.is_zero()
+                        && duals
+                            .lower(i, &r.iter().map(Real::iv).collect::<Vec<_>>())
+                            .is_some_and(|lower| budget.rejects(&lower))
                 })
-            {
+            }) {
                 excluded = true;
             }
             let grams = blocks.grams(residuals)?;
-            let mut group_scores = Vec::new();
-            let joint = if witness && let Some((budgets, cuts, _)) = &box_cuts {
-                let (offsets, scores, joint) =
-                    match blocks.check_shared_box_feasibility(&grams, cuts, &all, true)? {
-                        BoxFeasibility::Feasible {
-                            offsets,
-                            scores,
-                            joint,
-                        } => (offsets, scores, joint),
-                        BoxFeasibility::Inconclusive { node_limit } => {
-                            domain_node_limit = node_limit;
-                            continue;
-                        }
-                        BoxFeasibility::Infeasible => continue,
-                    };
-                group_scores.extend(budgets.iter().zip(scores).filter_map(
-                    |((group, defect, _, _), score)| group.map(|ids| (ids, score.hi + *defect)),
-                ));
-                shifted = offsets
-                    .iter()
-                    .filter(|(_, q)| !q.is_zero())
-                    .filter_map(|(key, _)| {
-                        runs.iter()
-                            .flat_map(|r| &r.boxes)
-                            .find(|b| &b.key == key)
-                            .map(|b| b.label.clone())
-                    })
-                    .collect::<BTreeSet<_>>();
-                // The solver adds its coordinates to the residual. A forward shift subtracts them.
-                for (key, offset) in offsets {
-                    kernel.measures.insert(
-                        format!("witness.systematic_fraction.{key}"),
-                        q_canonical(&-offset),
-                    );
-                }
-                joint
-            } else {
-                let mut accepted = true;
-                // A rejected named cut can discard a witness before computing the joint score.
-                for (group, (budget, defect)) in cuts
-                    .iter()
-                    .filter(|(group, _)| group.is_some())
-                    .chain(cuts.get_key_value(&None))
-                {
-                    let ids = group.unwrap_or(&all);
-                    // Scoped budgets must admit one common Gaussian pull. Zero is a shared feasible proposal.
-                    let iv = super::factors::with_defect(
-                        blocks.range(&grams, ids.iter().copied(), !witness || !scoped)?,
-                        defect,
-                    );
-                    accepted &= budget.accepts(&iv.hi);
-                    if witness {
-                        if !accepted {
-                            break;
-                        }
-                        if group.is_some() {
-                            group_scores.push((ids, iv.hi));
-                        }
-                    } else if budget.rejects(&iv.lo) {
-                        excluded = true;
-                    } else if group.is_some() && !budget.accepts(&iv.hi) {
-                        for &axis in ids.iter().flat_map(|&i| &predictions[i].axes) {
-                            split_axes[axis] = true;
-                        }
-                    }
-                }
-                if witness && !accepted {
-                    continue;
-                }
-                if !witness
-                    && !excluded
-                    && let Some((_, _, cuts)) = &box_cuts
-                {
-                    match blocks.check_shared_box_feasibility(&grams, cuts, &all, true)? {
-                        BoxFeasibility::Infeasible => {
-                            excluded = true;
-                            shared_exclusion = true;
-                        }
-                        BoxFeasibility::Inconclusive { node_limit } => {
-                            domain_node_limit = domain_node_limit.or(node_limit);
-                        }
-                        BoxFeasibility::Feasible { .. } => {}
-                    }
-                }
-                blocks.range(&grams, 0..runs.len(), true)?
-            };
-            let joint = super::factors::with_defect(joint, &joint_defect);
-            if witness {
-                if retry.is_some() {
-                    kernel
-                        .measures
-                        .insert("search.escalation".into(), "taylor_model".into());
-                }
-                for (ids, score) in group_scores {
-                    let name = ids
-                        .iter()
-                        .map(|&i| kernel.cmp.observed[i].dotted())
-                        .collect::<Vec<_>>()
-                        .join(",");
-                    kernel
-                        .measures
-                        .insert(format!("{name}.chi2.hi"), q_canonical(&score));
-                }
-                kernel.put_bound("chi2.lo", &joint.lo, false);
-                kernel.put_bound("chi2.hi", &joint.hi, true);
-                for (name, x) in cx.globals() {
-                    let unit = params.units.get(name);
-                    kernel.measures.insert(
-                        format!("witness.{name}"),
-                        display_value(&in_unit(x.clone(), unit)),
-                    );
-                    kernel
-                        .measures
-                        .insert(format!("witness.{name}.unit"), unit_name(unit));
-                }
-                let hashes = runs
-                    .iter()
-                    .filter_map(|r| match &r.noise {
-                        Noise::Dense(_, s) | Noise::Cov(_, s) => Some(s.as_str()),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>();
-                let record = kernel.record(
-                    runs,
-                    &Model::Plan(plan),
-                    "chi2",
-                    super::real_text(&Real::from_interval(joint.clone())),
-                    "1",
-                    Some(hashes.join(";")),
+            for (group, (budget, defect)) in cuts
+                .iter()
+                .filter(|(group, _)| group.is_some())
+                .chain(cuts.get_key_value(&None))
+            {
+                let ids = group.unwrap_or(&all);
+                let iv = super::factors::with_defect(
+                    blocks.range(&grams, ids.iter().copied(), true)?,
+                    defect,
                 );
-                if shifted.is_empty() {
-                    return Ok(Outcome::Compared { record });
+                if budget.rejects(&iv.lo) {
+                    excluded = true;
+                } else if group.is_some() && !budget.accepts(&iv.hi) {
+                    for &axis in ids.iter().flat_map(|&i| &predictions[i].axes) {
+                        split_axes[axis] = true;
+                    }
                 }
-                // As in the exact solver, a pass that uses a bounded shift is SystematicsLimited
-                // when the budgets fail at zero shift throughout the domain.
-                let nominal: Vec<_> = runs
-                    .iter()
-                    .map(|run| ObsRun {
-                        boxes: Vec::new(),
-                        ..run.clone()
-                    })
-                    .collect();
-                let mut probe = Kernel {
-                    measures: BTreeMap::new(),
-                    assumption_hitting_sets: None,
-                    bridge_id: kernel.bridge_id.clone(),
-                    ..*kernel
-                };
-                let nominal_outcome = validated_consistency(
-                    &mut probe,
-                    &nominal,
-                    plan,
-                    params,
-                    budgets,
-                    nominal_noise,
-                    (integrals, discrete_access),
-                    search,
-                );
-                let capped = probe
-                    .measures
-                    .keys()
-                    .any(|key| key.starts_with("search.") && key.ends_with("exhausted_cap"));
-                return match nominal_outcome {
-                    Ok(Outcome::Conflict { .. }) => {
-                        let hi = q_canonical(&joint.hi);
-                        kernel
-                            .measures
-                            .insert("chi2_with_sys.hi".into(), hi.clone());
-                        let lo = probe.measures.get("chi2.lo").cloned();
-                        if let Some(lo) = &lo {
-                            kernel.measures.insert("chi2_no_sys.lo".into(), lo.clone());
-                        }
-                        Ok(Outcome::SystematicsLimited {
-                            limited_by: shifted.into_iter().collect(),
-                            enclosure: match lo {
-                                Some(lo) => format!(
-                                    "chi2 without systematics >= {lo}, feasible chi2 with systematics <= {hi}"
-                                ),
-                                None => format!(
-                                    "the budgets fail without systematics, feasible chi2 with systematics <= {hi}"
-                                ),
-                            },
-                        })
-                    }
-                    Err(Halt::Unresolved(detail)) if capped => {
-                        for (key, value) in probe.measures {
-                            if let Some(rest) = key.strip_prefix("search.") {
-                                kernel
-                                    .measures
-                                    .insert(format!("search.no_sys.{rest}"), value.clone());
-                                kernel.measures.insert(key, value);
-                            }
-                        }
-                        Err(Halt::Unresolved(format!(
-                            "the nominal no-systematics check hit a search cap, so SystematicsLimited versus Consistent cannot be certified: {detail}"
-                        )))
-                    }
-                    Ok(_) | Err(Halt::Unresolved(_)) => Ok(Outcome::Compared { record }),
-                    Err(halt) => Err(halt),
-                };
             }
+            if !excluded && let Some((_, _, cuts)) = &box_cuts {
+                match blocks.check_shared_box_feasibility(&grams, cuts, &all, true)? {
+                    BoxFeasibility::Infeasible => {
+                        excluded = true;
+                        shared_exclusion = true;
+                    }
+                    BoxFeasibility::Inconclusive { node_limit } => {
+                        domain_node_limit = domain_node_limit.or(node_limit);
+                    }
+                    BoxFeasibility::Feasible { .. } => {}
+                }
+            }
+            let joint = super::factors::with_defect(
+                blocks.range(&grams, 0..runs.len(), true)?,
+                &joint_defect,
+            );
             // A projected root omits points, so its scores bound only the projection.
-            if !witness && checked == 1 && projected.is_none() {
+            if checked == 1 && projected.is_none() {
                 root_score = Some(joint.clone());
             }
-            if !witness && excluded && projected.is_none() {
+            if excluded && projected.is_none() {
                 lower = Some(lower.map_or(joint.lo.clone(), |v| v.min(joint.lo)));
                 upper = Some(upper.map_or(joint.hi.clone(), |v| v.max(joint.hi)));
             }
@@ -5694,38 +5828,38 @@ fn validated_consistency<'a>(
         // certified, so a partition reached within the budget can exclude the domain.
         if checked >= box_limit {
             let cap = search.exhausted(SearchCap::ValidatedBoxes, checked);
-            if !escalated {
-                escalated = true;
-                boxes.push_front(domain);
-                match escalate(kernel, &cx, &boxes) {
-                    Some(Ok((mut scores, whole))) => {
-                        // Boxes the interval search excluded keep their own bounds.
-                        if !whole && let (Some(lo), Some(hi)) = (lower.take(), upper.take()) {
-                            scores.push(Interval::new(lo, hi));
-                        }
-                        if projected.is_none() {
-                            lower = scores.iter().map(|s| s.lo.clone()).min();
-                            upper = scores.iter().map(|s| s.hi.clone()).max();
-                        }
-                        break;
+            boxes.push_front(domain);
+            // Only an exclusion of every remaining point, or a witness that passes the ordinary
+            // point check, changes the outcome.
+            match check.escalate(kernel, &cx, &boxes) {
+                BoxEscalation::Excluded { mut scores, whole } => {
+                    // Boxes the interval search excluded keep their own bounds.
+                    if !whole && let (Some(lo), Some(hi)) = (lower.take(), upper.take()) {
+                        scores.push(Interval::new(lo, hi));
                     }
-                    Some(Err(proposal)) => {
-                        // One ordinary witness check at the proposed point, without a new box.
-                        retry = Some((cap, shared_box_node_limit));
-                        local_proposal = Some(proposal);
-                        boxes = VecDeque::from([root.clone()]);
-                        continue;
+                    if projected.is_none() {
+                        lower = scores.iter().map(|s| s.lo.clone()).min();
+                        upper = scores.iter().map(|s| s.hi.clone()).max();
                     }
-                    _ => {}
+                    break;
                 }
+                // One ordinary witness check at the proposed point, without a new box.
+                BoxEscalation::Propose(point) => {
+                    if let WitnessCheck::Passed(outcome) = check.witness(
+                        kernel,
+                        &mut cx,
+                        &mut predictions,
+                        &point,
+                        false,
+                        true,
+                        true,
+                    )? {
+                        return Ok(outcome);
+                    }
+                }
+                BoxEscalation::Undecided => {}
             }
-            exhaustion = Some(match retry.take() {
-                Some((first, node_limit)) => {
-                    shared_box_node_limit = node_limit;
-                    first
-                }
-                None => cap,
-            });
+            exhaustion = Some(cap);
             break;
         }
         let mid = v.midpoint();

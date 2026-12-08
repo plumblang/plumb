@@ -144,6 +144,17 @@ fn no_taylor_model_root_takes_a_logarithm_across_zero() {
     ));
 }
 
+// The witness check at a rejected proposal leaves the box cap as the reason.
+#[test]
+fn a_rejected_taylor_model_proposal_keeps_the_box_cap() {
+    let report = checked("1.0000011", "0.000001", "1000 * (exp(x) * exp(-x) - 1)");
+    unresolved(&report);
+    assert_eq!(
+        report.findings["agreement"].measures["search.exhausted_progress"],
+        "64"
+    );
+}
+
 // A definition with exact arguments that reaches x only inside its root is enclosed per box.
 const SHIFTED: &str =
     "  def shifted(k) = certified_root(q in range(-2, 2), q * q * q + q - k * (x * x * x + x))";
