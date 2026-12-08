@@ -87,11 +87,11 @@ fn every_assumption_kind_lands_in_exactly_one_bucket() {
         let expected = match kind {
             AssumptionKind::PhysicalOntology => AxiomBucket::Postulates,
             AssumptionKind::CalibrationAndInstrument | AssumptionKind::StatisticalModel => {
-                AxiomBucket::CalibrationFloor
+                AxiomBucket::EmpiricalFloor
             }
             AssumptionKind::RegimeApproximation
             | AssumptionKind::NumericalApproximation
-            | AssumptionKind::MathematicalPremise => AxiomBucket::BurnDownTargets,
+            | AssumptionKind::MathematicalPremise => AxiomBucket::OpenPremises,
             AssumptionKind::ParameterDomain => AxiomBucket::TestedDomain,
         };
         let open = assumption(&format!("open.{i}"), kind, false);
@@ -109,8 +109,8 @@ fn every_assumption_kind_lands_in_exactly_one_bucket() {
     let mut seen: Vec<&str> = [
         &report.discharged,
         &report.postulates,
-        &report.calibration_floor,
-        &report.burn_down_targets,
+        &report.empirical_floor,
+        &report.open_premises,
         &report.tested_domain,
     ]
     .into_iter()
@@ -125,8 +125,8 @@ fn every_assumption_kind_lands_in_exactly_one_bucket() {
         (
             c.discharged,
             c.postulates,
-            c.calibration_floor,
-            c.burn_down_targets,
+            c.empirical_floor,
+            c.open_premises,
             c.tested_domain
         ),
         (7, 1, 2, 3, 1)
@@ -156,43 +156,40 @@ fn a_discharge_recorded_by_any_finding_counts_once() {
         for only in [None, Some(&blocked)] {
             let report = axiom_report(order, only);
             assert_eq!(report.counts.discharged, 1);
-            assert_eq!(report.burn_down_targets.len(), 1);
+            assert_eq!(report.open_premises.len(), 1);
         }
         let report = axiom_report(order, Some(&proved));
         assert_eq!(report.counts.discharged, 1);
-        assert!(report.burn_down_targets.is_empty());
+        assert!(report.open_premises.is_empty());
     }
 }
 
 #[test]
-fn proved_premises_are_discharged_and_numerical_bounds_stay_burn_down_targets() {
+fn proved_premises_are_discharged_and_numerical_bounds_stay_open_premises() {
     let report = axioms(MODULE, &[]);
     assert_eq!(ids(&report, "discharged"), ["math.sum"]);
     assert_eq!(ids(&report, "postulates"), ["ontology.steady"]);
-    assert_eq!(
-        ids(&report, "calibration_floor"),
-        ["stat.gaussian_readings"]
-    );
-    assert_eq!(ids(&report, "burn_down_targets"), ["numeric.series_cutoff"]);
+    assert_eq!(ids(&report, "empirical_floor"), ["stat.gaussian_readings"]);
+    assert_eq!(ids(&report, "open_premises"), ["numeric.series_cutoff"]);
     let proof = &report["discharged"][0]["discharged_by"];
     assert_eq!(proof["claim"], "sum_is_two");
     assert_eq!(proof["checker"], "exact_rational");
     assert_eq!(
-        report["burn_down_targets"][0]["kind"],
+        report["open_premises"][0]["kind"],
         "numerical_approximation"
     );
     assert_eq!(
         report["counts"],
-        serde_json::json!({"discharged": 1, "postulates": 1, "calibration_floor": 1, "burn_down_targets": 1, "tested_domain": 0})
+        serde_json::json!({"discharged": 1, "postulates": 1, "empirical_floor": 1, "open_premises": 1, "tested_domain": 0})
     );
 
     let claim = axioms(MODULE, &["--claim", "sum_is_two"]);
     assert_eq!(claim["counts"]["discharged"], 0);
-    assert!(ids(&claim, "burn_down_targets").is_empty());
+    assert!(ids(&claim, "open_premises").is_empty());
 }
 
 #[test]
-fn a_refuted_discharging_claim_leaves_its_premise_a_burn_down_target() {
+fn a_refuted_discharging_claim_leaves_its_premise_an_open_premise() {
     let source = MODULE
         .replace("states 1 + 1 == 2", "states 1 + 1 == 3")
         .replace(
@@ -202,7 +199,7 @@ fn a_refuted_discharging_claim_leaves_its_premise_a_burn_down_target() {
     let report = axioms(&source, &[]);
     assert!(ids(&report, "discharged").is_empty());
     assert_eq!(
-        ids(&report, "burn_down_targets"),
+        ids(&report, "open_premises"),
         ["math.sum", "numeric.series_cutoff"]
     );
 }
@@ -215,12 +212,12 @@ const CANDIDATE: &str = "theory starter {
 #[test]
 fn audits_report_the_assumptions_of_the_referee_and_the_candidate() {
     let report = axioms(CANDIDATE, &["--scope", "std.gravity.cassini"]);
-    assert_eq!(ids(&report, "burn_down_targets"), ["regime.ppn_metric"]);
-    assert_eq!(ids(&report, "calibration_floor"), ["stat.ppn_marginal"]);
+    assert_eq!(ids(&report, "open_premises"), ["regime.ppn_metric"]);
+    assert_eq!(ids(&report, "empirical_floor"), ["stat.ppn_marginal"]);
 }
 
 #[test]
-fn receipts_and_reports_carry_the_burn_down_summary() {
+fn receipts_and_reports_carry_the_axiom_summary() {
     let dir = tempdir().unwrap();
     fs::write(dir.path().join("main.plumb"), MODULE).unwrap();
     let out = cli(dir.path(), &["check", "main.plumb", "--out", "run"]);
@@ -230,25 +227,28 @@ fn receipts_and_reports_carry_the_burn_down_summary() {
     assert_eq!(
         receipt["body"]["axiom_summary"],
         serde_json::json!({
-            "discharged": 1,
-            "postulates": 1,
-            "calibration_floor": 1,
-            "burn_down_targets": ["numeric.series_cutoff"],
-            "tested_domain": 0
+            "counts": {
+                "discharged": 1,
+                "postulates": 1,
+                "empirical_floor": 1,
+                "open_premises": 1,
+                "tested_domain": 0
+            },
+            "open_premise_ids": ["numeric.series_cutoff"]
         })
     );
     let report = fs::read_to_string(dir.path().join("run/report.md")).unwrap();
     assert!(
         report.contains(
-            "- Assumptions: 1 discharged, 1 postulates, 1 calibration floor, 1 burn-down targets, 0 tested domain"
+            "- Assumptions: 1 discharged, 1 postulates, 1 empirical floor, 1 open premises, 0 tested domain"
         ),
         "{report}"
     );
     let text = cli(dir.path(), &["axioms", "main.plumb"]);
     let text = String::from_utf8(text.stdout).unwrap();
     for line in [
-        "discharged=1  postulates=1  calibration_floor=1  burn_down_targets=1  tested_domain=0",
-        "Burn-Down Targets (1)",
+        "discharged=1  postulates=1  empirical_floor=1  open_premises=1  tested_domain=0",
+        "Open Premises (1)",
         "[NumericalApproximation] numeric.series_cutoff",
         "by sum_is_two (exact_rational)",
     ] {
@@ -275,22 +275,22 @@ compare boxed_fits : reading ~ boxed
 "#;
 
 #[test]
-fn parameter_boxes_are_the_tested_domain_not_burn_down_targets() {
+fn parameter_boxes_are_the_tested_domain_not_open_premises() {
     // The explicit `at` box and the theory's default box for the unbound `y` are the ranges the
-    // verdict is quantified over, so only the declared regime stays a burn-down target.
+    // verdict is quantified over, so only the declared regime stays an open premise.
     let report = axioms(BOXED, &[]);
     assert_eq!(
         ids(&report, "tested_domain"),
         ["boxed_fits::box.x", "boxed_fits::box.y"]
     );
-    assert_eq!(ids(&report, "burn_down_targets"), ["regime.linear"]);
+    assert_eq!(ids(&report, "open_premises"), ["regime.linear"]);
     for (i, statement) in ["x in [1, 3]", "y in [-1, 1]"].into_iter().enumerate() {
         let premise = &report["tested_domain"][i];
         assert_eq!(premise["kind"], "parameter_domain");
         assert_eq!(premise["statement"], statement);
     }
     assert_eq!(report["counts"]["tested_domain"], 2);
-    assert_eq!(report["counts"]["burn_down_targets"], 1);
+    assert_eq!(report["counts"]["open_premises"], 1);
 
     let dir = tempdir().unwrap();
     fs::write(dir.path().join("main.plumb"), BOXED).unwrap();
@@ -298,15 +298,18 @@ fn parameter_boxes_are_the_tested_domain_not_burn_down_targets() {
     assert!(out.status.success(), "{out:?}");
     let receipt: Value =
         serde_json::from_slice(&fs::read(dir.path().join("run/receipt.json")).unwrap()).unwrap();
-    assert_eq!(receipt["body"]["axiom_summary"]["tested_domain"], 2);
     assert_eq!(
-        receipt["body"]["axiom_summary"]["burn_down_targets"],
+        receipt["body"]["axiom_summary"]["counts"]["tested_domain"],
+        2
+    );
+    assert_eq!(
+        receipt["body"]["axiom_summary"]["open_premise_ids"],
         serde_json::json!(["regime.linear"])
     );
     let markdown = fs::read_to_string(dir.path().join("run/report.md")).unwrap();
     assert!(
         markdown.contains(
-            "- Assumptions: 0 discharged, 0 postulates, 1 calibration floor, 1 burn-down targets, 2 tested domain\n"
+            "- Assumptions: 0 discharged, 0 postulates, 1 empirical floor, 1 open premises, 2 tested domain\n"
         ),
         "{markdown}"
     );

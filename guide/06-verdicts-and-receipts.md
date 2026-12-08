@@ -68,8 +68,8 @@ each assumption into exactly one of five groups:
 | --- | --- | --- |
 | **Discharged** | Premises proved by a passing claim. Shows the claim, its checker, and for Lean the theorem and the axioms it uses. | Grows as you prove more. |
 | **Postulates** | Unproved `PhysicalOntology`, the physical claims that define the theory. | Can only be tested against data, never proved away. |
-| **Calibration floor** | Unproved `CalibrationAndInstrument` and `StatisticalModel` premises behind the measurements. | Changes only with deeper raw observations or new systematics. |
-| **Burn-down targets** | Unproved `RegimeApproximation`, `NumericalApproximation` and `MathematicalPremise` premises. | Shrinks as you replace approximations with proved results. |
+| **Empirical floor** | Unproved `CalibrationAndInstrument` and `StatisticalModel` premises behind the measurements. | Changes only with deeper raw observations or new systematics. |
+| **Open premises** | Unproved `RegimeApproximation`, `NumericalApproximation` and `MathematicalPremise` premises. | Shrinks as you replace approximations with proved results. |
 | **Tested domain** | The parameter ranges a verdict is quantified over: each `compare ... at <param> in [lo, hi]` box, and each theory parameter box a search uses when `at` leaves the parameter unbound (ids `<compare>::box.<param>`). | Widen or narrow them by changing the box. They are not proof obligations. |
 
 Add `--theory <name>` or `--scope <name>` to inspect an audit, with the same
@@ -78,9 +78,9 @@ comparison or scope check reaches. `--json` prints the five groups as sorted
 arrays with their `counts`. A name that was not checked, or a module that does
 not compile, exits with code `2`.
 
-Every receipt records the counts in `body.axiom_summary`, with the ids of the
-burn-down targets, and `report.md` shows the five counts on one line. Track the
-number of burn-down targets across attempts to see a study's assumptions being
+Every receipt records the five counts in `body.axiom_summary.counts` and the
+ids of the open premises in `body.axiom_summary.open_premise_ids`, and `report.md` shows the five counts on one line. Track the
+number of open premises across attempts to see a study's assumptions being
 proved; a contradiction over a wider tested domain is a stronger result, not a
 larger debt.
 
@@ -162,7 +162,7 @@ reading the findings:
 | `missing_prediction` | The theory supplies no prediction for an observed role. The goal names the `role`, its `expected_unit`, the observation's `coordinate_axes` and the `theory`. | `add_prediction_arm`: add `predict <role> = ...` to the theory. |
 | `broken_premise` | A conditioned observation requires premises the model does not grant. `missing_or_revoked_premises` lists every one, including premises an extending theory withdrew. | `supply_transfer_bridge`: grant the premises through a reviewed prediction or rule. `promote_via_supersedes`: face the deeper observations named in `promotion_targets` instead, together when a replacement budget runs them together. When the dropped premises are also required at the next tier, `promotion_targets` names the deepest tier the `supersedes_for` routes reach and the summary lists the promotion chain. When the scope refused that route, or two tiers compete for the next step, the summary says why and each competing observation gets its own path. |
 | `missing_data` | The gap is empirical: an `open` phenomenon, combined observations whose shared data is unknown, a comparison whose data artifact is unpinned or absent, or a value without an uncertainty model. | `supply_empirical_input`, with the `reason` (`open_obligation`, `unknown_dataset_dependence`, `missing_asset` or `unspecified_uncertainty`). |
-| `unproved_assumption` | One goal per burn-down target that `plumb axioms` reports: an undischarged `MathematicalPremise` (including a theory's `where` constraints), `RegimeApproximation` or `NumericalApproximation`. | `discharge_assumption` with the checkers that could prove it, for a declared `MathematicalPremise` or `NumericalApproximation` that a claim in your module may discharge. It burns down when a passing claim discharges it. Other goals have no next step: standard library premises are discharged only inside the standard library, an audit candidate cannot discharge referee premises, and a `RegimeApproximation` burns down only when you restate it as a proved premise or derive it. |
+| `unproved_assumption` | One goal per open premise that `plumb axioms` reports: an undischarged `MathematicalPremise` (including a theory's `where` constraints), `RegimeApproximation` or `NumericalApproximation`. | `discharge_assumption` with the checkers that could prove it, for a declared `MathematicalPremise` or `NumericalApproximation` that a claim in your module may discharge. It closes when a passing claim discharges it. Other goals have no next step: standard library premises are discharged only inside the standard library, an audit candidate cannot discharge referee premises, and a `RegimeApproximation` closes only when you restate it as a proved premise or derive it. |
 
 Missing data is never reported as a missing prediction: the first three kinds
 separate gaps in the published data from gaps in the candidate theory.
@@ -335,7 +335,7 @@ Use `--json` for machine-readable CLI output. On `plumb check --json` and `plumb
 | `plumb fmt <file.plumb>... [--check]` | Format one or more `.plumb` modules into canonical layout. |
 | `plumb lock [path] [--check]` | Generate or verify `plumb.lock` (or `std/lock.json` for `std`), automatically pinning referenced `.lean` proofs and local Lake inputs. |
 | `plumb validate [path]` | Verify lockfiles, strict JSON schemas, every module, and every `expect`. |
-| `plumb axioms <file.plumb> [--theory <name>] [--scope <name>] [--claim <name>] [--no-cache]` | Group the assumptions a module, audit or claim rests on into discharged, postulates, calibration floor, burn-down targets and tested domain. |
+| `plumb axioms <file.plumb> [--theory <name>] [--scope <name>] [--claim <name>] [--no-cache]` | Group the assumptions a module, audit or claim rests on into discharged, postulates, empirical floor, open premises and tested domain. |
 | `plumb trace <receipt.json> [check]` | Print the full transitive assumption, bias, and discharged-premise/Lean-axiom chain for a receipt. |
 | `plumb compare <left.json> <right.json>` | Run the comparability gate across two receipts. |
 | `plumb show <receipt.json \| checker \| module \| scope>` | Inspect a receipt, checker, standard library module or scope. |

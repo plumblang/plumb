@@ -186,7 +186,7 @@ claim rvm_expansion_positive: forall z in [0, 2], forall om in [0.2, 0.4], foral
   by certified_quadrature
 ```
 
-`plumb axioms audit.plumb` then lists the premise under `discharged`, with the claim and checker that proved it, and the receipt's `axiom_summary` counts it as discharged. Declaring a premise and its proof in different files changes nothing else. Plumb schedules the proof before every check that uses the premise. If the proof fails or is unresolved, the premise stays a burn-down target and `plumb goals` suggests the checkers that could discharge it.
+`plumb axioms audit.plumb` then lists the premise under `discharged`, with the claim and checker that proved it, and the receipt's `axiom_summary` counts it as discharged. Declaring a premise and its proof in different files changes nothing else. Plumb schedules the proof before every check that uses the premise. If the proof fails or is unresolved, the premise stays an open premise and `plumb goals` suggests the checkers that could discharge it.
 
 The proof must state the same proposition as the premise (`P0207`). Each premise has exactly one discharging claim (`P0121`), and only a `MathematicalPremise` or `NumericalApproximation` can be discharged. A `by lean` claim discharges in the same way. A premise declared in the standard library can only be discharged inside the standard library (`P0207`). Under audit, a candidate's claim can discharge only the candidate's own premises (`P0342`). A discharged candidate premise is proved, but it does not gain authority over the scope's conditioning. Only the scope's `allow` list gives a candidate premise that authority.
 

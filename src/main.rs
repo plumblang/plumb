@@ -310,7 +310,7 @@ enum Commands {
         code: String,
     },
     #[command(
-        about = "Group the assumptions a module, claim or audit rests on into discharged, postulates, calibration floor and burn-down targets"
+        about = "Group the assumptions a module, claim or audit rests on into discharged, postulates, empirical floor and open premises"
     )]
     Axioms {
         /// Path to the .plumb module.

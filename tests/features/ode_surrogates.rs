@@ -358,10 +358,7 @@ fn a_certified_surrogate_discharges_the_error_premise_of_a_comparison() {
         let source = DOWNSTREAM.replace(from, to);
         let report = axioms(&source);
         assert!(ids(&report, "discharged").is_empty(), "{from} -> {to}");
-        assert_eq!(
-            ids(&report, "burn_down_targets"),
-            ["numeric.decay_surrogate"]
-        );
+        assert_eq!(ids(&report, "open_premises"), ["numeric.decay_surrogate"]);
     }
 }
 

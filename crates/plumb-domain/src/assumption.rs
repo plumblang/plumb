@@ -78,14 +78,14 @@ impl AssumptionLedger {
     }
 }
 
-/// Where an assumption stands in the burn-down from premises to proved results.
+/// Where an assumption stands between an open premise and a proved result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AxiomBucket {
     Discharged,
     Postulates,
-    CalibrationFloor,
-    BurnDownTargets,
+    EmpiricalFloor,
+    OpenPremises,
     TestedDomain,
 }
 
@@ -97,11 +97,11 @@ impl AxiomBucket {
         match assumption.kind {
             AssumptionKind::PhysicalOntology => Self::Postulates,
             AssumptionKind::CalibrationAndInstrument | AssumptionKind::StatisticalModel => {
-                Self::CalibrationFloor
+                Self::EmpiricalFloor
             }
             AssumptionKind::RegimeApproximation
             | AssumptionKind::NumericalApproximation
-            | AssumptionKind::MathematicalPremise => Self::BurnDownTargets,
+            | AssumptionKind::MathematicalPremise => Self::OpenPremises,
             AssumptionKind::ParameterDomain => Self::TestedDomain,
         }
     }
@@ -112,8 +112,8 @@ impl AxiomBucket {
 pub struct AxiomCounts {
     pub discharged: usize,
     pub postulates: usize,
-    pub calibration_floor: usize,
-    pub burn_down_targets: usize,
+    pub empirical_floor: usize,
+    pub open_premises: usize,
     pub tested_domain: usize,
 }
 
@@ -123,8 +123,8 @@ pub struct AxiomReport {
     pub counts: AxiomCounts,
     pub discharged: Vec<Assumption>,
     pub postulates: Vec<Assumption>,
-    pub calibration_floor: Vec<Assumption>,
-    pub burn_down_targets: Vec<Assumption>,
+    pub empirical_floor: Vec<Assumption>,
+    pub open_premises: Vec<Assumption>,
     pub tested_domain: Vec<Assumption>,
 }
 
@@ -136,8 +136,8 @@ impl AxiomReport {
             let bucket = match AxiomBucket::of(assumption) {
                 AxiomBucket::Discharged => &mut report.discharged,
                 AxiomBucket::Postulates => &mut report.postulates,
-                AxiomBucket::CalibrationFloor => &mut report.calibration_floor,
-                AxiomBucket::BurnDownTargets => &mut report.burn_down_targets,
+                AxiomBucket::EmpiricalFloor => &mut report.empirical_floor,
+                AxiomBucket::OpenPremises => &mut report.open_premises,
                 AxiomBucket::TestedDomain => &mut report.tested_domain,
             };
             bucket.push(assumption.clone());
@@ -145,8 +145,8 @@ impl AxiomReport {
         report.counts = AxiomCounts {
             discharged: report.discharged.len(),
             postulates: report.postulates.len(),
-            calibration_floor: report.calibration_floor.len(),
-            burn_down_targets: report.burn_down_targets.len(),
+            empirical_floor: report.empirical_floor.len(),
+            open_premises: report.open_premises.len(),
             tested_domain: report.tested_domain.len(),
         };
         report
@@ -154,15 +154,8 @@ impl AxiomReport {
 
     pub fn summary(&self) -> AxiomSummary {
         AxiomSummary {
-            discharged: self.counts.discharged,
-            postulates: self.counts.postulates,
-            calibration_floor: self.counts.calibration_floor,
-            burn_down_targets: self
-                .burn_down_targets
-                .iter()
-                .map(|a| a.id.clone())
-                .collect(),
-            tested_domain: self.counts.tested_domain,
+            counts: self.counts,
+            open_premise_ids: self.open_premises.iter().map(|a| a.id.clone()).collect(),
         }
     }
 }
@@ -170,9 +163,6 @@ impl AxiomReport {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AxiomSummary {
-    pub discharged: usize,
-    pub postulates: usize,
-    pub calibration_floor: usize,
-    pub burn_down_targets: Vec<AssumptionId>,
-    pub tested_domain: usize,
+    pub counts: AxiomCounts,
+    pub open_premise_ids: Vec<AssumptionId>,
 }

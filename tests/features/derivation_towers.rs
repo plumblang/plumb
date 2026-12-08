@@ -88,7 +88,7 @@ fn a_downstream_claim_discharges_a_premise_declared_upstream() {
         ids(&report, "discharged"),
         ["math.energy_positive", "numeric.energy_sum"]
     );
-    assert!(ids(&report, "burn_down_targets").is_empty());
+    assert!(ids(&report, "open_premises").is_empty());
     let proofs: Vec<_> = report["discharged"]
         .as_array()
         .unwrap()
@@ -112,9 +112,9 @@ fn a_downstream_claim_discharges_a_premise_declared_upstream() {
     assert!(out.status.success(), "{out:?}");
     let receipt: Value =
         serde_json::from_slice(&fs::read(dir.path().join("run/receipt.json")).unwrap()).unwrap();
-    assert_eq!(receipt["body"]["axiom_summary"]["discharged"], 2);
+    assert_eq!(receipt["body"]["axiom_summary"]["counts"]["discharged"], 2);
     assert_eq!(
-        receipt["body"]["axiom_summary"]["burn_down_targets"],
+        receipt["body"]["axiom_summary"]["open_premise_ids"],
         serde_json::json!([])
     );
 
@@ -125,7 +125,7 @@ fn a_downstream_claim_discharges_a_premise_declared_upstream() {
 }
 
 #[test]
-fn a_failed_downstream_proof_leaves_the_premise_a_burn_down_target() {
+fn a_failed_downstream_proof_leaves_the_premise_an_open_premise() {
     let wrong = |text: &str| text.replace("energy(2) == 8", "energy(2) == 9");
     let dir = tower(&[
         ("action.plumb", &wrong(ACTION)),
@@ -134,7 +134,7 @@ fn a_failed_downstream_proof_leaves_the_premise_a_burn_down_target() {
     ]);
     let report = axioms(dir.path(), "audit.plumb");
     assert_eq!(ids(&report, "discharged"), ["math.energy_positive"]);
-    assert_eq!(ids(&report, "burn_down_targets"), ["numeric.energy_sum"]);
+    assert_eq!(ids(&report, "open_premises"), ["numeric.energy_sum"]);
 }
 
 #[test]

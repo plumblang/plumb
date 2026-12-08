@@ -460,14 +460,14 @@ pub fn render_axioms(report: &AxiomReport) -> String {
     let mut out = String::new();
     let c = &report.counts;
     out.push_str(&format!(
-        "discharged={}  postulates={}  calibration_floor={}  burn_down_targets={}  tested_domain={}\n",
-        c.discharged, c.postulates, c.calibration_floor, c.burn_down_targets, c.tested_domain
+        "discharged={}  postulates={}  empirical_floor={}  open_premises={}  tested_domain={}\n",
+        c.discharged, c.postulates, c.empirical_floor, c.open_premises, c.tested_domain
     ));
     for (title, bucket) in [
         ("Discharged", &report.discharged),
         ("Postulates", &report.postulates),
-        ("Calibration Floor", &report.calibration_floor),
-        ("Burn-Down Targets", &report.burn_down_targets),
+        ("Empirical Floor", &report.empirical_floor),
+        ("Open Premises", &report.open_premises),
         ("Tested Domain", &report.tested_domain),
     ] {
         out.push_str(&format!("\n{title} ({})\n", bucket.len()));
@@ -615,13 +615,13 @@ pub fn render_markdown(receipt: &Receipt) -> String {
         out.push('\n');
         out.push_str(line);
     }
-    let axioms = &receipt.body.axiom_summary;
+    let axioms = &receipt.body.axiom_summary.counts;
     out.push_str(&format!(
-        "\n- Assumptions: {} discharged, {} postulates, {} calibration floor, {} burn-down targets, {} tested domain\n",
+        "\n- Assumptions: {} discharged, {} postulates, {} empirical floor, {} open premises, {} tested domain\n",
         axioms.discharged,
         axioms.postulates,
-        axioms.calibration_floor,
-        axioms.burn_down_targets.len(),
+        axioms.empirical_floor,
+        axioms.open_premises,
         axioms.tested_domain,
     ));
     if !receipt.body.scope_notes.is_empty() {

@@ -56,15 +56,15 @@ pub(super) fn open_goals<'a>(
     sort_goals(goals)
 }
 
-/// One goal per burn-down target of the reachable assumptions. These goals never block a check.
+/// One goal per open premise of the reachable assumptions. These goals never block a check.
 /// Only a premise the entry module could discharge suggests checkers; any other target stays an
-/// acknowledged burn-down target with no action.
+/// acknowledged open premise with no action.
 fn unproved_assumption_goals<'a>(
     p: &ResolvedProgram,
     ledgers: impl IntoIterator<Item = &'a AssumptionLedger>,
 ) -> Vec<OpenGoal> {
     axiom_report(ledgers, None)
-        .burn_down_targets
+        .open_premises
         .into_iter()
         .map(|assumption| {
             let kind = serde_json::to_value(assumption.kind)

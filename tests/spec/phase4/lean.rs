@@ -575,7 +575,7 @@ claim use_fact : 2 == 2 assuming math.p by exact_rational
     let axioms: serde_json::Value = serde_json::from_slice(&axioms.stdout).unwrap();
     assert_eq!(axioms["discharged"][0]["id"], "math.p", "{axioms}");
     assert_eq!(axioms["discharged"][0]["discharged_by"], *proof, "{axioms}");
-    assert_eq!(axioms["counts"]["burn_down_targets"], 0, "{axioms}");
+    assert_eq!(axioms["counts"]["open_premises"], 0, "{axioms}");
     for theorem in ["wrong", "tainted"] {
         fs::write(
             &path,

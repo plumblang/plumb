@@ -565,7 +565,7 @@ fn dischargeable(report: &Report) -> Vec<&str> {
 }
 
 #[test]
-fn each_burn_down_target_is_an_unproved_assumption_goal_until_proved() {
+fn each_open_premise_is_an_unproved_assumption_goal_until_proved() {
     let proved = check(PREMISES, &MemoryStore::default());
     assert_eq!(
         proved.findings["steady_fits"].disposition.class_key(),
@@ -590,10 +590,10 @@ fn each_burn_down_target_is_an_unproved_assumption_goal_until_proved() {
             ],
         }]
     );
-    let burn_down = &proved.to_audit_body(None).axiom_summary.burn_down_targets;
+    let open = &proved.to_audit_body(None).axiom_summary.open_premise_ids;
     assert_eq!(
         unproved(&proved),
-        burn_down.iter().map(String::as_str).collect::<Vec<_>>()
+        open.iter().map(String::as_str).collect::<Vec<_>>()
     );
 
     let unproved_premise = check(

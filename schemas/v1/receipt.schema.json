@@ -47,13 +47,21 @@
         "axiom_summary": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["discharged", "postulates", "calibration_floor", "burn_down_targets", "tested_domain"],
+          "required": ["counts", "open_premise_ids"],
           "properties": {
-            "discharged": {"type": "integer", "minimum": 0},
-            "postulates": {"type": "integer", "minimum": 0},
-            "calibration_floor": {"type": "integer", "minimum": 0},
-            "burn_down_targets": {"type": "array", "items": {"type": "string"}},
-            "tested_domain": {"type": "integer", "minimum": 0}
+            "counts": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["discharged", "postulates", "empirical_floor", "open_premises", "tested_domain"],
+              "properties": {
+                "discharged": {"type": "integer", "minimum": 0},
+                "postulates": {"type": "integer", "minimum": 0},
+                "empirical_floor": {"type": "integer", "minimum": 0},
+                "open_premises": {"type": "integer", "minimum": 0},
+                "tested_domain": {"type": "integer", "minimum": 0}
+              }
+            },
+            "open_premise_ids": {"type": "array", "items": {"type": "string"}}
           }
         },
         "open_goals": {"type": "array", "items": {"$ref": "#/$defs/open_goal"}},
