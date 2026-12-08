@@ -32,7 +32,7 @@ Each run uses the commit on `main` at dispatch. You can keep pushing while it ru
 ### What the Workflow Does
 
 1. Read the committed Cargo version and plan the seven-target `cargo-dist` build. A publishing run requires an unused tag.
-2. Run the full Linux test suite with sandboxed Lean and smoke-test the native packages. Verify the staged crates.io source package, generate the Homebrew, Scoop and WinGet manifests, and check the npm package contents. These checks also run with `publish=false`.
+2. Run the full Linux test suite with sandboxed Lean and smoke-test the native packages. Generate the Homebrew, Scoop and WinGet manifests, and check the npm package contents. These checks also run with `publish=false`.
 3. Require SHA-256 verification in both installers before extraction. The shell installer requires `sha256sum`, `shasum` or `openssl`. The PowerShell installer uses `Get-FileHash`. Both pin the archive digests from the release. The npm launcher verifies its platform archive against the digest in the package before installing it to the user's cache, then verifies the binary before each launch.
 4. Upload every asset to a draft GitHub Release, compare the uploaded digests with the assembled files, and attest the files. Publish the draft as Latest after those checks pass.
 5. Publish the package channels in independent jobs after the GitHub Release goes live. If a channel fails, correct its configuration and rerun the failed jobs from the original workflow run. WinGet submissions enter Microsoft's review queue.
@@ -53,7 +53,6 @@ Add the following repository secrets in **Settings → Secrets and variables →
 | --- | --- |
 | Homebrew | `HOMEBREW_TAP_TOKEN` with Contents write access to `plumblang/homebrew-tap`. The job updates `Formula/plumb.rb`. |
 | Scoop | `SCOOP_BUCKET_TOKEN` with Contents write access to `plumblang/scoop-bucket`. The job updates `bucket/plumb.json` for x64 and ARM64. |
-| crates.io | `CARGO_REGISTRY_TOKEN` with publish access to `plumb-lang`. The staged manifest publishes the `plumb-lang` crate, with a `plumb` binary and library. Install it with `cargo install plumb-lang --locked`. |
 | WinGet | Fork `microsoft/winget-pkgs` as `sprajs/winget-pkgs` and set `WINGET_TOKEN` to a classic personal access token with `public_repo` and `workflow` scopes. The `workflow` scope allows `gh repo sync` to bring upstream workflow changes into the fork. Keep the fork's `master` ready to sync from upstream. The job can submit the first `sprajs.plumb` version and subsequent updates from the verified x64 and ARM64 MSIs. |
 
 On npm, add a GitHub Actions trusted publisher for the existing `plumb-lang` package. Set the owner to `plumblang`, repository to `plumb`, workflow filename to `release.yml`, and allowed action to `npm publish`. Leave the environment field blank. The workflow uses OIDC and requests provenance. [npm documentation](https://docs.npmjs.com/trusted-publishers/)

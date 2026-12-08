@@ -31,6 +31,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 - **SLSN magnetar light curves (`std.astronomy.supernovae.slsn_magnetar`):** vacuum-dipole spin-down through one-zone diffusion to a rest-frame 400 nm AB peak and 30-day decline, compared with the Inserra Table 2 photometry and fitted peak–decline line. The peak phase is the point where the magnitude slope changes sign, certified to within 0.001 rest-frame days, and declared as `numeric.slsn_peak_phase`.
 - **SLSN photometry always uses the certified peak phase:** the `slsn_engine.peak_400` and `slsn_engine.decline_400` rules compute the certified phase themselves instead of reading `slsn_engine.peak_phase`, so a theory that predicts a peak phase no longer replaces the certificate while `numeric.slsn_peak_phase` stays on the ledger. `slsn_engine.peak_phase` is now an output only.
 
+### Distribution
+
+- **No more crates.io releases:** Plumb is no longer published to crates.io, and `plumb-lang 0.2.0` is the last version there. Install the `plumb` binary with the shell or PowerShell installer, Homebrew, Scoop, npm, or the archives on the GitHub Release; the VS Code extension is unchanged.
+
 ## [0.2.0] - 2026-12-05
 
 ### Core Language & Verification Kernels

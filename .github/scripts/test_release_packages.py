@@ -13,7 +13,6 @@ from pathlib import Path
 
 from release_assets import WINDOWS_TARGETS, release_url
 
-crates = importlib.import_module("stage-crates-io")
 packaging = importlib.import_module("stage-package-manifests")
 npm = importlib.import_module("stage-npm")
 
@@ -25,25 +24,6 @@ class ReleasePackageTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)
-
-    def test_crate_renames_only_the_package_and_its_lock_entry(self):
-        for file in ("Cargo.toml", "Cargo.lock"):
-            shutil.copyfile(crates.ROOT / file, self.directory / file)
-        manifest = self.directory / "Cargo.toml"
-        lock = self.directory / "Cargo.lock"
-        old_manifest = manifest.read_text(encoding="utf-8").replace(
-            "publish.workspace = true",
-            'keywords = ["physics", "verification"]\npublish.workspace = true',
-            1,
-        )
-        manifest.write_text(old_manifest, encoding="utf-8")
-        old_lock = lock.read_text(encoding="utf-8")
-        crates.stage_package(self.directory)
-        self.assertEqual(manifest.read_text(encoding="utf-8"),
-                         old_manifest.replace('name = "plumb"', 'name = "plumb-lang"', 1)
-                         .replace("publish.workspace = true", "publish = true", 1))
-        self.assertEqual(lock.read_text(encoding="utf-8"),
-                         old_lock.replace('name = "plumb"', 'name = "plumb-lang"', 1))
 
     def test_scoop_and_winget_match_the_two_windows_targets(self):
         targets = list(WINDOWS_TARGETS.values())

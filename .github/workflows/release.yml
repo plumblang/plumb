@@ -96,10 +96,6 @@ jobs:
           key: release-verify-nodebug
       - name: Test release scripts
         run: python3 -B -m unittest discover -s .github/scripts
-      - name: Verify the crates.io package
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
-        run: python3 -B .github/scripts/stage-crates-io.py
       - name: Check Rust formatting and lint
         run: |
           cargo fmt --all -- --check
@@ -483,21 +479,6 @@ jobs:
           GH_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: bash .github/scripts/publish-package-repo.sh scoop "$VERSION"
-
-  publish-crates:
-    if: inputs.publish
-    needs: release
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Publish plumb-lang to crates.io
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: python3 -B .github/scripts/stage-crates-io.py --publish --no-verify
 
   publish-npm:
     if: inputs.publish
