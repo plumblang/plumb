@@ -524,6 +524,27 @@ claim discontinuous : certified_root(x in range(0, 1), if x < 0.5 then x - 1 els
 }
 
 #[test]
+fn certified_root_differentiates_under_constant_limit_integrals() {
+    let result = checked_math(
+        r#"def located(p : Dimensionless) =
+  certified_root(x in range(1/2, 2), integral(t in range(0, 1), exp(x * t)) - p)
+claim point : 1.2564312086 < located(2) < 1.2564312087
+  by interval_enclosure
+claim box : forall p in [2, 201/100], 1.25 < located(p) < 1.27
+  by interval_enclosure
+claim wrong : located(2) > 1.3
+  by interval_enclosure
+claim moving : certified_root(x in range(1/2, 2), integral(t in range(0, x), exp(t)) - 2) < 2
+  by interval_enclosure"#,
+    );
+    for name in ["point", "box"] {
+        assert_class(&result[name], "conditional_result");
+    }
+    assert_conflict(&result["wrong"], ENCLOSURE);
+    assert_class(&result["moving"], "unresolved");
+}
+
+#[test]
 fn positive_fractional_powers_include_the_zero_endpoint() {
     let result = findings(
         r#"claim power : forall x in [0, 1], 0 <= x^(87/10) <= 1

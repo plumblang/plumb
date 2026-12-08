@@ -479,7 +479,7 @@ claim coordinate_bound : forall p in [1, 2], 1.4 < implicit_coordinate(p) < 1.7
   by interval_enclosure
 ```
 
-Root enclosures can be used in interval claims and theory predictions checked by `consistency_graph`. Use a bracket on which the residual is differentiable with a derivative bounded away from zero. Plumb currently requires an explicit formula if you need derivatives of the root as a function of other parameters.
+Root enclosures can be used in interval claims and theory predictions checked by `consistency_graph`. Use a bracket on which the residual is differentiable with a derivative bounded away from zero. The residual may contain integrals with constant limits, which Plumb differentiates under the integral sign. An integral whose limits depend on the root variable leaves the check `unresolved`. Plumb currently requires an explicit formula if you need derivatives of the root as a function of other parameters.
 
 ### `theory` — Parameters, Assumptions, Definitions, and `extends`
 

@@ -2862,7 +2862,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             env,
             self.globals.has_interval(),
             |inner| scalar.eval(body, inner),
-            |inner| jet.eval(body, inner),
+            |inner| self.ev.cx.differentiate_root(|| jet.eval(body, inner)),
         )
     }
 
@@ -2875,8 +2875,19 @@ impl<'a, T: Field> GraphEval<'a, T> {
         if let Some(exact) = self.polynomial_integral(var, body, env, &a, &span) {
             return Ok(exact);
         }
-        let a = a.constant().ok_or_else(super::domain)?;
-        let b = b.constant().ok_or_else(super::domain)?;
+        let limits = (a.constant(), b.constant());
+        if self.ev.cx.differentiating_root.get()
+            && (limits.0.is_none() || limits.1.is_none() || env.map(Field::rebind::<V>).is_none())
+        {
+            return super::leibniz_integral(limits, |t| {
+                let mut local = env.clone();
+                local.insert(var.to_string(), super::lift(t)?);
+                self.eval(body, &local)
+            });
+        }
+        let (Some(a), Some(b)) = limits else {
+            return Err(super::domain());
+        };
         if span.constant().is_some_and(|s| s.iv().is_zero()) {
             return T::lift(&Real::int(0)).ok_or_else(super::domain);
         }

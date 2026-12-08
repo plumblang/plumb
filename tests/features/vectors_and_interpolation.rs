@@ -1459,6 +1459,59 @@ compare graph : observed ~ model
 }
 
 #[test]
+fn certified_root_differentiates_under_constant_limit_integrals() {
+    let source = format!(
+        r#"{SCALAR_OBSERVATION}
+measurement located : demo.value as Dimensionless {{
+  value 1.2564312086261697
+  noise gaussian(sigma = 1e-9)
+}}
+theory model {{
+  p : Dimensionless
+  predict demo.value = certified_root(x in range(1/2, 2), integral(t in range(0, 1), exp(x * t)) - p)
+}}
+theory moving {{
+  predict demo.value = certified_root(x in range(1/2, 2), integral(t in range(0, x), exp(t)) - 2)
+}}
+claim enclosed : 1.2564312086 < certified_root(x in range(1/2, 2), integral(t in range(0, 1), exp(x * t)) - 2) < 1.2564312087
+  by interval_enclosure
+compare point : located ~ model
+  at p = 2
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare graph : observed ~ model
+  at p in [19/10, 21/10]
+  accept chi2 <= 2
+  by consistency_graph
+compare far : observed ~ model
+  at p = 2
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare moving_point : observed ~ moving
+  accept chi2 <= 4
+  by gaussian_ldlt
+compare moving_graph : observed ~ moving
+  accept chi2 <= 4
+  by consistency_graph
+"#
+    );
+    let report = checked(&source, &MemoryStore::default());
+    class(&report, "enclosed", "conditional_result");
+    for finding in ["point", "graph"] {
+        class(&report, finding, "compared");
+    }
+    class(&report, "far", "conflict");
+    for finding in ["moving_point", "moving_graph"] {
+        let finding = &report.findings[finding];
+        assert_eq!(finding.disposition.class_key(), "unresolved", "{finding:?}");
+        assert!(
+            format!("{:?}", finding.disposition).contains("limits depend on the root variable"),
+            "{finding:?}"
+        );
+    }
+}
+
+#[test]
 fn strict_arrays_carry_the_whole_expression_provenance() {
     let source = format!(
         r#"{SCALAR_OBSERVATION}

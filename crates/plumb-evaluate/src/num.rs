@@ -2417,6 +2417,44 @@ where
     )
 }
 
+const LEIBNIZ_PANELS: i128 = 128;
+
+/// Leibniz rule for `integral(t in range(lo, hi), f(t, x))` with limits independent of `x`: each
+/// Taylor coefficient in `x` is the integral of the integrand's coefficient. `integrand` encloses
+/// the jet in `x` over an interval of `t`, so each panel contributes its width times that range.
+/// Panels double until the first derivative settles or stops narrowing.
+pub fn leibniz_jet(
+    lo: &Interval,
+    hi: &Interval,
+    mut integrand: impl FnMut(Interval) -> Option<Jet6>,
+) -> Option<Jet6> {
+    let span = hi.sub(lo);
+    let mut previous: Option<Q> = None;
+    let mut panels = 8;
+    loop {
+        let width = Interval::point(q_rat(1, panels));
+        let mut total = Jet6::constant(Interval::from_int(0));
+        for i in 0..panels {
+            let u = Interval::new(q_rat(i, panels), q_rat(i + 1, panels));
+            let jet = integrand(lo.interpolate(hi, &u))?;
+            total = total.add(&Jet6 {
+                c: std::array::from_fn(|k| jet.c[k].mul(&width)),
+            });
+        }
+        let spread = total.c[1].width();
+        let scale = total.c[1].lo.abs().max(total.c[1].hi.abs());
+        let settled = spread <= scale / q_int(1024);
+        let stalled = previous.is_some_and(|p| &spread * q_int(4) > p * q_int(3));
+        if settled || stalled || panels >= LEIBNIZ_PANELS {
+            return Some(Jet6 {
+                c: std::array::from_fn(|k| total.c[k].mul(&span)),
+            });
+        }
+        previous = Some(spread);
+        panels *= 2;
+    }
+}
+
 // The scalar and jet evaluators must interpret the same integrand.
 #[doc(hidden)]
 pub fn quadrature<S, F>(

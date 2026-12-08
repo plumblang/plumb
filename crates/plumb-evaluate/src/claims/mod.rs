@@ -2943,13 +2943,16 @@ impl Scalar {
                     |x| residual(x, &Cell::new(None)),
                     |x| {
                         let x = Jet6::var(x);
-                        let jet = body.jet_with(&|n| {
-                            if n == variable {
-                                Some(x.clone())
-                            } else {
-                                Some(Jet6::constant(vars(n).ok()??))
-                            }
-                        })?;
+                        let jet = body.jet_in(
+                            &|n| {
+                                if n == variable {
+                                    Some(x.clone())
+                                } else {
+                                    Some(Jet6::constant(vars(n).ok()??))
+                                }
+                            },
+                            true,
+                        )?;
                         Some(jet.c[1].clone())
                     },
                 )
@@ -3139,16 +3142,22 @@ impl Scalar {
         self.jet_with(&|n| vars.get(n).cloned())
     }
     fn jet_with(&self, vars: &dyn Fn(&str) -> Option<Jet6>) -> Option<Jet6> {
+        self.jet_in(vars, false)
+    }
+
+    /// With `leibniz`, an integral whose integrand depends on a jet variable is differentiated
+    /// under the integral sign; otherwise jets stop at integrals.
+    fn jet_in(&self, vars: &dyn Fn(&str) -> Option<Jet6>, leibniz: bool) -> Option<Jet6> {
         match self {
             Self::Number(q) => Some(Jet6::constant(Interval::point(q.clone()))),
             Self::Variable(name) => vars(name),
-            Self::Sum(a, b) => Some(a.jet_with(vars)?.add(&b.jet_with(vars)?)),
-            Self::Difference(a, b) => Some(a.jet_with(vars)?.sub(&b.jet_with(vars)?)),
-            Self::Product(a, b) => Some(a.jet_with(vars)?.mul(&b.jet_with(vars)?)),
-            Self::Quotient(a, b) => a.jet_with(vars)?.div(&b.jet_with(vars)?),
+            Self::Sum(a, b) => Some(a.jet_in(vars, leibniz)?.add(&b.jet_in(vars, leibniz)?)),
+            Self::Difference(a, b) => Some(a.jet_in(vars, leibniz)?.sub(&b.jet_in(vars, leibniz)?)),
+            Self::Product(a, b) => Some(a.jet_in(vars, leibniz)?.mul(&b.jet_in(vars, leibniz)?)),
+            Self::Quotient(a, b) => a.jet_in(vars, leibniz)?.div(&b.jet_in(vars, leibniz)?),
             Self::Power(a, b) => {
-                let exponent = b.jet_with(vars)?;
-                let base = a.jet_with(vars)?;
+                let exponent = b.jet_in(vars, leibniz)?;
+                let base = a.jet_in(vars, leibniz)?;
                 let p = &exponent.c[0];
                 if !exponent.c[1..].iter().all(Interval::is_zero) {
                     return jet_exp(&base.ln()?.mul(&exponent));
@@ -3166,30 +3175,33 @@ impl Scalar {
             Self::Call(f, args) => match (f, args.as_slice()) {
                 (Function::Let(name), [value, body]) => {
                     let cached = std::cell::OnceCell::new();
-                    body.jet_with(&|n| {
-                        if n == name {
-                            cached.get_or_init(|| value.jet_with(vars)).clone()
-                        } else {
-                            vars(n)
-                        }
-                    })
+                    body.jet_in(
+                        &|n| {
+                            if n == name {
+                                cached.get_or_init(|| value.jet_in(vars, leibniz)).clone()
+                            } else {
+                                vars(n)
+                            }
+                        },
+                        leibniz,
+                    )
                 }
                 (Function::CheckDomain, _) => {
                     let (body, checks) = args.split_last()?;
                     checks
                         .iter()
-                        .try_for_each(|arg| arg.jet_with(vars).map(|_| ()))?;
-                    body.jet_with(vars)
+                        .try_for_each(|arg| arg.jet_in(vars, leibniz).map(|_| ()))?;
+                    body.jet_in(vars, leibniz)
                 }
                 (Function::Choice, [g, a, b]) => {
-                    let t = g.jet_with(vars)?.c[0].clone();
+                    let t = g.jet_in(vars, leibniz)?.c[0].clone();
                     if !t.is_point() {
                         return None;
                     }
-                    if t.is_zero() { b } else { a }.jet_with(vars)
+                    if t.is_zero() { b } else { a }.jet_in(vars, leibniz)
                 }
                 (Function::Compare(op), [a, b]) => {
-                    let (a, b) = (a.jet_with(vars)?, b.jet_with(vars)?);
+                    let (a, b) = (a.jet_in(vars, leibniz)?, b.jet_in(vars, leibniz)?);
                     if a.c[0].hi >= b.c[0].lo && b.c[0].hi >= a.c[0].lo {
                         return None;
                     }
@@ -3200,41 +3212,64 @@ impl Scalar {
                 (Function::And | Function::Or | Function::Not, _) => {
                     let values = args
                         .iter()
-                        .map(|a| Some(a.jet_with(vars)?.c[0].clone()))
+                        .map(|a| Some(a.jet_in(vars, leibniz)?.c[0].clone()))
                         .collect::<Option<Vec<_>>>()?;
                     Some(Jet6::constant(interval_call(f, &values)?))
                 }
-                (Function::Elementary(op), [a]) => op.jet(&a.jet_with(vars)?),
-                (Function::Abs, [a]) => a.jet_with(vars)?.abs(),
-                (Function::Sqrt, [a]) => a.jet_with(vars)?.sqrt(),
-                (Function::Exp, [a]) => jet_exp(&a.jet_with(vars)?),
-                (Function::Ln, [a]) => a.jet_with(vars)?.ln(),
+                (Function::Elementary(op), [a]) => op.jet(&a.jet_in(vars, leibniz)?),
+                (Function::Abs, [a]) => a.jet_in(vars, leibniz)?.abs(),
+                (Function::Sqrt, [a]) => a.jet_in(vars, leibniz)?.sqrt(),
+                (Function::Exp, [a]) => jet_exp(&a.jet_in(vars, leibniz)?),
+                (Function::Ln, [a]) => a.jet_in(vars, leibniz)?.ln(),
                 (Function::Log10, [a]) => a
-                    .jet_with(vars)?
+                    .jet_in(vars, leibniz)?
                     .ln()?
                     .div(&Jet6::constant(Interval::from_int(10).ln()?)),
                 (Function::Pi | Function::UnitPi, []) => {
                     Some(Jet6::constant(interval_call(f, &[])?))
                 }
                 (Function::Index, [index, items @ ..]) => {
-                    let index = index.jet_with(vars)?;
+                    let index = index.jet_in(vars, leibniz)?;
                     if index.c[1..].iter().any(|c| !c.is_zero()) {
                         return None;
                     }
                     let i = structured::index(&index.c[0], items.len()).ok()?;
                     let mut values = items
                         .iter()
-                        .map(|item| item.jet_with(vars))
+                        .map(|item| item.jet_in(vars, leibniz))
                         .collect::<Option<Vec<_>>>()?;
                     Some(values.swap_remove(i))
                 }
                 (Function::Len, _) => {
                     args.iter()
-                        .try_for_each(|arg| arg.jet_with(vars).map(|_| ()))?;
+                        .try_for_each(|arg| arg.jet_in(vars, leibniz).map(|_| ()))?;
                     Some(Jet6::constant(Interval::from_int(args.len() as i128)))
                 }
                 _ => None,
             },
+            Self::Integral {
+                variable,
+                lo,
+                hi,
+                body,
+            } if leibniz => {
+                let (lo, hi) = (lo.jet_in(vars, true)?, hi.jet_in(vars, true)?);
+                if !lo.is_constant() || !hi.is_constant() {
+                    return None;
+                }
+                crate::num::leibniz_jet(&lo.c[0], &hi.c[0], |t| {
+                    body.jet_in(
+                        &|n| {
+                            if n == variable {
+                                Some(Jet6::constant(t.clone()))
+                            } else {
+                                vars(n)
+                            }
+                        },
+                        true,
+                    )
+                })
+            }
             _ => None,
         }
     }

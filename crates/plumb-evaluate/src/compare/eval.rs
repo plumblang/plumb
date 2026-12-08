@@ -954,6 +954,20 @@ fn quadrature_sample<T>(sample: EvalResult<T>, failure: &RefCell<Option<EvalErro
     }
 }
 
+pub(super) fn leibniz_integral<T: Field>(
+    limits: (Option<Real>, Option<Real>),
+    integrand: impl Fn(Real) -> EvalResult<T>,
+) -> EvalResult<T> {
+    let (Some(a), Some(b)) = limits else {
+        return Err(EvalError::Unresolved(
+            "certified_root cannot differentiate an integral whose limits depend on the root variable"
+                .into(),
+        ));
+    };
+    T::leibniz(&a.iv(), &b.iv(), |t| integrand(Real::from_interval(t)))
+        .unwrap_or_else(|| Err(domain()))
+}
+
 pub(super) fn root_value<T: Field>(
     var: &str,
     limits: (&T, &T),
@@ -1195,6 +1209,15 @@ pub trait Field: Clone + 'static {
     /// The value at the centre of the parameter box.
     fn center(&self) -> Option<Self> {
         Some(self.clone())
+    }
+    /// Differentiates under the integral sign; `panel` evaluates the integrand over an interval of
+    /// the integration variable. Only Taylor jets carry a variable to differentiate in.
+    fn leibniz(
+        _lo: &Interval,
+        _hi: &Interval,
+        _panel: impl Fn(Interval) -> EvalResult<Self>,
+    ) -> Option<EvalResult<Self>> {
+        None
     }
 }
 
@@ -1496,6 +1519,21 @@ impl Field for BJet {
     }
     fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
         self.scalar()?.pow_rat(num, den).map(Self::new)
+    }
+    fn leibniz(
+        lo: &Interval,
+        hi: &Interval,
+        panel: impl Fn(Interval) -> EvalResult<Self>,
+    ) -> Option<EvalResult<Self>> {
+        let failure = RefCell::new(None);
+        let jet = crate::num::leibniz_jet(lo, hi, |t| {
+            quadrature_sample(panel(t), &failure)?.into_scalar()
+        });
+        Some(jet.map(Self::new).ok_or_else(|| {
+            failure
+                .into_inner()
+                .unwrap_or_else(|| "certified_root needs a scalar integrand".into())
+        }))
     }
     fn recall(cx: &Ctx<'_>, key: &str) -> Option<Self> {
         let memo_key = format!("jet:{key}");
@@ -2293,6 +2331,7 @@ pub struct Ctx<'a> {
     pub(super) guard_scan: bool,
     graph_quadrature: bool,
     pub(super) memo: RefCell<BTreeMap<String, V>>,
+    pub(super) differentiating_root: Cell<bool>,
     pub(super) row_reads: Cell<u64>,
     pub(super) uncertain_interpolations: std::rc::Rc<Cell<u64>>,
     #[doc(hidden)]
@@ -2327,6 +2366,7 @@ impl Ctx<'_> {
             guard_scan: false,
             graph_quadrature: false,
             memo: RefCell::new(BTreeMap::new()),
+            differentiating_root: Cell::new(false),
             row_reads: Cell::new(0),
             uncertain_interpolations: Default::default(),
             step_limit: MAX_EVAL_STEPS,
@@ -2334,6 +2374,15 @@ impl Ctx<'_> {
             nesting: Cell::new(0),
             fresh: Cell::new(0),
         }
+    }
+
+    /// Evaluates a certified root's residual slope, where integrals differentiate under the
+    /// integral sign instead of refusing an integrand that depends on the root.
+    pub(super) fn differentiate_root<R>(&self, slope: impl FnOnce() -> R) -> R {
+        let outer = self.differentiating_root.replace(true);
+        let out = slope();
+        self.differentiating_root.set(outer);
+        out
     }
 
     pub(super) fn work_limit(&self, detail: &str) -> EvalError {
@@ -3293,7 +3342,7 @@ impl<'e> Ev<'e> {
                 env,
                 self.cx.graph_quadrature && self.cx.globals.values().any(|r| !r.iv().is_point()),
                 |inner| self.eval(body, inner),
-                |inner| self.eval(body, inner),
+                |inner| self.cx.differentiate_root(|| self.eval(body, inner)),
             );
         }
         if op != "integral" {
@@ -3321,6 +3370,15 @@ impl<'e> Ev<'e> {
             }
         }
         let (a, b) = (a.constant(), b.constant());
+        if self.cx.differentiating_root.get()
+            && (a.is_none() || b.is_none() || env.map(Field::rebind::<V>).is_none())
+        {
+            return leibniz_integral((a, b), |t| {
+                let mut local = env.clone();
+                local.insert(var.to_string(), lift(t)?);
+                self.eval(body, &local)
+            });
+        }
         let (Some(a), Some(b)) = (a, b) else {
             return Err("numerical quadrature requires limits independent of the active integration variable".into());
         };
