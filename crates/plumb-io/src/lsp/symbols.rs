@@ -3,7 +3,7 @@ use super::protocol::Range;
 use plumb_domain::AssumptionKind;
 use plumb_syntax::ast::*;
 use plumb_syntax::lexer::{Kw, TokenKind};
-use plumb_syntax::parser::type_text;
+use plumb_syntax::parser::{expr_text, type_text};
 use plumb_syntax::span::Span;
 use serde::Serialize;
 
@@ -170,7 +170,15 @@ pub(super) fn markdown_code(code: &str) -> String {
 }
 
 fn param(p: &Param, span: Span) -> Symbol {
-    Symbol::ident(&p.name, "parameter", Kind::Variable, span).typed(&p.ty)
+    let mut symbol = Symbol::ident(&p.name, "parameter", Kind::Variable, span);
+    if let Some(axis) = &p.axis {
+        symbol.signature.push_str(&format!(
+            "({} in {})",
+            axis.var.text,
+            expr_text(&axis.range, 0)
+        ));
+    }
+    symbol.typed(&p.ty)
 }
 
 fn params_signature(symbol: &mut Symbol, params: &[Param]) {
