@@ -1,9 +1,7 @@
 -- Cao, Dainotti & Ratra, arXiv:2201.05245v2, Table A1 and Eqs. (9)–(14).
 -- Khadka et al., arXiv:2105.12692v3, Table 7 and Eqs. (4.1)–(4.6).
--- Both catalogues preserve their respective printed row and column orders.
--- Printed scale factors stay outside the Dimensionless columns: Platinum
--- Fpeak and Fpeak_err are in 1e-8 erg/cm^2/s and A118 Sbolo and Sbolo_err
--- are in 1e-5 erg/cm^2. Apply them before using either catalogue as input.
+-- Both catalogues preserve their respective printed row and column orders
+-- and numbers; the column types carry the printed flux and fluence scales.
 roles grb {
   catalog_event "GRB catalogue event identifier"
   sample_lineage "Input bursts used to fit one GRB relation"
@@ -15,7 +13,7 @@ artifact platinum_axes: Axes
   from "data/grb_platinum.axes.json"
   rows 50
 
-artifact platinum_grbs: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+artifact platinum_grbs: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, 1e-8 erg/cm^2/s, 1e-8 erg/cm^2/s]
   from "data/grb_platinum.table.json"
   axes platinum_axes
   rows 50
@@ -24,7 +22,7 @@ artifact amati_a118_axes: Axes
   from "data/grb_a118.axes.json"
   rows 118
 
-artifact amati_a118_grbs: Table[Dimensionless, keV, keV, Dimensionless, Dimensionless]
+artifact amati_a118_grbs: Table[Dimensionless, keV, keV, 1e-5 erg/cm^2, 1e-5 erg/cm^2]
   from "data/grb_a118.table.json"
   axes amati_a118_axes
   rows 118

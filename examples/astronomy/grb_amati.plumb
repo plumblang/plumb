@@ -83,3 +83,15 @@ claim platinum_grbs_checksum: sum(r in platinum_grbs, r["z"]) == 114.3641
 claim amati_a118_grbs_checksum: sum(r in amati_a118_grbs, r["Ep"]) == 121079.538 keV
   expect conditional_result
   by exact_rational
+
+claim platinum_150314a_peak_flux: lookup(r in platinum_grbs where r["z"] == 1.758, r["Fpeak"]) == 381e-8 erg/cm^2/s
+  expect conditional_result
+  by exact_rational
+
+claim amati_150314a_fluence: lookup(r in amati_a118_grbs where r["z"] == 1.758, r["Sbolo"]) == 9.20e-5 erg/cm^2
+  expect conditional_result
+  by exact_rational
+
+claim amati_150314a_fluence_error: lookup(r in amati_a118_grbs where r["z"] == 1.758, r["Sbolo_err"]) == 0.12e-5 erg/cm^2
+  expect conditional_result
+  by exact_rational

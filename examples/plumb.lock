@@ -119,10 +119,10 @@
     },
     "astronomy.grb_amati": {
       "path": "astronomy/grb_amati.plumb",
-      "sha256": "d9aebfee87115a214c1d6ade671c41438175289a60d03a9aa68402b6b555b213",
-      "byte_length": 3068,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "0242e9a1433f898c23d991a1afce74cc7c0ecb1812f24157c8ba311a3c419fbe",
+      "byte_length": 3565,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.astronomy.candles.grb_amati"
       ],
