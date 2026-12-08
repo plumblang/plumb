@@ -88,7 +88,11 @@ fn global_ranges(
 
 #[doc(hidden)]
 pub fn simplify_deep(s: &Scalar, project_arrays: bool) -> Option<Scalar> {
-    let simplify = |s: &Scalar| simplify_deep(s, project_arrays);
+    deep(s, project_arrays, &mut CallArguments::new())
+}
+
+fn deep(s: &Scalar, project_arrays: bool, arguments: &mut CallArguments) -> Option<Scalar> {
+    let mut simplify = |s: &Scalar| deep(s, project_arrays, arguments);
     let folded = match s {
         Scalar::Sum(a, b) => Scalar::binary(BinOp::Add, simplify(a)?, simplify(b)?),
         Scalar::Difference(a, b) => Scalar::binary(BinOp::Sub, simplify(a)?, simplify(b)?),
@@ -147,7 +151,7 @@ pub fn simplify_deep(s: &Scalar, project_arrays: bool) -> Option<Scalar> {
         }
         _ => s.clone(),
     };
-    Some(Ratio::of(&folded)?.expression())
+    Some(Ratio::normalize_with(&folded, false, arguments)?.expression())
 }
 
 #[doc(hidden)]

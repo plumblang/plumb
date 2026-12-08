@@ -3516,6 +3516,9 @@ impl Poly {
     }
 }
 
+/// Normalized arguments of opaque calls, so a call that recurs is normalized once.
+pub(crate) type CallArguments = BTreeMap<Scalar, Option<Scalar>>;
+
 #[derive(Clone)]
 #[doc(hidden)]
 pub struct Ratio {
@@ -3575,7 +3578,15 @@ impl Ratio {
 
     // Deep simplification has already normalized the arguments of opaque calls.
     fn normalize(value: &Scalar, normalized_calls: bool) -> Option<Self> {
-        let normalize = |s| Self::normalize(s, normalized_calls);
+        Self::normalize_with(value, normalized_calls, &mut CallArguments::new())
+    }
+
+    pub(crate) fn normalize_with(
+        value: &Scalar,
+        normalized_calls: bool,
+        arguments: &mut CallArguments,
+    ) -> Option<Self> {
+        let mut normalize = |s| Self::normalize_with(s, normalized_calls, arguments);
         Some(match value {
             Scalar::Number(q) => Self::polynomial(Poly::constant(q.clone())),
             Scalar::Sum(a, b) | Scalar::Difference(a, b) => {
@@ -3593,7 +3604,7 @@ impl Ratio {
                     && let Some(q) = exp.num.scalar()
                     && q.is_integer()
                 {
-                    return Self::power(base, integer(&q)?, normalized_calls);
+                    return Self::power(base, integer(&q)?, normalized_calls, arguments);
                 }
                 Self::atom(Scalar::binary(
                     BinOp::Pow,
@@ -3610,13 +3621,21 @@ impl Ratio {
                 if let [x, bound] = args.as_slice()
                     && bound.exact().is_some_and(|q| q.is_zero()) =>
             {
-                Self::normalize(&Scalar::call(f.clone(), vec![x.clone()]), normalized_calls)?
+                normalize(&Scalar::call(f.clone(), vec![x.clone()]))?
             }
             Scalar::Call(..) if normalized_calls => Self::atom(value.clone()),
             Scalar::Call(f, args) => {
                 let args = args
                     .iter()
-                    .map(|arg| Some(Self::of(arg)?.expression()))
+                    .map(|arg| {
+                        if let Some(done) = arguments.get(arg) {
+                            return done.clone();
+                        }
+                        let done =
+                            Self::normalize_with(arg, false, arguments).map(|r| r.expression());
+                        arguments.insert(arg.clone(), done.clone());
+                        done
+                    })
                     .collect::<Option<_>>()?;
                 Self::atom(Scalar::call(f.clone(), args))
             }
@@ -3656,7 +3675,12 @@ impl Ratio {
         Self::new(self.num.mul(&num)?, self.den.mul(&den)?)
     }
 
-    fn power(base: &Scalar, n: i32, normalized_calls: bool) -> Option<Self> {
+    fn power(
+        base: &Scalar,
+        n: i32,
+        normalized_calls: bool,
+        arguments: &mut CallArguments,
+    ) -> Option<Self> {
         if n.unsigned_abs() > MAX_POWER {
             return None;
         }
@@ -3667,12 +3691,12 @@ impl Ratio {
                 .is_some_and(|q| q.is_positive() || (q.is_zero() && n >= 0))
             && n % 2 == 0
         {
-            return Self::power(radicand, n / 2, normalized_calls);
+            return Self::power(radicand, n / 2, normalized_calls, arguments);
         }
         if let Scalar::Product(a, b) | Scalar::Quotient(a, b) = base {
             let (a, b) = (
-                Self::power(a, n, normalized_calls)?,
-                Self::power(b, n, normalized_calls)?,
+                Self::power(a, n, normalized_calls, arguments)?,
+                Self::power(b, n, normalized_calls, arguments)?,
             );
             return if matches!(base, Scalar::Product(..)) {
                 Self::new(a.num.mul(&b.num)?, a.den.mul(&b.den)?)
@@ -3680,7 +3704,7 @@ impl Ratio {
                 Self::new(a.num.mul(&b.den)?, a.den.mul(&b.num)?)
             };
         }
-        let base = Self::normalize(base, normalized_calls)?;
+        let base = Self::normalize_with(base, normalized_calls, arguments)?;
         let (num, den) = if n < 0 {
             (base.den, base.num)
         } else {
