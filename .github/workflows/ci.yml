@@ -114,14 +114,17 @@ jobs:
         run: target/debug/plumb doctor --lean --json | jq -e '.available and .backend.mode == "lake_comparator"'
 
   cross-os:
-    name: Library tests (${{ matrix.os }})
+    name: Cross-OS tests (${{ matrix.os }})
     if: github.event_name == 'workflow_dispatch' && inputs.cross_os
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, windows-latest]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,4 +133,31 @@ jobs:
         with:
           key: ci-cross-${{ matrix.os }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test --locked --lib
+      - name: Cache Lean 4 toolchain
+        if: runner.os == 'macOS'
+        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: ~/.elan
+          key: lean-macos-arm64-elan-4.5.0-v4.36.0
+      - name: Install Lean 4
+        if: runner.os == 'macOS'
+        working-directory: ${{ runner.temp }}
+        run: |
+          if [[ ! -x "$HOME/.elan/bin/lean" ]]; then
+            curl -fsSLO --retry 3 https://github.com/leanprover/elan/releases/download/v4.5.0/elan-aarch64-apple-darwin.tar.gz
+            echo '168e74a381e01c4d6d322f04dc72ab08fec416cbfb3aaa7805f209231f61acf6  elan-aarch64-apple-darwin.tar.gz' | shasum -a 256 -c -
+            tar -xzf elan-aarch64-apple-darwin.tar.gz
+            ./elan-init -y --no-modify-path --default-toolchain leanprover/lean4:v4.36.0
+          fi
+          "$HOME/.elan/bin/lean" --version
+      - name: Run the unit, spec and Lean tests with Seatbelt-sandboxed Lean
+        if: runner.os == 'macOS'
+        env:
+          PLUMB_REQUIRE_LEAN: '1'
+        run: cargo test --locked --no-fail-fast --test unit --test spec --test lean
+      - name: Check the Lean sandbox
+        if: runner.os == 'macOS'
+        run: target/debug/plumb doctor --lean --json | jq -e '.available and .backend.sandbox_exec != null and .backend.mode == "lake_comparator"'
+      - name: Run the library tests
+        if: runner.os == 'Windows'
+        run: cargo test --locked --lib
