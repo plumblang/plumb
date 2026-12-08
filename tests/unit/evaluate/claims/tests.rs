@@ -212,6 +212,11 @@ def corner(x : 1) = deriv(x,if x < 0 then -x else x)
 def hole(x : 1) = deriv(x,x/x)
 def moving(x : 1) = deriv(x,integral(z in range(0,x),exp(z)))
 def area(x : 1) = deriv(x,integral(z in range(0,x),z^2))
+def growth(x : 1) = deriv(x,integral(z in range(0,1),exp(x*z)))
+def peak(x : 1) = deriv(x,max(x^2,1))
+def dip(x : 1) = deriv(x,min(x^2,1))
+def shadow(x : 1) = deriv(x,integral(x in range(0,1),exp(x)))
+def spread(x : 1) = deriv(x,integral(z in range(0,1),sqrt(x*z)))
 claim correct : slope(3) == 6 by exact_rational
 claim wrong : slope(3) == 9 by exact_rational
 claim integrated : area(3) == 9 by exact_rational
@@ -221,15 +226,47 @@ claim angle : forall a in [0 deg,20 deg], deriv(a,sin(a)) * 1 rad == cos(a) by e
 claim at_kink : kink(0) == 0 by interval_enclosure
 claim at_corner : corner(0) == 1 by interval_enclosure
 claim at_hole : hole(0) == 0 by exact_symbolic
-claim unsupported : moving(1) == exp(1) by interval_enclosure",
+claim moving_limit : 2.718 < moving(1) < 2.719 by interval_enclosure
+claim under_integral : 0.499 < growth(0) < 0.501 by interval_enclosure
+claim under_integral_wrong : growth(0) > 0.501 by interval_enclosure
+claim beyond_peak : peak(2) == 4 by exact_rational
+claim below_peak : peak(1/2) == 0 by exact_rational
+claim at_peak : peak(1) == 2 by interval_enclosure
+claim below_dip : dip(1/2) == 1 by exact_rational
+claim beyond_dip : dip(2) == 0 by exact_rational
+claim at_dip : dip(1) == 2 by interval_enclosure
+claim shadowed : shadow(1) == 0 by interval_enclosure
+claim spread_at_zero : spread(0) > 0 by interval_enclosure",
     );
-    for k in ["correct", "integrated", "partial", "aliased", "angle"] {
+    for k in [
+        "correct",
+        "integrated",
+        "partial",
+        "aliased",
+        "angle",
+        "moving_limit",
+        "under_integral",
+        "beyond_peak",
+        "below_peak",
+        "below_dip",
+        "beyond_dip",
+        "shadowed",
+    ] {
         assert_class(&result[k], "conditional_result");
     }
-    assert_class(&result["wrong"], "conflict");
-    for k in ["at_kink", "at_corner", "at_hole", "unsupported"] {
+    for k in ["wrong", "under_integral_wrong"] {
+        assert_class(&result[k], "conflict");
+    }
+    for k in ["at_kink", "at_corner", "at_hole", "at_peak", "at_dip"] {
         assert_class(&result[k], "unresolved");
     }
+    assert!(matches!(
+        result["spread_at_zero"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::DomainViolation,
+            ..
+        }
+    ));
     rejects_math("def bad(x : 1) = let y = x in deriv(y,y)");
     rejects_math("def bad = deriv(3,2)");
 }

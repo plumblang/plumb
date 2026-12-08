@@ -455,7 +455,7 @@ Supported expression forms:
 
 Circular functions take an angle. For example, `sin(90 deg)` is exactly `1`, and one degree equals 3600 arcseconds. `tan(a)` requires an angle range free of poles. The principal inverse functions `asin`, `acos`, and `atan` return angles. The hyperbolic functions `sinh`, `cosh`, and `tanh` take and return dimensionless values.
 
-Use `deriv(x, e)` for a partial derivative with respect to an independent scalar coordinate. Its unit is the unit of `e` divided by the unit of `x`. For example, `deriv(a, sin(a)) * 1 rad` equals `cos(a)`. A derivative at a pole, a domain hole, or an unresolved branch boundary cannot be certified.
+Use `deriv(x, e)` for a partial derivative with respect to an independent scalar coordinate. Its unit is the unit of `e` divided by the unit of `x`. For example, `deriv(a, sin(a)) * 1 rad` equals `cos(a)`. Through an `integral`, `deriv` differentiates under the integral sign and adds the terms from limits that depend on `x`. A derivative at a pole, a domain hole, an unresolved branch boundary, or a point where the arguments of `max` or `min` are equal cannot be certified.
 
 Integration limits may depend on parameters in predictions and `certified_quadrature` claims. Plumb encloses the integral for each parameter assignment, including assignments that reverse the limits. Use consecutive `forall` binders with finite intervals to check a bound over a parameter box.
 

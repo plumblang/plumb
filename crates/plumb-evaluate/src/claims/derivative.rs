@@ -646,6 +646,23 @@ impl Expand<'_> {
                 Scalar::Call(Function::CheckDomain, guarded)
             }
             Scalar::Call(Function::TableError(_), _) => e.clone(),
+            // Equal arguments are a kink: their derivative is left undefined.
+            Scalar::Call(f @ (Function::Max | Function::Min), args) => {
+                let [a, b] = args.as_slice() else {
+                    return None;
+                };
+                let op = if *f == Function::Max {
+                    CmpOp::Gt
+                } else {
+                    CmpOp::Lt
+                };
+                let first = compare(op, a.clone(), b.clone());
+                choice(
+                    stable(&first)?,
+                    choice(first, d(a)?, d(b)?),
+                    Scalar::Unsupported,
+                )
+            }
             // Static selections are lowered before differentiation. A varying selection
             // needs a proof of local constancy before its derivative is defined.
             Scalar::Call(
@@ -687,9 +704,27 @@ impl Expand<'_> {
                 hi,
                 body,
             } => {
-                let integrated = polynomial_integral(variable, lo, hi, body)?;
-                self.check_size(&integrated, 96)?;
-                d(&integrated)?
+                if let Some(integrated) = polynomial_integral(variable, lo, hi, body) {
+                    self.check_size(&integrated, 96)?;
+                    d(&integrated)?
+                } else {
+                    // Leibniz rule; a fixed limit adds no term. Quadrature of the differentiated
+                    // integrand fails wherever it is undefined, including at an unstable guard.
+                    let moving = |limit: &Scalar, rate: Scalar| {
+                        if rate.number().is_some_and(|q| q.is_zero()) {
+                            return Some(Scalar::int(0));
+                        }
+                        let symbols = Symbols::from([(variable.clone(), limit.clone())]);
+                        Some(mul(self.substitute(body, &symbols)?, rate))
+                    };
+                    let inner = Scalar::Integral {
+                        variable: variable.clone(),
+                        lo: lo.clone(),
+                        hi: hi.clone(),
+                        body: Rc::new(d(body)?),
+                    };
+                    sub(sum(inner, moving(hi, d(hi)?)?), moving(lo, d(lo)?)?)
+                }
             }
             Scalar::Unsupported => return None,
         };
