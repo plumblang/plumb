@@ -305,7 +305,7 @@ next request, and each verdict is identical to a fresh command-line run.
 | `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
 | `axioms` | `target`, optional `theory`, `scope`, `obligation`, `std`, `locked`, `no_cache` | `plumb --json axioms` |
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |
-| `invalidate` | none | Drops the checked module results and covariance certificates held in memory; the private cache is untouched. |
+| `invalidate` | none | Drops the checked module results, baseline refits and covariance certificates held in memory; the private cache is untouched. |
 
 Flags are booleans, `deny` is a list of `--deny` statuses, and `force`
 requires `out`. As on the command line, `class_sha256` requires `class`,
