@@ -75,6 +75,8 @@ pub struct SpdCertificate {
     factor: Lower,
     scales: Vec<f64>,
     spans: Vec<std::ops::Range<usize>>,
+    band: usize,
+    norm: f64,
     floor: f64,
     spectral_floor: std::sync::OnceLock<f64>,
     exact: bool,
@@ -237,7 +239,7 @@ impl SpdCertificate {
             ));
         }
         Ok(Self::from_trusted_parts(
-            a, factor, scales, band, floor, exact,
+            a, factor, scales, band, norm, floor, exact,
         ))
     }
 
@@ -285,6 +287,7 @@ impl SpdCertificate {
         factor: Lower,
         scales: Vec<f64>,
         band: usize,
+        norm: f64,
         floor: f64,
         exact: bool,
     ) -> Self {
@@ -306,6 +309,8 @@ impl SpdCertificate {
             factor,
             scales,
             spans,
+            band,
+            norm,
             floor,
             spectral_floor: std::sync::OnceLock::new(),
             exact,
@@ -322,6 +327,7 @@ impl SpdCertificate {
     /// `floor`, from a second factorization shifted just below an inverse-iteration
     /// estimate of that eigenvalue. A projected certificate's center must not use it:
     /// its floor also absorbs the projection error.
+    #[doc(hidden)]
     pub fn spectral_floor(&self) -> f64 {
         *self.spectral_floor.get_or_init(|| {
             let n = self.scales.len();
@@ -342,18 +348,7 @@ impl SpdCertificate {
                 }
                 x = y.into_iter().map(|v| v / growth).collect();
             }
-            let band = self
-                .spans
-                .iter()
-                .enumerate()
-                .map(|(i, span)| (i - span.start).max(span.end - 1 - i))
-                .max()
-                .unwrap_or(0);
-            let norm = self
-                .a
-                .chunks_exact(n)
-                .map(|row| row.iter().fold(0., |sum, v| up(sum + v.abs())))
-                .fold(0., f64::max);
+            let (band, norm) = (self.band, self.norm);
             [0.5, 0.125]
                 .into_iter()
                 .map(|fraction| fraction / growth)
@@ -754,6 +749,7 @@ impl ProjectedSpdCertificate {
                 factor,
                 scaled.scales,
                 scaled.band,
+                scaled.norm,
                 floor,
                 true,
             )
@@ -813,6 +809,7 @@ impl ProjectedSpdCertificate {
                         shifted,
                         scaled.scales,
                         scaled.band,
+                        scaled.norm,
                         floor,
                         true,
                     );
