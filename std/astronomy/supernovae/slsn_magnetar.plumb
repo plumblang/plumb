@@ -97,11 +97,27 @@ def slsn_phase_grid(phase: d, lower: d, width: d): d =
   let g20 = slsn_halve4(phase, g16, width / 65536) in
   slsn_halve(phase, slsn_halve(phase, g20, width / 2097152), width / 4194304)
 
+def slsn_secant(a: d, slope_a: mag/d, b: d, slope_b: mag/d): d = b - slope_b * (b - a) / (slope_b - slope_a)
+
+-- A maximum lies within 0.001 d of the phase when the slope is negative
+-- 0.001 d before it and positive 0.001 d after it.
+def slsn_bracketed_maximum(phase: d, energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): d
+  when slsn_400_ab_slope(phase - 0.001 d, energy, spin_time, diffusion, speed, floor) < 0 mag/d < slsn_400_ab_slope(phase + 0.001 d, energy, spin_time, diffusion, speed, floor) =
+  phase
+
 -- Require the magnitude slope to change sign between 6/5 and 3/2 diffusion
 -- times. Three secant steps from there propose the maximum on the phase grid.
--- The slope must then be negative 0.001 d before it and positive 0.001 d
--- after it, so a maximum lies within 0.001 d of the reported phase.
-def slsn_peak_phase(energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): d = let t0 = 6 / 5 * diffusion in let s0 = slsn_400_ab_slope(t0, energy, spin_time, diffusion, speed, floor) in let t1 = 3 / 2 * diffusion in let s1 = slsn_400_ab_slope(t1, energy, spin_time, diffusion, speed, floor) in let t2 = slsn_phase_grid(t1 - s1 * (t1 - t0) / (s1 - s0), diffusion / 2, 2 * diffusion) in let s2 = slsn_400_ab_slope(t2, energy, spin_time, diffusion, speed, floor) in let t3 = slsn_phase_grid(t2 - s2 * (t2 - t1) / (s2 - s1), diffusion / 2, 2 * diffusion) in let s3 = slsn_400_ab_slope(t3, energy, spin_time, diffusion, speed, floor) in let t4 = slsn_phase_grid(t3 - s3 * (t3 - t2) / (s3 - s2), diffusion / 2, 2 * diffusion) in if s0 < 0 mag/d and s1 > 0 mag/d then if slsn_400_ab_slope(t4 - 0.001 d, energy, spin_time, diffusion, speed, floor) < 0 mag/d and slsn_400_ab_slope(t4 + 0.001 d, energy, spin_time, diffusion, speed, floor) > 0 mag/d then t4 else 1 d / 0 else 1 d / 0
+def slsn_peak_phase(energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): d
+  when slsn_400_ab_slope(6 / 5 * diffusion, energy, spin_time, diffusion, speed, floor) < 0 mag/d < slsn_400_ab_slope(3 / 2 * diffusion, energy, spin_time, diffusion, speed, floor) =
+  let t0 = 6 / 5 * diffusion in
+  let s0 = slsn_400_ab_slope(t0, energy, spin_time, diffusion, speed, floor) in
+  let t1 = 3 / 2 * diffusion in
+  let s1 = slsn_400_ab_slope(t1, energy, spin_time, diffusion, speed, floor) in
+  let t2 = slsn_phase_grid(slsn_secant(t0, s0, t1, s1), diffusion / 2, 2 * diffusion) in
+  let s2 = slsn_400_ab_slope(t2, energy, spin_time, diffusion, speed, floor) in
+  let t3 = slsn_phase_grid(slsn_secant(t1, s1, t2, s2), diffusion / 2, 2 * diffusion) in
+  let s3 = slsn_400_ab_slope(t3, energy, spin_time, diffusion, speed, floor) in
+  slsn_bracketed_maximum(slsn_phase_grid(slsn_secant(t2, s2, t3, s3), diffusion / 2, 2 * diffusion), energy, spin_time, diffusion, speed, floor)
 
 -- Photometry calls the certified phase rather than reading a role, so a
 -- predicted peak phase cannot stand in for the certificate.
