@@ -23,7 +23,6 @@ roles cmb {
   plik_lite_te_bandpower: uK^2 "Planck 2018 Plik-lite CMB-only lensed TE bandpower, the weighted sum of C_ell over the band"
   plik_lite_ee_bandpower: uK^2 "Planck 2018 Plik-lite CMB-only lensed EE bandpower, the weighted sum of C_ell over the band"
   plik_lite_calibration "Planck 2018 overall map calibration y_P (A_planck)"
-  plik_lite_multipole_weight "Plik-lite weight of one multipole's C_ell within its band"
 }
 
 assumptions RegimeApproximation {
