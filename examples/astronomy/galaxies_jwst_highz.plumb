@@ -1,10 +1,10 @@
 import std.astronomy.galaxies.jwst_highz_counts
 
-claim donnan_nominal_bright_bin: sum(row in donnan_uv_table, if row["z_center"] == 9 and row["m_uv_ab"] == -20.75 then row["density_1e6"] else 0) == 12
+claim donnan_nominal_bright_bin: sum(row in donnan_uv_table, if row["z_center"] == 9 and row["m_uv_ab"] == -20.75 then row["density_1e6"] else 0 Mpc^-3) == 12e-6 Mpc^-3
   expect conditional_result
   by exact_rational
 
-claim donnan_tentative_bin: sum(row in donnan_uv_table, if row["z_center"] == 14.5 then row["density_1e6"] + row["minus_1e6"] + row["plus_1e6"] else 0) == 11
+claim donnan_tentative_bin: sum(row in donnan_uv_table, if row["z_center"] == 14.5 then row["density_1e6"] + row["minus_1e6"] + row["plus_1e6"] else 0 Mpc^-3) == 11e-6 Mpc^-3
   expect conditional_result
   by exact_rational
 

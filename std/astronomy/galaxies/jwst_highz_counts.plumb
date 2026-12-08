@@ -1,6 +1,6 @@
 -- Donnan et al. (2024), doi:10.1093/mnras/stae2037, arXiv:2403.03171v3,
 -- §§3–4 and Table 2. Published row order is redshift, then increasing absolute
--- AB magnitude. Density units are 10^-6 Mpc^-3 per magnitude. The z=14.5
+-- AB magnitude. Densities are per magnitude, printed in 10^-6 Mpc^-3. The z=14.5
 -- estimate is tentative (total posterior weight equivalent to about 1.3 objects).
 roles galaxy {
   donnan_uv_density: Mpc^-3 "Comoving rest-frame 1500 Å luminosity function per absolute AB magnitude."
@@ -16,7 +16,7 @@ assumption regime.donnan_effective_volume: RegimeApproximation "Use each depth r
 assumption regime.donnan_uv_population: RegimeApproximation "Use the emergent UV light of the selected candidates, including any unseparated AGN light. A stellar-mass or SFR interpretation needs its own stellar population, IMF, dust and AGN response."
 
 artifact donnan_uv_axes: Axes from "data/galaxies_jwst_donnan.axes.json" release donnan_2024_jwst rows 29
-artifact donnan_uv_table: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless] from "data/galaxies_jwst_donnan.table.json" axes donnan_uv_axes rows 29
+artifact donnan_uv_table: Table[Dimensionless, Dimensionless, 1e-6 Mpc^-3, 1e-6 Mpc^-3, 1e-6 Mpc^-3] from "data/galaxies_jwst_donnan.table.json" axes donnan_uv_axes rows 29
 
 -- Table 2 supplies asymmetric Gehrels plus cosmic-variance error bars.
 -- It gives no joint likelihood or calibrated coverage for the combined errors.

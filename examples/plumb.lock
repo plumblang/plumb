@@ -97,9 +97,10 @@
     },
     "astronomy.galaxies_jwst_highz": {
       "path": "astronomy/galaxies_jwst_highz.plumb",
-      "sha256": "cfd26612c3b278b2130cf1478a3072d1b81e8c68cb3f006c5351a6f9beed7b46",
-      "byte_length": 3405,
-      "revision": 1,
+      "sha256": "0099dea0c41fa64081da8dbc2e863d8cc6dfb3d06910949ceb348a1faab799ee",
+      "byte_length": 3439,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astronomy.galaxies.jwst_highz_counts"
       ],
