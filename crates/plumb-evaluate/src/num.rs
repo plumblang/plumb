@@ -177,18 +177,18 @@ pub fn q_mod(a: &Q, m: &Q) -> Option<Q> {
     Some(a - q * m)
 }
 
-/// A unit's exact size in SI, `exact * pc^pc_pow`: the IAU 2015 B2 parsec is `648000 / pi` au, so parsec
-/// powers are tracked symbolically and only meet the metre through `pc_si_interval`. Angles are sized in
-/// arcseconds, where the radian is the same irrational `648000 / pi` and so is exactly `pc / au`.
+/// A unit's exact size in coherent units, `exact * pi^pi_pow`: unit scales such as the parsec
+/// (`648000 / pi` au) and the radian (`648000 / pi` arcsec) carry pi, so its powers are tracked
+/// symbolically and only meet rationals through the certified enclosure of pi.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitScale {
     pub exact: Q,
-    pub pc_pow: i32,
+    pub pi_pow: i32,
 }
 
 impl UnitScale {
     pub fn si(exact: Q) -> Self {
-        Self { exact, pc_pow: 0 }
+        Self { exact, pi_pow: 0 }
     }
 
     pub fn one() -> Self {
@@ -198,36 +198,33 @@ impl UnitScale {
     pub fn mul(&self, o: &Self) -> Option<Self> {
         Some(Self {
             exact: &self.exact * &o.exact,
-            pc_pow: self.pc_pow.checked_add(o.pc_pow)?,
+            pi_pow: self.pi_pow.checked_add(o.pi_pow)?,
         })
     }
 
     pub fn pow(&self, n: i32) -> Option<Self> {
         Some(Self {
             exact: q_pow_i32(&self.exact, n)?,
-            pc_pow: self.pc_pow.checked_mul(n)?,
+            pi_pow: self.pi_pow.checked_mul(n)?,
         })
     }
 
-    /// `self / o` as an exact rational, when both carry the same parsec power.
+    /// `self / o` as an exact rational, when both carry the same power of pi.
     pub fn ratio(&self, o: &Self) -> Option<Q> {
-        (self.pc_pow == o.pc_pow && !o.exact.is_zero()).then(|| &self.exact / &o.exact)
+        (self.pi_pow == o.pi_pow && !o.exact.is_zero()).then(|| &self.exact / &o.exact)
     }
 
     pub fn si_interval(&self) -> Option<Interval> {
-        if self.pc_pow.unsigned_abs() > MAX_POW_INT {
+        if self.pi_pow.unsigned_abs() > MAX_POW_INT {
             return None;
         }
-        if self.pc_pow == 0 {
-            return Some(Interval::point(self.exact.clone()));
-        }
-        let pc = pc_si_interval();
+        let pi = Interval::pi();
         let mut acc = Interval::point(self.exact.clone());
-        for _ in 0..self.pc_pow.unsigned_abs() {
-            acc = if self.pc_pow > 0 {
-                acc.mul(&pc)
+        for _ in 0..self.pi_pow.unsigned_abs() {
+            acc = if self.pi_pow > 0 {
+                acc.mul(&pi)
             } else {
-                acc.div(&pc)?
+                acc.div(&pi)?
             };
         }
         Some(acc)
@@ -236,35 +233,16 @@ impl UnitScale {
 
 const AU_METRES: i128 = 149_597_870_700;
 
-/// The parsec in metres, `648000 / pi * 149597870700 m` (IAU 2015 Resolution B2), as `pc_pi_metres() / pi`.
-pub fn pc_pi_metres() -> Q {
-    q_int(648_000) * q_int(AU_METRES)
-}
-
-pub fn pc_si_interval() -> Interval {
-    static PC: OnceLock<Interval> = OnceLock::new();
-    let compute = || {
-        Interval::point(pc_pi_metres())
-            .div(&Interval::pi())
-            .expect("pi is bounded away from zero")
-    };
-    if interval_bits() == INTERVAL_BITS {
-        PC.get_or_init(compute).clone()
-    } else {
-        compute()
-    }
-}
-
 pub fn unit_symbol_scale(sym: &str) -> Option<UnitScale> {
     let ev_j = Q::new(BigInt::from(1_602_176_634u64), BigInt::from(10u8).pow(28));
     let pc = |n: i128| UnitScale {
-        exact: q_int(n),
-        pc_pow: 1,
+        exact: q_int(n) * q_int(648_000) * q_int(AU_METRES),
+        pi_pow: -1,
     };
     Some(match sym {
         "rad" => UnitScale {
-            exact: q_rat(1, AU_METRES),
-            pc_pow: 1,
+            exact: q_int(648_000),
+            pi_pow: -1,
         },
         "pc" => pc(1),
         "kpc" => pc(1_000),

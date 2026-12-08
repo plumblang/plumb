@@ -1,8 +1,7 @@
 use crate::ledger::collect_claim_ledger;
 use crate::num::{
-    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, pc_pi_metres, pc_si_interval,
-    q_canonical, q_cmp, q_from_decimal, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, quadrature,
-    type_arg_scale, unit_scale,
+    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, q_canonical, q_cmp, q_from_decimal,
+    q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, quadrature, type_arg_scale, unit_scale,
 };
 use crate::structured::{self, Failure, Grid};
 use crate::table::{LookupMatch, Table, TableError, integer_range, row_index};
@@ -1624,7 +1623,8 @@ pub enum Function {
     Ln,
     Log10,
     Pi,
-    Parsec,
+    /// `pi` in a unit scale, kept as an atom so its powers cancel exactly; user `pi` is `Pi`.
+    UnitPi,
     Opaque(String),
     Parameter(String, String),
 }
@@ -1770,7 +1770,7 @@ fn hoist_integral_invariants(
             | Function::Ln
             | Function::Log10
             | Function::Pi
-            | Function::Parsec),
+            | Function::UnitPi),
             args,
         ) => {
             let mut dep = false;
@@ -2028,21 +2028,21 @@ impl Scalar {
         }
     }
 
-    /// `value * exact * pc^pc_pow` metres, the parsec an atom so its powers cancel exactly and only meet
-    /// the metre through the certified IAU 2015 B2 enclosure `648000 / pi` au.
+    /// `value * exact * pi^pi_pow` in coherent units, with the unit's pi an atom so its powers cancel
+    /// exactly and only meet rationals through the certified enclosure of pi.
     fn quantity(value: Q, scale: UnitScale) -> Self {
         let number = Self::Number(value * scale.exact);
-        let p = scale.pc_pow;
+        let p = scale.pi_pow;
         if p == 0 {
             return number;
         }
-        let pc = Self::Call(Function::Parsec, Vec::new());
-        let pc = if p.unsigned_abs() == 1 {
-            pc
+        let pi = Self::Call(Function::UnitPi, Vec::new());
+        let pi = if p.unsigned_abs() == 1 {
+            pi
         } else {
-            Self::binary(BinOp::Pow, pc, Self::int(i128::from(p.unsigned_abs())))
+            Self::binary(BinOp::Pow, pi, Self::int(i128::from(p.unsigned_abs())))
         };
-        Self::binary(if p > 0 { BinOp::Mul } else { BinOp::Div }, number, pc)
+        Self::binary(if p > 0 { BinOp::Mul } else { BinOp::Div }, number, pi)
     }
 
     fn number(&self) -> Option<&Q> {
@@ -2218,13 +2218,12 @@ impl Scalar {
 
     fn in_radians(self, rad: &Self) -> Self {
         let cancel = |x: &Self| {
-            let (q, p) = x.exact_pc(&Symbols::new())?;
-            if p != 1 {
+            let (q, p) = x.exact_pi(&Symbols::new())?;
+            let rad = super::num::unit_symbol_scale("rad")?;
+            if p != rad.pi_pow {
                 return None;
             }
-            Some(Self::Number(
-                q / super::num::unit_symbol_scale("rad")?.exact,
-            ))
+            Some(Self::Number(q / rad.exact))
         };
         if let Some(x) = cancel(&self) {
             return x;
@@ -2405,12 +2404,12 @@ impl Scalar {
     }
 
     fn exact_at(&self, points: &Symbols) -> Option<Q> {
-        self.exact_pc(points)
-            .and_then(|(value, pc)| (pc == 0).then_some(value))
+        self.exact_pi(points)
+            .and_then(|(value, pi_pow)| (pi_pow == 0).then_some(value))
     }
 
-    /// The exact rational `q` and parsec power `p` of `q * pc^p`, when the parsec powers of every sum agree.
-    fn exact_pc(&self, points: &Symbols) -> Option<(Q, i32)> {
+    /// The exact rational `q` and power of pi `p` of `q * pi^p`, when the powers of pi of every sum agree.
+    fn exact_pi(&self, points: &Symbols) -> Option<(Q, i32)> {
         self.exact_with(&|name| Some((points.get(name)?.number()?.clone(), 0)))
     }
 
@@ -2471,8 +2470,8 @@ impl Scalar {
             Self::Power(a, b) => {
                 let ((base, p), power) = (a.exact_checked(vars, tables)?, rational(b)?);
                 let scaled = &power * q_int(i128::from(p));
-                let pc = scaled.is_integer().then(|| scaled.numer().to_i32())??;
-                Some((exact_power(&base, &power)?, pc))
+                let pi_pow = scaled.is_integer().then(|| scaled.numer().to_i32())??;
+                Some((exact_power(&base, &power)?, pi_pow))
             }
             Self::Call(Function::CheckDomain, args) => {
                 let (body, checks) = args.split_last()?;
@@ -2481,8 +2480,8 @@ impl Scalar {
                         check
                             .interval_checked(
                                 &|n| {
-                                    let (exact, pc_pow) = vars(n)?;
-                                    UnitScale { exact, pc_pow }.si_interval()
+                                    let (exact, pi_pow) = vars(n)?;
+                                    UnitScale { exact, pi_pow }.si_interval()
                                 },
                                 tables,
                             )
@@ -2594,19 +2593,19 @@ impl Scalar {
                 total.or_else(|| Some((q_int(i128::from(*product)), 0)))
             }
             Self::Call(Function::TableError(error), _) => tables.fail(error.clone()),
-            Self::Call(Function::Parsec, args) if args.is_empty() => Some((q_one(), 1)),
+            Self::Call(Function::UnitPi, args) if args.is_empty() => Some((q_one(), 1)),
             Self::Call(f, args) => {
                 let values: Vec<_> = args
                     .iter()
                     .map(|arg| arg.exact_checked(vars, tables))
                     .collect::<Option<_>>()?;
-                let pc = values.first().map_or(0, |(_, p)| *p);
+                let pi_pow = values.first().map_or(0, |(_, p)| *p);
                 let keeps = matches!(f, Function::Abs | Function::Min | Function::Max);
-                if values.iter().any(|(_, p)| *p != pc) || (pc != 0 && !keeps) {
+                if values.iter().any(|(_, p)| *p != pi_pow) || (pi_pow != 0 && !keeps) {
                     return None;
                 }
                 let values: Vec<&Q> = values.iter().map(|(q, _)| q).collect();
-                Some((exact_call(f, &values)?, pc))
+                Some((exact_call(f, &values)?, pi_pow))
             }
             Self::Integral {
                 variable,
@@ -3203,7 +3202,7 @@ impl Scalar {
                     .jet_with(vars)?
                     .ln()?
                     .div(&Jet6::constant(Interval::from_int(10).ln()?)),
-                (Function::Pi | Function::Parsec, []) => {
+                (Function::Pi | Function::UnitPi, []) => {
                     Some(Jet6::constant(interval_call(f, &[])?))
                 }
                 (Function::Index, [index, items @ ..]) => {
@@ -3346,7 +3345,7 @@ fn interval_call(f: &Function, args: &[Interval]) -> Option<Interval> {
         (Function::Ln, [a]) => a.ln(),
         (Function::Log10, [a]) => a.log10(),
         (Function::Pi, []) => Some(Interval::pi()),
-        (Function::Parsec, []) => Some(pc_si_interval()),
+        (Function::UnitPi, []) => Some(Interval::pi()),
         _ => None,
     }
 }
@@ -3812,14 +3811,10 @@ impl Ratio {
                 representatives.push(d);
             }
         }
-        // The parsec is `pc_pi_metres / pi` metres by definition, so it cancels against explicit pi forms.
+        // The pi of a unit scale is the same number as an explicit `pi`.
         replacements.insert(
-            Scalar::Call(Function::Parsec, Vec::new()),
-            Scalar::binary(
-                BinOp::Div,
-                Scalar::Number(pc_pi_metres()),
-                Scalar::Call(Function::Pi, Vec::new()),
-            ),
+            Scalar::Call(Function::UnitPi, Vec::new()),
+            Scalar::Call(Function::Pi, Vec::new()),
         );
         let difference = Scalar::binary(BinOp::Sub, a.clone(), b.clone());
         Self::of(&rewrite(&difference, &|value| {
@@ -4029,21 +4024,21 @@ impl Comparison {
             .map(|(lhs, (op, rhs))| (lhs, *op, rhs))
     }
 
-    /// Exact comparisons of rational multiples of one parsec power (positive, so order-preserving); the
+    /// Exact comparisons of rational multiples of one power of pi (positive, so order-preserving); the
     /// value is the first side's, when it is a plain SI rational.
     fn exact(&self, vars: &Symbols) -> Option<(Option<Q>, bool, String)> {
-        let (mut lhs, pc) = self.first.exact_pc(vars)?;
-        let first = (pc == 0).then(|| lhs.clone());
+        let (mut lhs, pi_pow) = self.first.exact_pi(vars)?;
+        let first = (pi_pow == 0).then(|| lhs.clone());
         let mut failure = String::new();
         for (op, rhs) in &self.links {
-            let (rhs, r) = rhs.exact_pc(vars)?;
-            if r != pc && !(lhs.is_zero() && rhs.is_zero()) {
+            let (rhs, r) = rhs.exact_pi(vars)?;
+            if r != pi_pow && !(lhs.is_zero() && rhs.is_zero()) {
                 return None;
             }
             if !exact_comparison(&lhs, *op, &rhs) && failure.is_empty() {
                 failure = format_comparison(&lhs, *op, &rhs);
-                if pc != 0 {
-                    failure = format!("{failure} (in pc^{pc})");
+                if pi_pow != 0 {
+                    failure = format!("{failure} (in pi^{pi_pow})");
                 }
             }
             lhs = rhs;
@@ -4578,7 +4573,7 @@ fn check_relation_argument(
     bounds: &[BoundVariable],
     intervals: &BTreeMap<String, Interval>,
 ) -> Result<(), TableError> {
-    if argument.exact_pc(&Symbols::new()).is_some() {
+    if argument.exact_pi(&Symbols::new()).is_some() {
         return Ok(());
     }
     let evaluation = TableEvaluation {

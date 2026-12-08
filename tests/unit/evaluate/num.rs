@@ -205,7 +205,7 @@ mod tests {
             assert!(scale.exact.is_positive(), "{}", unit.symbol);
         }
         assert_eq!(unit_symbol_scale("furlong"), None);
-        // The radian shares the parsec's irrational factor: 1 rad = (pc / AU) arcsec.
+        // The radian and the parsec share the factor 1/pi: 1 rad = (pc / AU) arcsec.
         let radian = unit_symbol_scale("rad").unwrap();
         let parsec_per_au = unit_symbol_scale("pc")
             .unwrap()
@@ -224,14 +224,12 @@ mod tests {
 
         let (program, diagnostics) = plumb::syntax::resolve::resolve_modules(&[]);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
-        let parsec_pi_metres = pc_pi_metres();
         for def in KNOWN_UNITS.iter().filter(|def| def.symbol != "1") {
             let old = unit_symbol_scale(def.symbol).unwrap();
             let new = &program.units[def.symbol];
-            assert_eq!(new.pi_pow, -old.pc_pow, "{}", def.symbol);
             assert_eq!(
-                new.exact,
-                old.exact * q_pow_i32(&parsec_pi_metres, old.pc_pow).unwrap(),
+                (&new.exact, new.pi_pow),
+                (&old.exact, old.pi_pow),
                 "{}",
                 def.symbol
             );
@@ -284,7 +282,8 @@ mod tests {
     #[test]
     fn high_precision_refines_transcendental_enclosures() {
         let baseline_pi = Interval::pi();
-        let baseline_pc = pc_si_interval();
+        let parsec = || unit_symbol_scale("pc").unwrap().si_interval().unwrap();
+        let baseline_pc = parsec();
         let check = |enclosure: Interval, expected: &Q| {
             assert!(enclosure.lo <= *expected && *expected <= enclosure.hi);
             assert!(enclosure.width() < q_from_str("1e-108").unwrap());
@@ -302,9 +301,9 @@ mod tests {
             let pi = Interval::pi();
             assert!(baseline_pi.lo < pi.lo && pi.hi < baseline_pi.hi);
             check(
-                pc_si_interval()
+                parsec()
                     .mul(&pi)
-                    .div(&Interval::point(pc_pi_metres()))
+                    .div(&Interval::point(unit_symbol_scale("pc").unwrap().exact))
                     .unwrap(),
                 &q_one(),
             );
@@ -314,7 +313,7 @@ mod tests {
             );
         });
         assert_eq!(Interval::pi(), baseline_pi);
-        assert_eq!(pc_si_interval(), baseline_pc);
+        assert_eq!(parsec(), baseline_pc);
     }
 
     #[test]

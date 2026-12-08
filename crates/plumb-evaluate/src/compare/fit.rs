@@ -27,7 +27,7 @@ pub(super) fn emission(
     let ids: Vec<_> = (0..params.len() as u64).collect();
     for (p, &i) in params.iter().zip(&ids) {
         let s = super::forward::parse_unit_text(&p.unit)?;
-        let poly = MPoly::var_pc(i, s.pc_pow).mul(&MPoly::lift(&Real::Exact(s.exact))?)?;
+        let poly = MPoly::var_pi(i, s.pi_pow).mul(&MPoly::lift(&Real::Exact(s.exact))?)?;
         env.insert(format!("{}[{}]", fit.parameter_name(), p.id), poly);
     }
     let ctx = Ctx::new(prog);
@@ -39,7 +39,7 @@ pub(super) fn emission(
         _ => UnitScale::one(),
     };
     let normalized = result.div(&MPoly::lift(&Real::int(1).scale_unit(&unit))?)?;
-    if normalized.pc().is_some_and(|power| power != 0) {
+    if normalized.pi_pow().is_some_and(|power| power != 0) {
         return None;
     }
     normalized.affine_terms(&ids)

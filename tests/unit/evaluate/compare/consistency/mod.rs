@@ -2265,7 +2265,10 @@ compare agreement : base, shifted ~ M
     fn parsec_residual_interval_enclosure_and_si_systematic_witness() {
         // 2 pc observed vs 1 pc model with sigma = 1e16 m: exact chi2 ~= 9.521406136954...
         // Using a budget inside the parsec enclosure interval must never certify a false Conflict.
-        let pc_iv = plumb::evaluate::num::pc_si_interval();
+        let pc_iv = plumb::evaluate::num::unit_symbol_scale("pc")
+            .unwrap()
+            .si_interval()
+            .unwrap();
         let sigma = q_int(10_000_000_000_000_000);
         let lo_chi2 = (&pc_iv.lo / &sigma) * (&pc_iv.lo / &sigma);
         let hi_chi2 = (&pc_iv.hi / &sigma) * (&pc_iv.hi / &sigma);

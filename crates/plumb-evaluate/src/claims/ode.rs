@@ -128,7 +128,7 @@ impl Scalar {
                         .ln()?
                         .div(&TaylorModel::constant(&ln10))?
                 }
-                (Function::Pi | Function::Parsec, []) => {
+                (Function::Pi | Function::UnitPi, []) => {
                     TaylorModel::constant(&interval_call(f, &[])?)
                 }
                 _ => return None,

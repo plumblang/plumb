@@ -288,7 +288,7 @@ fn shield_high_powers(s: &Scalar) -> Scalar {
             let a = shield_high_powers(a);
             let b = shield_high_powers(b);
             if has_free_symbol(&a)
-                && let Some((q, 0)) = b.exact_pc(&Symbols::new())
+                && let Some((q, 0)) = b.exact_pi(&Symbols::new())
                 && q.is_integer()
                 && q.abs() >= q_int(3)
             {
@@ -354,8 +354,8 @@ pub fn collect_non_structural_terms<'p>(
         }
         seen.insert(s.clone(), depth);
         if !has_free_symbol(s) {
-            if let Some((q, pc)) = s.exact_pc(&Symbols::new())
-                && (q.is_zero() || (pc == 0 && is_structural_rational(&q)))
+            if let Some((q, pi_pow)) = s.exact_pi(&Symbols::new())
+                && (q.is_zero() || (pi_pow == 0 && is_structural_rational(&q)))
             {
                 return;
             }
@@ -576,7 +576,7 @@ impl Expand<'_> {
         let one = || Scalar::int(1);
         let zero = || Scalar::int(0);
         let out = match e {
-            Scalar::Number(_) | Scalar::Call(Function::Pi | Function::Parsec, _) => zero(),
+            Scalar::Number(_) | Scalar::Call(Function::Pi | Function::UnitPi, _) => zero(),
             Scalar::Variable(n) => Scalar::int(i128::from(n == x)),
             Scalar::Sum(a, b) => sum(d(a)?, d(b)?),
             Scalar::Difference(a, b) => sub(d(a)?, d(b)?),

@@ -367,7 +367,7 @@ theory T extends Base {
             ("pi > 3", "Real.pi"),
             (
                 "1 Mpc == 1000000 pc",
-                "((96939420213600000 : Rat) : Real) / Real.pi",
+                "((96939420213600000000000 : Rat) : Real) * (Real.pi ^ (-1 : Int))",
             ),
             ("4^(1/2) == 2", "Real.rpow"),
             ("forall x in [1, 2], 2^x > 0", "Real.rpow"),

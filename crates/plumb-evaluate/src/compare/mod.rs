@@ -302,13 +302,13 @@ fn evaluate_with_kernel(
 // Exact-or-enclosed reals
 // ---------------------------------------------------------------------------
 
-/// An exact rational SI value, an exact rational times a nonzero power of the parsec (kept symbolic so
-/// parsec powers cancel exactly), or a certified SI enclosure.
+/// An exact rational SI value, an exact rational times a nonzero power of pi (kept symbolic so the pi
+/// in unit scales such as the parsec and the radian cancels exactly), or a certified SI enclosure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[doc(hidden)]
 pub enum Real {
     Exact(Q),
-    Parsec(Q, i32),
+    PiPower(Q, i32),
     Approx(Interval),
 }
 
@@ -318,16 +318,16 @@ impl Real {
         Real::Exact(q_int(n))
     }
 
-    fn tracked(q: Q, pc_pow: i32) -> Self {
-        if pc_pow == 0 || q.is_zero() {
+    fn tracked(q: Q, pi_pow: i32) -> Self {
+        if pi_pow == 0 || q.is_zero() {
             Real::Exact(q)
         } else {
-            Real::Parsec(q, pc_pow)
+            Real::PiPower(q, pi_pow)
         }
     }
 
     fn unit(s: &UnitScale) -> Self {
-        Real::tracked(s.exact.clone(), s.pc_pow)
+        Real::tracked(s.exact.clone(), s.pi_pow)
     }
 
     #[doc(hidden)]
@@ -339,11 +339,11 @@ impl Real {
         }
     }
 
-    /// The exact rational and parsec power, unless the value is only enclosed.
+    /// The exact rational and power of pi, unless the value is only enclosed.
     fn parts(&self) -> Option<(&Q, i32)> {
         match self {
             Real::Exact(q) => Some((q, 0)),
-            Real::Parsec(q, p) => Some((q, *p)),
+            Real::PiPower(q, p) => Some((q, *p)),
             Real::Approx(_) => None,
         }
     }
@@ -352,13 +352,13 @@ impl Real {
     pub fn iv(&self) -> Interval {
         match self {
             Real::Exact(q) => Interval::point(q.clone()),
-            Real::Parsec(q, p) => round_rel(
+            Real::PiPower(q, p) => round_rel(
                 UnitScale {
                     exact: q.clone(),
-                    pc_pow: *p,
+                    pi_pow: *p,
                 }
                 .si_interval()
-                .expect("parsec powers stay within the exponent limit"),
+                .expect("powers of pi stay within the exponent limit"),
             ),
             Real::Approx(iv) => iv.clone(),
         }
@@ -368,7 +368,7 @@ impl Real {
     pub fn exact(&self) -> Option<&Q> {
         match self {
             Real::Exact(q) => Some(q),
-            Real::Parsec(..) | Real::Approx(_) => None,
+            Real::PiPower(..) | Real::Approx(_) => None,
         }
     }
 
@@ -403,27 +403,27 @@ impl Real {
 
     fn mul(&self, o: &Self) -> Self {
         if let (Some((a, p)), Some((b, r))) = (self.parts(), o.parts())
-            && let Some(pc) = p.checked_add(r)
+            && let Some(pi_pow) = p.checked_add(r)
         {
-            return Real::tracked(a * b, pc);
+            return Real::tracked(a * b, pi_pow);
         }
         Real::from_interval(iv_mul(&self.iv(), &o.iv()))
     }
 
     fn sq(&self) -> Self {
         if let Some((a, p)) = self.parts()
-            && let Some(pc) = p.checked_add(p)
+            && let Some(pi_pow) = p.checked_add(p)
         {
-            return Real::tracked(a * a, pc);
+            return Real::tracked(a * a, pi_pow);
         }
         Real::from_interval(iv_sq(&self.iv()))
     }
 
     fn div(&self, o: &Self) -> Option<Self> {
         if let (Some((a, p)), Some((b, r))) = (self.parts(), o.parts())
-            && let Some(pc) = p.checked_sub(r)
+            && let Some(pi_pow) = p.checked_sub(r)
         {
-            return (!b.is_zero()).then(|| Real::tracked(a / b, pc));
+            return (!b.is_zero()).then(|| Real::tracked(a / b, pi_pow));
         }
         iv_div(&self.iv(), &o.iv()).map(Real::from_interval)
     }
@@ -431,7 +431,7 @@ impl Real {
     fn neg(&self) -> Self {
         match self {
             Real::Exact(a) => Real::Exact(-a),
-            Real::Parsec(a, p) => Real::Parsec(-a, *p),
+            Real::PiPower(a, p) => Real::PiPower(-a, *p),
             Real::Approx(iv) => Real::Approx(iv.neg()),
         }
     }
@@ -475,7 +475,7 @@ impl Real {
     fn abs(&self) -> Self {
         match self {
             Real::Exact(a) => Real::Exact(a.abs()),
-            Real::Parsec(a, p) => Real::Parsec(a.abs(), *p),
+            Real::PiPower(a, p) => Real::PiPower(a.abs(), *p),
             Real::Approx(iv) => Real::from_interval(iv.abs()),
         }
     }
@@ -665,7 +665,7 @@ fn report(q: &Q, up: bool) -> String {
 fn unit_ratio(a: &UnitScale, b: &UnitScale) -> Run<Q> {
     a.ratio(b).ok_or_else(|| {
         Halt::Failed(
-            "the units differ by a transcendental parsec factor and cannot be converted exactly"
+            "the units differ by a transcendental factor of pi and cannot be converted exactly"
                 .to_string(),
         )
     })

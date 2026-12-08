@@ -382,7 +382,7 @@ pub fn check_fixed_point_bounds(
             })
         };
         let (lo_val, hi_val) = (eval(lo, "lower bound")?, eval(hi, "upper bound")?);
-        let (a, b, pc) = match (lo_val.parts(), hi_val.parts()) {
+        let (a, b, pi_pow) = match (lo_val.parts(), hi_val.parts()) {
             (Some((a, p)), Some((b, r))) if p == r || a.is_zero() || b.is_zero() => {
                 let p = if a.is_zero() { r } else { p };
                 (Interval::point(a.clone()), Interval::point(b.clone()), p)
@@ -400,7 +400,7 @@ pub fn check_fixed_point_bounds(
         let inner = Interval::new(a.hi, b.lo);
         let coordinate = UnitScale {
             exact: q_one(),
-            pc_pow: pc,
+            pi_pow,
         };
         let value = eval(expr, "fixed-point parameter")?;
         let inside = value
@@ -763,14 +763,14 @@ fn has_dimensional_literal(e: &Expr) -> bool {
     false
 }
 
-/// Free parameters live in the coordinates of their parsec power `pc`: a box `[60, 80] km/s/Mpc` is the
-/// exact box `[3/50, 2/25]` of coefficients of `pc^-1` (SI otherwise).
+/// Free parameters live in the coordinates of their power of pi: a box `[60, 80] km/s/Mpc` is the exact
+/// box of coefficients of `pi^1` (SI otherwise), since the megaparsec is a rational over pi.
 #[derive(Clone)]
 struct Parameters {
     units: BTreeMap<String, (String, UnitScale)>,
     fixed: BTreeMap<String, Real>,
     names: Vec<String>,
-    pc: Vec<i32>,
+    pi_pow: Vec<i32>,
     outer: Vec<Interval>,
     inner: Vec<Interval>,
     witness: Option<Vec<Interval>>,
@@ -778,13 +778,17 @@ struct Parameters {
 
 impl Parameters {
     fn values<'a>(&'a self, domain: &'a [Interval]) -> impl Iterator<Item = (String, Real)> + 'a {
-        self.fixed.clone().into_iter().chain(
-            self.names.iter().cloned().zip(
-                domain.iter().zip(&self.pc).map(|(iv, &pc)| {
-                    Real::from_interval(iv.clone()).mul(&Real::tracked(q_one(), pc))
-                }),
-            ),
-        )
+        self.fixed
+            .clone()
+            .into_iter()
+            .chain(
+                self.names
+                    .iter()
+                    .cloned()
+                    .zip(domain.iter().zip(&self.pi_pow).map(|(iv, &pi_pow)| {
+                        Real::from_interval(iv.clone()).mul(&Real::tracked(q_one(), pi_pow))
+                    })),
+            )
     }
 
     fn domain_truth(
@@ -887,7 +891,7 @@ impl Parameters {
         };
         let scale = UnitScale {
             exact: q_one(),
-            pc_pow: self.pc[index],
+            pi_pow: self.pi_pow[index],
         };
         let Some(bound) = graph
             .eval(limit, env)
@@ -1104,11 +1108,12 @@ impl Parameters {
             .any(|j| matches!(j.node, Judge::Witness(_)))
         {
             let mut point = Vec::new();
-            for ((name, &pc_pow), domain) in params.names.iter().zip(&params.pc).zip(&params.inner)
+            for ((name, &pi_pow), domain) in
+                params.names.iter().zip(&params.pi_pow).zip(&params.inner)
             {
                 let coordinate = UnitScale {
                     exact: q_one(),
-                    pc_pow,
+                    pi_pow,
                 };
                 let value = proposed.get(name)
                     .and_then(|v| v.unscale_unit(&coordinate))
@@ -1166,7 +1171,7 @@ impl Parameters {
                 .collect(),
             fixed: BTreeMap::new(),
             names: Vec::new(),
-            pc: Vec::new(),
+            pi_pow: Vec::new(),
             outer: Vec::new(),
             inner: Vec::new(),
             witness: None,
@@ -1190,7 +1195,7 @@ impl Parameters {
                 }
                 BindingValue::Interval { lo, hi } => {
                     let (lo, hi) = (value(lo)?, value(hi)?);
-                    let (a, b, pc) = match (lo.parts(), hi.parts()) {
+                    let (a, b, pi_pow) = match (lo.parts(), hi.parts()) {
                         (Some((a, p)), Some((b, r))) if p == r || a.is_zero() || b.is_zero() => {
                             let p = if a.is_zero() { r } else { p };
                             (Interval::point(a.clone()), Interval::point(b.clone()), p)
@@ -1203,10 +1208,12 @@ impl Parameters {
                         )));
                     }
                     if a.lo == b.hi {
-                        params.fixed.insert(name.clone(), Real::tracked(a.lo, pc));
+                        params
+                            .fixed
+                            .insert(name.clone(), Real::tracked(a.lo, pi_pow));
                     } else {
                         params.names.push(name.clone());
-                        params.pc.push(pc);
+                        params.pi_pow.push(pi_pow);
                         params.outer.push(Interval::new(a.lo, b.hi));
                         params.inner.push(Interval::new(a.hi, b.lo));
                     }
@@ -1468,7 +1475,7 @@ struct BoxColumn {
     bound: Option<Q>,
     strict: bool,
     weights: Vec<Q>,
-    pc_pow: i32,
+    pi_pow: i32,
 }
 
 fn covariance_refusal() -> Halt {
@@ -1507,7 +1514,7 @@ impl From<&Real> for IntegralValue {
     fn from(value: &Real) -> Self {
         match value {
             Real::Exact(q) => Self::Exact(q.clone(), 0),
-            Real::Parsec(q, p) => Self::Exact(q.clone(), *p),
+            Real::PiPower(q, p) => Self::Exact(q.clone(), *p),
             Real::Approx(iv) => Self::Enclosed(iv.lo.clone(), iv.hi.clone()),
         }
     }
@@ -1941,7 +1948,7 @@ impl<'a> Joint<'a> {
                             if matches!(links.as_slice(), [(CmpOp::Lt, _)]));
                         let coordinate = UnitScale {
                             exact: q_one(),
-                            pc_pow: run.scale.pc_pow,
+                            pi_pow: run.scale.pi_pow,
                         };
                         let bound = bounded_limit(bound)?.map(|e| {
                             ev.real(e, &Env::new())?.unscale_unit(&coordinate).as_ref().and_then(Real::exact).cloned()
@@ -1957,16 +1964,16 @@ impl<'a> Joint<'a> {
                             bound,
                             strict,
                             weights: vec![q_zero(); total],
-                            pc_pow: run.scale.pc_pow,
+                            pi_pow: run.scale.pi_pow,
                         });
                         *entry.insert(at)
                     }
                 };
-                // A shared coordinate is in SI, parsec powers exact, even when the receiving rows use
+                // A shared coordinate is in SI, powers of pi exact, even when the receiving rows use
                 // different units.
-                if box_columns[at].pc_pow != run.scale.pc_pow {
+                if box_columns[at].pi_pow != run.scale.pi_pow {
                     return Err(incompatible(format!(
-                        "`{}` pools rows whose units differ by a transcendental parsec factor",
+                        "`{}` pools rows whose units differ by a transcendental factor of pi",
                         term.label
                     )));
                 }
@@ -2121,15 +2128,15 @@ impl<'a> Joint<'a> {
             }
         }
         let dims = self.parameters.names.len();
-        for (id, (name, &pc)) in self
+        for (id, (name, &pi_pow)) in self
             .parameters
             .names
             .iter()
-            .zip(&self.parameters.pc)
+            .zip(&self.parameters.pi_pow)
             .enumerate()
         {
             let id = u64::try_from(id).ok()?;
-            globals.insert(name.clone(), MPoly::var_pc(id, pc));
+            globals.insert(name.clone(), MPoly::var_pi(id, pi_pow));
         }
         ctx.fresh.set(dims as u64);
         let mut residual = Vec::new();
@@ -2139,8 +2146,8 @@ impl<'a> Joint<'a> {
                 .get_or_init(|| {
                     let row = &self.rows[i];
                     let mut base = row.run.vals[row.row].clone();
-                    let MPoly(poly, pc) = row.evaluate(&ctx, &globals).ok()?;
-                    if pc != 0 && !poly.is_empty() {
+                    let MPoly(poly, pi_pow) = row.evaluate(&ctx, &globals).ok()?;
+                    if pi_pow != 0 && !poly.is_empty() {
                         return None;
                     }
                     let mut coeffs = vec![q_zero(); dims];
@@ -2560,7 +2567,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             plan: inner.ev.plan.is_some(),
             scale: (
                 inner.ev.cell_scale.exact.clone(),
-                inner.ev.cell_scale.pc_pow,
+                inner.ev.cell_scale.pi_pow,
             ),
         };
         if let Some(hit) = memo.borrow().get(&key) {
@@ -4119,19 +4126,19 @@ impl<'a> Problem<'a> {
         kernel
             .measures
             .insert("chi2_min.hi".into(), q_canonical(&upper));
-        for ((name, &pc), iv) in self
+        for ((name, &pi_pow), iv) in self
             .joint
             .parameters
             .names
             .iter()
-            .zip(&self.joint.parameters.pc)
+            .zip(&self.joint.parameters.pi_pow)
             .zip(hull)
         {
             record_interval(
                 kernel,
                 &format!("param.{name}"),
                 &iv,
-                pc,
+                pi_pow,
                 self.joint.parameters.units.get(name),
             );
         }
@@ -4695,11 +4702,11 @@ fn record_interval(
     kernel: &mut Kernel<'_>,
     prefix: &str,
     interval: &Interval,
-    pc: i32,
+    pi_pow: i32,
     unit: Option<&(String, UnitScale)>,
 ) {
-    let lo = in_unit(Real::tracked(interval.lo.clone(), pc), unit).lo();
-    let hi = in_unit(Real::tracked(interval.hi.clone(), pc), unit).hi();
+    let lo = in_unit(Real::tracked(interval.lo.clone(), pi_pow), unit).lo();
+    let hi = in_unit(Real::tracked(interval.hi.clone(), pi_pow), unit).hi();
     kernel.measures.extend([
         (format!("{prefix}.lo"), q_canonical(&lo)),
         (format!("{prefix}.hi"), q_canonical(&hi)),
@@ -4713,13 +4720,13 @@ fn add_witness(kernel: &mut Kernel<'_>, problem: &Problem<'_>, fit: &Fit) {
         .names
         .iter()
         .zip(&fit.parameters)
-        .zip(&params.pc)
-        .map(|((name, q), &pc)| {
+        .zip(&params.pi_pow)
+        .map(|((name, q), &pi_pow)| {
             (
                 name,
                 Real::from_interval(q.clone()).scale_unit(&UnitScale {
                     exact: q_one(),
-                    pc_pow: pc,
+                    pi_pow,
                 }),
             )
         });
@@ -4737,7 +4744,7 @@ fn add_witness(kernel: &mut Kernel<'_>, problem: &Problem<'_>, fit: &Fit) {
     for (col, q) in problem.offsets.iter().zip(offsets) {
         kernel.measures.insert(
             format!("witness.systematic.{}", col.label),
-            display_value(&Real::tracked(q.clone(), col.pc_pow)),
+            display_value(&Real::tracked(q.clone(), col.pi_pow)),
         );
     }
     for ((name, _), q) in problem
@@ -4858,7 +4865,7 @@ fn exact_pair_conflict<'a>(
             if !read.contains(coordinates.names[i].as_str()) {
                 let scale = UnitScale {
                     exact: q_one(),
-                    pc_pow: coordinates.pc.remove(i),
+                    pi_pow: coordinates.pi_pow.remove(i),
                 };
                 let value = Real::from_interval(coordinates.outer.remove(i)).scale_unit(&scale);
                 coordinates.fixed.insert(coordinates.names.remove(i), value);
@@ -5802,17 +5809,17 @@ fn evaluate<'k>(
     let guarded = crate::graph::prediction_guard(kernel.p, plan).is_some();
     let parameters = Parameters::read(kernel.cmp, &ev, plan)?;
     let discrete_access = plan_has_discrete_access(ev, plan);
-    for ((name, iv), &pc) in parameters
+    for ((name, iv), &pi_pow) in parameters
         .names
         .iter()
         .zip(&parameters.outer)
-        .zip(&parameters.pc)
+        .zip(&parameters.pi_pow)
     {
         record_interval(
             kernel,
             &format!("at.{name}"),
             iv,
-            pc,
+            pi_pow,
             parameters.units.get(name),
         );
     }

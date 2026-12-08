@@ -661,7 +661,7 @@ pub(super) fn defined_on(value: &Scalar, bounds: &[BoundVariable]) -> bool {
             matches!(args.as_slice(), [a, b] if defined_on(a, bounds) && defined_on(b, bounds) && strict_sign(b))
         }
         Scalar::Call(Function::CheckDomain, args) => args.iter().all(|arg| defined_on(arg, bounds)),
-        Scalar::Call(Function::Pi | Function::Parsec, args) => args.is_empty(),
+        Scalar::Call(Function::Pi | Function::UnitPi, args) => args.is_empty(),
         Scalar::Call(Function::Choice, args) if matches!(args.as_slice(), [g,a,b] if defined_on(g, bounds) && defined_on(a, bounds) && defined_on(b, bounds)) => {
             true
         }

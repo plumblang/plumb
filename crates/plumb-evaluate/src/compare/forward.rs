@@ -2178,18 +2178,18 @@ impl<'a> Kernel<'a> {
         let ids: Vec<u64> = ups.iter().map(|_| ctx.fresh_var()).collect();
         let mut affine: Option<Vec<(Q, Vec<Q>)>> = Some(Vec::with_capacity(n));
         for row in rows {
-            // Each input stands for the rational coefficient of its parsec power, so `c0` and the `l_k`
-            // are in this observable's parsec power.
+            // Each input stands for the rational coefficient of its power of pi, so `c0` and the `l_k`
+            // are in this observable's power of pi.
             let env = Env::with_observations(
                 ups.iter()
                     .zip(&ids)
                     .zip(&upruns)
-                    .map(|((u, id), ur)| (u.name.clone(), MPoly::var_pc(*id, ur.scale.pc_pow))),
+                    .map(|((u, id), ur)| (u.name.clone(), MPoly::var_pi(*id, ur.scale.pi_pow))),
             );
             let terms = Ev::root(ctx, Some(row), scale)
                 .eval::<MPoly>(e, &env)
                 .ok()
-                .filter(|poly| poly.pc().is_none_or(|p| p == scale.pc_pow))
+                .filter(|poly| poly.pi_pow().is_none_or(|p| p == scale.pi_pow))
                 .and_then(|poly| poly.affine_terms(&ids));
             match (terms, affine.as_mut()) {
                 (Some(t), Some(acc)) => acc.push(t),
@@ -2246,14 +2246,14 @@ impl<'a> Kernel<'a> {
                 return failed("unit scale is zero");
             }
             let ratio = &ur.scale.exact / &scale.exact;
-            if ur.scale.pc_pow != scale.pc_pow && !ur.boxes.is_empty() {
+            if ur.scale.pi_pow != scale.pi_pow && !ur.boxes.is_empty() {
                 return failed(format!(
-                    "the bounded systematics of `{}` cannot be pooled across a transcendental parsec factor",
+                    "the bounded systematics of `{}` cannot be pooled across a transcendental factor of pi",
                     u.name
                 ));
             }
             let m: Vec<Q> = affine.iter().map(|(_, l)| &l[k] * &ratio).collect();
-            if m.iter().any(|v| !v.is_one()) || ur.scale.pc_pow != scale.pc_pow {
+            if m.iter().any(|v| !v.is_one()) || ur.scale.pi_pow != scale.pi_pow {
                 run.rescaled = true;
             }
             run.residual_constrained

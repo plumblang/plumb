@@ -1,6 +1,6 @@
 use plumb::check::Report;
 use plumb::domain::{AuditStatus, Disposition, Finding, Outcome, RefusalReason};
-use plumb::evaluate::num::{pc_si_interval, q_canonical, q_int};
+use plumb::evaluate::num::{q_canonical, q_int, unit_symbol_scale};
 use plumb::runner::{lock_dir, run_audit, run_check};
 use std::fmt::Write as _;
 use std::fs;
@@ -443,7 +443,7 @@ compare undecided: edge ~ model
 }
 
 fn parsec_score_cut() -> String {
-    let parsec = pc_si_interval();
+    let parsec = unit_symbol_scale("pc").unwrap().si_interval().unwrap();
     let sigma = q_int(10_000_000_000_000_000);
     q_canonical(
         &((&parsec.lo * &parsec.lo + &parsec.hi * &parsec.hi) / (q_int(2) * &sigma * &sigma)),

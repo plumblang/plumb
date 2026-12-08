@@ -1,7 +1,5 @@
 use crate::ledger::collect_claim_ledger;
-use crate::num::{
-    Q, pc_pi_metres, q_canonical, q_from_decimal, q_int, q_pow_i32, unit_scale, unit_symbol_scale,
-};
+use crate::num::{Q, q_canonical, q_from_decimal, q_int, q_pow_i32, unit_scale, unit_symbol_scale};
 use num_bigint::BigUint;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 use plumb_domain::{
@@ -1111,10 +1109,10 @@ impl<'a> Emitter<'a> {
         let scale = unit_scale(unit).ok_or("invalid unit scale")?;
         let dim = Dim::from_vec(DimRatVec::from_unit_expr(unit).ok_or("unknown unit")?);
         let exact = value * scale.exact;
-        if scale.pc_pow == 0 {
+        if scale.pi_pow == 0 {
             self.literal(exact, dim)
         } else {
-            let text = self.scaled_pc_text(&exact, scale.pc_pow);
+            let text = self.scaled_pi_text(&exact, scale.pi_pow);
             self.scalar(
                 text,
                 exact.is_zero().then_some(exact),
@@ -1125,15 +1123,14 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn scaled_pc_text(&mut self, coefficient: &Q, pc_pow: i32) -> String {
+    fn scaled_pi_text(&mut self, coefficient: &Q, pi_pow: i32) -> String {
         let coefficient = self.rational_text(coefficient);
-        if pc_pow == 0 {
+        if pi_pow == 0 {
             return coefficient;
         }
         let pi = self.pi();
-        let metres = self.rational_text(&pc_pi_metres());
-        let exponent = power_text(pc_pow);
-        format!("({coefficient} * (({metres} / {pi}) ^ {exponent}))")
+        let exponent = power_text(pi_pow);
+        format!("({coefficient} * ({pi} ^ {exponent}))")
     }
 
     fn negated_term(&self, text: &str) -> String {
@@ -1840,7 +1837,7 @@ impl<'a> Emitter<'a> {
         let radians = if circular || inverse {
             // Plumb normalizes angles to arcseconds, while Mathlib uses radians.
             let scale = unit_symbol_scale("rad").expect("radian scale");
-            self.scaled_pc_text(&scale.exact, scale.pc_pow)
+            self.scaled_pi_text(&scale.exact, scale.pi_pow)
         } else {
             String::new()
         };

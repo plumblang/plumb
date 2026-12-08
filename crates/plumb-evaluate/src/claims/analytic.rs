@@ -713,7 +713,7 @@ fn asymptotically_defined(value: &Scalar, variable: &str) -> bool {
             Scalar::Call(
                 Function::Parameter(..)
                 | Function::Abs | Function::Min | Function::Max | Function::Exp
-                | Function::Pi | Function::Parsec
+                | Function::Pi | Function::UnitPi
                 | Function::Compare(_) | Function::And | Function::Or | Function::Not
                 | Function::Elementary(Elementary::Sin | Elementary::Cos | Elementary::Sinh
                     | Elementary::Cosh | Elementary::Tanh | Elementary::Atan),

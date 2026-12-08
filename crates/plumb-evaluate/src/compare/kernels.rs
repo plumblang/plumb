@@ -84,7 +84,7 @@ impl<'a> Kernel<'a> {
             ));
         }
         let mut boxes: Vec<BoxTerm> = Vec::new();
-        let mut box_pc: Vec<i32> = Vec::new();
+        let mut box_pi: Vec<i32> = Vec::new();
         let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
         let mut single = None;
         let mut offset = 0;
@@ -131,7 +131,7 @@ impl<'a> Kernel<'a> {
                 .chain(pred.boxes.iter().map(|bx| (bx, true)));
             for (bx, negate) in signed_boxes {
                 // A shared bounded systematic pools by canonical symbol: one box coordinate across terms,
-                // in SI (parsec powers kept exact) so rows in different units shift by the same amount.
+                // in SI (powers of pi kept exact) so rows in different units shift by the same amount.
                 let at = match boxes.iter().position(|b| b.key == bx.key) {
                     Some(at) => at,
                     None => {
@@ -143,16 +143,16 @@ impl<'a> Kernel<'a> {
                             strict: bx.strict,
                             weights: vec![q_zero(); total],
                         });
-                        box_pc.push(run.scale.pc_pow);
+                        box_pi.push(run.scale.pi_pow);
                         boxes.len() - 1
                     }
                 };
                 if run.scale.exact.is_zero() {
                     return failed("unit scale is zero");
                 }
-                if box_pc[at] != run.scale.pc_pow {
+                if box_pi[at] != run.scale.pi_pow {
                     return failed(format!(
-                        "`{}` pools rows whose units differ by a transcendental parsec factor",
+                        "`{}` pools rows whose units differ by a transcendental factor of pi",
                         bx.label
                     ));
                 }
@@ -507,7 +507,7 @@ impl<'a> Kernel<'a> {
                 let mut symbolic = env
                     .map(|v| MPoly::lift(v.scalar()?))
                     .ok_or_else(unsupported)?;
-                symbolic.insert(param.clone(), MPoly::var_pc(0, run.scale.pc_pow));
+                symbolic.insert(param.clone(), MPoly::var_pi(0, run.scale.pi_pow));
                 let eval = |expr| {
                     ev.eval(expr, &symbolic).map_err(|err| {
                         if matches!(
@@ -542,7 +542,7 @@ impl<'a> Kernel<'a> {
                 if slope.is_zero() {
                     return Err(unsupported());
                 }
-                let limit = Real::tracked(-offset / slope, run.scale.pc_pow);
+                let limit = Real::tracked(-offset / slope, run.scale.pi_pow);
                 (s_si, limit, upper == slope.is_positive())
             }
         };

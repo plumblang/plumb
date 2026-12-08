@@ -87,9 +87,11 @@ fn residual_forms(
             Some(j) if !domain[j].is_point() => {
                 let coordinate = TaylorModel::variable(axes.len(), &domain[j], ORDER);
                 axes.push(j);
-                match params.pc[j] {
+                match params.pi_pow[j] {
                     0 => coordinate,
-                    pc => coordinate.mul(&TaylorModel::constant(&Real::tracked(q_one(), pc).iv())),
+                    pi_pow => {
+                        coordinate.mul(&TaylorModel::constant(&Real::tracked(q_one(), pi_pow).iv()))
+                    }
                 }
             }
             _ => TaylorModel::constant(&value.iv()),

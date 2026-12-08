@@ -169,7 +169,7 @@ fn calculus_value<T: Field>(
             }
             (F::Elementary(op), [a]) => v(a)?.elementary(*op).ok_or_else(domain),
             (F::Pi, []) => lift(Real::from_interval(Interval::pi())),
-            (F::Parsec, []) => lift(Real::tracked(q_one(), 1)),
+            (F::UnitPi, []) => lift(Real::tracked(q_one(), 1)),
             (F::Choice, [g, a, b]) => {
                 let guard = v(g)?.guard_range().ok_or_else(domain)?.iv();
                 if guard.is_point() {
@@ -1678,7 +1678,7 @@ type Monomial = Vec<(u64, u32)>;
 
 /// Exact multivariate polynomial over integration variables (keyed by fresh ids, so nested integrals
 /// never confuse an inner binder with an outer one); integrals of polynomial integrands are exact.
-/// Every term carries the same parsec power, the second field, so its coefficients stay rational.
+/// Every term carries the same power of pi, the second field, so its coefficients stay rational.
 #[derive(Debug, Clone)]
 #[doc(hidden)]
 pub struct MPoly(pub BTreeMap<Monomial, Q>, pub i32);
@@ -1688,17 +1688,17 @@ impl MPoly {
         MPoly(BTreeMap::from([(vec![(id, 1)], q_one())]), 0)
     }
 
-    /// A variable standing for the rational coefficient of `pc^pc_pow`.
-    pub(super) fn var_pc(id: u64, pc_pow: i32) -> Self {
-        MPoly(BTreeMap::from([(vec![(id, 1)], q_one())]), pc_pow)
+    /// A variable standing for the rational coefficient of `pi^pi_pow`.
+    pub(super) fn var_pi(id: u64, pi_pow: i32) -> Self {
+        MPoly(BTreeMap::from([(vec![(id, 1)], q_one())]), pi_pow)
     }
 
-    /// The parsec power of the value, `None` for zero, which has every power.
-    pub(super) fn pc(&self) -> Option<i32> {
+    /// The power of pi of the value, `None` for zero, which has every power.
+    pub(super) fn pi_pow(&self) -> Option<i32> {
         (!self.0.is_empty()).then_some(self.1)
     }
 
-    fn from_terms(terms: impl IntoIterator<Item = (Monomial, Q)>, pc_pow: i32) -> Option<Self> {
+    fn from_terms(terms: impl IntoIterator<Item = (Monomial, Q)>, pi_pow: i32) -> Option<Self> {
         let mut out: BTreeMap<Monomial, Q> = BTreeMap::new();
         for (m, c) in terms {
             if c.is_zero() {
@@ -1708,7 +1708,7 @@ impl MPoly {
             *slot += c;
         }
         out.retain(|_, c| !c.is_zero());
-        (out.len() <= MAX_POLY_TERMS).then_some(MPoly(out, pc_pow))
+        (out.len() <= MAX_POLY_TERMS).then_some(MPoly(out, pi_pow))
     }
 
     fn mono_mul(a: &Monomial, b: &Monomial) -> Option<Monomial> {
@@ -1766,8 +1766,8 @@ impl MPoly {
 
 impl Field for MPoly {
     fn lift(x: &Real) -> Option<Self> {
-        let (q, pc) = x.parts()?;
-        MPoly::from_terms([(Vec::new(), q.clone())], pc)
+        let (q, pi_pow) = x.parts()?;
+        MPoly::from_terms([(Vec::new(), q.clone())], pi_pow)
     }
     fn constant(&self) -> Option<Real> {
         match self.0.len() {
@@ -1780,7 +1780,7 @@ impl Field for MPoly {
         }
     }
     fn add(&self, o: &Self) -> Option<Self> {
-        let pc = match (self.pc(), o.pc()) {
+        let pi_pow = match (self.pi_pow(), o.pi_pow()) {
             (Some(a), Some(b)) if a != b => return None,
             (a, b) => a.or(b).unwrap_or(0),
         };
@@ -1789,7 +1789,7 @@ impl Field for MPoly {
                 .iter()
                 .chain(&o.0)
                 .map(|(m, c)| (m.clone(), c.clone())),
-            pc,
+            pi_pow,
         )
     }
     fn sub(&self, o: &Self) -> Option<Self> {
@@ -1809,13 +1809,13 @@ impl Field for MPoly {
     }
     fn div(&self, o: &Self) -> Option<Self> {
         let d = o.constant()?;
-        let (d, pc) = d.parts()?;
+        let (d, pi_pow) = d.parts()?;
         if d.is_zero() {
             return None;
         }
         MPoly::from_terms(
             self.0.iter().map(|(m, c)| (m.clone(), c / d)),
-            self.1.checked_sub(pc)?,
+            self.1.checked_sub(pi_pow)?,
         )
     }
     fn neg(&self) -> Option<Self> {
@@ -3459,10 +3459,10 @@ impl<'e> Ev<'e> {
 /// Exact per-row slope of an affine transform `var => body`, or `None` when the body is not affine.
 pub(super) fn transform_slope(ev: &Ev<'_>, var: &str, body: &Expr) -> Option<Q> {
     let id = ev.cx.fresh_var();
-    let pc = ev.cell_scale.pc_pow;
-    let env = Env::from([(var.to_string(), MPoly::var_pc(id, pc))]);
+    let pi_pow = ev.cell_scale.pi_pow;
+    let env = Env::from([(var.to_string(), MPoly::var_pi(id, pi_pow))]);
     let poly = ev.eval::<MPoly>(body, &env).ok()?;
-    if poly.pc().is_some_and(|p| p != pc) {
+    if poly.pi_pow().is_some_and(|p| p != pi_pow) {
         return None;
     }
     poly.affine_in(id).map(|(_, slope)| slope)
