@@ -3503,7 +3503,10 @@ impl IntervalEvaluation<'_> {
                     },
                     true,
                 )?;
-                Some(jet.c[1].clone())
+                Some(crate::num::RootSlope {
+                    first: jet.c[1].clone(),
+                    second: None,
+                })
             },
         );
         match root {

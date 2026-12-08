@@ -87,6 +87,12 @@ impl<'a> ComparisonMemo<'a> {
         }
     }
 
+    #[doc(hidden)]
+    pub fn without_integral_memo(mut self) -> Self {
+        self.integrals = consistency::IntegralMemo::disabled();
+        self
+    }
+
     /// Runs `run` with the named comparisons stopped once their observations are forwarded, after
     /// every conditioning gate and parameter record: their findings then settle only supersession.
     pub fn routing_only<R>(&self, comparisons: BTreeSet<String>, run: impl FnOnce() -> R) -> R {
@@ -1123,6 +1129,7 @@ impl<'a> Kernel<'a> {
             Model::Plan(plan) => Some(plan),
             _ => None,
         })?;
+        ctx.graph_integrals = memo.integrals.clone();
         if let Model::Plan(plan) = &model {
             consistency::require_domain_point(&ctx, plan.theory, || {
                 ctx.globals().clone().into_iter()

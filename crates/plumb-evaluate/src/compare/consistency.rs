@@ -1560,6 +1560,8 @@ pub(super) struct IntegralInput {
     integrand: String,
     variable: String,
     theory: Option<String>,
+    parameter_theory: Option<String>,
+    owner: Option<String>,
     roles: BTreeSet<(
         plumb_syntax::span::Span,
         plumb_syntax::span::Span,
@@ -1568,6 +1570,7 @@ pub(super) struct IntegralInput {
     lo: IntegralValue,
     hi: IntegralValue,
     tolerance: QuadTolerance,
+    precision: u32,
     bindings: Vec<(String, IntegralValue)>,
     parameters: Vec<(String, IntegralValue)>,
 }
@@ -1592,6 +1595,8 @@ impl IntegralInput {
         if !cacheable {
             return None;
         }
+        let reads = ev.cx.row_reads.get();
+        let interpolations = ev.cx.uncertain_interpolations.get();
         let values = |names: BTreeSet<String>, env: &Env<V>| {
             names
                 .into_iter()
@@ -1601,17 +1606,26 @@ impl IntegralInput {
                 })
                 .collect::<Option<Vec<_>>>()
         };
+        let bindings = values(dependencies.bindings, locals)?;
+        let parameters = values(dependencies.parameters, globals)?;
+        if ev.cx.row_reads.get() != reads || ev.cx.uncertain_interpolations.get() != interpolations
+        {
+            return None;
+        }
         Some(Self {
             evaluator,
             integrand: plumb_syntax::parser::dump_expr(body),
             variable: var.to_owned(),
             theory: ev.theory.map(|t| t.name.clone()),
+            parameter_theory: ev.parameter_theory().map(|t| t.name.clone()),
+            owner: ev.owner.map(|owner| owner.name().to_owned()),
             roles: dependencies.roles,
             lo: a.into(),
             hi: b.into(),
             tolerance: tolerance.clone(),
-            bindings: values(dependencies.bindings, locals)?,
-            parameters: values(dependencies.parameters, globals)?,
+            precision: crate::num::interval_bits(),
+            bindings,
+            parameters,
         })
     }
 }
@@ -1622,11 +1636,29 @@ struct IntegralCache {
     access: u64,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 #[doc(hidden)]
-pub struct IntegralMemo(Rc<RefCell<IntegralCache>>);
+pub struct IntegralMemo(Option<Rc<RefCell<IntegralCache>>>);
+
+impl Default for IntegralMemo {
+    fn default() -> Self {
+        Self(Some(Default::default()))
+    }
+}
 
 impl IntegralMemo {
+    pub(super) fn disabled() -> Self {
+        Self(None)
+    }
+
+    pub(super) fn empty_like(&self) -> Self {
+        if self.0.is_some() {
+            Self::default()
+        } else {
+            Self::disabled()
+        }
+    }
+
     pub(super) fn enclosure(
         &self,
         cx: &Ctx<'_>,
@@ -1652,7 +1684,7 @@ impl IntegralMemo {
     }
 
     fn get(&self, input: &IntegralInput) -> Option<Real> {
-        let mut memo = self.0.borrow_mut();
+        let mut memo = self.0.as_ref()?.borrow_mut();
         memo.access += 1;
         let access = memo.access;
         let (last, value) = memo.entries.get_mut(input)?;
@@ -1661,7 +1693,8 @@ impl IntegralMemo {
     }
 
     fn insert(&self, input: IntegralInput, value: Real) {
-        let mut memo = self.0.borrow_mut();
+        let Some(memo) = &self.0 else { return };
+        let mut memo = memo.borrow_mut();
         if memo.entries.len() >= 256
             && let Some(oldest) = memo.entries.iter().min_by_key(|(_, (last, _))| *last)
         {
@@ -3020,6 +3053,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let jet = self.with(&jet_globals);
         let (lo, hi) = super::strict_operands(self.eval(lo, env), || self.eval(hi, env))?;
         super::root_value(
+            self.ev.cx,
             var,
             (&lo, &hi),
             env,

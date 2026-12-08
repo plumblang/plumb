@@ -59,6 +59,13 @@ pub(crate) fn spend_quadrature_panels(count: usize) -> bool {
     true
 }
 
+pub(super) fn unrestricted_quadrature() -> bool {
+    let stop = QUADRATURE_STOP.take();
+    let unrestricted = stop.is_none() && QUADRATURE_BUDGET.get().is_none();
+    QUADRATURE_STOP.set(stop);
+    unrestricted
+}
+
 #[doc(hidden)]
 pub fn interval_bits() -> u32 {
     WORKING_BITS.get()
@@ -2293,15 +2300,15 @@ pub(super) fn certified_root(
     lo: &Interval,
     hi: &Interval,
     residual: impl Fn(Interval) -> Option<Interval>,
-    slope: impl Fn(Interval) -> Option<Interval>,
+    slope: impl Fn(Interval) -> Option<RootSlope>,
 ) -> Result<Interval, RootFailure> {
     fn monotone_slope(
         bracket: &Interval,
-        slope: &impl Fn(Interval) -> Option<Interval>,
+        slope: &impl Fn(Interval) -> Option<RootSlope>,
         depth: u8,
-    ) -> Option<Interval> {
+    ) -> Option<RootSlope> {
         if let Some(d) = slope(bracket.clone())
-            && !d.contains_zero()
+            && !d.first.contains_zero()
         {
             return Some(d);
         }
@@ -2315,8 +2322,11 @@ pub(super) fn certified_root(
             depth - 1,
         )?;
         let right = monotone_slope(&Interval::new(mid, bracket.hi.clone()), slope, depth - 1)?;
-        let d = left.hull(&right);
-        (!d.contains_zero()).then_some(d)
+        let first = left.first.hull(&right.first);
+        (!first.contains_zero()).then(|| RootSlope {
+            first,
+            second: left.second.zip(right.second).map(|(a, b)| a.hull(&b)),
+        })
     }
 
     if lo.hi >= hi.lo {
@@ -2331,7 +2341,7 @@ pub(super) fn certified_root(
             "could not certify a derivative with one strict sign throughout the bracket".into()
         });
     };
-    let increasing = derivative.lo.is_positive();
+    let increasing = derivative.first.lo.is_positive();
     let signed = |x| -> Result<Interval, RootFailure> {
         let fx = residual(x).ok_or("residual is not defined throughout the bracket")?;
         Ok(if increasing { fx } else { fx.neg() })
@@ -2349,11 +2359,13 @@ pub(super) fn certified_root(
     }
 
     let target = bracket.width() / q_int(1 << 44);
+    let curvature = derivative.second.map(|d| d.abs().hi);
     let derivative = if increasing {
-        derivative
+        derivative.first
     } else {
-        derivative.neg()
+        derivative.first.neg()
     };
+    let mut samples = [(lo.clone(), left), (hi.clone(), right)];
     for _ in 0..48 {
         let width = bracket.width();
         if width <= target {
@@ -2362,10 +2374,20 @@ pub(super) fn certified_root(
         let mid = bracket.midpoint();
         let center = Interval::point(mid.clone());
         let fx = signed(center.clone())?;
-        // The same derivative enclosure serves every point and parameter assignment in the bracket.
-        let step = fx
-            .div(&derivative)
-            .ok_or("derivative enclosure contains zero")?;
+        let mut slope = derivative.clone();
+        if let Some(curvature) = &curvature {
+            let current = (center.clone(), fx.clone());
+            let [first, second] = &samples;
+            for (a, b) in [(first, second), (first, &current), (second, &current)] {
+                if let Some(secant) = secant_slope(a, b, &bracket, curvature) {
+                    slope = slope
+                        .intersection(&secant)
+                        .ok_or("inconsistent derivative enclosures")?;
+                }
+            }
+            samples[0] = std::mem::replace(&mut samples[1], current);
+        }
+        let step = fx.div(&slope).ok_or("derivative enclosure contains zero")?;
         let newton = center.sub(&step);
         bracket.lo = bracket.lo.max(newton.lo);
         bracket.hi = bracket.hi.min(newton.hi);
@@ -2382,6 +2404,25 @@ pub(super) fn certified_root(
         }
     }
     Ok(bracket)
+}
+
+pub(super) struct RootSlope {
+    pub(super) first: Interval,
+    pub(super) second: Option<Interval>,
+}
+
+fn secant_slope(
+    (a, fa): &(Interval, Interval),
+    (b, fb): &(Interval, Interval),
+    bracket: &Interval,
+    curvature: &Q,
+) -> Option<Interval> {
+    let slope = fb.sub(fa).div(&b.sub(a))?;
+    // At some point between the samples the derivative equals the secant. The
+    // second derivative bounds its change from there to any point in the bracket.
+    let distance = a.hull(b).sub(bracket).abs().hi;
+    let error = Interval::point(curvature.clone()).mul(&Interval::point(distance));
+    Some(slope.add(&Interval::new(-error.hi.clone(), error.hi)))
 }
 
 /// When certified quadrature stops refining: once the enclosure `[lo, hi]` of the whole integral satisfies

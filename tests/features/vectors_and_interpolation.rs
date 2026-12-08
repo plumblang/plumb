@@ -1654,6 +1654,92 @@ compare unlocated : located ~ unbracketed
 }
 
 #[test]
+fn certified_root_integral_memo_preserves_receipts() {
+    use plumb::domain::ExecutionState;
+    use plumb::evaluate::compare::{ComparisonMemo, evaluate_compare_with_memo};
+    use plumb::evaluate::linalg::CertificateSession;
+    use plumb::evidence::{ReceiptMetadata, build_receipt};
+
+    let source = format!(
+        r#"{SCALAR_OBSERVATION}
+measurement located : demo.value as Dimensionless {{
+  value 1.5
+  noise gaussian(sigma = 0.1)
+}}
+theory model {{
+  p : Dimensionless
+  predict demo.value = certified_root(x in range(1/2, 2),
+    let k = exp(p) in integral(t in range(1, 2), k * exp(t)) +
+      integral(t in range(0, 1), exp(x * t)) - 7)
+}}
+compare point : located ~ model
+  at p = 0
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare box : located ~ model
+  at p in [0, 1/100]
+  accept chi2 <= 1
+  by consistency_graph
+compare far : observed ~ model
+  at p = 0
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare unlocated : located ~ model
+  at p = 1
+  accept chi2 <= 1
+  by gaussian_ldlt
+"#
+    );
+    let store = MemoryStore::default();
+    let report = checked(&source, &store);
+    class(&report, "point", "compared");
+    class(&report, "box", "compared");
+    class(&report, "far", "conflict");
+    violation(&report, "unlocated");
+
+    let prepared = plumb::check::prepare(
+        &[SourceFile::new("l4.plumb", &source)],
+        &plumb::syntax::resolve::std_modules(),
+        &store,
+        None,
+    )
+    .unwrap();
+    let receipt = |memo: ComparisonMemo<'_>| {
+        let mut body = report.to_audit_body(None);
+        for (name, compare) in &prepared.program.resolved.compares {
+            let finding = evaluate_compare_with_memo(
+                &prepared.program,
+                compare,
+                &memo,
+                &Default::default(),
+                None,
+                &[],
+            );
+            assert_eq!(finding, body.findings[name], "{name}");
+            body.findings.insert(name.clone(), finding);
+        }
+        let mut receipt = build_receipt(
+            ReceiptMetadata {
+                predecessor_attempt_id: None,
+                target: "l4.plumb".into(),
+                std_lock_sha256: String::new(),
+                inputs_sha256: format!("{:x}", Sha256::digest(source.as_bytes())),
+                execution: ExecutionState::Completed,
+            },
+            body,
+        )
+        .unwrap();
+        receipt.envelope.timestamp_utc.clear();
+        serde_json::to_vec(&receipt).unwrap()
+    };
+    let certificates = CertificateSession::default();
+    assert_eq!(
+        receipt(ComparisonMemo::new(&certificates)),
+        receipt(ComparisonMemo::new(&certificates).without_integral_memo()),
+    );
+}
+
+#[test]
 fn strict_arrays_carry_the_whole_expression_provenance() {
     let source = format!(
         r#"{SCALAR_OBSERVATION}

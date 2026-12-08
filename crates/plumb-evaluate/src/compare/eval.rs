@@ -987,6 +987,7 @@ pub(super) fn root_slope_integral<T: Field>(
     };
     // Rebinding cannot tell whether a deferred let carries a derivative until the let is read.
     (!env.delayed.is_empty() || env.map(Field::rebind::<V>).is_none()).then(|| {
+        cx.root_slope_used_quadrature.set(true);
         T::leibniz(&a.iv(), &b.iv(), |t| {
             let mut local = env.clone();
             local.insert(var.to_string(), lift(Real::from_interval(t))?);
@@ -997,6 +998,7 @@ pub(super) fn root_slope_integral<T: Field>(
 }
 
 pub(super) fn root_value<T: Field>(
+    cx: &Ctx<'_>,
     var: &str,
     limits: (&T, &T),
     env: &Env<T>,
@@ -1015,12 +1017,14 @@ pub(super) fn root_value<T: Field>(
     let hi = limits.1.constant().ok_or_else(unsupported)?.iv();
     let scalar = env.map(Field::rebind).ok_or_else(unsupported)?;
     let jets = env.map(Field::rebind).ok_or_else(unsupported)?;
+    let integrals = cx.graph_integrals.empty_like();
     let sample = |x| {
         let mut local = scalar.clone();
         local.insert(var.to_owned(), V::new(Real::from_interval(x)));
-        residual(&local)
-            .and_then(V::into_real)
-            .map(|value| value.iv())
+        let outer = cx.root_integrals.replace(Some(integrals.clone()));
+        let value = residual(&local);
+        cx.root_integrals.replace(outer);
+        value.and_then(V::into_real).map(|value| value.iv())
     };
     let sampled = Cell::new(false);
     let invalid_residual = RefCell::new(None);
@@ -1045,8 +1049,17 @@ pub(super) fn root_value<T: Field>(
         |x| {
             let mut local = jets.clone();
             local.insert(var.to_owned(), BJet::new(Jet6::var(x)));
-            match derivative(&local) {
-                Ok(value) => Some(value.scalar()?.c[1].clone()),
+            let outer = cx.root_slope_used_quadrature.replace(false);
+            let result = derivative(&local);
+            let used_quadrature = cx.root_slope_used_quadrature.replace(outer);
+            match result {
+                Ok(value) => {
+                    let jet = value.scalar()?;
+                    Some(crate::num::RootSlope {
+                        first: jet.c[1].clone(),
+                        second: used_quadrature.then(|| jet.c[2].mul(&Interval::from_int(2))),
+                    })
+                }
                 Err(
                     error @ (EvalError::DefGuard(_)
                     | EvalError::Domain(_)
@@ -2420,6 +2433,8 @@ pub struct Ctx<'a> {
     graph_quadrature: bool,
     pub(super) memo: RefCell<BTreeMap<String, V>>,
     pub(super) differentiating_root: Cell<bool>,
+    root_integrals: RefCell<Option<super::consistency::IntegralMemo>>,
+    root_slope_used_quadrature: Cell<bool>,
     /// Calls that read no parameter value, kept across parameter boxes.
     stable_memo: StableCalls,
     stable_models: RefCell<BTreeMap<String, Tm>>,
@@ -2459,6 +2474,8 @@ impl Ctx<'_> {
             graph_quadrature: false,
             memo: RefCell::new(BTreeMap::new()),
             differentiating_root: Cell::new(false),
+            root_integrals: Default::default(),
+            root_slope_used_quadrature: Cell::new(false),
             stable_memo: Default::default(),
             stable_models: RefCell::new(BTreeMap::new()),
             row_reads: Cell::new(0),
@@ -3532,6 +3549,7 @@ impl<'e> Ev<'e> {
                 .ok_or_else(|| EvalError::Domain("certified_root needs range(lo, hi)".into()))?;
             let (lo, hi) = strict_operands(self.eval(lo, env), || self.eval(hi, env))?;
             return root_value(
+                self.cx,
                 var,
                 (&lo, &hi),
                 env,
@@ -3643,6 +3661,43 @@ impl<'e> Ev<'e> {
                     .unwrap_or_else(|| "certified quadrature failed".into())),
             }
         };
+
+        let root_integrals = self.cx.root_integrals.borrow().clone();
+        if let Some(integrals) = root_integrals
+            && !T::smooth()
+            && env.observations.is_empty()
+            && env.inline_rows.is_empty()
+            && env.free_refinements.is_empty()
+            && crate::num::unrestricted_quadrature()
+        {
+            use super::consistency::{IntegralEvaluator, IntegralInput};
+            let globals = self
+                .cx
+                .globals()
+                .iter()
+                .map(|(name, value)| (name.clone(), V::new(value.clone())))
+                .collect();
+            if let Some(input) = IntegralInput::new(
+                IntegralEvaluator::Comparison,
+                *self,
+                (var, body),
+                (&a, &b),
+                (&globals, &scalar_env),
+                &target,
+            ) {
+                let value = integrals.enclosure(self.cx, Some(input), || {
+                    let (result, capped) =
+                        crate::num::with_interval_attempt(crate::num::interval_bits(), || {
+                            integrate_seg(lo, hi)
+                        });
+                    if capped {
+                        crate::num::QUADRATURE_CAPPED.set(true);
+                    }
+                    Ok((Real::from_interval(result?), !capped))
+                })?;
+                return lift(value);
+            }
+        }
 
         // Reuse cumulative segments `[0, hi]` when `lo == 0` and `hi >= 0` with exact captured bindings.
         let bindings = (lo.is_zero()
