@@ -17,7 +17,8 @@ const ORDER: u8 = 5;
 #[doc(hidden)]
 pub const MAX_ODE_CELLS: usize = 4_096;
 
-/// The lowered certificate: residuals, initial defects and Jacobian entries as expressions in the
+/// The lowered certificate: surrogates, their slopes, right-hand sides, initial defects and Jacobian
+/// entries as expressions in the
 /// independent variable, the box parameters and (for the Jacobian) the states.
 #[doc(hidden)]
 pub struct OdeCertificate {
@@ -27,7 +28,11 @@ pub struct OdeCertificate {
     /// Cell 0 is the independent variable; the rest follow `params`.
     pub domain: Vec<(Q, Q)>,
     pub surrogates: Vec<Scalar>,
-    pub residuals: Vec<Scalar>,
+    /// The derivatives of the surrogates along the independent variable.
+    pub slopes: Vec<Scalar>,
+    /// The right-hand sides, in the independent variable, the parameters and the states.
+    pub rhs: Vec<Scalar>,
+    /// yhat - y0, read on the face at t0.
     pub defects: Vec<Scalar>,
     /// The radius of the set of initial values around y0, per state.
     pub within: Vec<Q>,
@@ -58,6 +63,11 @@ pub struct OdeBounds {
 }
 
 type Cell = Vec<Interval>;
+
+struct Along {
+    models: Option<Vec<TaylorModel>>,
+    ranges: Option<Vec<Interval>>,
+}
 
 struct Accepted {
     time: Interval,
@@ -126,6 +136,60 @@ impl OdeCertificate {
         }
     }
 
+    /// The surrogates over the cell as Taylor models and as intersected enclosures, computed once
+    /// so the right-hand sides read the states without substituting the surrogates into them.
+    fn along(&self, cell: &[Interval]) -> Along {
+        let models = self.models(cell);
+        let models: Option<Vec<TaylorModel>> = self
+            .surrogates
+            .iter()
+            .map(|s| s.taylor_with(&models))
+            .collect();
+        let ranges = self
+            .surrogates
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let tm = models.as_ref().map(|m| m[i].range());
+                match (tm, s.interval_with(&self.intervals(cell, &[]))) {
+                    (Some(a), Some(b)) => a.intersection(&b),
+                    (a, b) => a.or(b),
+                }
+            })
+            .collect();
+        Along { models, ranges }
+    }
+
+    /// The residual yhat_i' - F_i(t, yhat) over the cell, in Taylor-model form with the states
+    /// bound to the surrogates' models, intersected with its interval enclosure.
+    fn residual(&self, i: usize, cell: &[Interval], along: &Along) -> Option<Interval> {
+        let tm = along.models.as_ref().and_then(|states| {
+            let models = self.models(cell);
+            let vars = |name: &str| match self.states.iter().position(|s| s == name) {
+                Some(j) => Some(states[j].clone()),
+                None => models(name),
+            };
+            Some(
+                self.slopes[i]
+                    .taylor_with(&vars)?
+                    .sub(&self.rhs[i].taylor_with(&vars)?)
+                    .range(),
+            )
+        });
+        let iv = along.ranges.as_ref().and_then(|states| {
+            let vars = self.intervals(cell, states);
+            Some(
+                self.slopes[i]
+                    .interval_with(&vars)?
+                    .sub(&self.rhs[i].interval_with(&vars)?),
+            )
+        });
+        match (tm, iv) {
+            (Some(a), Some(b)) => a.intersection(&b),
+            (a, b) => a.or(b),
+        }
+    }
+
     fn split(&self, cell: &[Interval]) -> (Cell, Cell) {
         let widest = cell
             .iter()
@@ -166,12 +230,16 @@ impl OdeCertificate {
         worst
     }
 
-    fn tube(&self, cell: &[Interval]) -> Option<Vec<Interval>> {
+    fn tube(&self, along: &Along) -> Option<Vec<Interval>> {
         let radius = Interval::new(-&self.delta, self.delta.clone());
-        self.surrogates
-            .iter()
-            .map(|s| Some(self.enclose(s, cell)?.add(&radius)))
-            .collect()
+        Some(
+            along
+                .ranges
+                .as_ref()?
+                .iter()
+                .map(|s| s.add(&radius))
+                .collect(),
+        )
     }
 
     /// The largest initial defect over the cell's face at t0, or `None` to split the cell.
@@ -233,14 +301,13 @@ impl OdeCertificate {
                 );
             }
             let point = self.point(&cell);
-            let ranges: Option<Vec<Interval>> = self
-                .residuals
-                .iter()
-                .map(|r| self.enclose(r, &cell))
+            let (along, at_point) = (self.along(&cell), self.along(&point));
+            let ranges: Option<Vec<Interval>> = (0..self.states.len())
+                .map(|i| self.residual(i, &cell, &along))
                 .collect();
             let Some(ranges) = ranges else {
-                for (state, r) in self.states.iter().zip(&self.residuals) {
-                    if r.interval_with(&self.intervals(&point, &[])).is_none() {
+                for (i, state) in self.states.iter().enumerate() {
+                    if self.residual(i, &point, &at_point).is_none() {
                         return OdeVerdict::Undefined(format!(
                             "the residual of `{}` is undefined at {}",
                             display_name(state),
@@ -256,8 +323,8 @@ impl OdeCertificate {
                 .iter()
                 .all(|r| r.lo >= epsilon.lo && r.hi <= epsilon.hi)
             {
-                for (state, r) in self.states.iter().zip(&self.residuals) {
-                    if let Some(value) = r.interval_with(&self.intervals(&point, &[]))
+                for (i, state) in self.states.iter().enumerate() {
+                    if let Some(value) = self.residual(i, &point, &at_point)
                         && (value.lo > epsilon.hi || value.hi < epsilon.lo)
                     {
                         return OdeVerdict::Violated(format!(
@@ -274,9 +341,9 @@ impl OdeCertificate {
                 stack.extend([b, a]);
                 continue;
             }
-            let tube = self.tube(&cell);
+            let tube = self.tube(&along);
             let Some(log_norm) = tube.as_ref().and_then(|tube| self.log_norm(&cell, tube)) else {
-                let slice = self.tube(&point);
+                let slice = self.tube(&at_point);
                 if slice
                     .as_ref()
                     .and_then(|slice| self.log_norm(&point, slice))
@@ -561,16 +628,17 @@ impl<'a> Checker<'a> {
             .map(|eq| expand.scalar(&eq.rhs, &stated))
             .collect::<Option<Vec<_>>>();
         let (Some(initials), Some(surrogates), Some(rhs)) = (initials, surrogates, rhs) else {
-            return Ok(None);
+            return if expand.nodes.get() == 0 {
+                Err(Box::new(exhausted()))
+            } else {
+                Ok(None)
+            };
         };
-        let Some((residuals, defects, jacobian)) =
-            lower_system(expand, &time, &t0, &states, &surrogates, &rhs, &initials)
+        let Some((slopes, defects, jacobian)) =
+            lower_system(expand, &time, &states, &surrogates, &rhs, &initials)
         else {
             return Err(Box::new(if expand.nodes.get() == 0 {
-                unresolved(
-                    UnresolvedReason::BoundTooLoose,
-                    "differentiating the surrogates and right-hand sides exhausted the work budget; use lower-degree surrogates",
-                )
+                exhausted()
             } else {
                 blocked(
                     RefusalReason::Unsupported,
@@ -585,7 +653,8 @@ impl<'a> Checker<'a> {
             states,
             domain,
             surrogates,
-            residuals,
+            slopes,
+            rhs,
             defects,
             within,
             jacobian,
@@ -626,33 +695,34 @@ impl<'a> Checker<'a> {
     }
 }
 
+fn exhausted() -> Disposition {
+    unresolved(
+        UnresolvedReason::BoundTooLoose,
+        "lowering and differentiating the surrogates and right-hand sides exhausted the work budget; use lower-degree surrogates",
+    )
+}
+
 type System = (Vec<Scalar>, Vec<Scalar>, Vec<Vec<Scalar>>);
 
-/// The residuals yhat' - F(t, yhat), the initial defects yhat(t0) - y0 and the Jacobian dF/dy.
+/// The surrogates' slopes yhat', the initial defects yhat - y0 and the Jacobian dF/dy.
 fn lower_system(
     expand: &Expand<'_>,
     time: &str,
-    t0: &Q,
     states: &[String],
     surrogates: &[Scalar],
     rhs: &[Scalar],
     initials: &[Scalar],
 ) -> Option<System> {
-    let on_surrogate: Symbols = states
-        .iter()
-        .cloned()
-        .zip(surrogates.iter().cloned())
-        .collect();
-    let at_start = Symbols::from([(time.to_owned(), Scalar::Number(t0.clone()))]);
-    let mut residuals = Vec::new();
+    let mut slopes = Vec::new();
     let mut defects = Vec::new();
     let mut jacobian = Vec::new();
     for ((surrogate, f), initial) in surrogates.iter().zip(rhs).zip(initials) {
-        let slope = expand.derivative(surrogate, time)?;
-        let along = expand.substitute(f, &on_surrogate)?;
-        residuals.push(Scalar::binary(BinOp::Sub, slope, along));
-        let start = expand.substitute(surrogate, &at_start)?;
-        defects.push(Scalar::binary(BinOp::Sub, start, initial.clone()));
+        slopes.push(expand.derivative(surrogate, time)?);
+        defects.push(Scalar::binary(
+            BinOp::Sub,
+            surrogate.clone(),
+            initial.clone(),
+        ));
         jacobian.push(
             states
                 .iter()
@@ -660,7 +730,7 @@ fn lower_system(
                 .collect::<Option<Vec<_>>>()?,
         );
     }
-    Some((residuals, defects, jacobian))
+    Some((slopes, defects, jacobian))
 }
 
 fn bind(scope: &mut Scope<'_>, name: &str, symbol: &str, lo: &Q, hi: &Q) {

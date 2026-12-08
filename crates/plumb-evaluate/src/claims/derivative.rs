@@ -448,26 +448,11 @@ fn mul(a: Scalar, b: Scalar) -> Scalar {
 fn sub(a: Scalar, b: Scalar) -> Scalar {
     bin(BinOp::Sub, a, b)
 }
-fn div(a: Scalar, b: Scalar) -> Scalar {
-    bin(BinOp::Div, a, b)
-}
 fn sum(a: Scalar, b: Scalar) -> Scalar {
     bin(BinOp::Add, a, b)
 }
-fn neg(a: Scalar) -> Scalar {
-    mul(Scalar::int(-1), a)
-}
-fn square(a: Scalar) -> Scalar {
-    bin(BinOp::Pow, a, Scalar::int(2))
-}
-fn unary(f: Function, x: Scalar) -> Scalar {
-    Scalar::call(f, vec![x])
-}
 fn compare(op: CmpOp, a: Scalar, b: Scalar) -> Scalar {
     Scalar::call(Function::Compare(op), vec![a, b])
-}
-fn choice(g: Scalar, a: Scalar, b: Scalar) -> Scalar {
-    Scalar::call(Function::Choice, vec![g, a, b])
 }
 
 fn stable(guard: &Scalar) -> Option<Scalar> {
@@ -544,60 +529,98 @@ fn guard_has_open_domain(check: &Scalar, coordinate: &str) -> bool {
     }
 }
 
+/// A derivative under construction with a bound on its depth, carried bottom-up so that
+/// differentiation never re-walks the subtrees it has already built.
+#[derive(Clone)]
+struct Sized {
+    value: Scalar,
+    depth: u32,
+}
+
+#[derive(Default)]
+struct SlopeMemo {
+    slopes: BTreeMap<Scalar, Sized>,
+    depths: BTreeMap<Scalar, u32>,
+}
+
+const MAX_SLOPE_DEPTH: u32 = 128;
+
+impl Sized {
+    fn leaf(value: Scalar) -> Self {
+        Self { value, depth: 1 }
+    }
+}
+
 impl Expand<'_> {
     pub(super) fn derivative(&self, value: &Scalar, coordinate: &str) -> Option<Scalar> {
         self.check_size(value, 96)?;
-        let mut memo = BTreeMap::new();
+        let mut memo = SlopeMemo::default();
         let slope = self.slope(value, coordinate, &mut memo)?;
         // Multiplication by zero preserves the domain of the original expression.
-        let result = sum(mul(Scalar::int(0), value.clone()), slope);
-        self.check_size(&result, 128)?;
+        let zero = self.node(
+            BinOp::Mul,
+            Sized::leaf(Scalar::int(0)),
+            self.copy(value, &mut memo)?,
+        )?;
+        let result = self.node(BinOp::Add, zero, slope)?.value;
+        // One walk bounds the work of every later traversal of the shared result.
+        self.check_size(&result, MAX_SLOPE_DEPTH)?;
         Some(result)
     }
 
-    fn slope(&self, e: &Scalar, x: &str, memo: &mut BTreeMap<Scalar, Scalar>) -> Option<Scalar> {
+    fn slope(&self, e: &Scalar, x: &str, memo: &mut SlopeMemo) -> Option<Sized> {
         self.spend_nodes(1)?;
-        if let Some(d) = memo.get(e) {
-            return self.clone_scalar(d);
+        if let Some(d) = memo.slopes.get(e) {
+            return Some(d.clone());
         }
-        let mut d = |v: &Scalar| self.slope(v, x, memo);
-        let one = || Scalar::int(1);
-        let zero = || Scalar::int(0);
+        let int = |k| Sized::leaf(Scalar::int(k));
         let out = match e {
-            Scalar::Number(_) | Scalar::Call(Function::Pi | Function::UnitPi, _) => zero(),
-            Scalar::Variable(n) => Scalar::int(i128::from(n == x)),
-            Scalar::Sum(a, b) => sum(d(a)?, d(b)?),
-            Scalar::Difference(a, b) => sub(d(a)?, d(b)?),
-            Scalar::Product(a, b) => {
-                sum(mul(d(a)?, Scalar::clone(b)), mul(Scalar::clone(a), d(b)?))
+            Scalar::Number(_) | Scalar::Call(Function::Pi | Function::UnitPi, _) => int(0),
+            Scalar::Variable(n) => int(i128::from(n == x)),
+            Scalar::Sum(a, b) => {
+                let (da, db) = (self.slope(a, x, memo)?, self.slope(b, x, memo)?);
+                self.node(BinOp::Add, da, db)?
             }
-            Scalar::Quotient(a, b) => div(
-                sub(mul(d(a)?, Scalar::clone(b)), mul(Scalar::clone(a), d(b)?)),
-                square(Scalar::clone(b)),
-            ),
+            Scalar::Difference(a, b) => {
+                let (da, db) = (self.slope(a, x, memo)?, self.slope(b, x, memo)?);
+                self.node(BinOp::Sub, da, db)?
+            }
+            Scalar::Product(a, b) => {
+                let (da, db) = (self.slope(a, x, memo)?, self.slope(b, x, memo)?);
+                let left = self.node(BinOp::Mul, da, self.copy(b, memo)?)?;
+                let right = self.node(BinOp::Mul, self.copy(a, memo)?, db)?;
+                self.node(BinOp::Add, left, right)?
+            }
+            Scalar::Quotient(a, b) => {
+                let (da, db) = (self.slope(a, x, memo)?, self.slope(b, x, memo)?);
+                let left = self.node(BinOp::Mul, da, self.copy(b, memo)?)?;
+                let right = self.node(BinOp::Mul, self.copy(a, memo)?, db)?;
+                let numerator = self.node(BinOp::Sub, left, right)?;
+                let denominator = self.node(BinOp::Pow, self.copy(b, memo)?, int(2))?;
+                self.node(BinOp::Div, numerator, denominator)?
+            }
             Scalar::Power(a, b) => {
                 if let Some(k) = b.exact() {
                     if k.is_zero() {
-                        zero()
+                        int(0)
                     } else if k.is_one() {
-                        d(a)?
+                        self.slope(a, x, memo)?
                     } else {
-                        mul(
-                            mul(
-                                Scalar::Number(k.clone()),
-                                bin(BinOp::Pow, Scalar::clone(a), Scalar::Number(k - q_one())),
-                            ),
-                            d(a)?,
-                        )
+                        let da = self.slope(a, x, memo)?;
+                        let lowered = Sized::leaf(Scalar::Number(k.clone() - q_one()));
+                        let power = self.node(BinOp::Pow, self.copy(a, memo)?, lowered)?;
+                        let scaled =
+                            self.node(BinOp::Mul, Sized::leaf(Scalar::Number(k)), power)?;
+                        self.node(BinOp::Mul, scaled, da)?
                     }
                 } else {
-                    mul(
-                        e.clone(),
-                        sum(
-                            mul(d(b)?, unary(Function::Ln, Scalar::clone(a))),
-                            div(mul(Scalar::clone(b), d(a)?), Scalar::clone(a)),
-                        ),
-                    )
+                    let (da, db) = (self.slope(a, x, memo)?, self.slope(b, x, memo)?);
+                    let log = self.apply(Function::Ln, vec![self.copy(a, memo)?])?;
+                    let left = self.node(BinOp::Mul, db, log)?;
+                    let scaled = self.node(BinOp::Mul, self.copy(b, memo)?, da)?;
+                    let right = self.node(BinOp::Div, scaled, self.copy(a, memo)?)?;
+                    let rate = self.node(BinOp::Add, left, right)?;
+                    self.node(BinOp::Mul, self.copy(e, memo)?, rate)?
                 }
             }
             Scalar::Call(Function::Let(name), args) => {
@@ -606,34 +629,47 @@ impl Expand<'_> {
                 };
                 let unfolded =
                     self.substitute(body, &Symbols::from([(name.clone(), value.clone())]))?;
-                d(&unfolded)?
+                self.slope(&unfolded, x, memo)?
             }
             Scalar::Call(Function::Choice, args) => {
                 let [g, a, b] = args.as_slice() else {
                     return None;
                 };
-                choice(
-                    stable(g)?,
-                    choice(g.clone(), d(a)?, d(b)?),
-                    Scalar::Unsupported,
-                )
+                let (da, db) = (self.slope(a, x, memo)?, self.slope(b, x, memo)?);
+                let branch = self.apply(Function::Choice, vec![self.copy(g, memo)?, da, db])?;
+                let stable = self.copy(&stable(g)?, memo)?;
+                self.apply(
+                    Function::Choice,
+                    vec![stable, branch, Sized::leaf(Scalar::Unsupported)],
+                )?
             }
             Scalar::Call(Function::Index, args) => {
                 let (index, items) = args.split_first()?;
                 let i = structured::index(&Interval::point(index.exact()?), items.len()).ok()?;
-                d(&items[i])?
+                self.slope(&items[i], x, memo)?
             }
-            Scalar::Call(Function::Len, _) => zero(),
+            Scalar::Call(Function::Len, _) => int(0),
             Scalar::Call(Function::CheckDomain, args) => {
                 let (body, checks) = args.split_last()?;
                 if !checks.iter().all(|check| guard_has_open_domain(check, x)) {
                     return None;
                 }
-                let mut guarded = checks.to_vec();
-                guarded.push(d(body)?);
-                Scalar::Call(Function::CheckDomain, guarded)
+                let mut guarded = checks
+                    .iter()
+                    .map(|check| self.copy(check, memo))
+                    .collect::<Option<Vec<_>>>()?;
+                guarded.push(self.slope(body, x, memo)?);
+                let depth = 1 + guarded.iter().map(|g| g.depth).max().unwrap_or(0);
+                self.charge(depth)?;
+                Sized {
+                    value: Scalar::Call(
+                        Function::CheckDomain,
+                        guarded.into_iter().map(|g| g.value).collect(),
+                    ),
+                    depth,
+                }
             }
-            Scalar::Call(Function::TableError(_), _) => e.clone(),
+            Scalar::Call(Function::TableError(_), _) => self.copy(e, memo)?,
             // Equal arguments are a kink: their derivative is left undefined.
             Scalar::Call(f @ (Function::Max | Function::Min), args) => {
                 let [a, b] = args.as_slice() else {
@@ -645,11 +681,14 @@ impl Expand<'_> {
                     CmpOp::Lt
                 };
                 let first = compare(op, a.clone(), b.clone());
-                choice(
-                    stable(&first)?,
-                    choice(first, d(a)?, d(b)?),
-                    Scalar::Unsupported,
-                )
+                let (da, db) = (self.slope(a, x, memo)?, self.slope(b, x, memo)?);
+                let branch =
+                    self.apply(Function::Choice, vec![self.copy(&first, memo)?, da, db])?;
+                let stable = self.copy(&stable(&first)?, memo)?;
+                self.apply(
+                    Function::Choice,
+                    vec![stable, branch, Sized::leaf(Scalar::Unsupported)],
+                )?
             }
             // Static selections are lowered before differentiation. A varying selection
             // needs a proof of local constancy before its derivative is defined.
@@ -661,30 +700,53 @@ impl Expand<'_> {
             }
             Scalar::Call(f, args) => {
                 let [a] = args.as_slice() else { return None };
-                let arg = || a.clone();
-                let fun = |op| unary(Function::Elementary(op), arg());
+                let (a_copy, e_copy) = (self.copy(a, memo)?, self.copy(e, memo)?);
+                let arg = || Some(a_copy.clone());
+                let fun = |op| self.apply(Function::Elementary(op), vec![arg()?]);
+                let square = |v: Sized| self.node(BinOp::Pow, v, int(2));
                 let factor = match f {
                     Function::Elementary(op) => match op {
-                        Elementary::Sin => fun(Elementary::Cos),
-                        Elementary::Cos => neg(fun(Elementary::Sin)),
-                        Elementary::Tan => div(one(), square(fun(Elementary::Cos))),
-                        Elementary::Sinh => fun(Elementary::Cosh),
-                        Elementary::Cosh => fun(Elementary::Sinh),
-                        Elementary::Tanh => div(one(), square(fun(Elementary::Cosh))),
-                        Elementary::Atan => div(one(), sum(one(), square(arg()))),
+                        Elementary::Sin => fun(Elementary::Cos)?,
+                        Elementary::Cos => self.node(BinOp::Mul, int(-1), fun(Elementary::Sin)?)?,
+                        Elementary::Tan => {
+                            self.node(BinOp::Div, int(1), square(fun(Elementary::Cos)?)?)?
+                        }
+                        Elementary::Sinh => fun(Elementary::Cosh)?,
+                        Elementary::Cosh => fun(Elementary::Sinh)?,
+                        Elementary::Tanh => {
+                            self.node(BinOp::Div, int(1), square(fun(Elementary::Cosh)?)?)?
+                        }
+                        Elementary::Atan => {
+                            let base = self.node(BinOp::Add, int(1), square(arg()?)?)?;
+                            self.node(BinOp::Div, int(1), base)?
+                        }
                         Elementary::Asin | Elementary::Acos => {
-                            let f = div(one(), unary(Function::Sqrt, sub(one(), square(arg()))));
-                            if *op == Elementary::Acos { neg(f) } else { f }
+                            let gap = self.node(BinOp::Sub, int(1), square(arg()?)?)?;
+                            let root = self.apply(Function::Sqrt, vec![gap])?;
+                            let f = self.node(BinOp::Div, int(1), root)?;
+                            if *op == Elementary::Acos {
+                                self.node(BinOp::Mul, int(-1), f)?
+                            } else {
+                                f
+                            }
                         }
                     },
-                    Function::Exp => e.clone(),
-                    Function::Ln => div(one(), arg()),
-                    Function::Log10 => div(one(), mul(arg(), unary(Function::Ln, Scalar::int(10)))),
-                    Function::Sqrt => div(one(), mul(Scalar::int(2), e.clone())),
-                    Function::Abs => div(arg(), e.clone()),
+                    Function::Exp => e_copy.clone(),
+                    Function::Ln => self.node(BinOp::Div, int(1), arg()?)?,
+                    Function::Log10 => {
+                        let ln10 = self.apply(Function::Ln, vec![int(10)])?;
+                        let scaled = self.node(BinOp::Mul, arg()?, ln10)?;
+                        self.node(BinOp::Div, int(1), scaled)?
+                    }
+                    Function::Sqrt => {
+                        let twice = self.node(BinOp::Mul, int(2), e_copy.clone())?;
+                        self.node(BinOp::Div, int(1), twice)?
+                    }
+                    Function::Abs => self.node(BinOp::Div, arg()?, e_copy.clone())?,
                     _ => return None,
                 };
-                mul(factor, d(a)?)
+                let da = self.slope(a, x, memo)?;
+                self.node(BinOp::Mul, factor, da)?
             }
             Scalar::Integral {
                 variable,
@@ -694,30 +756,115 @@ impl Expand<'_> {
             } => {
                 if let Some(integrated) = polynomial_integral(variable, lo, hi, body) {
                     self.check_size(&integrated, 96)?;
-                    d(&integrated)?
+                    self.slope(&integrated, x, memo)?
                 } else {
                     // Leibniz rule; a fixed limit adds no term. Quadrature of the differentiated
                     // integrand fails wherever it is undefined, including at an unstable guard.
-                    let moving = |limit: &Scalar, rate: Scalar| {
-                        if rate.number().is_some_and(|q| q.is_zero()) {
-                            return Some(Scalar::int(0));
+                    let moving = |limit: &Scalar, memo: &mut SlopeMemo| -> Option<Sized> {
+                        let rate = self.slope(limit, x, memo)?;
+                        if rate.value.number().is_some_and(|q| q.is_zero()) {
+                            return Some(int(0));
                         }
                         let symbols = Symbols::from([(variable.clone(), limit.clone())]);
-                        Some(mul(self.substitute(body, &symbols)?, rate))
+                        let at = self.substitute(body, &symbols)?;
+                        self.node(BinOp::Mul, self.copy(&at, memo)?, rate)
                     };
-                    let inner = Scalar::Integral {
-                        variable: variable.clone(),
-                        lo: lo.clone(),
-                        hi: hi.clone(),
-                        body: Rc::new(d(body)?),
+                    let upper = moving(hi, memo)?;
+                    let lower = moving(lo, memo)?;
+                    let (lo_size, hi_size) = (self.copy(lo, memo)?, self.copy(hi, memo)?);
+                    let inner_body = self.slope(body, x, memo)?;
+                    let depth = 1 + lo_size.depth.max(hi_size.depth).max(inner_body.depth);
+                    self.charge(depth)?;
+                    let inner = Sized {
+                        value: Scalar::Integral {
+                            variable: variable.clone(),
+                            lo: lo.clone(),
+                            hi: hi.clone(),
+                            body: Rc::new(inner_body.value),
+                        },
+                        depth,
                     };
-                    sub(sum(inner, moving(hi, d(hi)?)?), moving(lo, d(lo)?)?)
+                    let added = self.node(BinOp::Add, inner, upper)?;
+                    self.node(BinOp::Sub, added, lower)?
                 }
             }
             Scalar::Unsupported => return None,
         };
-        self.check_size(&out, 128)?;
-        memo.insert(e.clone(), out.clone());
+        memo.slopes.insert(e.clone(), out.clone());
         Some(out)
+    }
+
+    /// An input subtree, shared rather than copied, with its depth measured once per distinct node.
+    fn copy(&self, value: &Scalar, memo: &mut SlopeMemo) -> Option<Sized> {
+        Some(Sized {
+            value: value.clone(),
+            depth: self.depth(value, &mut memo.depths)?,
+        })
+    }
+
+    fn depth(&self, value: &Scalar, depths: &mut BTreeMap<Scalar, u32>) -> Option<u32> {
+        if let Some(depth) = depths.get(value) {
+            return Some(*depth);
+        }
+        self.spend_nodes(1)?;
+        let mut deepest = 0;
+        let mut child = |c: &Scalar| -> Option<()> {
+            deepest = deepest.max(self.depth(c, depths)?);
+            Some(())
+        };
+        match value {
+            Scalar::Sum(a, b)
+            | Scalar::Difference(a, b)
+            | Scalar::Product(a, b)
+            | Scalar::Quotient(a, b)
+            | Scalar::Power(a, b) => {
+                child(a)?;
+                child(b)?;
+            }
+            Scalar::Integral { lo, hi, body, .. } => {
+                child(lo)?;
+                child(hi)?;
+                child(body)?;
+            }
+            Scalar::Call(_, args) => {
+                for arg in args {
+                    child(arg)?;
+                }
+            }
+            _ => {}
+        }
+        let depth = 1 + deepest;
+        if depth > MAX_SLOPE_DEPTH {
+            return None;
+        }
+        depths.insert(value.clone(), depth);
+        Some(depth)
+    }
+
+    fn charge(&self, depth: u32) -> Option<()> {
+        if depth > MAX_SLOPE_DEPTH {
+            return None;
+        }
+        self.spend_nodes(1)
+    }
+
+    // `Scalar::binary` may fold constants or rewrite a half-integer power through `sqrt`, so the
+    // depth allows one extra level.
+    fn node(&self, op: BinOp, a: Sized, b: Sized) -> Option<Sized> {
+        let depth = 2 + a.depth.max(b.depth);
+        self.charge(depth)?;
+        Some(Sized {
+            value: Scalar::binary(op, a.value, b.value),
+            depth,
+        })
+    }
+
+    fn apply(&self, f: Function, args: Vec<Sized>) -> Option<Sized> {
+        let depth = 1 + args.iter().map(|a| a.depth).max().unwrap_or(0);
+        self.charge(depth)?;
+        Some(Sized {
+            value: Scalar::call(f, args.into_iter().map(|a| a.value).collect()),
+            depth,
+        })
     }
 }

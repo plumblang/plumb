@@ -258,10 +258,10 @@ claim tight_error: forall k in [0.5, 1],
   ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= 0.00001
   by ode_residual
 
-def oversized_hat(t) = let u = 2 * t - 1 in sum(i in range(0, 65), sum(j in range(0, 3), chebyshev(i, u) * chebyshev(j, u) / 10^30))
+def oversized_hat(t, k) = let u = 2 * t - 1 in sum(i in range(0, 65), sum(j in range(0, 65), chebyshev(i, u) * chebyshev(j, k) / 10^30))
 
-claim oversized:
-  ode t in [0, 1] { y' = 0 from 0 approx oversized_hat(t) } residual <= 1, error <= 1
+claim oversized: forall k in [0, 1],
+  ode t in [0, 1] { y' = 0 from 0 approx oversized_hat(t, k) } residual <= 1, error <= 1
   by ode_residual
 "#,
     );
