@@ -157,6 +157,7 @@ pub fn elaborate_with_dims(
     let expectations = extract_expectations(&resolved, &mut diags);
     let canonical_items = canonical_items(&resolved, &artifacts);
     let ir_sha256 = ir_hash(&resolved, &canonical_items);
+    crate::specialize::specialize(&mut resolved);
     sort_diagnostics(&mut diags);
     let program = ElaboratedProgram {
         subscript_lengths,

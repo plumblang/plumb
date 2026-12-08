@@ -54,6 +54,9 @@ numeric literals count toward audit complexity.
 Use `def f(x) when x > 0 = 1 / x` to declare a definition's domain.
 A guard proved false gives `blocked domain_violation`. If Plumb cannot
 certify the guard over the input range, it gives `unresolved bound_too_loose`.
+A parameter typed `Function[Dimensionless, Dimensionless]` takes a definition
+by name, such as `def apply(f: Function[Dimensionless, Dimensionless], x) = f(x)`
+called as `apply(sq, 3)`. Plumb checks the call as its written-out form.
 
 Use `claim name : forall p in [lo, hi], abs(integral(...) - reference(p)) < e
 by certified_quadrature` to verify an integral error bound on a finite parameter

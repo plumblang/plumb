@@ -7,3 +7,4 @@ pub mod lower;
 pub mod parser;
 pub mod resolve;
 pub mod span;
+mod specialize;

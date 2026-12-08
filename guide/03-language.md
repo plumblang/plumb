@@ -446,6 +446,28 @@ range or use an `if` branch that establishes the required bound.
 
 A `def ... when` guard checks each call. A rule's [`valid when` clause](#rule--reviewed-role-to-role-maps) checks the input roles supplied to that rule.
 
+A parameter typed `Function[argument units..., result unit]` takes a definition
+by name: a top-level `def`, a member definition or backend range binding of the
+calling theory, or a theory's `Function` parameter. Plumb checks the call as if
+the definition's body were written at the call site with that name in place of
+the parameter, so guards, certificates and refusals are those of the written-out
+form. Inside a theory the name reads the compared theory's member, including a
+member a child theory replaces.
+
+<!-- plumb:check -->
+```plumb
+def window_sum(D: Function[Dimensionless, Dimensionless], lo, hi): Dimensionless =
+  sum(l in range(lo, hi), D(l))
+def triangular(l) when l >= 0 = l * (l + 1) / 2
+
+claim first_four: window_sum(triangular, 0, 4) == 10
+  expect conditional_result
+  by exact_rational
+claim negative_multipole: window_sum(triangular, -1, 1) == 0
+  expect blocked domain_violation
+  by exact_rational
+```
+
 Supported expression forms:
 - Arithmetic: `+`, `-`, `*`, `/`, `^`, unary `-`
 - Comparisons & logic: `==`, `!=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`

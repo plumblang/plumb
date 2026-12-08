@@ -855,6 +855,101 @@ def f(x: Dimensionless) = apply(sq, x)
     );
 }
 
+const HIGHER_ORDER: &str = r#"
+role demo.lo: Dimensionless
+role demo.hi: Dimensionless
+measurement lo_sample: demo.lo = 5 +- 0.1
+measurement hi_sample: demo.hi = 9 +- 0.1
+def sq(v: Dimensionless): Dimensionless = v^2
+def apply(f: Function[Dimensionless, Dimensionless], x: Dimensionless): Dimensionless = f(x)
+def twice(f: Function[Dimensionless, Dimensionless], x: Dimensionless): Dimensionless = apply(f, apply(f, x))
+def total(f: Function[Dimensionless, Dimensionless]): Dimensionless = sum(i in range(0, 4), f(i))
+def band(D: Function[Dimensionless, Dimensionless], b): Dimensionless = sum(l in range(2 * b, 2 * b + 2), D(l))
+def offset(tt: Function[Dimensionless, Dimensionless], D, b): Dimensionless = let l = b in tt(l) + D
+theory windows {
+  def tt(l) when 0 <= l < 4 = l + 2
+  predict demo.lo = band(tt, 0)
+  predict demo.hi = band(tt, 1)
+}
+theory inline_windows {
+  def tt(l) when 0 <= l < 4 = l + 3
+  predict demo.lo = sum(l in range(0, 2), tt(l))
+  predict demo.hi = sum(l in range(2, 4), tt(l))
+}
+theory shifted extends windows {
+  def tt(l) when 0 <= l < 4 = l + 3
+}
+theory overflow extends windows {
+  predict demo.hi = band(tt, 2)
+}
+theory shadowing extends windows {
+  def D = 1
+  predict demo.lo = offset(tt, 0, 3)
+}
+claim applied: apply(sq, 3) == 9
+  expect conditional_result by exact_rational
+claim applied_symbolic: forall x in [1, 2], apply(sq, x) == x^2
+  expect conditional_result by exact_symbolic
+claim applied_enclosure: forall x in [1, 2], apply(sq, x) <= 4
+  expect conditional_result by interval_enclosure
+claim nested: twice(sq, 2) == 16
+  expect conditional_result by exact_rational
+claim summed: total(sq) == sum(i in range(0, 4), sq(i))
+  expect conditional_result by exact_rational
+claim member: band(windows.tt, 1) == 9
+  expect conditional_result by exact_rational
+claim wrong: apply(sq, 3) == 10
+  expect conflict by exact_rational
+claim outside: band(windows.tt, 2) == 0
+  expect blocked domain_violation by exact_rational
+compare inherited: lo_sample, hi_sample ~ windows accept chi2 <= 1
+  expect compared by gaussian_ldlt
+compare inherited_graph: lo_sample, hi_sample ~ windows accept chi2 <= 1
+  expect compared by consistency_graph
+compare late: lo_sample, hi_sample ~ shifted accept chi2 <= 1
+  expect conflict declared_budget_exceeded by gaussian_ldlt
+compare inline: lo_sample, hi_sample ~ inline_windows accept chi2 <= 1
+  expect conflict declared_budget_exceeded by gaussian_ldlt
+compare late_graph: lo_sample, hi_sample ~ shifted accept chi2 <= 1
+  expect conflict by consistency_graph
+compare beyond: lo_sample, hi_sample ~ overflow accept chi2 <= 1
+  expect blocked domain_violation by gaussian_ldlt
+compare hygiene: lo_sample, hi_sample ~ shadowing accept chi2 <= 1
+  expect compared by gaussian_ldlt
+"#;
+
+#[test]
+fn function_arguments_evaluate_like_their_inlined_form() {
+    let report = check(HIGHER_ORDER);
+    check_clean(&report);
+    for (name, passed) in &report.expectations {
+        assert!(*passed, "{name}: {:?}", report.findings.get(name));
+    }
+    assert_eq!(disposition(&report, "late"), disposition(&report, "inline"));
+    violation(disposition(&report, "outside"), "`tt`");
+    violation(disposition(&report, "beyond"), "`tt`");
+}
+
+#[test]
+fn function_arguments_must_match_the_function_signature() {
+    for callable in ["two", "metres", "4"] {
+        let report = check(&format!(
+            "def two(a, b) = a + b\ndef metres(v: m): m = v\n\
+             def apply(f: Function[Dimensionless, Dimensionless], x: Dimensionless): Dimensionless = f(x)\n\
+             claim bad: apply({callable}, 3) == 9 by exact_rational"
+        ));
+        assert!(
+            report.diagnostics.iter().any(|d| {
+                d.code == Code::DimensionMismatch
+                    && d.message
+                        .contains("argument `f` of `apply` must be a function")
+            }),
+            "{callable}: {:?}",
+            report.diagnostics
+        );
+    }
+}
+
 #[test]
 fn missing_function_parameter_bindings_cannot_call_a_global_definition() {
     let report = check(&format!(

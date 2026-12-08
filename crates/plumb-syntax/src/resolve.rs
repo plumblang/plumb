@@ -3921,14 +3921,30 @@ impl<'a> Resolver<'a> {
 
 /// Visits every path of a resolved item that may name a declaration; binders are not paths.
 #[doc(hidden)]
+#[doc(hidden)]
+pub trait Visit {
+    fn path(&mut self, key: &str, path: &mut Path);
+
+    /// Takes over a root expression, given the `Function` formals in scope; `false` walks its paths.
+    fn root(&mut self, _expr: &mut Expr, _formals: &[String]) -> bool {
+        false
+    }
+}
+
+impl<F: FnMut(&str, &mut Path)> Visit for F {
+    fn path(&mut self, key: &str, path: &mut Path) {
+        self(key, path);
+    }
+}
+
 pub struct Paths<'f> {
     pub key: &'f str,
-    pub f: &'f mut dyn FnMut(&str, &mut Path),
+    pub f: &'f mut dyn Visit,
 }
 
 impl Paths<'_> {
     fn path(&mut self, path: &mut Path) {
-        (self.f)(self.key, path);
+        self.f.path(self.key, path);
     }
 
     fn paths(&mut self, paths: &mut [Path]) {
@@ -3968,10 +3984,17 @@ impl Paths<'_> {
         if let Some(ty) = &mut def.ty {
             self.ty(ty);
         }
-        if let Some(guard) = &mut def.guard {
-            self.expr(guard);
+        let formals: Vec<String> = def
+            .params
+            .iter()
+            .filter(|param| param.ty.is_function())
+            .map(|param| param.name.text.clone())
+            .collect();
+        for expr in def.guard.iter_mut().chain([&mut def.body]) {
+            if !self.f.root(expr, &formals) {
+                self.walk(expr);
+            }
         }
-        self.expr(&mut def.body);
     }
 
     fn params(&mut self, params: &mut [Param]) {
@@ -3993,46 +4016,52 @@ impl Paths<'_> {
 
     #[doc(hidden)]
     pub fn expr(&mut self, expr: &mut Expr) {
+        if !self.f.root(expr, &[]) {
+            self.walk(expr);
+        }
+    }
+
+    fn walk(&mut self, expr: &mut Expr) {
         match &mut expr.kind {
             ExprKind::Name(path) => self.path(path),
-            ExprKind::Unary { operand, .. } => self.expr(operand),
+            ExprKind::Unary { operand, .. } => self.walk(operand),
             ExprKind::Binary { lhs, rhs, .. } => {
-                self.expr(lhs);
-                self.expr(rhs);
+                self.walk(lhs);
+                self.walk(rhs);
             }
             ExprKind::Chain { first, links } => {
-                self.expr(first);
+                self.walk(first);
                 for (_, expr) in links {
-                    self.expr(expr);
+                    self.walk(expr);
                 }
             }
             ExprKind::Call { callee, args } => {
                 self.path(callee);
                 for arg in args {
-                    self.expr(&mut arg.value);
+                    self.walk(&mut arg.value);
                 }
             }
-            ExprKind::Deriv { body, .. } => self.expr(body),
+            ExprKind::Deriv { body, .. } => self.walk(body),
             ExprKind::If { guard, yes, no } => {
                 for e in [guard, yes, no] {
-                    self.expr(e);
+                    self.walk(e);
                 }
             }
             ExprKind::Let {
                 value: over, body, ..
             }
             | ExprKind::Fold { over, body, .. } => {
-                self.expr(over);
-                self.expr(body);
+                self.walk(over);
+                self.walk(body);
             }
             ExprKind::Array(items) => {
                 for item in items {
-                    self.expr(item);
+                    self.walk(item);
                 }
             }
             ExprKind::Subscript { base, index } => {
-                self.expr(base);
-                self.expr(index);
+                self.walk(base);
+                self.walk(index);
             }
             ExprKind::Lookup {
                 table,
@@ -4040,15 +4069,15 @@ impl Paths<'_> {
                 body,
                 ..
             } => {
-                self.expr(table);
-                self.expr(predicate);
-                self.expr(body);
+                self.walk(table);
+                self.walk(predicate);
+                self.walk(body);
             }
             ExprKind::RowIndex { table, index } => {
-                self.expr(table);
-                self.expr(index);
+                self.walk(table);
+                self.walk(index);
             }
-            ExprKind::Index { base, .. } => self.expr(base),
+            ExprKind::Index { base, .. } => self.walk(base),
             ExprKind::Number(_)
             | ExprKind::Quantity { .. }
             | ExprKind::Str(_)
@@ -4161,7 +4190,12 @@ impl Paths<'_> {
 
 /// Calls `f` with each item's key and every path in the item that may name a declaration.
 #[doc(hidden)]
-pub fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Path)) {
+pub fn for_each_path(program: &mut ResolvedProgram, mut f: &mut dyn FnMut(&str, &mut Path)) {
+    visit_program(program, &mut f);
+}
+
+/// Visits every path, and offers every root expression, in each item of the program.
+pub(crate) fn visit_program(program: &mut ResolvedProgram, f: &mut dyn Visit) {
     for (key, paths) in &mut program.assumption_bundles {
         Paths { key, f: &mut *f }.paths(paths);
     }
@@ -4633,10 +4667,10 @@ fn attach_claim_discharges(
     }
 }
 
-fn witness_paths(witness: &mut BTreeMap<String, Expr>, apply: &mut dyn FnMut(&str, &mut Path)) {
+fn witness_paths(witness: &mut BTreeMap<String, Expr>, mut apply: &mut dyn FnMut(&str, &mut Path)) {
     let mut visit = Paths {
         key: "<witness>",
-        f: apply,
+        f: &mut apply,
     };
     for expr in witness.values_mut() {
         visit.expr(expr);

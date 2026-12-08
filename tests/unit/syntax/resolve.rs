@@ -331,7 +331,7 @@ compare failed : anchor_3 ~ concrete
         let mut expr = expr.clone();
         Paths {
             key: "",
-            f: &mut |_, path| names.push(path.dotted()),
+            f: &mut |_: &str, path: &mut plumb::syntax::ast::Path| names.push(path.dotted()),
         }
         .expr(&mut expr);
         names

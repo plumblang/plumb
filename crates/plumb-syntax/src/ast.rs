@@ -865,6 +865,12 @@ pub enum Type {
     Unit(UnitExpr),
 }
 
+impl Type {
+    pub fn is_function(&self) -> bool {
+        matches!(self, Self::Named { name, .. } if name.text == "Function")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TypeArg {
     Name(Path),
