@@ -2042,7 +2042,7 @@ impl<'a> Parser<'a> {
             return Err(Box::new(Diagnostic::syntax_error(
                 Code::MalformedGoal,
                 var.span,
-                "an ode runs over an interval",
+                "an `ode` runs over an interval",
                 "write `ode t in [t0, t1] { ... }`",
             )));
         }

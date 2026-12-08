@@ -572,7 +572,7 @@ impl<'a> Checker<'a> {
         if t0 >= t1 {
             return Some(blocked(
                 RefusalReason::DomainViolation,
-                "the ode interval must have positive length",
+                "the `ode` interval must have positive length",
             ));
         }
         let tolerance = |expr: &Expr| {

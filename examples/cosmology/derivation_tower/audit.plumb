@@ -1,3 +1,5 @@
+-- `plumb axioms audit.plumb` lists math.cand.rvm_expansion_positive as discharged by the claim in
+-- background.plumb and keeps numeric.cand.rvm_two_point_gauss open: nothing proves the Gauss rule yet.
 -- |ν| <= 0.005 spans several times the fitted coefficients, "in the ballpark of ~10^-3" (1409.7048v3, Sec. 8).
 -- The released lens distances fix a flat ΛCDM background in their lens models; this audit
 -- does not test growth or any perturbation-level prediction of the running vacuum.

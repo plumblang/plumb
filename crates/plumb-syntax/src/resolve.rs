@@ -3334,7 +3334,7 @@ impl<'a> Resolver<'a> {
                         self.diagnostics.push(Diagnostic::syntax_error(
                             Code::DuplicateDefinition,
                             eq.state.span,
-                            format!("`{}` names more than one ode variable", eq.state.text),
+                            format!("`{}` names more than one `ode` variable", eq.state.text),
                             "give each state and the independent variable distinct names",
                         ));
                     }

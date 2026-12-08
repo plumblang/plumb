@@ -164,7 +164,7 @@ compare without_compression: compressed_modulus ~ alternate
 A new model rarely fits in one file. Split it into a tower of modules, each importing the one below, and keep every link checked:
 
 - `action.plumb` states the model: its ontology, its defining functions, and the mathematical and numerical premises the later steps rely on, each with `states <proposition>`.
-- `background.plumb` proves those premises with claims that `discharges` them, and builds the derived quantities.
+- `background.plumb` proves those premises with claims using `discharges`, and builds the derived quantities.
 - `audit.plumb` declares the theory, assumes the premises it uses, and audits it against a scope.
 
 Imports resolve from the workspace root: the folder holding `plumb.lock`, or the entry file's folder when there is none. The tower in `examples/cosmology/derivation_tower/` sits under the examples lockfile, so `background.plumb` starts with `import cosmology.derivation_tower.action`; in a standalone folder it would be `import action`.

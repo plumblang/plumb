@@ -447,7 +447,7 @@ A `def ... when` guard checks each call. A rule's [`valid when` clause](#rule--r
 Supported expression forms:
 - Arithmetic: `+`, `-`, `*`, `/`, `^`, unary `-`
 - Comparisons & logic: `==`, `!=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`
-- Built-in constants & math: `pi`, `inf`, `ones`, `sqrt(x)`, `abs(x)`, `exp(x)`, `ln(x)`, `log10(x)`
+- Built-in constants & math: `pi`, `inf`, `ones` and the functions in [Expressions, Built-In Functions & Control Forms](#expressions-built-in-functions--control-forms)
 - Indexing: `my_table["col_name"]`
 - Binders & aggregations: `integral(u in range(a, b), body)`, `sum(row in my_table, body)`, `prod(...)`, `let x = e1 in e2`, `if cond then e1 else e2`
 
@@ -678,7 +678,7 @@ claim impossible : 1 == 0
   by lean refute "proofs/impossible.lean"
 ```
 
-A claim can discharge stated premises, including premises declared in an imported module. Write `discharges <premise>, ...` on its own line after the proposition:
+A claim can discharge stated premises, including premises declared in an imported module. Write `discharges <premise>, ...` among its clauses before `by`:
 
 ```plumb
 claim rvm_expansion_positive: forall z in [0, 2], forall om in [0.2, 0.4], forall nu in [-0.01, 0.01], rvm_e2(z, om, nu) > 0
