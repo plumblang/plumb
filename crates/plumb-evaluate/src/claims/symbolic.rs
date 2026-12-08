@@ -1144,7 +1144,9 @@ fn scaling_domain(
         if let Scalar::Call(Function::Invalid(failure), _) = expr {
             result = match failure {
                 Failure::Domain(_) => Certificate::Fails,
-                Failure::Unresolved(_) | Failure::WorkLimit(_) => Certificate::Unknown,
+                Failure::Unresolved(_) | Failure::WorkLimit(_) | Failure::Unsupported(_) => {
+                    Certificate::Unknown
+                }
             };
             return false;
         }

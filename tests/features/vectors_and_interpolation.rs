@@ -1473,6 +1473,11 @@ theory model {{
 theory moving {{
   predict demo.value = certified_root(x in range(1/2, 2), integral(t in range(0, x), exp(t)) - 2)
 }}
+def nested_area(c : Dimensionless) =
+  integral(t in range(0, 1), integral(s in range(0, t), exp(c * s)))
+theory nested {{
+  predict demo.value = certified_root(x in range(0, 2), x - nested_area(1)) - 0.718281828459045
+}}
 claim enclosed : 1.2564312086 < certified_root(x in range(1/2, 2), integral(t in range(0, 1), exp(x * t)) - 2) < 1.2564312087
   by interval_enclosure
 compare point : located ~ model
@@ -1493,6 +1498,12 @@ compare moving_point : observed ~ moving
 compare moving_graph : observed ~ moving
   accept chi2 <= 4
   by consistency_graph
+compare nested_point : observed ~ nested
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare nested_graph : observed ~ nested
+  accept chi2 <= 1
+  by consistency_graph
 "#
     );
     let report = checked(&source, &MemoryStore::default());
@@ -1501,11 +1512,18 @@ compare moving_graph : observed ~ moving
         class(&report, finding, "compared");
     }
     class(&report, "far", "conflict");
+    // A variable-limit integral nested in a constant-limit one does not move with the root.
+    class(&report, "nested_graph", "compared");
+    let nested = format!("{:?}", report.findings["nested_point"].disposition);
+    assert!(!nested.contains("limits move"), "{nested}");
     for finding in ["moving_point", "moving_graph"] {
         let finding = &report.findings[finding];
-        assert_eq!(finding.disposition.class_key(), "unresolved", "{finding:?}");
         assert!(
-            format!("{:?}", finding.disposition).contains("limits depend on the root variable"),
+            matches!(
+                &finding.disposition,
+                Disposition::Blocked { reason: RefusalReason::Unsupported, detail, .. }
+                    if detail.contains("limits move with the root variable")
+            ),
             "{finding:?}"
         );
     }

@@ -11,12 +11,16 @@ pub enum Failure {
     Domain(&'static str),
     Unresolved(&'static str),
     WorkLimit(&'static str),
+    Unsupported(&'static str),
 }
 
 impl Failure {
     pub(super) fn detail(self) -> &'static str {
         match self {
-            Self::Domain(detail) | Self::Unresolved(detail) | Self::WorkLimit(detail) => detail,
+            Self::Domain(detail)
+            | Self::Unresolved(detail)
+            | Self::WorkLimit(detail)
+            | Self::Unsupported(detail) => detail,
         }
     }
 }

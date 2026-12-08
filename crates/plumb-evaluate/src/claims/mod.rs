@@ -2989,6 +2989,9 @@ impl Scalar {
                     return None;
                 };
                 let (lo, hi) = operands(lo, hi)?;
+                if body.moves_integral_limit(variable) {
+                    return record(Err(Failure::Unsupported(crate::num::LEIBNIZ_MOVING_LIMIT)));
+                }
                 let residual = |x: Interval, failure: &Cell<Option<Failure>>| {
                     body.interval_tracking(
                         &|n| {
@@ -3370,6 +3373,39 @@ impl Scalar {
         } else {
             &[]
         }
+    }
+
+    /// Whether an integral's limits read `variable`, directly or through `let` bindings.
+    fn moves_integral_limit(&self, variable: &str) -> bool {
+        let reads = |value: &Self, names: &BTreeSet<String>| {
+            let mut reads = false;
+            value.visit(&mut |node| {
+                reads |= matches!(node, Self::Variable(name) if names.contains(name));
+            });
+            reads
+        };
+        let mut moving = BTreeSet::from([variable.to_owned()]);
+        let mut grew = true;
+        while grew {
+            grew = false;
+            self.visit(&mut |node| {
+                if let Self::Call(Function::Let(name), args) = node
+                    && let [value, _] = args.as_slice()
+                    && !moving.contains(name)
+                    && reads(value, &moving)
+                {
+                    moving.insert(name.clone());
+                    grew = true;
+                }
+            });
+        }
+        let mut moves = false;
+        self.visit(&mut |node| {
+            if let Self::Integral { lo, hi, .. } = node {
+                moves |= reads(lo, &moving) || reads(hi, &moving);
+            }
+        });
+        moves
     }
 
     fn visit(&self, f: &mut impl FnMut(&Self)) {
@@ -4354,6 +4390,7 @@ fn structured_disposition(issue: Failure) -> Disposition {
         Failure::Domain(_) => blocked(RefusalReason::DomainViolation, issue.detail()),
         Failure::Unresolved(_) => unresolved(UnresolvedReason::BoundTooLoose, issue.detail()),
         Failure::WorkLimit(_) => unresolved(UnresolvedReason::WorkLimit, issue.detail()),
+        Failure::Unsupported(_) => blocked(RefusalReason::Unsupported, issue.detail()),
     }
 }
 

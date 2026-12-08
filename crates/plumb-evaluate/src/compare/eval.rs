@@ -321,6 +321,7 @@ pub enum EvalError {
     Failed(String),
     /// A fixed evaluation limit was reached; the detail names it.
     WorkLimit(String),
+    Unsupported(String),
     UnavailableStatistic(String),
     DefGuard(DefGuardFailure),
 }
@@ -342,6 +343,7 @@ impl std::fmt::Display for EvalError {
         match self {
             Self::Failed(detail)
             | Self::WorkLimit(detail)
+            | Self::Unsupported(detail)
             | Self::Unbound(detail)
             | Self::Domain(detail)
             | Self::Unresolved(detail)
@@ -362,6 +364,7 @@ impl EvalError {
             Self::Domain(detail) => Halt::Blocked(RefusalReason::DomainViolation, None, detail),
             Self::Unresolved(detail) => Halt::Unresolved(detail),
             Self::WorkLimit(detail) => Halt::WorkLimit(detail),
+            Self::Unsupported(detail) => Halt::Blocked(RefusalReason::Unsupported, None, detail),
             Self::DefGuard(failure) => Halt::DefGuard(failure),
         }
     }
@@ -414,6 +417,7 @@ impl GuardScan {
         match error {
             EvalError::Failed(_)
             | EvalError::WorkLimit(_)
+            | EvalError::Unsupported(_)
             | EvalError::Unbound(_)
             | EvalError::PartialDomain(_)
             | EvalError::Unresolved(_) => 0,
@@ -933,12 +937,17 @@ pub(super) fn box_quadrature(
 fn quadrature_sample<T>(sample: EvalResult<T>, failure: &RefCell<Option<EvalError>>) -> Option<T> {
     match sample {
         Ok(value) => Some(value),
-        Err(error @ (EvalError::DefGuard(_) | EvalError::Domain(_) | EvalError::Unresolved(_))) => {
+        Err(
+            error @ (EvalError::DefGuard(_)
+            | EvalError::Domain(_)
+            | EvalError::Unresolved(_)
+            | EvalError::Unsupported(_)),
+        ) => {
             let mut failure = failure.borrow_mut();
             if matches!(
                 *failure,
                 None | Some(EvalError::Failed(_) | EvalError::WorkLimit(_))
-            ) || matches!(error, EvalError::Domain(_))
+            ) || matches!(error, EvalError::Domain(_) | EvalError::Unsupported(_))
             {
                 *failure = Some(error);
             }
@@ -952,18 +961,31 @@ fn quadrature_sample<T>(sample: EvalResult<T>, failure: &RefCell<Option<EvalErro
     }
 }
 
-pub(super) fn leibniz_integral<T: Field>(
+/// While a certified root's slope is evaluated, an integral whose integrand reads the root
+/// differentiates under the integral sign. `None` leaves the integral to ordinary quadrature.
+pub(super) fn root_slope_integral<T: Field>(
+    cx: &Ctx<'_>,
+    var: &str,
     limits: (Option<Real>, Option<Real>),
-    integrand: impl Fn(Real) -> EvalResult<T>,
-) -> EvalResult<T> {
+    env: &Env<T>,
+    eval: impl Fn(&Env<T>) -> EvalResult<T>,
+) -> Option<EvalResult<T>> {
+    if !cx.differentiating_root.get() {
+        return None;
+    }
     let (Some(a), Some(b)) = limits else {
-        return Err(EvalError::Unresolved(
-            "certified_root cannot differentiate an integral whose limits depend on the root variable"
-                .into(),
-        ));
+        return Some(Err(EvalError::Unsupported(
+            crate::num::LEIBNIZ_MOVING_LIMIT.into(),
+        )));
     };
-    T::leibniz(&a.iv(), &b.iv(), |t| integrand(Real::from_interval(t)))
+    env.map(Field::rebind::<V>).is_none().then(|| {
+        T::leibniz(&a.iv(), &b.iv(), |t| {
+            let mut local = env.clone();
+            local.insert(var.to_string(), lift(Real::from_interval(t))?);
+            eval(&local)
+        })
         .unwrap_or_else(|| Err(domain()))
+    })
 }
 
 pub(super) fn root_value<T: Field>(
@@ -1006,7 +1028,7 @@ pub(super) fn root_value<T: Field>(
                     invalid_residual.replace(Some(error));
                     None
                 }
-                Err(error @ EvalError::WorkLimit(_)) => {
+                Err(error @ (EvalError::WorkLimit(_) | EvalError::Unsupported(_))) => {
                     invalid_residual.borrow_mut().get_or_insert(error);
                     None
                 }
@@ -1022,7 +1044,8 @@ pub(super) fn root_value<T: Field>(
                     error @ (EvalError::DefGuard(_)
                     | EvalError::Domain(_)
                     | EvalError::Unresolved(_)
-                    | EvalError::WorkLimit(_)),
+                    | EvalError::WorkLimit(_)
+                    | EvalError::Unsupported(_)),
                 ) => {
                     let mut invalid = invalid_residual.borrow_mut();
                     if invalid.is_none() || matches!(error, EvalError::Domain(_)) {
@@ -2392,8 +2415,18 @@ impl Ctx<'_> {
     /// Evaluates a certified root's residual slope, where integrals differentiate under the
     /// integral sign instead of refusing an integrand that depends on the root.
     pub(super) fn differentiate_root<R>(&self, slope: impl FnOnce() -> R) -> R {
-        let outer = self.differentiating_root.replace(true);
-        let out = slope();
+        self.with_root_differentiation(true, slope)
+    }
+
+    /// Evaluates an ordinary quadrature integrand, which never reads the root, so integrals
+    /// nested in it are integrated rather than differentiated.
+    pub(super) fn quadrature_integrand<R>(&self, integrand: impl FnOnce() -> R) -> R {
+        self.with_root_differentiation(false, integrand)
+    }
+
+    fn with_root_differentiation<R>(&self, on: bool, f: impl FnOnce() -> R) -> R {
+        let outer = self.differentiating_root.replace(on);
+        let out = f();
         self.differentiating_root.set(outer);
         out
     }
@@ -2560,6 +2593,7 @@ impl From<Failure> for EvalError {
             Failure::Domain(detail) => Self::Domain(detail.into()),
             Failure::Unresolved(detail) => Self::Unresolved(detail.into()),
             Failure::WorkLimit(detail) => Self::WorkLimit(detail.into()),
+            Failure::Unsupported(detail) => Self::Unsupported(detail.into()),
         }
     }
 }
@@ -3405,14 +3439,12 @@ impl<'e> Ev<'e> {
             }
         }
         let (a, b) = (a.constant(), b.constant());
-        if self.cx.differentiating_root.get()
-            && (a.is_none() || b.is_none() || env.map(Field::rebind::<V>).is_none())
+        if let Some(slope) =
+            root_slope_integral(self.cx, var, (a.clone(), b.clone()), env, |local| {
+                self.eval(body, local)
+            })
         {
-            return leibniz_integral((a, b), |t| {
-                let mut local = env.clone();
-                local.insert(var.to_string(), lift(t)?);
-                self.eval(body, &local)
-            });
+            return slope;
         }
         let (Some(a), Some(b)) = (a, b) else {
             return Err("numerical quadrature requires limits independent of the active integration variable".into());
@@ -3426,12 +3458,15 @@ impl<'e> Ev<'e> {
         let scalar = |x| {
             let mut e = scalar_env.clone();
             e.insert(var.to_string(), V::new(Real::from_interval(x)));
-            ev.real(body, &e).map(|v| v.iv())
+            ev.cx
+                .quadrature_integrand(|| ev.real(body, &e))
+                .map(|v| v.iv())
         };
         let jet = |j| {
             let mut e = jenv.clone();
             e.insert(var.to_string(), BJet::new(j));
-            ev.eval(body, &e)
+            ev.cx
+                .quadrature_integrand(|| ev.eval(body, &e))
                 .and_then(|v| v.into_scalar().ok_or_else(domain))
         };
         if self.cx.graph_quadrature {

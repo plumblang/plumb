@@ -2873,6 +2873,9 @@ impl<'a> Kernel<'a> {
                         EvalError::DefGuard(failure) => Halt::DefGuard(failure),
                         EvalError::Unresolved(_) => Halt::Unresolved(detail),
                         EvalError::WorkLimit(_) => Halt::WorkLimit(detail),
+                        EvalError::Unsupported(_) => {
+                            Halt::Blocked(RefusalReason::Unsupported, None, detail)
+                        }
                         EvalError::Domain(_) => Halt::Blocked(
                             RefusalReason::DomainViolation,
                             Some(run.name.clone()),

@@ -615,13 +615,26 @@ claim box : forall p in [2, 201/100], 1.25 < located(p) < 1.27
 claim wrong : located(2) > 1.3
   by interval_enclosure
 claim moving : certified_root(x in range(1/2, 2), integral(t in range(0, x), exp(t)) - 2) < 2
+  by interval_enclosure
+claim moving_let : certified_root(x in range(1/2, 2), let u = 2 * x in integral(t in range(0, u), exp(t)) - 2) < 2
   by interval_enclosure"#,
     );
     for name in ["point", "box"] {
         assert_class(&result[name], "conditional_result");
     }
     assert_conflict(&result["wrong"], ENCLOSURE);
-    assert_class(&result["moving"], "unresolved");
+    for name in ["moving", "moving_let"] {
+        assert_class(&result[name], "blocked");
+        assert!(
+            matches!(
+                &result[name].disposition,
+                Disposition::Blocked { reason: RefusalReason::Unsupported, detail, .. }
+                    if detail.contains("limits move with the root variable")
+            ),
+            "{:?}",
+            result[name]
+        );
+    }
 }
 
 #[test]

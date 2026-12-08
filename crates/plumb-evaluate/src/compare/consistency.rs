@@ -2887,14 +2887,12 @@ impl<'a, T: Field> GraphEval<'a, T> {
             return Ok(exact);
         }
         let limits = (a.constant(), b.constant());
-        if self.ev.cx.differentiating_root.get()
-            && (limits.0.is_none() || limits.1.is_none() || env.map(Field::rebind::<V>).is_none())
+        if let Some(slope) =
+            super::root_slope_integral(self.ev.cx, var, limits.clone(), env, |local| {
+                self.eval(body, local)
+            })
         {
-            return super::leibniz_integral(limits, |t| {
-                let mut local = env.clone();
-                local.insert(var.to_string(), super::lift(t)?);
-                self.eval(body, &local)
-            });
+            return slope;
         }
         let (Some(a), Some(b)) = limits else {
             return Err(super::domain());
@@ -2961,7 +2959,11 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let over = |x| {
             let mut env = locals.clone();
             env.insert(var.to_owned(), V::new(Real::from_interval(x)));
-            scalar.eval(body, &env)?.into_real().map(|v| v.iv())
+            self.ev
+                .cx
+                .quadrature_integrand(|| scalar.eval(body, &env))?
+                .into_real()
+                .map(|v| v.iv())
         };
         let globals = globals.map(Field::rebind).ok_or_else(super::domain)?;
         let locals = locals.map(Field::rebind).ok_or_else(super::domain)?;
@@ -2969,7 +2971,9 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let jet = |x| {
             let mut env = locals.clone();
             env.insert(var.to_owned(), BJet::new(x));
-            jets.eval(body, &env)
+            self.ev
+                .cx
+                .quadrature_integrand(|| jets.eval(body, &env))
                 .and_then(|v| v.into_scalar().ok_or_else(super::domain))
         };
         super::box_quadrature(self.ev.cx, limits, tolerance, over, jet)
@@ -6046,7 +6050,7 @@ fn evaluate<'k>(
                             "cannot certify the validity domain of `{}`: {err}",
                             run.name
                         )),
-                        EvalError::WorkLimit(detail) => Halt::WorkLimit(detail),
+                        err @ (EvalError::WorkLimit(_) | EvalError::Unsupported(_)) => err.into(),
                         err => observation_domain_error(run, &err.to_string()),
                     })?;
                     kernel.gate_validity(&ctx, run, Some(&preds))
@@ -6216,7 +6220,7 @@ fn solve_joint(
                     .map(|_| ())
                     .map_err(|err| match err {
                         EvalError::Unresolved(detail) => Halt::Unresolved(detail),
-                        EvalError::WorkLimit(detail) => Halt::WorkLimit(detail),
+                        err @ (EvalError::WorkLimit(_) | EvalError::Unsupported(_)) => err.into(),
                         err => blocked(
                             RefusalReason::DomainViolation,
                             format!("the model is undefined on its parameter box: {err}"),

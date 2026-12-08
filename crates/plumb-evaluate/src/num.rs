@@ -2467,6 +2467,7 @@ const LEIBNIZ_FIRST_PANELS: i128 = 8;
 const LEIBNIZ_MAX_PANELS: i128 = 128;
 /// Refinement stops once the slope enclosure is this many times narrower than its magnitude.
 const LEIBNIZ_SETTLED_RATIO: i128 = 1024;
+pub(super) const LEIBNIZ_MOVING_LIMIT: &str = "certified_root cannot differentiate an integral whose limits move with the root variable; substitute t = a + (b - a) * u to integrate over fixed limits";
 pub(super) const LEIBNIZ_PANEL_LIMIT: &str = "certified_root: the slope of an integral in the residual kept both signs at the limit of 128 panels; narrow the bracket";
 
 /// Leibniz rule for `integral(t in range(lo, hi), f(t, x))` with limits independent of `x`: each
