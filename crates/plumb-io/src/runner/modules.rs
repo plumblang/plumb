@@ -48,13 +48,21 @@ pub struct CheckCache {
     pub stats: ModuleStats,
 }
 
+/// What a dependent observes of a module through an import.
+#[derive(Clone)]
+struct Interface {
+    sha256: String,
+    data: BTreeMap<String, Option<String>>,
+    imports: BTreeMap<String, String>,
+}
+
 struct Interfaces<'a> {
     modules: &'a BTreeMap<String, SourceFile>,
     parses: &'a mut ParseCache,
     store: &'a MemoryStore,
     root: &'a Path,
     std_lock_sha256: &'a str,
-    done: BTreeMap<String, Option<String>>,
+    done: BTreeMap<String, Option<Interface>>,
     active: BTreeSet<String>,
 }
 
@@ -88,46 +96,67 @@ impl Interfaces<'_> {
         }
         names
             .into_iter()
-            .map(|import| Some((import.clone(), self.interface(&import)?)))
+            .map(|import| Some((import.clone(), self.interface(&import)?.sha256)))
             .collect()
     }
 
-    fn interface(&mut self, name: &str) -> Option<String> {
+    fn interface(&mut self, name: &str) -> Option<Interface> {
         if let Some(done) = self.done.get(name) {
             return done.clone();
         }
         if !self.active.insert(name.to_owned()) {
             return None;
         }
-        let interface = if is_std_module(name) {
-            // The standard library lock pins every std module's exact bytes.
-            self.modules.get(name).map(|_| {
-                interface_sha256(
-                    name,
-                    self.std_lock_sha256,
-                    &BTreeMap::new(),
-                    &BTreeMap::new(),
-                )
-            })
-        } else {
-            self.workspace_interface(name)
-        };
+        let interface = self.describe(name);
         self.active.remove(name);
         self.done.insert(name.to_owned(), interface.clone());
         interface
     }
 
-    fn workspace_interface(&mut self, name: &str) -> Option<String> {
-        let parsed = self.parses.get(self.modules.get(name)?);
-        let canonical = canonical_module(&parsed.module);
+    fn describe(&mut self, name: &str) -> Option<Interface> {
         let data = self.data(name)?;
         let imports = self.imports(name)?;
-        Some(interface_sha256(name, &canonical, &data, &imports))
+        let sha256 = if is_std_module(name) {
+            // The standard library lock pins every std module's exact bytes.
+            interface_sha256(
+                name,
+                self.std_lock_sha256,
+                &BTreeMap::new(),
+                &BTreeMap::new(),
+            )
+        } else {
+            let parsed = self.parses.get(self.modules.get(name)?);
+            interface_sha256(name, &canonical_module(&parsed.module), &data, &imports)
+        };
+        Some(Interface {
+            sha256,
+            data,
+            imports,
+        })
+    }
+}
+
+/// The identity a checked module is stored and looked up under.
+struct ModuleKey {
+    module: String,
+    key: String,
+    source_sha256: String,
+    interface_sha256: String,
+}
+
+impl ModuleKey {
+    fn id(&self) -> CheckedModuleId<'_> {
+        CheckedModuleId {
+            key: &self.key,
+            module: &self.module,
+            source_sha256: &self.source_sha256,
+            interface_sha256: &self.interface_sha256,
+        }
     }
 }
 
 impl CheckCache {
-    /// Seeds `prepared` with the kernel results of upstream claims and fits from checked module
+    /// Seeds `prepared` with the kernel results of upstream claims and fits from checked
     /// modules, evaluating and storing those that are missing. Without a private cache or
     /// memory-backed server nothing is seeded, so every obligation is evaluated in place.
     /// `selection` names the audit theory, scope, witness and fix of the run, empty for a check.
@@ -171,58 +200,52 @@ impl CheckCache {
                 let Some(interface) = interfaces.interface(name) else {
                     continue;
                 };
-                let (Some(data), Some(imports)) = (interfaces.data(name), interfaces.imports(name))
-                else {
-                    continue;
-                };
                 let source_sha256 = sha256_hex(loaded.modules[name].text.as_bytes());
                 let key = module_cache_key(&ModuleCacheKeyInput {
                     build_id: BUILD_ID,
                     std_lock_sha256: &loaded.std_lock_sha256,
                     module: name,
                     source_sha256: &source_sha256,
-                    data: &data,
-                    imports: &imports,
+                    data: &interface.data,
+                    imports: &interface.imports,
                     context_sha256: &context,
                 });
-                owners.insert(*file, (name.clone(), key, source_sha256, interface));
+                owners.insert(
+                    *file,
+                    ModuleKey {
+                        module: name.clone(),
+                        key,
+                        source_sha256,
+                        interface_sha256: interface.sha256,
+                    },
+                );
             }
         }
         let mut seeds = Seeds::default();
         let mut missing = BTreeMap::new();
-        for (file, (name, key, source_sha256, interface)) in &owners {
-            let id = CheckedModuleId {
-                key,
-                module: name,
-                source_sha256,
-                interface_sha256: interface,
+        for (file, owner) in &owners {
+            let key = &owner.key;
+            let results = if let Some(results) =
+                self.memory.as_ref().and_then(|memory| memory.get(key))
+            {
+                Arc::clone(results)
+            } else if let Some(results) = disk.and_then(|disk| disk.checked_module(&owner.id())) {
+                self.remember(key, Arc::new(results))
+            } else {
+                missing.insert(*file, requests[file].clone());
+                continue;
             };
-            let results =
-                if let Some(results) = self.memory.as_ref().and_then(|memory| memory.get(key)) {
-                    Arc::clone(results)
-                } else if let Some(results) = disk.and_then(|disk| disk.checked_module(&id)) {
-                    self.remember(key, Arc::new(results))
-                } else {
-                    missing.insert(*file, requests[file].clone());
-                    continue;
-                };
             self.stats.reused += 1;
             self.stats.obligations_reused += results.seed(&requests[file], &mut seeds);
         }
         if !missing.is_empty() {
             for (file, results) in check_upstream(prepared, &missing, &seeds, session) {
-                let (name, key, source_sha256, interface) = &owners[&file];
-                let id = CheckedModuleId {
-                    key,
-                    module: name,
-                    source_sha256,
-                    interface_sha256: interface,
-                };
+                let owner = &owners[&file];
                 self.stats.checked += 1;
                 if let Some(disk) = disk {
-                    disk.save_checked_module(&id, &results);
+                    disk.save_checked_module(&owner.id(), &results);
                 }
-                let results = self.remember(key, Arc::new(results));
+                let results = self.remember(&owner.key, Arc::new(results));
                 self.stats.obligations_reused += results.seed(&requests[&file], &mut seeds);
             }
         }
