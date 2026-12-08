@@ -2482,28 +2482,30 @@ impl<'a> Kernel<'a> {
                         ));
                     }
                     let mut normalization = q_one();
-                    if precision
-                        && let Type::Named { args, .. } = &self.p.artifacts[&name].ty
+                    if let Type::Named { args, .. } = &self.p.artifacts[&name].ty
                         && let [unit] = args.as_slice()
                     {
                         let invalid_scale =
-                            || Halt::Failed("invalid precision matrix unit scale".into());
-                        let input = match unit {
-                            TypeArg::Unit(u) => unit_scale(&self.prog.resolved.units, u)
-                                .ok_or_else(invalid_scale)?,
-                            TypeArg::Name(_) => UnitScale::one(),
-                        };
-                        let want = scale.pow(-2).ok_or_else(invalid_scale)?;
+                            || Halt::Failed(format!("invalid {matrix_label} unit scale"));
+                        let input = type_arg_scale(&self.prog.resolved.units, unit)
+                            .ok_or_else(invalid_scale)?;
+                        let want = scale
+                            .pow(if precision { -2 } else { 2 })
+                            .ok_or_else(invalid_scale)?;
                         normalization = unit_ratio(&input, &want)?;
                     }
                     let n = rows.len();
-                    let exact = |entries, sha| {
+                    let exact = |entries: Vec<Vec<Q>>, sha| {
                         if precision {
                             Noise::Precision(
                                 precision::PrecisionNoise::exact(entries, n, normalization.clone()),
                                 sha,
                             )
                         } else {
+                            let entries = entries
+                                .into_iter()
+                                .map(|row| row.into_iter().map(|v| v * &normalization).collect())
+                                .collect();
                             Noise::Cov(CovSandwich::exact(entries), sha)
                         }
                     };
@@ -2541,6 +2543,13 @@ impl<'a> Kernel<'a> {
                                 return Ok(Noise::Precision(
                                     precision::PrecisionNoise::dense(d.clone(), n, normalization),
                                     dataset_sha256,
+                                ));
+                            }
+                            if normalization != q_one() {
+                                return Err(Halt::Blocked(
+                                    RefusalReason::Unsupported,
+                                    Some(path.dotted()),
+                                    "a binary or CSV covariance is read in the observation's unit squared; declare it without an element unit or as a JSON `Matrix`".into(),
                                 ));
                             }
                             return Ok(Noise::Dense(d.clone(), dataset_sha256));

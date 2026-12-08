@@ -360,6 +360,48 @@ compare score: observed ~ zero accept chi2 == 4 by gaussian_ldlt
 }
 
 #[test]
+fn typed_covariance_uses_the_square_unit_scale() {
+    let mut store = MemoryStore::default();
+    let axes = json!({
+        "schema_version": "plumb.axis_manifest/v1",
+        "id": "scalar",
+        "items": [{"id": "a", "role": "distance", "unit": "m", "coordinate": ""}],
+    });
+    let covariance = json!({
+        "schema_version": "plumb.matrix/v1",
+        "id": "c",
+        "labels": ["a"],
+        "entries": [["4"]]
+    });
+    for (path, data) in [("axes.json", axes), ("c.json", covariance)] {
+        let data = data.to_string().into_bytes();
+        store.insert_path(path, format!("{:x}", Sha256::digest(&data)), data);
+    }
+    let source = r#"
+role distance: m
+artifact rows_axis: Axes from "axes.json"
+artifact c: Matrix[km^2] from "c.json" axes rows_axis
+measurement observed: Vector[rows_axis, m] {
+  value 1000 m
+  noise gaussian(cov = c)
+}
+
+theory zero { predict distance = 0 m }
+compare score: observed ~ zero accept chi2 == 1/4 by gaussian_ldlt
+"#;
+    let report = checked(source, &store);
+    score(&report, "score", q_rat(1, 4), "compared");
+    let wrong = SourceFile::new("wrong.plumb", source.replace("km^2", "km"));
+    let report = check(&[wrong], &store);
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::DimensionMismatch)
+    );
+}
+
+#[test]
 fn receipt_distinguishes_the_same_matrix_used_as_covariance_and_precision() {
     let store = fixture(2, matrix(2, [["4", "1"], ["1", "2"]], "1"));
     let report = checked(&SOURCE.replace("cov = c", "cov = p"), &store);

@@ -7,7 +7,7 @@ use crate::num::{
     Elementary, Interval, Jet6, Q, QuadTolerance, TaylorModel, UnitScale, Units, interval_add_rel,
     interval_div_rel, interval_mul_rel, interval_sq_rel, interval_sub_rel, ldlt_factor,
     q_canonical, q_cmp, q_eq, q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat,
-    q_scale_pow2, q_zero, quadrature, round_q_rel, unit_scale, unit_symbol_scale,
+    q_scale_pow2, q_zero, quadrature, round_q_rel, type_arg_scale, unit_scale, unit_symbol_scale,
 };
 use crate::roles::{ModelRef, Owner, Plan, PlanError, compare_plan, model_ref};
 use num_bigint::BigInt;

@@ -2328,6 +2328,22 @@ impl<'p, 'm> Typer<'p, 'm> {
                 for arg in args {
                     if arg.name.as_ref().is_some_and(|n| n.text == "sigma") {
                         self.expect_dim(&arg.value, want, scope, "the noise `sigma`");
+                    } else if arg.name.as_ref().is_some_and(|n| n.text == "cov")
+                        && let ExprKind::Name(path) = &arg.value.kind
+                        && let Some(art) = self.p.artifacts.get(&path.dotted())
+                        && matches!(
+                            self.artifacts.get(&path.dotted()),
+                            Some(LoadedArtifact::Matrix(..) | LoadedArtifact::Dense(..))
+                        )
+                        && let Type::Named { args, .. } = &art.ty
+                        && let [unit] = args.as_slice()
+                    {
+                        if !type_arg_dim(unit).compatible(&want.pow_const(Frac::from_int(2))) {
+                            self.dim_error(
+                                arg.value.span,
+                                "covariance matrix entries require the square of the observable dimension".into(),
+                            );
+                        }
                     } else {
                         self.infer(&arg.value, scope);
                     }
