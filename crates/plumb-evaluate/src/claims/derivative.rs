@@ -333,10 +333,22 @@ pub fn collect_non_structural_terms<'p>(
     ranges: Option<&BTreeMap<String, Interval>>,
     out: &mut BTreeSet<String>,
 ) -> bool {
-    fn walk(s: &Scalar, out: &mut BTreeSet<String>, depth: u32, normalized_calls: bool) {
+    type Seen = BTreeMap<Scalar, u32>;
+    fn walk(
+        s: &Scalar,
+        out: &mut BTreeSet<String>,
+        seen: &mut Seen,
+        depth: u32,
+        normalized_calls: bool,
+    ) {
         let Some(depth) = depth.checked_sub(1) else {
             return;
         };
+        // Repeated subterms add nothing unless they now have more depth to explore.
+        if seen.get(s).is_some_and(|explored| *explored >= depth) {
+            return;
+        }
+        seen.insert(s.clone(), depth);
         if !has_free_symbol(s) {
             if let Some((q, pc)) = s.exact_pc(&Symbols::new())
                 && (q.is_zero() || (pc == 0 && is_structural_rational(&q)))
@@ -346,7 +358,9 @@ pub fn collect_non_structural_terms<'p>(
             out.insert(format!("{s:?}"));
             return;
         }
-        let visit = |s, out: &mut BTreeSet<String>| walk(s, out, depth, normalized_calls);
+        let visit = |s, out: &mut BTreeSet<String>, seen: &mut Seen| {
+            walk(s, out, seen, depth, normalized_calls)
+        };
         if let Some(ratio) = Ratio::normalize(s, normalized_calls) {
             for (monomial, coeff) in ratio.num.0.iter().chain(ratio.den.0.iter()) {
                 if !is_structural_rational(coeff) {
@@ -354,30 +368,30 @@ pub fn collect_non_structural_terms<'p>(
                 }
                 for atom in monomial.keys() {
                     if !has_free_symbol(atom) {
-                        visit(atom, out);
+                        visit(atom, out, seen);
                         continue;
                     }
                     match atom {
                         Scalar::Call(_, args) => {
                             for arg in args {
-                                visit(arg, out);
+                                visit(arg, out, seen);
                             }
                         }
                         Scalar::Power(a, b) => {
-                            visit(a, out);
-                            visit(b, out);
+                            visit(a, out, seen);
+                            visit(b, out, seen);
                         }
                         Scalar::Integral { lo, hi, body, .. } => {
-                            visit(lo, out);
-                            visit(hi, out);
-                            visit(body, out);
+                            visit(lo, out, seen);
+                            visit(hi, out, seen);
+                            visit(body, out, seen);
                         }
                         Scalar::Sum(a, b)
                         | Scalar::Difference(a, b)
                         | Scalar::Product(a, b)
                         | Scalar::Quotient(a, b) => {
-                            visit(a, out);
-                            visit(b, out);
+                            visit(a, out, seen);
+                            visit(b, out, seen);
                         }
                         Scalar::Number(_) | Scalar::Variable(_) | Scalar::Unsupported => {}
                     }
@@ -391,18 +405,18 @@ pub fn collect_non_structural_terms<'p>(
             | Scalar::Product(a, b)
             | Scalar::Quotient(a, b)
             | Scalar::Power(a, b) => {
-                visit(a, out);
-                visit(b, out);
+                visit(a, out, seen);
+                visit(b, out, seen);
             }
             Scalar::Call(_, args) => {
                 for arg in args {
-                    visit(arg, out);
+                    visit(arg, out, seen);
                 }
             }
             Scalar::Integral { lo, hi, body, .. } => {
-                visit(lo, out);
-                visit(hi, out);
-                visit(body, out);
+                visit(lo, out, seen);
+                visit(hi, out, seen);
+                visit(body, out, seen);
             }
             Scalar::Number(_) | Scalar::Variable(_) | Scalar::Unsupported => {}
         }
@@ -425,10 +439,10 @@ pub fn collect_non_structural_terms<'p>(
         .flatten()
         .map(|r| r.expression());
     if let Some(simplified) = fast.or_else(|| simplify_deep(&shielded, false)) {
-        walk(&simplified, out, 128, true);
+        walk(&simplified, out, &mut Seen::new(), 128, true);
         true
     } else {
-        walk(&shielded, out, 128, false);
+        walk(&shielded, out, &mut Seen::new(), 128, false);
         false
     }
 }
