@@ -1228,6 +1228,9 @@ pub trait Field: Clone + 'static {
     fn stable_definitions<'c>(_cx: &'c Ctx<'_>) -> Option<&'c RefCell<BTreeMap<String, Self>>> {
         None
     }
+    fn stable_argument(&self) -> Option<String> {
+        Some(q_canonical(self.constant()?.exact()?))
+    }
     fn as_mpoly(&self) -> Option<MPoly> {
         MPoly::lift(&self.constant()?)
     }
@@ -1454,6 +1457,15 @@ impl Field for V {
     }
     fn stable_definitions<'c>(cx: &'c Ctx<'_>) -> Option<&'c RefCell<BTreeMap<String, Self>>> {
         Some(&cx.stable_memo)
+    }
+    fn stable_argument(&self) -> Option<String> {
+        match self.scalar()? {
+            Real::Exact(q) => Some(q_canonical(q)),
+            Real::Approx(iv) if self.key.is_none() => {
+                Some(format!("[{},{}]", q_canonical(&iv.lo), q_canonical(&iv.hi)))
+            }
+            _ => None,
+        }
     }
 }
 
@@ -2369,6 +2381,8 @@ pub type IntegralKey = (plumb_syntax::span::Span, Vec<(String, String)>, String)
 #[doc(hidden)]
 pub type IntegralCache = BTreeMap<IntegralKey, BTreeMap<Q, Interval>>;
 
+pub(super) type StableCalls = Rc<RefCell<BTreeMap<String, V>>>;
+
 #[doc(hidden)]
 pub struct Ctx<'a> {
     pub(super) program: &'a ElaboratedProgram,
@@ -2385,7 +2399,7 @@ pub struct Ctx<'a> {
     pub(super) memo: RefCell<BTreeMap<String, V>>,
     pub(super) differentiating_root: Cell<bool>,
     /// Calls that read no parameter value, kept across parameter boxes.
-    stable_memo: RefCell<BTreeMap<String, V>>,
+    stable_memo: StableCalls,
     stable_models: RefCell<BTreeMap<String, Tm>>,
     pub(super) row_reads: Cell<u64>,
     pub(super) uncertain_interpolations: std::rc::Rc<Cell<u64>>,
@@ -2423,7 +2437,7 @@ impl Ctx<'_> {
             graph_quadrature: false,
             memo: RefCell::new(BTreeMap::new()),
             differentiating_root: Cell::new(false),
-            stable_memo: RefCell::new(BTreeMap::new()),
+            stable_memo: Default::default(),
             stable_models: RefCell::new(BTreeMap::new()),
             row_reads: Cell::new(0),
             uncertain_interpolations: Default::default(),
@@ -2477,6 +2491,10 @@ impl Ctx<'_> {
             self.graph_quadrature,
             self.differentiating_root.get(),
         )
+    }
+
+    pub(super) fn share_stable_calls(&mut self, calls: &StableCalls) {
+        self.stable_memo = Rc::clone(calls);
     }
 
     pub(super) fn read_globals(&self) {

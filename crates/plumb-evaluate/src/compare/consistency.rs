@@ -5,8 +5,8 @@ mod taylor;
 use super::validated::{Blocks, BoxConstraint, BoxFeasibility};
 use super::{
     BJet, ComparisonMemo, Ctx, Env, Ev, EvalError, EvalResult, Field, Halt, Kernel, Ldlt,
-    MAX_EVAL_NESTING, MPoly, Model, Noise, ObsRun, Planned, Real, Run, V, bounded_limit,
-    check_primitive_blocks, congruence, covariance_block, dot, evaluate_with_kernel,
+    MAX_EVAL_NESTING, MPoly, Model, Noise, ObsRun, Planned, Real, Run, StableCalls, V,
+    bounded_limit, check_primitive_blocks, congruence, covariance_block, dot, evaluate_with_kernel,
     left_null_basis, power, require_uncertainty, visit_names,
 };
 use super::{CovSandwich, GuardScan, Matrix};
@@ -1849,6 +1849,12 @@ fn evaluation_dependencies<'a>(
 type PredictionCache = VecDeque<(Vec<Interval>, BTreeMap<usize, Option<Real>>)>;
 type AffineRow = (Real, Vec<Q>);
 
+struct PredictionContext<'a> {
+    ctx: Ctx<'a>,
+    bindings: Env<'a, V>,
+    definitions: DefinitionMemo<V>,
+}
+
 struct Joint<'a> {
     program: &'a ElaboratedProgram,
     theory: Option<&'a ResolvedTheory>,
@@ -1858,6 +1864,7 @@ struct Joint<'a> {
     covariance: CovSandwich,
     factors: RefCell<FactorCache>,
     predictions: RefCell<PredictionCache>,
+    prediction_calls: StableCalls,
     prediction_axes: Vec<Vec<usize>>,
     affine_rows: Vec<OnceCell<Option<AffineRow>>>,
     integrals: IntegralMemo,
@@ -2020,6 +2027,7 @@ impl<'a> Joint<'a> {
             covariance,
             factors: RefCell::new(factors),
             predictions: Default::default(),
+            prediction_calls: Default::default(),
             prediction_axes,
             affine_rows,
             integrals: integrals.clone(),
@@ -2044,18 +2052,27 @@ impl<'a> Joint<'a> {
         self.parameters.certify_nonempty(&ctx, self.theory, search)
     }
 
-    fn predict(&self, rows: &[usize], values: &[Interval]) -> EvalResult<Vec<Real>> {
+    fn prediction_context(&self, values: &[Interval]) -> PredictionContext<'a> {
         let mut ctx = Ctx::new(self.program).with_rows(self.rows.len());
         ctx.graph_integrals = self.integrals.clone();
-        let globals = self
+        ctx.share_stable_calls(&self.prediction_calls);
+        let bindings = self
             .parameters
             .values(values)
             .map(|(name, value)| (name, V::new(value)))
             .collect();
+        PredictionContext {
+            ctx,
+            bindings,
+            definitions: DefinitionMemo::default(),
+        }
+    }
+
+    fn predict(&self, rows: &[usize], values: &[Interval]) -> EvalResult<Vec<Real>> {
         let mut cache = self.predictions.borrow_mut();
         let mut group_domains = vec![None; self.groups.len()];
-        let mut group_environments = (0..self.groups.len()).map(|_| None).collect::<Vec<_>>();
-        let definitions = DefinitionMemo::default();
+        let mut group_contexts = (0..self.groups.len()).map(|_| None).collect::<Vec<_>>();
+        let mut requested_context = None;
         rows.iter()
             .map(|&i| {
                 let group = self.groups.partition_point(|rows| rows.end <= i);
@@ -2099,31 +2116,27 @@ impl<'a> Joint<'a> {
                         });
                     cache[index].1.insert(i, value);
                 };
+                let evaluate = |context: &PredictionContext<'_>| {
+                    self.rows[i]
+                        .evaluate_with_memo::<V>(
+                            &context.ctx,
+                            &context.bindings,
+                            Some(&context.definitions),
+                        )?
+                        .into_real()
+                };
                 if domain != values && !wide_failed {
-                    let (wider_context, wider, memo) = group_environments[group]
-                        .get_or_insert_with(|| {
-                            let wider = self
-                                .parameters
-                                .values(domain)
-                                .map(|(name, value)| (name, V::new(value)))
-                                .collect();
-                            let mut wider_context =
-                                Ctx::new(self.program).with_rows(self.rows.len());
-                            wider_context.graph_integrals = self.integrals.clone();
-                            (wider_context, wider, DefinitionMemo::default())
-                        });
-                    let wide = self.rows[i]
-                        .evaluate_with_memo::<V>(wider_context, wider, Some(memo))
-                        .and_then(V::into_real)
-                        .ok();
+                    let context = group_contexts[group]
+                        .get_or_insert_with(|| self.prediction_context(domain));
+                    let wide = evaluate(context).ok();
                     record(domain, wide.clone());
                     if let Some(value) = wide {
                         return Ok(value);
                     }
                 }
-                let value = self.rows[i]
-                    .evaluate_with_memo::<V>(&ctx, &globals, Some(&definitions))?
-                    .into_real()?;
+                let context =
+                    requested_context.get_or_insert_with(|| self.prediction_context(values));
+                let value = evaluate(context)?;
                 record(values, Some(value.clone()));
                 Ok(value)
             })
@@ -2227,7 +2240,11 @@ fn remember_stable<T: Field>(
         && cx.uncertain_interpolations.get() == interpolations
         && cx.global_reads() == global_reads
     {
-        memo.borrow_mut().insert(key, value.clone());
+        let mut memo = memo.borrow_mut();
+        if memo.len() >= 16_384 {
+            memo.pop_first();
+        }
+        memo.insert(key, value.clone());
     }
     Ok(value)
 }
@@ -2638,9 +2655,8 @@ impl<'a, T: Field> GraphEval<'a, T> {
         Ok(value)
     }
 
-    /// A call with exact arguments keeps its value for the context when it reads no parameter
-    /// value. Root finding derives its environments from the shape of the parameter values without
-    /// reading them, so that shape is part of the key.
+    /// Calls that read no parameter values can reuse their enclosures across contexts. Root
+    /// finding also inspects the shape of the parameter values, which is part of the key.
     fn stable_key(
         &self,
         def: &Def,
@@ -2653,10 +2669,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let arguments = def
             .params
             .iter()
-            .map(|param| {
-                let value = args.get(&param.name.text)?.constant()?;
-                Some(q_canonical(value.exact()?))
-            })
+            .map(|param| args.get(&param.name.text)?.stable_argument())
             .collect::<Option<Vec<_>>>()?;
         let shape: Vec<_> = self
             .globals
