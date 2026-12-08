@@ -1131,3 +1131,182 @@ fn an_arm_that_reads_a_shifted_sibling_prediction_is_blocked() {
         detail(&report, "through_sibling")
     );
 }
+
+const LDLT_AND_CONTOUR_SHIFTS: &str = r#"
+measurement ldlt_on_surrogate : demo.survival = 0.472366745 +- 0.00005 assuming stat.gaussian_reading
+measurement ldlt_four_sigma : demo.survival = 0.472566745 +- 0.00005 assuming stat.gaussian_reading
+measurement ldlt_seven_sigma : demo.survival = 0.472716745 +- 0.00005 assuming stat.gaussian_reading
+measurement ldlt_two_sigma_shared : demo.survival = 0.472466745 +- 0.00005 {
+  assuming stat.gaussian_reading
+  shared decay_surrogate_error along 1
+}
+measurement ldlt_four_sigma_shared : demo.survival = 0.472566745 +- 0.00005 {
+  assuming stat.gaussian_reading
+  shared decay_surrogate_error along 1
+}
+
+compare ldlt_within_error : ldlt_on_surrogate ~ decay
+  at k = 0.75
+  accept chi2 <= 9
+  by gaussian_ldlt
+compare ldlt_rescued_by_error : ldlt_four_sigma ~ decay
+  at k = 0.75
+  accept chi2 <= 9
+  by gaussian_ldlt
+compare ldlt_outside_error : ldlt_seven_sigma ~ decay
+  at k = 0.75
+  accept chi2 <= 9
+  by gaussian_ldlt
+compare ldlt_cancelled_pass : ldlt_two_sigma_shared ~ decay
+  at k = 0.75
+  accept chi2 <= 9
+  by gaussian_ldlt
+compare ldlt_cancelled_conflict : ldlt_four_sigma_shared ~ decay
+  at k = 0.75
+  accept chi2 <= 9
+  by gaussian_ldlt
+
+measurement limit_above_band : demo.survival {
+  value 0.4725
+  noise published_limit(confidence = 0.95)
+}
+measurement limit_in_band : demo.survival {
+  value 0.4723
+  noise published_limit(confidence = 0.95)
+}
+measurement limit_below_band : demo.survival {
+  value 0.4722
+  noise published_limit(confidence = 0.95)
+}
+measurement limit_shared_pass : demo.survival {
+  value 0.4724
+  shared decay_surrogate_error along 1
+  noise published_limit(confidence = 0.95)
+}
+measurement limit_shared_conflict : demo.survival {
+  value 0.4723
+  shared decay_surrogate_error along 1
+  noise published_limit(confidence = 0.95)
+}
+
+compare contour_limit_pass : limit_above_band ~ decay
+  at k = 0.75
+  by exclusion_contour
+compare contour_limit_rescued : limit_in_band ~ decay
+  at k = 0.75
+  by exclusion_contour
+compare contour_limit_conflict : limit_below_band ~ decay
+  at k = 0.75
+  by exclusion_contour
+compare contour_limit_cancelled_pass : limit_shared_pass ~ decay
+  at k = 0.75
+  by exclusion_contour
+compare contour_limit_cancelled_conflict : limit_shared_conflict ~ decay
+  at k = 0.75
+  by exclusion_contour
+
+inference interval_around_band : demo.survival {
+  noise published_interval(lower = 0.4722, upper = 0.4725, level = 0.9) assuming stat.gaussian_reading
+}
+inference interval_on_edge : demo.survival {
+  noise published_interval(lower = 0.4724, upper = 0.4726, level = 0.9) assuming stat.gaussian_reading
+}
+inference interval_beyond_band : demo.survival {
+  noise published_interval(lower = 0.4725, upper = 0.4727, level = 0.9) assuming stat.gaussian_reading
+}
+inference interval_shared : demo.survival {
+  shared decay_surrogate_error along 1
+  noise published_interval(lower = 0.4723, upper = 0.4724, level = 0.9) assuming stat.gaussian_reading
+}
+
+compare contour_interval_pass : interval_around_band ~ decay
+  at k = 0.75
+  by exclusion_contour
+compare contour_interval_rescued : interval_on_edge ~ decay
+  at k = 0.75
+  by exclusion_contour
+compare contour_interval_conflict : interval_beyond_band ~ decay
+  at k = 0.75
+  by exclusion_contour
+compare contour_interval_cancelled : interval_shared ~ decay
+  at k = 0.75
+  by exclusion_contour
+"#;
+
+#[test]
+fn gaussian_ldlt_and_exclusion_contour_carry_and_cancel_theory_shifts() {
+    let report = check(
+        &[SourceFile::new(
+            "main.plumb",
+            format!("{DOWNSTREAM}{LDLT_AND_CONTOUR_SHIFTS}"),
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+
+    for name in [
+        "ldlt_within_error",
+        "ldlt_cancelled_pass",
+        "contour_limit_pass",
+        "contour_limit_cancelled_pass",
+        "contour_interval_pass",
+        "contour_interval_cancelled",
+    ] {
+        expect(&report, name, "compared");
+    }
+
+    for name in [
+        "ldlt_rescued_by_error",
+        "contour_limit_rescued",
+        "contour_interval_rescued",
+    ] {
+        assert!(
+            matches!(
+                &report.findings[name].disposition,
+                Disposition::Evaluated {
+                    outcome: Outcome::SystematicsLimited { limited_by, .. }
+                } if limited_by.iter().any(|label| label.contains("decay_surrogate_error"))
+            ),
+            "{name}: {:?}",
+            report.findings[name]
+        );
+    }
+
+    for name in [
+        "ldlt_outside_error",
+        "ldlt_cancelled_conflict",
+        "contour_limit_conflict",
+        "contour_limit_cancelled_conflict",
+        "contour_interval_conflict",
+    ] {
+        expect(&report, name, "conflict");
+    }
+
+    // Cancellation collapses the box span to a single exact chi2.
+    let cancelled_measures = &report.findings["ldlt_cancelled_pass"].measures;
+    assert!(
+        cancelled_measures.contains_key("chi2") && !cancelled_measures.contains_key("chi2.hi"),
+        "{cancelled_measures:?}"
+    );
+    // The bounded shift is kept as a box interval, not folded into variance.
+    let rescued_measures = &report.findings["ldlt_rescued_by_error"].measures;
+    assert!(
+        rescued_measures.contains_key("chi2.lo") && rescued_measures.contains_key("chi2.hi"),
+        "{rescued_measures:?}"
+    );
+
+    for name in [
+        "ldlt_within_error",
+        "contour_limit_pass",
+        "contour_interval_pass",
+    ] {
+        assert!(
+            report.findings[name]
+                .assumptions
+                .assumptions
+                .contains_key("numeric.decay_surrogate"),
+            "{name}: {:?}",
+            report.findings[name].assumptions
+        );
+    }
+}
