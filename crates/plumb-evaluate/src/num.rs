@@ -2858,6 +2858,7 @@ fn ldlt_factor_component_bareiss(
     common_den: &BigInt,
     l: &mut [Vec<Q>],
     d: &mut [Q],
+    forward: Option<&mut Vec<BareissForward>>,
 ) -> bool {
     let k = comp.len();
     let mut m: Vec<Vec<BigInt>> = Vec::with_capacity(k);
@@ -2921,10 +2922,91 @@ fn ldlt_factor_component_bareiss(
         }
         prev_pivot = pivot;
     }
+    if let Some(forward) = forward {
+        forward.push(BareissForward {
+            rows: comp.to_vec(),
+            matrix: m,
+        });
+    }
     true
 }
 
 pub fn ldlt_factor(cov: &[Vec<Q>]) -> Option<(Vec<Vec<Q>>, Vec<Q>)> {
+    factor_covariance(cov, None)
+}
+
+#[derive(Clone)]
+pub(crate) struct BareissForward {
+    pub(crate) rows: Vec<usize>,
+    matrix: Vec<Vec<BigInt>>,
+}
+
+impl BareissForward {
+    pub(crate) fn restrict(&self, rows: &[usize]) -> Option<Self> {
+        let rows = self
+            .rows
+            .iter()
+            .map(|r| rows.binary_search(r).ok())
+            .collect::<Option<Vec<_>>>()?;
+        Some(Self {
+            rows,
+            matrix: self.matrix.clone(),
+        })
+    }
+
+    pub(crate) fn solve(&self, rhs: &[&Q]) -> Option<Vec<Q>> {
+        let mut common_den = BigInt::one();
+        for r in rhs {
+            common_den = bigint_lcm(&common_den, r.denom());
+            if common_den.bits() > 512 {
+                return None;
+            }
+        }
+        let mut work: Vec<_> = rhs
+            .iter()
+            .map(|r| r.numer() * (&common_den / r.denom()))
+            .collect();
+        let one = BigInt::one();
+        let mut prev = &one;
+        let mut solved = Vec::with_capacity(work.len());
+        for j in 0..work.len() {
+            // Apply the stored Bareiss eliminations to the augmented column. Before each
+            // update, work[j] is the forward solution scaled by the preceding pivot and RHS denominator.
+            let pivot = &self.matrix[j][j];
+            let (done, pending) = work.split_at_mut(j + 1);
+            let z = &done[j];
+            solved.push(Q::new(z.clone(), prev * &common_den));
+            for (r, row) in pending.iter_mut().zip(&self.matrix[j + 1..]) {
+                if r.is_zero() && (z.is_zero() || row[j].is_zero()) {
+                    continue;
+                }
+                let numerator = pivot * &*r - &row[j] * z;
+                *r = if prev.is_one() {
+                    numerator
+                } else {
+                    numerator / prev
+                };
+            }
+            prev = pivot;
+        }
+        Some(solved)
+    }
+}
+
+type CovarianceFactors = (Vec<Vec<Q>>, Vec<Q>);
+
+pub(crate) fn ldlt_factor_with_forward(
+    cov: &[Vec<Q>],
+) -> Option<(CovarianceFactors, Vec<BareissForward>)> {
+    let mut forward = Vec::new();
+    let factors = factor_covariance(cov, Some(&mut forward))?;
+    Some((factors, forward))
+}
+
+fn factor_covariance(
+    cov: &[Vec<Q>],
+    mut forward: Option<&mut Vec<BareissForward>>,
+) -> Option<CovarianceFactors> {
     let n = cov.len();
     if n == 0 || cov.iter().any(|row| row.len() != n) {
         return None;
@@ -2981,7 +3063,14 @@ pub fn ldlt_factor(cov: &[Vec<Q>]) -> Option<(Vec<Vec<Q>>, Vec<Q>)> {
             }
         }
         let ok = if use_bareiss {
-            ldlt_factor_component_bareiss(cov, &comp, &common_den, &mut l, &mut d)
+            ldlt_factor_component_bareiss(
+                cov,
+                &comp,
+                &common_den,
+                &mut l,
+                &mut d,
+                forward.as_deref_mut(),
+            )
         } else {
             ldlt_factor_component_rational(cov, &comp, &mut l, &mut d)
         };

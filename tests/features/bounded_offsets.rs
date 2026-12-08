@@ -149,6 +149,66 @@ compare early_and_ladder_with_t1: compressed_with_tangent_error, pantheon_plus_c
     );
 }
 
+#[test]
+fn joint_whitening_preserves_exact_bounded_scores() {
+    use plumb::check::{MemoryStore, check_with_modules};
+    use plumb::domain::{Disposition, RefusalReason};
+    use plumb::syntax::span::SourceFile;
+    use sha2::{Digest, Sha256};
+    use std::collections::BTreeMap;
+
+    let mut store = MemoryStore::default();
+    let axes = br#"{"schema_version":"plumb.axis_manifest/v1","id":"axes","items":[{"id":"a","role":"first","unit":"1","coordinate":""}]}"#;
+    for (path, data) in [("axes.json", axes.as_slice()), ("cov.csv", b"1\n0.2\n")] {
+        store.insert_path(path, format!("{:x}", Sha256::digest(data)), data.to_vec());
+    }
+    let source = r#"
+role first: Dimensionless
+role second: Dimensionless
+artifact ax: Axes from "axes.json" rows 1
+artifact matrix: CSV layout count_prefixed delimiter " " from "cov.csv" axes ax, ax
+measurement a: first {
+  value 1
+  noise gaussian(cov = matrix)
+  bounded offset: abs(delta) <= 1/2 along 1
+}
+measurement b: second = 1 +- 1 {}
+correlated calibration: a, b cov 1/5
+theory zero {
+  predict first = 0
+  predict second = 0
+}
+compare pass: a, b ~ zero accept chi2 <= 25/16 by consistency_graph
+compare conflict: a, b ~ zero accept chi2 < 25/16 by consistency_graph
+"#;
+    let check = |source: &str| {
+        let report = check_with_modules(
+            &[SourceFile::new("whitening.plumb", source)],
+            &BTreeMap::new(),
+            &store,
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        report
+    };
+    let report = check(source);
+    assert_eq!(
+        report.findings["pass"].disposition.class_key(),
+        "systematics_limited"
+    );
+    assert_eq!(
+        report.findings["conflict"].disposition.class_key(),
+        "conflict"
+    );
+    let report = check(&source.replace("cov 1/5", "cov 1"));
+    assert!(matches!(
+        report.findings["pass"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::NonPositiveDefiniteCovariance,
+            ..
+        }
+    ));
+}
+
 // The Valcin age carries a 0.23 Gyr stellar-scale bound beside its 0.25 Gyr width.
 // At 12.76 Gyr the central chi2 is 11.56 and the shifted chi2 is 6.15; at 12.6 Gyr
 // even the shifted chi2 exceeds 9. The marginal check and the dense joint check, which

@@ -187,7 +187,7 @@ fn non_spd(detail: &str) -> Halt {
 
 fn exact_factor(matrix: &Matrix) -> Run<Ldlt> {
     ldlt_factor(matrix)
-        .map(|(l, d)| Ldlt { l, d })
+        .map(|(l, d)| Ldlt::new(l, d))
         .ok_or_else(|| non_spd("precision matrix must be symmetric positive definite"))
 }
 

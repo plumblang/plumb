@@ -1,6 +1,7 @@
 use super::*;
 use crate::linalg::{CertError, EXACT_LDLT_MAX_N, ProjectedSpdCertificate, SpdCertificate, small};
 use plumb_domain::data::DenseArtifact;
+use std::cell::OnceCell;
 use std::rc::Rc;
 
 impl From<CertError> for Halt {
@@ -183,7 +184,7 @@ impl Factor {
                 }
                 let factor = |m: &Matrix| {
                     ldlt_factor(m)
-                        .map(|(l, d)| Self::Exact(Ldlt { l, d }))
+                        .map(|(l, d)| Self::Exact(Ldlt::new(l, d)))
                         .ok_or_else(|| {
                             Halt::Blocked(
                                 RefusalReason::NonPositiveDefiniteCovariance,
@@ -409,12 +410,14 @@ impl Factor {
                 _ => unreachable!(),
             });
         }
+        if let Self::Exact(f) = self {
+            return Ok(f.gram(cols));
+        }
         Ok(cols
             .iter()
             .map(|a| {
                 cols.iter()
                     .map(|b| match self {
-                        Self::Exact(f) => f.bilin(a, b).iv(),
                         Self::Diagonal(s) => a.iter().zip(b).zip(s).fold(
                             Interval::from_int(0),
                             |sum, ((a, b), s)| {
@@ -736,6 +739,7 @@ pub struct Blocks {
     groups: Vec<Vec<usize>>,
     factors: Rc<Vec<Factor>>,
     responses: Vec<Vec<Vec<Real>>>,
+    whitened: Vec<OnceCell<WhitenedGram>>,
     normals: usize,
     boxes: Vec<BoxCoordinate>,
 }
@@ -853,7 +857,7 @@ impl Blocks {
                 other => other,
             };
             if joint.hi.is_none() && joint.lo.len() <= EXACT_LDLT_MAX_N {
-                let (full_l, full_d) = ldlt_factor(&joint.lo).ok_or_else(|| {
+                let full = Ldlt::factor(&joint.lo).ok_or_else(|| {
                     Halt::Blocked(
                         RefusalReason::NonPositiveDefiniteCovariance,
                         None,
@@ -869,10 +873,7 @@ impl Blocks {
                             .flat_map(|&i| ranges[i].clone())
                             .collect::<Vec<_>>();
                         if rows.iter().copied().eq(0..n) {
-                            return Ok(Factor::Exact(Ldlt {
-                                l: full_l.clone(),
-                                d: full_d.clone(),
-                            }));
+                            return Ok(Factor::Exact(full.clone()));
                         }
                         let mut in_rows = vec![false; n];
                         for &r in &rows {
@@ -885,26 +886,19 @@ impl Blocks {
                                 .all(|(j, v)| in_rows[j] || v.is_zero())
                         });
                         if decoupled {
-                            let l = rows
-                                .iter()
-                                .map(|&i| rows.iter().map(|&j| full_l[i][j].clone()).collect())
-                                .collect();
-                            let d = rows.iter().map(|&i| full_d[i].clone()).collect();
-                            return Ok(Factor::Exact(Ldlt { l, d }));
+                            return Ok(Factor::Exact(full.decoupled_subset(&rows)));
                         }
                         let sub: Matrix = rows
                             .iter()
                             .map(|&i| rows.iter().map(|&j| joint.lo[i][j].clone()).collect())
                             .collect();
-                        ldlt_factor(&sub)
-                            .map(|(l, d)| Factor::Exact(Ldlt { l, d }))
-                            .ok_or_else(|| {
-                                Halt::Blocked(
-                                    RefusalReason::NonPositiveDefiniteCovariance,
-                                    None,
-                                    "invalid primitive covariance".into(),
-                                )
-                            })
+                        Ldlt::factor(&sub).map(Factor::Exact).ok_or_else(|| {
+                            Halt::Blocked(
+                                RefusalReason::NonPositiveDefiniteCovariance,
+                                None,
+                                "invalid primitive covariance".into(),
+                            )
+                        })
                     })
                     .collect::<Run<_>>()?;
             } else if joint.hi.is_none() {
@@ -970,6 +964,7 @@ impl Blocks {
             )));
         }
         Ok(Self {
+            whitened: (0..groups.len()).map(|_| OnceCell::new()).collect(),
             groups,
             factors: Rc::new(factors),
             responses,
@@ -1016,6 +1011,7 @@ impl Blocks {
             groups: self.groups.clone(),
             factors: self.factors.clone(),
             responses,
+            whitened: (0..self.groups.len()).map(|_| OnceCell::new()).collect(),
             normals: self.normals,
             boxes,
         }
@@ -1051,11 +1047,16 @@ impl Blocks {
             .iter()
             .zip(&self.responses)
             .zip(&self.groups)
-            .map(|((f, cols), group)| {
-                let r = group
+            .zip(&self.whitened)
+            .map(|(((f, cols), group), whitened)| {
+                let r: Vec<_> = group
                     .iter()
                     .flat_map(|&i| residuals[i].iter().cloned())
                     .collect();
+                if let Factor::Exact(factor) = f {
+                    let fixed = whitened.get_or_init(|| factor.whiten_gram(cols));
+                    return Ok(factor.residual_gram(&r, fixed));
+                }
                 let inputs = std::iter::once(r)
                     .chain(cols.iter().cloned())
                     .collect::<Vec<_>>();

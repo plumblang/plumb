@@ -192,7 +192,7 @@ impl<'a> Kernel<'a> {
         }
         let factor = |matrix: &Matrix| {
             ldlt_factor(matrix)
-                .map(|(l, d)| Ldlt { l, d })
+                .map(|(l, d)| Ldlt::new(l, d))
                 .ok_or_else(|| {
                     Halt::Blocked(
                         RefusalReason::NonPositiveDefiniteCovariance,
@@ -318,7 +318,7 @@ impl<'a> Kernel<'a> {
         let (l, d) = ldlt_factor(&congruence(&t, cov)).ok_or_else(|| {
             Halt::Failed("the profiled covariance lost positive definiteness".to_string())
         })?;
-        let f = Ldlt { l, d };
+        let f = Ldlt::new(l, d);
         let rt: Vec<Real> = t
             .iter()
             .map(|row| {
@@ -955,15 +955,70 @@ pub(super) fn congruence(t: &[Vec<Q>], v: &[Vec<Q>]) -> Vec<Vec<Q>> {
         .collect()
 }
 
+#[derive(Clone)]
 pub(super) struct Ldlt {
     pub(super) l: Vec<Vec<Q>>,
     pub(super) d: Vec<Q>,
+    bareiss: Vec<crate::num::BareissForward>,
+}
+
+pub(super) struct WhitenedGram {
+    columns: Vec<Vec<Real>>,
+    gram: Vec<Vec<Interval>>,
 }
 
 impl Ldlt {
+    pub(super) fn new(l: Vec<Vec<Q>>, d: Vec<Q>) -> Self {
+        Self {
+            l,
+            d,
+            bareiss: Vec::new(),
+        }
+    }
+
+    pub(super) fn factor(cov: &[Vec<Q>]) -> Option<Self> {
+        let ((l, d), bareiss) = crate::num::ldlt_factor_with_forward(cov)?;
+        Some(Self { l, d, bareiss })
+    }
+
+    pub(super) fn decoupled_subset(&self, rows: &[usize]) -> Self {
+        let l = rows
+            .iter()
+            .map(|&i| rows.iter().map(|&j| self.l[i][j].clone()).collect())
+            .collect();
+        let d = rows.iter().map(|&i| self.d[i].clone()).collect();
+        let bareiss = self
+            .bareiss
+            .iter()
+            .filter_map(|c| c.restrict(rows))
+            .collect();
+        Self { l, d, bareiss }
+    }
+
     fn forward(&self, v: &[Real]) -> Vec<Real> {
+        let mut exact = if self.bareiss.is_empty() {
+            Vec::new()
+        } else {
+            vec![None; v.len()]
+        };
+        for component in &self.bareiss {
+            let rhs = component
+                .rows
+                .iter()
+                .map(|&i| v[i].exact())
+                .collect::<Option<Vec<_>>>();
+            if let Some(solved) = rhs.and_then(|rhs| component.solve(&rhs)) {
+                for (&i, value) in component.rows.iter().zip(solved) {
+                    exact[i] = Some(value);
+                }
+            }
+        }
         let mut y: Vec<Real> = Vec::with_capacity(v.len());
         for (i, vi) in v.iter().enumerate() {
+            if let Some(value) = exact.get_mut(i).and_then(Option::take) {
+                y.push(Real::Exact(value));
+                continue;
+            }
             let mut s = vi.clone();
             for (j, yj) in y.iter().enumerate() {
                 if !self.l[i][j].is_zero() {
@@ -983,13 +1038,62 @@ impl Ldlt {
     }
 
     pub(super) fn bilin(&self, u: &[Real], v: &[Real]) -> Real {
-        let (yu, yv) = (self.forward(u), self.forward(v));
-        yu.iter()
-            .zip(&yv)
+        self.whitened_bilin(&self.forward(u), &self.forward(v))
+    }
+
+    fn whitened_bilin(&self, u: &[Real], v: &[Real]) -> Real {
+        u.iter()
+            .zip(v)
             .zip(&self.d)
             .fold(Real::int(0), |acc, ((a, b), di)| {
                 acc.add(&a.mul(b).unscale(di).expect("positive pivot"))
             })
+    }
+
+    pub(super) fn gram(&self, columns: &[Vec<Real>]) -> Vec<Vec<Interval>> {
+        self.whiten_gram(columns).gram
+    }
+
+    pub(super) fn whiten_gram(&self, columns: &[Vec<Real>]) -> WhitenedGram {
+        let whitened: Vec<_> = columns.iter().map(|column| self.forward(column)).collect();
+        let mut gram = vec![vec![Interval::zero(); whitened.len()]; whitened.len()];
+        for (i, a) in whitened.iter().enumerate() {
+            for (j, b) in whitened[..=i].iter().enumerate() {
+                let entry = self.whitened_bilin(a, b).iv();
+                gram[j][i] = entry.clone();
+                gram[i][j] = entry;
+            }
+        }
+        WhitenedGram {
+            columns: whitened,
+            gram,
+        }
+    }
+
+    pub(super) fn residual_gram(
+        &self,
+        residual: &[Real],
+        fixed: &WhitenedGram,
+    ) -> Vec<Vec<Interval>> {
+        let residual = self.forward(residual);
+        let mut first = vec![self.whitened_bilin(&residual, &residual).iv()];
+        first.extend(
+            fixed
+                .columns
+                .iter()
+                .map(|col| self.whitened_bilin(&residual, col).iv()),
+        );
+        std::iter::once(first.clone())
+            .chain(
+                first
+                    .into_iter()
+                    .skip(1)
+                    .zip(&fixed.gram)
+                    .map(|(entry, row)| {
+                        std::iter::once(entry).chain(row.iter().cloned()).collect()
+                    }),
+            )
+            .collect()
     }
 }
 

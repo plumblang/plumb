@@ -1500,7 +1500,7 @@ impl FactorCache {
             return Some(Rc::clone(factor));
         }
         let (l, d) = ldlt_factor(matrix)?;
-        let factor = Rc::new(Ldlt { l, d });
+        let factor = Rc::new(Ldlt::new(l, d));
         if self.0.len() == 24 {
             self.0.pop_front();
         }
@@ -3174,7 +3174,7 @@ pub fn minimize_affine_box(
         limit: sweep_limit,
         exhausted: Cell::new(false),
     };
-    let result = minimize(&Ldlt { l, d }, base, columns, bounds, bounds, &sweeps);
+    let result = minimize(&Ldlt::new(l, d), base, columns, bounds, bounds, &sweeps);
     Some((result.point, result.lo, sweeps.exhaustion().is_some()))
 }
 
@@ -3706,10 +3706,7 @@ impl<'a> Problem<'a> {
                         cov = congruence(t, &cov);
                     }
                     if cov.is_empty() {
-                        Rc::new(Ldlt {
-                            l: vec![],
-                            d: vec![],
-                        })
+                        Rc::new(Ldlt::new(vec![], vec![]))
                     } else {
                         joint.factors.borrow_mut().get(&cov).expect(
                             "positive definite principal covariance and full rank projection",
