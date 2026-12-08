@@ -255,11 +255,14 @@
       ]
     },
     "theory-param": {
-      "begin": "^\\s*(?:(free)\\s+)?(?!(?:assume|assuming|def|predict)\\b)([A-Za-z_]\\w*)(?:\\s*(:)(?!=)|(?=\\s+(?:from|in)\\b))",
+      "begin": "^\\s*(?:(free)\\s+)?(?!(?:assume|assuming|def|predict)\\b)([A-Za-z_]\\w*)(?:\\s*\\(\\s*([A-Za-z_]\\w*)\\s+(in)\\s+([^()]*(?:\\([^()]*\\)[^()]*)*)\\))?(?:\\s*(:)(?!=)|(?=\\s+(?:from|in)\\b))",
       "beginCaptures": {
         "1": { "name": "keyword.other.clause.plumb" },
         "2": { "name": "variable.parameter.plumb" },
-        "3": { "name": "punctuation.separator.colon.plumb" }
+        "3": { "name": "variable.parameter.plumb" },
+        "4": { "name": "keyword.operator.wordlike.plumb" },
+        "5": { "patterns": [{ "include": "#expression" }] },
+        "6": { "name": "punctuation.separator.colon.plumb" }
       },
       "end": "(?<=\\s)(from)(?=\\s)|(?=\\bin\\b|--|\\}|$)",
       "endCaptures": { "1": { "name": "keyword.other.clause.plumb" } },
