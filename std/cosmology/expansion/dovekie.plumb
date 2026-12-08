@@ -6,7 +6,7 @@ scope std.cosmology.expansion.dovekie {
   limit price <= 12
   limit free_parameters <= 4
   alpha 0.05
-  allow regime.gl8_quadrature, regime.single_momentum_neutrino, regime.hyrec_camb_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022, calibration.dovekie_split, regime.template_near_fiducial, ontology.cold_dark_matter, calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
+  allow numeric.gl8_quadrature, regime.single_momentum_neutrino, regime.hyrec_camb_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022, calibration.dovekie_split, regime.template_near_fiducial, ontology.cold_dark_matter, calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
   check dovekie_sn: des_dovekie_split_sn accept chi2 <= 27
   check bao_desi_dr2: desi_dr2_bao accept chi2 <= 25
   check shoes_mb: shoes_2022_mb_marginal accept chi2 <= 9

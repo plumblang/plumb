@@ -11,9 +11,9 @@ fn quartic_optimizer_a_cannot_share_a_magnitude_between_calibration_and_shape() 
     fs::write(
         workspace.path().join("referee.plumb"),
         "import std.astronomy.supernovae.pantheon_plus
-import std.cosmology.lcdm (regime.gl8_quadrature)
+import std.cosmology.lcdm (numeric.gl8_quadrature)
 scope local_magnitude {
-  allow calibration.pantheon_cepheid_distances, calibration.sn_standardization, calibration.pantheon_disjoint, regime.gl8_quadrature
+  allow calibration.pantheon_cepheid_distances, calibration.sn_standardization, calibration.pantheon_disjoint, numeric.gl8_quadrature
   check calibration: pantheon_plus_calibrator_mb accept chi2 <= 9
   check shape: pantheon_plus_disjoint_sn accept chi2 <= 40
 }",

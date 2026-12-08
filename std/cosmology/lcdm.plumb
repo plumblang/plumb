@@ -12,7 +12,7 @@ import std.cosmology.chronometers
 import std.cosmology.lss.growth
 import std.cosmology.lss.lensing
 
-assumption regime.gl8_quadrature: NumericalApproximation "Eight-point Gauss-Legendre distance and age evaluation, with residual checked at selected points only."
+assumption numeric.gl8_quadrature: NumericalApproximation "Eight-point Gauss-Legendre distance and age evaluation, with residual checked at selected points only."
 
 assumptions RegimeApproximation {
   regime.linearized_theta_star "First-order response at the DESI early-CMB mean densities. The 0.00002161 rad triangle bound combines the 0.0000215 rad flat T1 certificate in scripts/certify_theta.py at plumb-hubble 79c9fb92e0b4b2a791eb3288c64f59e5f10cbc46 with the affine coefficient change. It covers h in [0.6, 0.8], omega_b in [0.0214, 0.0234], omega_bc in [0.13, 0.15], and N_eff = 3.046 with the same background and recombination prescriptions. A uniform bound relative to a Boltzmann and recombination calculation remains open."
@@ -67,9 +67,9 @@ theory flat_lcdm_background {
   def theta = early_lcdm_theta_linear(little_h, baryons, matter_bc)
   def cosmic_age_gyr: Gyr = gl8_flat_age(H0, omega_m_total)
   predict lens.b1608_time_delay_distance = flat_lens_distance(dm_late(b1608_lens_redshift), b1608_lens_redshift, b1608_source_redshift, omega_m_total)
-    assuming regime.flat_lcdm_background, regime.gl8_quadrature, ontology.b1608_lensing_gravity, regime.b1608_lens_profile, regime.b1608_stellar_kinematics, calibration.b1608_external_convergence
+    assuming regime.flat_lcdm_background, numeric.gl8_quadrature, ontology.b1608_lensing_gravity, regime.b1608_lens_profile, regime.b1608_stellar_kinematics, calibration.b1608_external_convergence
   predict lens.he0435_time_delay_distance = flat_lens_distance(dm_late(he0435_lens_redshift), he0435_lens_redshift, he0435_source_redshift, omega_m_total)
-    assuming regime.flat_lcdm_background, regime.gl8_quadrature, stat.he0435_posterior_transfer, ontology.he0435_lensing_gravity, regime.he0435_lens_profile, regime.he0435_stellar_kinematics, regime.he0435_effective_distance, calibration.he0435_external_convergence
+    assuming regime.flat_lcdm_background, numeric.gl8_quadrature, stat.he0435_posterior_transfer, ontology.he0435_lensing_gravity, regime.he0435_lens_profile, regime.he0435_stellar_kinematics, regime.he0435_effective_distance, calibration.he0435_external_convergence
   predict acoustic assuming regime.linearized_theta_star, regime.early_cmb_compression, ontology.standard_bbn_recombination, regime.single_momentum_neutrino, regime.hyrec_camb_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022 {
     early.theta_star = theta
     cosmo.omega_b = baryons
@@ -81,7 +81,7 @@ theory flat_lcdm_background {
     assuming regime.bbn_equivalent_radiation, regime.fields_central_rates, calibration.primordial_helium_fit
   predict particle.delta_neff = dne
     assuming regime.bbn_equivalent_radiation
-  predict bao_ratios assuming regime.gl8_quadrature, regime.template_near_fiducial, ontology.cold_dark_matter, regime.single_momentum_neutrino, regime.hyrec_camb_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022 {
+  predict bao_ratios assuming numeric.gl8_quadrature, regime.template_near_fiducial, ontology.cold_dark_matter, regime.single_momentum_neutrino, regime.hyrec_camb_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022 {
     bao.d_m_over_r_d(z) = dm_late(z) / ruler
     bao.d_h_over_r_d(z) = c / (H_late(z) * ruler)
     bao.d_v_over_r_d(z) = (z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1 / 3)
@@ -91,11 +91,11 @@ theory flat_lcdm_background {
   predict sn.flow_magnitude = M_B - 5 mag * log10(H0 / 1 km/s/Mpc)
     assuming regime.r22_kinematic_q0j0, calibration.sn_standardization
   predict sn.pantheon_disjoint_mb(z) = obs_mu(dl_late(z), M_B)
-    assuming regime.gl8_quadrature, calibration.pantheon_disjoint
+    assuming numeric.gl8_quadrature, calibration.pantheon_disjoint
   predict cc.bc03_rate(z) = H_late(z)
     assuming calibration.cc_bc03, regime.stellar_clock
   predict age.globular_cluster = cosmic_age_gyr - delay
-    assuming regime.gl8_quadrature, calibration.cluster_clock
+    assuming numeric.gl8_quadrature, calibration.cluster_clock
 }
 
 -- Flat LCDM growth at z=0.706 with gamma=6/11 and the DES S8 pivot.

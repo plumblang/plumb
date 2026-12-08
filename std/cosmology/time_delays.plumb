@@ -8,7 +8,7 @@ scope std.cosmology.time_delays {
   limit price <= 12
   limit free_parameters <= 4
   alpha 0.05
-  allow regime.flat_lcdm_background, regime.gl8_quadrature, ontology.b1608_lensing_gravity, regime.b1608_lens_profile, regime.b1608_stellar_kinematics, calibration.b1608_external_convergence, stat.he0435_posterior_transfer, ontology.he0435_lensing_gravity, regime.he0435_lens_profile, regime.he0435_stellar_kinematics, regime.he0435_effective_distance, calibration.he0435_external_convergence
+  allow regime.flat_lcdm_background, numeric.gl8_quadrature, ontology.b1608_lensing_gravity, regime.b1608_lens_profile, regime.b1608_stellar_kinematics, calibration.b1608_external_convergence, stat.he0435_posterior_transfer, ontology.he0435_lensing_gravity, regime.he0435_lens_profile, regime.he0435_stellar_kinematics, regime.he0435_effective_distance, calibration.he0435_external_convergence
   check b1608: bonvin_2017_b1608_656_dt accept chi2 <= 3.841
   check he0435: bonvin_2017_he0435_1223_dt accept chi2 <= 3.841
 }

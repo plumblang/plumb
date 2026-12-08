@@ -15,5 +15,5 @@ theory quartic_optimizer_a {
   predict sn.m_b_pantheon_plus = M_B
     assuming regime.cand.emg_stars, calibration.pantheon_cepheid_distances, calibration.sn_standardization
   predict sn.pantheon_disjoint_mb(z) = obs_mu(dl(z), M_B)
-    assuming regime.cand.emg_stars, regime.cand.emg_distance, regime.gl8_quadrature, calibration.pantheon_disjoint
+    assuming regime.cand.emg_stars, regime.cand.emg_distance, numeric.gl8_quadrature, calibration.pantheon_disjoint
 }

@@ -18,7 +18,7 @@ theory fixed_dovekie_geometry extends fixed_primary_geometry {
   little_h in [0.685776, 0.685776]
   bc in [0.1432926, 0.1432926]
   des_offset in [-1, 0.3] mag
-  predict split assuming calibration.dovekie_split, regime.gl8_quadrature {
+  predict split assuming calibration.dovekie_split, numeric.gl8_quadrature {
     sn.dovekie_des_modulus(z) = obs_mu(dl_late(z), des_offset)
     sn.dovekie_legacy_modulus(z) = dovekie_des_modulus(z)
   }
