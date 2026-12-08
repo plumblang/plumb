@@ -99,7 +99,7 @@ pub struct Report {
     pub backend_point: Option<plumb_domain::verdict::BackendPoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit_summary: Option<plumb_domain::AuditSummary>,
-    pub axiom_summary: plumb_domain::assumption::AxiomSummary,
+    pub axiom_summary: plumb_domain::AxiomSummary,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open_goals: Vec<plumb_domain::OpenGoal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1355,7 +1355,7 @@ fn record_discharges(
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned)
                 .collect();
-            a.discharged_by = Some(plumb_domain::assumption::DischargedBy {
+            a.discharged_by = Some(plumb_domain::DischargedBy {
                 claim: d.dotted(),
                 checker: checker.clone(),
                 theorem,

@@ -434,7 +434,7 @@ pub struct AuditBody {
     pub backend_point: Option<BackendPoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit_summary: Option<AuditSummary>,
-    pub axiom_summary: super::assumption::AxiomSummary,
+    pub axiom_summary: crate::assumption::AxiomSummary,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open_goals: Vec<super::OpenGoal>,
     pub schema_version: String,

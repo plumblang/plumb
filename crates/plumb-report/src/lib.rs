@@ -1,7 +1,6 @@
-use plumb_domain::assumption::{AxiomReport, DischargedBy};
 use plumb_domain::{
-    AssumptionKind, AuditBody, ComparisonVerdict, Disposition, Finding, GoalKind, OpenGoal,
-    Outcome, Receipt,
+    AssumptionKind, AuditBody, AxiomReport, ComparisonVerdict, DischargedBy, Disposition, Finding,
+    GoalKind, OpenGoal, Outcome, Receipt,
 };
 
 pub fn render_terminal_summary(body: &AuditBody) -> String {

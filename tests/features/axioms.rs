@@ -1,5 +1,6 @@
-use plumb::domain::assumption::{AxiomBucket, AxiomReport, DischargedBy};
-use plumb::domain::{Assumption, AssumptionKind, AssumptionLedger};
+use plumb::domain::{
+    Assumption, AssumptionKind, AssumptionLedger, AxiomBucket, AxiomReport, DischargedBy,
+};
 use plumb::evaluate::ledger::axiom_report;
 use serde_json::Value;
 use std::fs;

@@ -1,7 +1,6 @@
 use crate::graph::{Lexical, Node, Target, bridge_theory, resolve, resolve_global};
 use crate::roles::{ModelRef, Owner, Plan, compare_plan, model_ref, standalone_bridge_grants};
-use plumb_domain::assumption::AxiomReport;
-use plumb_domain::{Assumption, AssumptionKind, AssumptionLedger};
+use plumb_domain::{Assumption, AssumptionKind, AssumptionLedger, AxiomReport};
 use plumb_syntax::ast::{Binding, BindingValue, Expr, Goal, Judge, Path, Prop, Stage};
 use plumb_syntax::ir::{
     ElaboratedProgram, ResolvedBridge, ResolvedClaim, ResolvedCompare, ResolvedProgram,

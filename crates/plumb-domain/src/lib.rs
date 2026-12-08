@@ -2,15 +2,18 @@ pub mod assumption;
 pub mod data;
 pub mod factor;
 pub mod goals;
-pub mod names;
-pub use factor::{Factor, FactorAxis, FactorDomainBound, IntervalBound};
-pub use goals::{GoalKind, OpenGoal, ResolutionPath};
 pub mod json;
+pub mod names;
 mod store;
 pub mod units;
 pub mod verdict;
 
-pub use assumption::{Assumption, AssumptionId, AssumptionKind, AssumptionLedger};
+pub use assumption::{
+    Assumption, AssumptionId, AssumptionKind, AssumptionLedger, AxiomBucket, AxiomCounts,
+    AxiomReport, AxiomSummary, DischargedBy,
+};
+pub use factor::{Factor, FactorAxis, FactorDomainBound, IntervalBound};
+pub use goals::{GoalKind, OpenGoal, ResolutionPath};
 pub use json::{StrictJsonError, parse_json_strict};
 pub use store::ArtifactStore;
 pub use verdict::{
