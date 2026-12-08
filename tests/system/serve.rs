@@ -297,6 +297,18 @@ fn serve_rejects_malformed_requests_and_stays_alive() {
         assert_eq!(response["id"], Value::Null);
         assert_eq!(response["error"]["code"], "parse_error");
     }
+    for backend in ["class", "camb"] {
+        let response = session.call(
+            19,
+            "audit",
+            json!({"target": "a.plumb", backend: backend, "locked": true}),
+        );
+        assert_eq!(response["error"]["code"], "invalid_params", "{response}");
+        assert_eq!(
+            response["error"]["message"],
+            format!("`locked` requires `{backend}_sha256` to pin the backend executable")
+        );
+    }
     let shown = session.call(10, "show", json!({"target": "certified_quadrature"}));
     assert_eq!(shown["exit_code"], 0);
     let missing = session.call(11, "show", json!({"target": "no_such_thing"}));

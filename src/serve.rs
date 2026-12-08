@@ -403,12 +403,17 @@ fn backend_params(p: &AuditParams) -> Result<(), String> {
     if let Some((pin, _, backend, _)) = pins.iter().find(|(_, pin, _, backend)| *pin && !backend) {
         return Err(format!("`{pin}` requires `{backend}`"));
     }
-    let backend = match (&p.class, &p.camb) {
+    let (backend, pinned) = match (&p.class, &p.camb) {
         (Some(_), Some(_)) => return Err("`camb` cannot be used with `class`".into()),
-        (Some(_), None) => "class",
-        (None, Some(_)) => "camb",
+        (Some(_), None) => ("class", p.class_sha256.is_some()),
+        (None, Some(_)) => ("camb", p.camb_sha256.is_some()),
         (None, None) => return Ok(()),
     };
+    if p.locked && !pinned {
+        return Err(format!(
+            "`locked` requires `{backend}_sha256` to pin the backend executable"
+        ));
+    }
     match (&p.witness, &p.fix) {
         (Some(_), _) => Err(format!("`{backend}` cannot be used with `witness`")),
         (_, Some(_)) => Err(format!("`{backend}` cannot be used with `fix`")),
