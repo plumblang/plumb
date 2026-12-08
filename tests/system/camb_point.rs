@@ -2,7 +2,7 @@
 
 use super::{assert_cli_refused, receipts::receipt_matches_schema};
 use num_traits::ToPrimitive;
-use plumb::domain::Receipt;
+use plumb::domain::{Disposition, Receipt, RefusalReason};
 use plumb::evaluate::num::q_from_str;
 use plumb::evidence::{sha256_file, sha256_hex};
 use plumb::runner::{load_receipt, lock_dir};
@@ -509,7 +509,7 @@ fn act_bands(column: usize) -> Vec<(String, usize, usize, f64)> {
         .collect()
 }
 
-fn write_act_point(dir: &Path, column: usize) {
+fn write_act_point(dir: &Path, column: usize, premises: &str) {
     let bands = act_bands(column);
     let mut spectra = vec![[1e-10, 1e-12, 0.0]; 7326];
     let mut bindings = String::new();
@@ -549,7 +549,7 @@ fn write_act_point(dir: &Path, column: usize) {
             "import std.cosmology.cmb.act_dr6_spectra\nimport std.cosmology.cmb.early_lcdm\ntheory proposal {{
   A_act in [1, 1]
   P_act in [1, 1]
-  assume ontology.standard_bbn_recombination, regime.lensed_primary_cmb_spectra, regime.act_dr6_foreground_model, calibration.act_dr6_lite_response
+  assume {premises}
 {bindings}{means}  predict cmb.act_dr6_tt_bandpower(band) = act_dr6_tt_response({}, A_act)
   predict cmb.act_dr6_te_bandpower(band) = act_dr6_te_response({}, A_act, P_act)
   predict cmb.act_dr6_ee_bandpower(band) = act_dr6_ee_response({}, A_act, P_act)
@@ -586,8 +586,9 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
             dir.path().join("lensed.txt").display()
         );
     let block = "std.cosmology.cmb.act_dr6_floor::early";
-    let run = |column| {
-        write_act_point(dir.path(), column);
+    let calibrated = "ontology.standard_bbn_recombination, regime.lensed_primary_cmb_spectra, regime.act_dr6_foreground_model, calibration.act_dr6_lite_response";
+    let run = |column, premises| {
+        write_act_point(dir.path(), column, premises);
         let pins = install_mock(dir.path(), &mock);
         success_receipt(
             dir.path(),
@@ -600,7 +601,7 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
             .arg("--no-cache"),
         )
     };
-    let shifted = run(3);
+    let shifted = run(3, calibrated);
     let point = shifted.body.backend_point.as_ref().unwrap();
     assert_eq!(point.quantities.len(), 3 * 5750);
     assert_eq!(point.quantities["tt576"].quantity, "camb.lensed_tt[576]");
@@ -609,10 +610,29 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
     assert!(finding.measures["supersession"].starts_with("planck_pr4_camspec_compressed -> "));
     assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
 
-    // Interval forward substitution through the 135 correlated bands widens the
-    // enclosure far beyond the six printed digits, so the LCDM point stays open.
-    let lcdm = run(2);
+    // The six printed digits of each multipole leave the LCDM point's chi2 within
+    // a few thousandths of 159.516, below the cut of 164.216.
+    let lcdm = run(2, calibrated);
     let finding = &lcdm.body.findings[block];
-    assert_eq!(finding.disposition.class_key(), "unresolved", "{finding:?}");
-    assert!(format!("{:?}", finding.disposition).contains("BoundTooLoose"));
+    assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+    let chi2 = |end: &str| {
+        q_from_str(&finding.measures[&format!("chi2.{end}")])
+            .unwrap()
+            .to_f64()
+            .unwrap()
+    };
+    assert!(159.51 < chi2("lo") && chi2("hi") < 159.53, "{finding:?}");
+
+    let uncalibrated = run(
+        2,
+        &calibrated.replace(", calibration.act_dr6_lite_response", ""),
+    );
+    assert!(matches!(
+        &uncalibrated.body.findings[block].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::IncompatibleConditioning,
+            blocked_by: Some(premise),
+            ..
+        } if premise == "calibration.act_dr6_lite_response"
+    ));
 }

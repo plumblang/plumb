@@ -36,6 +36,76 @@ mod tests {
         ));
     }
 
+    fn equicorrelated(n: usize, rho: f64) -> DenseArtifact {
+        dense(
+            n,
+            (0..n * n)
+                .map(|k| if k % (n + 1) == 0 { 1. } else { rho })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn spectral_floor_stays_below_the_smallest_eigenvalue() {
+        // (1 - rho) I + rho 11^T has smallest eigenvalue 1 - rho.
+        for (n, rho) in [
+            (40, 0.875),
+            (136, 0.875),
+            (40, 1. - 2f64.powi(-30)),
+            (3, 0.),
+        ] {
+            let cert = SpdCertificate::certify(&equicorrelated(n, rho)).unwrap();
+            let floor = cert.spectral_floor();
+            assert!(
+                cert.floor() <= floor && floor <= 1. - rho,
+                "{n} {rho} {floor}"
+            );
+            assert!(floor > (1. - rho) / 16., "{n} {rho} {floor}");
+        }
+        // Two copies of the same correlated pair give a doubled smallest eigenvalue 1/8.
+        let doubled = dense(
+            4,
+            vec![
+                1., 0.875, 0., 0., 0.875, 1., 0., 0., 0., 0., 1., 0.875, 0., 0., 0.875, 1.,
+            ],
+        );
+        let floor = SpdCertificate::certify(&doubled).unwrap().spectral_floor();
+        assert!(floor <= 0.125 && floor > 0.125 / 16., "{floor}");
+        assert!(matches!(
+            SpdCertificate::certify(&equicorrelated(2, 2.)),
+            Err(CertError::Indefinite(_))
+        ));
+    }
+
+    #[test]
+    fn interval_residuals_keep_a_correlated_gram_tight() {
+        let (n, rho) = (136, 0.875);
+        let cert = SpdCertificate::certify(&equicorrelated(n, rho)).unwrap();
+        let center: Vec<f64> = (0..n).map(|i| if i % 3 == 0 { 1. } else { -0.5 }).collect();
+        let radius = 2f64.powi(-18);
+        let gram = cert
+            .gram_scaled(std::slice::from_ref(&center), &[vec![radius; n]])
+            .unwrap();
+        // P^{-1} = (I - rho / (1 - rho + n rho) 11^T) / (1 - rho).
+        let chi2 = |x: &[f64]| {
+            let x: Vec<Q> = x.iter().map(|v| q(*v).unwrap()).collect();
+            let rho = q(rho).unwrap();
+            let sum: Q = x.iter().sum();
+            let norm: Q = x.iter().map(|v| v * v).sum();
+            let one = q_int(1);
+            let denominator = &one - &rho + q_int(n as i128) * &rho;
+            (norm - &rho / denominator * &sum * &sum) / (one - rho)
+        };
+        let corners = [
+            center.clone(),
+            center.iter().map(|v| v + radius).collect(),
+            center.iter().map(|v| v - radius.copysign(*v)).collect(),
+        ];
+        for corner in &corners {
+            enclose_tightly(&gram[0][0], &chi2(corner), 0.05);
+        }
+    }
+
     #[test]
     fn projects_rounded_rank_183_covariance() {
         let n = 255;

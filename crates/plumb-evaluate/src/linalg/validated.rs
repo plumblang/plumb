@@ -76,6 +76,7 @@ pub struct SpdCertificate {
     scales: Vec<f64>,
     spans: Vec<std::ops::Range<usize>>,
     floor: f64,
+    spectral_floor: std::sync::OnceLock<f64>,
     exact: bool,
 }
 
@@ -306,6 +307,7 @@ impl SpdCertificate {
             scales,
             spans,
             floor,
+            spectral_floor: std::sync::OnceLock::new(),
             exact,
         }
     }
@@ -315,6 +317,55 @@ impl SpdCertificate {
     }
     pub fn floor(&self) -> f64 {
         self.floor
+    }
+    /// A lower bound for the smallest eigenvalue of the scaled matrix, at least
+    /// `floor`, from a second factorization shifted just below an inverse-iteration
+    /// estimate of that eigenvalue.
+    pub fn spectral_floor(&self) -> f64 {
+        *self.spectral_floor.get_or_init(|| {
+            let n = self.scales.len();
+            let mut x: Vec<f64> = (0..n)
+                .map(|i| (i as f64 * 0.618_033_988_749_894_9).fract() - 0.5)
+                .collect();
+            let mut growth = 0.;
+            for _ in 0..16 {
+                let y: Vec<f64> = self
+                    .factor
+                    .solve::<1>(&[x])
+                    .into_iter()
+                    .map(|[v]| v)
+                    .collect();
+                growth = dot(&y, &y).sqrt();
+                if !growth.is_normal() {
+                    return self.floor;
+                }
+                x = y.into_iter().map(|v| v / growth).collect();
+            }
+            let band = self
+                .spans
+                .iter()
+                .enumerate()
+                .map(|(i, span)| (i - span.start).max(span.end - 1 - i))
+                .max()
+                .unwrap_or(0);
+            let norm = self
+                .a
+                .chunks_exact(n)
+                .map(|row| row.iter().fold(0., |sum, v| up(sum + v.abs())))
+                .fold(0., f64::max);
+            [0.5, 0.125]
+                .into_iter()
+                .map(|fraction| fraction / growth)
+                .find_map(|sigma| {
+                    let Ok(Ok(shifted)) = Lower::factor(&self.a, n, band, sigma) else {
+                        return None;
+                    };
+                    let floor =
+                        Self::cholesky_floor(&self.a, &shifted, n, band, sigma, self.exact, norm);
+                    floor.is_finite().then_some(floor)
+                })
+                .map_or(self.floor, |floor| floor.max(self.floor))
+        })
     }
     pub fn sigma(&self) -> f64 {
         cholesky_shift(self.scales.len())
@@ -511,6 +562,12 @@ impl SpdCertificate {
             .zip(radii)
             .map(|(c, r)| c.iter().chain(r).all(|v| *v == 0.))
             .collect();
+        // Interval residuals make the quadratic remainder the dominant width.
+        let floor = if entry_radii.is_none() && radii.iter().flatten().any(|r| *r > 0.) {
+            self.spectral_floor()
+        } else {
+            self.floor
+        };
         let k = columns.len();
         let mut gram = vec![vec![Interval::from_int(0); k]; k];
         for (i, _) in columns.iter().enumerate() {
@@ -525,7 +582,7 @@ impl SpdCertificate {
                     let err = up(up(ae + be)
                         + up(abs_upper(dot(&pi.abs_z, &radii[j]), g, n)
                             + abs_upper(dot(&pi.errors, &pj.abs_z), g, n)));
-                    let remainder = up(up(pi.norm * pj.norm) / self.floor);
+                    let remainder = up(up(pi.norm * pj.norm) / floor);
                     let lower = ((a + b).next_down() - err).next_down();
                     let upper = up(up(a + b) + err);
                     Ok(Interval::new(
