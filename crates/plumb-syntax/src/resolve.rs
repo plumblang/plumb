@@ -2953,6 +2953,13 @@ impl<'a> Resolver<'a> {
             return false;
         };
         self.record_reference(&key);
+        let key = self
+            .program
+            .symbol_origins
+            .get(&key)
+            .and_then(|(module, original)| self.names.exports.get(module)?.get(original))
+            .unwrap_or(&key)
+            .clone();
         if key != premise {
             self.rewrite(callee.span, vec![key, state.to_owned()]);
         }

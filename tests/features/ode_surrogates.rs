@@ -1,4 +1,4 @@
-use crate::ids;
+use crate::{cli, ids};
 use plumb::check::{MemoryStore, Report, check};
 use plumb::domain::{Disposition, Outcome, RefusalReason, UnresolvedReason};
 use plumb::evaluate::num::q_from_str;
@@ -677,6 +677,92 @@ fn a_claim_reads_the_solution_a_cited_surrogate_certificate_bounds() {
             report.diagnostics
         );
     }
+}
+
+const RENAMED_READS: &str = r#"
+claim survival_beyond_shadowed_bound: forall decay_error in [0, 0], 0.4723 < numeric.decay_surrogate.y(1, 0.75)
+  by surrogate_certificate
+claim survival_with_captured_surrogate: forall decay_hat in [0, 1], numeric.decay_surrogate.y(1, 0.75) > 0
+  by surrogate_certificate
+"#;
+
+#[test]
+fn a_claim_variable_cannot_rebind_a_name_of_a_certified_read() {
+    let report = check(
+        &[SourceFile::new(
+            "main.plumb",
+            format!("{DOWNSTREAM}{RENAMED_READS}"),
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    // The offsets bind outside the claim, so its variables cannot shrink the error bound.
+    expect(&report, "survival_beyond_shadowed_bound", "conflict");
+    refused(
+        &report,
+        "survival_with_captured_surrogate",
+        RefusalReason::Unsupported,
+    );
+}
+
+const READ_PREMISE: &str = r#"
+assumption numeric.survival_today : NumericalApproximation "Every certified history has 0.36 < y < 0.61 at t = 1."
+  states forall k in [0.5, 1], 0.36 < numeric.decay_surrogate.y(1, k) < 0.61
+claim survival_today discharges numeric.survival_today
+  by surrogate_certificate
+"#;
+
+#[test]
+fn a_surrogate_certificate_claim_discharges_a_premise_stated_through_certified_reads() {
+    let source = format!("{DOWNSTREAM}{READ_PREMISE}");
+    let report = check(
+        &[SourceFile::new("main.plumb", source.clone())],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    expect(&report, "survival_today", "conditional_result");
+    assert!(
+        report.findings["survival_today"]
+            .assumptions
+            .assumptions
+            .contains_key("numeric.decay_surrogate"),
+        "{:?}",
+        report.findings["survival_today"].assumptions
+    );
+    let axioms_report = axioms(&source);
+    assert_eq!(
+        ids(&axioms_report, "discharged"),
+        ["numeric.decay_surrogate", "numeric.survival_today"]
+    );
+}
+
+const CERTIFICATE_MODULE: &str = r#"
+def decay_hat(t, k) = 1 - k * t + (k * t)^2 / 2 - (k * t)^3 / 6 + (k * t)^4 / 24 - (k * t)^5 / 120 + (k * t)^6 / 720 - (k * t)^7 / 5040 + (k * t)^8 / 40320
+convention decay_error: Dimensionless = 0.0001
+assumption numeric.decay_surrogate : NumericalApproximation "The polynomial stays within decay_error of exp(-k t)."
+  states forall k in [0.5, 1], ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= decay_error
+claim decay_certificate discharges numeric.decay_surrogate
+  by ode_residual
+"#;
+
+#[test]
+fn another_module_cites_a_certified_solution() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("certificate.plumb"), CERTIFICATE_MODULE).unwrap();
+    fs::write(
+        dir.path().join("survival.plumb"),
+        "import certificate\nclaim survival_today: forall k in [0.5, 1], 0.36 < numeric.decay_surrogate.y(1, k) < 0.61\n  expect conditional_result\n  by surrogate_certificate\n",
+    )
+    .unwrap();
+    let out = cli(dir.path(), &["--json", "axioms", "survival.plumb"]);
+    assert!(out.status.success(), "{out:?}");
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(ids(&report, "discharged"), ["numeric.decay_surrogate"]);
+    assert_eq!(
+        report["discharged"][0]["discharged_by"]["checker"],
+        "ode_residual"
+    );
+    assert!(ids(&report, "open_premises").is_empty(), "{report}");
 }
 
 // decay_hat(1, 0.75) = 0.47236674513..., and every reading has sigma = decay_error / 2, so the

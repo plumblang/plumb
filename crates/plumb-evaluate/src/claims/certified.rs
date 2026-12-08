@@ -67,34 +67,27 @@ impl Tube<'_, '_> {
             .and_then(|value| value.exact())
     }
 
-    /// The offsets bind innermost, inside the claim's own `forall` boxes.
+    /// The offsets bind outermost, so the claim's `forall` variables cannot capture their bounds.
     fn wrap(&self, prop: Prop) -> Prop {
-        match prop {
-            Prop::Forall { var, domain, body } => Prop::Forall {
-                var,
-                domain,
-                body: Box::new(self.wrap(*body)),
-            },
-            body => self.offsets.iter().rev().fold(body, |body, (var, bound)| {
-                let span = bound.span;
-                Prop::Forall {
-                    var: var.clone(),
-                    domain: Domain::Interval {
-                        lo: Expr {
-                            kind: ExprKind::Unary {
-                                op: UnOp::Neg,
-                                operand: Box::new(bound.clone()),
-                            },
-                            span,
+        self.offsets.iter().rev().fold(prop, |body, (var, bound)| {
+            let span = bound.span;
+            Prop::Forall {
+                var: var.clone(),
+                domain: Domain::Interval {
+                    lo: Expr {
+                        kind: ExprKind::Unary {
+                            op: UnOp::Neg,
+                            operand: Box::new(bound.clone()),
                         },
-                        lo_closed: true,
-                        hi: bound.clone(),
-                        hi_closed: true,
+                        span,
                     },
-                    body: Box::new(body),
-                }
-            }),
-        }
+                    lo_closed: true,
+                    hi: bound.clone(),
+                    hi_closed: true,
+                },
+                body: Box::new(body),
+            }
+        })
     }
 
     fn prop(&mut self, prop: &mut Prop, binders: &mut Binders) -> Lowering<()> {
@@ -235,6 +228,25 @@ impl Tube<'_, '_> {
             self.parameter(&name, var, domain, &arg.value, binders)?;
         }
         let (surrogate, error) = self.piece(read.ode, read.state, &t, &name)?;
+        let own: Vec<&str> = std::iter::once(read.ode.var.text.as_str())
+            .chain(read.params.iter().map(|(var, _)| var.text.as_str()))
+            .collect();
+        let mut captured = None;
+        plumb_syntax::ast::free_names(surrogate, &mut own.clone(), &mut |path, _| {
+            if let [segment] = path.segments.as_slice()
+                && binders.iter().any(|(binder, _)| *binder == segment.text)
+            {
+                captured.get_or_insert_with(|| segment.text.clone());
+            }
+        });
+        if let Some(binder) = captured {
+            return refuse(
+                RefusalReason::Unsupported,
+                format!(
+                    "the surrogate of `{name}` reads `{binder}`, which a `forall` of the claim rebinds; rename the claim's variable"
+                ),
+            );
+        }
         let key = format!(
             "{name}({})",
             args.iter()
