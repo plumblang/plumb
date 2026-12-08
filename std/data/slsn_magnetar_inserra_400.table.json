@@ -1,7 +1,7 @@
 {
   "schema_version": "plumb.table/v1",
   "id": "slsn_magnetar_inserra_400",
-  "axis_manifest_sha256": "fa001cad9989feddcf9f379528f60170a055e3fd92976233bf2a8c100ac06d93",
+  "axis_manifest_sha256": "62b26ad46bbebe1581f4b7d07cf86901dc12dc8cd3b8b752c48685c0a2757a17",
   "columns": [
     "z",
     "subtype",

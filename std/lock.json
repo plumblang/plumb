@@ -598,10 +598,10 @@
     },
     "std.astronomy.supernovae.slsn_magnetar": {
       "path": "astronomy/supernovae/slsn_magnetar.plumb",
-      "sha256": "fcf684f3ad0f6602f69f9c149f0a91294a80c5521823b85ee2e264979208c5b8",
-      "byte_length": 12075,
-      "revision": 22,
-      "supersedes": 21,
+      "sha256": "86ed59f8aeab267973f1bd637763ef1b1a1fd3ebd193ea983ce5af4b18fd10d0",
+      "byte_length": 11267,
+      "revision": 23,
+      "supersedes": 22,
       "imports": [
         "std.core",
         "std.thermo",
@@ -615,9 +615,10 @@
     },
     "std.astronomy.supernovae.slsne": {
       "path": "astronomy/supernovae/slsne.plumb",
-      "sha256": "0870343b876000e41c719908034716490956472c2aeb51cc6f0c4bab4cd9774a",
-      "byte_length": 3781,
-      "revision": 1,
+      "sha256": "62451d7b474560ac27a6c10efa2bce4cee7d84dcff564b9e81332fb10150087b",
+      "byte_length": 4461,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": []
     },
@@ -4575,12 +4576,12 @@
     },
     "data/slsn_magnetar_inserra_400.axes.json": {
       "path": "data/slsn_magnetar_inserra_400.axes.json",
-      "sha256": "fa001cad9989feddcf9f379528f60170a055e3fd92976233bf2a8c100ac06d93",
-      "byte_length": 2959
+      "sha256": "62b26ad46bbebe1581f4b7d07cf86901dc12dc8cd3b8b752c48685c0a2757a17",
+      "byte_length": 2819
     },
     "data/slsn_magnetar_inserra_400.table.json": {
       "path": "data/slsn_magnetar_inserra_400.table.json",
-      "sha256": "198e600449c0fbde1a1fb8192cc95064d7ca1f4a19b8113ee1c5f975ab5df1e0",
+      "sha256": "950ca2606b2bb3fbf25f3e4a078408003ad80b57f7731124396b7f13b30cbb5e",
       "byte_length": 5223
     },
     "data/sn_type_ii_hamuy_pinto_cmb.axes.json": {

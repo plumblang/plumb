@@ -8,6 +8,11 @@ roles slsn {
   peak_decline_slope "Change in mean peak magnitude per magnitude of 30-day decline"
   peak_decline_intercept: mag "Intercept of mean peak absolute magnitude at zero decline"
   calibration_sample
+  catalog_event "Inserra Table 2 SLSN-I source identifier"
+  peak_phase: d "Rest-frame phase of the 400 nm light-curve maximum"
+  peak_400: mag "Rest-frame synthetic 400 nm AB absolute magnitude at maximum"
+  decline_400: mag "Increase in synthetic 400 nm AB magnitude after 30 rest-frame days"
+  inserra_residual: mag "Single-event peak magnitude relative to the Inserra population mean at its decline"
 }
 
 assumption regime.slsn_fast_unclassified: RegimeApproximation "SLSNe I passing the spectroscopic, light-curve and four-observable cuts of Inserra et al., excluding objects classified as slow"
@@ -57,3 +62,7 @@ theory inserra_peak_decline_reference {
   predict slsn.peak_at_half_mag_decline = inserra_mean_peak(0.5 mag)
   predict slsn.peak_at_one_mag_decline = inserra_mean_peak(1 mag)
 }
+
+rule slsn_inserra_magnitude_offset: (slsn.peak_400, slsn.decline_400) -> slsn.inserra_residual
+  requires regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+  = peak_400 - inserra_mean_peak(decline_400)
