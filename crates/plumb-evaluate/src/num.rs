@@ -2602,11 +2602,9 @@ pub fn adaptive_enclosure(
         let mut total = panels
             .iter()
             .fold(Interval::from_int(0), |acc, p| add(&acc, &p.enclosure));
+        // Sound enclosures of one integral always overlap; disjoint ones prove a panel unsound.
         if let Some(prev) = previous {
-            total = Interval::new(
-                q_max_clone(&total.lo, &prev.lo),
-                q_min_clone(&total.hi, &prev.hi),
-            );
+            total = total.intersection(&prev)?;
         }
         let allowed = tolerance.width_for(&total);
         if q_cmp(&total.width(), &allowed) != std::cmp::Ordering::Greater || stop(&total) {

@@ -360,6 +360,41 @@ mod adaptive_tests {
     }
 
     #[test]
+    fn a_refinement_disjoint_from_its_parent_refuses_instead_of_meeting() {
+        let refine = |children: Interval, retain_on_failure| {
+            adaptive_enclosure(
+                vec![(q_zero(), q_one())],
+                &QuadTolerance {
+                    abs: q_zero(),
+                    rel: q_zero(),
+                },
+                &QuadLimits {
+                    max_evals: 3,
+                    stall_after: 12,
+                    retain_on_failure,
+                },
+                |a, b| {
+                    Some(if (b - a) == q_one() {
+                        Interval::new(q_zero(), q_int(2)).into()
+                    } else {
+                        children.clone().into()
+                    })
+                },
+                |_| false,
+                |_| true,
+                Interval::add,
+            )
+        };
+        for retain in [false, true] {
+            assert_eq!(refine(Interval::point(q_int(3)), retain), None);
+            assert_eq!(
+                refine(Interval::new(q_int(1), q_int(2)), retain),
+                Some((Interval::point(q_int(2)), false))
+            );
+        }
+    }
+
+    #[test]
     fn quadrature_uses_remaining_evaluations_on_widest_offending_panel() {
         let mut evaluated = Vec::new();
         let tolerance = QuadTolerance {
