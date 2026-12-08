@@ -83,9 +83,19 @@ def slsn_400_ab_slope(t: d, energy: J, spin_time: s, diffusion: s, speed: km/s, 
   let hot = slsn_blackbody_temperature(energy / spin_time * 2 * kernel, speed * diffusion) in
   -2.5 mag / ln(10) * (2 / t + (if hot > floor then slsn_400_temperature_response(hot) / 4 else 1) * (log_slope - 2 / t))
 
+def slsn_halve(phase: d, lower: d, step: d): d = if phase < lower + step then lower else lower + step
+
+def slsn_halve4(phase: d, lower: d, width: d): d = slsn_halve(phase, slsn_halve(phase, slsn_halve(phase, slsn_halve(phase, lower, width / 2), width / 4), width / 8), width / 16)
+
 -- Round a proposed phase down to the grid of 2^22 steps across [lower, lower + width],
 -- so later quadratures run at exact points.
-def slsn_phase_grid(phase: d, lower: d, width: d): d = let g0 = lower in let g1 = if phase < g0 + width / 2 then g0 else g0 + width / 2 in let g2 = if phase < g1 + width / 4 then g1 else g1 + width / 4 in let g3 = if phase < g2 + width / 8 then g2 else g2 + width / 8 in let g4 = if phase < g3 + width / 16 then g3 else g3 + width / 16 in let g5 = if phase < g4 + width / 32 then g4 else g4 + width / 32 in let g6 = if phase < g5 + width / 64 then g5 else g5 + width / 64 in let g7 = if phase < g6 + width / 128 then g6 else g6 + width / 128 in let g8 = if phase < g7 + width / 256 then g7 else g7 + width / 256 in let g9 = if phase < g8 + width / 512 then g8 else g8 + width / 512 in let g10 = if phase < g9 + width / 1024 then g9 else g9 + width / 1024 in let g11 = if phase < g10 + width / 2048 then g10 else g10 + width / 2048 in let g12 = if phase < g11 + width / 4096 then g11 else g11 + width / 4096 in let g13 = if phase < g12 + width / 8192 then g12 else g12 + width / 8192 in let g14 = if phase < g13 + width / 16384 then g13 else g13 + width / 16384 in let g15 = if phase < g14 + width / 32768 then g14 else g14 + width / 32768 in let g16 = if phase < g15 + width / 65536 then g15 else g15 + width / 65536 in let g17 = if phase < g16 + width / 131072 then g16 else g16 + width / 131072 in let g18 = if phase < g17 + width / 262144 then g17 else g17 + width / 262144 in let g19 = if phase < g18 + width / 524288 then g18 else g18 + width / 524288 in let g20 = if phase < g19 + width / 1048576 then g19 else g19 + width / 1048576 in let g21 = if phase < g20 + width / 2097152 then g20 else g20 + width / 2097152 in let g22 = if phase < g21 + width / 4194304 then g21 else g21 + width / 4194304 in g22
+def slsn_phase_grid(phase: d, lower: d, width: d): d =
+  let g4 = slsn_halve4(phase, lower, width) in
+  let g8 = slsn_halve4(phase, g4, width / 16) in
+  let g12 = slsn_halve4(phase, g8, width / 256) in
+  let g16 = slsn_halve4(phase, g12, width / 4096) in
+  let g20 = slsn_halve4(phase, g16, width / 65536) in
+  slsn_halve(phase, slsn_halve(phase, g20, width / 2097152), width / 4194304)
 
 -- Require the magnitude slope to change sign between 6/5 and 3/2 diffusion
 -- times. Three secant steps from there propose the maximum on the phase grid.
