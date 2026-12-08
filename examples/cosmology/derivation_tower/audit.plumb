@@ -1,5 +1,5 @@
 -- `plumb axioms audit.plumb` lists math.cand.rvm_expansion_positive as discharged by the claim in
--- background.plumb and keeps numeric.cand.rvm_two_point_gauss open: nothing proves the Gauss rule yet.
+-- background.plumb; the distances are certified integrals, so no quadrature premise stays open.
 -- |ν| <= 0.005 spans several times the fitted coefficients, "in the ballpark of ~10^-3" (1409.7048v3, Sec. 8).
 -- The released lens distances fix a flat ΛCDM background in their lens models; this audit
 -- does not test growth or any perturbation-level prediction of the running vacuum.
@@ -14,7 +14,7 @@ theory running_vacuum {
   om in [0.27, 0.33]
   nu in [-0.005, 0.005]
   def H0: km/s/Mpc = little_h * H100
-  assume ontology.cand.running_vacuum, math.cand.rvm_expansion_positive, numeric.cand.rvm_two_point_gauss
+  assume ontology.cand.running_vacuum, math.cand.rvm_expansion_positive
   predict lens.b1608_time_delay_distance = rvm_time_delay_distance(H0, b1608_lens_redshift, b1608_source_redshift, om, nu)
     assuming ontology.b1608_lensing_gravity, regime.b1608_lens_profile, regime.b1608_stellar_kinematics, calibration.b1608_external_convergence
   predict lens.he0435_time_delay_distance = rvm_time_delay_distance(H0, he0435_lens_redshift, he0435_source_redshift, om, nu)

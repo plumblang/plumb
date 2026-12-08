@@ -1098,10 +1098,10 @@
     },
     "cosmology.derivation_tower.audit": {
       "path": "cosmology/derivation_tower/audit.plumb",
-      "sha256": "1f6ca5079274c7cdcbeaf83f2a049060916ca34421180af68263618206490d2d",
-      "byte_length": 1709,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "9ba71fa6a81a95a17932b04e6f63ffc459fcd873a047c5c6eae5a2800a0ad5d1",
+      "byte_length": 1668,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "cosmology.derivation_tower.background",
         "std.cosmology.time_delays"
@@ -1110,10 +1110,10 @@
     },
     "cosmology.derivation_tower.background": {
       "path": "cosmology/derivation_tower/background.plumb",
-      "sha256": "d43fc1bcbd5b16c58bba284bc00ff4285dec835ac26a23d24724c9e43393c8a7",
-      "byte_length": 751,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "b004f7ef4a24210cf315f9a1bc6b89846c5cf31df6a0df8fbc8f69d3500f6f12",
+      "byte_length": 351,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "cosmology.derivation_tower.action"
       ],
