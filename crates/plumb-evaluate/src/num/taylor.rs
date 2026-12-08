@@ -1,4 +1,6 @@
-use super::{Interval, Jet6, Q, interval_bits, q_one, q_zero, round_q_rel};
+use super::{
+    Interval, Jet6, Q, interval_bits, q_add_sub_exact, q_mul_exact, q_one, q_zero, round_q_rel,
+};
 use num_traits::{Signed, Zero};
 use std::collections::BTreeMap;
 
@@ -136,9 +138,14 @@ impl TaylorModel {
             .fold(self.remainder.clone(), |sum, (e, c)| {
                 let mut value = c.clone();
                 for (i, &k) in e.iter().enumerate() {
-                    let x = u.get(i).cloned().unwrap_or_else(q_zero);
+                    let Some(x) = u.get(i) else {
+                        if k == 0 {
+                            continue;
+                        }
+                        return sum.add(&Interval::zero());
+                    };
                     for _ in 0..k {
-                        value *= &x;
+                        value = q_mul_exact(&value, x);
                     }
                 }
                 sum.add(&Interval::point(value))
@@ -203,7 +210,8 @@ impl TaylorModel {
     pub fn add(&self, rhs: &Self) -> Self {
         let mut terms = self.terms.clone();
         for (e, c) in &rhs.terms {
-            *terms.entry(e.clone()).or_insert_with(q_zero) += c;
+            let term = terms.entry(e.clone()).or_insert_with(q_zero);
+            *term = q_add_sub_exact(term, c, false);
         }
         Self::with_terms(
             terms,
@@ -223,7 +231,7 @@ impl TaylorModel {
         Self::with_terms(
             self.terms
                 .iter()
-                .map(|(e, c)| (e.clone(), c * factor))
+                .map(|(e, c)| (e.clone(), q_mul_exact(c, factor)))
                 .collect(),
             self.remainder.mul(&Interval::point(factor.clone())),
             self.order,
@@ -243,15 +251,23 @@ impl TaylorModel {
                 } else {
                     &mut dropped
                 };
-                *target.entry(e).or_insert_with(q_zero) += x * y;
+                let term = target.entry(e).or_insert_with(q_zero);
+                *term = q_add_sub_exact(term, &q_mul_exact(x, y), false);
             }
         }
         for (e, c) in &dropped {
             truncated = truncated.add(&monomial_bound(e, c));
         }
+        let times_error = |model: &Self, error: &Interval| {
+            if error.is_zero() {
+                Interval::zero()
+            } else {
+                model.polynomial_bound().mul(error)
+            }
+        };
         let remainder = truncated
-            .add(&self.polynomial_bound().mul(&rhs.remainder))
-            .add(&rhs.polynomial_bound().mul(&self.remainder))
+            .add(&times_error(self, &rhs.remainder))
+            .add(&times_error(rhs, &self.remainder))
             .add(&self.remainder.mul(&rhs.remainder));
         Self::with_terms(terms, remainder, order)
     }
@@ -332,7 +348,9 @@ impl TaylorModel {
     }
 
     pub fn exp(&self) -> Option<Self> {
-        self.range().try_exp()?;
+        if !self.range().exp_is_bounded() {
+            return None;
+        }
         self.compose(|x| Some(x.exp()))
     }
 

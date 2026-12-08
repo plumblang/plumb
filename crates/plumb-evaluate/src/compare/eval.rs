@@ -1615,9 +1615,7 @@ impl Field for BJet {
         self.ln()?.mul(exponent)?.exp()
     }
     fn exp(&self) -> Option<Self> {
-        let value = self.scalar()?;
-        value.c[0].try_exp()?;
-        Some(Self::new(value.exp()))
+        self.scalar()?.try_exp().map(Self::new)
     }
     fn ln(&self) -> Option<Self> {
         self.scalar()?.ln().map(Self::new)

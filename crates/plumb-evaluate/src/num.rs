@@ -656,7 +656,7 @@ impl Interval {
     }
 
     pub fn width(&self) -> Q {
-        q_sub_exact(&self.hi, &self.lo)
+        q_add_sub_exact(&self.hi, &self.lo, true)
     }
 
     pub fn contains_zero(&self) -> bool {
@@ -706,6 +706,9 @@ impl Interval {
     }
 
     pub fn add(&self, rhs: &Self) -> Self {
+        if self.exact_point_pair(rhs) {
+            return Self::point(q_add_sub_exact(&self.lo, &rhs.lo, false));
+        }
         Self {
             lo: q_add_bound(&self.lo, &rhs.lo, false),
             hi: q_add_bound(&self.hi, &rhs.hi, true),
@@ -714,6 +717,9 @@ impl Interval {
     }
 
     pub fn sub(&self, rhs: &Self) -> Self {
+        if self.exact_point_pair(rhs) {
+            return Self::point(q_add_sub_exact(&self.lo, &rhs.lo, true));
+        }
         Self {
             lo: q_sub_bound(&self.lo, &rhs.hi, false),
             hi: q_sub_bound(&self.hi, &rhs.lo, true),
@@ -722,6 +728,9 @@ impl Interval {
     }
 
     pub fn mul(&self, rhs: &Self) -> Self {
+        if self.exact_point_pair(rhs) {
+            return Self::point(q_mul_exact(&self.lo, &rhs.lo));
+        }
         if rhs.is_point() {
             if rhs.lo.is_zero() {
                 return Self::from_int(0);
@@ -796,6 +805,14 @@ impl Interval {
             }
         };
         Self { lo, hi }.round_if_large()
+    }
+
+    // Product denominators bound the bits needed by all three operations. Below this limit
+    // neither endpoint rounds, so exact point arithmetic needs only one operation.
+    fn exact_point_pair(&self, rhs: &Self) -> bool {
+        self.lo.denom().bits() + rhs.lo.denom().bits() <= u64::from(interval_bits() + 32)
+            && self.is_point()
+            && rhs.is_point()
     }
 
     pub fn sq(&self) -> Self {
@@ -946,11 +963,12 @@ impl Interval {
     }
 
     pub fn try_exp(&self) -> Option<Self> {
+        self.exp_is_bounded().then(|| self.exp())
+    }
+
+    fn exp_is_bounded(&self) -> bool {
         let limit = q_int(1024);
-        if self.lo.abs() > limit || self.hi.abs() > limit {
-            return None;
-        }
-        Some(self.exp())
+        self.lo.abs() <= limit && self.hi.abs() <= limit
     }
 
     pub fn ln(&self) -> Option<Self> {
@@ -1272,24 +1290,32 @@ fn q_sub_bound(a: &Q, b: &Q, upper: bool) -> Q {
     q_add_sub_bound(a, b, true, upper)
 }
 
-fn q_sub_exact(a: &Q, b: &Q) -> Q {
+fn q_add_sub_exact(a: &Q, b: &Q, subtract: bool) -> Q {
     if b.is_zero() {
         return a.clone();
     }
     if a.is_zero() {
-        return -b;
+        return if subtract { -b } else { b.clone() };
     }
     if let (Some(ka), Some(kb)) = (dyadic_shift(a.denom()), dyadic_shift(b.denom())) {
-        let (diff, k) = if ka == kb {
-            (a.numer() - b.numer(), ka)
+        let add = |a: &BigInt, b: &BigInt| if subtract { a - b } else { a + b };
+        let (sum, k) = if ka == kb {
+            (add(a.numer(), b.numer()), ka)
         } else if ka > kb {
-            (a.numer() - (b.numer() << (ka - kb)), ka)
+            (add(a.numer(), &(b.numer() << (ka - kb))), ka)
         } else {
-            ((a.numer() << (kb - ka)) - b.numer(), kb)
+            (add(&(a.numer() << (kb - ka)), b.numer()), kb)
         };
-        return q_dyadic(diff, k);
+        return q_dyadic(sum, k);
     }
-    a - b
+    if subtract { a - b } else { a + b }
+}
+
+fn q_mul_exact(a: &Q, b: &Q) -> Q {
+    if let (Some(ka), Some(kb)) = (dyadic_shift(a.denom()), dyadic_shift(b.denom())) {
+        return q_dyadic(a.numer() * b.numer(), ka + kb);
+    }
+    a * b
 }
 
 fn q_mul_bound(a: &Q, b: &Q, upper: bool) -> Q {
@@ -2172,6 +2198,10 @@ impl Jet6 {
         self.exp_with_c0(self.c[0].exp())
     }
 
+    pub(crate) fn try_exp(&self) -> Option<Self> {
+        Some(self.exp_with_c0(self.c[0].try_exp()?))
+    }
+
     pub fn ln(&self) -> Option<Self> {
         let l0 = self.c[0].ln()?;
         if self.is_constant() {
@@ -2680,8 +2710,10 @@ pub fn adaptive_enclosure(
             .filter_map(|(index, p)| {
                 let width = p.enclosure.width();
                 (p.depth < MAX_BISECTIONS
-                    && q_cmp(&(&width * &span), &(&allowed * q_sub_exact(&p.x1, &p.x0)))
-                        == std::cmp::Ordering::Greater
+                    && q_cmp(
+                        &(&width * &span),
+                        &(&allowed * q_add_sub_exact(&p.x1, &p.x0, true)),
+                    ) == std::cmp::Ordering::Greater
                     && q_cmp(&((&width - &p.floor) * q_int(FLOOR_SHARE)), &p.floor)
                         == std::cmp::Ordering::Greater)
                     .then_some((index, width))
