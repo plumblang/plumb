@@ -1133,10 +1133,10 @@
     },
     "cosmology.etherington_duality_lean": {
       "path": "cosmology/etherington_duality_lean.plumb",
-      "sha256": "c4edc5e71645759f2a6e9db60880fa55e686487e904f4368dbffad893738e050",
-      "byte_length": 2733,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "e64b1e0b7c89acc0a39ba275ee50997f42754c93ec5702c6a05a35759d7a7cad",
+      "byte_length": 2740,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.duality",
         "std.cosmology.propagation",
@@ -1275,10 +1275,10 @@
     },
     "cosmology.ode_surrogate.quintessence": {
       "path": "cosmology/ode_surrogate/quintessence.plumb",
-      "sha256": "54da134642f49eb8a5352fd25b215809af0fd7c4dea6675e1ccd031dcff04ec8",
-      "byte_length": 6285,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "6af14506e224b5e9c80a42e7573378f3afd47775b01cb02b50a5fbd91bd48cc0",
+      "byte_length": 6295,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [],
       "artifacts": [
         "data/quintessence.axes.json",
@@ -2278,10 +2278,10 @@
     },
     "particle.anomaly_lean": {
       "path": "particle/anomaly_lean.plumb",
-      "sha256": "e169feab46a815948a6146149e09797ddcf00e40f892fc10e65969e58e53875d",
-      "byte_length": 720,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "276dd7822a010db7de69ecb15ffa471ba6b737e0c35bbfdc18e2aa0addb59c22",
+      "byte_length": 730,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.gauge"
       ],

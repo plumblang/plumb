@@ -151,9 +151,9 @@ using a prebuilt Mathlib library in `PLUMB_LEAN_OLEAN_CACHE`.
 `plumb lean goal <file.plumb> --claim <name>` prints the exact target, and
 `plumb lean init` scaffolds the sidecar. Plumb replays the theorem's
 dependency closure in the Lean kernel and checks its axioms. Use
-`states <prop> discharged by <claim>` on a `MathematicalPremise` or
-`NumericalApproximation`, or `discharges <premise>` on a claim in a downstream
-module, to propagate verified theorems into empirical audits (`plumb trace`,
+`states <prop>` on a `MathematicalPremise` or `NumericalApproximation` and
+`discharges <premise>` on the claim that proves it, in the same or a
+downstream module, to propagate verified theorems into empirical audits (`plumb trace`,
 `plumb axioms`). Run
 `plumb doctor --lean` to diagnose setup.
 

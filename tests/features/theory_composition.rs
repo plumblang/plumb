@@ -2192,7 +2192,6 @@ fn baseline_pricing_respects_its_own_proof_dependencies() {
 assumption sci.p : RegimeApproximation
 assumption sci.q : MathematicalPremise
   states 1 == 1
-  discharged by identity
 role demo.anchor : Dimensionless
 role demo.raw : Dimensionless
 role demo.summary : Dimensionless
@@ -2200,7 +2199,7 @@ measurement anchor : demo.anchor = 10 +- 1
 measurement summary : demo.summary = 1 +- 1
 theory baseline { predict demo.anchor = 1 predict demo.raw = 1 }
 rule conversion : (demo.raw) -> demo.summary requires sci.q grants sci.p = raw
-claim identity : 1 == 1 by exact_rational
+claim identity : 1 == 1 discharges sci.q by exact_rational
 scope referee {
   baseline baseline
   limit price <= 1

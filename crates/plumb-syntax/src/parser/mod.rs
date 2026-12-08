@@ -502,20 +502,13 @@ impl<'a> Parser<'a> {
                 self.expect(TokenKind::Colon, "`:`")?;
                 let kind = self.ident()?;
                 let statement = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
-                let discharge = if self.eat_word("states").is_some() {
-                    let states = self.prop()?;
-                    let claim = if self.eat_word("discharged").is_some() {
-                        self.expect_kw(Kw::By)?;
-                        Some(self.path()?)
-                    } else {
-                        None
-                    };
-                    Some(Box::new(Discharge { states, claim }))
+                let states = if self.eat_word("states").is_some() {
+                    Some(Box::new(self.prop()?))
                 } else {
                     None
                 };
                 Ok(ItemKind::Assumption {
-                    discharge,
+                    states,
                     name,
                     kind,
                     statement,
@@ -727,7 +720,7 @@ impl<'a> Parser<'a> {
                     name,
                     kind: prefix.segments[0].clone(),
                     statement,
-                    discharge: None,
+                    states: None,
                 }
             };
             items.push(Item {

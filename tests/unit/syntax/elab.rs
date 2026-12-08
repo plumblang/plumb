@@ -640,12 +640,12 @@ claim proof: {goal} by lean "proof.lean""#
             r#"theorem Demo.proof from lake "formal" module Demo"#,
         ] {
             let source = format!(
-                "claim proof : 1 == 1 by lean {arg}\n\
-                 assumption math.p : MathematicalPremise\n  states 1 == 1\n  discharged by proof"
+                "claim proof : 1 == 1 discharges math.p by lean {arg}\n\
+                 assumption math.p : MathematicalPremise\n  states 1 == 1"
             );
             run(&source).assert_clean();
             let result = run(&source.replace("by lean ", "by lean refute "));
-            let diag = result.code_at(Code::MethodGoalMismatch, "proof");
+            let diag = result.code_at(Code::MethodGoalMismatch, "math.p");
             assert!(diag.message.contains("cannot discharge a premise"));
         }
     }

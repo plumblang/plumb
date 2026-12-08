@@ -521,8 +521,7 @@ fn typed_premises_bind_propositions_and_discharge_graph_edges() {
     use plumb::syntax::diag::Code;
     let source = r#"assumption math.p : MathematicalPremise "An arithmetic fact."
   states 1 == 1
-  discharged by supply
-claim supply : 1 == 1 by exact_rational
+claim supply : 1 == 1 discharges math.p by exact_rational
 claim use_fact : 2 == 2
   assuming math.p
   by exact_rational
@@ -545,8 +544,8 @@ claim use_fact : 2 == 2
     check(&source.replace("MathematicalPremise", "PhysicalOntology"))
         .assert_code(Code::MethodGoalMismatch);
     check(&source.replace(
-        "claim supply : 1 == 1 by",
-        "claim supply : 1 == 1 assuming math.p by",
+        "claim supply : 1 == 1 discharges math.p by",
+        "claim supply : 1 == 1 discharges math.p assuming math.p by",
     ))
     .assert_code(Code::DependencyCycle);
 }
@@ -577,11 +576,10 @@ end Demo
 "#,
     )
     .unwrap();
-    let source = r#"claim supply : 1 == 1 by lean theorem Demo.valid from lake "formal" module Demo
+    let source = r#"claim supply : 1 == 1 discharges math.p by lean theorem Demo.valid from lake "formal" module Demo
 claim impossible : 1 == 0 expect conflict by lean refute theorem Demo.disproof from lake "formal" module Demo
 assumption math.p : MathematicalPremise
   states 1 == 1
-  discharged by supply
 claim use_fact : 2 == 2 assuming math.p by exact_rational
 "#;
     let path = root.join("main.plumb");

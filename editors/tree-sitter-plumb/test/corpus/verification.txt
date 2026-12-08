@@ -547,7 +547,7 @@ claim pinned: f(x) == x
           segment: (identifier))))))
 
 ==================
-Stated premises discharged by a later claim
+Stated premises discharged by a claim
 ==================
 
 assumption math.positive: MathematicalPremise
@@ -565,7 +565,7 @@ claim positive: forall x in [0, 1], x + 1 > 0
       (identifier))
     (assumption_kind
       (identifier))
-    (discharge_clause
+    (states_clause
       (quantified_proposition
         (identifier)
         (interval_domain

@@ -1008,10 +1008,15 @@ theory proposal {
 
 #[test]
 fn verified_mathematical_premises_reach_conditioned_audit_blocks() {
-    let lib = LIBRARY.replace(
-        "calibration.reviewed : RegimeApproximation",
-        "calibration.reviewed : MathematicalPremise\n  states 1 == 1\n  discharged by identity",
-    );
+    let lib = LIBRARY
+        .replace(
+            "calibration.reviewed : RegimeApproximation",
+            "calibration.reviewed : MathematicalPremise\n  states 1 == 1",
+        )
+        .replace(
+            "claim identity : 1 == 1\n",
+            "claim identity : 1 == 1\n  discharges calibration.reviewed\n",
+        );
     let candidate = CANDIDATE.replace("assuming calibration.reviewed", "predict cosmo.ruler = x");
     let missing = LIBRARY.replace("RegimeApproximation", "MathematicalPremise");
     assert_eq!(

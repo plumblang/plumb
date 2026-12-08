@@ -285,10 +285,10 @@ convention decay_error: Dimensionless = 0.0001
 
 assumption numeric.decay_surrogate : NumericalApproximation "The polynomial stays within decay_error of exp(-k t)."
   states forall k in [0.5, 1], ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= decay_error
-  discharged by decay_certificate
 
 claim decay_certificate: forall k in [0.5, 1],
   ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= decay_error
+  discharges numeric.decay_surrogate
   by ode_residual
 
 assumption stat.gaussian_reading : StatisticalModel "Gaussian reading errors."

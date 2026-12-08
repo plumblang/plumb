@@ -405,7 +405,7 @@
           "members": [
             {
               "type": "SYMBOL",
-              "name": "discharge_clause"
+              "name": "states_clause"
             },
             {
               "type": "BLANK"
@@ -534,7 +534,7 @@
         }
       ]
     },
-    "discharge_clause": {
+    "states_clause": {
       "type": "SEQ",
       "members": [
         {
@@ -548,35 +548,6 @@
             "type": "SYMBOL",
             "name": "_proposition"
           }
-        },
-        {
-          "type": "CHOICE",
-          "members": [
-            {
-              "type": "SEQ",
-              "members": [
-                {
-                  "type": "STRING",
-                  "value": "discharged"
-                },
-                {
-                  "type": "STRING",
-                  "value": "by"
-                },
-                {
-                  "type": "FIELD",
-                  "name": "claim",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "path"
-                  }
-                }
-              ]
-            },
-            {
-              "type": "BLANK"
-            }
-          ]
         }
       ]
     },

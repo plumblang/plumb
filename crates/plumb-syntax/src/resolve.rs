@@ -8,7 +8,7 @@ use crate::ast::{
 use crate::diag::{Code, Diagnostic, Label};
 use crate::ir::ResolvedCorrelation;
 use crate::ir::{
-    ArtifactKind, ResolvedArtifact, ResolvedAssumption, ResolvedBounded, ResolvedBridge,
+    ArtifactKind, Discharge, ResolvedArtifact, ResolvedAssumption, ResolvedBounded, ResolvedBridge,
     ResolvedClaim, ResolvedCompare, ResolvedCondition, ResolvedConvention, ResolvedDef,
     ResolvedNuisance, ResolvedObservable, ResolvedOpen, ResolvedProgram, ResolvedReduction,
     ResolvedRole, ResolvedScope, ResolvedTable, ResolvedTheory, TheoryConstraint, role_type_dim,
@@ -1069,7 +1069,7 @@ impl Declarations {
             ItemKind::Assumption {
                 kind,
                 statement,
-                discharge,
+                states,
                 ..
             } => {
                 let Some((_, assumption_kind)) =
@@ -1101,7 +1101,12 @@ impl Declarations {
                     ResolvedAssumption {
                         name,
                         kind: *assumption_kind,
-                        discharge: discharge.clone(),
+                        discharge: states.as_ref().map(|states| {
+                            Box::new(Discharge {
+                                states: (**states).clone(),
+                                claim: None,
+                            })
+                        }),
                         statement: statement
                             .as_ref()
                             .map_or_else(String::new, |statement| statement.value.clone()),
@@ -2078,9 +2083,6 @@ impl<'a> Resolver<'a> {
             if let Some(d) = &a.discharge {
                 self.enter(key);
                 self.prop(&d.states, &global);
-                if let Some(claim) = &d.claim {
-                    self.require(claim, Reference::Obligation);
-                }
             }
         }
         for (key, claim) in &program.claims {
@@ -4495,15 +4497,6 @@ fn attach_claim_discharges(program: &mut ResolvedProgram, diagnostics: &mut Vec<
                     Code::MethodGoalMismatch,
                     target.span,
                     format!("premise `{name}` states no proposition; declare it with `states <proposition>`"),
-                ));
-            } else if let Some(other) = premise.discharging_claim() {
-                diagnostics.push(error(
-                    Code::DuplicateDefinition,
-                    target.span,
-                    format!(
-                        "premise `{name}` is already discharged by `{}`",
-                        other.dotted()
-                    ),
                 ));
             } else {
                 attached.push((name, Path::named(&claim.name, target.span)));

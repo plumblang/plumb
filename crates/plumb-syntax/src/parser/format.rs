@@ -290,18 +290,15 @@ impl Formatter<'_> {
                 name,
                 kind,
                 statement,
-                discharge,
+                states,
             } => {
                 let mut text = format!("assumption {}: {}", name.dotted(), kind.text);
                 if let Some(statement) = statement {
                     append_phrase(&mut text, &quoted(&statement.value));
                 }
                 self.header(span, None, text);
-                if let Some(d) = discharge {
-                    self.clause(span, format!("states {}", prop_text(&d.states)));
-                    if let Some(claim) = &d.claim {
-                        self.clause(claim.span, format!("discharged by {}", claim.dotted()));
-                    }
+                if let Some(states) = states {
+                    self.clause(span, format!("states {}", prop_text(states)));
                 }
             }
             ItemKind::Catalogue { name, statement } => self.header(

@@ -100,7 +100,7 @@
       "patterns": [
         { "include": "#comment" },
         { "include": "#string" },
-        { "include": "#discharge-clause" },
+        { "include": "#states-clause" },
         { "include": "#proof" },
         { "include": "#expression" }
       ]
@@ -483,7 +483,7 @@
     "clauses": {
       "patterns": [
         { "include": "#from-clause" },
-        { "include": "#discharge-clause" },
+        { "include": "#states-clause" },
         { "include": "#assumption-refs" },
         { "include": "#conditioned-on" },
         { "include": "#select" },
@@ -573,8 +573,8 @@
         }
       ]
     },
-    "discharge-clause": {
-      "match": "(?<![\\w.])(states|discharged)\\b",
+    "states-clause": {
+      "match": "(?<![\\w.])states\\b",
       "name": "keyword.other.clause.plumb"
     },
     "assumption-refs": {

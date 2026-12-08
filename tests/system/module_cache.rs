@@ -170,7 +170,7 @@ const ADVERSARIAL: &[Workspace] = &[
         &[
             (
                 "up.plumb",
-                "claim x: 1 + 1 == 2\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n  discharged by x\n",
+                "claim x: 1 + 1 == 2\n  discharges math.q\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n",
             ),
             (
                 "main.plumb",
@@ -184,7 +184,7 @@ const ADVERSARIAL: &[Workspace] = &[
         &[
             (
                 "up.plumb",
-                "assumption math.p: MathematicalPremise \"Two equals three.\"\n  states 2 == 3\n\nclaim x: 1 + 1 == 2\n  assuming math.p\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n  discharged by x\n",
+                "assumption math.p: MathematicalPremise \"Two equals three.\"\n  states 2 == 3\n\nclaim x: 1 + 1 == 2\n  discharges math.q\n  assuming math.p\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n",
             ),
             (
                 "side.plumb",
@@ -202,7 +202,7 @@ const ADVERSARIAL: &[Workspace] = &[
         &[
             (
                 "up.plumb",
-                "assumption math.p: MathematicalPremise \"Two equals three.\"\n  states 2 == 3\n\nclaim x: 1 + 1 == 2\n  assuming math.p\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n  discharged by x\n",
+                "assumption math.p: MathematicalPremise \"Two equals three.\"\n  states 2 == 3\n\nclaim x: 1 + 1 == 2\n  discharges math.q\n  assuming math.p\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n",
             ),
             (
                 "main.plumb",
@@ -216,7 +216,7 @@ const ADVERSARIAL: &[Workspace] = &[
         &[
             (
                 "up.plumb",
-                "assumption math.p: MathematicalPremise \"Two equals two.\"\n  states 2 == 2\n\nclaim x: 1 + 1 == 2\n  assuming math.p\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n  discharged by x\n",
+                "assumption math.p: MathematicalPremise \"Two equals two.\"\n  states 2 == 2\n\nclaim x: 1 + 1 == 2\n  discharges math.q\n  assuming math.p\n  by exact_rational\n\nassumption math.q: MathematicalPremise \"One plus one is two.\"\n  states 1 + 1 == 2\n",
             ),
             (
                 "side.plumb",

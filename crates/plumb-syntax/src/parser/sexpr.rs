@@ -163,16 +163,13 @@ pub(crate) fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
             name,
             kind,
             statement,
-            discharge,
+            states,
         } => sexpr(
             "assumption",
             [name.dotted(), kind.text.clone()]
                 .into_iter()
                 .chain(statement.iter().map(|s| quoted(&s.value)))
-                .chain(discharge.iter().map(|d| match &d.claim {
-                    Some(claim) => sexpr("discharge", [dump_prop(&d.states), claim.dotted()]),
-                    None => sexpr("states", [dump_prop(&d.states)]),
-                })),
+                .chain(states.iter().map(|p| sexpr("states", [dump_prop(p)]))),
         ),
         ItemKind::Catalogue { name, statement } => {
             sexpr("catalogue", [name.text.clone(), quoted(&statement.value)])

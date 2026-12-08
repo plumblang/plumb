@@ -1229,8 +1229,7 @@ fn a_discharged_premise_only_reaches_cores_that_use_it() {
 assumption math.support : MathematicalPremise
 assumption math.side : MathematicalPremise
   states 1 == 1
-  discharged by identity
-claim identity : 1 == 1 assuming math.support by exact_rational
+claim identity : 1 == 1 discharges math.side assuming math.support by exact_rational
 role demo.hard
 role demo.quiet
 inference hard : demo.hard = 3 +- 1 { HARD_REQUIRES }

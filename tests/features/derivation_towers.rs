@@ -191,7 +191,7 @@ fn discharges_must_name_one_stated_premise_of_the_same_proposition() {
 
     let declared = ACTION.replace(
         "  states energy(0) + energy(1) + energy(2) == 8\n",
-        "  states energy(0) + energy(1) + energy(2) == 8\n  discharged by local_sum\nclaim local_sum : energy(0) + energy(1) + energy(2) == 8 by exact_rational\n",
+        "  states energy(0) + energy(1) + energy(2) == 8\nclaim local_sum : energy(0) + energy(1) + energy(2) == 8 discharges numeric.energy_sum by exact_rational\n",
     );
     let dir = tower(&[
         ("action.plumb", &declared),

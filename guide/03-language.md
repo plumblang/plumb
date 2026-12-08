@@ -106,7 +106,10 @@ assumption math.smooth_integrand       : MathematicalPremise
 -- Optional: state the proposition a verified claim (Lean or built-in) proves:
 assumption math.hypercharge_sum : MathematicalPremise "Multiplicity-weighted hypercharges sum to zero."
   states sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"]) == 0
-  discharged by grav_u1
+
+claim grav_u1: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"]) == 0
+  discharges math.hypercharge_sum
+  by lean "particle/proofs/grav_u1.lean"
 
 assumptions StatisticalModel {
   stat.gaussian_clock "Gaussian laboratory clock uncertainty"
@@ -116,7 +119,7 @@ assumptions StatisticalModel {
 
 Use `assumptions <Kind> { ... }` to group assumptions of one kind. Each entry keeps its full name and can carry a short description.
 
-A `MathematicalPremise` or `NumericalApproximation` can state the proposition it assumes with `states <proposition>`. A passing claim of the same proposition discharges it. Name that claim on the premise with `discharged by <claim>`, or write `discharges <premise>` on a claim in a module that imports the premise (see [Build a derivation tower across files](05-composition-and-ladders.md#build-a-derivation-tower-across-files)). Each premise has one discharging claim. Until the claim passes, the premise stays an open assumption.
+A `MathematicalPremise` or `NumericalApproximation` can state the proposition it assumes with `states <proposition>`. A passing claim of the same proposition discharges it: write `discharges <premise>` on the claim, in the premise's module or in a module that imports it (see [Build a derivation tower across files](05-composition-and-ladders.md#build-a-derivation-tower-across-files)). Each premise has one discharging claim. Until the claim passes, the premise stays an open assumption.
 
 Use `NumericalApproximation` for the error of a numerical method and `RegimeApproximation` for the physical limit a calculation assumes. Both behave the same in checks and audits. `plumb axioms` lists them separately from postulates and calibration so you can see which approximations remain to be proved (see [What a result rests on](06-verdicts-and-receipts.md#what-a-result-rests-on-plumb-axioms)).
 

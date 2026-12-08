@@ -1,6 +1,6 @@
 use crate::ast::{
-    Arm, Def, Discharge, Expr, ExprKind, Goal, HduPin, Ident, Layer, Method, Param, Path, Pin,
-    Prop, Row, ScopeEntry, Stage, StrLit, Type, TypeArg, UnitExpr,
+    Arm, Def, Expr, ExprKind, Goal, HduPin, Ident, Layer, Method, Param, Path, Pin, Prop, Row,
+    ScopeEntry, Stage, StrLit, Type, TypeArg, UnitExpr,
 };
 use crate::span::{Span, Spanned};
 use plumb_domain::data::{csv, fits};
@@ -777,8 +777,15 @@ pub struct ResolvedAssumption {
     pub name_span: Span,
 }
 
+/// The proposition a premise `states`, and the claim whose `discharges` names it.
+#[derive(Debug, Clone)]
+pub struct Discharge {
+    pub states: Prop,
+    pub claim: Option<Path>,
+}
+
 impl ResolvedAssumption {
-    /// The claim that discharges this premise, declared with it or by a claim's `discharges`.
+    /// The claim that discharges this premise.
     pub fn discharging_claim(&self) -> Option<&Path> {
         self.discharge.as_ref()?.claim.as_ref()
     }

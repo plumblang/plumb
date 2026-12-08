@@ -16,7 +16,6 @@ assumptions CalibrationAndInstrument {
 }
 assumption math.identity: MathematicalPremise "The \"identity\" holds.\n"
   states forall x in [0, 1], x == x
-  discharged by identity
 
 ---
 
@@ -84,7 +83,7 @@ assumption math.identity: MathematicalPremise "The \"identity\" holds.\n"
       (escape_sequence)
       (escape_sequence)
       (escape_sequence))
-    (discharge_clause
+    (states_clause
       proposition: (quantified_proposition
         parameter: (identifier)
         domain: (interval_domain
@@ -94,9 +93,7 @@ assumption math.identity: MathematicalPremise "The \"identity\" holds.\n"
           left: (path
             (identifier))
           right: (path
-            (identifier))))
-      claim: (path
-        (identifier)))))
+            (identifier)))))))
 
 ==================
 Catalogue, release, artifacts and table rows

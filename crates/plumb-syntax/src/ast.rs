@@ -145,7 +145,7 @@ pub enum ItemKind {
         name: Path,
         kind: Ident,
         statement: Option<StrLit>,
-        discharge: Option<Box<Discharge>>,
+        states: Option<Box<Prop>>,
     },
     Catalogue {
         name: Ident,
@@ -473,12 +473,6 @@ pub struct Method {
     pub name: Ident,
     pub arg: Option<MethodArg>,
     pub span: Span,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Discharge {
-    pub states: Prop,
-    pub claim: Option<Path>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

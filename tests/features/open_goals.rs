@@ -525,9 +525,9 @@ const PREMISES: &str = r#"
 assumption numeric.series_cutoff : NumericalApproximation "Three series terms suffice."
 assumption math.sum : MathematicalPremise "One and one make two."
   states 1 + 1 == 2
-  discharged by sum_is_two
 
 claim sum_is_two : 1 + 1 == 2
+  discharges math.sum
   by exact_rational
 
 role demo.signal : Dimensionless
@@ -617,7 +617,9 @@ fn each_open_premise_is_an_unproved_assumption_goal_until_proved() {
     );
 
     let unproved_premise = check(
-        &PREMISES.replace("  states 1 + 1 == 2\n  discharged by sum_is_two\n", ""),
+        &PREMISES
+            .replace("  states 1 + 1 == 2\n", "")
+            .replace("  discharges math.sum\n", ""),
         &MemoryStore::default(),
     );
     assert_eq!(

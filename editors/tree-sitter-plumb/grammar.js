@@ -60,7 +60,7 @@ module.exports = grammar({
 
     assumption_declaration: $ => seq(
       'assumption', field('name', $.path), ':', field('kind', $.assumption_kind),
-      optional($.string), optional($.discharge_clause),
+      optional($.string), optional($.states_clause),
     ),
     assumptions_declaration: $ => seq(
       'assumptions', field('kind', $.assumption_kind), block(repeat($.assumption_entry)),
@@ -68,9 +68,7 @@ module.exports = grammar({
     assumption_bundle: $ => seq('assumptions', field('name', $.path), '=', list(field('member', $.path))),
     assumption_kind: $ => $.identifier,
     assumption_entry: $ => seq(field('name', $.path), optional($.string)),
-    discharge_clause: $ => seq(
-      'states', field('proposition', $._proposition), optional(seq('discharged', 'by', field('claim', $.path))),
-    ),
+    states_clause: $ => seq('states', field('proposition', $._proposition)),
 
     catalogue_declaration: $ => seq('catalogue', field('name', $.identifier), ':', $.string),
     release_declaration: $ => seq(

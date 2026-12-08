@@ -71,26 +71,26 @@ claim lemma: 2 > 1
   by lean "proof.lean"
 
 claim uses: 3 > 1
+  discharges math.p_uses
   assuming math.lemma
   by exact_rational
 
 claim plain: 3 > 2
+  discharges math.p_plain
   by exact_rational
 
 claim refuted: 3 < 2
+  discharges math.p_refuted
   by exact_rational
 
 assumption math.p_plain: MathematicalPremise "Three exceeds two."
   states 3 > 2
-  discharged by plain
 
 assumption math.p_refuted: MathematicalPremise "Three is below two."
   states 3 < 2
-  discharged by refuted
 
 assumption math.p_uses: MathematicalPremise "Three exceeds one."
   states 3 > 1
-  discharged by uses
 "#;
     assert_eq!(
         checked(text),

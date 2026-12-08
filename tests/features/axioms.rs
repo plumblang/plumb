@@ -13,9 +13,9 @@ assumption stat.gaussian_readings : StatisticalModel "Gaussian reading errors."
 assumption numeric.series_cutoff : NumericalApproximation "Three series terms suffice."
 assumption math.sum : MathematicalPremise "One and one make two."
   states 1 + 1 == 2
-  discharged by sum_is_two
 
 claim sum_is_two : 1 + 1 == 2
+  discharges math.sum
   by exact_rational
 
 role demo.signal : Dimensionless
@@ -476,7 +476,7 @@ fn axioms_no_cache_reads_and_writes_no_cached_module_results() {
     let cache = tempdir().unwrap();
     fs::write(
         dir.path().join("up.plumb"),
-        "claim sum_is_two : 1 + 1 == 2\n  by exact_rational\n\nassumption math.sum : MathematicalPremise \"One and one make two.\"\n  states 1 + 1 == 2\n  discharged by sum_is_two\n",
+        "claim sum_is_two : 1 + 1 == 2\n  discharges math.sum\n  by exact_rational\n\nassumption math.sum : MathematicalPremise \"One and one make two.\"\n  states 1 + 1 == 2\n",
     )
     .unwrap();
     fs::write(
