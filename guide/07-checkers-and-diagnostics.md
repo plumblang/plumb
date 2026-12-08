@@ -315,22 +315,21 @@ as `tt[l]`. Only `camb.lensed_tt`, `camb.lensed_ee` and `camb.lensed_te`
 take a range. Its bounds must be integer literals with `lo` below `hi`, and
 the multipoles must lie from 2 through 9000; anything else is `P0325`.
 
-A range binding and a fold over a release's window table give band
-averages. With the ACT DR6 top-hat windows of `std.cosmology.cmb.act_dr6_spectra`:
+Pass a range binding to a release's band helper to get band averages.
+`act_dr6_band_mean(tt, b)` from `std.cosmology.cmb.act_dr6_spectra` averages
+`tt(l)` over the ACT DR6 top-hat window of row `b`, and `act_dr6_camb_power`
+converts the CAMB *D*<sub>ℓ</sub> to K²:
 
 ```text
-def tt_band(b) =
-  let lo = act_dr6_cmbonly_bandpowers[b]["ell_min"] in
-  let hi = act_dr6_cmbonly_bandpowers[b]["ell_max"] in
-  act_dr6_camb_power(sum(l in range(lo, hi + 1), tt(l))
-    * act_dr6_cmbonly_bandpowers[b]["weight"])
-predict cmb.act_dr6_tt_bandpower(band) = act_dr6_tt_response(tt_band(band), A_act)
+predict cmb.act_dr6_tt_bandpower(band) =
+  act_dr6_tt_response(act_dr6_camb_power(act_dr6_band_mean(tt, band)), A_act)
 ```
 
 TT, TE and EE share the 45 window definitions: rows 0 to 44 of
 `act_dr6_cmbonly_bandpowers` give the TT windows, and rows 45 to 89 (TE)
-and 90 to 134 (EE) repeat them. `te_band(b)` and `ee_band(b)` can
-therefore average `te(l)` and `ee(l)` over row `b` as well.
+and 90 to 134 (EE) repeat them. `act_dr6_band_mean(te, band)` and
+`act_dr6_band_mean(ee, band)` therefore average `te(l)` and `ee(l)` over
+the same windows.
 
 CAMB sets *z*<sub>*</sub> where the optical depth **excluding reionization**
 reaches one and prints 100 times the corresponding angle. Plumb divides it

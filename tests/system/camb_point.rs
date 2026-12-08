@@ -539,15 +539,6 @@ fn write_act_point(dir: &Path, column: &str, premises: &str, first: usize) {
             row[spectrum] = power * 1e-12 / (2.7255f64 * 2.7255);
         }
     }
-    let window = |name: &str| {
-        format!(
-            "  def {name}_band(b) =
-    let lo = act_dr6_cmbonly_bandpowers[b][\"ell_min\"] in
-    let hi = act_dr6_cmbonly_bandpowers[b][\"ell_max\"] in
-    act_dr6_camb_power(sum(l in range(lo, hi + 1), {name}(l))
-      * act_dr6_cmbonly_bandpowers[b][\"weight\"])\n"
-        )
-    };
     fs::write(
         dir.join("proposal.plumb"),
         format!(
@@ -559,15 +550,15 @@ fn write_act_point(dir: &Path, column: &str, premises: &str, first: usize) {
     {ACT_INPUTS}, l, 1e-18)
   te(l in range({first}, 6326)) : Dimensionless from camb.lensed_te({ACT_INPUTS}, l, 1e-18)
   ee(l in range({first}, 6326)) : Dimensionless from camb.lensed_ee({ACT_INPUTS}, l, 1e-18)
-{}{}{}  predict cmb.act_dr6_tt_bandpower(band) = act_dr6_tt_response(tt_band(band), A_act)
-  predict cmb.act_dr6_te_bandpower(band) = act_dr6_te_response(te_band(band), A_act, P_act)
-  predict cmb.act_dr6_ee_bandpower(band) = act_dr6_ee_response(ee_band(band), A_act, P_act)
+  predict cmb.act_dr6_tt_bandpower(band) =
+    act_dr6_tt_response(act_dr6_camb_power(act_dr6_band_mean(tt, band)), A_act)
+  predict cmb.act_dr6_te_bandpower(band) =
+    act_dr6_te_response(act_dr6_camb_power(act_dr6_band_mean(te, band)), A_act, P_act)
+  predict cmb.act_dr6_ee_bandpower(band) =
+    act_dr6_ee_response(act_dr6_camb_power(act_dr6_band_mean(ee, band)), A_act, P_act)
   predict cmb.act_dr6_calibration = A_act
 }}
-",
-            window("tt"),
-            window("te"),
-            window("ee")
+"
         ),
     )
     .unwrap();

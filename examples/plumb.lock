@@ -990,10 +990,10 @@
     },
     "cosmology.cmb_act_dr6_spectra": {
       "path": "cosmology/cmb_act_dr6_spectra.plumb",
-      "sha256": "46db76cd10debbbf483cbacccacc94f01a496875be9df4010b7681ad0fa0746e",
-      "byte_length": 5876,
-      "revision": 7,
-      "supersedes": 6,
+      "sha256": "2bb6e9c9022f841d324ec7da302a495d139b83693c6587925ba25f78824f098e",
+      "byte_length": 5911,
+      "revision": 8,
+      "supersedes": 7,
       "imports": [
         "std.cosmology.cmb.act_dr6_spectra",
         "std.cosmology.cmb.early_lcdm"
