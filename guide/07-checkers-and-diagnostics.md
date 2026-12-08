@@ -331,6 +331,19 @@ and 90 to 134 (EE) repeat them. `act_dr6_band_mean(te, band)` and
 `act_dr6_band_mean(ee, band)` therefore average `te(l)` and `ee(l)` over
 the same windows.
 
+For the Planck 2018 Plik-lite bands of `std.cosmology.cmb.plik_lite`,
+`plik_lite_band_sum(tt, b)` sums `tt(l)` over band `b` with the released
+per-multipole weights, giving the band's *C*<sub>ℓ</sub>, and
+`plik_lite_camb_power` converts it to μK². TE and EE band `b` share TT
+band `b`'s multipoles:
+
+```text
+tt(l in range(30, 2509)) : Dimensionless from camb.lensed_tt(
+  0.674, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054, l, 1e-18)
+predict cmb.plik_lite_tt_bandpower(band) =
+  plik_lite_response(plik_lite_camb_power(plik_lite_band_sum(tt, band)), A_planck)
+```
+
 CAMB sets *z*<sub>*</sub> where the optical depth **excluding reionization**
 reaches one and prints 100 times the corresponding angle. Plumb divides it
 by 100. Plumb runs public CLASS with `reio_parametrization = reio_none`

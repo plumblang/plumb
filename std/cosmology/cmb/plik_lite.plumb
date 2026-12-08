@@ -120,6 +120,13 @@ def plik_lite_camb_power(D_ell): uK^2 = D_ell * (2725500 uK)^2
 -- TE and EE band b share TT band b's multipoles and weights.
 def plik_lite_band_weight(l) = plik_lite_weights[l - 30]["weight"] * 2 * pi / (l * (l + 1))
 
+-- Weight a dimensionless D_ell, such as a camb.lensed_* range binding, over
+-- the multipoles of band b: the band's C_ell in D_ell's units.
+def plik_lite_band_sum(D: Function[Dimensionless, Dimensionless], b): Dimensionless =
+  let lo = plik_lite_bandpowers[b]["ell_min"] in
+  let hi = plik_lite_bandpowers[b]["ell_max"] in
+  sum(l in range(lo, hi + 1), plik_lite_band_weight(l) * D(l))
+
 def plik_lite_response(C_band: uK^2, A_planck): uK^2 when A_planck > 0 = C_band / A_planck^2
 
 -- A candidate that keeps the early-LCDM compression and standard recombination

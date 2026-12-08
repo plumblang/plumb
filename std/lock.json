@@ -1461,10 +1461,10 @@
     },
     "std.cosmology.cmb.plik_lite": {
       "path": "cosmology/cmb/plik_lite.plumb",
-      "sha256": "f4a9c0c564acc8c6bc1b7a74c3aec66c88a2f0541efb9f46367b854c64688b9d",
-      "byte_length": 8130,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "877a64d000a9bc4216d96091688a2c0d25e8451f30eecbaec1f22d94797892e2",
+      "byte_length": 8519,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.recombination",
         "std.cosmology.cmb.early_lcdm"

@@ -1038,9 +1038,10 @@
     },
     "cosmology.cmb_planck_plik_lite": {
       "path": "cosmology/cmb_planck_plik_lite.plumb",
-      "sha256": "7614d1cc1c4bec2e2ff6bb70005c4f30d1b5945d925f8949afce71cfb8887a34",
-      "byte_length": 8288,
-      "revision": 1,
+      "sha256": "3acb901a598a14480732a3edc9db216c7de90f7da2c3ae7cbe6905f974d38280",
+      "byte_length": 7678,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.cmb.plik_lite",
         "std.cosmology.cmb.early_lcdm",

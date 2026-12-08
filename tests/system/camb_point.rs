@@ -680,14 +680,6 @@ fn plik_spectra(file: &str, columns: [usize; 3]) -> Vec<[f64; 3]> {
 }
 
 fn write_plik_point(dir: &Path, spectra: &[[f64; 3]], premises: &str) {
-    let window = |name: &str| {
-        format!(
-            "  def {name}_band(b) =
-    let lo = plik_lite_bandpowers[b][\"ell_min\"] in
-    let hi = plik_lite_bandpowers[b][\"ell_max\"] in
-    plik_lite_camb_power(sum(l in range(lo, hi + 1), plik_lite_band_weight(l) * {name}(l)))\n"
-        )
-    };
     fs::write(
         dir.join("proposal.plumb"),
         format!(
@@ -697,15 +689,15 @@ fn write_plik_point(dir: &Path, spectra: &[[f64; 3]], premises: &str) {
   tt(l in range(30, 2509)) : Dimensionless from camb.lensed_tt({ACT_INPUTS}, l, 1e-18)
   te(l in range(30, 1997)) : Dimensionless from camb.lensed_te({ACT_INPUTS}, l, 1e-18)
   ee(l in range(30, 1997)) : Dimensionless from camb.lensed_ee({ACT_INPUTS}, l, 1e-18)
-{}{}{}  predict cmb.plik_lite_tt_bandpower(band) = plik_lite_response(tt_band(band), A_planck)
-  predict cmb.plik_lite_te_bandpower(band) = plik_lite_response(te_band(band), A_planck)
-  predict cmb.plik_lite_ee_bandpower(band) = plik_lite_response(ee_band(band), A_planck)
+  predict cmb.plik_lite_tt_bandpower(band) =
+    plik_lite_response(plik_lite_camb_power(plik_lite_band_sum(tt, band)), A_planck)
+  predict cmb.plik_lite_te_bandpower(band) =
+    plik_lite_response(plik_lite_camb_power(plik_lite_band_sum(te, band)), A_planck)
+  predict cmb.plik_lite_ee_bandpower(band) =
+    plik_lite_response(plik_lite_camb_power(plik_lite_band_sum(ee, band)), A_planck)
   predict cmb.plik_lite_calibration = A_planck
 }}
-",
-            window("tt"),
-            window("te"),
-            window("ee")
+"
         ),
     )
     .unwrap();
