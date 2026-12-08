@@ -11,6 +11,7 @@
 
 use super::*;
 use crate::num::TaylorModel;
+use plumb_syntax::ast::Ode;
 
 const ORDER: u8 = 5;
 #[doc(hidden)]
@@ -403,10 +404,54 @@ fn display_name(symbol: &str) -> &str {
         .unwrap_or(symbol)
 }
 
+impl OdeCertificate {
+    fn disposition(&self, measures: &mut Measures) -> Disposition {
+        let record = |measures: &mut Measures, bounds: &OdeBounds| {
+            measure(measures, "cells", &q_int(bounds.cells as i128));
+            measure(measures, "residual.hi", &bounds.residual);
+            measure(measures, "initial_defect.hi", &bounds.defect);
+            measure(measures, "log_norm.hi", &bounds.log_norm);
+            measure(measures, "error.hi", &bounds.error);
+        };
+        match self.certify(MAX_ODE_CELLS) {
+            OdeVerdict::Certified(bounds) => {
+                record(measures, &bounds);
+                conditional(&format!(
+                    "the residual stays within {} on {} cells, and the logarithmic-norm Grönwall bound keeps the solution within {} < {} of the surrogate",
+                    show(&self.epsilon),
+                    bounds.cells,
+                    show(&bounds.error),
+                    show(&self.delta)
+                ))
+            }
+            OdeVerdict::Violated(witness) => conflict(ENCLOSURE, witness),
+            OdeVerdict::Undefined(detail) => blocked(RefusalReason::DomainViolation, &detail),
+            OdeVerdict::Unresolved(detail, bounds) => {
+                if let Some(bounds) = &bounds {
+                    record(measures, bounds);
+                }
+                unresolved(UnresolvedReason::BoundTooLoose, &detail)
+            }
+        }
+    }
+}
+
+type Lowered<T> = Result<T, Box<Disposition>>;
+/// The `ode` proposition, the scope of its parameter box, the parameters' symbols and bounds.
+type OdeBox<'g, 'a> = (&'g Ode, Scope<'a>, Vec<String>, Vec<(Q, Q)>);
+
 impl<'a> Checker<'a> {
     pub(super) fn ode(&self, expand: &Expand<'a>, measures: &mut Measures) -> Option<Disposition> {
+        match self.lower_ode(expand) {
+            Ok(certificate) => Some(certificate?.disposition(measures)),
+            Err(disposition) => Some(*disposition),
+        }
+    }
+
+    /// The parameter box around the `ode` proposition: its scope, symbols and bounds.
+    fn ode_box<'g>(&'g self, expand: &Expand<'a>) -> Lowered<Option<OdeBox<'g, 'a>>> {
         let Goal::Prop(goal) = &self.claim.goal else {
-            return None;
+            return Ok(None);
         };
         let mut prop: &Prop = goal;
         let mut scope = Scope {
@@ -415,7 +460,7 @@ impl<'a> Checker<'a> {
         };
         let mut params = Vec::new();
         let mut domain = Vec::new();
-        let ode = loop {
+        loop {
             match prop {
                 Prop::Forall {
                     var,
@@ -423,33 +468,33 @@ impl<'a> Checker<'a> {
                     body,
                 } => {
                     let symbol = format!("@ode:{}@{}", var.text, params.len());
-                    let (lo, hi) = match self.ode_range(expand, &scope, d) {
-                        Ok(bounds) => bounds,
-                        Err(disposition) => return Some(*disposition),
-                    };
+                    let (lo, hi) = self.ode_range(expand, &scope, d)?;
                     bind(&mut scope, &var.text, &symbol, &lo, &hi);
                     params.push(symbol);
                     domain.push((lo, hi));
                     prop = body;
                 }
-                Prop::Ode(ode) => break ode,
+                Prop::Ode(ode) => return Ok(Some((ode, scope, params, domain))),
                 _ => {
-                    return Some(blocked(
+                    return Err(Box::new(blocked(
                         RefusalReason::Unsupported,
                         "ode_residual takes `forall` boxes around one `ode` proposition",
-                    ));
+                    )));
                 }
             }
+        }
+    }
+
+    fn lower_ode(&self, expand: &Expand<'a>) -> Lowered<Option<OdeCertificate>> {
+        let Some((ode, scope, params, mut domain)) = self.ode_box(expand)? else {
+            return Ok(None);
         };
-        let (t0, t1) = match self.ode_range(expand, &scope, &ode.domain) {
-            Ok(bounds) => bounds,
-            Err(disposition) => return Some(*disposition),
-        };
+        let (t0, t1) = self.ode_range(expand, &scope, &ode.domain)?;
         if t0 >= t1 {
-            return Some(blocked(
+            return Err(Box::new(blocked(
                 RefusalReason::DomainViolation,
                 "the `ode` interval must have positive length",
-            ));
+            )));
         }
         let tolerance = |expr: &Expr| {
             expand
@@ -458,10 +503,10 @@ impl<'a> Checker<'a> {
                 .filter(Signed::is_positive)
         };
         let (Some(epsilon), Some(delta)) = (tolerance(&ode.residual), tolerance(&ode.error)) else {
-            return Some(blocked(
+            return Err(Box::new(blocked(
                 RefusalReason::DomainViolation,
                 "the residual and error bounds must be positive exact numbers",
-            ));
+            )));
         };
         let initials = ode
             .equations
@@ -495,35 +540,12 @@ impl<'a> Checker<'a> {
             .map(|eq| expand.scalar(&eq.rhs, &stated))
             .collect::<Option<Vec<_>>>();
         let (Some(initials), Some(surrogates), Some(rhs)) = (initials, surrogates, rhs) else {
-            return None;
+            return Ok(None);
         };
-        let on_surrogate: Symbols = states
-            .iter()
-            .cloned()
-            .zip(surrogates.iter().cloned())
-            .collect();
-        let at_start = Symbols::from([(time.clone(), Scalar::Number(t0.clone()))]);
-        let lowered = (|| {
-            let mut residuals = Vec::new();
-            let mut defects = Vec::new();
-            let mut jacobian = Vec::new();
-            for ((surrogate, f), initial) in surrogates.iter().zip(&rhs).zip(&initials) {
-                let slope = expand.derivative(surrogate, &time)?;
-                let along = expand.substitute(f, &on_surrogate)?;
-                residuals.push(Scalar::binary(BinOp::Sub, slope, along));
-                let start = expand.substitute(surrogate, &at_start)?;
-                defects.push(Scalar::binary(BinOp::Sub, start, initial.clone()));
-                jacobian.push(
-                    states
-                        .iter()
-                        .map(|y| expand.derivative(f, y))
-                        .collect::<Option<Vec<_>>>()?,
-                );
-            }
-            Some((residuals, defects, jacobian))
-        })();
-        let Some((residuals, defects, jacobian)) = lowered else {
-            return Some(if expand.nodes.get() == 0 {
+        let Some((residuals, defects, jacobian)) =
+            lower_system(expand, &time, &t0, &states, &surrogates, &rhs, &initials)
+        else {
+            return Err(Box::new(if expand.nodes.get() == 0 {
                 unresolved(
                     UnresolvedReason::BoundTooLoose,
                     "differentiating the surrogates and right-hand sides exhausted the work budget; use lower-degree surrogates",
@@ -533,10 +555,10 @@ impl<'a> Checker<'a> {
                     RefusalReason::Unsupported,
                     "the surrogates and right-hand sides must be differentiable expressions",
                 )
-            });
+            }));
         };
         domain.insert(0, (t0, t1));
-        let certificate = OdeCertificate {
+        Ok(Some(OdeCertificate {
             time,
             params,
             states,
@@ -547,34 +569,7 @@ impl<'a> Checker<'a> {
             jacobian,
             epsilon,
             delta,
-        };
-        let record = |measures: &mut Measures, bounds: &OdeBounds| {
-            measure(measures, "cells", &q_int(bounds.cells as i128));
-            measure(measures, "residual.hi", &bounds.residual);
-            measure(measures, "initial_defect.hi", &bounds.defect);
-            measure(measures, "log_norm.hi", &bounds.log_norm);
-            measure(measures, "error.hi", &bounds.error);
-        };
-        Some(match certificate.certify(MAX_ODE_CELLS) {
-            OdeVerdict::Certified(bounds) => {
-                record(measures, &bounds);
-                conditional(&format!(
-                    "the residual stays within {} on {} cells, and the logarithmic-norm Grönwall bound keeps the solution within {} < {} of the surrogate",
-                    show(&certificate.epsilon),
-                    bounds.cells,
-                    show(&bounds.error),
-                    show(&certificate.delta)
-                ))
-            }
-            OdeVerdict::Violated(witness) => conflict(ENCLOSURE, witness),
-            OdeVerdict::Undefined(detail) => blocked(RefusalReason::DomainViolation, &detail),
-            OdeVerdict::Unresolved(detail, bounds) => {
-                if let Some(bounds) = &bounds {
-                    record(measures, bounds);
-                }
-                unresolved(UnresolvedReason::BoundTooLoose, &detail)
-            }
-        })
+        }))
     }
 
     fn ode_range(
@@ -607,6 +602,43 @@ impl<'a> Checker<'a> {
             ))),
         }
     }
+}
+
+type System = (Vec<Scalar>, Vec<Scalar>, Vec<Vec<Scalar>>);
+
+/// The residuals yhat' - F(t, yhat), the initial defects yhat(t0) - y0 and the Jacobian dF/dy.
+fn lower_system(
+    expand: &Expand<'_>,
+    time: &str,
+    t0: &Q,
+    states: &[String],
+    surrogates: &[Scalar],
+    rhs: &[Scalar],
+    initials: &[Scalar],
+) -> Option<System> {
+    let on_surrogate: Symbols = states
+        .iter()
+        .cloned()
+        .zip(surrogates.iter().cloned())
+        .collect();
+    let at_start = Symbols::from([(time.to_owned(), Scalar::Number(t0.clone()))]);
+    let mut residuals = Vec::new();
+    let mut defects = Vec::new();
+    let mut jacobian = Vec::new();
+    for ((surrogate, f), initial) in surrogates.iter().zip(rhs).zip(initials) {
+        let slope = expand.derivative(surrogate, time)?;
+        let along = expand.substitute(f, &on_surrogate)?;
+        residuals.push(Scalar::binary(BinOp::Sub, slope, along));
+        let start = expand.substitute(surrogate, &at_start)?;
+        defects.push(Scalar::binary(BinOp::Sub, start, initial.clone()));
+        jacobian.push(
+            states
+                .iter()
+                .map(|y| expand.derivative(f, y))
+                .collect::<Option<Vec<_>>>()?,
+        );
+    }
+    Some((residuals, defects, jacobian))
 }
 
 fn bind(scope: &mut Scope<'_>, name: &str, symbol: &str, lo: &Q, hi: &Q) {
