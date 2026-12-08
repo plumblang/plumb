@@ -106,7 +106,7 @@ fn serve_rechecks_only_edited_modules_and_answers_like_the_cli() {
     assert_eq!(first["exit_code"], 0);
     assert_eq!(
         first["modules"],
-        json!({"reused": 0, "checked": 1, "obligations_reused": 1})
+        json!({"reused": 0, "checked": 1, "obligations_reused": 1, "replays_reused": 0})
     );
     assert_eq!(first["result"], cli(&root, &cli_cache, &["check", target]));
 
@@ -114,7 +114,7 @@ fn serve_rechecks_only_edited_modules_and_answers_like_the_cli() {
     let leaf = session.call(2, "check", json!({"target": target}));
     assert_eq!(
         leaf["modules"],
-        json!({"reused": 1, "checked": 0, "obligations_reused": 1})
+        json!({"reused": 1, "checked": 0, "obligations_reused": 1, "replays_reused": 0})
     );
     assert_eq!(leaf["result"], cli(&root, &cli_cache, &["check", target]));
     assert_eq!(
@@ -126,7 +126,7 @@ fn serve_rechecks_only_edited_modules_and_answers_like_the_cli() {
     let upstream = session.call(3, "check", json!({"target": target}));
     assert_eq!(
         upstream["modules"],
-        json!({"reused": 0, "checked": 1, "obligations_reused": 1})
+        json!({"reused": 0, "checked": 1, "obligations_reused": 1, "replays_reused": 0})
     );
     assert_eq!(upstream["result"], first["result"]);
 
@@ -174,7 +174,7 @@ fn serve_rechecks_only_edited_modules_and_answers_like_the_cli() {
     let reloaded = session.call(9, "check", json!({"target": target}));
     assert_eq!(
         reloaded["modules"],
-        json!({"reused": 1, "checked": 0, "obligations_reused": 1}),
+        json!({"reused": 1, "checked": 0, "obligations_reused": 1, "replays_reused": 0}),
         "the private cache still holds the artifact"
     );
     session.finish();
@@ -437,7 +437,7 @@ fn serve_answers_a_request_whose_worker_dies_mid_request_and_restarts_it() {
     let again = session.call(3, "check", json!({"target": target}));
     assert_eq!(
         again["modules"],
-        json!({"reused": 1, "checked": 0, "obligations_reused": 1}),
+        json!({"reused": 1, "checked": 0, "obligations_reused": 1, "replays_reused": 0}),
         "a fresh worker reuses the private cache"
     );
     assert_eq!(again["result"], first["result"]);
