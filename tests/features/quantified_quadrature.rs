@@ -49,6 +49,30 @@ claim singular: forall a in [0, 0], integral(x in range(a, 1), 1 / x) > 0
 }
 
 #[test]
+fn quadrature_stops_when_a_two_sided_enclosure_is_decided() {
+    let source = SourceFile::new(
+        "window.plumb",
+        r#"
+def area(k) = integral(x in range(0, 1), exp(k * x))
+claim covers: forall k in [0.99, 1.01], abs(area(k) - 1.72) < 0.1
+  by certified_quadrature
+claim misses: forall k in [0.99, 1.01], abs(area(k) - 1.4) < 0.1
+  by certified_quadrature
+claim singular: abs(integral(x in range(0, 1), 1 / x) - 1) < 0.1
+  by certified_quadrature
+"#,
+    );
+    let report = check(&[source], &MemoryStore::default());
+    expect(&report, "covers", "conditional_result");
+    expect(&report, "misses", "conflict");
+    expect(&report, "singular", "unresolved");
+    let panels: usize = report.findings["covers"].measures["quadrature.panels"]
+        .parse()
+        .unwrap();
+    assert!(panels <= 16, "{panels} panels");
+}
+
+#[test]
 fn flat_t1_acoustic_angle_has_a_certified_tangent_error_on_a_parameter_box() {
     let directory = tempfile::tempdir().unwrap();
     let entry = directory.path().join("theta.plumb");

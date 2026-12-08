@@ -331,24 +331,45 @@ pub fn interval_comparison_attempt(
     vars: &BTreeMap<String, Interval>,
     measures: &mut Measures,
 ) -> Option<Disposition> {
+    let stop_bound = |value: &Scalar| {
+        let Scalar::Integral { lo, hi, .. } = value else {
+            return None;
+        };
+        let [(op @ (CmpOp::Lt | CmpOp::Le | CmpOp::Gt | CmpOp::Ge), rhs)] =
+            comparison.links.as_slice()
+        else {
+            return None;
+        };
+        if lo.exact().is_none() || hi.exact().is_none() || rhs.contains_integral() {
+            return None;
+        }
+        Some((*op, rhs))
+    };
     let mut right_hint = None;
     let (mut left, first) = if certified_quadrature
         && let Scalar::Call(Function::Abs, args) = &comparison.first
         && let [Scalar::Difference(value, target)] = args.as_slice()
     {
-        let first = value.interval(vars)?;
+        let first = if !target.contains_integral()
+            && let Some((op, rhs)) = stop_bound(value)
+        {
+            let right = rhs.interval(vars)?;
+            let center = target.interval(vars)?;
+            right_hint = Some(right.clone());
+            with_quadrature_stop(
+                move |total| {
+                    interval_comparison(&total.sub(&center).abs(), op, &right)
+                        != Certificate::Unknown
+                },
+                || value.interval(vars),
+            )?
+        } else {
+            value.interval(vars)?
+        };
         let target = target.interval(vars)?;
         (first.sub(&target).abs(), first)
     } else {
-        let first = if certified_quadrature
-            && let Scalar::Integral { lo, hi, .. } = &comparison.first
-            && lo.exact().is_some()
-            && hi.exact().is_some()
-            && let [(op @ (CmpOp::Lt | CmpOp::Le | CmpOp::Gt | CmpOp::Ge), rhs)] =
-                comparison.links.as_slice()
-            && !rhs.contains_integral()
-        {
-            let op = *op;
+        let first = if certified_quadrature && let Some((op, rhs)) = stop_bound(&comparison.first) {
             let right = rhs.interval(vars)?;
             right_hint = Some(right.clone());
             with_quadrature_stop(
