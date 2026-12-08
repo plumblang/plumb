@@ -298,7 +298,7 @@ pub fn artifact_dependency_names(
         ArtifactKind::Axes => {
             parse_schema::<AxesArtifact>(bytes, path, AXES_SCHEMA, |a| &a.schema_version)
                 .ok()
-                .map(|axes| axes.items.into_iter().map(|row| row.role).collect())
+                .map(|axes| axes.items.into_iter().filter_map(|row| row.role).collect())
         }
         _ => None,
     }
@@ -1518,9 +1518,18 @@ pub fn check_epistemics(
 fn axis_role_diagnostic(
     span: Span,
     context: &str,
-    role: &str,
+    role: Option<&str>,
     reason: AxesRoleError,
 ) -> Diagnostic {
+    if reason == AxesRoleError::Missing {
+        return error(
+            Code::RoleMismatch,
+            span,
+            format!("{context} omits `role`"),
+            "add a declared `role` to every row of an axis manifest used by an observable or fit",
+        );
+    }
+    let role = role.unwrap_or_default();
     let names = |matches: BTreeSet<String>| {
         matches
             .into_iter()
@@ -1529,6 +1538,7 @@ fn axis_role_diagnostic(
             .join(", ")
     };
     let (detail, help) = match reason {
+        AxesRoleError::Missing => unreachable!(),
         AxesRoleError::Undeclared => (
             "which is not a declared role",
             "use a declared role name, or declare this role with `role <path> : <unit>`".into(),
@@ -1611,7 +1621,7 @@ fn check_declared_roles(
         };
         let mut reported = BTreeSet::new();
         for item in &manifest.items {
-            if !reported.insert((item.role.as_str(), item.role_key.as_deref())) {
+            if !reported.insert((item.role.as_deref(), item.role_key.as_deref())) {
                 continue;
             }
             match p.axis_item_role(item) {
@@ -1632,11 +1642,11 @@ fn check_declared_roles(
                     let diag = axis_role_diagnostic(
                         first.span,
                         &format!("axis manifest `{}`", first.dotted()),
-                        &item.role,
+                        item.role.as_deref(),
                         why,
                     );
-                    diags.push(if undeclared {
-                        diag.with_suggestion(&item.role, p.roles.keys().map(|key| p.role_name(key)))
+                    diags.push(if undeclared && let Some(role) = item.role.as_deref() {
+                        diag.with_suggestion(role, p.roles.keys().map(|key| p.role_name(key)))
                     } else {
                         diag
                     });

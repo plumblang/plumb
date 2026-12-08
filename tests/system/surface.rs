@@ -1304,6 +1304,70 @@ fn axis_rows_name_declared_roles_by_full_path_or_unique_leaf() {
 }
 
 #[test]
+fn lookup_only_axis_manifests_may_omit_role() {
+    let lookup_axes = r#"{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "weights_2",
+  "items": [
+    {"id": "r1", "unit": "1", "coordinate": "i=0"},
+    {"id": "r2", "unit": "1", "coordinate": "i=1"}
+  ]
+}"#;
+    let table = format!(
+        r#"{{"schema_version":"plumb.table/v1","id":"weights","axis_manifest_sha256":"{}","columns":["w"],"rows":[{{"label":"r1","values":{{"w":"2"}}}},{{"label":"r2","values":{{"w":"3"}}}}]}}"#,
+        sha256_hex(lookup_axes.as_bytes())
+    );
+    let lookup_src = r#"
+artifact w_axes : Axes from "data/w.axes.json" rows 2
+artifact w_table : Table[Dimensionless] from "data/w.table.json" axes w_axes rows 2
+
+claim weight_sum : sum(r in w_table, r["w"]) == 5
+  by exact_rational
+"#;
+    // Pass: a lookup-only manifest omitting `role` backs a typed table fold.
+    let pass = case(lookup_src)
+        .with_artifact("w_axes", lookup_axes.as_bytes().to_vec())
+        .with_artifact("w_table", table.as_bytes().to_vec())
+        .check();
+    pass.assert_clean();
+    pass.assert_class("weight_sum", "conditional_result");
+
+    // Conflict: an inconsistent sum against the same lookup-only table.
+    let conflict = case(&lookup_src.replace("== 5", "== 6"))
+        .with_artifact("w_axes", lookup_axes.as_bytes().to_vec())
+        .with_artifact("w_table", table.as_bytes().to_vec())
+        .check();
+    conflict.assert_conflict("weight_sum", ConflictKind::ExactWitness);
+
+    // Refusal: using a role-less manifest on a vector observable is P0302.
+    let no_role_obs = flux_case(
+        FLUX,
+        &FLUX_AXES
+            .replace(r#""role": "demo.flux", "#, "")
+            .replace(r#""role": "flux", "#, ""),
+    )
+    .check();
+    let diagnostic = no_role_obs.assert_code_at(Code::RoleMismatch, "flux_axes");
+    assert!(
+        diagnostic.message.contains("omits `role`"),
+        "{diagnostic:?}"
+    );
+    assert!(no_role_obs.report.findings.is_empty());
+
+    // Refusal: using a role-less manifest as a fit parameter axis is P0302.
+    let no_role_params = r#"{"schema_version":"plumb.axis_manifest/v1","id":"manifest","items":[{"id":"p","unit":"1","coordinate":""}]}"#;
+    let no_role_fit = calibration("demo.flux")
+        .with_artifact("parameters", no_role_params.as_bytes().to_vec())
+        .check();
+    let diagnostic = no_role_fit.assert_code_at(Code::RoleMismatch, "design");
+    assert!(
+        diagnostic.message.contains("omits `role`"),
+        "{diagnostic:?}"
+    );
+    assert!(no_role_fit.report.findings.is_empty());
+}
+
+#[test]
 fn an_axis_role_is_unambiguous_when_imported_under_two_aliases() {
     let checks = FLUX
         .replace("role demo.flux : mag\n", "")

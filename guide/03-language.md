@@ -168,7 +168,7 @@ when there are none.
 }
 ```
 Two fields connect a row to the model side:
-- `"role"` names a **visible `role`** (see below). Role names are case-sensitive. Plumb checks the full declared name first, such as `"demo.flux"`. If a bare name such as `"flux"` has no full match, it may match the last segment of exactly one visible role. Use the qualified name when several roles share that segment. An unknown or ambiguous name gives `P0302`. A role whose dimension differs from the observable's unit gives `P0301`.
+- `"role"` names a **visible `role`** (see below). Role names are case-sensitive. Plumb checks the full declared name first, such as `"demo.flux"`. If a bare name such as `"flux"` has no full match, it may match the last segment of exactly one visible role. Use the qualified name when several roles share that segment. Lookup-only manifests used solely by tables or CSV files may omit `"role"`; omitting it on an observable or fit axis, or naming an unknown or ambiguous role, gives `P0302`. A role whose dimension differs from the observable's unit gives `P0301`.
 - `"coordinate"` supplies the row's coordinates. Use `"z=0.1"` for one coordinate or `"x=1 m, y=2 s"` for two. Each value can carry its own unit, independently of the row's observable unit. An untyped table cell whose column matches a coordinate key inherits that coordinate's unit. A matching arm can use both values, as in `demo.speed(x, y) = x / y`.
 
 **2. `Table` (`plumb.table/v1`):**

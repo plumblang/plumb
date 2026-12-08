@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::{fs, process::Command};
 
 const AXES: &str = r#"{"schema_version":"plumb.axis_manifest/v1","id":"axes","items":[{"id":"a","role":"demo.reading","unit":"Dimensionless","coordinate":"x=1"}]}"#;
+const LOOKUP_AXES: &str = r#"{"schema_version":"plumb.axis_manifest/v1","id":"axes","items":[{"id":"a","unit":"Dimensionless","coordinate":"x=1"}]}"#;
 const TABLE: &str = r#"{"schema_version":"plumb.table/v1","id":"table","axis_manifest_sha256":"","columns":["reading"],"rows":[{"label":"a","values":{"reading":"1"}}]}"#;
 const MATRIX: &str = r#"{"schema_version":"plumb.matrix/v1","id":"matrix","axis_manifest_sha256":"","labels":["a"],"includes":["calibration"],"entries":[["1"]]}"#;
 
@@ -132,6 +133,7 @@ fn data_artifact_schema_metadata_round_trips() {
     }
 
     check::<AxesArtifact>("axis_manifest", AXES);
+    check::<AxesArtifact>("axis_manifest", LOOKUP_AXES);
     check::<TableArtifact>("table", TABLE);
     check::<MatrixArtifact>("matrix", MATRIX);
 }
@@ -193,15 +195,15 @@ artifact mat : Matrix from "matrix.json" axes ax
             AXES,
             Some("/items/0"),
             "/items/0/coordinate",
-            &[][..],
-            &["/items/0/object"][..],
+            &["/items/0/role"][..],
+            &["/items/0/role", "/items/0/object"][..],
         ),
         (
             "table",
             TABLE,
             Some("/rows/0"),
             "/rows/0/values/reading",
-            &["axis_manifest_sha256"][..],
+            &["/axis_manifest_sha256"][..],
             &["/axis_manifest_sha256", "/columns/0"][..],
         ),
         (
@@ -209,7 +211,7 @@ artifact mat : Matrix from "matrix.json" axes ax
             MATRIX,
             None,
             "/entries/0/0",
-            &["axis_manifest_sha256", "includes"][..],
+            &["/axis_manifest_sha256", "/includes"][..],
             &[
                 "/axis_manifest_sha256",
                 "/labels/0",
@@ -251,8 +253,14 @@ artifact mat : Matrix from "matrix.json" axes ax
 
         let mut flexible = valid.clone();
         *flexible.pointer_mut(numeric).unwrap() = json!(0.125);
-        for key in optional {
-            flexible.as_object_mut().unwrap().remove(*key);
+        for pointer in optional {
+            let (parent, key) = pointer.rsplit_once('/').unwrap();
+            flexible
+                .pointer_mut(parent)
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove(key);
         }
         assert!(matches(&flexible, &schema, &schema), "{name}: {flexible}");
         fs::write(&path, serde_json::to_vec(&flexible).unwrap()).unwrap();
@@ -278,7 +286,8 @@ artifact mat : Matrix from "matrix.json" axes ax
         for pointer in std::iter::once("").chain(nested) {
             let object = valid.pointer(pointer).unwrap().as_object().unwrap();
             for key in object.keys() {
-                if pointer.is_empty() && optional.contains(&key.as_str()) {
+                let field_pointer = format!("{pointer}/{key}");
+                if optional.contains(&field_pointer.as_str()) {
                     continue;
                 }
                 let mut missing = valid.clone();
@@ -306,9 +315,14 @@ artifact mat : Matrix from "matrix.json" axes ax
             }
             check(&wrong_type, "invalid type");
         }
-        let mut null_metadata = valid;
+        let mut null_metadata = valid.clone();
         null_metadata["$schema"] = Value::Null;
         check(&null_metadata, "invalid type");
+        if name == "axis_manifest" {
+            let mut null_role = valid;
+            null_role["items"][0]["role"] = Value::Null;
+            check(&null_role, "invalid type");
+        }
 
         // Inspect duplicate keys before decoding to the JSON Schema data model.
         let duplicate = format!(r#"{{"$schema":"first","$schema":"second",{}"#, &raw[1..]);

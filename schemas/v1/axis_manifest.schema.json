@@ -16,10 +16,10 @@
     "item": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "role", "unit", "coordinate"],
+      "required": ["id", "unit", "coordinate"],
       "properties": {
         "id": {"type": "string", "description": "Row identifier used by the corresponding table or matrix."},
-        "role": {"type": "string", "description": "Observable role for this row."},
+        "role": {"type": "string", "description": "Observable role for this row, required when the manifest indexes an observable or fit."},
         "unit": {"type": "string", "description": "Unit for values on this row."},
         "coordinate": {"type": ["number", "string"], "description": "Coordinate of this row, for example 0.3473 or \"z=0.3473\"."},
         "object": {"type": ["string", "null"], "description": "Object identifier, when supplied."}

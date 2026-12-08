@@ -69,7 +69,7 @@ pub(super) fn register(
                     let unit = crate::parser::type_text(&role.ty);
                     rows.push(AxesItem {
                         id: e.label.text.clone(),
-                        role: p.role_name(&key).to_owned(),
+                        role: Some(p.role_name(&key).to_owned()),
                         role_key: Some(key),
                         role_module: None,
                         unit: if unit == "Dimensionless" {
@@ -326,14 +326,14 @@ fn check_fit(
         .iter()
         .chain(observed.into_iter().flat_map(|a| &a.items))
     {
-        if checked.insert((&row.role, &row.unit)) {
+        if checked.insert((row.role.as_deref(), &row.unit)) {
             let role = match typer.p.axis_item_role(row) {
                 Ok(role) => role,
                 Err(why) => {
                     typer.diags.push(axis_role_diagnostic(
                         f.model.span,
                         &format!("fit axis row `{}`", row.id),
-                        &row.role,
+                        row.role.as_deref(),
                         why,
                     ));
                     continue;
@@ -355,7 +355,9 @@ fn check_fit(
                     f.model.span,
                     format!(
                         "unit `{}` on fit axis `{}` differs from role `{}`",
-                        row.unit, row.id, row.role
+                        row.unit,
+                        row.id,
+                        row.role.as_deref().unwrap_or(role)
                     ),
                     "use a unit with the declared role's dimension",
                 ));

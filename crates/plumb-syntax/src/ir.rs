@@ -551,7 +551,7 @@ pub enum ArtifactKind {
     Matrix,
 }
 
-fn deserialize_schema_uri<'de, D: serde::Deserializer<'de>>(
+fn optional_string<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<String>, D::Error> {
     String::deserialize(deserializer).map(Some)
@@ -567,7 +567,7 @@ pub struct AxesArtifact {
         rename = "$schema",
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_schema_uri"
+        deserialize_with = "optional_string"
     )]
     pub json_schema: Option<String>,
 }
@@ -576,7 +576,12 @@ pub struct AxesArtifact {
 #[serde(deny_unknown_fields)]
 pub struct AxesItem {
     pub id: String,
-    pub role: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_string"
+    )]
+    pub role: Option<String>,
     /// Populated only for axes generated from resolved fit emissions.
     #[serde(skip)]
     pub(crate) role_key: Option<String>,
@@ -606,7 +611,7 @@ pub struct TableArtifact {
         rename = "$schema",
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_schema_uri"
+        deserialize_with = "optional_string"
     )]
     pub json_schema: Option<String>,
 }
@@ -647,7 +652,7 @@ pub struct MatrixArtifact {
         rename = "$schema",
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_schema_uri"
+        deserialize_with = "optional_string"
     )]
     pub json_schema: Option<String>,
 }
@@ -1324,6 +1329,7 @@ pub struct ResolvedProgram {
 /// Why a role named by an axis manifest row is not one declared role.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AxesRoleError {
+    Missing,
     Undeclared,
     CaseMismatch(BTreeSet<String>),
     Ambiguous(BTreeSet<String>),
@@ -1619,13 +1625,14 @@ impl ResolvedProgram {
     }
 
     pub fn axis_item_role(&self, item: &AxesItem) -> Result<&str, AxesRoleError> {
-        match &item.role_key {
-            Some(key) => self.canonical_role(key).ok_or(AxesRoleError::Undeclared),
-            None => self.axes_role_in(&item.role, |key, qualified| {
+        match (&item.role_key, item.role.as_deref()) {
+            (Some(key), _) => self.canonical_role(key).ok_or(AxesRoleError::Undeclared),
+            (None, Some(role)) => self.axes_role_in(role, |key, qualified| {
                 item.role_module
                     .as_deref()
                     .is_none_or(|module| self.names.role_visible(self, module, key, qualified))
             }),
+            (None, None) => Err(AxesRoleError::Missing),
         }
     }
 

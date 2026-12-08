@@ -179,7 +179,7 @@ impl Code {
                 "Check the units and arithmetic so the expression has the physical dimension required by the declaration or comparison."
             }
             Code::RoleMismatch => {
-                "Compare quantities with the same observable role, and use a prediction to map a model onto a role. Name every axis manifest row by a declared role, and give a prediction or rule exactly one arm per target role."
+                "Compare quantities with the same observable role, and use a prediction to map a model onto a role. Give every row of an observable or fit axis manifest a declared role, and give a prediction or rule exactly one arm per target role."
             }
             Code::InvalidArgument => {
                 "Pass a value the function accepts. A constant argument such as the degree of `chebyshev(n, x)` must be an exact number within the documented range."
