@@ -143,6 +143,40 @@ fn parameter_box_search(
                 }
                 continue;
             }
+            Some(Disposition::Evaluated {
+                outcome:
+                    Outcome::Unresolved {
+                        reason: UnresolvedReason::BoundTooLoose,
+                        ..
+                    },
+            }) if certified_quadrature => {
+                let (certificate, used) =
+                    with_quadrature_budget(panels, PANELS_PER_INTEGRAL, || {
+                        super::taylor::certificate(comparison, &vars)
+                    });
+                panels -= used;
+                match certificate {
+                    Certificate::Holds => {
+                        leaves += 1;
+                        continue;
+                    }
+                    Certificate::Fails => {
+                        for bound in bounds {
+                            enclosure(
+                                measures,
+                                &format!("counterexample.{}", bound.name),
+                                &vars[&bound.symbol],
+                            );
+                        }
+                        return conflict(
+                            ENCLOSURE,
+                            "Taylor models of the comparison fail throughout a parameter cell"
+                                .into(),
+                        );
+                    }
+                    Certificate::Unknown => {}
+                }
+            }
             _ => {}
         }
         let split = vars

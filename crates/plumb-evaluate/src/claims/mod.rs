@@ -4757,5 +4757,6 @@ pub mod analytic;
 pub mod ode;
 #[doc(hidden)]
 pub mod symbolic;
+mod taylor;
 use analytic::*;
 use symbolic::*;

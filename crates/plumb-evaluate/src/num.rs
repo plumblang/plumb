@@ -47,7 +47,7 @@ pub(super) fn with_quadrature_budget<T>(
     (result, total - remaining)
 }
 
-fn spend_quadrature_panels(count: usize) -> bool {
+pub(crate) fn spend_quadrature_panels(count: usize) -> bool {
     let Some((remaining, limit)) = QUADRATURE_BUDGET.get() else {
         return true;
     };

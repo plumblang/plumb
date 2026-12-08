@@ -110,3 +110,30 @@ claim integral_box: forall a in [0.1, 1], integral(x in range(0, a), exp(x)) < 1
         report.findings["integral_box"]
     );
 }
+
+#[test]
+fn a_quadrature_rule_and_its_integral_keep_their_shared_parameters_over_a_box() {
+    // Two-point Gauss against the comoving distance of a running-vacuum background; the largest
+    // relative error on the box is 1.23e-4, at om = 0.33, nu = -0.005.
+    let rule = r#"
+def e2(z, om, nu) = 1 + om / (1 - nu) * ((1 + z)^(3 * (1 - nu)) - 1)
+def inverse_hubble(z, om, nu) = 1 / sqrt(e2(z, om, nu))
+def gauss(lo, hi, om, nu) = (hi - lo) / 2 * (inverse_hubble((lo + hi) / 2 - (hi - lo) / 2 / sqrt(3), om, nu) + inverse_hubble((lo + hi) / 2 + (hi - lo) / 2 / sqrt(3), om, nu))
+def chi(lo, hi, om, nu) = integral(u in range(lo, hi), inverse_hubble(u, om, nu))
+claim rule_error: forall om in [0.27, 0.33], forall nu in [-0.005, 0.005],
+  abs(gauss(0, 0.6304, om, nu) / chi(0, 0.6304, om, nu) - 1) <= BOUND
+  by certified_quadrature
+"#;
+    let run = |bound: &str| {
+        check(
+            &[SourceFile::new("rule.plumb", rule.replace("BOUND", bound))],
+            &MemoryStore::default(),
+        )
+    };
+    expect(&run("1.3e-4"), "rule_error", "conditional_result");
+    let below = run("1.2e-4");
+    expect(&below, "rule_error", "conflict");
+    let measures = &below.findings["rule_error"].measures;
+    assert_eq!(measures["counterexample.om.hi"], "33/100");
+    assert_eq!(measures["counterexample.nu.lo"], "-1/200");
+}

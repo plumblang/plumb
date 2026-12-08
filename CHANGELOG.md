@@ -36,6 +36,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 - **Microkelvin unit `uK`:** temperatures and CMB powers can be written in `uK` (`uK^2`, `uK^4`), so released microkelvin bandpowers and covariances are read with their printed numbers.
 - **Tighter correlated χ² with interval predictions:** when predictions carry intervals, such as backend print rounding or declared discrepancies, the χ² enclosure under a dense covariance now bounds its quadratic term with a certified lower bound on the covariance's smallest eigenvalue. A passing point is no longer left `unresolved bound_too_loose` by six-digit spectra across many correlated rows.
 - **Faster integrals over uncertain inputs:** certified quadrature stops refining a panel once its remaining Peano error is small beside the width that uncertain parameters or nested integrals already give it, instead of chasing a tolerance those inputs make unreachable. A rule's `valid when` check over a theory box whose prediction integrates a distance drops from about 20 s to about 1 s.
+- **Taylor models in `certified_quadrature` parameter boxes:** a parameter cell that interval enclosures leave undecided is retried with Taylor models in the parameters, so a quadrature rule and the integral it approximates no longer widen independently. A cell where the claim fails throughout is reported as a counterexample.
 
 ### Standard Library (`std/`)
 
