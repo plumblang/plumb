@@ -4584,31 +4584,28 @@ impl<'p, 'm> Typer<'p, 'm> {
             let Some(d) = &premise.discharge else {
                 continue;
             };
+            if !premise.kind.dischargeable() {
+                self.diags.push(error(
+                    Code::MethodGoalMismatch,
+                    premise.name_span,
+                    format!(
+                        "`{}` has kind `{:?}`; only `MathematicalPremise` and `NumericalApproximation` premises may declare `states`",
+                        premise.name, premise.kind
+                    ),
+                    crate::resolve::undischargeable_help(premise.kind),
+                ));
+                continue;
+            }
             let Some(by) = &d.claim else {
                 continue;
             };
             let claim = self.p.claims.get(&by.dotted());
-            if premise.kind.dischargeable()
-                && claim
-                    .is_some_and(|c| c.method.arg.as_ref().is_some_and(MethodArg::is_refutation))
-            {
+            if claim.is_some_and(|c| c.method.arg.as_ref().is_some_and(MethodArg::is_refutation)) {
                 self.diags.push(error(
                     Code::MethodGoalMismatch,
                     by.span,
                     "a Lean refutation claim cannot discharge a premise",
                     "supply a claim proving the stated proposition",
-                ));
-                continue;
-            }
-            if !premise.kind.dischargeable() {
-                self.diags.push(error(
-                    Code::MethodGoalMismatch,
-                    by.span,
-                    format!(
-                        "`{}` is a {:?}; only a MathematicalPremise or NumericalApproximation can be discharged",
-                        premise.name, premise.kind
-                    ),
-                    crate::resolve::undischargeable_help(premise.kind),
                 ));
                 continue;
             }

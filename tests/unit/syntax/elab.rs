@@ -634,6 +634,23 @@ claim proof: {goal} by lean "proof.lean""#
     }
 
     #[test]
+    fn only_dischargeable_premises_may_state_a_proposition() {
+        for kind in ["MathematicalPremise", "NumericalApproximation"] {
+            run(&format!("assumption x.p : {kind}\n  states 1 == 1")).assert_clean();
+        }
+        for kind in [
+            "PhysicalOntology",
+            "RegimeApproximation",
+            "CalibrationAndInstrument",
+            "StatisticalModel",
+        ] {
+            let r = run(&format!("assumption x.p : {kind}\n  states 1 == 1"));
+            let diag = r.code_at(Code::MethodGoalMismatch, "x.p");
+            assert!(diag.message.contains(&format!("kind `{kind}`")), "{diag:?}");
+        }
+    }
+
+    #[test]
     fn lean_refutations_cannot_discharge_mathematical_premises() {
         for arg in [
             r#""proof.lean""#,
