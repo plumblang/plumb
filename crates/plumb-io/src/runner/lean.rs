@@ -534,7 +534,7 @@ fn verify(
         if backend.bwrap.is_none() {
             if !(direct_challenge && direct_solution) {
                 return Err(unavailable(
-                    "Lake's comparator needs bwrap unless leanexport exports both modules",
+                    "Lake's comparator under the macOS Seatbelt sandbox needs the toolchain's leanexport, which is missing",
                 ));
             }
             comparator.arg("--inadvisably-no-sandbox");
