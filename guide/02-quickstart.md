@@ -184,7 +184,7 @@ plumb audit candidate.plumb --scope std.cosmology.expansion
 ```
 
 `--out` writes `receipt.json` and `report.md` to a new directory. `trace` shows the
-assumptions and biases behind a finding. Omit the check name to see the full
+assumptions and biases behind a finding. Omit `--obligation` to see the full
 trace. If the candidate file declares one theory, `audit` selects it
 automatically.
 
