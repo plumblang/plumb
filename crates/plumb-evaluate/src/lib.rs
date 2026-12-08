@@ -88,7 +88,7 @@ impl CheckerRegistry {
             ),
             (
                 "ode_residual",
-                "Claim: a polynomial surrogate of an initial-value problem meets its residual bound on Taylor-model cells and stays within its error bound by a logarithmic-norm Gronwall estimate over the surrogate's tube.",
+                "Claim: a closed-form surrogate of an initial-value problem meets its residual bound on Taylor-model cells and stays within its error bound by a logarithmic-norm Grönwall estimate over the surrogate's tube.",
                 EvidenceMethod::ReviewedAnalytic,
             ),
             (

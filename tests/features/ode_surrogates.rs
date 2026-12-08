@@ -223,7 +223,7 @@ claim oversized:
     too_loose(&report, "tight_residual");
     assert!(detail(&report, "tight_residual").contains("work budget"));
     too_loose(&report, "tight_error");
-    assert!(detail(&report, "tight_error").contains("Gronwall"));
+    assert!(detail(&report, "tight_error").contains("Grönwall"));
     assert!(
         report.findings["tight_error"]
             .measures

@@ -433,14 +433,14 @@ impl OdeCertificate {
             Some(bounds) if bounds.error < self.delta => OdeVerdict::Certified(Box::new(bounds)),
             Some(bounds) => OdeVerdict::Unresolved(
                 format!(
-                    "the residual holds, but the Gronwall bound {} does not fall below {}",
+                    "the residual holds, but the Grönwall bound {} does not fall below {}",
                     show(&bounds.error),
                     show(&self.delta)
                 ),
                 Some(Box::new(bounds)),
             ),
             None => OdeVerdict::Unresolved(
-                "the Gronwall factor exp(mu h) could not be enclosed".into(),
+                "the Grönwall factor exp(mu h) could not be enclosed".into(),
                 None,
             ),
         }
@@ -495,14 +495,27 @@ fn gronwall(accepted: &[Accepted], defect: Q, cells: usize) -> Option<OdeBounds>
     })
 }
 
-// Short exact values print as rationals; others print rounded for reading, while the receipt
-// measures keep their outward-rounded exact form.
+// Short integers print exactly; every other value prints as a rounded decimal, in scientific
+// notation when small or large, while the receipt measures keep their outward-rounded exact form.
 fn show(q: &Q) -> String {
     let exact = crate::num::q_canonical(q);
-    if exact.len() <= 12 {
+    if !exact.contains('/') && exact.len() <= 12 {
         return exact;
     }
-    format!("{:.4e}", q.to_f64().unwrap_or(f64::NAN))
+    let value = q.to_f64().unwrap_or(f64::NAN);
+    let trim = |digits: &str| {
+        digits
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_owned()
+    };
+    if value != 0.0 && !(1e-3..1e6).contains(&value.abs()) {
+        let text = format!("{value:.4e}");
+        let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+        format!("{}e{exponent}", trim(mantissa))
+    } else {
+        trim(&format!("{value:.6}"))
+    }
 }
 
 fn display_name(symbol: &str) -> &str {
@@ -670,7 +683,7 @@ impl<'a> Checker<'a> {
             OdeVerdict::Certified(bounds) => {
                 record(measures, &bounds);
                 conditional(&format!(
-                    "the residual stays within {} on {} cells, and the logarithmic-norm Gronwall bound keeps the solution within {} < {} of the surrogate",
+                    "the residual stays within {} on {} cells, and the logarithmic-norm Grönwall bound keeps the solution within {} < {} of the surrogate",
                     show(&certificate.epsilon),
                     bounds.cells,
                     show(&bounds.error),
