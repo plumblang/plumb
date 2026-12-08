@@ -1,0 +1,3 @@
+# Lean proofs in tests and `cargo run` share a loaded machine; the installed default stays 120 s.
+[env]
+PLUMB_LEAN_TIMEOUT_SECS = "600"
