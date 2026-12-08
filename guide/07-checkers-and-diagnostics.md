@@ -158,7 +158,7 @@ Run `plumb explain <CODE>` for details about a diagnostic you encountered.
 | `P0315` | `NuisanceDoubleCounted` | Do not declare `shared u` on an observable whose covariance already `includes u` (or duplicate `shared u`). |
 | `P0321` | `PredictionWithoutLineage` | Add `derived from <inputs>` to every `prediction`. |
 | `P0322` | `OntologyInMeasurement` | Move `PhysicalOntology` assumptions off `measurement`; declare the model-conditioned quantity as `inference ... conditioned on ... requires ...`. |
-| `P0323` | `InvalidSupersession` | Declare `supersedes_for` on a `measurement` or `inference` that replaces a different `measurement` or `inference`, naming only assumptions from that observation's `conditioned on ... requires` clause. In a scope replacement budget, list each observation once and use one fixed upper cut on the group’s `chi2`. |
+| `P0323` | `InvalidSupersession` | Declare `supersedes` on a `measurement` or `inference` that replaces a different `measurement` or `inference`, naming only assumptions from that observation's `conditioned on ... requires` clause. In a scope replacement budget, list each observation once and use one fixed upper cut on the group’s `chi2`. |
 | `P0330` | `DependencyCycle` | Break the circular dependency in imports, `def`s, observables, predictions, rules, `extends`, or `scope after`. |
 | `P0341` | `CandidateShadowing` | Give a candidate declaration or import alias a name distinct from the referee and standard library. |
 | `P0342` | `CandidateForbiddenItem` | Keep observations, rules, acceptance budgets and the audit scope in the referee library. |
@@ -249,7 +249,7 @@ requires that executable pin and verifies workspace inputs. The example's
 local `frozen` scope and its dependencies must already be in `plumb.lock`.
 
 Use the bound names in ordinary predictions. Each observation keeps its
-conditioning. A referee-declared `supersedes_for` can route a dropped premise
+conditioning. A referee-declared `supersedes` can route a dropped premise
 from a single-observation block to a unique deeper observation under that block's cut. The referee should
 specify a companion block with its own cut when that statistic changes.
 

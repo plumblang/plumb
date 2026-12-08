@@ -553,7 +553,7 @@ fn withholding_applies_down_the_chain_and_counts_against_the_baseline() {
 fn withholding_a_bundle_routes_to_the_authorized_deeper_observation() {
     let referee = REFEREE.replace(
         "measurement control_data : signal.control = 1 +- 1",
-        "measurement control_data : signal.control = 1 +- 1 {\n  supersedes_for bridge_data when not bridge_grant\n}",
+        "measurement control_data : signal.control = 1 +- 1 {\n  supersedes bridge_data when not bridge_grant\n}",
     ).replace(
         "check bridge_check: bridge_data accept chi2 <= 4",
         "check bridge_check: bridge_data accept chi2 <= 4 when control_data accept chi2 <= 4",
@@ -1331,7 +1331,7 @@ role demo.raw : Dimensionless
 role demo.absent : Dimensionless
 role demo.unrelated : Dimensionless
 inference compressed : demo.summary = 1 +- 1 { conditioned on method_context requires sci.p }
-measurement raw : demo.raw = 1 +- 1 { supersedes_for compressed when not sci.p }
+measurement raw : demo.raw = 1 +- 1 { supersedes compressed when not sci.p }
 theory baseline { predict demo.raw = 1 assuming sci.p }
 rule conversion : (demo.absent) -> demo.unrelated grants sci.p = absent
 scope referee {
@@ -1382,7 +1382,7 @@ role demo.raw : Dimensionless
 role demo.intermediate : Dimensionless
 role demo.converted : Dimensionless
 inference compressed : demo.summary = 1 +- 1 { conditioned on compression requires sci.p }
-measurement raw_data : demo.raw = 10 +- 1 { supersedes_for compressed when not sci.p }
+measurement raw_data : demo.raw = 10 +- 1 { supersedes compressed when not sci.p }
 theory baseline { predict demo.raw = 1 }
 scope referee {
   baseline baseline
@@ -1828,7 +1828,7 @@ fn pricing_ignores_grants_from_a_baseline_rule_with_an_unsatisfied_requirement()
         "{}{}",
         ROUTED_SCOPE
             .replace(" conditioned on compression requires sci.p ", "")
-            .replace(" { supersedes_for compressed when not sci.p }", "")
+            .replace(" { supersedes compressed when not sci.p }", "")
             .replace(" when raw_data accept chi2 <= 4", "")
             .replace(
                 "baseline baseline\n",
@@ -2016,9 +2016,9 @@ inference compressed : demo.summary = 1 +- 1 {
 }
 inference raw_data : demo.raw = 1 +- 1 {
   conditioned on raw_reduction requires sci.q
-  supersedes_for compressed when not sci.p
+  supersedes compressed when not sci.p
 }
-measurement fallback : demo.raw = 1 +- 1 { supersedes_for raw_data when not sci.q }
+measurement fallback : demo.raw = 1 +- 1 { supersedes raw_data when not sci.q }
 theory baseline {
   def k = 1
   predict demo.raw = 1
@@ -2090,7 +2090,7 @@ fn a_sibling_block_does_not_exclude_carried_ontology_from_pricing() {
     let referee = ROUTED_SCOPE
         .replace("assumption sci.p", "assumption ont.o : PhysicalOntology\nassumption sci.p")
         .replace("measurement raw_data : demo.raw = 10", "inference upstream : demo.intermediate = 1 +- 1 { assuming ont.o }\ninference raw_data : demo.raw = 1")
-        .replace("supersedes_for compressed", "derived from upstream supersedes_for compressed")
+        .replace("supersedes compressed", "derived from upstream supersedes compressed")
         .replace("predict demo.raw = 1", "predict demo.raw = 1 predict demo.summary = 1 assuming sci.p predict demo.intermediate = 1 predict demo.converted = 1 assuming ont.o")
         .replace("baseline baseline", "baseline baseline\n  limit price <= 0\n  check second: upstream accept chi2 <= 4");
     let report = audit(
@@ -2557,9 +2557,9 @@ inference second : demo.b = 1 +- 1 {
 inference lower_a : demo.c = 1 +- 1 {
   derived from second
   EXTRA
-  supersedes_for first when not sci.p
+  supersedes first when not sci.p
 }
-measurement lower_b : demo.d = 1 +- 1 { supersedes_for second when not sci.q }
+measurement lower_b : demo.d = 1 +- 1 { supersedes second when not sci.q }
 theory baseline {
   predict demo.a = 1 assuming sci.p
   predict demo.b = 1 assuming sci.q

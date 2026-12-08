@@ -172,7 +172,7 @@ fn routes<'a>(p: &'a ResolvedProgram, scope: Option<&str>) -> Routes<'a> {
         })
     }) {
         for stage in &obs.stages {
-            if let Stage::SupersedesFor { target, unless } = &stage.node {
+            if let Stage::Supersedes { target, unless } = &stage.node {
                 let key = symbol_id(p, &obs.name);
                 let (name, requirements) = routes
                     .entry(symbol_id(p, &target.dotted()))
@@ -272,7 +272,7 @@ impl AmbiguousPromotion {
     }
 }
 
-/// How a model that revokes premises is promoted through `supersedes_for`.
+/// How a model that revokes premises is promoted through `supersedes`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Promotion {
     /// The observations faced at each tier after the starting observation. A tier holds every
@@ -324,7 +324,7 @@ fn required_premises(program: &ElaboratedProgram, observations: &[String]) -> BT
 }
 
 /// The tiers a model that revokes `premises` at `observation` of `block` is promoted through by
-/// `supersedes_for`, ending where no revoked premise is required or no deeper tier exists. Each hop
+/// `supersedes`, ending where no revoked premise is required or no deeper tier exists. Each hop
 /// replaces an observation exactly as the audit router would; under an audit only the referee's
 /// routes and the block's replacement budgets count.
 pub fn promotion_chain(
@@ -765,7 +765,7 @@ impl<'a, 'm> Transition<'a, 'm> {
 }
 
 /// Replaces each observation of `compare` whose conditioning requirements the candidate does not
-/// meet with the referee observations declaring `supersedes_for` it.
+/// meet with the referee observations declaring `supersedes` it.
 fn supersede(
     program: &ElaboratedProgram,
     budgets: &[ReplacementBudget],

@@ -1192,8 +1192,8 @@ assumption regime.compression: RegimeApproximation
 inference base: r = 1 +- 1 { conditioned on compressed requires regime.compression }
 inference irrelevant: unused = 90 +- 1 { conditioned on compressed requires regime.compression }
 measurement other: r = 1 +- 1
-measurement deep: deeper = 5 +- 1 { supersedes_for base when not regime.compression }
-measurement unused_deep: unused = 90 +- 1 { supersedes_for irrelevant when not regime.compression }
+measurement deep: deeper = 5 +- 1 { supersedes base when not regime.compression }
+measurement unused_deep: unused = 90 +- 1 { supersedes irrelevant when not regime.compression }
 scope frozen {
     check baseline: base accept chi2 <= 1
     check counter: other accept chi2 <= 1
@@ -1235,7 +1235,7 @@ fn supersession_checks_the_active_observation_at_the_joint_witness() {
     );
     let ambiguous = run(
         &format!(
-            "{ROUTE}\nmeasurement alternate: deeper = 5 +- 1 {{ supersedes_for base when not regime.compression }}"
+            "{ROUTE}\nmeasurement alternate: deeper = 5 +- 1 {{ supersedes base when not regime.compression }}"
         ),
         TIER_THEORY,
     );
@@ -1259,7 +1259,7 @@ inference base: r {
 }
 inference deep: r {
     noise published_interval(lower = -1, upper = UPPER, level = 0.9) assuming stat.published
-    supersedes_for base when not regime.compression
+    supersedes base when not regime.compression
 }
 measurement a: r = 5 +- 1
 measurement b: r = 5 +- 1
@@ -1293,12 +1293,12 @@ scope frozen {
 fn chained_supersession_checks_the_final_tier_and_all_its_budgets() {
     let chain = ROUTE
         .replace(
-            "measurement deep: deeper = 5 +- 1 { supersedes_for base when not regime.compression }",
+            "measurement deep: deeper = 5 +- 1 { supersedes base when not regime.compression }",
             r#"inference middle: deeper = 5 +- 1 {
     conditioned on middle_fit requires regime.compression
-    supersedes_for base when not regime.compression
+    supersedes base when not regime.compression
 }
-measurement deep: deeper = 1 +- 1 { supersedes_for middle when not regime.compression }"#,
+measurement deep: deeper = 1 +- 1 { supersedes middle when not regime.compression }"#,
         )
         .replace(
             "    check counter:",
@@ -1329,8 +1329,8 @@ fn predictive_surplus_uses_the_routed_baseline_conflict() {
             "claim calibration: 1 == 1 by exact_rational\nmeasurement deep: deeper",
         )
         .replace(
-            "{ supersedes_for base when not regime.compression }",
-            "{ derived from calibration\n supersedes_for base when not regime.compression }",
+            "{ supersedes base when not regime.compression }",
+            "{ derived from calibration\n supersedes base when not regime.compression }",
         )
         .replace(
             "scope frozen {",
@@ -1944,7 +1944,7 @@ role absent
 assumption regime.compression: RegimeApproximation
 measurement a: r = 3 +- 1 { bounded drift: abs(delta) <= 3 along 1 }
 inference b: r = 0 +- 1 { conditioned on compressed requires regime.compression }
-measurement deeper: absent = 0 +- 1 { supersedes_for b when not regime.compression }
+measurement deeper: absent = 0 +- 1 { supersedes b when not regime.compression }
 scope frozen {
     share witness with companion
     check left: a accept chi2 <= 1

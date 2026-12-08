@@ -102,7 +102,7 @@ impl ResolutionPath {
                     ""
                 };
                 format!(
-                    "test against `{}`{together} instead of `{from_observation}` (via `supersedes_for`)",
+                    "test against `{}`{together} instead of `{from_observation}` (via `supersedes`)",
                     to_observations.join("` and `")
                 )
             }

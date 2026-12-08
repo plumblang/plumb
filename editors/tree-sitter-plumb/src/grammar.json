@@ -1908,7 +1908,7 @@
       "members": [
         {
           "type": "STRING",
-          "value": "supersedes_for"
+          "value": "supersedes"
         },
         {
           "type": "FIELD",

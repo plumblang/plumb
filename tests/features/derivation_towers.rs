@@ -365,10 +365,10 @@ inference summary : probe.ratio = 2 +- 1 {
 }
 inference middle : probe.ratio = 2 +- 1 {
   conditioned on reduced requires regime.compression
-  supersedes_for summary when not regime.compression
+  supersedes summary when not regime.compression
 }
 measurement raw : probe.ratio = RAW +- 1 {
-  supersedes_for middle when not regime.compression
+  supersedes middle when not regime.compression
 }
 theory proposal { x in [1, 3] predict probe.ratio = x }
 compare summary_fit : summary ~ proposal accept chi2 <= 4 by consistency_graph
@@ -409,7 +409,7 @@ fn a_revoked_premise_is_promoted_through_every_tier_to_the_raw_floor() {
         goal.resolution_paths
             .iter()
             .any(|path| path.text()
-                == "test against `raw` instead of `summary` (via `supersedes_for`)"),
+                == "test against `raw` instead of `summary` (via `supersedes`)"),
         "{goal:#?}"
     );
     assert_eq!(
@@ -426,7 +426,7 @@ fn a_revoked_premise_is_promoted_through_every_tier_to_the_raw_floor() {
 fn an_ambiguous_promotion_stops_and_a_cyclic_ladder_is_refused() {
     let ambiguous = LADDER.replace("RAW", "2").replace(
         "theory proposal",
-        "measurement raw_b : probe.ratio = 2 +- 1 {\n  supersedes_for middle when not regime.compression\n}\ntheory proposal",
+        "measurement raw_b : probe.ratio = 2 +- 1 {\n  supersedes middle when not regime.compression\n}\ntheory proposal",
     );
     let report = check_ladder(&ambiguous);
     assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
@@ -439,11 +439,11 @@ fn an_ambiguous_promotion_stops_and_a_cyclic_ladder_is_refused() {
     );
 
     let cyclic = LADDER.replace("RAW", "2").replace(
-        "  supersedes_for middle when not regime.compression\n",
-        "  supersedes_for middle when not regime.compression\n  conditioned on raw_premise requires regime.compression\n",
+        "  supersedes middle when not regime.compression\n",
+        "  supersedes middle when not regime.compression\n  conditioned on raw_premise requires regime.compression\n",
     ).replace(
         "inference summary : probe.ratio = 2 +- 1 {\n",
-        "inference summary : probe.ratio = 2 +- 1 {\n  supersedes_for raw when not regime.compression\n",
+        "inference summary : probe.ratio = 2 +- 1 {\n  supersedes raw when not regime.compression\n",
     );
     let report = check_ladder(&cyclic);
     assert!(
@@ -459,7 +459,7 @@ fn an_ambiguous_promotion_stops_and_a_cyclic_ladder_is_refused() {
 fn observations_a_budget_runs_together_are_one_promotion_hop() {
     let joint = LADDER.replace("RAW", "2").replace(
         "theory proposal",
-        "measurement raw_b : probe.ratio = 2 +- 1 {\n  supersedes_for middle when not regime.compression\n}\nscope together {\n  check middle_block: middle accept chi2 <= 4 when raw, raw_b accept chi2 <= 8\n}\ntheory proposal",
+        "measurement raw_b : probe.ratio = 2 +- 1 {\n  supersedes middle when not regime.compression\n}\nscope together {\n  check middle_block: middle accept chi2 <= 4 when raw, raw_b accept chi2 <= 8\n}\ntheory proposal",
     );
     let report = check_ladder(&joint);
     assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
@@ -473,7 +473,7 @@ fn observations_a_budget_runs_together_are_one_promotion_hop() {
     );
     assert_eq!(
         goal.next_step().as_deref(),
-        Some("test against `raw` and `raw_b` together instead of `summary` (via `supersedes_for`)")
+        Some("test against `raw` and `raw_b` together instead of `summary` (via `supersedes`)")
     );
 }
 
@@ -486,10 +486,10 @@ inference summary : probe.ratio = 2 +- 1 {
 }
 inference middle : probe.ratio = 2 +- 1 {
   conditioned on reduced requires regime.template
-  supersedes_for summary when not regime.compression
+  supersedes summary when not regime.compression
 }
 measurement raw : probe.ratio = RAW +- 1 {
-  supersedes_for middle when not regime.template
+  supersedes middle when not regime.template
 }
 scope frozen {
   check ratio_block: summary accept chi2 <= 4

@@ -1999,7 +1999,7 @@ impl<'a> Kernel<'a> {
                 Stage::DerivedFrom(_)
                 | Stage::Assuming(_)
                 | Stage::NoNoise(_)
-                | Stage::SupersedesFor { .. } => {}
+                | Stage::Supersedes { .. } => {}
             }
         }
         if run.selected.len() != 1

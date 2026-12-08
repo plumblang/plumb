@@ -147,7 +147,7 @@ module.exports = grammar({
     ),
     conditioning_clause: $ => seq('conditioned', 'on', field('model', $.identifier), $.requires_clause, optional($.validity_clause)),
     derived_clause: $ => seq('derived', 'from', list($.path)),
-    supersedes_clause: $ => seq('supersedes_for', field('target', $.path), 'when', 'not', list($.path)),
+    supersedes_clause: $ => seq('supersedes', field('target', $.path), 'when', 'not', list($.path)),
     assuming_clause: $ => seq('assuming', list($.path)),
     assume_clause: $ => seq('assume', list($.path)),
     requires_clause: $ => seq('requires', list($.path)),

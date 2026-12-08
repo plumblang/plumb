@@ -52,7 +52,7 @@
   "from" "delimiter" "objects" "covariance" "labels" "layout" "hdu" "rows" "axes" "includes"
   "value" "transform" "shared" "bounded" "noise" "none" "select" "model"
   "coordinate" "mask" "covariate" "censor" "truncate" "observed" "latent"
-  "conditioned" "on" "derived" "supersedes_for" "along" "valid" "when" "cov"
+  "conditioned" "on" "derived" "supersedes" "along" "valid" "when" "cov"
   "assuming" "assume" "requires" "grants" "states" "discharged" "discharges"
   "at" "witness" "accept" "expect" "projected" "emit" "view" "pin" "free" "linear"
   "by" "refute" "theorem" "lake" "module"

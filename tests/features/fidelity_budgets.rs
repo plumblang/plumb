@@ -24,13 +24,13 @@ measurement anchor : probe.anchor = 2 +- 1
 const FIRST_HOP: &str = r#"
 inference middle : probe.middle = 0 +- 1 {
   conditioned on reduction requires regime.second
-  supersedes_for compressed when not regime.first
+  supersedes compressed when not regime.first
 }
 "#;
 
 const SCALAR: &str = r#"
 measurement direct : probe.direct = 0 +- 1 {
-  supersedes_for compressed when not regime.first
+  supersedes compressed when not regime.first
 }
 "#;
 
@@ -39,7 +39,7 @@ artifact row_axes : Axes from "axes.json" rows 2
 measurement direct : Vector[row_axes, Dimensionless] {
   value 0
   noise gaussian(sigma = 1)
-  supersedes_for compressed when not regime.first
+  supersedes compressed when not regime.first
 }
 "#;
 
@@ -420,7 +420,7 @@ fn dropping_one_more_premise_cannot_bypass_another_route_cut() {
         SCALAR,
         r#"
 measurement alternate : probe.middle = 0 +- 1 {
-  supersedes_for compressed when not regime.second
+  supersedes compressed when not regime.second
 }
 scope frozen {
   allow regime.second
@@ -456,7 +456,7 @@ fn two_replacements_of_the_same_role_require_a_group_cut() {
     let library = format!(
         "{OBSERVATIONS}{SCALAR}
          measurement repeat : probe.direct = 1 +- 1 {{
-           supersedes_for compressed when not regime.first
+           supersedes compressed when not regime.first
          }}
          scope frozen {{ check early: compressed accept chi2 <= 4 BUDGET }}"
     );
@@ -478,7 +478,7 @@ fn cycles_refuse_and_duplicate_budget_groups_fail_preflight() {
     let observations = OBSERVATIONS.replace(
         "conditioned on compression requires regime.first",
         "conditioned on compression requires regime.first
-  supersedes_for middle when not regime.second",
+  supersedes middle when not regime.second",
     );
     for group in ["compressed", "compressed, middle"] {
         let cycle = format!(
@@ -625,7 +625,7 @@ inference compressed : probe.summary = 0 +- 1 {
 }
 measurement direct : probe.direct = 1 +- 1 {
   shared calibration along ones
-  supersedes_for compressed when not regime.first
+  supersedes compressed when not regime.first
 }
 measurement anchor : probe.anchor = -1 +- 1 { shared calibration along ones }
 scope frozen {

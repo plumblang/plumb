@@ -1151,8 +1151,8 @@ fn stage_text(stage: &Stage) -> String {
         }
         Stage::DerivedFrom(paths) => format!("derived from {}", paths_text(paths)),
         Stage::Assuming(paths) => format!("assuming {}", paths_text(paths)),
-        Stage::SupersedesFor { target, unless } => format!(
-            "supersedes_for {} when not {}",
+        Stage::Supersedes { target, unless } => format!(
+            "supersedes {} when not {}",
             target.dotted(),
             paths_text(unless)
         ),

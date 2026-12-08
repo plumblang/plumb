@@ -340,7 +340,7 @@ inference summary : demo.summary = 0 +- 1 {
   conditioned on compression requires ontology.summary
 }
 measurement deeper : demo.summary = 0 +- 1 {
-  supersedes_for data.summary when not ontology.summary
+  supersedes data.summary when not ontology.summary
 }
 "#;
     let scope = "check summary_check: summary accept chi2 <= 4";
@@ -361,10 +361,7 @@ measurement deeper : demo.summary = 0 +- 1 {
         }
     }
     let unavailable = audit_selection(
-        &data.replace(
-            "  supersedes_for data.summary when not ontology.summary\n",
-            "",
-        ),
+        &data.replace("  supersedes data.summary when not ontology.summary\n", ""),
         "import data (summary, demo.summary)",
         scope,
         "theory proposal { predict demo.summary = 0 }",

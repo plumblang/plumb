@@ -440,7 +440,7 @@ fn expand_assumptions(p: &mut ResolvedProgram) {
                 | Stage::Noise {
                     assuming: paths, ..
                 }
-                | Stage::SupersedesFor { unless: paths, .. } => expand(paths),
+                | Stage::Supersedes { unless: paths, .. } => expand(paths),
                 _ => {}
             }
         }

@@ -35,7 +35,7 @@ inference planck_pr4_camspec_compressed: Vector[cmb_axes, Dimensionless] {
   noise gaussian(cov = cmb_covariance) assuming stat.gaussian_compressed
   derived from benchmark.planck_hfi_high_ell_sky, benchmark.planck_pr4_camspec_ttteee, benchmark.planck_pr4_lensing, benchmark.planck_pr3_simall_ee_low_ell
   conditioned on early_lcdm requires regime.early_cmb_compression, ontology.standard_bbn_recombination
-  supersedes_for planck_2018_rd when not regime.flat_lcdm_background
+  supersedes planck_2018_rd when not regime.flat_lcdm_background
 }
 
 -- Planck 2018 VI Table 2 assumes the full flat LCDM background. Lemos & Lewis

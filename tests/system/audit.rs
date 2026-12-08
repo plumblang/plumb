@@ -1725,7 +1725,7 @@ release survey: "Deep survey" objects sources
 inference source_sample : cosmo.theta { derived from survey, benchmark.deep_field }
 measurement cmb_early : cosmo.theta = 1 +- 0.01 {
   derived from source_sample
-  supersedes_for rd_planck when not ontology.lcdm_early
+  supersedes rd_planck when not ontology.lcdm_early
 }
 measurement late : late.h = 0 +- 1 {}
 theory lcdm {
@@ -1750,7 +1750,7 @@ theory proposal {
 }"#;
 
 #[test]
-fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
+fn supersedes_routes_a_dropped_premise_to_the_deeper_tier() {
     use plumb::domain::{AuditStatus, NextAction};
     let routed = "rd_planck -> cmb_early when not ontology.lcdm_early";
 
@@ -1803,10 +1803,7 @@ fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
     );
 
     // Incomplete: with no superseding observation the dropped premise is reported, not excused.
-    let flat = TIERED_LIBRARY.replace(
-        "  supersedes_for rd_planck when not ontology.lcdm_early\n",
-        "",
-    );
+    let flat = TIERED_LIBRARY.replace("  supersedes rd_planck when not ontology.lcdm_early\n", "");
     let report = audit_mem(&flat, NON_LCDM);
     assert!(matches!(&report.findings["frozen::rd_block"].disposition,
         Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), .. } if req == "ontology.lcdm_early"));
@@ -1828,7 +1825,7 @@ fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
     refuses_mem(
         &flat,
         &format!(
-            "{NON_LCDM}\nmeasurement cand_cmb : cosmo.theta = 1 +- 1 {{\n  supersedes_for rd_planck when not ontology.lcdm_early\n}}"
+            "{NON_LCDM}\nmeasurement cand_cmb : cosmo.theta = 1 +- 1 {{\n  supersedes rd_planck when not ontology.lcdm_early\n}}"
         ),
         "P0342",
     );
@@ -1891,8 +1888,8 @@ role deeper
 inference first: a = 0 +- 1 { conditioned on compression requires regime.fit }
 inference second: b = 0 +- 1 { conditioned on compression requires regime.fit }
 measurement raw: deeper = 0 +- 1 {
-  supersedes_for first when not regime.fit
-  supersedes_for second when not regime.fit
+  supersedes first when not regime.fit
+  supersedes second when not regime.fit
 }
 theory reference { predict a = 10 assuming regime.fit }
 scope frozen { check joint: first, second accept chi2 <= 1 }
@@ -1923,7 +1920,7 @@ scope frozen { check joint: first, second accept chi2 <= 1 }
 fn superseding_observations_require_their_own_upstream_results() {
     use plumb::domain::AuditStatus;
     let library = TIERED_LIBRARY.replace("measurement cmb_early", "assumption calib: CalibrationAndInstrument\nclaim calibrated: 1 == 1 assuming calib by exact_rational\nmeasurement cmb_early")
-        .replace("  supersedes_for", "  derived from calibrated\n  supersedes_for");
+        .replace("  supersedes", "  derived from calibrated\n  supersedes");
     for (goal, expected) in [
         ("1 == 1", AuditStatus::Consistent),
         ("1 == 0", AuditStatus::Incomplete),

@@ -993,7 +993,7 @@ fn stage_reads<'o>(obs: &'o ResolvedObservable, stage: &'o Stage) -> Vec<(&'o Ex
         | Stage::DerivedFrom(_)
         | Stage::Assuming(_)
         | Stage::NoNoise(_)
-        | Stage::SupersedesFor { .. } => Vec::new(),
+        | Stage::Supersedes { .. } => Vec::new(),
     }
 }
 
@@ -1189,7 +1189,7 @@ fn check_supersessions(
     diags: &mut Vec<Diagnostic>,
 ) {
     for stage in &obs.stages {
-        let Stage::SupersedesFor { target, unless } = &stage.node else {
+        let Stage::Supersedes { target, unless } = &stage.node else {
             continue;
         };
         let name = target.dotted();
@@ -1211,7 +1211,7 @@ fn check_supersessions(
                 Code::InvalidSupersession,
                 stage.span,
                 message,
-                "declare `supersedes_for` on a deeper-tier `measurement` or `inference` and name the summary it replaces",
+                "declare `supersedes` on a deeper-tier `measurement` or `inference` and name the summary it replaces",
             ));
             continue;
         }
@@ -4043,7 +4043,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             | Stage::DerivedFrom(_)
             | Stage::Assuming(_)
             | Stage::NoNoise(_)
-            | Stage::SupersedesFor { .. } => {}
+            | Stage::Supersedes { .. } => {}
         }
     }
 
@@ -5283,10 +5283,9 @@ fn c_stage(stage: &Stage) -> String {
         ),
         Stage::DerivedFrom(paths) => c_paths("derived-from", paths),
         Stage::Assuming(paths) => c_paths("assuming", paths),
-        Stage::SupersedesFor { target, unless } => sexpr(
-            "supersedes-for",
-            [target.dotted(), c_paths("when-not", unless)],
-        ),
+        Stage::Supersedes { target, unless } => {
+            sexpr("supersedes", [target.dotted(), c_paths("when-not", unless)])
+        }
     }
 }
 

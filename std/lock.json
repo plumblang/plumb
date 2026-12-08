@@ -1174,10 +1174,10 @@
     },
     "std.cosmology.bbn.deuterium": {
       "path": "cosmology/bbn/deuterium.plumb",
-      "sha256": "6d7b2507a49d16305d13da5638a5a6b14a3f5ef4b75cdc625ac401a9e932545b",
-      "byte_length": 8968,
-      "revision": 6,
-      "supersedes": 5,
+      "sha256": "3c663e2ac46514abc532a3ac201bd99a5cf6a9dbf41fabf0a1620ed864dca0a0",
+      "byte_length": 8964,
+      "revision": 7,
+      "supersedes": 6,
       "imports": [
         "std.cosmology.bbn.pisanti",
         "std.cosmology.bbn.primordial",
@@ -1303,10 +1303,10 @@
     },
     "std.cosmology.cmb.act_dr6_spectra": {
       "path": "cosmology/cmb/act_dr6_spectra.plumb",
-      "sha256": "205a70da9eb0e890ae47e1c964ae08b29771a5d80b08a48dbba8748e3b5469db",
-      "byte_length": 7107,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "a71e358532bfd47197d589cbc0db858bcf2fd022f55f2330bb820548a2522e76",
+      "byte_length": 7099,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.cosmology.recombination",
         "std.cosmology.cmb.early_lcdm"
@@ -1335,10 +1335,10 @@
     },
     "std.cosmology.cmb.early_lcdm": {
       "path": "cosmology/cmb/early_lcdm.plumb",
-      "sha256": "bdc210db97a8947a547e5e45a1f3f672d179deb612965c7af26984e8359cafff",
-      "byte_length": 2467,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "0a877b8fc1d74560b84bbda0df6e23cdf312fb3347ad3297b754fcc239cc7ebb",
+      "byte_length": 2463,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.cosmology.recombination",
         "std.cosmology.cmb.planck_2018"

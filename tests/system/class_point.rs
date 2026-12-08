@@ -24,7 +24,7 @@ inference compressed : probe.summary = 1 +- 0.001 {
   conditioned on template requires regime.template
 }
 measurement deeper : probe.ruler = TARGET +- 0.1 Mpc {
-  supersedes_for compressed when not regime.template
+  supersedes compressed when not regime.template
 }
 measurement angle : probe.angle = ANGLE +- 0.000001 {}
 scope frozen {
@@ -188,7 +188,7 @@ fn pinned_class_and_ede_numeric_routing() {
         let original = fs::read_to_string(&referee).unwrap();
         fs::write(
             &referee,
-            original.replace("  supersedes_for compressed when not regime.template\n", ""),
+            original.replace("  supersedes compressed when not regime.template\n", ""),
         )
         .unwrap();
         lock_dir(dir.path()).unwrap();

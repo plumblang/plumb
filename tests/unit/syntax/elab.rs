@@ -316,7 +316,7 @@ inference summary : sound = 1 +- 1 {
 }
 measurement raw : deep = 1 +- 1 {}
 measurement vector : deep = 1 +- 1 {
-  supersedes_for summary when not ontology.early
+  supersedes summary when not ontology.early
 }
 "#;
         assert!(
@@ -326,18 +326,15 @@ measurement vector : deep = 1 +- 1 {
         );
         // Superseding itself, and naming a requirement the replaced observation does not carry.
         for target in ["vector", "raw"] {
-            let r = run(&base.replace(
-                "supersedes_for summary",
-                &format!("supersedes_for {target}"),
-            ));
+            let r = run(&base.replace("supersedes summary", &format!("supersedes {target}")));
             assert!(r.has(Code::InvalidSupersession), "{target}: {:#?}", r.diags);
         }
         let r = run(&base
             .replace("measurement vector", "prediction vector")
-            .replace("  supersedes_for", "  derived from raw\n  supersedes_for"));
+            .replace("  supersedes", "  derived from raw\n  supersedes"));
         r.code_at(
             Code::InvalidSupersession,
-            "supersedes_for summary when not ontology.early",
+            "supersedes summary when not ontology.early",
         );
     }
 

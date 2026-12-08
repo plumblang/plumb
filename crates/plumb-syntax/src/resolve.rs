@@ -647,7 +647,7 @@ fn same_module_closure<'m, 'p>(
             }
             ItemKind::Observable { stages, .. } => {
                 for stage in stages {
-                    if let Stage::SupersedesFor { target, .. } = &stage.node
+                    if let Stage::Supersedes { target, .. } = &stage.node
                         && let Some(key) = observable_owner(target)
                     {
                         supersessions.push((index, key));
@@ -3029,7 +3029,7 @@ impl<'a> Resolver<'a> {
                         }
                     }
                 }
-                Stage::SupersedesFor { target, unless } => {
+                Stage::Supersedes { target, unless } => {
                     self.require(target, Reference::Observable);
                     self.require_all(unless, Reference::Assumption);
                 }
@@ -4042,7 +4042,7 @@ impl Paths<'_> {
                 Stage::DerivedFrom(paths) | Stage::Assuming(paths) | Stage::NoNoise(paths) => {
                     self.paths(paths)
                 }
-                Stage::SupersedesFor { target, unless } => {
+                Stage::Supersedes { target, unless } => {
                     self.path(target);
                     self.paths(unless);
                 }

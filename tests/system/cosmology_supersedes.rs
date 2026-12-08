@@ -491,7 +491,7 @@ compare early : planck_pr4_camspec_compressed ~ candidate accept chi2 <= 9 by ga
     assert_eq!(
         goal.next_step().as_deref(),
         Some(
-            "test against `act_dr6_calibration_prior` and `act_dr6_cmb_only` together instead of `planck_pr4_camspec_compressed` (via `supersedes_for`)"
+            "test against `act_dr6_calibration_prior` and `act_dr6_cmb_only` together instead of `planck_pr4_camspec_compressed` (via `supersedes`)"
         )
     );
 }

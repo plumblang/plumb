@@ -987,7 +987,7 @@ impl<'a> Parser<'a> {
             | Kw::Select
             | Kw::Conditioned
             | Kw::Derived
-            | Kw::SupersedesFor
+            | Kw::Supersedes
             | Kw::Assuming),
         ) = self.current().kind
         {
@@ -1080,11 +1080,11 @@ impl<'a> Parser<'a> {
                     self.expect_word("from")?;
                     Stage::DerivedFrom(self.list(Self::path)?)
                 }
-                Kw::SupersedesFor => {
+                Kw::Supersedes => {
                     let target = self.path()?;
                     self.expect_word("when")?;
                     self.expect_kw(Kw::Not)?;
-                    Stage::SupersedesFor {
+                    Stage::Supersedes {
                         target,
                         unless: self.list(Self::path)?,
                     }

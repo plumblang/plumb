@@ -89,7 +89,7 @@ enum ts_symbol_identifiers {
   anon_sym_conditioned = 67,
   anon_sym_on = 68,
   anon_sym_derived = 69,
-  anon_sym_supersedes_for = 70,
+  anon_sym_supersedes = 70,
   anon_sym_when = 71,
   anon_sym_not = 72,
   anon_sym_assuming = 73,
@@ -443,7 +443,7 @@ static const char * const ts_symbol_names[] = {
   [anon_sym_conditioned] = "conditioned",
   [anon_sym_on] = "on",
   [anon_sym_derived] = "derived",
-  [anon_sym_supersedes_for] = "supersedes_for",
+  [anon_sym_supersedes] = "supersedes",
   [anon_sym_when] = "when",
   [anon_sym_not] = "not",
   [anon_sym_assuming] = "assuming",
@@ -797,7 +797,7 @@ static const TSSymbol ts_symbol_map[] = {
   [anon_sym_conditioned] = anon_sym_conditioned,
   [anon_sym_on] = anon_sym_on,
   [anon_sym_derived] = anon_sym_derived,
-  [anon_sym_supersedes_for] = anon_sym_supersedes_for,
+  [anon_sym_supersedes] = anon_sym_supersedes,
   [anon_sym_when] = anon_sym_when,
   [anon_sym_not] = anon_sym_not,
   [anon_sym_assuming] = anon_sym_assuming,
@@ -1361,7 +1361,7 @@ static const TSSymbolMetadata ts_symbol_metadata[] = {
     .visible = true,
     .named = false,
   },
-  [anon_sym_supersedes_for] = {
+  [anon_sym_supersedes] = {
     .visible = true,
     .named = false,
   },
@@ -7112,7 +7112,7 @@ static bool ts_lex_keywords(TSLexer *lexer, TSStateId state) {
       ACCEPT_TOKEN(anon_sym_prediction);
       END_STATE();
     case 545:
-      if (lookahead == '_') ADVANCE(551);
+      ACCEPT_TOKEN(anon_sym_supersedes);
       END_STATE();
     case 546:
       ACCEPT_TOKEN(anon_sym_assumptions);
@@ -7121,54 +7121,42 @@ static bool ts_lex_keywords(TSLexer *lexer, TSStateId state) {
       ACCEPT_TOKEN(anon_sym_conditioned);
       END_STATE();
     case 548:
-      if (lookahead == 'o') ADVANCE(552);
+      if (lookahead == 'o') ADVANCE(551);
       END_STATE();
     case 549:
-      if (lookahead == 't') ADVANCE(553);
+      if (lookahead == 't') ADVANCE(552);
       END_STATE();
     case 550:
       ACCEPT_TOKEN(anon_sym_measurement);
       END_STATE();
     case 551:
-      if (lookahead == 'f') ADVANCE(554);
+      if (lookahead == 'n') ADVANCE(553);
       END_STATE();
     case 552:
-      if (lookahead == 'n') ADVANCE(555);
+      if (lookahead == 'e') ADVANCE(554);
       END_STATE();
     case 553:
-      if (lookahead == 'e') ADVANCE(556);
+      if (lookahead == 't') ADVANCE(555);
       END_STATE();
     case 554:
-      if (lookahead == 'o') ADVANCE(557);
+      if (lookahead == 'r') ADVANCE(556);
       END_STATE();
     case 555:
-      if (lookahead == 't') ADVANCE(558);
+      if (lookahead == 'o') ADVANCE(557);
       END_STATE();
     case 556:
-      if (lookahead == 'r') ADVANCE(559);
+      if (lookahead == 's') ADVANCE(558);
       END_STATE();
     case 557:
-      if (lookahead == 'r') ADVANCE(560);
+      if (lookahead == 'u') ADVANCE(559);
       END_STATE();
     case 558:
-      if (lookahead == 'o') ADVANCE(561);
-      END_STATE();
-    case 559:
-      if (lookahead == 's') ADVANCE(562);
-      END_STATE();
-    case 560:
-      ACCEPT_TOKEN(anon_sym_supersedes_for);
-      END_STATE();
-    case 561:
-      if (lookahead == 'u') ADVANCE(563);
-      END_STATE();
-    case 562:
       ACCEPT_TOKEN(anon_sym_free_parameters);
       END_STATE();
-    case 563:
-      if (lookahead == 'r') ADVANCE(564);
+    case 559:
+      if (lookahead == 'r') ADVANCE(560);
       END_STATE();
-    case 564:
+    case 560:
       ACCEPT_TOKEN(anon_sym_exclusion_contour);
       END_STATE();
     default:
@@ -8826,7 +8814,7 @@ static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
     [anon_sym_conditioned] = ACTIONS(1),
     [anon_sym_on] = ACTIONS(1),
     [anon_sym_derived] = ACTIONS(1),
-    [anon_sym_supersedes_for] = ACTIONS(1),
+    [anon_sym_supersedes] = ACTIONS(1),
     [anon_sym_when] = ACTIONS(1),
     [anon_sym_not] = ACTIONS(1),
     [anon_sym_assuming] = ACTIONS(1),
@@ -18456,7 +18444,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_grants,
@@ -18514,7 +18502,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_valid,
@@ -18560,7 +18548,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_valid,
@@ -18750,7 +18738,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_valid,
@@ -18973,7 +18961,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_valid,
@@ -19200,7 +19188,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -19245,7 +19233,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -19375,7 +19363,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -19498,7 +19486,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -19540,7 +19528,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -19671,7 +19659,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -19753,7 +19741,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -19793,7 +19781,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -19833,7 +19821,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -19873,7 +19861,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -19913,7 +19901,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -19953,7 +19941,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -19993,7 +19981,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -20033,7 +20021,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -20073,7 +20061,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -20113,7 +20101,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -20234,7 +20222,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -20274,7 +20262,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -20602,7 +20590,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -20727,7 +20715,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -21394,7 +21382,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -21443,7 +21431,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -21479,7 +21467,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -21530,7 +21518,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -21564,7 +21552,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -21603,7 +21591,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -21650,7 +21638,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -21698,7 +21686,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -21740,7 +21728,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -21780,7 +21768,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -37370,7 +37358,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
   [31327] = 3,
     ACTIONS(3), 1,
@@ -38445,7 +38433,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
   [32520] = 10,
     ACTIONS(3), 1,
@@ -38484,7 +38472,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
   [32569] = 10,
     ACTIONS(3), 1,
@@ -38523,7 +38511,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
   [32618] = 3,
     ACTIONS(3), 1,
@@ -38660,7 +38648,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
   [32776] = 3,
     ACTIONS(3), 1,
@@ -39851,7 +39839,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
   [34085] = 3,
     ACTIONS(3), 1,
@@ -40146,7 +40134,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
   [34414] = 10,
     ACTIONS(3), 1,
@@ -40185,7 +40173,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
   [34463] = 3,
     ACTIONS(3), 1,
@@ -41297,7 +41285,7 @@ static const uint16_t ts_small_parse_table[] = {
     ACTIONS(1397), 1,
       anon_sym_derived,
     ACTIONS(1399), 1,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
     ACTIONS(1401), 1,
       anon_sym_assuming,
     STATE(700), 11,
@@ -41332,7 +41320,7 @@ static const uint16_t ts_small_parse_table[] = {
     ACTIONS(1397), 1,
       anon_sym_derived,
     ACTIONS(1399), 1,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
     ACTIONS(1401), 1,
       anon_sym_assuming,
     ACTIONS(1403), 1,
@@ -41371,7 +41359,7 @@ static const uint16_t ts_small_parse_table[] = {
     ACTIONS(1428), 1,
       anon_sym_derived,
     ACTIONS(1431), 1,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
     ACTIONS(1434), 1,
       anon_sym_assuming,
     STATE(700), 11,
@@ -41587,7 +41575,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_valid,
@@ -41837,7 +41825,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_valid,
@@ -42043,7 +42031,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -42323,7 +42311,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_assume,
       anon_sym_where,
@@ -47153,7 +47141,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_valid,
   [43355] = 9,
@@ -47399,7 +47387,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
       anon_sym_valid,
   [43671] = 9,
@@ -47546,7 +47534,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
   [43855] = 2,
     ACTIONS(3), 1,
@@ -47620,7 +47608,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
   [43943] = 4,
     ACTIONS(3), 1,
@@ -47715,7 +47703,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
   [44058] = 2,
     ACTIONS(3), 1,
@@ -47787,7 +47775,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
   [44142] = 4,
     ACTIONS(3), 1,
@@ -47844,7 +47832,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
   [44211] = 2,
     ACTIONS(3), 1,
@@ -48315,7 +48303,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
   [44810] = 2,
     ACTIONS(3), 1,
@@ -48475,7 +48463,7 @@ static const uint16_t ts_small_parse_table[] = {
       anon_sym_select,
       anon_sym_conditioned,
       anon_sym_derived,
-      anon_sym_supersedes_for,
+      anon_sym_supersedes,
       anon_sym_assuming,
   [45000] = 3,
     ACTIONS(3), 1,

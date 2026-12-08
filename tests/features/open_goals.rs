@@ -270,7 +270,7 @@ fn a_transfer_bridge_or_supersession_resolves_the_broken_premise() {
 
     let deeper = with_summary_block(REFEREE).replace(
         "scope frozen {",
-        "measurement raw_ratio: probe.ratio = 2 +- 1 {\n  supersedes_for summary when not regime.compression, regime.template\n}\nscope frozen {",
+        "measurement raw_ratio: probe.ratio = 2 +- 1 {\n  supersedes summary when not regime.compression, regime.template\n}\nscope frozen {",
     );
     let report = audit(&deeper, CANDIDATE);
     assert_eq!(status(&report), AuditStatus::Consistent);
@@ -281,7 +281,7 @@ fn a_transfer_bridge_or_supersession_resolves_the_broken_premise() {
 fn a_routed_block_names_the_deeper_prediction_it_needs() {
     let library = with_summary_block(REFEREE).replace(
         "scope frozen {",
-        "role probe.deep: km/s\nmeasurement deep: probe.deep = 10 +- 1 km/s {\n  supersedes_for summary when not regime.compression, regime.template\n}\nscope frozen {",
+        "role probe.deep: km/s\nmeasurement deep: probe.deep = 10 +- 1 km/s {\n  supersedes summary when not regime.compression, regime.template\n}\nscope frozen {",
     );
     let report = audit(&library, CANDIDATE);
     assert_eq!(status(&report), AuditStatus::Incomplete);
@@ -307,7 +307,7 @@ fn a_routed_block_names_the_deeper_prediction_it_needs() {
 fn competing_tiers_without_a_budget_stay_an_ambiguous_promotion() {
     let library = with_summary_block(REFEREE).replace(
         "scope frozen {",
-        "measurement raw_a: probe.ratio = 2 +- 1 {\n  supersedes_for summary when not regime.compression\n}\nmeasurement raw_b: probe.ratio = 2 +- 1 {\n  supersedes_for summary when not regime.template\n}\nscope frozen {",
+        "measurement raw_a: probe.ratio = 2 +- 1 {\n  supersedes summary when not regime.compression\n}\nmeasurement raw_b: probe.ratio = 2 +- 1 {\n  supersedes summary when not regime.template\n}\nscope frozen {",
     );
     let report = audit(&library, CANDIDATE);
     let goal = only(&report, GoalKind::BrokenPremise);
@@ -345,7 +345,7 @@ fn competing_tiers_without_a_budget_stay_an_ambiguous_promotion() {
 fn a_refused_supersession_keeps_the_candidate_bridge_first() {
     let route = |name: &str| {
         format!(
-            "measurement {name}: probe.ratio = 2 +- 1 {{\n  supersedes_for summary when not regime.compression\n}}\n"
+            "measurement {name}: probe.ratio = 2 +- 1 {{\n  supersedes summary when not regime.compression\n}}\n"
         )
     };
     let library = with_summary_block(REFEREE).replace(
@@ -412,7 +412,7 @@ inference summary: probe.ratio = 2 +- 1 {
   conditioned on compressed requires regime.compression
 }
 measurement raw_ratio: probe.ratio = 2 +- 1 {
-  supersedes_for summary when not regime.compression
+  supersedes summary when not regime.compression
 }
 theory proposal { x in [1, 3] predict probe.ratio = x }
 compare summary_fit : summary ~ proposal accept chi2 <= 4 by consistency_graph

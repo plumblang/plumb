@@ -358,7 +358,7 @@ inference reduced: demo.flux as band {
   select model coordinate x >= 0
   conditioned on camera_model requires cal.offset, stat.normal valid when x >= 0
   derived from raw
-  supersedes_for compressed when not cal.offset
+  supersedes compressed when not cal.offset
 }
 prediction simulated: demo.flux {
   value 2 W/m^2

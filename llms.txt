@@ -180,7 +180,7 @@ proposition. Each premise has one discharging claim. Standard library premises
 are discharged only inside the standard library. Under audit a candidate
 discharges only its own premises and cannot declare rules, fits or
 observations (`P0342`). When a dropped premise is required at several
-`supersedes_for` tiers, the `broken_premise` goal's `promotion_targets` names
+`supersedes` tiers, the `broken_premise` goal's `promotion_targets` names
 the observations of the deepest tier. Example: `examples/cosmology/derivation_tower/`.
 
 ## CLI reference

@@ -87,7 +87,7 @@ inference mossa_2020_bbn_baryon_density: cosmo.omega_b = 0.02233 +- 0.00036 {
 -- Use that same spectroscopic abundance if the inversion does not apply.
 inference cooke_2018_dh_for_bbn: bbn.deuterium_ratio {
   value cooke_2018_dh
-  supersedes_for mossa_2020_bbn_baryon_density when not regime.mossa_2020_rates, regime.conserved_baryon_photon_ratio
+  supersedes mossa_2020_bbn_baryon_density when not regime.mossa_2020_rates, regime.conserved_baryon_photon_ratio
 }
 
 -- After routing, this scope checks D/H directly. The candidate's cosmo.omega_b

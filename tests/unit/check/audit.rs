@@ -354,7 +354,7 @@ inference rd_summary : cosmo.rd = 147 +- 1 {
 }"#;
         let referee =
             "import std.base\nscope frozen {\n  check rd_block: rd_summary accept chi2 <= 4\n}";
-        let deeper = "import std.base\nmeasurement theta : cosmo.theta = 1 +- 1 {\n  supersedes_for rd_summary when not ontology.early\n}";
+        let deeper = "import std.base\nmeasurement theta : cosmo.theta = 1 +- 1 {\n  supersedes rd_summary when not ontology.early\n}";
         let run = |referee: &str, candidate: &str| {
             let report = audit_with_modules(
                 &[SourceFile::new("candidate.plumb", candidate)],
@@ -704,7 +704,7 @@ inference summary : sample.summary = 1 +- 1 {
   conditioned on fit_model requires regime.compressed
 }
 measurement direct : sample.direct = 10 +- 1 {
-  supersedes_for summary when not regime.compressed
+  supersedes summary when not regime.compressed
 }
 scope laboratory {
   backend solver
@@ -777,7 +777,7 @@ scope laboratory {
 
         let mut ambiguous = modules.clone();
         let src = ambiguous.get_mut("lab").unwrap();
-        src.text.push_str("\nmeasurement other : sample.direct = 10 +- 1 {\n supersedes_for summary when not regime.compressed\n}");
+        src.text.push_str("\nmeasurement other : sample.direct = 10 +- 1 {\n supersedes summary when not regime.compressed\n}");
         let file = SourceFile::new(
             "point.plumb",
             "theory point { r in [9,11]\n predict sample.direct = r\n predict sample.summary = 1 }",
@@ -807,7 +807,7 @@ inference summary : sample.summary = 1 +- 1 {
   conditioned on fit_model requires regime.compressed
 }
 measurement direct : sample.direct = 10 +- 1 {
-  supersedes_for summary when not regime.compressed
+  supersedes summary when not regime.compressed
 }
 measurement retained : sample.retained = 0 +- 1
 scope laboratory {

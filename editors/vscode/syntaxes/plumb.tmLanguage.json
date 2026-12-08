@@ -526,7 +526,7 @@
           }
         },
         {
-          "match": "(?<![\\w.])(supersedes_for)\\s+([A-Za-z_][\\w.]*)\\s+(when)(?=\\s+not\\b)",
+          "match": "(?<![\\w.])(supersedes)\\s+([A-Za-z_][\\w.]*)\\s+(when)(?=\\s+not\\b)",
           "captures": {
             "1": { "name": "keyword.other.clause.plumb" },
             "2": { "patterns": [{ "include": "#path-list" }] },
@@ -544,7 +544,7 @@
         },
         {
           "name": "keyword.other.clause.plumb",
-          "match": "(?<![\\w.])(?:after|extends|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|supersedes_for|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along)\\b"
+          "match": "(?<![\\w.])(?:after|extends|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|supersedes|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along)\\b"
         },
         {
           "name": "storage.type.plumb",

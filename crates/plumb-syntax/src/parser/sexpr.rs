@@ -570,8 +570,8 @@ fn dump_stage(stage: &Stage) -> String {
         ),
         Stage::DerivedFrom(paths) => dump_paths("derived-from", paths),
         Stage::Assuming(paths) => dump_paths("assuming", paths),
-        Stage::SupersedesFor { target, unless } => sexpr(
-            "supersedes-for",
+        Stage::Supersedes { target, unless } => sexpr(
+            "supersedes",
             [target.dotted(), dump_paths("when-not", unless)],
         ),
     }

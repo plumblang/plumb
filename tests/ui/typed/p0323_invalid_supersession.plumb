@@ -10,5 +10,5 @@ inference rd_summary : cosmo.sound_horizon = 147.1 +- 0.3 Mpc {
 }
 
 measurement theta_star : cosmo.theta_star = 1.0411 +- 0.0003 {
-  supersedes_for rd_summary when not regime.late_universe
+  supersedes rd_summary when not regime.late_universe
 }

@@ -445,7 +445,7 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
                     }
                 }
                 Stage::Conditioned { .. } | Stage::Assuming(_) | Stage::NoNoise(_) => {}
-                Stage::SupersedesFor { target, .. } => {
+                Stage::Supersedes { target, .. } => {
                     let target = symbol_id(p, &target.dotted());
                     let replacement = symbol_id(p, &obs.name);
                     if target != replacement {
@@ -1169,7 +1169,7 @@ fn children<'p>(
                     Stage::Conditioned { .. }
                     | Stage::Assuming(_)
                     | Stage::NoNoise(_)
-                    | Stage::SupersedesFor { .. } => {}
+                    | Stage::Supersedes { .. } => {}
                 }
             }
         }

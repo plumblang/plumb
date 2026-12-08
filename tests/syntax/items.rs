@@ -51,7 +51,7 @@ measurement flux : astro.flux as mag {
 }
 inference refined : astro.flux as mag {
   conditioned on model requires stat.gaussian
-  supersedes_for  flux when not ontology.background,stat.gaussian
+  supersedes  flux when not ontology.background,stat.gaussian
 }
 prediction baseline : astro.flux {
   derived from template
@@ -166,7 +166,7 @@ fn every_declaration_and_clause_round_trips() {
     assert!(
         matches!(&inference.kind, ItemKind::Observable { layer: Layer::Inference, stages, .. } if
         matches!(&stages[0].node, Stage::Conditioned { valid_when: None, .. })
-        && matches!(&stages[1].node, Stage::SupersedesFor { target, unless } if target.dotted() == "flux" && unless.len() == 2))
+        && matches!(&stages[1].node, Stage::Supersedes { target, unless } if target.dotted() == "flux" && unless.len() == 2))
     );
     assert!(
         matches!(&prediction.kind, ItemKind::Observable { layer: Layer::Prediction, stages, .. } if
@@ -253,8 +253,7 @@ fn every_declaration_and_clause_round_trips() {
     ));
     assert!(canonical.contains("prediction baseline: astro.flux {\n  derived from template\n}\n"));
     assert!(
-        canonical
-            .contains("  supersedes_for flux when not ontology.background, stat.gaussian\n}\n")
+        canonical.contains("  supersedes flux when not ontology.background, stat.gaussian\n}\n")
     );
     assert!(
         canonical.contains(
