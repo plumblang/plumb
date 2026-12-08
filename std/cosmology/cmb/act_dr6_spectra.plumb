@@ -15,7 +15,6 @@ roles cmb {
   act_dr6_te_bandpower: K^2 "ACT DR6 CMB-only lensed TE bandpower, the window average of D_ell = ell(ell+1) C_ell / (2 pi)"
   act_dr6_ee_bandpower: K^2 "ACT DR6 CMB-only lensed EE bandpower, the window average of D_ell = ell(ell+1) C_ell / (2 pi)"
   act_dr6_calibration "ACT DR6 CMB-only overall temperature calibration A_act"
-  act_dr6_polarization_efficiency "ACT DR6 CMB-only polarization efficiency P_act"
 }
 
 assumptions RegimeApproximation {
