@@ -72,8 +72,10 @@ fn unproved_assumption_goals<'a>(
                 assumption.id,
                 assumption.kind.as_str()
             );
-            if !assumption.statement.is_empty() {
-                summary.push_str(&format!(": {}", assumption.statement));
+            let statement = assumption.statement.trim();
+            if !statement.is_empty() {
+                summary.push_str(": ");
+                summary.push_str(statement);
             }
             let mut goal =
                 OpenGoal::new(GoalKind::UnprovedAssumption, None, &assumption.id, summary);
