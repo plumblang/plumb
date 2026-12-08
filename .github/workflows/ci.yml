@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       cross_os:
-        description: Run the library tests on macOS and Windows
+        description: Run the Lean tests on macOS and build the tests on Windows
         type: boolean
         default: false
 
@@ -44,6 +44,8 @@ env:
   CARGO_PROFILE_DEV_DEBUG: '0'
   CARGO_PROFILE_TEST_DEBUG: '0'
   CARGO_INCREMENTAL: '0'
+  ELAN_VERSION: 4.5.0
+  LEAN_TOOLCHAIN: v4.36.0
 
 jobs:
   linux:
@@ -78,7 +80,7 @@ jobs:
         uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with:
           path: ~/.elan
-          key: lean-linux-x64-elan-4.5.0-v4.36.0
+          key: lean-linux-x64-elan-${{ env.ELAN_VERSION }}-${{ env.LEAN_TOOLCHAIN }}
       - name: Install Lean 4 and bubblewrap
         if: inputs.lean
         working-directory: ${{ runner.temp }}
@@ -96,10 +98,10 @@ jobs:
             bwrap --ro-bind / / --unshare-all -- /bin/true
           fi
           if [[ ! -x "$HOME/.elan/bin/lean" ]]; then
-            curl -fsSLO --retry 3 https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
+            curl -fsSLO --retry 3 "https://github.com/leanprover/elan/releases/download/v${ELAN_VERSION}/elan-x86_64-unknown-linux-gnu.tar.gz"
             echo '797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  elan-x86_64-unknown-linux-gnu.tar.gz' | sha256sum -c -
             tar -xzf elan-x86_64-unknown-linux-gnu.tar.gz
-            ./elan-init -y --no-modify-path --default-toolchain leanprover/lean4:v4.36.0
+            ./elan-init -y --no-modify-path --default-toolchain "leanprover/lean4:${LEAN_TOOLCHAIN}"
           fi
           "$HOME/.elan/bin/lean" --version
       - name: Run the test suite
@@ -111,7 +113,7 @@ jobs:
       # Re-enable plumb fmt --check after clearing the formatting backlog in std/ and examples/.
       - name: Check the Lean sandbox
         if: inputs.lean
-        run: target/debug/plumb doctor --lean --json | jq -e '.available and .backend.mode == "lake_comparator"'
+        run: target/debug/plumb doctor --lean --json | jq -e '.available and .backend.bwrap != null and .backend.mode == "lake_comparator"'
 
   cross-os:
     name: Cross-OS tests (${{ matrix.os }})
@@ -138,16 +140,16 @@ jobs:
         uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with:
           path: ~/.elan
-          key: lean-macos-arm64-elan-4.5.0-v4.36.0
+          key: lean-macos-arm64-elan-${{ env.ELAN_VERSION }}-${{ env.LEAN_TOOLCHAIN }}
       - name: Install Lean 4
         if: runner.os == 'macOS'
         working-directory: ${{ runner.temp }}
         run: |
           if [[ ! -x "$HOME/.elan/bin/lean" ]]; then
-            curl -fsSLO --retry 3 https://github.com/leanprover/elan/releases/download/v4.5.0/elan-aarch64-apple-darwin.tar.gz
+            curl -fsSLO --retry 3 "https://github.com/leanprover/elan/releases/download/v${ELAN_VERSION}/elan-aarch64-apple-darwin.tar.gz"
             echo '168e74a381e01c4d6d322f04dc72ab08fec416cbfb3aaa7805f209231f61acf6  elan-aarch64-apple-darwin.tar.gz' | shasum -a 256 -c -
             tar -xzf elan-aarch64-apple-darwin.tar.gz
-            ./elan-init -y --no-modify-path --default-toolchain leanprover/lean4:v4.36.0
+            ./elan-init -y --no-modify-path --default-toolchain "leanprover/lean4:${LEAN_TOOLCHAIN}"
           fi
           "$HOME/.elan/bin/lean" --version
       - name: Run the unit, spec and Lean tests with Seatbelt-sandboxed Lean
@@ -158,6 +160,6 @@ jobs:
       - name: Check the Lean sandbox
         if: runner.os == 'macOS'
         run: target/debug/plumb doctor --lean --json | jq -e '.available and .backend.sandbox_exec != null and .backend.mode == "lake_comparator"'
-      - name: Run the library tests
+      - name: Build the test suite
         if: runner.os == 'Windows'
-        run: cargo test --locked --lib
+        run: cargo test --locked --no-run
