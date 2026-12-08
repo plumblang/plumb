@@ -611,26 +611,45 @@ impl<'a> Parser<'a> {
                     self.expect(TokenKind::Colon, "`:`")?;
                     Some(self.goal()?)
                 };
-                let discharges = if self.eat_word("discharges").is_some() {
-                    self.list(Self::path)?.into_boxed_slice()
+                let mut discharges = if goal.is_none() {
+                    self.advance();
+                    Some(self.list(Self::path)?)
                 } else {
-                    Box::default()
+                    None
                 };
-                if goal.is_none() && discharges.len() > 1 {
-                    return Err(Box::new(Diagnostic::syntax_error(
+                let one_premise = |span| {
+                    Box::new(Diagnostic::syntax_error(
                         Code::MalformedGoal,
-                        discharges[1].span,
+                        span,
                         "a claim without a proposition discharges exactly one premise",
                         "write `claim name: <proposition>` to discharge several premises",
-                    )));
+                    ))
+                };
+                if let Some(second) = discharges.as_ref().and_then(|d| d.get(1)) {
+                    return Err(one_premise(second.span));
                 }
                 let header = self.through(start);
-                let judges = self.judges()?;
+                let mut judges = self.judges()?;
+                while let Some(at) = self.eat_word("discharges") {
+                    if goal.is_none() {
+                        return Err(one_premise(at));
+                    }
+                    if discharges.is_some() {
+                        return Err(Box::new(Diagnostic::syntax_error(
+                            Code::DuplicateClause,
+                            at,
+                            "duplicate `discharges` clause",
+                            "list every premise in one `discharges` clause",
+                        )));
+                    }
+                    discharges = Some(self.list(Self::path)?);
+                    judges.extend(self.judges()?);
+                }
                 let method = self.method(header)?;
                 Ok(ItemKind::Claim {
                     name,
                     goal,
-                    discharges,
+                    discharges: discharges.unwrap_or_default().into_boxed_slice(),
                     judges,
                     method,
                 })
@@ -643,6 +662,14 @@ impl<'a> Parser<'a> {
                 let model = self.expr()?;
                 let header = self.through(start);
                 let judges = self.judges()?;
+                if let Some(at) = self.eat_word("discharges") {
+                    return Err(Box::new(Diagnostic::syntax_error(
+                        Code::MalformedGoal,
+                        at,
+                        "only a claim discharges premises",
+                        "prove the premise with a `claim` and write `discharges` there",
+                    )));
+                }
                 let method = self.method(header)?;
                 Ok(ItemKind::Compare {
                     name,
@@ -1816,7 +1843,7 @@ impl<'a> Parser<'a> {
                 _ => Judge::Expect {
                     class: self.ident()?,
                     detail: (self.at(TokenKind::Ident)
-                        && self.file.slice(self.current().span) != "from"
+                        && !matches!(self.file.slice(self.current().span), "from" | "discharges")
                         && !self.current().newline_before)
                         .then(|| self.ident())
                         .transpose()?,
@@ -2588,7 +2615,7 @@ impl<'a> Parser<'a> {
             || self.current().newline_before
             || matches!(
                 self.file.slice(self.current().span),
-                "after" | "when" | "from"
+                "after" | "when" | "from" | "discharges"
             )
         {
             return Ok(ExprTree::leaf(ExprKind::Number(value), start));

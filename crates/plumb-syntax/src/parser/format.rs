@@ -610,7 +610,12 @@ impl Formatter<'_> {
                 };
                 let text = format!("claim {}: {goal}", name.text);
                 if let Some(first) = discharges.first() {
-                    self.header(span, Some(first.span), text);
+                    let child = judges
+                        .first()
+                        .map(|judge| judge.span)
+                        .filter(|judge| judge.start < first.span.start)
+                        .unwrap_or(first.span);
+                    self.header(span, Some(child), text);
                     self.clause(first.span, format!("discharges {}", paths_text(discharges)));
                     self.clauses(judges, method);
                 } else {

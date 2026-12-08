@@ -885,3 +885,55 @@ fn a_claim_without_a_proposition_round_trips() {
     assert_eq!(dump(&reparsed.module), dump(&parsed.module));
     assert_eq!(format(&reparsed.module, &formatted), canonical);
 }
+
+#[test]
+fn discharges_may_follow_any_claim_clause_and_formats_first() {
+    let canonical = "claim c: 1 == 1\n  discharges math.p, math.q\n  assuming math.r\n  expect conditional_result\n  by exact_rational\n";
+    for source in [
+        "claim c: 1 == 1 assuming math.r discharges math.p, math.q expect conditional_result by exact_rational",
+        "claim c: 1 == 1\n  assuming math.r\n  expect conditional_result discharges math.p, math.q\n  by exact_rational",
+        "claim c: 1 == 1 at x = 2 discharges math.p, math.q assuming math.r expect conditional_result by exact_rational",
+    ] {
+        let file = SourceFile::new("order.plumb", source);
+        let parsed = parse_valid(&file);
+        let ItemKind::Claim {
+            discharges, judges, ..
+        } = &parsed.module.items[0].kind
+        else {
+            panic!("{source}");
+        };
+        assert_eq!(discharges.len(), 2, "{source}");
+        assert!(
+            judges
+                .iter()
+                .any(|j| matches!(&j.node, Judge::Expect { detail: None, .. })),
+            "{source}"
+        );
+        let formatted = format(&parsed.module, &file);
+        if !source.contains("at x") {
+            assert_eq!(formatted, canonical, "{source}");
+        }
+        let again = SourceFile::new("order.plumb", formatted.clone());
+        assert_eq!(format(&parse_valid(&again).module, &again), formatted);
+    }
+    for (source, message) in [
+        (
+            "claim c: 1 == 1 discharges math.p assuming math.r discharges math.q by exact_rational",
+            "duplicate `discharges` clause",
+        ),
+        (
+            "claim c discharges math.p assuming math.r discharges math.q by exact_rational",
+            "exactly one premise",
+        ),
+        (
+            "compare c: a ~ t discharges math.p by gaussian_ldlt",
+            "only a claim discharges premises",
+        ),
+    ] {
+        let diagnostics = parse(&SourceFile::new("bad.plumb", source)).diagnostics;
+        assert!(
+            diagnostics.iter().any(|d| d.message.contains(message)),
+            "{source}: {diagnostics:?}"
+        );
+    }
+}

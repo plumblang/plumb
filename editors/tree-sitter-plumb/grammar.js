@@ -232,13 +232,10 @@ module.exports = grammar({
     claim_declaration: $ => seq(
       'claim', field('name', $.identifier),
       choice(
-        seq(
-          ':', field('goal', choice($._proposition, $.relation_goal)),
-          optional(seq('discharges', list(field('discharges', $.path)))),
-        ),
+        seq(':', field('goal', choice($._proposition, $.relation_goal))),
         seq('discharges', field('discharges', $.path)),
       ),
-      repeat($._judge), $.method_clause,
+      repeat(choice($._judge, seq('discharges', list(field('discharges', $.path))))), $.method_clause,
     ),
     relation_goal: $ => seq(
       field('subject', choice($.path, $.call_expression)),

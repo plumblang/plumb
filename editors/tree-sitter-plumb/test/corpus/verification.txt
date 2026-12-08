@@ -673,3 +673,33 @@ claim positive discharges math.positive
       (identifier))
     (method_clause
       (identifier))))
+
+==================
+Discharges after other claim clauses
+==================
+
+claim positive: 1 > 0
+  assuming math.lemma
+  discharges math.positive
+  expect conditional_result
+  by exact_rational
+
+---
+
+(source_file
+  (claim_declaration
+    (identifier)
+    (comparison_expression
+      (number)
+      (number))
+    (assuming_clause
+      (path
+        (identifier)
+        (identifier)))
+    (path
+      (identifier)
+      (identifier))
+    (expect_clause
+      (identifier))
+    (method_clause
+      (identifier))))
