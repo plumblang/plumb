@@ -71,15 +71,12 @@ fn unproved_assumption_goals<'a>(
                 .ok()
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .unwrap_or_default();
-            let mut goal = OpenGoal::new(
-                GoalKind::UnprovedAssumption,
-                None,
-                &assumption.id,
-                format!(
-                    "`{}` ({kind}) is not discharged: {}",
-                    assumption.id, assumption.statement
-                ),
-            );
+            let mut summary = format!("`{}` ({kind}) is not discharged", assumption.id);
+            if !assumption.statement.is_empty() {
+                summary.push_str(&format!(": {}", assumption.statement));
+            }
+            let mut goal =
+                OpenGoal::new(GoalKind::UnprovedAssumption, None, &assumption.id, summary);
             if entry_can_discharge(p, &assumption.id) {
                 let checkers: &[&str] = match assumption.kind {
                     AssumptionKind::MathematicalPremise => &[

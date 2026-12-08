@@ -43,7 +43,7 @@ fn audit(library: &str, candidate: &str) -> Report {
         None,
     );
     assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
-    report
+    described(report)
 }
 
 fn check(source: &str, store: &MemoryStore) -> Report {
@@ -53,6 +53,15 @@ fn check(source: &str, store: &MemoryStore) -> Report {
         store,
     );
     assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+    described(report)
+}
+
+/// Every goal reads as a complete sentence, even for a premise declared without a statement.
+fn described(report: Report) -> Report {
+    for goal in &report.open_goals {
+        let summary = goal.summary.trim_end();
+        assert!(!summary.is_empty() && !summary.ends_with(':'), "{goal:#?}");
+    }
     report
 }
 
@@ -627,6 +636,10 @@ fn only_a_premise_the_module_may_discharge_suggests_checkers() {
         .find(|g| g.target() == "regime.linear")
         .unwrap();
     assert_eq!(goal.next_step(), goal.summary);
+    assert_eq!(
+        goal.summary,
+        "`regime.linear` (regime_approximation) is not discharged: Linear response suffices."
+    );
 
     let rendered = plumb::report::render_goals(&report.open_goals);
     assert!(rendered.contains("\n  - regime.linear\n"), "{rendered}");
@@ -634,6 +647,23 @@ fn only_a_premise_the_module_may_discharge_suggests_checkers() {
     assert!(
         !rendered.contains("discharge `regime.linear`"),
         "{rendered}"
+    );
+}
+
+#[test]
+fn an_assumption_without_a_statement_still_names_its_goal() {
+    let module = PREMISES.replace(
+        "assuming numeric.series_cutoff, math.sum",
+        "assuming numeric.series_cutoff, math.sum, regime.linear",
+    ) + "assumption regime.linear : RegimeApproximation\n";
+    let report = check(&module, &MemoryStore::default());
+    let goal = goals(&report, GoalKind::UnprovedAssumption)
+        .into_iter()
+        .find(|g| g.target() == "regime.linear")
+        .unwrap();
+    assert_eq!(
+        goal.summary,
+        "`regime.linear` (regime_approximation) is not discharged"
     );
 }
 
