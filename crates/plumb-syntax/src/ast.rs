@@ -79,6 +79,9 @@ impl Path {
 /// Resolved builtins use a key outside the declaration namespace.
 pub(crate) const BUILTIN_PREFIX: &str = "@builtin:";
 
+/// The largest `chebyshev(n, x)` degree, checked at elaboration and again by the evaluator.
+pub const MAX_CHEBYSHEV_DEGREE: usize = 64;
+
 pub const MATH_BUILTINS: &[&str] = &[
     "abs",
     "sin",

@@ -3236,7 +3236,7 @@ impl<'e> Ev<'e> {
                     .and_then(|n| n.exact().cloned())
                     .filter(|n| n.is_integer() && !n.is_negative())
                     .and_then(|n| n.numer().to_usize())
-                    .filter(|n| *n <= crate::claims::MAX_CHEBYSHEV_DEGREE)
+                    .filter(|n| *n <= plumb_syntax::ast::MAX_CHEBYSHEV_DEGREE)
                     .ok_or_else(|| EvalError::Domain(crate::claims::CHEBYSHEV_DEGREE.into()))?;
                 let one = lift(Real::int(1))?;
                 if degree == 0 {

@@ -1817,8 +1817,6 @@ fn hoist_integral_invariants(
     }
 }
 
-#[doc(hidden)]
-pub const MAX_CHEBYSHEV_DEGREE: usize = 64;
 pub(crate) const CHEBYSHEV_DEGREE: &str = "`chebyshev` needs an exact integer degree from 0 to 64";
 
 /// Power-basis coefficients of the Chebyshev polynomial T_n, from T_{k+1} = 2x T_k - T_{k-1}.
@@ -1827,7 +1825,7 @@ fn chebyshev_coefficients(n: &Q) -> Option<Vec<Q>> {
         .is_integer()
         .then(|| n.numer().to_usize())
         .flatten()
-        .filter(|n| *n <= MAX_CHEBYSHEV_DEGREE)?;
+        .filter(|n| *n <= plumb_syntax::ast::MAX_CHEBYSHEV_DEGREE)?;
     let (mut previous, mut current) = (vec![q_one()], vec![q_zero(), q_one()]);
     if n == 0 {
         return Some(previous);

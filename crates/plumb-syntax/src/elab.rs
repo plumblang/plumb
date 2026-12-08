@@ -1815,9 +1815,6 @@ fn reduce(n: i64, d: i64) -> Option<(i64, i64)> {
     Some((i64::try_from(n).ok()?, i64::try_from(d).ok()?))
 }
 
-/// The largest `chebyshev(n, x)` degree; the evaluator enforces the same limit.
-const MAX_CHEBYSHEV_DEGREE: i64 = 64;
-
 fn decimal_rat(d: &Decimal) -> Option<(i64, i64)> {
     let digits: i64 = d.digits.parse().ok()?;
     let scale = 10i64.checked_pow(d.exp10.unsigned_abs())?;
@@ -3051,8 +3048,9 @@ impl<'p, 'm> Typer<'p, 'm> {
                     && let Some(degree) = args.first()
                     && (matches!(degree.value.kind, ExprKind::Number(_))
                         || const_rat(&degree.value).is_some())
-                    && !const_rat(&degree.value)
-                        .is_some_and(|(n, d)| d == 1 && (0..=MAX_CHEBYSHEV_DEGREE).contains(&n))
+                    && !const_rat(&degree.value).is_some_and(|(n, d)| {
+                        d == 1 && (0..=crate::ast::MAX_CHEBYSHEV_DEGREE as i64).contains(&n)
+                    })
                 {
                     self.diags.push(error(
                         Code::InvalidArgument,
