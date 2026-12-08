@@ -20,7 +20,7 @@
 (fold_expression function: (path (identifier) @function .))
 (lookup_expression function: (path (identifier) @function.builtin))
 ((call_expression function: (path . (identifier) @function.builtin .))
-  (#match? @function.builtin "^(dot|len|matvec|transpose|interp_linear|interp_monotone|range)$"))
+  (#match? @function.builtin "^(dot|len|matvec|transpose|interp_linear|interp_monotone|range|chebyshev)$"))
 (method_clause method: (identifier) @function)
 (endpoint_method method: (identifier) @function.builtin)
 
@@ -32,6 +32,8 @@
 (transform_clause parameter: (identifier) @variable.parameter)
 (fold_expression parameter: (identifier) @variable.parameter)
 (quantified_proposition parameter: (identifier) @variable.parameter)
+(ode_proposition parameter: (identifier) @variable.parameter)
+(ode_equation state: (identifier) @variable.parameter)
 (named_argument name: (identifier) @property)
 ((named_argument name: (identifier) @keyword)
   (#eq? @keyword "precision"))

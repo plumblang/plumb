@@ -20,7 +20,7 @@
 (fold_expression function: (path (identifier) @function .))
 (lookup_expression function: (path (identifier) @function.builtin))
 ((call_expression function: (path . (identifier) @function.builtin .))
-  (#match? @function.builtin "^(dot|len|matvec|transpose|interp_linear|interp_monotone|range)$"))
+  (#match? @function.builtin "^(dot|len|matvec|transpose|interp_linear|interp_monotone|range|chebyshev)$"))
 (method_clause method: (identifier) @function)
 (endpoint_method method: (identifier) @function.builtin)
 
@@ -32,7 +32,11 @@
 (transform_clause parameter: (identifier) @variable.parameter)
 (fold_expression parameter: (identifier) @variable.parameter)
 (quantified_proposition parameter: (identifier) @variable.parameter)
+(ode_proposition parameter: (identifier) @variable.parameter)
+(ode_equation state: (identifier) @variable.parameter)
 (named_argument name: (identifier) @variable.other.member)
+((named_argument name: (identifier) @keyword)
+  (#eq? @keyword "precision"))
 (table_declaration column: (identifier) @variable.other.member)
 (index_expression column: (string) @variable.other.member)
 
@@ -58,13 +62,13 @@
   "discard" "contrasts" "rounding" "defect"
   "note" "q_dmap" "share" "with"
   "limit" "free_parameters" "price" "backend" "baseline" "allow" "alpha" "after"
-  "supports" "conflicts" "invariant" "under" "as" "in" "∈"
+  "supports" "conflicts" "invariant" "under" "as" "in" "∈" "ode" "residual" "error"
   "if" "then" "else" "let" "forall" "∀" "exists" "∃"
 ] @keyword
 
 [
   "=" "~" "+-" "+" "-" "*" "/" "^" "==" "!=" "≠" "<" "<=" "≤" ">" ">=" "≥"
-  "->" "→" "=>" "⇒"
+  "->" "→" "=>" "⇒" "'"
 ] @operator
 
 ["and" "or" "not"] @keyword.operator
