@@ -1769,7 +1769,7 @@ fn vec_text(v: &DimRatVec) -> Vec<String> {
     .collect()
 }
 
-fn dim_text(dim: &Dim) -> String {
+pub(crate) fn dim_text(dim: &Dim) -> String {
     match dim {
         Dim::Any => "an unconstrained dimension".into(),
         Dim::Array { len, element } => {
@@ -5647,6 +5647,20 @@ fn canonical_items(
                             .iter()
                             .map(|text| sexpr("authority", [quoted(text)])),
                     ),
+            ),
+        );
+    }
+    for u in p.units.values() {
+        items.insert(
+            format!("unit:{}", u.symbol),
+            sexpr(
+                "unit",
+                [
+                    u.symbol.clone(),
+                    u.exact.to_string(),
+                    u.pi_pow.to_string(),
+                    sexpr("authority", [quoted(&u.authority)]),
+                ],
             ),
         );
     }

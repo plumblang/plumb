@@ -374,6 +374,7 @@ version = "0.2.0"
 name = "plumb-syntax"
 version = "0.2.0"
 dependencies = [
+ "num-bigint",
  "num-rational",
  "num-traits",
  "plumb-domain",

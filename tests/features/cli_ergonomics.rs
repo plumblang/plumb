@@ -83,7 +83,7 @@ fn live_check_loads_csv_and_json_and_binds_their_exact_bytes() {
     let workspace = root.join("workspace");
     fs::create_dir(&std).unwrap();
     fs::create_dir(&workspace).unwrap();
-    let core = "-- empty prelude\n";
+    let core = include_str!("../../std/core.plumb");
     write(&std, "core.plumb", core);
     ok(root, &["lock", "std"]);
     write(&workspace, "main.plumb", DATA);

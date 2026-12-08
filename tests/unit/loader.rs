@@ -16,7 +16,11 @@ mod tests {
     use std::sync::Arc;
     use tempfile::TempDir;
 
-    const CORE: &[u8] = b"-- import ignored\r\n";
+    const CORE: &[u8] = concat!(
+        "-- import ignored\r\n",
+        include_str!("../../std/core.plumb")
+    )
+    .as_bytes();
     const DATA: &[u8] = b"\x00\xff\x0a\x0d";
     const TABLE: &[u8] = br#"{"schema_version":"plumb.table/v1","id":"example","axis_manifest_sha256":"","columns":[],"rows":[]}"#;
 

@@ -232,6 +232,16 @@ pub(crate) fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
                 .into_iter()
                 .chain(authority.iter().map(|s| quoted(&s.value))),
         ),
+        ItemKind::Unit {
+            symbol,
+            scale,
+            authority,
+        } => sexpr(
+            "unit",
+            std::iter::once(symbol.text.clone())
+                .chain(scale.iter().map(dump_expr))
+                .chain([quoted(&authority.value)]),
+        ),
         ItemKind::Bounded {
             name,
             bound,

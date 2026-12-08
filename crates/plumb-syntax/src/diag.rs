@@ -24,6 +24,7 @@ pub enum Code {
     UnknownImport = 122,
     UnknownAssumptionKind = 123,
     UnknownUnit = 124,
+    InvalidUnitDeclaration = 125,
     MethodGoalMismatch = 207,
     DimensionMismatch = 301,
     RoleMismatch = 302,
@@ -73,6 +74,7 @@ impl Code {
         Code::UnknownImport,
         Code::UnknownAssumptionKind,
         Code::UnknownUnit,
+        Code::InvalidUnitDeclaration,
         Code::MethodGoalMismatch,
         Code::DimensionMismatch,
         Code::RoleMismatch,
@@ -161,6 +163,9 @@ impl Code {
             }
             Code::UnknownUnit => {
                 "Use a recognized Plumb unit symbol. If the name is a variable, insert `*` to multiply by it."
+            }
+            Code::InvalidUnitDeclaration => {
+                "Unit scales are declared only in std.core: one `unit` per built-in symbol, bare for the base units (m, s, kg, A, K, mol, arcsec, mag) and otherwise `= <scale>`, a positive exact rational times an integer power of `pi` built from literals, `pi`, quantities of declared units and std.core conventions."
             }
             Code::MethodGoalMismatch => {
                 "Choose a verification method that accepts this goal shape, such as `exact_scaling` for a scaling invariance. Only a `MathematicalPremise` or `NumericalApproximation` may declare `states` or be discharged. A claim that discharges a premise must prove exactly the proposition the premise states, and only the standard library discharges its own premises."

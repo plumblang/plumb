@@ -73,6 +73,13 @@ pub fn quoted(text: &str) -> String {
     out
 }
 
+fn unit_declaration_text(symbol: &Ident, scale: Option<&Expr>) -> String {
+    match scale {
+        Some(scale) => format!("{} = {}", symbol.text, expr_text(scale, 0)),
+        None => symbol.text.clone(),
+    }
+}
+
 pub(super) fn decimal_text(value: &Decimal) -> String {
     let digits = &value.digits;
     if value.exp10 == 0 {
@@ -160,11 +167,19 @@ pub fn format(module: &Module, file: &SourceFile) -> String {
             for item in entries {
                 let (mut text, doc) = match &item.kind {
                     ItemKind::Role { name, ty, doc } => {
-                        (typed_label(role_leaf(&name.dotted()), ty), doc)
+                        (typed_label(role_leaf(&name.dotted()), ty), doc.as_ref())
                     }
                     ItemKind::Assumption {
                         name, statement, ..
-                    } => (name.dotted(), statement),
+                    } => (name.dotted(), statement.as_ref()),
+                    ItemKind::Unit {
+                        symbol,
+                        scale,
+                        authority,
+                    } => (
+                        unit_declaration_text(symbol, scale.as_ref()),
+                        Some(authority),
+                    ),
                     _ => unreachable!(),
                 };
                 if let Some(doc) = doc {
@@ -399,6 +414,15 @@ impl Formatter<'_> {
                 if let Some(authority) = authority {
                     append_phrase(&mut text, &quoted(&authority.value));
                 }
+                self.header(span, None, text);
+            }
+            ItemKind::Unit {
+                symbol,
+                scale,
+                authority,
+            } => {
+                let mut text = format!("unit {}", unit_declaration_text(symbol, scale.as_ref()));
+                append_phrase(&mut text, &quoted(&authority.value));
                 self.header(span, None, text);
             }
             ItemKind::Bounded {

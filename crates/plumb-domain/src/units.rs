@@ -342,6 +342,10 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
     },
 ];
 
+/// The coherent unit of each base dimension: scale exactly one, so every other scale is relative to these.
+/// Angles are coherent in arcseconds, where quarter turns are exact.
+pub const BASE_UNITS: &[&str] = &["m", "s", "kg", "A", "K", "mol", "arcsec", "mag"];
+
 pub fn lookup_unit(symbol: &str) -> Option<&'static UnitDef> {
     KNOWN_UNITS.iter().find(|u| u.symbol == symbol)
 }

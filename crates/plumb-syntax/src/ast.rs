@@ -179,6 +179,11 @@ pub enum ItemKind {
         value: Expr,
         authority: Option<StrLit>,
     },
+    Unit {
+        symbol: Ident,
+        scale: Option<Expr>,
+        authority: StrLit,
+    },
     Bounded {
         name: Ident,
         bound: Expr,

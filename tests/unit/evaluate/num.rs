@@ -219,6 +219,26 @@ mod tests {
     }
 
     #[test]
+    fn std_core_unit_scales_equal_the_built_in_table() {
+        use plumb::domain::units::KNOWN_UNITS;
+
+        let (program, diagnostics) = plumb::syntax::resolve::resolve_modules(&[]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let parsec_pi_metres = pc_pi_metres();
+        for def in KNOWN_UNITS.iter().filter(|def| def.symbol != "1") {
+            let old = unit_symbol_scale(def.symbol).unwrap();
+            let new = &program.units[def.symbol];
+            assert_eq!(new.pi_pow, -old.pc_pow, "{}", def.symbol);
+            assert_eq!(
+                new.exact,
+                old.exact * q_pow_i32(&parsec_pi_metres, old.pc_pow).unwrap(),
+                "{}",
+                def.symbol
+            );
+        }
+    }
+
+    #[test]
     fn principal_values_extrema_poles_and_jets() {
         let turn = Interval::pi().mul(&Interval::point(q_rat(1, 2)));
         assert_eq!(turn.sin().hi, q_one());

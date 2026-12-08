@@ -275,6 +275,18 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
                 .push_str(&format!(" = {}", doc.source.slice(value.span)));
             s
         }
+        Unit {
+            symbol,
+            scale,
+            authority,
+        } => {
+            let mut s = ident(symbol, "unit", Kind::Constant).documented(Some(authority));
+            if let Some(scale) = scale {
+                s.signature
+                    .push_str(&format!(" = {}", doc.source.slice(scale.span)));
+            }
+            s
+        }
         Bounded { name, .. } => ident(name, "bounded", Kind::Variable),
         Observable {
             layer,

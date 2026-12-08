@@ -44,6 +44,8 @@ pub fn parse(file: &SourceFile) -> Parse {
             TokenKind::Kw(Kw::Roles | Kw::Assumptions)
         ) {
             parser.group(&mut children)
+        } else if parser.at_unit_group() {
+            parser.unit_group(&mut children)
         } else {
             parser.item(&mut children).map(|kind| {
                 children.insert(
@@ -251,6 +253,42 @@ impl<'a> Parser<'a> {
         matches!(self.current().kind, TokenKind::Kw(kw) if kw.starts_item())
             || self.at_word("variant")
             || self.at_word("mixin")
+            || self.at_unit()
+            || self.at_unit_group()
+    }
+
+    fn at_unit(&self) -> bool {
+        self.at_word("unit") && self.next().kind == TokenKind::Ident
+    }
+
+    fn at_unit_group(&self) -> bool {
+        self.at_word("units") && self.next().kind == TokenKind::LBrace
+    }
+
+    fn unit_entry(&mut self) -> Parsed<ItemKind> {
+        let symbol = self.ident()?;
+        let scale = self.eat(TokenKind::Eq).map(|_| self.expr()).transpose()?;
+        let authority = self.string()?;
+        Ok(ItemKind::Unit {
+            symbol,
+            scale,
+            authority,
+        })
+    }
+
+    fn unit_group(&mut self, items: &mut Vec<Item>) -> Parsed<Option<String>> {
+        self.expect_word("units")?;
+        let open = self.expect(TokenKind::LBrace, "`{`")?;
+        while !self.at(TokenKind::RBrace) && !self.at(TokenKind::Eof) {
+            let start = self.current().span;
+            let kind = self.unit_entry()?;
+            items.push(Item {
+                kind,
+                span: self.through(start),
+            });
+        }
+        self.close(TokenKind::RBrace, "`}`", open)?;
+        Ok(Some("units".into()))
     }
 
     fn at_item_boundary(&self) -> bool {
@@ -465,6 +503,10 @@ impl<'a> Parser<'a> {
     fn item(&mut self, children: &mut Vec<Item>) -> Parsed<ItemKind> {
         if self.eat_word("variant").is_some() {
             return self.theory(children, true);
+        }
+        if self.at_unit() {
+            self.advance();
+            return self.unit_entry();
         }
         if self.eat_word("mixin").is_some() {
             let name = self.ident()?;

@@ -970,6 +970,17 @@ impl ResolvedNuisance {
     }
 }
 
+/// A `std.core` unit declaration and its exact scale `exact * pi^pi_pow` in Plumb's coherent units.
+#[derive(Debug, Clone)]
+pub struct ResolvedUnit {
+    pub symbol: String,
+    pub scale: Option<Expr>,
+    pub authority: String,
+    pub exact: num_rational::BigRational,
+    pub pi_pow: i32,
+    pub span: Span,
+}
+
 #[derive(Debug, Clone)]
 pub struct ResolvedConvention {
     pub name: String,
@@ -1290,6 +1301,7 @@ pub struct ResolvedProgram {
     pub tables: BTreeMap<String, ResolvedTable>,
     pub nuisances: BTreeMap<String, ResolvedNuisance>,
     pub conventions: BTreeMap<String, ResolvedConvention>,
+    pub units: BTreeMap<String, ResolvedUnit>,
     pub bounded: BTreeMap<String, ResolvedBounded>,
     pub observables: BTreeMap<String, ResolvedObservable>,
     pub theories: BTreeMap<String, ResolvedTheory>,

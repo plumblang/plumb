@@ -1,4 +1,5 @@
 mod composition;
+mod units;
 
 use crate::ast::{
     Arm, BUILTIN_PREFIX, BindingValue, Decimal, Def, Domain, Expr, ExprKind, Goal, Ident, Item,
@@ -93,6 +94,16 @@ pub fn std_modules() -> BTreeMap<String, SourceFile> {
         );
     }
     out
+}
+
+fn embedded_prelude() -> Module {
+    let (index, (_, path, text)) = EMBEDDED_STD
+        .iter()
+        .enumerate()
+        .find(|(_, (name, _, _))| *name == PRELUDE)
+        .expect("the standard library embeds std.core");
+    let file = SourceFile::with_id(FileId(STD_FILE_ID_BASE + index as u32), *path, *text);
+    parse(&file).module
 }
 
 pub fn resolve_modules(modules: &[Module]) -> (ResolvedProgram, Vec<Diagnostic>) {
@@ -323,6 +334,30 @@ pub fn resolve_with_witness(
             pending.push((target, Some(selected)));
         }
     }
+    let core_entry = entry_names.contains(PRELUDE) && entry_modules.len() == 1;
+    let misplaced = entry_modules
+        .iter()
+        .filter(|_| !core_entry)
+        .chain(
+            expanded
+                .iter()
+                .filter(|name| *name != PRELUDE)
+                .filter_map(|name| library.get(name)),
+        )
+        .flat_map(units::misplaced);
+    declarations.diagnostics.extend(misplaced);
+    let embedded_core;
+    let core = if core_entry {
+        &entry_modules[0]
+    } else if let Some(core) = library.get(PRELUDE) {
+        core
+    } else {
+        embedded_core = embedded_prelude();
+        &embedded_core
+    };
+    let (table, diagnostics) = units::unit_table(core);
+    declarations.program.units = table;
+    declarations.diagnostics.extend(diagnostics);
     selections.retain(|module, indices| !indices.is_empty() && !wildcard_loaded.contains(module));
     declarations
         .names
@@ -818,7 +853,7 @@ pub fn item_name(item: &Item) -> Option<String> {
         | ItemKind::Condition { name, .. }
         | ItemKind::Claim { name, .. }
         | ItemKind::Compare { name, .. } => Some(name.text.clone()),
-        ItemKind::Audit { .. } | ItemKind::Error => None,
+        ItemKind::Audit { .. } | ItemKind::Unit { .. } | ItemKind::Error => None,
     }
 }
 
@@ -1008,7 +1043,7 @@ impl Declarations {
             | ItemKind::Condition { name, .. }
             | ItemKind::Claim { name, .. }
             | ItemKind::Compare { name, .. } => (name.text.clone(), name.span),
-            ItemKind::Audit { .. } | ItemKind::Error => return,
+            ItemKind::Audit { .. } | ItemKind::Unit { .. } | ItemKind::Error => return,
         };
         let is_entry = load == Load::Entry;
         let name = alias.map_or_else(|| orig_name.clone(), str::to_string);
@@ -1440,7 +1475,7 @@ impl Declarations {
                     },
                 );
             }
-            ItemKind::Audit { .. } | ItemKind::Error => {}
+            ItemKind::Audit { .. } | ItemKind::Unit { .. } | ItemKind::Error => {}
         }
     }
 

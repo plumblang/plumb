@@ -351,7 +351,10 @@ fn parent_receipts_link_repeated_attempts_and_reject_tampering() {
     std::fs::create_dir_all(&alt_std).unwrap();
     std::fs::write(
         alt_std.join("core.plumb"),
-        "claim ok : 1 == 1 by exact_rational\n",
+        format!(
+            "{}\nclaim ok : 1 == 1 by exact_rational\n",
+            include_str!("../../std/core.plumb")
+        ),
     )
     .unwrap();
     plumb::runner::lock_dir(&alt_std).unwrap();

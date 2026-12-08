@@ -251,6 +251,81 @@ compare failed : anchor_3 ~ concrete
         (program, rendered)
     }
 
+    #[test]
+    fn std_core_declares_each_built_in_unit_scale_once() {
+        use plumb::domain::units::KNOWN_UNITS;
+
+        let core = std_modules()["std.core"].text.clone();
+        let (program, diagnostics) = resolve_with("", &[("std.core", &core)]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert!(
+            program.units.keys().map(String::as_str).eq(KNOWN_UNITS
+                .iter()
+                .map(|def| def.symbol)
+                .filter(|s| *s != "1")
+                .collect::<BTreeSet<_>>())
+        );
+        let km = "  km = 1e3 m \"SI prefix kilo.\"\n";
+        let pc = "  pc = 648000 / pi * 1 AU \"IAU 2015 Resolution B2 exact definition.\"\n";
+        for (from, to, expected) in [
+            (km, "", "P0125 m \"SI 2019 base unit of length.\""),
+            (km, "  km = 1e3 m \"a\"\n  km = 1e3 m \"b\"\n", "P0121 km"),
+            (
+                km,
+                "  km = 1e3 m \"a\"\n  furlong = 201.168 m \"b\"\n",
+                "P0124 furlong",
+            ),
+            (km, "  km = 1e3 s \"a\"\n", "P0301 1e3 s"),
+            (km, "  km = -1e3 m \"a\"\n", "P0125 -1e3 m"),
+            (km, "  km = 1e3 m + 1 m \"a\"\n", "P0125 1e3 m + 1 m"),
+            (km, "  km = sqrt(1e6) * 1 m \"a\"\n", "P0125 sqrt(1e6)"),
+            (km, "  km \"a\"\n", "P0125 km"),
+            (
+                "  kg \"SI 2019 base unit of mass.\"\n",
+                "  kg = 1e3 g \"a\"\n",
+                "P0125 kg",
+            ),
+            (pc, "  pc = 1e-3 kpc \"a\"\n", "P0330 pc"),
+        ] {
+            assert!(core.contains(from), "{from}");
+            let edited = core.replacen(from, to, 1);
+            let (_, diagnostics) = resolve_with("", &[("std.core", &edited)]);
+            assert!(
+                diagnostics.iter().any(|d| d == expected),
+                "{to}: {diagnostics:?}"
+            );
+        }
+        let (_, diagnostics) = resolve_with("unit km = 1e3 m \"a\"\n", &[]);
+        assert_eq!(diagnostics, ["P0125 km"]);
+        let (_, diagnostics) =
+            resolve_with("import helper\n", &[("helper", "unit km = 1e3 m \"a\"\n")]);
+        assert_eq!(diagnostics, ["P0125 km"]);
+    }
+
+    /// The unit declarations of std.core and the conventions they read, for fixtures standing in for it.
+    fn core_unit_declarations() -> String {
+        let core = &std_modules()["std.core"].text;
+        let mut out = String::new();
+        let mut inside = false;
+        for line in core.lines() {
+            inside |= line.starts_with("units {");
+            if inside
+                || [
+                    "convention e_charge:",
+                    "convention GM_sun:",
+                    "convention G:",
+                ]
+                .iter()
+                .any(|prefix| line.starts_with(prefix))
+            {
+                out.push_str(line);
+                out.push('\n');
+            }
+            inside &= line != "}";
+        }
+        out
+    }
+
     fn written(expr: &Expr) -> Vec<String> {
         let mut names = Vec::new();
         let mut expr = expr.clone();
@@ -846,7 +921,8 @@ scope sc.one {
         }
         entry.push_str("scope sc.one {\n  open gap \"Entry gap\"\n}\n");
         // The fixture stands in for the prelude, the one module whose every name yields to the entry.
-        let (mut program, diagnostics) = resolve_with(&entry, &[(PRELUDE, EVERYWHERE)]);
+        let prelude = format!("{EVERYWHERE}{}", core_unit_declarations());
+        let (mut program, diagnostics) = resolve_with(&entry, &[(PRELUDE, &prelude)]);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
 
         for name in hidden {
