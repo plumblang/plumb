@@ -77,10 +77,13 @@ struct Along {
 }
 
 struct Accepted {
-    time: Interval,
+    cell: Cell,
+    residuals: Vec<Q>,
     /// max_i |r_i| / delta_i over the cell.
     residual: Q,
     log_norm: Q,
+    /// The start defect per state, on cells at the piece's start.
+    start: Option<Vec<Q>>,
 }
 
 fn upper_abs(x: &Interval) -> Q {
@@ -233,13 +236,38 @@ impl OdeCertificate {
 
     /// The logarithmic norm in the norm max_i |e_i| / delta_i:
     /// max_i (J_ii + sum_{j != i} |J_ij| delta_j / delta_i).
-    fn log_norm(&self, piece: &Piece, cell: &[Interval], tube: &[Interval]) -> Option<Q> {
-        let vars = self.intervals(cell, tube);
+    /// The Jacobian is enclosed on the tube in Taylor-model form, with each state bound to its
+    /// surrogate's model plus its own variable over [-delta, delta], so the offset from the
+    /// surrogate keeps its dependency, and met with its interval enclosure.
+    fn log_norm(&self, piece: &Piece, cell: &[Interval], along: &Along) -> Option<Q> {
+        let tube = self.tube(piece, along);
+        let widened: Option<Vec<TaylorModel>> = along.models.as_ref().map(|models| {
+            models
+                .iter()
+                .zip(&piece.delta)
+                .enumerate()
+                .map(|(j, (m, delta))| {
+                    let offset = Interval::new(-delta, delta.clone());
+                    m.add(&TaylorModel::variable(cell.len() + j, &offset, ORDER))
+                })
+                .collect()
+        });
+        let models = self.models(cell);
         let mut worst: Option<Q> = None;
         for (i, row) in self.jacobian.iter().enumerate() {
             let mut sum = q_zero();
             for (j, entry) in row.iter().enumerate() {
-                let value = entry.interval_with(&vars)?;
+                let tm = widened.as_ref().and_then(|states| {
+                    let vars = |name: &str| match self.states.iter().position(|s| s == name) {
+                        Some(k) => Some(states[k].clone()),
+                        None => models(name),
+                    };
+                    Some(entry.taylor_with(&vars)?.range())
+                });
+                let iv = tube
+                    .as_ref()
+                    .and_then(|tube| entry.interval_with(&self.intervals(cell, tube)));
+                let value = meet(tm, iv)?;
                 sum += if i == j {
                     value.hi
                 } else {
@@ -388,149 +416,185 @@ impl OdeCertificate {
                 .map(|(lo, hi)| Interval::new(lo.clone(), hi.clone()))
                 .collect(),
         ];
-        let mut accepted = Vec::new();
-        let mut residual = vec![q_zero(); self.states.len()];
-        let mut start = vec![q_zero(); self.states.len()];
+        let mut accepted: Vec<Accepted> = Vec::new();
         let mut cells = 0;
-        while let Some(cell) = stack.pop() {
-            cells += 1;
-            *used += 1;
-            if *used > budget {
-                return Err(OdeVerdict::Unresolved(
-                    format!(
-                        "the work budget of {budget} cells ran out before the residual was enclosed"
-                    ),
-                    Vec::new(),
-                ));
-            }
-            let point = self.point(&cell);
-            let (along, at_point) = (self.along(piece, &cell), self.along(piece, &point));
-            let ranges: Option<Vec<Interval>> = (0..self.states.len())
-                .map(|i| self.residual(piece, i, &cell, &along))
-                .collect();
-            let Some(ranges) = ranges else {
-                for (i, state) in self.states.iter().enumerate() {
-                    if self.residual(piece, i, &point, &at_point).is_none() {
+        let mut refining = false;
+        loop {
+            while let Some(cell) = stack.pop() {
+                cells += 1;
+                *used += 1;
+                if *used > budget {
+                    return Err(OdeVerdict::Unresolved(
+                        if refining {
+                            format!(
+                                "the work budget of {budget} cells ran out while refining the Grönwall bound{}",
+                                self.on_piece(k)
+                            )
+                        } else {
+                            format!(
+                                "the work budget of {budget} cells ran out before the residual was enclosed"
+                            )
+                        },
+                        Vec::new(),
+                    ));
+                }
+                let point = self.point(&cell);
+                let (along, at_point) = (self.along(piece, &cell), self.along(piece, &point));
+                let ranges: Option<Vec<Interval>> = (0..self.states.len())
+                    .map(|i| self.residual(piece, i, &cell, &along))
+                    .collect();
+                let Some(ranges) = ranges else {
+                    for (i, state) in self.states.iter().enumerate() {
+                        if self.residual(piece, i, &point, &at_point).is_none() {
+                            return Err(OdeVerdict::Undefined(format!(
+                                "the residual of `{}` is undefined at {}",
+                                display_name(state),
+                                self.describe(&point)
+                            )));
+                        }
+                    }
+                    let (a, b) = self.split(&cell, &domain);
+                    stack.extend([b, a]);
+                    continue;
+                };
+                if !ranges
+                    .iter()
+                    .zip(&piece.epsilon)
+                    .all(|(r, epsilon)| upper_abs(r) <= *epsilon)
+                {
+                    for (i, state) in self.states.iter().enumerate() {
+                        if let Some(value) = self.residual(piece, i, &point, &at_point)
+                            && value.abs().lo > piece.epsilon[i]
+                        {
+                            return Err(OdeVerdict::Violated(format!(
+                                "the residual of `{}` at {} lies in [{}, {}], beyond the bound {}",
+                                display_name(state),
+                                self.describe(&point),
+                                show(&value.round_for_measure().lo),
+                                show(&value.round_for_measure().hi),
+                                show(&piece.epsilon[i])
+                            )));
+                        }
+                    }
+                    let (a, b) = self.split(&cell, &domain);
+                    stack.extend([b, a]);
+                    continue;
+                }
+                let Some(log_norm) = self.log_norm(piece, &cell, &along) else {
+                    if self.log_norm(piece, &point, &at_point).is_none() {
                         return Err(OdeVerdict::Undefined(format!(
-                            "the residual of `{}` is undefined at {}",
-                            display_name(state),
+                            "the right-hand side has no certified Lipschitz bound (a bounded Jacobian) within the error bound of the surrogate at {}",
                             self.describe(&point)
                         )));
                     }
-                }
-                let (a, b) = self.split(&cell, &domain);
-                stack.extend([b, a]);
-                continue;
-            };
-            if !ranges
-                .iter()
-                .zip(&piece.epsilon)
-                .all(|(r, epsilon)| upper_abs(r) <= *epsilon)
-            {
-                for (i, state) in self.states.iter().enumerate() {
-                    if let Some(value) = self.residual(piece, i, &point, &at_point)
-                        && value.abs().lo > piece.epsilon[i]
-                    {
-                        return Err(OdeVerdict::Violated(format!(
-                            "the residual of `{}` at {} lies in [{}, {}], beyond the bound {}",
-                            display_name(state),
-                            self.describe(&point),
-                            show(&value.round_for_measure().lo),
-                            show(&value.round_for_measure().hi),
-                            show(&piece.epsilon[i])
-                        )));
-                    }
-                }
-                let (a, b) = self.split(&cell, &domain);
-                stack.extend([b, a]);
-                continue;
-            }
-            let tube = self.tube(piece, &along);
-            let Some(log_norm) = tube
-                .as_ref()
-                .and_then(|tube| self.log_norm(piece, &cell, tube))
-            else {
-                let slice = self.tube(piece, &at_point);
-                if slice
-                    .as_ref()
-                    .and_then(|slice| self.log_norm(piece, &point, slice))
-                    .is_none()
-                {
-                    return Err(OdeVerdict::Undefined(format!(
-                        "the right-hand side has no certified Lipschitz bound (a bounded Jacobian) within the error bound of the surrogate at {}",
-                        self.describe(&point)
-                    )));
-                }
-                let (a, b) = self.split(&cell, &domain);
-                stack.extend([b, a]);
-                continue;
-            };
-            if cell[0].lo == piece.span.0 {
-                match self.start(k, &cell, carry)? {
-                    Some(bounds) => {
-                        for (s, b) in start.iter_mut().zip(bounds) {
-                            *s = s.clone().max(b);
+                    let (a, b) = self.split(&cell, &domain);
+                    stack.extend([b, a]);
+                    continue;
+                };
+                let start = if cell[0].lo == piece.span.0 {
+                    match self.start(k, &cell, carry)? {
+                        Some(bounds) => Some(bounds),
+                        None => {
+                            let (a, b) = self.split(&cell, &domain);
+                            stack.extend([b, a]);
+                            continue;
                         }
                     }
-                    None => {
-                        let (a, b) = self.split(&cell, &domain);
-                        stack.extend([b, a]);
-                        continue;
+                } else {
+                    None
+                };
+                let residuals: Vec<Q> = ranges.iter().map(upper_abs).collect();
+                let residual = residuals
+                    .iter()
+                    .zip(&piece.delta)
+                    .map(|(r, delta)| r / delta)
+                    .fold(q_zero(), Q::max);
+                accepted.push(Accepted {
+                    cell,
+                    residuals,
+                    residual,
+                    log_norm,
+                    start,
+                });
+            }
+            let start = accepted.iter().filter_map(|a| a.start.as_ref()).fold(
+                vec![q_zero(); self.states.len()],
+                |acc, s| {
+                    acc.into_iter()
+                        .zip(s)
+                        .map(|(a, b)| a.max(b.clone()))
+                        .collect()
+                },
+            );
+            let start_ratio = start
+                .iter()
+                .zip(&piece.delta)
+                .map(|(s, delta)| s / delta)
+                .fold(q_zero(), Q::max);
+            let Some((log_norm, error_ratio, end_ratio)) = gronwall(&accepted, start_ratio) else {
+                return Err(OdeVerdict::Unresolved(
+                    "the Grönwall factor exp(mu h) could not be enclosed".into(),
+                    Vec::new(),
+                ));
+            };
+            // Overestimated logarithmic norms on wide cells inflate the chained bound; split the cells
+            // whose growth factor exceeds exp(1/2) and chain again.
+            if error_ratio >= q_one() {
+                let half = q_one() / q_int(2);
+                let (steep, flat): (Vec<Accepted>, Vec<Accepted>) = accepted
+                    .into_iter()
+                    .partition(|a| &a.log_norm * a.cell[0].width() > half);
+                accepted = flat;
+                if !steep.is_empty() {
+                    refining = true;
+                    for a in steep {
+                        let (lower, upper) = self.split(&a.cell, &domain);
+                        stack.extend([upper, lower]);
                     }
+                    continue;
                 }
             }
-            let mut ratio = q_zero();
-            for (i, r) in ranges.iter().enumerate() {
-                residual[i] = residual[i].clone().max(upper_abs(r));
-                ratio = ratio.max(upper_abs(r) / &piece.delta[i]);
-            }
-            accepted.push(Accepted {
-                time: cell[0].clone(),
-                residual: ratio,
+            let residual = accepted
+                .iter()
+                .fold(vec![q_zero(); self.states.len()], |acc, a| {
+                    acc.into_iter()
+                        .zip(&a.residuals)
+                        .map(|(m, r)| m.max(r.clone()))
+                        .collect()
+                });
+            return Ok(PieceBounds {
+                cells,
+                residual,
+                start,
                 log_norm,
+                error_ratio,
+                end_ratio,
             });
         }
-        let start_ratio = start
-            .iter()
-            .zip(&piece.delta)
-            .map(|(s, delta)| s / delta)
-            .fold(q_zero(), Q::max);
-        let Some((log_norm, error_ratio, end_ratio)) = gronwall(&accepted, start_ratio) else {
-            return Err(OdeVerdict::Unresolved(
-                "the Grönwall factor exp(mu h) could not be enclosed".into(),
-                Vec::new(),
-            ));
-        };
-        Ok(PieceBounds {
-            cells,
-            residual,
-            start,
-            log_norm,
-            error_ratio,
-            end_ratio,
-        })
     }
 }
 
 /// Chains the slab bounds along t from the weighted start error. Each slab takes the largest
 /// weighted residual and logarithmic norm of the accepted cells that cover it, uniformly over the
-/// parameters. Returns the largest logarithmic norm, the largest error and the error at the end.
+/// parameters. On a slab D+E <= mu E + rho gives E(s) <= E0 exp(mu s) + rho s phi(mu s) with
+/// phi(z) = (exp(z) - 1) / z, which is monotone in s, so the slab's largest error is at one end.
+/// Returns the largest logarithmic norm, the largest error and the error at the end.
 fn gronwall(accepted: &[Accepted], start: Q) -> Option<(Q, Q, Q)> {
     let mut cuts: Vec<Q> = accepted
         .iter()
-        .flat_map(|cell| [cell.time.lo.clone(), cell.time.hi.clone()])
+        .flat_map(|a| [a.cell[0].lo.clone(), a.cell[0].hi.clone()])
         .collect();
     cuts.sort();
     cuts.dedup();
     let bits = crate::num::interval_bits();
-    let mut error = Interval::point(start.clone());
+    let mut error = start.clone();
     let mut worst = start;
     let mut log_norm_max: Option<Q> = None;
     for slab in cuts.windows(2) {
         let (a, b) = (&slab[0], &slab[1]);
         let covering = accepted
             .iter()
-            .filter(|cell| &cell.time.lo <= a && &cell.time.hi >= b);
+            .filter(|cell| &cell.cell[0].lo <= a && &cell.cell[0].hi >= b);
         let (mut residual, mut log_norm) = (q_zero(), None::<Q>);
         for cell in covering {
             residual = residual.max(cell.residual.clone());
@@ -539,18 +603,22 @@ fn gronwall(accepted: &[Accepted], start: Q) -> Option<(Q, Q, Q)> {
         }
         let log_norm = log_norm?;
         log_norm_max = Some(log_norm_max.map_or(log_norm.clone(), |m| m.max(log_norm.clone())));
-        let h = Interval::point(b - a);
-        let growth = Interval::point(log_norm).mul(&h).try_exp()?;
-        let factor = Interval::new(
-            growth.lo.clone().max(q_one()),
-            growth.hi.clone().max(q_one()),
-        );
-        let drift = Interval::point(residual).mul(&h);
-        let within = error.add(&drift).mul(&factor);
-        worst = worst.max(within.hi);
-        error = Interval::point(error.mul(&growth).add(&drift.mul(&factor)).hi).round_outward(bits);
+        let h = b - a;
+        let z = &log_norm * &h;
+        let growth = Interval::point(z.clone()).try_exp()?;
+        // phi(z) <= max(1, exp(z)) also holds where the quotient's enclosure is too wide.
+        let mut phi = growth.hi.clone().max(q_one());
+        if !z.is_zero() {
+            let quotient = growth
+                .sub(&Interval::point(q_one()))
+                .div(&Interval::point(z))?;
+            phi = phi.min(quotient.hi);
+        }
+        let end = Interval::point(&error * &growth.hi + &residual * &h * &phi).round_outward(bits);
+        error = end.hi;
+        worst = worst.max(error.clone());
     }
-    Some((log_norm_max?, worst, error.hi))
+    Some((log_norm_max?, worst, error))
 }
 
 // Short integers print exactly; every other value prints as a rounded decimal, in scientific
@@ -560,7 +628,11 @@ fn show(q: &Q) -> String {
     if !exact.contains('/') && exact.len() <= 12 {
         return exact;
     }
-    let value = q.to_f64().unwrap_or(f64::NAN);
+    let Some(value) = q.to_f64().filter(|v| v.is_finite()) else {
+        let digits = q.numer().abs().to_string().len() as i64 - q.denom().to_string().len() as i64;
+        let sign = if q.is_negative() { "-" } else { "" };
+        return format!("{sign}~1e{digits}");
+    };
     let trim = |digits: &str| {
         digits
             .trim_end_matches('0')
