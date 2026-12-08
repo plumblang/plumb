@@ -295,6 +295,25 @@ compare failed : anchor_3 ~ concrete
                 "{to}: {diagnostics:?}"
             );
         }
+        let inexact = core.replacen(
+            "convention e_charge: C = 1.602176634e-19 C",
+            "convention e_charge: C = sqrt(2) * 1.602176634e-19 C",
+            1,
+        );
+        let library: BTreeMap<String, Module> = [("std.core".to_string(), {
+            let source = SourceFile::with_id(FileId(1), "std.core.plumb", inexact.as_str());
+            parse_module(&source)
+        })]
+        .into_iter()
+        .collect();
+        let entry = SourceFile::with_id(FileId(0), "entry.plumb", "");
+        let (_, diagnostics) = resolve_program(&[parse_module(&entry)], &library, &BTreeSet::new());
+        assert!(
+            diagnostics.iter().any(|d| d.code.as_str() == "P0125"
+                && d.message
+                    .starts_with("convention `e_charge` used in a unit scale")),
+            "{diagnostics:?}"
+        );
         let (_, diagnostics) = resolve_with("unit km = 1e3 m \"a\"\n", &[]);
         assert_eq!(diagnostics, ["P0125 km"]);
         let (_, diagnostics) =

@@ -253,7 +253,7 @@ impl<'m> Table<'m> {
                     return false;
                 }
                 if !value.q.is_positive() {
-                    table.not_exact(symbol, scale.span);
+                    table.not_exact(Node::Unit(symbol), scale.span);
                     return false;
                 }
                 true
@@ -262,13 +262,19 @@ impl<'m> Table<'m> {
         )
     }
 
-    fn not_exact(&mut self, symbol: &str, span: Span) {
+    fn not_exact(&mut self, node: Node<'_>, span: Span) {
+        let message = match node {
+            Node::Unit(symbol) => format!(
+                "unit `{symbol}` scale must be a positive exact rational times an integer power of `pi`"
+            ),
+            Node::Convention(name) => format!(
+                "convention `{name}` used in a unit scale must be an exact rational times an integer power of `pi`"
+            ),
+        };
         self.diagnostics.push(Diagnostic::syntax_error(
             Code::InvalidUnitDeclaration,
             span,
-            format!(
-                "unit `{symbol}` scale must be a positive exact rational times an integer power of `pi`"
-            ),
+            message,
             "build the scale from decimal literals, `pi`, quantities of declared units and std.core conventions with `*`, `/` and integer `^`",
         ));
     }
@@ -306,8 +312,7 @@ impl<'m> Table<'m> {
             Ok(value) if accept(self, &value) => Some(value),
             Ok(_) | Err(Fail::Reported) => None,
             Err(Fail::NotExact(at)) => {
-                let (Node::Unit(name) | Node::Convention(name)) = node;
-                self.not_exact(name, at);
+                self.not_exact(node, at);
                 None
             }
         };
