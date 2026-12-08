@@ -94,7 +94,7 @@ fn malformed_range_bindings_are_refused_at_the_offending_token() {
         (
             format!("tt(l in range(1, 580)) {}", call("l, 1e-18")),
             "1",
-            "`range(1, 580)` leaves the multipoles 2 to 9000 that `camb.lensed_tt` reports",
+            "`range(1, 580)` reaches outside the multipoles 2 to 9000 that `camb.lensed_tt` reports",
         ),
         (
             format!(
@@ -102,7 +102,7 @@ fn malformed_range_bindings_are_refused_at_the_offending_token() {
                 call("l, 1e-18")
             ),
             "99999999999999999999",
-            "`range(576, 99999999999999999999)` leaves the multipoles 2 to 9000 that `camb.lensed_tt` reports",
+            "`range(576, 99999999999999999999)` reaches outside the multipoles 2 to 9000 that `camb.lensed_tt` reports",
         ),
         (
             format!(
@@ -110,7 +110,7 @@ fn malformed_range_bindings_are_refused_at_the_offending_token() {
                 call("l, 1e-18")
             ),
             "-9223372036854775808",
-            "`range(-9223372036854775808, 580)` leaves the multipoles 2 to 9000 that `camb.lensed_tt` reports",
+            "`range(-9223372036854775808, 580)` reaches outside the multipoles 2 to 9000 that `camb.lensed_tt` reports",
         ),
         (
             format!("tt(l in 576) {}", call("l, 1e-18")),

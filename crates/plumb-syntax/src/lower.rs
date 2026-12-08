@@ -194,7 +194,7 @@ fn lower(param: &Param, axis: &Axis) -> Result<Vec<Member>, Box<Diagnostic>> {
         return Err(refuse(
             bound.span,
             format!(
-                "`range({first}, {end})` leaves the multipoles {start} to {last} that `{backend}` reports"
+                "`range({first}, {end})` reaches outside the multipoles {start} to {last} that `{backend}` reports"
             ),
             "bound the range by range(2, 9001) at most",
         ));
