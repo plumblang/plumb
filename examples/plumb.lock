@@ -1089,6 +1089,16 @@
       ],
       "artifacts": []
     },
+    "cosmology.cpl_gl8_bernstein": {
+      "path": "cosmology/cpl_gl8_bernstein.plumb",
+      "sha256": "3a46677874a2b502f3dca6cf51efd439a7bde4c83d930d9ebe62d4573d1b732a",
+      "byte_length": 4368,
+      "revision": 1,
+      "imports": [
+        "std.math.quadrature"
+      ],
+      "artifacts": []
+    },
     "cosmology.derivation_tower.action": {
       "path": "cosmology/derivation_tower/action.plumb",
       "sha256": "62515dfe19d5ceed2281d514c02cfe133f893e21fa2252e207ca17eb7238b483",

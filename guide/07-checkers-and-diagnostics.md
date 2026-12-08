@@ -20,6 +20,8 @@
 
 In a quantified `interval_enclosure` or `certified_quadrature` claim, Plumb splits the parameter box into cells and each cell must satisfy the comparison. A certified violation on a cell gives a conflict. If the search reaches its limit of 1,024 cells, or 16,384 quadrature panels, before Plumb decides the whole box, the claim returns `unresolved work_limit`. A cell that remains undecided after 40 bisections returns `unresolved bound_too_loose`. Use an explicit error inequality to check the accuracy of a quadrature result over a box.
 
+With `interval_enclosure`, an outer `forall` over a table can give each row its own interval bounds. The row boxes share the cell budget. A conflict names the failing case in enumeration order, starting at one. The [CPL distance example](../examples/cosmology/cpl_gl8_bernstein.plumb) uses this form to tile a Bernstein ellipse and bound the error of the rounded eight-point Gauss–Legendre rule.
+
 ### Certify an ODE surrogate
 
 An `ode` proposition states that a closed-form surrogate tracks the solution of an initial value problem:

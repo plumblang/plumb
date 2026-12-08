@@ -2459,9 +2459,10 @@
     },
     "std.math.quadrature": {
       "path": "math/quadrature.plumb",
-      "sha256": "bdd06fa904d86b61de6f1eb45ebf93e8fc19faff1fdc1024627ad3e9ccdacb67",
-      "byte_length": 1375,
-      "revision": 1,
+      "sha256": "ae9cb98ebddcf1f6daaf240cf7cb8cbcd96be73f3ef2d5f22f0d3a456385a1bf",
+      "byte_length": 2301,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": []
     },

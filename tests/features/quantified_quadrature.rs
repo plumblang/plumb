@@ -112,6 +112,63 @@ claim integral_box: forall a in [0.1, 1], integral(x in range(0, a), exp(x)) < 1
 }
 
 #[test]
+fn tiled_interval_enclosure_certifies_the_historical_cpl_gl8_error() {
+    let source = SourceFile::new(
+        "tiles.plumb",
+        r#"
+table tiles(lo, hi)
+  | left => 0, 0.5
+  | right => 0.5, 1
+claim full_cover: forall r in tiles, forall x in [r["lo"], r["hi"]], x^2 - x + 0.3 > 0
+  by interval_enclosure
+claim counterexample: forall r in tiles, forall x in [r["lo"], r["hi"]], x < 0.75
+  by interval_enclosure
+claim empty_tile: forall r in tiles, forall x in [r["lo"], 0.25], x <= 1
+  by interval_enclosure
+"#,
+    );
+    let report = check(&[source], &MemoryStore::default());
+    expect(&report, "full_cover", "conditional_result");
+    expect(&report, "counterexample", "conflict");
+    expect(&report, "empty_tile", "blocked");
+    assert_eq!(
+        report.findings["counterexample"].measures["counterexample.family_case"],
+        "2"
+    );
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let entry = root.join("examples/cosmology/cpl_gl8_bernstein.plumb");
+    let report = run_check_with_std(&entry, Some(&root.join("std")), None)
+        .unwrap()
+        .report;
+    for name in [
+        "ellipse_tile_cover",
+        "ellipse_right_half_plane",
+        "cpl_ellipse_bound",
+        "rounded_rule_mass",
+        "rounded_rule_support",
+        "rounded_rule_positive",
+        "rounded_cpl_gl8_error_per_redshift",
+    ] {
+        expect(&report, name, "conditional_result");
+    }
+    let cells: usize = report.findings["cpl_ellipse_bound"].measures["enclosure.parameter_boxes"]
+        .parse()
+        .unwrap();
+    assert!(cells > 64);
+    eprintln!("CPL Bernstein ellipse: {cells} parameter cells");
+    assert!(
+        report.findings["rounded_cpl_gl8_error_per_redshift"]
+            .assumptions
+            .assumptions["math.cpl_gl8_ellipse"]
+            .discharged_by
+            .is_some()
+    );
+    expect(&report, "too_small_ellipse_bound", "conflict");
+    expect(&report, "missing_ellipse_tile", "blocked");
+}
+
+#[test]
 fn a_quadrature_rule_and_its_integral_keep_their_shared_parameters_over_a_box() {
     // Two-point Gauss against the comoving distance of a running-vacuum background; the largest
     // relative error on the box is 1.23e-4, at om = 0.33, nu = -0.005.

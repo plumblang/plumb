@@ -10,21 +10,29 @@ pub fn interval_claim(
     problems: &[Problem],
     measures: &mut Measures,
 ) -> Option<Disposition> {
-    let [Problem { bounds, comparison }] = problems else {
-        return None;
+    let [problem] = problems else {
+        if certified_quadrature
+            || problems.is_empty()
+            || problems
+                .iter()
+                .any(|problem| contains_integral(&problem.comparison))
+        {
+            return None;
+        }
+        let boxes = problems
+            .iter()
+            .map(ParameterBox::new)
+            .collect::<Option<Vec<_>>>()?;
+        let (result, _) = with_interval_attempt(INTERVAL_BITS, || {
+            parameter_box_search(false, &boxes, measures)
+        });
+        return Some(result);
     };
-    let vars = bounds
-        .iter()
-        .map(|b| {
-            if b.kind != QuantifierKind::Forall || b.range.is_empty() {
-                return None;
-            }
-            Some((b.symbol.clone(), b.range.interval()?))
-        })
-        .collect::<Option<BTreeMap<_, _>>>()?;
+    let cell = ParameterBox::new(problem)?;
+    let Problem { bounds, comparison } = problem;
     if certified_quadrature && !bounds.is_empty() {
         let (result, _) = with_interval_attempt(INTERVAL_BITS, || {
-            parameter_box_search(true, comparison, bounds, vars, measures)
+            parameter_box_search(true, &[cell], measures)
         });
         return Some(result);
     }
@@ -36,7 +44,7 @@ pub fn interval_claim(
                 certified_quadrature,
                 comparison,
                 bounds,
-                &vars,
+                &cell.vars,
                 &mut attempt,
             )
         });
@@ -54,17 +62,41 @@ pub fn interval_claim(
         }
     }
     let (result, attempt) = last?;
-    let integral = std::iter::once(&comparison.first)
-        .chain(comparison.links.iter().map(|(_, rhs)| rhs))
-        .any(Scalar::contains_integral);
-    if !bounds.is_empty() && !integral && is_bound_too_loose(&result) {
+    if !bounds.is_empty() && !contains_integral(comparison) && is_bound_too_loose(&result) {
         let (result, _) = with_interval_attempt(INTERVAL_BITS, || {
-            parameter_box_search(false, comparison, bounds, vars, measures)
+            parameter_box_search(false, &[cell], measures)
         });
         return Some(result);
     }
     measures.extend(attempt);
     Some(result)
+}
+
+fn contains_integral(comparison: &Comparison) -> bool {
+    std::iter::once(&comparison.first)
+        .chain(comparison.links.iter().map(|(_, rhs)| rhs))
+        .any(Scalar::contains_integral)
+}
+
+struct ParameterBox<'a> {
+    problem: &'a Problem,
+    vars: BTreeMap<String, Interval>,
+}
+
+impl<'a> ParameterBox<'a> {
+    fn new(problem: &'a Problem) -> Option<Self> {
+        let vars = problem
+            .bounds
+            .iter()
+            .map(|bound| {
+                if bound.kind != QuantifierKind::Forall || bound.range.is_empty() {
+                    return None;
+                }
+                Some((bound.symbol.clone(), bound.range.interval()?))
+            })
+            .collect::<Option<_>>()?;
+        Some(Self { problem, vars })
+    }
 }
 
 fn is_bound_too_loose(result: &Disposition) -> bool {
@@ -79,13 +111,11 @@ fn is_bound_too_loose(result: &Disposition) -> bool {
     )
 }
 
-/// Bisects the parameter box until every cell certifies the comparison or one cell refutes it.
+/// Bisects the parameter boxes until every cell certifies its comparison or one cell refutes it.
 /// Integrals are only evaluated, under a shared panel budget, for `certified_quadrature`.
 fn parameter_box_search(
     certified_quadrature: bool,
-    comparison: &Comparison,
-    bounds: &[BoundVariable],
-    vars: BTreeMap<String, Interval>,
+    boxes: &[ParameterBox<'_>],
     measures: &mut Measures,
 ) -> Disposition {
     use std::collections::VecDeque;
@@ -95,20 +125,33 @@ fn parameter_box_search(
     const MAX_PANELS: usize = 16_384;
     const PANELS_PER_INTEGRAL: usize = 64;
 
-    let widths: BTreeMap<_, _> = vars.iter().map(|(k, v)| (k.clone(), v.width())).collect();
-    let mut queue = VecDeque::from([(vars, 0)]);
+    let widths: Vec<BTreeMap<_, _>> = boxes
+        .iter()
+        .map(|cell| {
+            cell.vars
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.width()))
+                .collect()
+        })
+        .collect();
+    let mut queue: VecDeque<_> = boxes
+        .iter()
+        .enumerate()
+        .map(|(case, cell)| (case, cell.vars.clone(), 0))
+        .collect();
     let mut panels = MAX_PANELS;
     let mut leaves = 0;
     let mut undecided = 0;
     let mut visited = 0;
     let mut capped = false;
-    while let Some((vars, depth)) = queue.pop_front() {
+    while let Some((case, vars, depth)) = queue.pop_front() {
         if visited == MAX_BOXES || panels == 0 {
             undecided += 1 + queue.len();
             capped = true;
             break;
         }
         visited += 1;
+        let Problem { bounds, comparison } = boxes[case].problem;
         let mut cell_measures = Measures::new();
         let (result, used) = with_quadrature_budget(panels, PANELS_PER_INTEGRAL, || {
             interval_comparison_attempt(
@@ -127,6 +170,13 @@ fn parameter_box_search(
                 },
             ) => {
                 measures.extend(cell_measures);
+                if boxes.len() > 1 {
+                    measure(
+                        measures,
+                        "counterexample.family_case",
+                        &q_int(case as i128 + 1),
+                    );
+                }
                 for bound in bounds {
                     enclosure(
                         measures,
@@ -140,7 +190,7 @@ fn parameter_box_search(
                 outcome: Outcome::ConditionalResult { .. },
             }) => {
                 leaves += 1;
-                if depth == 0 {
+                if depth == 0 && boxes.len() == 1 {
                     measures.extend(cell_measures);
                 }
                 continue;
@@ -184,15 +234,15 @@ fn parameter_box_search(
         let split = vars
             .iter()
             .filter(|(_, v)| !v.is_point())
-            .max_by_key(|(k, v)| v.width() / &widths[*k]);
+            .max_by_key(|(k, v)| v.width() / &widths[case][k.as_str()]);
         if let Some((k, v)) = split.filter(|_| depth < MAX_BOX_DEPTH) {
             let mid = v.midpoint();
             let mut left = vars.clone();
             left.insert(k.clone(), Interval::new(v.lo.clone(), mid.clone()));
             let mut right = vars.clone();
             right.insert(k.clone(), Interval::new(mid, v.hi.clone()));
-            queue.push_back((left, depth + 1));
-            queue.push_back((right, depth + 1));
+            queue.push_back((case, left, depth + 1));
+            queue.push_back((case, right, depth + 1));
         } else {
             undecided += 1;
         }
@@ -218,15 +268,21 @@ fn parameter_box_search(
         );
         measure(measures, "enclosure.certified_boxes", &q_int(leaves));
         return if undecided == 0 {
-            conditional(
-                "validated enclosures meet the comparison on every cell of the parameter box",
-            )
+            conditional(if boxes.len() == 1 {
+                "validated enclosures meet the comparison on every cell of the parameter box"
+            } else {
+                "validated enclosures meet the comparison in every family case"
+            })
         } else if capped {
             limit()
         } else {
             unresolved(
                 UnresolvedReason::BoundTooLoose,
-                "the bounded box search could not decide the full parameter box",
+                if boxes.len() == 1 {
+                    "the bounded box search could not decide the full parameter box"
+                } else {
+                    "the bounded box search could not decide every family case"
+                },
             )
         };
     }

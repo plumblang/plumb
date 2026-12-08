@@ -16,3 +16,10 @@ table gauss_legendre_8(node, weight)
 -- The moments of x^k on [-1, 1] for k = 0..15 fix the eight nodes and weights uniquely.
 claim gauss_legendre_8_moments: sum(k in range(0, 16), abs(sum(r in gauss_legendre_8, r["weight"] * r["node"]^k) - (1 + (-1)^k) / (k + 1))) < 1e-28
   by exact_rational
+
+assumption math.bernstein_chebyshev_moments: MathematicalPremise "Trefethen, Approximation Theory and Approximation Practice, extended edition (SIAM, 2019), Theorems 8.1 and 19.3, doi:10.1137/1.9781611975949. For a function analytic throughout the filled Bernstein ellipse of radius rho > 1 and bounded there by M, its Chebyshev coefficients satisfy |a_k| <= 2 M rho^(-k). Subtracting two symmetric positive integration rules of mass at most one on [-1,1] cancels the odd modes and bounds every even moment defect by two. Include low-degree moment defects of the rounded rule."
+
+-- weighted_defects sums |L(T_k)| / rho^k for the even degrees below first_omitted.
+-- The bound uses normalized rules; multiply by the physical panel length for an integral.
+def bernstein_symmetric_mean_error(rho, max_modulus, weighted_defects, first_omitted) =
+  2 * max_modulus * (weighted_defects + 2 / (rho^first_omitted * (1 - 1 / rho^2)))
