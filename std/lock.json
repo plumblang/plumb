@@ -1130,10 +1130,10 @@
     },
     "std.core": {
       "path": "core.plumb",
-      "sha256": "8f24bbec4c17beeb8c2a45643dd7ce3cd5cabcf69a26911d63ce48b6c9349b1d",
-      "byte_length": 6153,
-      "revision": 7,
-      "supersedes": 6,
+      "sha256": "80c28ec7b8d5f8d4873c2f583ae6c379176c2b9d4d4511d26448e25c759ea8aa",
+      "byte_length": 6131,
+      "revision": 8,
+      "supersedes": 7,
       "imports": [],
       "artifacts": []
     },
