@@ -1,4 +1,4 @@
-use super::{Interval, Jet6, Q, interval_bits, q_int, q_one, q_zero, round_q_rel};
+use super::{Interval, Jet6, Q, interval_bits, q_one, q_zero, round_q_rel};
 use num_traits::{Signed, Zero};
 use std::collections::BTreeMap;
 
@@ -50,10 +50,6 @@ fn monomial_bound(e: &[u8], c: &Q) -> Interval {
     }
 }
 
-fn zero() -> Interval {
-    Interval::from_int(0)
-}
-
 impl TaylorModel {
     /// An enclosure of a value that does not depend on the box: its midpoint is the constant term.
     pub fn constant(value: &Interval) -> Self {
@@ -62,10 +58,9 @@ impl TaylorModel {
             if !value.lo.is_zero() {
                 terms.insert(Vec::new(), value.lo.clone());
             }
-            zero()
+            Interval::zero()
         } else {
-            let mid = (&value.lo + &value.hi) / q_int(2);
-            let radius = &value.hi - &mid;
+            let (mid, radius) = value.mid_radius();
             if !mid.is_zero() {
                 terms.insert(Vec::new(), mid);
             }
@@ -83,8 +78,7 @@ impl TaylorModel {
     /// The coordinate whose domain is `domain`: midpoint + radius * u_index.
     pub fn variable(index: usize, domain: &Interval, order: u8) -> Self {
         let order = order.clamp(1, MAX_TAYLOR_ORDER);
-        let mid = (&domain.lo + &domain.hi) / q_int(2);
-        let radius = &domain.hi - &mid;
+        let (mid, radius) = domain.mid_radius();
         let mut terms = BTreeMap::new();
         if !mid.is_zero() {
             terms.insert(Vec::new(), mid);
@@ -96,7 +90,7 @@ impl TaylorModel {
         }
         let mut model = Self {
             terms,
-            remainder: zero(),
+            remainder: Interval::zero(),
             order,
         };
         model.normalize();
@@ -125,9 +119,9 @@ impl TaylorModel {
     }
 
     pub fn polynomial_bound(&self) -> Interval {
-        self.terms
-            .iter()
-            .fold(zero(), |sum, (e, c)| sum.add(&monomial_bound(e, c)))
+        self.terms.iter().fold(Interval::zero(), |sum, (e, c)| {
+            sum.add(&monomial_bound(e, c))
+        })
     }
 
     /// An enclosure of the modelled function over the whole box.
@@ -154,7 +148,7 @@ impl TaylorModel {
     // Long exact coefficients are rounded to dyadics; each rounding error enters the remainder.
     fn normalize(&mut self) {
         let bits = u64::from(interval_bits());
-        let mut error = zero();
+        let mut error = Interval::zero();
         self.terms.retain(|e, c| {
             if c.is_zero() {
                 return false;
@@ -185,7 +179,7 @@ impl TaylorModel {
     /// The polynomial part alone, as a function of u rather than an enclosure.
     pub fn polynomial(&self) -> Self {
         Self {
-            remainder: zero(),
+            remainder: Interval::zero(),
             ..self.clone()
         }
     }
@@ -224,7 +218,7 @@ impl TaylorModel {
 
     pub fn scale(&self, factor: &Q) -> Self {
         if factor.is_zero() {
-            return Self::constant(&zero());
+            return Self::constant(&Interval::zero());
         }
         Self::with_terms(
             self.terms
@@ -239,7 +233,7 @@ impl TaylorModel {
     pub fn mul(&self, rhs: &Self) -> Self {
         let order = self.order.max(rhs.order);
         let mut terms: BTreeMap<Exponents, Q> = BTreeMap::new();
-        let mut truncated = zero();
+        let mut truncated = Interval::zero();
         let mut dropped: BTreeMap<Exponents, Q> = BTreeMap::new();
         for (a, x) in &self.terms {
             for (b, y) in &rhs.terms {
@@ -293,7 +287,7 @@ impl TaylorModel {
         let center = self.constant_term();
         let mut h = self.clone();
         h.terms.remove(&Vec::new());
-        let spread = h.range().hull(&zero());
+        let spread = h.range().hull(&Interval::zero());
         let at_center = f(&Jet6::var(Interval::point(center.clone())))?;
         let over = f(&Jet6::var(Interval::point(center).add(&spread)))?;
         let lagrange = over.c[n + 1].mul(&spread.pow_int(i32::try_from(n + 1).ok()?)?);
@@ -306,7 +300,7 @@ impl TaylorModel {
                 power = power.mul(&h);
             }
             let coefficient = &at_center.c[k];
-            let mid = (&coefficient.lo + &coefficient.hi) / q_int(2);
+            let mid = coefficient.midpoint();
             let radius = Interval::new(&coefficient.lo - &mid, &coefficient.hi - &mid);
             let mut term = power.scale(&mid);
             term.remainder = term.remainder.add(&radius.mul(&power.range()));

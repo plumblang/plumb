@@ -939,7 +939,7 @@ impl Parameters {
                     if let Some(inner) = self.inner_box(&at) {
                         // A pole can lie on a closed boundary that midpoint sampling never reaches.
                         for sample in [
-                            midpoint,
+                            Interval::midpoint,
                             |iv: &Interval| iv.lo.clone(),
                             |iv: &Interval| iv.hi.clone(),
                         ] {
@@ -1006,7 +1006,7 @@ impl Parameters {
             }
             if self.inner_box(&at).is_some_and(|inner| {
                 [
-                    midpoint,
+                    Interval::midpoint,
                     |iv: &Interval| iv.lo.clone(),
                     |iv: &Interval| iv.hi.clone(),
                 ]
@@ -2815,7 +2815,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             .map(|v| v.items().is_none().then(|| v.rebind::<BJet>()).flatten())?;
         let jet_env = env.map(Field::rebind::<BJet>)?;
         let jet = self.with(&jet_globals);
-        let mut guess = TaylorModel::constant(&Interval::point(midpoint(&center)));
+        let mut guess = TaylorModel::constant(&Interval::point(center.midpoint()));
         let mut best: Option<TaylorModel> = None;
         for _ in 0..STEPS {
             let hull = q.hull(&guess.range());
@@ -2827,7 +2827,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             jets.insert(var.to_owned(), BJet::new(Jet6::var(hull)));
             let slope = jet.eval(body, &jets).ok()?.into_scalar()?.c[1].clone();
             let inverse = slope.recip()?;
-            let mid = midpoint(&inverse);
+            let mid = inverse.midpoint();
             let spread = Interval::new(&inverse.lo - &mid, &inverse.hi - &mid);
             let model = guess
                 .sub(&residual.scale(&mid))
@@ -2994,14 +2994,10 @@ fn split_box_on(
         .max_by(|(i, a), (j, b)| a.cmp(b).then_with(|| j.cmp(i)))?;
     let mut left = at.to_vec();
     let mut right = left.clone();
-    let mid = midpoint(&at[i]);
+    let mid = at[i].midpoint();
     left[i].hi = mid.clone();
     right[i].lo = mid;
     Some([left, right])
-}
-
-fn midpoint(iv: &Interval) -> Q {
-    (&iv.lo + &iv.hi) / q_int(2)
 }
 
 fn residual_centers(residual: &[Real]) -> Vec<Q> {
@@ -3009,7 +3005,7 @@ fn residual_centers(residual: &[Real]) -> Vec<Q> {
         .iter()
         .map(|r| match r {
             Real::Exact(q) => q.clone(),
-            other => midpoint(&other.iv()),
+            other => other.iv().midpoint(),
         })
         .collect()
 }
@@ -3094,7 +3090,7 @@ fn minimize(
         .zip(&dual_cols)
         .map(|(c, d)| dot(c, d))
         .collect();
-    let mut point: Vec<_> = inner.iter().map(midpoint).collect();
+    let mut point: Vec<_> = inner.iter().map(Interval::midpoint).collect();
     let update = |residual: &mut [Q], col: &[Q], step: &Q| {
         if !step.is_zero() {
             for (r, v) in residual.iter_mut().zip(col).filter(|(_, v)| !v.is_zero()) {
@@ -3214,7 +3210,7 @@ impl Quadratic {
 
     fn minimize(&self, outer: &[Interval], inner: &[Interval], sweeps: &Sweeps) -> Minimum {
         let mut gradient = self.linear.clone();
-        let mut point: Vec<_> = inner.iter().map(midpoint).collect();
+        let mut point: Vec<_> = inner.iter().map(Interval::midpoint).collect();
         let update = |gradient: &mut [Q], row: &[Q], step: &Q| {
             if !step.is_zero() {
                 for (g, w) in gradient.iter_mut().zip(row).filter(|(_, w)| !w.is_zero()) {
@@ -3457,7 +3453,7 @@ impl Metric<'_> {
             );
         }
         let n = joint.parameters.names.len();
-        let mut point: Vec<_> = inner[..n].iter().map(midpoint).collect();
+        let mut point: Vec<_> = inner[..n].iter().map(Interval::midpoint).collect();
         let offsets = &inner[n..];
         if offsets.is_empty() {
             return Some(point);
@@ -3797,8 +3793,8 @@ impl<'a> Problem<'a> {
             .parameters
             .witness
             .as_ref()
-            .map(|w| w.iter().map(midpoint).collect())
-            .unwrap_or_else(|| self.inner.iter().map(midpoint).collect());
+            .map(|w| w.iter().map(Interval::midpoint).collect())
+            .unwrap_or_else(|| self.inner.iter().map(Interval::midpoint).collect());
         for metric in self
             .metrics
             .iter()
@@ -3878,7 +3874,10 @@ impl<'a> Problem<'a> {
         self.metrics
             .iter()
             .filter_map(|m| m.candidate(self.joint, &inner, &self.sweeps))
-            .chain(restricted(self.joint.theory).then(|| inner.iter().map(midpoint).collect()))
+            .chain(
+                restricted(self.joint.theory)
+                    .then(|| inner.iter().map(Interval::midpoint).collect()),
+            )
             .filter(|p| seen.insert(p.clone()))
             .find_map(|p| self.scores(p))
     }
@@ -4092,7 +4091,7 @@ impl<'a> Problem<'a> {
             let lo = lo.max(parent_lower);
             if joint.affine.is_none() && !upper.is_zero() {
                 // A point need only be in the declared domain to bound the unconstrained minimum.
-                let point: Vec<_> = at.iter().map(midpoint).collect();
+                let point: Vec<_> = at.iter().map(Interval::midpoint).collect();
                 if point
                     .iter()
                     .zip(&self.inner)
@@ -5259,7 +5258,7 @@ fn validated_consistency<'a>(
         .unwrap_or_else(|| {
             domain
                 .iter()
-                .map(|v| Interval::point(midpoint(v)))
+                .map(|v| Interval::point(v.midpoint()))
                 .collect()
         });
         let mut excluded = false;
@@ -5623,7 +5622,7 @@ fn validated_consistency<'a>(
             });
             break;
         }
-        let mid = midpoint(v);
+        let mid = v.midpoint();
         let mut lhs = domain.clone();
         let mut rhs = domain;
         lhs[at].hi = mid.clone();

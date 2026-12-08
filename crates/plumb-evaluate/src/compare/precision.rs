@@ -350,7 +350,7 @@ fn interval_coordinates(values: &[Interval]) -> Run<(Vec<f64>, Vec<f64>)> {
     values
         .iter()
         .map(|v| {
-            let mid = ((&v.lo + &v.hi) / q_int(2)).to_f64().ok_or_else(loose)?;
+            let mid = v.midpoint().to_f64().ok_or_else(loose)?;
             let center = Q::from_float(mid).ok_or_else(loose)?;
             let radius = (&center - &v.lo).max(&v.hi - &center);
             let rad = if radius.is_zero() {

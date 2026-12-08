@@ -184,7 +184,7 @@ fn parameter_box_search(
             .filter(|(_, v)| !v.is_point())
             .max_by_key(|(k, v)| v.width() / &widths[*k]);
         if let Some((k, v)) = split.filter(|_| depth < MAX_BOX_DEPTH) {
-            let mid = (&v.lo + &v.hi) / q_int(2);
+            let mid = v.midpoint();
             let mut left = vars.clone();
             left.insert(k.clone(), Interval::new(v.lo.clone(), mid.clone()));
             let mut right = vars.clone();

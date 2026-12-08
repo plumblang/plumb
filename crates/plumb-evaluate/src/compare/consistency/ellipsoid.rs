@@ -643,7 +643,7 @@ impl<'a, 'k> MarginalSubsets<'a, 'k> {
             let midpoint = params
                 .inner
                 .iter()
-                .map(|b| Interval::point(midpoint(b)))
+                .map(|b| Interval::point(b.midpoint()))
                 .collect::<Vec<_>>();
             if self.score(subset, &midpoint).0 {
                 self.witnesses.push(midpoint);

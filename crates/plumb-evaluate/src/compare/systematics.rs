@@ -99,10 +99,7 @@ pub(super) fn component(x: &[Vec<Q>], a: &[Real], estimate: &[Interval]) -> Opti
                 == *a[i]
         })
     };
-    let mid: Vec<_> = estimate
-        .iter()
-        .map(|v| (&v.lo + &v.hi) / q_int(2))
-        .collect();
+    let mid: Vec<_> = estimate.iter().map(Interval::midpoint).collect();
     if verify(&mid) {
         return Some(mid);
     }

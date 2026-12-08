@@ -323,9 +323,6 @@ fn matrix_data(prog: &ElaboratedProgram, path: &Path) -> Run<(Vec<Vec<Q>>, Strin
         )),
     }
 }
-fn midpoint(v: &Interval) -> Q {
-    (&v.lo + &v.hi) / q_int(2)
-}
 pub(super) fn mat_vec(a: &[Vec<Interval>], x: &[Interval]) -> Vec<Interval> {
     if x.len() > 8
         && let Some(product) = float_mat_vec(a, x)
@@ -1082,12 +1079,12 @@ impl Kernel<'_> {
         let proposal: Vec<_> = mat_vec(
             &inv,
             &rhs.iter()
-                .map(|v| Interval::point(midpoint(v)))
+                .map(|v| Interval::point(v.midpoint()))
                 .collect::<Vec<_>>(),
         )
         .iter()
         .map(|v| {
-            let exact = midpoint(v);
+            let exact = v.midpoint();
             if p > 8 {
                 exact.to_f64().and_then(Q::from_float).unwrap_or(exact)
             } else {
@@ -1376,7 +1373,7 @@ fn approximate_contrast(
     }
     let contrasts = y[rows.clone()]
         .iter()
-        .map(|v| midpoint(&v.iv()).to_f64())
+        .map(|v| v.iv().midpoint().to_f64())
         .collect::<Option<Vec<_>>>()?;
     // Row equilibration avoids comparing dimensionful design and covariance pivots.
     for row in &mut equations {

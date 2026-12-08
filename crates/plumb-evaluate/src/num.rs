@@ -630,6 +630,22 @@ impl Interval {
         Self::point(q_int(n))
     }
 
+    pub fn zero() -> Self {
+        Self::from_int(0)
+    }
+
+    /// The exact midpoint `(lo + hi) / 2`.
+    pub fn midpoint(&self) -> Q {
+        (&self.lo + &self.hi) / q_int(2)
+    }
+
+    /// The midpoint and the radius `hi - midpoint`.
+    pub fn mid_radius(&self) -> (Q, Q) {
+        let mid = self.midpoint();
+        let radius = &self.hi - &mid;
+        (mid, radius)
+    }
+
     pub fn is_zero(&self) -> bool {
         self.lo.is_zero() && self.hi.is_zero()
     }
@@ -2248,7 +2264,7 @@ pub(super) fn certified_root(
         if depth == 0 {
             return None;
         }
-        let mid = (&bracket.lo + &bracket.hi) / q_int(2);
+        let mid = bracket.midpoint();
         let left = monotone_slope(
             &Interval::new(bracket.lo.clone(), mid.clone()),
             slope,
@@ -2293,7 +2309,7 @@ pub(super) fn certified_root(
         if width <= target {
             break;
         }
-        let mid = (&bracket.lo + &bracket.hi) / q_int(2);
+        let mid = bracket.midpoint();
         let center = Interval::point(mid.clone());
         let fx = signed(center.clone())?;
         // The same derivative enclosure serves every point and parameter assignment in the bracket.

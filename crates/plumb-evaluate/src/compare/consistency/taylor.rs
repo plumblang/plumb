@@ -267,7 +267,7 @@ pub(super) fn escalate(
     let first = blocks.bounded_dimensions() - forms.univariate.len();
     let mut point: Vec<_> = domain
         .iter()
-        .map(|d| Interval::point(midpoint(d)))
+        .map(|d| Interval::point(d.midpoint()))
         .collect();
     let mut placed = BTreeSet::new();
     // Columns run from the widest response down, so each axis follows its dominant coordinate.
@@ -276,7 +276,7 @@ pub(super) fn escalate(
             && placed.insert(coordinate.axis)
         {
             let d = &domain[coordinate.axis];
-            let x = midpoint(d) + (&d.hi - &d.lo) / q_int(2) * coordinate.solve(t);
+            let x = d.midpoint() + (&d.hi - &d.lo) / q_int(2) * coordinate.solve(t);
             let inner = &params.inner[coordinate.axis];
             point[coordinate.axis] = Interval::point(x.clamp(inner.lo.clone(), inner.hi.clone()));
         }

@@ -1,9 +1,6 @@
 use crate::num::{Interval, Q, q_one, q_zero};
 use num_traits::{Signed, ToPrimitive, Zero};
 
-fn midpoint(v: &Interval) -> Q {
-    (&v.lo + &v.hi) / Q::from_integer(2.into())
-}
 fn norm(a: &[Vec<Interval>]) -> Q {
     a.iter()
         .map(|row| row.iter().map(|v| v.lo.abs().max(v.hi.abs())).sum())
@@ -42,7 +39,7 @@ pub fn inverse_with_alpha(nbox: &[Vec<Interval>]) -> Option<(Vec<Vec<Interval>>,
         .enumerate()
         .map(|(i, row)| {
             row.iter()
-                .map(midpoint)
+                .map(Interval::midpoint)
                 .chain((0..n).map(|j| if j == i { q_one() } else { q_zero() }))
                 .collect()
         })
@@ -103,7 +100,7 @@ fn validated_float_inverse(a: &[Vec<Interval>]) -> Option<(Vec<Vec<Interval>>, Q
         .iter()
         .enumerate()
         .map(|(i, row)| {
-            let d = midpoint(&row[i]).abs().to_f64()?;
+            let d = row[i].midpoint().abs().to_f64()?;
             if !d.is_normal() {
                 return None;
             }

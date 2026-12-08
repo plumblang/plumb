@@ -753,7 +753,7 @@ fn prove_box_sign(value: &Scalar, symbol: &str, range: Interval, strict: bool) -
         if depth == 18 || panel.is_point() {
             return false;
         }
-        let mid = (&panel.lo + &panel.hi) / q_int(2);
+        let mid = panel.midpoint();
         let mid_vars = BTreeMap::from([(symbol.to_string(), Interval::point(mid.clone()))]);
         if value
             .interval(&mid_vars)

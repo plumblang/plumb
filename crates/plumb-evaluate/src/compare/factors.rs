@@ -466,7 +466,7 @@ impl Kernel<'_> {
                 let mut rad = Vec::new();
                 for (v, scale) in values.iter().zip(&scales) {
                     let iv = interval(v)?.mul(&Interval::point(scale.clone()));
-                    mid.push((&iv.lo + &iv.hi) / q_int(2));
+                    mid.push(iv.midpoint());
                     rad.push((iv.hi - iv.lo) / q_int(2));
                 }
                 if rad.iter().any(|x| !x.is_zero()) {
@@ -503,7 +503,7 @@ impl Kernel<'_> {
 pub(super) fn covariance_box(c: &[Vec<Interval>]) -> Run<CovSandwich> {
     let mid: Matrix = c
         .iter()
-        .map(|r| r.iter().map(|v| (&v.lo + &v.hi) / q_int(2)).collect())
+        .map(|r| r.iter().map(Interval::midpoint).collect())
         .collect();
     let rad = c
         .iter()

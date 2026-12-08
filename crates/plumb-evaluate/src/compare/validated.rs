@@ -31,9 +31,6 @@ pub(super) fn needed(runs: &[ObsRun]) -> bool {
 pub(super) fn loose() -> Halt {
     Halt::Unresolved("covariance or residual exceeds certified binary64 range".into())
 }
-fn midpoint(v: &Interval) -> Q {
-    (&v.lo + &v.hi) / q_int(2)
-}
 fn radius(v: &Interval) -> Q {
     (&v.hi - &v.lo) / q_int(2)
 }
@@ -392,7 +389,7 @@ impl Factor {
                     }
                     let v = value.iv();
                     let s = Q::from_float(scale).ok_or_else(loose)?;
-                    let m = (midpoint(&v) * &s).to_f64().ok_or_else(loose)?;
+                    let m = (v.midpoint() * &s).to_f64().ok_or_else(loose)?;
                     let center = Q::from_float(m).ok_or_else(loose)?;
                     let r = (center.clone() - v.lo * &s).max(v.hi * s - center);
                     let rf = if r.is_zero() {
@@ -644,10 +641,10 @@ pub fn box_extrema(g: &[Vec<Interval>], inner: Option<&[Q]>) -> Run<BoxExtrema> 
     }
     let mut h: Matrix = g[1..]
         .iter()
-        .map(|r| r[1..].iter().map(midpoint).collect())
+        .map(|r| r[1..].iter().map(Interval::midpoint).collect())
         .collect();
-    let b: Vec<Q> = g[0][1..].iter().map(midpoint).collect();
-    let c = midpoint(&g[0][0]);
+    let b: Vec<Q> = g[0][1..].iter().map(Interval::midpoint).collect();
+    let c = g[0][0].midpoint();
     let mut slack: Q = g.iter().flatten().map(radius).sum();
     if ldlt_factor(&h).is_none() {
         // The true Hessian is PSD. The symmetric midpoint error has spectral
@@ -1042,9 +1039,9 @@ impl Blocks {
         }
         let h: Matrix = g[1..]
             .iter()
-            .map(|r| r[1..].iter().map(midpoint).collect())
+            .map(|r| r[1..].iter().map(Interval::midpoint).collect())
             .collect();
-        let b: Vec<Q> = g[0][1..].iter().map(midpoint).collect();
+        let b: Vec<Q> = g[0][1..].iter().map(Interval::midpoint).collect();
         box_minimizer(&h, &b)
     }
 
@@ -1207,7 +1204,7 @@ impl Blocks {
             let Some(mut domain) = pending.pop_front() else {
                 break;
             };
-            let center: Vec<_> = domain.iter().map(midpoint).collect();
+            let center: Vec<_> = domain.iter().map(Interval::midpoint).collect();
             let (excluded, scores) = certify(&center, &domain);
             if excluded {
                 continue;
@@ -1230,9 +1227,9 @@ impl Blocks {
                 for g in effective.iter().take(MAX_SHARED_BOX_PROPOSALS) {
                     let h = g[1..]
                         .iter()
-                        .map(|r| r[1..].iter().map(midpoint).collect())
+                        .map(|r| r[1..].iter().map(Interval::midpoint).collect())
                         .collect();
-                    let b: Vec<_> = g[0][1..].iter().map(midpoint).collect();
+                    let b: Vec<_> = g[0][1..].iter().map(Interval::midpoint).collect();
                     let x = clamp_to_inner(&box_proposal(&h, &b), &inner);
                     let (excluded, scores) = certify(&x, &domain);
                     if excluded {

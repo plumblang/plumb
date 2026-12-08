@@ -65,7 +65,7 @@ pub(super) fn point<'a>(
                 .ok()?;
             let mut white = Vec::new();
             for (i, (&j, p)) in r.selected.iter().zip(pred).enumerate() {
-                let raw = midpoint(&r.vals[j].sub(&p).iv()).to_f64()?;
+                let raw = r.vals[j].sub(&p).iv().midpoint().to_f64()?;
                 let partial: f64 = l
                     .row(i)
                     .iter()
@@ -95,7 +95,7 @@ pub(super) fn point<'a>(
     if let Some(w) = &params.witness {
         for ((v, i), b) in x.iter_mut().zip(w).zip(&params.inner) {
             if !b.is_point() {
-                *v = ((midpoint(i) - &b.lo) / b.width()).to_f64()?;
+                *v = ((i.midpoint() - &b.lo) / b.width()).to_f64()?;
             }
         }
     }
