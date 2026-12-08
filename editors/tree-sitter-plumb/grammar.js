@@ -230,8 +230,14 @@ module.exports = grammar({
     rounding_clause: $ => seq('rounding', lessEqual, field('bound', $._expression)),
 
     claim_declaration: $ => seq(
-      'claim', field('name', $.identifier), ':', field('goal', choice($._proposition, $.relation_goal)),
-      optional(seq('discharges', list(field('discharges', $.path)))),
+      'claim', field('name', $.identifier),
+      choice(
+        seq(
+          ':', field('goal', choice($._proposition, $.relation_goal)),
+          optional(seq('discharges', list(field('discharges', $.path)))),
+        ),
+        seq('discharges', field('discharges', $.path)),
+      ),
       repeat($._judge), $.method_clause,
     ),
     relation_goal: $ => seq(

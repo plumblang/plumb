@@ -232,11 +232,11 @@ fn every_declaration_and_clause_round_trips() {
         matches!(&invariant.kind, ItemKind::Condition { body: Prop::Invariant { vars, images, .. }, .. } if vars.len() == images.len())
     );
     assert!(
-        matches!(&claim.kind, ItemKind::Claim { goal: Goal::Relation { verb: Verb::Supports, .. }, judges, method, .. } if
+        matches!(&claim.kind, ItemKind::Claim { goal: Some(Goal::Relation { verb: Verb::Supports, .. }), judges, method, .. } if
         judges.len() == 5 && method.arg.is_none())
     );
     assert!(
-        matches!(&conflict.kind, ItemKind::Claim { goal: Goal::Relation { verb: Verb::Conflicts, .. }, method, .. } if
+        matches!(&conflict.kind, ItemKind::Claim { goal: Some(Goal::Relation { verb: Verb::Conflicts, .. }), method, .. } if
         matches!(&method.arg, Some(MethodArg::Str(s)) if s.value == "external note"))
     );
     assert!(
@@ -759,6 +759,9 @@ fn retired_declaration_and_proof_spellings_are_rejected() {
         "measurement old : lab.mass\n  value 1",
         "scope s { obligation c }",
         "scope s\n  check c",
+        "assumption math.p : MathematicalPremise\n  states 1 == 1\n  discharged by c",
+        "claim c discharges math.p, math.q by exact_rational",
+        "claim c by exact_rational",
     ] {
         let parsed = parse(&SourceFile::new("old.plumb", source));
         assert!(!parsed.diagnostics.is_empty(), "{source}");
@@ -857,4 +860,28 @@ compare check_trailing : m_b ~ lamp
             parsed.diagnostics
         );
     }
+}
+
+#[test]
+fn a_claim_without_a_proposition_round_trips() {
+    let file = SourceFile::new(
+        "restate.plumb",
+        "claim c   discharges  math.p\n expect conditional_result\n  by exact_rational\nclaim d: 1 == 1 discharges math.q, math.r by exact_rational\n",
+    );
+    let parsed = parse_valid(&file);
+    let canonical = format(&parsed.module, &file);
+    assert!(
+        canonical.contains(
+            "claim c discharges math.p\n  expect conditional_result\n  by exact_rational\n"
+        ),
+        "{canonical}"
+    );
+    assert!(
+        canonical.contains("claim d: 1 == 1\n  discharges math.q, math.r\n  by exact_rational"),
+        "{canonical}"
+    );
+    let formatted = SourceFile::new("restate.plumb", canonical.clone());
+    let reparsed = parse_valid(&formatted);
+    assert_eq!(dump(&reparsed.module), dump(&parsed.module));
+    assert_eq!(format(&reparsed.module, &formatted), canonical);
 }

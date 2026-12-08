@@ -652,3 +652,24 @@ claim decay: forall k in [0.5, 1],
         error: (number)))
     (method_clause
       method: (identifier))))
+
+==================
+Claim proving its premise's proposition
+==================
+
+claim positive discharges math.positive
+  expect conditional_result
+  by interval_enclosure
+
+---
+
+(source_file
+  (claim_declaration
+    (identifier)
+    (path
+      (identifier)
+      (identifier))
+    (expect_clause
+      (identifier))
+    (method_clause
+      (identifier))))

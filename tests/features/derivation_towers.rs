@@ -137,6 +137,62 @@ fn a_failed_downstream_proof_leaves_the_premise_an_open_premise() {
     assert_eq!(ids(&report, "open_premises"), ["numeric.energy_sum"]);
 }
 
+const RESTATING: &str = r#"import action (toy.signal, math.energy_positive, numeric.energy_sum)
+def energy(x): Dimensionless = x - 5
+claim energy_positive discharges math.energy_positive
+  by certified_quadrature
+claim energy_sum discharges numeric.energy_sum
+  by exact_rational
+theory model {
+  a : Dimensionless
+  predict toy.signal = energy(a) assuming math.energy_positive, numeric.energy_sum
+}
+"#;
+
+#[test]
+fn a_claim_without_a_proposition_proves_what_its_premise_states() {
+    // The proposition keeps the meaning it has in the premise's module: `energy` there is
+    // `action.energy`, not the background's own `energy`, which would fail both proofs.
+    let dir = tower(&[
+        ("action.plumb", ACTION),
+        ("background.plumb", RESTATING),
+        ("audit.plumb", &AUDIT.replace("  expect compared\n", "")),
+    ]);
+    let report = axioms(dir.path(), "audit.plumb");
+    assert_eq!(
+        ids(&report, "discharged"),
+        ["math.energy_positive", "numeric.energy_sum"]
+    );
+    let restated = RESTATING.replace(
+        "claim energy_positive discharges",
+        "claim energy_positive : forall x in [0, 10], energy(x) > 0\n  discharges",
+    );
+    let dir = tower(&[
+        ("action.plumb", ACTION),
+        ("background.plumb", &restated),
+        ("audit.plumb", AUDIT),
+    ]);
+    refused(dir.path(), "audit.plumb", "P0207", "same proposition");
+
+    let wrong = ACTION.replace("energy(2) == 8", "energy(2) == 9");
+    let dir = tower(&[
+        ("action.plumb", &wrong),
+        ("background.plumb", RESTATING),
+        ("audit.plumb", &AUDIT.replace("  expect compared\n", "")),
+    ]);
+    let report = axioms(dir.path(), "audit.plumb");
+    assert_eq!(ids(&report, "discharged"), ["math.energy_positive"]);
+    assert_eq!(ids(&report, "open_premises"), ["numeric.energy_sum"]);
+
+    let unstated = ACTION.replace("  states energy(0) + energy(1) + energy(2) == 8\n", "");
+    let dir = tower(&[
+        ("action.plumb", &unstated),
+        ("background.plumb", RESTATING),
+        ("audit.plumb", AUDIT),
+    ]);
+    refused(dir.path(), "audit.plumb", "P0207", "states no proposition");
+}
+
 #[test]
 fn discharges_must_name_one_stated_premise_of_the_same_proposition() {
     for (from, to, code, text) in [

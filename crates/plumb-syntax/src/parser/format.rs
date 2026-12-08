@@ -590,12 +590,18 @@ impl Formatter<'_> {
                 method,
             } => {
                 let goal = match goal {
-                    Goal::Prop(prop) => prop_text(prop),
-                    Goal::Relation {
+                    None => {
+                        let text =
+                            format!("claim {} discharges {}", name.text, paths_text(discharges));
+                        self.obligation(span, text, judges, method);
+                        return;
+                    }
+                    Some(Goal::Prop(prop)) => prop_text(prop),
+                    Some(Goal::Relation {
                         subject,
                         verb,
                         condition,
-                    } => format!(
+                    }) => format!(
                         "{} {} {}",
                         expr_text(subject, 0),
                         verb_spelling(*verb),

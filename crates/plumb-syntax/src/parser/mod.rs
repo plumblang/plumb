@@ -605,14 +605,26 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Kw(Kw::Claim) => {
                 let name = self.ident()?;
-                self.expect(TokenKind::Colon, "`:`")?;
-                let goal = self.goal()?;
-                let header = self.through(start);
+                let goal = if self.at_word("discharges") {
+                    None
+                } else {
+                    self.expect(TokenKind::Colon, "`:`")?;
+                    Some(self.goal()?)
+                };
                 let discharges = if self.eat_word("discharges").is_some() {
                     self.list(Self::path)?.into_boxed_slice()
                 } else {
                     Box::default()
                 };
+                if goal.is_none() && discharges.len() > 1 {
+                    return Err(Box::new(Diagnostic::syntax_error(
+                        Code::MalformedGoal,
+                        discharges[1].span,
+                        "a claim without a proposition discharges exactly one premise",
+                        "write `claim name: <proposition>` to discharge several premises",
+                    )));
+                }
+                let header = self.through(start);
                 let judges = self.judges()?;
                 let method = self.method(header)?;
                 Ok(ItemKind::Claim {

@@ -106,6 +106,13 @@ fn module_artifacts_follow_interfaces_and_never_change_results() {
         stats(0, 1, 1),
     );
     step(
+        "upstream premise a claim proves without restating it",
+        "action.plumb",
+        "rvm_e2(z, om, nu) > 0",
+        "rvm_e2(z, om, nu) > 0.5",
+        stats(0, 1, 1),
+    );
+    step(
         "comment in the artifact's own module",
         "background.plumb",
         "-- Comoving distance",
@@ -119,16 +126,11 @@ fn failing_upstream_verdicts_are_reused_only_as_failures() {
     let tmp = tempdir().unwrap();
     let audit = write_tower(tmp.path());
     let dir = audit.parent().unwrap();
-    // The premise and its quadrature claim no longer hold on the declared box.
+    // The premise, and so the claim that proves what it states, no longer holds on the box.
     edit(
         &dir.join("action.plumb"),
         "rvm_e2(z, om, nu) > 0",
         "rvm_e2(z, om, nu) > 2",
-    );
-    edit(
-        &dir.join("background.plumb"),
-        "rvm_e2(z, om, nu) > 0\n  discharges",
-        "rvm_e2(z, om, nu) > 2\n  discharges",
     );
     let mut cache = CheckCache::in_memory();
     let expected = uncached(&audit).report;

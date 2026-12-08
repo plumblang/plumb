@@ -1092,9 +1092,10 @@
     },
     "cosmology.derivation_tower.background": {
       "path": "cosmology/derivation_tower/background.plumb",
-      "sha256": "de7900ac7c19ef9091d849b1b47605e49a63430ef3ebfd32bde238c151ea0c91",
-      "byte_length": 851,
-      "revision": 1,
+      "sha256": "bbb270f1551a912c4cbc1b8ec7fc3d264c19ac664380009be5b7cf762414c3e7",
+      "byte_length": 753,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "cosmology.derivation_tower.action"
       ],
@@ -1275,10 +1276,10 @@
     },
     "cosmology.ode_surrogate.quintessence": {
       "path": "cosmology/ode_surrogate/quintessence.plumb",
-      "sha256": "6af14506e224b5e9c80a42e7573378f3afd47775b01cb02b50a5fbd91bd48cc0",
-      "byte_length": 6295,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "55d43cf5ceb7b3ce1fa0236dd62293af07085b915a92756f6126396274e7dfea",
+      "byte_length": 5764,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [],
       "artifacts": [
         "data/quintessence.axes.json",

@@ -1080,7 +1080,7 @@
       },
       "goal": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "array_expression",

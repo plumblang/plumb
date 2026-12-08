@@ -371,12 +371,13 @@ pub(crate) fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
             method,
         } => {
             let goal = match goal {
-                Goal::Prop(prop) => dump_prop(prop),
-                Goal::Relation {
+                None => "stated".to_owned(),
+                Some(Goal::Prop(prop)) => dump_prop(prop),
+                Some(Goal::Relation {
                     subject,
                     verb,
                     condition,
-                } => sexpr(
+                }) => sexpr(
                     verb_spelling(*verb),
                     [dump_expr(subject), dump_expr(condition)],
                 ),

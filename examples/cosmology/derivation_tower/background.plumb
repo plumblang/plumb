@@ -1,7 +1,6 @@
 import cosmology.derivation_tower.action
 
-claim rvm_expansion_positive: forall z in [0, 2], forall om in [0.2, 0.4], forall nu in [-0.01, 0.01], rvm_e2(z, om, nu) > 0
-  discharges math.cand.rvm_expansion_positive
+claim rvm_expansion_positive discharges math.cand.rvm_expansion_positive
   by certified_quadrature
 
 def rvm_inverse_hubble(z, om, nu) = 1 / sqrt(rvm_e2(z, om, nu))

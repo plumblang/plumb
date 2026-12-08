@@ -50,12 +50,7 @@ def quintessence_v(n, lam) = let u = (2 * n - n_start - n_end) / (n_end - n_star
 assumption numeric.quintessence_surrogate: NumericalApproximation "The Chebyshev surrogates stay within the certificate's error bound of the CLW trajectory from x = 0, y = y_start at N = n_start."
   states forall lam in [lambda_lo, lambda_hi], ode n in [n_start, n_end] { x' = clw_x_rate(x, v, lam) from 0 ~ quintessence_x(n, lam), v' = clw_v_rate(x, v, lam) from ln(quintessence_claim[0]["y_start"]) ~ quintessence_v(n, lam) } residual <= surrogate_residual, error <= surrogate_error
 
-claim quintessence_trajectory: forall lam in [lambda_lo, lambda_hi],
-  ode n in [n_start, n_end] {
-    x' = clw_x_rate(x, v, lam) from 0 ~ quintessence_x(n, lam),
-    v' = clw_v_rate(x, v, lam) from ln(quintessence_claim[0]["y_start"]) ~ quintessence_v(n, lam)
-  } residual <= surrogate_residual, error <= surrogate_error
-  discharges numeric.quintessence_surrogate
+claim quintessence_trajectory discharges numeric.quintessence_surrogate
   expect conditional_result
   by ode_residual
 
@@ -76,8 +71,7 @@ convention omega_phi_error: Dimensionless = 0.00005
 assumption numeric.quintessence_omega_phi: NumericalApproximation "Omega_phi today moves by at most omega_phi_error when the state moves within the certified error of the surrogate."
   states forall lam in [lambda_lo, lambda_hi], forall dx in [-surrogate_error, surrogate_error], forall dv in [-surrogate_error, surrogate_error], abs(omega_phi_shift(quintessence_x(0, lam), quintessence_v(0, lam), dx, dv)) <= omega_phi_error
 
-claim omega_phi_propagation: forall lam in [lambda_lo, lambda_hi], forall dx in [-surrogate_error, surrogate_error], forall dv in [-surrogate_error, surrogate_error], abs(omega_phi_shift(quintessence_x(0, lam), quintessence_v(0, lam), dx, dv)) <= omega_phi_error
-  discharges numeric.quintessence_omega_phi
+claim omega_phi_propagation discharges numeric.quintessence_omega_phi
   assuming numeric.quintessence_surrogate
   expect conditional_result
   by interval_enclosure

@@ -241,9 +241,10 @@ pub enum ItemKind {
         params: Vec<Param>,
         body: Prop,
     },
+    /// Without a goal, the claim proves what its one discharged premise `states`.
     Claim {
         name: Ident,
-        goal: Goal,
+        goal: Option<Goal>,
         discharges: Box<[Path]>,
         judges: Vec<Spanned<Judge>>,
         method: Method,

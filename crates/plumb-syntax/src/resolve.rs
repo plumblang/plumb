@@ -1,8 +1,8 @@
 mod composition;
 
 use crate::ast::{
-    Arm, BUILTIN_PREFIX, BindingValue, Def, Domain, Expr, ExprKind, Goal, Ident, Item, ItemKind,
-    Judge, MATH_BUILTINS, Member, Module, Param, Path, Pin, Prop, ROLE_REF, ScopeEntry,
+    Arm, BUILTIN_PREFIX, BindingValue, Decimal, Def, Domain, Expr, ExprKind, Goal, Ident, Item,
+    ItemKind, Judge, MATH_BUILTINS, Member, Module, Param, Path, Pin, Prop, ROLE_REF, ScopeEntry,
     ScopePolicy, SelectMode, Stage, Type, TypeArg, is_alpha_cut, role_leaf, visit_names,
 };
 use crate::diag::{Code, Diagnostic, Label};
@@ -359,7 +359,11 @@ pub fn resolve_with_witness(
         && entry_names
             .iter()
             .all(|name| plumb_stdlib::is_std_module(name));
-    attach_claim_discharges(&mut declarations.program, &mut declarations.diagnostics);
+    attach_claim_discharges(
+        &mut declarations.program,
+        &declarations.restating,
+        &mut declarations.diagnostics,
+    );
     composition::finish(&mut declarations);
     inherit_theory_members(&mut declarations.program, &mut declarations.diagnostics);
     infer_scalar_units(&mut declarations.program);
@@ -973,6 +977,9 @@ struct Declarations {
     seen_top: BTreeMap<String, Span>,
     names: Names,
     mixin_grants: BTreeMap<String, Vec<Path>>,
+    /// Claims that prove their discharged premise's proposition; their goal is a placeholder until
+    /// `attach_claim_discharges` copies the resolved proposition.
+    restating: BTreeSet<String>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -1362,11 +1369,22 @@ impl Declarations {
                 method,
                 ..
             } => {
+                let goal = goal.clone().unwrap_or_else(|| {
+                    self.restating.insert(name.clone());
+                    Goal::Prop(Prop::Holds(Expr {
+                        kind: ExprKind::Number(Decimal {
+                            scientific: None,
+                            digits: "1".into(),
+                            exp10: 0,
+                        }),
+                        span: name_span,
+                    }))
+                });
                 self.program.claims.insert(
                     name.clone(),
                     ResolvedClaim {
                         name,
-                        goal: goal.clone(),
+                        goal,
                         discharges: discharges.to_vec(),
                         judges: judges.clone(),
                         method: method.clone(),
@@ -4443,9 +4461,15 @@ pub(crate) fn undischargeable_help(kind: AssumptionKind) -> &'static str {
 }
 
 /// Records each claim's `discharges` on the premise it names, so a downstream module can prove a
-/// premise stated upstream. A premise outside the claim's trust domain stays undischarged.
-fn attach_claim_discharges(program: &mut ResolvedProgram, diagnostics: &mut Vec<Diagnostic>) {
+/// premise stated upstream. A premise outside the claim's trust domain stays undischarged. A
+/// restating claim takes its premise's resolved proposition, or is dropped when it cannot.
+fn attach_claim_discharges(
+    program: &mut ResolvedProgram,
+    restating: &BTreeSet<String>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
     let mut attached = Vec::new();
+    let mut restated = BTreeMap::new();
     for claim in program.claims.values() {
         for target in &claim.discharges {
             let name = target.dotted();
@@ -4499,7 +4523,24 @@ fn attach_claim_discharges(program: &mut ResolvedProgram, diagnostics: &mut Vec<
                     format!("premise `{name}` states no proposition; declare it with `states <proposition>`"),
                 ));
             } else {
+                if restating.contains(&claim.name)
+                    && let Some(d) = &premise.discharge
+                {
+                    restated.insert(claim.name.clone(), d.states.clone());
+                }
                 attached.push((name, Path::named(&claim.name, target.span)));
+            }
+        }
+    }
+    for name in restating {
+        match restated.remove(name) {
+            Some(states) => {
+                if let Some(claim) = program.claims.get_mut(name) {
+                    claim.goal = Goal::Prop(states);
+                }
+            }
+            None => {
+                program.claims.remove(name);
             }
         }
     }
