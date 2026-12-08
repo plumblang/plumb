@@ -80,14 +80,14 @@ mod tests {
         for &(_, path, text) in EMBEDDED_STD {
             write(dir.path(), path, text.as_bytes());
         }
-        for &(path, text) in EMBEDDED_STD_ARTIFACTS {
-            write(&root, path, text.as_bytes());
+        for &(path, bytes) in EMBEDDED_STD_ARTIFACTS {
+            write(&root, path, bytes);
         }
         write(&root, STD_LOCK, EMBEDDED_STD_LOCK.as_bytes());
         (dir, root)
     }
 
-    fn json_artifact() -> (&'static str, &'static str) {
+    fn json_artifact() -> (&'static str, &'static [u8]) {
         *EMBEDDED_STD_ARTIFACTS
             .iter()
             .find(|(path, _)| path.ends_with(".table.json"))
@@ -168,17 +168,17 @@ mod tests {
         ));
         fs::write(&core, &core_text).unwrap();
 
-        write(&root, artifact, format!("{text} ").as_bytes());
+        write(&root, artifact, &[text, b" "].concat());
         assert!(matches!(
             load(),
             LoaderError::ArtifactHashMismatch { path, .. } if path.ends_with(artifact)
         ));
-        write(&root, artifact, &text.as_bytes()[1..]);
+        write(&root, artifact, &text[1..]);
         assert!(matches!(
             load(),
             LoaderError::InvalidDataArtifact { path, .. } if path.ends_with(artifact)
         ));
-        write(&root, artifact, text.as_bytes());
+        write(&root, artifact, text);
 
         let stray = write(&root, "astronomy/stray.plumb", b"");
         let expected = stray.canonicalize().unwrap();

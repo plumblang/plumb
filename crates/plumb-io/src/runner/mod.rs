@@ -1124,13 +1124,13 @@ pub fn verify_embedded_std_parity(verified: &VerifiedLibrary) -> Result<(), Runn
         .values()
         .map(|pin| (pin.path.as_str(), pin.sha256.as_str()))
         .collect();
-    for &(path, text) in EMBEDDED_STD_ARTIFACTS {
+    for &(path, bytes) in EMBEDDED_STD_ARTIFACTS {
         let Some(sha256) = disk_artifacts.get(path) else {
             return Err(RunnerError::Validation(format!(
                 "embedded std artifact `{path}` is missing from on-disk `std/` lockfile"
             )));
         };
-        if verified.store.bytes(sha256) != Some(text.as_bytes()) {
+        if verified.store.bytes(sha256) != Some(bytes) {
             return Err(RunnerError::Validation(format!(
                 "on-disk std artifact `{path}` differs from embedded `crates/plumb-stdlib/src/lib.rs`"
             )));

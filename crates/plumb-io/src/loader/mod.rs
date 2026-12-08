@@ -227,11 +227,11 @@ pub fn verify_embedded_std_lock() -> Result<Lockfile, LoaderError> {
             return Err(LoaderError::EmbeddedStdLock(name.into()));
         }
     }
-    for &(path, text) in EMBEDDED_STD_ARTIFACTS {
+    for &(path, bytes) in EMBEDDED_STD_ARTIFACTS {
         if !lock.artifacts.get(path).is_some_and(|pin| {
             pin.path == path
-                && pin.byte_length == text.len() as u64
-                && pin.sha256 == sha256_hex(text.as_bytes())
+                && pin.byte_length == bytes.len() as u64
+                && pin.sha256 == sha256_hex(bytes)
         }) {
             return Err(LoaderError::EmbeddedStdLock(path.into()));
         }
@@ -264,12 +264,12 @@ impl EmbeddedStd {
         }
         let mut store = MemoryStore::default();
         store.pin_path(STD_ARTIFACT_SEAL, "");
-        for &(path, text) in EMBEDDED_STD_ARTIFACTS {
-            validate_artifact(&root.join(path), text.as_bytes(), artifact_kinds.get(path))?;
+        for &(path, bytes) in EMBEDDED_STD_ARTIFACTS {
+            validate_artifact(&root.join(path), bytes, artifact_kinds.get(path))?;
             store.insert_path(
                 format!("{STD_ARTIFACT_PREFIX}{path}"),
                 lock.artifacts[path].sha256.clone(),
-                text.as_bytes(),
+                bytes,
             );
         }
         Ok(Self {
@@ -289,7 +289,7 @@ impl EmbeddedStd {
             .map_err(|e| LoaderError::EmbeddedStdLock(e.to_string()))?;
         let mut store = MemoryStore::default();
         store.pin_path(STD_ARTIFACT_SEAL, "");
-        for &(path, text) in EMBEDDED_STD_ARTIFACTS {
+        for &(path, bytes) in EMBEDDED_STD_ARTIFACTS {
             let pin = lock
                 .artifacts
                 .get(path)
@@ -297,7 +297,7 @@ impl EmbeddedStd {
             store.insert_path(
                 format!("{STD_ARTIFACT_PREFIX}{path}"),
                 pin.sha256.clone(),
-                text.as_bytes(),
+                bytes,
             );
         }
         Ok(Self {

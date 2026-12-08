@@ -26,7 +26,7 @@ mod tests {
     fn write_embedded_std(root: &Path) {
         let files = EMBEDDED_STD
             .iter()
-            .map(|(_, path, text)| (path.strip_prefix("std/").unwrap(), *text))
+            .map(|(_, path, text)| (path.strip_prefix("std/").unwrap(), text.as_bytes()))
             .chain(EMBEDDED_STD_ARTIFACTS.iter().copied());
         for (path, text) in files {
             let path = root.join(path);

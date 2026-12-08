@@ -261,7 +261,7 @@ fn shipped_axis_coordinates_parse() {
     for text in plumb::stdlib::EMBEDDED_STD_ARTIFACTS
         .iter()
         .filter(|(name, _)| name.ends_with("axes.json"))
-        .map(|(_, text)| *text)
+        .map(|(_, bytes)| std::str::from_utf8(bytes).unwrap())
         .chain(examples)
     {
         let manifest: plumb::syntax::ir::AxesArtifact = serde_json::from_str(text).unwrap();

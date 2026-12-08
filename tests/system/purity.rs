@@ -319,16 +319,18 @@ fn pure_modules_use_no_io_clocks_or_unordered_maps() {
         } else {
             code_without_line_comments(non_test_code(&raw))
         };
-        if prod.contains("include_str!") {
-            assert!(
-                rel == "crates/plumb-stdlib/src/lib.rs",
-                "pure production code in {rel} must not use `include_str!` (confined to crates/plumb-stdlib/src/lib.rs)"
-            );
-            for line in prod.lines().filter(|l| l.contains("include_str!")) {
+        for embed in ["include_str!", "include_bytes!"] {
+            if prod.contains(embed) {
                 assert!(
-                    line.contains("\"../../../std/"),
-                    "plumb-stdlib `include_str!` must only reference the workspace `std/`: {line}"
+                    rel == "crates/plumb-stdlib/src/lib.rs",
+                    "pure production code in {rel} must not use `{embed}` (confined to crates/plumb-stdlib/src/lib.rs)"
                 );
+                for line in prod.lines().filter(|l| l.contains(embed)) {
+                    assert!(
+                        line.contains("\"../../../std/"),
+                        "plumb-stdlib `{embed}` must only reference the workspace `std/`: {line}"
+                    );
+                }
             }
         }
         checked += 1;

@@ -1378,1196 +1378,1196 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
     ),
 ];
 
-pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
+pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &[u8])] = &[
     (
         "data/act_dr6_calibration.axes.json",
-        include_str!("../../../std/data/act_dr6_calibration.axes.json"),
+        include_bytes!("../../../std/data/act_dr6_calibration.axes.json"),
     ),
     (
         "data/act_dr6_calibration_cmbonly_cross.csv",
-        include_str!("../../../std/data/act_dr6_calibration_cmbonly_cross.csv"),
+        include_bytes!("../../../std/data/act_dr6_calibration_cmbonly_cross.csv"),
     ),
     (
         "data/act_dr6_cmbonly.axes.json",
-        include_str!("../../../std/data/act_dr6_cmbonly.axes.json"),
+        include_bytes!("../../../std/data/act_dr6_cmbonly.axes.json"),
     ),
     (
         "data/act_dr6_cmbonly_bandpowers.csv",
-        include_str!("../../../std/data/act_dr6_cmbonly_bandpowers.csv"),
+        include_bytes!("../../../std/data/act_dr6_cmbonly_bandpowers.csv"),
     ),
     (
         "data/act_dr6_cmbonly_covariance.csv",
-        include_str!("../../../std/data/act_dr6_cmbonly_covariance.csv"),
+        include_bytes!("../../../std/data/act_dr6_cmbonly_covariance.csv"),
     ),
     (
         "data/astro_ladder_mw.axes.json",
-        include_str!("../../../std/data/astro_ladder_mw.axes.json"),
+        include_bytes!("../../../std/data/astro_ladder_mw.axes.json"),
     ),
     (
         "data/astro_ladder_mw.table.json",
-        include_str!("../../../std/data/astro_ladder_mw.table.json"),
+        include_bytes!("../../../std/data/astro_ladder_mw.table.json"),
     ),
     (
         "data/bbn_interacting_history.axes.json",
-        include_str!("../../../std/data/bbn_interacting_history.axes.json"),
+        include_bytes!("../../../std/data/bbn_interacting_history.axes.json"),
     ),
     (
         "data/bbn_interacting_history.table.json",
-        include_str!("../../../std/data/bbn_interacting_history.table.json"),
+        include_bytes!("../../../std/data/bbn_interacting_history.table.json"),
     ),
     (
         "data/bbn_interacting_observed.axes.json",
-        include_str!("../../../std/data/bbn_interacting_observed.axes.json"),
+        include_bytes!("../../../std/data/bbn_interacting_observed.axes.json"),
     ),
     (
         "data/bbn_interacting_observed.cov.json",
-        include_str!("../../../std/data/bbn_interacting_observed.cov.json"),
+        include_bytes!("../../../std/data/bbn_interacting_observed.cov.json"),
     ),
     (
         "data/bbn_interacting_observed.table.json",
-        include_str!("../../../std/data/bbn_interacting_observed.table.json"),
+        include_bytes!("../../../std/data/bbn_interacting_observed.table.json"),
     ),
     (
         "data/bbn_interacting_planck.axes.json",
-        include_str!("../../../std/data/bbn_interacting_planck.axes.json"),
+        include_bytes!("../../../std/data/bbn_interacting_planck.axes.json"),
     ),
     (
         "data/bbn_interacting_planck.cov.json",
-        include_str!("../../../std/data/bbn_interacting_planck.cov.json"),
+        include_bytes!("../../../std/data/bbn_interacting_planck.cov.json"),
     ),
     (
         "data/bbn_interacting_planck.table.json",
-        include_str!("../../../std/data/bbn_interacting_planck.table.json"),
+        include_bytes!("../../../std/data/bbn_interacting_planck.table.json"),
     ),
     (
         "data/bbn_interacting_yields.axes.json",
-        include_str!("../../../std/data/bbn_interacting_yields.axes.json"),
+        include_bytes!("../../../std/data/bbn_interacting_yields.axes.json"),
     ),
     (
         "data/bbn_interacting_yields.table.json",
-        include_str!("../../../std/data/bbn_interacting_yields.table.json"),
+        include_bytes!("../../../std/data/bbn_interacting_yields.table.json"),
     ),
     (
         "data/bison_triplets.axes.json",
-        include_str!("../../../std/data/bison_triplets.axes.json"),
+        include_bytes!("../../../std/data/bison_triplets.axes.json"),
     ),
     (
         "data/bison_triplets.csv",
-        include_str!("../../../std/data/bison_triplets.csv"),
+        include_bytes!("../../../std/data/bison_triplets.csv"),
     ),
     (
         "data/boss_dr12_bao_rsd.axes.json",
-        include_str!("../../../std/data/boss_dr12_bao_rsd.axes.json"),
+        include_bytes!("../../../std/data/boss_dr12_bao_rsd.axes.json"),
     ),
     (
         "data/boss_dr12_bao_rsd.cov.json",
-        include_str!("../../../std/data/boss_dr12_bao_rsd.cov.json"),
+        include_bytes!("../../../std/data/boss_dr12_bao_rsd.cov.json"),
     ),
     (
         "data/boss_dr12_bao_rsd.table.json",
-        include_str!("../../../std/data/boss_dr12_bao_rsd.table.json"),
+        include_bytes!("../../../std/data/boss_dr12_bao_rsd.table.json"),
     ),
     (
         "data/cc_moresco15_axes.json",
-        include_str!("../../../std/data/cc_moresco15_axes.json"),
+        include_bytes!("../../../std/data/cc_moresco15_axes.json"),
     ),
     (
         "data/cc_moresco15_cov.json",
-        include_str!("../../../std/data/cc_moresco15_cov.json"),
+        include_bytes!("../../../std/data/cc_moresco15_cov.json"),
     ),
     (
         "data/cc_moresco15_diag_cov.json",
-        include_str!("../../../std/data/cc_moresco15_diag_cov.json"),
+        include_bytes!("../../../std/data/cc_moresco15_diag_cov.json"),
     ),
     (
         "data/cc_moresco15_means.json",
-        include_str!("../../../std/data/cc_moresco15_means.json"),
+        include_bytes!("../../../std/data/cc_moresco15_means.json"),
     ),
     (
         "data/cchp_r24_paired.axes.json",
-        include_str!("../../../std/data/cchp_r24_paired.axes.json"),
+        include_bytes!("../../../std/data/cchp_r24_paired.axes.json"),
     ),
     (
         "data/cchp_r24_paired.table.json",
-        include_str!("../../../std/data/cchp_r24_paired.table.json"),
+        include_bytes!("../../../std/data/cchp_r24_paired.table.json"),
     ),
     (
         "data/cmb_aps_lensing.axes.json",
-        include_str!("../../../std/data/cmb_aps_lensing.axes.json"),
+        include_bytes!("../../../std/data/cmb_aps_lensing.axes.json"),
     ),
     (
         "data/cmb_aps_lensing_bandpowers.csv",
-        include_str!("../../../std/data/cmb_aps_lensing_bandpowers.csv"),
+        include_bytes!("../../../std/data/cmb_aps_lensing_bandpowers.csv"),
     ),
     (
         "data/cmb_aps_lensing_covariance.json",
-        include_str!("../../../std/data/cmb_aps_lensing_covariance.json"),
+        include_bytes!("../../../std/data/cmb_aps_lensing_covariance.json"),
     ),
     (
         "data/cmb_aps_lensing_multipoles.axes.json",
-        include_str!("../../../std/data/cmb_aps_lensing_multipoles.axes.json"),
+        include_bytes!("../../../std/data/cmb_aps_lensing_multipoles.axes.json"),
     ),
     (
         "data/cmb_aps_lensing_windows.csv",
-        include_str!("../../../std/data/cmb_aps_lensing_windows.csv"),
+        include_bytes!("../../../std/data/cmb_aps_lensing_windows.csv"),
     ),
     (
         "data/dark_matter_lz_ws2022_ws2024_si.axes.json",
-        include_str!("../../../std/data/dark_matter_lz_ws2022_ws2024_si.axes.json"),
+        include_bytes!("../../../std/data/dark_matter_lz_ws2022_ws2024_si.axes.json"),
     ),
     (
         "data/dark_matter_lz_ws2022_ws2024_si.table.json",
-        include_str!("../../../std/data/dark_matter_lz_ws2022_ws2024_si.table.json"),
+        include_bytes!("../../../std/data/dark_matter_lz_ws2022_ws2024_si.table.json"),
     ),
     (
         "data/dark_matter_xenonnt_sr0_si.axes.json",
-        include_str!("../../../std/data/dark_matter_xenonnt_sr0_si.axes.json"),
+        include_bytes!("../../../std/data/dark_matter_xenonnt_sr0_si.axes.json"),
     ),
     (
         "data/dark_matter_xenonnt_sr0_si.table.json",
-        include_str!("../../../std/data/dark_matter_xenonnt_sr0_si.table.json"),
+        include_bytes!("../../../std/data/dark_matter_xenonnt_sr0_si.table.json"),
     ),
     (
         "data/dark_siren_gwtc5_h0_bins.axes.json",
-        include_str!("../../../std/data/dark_siren_gwtc5_h0_bins.axes.json"),
+        include_bytes!("../../../std/data/dark_siren_gwtc5_h0_bins.axes.json"),
     ),
     (
         "data/dark_siren_gwtc5_h0_bins.table.json",
-        include_str!("../../../std/data/dark_siren_gwtc5_h0_bins.table.json"),
+        include_bytes!("../../../std/data/dark_siren_gwtc5_h0_bins.table.json"),
     ),
     (
         "data/des_y3_3x2pt.axes.json",
-        include_str!("../../../std/data/des_y3_3x2pt.axes.json"),
+        include_bytes!("../../../std/data/des_y3_3x2pt.axes.json"),
     ),
     (
         "data/des_y3_3x2pt.cov.csv",
-        include_str!("../../../std/data/des_y3_3x2pt.cov.csv"),
+        include_bytes!("../../../std/data/des_y3_3x2pt.cov.csv"),
     ),
     (
         "data/des_y3_3x2pt.table.csv",
-        include_str!("../../../std/data/des_y3_3x2pt.table.csv"),
+        include_bytes!("../../../std/data/des_y3_3x2pt.table.csv"),
     ),
     (
         "data/des_y6_3x2pt.axes.json",
-        include_str!("../../../std/data/des_y6_3x2pt.axes.json"),
+        include_bytes!("../../../std/data/des_y6_3x2pt.axes.json"),
     ),
     (
         "data/des_y6_3x2pt.cov.csv",
-        include_str!("../../../std/data/des_y6_3x2pt.cov.csv"),
+        include_bytes!("../../../std/data/des_y6_3x2pt.cov.csv"),
     ),
     (
         "data/des_y6_3x2pt.table.csv",
-        include_str!("../../../std/data/des_y6_3x2pt.table.csv"),
+        include_bytes!("../../../std/data/des_y6_3x2pt.table.csv"),
     ),
     (
         "data/desi_dr1_fs_lrg2.axes.json",
-        include_str!("../../../std/data/desi_dr1_fs_lrg2.axes.json"),
+        include_bytes!("../../../std/data/desi_dr1_fs_lrg2.axes.json"),
     ),
     (
         "data/desi_dr1_fs_lrg2.cov.json",
-        include_str!("../../../std/data/desi_dr1_fs_lrg2.cov.json"),
+        include_bytes!("../../../std/data/desi_dr1_fs_lrg2.cov.json"),
     ),
     (
         "data/desi_dr1_fs_lrg2.table.json",
-        include_str!("../../../std/data/desi_dr1_fs_lrg2.table.json"),
+        include_bytes!("../../../std/data/desi_dr1_fs_lrg2.table.json"),
     ),
     (
         "data/desi_dr2_bao.axes.json",
-        include_str!("../../../std/data/desi_dr2_bao.axes.json"),
+        include_bytes!("../../../std/data/desi_dr2_bao.axes.json"),
     ),
     (
         "data/desi_dr2_bao.cov.json",
-        include_str!("../../../std/data/desi_dr2_bao.cov.json"),
+        include_bytes!("../../../std/data/desi_dr2_bao.cov.json"),
     ),
     (
         "data/desi_dr2_bao.table.json",
-        include_str!("../../../std/data/desi_dr2_bao.table.json"),
+        include_bytes!("../../../std/data/desi_dr2_bao.table.json"),
     ),
     (
         "data/dm_ddo154_little_things.axes.json",
-        include_str!("../../../std/data/dm_ddo154_little_things.axes.json"),
+        include_bytes!("../../../std/data/dm_ddo154_little_things.axes.json"),
     ),
     (
         "data/dm_ddo154_little_things.table.json",
-        include_str!("../../../std/data/dm_ddo154_little_things.table.json"),
+        include_bytes!("../../../std/data/dm_ddo154_little_things.table.json"),
     ),
     (
         "data/dm_lz_electron_alp.axes.json",
-        include_str!("../../../std/data/dm_lz_electron_alp.axes.json"),
+        include_bytes!("../../../std/data/dm_lz_electron_alp.axes.json"),
     ),
     (
         "data/dm_lz_electron_alp.table.json",
-        include_str!("../../../std/data/dm_lz_electron_alp.table.json"),
+        include_bytes!("../../../std/data/dm_lz_electron_alp.table.json"),
     ),
     (
         "data/dm_lz_electron_hidden_photon.axes.json",
-        include_str!("../../../std/data/dm_lz_electron_hidden_photon.axes.json"),
+        include_bytes!("../../../std/data/dm_lz_electron_hidden_photon.axes.json"),
     ),
     (
         "data/dm_lz_electron_hidden_photon.table.json",
-        include_str!("../../../std/data/dm_lz_electron_hidden_photon.table.json"),
+        include_bytes!("../../../std/data/dm_lz_electron_hidden_photon.table.json"),
     ),
     (
         "data/dovekie_split_axes.json",
-        include_str!("../../../std/data/dovekie_split_axes.json"),
+        include_bytes!("../../../std/data/dovekie_split_axes.json"),
     ),
     (
         "data/dovekie_split_cov.csv",
-        include_str!("../../../std/data/dovekie_split_cov.csv"),
+        include_bytes!("../../../std/data/dovekie_split_cov.csv"),
     ),
     (
         "data/dovekie_split_identity.csv",
-        include_str!("../../../std/data/dovekie_split_identity.csv"),
+        include_bytes!("../../../std/data/dovekie_split_identity.csv"),
     ),
     (
         "data/dovekie_split_means.json",
-        include_str!("../../../std/data/dovekie_split_means.json"),
+        include_bytes!("../../../std/data/dovekie_split_means.json"),
     ),
     (
         "data/early_cmb.axes.json",
-        include_str!("../../../std/data/early_cmb.axes.json"),
+        include_bytes!("../../../std/data/early_cmb.axes.json"),
     ),
     (
         "data/early_cmb.cov.json",
-        include_str!("../../../std/data/early_cmb.cov.json"),
+        include_bytes!("../../../std/data/early_cmb.cov.json"),
     ),
     (
         "data/early_cmb.table.json",
-        include_str!("../../../std/data/early_cmb.table.json"),
+        include_bytes!("../../../std/data/early_cmb.table.json"),
     ),
     (
         "data/eboss_dr16_overlap_desi_dr2_lya.axes.json",
-        include_str!("../../../std/data/eboss_dr16_overlap_desi_dr2_lya.axes.json"),
+        include_bytes!("../../../std/data/eboss_dr16_overlap_desi_dr2_lya.axes.json"),
     ),
     (
         "data/eboss_dr16_overlap_desi_dr2_lya.cov.json",
-        include_str!("../../../std/data/eboss_dr16_overlap_desi_dr2_lya.cov.json"),
+        include_bytes!("../../../std/data/eboss_dr16_overlap_desi_dr2_lya.cov.json"),
     ),
     (
         "data/eboss_dr16_overlap_desi_dr2_lya.table.json",
-        include_str!("../../../std/data/eboss_dr16_overlap_desi_dr2_lya.table.json"),
+        include_bytes!("../../../std/data/eboss_dr16_overlap_desi_dr2_lya.table.json"),
     ),
     (
         "data/eboss_dr16_qso_bao_rsd.axes.json",
-        include_str!("../../../std/data/eboss_dr16_qso_bao_rsd.axes.json"),
+        include_bytes!("../../../std/data/eboss_dr16_qso_bao_rsd.axes.json"),
     ),
     (
         "data/eboss_dr16_qso_bao_rsd.cov.json",
-        include_str!("../../../std/data/eboss_dr16_qso_bao_rsd.cov.json"),
+        include_bytes!("../../../std/data/eboss_dr16_qso_bao_rsd.cov.json"),
     ),
     (
         "data/eboss_dr16_qso_bao_rsd.table.json",
-        include_str!("../../../std/data/eboss_dr16_qso_bao_rsd.table.json"),
+        include_bytes!("../../../std/data/eboss_dr16_qso_bao_rsd.table.json"),
     ),
     (
         "data/eboss_lrg_dr16.axes.json",
-        include_str!("../../../std/data/eboss_lrg_dr16.axes.json"),
+        include_bytes!("../../../std/data/eboss_lrg_dr16.axes.json"),
     ),
     (
         "data/eboss_lrg_dr16.cov.json",
-        include_str!("../../../std/data/eboss_lrg_dr16.cov.json"),
+        include_bytes!("../../../std/data/eboss_lrg_dr16.cov.json"),
     ),
     (
         "data/eboss_lrg_dr16.table.json",
-        include_str!("../../../std/data/eboss_lrg_dr16.table.json"),
+        include_bytes!("../../../std/data/eboss_lrg_dr16.table.json"),
     ),
     (
         "data/erass1_redshift_counts.axes.json",
-        include_str!("../../../std/data/erass1_redshift_counts.axes.json"),
+        include_bytes!("../../../std/data/erass1_redshift_counts.axes.json"),
     ),
     (
         "data/erass1_redshift_counts.table.json",
-        include_str!("../../../std/data/erass1_redshift_counts.table.json"),
+        include_bytes!("../../../std/data/erass1_redshift_counts.table.json"),
     ),
     (
         "data/f25_jagb.axes.json",
-        include_str!("../../../std/data/f25_jagb.axes.json"),
+        include_bytes!("../../../std/data/f25_jagb.axes.json"),
     ),
     (
         "data/f25_jagb.table.json",
-        include_str!("../../../std/data/f25_jagb.table.json"),
+        include_bytes!("../../../std/data/f25_jagb.table.json"),
     ),
     (
         "data/fermi_lat_2015_dwarf_bb.axes.json",
-        include_str!("../../../std/data/fermi_lat_2015_dwarf_bb.axes.json"),
+        include_bytes!("../../../std/data/fermi_lat_2015_dwarf_bb.axes.json"),
     ),
     (
         "data/fermi_lat_2015_dwarf_bb.table.json",
-        include_str!("../../../std/data/fermi_lat_2015_dwarf_bb.table.json"),
+        include_bytes!("../../../std/data/fermi_lat_2015_dwarf_bb.table.json"),
     ),
     (
         "data/firas_distortion_mu.axes.json",
-        include_str!("../../../std/data/firas_distortion_mu.axes.json"),
+        include_bytes!("../../../std/data/firas_distortion_mu.axes.json"),
     ),
     (
         "data/firas_distortion_mu_design.csv",
-        include_str!("../../../std/data/firas_distortion_mu_design.csv"),
+        include_bytes!("../../../std/data/firas_distortion_mu_design.csv"),
     ),
     (
         "data/firas_distortion_y.axes.json",
-        include_str!("../../../std/data/firas_distortion_y.axes.json"),
+        include_bytes!("../../../std/data/firas_distortion_y.axes.json"),
     ),
     (
         "data/firas_distortion_y_design.csv",
-        include_str!("../../../std/data/firas_distortion_y_design.csv"),
+        include_bytes!("../../../std/data/firas_distortion_y_design.csv"),
     ),
     (
         "data/firas_metric.axes.json",
-        include_str!("../../../std/data/firas_metric.axes.json"),
+        include_bytes!("../../../std/data/firas_metric.axes.json"),
     ),
     (
         "data/firas_metric_covariance.csv",
-        include_str!("../../../std/data/firas_metric_covariance.csv"),
+        include_bytes!("../../../std/data/firas_metric_covariance.csv"),
     ),
     (
         "data/firas_metric_residuals.csv",
-        include_str!("../../../std/data/firas_metric_residuals.csv"),
+        include_bytes!("../../../std/data/firas_metric_residuals.csv"),
     ),
     (
         "data/fluids_superpipe_oregon.axes.json",
-        include_str!("../../../std/data/fluids_superpipe_oregon.axes.json"),
+        include_bytes!("../../../std/data/fluids_superpipe_oregon.axes.json"),
     ),
     (
         "data/fluids_superpipe_oregon.table.json",
-        include_str!("../../../std/data/fluids_superpipe_oregon.table.json"),
+        include_bytes!("../../../std/data/fluids_superpipe_oregon.table.json"),
     ),
     (
         "data/fluids_superpipe_princeton.axes.json",
-        include_str!("../../../std/data/fluids_superpipe_princeton.axes.json"),
+        include_bytes!("../../../std/data/fluids_superpipe_princeton.axes.json"),
     ),
     (
         "data/fluids_superpipe_princeton.table.json",
-        include_str!("../../../std/data/fluids_superpipe_princeton.table.json"),
+        include_bytes!("../../../std/data/fluids_superpipe_princeton.table.json"),
     ),
     (
         "data/frb_james_high_ism.axes.json",
-        include_str!("../../../std/data/frb_james_high_ism.axes.json"),
+        include_bytes!("../../../std/data/frb_james_high_ism.axes.json"),
     ),
     (
         "data/frb_james_high_ism.table.json",
-        include_str!("../../../std/data/frb_james_high_ism.table.json"),
+        include_bytes!("../../../std/data/frb_james_high_ism.table.json"),
     ),
     (
         "data/frb_james_ics.axes.json",
-        include_str!("../../../std/data/frb_james_ics.axes.json"),
+        include_bytes!("../../../std/data/frb_james_ics.axes.json"),
     ),
     (
         "data/frb_james_ics.table.json",
-        include_str!("../../../std/data/frb_james_ics.table.json"),
+        include_bytes!("../../../std/data/frb_james_ics.table.json"),
     ),
     (
         "data/frb_james_ics_redshifts.axes.json",
-        include_str!("../../../std/data/frb_james_ics_redshifts.axes.json"),
+        include_bytes!("../../../std/data/frb_james_ics_redshifts.axes.json"),
     ),
     (
         "data/frb_james_ics_redshifts.table.json",
-        include_str!("../../../std/data/frb_james_ics_redshifts.table.json"),
+        include_bytes!("../../../std/data/frb_james_ics_redshifts.table.json"),
     ),
     (
         "data/frb_macquart_askap.axes.json",
-        include_str!("../../../std/data/frb_macquart_askap.axes.json"),
+        include_bytes!("../../../std/data/frb_macquart_askap.axes.json"),
     ),
     (
         "data/frb_macquart_askap.table.json",
-        include_str!("../../../std/data/frb_macquart_askap.table.json"),
+        include_bytes!("../../../std/data/frb_macquart_askap.table.json"),
     ),
     (
         "data/galaxies_jwst_donnan.axes.json",
-        include_str!("../../../std/data/galaxies_jwst_donnan.axes.json"),
+        include_bytes!("../../../std/data/galaxies_jwst_donnan.axes.json"),
     ),
     (
         "data/galaxies_jwst_donnan.table.json",
-        include_str!("../../../std/data/galaxies_jwst_donnan.table.json"),
+        include_bytes!("../../../std/data/galaxies_jwst_donnan.table.json"),
     ),
     (
         "data/galaxies_jwst_labbe.axes.json",
-        include_str!("../../../std/data/galaxies_jwst_labbe.axes.json"),
+        include_bytes!("../../../std/data/galaxies_jwst_labbe.axes.json"),
     ),
     (
         "data/galaxies_jwst_labbe.table.json",
-        include_str!("../../../std/data/galaxies_jwst_labbe.table.json"),
+        include_bytes!("../../../std/data/galaxies_jwst_labbe.table.json"),
     ),
     (
         "data/galaxies_sfh_driver_mass.axes.json",
-        include_str!("../../../std/data/galaxies_sfh_driver_mass.axes.json"),
+        include_bytes!("../../../std/data/galaxies_sfh_driver_mass.axes.json"),
     ),
     (
         "data/galaxies_sfh_driver_mass.table.json",
-        include_str!("../../../std/data/galaxies_sfh_driver_mass.table.json"),
+        include_bytes!("../../../std/data/galaxies_sfh_driver_mass.table.json"),
     ),
     (
         "data/galaxies_sfh_driver_sfr.axes.json",
-        include_str!("../../../std/data/galaxies_sfh_driver_sfr.axes.json"),
+        include_bytes!("../../../std/data/galaxies_sfh_driver_sfr.axes.json"),
     ),
     (
         "data/galaxies_sfh_driver_sfr.table.json",
-        include_str!("../../../std/data/galaxies_sfh_driver_sfr.table.json"),
+        include_bytes!("../../../std/data/galaxies_sfh_driver_sfr.table.json"),
     ),
     (
         "data/galaxies_shmr_dr1_z01.axes.json",
-        include_str!("../../../std/data/galaxies_shmr_dr1_z01.axes.json"),
+        include_bytes!("../../../std/data/galaxies_shmr_dr1_z01.axes.json"),
     ),
     (
         "data/galaxies_shmr_dr1_z01.table.json",
-        include_str!("../../../std/data/galaxies_shmr_dr1_z01.table.json"),
+        include_bytes!("../../../std/data/galaxies_shmr_dr1_z01.table.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z050_z075.axes.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z050_z075.axes.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z050_z075.axes.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z050_z075.cov.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z050_z075.cov.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z050_z075.cov.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z050_z075.table.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z050_z075.table.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z050_z075.table.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z075_z100.axes.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z075_z100.axes.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z075_z100.axes.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z075_z100.cov.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z075_z100.cov.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z075_z100.cov.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z075_z100.table.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z075_z100.table.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z075_z100.table.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z100_z125.axes.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z100_z125.axes.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z100_z125.axes.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z100_z125.cov.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z100_z125.cov.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z100_z125.cov.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z100_z125.table.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z100_z125.table.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z100_z125.table.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z125_z150.axes.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z125_z150.axes.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z125_z150.axes.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z125_z150.cov.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z125_z150.cov.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z125_z150.cov.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z125_z150.table.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z125_z150.table.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z125_z150.table.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z150_z200.axes.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z150_z200.axes.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z150_z200.axes.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z150_z200.cov.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z150_z200.cov.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z150_z200.cov.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z150_z200.table.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z150_z200.table.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z150_z200.table.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z200_z250.axes.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z200_z250.axes.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z200_z250.axes.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z200_z250.cov.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z200_z250.cov.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z200_z250.cov.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z200_z250.table.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z200_z250.table.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z200_z250.table.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z250_z300.axes.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z250_z300.axes.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z250_z300.axes.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z250_z300.cov.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z250_z300.cov.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z250_z300.cov.json"),
     ),
     (
         "data/galaxies_smf_zfourge_z250_z300.table.json",
-        include_str!("../../../std/data/galaxies_smf_zfourge_z250_z300.table.json"),
+        include_bytes!("../../../std/data/galaxies_smf_zfourge_z250_z300.table.json"),
     ),
     (
         "data/gravity_zhu_2019_joint.axes.json",
-        include_str!("../../../std/data/gravity_zhu_2019_joint.axes.json"),
+        include_bytes!("../../../std/data/gravity_zhu_2019_joint.axes.json"),
     ),
     (
         "data/gravity_zhu_2019_joint.cov.json",
-        include_str!("../../../std/data/gravity_zhu_2019_joint.cov.json"),
+        include_bytes!("../../../std/data/gravity_zhu_2019_joint.cov.json"),
     ),
     (
         "data/gravity_zhu_2019_joint.table.json",
-        include_str!("../../../std/data/gravity_zhu_2019_joint.table.json"),
+        include_bytes!("../../../std/data/gravity_zhu_2019_joint.table.json"),
     ),
     (
         "data/grb_a118.axes.json",
-        include_str!("../../../std/data/grb_a118.axes.json"),
+        include_bytes!("../../../std/data/grb_a118.axes.json"),
     ),
     (
         "data/grb_a118.table.json",
-        include_str!("../../../std/data/grb_a118.table.json"),
+        include_bytes!("../../../std/data/grb_a118.table.json"),
     ),
     (
         "data/grb_platinum.axes.json",
-        include_str!("../../../std/data/grb_platinum.axes.json"),
+        include_bytes!("../../../std/data/grb_platinum.axes.json"),
     ),
     (
         "data/grb_platinum.table.json",
-        include_str!("../../../std/data/grb_platinum.table.json"),
+        include_bytes!("../../../std/data/grb_platinum.table.json"),
     ),
     (
         "data/gw170817_h0_bins.axes.json",
-        include_str!("../../../std/data/gw170817_h0_bins.axes.json"),
+        include_bytes!("../../../std/data/gw170817_h0_bins.axes.json"),
     ),
     (
         "data/gw170817_h0_bins.table.json",
-        include_str!("../../../std/data/gw170817_h0_bins.table.json"),
+        include_bytes!("../../../std/data/gw170817_h0_bins.table.json"),
     ),
     (
         "data/h0dn_v00_h0_mb_axes.json",
-        include_str!("../../../std/data/h0dn_v00_h0_mb_axes.json"),
+        include_bytes!("../../../std/data/h0dn_v00_h0_mb_axes.json"),
     ),
     (
         "data/h0dn_v00_h0_mb_cov.json",
-        include_str!("../../../std/data/h0dn_v00_h0_mb_cov.json"),
+        include_bytes!("../../../std/data/h0dn_v00_h0_mb_cov.json"),
     ),
     (
         "data/h0dn_v00_h0_mb_means.json",
-        include_str!("../../../std/data/h0dn_v00_h0_mb_means.json"),
+        include_bytes!("../../../std/data/h0dn_v00_h0_mb_means.json"),
     ),
     (
         "data/helium_lambda_greywall.axes.json",
-        include_str!("../../../std/data/helium_lambda_greywall.axes.json"),
+        include_bytes!("../../../std/data/helium_lambda_greywall.axes.json"),
     ),
     (
         "data/helium_lambda_greywall.table.json",
-        include_str!("../../../std/data/helium_lambda_greywall.table.json"),
+        include_bytes!("../../../std/data/helium_lambda_greywall.table.json"),
     ),
     (
         "data/hsc_y3_dalal.axes.json",
-        include_str!("../../../std/data/hsc_y3_dalal.axes.json"),
+        include_bytes!("../../../std/data/hsc_y3_dalal.axes.json"),
     ),
     (
         "data/hsc_y3_dalal.cov.csv",
-        include_str!("../../../std/data/hsc_y3_dalal.cov.csv"),
+        include_bytes!("../../../std/data/hsc_y3_dalal.cov.csv"),
     ),
     (
         "data/hsc_y3_dalal.table.csv",
-        include_str!("../../../std/data/hsc_y3_dalal.table.csv"),
+        include_bytes!("../../../std/data/hsc_y3_dalal.table.csv"),
     ),
     (
         "data/hsc_y3_li.axes.json",
-        include_str!("../../../std/data/hsc_y3_li.axes.json"),
+        include_bytes!("../../../std/data/hsc_y3_li.axes.json"),
     ),
     (
         "data/hsc_y3_li.cov.csv",
-        include_str!("../../../std/data/hsc_y3_li.cov.csv"),
+        include_bytes!("../../../std/data/hsc_y3_li.cov.csv"),
     ),
     (
         "data/hsc_y3_li.table.csv",
-        include_str!("../../../std/data/hsc_y3_li.table.csv"),
+        include_bytes!("../../../std/data/hsc_y3_li.table.csv"),
     ),
     (
         "data/kamland_geoneutrinos_2022_period3.axes.json",
-        include_str!("../../../std/data/kamland_geoneutrinos_2022_period3.axes.json"),
+        include_bytes!("../../../std/data/kamland_geoneutrinos_2022_period3.axes.json"),
     ),
     (
         "data/kamland_geoneutrinos_2022_period3.table.json",
-        include_str!("../../../std/data/kamland_geoneutrinos_2022_period3.table.json"),
+        include_bytes!("../../../std/data/kamland_geoneutrinos_2022_period3.table.json"),
     ),
     (
         "data/kids_1000_cosebis.axes.json",
-        include_str!("../../../std/data/kids_1000_cosebis.axes.json"),
+        include_bytes!("../../../std/data/kids_1000_cosebis.axes.json"),
     ),
     (
         "data/kids_1000_cosebis.cov.csv",
-        include_str!("../../../std/data/kids_1000_cosebis.cov.csv"),
+        include_bytes!("../../../std/data/kids_1000_cosebis.cov.csv"),
     ),
     (
         "data/kids_1000_cosebis.table.csv",
-        include_str!("../../../std/data/kids_1000_cosebis.table.csv"),
+        include_bytes!("../../../std/data/kids_1000_cosebis.table.csv"),
     ),
     (
         "data/mantz_fgas.axes.json",
-        include_str!("../../../std/data/mantz_fgas.axes.json"),
+        include_bytes!("../../../std/data/mantz_fgas.axes.json"),
     ),
     (
         "data/mantz_fgas.table.json",
-        include_str!("../../../std/data/mantz_fgas.table.json"),
+        include_bytes!("../../../std/data/mantz_fgas.table.json"),
     ),
     (
         "data/maoz_graur_dtd.axes.json",
-        include_str!("../../../std/data/maoz_graur_dtd.axes.json"),
+        include_bytes!("../../../std/data/maoz_graur_dtd.axes.json"),
     ),
     (
         "data/maoz_graur_dtd.table.json",
-        include_str!("../../../std/data/maoz_graur_dtd.table.json"),
+        include_bytes!("../../../std/data/maoz_graur_dtd.table.json"),
     ),
     (
         "data/maoz_graur_rates.axes.json",
-        include_str!("../../../std/data/maoz_graur_rates.axes.json"),
+        include_bytes!("../../../std/data/maoz_graur_rates.axes.json"),
     ),
     (
         "data/maoz_graur_rates.table.json",
-        include_str!("../../../std/data/maoz_graur_rates.table.json"),
+        include_bytes!("../../../std/data/maoz_graur_rates.table.json"),
     ),
     (
         "data/megamaser_2020_disks.axes.json",
-        include_str!("../../../std/data/megamaser_2020_disks.axes.json"),
+        include_bytes!("../../../std/data/megamaser_2020_disks.axes.json"),
     ),
     (
         "data/megamaser_2020_disks.table.json",
-        include_str!("../../../std/data/megamaser_2020_disks.table.json"),
+        include_bytes!("../../../std/data/megamaser_2020_disks.table.json"),
     ),
     (
         "data/na64_mu_2022_pilot.axes.json",
-        include_str!("../../../std/data/na64_mu_2022_pilot.axes.json"),
+        include_bytes!("../../../std/data/na64_mu_2022_pilot.axes.json"),
     ),
     (
         "data/na64_mu_2022_pilot.table.json",
-        include_str!("../../../std/data/na64_mu_2022_pilot.table.json"),
+        include_bytes!("../../../std/data/na64_mu_2022_pilot.table.json"),
     ),
     (
         "data/na64_mu_fig4_ccfr.axes.json",
-        include_str!("../../../std/data/na64_mu_fig4_ccfr.axes.json"),
+        include_bytes!("../../../std/data/na64_mu_fig4_ccfr.axes.json"),
     ),
     (
         "data/na64_mu_fig4_ccfr.table.json",
-        include_str!("../../../std/data/na64_mu_fig4_ccfr.table.json"),
+        include_bytes!("../../../std/data/na64_mu_fig4_ccfr.table.json"),
     ),
     (
         "data/pantheon_calibrator_axes.json",
-        include_str!("../../../std/data/pantheon_calibrator_axes.json"),
+        include_bytes!("../../../std/data/pantheon_calibrator_axes.json"),
     ),
     (
         "data/pantheon_calibrator_cov.csv",
-        include_str!("../../../std/data/pantheon_calibrator_cov.csv"),
+        include_bytes!("../../../std/data/pantheon_calibrator_cov.csv"),
     ),
     (
         "data/pantheon_calibrator_identity.csv",
-        include_str!("../../../std/data/pantheon_calibrator_identity.csv"),
+        include_bytes!("../../../std/data/pantheon_calibrator_identity.csv"),
     ),
     (
         "data/pantheon_calibrator_mean.json",
-        include_str!("../../../std/data/pantheon_calibrator_mean.json"),
+        include_bytes!("../../../std/data/pantheon_calibrator_mean.json"),
     ),
     (
         "data/pantheon_calibrator_shape_cross.csv",
-        include_str!("../../../std/data/pantheon_calibrator_shape_cross.csv"),
+        include_bytes!("../../../std/data/pantheon_calibrator_shape_cross.csv"),
     ),
     (
         "data/pantheon_disjoint_axes.json",
-        include_str!("../../../std/data/pantheon_disjoint_axes.json"),
+        include_bytes!("../../../std/data/pantheon_disjoint_axes.json"),
     ),
     (
         "data/pantheon_disjoint_cov.csv",
-        include_str!("../../../std/data/pantheon_disjoint_cov.csv"),
+        include_bytes!("../../../std/data/pantheon_disjoint_cov.csv"),
     ),
     (
         "data/pantheon_disjoint_means.json",
-        include_str!("../../../std/data/pantheon_disjoint_means.json"),
+        include_bytes!("../../../std/data/pantheon_disjoint_means.json"),
     ),
     (
         "data/particle_bs_cms_13tev.stat.json",
-        include_str!("../../../std/data/particle_bs_cms_13tev.stat.json"),
+        include_bytes!("../../../std/data/particle_bs_cms_13tev.stat.json"),
     ),
     (
         "data/particle_bs_cms_13tev.table.json",
-        include_str!("../../../std/data/particle_bs_cms_13tev.table.json"),
+        include_bytes!("../../../std/data/particle_bs_cms_13tev.table.json"),
     ),
     (
         "data/particle_bs_cms_13tev.total.json",
-        include_str!("../../../std/data/particle_bs_cms_13tev.total.json"),
+        include_bytes!("../../../std/data/particle_bs_cms_13tev.total.json"),
     ),
     (
         "data/particle_bs_lhcb_run2.table.json",
-        include_str!("../../../std/data/particle_bs_lhcb_run2.table.json"),
+        include_bytes!("../../../std/data/particle_bs_lhcb_run2.table.json"),
     ),
     (
         "data/particle_bs_lhcb_run2.total.json",
-        include_str!("../../../std/data/particle_bs_lhcb_run2.total.json"),
+        include_bytes!("../../../std/data/particle_bs_lhcb_run2.total.json"),
     ),
     (
         "data/particle_bs_phase.axes.json",
-        include_str!("../../../std/data/particle_bs_phase.axes.json"),
+        include_bytes!("../../../std/data/particle_bs_phase.axes.json"),
     ),
     (
         "data/particle_charm_cp.axes.json",
-        include_str!("../../../std/data/particle_charm_cp.axes.json"),
+        include_bytes!("../../../std/data/particle_charm_cp.axes.json"),
     ),
     (
         "data/particle_charm_cp.cov.json",
-        include_str!("../../../std/data/particle_charm_cp.cov.json"),
+        include_bytes!("../../../std/data/particle_charm_cp.cov.json"),
     ),
     (
         "data/particle_charm_cp.table.json",
-        include_str!("../../../std/data/particle_charm_cp.table.json"),
+        include_bytes!("../../../std/data/particle_charm_cp.table.json"),
     ),
     (
         "data/particle_higgs_cms_diphoton.axes.json",
-        include_str!("../../../std/data/particle_higgs_cms_diphoton.axes.json"),
+        include_bytes!("../../../std/data/particle_higgs_cms_diphoton.axes.json"),
     ),
     (
         "data/particle_higgs_cms_diphoton.table.json",
-        include_str!("../../../std/data/particle_higgs_cms_diphoton.table.json"),
+        include_bytes!("../../../std/data/particle_higgs_cms_diphoton.table.json"),
     ),
     (
         "data/particle_pipi_besiii_v4.axes.json",
-        include_str!("../../../std/data/particle_pipi_besiii_v4.axes.json"),
+        include_bytes!("../../../std/data/particle_pipi_besiii_v4.axes.json"),
     ),
     (
         "data/particle_pipi_besiii_v4.table.json",
-        include_str!("../../../std/data/particle_pipi_besiii_v4.table.json"),
+        include_bytes!("../../../std/data/particle_pipi_besiii_v4.table.json"),
     ),
     (
         "data/particle_pipi_besiii_v4_stat_cov.axes.json",
-        include_str!("../../../std/data/particle_pipi_besiii_v4_stat_cov.axes.json"),
+        include_bytes!("../../../std/data/particle_pipi_besiii_v4_stat_cov.axes.json"),
     ),
     (
         "data/particle_pipi_besiii_v4_stat_cov.table.json",
-        include_str!("../../../std/data/particle_pipi_besiii_v4_stat_cov.table.json"),
+        include_bytes!("../../../std/data/particle_pipi_besiii_v4_stat_cov.table.json"),
     ),
     (
         "data/particle_pipi_kloe18.axes.json",
-        include_str!("../../../std/data/particle_pipi_kloe18.axes.json"),
+        include_bytes!("../../../std/data/particle_pipi_kloe18.axes.json"),
     ),
     (
         "data/particle_pipi_kloe18.table.json",
-        include_str!("../../../std/data/particle_pipi_kloe18.table.json"),
+        include_bytes!("../../../std/data/particle_pipi_kloe18.table.json"),
     ),
     (
         "data/particle_pipi_kloe18_total_cov.axes.json",
-        include_str!("../../../std/data/particle_pipi_kloe18_total_cov.axes.json"),
+        include_bytes!("../../../std/data/particle_pipi_kloe18_total_cov.axes.json"),
     ),
     (
         "data/particle_pipi_kloe18_total_cov.table.json",
-        include_str!("../../../std/data/particle_pipi_kloe18_total_cov.table.json"),
+        include_bytes!("../../../std/data/particle_pipi_kloe18_total_cov.table.json"),
     ),
     (
         "data/particle_qcd_opal_2001.axes.json",
-        include_str!("../../../std/data/particle_qcd_opal_2001.axes.json"),
+        include_bytes!("../../../std/data/particle_qcd_opal_2001.axes.json"),
     ),
     (
         "data/particle_qcd_opal_2001.cov.json",
-        include_str!("../../../std/data/particle_qcd_opal_2001.cov.json"),
+        include_bytes!("../../../std/data/particle_qcd_opal_2001.cov.json"),
     ),
     (
         "data/particle_qcd_opal_2001.table.json",
-        include_str!("../../../std/data/particle_qcd_opal_2001.table.json"),
+        include_bytes!("../../../std/data/particle_qcd_opal_2001.table.json"),
     ),
     (
         "data/particle_top_helicity.axes.json",
-        include_str!("../../../std/data/particle_top_helicity.axes.json"),
+        include_bytes!("../../../std/data/particle_top_helicity.axes.json"),
     ),
     (
         "data/particle_top_helicity.cov.json",
-        include_str!("../../../std/data/particle_top_helicity.cov.json"),
+        include_bytes!("../../../std/data/particle_top_helicity.cov.json"),
     ),
     (
         "data/particle_top_helicity.table.json",
-        include_str!("../../../std/data/particle_top_helicity.table.json"),
+        include_bytes!("../../../std/data/particle_top_helicity.table.json"),
     ),
     (
         "data/particle_zpole_lep.axes.json",
-        include_str!("../../../std/data/particle_zpole_lep.axes.json"),
+        include_bytes!("../../../std/data/particle_zpole_lep.axes.json"),
     ),
     (
         "data/particle_zpole_lep.cov.json",
-        include_str!("../../../std/data/particle_zpole_lep.cov.json"),
+        include_bytes!("../../../std/data/particle_zpole_lep.cov.json"),
     ),
     (
         "data/particle_zpole_lep.table.json",
-        include_str!("../../../std/data/particle_zpole_lep.table.json"),
+        include_bytes!("../../../std/data/particle_zpole_lep.table.json"),
     ),
     (
         "data/psp_qtn_density.axes.json",
-        include_str!("../../../std/data/psp_qtn_density.axes.json"),
+        include_bytes!("../../../std/data/psp_qtn_density.axes.json"),
     ),
     (
         "data/psp_qtn_density.table.json",
-        include_str!("../../../std/data/psp_qtn_density.table.json"),
+        include_bytes!("../../../std/data/psp_qtn_density.table.json"),
     ),
     (
         "data/psp_solar_wind.axes.json",
-        include_str!("../../../std/data/psp_solar_wind.axes.json"),
+        include_bytes!("../../../std/data/psp_solar_wind.axes.json"),
     ),
     (
         "data/psp_solar_wind.table.json",
-        include_str!("../../../std/data/psp_solar_wind.table.json"),
+        include_bytes!("../../../std/data/psp_solar_wind.table.json"),
     ),
     (
         "data/pv_desi_dr1_consensus.axes.json",
-        include_str!("../../../std/data/pv_desi_dr1_consensus.axes.json"),
+        include_bytes!("../../../std/data/pv_desi_dr1_consensus.axes.json"),
     ),
     (
         "data/pv_desi_dr1_consensus.cov.json",
-        include_str!("../../../std/data/pv_desi_dr1_consensus.cov.json"),
+        include_bytes!("../../../std/data/pv_desi_dr1_consensus.cov.json"),
     ),
     (
         "data/pv_desi_dr1_consensus.table.json",
-        include_str!("../../../std/data/pv_desi_dr1_consensus.table.json"),
+        include_bytes!("../../../std/data/pv_desi_dr1_consensus.table.json"),
     ),
     (
         "data/quasar_lusso_fluxes.axes.json",
-        include_str!("../../../std/data/quasar_lusso_fluxes.axes.json"),
+        include_bytes!("../../../std/data/quasar_lusso_fluxes.axes.json"),
     ),
     (
         "data/quasar_lusso_fluxes.table.json",
-        include_str!("../../../std/data/quasar_lusso_fluxes.table.json"),
+        include_bytes!("../../../std/data/quasar_lusso_fluxes.table.json"),
     ),
     (
         "data/radius_hydrogen_2026.axes.json",
-        include_str!("../../../std/data/radius_hydrogen_2026.axes.json"),
+        include_bytes!("../../../std/data/radius_hydrogen_2026.axes.json"),
     ),
     (
         "data/radius_hydrogen_2026.cov.json",
-        include_str!("../../../std/data/radius_hydrogen_2026.cov.json"),
+        include_bytes!("../../../std/data/radius_hydrogen_2026.cov.json"),
     ),
     (
         "data/radius_hydrogen_2026.table.json",
-        include_str!("../../../std/data/radius_hydrogen_2026.table.json"),
+        include_bytes!("../../../std/data/radius_hydrogen_2026.table.json"),
     ),
     (
         "data/reion_hera_phase2_spw01.axes.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw01.axes.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw01.axes.json"),
     ),
     (
         "data/reion_hera_phase2_spw01.cov.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw01.cov.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw01.cov.json"),
     ),
     (
         "data/reion_hera_phase2_spw01.csv",
-        include_str!("../../../std/data/reion_hera_phase2_spw01.csv"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw01.csv"),
     ),
     (
         "data/reion_hera_phase2_spw02.axes.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw02.axes.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw02.axes.json"),
     ),
     (
         "data/reion_hera_phase2_spw02.cov.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw02.cov.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw02.cov.json"),
     ),
     (
         "data/reion_hera_phase2_spw02.csv",
-        include_str!("../../../std/data/reion_hera_phase2_spw02.csv"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw02.csv"),
     ),
     (
         "data/reion_hera_phase2_spw03.axes.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw03.axes.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw03.axes.json"),
     ),
     (
         "data/reion_hera_phase2_spw03.cov.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw03.cov.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw03.cov.json"),
     ),
     (
         "data/reion_hera_phase2_spw03.csv",
-        include_str!("../../../std/data/reion_hera_phase2_spw03.csv"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw03.csv"),
     ),
     (
         "data/reion_hera_phase2_spw04.axes.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw04.axes.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw04.axes.json"),
     ),
     (
         "data/reion_hera_phase2_spw04.cov.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw04.cov.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw04.cov.json"),
     ),
     (
         "data/reion_hera_phase2_spw04.csv",
-        include_str!("../../../std/data/reion_hera_phase2_spw04.csv"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw04.csv"),
     ),
     (
         "data/reion_hera_phase2_spw05.axes.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw05.axes.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw05.axes.json"),
     ),
     (
         "data/reion_hera_phase2_spw05.cov.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw05.cov.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw05.cov.json"),
     ),
     (
         "data/reion_hera_phase2_spw05.csv",
-        include_str!("../../../std/data/reion_hera_phase2_spw05.csv"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw05.csv"),
     ),
     (
         "data/reion_hera_phase2_spw06.axes.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw06.axes.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw06.axes.json"),
     ),
     (
         "data/reion_hera_phase2_spw06.cov.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw06.cov.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw06.cov.json"),
     ),
     (
         "data/reion_hera_phase2_spw06.csv",
-        include_str!("../../../std/data/reion_hera_phase2_spw06.csv"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw06.csv"),
     ),
     (
         "data/reion_hera_phase2_spw07.axes.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw07.axes.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw07.axes.json"),
     ),
     (
         "data/reion_hera_phase2_spw07.cov.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw07.cov.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw07.cov.json"),
     ),
     (
         "data/reion_hera_phase2_spw07.csv",
-        include_str!("../../../std/data/reion_hera_phase2_spw07.csv"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw07.csv"),
     ),
     (
         "data/reion_hera_phase2_spw08.axes.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw08.axes.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw08.axes.json"),
     ),
     (
         "data/reion_hera_phase2_spw08.cov.json",
-        include_str!("../../../std/data/reion_hera_phase2_spw08.cov.json"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw08.cov.json"),
     ),
     (
         "data/reion_hera_phase2_spw08.csv",
-        include_str!("../../../std/data/reion_hera_phase2_spw08.csv"),
+        include_bytes!("../../../std/data/reion_hera_phase2_spw08.csv"),
     ),
     (
         "data/said_2020_growth.axes.json",
-        include_str!("../../../std/data/said_2020_growth.axes.json"),
+        include_bytes!("../../../std/data/said_2020_growth.axes.json"),
     ),
     (
         "data/said_2020_growth.cov.json",
-        include_str!("../../../std/data/said_2020_growth.cov.json"),
+        include_bytes!("../../../std/data/said_2020_growth.cov.json"),
     ),
     (
         "data/said_2020_growth.table.json",
-        include_str!("../../../std/data/said_2020_growth.table.json"),
+        include_bytes!("../../../std/data/said_2020_growth.table.json"),
     ),
     (
         "data/shoes_calibrator_mb.cov.json",
-        include_str!("../../../std/data/shoes_calibrator_mb.cov.json"),
+        include_bytes!("../../../std/data/shoes_calibrator_mb.cov.json"),
     ),
     (
         "data/shoes_calibrator_mb.table.json",
-        include_str!("../../../std/data/shoes_calibrator_mb.table.json"),
+        include_bytes!("../../../std/data/shoes_calibrator_mb.table.json"),
     ),
     (
         "data/shoes_flow.axes.json",
-        include_str!("../../../std/data/shoes_flow.axes.json"),
+        include_bytes!("../../../std/data/shoes_flow.axes.json"),
     ),
     (
         "data/shoes_flow.cov.json",
-        include_str!("../../../std/data/shoes_flow.cov.json"),
+        include_bytes!("../../../std/data/shoes_flow.cov.json"),
     ),
     (
         "data/shoes_flow.table.json",
-        include_str!("../../../std/data/shoes_flow.table.json"),
+        include_bytes!("../../../std/data/shoes_flow.table.json"),
     ),
     (
         "data/shoes_mb.axes.json",
-        include_str!("../../../std/data/shoes_mb.axes.json"),
+        include_bytes!("../../../std/data/shoes_mb.axes.json"),
     ),
     (
         "data/shoes_mb.cov.json",
-        include_str!("../../../std/data/shoes_mb.cov.json"),
+        include_bytes!("../../../std/data/shoes_mb.cov.json"),
     ),
     (
         "data/shoes_mb.table.json",
-        include_str!("../../../std/data/shoes_mb.table.json"),
+        include_bytes!("../../../std/data/shoes_mb.table.json"),
     ),
     (
         "data/shoes_r22.axes.json",
-        include_str!("../../../std/data/shoes_r22.axes.json"),
+        include_bytes!("../../../std/data/shoes_r22.axes.json"),
     ),
     (
         "data/shoes_r22.cov.json",
-        include_str!("../../../std/data/shoes_r22.cov.json"),
+        include_bytes!("../../../std/data/shoes_r22.cov.json"),
     ),
     (
         "data/shoes_r22.identity.csv",
-        include_str!("../../../std/data/shoes_r22.identity.csv"),
+        include_bytes!("../../../std/data/shoes_r22.identity.csv"),
     ),
     (
         "data/shoes_r22.table.json",
-        include_str!("../../../std/data/shoes_r22.table.json"),
+        include_bytes!("../../../std/data/shoes_r22.table.json"),
     ),
     (
         "data/sky_clocks_bacon_2025.axes.json",
-        include_str!("../../../std/data/sky_clocks_bacon_2025.axes.json"),
+        include_bytes!("../../../std/data/sky_clocks_bacon_2025.axes.json"),
     ),
     (
         "data/sky_clocks_bacon_2025.cov.json",
-        include_str!("../../../std/data/sky_clocks_bacon_2025.cov.json"),
+        include_bytes!("../../../std/data/sky_clocks_bacon_2025.cov.json"),
     ),
     (
         "data/sky_clocks_bacon_2025.table.json",
-        include_str!("../../../std/data/sky_clocks_bacon_2025.table.json"),
+        include_bytes!("../../../std/data/sky_clocks_bacon_2025.table.json"),
     ),
     (
         "data/slsn_magnetar_inserra_400.axes.json",
-        include_str!("../../../std/data/slsn_magnetar_inserra_400.axes.json"),
+        include_bytes!("../../../std/data/slsn_magnetar_inserra_400.axes.json"),
     ),
     (
         "data/slsn_magnetar_inserra_400.table.json",
-        include_str!("../../../std/data/slsn_magnetar_inserra_400.table.json"),
+        include_bytes!("../../../std/data/slsn_magnetar_inserra_400.table.json"),
     ),
     (
         "data/sn_type_ii_hamuy_pinto_cmb.axes.json",
-        include_str!("../../../std/data/sn_type_ii_hamuy_pinto_cmb.axes.json"),
+        include_bytes!("../../../std/data/sn_type_ii_hamuy_pinto_cmb.axes.json"),
     ),
     (
         "data/sn_type_ii_hamuy_pinto_cmb.table.json",
-        include_str!("../../../std/data/sn_type_ii_hamuy_pinto_cmb.table.json"),
+        include_bytes!("../../../std/data/sn_type_ii_hamuy_pinto_cmb.table.json"),
     ),
     (
         "data/sn_type_ii_hamuy_pinto_i_band.axes.json",
-        include_str!("../../../std/data/sn_type_ii_hamuy_pinto_i_band.axes.json"),
+        include_bytes!("../../../std/data/sn_type_ii_hamuy_pinto_i_band.axes.json"),
     ),
     (
         "data/sn_type_ii_hamuy_pinto_i_band.table.json",
-        include_str!("../../../std/data/sn_type_ii_hamuy_pinto_i_band.table.json"),
+        include_bytes!("../../../std/data/sn_type_ii_hamuy_pinto_i_band.table.json"),
     ),
     (
         "data/sn_type_ii_hamuy_pinto_plateau.axes.json",
-        include_str!("../../../std/data/sn_type_ii_hamuy_pinto_plateau.axes.json"),
+        include_bytes!("../../../std/data/sn_type_ii_hamuy_pinto_plateau.axes.json"),
     ),
     (
         "data/sn_type_ii_hamuy_pinto_plateau.table.json",
-        include_str!("../../../std/data/sn_type_ii_hamuy_pinto_plateau.table.json"),
+        include_bytes!("../../../std/data/sn_type_ii_hamuy_pinto_plateau.table.json"),
     ),
     (
         "data/sno_three_phase.axes.json",
-        include_str!("../../../std/data/sno_three_phase.axes.json"),
+        include_bytes!("../../../std/data/sno_three_phase.axes.json"),
     ),
     (
         "data/sno_three_phase.cov.json",
-        include_str!("../../../std/data/sno_three_phase.cov.json"),
+        include_bytes!("../../../std/data/sno_three_phase.cov.json"),
     ),
     (
         "data/sno_three_phase.table.json",
-        include_str!("../../../std/data/sno_three_phase.table.json"),
+        include_bytes!("../../../std/data/sno_three_phase.table.json"),
     ),
     (
         "data/solar_neutrino_sno_salt.axes.json",
-        include_str!("../../../std/data/solar_neutrino_sno_salt.axes.json"),
+        include_bytes!("../../../std/data/solar_neutrino_sno_salt.axes.json"),
     ),
     (
         "data/solar_neutrino_sno_salt.cov.json",
-        include_str!("../../../std/data/solar_neutrino_sno_salt.cov.json"),
+        include_bytes!("../../../std/data/solar_neutrino_sno_salt.cov.json"),
     ),
     (
         "data/solar_neutrino_sno_salt.table.json",
-        include_str!("../../../std/data/solar_neutrino_sno_salt.table.json"),
+        include_bytes!("../../../std/data/solar_neutrino_sno_salt.table.json"),
     ),
     (
         "data/spt_d1_ee_tail.axes.json",
-        include_str!("../../../std/data/spt_d1_ee_tail.axes.json"),
+        include_bytes!("../../../std/data/spt_d1_ee_tail.axes.json"),
     ),
     (
         "data/spt_d1_ee_tail_bandpowers.csv",
-        include_str!("../../../std/data/spt_d1_ee_tail_bandpowers.csv"),
+        include_bytes!("../../../std/data/spt_d1_ee_tail_bandpowers.csv"),
     ),
     (
         "data/spt_d1_ee_tail_covariance.csv",
-        include_str!("../../../std/data/spt_d1_ee_tail_covariance.csv"),
+        include_bytes!("../../../std/data/spt_d1_ee_tail_covariance.csv"),
     ),
     (
         "data/spt_d1_ee_tail_multipoles.axes.json",
-        include_str!("../../../std/data/spt_d1_ee_tail_multipoles.axes.json"),
+        include_bytes!("../../../std/data/spt_d1_ee_tail_multipoles.axes.json"),
     ),
     (
         "data/spt_d1_ee_tail_windows.csv",
-        include_str!("../../../std/data/spt_d1_ee_tail_windows.csv"),
+        include_bytes!("../../../std/data/spt_d1_ee_tail_windows.csv"),
     ),
     (
         "data/stars_47tuc_kowalski_opacity.axes.json",
-        include_str!("../../../std/data/stars_47tuc_kowalski_opacity.axes.json"),
+        include_bytes!("../../../std/data/stars_47tuc_kowalski_opacity.axes.json"),
     ),
     (
         "data/stars_47tuc_kowalski_opacity.table.json",
-        include_str!("../../../std/data/stars_47tuc_kowalski_opacity.table.json"),
+        include_bytes!("../../../std/data/stars_47tuc_kowalski_opacity.table.json"),
     ),
     (
         "data/stars_47tuc_salaris_peak.axes.json",
-        include_str!("../../../std/data/stars_47tuc_salaris_peak.axes.json"),
+        include_bytes!("../../../std/data/stars_47tuc_salaris_peak.axes.json"),
     ),
     (
         "data/stars_47tuc_salaris_peak.table.json",
-        include_str!("../../../std/data/stars_47tuc_salaris_peak.table.json"),
+        include_bytes!("../../../std/data/stars_47tuc_salaris_peak.table.json"),
     ),
     (
         "data/stars_pop_age_glazebrook.axes.json",
-        include_str!("../../../std/data/stars_pop_age_glazebrook.axes.json"),
+        include_bytes!("../../../std/data/stars_pop_age_glazebrook.axes.json"),
     ),
     (
         "data/stars_pop_age_glazebrook.table.json",
-        include_str!("../../../std/data/stars_pop_age_glazebrook.table.json"),
+        include_bytes!("../../../std/data/stars_pop_age_glazebrook.table.json"),
     ),
     (
         "data/stars_subgiant_bond_2013_errors.axes.json",
-        include_str!("../../../std/data/stars_subgiant_bond_2013_errors.axes.json"),
+        include_bytes!("../../../std/data/stars_subgiant_bond_2013_errors.axes.json"),
     ),
     (
         "data/stars_subgiant_bond_2013_errors.table.json",
-        include_str!("../../../std/data/stars_subgiant_bond_2013_errors.table.json"),
+        include_bytes!("../../../std/data/stars_subgiant_bond_2013_errors.table.json"),
     ),
     (
         "data/sz_tcmb_hurier_2014.axes.json",
-        include_str!("../../../std/data/sz_tcmb_hurier_2014.axes.json"),
+        include_bytes!("../../../std/data/sz_tcmb_hurier_2014.axes.json"),
     ),
     (
         "data/sz_tcmb_hurier_2014.csv",
-        include_str!("../../../std/data/sz_tcmb_hurier_2014.csv"),
+        include_bytes!("../../../std/data/sz_tcmb_hurier_2014.csv"),
     ),
     (
         "data/sz_tcmb_hurier_2014_covariance.csv",
-        include_str!("../../../std/data/sz_tcmb_hurier_2014_covariance.csv"),
+        include_bytes!("../../../std/data/sz_tcmb_hurier_2014_covariance.csv"),
     ),
     (
         "data/tdcosmo_lens_distance_bins.axes.json",
-        include_str!("../../../std/data/tdcosmo_lens_distance_bins.axes.json"),
+        include_bytes!("../../../std/data/tdcosmo_lens_distance_bins.axes.json"),
     ),
     (
         "data/tdcosmo_lens_distance_bins.table.json",
-        include_str!("../../../std/data/tdcosmo_lens_distance_bins.table.json"),
+        include_bytes!("../../../std/data/tdcosmo_lens_distance_bins.table.json"),
     ),
     (
         "data/tdcosmo_slacs_j0029.axes.json",
-        include_str!("../../../std/data/tdcosmo_slacs_j0029.axes.json"),
+        include_bytes!("../../../std/data/tdcosmo_slacs_j0029.axes.json"),
     ),
     (
         "data/tdcosmo_slacs_j0029.cov.json",
-        include_str!("../../../std/data/tdcosmo_slacs_j0029.cov.json"),
+        include_bytes!("../../../std/data/tdcosmo_slacs_j0029.cov.json"),
     ),
     (
         "data/tdcosmo_slacs_j0029.table.json",
-        include_str!("../../../std/data/tdcosmo_slacs_j0029.table.json"),
+        include_bytes!("../../../std/data/tdcosmo_slacs_j0029.table.json"),
     ),
     (
         "data/zfourge_2014.axes.json",
-        include_str!("../../../std/data/zfourge_2014.axes.json"),
+        include_bytes!("../../../std/data/zfourge_2014.axes.json"),
     ),
     (
         "data/zfourge_2014.cov.json",
-        include_str!("../../../std/data/zfourge_2014.cov.json"),
+        include_bytes!("../../../std/data/zfourge_2014.cov.json"),
     ),
     (
         "data/zfourge_2014.hod.json",
-        include_str!("../../../std/data/zfourge_2014.hod.json"),
+        include_bytes!("../../../std/data/zfourge_2014.hod.json"),
     ),
     (
         "data/zfourge_2014.table.json",
-        include_str!("../../../std/data/zfourge_2014.table.json"),
+        include_bytes!("../../../std/data/zfourge_2014.table.json"),
     ),
     (
         "math/proofs/equal_half_weights.lean",
-        include_str!("../../../std/math/proofs/equal_half_weights.lean"),
+        include_bytes!("../../../std/math/proofs/equal_half_weights.lean"),
     ),
 ];
 
 pub fn std_artifacts() -> BTreeMap<String, Vec<u8>> {
     EMBEDDED_STD_ARTIFACTS
         .iter()
-        .map(|(path, text)| (path.to_string(), text.as_bytes().to_vec()))
+        .map(|(path, bytes)| (path.to_string(), bytes.to_vec()))
         .collect()
 }
