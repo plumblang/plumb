@@ -201,6 +201,10 @@ fn scalar_role(obs: &ResolvedObservable) -> Option<String> {
 fn type_arg_dim(arg: &TypeArg) -> Option<DimRatVec> {
     match arg {
         TypeArg::Unit(u) => DimRatVec::from_unit_expr(u),
+        TypeArg::Scaled(s) => s
+            .unit
+            .as_ref()
+            .map_or(Some(DimRatVec::ZERO), DimRatVec::from_unit_expr),
         TypeArg::Name(p) if p.dotted() == "Dimensionless" => Some(DimRatVec::ZERO),
         TypeArg::Name(_) => None,
     }

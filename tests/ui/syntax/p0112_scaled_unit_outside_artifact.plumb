@@ -1,0 +1,4 @@
+-- expect: P0112 1e-8 erg/cm^2/s
+measurement peak: Vector[peak_axes, 1e-8 erg/cm^2/s] {
+  value peaks["Fpeak"]
+}

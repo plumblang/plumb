@@ -875,6 +875,25 @@ impl Type {
 pub enum TypeArg {
     Name(Path),
     Unit(UnitExpr),
+    Scaled(ScaledUnit),
+}
+
+/// A data column's printed scale: `1e-8 erg/cm^2/s`, or `1e-9 Dimensionless` when `unit` is `None`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScaledUnit {
+    pub scale: Decimal,
+    pub unit: Option<UnitExpr>,
+    pub span: Span,
+}
+
+impl TypeArg {
+    pub fn span(&self) -> Span {
+        match self {
+            TypeArg::Name(path) => path.span,
+            TypeArg::Unit(unit) => unit.span,
+            TypeArg::Scaled(scaled) => scaled.span,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

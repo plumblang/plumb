@@ -1044,6 +1044,10 @@ pub(super) fn unit_dim(unit: &UnitExpr) -> Dim {
 pub(super) fn type_arg_dim(arg: &TypeArg) -> Dim {
     match arg {
         TypeArg::Unit(unit) => unit_dim(unit),
+        TypeArg::Scaled(scaled) => scaled
+            .unit
+            .as_ref()
+            .map_or_else(Dim::dimensionless, unit_dim),
         TypeArg::Name(path) if path.dotted() == "Dimensionless" => Dim::dimensionless(),
         TypeArg::Name(_) => Dim::Any,
     }

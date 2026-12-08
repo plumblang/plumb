@@ -702,9 +702,21 @@ fn dump_type(ty: &Type) -> String {
     match ty {
         Type::Named { name, args, .. } => sexpr(
             "type",
-            std::iter::once(name.text.clone()).chain(args.iter().map(|arg| match arg {
-                TypeArg::Name(path) => path.dotted(),
-                TypeArg::Unit(unit) => sexpr("unit", [unit_text(unit)]),
+            std::iter::once(name.text.clone()).chain(args.iter().map(|arg| {
+                match arg {
+                    TypeArg::Name(path) => path.dotted(),
+                    TypeArg::Unit(unit) => sexpr("unit", [unit_text(unit)]),
+                    TypeArg::Scaled(scaled) => sexpr(
+                        "scaled",
+                        [
+                            decimal_text(&scaled.scale),
+                            scaled
+                                .unit
+                                .as_ref()
+                                .map_or_else(|| "Dimensionless".to_owned(), unit_text),
+                        ],
+                    ),
+                }
             })),
         ),
         Type::Unit(unit) => sexpr("unit", [unit_text(unit)]),

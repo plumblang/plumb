@@ -1,0 +1,2 @@
+-- expect: P0112 1e-8
+artifact peaks: Table[Dimensionless, 1e-8, keV] from "data/peaks.table.json" axes peak_axes

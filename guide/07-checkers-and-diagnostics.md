@@ -149,6 +149,7 @@ Run `plumb explain <CODE>` for details about a diagnostic you encountered.
 | `P0107` | `Juxtaposition` | Insert `*` between a number and an identifier or call (`2 * pi`, not `2 pi`). |
 | `P0108` | `MixedChain` | Keep comparison chains monotonic (`0 <= x <= 1`) or join with `and`. |
 | `P0109` | `LooseUnit` | Attach exponents directly to the unit (`2 kpc^2`) or parenthesize (`(2 kpc)^2`). |
+| `P0112` | `InvalidScaledUnit` | Write a scaled column unit as a positive decimal, a space and a unit, as in `1e-8 erg/cm^2/s`, and only among a `Table`, `CSV`, `FITS` or `Matrix` artifact's element types. |
 | `P0120` | `UnresolvedName` | Check spelling/qualification or add the missing `import`. A `...` role, prediction target, or rule input must be a declared `role`. |
 | `P0121` | `DuplicateDefinition` | Rename the colliding symbol (watch out for `std.core` constants like `c`, `h`, `G` when `import std.core` is active — or use selective imports!), or keep one claim discharging each premise. |
 | `P0124` | `UnknownUnit` | Use a symbol from the unit table in `plumb doc language`. For unlisted prefixes, write the scale explicitly, as in `1e-3 s`. |

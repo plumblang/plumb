@@ -257,6 +257,28 @@ fn fits_and_quoted_csv_pass_and_conflict_with_the_same_exact_covariance() {
 }
 
 #[test]
+fn scaled_fits_and_csv_columns_read_the_printed_numbers_times_the_scale() {
+    let fits = fits("GZIP_1", GZIP1, b"south    ");
+    let axes = axes();
+    let baseline = pure_check(SOURCE, &fits, CSV.as_bytes(), &axes);
+    let scaled = SOURCE
+        .replace("FITS[Dimensionless]", "FITS[1e-1 Dimensionless]")
+        .replace("CSV[Dimensionless]", "CSV[1e-1 Dimensionless]")
+        .replace("chi2 <= 5", "chi2 == 1/25");
+    let report = pure_check(&scaled, &fits, CSV.as_bytes(), &axes);
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+    assert_eq!(
+        report.findings["equal_checksums"].disposition.class_key(),
+        "conditional_result"
+    );
+    for name in ["fits_agreement", "csv_agreement"] {
+        assert_eq!(report.findings[name].measures["chi2"], "1/25");
+        assert_eq!(report.findings[name].disposition.class_key(), "compared");
+    }
+    assert_ne!(report.ir_sha256, baseline.ir_sha256);
+}
+
+#[test]
 fn malformed_formats_are_refused_during_lock_and_elaboration() {
     let valid_fits = fits("GZIP_1", GZIP1, b"south    ");
     let axes = axes();

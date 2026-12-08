@@ -89,6 +89,9 @@ Use `noise gaussian(precision = P)` when a release gives a symmetric positive
 definite inverse covariance in observation axis order. Plumb scores residuals
 with the precision directly and marginalizes omitted rows when masking.
 In a `Matrix`, use `includes` to list nuisances already in the Gaussian model.
+Keep numbers as printed and put a printed scale in the artifact's element type,
+as in `Table[Dimensionless, 1e-8 erg/cm^2/s]` or `Matrix[1e-4 m^2]`; reads give
+the exact physical quantity. Scaled units are refused elsewhere (`P0112`).
 An optional `"$schema"` string enables editor validation. In an `Axes` file,
 use the case-sensitive declared role name or its unique last segment. See the
 [artifact schemas](schemas/v1/) and [language reference](guide/03-language.md).

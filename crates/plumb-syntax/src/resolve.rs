@@ -2951,19 +2951,23 @@ impl<'a> Resolver<'a> {
                     ("Vector", Some(TypeArg::Name(path))) => {
                         self.require(path, Reference::AxesArtifact);
                     }
-                    ("Vector", Some(TypeArg::Unit(unit))) => self.diagnostics.push(error(
-                        Code::UnresolvedName,
-                        unit.span,
-                        "expected the name of an Axes artifact".into(),
-                    )),
+                    ("Vector", Some(arg @ (TypeArg::Unit(_) | TypeArg::Scaled(_)))) => {
+                        self.diagnostics.push(error(
+                            Code::UnresolvedName,
+                            arg.span(),
+                            "expected the name of an Axes artifact".into(),
+                        ))
+                    }
                     (_, Some(TypeArg::Name(path))) => {
                         self.role(path);
                     }
-                    (_, Some(TypeArg::Unit(unit))) => self.diagnostics.push(error(
-                        Code::UnresolvedName,
-                        unit.span,
-                        "expected the name of a declared role".into(),
-                    )),
+                    (_, Some(arg @ (TypeArg::Unit(_) | TypeArg::Scaled(_)))) => {
+                        self.diagnostics.push(error(
+                            Code::UnresolvedName,
+                            arg.span(),
+                            "expected the name of a declared role".into(),
+                        ))
+                    }
                     (_, None) => {}
                 }
                 if let Some(TypeArg::Name(path)) = args.get(1)

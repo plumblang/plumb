@@ -1465,13 +1465,6 @@ pub fn check_epistemics(
 // Declared roles
 // ---------------------------------------------------------------------------
 
-fn type_arg_span(arg: &TypeArg) -> Span {
-    match arg {
-        TypeArg::Name(path) => path.span,
-        TypeArg::Unit(unit) => unit.span,
-    }
-}
-
 fn axis_role_diagnostic(
     span: Span,
     context: &str,
@@ -1554,7 +1547,7 @@ fn check_declared_roles(
                 && !role.dim().compatible(&dim)
             {
                 diags.push(mismatch(
-                    type_arg_span(unit),
+                    unit.span(),
                     format!("`{}`", obs.name),
                     &dim,
                     &role.name,
@@ -1576,7 +1569,7 @@ fn check_declared_roles(
                     let role = &p.roles[key];
                     if p.fit_target(&obs.name).is_none() && !role.dim().compatible(&dim) {
                         diags.push(mismatch(
-                            type_arg_span(unit),
+                            unit.span(),
                             format!("`{}`", obs.name),
                             &dim,
                             &role.name,
@@ -5256,9 +5249,21 @@ fn c_type(ty: &Type) -> String {
     match ty {
         Type::Named { name, args, .. } => sexpr(
             "type",
-            std::iter::once(name.text.clone()).chain(args.iter().map(|arg| match arg {
-                TypeArg::Name(path) => path.dotted(),
-                TypeArg::Unit(unit) => c_unit(unit),
+            std::iter::once(name.text.clone()).chain(args.iter().map(|arg| {
+                match arg {
+                    TypeArg::Name(path) => path.dotted(),
+                    TypeArg::Unit(unit) => c_unit(unit),
+                    TypeArg::Scaled(scaled) => sexpr(
+                        "scaled",
+                        [
+                            format!("{}e{}", scaled.scale.digits, scaled.scale.exp10),
+                            scaled
+                                .unit
+                                .as_ref()
+                                .map_or_else(|| "Dimensionless".to_owned(), c_unit),
+                        ],
+                    ),
+                }
             })),
         ),
         Type::Unit(unit) => c_unit(unit),

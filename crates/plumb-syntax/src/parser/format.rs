@@ -1291,6 +1291,14 @@ pub fn type_text(ty: &Type) -> String {
             join(args.iter().map(|arg| match arg {
                 TypeArg::Name(path) => path.dotted(),
                 TypeArg::Unit(unit) => unit_text(unit),
+                TypeArg::Scaled(scaled) => format!(
+                    "{} {}",
+                    literal_text(&scaled.scale),
+                    scaled
+                        .unit
+                        .as_ref()
+                        .map_or_else(|| "Dimensionless".to_owned(), unit_text)
+                ),
             }))
         ),
         Type::Unit(unit) => unit_text(unit),

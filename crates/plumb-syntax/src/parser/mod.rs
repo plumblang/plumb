@@ -843,7 +843,9 @@ impl<'a> Parser<'a> {
     }
 
     fn artifact(&mut self) -> Parsed<ItemKind> {
-        let (name, ty) = self.typed_name()?;
+        let name = self.ident()?;
+        self.expect(TokenKind::Colon, "`:`")?;
+        let ty = self.ty_in(true)?;
         let mut pins = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         loop {
@@ -2162,9 +2164,18 @@ impl<'a> Parser<'a> {
     }
 
     fn ty(&mut self) -> Parsed<Type> {
+        self.ty_in(false)
+    }
+
+    fn ty_in(&mut self, artifact: bool) -> Parsed<Type> {
+        if self.at_scaled_unit(false) {
+            return Err(self.scaled_unit(false)?.1);
+        }
         let head = self.unit_or_ident()?;
         if let Some(open) = self.eat(TokenKind::LBracket) {
-            let args = self.list(Self::type_arg)?;
+            let element =
+                artifact && matches!(head.text.as_str(), "Table" | "CSV" | "FITS" | "Matrix");
+            let args = self.list(|parser| parser.type_arg_in(element))?;
             let end = self.close(TokenKind::RBracket, "`]`", open)?;
             let span = head.span.merge(end);
             return Ok(Type::Named {
@@ -2185,12 +2196,124 @@ impl<'a> Parser<'a> {
     }
 
     fn type_arg(&mut self) -> Parsed<TypeArg> {
+        self.type_arg_in(false)
+    }
+
+    fn type_arg_in(&mut self, element: bool) -> Parsed<TypeArg> {
+        if self.at_scaled_unit(element) {
+            return match self.scaled_unit(element)? {
+                (scaled, _) if element => Ok(TypeArg::Scaled(scaled)),
+                (_, misplaced) => Err(misplaced),
+            };
+        }
         let head = self.unit_or_ident()?;
         if !self.at(TokenKind::Dot) && self.is_unit_head(&head) {
             self.unit(head, None).map(TypeArg::Unit)
         } else {
             self.path_tail(head).map(TypeArg::Name)
         }
+    }
+
+    fn at_scaled_unit(&self, element: bool) -> bool {
+        let (number, after) = match self.current().kind {
+            TokenKind::Minus if self.next().kind == TokenKind::Number => {
+                (self.next(), self.lexed.tokens.get(self.cursor + 2))
+            }
+            TokenKind::Number => (self.current(), Some(self.next())),
+            _ => return false,
+        };
+        (element && self.file.slice(number.span) != "1")
+            || after.is_some_and(|after| {
+                let word = self.file.slice(after.span);
+                after.span.start != number.span.end
+                    && !after.newline_before
+                    && match after.kind {
+                        TokenKind::Ident => word == "Dimensionless" || is_known_unit(word),
+                        TokenKind::Number => word == "1",
+                        _ => false,
+                    }
+            })
+    }
+
+    /// Parses `<scale> <unit>` and returns it with the diagnostic for a scale outside an artifact element type.
+    fn scaled_unit(&mut self, element: bool) -> Parsed<(ScaledUnit, Box<Diagnostic>)> {
+        let refuse = |span: Span, message: String, help: &str| {
+            Box::new(Diagnostic::syntax_error(
+                Code::InvalidScaledUnit,
+                span,
+                message,
+                help,
+            ))
+        };
+        let minus = self.eat(TokenKind::Minus);
+        let number = self.advance();
+        if let Some(error) = self.lexical_error_at(number.end, Code::MalformedNumber) {
+            return Err(error);
+        }
+        let text = self.file.slice(number);
+        let scale = decimal(text).ok_or_else(|| {
+            Box::new(Diagnostic::syntax_error(
+                Code::MalformedNumber,
+                number,
+                "decimal exponent is out of range",
+                "use a decimal whose normalized exponent fits in a signed 32-bit integer",
+            ))
+        })?;
+        let shown = minus.map_or(number, |minus| minus.merge(number));
+        let shown_text = self.file.slice(shown).to_owned();
+        if element && (minus.is_some() || scale.digits == "0") {
+            return Err(refuse(
+                shown,
+                format!("a column scale must be positive, found `{shown_text}`"),
+                "write the positive factor printed in the source, such as `1e-8 erg/cm^2/s`",
+            ));
+        }
+        if self.at(TokenKind::Star) {
+            let star = self.current().span;
+            let mut error = refuse(
+                star,
+                format!("unexpected `*` after the scale `{shown_text}`"),
+                "write a scaled unit as the scale, a space and the unit, as in `1e-8 erg/cm^2/s`",
+            );
+            error.fix = Some(Fix {
+                span: Span::new(star.file, number.end, self.next().span.start),
+                replacement: " ".into(),
+                machine_applicable: true,
+            });
+            return Err(error);
+        }
+        let current = self.current();
+        let unit_follows = !current.newline_before
+            && current.span.start != number.end
+            && (current.kind == TokenKind::Ident
+                || (current.kind == TokenKind::Number
+                    && self.file.slice(current.span) == "1"
+                    && self.next().kind == TokenKind::Slash
+                    && self.next().span.start == current.span.end));
+        if !unit_follows {
+            return Err(refuse(
+                number,
+                format!("expected a unit or `Dimensionless` after the scale `{shown_text}`"),
+                "write `1e-9 Dimensionless` for a scaled dimensionless column or `1e-8 erg/cm^2/s` for a unitful one",
+            ));
+        }
+        let unit = if self.file.slice(current.span) == "Dimensionless" {
+            self.advance();
+            None
+        } else {
+            let head = self.unit_or_ident()?;
+            Some(self.unit(head, None)?)
+        };
+        let span = self.through(shown);
+        let plain = unit
+            .as_ref()
+            .map_or_else(|| "Dimensionless".to_owned(), format::unit_text);
+        let misplaced = refuse(
+            span,
+            "a scaled unit is allowed only in a `Table`, `CSV`, `FITS` or `Matrix` artifact's element types".into(),
+            &format!("use `{plain}` here; a scaled artifact column converts to it when read"),
+        );
+        Ok((ScaledUnit { scale, unit, span }, misplaced))
     }
 
     fn unit_or_ident(&mut self) -> Parsed<Ident> {

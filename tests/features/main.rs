@@ -11,6 +11,7 @@ mod non_rect_and_multi_coord;
 mod ode_surrogates;
 mod open_goals;
 mod quantified_quadrature;
+mod scaled_columns;
 mod scope_completeness;
 mod table_primitives;
 mod theory_composition;

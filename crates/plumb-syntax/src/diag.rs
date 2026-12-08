@@ -19,6 +19,7 @@ pub enum Code {
     LooseUnit = 109,
     MalformedGoal = 110,
     UnknownWord = 111,
+    InvalidScaledUnit = 112,
     UnresolvedName = 120,
     DuplicateDefinition = 121,
     UnknownImport = 122,
@@ -69,6 +70,7 @@ impl Code {
         Code::LooseUnit,
         Code::MalformedGoal,
         Code::UnknownWord,
+        Code::InvalidScaledUnit,
         Code::UnresolvedName,
         Code::DuplicateDefinition,
         Code::UnknownImport,
@@ -148,6 +150,9 @@ impl Code {
             }
             Code::UnknownWord => {
                 "Use one of the spellings listed in the diagnostic for this clause."
+            }
+            Code::InvalidScaledUnit => {
+                "A scaled unit states the factor printed with a data column, as in `Table[Dimensionless, 1e-8 erg/cm^2/s]` or `1e-9 Dimensionless`. Write a positive decimal scale, a space and a unit or `Dimensionless`, without `*`. Use it only among the element types of a `Table`, `CSV`, `FITS` or `Matrix` artifact. Every read of the column is the exact physical quantity in the plain unit, so use the plain unit everywhere else."
             }
             Code::UnresolvedName => {
                 "Check the spelling and qualification of the name, then declare it in scope or import the module that provides it."

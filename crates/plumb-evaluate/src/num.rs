@@ -250,8 +250,18 @@ pub fn unit_symbol_scale(units: &Units, sym: &str) -> Option<UnitScale> {
 pub(crate) fn type_arg_scale(units: &Units, arg: &TypeArg) -> Option<UnitScale> {
     match arg {
         TypeArg::Unit(unit) => unit_scale(units, unit),
+        TypeArg::Scaled(scaled) => {
+            let unit = match &scaled.unit {
+                Some(unit) => unit_scale(units, unit)?,
+                None => UnitScale::one(),
+            };
+            Some(UnitScale {
+                exact: q_from_decimal(&scaled.scale)? * unit.exact,
+                pi_pow: unit.pi_pow,
+            })
+        }
         TypeArg::Name(path) if path.dotted() == "Dimensionless" => Some(UnitScale::one()),
-        _ => None,
+        TypeArg::Name(_) => None,
     }
 }
 

@@ -1,0 +1,2 @@
+-- expect: P0112 1e-9 Dimensionless
+def amplitude(a_s: 1e-9 Dimensionless) = a_s
