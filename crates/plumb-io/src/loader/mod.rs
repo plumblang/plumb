@@ -193,6 +193,19 @@ impl LoaderError {
     }
 }
 
+pub fn embedded_std_lock_sha256() -> &'static str {
+    static DIGEST: OnceLock<String> = OnceLock::new();
+    DIGEST.get_or_init(|| sha256_hex(EMBEDDED_STD_LOCK.as_bytes()))
+}
+
+/// Every module's pinned digest, which equals the SHA-256 of its text once the pins are verified.
+fn module_digests(lock: &Lockfile) -> BTreeMap<String, String> {
+    lock.modules
+        .iter()
+        .map(|(name, pin)| (name.clone(), pin.sha256.clone()))
+        .collect()
+}
+
 #[doc(hidden)]
 pub fn verify_embedded_std_lock() -> Result<Lockfile, LoaderError> {
     let lock: Lockfile = parse_json_strict(EMBEDDED_STD_LOCK.as_bytes(), "embedded std lock")
@@ -231,6 +244,7 @@ pub fn verify_embedded_std_lock() -> Result<Lockfile, LoaderError> {
 pub struct EmbeddedStd {
     pub lock_sha256: String,
     pub modules: BTreeMap<String, SourceFile>,
+    module_sha256: BTreeMap<String, String>,
     pub parses: ParseCache,
     pub store: MemoryStore,
     artifact_kinds: OnceLock<Option<BTreeMap<String, ArtifactFormats>>>,
@@ -259,7 +273,8 @@ impl EmbeddedStd {
             );
         }
         Ok(Self {
-            lock_sha256: sha256_hex(EMBEDDED_STD_LOCK.as_bytes()),
+            lock_sha256: embedded_std_lock_sha256().to_owned(),
+            module_sha256: module_digests(&lock),
             modules,
             parses,
             store,
@@ -286,7 +301,8 @@ impl EmbeddedStd {
             );
         }
         Ok(Self {
-            lock_sha256: sha256_hex(EMBEDDED_STD_LOCK.as_bytes()),
+            lock_sha256: embedded_std_lock_sha256().to_owned(),
+            module_sha256: module_digests(&lock),
             modules: std_modules(),
             parses: ParseCache::default(),
             store,
@@ -360,8 +376,16 @@ pub fn sealed_bundle_matches_verified() -> Result<bool, LoaderError> {
             verified.store.shared_bytes(sha).map(|b| &**b)
                 == sealed.store.shared_bytes(sha).map(|b| &**b)
         });
+    let pinned = |std: &EmbeddedStd| {
+        std.modules.len() == std.module_sha256.len()
+            && std.modules.iter().all(|(name, source)| {
+                std.module_sha256.get(name) == Some(&sha256_hex(source.text.as_bytes()))
+            })
+    };
     Ok(verified.lock_sha256 == sealed.lock_sha256
         && verified.modules == sealed.modules
+        && pinned(&verified)
+        && pinned(&sealed)
         && same_blobs
         && verified.artifact_kinds().is_some()
         && verified.artifact_kinds() == sealed.artifact_kinds())
@@ -1067,7 +1091,7 @@ fn load_library(
     } else {
         None
     };
-    let (mut std_sources, std_entry, mut store, std_lock_sha256, mut parses) =
+    let (mut std_sources, std_entry, mut store, std_lock_sha256, mut parses, std_digests) =
         match std_root.as_deref() {
             Some(root) => {
                 let mut library = load_and_verify_lockfile(root, STD_LOCK)?;
@@ -1092,6 +1116,7 @@ fn load_library(
                     library.store,
                     library.lock_sha256,
                     library.parses,
+                    module_digests(&library.lockfile),
                 )
             }
             None => {
@@ -1102,6 +1127,7 @@ fn load_library(
                     embedded.store.clone(),
                     embedded.lock_sha256.clone(),
                     embedded.parses.clone(),
+                    embedded.module_sha256.clone(),
                 )
             }
         };
@@ -1361,7 +1387,7 @@ fn load_library(
             store.insert_path(relative, sha256_hex(&bytes), bytes);
         }
     }
-    let inputs_sha256 = hash_inputs(&entry_file, &modules, &store);
+    let inputs_sha256 = hash_inputs(&entry_file, &modules, &store, &std_digests);
     Ok(LoadedProgram {
         parses,
         workspace_root,
@@ -1795,6 +1821,7 @@ fn hash_inputs(
     entry: &SourceFile,
     modules: &BTreeMap<String, SourceFile>,
     store: &MemoryStore,
+    std_digests: &BTreeMap<String, String>,
 ) -> String {
     use std::fmt::Write as _;
 
@@ -1803,7 +1830,11 @@ fn hash_inputs(
     for (name, file) in std::iter::once(("", entry))
         .chain(modules.iter().map(|(name, source)| (name.as_str(), source)))
     {
-        let sha256 = sha256_hex(file.text.as_bytes());
+        // Every std source was verified against, or sealed with, the pin it is looked up by.
+        let sha256 = match std_digests.get(name) {
+            Some(pinned) if is_std_module(name) => pinned.clone(),
+            _ => sha256_hex(file.text.as_bytes()),
+        };
         writeln!(&mut manifest, "{name} {sha256}").expect("write to String");
     }
     for (path, sha256) in store.path_pins() {

@@ -405,3 +405,45 @@ fn serve_answers_a_request_whose_worker_dies_mid_request_and_restarts_it() {
     assert_eq!(again["result"], first["result"]);
     session.finish();
 }
+
+#[test]
+fn serve_rereads_data_edited_in_place_between_requests() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("ws");
+    fs::create_dir_all(root.join("data")).unwrap();
+    fs::copy(
+        "examples/statistics/table_folds.plumb",
+        root.join("folds.plumb"),
+    )
+    .unwrap();
+    for file in ["sn.axes.json", "sn.table.json"] {
+        fs::copy(
+            Path::new("examples/data").join(file),
+            root.join("data").join(file),
+        )
+        .unwrap();
+    }
+    let table = root.join("data/sn.table.json");
+    let cli_cache = tmp.path().join("cli-cache");
+    let mut session = Session::start(&root, &tmp.path().join("cache"));
+    let before = session.call(1, "check", json!({"target": "folds.plumb"}));
+    assert_eq!(
+        before["result"]["findings"]["redshift_checksum"]["disposition"]["outcome"]["outcome"],
+        "conditional_result"
+    );
+
+    let modified = fs::metadata(&table).unwrap().modified().unwrap();
+    let text = fs::read_to_string(&table).unwrap();
+    fs::write(&table, text.replacen("\"0.3473\"", "\"0.3474\"", 1)).unwrap();
+    let file = fs::File::options().write(true).open(&table).unwrap();
+    file.set_modified(modified).unwrap();
+    assert_eq!(fs::metadata(&table).unwrap().len(), text.len() as u64);
+
+    let after = session.call(2, "check", json!({"target": "folds.plumb"}));
+    assert_ne!(after["result"], before["result"], "same size and mtime");
+    assert_eq!(
+        after["result"],
+        cli(&root, &cli_cache, &["check", "--no-cache", "folds.plumb"])
+    );
+    session.finish();
+}

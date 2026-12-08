@@ -739,11 +739,11 @@ pub fn open_embedded_std(target: &Path, cache: bool) {
     else {
         return;
     };
-    let lock = crate::evidence::sha256_hex(EMBEDDED_STD_LOCK.as_bytes());
-    if disk.std_sealed(&lock) {
+    let lock = crate::loader::embedded_std_lock_sha256();
+    if disk.std_sealed(lock) {
         let _ = crate::loader::sealed_embedded_std();
     } else if embedded_std().is_ok() {
-        disk.save_std_seal(&lock);
+        disk.save_std_seal(lock);
     }
 }
 
