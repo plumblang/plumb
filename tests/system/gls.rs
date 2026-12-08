@@ -28,6 +28,21 @@ fn case(src: &str) -> Case {
         .with_artifact("design", b"1,1,1\n0,1,2\n".to_vec())
 }
 #[test]
+fn fit_refuses_a_design_matrix_with_an_element_unit() {
+    let typed = SOURCE.replace(
+        "design: CSV layout",
+        "design: CSV[1e-1 Dimensionless] layout",
+    );
+    let report = case(&typed).check();
+    let fit = &report.report.findings["ladder"];
+    assert!(
+        matches!(&fit.disposition, plumb::domain::Disposition::Blocked { reason, .. }
+            if *reason == plumb::domain::RefusalReason::Unsupported),
+        "{fit:?}"
+    );
+}
+
+#[test]
 fn fit_language_and_affine_emissions() {
     let report = case(SOURCE).check();
     report.assert_clean();

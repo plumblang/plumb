@@ -307,6 +307,16 @@ compare joint: a, b ~ zero accept chi2 < 1 by gaussian_ldlt
         "Matrix from \"p.json\" axes left_axis",
     );
     score(&checked(&exact, &store), "joint", q_int(0), "compared");
+    let typed = checked(
+        &exact.replace("cross: Matrix from", "cross: Matrix[Dimensionless] from"),
+        &store,
+    );
+    assert!(
+        matches!(&typed.findings["joint"].disposition, Disposition::Blocked { reason, .. }
+            if *reason == RefusalReason::Unsupported),
+        "{:?}",
+        typed.findings["joint"]
+    );
     let report = checked(source, &store);
     let joint = &report.findings["joint"];
     assert!(

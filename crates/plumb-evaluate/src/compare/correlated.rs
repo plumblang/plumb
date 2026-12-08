@@ -132,6 +132,13 @@ pub(super) fn assemble(
                 }
                 let name = path.dotted();
                 let art = &prog.resolved.artifacts[&name];
+                if matches!(&art.ty, Type::Named { args, .. } if !args.is_empty()) {
+                    return Err(Halt::Blocked(
+                        RefusalReason::Unsupported,
+                        Some(name),
+                        "a cross covariance reads matrix entries in the row and column units; declare it as a bare `Matrix`".into(),
+                    ));
+                }
                 let (ax, bx) = match art.axes.as_slice() {
                     [ax] => (ax, ax),
                     [ax, bx] => (ax, bx),

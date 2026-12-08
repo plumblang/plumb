@@ -272,6 +272,19 @@ fn axis_error() -> Halt {
 }
 fn matrix_data(prog: &ElaboratedProgram, path: &Path) -> Run<(Vec<Vec<Q>>, String)> {
     let key = path.dotted();
+    if prog
+        .resolved
+        .artifacts
+        .get(&key)
+        .is_some_and(|art| matches!(&art.ty, Type::Named { args, .. } if !args.is_empty()))
+    {
+        return Err(Halt::Blocked(
+            RefusalReason::Unsupported,
+            Some(key),
+            "a fit reads design and basis matrix entries as printed; declare it as a bare `Matrix`"
+                .into(),
+        ));
+    }
     match prog.artifacts.get(&key) {
         Some(LoadedArtifact::Dense(d, source, _)) if d.shape.len() == 2 => {
             let mut rows = Vec::new();
