@@ -74,8 +74,7 @@ def slsn_phase_grid(phase: d, lower: d, width: d): d = let g0 = lower in let g1 
 def slsn_peak_phase(energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): d = let t0 = 6 / 5 * diffusion in let s0 = slsn_400_ab_slope(t0, energy, spin_time, diffusion, speed, floor) in let t1 = 3 / 2 * diffusion in let s1 = slsn_400_ab_slope(t1, energy, spin_time, diffusion, speed, floor) in let t2 = slsn_phase_grid(t1 - s1 * (t1 - t0) / (s1 - s0), diffusion / 2, 2 * diffusion) in let s2 = slsn_400_ab_slope(t2, energy, spin_time, diffusion, speed, floor) in let t3 = slsn_phase_grid(t2 - s2 * (t2 - t1) / (s2 - s1), diffusion / 2, 2 * diffusion) in let s3 = slsn_400_ab_slope(t3, energy, spin_time, diffusion, speed, floor) in let t4 = slsn_phase_grid(t3 - s3 * (t3 - t2) / (s3 - s2), diffusion / 2, 2 * diffusion) in if s0 < 0 mag/d and s1 > 0 mag/d then if slsn_400_ab_slope(t4 - 0.001 d, energy, spin_time, diffusion, speed, floor) < 0 mag/d and slsn_400_ab_slope(t4 + 0.001 d, energy, spin_time, diffusion, speed, floor) > 0 mag/d then t4 else 1 d / 0 else 1 d / 0
 
 -- Photometry calls the certified phase rather than reading a role, so a
--- predicted peak phase cannot stand in for the certificate. Exact engine
--- parameters let one evaluation of the phase serve both photometry rules.
+-- predicted peak phase cannot stand in for the certificate.
 def slsn_certified_phase(period: ms, field: gauss, ejecta: Msun, speed: km/s, kappa: cm^2/g, floor: K): d = slsn_peak_phase(slsn_rotational_energy(period), slsn_spin_down_time(period, field), slsn_diffusion_time(ejecta, speed, kappa), speed, floor)
 
 def slsn_certified_peak_400(period: ms, field: gauss, ejecta: Msun, speed: km/s, kappa: cm^2/g, floor: K): mag = slsn_400_ab_magnitude(slsn_certified_phase(period, field, ejecta, speed, kappa, floor), slsn_rotational_energy(period), slsn_spin_down_time(period, field), slsn_diffusion_time(ejecta, speed, kappa), speed, floor)

@@ -58,6 +58,18 @@ compare compatible_with_inserra_line: population_residual ~ magnetar_event
   expect compared
   by gaussian_ldlt
 
+-- Ejecta speed from a 5e51 erg kinetic energy, v = sqrt(2 E / M), about 10,028 km/s.
+theory energetic_ejecta_event extends magnetar_event {
+  predict slsn_engine.ejecta_speed = sqrt(2 * 5e51 erg / (5 Msun))
+}
+
+compare energetic_ejecta_on_inserra_line: population_residual ~ energetic_ejecta_event
+  at period = 2 ms
+  assuming regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
 compare faint_at_matched_decline: population_residual ~ magnetar_event
   at period = 5 ms
   assuming regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population

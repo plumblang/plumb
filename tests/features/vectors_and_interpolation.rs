@@ -696,6 +696,29 @@ compare difference : observed ~ model
 }
 
 #[test]
+fn equal_interval_arguments_do_not_identify_calls() {
+    let source = format!(
+        r#"{SCALAR_OBSERVATION}
+def f(x : Dimensionless) = x
+theory model {{
+  x : Dimensionless
+  y : Dimensionless
+  predict demo.value = f(x) - f(y)
+}}
+compare distinct : observed ~ model
+  at x = sqrt(2), y = sqrt(2 + 1e-60)
+  accept chi2 <= 1e-100
+  by gaussian_ldlt
+"#
+    );
+    class(
+        &checked(&source, &MemoryStore::default()),
+        "distinct",
+        "unresolved",
+    );
+}
+
+#[test]
 fn symbolic_integrals_preserve_interpolation_uncertainty() {
     let report = checked(
         &format!(

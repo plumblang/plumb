@@ -3013,12 +3013,28 @@ impl<'e> Ev<'e> {
         Ok((value, before != self.cx.uncertain_interpolations.get()))
     }
 
-    pub(super) fn call_key<T: Field>(qual: &str, vals: &BTreeMap<String, T>) -> Option<String> {
+    /// Equal interval arguments share an enclosure, but only exact arguments make the result an
+    /// identity: independent quantities can carry equal intervals.
+    pub(super) fn call_key<T: Field>(
+        qual: &str,
+        vals: &BTreeMap<String, T>,
+    ) -> Option<(String, bool)> {
+        let mut exact = true;
         let args = vals
             .values()
-            .map(|v| v.constant().and_then(|c| c.exact().map(q_canonical)))
+            .map(|v| {
+                let value = v.constant()?;
+                Some(value.exact().map_or_else(
+                    || {
+                        exact = false;
+                        let iv = value.iv();
+                        format!("[{},{}]", q_canonical(&iv.lo), q_canonical(&iv.hi))
+                    },
+                    q_canonical,
+                ))
+            })
             .collect::<Option<Vec<String>>>()?;
-        Some(format!("{qual}({})", args.join(",")))
+        Some((format!("{qual}({})", args.join(",")), exact))
     }
 
     pub(super) fn deeper(&self) -> EvalResult<u32> {
@@ -3063,7 +3079,7 @@ impl<'e> Ev<'e> {
     pub(super) fn keyed_eval<T: Field>(
         &self,
         body: &Expr,
-        key: Option<String>,
+        key: Option<(String, bool)>,
         env: Env<T>,
     ) -> EvalResult<T> {
         self.keyed_eval_in(body, key, &env)
@@ -3072,11 +3088,16 @@ impl<'e> Ev<'e> {
     fn keyed_eval_in<T: Field>(
         &self,
         body: &Expr,
-        key: Option<String>,
+        key: Option<(String, bool)>,
         env: &Env<T>,
     ) -> EvalResult<T> {
-        let key = key.map(|k| format!("{k}|{:?}|{}", body.span, self.plan.is_some()));
-        if let Some(k) = &key
+        let key = key.map(|(k, identity)| {
+            (
+                format!("{k}|{:?}|{}", body.span, self.plan.is_some()),
+                identity,
+            )
+        });
+        if let Some((k, _)) = &key
             && let Some(hit) = T::recall(self.cx, k)
         {
             return Ok(hit);
@@ -3084,15 +3105,15 @@ impl<'e> Ev<'e> {
         let reads = self.cx.row_reads.get();
         let interpolations = self.cx.uncertain_interpolations.get();
         let mut out = self.eval(body, env)?;
-        if let Some(k) = key
+        if let Some((k, identity)) = key
             && interpolations == self.cx.uncertain_interpolations.get()
         {
             if reads == self.cx.row_reads.get() {
-                if out.key().is_none() {
+                if identity && out.key().is_none() {
                     out = out.with_key(k.clone());
                 }
                 out.remember(self.cx, k);
-            } else if out.key().is_none() {
+            } else if identity && out.key().is_none() {
                 // Keep exact self-cancellation (e.g. f(x) - f(x)) within a single row without sharing across rows.
                 out = out.with_key(format!("{k}|row:{:?}", self.row.map(|r| r.index)));
             }
