@@ -99,6 +99,7 @@ pub struct Report {
     pub backend_point: Option<plumb_domain::verdict::BackendPoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit_summary: Option<plumb_domain::AuditSummary>,
+    pub axiom_summary: plumb_domain::assumption::AxiomSummary,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open_goals: Vec<plumb_domain::OpenGoal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -119,11 +120,7 @@ impl Report {
         AuditBody {
             backend_point: self.backend_point.clone(),
             audit_summary: self.audit_summary.clone(),
-            axiom_summary: plumb_evaluate::ledger::axiom_report(
-                self.findings.values().map(|f| &f.assumptions),
-                None,
-            )
-            .summary(),
+            axiom_summary: self.axiom_summary.clone(),
             open_goals: self.open_goals.clone(),
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: self.ir_sha256.clone(),
@@ -1052,6 +1049,11 @@ pub fn check_with_memo(
     Report {
         backend_point: None,
         audit_summary,
+        axiom_summary: plumb_evaluate::ledger::axiom_report(
+            findings.values().map(|f| &f.assumptions),
+            None,
+        )
+        .summary(),
         open_goals,
         scope_id: audit.map(|a| a.scope.to_owned()),
         scope_notes: elaborated
@@ -1482,6 +1484,7 @@ pub fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
     Report {
         backend_point: None,
         audit_summary: None,
+        axiom_summary: Default::default(),
         open_goals: Vec::new(),
         scope_id: None,
         scope_notes: BTreeMap::new(),

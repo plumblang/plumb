@@ -214,6 +214,25 @@ fn audits_report_the_assumptions_of_the_referee_and_the_candidate() {
     let report = axioms(CANDIDATE, &["--scope", "std.gravity.cassini"]);
     assert_eq!(ids(&report, "open_premises"), ["regime.ppn_metric"]);
     assert_eq!(ids(&report, "empirical_floor"), ["stat.ppn_marginal"]);
+
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("candidate.plumb"), CANDIDATE).unwrap();
+    let audit = |args: &[&str]| {
+        let out = cli(dir.path(), args);
+        assert!(out.status.success(), "{out:?}");
+        out
+    };
+    let scope = ["--scope", "std.gravity.cassini"];
+    audit(&[&["audit", "candidate.plumb", "--out", "run"][..], &scope].concat());
+    let receipt: Value =
+        serde_json::from_slice(&fs::read(dir.path().join("run/receipt.json")).unwrap()).unwrap();
+    assert_eq!(
+        receipt["body"]["axiom_summary"]["open_premise_ids"],
+        serde_json::json!(["regime.ppn_metric"])
+    );
+    let json = audit(&[&["--json", "audit", "candidate.plumb"][..], &scope].concat());
+    let report: Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(report["axiom_summary"], receipt["body"]["axiom_summary"]);
 }
 
 #[test]
@@ -237,6 +256,14 @@ fn receipts_and_reports_carry_the_axiom_summary() {
             "open_premise_ids": ["numeric.series_cutoff"]
         })
     );
+    for _ in 0..2 {
+        let json = cli(dir.path(), &["--json", "check", "main.plumb"]);
+        let report: Value = serde_json::from_slice(&json.stdout).unwrap();
+        assert_eq!(
+            report["axiom_summary"], receipt["body"]["axiom_summary"],
+            "{report}"
+        );
+    }
     let report = fs::read_to_string(dir.path().join("run/report.md")).unwrap();
     assert!(
         report.contains(
