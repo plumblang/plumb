@@ -64,6 +64,7 @@ units {
   GeV = 1e9 eV "SI prefix giga."
   TeV = 1e12 eV "SI prefix tera."
   mK = 1e-3 K "SI prefix milli."
+  uK = 1e-6 K "SI prefix micro."
   rad = 648000 / pi * 1 arcsec "SI 2019 coherent derived unit of plane angle."
   deg = pi / 180 * 1 rad "SI Brochure (2019): 1 deg = pi/180 rad."
   mas = 1e-3 arcsec "SI prefix milli."

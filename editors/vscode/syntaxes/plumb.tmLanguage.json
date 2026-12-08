@@ -695,7 +695,7 @@
       ]
     },
     "bracket-unit": {
-      "match": "(?<=\\])[ \\t]*((?:1|m|km|um|nm|cm|mm|fm|AU|pc|kpc|Mpc|s|ms|us|ns|d|yr|Gyr|Hz|kHz|MHz|GHz|kg|g|Msun|J|erg|eV|meV|keV|MeV|GeV|TeV|mag|K|mK|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|gauss|barn|mbarn|ubarn|nbarn|pbarn|fbarn|Jy|mJy|kJy|mol)(?![\\w.])(?:\\^-?[0-9]+)?(?:[*/](?!1)(?:1|m|km|um|nm|cm|mm|fm|AU|pc|kpc|Mpc|s|ms|us|ns|d|yr|Gyr|Hz|kHz|MHz|GHz|kg|g|Msun|J|erg|eV|meV|keV|MeV|GeV|TeV|mag|K|mK|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|gauss|barn|mbarn|ubarn|nbarn|pbarn|fbarn|Jy|mJy|kJy|mol)(?![\\w.])(?:\\^-?[0-9]+)?)*)",
+      "match": "(?<=\\])[ \\t]*((?:1|m|km|um|nm|cm|mm|fm|AU|pc|kpc|Mpc|s|ms|us|ns|d|yr|Gyr|Hz|kHz|MHz|GHz|kg|g|Msun|J|erg|eV|meV|keV|MeV|GeV|TeV|mag|K|mK|uK|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|gauss|barn|mbarn|ubarn|nbarn|pbarn|fbarn|Jy|mJy|kJy|mol)(?![\\w.])(?:\\^-?[0-9]+)?(?:[*/](?!1)(?:1|m|km|um|nm|cm|mm|fm|AU|pc|kpc|Mpc|s|ms|us|ns|d|yr|Gyr|Hz|kHz|MHz|GHz|kg|g|Msun|J|erg|eV|meV|keV|MeV|GeV|TeV|mag|K|mK|uK|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|gauss|barn|mbarn|ubarn|nbarn|pbarn|fbarn|Jy|mJy|kJy|mol)(?![\\w.])(?:\\^-?[0-9]+)?)*)",
       "captures": {
         "1": { "name": "keyword.other.unit.plumb" }
       }
@@ -719,7 +719,7 @@
       }
     },
     "number": {
-      "match": "(?<![\\w.])([0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(?:[ \\t]*((?:(?<=[ \\t])1?/(?![A-Za-z_]\\w*[ \\t]*[.\\[(]))?(?!1)(?:1|m|km|um|nm|cm|mm|fm|AU|pc|kpc|Mpc|s|ms|us|ns|d|yr|Gyr|Hz|kHz|MHz|GHz|kg|g|Msun|J|erg|eV|meV|keV|MeV|GeV|TeV|mag|K|mK|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|gauss|barn|mbarn|ubarn|nbarn|pbarn|fbarn|Jy|mJy|kJy|mol)(?![\\w.])(?:\\^-?[0-9]+)?(?:[*/](?!1)(?:1|m|km|um|nm|cm|mm|fm|AU|pc|kpc|Mpc|s|ms|us|ns|d|yr|Gyr|Hz|kHz|MHz|GHz|kg|g|Msun|J|erg|eV|meV|keV|MeV|GeV|TeV|mag|K|mK|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|gauss|barn|mbarn|ubarn|nbarn|pbarn|fbarn|Jy|mJy|kJy|mol)(?![\\w.])(?:\\^-?[0-9]+)?)*))?",
+      "match": "(?<![\\w.])([0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(?:[ \\t]*((?:(?<=[ \\t])1?/(?![A-Za-z_]\\w*[ \\t]*[.\\[(]))?(?!1)(?:1|m|km|um|nm|cm|mm|fm|AU|pc|kpc|Mpc|s|ms|us|ns|d|yr|Gyr|Hz|kHz|MHz|GHz|kg|g|Msun|J|erg|eV|meV|keV|MeV|GeV|TeV|mag|K|mK|uK|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|gauss|barn|mbarn|ubarn|nbarn|pbarn|fbarn|Jy|mJy|kJy|mol)(?![\\w.])(?:\\^-?[0-9]+)?(?:[*/](?!1)(?:1|m|km|um|nm|cm|mm|fm|AU|pc|kpc|Mpc|s|ms|us|ns|d|yr|Gyr|Hz|kHz|MHz|GHz|kg|g|Msun|J|erg|eV|meV|keV|MeV|GeV|TeV|mag|K|mK|uK|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|gauss|barn|mbarn|ubarn|nbarn|pbarn|fbarn|Jy|mJy|kJy|mol)(?![\\w.])(?:\\^-?[0-9]+)?)*))?",
       "captures": {
         "1": { "name": "constant.numeric.decimal.plumb" },
         "2": { "name": "keyword.other.unit.plumb" }
@@ -793,7 +793,7 @@
         { "name": "support.type.plumb", "match": "(?<![\\w.])(?:Scalar|Vector|Matrix|Table|Axes|Function|Theory|Dimensionless)\\b" },
         {
           "name": "keyword.other.unit.plumb",
-          "match": "(?<![\\w.])(?:1|m|km|um|nm|cm|mm|fm|AU|pc|kpc|Mpc|s|ms|us|ns|d|yr|Gyr|Hz|kHz|MHz|GHz|kg|g|Msun|J|erg|eV|meV|keV|MeV|GeV|TeV|mag|K|mK|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|gauss|barn|mbarn|ubarn|nbarn|pbarn|fbarn|Jy|mJy|kJy|mol)(?![\\w.])(?:\\^-?[0-9]+)?(?:[*/](?!1)(?:1|m|km|um|nm|cm|mm|fm|AU|pc|kpc|Mpc|s|ms|us|ns|d|yr|Gyr|Hz|kHz|MHz|GHz|kg|g|Msun|J|erg|eV|meV|keV|MeV|GeV|TeV|mag|K|mK|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|gauss|barn|mbarn|ubarn|nbarn|pbarn|fbarn|Jy|mJy|kJy|mol)(?![\\w.])(?:\\^-?[0-9]+)?)*"
+          "match": "(?<![\\w.])(?:1|m|km|um|nm|cm|mm|fm|AU|pc|kpc|Mpc|s|ms|us|ns|d|yr|Gyr|Hz|kHz|MHz|GHz|kg|g|Msun|J|erg|eV|meV|keV|MeV|GeV|TeV|mag|K|mK|uK|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|gauss|barn|mbarn|ubarn|nbarn|pbarn|fbarn|Jy|mJy|kJy|mol)(?![\\w.])(?:\\^-?[0-9]+)?(?:[*/](?!1)(?:1|m|km|um|nm|cm|mm|fm|AU|pc|kpc|Mpc|s|ms|us|ns|d|yr|Gyr|Hz|kHz|MHz|GHz|kg|g|Msun|J|erg|eV|meV|keV|MeV|GeV|TeV|mag|K|mK|uK|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|gauss|barn|mbarn|ubarn|nbarn|pbarn|fbarn|Jy|mJy|kJy|mol)(?![\\w.])(?:\\^-?[0-9]+)?)*"
         },
         { "include": "#namespace-prefix" },
         { "name": "variable.other.constant.reference.plumb", "match": "[A-Za-z_]\\w*" },

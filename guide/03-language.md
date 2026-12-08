@@ -53,7 +53,7 @@ Plumb accepts the unit symbols in this table. For a prefix absent from the table
 | Electromagnetism | `A`, `C`, `V`, `Ohm`, `T`, `gauss` |
 | Amount | `mol` |
 | Magnitude | `mag` |
-| Temperature | `K`, `mK` |
+| Temperature | `K`, `mK`, `uK` |
 | Angle | `arcsec`, `mas`, `uas`, `deg`, `rad` |
 
 Join compound unit symbols without spaces, as in `km/s/Mpc`, `kg*m^2/s`, or `m/s^2`. Write reciprocal units as `1/yr` or `yr^-1`, for example `2 1/yr` or `2 yr^-1`.

@@ -47,10 +47,10 @@ static bool scan_symbol(TSLexer *lexer) {
       "AU",    "pc",   "kpc",   "Mpc",  "s",     "ms",     "us",    "ns",
       "d",     "yr",   "Gyr",   "Hz",   "kHz",   "MHz",    "GHz",   "kg",
       "g",     "Msun", "J",     "erg",  "eV",    "meV",    "keV",   "MeV",
-      "GeV",   "TeV",  "mag",   "K",    "mK",    "arcsec", "mas",   "uas",
-      "deg",   "rad",  "N",     "W",    "Pa",    "A",      "C",     "V",
-      "Ohm",   "T",    "gauss", "barn", "mbarn", "ubarn",  "nbarn", "pbarn",
-      "fbarn", "Jy",   "mJy",   "kJy",  "mol"};
+      "GeV",   "TeV",  "mag",   "K",    "mK",    "uK",     "arcsec", "mas",
+      "uas",   "deg",  "rad",   "N",    "W",     "Pa",     "A",     "C",
+      "V",     "Ohm",  "T",     "gauss", "barn", "mbarn",  "ubarn", "nbarn",
+      "pbarn", "fbarn", "Jy",   "mJy",  "kJy",   "mol"};
   char symbol[8];
   if (!scan_word(lexer, symbol, sizeof(symbol)))
     return false;

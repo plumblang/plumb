@@ -221,6 +221,11 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         name: "millikelvin",
     },
     UnitDef {
+        symbol: "uK",
+        dimension: Dimension::Temperature,
+        name: "microkelvin",
+    },
+    UnitDef {
         symbol: "arcsec",
         dimension: Dimension::Angle,
         name: "arcsecond",
