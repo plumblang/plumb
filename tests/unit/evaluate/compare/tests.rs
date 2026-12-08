@@ -1513,7 +1513,7 @@ fn non_positive_sigma_is_refused_before_squaring() {
 
 fn elaborated(src: String) -> ElaboratedProgram {
     std::thread::Builder::new()
-        .stack_size(64 << 20)
+        .stack_size(2 << 20)
         .spawn(move || {
             let file = SourceFile::with_id(FileId(0), "deep.plumb", src);
             let parsed = parse(&file);

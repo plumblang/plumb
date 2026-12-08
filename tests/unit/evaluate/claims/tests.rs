@@ -921,3 +921,55 @@ theory candidate extends baseline {
         );
     }
 }
+
+#[test]
+fn expressions_at_the_nesting_limits_evaluate_on_a_small_stack() {
+    let lets: String = (1..56)
+        .map(|k| format!("let y{k} = y{} + x in ", k - 1))
+        .collect();
+    let constant_lets: String = (1..56)
+        .map(|k| format!("let y{k} = y{} + 1 in ", k - 1))
+        .collect();
+    let parens = (0..30).fold("x".to_string(), |e, _| format!("(1 + {e})"));
+    let [sum, longest_sum] = [120, 190].map(|n| vec!["1"; n].join(" + "));
+    let mut source = String::new();
+    for method in ["interval_enclosure", "exact_symbolic", "exact_rational"] {
+        writeln!(
+            source,
+            "claim constant_lets_{method} : (let y0 = 1 in {constant_lets}y55) == 56 by {method}
+claim sum_{method} : {sum} == 120 by {method}
+claim longest_sum_{method} : {longest_sum} == 190 by {method}"
+        )
+        .unwrap();
+    }
+    for method in ["interval_enclosure", "exact_symbolic"] {
+        writeln!(
+            source,
+            "claim lets_{method} : forall x in [0, 1], (let y0 = x in {lets}y55) >= 0 by {method}
+claim parens_{method} : forall x in [0, 1], {parens} >= 30 by {method}"
+        )
+        .unwrap();
+    }
+    let results = std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(move || findings(&source))
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(results.len(), 13);
+    for (name, finding) in &results {
+        if name.starts_with("longest_sum") {
+            assert!(
+                matches!(
+                    finding.disposition,
+                    Disposition::Evaluated {
+                        outcome: Outcome::Unresolved { .. }
+                    }
+                ),
+                "{name}: {finding:?}"
+            );
+        } else {
+            assert_class(finding, "conditional_result");
+        }
+    }
+}
