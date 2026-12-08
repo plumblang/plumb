@@ -57,7 +57,7 @@ Every piece gives a surrogate for every state. The pieces must tile the interval
 The claim holds when, for every parameter point in the box, the system has a unique solution on the interval and every component stays within `error` of its surrogate. Plumb certifies this in three steps:
 
 - It differentiates each surrogate exactly and encloses its residual, the surrogate's derivative minus `F` evaluated on the surrogates, on adaptively split cells of the time-parameter box. Every enclosure must lie within `residual`.
-- It bounds the logarithmic norm (the largest row sum of the Jacobian of `F`, counting the diagonal entry with its sign and the others by magnitude, each scaled by the ratio of the error bounds) over the tube within `error` of the surrogates.
+- It bounds the logarithmic norm (the largest row sum of the Jacobian of `F`, counting the diagonal entry with its sign and the others by magnitude, each scaled by the ratio of the error bounds) over the tube within `error` of the surrogates. For a single state, it can also split the tube across the state axis to tighten an inconclusive contraction bound.
 - It chains a Grönwall bound across the cells, starting from the surrogates' miss at the initial values. The bound, as a fraction of each state's `error`, must stay strictly below 1. The true solution therefore never leaves the tube, which also proves that it exists and is unique.
 - With pieces, each piece starts from the error certified at the end of the previous piece plus the jump between the two surrogates at the knot.
 

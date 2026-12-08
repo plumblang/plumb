@@ -174,6 +174,36 @@ claim dimensional:
 }
 
 #[test]
+fn a_stiff_rational_ode_contracts_across_a_wide_tube() {
+    let report = report(
+        r#"
+def rate(y) = -1e9 * y / (1 + 100 * y)
+
+claim contraction:
+  ode t in [0, 2] { y' = rate(y) from 0 within 0.008 }
+    on [0, 1] { y approx 0 } residual <= 1e-12, error <= 0.009
+    on [1, 2] { y approx 0 } residual <= 1e-12, error <= 1e-12
+  by ode_residual
+
+claim outside:
+  ode t in [0, 1] { y' = rate(y) from 0.0091 approx 0 }
+  residual <= 1e-12, error <= 0.009
+  by ode_residual
+
+claim pole:
+  ode t in [0, 1] { y' = rate(y) from 0 approx 0 }
+  residual <= 1e-12, error <= 0.011
+  by ode_residual
+"#,
+    );
+    expect(&report, "contraction", "conditional_result");
+    let log_norm = q_from_str(&report.findings["contraction"].measures["log_norm.hi"]).unwrap();
+    assert!(log_norm < q_from_str("-1e6").unwrap());
+    expect(&report, "outside", "conflict");
+    refused(&report, "pole", RefusalReason::DomainViolation);
+}
+
+#[test]
 fn states_of_different_dimensions_carry_their_own_bounds() {
     let report = report(
         r#"

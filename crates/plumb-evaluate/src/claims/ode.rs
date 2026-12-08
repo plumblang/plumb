@@ -6,7 +6,7 @@
 //! weighted logarithmic norm mu = max_i (J_ii + sum_{j != i} |J_ij| delta_j / delta_i) is bounded
 //! above by interval evaluation. While the solution stays in T, D+E <= mu E + rho with
 //! rho = max_i |r_i| / delta_i, so on a slab of width h starting from E <= E0
-//!   E(t) <= (E0 + rho h) max(1, exp(mu h))   and   E(end) <= E0 exp(mu h) + rho h max(1, exp(mu h)).
+//!   E(end) <= E0 exp(mu h) + rho h phi(mu h), where phi(z) = (exp(z) - 1) / z.
 //! A chained bound strictly below 1 keeps the solution inside T on the whole piece, so it exists,
 //! is unique and stays within delta of the surrogate. The next piece starts from the end error
 //! plus the jump between the surrogates at the knot.
@@ -14,6 +14,7 @@
 use super::*;
 use crate::num::TaylorModel;
 use plumb_syntax::ast::Ode;
+use std::cell::OnceCell;
 
 const ORDER: u8 = 5;
 const MAX_ODE_CELLS: usize = 4_096;
@@ -268,7 +269,21 @@ impl OdeCertificate {
                 let iv = tube
                     .as_ref()
                     .and_then(|tube| entry.interval_with(&self.intervals(cell, tube)));
-                let value = meet(tm, iv)?;
+                let mut value = match (tm, iv) {
+                    (Some(tm), Some(iv)) => Some(tm.intersection(&iv)?),
+                    (tm, iv) => tm.or(iv),
+                };
+                if self.states.len() == 1
+                    && value.as_ref().is_none_or(|v| v.hi.is_positive())
+                    && let Some(tube) = &tube
+                    && let Some(refined) = self.refine_scalar_slope(cell, &tube[0])
+                {
+                    value = Some(match value {
+                        Some(coarse) => coarse.intersection(&refined)?,
+                        None => refined,
+                    });
+                }
+                let value = value?;
                 sum += if i == j {
                     value.hi
                 } else {
@@ -278,6 +293,36 @@ impl OdeCertificate {
             worst = Some(worst.map_or(sum.clone(), |w| w.max(sum)));
         }
         worst
+    }
+
+    /// Refining only the state box controls dependency in rational Jacobians even when
+    /// time and parameters are already points. Every part of the tube must be enclosed.
+    fn refine_scalar_slope(&self, cell: &[Interval], tube: &Interval) -> Option<Interval> {
+        const MAX_DEPTH: u8 = 4;
+        let slope = |range| {
+            let states = [range];
+            self.jacobian[0][0].interval_with(&self.intervals(cell, &states))
+        };
+        if !slope(Interval::point(tube.midpoint()))?.hi.is_negative() {
+            return None;
+        }
+        let mut pending = vec![(tube.clone(), 0)];
+        let mut hull: Option<Interval> = None;
+        while let Some((range, depth)) = pending.pop() {
+            let bound = slope(range.clone());
+            if let Some(bound) = bound
+                && (depth == MAX_DEPTH || !bound.hi.is_positive())
+            {
+                hull = Some(hull.map_or_else(|| bound.clone(), |h| h.hull(&bound)));
+            } else if depth < MAX_DEPTH && !range.is_point() {
+                let mid = range.midpoint();
+                pending.push((Interval::new(mid.clone(), range.hi), depth + 1));
+                pending.push((Interval::new(range.lo, mid), depth + 1));
+            } else {
+                return None;
+            }
+        }
+        hull
     }
 
     /// Each state's hull over the tube around its surrogates on every piece, where the certificate
@@ -476,13 +521,15 @@ impl OdeCertificate {
                     ));
                 }
                 let point = self.point(&cell);
-                let (along, at_point) = (self.along(piece, &cell), self.along(piece, &point));
+                let along = self.along(piece, &cell);
+                let at_point = OnceCell::new();
+                let at_point = || at_point.get_or_init(|| self.along(piece, &point));
                 let ranges: Option<Vec<Interval>> = (0..self.states.len())
                     .map(|i| self.residual(piece, i, &cell, &along))
                     .collect();
                 let Some(ranges) = ranges else {
                     for (i, state) in self.states.iter().enumerate() {
-                        if self.residual(piece, i, &point, &at_point).is_none() {
+                        if self.residual(piece, i, &point, at_point()).is_none() {
                             return Err(OdeVerdict::Undefined(format!(
                                 "the residual of `{}` is undefined at {}",
                                 display_name(state),
@@ -500,7 +547,7 @@ impl OdeCertificate {
                     .all(|(r, epsilon)| upper_abs(r) <= *epsilon)
                 {
                     for (i, state) in self.states.iter().enumerate() {
-                        if let Some(value) = self.residual(piece, i, &point, &at_point)
+                        if let Some(value) = self.residual(piece, i, &point, at_point())
                             && value.abs().lo > piece.epsilon[i]
                         {
                             return Err(OdeVerdict::Violated(format!(
@@ -518,7 +565,7 @@ impl OdeCertificate {
                     continue;
                 }
                 let Some(log_norm) = self.log_norm(piece, &cell, &along) else {
-                    if self.log_norm(piece, &point, &at_point).is_none() {
+                    if self.log_norm(piece, &point, at_point()).is_none() {
                         return Err(OdeVerdict::Undefined(format!(
                             "the right-hand side has no certified Lipschitz bound (a bounded Jacobian) within the error bound of the surrogate at {}",
                             self.describe(&point)
@@ -643,7 +690,14 @@ fn gronwall(accepted: &[Accepted], start: Q) -> Option<(Q, Q, Q)> {
         log_norm_max = Some(log_norm_max.map_or(log_norm.clone(), |m| m.max(log_norm.clone())));
         let h = b - a;
         let z = &log_norm * &h;
-        let growth = Interval::point(z.clone()).try_exp()?;
+        // For a strongly contracting slab, exp(z) is between 0 and exp(-128).
+        // The zero lower endpoint also gives phi(z) <= -1/z without cancellation.
+        let cut = q_int(-128);
+        let growth = if z < cut {
+            Interval::new(q_zero(), Interval::point(cut).exp().hi)
+        } else {
+            Interval::point(z.clone()).try_exp()?
+        };
         // phi(z) <= max(1, exp(z)) also holds where the quotient's enclosure is too wide.
         let mut phi = growth.hi.clone().max(q_one());
         if !z.is_zero() {
