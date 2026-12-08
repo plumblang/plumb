@@ -17,6 +17,18 @@ pub enum AssumptionKind {
 }
 
 impl AssumptionKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PhysicalOntology => "physical_ontology",
+            Self::RegimeApproximation => "regime_approximation",
+            Self::NumericalApproximation => "numerical_approximation",
+            Self::CalibrationAndInstrument => "calibration_and_instrument",
+            Self::StatisticalModel => "statistical_model",
+            Self::MathematicalPremise => "mathematical_premise",
+            Self::ParameterDomain => "parameter_domain",
+        }
+    }
+
     /// Kinds a passing claim of the stated proposition can discharge.
     pub fn dischargeable(self) -> bool {
         matches!(

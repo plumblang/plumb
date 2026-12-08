@@ -655,7 +655,11 @@ fn only_a_premise_the_module_may_discharge_suggests_checkers() {
         .into_iter()
         .find(|g| g.target() == "regime.linear")
         .unwrap();
-    assert_eq!(goal.next_step(), goal.summary);
+    assert_eq!(goal.next_step(), None);
+    assert_eq!(
+        goal.assumption_kind,
+        Some(plumb::domain::AssumptionKind::RegimeApproximation)
+    );
     assert_eq!(
         goal.summary,
         "`regime.linear` (regime_approximation) is not discharged: Linear response suffices."
@@ -832,8 +836,10 @@ fn goals_are_sorted_deterministically_and_round_trip_strictly() {
     let table = markdown.find("## Open Goals").unwrap();
     let coverage = markdown.find("## Coverage").unwrap();
     assert!(summary < table && table < coverage, "{markdown}");
+    assert!(markdown.contains("| Kind | Block / Target | Missing / Kind | Suggested Next Step |"));
     assert!(
-        markdown.contains("| Kind | Block / Target | Missing / Revoked | Suggested Next Step |")
+        markdown.contains("| `RegimeApproximation` | — |"),
+        "{markdown}"
     );
     assert!(markdown.contains("`regime.compression`, `regime.template`"));
 
@@ -850,6 +856,7 @@ fn goals_are_sorted_deterministically_and_round_trip_strictly() {
         terminal.contains("  - missing_prediction frozen::speed_block / probe.speed"),
         "{terminal}"
     );
+    assert!(!terminal.contains("  - unproved_assumption"), "{terminal}");
 }
 
 #[test]
@@ -871,6 +878,11 @@ fn plumb_goals_prints_a_grouped_list_and_strict_json() {
         assert!(out.status.success(), "{args:?} {out:?}");
         String::from_utf8(out.stdout).unwrap()
     };
+    let checked = run(&["check", "module.plumb"]);
+    assert!(
+        checked.contains("goals        open=1  missing_prediction=1\n  - missing_prediction ratio_fit / probe.ratio: predict `probe.ratio` from `proposal`\n"),
+        "{checked}"
+    );
     let text = run(&["goals", "module.plumb"]);
     assert!(text.contains("missing_prediction (1)"), "{text}");
     assert!(

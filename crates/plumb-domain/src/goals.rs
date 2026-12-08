@@ -1,3 +1,4 @@
+use crate::AssumptionKind;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -172,6 +173,9 @@ pub struct OpenGoal {
     pub theory: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing_premises: Vec<String>,
+    /// The kind of the premise an `unproved_assumption` goal names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assumption_kind: Option<AssumptionKind>,
     /// The observations of the deepest tier the promotion reaches.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub promotion_targets: Vec<String>,
@@ -196,6 +200,7 @@ impl OpenGoal {
             coordinate_axes: Vec::new(),
             theory: None,
             missing_premises: Vec::new(),
+            assumption_kind: None,
             promotion_targets: Vec::new(),
             resolution_paths: Vec::new(),
             summary,
@@ -204,19 +209,23 @@ impl OpenGoal {
 
     /// The role, observation, check or assumption the goal names, from its `id`.
     pub fn target(&self) -> &str {
-        let prefix = format!(
-            "goal:{}:{}:",
-            self.block.as_deref().unwrap_or("module"),
-            self.kind.as_str()
-        );
-        self.id.strip_prefix(&prefix).unwrap_or(&self.id)
+        self.id
+            .strip_prefix("goal:")
+            .and_then(|s| s.strip_prefix(self.block.as_deref().unwrap_or("module")))
+            .and_then(|s| s.strip_prefix(':'))
+            .and_then(|s| s.strip_prefix(self.kind.as_str()))
+            .and_then(|s| s.strip_prefix(':'))
+            .unwrap_or(&self.id)
     }
 
-    /// The text of the first resolution path, or the summary when none applies.
-    pub fn next_step(&self) -> String {
-        self.resolution_paths
-            .first()
-            .map_or_else(|| self.summary.clone(), ResolutionPath::text)
+    /// The text of the first resolution path.
+    pub fn next_step(&self) -> Option<String> {
+        self.resolution_paths.first().map(ResolutionPath::text)
+    }
+
+    /// Whether the goal blocks a verdict or names a step that closes it.
+    pub fn actionable(&self) -> bool {
+        self.kind != GoalKind::UnprovedAssumption || !self.resolution_paths.is_empty()
     }
 }
 

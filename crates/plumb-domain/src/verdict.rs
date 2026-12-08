@@ -85,6 +85,28 @@ pub enum RefusalReason {
     AmbiguousBridge,
 }
 
+impl RefusalReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::MissingBridge => "missing_bridge",
+            Self::MissingAsset => "missing_asset",
+            Self::MissingAssumption => "missing_assumption",
+            Self::BackendUnavailable => "backend_unavailable",
+            Self::Unsupported => "unsupported",
+            Self::DomainViolation => "domain_violation",
+            Self::IncompatibleConditioning => "incompatible_conditioning",
+            Self::UnknownDatasetDependence => "unknown_dataset_dependence",
+            Self::UnspecifiedUncertainty => "unspecified_uncertainty",
+            Self::AxisMismatch => "axis_mismatch",
+            Self::NonPositiveDefiniteCovariance => "non_positive_definite_covariance",
+            Self::UnconsumedBias => "unconsumed_bias",
+            Self::BlockedByUpstream => "blocked_by_upstream",
+            Self::CircularCalibration => "circular_calibration",
+            Self::AmbiguousBridge => "ambiguous_bridge",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UnresolvedReason {

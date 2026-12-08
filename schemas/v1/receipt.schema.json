@@ -152,6 +152,7 @@
         "coordinate_axes": {"type": "array", "items": {"type": "string"}},
         "theory": {"type": "string"},
         "missing_premises": {"type": "array", "items": {"type": "string"}},
+        "assumption_kind": {"$ref": "#/$defs/assumption/properties/kind"},
         "promotion_targets": {"type": "array", "items": {"type": "string"}},
         "resolution_paths": {"type": "array", "items": {"$ref": "#/$defs/resolution_path"}},
         "summary": {"type": "string"}

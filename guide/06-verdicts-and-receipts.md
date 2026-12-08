@@ -178,7 +178,9 @@ therefore have fewer goals than blocked checks.
 Each goal has a stable `id` of the form `goal:<block>:<kind>:<target>`, where
 the target is the role, observation or check. Goals are sorted by kind, block,
 observation and `id`. `report.md` shows them in an **Open Goals** table under
-the audit summary, and `plumb audit` prints their count and the first three.
+the audit summary, where an `unproved_assumption` goal shows the premise's
+kind. `plumb check` and `plumb audit` print the goal counts and the first three
+goals that block a verdict or have a next step; run `plumb goals` for the rest.
 
 Run `plumb goals` to get only the work list:
 

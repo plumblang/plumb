@@ -67,31 +67,20 @@ fn unproved_assumption_goals<'a>(
         .open_premises
         .into_iter()
         .map(|assumption| {
-            let kind = serde_json::to_value(assumption.kind)
-                .ok()
-                .and_then(|v| v.as_str().map(str::to_owned))
-                .unwrap_or_default();
-            let mut summary = format!("`{}` ({kind}) is not discharged", assumption.id);
+            let mut summary = format!(
+                "`{}` ({}) is not discharged",
+                assumption.id,
+                assumption.kind.as_str()
+            );
             if !assumption.statement.is_empty() {
                 summary.push_str(&format!(": {}", assumption.statement));
             }
             let mut goal =
                 OpenGoal::new(GoalKind::UnprovedAssumption, None, &assumption.id, summary);
-            if entry_can_discharge(p, &assumption.id) {
-                let checkers: &[&str] = match assumption.kind {
-                    AssumptionKind::MathematicalPremise => &[
-                        "lean",
-                        "exact_symbolic",
-                        "interval_enclosure",
-                        "sos_certificate",
-                    ],
-                    _ => &[
-                        "certified_quadrature",
-                        "ode_residual",
-                        "interval_enclosure",
-                        "lean",
-                    ],
-                };
+            goal.assumption_kind = Some(assumption.kind);
+            if let Some(checkers) = discharge_checkers(assumption.kind)
+                && entry_can_discharge(p, &assumption.id)
+            {
                 goal.resolution_paths = vec![ResolutionPath::DischargeAssumption {
                     needs_statement: p
                         .assumptions
@@ -104,6 +93,28 @@ fn unproved_assumption_goals<'a>(
             goal
         })
         .collect()
+}
+
+fn discharge_checkers(kind: AssumptionKind) -> Option<&'static [&'static str]> {
+    match kind {
+        AssumptionKind::MathematicalPremise => Some(&[
+            "lean",
+            "exact_symbolic",
+            "interval_enclosure",
+            "sos_certificate",
+        ]),
+        AssumptionKind::NumericalApproximation => Some(&[
+            "certified_quadrature",
+            "ode_residual",
+            "interval_enclosure",
+            "lean",
+        ]),
+        AssumptionKind::PhysicalOntology
+        | AssumptionKind::RegimeApproximation
+        | AssumptionKind::CalibrationAndInstrument
+        | AssumptionKind::StatisticalModel
+        | AssumptionKind::ParameterDomain => None,
+    }
 }
 
 fn root_cause<'a>(findings: &'a BTreeMap<String, Finding>, id: &'a str) -> &'a str {
@@ -124,13 +135,6 @@ fn root_cause<'a>(findings: &'a BTreeMap<String, Finding>, id: &'a str) -> &'a s
         current = upstream;
     }
     current
-}
-
-fn reason_text(reason: RefusalReason) -> String {
-    serde_json::to_value(reason)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .unwrap_or_default()
 }
 
 struct Goals<'a> {
@@ -170,7 +174,7 @@ impl Goals<'_> {
                     .filter(|name| self.program.resolved.observables.contains_key(*name))
                     .map(str::to_owned)
                     .or_else(|| self.single_observation());
-                vec![self.missing_data(observation, &reason_text(*reason), detail.clone())]
+                vec![self.missing_data(observation, reason.as_str(), detail.clone())]
             }
             Disposition::Blocked {
                 reason: RefusalReason::MissingBridge,
@@ -328,7 +332,6 @@ impl Goals<'_> {
                     ),
                     _ => detail.to_owned(),
                 };
-                // A refused route is the referee's to fix, so the candidate's own bridge comes first.
                 let refused = finding.measures.get("supersession.refused");
                 if let Some(refusal) = refused {
                     summary.push_str(&format!(
@@ -340,10 +343,10 @@ impl Goals<'_> {
                 if let Some(o) = &observation
                     && !premises.is_empty()
                 {
-                    goal.resolution_paths.push(ResolutionPath::GrantPremises {
+                    let grant = ResolutionPath::GrantPremises {
                         observation: o.clone(),
                         missing_premises: premises.clone(),
-                    });
+                    };
                     let promotion =
                         promotion_chain(self.program, self.scope, self.id, o, &premises);
                     if let Some(deepest) = promotion.tiers.last() {
@@ -379,8 +382,11 @@ impl Goals<'_> {
                     if let Some(ambiguous) = &promotion.ambiguous {
                         goal.summary.push_str(&format!("; {}", ambiguous.detail()));
                     }
-                    if refused.is_none() {
-                        goal.resolution_paths.rotate_left(1);
+                    // A refused route is the referee's to fix, so the candidate's own grant comes first.
+                    if refused.is_some() {
+                        goal.resolution_paths.insert(0, grant);
+                    } else {
+                        goal.resolution_paths.push(grant);
                     }
                 }
                 goal.observation = observation;

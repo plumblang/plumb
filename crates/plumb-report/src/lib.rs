@@ -112,8 +112,8 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
                 a.relabeled_assumptions.join(", ")
             ));
         }
-        write_goal_summary(&mut out, &body.open_goals);
     }
+    write_goal_summary(&mut out, &body.open_goals);
     if !body.expectations.is_empty() {
         let passed = body.expectations.values().filter(|&&ok| ok).count();
         let total = body.expectations.len();
@@ -205,18 +205,19 @@ fn write_goal_summary(out: &mut String, goals: &[OpenGoal]) {
         goals.len(),
         goal_counts(goals)
     ));
-    for goal in goals.iter().take(TOP_GOALS) {
+    let actionable: Vec<_> = goals.iter().filter(|g| g.actionable()).collect();
+    for goal in actionable.iter().take(TOP_GOALS) {
         out.push_str(&format!(
             "  - {} {}: {}\n",
             goal.kind.as_str(),
             goal_target(goal),
-            goal.next_step()
+            goal.next_step().unwrap_or_else(|| goal.summary.clone())
         ));
     }
-    if goals.len() > TOP_GOALS {
+    if actionable.len() > TOP_GOALS {
         out.push_str(&format!(
             "  ... {} more; run `plumb goals` for the full list\n",
-            goals.len() - TOP_GOALS
+            actionable.len() - TOP_GOALS
         ));
     }
 }
@@ -250,6 +251,19 @@ pub fn render_goals(goals: &[OpenGoal]) -> String {
     out
 }
 
+/// The kind as a `.plumb` declaration spells it; a generated parameter box has no spelling.
+fn kind_name(kind: AssumptionKind) -> &'static str {
+    match kind {
+        AssumptionKind::PhysicalOntology => "PhysicalOntology",
+        AssumptionKind::RegimeApproximation => "RegimeApproximation",
+        AssumptionKind::NumericalApproximation => "NumericalApproximation",
+        AssumptionKind::CalibrationAndInstrument => "CalibrationAndInstrument",
+        AssumptionKind::StatisticalModel => "StatisticalModel",
+        AssumptionKind::MathematicalPremise => "MathematicalPremise",
+        AssumptionKind::ParameterDomain => "parameter box",
+    }
+}
+
 fn markdown_cell(text: &str) -> String {
     text.replace('|', "\\|").replace('\n', " ")
 }
@@ -259,16 +273,17 @@ fn write_goal_table(out: &mut String, goals: &[OpenGoal]) {
         return;
     }
     out.push_str(&format!(
-        "## Open Goals\n\n{} open: {}\n\n| Kind | Block / Target | Missing / Revoked | Suggested Next Step |\n| --- | --- | --- | --- |\n",
+        "## Open Goals\n\n{} open: {}\n\n| Kind | Block / Target | Missing / Kind | Suggested Next Step |\n| --- | --- | --- | --- |\n",
         goals.len(),
         goal_counts(goals)
     ));
     for goal in goals {
         let missing = if goal.missing_premises.is_empty() {
-            match (&goal.role, &goal.expected_unit) {
-                (Some(role), Some(unit)) => {
+            match (&goal.role, &goal.expected_unit, goal.assumption_kind) {
+                (Some(role), Some(unit), _) => {
                     format!("`{role}`{}", plumb_domain::goals::unit_suffix(unit))
                 }
+                (_, _, Some(kind)) => format!("`{}`", kind_name(kind)),
                 _ => String::new(),
             }
         } else {
@@ -279,7 +294,8 @@ fn write_goal_table(out: &mut String, goals: &[OpenGoal]) {
             goal.kind.as_str(),
             markdown_cell(&goal_target(goal)),
             markdown_cell(&missing),
-            markdown_cell(&goal.next_step()),
+            goal.next_step()
+                .map_or_else(|| "—".to_owned(), |step| markdown_cell(&step)),
         ));
     }
     out.push('\n');

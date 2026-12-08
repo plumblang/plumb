@@ -460,8 +460,8 @@ fn observations_a_budget_runs_together_are_one_promotion_hop() {
         "{goal:#?}"
     );
     assert_eq!(
-        goal.next_step(),
-        "test against `raw` and `raw_b` together instead of `summary` (via `supersedes_for`)"
+        goal.next_step().as_deref(),
+        Some("test against `raw` and `raw_b` together instead of `summary` (via `supersedes_for`)")
     );
 }
 
