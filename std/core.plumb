@@ -13,6 +13,7 @@ assumptions StatisticalModel {
 }
 
 -- Unit scales in Plumb's coherent units. The symbols and their dimensions are built in; each scale here is exact.
+-- Base units: the coherent unit of each dimension, declared without a scale.
 units {
   m "SI 2019 base unit of length."
   s "SI 2019 base unit of time."
@@ -24,6 +25,7 @@ units {
   mag "Astronomical (Pogson) magnitude, Plumb's coherent logarithmic unit."
 }
 
+-- Derived units: each scale is built from other units and std.core conventions.
 units {
   km = 1e3 m "SI prefix kilo."
   cm = 1e-2 m "SI prefix centi."
