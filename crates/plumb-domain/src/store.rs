@@ -5,8 +5,8 @@ pub trait ArtifactStore {
     fn sha256_for_path(&self, _path: &str) -> Option<&str> {
         None
     }
-    /// Whether the store computed `sha256` itself from the bytes it serves for it.
-    fn hashed(&self, _sha256: &str) -> bool {
+    /// Whether the bytes served for `sha256` have already been verified against that digest.
+    fn digest_verified(&self, _sha256: &str) -> bool {
         false
     }
     /// The FITS decoding of the bytes of `sha256` with `cfg`, when the store already made it.

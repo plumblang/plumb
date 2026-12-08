@@ -354,9 +354,12 @@ measurement vector : deep = 1 +- 1 {
             .sha256_for_path("data/desi_bao.table.json")
             .unwrap()
             .to_string();
-        assert!(store.hashed(&pin));
+        assert!(store.digest_verified(&pin));
         store.insert(pin.clone(), b"{\"tampered\": true}".to_vec());
-        assert!(!store.hashed(&pin), "replaced bytes are hashed again");
+        assert!(
+            !store.digest_verified(&pin),
+            "replaced bytes are hashed again"
+        );
         let r = run_with(text, &store);
         r.code_at(Code::ArtifactHashMismatch, "\"data/desi_bao.table.json\"");
         assert!(matches!(

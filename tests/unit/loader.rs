@@ -187,8 +187,10 @@ mod tests {
             .filter(|s| !s.is_empty())
         {
             let blob = embedded.store.shared_bytes(sha256).unwrap();
+            assert!(embedded.store.digest_verified(sha256));
             for store in [&first.store, &second.store, &disk.store] {
                 assert!(Arc::ptr_eq(blob, store.shared_bytes(sha256).unwrap()));
+                assert!(store.digest_verified(sha256));
             }
         }
     }

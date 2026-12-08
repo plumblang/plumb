@@ -273,7 +273,8 @@ impl EmbeddedStd {
                 .artifacts
                 .get(path)
                 .ok_or_else(|| LoaderError::EmbeddedStdLock(path.into()))?;
-            store.insert_path(
+            // Only handed out by `embedded_std` after full verification or an authenticated seal.
+            store.insert_verified_path(
                 format!("{STD_ARTIFACT_PREFIX}{path}"),
                 pin.sha256.clone(),
                 bytes,
@@ -340,7 +341,7 @@ impl EmbeddedStd {
         path: &str,
         formats: Option<&ArtifactFormats>,
         bytes: &[u8],
-    ) -> Option<(&str, &Arc<[u8]>)> {
+    ) -> Option<(&str, &Arc<[u8]>, bool)> {
         if self.artifact_kinds()?.get(path) != formats {
             return None;
         }
@@ -348,7 +349,7 @@ impl EmbeddedStd {
             .store
             .sha256_for_path(&format!("{STD_ARTIFACT_PREFIX}{path}"))?;
         let blob = self.store.shared_bytes(sha256)?;
-        (**blob == *bytes).then_some((sha256, blob))
+        (**blob == *bytes).then_some((sha256, blob, self.store.digest_verified(sha256)))
     }
 }
 
@@ -603,8 +604,12 @@ fn load_artifact_pins<'a>(
         };
         let length = bytes.len() as u64;
         let digest = match shared {
-            Some((digest, blob)) => {
-                store.insert_path(key, digest, Arc::clone(blob));
+            Some((digest, blob, verified)) => {
+                if verified {
+                    store.insert_verified_path(key, digest, Arc::clone(blob));
+                } else {
+                    store.insert_path(key, digest, Arc::clone(blob));
+                }
                 digest.to_owned()
             }
             None => store.insert_hashed(key, bytes),

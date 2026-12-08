@@ -35,7 +35,7 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone, Default)]
 pub struct MemoryStore {
-    /// Bytes by digest, and whether the store computed that digest from them itself.
+    /// Bytes by digest, and whether those bytes have already been verified against that digest.
     blobs: BTreeMap<String, (Arc<[u8]>, bool)>,
     paths: BTreeMap<String, String>,
     /// FITS decodings made while validating the bytes of a digest, so elaboration need not repeat them.
@@ -76,6 +76,18 @@ impl MemoryStore {
         self.blobs.insert(sha, (bytes.into(), false));
     }
 
+    #[doc(hidden)]
+    pub fn insert_verified_path(
+        &mut self,
+        path: impl Into<String>,
+        sha256: impl Into<String>,
+        bytes: impl Into<Arc<[u8]>>,
+    ) {
+        let sha = sha256.into();
+        self.paths.insert(path.into(), sha.clone());
+        self.blobs.insert(sha, (bytes.into(), true));
+    }
+
     pub fn remove_path(&mut self, path: &str) -> Option<String> {
         self.paths.remove(path)
     }
@@ -110,7 +122,7 @@ impl MemoryStore {
             other
                 .blobs
                 .iter()
-                .map(|(k, (v, hashed))| (k.clone(), (Arc::clone(v), *hashed))),
+                .map(|(k, (v, verified))| (k.clone(), (Arc::clone(v), *verified))),
         );
         self.fits
             .extend(other.fits.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -126,8 +138,10 @@ impl ArtifactStore for MemoryStore {
         self.blobs.get(sha256).map(|(bytes, _)| &**bytes)
     }
 
-    fn hashed(&self, sha256: &str) -> bool {
-        self.blobs.get(sha256).is_some_and(|(_, hashed)| *hashed)
+    fn digest_verified(&self, sha256: &str) -> bool {
+        self.blobs
+            .get(sha256)
+            .is_some_and(|(_, verified)| *verified)
     }
 
     fn sha256_for_path(&self, path: &str) -> Option<&str> {
