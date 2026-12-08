@@ -887,12 +887,32 @@ fn a_claim_without_a_proposition_round_trips() {
 }
 
 #[test]
-fn discharges_may_follow_any_claim_clause_and_formats_first() {
-    let canonical = "claim c: 1 == 1\n  discharges math.p, math.q\n  assuming math.r\n  expect conditional_result\n  by exact_rational\n";
+fn formatter_keeps_comments_on_each_discharging_claim_clause() {
     for source in [
-        "claim c: 1 == 1 assuming math.r discharges math.p, math.q expect conditional_result by exact_rational",
-        "claim c: 1 == 1\n  assuming math.r\n  expect conditional_result discharges math.p, math.q\n  by exact_rational",
-        "claim c: 1 == 1 at x = 2 discharges math.p, math.q assuming math.r expect conditional_result by exact_rational",
+        "-- before\nclaim c: 1 == 1 -- goal\n  -- above assuming\n  assuming math.r -- on assuming\n  -- above discharges\n  discharges math.p, math.q -- on discharges\n  -- above expect\n  expect conditional_result -- on expect\n  by exact_rational -- on by\n",
+        "claim c: 1 == 1 -- goal\n  -- above discharges\n  discharges math.p -- on discharges\n  -- above assuming\n  assuming math.r -- on assuming\n  by exact_rational -- on by\n",
+    ] {
+        let file = SourceFile::new("comments.plumb", source);
+        let formatted = format(&parse_valid(&file).module, &file);
+        assert_eq!(formatted, source);
+    }
+}
+
+#[test]
+fn discharges_may_follow_any_claim_clause_and_keeps_its_place() {
+    for (source, canonical) in [
+        (
+            "claim c: 1 == 1 assuming math.r discharges math.p, math.q expect conditional_result by exact_rational",
+            "claim c: 1 == 1\n  assuming math.r\n  discharges math.p, math.q\n  expect conditional_result\n  by exact_rational\n",
+        ),
+        (
+            "claim c: 1 == 1\n  assuming math.r\n  expect conditional_result discharges math.p, math.q\n  by exact_rational",
+            "claim c: 1 == 1\n  assuming math.r\n  expect conditional_result\n  discharges math.p, math.q\n  by exact_rational\n",
+        ),
+        (
+            "claim c: 1 == 1 discharges math.p, math.q assuming math.r expect conditional_result by exact_rational",
+            "claim c: 1 == 1\n  discharges math.p, math.q\n  assuming math.r\n  expect conditional_result\n  by exact_rational\n",
+        ),
     ] {
         let file = SourceFile::new("order.plumb", source);
         let parsed = parse_valid(&file);
@@ -910,9 +930,7 @@ fn discharges_may_follow_any_claim_clause_and_formats_first() {
             "{source}"
         );
         let formatted = format(&parsed.module, &file);
-        if !source.contains("at x") {
-            assert_eq!(formatted, canonical, "{source}");
-        }
+        assert_eq!(formatted, canonical, "{source}");
         let again = SourceFile::new("order.plumb", formatted.clone());
         assert_eq!(format(&parse_valid(&again).module, &again), formatted);
     }

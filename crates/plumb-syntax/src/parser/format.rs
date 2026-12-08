@@ -609,15 +609,21 @@ impl Formatter<'_> {
                     ),
                 };
                 let text = format!("claim {}: {goal}", name.text);
-                if let Some(first) = discharges.first() {
-                    let child = judges
-                        .first()
-                        .map(|judge| judge.span)
-                        .filter(|judge| judge.start < first.span.start)
-                        .unwrap_or(first.span);
+                if let (Some(first), Some(last)) = (discharges.first(), discharges.last()) {
+                    let keyword = self
+                        .tokens
+                        .partition_point(|token| token.span.start < first.span.start)
+                        - 1;
+                    let clause =
+                        Span::new(span.file, self.tokens[keyword].span.start, last.span.end);
+                    let split = judges.partition_point(|judge| judge.span.start < clause.start);
+                    let child = if split > 0 { judges[0].span } else { clause };
                     self.header(span, Some(child), text);
-                    self.clause(first.span, format!("discharges {}", paths_text(discharges)));
-                    self.clauses(judges, method);
+                    for judge in &judges[..split] {
+                        self.clause(judge.span, judge_text(&judge.node));
+                    }
+                    self.clause(clause, format!("discharges {}", paths_text(discharges)));
+                    self.clauses(&judges[split..], method);
                 } else {
                     self.obligation(span, text, judges, method);
                 }
