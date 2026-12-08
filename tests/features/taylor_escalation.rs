@@ -10,6 +10,10 @@ use std::fs;
 // floating-point local proposal. The prediction is x plus a multiple of an identically zero term
 // that plain intervals cannot cancel, so no box below the 64-box cap is narrow enough to decide.
 fn checked(value: &str, sigma: &str, zero: &str) -> Report {
+    checked_with("", value, sigma, zero)
+}
+
+fn checked_with(defs: &str, value: &str, sigma: &str, zero: &str) -> Report {
     let mut source = format!(
         "role near: Dimensionless
 role fixed: Dimensionless
@@ -27,6 +31,7 @@ correlated pair: a, b cov 0.0000001
         source,
         "theory model {{
   x in [-1, 1]
+{defs}
   predict near = x + {zero}
   predict fixed = 0
 }}
@@ -137,4 +142,20 @@ fn no_taylor_model_root_takes_a_logarithm_across_zero() {
         "0.001",
         &format!("1000 * ({ROOT} + ln(x) - ln(x)) - x)"),
     ));
+}
+
+// A definition with exact arguments that reaches x only inside its root is enclosed per box.
+const SHIFTED: &str =
+    "  def shifted(k) = certified_root(q in range(-2, 2), q * q * q + q - k * (x * x * x + x))";
+
+#[test]
+fn a_parameter_read_inside_a_root_definition_is_enclosed_per_box() {
+    let pass = checked_with(SHIFTED, "0.3", "0.001", "10 * (shifted(1) - x)");
+    let finding = &pass.findings["agreement"];
+    assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+    assert_eq!(finding.measures["search.escalation"], "taylor_model");
+    let conflict = checked_with(SHIFTED, "3", "0.001", "1000 * (shifted(1) - x)");
+    let finding = &conflict.findings["agreement"];
+    assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
+    assert_eq!(finding.measures["search.escalation"], "taylor_model");
 }

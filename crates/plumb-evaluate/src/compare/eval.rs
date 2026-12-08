@@ -1223,6 +1223,10 @@ pub trait Field: Clone + 'static {
         None
     }
     fn remember(&self, _memo: &RefCell<BTreeMap<String, V>>, _key: String) {}
+    /// Calls of a prediction evaluator that read no parameter value, kept for the context.
+    fn stable_definitions<'c>(_cx: &'c Ctx<'_>) -> Option<&'c RefCell<BTreeMap<String, Self>>> {
+        None
+    }
     fn as_mpoly(&self) -> Option<MPoly> {
         MPoly::lift(&self.constant()?)
     }
@@ -1447,6 +1451,9 @@ impl Field for V {
     fn remember(&self, memo: &RefCell<BTreeMap<String, V>>, key: String) {
         memo.borrow_mut().insert(key, self.clone());
     }
+    fn stable_definitions<'c>(cx: &'c Ctx<'_>) -> Option<&'c RefCell<BTreeMap<String, Self>>> {
+        Some(&cx.stable_memo)
+    }
 }
 
 /// Taylor jets are evaluated boxed: a `Jet6` held by value in every recursive frame would exhaust a
@@ -1657,6 +1664,9 @@ impl Field for Tm {
     }
     fn from_taylor(model: TaylorModel) -> Option<Self> {
         Some(Self::new(model))
+    }
+    fn stable_definitions<'c>(cx: &'c Ctx<'_>) -> Option<&'c RefCell<BTreeMap<String, Self>>> {
+        Some(&cx.stable_models)
     }
     fn center(&self) -> Option<Self> {
         match self {
@@ -2254,6 +2264,10 @@ impl<'a, T> Env<'a, T> {
             None => Ok(self.values.get(n).or_else(|| self.free_refinements.get(n))),
         }
     }
+    pub(super) fn certain(&self) -> bool {
+        self.uncertain.is_empty()
+    }
+
     pub(super) fn get(&self, n: &str) -> Option<&T> {
         self.lookup(n).ok().flatten()
     }
@@ -2371,6 +2385,7 @@ pub struct Ctx<'a> {
     pub(super) differentiating_root: Cell<bool>,
     /// Calls that read no parameter value, kept across parameter boxes.
     stable_memo: RefCell<BTreeMap<String, V>>,
+    stable_models: RefCell<BTreeMap<String, Tm>>,
     pub(super) row_reads: Cell<u64>,
     pub(super) uncertain_interpolations: std::rc::Rc<Cell<u64>>,
     #[doc(hidden)]
@@ -2408,6 +2423,7 @@ impl Ctx<'_> {
             memo: RefCell::new(BTreeMap::new()),
             differentiating_root: Cell::new(false),
             stable_memo: RefCell::new(BTreeMap::new()),
+            stable_models: RefCell::new(BTreeMap::new()),
             row_reads: Cell::new(0),
             uncertain_interpolations: Default::default(),
             step_limit: MAX_EVAL_STEPS,
@@ -2453,8 +2469,21 @@ impl Ctx<'_> {
         self.memo.get_mut().clear();
     }
 
+    /// The evaluation modes a memoized value depends on besides its call.
+    pub(super) fn modes(&self) -> (bool, bool, bool) {
+        (
+            self.guard_scan,
+            self.graph_quadrature,
+            self.differentiating_root.get(),
+        )
+    }
+
     pub(super) fn read_globals(&self) {
         self.global_reads.set(self.global_reads.get() + 1);
+    }
+
+    pub(super) fn global_reads(&self) -> u64 {
+        self.global_reads.get()
     }
 
     pub(super) fn work_limit(&self, detail: String) -> EvalError {
@@ -3245,14 +3274,12 @@ impl<'e> Ev<'e> {
         // Every other input of a call that reads no parameter value stays fixed for the context.
         let stable_key = key.as_ref().map(|(k, _)| {
             format!(
-                "{k}|{:?}|{:?}|{}|{}|{}|{}|{}",
+                "{k}|{:?}|{:?}|{}|{}|{:?}",
                 self.plan.map(Plan::id),
                 self.plan.and_then(|plan| plan.theory).map(|t| &t.name),
                 q_canonical(&self.cell_scale.exact),
                 self.cell_scale.pi_pow,
-                cx.guard_scan,
-                cx.graph_quadrature,
-                cx.differentiating_root.get(),
+                cx.modes(),
             )
         });
         if let Some((k, _)) = &key {

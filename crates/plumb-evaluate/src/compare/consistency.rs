@@ -2211,6 +2211,27 @@ struct DefinitionKey {
 // One prediction environment and plan. Refined environments don't share it.
 type DefinitionMemo<T> = RefCell<BTreeMap<DefinitionKey, T>>;
 
+fn remember_stable<T: Field>(
+    cx: &Ctx<'_>,
+    stable: Option<(&RefCell<BTreeMap<String, T>>, String)>,
+    eval: impl FnOnce() -> EvalResult<T>,
+) -> EvalResult<T> {
+    let Some((memo, key)) = stable else {
+        return eval();
+    };
+    let reads = cx.row_reads.get();
+    let interpolations = cx.uncertain_interpolations.get();
+    let global_reads = cx.global_reads();
+    let value = eval()?;
+    if cx.row_reads.get() == reads
+        && cx.uncertain_interpolations.get() == interpolations
+        && cx.global_reads() == global_reads
+    {
+        memo.borrow_mut().insert(key, value.clone());
+    }
+    Ok(value)
+}
+
 // Bridges need typed free parameters inside definitions as well as lexical arguments.
 #[doc(hidden)]
 pub struct GraphEval<'a, T> {
@@ -2575,8 +2596,15 @@ impl<'a, T: Field> GraphEval<'a, T> {
             super::check_def_guard(def, cx.guard_scan, |expr| inner.eval(expr, args))?;
             inner.eval(&def.body, args)
         };
+        let stable = T::stable_definitions(cx)
+            .and_then(|memo| Some((memo, inner.stable_key(def, theory, args)?)));
+        if let Some((memo, key)) = &stable
+            && let Some(hit) = memo.borrow().get(key)
+        {
+            return Ok(hit.clone());
+        }
         let Some(memo) = inner.definitions.filter(|_| def.params.is_empty()) else {
-            return eval();
+            return remember_stable(cx, stable, eval);
         };
         let key = DefinitionKey {
             name: def.name.text.clone(),
@@ -2590,15 +2618,73 @@ impl<'a, T: Field> GraphEval<'a, T> {
             ),
         };
         if let Some(hit) = memo.borrow().get(&key) {
+            cx.read_globals();
             return Ok(hit.clone());
         }
         let reads = cx.row_reads.get();
         let interpolations = cx.uncertain_interpolations.get();
+        let global_reads = cx.global_reads();
         let value = eval()?;
         if cx.row_reads.get() == reads && cx.uncertain_interpolations.get() == interpolations {
-            memo.borrow_mut().insert(key, value.clone());
+            match stable {
+                Some((stable, key)) if cx.global_reads() == global_reads => {
+                    stable.borrow_mut().insert(key, value.clone());
+                }
+                _ => {
+                    memo.borrow_mut().insert(key, value.clone());
+                }
+            }
         }
         Ok(value)
+    }
+
+    /// A call with exact arguments keeps its value for the context when it reads no parameter
+    /// value. Root finding derives its environments from the shape of the parameter values without
+    /// reading them, so that shape is part of the key.
+    fn stable_key(
+        &self,
+        def: &Def,
+        theory: Option<&'a ResolvedTheory>,
+        args: &Env<T>,
+    ) -> Option<String> {
+        if !args.certain() {
+            return None;
+        }
+        let arguments = def
+            .params
+            .iter()
+            .map(|param| {
+                let value = args.get(&param.name.text)?.constant()?;
+                Some(q_canonical(value.exact()?))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let shape: Vec<_> = self
+            .globals
+            .values
+            .iter()
+            .map(|(name, value)| {
+                (
+                    name,
+                    value.taylor().is_some_and(|m| !m.is_constant()),
+                    value.has_interval(),
+                    value.center().is_some_and(|c| c.has_interval()),
+                )
+            })
+            .collect();
+        Some(format!(
+            "{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}|{:?}|{shape:?}|{}",
+            def.name.text,
+            def.body.span,
+            theory.map(|t| &t.name),
+            self.instance.map(|t| &t.name),
+            self.root.map(|t| &t.name),
+            self.ev.plan.map(Plan::id),
+            self.ev.plan.and_then(|plan| plan.theory).map(|t| &t.name),
+            q_canonical(&self.ev.cell_scale.exact),
+            self.ev.cell_scale.pi_pow,
+            self.ev.cx.modes(),
+            arguments.join(","),
+        ))
     }
 
     fn call(&self, path: &Path, args: &[Arg], env: &Env<T>, explicit: bool) -> EvalResult<T> {
@@ -2811,11 +2897,11 @@ impl<'a, T: Field> GraphEval<'a, T> {
     ) -> Option<T> {
         const STEPS: usize = 3;
         let moving = |v: &T| v.taylor().is_some_and(|m| !m.is_constant());
-        if !self.globals().values.values().any(moving) && !env.values.values().any(moving) {
+        if !self.globals.values.values().any(moving) && !env.values.values().any(moving) {
             return None;
         }
         let q = enclosure.constant()?.iv();
-        let globals = self.globals().map(T::center)?;
+        let globals = self.globals.map(T::center)?;
         let local = env.map(T::center)?;
         let center = self
             .with(&globals)
@@ -2824,7 +2910,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             .constant()?
             .iv();
         let jet_globals = self
-            .globals()
+            .globals
             .map(|v| v.items().is_none().then(|| v.rebind::<BJet>()).flatten())?;
         let jet_env = env.map(Field::rebind::<BJet>)?;
         let jet = self.with(&jet_globals);
@@ -2863,11 +2949,11 @@ impl<'a, T: Field> GraphEval<'a, T> {
             .ok_or_else(|| EvalError::Domain("certified_root needs range(lo, hi)".into()))?;
         let unsupported = || EvalError::Domain("certified_root needs scalar parameters".into());
         let scalar_globals = self
-            .globals()
+            .globals
             .map(|v| v.items().is_none().then(|| v.rebind::<V>()).flatten())
             .ok_or_else(unsupported)?;
         let jet_globals = self
-            .globals()
+            .globals
             .map(|v| v.items().is_none().then(|| v.rebind::<BJet>()).flatten())
             .ok_or_else(unsupported)?;
         let scalar = self.with(&scalar_globals);
@@ -2877,7 +2963,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             var,
             (&lo, &hi),
             env,
-            self.globals().has_interval(),
+            self.globals.has_interval(),
             |inner| scalar.eval(body, inner),
             |inner| self.ev.cx.differentiate_root(|| jet.eval(body, inner)),
         )
