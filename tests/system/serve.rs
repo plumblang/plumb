@@ -241,6 +241,26 @@ fn serve_rejects_malformed_requests_and_stays_alive() {
             json!(9),
             "invalid_params",
         ),
+        (
+            r#"{"id": 15, "method": "audit", "params": {"target": "a.plumb", "class_sha256": "00"}}"#,
+            json!(15),
+            "invalid_params",
+        ),
+        (
+            r#"{"id": 16, "method": "audit", "params": {"target": "a.plumb", "camb_template_sha256": "00"}}"#,
+            json!(16),
+            "invalid_params",
+        ),
+        (
+            r#"{"id": 17, "method": "audit", "params": {"target": "a.plumb", "class": "class", "camb": "camb"}}"#,
+            json!(17),
+            "invalid_params",
+        ),
+        (
+            r#"{"id": 18, "method": "audit", "params": {"target": "a.plumb", "camb": "camb", "fix": "fix.json"}}"#,
+            json!(18),
+            "invalid_params",
+        ),
         (r#"[12, "invalidate"]"#, Value::Null, "invalid_request"),
         (
             r#"{"id": 13, "method": "show", "params": ["certified_quadrature"]}"#,
@@ -445,5 +465,41 @@ fn serve_rereads_data_edited_in_place_between_requests() {
         after["result"],
         cli(&root, &cli_cache, &["check", "--no-cache", "folds.plumb"])
     );
+    session.finish();
+}
+
+#[test]
+fn serve_passes_backend_pins_to_audits_like_the_cli() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("ws");
+    write_tower(&root);
+    let target = "cosmology/derivation_tower/audit.plumb";
+    let solver = root.join("solver");
+    fs::write(&solver, "not a solver").unwrap();
+    let solver = solver.to_str().unwrap();
+    let pin = "0".repeat(64);
+    let cli_cache = tmp.path().join("cli-cache");
+    let mut session = Session::start(&root, &tmp.path().join("cache"));
+    for (id, flag) in [(1, "class"), (2, "camb")] {
+        let response = session.call(
+            id,
+            "audit",
+            json!({"target": target, flag: solver, format!("{flag}_sha256"): pin}),
+        );
+        let expected = cli(
+            &root,
+            &cli_cache,
+            &[
+                "audit",
+                target,
+                &format!("--{flag}"),
+                solver,
+                &format!("--{flag}-sha256"),
+                &pin,
+            ],
+        );
+        assert_ne!(response["exit_code"], 0, "{flag}");
+        assert_eq!(response["result"], expected, "{flag}");
+    }
     session.finish();
 }

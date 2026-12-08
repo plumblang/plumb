@@ -81,6 +81,16 @@ struct AuditParams {
     #[serde(default)]
     fix: Option<PathBuf>,
     #[serde(default)]
+    class: Option<PathBuf>,
+    #[serde(default)]
+    class_sha256: Option<String>,
+    #[serde(default)]
+    camb: Option<PathBuf>,
+    #[serde(default)]
+    camb_sha256: Option<String>,
+    #[serde(default)]
+    camb_template_sha256: Option<String>,
+    #[serde(default)]
     std: Option<PathBuf>,
     #[serde(default)]
     locked: bool,
@@ -350,6 +360,7 @@ fn check_request(
 ) -> Result<(PathBuf, CheckOptions, Option<AuditArgs>), String> {
     let (target, options, audit) = if let Method::Audit = method {
         let p: AuditParams = params(raw)?;
+        backend_params(&p)?;
         let options = CheckOptions {
             no_cache: p.no_cache,
             locked: p.locked,
@@ -364,9 +375,9 @@ fn check_request(
             scope: p.scope,
             witness: p.witness,
             fix: p.fix,
-            class: None,
-            camb: None,
-            camb_template_sha256: None,
+            class: p.class.map(|path| (path, p.class_sha256)),
+            camb: p.camb.map(|path| (path, p.camb_sha256)),
+            camb_template_sha256: p.camb_template_sha256,
         };
         (p.target, options, Some(audit))
     } else {
@@ -386,6 +397,44 @@ fn check_request(
         return Err("`force` requires `out`".into());
     }
     Ok((target, options, audit))
+}
+
+/// The CLI's argument rules for the CLASS and CAMB backend options.
+fn backend_params(p: &AuditParams) -> Result<(), String> {
+    let pins = [
+        (
+            "class_sha256",
+            p.class_sha256.is_some(),
+            "class",
+            p.class.is_some(),
+        ),
+        (
+            "camb_sha256",
+            p.camb_sha256.is_some(),
+            "camb",
+            p.camb.is_some(),
+        ),
+        (
+            "camb_template_sha256",
+            p.camb_template_sha256.is_some(),
+            "camb",
+            p.camb.is_some(),
+        ),
+    ];
+    if let Some((pin, _, backend, _)) = pins.iter().find(|(_, pin, _, backend)| *pin && !backend) {
+        return Err(format!("`{pin}` requires `{backend}`"));
+    }
+    let backend = match (&p.class, &p.camb) {
+        (Some(_), Some(_)) => return Err("`camb` cannot be used with `class`".into()),
+        (Some(_), None) => "class",
+        (None, Some(_)) => "camb",
+        (None, None) => return Ok(()),
+    };
+    match (&p.witness, &p.fix) {
+        (Some(_), _) => Err(format!("`{backend}` cannot be used with `witness`")),
+        (_, Some(_)) => Err(format!("`{backend}` cannot be used with `fix`")),
+        _ => Ok(()),
+    }
 }
 
 fn io_error(error: std::io::Error) -> (i32, String) {

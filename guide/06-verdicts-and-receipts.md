@@ -292,14 +292,16 @@ next request, and each verdict is identical to a fresh command-line run.
 | `method` | `params` | Matches |
 | --- | --- | --- |
 | `check` | `target`, optional `std`, `locked`, `no_cache`, `out`, `force`, `parent`, `deny` | `plumb --json check` |
-| `audit` | the `check` parameters plus optional `theory`, `scope`, `witness`, `fix` | `plumb --json audit` |
+| `audit` | the `check` parameters plus optional `theory`, `scope`, `witness`, `fix`, `class`, `class_sha256`, `camb`, `camb_sha256`, `camb_template_sha256` | `plumb --json audit` |
 | `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
 | `axioms` | `target`, optional `theory`, `scope`, `obligation`, `std`, `locked`, `no_cache` | `plumb --json axioms` |
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |
 | `invalidate` | none | Drops the checked module results and covariance certificates held in memory; the private cache is untouched. |
 
 Flags are booleans, `deny` is a list of `--deny` statuses, and `force`
-requires `out`. `no_cache` evaluates that request without any cached result
+requires `out`. As on the command line, `class_sha256` requires `class`,
+`camb_sha256` and `camb_template_sha256` require `camb`, and a backend cannot
+be combined with the other backend, `witness` or `fix`. `no_cache` evaluates that request without any cached result
 in memory or in the private cache, as `--no-cache` does; the server also
 verifies its built-in standard library in full before the first such request.
 `params` is a JSON object. An `id` is a whole number from 0 to 2^64 − 1 or a
@@ -324,9 +326,6 @@ running:
 | `invalid_request` | The request is not a JSON object, or has an unknown `method`, an unknown or duplicate key, or a missing or invalid `id`. The `id` is echoed only when the request is otherwise a well-formed object without duplicate keys. |
 | `invalid_params` | `params` is not an object, or a parameter is unknown, missing, of the wrong type or inconsistent. |
 | `internal_error` | The checker stopped while answering this request, which is a Plumb bug. The server restarts it with nothing held in memory and answers later requests as a new server would. |
-
-The server does not take the `--class` or `--camb` backend options. Run those
-audits with `plumb audit`.
 
 ## CLI Reference & Exit Codes
 
