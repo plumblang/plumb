@@ -111,10 +111,10 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn macos_sandbox_confines_reads_writes_and_network_at_runtime() {
+    fn macos_sandbox_confines_reads_writes_exec_and_network_at_runtime() {
+        use std::os::unix::fs::PermissionsExt;
         use std::process::{Command, Stdio};
-        const CODESIGN: &str = "/usr/bin/codesign";
-        if !Path::new(SANDBOX_EXEC).is_file() || !Path::new(CODESIGN).is_file() {
+        if !Path::new(SANDBOX_EXEC).is_file() {
             return;
         }
         let tmp = tempfile::tempdir().unwrap();
@@ -122,30 +122,17 @@ mod tests {
         let tools = root.join("tools");
         let stage = root.join("stage");
         let output = stage.join("build");
-        fs::create_dir_all(tools.join("bin")).unwrap();
         fs::create_dir_all(&output).unwrap();
-        fs::create_dir_all(stage.join("bin")).unwrap();
-        // Copied platform binaries are killed outside system paths unless re-signed.
-        for (tool, dir) in [
-            ("/bin/cat", &tools),
-            ("/bin/cp", &tools),
-            ("/bin/ls", &tools),
-            ("/usr/bin/nc", &tools),
-            ("/bin/bash", &stage),
-            ("/bin/cat", &stage),
-        ] {
-            let copy = dir.join("bin").join(Path::new(tool).file_name().unwrap());
-            fs::copy(tool, &copy).unwrap();
-            let signed = Command::new(CODESIGN)
-                .args(["--force", "--sign", "-"])
-                .arg(&copy)
-                .output()
-                .unwrap();
-            assert!(signed.status.success(), "{signed:?}");
+        // Copies of the arm64e system binaries are killed on macOS 15, so they run in place as the
+        // launched program, and these scripts check which paths the sandbox may execute.
+        for dir in [&tools, &stage] {
+            fs::create_dir_all(dir.join("bin")).unwrap();
+            fs::write(dir.join("bin/hello"), "#!/bin/bash\necho ran\n").unwrap();
+            fs::set_permissions(dir.join("bin/hello"), fs::Permissions::from_mode(0o755)).unwrap();
         }
         fs::write(stage.join("inside"), "inside").unwrap();
         fs::write(root.join("outside"), "outside").unwrap();
-        let sandboxed = |exe: &Path, args: &[&Path]| {
+        let run = |exe: &Path, args: &[&Path]| {
             macos_sandbox_command(
                 Path::new(SANDBOX_EXEC),
                 &tools,
@@ -161,44 +148,40 @@ mod tests {
             .output()
             .unwrap()
         };
-        let run = |exe: &str, args: &[&Path]| sandboxed(&tools.join("bin").join(exe), args);
-        let inside = run("cat", &[&stage.join("inside")]);
+        let [cat, cp, ls, bash, nc] =
+            ["/bin/cat", "/bin/cp", "/bin/ls", "/bin/bash", "/usr/bin/nc"].map(Path::new);
+        let inside = run(cat, &[&stage.join("inside")]);
         assert!(inside.status.success(), "{inside:?}");
         assert_eq!(inside.stdout, b"inside");
-        assert!(!run("cat", &[&root.join("outside")]).status.success());
-        assert!(!run("ls", &[&root]).status.success());
-        assert!(run("ls", &[&stage]).status.success());
+        assert!(!run(cat, &[&root.join("outside")]).status.success());
+        assert!(!run(ls, &[&root]).status.success());
+        assert!(run(ls, &[&stage]).status.success());
         assert!(
-            run("cp", &[&stage.join("inside"), &output.join("copy")])
+            run(cp, &[&stage.join("inside"), &output.join("copy")])
                 .status
                 .success()
         );
         assert_eq!(fs::read(output.join("copy")).unwrap(), b"inside");
         assert!(
-            !run("cp", &[&stage.join("inside"), &root.join("escaped")])
+            !run(cp, &[&stage.join("inside"), &root.join("escaped")])
                 .status
                 .success()
         );
         assert!(!root.join("escaped").exists());
-        // The launched program may live in STAGE, but it cannot exec anything else there.
-        let staged = |script: &str| {
-            sandboxed(
-                &stage.join("bin/bash"),
-                &[Path::new("-c"), Path::new(script)],
-            )
-        };
-        let started = staged("echo started");
-        assert!(started.status.success(), "{started:?}");
-        assert!(!staged("exec ./bin/cat inside").status.success());
-        assert!(staged("exec ../tools/bin/cat inside").status.success());
+        let shell = |script: &str| run(bash, &[Path::new("-c"), Path::new(script)]);
+        let tool = shell("exec ../tools/bin/hello");
+        assert!(tool.status.success(), "{tool:?}");
+        assert_eq!(tool.stdout, b"ran\n");
+        assert!(!shell("exec ./bin/hello").status.success());
+        assert!(!shell("exec /bin/cat inside").status.success());
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port().to_string();
         let connect = run(
-            "nc",
+            nc,
             &[Path::new("-z"), Path::new("127.0.0.1"), Path::new(&port)],
         );
         assert!(!connect.status.success(), "{connect:?}");
-        let control = Command::new(tools.join("bin/nc"))
+        let control = Command::new(nc)
             .args(["-z", "127.0.0.1", &port])
             .output()
             .unwrap();
