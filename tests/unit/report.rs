@@ -148,7 +148,7 @@ mod tests {
         };
         let table = "## Coverage\n\n| Class | Count |\n| --- | ---: |\n| total_obligations | 1 |\n| `compared` | 1 |\n";
         let note = "- Joint Excluded (1): `frozen::overlap`\n";
-        let axioms = "- Assumptions: 0 discharged, 0 postulates, 0 empirical floor, 0 open premises, 0 tested domain\n";
+        let axioms = "## Assumptions\n\n| Group | Count |\n| --- | ---: |\n| `discharged` | 0 |\n| `postulates` | 0 |\n| `empirical_floor` | 0 |\n| `open_premises` | 0 |\n| `tested_domain` | 0 |\n";
 
         let markdown = render_markdown(&receipt);
         let (_, summary) = markdown.split_once("## Audit Summary\n").unwrap();

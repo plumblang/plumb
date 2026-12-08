@@ -884,7 +884,10 @@ fn plumb_goals_prints_a_grouped_list_and_strict_json() {
         "{checked}"
     );
     let text = run(&["goals", "module.plumb"]);
-    assert!(text.contains("missing_prediction (1)"), "{text}");
+    assert!(
+        text.starts_with("plumb goals  module.plumb\ngoals        open=1  missing_prediction=1\n\nMissing Predictions (1)\n"),
+        "{text}"
+    );
     assert!(
         text.contains("next: predict `probe.ratio` from `proposal`"),
         "{text}"

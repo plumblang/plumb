@@ -267,20 +267,27 @@ fn receipts_and_reports_carry_the_axiom_summary() {
     let report = fs::read_to_string(dir.path().join("run/report.md")).unwrap();
     assert!(
         report.contains(
-            "- Assumptions: 1 discharged, 1 postulates, 1 empirical floor, 1 open premises, 0 tested domain"
+            "| `postulates` | 1 |\n| `empirical_floor` | 1 |\n| `open_premises` | 1 |\n| `tested_domain` | 0 |\n\nOpen premises: `numeric.series_cutoff`\n"
         ),
         "{report}"
     );
     let text = cli(dir.path(), &["axioms", "main.plumb"]);
     let text = String::from_utf8(text.stdout).unwrap();
     for line in [
-        "discharged=1  postulates=1  empirical_floor=1  open_premises=1  tested_domain=0",
+        "plumb axioms main.plumb\nassumptions  discharged=1  postulates=1  empirical_floor=1  open_premises=1  tested_domain=0\n",
         "Open Premises (1)",
         "[NumericalApproximation] numeric.series_cutoff",
-        "by sum_is_two (exact_rational)",
+        "by sum_is_two (exact_rational)\n",
     ] {
         assert!(text.contains(line), "{text}");
     }
+    let trace = cli(dir.path(), &["trace", "run/receipt.json"]);
+    let trace = String::from_utf8(trace.stdout).unwrap();
+    assert!(
+        trace.contains("    discharged by sum_is_two (exact_rational)\n"),
+        "{trace}"
+    );
+    assert!(!trace.contains("axioms: []"), "{trace}");
 }
 
 const BOXED: &str = r#"assumption stat.gaussian_readings : StatisticalModel "Gaussian reading errors."
@@ -336,18 +343,20 @@ fn parameter_boxes_are_the_tested_domain_not_open_premises() {
     let markdown = fs::read_to_string(dir.path().join("run/report.md")).unwrap();
     assert!(
         markdown.contains(
-            "- Assumptions: 0 discharged, 0 postulates, 1 empirical floor, 1 open premises, 2 tested domain\n"
+            "| `discharged` | 0 |\n| `postulates` | 0 |\n| `empirical_floor` | 1 |\n| `open_premises` | 1 |\n| `tested_domain` | 2 |\n"
         ),
         "{markdown}"
     );
     let text = String::from_utf8(cli(dir.path(), &["axioms", "main.plumb"]).stdout).unwrap();
     for line in [
         "Tested Domain (2)",
-        "[ParameterDomain] boxed_fits::box.x  (boxed_fits) — x in [1, 3]",
-        "[ParameterDomain] boxed_fits::box.y  (boxed) — y in [-1, 1]",
+        "\n  boxed_fits::box.x  (boxed_fits) — x in [1, 3]\n",
+        "\n  boxed_fits::box.y  (boxed) — y in [-1, 1]\n",
     ] {
         assert!(text.contains(line), "{text}");
     }
+    assert!(!text.contains("ParameterDomain"), "{text}");
+    assert!(!text.contains("Discharged"), "{text}");
 }
 
 const CONSTRAINED: &str = r#"role demo.signal : Dimensionless

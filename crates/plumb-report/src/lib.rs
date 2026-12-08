@@ -1,4 +1,4 @@
-use plumb_domain::assumption::AxiomReport;
+use plumb_domain::assumption::{AxiomReport, DischargedBy};
 use plumb_domain::{
     AssumptionKind, AuditBody, ComparisonVerdict, Disposition, Finding, GoalKind, OpenGoal,
     Outcome, Receipt,
@@ -222,24 +222,37 @@ fn write_goal_summary(out: &mut String, goals: &[OpenGoal]) {
     }
 }
 
+fn goal_heading(kind: GoalKind) -> &'static str {
+    match kind {
+        GoalKind::MissingPrediction => "Missing Predictions",
+        GoalKind::BrokenPremise => "Broken Premises",
+        GoalKind::MissingData => "Missing Data",
+        GoalKind::UnprovedAssumption => "Unproved Assumptions",
+    }
+}
+
 /// The goals grouped by kind, one aligned line per goal.
 pub fn render_goals(goals: &[OpenGoal]) -> String {
     if goals.is_empty() {
-        return "no open goals\n".to_owned();
+        return "goals        open=0\n".to_owned();
     }
-    let mut out = format!("open goals   {}  {}\n", goals.len(), goal_counts(goals));
+    let mut out = format!(
+        "goals        open={}  {}\n",
+        goals.len(),
+        goal_counts(goals)
+    );
     for kind in GoalKind::ALL {
         let group: Vec<_> = goals.iter().filter(|g| g.kind == kind).collect();
         if group.is_empty() {
             continue;
         }
-        out.push_str(&format!("\n{} ({})\n", kind.as_str(), group.len()));
+        out.push_str(&format!("\n{} ({})\n", goal_heading(kind), group.len()));
         for goal in group {
             out.push_str(&format!("  - {}\n", goal_target(goal)));
             out.push_str(&format!("    {}\n", goal.summary));
             if !goal.missing_premises.is_empty() {
                 out.push_str(&format!(
-                    "    missing: {}\n",
+                    "    missing premises: {}\n",
                     goal.missing_premises.join(", ")
                 ));
             }
@@ -251,7 +264,7 @@ pub fn render_goals(goals: &[OpenGoal]) -> String {
     out
 }
 
-/// The kind as a `.plumb` declaration spells it; a generated parameter box has no spelling.
+/// The kind as a `.plumb` declaration spells it; a generated parameter range has no spelling.
 fn kind_name(kind: AssumptionKind) -> &'static str {
     match kind {
         AssumptionKind::PhysicalOntology => "PhysicalOntology",
@@ -260,7 +273,7 @@ fn kind_name(kind: AssumptionKind) -> &'static str {
         AssumptionKind::CalibrationAndInstrument => "CalibrationAndInstrument",
         AssumptionKind::StatisticalModel => "StatisticalModel",
         AssumptionKind::MathematicalPremise => "MathematicalPremise",
-        AssumptionKind::ParameterDomain => "parameter box",
+        AssumptionKind::ParameterDomain => "tested domain",
     }
 }
 
@@ -451,20 +464,14 @@ pub fn render_trace(receipt: &Receipt, obligation_filter: Option<&str>) -> Strin
             for a in finding.assumptions.assumptions.values() {
                 let src = a.introduced_by.as_deref().unwrap_or("declared");
                 out.push_str(&format!(
-                    "  [{:?}] {}  ({}) — {}\n",
-                    a.kind, a.id, src, a.statement
+                    "  [{}] {}  ({}) — {}\n",
+                    kind_name(a.kind),
+                    a.id,
+                    src,
+                    a.statement
                 ));
                 if let Some(d) = &a.discharged_by {
-                    out.push_str(&format!(
-                        "    discharged by {} ({}){} (axioms: [{}])\n",
-                        d.claim,
-                        d.checker,
-                        d.theorem
-                            .as_ref()
-                            .map(|n| format!(" via {n}"))
-                            .unwrap_or_default(),
-                        d.axioms.join(", ")
-                    ));
+                    out.push_str(&format!("    discharged by {}", discharge_text(d)));
                 }
             }
         }
@@ -472,37 +479,50 @@ pub fn render_trace(receipt: &Receipt, obligation_filter: Option<&str>) -> Strin
     out
 }
 
+/// `<claim> (<checker>) [via <theorem>] [(axioms: [...])]`, the axioms only for a Lean proof.
+fn discharge_text(d: &DischargedBy) -> String {
+    let mut out = format!("{} ({})", d.claim, d.checker);
+    if let Some(theorem) = &d.theorem {
+        out.push_str(&format!(" via {theorem}"));
+    }
+    if d.checker == "lean" {
+        out.push_str(&format!(" (axioms: [{}])", d.axioms.join(", ")));
+    }
+    out.push('\n');
+    out
+}
+
 pub fn render_axioms(report: &AxiomReport) -> String {
-    let mut out = String::new();
     let c = &report.counts;
-    out.push_str(&format!(
-        "discharged={}  postulates={}  empirical_floor={}  open_premises={}  tested_domain={}\n",
+    let mut out = format!(
+        "assumptions  discharged={}  postulates={}  empirical_floor={}  open_premises={}  tested_domain={}\n",
         c.discharged, c.postulates, c.empirical_floor, c.open_premises, c.tested_domain
-    ));
-    for (title, bucket) in [
-        ("Discharged", &report.discharged),
-        ("Postulates", &report.postulates),
-        ("Empirical Floor", &report.empirical_floor),
-        ("Open Premises", &report.open_premises),
-        ("Tested Domain", &report.tested_domain),
+    );
+    // Postulates and the tested domain each hold a single kind, so their rows omit the tag.
+    for (title, bucket, tagged) in [
+        ("Discharged", &report.discharged, true),
+        ("Postulates", &report.postulates, false),
+        ("Empirical Floor", &report.empirical_floor, true),
+        ("Open Premises", &report.open_premises, true),
+        ("Tested Domain", &report.tested_domain, false),
     ] {
+        if bucket.is_empty() {
+            continue;
+        }
         out.push_str(&format!("\n{title} ({})\n", bucket.len()));
         for a in bucket {
             let src = a.introduced_by.as_deref().unwrap_or("declared");
-            out.push_str(&format!("  [{:?}] {}  ({src})", a.kind, a.id));
+            out.push_str("  ");
+            if tagged {
+                out.push_str(&format!("[{}] ", kind_name(a.kind)));
+            }
+            out.push_str(&format!("{}  ({src})", a.id));
             if !a.statement.is_empty() {
                 out.push_str(&format!(" — {}", a.statement));
             }
             out.push('\n');
             if let Some(d) = &a.discharged_by {
-                out.push_str(&format!("    by {} ({})", d.claim, d.checker));
-                if let Some(theorem) = &d.theorem {
-                    out.push_str(&format!(" via {theorem}"));
-                }
-                if d.checker == "lean" {
-                    out.push_str(&format!(" (axioms: [{}])", d.axioms.join(", ")));
-                }
-                out.push('\n');
+                out.push_str(&format!("    by {}", discharge_text(d)));
             }
         }
     }
@@ -631,15 +651,24 @@ pub fn render_markdown(receipt: &Receipt) -> String {
         out.push('\n');
         out.push_str(line);
     }
-    let axioms = &receipt.body.axiom_summary.counts;
-    out.push_str(&format!(
-        "\n- Assumptions: {} discharged, {} postulates, {} empirical floor, {} open premises, {} tested domain\n",
-        axioms.discharged,
-        axioms.postulates,
-        axioms.empirical_floor,
-        axioms.open_premises,
-        axioms.tested_domain,
-    ));
+    let axioms = &receipt.body.axiom_summary;
+    let c = &axioms.counts;
+    out.push_str("\n## Assumptions\n\n| Group | Count |\n| --- | ---: |\n");
+    for (group, count) in [
+        ("discharged", c.discharged),
+        ("postulates", c.postulates),
+        ("empirical_floor", c.empirical_floor),
+        ("open_premises", c.open_premises),
+        ("tested_domain", c.tested_domain),
+    ] {
+        out.push_str(&format!("| `{group}` | {count} |\n"));
+    }
+    if !axioms.open_premise_ids.is_empty() {
+        out.push_str(&format!(
+            "\nOpen premises: `{}`\n",
+            axioms.open_premise_ids.join("`, `")
+        ));
+    }
     if !receipt.body.scope_notes.is_empty() {
         out.push_str("\n## Scope Notes\n\n");
         for (scope, notes) in &receipt.body.scope_notes {

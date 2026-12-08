@@ -79,7 +79,7 @@ arrays with their `counts`. A name that was not checked, or a module that does
 not compile, exits with code `2`.
 
 Every receipt records the five counts in `body.axiom_summary.counts` and the
-ids of the open premises in `body.axiom_summary.open_premise_ids`, and `report.md` shows the five counts on one line. Track the
+ids of the open premises in `body.axiom_summary.open_premise_ids`, and `report.md` lists the counts and open premise ids under **Assumptions**. Track the
 number of open premises across attempts to see a study's assumptions being
 proved; a contradiction over a wider tested domain is a stronger result, not a
 larger debt.
