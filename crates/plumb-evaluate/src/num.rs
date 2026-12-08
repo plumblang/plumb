@@ -2361,7 +2361,28 @@ struct Panel {
     x1: Q,
     depth: u32,
     enclosure: Interval,
+    floor: Q,
 }
+
+/// A panel enclosure and the width bisection cannot remove: the rule estimate's own width, from
+/// interval parameters, interval limits or nested enclosures. Splitting pays only while the remainder
+/// exceeds `1 / FLOOR_SHARE` of it.
+#[doc(hidden)]
+pub struct PanelEnclosure {
+    pub enclosure: Interval,
+    pub floor: Q,
+}
+
+impl From<Interval> for PanelEnclosure {
+    fn from(enclosure: Interval) -> Self {
+        Self {
+            enclosure,
+            floor: q_zero(),
+        }
+    }
+}
+
+const FLOOR_SHARE: i128 = 16;
 
 /// Validated composite 3-point Gauss-Legendre quadrature over `[a, b]` with proved Peano remainder
 /// `R_panel in (h^7 / 2800) * c6([x_i, x_{i+1}])`, refined to `QuadTolerance::standard()`.
@@ -2502,7 +2523,7 @@ pub fn adaptive_enclosure(
     initial: Vec<(Q, Q)>,
     tolerance: &QuadTolerance,
     limits: &QuadLimits,
-    mut panel: impl FnMut(&Q, &Q) -> Option<Interval>,
+    mut panel: impl FnMut(&Q, &Q) -> Option<PanelEnclosure>,
     stop: impl Fn(&Interval) -> bool,
     mut budget: impl FnMut(usize) -> bool,
     add: impl Fn(&Interval, &Interval) -> Interval,
@@ -2514,8 +2535,10 @@ pub fn adaptive_enclosure(
     let span = &initial.last()?.1 - &initial.first()?.0;
     let mut remaining_evals = limits.max_evals - initial.len();
     let mut make = |x0: Q, x1: Q, depth| {
+        let PanelEnclosure { enclosure, floor } = panel(&x0, &x1)?;
         Some(Panel {
-            enclosure: panel(&x0, &x1)?,
+            enclosure,
+            floor,
             x0,
             x1,
             depth,
@@ -2552,6 +2575,8 @@ pub fn adaptive_enclosure(
                 let width = p.enclosure.width();
                 (p.depth < MAX_BISECTIONS
                     && q_cmp(&(&width * &span), &(&allowed * q_sub_exact(&p.x1, &p.x0)))
+                        == std::cmp::Ordering::Greater
+                    && q_cmp(&((&width - &p.floor) * q_int(FLOOR_SHARE)), &p.floor)
                         == std::cmp::Ordering::Greater)
                     .then_some((index, width))
             })
@@ -2660,17 +2685,20 @@ impl GaussLegendre3 {
         x1: &Q,
         scalar: &impl Fn(Interval) -> Option<Interval>,
         jet: impl Fn(Interval) -> Option<Jet6>,
-    ) -> Option<Interval> {
+    ) -> Option<PanelEnclosure> {
         let panel_h = x1 - x0;
         let panel = || Interval::new(x0.clone(), x1.clone());
         jet(panel())
             .and_then(|coefficients| {
                 let quad = self.estimate(x0, x1, scalar)?;
                 let rem_coeff = Interval::point(panel_h.pow(7) / q_int(2800));
-                Some(quad.add(&rem_coeff.mul(&coefficients.c[6])))
+                Some(PanelEnclosure {
+                    enclosure: quad.add(&rem_coeff.mul(&coefficients.c[6])),
+                    floor: quad.width(),
+                })
             })
             // A bounded integrand can lack a sixth derivative at an endpoint.
-            .or_else(|| scalar(panel()).map(|iv| iv.mul(&Interval::point(panel_h))))
+            .or_else(|| scalar(panel()).map(|iv| iv.mul(&Interval::point(panel_h)).into()))
     }
 }
 

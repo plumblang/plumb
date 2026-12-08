@@ -1918,7 +1918,7 @@ measurement obs"#,
     }
 
     #[test]
-    fn wide_integral_stalls_within_one_round_and_retains_the_initial_enclosure() {
+    fn a_parameter_width_dominated_integral_keeps_its_initial_enclosure() {
         let program = crate::evaluate::compare::tests::empty_program();
         let unit = UnitScale::one();
         let expr = crate::evaluate::compare::tests::resolved_expr(
@@ -1952,13 +1952,10 @@ measurement obs"#,
                 .iv();
             (integral, ctx.steps.get() - start)
         };
-        let (eight, base_cost) = run(plumb::evaluate::compare::MAX_EVAL_STEPS / 2);
-        let (refined, cost) = run(0);
-        assert!(eight.lo <= refined.lo && refined.hi <= eight.hi);
-        assert!(
-            cost > base_cost && cost <= 3 * base_cost,
-            "{cost} vs {base_cost}"
-        );
+        let (budgeted, base_cost) = run(plumb::evaluate::compare::MAX_EVAL_STEPS / 2);
+        let (unbudgeted, cost) = run(0);
+        assert_eq!(budgeted, unbudgeted);
+        assert_eq!(cost, base_cost);
     }
 
     #[test]

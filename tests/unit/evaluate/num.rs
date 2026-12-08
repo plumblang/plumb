@@ -377,7 +377,7 @@ mod adaptive_tests {
             |a, b| {
                 evaluated.push((a.clone(), b.clone()));
                 let scale = if a < &q_one() { q_one() } else { q_int(2) };
-                Some(Interval::new(q_zero(), scale * (b - a)))
+                Some(Interval::new(q_zero(), scale * (b - a)).into())
             },
             |_| false,
             |_| true,
@@ -429,7 +429,7 @@ mod adaptive_tests {
     }
 
     #[test]
-    fn parameter_width_dominated_quadrature_freezes_after_one_bisection() {
+    fn parameter_width_dominated_quadrature_does_not_bisect() {
         let parameter = Interval::new(q_one(), q_int(2));
         let mut splits = 0;
         let result = quadrature_unit(
@@ -446,8 +446,27 @@ mod adaptive_tests {
             Interval::add,
         )
         .unwrap();
-        assert_eq!(splits, 8);
+        assert_eq!(splits, 0);
         assert_eq!(result, parameter);
+    }
+
+    #[test]
+    fn an_enclosure_as_wide_as_the_tolerance_stops_refinement() {
+        // A nested integral's enclosure carries a relative width near the 1e-12 tolerance.
+        let parameter = Interval::new(q_one(), q_one() + q_from_str("1e-12").unwrap());
+        let evaluations = Cell::new(0);
+        let integral =
+            gauss_legendre_3_adaptive(&q_zero(), &q_one(), 8, &QuadTolerance::standard(), &|x| {
+                evaluations.set(evaluations.get() + 1);
+                Some(x.exp().mul(&Jet6::constant(parameter.clone())))
+            })
+            .unwrap();
+        let e_minus_one = Interval::from_int(1).exp().sub(&Interval::from_int(1));
+        let exact = e_minus_one.mul(&parameter);
+        assert!(integral.lo <= exact.lo && exact.hi <= integral.hi);
+        let floor = exact.width();
+        assert!(integral.width() * q_int(8) <= floor * q_int(9));
+        assert!(evaluations.get() < 200, "{}", evaluations.get());
     }
 
     #[test]
