@@ -251,20 +251,17 @@ impl Server {
         let mut out = Out::Capture(None);
         let before = self.cache.stats;
         let mut fresh = CheckCache::default();
-        let (outcome, checked) = match request.method {
+        let (outcome, cached) = match request.method {
             Method::Check | Method::Audit => {
                 let (target, options, audit) = match check_request(&request.method, raw) {
                     Ok(parts) => parts,
                     Err(message) => return invalid(Some(id), "invalid_params", message),
                 };
-                let cache = if options.no_cache {
-                    &mut fresh
-                } else {
-                    &mut self.cache
-                };
+                let cached = !options.no_cache;
+                let cache = if cached { &mut self.cache } else { &mut fresh };
                 (
                     check_command(true, target, options, audit, &mut out, cache),
-                    true,
+                    cached,
                 )
             }
             Method::Goals => {
@@ -285,7 +282,7 @@ impl Server {
                     no_cache: p.no_cache,
                 };
                 let outcome = goals_command(true, p.target, inspection, &mut out, cache);
-                (outcome, true)
+                (outcome, !p.no_cache)
             }
             Method::Axioms => {
                 let p: AxiomsParams = match params(raw) {
@@ -312,7 +309,7 @@ impl Server {
                     &mut out,
                     cache,
                 );
-                (outcome, true)
+                (outcome, !p.no_cache)
             }
             Method::Show => {
                 let p: ShowParams = match params(raw) {
@@ -342,7 +339,7 @@ impl Server {
                 Out::Stdout => None,
             },
             message,
-            modules: checked.then_some(stats),
+            modules: (cached && exit_code <= 1).then_some(stats),
         }
     }
 }

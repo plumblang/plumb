@@ -52,11 +52,11 @@ fn edit(path: &Path, from: &str, to: &str) {
     fs::write(path, text.replacen(from, to, 1)).unwrap();
 }
 
-fn stats(reused: usize, checked: usize, seeded: usize) -> ModuleStats {
+fn stats(reused: usize, checked: usize, obligations_reused: usize) -> ModuleStats {
     ModuleStats {
         reused,
         checked,
-        seeded,
+        obligations_reused,
     }
 }
 
@@ -441,7 +441,7 @@ fn audits_reuse_upstream_results_only_within_their_selection() {
     let warm = audit(None, &mut cache);
     assert_eq!(warm.report, expected, "warm");
     assert_eq!(warm.modules.checked, 0);
-    assert!(warm.modules.seeded > 0);
+    assert!(warm.modules.obligations_reused > 0);
     let checked = check(&target, &mut cache);
     assert!(checked.modules.checked > 0, "a check is another selection");
     assert_eq!(checked.report, uncached(&target).report);
@@ -474,7 +474,7 @@ fn every_example_checks_identically_with_shared_module_artifacts() {
                             assert_eq!(&run.report, expected, "{pass}: {}", target.display());
                         }
                     }
-                    cache.stats.seeded
+                    cache.stats.obligations_reused
                 })
             })
             .collect();

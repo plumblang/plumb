@@ -24,7 +24,7 @@ pub struct ModuleStats {
     /// Upstream modules checked to produce an artifact.
     pub checked: usize,
     /// Upstream obligations whose verdict was reused instead of re-evaluated.
-    pub seeded: usize,
+    pub obligations_reused: usize,
 }
 
 impl ModuleStats {
@@ -32,7 +32,7 @@ impl ModuleStats {
         ModuleStats {
             reused: self.reused - before.reused,
             checked: self.checked - before.checked,
-            seeded: self.seeded - before.seeded,
+            obligations_reused: self.obligations_reused - before.obligations_reused,
         }
     }
 }
@@ -206,7 +206,7 @@ impl CheckCache {
                     continue;
                 };
             self.stats.reused += 1;
-            self.stats.seeded += results.seed(&requests[file], &mut seeds);
+            self.stats.obligations_reused += results.seed(&requests[file], &mut seeds);
         }
         if !missing.is_empty() {
             for (file, results) in check_upstream(prepared, &missing, &seeds, session) {
@@ -222,7 +222,7 @@ impl CheckCache {
                     disk.save_module_artifact(&id, &results);
                 }
                 let results = self.remember(key, Arc::new(results));
-                self.stats.seeded += results.seed(&requests[&file], &mut seeds);
+                self.stats.obligations_reused += results.seed(&requests[&file], &mut seeds);
             }
         }
         if !seeds.is_empty() {

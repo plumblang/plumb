@@ -275,14 +275,15 @@ Relative paths resolve against the server's working directory.
 
 ```json
 {"id": 1, "method": "check", "params": {"target": "audit.plumb"}}
-{"id": 1, "exit_code": 0, "result": {"diagnostics": [], "findings": {}}, "modules": {"reused": 1, "checked": 0, "seeded": 1}}
+{"id": 1, "exit_code": 0, "result": {"axiom_summary": {...}, "diagnostics": [], "findings": {"rvm_fits": {...}, ...}, ...}, "modules": {"reused": 1, "checked": 0, "obligations_reused": 2}}
 ```
 
 The response's `result` is the same JSON value that the matching command prints
 with `--json`, written on one line, and `exit_code` is the code that command
 would exit with. A
 command that fails before producing JSON output, such as `show` with an
-unknown name, answers with a `message` instead of a `result`. Plumb re-reads
+unknown name, answers with a `message` instead of a `result`, and
+`invalidate` answers with only its `id` and `exit_code`. Plumb re-reads
 and re-hashes every file a request touches, so an edit is always seen by the
 next request, and each verdict is identical to a fresh command-line run.
 
@@ -302,7 +303,9 @@ verifies its built-in standard library in full before the first such request.
 `params` is a JSON object. An `id` is a whole number from 0 to 2^64 − 1 or a
 string and is echoed back unchanged. For `check`, `audit`, `goals` and `axioms`, `modules` counts the
 imported modules whose checked results were `reused` or freshly `checked`, and
-the upstream claims and fits `seeded` from them. Editing only the claims and
+the upstream claims and fits whose results were reused from them
+(`obligations_reused`); a `no_cache` request or one that fails has no
+`modules`. Editing only the claims and
 comparisons of the module you check reuses the results of the modules it
 imports.
 
