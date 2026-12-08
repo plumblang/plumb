@@ -294,6 +294,34 @@ fn surrogates_are_inline_on_every_equation_or_listed_in_pieces() {
 }
 
 #[test]
+fn definition_guards_on_states_hold_over_the_certified_tube() {
+    let report = report(
+        r#"
+def root(y) when y >= 0.1 = sqrt(y)
+def strict_root(y) when y >= 0.5 = sqrt(y)
+def impossible_root(y) when y >= 2 = sqrt(y)
+
+claim guarded:
+  ode t in [0, 1] { y' = -root(y) from 1 approx (1 - t / 2)^2 } residual <= 0.0001, error <= 0.01
+  by ode_residual
+
+claim straddling:
+  ode t in [0, 1] { y' = -strict_root(y) from 1 approx (1 - t / 2)^2 } residual <= 0.0001, error <= 0.01
+  by ode_residual
+
+claim outside:
+  ode t in [0, 1] { y' = -impossible_root(y) from 1 approx (1 - t / 2)^2 } residual <= 0.0001, error <= 0.01
+  by ode_residual
+"#,
+    );
+    expect(&report, "guarded", "conditional_result");
+    too_loose(&report, "straddling");
+    assert!(detail(&report, "straddling").contains("strict_root"));
+    refused(&report, "outside", RefusalReason::DomainViolation);
+    assert!(detail(&report, "outside").contains("impossible_root"));
+}
+
+#[test]
 fn a_point_parameter_box_is_a_single_parameter_value() {
     let report = report(
         r#"

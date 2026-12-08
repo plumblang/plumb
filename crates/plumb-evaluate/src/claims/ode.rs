@@ -17,6 +17,7 @@ use plumb_syntax::ast::Ode;
 
 const ORDER: u8 = 5;
 const MAX_ODE_CELLS: usize = 4_096;
+const HULL_SLABS: usize = 16;
 
 /// The lowered certificate. Every cell lists the independent variable first and then `params`;
 /// the pieces partition the interval in order.
@@ -277,6 +278,40 @@ impl OdeCertificate {
             worst = Some(worst.map_or(sum.clone(), |w| w.max(sum)));
         }
         worst
+    }
+
+    /// Each state's hull over the tube around its surrogates on every piece, where the certificate
+    /// evaluates the right-hand side, or `None` where a surrogate has no enclosure.
+    fn tube_hull(&self) -> Vec<Option<Interval>> {
+        let bits = crate::num::interval_bits();
+        (0..self.states.len())
+            .map(|i| {
+                let mut hull: Option<Interval> = None;
+                for piece in &self.pieces {
+                    let (lo, hi) = &piece.span;
+                    let width = (hi - lo) / q_int(HULL_SLABS as i128);
+                    for slab in 0..HULL_SLABS {
+                        let start = lo + &width * q_int(slab as i128);
+                        let cell: Cell =
+                            std::iter::once(Interval::new(start.clone(), start + &width))
+                                .chain(
+                                    self.parameters
+                                        .iter()
+                                        .map(|(lo, hi)| Interval::new(lo.clone(), hi.clone())),
+                                )
+                                .collect();
+                        let range = self
+                            .enclose(&piece.surrogates[i], &cell)?
+                            .add(&Interval::new(-&piece.delta[i], piece.delta[i].clone()));
+                        hull = Some(match hull {
+                            Some(h) => h.hull(&range),
+                            None => range,
+                        });
+                    }
+                }
+                Some(hull?.round_outward(bits))
+            })
+            .collect()
     }
 
     fn tube(&self, piece: &Piece, along: &Along) -> Option<Vec<Interval>> {
@@ -834,20 +869,6 @@ impl<'a> Checker<'a> {
             .iter()
             .map(|eq| format!("@ode:{}", eq.state.text))
             .collect();
-        let mut stated = scope.clone();
-        bind(&mut stated, &ode.var.text, &time, &t0, &t1);
-        for (eq, symbol) in ode.equations.iter().zip(&states) {
-            stated.rows.remove(&eq.state.text);
-            stated
-                .locals
-                .insert(eq.state.text.clone(), Scalar::Variable(symbol.clone()));
-            Rc::make_mut(&mut stated.intervals).remove(symbol);
-        }
-        let rhs = ode
-            .equations
-            .iter()
-            .map(|eq| expand.scalar(&eq.rhs, &stated))
-            .collect::<Option<Vec<_>>>();
         let lowering_failed = || {
             if expand.nodes.get() == 0 {
                 Err(Box::new(exhausted()))
@@ -855,7 +876,7 @@ impl<'a> Checker<'a> {
                 Ok(None)
             }
         };
-        let (Some(initials), Some(rhs)) = (initials, rhs) else {
+        let Some(initials) = initials else {
             return lowering_failed();
         };
         let not_differentiable = || {
@@ -868,16 +889,6 @@ impl<'a> Checker<'a> {
                 )
             })
         };
-        let jacobian = rhs
-            .iter()
-            .map(|f| {
-                states
-                    .iter()
-                    .map(|y| expand.derivative(f, y))
-                    .collect::<Option<Vec<_>>>()
-            })
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(not_differentiable)?;
         let mut pieces: Vec<Piece> = Vec::new();
         for (piece, span) in ode.pieces.iter().zip(spans) {
             let mut timed = scope.clone();
@@ -934,16 +945,53 @@ impl<'a> Checker<'a> {
                 delta,
             });
         }
-        Ok(Some(OdeCertificate {
+        let mut certificate = OdeCertificate {
             time,
             params,
             states,
             parameters,
-            rhs,
-            jacobian,
+            rhs: Vec::new(),
+            jacobian: Vec::new(),
             within,
             pieces,
-        }))
+        };
+        let (time, states) = (&certificate.time, &certificate.states);
+        // Guards in the right-hand side see each state's range over the tube, which is where the
+        // certificate evaluates it.
+        let hull = certificate.tube_hull();
+        let mut stated = scope.clone();
+        bind(&mut stated, &ode.var.text, time, &t0, &t1);
+        for (index, (eq, symbol)) in ode.equations.iter().zip(states).enumerate() {
+            stated.rows.remove(&eq.state.text);
+            stated
+                .locals
+                .insert(eq.state.text.clone(), Scalar::Variable(symbol.clone()));
+            Rc::make_mut(&mut stated.intervals).remove(symbol);
+            if let Some(range) = &hull[index] {
+                Rc::make_mut(&mut stated.ranges).insert(symbol.clone(), range.clone());
+            }
+        }
+        let rhs = ode
+            .equations
+            .iter()
+            .map(|eq| expand.scalar(&eq.rhs, &stated))
+            .collect::<Option<Vec<_>>>();
+        let Some(rhs) = rhs else {
+            return lowering_failed();
+        };
+        let jacobian = rhs
+            .iter()
+            .map(|f| {
+                states
+                    .iter()
+                    .map(|y| expand.derivative(f, y))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(not_differentiable)?;
+        certificate.rhs = rhs;
+        certificate.jacobian = jacobian;
+        Ok(Some(certificate))
     }
 
     /// The pieces' intervals, which must tile [t0, t1] in order with exact endpoints.
