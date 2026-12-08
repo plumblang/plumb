@@ -7,6 +7,8 @@
 
 (type name: (identifier) @type)
 (assumption_kind (identifier) @type)
+(unit_entry symbol: (identifier) @type)
+(scaled_unit unit: (identifier) @type)
 (observable_type "Vector" @type)
 (theory_declaration name: (identifier) @type)
 (mixin_declaration name: (identifier) @type)
@@ -47,7 +49,7 @@
   (#match? @constant.builtin "^(inf|∞)$"))
 
 [
-  "import" "role" "roles" "assumption" "assumptions" "catalogue" "release"
+  "import" "role" "roles" "unit" "units" "assumption" "assumptions" "catalogue" "release"
   "artifact" "table" "convention" "nuisance" "measurement" "inference"
   "prediction" "correlated" "theory" "extends" "predict" "rule" "def"
   "condition" "fit" "claim" "compare" "scope" "audit" "against" "open" "check"

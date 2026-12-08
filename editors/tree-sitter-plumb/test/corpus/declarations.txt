@@ -480,3 +480,76 @@ prediction simulated: demo.flux {
           (path
             (identifier)
             segment: (identifier)))))))
+
+==================
+Unit declarations and scaled column units
+==================
+
+unit m "SI 2019 base unit of length."
+units {
+  km = 1e3 m "SI prefix kilo."
+  pc = 648000 / pi * 1 AU "IAU 2015 Resolution B2 exact definition."
+}
+artifact grbs: Table[Dimensionless, keV, 1e-8 erg/cm^2/s, 1e-3 1/s, 1e-9 Dimensionless]
+  from "data/grbs.table.json"
+  axes grb_axes
+def area(unit: m) = unit * unit
+
+---
+
+(source_file
+  (unit_declaration
+    (unit_entry
+      (identifier)
+      (string)))
+  (units_declaration
+    (unit_entry
+      (identifier)
+      (quantity
+        (number)
+        (unit))
+      (string))
+    (unit_entry
+      (identifier)
+      (binary_expression
+        (binary_expression
+          (number)
+          (path
+            (identifier)))
+        (quantity
+          (number)
+          (unit)))
+      (string)))
+  (artifact_declaration
+    (identifier)
+    (type
+      (identifier)
+      (path
+        (identifier))
+      (unit)
+      (scaled_unit
+        (number)
+        (unit))
+      (scaled_unit
+        (number)
+        (unit))
+      (scaled_unit
+        (number)
+        (identifier)))
+    (artifact_clause
+      (string))
+    (artifact_clause
+      (path
+        (identifier))))
+  (definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type
+          (unit))))
+    (binary_expression
+      (path
+        (identifier))
+      (path
+        (identifier)))))

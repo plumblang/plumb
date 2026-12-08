@@ -44,7 +44,7 @@ module.exports = grammar({
       $.theory_declaration, $.mixin_declaration, $.variant_declaration,
       $.rule_declaration, $.definition, $.condition_declaration,
       $.fit_declaration, $.claim_declaration, $.compare_declaration,
-      $.scope_declaration, $.audit_declaration,
+      $.scope_declaration, $.audit_declaration, $.unit_declaration, $.units_declaration,
     ),
 
     import_declaration: $ => seq(
@@ -69,6 +69,12 @@ module.exports = grammar({
     assumption_kind: $ => $.identifier,
     assumption_entry: $ => seq(field('name', $.path), optional($.string)),
     states_clause: $ => seq('states', field('proposition', $._proposition)),
+
+    unit_declaration: $ => seq('unit', $.unit_entry),
+    units_declaration: $ => seq('units', block(repeat($.unit_entry))),
+    unit_entry: $ => seq(
+      field('symbol', $.identifier), optional(seq('=', field('scale', $._expression))), field('authority', $.string),
+    ),
 
     catalogue_declaration: $ => seq('catalogue', field('name', $.identifier), ':', $.string),
     release_declaration: $ => seq(
@@ -300,7 +306,11 @@ module.exports = grammar({
       alias($._type_unit, $.unit),
       seq(field('name', $.identifier), optional(seq('[', list($._type_argument), ']'))),
     ),
-    _type_argument: $ => choice(alias($._type_unit, $.unit), $.path),
+    _type_argument: $ => choice(alias($._type_unit, $.unit), $.path, $.scaled_unit),
+    scaled_unit: $ => seq(
+      field('scale', $.number),
+      field('unit', choice(alias($._type_unit, $.unit), alias('Dimensionless', $.identifier))),
+    ),
 
     _proposition: $ => choice(
       $._expression, $.quantified_proposition, $.limit_proposition, $.invariant_proposition, $.ode_proposition,

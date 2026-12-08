@@ -48,6 +48,8 @@
         { "include": "#assumptions-block" },
         { "include": "#assumption-bundle" },
         { "include": "#assumption-decl" },
+        { "include": "#units-block" },
+        { "include": "#unit-decl" },
         { "include": "#roles-block" },
         { "include": "#role-decl" },
         { "include": "#artifact-decl" },
@@ -128,6 +130,33 @@
         "4": { "name": "support.class.assumption-kind.plumb" },
         "5": { "name": "entity.name.type.plumb" }
       }
+    },
+    "units-block": {
+      "begin": "^\\s*(units)\\s*(\\{)",
+      "beginCaptures": {
+        "1": { "name": "storage.type.unit.plumb" },
+        "2": { "name": "punctuation.section.block.plumb" }
+      },
+      "end": "\\}",
+      "endCaptures": { "0": { "name": "punctuation.section.block.plumb" } },
+      "patterns": [
+        { "include": "#comment" },
+        {
+          "begin": "^\\s*([A-Za-z_]\\w*)(?=\\s*(?:=|\"))",
+          "beginCaptures": { "1": { "name": "keyword.other.unit.plumb" } },
+          "end": "(?=--|\\})|$",
+          "patterns": [{ "include": "#string" }, { "include": "#expression" }]
+        }
+      ]
+    },
+    "unit-decl": {
+      "begin": "^\\s*(unit)\\s+([A-Za-z_]\\w*)",
+      "beginCaptures": {
+        "1": { "name": "storage.type.unit.plumb" },
+        "2": { "name": "keyword.other.unit.plumb" }
+      },
+      "end": "(?=--)|$",
+      "patterns": [{ "include": "#string" }, { "include": "#expression" }]
     },
     "roles-block": {
       "begin": "^\\s*(roles)\\s+([A-Za-z_][\\w.]*)\\s*(\\{)",
