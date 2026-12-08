@@ -1,7 +1,7 @@
 use crate::graph::{Lexical, Node, Target, bridge_theory, resolve, resolve_global};
 use crate::roles::{ModelRef, Owner, Plan, compare_plan, model_ref, standalone_bridge_grants};
 use plumb_domain::{Assumption, AssumptionKind, AssumptionLedger, AxiomReport};
-use plumb_syntax::ast::{Binding, BindingValue, Expr, Goal, Judge, Path, Prop, Stage};
+use plumb_syntax::ast::{Arm, Binding, BindingValue, Expr, Goal, Judge, Path, Prop, Stage};
 use plumb_syntax::ir::{
     ElaboratedProgram, ResolvedBridge, ResolvedClaim, ResolvedCompare, ResolvedProgram,
     ResolvedReduction, ResolvedTheory,
@@ -312,6 +312,7 @@ impl<'p> Closure<'p> {
                 for arm in &b.arms {
                     let binders = arm.binders.iter().map(|x| x.text.as_str()).collect();
                     out.push(Work::Expr(&arm.body, lex, binders));
+                    out.extend(arm_shifts(p, arm, none));
                 }
             }
             Work::Reduction(r) => {
@@ -560,6 +561,7 @@ impl<'p> Closure<'p> {
                         for arm in plan.arms_of(owner) {
                             let binders = arm.binders.iter().map(|x| x.text.as_str()).collect();
                             out.push(Work::Expr(&arm.body, lex, binders));
+                            out.extend(arm_shifts(p, arm, none));
                         }
                     }
                 } else {
@@ -704,6 +706,19 @@ impl<'p> Closure<'p> {
 }
 
 /// The declared name of a shared nuisance or bounded systematic, borrowed from the program.
+/// The bounded systematics a prediction arm carries, with the premises behind their bounds.
+fn arm_shifts<'p>(p: &'p ResolvedProgram, arm: &'p Arm, none: Lexical<'p>) -> Vec<Work<'p>> {
+    arm.shared
+        .iter()
+        .flat_map(|shift| {
+            shared_key(p, &shift.systematic.dotted())
+                .map(Work::Shared)
+                .into_iter()
+                .chain([Work::Expr(&shift.along, none, Vec::new())])
+        })
+        .collect()
+}
+
 fn shared_key<'p>(p: &'p ResolvedProgram, name: &str) -> Option<&'p str> {
     p.nuisances
         .get_key_value(name)

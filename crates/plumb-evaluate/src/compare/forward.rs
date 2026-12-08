@@ -342,6 +342,39 @@ pub(super) fn named_arg<'x>(args: &'x [Arg], name: &str) -> Option<&'x Expr> {
 }
 
 /// `abs(delta) <= B` (or `< B`): returns `None` for an unbounded `B = inf`.
+/// The half-width of a bounded systematic in `scale` units, the fraction of it a strict bound
+/// attains, and whether the bound is strict. An unbounded `delta` has no half-width.
+fn bounded_half_width(
+    ctx: &Ctx<'_>,
+    scale: &UnitScale,
+    bound: &Expr,
+    label: &str,
+) -> Run<(Option<Q>, Q, bool)> {
+    let Some(e) = bounded_limit(bound)? else {
+        return Ok((None, q_one(), false));
+    };
+    let b = Ev::root(ctx, None, scale)
+        .real(e, &Env::new())?
+        .unscale_unit(scale)
+        .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?;
+    if b.lo().is_negative() {
+        return failed(format!("`{label}` has a negative bound"));
+    }
+    let closed = matches!(&bound.kind, ExprKind::Chain { links, .. } if links[0].0 == CmpOp::Le);
+    if !closed && !b.lo().is_positive() {
+        return Err(Halt::Unresolved(format!(
+            "`{label}` has no certified positive strict half-width"
+        )));
+    }
+    let outer = b.hi();
+    let fraction = if outer.is_zero() {
+        q_one()
+    } else {
+        b.lo() / &outer
+    };
+    Ok((Some(outer), fraction, !closed))
+}
+
 pub(super) fn bounded_limit(bound: &Expr) -> Result<Option<&Expr>, String> {
     let ExprKind::Chain { first, links } = &bound.kind else {
         return Err("bounded stages declare `abs(delta) <= bound`".to_string());
@@ -1524,6 +1557,7 @@ impl<'a> Kernel<'a> {
         }
         if let Some(Ok(plan)) = planned {
             self.gate_arm_dimensions(runs, plan)?;
+            self.gate_theory_shifts(plan)?;
         }
         Ok(())
     }
@@ -1779,29 +1813,6 @@ impl<'a> Kernel<'a> {
             x.unscale_unit(&scale)
                 .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))
         };
-        let box_width = |bound: &Expr, label: &str| -> Run<(Option<Q>, Q, bool)> {
-            let Some(e) = bounded_limit(bound)? else {
-                return Ok((None, q_one(), false));
-            };
-            let b = to_unit(Ev::root(ctx, None, &scale).real(e, &Env::new())?)?;
-            if b.lo().is_negative() {
-                return failed(format!("`{label}` has a negative bound"));
-            }
-            let closed =
-                matches!(&bound.kind, ExprKind::Chain { links, .. } if links[0].0 == CmpOp::Le);
-            if !closed && !b.lo().is_positive() {
-                return Err(Halt::Unresolved(format!(
-                    "`{label}` has no certified positive strict half-width"
-                )));
-            }
-            let outer = b.hi();
-            let fraction = if outer.is_zero() {
-                q_one()
-            } else {
-                b.lo() / &outer
-            };
-            Ok((Some(outer), fraction, !closed))
-        };
         let exact = |x: Real, what: &str| -> Run<Q> {
             x.exact()
                 .cloned()
@@ -1873,7 +1884,7 @@ impl<'a> Kernel<'a> {
                 {
                     let systematic = &self.p.bounded[&nuisance.dotted()];
                     let (limit, inner_fraction, strict) =
-                        box_width(&systematic.bound, &systematic.name)?;
+                        bounded_half_width(ctx, &scale, &systematic.bound, &systematic.name)?;
                     let w = per_row(along, &one)?
                         .into_iter()
                         .map(|x| exact(x, "a shared bounded response"))
@@ -1925,7 +1936,8 @@ impl<'a> Kernel<'a> {
                 }
                 Stage::Bounded { name, bound, along } => {
                     let label = format!("{}.{}", obs.name, name.text);
-                    let (limit, inner_fraction, strict) = box_width(bound, &label)?;
+                    let (limit, inner_fraction, strict) =
+                        bounded_half_width(ctx, &scale, bound, &label)?;
                     let w = per_row(along, &one)?
                         .into_iter()
                         .map(|x| exact(x, "a bounded response"))
@@ -2741,7 +2753,7 @@ impl<'a> Kernel<'a> {
                     vals: preds,
                     cov: CovSandwich::zeros(m),
                     shared: Vec::new(),
-                    boxes: Vec::new(),
+                    boxes: self.theory_boxes(ctx, run, plan)?,
                 })
             }
             Model::Bound { .. } => failed(format!(
@@ -2821,6 +2833,97 @@ impl<'a> Kernel<'a> {
                         &arms,
                     )
                     .map_err(refuse)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The bounded systematics a theory's predictions carry, weighted on the rows of `run` they
+    /// produce, in `run`'s units like an observation's `shared` stage.
+    pub(super) fn theory_boxes(
+        &self,
+        ctx: &Ctx<'_>,
+        run: &ObsRun,
+        plan: &Plan<'a>,
+    ) -> Run<Vec<BoxTerm>> {
+        let mut boxes: Vec<BoxTerm> = Vec::new();
+        for &i in &run.selected {
+            let row = &run.rows[i];
+            let Some(producer) = row.role.as_deref().and_then(|role| plan.producer(role)) else {
+                continue;
+            };
+            for shift in &producer.arm.shared {
+                let systematic = &self.p.bounded[&shift.systematic.dotted()];
+                let key = self.canonical(&systematic.name);
+                let at = match boxes.iter().position(|b| b.key == key) {
+                    Some(at) => at,
+                    None => {
+                        let (bound, inner_fraction, strict) = bounded_half_width(
+                            ctx,
+                            &run.scale,
+                            &systematic.bound,
+                            &systematic.name,
+                        )?;
+                        boxes.push(BoxTerm {
+                            key,
+                            label: systematic.name.clone(),
+                            bound,
+                            inner_fraction,
+                            strict,
+                            weights: vec![q_zero(); run.rows.len()],
+                        });
+                        boxes.len() - 1
+                    }
+                };
+                let along =
+                    Ev::root(ctx, Some(row), &UnitScale::one()).real(&shift.along, &Env::new())?;
+                let weight = along.exact().cloned().ok_or_else(|| {
+                    Halt::Failed(format!(
+                        "the `shared {}` response of the prediction of `{}` must be exact",
+                        systematic.name,
+                        producer.arm.label.dotted()
+                    ))
+                })?;
+                boxes[at].weights[i] += weight;
+            }
+        }
+        Ok(boxes)
+    }
+
+    /// Only Gaussian comparisons and exclusion contours carry a theory's bounded systematics, and
+    /// only on the role the prediction produces: a rule reading that role would move it unbounded.
+    pub(super) fn gate_theory_shifts(&self, plan: &Plan<'_>) -> Run<()> {
+        for (role, producer) in plan.producers() {
+            let Some(shift) = producer.arm.shared.first() else {
+                continue;
+            };
+            let systematic = shift.systematic.dotted();
+            if !matches!(
+                self.method(),
+                "gaussian_ldlt" | "bounded_gaussian" | "exclusion_contour"
+            ) {
+                return Err(Halt::Blocked(
+                    RefusalReason::UnconsumedBias,
+                    Some(systematic.clone()),
+                    format!(
+                        "`{}` has no term for the bounded systematic `{systematic}` on the prediction of `{role}`; compare with bounded_gaussian",
+                        self.method()
+                    ),
+                ));
+            }
+            for owner in plan.owners() {
+                if let Owner::Reduction(rule) = owner
+                    && rule.inputs.iter().any(|input| input.dotted() == role)
+                {
+                    return Err(Halt::Blocked(
+                        RefusalReason::UnconsumedBias,
+                        Some(systematic.clone()),
+                        format!(
+                            "rule `{}` reads `{role}`, so the bounded systematic `{systematic}` on its prediction does not reach the compared role; declare the systematic on the prediction of the compared role",
+                            rule.name
+                        ),
+                    ));
                 }
             }
         }

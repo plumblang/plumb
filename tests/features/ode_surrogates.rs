@@ -527,13 +527,10 @@ assumption stat.gaussian_reading : StatisticalModel "Gaussian reading errors."
 bounded decay_surrogate_error: abs(delta) <= decay_error assuming numeric.decay_surrogate
 
 role demo.survival : Dimensionless
-measurement survival : demo.survival = 0.47 +- 0.01 {
-  assuming stat.gaussian_reading
-  shared decay_surrogate_error along 1
-}
+measurement survival : demo.survival = 0.47 +- 0.01 assuming stat.gaussian_reading
 theory decay {
   k : Dimensionless in [0.5, 1]
-  predict demo.survival = decay_hat(1, k)
+  predict demo.survival = decay_hat(1, k) shared decay_surrogate_error along 1
 }
 compare survival_fits : survival ~ decay
   at k = 0.75
@@ -585,6 +582,113 @@ fn a_certified_surrogate_discharges_the_error_premise_of_a_comparison() {
         let report = axioms(&source);
         assert!(ids(&report, "discharged").is_empty(), "{from} -> {to}");
         assert_eq!(ids(&report, "open_premises"), ["numeric.decay_surrogate"]);
+    }
+}
+
+// decay_hat(1, 0.75) = 0.47236674513..., and every reading has sigma = decay_error / 2, so the
+// certified error alone spans chi2 = 4 on either side of a residual.
+const SHIFTED_READINGS: &str = r#"
+measurement on_surrogate : demo.survival = 0.472366745 +- 0.00005 assuming stat.gaussian_reading
+measurement one_error_high : demo.survival = 0.472466745 +- 0.00005 assuming stat.gaussian_reading
+measurement beyond_error : demo.survival = 0.472716745 +- 0.00005 assuming stat.gaussian_reading
+measurement same_shift : demo.survival = 0.472466745 +- 0.00005 {
+  assuming stat.gaussian_reading
+  shared decay_surrogate_error along 1
+}
+compare within_error : on_surrogate ~ decay
+  at k = 0.75
+  accept chi2 <= 9
+  by bounded_gaussian
+compare limited_by_error : one_error_high ~ decay
+  at k = 0.75
+  accept chi2 <= 9
+  by bounded_gaussian
+compare outside_error : beyond_error ~ decay
+  at k = 0.75
+  accept chi2 <= 9
+  by bounded_gaussian
+compare cancelled_error : same_shift ~ decay
+  at k = 0.75
+  accept chi2 <= 9
+  by bounded_gaussian
+compare graph_error : one_error_high ~ decay
+  accept chi2 <= 9
+  by consistency_graph
+role demo.log_survival : Dimensionless
+rule log_of_survival : (demo.survival) -> demo.log_survival = ln(survival)
+measurement log_reading : demo.log_survival = -0.75 +- 0.01 assuming stat.gaussian_reading
+compare through_rule : log_reading ~ decay
+  at k = 0.75
+  accept chi2 <= 4
+  by bounded_gaussian
+"#;
+
+#[test]
+fn a_theory_carries_its_certified_surrogate_error_as_a_bounded_shift() {
+    let report = check(
+        &[SourceFile::new(
+            "main.plumb",
+            format!("{DOWNSTREAM}{SHIFTED_READINGS}"),
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    expect(&report, "within_error", "compared");
+    // In quadrature the residual of one error would be a pull below 1; as a bounded shift it
+    // spans chi2 from 0 to 16.
+    expect(&report, "limited_by_error", "systematics_limited");
+    assert!(
+        detail(&report, "limited_by_error").contains("decay_surrogate_error"),
+        "{}",
+        detail(&report, "limited_by_error")
+    );
+    expect(&report, "outside_error", "conflict");
+    // The same shift on the reading and on the prediction cancels in their residual.
+    expect(&report, "cancelled_error", "compared");
+    for name in ["graph_error", "through_rule"] {
+        refused(&report, name, RefusalReason::UnconsumedBias);
+        assert!(
+            detail(&report, name).contains("decay_surrogate_error"),
+            "{name}: {}",
+            detail(&report, name)
+        );
+    }
+
+    let full = format!("{DOWNSTREAM}{SHIFTED_READINGS}");
+    for (source, wanted) in [
+        // A theory carries worst-case bounds, not Gaussian variance.
+        (
+            DOWNSTREAM.replace(
+                "decay_hat(1, k) shared decay_surrogate_error",
+                "decay_hat(1, k) shared gaussian_error",
+            ) + "nuisance gaussian_error : Dimensionless ~ gaussian(sigma = 0.0001)\n",
+            "a bounded systematic",
+        ),
+        (
+            DOWNSTREAM.replace("along 1\n}", "along 1 m\n}"),
+            "dimensionless",
+        ),
+        // A rule transforms a prediction; it has no shift of its own.
+        (
+            full.replace(
+                "= ln(survival)",
+                "= ln(survival) shared decay_surrogate_error along 1",
+            ),
+            "",
+        ),
+    ] {
+        let report = check(
+            &[SourceFile::new("main.plumb", source)],
+            &MemoryStore::default(),
+        );
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains(wanted)),
+            "{wanted}: {:?}",
+            report.diagnostics
+        );
     }
 }
 

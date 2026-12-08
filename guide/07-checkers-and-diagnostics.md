@@ -77,9 +77,9 @@ A stiff solver, an emulator or an AI agent can propose a surrogate, but Plumb ne
 - Write the surrogate as a finite sum over coefficient rows, for example `sum(r in coefficients, r["c"] * chebyshev(r["i"], u))` with `u` the time mapped onto `[-1, 1]`. `chebyshev` expands to exact polynomials, so `deriv` is exact.
 - Keep the degree modest. The work grows with the size of the expanded surrogate, and the cell budget is fixed. Degree 10 in time and 4 in one parameter certifies in a few seconds.
 - Claim a residual with a safety margin over the measured one (twice is typical). Estimate `error` from the same chained bound with a padded logarithmic norm.
-- Carry the certified error to observables with `forall` offsets bounded by `error` around the surrogate. Then enter the result as a `bounded` systematic, not as variance.
+- Carry the certified error to observables with `forall` offsets bounded by `error` around the surrogate. Then declare the result as a `bounded` systematic and attach it to the theory's prediction with `shared <bounded> along 1`, not to the observation and not as variance. Declare one systematic per separately certified error: two predictions that share a systematic are assumed to shift together.
 
-[`examples/cosmology/ode_surrogate/`](../examples/cosmology/ode_surrogate/quintessence.plumb) certifies a thawing-quintessence trajectory from a SciPy-fitted Chebyshev surrogate, bounds `w_phi` today and compares the resulting `Omega_phi` with a reading. Its producer script pins its Python, NumPy and SciPy versions and reproduces the committed data exactly.
+[`examples/cosmology/ode_surrogate/`](../examples/cosmology/ode_surrogate/quintessence.plumb) certifies a thawing-quintessence trajectory from a SciPy-fitted Chebyshev surrogate, bounds `w_phi` today and compares the resulting `Omega_phi` with a reading, with the propagated surrogate error carried by the prediction. Its producer script pins its Python, NumPy and SciPy versions and reproduces the committed data exactly.
 
 ### Check a proof with Lean 4
 

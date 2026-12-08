@@ -1781,6 +1781,7 @@ enum Reference {
     Table,
     Indexable,
     SharedSystematic,
+    BoundedSystematic,
     Observable,
     Theory,
     Scope,
@@ -1801,6 +1802,7 @@ impl Reference {
             Self::Table => "a table",
             Self::Indexable => "an artifact or table",
             Self::SharedSystematic => "a nuisance or bounded systematic",
+            Self::BoundedSystematic => "a bounded systematic",
             Self::Observable => "an observable",
             Self::Theory => "a theory",
             Self::Scope => "a scope",
@@ -1831,6 +1833,7 @@ impl Reference {
             Self::SharedSystematic => {
                 program.nuisances.contains_key(name) || program.bounded.contains_key(name)
             }
+            Self::BoundedSystematic => program.bounded.contains_key(name),
             Self::Observable => {
                 program.observables.contains_key(name) || program.fit_target(name).is_some()
             }
@@ -3335,6 +3338,10 @@ impl<'a> Resolver<'a> {
                     .map(|binder| (binder.text.as_str(), BindingKind::Value)),
             );
             self.expr(&arm.body, &locals, Position::Plain);
+            for shift in &arm.shared {
+                self.require(&shift.systematic, Reference::BoundedSystematic);
+                self.expr(&shift.along, &Locals::new(), Position::Plain);
+            }
         }
         self.arm_roles = None;
     }
@@ -4073,6 +4080,10 @@ impl Paths<'_> {
         for arm in arms {
             self.path(&mut arm.label);
             self.expr(&mut arm.body);
+            for shift in &mut arm.shared {
+                self.path(&mut shift.systematic);
+                self.expr(&mut shift.along);
+            }
         }
     }
 

@@ -7,7 +7,7 @@ $$x = \mu + A\epsilon + S u + W \delta$$
 - $\mu$ is the central value (after any deterministic `transform`).
 - $A\epsilon$ is independent statistical noise (`noise gaussian(...)`).
 - $S u$ are **shared Gaussian nuisances** (`nuisance` attached via `shared ... along ...`).
-- $W \delta$ are **deterministic bounded systematics** (`bounded` attached inline or via top-level `shared ... along ...`).
+- $W \delta$ are **deterministic bounded systematics** (`bounded` attached inline or via top-level `shared ... along ...`, on an observation or on a theory's `predict`).
 
 ## Gaussian precision matrices
 

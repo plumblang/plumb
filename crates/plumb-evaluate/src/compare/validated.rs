@@ -1276,7 +1276,7 @@ impl<'a> Kernel<'a> {
         model_run: Option<&ObsRun>,
         joint: Option<CovSandwich>,
     ) -> Run<Outcome> {
-        let mut combined;
+        let mut combined: Vec<ObsRun>;
         let mut residuals = Vec::new();
         let mut defect = q_zero();
         let inputs = runs.iter().chain(model_run);
@@ -1285,6 +1285,7 @@ impl<'a> Kernel<'a> {
         }
         let effective = match model {
             Model::Plan(plan) => {
+                let mut shifts = Vec::with_capacity(runs.len());
                 for r in runs {
                     let pred = self.plan_predictions(ctx, r, plan)?;
                     self.check_factor_predictions(r, &pred)?;
@@ -1295,8 +1296,26 @@ impl<'a> Kernel<'a> {
                             .map(|(v, &i)| r.vals[i].sub(v))
                             .collect(),
                     );
+                    shifts.push(self.theory_boxes(ctx, r, plan)?);
                 }
-                runs
+                if shifts.iter().all(Vec::is_empty) {
+                    runs
+                } else {
+                    // The residual is observation minus prediction, so the theory's shifts enter negated.
+                    combined = runs
+                        .iter()
+                        .zip(shifts)
+                        .map(|(r, boxes)| {
+                            let mut shifted = r.clone();
+                            shifted.boxes.extend(boxes.into_iter().map(|bx| BoxTerm {
+                                weights: bx.weights.iter().map(|w| -w).collect(),
+                                ..bx
+                            }));
+                            shifted
+                        })
+                        .collect();
+                    &combined
+                }
             }
             Model::Observable(_) => {
                 let m = model_run.expect("evaluated observable model");

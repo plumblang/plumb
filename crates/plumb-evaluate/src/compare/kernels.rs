@@ -34,6 +34,7 @@ impl<'a> Kernel<'a> {
         }
         if total > 64
             && let Model::Plan(plan) = model
+            && plan.producers().all(|(_, p)| p.arm.shared.is_empty())
             && runs.iter().all(|r| {
                 matches!(r.noise, Noise::Sigma(_))
                     && r.prims.is_empty()

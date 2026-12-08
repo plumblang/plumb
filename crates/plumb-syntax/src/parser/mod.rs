@@ -1412,7 +1412,8 @@ impl<'a> Parser<'a> {
         Ok(params)
     }
 
-    fn arm(&mut self, label: Path) -> Parsed<Arm> {
+    /// `shifts` admits `shared <bounded> along <weight>` after the body of a theory's prediction.
+    fn arm(&mut self, label: Path, shifts: bool) -> Parsed<Arm> {
         let start = label.span;
         let binders = if let Some(open) = self.eat(TokenKind::LParen) {
             let binders = self.list(Self::ident)?;
@@ -1423,20 +1424,30 @@ impl<'a> Parser<'a> {
         };
         self.expect(TokenKind::Eq, "`=`")?;
         let body = self.expr()?;
+        let mut shared = Vec::new();
+        while shifts && self.eat_kw(Kw::Shared).is_some() {
+            let systematic = self.path()?;
+            self.expect_kw(Kw::Along)?;
+            shared.push(SharedShift {
+                systematic,
+                along: self.expr()?,
+            });
+        }
         Ok(Arm {
             label,
             binders,
             body,
+            shared,
             span: self.through(start),
         })
     }
 
-    fn arms(&mut self) -> Parsed<Vec<Arm>> {
+    fn arms(&mut self, shifts: bool) -> Parsed<Vec<Arm>> {
         let open = self.expect(TokenKind::LBrace, "`{`")?;
         let mut arms = Vec::new();
         loop {
             let label = self.path()?;
-            arms.push(self.arm(label)?);
+            arms.push(self.arm(label, shifts)?);
             if self.at(TokenKind::Eof) || self.at(TokenKind::RBrace) {
                 break;
             }
@@ -1450,12 +1461,12 @@ impl<'a> Parser<'a> {
         let grouped = self.at(TokenKind::Kw(Kw::Assuming)) || self.at(TokenKind::LBrace);
         let (arms, grants, id) = if grouped {
             let grants = self.assumption_clause(Kw::Assuming)?;
-            let arms = self.arms()?;
+            let arms = self.arms(true)?;
             let id = head.unwrap_or_else(|| arms[0].label.clone());
             (arms, grants, id)
         } else {
             let label = head.ok_or_else(|| self.expected("a prediction role"))?;
-            let arm = self.arm(label.clone())?;
+            let arm = self.arm(label.clone(), true)?;
             (vec![arm], self.assumption_clause(Kw::Assuming)?, label)
         };
         let name = Ident {
@@ -1491,11 +1502,11 @@ impl<'a> Parser<'a> {
                 return Err(self.expected("a braced body for multiple targets"));
             };
             let start = self.current().span;
-            let mut arm = self.arm(target.clone())?;
+            let mut arm = self.arm(target.clone(), false)?;
             arm.span = self.through(start);
             vec![arm]
         } else {
-            self.arms()?
+            self.arms(false)?
         };
         Ok(ItemKind::Rule {
             name,

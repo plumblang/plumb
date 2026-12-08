@@ -4645,6 +4645,15 @@ impl<'p, 'm> Typer<'p, 'm> {
             let what = format!("the arm of {owner} for role `{role}`");
             self.expect_dim(&arm.body, &target, &mut scope, &what);
             scope.locals.truncate(depth);
+            for shift in &arm.shared {
+                let mut shift_scope = Scope::default();
+                if let Some(systematic) = p.bounded.get(&shift.systematic.dotted()) {
+                    shift_scope.push("delta", Bind::Val(target.clone()));
+                    self.infer(&systematic.bound, &mut shift_scope);
+                    shift_scope.pop();
+                }
+                self.expect_dimensionless(&shift.along, &mut shift_scope, "a `shared` response");
+            }
         }
     }
 
@@ -5918,7 +5927,14 @@ pub fn canonical_items(
                         arm.label.dotted(),
                         sexpr("binders", arm.binders.iter().map(|b| b.text.clone())),
                         dump_expr(&arm.body),
-                    ],
+                    ]
+                    .into_iter()
+                    .chain(arm.shared.iter().map(|shift| {
+                        sexpr(
+                            "shared",
+                            [shift.systematic.dotted(), dump_expr(&shift.along)],
+                        )
+                    })),
                 )
             })
             .collect()

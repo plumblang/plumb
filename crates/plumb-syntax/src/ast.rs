@@ -417,7 +417,16 @@ pub struct Arm {
     pub label: Path,
     pub binders: Vec<Ident>,
     pub body: Expr,
+    /// Bounded systematics a theory's prediction carries: `shared <bounded> along <weight>`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared: Vec<SharedShift>,
     pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedShift {
+    pub systematic: Path,
+    pub along: Expr,
 }
 
 impl Arm {

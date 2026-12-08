@@ -1129,10 +1129,20 @@ impl Formatter<'_> {
         }
         self.laid(format!("{prefix}{}", arm_text(arm)), |f| {
             let slot = f.sep(arm.body.span.start, " ");
-            vec![
-                format!("{head} =").into(),
-                Doc::nest(vec![slot, f.expr(&arm.body, 0)]),
-            ]
+            let mut body = vec![slot, f.expr(&arm.body, 0)];
+            for shift in &arm.shared {
+                let mark = f.attached;
+                let shared_slot = f.sep(shift.systematic.span.start, " ");
+                body.push(shared_slot);
+                body.push(f.group(
+                    mark,
+                    vec![
+                        format!("shared {} along ", shift.systematic.dotted()).into(),
+                        f.expr(&shift.along, 0),
+                    ],
+                ));
+            }
+            vec![format!("{head} =").into(), Doc::nest(body)]
         })
     }
 
@@ -1917,7 +1927,15 @@ fn arm_text(arm: &Arm) -> String {
     if !arm.binders.is_empty() {
         text.push_str(&format!("({})", idents_text(&arm.binders)));
     }
-    format!("{text} = {}", expr_text(&arm.body, 0))
+    let mut text = format!("{text} = {}", expr_text(&arm.body, 0));
+    for shift in &arm.shared {
+        text.push_str(&format!(
+            " shared {} along {}",
+            shift.systematic.dotted(),
+            expr_text(&shift.along, 0)
+        ));
+    }
+    text
 }
 
 fn observable_type_text(ty: &Type) -> String {

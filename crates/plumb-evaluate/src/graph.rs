@@ -354,6 +354,9 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
             let from = Node::BridgeArm(bname.clone(), arm.label.dotted());
             g.add(&bridge, from.clone(), arm.label.span);
             g.expr(p, &from, lex, &arm.body, &binders);
+            for shift in &arm.shared {
+                g.expr(p, &from, Lexical::default(), &shift.along, &[]);
+            }
         }
     }
     for (rname, r) in &p.reductions {

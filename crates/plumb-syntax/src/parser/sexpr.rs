@@ -462,7 +462,14 @@ fn dump_arm(arm: &Arm) -> String {
             arm.label.dotted(),
             dump_idents("binders", &arm.binders),
             dump_expr(&arm.body),
-        ],
+        ]
+        .into_iter()
+        .chain(arm.shared.iter().map(|shift| {
+            sexpr(
+                "shared",
+                [shift.systematic.dotted(), dump_expr(&shift.along)],
+            )
+        })),
     )
 }
 
