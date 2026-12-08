@@ -242,11 +242,7 @@ impl OdeCertificate {
         let tm = value.taylor_with(&self.models(cell)).map(|m| m.range());
         let iv = value.interval_with(&self.intervals(cell, &[]));
         match (tm, iv) {
-            (Some(a), Some(b)) => {
-                let lo = a.lo.max(b.lo);
-                let hi = a.hi.min(b.hi);
-                (lo <= hi).then(|| Interval::new(lo, hi))
-            }
+            (Some(a), Some(b)) => a.intersection(&b),
             (a, b) => a.or(b),
         }
     }

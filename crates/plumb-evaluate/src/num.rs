@@ -745,6 +745,12 @@ impl Interval {
         }
     }
 
+    pub fn intersection(&self, other: &Self) -> Option<Self> {
+        let lo = q_max_clone(&self.lo, &other.lo);
+        let hi = q_min_clone(&self.hi, &other.hi);
+        (q_cmp(&lo, &hi) != std::cmp::Ordering::Greater).then_some(Self { lo, hi })
+    }
+
     pub fn neg(&self) -> Self {
         Self {
             lo: -&self.hi,

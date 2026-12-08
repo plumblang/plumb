@@ -26,6 +26,16 @@ mod tests {
     }
 
     #[test]
+    fn disjoint_enclosures_intersect_to_nothing() {
+        let iv = |lo, hi| Interval::new(q_rat(lo, 4), q_rat(hi, 4));
+        assert_eq!(iv(-2, 3).intersection(&iv(1, 6)), Some(iv(1, 3)));
+        assert_eq!(iv(1, 6).intersection(&iv(-2, 3)), Some(iv(1, 3)));
+        assert_eq!(iv(-2, 1).intersection(&iv(1, 6)), Some(iv(1, 1)));
+        assert_eq!(iv(0, 1).intersection(&iv(2, 3)), None);
+        assert_eq!(iv(2, 3).intersection(&iv(0, 1)), None);
+    }
+
+    #[test]
     fn fraction_free_ldlt_matches_exact_factors_and_refuses_invalid_covariances() {
         let mut covariance: Vec<Vec<Q>> = (0..8)
             .map(|i| {
