@@ -542,6 +542,24 @@ fn discovery_lists_and_filters_catalogs_and_suggests_corrections() {
     );
     let by_authority = list("units", "IAU 2015 Resolution B2");
     assert_eq!(by_authority["length"][0]["symbol"], "pc");
+    let base: Vec<_> = list("units", "base unit")
+        .as_object()
+        .unwrap()
+        .values()
+        .flat_map(|entries| entries.as_array().unwrap().clone())
+        .map(|unit| {
+            assert_eq!(unit["base"], true, "{unit}");
+            unit["symbol"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    for symbol in ["m", "s", "kg", "A", "K", "mol", "arcsec", "mag"] {
+        assert!(base.iter().any(|s| s == symbol), "{symbol}: {base:?}");
+    }
+    assert_eq!(declared("pc")["base"], false);
+    let plain = ok(root, &["list", "units"]);
+    let plain = String::from_utf8_lossy(&plain.stdout);
+    assert!(plain.lines().all(|line| line == line.trim_end()), "{plain}");
+    assert!(plain.contains("dimensionless unity"), "{plain}");
     let roles = list("roles", "HUBBLE");
     let roles = roles.as_array().unwrap();
     assert!(

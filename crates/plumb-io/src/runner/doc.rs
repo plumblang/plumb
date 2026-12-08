@@ -1,6 +1,6 @@
 use crate::loader::embedded_std;
 pub use crate::loader::suggestion;
-use plumb_domain::units::{Dimension, KNOWN_UNITS};
+use plumb_domain::units::{BASE_UNITS, Dimension, KNOWN_UNITS};
 use plumb_stdlib::EMBEDDED_STD;
 use plumb_syntax::ast::{ItemKind, ScopeEntry};
 use plumb_syntax::ir::ObservableShape;
@@ -36,6 +36,7 @@ pub struct StdScopeEntry {
 pub struct UnitEntry {
     pub symbol: &'static str,
     pub name: &'static str,
+    pub base: bool,
     /// The std.core scale expression; `None` for a base unit and for `1`.
     pub scale: Option<String>,
     /// The authority std.core cites for the scale; `None` only for `1`.
@@ -52,10 +53,12 @@ pub fn list_units(filter: &str) -> BTreeMap<Dimension, Vec<UnitEntry>> {
             .map(|e| expr_text(e, 0));
         let authority = declaration.map(|d| d.authority.clone());
         let dimension = format!("{:?}", unit.dimension).to_lowercase();
+        let base = BASE_UNITS.contains(&unit.symbol);
         let fields = [
             unit.symbol,
             unit.name,
             &dimension,
+            if base { "base unit" } else { "" },
             scale.as_deref().unwrap_or_default(),
             authority.as_deref().unwrap_or_default(),
         ];
@@ -63,6 +66,7 @@ pub fn list_units(filter: &str) -> BTreeMap<Dimension, Vec<UnitEntry>> {
             units.entry(unit.dimension).or_default().push(UnitEntry {
                 symbol: unit.symbol,
                 name: unit.name,
+                base,
                 scale,
                 authority,
             });
