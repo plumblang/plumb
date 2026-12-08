@@ -3,7 +3,7 @@
  "id": "quintessence_certificate",
  "items": [
   {
-   "id": "claim",
+   "id": "bounds",
    "role": "quintessence.certificate",
    "unit": "1",
    "coordinate": "N=0"

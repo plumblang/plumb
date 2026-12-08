@@ -166,7 +166,7 @@ def main():
         {
             "schema_version": "plumb.axis_manifest/v1",
             "id": "quintessence_certificate",
-            "items": [{"id": "claim", "role": "quintessence.certificate", "unit": "1", "coordinate": "N=0"}],
+            "items": [{"id": "bounds", "role": "quintessence.certificate", "unit": "1", "coordinate": "N=0"}],
         },
     )
     write(
@@ -177,7 +177,7 @@ def main():
             "columns": ["n_start", "n_end", "lambda_lo", "lambda_hi", "y_start", "residual", "error"],
             "rows": [
                 {
-                    "label": "claim",
+                    "label": "bounds",
                     "values": {
                         "n_start": str(N_START),
                         "n_end": str(N_END),

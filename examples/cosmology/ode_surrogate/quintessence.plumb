@@ -6,7 +6,6 @@
 -- N = n_start and thaws until today, N = 0, for every lambda in the box.
 -- produce_quintessence.py proposed the coefficients, the box and both bounds. Python is not
 -- part of the check: every bound below is certified here.
-
 roles quintessence {
   chebyshev_coefficient "Coefficients of T_i(N) T_j(lambda) in the surrogates for x and ln y."
   certificate "Box, initial value and bounds proposed with the surrogate."
@@ -22,39 +21,52 @@ artifact quintessence_coefficients: Table[Dimensionless, Dimensionless, Dimensio
   axes quintessence_orders
   rows 11
 
-artifact quintessence_claim_axes: Axes
+artifact quintessence_bounds: Axes
   from "data/quintessence_certificate.axes.json"
   rows 1
 
-artifact quintessence_claim: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+artifact quintessence_certificate: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
   from "data/quintessence_certificate.table.json"
-  axes quintessence_claim_axes
+  axes quintessence_bounds
   rows 1
 
-def n_start = quintessence_claim[0]["n_start"]
-def n_end = quintessence_claim[0]["n_end"]
-def lambda_lo = quintessence_claim[0]["lambda_lo"]
-def lambda_hi = quintessence_claim[0]["lambda_hi"]
-def surrogate_residual = quintessence_claim[0]["residual"]
-def surrogate_error = quintessence_claim[0]["error"]
+def n_start = quintessence_certificate[0]["n_start"]
+
+def n_end = quintessence_certificate[0]["n_end"]
+
+def lambda_lo = quintessence_certificate[0]["lambda_lo"]
+
+def lambda_hi = quintessence_certificate[0]["lambda_hi"]
+
+def surrogate_residual = quintessence_certificate[0]["residual"]
+
+def surrogate_error = quintessence_certificate[0]["error"]
+
+def y_start = quintessence_certificate[0]["y_start"]
 
 def clw_q(x, v) = 1.5 * (1 + x^2 - exp(2 * v))
+
 def clw_x_rate(x, v, lam) = -3 * x + lam * sqrt(1.5) * exp(2 * v) + x * clw_q(x, v)
+
 def clw_v_rate(x, v, lam) = -lam * sqrt(1.5) * x + clw_q(x, v)
 
--- One row per order i in N; columns x0..x4 and v0..v4 hold the orders in lambda.
-def quintessence_x(n, lam) = let u = (2 * n - n_start - n_end) / (n_end - n_start) in let w = (2 * lam - lambda_lo - lambda_hi) / (lambda_hi - lambda_lo) in sum(r in quintessence_coefficients, chebyshev(r["i"], u) * (r["x0"] + r["x1"] * w + r["x2"] * chebyshev(2, w) + r["x3"] * chebyshev(3, w) + r["x4"] * chebyshev(4, w)))
+-- Maps [lo, hi] onto [-1, 1], where the Chebyshev polynomials live.
+def to_unit(v, lo, hi) = (2 * v - lo - hi) / (hi - lo)
 
-def quintessence_v(n, lam) = let u = (2 * n - n_start - n_end) / (n_end - n_start) in let w = (2 * lam - lambda_lo - lambda_hi) / (lambda_hi - lambda_lo) in sum(r in quintessence_coefficients, chebyshev(r["i"], u) * (r["v0"] + r["v1"] * w + r["v2"] * chebyshev(2, w) + r["v3"] * chebyshev(3, w) + r["v4"] * chebyshev(4, w)))
+-- One row per order i in N; columns x0..x4 and v0..v4 hold the orders in lambda.
+def quintessence_x(n, lam) = let u = to_unit(n, n_start, n_end) in let w = to_unit(lam, lambda_lo, lambda_hi) in sum(r in quintessence_coefficients, chebyshev(r["i"], u) * (r["x0"] + r["x1"] * w + r["x2"] * chebyshev(2, w) + r["x3"] * chebyshev(3, w) + r["x4"] * chebyshev(4, w)))
+
+def quintessence_v(n, lam) = let u = to_unit(n, n_start, n_end) in let w = to_unit(lam, lambda_lo, lambda_hi) in sum(r in quintessence_coefficients, chebyshev(r["i"], u) * (r["v0"] + r["v1"] * w + r["v2"] * chebyshev(2, w) + r["v3"] * chebyshev(3, w) + r["v4"] * chebyshev(4, w)))
 
 assumption numeric.quintessence_surrogate: NumericalApproximation "The Chebyshev surrogates stay within the certificate's error bound of the CLW trajectory from x = 0, y = y_start at N = n_start."
-  states forall lam in [lambda_lo, lambda_hi], ode n in [n_start, n_end] { x' = clw_x_rate(x, v, lam) from 0 approx quintessence_x(n, lam), v' = clw_v_rate(x, v, lam) from ln(quintessence_claim[0]["y_start"]) approx quintessence_v(n, lam) } residual <= surrogate_residual, error <= surrogate_error
+  states forall lam in [lambda_lo, lambda_hi], ode n in [n_start, n_end] { x' = clw_x_rate(x, v, lam) from 0 approx quintessence_x(n, lam), v' = clw_v_rate(x, v, lam) from ln(y_start) approx quintessence_v(n, lam) } residual <= surrogate_residual, error <= surrogate_error
 
 claim quintessence_trajectory discharges numeric.quintessence_surrogate
   expect conditional_result
   by ode_residual
 
 def omega_phi(x, v) = x^2 + exp(2 * v)
+
 def w_phi(x, v) = (x^2 - exp(2 * v)) / (x^2 + exp(2 * v))
 
 -- omega_phi(x + dx, v + dv) - omega_phi(x, v), written so each state appears once.
@@ -87,7 +99,7 @@ measurement quintessence_mock_fraction: quintessence.dark_energy_fraction = 0.65
 }
 
 theory thawing_quintessence {
-  lam : Dimensionless in [lambda_lo, lambda_hi]
+  lam in [lambda_lo, lambda_hi]
   predict quintessence.dark_energy_fraction = omega_phi(quintessence_x(0, lam), quintessence_v(0, lam))
 }
 

@@ -12,7 +12,7 @@
  ],
  "rows": [
   {
-   "label": "claim",
+   "label": "bounds",
    "values": {
     "n_start": "-1",
     "n_end": "0",
