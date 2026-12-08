@@ -1136,10 +1136,10 @@
     },
     "cosmology.etherington_duality_lean": {
       "path": "cosmology/etherington_duality_lean.plumb",
-      "sha256": "e64b1e0b7c89acc0a39ba275ee50997f42754c93ec5702c6a05a35759d7a7cad",
-      "byte_length": 2740,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "fbf3b32130fd881589f1303a9618f3d0885e5fb5d8ad234f77713307c6311b26",
+      "byte_length": 2432,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.cosmology.duality",
         "std.cosmology.propagation",
@@ -2281,10 +2281,10 @@
     },
     "particle.anomaly_lean": {
       "path": "particle/anomaly_lean.plumb",
-      "sha256": "276dd7822a010db7de69ecb15ffa471ba6b737e0c35bbfdc18e2aa0addb59c22",
-      "byte_length": 730,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "f54f682c379d9c541c8ccf7cf9fe7d5e8c6225ae649f85f72344203dd6b13b51",
+      "byte_length": 666,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.gauge"
       ],

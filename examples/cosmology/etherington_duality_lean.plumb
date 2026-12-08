@@ -16,8 +16,7 @@ def conserved_dl(da: m, z): m = (1 + z)^2 * da
 
 def attenuated_dl(da: m, z, s): m = conserved_dl(da, z) / s
 
-claim etherington_reciprocity: forall z in [0, inf), forall da in (0 m, inf), forall rate in (0 s^-1, inf), forall energy in (0 J, inf), emitted_luminosity(rate, energy) / bolometric_flux(rate, energy, z, da) == conserved_dl(da, z)^2 and bolometric_flux(rate, energy, z, da) / (emitted_luminosity(rate, energy) / da^2) == 1 / (1 + z)^4
-  discharges math.cand.etherington_reciprocity
+claim etherington_reciprocity discharges math.cand.etherington_reciprocity
   by lean theorem Etherington.reciprocity_and_tolman from lake "cosmology/formal/etherington" module Etherington
 
 -- The surviving flux fraction is s².
