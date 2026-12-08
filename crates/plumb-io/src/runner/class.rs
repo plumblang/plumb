@@ -123,10 +123,7 @@ impl<'a> Solver<'a> {
             .collect()
     }
     #[doc(hidden)]
-    pub fn config(self, inputs: &[String], spectra: bool) -> Result<String, RunnerError> {
-        if matches!(self, Self::Camb(_)) {
-            return camb::config(inputs, spectra);
-        }
+    pub fn class_config(self, inputs: &[String]) -> Result<String, RunnerError> {
         let common = "N_ncdm = 1\nm_ncdm = 0.06\nT_cmb = 2.7255\nYHe = BBN\nrecombination = HyRec\nbackground_verbose = 1\nthermodynamics_verbose = 1\nwrite_warnings = yes\nroot = point_\n";
         let (cosmology, mechanism) = match (self, inputs) {
             (Self::Class(_), [h, b, c, n, m]) => (
@@ -456,8 +453,12 @@ fn run(
         .iter()
         .any(|output| matches!(output.quantity, Quantity::Camb(q) if q.ell().is_some()));
     let solver = request.solver;
-    let ini = solver.config(&request.inputs, spectra)?;
     let camb_run = matches!(solver, Solver::Camb(_));
+    let ini = if camb_run {
+        camb::config(&request.inputs, spectra)?
+    } else {
+        solver.class_config(&request.inputs)?
+    };
     let temporary = tempfile::Builder::new();
     #[cfg(unix)]
     let temporary = {

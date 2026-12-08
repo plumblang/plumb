@@ -11,8 +11,8 @@ mod tests {
         };
         let class = ["0.672512", "0.02223208", "0.11984693", "2.0328", "1"].map(String::from);
         let ede = ["0.7087", "0.022606", "0.12736", "0.09", "3.54", "2.76"].map(String::from);
-        let class = Solver::Class(pin).config(&class, false).unwrap();
-        let ede = Solver::Ede(pin).config(&ede, false).unwrap();
+        let class = Solver::Class(pin).class_config(&class).unwrap();
+        let ede = Solver::Ede(pin).class_config(&ede).unwrap();
         assert!(
             class
                 .lines()

@@ -129,18 +129,24 @@ pub(super) fn config(inputs: &[String], spectra: bool) -> Result<String, RunnerE
     // Spectra apply DR6-ACT-lite 880eacb4 yamls/theories/camb.yaml (lens_potential_accuracy = 8,
     // lens_margin = 2050, lAccuracyBoost = 1.2, DoLateRadTruncation = False) to the
     // multipole limit of 9000, as Python set_for_lmax would.
-    let (lensing, nonlinear, halofit, lmax, kmax, l_accuracy, late_truncation) = if spectra {
+    let (lensing, accuracy) = if spectra {
         (
-            "T",
-            2,
-            "halofit_version = 9\n",
-            11050,
-            144000,
-            "1.2",
-            "do_late_rad_truncation = F\n",
+            "do_lensing = T\n\
+             do_nonlinear = 2\n\
+             halofit_version = 9\n\
+             l_max_scalar = 11050\n\
+             k_eta_max_scalar = 144000\n",
+            "l_accuracy_boost = 1.2\n\
+             do_late_rad_truncation = F\n",
         )
     } else {
-        ("F", 0, "", 300, 750, "1", "")
+        (
+            "do_lensing = F\n\
+             do_nonlinear = 0\n\
+             l_max_scalar = 300\n\
+             k_eta_max_scalar = 750\n",
+            "l_accuracy_boost = 1\n",
+        )
     };
     let template = HIGH_L_TEMPLATE.0;
     Ok(format!(
@@ -157,10 +163,7 @@ pub(super) fn config(inputs: &[String], spectra: bool) -> Result<String, RunnerE
          get_vector_cls = F\n\
          get_tensor_cls = F\n\
          get_transfer = F\n\
-         do_lensing = {lensing}\n\
-         do_nonlinear = {nonlinear}\n\
-         {halofit}l_max_scalar = {lmax}\n\
-         k_eta_max_scalar = {kmax}\n\
+         {lensing}\
          highL_unlensed_cl_template = {template}\n\
          scalar_output_file =\n\
          scalar_covariance_output_file =\n\
@@ -191,8 +194,7 @@ pub(super) fn config(inputs: &[String], spectra: bool) -> Result<String, RunnerE
          scalar_amp(1) = {amplitude}\n\
          scalar_spectral_index(1) = {slope}\n\
          accuracy_boost = 1\n\
-         l_accuracy_boost = {l_accuracy}\n\
-         {late_truncation}"
+         {accuracy}"
     ))
 }
 
