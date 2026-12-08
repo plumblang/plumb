@@ -2192,6 +2192,19 @@ theory proposal {
     );
     assert!(!combined_summary.fixed_parameters.contains_key("m0"));
 
+    // 1c. Refusal: one parameter in both `--fix` and `--witness`.
+    let doubled = run_with_fix(r#"{"x": "10 m"}"#, Some(r#"{"x": "9 m"}"#), None);
+    let Err(plumb::runner::RunnerError::Diagnostics { diagnostics, .. }) = doubled else {
+        panic!("{doubled:?}");
+    };
+    assert_eq!(diagnostics[0].code.as_deref(), Some("P0121"));
+    assert_eq!(
+        diagnostics[0].help,
+        [
+            "Keep the parameter in `--fix` to hold it at that value, or in `--witness` to start the search there."
+        ]
+    );
+
     // 2. Conflict without fallback to box: fix `x` to 2 m (inside [0, 20] m, but far from 10 +- 0.5 m).
     let fixed_bad = run_with_fix(r#"{"x": "2 m"}"#, None, None).unwrap();
     let bad_summary = fixed_bad.report.audit_summary.as_ref().unwrap();

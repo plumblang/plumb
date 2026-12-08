@@ -1232,10 +1232,11 @@ impl Audit<'_> {
         diags.extend(self.parse_fixed(fixed, witness.len()));
         for name in fixed.keys() {
             if witness.contains_key(name) {
-                diags.push(diagnostic(
+                diags.push(Diagnostic::syntax_error(
                     Code::DuplicateDefinition,
                     fixed[name].span,
                     format!("parameter `{name}` cannot be passed in both --fix and --witness"),
+                    "Keep the parameter in `--fix` to hold it at that value, or in `--witness` to start the search there.",
                 ));
             }
         }
