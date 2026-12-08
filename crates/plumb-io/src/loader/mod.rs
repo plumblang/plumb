@@ -649,13 +649,15 @@ struct ArtifactFormats {
     options: BTreeSet<ArtifactOptions>,
 }
 
+type DecodedFits = (fits::Config, (fits::Data, usize));
+
 /// Checks that the bytes decode in every declared format, and returns the FITS decodings so the
 /// store can keep them.
 fn validate_artifact(
     path: &Path,
     bytes: &[u8],
     format: Option<&ArtifactFormats>,
-) -> Result<Vec<(fits::Config, (fits::Data, usize))>, LoaderError> {
+) -> Result<Vec<DecodedFits>, LoaderError> {
     plumb_domain::data::reject_lfs_pointer(bytes).map_err(|e| {
         LoaderError::InvalidDataArtifact {
             path: path.into(),
