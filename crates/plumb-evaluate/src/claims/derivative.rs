@@ -848,15 +848,18 @@ impl Expand<'_> {
         self.spend_nodes(1)
     }
 
-    // `Scalar::binary` may fold constants or rewrite a half-integer power through `sqrt`, so the
-    // depth allows one extra level.
+    // `Scalar::binary` may fold constants to a leaf or rewrite a half-integer power through `sqrt`.
     fn node(&self, op: BinOp, a: Sized, b: Sized) -> Option<Sized> {
-        let depth = 2 + a.depth.max(b.depth);
+        let extra = 1 + u32::from(op == BinOp::Pow);
+        let bound = extra + a.depth.max(b.depth);
+        let value = Scalar::binary(op, a.value, b.value);
+        let depth = if matches!(value, Scalar::Number(_)) {
+            1
+        } else {
+            bound
+        };
         self.charge(depth)?;
-        Some(Sized {
-            value: Scalar::binary(op, a.value, b.value),
-            depth,
-        })
+        Some(Sized { value, depth })
     }
 
     fn apply(&self, f: Function, args: Vec<Sized>) -> Option<Sized> {

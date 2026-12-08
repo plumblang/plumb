@@ -1142,8 +1142,16 @@ claim parens_{method} : forall x in [0, 1], {parens} >= 30 by {method}"
         .join()
         .unwrap();
     assert_eq!(results.len(), 15);
-    assert_eq!(results["deep_ode"].measures["cells"], "1");
-    assert_eq!(results["deep_ode"].measures["residual.hi"], "0");
+    assert_eq!(
+        results["deep_ode"]
+            .measures
+            .get("cells")
+            .map(String::as_str),
+        Some("1"),
+        "{:?}",
+        results["deep_ode"]
+    );
+    assert_eq!(results["deep_ode"].measures["residual.y.hi"], "0");
     for (name, finding) in &results {
         if name.starts_with("longest_sum") {
             assert_unresolved(finding, UnresolvedReason::WorkLimit);
