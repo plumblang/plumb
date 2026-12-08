@@ -384,6 +384,120 @@ impl<'a> ParitySession<'a> {
     }
 }
 
+/// Expands a theory binding `x : T from f(..., range(lo, hi), discrepancy)` into one
+/// binding `x_<l>` per integer `l` from `lo` to `hi - 1` and the zero-based vector
+/// `def x = [x_<lo>, ..., x_<hi - 1>]`.
+fn expand_backend_ranges(module: &mut Module, diagnostics: &mut Vec<Diagnostic>) {
+    use plumb_syntax::ast::{Arg, Decimal, Def, Expr, ExprKind, Ident, Param, Path};
+    for item in &mut module.items {
+        let ItemKind::Theory { members, .. } = &mut item.kind else {
+            continue;
+        };
+        if !members.iter().any(|m| backend_range(&m.node).is_some()) {
+            continue;
+        }
+        for member in std::mem::take(members) {
+            let (Member::Param(param), Some(range)) = (&member.node, backend_range(&member.node))
+            else {
+                members.push(member);
+                continue;
+            };
+            let call = param.backend.as_deref().expect("backend range");
+            let Some((lo, hi)) = range.filter(|(lo, hi)| lo < hi && hi - lo <= 65_536) else {
+                diagnostics.push(Diagnostic::syntax_error(
+                    Code::UnexpectedToken,
+                    call.span,
+                    format!("backend range for `{}` is malformed", param.name.text),
+                    "write range(lo, hi) with integer literals lo < hi and at most 65,536 values",
+                ));
+                members.push(member);
+                continue;
+            };
+            let span = param.name.span;
+            let name = |l: i64| format!("{}_{l}", param.name.text);
+            for l in lo..hi {
+                let mut call = call.clone();
+                if let ExprKind::Call { args, .. } = &mut call.kind {
+                    let axis = args.len() - 2;
+                    args[axis] = Arg {
+                        name: None,
+                        value: Expr {
+                            kind: ExprKind::Number(Decimal {
+                                scientific: None,
+                                digits: l.to_string(),
+                                exp10: 0,
+                            }),
+                            span: args[axis].value.span,
+                        },
+                    };
+                }
+                members.push(Spanned {
+                    node: Member::Param(Param {
+                        name: Ident {
+                            text: name(l),
+                            span,
+                        },
+                        ty: param.ty.clone(),
+                        backend: Some(Box::new(call)),
+                        bounds: None,
+                    }),
+                    span: member.span,
+                });
+            }
+            let elements = (lo..hi)
+                .map(|l| Expr {
+                    kind: ExprKind::Name(Path::named(&name(l), span)),
+                    span,
+                })
+                .collect();
+            members.push(Spanned {
+                node: Member::Def(Def {
+                    name: param.name.clone(),
+                    params: Vec::new(),
+                    ty: None,
+                    guard: None,
+                    body: Expr {
+                        kind: ExprKind::Array(elements),
+                        span,
+                    },
+                }),
+                span: member.span,
+            });
+        }
+    }
+}
+
+/// The integer literal bounds of a backend binding's `range(lo, hi)` axis argument, or
+/// `Some(None)` when the axis is a range without them.
+fn backend_range(member: &Member) -> Option<Option<(i64, i64)>> {
+    use plumb_syntax::ast::{Arg, ExprKind};
+    let Member::Param(param) = member else {
+        return None;
+    };
+    let ExprKind::Call { args, .. } = &param.backend.as_deref()?.kind else {
+        return None;
+    };
+    let [.., axis, _] = args.as_slice() else {
+        return None;
+    };
+    let ExprKind::Call { callee, args } = &axis.value.kind else {
+        return None;
+    };
+    if callee.dotted() != "range" {
+        return None;
+    }
+    let bound = |arg: &Arg| match &arg.value.kind {
+        ExprKind::Number(n) if arg.name.is_none() => plumb_evaluate::num::q_from_decimal(n)
+            .filter(|q| q.is_integer())
+            .and_then(|q| q.to_integer().try_into().ok()),
+        _ => None,
+    };
+    Some(match args.as_slice() {
+        [lo, hi] => bound(lo).zip(bound(hi)),
+        _ => None,
+    })
+}
+
 #[doc(hidden)]
 pub fn prepare(
     sources: &[SourceFile],
@@ -495,7 +609,9 @@ impl ParsedProgram {
             {
                 has_error_item = true;
             }
-            entry_modules.push(parsed.module.clone());
+            let mut module = parsed.module.clone();
+            expand_backend_ranges(&mut module, &mut diagnostics);
+            entry_modules.push(module);
         }
 
         if has_error_item || has_errors(&diagnostics) {

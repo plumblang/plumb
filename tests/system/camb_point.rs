@@ -373,6 +373,16 @@ fn camb_refuses_coordinates_outside_its_domain() {
             ", 9001, ",
             "multipole must be an integer in [2, 9000]",
         ),
+        (
+            ", 2, ",
+            ", range(1, 3), ",
+            "multipole must be an integer in [2, 9000]",
+        ),
+        (
+            ", 2, ",
+            ", range(3, 3), ",
+            "backend range for `tt` is malformed",
+        ),
     ] {
         write_point(dir.path(), "0.674", "0.674", "147.1");
         rewrite_proposal(dir.path(), |p| p.replace(input, invalid));
@@ -489,7 +499,7 @@ fn pinned_native_camb_checks_consumed_drag_and_spectrum_settings() {
 const ACT_INPUTS: &str = "0.6767354479, 0.02249754018, 0.1191918509, 3.044, 0.2459100771, 2.123076565e-9, 0.9711681806, 0.06013004225";
 
 /// Band edges from the std data and one column of the example's pinned CAMB bandpowers.
-fn act_bands(column: usize) -> Vec<(String, usize, usize, f64)> {
+fn act_bands(column: usize) -> Vec<(usize, usize, f64)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let edges = fs::read_to_string(root.join("std/data/act_dr6_cmbonly_bandpowers.csv")).unwrap();
     let example =
@@ -504,49 +514,23 @@ fn act_bands(column: usize) -> Vec<(String, usize, usize, f64)> {
         .zip(powers)
         .map(|(row, power)| {
             let f: Vec<_> = row.split(',').collect();
-            (
-                f[0].into(),
-                f[1].parse().unwrap(),
-                f[2].parse().unwrap(),
-                power,
-            )
+            (f[1].parse().unwrap(), f[2].parse().unwrap(), power)
         })
         .collect()
 }
 
 fn write_act_point(dir: &Path, column: usize, premises: &str) {
-    let bands = act_bands(column);
     let mut spectra = vec![[1e-10, 1e-12, 0.0]; 7326];
-    let mut bindings = String::new();
-    let mut means = String::new();
-    for (index, (id, lo, hi, power)) in bands.iter().enumerate() {
-        let (spectrum, name) = [(0, "tt"), (2, "te"), (1, "ee")][index / 45];
-        let terms: Vec<_> = (*lo..=*hi).map(|l| format!("{name}{l}")).collect();
-        for (l, row) in spectra.iter_mut().enumerate().take(hi + 1).skip(*lo) {
+    for (index, (lo, hi, power)) in act_bands(column).iter().enumerate() {
+        let spectrum = [0, 2, 1][index / 45];
+        for row in &mut spectra[*lo..=*hi] {
             row[spectrum] = power * 1e-12 / (2.7255f64 * 2.7255);
-            bindings.push_str(&format!(
-                "  {name}{l} : Dimensionless from camb.lensed_{name}({ACT_INPUTS}, {l}, 1e-18)\n"
-            ));
         }
-        fn tree(terms: &[String]) -> String {
-            match terms {
-                [one] => one.clone(),
-                _ => {
-                    let (a, b) = terms.split_at(terms.len() / 2);
-                    format!("({} + {})", tree(a), tree(b))
-                }
-            }
-        }
-        means.push_str(&format!(
-            "  def {id}m = act_dr6_camb_power({} / {})\n",
-            tree(&terms),
-            terms.len()
-        ));
     }
-    let chain = |name: &str| {
-        (0..44).fold(String::new(), |acc, b| {
-            acc + &format!("if band == {b} then {name}{b:02}m else ")
-        }) + &format!("{name}44m")
+    let window = |name: &str| {
+        format!(
+            "  def {name}_band(b) = act_dr6_camb_power(sum(l in range(act_dr6_cmbonly_bandpowers[b][\"ell_min\"], act_dr6_cmbonly_bandpowers[b][\"ell_max\"] + 1), {name}[l - 576]) * act_dr6_cmbonly_bandpowers[b][\"weight\"])\n"
+        )
     };
     fs::write(
         dir.join("proposal.plumb"),
@@ -555,15 +539,18 @@ fn write_act_point(dir: &Path, column: usize, premises: &str) {
   A_act in [1, 1]
   P_act in [1, 1]
   assume {premises}
-{bindings}{means}  predict cmb.act_dr6_tt_bandpower(band) = act_dr6_tt_response({}, A_act)
-  predict cmb.act_dr6_te_bandpower(band) = act_dr6_te_response({}, A_act, P_act)
-  predict cmb.act_dr6_ee_bandpower(band) = act_dr6_ee_response({}, A_act, P_act)
+  tt : Dimensionless from camb.lensed_tt({ACT_INPUTS}, range(576, 6326), 1e-18)
+  te : Dimensionless from camb.lensed_te({ACT_INPUTS}, range(576, 6326), 1e-18)
+  ee : Dimensionless from camb.lensed_ee({ACT_INPUTS}, range(576, 6326), 1e-18)
+{}{}{}  predict cmb.act_dr6_tt_bandpower(band) = act_dr6_tt_response(tt_band(band), A_act)
+  predict cmb.act_dr6_te_bandpower(band) = act_dr6_te_response(te_band(band), A_act, P_act)
+  predict cmb.act_dr6_ee_bandpower(band) = act_dr6_ee_response(ee_band(band), A_act, P_act)
   predict cmb.act_dr6_calibration = A_act
 }}
 ",
-            chain("tt"),
-            chain("te"),
-            chain("ee")
+            window("tt"),
+            window("te"),
+            window("ee")
         ),
     )
     .unwrap();
@@ -609,7 +596,7 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
     let shifted = run(3, calibrated);
     let point = shifted.body.backend_point.as_ref().unwrap();
     assert_eq!(point.quantities.len(), 3 * 5750);
-    assert_eq!(point.quantities["tt576"].quantity, "camb.lensed_tt[576]");
+    assert_eq!(point.quantities["tt_576"].quantity, "camb.lensed_tt[576]");
     assert!(point.configuration.contains("l_max_scalar = 11050"));
     let finding = &shifted.body.findings[block];
     assert!(finding.measures["supersession"].starts_with("planck_pr4_camspec_compressed -> "));

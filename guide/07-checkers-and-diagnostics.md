@@ -290,9 +290,22 @@ Use the same cosmological coordinates for all bindings.
 | `camb.lensed_tt`, `camb.lensed_ee`, `camb.lensed_te` | Dimensionless lensed *D*<sub>ℓ</sub> = ℓ(ℓ+1)*C*<sub>ℓ</sub>/(2π), with `CMB_outputscale = 1` |
 
 For the spectra, append a literal integer multipole `ell` from 2 through
-9000 after the cosmological coordinates. The final argument in every
-binding is a positive absolute discrepancy in the output's units. The
-example values illustrate syntax. Justify these allowances for your study.
+9000 after the cosmological coordinates, or `range(lo, hi)` for the
+multipoles `lo` through `hi - 1`. A range binding is a zero-based vector:
+`tt[l - lo]` reads multipole `l`, and each multipole is reported in the
+receipt as its own binding `tt_<l>`. The final argument in every binding is
+a positive absolute discrepancy in the output's units, applied to each
+multipole. The example values illustrate syntax. Justify these allowances
+for your study.
+
+A range binding and a fold over a release's window table give band
+averages. With the ACT DR6 top-hat windows of `std.cosmology.cmb.act_dr6_spectra`:
+
+```text
+tt : Dimensionless from camb.lensed_tt(0.674, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054, range(576, 6326), 1e-18)
+def tt_band(b) = act_dr6_camb_power(sum(l in range(act_dr6_cmbonly_bandpowers[b]["ell_min"], act_dr6_cmbonly_bandpowers[b]["ell_max"] + 1), tt[l - 576]) * act_dr6_cmbonly_bandpowers[b]["weight"])
+predict cmb.act_dr6_tt_bandpower(band) = act_dr6_tt_response(tt_band(band), A_act)
+```
 
 CAMB sets *z*<sub>*</sub> where the optical depth **excluding reionization**
 reaches one and prints 100 times the corresponding angle. Plumb divides it
