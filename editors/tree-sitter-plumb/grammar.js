@@ -186,13 +186,18 @@ module.exports = grammar({
     ),
     parameter_axis: $ => parens(seq(field('parameter', $.identifier), inWord, field('domain', $._expression))),
     predict_declaration: $ => seq('predict', choice(
-      seq($.mapping_arm, optional($.assuming_clause)),
-      seq(optional(field('name', $.path)), optional($.assuming_clause), $.mapping_block),
+      seq(alias($._predict_arm, $.mapping_arm), optional($.assuming_clause)),
+      seq(optional(field('name', $.path)), optional($.assuming_clause), alias($._predict_block, $.mapping_block)),
     )),
+    _predict_block: $ => block(repeat1(alias($._predict_arm, $.mapping_arm))),
+    _predict_arm: $ => seq(
+      field('role', $.path), optional(parens(list(field('parameter', $.identifier)))),
+      '=', field('body', $._expression), repeat($.shared_clause),
+    ),
     mapping_block: $ => block(repeat1($.mapping_arm)),
     mapping_arm: $ => seq(
       field('role', $.path), optional(parens(list(field('parameter', $.identifier)))),
-      '=', field('body', $._expression), repeat($.shared_clause),
+      '=', field('body', $._expression),
     ),
     rule_declaration: $ => seq(
       'rule', field('name', $.identifier), ':', parens(list(field('input', $.path))), arrow,

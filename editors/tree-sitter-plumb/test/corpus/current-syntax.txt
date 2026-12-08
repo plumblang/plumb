@@ -741,6 +741,9 @@ Prediction carrying a bounded shift
 
 theory decay {
   predict demo.survival = decay_hat(1, k) shared decay_surrogate_error along 1
+  predict pair {
+    demo.survival = decay_hat(1, k) shared decay_surrogate_error along 1
+  }
 }
 
 --------------------------------------------------------------------------------
@@ -762,4 +765,22 @@ theory decay {
         (shared_clause
           (path
             (identifier))
-          (number))))))
+          (number))))
+    (predict_declaration
+      (path
+        (identifier))
+      (mapping_block
+        (mapping_arm
+          (path
+            (identifier)
+            (identifier))
+          (call_expression
+            (path
+              (identifier))
+            (number)
+            (path
+              (identifier)))
+          (shared_clause
+            (path
+              (identifier))
+            (number)))))))

@@ -40,6 +40,27 @@ fit result: data ~ model
 ---
 
 ==================
+Rule arms reject bounded shifts
+:error
+==================
+
+rule pair: (demo.a) -> demo.b, demo.c {
+  demo.b = a shared sys along 1
+  demo.c = a
+}
+
+---
+
+==================
+Single-arm rule rejects bounded shift
+:error
+==================
+
+rule scaled: (demo.a) -> demo.b = a shared sys along 1
+
+---
+
+==================
 Unterminated strings stop at the end of the line
 ==================
 
