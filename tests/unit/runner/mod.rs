@@ -29,10 +29,10 @@ mod tests {
             .iter()
             .map(|(_, path, text)| (path.strip_prefix("std/").unwrap(), text.as_bytes()))
             .chain(EMBEDDED_STD_ARTIFACTS.iter().copied());
-        for (path, text) in files {
+        for (path, bytes) in files {
             let path = root.join(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, text).unwrap();
+            fs::write(path, bytes).unwrap();
         }
         fs::write(root.join("lock.json"), EMBEDDED_STD_LOCK).unwrap();
     }

@@ -2871,6 +2871,7 @@ claim time_us : 1000 us == 1 ms by exact_rational
 claim time_ns : 1000 ns == 1 us by exact_rational
 claim freq_khz : 1000 kHz == 1 MHz by exact_rational
 claim temp_mk : 1000 mK == 1 K by exact_rational
+claim temp_uk : 1000 uK == 1 mK by exact_rational
 claim energy_mev : 1000 meV == 1 eV by exact_rational
 claim energy_kev : 1000 keV == 1 MeV by exact_rational
 claim energy_erg : 1 erg == 1e-7 J by exact_rational
@@ -2892,6 +2893,7 @@ claim wrong_barn : 1 barn == 2e-28 m^2 by exact_rational
         "time_ns",
         "freq_khz",
         "temp_mk",
+        "temp_uk",
         "energy_mev",
         "energy_kev",
         "energy_erg",

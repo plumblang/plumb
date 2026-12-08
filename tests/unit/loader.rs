@@ -149,7 +149,7 @@ mod tests {
             load(),
             LoaderError::ModuleHashMismatch { path, .. } if path.ends_with("core.plumb")
         ));
-        let (artifact, text) = json_artifact();
+        let (artifact, bytes) = json_artifact();
         let mut lock: Lockfile = serde_json::from_str(EMBEDDED_STD_LOCK).unwrap();
         lock.artifacts.get_mut(artifact).unwrap().sha256 = sha256_hex(b"");
         write(&root, STD_LOCK, &serde_json::to_vec(&lock).unwrap());
@@ -168,17 +168,17 @@ mod tests {
         ));
         fs::write(&core, &core_text).unwrap();
 
-        write(&root, artifact, &[text, b" "].concat());
+        write(&root, artifact, &[bytes, b" "].concat());
         assert!(matches!(
             load(),
             LoaderError::ArtifactHashMismatch { path, .. } if path.ends_with(artifact)
         ));
-        write(&root, artifact, &text[1..]);
+        write(&root, artifact, &bytes[1..]);
         assert!(matches!(
             load(),
             LoaderError::InvalidDataArtifact { path, .. } if path.ends_with(artifact)
         ));
-        write(&root, artifact, text);
+        write(&root, artifact, bytes);
 
         let stray = write(&root, "astronomy/stray.plumb", b"");
         let expected = stray.canonicalize().unwrap();
