@@ -17,7 +17,9 @@ theory magnetar_event extends spin_only {
 
 def reference_magnitude(t: d): mag = slsn_400_ab_magnitude(t, slsn_rotational_energy(2 ms), slsn_spin_down_time(2 ms, 1e14 gauss), slsn_diffusion_time(5 Msun, 10000 km/s, 0.1 cm^2/g), 10000 km/s, 6000 K)
 
-def reference_slope(t: d): mag/d = slsn_400_ab_slope(t, slsn_rotational_energy(2 ms), slsn_spin_down_time(2 ms, 1e14 gauss), slsn_diffusion_time(5 Msun, 10000 km/s, 0.1 cm^2/g), 10000 km/s, 6000 K)
+def event_slope(t: d, period: ms, speed: km/s): mag/d = slsn_400_ab_slope(t, slsn_rotational_energy(period), slsn_spin_down_time(period, 1e14 gauss), slsn_diffusion_time(5 Msun, speed, 0.1 cm^2/g), speed, 6000 K)
+
+def reference_slope(t: d): mag/d = event_slope(t, 2 ms, 10000 km/s)
 
 -- The certified phase lies within 0.001 d of the maximum, which the slope
 -- brackets at 32.979 to 32.982 d for period = 2 ms. The reported peak and the
@@ -87,13 +89,6 @@ compare decline_photometry: decline_reference ~ magnetar_event
 
 assumption stat.inserra_fixed_population_scatter: StatisticalModel "At fixed Table 3 regression coefficients, use the central 0.33 mag scatter for an illustrative single-event predictive check. The coefficient covariance and scatter uncertainty are not propagated."
 
-inference population_residual: slsn.inserra_residual {
-  value 0 mag
-  noise gaussian(sigma = 0.33 mag) assuming stat.inserra_fixed_population_scatter
-  derived from inserra_peak_decline_fit
-  conditioned on inserra_peak_decline_regression requires regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
-}
-
 -- The residual is peak - (-22.62 mag + 0.72 * decline), so the phase shifts
 -- of the 2 ms engine enter it as 1.72 times the peak shift minus 0.72 times
 -- the day-30 shift.
@@ -114,23 +109,100 @@ compare compatible_with_inserra_line: reference_population_residual ~ magnetar_e
   by bounded_gaussian
 
 -- Ejecta speed from a 5e51 erg kinetic energy, v = sqrt(2 E / M), about 10,028 km/s.
+def energetic_speed: km/s = sqrt(2 * 5e51 erg / (5 Msun))
+
 theory energetic_ejecta_event extends magnetar_event {
-  predict slsn_magnetar.ejecta_speed = sqrt(2 * 5e51 erg / (5 Msun))
+  predict slsn_magnetar.ejecta_speed = energetic_speed
 }
 
-compare energetic_ejecta_on_inserra_line: population_residual ~ energetic_ejecta_event
+-- Each engine carries its own phase shifts, bounded as for the reference engine.
+assumption math.slsn_energetic_maximum: MathematicalPremise "The 400 nm magnitude slope of the 2 ms energetic-ejecta engine changes sign between 32.933 and 32.936 rest-frame days."
+  states event_slope(32.933 d, 2 ms, energetic_speed) < 0 mag/d < event_slope(32.936 d, 2 ms, energetic_speed)
+
+claim energetic_maximum_bracket discharges math.slsn_energetic_maximum
+  assuming ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400
+  expect conditional_result
+  by interval_enclosure
+
+assumption numeric.slsn_energetic_peak_shift: NumericalApproximation "Within 0.001 d of the bracketed maximum the 2 ms energetic-ejecta engine magnitude moves by at most peak_phase_shift."
+  states forall t in [32.932 d, 32.937 d], 0.001 d * abs(event_slope(t, 2 ms, energetic_speed)) <= peak_phase_shift
+
+claim energetic_peak_shift discharges numeric.slsn_energetic_peak_shift
+  assuming ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400
+  expect conditional_result
+  by interval_enclosure
+
+assumption numeric.slsn_energetic_day30_shift: NumericalApproximation "Within 0.001 d of 30 days after the bracketed maximum the 2 ms energetic-ejecta engine magnitude moves by at most day30_phase_shift."
+  states forall t in [62.932 d, 62.937 d], 0.001 d * abs(event_slope(t, 2 ms, energetic_speed)) <= day30_phase_shift
+
+claim energetic_day30_shift discharges numeric.slsn_energetic_day30_shift
+  assuming ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400
+  expect conditional_result
+  by interval_enclosure
+
+bounded slsn_energetic_peak_shift: abs(delta) <= peak_phase_shift assuming numeric.slsn_peak_phase, regime.slsn_unimodal_peak, math.slsn_energetic_maximum, numeric.slsn_energetic_peak_shift
+
+bounded slsn_energetic_day30_shift: abs(delta) <= day30_phase_shift assuming numeric.slsn_peak_phase, regime.slsn_unimodal_peak, math.slsn_energetic_maximum, numeric.slsn_energetic_day30_shift
+
+inference energetic_population_residual: slsn.inserra_residual {
+  value 0 mag
+  noise gaussian(sigma = 0.33 mag) assuming stat.inserra_fixed_population_scatter
+  shared slsn_energetic_peak_shift along 1.72
+  shared slsn_energetic_day30_shift along -0.72
+  derived from inserra_peak_decline_fit
+  conditioned on inserra_peak_decline_regression requires regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+}
+
+compare energetic_ejecta_on_inserra_line: energetic_population_residual ~ energetic_ejecta_event
   at period = 2 ms
   assuming regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
   accept chi2 <= 4
   expect compared
-  by gaussian_ldlt
+  by bounded_gaussian
 
-compare faint_at_matched_decline: population_residual ~ magnetar_event
+assumption math.slsn_slow_spin_maximum: MathematicalPremise "The 400 nm magnitude slope of the 5 ms engine changes sign between 34.757 and 34.760 rest-frame days."
+  states event_slope(34.757 d, 5 ms, 10000 km/s) < 0 mag/d < event_slope(34.760 d, 5 ms, 10000 km/s)
+
+claim slow_spin_maximum_bracket discharges math.slsn_slow_spin_maximum
+  assuming ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400
+  expect conditional_result
+  by interval_enclosure
+
+assumption numeric.slsn_slow_spin_peak_shift: NumericalApproximation "Within 0.001 d of the bracketed maximum the 5 ms engine magnitude moves by at most peak_phase_shift."
+  states forall t in [34.756 d, 34.761 d], 0.001 d * abs(event_slope(t, 5 ms, 10000 km/s)) <= peak_phase_shift
+
+claim slow_spin_peak_shift discharges numeric.slsn_slow_spin_peak_shift
+  assuming ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400
+  expect conditional_result
+  by interval_enclosure
+
+assumption numeric.slsn_slow_spin_day30_shift: NumericalApproximation "Within 0.001 d of 30 days after the bracketed maximum the 5 ms engine magnitude moves by at most day30_phase_shift."
+  states forall t in [64.756 d, 64.761 d], 0.001 d * abs(event_slope(t, 5 ms, 10000 km/s)) <= day30_phase_shift
+
+claim slow_spin_day30_shift discharges numeric.slsn_slow_spin_day30_shift
+  assuming ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400
+  expect conditional_result
+  by interval_enclosure
+
+bounded slsn_slow_spin_peak_shift: abs(delta) <= peak_phase_shift assuming numeric.slsn_peak_phase, regime.slsn_unimodal_peak, math.slsn_slow_spin_maximum, numeric.slsn_slow_spin_peak_shift
+
+bounded slsn_slow_spin_day30_shift: abs(delta) <= day30_phase_shift assuming numeric.slsn_peak_phase, regime.slsn_unimodal_peak, math.slsn_slow_spin_maximum, numeric.slsn_slow_spin_day30_shift
+
+inference slow_spin_population_residual: slsn.inserra_residual {
+  value 0 mag
+  noise gaussian(sigma = 0.33 mag) assuming stat.inserra_fixed_population_scatter
+  shared slsn_slow_spin_peak_shift along 1.72
+  shared slsn_slow_spin_day30_shift along -0.72
+  derived from inserra_peak_decline_fit
+  conditioned on inserra_peak_decline_regression requires regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+}
+
+compare faint_at_matched_decline: slow_spin_population_residual ~ magnetar_event
   at period = 5 ms
   assuming regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
   accept chi2 <= 4
   expect conflict
-  by gaussian_ldlt
+  by bounded_gaussian
 
 -- With a 3e13 gauss field the maximum lies near 2 diffusion times, so the
 -- magnitude slope is still negative at 3/2 diffusion times and the peak
