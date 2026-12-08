@@ -261,6 +261,26 @@ fn serve_rejects_malformed_requests_and_stays_alive() {
             json!(18),
             "invalid_params",
         ),
+        (
+            r#"{"id": 20, "method": "audit", "params": {"target": "a.plumb", "camb_sha256": "00"}}"#,
+            json!(20),
+            "invalid_params",
+        ),
+        (
+            r#"{"id": 21, "method": "audit", "params": {"target": "a.plumb", "class": "class", "witness": "w.json"}}"#,
+            json!(21),
+            "invalid_params",
+        ),
+        (
+            r#"{"id": 22, "method": "audit", "params": {"target": "a.plumb", "class": "class", "fix": "fix.json"}}"#,
+            json!(22),
+            "invalid_params",
+        ),
+        (
+            r#"{"id": 23, "method": "audit", "params": {"target": "a.plumb", "camb": "camb", "witness": "w.json"}}"#,
+            json!(23),
+            "invalid_params",
+        ),
         (r#"[12, "invalidate"]"#, Value::Null, "invalid_request"),
         (
             r#"{"id": 13, "method": "show", "params": ["certified_quadrature"]}"#,
