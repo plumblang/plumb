@@ -944,6 +944,22 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
                 return Ok(());
             }
             if let Some(name) = topic {
+                if doc::is_units_topic(&name) {
+                    if cli.json {
+                        let payload = serde_json::json!({
+                            "topic": "units",
+                            "units": doc::list_units(""),
+                        });
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&payload)
+                                .map_err(|e| (3, e.to_string()))?
+                        );
+                    } else {
+                        print!("{}", doc::render_units_doc());
+                    }
+                    return Ok(());
+                }
                 if let Some(std_mod) = doc::find_std_module(&name) {
                     if cli.json {
                         println!(
@@ -982,6 +998,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
                                     .iter()
                                     .flat_map(|p| p.aliases.iter().copied()),
                             )
+                            .chain(std::iter::once("units"))
                             .chain(modules.iter().map(|m| m.module))
                             .chain(scopes.iter().map(|scope| scope.scope.as_str())),
                     );
@@ -1199,21 +1216,7 @@ fn list_command(json: bool, kind: ListKind, filter: Option<&str>) -> Result<(), 
             if json {
                 return print_json(&units);
             }
-            for (dimension, entries) in units {
-                println!("{dimension:?}");
-                for entry in entries {
-                    let scale = match &entry.scale {
-                        Some(scale) => format!("= {scale}"),
-                        None if entry.base => "base unit".into(),
-                        None => String::new(),
-                    };
-                    let line = format!("  {:<8} {:<26} {scale}", entry.symbol, entry.name);
-                    println!("{}", line.trim_end());
-                    if let Some(authority) = entry.authority {
-                        println!("  {:<8} {authority}", "");
-                    }
-                }
-            }
+            print!("{}", doc::render_units(&units));
         }
         ListKind::Roles => {
             let mut roles = doc::list_std_roles();

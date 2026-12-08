@@ -82,6 +82,42 @@ pub struct StdRoleEntry {
     pub module: &'static str,
 }
 
+pub fn render_units(units: &BTreeMap<Dimension, Vec<UnitEntry>>) -> String {
+    let mut out = String::new();
+    for (dimension, entries) in units {
+        out.push_str(&format!("{dimension:?}\n"));
+        for entry in entries {
+            let scale = match &entry.scale {
+                Some(scale) => format!("= {scale}"),
+                None if entry.base => "base unit".into(),
+                None => String::new(),
+            };
+            let line = format!("  {:<8} {:<26} {scale}", entry.symbol, entry.name);
+            out.push_str(line.trim_end());
+            out.push('\n');
+            if let Some(authority) = &entry.authority {
+                out.push_str(&format!("  {:<8} {authority}\n", ""));
+            }
+        }
+    }
+    out
+}
+
+pub fn is_units_topic(query: &str) -> bool {
+    query.trim().eq_ignore_ascii_case("units")
+}
+
+pub fn render_units_doc() -> String {
+    format!(
+        "Units declared in std.core\n\n\
+         Every unit symbol has one exact scale, a rational times a power of pi, and the\n\
+         authority it follows. Base units have scale 1. Run `plumb doc std.core` for the\n\
+         declarations and `plumb doc language` for unit syntax, including printed column\n\
+         scales such as `Table[Dimensionless, 1e-8 erg/cm^2/s]`.\n\n{}",
+        render_units(&list_units(""))
+    )
+}
+
 pub fn list_std_roles() -> Vec<StdRoleEntry> {
     let mut roles = Vec::new();
     for &(module, path, content) in EMBEDDED_STD {
@@ -390,7 +426,6 @@ pub const DOC_PAGES: &[DocPage] = &[
             "3",
             "03",
             "syntax",
-            "units",
             "artifacts",
             "json",
             "schemas",
@@ -520,6 +555,9 @@ pub fn render_index() -> String {
     out.push_str("\nUsage:\n");
     out.push_str(
         "  plumb doc <topic>          Read a specific topic (e.g. `plumb doc language`)\n",
+    );
+    out.push_str(
+        "  plumb doc units            List every unit with its std.core scale and authority\n",
     );
     out.push_str(
         "  plumb doc std.<module>     Print any built-in std module source verbatim (e.g. `plumb doc std.astronomy.ladder.cepheids`)\n",

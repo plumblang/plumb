@@ -560,6 +560,15 @@ fn discovery_lists_and_filters_catalogs_and_suggests_corrections() {
     let plain = String::from_utf8_lossy(&plain.stdout);
     assert!(plain.lines().all(|line| line == line.trim_end()), "{plain}");
     assert!(plain.contains("dimensionless unity"), "{plain}");
+    let doc = ok(root, &["doc", "units"]);
+    let doc = String::from_utf8_lossy(&doc.stdout);
+    assert!(
+        doc.contains("Units declared in std.core")
+            && doc.contains("= 648000 / pi * 1 AU")
+            && doc.contains("IAU 2015 Resolution B2 exact definition.")
+    );
+    let doc: Value = serde_json::from_slice(&ok(root, &["--json", "doc", "units"]).stdout).unwrap();
+    assert_eq!(doc["units"], list("units", ""));
     let roles = list("roles", "HUBBLE");
     let roles = roles.as_array().unwrap();
     assert!(

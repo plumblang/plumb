@@ -203,7 +203,7 @@ the observations of the deepest tier. Example: `examples/cosmology/derivation_to
 
 | Command | Use |
 | --- | --- |
-| `plumb doc [topic]` | Read the guide offline. Use `--search <query>`, `--all` or `--llms` to search or export it. |
+| `plumb doc [topic]` | Read the guide offline. Use `--search <query>`, `--all` or `--llms` to search or export it. `plumb doc units` lists every unit's std.core scale and authority. |
 | `plumb list units\|roles\|modules\|scopes\|checkers [--filter <q>]` | Browse names or filter by substring. |
 | `plumb show <scope>` | Inspect a standard library scope. Also accepts a checker, module or receipt. |
 | `plumb explain <code>` | Read about a reported diagnostic. |

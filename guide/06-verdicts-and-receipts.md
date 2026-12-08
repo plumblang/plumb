@@ -355,7 +355,7 @@ Use `--json` for machine-readable CLI output. On `plumb check --json`, `plumb au
 | `plumb cache status` | Show the private cache location, build ID, and cached entry counts. |
 | `plumb cache clean [--all]` | Clear cached certificates, scope packs, checked module results, and audit results (add `--all` to also clear cached Lean proof builds). |
 | `plumb doctor [--lean]` | Show Plumb’s version. Use `--lean` for backend and cache diagnostics. The JSON report includes those diagnostics with either spelling. |
-| `plumb doc [topic \| module \| --all \| --search <q> \| --llms]` | Read or search the guide and print standard library modules. |
+| `plumb doc [topic \| module \| --all \| --search <q> \| --llms]` | Read or search the guide and print standard library modules. `plumb doc units` lists every unit with its std.core scale and authority. |
 | `plumb lsp` | Start the editor language server over standard input and output. See the [editor setup](../editors/README.md). |
 | `plumb serve` | Answer `check`, `audit`, `goals`, `axioms` and `show` requests as JSON lines over standard input and output, keeping checked modules warm between requests. See [below](#a-long-lived-checker-for-agents-plumb-serve). |
 
