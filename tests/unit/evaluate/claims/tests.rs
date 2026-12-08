@@ -856,7 +856,18 @@ claim metres : abs(flat_flrw.distance(1) - 1.0194754e26 m) <= 1e19 m
     let lo = q_from_str(&baseline["metres"].measures["value.lo"]).unwrap();
     let hi = q_from_str(&baseline["metres"].measures["value.hi"]).unwrap();
     assert!(lo > q_from_str("1.0194e26").unwrap());
-    assert!(&hi - &lo <= &hi * q_from_str("1e-11").unwrap());
+    assert!(&hi - &lo <= q_from_str("2e19").unwrap());
+
+    // A tight bound at SI scale still refines to better than 1e-11 relative width.
+    let tight = findings(
+        &source
+            .replace("1.0194754e26 m", "1.019475496637e26 m")
+            .replace("<= 1e19 m", "<= 1e14 m"),
+    );
+    assert_class(&tight["metres"], "conditional_result");
+    let tight_lo = q_from_str(&tight["metres"].measures["value.lo"]).unwrap();
+    let tight_hi = q_from_str(&tight["metres"].measures["value.hi"]).unwrap();
+    assert!(&tight_hi - &tight_lo <= &tight_hi * q_from_str("1e-11").unwrap());
 
     let shifted = findings(&changed(source, "1.0194754e26 m", "1.0194854e26 m"));
     assert_conflict(&shifted["metres"], ENCLOSURE);
