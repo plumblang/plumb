@@ -499,16 +499,23 @@ fn pinned_native_camb_checks_consumed_drag_and_spectrum_settings() {
 
 const ACT_INPUTS: &str = "0.6767354479, 0.02249754018, 0.1191918509, 3.044, 0.2459100771, 2.123076565e-9, 0.9711681806, 0.06013004225";
 
-/// Band edges from the std data and one column of the example's pinned CAMB bandpowers.
-fn act_bands(column: usize) -> Vec<(usize, usize, f64)> {
+/// Band edges from the std data and the named column of the example's pinned CAMB bandpowers.
+fn act_bands(column: &str) -> Vec<(usize, usize, f64)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let edges = fs::read_to_string(root.join("std/data/act_dr6_cmbonly_bandpowers.csv")).unwrap();
     let reference =
         fs::read_to_string(root.join("examples/data/act_dr6_camb_reference.csv")).unwrap();
+    let mut reference = reference.lines();
+    let column = reference
+        .next()
+        .unwrap()
+        .split(',')
+        .position(|name| name == column)
+        .unwrap();
     let bands: Vec<_> = edges
         .lines()
         .skip(1)
-        .zip(reference.lines().skip(1))
+        .zip(reference)
         .map(|(row, power)| {
             let f: Vec<_> = row.split(',').collect();
             let power: Vec<_> = power.split(',').collect();
@@ -524,7 +531,7 @@ fn act_bands(column: usize) -> Vec<(usize, usize, f64)> {
     bands
 }
 
-fn write_act_point(dir: &Path, column: usize, premises: &str, first: usize) {
+fn write_act_point(dir: &Path, column: &str, premises: &str, first: usize) {
     let mut spectra = vec![[1e-10, 1e-12, 0.0]; 7326];
     for (index, (lo, hi, power)) in act_bands(column).iter().enumerate() {
         let spectrum = [0, 2, 1][index / 45];
@@ -603,7 +610,7 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
             .arg("--no-cache"),
         )
     };
-    let shifted = run(2, calibrated, 576);
+    let shifted = run("h73_uk2", calibrated, 576);
     let point = shifted.body.backend_point.as_ref().unwrap();
     assert_eq!(point.quantities.len(), 3 * 5750);
     assert_eq!(point.quantities["tt[576]"].quantity, "camb.lensed_tt[576]");
@@ -619,7 +626,7 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
 
     // The six printed digits of each multipole leave the LCDM point's chi2 within
     // a few thousandths of 159.516, below the cut of 164.216.
-    let lcdm = run(1, calibrated, 576);
+    let lcdm = run("lcdm_uk2", calibrated, 576);
     let finding = &lcdm.body.findings[block];
     assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
     let chi2 = |end: &str| {
@@ -631,7 +638,7 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
     assert!(159.51 < chi2("lo") && chi2("hi") < 159.53, "{finding:?}");
 
     let uncalibrated = run(
-        1,
+        "lcdm_uk2",
         &calibrated.replace(", calibration.act_dr6_lite_response", ""),
         576,
     );
@@ -647,7 +654,7 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
     let body = serde_json::to_string(&lcdm.body).unwrap();
     assert!(!body.contains("tt[]") && !body.contains("tt_576"));
 
-    let short = run(1, calibrated, 577);
+    let short = run("lcdm_uk2", calibrated, 577);
     let finding = &short.body.findings[block];
     assert!(
         matches!(
