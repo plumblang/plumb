@@ -18,7 +18,7 @@
 | `asymptotic_ratio` | Limit ratios with explicit remainder premises | Asymptotic limit ratio verification. |
 | `lean` | External machine-checked Lean 4 proofs and counterproofs | Verifies a sidecar proof (`by lean "proofs/file.lean"`), local Lake theorem (`by lean theorem Mod.thm from lake "formal" module Mod`), or explicit counterproof (`by lean refute ...`) against the generated target and checks the axioms it depends on. |
 
-In a quantified quadrature claim, each cell must satisfy the comparison. A certified violation on a cell gives a conflict. If the work budget runs out before Plumb decides the whole box, the claim returns `unresolved bound_too_loose`. Use an explicit error inequality to check the accuracy of a quadrature result over a box.
+In a quantified `interval_enclosure` or `certified_quadrature` claim, Plumb splits the parameter box into cells and each cell must satisfy the comparison. A certified violation on a cell gives a conflict. If the work budget runs out before Plumb decides the whole box, the claim returns `unresolved bound_too_loose`. Use an explicit error inequality to check the accuracy of a quadrature result over a box.
 
 ### Certify an ODE surrogate
 
@@ -117,7 +117,9 @@ Declare `assumption math.balance: MathematicalPremise states <proposition>`
 and write `discharges math.balance` on the claim to use a
 verified claim as a premise (a refuted claim cannot discharge a premise). The
 proof must establish the same proposition. A `NumericalApproximation` that
-states its error bound can be discharged the same way. Use `plumb trace` or
+states its error bound can be discharged the same way. A claim that discharges
+one premise can leave out its proposition, `claim <name> discharges <premise>`,
+and proves exactly what the premise states. Use `plumb trace` or
 `plumb axioms` to see the proof's assumptions and axioms in downstream checks.
 
 ## Built-In Compare Checkers (`compare ... by <method>`)

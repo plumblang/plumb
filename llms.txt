@@ -58,7 +58,10 @@ certify the guard over the input range, it gives `unresolved bound_too_loose`.
 Use `claim name : forall p in [lo, hi], abs(integral(...) - reference(p)) < e
 by certified_quadrature` to verify an integral error bound on a finite parameter
 box. Integration limits can depend on the parameters. Exhausted enclosure work
-returns `unresolved bound_too_loose`.
+returns `unresolved bound_too_loose`. `by interval_enclosure` checks an
+inequality without integrals over a `forall` box the same way: when the
+enclosure over the whole box is too loose, Plumb bisects the box into cells
+until every cell holds or one cell fails.
 
 Use `claim name : forall p in [lo, hi], ode t in [t0, t1] { y' = F(t, y, p)
 from y0 ~ surrogate(t, p) } residual <= eps, error <= delta by ode_residual` to
@@ -170,7 +173,8 @@ premises) and `tested_domain` (the parameter ranges a verdict is quantified
 over: `<compare>::box.<param>`, a conflict's exact `<compare>::fixed.<param>`
 point and a theory's `<theory>::where.<n>` constraint; they are not proof
 obligations). Receipts record the counts in `body.axiom_summary.counts` and
-the open premise ids in `body.axiom_summary.open_premise_ids`. Prove open
+the open premise ids in `body.axiom_summary.open_premise_ids`; `check --json`,
+`audit --json` and `plumb serve` carry the same top-level `axiom_summary`. Prove open
 premises to drive their count toward zero.
 
 Build a model across files as a tower: `action.plumb` states premises with
@@ -178,7 +182,9 @@ Build a model across files as a tower: `action.plumb` states premises with
 `claim ... discharges <premise> by <checker>`, and `audit.plumb` assumes them
 and audits the theory. `plumb axioms audit.plumb` shows each premise as
 discharged with its claim and checker. A claim must prove the premise's exact
-proposition. Each premise has one discharging claim. Standard library premises
+proposition; a claim that discharges one premise can leave the proposition out,
+`claim <name> discharges <premise> by <checker>`, and proves what the premise
+states. Each premise has one discharging claim. Standard library premises
 are discharged only inside the standard library. Under audit a candidate
 discharges only its own premises and cannot declare rules, fits or
 observations (`P0342`). When a dropped premise is required at several
