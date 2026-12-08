@@ -61,7 +61,7 @@ called as `apply(sq, 3)`. Plumb checks the call as its written-out form.
 Use `claim name : forall p in [lo, hi], abs(integral(...) - reference(p)) < e
 by certified_quadrature` to verify an integral error bound on a finite parameter
 box. Integration limits can depend on the parameters. Exhausted enclosure work
-returns `unresolved bound_too_loose`. `by interval_enclosure` checks an
+returns `unresolved work_limit`. `by interval_enclosure` checks an
 inequality without integrals over a `forall` box the same way: when the
 enclosure over the whole box is too loose, Plumb bisects the box into cells
 until every cell holds or one cell fails.

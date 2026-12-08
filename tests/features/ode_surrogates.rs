@@ -68,6 +68,22 @@ fn too_loose(report: &Report, name: &str) {
     );
 }
 
+fn work_limit(report: &Report, name: &str) {
+    assert!(
+        matches!(
+            report.findings[name].disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Unresolved {
+                    reason: UnresolvedReason::WorkLimit,
+                    ..
+                }
+            }
+        ),
+        "{:?}",
+        report.findings[name]
+    );
+}
+
 #[test]
 fn a_surrogate_within_its_residual_bound_certifies_the_solution_error() {
     let report = report(
@@ -425,6 +441,20 @@ claim tight_residual:
   ode t in [0, 1] { y' = 1 + exp(t) from 8 / 7 approx t - (t - 1)^7 / 7 + exp(t) } residual <= 1, error <= 100
   by ode_residual
 
+claim piecewise_tight_residual:
+  ode t in [0, 2] { y' = 1 + exp(t) from 0 }
+  on [0, 1] { y approx t + exp(t) - 1 } residual <= 1, error <= 100
+  on [1, 2] { y approx t - (t - 2)^7 / 7 + exp(t) - 8 / 7 } residual <= 1, error <= 100
+  by ode_residual
+
+claim steep_gronwall_refinement: forall k in [0.5, 1],
+  ode t in [0, 1] { y' = 1000 * k * y from 0 within 0.001 approx 0 } residual <= 1, error <= 1
+  by ode_residual
+
+claim overflowing_gronwall:
+  ode t in [0, 1] { y' = 2000 * y from 0 within 0.001 approx 0 } residual <= 1, error <= 1
+  by ode_residual
+
 claim tight_error: forall k in [0.5, 1],
   ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= 0.00001
   by ode_residual
@@ -434,12 +464,34 @@ def oversized_hat(t, k) = let u = 2 * t - 1 in sum(i in range(0, 65), sum(j in r
 claim oversized: forall k in [0, 1],
   ode t in [0, 1] { y' = 0 from 0 approx oversized_hat(t, k) } residual <= 1, error <= 1
   by ode_residual
+
+def bump(x) = x
+def many_calls(t) = sum(i in range(0, 4100), bump(t) * 0)
+
+claim too_many_defs:
+  ode t in [0, 1] { y' = 0 from 0 approx many_calls(t) } residual <= 1, error <= 1
+  by ode_residual
 "#,
     );
-    too_loose(&report, "oversized");
-    assert!(detail(&report, "oversized").contains("exhausted the work budget"));
-    too_loose(&report, "tight_residual");
-    assert!(detail(&report, "tight_residual").contains("work budget"));
+    work_limit(&report, "oversized");
+    assert!(detail(&report, "oversized").contains("750000 expression steps"));
+    work_limit(&report, "too_many_defs");
+    assert!(detail(&report, "too_many_defs").contains("4096 definition calls"));
+    work_limit(&report, "tight_residual");
+    assert!(detail(&report, "tight_residual").contains("4096 cells"));
+    work_limit(&report, "piecewise_tight_residual");
+    assert!(detail(&report, "piecewise_tight_residual").contains("4096 cells"));
+    assert!(detail(&report, "piecewise_tight_residual").contains("on the piece [1, 2]"));
+    assert!(
+        report.findings["piecewise_tight_residual"]
+            .measures
+            .contains_key("piece.0.cells")
+    );
+    work_limit(&report, "steep_gronwall_refinement");
+    assert!(detail(&report, "steep_gronwall_refinement").contains("4096 cells"));
+    assert!(detail(&report, "steep_gronwall_refinement").contains("refining the Grönwall bound"));
+    too_loose(&report, "overflowing_gronwall");
+    assert!(detail(&report, "overflowing_gronwall").contains("exp(mu h)"));
     too_loose(&report, "tight_error");
     assert!(detail(&report, "tight_error").contains("Grönwall"));
     assert!(
@@ -447,6 +499,39 @@ claim oversized: forall k in [0, 1],
             .measures
             .contains_key("error.y.hi")
     );
+}
+
+#[test]
+fn ode_differentiation_depth_limit_is_work_limit_not_unsupported() {
+    let shallow = ["t"; 60].join(" + ");
+    let deep = ["t"; 100].join(" + ");
+    let report = report(&format!(
+        r#"
+table lut(x, v)
+  | r0 => 0, 1
+
+claim shallow_sum:
+  ode t in [0, 1] {{ y' = {shallow} - 60 * t from 0 approx 0 }} residual <= 0.001, error <= 0.01
+  by ode_residual
+
+claim deep_sum:
+  ode t in [0, 1] {{ y' = {deep} - 100 * t from 0 approx 0 }} residual <= 0.001, error <= 0.01
+  by ode_residual
+
+claim non_differentiable_lookup:
+  ode t in [0, 1] {{ y' = lookup(r in lut, r["x"] == t, r["v"]) from 0 approx 0 }} residual <= 1, error <= 1
+  by ode_residual
+"#
+    ));
+    expect(&report, "shallow_sum", "conditional_result");
+    work_limit(&report, "deep_sum");
+    assert!(detail(&report, "deep_sum").contains("96 levels"));
+    refused(
+        &report,
+        "non_differentiable_lookup",
+        RefusalReason::Unsupported,
+    );
+    assert!(detail(&report, "non_differentiable_lookup").contains("differentiable"));
 }
 
 #[test]

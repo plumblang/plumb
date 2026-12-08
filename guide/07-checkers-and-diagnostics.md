@@ -67,7 +67,8 @@ The claim holds when, for every parameter point in the box, the system has a uni
 | `conflict` | The residual at a certified point exceeds `residual`, a surrogate misses an initial value (anywhere within `d0` of `y0`) by more than `error`, or a surrogate jumps at a knot by more than the previous piece's certified error plus `error`. The detail names the state and the point. |
 | `blocked domain_violation` | The interval or a parameter range is unbounded or empty, a bound is not a positive exact number, the pieces do not tile the interval, or `F` is undefined or has no bounded Jacobian on the tube (`sqrt(y)` at zero, a pole, `abs` at its kink). Without a Lipschitz bound, the solution need not be unique. |
 | `blocked unsupported` | A surrogate or `F` cannot be differentiated (for example, it reads a table row selected by a varying value). |
-| `unresolved bound_too_loose` | The work budget ran out (4096 cells, or a surrogate too large to differentiate), or the Grönwall bound reached `error` on some piece. Tighten or simplify the surrogate, shrink the box or declare a larger `error`. |
+| `unresolved work_limit` | A fixed work limit ran out: 4,096 cells (across all pieces, enclosing the residual or refining the Grönwall bound), 750,000 lowering steps, 4,096 definition calls, or the symbolic differentiation nesting limit (96 input levels, 128 output levels). Simplify the surrogate, shrink the box, or split into more pieces. |
+| `unresolved bound_too_loose` | The Grönwall bound reached `error` on some piece, or `exp(mu h)` could not be enclosed. Tighten the surrogate, split into more pieces, or declare a larger `error`. |
 
 Discharge a `NumericalApproximation` premise that states the same `ode` proposition. Its consumers then rest on the checked bound instead of an unproved approximation. Lean cannot check `ode` goals.
 

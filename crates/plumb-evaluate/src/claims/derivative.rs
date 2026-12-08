@@ -543,6 +543,7 @@ struct SlopeMemo {
     depths: BTreeMap<Scalar, u32>,
 }
 
+const MAX_DERIVATIVE_INPUT_DEPTH: u32 = 96;
 const MAX_SLOPE_DEPTH: u32 = 128;
 
 impl Sized {
@@ -553,7 +554,11 @@ impl Sized {
 
 impl Expand<'_> {
     pub(super) fn derivative(&self, value: &Scalar, coordinate: &str) -> Option<Scalar> {
-        self.check_size(value, 96)?;
+        self.check_size_limit(
+            value,
+            MAX_DERIVATIVE_INPUT_DEPTH,
+            LoweringLimit::DerivativeDepth(MAX_DERIVATIVE_INPUT_DEPTH),
+        )?;
         let mut memo = SlopeMemo::default();
         let slope = self.slope(value, coordinate, &mut memo)?;
         // Multiplication by zero preserves the domain of the original expression.
@@ -564,7 +569,11 @@ impl Expand<'_> {
         )?;
         let result = self.node(BinOp::Add, zero, slope)?.value;
         // One walk bounds the work of every later traversal of the shared result.
-        self.check_size(&result, MAX_SLOPE_DEPTH)?;
+        self.check_size_limit(
+            &result,
+            MAX_SLOPE_DEPTH,
+            LoweringLimit::DerivativeDepth(MAX_SLOPE_DEPTH),
+        )?;
         Some(result)
     }
 
@@ -755,7 +764,11 @@ impl Expand<'_> {
                 body,
             } => {
                 if let Some(integrated) = polynomial_integral(variable, lo, hi, body) {
-                    self.check_size(&integrated, 96)?;
+                    self.check_size_limit(
+                        &integrated,
+                        MAX_DERIVATIVE_INPUT_DEPTH,
+                        LoweringLimit::DerivativeDepth(MAX_DERIVATIVE_INPUT_DEPTH),
+                    )?;
                     self.slope(&integrated, x, memo)?
                 } else {
                     // Leibniz rule; a fixed limit adds no term. Quadrature of the differentiated
@@ -835,7 +848,7 @@ impl Expand<'_> {
         }
         let depth = 1 + deepest;
         if depth > MAX_SLOPE_DEPTH {
-            return None;
+            return self.exhaust(LoweringLimit::DerivativeDepth(MAX_SLOPE_DEPTH));
         }
         depths.insert(value.clone(), depth);
         Some(depth)
@@ -843,7 +856,7 @@ impl Expand<'_> {
 
     fn charge(&self, depth: u32) -> Option<()> {
         if depth > MAX_SLOPE_DEPTH {
-            return None;
+            return self.exhaust(LoweringLimit::DerivativeDepth(MAX_SLOPE_DEPTH));
         }
         self.spend_nodes(1)
     }

@@ -54,7 +54,7 @@ enum OdeVerdict {
     Violated(String),
     /// A point of the box or of the tube where the claim's expressions are undefined.
     Undefined(String),
-    Unresolved(String, Vec<PieceBounds>),
+    Unresolved(UnresolvedReason, String, Vec<PieceBounds>),
 }
 
 /// What one piece certified. Ratios are fractions of each state's error bound on the piece.
@@ -391,8 +391,8 @@ impl OdeCertificate {
         for k in 0..self.pieces.len() {
             let bounds = match self.certify_piece(k, &carry, budget, &mut used) {
                 Ok(bounds) => bounds,
-                Err(OdeVerdict::Unresolved(detail, _)) => {
-                    return OdeVerdict::Unresolved(detail, done);
+                Err(OdeVerdict::Unresolved(reason, detail, _)) => {
+                    return OdeVerdict::Unresolved(reason, detail, done);
                 }
                 Err(verdict) => return verdict,
             };
@@ -419,7 +419,7 @@ impl OdeCertificate {
                         self.on_piece(k)
                     )
                 };
-                return OdeVerdict::Unresolved(detail, done);
+                return OdeVerdict::Unresolved(UnresolvedReason::BoundTooLoose, detail, done);
             }
         }
         OdeVerdict::Certified(done)
@@ -460,14 +460,16 @@ impl OdeCertificate {
                 *used += 1;
                 if *used > budget {
                     return Err(OdeVerdict::Unresolved(
+                        UnresolvedReason::WorkLimit,
                         if refining {
                             format!(
-                                "the work budget of {budget} cells ran out while refining the Grönwall bound{}",
+                                "the work budget of {budget} cells ran out while refining the Grönwall bound{}; split into more pieces or narrow the parameter box",
                                 self.on_piece(k)
                             )
                         } else {
                             format!(
-                                "the work budget of {budget} cells ran out before the residual was enclosed"
+                                "the work budget of {budget} cells ran out before the residual was enclosed{}; narrow the parameter box or split into more pieces",
+                                self.on_piece(k)
                             )
                         },
                         Vec::new(),
@@ -568,6 +570,7 @@ impl OdeCertificate {
                 .fold(q_zero(), Q::max);
             let Some((log_norm, error_ratio, end_ratio)) = gronwall(&accepted, start_ratio) else {
                 return Err(OdeVerdict::Unresolved(
+                    UnresolvedReason::BoundTooLoose,
                     "the Grönwall factor exp(mu h) could not be enclosed".into(),
                     Vec::new(),
                 ));
@@ -774,9 +777,9 @@ impl OdeCertificate {
             }
             OdeVerdict::Violated(witness) => conflict(ENCLOSURE, witness),
             OdeVerdict::Undefined(detail) => blocked(RefusalReason::DomainViolation, &detail),
-            OdeVerdict::Unresolved(detail, done) => {
+            OdeVerdict::Unresolved(reason, detail, done) => {
                 self.record(measures, &done);
-                unresolved(UnresolvedReason::BoundTooLoose, &detail)
+                unresolved(reason, &detail)
             }
         }
     }
@@ -852,12 +855,14 @@ impl<'a> Checker<'a> {
             })
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| {
-                Box::new(blocked(
-                    RefusalReason::DomainViolation,
-                    "each initial tolerance after `within` must be a nonnegative exact number",
-                ))
+                Box::new(expand.limit().unwrap_or_else(|| {
+                    blocked(
+                        RefusalReason::DomainViolation,
+                        "each initial tolerance after `within` must be a nonnegative exact number",
+                    )
+                }))
             })?;
-        let spans = self.ode_spans(ode, &exact, (&t0, &t1))?;
+        let spans = self.ode_spans(ode, expand, &exact, (&t0, &t1))?;
         let initials = ode
             .equations
             .iter()
@@ -869,25 +874,20 @@ impl<'a> Checker<'a> {
             .iter()
             .map(|eq| format!("@ode:{}", eq.state.text))
             .collect();
-        let lowering_failed = || {
-            if expand.nodes.get() == 0 {
-                Err(Box::new(exhausted()))
-            } else {
-                Ok(None)
-            }
+        let lowering_failed = || match expand.limit() {
+            Some(limit) => Err(Box::new(limit)),
+            None => Ok(None),
         };
         let Some(initials) = initials else {
             return lowering_failed();
         };
         let not_differentiable = || {
-            Box::new(if expand.nodes.get() == 0 {
-                exhausted()
-            } else {
+            Box::new(expand.limit().unwrap_or_else(|| {
                 blocked(
                     RefusalReason::Unsupported,
                     "the surrogates and right-hand sides must be differentiable expressions",
                 )
-            })
+            }))
         };
         let mut pieces: Vec<Piece> = Vec::new();
         for (piece, span) in ode.pieces.iter().zip(spans) {
@@ -910,10 +910,12 @@ impl<'a> Checker<'a> {
                 let positive = |expr: &Expr| exact(expr).filter(Signed::is_positive);
                 let (Some(e), Some(d)) = (positive(&bounds.residual), positive(&bounds.error))
                 else {
-                    return Err(Box::new(blocked(
-                        RefusalReason::DomainViolation,
-                        "the residual and error bounds must be positive exact numbers",
-                    )));
+                    return Err(Box::new(expand.limit().unwrap_or_else(|| {
+                        blocked(
+                            RefusalReason::DomainViolation,
+                            "the residual and error bounds must be positive exact numbers",
+                        )
+                    })));
                 };
                 epsilon.push(e);
                 delta.push(d);
@@ -998,6 +1000,7 @@ impl<'a> Checker<'a> {
     fn ode_spans(
         &self,
         ode: &Ode,
+        expand: &Expand<'a>,
         exact: &dyn Fn(&Expr) -> Option<Q>,
         (t0, t1): (&Q, &Q),
     ) -> Lowered<Vec<(Q, Q)>> {
@@ -1008,10 +1011,12 @@ impl<'a> Checker<'a> {
                 continue;
             };
             let (Some(lo), Some(hi)) = (exact(&on.lo), exact(&on.hi)) else {
-                return Err(Box::new(blocked(
-                    RefusalReason::DomainViolation,
-                    "the ends of each `on [a, b]` piece must be exact numbers",
-                )));
+                return Err(Box::new(expand.limit().unwrap_or_else(|| {
+                    blocked(
+                        RefusalReason::DomainViolation,
+                        "the ends of each `on [a, b]` piece must be exact numbers",
+                    )
+                })));
             };
             let expected = spans.last().map_or(t0, |(_, hi)| hi);
             let fault = if &lo != expected {
@@ -1071,10 +1076,12 @@ impl<'a> Checker<'a> {
             )));
         }
         let range = Range::from_domain(expand, scope, domain).ok_or_else(|| {
-            Box::new(blocked(
-                RefusalReason::DomainViolation,
-                "interval endpoints must be exact numbers",
-            ))
+            Box::new(expand.limit().unwrap_or_else(|| {
+                blocked(
+                    RefusalReason::DomainViolation,
+                    "interval endpoints must be exact numbers",
+                )
+            }))
         })?;
         match (range.lo, range.hi) {
             (Some(lo), Some(hi)) if lo <= hi => Ok((lo, hi)),
@@ -1088,13 +1095,6 @@ impl<'a> Checker<'a> {
             ))),
         }
     }
-}
-
-fn exhausted() -> Disposition {
-    unresolved(
-        UnresolvedReason::BoundTooLoose,
-        "lowering and differentiating the surrogates and right-hand sides exhausted the work budget; use lower-degree surrogates",
-    )
 }
 
 fn bind(scope: &mut Scope<'_>, name: &str, symbol: &str, lo: &Q, hi: &Q) {

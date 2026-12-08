@@ -356,7 +356,8 @@ pub struct Expand<'a> {
 pub enum LoweringLimit {
     Steps,
     Definitions,
-    Depth,
+    Depth(u32),
+    DerivativeDepth(u32),
 }
 
 impl LoweringLimit {
@@ -366,8 +367,11 @@ impl LoweringLimit {
             Self::Definitions => format!(
                 "the claim expands more than {MAX_DEF_EXPANSIONS} definition calls; simplify the definitions or bind repeated calls with `let`"
             ),
-            Self::Depth => format!(
-                "the claim nests expressions deeper than {MAX_LOWERING_DEPTH} levels; group long chains of terms or bind intermediate results with `let`"
+            Self::Depth(limit) => format!(
+                "the claim nests expressions deeper than {limit} levels; group long chains of terms or bind intermediate results with `let`"
+            ),
+            Self::DerivativeDepth(limit) => format!(
+                "symbolic differentiation exceeded its nesting limit of {limit} levels; group long chains of terms or simplify the differentiated expression"
             ),
         }
     }
@@ -517,7 +521,7 @@ impl<'a> Expand<'a> {
     fn deeper(&self, depth: u32) -> Option<u32> {
         depth
             .checked_sub(1)
-            .or_else(|| self.exhaust(LoweringLimit::Depth))
+            .or_else(|| self.exhaust(LoweringLimit::Depth(MAX_LOWERING_DEPTH)))
     }
 
     fn exhaust<T>(&self, limit: LoweringLimit) -> Option<T> {
@@ -533,7 +537,13 @@ impl<'a> Expand<'a> {
     }
 
     fn check_size(&self, value: &Scalar, depth: u32) -> Option<()> {
-        let depth = depth.checked_sub(1)?;
+        self.check_size_limit(value, depth, LoweringLimit::Depth(depth))
+    }
+
+    fn check_size_limit(&self, value: &Scalar, depth: u32, limit: LoweringLimit) -> Option<()> {
+        let Some(depth) = depth.checked_sub(1) else {
+            return self.exhaust(limit);
+        };
         self.spend_nodes(1)?;
         match value {
             Scalar::Sum(a, b)
@@ -541,17 +551,17 @@ impl<'a> Expand<'a> {
             | Scalar::Product(a, b)
             | Scalar::Quotient(a, b)
             | Scalar::Power(a, b) => {
-                self.check_size(a, depth)?;
-                self.check_size(b, depth)?;
+                self.check_size_limit(a, depth, limit)?;
+                self.check_size_limit(b, depth, limit)?;
             }
             Scalar::Integral { lo, hi, body, .. } => {
-                self.check_size(lo, depth)?;
-                self.check_size(hi, depth)?;
-                self.check_size(body, depth)?;
+                self.check_size_limit(lo, depth, limit)?;
+                self.check_size_limit(hi, depth, limit)?;
+                self.check_size_limit(body, depth, limit)?;
             }
             Scalar::Call(_, args) => {
                 for arg in args {
-                    self.check_size(arg, depth)?;
+                    self.check_size_limit(arg, depth, limit)?;
                 }
             }
             _ => {}
