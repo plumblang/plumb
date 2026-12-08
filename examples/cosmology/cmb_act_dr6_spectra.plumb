@@ -118,8 +118,8 @@ compare act_calibration_with_planck_compression: act_dr6_calibration_prior, plan
   by gaussian_ldlt
 
 -- These coordinates lack the early-LCDM compression premise, so the PR4
--- CamSpec vector refuses them. `plumb goals` names the promotion: face
--- act_dr6_cmb_only and act_dr6_calibration_prior together, as the
+-- CamSpec vector refuses them. `plumb goals` names the promotion: test
+-- against act_dr6_cmb_only and act_dr6_calibration_prior together, as the
 -- std.cosmology.cmb.act_dr6_floor scope does under the cut that
 -- act_lcdm_budget passes. An audit candidate cannot read this file's
 -- reference table, so the routed audit takes camb.lensed_* range bindings

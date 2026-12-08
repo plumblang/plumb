@@ -991,10 +991,10 @@
     },
     "cosmology.cmb_act_dr6_spectra": {
       "path": "cosmology/cmb_act_dr6_spectra.plumb",
-      "sha256": "2bb6e9c9022f841d324ec7da302a495d139b83693c6587925ba25f78824f098e",
-      "byte_length": 5911,
-      "revision": 8,
-      "supersedes": 7,
+      "sha256": "e74e5b880907c3a6927292845c033747dc6fb37499d43cb3aafd144de18b0f9a",
+      "byte_length": 5877,
+      "revision": 9,
+      "supersedes": 8,
       "imports": [
         "std.cosmology.cmb.act_dr6_spectra",
         "std.cosmology.cmb.early_lcdm"
@@ -1039,10 +1039,10 @@
     },
     "cosmology.cmb_planck_plik_lite": {
       "path": "cosmology/cmb_planck_plik_lite.plumb",
-      "sha256": "3acb901a598a14480732a3edc9db216c7de90f7da2c3ae7cbe6905f974d38280",
-      "byte_length": 7678,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "82ccdde2eedb16cb0656b5be09e651e51c0d207883abb921d80bcb90969eb053",
+      "byte_length": 8404,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.cmb.plik_lite",
         "std.cosmology.cmb.early_lcdm",

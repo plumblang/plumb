@@ -661,18 +661,26 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
     assert!(!body.contains("tt[]") && !body.contains("tt_576"), "{body}");
 }
 
-/// Lensed D_ell in microkelvin^2 for ell = 30..2508 from three columns of an example's pinned table.
-fn plik_spectra(file: &str, columns: [usize; 3]) -> Vec<[f64; 3]> {
+/// Lensed D_ell in microkelvin^2 for ell = 30..2508 from three named columns of an example's pinned table.
+fn plik_spectra(file: &str, columns: [&str; 3]) -> Vec<[f64; 3]> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let table = fs::read_to_string(root.join("examples/data").join(file)).unwrap();
-    let rows: Vec<_> = table
-        .lines()
-        .skip(1)
+    let mut lines = table.lines();
+    let header: Vec<_> = lines.next().unwrap().split(',').collect();
+    let col = |wanted: &str| {
+        header
+            .iter()
+            .position(|name| *name == wanted)
+            .unwrap_or_else(|| panic!("missing column `{wanted}` in {file}"))
+    };
+    let ell = col("ell");
+    let columns = columns.map(col);
+    let rows: Vec<_> = lines
         .enumerate()
         .map(|(index, row)| {
             let f: Vec<_> = row.split(',').collect();
-            assert_eq!(f[1], (index + 30).to_string());
-            columns.map(|column| f[column].parse().unwrap())
+            assert_eq!(f[ell], (index + 30).to_string());
+            columns.map(|column| f[column].trim().parse().unwrap())
         })
         .collect();
     assert_eq!(rows.len(), 2479);
@@ -746,7 +754,10 @@ fn camb_spectra_reach_the_plik_lite_floor_through_the_routed_block() {
         )
     };
     let h73 = run(
-        &plik_spectra("plik_lite_camb_reference.csv", [5, 6, 7]),
+        &plik_spectra(
+            "plik_lite_camb_reference.csv",
+            ["h73_tt_uk2", "h73_te_uk2", "h73_ee_uk2"],
+        ),
         calibrated,
     );
     let point = h73.body.backend_point.as_ref().unwrap();
@@ -763,7 +774,10 @@ fn camb_spectra_reach_the_plik_lite_floor_through_the_routed_block() {
 
     // Re-printing the Planck 2018 best fit's six digits as dimensionless D_ell
     // leaves chi2 near the 585.475 of the tabulated spectra, below 672.755.
-    let bestfit = plik_spectra("plik_lite_planck_minimum_theory.csv", [2, 3, 4]);
+    let bestfit = plik_spectra(
+        "plik_lite_planck_minimum_theory.csv",
+        ["tt_uk2", "te_uk2", "ee_uk2"],
+    );
     let compared = run(&bestfit, calibrated);
     let finding = &compared.body.findings[block];
     assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");

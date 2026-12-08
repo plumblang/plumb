@@ -129,8 +129,8 @@ def plik_lite_band_sum(D: Function[Dimensionless, Dimensionless], b): Dimensionl
 def plik_lite_response(C_band: uK^2, A_planck): uK^2 when A_planck > 0 = C_band / A_planck^2
 
 -- A candidate that keeps the early-LCDM compression and standard recombination
--- faces the PR4 CamSpec vector. Dropping either routes the block to the
--- Plik-lite bandpowers with their calibration prior: 613 + 1 rows at the
+-- is tested against the PR4 CamSpec vector. Dropping either routes the block to
+-- the Plik-lite bandpowers with their calibration prior: 613 + 1 rows at the
 -- nominal 95% fixed-point cut of 672.755.
 scope std.cosmology.cmb.plik_lite_floor {
   backend camb

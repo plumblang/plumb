@@ -106,9 +106,9 @@ def act_dr6_te_response(D_mean: K^2, A_act, P_act): K^2 when 0.5 <= A_act <= 1.5
 def act_dr6_ee_response(D_mean: K^2, A_act, P_act): K^2 when 0.5 <= A_act <= 1.5 and 0.9 <= P_act <= 1.1 = D_mean / (A_act^2 * P_act^2)
 
 -- A candidate that keeps the early-LCDM compression and standard recombination
--- faces the PR4 CamSpec vector. Dropping either routes the block to the ACT
--- bandpowers with their calibration prior: 135 + 1 rows at the nominal 95%
--- fixed-point cut of 164.216. The CamSpec vector, with its PR4 lensing and
+-- is tested against the PR4 CamSpec vector. Dropping either routes the block to
+-- the ACT bandpowers with their calibration prior: 135 + 1 rows at the nominal
+-- 95% fixed-point cut of 164.216. The CamSpec vector, with its PR4 lensing and
 -- low-ell inputs, leaves the block as a whole.
 scope std.cosmology.cmb.act_dr6_floor {
   backend camb

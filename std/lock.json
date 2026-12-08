@@ -1305,10 +1305,10 @@
     },
     "std.cosmology.cmb.act_dr6_spectra": {
       "path": "cosmology/cmb/act_dr6_spectra.plumb",
-      "sha256": "9c7209f1150a387f7db22f9c1ad31595a3009a56821fd5de09b74d2239e879f7",
-      "byte_length": 7429,
-      "revision": 9,
-      "supersedes": 8,
+      "sha256": "bcdb8ebb2f0eb8b325686b4fd2f7e138e2f8d16e7c524a06cd38f6967835e886",
+      "byte_length": 7441,
+      "revision": 10,
+      "supersedes": 9,
       "imports": [
         "std.cosmology.recombination",
         "std.cosmology.cmb.early_lcdm"
@@ -1463,10 +1463,10 @@
     },
     "std.cosmology.cmb.plik_lite": {
       "path": "cosmology/cmb/plik_lite.plumb",
-      "sha256": "877a64d000a9bc4216d96091688a2c0d25e8451f30eecbaec1f22d94797892e2",
-      "byte_length": 8519,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "5efe682b70be1d3100c7d5590d8ba72e2ee78cf61c794be6483927b7457e4c54",
+      "byte_length": 8422,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.cosmology.recombination",
         "std.cosmology.cmb.early_lcdm"
@@ -4296,8 +4296,8 @@
     },
     "data/plik_lite_multipoles.axes.json": {
       "path": "data/plik_lite_multipoles.axes.json",
-      "sha256": "a09c33a8490641f0a1c007786a162066232a25a4f19a40915e190522b539340f",
-      "byte_length": 255824
+      "sha256": "84c70f331d8e2fdbea9a230e10386eeb44819812dd013d3832237f28e06ba147",
+      "byte_length": 151706
     },
     "data/plik_lite_weights.csv": {
       "path": "data/plik_lite_weights.csv",

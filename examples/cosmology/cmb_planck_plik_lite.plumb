@@ -172,3 +172,15 @@ compare plik_lite_with_act: plik_lite_cmb_only, act_dr6_cmb_only ~ camb_lcdm_wit
   accept chi2 <= 834.0
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
+
+-- These coordinates lack the early-LCDM compression premise, so the PR4
+-- CamSpec vector refuses them. `plumb goals` names the promotion: test
+-- against plik_lite_cmb_only and plik_lite_calibration_prior together, as
+-- the std.cosmology.cmb.plik_lite_floor scope does under the cut that
+-- planck_bestfit_budget passes. An audit candidate cannot read this file's
+-- reference table, so the routed audit takes camb.lensed_* range bindings
+-- summed with plik_lite_band_sum.
+compare plik_lite_spectra_against_planck_compression: planck_pr4_camspec_compressed ~ bestfit_with_early_coordinates
+  accept chi2 <= 7.815
+  expect blocked incompatible_conditioning from regime.early_cmb_compression
+  by gaussian_ldlt
