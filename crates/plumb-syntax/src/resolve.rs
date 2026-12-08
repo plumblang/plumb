@@ -1079,7 +1079,7 @@ impl Declarations {
                         self.diagnostics.push(error(
                             Code::UnknownAssumptionKind,
                             kind.span,
-                            "`ParameterDomain` is reserved for the parameter boxes a `compare` searches; declare the range with `at <param> in [lo, hi]` or a theory parameter box instead".to_owned(),
+                            "`ParameterDomain` is reserved for the parameter ranges a `compare` tests; declare the range with `at <param> in [lo, hi]` or a theory parameter box instead".to_owned(),
                         ));
                         return;
                     }

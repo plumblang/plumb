@@ -323,6 +323,41 @@ fn parameter_boxes_are_the_tested_domain_not_open_premises() {
     }
 }
 
+const CONSTRAINED: &str = r#"role demo.signal : Dimensionless
+measurement reading : demo.signal = 2 +- 1
+theory ranged {
+  x : Dimensionless in [0, 4]
+  where x > 1
+  predict demo.signal = x
+}
+compare far : reading ~ ranged
+  at x = 4
+  accept chi2 <= 1
+  by consistency_graph
+"#;
+
+#[test]
+fn fixed_points_and_where_constraints_are_the_tested_domain() {
+    let report = axioms(CONSTRAINED, &[]);
+    assert_eq!(
+        ids(&report, "tested_domain"),
+        ["far::fixed.x", "ranged::where.1"]
+    );
+    assert!(ids(&report, "open_premises").is_empty(), "{report}");
+    for premise in report["tested_domain"].as_array().unwrap() {
+        assert_eq!(premise["kind"], "parameter_domain");
+    }
+    let goals = plumb::check::check(
+        &[plumb::syntax::span::SourceFile::new(
+            "main.plumb",
+            CONSTRAINED,
+        )],
+        &plumb::check::MemoryStore::default(),
+    )
+    .open_goals;
+    assert!(goals.is_empty(), "{goals:#?}");
+}
+
 #[test]
 fn the_parameter_domain_kind_cannot_be_declared() {
     let dir = tempdir().unwrap();
@@ -336,7 +371,7 @@ fn the_parameter_domain_kind_cannot_be_declared() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(
             stderr.contains(
-                "`ParameterDomain` is reserved for the parameter boxes a `compare` searches"
+                "`ParameterDomain` is reserved for the parameter ranges a `compare` tests"
             ),
             "{source} {stderr}"
         );

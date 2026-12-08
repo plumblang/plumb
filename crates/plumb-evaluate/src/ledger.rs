@@ -266,7 +266,7 @@ impl<'p> Closure<'p> {
                         let predicate = &constraint.predicate;
                         self.ledger.insert(Assumption {
                             id: format!("{}::where.{}", constraint.origin, constraint.ordinal),
-                            kind: AssumptionKind::MathematicalPremise,
+                            kind: AssumptionKind::ParameterDomain,
                             statement: format!(
                                 "where {}",
                                 plumb_syntax::parser::expr_text(predicate, 0)
@@ -759,7 +759,7 @@ pub(super) fn record_conflict_bindings(
         {
             ledger.insert(Assumption {
                 id: format!("{name}::fixed.{}", binding.name.text),
-                kind: AssumptionKind::MathematicalPremise,
+                kind: AssumptionKind::ParameterDomain,
                 statement: plumb_syntax::parser::bindings_text(std::slice::from_ref(binding)),
                 discharged_by: None,
                 introduced_by: Some(name.to_owned()),

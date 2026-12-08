@@ -165,10 +165,11 @@ Assumption kinds are `PhysicalOntology`, `RegimeApproximation`,
 `PhysicalOntology`), `empirical_floor` (unproved calibration and statistical
 premises), `open_premises` (unproved regime, numerical and mathematical
 premises) and `tested_domain` (the parameter ranges a verdict is quantified
-over, `<compare>::box.<param>`; widen or narrow them by changing the box, they
-are not proof obligations). Receipts record the counts in
-`body.axiom_summary.counts` and the open premise ids in
-`body.axiom_summary.open_premise_ids`. Prove open premises to drive their count toward zero.
+over: `<compare>::box.<param>`, a conflict's exact `<compare>::fixed.<param>`
+point and a theory's `<theory>::where.<n>` constraint; they are not proof
+obligations). Receipts record the counts in `body.axiom_summary.counts` and
+the open premise ids in `body.axiom_summary.open_premise_ids`. Prove open
+premises to drive their count toward zero.
 
 Build a model across files as a tower: `action.plumb` states premises with
 `states <prop>`, `background.plumb` imports it and proves them with
