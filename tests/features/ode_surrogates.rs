@@ -408,7 +408,7 @@ compare at_root : m ~ cubic
             literal
                 .diagnostics
                 .iter()
-                .any(|d| d.code.as_str() == "P0301"
+                .any(|d| d.code.as_str() == "P0303"
                     && d.message.contains("exact integer degree from 0 to 64")),
             "{degree}: {:?}",
             literal.diagnostics

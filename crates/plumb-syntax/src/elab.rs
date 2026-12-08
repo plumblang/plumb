@@ -3038,11 +3038,12 @@ impl<'p, 'm> Typer<'p, 'm> {
                     && !const_rat(&degree.value)
                         .is_some_and(|(n, d)| d == 1 && (0..=MAX_CHEBYSHEV_DEGREE).contains(&n))
                 {
-                    self.expression_error(
+                    self.diags.push(error(
+                        Code::InvalidArgument,
                         degree.value.span,
-                        "`chebyshev` needs an exact integer degree from 0 to 64".into(),
+                        "`chebyshev` needs an exact integer degree from 0 to 64",
                         "write the degree as a whole number from 0 to 64",
-                    );
+                    ));
                 }
                 if name == "log10" {
                     Dim::log_scale()

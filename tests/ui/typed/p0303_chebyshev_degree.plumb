@@ -1,0 +1,3 @@
+-- expect: P0303 70
+claim too_high : chebyshev(70, 1) == 1
+  by exact_rational

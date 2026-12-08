@@ -27,6 +27,7 @@ pub enum Code {
     MethodGoalMismatch = 207,
     DimensionMismatch = 301,
     RoleMismatch = 302,
+    InvalidArgument = 303,
     BoundedInCovariance = 312,
     NuisanceDoubleCounted = 315,
     NonAffineEmission = 316,
@@ -74,6 +75,7 @@ impl Code {
         Code::MethodGoalMismatch,
         Code::DimensionMismatch,
         Code::RoleMismatch,
+        Code::InvalidArgument,
         Code::BoundedInCovariance,
         Code::NuisanceDoubleCounted,
         Code::NonAffineEmission,
@@ -166,6 +168,9 @@ impl Code {
             }
             Code::RoleMismatch => {
                 "Compare quantities with the same observable role, and use a prediction to map a model onto a role. Name every axis manifest row by a declared role, and give a prediction or rule exactly one arm per target role."
+            }
+            Code::InvalidArgument => {
+                "Pass a value the function accepts. A constant argument such as the degree of `chebyshev(n, x)` must be an exact number within the documented range."
             }
             Code::BoundedInCovariance => {
                 "Keep the systematic in a separate `bounded ...` stage and compare with `by bounded_gaussian` or `by consistency_graph`."
