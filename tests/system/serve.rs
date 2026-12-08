@@ -53,6 +53,22 @@ impl Session {
         response
     }
 
+    #[cfg(unix)]
+    fn kill_worker(&self) {
+        let workers = Command::new("pgrep")
+            .args(["-P", &self.child.id().to_string()])
+            .output()
+            .unwrap();
+        let pids = String::from_utf8(workers.stdout).unwrap();
+        let [worker] = pids
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .try_into()
+            .unwrap();
+        let killed = Command::new("kill").args(["-9", worker]).status().unwrap();
+        assert!(killed.success());
+    }
+
     fn finish(mut self) {
         drop(self.input);
         assert!(self.child.wait().unwrap().success());
@@ -341,22 +357,51 @@ fn serve_answers_a_request_whose_worker_dies_and_restarts_it() {
     let mut session = Session::start(tmp.path(), &tmp.path().join("cache"));
     let shown = session.call(1, "show", json!({"target": "certified_quadrature"}));
     assert_eq!(shown["exit_code"], 0);
-    let workers = Command::new("pgrep")
-        .args(["-P", &session.child.id().to_string()])
-        .output()
-        .unwrap();
-    let pids = String::from_utf8(workers.stdout).unwrap();
-    let [worker] = pids
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .try_into()
-        .unwrap();
-    let killed = Command::new("kill").args(["-9", worker]).status().unwrap();
-    assert!(killed.success());
+    session.kill_worker();
     let failed = session.call(2, "show", json!({"target": "certified_quadrature"}));
     assert_eq!(failed["error"]["code"], "internal_error", "{failed}");
     assert!(failed.get("result").is_none());
     let again = session.call(3, "show", json!({"target": "certified_quadrature"}));
     assert_eq!(again["result"], shown["result"]);
+    session.finish();
+}
+
+#[cfg(unix)]
+#[test]
+fn serve_answers_a_request_whose_worker_dies_mid_request_and_restarts_it() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("ws");
+    let dir = write_tower(&root);
+    let target = "cosmology/derivation_tower/audit.plumb";
+    let witness = tmp.path().join("witness.json");
+    let made = Command::new("mkfifo").arg(&witness).status().unwrap();
+    assert!(made.success());
+    let mut session = Session::start(&root, &tmp.path().join("cache"));
+    let first = session.call(1, "check", json!({"target": target}));
+    assert_eq!(first["exit_code"], 0);
+    let request =
+        json!({"id": 2, "method": "audit", "params": {"target": target, "witness": witness}});
+    writeln!(session.input, "{request}").unwrap();
+    session.input.flush().unwrap();
+    // Opening the FIFO returns once the worker has opened it to read the witness, which it
+    // then waits on until this writer closes.
+    let blocked = fs::OpenOptions::new().write(true).open(&witness).unwrap();
+    session.kill_worker();
+    let mut response = String::new();
+    session.output.read_line(&mut response).unwrap();
+    drop(blocked);
+    let failed: Value = serde_json::from_str(&response).unwrap();
+    assert_eq!(failed["id"], 2, "{failed}");
+    assert_eq!(failed["error"]["code"], "internal_error", "{failed}");
+    assert!(failed.get("result").is_none());
+
+    append(&dir.join("audit.plumb"), "\n-- edited after the crash\n");
+    let again = session.call(3, "check", json!({"target": target}));
+    assert_eq!(
+        again["modules"],
+        json!({"reused": 1, "checked": 0, "obligations_reused": 1}),
+        "a fresh worker reuses the private cache"
+    );
+    assert_eq!(again["result"], first["result"]);
     session.finish();
 }

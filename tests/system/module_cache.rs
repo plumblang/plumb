@@ -421,33 +421,76 @@ fn entry_claims_and_comparisons_keep_upstream_results() {
 fn audits_reuse_upstream_results_only_within_their_selection() {
     let tmp = tempdir().unwrap();
     let target = write_tower(tmp.path());
-    let audit = |theory: Option<&str>, cache: &mut CheckCache| {
+    let source = fs::read_to_string(&target).unwrap();
+    let theory = &source[source.find("theory running_vacuum {").unwrap()..];
+    let theory = &theory[..=theory.find("\n}").unwrap() + 1];
+    let twin = theory.replacen("running_vacuum", "running_vacuum_twin", 1);
+    fs::write(&target, format!("{source}\n{twin}\n")).unwrap();
+    let file = |name: &str, json: &str| {
+        let path = tmp.path().join(name);
+        fs::write(&path, json).unwrap();
+        path
+    };
+    let near = file(
+        "near.json",
+        r#"{"little_h": "0.7", "om": "0.3", "nu": "0"}"#,
+    );
+    let far = file(
+        "far.json",
+        r#"{"little_h": "0.7", "om": "0.3", "nu": "0.001"}"#,
+    );
+    let flat = file("flat.json", r#"{"nu": "0"}"#);
+    let tilted = file("tilted.json", r#"{"nu": "0.001"}"#);
+    let rest = file("rest.json", r#"{"little_h": "0.7", "om": "0.3"}"#);
+    let selections: [(Option<&str>, Option<&Path>, Option<&Path>); 7] = [
+        (None, None, None),
+        (Some("running_vacuum_twin"), None, None),
+        (None, Some(&near), None),
+        (None, Some(&far), None),
+        (None, None, Some(&flat)),
+        (None, None, Some(&tilted)),
+        (None, Some(&rest), Some(&flat)),
+    ];
+    let audit = |(theory, witness, fix): (Option<&str>, Option<&Path>, Option<&Path>),
+                 cache: &mut CheckCache| {
         run_audit_in(
             &target,
             None,
             None,
             AuditSelection {
-                theory,
+                theory: Some(theory.unwrap_or("running_vacuum")),
                 scope: None,
-                witness: None,
+                witness,
             },
-            options(false),
+            RunOptions {
+                fix,
+                ..options(false)
+            },
             RunPolicy::default(),
             cache,
         )
         .unwrap()
     };
-    let expected = audit(None, &mut CheckCache::default()).report;
     let mut cache = CheckCache::in_memory();
-    assert_eq!(audit(None, &mut cache).report, expected, "cold");
-    let warm = audit(None, &mut cache);
-    assert_eq!(warm.report, expected, "warm");
-    assert_eq!(warm.modules.checked, 0);
-    assert!(warm.modules.obligations_reused > 0);
+    let mut expected = Vec::new();
+    for selection in selections {
+        let cold = audit(selection, &mut cache);
+        assert_eq!(cold.modules.reused, 0, "{selection:?} shares a key");
+        assert!(cold.modules.checked > 0, "{selection:?}");
+        let report = audit(selection, &mut CheckCache::default()).report;
+        assert_eq!(cold.report, report, "{selection:?} cold");
+        expected.push(report);
+    }
+    for (selection, report) in selections.into_iter().zip(&expected) {
+        let warm = audit(selection, &mut cache);
+        assert_eq!(warm.modules.checked, 0, "{selection:?}");
+        assert!(warm.modules.obligations_reused > 0, "{selection:?}");
+        assert_eq!(&warm.report, report, "{selection:?} warm");
+    }
     let checked = check(&target, &mut cache);
     assert!(checked.modules.checked > 0, "a check is another selection");
     assert_eq!(checked.report, uncached(&target).report);
-    assert_eq!(audit(None, &mut cache).report, expected, "after check");
+    assert_eq!(audit(selections[0], &mut cache).report, expected[0]);
 }
 
 #[test]
