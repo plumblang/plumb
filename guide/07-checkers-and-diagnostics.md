@@ -324,6 +324,11 @@ def tt_band(b) =
 predict cmb.act_dr6_tt_bandpower(band) = act_dr6_tt_response(tt_band(band), A_act)
 ```
 
+TT, TE and EE share the 45 window definitions: rows 0 to 44 of
+`act_dr6_cmbonly_bandpowers` give the TT windows, and rows 45 to 89 (TE)
+and 90 to 134 (EE) repeat them. `te_band(b)` and `ee_band(b)` can
+therefore average `te(l)` and `ee(l)` over row `b` as well.
+
 CAMB sets *z*<sub>*</sub> where the optical depth **excluding reionization**
 reaches one and prints 100 times the corresponding angle. Plumb divides it
 by 100. Plumb runs public CLASS with `reio_parametrization = reio_none`
