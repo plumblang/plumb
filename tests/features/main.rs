@@ -1,7 +1,9 @@
 mod authoring_diagnostics;
 mod axioms;
 mod backend_ranges;
+mod bounded_offsets;
 mod cli_ergonomics;
+mod conflict_core_minimality;
 mod def_guards;
 mod derivation_towers;
 mod fidelity_budgets;
@@ -14,6 +16,7 @@ mod quantified_quadrature;
 mod scaled_columns;
 mod scope_completeness;
 mod table_primitives;
+mod taylor_escalation;
 mod theory_composition;
 mod variants_and_hitting_sets;
 mod vectors_and_interpolation;

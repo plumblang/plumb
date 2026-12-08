@@ -1,11 +1,8 @@
 mod bbn_nuclear_rates;
-mod bounded_offsets;
-mod conflict_core_minimality;
 mod cosmology_surrogates;
 mod distance_indicators;
 mod lunar_ranging;
 mod metrology_and_positronium_sources;
-mod taylor_escalation;
 mod x1_interacting_bbn;
 mod x2_gravity;
 mod x3_constants_light_particles;
