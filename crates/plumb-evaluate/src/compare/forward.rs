@@ -1042,6 +1042,14 @@ impl<'a> Kernel<'a> {
                             if let Some(halt) = domain_refusal(req) {
                                 return Err(halt);
                             }
+                            if p.audit_scope.is_none() {
+                                let sorted: BTreeSet<_> =
+                                    missing.iter().map(String::as_str).collect();
+                                self.measures.insert(
+                                    format!("conditioning.missing.{name}"),
+                                    sorted.into_iter().collect::<Vec<_>>().join(","),
+                                );
+                            }
                             if p.audit_scope.is_none() || obs.name != root.name {
                                 return Err(refusal);
                             }

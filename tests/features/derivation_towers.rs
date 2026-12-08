@@ -479,6 +479,27 @@ fn a_revoked_premise_is_promoted_through_every_tier_to_the_raw_floor() {
 }
 
 #[test]
+fn every_missing_premise_is_promoted_not_only_the_first() {
+    // `regime.template` comes first and no tier routes around it.
+    let report = check_ladder(&LADDER.replace("RAW", "2").replace(
+        "requires regime.compression, regime.template",
+        "requires regime.template, regime.compression",
+    ));
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+    let goal = broken_premise(&report);
+    assert_eq!(
+        goal.missing_premises,
+        ["regime.compression", "regime.template"]
+    );
+    assert_eq!(goal.promotion_targets, ["raw"]);
+    assert!(
+        goal.summary
+            .contains("promotion chain summary -> middle -> raw"),
+        "{goal:#?}"
+    );
+}
+
+#[test]
 fn an_ambiguous_promotion_stops_and_a_cyclic_ladder_is_refused() {
     let ambiguous = LADDER.replace("RAW", "2").replace(
         "theory proposal",
