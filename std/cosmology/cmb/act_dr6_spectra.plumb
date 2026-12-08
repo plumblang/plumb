@@ -52,7 +52,7 @@ artifact act_dr6_cmbonly_axes: Axes
 -- Each released window is a top-hat with binary64 weight 1/n over the n
 -- contiguous multipoles ell_min..ell_max (n = 50, 100, 200 or 400); the
 -- windows of different bands do not overlap and TT, TE and EE share them.
-artifact act_dr6_cmbonly_bandpowers: CSV
+artifact act_dr6_cmbonly_bandpowers: CSV[Dimensionless, Dimensionless, Dimensionless, Dimensionless]
   from "data/act_dr6_cmbonly_bandpowers.csv"
   axes act_dr6_cmbonly_axes
   layout table
