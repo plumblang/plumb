@@ -61,7 +61,7 @@ fn stats(reused: usize, checked: usize, obligations_reused: usize) -> ModuleStat
 }
 
 #[test]
-fn module_artifacts_follow_interfaces_and_never_change_results() {
+fn checked_modules_follow_interfaces_and_never_change_results() {
     let tmp = tempdir().unwrap();
     let audit = write_tower(tmp.path());
     let dir = audit.parent().unwrap();
@@ -113,7 +113,7 @@ fn module_artifacts_follow_interfaces_and_never_change_results() {
         stats(0, 1, 1),
     );
     step(
-        "comment in the artifact's own module",
+        "comment in the checked module's own source",
         "background.plumb",
         "-- Comoving distance",
         "-- The comoving distance",
@@ -494,7 +494,7 @@ fn audits_reuse_upstream_results_only_within_their_selection() {
 }
 
 #[test]
-fn every_example_checks_identically_with_shared_module_artifacts() {
+fn every_example_checks_identically_with_shared_checked_modules() {
     let root = crate::support::fixtures::examples_dir();
     let lock = plumb::loader::load_and_verify_lockfile(&root, "plumb.lock").unwrap();
     let targets: Vec<PathBuf> = lock
@@ -560,8 +560,8 @@ mod disk {
         files
     }
 
-    fn artifacts(cache: &Path) -> Vec<PathBuf> {
-        entries(cache, "plumb.module_artifact/v2")
+    fn checked_modules(cache: &Path) -> Vec<PathBuf> {
+        entries(cache, "plumb.checked_module/v1")
     }
 
     fn body(path: &Path) -> serde_json::Value {
@@ -585,7 +585,7 @@ mod disk {
     type Forgery = fn(&mut serde_json::Value);
 
     #[test]
-    fn module_artifacts_are_authenticated_and_receipts_identical_cold_warm_uncached() {
+    fn checked_modules_are_authenticated_and_receipts_identical_cold_warm_uncached() {
         let tmp = tempdir().unwrap();
         let root = tmp.path().join("ws");
         let audit = write_tower(&root);
@@ -609,11 +609,11 @@ mod disk {
         };
 
         let cold = run("cold", &[]);
-        let [artifact] = artifacts(&cache).try_into().unwrap();
-        let stored = fs::read(&artifact).unwrap();
-        assert_eq!(body(&artifact)["build_id"], BUILD_ID);
+        let [checked] = checked_modules(&cache).try_into().unwrap();
+        let stored = fs::read(&checked).unwrap();
+        assert_eq!(body(&checked)["build_id"], BUILD_ID);
         assert_eq!(run("warm", &[]), cold);
-        assert_eq!(fs::read(&artifact).unwrap(), stored);
+        assert_eq!(fs::read(&checked).unwrap(), stored);
         let empty = tmp.path().join("unused-cache");
         let output = plumb(
             &root,
@@ -638,13 +638,13 @@ mod disk {
 
         let mut tampered = stored.clone();
         *tampered.last_mut().unwrap() ^= 1;
-        fs::write(&artifact, &tampered).unwrap();
+        fs::write(&checked, &tampered).unwrap();
         assert_eq!(run("tampered", &[]), cold);
-        assert_eq!(fs::read(&artifact).unwrap(), stored);
+        assert_eq!(fs::read(&checked).unwrap(), stored);
 
-        fs::write(&artifact, &stored[..stored.len() / 2]).unwrap();
+        fs::write(&checked, &stored[..stored.len() / 2]).unwrap();
         assert_eq!(run("truncated", &[]), cold);
-        assert_eq!(fs::read(&artifact).unwrap(), stored);
+        assert_eq!(fs::read(&checked).unwrap(), stored);
 
         let forgeries: [(&str, Forgery); 4] = [
             ("other-build", |v| v["build_id"] = "0.0.0:other".into()),
@@ -657,14 +657,14 @@ mod disk {
                 entry["finding"]["unexpected"] = true.into();
             }),
             ("other-schema", |v| {
-                v["schema_version"] = "plumb.module_artifact/v0".into()
+                v["schema_version"] = "plumb.checked_module/v0".into()
             }),
         ];
         for (label, change) in forgeries {
-            forge(&cache, &artifact, change);
-            assert_ne!(fs::read(&artifact).unwrap(), stored, "{label}");
+            forge(&cache, &checked, change);
+            assert_ne!(fs::read(&checked).unwrap(), stored, "{label}");
             assert_eq!(run(label, &[]), cold, "{label}");
-            assert_eq!(fs::read(&artifact).unwrap(), stored, "{label}");
+            assert_eq!(fs::read(&checked).unwrap(), stored, "{label}");
         }
 
         let status = plumb(&root, &cache, &["--json", "cache", "status"]);
@@ -675,7 +675,7 @@ mod disk {
             .iter()
             .find(|b| b["name"] == "modules")
             .unwrap();
-        assert_eq!(modules["entries"], 2, "the artifact and the std seal");
+        assert_eq!(modules["entries"], 2, "the checked module and the std seal");
         assert!(plumb(&root, &cache, &["cache", "clean"]).status.success());
         assert!(!cache.join("modules").exists());
     }
@@ -703,7 +703,7 @@ mod disk {
                     axioms.stdout,
                 )
             };
-            // Leave artifacts from an importer without the adversarial declarations first.
+            // Leave checked modules from an importer without the adversarial declarations first.
             assert!(
                 plumb(&root, &cache, &["check", "benign.plumb"])
                     .status

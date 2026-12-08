@@ -1,9 +1,9 @@
-use super::memo::{BUILD_ID, CertificateMemory, DiskMemo, ModuleArtifactId};
+use super::memo::{BUILD_ID, CertificateMemory, CheckedModuleId, DiskMemo};
 use crate::evidence::sha256_hex;
 use crate::loader::{LoadedProgram, module_file_refs};
-use plumb_check::artifact::{
-    ArtifactKeyInput, ModuleResults, Seeds, artifact_key, canonical_module, check_upstream,
-    context_sha256, interface_sha256, seed_requests,
+use plumb_check::module_cache::{
+    ModuleCacheKeyInput, ModuleResults, Seeds, canonical_module, check_upstream, context_sha256,
+    interface_sha256, module_cache_key, seed_requests,
 };
 use plumb_check::{MemoryStore, ParseCache, Prepared};
 use plumb_domain::ArtifactStore;
@@ -16,12 +16,12 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// Module-artifact activity, reported outside receipts and `--json` payloads.
+/// Module cache activity, reported outside receipts and `--json` payloads.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModuleStats {
-    /// Artifacts reused from memory or the private cache.
+    /// Checked modules reused from memory or the private cache.
     pub reused: usize,
-    /// Upstream modules checked to produce an artifact.
+    /// Upstream modules checked because no stored result matched.
     pub checked: usize,
     /// Upstream obligations whose verdict was reused instead of re-evaluated.
     pub obligations_reused: usize,
@@ -37,8 +37,8 @@ impl ModuleStats {
     }
 }
 
-/// State shared across checks: checked module artifacts, always backed by the private cache
-/// when it is enabled, and, in a long-lived server, the artifacts and dense-covariance
+/// State shared across checks: checked modules, always backed by the private cache
+/// when it is enabled, and, in a long-lived server, the checked modules and dense-covariance
 /// certificates held in memory.
 #[derive(Default)]
 pub struct CheckCache {
@@ -127,7 +127,7 @@ impl Interfaces<'_> {
 
 impl CheckCache {
     /// Seeds `prepared` with the kernel results of upstream claims and fits from checked module
-    /// artifacts, evaluating and storing those that are missing. Without a private cache or
+    /// modules, evaluating and storing those that are missing. Without a private cache or
     /// memory-backed server nothing is seeded, so every obligation is evaluated in place.
     /// `selection` names the audit theory, scope, witness and fix of the run, empty for a check.
     pub fn seed(
@@ -175,7 +175,7 @@ impl CheckCache {
                     continue;
                 };
                 let source_sha256 = sha256_hex(loaded.modules[name].text.as_bytes());
-                let key = artifact_key(&ArtifactKeyInput {
+                let key = module_cache_key(&ModuleCacheKeyInput {
                     build_id: BUILD_ID,
                     std_lock_sha256: &loaded.std_lock_sha256,
                     module: name,
@@ -190,7 +190,7 @@ impl CheckCache {
         let mut seeds = Seeds::default();
         let mut missing = BTreeMap::new();
         for (file, (name, key, source_sha256, interface)) in &owners {
-            let id = ModuleArtifactId {
+            let id = CheckedModuleId {
                 key,
                 module: name,
                 source_sha256,
@@ -199,7 +199,7 @@ impl CheckCache {
             let results =
                 if let Some(results) = self.memory.as_ref().and_then(|memory| memory.get(key)) {
                     Arc::clone(results)
-                } else if let Some(results) = disk.and_then(|disk| disk.module_artifact(&id)) {
+                } else if let Some(results) = disk.and_then(|disk| disk.checked_module(&id)) {
                     self.remember(key, Arc::new(results))
                 } else {
                     missing.insert(*file, requests[file].clone());
@@ -211,7 +211,7 @@ impl CheckCache {
         if !missing.is_empty() {
             for (file, results) in check_upstream(prepared, &missing, &seeds, session) {
                 let (name, key, source_sha256, interface) = &owners[&file];
-                let id = ModuleArtifactId {
+                let id = CheckedModuleId {
                     key,
                     module: name,
                     source_sha256,
@@ -219,7 +219,7 @@ impl CheckCache {
                 };
                 self.stats.checked += 1;
                 if let Some(disk) = disk {
-                    disk.save_module_artifact(&id, &results);
+                    disk.save_checked_module(&id, &results);
                 }
                 let results = self.remember(key, Arc::new(results));
                 self.stats.obligations_reused += results.seed(&requests[&file], &mut seeds);
@@ -230,7 +230,7 @@ impl CheckCache {
         }
     }
 
-    /// A cache that also keeps artifacts and certificates in memory for the life of a server.
+    /// A cache that also keeps checked modules and certificates in memory for the life of a server.
     pub fn in_memory() -> Self {
         Self {
             memory: Some(BTreeMap::new()),

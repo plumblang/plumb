@@ -333,7 +333,7 @@ pub fn run_check_with_policy(
     )
 }
 
-/// Runs a check that reuses and records checked module artifacts in `cache`.
+/// Runs a check that reuses and records checked modules in `cache`.
 pub fn run_check_in(
     target: &Path,
     std_root: Option<&Path>,
@@ -475,7 +475,7 @@ pub fn run_audit_with_policy(
     )
 }
 
-/// Runs an audit that reuses and records checked module artifacts in `cache`.
+/// Runs an audit that reuses and records checked modules in `cache`.
 pub fn run_audit_in(
     target: &Path,
     std_root: Option<&Path>,

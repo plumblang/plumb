@@ -1006,7 +1006,7 @@ pub(super) fn summarize(
     memo: &ComparisonMemo,
     factors: &Factors,
     evidence: &LeanEvidence,
-    seeds: &crate::artifact::Seeds,
+    seeds: &crate::module_cache::Seeds,
     has_joint_excluded: bool,
 ) -> AuditSummary {
     let p = &program.resolved;

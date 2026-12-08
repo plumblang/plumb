@@ -1,6 +1,6 @@
 use super::RunnerError;
 use plumb_check::Report;
-use plumb_check::artifact::{MODULE_ARTIFACT_SCHEMA, ModuleResults};
+use plumb_check::module_cache::{CHECKED_MODULE_SCHEMA, ModuleResults};
 use plumb_domain::json::parse_json_strict;
 use plumb_evaluate::linalg::{CertificateMemo, CertificateSession, SpdCertificate, SpdKey};
 use plumb_syntax::diag::Severity;
@@ -23,7 +23,7 @@ const SCOPE_PACK_SCHEMA: &str = "plumb.scope_pack/v1";
 const AUDIT_CACHE_SCHEMA: &str = "plumb.audit_cache/v1";
 const MAX_SCOPE_PACK_BYTES: u64 = 1024 * 1024;
 const MAX_AUDIT_CACHE_BYTES: u64 = 64 * 1024 * 1024;
-const MAX_MODULE_ARTIFACT_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_CHECKED_MODULE_BYTES: u64 = 64 * 1024 * 1024;
 const STD_SEAL_SCHEMA: &str = "plumb.std_seal/v1";
 const MANAGED_BUCKETS: [&str; 4] = ["certificates", "scope-packs", "audits", "modules"];
 const LEAN_BUCKET: &str = "lean-cache";
@@ -158,9 +158,9 @@ struct CachedAudit {
     report: Report,
 }
 
-/// The authenticated identity of a module artifact, echoed in its body and re-checked on load.
+/// The authenticated identity of a checked module, echoed in its body and re-checked on load.
 #[derive(Debug, Clone, Copy)]
-pub struct ModuleArtifactId<'a> {
+pub struct CheckedModuleId<'a> {
     pub key: &'a str,
     pub module: &'a str,
     pub source_sha256: &'a str,
@@ -170,7 +170,7 @@ pub struct ModuleArtifactId<'a> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[doc(hidden)]
-pub struct ModuleArtifact {
+pub struct CheckedModule {
     pub schema_version: String,
     pub build_id: String,
     pub key: String,
@@ -431,34 +431,34 @@ impl DiskMemo {
     /// Returns the stored results only when the tag authenticates the exact body and the body
     /// names this build, key, module and source.
     #[doc(hidden)]
-    pub fn module_artifact(&self, id: &ModuleArtifactId<'_>) -> Option<ModuleResults> {
+    pub fn checked_module(&self, id: &CheckedModuleId<'_>) -> Option<ModuleResults> {
         if !is_sha256_hex(id.key) {
             return None;
         }
         let mac_id = format!("module-{}", id.key);
         let body =
-            self.read_authenticated(&self.modules, id.key, &mac_id, MAX_MODULE_ARTIFACT_BYTES)?;
-        let artifact: ModuleArtifact = parse_json_strict(&body, "module artifact").ok()?;
-        (artifact.schema_version == MODULE_ARTIFACT_SCHEMA
-            && artifact.build_id == BUILD_ID
-            && artifact.key == id.key
-            && artifact.module == id.module
-            && artifact.source_sha256 == id.source_sha256
-            && artifact.interface_sha256 == id.interface_sha256)
-            .then_some(artifact.results)
+            self.read_authenticated(&self.modules, id.key, &mac_id, MAX_CHECKED_MODULE_BYTES)?;
+        let checked: CheckedModule = parse_json_strict(&body, "checked module").ok()?;
+        (checked.schema_version == CHECKED_MODULE_SCHEMA
+            && checked.build_id == BUILD_ID
+            && checked.key == id.key
+            && checked.module == id.module
+            && checked.source_sha256 == id.source_sha256
+            && checked.interface_sha256 == id.interface_sha256)
+            .then_some(checked.results)
     }
 
     #[doc(hidden)]
-    pub fn save_module_artifact(
+    pub fn save_checked_module(
         &self,
-        id: &ModuleArtifactId<'_>,
+        id: &CheckedModuleId<'_>,
         results: &ModuleResults,
     ) -> Option<()> {
         if !is_sha256_hex(id.key) {
             return None;
         }
-        let artifact = ModuleArtifact {
-            schema_version: MODULE_ARTIFACT_SCHEMA.to_owned(),
+        let checked = CheckedModule {
+            schema_version: CHECKED_MODULE_SCHEMA.to_owned(),
             build_id: BUILD_ID.to_owned(),
             key: id.key.to_owned(),
             module: id.module.to_owned(),
@@ -466,10 +466,10 @@ impl DiskMemo {
             interface_sha256: id.interface_sha256.to_owned(),
             results: results.clone(),
         };
-        let body = serde_json::to_vec(&artifact).ok()?;
+        let body = serde_json::to_vec(&checked).ok()?;
         // Persist only what reads back as exactly the verdicts that were checked.
-        let reread: ModuleArtifact = parse_json_strict(&body, "module artifact").ok()?;
-        if body.len() as u64 > MAX_MODULE_ARTIFACT_BYTES || reread.results != *results {
+        let reread: CheckedModule = parse_json_strict(&body, "checked module").ok()?;
+        if body.len() as u64 > MAX_CHECKED_MODULE_BYTES || reread.results != *results {
             return None;
         }
         let mac_id = format!("module-{}", id.key);

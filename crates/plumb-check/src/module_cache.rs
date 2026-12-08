@@ -1,9 +1,9 @@
-//! Per-module checked results that a module-artifact cache can persist and seed back.
+//! Per-module checked results that a module cache can persist and seed back.
 //!
-//! Resolution and elaboration stay whole-program. A module's artifact holds the kernel result
+//! Resolution and elaboration stay whole-program. A checked module holds the kernel result
 //! of each claim and fit it declares, with the factors those emit, as computed inside one
 //! importing program. Kernels read program-wide declarations (correlations, bridges, scopes,
-//! reductions, the audit selection), so the artifact is keyed to `context_sha256` of that
+//! reductions, the audit selection), so a checked module is keyed to `context_sha256` of that
 //! program. Whether the obligation runs and the upstream assumptions and discharges its ledger
 //! records are never stored: `evaluate_obligations` derives them from the importer's own
 //! dependencies on every run. Comparisons depend on the importer's audit context and Lean
@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-pub const MODULE_ARTIFACT_SCHEMA: &str = "plumb.module_artifact/v2";
+pub const CHECKED_MODULE_SCHEMA: &str = "plumb.checked_module/v1";
 const MODULE_INTERFACE_TAG: &str = "plumb.module_interface/v1";
 const MODULE_CONTEXT_TAG: &str = "plumb.module_context/v1";
 
@@ -140,7 +140,7 @@ pub fn interface_sha256(
     sha256_hex(&bytes)
 }
 
-pub struct ArtifactKeyInput<'a> {
+pub struct ModuleCacheKeyInput<'a> {
     pub build_id: &'a str,
     pub std_lock_sha256: &'a str,
     pub module: &'a str,
@@ -150,9 +150,9 @@ pub struct ArtifactKeyInput<'a> {
     pub context_sha256: &'a str,
 }
 
-pub fn artifact_key(input: &ArtifactKeyInput<'_>) -> String {
+pub fn module_cache_key(input: &ModuleCacheKeyInput<'_>) -> String {
     let bytes = serde_json::to_vec(&(
-        MODULE_ARTIFACT_SCHEMA,
+        CHECKED_MODULE_SCHEMA,
         input.build_id,
         input.std_lock_sha256,
         input.module,
@@ -161,7 +161,7 @@ pub fn artifact_key(input: &ArtifactKeyInput<'_>) -> String {
         input.imports,
         input.context_sha256,
     ))
-    .expect("artifact key fields serialize");
+    .expect("module cache key fields serialize");
     sha256_hex(&bytes)
 }
 
@@ -273,7 +273,7 @@ pub fn context_sha256(prepared: &Prepared, selection: &str) -> String {
 
 /// Evaluates the requested upstream claims and fits inside the importing program and returns,
 /// per declaring file, the kernel results that do not depend on a comparison, a Lean proof or an
-/// obligation that did not run. `seeds` are reused artifacts of other files.
+/// obligation that did not run. `seeds` are reused checked modules of other files.
 pub fn check_upstream(
     prepared: &Prepared,
     requests: &BTreeMap<FileId, BTreeMap<String, String>>,

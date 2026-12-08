@@ -1,5 +1,5 @@
-mod artifact;
 mod audit;
+mod module_cache;
 
 mod tests {
     use plumb::check::*;

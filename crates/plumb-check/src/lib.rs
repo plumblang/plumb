@@ -1,10 +1,10 @@
 use self::audit::AuditMode;
 use plumb_evaluate::ledger::{discharge_suppliers, own_obligation_ledger};
-pub mod artifact;
 #[doc(hidden)]
 pub mod audit;
 mod audit_summary;
 mod goals;
+pub mod module_cache;
 
 use plumb_domain::{
     ArtifactStore, AssumptionLedger, AuditBody, CoverageMatrix, Disposition, ExecutionState,
@@ -52,7 +52,7 @@ impl MemoryStore {
         bytes: impl Into<Arc<[u8]>>,
     ) -> String {
         let bytes = bytes.into();
-        let sha = artifact::sha256_hex(&bytes);
+        let sha = module_cache::sha256_hex(&bytes);
         self.paths.insert(path.into(), sha.clone());
         self.blobs.insert(sha.clone(), (bytes, true));
         sha
@@ -313,12 +313,12 @@ pub struct Prepared {
     def_dims: DefDimensions,
     diagnostics: Vec<Diagnostic>,
     inline_audit: Option<(String, String)>,
-    seeds: artifact::Seeds,
+    seeds: module_cache::Seeds,
 }
 
 impl Prepared {
     /// Reuses these upstream verdicts instead of re-evaluating the obligations they name.
-    pub fn seed(&mut self, seeds: artifact::Seeds) {
+    pub fn seed(&mut self, seeds: module_cache::Seeds) {
         self.seeds = seeds;
     }
 
@@ -737,7 +737,7 @@ impl ParsedProgram {
             program: elaborated,
             diagnostics,
             inline_audit: directive.clone(),
-            seeds: artifact::Seeds::default(),
+            seeds: module_cache::Seeds::default(),
         })
     }
 }
@@ -1172,8 +1172,8 @@ pub fn evaluate_obligations(
     memo: &ComparisonMemo,
     factors: &mut plumb_evaluate::compare::Factors,
     routed: &mut audit::Routed,
-    seeds: &artifact::Seeds,
-    mut capture: Option<&mut artifact::Captured>,
+    seeds: &module_cache::Seeds,
+    mut capture: Option<&mut module_cache::Captured>,
 ) -> BTreeMap<String, Finding> {
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
 

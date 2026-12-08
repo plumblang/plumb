@@ -1,4 +1,4 @@
-use plumb::check::artifact::{Seeds, canonical_module, check_upstream, seed_requests};
+use plumb::check::module_cache::{Seeds, canonical_module, check_upstream, seed_requests};
 use plumb::check::{MemoryStore, prepare};
 use plumb::evaluate::linalg::CertificateSession;
 use plumb::syntax::parser::parse;
