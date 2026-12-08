@@ -2071,6 +2071,8 @@ impl TableEvaluation {
     }
 }
 
+type ExactBinaryOp = fn((Q, i32), (Q, i32)) -> Option<(Q, i32)>;
+
 impl Scalar {
     fn rank(&self) -> u8 {
         match self {
@@ -2592,7 +2594,7 @@ impl Scalar {
         b: &Self,
         vars: &dyn Fn(&str) -> Option<(Q, i32)>,
         tables: &TableEvaluation,
-        op: fn((Q, i32), (Q, i32)) -> Option<(Q, i32)>,
+        op: ExactBinaryOp,
     ) -> Option<(Q, i32)> {
         op(
             a.exact_checked(vars, tables)?,
@@ -2745,7 +2747,7 @@ impl Scalar {
                 total.or_else(|| Some((q_int(i128::from(*product)), 0)))
             }
             (Function::TableError(error), _) => tables.fail(error.clone()),
-            (Function::UnitPi, args) if args.is_empty() => Some((q_one(), 1)),
+            (Function::UnitPi, []) => Some((q_one(), 1)),
             (f, args) => {
                 let values: Vec<_> = args
                     .iter()
@@ -2805,7 +2807,6 @@ impl Scalar {
             tables,
         }
         .evaluate(self)
-
     }
 
     fn jet(&self, vars: &BTreeMap<String, Jet6>) -> Option<Jet6> {
@@ -3573,18 +3574,16 @@ impl IntervalEvaluation<'_> {
             }
         }
         match (f, values.as_slice()) {
-            (Function::Sqrt, [x]) if x.hi.is_negative() => {
-                return self.record(Err(Failure::Domain(
-                    "square root requires a nonnegative argument",
-                )));
-            }
+            (Function::Sqrt, [x]) if x.hi.is_negative() => self.record(Err(Failure::Domain(
+                "square root requires a nonnegative argument",
+            ))),
             (Function::Ln | Function::Log10, [x])
                 if !x.hi.is_positive()
                     && self.tables.arithmetic != ArithmeticScope::PowerDomainsOnly =>
             {
-                return self.record(Err(Failure::Domain(
+                self.record(Err(Failure::Domain(
                     "logarithm requires a positive argument",
-                )));
+                )))
             }
             (Function::Compare(op), [a, b])
                 if a.compare(*op, b).is_none()
