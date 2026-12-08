@@ -1,3 +1,4 @@
+use plumb::evaluate::num::q_from_str;
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
@@ -8,6 +9,9 @@ const AUDIT: &str = "cosmology/derivation_tower/growth_audit.plumb";
 const PERTURBATIONS: &str = "cosmology/derivation_tower/perturbations.plumb";
 const LEAN_PREMISE: &str = "math.cand.rvm_matter_era_growth";
 const ODE_PREMISE: &str = "numeric.cand.rvm_growth_rate_surrogate";
+const START_PREMISE: &str = "regime.cand.rvm_growth_start";
+const SHIFT_PREMISE: &str = "numeric.cand.rvm_fsigma8_shift";
+const GROWTH_BLOCK: &str = "running_vacuum_growth_checks::growth_desi";
 
 fn copy_tower(root: &Path) {
     let dir = root.join("cosmology/derivation_tower");
@@ -16,6 +20,7 @@ fn copy_tower(root: &Path) {
         "action.plumb",
         "background.plumb",
         "perturbations.plumb",
+        "growth_checks.plumb",
         "growth_audit.plumb",
         "formal/Growth.lean",
         "formal/lakefile.toml",
@@ -93,15 +98,85 @@ fn the_growth_layer_discharges_its_premises_with_lean_and_ode_residual() {
     assert_eq!(lean["theorem"], "Growth.matter_era_attractor", "{axioms}");
     let ode = &entry(&axioms, "discharged", ODE_PREMISE).unwrap()["discharged_by"];
     assert_eq!(ode["checker"], "ode_residual", "{axioms}");
-    assert!(entry(&axioms, "open_premises", "regime.cand.rvm_growth_start").is_some());
+    for premise in [START_PREMISE, SHIFT_PREMISE] {
+        let discharge = &entry(&axioms, "discharged", premise)
+            .unwrap_or_else(|| panic!("{premise} was not discharged: {axioms}"))["discharged_by"];
+        assert_eq!(discharge["checker"], "interval_enclosure", "{axioms}");
+    }
     let goals = json(&root, &["--json", "goals", AUDIT]);
     assert!(!goals.to_string().contains(LEAN_PREMISE), "{goals}");
+    assert!(!goals.to_string().contains(START_PREMISE), "{goals}");
 
-    edit(
-        &tower.join("perturbations.plumb"),
-        "residual <= 0.03",
-        "residual <= 0.003",
+    let audit_dir = temp.path().join("audit");
+    let out = plumb(
+        &root,
+        &["audit", AUDIT, "--out", audit_dir.to_str().unwrap()],
     );
+    assert!(out.status.success(), "{out:?}");
+    let receipt: Value =
+        serde_json::from_slice(&fs::read(audit_dir.join("receipt.json")).unwrap()).unwrap();
+    let summary = &receipt["body"]["audit_summary"];
+    assert_eq!(summary["status"], "consistent", "{summary}");
+    let complexity = &summary["complexity"];
+    let price = complexity["price"].as_u64().unwrap();
+    assert!(price <= 12, "{complexity}");
+    eprintln!("Running-vacuum growth audit price: {price}");
+    let growth = &receipt["body"]["findings"][GROWTH_BLOCK];
+    assert!(
+        growth["active_biases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|bias| {
+                bias.as_str().is_some_and(|bias| {
+                    bias.contains(".shared.") && bias.ends_with("rvm_fsigma8_shift")
+                })
+            }),
+        "{growth}"
+    );
+
+    fs::write(
+        root.join("growth_comparison.plumb"),
+        r#"
+import cosmology.derivation_tower.growth_audit (running_vacuum_growth)
+import cosmology.derivation_tower.growth_checks (desi_lrg2_with_rvm_error)
+compare growth_point: desi_lrg2_with_rvm_error ~ running_vacuum_growth
+  at om = 0.3, nu = 0, sigma8 = 0.79
+  accept chi2 <= 9
+  expect compared
+  by bounded_gaussian
+"#,
+    )
+    .unwrap();
+    let fixed = json(&root, &["check", "growth_comparison.plumb", "--json"]);
+    let measures = &fixed["findings"]["growth_point"]["measures"];
+    let read = |key: &str| {
+        q_from_str(
+            measures[key]
+                .as_str()
+                .unwrap_or_else(|| panic!("missing {key}: {measures}")),
+        )
+        .unwrap()
+    };
+    assert!(
+        read("chi2.hi") - read("chi2.lo") > q_from_str("0.06").unwrap(),
+        "{measures}"
+    );
+
+    let perturbations = tower.join("perturbations.plumb");
+    let remainder = "def rvm_growth_remainder_coefficient = ";
+    let correct = format!("{remainder}0.15");
+    let too_small = format!("{remainder}0.1");
+    edit(&perturbations, &correct, &too_small);
+    lock(&root);
+    let report = findings(&root);
+    let start = &report["rvm_growth_start_remainder"]["disposition"]["outcome"];
+    assert_eq!(start["outcome"], "conflict", "{start}");
+    let shift = &report["rvm_fsigma8_absolute_shift"]["disposition"];
+    assert_eq!(shift["reason"], "blocked_by_upstream", "{shift}");
+    edit(&perturbations, &too_small, &correct);
+
+    edit(&perturbations, "residual <= 0.03", "residual <= 0.003");
     lock(&root);
     let report = findings(&root);
     let ode = &report["rvm_growth_rate_trajectory"]["disposition"]["outcome"];
@@ -125,6 +200,8 @@ fn the_growth_layer_discharges_its_premises_with_lean_and_ode_residual() {
         lean["detail"].as_str().unwrap().contains("sorryAx"),
         "{lean}"
     );
+    let start = &report["rvm_growth_start_remainder"]["disposition"];
+    assert_eq!(start["reason"], "blocked_by_upstream", "{start}");
     let goals = json(&root, &["--json", "goals", AUDIT]);
     assert!(goals.to_string().contains(LEAN_PREMISE), "{goals}");
 }

@@ -1101,10 +1101,10 @@
     },
     "cosmology.derivation_tower.action": {
       "path": "cosmology/derivation_tower/action.plumb",
-      "sha256": "62515dfe19d5ceed2281d514c02cfe133f893e21fa2252e207ca17eb7238b483",
-      "byte_length": 2165,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "5f6c91dfd78750b5b7020eb2cd9f97cb8a49d4a39bcb05e8d89a9a3649d1fce4",
+      "byte_length": 2141,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [],
       "artifacts": []
     },
@@ -1133,23 +1133,35 @@
     },
     "cosmology.derivation_tower.growth_audit": {
       "path": "cosmology/derivation_tower/growth_audit.plumb",
-      "sha256": "90f3c8cc25be5eacbdaa78da2a4dabded5568f936ea7cf587b32de53cf9c75a9",
-      "byte_length": 987,
-      "revision": 1,
+      "sha256": "5989bf785048fc4741f27957b18f22a2399836a7e6f70d53c5c4c7ffa4b3e760",
+      "byte_length": 900,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "cosmology.derivation_tower.perturbations",
-        "std.cosmology.growth"
+        "cosmology.derivation_tower.growth_checks"
+      ],
+      "artifacts": []
+    },
+    "cosmology.derivation_tower.growth_checks": {
+      "path": "cosmology/derivation_tower/growth_checks.plumb",
+      "sha256": "bd66d580abf4ad6b47e84be952d03359a6518c7cc6aabea0c1b70b0dd3ce2374",
+      "byte_length": 1064,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lcdm"
       ],
       "artifacts": []
     },
     "cosmology.derivation_tower.perturbations": {
       "path": "cosmology/derivation_tower/perturbations.plumb",
-      "sha256": "46e43e49624c6f475b72042dc1eff330437feca7f9d5a238e27d02e4eae797bb",
-      "byte_length": 3036,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "d1d2b4463ebc7fd51aa3005ba244056650ef9ea6d6baca41ff55ecd34cf1ae52",
+      "byte_length": 7128,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "cosmology.derivation_tower.background",
+        "cosmology.derivation_tower.growth_checks",
         "std.cosmology.lss.growth"
       ],
       "artifacts": [

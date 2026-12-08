@@ -43,7 +43,8 @@ fn every_example_checks_cleanly_with_one_finding_per_obligation() {
             "cosmology/derivation_tower/growth_audit.plumb" => {
                 // Without Lean the growth block is blocked, so no joint block is formed.
                 declared.extend(
-                    ["growth_desi", "shear_s8"].map(|b| format!("std.cosmology.growth::{b}")),
+                    ["growth_desi", "shear_s8"]
+                        .map(|b| format!("running_vacuum_growth_checks::{b}")),
                 );
             }
             "gravity/varying_g_lunar_ranging.plumb" => {

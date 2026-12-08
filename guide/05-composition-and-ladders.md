@@ -168,7 +168,7 @@ A new model rarely fits in one file. Split it into a tower of modules, each impo
 - `perturbations.plumb` builds the next layer on the background, with its own numerical premises and proofs.
 - `audit.plumb` declares the theory, assumes the premises it uses, and audits it against a scope. A tower can end in several audits, one per scope.
 
-In `examples/cosmology/derivation_tower/`, `perturbations.plumb` certifies a growth-rate surrogate with `ode_residual`, and a Lean project in `formal/` proves the matter-era premise from `action.plumb` (`by lean theorem Growth.matter_era_attractor from lake "cosmology/derivation_tower/formal" module Growth`). `audit.plumb` audits the background against lens time delays and `growth_audit.plumb` audits the growth rate against `std.cosmology.growth`.
+In `examples/cosmology/derivation_tower/`, `perturbations.plumb` bounds the matter-era series remainder and certifies a growth-rate surrogate with `ode_residual`. The Lean project in `formal/` proves the matter-era fixed-point premise from `action.plumb` (`by lean theorem Growth.matter_era_attractor from lake "cosmology/derivation_tower/formal" module Growth`). `audit.plumb` audits the background against lens time delays. `growth_audit.plumb` uses the DESI DR1 and DES Y6 data and budgets from `std.cosmology.growth`, with a bounded numerical shift in the DESI residual.
 
 Imports resolve from the workspace root: the folder holding `plumb.lock`, or the entry file's folder when there is none. The tower in `examples/cosmology/derivation_tower/` sits under the examples lockfile, so `background.plumb` starts with `import cosmology.derivation_tower.action`; in a standalone folder it would be `import action`.
 

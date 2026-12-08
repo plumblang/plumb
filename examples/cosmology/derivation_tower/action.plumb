@@ -13,14 +13,14 @@ claim rvm_normalized: forall om in [0.2, 0.4], forall nu in [-0.01, 0.01], rvm_e
 assumption math.cand.rvm_expansion_positive: MathematicalPremise "E^2 stays positive on the redshift range and parameter box, so H(z) is real."
   states forall z in [0, 2], forall om in [0.2, 0.4], forall nu in [-0.01, 0.01], rvm_e2(z, om, nu) > 0
 
--- Linear growth, Sec. 5.1: synchronous gauge, unperturbed vacuum, Psi theta_m dropped (Eq. 5.42 to 5.44).
--- rho_m ∝ a^(-3 (1 - nu)) (Eq. 4.2) in Eq. 5.41 gives Psi = 3 nu H. With m = 8 pi G rho_m / (3 H^2)
--- and f = d ln D / d ln a (Eq. 6.82), Eq. 5.44 becomes df / d ln a = rvm_growth_flow(f, m, nu).
+-- Linear growth, Sec. 5.1: synchronous gauge, unperturbed vacuum, Psi theta_m dropped (Eqs. 5.3–5.6).
+-- Eqs. 4.2–4.4 give Psi = 3 nu H for model A1. With m = 8 pi G rho_m / (3 H^2)
+-- and f = d ln D / d ln a (Eq. 6.26), Eq. 5.6 becomes df / d ln a = rvm_growth_flow(f, m, nu).
 assumption regime.cand.rvm_linear_growth: RegimeApproximation "Matter perturbations grow linearly in the synchronous gauge with a homogeneous vacuum, Psi theta_m dropped as second order in nu, and redshift-space distortions read f = d ln D / d ln a."
 
 def rvm_growth_flow(f, m, nu) = 3 / 2 * (1 + 3 * nu) * m - 6 * nu - (2 + 3 * nu - 3 / 2 * m) * f - f^2
 
 def rvm_growth_flow_slope(f, m, nu) = 3 / 2 * m - 2 - 3 * nu - 2 * f
 
-assumption math.cand.rvm_matter_era_growth: MathematicalPremise "In matter domination, m = 1 - nu, the growth rate 1 - 3 nu (D ∝ a^(1 - 3 nu), the early limit of Eq. 5.52) is a fixed point of the growth equation that attracts nearby rates."
+assumption math.cand.rvm_matter_era_growth: MathematicalPremise "In matter domination, m = 1 - nu, the growth rate 1 - 3 nu (D ∝ a^(1 - 3 nu), the early limit of Eq. 5.14) is a fixed point of the growth equation that attracts nearby rates."
   states forall nu in (-inf, 1], rvm_growth_flow(1 - 3 * nu, 1 - nu, nu) == 0 and rvm_growth_flow_slope(1 - 3 * nu, 1 - nu, nu) < 0
