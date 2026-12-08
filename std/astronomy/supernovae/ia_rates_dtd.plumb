@@ -43,7 +43,8 @@ roles sn {
 
 -- Maoz & Graur (2017), ApJ 848, 25, arXiv:1703.04540v5 §2, Eq. (1), Tables 1–3.
 -- PDF SHA-256 c7456119af45b22120a13317aa80553828cf79e766c0a4fb46c9138073af3d9f.
--- Data rows retain print order and the asymmetric components separately.
+-- Data rows retain print order, printed numbers and the asymmetric components
+-- separately. Table 1 prints rates and their errors in 10^-4 yr^-1 Mpc^-3.
 -- sys_reported=0 denotes an absent systematic component in the source.
 release maoz_graur_volumetric_sources: "Maoz & Graur Table 1, compiled survey-specific rate reductions. Rows from a common survey can share events, calibration or selection."
 
@@ -54,7 +55,7 @@ artifact maoz_graur_rate_axes: Axes
   release maoz_graur_volumetric_sources
   rows 21
 
-artifact maoz_graur_rate_table: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+artifact maoz_graur_rate_table: Table[Dimensionless, 1e-4 yr^-1/Mpc^3, 1e-4 yr^-1/Mpc^3, 1e-4 yr^-1/Mpc^3, 1e-4 yr^-1/Mpc^3, 1e-4 yr^-1/Mpc^3, Dimensionless]
   from "data/maoz_graur_rates.table.json"
   axes maoz_graur_rate_axes
   rows 21
@@ -149,7 +150,7 @@ claim dilday_z010_unique_coordinate: sum(row in maoz_graur_rate_table, if row["z
   expect conditional_result
   by exact_rational
 
-claim dilday_z010_matches_compilation: sum(row in maoz_graur_rate_table, if row["z"] == dilday_z010_redshift then abs(1e-4 yr^-1/Mpc^3 * row["rate_1e4"] - dilday_z010_rate) + abs(1e-4 yr^-1/Mpc^3 * row["stat_minus"] - dilday_z010_stat_minus) + abs(1e-4 yr^-1/Mpc^3 * row["stat_plus"] - dilday_z010_stat_plus) + abs(1e-4 yr^-1/Mpc^3 * row["sys_minus"] - dilday_z010_sys_minus) + abs(1e-4 yr^-1/Mpc^3 * row["sys_plus"] - dilday_z010_sys_plus) else 0 yr^-1/Mpc^3) == 0 yr^-1/Mpc^3
+claim dilday_z010_matches_compilation: sum(row in maoz_graur_rate_table, if row["z"] == dilday_z010_redshift then abs(row["rate_1e4"] - dilday_z010_rate) + abs(row["stat_minus"] - dilday_z010_stat_minus) + abs(row["stat_plus"] - dilday_z010_stat_plus) + abs(row["sys_minus"] - dilday_z010_sys_minus) + abs(row["sys_plus"] - dilday_z010_sys_plus) else 0 yr^-1/Mpc^3) == 0 yr^-1/Mpc^3
   expect conditional_result
   by exact_rational
 

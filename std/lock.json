@@ -508,10 +508,10 @@
     },
     "std.astronomy.supernovae.ia_rates_dtd": {
       "path": "astronomy/supernovae/ia_rates_dtd.plumb",
-      "sha256": "6949185c0852f138fffec49f77d6c61d92374af925153c23e4c8be27946cfe5f",
-      "byte_length": 12245,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "face1780a4975eac15c83a4d75227c17dce56a3e5b2295f88d314b985463d06e",
+      "byte_length": 12246,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.flrw",
         "std.astronomy.supernovae.ptf_rates"
