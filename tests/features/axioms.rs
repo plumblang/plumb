@@ -291,6 +291,26 @@ fn receipts_and_reports_carry_the_axiom_summary() {
     assert!(!trace.contains("axioms: []"), "{trace}");
 }
 
+#[test]
+fn an_assumption_without_a_statement_prints_no_dash() {
+    let dir = tempdir().unwrap();
+    let source = MODULE.replace(" \"Three series terms suffice.\"", "");
+    fs::write(dir.path().join("main.plumb"), source).unwrap();
+    let out = cli(dir.path(), &["check", "main.plumb", "--out", "run"]);
+    assert!(out.status.success(), "{out:?}");
+    for args in [
+        &["trace", "run/receipt.json"][..],
+        &["axioms", "main.plumb"],
+    ] {
+        let text = String::from_utf8(cli(dir.path(), args).stdout).unwrap();
+        let line = text
+            .lines()
+            .find(|line| line.contains("numeric.series_cutoff  ("))
+            .unwrap_or_else(|| panic!("{text}"));
+        assert!(line.ends_with(')'), "{args:?} {text}");
+    }
+}
+
 const BOXED: &str = r#"assumption stat.gaussian_readings : StatisticalModel "Gaussian reading errors."
 assumption regime.linear : RegimeApproximation "The response is linear."
 

@@ -462,13 +462,11 @@ pub fn render_trace(receipt: &Receipt, obligation_filter: Option<&str>) -> Strin
         } else {
             for a in finding.assumptions.assumptions.values() {
                 let src = a.introduced_by.as_deref().unwrap_or("declared");
-                out.push_str(&format!(
-                    "  [{}] {}  ({}) — {}\n",
-                    kind_name(a.kind),
-                    a.id,
-                    src,
-                    a.statement
-                ));
+                out.push_str(&format!("  [{}] {}  ({src})", kind_name(a.kind), a.id));
+                if !a.statement.is_empty() {
+                    out.push_str(&format!(" — {}", a.statement));
+                }
+                out.push('\n');
                 if let Some(d) = &a.discharged_by {
                     out.push_str(&format!("    discharged by {}", discharge_text(d)));
                 }
