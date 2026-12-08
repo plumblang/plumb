@@ -1334,7 +1334,7 @@ compare agreement : obs ~ model
                 finding.disposition,
                 Disposition::Evaluated {
                     outcome: Outcome::Unresolved {
-                        reason: UnresolvedReason::OptimizerInconclusive,
+                        reason: UnresolvedReason::WorkLimit,
                         ..
                     },
                 }

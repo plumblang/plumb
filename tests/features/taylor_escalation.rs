@@ -96,7 +96,7 @@ fn unresolved(report: &Report) {
             &finding.disposition,
             Disposition::Evaluated {
                 outcome: Outcome::Unresolved {
-                    reason: UnresolvedReason::BoundTooLoose,
+                    reason: UnresolvedReason::WorkLimit,
                     ..
                 }
             }

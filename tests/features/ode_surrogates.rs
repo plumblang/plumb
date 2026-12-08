@@ -519,7 +519,7 @@ claim deep_sum:
   by ode_residual
 
 claim non_differentiable_lookup:
-  ode t in [0, 1] {{ y' = lookup(r in lut, r["x"] == t, r["v"]) from 0 approx 0 }} residual <= 1, error <= 1
+  ode t in [0, 1] {{ y' = lookup(r in lut where r["x"] == t, r["v"]) from 0 approx 0 }} residual <= 1, error <= 1
   by ode_residual
 "#
     ));
