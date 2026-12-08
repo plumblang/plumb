@@ -60,7 +60,7 @@ artifact plik_lite_axes: Axes
 -- blmin.dat and blmax.dat plus bin_lmin_offset 30. TE and EE band b share
 -- TT band b's multipoles. Column 1, the rounded-down band centre, and
 -- column 3, the square root of the covariance diagonal, are left out.
-artifact plik_lite_bandpowers: CSV[Dimensionless, Dimensionless, Dimensionless]
+artifact plik_lite_bandpowers: CSV[Dimensionless, Dimensionless, uK^2]
   from "data/plik_lite_bandpowers.csv"
   axes plik_lite_axes
   layout table
@@ -94,7 +94,7 @@ artifact plik_lite_covariance: FITS
 -- the optical depth, and only over 30 <= ell <= 2508. The foreground model
 -- is marginalized, not tested, and A_planck is constrained only by its prior.
 inference plik_lite_cmb_only: Vector[plik_lite_axes, uK^2] {
-  value plik_lite_bandpowers["cl_uk2"] * 1 uK^2
+  value plik_lite_bandpowers["cl_uk2"]
   noise gaussian(cov = plik_lite_covariance) assuming stat.plik_lite_marginal
   derived from benchmark.planck_pr3_plik_ttteee, benchmark.planck_hfi_high_ell_sky
   conditioned on plik_lite_lensed_spectra requires regime.plik_lite_lensed_spectra, regime.plik_lite_foreground_model, calibration.plik_lite_response
@@ -113,7 +113,7 @@ correlated plik_lite_calibration_factor: plik_lite_calibration_prior, plik_lite_
   cov plik_lite_calibration_cross assuming stat.plik_lite_calibration_factorized
 
 -- Convert a CAMB backend D_ell (CMB_outputscale = 1, temp_cmb = 2.7255 K) to uK^2.
-def plik_lite_camb_power(D_ell): uK^2 = D_ell * (2725500 uK)^2
+def plik_lite_camb_power(D_ell): uK^2 = D_ell * (2.7255 K)^2
 
 -- The factor that takes D_ell at multipole l to its share of a band's C_ell.
 -- TE and EE band b share TT band b's multipoles and weights.

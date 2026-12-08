@@ -7,7 +7,7 @@ import std.cosmology.cmb.act_dr6_spectra
 -- (the Planck 2018 TT,TE,EE+lowE+lensing best fit) with their printed digits:
 -- https://irsa.ipac.caltech.edu/data/Planck/release_3/ancillary-data/cosmoparams/COM_PowerSpect_CMB-base-plikHM-TTTEEE-lowl-lowE-lensing-minimum-theory_R3.01.txt
 -- SHA256 50eecd4422e22026070bdacf9fa8a7e7ef3badf4fa50fffea040df669715cf51.
-artifact planck_minimum_theory: CSV[Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+artifact planck_minimum_theory: CSV[Dimensionless, uK^2, uK^2, uK^2]
   from "data/plik_lite_planck_minimum_theory.csv"
   axes plik_lite_multipoles
   layout table
@@ -17,7 +17,7 @@ artifact planck_minimum_theory: CSV[Dimensionless, Dimensionless, Dimensionless,
 -- CAMB 1.6.5 lensed D_ell in microkelvin^2 for ell = 30..2508 with the
 -- parameters and settings of the ACT DR6 example's reference spectra:
 -- lcdm takes H0 = 67.67354479 km/s/Mpc and h73 takes H0 = 73 km/s/Mpc.
-artifact plik_lite_camb_reference: CSV[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+artifact plik_lite_camb_reference: CSV[Dimensionless, uK^2, uK^2, uK^2, uK^2, uK^2, uK^2]
   from "data/plik_lite_camb_reference.csv"
   axes plik_lite_multipoles
   layout table
@@ -25,7 +25,7 @@ artifact plik_lite_camb_reference: CSV[Dimensionless, Dimensionless, Dimensionle
   rows 2479
 
 -- The ACT DR6 example's band-averaged reference spectra at H0 = 67.67354479.
-artifact act_dr6_camb_reference: CSV[Dimensionless, Dimensionless]
+artifact act_dr6_camb_reference: CSV[uK^2, uK^2]
   from "data/act_dr6_camb_reference.csv"
   axes act_dr6_cmbonly_axes
   layout table
@@ -33,42 +33,47 @@ artifact act_dr6_camb_reference: CSV[Dimensionless, Dimensionless]
   rows 135
 
 -- D_ell in microkelvin^2 at multipole l, from each table column.
-def bestfit_tt(l) = planck_minimum_theory[l - 30]["tt_uk2"]
+def bestfit_tt(l): uK^2 = planck_minimum_theory[l - 30]["tt_uk2"]
 
-def bestfit_te(l) = planck_minimum_theory[l - 30]["te_uk2"]
+def bestfit_te(l): uK^2 = planck_minimum_theory[l - 30]["te_uk2"]
 
-def bestfit_ee(l) = planck_minimum_theory[l - 30]["ee_uk2"]
+def bestfit_ee(l): uK^2 = planck_minimum_theory[l - 30]["ee_uk2"]
 
-def lcdm_tt(l) = plik_lite_camb_reference[l - 30]["lcdm_tt_uk2"]
+def lcdm_tt(l): uK^2 = plik_lite_camb_reference[l - 30]["lcdm_tt_uk2"]
 
-def lcdm_te(l) = plik_lite_camb_reference[l - 30]["lcdm_te_uk2"]
+def lcdm_te(l): uK^2 = plik_lite_camb_reference[l - 30]["lcdm_te_uk2"]
 
-def lcdm_ee(l) = plik_lite_camb_reference[l - 30]["lcdm_ee_uk2"]
+def lcdm_ee(l): uK^2 = plik_lite_camb_reference[l - 30]["lcdm_ee_uk2"]
 
-def h73_tt(l) = plik_lite_camb_reference[l - 30]["h73_tt_uk2"]
+def h73_tt(l): uK^2 = plik_lite_camb_reference[l - 30]["h73_tt_uk2"]
 
-def h73_te(l) = plik_lite_camb_reference[l - 30]["h73_te_uk2"]
+def h73_te(l): uK^2 = plik_lite_camb_reference[l - 30]["h73_te_uk2"]
 
-def h73_ee(l) = plik_lite_camb_reference[l - 30]["h73_ee_uk2"]
+def h73_ee(l): uK^2 = plik_lite_camb_reference[l - 30]["h73_ee_uk2"]
+
+def band_power(D: Function[Dimensionless, uK^2], b): uK^2 =
+  let lo = plik_lite_bandpowers[b]["ell_min"] in
+  let hi = plik_lite_bandpowers[b]["ell_max"] in
+  sum(l in range(lo, hi + 1), plik_lite_band_weight(l) * D(l))
 
 theory planck_bestfit_spectra {
   A_planck
-  predict cmb.plik_lite_tt_bandpower(band) = plik_lite_response(plik_lite_band_sum(bestfit_tt, band) * 1 uK^2, A_planck)
-  predict cmb.plik_lite_te_bandpower(band) = plik_lite_response(plik_lite_band_sum(bestfit_te, band) * 1 uK^2, A_planck)
-  predict cmb.plik_lite_ee_bandpower(band) = plik_lite_response(plik_lite_band_sum(bestfit_ee, band) * 1 uK^2, A_planck)
+  predict cmb.plik_lite_tt_bandpower(band) = plik_lite_response(band_power(bestfit_tt, band), A_planck)
+  predict cmb.plik_lite_te_bandpower(band) = plik_lite_response(band_power(bestfit_te, band), A_planck)
+  predict cmb.plik_lite_ee_bandpower(band) = plik_lite_response(band_power(bestfit_ee, band), A_planck)
   predict cmb.plik_lite_calibration = A_planck
 }
 
 theory camb_lcdm_spectra extends planck_bestfit_spectra {
-  predict cmb.plik_lite_tt_bandpower(band) = plik_lite_response(plik_lite_band_sum(lcdm_tt, band) * 1 uK^2, A_planck)
-  predict cmb.plik_lite_te_bandpower(band) = plik_lite_response(plik_lite_band_sum(lcdm_te, band) * 1 uK^2, A_planck)
-  predict cmb.plik_lite_ee_bandpower(band) = plik_lite_response(plik_lite_band_sum(lcdm_ee, band) * 1 uK^2, A_planck)
+  predict cmb.plik_lite_tt_bandpower(band) = plik_lite_response(band_power(lcdm_tt, band), A_planck)
+  predict cmb.plik_lite_te_bandpower(band) = plik_lite_response(band_power(lcdm_te, band), A_planck)
+  predict cmb.plik_lite_ee_bandpower(band) = plik_lite_response(band_power(lcdm_ee, band), A_planck)
 }
 
 theory camb_h73_spectra extends planck_bestfit_spectra {
-  predict cmb.plik_lite_tt_bandpower(band) = plik_lite_response(plik_lite_band_sum(h73_tt, band) * 1 uK^2, A_planck)
-  predict cmb.plik_lite_te_bandpower(band) = plik_lite_response(plik_lite_band_sum(h73_te, band) * 1 uK^2, A_planck)
-  predict cmb.plik_lite_ee_bandpower(band) = plik_lite_response(plik_lite_band_sum(h73_ee, band) * 1 uK^2, A_planck)
+  predict cmb.plik_lite_tt_bandpower(band) = plik_lite_response(band_power(h73_tt, band), A_planck)
+  predict cmb.plik_lite_te_bandpower(band) = plik_lite_response(band_power(h73_te, band), A_planck)
+  predict cmb.plik_lite_ee_bandpower(band) = plik_lite_response(band_power(h73_ee, band), A_planck)
 }
 
 -- Compressed coordinates only: no spectra.
@@ -151,7 +156,7 @@ compare plik_lite_with_planck_compression: plik_lite_cmb_only, planck_pr4_camspe
 
 -- ACT DR6 calibrates its maps against the Planck HFI sky, so it cannot be
 -- added to the Plik-lite bandpowers as an independent block either.
-def act_lcdm_power(row): K^2 = act_dr6_camb_reference[row]["lcdm_uk2"] * 1e-12 K^2
+def act_lcdm_power(row): K^2 = act_dr6_camb_reference[row]["lcdm_uk2"]
 
 theory camb_lcdm_with_act extends camb_lcdm_spectra {
   A_act
