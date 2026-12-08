@@ -144,7 +144,7 @@ fn missing_prediction_names_the_role_unit_and_theory() {
     assert_eq!(goal.theory.as_deref(), Some("proposal"));
     assert_eq!(
         goal.resolution_paths,
-        [ResolutionPath::AddPredictionArm {
+        [ResolutionPath::AddPrediction {
             theory: "proposal".into(),
             role: "probe.speed".into(),
             expected_unit: "km/s".into(),
@@ -220,15 +220,15 @@ fn broken_premise_lists_the_exact_missing_premises() {
     assert_eq!(goal.id, "goal:frozen::summary_block:broken_premise:summary");
     assert_eq!(goal.observation.as_deref(), Some("summary"));
     assert_eq!(
-        goal.missing_or_revoked_premises,
+        goal.missing_premises,
         ["regime.compression", "regime.template"]
     );
     assert!(goal.promotion_targets.is_empty());
     assert_eq!(
         goal.resolution_paths,
-        [ResolutionPath::SupplyTransferBridge {
+        [ResolutionPath::GrantPremises {
             observation: "summary".into(),
-            revoked_premises: vec!["regime.compression".into(), "regime.template".into()],
+            missing_premises: vec!["regime.compression".into(), "regime.template".into()],
         }]
     );
     assert!(goals(&report, GoalKind::MissingPrediction).is_empty());
@@ -251,7 +251,7 @@ fn a_revoked_inherited_premise_is_listed_alone() {
     let report = audit(&library, &revoked);
     assert_eq!(status(&report), AuditStatus::Incomplete);
     let goal = only(&report, GoalKind::BrokenPremise);
-    assert_eq!(goal.missing_or_revoked_premises, ["regime.template"]);
+    assert_eq!(goal.missing_premises, ["regime.template"]);
 }
 
 #[test]
@@ -321,11 +321,11 @@ fn competing_tiers_without_a_budget_stay_an_ambiguous_promotion() {
         .resolution_paths
         .iter()
         .filter_map(|path| match path {
-            ResolutionPath::PromoteViaSupersedes {
+            ResolutionPath::PromoteObservation {
                 to_observations,
-                revoked_premises,
+                missing_premises,
                 ..
-            } => Some((to_observations.clone(), revoked_premises.clone())),
+            } => Some((to_observations.clone(), missing_premises.clone())),
             _ => None,
         })
         .collect();
@@ -356,7 +356,7 @@ fn a_refused_supersession_keeps_the_candidate_bridge_first() {
     assert_eq!(status(&report), AuditStatus::Incomplete);
     let goal = only(&report, GoalKind::BrokenPremise);
     assert_eq!(
-        goal.missing_or_revoked_premises,
+        goal.missing_premises,
         ["regime.compression", "regime.template"]
     );
     // Without a replacement budget neither the router nor the promotion picks a tier.
@@ -372,9 +372,9 @@ fn a_refused_supersession_keeps_the_candidate_bridge_first() {
     assert_eq!(
         actions,
         [
-            "supply_transfer_bridge",
-            "promote_via_supersedes",
-            "promote_via_supersedes"
+            "grant_premises",
+            "promote_observation",
+            "promote_observation"
         ]
     );
 }
@@ -420,19 +420,19 @@ compare summary_fit : summary ~ proposal accept chi2 <= 4 by consistency_graph
     let report = check(source, &MemoryStore::default());
     let goal = only(&report, GoalKind::BrokenPremise);
     assert_eq!(goal.block.as_deref(), Some("summary_fit"));
-    assert_eq!(goal.missing_or_revoked_premises, ["regime.compression"]);
+    assert_eq!(goal.missing_premises, ["regime.compression"]);
     assert_eq!(goal.promotion_targets, ["raw_ratio"]);
     assert_eq!(
         goal.resolution_paths,
         [
-            ResolutionPath::PromoteViaSupersedes {
+            ResolutionPath::PromoteObservation {
                 from_observation: "summary".into(),
                 to_observations: vec!["raw_ratio".into()],
-                revoked_premises: vec!["regime.compression".into()],
+                missing_premises: vec!["regime.compression".into()],
             },
-            ResolutionPath::SupplyTransferBridge {
+            ResolutionPath::GrantPremises {
                 observation: "summary".into(),
-                revoked_premises: vec!["regime.compression".into()],
+                missing_premises: vec!["regime.compression".into()],
             },
         ]
     );
@@ -582,6 +582,7 @@ fn each_open_premise_is_an_unproved_assumption_goal_until_proved() {
         goal.resolution_paths,
         [ResolutionPath::DischargeAssumption {
             assumption_id: "numeric.series_cutoff".into(),
+            needs_statement: true,
             suggested_checkers: vec![
                 "certified_quadrature".into(),
                 "ode_residual".into(),
@@ -589,6 +590,25 @@ fn each_open_premise_is_an_unproved_assumption_goal_until_proved() {
                 "lean".into()
             ],
         }]
+    );
+    assert_eq!(
+        goal.resolution_paths[0].text(),
+        "state a proposition on `numeric.series_cutoff` (`states ...`) and discharge it with certified_quadrature, ode_residual, interval_enclosure, or lean"
+    );
+    let stated = check(
+        &PREMISES.replace(
+            "\"Three series terms suffice.\"\n",
+            "\"Three series terms suffice.\"\n  states 1 <= 2\n",
+        ),
+        &MemoryStore::default(),
+    );
+    let goal = goals(&stated, GoalKind::UnprovedAssumption)
+        .into_iter()
+        .find(|g| g.target() == "numeric.series_cutoff")
+        .unwrap();
+    assert_eq!(
+        goal.resolution_paths[0].text(),
+        "discharge `numeric.series_cutoff` with certified_quadrature, ode_residual, interval_enclosure, or lean"
     );
     let open = &proved.to_audit_body(None).axiom_summary.open_premise_ids;
     assert_eq!(

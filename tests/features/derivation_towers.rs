@@ -396,7 +396,8 @@ fn a_revoked_premise_is_promoted_through_every_tier_to_the_raw_floor() {
     assert!(
         goal.resolution_paths
             .iter()
-            .any(|path| path.text() == "face `raw` in place of `summary`"),
+            .any(|path| path.text()
+                == "test against `raw` instead of `summary` (via `supersedes_for`)"),
         "{goal:#?}"
     );
     assert_eq!(
@@ -460,7 +461,7 @@ fn observations_a_budget_runs_together_are_one_promotion_hop() {
     );
     assert_eq!(
         goal.next_step(),
-        "face `raw` and `raw_b` together in place of `summary`"
+        "test against `raw` and `raw_b` together instead of `summary` (via `supersedes_for`)"
     );
 }
 

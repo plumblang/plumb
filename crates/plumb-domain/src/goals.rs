@@ -31,25 +31,27 @@ impl GoalKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ResolutionPath {
-    AddPredictionArm {
+    AddPrediction {
         theory: String,
         role: String,
         expected_unit: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         coordinate_axes: Vec<String>,
     },
-    PromoteViaSupersedes {
+    PromoteObservation {
         from_observation: String,
         /// Every observation that replaces `from_observation` together.
         to_observations: Vec<String>,
-        revoked_premises: Vec<String>,
+        missing_premises: Vec<String>,
     },
-    SupplyTransferBridge {
+    GrantPremises {
         observation: String,
-        revoked_premises: Vec<String>,
+        missing_premises: Vec<String>,
     },
     DischargeAssumption {
         assumption_id: String,
+        /// The premise states no proposition yet, so it needs `states <proposition>` first.
+        needs_statement: bool,
         suggested_checkers: Vec<String>,
     },
     SupplyEmpiricalInput {
@@ -61,9 +63,9 @@ pub enum ResolutionPath {
 impl ResolutionPath {
     pub fn action(&self) -> &'static str {
         match self {
-            Self::AddPredictionArm { .. } => "add_prediction_arm",
-            Self::PromoteViaSupersedes { .. } => "promote_via_supersedes",
-            Self::SupplyTransferBridge { .. } => "supply_transfer_bridge",
+            Self::AddPrediction { .. } => "add_prediction",
+            Self::PromoteObservation { .. } => "promote_observation",
+            Self::GrantPremises { .. } => "grant_premises",
             Self::DischargeAssumption { .. } => "discharge_assumption",
             Self::SupplyEmpiricalInput { .. } => "supply_empirical_input",
         }
@@ -72,7 +74,7 @@ impl ResolutionPath {
     /// One line naming what to supply.
     pub fn text(&self) -> String {
         match self {
-            Self::AddPredictionArm {
+            Self::AddPrediction {
                 theory,
                 role,
                 expected_unit,
@@ -88,7 +90,7 @@ impl ResolutionPath {
                     unit_suffix(expected_unit)
                 )
             }
-            Self::PromoteViaSupersedes {
+            Self::PromoteObservation {
                 from_observation,
                 to_observations,
                 ..
@@ -99,28 +101,45 @@ impl ResolutionPath {
                     ""
                 };
                 format!(
-                    "face `{}`{together} in place of `{from_observation}`",
+                    "test against `{}`{together} instead of `{from_observation}` (via `supersedes_for`)",
                     to_observations.join("` and `")
                 )
             }
-            Self::SupplyTransferBridge {
+            Self::GrantPremises {
                 observation,
-                revoked_premises,
+                missing_premises,
             } => format!(
-                "supply a reviewed bridge granting `{}` for `{observation}`",
-                revoked_premises.join("`, `")
+                "grant `{}` through a reviewed prediction or rule for `{observation}`",
+                missing_premises.join("`, `")
             ),
             Self::DischargeAssumption {
                 assumption_id,
+                needs_statement,
                 suggested_checkers,
-            } => format!(
-                "discharge `{assumption_id}` by {}",
-                suggested_checkers.join(" or ")
-            ),
+            } => {
+                let checkers = or_list(suggested_checkers);
+                if *needs_statement {
+                    format!(
+                        "state a proposition on `{assumption_id}` (`states ...`) and discharge it with {checkers}"
+                    )
+                } else {
+                    format!("discharge `{assumption_id}` with {checkers}")
+                }
+            }
             Self::SupplyEmpiricalInput { target, reason } => {
                 format!("supply the empirical input for `{target}` ({reason})")
             }
         }
+    }
+}
+
+/// `a`, `a or b`, or `a, b, or c`.
+fn or_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [only] => only.clone(),
+        [a, b] => format!("{a} or {b}"),
+        [init @ .., last] => format!("{}, or {last}", init.join(", ")),
     }
 }
 
@@ -152,7 +171,7 @@ pub struct OpenGoal {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theory: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub missing_or_revoked_premises: Vec<String>,
+    pub missing_premises: Vec<String>,
     /// The observations of the deepest tier the promotion reaches.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub promotion_targets: Vec<String>,
@@ -176,7 +195,7 @@ impl OpenGoal {
             expected_unit: None,
             coordinate_axes: Vec::new(),
             theory: None,
-            missing_or_revoked_premises: Vec::new(),
+            missing_premises: Vec::new(),
             promotion_targets: Vec::new(),
             resolution_paths: Vec::new(),
             summary,

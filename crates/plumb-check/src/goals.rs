@@ -93,6 +93,10 @@ fn unproved_assumption_goals<'a>(
                     ],
                 };
                 goal.resolution_paths = vec![ResolutionPath::DischargeAssumption {
+                    needs_statement: p
+                        .assumptions
+                        .get(&assumption.id)
+                        .is_some_and(|premise| premise.discharge.is_none()),
                     assumption_id: assumption.id,
                     suggested_checkers: checkers.iter().map(|c| (*c).to_owned()).collect(),
                 }];
@@ -261,7 +265,7 @@ impl Goals<'_> {
                 let axes: Vec<_> = axes.into_iter().collect();
                 goal.resolution_paths = theory
                     .iter()
-                    .map(|theory| ResolutionPath::AddPredictionArm {
+                    .map(|theory| ResolutionPath::AddPrediction {
                         theory: theory.clone(),
                         role: role.clone(),
                         expected_unit: unit.clone(),
@@ -336,11 +340,10 @@ impl Goals<'_> {
                 if let Some(o) = &observation
                     && !premises.is_empty()
                 {
-                    goal.resolution_paths
-                        .push(ResolutionPath::SupplyTransferBridge {
-                            observation: o.clone(),
-                            revoked_premises: premises.clone(),
-                        });
+                    goal.resolution_paths.push(ResolutionPath::GrantPremises {
+                        observation: o.clone(),
+                        missing_premises: premises.clone(),
+                    });
                     let promotion =
                         promotion_chain(self.program, self.scope, self.id, o, &premises);
                     if let Some(deepest) = promotion.tiers.last() {
@@ -350,19 +353,19 @@ impl Goals<'_> {
                             .flat_map(|(_, revoked)| revoked.iter().cloned())
                             .collect();
                         goal.resolution_paths
-                            .push(ResolutionPath::PromoteViaSupersedes {
+                            .push(ResolutionPath::PromoteObservation {
                                 from_observation: o.clone(),
                                 to_observations: deepest.clone(),
-                                revoked_premises: revoked.into_iter().collect(),
+                                missing_premises: revoked.into_iter().collect(),
                             });
                         goal.promotion_targets.clone_from(deepest);
                     } else {
                         for (deeper, revoked) in &promotion.first {
                             goal.resolution_paths
-                                .push(ResolutionPath::PromoteViaSupersedes {
+                                .push(ResolutionPath::PromoteObservation {
                                     from_observation: o.clone(),
                                     to_observations: vec![deeper.clone()],
-                                    revoked_premises: revoked.clone(),
+                                    missing_premises: revoked.clone(),
                                 });
                         }
                     }
@@ -381,7 +384,7 @@ impl Goals<'_> {
                     }
                 }
                 goal.observation = observation;
-                goal.missing_or_revoked_premises = premises;
+                goal.missing_premises = premises;
                 goal.theory = theory.clone();
                 goal
             })

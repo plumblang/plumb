@@ -236,10 +236,10 @@ pub fn render_goals(goals: &[OpenGoal]) -> String {
         for goal in group {
             out.push_str(&format!("  - {}\n", goal_target(goal)));
             out.push_str(&format!("    {}\n", goal.summary));
-            if !goal.missing_or_revoked_premises.is_empty() {
+            if !goal.missing_premises.is_empty() {
                 out.push_str(&format!(
                     "    missing: {}\n",
-                    goal.missing_or_revoked_premises.join(", ")
+                    goal.missing_premises.join(", ")
                 ));
             }
             for path in &goal.resolution_paths {
@@ -264,7 +264,7 @@ fn write_goal_table(out: &mut String, goals: &[OpenGoal]) {
         goal_counts(goals)
     ));
     for goal in goals {
-        let missing = if goal.missing_or_revoked_premises.is_empty() {
+        let missing = if goal.missing_premises.is_empty() {
             match (&goal.role, &goal.expected_unit) {
                 (Some(role), Some(unit)) => {
                     format!("`{role}`{}", plumb_domain::goals::unit_suffix(unit))
@@ -272,7 +272,7 @@ fn write_goal_table(out: &mut String, goals: &[OpenGoal]) {
                 _ => String::new(),
             }
         } else {
-            format!("`{}`", goal.missing_or_revoked_premises.join("`, `"))
+            format!("`{}`", goal.missing_premises.join("`, `"))
         };
         out.push_str(&format!(
             "| `{}` | `{}` | {} | {} |\n",
