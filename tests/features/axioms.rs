@@ -421,6 +421,7 @@ fn the_parameter_domain_kind_cannot_be_declared() {
     for source in [
         "assumption box.x : ParameterDomain \"x lies in [0, 1].\"\n",
         "assumptions ParameterDomain {\n  box.x \"x lies in [0, 1].\"\n}\n",
+        "assumption box.x : ParameterDomain\n  states 1 == 1\n",
     ] {
         fs::write(dir.path().join("main.plumb"), source).unwrap();
         let out = cli(dir.path(), &["check", "main.plumb"]);
@@ -438,7 +439,6 @@ fn the_parameter_domain_kind_cannot_be_declared() {
 
 #[test]
 fn unknown_selections_and_malformed_modules_are_refused() {
-        "assumption box.x : ParameterDomain\n  states 1 == 1\n",
     let dir = tempdir().unwrap();
     fs::write(dir.path().join("main.plumb"), MODULE).unwrap();
     fs::write(dir.path().join("broken.plumb"), "claim broken : 1 ==\n").unwrap();
@@ -481,6 +481,26 @@ fn unknown_selections_and_malformed_modules_are_refused() {
         assert!(out.stdout.is_empty(), "{args:?} {out:?}");
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(stderr.contains(text), "{args:?} {stderr}");
+    }
+    fs::write(
+        dir.path().join("unresolved.plumb"),
+        "claim c : x == 1\n  by exact_rational\n",
+    )
+    .unwrap();
+    for command in ["check", "axioms", "goals"] {
+        for file in ["broken.plumb", "unresolved.plumb"] {
+            let out = cli(dir.path(), &[command, file]);
+            assert_eq!(out.status.code(), Some(2), "{command} {out:?}");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(stderr.starts_with("error[P0"), "{command} {stderr}");
+            assert_eq!(stderr.matches("error").count(), 1, "{command} {stderr}");
+            let json = cli(dir.path(), &["--json", command, file]);
+            let error: Value = serde_json::from_slice(&json.stdout).unwrap();
+            assert!(
+                error["message"].as_str().unwrap().starts_with("error[P0"),
+                "{command} {error}"
+            );
+        }
     }
     let out = cli(
         dir.path(),

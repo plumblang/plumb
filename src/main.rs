@@ -1390,8 +1390,11 @@ fn emit_static_error(
     sink: &mut Out,
 ) -> (i32, String) {
     let mut report = err.to_static_error_report();
+    let diagnostics = matches!(err, RunnerError::Diagnostics { .. });
     let message = if err.is_attempt_exists() {
         out.map(|dir| format!("{err}\n{}", output_hint(dir)))
+    } else if diagnostics {
+        None
     } else {
         lock_target.map(|target| lock_error_message(&err, target))
     };
@@ -1405,6 +1408,10 @@ fn emit_static_error(
         }
     }
     if !json {
+        if diagnostics {
+            eprint!("{}", report.message);
+            return (report.exit_code, String::new());
+        }
         return (report.exit_code, report.message);
     }
     if !err.is_attempt_exists()
