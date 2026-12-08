@@ -189,12 +189,12 @@ pub struct UnitScale {
 }
 
 impl UnitScale {
-    pub fn si(exact: Q) -> Self {
+    pub fn rational(exact: Q) -> Self {
         Self { exact, pi_pow: 0 }
     }
 
     pub fn one() -> Self {
-        Self::si(q_one())
+        Self::rational(q_one())
     }
 
     pub fn mul(&self, o: &Self) -> Option<Self> {
@@ -216,7 +216,7 @@ impl UnitScale {
         (self.pi_pow == o.pi_pow && !o.exact.is_zero()).then(|| &self.exact / &o.exact)
     }
 
-    pub fn si_interval(&self) -> Option<Interval> {
+    pub fn interval(&self) -> Option<Interval> {
         if self.pi_pow.unsigned_abs() > MAX_POW_INT {
             return None;
         }

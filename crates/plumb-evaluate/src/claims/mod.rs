@@ -2492,7 +2492,7 @@ impl Scalar {
                             .interval_checked(
                                 &|n| {
                                     let (exact, pi_pow) = vars(n)?;
-                                    UnitScale { exact, pi_pow }.si_interval()
+                                    UnitScale { exact, pi_pow }.interval()
                                 },
                                 tables,
                             )
@@ -4071,7 +4071,7 @@ impl Comparison {
     }
 
     /// Exact comparisons of rational multiples of one power of pi (positive, so order-preserving); the
-    /// value is the first side's, when it is a plain SI rational.
+    /// value is the first side's, when it is a plain rational in coherent units.
     fn exact(&self, vars: &Symbols) -> Option<(Option<Q>, bool, String)> {
         let (mut lhs, pi_pow) = self.first.exact_pi(vars)?;
         let first = (pi_pow == 0).then(|| lhs.clone());

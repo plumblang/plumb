@@ -1898,7 +1898,7 @@ impl Field for MPoly {
 }
 
 // ---------------------------------------------------------------------------
-// Expression evaluator (SI units throughout)
+// Expression evaluator (coherent units throughout)
 // ---------------------------------------------------------------------------
 
 #[derive(Clone)]

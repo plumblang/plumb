@@ -240,7 +240,7 @@ fn manifest_coordinate_products_match_source_unit_arithmetic() {
     };
     assert_eq!(
         scaled("kpc/s*d"),
-        UnitScale::si(q_int(86_400_000)).mul(&parsec).unwrap()
+        UnitScale::rational(q_int(86_400_000)).mul(&parsec).unwrap()
     );
     assert_ne!(scaled("kpc/s*d"), scaled("kpc/s/d"));
     assert_eq!(scaled("kpc/s*d^-1"), scaled("kpc/s/d"));

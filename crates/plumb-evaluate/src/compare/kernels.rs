@@ -131,7 +131,7 @@ impl<'a> Kernel<'a> {
                 .chain(pred.boxes.iter().map(|bx| (bx, true)));
             for (bx, negate) in signed_boxes {
                 // A shared bounded systematic pools by canonical symbol: one box coordinate across terms,
-                // in SI (powers of pi kept exact) so rows in different units shift by the same amount.
+                // in coherent units (powers of pi kept exact) so rows in different units shift by the same amount.
                 let at = match boxes.iter().position(|b| b.key == bx.key) {
                     Some(at) => at,
                     None => {

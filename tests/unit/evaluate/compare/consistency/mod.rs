@@ -2267,7 +2267,7 @@ compare agreement : base, shifted ~ M
             "pc",
         )
         .unwrap()
-        .si_interval()
+        .interval()
         .unwrap();
         let sigma = q_int(10_000_000_000_000_000);
         let lo_chi2 = (&pc_iv.lo / &sigma) * (&pc_iv.lo / &sigma);

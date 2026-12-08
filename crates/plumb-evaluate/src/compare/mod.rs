@@ -302,8 +302,9 @@ fn evaluate_with_kernel(
 // Exact-or-enclosed reals
 // ---------------------------------------------------------------------------
 
-/// An exact rational SI value, an exact rational times a nonzero power of pi (kept symbolic so the pi
-/// in unit scales such as the parsec and the radian cancels exactly), or a certified SI enclosure.
+/// An exact rational value in coherent units, an exact rational times a nonzero power of pi (kept
+/// symbolic so the pi in unit scales such as the parsec and the radian cancels exactly), or a certified
+/// enclosure in coherent units.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[doc(hidden)]
 pub enum Real {
@@ -357,7 +358,7 @@ impl Real {
                     exact: q.clone(),
                     pi_pow: *p,
                 }
-                .si_interval()
+                .interval()
                 .expect("powers of pi stay within the exponent limit"),
             ),
             Real::Approx(iv) => iv.clone(),

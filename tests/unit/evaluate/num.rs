@@ -218,7 +218,7 @@ mod tests {
             .mul(&unit_symbol_scale(&units, "AU").unwrap().pow(-1).unwrap())
             .unwrap();
         assert_eq!(radian, parsec_per_au);
-        let arcsec = radian.si_interval().unwrap();
+        let arcsec = radian.interval().unwrap();
         assert!(arcsec.lo < q_from_str("206264.806247097").unwrap());
         assert!(arcsec.hi > q_from_str("206264.806247096").unwrap());
         assert!(arcsec.width() < q_from_str("1e-15").unwrap());
@@ -271,7 +271,7 @@ mod tests {
     fn high_precision_refines_transcendental_enclosures() {
         let baseline_pi = Interval::pi();
         let pc = unit_symbol_scale(&std_units(), "pc").unwrap();
-        let parsec = || pc.si_interval().unwrap();
+        let parsec = || pc.interval().unwrap();
         let baseline_pc = parsec();
         let check = |enclosure: Interval, expected: &Q| {
             assert!(enclosure.lo <= *expected && *expected <= enclosure.hi);

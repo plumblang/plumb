@@ -764,7 +764,7 @@ fn has_dimensional_literal(e: &Expr) -> bool {
 }
 
 /// Free parameters live in the coordinates of their power of pi: a box `[60, 80] km/s/Mpc` is the exact
-/// box of coefficients of `pi^1` (SI otherwise), since the megaparsec is a rational over pi.
+/// box of coefficients of `pi^1` (coherent units otherwise), since the megaparsec is a rational over pi.
 #[derive(Clone)]
 struct Parameters {
     units: BTreeMap<String, (String, UnitScale)>,
@@ -1971,7 +1971,7 @@ impl<'a> Joint<'a> {
                         *entry.insert(at)
                     }
                 };
-                // A shared coordinate is in SI, powers of pi exact, even when the receiving rows use
+                // A shared coordinate is in coherent units, powers of pi exact, even when the receiving rows use
                 // different units.
                 if box_columns[at].pi_pow != run.scale.pi_pow {
                     return Err(incompatible(format!(
