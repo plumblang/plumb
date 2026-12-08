@@ -39,7 +39,7 @@ assumption regime.slsn_blackbody_400: RegimeApproximation "Use a spherical black
 
 assumption regime.slsn_unimodal_peak: RegimeApproximation "Require a single 400 nm maximum between 1.2 and 1.5 diffusion times, so a certified sign change of the magnitude slope locates it."
 
-assumption numeric.slsn_peak_phase: NumericalApproximation "Report the photometry at a phase certified to lie within 0.001 rest-frame days of the 400 nm maximum. The residual phase error is not propagated."
+assumption numeric.slsn_peak_phase: NumericalApproximation "Report the photometry at a phase certified to lie within 0.001 rest-frame days of the 400 nm maximum. The reported peak magnitude, and the magnitude 30 days later, then differ from those at the maximum by at most 0.001 d times the largest absolute magnitude slope within 0.001 d of the maximum, or of the phase 30 days after it. The rules do not apply this shift; a comparison carries it as a bounded systematic."
 
 def slsn_rotational_energy(period: ms): J = 2.6e52 erg * (period / 1 ms)^-2
 

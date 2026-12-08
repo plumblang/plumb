@@ -15,18 +15,61 @@ theory magnetar_event extends spin_only {
   predict slsn_engine.floor_temperature = 6000 K
 }
 
+def reference_magnitude(t: d): mag = slsn_400_ab_magnitude(t, slsn_rotational_energy(2 ms), slsn_spin_down_time(2 ms, 1e14 gauss), slsn_diffusion_time(5 Msun, 10000 km/s, 0.1 cm^2/g), 10000 km/s, 6000 K)
+
+def reference_slope(t: d): mag/d = slsn_400_ab_slope(t, slsn_rotational_energy(2 ms), slsn_spin_down_time(2 ms, 1e14 gauss), slsn_diffusion_time(5 Msun, 10000 km/s, 0.1 cm^2/g), 10000 km/s, 6000 K)
+
+-- The certified phase lies within 0.001 d of the maximum, which the slope
+-- brackets at 32.979 to 32.982 d for period = 2 ms. The reported peak and the
+-- magnitude 30 days later each move by at most 0.001 d times the largest
+-- slope within 0.001 d of the bracket, or of the bracket 30 days later.
+assumption numeric.slsn_reference_maximum: MathematicalPremise "The 400 nm magnitude slope of the 2 ms reference engine changes sign between 32.979 and 32.982 rest-frame days."
+  states reference_slope(32.979 d) < 0 mag/d < reference_slope(32.982 d)
+
+claim reference_maximum_bracket discharges numeric.slsn_reference_maximum
+  assuming ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400
+  expect conditional_result
+  by interval_enclosure
+
+convention peak_phase_shift: mag = 1e-7 mag
+
+convention day30_phase_shift: mag = 5e-5 mag
+
+assumption numeric.slsn_reference_peak_shift: NumericalApproximation "Within 0.001 d of the bracketed maximum the 2 ms reference magnitude moves by at most peak_phase_shift."
+  states forall t in [32.978 d, 32.983 d], 0.001 d * abs(reference_slope(t)) <= peak_phase_shift
+
+claim reference_peak_shift discharges numeric.slsn_reference_peak_shift
+  assuming ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400
+  expect conditional_result
+  by interval_enclosure
+
+assumption numeric.slsn_reference_day30_shift: NumericalApproximation "Within 0.001 d of 30 days after the bracketed maximum the 2 ms reference magnitude moves by at most day30_phase_shift."
+  states forall t in [62.978 d, 62.983 d], 0.001 d * abs(reference_slope(t)) <= day30_phase_shift
+
+claim reference_day30_shift discharges numeric.slsn_reference_day30_shift
+  assuming ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400
+  expect conditional_result
+  by interval_enclosure
+
+bounded slsn_reference_peak_shift: abs(delta) <= peak_phase_shift assuming numeric.slsn_peak_phase, regime.slsn_unimodal_peak, numeric.slsn_reference_maximum, numeric.slsn_reference_peak_shift
+
+bounded slsn_reference_day30_shift: abs(delta) <= day30_phase_shift assuming numeric.slsn_peak_phase, regime.slsn_unimodal_peak, numeric.slsn_reference_maximum, numeric.slsn_reference_day30_shift
+
 -- Independent 25-digit adaptive quadrature and a root of the numerical
 -- magnitude derivative give a maximum at 32.9802 d, a peak of -22.0023 mag
 -- and a 30-day decline of 0.9446 mag for period = 2 ms.
 prediction peak_reference: slsn_engine.peak_400 {
   value -22.0023 mag
   noise gaussian(sigma = 0.01 mag)
+  shared slsn_reference_peak_shift along 1
   derived from benchmark.synthetic_slsn_magnetar_400_simpson
 }
 
 prediction decline_reference: slsn_engine.decline_400 {
   value 0.9446 mag
   noise gaussian(sigma = 0.025 mag)
+  shared slsn_reference_day30_shift along 1
+  shared slsn_reference_peak_shift along -1
   derived from benchmark.synthetic_slsn_magnetar_400_simpson
 }
 
@@ -34,13 +77,13 @@ compare peak_photometry: peak_reference ~ magnetar_event
   at period = 2 ms
   accept chi2 <= 4
   expect compared
-  by gaussian_ldlt
+  by bounded_gaussian
 
 compare decline_photometry: decline_reference ~ magnetar_event
   at period = 2 ms
   accept chi2 <= 4
   expect compared
-  by gaussian_ldlt
+  by bounded_gaussian
 
 assumption stat.inserra_fixed_population_scatter: StatisticalModel "At fixed Table 3 regression coefficients, use the central 0.33 mag scatter for an illustrative single-event predictive check. The coefficient covariance and scatter uncertainty are not propagated."
 
@@ -51,12 +94,24 @@ inference population_residual: slsn_engine.inserra_residual {
   conditioned on inserra_peak_decline_regression requires regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
 }
 
-compare compatible_with_inserra_line: population_residual ~ magnetar_event
+-- The residual is peak - (-22.62 mag + 0.72 * decline), so the phase shifts
+-- of the 2 ms engine enter it as 1.72 times the peak shift minus 0.72 times
+-- the day-30 shift.
+inference reference_population_residual: slsn_engine.inserra_residual {
+  value 0 mag
+  noise gaussian(sigma = 0.33 mag) assuming stat.inserra_fixed_population_scatter
+  shared slsn_reference_peak_shift along 1.72
+  shared slsn_reference_day30_shift along -0.72
+  derived from inserra_peak_decline_fit
+  conditioned on inserra_peak_decline_regression requires regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+}
+
+compare compatible_with_inserra_line: reference_population_residual ~ magnetar_event
   at period = 2 ms
   assuming regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
   accept chi2 <= 4
   expect compared
-  by gaussian_ldlt
+  by bounded_gaussian
 
 -- Ejecta speed from a 5e51 erg kinetic energy, v = sqrt(2 E / M), about 10,028 km/s.
 theory energetic_ejecta_event extends magnetar_event {
@@ -93,13 +148,13 @@ compare weak_field_peak_unlocated: peak_reference ~ weak_field_event
   at period = 2 ms
   accept chi2 <= 4
   expect blocked domain_violation
-  by gaussian_ldlt
+  by bounded_gaussian
 
 compare spin_does_not_predict_photometry: peak_reference ~ spin_only
   at period = 2 ms
   accept chi2 <= 4
   expect blocked missing_bridge
-  by gaussian_ldlt
+  by bounded_gaussian
 
 claim dipole_initial_power: 1.2499e39 W < slsn_spin_down_luminosity(0 d, slsn_rotational_energy(2 ms), slsn_spin_down_time(2 ms, 1e14 gauss)) < 1.2501e39 W
   assuming ontology.slsn_vacuum_dipole
@@ -110,10 +165,6 @@ claim inserra_declines: sum(r in inserra_400_photometry, r["delta_M400_30"]) == 
   assuming calibration.slsn_rest_photometry, ontology.slsn_distance_scale
   expect conditional_result
   by exact_rational
-
-def reference_magnitude(t: d): mag = slsn_400_ab_magnitude(t, slsn_rotational_energy(2 ms), slsn_spin_down_time(2 ms, 1e14 gauss), slsn_diffusion_time(5 Msun, 10000 km/s, 0.1 cm^2/g), 10000 km/s, 6000 K)
-
-def reference_slope(t: d): mag/d = slsn_400_ab_slope(t, slsn_rotational_energy(2 ms), slsn_spin_down_time(2 ms, 1e14 gauss), slsn_diffusion_time(5 Msun, 10000 km/s, 0.1 cm^2/g), 10000 km/s, 6000 K)
 
 -- The photosphere is above the 6000 K floor at 20 d and on it at 100 d.
 claim hot_photosphere_slope: abs((reference_magnitude(20.001 d) - reference_magnitude(19.999 d)) / 0.002 d - reference_slope(20 d)) < 1e-6 mag/d
@@ -139,6 +190,7 @@ theory weak_field_phase_injected extends weak_field_event {
 prediction faint_peak: slsn_engine.peak_400 {
   value -20.5 mag
   noise gaussian(sigma = 0.3 mag)
+  shared slsn_reference_peak_shift along 1
   derived from benchmark.synthetic_slsn_magnetar_faint_peak
 }
 
@@ -146,10 +198,10 @@ compare injected_phase_still_bright: faint_peak ~ phase_injected_event
   at period = 2 ms
   accept chi2 <= 4
   expect conflict
-  by gaussian_ldlt
+  by bounded_gaussian
 
 compare injected_phase_still_unlocated: faint_peak ~ weak_field_phase_injected
   at period = 2 ms
   accept chi2 <= 4
   expect blocked domain_violation
-  by gaussian_ldlt
+  by bounded_gaussian

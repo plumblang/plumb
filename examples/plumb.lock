@@ -250,10 +250,10 @@
     },
     "astronomy.slsn_magnetar": {
       "path": "astronomy/slsn_magnetar.plumb",
-      "sha256": "69288e573447a6bca918022813368f55da0d80a4784ee9c4d1f9650ba24fa398",
-      "byte_length": 6550,
-      "revision": 6,
-      "supersedes": 5,
+      "sha256": "095ba433357763a07f952e6666d9c3686353520f55e6d53104209da8628bf829",
+      "byte_length": 9674,
+      "revision": 9,
+      "supersedes": 8,
       "imports": [
         "std.astronomy.supernovae.slsn_magnetar",
         "std.astronomy.supernovae.slsne"
