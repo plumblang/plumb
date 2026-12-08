@@ -467,9 +467,7 @@ impl DiskMemo {
             results: results.clone(),
         };
         let body = serde_json::to_vec(&checked).ok()?;
-        // Persist only what reads back as exactly the verdicts that were checked.
-        let reread: CheckedModule = parse_json_strict(&body, "checked module").ok()?;
-        if body.len() as u64 > MAX_CHECKED_MODULE_BYTES || reread.results != *results {
+        if body.len() as u64 > MAX_CHECKED_MODULE_BYTES {
             return None;
         }
         let mac_id = format!("module-{}", id.key);

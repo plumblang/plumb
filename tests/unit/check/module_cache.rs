@@ -1,5 +1,8 @@
-use plumb::check::module_cache::{Seeds, canonical_module, check_upstream, seed_requests};
+use plumb::check::module_cache::{
+    ModuleResults, Seeds, canonical_module, check_upstream, seed_requests,
+};
 use plumb::check::{MemoryStore, prepare};
+use plumb::domain::json::parse_json_strict;
 use plumb::evaluate::linalg::CertificateSession;
 use plumb::syntax::parser::parse;
 use plumb::syntax::resolve::std_modules;
@@ -104,4 +107,56 @@ fn modules_that_fail_to_check_yield_no_results() {
         checked("claim broken: undefined_name > 1\n  by exact_rational\n"),
         None
     );
+}
+
+#[test]
+fn every_example_module_results_round_trip_through_strict_json() {
+    let root = std::path::Path::new("examples");
+    let lock = plumb::loader::load_and_verify_lockfile(root, "plumb.lock").unwrap();
+    let targets: Vec<_> = lock
+        .lockfile
+        .modules
+        .values()
+        .map(|module| root.join(&module.path))
+        .collect();
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let factors: usize = std::thread::scope(|scope| {
+        let handles: Vec<_> = targets
+            .chunks(targets.len().div_ceil(workers))
+            .map(|chunk| scope.spawn(move || chunk.iter().map(|t| round_trip(t)).sum::<usize>()))
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).sum()
+    });
+    assert!(factors > 0);
+}
+
+/// Checks that every upstream result of `target` survives strict JSON exactly; returns the
+/// number of emitted factors among them.
+fn round_trip(target: &std::path::Path) -> usize {
+    let mut loaded = plumb::loader::load_program(target, None, None).unwrap();
+    let Ok(parsed) = plumb::check::ParsedProgram::read(
+        std::slice::from_ref(&loaded.entry_file),
+        &loaded.modules,
+        false,
+        &mut loaded.parses,
+    ) else {
+        return 0;
+    };
+    let Ok(prepared) = parsed.prepare(&loaded.store, None) else {
+        return 0;
+    };
+    let results = check_upstream(
+        &prepared,
+        &seed_requests(&prepared),
+        &Seeds::default(),
+        &CertificateSession::default(),
+    );
+    let mut factors = 0;
+    for results in results.values() {
+        let bytes = serde_json::to_vec(results).unwrap();
+        let reread: ModuleResults = parse_json_strict(&bytes, "module results").unwrap();
+        assert_eq!(&reread, results, "{}", target.display());
+        factors += results.factors.len();
+    }
+    factors
 }
