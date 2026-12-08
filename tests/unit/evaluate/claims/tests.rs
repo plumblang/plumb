@@ -339,6 +339,16 @@ claim iau_strict : (648000 / pi * 149597870700 m) < 1 pc
   by interval_enclosure
 claim iau_equal : 648000 / pi * 149597870700 m == 1 pc
   by exact_symbolic
+claim cancel_pi : 1 pc * pi == 648000 AU
+  by exact_rational
+claim inverse_pi : 648000 AU / pi == 1 pc
+  by exact_rational
+claim squared_pi : 1 Mpc^2 * pi^2 == (648000000000 AU)^2
+  by exact_rational
+claim wrong_au : 1 pc * pi == 647999 AU
+  by exact_rational
+claim uncancelled_pi : 1 pc * pi^2 == 648000 AU
+  by exact_rational
 claim mega : 1 Mpc == 1000000 pc
   by exact_rational
 claim ladder : distance_from_mu(25 mag) == 1 Mpc
@@ -350,10 +360,14 @@ claim ratio : 7.576 Mpc / 1 Mpc == 7.576
 ",
     );
     assert_conflict(&results["rounded"], ENCLOSURE);
+    assert_conflict(&results["wrong_au"], EXACT);
     for name in [
         "above",
         "below",
         "iau_equal",
+        "cancel_pi",
+        "inverse_pi",
+        "squared_pi",
         "mega",
         "ladder",
         "hubble",
@@ -362,6 +376,10 @@ claim ratio : 7.576 Mpc / 1 Mpc == 7.576
         assert_class(&results[name], "conditional_result");
     }
     assert_unresolved(&results["iau_strict"], UnresolvedReason::BoundTooLoose);
+    assert_unresolved(
+        &results["uncancelled_pi"],
+        UnresolvedReason::OptimizerInconclusive,
+    );
     assert_eq!(results["ratio"].measures["value"], "947/125");
 }
 
@@ -402,6 +420,7 @@ fn scaling_treats_integrals_free_of_scaled_symbols_as_invariant_atoms() {
         artifacts: None,
         share_lets: false,
         candidate_only: false,
+        exact_pi: false,
         check_arguments: Cell::new(false),
         program: &program.resolved,
         bindings: Symbols::new(),

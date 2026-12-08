@@ -338,6 +338,7 @@ pub struct Expand<'a> {
     pub artifacts: Option<&'a BTreeMap<String, LoadedArtifact>>,
     pub share_lets: bool,
     pub candidate_only: bool,
+    pub exact_pi: bool,
     pub check_arguments: Cell<bool>,
     pub program: &'a ResolvedProgram,
     pub bindings: Symbols,
@@ -1553,6 +1554,9 @@ impl<'a> Expand<'a> {
                     .get(name)
                     .cloned()
                     .or_else(|| match path.builtin_ref() {
+                        Some("pi") if self.exact_pi => {
+                            Some(Scalar::Call(Function::UnitPi, Vec::new()))
+                        }
                         Some("pi") => Some(Scalar::Call(Function::Pi, Vec::new())),
                         Some("ones") => Some(Scalar::int(1)),
                         _ => None,
@@ -1712,7 +1716,7 @@ pub enum Function {
     Ln,
     Log10,
     Pi,
-    /// `pi` in a unit scale, kept as an atom so its powers cancel exactly; user `pi` is `Pi`.
+    /// An exact pi factor from a unit scale or from `pi` in an `exact_rational` claim.
     UnitPi,
     Opaque(String),
     Parameter(String, String),
@@ -4445,6 +4449,7 @@ impl<'a> Checker<'a> {
                     | "ode_residual"
             ),
             candidate_only: false,
+            exact_pi: method == "exact_rational",
             program: self.program,
             bindings: Symbols::new(),
             nodes: Cell::new(MAX_LOWERING_NODES),

@@ -47,6 +47,7 @@ fn expand_expr<'p>(
         artifacts,
         share_lets: false,
         candidate_only,
+        exact_pi: false,
         check_arguments: Cell::new(false),
         program,
         bindings: Symbols::new(),
