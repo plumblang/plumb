@@ -2,6 +2,7 @@
 -- doi:10.3847/1538-4357/aa9334, Eqs. (2)–(6), (8)–(9).
 -- Kasen & Bildsten (2010), ApJ 717 245, Eq. (14), dipole index l=2.
 import std.core (c, h, k_B)
+import std.thermo (sigma_SB)
 import std.astronomy.photometry (ab_magnitude)
 import std.astronomy.supernovae.slsne (inserra_mean_peak, regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population)
 
@@ -55,13 +56,32 @@ def slsn_diffusion_kernel(t: d, spin_time: s, diffusion: s): Dimensionless = let
 
 def slsn_diffused_luminosity(t: d, energy: J, spin_time: s, diffusion: s): W = energy / spin_time * 2 * (t / diffusion)^2 * slsn_diffusion_kernel(t, spin_time, diffusion)
 
-def slsn_400_ab_magnitude(t: d, energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): mag = let lum = slsn_diffused_luminosity(t, energy, spin_time, diffusion) in let sigma = 2 * pi^5 * k_B^4 / (15 * h^3 * c^2) in let temperature = max(floor, (lum / (4 * pi * sigma * (speed * t)^2))^(1 / 4)) in let radius_squared = lum / (4 * pi * sigma * temperature^4) in let brightness = integral(x in range(0.9, 1.1), 1 / (x^4 * (exp(h * c / (x * 400 nm * k_B * temperature)) - 1))) in ab_magnitude(pi * radius_squared / (10 pc)^2 * 2 * h * c / (400 nm)^3 * brightness / ln(11 / 9))
+def slsn_blackbody_temperature(lum: W, radius: m): K = (lum / (4 * pi * sigma_SB * radius^2))^(1 / 4)
+
+-- Photon-counting 360–440 nm top hat over a Planck spectrum, with x = wavelength / 400 nm.
+def slsn_400_photon_integral(temperature: K): Dimensionless = integral(x in range(0.9, 1.1), 1 / (x^4 * (exp(h * c / (x * 400 nm * k_B * temperature)) - 1)))
+
+-- Logarithmic temperature derivative T dB/dT / B of the 400 nm band integral.
+def slsn_400_temperature_response(temperature: K): Dimensionless =
+  let a = h * c / (400 nm * k_B * temperature) in
+  integral(x in range(0.9, 1.1), a / x / (x^4 * (2 * cosh(a / x) - 2))) / integral(x in range(0.9, 1.1), 1 / (x^4 * (exp(a / x) - 1)))
+
+def slsn_400_ab_magnitude(t: d, energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): mag =
+  let lum = slsn_diffused_luminosity(t, energy, spin_time, diffusion) in
+  let temperature = max(floor, slsn_blackbody_temperature(lum, speed * t)) in
+  let radius_squared = lum / (4 * pi * sigma_SB * temperature^4) in
+  ab_magnitude(pi * radius_squared / (10 pc)^2 * 2 * h * c / (400 nm)^3 * slsn_400_photon_integral(temperature) / ln(11 / 9))
 
 -- Time derivative of slsn_400_ab_magnitude. Diffusion gives
 -- dL/dt = 2 t (L_in - L) / diffusion^2 exactly. Above the floor the
 -- photosphere is speed * t, so d ln T / dt = (d ln L / dt - 2 / t) / 4 and the
--- band responds through T dB/dT / B. On the floor only the luminosity changes.
-def slsn_400_ab_slope(t: d, energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): mag/d = let kernel = slsn_diffusion_kernel(t, spin_time, diffusion) in let log_slope = 2 * t / diffusion^2 * (slsn_spin_down_luminosity(t, energy, spin_time) / (energy / spin_time * 2 * (t / diffusion)^2 * kernel) - 1) in let sigma = 2 * pi^5 * k_B^4 / (15 * h^3 * c^2) in let hot = (energy / spin_time * 2 * kernel / (4 * pi * sigma * (speed * diffusion)^2))^(1 / 4) in let a = h * c / (400 nm * k_B * hot) in let response = integral(x in range(0.9, 1.1), a / x / (x^4 * (2 * cosh(a / x) - 2))) / integral(x in range(0.9, 1.1), 1 / (x^4 * (exp(a / x) - 1))) in -2.5 mag / ln(10) * (2 / t + (if hot > floor then response / 4 else 1) * (log_slope - 2 / t))
+-- band responds through slsn_400_temperature_response. On the floor only the
+-- luminosity changes.
+def slsn_400_ab_slope(t: d, energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): mag/d =
+  let kernel = slsn_diffusion_kernel(t, spin_time, diffusion) in
+  let log_slope = 2 * t / diffusion^2 * (slsn_spin_down_luminosity(t, energy, spin_time) / (energy / spin_time * 2 * (t / diffusion)^2 * kernel) - 1) in
+  let hot = slsn_blackbody_temperature(energy / spin_time * 2 * kernel, speed * diffusion) in
+  -2.5 mag / ln(10) * (2 / t + (if hot > floor then slsn_400_temperature_response(hot) / 4 else 1) * (log_slope - 2 / t))
 
 -- Round a proposed phase down to the grid of 2^22 steps across [lower, lower + width],
 -- so later quadratures run at exact points.
