@@ -1005,21 +1005,46 @@ impl<'a> Kernel<'a> {
             } else {
                 premises.available(usable_plan.map(|plan| (plan, roles.as_slice())))
             };
-            for target in lineage {
-                if let Target::Node(Node::Observable(name)) = &target {
+            // The premises a conditioned stage lacks, led by the first one that refuses it.
+            let unmet = |obs: &ResolvedObservable, requires: &[Path]| {
+                let missing: Vec<_> = requires
+                    .iter()
+                    .map(Path::dotted)
+                    .filter(|req| !local.contains(req))
+                    .collect();
+                let req = missing
+                    .iter()
+                    .find(|req| obs.name != root.name || !missing_bridge_grants.contains(*req))?
+                    .clone();
+                Some((req, missing))
+            };
+            let lineage_missing = || {
+                lineage
+                    .iter()
+                    .filter_map(|target| match target {
+                        Target::Node(Node::Observable(name)) => Some(&p.observables[name]),
+                        _ => None,
+                    })
+                    .flat_map(|obs| {
+                        obs.stages
+                            .iter()
+                            .filter_map(move |stage| match &stage.node {
+                                Stage::Conditioned { requires, .. } => {
+                                    Some((obs.name.clone(), unmet(obs, requires)?.1))
+                                }
+                                _ => None,
+                            })
+                    })
+            };
+            for target in &lineage {
+                if let Target::Node(Node::Observable(name)) = target {
                     let obs = &p.observables[name];
                     for stage in &obs.stages {
                         let Stage::Conditioned { on, requires, .. } = &stage.node else {
                             continue;
                         };
-                        let missing: Vec<_> = requires
-                            .iter()
-                            .map(Path::dotted)
-                            .filter(|req| !local.contains(req))
-                            .collect();
-                        if let Some(req) = missing.iter().find(|req| {
-                            obs.name != root.name || !missing_bridge_grants.contains(*req)
-                        }) {
+                        if let Some((req, missing)) = unmet(obs, requires) {
+                            let req = &req;
                             let guard = missing_rule.as_ref().filter(|(plan, _, needed)| {
                                 // When this chain would supply the observation's premises,
                                 // its missing guard explains their absence. Keep the actual
@@ -1046,15 +1071,17 @@ impl<'a> Kernel<'a> {
                             if let Some(halt) = domain_refusal(req) {
                                 return Err(halt);
                             }
-                            if p.audit_scope.is_none() {
-                                let sorted: BTreeSet<_> =
-                                    missing.iter().map(String::as_str).collect();
-                                self.measures.insert(
-                                    format!("conditioning.missing.{name}"),
-                                    sorted.into_iter().collect::<Vec<_>>().join(","),
-                                );
-                            }
                             if p.audit_scope.is_none() || obs.name != root.name {
+                                for (name, missing) in lineage_missing() {
+                                    direct_missing.entry(name).or_default().extend(missing);
+                                }
+                                // Audit supersession routes an observed root only when that root
+                                // refuses, so an ancestor's refusal reports ancestors alone.
+                                if p.audit_scope.is_some() {
+                                    direct_missing
+                                        .retain(|name, _| !roots.contains(&name.as_str()));
+                                }
+                                record_missing(&mut self.measures, direct_missing);
                                 return Err(refusal);
                             }
                             direct_refusal.get_or_insert(refusal);
@@ -1065,7 +1092,7 @@ impl<'a> Kernel<'a> {
                         }
                     }
                 }
-                let (what, carried) = carried_ontology(p, &roots, &target);
+                let (what, carried) = carried_ontology(p, &roots, target);
                 if let Some(req) = carried.iter().find(|r| !local.contains(&r.dotted())) {
                     let req = req.dotted();
                     if let Some(halt) = domain_refusal(&req) {
@@ -1084,12 +1111,7 @@ impl<'a> Kernel<'a> {
             }
         }
         if let Some(refusal) = direct_refusal {
-            for (name, requirements) in direct_missing {
-                self.measures.insert(
-                    format!("conditioning.missing.{name}"),
-                    requirements.into_iter().collect::<Vec<_>>().join(","),
-                );
-            }
+            record_missing(&mut self.measures, direct_missing);
             return Err(refusal);
         }
         if let Some(name) = unusable_ambiguous_bridge {
@@ -3160,4 +3182,16 @@ pub(super) fn check_primitive_blocks(
         ));
     }
     Ok(())
+}
+
+fn record_missing(
+    measures: &mut BTreeMap<String, String>,
+    missing: BTreeMap<String, BTreeSet<String>>,
+) {
+    for (observation, premises) in missing {
+        measures.insert(
+            format!("conditioning.missing.{observation}"),
+            premises.into_iter().collect::<Vec<_>>().join(","),
+        );
+    }
 }

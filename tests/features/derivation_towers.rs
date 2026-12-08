@@ -853,3 +853,47 @@ fn the_standard_gauss_legendre_rule_certifies_its_moments_and_a_perturbed_node_d
     assert_ne!(perturbed, rule);
     assert_eq!(check(&perturbed), "conflict");
 }
+
+#[test]
+fn a_broken_premise_goal_lists_every_conditioned_stage_and_ancestor() {
+    let report = check_ladder(
+        r#"
+role probe.ratio
+assumption regime.compression : RegimeApproximation
+assumption regime.template : RegimeApproximation
+assumption regime.source : RegimeApproximation
+inference base : probe.ratio = 2 +- 1 {
+  conditioned on sourced requires regime.source
+}
+inference summary : probe.ratio = 2 +- 1 {
+  derived from base
+  conditioned on compressed requires regime.compression
+  conditioned on templated requires regime.template
+}
+theory proposal { x in [1, 3] predict probe.ratio = x }
+compare summary_fit : summary ~ proposal accept chi2 <= 4 by consistency_graph
+"#,
+    );
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+    let missing: Vec<_> = report
+        .open_goals
+        .iter()
+        .filter(|g| g.kind == plumb::domain::GoalKind::BrokenPremise)
+        .map(|g| (g.observation.as_deref(), g.missing_premises.join(", ")))
+        .collect();
+    assert_eq!(
+        missing,
+        [
+            (Some("base"), "regime.source".to_owned()),
+            (
+                Some("summary"),
+                "regime.compression, regime.template".to_owned()
+            ),
+        ]
+    );
+    let finding = &report.findings["summary_fit"];
+    assert!(
+        format!("{:?}", finding.disposition).contains("requiring `regime.compression`"),
+        "{finding:?}"
+    );
+}
