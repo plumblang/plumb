@@ -257,10 +257,10 @@
     },
     "std.astronomy.ladder.same_host": {
       "path": "astronomy/ladder/same_host.plumb",
-      "sha256": "c98d03aade605de972afb0aac7fbd02d4caec2ffc8188e1c5342f73661f84021",
-      "byte_length": 3948,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "6f2742f32e226a50438877a5e39c721bdd66b1ebfc67b520eff5c4e653292cb1",
+      "byte_length": 4418,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.astronomy.ladder.parallax"
       ],
