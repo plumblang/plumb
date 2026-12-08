@@ -510,17 +510,18 @@ fn discover_inner(
                 .status()
                 .is_ok_and(|s| s.success())
         });
-        let comparator = sandbox.is_some()
-            && lake.as_ref().is_some_and(|l| {
-                Command::new(l)
-                    .args(["help", "comparator"])
-                    .output()
-                    .is_ok_and(|o| {
-                        o.status.success()
-                            && String::from_utf8_lossy(&o.stdout)
-                                .contains("--challenge-from-export")
-                    })
-            });
+        let comparator_help = lake
+            .as_ref()
+            .and_then(|l| Command::new(l).args(["help", "comparator"]).output().ok())
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default();
+        // Without bwrap, Lake may only judge exports that leanexport wrote under Seatbelt.
+        let seatbelt_comparator = sandbox_exec.is_some()
+            && comparator_help.contains("--inadvisably-no-sandbox")
+            && lean.with_file_name(exe_name("leanexport")).is_file();
+        let comparator = comparator_help.contains("--challenge-from-export")
+            && (sandbox.is_some() || seatbelt_comparator);
         let namespace = namespace.filter(|p| {
             sandbox.is_none()
                 && Command::new(p)

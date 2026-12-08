@@ -65,7 +65,7 @@ fn lean_test_available(info: &Value, needs_lake: bool, require_lean: Option<&str
     };
     assert!(
         !required || (available && backend["mode"] == "lake_comparator"),
-        "PLUMB_REQUIRE_LEAN requires Lean 4, Lake comparator, and working bubblewrap. plumb doctor reported {info}"
+        "PLUMB_REQUIRE_LEAN requires Lean 4, Lake comparator, and a working sandbox (bubblewrap, or Seatbelt with leanexport). plumb doctor reported {info}"
     );
     available
 }

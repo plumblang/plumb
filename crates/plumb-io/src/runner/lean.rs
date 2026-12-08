@@ -496,6 +496,16 @@ fn verify(
     let run_comparator = || -> Result<PathBuf, LeanFailure> {
         let mut comparator = backend.command(backend.lake.as_ref().unwrap(), dir, false, None);
         comparator.arg("comparator");
+        // Lake judges exports in its own process and uses bwrap only to build and export. Without
+        // bwrap it may only judge the two exports leanexport wrote under Seatbelt.
+        if backend.bwrap.is_none() {
+            if !(direct_challenge && direct_solution) {
+                return Err(unavailable(
+                    "Lake's comparator needs bwrap unless leanexport exports both modules",
+                ));
+            }
+            comparator.arg("--inadvisably-no-sandbox");
+        }
         // Lake's comparator also compares these kernel primitives to its independent challenge.
         let targets = "plumb_checked propext Quot.sound Classical.choice Quot Quot.mk Quot.lift Quot.ind Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble Nat.land Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight String.ofList Char.ofNat List eagerReduce Nat String String.mk Char optParam autoParam semiOutParam outParam";
         let export = |module: &str,
