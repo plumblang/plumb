@@ -502,21 +502,25 @@ const ACT_INPUTS: &str = "0.6767354479, 0.02249754018, 0.1191918509, 3.044, 0.24
 fn act_bands(column: usize) -> Vec<(usize, usize, f64)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let edges = fs::read_to_string(root.join("std/data/act_dr6_cmbonly_bandpowers.csv")).unwrap();
-    let example =
-        fs::read_to_string(root.join("examples/cosmology/cmb_act_dr6_spectra.plumb")).unwrap();
-    let powers = example
-        .lines()
-        .filter_map(|l| l.strip_prefix("  | "))
-        .map(|row| row.split(", ").nth(column).unwrap().parse::<f64>().unwrap());
-    edges
+    let reference =
+        fs::read_to_string(root.join("examples/data/act_dr6_camb_reference.csv")).unwrap();
+    let bands: Vec<_> = edges
         .lines()
         .skip(1)
-        .zip(powers)
+        .zip(reference.lines().skip(1))
         .map(|(row, power)| {
             let f: Vec<_> = row.split(',').collect();
-            (f[1].parse().unwrap(), f[2].parse().unwrap(), power)
+            let power: Vec<_> = power.split(',').collect();
+            assert_eq!(f[0], power[0]);
+            (
+                f[1].parse().unwrap(),
+                f[2].parse().unwrap(),
+                power[column].parse().unwrap(),
+            )
         })
-        .collect()
+        .collect();
+    assert_eq!(bands.len(), 135);
+    bands
 }
 
 fn write_act_point(dir: &Path, column: usize, premises: &str) {
@@ -593,7 +597,7 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
             .arg("--no-cache"),
         )
     };
-    let shifted = run(3, calibrated);
+    let shifted = run(2, calibrated);
     let point = shifted.body.backend_point.as_ref().unwrap();
     assert_eq!(point.quantities.len(), 3 * 5750);
     assert_eq!(point.quantities["tt_576"].quantity, "camb.lensed_tt[576]");
@@ -604,7 +608,7 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
 
     // The six printed digits of each multipole leave the LCDM point's chi2 within
     // a few thousandths of 159.516, below the cut of 164.216.
-    let lcdm = run(2, calibrated);
+    let lcdm = run(1, calibrated);
     let finding = &lcdm.body.findings[block];
     assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
     let chi2 = |end: &str| {
@@ -616,7 +620,7 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
     assert!(159.51 < chi2("lo") && chi2("hi") < 159.53, "{finding:?}");
 
     let uncalibrated = run(
-        2,
+        1,
         &calibrated.replace(", calibration.act_dr6_lite_response", ""),
     );
     assert!(matches!(

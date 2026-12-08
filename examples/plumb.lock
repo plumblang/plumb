@@ -990,15 +990,17 @@
     },
     "cosmology.cmb_act_dr6_spectra": {
       "path": "cosmology/cmb_act_dr6_spectra.plumb",
-      "sha256": "077a4088c78ab699938ef06e978eaa06aeb5a3c2eef8e671bd8bbe61276a524a",
-      "byte_length": 13116,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "46db76cd10debbbf483cbacccacc94f01a496875be9df4010b7681ad0fa0746e",
+      "byte_length": 5876,
+      "revision": 7,
+      "supersedes": 6,
       "imports": [
         "std.cosmology.cmb.act_dr6_spectra",
         "std.cosmology.cmb.early_lcdm"
       ],
-      "artifacts": []
+      "artifacts": [
+        "data/act_dr6_camb_reference.csv"
+      ]
     },
     "cosmology.cmb_co_thermometry": {
       "path": "cosmology/cmb_co_thermometry.plumb",
@@ -2874,6 +2876,11 @@
       "path": "cosmology/formal/etherington/lakefile.toml",
       "sha256": "6dbdb4e0152eba8dae2f0eba32997f2963d4ef93837a50e7c7bef3bf6c0631af",
       "byte_length": 89
+    },
+    "data/act_dr6_camb_reference.csv": {
+      "path": "data/act_dr6_camb_reference.csv",
+      "sha256": "fac7b45b071197eee65a0160bb3720048249821e41bb9a4d4fad2b42e0c78525",
+      "byte_length": 5950
     },
     "data/daya_bay_621d_capture_channels.axes.json": {
       "path": "data/daya_bay_621d_capture_channels.axes.json",

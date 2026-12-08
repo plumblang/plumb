@@ -363,17 +363,21 @@ const ACT: &str = "std.cosmology.cmb.act_dr6_floor";
 const ACT_BLOCK: &str = "std.cosmology.cmb.act_dr6_floor::early";
 const ACT_GRANTS: &str = "ontology.standard_bbn_recombination, regime.lensed_primary_cmb_spectra, regime.act_dr6_foreground_model";
 
-/// Reads one column of the pinned CAMB reference table in the ACT DR6 example.
+/// Reads one column of the pinned CAMB reference bandpowers of the ACT DR6 example.
 fn act_reference(column: usize) -> [String; 3] {
-    let example = fs::read_to_string(
+    let reference = fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("examples/cosmology/cmb_act_dr6_spectra.plumb"),
+            .join("examples/data/act_dr6_camb_reference.csv"),
     )
     .unwrap();
     let mut spectra: [Vec<&str>; 3] = Default::default();
-    for row in example.lines().filter_map(|l| l.strip_prefix("  | ")) {
-        let fields: Vec<_> = row.split(" => ").nth(1).unwrap().split(", ").collect();
-        spectra[fields[0].parse::<usize>().unwrap()].push(fields[column]);
+    for row in reference.lines().skip(1) {
+        let fields: Vec<_> = row.split(',').collect();
+        let spectrum = ["tt", "te", "ee"]
+            .iter()
+            .position(|s| fields[0].starts_with(s))
+            .unwrap();
+        spectra[spectrum].push(fields[column]);
     }
     spectra.map(|bands| {
         assert_eq!(bands.len(), 45);
@@ -414,8 +418,8 @@ fn assert_act_routed(report: &Report) {
 fn act_dr6_bandpowers_replace_the_early_compression() {
     let calibrated = format!("{ACT_GRANTS}, calibration.act_dr6_lite_response");
     for (column, expected, status) in [
-        (2, "compared", AuditStatus::Consistent),
-        (3, "conflict", AuditStatus::Contradicted),
+        (1, "compared", AuditStatus::Consistent),
+        (2, "conflict", AuditStatus::Contradicted),
     ] {
         let report = audit(ACT_MODULE, ACT, &act_candidate(column, &calibrated));
         assert_act_routed(&report);
@@ -430,7 +434,7 @@ fn act_dr6_bandpowers_replace_the_early_compression() {
         ACT_MODULE,
         ACT,
         &act_candidate(
-            2,
+            1,
             &calibrated.replace(
                 "ontology.standard_bbn_recombination",
                 "regime.early_cmb_compression",
@@ -443,7 +447,7 @@ fn act_dr6_bandpowers_replace_the_early_compression() {
         "compared"
     );
 
-    let uncalibrated = audit(ACT_MODULE, ACT, &act_candidate(2, ACT_GRANTS));
+    let uncalibrated = audit(ACT_MODULE, ACT, &act_candidate(1, ACT_GRANTS));
     assert_act_routed(&uncalibrated);
     assert!(matches!(
         &uncalibrated.findings[ACT_BLOCK].disposition,
