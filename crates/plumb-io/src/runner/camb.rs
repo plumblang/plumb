@@ -5,7 +5,7 @@ use super::{
 use num_traits::{ToPrimitive, Zero};
 use plumb_evaluate::num::{Q, q_canonical, q_from_decimal, q_from_str, q_int, q_pow_i32, q_rat};
 use plumb_syntax::ast::{Arg, ExprKind};
-use plumb_syntax::lower::{MULTIPOLES, SPECTRUM_BACKENDS};
+use plumb_syntax::lower::MULTIPOLES;
 use std::{collections::BTreeMap, fs, io::Read, path::Path};
 
 pub(super) const SOURCE_REVISION: &str = "53c1f1c0208f75223cf3da2b163187deb7310f42";
@@ -13,6 +13,17 @@ pub(super) const HIGH_L_TEMPLATE: (&str, &str) = (
     "HighLExtrapTemplate_lenspotentialCls.dat",
     "506ddef3d81ae0b5e62b675742c87f0de09fa2b39a31fdebf3091d3e0197c44f",
 );
+
+/// The column of CAMB's lensed spectrum file (`TT EE BB TE` after `L`) a binding reads.
+#[doc(hidden)]
+pub fn lensed_column(name: &str) -> Option<usize> {
+    match name {
+        "camb.lensed_tt" => Some(0),
+        "camb.lensed_ee" => Some(1),
+        "camb.lensed_te" => Some(3),
+        _ => None,
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Quantity {
@@ -26,13 +37,10 @@ impl Quantity {
         match name {
             "camb.drag_horizon" => Some(Self::Drag),
             "camb.theta_s" => Some(Self::ThetaAtRecombination),
-            _ => {
-                let spectrum = SPECTRUM_BACKENDS.iter().position(|b| *b == name)?;
-                Some(Self::Lensed {
-                    column: [0, 1, 3][spectrum],
-                    ell: 0,
-                })
-            }
+            _ => Some(Self::Lensed {
+                column: lensed_column(name)?,
+                ell: 0,
+            }),
         }
     }
 

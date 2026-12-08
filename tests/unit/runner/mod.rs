@@ -1,3 +1,4 @@
+mod camb;
 mod class;
 mod doc;
 mod lean;
