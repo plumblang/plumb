@@ -443,7 +443,10 @@ compare undecided: edge ~ model
 }
 
 fn parsec_score_cut() -> String {
-    let parsec = unit_symbol_scale("pc").unwrap().si_interval().unwrap();
+    let parsec = unit_symbol_scale(&plumb::syntax::resolve::resolve_modules(&[]).0.units, "pc")
+        .unwrap()
+        .si_interval()
+        .unwrap();
     let sigma = q_int(10_000_000_000_000_000);
     q_canonical(
         &((&parsec.lo * &parsec.lo + &parsec.hi * &parsec.hi) / (q_int(2) * &sigma * &sigma)),

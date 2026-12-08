@@ -209,7 +209,8 @@ claim sqrt_crossing : forall x in [-1,1], sqrt(x)^2 == x by exact_symbolic
             bound: Vec::new(),
         };
         let function = Function::Parameter("theory".into(), "f".into());
-        let sqrt = |n| Scalar::builtin("sqrt", vec![Scalar::int(n)]);
+        let units = plumb::syntax::resolve::resolve_modules(&[]).0.units;
+        let sqrt = |n| Scalar::builtin(&units, "sqrt", vec![Scalar::int(n)]);
         let first = probe.opaque(&function, &[sqrt(8)]).unwrap();
         let equivalent = Scalar::binary(BinOp::Mul, Scalar::int(2), sqrt(2));
         assert_eq!(probe.opaque(&function, &[equivalent]), Some(first.clone()));

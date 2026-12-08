@@ -1155,7 +1155,9 @@ impl Parameters {
                 .flat_map(|t| &t.params)
                 .filter_map(|p| {
                     let scale = match &p.ty {
-                        plumb_syntax::ast::Type::Unit(unit) => super::unit_scale(unit)?,
+                        plumb_syntax::ast::Type::Unit(unit) => {
+                            super::unit_scale(&ev.cx.program.resolved.units, unit)?
+                        }
                         plumb_syntax::ast::Type::Named { name, .. }
                             if name.text == "Dimensionless" =>
                         {
@@ -2645,7 +2647,11 @@ impl<'a, T: Field> GraphEval<'a, T> {
                         |ev, cell| self.at(*ev).eval(cell, &Env::new()),
                     );
                 }
-                if let Some(value) = super::radian_literal(name, args, |e| self.eval(e, env)) {
+                if let Some(value) =
+                    super::radian_literal(&self.ev.cx.program.resolved.units, name, args, |e| {
+                        self.eval(e, env)
+                    })
+                {
                     return value;
                 }
                 let values = GuardScan::values(

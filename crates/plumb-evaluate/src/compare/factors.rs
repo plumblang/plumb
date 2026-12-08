@@ -69,6 +69,7 @@ pub(super) fn with_defect(loss: Interval, defect: &Q) -> Interval {
 }
 
 pub(super) fn domain<'a>(
+    units: &Units,
     name: &str,
     factor: &'a Factor,
 ) -> Run<BTreeMap<&'a str, (Interval, UnitScale)>> {
@@ -78,7 +79,7 @@ pub(super) fn domain<'a>(
         .map(|(id, bound)| {
             let parsed = || {
                 let axis = factor.axes.iter().find(|axis| &axis.id == id)?;
-                let unit = super::forward::parse_unit_text(&bound.unit)?;
+                let unit = super::forward::parse_unit_text(units, &bound.unit)?;
                 // Emitted bounds use the native axis unit.
                 if bound.unit != axis.unit {
                     return None;
@@ -174,7 +175,7 @@ impl Kernel<'_> {
         let Some(factor) = self.factors.get(&run.name) else {
             return Ok(());
         };
-        let bounds = domain(&run.name, factor)?;
+        let bounds = domain(&self.prog.resolved.units, &run.name, factor)?;
         for (&i, prediction) in run.selected.iter().zip(predictions) {
             let axis = &factor.axes[i];
             if let Some((limit, unit)) = bounds.get(axis.id.as_str()) {
@@ -430,7 +431,7 @@ impl Kernel<'_> {
             .axes
             .iter()
             .map(|a| {
-                super::forward::parse_unit_text(&a.unit)
+                super::forward::parse_unit_text(&self.prog.resolved.units, &a.unit)
                     .ok_or_else(|| Halt::Failed("invalid factor unit".into()))
             })
             .collect::<Run<_>>()?;

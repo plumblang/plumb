@@ -95,7 +95,7 @@ pub(super) fn matrix(
     );
     let scale = match args.as_slice() {
         [] => Some(UnitScale::one()),
-        [unit] => type_arg_scale(unit),
+        [unit] => type_arg_scale(&program.units, unit),
         _ => None,
     };
     Some((|| {
@@ -152,8 +152,8 @@ pub(super) fn grid<E: Clone + From<Failure>>(
         (
             (x.iter().cloned().map(Some).collect(), None),
             (y.iter().cloned().map(Some).collect(), None),
-            type_arg_scale(xu).ok_or(invalid)?,
-            type_arg_scale(yu).ok_or(invalid)?,
+            type_arg_scale(&program.units, xu).ok_or(invalid)?,
+            type_arg_scale(&program.units, yu).ok_or(invalid)?,
         )
     } else {
         let table = program.tables.get(&name).ok_or(invalid)?;

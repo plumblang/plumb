@@ -206,10 +206,10 @@ fn type_arg_dim(arg: &TypeArg) -> Option<DimRatVec> {
     }
 }
 
-fn observable_unit(obs: &ResolvedObservable) -> Result<(UnitScale, String), String> {
+fn observable_unit(units: &Units, obs: &ResolvedObservable) -> Result<(UnitScale, String), String> {
     match type_args(&obs.ty).map(|(_, _, u)| u) {
         Some(TypeArg::Unit(u)) => {
-            let scale = unit_scale(u).ok_or("observable unit has no SI scale")?;
+            let scale = unit_scale(units, u).ok_or("observable unit has no SI scale")?;
             let mut num = Vec::new();
             let mut den = Vec::new();
             for (id, e) in &u.factors {
@@ -236,9 +236,9 @@ fn observable_unit(obs: &ResolvedObservable) -> Result<(UnitScale, String), Stri
     }
 }
 
-pub(super) fn parse_unit_text(text: &str) -> Option<UnitScale> {
+pub(super) fn parse_unit_text(units: &Units, text: &str) -> Option<UnitScale> {
     plumb_domain::units::fold_unit_text(text, UnitScale::one(), |acc, sym, exp| {
-        acc.mul(&unit_symbol_scale(sym)?.pow(exp)?)
+        acc.mul(&unit_symbol_scale(units, sym)?.pow(exp)?)
     })
 }
 
@@ -263,7 +263,7 @@ fn decimal_prefix(text: &str) -> usize {
 }
 
 #[doc(hidden)]
-pub fn parse_coordinate(text: &str) -> Result<Vec<Coord>, String> {
+pub fn parse_coordinate(units: &Units, text: &str) -> Result<Vec<Coord>, String> {
     if !text.contains('=') {
         return Ok(Vec::new());
     }
@@ -298,7 +298,7 @@ pub fn parse_coordinate(text: &str) -> Result<Vec<Coord>, String> {
             let value = q_from_str(&rest[..end])
                 .ok_or_else(|| format!("coordinate `{name}` needs a number"))?;
             let unit = &rest[end..];
-            let unit_scale = parse_unit_text(unit)
+            let unit_scale = parse_unit_text(units, unit)
                 .ok_or_else(|| format!("invalid unit on coordinate `{name}`: `{}`", unit.trim()))?;
             let dim =
                 plumb_domain::units::fold_unit_text(unit, DimRatVec::ZERO, |acc, sym, exp| {
@@ -325,8 +325,8 @@ fn axis_binding_error(observation: &str, row: &str, detail: String) -> Halt {
     )
 }
 
-pub fn row_coordinate_names(text: &str) -> Vec<String> {
-    parse_coordinate(text)
+pub fn row_coordinate_names(units: &Units, text: &str) -> Vec<String> {
+    parse_coordinate(units, text)
         .map(|coords| coords.into_iter().map(|c| c.name).collect())
         .unwrap_or_default()
 }
@@ -1399,7 +1399,7 @@ impl<'a> Kernel<'a> {
                 let value = evaluate(self.cmp, plan, &role)?;
                 let ty = &self.p.roles[&role].ty;
                 let scale = match ty {
-                    Type::Unit(unit) => unit_scale(unit)
+                    Type::Unit(unit) => unit_scale(&self.prog.resolved.units, unit)
                         .ok_or_else(|| "unsupported model coordinate unit".to_string())?,
                     _ => UnitScale::one(),
                 };
@@ -1545,7 +1545,7 @@ impl<'a> Kernel<'a> {
                     index: Some(i),
                     id: Some(item.id.clone()),
                     role: roles.and_then(|rows| rows.get(i).cloned().flatten()),
-                    coords: parse_coordinate(&item.coordinate)
+                    coords: parse_coordinate(&self.prog.resolved.units, &item.coordinate)
                         .map_err(|detail| axis_binding_error(&obs.name, &item.id, detail))?,
                 })
             })
@@ -1691,7 +1691,7 @@ impl<'a> Kernel<'a> {
         observed: bool,
         done: &BTreeMap<String, ObsRun>,
     ) -> Run<ObsRun> {
-        let (scale, unit) = observable_unit(obs)?;
+        let (scale, unit) = observable_unit(&self.prog.resolved.units, obs)?;
         let rows = self.rows_of(obs)?;
         let one = UnitScale::one();
         let mut run = ObsRun {
@@ -1861,9 +1861,11 @@ impl<'a> Kernel<'a> {
                         Halt::Failed("shared nuisances need a Gaussian prior with sigma".into())
                     })?;
                     let n_scale = match &n.ty {
-                        Type::Unit(u) => unit_scale(u).ok_or_else(|| {
-                            Halt::Failed(format!("nuisance `{}` unit has no SI scale", n.name))
-                        })?,
+                        Type::Unit(u) => {
+                            unit_scale(&self.prog.resolved.units, u).ok_or_else(|| {
+                                Halt::Failed(format!("nuisance `{}` unit has no SI scale", n.name))
+                            })?
+                        }
                         _ => UnitScale::one(),
                     };
                     let s_si = Ev::root(ctx, None, &n_scale).real(sigma, &Env::new())?;
@@ -2479,7 +2481,8 @@ impl<'a> Kernel<'a> {
                         let invalid_scale =
                             || Halt::Failed("invalid precision matrix unit scale".into());
                         let input = match unit {
-                            TypeArg::Unit(u) => unit_scale(u).ok_or_else(invalid_scale)?,
+                            TypeArg::Unit(u) => unit_scale(&self.prog.resolved.units, u)
+                                .ok_or_else(invalid_scale)?,
                             TypeArg::Name(_) => UnitScale::one(),
                         };
                         let want = scale.pow(-2).ok_or_else(invalid_scale)?;

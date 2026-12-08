@@ -1106,7 +1106,7 @@ impl<'a> Emitter<'a> {
     }
 
     fn quantity(&mut self, value: Q, unit: &UnitExpr) -> Result<Term, LoweringError> {
-        let scale = unit_scale(unit).ok_or("invalid unit scale")?;
+        let scale = unit_scale(&self.program.resolved.units, unit).ok_or("invalid unit scale")?;
         let dim = Dim::from_vec(DimRatVec::from_unit_expr(unit).ok_or("unknown unit")?);
         let exact = value * scale.exact;
         if scale.pi_pow == 0 {
@@ -1836,7 +1836,8 @@ impl<'a> Emitter<'a> {
         let mut arg = a.text.to_string();
         let radians = if circular || inverse {
             // Plumb normalizes angles to arcseconds, while Mathlib uses radians.
-            let scale = unit_symbol_scale("rad").expect("radian scale");
+            let scale = unit_symbol_scale(&self.program.resolved.units, "rad")
+                .ok_or("std.core declares no radian scale")?;
             self.scaled_pi_text(&scale.exact, scale.pi_pow)
         } else {
             String::new()

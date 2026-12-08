@@ -81,7 +81,9 @@ const SN: &str = include_str!("../../../../examples/cosmology/sn_photometry.plum
 const BELL: &str = include_str!("../../../../examples/quantum/bell_chsh.plumb");
 
 pub(super) fn empty_program() -> ElaboratedProgram {
-    elaborate(ResolvedProgram::default(), &[], &MemoryStore::default()).0
+    let mut program = ResolvedProgram::default();
+    program.units = plumb::syntax::resolve::resolve_modules(&[]).0.units;
+    elaborate(program, &[], &MemoryStore::default()).0
 }
 
 fn sha(bytes: &[u8]) -> String {
@@ -228,9 +230,10 @@ fn conflict_kind(f: &Finding) -> ConflictKind {
 
 #[test]
 fn manifest_coordinate_products_match_source_unit_arithmetic() {
-    let parsec = unit_symbol_scale("pc").unwrap();
+    let units = plumb::syntax::resolve::resolve_modules(&[]).0.units;
+    let parsec = unit_symbol_scale(&units, "pc").unwrap();
     let scaled = |unit: &str| {
-        parse_coordinate(&format!("x=1 {unit}"))
+        parse_coordinate(&units, &format!("x=1 {unit}"))
             .unwrap()
             .remove(0)
             .unit_scale
@@ -241,7 +244,7 @@ fn manifest_coordinate_products_match_source_unit_arithmetic() {
     );
     assert_ne!(scaled("kpc/s*d"), scaled("kpc/s/d"));
     assert_eq!(scaled("kpc/s*d^-1"), scaled("kpc/s/d"));
-    assert!(parse_coordinate("x=1 kpc/s**d").is_err());
+    assert!(parse_coordinate(&units, "x=1 kpc/s**d").is_err());
 }
 
 #[test]
@@ -254,6 +257,7 @@ fn shipped_axis_coordinates_parse() {
         include_str!("../../../../examples/data/sn.axes.json"),
         include_str!("../../../../examples/data/synthetic_flux.axes.json"),
     ];
+    let units = plumb::syntax::resolve::resolve_modules(&[]).0.units;
     for text in plumb::stdlib::EMBEDDED_STD_ARTIFACTS
         .iter()
         .filter(|(name, _)| name.ends_with("axes.json"))
@@ -263,7 +267,7 @@ fn shipped_axis_coordinates_parse() {
         let manifest: plumb::syntax::ir::AxesArtifact = serde_json::from_str(text).unwrap();
         for row in manifest.items {
             assert!(
-                parse_coordinate(&row.coordinate).is_ok(),
+                parse_coordinate(&units, &row.coordinate).is_ok(),
                 "{}: `{}`",
                 manifest.id,
                 row.coordinate
@@ -958,7 +962,13 @@ fn runaway_evaluations_return_cleanly_on_a_small_stack() {
         })
         .unwrap();
     assert_eq!(handle.join().unwrap(), ["unassessed"; 3]);
-    assert!(parse_coordinate("z=1Mpc^2000000000").is_err());
+    assert!(
+        parse_coordinate(
+            &plumb::syntax::resolve::resolve_modules(&[]).0.units,
+            "z=1Mpc^2000000000"
+        )
+        .is_err()
+    );
     assert!(Real::int(1_000_000_000).exp().is_none());
 }
 

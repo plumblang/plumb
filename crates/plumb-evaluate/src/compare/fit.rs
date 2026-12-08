@@ -26,7 +26,7 @@ pub(super) fn emission(
     let mut env = Env::new();
     let ids: Vec<_> = (0..params.len() as u64).collect();
     for (p, &i) in params.iter().zip(&ids) {
-        let s = super::forward::parse_unit_text(&p.unit)?;
+        let s = super::forward::parse_unit_text(&prog.resolved.units, &p.unit)?;
         let poly = MPoly::var_pi(i, s.pi_pow).mul(&MPoly::lift(&Real::Exact(s.exact))?)?;
         env.insert(format!("{}[{}]", fit.parameter_name(), p.id), poly);
     }
@@ -35,7 +35,7 @@ pub(super) fn emission(
     let result = Ev::root(&ctx, None, &s).eval(&e.expr, &env).ok()?;
     let role = &prog.resolved.roles.get(&e.role.dotted())?.ty;
     let unit = match role {
-        Type::Unit(u) => unit_scale(u)?,
+        Type::Unit(u) => unit_scale(&prog.resolved.units, u)?,
         _ => UnitScale::one(),
     };
     let normalized = result.div(&MPoly::lift(&Real::int(1).scale_unit(&unit))?)?;
@@ -128,8 +128,9 @@ fn declared_limits(
                 let Some(j) = params.iter().position(|axis| axis.id == id.text) else {
                     continue;
                 };
-                let unit = super::forward::parse_unit_text(&params[j].unit)
-                    .ok_or_else(|| error("invalid validity unit"))?;
+                let unit =
+                    super::forward::parse_unit_text(&ctx.program.resolved.units, &params[j].unit)
+                        .ok_or_else(|| error("invalid validity unit"))?;
                 let lo = exact(lo, &unit)
                     .ok_or_else(|| error("validity lower endpoint must be exact"))?;
                 let hi = exact(hi, &unit)
@@ -558,7 +559,7 @@ impl Kernel<'_> {
                 ));
             }
             let defect = factors::gate_defect(&name, &factor)?;
-            let domain = factors::domain(&name, &factor)?;
+            let domain = factors::domain(&self.prog.resolved.units, &name, &factor)?;
             let missing = observed
                 .iter()
                 .flat_map(|r| &r.residual_constrained)
@@ -613,8 +614,10 @@ impl Kernel<'_> {
                     .position(|p| &p.id == id)
                     .ok_or_else(axis_error)?;
                 let from =
-                    super::forward::parse_unit_text(&params[j].unit).ok_or_else(axis_error)?;
-                let to = super::forward::parse_unit_text(&axis.unit).ok_or_else(axis_error)?;
+                    super::forward::parse_unit_text(&self.prog.resolved.units, &params[j].unit)
+                        .ok_or_else(axis_error)?;
+                let to = super::forward::parse_unit_text(&self.prog.resolved.units, &axis.unit)
+                    .ok_or_else(axis_error)?;
                 data.x[j][start + i] = unit_ratio(&from, &to)?;
                 if let Some((bound, unit)) = domain.get(axis.id.as_str()) {
                     data.pinned_domains.push(PinnedDomain {
@@ -741,7 +744,8 @@ impl Kernel<'_> {
                     q_one()
                 } else {
                     unit_ratio(
-                        &super::forward::parse_unit_text(unit).ok_or_else(axis_error)?,
+                        &super::forward::parse_unit_text(&self.prog.resolved.units, unit)
+                            .ok_or_else(axis_error)?,
                         native,
                     )?
                 };
@@ -1156,7 +1160,8 @@ impl Kernel<'_> {
             self.put_bound(&format!("{estimator}.{}.lo", axis.id), &q.lo, false);
             self.put_bound(&format!("{estimator}.{}.hi", axis.id), &q.hi, true);
             if exact_likelihood {
-                let scale = super::forward::parse_unit_text(&axis.unit).ok_or_else(axis_error)?;
+                let scale = super::forward::parse_unit_text(&self.prog.resolved.units, &axis.unit)
+                    .ok_or_else(axis_error)?;
                 locals.insert(
                     format!("{}[{}]", f.parameter_name(), axis.id),
                     V::new(Real::from_interval(q.clone()).scale_unit(&scale)),

@@ -2,12 +2,12 @@ use super::*;
 use plumb_domain::units::fold_unit_text;
 use plumb_syntax::ir::{Dim, DimRatVec, Frac, ObservableShape, SymbolId};
 
-fn parse_unit_spec(text: &str) -> Option<(Dim, UnitScale)> {
+fn parse_unit_spec(units: &Units, text: &str) -> Option<(Dim, UnitScale)> {
     let dim = fold_unit_text(text, DimRatVec::ZERO, |sum, sym, power| {
         sum.checked_add(DimRatVec::from_unit_symbol(sym)?.checked_scale(Frac::from_int(power))?)
     })
     .map(Dim::from_vec)?;
-    let scale = super::forward::parse_unit_text(text)?;
+    let scale = super::forward::parse_unit_text(units, text)?;
     Some((dim, scale))
 }
 
@@ -17,7 +17,7 @@ fn axis_units(prog: &ElaboratedProgram, name: &str) -> Run<Vec<(Dim, UnitScale)>
     };
     a.items
         .iter()
-        .map(|row| parse_unit_spec(&row.unit).ok_or_else(axis_error))
+        .map(|row| parse_unit_spec(&prog.resolved.units, &row.unit).ok_or_else(axis_error))
         .collect()
 }
 
@@ -35,14 +35,14 @@ fn run_row_unit_spec(
             return Err(axis_error());
         };
         let item = a.items.get(obs_row).ok_or_else(axis_error)?;
-        return parse_unit_spec(&item.unit).ok_or_else(axis_error);
+        return parse_unit_spec(&prog.resolved.units, &item.unit).ok_or_else(axis_error);
     }
     let unit_text = if run.unit == "Dimensionless" {
         "1"
     } else {
         run.unit.as_str()
     };
-    parse_unit_spec(unit_text)
+    parse_unit_spec(&prog.resolved.units, unit_text)
         .map(|(dim, _)| (dim, run.scale.clone()))
         .ok_or_else(axis_error)
 }

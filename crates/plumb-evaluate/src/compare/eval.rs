@@ -648,7 +648,8 @@ fn table_cell<'a, T: Field>(
                 .columns
                 .get(col)
                 .ok_or_else(|| format!("table has no column `{col}`"))?;
-            let scale = crate::num::type_arg_scale(unit).ok_or("column unit has no SI scale")?;
+            let scale = crate::num::type_arg_scale(&ev.cx.program.resolved.units, unit)
+                .ok_or("column unit has no SI scale")?;
             let value = values.get(row).ok_or("missing table cell")?;
             lift(Real::Exact(value.clone()).scale_unit(&scale))
         }
@@ -732,8 +733,8 @@ fn visit_rows<'a: 'env, 'env, T: Field>(
                 .iter()
                 .filter(|(col, _)| columns.contains(col.as_str()))
                 .map(|(col, (unit, values))| {
-                    let scale =
-                        crate::num::type_arg_scale(unit).ok_or("column unit has no SI scale")?;
+                    let scale = crate::num::type_arg_scale(&ev.cx.program.resolved.units, unit)
+                        .ok_or("column unit has no SI scale")?;
                     Ok::<_, EvalError>((format!("{var}[{col}]"), scale, values))
                 })
                 .collect::<EvalResult<_>>()?;
@@ -1040,6 +1041,7 @@ pub(super) fn root_value<T: Field>(
 
 // Cancel a literal radian factor before lifting a coefficient to an interval or jet.
 pub(super) fn radian_literal<T: Field>(
+    units: &Units,
     name: &str,
     args: &[Arg],
     eval: impl Fn(&Expr) -> EvalResult<T>,
@@ -1053,7 +1055,10 @@ pub(super) fn radian_literal<T: Field>(
         let ExprKind::Quantity { value, unit } = &e.kind else {
             return None;
         };
-        Some(q_from_decimal(value)? * unit_scale(unit)?.ratio(&unit_symbol_scale("rad")?)?)
+        Some(
+            q_from_decimal(value)?
+                * unit_scale(units, unit)?.ratio(&unit_symbol_scale(units, "rad")?)?,
+        )
     };
     let (q, other) = match &arg.value.kind {
         ExprKind::Binary {
@@ -2518,7 +2523,8 @@ impl<'e> Ev<'e> {
             )),
             ExprKind::Quantity { value, unit } => {
                 let v = q_from_decimal(value).ok_or("malformed decimal literal")?;
-                let s = unit_scale(unit).ok_or("unit has no SI scale")?;
+                let s = unit_scale(&self.cx.program.resolved.units, unit)
+                    .ok_or("unit has no SI scale")?;
                 lift(Real::Exact(v).scale_unit(&s))
             }
             ExprKind::Name(path) => self.name(path, env),
@@ -2906,7 +2912,9 @@ impl<'e> Ev<'e> {
                     |ev, cell| ev.eval(cell, &Env::new()),
                 );
             }
-            if let Some(value) = radian_literal(n, args, |e| self.eval(e, env)) {
+            if let Some(value) = radian_literal(&self.cx.program.resolved.units, n, args, |e| {
+                self.eval(e, env)
+            }) {
                 return value;
             }
             let vals = strict_values(args.iter().map(|a| self.eval(&a.value, env)))?;
@@ -3194,7 +3202,9 @@ impl<'e> Ev<'e> {
                 if let Some(q) = x.constant().and_then(|v| op.exact_value(v.exact()?)) {
                     return lift(Real::Exact(q));
                 }
-                let rad = Real::int(1).scale_unit(&unit_symbol_scale("rad").expect("radian scale"));
+                let rad = unit_symbol_scale(&self.cx.program.resolved.units, "rad")
+                    .ok_or("std.core declares no radian scale")?;
+                let rad = Real::int(1).scale_unit(&rad);
                 if op.inverse() {
                     x.elementary(op).and_then(|v| v.mul(&T::lift(&rad)?))
                 } else if !op.circular() {
@@ -3434,7 +3444,8 @@ impl<'e> Ev<'e> {
             let q = values
                 .get(index)
                 .ok_or_else(|| format!("`{name}` has no row {index}"))?;
-            let scale = crate::num::type_arg_scale(unit).ok_or("column unit has no SI scale")?;
+            let scale = crate::num::type_arg_scale(&self.cx.program.resolved.units, unit)
+                .ok_or("column unit has no SI scale")?;
             return Ok(Real::Exact(q.clone()).scale_unit(&scale));
         }
         let raw = table

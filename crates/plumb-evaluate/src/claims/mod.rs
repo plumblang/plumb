@@ -1,7 +1,8 @@
 use crate::ledger::collect_claim_ledger;
 use crate::num::{
-    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, q_canonical, q_cmp, q_from_decimal,
-    q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, quadrature, type_arg_scale, unit_scale,
+    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, Units, q_canonical, q_cmp,
+    q_from_decimal, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, quadrature, type_arg_scale,
+    unit_scale, unit_symbol_scale,
 };
 use crate::structured::{self, Failure, Grid};
 use crate::table::{LookupMatch, Table, TableError, integer_range, row_index};
@@ -494,9 +495,10 @@ impl<'a> Expand<'a> {
         let depth = depth.checked_sub(1)?;
         Some(match &expr.kind {
             ExprKind::Number(value) => Scalar::Number(q_from_decimal(value)?),
-            ExprKind::Quantity { value, unit } => {
-                Scalar::quantity(q_from_decimal(value)?, unit_scale(unit)?)
-            }
+            ExprKind::Quantity { value, unit } => Scalar::quantity(
+                q_from_decimal(value)?,
+                unit_scale(&self.program.units, unit)?,
+            ),
             ExprKind::Name(path) => self.reference(path, Arguments::Reference, scope, depth)?,
             ExprKind::Call { callee, args } => {
                 self.reference(callee, Arguments::Call(args), scope, depth)?
@@ -768,7 +770,7 @@ impl<'a> Expand<'a> {
                     let (unit, values) = table.columns.get(column)?;
                     Some(Scalar::quantity(
                         values.get(row)?.clone(),
-                        type_arg_scale(unit)?,
+                        type_arg_scale(&self.program.units, unit)?,
                     ))
                 }
             }
@@ -1109,7 +1111,7 @@ impl<'a> Expand<'a> {
         let mut columns = ScaledColumns::new();
         for (name, (unit, values)) in &table.columns {
             Self::spend(&self.nodes)?;
-            let scale = type_arg_scale(unit)?;
+            let scale = type_arg_scale(&self.program.units, unit)?;
             columns.insert(name, (values, scale));
         }
         let columns = Rc::new(columns);
@@ -1495,6 +1497,7 @@ impl<'a> Expand<'a> {
                 Some(Scalar::int(table.len() as i128))
             }
             Arguments::Call(_) => Some(Scalar::builtin(
+                &self.program.units,
                 path.builtin_ref()?,
                 self.call_args(args, caller, depth)?,
             )),
@@ -2203,7 +2206,7 @@ impl Scalar {
                 if let Some(p) = rhs.number()
                     && p.denom() == &2.into()
                 {
-                    let sqrt = Self::builtin("sqrt", vec![lhs]);
+                    let sqrt = Self::call(Function::Sqrt, vec![lhs]);
                     return Self::binary(
                         BinOp::Pow,
                         sqrt,
@@ -2219,11 +2222,11 @@ impl Scalar {
     fn in_radians(self, rad: &Self) -> Self {
         let cancel = |x: &Self| {
             let (q, p) = x.exact_pi(&Symbols::new())?;
-            let rad = super::num::unit_symbol_scale("rad")?;
-            if p != rad.pi_pow {
+            let (rad, rad_pi) = rad.exact_pi(&Symbols::new())?;
+            if p != rad_pi {
                 return None;
             }
-            Some(Self::Number(q / rad.exact))
+            Some(Self::Number(q / rad))
         };
         if let Some(x) = cancel(&self) {
             return x;
@@ -2240,7 +2243,7 @@ impl Scalar {
     }
 
     #[doc(hidden)]
-    pub fn builtin(name: &str, args: Vec<Self>) -> Self {
+    pub fn builtin(units: &Units, name: &str, args: Vec<Self>) -> Self {
         match (name, args.as_slice()) {
             ("len", [v]) if let Some(items) = v.items() => {
                 if items.first().is_some_and(|row| row.items().is_some()) {
@@ -2303,10 +2306,10 @@ impl Scalar {
             if let Some(value) = x.exact().and_then(|q| op.exact_value(&q)) {
                 return Self::Number(value);
             }
-            let rad = Self::quantity(
-                q_one(),
-                super::num::unit_symbol_scale("rad").expect("radian scale"),
-            );
+            let Some(rad) = unit_symbol_scale(units, "rad") else {
+                return Self::Unsupported;
+            };
+            let rad = Self::quantity(q_one(), rad);
             if !op.circular() {
                 let value = Self::call(Function::Elementary(op), vec![x]);
                 return if op.inverse() {

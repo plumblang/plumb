@@ -4,7 +4,7 @@ use crate::graph::{
 };
 use crate::ledger::planned_compare_ledger;
 use crate::num::{
-    Elementary, Interval, Jet6, Q, QuadTolerance, TaylorModel, UnitScale, interval_add_rel,
+    Elementary, Interval, Jet6, Q, QuadTolerance, TaylorModel, UnitScale, Units, interval_add_rel,
     interval_div_rel, interval_mul_rel, interval_sq_rel, interval_sub_rel, ldlt_factor,
     q_canonical, q_cmp, q_eq, q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat,
     q_scale_pow2, q_zero, quadrature, round_q_rel, unit_scale, unit_symbol_scale,
@@ -661,7 +661,7 @@ fn report(q: &Q, up: bool) -> String {
     q_canonical(&Q::new(n, scale))
 }
 
-/// `a / b` exactly: units that differ by a power of the parsec are related only transcendentally.
+/// `a / b` exactly: units that differ by a power of pi are related only transcendentally.
 fn unit_ratio(a: &UnitScale, b: &UnitScale) -> Run<Q> {
     a.ratio(b).ok_or_else(|| {
         Halt::Failed(

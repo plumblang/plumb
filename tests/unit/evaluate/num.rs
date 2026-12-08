@@ -2,6 +2,10 @@ mod tests {
     use num_traits::{Signed, Zero};
     use plumb::evaluate::num::*;
 
+    fn std_units() -> Units {
+        plumb::syntax::resolve::resolve_modules(&[]).0.units
+    }
+
     #[test]
     fn interval_products_match_four_corner_rounding() {
         for a in -3..=3 {
@@ -199,41 +203,25 @@ mod tests {
         use plumb::domain::units::KNOWN_UNITS;
         use plumb::syntax::ir::DimRatVec;
 
+        let units = std_units();
         for unit in KNOWN_UNITS {
             assert!(DimRatVec::from_unit_symbol(unit.symbol).is_some());
-            let scale = unit_symbol_scale(unit.symbol).unwrap_or_else(|| panic!("{}", unit.symbol));
+            let scale =
+                unit_symbol_scale(&units, unit.symbol).unwrap_or_else(|| panic!("{}", unit.symbol));
             assert!(scale.exact.is_positive(), "{}", unit.symbol);
         }
-        assert_eq!(unit_symbol_scale("furlong"), None);
+        assert_eq!(unit_symbol_scale(&units, "furlong"), None);
         // The radian and the parsec share the factor 1/pi: 1 rad = (pc / AU) arcsec.
-        let radian = unit_symbol_scale("rad").unwrap();
-        let parsec_per_au = unit_symbol_scale("pc")
+        let radian = unit_symbol_scale(&units, "rad").unwrap();
+        let parsec_per_au = unit_symbol_scale(&units, "pc")
             .unwrap()
-            .mul(&unit_symbol_scale("AU").unwrap().pow(-1).unwrap())
+            .mul(&unit_symbol_scale(&units, "AU").unwrap().pow(-1).unwrap())
             .unwrap();
         assert_eq!(radian, parsec_per_au);
         let arcsec = radian.si_interval().unwrap();
         assert!(arcsec.lo < q_from_str("206264.806247097").unwrap());
         assert!(arcsec.hi > q_from_str("206264.806247096").unwrap());
         assert!(arcsec.width() < q_from_str("1e-15").unwrap());
-    }
-
-    #[test]
-    fn std_core_unit_scales_equal_the_built_in_table() {
-        use plumb::domain::units::KNOWN_UNITS;
-
-        let (program, diagnostics) = plumb::syntax::resolve::resolve_modules(&[]);
-        assert!(diagnostics.is_empty(), "{diagnostics:?}");
-        for def in KNOWN_UNITS.iter().filter(|def| def.symbol != "1") {
-            let old = unit_symbol_scale(def.symbol).unwrap();
-            let new = &program.units[def.symbol];
-            assert_eq!(
-                (&new.exact, new.pi_pow),
-                (&old.exact, old.pi_pow),
-                "{}",
-                def.symbol
-            );
-        }
     }
 
     #[test]
@@ -282,7 +270,8 @@ mod tests {
     #[test]
     fn high_precision_refines_transcendental_enclosures() {
         let baseline_pi = Interval::pi();
-        let parsec = || unit_symbol_scale("pc").unwrap().si_interval().unwrap();
+        let pc = unit_symbol_scale(&std_units(), "pc").unwrap();
+        let parsec = || pc.si_interval().unwrap();
         let baseline_pc = parsec();
         let check = |enclosure: Interval, expected: &Q| {
             assert!(enclosure.lo <= *expected && *expected <= enclosure.hi);
@@ -303,7 +292,7 @@ mod tests {
             check(
                 parsec()
                     .mul(&pi)
-                    .div(&Interval::point(unit_symbol_scale("pc").unwrap().exact))
+                    .div(&Interval::point(pc.exact.clone()))
                     .unwrap(),
                 &q_one(),
             );

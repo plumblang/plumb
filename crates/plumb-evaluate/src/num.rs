@@ -4,7 +4,9 @@ use num_traits::{One, Signed, ToPrimitive, Zero};
 use plumb_domain::data::rational::MAX_EXP10;
 pub use plumb_domain::data::rational::q_from_str;
 use plumb_syntax::ast::{Decimal, TypeArg, UnitExpr};
+use plumb_syntax::ir::ResolvedUnit;
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 pub type Q = BigRational;
@@ -231,92 +233,32 @@ impl UnitScale {
     }
 }
 
-const AU_METRES: i128 = 149_597_870_700;
+/// The unit scales std.core declares, keyed by symbol, as resolved for a program.
+pub type Units = BTreeMap<String, ResolvedUnit>;
 
-pub fn unit_symbol_scale(sym: &str) -> Option<UnitScale> {
-    let ev_j = Q::new(BigInt::from(1_602_176_634u64), BigInt::from(10u8).pow(28));
-    let pc = |n: i128| UnitScale {
-        exact: q_int(n) * q_int(648_000) * q_int(AU_METRES),
-        pi_pow: -1,
-    };
-    Some(match sym {
-        "rad" => UnitScale {
-            exact: q_int(648_000),
-            pi_pow: -1,
-        },
-        "pc" => pc(1),
-        "kpc" => pc(1_000),
-        "Mpc" => pc(1_000_000),
-        _ => UnitScale::si(match sym {
-            "1" => q_one(),
-            "m" => q_one(),
-            "km" => q_int(1_000),
-            "um" => q_rat(1, 1_000_000),
-            "nm" => q_rat(1, 1_000_000_000),
-            "cm" => q_rat(1, 100),
-            "mm" => q_rat(1, 1_000),
-            "fm" => Q::new(BigInt::from(1u8), BigInt::from(10u8).pow(15)),
-            "AU" => q_int(AU_METRES),
-            "s" => q_one(),
-            "ms" => q_rat(1, 1_000),
-            "us" => q_rat(1, 1_000_000),
-            "ns" => q_rat(1, 1_000_000_000),
-            "d" => q_int(86_400),
-            "yr" => q_int(31_557_600),
-            "Gyr" => q_int(31_557_600_000_000_000),
-            "Hz" => q_one(),
-            "kHz" => q_int(1_000),
-            "MHz" => q_int(1_000_000),
-            "GHz" => q_int(1_000_000_000),
-            "kg" => q_one(),
-            "g" => q_rat(1, 1_000),
-            // (GM)_sun = 1.3271244e20 m^3/s^2 (IAU 2015 B3) over G = 6.67430e-11 m^3/kg/s^2 (CODATA 2022).
-            "Msun" => Q::new(
-                BigInt::from(13_271_244u64) * BigInt::from(10u8).pow(29),
-                BigInt::from(667_430u64),
-            ),
-            "J" | "N" | "W" | "Pa" | "A" | "C" | "V" | "Ohm" | "T" | "mol" => q_one(),
-            "erg" => q_rat(1, 10_000_000),
-            "gauss" => q_rat(1, 10_000),
-            "barn" => Q::new(BigInt::from(1u8), BigInt::from(10u8).pow(28)),
-            "mbarn" => Q::new(BigInt::from(1u8), BigInt::from(10u8).pow(31)),
-            "ubarn" => Q::new(BigInt::from(1u8), BigInt::from(10u8).pow(34)),
-            "nbarn" => Q::new(BigInt::from(1u8), BigInt::from(10u8).pow(37)),
-            "pbarn" => Q::new(BigInt::from(1u8), BigInt::from(10u8).pow(40)),
-            "fbarn" => Q::new(BigInt::from(1u8), BigInt::from(10u8).pow(43)),
-            "Jy" => Q::new(BigInt::from(1u8), BigInt::from(10u8).pow(26)),
-            "mJy" => Q::new(BigInt::from(1u8), BigInt::from(10u8).pow(29)),
-            "kJy" => Q::new(BigInt::from(1u8), BigInt::from(10u8).pow(23)),
-            "eV" => ev_j,
-            "meV" => ev_j / q_int(1_000),
-            "keV" => ev_j * q_int(1_000),
-            "MeV" => ev_j * q_int(1_000_000),
-            "GeV" => ev_j * q_int(1_000_000_000),
-            "TeV" => ev_j * q_int(1_000_000_000_000),
-            "mag" => q_one(),
-            "K" => q_one(),
-            "mK" => q_rat(1, 1_000),
-            "arcsec" => q_one(),
-            "deg" => q_int(3600),
-            "mas" => q_rat(1, 1_000),
-            "uas" => q_rat(1, 1_000_000),
-            _ => return None,
-        }),
+pub fn unit_symbol_scale(units: &Units, sym: &str) -> Option<UnitScale> {
+    if sym == "1" {
+        return Some(UnitScale::one());
+    }
+    let unit = units.get(sym)?;
+    Some(UnitScale {
+        exact: unit.exact.clone(),
+        pi_pow: unit.pi_pow,
     })
 }
 
-pub(crate) fn type_arg_scale(arg: &TypeArg) -> Option<UnitScale> {
+pub(crate) fn type_arg_scale(units: &Units, arg: &TypeArg) -> Option<UnitScale> {
     match arg {
-        TypeArg::Unit(unit) => unit_scale(unit),
+        TypeArg::Unit(unit) => unit_scale(units, unit),
         TypeArg::Name(path) if path.dotted() == "Dimensionless" => Some(UnitScale::one()),
         _ => None,
     }
 }
 
-pub fn unit_scale(unit: &UnitExpr) -> Option<UnitScale> {
+pub fn unit_scale(units: &Units, unit: &UnitExpr) -> Option<UnitScale> {
     let mut acc = UnitScale::one();
     for (ident, exp) in &unit.factors {
-        acc = acc.mul(&unit_symbol_scale(&ident.text)?.pow(i32::from(*exp))?)?;
+        acc = acc.mul(&unit_symbol_scale(units, &ident.text)?.pow(i32::from(*exp))?)?;
     }
     Some(acc)
 }

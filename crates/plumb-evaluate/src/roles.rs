@@ -5,6 +5,7 @@ use crate::graph::{
     Lexical, Node, Target, bridge_maps, bridge_theory, prediction_grant_available, resolve,
     symbol_id,
 };
+use crate::num::Units;
 use plumb_syntax::ast::{
     Arm, Expr, ExprKind, Ident, NameUse, Param, Path, ScopeEntry, ScopePolicy, Type, TypeArg,
     expression_names, free_names,
@@ -104,8 +105,10 @@ pub struct Plan<'p> {
     stripped: BTreeSet<String>,
 }
 
-fn coordinate_locals<'a>(arm: &'a Arm, coordinate: Option<&str>) -> Vec<&'a str> {
-    let names = coordinate.map(row_coordinate_names).unwrap_or_default();
+fn coordinate_locals<'a>(units: &Units, arm: &'a Arm, coordinate: Option<&str>) -> Vec<&'a str> {
+    let names = coordinate
+        .map(|text| row_coordinate_names(units, text))
+        .unwrap_or_default();
     let keys: Vec<_> = names.iter().map(String::as_str).collect();
     coordinate_binders(arm, &keys)
         .unwrap_or_default()
@@ -441,7 +444,7 @@ fn shadows_inherited_member(
                 rows.get(&role)
                     .into_iter()
                     .flatten()
-                    .map(|&coordinate| coordinate_locals(arm, coordinate)),
+                    .map(|&coordinate| coordinate_locals(&p.units, arm, coordinate)),
             )
             .peekable();
         if bindings.peek().is_none() {
@@ -971,7 +974,7 @@ impl<'p> Plan<'p> {
             }
             let bindings = arm_bindings.entry(role).or_default();
             for coordinate in coordinates {
-                bindings.insert(coordinate_locals(arm, coordinate));
+                bindings.insert(coordinate_locals(&p.units, arm, coordinate));
             }
         }
         for producer in producers.values() {
@@ -1949,7 +1952,7 @@ pub fn missing_roles(program: &ElaboratedProgram, compare: &ResolvedCompare) -> 
                         .into_iter()
                         .flatten()
                         .flatten()
-                        .flat_map(|text| row_coordinate_names(text)),
+                        .flat_map(|text| row_coordinate_names(&program.resolved.units, text)),
                 );
             }
         }
