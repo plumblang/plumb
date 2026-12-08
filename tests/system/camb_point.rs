@@ -373,21 +373,22 @@ fn camb_refuses_coordinates_outside_its_domain() {
             ", 9001, ",
             "multipole must be an integer in [2, 9000]",
         ),
-        (
-            ", 2, ",
-            ", range(1, 3), ",
-            "multipole must be an integer in [2, 9000]",
-        ),
-        (
-            ", 2, ",
-            ", range(3, 3), ",
-            "backend range for `tt` is malformed",
-        ),
     ] {
         write_point(dir.path(), "0.674", "0.674", "147.1");
         rewrite_proposal(dir.path(), |p| p.replace(input, invalid));
         camb_refused(dir.path(), "missing", &pins, message);
     }
+    write_point(dir.path(), "0.674", "0.674", "147.1");
+    rewrite_proposal(dir.path(), |p| {
+        p.replace("tt : Dimensionless", "tt(l in range(3, 3)) : Dimensionless")
+            .replace(", 2, 1e-13)", ", l, 1e-13)")
+    });
+    camb_refused(
+        dir.path(),
+        "missing",
+        &pins,
+        "`range(3, 3)` contains no multipole",
+    );
 }
 
 #[test]
@@ -523,7 +524,7 @@ fn act_bands(column: usize) -> Vec<(usize, usize, f64)> {
     bands
 }
 
-fn write_act_point(dir: &Path, column: usize, premises: &str) {
+fn write_act_point(dir: &Path, column: usize, premises: &str, first: usize) {
     let mut spectra = vec![[1e-10, 1e-12, 0.0]; 7326];
     for (index, (lo, hi, power)) in act_bands(column).iter().enumerate() {
         let spectrum = [0, 2, 1][index / 45];
@@ -533,7 +534,11 @@ fn write_act_point(dir: &Path, column: usize, premises: &str) {
     }
     let window = |name: &str| {
         format!(
-            "  def {name}_band(b) = act_dr6_camb_power(sum(l in range(act_dr6_cmbonly_bandpowers[b][\"ell_min\"], act_dr6_cmbonly_bandpowers[b][\"ell_max\"] + 1), {name}[l - 576]) * act_dr6_cmbonly_bandpowers[b][\"weight\"])\n"
+            "  def {name}_band(b) =
+    let lo = act_dr6_cmbonly_bandpowers[b][\"ell_min\"] in
+    let hi = act_dr6_cmbonly_bandpowers[b][\"ell_max\"] in
+    act_dr6_camb_power(sum(l in range(lo, hi + 1), {name}(l))
+      * act_dr6_cmbonly_bandpowers[b][\"weight\"])\n"
         )
     };
     fs::write(
@@ -543,9 +548,10 @@ fn write_act_point(dir: &Path, column: usize, premises: &str) {
   A_act in [1, 1]
   P_act in [1, 1]
   assume {premises}
-  tt : Dimensionless from camb.lensed_tt({ACT_INPUTS}, range(576, 6326), 1e-18)
-  te : Dimensionless from camb.lensed_te({ACT_INPUTS}, range(576, 6326), 1e-18)
-  ee : Dimensionless from camb.lensed_ee({ACT_INPUTS}, range(576, 6326), 1e-18)
+  tt(l in range({first}, 6326)) : Dimensionless from camb.lensed_tt(
+    {ACT_INPUTS}, l, 1e-18)
+  te(l in range({first}, 6326)) : Dimensionless from camb.lensed_te({ACT_INPUTS}, l, 1e-18)
+  ee(l in range({first}, 6326)) : Dimensionless from camb.lensed_ee({ACT_INPUTS}, l, 1e-18)
 {}{}{}  predict cmb.act_dr6_tt_bandpower(band) = act_dr6_tt_response(tt_band(band), A_act)
   predict cmb.act_dr6_te_bandpower(band) = act_dr6_te_response(te_band(band), A_act, P_act)
   predict cmb.act_dr6_ee_bandpower(band) = act_dr6_ee_response(ee_band(band), A_act, P_act)
@@ -583,8 +589,8 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
         );
     let block = "std.cosmology.cmb.act_dr6_floor::early";
     let calibrated = "ontology.standard_bbn_recombination, regime.lensed_primary_cmb_spectra, regime.act_dr6_foreground_model, calibration.act_dr6_lite_response";
-    let run = |column, premises| {
-        write_act_point(dir.path(), column, premises);
+    let run = |column, premises: &str, first| {
+        write_act_point(dir.path(), column, premises, first);
         let pins = install_mock(dir.path(), &mock);
         success_receipt(
             dir.path(),
@@ -597,18 +603,23 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
             .arg("--no-cache"),
         )
     };
-    let shifted = run(2, calibrated);
+    let shifted = run(2, calibrated, 576);
     let point = shifted.body.backend_point.as_ref().unwrap();
     assert_eq!(point.quantities.len(), 3 * 5750);
-    assert_eq!(point.quantities["tt_576"].quantity, "camb.lensed_tt[576]");
+    assert_eq!(point.quantities["tt[576]"].quantity, "camb.lensed_tt[576]");
+    assert_eq!(
+        point.quantities["ee[6325]"].quantity,
+        "camb.lensed_ee[6325]"
+    );
     assert!(point.configuration.contains("l_max_scalar = 11050"));
     let finding = &shifted.body.findings[block];
+    assert_eq!(finding.measures["backend.bindings"], "tt,te,ee");
     assert!(finding.measures["supersession"].starts_with("planck_pr4_camspec_compressed -> "));
     assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
 
     // The six printed digits of each multipole leave the LCDM point's chi2 within
     // a few thousandths of 159.516, below the cut of 164.216.
-    let lcdm = run(1, calibrated);
+    let lcdm = run(1, calibrated, 576);
     let finding = &lcdm.body.findings[block];
     assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
     let chi2 = |end: &str| {
@@ -622,6 +633,7 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
     let uncalibrated = run(
         1,
         &calibrated.replace(", calibration.act_dr6_lite_response", ""),
+        576,
     );
     assert!(matches!(
         &uncalibrated.body.findings[block].disposition,
@@ -631,4 +643,22 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
             ..
         } if premise == "calibration.act_dr6_lite_response"
     ));
+
+    let body = serde_json::to_string(&lcdm.body).unwrap();
+    assert!(!body.contains("tt[]") && !body.contains("tt_576"));
+
+    let short = run(1, calibrated, 577);
+    let finding = &short.body.findings[block];
+    assert!(
+        matches!(
+            &finding.disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::DomainViolation,
+                ..
+            }
+        ),
+        "{finding:?}"
+    );
+    let body = serde_json::to_string(&short.body).unwrap();
+    assert!(!body.contains("tt[]") && !body.contains("tt_576"), "{body}");
 }

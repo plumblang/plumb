@@ -1266,9 +1266,18 @@ impl<'a> Parser<'a> {
 
     fn theory_param(&mut self, required_box: bool) -> Parsed<Param> {
         let name = self.ident()?;
+        let axis = if !required_box && let Some(open) = self.eat(TokenKind::LParen) {
+            let var = self.ident()?;
+            self.expect_kw(Kw::In)?;
+            let range = self.expr()?;
+            self.close(TokenKind::RParen, "`)`", open)?;
+            Some(Box::new(Axis { var, range }))
+        } else {
+            None
+        };
         let typed = self.at(TokenKind::Colon);
         let mut ty = self.optional_type(name.span)?;
-        let bounds = if self.eat_kw(Kw::In).is_some() {
+        let bounds = if axis.is_none() && self.eat_kw(Kw::In).is_some() {
             let bracket = self.expect(TokenKind::LBracket, "`[`")?;
             let mut lo = self.expr()?;
             self.expect(TokenKind::Comma, "`,`")?;
@@ -1305,12 +1314,15 @@ impl<'a> Parser<'a> {
         };
         let backend = if bounds.is_none() && self.eat_word("from").is_some() {
             Some(Box::new(self.expr()?))
+        } else if axis.is_some() {
+            return Err(self.expected("`from` and a backend spectrum call"));
         } else {
             None
         };
         Ok(Param {
             name,
             ty,
+            axis,
             bounds,
             backend,
         })
@@ -1345,6 +1357,7 @@ impl<'a> Parser<'a> {
                 Ok(Param {
                     name,
                     ty,
+                    axis: None,
                     bounds: None,
                     backend: None,
                 })
@@ -2712,7 +2725,7 @@ impl ExprTree {
     }
 }
 
-fn decimal(text: &str) -> Option<Decimal> {
+pub(crate) fn decimal(text: &str) -> Option<Decimal> {
     let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
     let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     let digits = format!("{whole}{fraction}");

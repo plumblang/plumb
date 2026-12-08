@@ -585,7 +585,7 @@ pub fn validate_class_output<'a>(solver: Solver<'_>, log: &'a str) -> Result<&'a
 fn members<'a>(
     parsed: &'a mut ParsedProgram,
     theory: &str,
-) -> Result<&'a mut [Spanned<Member>], RunnerError> {
+) -> Result<&'a mut Vec<Spanned<Member>>, RunnerError> {
     parsed
         .entry_theory_members(theory)
         .ok_or_else(|| invalid("declare the selected point theory in the entry module"))
@@ -696,6 +696,11 @@ pub(super) fn audit(
         Ok(p) => p,
         Err(diags) => return Ok(plumb_check::empty_report(diags)),
     };
+    let mut diagnostics = Vec::new();
+    plumb_syntax::lower::backend_ranges(members(&mut parsed, theory)?, &mut diagnostics);
+    if !diagnostics.is_empty() {
+        return Ok(plumb_check::empty_report(diagnostics));
+    }
     let request = Request::read(members(&mut parsed, theory)?, pin)?;
     let unauthorized = match parsed.unauthorized_backend_scope(scope, request.solver.name()) {
         Ok(unauthorized) => unauthorized,

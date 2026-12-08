@@ -5,6 +5,7 @@ use super::{
 use num_traits::{ToPrimitive, Zero};
 use plumb_evaluate::num::{Q, q_canonical, q_from_decimal, q_from_str, q_int, q_pow_i32, q_rat};
 use plumb_syntax::ast::{Arg, ExprKind};
+use plumb_syntax::lower::{MULTIPOLES, SPECTRUM_BACKENDS};
 use std::{collections::BTreeMap, fs, io::Read, path::Path};
 
 pub(super) const SOURCE_REVISION: &str = "53c1f1c0208f75223cf3da2b163187deb7310f42";
@@ -22,15 +23,17 @@ pub(super) enum Quantity {
 
 impl Quantity {
     pub(super) fn named(name: &str) -> Option<Self> {
-        let column = match name {
-            "camb.drag_horizon" => return Some(Self::Drag),
-            "camb.theta_s" => return Some(Self::ThetaAtRecombination),
-            "camb.lensed_tt" => 0,
-            "camb.lensed_ee" => 1,
-            "camb.lensed_te" => 3,
-            _ => return None,
-        };
-        Some(Self::Lensed { column, ell: 0 })
+        match name {
+            "camb.drag_horizon" => Some(Self::Drag),
+            "camb.theta_s" => Some(Self::ThetaAtRecombination),
+            _ => {
+                let spectrum = SPECTRUM_BACKENDS.iter().position(|b| *b == name)?;
+                Some(Self::Lensed {
+                    column: [0, 1, 3][spectrum],
+                    ell: 0,
+                })
+            }
+        }
     }
 
     pub(super) fn unit(self) -> &'static str {
@@ -55,8 +58,9 @@ impl Quantity {
         };
         *ell = q_from_decimal(n)
             .filter(Q::is_integer)
+            .and_then(|n| n.to_i64())
+            .filter(|n| MULTIPOLES.contains(n))
             .and_then(|n| n.to_usize())
-            .filter(|n| (2..=9000).contains(n))
             .ok_or_else(|| invalid("CAMB spectrum multipole must be an integer in [2, 9000]"))?;
         Ok(cosmology)
     }

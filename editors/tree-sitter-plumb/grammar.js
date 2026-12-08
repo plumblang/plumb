@@ -174,9 +174,11 @@ module.exports = grammar({
     relax_clause: $ => seq('relax', list(field('assumption', $.path))),
     theory_parameter: $ => seq(
       field('name', choice($.identifier, alias(choice('include', 'where'), $.identifier))),
+      optional(field('axis', $.parameter_axis)),
       optional(seq(':', $.type)),
       optional(choice(seq(inWord, $.interval), seq('from', field('backend', $._expression)))),
     ),
+    parameter_axis: $ => parens(seq(field('parameter', $.identifier), inWord, field('domain', $._expression))),
     predict_declaration: $ => seq('predict', choice(
       seq($.mapping_arm, optional($.assuming_clause)),
       seq(optional(field('name', $.path)), optional($.assuming_clause), $.mapping_block),

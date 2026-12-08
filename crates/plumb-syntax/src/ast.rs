@@ -373,10 +373,19 @@ pub enum Member {
 pub struct Param {
     pub name: Ident,
     pub ty: Type,
+    /// The multipole binder of a backend binding `name(var in range(lo, hi))`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axis: Option<Box<Axis>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend: Option<Box<Expr>>,
     /// Default box `in [lo, hi]` of a theory parameter.
     pub bounds: Option<(Expr, Expr)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Axis {
+    pub var: Ident,
+    pub range: Expr,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

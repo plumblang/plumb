@@ -411,6 +411,28 @@ fn diagnostics_use_utf16_and_clear_on_fix_save_and_close() {
 }
 
 #[test]
+fn multipole_range_bindings_resolve_in_the_editor() {
+    let root = tempfile::tempdir().unwrap();
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    let uri = uri(&root.path().join("spectra.plumb"));
+    let source = "theory proposal {\n  tt(l in range(576, 580)) from camb.lensed_tt(0.674, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054, l, 1e-18)\n  def band = (tt(576) + tt(579)) / 2\n}\n";
+    assert_empty(client.open(&uri, source));
+    client.change(&uri, 2, &source.replace("580", "576"));
+    let diagnostics = client.diagnostics(&uri, Some(2));
+    assert_eq!(diagnostics.as_array().unwrap().len(), 1, "{diagnostics}");
+    assert_eq!(diagnostics[0]["code"], "P0325");
+    assert_eq!(
+        diagnostics[0]["range"],
+        json!({
+            "start": {"line": 1, "character": 10},
+            "end": {"line": 1, "character": 25},
+        })
+    );
+    client.finish(true);
+}
+
+#[test]
 fn hover_and_definition_follow_aliases_overlays_and_embedded_std() {
     let root = tempfile::tempdir().unwrap();
     let workspace = root.path().join("workspace #Δ");

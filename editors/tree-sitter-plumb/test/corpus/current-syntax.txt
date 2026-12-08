@@ -701,3 +701,36 @@ claim integral_bound : forall a in [1, 2], integral(x in range(0, a), exp(-x)) <
         (number)))
     (method_clause
       (identifier))))
+
+================================================================================
+Multipole range backend binding
+================================================================================
+
+theory proposal {
+  tt(l in range(576, 6326)) : Dimensionless from camb.lensed_tt(0.674, l, 1e-18)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (theory_declaration
+    (identifier)
+    (theory_parameter
+      (identifier)
+      (parameter_axis
+        (identifier)
+        (call_expression
+          (path
+            (identifier))
+          (number)
+          (number)))
+      (type
+        (identifier))
+      (call_expression
+        (path
+          (identifier)
+          (identifier))
+        (number)
+        (path
+          (identifier))
+        (number)))))

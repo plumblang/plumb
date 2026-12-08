@@ -1297,7 +1297,16 @@ fn bound_magnitude(expr: &Expr, unit: &UnitExpr) -> Option<String> {
 }
 
 fn param_text(param: &Param) -> String {
-    let mut text = typed_label(&param.name.text, &param.ty);
+    let name = match &param.axis {
+        Some(axis) => format!(
+            "{}({} in {})",
+            param.name.text,
+            axis.var.text,
+            expr_text(&axis.range, 0)
+        ),
+        None => param.name.text.clone(),
+    };
+    let mut text = typed_label(&name, &param.ty);
     if let Some(call) = &param.backend {
         text.push_str(&format!(" from {}", expr_text(call, 0)));
     }

@@ -37,6 +37,7 @@ pub enum Code {
     OntologyInMeasurement = 322,
     InvalidSupersession = 323,
     InvalidVariant = 324,
+    InvalidBackendRange = 325,
     DependencyCycle = 330,
     CandidateShadowing = 341,
     CandidateForbiddenItem = 342,
@@ -85,6 +86,7 @@ impl Code {
         Code::OntologyInMeasurement,
         Code::InvalidSupersession,
         Code::InvalidVariant,
+        Code::InvalidBackendRange,
         Code::DependencyCycle,
         Code::CandidateShadowing,
         Code::CandidateForbiddenItem,
@@ -198,6 +200,9 @@ impl Code {
             }
             Code::InvalidVariant => {
                 "In a variant, relax a premise supplied by its base, swap an existing definition or prediction, or use `free` to set a parameter box."
+            }
+            Code::InvalidBackendRange => {
+                "Bind a multipole range only from a lensed-spectrum backend, as `tt(l in range(lo, hi)) : Dimensionless from camb.lensed_tt(<cosmology>, l, <discrepancy>)`. Give integer literal bounds with lo below hi, covering multipoles from 2 to 9000, and pass the binder once, as the multipole argument."
             }
             Code::CandidateShadowing => {
                 "Choose a candidate name distinct from the referee and standard library symbols."

@@ -960,12 +960,13 @@ pub(super) fn evaluate_block(
         && let Some(theory) = plan.theory
     {
         let read = plan.parameters_read();
-        let quantities: Vec<_> = theory
+        let mut quantities: Vec<_> = theory
             .params
             .iter()
             .filter(|p| p.backend.is_some() && read.contains(p.name.text.as_str()))
-            .map(|p| p.name.text.as_str())
+            .map(|p| plumb_syntax::lower::declared_binding(&p.name.text))
             .collect();
+        quantities.dedup();
         if !quantities.is_empty() {
             finding
                 .measures

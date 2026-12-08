@@ -159,6 +159,7 @@ Run `plumb explain <CODE>` for details about a diagnostic you encountered.
 | `P0321` | `PredictionWithoutLineage` | Add `derived from <inputs>` to every `prediction`. |
 | `P0322` | `OntologyInMeasurement` | Move `PhysicalOntology` assumptions off `measurement`; declare the model-conditioned quantity as `inference ... conditioned on ... requires ...`. |
 | `P0323` | `InvalidSupersession` | Declare `supersedes` on a `measurement` or `inference` that replaces a different `measurement` or `inference`, naming only assumptions from that observation's `conditioned on ... requires` clause. In a scope replacement budget, list each observation once and use one fixed upper cut on the group’s `chi2`. |
+| `P0325` | `InvalidBackendRange` | Bind a multipole range only from `camb.lensed_tt`, `camb.lensed_ee` or `camb.lensed_te`, as `tt(l in range(lo, hi))`, with integer literal bounds, `lo` below `hi`, multipoles from 2 through 9000, and the binder passed once as the multipole argument. |
 | `P0330` | `DependencyCycle` | Break the circular dependency in imports, `def`s, observables, predictions, rules, `extends`, or `scope after`. |
 | `P0341` | `CandidateShadowing` | Give a candidate declaration or import alias a name distinct from the referee and standard library. |
 | `P0342` | `CandidateForbiddenItem` | Keep observations, rules, acceptance budgets and the audit scope in the referee library. |
@@ -291,20 +292,35 @@ Use the same cosmological coordinates for all bindings.
 | `camb.lensed_tt`, `camb.lensed_ee`, `camb.lensed_te` | Dimensionless lensed *D*<sub>ℓ</sub> = ℓ(ℓ+1)*C*<sub>ℓ</sub>/(2π), with `CMB_outputscale = 1` |
 
 For the spectra, append a literal integer multipole `ell` from 2 through
-9000 after the cosmological coordinates, or `range(lo, hi)` for the
-multipoles `lo` through `hi - 1`. A range binding is a zero-based vector:
-`tt[l - lo]` reads multipole `l`, and each multipole is reported in the
-receipt as its own binding `tt_<l>`. The final argument in every binding is
-a positive absolute discrepancy in the output's units, applied to each
-multipole. The example values illustrate syntax. Justify these allowances
-for your study.
+9000 after the cosmological coordinates. The final argument in every
+binding is a positive absolute discrepancy in the output's units. The
+example values illustrate syntax. Justify these allowances for your study.
+
+To bind a range of multipoles, name the multipole after the binding and
+pass that name as the multipole argument:
+
+```text
+tt(l in range(576, 6326)) : Dimensionless from camb.lensed_tt(
+  0.674, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054, l, 1e-18)
+```
+
+`tt(l)` then reads the spectrum at multipole `l` from 576 through 6325, and
+the discrepancy applies to each multipole. Reading a multipole outside the
+range fails the binding's domain guard, so the check is `blocked
+domain_violation`. The receipt reports each multipole
+as `tt[l]`. Only `camb.lensed_tt`, `camb.lensed_ee` and `camb.lensed_te`
+take a range. Its bounds must be integer literals with `lo` below `hi`, and
+the multipoles must lie from 2 through 9000; anything else is `P0325`.
 
 A range binding and a fold over a release's window table give band
 averages. With the ACT DR6 top-hat windows of `std.cosmology.cmb.act_dr6_spectra`:
 
 ```text
-tt : Dimensionless from camb.lensed_tt(0.674, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054, range(576, 6326), 1e-18)
-def tt_band(b) = act_dr6_camb_power(sum(l in range(act_dr6_cmbonly_bandpowers[b]["ell_min"], act_dr6_cmbonly_bandpowers[b]["ell_max"] + 1), tt[l - 576]) * act_dr6_cmbonly_bandpowers[b]["weight"])
+def tt_band(b) =
+  let lo = act_dr6_cmbonly_bandpowers[b]["ell_min"] in
+  let hi = act_dr6_cmbonly_bandpowers[b]["ell_max"] in
+  act_dr6_camb_power(sum(l in range(lo, hi + 1), tt(l))
+    * act_dr6_cmbonly_bandpowers[b]["weight"])
 predict cmb.act_dr6_tt_bandpower(band) = act_dr6_tt_response(tt_band(band), A_act)
 ```
 

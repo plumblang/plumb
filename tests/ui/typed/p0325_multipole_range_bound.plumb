@@ -1,0 +1,4 @@
+-- expect: P0325 576.5
+theory proposal {
+  tt(l in range(576.5, 580)) from camb.lensed_tt(0.674, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054, l, 1e-18)
+}

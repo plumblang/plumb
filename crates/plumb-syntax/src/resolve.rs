@@ -1249,7 +1249,22 @@ impl Declarations {
                     .assumption_bundles
                     .insert(name, assumptions.clone());
             }
-            ItemKind::Mixin { .. } => {
+            ItemKind::Mixin { members, .. } => {
+                for member in members {
+                    if let Member::Param(Param {
+                        name,
+                        axis: Some(_),
+                        ..
+                    }) = &member.node
+                    {
+                        self.diagnostics.push(Diagnostic::syntax_error(
+                            Code::InvalidBackendRange,
+                            name.span,
+                            format!("mixin member `{}` binds a multipole range", name.text),
+                            "declare the multipole range binding in the theory itself",
+                        ));
+                    }
+                }
                 self.program.mixins.insert(name, item.clone());
             }
             ItemKind::Theory {
@@ -1523,6 +1538,18 @@ impl Declarations {
             overridden_mixin_members: BTreeMap::new(),
             span,
             name_span,
+        };
+        let lowered;
+        let members = if members
+            .iter()
+            .any(|m| matches!(&m.node, Member::Param(p) if p.axis.is_some()))
+        {
+            let mut copy = members.to_vec();
+            crate::lower::backend_ranges(&mut copy, &mut self.diagnostics);
+            lowered = copy;
+            &lowered
+        } else {
+            members
         };
         let mut seen = BTreeMap::new();
         for member in members {

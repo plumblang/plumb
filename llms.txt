@@ -112,6 +112,8 @@ For an external solver point audit, pass `--class <path>` or `--camb <path>`.
 Plumb records the binary and table digests. Add `--class-sha256` or
 `--camb-sha256` to verify pins. The matching executable pin is required under
 `--locked`.
+A CAMB spectrum binding can cover a multipole range, read as `tt(l)`:
+`tt(l in range(576, 6326)) : Dimensionless from camb.lensed_tt(<cosmology>, l, <discrepancy>)`.
 
 For linear fits, `emit (label: role = expr)` names an affine projection.
 Use `pin (a, b) from upstream.view` to keep joint covariance and data

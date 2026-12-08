@@ -675,6 +675,12 @@ fn dump_param(param: &Param) -> String {
             .into_iter()
             .chain(
                 param
+                    .axis
+                    .iter()
+                    .map(|axis| sexpr("axis", [axis.var.text.clone(), dump_expr(&axis.range)])),
+            )
+            .chain(
+                param
                     .bounds
                     .iter()
                     .map(|(lo, hi)| sexpr("in", [dump_expr(lo), dump_expr(hi)])),
