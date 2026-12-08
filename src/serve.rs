@@ -199,17 +199,6 @@ fn echo_id(line: &[u8]) -> Option<Id> {
     serde_json::from_value(value.as_object()?.get("id")?.clone()).ok()
 }
 
-/// Whether the params ask for an uncached evaluation; malformed params are rejected later.
-fn no_cache(raw: Option<&RawValue>) -> bool {
-    #[derive(Deserialize)]
-    struct Flag {
-        #[serde(default)]
-        no_cache: bool,
-    }
-    raw.and_then(|raw| serde_json::from_str::<Flag>(raw.get()).ok())
-        .is_some_and(|flag| flag.no_cache)
-}
-
 fn is_blank(line: &[u8]) -> bool {
     line.iter().all(u8::is_ascii_whitespace)
 }
@@ -247,17 +236,6 @@ impl Server {
         };
         let id = request.id;
         let raw = request.params.as_deref();
-        if no_cache(raw)
-            && let Err(error) = plumb::loader::verify_embedded_std_once()
-        {
-            return Response::Answer {
-                id,
-                exit_code: 3,
-                result: None,
-                message: Some(error.to_string()),
-                modules: None,
-            };
-        }
         let mut out = Out::Capture(None);
         let before = self.cache.stats;
         let mut fresh = CheckCache::default();

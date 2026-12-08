@@ -1,4 +1,5 @@
 use super::RunnerError;
+use crate::loader::StdFacts;
 use plumb_check::Report;
 use plumb_check::module_cache::{CHECKED_MODULE_SCHEMA, ModuleResults};
 use plumb_domain::json::parse_json_strict;
@@ -25,6 +26,7 @@ const MAX_SCOPE_PACK_BYTES: u64 = 1024 * 1024;
 const MAX_AUDIT_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_CHECKED_MODULE_BYTES: u64 = 64 * 1024 * 1024;
 const STD_SEAL_SCHEMA: &str = "plumb.std_seal/v1";
+const MAX_STD_SEAL_BYTES: u64 = 1024 * 1024;
 const MANAGED_BUCKETS: [&str; 4] = ["certificates", "scope-packs", "audits", "modules"];
 const LEAN_BUCKET: &str = "lean-cache";
 
@@ -480,27 +482,27 @@ impl DiskMemo {
         )
     }
 
-    /// Whether an authenticated seal records this build's embedded std lock as verified.
+    /// What an authenticated seal records about this build's embedded std lock, verified in full.
     #[doc(hidden)]
-    pub fn std_sealed(&self, std_lock_sha256: &str) -> bool {
+    pub fn std_seal(&self, std_lock_sha256: &str) -> Option<StdFacts> {
         let name = Self::std_seal_name();
         let mac_id = format!("std-seal-{name}");
-        self.read_authenticated(&self.modules, &name, &mac_id, 4096)
-            .and_then(|body| parse_json_strict::<StdSeal>(&body, "std seal").ok())
-            .is_some_and(|seal| {
-                seal.schema_version == STD_SEAL_SCHEMA
-                    && seal.build_id == BUILD_ID
-                    && seal.std_lock_sha256 == std_lock_sha256
-            })
+        let body = self.read_authenticated(&self.modules, &name, &mac_id, MAX_STD_SEAL_BYTES)?;
+        let seal: StdSeal = parse_json_strict(&body, "std seal").ok()?;
+        (seal.schema_version == STD_SEAL_SCHEMA
+            && seal.build_id == BUILD_ID
+            && seal.std_lock_sha256 == std_lock_sha256)
+            .then_some(seal.facts)
     }
 
     #[doc(hidden)]
-    pub fn save_std_seal(&self, std_lock_sha256: &str) -> Option<()> {
+    pub fn save_std_seal(&self, std_lock_sha256: &str, facts: &StdFacts) -> Option<()> {
         let name = Self::std_seal_name();
         let body = serde_json::to_vec(&StdSeal {
             schema_version: STD_SEAL_SCHEMA.to_owned(),
             build_id: BUILD_ID.to_owned(),
             std_lock_sha256: std_lock_sha256.to_owned(),
+            facts: facts.clone(),
         })
         .ok()?;
         self.write_authenticated(&self.modules, &name, &format!("std-seal-{name}"), &body)
@@ -514,6 +516,7 @@ struct StdSeal {
     schema_version: String,
     build_id: String,
     std_lock_sha256: String,
+    facts: StdFacts,
 }
 
 fn atomic(dir: &Path, name: &str, bytes: &[u8]) -> Option<()> {

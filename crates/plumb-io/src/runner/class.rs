@@ -687,6 +687,7 @@ pub(super) fn audit(
     disk: Option<&DiskMemo>,
     memo: &CertificateSession,
 ) -> Result<Report, RunnerError> {
+    crate::loader::warm_std_parses(&loaded.modules);
     let mut parsed = match ParsedProgram::read(
         std::slice::from_ref(&loaded.entry_file),
         &loaded.modules,

@@ -70,8 +70,71 @@ mod tests {
     }
 
     #[test]
-    fn sealed_embedded_std_is_the_verified_bundle() {
-        assert!(plumb::loader::sealed_bundle_matches_verified().unwrap());
+    fn verification_records_every_std_scope() {
+        let facts = verify_embedded_std_once().unwrap();
+        assert!(facts.scopes.contains("std.cosmology.expansion"));
+        let scopes: std::collections::BTreeSet<_> = plumb::runner::doc::list_std_scopes()
+            .into_iter()
+            .map(|entry| entry.scope)
+            .collect();
+        assert_eq!(facts.scopes, scopes);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_uncached_run_verifies_the_std_a_seal_admitted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = tmp.path().join("cache");
+        let workspace = tmp.path().join("ws");
+        let entry = write(
+            &workspace,
+            "one.plumb",
+            b"claim one: 1 == 1\n  by exact_rational\n",
+        );
+        let sealed = std::process::Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .args(["check", entry.to_str().unwrap()])
+            .env("PLUMB_CACHE_DIR", &cache)
+            .output()
+            .unwrap();
+        assert!(sealed.status.success(), "{sealed:?}");
+        // A fresh process, so no other test has verified or trusted the bundle in it.
+        let probe = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "loader::tests::sealed_then_uncached_probe",
+                "--ignored",
+            ])
+            .env("PLUMB_CACHE_DIR", &cache)
+            .env("PLUMB_SEALED_STD_PROBE", &entry)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&probe.stdout);
+        assert!(
+            probe.status.success() && stdout.contains("1 passed"),
+            "{probe:?}"
+        );
+    }
+
+    #[test]
+    #[ignore = "run in its own process by an_uncached_run_verifies_the_std_a_seal_admitted"]
+    fn sealed_then_uncached_probe() {
+        use plumb::runner::{RunOptions, RunPolicy, modules::CheckCache, run_check_in};
+        let entry = PathBuf::from(std::env::var_os("PLUMB_SEALED_STD_PROBE").unwrap());
+        let run = |cache| {
+            let options = RunOptions {
+                parent: None,
+                cache,
+                boltzmann: None,
+                fix: None,
+            };
+            let policy = RunPolicy::default();
+            let mut modules = CheckCache::default();
+            run_check_in(&entry, None, None, options, policy, &mut modules).unwrap();
+        };
+        run(true);
+        assert!(!embedded_std_verified());
+        run(false);
+        assert!(embedded_std_verified());
     }
 
     fn embedded_std_copy() -> (TempDir, PathBuf) {
