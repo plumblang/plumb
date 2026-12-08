@@ -1133,12 +1133,13 @@ impl Formatter<'_> {
             for shift in &arm.shared {
                 let mark = f.attached;
                 let shared_slot = f.sep(shift.systematic.span.start, " ");
+                let along = f.expr(&shift.along, 0);
                 body.push(shared_slot);
                 body.push(f.group(
                     mark,
                     vec![
                         format!("shared {} along ", shift.systematic.dotted()).into(),
-                        f.expr(&shift.along, 0),
+                        along,
                     ],
                 ));
             }
