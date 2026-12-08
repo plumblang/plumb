@@ -192,7 +192,7 @@ module.exports = grammar({
     mapping_block: $ => block(repeat1($.mapping_arm)),
     mapping_arm: $ => seq(
       field('role', $.path), optional(parens(list(field('parameter', $.identifier)))),
-      '=', field('body', $._expression),
+      '=', field('body', $._expression), repeat($.shared_clause),
     ),
     rule_declaration: $ => seq(
       'rule', field('name', $.identifier), ':', parens(list(field('input', $.path))), arrow,

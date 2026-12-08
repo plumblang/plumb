@@ -4421,6 +4421,16 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "shared_clause",
+          "named": true
+        }
+      ]
     }
   },
   {

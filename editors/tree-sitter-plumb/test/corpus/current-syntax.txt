@@ -734,3 +734,32 @@ theory proposal {
         (path
           (identifier))
         (number)))))
+
+================================================================================
+Prediction carrying a bounded shift
+================================================================================
+
+theory decay {
+  predict demo.survival = decay_hat(1, k) shared decay_surrogate_error along 1
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (theory_declaration
+    (identifier)
+    (predict_declaration
+      (mapping_arm
+        (path
+          (identifier)
+          (identifier))
+        (call_expression
+          (path
+            (identifier))
+          (number)
+          (path
+            (identifier)))
+        (shared_clause
+          (path
+            (identifier))
+          (number))))))
