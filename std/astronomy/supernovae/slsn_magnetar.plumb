@@ -73,7 +73,8 @@ def slsn_halve(phase: d, lower: d, step: d): d = if phase < lower + step then lo
 def slsn_halve4(phase: d, lower: d, width: d): d = slsn_halve(phase, slsn_halve(phase, slsn_halve(phase, slsn_halve(phase, lower, width / 2), width / 4), width / 8), width / 16)
 
 -- Round a proposed phase down to the grid of 2^22 steps across [lower, lower + width],
--- so later quadratures run at exact points.
+-- so later quadratures run at exact points. Comparisons cannot yet certify the
+-- sign of the slope's derivative, so certified_root cannot replace the grid.
 def slsn_phase_grid(phase: d, lower: d, width: d): d =
   let g4 = slsn_halve4(phase, lower, width) in
   let g8 = slsn_halve4(phase, g4, width / 16) in
