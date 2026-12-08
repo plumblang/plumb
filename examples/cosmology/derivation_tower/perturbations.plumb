@@ -1,0 +1,40 @@
+import cosmology.derivation_tower.background
+import std.cosmology.lss.growth (gamma_gr_limit)
+
+-- tau = 1 - m / (1 - nu) runs from 0 deep in matter domination to 1 - om / (1 - nu) today. In tau the
+-- growth equation, df / dtau = rvm_growth_flow(f, (1 - nu) (1 - tau), nu) / (3 (1 - nu) tau (1 - tau)),
+-- no longer depends on om.
+def rvm_growth_tau(z, om, nu) = 1 - om * (1 + z)^(3 * (1 - nu)) / ((1 - nu) * rvm_e2(z, om, nu))
+
+-- Two constants fitted to the growth equation adjust the LCDM growth index; ode_residual checks them.
+def rvm_growth_rate_hat(tau, nu) = (1 - 3 * nu) * (1 - tau)^(gamma_gr_limit + 2.163 * nu + 0.014 * tau)
+
+assumption regime.cand.rvm_growth_start: RegimeApproximation "At tau = 1/100 the growing mode equals its series 1 - 3 nu - 3 (1 - nu) tau / (11/2 - 9 nu / 2) about matter domination; the next term is about 1e-5."
+
+assumption numeric.cand.rvm_growth_rate_surrogate: NumericalApproximation "The growth-rate surrogate stays within 0.01 of the growth rate started on the series at tau = 1/100."
+  states forall nu in [-0.005, 0.005], ode tau in [0.01, 0.75] { f' = rvm_growth_flow(f, (1 - nu) * (1 - tau), nu) / (3 * (1 - nu) * tau * (1 - tau)) from 1 - 3 * nu - 3 * (1 - nu) / (11 / 2 - 9 / 2 * nu) / 100 ~ rvm_growth_rate_hat(tau, nu) } residual <= 0.03, error <= 0.01
+
+claim rvm_growth_rate_trajectory discharges numeric.cand.rvm_growth_rate_surrogate
+  by ode_residual
+
+claim rvm_matter_era_growth discharges math.cand.rvm_matter_era_growth
+  by lean theorem Growth.matter_era_attractor from lake "cosmology/derivation_tower/formal" module Growth
+
+assumption numeric.cand.rvm_growth_tau_range: NumericalApproximation "Between today and the DESI LRG2 redshift the running vacuum stays inside the tau range the growth-rate surrogate is certified on."
+  states forall z in [0, 0.706], forall om in [0.27, 0.33], forall nu in [-0.005, 0.005], 0.01 <= rvm_growth_tau(z, om, nu) <= 0.75
+
+claim rvm_growth_tau_range discharges numeric.cand.rvm_growth_tau_range
+  by interval_enclosure
+
+-- D(z) / D(0) = exp(-integral of f dz / (1 + z)) and sigma_8(z) = sigma_8 D(z) / D(0) (Eq. 7.91).
+def rvm_growth_suppression(z, om, nu) = exp(-integral(u in range(0, z), rvm_growth_rate_hat(rvm_growth_tau(u, om, nu), nu) / (1 + u)))
+
+def rvm_fsigma8(z, om, nu, s8) = s8 * rvm_growth_rate_hat(rvm_growth_tau(z, om, nu), nu) * rvm_growth_suppression(z, om, nu)
+
+-- An error e in f moves f sigma_8 at z by at most a factor (1 + e / f) exp(e ln(1 + z)).
+assumption numeric.cand.rvm_fsigma8_surrogate: NumericalApproximation "Within the certified growth-rate error, f sigma_8 at the DESI LRG2 redshift moves by under 2 percent, against an 11 percent measurement error."
+  states forall om in [0.27, 0.33], forall nu in [-0.005, 0.005], (1 + 0.01 / rvm_growth_rate_hat(rvm_growth_tau(0.706, om, nu), nu)) * exp(0.01 * ln(1.706)) < 1.02
+
+claim rvm_fsigma8_surrogate discharges numeric.cand.rvm_fsigma8_surrogate
+  assuming numeric.cand.rvm_growth_rate_surrogate, numeric.cand.rvm_growth_tau_range
+  by interval_enclosure

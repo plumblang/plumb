@@ -1,0 +1,5 @@
+name = "growth"
+defaultTargets = ["Growth"]
+
+[[lean_lib]]
+name = "Growth"

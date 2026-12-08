@@ -1091,10 +1091,10 @@
     },
     "cosmology.derivation_tower.action": {
       "path": "cosmology/derivation_tower/action.plumb",
-      "sha256": "118c9f981074ba96a517b6b25a380aefa9f79b14a9018bb61702457447577b0f",
-      "byte_length": 1056,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "62515dfe19d5ceed2281d514c02cfe133f893e21fa2252e207ca17eb7238b483",
+      "byte_length": 2165,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [],
       "artifacts": []
     },
@@ -1120,6 +1120,32 @@
         "cosmology.derivation_tower.action"
       ],
       "artifacts": []
+    },
+    "cosmology.derivation_tower.growth_audit": {
+      "path": "cosmology/derivation_tower/growth_audit.plumb",
+      "sha256": "90f3c8cc25be5eacbdaa78da2a4dabded5568f936ea7cf587b32de53cf9c75a9",
+      "byte_length": 987,
+      "revision": 1,
+      "imports": [
+        "cosmology.derivation_tower.perturbations",
+        "std.cosmology.growth"
+      ],
+      "artifacts": []
+    },
+    "cosmology.derivation_tower.perturbations": {
+      "path": "cosmology/derivation_tower/perturbations.plumb",
+      "sha256": "2e64ca9716f30d1566de3a5f3dd56403e2a5b0bd6dccd0553bdbc21fb853973c",
+      "byte_length": 3031,
+      "revision": 1,
+      "imports": [
+        "cosmology.derivation_tower.background",
+        "std.cosmology.lss.growth"
+      ],
+      "artifacts": [
+        "cosmology/derivation_tower/formal/Growth.lean",
+        "cosmology/derivation_tower/formal/lake-manifest.json",
+        "cosmology/derivation_tower/formal/lakefile.toml"
+      ]
     },
     "cosmology.desi_bao": {
       "path": "cosmology/desi_bao.plumb",
@@ -2880,6 +2906,21 @@
     }
   },
   "artifacts": {
+    "cosmology/derivation_tower/formal/Growth.lean": {
+      "path": "cosmology/derivation_tower/formal/Growth.lean",
+      "sha256": "4029de0639c81d8bac7df4585601e1f6b6efda7b2a5e56d32bb1c9066b724d0f",
+      "byte_length": 12785
+    },
+    "cosmology/derivation_tower/formal/lake-manifest.json": {
+      "path": "cosmology/derivation_tower/formal/lake-manifest.json",
+      "sha256": "9329aa62addb9f3bb970ce5b537075e37198247cc1932c08b33b70b8e7f65cab",
+      "byte_length": 138
+    },
+    "cosmology/derivation_tower/formal/lakefile.toml": {
+      "path": "cosmology/derivation_tower/formal/lakefile.toml",
+      "sha256": "6f0d7f83173cf2063afed1a9edc504d796d87ed84719795cb42a310a3168a41d",
+      "byte_length": 74
+    },
     "cosmology/formal/etherington/Etherington.lean": {
       "path": "cosmology/formal/etherington/Etherington.lean",
       "sha256": "06b6a4bdf71846db7d807053db349530c7bf0cc44deb1acabb39158cef8a7594",

@@ -165,7 +165,10 @@ A new model rarely fits in one file. Split it into a tower of modules, each impo
 
 - `action.plumb` states the model: its ontology, its defining functions, and the mathematical and numerical premises the later steps rely on, each with `states <proposition>`.
 - `background.plumb` proves those premises with claims using `discharges`, and builds the derived quantities.
-- `audit.plumb` declares the theory, assumes the premises it uses, and audits it against a scope.
+- `perturbations.plumb` builds the next layer on the background, with its own numerical premises and proofs.
+- `audit.plumb` declares the theory, assumes the premises it uses, and audits it against a scope. A tower can end in several audits, one per scope.
+
+In `examples/cosmology/derivation_tower/`, `perturbations.plumb` certifies a growth-rate surrogate with `ode_residual`, and a Lean project in `formal/` proves the matter-era premise from `action.plumb` (`by lean theorem Growth.matter_era_attractor from lake "cosmology/derivation_tower/formal" module Growth`). `audit.plumb` audits the background against lens time delays and `growth_audit.plumb` audits the growth rate against `std.cosmology.growth`.
 
 Imports resolve from the workspace root: the folder holding `plumb.lock`, or the entry file's folder when there is none. The tower in `examples/cosmology/derivation_tower/` sits under the examples lockfile, so `background.plumb` starts with `import cosmology.derivation_tower.action`; in a standalone folder it would be `import action`.
 

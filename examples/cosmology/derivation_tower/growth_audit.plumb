@@ -1,0 +1,18 @@
+-- f sigma_8 at the DESI DR1 LRG2 redshift and S_8 for the running vacuum, with sigma8 = sigma_8 today.
+-- regime.velocity_index assumes standard velocity-density continuity; vacuum-matter exchange adds
+-- O(nu) terms to it that this audit does not model.
+import cosmology.derivation_tower.perturbations
+import std.cosmology.growth
+
+theory running_vacuum_growth {
+  om in [0.27, 0.33]
+  nu in [-0.005, 0.005]
+  sigma8 in [0.7, 0.88]
+  assume ontology.cand.running_vacuum, math.cand.rvm_expansion_positive, regime.cand.rvm_linear_growth
+  predict growth.desi_lrg2 = rvm_fsigma8(0.706, om, nu, sigma8)
+    assuming regime.velocity_index, regime.shapefit_response, math.cand.rvm_matter_era_growth, regime.cand.rvm_growth_start, numeric.cand.rvm_growth_rate_surrogate, numeric.cand.rvm_growth_tau_range, numeric.cand.rvm_fsigma8_surrogate
+  predict growth.s8 = lensing_amplitude(sigma8, om, 1 / 2)
+    assuming regime.s8_reduction
+}
+
+audit running_vacuum_growth against std.cosmology.growth

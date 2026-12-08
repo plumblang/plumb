@@ -40,6 +40,12 @@ fn every_example_checks_cleanly_with_one_finding_per_obligation() {
                         .map(|b| format!("std.cosmology.time_delays::{b}")),
                 );
             }
+            "cosmology/derivation_tower/growth_audit.plumb" => {
+                // Without Lean the growth block is blocked, so no joint block is formed.
+                declared.extend(
+                    ["growth_desi", "shear_s8"].map(|b| format!("std.cosmology.growth::{b}")),
+                );
+            }
             "gravity/varying_g_lunar_ranging.plumb" => {
                 declared.push("std.gravity.lunar_ranging::secular_drift".into());
             }
