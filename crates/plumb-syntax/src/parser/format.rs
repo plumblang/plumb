@@ -1,3 +1,4 @@
+use super::layout::{self, Doc};
 use super::{CMP_BP, POSTFIX_BP, binary_spec, cmp_spelling, unary_spec};
 use crate::ast::*;
 use crate::lexer::{Token, TokenKind, lex};
@@ -141,51 +142,23 @@ pub fn format(module: &Module, file: &SourceFile) -> String {
         tokens: &lexed.tokens,
         comments: module.comments.iter().copied().peekable(),
         previous: None,
+        attached: 0,
         output: String::new(),
     };
     for import in &module.imports {
-        let mut text = format!("import {}", import.path.dotted());
-        if !import.items.is_empty() {
-            let items = join(import.items.iter().map(|item| match &item.alias {
-                Some(alias) => format!("{} as {}", item.name.text, alias.text),
-                None => item.name.text.clone(),
-            }));
-            text.push_str(&format!(" ({items})"));
-        }
-        formatter.line(import.span, 0, false, text);
+        formatter.line(import.span, 0, false, |f| f.import(import));
     }
     let mut index = 0;
     let mut groups = module.groups.iter().peekable();
     while index < module.items.len() || groups.peek().is_some() {
         if let Some(group) = groups.next_if(|g| g.first == index) {
             let entries = &module.items[index..index + group.count];
-            formatter.header(
-                group.span,
-                entries.first().map(|i| i.span),
-                format!("{} {{", group.header),
-            );
+            let header = format!("{} {{", group.header);
+            formatter.header(group.span, entries.first().map(|i| i.span), |_| {
+                header.into()
+            });
             for item in entries {
-                let (mut text, doc) = match &item.kind {
-                    ItemKind::Role { name, ty, doc } => {
-                        (typed_label(role_leaf(&name.dotted()), ty), doc.as_ref())
-                    }
-                    ItemKind::Assumption {
-                        name, statement, ..
-                    } => (name.dotted(), statement.as_ref()),
-                    ItemKind::Unit {
-                        symbol,
-                        scale,
-                        authority,
-                    } => (
-                        unit_declaration_text(symbol, scale.as_ref()),
-                        Some(authority),
-                    ),
-                    _ => unreachable!(),
-                };
-                if let Some(doc) = doc {
-                    append_phrase(&mut text, &quoted(&doc.value));
-                }
-                formatter.clause(item.span, text);
+                formatter.clause(item.span, |f| f.group_entry(item));
             }
             formatter.close_block(group.span, 0);
             index += group.count;
@@ -220,18 +193,30 @@ struct Formatter<'a> {
     tokens: &'a [Token],
     comments: std::iter::Peekable<std::iter::Copied<std::slice::Iter<'a, Span>>>,
     previous: Option<Span>,
+    attached: usize,
     output: String,
 }
 
 impl Formatter<'_> {
-    fn line(&mut self, span: Span, indent: usize, section: bool, text: String) {
+    fn line(
+        &mut self,
+        span: Span,
+        indent: usize,
+        section: bool,
+        build: impl FnOnce(&mut Self) -> Doc,
+    ) {
         self.trailing_comment(span.start);
         if section && !self.output.is_empty() {
             self.output.push('\n');
         }
+        while let Some(comment) = self.comments.next_if(|comment| comment.start < span.start) {
+            self.comment(comment, indent);
+        }
+        let doc = build(self);
         while let Some(comment) = self.comments.next_if(|comment| comment.start < span.end) {
             self.comment(comment, indent);
         }
+        let text = layout::render(&doc, indent);
         self.push_line(indent, &text);
         self.previous = Some(span);
     }
@@ -263,7 +248,12 @@ impl Formatter<'_> {
         self.output.push_str(text);
     }
 
-    fn header(&mut self, item: Span, first_child: Option<Span>, text: String) {
+    fn header(
+        &mut self,
+        item: Span,
+        first_child: Option<Span>,
+        build: impl FnOnce(&mut Self) -> Doc,
+    ) {
         let mut span = item;
         if let Some(child) = first_child {
             let at = self
@@ -273,11 +263,11 @@ impl Formatter<'_> {
                 span.end = previous.span.end;
             }
         }
-        self.line(span, 0, true, text);
+        self.line(span, 0, true, build);
     }
 
-    fn clause(&mut self, span: Span, text: String) {
-        self.line(span, 2, false, text);
+    fn clause(&mut self, span: Span, build: impl FnOnce(&mut Self) -> Doc) {
+        self.line(span, 2, false, build);
     }
 
     fn block_open(&self, span: Span) -> Span {
@@ -294,8 +284,220 @@ impl Formatter<'_> {
             Span::new(span.file, span.end - 1, span.end),
             indent,
             false,
-            "}".into(),
+            |_| "}".into(),
         );
+    }
+
+    fn sep(&mut self, at: u32, flat: &'static str) -> Doc {
+        let mut parts = Vec::new();
+        while let Some(comment) = self.comments.next_if(|comment| comment.start < at) {
+            self.attached += 1;
+            let text = self.file.slice(comment).trim_end();
+            if parts.is_empty() && self.follows_token(comment) {
+                parts.push(format!(" {text}").into());
+            } else {
+                if parts.is_empty() {
+                    parts.push(Doc::HardLine);
+                }
+                parts.push(text.into());
+            }
+            parts.push(Doc::HardLine);
+        }
+        if parts.is_empty() {
+            Doc::Break(flat)
+        } else {
+            Doc::Concat(parts)
+        }
+    }
+
+    fn closer(&self, after: u32) -> u32 {
+        let at = self
+            .tokens
+            .partition_point(|token| token.span.start < after);
+        self.tokens.get(at).map_or(after, |token| token.span.end)
+    }
+
+    fn follows_token(&self, comment: Span) -> bool {
+        let at = self
+            .tokens
+            .partition_point(|token| token.span.start < comment.start);
+        at.checked_sub(1).is_some_and(|index| {
+            self.file.line_col(self.tokens[index].span.end).0 == self.file.line_col(comment.start).0
+        })
+    }
+
+    fn group(&self, mark: usize, body: impl Into<Doc>) -> Doc {
+        let body = body.into();
+        let flat = if self.attached == mark {
+            body.flat_text()
+        } else {
+            None
+        };
+        Doc::Group {
+            flat,
+            body: Box::new(body),
+        }
+    }
+
+    fn laid(&mut self, flat: String, build: impl FnOnce(&mut Self) -> Vec<Doc>) -> Doc {
+        let mark = self.attached;
+        let body = Doc::Concat(build(self));
+        if self.attached != mark {
+            return Doc::Group {
+                flat: None,
+                body: Box::new(body),
+            };
+        }
+        let spelled = body.flat_text();
+        debug_assert_eq!(spelled.as_deref(), Some(flat.as_str()));
+        if spelled.as_deref() != Some(flat.as_str()) {
+            return flat.into();
+        }
+        Doc::Group {
+            flat: Some(flat),
+            body: Box::new(body),
+        }
+    }
+
+    fn hanging<T>(
+        &mut self,
+        items: &[T],
+        start: impl Fn(&T) -> u32,
+        mut element: impl FnMut(&mut Self, &T) -> Doc,
+    ) -> Doc {
+        let Some((first, rest)) = items.split_first() else {
+            return Doc::Text(String::new());
+        };
+        let mark = self.attached;
+        let first = element(self, first);
+        let mut tail = Vec::new();
+        for item in rest {
+            tail.push(",".into());
+            tail.push(self.sep(start(item), " "));
+            tail.push(element(self, item));
+        }
+        self.group(mark, vec![first, Doc::nest(tail)])
+    }
+
+    fn block<T>(
+        &mut self,
+        open: String,
+        items: &[T],
+        start: impl Fn(&T) -> u32,
+        mut element: impl FnMut(&mut Self, &T) -> Doc,
+        end: u32,
+        close: &str,
+    ) -> Doc {
+        let mark = self.attached;
+        let mut inner = Vec::new();
+        for (index, item) in items.iter().enumerate() {
+            if index > 0 {
+                inner.push(",".into());
+            }
+            inner.push(self.sep(start(item), if index == 0 { "" } else { " " }));
+            inner.push(element(self, item));
+        }
+        let close_slot = self.sep(end, "");
+        self.group(
+            mark,
+            vec![open.into(), Doc::nest(inner), close_slot, close.into()],
+        )
+    }
+
+    fn paths(&mut self, paths: &[Path]) -> Doc {
+        self.hanging(
+            paths,
+            |path| path.span.start,
+            |_, path| path.dotted().into(),
+        )
+    }
+
+    fn exprs(&mut self, exprs: &[Expr]) -> Doc {
+        self.hanging(exprs, |expr| expr.span.start, |f, expr| f.expr(expr, 0))
+    }
+
+    fn tail_paths(&mut self, parts: &mut Vec<Doc>, keyword: &str, paths: &[Path]) {
+        if !paths.is_empty() {
+            parts.push(format!(" {keyword} ").into());
+            parts.push(self.paths(paths));
+        }
+    }
+
+    fn statement(parts: &mut Vec<Doc>, statement: Option<&StrLit>) {
+        if let Some(statement) = statement {
+            parts.push(Doc::nest(vec![
+                Doc::Break(" "),
+                quoted(&statement.value).into(),
+            ]));
+        }
+    }
+
+    fn import(&mut self, import: &Import) -> Doc {
+        let mut flat = format!("import {}", import.path.dotted());
+        let items = |item: &ImportItem| match &item.alias {
+            Some(alias) => format!("{} as {}", item.name.text, alias.text),
+            None => item.name.text.clone(),
+        };
+        if !import.items.is_empty() {
+            flat.push_str(&format!(" ({})", join(import.items.iter().map(items))));
+        }
+        self.laid(flat, |f| {
+            let mut parts = vec![format!("import {}", import.path.dotted()).into()];
+            if !import.items.is_empty() {
+                parts.push(" ".into());
+                parts.push(f.block(
+                    "(".into(),
+                    &import.items,
+                    |item| item.span.start,
+                    |_, item| items(item).into(),
+                    import.span.end,
+                    ")",
+                ));
+            }
+            parts
+        })
+    }
+
+    fn group_entry(&mut self, item: &Item) -> Doc {
+        let (head, unit, doc) = match &item.kind {
+            ItemKind::Role { name, ty, doc } => (
+                typed_label(role_leaf(&name.dotted()), ty),
+                None,
+                doc.as_ref(),
+            ),
+            ItemKind::Assumption {
+                name, statement, ..
+            } => (name.dotted(), None, statement.as_ref()),
+            ItemKind::Unit {
+                symbol,
+                scale,
+                authority,
+            } => (
+                unit_declaration_text(symbol, scale.as_ref()),
+                Some((symbol, scale.as_ref())),
+                Some(authority),
+            ),
+            _ => unreachable!(),
+        };
+        let mut flat = head.clone();
+        if let Some(doc) = doc {
+            append_phrase(&mut flat, &quoted(&doc.value));
+        }
+        self.laid(flat, |f| {
+            let mut parts = vec![match unit {
+                Some((symbol, scale)) => f.unit_declaration(symbol, scale),
+                None => head.into(),
+            }];
+            Self::statement(&mut parts, doc);
+            parts
+        })
+    }
+
+    fn unit_declaration(&mut self, symbol: &Ident, scale: Option<&Expr>) -> Doc {
+        match scale {
+            Some(scale) => vec![format!("{} = ", symbol.text).into(), self.expr(scale, 0)].into(),
+            None => symbol.text.clone().into(),
+        }
     }
 
     fn item(&mut self, item: &Item, predictions: &[Item]) {
@@ -311,60 +513,60 @@ impl Formatter<'_> {
                 if let Some(statement) = statement {
                     append_phrase(&mut text, &quoted(&statement.value));
                 }
-                self.header(span, None, text);
+                self.header(span, None, |f| {
+                    f.laid(text, |_| {
+                        let mut parts =
+                            vec![format!("assumption {}: {}", name.dotted(), kind.text).into()];
+                        Self::statement(&mut parts, statement.as_ref());
+                        parts
+                    })
+                });
                 if let Some(states) = states {
-                    self.clause(span, format!("states {}", prop_text(states)));
+                    self.clause(span, |f| {
+                        f.laid(format!("states {}", prop_text(states)), |f| {
+                            vec!["states ".into(), f.prop(states)]
+                        })
+                    });
                 }
             }
-            ItemKind::Catalogue { name, statement } => self.header(
-                span,
-                None,
-                format!("catalogue {}: {}", name.text, quoted(&statement.value)),
-            ),
+            ItemKind::Catalogue { name, statement } => self.header(span, None, |f| {
+                f.laid(
+                    format!("catalogue {}: {}", name.text, quoted(&statement.value)),
+                    |_| {
+                        let mut parts = vec![format!("catalogue {}:", name.text).into()];
+                        Self::statement(&mut parts, Some(statement));
+                        parts
+                    },
+                )
+            }),
             ItemKind::Release {
                 name,
                 statement,
                 objects,
                 covariance,
             } => {
-                self.header(
-                    span,
-                    None,
-                    format!("release {}: {}", name.text, quoted(&statement.value)),
-                );
+                self.header(span, None, |f| {
+                    f.laid(
+                        format!("release {}: {}", name.text, quoted(&statement.value)),
+                        |_| {
+                            let mut parts = vec![format!("release {}:", name.text).into()];
+                            Self::statement(&mut parts, Some(statement));
+                            parts
+                        },
+                    )
+                });
                 for (key, path) in [("objects", objects), ("covariance", covariance)] {
                     if let Some(path) = path {
-                        self.clause(path.span, format!("{key} {}", path.dotted()));
+                        let text = format!("{key} {}", path.dotted());
+                        self.clause(path.span, |_| text.into());
                     }
                 }
             }
             ItemKind::Artifact { name, ty, pins } => {
-                self.header(
-                    span,
-                    pins.first().map(|pin| pin.span),
-                    format!("artifact {}: {}", name.text, type_text(ty)),
-                );
+                let header = format!("artifact {}: {}", name.text, type_text(ty));
+                self.header(span, pins.first().map(|pin| pin.span), |_| header.into());
                 for pin in pins {
-                    let text = match &pin.node {
-                        Pin::Delimiter(s) => format!("delimiter {}", quoted(&s.value)),
-                        Pin::Objects(s) => format!("objects {}", quoted(&s.value)),
-                        Pin::Hdu(HduPin::Index(index)) => format!("hdu {index}"),
-                        Pin::Hdu(HduPin::Name(s)) => format!("hdu {}", quoted(&s.value)),
-                        Pin::Labels(v) => format!(
-                            "labels {}",
-                            v.iter()
-                                .map(|s| quoted(&s.value))
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ),
-                        Pin::Layout(l) => format!("layout {}", l.text),
-                        Pin::From(path) => format!("from {}", quoted(&path.value)),
-                        Pin::Release(path) => format!("release {}", path.dotted()),
-                        Pin::Axes(path) => format!("axes {}", paths_text(path)),
-                        Pin::Rows(count) => format!("rows {count}"),
-                        Pin::Includes(paths) => format!("includes {}", paths_text(paths)),
-                    };
-                    self.clause(pin.span, text);
+                    self.clause(pin.span, |f| f.pin(&pin.node));
                 }
             }
             ItemKind::Table {
@@ -372,16 +574,20 @@ impl Formatter<'_> {
                 columns,
                 rows,
             } => {
-                self.header(
-                    span,
-                    rows.first().map(|row| row.span),
-                    format!("table {}({})", name.text, idents_text(columns)),
-                );
+                let header = format!("table {}({})", name.text, idents_text(columns));
+                self.header(span, rows.first().map(|row| row.span), |_| header.into());
                 for row in rows {
-                    self.clause(
-                        row.span,
-                        format!("| {} => {}", row.label.text, exprs_text(&row.cells)),
-                    );
+                    self.clause(row.span, |f| {
+                        f.laid(
+                            format!("| {} => {}", row.label.text, exprs_text(&row.cells)),
+                            |f| {
+                                vec![
+                                    format!("| {} => ", row.label.text).into(),
+                                    f.exprs(&row.cells),
+                                ]
+                            },
+                        )
+                    });
                 }
             }
             ItemKind::Nuisance {
@@ -390,14 +596,16 @@ impl Formatter<'_> {
                 prior,
                 assuming,
             } => {
-                let mut text = format!(
-                    "nuisance {}: {} ~ {}",
-                    name.text,
-                    type_text(ty),
-                    expr_text(prior, 0)
-                );
+                let head = format!("nuisance {}: {} ~ ", name.text, type_text(ty));
+                let mut text = format!("{head}{}", expr_text(prior, 0));
                 append_paths(&mut text, "assuming", assuming);
-                self.header(span, None, text);
+                self.header(span, None, |f| {
+                    f.laid(text, |f| {
+                        let mut parts = vec![head.into(), f.expr(prior, 0)];
+                        f.tail_paths(&mut parts, "assuming", assuming);
+                        parts
+                    })
+                });
             }
             ItemKind::Convention {
                 name,
@@ -405,16 +613,18 @@ impl Formatter<'_> {
                 value,
                 authority,
             } => {
-                let mut text = format!(
-                    "convention {}: {} = {}",
-                    name.text,
-                    type_text(ty),
-                    expr_text(value, 0)
-                );
+                let head = format!("convention {}: {} = ", name.text, type_text(ty));
+                let mut text = format!("{head}{}", expr_text(value, 0));
                 if let Some(authority) = authority {
                     append_phrase(&mut text, &quoted(&authority.value));
                 }
-                self.header(span, None, text);
+                self.header(span, None, |f| {
+                    f.laid(text, |f| {
+                        let mut parts = vec![head.into(), f.expr(value, 0)];
+                        Self::statement(&mut parts, authority.as_ref());
+                        parts
+                    })
+                });
             }
             ItemKind::Unit {
                 symbol,
@@ -423,7 +633,14 @@ impl Formatter<'_> {
             } => {
                 let mut text = format!("unit {}", unit_declaration_text(symbol, scale.as_ref()));
                 append_phrase(&mut text, &quoted(&authority.value));
-                self.header(span, None, text);
+                self.header(span, None, |f| {
+                    f.laid(text, |f| {
+                        let mut parts =
+                            vec!["unit ".into(), f.unit_declaration(symbol, scale.as_ref())];
+                        Self::statement(&mut parts, Some(authority));
+                        parts
+                    })
+                });
             }
             ItemKind::Bounded {
                 name,
@@ -432,7 +649,14 @@ impl Formatter<'_> {
             } => {
                 let mut text = format!("bounded {}: {}", name.text, expr_text(bound, 0));
                 append_paths(&mut text, "assuming", assuming);
-                self.header(span, None, text);
+                self.header(span, None, |f| {
+                    f.laid(text, |f| {
+                        let mut parts =
+                            vec![format!("bounded {}: ", name.text).into(), f.expr(bound, 0)];
+                        f.tail_paths(&mut parts, "assuming", assuming);
+                        parts
+                    })
+                });
             }
             ItemKind::Observable {
                 layer,
@@ -441,20 +665,21 @@ impl Formatter<'_> {
                 stages,
                 reading,
             } => {
-                let mut header = format!(
+                let head = format!(
                     "{} {}: {}",
                     layer_spelling(*layer),
                     name.text,
                     observable_type_text(ty)
                 );
+                let mut text = head.clone();
                 let tail = if let Some(reading) = reading {
-                    header.push_str(&format!(
+                    text.push_str(&format!(
                         " = {} +- {}",
                         expr_text(&reading.center, 0),
                         expr_text(&reading.sigma, 0)
                     ));
                     if let Some(unit) = &reading.unit {
-                        append_phrase(&mut header, &unit_text(unit));
+                        append_phrase(&mut text, &unit_text(unit));
                     }
                     &stages[2..]
                 } else {
@@ -469,32 +694,62 @@ impl Formatter<'_> {
                         }]
                     );
                 if braced {
-                    header.push_str(" {");
+                    text.push_str(" {");
                 }
-                self.header(span, tail.first().map(|s| s.span), header);
+                self.header(span, tail.first().map(|s| s.span), |f| {
+                    f.laid(text, |f| {
+                        let mut parts = vec![head.into()];
+                        if let Some(reading) = reading {
+                            parts.push(" = ".into());
+                            parts.push(f.expr(&reading.center, 0));
+                            parts.push(" +- ".into());
+                            parts.push(f.expr(&reading.sigma, 0));
+                            if let Some(unit) = &reading.unit {
+                                parts.push(format!(" {}", unit_text(unit)).into());
+                            }
+                        }
+                        if braced {
+                            parts.push(" {".into());
+                        }
+                        parts
+                    })
+                });
                 for stage in tail {
-                    self.clause(stage.span, stage_text(&stage.node));
+                    self.clause(stage.span, |f| f.stage(&stage.node));
                 }
                 if braced {
                     self.close_block(span, 0);
                 }
             }
             ItemKind::Role { name, ty, doc } => {
-                let mut text = format!("role {}", typed_label(&name.dotted(), ty));
+                let head = format!("role {}", typed_label(&name.dotted(), ty));
+                let mut text = head.clone();
                 if let Some(doc) = doc {
                     append_phrase(&mut text, &quoted(&doc.value));
                 }
-                self.header(span, None, text);
+                self.header(span, None, |f| {
+                    f.laid(text, |_| {
+                        let mut parts = vec![head.into()];
+                        Self::statement(&mut parts, doc.as_ref());
+                        parts
+                    })
+                });
             }
-            ItemKind::AssumptionBundle { name, assumptions } => self.header(
-                span,
-                None,
-                format!(
-                    "assumptions {} = {}",
-                    name.dotted(),
-                    paths_text(assumptions)
-                ),
-            ),
+            ItemKind::AssumptionBundle { name, assumptions } => self.header(span, None, |f| {
+                f.laid(
+                    format!(
+                        "assumptions {} = {}",
+                        name.dotted(),
+                        paths_text(assumptions)
+                    ),
+                    |f| {
+                        vec![
+                            format!("assumptions {} = ", name.dotted()).into(),
+                            f.paths(assumptions),
+                        ]
+                    },
+                )
+            }),
             ItemKind::Mixin {
                 name,
                 members,
@@ -526,7 +781,7 @@ impl Formatter<'_> {
                 }
                 self.theory_body(span, header, members, predictions, *variant);
             }
-            ItemKind::Def(def) => self.header(span, None, def_text(def)),
+            ItemKind::Def(def) => self.header(span, None, |f| f.def(def, "")),
             ItemKind::Predict { .. } => unreachable!("predictions belong to a theory"),
             ItemKind::Fit(fit) => {
                 let mut model = fit.model.dotted();
@@ -542,23 +797,29 @@ impl Formatter<'_> {
                 let mut clauses: Vec<_> = fit
                     .clauses
                     .iter()
-                    .map(|c| (c.span, fit_clause_text(&c.node)))
-                    .chain(fit.judges.iter().map(|j| (j.span, judge_text(&j.node))))
+                    .map(|c| (c.span, Some(&c.node), None))
+                    .chain(fit.judges.iter().map(|j| (j.span, None, Some(&j.node))))
                     .collect();
-                clauses.sort_by_key(|(span, _)| span.start);
+                clauses.sort_by_key(|(span, ..)| span.start);
+                let header = format!(
+                    "fit {}: {} ~ {model}",
+                    fit.name.text,
+                    paths_text(&fit.observed)
+                );
                 self.header(
                     span,
                     Some(clauses.first().map_or(fit.method.span, |c| c.0)),
-                    format!(
-                        "fit {}: {} ~ {model}",
-                        fit.name.text,
-                        paths_text(&fit.observed)
-                    ),
+                    |_| header.into(),
                 );
-                for (at, line) in clauses {
-                    self.clause(at, line);
+                for (at, clause, judge) in clauses {
+                    self.clause(at, |f| match (clause, judge) {
+                        (Some(clause), _) => f.fit_clause(clause),
+                        (_, Some(judge)) => f.judge(judge),
+                        _ => unreachable!(),
+                    });
                 }
-                self.clause(fit.method.span, format!("by {}", fit.method.name.text));
+                let method = format!("by {}", fit.method.name.text);
+                self.clause(fit.method.span, |_| method.into());
             }
             ItemKind::Correlated {
                 name,
@@ -566,16 +827,18 @@ impl Formatter<'_> {
                 cov,
                 assuming,
             } => {
-                let mut text = format!(
-                    "correlated {}: {} cov {}",
-                    name.text,
-                    paths_text(pair),
-                    expr_text(cov, 0)
-                );
+                let head = format!("correlated {}: {} cov ", name.text, paths_text(pair));
+                let mut text = format!("{head}{}", expr_text(cov, 0));
                 if !assuming.is_empty() {
                     text.push_str(&format!(" assuming {}", paths_text(assuming)));
                 }
-                self.header(span, None, text);
+                self.header(span, None, |f| {
+                    f.laid(text, |f| {
+                        let mut parts = vec![head.into(), f.expr(cov, 0)];
+                        f.tail_paths(&mut parts, "assuming", assuming);
+                        parts
+                    })
+                });
             }
             ItemKind::Rule {
                 name,
@@ -592,19 +855,32 @@ impl Formatter<'_> {
                     paths_text(inputs),
                     paths_text(targets)
                 );
-                self.mapping(span, text, targets, (requires, grants), valid_when, arms);
+                let header = |f: &mut Self| {
+                    f.laid(text, |f| {
+                        vec![
+                            format!("rule {}: ", name.text).into(),
+                            f.block(
+                                "(".into(),
+                                inputs,
+                                |path| path.span.start,
+                                |_, path| path.dotted().into(),
+                                targets[0].span.start,
+                                ")",
+                            ),
+                            " -> ".into(),
+                            f.paths(targets),
+                        ]
+                    })
+                };
+                self.mapping(span, header, targets, (requires, grants), valid_when, arms);
             }
             ItemKind::Condition { name, params, body } => {
-                self.header(
-                    span,
-                    None,
-                    format!(
-                        "condition {}{} = {}",
-                        name.text,
-                        params_text(params),
-                        prop_text(body)
-                    ),
-                );
+                self.header(span, None, |f| {
+                    let head = format!("condition {}{} =", name.text, params_text(params));
+                    f.laid(format!("{head} {}", prop_text(body)), |f| {
+                        vec![head.into(), Doc::nest(vec![Doc::Break(" "), f.prop(body)])]
+                    })
+                });
             }
             ItemKind::Claim {
                 name,
@@ -613,26 +889,31 @@ impl Formatter<'_> {
                 judges,
                 method,
             } => {
-                let goal = match goal {
-                    None => {
-                        let text =
-                            format!("claim {} discharges {}", name.text, paths_text(discharges));
-                        self.obligation(span, text, judges, method);
-                        return;
-                    }
-                    Some(Goal::Prop(prop)) => prop_text(prop),
-                    Some(Goal::Relation {
-                        subject,
-                        verb,
-                        condition,
-                    }) => format!(
-                        "{} {} {}",
-                        expr_text(subject, 0),
-                        verb_spelling(*verb),
-                        expr_text(condition, 0)
-                    ),
+                let Some(goal) = goal else {
+                    let text = format!("claim {} discharges {}", name.text, paths_text(discharges));
+                    self.obligation(span, |_| text.into(), judges, method);
+                    return;
                 };
-                let text = format!("claim {}: {goal}", name.text);
+                let head = format!("claim {}: ", name.text);
+                let text = format!("{head}{}", goal_text(goal));
+                let header = |f: &mut Self| {
+                    f.laid(text, |f| {
+                        let mut parts = vec![head.into()];
+                        match goal {
+                            Goal::Prop(prop) => parts.push(f.prop(prop)),
+                            Goal::Relation {
+                                subject,
+                                verb,
+                                condition,
+                            } => {
+                                parts.push(f.expr(subject, 0));
+                                parts.push(format!(" {} ", verb_spelling(*verb)).into());
+                                parts.push(f.expr(condition, 0));
+                            }
+                        }
+                        parts
+                    })
+                };
                 if let (Some(first), Some(last)) = (discharges.first(), discharges.last()) {
                     let keyword = self
                         .tokens
@@ -642,14 +923,18 @@ impl Formatter<'_> {
                         Span::new(span.file, self.tokens[keyword].span.start, last.span.end);
                     let split = judges.partition_point(|judge| judge.span.start < clause.start);
                     let child = if split > 0 { judges[0].span } else { clause };
-                    self.header(span, Some(child), text);
+                    self.header(span, Some(child), header);
                     for judge in &judges[..split] {
-                        self.clause(judge.span, judge_text(&judge.node));
+                        self.clause(judge.span, |f| f.judge(&judge.node));
                     }
-                    self.clause(clause, format!("discharges {}", paths_text(discharges)));
+                    self.clause(clause, |f| {
+                        f.laid(format!("discharges {}", paths_text(discharges)), |f| {
+                            vec!["discharges ".into(), f.paths(discharges)]
+                        })
+                    });
                     self.clauses(&judges[split..], method);
                 } else {
-                    self.obligation(span, text, judges, method);
+                    self.obligation(span, header, judges, method);
                 }
             }
             ItemKind::Compare {
@@ -659,72 +944,75 @@ impl Formatter<'_> {
                 judges,
                 method,
             } => {
+                let text = format!(
+                    "compare {}: {} ~ {}",
+                    name.text,
+                    paths_text(observed),
+                    expr_text(model, 0)
+                );
                 self.obligation(
                     span,
-                    format!(
-                        "compare {}: {} ~ {}",
-                        name.text,
-                        paths_text(observed),
-                        expr_text(model, 0)
-                    ),
+                    |f| {
+                        f.laid(text, |f| {
+                            vec![
+                                format!("compare {}: ", name.text).into(),
+                                f.paths(observed),
+                                " ~ ".into(),
+                                f.expr(model, 0),
+                            ]
+                        })
+                    },
                     judges,
                     method,
                 );
             }
             ItemKind::Scope { name, entries } => {
-                self.header(
-                    span,
-                    entries.first().map(|entry| entry.span),
-                    format!("scope {} {{", name.dotted()),
-                );
+                let header = format!("scope {} {{", name.dotted());
+                self.header(span, entries.first().map(|entry| entry.span), |_| {
+                    header.into()
+                });
                 for entry in entries {
-                    let text = match &entry.node {
-                        ScopeEntry::AuditBlock {
-                            name,
-                            observed,
-                            accept,
-                            replacements,
-                            after,
-                        } => {
-                            let mut text = format!("check {}: {}", name.text, paths_text(observed));
-                            if accept.is_empty() {
-                                text.push_str(" by exclusion_contour");
-                            } else {
-                                text.push_str(" accept ");
-                                text.push_str(&exprs_text(accept));
-                            }
-                            for budget in replacements {
-                                text.push(' ');
-                                text.push_str(&replacement_budget_text(budget));
-                            }
-                            append_paths(&mut text, "after", after);
-                            text
-                        }
-                        ScopeEntry::Obligation { target, after } => {
-                            let mut text = format!("check {}", target.dotted());
-                            append_paths(&mut text, "after", after);
-                            text
-                        }
-                        ScopeEntry::Policy(policy) => policy.text(),
-                        ScopeEntry::Open { name, phenomenon } => {
-                            format!("open {} {}", name.dotted(), quoted(&phenomenon.value))
-                        }
-                        ScopeEntry::Note { name, text } => match name {
-                            Some(name) => format!("note {} {}", name.dotted(), quoted(&text.value)),
-                            None => format!("note {}", quoted(&text.value)),
-                        },
-                    };
-                    self.clause(entry.span, text);
+                    self.clause(entry.span, |f| f.scope_entry(&entry.node));
                 }
                 self.close_block(span, 0);
             }
-            ItemKind::Audit { theory, scope } => self.header(
-                span,
-                None,
-                format!("audit {} against {}", theory.dotted(), scope.dotted()),
-            ),
+            ItemKind::Audit { theory, scope } => {
+                let text = format!("audit {} against {}", theory.dotted(), scope.dotted());
+                self.header(span, None, |_| text.into());
+            }
             ItemKind::Error => {}
         }
+    }
+
+    fn pin(&mut self, pin: &Pin) -> Doc {
+        let text = match pin {
+            Pin::Delimiter(s) => format!("delimiter {}", quoted(&s.value)),
+            Pin::Objects(s) => format!("objects {}", quoted(&s.value)),
+            Pin::Hdu(HduPin::Index(index)) => format!("hdu {index}"),
+            Pin::Hdu(HduPin::Name(s)) => format!("hdu {}", quoted(&s.value)),
+            Pin::Labels(v) => format!(
+                "labels {}",
+                v.iter()
+                    .map(|s| quoted(&s.value))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Pin::Layout(l) => format!("layout {}", l.text),
+            Pin::From(path) => format!("from {}", quoted(&path.value)),
+            Pin::Release(path) => format!("release {}", path.dotted()),
+            Pin::Axes(path) => format!("axes {}", paths_text(path)),
+            Pin::Rows(count) => format!("rows {count}"),
+            Pin::Includes(paths) => format!("includes {}", paths_text(paths)),
+        };
+        self.laid(text.clone(), |f| match pin {
+            Pin::Labels(labels) => vec![
+                "labels ".into(),
+                f.hanging(labels, |s| s.span.start, |_, s| quoted(&s.value).into()),
+            ],
+            Pin::Axes(paths) => vec!["axes ".into(), f.paths(paths)],
+            Pin::Includes(paths) => vec!["includes ".into(), f.paths(paths)],
+            _ => vec![text.into()],
+        })
     }
 
     fn theory_body(
@@ -744,29 +1032,108 @@ impl Formatter<'_> {
             .into_iter()
             .chain(predictions.peek().map(|p| p.span))
             .min();
-        self.header(span, first, header);
+        self.header(span, first, |_| header.into());
         while members.peek().is_some() || predictions.peek().is_some() {
             if let Some(member) = members.next_if(|m| {
                 predictions
                     .peek()
                     .is_none_or(|p| m.span.start < p.span.start)
             }) {
-                let text = match &member.node {
-                    Member::Param(p) if variant => format!("free {}", param_text(p)),
-                    Member::Param(p) => param_text(p),
-                    Member::Assume(paths) => format!("assume {}", paths_text(paths)),
-                    Member::Relax(paths) => format!("relax {}", paths_text(paths)),
-                    Member::Include(path) => format!("include {}", path.dotted()),
-                    Member::Where(expr) => format!("where {}", expr_text(expr, 0)),
-                    Member::Def(def) if variant => format!("swap {}", def_text(def)),
-                    Member::Def(def) => def_text(def),
-                };
-                self.clause(member.span, text);
+                self.clause(member.span, |f| f.member(&member.node, variant));
             } else if let Some(prediction) = predictions.next() {
                 self.prediction(prediction, variant);
             }
         }
         self.close_block(span, 0);
+    }
+
+    fn member(&mut self, member: &Member, variant: bool) -> Doc {
+        match member {
+            Member::Param(p) => {
+                let prefix = if variant { "free " } else { "" };
+                self.laid(format!("{prefix}{}", param_text(p)), |f| {
+                    vec![prefix.into(), f.param(p)]
+                })
+            }
+            Member::Assume(paths) | Member::Relax(paths) => {
+                let keyword = if matches!(member, Member::Assume(_)) {
+                    "assume"
+                } else {
+                    "relax"
+                };
+                self.laid(format!("{keyword} {}", paths_text(paths)), |f| {
+                    vec![format!("{keyword} ").into(), f.paths(paths)]
+                })
+            }
+            Member::Include(path) => format!("include {}", path.dotted()).into(),
+            Member::Where(expr) => self.laid(format!("where {}", expr_text(expr, 0)), |f| {
+                vec!["where ".into(), f.expr(expr, 0)]
+            }),
+            Member::Def(def) => self.def(def, if variant { "swap " } else { "" }),
+        }
+    }
+
+    fn param(&mut self, param: &Param) -> Doc {
+        if let Some((lo, hi)) = &param.bounds
+            && let Type::Unit(unit) = &param.ty
+            && bound_magnitude(lo, unit).is_some()
+            && bound_magnitude(hi, unit).is_some()
+        {
+            return param_text(param).into();
+        }
+        let Some(call) = &param.backend else {
+            return param_text(param).into();
+        };
+        let name = match &param.axis {
+            Some(axis) => format!(
+                "{}({} in {})",
+                param.name.text,
+                axis.var.text,
+                expr_text(&axis.range, 0)
+            ),
+            None => param.name.text.clone(),
+        };
+        let mut parts = vec![
+            format!("{} from ", typed_label(&name, &param.ty)).into(),
+            self.expr(call, 0),
+        ];
+        if let Some((lo, hi)) = &param.bounds {
+            parts.push(format!(" in [{}, {}]", expr_text(lo, 0), expr_text(hi, 0)).into());
+        }
+        parts.into()
+    }
+
+    fn def(&mut self, def: &Def, prefix: &str) -> Doc {
+        let mut head = format!("{prefix}def {}{}", def.name.text, params_text(&def.params));
+        if let Some(ty) = &def.ty {
+            head.push_str(": ");
+            head.push_str(&type_text(ty));
+        }
+        self.laid(format!("{prefix}{}", def_text(def)), |f| {
+            let mut parts = vec![head.into()];
+            if let Some(guard) = &def.guard {
+                parts.push(" when ".into());
+                parts.push(f.expr(guard, 0));
+            }
+            parts.push(" =".into());
+            let slot = f.sep(def.body.span.start, " ");
+            parts.push(Doc::nest(vec![slot, f.expr(&def.body, 0)]));
+            parts
+        })
+    }
+
+    fn arm(&mut self, arm: &Arm, prefix: &str) -> Doc {
+        let mut head = format!("{prefix}{}", arm.label.dotted());
+        if !arm.binders.is_empty() {
+            head.push_str(&format!("({})", idents_text(&arm.binders)));
+        }
+        self.laid(format!("{prefix}{}", arm_text(arm)), |f| {
+            let slot = f.sep(arm.body.span.start, " ");
+            vec![
+                format!("{head} =").into(),
+                Doc::nest(vec![slot, f.expr(&arm.body, 0)]),
+            ]
+        })
     }
 
     fn prediction(&mut self, item: &Item, variant: bool) {
@@ -788,35 +1155,44 @@ impl Formatter<'_> {
         {
             self.clause(
                 Span::new(item.span.file, item.span.start, arm.span.end),
-                format!("{keyword} {}", arm_text(arm)),
+                |f| f.arm(arm, &format!("{keyword} ")),
             );
             if let Some(g) = grants {
-                self.line(
-                    g.span,
-                    4,
-                    false,
-                    format!("assuming {}", paths_text(&g.node)),
-                );
+                self.line(g.span, 4, false, |f| {
+                    f.laid(format!("assuming {}", paths_text(&g.node)), |f| {
+                        vec!["assuming ".into(), f.paths(&g.node)]
+                    })
+                });
             }
         } else {
-            let mut header = if name.span == arms[0].label.span {
+            let head: String = if name.span == arms[0].label.span {
                 keyword.into()
             } else {
                 format!("{keyword} {id}")
             };
+            let mut text = head.clone();
             if let Some(g) = grants {
-                append_paths(&mut header, "assuming", &g.node);
+                append_paths(&mut text, "assuming", &g.node);
             }
-            header.push_str(" {");
+            text.push_str(" {");
             let open = self.block_open(item.span);
             self.line(
                 Span::new(item.span.file, item.span.start, open.end),
                 2,
                 false,
-                header,
+                |f| {
+                    f.laid(text, |f| {
+                        let mut parts = vec![head.into()];
+                        if let Some(g) = grants {
+                            f.tail_paths(&mut parts, "assuming", &g.node);
+                        }
+                        parts.push(" {".into());
+                        parts
+                    })
+                },
             );
             for arm in arms {
-                self.line(arm.span, 4, false, arm_text(arm));
+                self.line(arm.span, 4, false, |f| f.arm(arm, ""));
             }
             self.close_block(item.span, 2);
         }
@@ -825,7 +1201,7 @@ impl Formatter<'_> {
     fn mapping(
         &mut self,
         span: Span,
-        header: String,
+        header: impl FnOnce(&mut Self) -> Doc,
         targets: &[Path],
         assumptions: (&AssumptionClause, &AssumptionClause),
         valid_when: &[Expr],
@@ -839,20 +1215,21 @@ impl Formatter<'_> {
             .or_else(|| valid_when.first().map(|e| e.span))
             .or_else(|| arms.first().map(|arm| arm.span));
         self.header(span, first, header);
-        if let Some(requirement) = requires {
-            self.clause(
-                requirement.span,
-                format!("requires {}", paths_text(&requirement.node)),
-            );
-        }
-        if let Some(grants) = grants {
-            self.clause(grants.span, format!("grants {}", paths_text(&grants.node)));
+        for (keyword, clause) in [("requires", requires), ("grants", grants)] {
+            if let Some(clause) = clause {
+                self.clause(clause.span, |f| {
+                    f.laid(format!("{keyword} {}", paths_text(&clause.node)), |f| {
+                        vec![format!("{keyword} ").into(), f.paths(&clause.node)]
+                    })
+                });
+            }
         }
         for predicate in valid_when {
-            self.clause(
-                predicate.span,
-                format!("valid when {}", expr_text(predicate, 0)),
-            );
+            self.clause(predicate.span, |f| {
+                f.laid(format!("valid when {}", expr_text(predicate, 0)), |f| {
+                    vec!["valid when ".into(), f.expr(predicate, 0)]
+                })
+            });
         }
         let shorthand = matches!(
             (targets, arms),
@@ -860,35 +1237,534 @@ impl Formatter<'_> {
         );
         if shorthand {
             let arm = &arms[0];
-            self.clause(arm.body.span, format!("= {}", expr_text(&arm.body, 0)));
+            self.clause(arm.body.span, |f| {
+                f.laid(format!("= {}", expr_text(&arm.body, 0)), |f| {
+                    vec!["= ".into(), f.expr(&arm.body, 0)]
+                })
+            });
         } else {
             let open = self.block_open(span);
-            self.clause(open, "{".into());
+            self.clause(open, |_| "{".into());
             for arm in arms {
-                self.line(arm.span, 4, false, arm_text(arm));
+                self.line(arm.span, 4, false, |f| f.arm(arm, ""));
             }
             self.close_block(span, 2);
         }
     }
 
-    fn obligation(&mut self, span: Span, text: String, judges: &[Spanned<Judge>], method: &Method) {
+    fn obligation(
+        &mut self,
+        span: Span,
+        header: impl FnOnce(&mut Self) -> Doc,
+        judges: &[Spanned<Judge>],
+        method: &Method,
+    ) {
         self.header(
             span,
             Some(judges.first().map_or(method.span, |judge| judge.span)),
-            text,
+            header,
         );
         self.clauses(judges, method);
     }
 
     fn clauses(&mut self, judges: &[Spanned<Judge>], method: &Method) {
         for judge in judges {
-            self.clause(judge.span, judge_text(&judge.node));
+            self.clause(judge.span, |f| f.judge(&judge.node));
         }
         let mut text = format!("by {}", method.name.text);
         if let Some(arg) = &method.arg {
             append_phrase(&mut text, &method_arg_text(arg));
         }
-        self.clause(method.span, text);
+        self.clause(method.span, |_| text.into());
+    }
+
+    fn judge(&mut self, judge: &Judge) -> Doc {
+        self.laid(judge_text(judge), |f| match judge {
+            Judge::At(bindings) => vec!["at ".into(), f.bindings(bindings)],
+            Judge::Witness(bindings) => vec!["witness ".into(), f.bindings(bindings)],
+            Judge::Accept(expr) => vec!["accept ".into(), f.expr(expr, 0)],
+            Judge::Assuming(paths) => vec!["assuming ".into(), f.paths(paths)],
+            Judge::Expect { .. } => vec![judge_text(judge).into()],
+        })
+    }
+
+    fn bindings(&mut self, bindings: &[Binding]) -> Doc {
+        self.hanging(
+            bindings,
+            |binding| binding.name.span.start,
+            |f, binding| match &binding.value {
+                BindingValue::Exact(value) => {
+                    vec![format!("{} = ", binding.name.text).into(), f.expr(value, 0)].into()
+                }
+                BindingValue::Interval { lo, hi } => {
+                    format!("{} in {}", binding.name.text, interval_text(lo, hi)).into()
+                }
+            },
+        )
+    }
+
+    fn fit_clause(&mut self, clause: &FitClause) -> Doc {
+        self.laid(fit_clause_text(clause), |f| match clause {
+            FitClause::Emit(items) => vec![f.block(
+                "emit (".into(),
+                items,
+                |item| item.label.span.start,
+                |f, item| {
+                    vec![
+                        format!("{}: {} = ", item.label.text, item.role.dotted()).into(),
+                        f.expr(&item.expr, 0),
+                    ]
+                    .into()
+                },
+                f.closer(items.last().map_or(0, |item| item.expr.span.end)),
+                ")",
+            )],
+            _ => vec![fit_clause_text(clause).into()],
+        })
+    }
+
+    fn stage(&mut self, stage: &Stage) -> Doc {
+        self.laid(stage_text(stage), |f| match stage {
+            Stage::Value(expr) => vec!["value ".into(), f.expr(expr, 0)],
+            Stage::Transform { var, body } => {
+                vec![
+                    format!("transform {} => ", var.text).into(),
+                    f.expr(body, 0),
+                ]
+            }
+            Stage::Shared { nuisance, along } => vec![
+                format!("shared {} along ", nuisance.dotted()).into(),
+                f.expr(along, 0),
+            ],
+            Stage::Bounded { name, bound, along } => vec![
+                format!("bounded {}: ", name.text).into(),
+                f.expr(bound, 0),
+                " along ".into(),
+                f.expr(along, 0),
+            ],
+            Stage::NoNoise(paths) => vec!["noise none assuming ".into(), f.paths(paths)],
+            Stage::Noise { model, assuming } => {
+                let mut parts = vec!["noise ".into(), f.expr(model, 0)];
+                f.tail_paths(&mut parts, "assuming", assuming);
+                parts
+            }
+            Stage::Select { mode, predicate } => vec![
+                format!("select {} ", select_spelling(*mode)).into(),
+                f.expr(predicate, 0),
+            ],
+            Stage::Conditioned {
+                on,
+                requires,
+                valid_when,
+            } => {
+                let mut parts = vec![
+                    format!("conditioned on {} requires ", on.text).into(),
+                    f.paths(requires),
+                ];
+                if let Some(expr) = valid_when {
+                    parts.push(" valid when ".into());
+                    parts.push(f.expr(expr, 0));
+                }
+                parts
+            }
+            Stage::DerivedFrom(paths) => vec!["derived from ".into(), f.paths(paths)],
+            Stage::Assuming(paths) => vec!["assuming ".into(), f.paths(paths)],
+            Stage::Supersedes { target, unless } => vec![
+                format!("supersedes {} when not ", target.dotted()).into(),
+                f.paths(unless),
+            ],
+        })
+    }
+
+    fn scope_entry(&mut self, entry: &ScopeEntry) -> Doc {
+        self.laid(scope_entry_text(entry), |f| match entry {
+            ScopeEntry::AuditBlock {
+                name,
+                observed,
+                accept,
+                replacements,
+                after,
+            } => {
+                let mut parts = vec![format!("check {}: ", name.text).into(), f.paths(observed)];
+                if accept.is_empty() {
+                    parts.push(" by exclusion_contour".into());
+                } else {
+                    parts.push(" accept ".into());
+                    parts.push(f.exprs(accept));
+                }
+                for budget in replacements {
+                    parts.push(" when ".into());
+                    parts.push(f.paths(&budget.observed));
+                    parts.push(" accept ".into());
+                    parts.push(f.expr(&budget.accept, 0));
+                }
+                f.tail_paths(&mut parts, "after", after);
+                parts
+            }
+            ScopeEntry::Obligation { target, after } => {
+                let mut parts = vec![format!("check {}", target.dotted()).into()];
+                f.tail_paths(&mut parts, "after", after);
+                parts
+            }
+            ScopeEntry::Policy(ScopePolicy::Allow(paths)) => {
+                vec!["allow ".into(), f.paths(paths)]
+            }
+            ScopeEntry::Policy(ScopePolicy::ShareWitness(paths)) => {
+                vec!["share witness with ".into(), f.paths(paths)]
+            }
+            _ => vec![scope_entry_text(entry).into()],
+        })
+    }
+
+    fn prop(&mut self, prop: &Prop) -> Doc {
+        let mark = self.attached;
+        let body: Vec<Doc> = match prop {
+            Prop::Forall { var, domain, body } | Prop::Exists { var, domain, body } => vec![
+                format!(
+                    "{} {} in {},",
+                    quantifier_spelling(prop),
+                    var.text,
+                    domain_text(domain)
+                )
+                .into(),
+                Doc::nest(vec![Doc::Break(" "), self.prop(body)]),
+            ],
+            Prop::Limit { var, to, lhs, rhs } => vec![
+                format!("as {} -> ", var.text).into(),
+                self.expr(to, 0),
+                ", ".into(),
+                self.expr(lhs, 0),
+                " -> ".into(),
+                self.expr(rhs, 0),
+            ],
+            Prop::Invariant {
+                target,
+                vars,
+                images,
+            } => vec![
+                format!(
+                    "invariant {} under ({}) -> ",
+                    target.dotted(),
+                    idents_text(vars)
+                )
+                .into(),
+                self.block(
+                    "(".into(),
+                    images,
+                    |image| image.span.start,
+                    |f, image| f.expr(image, 0),
+                    self.closer(images.last().map_or(0, |image| image.span.end)),
+                    ")",
+                ),
+            ],
+            Prop::Ode(ode) => self.ode(ode),
+            Prop::Holds(expr) => return self.expr(expr, 0),
+        };
+        self.group(mark, body)
+    }
+
+    fn ode(&mut self, ode: &Ode) -> Vec<Doc> {
+        let mut equations = Vec::new();
+        for (index, equation) in ode.equations.iter().enumerate() {
+            if index > 0 {
+                equations.push(",".into());
+            }
+            equations.push(self.sep(equation.state.span.start, " "));
+            equations.push(self.ode_equation(equation));
+        }
+        let close = self.sep(ode.residual.span.start, " ");
+        vec![
+            format!("ode {} in {} {{", ode.var.text, domain_text(&ode.domain)).into(),
+            Doc::nest(equations),
+            close,
+            "} residual <= ".into(),
+            self.expr(&ode.residual, 0),
+            ", error <= ".into(),
+            self.expr(&ode.error, 0),
+        ]
+    }
+
+    fn ode_equation(&mut self, equation: &OdeEquation) -> Doc {
+        vec![
+            format!("{}' = ", equation.state.text).into(),
+            self.expr(&equation.rhs, 0),
+            " from ".into(),
+            self.expr(&equation.initial, 0),
+            " ~ ".into(),
+            self.expr(&equation.surrogate, 0),
+        ]
+        .into()
+    }
+
+    fn expr(&mut self, expr: &Expr, min_bp: u8) -> Doc {
+        let bp = match &expr.kind {
+            ExprKind::If { .. } | ExprKind::Let { .. } => 0,
+            ExprKind::Binary { op, .. } if *op != BinOp::Pow => binary_spec(*op).1,
+            ExprKind::Chain { .. } => CMP_BP,
+            ExprKind::Unary { op, .. } => unary_spec(*op).1,
+            ExprKind::Subscript { .. } | ExprKind::RowIndex { .. } | ExprKind::Index { .. } => {
+                POSTFIX_BP
+            }
+            ExprKind::Call { args, .. } if !args.is_empty() => u8::MAX,
+            ExprKind::Array(items) if !items.is_empty() => u8::MAX,
+            ExprKind::Fold { .. } | ExprKind::Lookup { .. } | ExprKind::Deriv { .. } => u8::MAX,
+            _ => return expr_text(expr, min_bp).into(),
+        };
+        let mark = self.attached;
+        let end = expr.span.end;
+        let inner = match &expr.kind {
+            ExprKind::If { .. } => self.if_chain(expr),
+            ExprKind::Let { .. } => self.let_chain(expr),
+            ExprKind::Binary { .. } => self.operator_chain(expr, bp),
+            ExprKind::Chain { first, links } => {
+                let first = self.expr(first, CMP_BP + 1);
+                let mut rest = Vec::new();
+                for (op, rhs) in links {
+                    rest.push(self.sep(rhs.span.start, " "));
+                    rest.push(format!("{} ", cmp_spelling(*op)).into());
+                    rest.push(self.expr(rhs, CMP_BP + 1));
+                }
+                vec![first, Doc::nest(rest)].into()
+            }
+            ExprKind::Unary { op, operand } => {
+                let prefix = match op {
+                    UnOp::Neg if expr_text(operand, bp).starts_with('-') => "- ",
+                    UnOp::Neg => "-",
+                    UnOp::Not => "not ",
+                };
+                vec![prefix.into(), self.expr(operand, bp)].into()
+            }
+            ExprKind::Subscript { base, index } | ExprKind::RowIndex { table: base, index } => {
+                vec![
+                    self.expr(base, POSTFIX_BP),
+                    "[".into(),
+                    self.expr(index, 0),
+                    "]".into(),
+                ]
+                .into()
+            }
+            ExprKind::Index { base, column } => vec![
+                self.expr(base, POSTFIX_BP),
+                format!("[{}]", quoted(&column.value)).into(),
+            ]
+            .into(),
+            ExprKind::Call { callee, args } => self.block(
+                format!("{}(", callee.display_name()),
+                args,
+                |arg| {
+                    arg.name
+                        .as_ref()
+                        .map_or(arg.value.span.start, |n| n.span.start)
+                },
+                |f, arg| match &arg.name {
+                    Some(name) => {
+                        vec![format!("{} = ", name.text).into(), f.expr(&arg.value, 0)].into()
+                    }
+                    None => f.expr(&arg.value, 0),
+                },
+                end,
+                ")",
+            ),
+            ExprKind::Array(items) => self.block(
+                "[".into(),
+                items,
+                |item| item.span.start,
+                |f, item| f.expr(item, 0),
+                end,
+                "]",
+            ),
+            ExprKind::Fold {
+                op,
+                var,
+                over,
+                body,
+            } => {
+                let open = self.sep(var.span.start, "");
+                let over = self.expr(over, 0);
+                let slot = self.sep(body.span.start, " ");
+                let body = self.expr(body, 0);
+                vec![
+                    format!("{}(", op.dotted()).into(),
+                    Doc::nest(vec![
+                        open,
+                        format!("{} in ", var.text).into(),
+                        over,
+                        ",".into(),
+                        slot,
+                        body,
+                    ]),
+                    self.sep(end, ""),
+                    ")".into(),
+                ]
+                .into()
+            }
+            ExprKind::Lookup {
+                var,
+                table,
+                predicate,
+                body,
+            } => {
+                let open = self.sep(var.span.start, "");
+                let table = self.expr(table, 0);
+                let predicate = self.expr(predicate, 0);
+                let slot = self.sep(body.span.start, " ");
+                let body = self.expr(body, 0);
+                vec![
+                    "lookup(".into(),
+                    Doc::nest(vec![
+                        open,
+                        format!("{} in ", var.text).into(),
+                        table,
+                        " where ".into(),
+                        predicate,
+                        ",".into(),
+                        slot,
+                        body,
+                    ]),
+                    self.sep(end, ""),
+                    ")".into(),
+                ]
+                .into()
+            }
+            ExprKind::Deriv { var, body } => {
+                let open = self.sep(var.span.start, "");
+                let slot = self.sep(body.span.start, " ");
+                let body = self.expr(body, 0);
+                vec![
+                    "deriv(".into(),
+                    Doc::nest(vec![open, format!("{},", var.dotted()).into(), slot, body]),
+                    self.sep(end, ""),
+                    ")".into(),
+                ]
+                .into()
+            }
+            _ => unreachable!("atoms return early"),
+        };
+        if bp < min_bp {
+            let close = self.sep(end, "");
+            self.group(
+                mark,
+                vec![
+                    "(".into(),
+                    Doc::nest(vec![Doc::Break(""), inner]),
+                    close,
+                    ")".into(),
+                ],
+            )
+        } else {
+            self.group(mark, inner)
+        }
+    }
+
+    fn if_chain(&mut self, expr: &Expr) -> Doc {
+        let mut parts = Vec::new();
+        let mut current = expr;
+        while let ExprKind::If { guard, yes, no } = &current.kind {
+            parts.push("if ".into());
+            parts.push(self.expr(guard, 0));
+            parts.push(" then".into());
+            let slot = self.sep(yes.span.start, " ");
+            parts.push(Doc::nest(vec![slot, self.expr(yes, 0)]));
+            parts.push(self.sep(no.span.start, " "));
+            if matches!(no.kind, ExprKind::If { .. }) {
+                parts.push("else ".into());
+            } else {
+                parts.push("else".into());
+                parts.push(Doc::nest(vec![Doc::Break(" "), self.expr(no, 0)]));
+            }
+            current = no.as_ref();
+        }
+        parts.into()
+    }
+
+    fn let_chain(&mut self, expr: &Expr) -> Doc {
+        let mut parts = Vec::new();
+        let mut current = expr;
+        while let ExprKind::Let { var, value, body } = &current.kind {
+            parts.push(format!("let {} = ", var.text).into());
+            parts.push(self.expr(value, 0));
+            parts.push(" in".into());
+            parts.push(self.sep(body.span.start, " "));
+            current = body.as_ref();
+        }
+        parts.push(self.expr(current, 0));
+        parts.into()
+    }
+
+    fn operator_chain(&mut self, expr: &Expr, level: u8) -> Doc {
+        let mut links = Vec::new();
+        let mut first = expr;
+        while let ExprKind::Binary { op, lhs, rhs } = &first.kind
+            && *op != BinOp::Pow
+            && binary_spec(*op).1 == level
+        {
+            links.push((*op, rhs.as_ref()));
+            first = lhs.as_ref();
+        }
+        let first = self.expr(first, level);
+        let mut rest = Vec::new();
+        for (op, rhs) in links.into_iter().rev() {
+            let (spelling, _, rbp) = binary_spec(op);
+            rest.push(self.sep(rhs.span.start, " "));
+            rest.push(format!("{spelling} ").into());
+            rest.push(self.expr(rhs, rbp));
+        }
+        vec![first, Doc::nest(rest)].into()
+    }
+}
+
+fn goal_text(goal: &Goal) -> String {
+    match goal {
+        Goal::Prop(prop) => prop_text(prop),
+        Goal::Relation {
+            subject,
+            verb,
+            condition,
+        } => format!(
+            "{} {} {}",
+            expr_text(subject, 0),
+            verb_spelling(*verb),
+            expr_text(condition, 0)
+        ),
+    }
+}
+
+fn scope_entry_text(entry: &ScopeEntry) -> String {
+    match entry {
+        ScopeEntry::AuditBlock {
+            name,
+            observed,
+            accept,
+            replacements,
+            after,
+        } => {
+            let mut text = format!("check {}: {}", name.text, paths_text(observed));
+            if accept.is_empty() {
+                text.push_str(" by exclusion_contour");
+            } else {
+                text.push_str(" accept ");
+                text.push_str(&exprs_text(accept));
+            }
+            for budget in replacements {
+                text.push(' ');
+                text.push_str(&replacement_budget_text(budget));
+            }
+            append_paths(&mut text, "after", after);
+            text
+        }
+        ScopeEntry::Obligation { target, after } => {
+            let mut text = format!("check {}", target.dotted());
+            append_paths(&mut text, "after", after);
+            text
+        }
+        ScopeEntry::Policy(policy) => policy.text(),
+        ScopeEntry::Open { name, phenomenon } => {
+            format!("open {} {}", name.dotted(), quoted(&phenomenon.value))
+        }
+        ScopeEntry::Note { name, text } => match name {
+            Some(name) => format!("note {} {}", name.dotted(), quoted(&text.value)),
+            None => format!("note {}", quoted(&text.value)),
+        },
     }
 }
 

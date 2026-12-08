@@ -753,7 +753,7 @@ Notes on `compare` bindings and multi-observable comparisons:
 - For a unitful interval in `at`, write either a trailing shared unit (`name in [lo, hi] Unit`) or a unit on each endpoint (`name in [lo Unit, hi Unit]`), matching theory parameter boxes. Do not attach units both inside and after the brackets.
 - A comparison against a theory resolves each observed role separately, so the observables may record distinct roles and units, and several observables of one role share one prediction (under `gaussian_ldlt`, `bounded_gaussian`, and `consistency_graph`).
 - Naming a prediction as the model selects that prediction even when its theory has another prediction onto the same role.
-- Run `plumb fmt <file>...` to normalize layout and decimal spelling. Scientific notation such as `2.1e-5` keeps its exponent.
+- Run `plumb fmt <file>...` to normalize layout and decimal spelling. Scientific notation such as `2.1e-5` keeps its exponent. A declaration wider than 100 columns breaks at operators, call arguments, list commas, `let` bindings, `if`/`else` branches and `ode` equations; quoted statements move to their own line but are never split. Comments stay where you wrote them.
 
 ### Scopes and audit policies
 
