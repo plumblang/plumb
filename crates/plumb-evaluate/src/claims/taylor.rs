@@ -1,12 +1,13 @@
-//! Taylor models of a claim over one parameter cell, so quantities that share parameters (a
-//! quadrature rule and the integral it approximates) keep their correlation instead of widening
-//! independently.
+//! Taylor models of claim expressions over one cell of their variables, so quantities that share
+//! parameters (a quadrature rule and the integral it approximates) keep their correlation instead
+//! of widening independently.
 
 use super::*;
 use crate::num::TaylorModel;
 
 const ORDER: u8 = 3;
 const INITIAL_PANELS: usize = 8;
+const MAX_TAYLOR_PANELS: usize = 64;
 
 /// The comparison over the whole cell from Taylor models of each link: `Holds` when every link
 /// holds throughout, `Fails` when one link fails throughout.
@@ -19,7 +20,9 @@ pub(super) fn certificate(
         .enumerate()
         .map(|(index, (name, range))| (name.clone(), TaylorModel::variable(index, range, ORDER)))
         .collect();
-    let model = |value: &Scalar| value.taylor(&models);
+    let vars = |name: &str| models.get(name).cloned();
+    let mut memo = BTreeMap::new();
+    let mut model = |value| Scalar::taylor_memo(value, &vars, &mut memo);
     let mut left = model(&comparison.first);
     let mut all_hold = true;
     for (op, rhs) in &comparison.links {
@@ -45,52 +48,134 @@ pub(super) fn certificate(
 }
 
 impl Scalar {
-    fn taylor(&self, vars: &BTreeMap<String, TaylorModel>) -> Option<TaylorModel> {
-        let constant = |q: &Q| TaylorModel::constant(&Interval::point(q.clone()));
-        match self {
-            Self::Number(q) => Some(constant(q)),
-            Self::Variable(name) => vars.get(name).cloned(),
-            Self::Sum(a, b) => Some(a.taylor(vars)?.add(&b.taylor(vars)?)),
-            Self::Difference(a, b) => Some(a.taylor(vars)?.sub(&b.taylor(vars)?)),
-            Self::Product(a, b) => Some(a.taylor(vars)?.mul(&b.taylor(vars)?)),
-            Self::Quotient(a, b) => a.taylor(vars)?.div(&b.taylor(vars)?),
+    pub(super) fn taylor_with(
+        &self,
+        vars: &dyn Fn(&str) -> Option<TaylorModel>,
+    ) -> Option<TaylorModel> {
+        self.taylor_memo(vars, &mut BTreeMap::new())
+    }
+
+    fn taylor_memo<'s>(
+        &'s self,
+        vars: &dyn Fn(&str) -> Option<TaylorModel>,
+        memo: &mut BTreeMap<&'s Scalar, TaylorModel>,
+    ) -> Option<TaylorModel> {
+        if let Some(model) = memo.get(self) {
+            return Some(model.clone());
+        }
+        let model = match self {
+            Self::Number(q) => TaylorModel::constant(&Interval::point(q.clone())),
+            Self::Variable(name) => vars(name)?,
+            Self::Sum(a, b) => a.taylor_memo(vars, memo)?.add(&b.taylor_memo(vars, memo)?),
+            Self::Difference(a, b) => a.taylor_memo(vars, memo)?.sub(&b.taylor_memo(vars, memo)?),
+            Self::Product(a, b) => a.taylor_memo(vars, memo)?.mul(&b.taylor_memo(vars, memo)?),
+            Self::Quotient(a, b) => a
+                .taylor_memo(vars, memo)?
+                .div(&b.taylor_memo(vars, memo)?)?,
             Self::Power(a, b) => {
-                let base = a.taylor(vars)?;
+                let base = a.taylor_memo(vars, memo)?;
                 match b.exact() {
-                    Some(p) => base.pow_rat(p.numer().to_i64()?, p.denom().to_i64()?),
-                    None => base.ln()?.mul(&b.taylor(vars)?).exp(),
+                    Some(p) if p.is_integer() => base.pow_int(p.numer().to_i32()?)?,
+                    Some(p) => base.pow_rat(p.numer().to_i64()?, p.denom().to_i64()?)?,
+                    None => {
+                        let exponent = b.taylor_memo(vars, memo)?;
+                        if exponent.is_constant() && exponent.remainder().is_zero() {
+                            base.pow_constant(&exponent.range())?
+                        } else {
+                            base.ln()?.mul(&exponent).exp()?
+                        }
+                    }
                 }
             }
             Self::Call(f, args) => match (f, args.as_slice()) {
                 (Function::Let(name), [value, body]) => {
-                    let mut scope = vars.clone();
-                    scope.insert(name.clone(), value.taylor(vars)?);
-                    body.taylor(&scope)
+                    let value = value.taylor_memo(vars, memo)?;
+                    body.taylor_with(&|n| {
+                        if n == name {
+                            Some(value.clone())
+                        } else {
+                            vars(n)
+                        }
+                    })?
                 }
-                (Function::Sqrt, [a]) => a.taylor(vars)?.sqrt(),
-                (Function::Exp, [a]) => a.taylor(vars)?.exp(),
-                (Function::Ln, [a]) => a.taylor(vars)?.ln(),
-                (Function::Abs, [a]) => {
-                    let model = a.taylor(vars)?;
-                    let range = model.range();
-                    if !range.lo.is_negative() {
-                        Some(model)
-                    } else if !range.hi.is_positive() {
-                        Some(model.neg())
-                    } else {
-                        None
+                (Function::CheckDomain, _) => {
+                    let (body, checks) = args.split_last()?;
+                    for check in checks {
+                        check.taylor_memo(vars, memo)?;
+                    }
+                    body.taylor_memo(vars, memo)?
+                }
+                (Function::Choice, [g, a, b]) => {
+                    let truth = g.taylor_memo(vars, memo)?.range();
+                    if !truth.is_point() {
+                        return None;
+                    }
+                    if truth.is_zero() { b } else { a }.taylor_memo(vars, memo)?
+                }
+                (Function::Compare(op), [a, b]) => {
+                    let (a, b) = (
+                        a.taylor_memo(vars, memo)?.range(),
+                        b.taylor_memo(vars, memo)?.range(),
+                    );
+                    if a.hi >= b.lo && b.hi >= a.lo {
+                        return None;
+                    }
+                    let truth = a.compare(*op, &b)?;
+                    TaylorModel::constant(&Interval::from_int(i128::from(truth)))
+                }
+                (Function::And | Function::Or | Function::Not, _) => {
+                    let values = args
+                        .iter()
+                        .map(|a| Some(a.taylor_memo(vars, memo)?.range()))
+                        .collect::<Option<Vec<_>>>()?;
+                    TaylorModel::constant(&interval_call(f, &values)?)
+                }
+                (Function::Elementary(op), [a]) => {
+                    let a = a.taylor_memo(vars, memo)?;
+                    match op {
+                        Elementary::Sin => a.sin()?,
+                        Elementary::Cos => a.cos()?,
+                        _ => {
+                            op.interval(&a.range())?;
+                            a.compose(|x| op.jet(x))?
+                        }
                     }
                 }
-                _ => None,
+                (Function::Abs, [a]) => {
+                    let a = a.taylor_memo(vars, memo)?;
+                    let range = a.range();
+                    if !range.lo.is_negative() {
+                        a
+                    } else if !range.hi.is_positive() {
+                        a.neg()
+                    } else {
+                        TaylorModel::constant(&range.abs())
+                    }
+                }
+                (Function::Sqrt, [a]) => a.taylor_memo(vars, memo)?.sqrt()?,
+                (Function::Exp, [a]) => a.taylor_memo(vars, memo)?.exp()?,
+                (Function::Ln, [a]) => a.taylor_memo(vars, memo)?.ln()?,
+                (Function::Log10, [a]) => {
+                    let ln10 = Interval::from_int(10).ln()?;
+                    a.taylor_memo(vars, memo)?
+                        .ln()?
+                        .div(&TaylorModel::constant(&ln10))?
+                }
+                (Function::Pi | Function::UnitPi, []) => {
+                    TaylorModel::constant(&interval_call(f, &[])?)
+                }
+                _ => return None,
             },
             Self::Integral {
                 variable,
                 lo,
                 hi,
                 body,
-            } => integral(variable, &lo.exact()?, &hi.exact()?, body, vars),
-            Self::Unsupported => None,
-        }
+            } => integral(variable, &lo.exact()?, &hi.exact()?, body, vars)?,
+            Self::Unsupported => return None,
+        };
+        memo.insert(self, model.clone());
+        Some(model)
     }
 }
 
@@ -102,7 +187,7 @@ fn integral(
     a: &Q,
     b: &Q,
     body: &Scalar,
-    vars: &BTreeMap<String, TaylorModel>,
+    vars: &dyn Fn(&str) -> Option<TaylorModel>,
 ) -> Option<TaylorModel> {
     if a == b {
         return Some(TaylorModel::constant(&Interval::from_int(0)));
@@ -110,10 +195,6 @@ fn integral(
     if a > b {
         return Some(integral(variable, b, a, body, vars)?.neg());
     }
-    let ranges: BTreeMap<&str, Interval> = vars
-        .iter()
-        .map(|(name, model)| (name.as_str(), model.range()))
-        .collect();
     let rule = crate::num::GaussLegendre3::new()?;
     let (w_edge, w_mid) = (q_rat(5, 9), q_rat(8, 9));
     let tolerance = QuadTolerance::standard();
@@ -132,9 +213,13 @@ fn integral(
             let mid = Interval::point((&x0 + &x1) / q_int(2));
             let delta = half.mul(&rule.node_offset);
             let at = |u: Interval| {
-                let mut scope = vars.clone();
-                scope.insert(variable.to_owned(), TaylorModel::constant(&u));
-                body.taylor(&scope)
+                body.taylor_with(&|n| {
+                    if n == variable {
+                        Some(TaylorModel::constant(&u))
+                    } else {
+                        vars(n)
+                    }
+                })
             };
             let nodes = at(mid.sub(&delta))?
                 .add(&at(mid.add(&delta))?)
@@ -146,13 +231,13 @@ fn integral(
                 if n == variable {
                     Some(u.clone())
                 } else {
-                    Some(Jet6::constant(ranges.get(n)?.clone()))
+                    Some(Jet6::constant(vars(n)?.range()))
                 }
             })?;
             let peano = Interval::point(h.pow(7) / q_int(2800)).mul(&sixth.c[6]);
             remainder = remainder.add(&peano);
         }
-        if remainder.width() <= tolerance.width_for(&total.range()) || panels >= 64 {
+        if remainder.width() <= tolerance.width_for(&total.range()) || panels >= MAX_TAYLOR_PANELS {
             return Some(total.widen(&remainder));
         }
         panels *= 2;

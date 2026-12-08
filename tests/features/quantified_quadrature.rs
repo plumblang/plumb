@@ -159,3 +159,20 @@ claim singular: forall s in [1, 2], integral(x in range(1, 0), s / x) < 0
     expect(&report, "negative", "conflict");
     expect(&report, "singular", "unresolved");
 }
+
+#[test]
+fn a_taylor_model_bounds_an_absolute_value_across_zero() {
+    let source = SourceFile::new(
+        "abs.plumb",
+        r#"
+def gap(s) = integral(x in range(0, 1), s * exp(x)) - s * (exp(1) - 1)
+claim tiny: forall s in [1, 2], abs(gap(s)) <= 1e-9
+  by certified_quadrature
+claim large: forall s in [1, 2], abs(gap(s)) >= 1e-9
+  by certified_quadrature
+"#,
+    );
+    let report = check(&[source], &MemoryStore::default());
+    expect(&report, "tiny", "conditional_result");
+    expect(&report, "large", "conflict");
+}
