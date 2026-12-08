@@ -922,6 +922,8 @@ theory candidate extends baseline {
     }
 }
 
+// The parser caps nesting at 64 and tree height at 192, and evaluation stops at 128 nested
+// expansions; 1 MiB holds these worst cases only at the workspace dev profile's opt-level 1.
 #[test]
 fn expressions_at_the_nesting_limits_evaluate_on_a_small_stack() {
     let lets: String = (1..56)
@@ -958,16 +960,10 @@ claim parens_{method} : forall x in [0, 1], {parens} >= 30 by {method}"
         .unwrap();
     assert_eq!(results.len(), 13);
     for (name, finding) in &results {
-        if name.starts_with("longest_sum") {
-            assert!(
-                matches!(
-                    finding.disposition,
-                    Disposition::Evaluated {
-                        outcome: Outcome::Unresolved { .. }
-                    }
-                ),
-                "{name}: {finding:?}"
-            );
+        if name == "longest_sum_interval_enclosure" {
+            assert_unresolved(finding, UnresolvedReason::BoundTooLoose);
+        } else if name.starts_with("longest_sum") {
+            assert_unresolved(finding, UnresolvedReason::OptimizerInconclusive);
         } else {
             assert_class(finding, "conditional_result");
         }
