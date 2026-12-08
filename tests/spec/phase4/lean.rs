@@ -153,6 +153,70 @@ fn assert_blocked(finding: &Value, reason: &str) {
     assert_eq!(finding["disposition"]["reason"], reason, "{finding}");
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn lean_that_fails_inside_seatbelt_is_refused_not_run_unsandboxed() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let toolchain = temp.path().canonicalize().unwrap().join("toolchain");
+    let lean = toolchain.join("bin/lean");
+    fs::create_dir_all(lean.parent().unwrap()).unwrap();
+    // Reading /etc is denied by the profile, so this Lean only works unsandboxed.
+    fs::write(
+        &lean,
+        format!(
+            "#!/bin/sh\ncase \"$1\" in\n--version) echo 'Lean (version 4.36.0)' ;;\n--print-prefix) echo '{}' ;;\n*) /bin/cat /etc/hosts > /dev/null ;;\nesac\n",
+            toolchain.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&lean, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(
+        std::process::Command::new(&lean)
+            .arg("Probe.lean")
+            .status()
+            .unwrap()
+            .success()
+    );
+    let root = temp.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("main.plumb"),
+        "claim proof : 1 == 1 by lean \"proof.lean\"\n",
+    )
+    .unwrap();
+    fs::write(root.join("proof.lean"), "by decide").unwrap();
+    let run = |args: &[&str]| -> Value {
+        let output = command(&root)
+            .env("PLUMB_LEAN_BIN", &lean)
+            .args(args)
+            .output()
+            .unwrap();
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let info = run(&["doctor", "--lean", "--json"]);
+    assert_eq!(info["available"], false, "{info}");
+    let detail = info["detail"].as_str().unwrap();
+    assert!(
+        detail.starts_with(
+            "Lean failed to start inside the macOS Seatbelt sandbox, and Plumb never elaborates a proof outside it."
+        ),
+        "{detail}"
+    );
+    let proof = &run(&["check", "main.plumb", "--json"])["findings"]["proof"];
+    assert_eq!(
+        proof["disposition"]["reason"], "backend_unavailable",
+        "{proof}"
+    );
+    assert!(
+        proof["disposition"]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("macOS Seatbelt sandbox"),
+        "{proof}"
+    );
+}
+
 #[test]
 fn sidecar_verification_binds_the_statement_source_and_axioms() {
     let temp = tempfile::tempdir().unwrap();

@@ -76,12 +76,7 @@ fn wait_child(child: &mut Child, timeout: Duration) -> Result<ExitStatus, LeanFa
     }
 }
 
-#[doc(hidden)]
-pub fn run_with_timeout(
-    cmd: &mut Command,
-    timeout: Duration,
-    extra_ro: &[PathBuf],
-) -> Result<String, LeanFailure> {
+fn capture(cmd: &mut Command, timeout: Duration) -> Result<Captured, LeanFailure> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -107,7 +102,30 @@ pub fn run_with_timeout(
     let status = wait_child(&mut child, timeout)?;
     let stdout = out_reader.join().unwrap_or_default();
     let stderr = err_reader.join().unwrap_or_default();
+    Ok((status, stdout, stderr))
+}
+
+type Captured = (ExitStatus, Vec<u8>, Vec<u8>);
+
+#[doc(hidden)]
+pub fn run_with_timeout(
+    cmd: &mut Command,
+    timeout: Duration,
+    extra_ro: &[PathBuf],
+) -> Result<String, LeanFailure> {
+    let (status, stdout, stderr) = capture(cmd, timeout)?;
     if !status.success() {
+        // sandbox-exec reports its own failures before Lean starts, so Lean never judged the proof.
+        if cmd.get_program() == backend::SANDBOX_EXEC
+            && stdout.is_empty()
+            && stderr.starts_with(b"sandbox-exec: ")
+        {
+            let detail = String::from_utf8_lossy(&stderr);
+            return Err(unavailable(format!(
+                "the macOS Seatbelt sandbox could not start Lean ({}). If Plumb itself runs inside another sandbox, run it outside that sandbox.",
+                detail.lines().next().unwrap_or_default().trim()
+            )));
+        }
         let output = [stdout, stderr].concat();
         let mut output = String::from_utf8_lossy(&output).into_owned();
         for dir in extra_ro {

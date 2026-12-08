@@ -748,9 +748,17 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             } else {
                 if let Some(b) = status["backend"].as_object() {
                     println!("{}", b["version"].as_str().unwrap_or(""));
-                    for key in ["lean", "lake", "bwrap", "mode"] {
+                    for key in ["lean", "lake"] {
                         println!("{key}: {}", b[key].as_str().unwrap_or("unavailable"));
                     }
+                    let sandbox = ["bwrap", "namespace", "sandbox_exec"]
+                        .into_iter()
+                        .find_map(|key| b[key].as_str());
+                    println!(
+                        "sandbox: {}",
+                        sandbox.unwrap_or("none (only allowlisted closed tactics run)")
+                    );
+                    println!("mode: {}", b["mode"].as_str().unwrap_or("unavailable"));
                 } else {
                     println!(
                         "Lean unavailable: {}",

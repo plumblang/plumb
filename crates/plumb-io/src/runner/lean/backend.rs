@@ -1,4 +1,5 @@
 use crate::evidence::sha256_hex;
+use plumb_evaluate::lean::LeanFailure;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -417,6 +418,7 @@ fn discover_inner(
     let elan_exe = exe_name("elan");
     let elan_bin = elan_home().map(|p| p.join("bin"));
     let canonical_elan_bin = elan_bin.as_ref().and_then(|p| p.canonicalize().ok());
+    let mut seatbelt_failure = None;
     for candidate in lean_candidates(root, project_pin) {
         let Ok(lean) = candidate.canonicalize() else {
             continue;
@@ -526,8 +528,7 @@ fn discover_inner(
                     .output()
                     .is_ok_and(|o| o.status.success())
         });
-        let probe_seatbelt = sandbox_exec.is_some();
-        let mut backend = Backend {
+        let backend = Backend {
             namespace,
             sandbox_exec,
             lean,
@@ -548,35 +549,48 @@ fn discover_inner(
             "\nexample : (1 : Rat) = 1 := by decide +kernel\n"
         );
         fs::write(probe.path().join("Probe.lean"), source).map_err(|e| e.to_string())?;
-        let sandboxed = if backend.sandbox_exec.is_some() {
+        if backend.sandbox_exec.is_some() {
             let output = probe.path().join("build");
             fs::create_dir(&output).map_err(|e| e.to_string())?;
-            super::run(
+            let probed = super::capture(
                 backend
                     .command(&backend.lean, probe.path(), true, Some(&output))
                     .args(["-o", "build/Probe.olean", "Probe.lean"]),
-            )
-            .is_ok()
-        } else {
-            false
-        };
-        if !sandboxed {
-            backend.sandbox_exec = None;
-            if !backend
-                .command(&backend.lean, probe.path(), false, None)
-                .arg("Probe.lean")
-                .output()
-                .is_ok_and(|o| o.status.success())
-            {
+                super::timeout_duration(),
+            );
+            let failure = match probed {
+                Ok((status, _, _)) if status.success() => None,
+                Ok((status, stdout, stderr)) => Some(format!(
+                    "{} ({status})",
+                    super::diagnostic_excerpt(&[stdout, stderr].concat(), Some(probe.path()))
+                )),
+                Err(LeanFailure::Blocked(_, detail) | LeanFailure::Unresolved(_, detail)) => {
+                    Some(detail)
+                }
+            };
+            if failure.is_some() {
+                seatbelt_failure = failure;
                 continue;
             }
+        } else if !backend
+            .command(&backend.lean, probe.path(), false, None)
+            .arg("Probe.lean")
+            .output()
+            .is_ok_and(|o| o.status.success())
+        {
+            continue;
         }
-        if write_cache && !proxy && (!probe_seatbelt || sandboxed) {
+        if write_cache && !proxy {
             save(cache, &key, &backend);
         }
         return Ok(backend);
     }
-    Err("Install a Lean 4 toolchain with elan or set PLUMB_LEAN_BIN".into())
+    Err(match seatbelt_failure {
+        Some(detail) => format!(
+            "Lean failed to start inside the macOS Seatbelt sandbox, and Plumb never elaborates a proof outside it. If Plumb itself runs inside another sandbox, run it outside that sandbox. Probe output: {detail}"
+        ),
+        None => "Install a Lean 4 toolchain with elan or set PLUMB_LEAN_BIN".into(),
+    })
 }
 
 fn shared_library_fingerprint(bin: &Path) -> Option<String> {

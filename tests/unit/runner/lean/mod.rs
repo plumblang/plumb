@@ -54,6 +54,35 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_seatbelt_that_cannot_start_is_unavailable_not_a_rejection() {
+        use plumb::evaluate::lean::LeanFailure;
+        let blocked = |profile: &str| {
+            let mut cmd = Command::new(backend::SANDBOX_EXEC);
+            cmd.args([
+                "-p",
+                profile,
+                "/bin/sh",
+                "-c",
+                "echo 'error: bad proof'; exit 1",
+            ]);
+            match run(&mut cmd).unwrap_err() {
+                LeanFailure::Blocked(reason, detail) => (reason, detail),
+                other => panic!("{other:?}"),
+            }
+        };
+        let (reason, detail) = blocked("(version 1)(bogus)");
+        assert_eq!(reason, RefusalReason::BackendUnavailable);
+        assert_eq!(
+            detail,
+            "the macOS Seatbelt sandbox could not start Lean (sandbox-exec: unbound variable: bogus at <input string>, line 1, column 13). If Plumb itself runs inside another sandbox, run it outside that sandbox."
+        );
+        let (reason, detail) = blocked("(version 1)(allow default)");
+        assert_eq!(reason, RefusalReason::DomainViolation);
+        assert!(detail.ends_with("error: bad proof"), "{detail}");
+    }
+
     #[cfg(unix)]
     #[test]
     fn verifier_failures_reach_the_claim_with_distinct_verdicts() {
