@@ -4473,7 +4473,7 @@ pub fn entry_can_discharge(program: &ResolvedProgram, premise: &str) -> bool {
 pub(crate) fn undischargeable_help(kind: AssumptionKind) -> &'static str {
     match kind {
         AssumptionKind::RegimeApproximation => {
-            "restate the approximation as a MathematicalPremise or NumericalApproximation that states its bound, or derive it directly"
+            "restate the approximation as a `MathematicalPremise` or `NumericalApproximation` that states its bound, or derive it directly"
         }
         AssumptionKind::PhysicalOntology
         | AssumptionKind::CalibrationAndInstrument
@@ -4538,7 +4538,7 @@ fn attach_claim_discharges(
                     Code::MethodGoalMismatch,
                     target.span,
                     format!(
-                        "`{name}` is a {:?}; only a MathematicalPremise or NumericalApproximation can be discharged",
+                        "`{name}` has kind `{:?}`; only `MathematicalPremise` and `NumericalApproximation` premises can be discharged",
                         premise.kind
                     ),
                     undischargeable_help(premise.kind),

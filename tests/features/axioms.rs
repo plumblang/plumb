@@ -418,6 +418,7 @@ fn the_parameter_domain_kind_cannot_be_declared() {
 
 #[test]
 fn unknown_selections_and_malformed_modules_are_refused() {
+        "assumption box.x : ParameterDomain\n  states 1 == 1\n",
     let dir = tempdir().unwrap();
     fs::write(dir.path().join("main.plumb"), MODULE).unwrap();
     fs::write(dir.path().join("broken.plumb"), "claim broken : 1 ==\n").unwrap();

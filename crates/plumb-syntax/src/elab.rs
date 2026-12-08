@@ -4613,7 +4613,11 @@ impl<'p, 'm> Typer<'p, 'm> {
                         "`{}` has kind `{:?}`; only `MathematicalPremise` and `NumericalApproximation` premises may declare `states`",
                         premise.name, premise.kind
                     ),
-                    crate::resolve::undischargeable_help(premise.kind),
+                    if premise.kind == AssumptionKind::RegimeApproximation {
+                        crate::resolve::undischargeable_help(premise.kind)
+                    } else {
+                        "remove `states` and test this premise against data"
+                    },
                 ));
                 continue;
             }

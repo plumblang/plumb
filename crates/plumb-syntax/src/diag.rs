@@ -163,7 +163,7 @@ impl Code {
                 "Use a recognized Plumb unit symbol. If the name is a variable, insert `*` to multiply by it."
             }
             Code::MethodGoalMismatch => {
-                "Choose a verification method that accepts this goal shape, such as `exact_scaling` for a scaling invariance. A claim that discharges a premise must prove exactly the proposition the premise states, and only the standard library discharges its own premises."
+                "Choose a verification method that accepts this goal shape, such as `exact_scaling` for a scaling invariance. Only a `MathematicalPremise` or `NumericalApproximation` may declare `states` or be discharged. A claim that discharges a premise must prove exactly the proposition the premise states, and only the standard library discharges its own premises."
             }
             Code::DimensionMismatch => {
                 "Check the units and arithmetic so the expression has the physical dimension required by the declaration or comparison."

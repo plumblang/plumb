@@ -638,15 +638,16 @@ claim proof: {goal} by lean "proof.lean""#
         for kind in ["MathematicalPremise", "NumericalApproximation"] {
             run(&format!("assumption x.p : {kind}\n  states 1 == 1")).assert_clean();
         }
-        for kind in [
-            "PhysicalOntology",
-            "RegimeApproximation",
-            "CalibrationAndInstrument",
-            "StatisticalModel",
+        for (kind, help) in [
+            ("PhysicalOntology", "remove `states`"),
+            ("RegimeApproximation", "restate the approximation"),
+            ("CalibrationAndInstrument", "remove `states`"),
+            ("StatisticalModel", "remove `states`"),
         ] {
             let r = run(&format!("assumption x.p : {kind}\n  states 1 == 1"));
             let diag = r.code_at(Code::MethodGoalMismatch, "x.p");
             assert!(diag.message.contains(&format!("kind `{kind}`")), "{diag:?}");
+            assert!(diag.help.iter().any(|h| h.starts_with(help)), "{diag:?}");
         }
     }
 
