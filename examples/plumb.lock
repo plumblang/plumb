@@ -1144,9 +1144,10 @@
     },
     "cosmology.derivation_tower.perturbations": {
       "path": "cosmology/derivation_tower/perturbations.plumb",
-      "sha256": "2e64ca9716f30d1566de3a5f3dd56403e2a5b0bd6dccd0553bdbc21fb853973c",
-      "byte_length": 3031,
-      "revision": 1,
+      "sha256": "46e43e49624c6f475b72042dc1eff330437feca7f9d5a238e27d02e4eae797bb",
+      "byte_length": 3036,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "cosmology.derivation_tower.background",
         "std.cosmology.lss.growth"
@@ -1332,10 +1333,10 @@
     },
     "cosmology.ode_surrogate.quintessence": {
       "path": "cosmology/ode_surrogate/quintessence.plumb",
-      "sha256": "446208a8139ab44ff6eea69d1ec99011952b583a48254a315dfbc6a3d8272571",
-      "byte_length": 5772,
-      "revision": 8,
-      "supersedes": 7,
+      "sha256": "6842989b8b01e27f303790b3723c6fa78c970c84944d340932c13a52e954c3f7",
+      "byte_length": 5863,
+      "revision": 9,
+      "supersedes": 8,
       "imports": [],
       "artifacts": [
         "data/quintessence.axes.json",
@@ -3033,13 +3034,13 @@
     },
     "data/quintessence_certificate.axes.json": {
       "path": "data/quintessence_certificate.axes.json",
-      "sha256": "80f5abaf83e8ab7b107c2d6e7454e423b5e23974d3bb6982c6daac99795ca299",
-      "byte_length": 203
+      "sha256": "453e5b07d4a7ad16d57934e1cd8bcdabfee8d25d163832f6a6b03db361dbc513",
+      "byte_length": 204
     },
     "data/quintessence_certificate.table.json": {
       "path": "data/quintessence_certificate.table.json",
-      "sha256": "926bf3432b2076debf97cabb3660935a85034769dce57431607855cfc2a4e05f",
-      "byte_length": 406
+      "sha256": "560e5d8e6a1cdfb7fa106452fe8c713e5a0cb57465f3ed4ddce694b27e9a10dc",
+      "byte_length": 407
     },
     "data/sn.axes.json": {
       "path": "data/sn.axes.json",

@@ -1131,7 +1131,7 @@ claim parens_{method} : forall x in [0, 1], {parens} >= 30 by {method}"
     let sum = ["t"; 90].join(" + ");
     writeln!(
         source,
-        "claim deep_ode : ode t in [0, 1] {{ y' = {sum} - 90 * t from 0 ~ 0 }}
+        "claim deep_ode : ode t in [0, 1] {{ y' = {sum} - 90 * t from 0 approx 0 }}
   residual <= 0.000001, error <= 1 by ode_residual"
     )
     .unwrap();
