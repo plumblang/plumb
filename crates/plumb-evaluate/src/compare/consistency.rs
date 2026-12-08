@@ -1849,6 +1849,13 @@ fn evaluation_dependencies<'a>(
 type PredictionCache = VecDeque<(Vec<Interval>, BTreeMap<usize, Option<Real>>)>;
 type AffineRow = (Real, Vec<Q>);
 
+fn same_parameter_box(a: &[Interval], b: &[Interval]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(a, b)| q_eq(&a.lo, &b.lo) && q_eq(&a.hi, &b.hi))
+}
+
 struct PredictionContext<'a> {
     ctx: Ctx<'a>,
     bindings: Env<'a, V>,
@@ -2090,23 +2097,24 @@ impl<'a> Joint<'a> {
                     }
                     domain
                 });
+                let distinct = !same_parameter_box(domain, values);
                 let mut wide_failed = false;
-                for key in [domain.as_slice(), values] {
+                for (key, wide) in [(domain.as_slice(), true), (values, false)] {
                     if let Some(hit) = cache
                         .iter()
-                        .find(|(at, _)| at == key)
+                        .find(|(at, _)| same_parameter_box(at, key))
                         .and_then(|(_, predictions)| predictions.get(&i))
                     {
                         if let Some(value) = hit {
                             return Ok(value.clone());
                         }
-                        wide_failed |= key == domain.as_slice();
+                        wide_failed |= wide;
                     }
                 }
                 let mut record = |key: &[Interval], value: Option<Real>| {
                     let index = cache
                         .iter()
-                        .position(|(at, _)| at == key)
+                        .position(|(at, _)| same_parameter_box(at, key))
                         .unwrap_or_else(|| {
                             if cache.len() == 64 {
                                 cache.pop_front();
@@ -2125,7 +2133,7 @@ impl<'a> Joint<'a> {
                         )?
                         .into_real()
                 };
-                if domain != values && !wide_failed {
+                if distinct && !wide_failed {
                     let context = group_contexts[group]
                         .get_or_insert_with(|| self.prediction_context(domain));
                     let wide = evaluate(context).ok();
@@ -2222,7 +2230,19 @@ struct DefinitionKey {
 }
 
 // One prediction environment and plan. Refined environments don't share it.
-type DefinitionMemo<T> = RefCell<BTreeMap<DefinitionKey, T>>;
+struct DefinitionMemo<T> {
+    values: RefCell<BTreeMap<DefinitionKey, T>>,
+    shape: OnceCell<String>,
+}
+
+impl<T> Default for DefinitionMemo<T> {
+    fn default() -> Self {
+        Self {
+            values: RefCell::default(),
+            shape: OnceCell::new(),
+        }
+    }
+}
 
 fn remember_stable<T: Field>(
     cx: &Ctx<'_>,
@@ -2634,7 +2654,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 inner.ev.cell_scale.pi_pow,
             ),
         };
-        if let Some(hit) = memo.borrow().get(&key) {
+        if let Some(hit) = memo.values.borrow().get(&key) {
             cx.read_globals();
             return Ok(hit.clone());
         }
@@ -2648,7 +2668,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     stable.borrow_mut().insert(key, value.clone());
                 }
                 _ => {
-                    memo.borrow_mut().insert(key, value.clone());
+                    memo.values.borrow_mut().insert(key, value.clone());
                 }
             }
         }
@@ -2671,21 +2691,28 @@ impl<'a, T: Field> GraphEval<'a, T> {
             .iter()
             .map(|param| args.get(&param.name.text)?.stable_argument())
             .collect::<Option<Vec<_>>>()?;
-        let shape: Vec<_> = self
-            .globals
-            .values
-            .iter()
-            .map(|(name, value)| {
-                (
-                    name,
-                    value.taylor().is_some_and(|m| !m.is_constant()),
-                    value.has_interval(),
-                    value.center().is_some_and(|c| c.has_interval()),
-                )
-            })
-            .collect();
+        let shape = || {
+            let shape: Vec<_> = self
+                .globals
+                .values
+                .iter()
+                .map(|(name, value)| {
+                    (
+                        name,
+                        value.taylor().is_some_and(|m| !m.is_constant()),
+                        value.has_interval(),
+                        value.center().is_some_and(|c| c.has_interval()),
+                    )
+                })
+                .collect();
+            format!("{shape:?}")
+        };
+        let shape = match self.definitions {
+            Some(memo) => std::borrow::Cow::Borrowed(memo.shape.get_or_init(shape).as_str()),
+            None => std::borrow::Cow::Owned(shape()),
+        };
         Some(format!(
-            "{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}|{:?}|{shape:?}|{}",
+            "{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}|{:?}|{}|{shape}|{}",
             def.name.text,
             def.body.span,
             theory.map(|t| &t.name),
@@ -2696,6 +2723,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             q_canonical(&self.ev.cell_scale.exact),
             self.ev.cell_scale.pi_pow,
             self.ev.cx.modes(),
+            crate::num::interval_bits(),
             arguments.join(","),
         ))
     }
@@ -2976,7 +3004,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             var,
             (&lo, &hi),
             env,
-            self.globals.has_interval(),
+            || self.globals.has_interval(),
             |inner| scalar.eval(body, inner),
             |inner| self.ev.cx.differentiate_root(|| jet.eval(body, inner)),
         )
@@ -5127,7 +5155,11 @@ impl RowPredictionCache {
             return kernel.plan_predictions(ctx, run, plan);
         }
         let key: Vec<_> = self.axes.iter().map(|&i| values[i].clone()).collect();
-        if let Some((_, v)) = self.recent.iter().find(|(k, _)| k == &key) {
+        if let Some((_, v)) = self
+            .recent
+            .iter()
+            .find(|(k, _)| same_parameter_box(k, &key))
+        {
             return v
                 .clone()
                 .map_or_else(|| kernel.plan_predictions(ctx, run, plan), Ok);
@@ -5499,7 +5531,10 @@ impl<'a> BoxSearch<'_, 'a> {
                     .clone()
                 })
                 .collect();
-            if let Some((_, joint)) = enclosed.iter().find(|(key, _)| key == &widened) {
+            if let Some((_, joint)) = enclosed
+                .iter()
+                .find(|(key, _)| same_parameter_box(key, &widened))
+            {
                 return joint.clone();
             }
             let joint = match taylor::escalate(

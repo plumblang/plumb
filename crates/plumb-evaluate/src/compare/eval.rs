@@ -1000,7 +1000,7 @@ pub(super) fn root_value<T: Field>(
     var: &str,
     limits: (&T, &T),
     env: &Env<T>,
-    uncertain_parameters: bool,
+    uncertain_parameters: impl FnOnce() -> bool,
     residual: impl Fn(&Env<V>) -> EvalResult<V>,
     derivative: impl Fn(&Env<BJet>) -> EvalResult<BJet>,
 ) -> EvalResult<T> {
@@ -1015,7 +1015,6 @@ pub(super) fn root_value<T: Field>(
     let hi = limits.1.constant().ok_or_else(unsupported)?.iv();
     let scalar = env.map(Field::rebind).ok_or_else(unsupported)?;
     let jets = env.map(Field::rebind).ok_or_else(unsupported)?;
-    let uncertain = uncertain_parameters || !lo.is_point() || !hi.is_point() || env.has_interval();
     let sample = |x| {
         let mut local = scalar.clone();
         local.insert(var.to_owned(), V::new(Real::from_interval(x)));
@@ -1081,7 +1080,9 @@ pub(super) fn root_value<T: Field>(
             return EvalError::WorkLimit(crate::num::LEIBNIZ_PANEL_LIMIT.into());
         };
         let detail = format!("certified_root: {e}");
-        if uncertain {
+        // Parameter widths affect the error classification only. Reading them on a successful
+        // solve would prevent reuse of a root whose residual and bracket need only local bindings.
+        if uncertain_parameters() || !lo.is_point() || !hi.is_point() || env.has_interval() {
             EvalError::Unresolved(detail)
         } else {
             EvalError::Domain(detail)
@@ -1687,6 +1688,22 @@ impl Field for Tm {
     }
     fn stable_definitions<'c>(cx: &'c Ctx<'_>) -> Option<&'c RefCell<BTreeMap<String, Self>>> {
         Some(&cx.stable_models)
+    }
+    fn stable_argument(&self) -> Option<String> {
+        use std::fmt::Write as _;
+
+        let value = self.scalar()?;
+        let error = value.remainder();
+        let mut key = format!(
+            "{}:[{},{}]",
+            value.order(),
+            q_canonical(&error.lo),
+            q_canonical(&error.hi),
+        );
+        for (powers, coefficient) in value.terms() {
+            write!(&mut key, "{powers:?}={};", q_canonical(coefficient)).expect("writing a String");
+        }
+        Some(key)
     }
     fn center(&self) -> Option<Self> {
         match self {
@@ -3293,7 +3310,12 @@ impl<'e> Ev<'e> {
         let cx = self.cx;
         let key = key.map(|(k, identity)| {
             (
-                format!("{k}|{:?}|{}", body.span, self.plan.is_some()),
+                format!(
+                    "{k}|{:?}|{}|{}",
+                    body.span,
+                    self.plan.is_some(),
+                    crate::num::interval_bits()
+                ),
                 identity,
             )
         });
@@ -3515,7 +3537,10 @@ impl<'e> Ev<'e> {
                 var,
                 (&lo, &hi),
                 env,
-                self.cx.graph_quadrature && self.cx.globals().values().any(|r| !r.iv().is_point()),
+                || {
+                    self.cx.graph_quadrature
+                        && self.cx.globals().values().any(|r| !r.iv().is_point())
+                },
                 |inner| self.eval(body, inner),
                 |inner| self.cx.differentiate_root(|| self.eval(body, inner)),
             );

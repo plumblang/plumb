@@ -115,6 +115,24 @@ fn no_taylor_model_encloses_a_logarithm_across_zero() {
     unresolved(&checked("3", "0.000001", "1000 * (ln(x) - ln(x))"));
 }
 
+#[test]
+fn taylor_call_cache_preserves_polynomial_coefficients_and_partial_domains() {
+    let defs = "  def exponential(t) = exp(t)\n  def logarithm(t) = ln(t)";
+    let zero = "1000 * (exponential(x) * exponential(-x) - 1)";
+    for (value, disposition) in [("0.3", "compared"), ("3", "conflict")] {
+        let report = checked_with(defs, value, "0.000001", zero);
+        let finding = &report.findings["agreement"];
+        assert_eq!(finding.disposition.class_key(), disposition, "{finding:?}");
+        assert_eq!(finding.measures["search.escalation"], "taylor_model");
+    }
+    unresolved(&checked_with(
+        defs,
+        "3",
+        "0.000001",
+        "1000 * (logarithm(x) - logarithm(x))",
+    ));
+}
+
 // q^3 + q = x^3 + x has the root q = x. A root enclosed over a box drops its dependence on x;
 // its Taylor model keeps it.
 const ROOT: &str = "certified_root(q in range(-2, 2), q * q * q + q - x * x * x - x";
