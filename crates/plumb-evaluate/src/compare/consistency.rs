@@ -1793,7 +1793,7 @@ fn evaluation_dependencies<'a>(
                 && let Some(table) = program.tables.get(&name)
             {
                 for cell in table.cells(column) {
-                    if seen.insert((cell.span, None, Vec::new())) {
+                    if seen.insert((std::ptr::from_ref(cell), None, Vec::new())) {
                         pending.push((
                             Ev {
                                 owner: None,
@@ -1814,7 +1814,11 @@ fn evaluation_dependencies<'a>(
                 cacheable = false;
             }
             if let Some((callee, body, guard, params)) = target
-                && seen.insert((body.span, callee.theory.map(|t| &t.name), params.clone()))
+                && seen.insert((
+                    std::ptr::from_ref(body),
+                    callee.theory.map(|t| &t.name),
+                    params.clone(),
+                ))
             {
                 if let Some(guard) = guard {
                     pending.push((callee, guard, params.clone(), false));

@@ -603,7 +603,8 @@ fn member_references<'p>(
                         }
                         _ => return,
                     };
-                if visited.insert((owner.map(|t| t.name.as_str()), body.span)) {
+                // Specialized copies of one definition share its spans.
+                if visited.insert((owner.map(|t| t.name.as_str()), std::ptr::from_ref(body))) {
                     let params: Vec<_> = params.iter().map(|p| p.name.text.as_str()).collect();
                     if let Some(guard) = guard {
                         todo.push((owner, guard, params.clone()));

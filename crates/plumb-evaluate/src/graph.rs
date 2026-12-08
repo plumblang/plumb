@@ -952,7 +952,8 @@ pub(super) fn has_structured_predictions<'p>(p: &'p ResolvedProgram, plan: &Plan
         }
     }
     while let Some((body, theory, mut locals)) = pending.pop() {
-        if !seen.insert((body.span, theory.map(|t| &t.name))) {
+        // Specialized copies of one definition share its spans.
+        if !seen.insert((std::ptr::from_ref(body), theory.map(|t| &t.name))) {
             continue;
         }
         if body.any_subexpression(&|expr| match &expr.kind {

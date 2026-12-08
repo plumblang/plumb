@@ -931,6 +931,35 @@ fn function_arguments_evaluate_like_their_inlined_form() {
 }
 
 #[test]
+fn copies_of_one_helper_read_each_callables_parameters() {
+    let report = check(
+        r#"
+role demo.lo: Dimensionless
+role demo.hi: Dimensionless
+measurement lo_sample: demo.lo = 1 +- 0.1
+measurement hi_sample: demo.hi = 3 +- 0.1
+def bandsum(D: Function[Dimensionless, Dimensionless], b): Dimensionless = sum(l in range(b, b + 2), D(l))
+theory pair {
+  a in [0, 2]
+  c in [0, 2]
+  def fa(l) = a * l
+  def fc(l) = c * l
+  predict demo.lo = bandsum(fa, 0)
+  predict demo.hi = bandsum(fc, 1)
+}
+compare graph: lo_sample, hi_sample ~ pair witness a = 1, c = 1 accept chi2 <= 1
+  expect compared by consistency_graph
+compare point: lo_sample, hi_sample ~ pair at a = 1, c = 1 accept chi2 <= 1
+  expect compared by gaussian_ldlt
+"#,
+    );
+    check_clean(&report);
+    for (name, passed) in &report.expectations {
+        assert!(*passed, "{name}: {:?}", report.findings.get(name));
+    }
+}
+
+#[test]
 fn function_arguments_must_match_the_function_signature() {
     for callable in ["two", "metres", "4"] {
         let report = check(&format!(
