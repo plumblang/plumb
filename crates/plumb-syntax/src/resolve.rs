@@ -4120,6 +4120,9 @@ impl Paths<'_> {
                 for eq in &mut ode.equations {
                     self.expr(&mut eq.rhs);
                     self.expr(&mut eq.initial);
+                    if let Some(within) = &mut eq.within {
+                        self.expr(within);
+                    }
                     self.expr(&mut eq.surrogate);
                 }
                 self.expr(&mut ode.residual);

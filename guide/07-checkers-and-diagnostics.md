@@ -31,11 +31,11 @@ An `ode` proposition states that a closed-form surrogate tracks the solution of 
 def decay_hat(t, k) = 1 - k * t + (k * t)^2 / 2 - (k * t)^3 / 6 + (k * t)^4 / 24 - (k * t)^5 / 120 + (k * t)^6 / 720 - (k * t)^7 / 5040 + (k * t)^8 / 40320
 
 claim decay_certificate: forall k in [0.5, 1],
-  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
   by ode_residual
 ```
 
-Each equation `y' = F from y0 ~ s` names a state `y`, its right-hand side `F`, its initial value `y0` at the start of the interval and the surrogate `s`. Separate equations with commas. `F` can read the time variable, every state and the enclosing `forall` parameters. The surrogate can read the time variable and the parameters. The initial value and both bounds can only read the parameters. `F` has the dimension of the state per unit of the time variable. The residual bound has that dimension too, and the error bound has the dimension of the state. One residual bound and one error bound apply to every state, so all states of an `ode` must share one dimension (`P0301`). Nondimensionalize a system with mixed units, for example by dividing each state by a reference scale.
+Each equation `y' = F from y0 approx s` names a state `y`, its right-hand side `F`, its initial value `y0` at the start of the interval and the surrogate `s`. Separate equations with commas. Write `y' = F from y0 within d0 approx s` when the initial value is only known to within `d0`: the claim then covers every solution that starts within `d0` of `y0`, so `d0` adds to the initial error the certificate starts from. `F` can read the time variable, every state and the enclosing `forall` parameters. The surrogate can read the time variable and the parameters. The initial value, its tolerance and both bounds can only read the parameters. `F` has the dimension of the state per unit of the time variable. The residual bound has that dimension too, and the error bound has the dimension of the state. One residual bound and one error bound apply to every state, so all states of an `ode` must share one dimension (`P0301`). Nondimensionalize a system with mixed units, for example by dividing each state by a reference scale.
 
 The claim holds when, for every parameter point in the box, the system has a unique solution on the interval and every component stays within `error` of its surrogate. Plumb certifies this in three steps:
 
@@ -46,7 +46,7 @@ The claim holds when, for every parameter point in the box, the system has a uni
 | Result | Meaning |
 | --- | --- |
 | `conditional_result` | Both bounds hold over the whole box. The receipt records `cells`, `residual.hi`, `initial_defect.hi`, `log_norm.hi` and `error.hi`. |
-| `conflict` | The residual at a certified point exceeds `residual`, or a surrogate misses its initial value by more than `error`. The detail names the state and the point. |
+| `conflict` | The residual at a certified point exceeds `residual`, or a surrogate misses an initial value (anywhere within `d0` of `y0`) by more than `error`. The detail names the state and the point. |
 | `blocked domain_violation` | The interval or a parameter range is unbounded or empty, a bound is not a positive exact number, or `F` is undefined or has no bounded Jacobian on the tube (`sqrt(y)` at zero, a pole, `abs` at its kink). Without a Lipschitz bound, the solution need not be unique. |
 | `blocked unsupported` | A surrogate or `F` cannot be differentiated (for example, it reads a table row selected by a varying value). |
 | `unresolved bound_too_loose` | The work budget ran out (4096 cells, or a surrogate too large to differentiate), or the Grönwall bound reached `error`. Tighten or simplify the surrogate, shrink the box or declare a larger `error`. |

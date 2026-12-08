@@ -48,7 +48,7 @@ def quintessence_x(n, lam) = let u = (2 * n - n_start - n_end) / (n_end - n_star
 def quintessence_v(n, lam) = let u = (2 * n - n_start - n_end) / (n_end - n_start) in let w = (2 * lam - lambda_lo - lambda_hi) / (lambda_hi - lambda_lo) in sum(r in quintessence_coefficients, chebyshev(r["i"], u) * (r["v0"] + r["v1"] * w + r["v2"] * chebyshev(2, w) + r["v3"] * chebyshev(3, w) + r["v4"] * chebyshev(4, w)))
 
 assumption numeric.quintessence_surrogate: NumericalApproximation "The Chebyshev surrogates stay within the certificate's error bound of the CLW trajectory from x = 0, y = y_start at N = n_start."
-  states forall lam in [lambda_lo, lambda_hi], ode n in [n_start, n_end] { x' = clw_x_rate(x, v, lam) from 0 ~ quintessence_x(n, lam), v' = clw_v_rate(x, v, lam) from ln(quintessence_claim[0]["y_start"]) ~ quintessence_v(n, lam) } residual <= surrogate_residual, error <= surrogate_error
+  states forall lam in [lambda_lo, lambda_hi], ode n in [n_start, n_end] { x' = clw_x_rate(x, v, lam) from 0 approx quintessence_x(n, lam), v' = clw_v_rate(x, v, lam) from ln(quintessence_claim[0]["y_start"]) approx quintessence_v(n, lam) } residual <= surrogate_residual, error <= surrogate_error
 
 claim quintessence_trajectory discharges numeric.quintessence_surrogate
   expect conditional_result

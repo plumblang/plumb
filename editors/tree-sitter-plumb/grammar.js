@@ -335,7 +335,8 @@ module.exports = grammar({
     ),
     ode_equation: $ => seq(
       field('state', $.identifier), "'", '=', field('rate', $._expression),
-      'from', field('initial', $._expression), '~', field('surrogate', $._expression),
+      'from', field('initial', $._expression), optional(seq('within', field('within', $._expression))),
+      'approx', field('surrogate', $._expression),
     ),
     interval: $ => seq(
       '[', field('lower', $._expression), ',', field('upper', $._expression), ']',

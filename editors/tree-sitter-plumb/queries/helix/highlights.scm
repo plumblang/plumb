@@ -64,7 +64,7 @@
   "discard" "contrasts" "rounding" "defect"
   "note" "q_dmap" "share" "with"
   "limit" "free_parameters" "price" "backend" "baseline" "allow" "alpha" "after"
-  "supports" "conflicts" "invariant" "under" "as" "in" "∈" "ode" "residual" "error"
+  "supports" "conflicts" "invariant" "under" "as" "in" "∈" "ode" "residual" "error" "within" "approx"
   "if" "then" "else" "let" "forall" "∀" "exists" "∃"
 ] @keyword
 

@@ -2111,12 +2111,14 @@ impl<'a> Parser<'a> {
             let rhs = p.expr()?;
             p.eat_word("from").ok_or_else(|| p.expected("`from`"))?;
             let initial = p.expr()?;
-            p.expect(TokenKind::Tilde, "`~`")?;
+            let within = p.eat_word("within").map(|_| p.expr()).transpose()?;
+            p.eat_word("approx").ok_or_else(|| p.expected("`approx`"))?;
             let surrogate = p.expr()?;
             Ok(OdeEquation {
                 state,
                 rhs,
                 initial,
+                within,
                 surrogate,
             })
         })?;
@@ -2793,7 +2795,7 @@ impl<'a> Parser<'a> {
             || self.current().newline_before
             || matches!(
                 self.file.slice(self.current().span),
-                "after" | "when" | "from" | "discharges"
+                "after" | "when" | "from" | "discharges" | "within" | "approx" | "residual" | "on"
             )
         {
             return Ok(ExprTree::leaf(ExprKind::Number(value), start));

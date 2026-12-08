@@ -720,8 +720,8 @@ An `ode` proposition states that closed-form surrogates track the solution of an
 -- Taylor polynomials of sin t and cos t for x' = v, v' = -x.
 claim oscillator:
   ode t in [0, 1] {
-    x' = v from 0 ~ t - t^3 / 6 + t^5 / 120 - t^7 / 5040,
-    v' = -x from 1 ~ 1 - t^2 / 2 + t^4 / 24 - t^6 / 720 + t^8 / 40320
+    x' = v from 0 approx t - t^3 / 6 + t^5 / 120 - t^7 / 5040,
+    v' = -x from 1 approx 1 - t^2 / 2 + t^4 / 24 - t^6 / 720 + t^8 / 40320
   } residual <= 0.00003, error <= 0.0001
   by ode_residual
 ```

@@ -1249,10 +1249,14 @@ fn prop_text(prop: &Prop) -> String {
             ode.equations
                 .iter()
                 .map(|eq| format!(
-                    "{}' = {} from {} ~ {}",
+                    "{}' = {} from {}{} approx {}",
                     eq.state.text,
                     expr_text(&eq.rhs, 0),
                     expr_text(&eq.initial, 0),
+                    eq.within
+                        .as_ref()
+                        .map(|d| format!(" within {}", expr_text(d, 0)))
+                        .unwrap_or_default(),
                     expr_text(&eq.surrogate, 0)
                 ))
                 .collect::<Vec<_>>()

@@ -3931,6 +3931,12 @@ impl<'p, 'm> Typer<'p, 'm> {
             .iter()
             .map(|eq| self.infer(&eq.initial, scope))
             .collect();
+        for (eq, dim) in ode.equations.iter().zip(&states) {
+            if let Some(within) = &eq.within {
+                let what = format!("the initial tolerance for `{}`", eq.state.text);
+                self.expect_dim(within, dim, scope, &what);
+            }
+        }
         scope.push(&ode.var.text, Bind::Val(time.clone()));
         for (eq, dim) in ode.equations.iter().zip(&states) {
             let what = format!("the surrogate for `{}`", eq.state.text);
@@ -5483,6 +5489,7 @@ fn c_prop(prop: &Prop) -> String {
                                 eq.state.text.clone(),
                                 dump_expr(&eq.rhs),
                                 dump_expr(&eq.initial),
+                                sexpr("within", eq.within.iter().map(dump_expr)),
                                 dump_expr(&eq.surrogate),
                             ],
                         )

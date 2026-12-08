@@ -73,17 +73,17 @@ fn a_surrogate_within_its_residual_bound_certifies_the_solution_error() {
     let report = report(
         r#"
 claim decay: forall k in [0.5, 1],
-  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
   by ode_residual
 
 claim growth: forall k in [0.5, 1],
-  ode t in [0, 1] { y' = k * y from 1 ~ decay_hat(t, -k) } residual <= 0.00003, error <= 0.0001
+  ode t in [0, 1] { y' = k * y from 1 approx decay_hat(t, -k) } residual <= 0.00003, error <= 0.0001
   by ode_residual
 
 claim oscillator:
   ode t in [0, 1] {
-    x' = v from 0 ~ t - t^3 / 6 + t^5 / 120 - t^7 / 5040,
-    v' = -x from 1 ~ 1 - t^2 / 2 + t^4 / 24 - t^6 / 720 + t^8 / 40320
+    x' = v from 0 approx t - t^3 / 6 + t^5 / 120 - t^7 / 5040,
+    v' = -x from 1 approx 1 - t^2 / 2 + t^4 / 24 - t^6 / 720 + t^8 / 40320
   } residual <= 0.00003, error <= 0.0001
   by ode_residual
 "#,
@@ -105,19 +105,65 @@ claim oscillator:
 }
 
 #[test]
+fn an_initial_tolerance_widens_the_set_of_certified_solutions() {
+    let report = report(
+        r#"
+claim tolerant: forall k in [0.5, 1],
+  ode t in [0, 1] { y' = -k * y from 1 within 0.00002 approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+
+claim too_tolerant: forall k in [0.5, 1],
+  ode t in [0, 1] { y' = -k * y from 1 within 0.0002 approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+
+claim negative: forall k in [0.5, 1],
+  ode t in [0, 1] { y' = -k * y from 1 within -0.00002 approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  by ode_residual
+
+claim dimensional:
+  ode t in [0 s, 1 s] { y' = 0 m/s from 1 m within 1 mm approx 1 m } residual <= 1 m/s, error <= 2 mm
+  by ode_residual
+"#,
+    );
+    expect(&report, "tolerant", "conditional_result");
+    let defect = q_from_str(&report.findings["tolerant"].measures["initial_defect.hi"]).unwrap();
+    assert!(defect >= q_from_str("0.00002").unwrap());
+    expect(&report, "too_tolerant", "conflict");
+    assert!(detail(&report, "too_tolerant").contains("initial value"));
+    refused(&report, "negative", RefusalReason::DomainViolation);
+    assert!(detail(&report, "negative").contains("nonnegative"));
+    expect(&report, "dimensional", "conditional_result");
+    let wrong = check(
+        &[SourceFile::new(
+            "ode.plumb",
+            "claim c:\n  ode t in [0 s, 1 s] { y' = 0 m/s from 1 m within 1 s approx 1 m } residual <= 1 m/s, error <= 2 m\n  by ode_residual\n",
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(
+        wrong
+            .diagnostics
+            .iter()
+            .any(|d| d.code.as_str() == "P0301" && d.message.contains("initial tolerance")),
+        "{:?}",
+        wrong.diagnostics
+    );
+}
+
+#[test]
 fn a_point_parameter_box_is_a_single_parameter_value() {
     let report = report(
         r#"
 claim point_box: forall k in [1, 1],
-  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
   by ode_residual
 
 claim point_and_range: forall k in [1, 1], forall j in [0.5, 1],
-  ode t in [0, 1] { y' = -k * j * y from 1 ~ decay_hat(t, k * j) } residual <= 0.00003, error <= 0.0001
+  ode t in [0, 1] { y' = -k * j * y from 1 approx decay_hat(t, k * j) } residual <= 0.00003, error <= 0.0001
   by ode_residual
 
 claim wrong_point: forall k in [2, 2],
-  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, 1) } residual <= 0.00003, error <= 0.0001
+  ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, 1) } residual <= 0.00003, error <= 0.0001
   by ode_residual
 "#,
     );
@@ -132,11 +178,11 @@ fn a_perturbed_surrogate_or_initial_value_is_a_certified_conflict() {
     let report = report(
         r#"
 claim perturbed_coefficient: forall k in [0.5, 1],
-  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) + 0.001 * t^2 } residual <= 0.00003, error <= 0.0001
+  ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) + 0.001 * t^2 } residual <= 0.00003, error <= 0.0001
   by ode_residual
 
 claim wrong_start: forall k in [0.5, 1],
-  ode t in [0, 1] { y' = -k * y from 1.01 ~ decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  ode t in [0, 1] { y' = -k * y from 1.01 approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
   by ode_residual
 "#,
     );
@@ -155,30 +201,30 @@ fn unbounded_boxes_and_non_lipschitz_right_hand_sides_are_refused() {
     let report = report(
         r#"
 claim unbounded: forall k in [0.5, inf),
-  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
   by ode_residual
 
 claim forever:
-  ode t in [0, inf) { y' = -y from 1 ~ 1 } residual <= 1, error <= 1
+  ode t in [0, inf) { y' = -y from 1 approx 1 } residual <= 1, error <= 1
   by ode_residual
 
 -- y = 0 has zero residual, yet y = t^2 / 4 also solves this problem.
 claim non_unique:
-  ode t in [0, 1] { y' = sqrt(y) from 0 ~ 0 } residual <= 0.001, error <= 0.01
+  ode t in [0, 1] { y' = sqrt(y) from 0 approx 0 } residual <= 0.001, error <= 0.01
   by ode_residual
 
 -- The tube of radius 2 around y = sqrt(1 + 2 t) reaches the pole at y = 0.
 claim pole:
-  ode t in [0, 0.1] { y' = 1 / y from 1 ~ 1 + t - t^2 / 2 + t^3 / 2 } residual <= 0.01, error <= 2
+  ode t in [0, 0.1] { y' = 1 / y from 1 approx 1 + t - t^2 / 2 + t^3 / 2 } residual <= 0.01, error <= 2
   by ode_residual
 
 -- abs is Lipschitz, but the certificate needs a bounded Jacobian on the tube.
 claim kink:
-  ode t in [0, 1] { y' = abs(y) from 0 ~ 0 } residual <= 0.001, error <= 0.01
+  ode t in [0, 1] { y' = abs(y) from 0 approx 0 } residual <= 0.001, error <= 0.01
   by ode_residual
 
 claim zero_tolerance:
-  ode t in [0, 1] { y' = 0 * y from 1 ~ 1 } residual <= 0, error <= 0.01
+  ode t in [0, 1] { y' = 0 * y from 1 approx 1 } residual <= 0, error <= 0.01
   by ode_residual
 "#,
     );
@@ -205,17 +251,17 @@ fn an_exhausted_budget_or_a_loose_gronwall_bound_is_unresolved_not_a_pass() {
 -- The residual -(t - 1)^6 reaches the bound exactly at t = 0. The exponentials cancel only up to
 -- enclosure remainders, so no cell next to t = 0 is ever settled.
 claim tight_residual:
-  ode t in [0, 1] { y' = 1 + exp(t) from 8 / 7 ~ t - (t - 1)^7 / 7 + exp(t) } residual <= 1, error <= 100
+  ode t in [0, 1] { y' = 1 + exp(t) from 8 / 7 approx t - (t - 1)^7 / 7 + exp(t) } residual <= 1, error <= 100
   by ode_residual
 
 claim tight_error: forall k in [0.5, 1],
-  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= 0.00001
+  ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= 0.00001
   by ode_residual
 
 def oversized_hat(t) = let u = 2 * t - 1 in sum(i in range(0, 65), sum(j in range(0, 3), chebyshev(i, u) * chebyshev(j, u) / 10^30))
 
 claim oversized:
-  ode t in [0, 1] { y' = 0 from 0 ~ oversized_hat(t) } residual <= 1, error <= 1
+  ode t in [0, 1] { y' = 0 from 0 approx oversized_hat(t) } residual <= 1, error <= 1
   by ode_residual
 "#,
     );
@@ -237,7 +283,7 @@ fn ode_goals_need_the_ode_checker_and_consistent_dimensions() {
     let source = |text: &str| SourceFile::new("ode.plumb", format!("{DECAY}{text}"));
     let wrong_method = check(
         &[source(
-            "claim c:\n  ode t in [0, 1] { y' = -y from 1 ~ 1 - t } residual <= 0.5, error <= 1\n  by interval_enclosure\n",
+            "claim c:\n  ode t in [0, 1] { y' = -y from 1 approx 1 - t } residual <= 0.5, error <= 1\n  by interval_enclosure\n",
         )],
         &MemoryStore::default(),
     );
@@ -251,7 +297,7 @@ fn ode_goals_need_the_ode_checker_and_consistent_dimensions() {
     );
     let wrong_rate = check(
         &[source(
-            "claim c:\n  ode t in [0 s, 1 s] { y' = -y from 1 m ~ 1 m } residual <= 0.5 m/s, error <= 1 m\n  by ode_residual\n",
+            "claim c:\n  ode t in [0 s, 1 s] { y' = -y from 1 m approx 1 m } residual <= 0.5 m/s, error <= 1 m\n  by ode_residual\n",
         )],
         &MemoryStore::default(),
     );
@@ -265,7 +311,7 @@ fn ode_goals_need_the_ode_checker_and_consistent_dimensions() {
     );
     let mixed = check(
         &[source(
-            "claim c:\n  ode t in [0 s, 1 s] { x' = v from 0 m ~ 0 m, v' = 0 m/s^2 from 0 m/s ~ 0 m/s } residual <= 1 m/s, error <= 1 m\n  by ode_residual\n",
+            "claim c:\n  ode t in [0 s, 1 s] { x' = v from 0 m approx 0 m, v' = 0 m/s^2 from 0 m/s approx 0 m/s } residual <= 1 m/s, error <= 1 m\n  by ode_residual\n",
         )],
         &MemoryStore::default(),
     );
@@ -279,7 +325,7 @@ fn ode_goals_need_the_ode_checker_and_consistent_dimensions() {
     assert_eq!(mixed.diagnostics.len(), 1, "{:?}", mixed.diagnostics);
     let repeated = check(
         &[source(
-            "claim c:\n  ode t in [0, 1] { y' = 0 from 1 ~ 1, y' = 0 from 1 ~ 1 } residual <= 1, error <= 1\n  by ode_residual\n",
+            "claim c:\n  ode t in [0, 1] { y' = 0 from 1 approx 1, y' = 0 from 1 approx 1 } residual <= 1, error <= 1\n  by ode_residual\n",
         )],
         &MemoryStore::default(),
     );
@@ -299,10 +345,10 @@ def decay_hat(t, k) = 1 - k * t + (k * t)^2 / 2 - (k * t)^3 / 6 + (k * t)^4 / 24
 convention decay_error: Dimensionless = 0.0001
 
 assumption numeric.decay_surrogate : NumericalApproximation "The polynomial stays within decay_error of exp(-k t)."
-  states forall k in [0.5, 1], ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= decay_error
+  states forall k in [0.5, 1], ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= decay_error
 
 claim decay_certificate: forall k in [0.5, 1],
-  ode t in [0, 1] { y' = -k * y from 1 ~ decay_hat(t, k) } residual <= 0.00003, error <= decay_error
+  ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= decay_error
   discharges numeric.decay_surrogate
   by ode_residual
 
@@ -357,7 +403,10 @@ fn a_certified_surrogate_discharges_the_error_premise_of_a_comparison() {
 
     for (from, to) in [
         // A perturbed surrogate is refuted and proves nothing.
-        ("~ decay_hat(t, k) }", "~ decay_hat(t, k) + 0.001 * t^2 }"),
+        (
+            "approx decay_hat(t, k) }",
+            "approx decay_hat(t, k) + 0.001 * t^2 }",
+        ),
         // A bound the certificate cannot reach stays open.
         ("error <= decay_error", "error <= 0.00001"),
     ] {

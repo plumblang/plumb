@@ -626,6 +626,7 @@ fn dump_prop(prop: &Prop) -> String {
                                 eq.state.text.clone(),
                                 dump_expr(&eq.rhs),
                                 dump_expr(&eq.initial),
+                                sexpr("within", eq.within.iter().map(dump_expr)),
                                 dump_expr(&eq.surrogate),
                             ],
                         )

@@ -633,9 +633,9 @@ pub enum Prop {
     Holds(Expr),
 }
 
-/// `ode t in [t0, t1] { y' = F from y0 ~ yhat, ... } residual <= eps, error <= delta`: the
-/// surrogates satisfy the system to within `eps`, and the solution from `y(t0) = y0` stays within
-/// `delta` of them on the whole interval.
+/// `ode t in [t0, t1] { y' = F from y0 within d0 approx yhat, ... } residual <= eps, error <= delta`:
+/// the surrogates satisfy the system to within `eps`, and every solution from `|y(t0) - y0| <= d0`
+/// stays within `delta` of them on the whole interval.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ode {
     pub var: Ident,
@@ -650,6 +650,7 @@ pub struct OdeEquation {
     pub state: Ident,
     pub rhs: Expr,
     pub initial: Expr,
+    pub within: Option<Expr>,
     pub surrogate: Expr,
 }
 
@@ -669,6 +670,9 @@ impl Ode {
         states.extend(self.equations.iter().map(|eq| eq.state.text.as_str()));
         for eq in &self.equations {
             f(&eq.initial, &[]);
+            if let Some(within) = &eq.within {
+                f(within, &[]);
+            }
             f(&eq.surrogate, &var);
             f(&eq.rhs, &states);
         }

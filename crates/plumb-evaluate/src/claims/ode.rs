@@ -29,6 +29,8 @@ pub struct OdeCertificate {
     pub surrogates: Vec<Scalar>,
     pub residuals: Vec<Scalar>,
     pub defects: Vec<Scalar>,
+    /// The radius of the set of initial values around y0, per state.
+    pub within: Vec<Q>,
     pub jacobian: Vec<Vec<Scalar>>,
     pub epsilon: Q,
     pub delta: Q,
@@ -178,13 +180,15 @@ impl OdeCertificate {
         face[0] = Interval::point(self.domain[0].0.clone());
         let point = self.point(&face);
         let mut bound = q_zero();
-        for (state, d) in self.states.iter().zip(&self.defects) {
+        for ((state, d), within) in self.states.iter().zip(&self.defects).zip(&self.within) {
             let at_point = d.interval_with(&self.intervals(&point, &[]));
+            // Some initial value of the set lies |d| + within from the surrogate.
+            let reach = &self.delta - within;
             if let Some(value) = &at_point
-                && (value.lo > self.delta || -&value.hi > self.delta)
+                && (value.lo > reach || -&value.hi > reach)
             {
                 return Err(OdeVerdict::Violated(format!(
-                    "the surrogate for `{}` misses its initial value by more than {} at {}",
+                    "the surrogate for `{}` misses an initial value by more than {} at {}",
                     display_name(state),
                     show(&self.delta),
                     self.describe(&point)
@@ -200,7 +204,7 @@ impl OdeCertificate {
                 }
                 return Ok(None);
             };
-            bound = bound.max(upper_abs(&range));
+            bound = bound.max(upper_abs(&range) + within);
         }
         Ok(Some(bound))
     }
@@ -508,6 +512,23 @@ impl<'a> Checker<'a> {
                 "the residual and error bounds must be positive exact numbers",
             )));
         };
+        let within = ode
+            .equations
+            .iter()
+            .map(|eq| match &eq.within {
+                Some(expr) => expand
+                    .scalar(expr, &scope)
+                    .and_then(|value| value.exact())
+                    .filter(|q| !q.is_negative()),
+                None => Some(q_zero()),
+            })
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| {
+                Box::new(blocked(
+                    RefusalReason::DomainViolation,
+                    "each initial tolerance after `within` must be a nonnegative exact number",
+                ))
+            })?;
         let initials = ode
             .equations
             .iter()
@@ -566,6 +587,7 @@ impl<'a> Checker<'a> {
             surrogates,
             residuals,
             defects,
+            within,
             jacobian,
             epsilon,
             delta,

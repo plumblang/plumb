@@ -39,6 +39,8 @@ const CLAUSE_WORDS: &[&str] = &[
     "ode",
     "residual",
     "error",
+    "within",
+    "approx",
 ];
 const SELECT_WORDS: &[&str] = &[
     "mask",
