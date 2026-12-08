@@ -1,0 +1,133 @@
+import std.cosmology.recombination
+import std.cosmology.cmb.early_lcdm (planck_pr4_camspec_compressed, regime.early_cmb_compression)
+
+-- Planck 2018 V (Aghanim et al., A&A 641, A5; arXiv:1907.12875v2), §3.5.2:
+-- Plik-lite, the foreground- and nuisance-marginalized CMB-only TT, TE and EE
+-- binned C_ell of the PR3 high-ell Plik likelihood (plik_lite_v22). The Planck
+-- Legacy Archive ships it in COM_Likelihood_Data-baseline_R3.00.tar.gz,
+-- which returned HTTP 503 when this rung was pinned. Read instead from the
+-- Cobaya repackaging of the same files:
+-- https://github.com/CobayaSampler/planck_native_data/releases/download/v1/plik_lite_2018_AL.zip
+-- SHA256 06304103221bc692e280fb4ac92b9834fd3f6e2e27a7926fed71aadfabc08fe7, with members
+-- cl_cmb_plik_v22.dat SHA256 dac0d9d493213e77c940a10a968cf0da3c5730bae60e1356c4cd8bcff96377ff,
+-- c_matrix_plik_v22.dat SHA256 ad90378c50bd67841764179c90ae6711fa4317c649966ab2b0712143b31e0a32,
+-- blmin.dat SHA256 325b351cbf8f694556bb13e98f285344e8d66811bb8eef18bcdcf1626518719d,
+-- blmax.dat SHA256 c28ade0fa5270c7e87ba07bdcb68aef8783b132b352bfaa36c04d17694ab4014,
+-- bweight.dat SHA256 8afcbd8bad769e2de96bacd80177e6543f96b2b406e6c2da1fd0d26718c9e415 and
+-- plik_lite_v22.dataset SHA256 0dc7318de1b1b8fe0ad79e6bdb13135eae0190c9678e52a0a4f5120ceafa64ca.
+-- The asset states no separate data license.
+-- Order from plik_lite_v22.dataset (use_cl TT TE EE): 215 TT bands over
+-- 30 <= ell <= 2508, then 199 TE and 199 EE bands over 30 <= ell <= 1996.
+roles cmb {
+  plik_lite_tt_bandpower: uK^2 "Planck 2018 Plik-lite CMB-only lensed TT bandpower, the weighted sum of C_ell over the band"
+  plik_lite_te_bandpower: uK^2 "Planck 2018 Plik-lite CMB-only lensed TE bandpower, the weighted sum of C_ell over the band"
+  plik_lite_ee_bandpower: uK^2 "Planck 2018 Plik-lite CMB-only lensed EE bandpower, the weighted sum of C_ell over the band"
+  plik_lite_calibration "Planck 2018 overall map calibration y_P (A_planck)"
+  plik_lite_multipole_weight "Plik-lite weight of one multipole's C_ell within its band"
+}
+
+assumptions RegimeApproximation {
+  regime.plik_lite_lensed_spectra "Supply lensed TT, TE and EE D_ell at every multipole from 30 to 2508 from a specified recombination, radiative-transfer and lensing model with a specified primordial spectrum. A compressed acoustic angle or density vector supplies no bandpowers."
+  -- §§3.3.1–3.3.2 and the §3.4 prior table, including D_kSZ + 1.6 D_tSZ = 9.5 +- 3 uK^2.
+  regime.plik_lite_foreground_model "The Plik foreground model and its priors describe the non-CMB power at fixed residual systematics and polarization efficiencies (1.021, 0.966 and 1.04 at 100, 143 and 217 GHz), so the CMB-only bandpowers carry no foreground contribution from the candidate's physics."
+}
+
+-- §3.3.4 applies 1/y_P^2 to the model; the §3.5.2 formula divides the data
+-- instead. This follows Cobaya's planck_pliklite.py and planck-lite-py.
+assumption calibration.plik_lite_response: CalibrationAndInstrument "Weight C_ell = 2 pi D_ell / (ell (ell + 1)) with the released per-multipole weights over each band, then divide TT, TE and EE by A_planck^2."
+
+assumption stat.plik_lite_marginal: StatisticalModel "Use the released Gaussian Plik-lite covariance, which marginalizes the foreground and residual nuisance parameters by Gibbs sampling, conditional on the supplied A_planck."
+
+assumption stat.plik_lite_external_calibration: StatisticalModel "Use the Gaussian overall calibration prior y_P = 1 +- 0.0025 of §3.3.4 at the same supplied A_planck."
+
+assumption stat.plik_lite_calibration_factorized: StatisticalModel "The Plik-lite covariance is conditional on A_planck, and the likelihood multiplies in its calibration prior as an independent Gaussian factor. Both rest on the Planck HFI maps, so the prior has zero covariance with the bandpowers only through this factorization."
+
+artifact plik_lite_calibration_axes: Axes
+  from "data/plik_lite_calibration.axes.json"
+  rows 1
+
+inference plik_lite_calibration_prior: Vector[plik_lite_calibration_axes, Dimensionless] {
+  value 1
+  noise gaussian(sigma = 0.0025) assuming stat.plik_lite_external_calibration
+  derived from benchmark.planck_hfi_high_ell_sky
+  supersedes planck_pr4_camspec_compressed when not regime.early_cmb_compression, ontology.standard_bbn_recombination
+}
+
+artifact plik_lite_axes: Axes
+  from "data/plik_lite.axes.json"
+  rows 613
+
+-- cl_cmb_plik_v22.dat column 2 with its printed digits, and the band edges
+-- blmin.dat and blmax.dat plus bin_lmin_offset 30. TE and EE band b share
+-- TT band b's multipoles. Column 1, the rounded-down band centre, and
+-- column 3, the square root of the covariance diagonal, are left out.
+artifact plik_lite_bandpowers: CSV[Dimensionless, Dimensionless, Dimensionless]
+  from "data/plik_lite_bandpowers.csv"
+  axes plik_lite_axes
+  layout table
+  labels "id"
+  rows 613
+
+artifact plik_lite_multipoles: Axes
+  from "data/plik_lite_multipoles.axes.json"
+  rows 2479
+
+-- The first 2479 rows of bweight.dat with their printed digits, for
+-- ell = 30..2508. Each weight is ell (ell + 1) over its sum across the band.
+artifact plik_lite_weights: CSV[Dimensionless, Dimensionless]
+  from "data/plik_lite_weights.csv"
+  axes plik_lite_multipoles
+  layout table
+  labels "id"
+  rows 2479
+
+-- c_matrix_plik_v22.dat is one Fortran record of 613 x 613 little-endian
+-- binary64 values in uK^4, filled on and below the diagonal in row-major
+-- order with zeros above it. Copy each entry below the diagonal to its
+-- mirror, keeping every value bit for bit, and store it as a big-endian
+-- binary64 FITS image.
+artifact plik_lite_covariance: FITS
+  from "data/plik_lite_covariance.fits"
+  axes plik_lite_axes, plik_lite_axes
+
+-- PR3 maps of the same HFI sky as the PR4 CamSpec compression: it replaces
+-- that compression without low-ell TT or EE, CMB lensing reconstruction or
+-- the optical depth, and only over 30 <= ell <= 2508. The foreground model
+-- is marginalized, not tested, and A_planck is constrained only by its prior.
+inference plik_lite_cmb_only: Vector[plik_lite_axes, uK^2] {
+  value plik_lite_bandpowers["cl_uk2"] * 1 uK^2
+  noise gaussian(cov = plik_lite_covariance) assuming stat.plik_lite_marginal
+  derived from benchmark.planck_pr3_plik_ttteee, benchmark.planck_hfi_high_ell_sky
+  conditioned on plik_lite_lensed_spectra requires regime.plik_lite_lensed_spectra, regime.plik_lite_foreground_model, calibration.plik_lite_response
+  supersedes planck_pr4_camspec_compressed when not regime.early_cmb_compression, ontology.standard_bbn_recombination
+}
+
+-- The Plik-lite likelihood multiplies the calibration prior in as a
+-- separate factor, so the cross-covariance is zero.
+artifact plik_lite_calibration_cross: CSV
+  from "data/plik_lite_calibration_cross.csv"
+  axes plik_lite_calibration_axes, plik_lite_axes
+  layout matrix
+  rows 1
+
+correlated plik_lite_calibration_factor: plik_lite_calibration_prior, plik_lite_cmb_only
+  cov plik_lite_calibration_cross assuming stat.plik_lite_calibration_factorized
+
+-- Convert a CAMB backend D_ell (CMB_outputscale = 1, temp_cmb = 2.7255 K) to uK^2.
+def plik_lite_camb_power(D_ell): uK^2 = D_ell * (2725500 uK)^2
+
+-- The factor that takes D_ell at multipole l to its share of a band's C_ell.
+-- TE and EE band b share TT band b's multipoles and weights.
+def plik_lite_band_weight(l) = plik_lite_weights[l - 30]["weight"] * 2 * pi / (l * (l + 1))
+
+def plik_lite_response(C_band: uK^2, A_planck): uK^2 when A_planck > 0 = C_band / A_planck^2
+
+-- A candidate that keeps the early-LCDM compression and standard recombination
+-- faces the PR4 CamSpec vector. Dropping either routes the block to the
+-- Plik-lite bandpowers with their calibration prior: 613 + 1 rows at the
+-- nominal 95% fixed-point cut of 672.755.
+scope std.cosmology.cmb.plik_lite_floor {
+  backend camb
+  allow ontology.standard_bbn_recombination, regime.early_cmb_compression, regime.plik_lite_lensed_spectra, regime.plik_lite_foreground_model, calibration.plik_lite_response
+  check early: planck_pr4_camspec_compressed accept chi2 <= 7.815 when plik_lite_cmb_only, plik_lite_calibration_prior accept chi2 <= 672.755
+}

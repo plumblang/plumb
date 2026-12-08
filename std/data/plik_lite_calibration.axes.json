@@ -1,0 +1,3 @@
+{"schema_version": "plumb.axis_manifest/v1", "id": "plik_lite_calibration_axes", "items": [
+    {"id": "a_planck", "role": "cmb.plik_lite_calibration", "unit": "1", "coordinate": ""}
+]}

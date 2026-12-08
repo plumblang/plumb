@@ -1459,6 +1459,26 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.cmb.plik_lite": {
+      "path": "cosmology/cmb/plik_lite.plumb",
+      "sha256": "f4a9c0c564acc8c6bc1b7a74c3aec66c88a2f0541efb9f46367b854c64688b9d",
+      "byte_length": 8130,
+      "revision": 3,
+      "supersedes": 2,
+      "imports": [
+        "std.cosmology.recombination",
+        "std.cosmology.cmb.early_lcdm"
+      ],
+      "artifacts": [
+        "data/plik_lite.axes.json",
+        "data/plik_lite_bandpowers.csv",
+        "data/plik_lite_calibration.axes.json",
+        "data/plik_lite_calibration_cross.csv",
+        "data/plik_lite_covariance.fits",
+        "data/plik_lite_multipoles.axes.json",
+        "data/plik_lite_weights.csv"
+      ]
+    },
     "std.cosmology.cmb.spt_d1_ee_tail": {
       "path": "cosmology/cmb/spt_d1_ee_tail.plumb",
       "sha256": "728b795febd17d9ab40f1516e27929b74af4ef19b04cee4359a48b1f22cc145b",
@@ -4237,6 +4257,41 @@
       "path": "data/particle_zpole_lep.table.json",
       "sha256": "69edd3ea3ed5d307d7a73f835521f8cc39a846889aec58637e7eaba05911a4b8",
       "byte_length": 490
+    },
+    "data/plik_lite.axes.json": {
+      "path": "data/plik_lite.axes.json",
+      "sha256": "de90c9a4e9ec303e93163f4c236f9d365658a16907d43869b98474864089c108",
+      "byte_length": 61665
+    },
+    "data/plik_lite_bandpowers.csv": {
+      "path": "data/plik_lite_bandpowers.csv",
+      "sha256": "daf4f0797ab39db561d99f26e0ad2a936978ce984bc7d4be5f1eee1f16a11b6f",
+      "byte_length": 23065
+    },
+    "data/plik_lite_calibration.axes.json": {
+      "path": "data/plik_lite_calibration.axes.json",
+      "sha256": "32b63612234bcff9d84ca174d40852f5f0ad6c4eaa979a8cff89f312e41558d5",
+      "byte_length": 186
+    },
+    "data/plik_lite_calibration_cross.csv": {
+      "path": "data/plik_lite_calibration_cross.csv",
+      "sha256": "350b37864433be623f699b7cc5fc551c0493e860cb2c12faa8aae3cdc5cda3ef",
+      "byte_length": 1226
+    },
+    "data/plik_lite_covariance.fits": {
+      "path": "data/plik_lite_covariance.fits",
+      "sha256": "1e647d5416b14dc40f2192e1950a45219a7ca287fc4fe78fc06e7254ae9ab39a",
+      "byte_length": 3009600
+    },
+    "data/plik_lite_multipoles.axes.json": {
+      "path": "data/plik_lite_multipoles.axes.json",
+      "sha256": "a09c33a8490641f0a1c007786a162066232a25a4f19a40915e190522b539340f",
+      "byte_length": 255824
+    },
+    "data/plik_lite_weights.csv": {
+      "path": "data/plik_lite_weights.csv",
+      "sha256": "00130e9ff99caf211b404e548400f77b4639f9984957c398bf2cd9543417a4b9",
+      "byte_length": 92136
     },
     "data/psp_qtn_density.axes.json": {
       "path": "data/psp_qtn_density.axes.json",

@@ -607,6 +607,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../../../std/cosmology/cmb/planck_2018.plumb"),
     ),
     (
+        "std.cosmology.cmb.plik_lite",
+        "std/cosmology/cmb/plik_lite.plumb",
+        include_str!("../../../std/cosmology/cmb/plik_lite.plumb"),
+    ),
+    (
         "std.cosmology.cmb.spt_d1_ee_tail",
         "std/cosmology/cmb/spt_d1_ee_tail.plumb",
         include_str!("../../../std/cosmology/cmb/spt_d1_ee_tail.plumb"),
@@ -2186,6 +2191,34 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &[u8])] = &[
     (
         "data/particle_zpole_lep.table.json",
         include_bytes!("../../../std/data/particle_zpole_lep.table.json"),
+    ),
+    (
+        "data/plik_lite.axes.json",
+        include_bytes!("../../../std/data/plik_lite.axes.json"),
+    ),
+    (
+        "data/plik_lite_bandpowers.csv",
+        include_bytes!("../../../std/data/plik_lite_bandpowers.csv"),
+    ),
+    (
+        "data/plik_lite_calibration.axes.json",
+        include_bytes!("../../../std/data/plik_lite_calibration.axes.json"),
+    ),
+    (
+        "data/plik_lite_calibration_cross.csv",
+        include_bytes!("../../../std/data/plik_lite_calibration_cross.csv"),
+    ),
+    (
+        "data/plik_lite_covariance.fits",
+        include_bytes!("../../../std/data/plik_lite_covariance.fits"),
+    ),
+    (
+        "data/plik_lite_multipoles.axes.json",
+        include_bytes!("../../../std/data/plik_lite_multipoles.axes.json"),
+    ),
+    (
+        "data/plik_lite_weights.csv",
+        include_bytes!("../../../std/data/plik_lite_weights.csv"),
     ),
     (
         "data/psp_qtn_density.axes.json",

@@ -662,3 +662,139 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
     let body = serde_json::to_string(&short.body).unwrap();
     assert!(!body.contains("tt[]") && !body.contains("tt_576"), "{body}");
 }
+
+/// Lensed D_ell in microkelvin^2 for ell = 30..2508 from three columns of an example's pinned table.
+fn plik_spectra(file: &str, columns: [usize; 3]) -> Vec<[f64; 3]> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let table = fs::read_to_string(root.join("examples/data").join(file)).unwrap();
+    let rows: Vec<_> = table
+        .lines()
+        .skip(1)
+        .enumerate()
+        .map(|(index, row)| {
+            let f: Vec<_> = row.split(',').collect();
+            assert_eq!(f[1], (index + 30).to_string());
+            columns.map(|column| f[column].parse().unwrap())
+        })
+        .collect();
+    assert_eq!(rows.len(), 2479);
+    rows
+}
+
+fn write_plik_point(dir: &Path, spectra: &[[f64; 3]], premises: &str) {
+    let window = |name: &str| {
+        format!(
+            "  def {name}_band(b) =
+    let lo = plik_lite_bandpowers[b][\"ell_min\"] in
+    let hi = plik_lite_bandpowers[b][\"ell_max\"] in
+    plik_lite_camb_power(sum(l in range(lo, hi + 1), plik_lite_band_weight(l) * {name}(l)))\n"
+        )
+    };
+    fs::write(
+        dir.join("proposal.plumb"),
+        format!(
+            "import std.cosmology.cmb.plik_lite\nimport std.cosmology.cmb.early_lcdm\ntheory proposal {{
+  A_planck in [1, 1]
+  assume {premises}
+  tt(l in range(30, 2509)) : Dimensionless from camb.lensed_tt({ACT_INPUTS}, l, 1e-18)
+  te(l in range(30, 1997)) : Dimensionless from camb.lensed_te({ACT_INPUTS}, l, 1e-18)
+  ee(l in range(30, 1997)) : Dimensionless from camb.lensed_ee({ACT_INPUTS}, l, 1e-18)
+{}{}{}  predict cmb.plik_lite_tt_bandpower(band) = plik_lite_response(tt_band(band), A_planck)
+  predict cmb.plik_lite_te_bandpower(band) = plik_lite_response(te_band(band), A_planck)
+  predict cmb.plik_lite_ee_bandpower(band) = plik_lite_response(ee_band(band), A_planck)
+  predict cmb.plik_lite_calibration = A_planck
+}}
+",
+            window("tt"),
+            window("te"),
+            window("ee")
+        ),
+    )
+    .unwrap();
+    let scale = 2.7255e6f64 * 2.7255e6;
+    let mut table =
+        String::from("#    L               TT             EE             BB             TE\n");
+    for l in 2..2600usize {
+        let [tt, te, ee] = l
+            .checked_sub(30)
+            .and_then(|index| spectra.get(index))
+            .map_or([1e-10, 0.0, 1e-12], |row| row.map(|d| d / scale));
+        table.push_str(&format!(
+            "{l:6}   {tt:.6E}   {ee:.6E}   1.000000E-15   {te:.6E}\n"
+        ));
+    }
+    fs::write(dir.join("lensed.txt"), table).unwrap();
+    lock_dir(dir).unwrap();
+}
+
+#[test]
+fn camb_spectra_reach_the_plik_lite_floor_through_the_routed_block() {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = MOCK
+        .split("/bin/cat > point_lensed.dat")
+        .next()
+        .unwrap()
+        .to_owned()
+        + &format!(
+            "/bin/cp {} point_lensed.dat\n",
+            dir.path().join("lensed.txt").display()
+        );
+    let block = "std.cosmology.cmb.plik_lite_floor::early";
+    let calibrated = "ontology.standard_bbn_recombination, regime.plik_lite_lensed_spectra, regime.plik_lite_foreground_model, calibration.plik_lite_response";
+    let run = |spectra: &[[f64; 3]], premises: &str| {
+        write_plik_point(dir.path(), spectra, premises);
+        let pins = install_mock(dir.path(), &mock);
+        success_receipt(
+            dir.path(),
+            camb(
+                dir.path(),
+                "std.cosmology.cmb.plik_lite_floor",
+                Path::new("camb"),
+                &pins,
+            )
+            .arg("--no-cache"),
+        )
+    };
+    let h73 = run(
+        &plik_spectra("plik_lite_camb_reference.csv", [5, 6, 7]),
+        calibrated,
+    );
+    let point = h73.body.backend_point.as_ref().unwrap();
+    assert_eq!(point.quantities.len(), 2479 + 2 * 1967);
+    assert_eq!(point.quantities["tt[30]"].quantity, "camb.lensed_tt[30]");
+    assert_eq!(
+        point.quantities["ee[1996]"].quantity,
+        "camb.lensed_ee[1996]"
+    );
+    let finding = &h73.body.findings[block];
+    assert_eq!(finding.measures["backend.bindings"], "tt,te,ee");
+    assert!(finding.measures["supersession"].starts_with("planck_pr4_camspec_compressed -> "));
+    assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
+
+    // Re-printing the Planck 2018 best fit's six digits as dimensionless D_ell
+    // leaves chi2 near the 585.475 of the tabulated spectra, below 672.755.
+    let bestfit = plik_spectra("plik_lite_planck_minimum_theory.csv", [2, 3, 4]);
+    let compared = run(&bestfit, calibrated);
+    let finding = &compared.body.findings[block];
+    assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+    let chi2 = |end: &str| {
+        q_from_str(&finding.measures[&format!("chi2.{end}")])
+            .unwrap()
+            .to_f64()
+            .unwrap()
+    };
+    assert!(585.4 < chi2("lo") && chi2("hi") < 585.6, "{finding:?}");
+
+    let unmodelled = run(
+        &bestfit,
+        &calibrated.replace(", regime.plik_lite_foreground_model", ""),
+    );
+    assert!(matches!(
+        &unmodelled.body.findings[block].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::IncompatibleConditioning,
+            blocked_by: Some(premise),
+            ..
+        } if premise == "regime.plik_lite_foreground_model"
+    ));
+}

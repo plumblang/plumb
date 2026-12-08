@@ -1036,6 +1036,22 @@
       ],
       "artifacts": []
     },
+    "cosmology.cmb_planck_plik_lite": {
+      "path": "cosmology/cmb_planck_plik_lite.plumb",
+      "sha256": "7614d1cc1c4bec2e2ff6bb70005c4f30d1b5945d925f8949afce71cfb8887a34",
+      "byte_length": 8288,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb.plik_lite",
+        "std.cosmology.cmb.early_lcdm",
+        "std.cosmology.cmb.act_dr6_spectra"
+      ],
+      "artifacts": [
+        "data/act_dr6_camb_reference.csv",
+        "data/plik_lite_camb_reference.csv",
+        "data/plik_lite_planck_minimum_theory.csv"
+      ]
+    },
     "cosmology.cmb_reconstructed_lensing": {
       "path": "cosmology/cmb_reconstructed_lensing.plumb",
       "sha256": "3414d547e65448f91c17ea3dbce1639a556e0c3ffa1354e3758251e14f4061b2",
@@ -2941,6 +2957,16 @@
       "path": "data/ngc3198.table.json",
       "sha256": "6e6a384bf8a15c02cc74f5af5d9c26107238d9c5b93d29cdf62c57c298f16ec9",
       "byte_length": 1201
+    },
+    "data/plik_lite_camb_reference.csv": {
+      "path": "data/plik_lite_camb_reference.csv",
+      "sha256": "49c57d1c7106c258bf43fc2746ab5dc310f0548295eacad20f744c546d79c4bc",
+      "byte_length": 308060
+    },
+    "data/plik_lite_planck_minimum_theory.csv": {
+      "path": "data/plik_lite_planck_minimum_theory.csv",
+      "sha256": "f54b1f00e23b507cb205b80b15213149886f1afd470fe20c46e058ddcea2dd6c",
+      "byte_length": 128770
     },
     "data/quintessence.axes.json": {
       "path": "data/quintessence.axes.json",

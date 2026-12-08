@@ -1,0 +1,172 @@
+import std.cosmology.cmb.plik_lite
+import std.cosmology.cmb.early_lcdm
+import std.cosmology.cmb.act_dr6_spectra
+
+-- Lensed D_ell in microkelvin^2 for ell = 30..2508, theory columns 2-4 of
+-- COM_PowerSpect_CMB-base-plikHM-TTTEEE-lowl-lowE-lensing-minimum-theory_R3.01.txt
+-- (the Planck 2018 TT,TE,EE+lowE+lensing best fit) with their printed digits:
+-- https://irsa.ipac.caltech.edu/data/Planck/release_3/ancillary-data/cosmoparams/COM_PowerSpect_CMB-base-plikHM-TTTEEE-lowl-lowE-lensing-minimum-theory_R3.01.txt
+-- SHA256 50eecd4422e22026070bdacf9fa8a7e7ef3badf4fa50fffea040df669715cf51.
+artifact planck_minimum_theory: CSV[Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/plik_lite_planck_minimum_theory.csv"
+  axes plik_lite_multipoles
+  layout table
+  labels "id"
+  rows 2479
+
+-- CAMB 1.6.5 lensed D_ell in microkelvin^2 for ell = 30..2508 with the
+-- parameters and settings of the ACT DR6 example's reference spectra:
+-- lcdm takes H0 = 67.67354479 km/s/Mpc and h73 takes H0 = 73 km/s/Mpc.
+artifact plik_lite_camb_reference: CSV[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/plik_lite_camb_reference.csv"
+  axes plik_lite_multipoles
+  layout table
+  labels "id"
+  rows 2479
+
+-- The ACT DR6 example's band-averaged reference spectra at H0 = 67.67354479.
+artifact act_dr6_camb_reference: CSV[Dimensionless, Dimensionless]
+  from "data/act_dr6_camb_reference.csv"
+  axes act_dr6_cmbonly_axes
+  layout table
+  labels "id"
+  rows 135
+
+def window_start(b) = plik_lite_bandpowers[b]["ell_min"]
+
+def window_end(b) = plik_lite_bandpowers[b]["ell_max"] + 1
+
+def bestfit_tt(b): uK^2 = sum(l in range(window_start(b), window_end(b)), plik_lite_band_weight(l) * planck_minimum_theory[l - 30]["tt_uk2"]) * 1 uK^2
+
+def bestfit_te(b): uK^2 = sum(l in range(window_start(b), window_end(b)), plik_lite_band_weight(l) * planck_minimum_theory[l - 30]["te_uk2"]) * 1 uK^2
+
+def bestfit_ee(b): uK^2 = sum(l in range(window_start(b), window_end(b)), plik_lite_band_weight(l) * planck_minimum_theory[l - 30]["ee_uk2"]) * 1 uK^2
+
+def lcdm_tt(b): uK^2 = sum(l in range(window_start(b), window_end(b)), plik_lite_band_weight(l) * plik_lite_camb_reference[l - 30]["lcdm_tt_uk2"]) * 1 uK^2
+
+def lcdm_te(b): uK^2 = sum(l in range(window_start(b), window_end(b)), plik_lite_band_weight(l) * plik_lite_camb_reference[l - 30]["lcdm_te_uk2"]) * 1 uK^2
+
+def lcdm_ee(b): uK^2 = sum(l in range(window_start(b), window_end(b)), plik_lite_band_weight(l) * plik_lite_camb_reference[l - 30]["lcdm_ee_uk2"]) * 1 uK^2
+
+def h73_tt(b): uK^2 = sum(l in range(window_start(b), window_end(b)), plik_lite_band_weight(l) * plik_lite_camb_reference[l - 30]["h73_tt_uk2"]) * 1 uK^2
+
+def h73_te(b): uK^2 = sum(l in range(window_start(b), window_end(b)), plik_lite_band_weight(l) * plik_lite_camb_reference[l - 30]["h73_te_uk2"]) * 1 uK^2
+
+def h73_ee(b): uK^2 = sum(l in range(window_start(b), window_end(b)), plik_lite_band_weight(l) * plik_lite_camb_reference[l - 30]["h73_ee_uk2"]) * 1 uK^2
+
+theory planck_bestfit_spectra {
+  A_planck
+  predict cmb.plik_lite_tt_bandpower(band) = plik_lite_response(bestfit_tt(band), A_planck)
+  predict cmb.plik_lite_te_bandpower(band) = plik_lite_response(bestfit_te(band), A_planck)
+  predict cmb.plik_lite_ee_bandpower(band) = plik_lite_response(bestfit_ee(band), A_planck)
+  predict cmb.plik_lite_calibration = A_planck
+}
+
+theory camb_lcdm_spectra extends planck_bestfit_spectra {
+  predict cmb.plik_lite_tt_bandpower(band) = plik_lite_response(lcdm_tt(band), A_planck)
+  predict cmb.plik_lite_te_bandpower(band) = plik_lite_response(lcdm_te(band), A_planck)
+  predict cmb.plik_lite_ee_bandpower(band) = plik_lite_response(lcdm_ee(band), A_planck)
+}
+
+theory camb_h73_spectra extends planck_bestfit_spectra {
+  predict cmb.plik_lite_tt_bandpower(band) = plik_lite_response(h73_tt(band), A_planck)
+  predict cmb.plik_lite_te_bandpower(band) = plik_lite_response(h73_te(band), A_planck)
+  predict cmb.plik_lite_ee_bandpower(band) = plik_lite_response(h73_ee(band), A_planck)
+}
+
+-- Compressed coordinates only: no spectra.
+theory early_lcdm_coordinates {
+  predict early.theta_star = 0.0104112
+  predict cosmo.omega_b = 0.02249754018
+  predict early.omega_bc = 0.14168939108
+}
+
+compare planck_bestfit: plik_lite_cmb_only ~ planck_bestfit_spectra
+  at A_planck = 1
+  assuming regime.plik_lite_lensed_spectra, regime.plik_lite_foreground_model, calibration.plik_lite_response
+  accept 585.474 < chi2 < 585.475
+  expect compared
+  by gaussian_ldlt
+
+compare planck_bestfit_budget: plik_lite_cmb_only, plik_lite_calibration_prior ~ planck_bestfit_spectra
+  at A_planck = 1
+  assuming regime.plik_lite_lensed_spectra, regime.plik_lite_foreground_model, calibration.plik_lite_response
+  accept chi2 <= 672.755
+  expect compared
+  by gaussian_ldlt
+
+-- The P-ACT-lite minimum that act_lcdm in the ACT DR6 example passes.
+compare camb_lcdm: plik_lite_cmb_only ~ camb_lcdm_spectra
+  at A_planck = 1
+  assuming regime.plik_lite_lensed_spectra, regime.plik_lite_foreground_model, calibration.plik_lite_response
+  accept chi2 <= 671.708
+  expect compared
+  by gaussian_ldlt
+
+compare local_hubble_rate: plik_lite_cmb_only ~ camb_h73_spectra
+  at A_planck = 1
+  assuming regime.plik_lite_lensed_spectra, regime.plik_lite_foreground_model, calibration.plik_lite_response
+  accept chi2 <= 671.708
+  expect conflict certified_enclosure
+  by gaussian_ldlt
+
+-- Recalibrating A_planck by 1% exceeds the external prior.
+compare calibration_escape: plik_lite_calibration_prior ~ planck_bestfit_spectra
+  at A_planck = 1.01
+  accept chi2 <= 3.841
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare nonpositive_calibration: plik_lite_cmb_only ~ planck_bestfit_spectra
+  at A_planck = 0
+  assuming regime.plik_lite_lensed_spectra, regime.plik_lite_foreground_model, calibration.plik_lite_response
+  accept chi2 <= 671.708
+  expect blocked domain_violation
+  by gaussian_ldlt
+
+compare without_foreground_model: plik_lite_cmb_only ~ planck_bestfit_spectra
+  at A_planck = 1
+  assuming regime.plik_lite_lensed_spectra, calibration.plik_lite_response
+  accept chi2 <= 671.708
+  expect blocked incompatible_conditioning from regime.plik_lite_foreground_model
+  by gaussian_ldlt
+
+compare from_compressed_coordinates: plik_lite_cmb_only ~ early_lcdm_coordinates
+  assuming regime.plik_lite_lensed_spectra, regime.plik_lite_foreground_model, calibration.plik_lite_response
+  accept chi2 <= 671.708
+  expect blocked missing_bridge
+  by gaussian_ldlt
+
+-- The PR3 Plik-lite bandpowers and the PR4 CamSpec compression read the
+-- same HFI sky, and no cross-covariance between them is declared.
+theory bestfit_with_early_coordinates extends planck_bestfit_spectra {
+  predict early.theta_star = 0.0104112
+  predict cosmo.omega_b = 0.02249754018
+  predict early.omega_bc = 0.14168939108
+}
+
+compare plik_lite_with_planck_compression: plik_lite_cmb_only, planck_pr4_camspec_compressed ~ bestfit_with_early_coordinates
+  at A_planck = 1
+  assuming regime.plik_lite_lensed_spectra, regime.plik_lite_foreground_model, calibration.plik_lite_response, regime.early_cmb_compression, ontology.standard_bbn_recombination
+  accept chi2 <= 679.7
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- ACT DR6 calibrates its maps against the Planck HFI sky, so it cannot be
+-- added to the Plik-lite bandpowers as an independent block either.
+def act_lcdm_power(row): K^2 = act_dr6_camb_reference[row]["lcdm_uk2"] * 1e-12 K^2
+
+theory camb_lcdm_with_act extends camb_lcdm_spectra {
+  A_act
+  P_act
+  predict cmb.act_dr6_tt_bandpower(band) = act_dr6_tt_response(act_lcdm_power(band), A_act)
+  predict cmb.act_dr6_te_bandpower(band) = act_dr6_te_response(act_lcdm_power(band + 45), A_act, P_act)
+  predict cmb.act_dr6_ee_bandpower(band) = act_dr6_ee_response(act_lcdm_power(band + 90), A_act, P_act)
+}
+
+compare plik_lite_with_act: plik_lite_cmb_only, act_dr6_cmb_only ~ camb_lcdm_with_act
+  at A_planck = 1, A_act = 1, P_act = 1
+  assuming regime.plik_lite_lensed_spectra, regime.plik_lite_foreground_model, calibration.plik_lite_response, regime.lensed_primary_cmb_spectra, regime.act_dr6_foreground_model, calibration.act_dr6_lite_response
+  accept chi2 <= 834.0
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
