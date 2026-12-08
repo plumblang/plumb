@@ -107,6 +107,9 @@ fn integral(
     if a == b {
         return Some(TaylorModel::constant(&Interval::from_int(0)));
     }
+    if a > b {
+        return Some(integral(variable, b, a, body, vars)?.neg());
+    }
     let ranges: BTreeMap<&str, Interval> = vars
         .iter()
         .map(|(name, model)| (name.as_str(), model.range()))

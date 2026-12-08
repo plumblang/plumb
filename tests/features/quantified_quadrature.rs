@@ -137,3 +137,25 @@ claim rule_error: forall om in [0.27, 0.33], forall nu in [-0.005, 0.005],
     assert_eq!(measures["counterexample.om.hi"], "33/100");
     assert_eq!(measures["counterexample.nu.lo"], "-1/200");
 }
+
+#[test]
+fn taylor_models_integrate_reversed_constant_limits() {
+    // Over [1, 0] the integral of s * exp(x) is s * (1 - e); only a shared Taylor model in `s`
+    // cancels it against s * (e - 1) below the interval width.
+    let source = SourceFile::new(
+        "reversed.plumb",
+        r#"
+def gap(s) = integral(x in range(1, 0), s * exp(x)) + s * (exp(1) - 1)
+claim cancels: forall s in [1, 2], -1e-9 <= gap(s) <= 1e-9
+  by certified_quadrature
+claim negative: forall s in [1, 2], gap(s) <= -1e-9
+  by certified_quadrature
+claim singular: forall s in [1, 2], integral(x in range(1, 0), s / x) < 0
+  by certified_quadrature
+"#,
+    );
+    let report = check(&[source], &MemoryStore::default());
+    expect(&report, "cancels", "conditional_result");
+    expect(&report, "negative", "conflict");
+    expect(&report, "singular", "unresolved");
+}
