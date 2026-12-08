@@ -15,6 +15,7 @@
 | `exact_quadrature` | Exact polynomial integrals | Exact integration of polynomial integrands. |
 | `certified_quadrature` | Transcendental integral bounds at a point or over a finite `forall` parameter box | Adaptive integration panels and parameter cells with outward-rounded enclosures. A cell those enclosures leave undecided is retried with Taylor models in the parameters, so a rule and the integral it approximates keep their shared dependence; a cell where the claim fails throughout is reported as a counterexample. |
 | `ode_residual` | A proposed approximate solution (surrogate) of an ODE system, at a point or over a finite `forall` parameter box | The residual bound and a uniform error bound between the surrogate and the unique true solution, from Taylor-model cells and a logarithmic-norm Grönwall bound. |
+| `surrogate_certificate` | Bounds on the solution of an ODE that a stated premise certifies, read as `<premise>.<state>(t, p, ...)` | An interval enclosure of the claim with each read replaced by the surrogate plus every offset within the premise's error bound. It trusts the cited premise, which `ode_residual` discharges. |
 | `asymptotic_ratio` | Limit ratios with explicit remainder premises | Asymptotic limit ratio verification. |
 | `lean` | External machine-checked Lean 4 proofs and counterproofs | Verifies a sidecar proof (`by lean "proofs/file.lean"`), local Lake theorem (`by lean theorem Mod.thm from lake "formal" module Mod`), or explicit counterproof (`by lean refute ...`) against the generated target and checks the axioms it depends on. |
 
@@ -70,6 +71,31 @@ The claim holds when, for every parameter point in the box, the system has a uni
 
 Discharge a `NumericalApproximation` premise that states the same `ode` proposition. Its consumers then rest on the checked bound instead of an unproved approximation. Lean cannot check `ode` goals.
 
+### Use a certified solution downstream
+
+A claim checked `by surrogate_certificate` reads the solution that a stated `ode` premise certifies. Write `<premise>.<state>(t, p, ...)`: the time comes first, then one argument for each `forall` parameter of the premise, in order.
+
+```plumb
+claim survival_today: forall k in [0.5, 1],
+  0.36 < numeric.decay_surrogate.y(1, k) < 0.61
+  by surrogate_certificate
+```
+
+Plumb replaces each read by the surrogate of the piece that contains `t`, plus an offset anywhere within that piece's `error`, and checks the claim as an interval enclosure over the offsets. Reads of one state with the same arguments share one offset, because they are the same value of the solution. The claim cites the premise, so its verdict rests on the premise and `plumb axioms` lists it as discharged or open.
+
+- The time must be an exact constant inside the `ode` interval. At a knot, the earlier piece's bound applies.
+- Each parameter argument is an exact constant or a `forall` variable of the claim. Its range must lie inside the premise's box.
+- A read cannot sit under a `let`, a fold, a lookup or a derivative.
+
+| Result | Meaning |
+| --- | --- |
+| `conditional_result` | The claim holds for every solution the premise admits. The receipt records each distinct read and its error bound as `read.k`, counted from 0. |
+| `conflict` | The claim fails for some solution within the error bound, even if it holds on the surrogate. |
+| `blocked domain_violation` | A time lies outside the `ode` interval, or a parameter range leaves the premise's box. |
+| `blocked unsupported` | A time is not an exact constant, a parameter is neither a constant nor a `forall` variable, or a read sits under a binder. |
+
+Only a `surrogate_certificate` claim can read a certified state, and such a claim must read at least one (`P0207`). A claim of this kind can discharge another `NumericalApproximation`, for example the error it propagates to an observable, which a `bounded` systematic then assumes.
+
 ### External solver certificates
 
 A stiff solver, an emulator or an AI agent can propose a surrogate, but Plumb never runs it. The proposer writes the surrogate's coefficients, its parameter box and its claimed bounds as table data. The `.plumb` module reads them and states the `ode` claim. Then `ode_residual` checks every number again with outward-rounded arithmetic. A wrong or over-optimistic proposal gives a conflict or an unresolved result, never a pass.
@@ -77,7 +103,7 @@ A stiff solver, an emulator or an AI agent can propose a surrogate, but Plumb ne
 - Write the surrogate as a finite sum over coefficient rows, for example `sum(r in coefficients, r["c"] * chebyshev(r["i"], u))` with `u` the time mapped onto `[-1, 1]`. `chebyshev` expands to exact polynomials, so `deriv` is exact.
 - Keep the degree modest. The work grows with the size of the expanded surrogate, and the cell budget is fixed. Degree 10 in time and 4 in one parameter certifies in a few seconds.
 - Claim a residual with a safety margin over the measured one (twice is typical). Estimate `error` from the same chained bound with a padded logarithmic norm.
-- Carry the certified error to observables with `forall` offsets bounded by `error` around the surrogate. Then declare the result as a `bounded` systematic and attach it to the theory's prediction with `shared <bounded> along 1`, not to the observation and not as variance. Declare one systematic per separately certified error: two predictions that share a systematic are assumed to shift together.
+- Carry the certified error to observables with a `surrogate_certificate` claim, or with `forall` offsets bounded by `error` around the surrogate when an expression must cancel them by hand. Then declare the result as a `bounded` systematic and attach it to the theory's prediction with `shared <bounded> along 1`, not to the observation and not as variance. Declare one systematic per separately certified error: two predictions that share a systematic are assumed to shift together.
 
 [`examples/cosmology/ode_surrogate/`](../examples/cosmology/ode_surrogate/quintessence.plumb) certifies a thawing-quintessence trajectory from a SciPy-fitted Chebyshev surrogate, bounds `w_phi` today and compares the resulting `Omega_phi` with a reading, with the propagated surrogate error carried by the prediction. Its producer script pins its Python, NumPy and SciPy versions and reproduces the committed data exactly.
 

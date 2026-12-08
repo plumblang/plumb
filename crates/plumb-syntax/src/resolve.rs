@@ -14,7 +14,7 @@ use crate::ir::{
     ResolvedClaim, ResolvedCompare, ResolvedCondition, ResolvedConvention, ResolvedDef,
     ResolvedNuisance, ResolvedObservable, ResolvedOpen, ResolvedProgram, ResolvedReduction,
     ResolvedRole, ResolvedScope, ResolvedTable, ResolvedTheory, ResolvedUnit, TheoryConstraint,
-    role_type_dim, symbol_id, type_arg_dim,
+    role_type_dim, stated_ode, symbol_id, type_arg_dim,
 };
 use crate::parser::parse;
 use crate::span::{FileId, SourceFile, Span, Spanned};
@@ -2937,6 +2937,28 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    /// `<premise>.<state>`, a state of the `ode` a stated premise asserts, read where it is cited.
+    fn certified_state(&mut self, callee: &Path) -> bool {
+        let dotted = callee.dotted();
+        let Some((premise, state)) = dotted.rsplit_once('.') else {
+            return false;
+        };
+        let states = |p: &ResolvedProgram, key: &str| {
+            p.assumptions
+                .get(key)
+                .and_then(|a| stated_ode(&a.discharge.as_ref()?.states))
+                .is_some_and(|(_, ode)| ode.equations.iter().any(|eq| eq.state.text == state))
+        };
+        let Some(key) = self.denoted(self.module, premise, &states) else {
+            return false;
+        };
+        self.record_reference(&key);
+        if key != premise {
+            self.rewrite(callee.span, vec![key, state.to_owned()]);
+        }
+        true
+    }
+
     fn require_all(&mut self, paths: &[Path], reference: Reference) {
         for path in paths {
             self.require(path, reference);
@@ -3557,6 +3579,12 @@ impl<'a> Resolver<'a> {
                 }
             }
             ExprKind::Call { callee, args } => {
+                if callee.segments.len() > 1 && self.certified_state(callee) {
+                    for arg in args {
+                        self.expr(&arg.value, locals, position);
+                    }
+                    return;
+                }
                 if callee.segments.len() > 1 {
                     self.check_row_value(callee, locals);
                 }

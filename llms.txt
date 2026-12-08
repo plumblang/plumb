@@ -79,6 +79,9 @@ error <= delta`. Discharge a `NumericalApproximation` that
 states the same proposition, then carry `delta` into a `bounded` systematic that
 the theory's prediction declares: `predict role = s(...) shared surrogate_error
 along 1`. A bounded shift on a prediction is a worst-case range, never variance.
+Read the certified solution in a later claim as `<premise>.<state>(t, p, ...)`
+and check it `by surrogate_certificate`: each read becomes the piece's surrogate
+plus an offset within its error bound.
 
 Write `where w0 + wa < 0` inside a theory to restrict its parameter domain.
 Every clause, including those inherited via `extends`, must hold.

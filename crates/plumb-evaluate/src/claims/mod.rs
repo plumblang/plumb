@@ -4648,6 +4648,9 @@ struct LoweredGoal<'a> {
 impl<'a> Checker<'a> {
     fn run(&self, measures: &mut Measures) -> Disposition {
         let method = self.claim.method.name.text.as_str();
+        if method == "surrogate_certificate" {
+            return self.surrogate_certificate(measures);
+        }
         if !matches!(
             method,
             "exact_rational"
@@ -4667,29 +4670,7 @@ impl<'a> Checker<'a> {
                 reason: UnassessedReason::NoApplicableChecker,
             };
         }
-        let mut expand = Expand {
-            typed_tables: Some(self.typed_tables),
-            artifacts: Some(self.artifacts),
-            check_arguments: Cell::new(false),
-            parameter_bindings: None,
-            share_lets: matches!(
-                method,
-                "exact_rational"
-                    | "exact_witness"
-                    | "interval_enclosure"
-                    | "certified_quadrature"
-                    | "ode_residual"
-            ),
-            candidate_only: false,
-            exact_pi: method == "exact_rational",
-            program: self.program,
-            bindings: Symbols::new(),
-            nodes: Cell::new(MAX_LOWERING_NODES),
-            definitions: Cell::new(MAX_DEF_EXPANSIONS),
-            exhausted: Cell::new(None),
-            guards: GuardChecks::default(),
-            track_ranges: self.program.has_def_guards(),
-        };
+        let mut expand = self.expand();
         let Some(witnesses) = self.bindings(&mut expand) else {
             return expand
                 .guards
@@ -4793,6 +4774,32 @@ impl<'a> Checker<'a> {
                 "claim could not be certified by the selected method",
             )
         })
+    }
+
+    fn expand(&self) -> Expand<'a> {
+        Expand {
+            typed_tables: Some(self.typed_tables),
+            artifacts: Some(self.artifacts),
+            check_arguments: Cell::new(false),
+            parameter_bindings: None,
+            share_lets: matches!(
+                self.claim.method.name.text.as_str(),
+                "exact_rational"
+                    | "exact_witness"
+                    | "interval_enclosure"
+                    | "certified_quadrature"
+                    | "ode_residual"
+            ),
+            candidate_only: false,
+            exact_pi: self.claim.method.name.text == "exact_rational",
+            program: self.program,
+            bindings: Symbols::new(),
+            nodes: Cell::new(MAX_LOWERING_NODES),
+            definitions: Cell::new(MAX_DEF_EXPANSIONS),
+            exhausted: Cell::new(None),
+            guards: GuardChecks::default(),
+            track_ranges: self.program.has_def_guards(),
+        }
     }
 
     fn check_accepts(&self, expand: &Expand<'a>) -> Option<Disposition> {
@@ -5201,6 +5208,7 @@ fn collect_conjuncts<'a>(
 
 #[doc(hidden)]
 pub mod analytic;
+mod certified;
 mod ode;
 #[doc(hidden)]
 pub mod symbolic;

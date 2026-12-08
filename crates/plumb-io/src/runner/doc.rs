@@ -495,10 +495,11 @@ pub const DOC_PAGES: &[DocPage] = &[
             "ode",
             "ode_residual",
             "surrogate",
+            "surrogate_certificate",
         ],
         path: "guide/07-checkers-and-diagnostics.md",
         title: "Built-In Checkers & Diagnostics",
-        summary: "All claim and compare verification methods, certified ODE surrogates (`ode_residual`), Lean 4 proofs (`by lean`), and troubleshooting table for P0xxx diagnostic codes.",
+        summary: "All claim and compare verification methods, certified ODE surrogates (`ode_residual`, `surrogate_certificate`), Lean 4 proofs (`by lean`), and troubleshooting table for P0xxx diagnostic codes.",
         content: include_str!("../../../../guide/07-checkers-and-diagnostics.md"),
     },
     DocPage {

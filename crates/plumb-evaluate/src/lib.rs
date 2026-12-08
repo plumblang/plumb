@@ -92,6 +92,11 @@ impl CheckerRegistry {
                 EvidenceMethod::ReviewedAnalytic,
             ),
             (
+                "surrogate_certificate",
+                "Claim: a bound on the solution an ode_residual premise certifies, read at a time and parameter point as the piece's surrogate plus an offset within its error bound, by interval enclosure.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
                 "sos_certificate",
                 "Claim: exact lower bound of a polynomial in one finite-interval variable and one nonnegative variable entering at most quadratically, via Sturm and discriminant checks at rational critical points.",
                 EvidenceMethod::ReviewedAnalytic,

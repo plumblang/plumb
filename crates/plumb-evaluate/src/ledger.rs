@@ -3,8 +3,8 @@ use crate::roles::{ModelRef, Owner, Plan, compare_plan, model_ref, standalone_br
 use plumb_domain::{Assumption, AssumptionKind, AssumptionLedger, AxiomReport};
 use plumb_syntax::ast::{Arm, Binding, BindingValue, Expr, Goal, Judge, Path, Prop, Stage};
 use plumb_syntax::ir::{
-    ElaboratedProgram, ResolvedBridge, ResolvedClaim, ResolvedCompare, ResolvedProgram,
-    ResolvedReduction, ResolvedTheory,
+    ElaboratedProgram, ResolvedAssumption, ResolvedBridge, ResolvedClaim, ResolvedCompare,
+    ResolvedProgram, ResolvedReduction, ResolvedTheory,
 };
 use plumb_syntax::span::Spanned;
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,6 +25,8 @@ enum Work<'p> {
     Judges(&'p [Spanned<Judge>], &'p str, Vec<String>),
     Obligation(&'p str),
     Claim(&'p ResolvedClaim),
+    /// A premise whose certified `ode` solution a `surrogate_certificate` claim reads.
+    Certified(&'p ResolvedAssumption, &'p str),
     Compare(&'p ResolvedCompare, Option<Plan<'p>>),
 }
 
@@ -121,15 +123,19 @@ impl<'p> Closure<'p> {
                         .or_default()
                         .insert(format!("candidate {owner}"));
                 }
-                self.ledger.insert(Assumption {
-                    id: a.name.clone(),
-                    kind: a.kind,
-                    statement: a.statement.clone(),
-                    discharged_by: None,
-                    introduced_by: Some(by.to_string()),
-                });
+                self.premise(a, by);
             }
         }
+    }
+
+    fn premise(&mut self, a: &ResolvedAssumption, by: &str) {
+        self.ledger.insert(Assumption {
+            id: a.name.clone(),
+            kind: a.kind,
+            statement: a.statement.clone(),
+            discharged_by: None,
+            introduced_by: Some(by.to_string()),
+        });
     }
 
     fn run(&mut self, root: Work<'p>) {
@@ -178,6 +184,14 @@ impl<'p> Closure<'p> {
                 );
             }
             Work::Paths(paths, by) => self.paths(paths, by),
+            Work::Certified(premise, by) => {
+                self.premise(premise, by);
+                if let Some(discharge) = &premise.discharge
+                    && self.first(format!("certified:{}", premise.name))
+                {
+                    out.push(Work::Prop(&discharge.states, Vec::new()));
+                }
+            }
             Work::Observable(name) => {
                 if !self.first(format!("obs:{name}")) {
                     return out;
@@ -467,7 +481,21 @@ impl<'p> Closure<'p> {
                         out.push(Work::Expr(subject, none, Vec::new()));
                         out.push(Work::Expr(condition, none, Vec::new()));
                     }
-                    Goal::Prop(prop) => out.push(Work::Prop(prop, Vec::new())),
+                    Goal::Prop(prop) => {
+                        out.push(Work::Prop(prop, Vec::new()));
+                        if claim.method.name.text == "surrogate_certificate" {
+                            plumb_syntax::ast::proposition_names(
+                                prop,
+                                &mut Vec::new(),
+                                None,
+                                &mut |path, _| {
+                                    if let Some(read) = p.certified_state(path) {
+                                        out.push(Work::Certified(read.premise, &claim.name));
+                                    }
+                                },
+                            );
+                        }
+                    }
                 }
                 out.push(Work::Judges(&claim.judges, &claim.name, Vec::new()));
             }

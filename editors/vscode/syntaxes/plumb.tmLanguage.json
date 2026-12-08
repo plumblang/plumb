@@ -697,7 +697,7 @@
       }
     },
     "proof": {
-      "match": "\\b(by)\\s+(?:(exact_scaling|asymptotic_ratio|exact_rational|exact_enumeration|exact_symbolic|exact_witness|sos_certificate|ode_residual|finite_monotone_bound|interval_enclosure|exact_quadrature|certified_quadrature|lean|validated_gls|gaussian_ldlt|consistency_graph|gaussian_bound|postselected_bound|bounded_gaussian|published_null_test|exclusion_contour)|([A-Za-z_]\\w*))\\b(?:\\s+(refute)(?=\\s*\"))?",
+      "match": "\\b(by)\\s+(?:(exact_scaling|asymptotic_ratio|exact_rational|exact_enumeration|exact_symbolic|exact_witness|sos_certificate|ode_residual|surrogate_certificate|finite_monotone_bound|interval_enclosure|exact_quadrature|certified_quadrature|lean|validated_gls|gaussian_ldlt|consistency_graph|gaussian_bound|postselected_bound|bounded_gaussian|published_null_test|exclusion_contour)|([A-Za-z_]\\w*))\\b(?:\\s+(refute)(?=\\s*\"))?",
       "captures": {
         "1": { "name": "keyword.control.by.plumb" },
         "2": { "name": "support.function.method.plumb" },

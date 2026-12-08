@@ -585,6 +585,100 @@ fn a_certified_surrogate_discharges_the_error_premise_of_a_comparison() {
     }
 }
 
+// The certified solution at t = 1 is exp(-k) within decay_error: decay_hat(1, 0.75) = 0.4723667...
+const CERTIFIED_READS: &str = r#"
+claim survival_over_box: forall k in [0.5, 1], 0.36 < numeric.decay_surrogate.y(1, k) < 0.61
+  by surrogate_certificate
+claim survival_within_error: 0.47225 < numeric.decay_surrogate.y(1, 0.75) < 0.47248
+  by surrogate_certificate
+claim survival_read_twice: forall k in [0.7, 0.8], numeric.decay_surrogate.y(1, k) * numeric.decay_surrogate.y(1, k) < 0.25
+  by surrogate_certificate
+claim survival_beyond_surrogate: 0.4723 < numeric.decay_surrogate.y(1, 0.75)
+  by surrogate_certificate
+claim survival_after_interval: numeric.decay_surrogate.y(2, 0.75) > 0
+  by surrogate_certificate
+claim survival_outside_box: forall k in [0.4, 1], numeric.decay_surrogate.y(1, k) > 0
+  by surrogate_certificate
+claim survival_at_varying_time: forall s in [0, 1], numeric.decay_surrogate.y(s, 0.75) > 0
+  by surrogate_certificate
+"#;
+
+#[test]
+fn a_claim_reads_the_solution_a_cited_surrogate_certificate_bounds() {
+    let report = check(
+        &[SourceFile::new(
+            "main.plumb",
+            format!("{DOWNSTREAM}{CERTIFIED_READS}"),
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    for name in [
+        "survival_over_box",
+        "survival_within_error",
+        "survival_read_twice",
+    ] {
+        expect(&report, name, "conditional_result");
+        assert!(
+            report.findings[name]
+                .assumptions
+                .assumptions
+                .contains_key("numeric.decay_surrogate"),
+            "{name} cites the certificate: {:?}",
+            report.findings[name].assumptions
+        );
+    }
+    // Both reads are one value of the solution, so they share one offset.
+    let measures = &report.findings["survival_read_twice"].measures;
+    assert_eq!(
+        measures.get("read.0").map(String::as_str),
+        Some("numeric.decay_surrogate.y(1, k) within decay_error"),
+        "{measures:?}"
+    );
+    assert!(!measures.contains_key("read.1"), "{measures:?}");
+    // The surrogate alone clears 0.4723; the solution within decay_error of it does not.
+    expect(&report, "survival_beyond_surrogate", "conflict");
+    for name in ["survival_after_interval", "survival_outside_box"] {
+        refused(&report, name, RefusalReason::DomainViolation);
+    }
+    refused(
+        &report,
+        "survival_at_varying_time",
+        RefusalReason::Unsupported,
+    );
+
+    for (claim, wanted) in [
+        (
+            "claim c: numeric.decay_surrogate.y(1, 0.75) > 0\n  by interval_enclosure\n",
+            "only a `surrogate_certificate` claim",
+        ),
+        (
+            "claim c: decay_hat(1, 0.75) > 0\n  by surrogate_certificate\n",
+            "reads no certified ODE state",
+        ),
+        (
+            "claim c: numeric.decay_surrogate.y(1) > 0\n  by surrogate_certificate\n",
+            "takes `t` and then `k`",
+        ),
+    ] {
+        let report = check(
+            &[SourceFile::new(
+                "main.plumb",
+                format!("{DOWNSTREAM}{claim}"),
+            )],
+            &MemoryStore::default(),
+        );
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains(wanted)),
+            "{wanted}: {:?}",
+            report.diagnostics
+        );
+    }
+}
+
 // decay_hat(1, 0.75) = 0.47236674513..., and every reading has sigma = decay_error / 2, so the
 // certified error alone spans chi2 = 4 on either side of a residual.
 const SHIFTED_READINGS: &str = r#"
@@ -636,11 +730,15 @@ fn a_theory_carries_its_certified_surrogate_error_as_a_bounded_shift() {
     expect(&report, "within_error", "compared");
     // In quadrature the residual of one error would be a pull below 1; as a bounded shift it
     // spans chi2 from 0 to 16.
-    expect(&report, "limited_by_error", "systematics_limited");
     assert!(
-        detail(&report, "limited_by_error").contains("decay_surrogate_error"),
-        "{}",
-        detail(&report, "limited_by_error")
+        matches!(
+            &report.findings["limited_by_error"].disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::SystematicsLimited { limited_by, .. }
+            } if limited_by.iter().any(|label| label.contains("decay_surrogate_error"))
+        ),
+        "{:?}",
+        report.findings["limited_by_error"]
     );
     expect(&report, "outside_error", "conflict");
     // The same shift on the reading and on the prediction cancels in their residual.

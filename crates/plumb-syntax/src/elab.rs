@@ -2143,6 +2143,8 @@ struct Typer<'p, 'm> {
     memo: &'m mut DefDimensions,
     result_types: BTreeMap<(Option<&'p str>, Span), SignatureType>,
     active: BTreeSet<(String, String)>,
+    /// The certified-state reads in a `surrogate_certificate` claim's goal; `None` elsewhere.
+    certified_reads: Option<usize>,
     diags: Vec<Diagnostic>,
 }
 
@@ -2170,6 +2172,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             memo,
             result_types: BTreeMap::new(),
             active: BTreeSet::new(),
+            certified_reads: None,
             diags: Vec::new(),
         }
     }
@@ -2950,6 +2953,43 @@ impl<'p, 'm> Typer<'p, 'm> {
         if let Some(role) = callee.role_ref() {
             let dims = self.infer_args(args, scope);
             return self.role_reference(role, Some((args, dims)));
+        }
+        if let Some(read) = self.p.certified_state(callee) {
+            self.infer_args(args, scope);
+            match &mut self.certified_reads {
+                None => self.diags.push(error(
+                    Code::MethodGoalMismatch,
+                    callee.span,
+                    format!(
+                        "`{}` reads the solution that premise `{}` certifies, which only a `surrogate_certificate` claim can read",
+                        callee.dotted(),
+                        read.premise.name
+                    ),
+                    "state the bound in a claim checked `by surrogate_certificate`",
+                )),
+                Some(reads) => *reads += 1,
+            }
+            if args.len() != read.params.len() + 1 || args.iter().any(|a| a.name.is_some()) {
+                let params: Vec<_> = read
+                    .params
+                    .iter()
+                    .map(|(var, _)| var.text.as_str())
+                    .collect();
+                self.call_error(
+                    callee.span,
+                    format!(
+                        "`{}` takes `{}` and then {}, positionally",
+                        callee.dotted(),
+                        read.ode.var.text,
+                        if params.is_empty() {
+                            "nothing else".to_owned()
+                        } else {
+                            format!("`{}`", params.join("`, `"))
+                        }
+                    ),
+                );
+            }
+            return Dim::Any;
         }
         match self.callee(callee, scope) {
             Callee::Function(ret) => {
@@ -4778,6 +4818,8 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
         for claim in self.p.claims.values() {
             let mut scope = Scope::default();
+            let certified = claim.method.name.text == "surrogate_certificate";
+            self.certified_reads = certified.then_some(0);
             match &claim.goal {
                 Goal::Relation {
                     subject, condition, ..
@@ -4786,6 +4828,17 @@ impl<'p, 'm> Typer<'p, 'm> {
                     self.infer(condition, &mut scope);
                 }
                 Goal::Prop(prop) => self.prop(prop, &mut scope),
+            }
+            if self.certified_reads.take() == Some(0) {
+                self.diags.push(error(
+                    Code::MethodGoalMismatch,
+                    claim.method.name.span,
+                    format!(
+                        "claim `{}` reads no certified ODE state, so `surrogate_certificate` has nothing to certify",
+                        claim.name
+                    ),
+                    "read a state as `<premise>.<state>(t, ...)`, or check the claim `by interval_enclosure`",
+                ));
             }
             let theory = self.p.claim_theory(&claim.goal);
             self.judges(&claim.judges, theory, None);
@@ -5069,6 +5122,10 @@ const CLAIM_METHODS: &[(&str, &[GoalShape])] = &[
     (
         "interval_enclosure",
         &[GoalShape::Holds, GoalShape::Forall, GoalShape::Relation],
+    ),
+    (
+        "surrogate_certificate",
+        &[GoalShape::Holds, GoalShape::Forall],
     ),
     ("exact_quadrature", &[GoalShape::Holds]),
     (

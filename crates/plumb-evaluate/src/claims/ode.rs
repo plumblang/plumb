@@ -658,7 +658,7 @@ fn gronwall(accepted: &[Accepted], start: Q) -> Option<(Q, Q, Q)> {
 
 // Short integers print exactly; every other value prints as a rounded decimal, in scientific
 // notation when small or large, while the receipt measures keep their outward-rounded exact form.
-fn show(q: &Q) -> String {
+pub(super) fn show(q: &Q) -> String {
     let exact = crate::num::q_canonical(q);
     if !exact.contains('/') && exact.len() <= 12 {
         return exact;

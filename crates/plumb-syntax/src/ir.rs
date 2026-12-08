@@ -1,6 +1,6 @@
 use crate::ast::{
-    Arm, Def, Expr, ExprKind, Goal, HduPin, Ident, Layer, Method, Param, Path, Pin, Prop, Row,
-    ScopeEntry, Stage, StrLit, Type, TypeArg, UnitExpr,
+    Arm, Def, Domain, Expr, ExprKind, Goal, HduPin, Ident, Layer, Method, Ode, Param, Path, Pin,
+    Prop, Row, ScopeEntry, Stage, StrLit, Type, TypeArg, UnitExpr,
 };
 use crate::span::{Span, Spanned};
 use plumb_domain::data::{csv, fits};
@@ -1336,7 +1336,54 @@ pub enum AxesRoleError {
     QualificationCollision,
 }
 
+/// `<premise>.<state>`: a state of the `ode` a stated premise asserts, under its `forall` boxes.
+pub struct CertifiedState<'p> {
+    pub premise: &'p ResolvedAssumption,
+    pub params: Vec<(&'p Ident, &'p Domain)>,
+    pub ode: &'p Ode,
+    pub state: &'p str,
+}
+
+/// The `forall` boxes and the `ode` a premise states, if it states one.
+pub fn stated_ode(states: &Prop) -> Option<(Vec<(&Ident, &Domain)>, &Ode)> {
+    let mut params = Vec::new();
+    let mut prop = states;
+    loop {
+        match prop {
+            Prop::Forall { var, domain, body } => {
+                params.push((var, domain));
+                prop = body;
+            }
+            Prop::Ode(ode) => return Some((params, ode)),
+            _ => return None,
+        }
+    }
+}
+
 impl ResolvedProgram {
+    /// The certified state a call path such as `numeric.decay.y` reads.
+    pub fn certified_state(&self, callee: &Path) -> Option<CertifiedState<'_>> {
+        let (state, premise) = callee
+            .dotted()
+            .rsplit_once('.')
+            .map(|(p, s)| (s.to_owned(), p.to_owned()))?;
+        let premise = self.assumptions.get(&premise)?;
+        let (params, ode) = stated_ode(&premise.discharge.as_ref()?.states)?;
+        let state = ode
+            .equations
+            .iter()
+            .find(|eq| eq.state.text == state)?
+            .state
+            .text
+            .as_str();
+        Some(CertifiedState {
+            premise,
+            params,
+            ode,
+            state,
+        })
+    }
+
     pub fn entry_is_std(&self) -> bool {
         self.entry_is_std
     }
