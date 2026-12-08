@@ -1593,7 +1593,20 @@ impl Ord for Scalar {
                 .then_with(|| shared(a, d))
                 .then_with(|| shared(b, e))
                 .then_with(|| shared(c, f)),
-            _ => self.rank().cmp(&other.rank()),
+            (Unsupported, Unsupported) => std::cmp::Ordering::Equal,
+            (
+                Number(_)
+                | Variable(_)
+                | Sum(..)
+                | Difference(..)
+                | Product(..)
+                | Quotient(..)
+                | Power(..)
+                | Call(..)
+                | Integral { .. }
+                | Unsupported,
+                _,
+            ) => self.rank().cmp(&other.rank()),
         }
     }
 }
