@@ -1004,15 +1004,70 @@ fn stage_reads<'o>(obs: &'o ResolvedObservable, stage: &'o Stage) -> Vec<(&'o Ex
     }
 }
 
-/// Whether `name`, or anything it transitively reads or descends from through its stages, `derived from`,
-/// theory grants and defs, bridge theories and arms, obligation operands and `assuming`, defs or
-/// conventions, depends on a physical ontology.
-fn carries_ontology(
+type OntologySubject = (String, Option<String>);
+
+#[derive(Default)]
+struct OntologyCache(BTreeMap<OntologySubject, bool>);
+
+impl OntologyCache {
+    fn carries(
+        &mut self,
+        root: OntologySubject,
+        mut inputs: impl FnMut(&OntologySubject, &mut Vec<OntologySubject>) -> bool,
+    ) -> bool {
+        if let Some(&answer) = self.0.get(&root) {
+            return answer;
+        }
+
+        let mut dependents = BTreeMap::from([(root.clone(), Vec::new())]);
+        let mut pending = vec![root.clone()];
+        let mut positive = Vec::new();
+        let mut reads = Vec::new();
+        while let Some(subject) = pending.pop() {
+            if inputs(&subject, &mut reads) {
+                positive.push(subject);
+                reads.clear();
+                continue;
+            }
+
+            for input in reads.drain(..) {
+                if let Some(&answer) = self.0.get(&input) {
+                    if answer {
+                        positive.push(subject.clone());
+                        break;
+                    }
+                    continue;
+                }
+                dependents
+                    .entry(input)
+                    .or_insert_with_key(|input| {
+                        pending.push(input.clone());
+                        Vec::new()
+                    })
+                    .push(subject.clone());
+            }
+        }
+
+        // Propagate all known positives before caching negatives, even when reads form a cycle.
+        while let Some(subject) = positive.pop() {
+            if let Some(downstream) = dependents.remove(&subject) {
+                positive.extend(downstream);
+                self.0.insert(subject, true);
+            }
+        }
+        self.0
+            .extend(dependents.into_keys().map(|subject| (subject, false)));
+        self.0[&root]
+    }
+}
+
+/// Direct ontology grants and reads for one declaration or table column.
+fn ontology_inputs(
     program: &ElaboratedProgram,
     bridge_grants: BridgeGrants,
     compare_carries_ontology: CompareOntology,
-    name: &str,
-    column: Option<&str>,
+    (name, column): &OntologySubject,
+    inputs: &mut Vec<OntologySubject>,
 ) -> bool {
     let resolved = &program.resolved;
     let ontology = |p: &Path| {
@@ -1021,171 +1076,162 @@ fn carries_ontology(
             .get(&p.dotted())
             .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology)
     };
-    let mut seen = BTreeSet::new();
     let whole = |path: &Path| (path.dotted(), None);
-    let mut todo = vec![(name.to_string(), column.map(str::to_owned))];
-    let reads = |e: &Expr, locals: &[&str], todo: &mut Vec<(String, Option<String>)>| {
+    let reads = |e: &Expr, locals: &[&str], inputs: &mut Vec<OntologySubject>| {
         crate::ast::data_names(
             e,
             &mut locals.to_vec(),
             &|source| resolved.is_table_name(source, None),
-            &mut |path, column| todo.push((path.dotted(), column.map(str::to_owned))),
+            &mut |path, column| inputs.push((path.dotted(), column.map(str::to_owned))),
         );
     };
     let judges_ontology = |judges: &[crate::span::Spanned<Judge>],
                            accept_locals: &[&str],
-                           todo: &mut Vec<(String, Option<String>)>| {
+                           inputs: &mut Vec<OntologySubject>| {
         for judge in judges {
             match &judge.node {
                 Judge::Assuming(paths) if paths.iter().any(ontology) => return true,
                 Judge::At(bindings) | Judge::Witness(bindings) => {
                     for expr in bindings.iter().flat_map(|b| b.value.exprs()) {
-                        reads(expr, &[], todo);
+                        reads(expr, &[], inputs);
                     }
                 }
-                Judge::Accept(expr) => reads(expr, accept_locals, todo),
+                Judge::Accept(expr) => reads(expr, accept_locals, inputs),
                 Judge::Assuming(_) | Judge::Expect { .. } => {}
             }
         }
         false
     };
-    let read_prop = |prop, mut locals, todo: &mut Vec<(String, Option<String>)>| {
+    let read_prop = |prop, mut locals, inputs: &mut Vec<OntologySubject>| {
         proposition_names(
             prop,
             &mut locals,
             Some(&|source| resolved.is_table_name(source, None)),
-            &mut |path, column| todo.push((path.dotted(), column.column().map(str::to_owned))),
+            &mut |path, column| inputs.push((path.dotted(), column.column().map(str::to_owned))),
         );
     };
-    while let Some((name, column)) = todo.pop() {
-        if !seen.insert((name.clone(), column.clone())) {
-            continue;
+    if let Some(obs) = resolved.observables.get(name) {
+        for stage in &obs.stages {
+            let paths: &[Path] = match &stage.node {
+                Stage::Conditioned { requires, .. } => requires,
+                Stage::Assuming(paths) | Stage::NoNoise(paths) => paths,
+                Stage::Noise { assuming, .. } => assuming,
+                _ => &[],
+            };
+            if paths.iter().any(ontology) {
+                return true;
+            }
+            match &stage.node {
+                Stage::Shared { nuisance, .. } => inputs.push(whole(nuisance)),
+                Stage::DerivedFrom(paths) => inputs.extend(paths.iter().map(whole)),
+                _ => {}
+            }
+            for (expr, locals) in stage_reads(obs, &stage.node) {
+                reads(expr, &locals, inputs);
+            }
         }
-        if let Some(obs) = resolved.observables.get(&name) {
-            for stage in &obs.stages {
-                let paths: &[Path] = match &stage.node {
-                    Stage::Conditioned { requires, .. } => requires,
-                    Stage::Assuming(paths) | Stage::NoNoise(paths) => paths,
-                    Stage::Noise { assuming, .. } => assuming,
-                    _ => &[],
-                };
-                if paths.iter().any(ontology) {
-                    return true;
-                }
-                match &stage.node {
-                    Stage::Shared { nuisance, .. } => todo.push(whole(nuisance)),
-                    Stage::DerivedFrom(paths) => todo.extend(paths.iter().map(whole)),
-                    _ => {}
-                }
-                for (expr, locals) in stage_reads(obs, &stage.node) {
-                    reads(expr, &locals, &mut todo);
-                }
-            }
-        } else if let Some(theory) = resolved.theories.get(&name) {
-            if theory.grants.iter().any(ontology) {
-                return true;
-            }
-            let locals: Vec<&str> = theory
-                .params
-                .iter()
-                .map(|p| p.name.text.as_str())
-                .chain(theory.defs.keys().map(String::as_str))
-                .collect();
-            for constraint in &theory.constraints {
-                reads(&constraint.predicate, &locals, &mut todo);
-            }
-            for def in theory.defs.values() {
-                let mut locals = locals.clone();
-                locals.extend(def.params.iter().map(|p| p.name.text.as_str()));
-                for expr in def.expressions() {
-                    reads(expr, &locals, &mut todo);
-                }
-            }
-        } else if let Some(bridge) = resolved.bridges.get(&name) {
-            if bridge_grants(program, bridge).into_iter().any(ontology) {
-                return true;
-            }
-            todo.push((bridge.theory.clone(), None));
-            let theory = resolved.theories.get(&bridge.theory);
-            for arm in &bridge.arms {
-                let mut locals: Vec<&str> = arm.binders.iter().map(|b| b.text.as_str()).collect();
-                if let Some(t) = theory {
-                    locals.extend(t.params.iter().map(|p| p.name.text.as_str()));
-                    locals.extend(t.defs.keys().map(String::as_str));
-                }
-                reads(&arm.body, &locals, &mut todo);
-            }
-        } else if let Some(reduction) = resolved.reductions.get(&name) {
-            if reduction
-                .requires
-                .iter()
-                .chain(&reduction.grants)
-                .any(ontology)
-            {
-                return true;
-            }
-            for arm in &reduction.arms {
-                let locals: Vec<&str> = arm.binders.iter().map(|b| b.text.as_str()).collect();
-                reads(&arm.body, &locals, &mut todo);
-            }
-        } else if let Some(claim) = resolved.claims.get(&name) {
-            if judges_ontology(&claim.judges, &[], &mut todo) {
-                return true;
-            }
-            match &claim.goal {
-                Goal::Relation {
-                    subject, condition, ..
-                } => {
-                    reads(subject, &[], &mut todo);
-                    reads(condition, &[], &mut todo);
-                }
-                Goal::Prop(prop) => read_prop(prop, Vec::new(), &mut todo),
-            }
-        } else if let Some(condition) = resolved.conditions.get(&name) {
-            let params = condition
-                .params
-                .iter()
-                .map(|p| p.name.text.as_str())
-                .collect();
-            read_prop(&condition.body, params, &mut todo);
-        } else if let Some(cmp) = resolved.compares.get(&name) {
-            let statistics = cmp.accept_statistic_names();
-            let locals: Vec<_> = statistics.iter().map(String::as_str).collect();
-            if compare_carries_ontology(program, cmp)
-                || judges_ontology(&cmp.judges, &locals, &mut todo)
-            {
-                return true;
-            }
-            todo.extend(cmp.observed.iter().map(whole));
-        } else if let Some(def) = resolved.defs.get(&name) {
-            let params: Vec<&str> = def
-                .def
-                .params
-                .iter()
-                .map(|p| p.name.text.as_str())
-                .collect();
-            for expr in def.def.expressions() {
-                reads(expr, &params, &mut todo);
-            }
-        } else if let Some(table) = resolved.tables.get(&name) {
-            for cell in table.cells(column.as_deref()) {
-                reads(cell, &[], &mut todo);
-            }
-        } else if let Some(convention) = resolved.conventions.get(&name) {
-            reads(&convention.value, &[], &mut todo);
-        } else if let Some(nuis) = resolved.nuisances.get(&name) {
-            if nuis.assuming.iter().any(ontology) {
-                return true;
-            }
-            reads(&nuis.prior, &[], &mut todo);
-        } else if let Some(bounded) = resolved.bounded.get(&name) {
-            if bounded.assuming.iter().any(ontology) {
-                return true;
-            }
-            reads(&bounded.bound, &["delta", &bounded.name], &mut todo);
-        } else if let Some((owner, _)) = name.rsplit_once('.') {
-            todo.push((owner.to_string(), None));
+    } else if let Some(theory) = resolved.theories.get(name) {
+        if theory.grants.iter().any(ontology) {
+            return true;
         }
+        let locals: Vec<&str> = theory
+            .params
+            .iter()
+            .map(|p| p.name.text.as_str())
+            .chain(theory.defs.keys().map(String::as_str))
+            .collect();
+        for constraint in &theory.constraints {
+            reads(&constraint.predicate, &locals, inputs);
+        }
+        for def in theory.defs.values() {
+            let mut locals = locals.clone();
+            locals.extend(def.params.iter().map(|p| p.name.text.as_str()));
+            for expr in def.expressions() {
+                reads(expr, &locals, inputs);
+            }
+        }
+    } else if let Some(bridge) = resolved.bridges.get(name) {
+        if bridge_grants(program, bridge).into_iter().any(ontology) {
+            return true;
+        }
+        inputs.push((bridge.theory.clone(), None));
+        let theory = resolved.theories.get(&bridge.theory);
+        for arm in &bridge.arms {
+            let mut locals: Vec<&str> = arm.binders.iter().map(|b| b.text.as_str()).collect();
+            if let Some(t) = theory {
+                locals.extend(t.params.iter().map(|p| p.name.text.as_str()));
+                locals.extend(t.defs.keys().map(String::as_str));
+            }
+            reads(&arm.body, &locals, inputs);
+        }
+    } else if let Some(reduction) = resolved.reductions.get(name) {
+        if reduction
+            .requires
+            .iter()
+            .chain(&reduction.grants)
+            .any(ontology)
+        {
+            return true;
+        }
+        for arm in &reduction.arms {
+            let locals: Vec<&str> = arm.binders.iter().map(|b| b.text.as_str()).collect();
+            reads(&arm.body, &locals, inputs);
+        }
+    } else if let Some(claim) = resolved.claims.get(name) {
+        if judges_ontology(&claim.judges, &[], inputs) {
+            return true;
+        }
+        match &claim.goal {
+            Goal::Relation {
+                subject, condition, ..
+            } => {
+                reads(subject, &[], inputs);
+                reads(condition, &[], inputs);
+            }
+            Goal::Prop(prop) => read_prop(prop, Vec::new(), inputs),
+        }
+    } else if let Some(condition) = resolved.conditions.get(name) {
+        let params = condition
+            .params
+            .iter()
+            .map(|p| p.name.text.as_str())
+            .collect();
+        read_prop(&condition.body, params, inputs);
+    } else if let Some(cmp) = resolved.compares.get(name) {
+        let statistics = cmp.accept_statistic_names();
+        let locals: Vec<_> = statistics.iter().map(String::as_str).collect();
+        if compare_carries_ontology(program, cmp) || judges_ontology(&cmp.judges, &locals, inputs) {
+            return true;
+        }
+        inputs.extend(cmp.observed.iter().map(whole));
+    } else if let Some(def) = resolved.defs.get(name) {
+        let params: Vec<&str> = def
+            .def
+            .params
+            .iter()
+            .map(|p| p.name.text.as_str())
+            .collect();
+        for expr in def.def.expressions() {
+            reads(expr, &params, inputs);
+        }
+    } else if let Some(table) = resolved.tables.get(name) {
+        for cell in table.cells(column.as_deref()) {
+            reads(cell, &[], inputs);
+        }
+    } else if let Some(convention) = resolved.conventions.get(name) {
+        reads(&convention.value, &[], inputs);
+    } else if let Some(nuis) = resolved.nuisances.get(name) {
+        if nuis.assuming.iter().any(ontology) {
+            return true;
+        }
+        reads(&nuis.prior, &[], inputs);
+    } else if let Some(bounded) = resolved.bounded.get(name) {
+        if bounded.assuming.iter().any(ontology) {
+            return true;
+        }
+        reads(&bounded.bound, &["delta", &bounded.name], inputs);
+    } else if let Some((owner, _)) = name.rsplit_once('.') {
+        inputs.push((owner.to_string(), None));
     }
     false
 }
@@ -1259,6 +1305,16 @@ pub fn check_epistemics(
     diags: &mut Vec<Diagnostic>,
 ) {
     let resolved = &program.resolved;
+    let mut ontology = OntologyCache::default();
+    let inputs = |subject: &OntologySubject, inputs: &mut Vec<OntologySubject>| {
+        ontology_inputs(
+            program,
+            bridge_grants,
+            compare_carries_ontology,
+            subject,
+            inputs,
+        )
+    };
     for obs in resolved.observables.values() {
         let inference_help = |assumption: &str| {
             format!(
@@ -1360,13 +1416,7 @@ pub fn check_epistemics(
                 }
                 for (path, column) in upstream {
                     let ref_name = path.dotted();
-                    if carries_ontology(
-                        program,
-                        bridge_grants,
-                        compare_carries_ontology,
-                        &ref_name,
-                        column,
-                    ) {
+                    if ontology.carries((ref_name.clone(), column.map(str::to_owned)), inputs) {
                         diags.push(error(
                             Code::OntologyInMeasurement,
                             path.span,

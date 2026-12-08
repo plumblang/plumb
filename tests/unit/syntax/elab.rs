@@ -14,8 +14,11 @@ mod tests {
     use plumb::syntax::ir::ExpectedDisposition;
     use plumb::syntax::ir::LoadedArtifact;
     use plumb::syntax::ir::ObservableShape;
+    use plumb::syntax::ir::ResolvedProgram;
     use plumb::syntax::parser::parse;
     use plumb::syntax::span::SourceFile;
+    use std::fmt::Write as _;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     const DATA: &[(&str, &[u8])] = &[
         (
@@ -169,7 +172,7 @@ mod tests {
         }
     }
 
-    fn run_with(text: &str, store: &MemoryStore) -> Run {
+    fn resolve(text: &str) -> (SourceFile, ResolvedProgram) {
         let file = SourceFile::new("test.plumb", text.to_string());
         let parsed = parse(&file);
         assert!(
@@ -182,6 +185,11 @@ mod tests {
             resolve_diags.is_empty(),
             "resolve diagnostics: {resolve_diags:#?}"
         );
+        (file, resolved)
+    }
+
+    fn run_with(text: &str, store: &MemoryStore) -> Run {
+        let (file, resolved) = resolve(text);
         let (program, diags) = elaborate(resolved, &[file], store);
         Run {
             text: text.to_string(),
@@ -389,6 +397,79 @@ measurement vector : deep = 1 +- 1 {
             "axes desi_axes\n  rows 12\n\nartifact desi_cov",
         ));
         assert!(r.has(Code::RowCountMismatch), "{:#?}", r.diags);
+    }
+
+    #[test]
+    fn ontology_check_visits_each_comparison_once() {
+        const RUNGS: usize = 1_000;
+        static VISITS: AtomicUsize = AtomicUsize::new(0);
+
+        let mut source = String::from(
+            "role demo.signal : Dimensionless
+theory reference {
+  theta : Dimensionless
+  predict demo.signal = theta
+}
+",
+        );
+        writeln!(source, "measurement rung_{RUNGS:04}: demo.signal = 1 +- 1").unwrap();
+        for rung in (0..RUNGS).rev() {
+            writeln!(
+                source,
+                "compare comparison_{rung:04}: rung_{upstream:04} ~ reference
+  at theta = 1
+  by gaussian_ldlt
+measurement rung_{rung:04}: demo.signal = 1 +- 1 {{
+  derived from comparison_{rung:04}
+}}",
+                upstream = rung + 1,
+            )
+            .unwrap();
+        }
+        let (file, resolved) = resolve(&source);
+        let (program, mut diagnostics) = elaborate_with_dims(
+            resolved,
+            &[file],
+            &MemoryStore::default(),
+            &mut DefDimensions::new(),
+        );
+        check_epistemics(
+            &program,
+            |_, _| Vec::new(),
+            |_, _| {
+                VISITS.fetch_add(1, Ordering::Relaxed);
+                false
+            },
+            &mut diagnostics,
+        );
+        assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+        assert_eq!(VISITS.load(Ordering::Relaxed), RUNGS);
+    }
+
+    #[test]
+    fn ontology_check_distinguishes_columns_in_the_same_pass() {
+        let result = run(r#"
+assumption ontology.model: PhysicalOntology
+theory calibration {
+  assume ontology.model
+  def baseline = 2
+}
+table samples(observed, modeled)
+  | first => 1, calibration.baseline
+role demo.signal : Dimensionless
+measurement a_observed: demo.signal {
+  value sum(sample in samples, sample["observed"])
+  noise gaussian(sigma = 1)
+}
+measurement b_modeled: demo.signal {
+  value sum(sample in samples, sample["modeled"])
+  noise gaussian(sigma = 1)
+}
+"#);
+        let errors = result.errors();
+        assert_eq!(errors.len(), 1, "{:#?}", result.diags);
+        assert_eq!(errors[0].code, Code::OntologyInMeasurement);
+        assert!(errors[0].message.contains("`b_modeled`"));
     }
 
     #[test]
