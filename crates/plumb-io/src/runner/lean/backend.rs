@@ -445,7 +445,7 @@ fn discover_inner(
         let sandbox_exec = cfg!(target_os = "macos")
             .then(|| PathBuf::from(SANDBOX_EXEC))
             .filter(|p| p.is_file());
-        let key = sha256_hex(
+        let identity = sha256_hex(
             format!(
                 "backend:{:?}",
                 (
@@ -461,6 +461,8 @@ fn discover_inner(
             )
             .as_bytes(),
         );
+        // Rediscover with every Plumb build; the identity keys proofs and the native kernel.
+        let key = sha256_hex(format!("{}:{identity}", crate::runner::memo::BUILD_ID).as_bytes());
         if !proxy && let Some(found) = cached(cache, &key) {
             return Ok(found);
         }
@@ -542,7 +544,7 @@ fn discover_inner(
                 "lean_kernel_check"
             }
             .into(),
-            identity: key.clone(),
+            identity,
         };
         let probe = tempfile::tempdir().map_err(|e| e.to_string())?;
         let source = concat!(
