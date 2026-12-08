@@ -619,199 +619,232 @@ impl<'a> Expand<'a> {
                 predicate,
                 body,
             } => self.lookup(var, table, predicate, body, scope, depth)?,
-            ExprKind::Deriv { var, body } => {
-                let coordinate = self.reference(var, Arguments::Reference, scope, depth)?;
-                let Scalar::Variable(symbol) = coordinate else {
-                    return None;
-                };
-                let mut symbolic = scope.clone();
-                Rc::make_mut(&mut symbolic.intervals).remove(&symbol);
-                let value = self.guards.with_coordinates([symbol.clone()], || {
-                    self.guards.certified(|| self.expr(body, &symbolic, depth))
-                });
-                self.derivative(&value??, &symbol)?
-            }
-            ExprKind::If { guard, yes, no } => {
-                let guard = self
-                    .guards
-                    .certified(|| self.predicate(guard, scope, depth))??;
-                if !self.guards.depends_on_coordinate(&guard)
-                    && let Some(truth) = guard.closed_truth(&scope.intervals)
-                {
-                    return self.expr(if truth { yes } else { no }, scope, depth);
-                }
-                let truth = self
-                    .track_ranges
-                    .then(|| guard.truth_in(&scope.ranges))
-                    .flatten();
-                let mut effects = self.guards.effects.take();
-                let arm = |expr, yes| {
-                    let mut inner = scope.clone();
-                    if self.track_ranges
-                        && truth.is_none()
-                        && let Some((name, panel)) =
-                            guard.restrict_branch(&|name| scope.ranges.get(name).cloned(), yes)
-                    {
-                        Rc::make_mut(&mut inner.ranges).insert(name.to_owned(), panel);
-                    }
-                    self.expr(expr, &inner, depth)
-                        .unwrap_or(Scalar::Unsupported)
-                };
-                let yes = arm(yes, true);
-                let mut yes_effects = self.guards.effects.take();
-                let no = arm(no, false);
-                let no_effects = self.guards.effects.take();
-                match truth {
-                    Some(selected) => {
-                        let (active, inactive) = if selected {
-                            (yes_effects, no_effects)
-                        } else {
-                            (no_effects, yes_effects)
-                        };
-                        effects.include(active);
-                        // A pointwise choice may switch arms in the derivative's neighborhood.
-                        if self.guards.depends_on_coordinate(&guard) {
-                            effects.differentiated = effects.differentiated.or(inactive
-                                .differentiated
-                                .or_else(|| inactive.failure.map(|(name, _)| name)));
-                        }
-                        // A later derivative may read this choice through a captured let.
-                        effects.read = effects.read.or(inactive.read);
-                    }
-                    None => {
-                        yes_effects.include(no_effects);
-                        if let Some((_, violated)) = &mut yes_effects.failure {
-                            *violated = false;
-                        }
-                        effects.include(yes_effects);
-                    }
-                }
-                self.guards.effects.replace(effects);
-                Scalar::call(Function::Choice, vec![guard, yes, no])
-            }
-            ExprKind::Let { var, value, body } => {
-                if !body.reads(&var.text) {
-                    return self.expr(body, scope, depth);
-                }
-                let mut inner = scope.clone();
-                inner.rows.remove(&var.text);
-                let rhs_scope = scope.derivative_inputs(body);
-                inner.captured_lets.remove(&var.text);
-                let previous = self.guards.effects.take();
-                let rhs = self
-                    .expr(value, &rhs_scope, depth)
-                    .unwrap_or(Scalar::Unsupported);
-                let effects = self.guards.effects.replace(previous);
-                if effects.read.is_some() {
-                    inner.let_checks.insert(
-                        var.text.clone(),
-                        Rc::new(LetChecks {
-                            value,
-                            scope: scope.clone(),
-                            effects,
-                        }),
-                    );
-                } else {
-                    inner.let_checks.remove(&var.text);
-                }
-                if self.share_lets
-                    && !body.contains_derivative()
-                    && rhs.items().is_none()
-                    && !matches!(rhs, Scalar::Number(_) | Scalar::Variable(_))
-                {
-                    let symbol = format!("@let:{}:{}", var.span.start, self.nodes.get());
-                    if self.track_ranges
-                        && let Some(range) = rhs.interval(&scope.ranges)
-                    {
-                        Rc::make_mut(&mut inner.ranges).insert(symbol.clone(), range);
-                    }
-                    inner
-                        .locals
-                        .insert(var.text.clone(), Scalar::Variable(symbol.clone()));
-                    let dependent = self
-                        .guards
-                        .depends_on_coordinate(&rhs)
-                        .then(|| symbol.clone());
-                    let body = self
-                        .guards
-                        .with_coordinates(dependent, || self.expr(body, &inner, depth))?;
-                    Scalar::Call(Function::Let(symbol), vec![rhs, body])
-                } else {
-                    inner.locals.insert(var.text.clone(), rhs);
-                    self.expr(body, &inner, depth)?
-                }
-            }
+            ExprKind::Deriv { var, body } => self.lower_derivative(var, body, scope, depth)?,
+            ExprKind::If { guard, yes, no } => self.lower_choice(guard, yes, no, scope, depth)?,
+            ExprKind::Let { var, value, body } => self.lower_let(var, value, body, scope, depth)?,
             ExprKind::Fold {
                 op,
                 var,
                 over,
                 body,
-            } if matches!(op.dotted().as_str(), "sum" | "prod")
-                && over.positional_range().is_some() =>
-            {
-                self.integer_fold(op.dotted() == "prod", var, over, body, scope, depth)?
-            }
-            ExprKind::Fold {
-                op,
-                var,
-                over,
-                body,
-            } => {
-                let op = op.dotted();
-                if matches!(op.as_str(), "integral" | "certified_root") {
-                    let ExprKind::Call { callee, args } = &over.kind else {
-                        return None;
-                    };
-                    let [lo, hi] = args.as_slice() else {
-                        return None;
-                    };
-                    if callee.builtin_ref() != Some("range") {
-                        return None;
-                    }
-                    let lo = self.expr(&lo.value, scope, depth)?;
-                    let hi = self.expr(&hi.value, scope, depth)?;
-                    let variable = format!("@{}:{}", var.span.file.0, var.span.start);
-                    let mut inner = scope.clone();
-                    if self.track_ranges
-                        && let (Some(lo), Some(hi)) =
-                            (lo.interval(&scope.ranges), hi.interval(&scope.ranges))
-                    {
-                        Rc::make_mut(&mut inner.ranges).insert(variable.clone(), lo.hull(&hi));
-                    }
-                    inner
-                        .locals
-                        .insert(var.text.clone(), Scalar::Variable(variable.clone()));
-                    inner.captured_lets.remove(&var.text);
-                    inner.let_checks.remove(&var.text);
-                    let body = self.expr(body, &inner, depth)?;
-                    if op == "certified_root" {
-                        return Some(Scalar::Call(Function::Root(variable), vec![lo, hi, body]));
-                    }
-                    Scalar::Integral {
-                        variable,
-                        lo: Rc::new(lo),
-                        hi: Rc::new(hi),
-                        body: Rc::new(body),
-                    }
-                } else {
-                    let table = Table::get(over, self.program, self.typed_tables)?;
-                    let (bin_op, identity) = match op.as_str() {
-                        "sum" => (BinOp::Add, 0),
-                        "prod" => (BinOp::Mul, 1),
-                        _ => return None,
-                    };
-                    let mut inner = scope.clone();
-                    let mut values = Vec::new();
-                    self.visit_rows(table, depth, |row| {
-                        inner.rows.insert(var.text.clone(), row);
-                        let value = self.expr(body, &inner, depth)?;
-                        values.push(value);
-                        Some(())
-                    })?;
-                    Scalar::balanced(bin_op, values).unwrap_or_else(|| Scalar::int(identity))
-                }
-            }
+            } => self.lower_fold(op, var, over, body, scope, depth)?,
             _ => return None,
+        })
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn lower_derivative<'e>(
+        &self,
+        var: &'e Path,
+        body: &'e Expr,
+        scope: &Scope<'e>,
+        depth: u32,
+    ) -> Option<Scalar> {
+        let coordinate = self.reference(var, Arguments::Reference, scope, depth)?;
+        let Scalar::Variable(symbol) = coordinate else {
+            return None;
+        };
+        let mut symbolic = scope.clone();
+        Rc::make_mut(&mut symbolic.intervals).remove(&symbol);
+        let value = self.guards.with_coordinates([symbol.clone()], || {
+            self.guards.certified(|| self.expr(body, &symbolic, depth))
+        });
+        self.derivative(&value??, &symbol)
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn lower_choice<'e>(
+        &self,
+        guard: &'e Expr,
+        yes: &'e Expr,
+        no: &'e Expr,
+        scope: &Scope<'e>,
+        depth: u32,
+    ) -> Option<Scalar> {
+        let guard = self
+            .guards
+            .certified(|| self.predicate(guard, scope, depth))??;
+        if !self.guards.depends_on_coordinate(&guard)
+            && let Some(truth) = guard.closed_truth(&scope.intervals)
+        {
+            return self.expr(if truth { yes } else { no }, scope, depth);
+        }
+        let truth = self
+            .track_ranges
+            .then(|| guard.truth_in(&scope.ranges))
+            .flatten();
+        let mut effects = self.guards.effects.take();
+        let arm = |expr, yes| {
+            let mut inner = scope.clone();
+            if self.track_ranges
+                && truth.is_none()
+                && let Some((name, panel)) =
+                    guard.restrict_branch(&|name| scope.ranges.get(name).cloned(), yes)
+            {
+                Rc::make_mut(&mut inner.ranges).insert(name.to_owned(), panel);
+            }
+            self.expr(expr, &inner, depth)
+                .unwrap_or(Scalar::Unsupported)
+        };
+        let yes = arm(yes, true);
+        let mut yes_effects = self.guards.effects.take();
+        let no = arm(no, false);
+        let no_effects = self.guards.effects.take();
+        match truth {
+            Some(selected) => {
+                let (active, inactive) = if selected {
+                    (yes_effects, no_effects)
+                } else {
+                    (no_effects, yes_effects)
+                };
+                effects.include(active);
+                // A pointwise choice may switch arms in the derivative's neighborhood.
+                if self.guards.depends_on_coordinate(&guard) {
+                    effects.differentiated = effects.differentiated.or(inactive
+                        .differentiated
+                        .or_else(|| inactive.failure.map(|(name, _)| name)));
+                }
+                // A later derivative may read this choice through a captured let.
+                effects.read = effects.read.or(inactive.read);
+            }
+            None => {
+                yes_effects.include(no_effects);
+                if let Some((_, violated)) = &mut yes_effects.failure {
+                    *violated = false;
+                }
+                effects.include(yes_effects);
+            }
+        }
+        self.guards.effects.replace(effects);
+        Some(Scalar::call(Function::Choice, vec![guard, yes, no]))
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn lower_let<'e>(
+        &self,
+        var: &plumb_syntax::ast::Ident,
+        value: &'e Expr,
+        body: &'e Expr,
+        scope: &Scope<'e>,
+        depth: u32,
+    ) -> Option<Scalar> {
+        if !body.reads(&var.text) {
+            return self.expr(body, scope, depth);
+        }
+        let mut inner = scope.clone();
+        inner.rows.remove(&var.text);
+        let rhs_scope = scope.derivative_inputs(body);
+        inner.captured_lets.remove(&var.text);
+        let previous = self.guards.effects.take();
+        let rhs = self
+            .expr(value, &rhs_scope, depth)
+            .unwrap_or(Scalar::Unsupported);
+        let effects = self.guards.effects.replace(previous);
+        if effects.read.is_some() {
+            inner.let_checks.insert(
+                var.text.clone(),
+                Rc::new(LetChecks {
+                    value,
+                    scope: scope.clone(),
+                    effects,
+                }),
+            );
+        } else {
+            inner.let_checks.remove(&var.text);
+        }
+        if self.share_lets
+            && !body.contains_derivative()
+            && rhs.items().is_none()
+            && !matches!(rhs, Scalar::Number(_) | Scalar::Variable(_))
+        {
+            let symbol = format!("@let:{}:{}", var.span.start, self.nodes.get());
+            if self.track_ranges
+                && let Some(range) = rhs.interval(&scope.ranges)
+            {
+                Rc::make_mut(&mut inner.ranges).insert(symbol.clone(), range);
+            }
+            inner
+                .locals
+                .insert(var.text.clone(), Scalar::Variable(symbol.clone()));
+            let dependent = self
+                .guards
+                .depends_on_coordinate(&rhs)
+                .then(|| symbol.clone());
+            let body = self
+                .guards
+                .with_coordinates(dependent, || self.expr(body, &inner, depth))?;
+            Some(Scalar::Call(Function::Let(symbol), vec![rhs, body]))
+        } else {
+            inner.locals.insert(var.text.clone(), rhs);
+            self.expr(body, &inner, depth)
+        }
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn lower_fold<'e>(
+        &self,
+        op: &Path,
+        var: &plumb_syntax::ast::Ident,
+        over: &'e Expr,
+        body: &'e Expr,
+        scope: &Scope<'e>,
+        depth: u32,
+    ) -> Option<Scalar> {
+        let op = op.dotted();
+        if matches!(op.as_str(), "sum" | "prod") && over.positional_range().is_some() {
+            return self.integer_fold(op == "prod", var, over, body, scope, depth);
+        }
+        Some(if matches!(op.as_str(), "integral" | "certified_root") {
+            let ExprKind::Call { callee, args } = &over.kind else {
+                return None;
+            };
+            let [lo, hi] = args.as_slice() else {
+                return None;
+            };
+            if callee.builtin_ref() != Some("range") {
+                return None;
+            }
+            let lo = self.expr(&lo.value, scope, depth)?;
+            let hi = self.expr(&hi.value, scope, depth)?;
+            let variable = format!("@{}:{}", var.span.file.0, var.span.start);
+            let mut inner = scope.clone();
+            if self.track_ranges
+                && let (Some(lo), Some(hi)) =
+                    (lo.interval(&scope.ranges), hi.interval(&scope.ranges))
+            {
+                Rc::make_mut(&mut inner.ranges).insert(variable.clone(), lo.hull(&hi));
+            }
+            inner
+                .locals
+                .insert(var.text.clone(), Scalar::Variable(variable.clone()));
+            inner.captured_lets.remove(&var.text);
+            inner.let_checks.remove(&var.text);
+            let body = self.expr(body, &inner, depth)?;
+            if op == "certified_root" {
+                return Some(Scalar::Call(Function::Root(variable), vec![lo, hi, body]));
+            }
+            Scalar::Integral {
+                variable,
+                lo: Rc::new(lo),
+                hi: Rc::new(hi),
+                body: Rc::new(body),
+            }
+        } else {
+            let table = Table::get(over, self.program, self.typed_tables)?;
+            let (bin_op, identity) = match op.as_str() {
+                "sum" => (BinOp::Add, 0),
+                "prod" => (BinOp::Mul, 1),
+                _ => return None,
+            };
+            let mut inner = scope.clone();
+            let mut values = Vec::new();
+            self.visit_rows(table, depth, |row| {
+                inner.rows.insert(var.text.clone(), row);
+                let value = self.expr(body, &inner, depth)?;
+                values.push(value);
+                Some(())
+            })?;
+            Scalar::balanced(bin_op, values).unwrap_or_else(|| Scalar::int(identity))
         })
     }
 
@@ -2812,7 +2845,10 @@ impl Scalar {
         leibniz: bool,
         op: fn(&Jet6, &Jet6) -> Option<Jet6>,
     ) -> Option<Jet6> {
-        op(&a.jet_in(vars, leibniz)?, &b.jet_in(vars, leibniz)?)
+        let a = a.jet_in(vars, leibniz);
+        let a = a.as_ref()?;
+        let b = b.jet_in(vars, leibniz);
+        op(a, b.as_ref()?)
     }
 
     #[cfg_attr(debug_assertions, inline(never))]
@@ -3166,28 +3202,10 @@ impl IntervalEvaluation<'_> {
                 Ok(value) => value,
                 Err(error) => self.record(Err(error)),
             },
-            Scalar::Sum(a, b) => {
-                let (a, b) = self.operands(a, b)?;
-                Some(a.add(&b))
-            }
-            Scalar::Difference(a, b) => {
-                let (a, b) = self.operands(a, b)?;
-                Some(a.sub(&b))
-            }
-            Scalar::Product(a, b) => {
-                let (a, b) = self.operands(a, b)?;
-                Some(a.mul(&b))
-            }
-            Scalar::Quotient(a, b) => {
-                let numerator = self.operand(a);
-                let denominator = self.operand(b)?;
-                if denominator.is_zero()
-                    && self.tables.arithmetic != ArithmeticScope::PowerDomainsOnly
-                {
-                    return self.record(Err(Failure::Domain("division by zero")));
-                }
-                numerator?.div(&denominator)
-            }
+            Scalar::Sum(a, b) => self.binary(a, b, Interval::add),
+            Scalar::Difference(a, b) => self.binary(a, b, Interval::sub),
+            Scalar::Product(a, b) => self.binary(a, b, Interval::mul),
+            Scalar::Quotient(a, b) => self.quotient(a, b),
             Scalar::Power(a, b) => self.power(a, b),
             Scalar::Call(Function::CheckDomain, args) => {
                 let (body, checks) = args.split_last()?;
@@ -3200,39 +3218,15 @@ impl IntervalEvaluation<'_> {
             }
             Scalar::Call(Function::Let(name), args) => self.let_binding(name, args),
             Scalar::Call(Function::Choice, args) => return self.choice(args),
-            Scalar::Call(Function::Lookup(name), args) => {
-                let index = self.tables.matching_row(name, args, |test| {
-                    let truth = self.evaluate(test)?;
-                    truth.is_point().then(|| !truth.is_zero())
-                })?;
-                self.evaluate(&args[2 * index + 1])
-            }
-            Scalar::Call(Function::RowIndex(name), args) => {
-                let (index, cells) = args.split_first()?;
-                let index = self.evaluate(index)?;
-                let index = self.tables.record(row_index(
-                    name,
-                    index.is_point().then_some(&index.lo),
-                    cells.len(),
-                ))?;
-                self.evaluate(&cells[index])
-            }
+            Scalar::Call(Function::Lookup(name), args) => self.lookup(name, args),
+            Scalar::Call(Function::RowIndex(name), args) => self.row_index(name, args),
             Scalar::Call(Function::IntegerFold(symbol, product), args) => {
                 self.integer_fold(symbol, *product, args)
             }
             Scalar::Call(Function::TableError(error), _) => self.tables.fail(error.clone()),
             Scalar::Call(Function::Root(variable), args) => self.root(variable, args),
             Scalar::Call(Function::Invalid(err), _) => self.record(Err(*err)),
-            Scalar::Call(Function::Index, args) => {
-                let (index, items) = args.split_first()?;
-                let values = self.values(items);
-                let index = self.evaluate(index)?;
-                let i = match structured::index(&index, items.len()) {
-                    Ok(i) => i,
-                    Err(err) => return self.record(Err(err)),
-                };
-                Some(values?.swap_remove(i))
-            }
+            Scalar::Call(Function::Index, args) => self.index(args),
             Scalar::Call(Function::Interp(grid), args) => self.interpolate(grid, args),
             Scalar::Call(f, args) => self.call(f, args),
             Scalar::Integral {
@@ -3244,6 +3238,61 @@ impl IntervalEvaluation<'_> {
             Scalar::Unsupported => None,
         }?;
         bounded_interval(value)
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn binary(
+        &self,
+        a: &Scalar,
+        b: &Scalar,
+        op: fn(&Interval, &Interval) -> Interval,
+    ) -> Option<Interval> {
+        let left = self.operand(a);
+        let right = self.operand(b);
+        Some(op(left.as_ref()?, right.as_ref()?))
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn quotient(&self, a: &Scalar, b: &Scalar) -> Option<Interval> {
+        let numerator = self.operand(a);
+        let denominator = self.operand(b)?;
+        if denominator.is_zero() && self.tables.arithmetic != ArithmeticScope::PowerDomainsOnly {
+            return self.record(Err(Failure::Domain("division by zero")));
+        }
+        numerator?.div(&denominator)
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn lookup(&self, name: &str, args: &[Scalar]) -> Option<Interval> {
+        let index = self.tables.matching_row(name, args, |test| {
+            let truth = self.evaluate(test)?;
+            truth.is_point().then(|| !truth.is_zero())
+        })?;
+        self.evaluate(&args[2 * index + 1])
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn row_index(&self, name: &str, args: &[Scalar]) -> Option<Interval> {
+        let (index, cells) = args.split_first()?;
+        let index = self.evaluate(index)?;
+        let index = self.tables.record(row_index(
+            name,
+            index.is_point().then_some(&index.lo),
+            cells.len(),
+        ))?;
+        self.evaluate(&cells[index])
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn index(&self, args: &[Scalar]) -> Option<Interval> {
+        let (index, items) = args.split_first()?;
+        let values = self.values(items);
+        let index = self.evaluate(index)?;
+        let i = match structured::index(&index, items.len()) {
+            Ok(i) => i,
+            Err(err) => return self.record(Err(err)),
+        };
+        Some(values?.swap_remove(i))
     }
 
     #[cfg_attr(debug_assertions, inline(never))]
