@@ -1110,6 +1110,16 @@
       ],
       "artifacts": []
     },
+    "cosmology.cpl_gl8_early_distance": {
+      "path": "cosmology/cpl_gl8_early_distance.plumb",
+      "sha256": "425d569ae5d5068f04987f56fbfa1ac9fa9a0477682c4435b753e37324208f72",
+      "byte_length": 14587,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cpl"
+      ],
+      "artifacts": []
+    },
     "cosmology.derivation_tower.action": {
       "path": "cosmology/derivation_tower/action.plumb",
       "sha256": "5f6c91dfd78750b5b7020eb2cd9f97cb8a49d4a39bcb05e8d89a9a3649d1fce4",

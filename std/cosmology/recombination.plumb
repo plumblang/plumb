@@ -81,7 +81,9 @@ def camb_star(b, bc) = hyrec_star(b, bc) + 1.14
 -- single-momentum approximation to the Fermi-Dirac integral. q(a)=a^4 H(a)^2/H100^2.
 def flrw_one_rel = omega_gamma_of(2.7255 K) * 7 / 8 * (4 / 11)^(4 / 3)
 
-def flrw_massive_nu(a) = sqrt(flrw_one_rel^2 + (0.000644 * a)^2)
+def flrw_massive_nu_rest_density = 0.000644
+
+def flrw_massive_nu(a) = sqrt(flrw_one_rel^2 + (flrw_massive_nu_rest_density * a)^2)
 
 def flrw_q(a, bc, light, k, vacuum) = light + flrw_massive_nu(a) + bc * a + k * a^2 + vacuum * a^4
 

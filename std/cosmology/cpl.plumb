@@ -47,8 +47,8 @@ def gl8_cpl_panel(x1, x2, bc, light, vacuum, w0, wa) =
     r["weight"] * (cpl_chi_integrand(x1 + d * t, bc, light, vacuum, w0, wa)
       + cpl_chi_integrand(x1 + d * (1 - t), bc, light, vacuum, w0, wa)))
 
--- On 0 < a <= 1, light/a >= light for light >= 0, and flrw_massive_nu(a)/a >= 0.000644.
-def cpl_early_e2_floor(a_min, bc, light, vacuum, w0, wa) = bc + light + 0.000644 + (if vacuum >= 0 then 0 else vacuum * cpl_max_relative_de(a_min, w0, wa))
+-- On 0 < a <= 1, light/a >= light and flrw_massive_nu(a)/a is at least the rest-mass density.
+def cpl_early_e2_floor(a_min, bc, light, vacuum, w0, wa) = bc + light + flrw_massive_nu_rest_density + (if vacuum >= 0 then 0 else vacuum * cpl_max_relative_de(a_min, w0, wa))
 
 def cpl_dm_early(z, bc, light, vacuum, w0, wa): Mpc = if z >= 0 and light >= 0 and cpl_early_e2_floor(min(1 / (1 + z), 0.04), bc, light, vacuum, w0, wa) > 0 then let x0 = 1 / sqrt(1 + z) in c / H100 * (gl8_cpl_panel(x0, 0.2, bc, light, vacuum, w0, wa) + gl8_cpl_panel(0.2, 1, bc, light, vacuum, w0, wa)) else 1 Mpc / 0
 

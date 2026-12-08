@@ -176,6 +176,47 @@ claim empty_tile: forall r in tiles, forall x in [r["lo"], 0.25], x <= 1
 }
 
 #[test]
+fn cpl_age_and_early_distance_certify_the_rounded_gl8_rules() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let std_root = root.join("std");
+    let options = RunOptions {
+        std_root: Some(&std_root),
+        cache: false,
+        locked: true,
+        ..RunOptions::default()
+    };
+    for (example, certificate) in [
+        ("cpl_gl8_age.plumb", "historical_cpl_gl8_age_error"),
+        (
+            "cpl_gl8_early_distance.plumb",
+            "historical_cpl_gl8_early_distance_error",
+        ),
+    ] {
+        let entry = root.join("examples/cosmology").join(example);
+        let report = run_check(&entry, options).unwrap().report;
+        expect(&report, certificate, "conditional_result");
+        for (claim, passed) in &report.expectations {
+            assert!(passed, "{example}: {:?}", report.findings[claim]);
+        }
+        let pending: Vec<_> = report.findings[certificate]
+            .assumptions
+            .assumptions
+            .iter()
+            .filter(|(_, entry)| entry.discharged_by.is_none())
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert_eq!(
+            pending,
+            [
+                "math.bernstein_boundary_bound",
+                "math.bernstein_chebyshev_moments"
+            ],
+            "{example}"
+        );
+    }
+}
+
+#[test]
 fn a_quadrature_rule_and_its_integral_keep_their_shared_parameters_over_a_box() {
     // Two-point Gauss against the comoving distance of a running-vacuum background; the largest
     // relative error on the box is 1.23e-4, at om = 0.33, nu = -0.005.
