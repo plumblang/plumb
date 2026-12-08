@@ -176,7 +176,8 @@ covariance, keep their disposition and add no goal. An `incomplete` audit can
 therefore have fewer goals than blocked checks.
 
 Each goal has a stable `id` of the form `goal:<block>:<kind>:<target>`, where
-the target is the role, observation or check. Goals are sorted by kind, block,
+the block is the blocked check, or `module` for an `unproved_assumption` goal,
+and the target is the role, observation, check or assumption. Goals are sorted by kind, block,
 observation and `id`. `report.md` shows them in an **Open Goals** table under
 the audit summary, where an `unproved_assumption` goal shows the premise's
 kind. `plumb check` and `plumb audit` print the goal counts and the first three
@@ -328,7 +329,7 @@ audits with `plumb audit`.
 
 ## CLI Reference & Exit Codes
 
-Use `--json` for machine-readable CLI output. On `plumb check --json` and `plumb audit --json`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2` — or `3` for I/O/internal failures — and `diagnostics: [...]`) to stdout and, when `--out <dir>` is passed, atomically write `<dir>/diagnostics.json`.
+Use `--json` for machine-readable CLI output. On `plumb check --json`, `plumb audit --json`, `plumb goals --json` and `plumb axioms --json`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2` — or `3` for I/O/internal failures — and `diagnostics: [...]`) to stdout and, when `--out <dir>` is passed, atomically write `<dir>/diagnostics.json`.
 
 | Command | Purpose |
 | --- | --- |
@@ -371,7 +372,7 @@ Use `plumb show <scope>` for a scope's observations and budgets.
   unpinned local referee, and an existing `--out` attempt without `--force`.
 - **`3`** means an internal or I/O execution error.
 
-Dense covariance checks can reuse an authenticated positive-definiteness certificate in your private cache, recording reused certificate keys in `certificate_memo_hits`. Repeated `plumb audit` runs with unchanged inputs, witness/fix files, lockfiles, flags, and Plumb build ID can also reuse an authenticated cached audit result to skip redundant consistency searches while emitting a deterministic receipt and report. When a module imports other modules, Plumb also keeps an authenticated checked result for the claims and fits each imported module declares, keyed to that module's exact source, the data files it reads, and everything else the checked program declares except the claims and comparisons of the file you check. Editing those, or rewording comments and changing the layout of any module, keeps the results; any other change re-checks them. Whether an imported claim or fit runs, and the assumptions and discharges recorded for it, always come from the program you check. Lean proofs, comparisons and anything that depends on them are always checked again, and cached results never change a verdict, receipt or report. Use `--no-cache` with `check`, `audit`, `goals`, `axioms`, `parity`, or `validate` to force a fresh uncached evaluation. Set `PLUMB_CACHE_DIR` to choose an owner-only cache directory outside the workspace, and use `plumb cache status` or `plumb cache clean` to inspect or clear it.
+Dense covariance checks can reuse an authenticated positive-definiteness certificate in your private cache, recording reused certificate keys in `certificate_memo_hits`. Repeated `plumb audit` runs with unchanged inputs, witness/fix files, lockfiles, flags, and Plumb build ID can also reuse an authenticated cached audit result to skip redundant consistency searches while emitting a deterministic receipt and report. Plumb also caches the checked claims and fits of each imported module. Editing comments, layout or the checks of the file you run reuses them, any other change checks them again, and cached results never change a verdict, receipt or report. Use `--no-cache` with `check`, `audit`, `goals`, `axioms`, `parity`, or `validate` to force a fresh uncached evaluation. Set `PLUMB_CACHE_DIR` to choose an owner-only cache directory outside the workspace, and use `plumb cache status` or `plumb cache clean` to inspect or clear it.
 
 A successful linear fit writes its emitted views under `body.emitted`. Each
 view includes named axes with roles and units, certified mean and statistical
