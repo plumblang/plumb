@@ -4950,13 +4950,13 @@ fn unresolved(kernel: &mut Kernel<'_>, exhausted: Option<Exhaustion>) -> Outcome
 /// columns here: their shared coordinates must be carried through a projected solve.
 fn exact_pair_conflict<'a>(
     kernel: &mut Kernel<'a>,
-    runs: &[ObsRun],
+    projection: &ellipsoid::Projection<'_>,
     plan: &'a Plan<'a>,
     params: &Parameters,
-    budgets: &Budgets,
     integrals: &IntegralMemo,
     search: &SearchBudget,
 ) -> Result<Option<Outcome>, Exhaustion> {
+    let (runs, budgets) = (projection.runs, projection.budgets);
     let mut eligible: Vec<_> = runs
         .iter()
         .enumerate()
@@ -5044,10 +5044,9 @@ fn exact_pair_conflict<'a>(
         if let Decision::Infeasible(lower) = decision {
             if let Some(outcome) = ellipsoid::conflict(
                 kernel,
-                runs,
+                projection,
                 plan,
                 params,
-                budgets,
                 ellipsoid::Seed::ExactPair(ids, lower.clone()),
                 integrals,
                 search,
@@ -5591,9 +5590,11 @@ fn validated_consistency<'a>(
         .collect();
     let scoped = budgets.0.len() > 1;
     // Outside the singleton budget projections every bounded offset fails some budget.
-    let projected = (joint_defect.is_zero() && !restricted(plan.theory))
-        .then(|| ellipsoid::domain(kernel, runs, plan, params, budgets, integrals))
-        .flatten();
+    let projection = (joint_defect.is_zero() && !restricted(plan.theory))
+        .then(|| ellipsoid::Projection::new(kernel, runs, plan, params, budgets, integrals));
+    let projected = projection
+        .as_ref()
+        .and_then(|projection| projection.domain(params));
     let root = projected.clone().unwrap_or_else(|| params.outer.clone());
     let duals = ellipsoid::DualBlocks::new(runs, budgets);
     let mut boxes = VecDeque::from([root.clone()]);
@@ -5793,13 +5794,14 @@ fn validated_consistency<'a>(
             }
         }
         // A projected root can be excluded whole. Its core comes from the projection.
-        if checked == 1 && joint_defect.is_zero() && !restricted(plan.theory) {
+        if checked == 1
+            && let Some(projection) = &projection
+        {
             if let Some(conflict) = ellipsoid::conflict(
                 kernel,
-                runs,
+                projection,
                 plan,
                 params,
-                budgets,
                 ellipsoid::Seed::Projected(None),
                 integrals,
                 search,
@@ -5807,7 +5809,7 @@ fn validated_consistency<'a>(
                 return Ok(conflict);
             }
             if independent_noise {
-                match exact_pair_conflict(kernel, runs, plan, params, budgets, integrals, search) {
+                match exact_pair_conflict(kernel, projection, plan, params, integrals, search) {
                     Ok(Some(conflict)) => return Ok(conflict),
                     Ok(None) => {}
                     Err(cause) => screening_exhaustion = Some(cause),
@@ -6301,21 +6303,20 @@ fn evaluate<'k>(
     for run in &runs {
         require_uncertainty(&run.unspecified_uncertainty)?;
     }
-    if !blocks.is_empty()
-        && !restricted(plan.theory)
-        && joint.rows.len() > 16
-        && let Some(conflict) = ellipsoid::conflict(
+    if !blocks.is_empty() && !restricted(plan.theory) && joint.rows.len() > 16 {
+        let projection =
+            ellipsoid::Projection::new(kernel, &runs, plan, &joint.parameters, &budget, integrals);
+        if let Some(conflict) = ellipsoid::conflict(
             kernel,
-            &runs,
+            &projection,
             plan,
             &joint.parameters,
-            &budget,
             ellipsoid::Seed::Projected(Some(&joint)),
             integrals,
             search,
-        )
-    {
-        return Ok(conflict);
+        ) {
+            return Ok(conflict);
+        }
     }
     if independent_noise && joint.parameters.witness.is_none() && joint.rows.len() >= 12 {
         joint.parameters.witness =

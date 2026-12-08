@@ -251,15 +251,15 @@ impl DualBlocks {
     }
 }
 
-struct Projection<'a> {
-    runs: &'a [ObsRun],
-    budgets: &'a Budgets,
+pub(super) struct Projection<'a> {
+    pub(super) runs: &'a [ObsRun],
+    pub(super) budgets: &'a Budgets,
     coordinates: BTreeMap<usize, Vec<(usize, Interval)>>,
     duals: DualBlocks,
 }
 
 impl<'a> Projection<'a> {
-    fn new(
+    pub(super) fn new(
         kernel: &Kernel<'_>,
         runs: &'a [ObsRun],
         plan: &Plan<'_>,
@@ -313,6 +313,13 @@ impl<'a> Projection<'a> {
             coordinates,
             duals,
         }
+    }
+
+    /// The parameter box outside of which some singleton budget fails for every bounded offset.
+    pub(super) fn domain(&self, params: &Parameters) -> Option<Vec<Interval>> {
+        let all: Vec<_> = (0..self.runs.len()).collect();
+        let (domain, sources) = self.restrict(&all, &params.outer).ok()?;
+        (!sources.is_empty()).then_some(domain)
     }
 
     fn restrict(
@@ -430,21 +437,6 @@ impl Proof {
     }
 }
 
-/// The parameter box outside of which some singleton budget fails for every bounded offset.
-pub(super) fn domain(
-    kernel: &Kernel<'_>,
-    runs: &[ObsRun],
-    plan: &Plan<'_>,
-    params: &Parameters,
-    budgets: &Budgets,
-    integrals: &IntegralMemo,
-) -> Option<Vec<Interval>> {
-    let projection = Projection::new(kernel, runs, plan, params, budgets, integrals);
-    let all: Vec<_> = (0..runs.len()).collect();
-    let (domain, sources) = projection.restrict(&all, &params.outer).ok()?;
-    (!sources.is_empty()).then_some(domain)
-}
-
 pub(super) enum Seed<'a, 'b> {
     Projected(Option<&'a Joint<'b>>),
     ExactPair([usize; 2], Q),
@@ -452,18 +444,16 @@ pub(super) enum Seed<'a, 'b> {
 
 // The caller checks the full covariance. Singleton budgets use principal submatrices
 // even when the joint covariance has off-diagonal blocks.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn conflict<'a>(
     kernel: &mut Kernel<'a>,
-    runs: &[ObsRun],
+    projection: &Projection<'_>,
     plan: &'a Plan<'a>,
     params: &Parameters,
-    budgets: &Budgets,
     seed: Seed<'_, '_>,
     integrals: &IntegralMemo,
     search: &SearchBudget,
 ) -> Option<Outcome> {
-    let projection = Projection::new(kernel, runs, plan, params, budgets, integrals);
+    let (runs, budgets) = (projection.runs, projection.budgets);
     let (subset, proof, joint, requires_marginals) = match seed {
         Seed::Projected(joint) => {
             let all: Vec<_> = (0..runs.len()).collect();
