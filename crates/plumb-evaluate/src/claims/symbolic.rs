@@ -276,9 +276,9 @@ fn guarded_normal_form(e: &Scalar, bounds: &[BoundVariable], budget: &mut usize)
                     (Function::Ln, a) => return normalize_log(a, bounds, budget),
                     (Function::Sqrt, Scalar::Power(u, k)) if k.number() == Some(&q_int(2)) => {
                         return Some(if prove_scalar_sign(u, bounds, false) {
-                            *u.clone()
+                            Scalar::clone(u)
                         } else {
-                            Scalar::call(Function::Abs, vec![*u.clone()])
+                            Scalar::call(Function::Abs, vec![Scalar::clone(u)])
                         });
                     }
                     (Function::Abs, u) if prove_scalar_sign(u, bounds, false) => {
@@ -336,7 +336,7 @@ fn linear_parts(value: &Scalar) -> Option<Vec<(i32, Scalar)>> {
                 let start = parts.len();
                 collect(a, multiple, parts)?;
                 for (_, part) in &mut parts[start..] {
-                    *part = Scalar::binary(BinOp::Div, part.clone(), *b.clone());
+                    *part = Scalar::binary(BinOp::Div, part.clone(), Scalar::clone(b));
                 }
                 Some(())
             }
@@ -469,7 +469,7 @@ fn normalize_log(value: &Scalar, bounds: &[BoundVariable], budget: &mut usize) -
         {
             Some(Scalar::binary(
                 BinOp::Mul,
-                *k.clone(),
+                Scalar::clone(k),
                 normalize_log(u, bounds, budget)?,
             ))
         }
@@ -533,13 +533,13 @@ fn guarded_even_power(a: Scalar, n: i32) -> Scalar {
         }
         Scalar::Product(a, b) => Scalar::binary(
             BinOp::Mul,
-            guarded_even_power(*a, n),
-            guarded_even_power(*b, n),
+            guarded_even_power(Rc::unwrap_or_clone(a), n),
+            guarded_even_power(Rc::unwrap_or_clone(b), n),
         ),
         Scalar::Quotient(a, b) => Scalar::binary(
             BinOp::Div,
-            guarded_even_power(*a, n),
-            guarded_even_power(*b, n),
+            guarded_even_power(Rc::unwrap_or_clone(a), n),
+            guarded_even_power(Rc::unwrap_or_clone(b), n),
         ),
         a => Scalar::binary(BinOp::Pow, a, Scalar::int(i128::from(n))),
     }
@@ -1398,9 +1398,9 @@ impl ScalingProbe<'_> {
         let (scale, body) = unit_sized(&body).unwrap_or_else(|| (q_one(), body));
         let integral = Scalar::Integral {
             variable: variable.clone(),
-            lo: Box::new(lo),
-            hi: Box::new(hi),
-            body: Box::new(body),
+            lo: Rc::new(lo),
+            hi: Rc::new(hi),
+            body: Rc::new(body),
         };
         Some(Scalar::binary(BinOp::Mul, Scalar::Number(scale), integral))
     }

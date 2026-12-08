@@ -719,9 +719,9 @@ impl<'a> Expand<'a> {
                     }
                     Scalar::Integral {
                         variable,
-                        lo: Box::new(lo),
-                        hi: Box::new(hi),
-                        body: Box::new(body),
+                        lo: Rc::new(lo),
+                        hi: Rc::new(hi),
+                        body: Rc::new(body),
                     }
                 } else {
                     let table = Table::get(over, self.program, self.typed_tables)?;
@@ -1530,17 +1530,17 @@ fn type_is(ty: &Type, expected: &str) -> bool {
 pub enum Scalar {
     Number(Q),
     Variable(String),
-    Sum(Box<Self>, Box<Self>),
-    Difference(Box<Self>, Box<Self>),
-    Product(Box<Self>, Box<Self>),
-    Quotient(Box<Self>, Box<Self>),
-    Power(Box<Self>, Box<Self>),
+    Sum(Rc<Self>, Rc<Self>),
+    Difference(Rc<Self>, Rc<Self>),
+    Product(Rc<Self>, Rc<Self>),
+    Quotient(Rc<Self>, Rc<Self>),
+    Power(Rc<Self>, Rc<Self>),
     Call(Function, Vec<Self>),
     Integral {
         variable: String,
-        lo: Box<Self>,
-        hi: Box<Self>,
-        body: Box<Self>,
+        lo: Rc<Self>,
+        hi: Rc<Self>,
+        body: Rc<Self>,
     },
     Unsupported,
 }
@@ -1649,11 +1649,11 @@ fn hoist_integral_invariants(
             let (ha, da) = hoist_integral_invariants(a, bound, hoisted, vars, uncertainty, tables);
             let (hb, db) = hoist_integral_invariants(b, bound, hoisted, vars, uncertainty, tables);
             let rebuilt = match expr {
-                Scalar::Sum(_, _) => Scalar::Sum(Box::new(ha), Box::new(hb)),
-                Scalar::Difference(_, _) => Scalar::Difference(Box::new(ha), Box::new(hb)),
-                Scalar::Product(_, _) => Scalar::Product(Box::new(ha), Box::new(hb)),
-                Scalar::Quotient(_, _) => Scalar::Quotient(Box::new(ha), Box::new(hb)),
-                Scalar::Power(_, _) => Scalar::Power(Box::new(ha), Box::new(hb)),
+                Scalar::Sum(_, _) => Scalar::Sum(Rc::new(ha), Rc::new(hb)),
+                Scalar::Difference(_, _) => Scalar::Difference(Rc::new(ha), Rc::new(hb)),
+                Scalar::Product(_, _) => Scalar::Product(Rc::new(ha), Rc::new(hb)),
+                Scalar::Quotient(_, _) => Scalar::Quotient(Rc::new(ha), Rc::new(hb)),
+                Scalar::Power(_, _) => Scalar::Power(Rc::new(ha), Rc::new(hb)),
                 _ => unreachable!(),
             };
             if !da
@@ -2131,10 +2131,10 @@ impl Scalar {
             }
         }
         match op {
-            BinOp::Add => Self::Sum(Box::new(lhs), Box::new(rhs)),
-            BinOp::Sub => Self::Difference(Box::new(lhs), Box::new(rhs)),
-            BinOp::Mul => Self::Product(Box::new(lhs), Box::new(rhs)),
-            BinOp::Div => Self::Quotient(Box::new(lhs), Box::new(rhs)),
+            BinOp::Add => Self::Sum(Rc::new(lhs), Rc::new(rhs)),
+            BinOp::Sub => Self::Difference(Rc::new(lhs), Rc::new(rhs)),
+            BinOp::Mul => Self::Product(Rc::new(lhs), Rc::new(rhs)),
+            BinOp::Div => Self::Quotient(Rc::new(lhs), Rc::new(rhs)),
             BinOp::Pow => {
                 if let Some(p) = rhs.number()
                     && p.denom() == &2.into()
@@ -2146,7 +2146,7 @@ impl Scalar {
                         Self::Number(Q::from_integer(p.numer().clone())),
                     );
                 }
-                Self::Power(Box::new(lhs), Box::new(rhs))
+                Self::Power(Rc::new(lhs), Rc::new(rhs))
             }
             _ => Self::Unsupported,
         }
@@ -2166,8 +2166,12 @@ impl Scalar {
             return x;
         }
         match self {
-            Self::Product(a, b) if let Some(x) = cancel(&a) => Self::binary(BinOp::Mul, x, *b),
-            Self::Product(a, b) if let Some(x) = cancel(&b) => Self::binary(BinOp::Mul, *a, x),
+            Self::Product(a, b) if let Some(x) = cancel(&a) => {
+                Self::binary(BinOp::Mul, x, Rc::unwrap_or_clone(b))
+            }
+            Self::Product(a, b) if let Some(x) = cancel(&b) => {
+                Self::binary(BinOp::Mul, Rc::unwrap_or_clone(a), x)
+            }
             x => Self::binary(BinOp::Div, x, rad.clone()),
         }
     }

@@ -450,9 +450,9 @@ pub(super) fn rewrite(value: &Scalar, replace: &impl Fn(&Scalar) -> Option<Scala
             body,
         } => Scalar::Integral {
             variable: variable.clone(),
-            lo: Box::new(rewrite(lo, replace)),
-            hi: Box::new(rewrite(hi, replace)),
-            body: Box::new(rewrite(body, replace)),
+            lo: Rc::new(rewrite(lo, replace)),
+            hi: Rc::new(rewrite(hi, replace)),
+            body: Rc::new(rewrite(body, replace)),
         },
         _ => value.clone(),
     }

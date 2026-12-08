@@ -10,6 +10,7 @@ mod tests {
     use plumb::syntax::ast::CmpOp;
     use plumb::syntax::span::SourceFile;
     use std::collections::BTreeMap;
+    use std::rc::Rc;
 
     #[test]
     fn interval_claim_retries_cancellation_and_quadrature_conflict() {
@@ -62,9 +63,9 @@ claim singular: integral(x in range(0, 1), 1 / x) > 0 by certified_quadrature
             comparison: Comparison {
                 first: Scalar::Integral {
                     variable: "x".into(),
-                    lo: Box::new(Scalar::Number(q_zero())),
-                    hi: Box::new(Scalar::Number(q_one())),
-                    body: Box::new(Scalar::Call(function, vec![Scalar::Variable("x".into())])),
+                    lo: Rc::new(Scalar::Number(q_zero())),
+                    hi: Rc::new(Scalar::Number(q_one())),
+                    body: Rc::new(Scalar::Call(function, vec![Scalar::Variable("x".into())])),
                 },
                 links: vec![(CmpOp::Lt, bound)],
                 first_is_mod: false,
@@ -77,8 +78,8 @@ claim singular: integral(x in range(0, 1), 1 / x) > 0 by certified_quadrature
         let problem = integral_bound(
             Function::Exp,
             Scalar::Difference(
-                Box::new(Scalar::Call(Function::Exp, vec![Scalar::Number(q_one())])),
-                Box::new(Scalar::Number(q_one() + q_from_str("1e-15").unwrap())),
+                Rc::new(Scalar::Call(Function::Exp, vec![Scalar::Number(q_one())])),
+                Rc::new(Scalar::Number(q_one() + q_from_str("1e-15").unwrap())),
             ),
         );
         let (baseline, capped) = with_interval_attempt(INTERVAL_BITS, || {
@@ -143,13 +144,13 @@ claim singular: integral(x in range(0, 1), 1 / x) > 0 by certified_quadrature
     fn capped_quadrature_retry_preserves_the_tight_baseline_enclosure() {
         let integral = Scalar::Integral {
             variable: "x".into(),
-            lo: Box::new(Scalar::Number(q_zero())),
-            hi: Box::new(Scalar::Number(q_one())),
-            body: Box::new(Scalar::Quotient(
-                Box::new(Scalar::Number(q_one())),
-                Box::new(Scalar::Sum(
-                    Box::new(Scalar::Variable("x".into())),
-                    Box::new(Scalar::Number(q_rat(1, 100_000))),
+            lo: Rc::new(Scalar::Number(q_zero())),
+            hi: Rc::new(Scalar::Number(q_one())),
+            body: Rc::new(Scalar::Quotient(
+                Rc::new(Scalar::Number(q_one())),
+                Rc::new(Scalar::Sum(
+                    Rc::new(Scalar::Variable("x".into())),
+                    Rc::new(Scalar::Number(q_rat(1, 100_000))),
                 )),
             )),
         };
@@ -159,7 +160,7 @@ claim singular: integral(x in range(0, 1), 1 / x) > 0 by certified_quadrature
             comparison: Comparison {
                 first: Scalar::Call(
                     Function::Abs,
-                    vec![Scalar::Difference(Box::new(integral), Box::new(target))],
+                    vec![Scalar::Difference(Rc::new(integral), Rc::new(target))],
                 ),
                 links: vec![(CmpOp::Lt, Scalar::Number(q_rat(1, 10_000_000_000_000)))],
                 first_is_mod: false,

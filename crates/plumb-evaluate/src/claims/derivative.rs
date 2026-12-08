@@ -109,9 +109,9 @@ pub fn simplify_deep(s: &Scalar, project_arrays: bool) -> Option<Scalar> {
             } else {
                 Scalar::Integral {
                     variable: variable.clone(),
-                    lo: Box::new(lo),
-                    hi: Box::new(hi),
-                    body: Box::new(body),
+                    lo: Rc::new(lo),
+                    hi: Rc::new(hi),
+                    body: Rc::new(body),
                 }
             }
         }
@@ -314,9 +314,9 @@ fn shield_high_powers(s: &Scalar) -> Scalar {
             body,
         } => Scalar::Integral {
             variable: variable.clone(),
-            lo: Box::new(shield_high_powers(lo)),
-            hi: Box::new(shield_high_powers(hi)),
-            body: Box::new(shield_high_powers(body)),
+            lo: Rc::new(shield_high_powers(lo)),
+            hi: Rc::new(shield_high_powers(hi)),
+            body: Rc::new(shield_high_powers(body)),
         },
         _ => s.clone(),
     }
@@ -576,10 +576,12 @@ impl Expand<'_> {
             Scalar::Variable(n) => Scalar::int(i128::from(n == x)),
             Scalar::Sum(a, b) => sum(d(a)?, d(b)?),
             Scalar::Difference(a, b) => sub(d(a)?, d(b)?),
-            Scalar::Product(a, b) => sum(mul(d(a)?, *b.clone()), mul(*a.clone(), d(b)?)),
+            Scalar::Product(a, b) => {
+                sum(mul(d(a)?, Scalar::clone(b)), mul(Scalar::clone(a), d(b)?))
+            }
             Scalar::Quotient(a, b) => div(
-                sub(mul(d(a)?, *b.clone()), mul(*a.clone(), d(b)?)),
-                square(*b.clone()),
+                sub(mul(d(a)?, Scalar::clone(b)), mul(Scalar::clone(a), d(b)?)),
+                square(Scalar::clone(b)),
             ),
             Scalar::Power(a, b) => {
                 if let Some(k) = b.exact() {
@@ -591,7 +593,7 @@ impl Expand<'_> {
                         mul(
                             mul(
                                 Scalar::Number(k.clone()),
-                                bin(BinOp::Pow, *a.clone(), Scalar::Number(k - q_one())),
+                                bin(BinOp::Pow, Scalar::clone(a), Scalar::Number(k - q_one())),
                             ),
                             d(a)?,
                         )
@@ -600,8 +602,8 @@ impl Expand<'_> {
                     mul(
                         e.clone(),
                         sum(
-                            mul(d(b)?, unary(Function::Ln, *a.clone())),
-                            div(mul(*b.clone(), d(a)?), *a.clone()),
+                            mul(d(b)?, unary(Function::Ln, Scalar::clone(a))),
+                            div(mul(Scalar::clone(b), d(a)?), Scalar::clone(a)),
                         ),
                     )
                 }
