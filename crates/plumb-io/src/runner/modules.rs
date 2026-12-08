@@ -2,13 +2,14 @@ use super::memo::{BUILD_ID, CertificateMemory, CheckedModuleId, DiskMemo};
 use crate::evidence::sha256_hex;
 use crate::loader::{LoadedProgram, module_file_refs};
 use plumb_check::module_cache::{
-    ModuleCacheKeyInput, ModuleResults, Seeds, canonical_module, check_upstream, context_sha256,
-    interface_sha256, module_cache_key, seed_requests,
+    ModuleCacheKeyInput, ModuleResults, Seeds, check_upstream, context_sha256, interface_sha256,
+    module_cache_key, seed_requests,
 };
 use plumb_check::{MemoryStore, ParseCache, Prepared};
 use plumb_domain::ArtifactStore;
 use plumb_evaluate::linalg::CertificateSession;
 use plumb_stdlib::is_std_module;
+use plumb_syntax::canonical::canonical_module;
 use plumb_syntax::span::{FileId, SourceFile};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

@@ -1,9 +1,8 @@
-use plumb::check::module_cache::{
-    ModuleResults, Seeds, canonical_module, check_upstream, seed_requests,
-};
+use plumb::check::module_cache::{ModuleResults, Seeds, check_upstream, seed_requests};
 use plumb::check::{MemoryStore, prepare};
 use plumb::domain::json::parse_json_strict;
 use plumb::evaluate::linalg::CertificateSession;
+use plumb::syntax::canonical::canonical_module;
 use plumb::syntax::parser::parse;
 use plumb::syntax::resolve::std_modules;
 use plumb::syntax::span::{FileId, SourceFile};

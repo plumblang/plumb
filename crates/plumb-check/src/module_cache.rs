@@ -16,7 +16,6 @@ use plumb_domain::{Disposition, Factor, Finding};
 use plumb_evaluate::compare::{ComparisonMemo, Factors};
 use plumb_evaluate::lean::LeanEvidence;
 use plumb_evaluate::linalg::CertificateSession;
-use plumb_syntax::ast::Module;
 use plumb_syntax::ir::ElaboratedProgram;
 use plumb_syntax::span::FileId;
 use serde::{Deserialize, Serialize};
@@ -99,32 +98,6 @@ impl ModuleResults {
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
-}
-
-/// The module with every source position and comment removed. Formatting and comment edits
-/// leave it unchanged; any change to a declaration, expression, proof or import does not.
-pub fn canonical_module(module: &Module) -> String {
-    fn strip(value: &mut serde_json::Value) {
-        match value {
-            serde_json::Value::Object(map) => {
-                let is_span = map.len() == 3
-                    && map.get("file").is_some_and(serde_json::Value::is_u64)
-                    && map.get("start").is_some_and(serde_json::Value::is_u64)
-                    && map.get("end").is_some_and(serde_json::Value::is_u64);
-                if is_span {
-                    *value = serde_json::Value::Null;
-                    return;
-                }
-                map.remove("comments");
-                map.values_mut().for_each(strip);
-            }
-            serde_json::Value::Array(items) => items.iter_mut().for_each(strip),
-            _ => {}
-        }
-    }
-    let mut value = serde_json::to_value(module).expect("AST serializes to JSON");
-    strip(&mut value);
-    value.to_string()
 }
 
 /// Hash of everything a dependent can observe through an import: the canonical module, the

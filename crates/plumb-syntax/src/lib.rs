@@ -1,4 +1,5 @@
 pub mod ast;
+pub mod canonical;
 pub mod diag;
 pub mod elab;
 pub mod ir;
