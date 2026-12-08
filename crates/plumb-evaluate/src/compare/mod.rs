@@ -1125,7 +1125,7 @@ impl<'a> Kernel<'a> {
         })?;
         if let Model::Plan(plan) = &model {
             consistency::require_domain_point(&ctx, plan.theory, || {
-                ctx.globals.clone().into_iter()
+                ctx.globals().clone().into_iter()
             })?;
         }
         self.gate_axes(&observed, &model)?;

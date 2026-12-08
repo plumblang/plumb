@@ -1959,6 +1959,50 @@ measurement obs"#,
     }
 
     #[test]
+    fn parameter_free_calls_outlive_a_parameter_box() {
+        let source = SourceFile::new(
+            "stable.plumb",
+            "theory model {\n  amplitude : Dimensionless\n  def scaled(x : Dimensionless) = amplitude * x\n}\ndef square(x : Dimensionless) = x * x\ndef twice(x : Dimensionless) = square(x) + square(x)",
+        );
+        let (program, diagnostics) =
+            plumb::syntax::resolve::resolve_modules(
+                &[plumb::syntax::parser::parse(&source).module],
+            );
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let (program, _) =
+            plumb::check::elaborate(program, &[source], &plumb::check::MemoryStore::default());
+        let unit = UnitScale::one();
+        let theory = &program.resolved.theories["model"];
+        let mut ctx = Ctx::new(&program);
+        let mut evaluate = |text: &str, amplitude: i128| {
+            ctx.set_globals(BTreeMap::from([("amplitude".into(), Real::int(amplitude))]));
+            ctx.forget_parameter_calls();
+            let mut ev = Ev::root(&ctx, None, &unit);
+            ev.theory = Some(theory);
+            ev.parameter_theory = Some(theory);
+            let expr = crate::evaluate::compare::tests::resolved_expr(
+                text,
+                "",
+                "def twice(x : Dimensionless) = x\ndef scaled(x : Dimensionless) = x",
+            );
+            let start = ctx.steps.get();
+            let value = ev.real(&expr, &Env::new()).unwrap().iv();
+            (value, ctx.steps.get() - start)
+        };
+        let (first, work) = evaluate("twice(3)", 1);
+        let (again, cached) = evaluate("twice(3)", 2);
+        assert_eq!(first, again);
+        assert!(cached < work, "{cached} vs {work}");
+        assert_eq!(evaluate("scaled(3)", 1).0, Interval::point(q_int(3)));
+        assert_eq!(evaluate("scaled(3)", 2).0, Interval::point(q_int(6)));
+        assert_eq!(evaluate("twice(scaled(1))", 2).0, Interval::point(q_int(8)));
+        assert_eq!(
+            evaluate("twice(scaled(1))", 3).0,
+            Interval::point(q_int(18))
+        );
+    }
+
+    #[test]
     fn quadrature_memo_reuses_captured_boxes_across_evaluation_contexts() {
         let source = SourceFile::new(
             "memo.plumb",
@@ -1984,7 +2028,7 @@ measurement obs"#,
                     IntegralEvaluator::Graph => ctx.graph_integrals = memo.clone(),
                     IntegralEvaluator::Comparison => {
                         ctx.use_graph_quadrature(&memo);
-                        ctx.globals = parameters.clone();
+                        ctx.set_globals(parameters.clone());
                     }
                 }
                 let globals = parameters

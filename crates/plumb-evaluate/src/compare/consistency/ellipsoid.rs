@@ -152,8 +152,8 @@ fn contract(
     let mut ctx = kernel.comparison_context();
     ctx.use_graph_quadrature(integrals);
     let mut excluded = |domain: &[Interval]| {
-        ctx.globals = params.values(domain).collect();
-        ctx.memo.get_mut().clear();
+        ctx.set_globals(params.values(domain).collect());
+        ctx.forget_parameter_calls();
         kernel.plan_predictions(&ctx, run, plan).is_ok_and(|pred| {
             run.selected
                 .iter()
@@ -361,7 +361,7 @@ impl<'a> Projection<'a> {
         }
         let mut ctx = kernel.comparison_context();
         ctx.use_graph_quadrature(integrals);
-        ctx.globals = params.values(&domain).collect();
+        ctx.set_globals(params.values(&domain).collect());
         for &i in self.duals.0.keys() {
             if !subset.contains(&i) || sources.contains(&i) {
                 continue;
@@ -564,7 +564,7 @@ impl<'a, 'k> MarginalSubsets<'a, 'k> {
     fn score(&mut self, subset: &[usize], values: &[Interval]) -> (bool, Option<Proof>) {
         let mut ctx = self.kernel.comparison_context();
         ctx.use_graph_quadrature(self.integrals);
-        ctx.globals = self.params.values(values).collect();
+        ctx.set_globals(self.params.values(values).collect());
         let mut accepts = true;
         for &i in subset {
             let run = &self.runs[i];

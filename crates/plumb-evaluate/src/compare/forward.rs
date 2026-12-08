@@ -1276,9 +1276,9 @@ impl<'a> Kernel<'a> {
                 ));
             }
         }
-        cx.memo.get_mut().clear();
+        cx.forget_parameter_calls();
         cx.integrals.get_mut().clear();
-        cx.globals = globals;
+        cx.set_globals(globals);
         Ok(cx)
     }
 
@@ -2855,7 +2855,7 @@ impl<'a> Kernel<'a> {
             {
                 let v = match coord {
                     Some(c) => c.value_si.clone(),
-                    None => ctx.globals.get(&b.text).cloned().ok_or_else(|| {
+                    None => ctx.globals().get(&b.text).cloned().ok_or_else(|| {
                         Halt::Failed(format!("arm binder `{}` has no value", b.text))
                     })?,
                 };

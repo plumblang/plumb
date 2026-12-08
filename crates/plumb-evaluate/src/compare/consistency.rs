@@ -435,11 +435,11 @@ pub(super) fn scan_accept_guards(
     accepts: &[&Expr],
 ) -> Run<()> {
     let mut scan = Ctx::new(ctx.program);
-    scan.globals.clone_from(&ctx.globals);
+    scan.set_globals(ctx.globals().clone());
     scan.guard_scan = true;
     let one = UnitScale::one();
     let globals = ctx
-        .globals
+        .globals()
         .iter()
         .map(|(name, value)| (name.clone(), V::new(value.clone())))
         .collect();
@@ -1814,7 +1814,8 @@ fn evaluation_dependencies<'a>(
                 }
                 return;
             }
-            if target.is_none() && !call && ev.plan.is_none() && ev.cx.globals.contains_key(&name) {
+            if target.is_none() && !call && ev.plan.is_none() && ev.cx.globals().contains_key(&name)
+            {
                 cacheable = false;
             }
             if let Some((callee, body, guard, params)) = target
@@ -2263,6 +2264,11 @@ impl<'a, T: Field> GraphEval<'a, T> {
             .or(Some(theory))
     }
 
+    fn globals(&self) -> &'a Env<'a, T> {
+        self.ev.cx.read_globals();
+        self.globals
+    }
+
     fn qualifier(&self, owner: &str) -> Option<&'a ResolvedTheory> {
         qualified_theory(&self.ev.cx.program.resolved, self.instance, owner)
     }
@@ -2298,7 +2304,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             return Err(unbound());
         };
         if root.params.iter().any(|param| param.name.text == name) {
-            return self.globals.get(name).cloned().ok_or_else(unbound);
+            return self.globals().get(name).cloned().ok_or_else(unbound);
         }
         // A descendant can replace an inherited parameter with a definition.
         let def = root.defs.get(name).ok_or_else(unbound)?;
@@ -2320,7 +2326,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
 
     fn calculus_globals<'b>(&'b self, unbound: &'b Env<'b, T>) -> &'b Env<'b, T> {
         if self.reads_root() {
-            self.globals
+            self.globals()
         } else {
             unbound
         }
@@ -2550,7 +2556,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
         if parameters.peek().is_none() {
             return self.eval(expr, env);
         }
-        let mut globals = self.globals.clone();
+        let mut globals = self.globals().clone();
         for (name, value) in parameters {
             globals.insert(name.clone(), value.clone());
         }
@@ -2805,11 +2811,11 @@ impl<'a, T: Field> GraphEval<'a, T> {
     ) -> Option<T> {
         const STEPS: usize = 3;
         let moving = |v: &T| v.taylor().is_some_and(|m| !m.is_constant());
-        if !self.globals.values.values().any(moving) && !env.values.values().any(moving) {
+        if !self.globals().values.values().any(moving) && !env.values.values().any(moving) {
             return None;
         }
         let q = enclosure.constant()?.iv();
-        let globals = self.globals.map(T::center)?;
+        let globals = self.globals().map(T::center)?;
         let local = env.map(T::center)?;
         let center = self
             .with(&globals)
@@ -2818,7 +2824,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             .constant()?
             .iv();
         let jet_globals = self
-            .globals
+            .globals()
             .map(|v| v.items().is_none().then(|| v.rebind::<BJet>()).flatten())?;
         let jet_env = env.map(Field::rebind::<BJet>)?;
         let jet = self.with(&jet_globals);
@@ -2857,11 +2863,11 @@ impl<'a, T: Field> GraphEval<'a, T> {
             .ok_or_else(|| EvalError::Domain("certified_root needs range(lo, hi)".into()))?;
         let unsupported = || EvalError::Domain("certified_root needs scalar parameters".into());
         let scalar_globals = self
-            .globals
+            .globals()
             .map(|v| v.items().is_none().then(|| v.rebind::<V>()).flatten())
             .ok_or_else(unsupported)?;
         let jet_globals = self
-            .globals
+            .globals()
             .map(|v| v.items().is_none().then(|| v.rebind::<BJet>()).flatten())
             .ok_or_else(unsupported)?;
         let scalar = self.with(&scalar_globals);
@@ -2871,7 +2877,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             var,
             (&lo, &hi),
             env,
-            self.globals.has_interval(),
+            self.globals().has_interval(),
             |inner| scalar.eval(body, inner),
             |inner| self.ev.cx.differentiate_root(|| jet.eval(body, inner)),
         )
@@ -2900,7 +2906,10 @@ impl<'a, T: Field> GraphEval<'a, T> {
         if span.constant().is_some_and(|s| s.iv().is_zero()) {
             return T::lift(&Real::int(0)).ok_or_else(super::domain);
         }
-        let globals = self.globals.map(Field::rebind).ok_or_else(super::domain)?;
+        let globals = self
+            .globals()
+            .map(Field::rebind)
+            .ok_or_else(super::domain)?;
         let locals = env.map(Field::rebind).ok_or_else(super::domain)?;
         let tolerance = super::graph_quad_tolerance();
         let input = self
@@ -2937,7 +2946,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let id = self.ev.cx.fresh_var();
         let a = a.as_mpoly()?;
         let span = span.as_mpoly()?;
-        let globals = map_env(self.globals, T::as_mpoly)?;
+        let globals = map_env(self.globals(), T::as_mpoly)?;
         let mut locals = map_env(env, T::as_mpoly)?;
         locals.insert(var.to_owned(), a.add(&span.mul(&MPoly::var(id))?)?);
         let eval = self.with(&globals);
@@ -5034,11 +5043,11 @@ impl RowPredictionCache {
         for (&i, v) in self.axes.iter().zip(&key) {
             domain[i] = v.clone();
         }
-        let saved = std::mem::replace(&mut ctx.globals, params.values(&domain).collect());
-        ctx.memo.get_mut().clear();
+        let saved = ctx.set_globals(params.values(&domain).collect());
+        ctx.forget_parameter_calls();
         let result = kernel.plan_predictions(ctx, run, plan).ok();
-        ctx.globals = saved;
-        ctx.memo.get_mut().clear();
+        ctx.set_globals(saved);
+        ctx.forget_parameter_calls();
         if self.recent.len() == 16 {
             self.recent.pop_front();
         }
@@ -5182,7 +5191,7 @@ fn validated_consistency<'a>(
     let mut shared_exclusion = false;
     let fixed = params.outer.iter().all(Interval::is_point);
     if discrete_access && !params.outer.iter().all(Interval::is_point) {
-        cx.globals = params.values(&params.outer).collect();
+        cx.set_globals(params.values(&params.outer).collect());
         for run in runs {
             if let Err(error) = kernel.plan_predictions(&cx, run, plan) {
                 return Err(discrete_preflight_error(error));
@@ -5289,8 +5298,8 @@ fn validated_consistency<'a>(
             {
                 continue;
             }
-            cx.memo.get_mut().clear();
-            cx.globals = params.values(values).collect();
+            cx.forget_parameter_calls();
+            cx.set_globals(params.values(values).collect());
             let splittable = domain.iter().any(|v| !v.is_point());
             let residuals = predictions
                 .iter_mut()
@@ -5448,7 +5457,7 @@ fn validated_consistency<'a>(
                 }
                 kernel.put_bound("chi2.lo", &joint.lo, false);
                 kernel.put_bound("chi2.hi", &joint.hi, true);
-                for (name, x) in &cx.globals {
+                for (name, x) in cx.globals() {
                     let unit = params.units.get(name);
                     kernel.measures.insert(
                         format!("witness.{name}"),
@@ -5892,13 +5901,13 @@ fn evaluate<'k>(
             search,
             "rule validity",
             |at| {
-                domain.globals = parameters.values(at).collect();
-                domain.memo.get_mut().clear();
+                domain.set_globals(parameters.values(at).collect());
+                domain.forget_parameter_calls();
                 super::rule_validity::check_model_coordinate(&domain, compare, plan, role)
             },
         )?;
-        domain.globals = parameters.values(&domain_outer).collect();
-        domain.memo.get_mut().clear();
+        domain.set_globals(parameters.values(&domain_outer).collect());
+        domain.forget_parameter_calls();
         super::rule_validity::model_coordinate(&domain, plan, role)
     })?;
     ctx.model_coordinates = coordinates;
@@ -5935,8 +5944,8 @@ fn evaluate<'k>(
             "rule validity",
             |at| {
                 if validated {
-                    domain.globals = parameters.values(at).collect();
-                    domain.memo.get_mut().clear();
+                    domain.set_globals(parameters.values(at).collect());
+                    domain.forget_parameter_calls();
                     super::rule_validity::check(&domain, kernel.cmp, &runs, plan, |ev, expr| {
                         ev.real(expr, &Env::new())
                     })
@@ -5972,8 +5981,8 @@ fn evaluate<'k>(
                     search,
                     "observation validity",
                     |at| {
-                        domain.globals = parameters.values(at).collect();
-                        domain.memo.get_mut().clear();
+                        domain.set_globals(parameters.values(at).collect());
+                        domain.forget_parameter_calls();
                         let preds =
                             kernel.plan_predictions(&domain, run, plan).map_err(
                                 |err| match err {
@@ -5986,8 +5995,8 @@ fn evaluate<'k>(
                     },
                 )?;
             } else if fixed || structured_predictions {
-                domain.globals = parameters.values(&parameters.outer).collect();
-                domain.memo.get_mut().clear();
+                domain.set_globals(parameters.values(&parameters.outer).collect());
+                domain.forget_parameter_calls();
                 match kernel.plan_predictions(&domain, run, plan) {
                     Ok(_) | Err(Halt::Failed(_) | Halt::WorkLimit(_)) => {}
                     Err(Halt::Unresolved(_)) if !fixed => {}

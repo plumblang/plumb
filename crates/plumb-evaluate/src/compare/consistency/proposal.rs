@@ -56,8 +56,8 @@ pub(super) fn point<'a>(
         .collect();
     let mut residual = |x: &[f64]| {
         let at = coordinate(x)?;
-        ctx.globals = params.values(&at).collect();
-        ctx.memo.get_mut().clear();
+        ctx.set_globals(params.values(&at).collect());
+        ctx.forget_parameter_calls();
         let mut values = Vec::new();
         for ((r, l), cache) in runs.iter().zip(&weights).zip(&mut caches) {
             let pred = cache

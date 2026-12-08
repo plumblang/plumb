@@ -226,8 +226,8 @@ pub(super) fn escalate(
     else {
         return undecided;
     };
-    cx.memo.get_mut().clear();
-    cx.globals = params.values(domain).collect();
+    cx.forget_parameter_calls();
+    cx.set_globals(params.values(domain).collect());
     let Some(forms) = residual_forms(runs, plan, params, cx, domain, room) else {
         return undecided;
     };

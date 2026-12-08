@@ -25,7 +25,7 @@ pub(super) fn eval_calculus<T: Field>(
                 .collect(),
             None => ev
                 .cx
-                .globals
+                .globals()
                 .iter()
                 .map(|(name, value)| (format!("@param:{owner}.{name}"), value.iv()))
                 .collect(),
@@ -83,7 +83,7 @@ pub(super) fn eval_calculus<T: Field>(
                 }
                 Some(match globals {
                     Some(g) => g.lookup(member).map(|value| value.cloned()),
-                    None => Ok(ev.cx.globals.get(member).and_then(T::lift)),
+                    None => Ok(ev.cx.globals().get(member).and_then(T::lift)),
                 })
             })
             .ok_or_else(domain)??
@@ -1219,10 +1219,10 @@ pub trait Field: Clone + 'static {
     fn with_key(self, _key: String) -> Self {
         self
     }
-    fn recall(_cx: &Ctx<'_>, _key: &str) -> Option<Self> {
+    fn recall(_memo: &RefCell<BTreeMap<String, V>>, _key: &str) -> Option<Self> {
         None
     }
-    fn remember(&self, _cx: &Ctx<'_>, _key: String) {}
+    fn remember(&self, _memo: &RefCell<BTreeMap<String, V>>, _key: String) {}
     fn as_mpoly(&self) -> Option<MPoly> {
         MPoly::lift(&self.constant()?)
     }
@@ -1441,11 +1441,11 @@ impl Field for V {
         self.key = Some(key);
         self
     }
-    fn recall(cx: &Ctx<'_>, key: &str) -> Option<Self> {
-        cx.memo.borrow().get(key).cloned()
+    fn recall(memo: &RefCell<BTreeMap<String, V>>, key: &str) -> Option<Self> {
+        memo.borrow().get(key).cloned()
     }
-    fn remember(&self, cx: &Ctx<'_>, key: String) {
-        cx.memo.borrow_mut().insert(key, self.clone());
+    fn remember(&self, memo: &RefCell<BTreeMap<String, V>>, key: String) {
+        memo.borrow_mut().insert(key, self.clone());
     }
 }
 
@@ -1571,13 +1571,13 @@ impl Field for BJet {
             })
         }))
     }
-    fn recall(cx: &Ctx<'_>, key: &str) -> Option<Self> {
+    fn recall(memo: &RefCell<BTreeMap<String, V>>, key: &str) -> Option<Self> {
         let memo_key = format!("jet:{key}");
-        cx.memo.borrow().get(&memo_key)?.rebind()
+        memo.borrow().get(&memo_key)?.rebind()
     }
-    fn remember(&self, cx: &Ctx<'_>, key: String) {
+    fn remember(&self, memo: &RefCell<BTreeMap<String, V>>, key: String) {
         if let Some(value) = self.rebind::<V>() {
-            cx.memo.borrow_mut().insert(format!("jet:{key}"), value);
+            memo.borrow_mut().insert(format!("jet:{key}"), value);
         }
     }
     fn pow_general(&self, exponent: &Self) -> Option<Self> {
@@ -2357,8 +2357,9 @@ pub type IntegralCache = BTreeMap<IntegralKey, BTreeMap<Q, Interval>>;
 #[doc(hidden)]
 pub struct Ctx<'a> {
     pub(super) program: &'a ElaboratedProgram,
-    #[doc(hidden)]
-    pub globals: BTreeMap<String, Real>,
+    globals: BTreeMap<String, Real>,
+    /// Counts reads of the parameter values, explicit or bound in `globals`.
+    global_reads: Cell<u64>,
     pub(super) model_coordinates: BTreeMap<String, Real>,
     #[doc(hidden)]
     pub integrals: RefCell<IntegralCache>,
@@ -2368,6 +2369,8 @@ pub struct Ctx<'a> {
     graph_quadrature: bool,
     pub(super) memo: RefCell<BTreeMap<String, V>>,
     pub(super) differentiating_root: Cell<bool>,
+    /// Calls that read no parameter value, kept across parameter boxes.
+    stable_memo: RefCell<BTreeMap<String, V>>,
     pub(super) row_reads: Cell<u64>,
     pub(super) uncertain_interpolations: std::rc::Rc<Cell<u64>>,
     #[doc(hidden)]
@@ -2396,6 +2399,7 @@ impl Ctx<'_> {
         Ctx {
             program,
             globals: BTreeMap::new(),
+            global_reads: Cell::new(0),
             model_coordinates: BTreeMap::new(),
             integrals: RefCell::new(BTreeMap::new()),
             graph_integrals: Default::default(),
@@ -2403,6 +2407,7 @@ impl Ctx<'_> {
             graph_quadrature: false,
             memo: RefCell::new(BTreeMap::new()),
             differentiating_root: Cell::new(false),
+            stable_memo: RefCell::new(BTreeMap::new()),
             row_reads: Cell::new(0),
             uncertain_interpolations: Default::default(),
             step_limit: MAX_EVAL_STEPS,
@@ -2429,6 +2434,27 @@ impl Ctx<'_> {
         let out = f();
         self.differentiating_root.set(outer);
         out
+    }
+
+    #[doc(hidden)]
+    pub fn globals(&self) -> &BTreeMap<String, Real> {
+        self.read_globals();
+        &self.globals
+    }
+
+    #[doc(hidden)]
+    pub fn set_globals(&mut self, globals: BTreeMap<String, Real>) -> BTreeMap<String, Real> {
+        std::mem::replace(&mut self.globals, globals)
+    }
+
+    /// Forgets the calls memoized under the current parameter values.
+    #[doc(hidden)]
+    pub fn forget_parameter_calls(&mut self) {
+        self.memo.get_mut().clear();
+    }
+
+    pub(super) fn read_globals(&self) {
+        self.global_reads.set(self.global_reads.get() + 1);
     }
 
     pub(super) fn work_limit(&self, detail: String) -> EvalError {
@@ -2893,7 +2919,7 @@ impl<'e> Ev<'e> {
             {
                 return Ok(v.clone());
             }
-            if let Some(value) = self.parameter(path, |n| self.cx.globals.get(n).cloned()) {
+            if let Some(value) = self.parameter(path, |n| self.cx.globals().get(n).cloned()) {
                 return lift(value?);
             }
             if let Some(t) = self.theory.filter(|_| !path.declaration)
@@ -2927,7 +2953,7 @@ impl<'e> Ev<'e> {
             if path.builtin_ref() == Some("pi") {
                 return lift(Real::from_interval(Interval::pi()));
             }
-        } else if let Some(value) = self.parameter(path, |n| self.cx.globals.get(n).cloned()) {
+        } else if let Some(value) = self.parameter(path, |n| self.cx.globals().get(n).cloned()) {
             return lift(value?);
         } else if let [t, d] = path.segments.as_slice()
             && let Some(theory) = p.theories.get(&t.text)
@@ -2969,7 +2995,7 @@ impl<'e> Ev<'e> {
         if !path.declaration
             && self.plan.is_none()
             && let [id] = path.segments.as_slice()
-            && let Some(value) = self.cx.globals.get(&id.text)
+            && let Some(value) = self.cx.globals().get(&id.text)
         {
             return lift(value.clone());
         }
@@ -3004,7 +3030,7 @@ impl<'e> Ev<'e> {
             {
                 let value = self
                     .cx
-                    .globals
+                    .globals()
                     .get(n)
                     .filter(|_| self.binds_parameter(theory, n))
                     .ok_or_else(|| format!("`{n}` {UNBOUND}"))?;
@@ -3047,7 +3073,7 @@ impl<'e> Ev<'e> {
             if args.is_empty() && p.variant_parameter(theory, &d.text) {
                 let value = self
                     .cx
-                    .globals
+                    .globals()
                     .get(&d.text)
                     .filter(|_| self.binds_parameter(theory, &d.text))
                     .ok_or_else(|| format!("`{}` {UNBOUND}", callee.dotted()))?;
@@ -3209,28 +3235,55 @@ impl<'e> Ev<'e> {
         key: Option<(String, bool)>,
         env: &Env<T>,
     ) -> EvalResult<T> {
+        let cx = self.cx;
         let key = key.map(|(k, identity)| {
             (
                 format!("{k}|{:?}|{}", body.span, self.plan.is_some()),
                 identity,
             )
         });
-        if let Some((k, _)) = &key
-            && let Some(hit) = T::recall(self.cx, k)
-        {
-            return Ok(hit);
+        // Every other input of a call that reads no parameter value stays fixed for the context.
+        let stable_key = key.as_ref().map(|(k, _)| {
+            format!(
+                "{k}|{:?}|{:?}|{}|{}|{}|{}|{}",
+                self.plan.map(Plan::id),
+                self.plan.and_then(|plan| plan.theory).map(|t| &t.name),
+                q_canonical(&self.cell_scale.exact),
+                self.cell_scale.pi_pow,
+                cx.guard_scan,
+                cx.graph_quadrature,
+                cx.differentiating_root.get(),
+            )
+        });
+        if let Some((k, _)) = &key {
+            if let Some(hit) = T::recall(&cx.memo, k) {
+                cx.read_globals();
+                return Ok(hit);
+            }
+            if let Some(hit) = stable_key
+                .as_deref()
+                .and_then(|k| T::recall(&cx.stable_memo, k))
+            {
+                return Ok(hit);
+            }
         }
-        let reads = self.cx.row_reads.get();
-        let interpolations = self.cx.uncertain_interpolations.get();
+        let reads = cx.row_reads.get();
+        let interpolations = cx.uncertain_interpolations.get();
+        let global_reads = cx.global_reads.get();
         let mut out = self.eval(body, env)?;
         if let Some((k, identity)) = key
-            && interpolations == self.cx.uncertain_interpolations.get()
+            && interpolations == cx.uncertain_interpolations.get()
         {
-            if reads == self.cx.row_reads.get() {
+            if reads == cx.row_reads.get() {
                 if identity && out.key().is_none() {
                     out = out.with_key(k.clone());
                 }
-                out.remember(self.cx, k);
+                match stable_key {
+                    Some(stable) if global_reads == cx.global_reads.get() => {
+                        out.remember(&cx.stable_memo, stable);
+                    }
+                    _ => out.remember(&cx.memo, k),
+                }
             } else if identity && out.key().is_none() {
                 // Keep exact self-cancellation (e.g. f(x) - f(x)) within a single row without sharing across rows.
                 out = out.with_key(format!("{k}|row:{:?}", self.row.map(|r| r.index)));
@@ -3409,7 +3462,7 @@ impl<'e> Ev<'e> {
                 var,
                 (&lo, &hi),
                 env,
-                self.cx.graph_quadrature && self.cx.globals.values().any(|r| !r.iv().is_point()),
+                self.cx.graph_quadrature && self.cx.globals().values().any(|r| !r.iv().is_point()),
                 |inner| self.eval(body, inner),
                 |inner| self.cx.differentiate_root(|| self.eval(body, inner)),
             );
@@ -3474,7 +3527,7 @@ impl<'e> Ev<'e> {
             let target = graph_quad_tolerance();
             let globals = self
                 .cx
-                .globals
+                .globals()
                 .iter()
                 .map(|(name, value)| (name.clone(), V::new(value.clone())))
                 .collect();
