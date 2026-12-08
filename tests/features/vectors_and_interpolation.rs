@@ -1613,6 +1613,47 @@ claim capped_claim : {capped} < 2
 }
 
 #[test]
+fn certified_root_differentiates_integrals_that_capture_a_let() {
+    let source = format!(
+        r#"{SCALAR_OBSERVATION}
+measurement located : demo.value as Dimensionless {{
+  value 1.2564312086261697
+  noise gaussian(sigma = 1e-9)
+}}
+def response(x: Dimensionless): Dimensionless =
+  let amplitude = x in integral(t in range(0, 1), exp(amplitude * t))
+theory model {{
+  predict demo.value = certified_root(x in range(1/2, 2), response(x) - 2)
+}}
+theory unbracketed {{
+  predict demo.value = certified_root(x in range(1/2, 2), response(x) - 10)
+}}
+claim enclosed : 1.2564312086 < certified_root(x in range(1/2, 2), response(x) - 2) < 1.2564312087
+  by interval_enclosure
+compare point : located ~ model
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare graph : located ~ model
+  accept chi2 <= 1
+  by consistency_graph
+compare far : observed ~ model
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare unlocated : located ~ unbracketed
+  accept chi2 <= 1
+  by gaussian_ldlt
+"#
+    );
+    let report = checked(&source, &MemoryStore::default());
+    class(&report, "enclosed", "conditional_result");
+    for finding in ["point", "graph"] {
+        class(&report, finding, "compared");
+    }
+    class(&report, "far", "conflict");
+    violation(&report, "unlocated");
+}
+
+#[test]
 fn strict_arrays_carry_the_whole_expression_provenance() {
     let source = format!(
         r#"{SCALAR_OBSERVATION}

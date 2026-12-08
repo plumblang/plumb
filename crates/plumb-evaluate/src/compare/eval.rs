@@ -970,7 +970,7 @@ pub(super) fn root_slope_integral<T: Field>(
     env: &Env<T>,
     eval: impl Fn(&Env<T>) -> EvalResult<T>,
 ) -> Option<EvalResult<T>> {
-    if !cx.differentiating_root.get() {
+    if !cx.differentiating_root.get() || !T::smooth() {
         return None;
     }
     let (Some(a), Some(b)) = limits else {
@@ -978,7 +978,8 @@ pub(super) fn root_slope_integral<T: Field>(
             crate::num::LEIBNIZ_MOVING_LIMIT.into(),
         )));
     };
-    env.map(Field::rebind::<V>).is_none().then(|| {
+    // Rebinding cannot tell whether a deferred let carries a derivative until the let is read.
+    (!env.delayed.is_empty() || env.map(Field::rebind::<V>).is_none()).then(|| {
         T::leibniz(&a.iv(), &b.iv(), |t| {
             let mut local = env.clone();
             local.insert(var.to_string(), lift(Real::from_interval(t))?);
