@@ -999,19 +999,25 @@ pub(super) fn root_value<T: Field>(
         |x| {
             let mut local = jets.clone();
             local.insert(var.to_owned(), BJet::new(Jet6::var(x)));
-            Some(
-                quadrature_sample(derivative(&local), &invalid_residual)?
-                    .scalar()?
-                    .c[1]
-                    .clone(),
-            )
+            match derivative(&local) {
+                Ok(value) => Some(value.scalar()?.c[1].clone()),
+                Err(
+                    error @ (EvalError::DefGuard(_)
+                    | EvalError::Domain(_)
+                    | EvalError::Unresolved(_)),
+                ) => {
+                    let mut invalid = invalid_residual.borrow_mut();
+                    if invalid.is_none() || matches!(error, EvalError::Domain(_)) {
+                        *invalid = Some(error);
+                    }
+                    None
+                }
+                Err(_) => None,
+            }
         },
     )
     .map_err(|e| {
-        if let Some(error) = invalid_residual
-            .into_inner()
-            .filter(|error| !matches!(error, EvalError::Failed(_)))
-        {
+        if let Some(error) = invalid_residual.into_inner() {
             return error;
         }
         // Derivative certification can fail before the first residual sample.
