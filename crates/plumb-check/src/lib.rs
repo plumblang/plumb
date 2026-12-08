@@ -682,6 +682,19 @@ impl ParsedProgram {
                     && param.bounds.is_none()
                     && unpinned.insert(call.span)
                 {
+                    let backend = match &call.kind {
+                        plumb_syntax::ast::ExprKind::Call { callee, .. } => callee.dotted(),
+                        _ => String::new(),
+                    };
+                    let help = match backend.split_once('.').map(|(solver, _)| solver) {
+                        Some("camb") => "run plumb audit with --camb and --camb-sha256",
+                        Some("class" | "class_ede") => {
+                            "run plumb audit with --class and --class-sha256"
+                        }
+                        _ => {
+                            "run plumb audit with --class and --class-sha256, or --camb and --camb-sha256"
+                        }
+                    };
                     diagnostics.push(Diagnostic::syntax_error(
                         plumb_syntax::diag::Code::MissingClause,
                         call.span,
@@ -689,7 +702,7 @@ impl ParsedProgram {
                             "parameter `{}` requires pinned backend evidence",
                             plumb_syntax::lower::declared_binding(&param.name.text)
                         ),
-                        "run plumb audit with --class and --class-sha256",
+                        help,
                     ));
                 }
             }

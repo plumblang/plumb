@@ -38,6 +38,33 @@ fn range_binding_formats_and_needs_backend_evidence_once() {
         diagnostic.message,
         "parameter `tt` requires pinned backend evidence"
     );
+    assert_eq!(
+        diagnostic.help,
+        ["run plumb audit with --camb and --camb-sha256"]
+    );
+}
+
+#[test]
+fn unpinned_backend_bindings_name_their_solver_options() {
+    for (solver, help) in [
+        ("class", "--class and --class-sha256"),
+        ("class_ede", "--class and --class-sha256"),
+        ("camb", "--camb and --camb-sha256"),
+    ] {
+        let text = source(&format!(
+            "tt : Dimensionless from {solver}.drag_horizon({COSMOLOGY}, 1e-18)"
+        ))
+        .replace("(tt(577) + tt(579)) / 2", "tt");
+        let report = check(
+            &[SourceFile::new("proposal.plumb", &text)],
+            &MemoryStore::default(),
+        );
+        let [diagnostic] = report.diagnostics.as_slice() else {
+            panic!("{:?}", report.diagnostics);
+        };
+        assert_eq!(diagnostic.code, Code::MissingClause);
+        assert_eq!(diagnostic.help, [format!("run plumb audit with {help}")]);
+    }
 }
 
 #[test]
