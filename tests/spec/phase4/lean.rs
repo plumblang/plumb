@@ -161,7 +161,7 @@ fn lean_that_fails_inside_seatbelt_is_refused_not_run_unsandboxed() {
     let toolchain = temp.path().canonicalize().unwrap().join("toolchain");
     let lean = toolchain.join("bin/lean");
     fs::create_dir_all(lean.parent().unwrap()).unwrap();
-    // Reading /etc is denied by the profile, so this Lean only works unsandboxed.
+    // Seatbelt refuses to launch this shell-script Lean, which only works unsandboxed.
     fs::write(
         &lean,
         format!(
@@ -199,10 +199,11 @@ fn lean_that_fails_inside_seatbelt_is_refused_not_run_unsandboxed() {
     let detail = info["detail"].as_str().unwrap();
     assert!(
         detail.starts_with(
-            "Lean failed to start inside the macOS Seatbelt sandbox, and Plumb never elaborates a proof outside it."
+            "the macOS Seatbelt sandbox could not start Lean (sandbox-exec: execvp() of "
         ),
         "{detail}"
     );
+    assert!(!detail.contains("another sandbox"), "{detail}");
     let proof = &run(&["check", "main.plumb", "--json"])["findings"]["proof"];
     assert_eq!(
         proof["disposition"]["reason"], "backend_unavailable",

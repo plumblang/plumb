@@ -563,16 +563,20 @@ fn discover_inner(
             );
             let failure = match probed {
                 Ok(captured) if captured.status.success() => None,
-                Ok(super::Captured {
-                    status,
-                    stdout,
-                    stderr,
-                }) => Some(format!(
-                    "{} ({status})",
-                    super::diagnostic_excerpt(&[stdout, stderr].concat(), Some(probe.path()))
-                )),
+                Ok(captured) => {
+                    Some(super::seatbelt_start_failure(&captured).unwrap_or_else(|| {
+                        super::seatbelt_lean_failure(&format!(
+                            "{} ({})",
+                            super::diagnostic_excerpt(
+                                &[captured.stdout, captured.stderr].concat(),
+                                Some(probe.path())
+                            ),
+                            captured.status
+                        ))
+                    }))
+                }
                 Err(LeanFailure::Blocked(_, detail) | LeanFailure::Unresolved(_, detail)) => {
-                    Some(detail)
+                    Some(super::seatbelt_lean_failure(&detail))
                 }
             };
             if failure.is_some() {
@@ -592,12 +596,8 @@ fn discover_inner(
         }
         return Ok(backend);
     }
-    Err(match seatbelt_failure {
-        Some(detail) => format!(
-            "Lean failed to start inside the macOS Seatbelt sandbox, and Plumb never elaborates a proof outside it. If Plumb itself runs inside another sandbox, run it outside that sandbox. Probe output: {detail}"
-        ),
-        None => "Install a Lean 4 toolchain with elan or set PLUMB_LEAN_BIN".into(),
-    })
+    Err(seatbelt_failure
+        .unwrap_or_else(|| "Install a Lean 4 toolchain with elan or set PLUMB_LEAN_BIN".into()))
 }
 
 fn shared_library_fingerprint(bin: &Path) -> Option<String> {

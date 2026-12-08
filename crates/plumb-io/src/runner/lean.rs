@@ -115,29 +115,50 @@ fn capture(cmd: &mut Command, timeout: Duration) -> Result<Captured, LeanFailure
     })
 }
 
+const SEATBELT_ONLY: &str = "Plumb does not check Lean proofs outside it on macOS";
+
+/// sandbox-exec reports its own failures before Lean starts, with stdout still empty.
+fn seatbelt_start_failure(captured: &Captured) -> Option<String> {
+    (!captured.status.success()
+        && captured.stdout.is_empty()
+        && captured.stderr.starts_with(b"sandbox-exec: "))
+    .then(|| {
+        let stderr = String::from_utf8_lossy(&captured.stderr);
+        let detail = stderr.lines().next().unwrap_or_default().trim();
+        // An enclosing sandbox forbids applying another profile.
+        let advice = if detail.starts_with("sandbox-exec: sandbox_apply:") {
+            " If Plumb itself runs inside another sandbox, run it outside that sandbox."
+        } else {
+            ""
+        };
+        format!(
+            "the macOS Seatbelt sandbox could not start Lean ({detail}), and {SEATBELT_ONLY}.{advice}"
+        )
+    })
+}
+
+fn seatbelt_lean_failure(detail: &str) -> String {
+    format!("Lean failed inside the macOS Seatbelt sandbox, and {SEATBELT_ONLY}: {detail}")
+}
+
 #[doc(hidden)]
 pub fn run_with_timeout(
     cmd: &mut Command,
     timeout: Duration,
     extra_ro: &[PathBuf],
 ) -> Result<String, LeanFailure> {
+    let captured = capture(cmd, timeout)?;
+    if cmd.get_program() == backend::SANDBOX_EXEC
+        && let Some(message) = seatbelt_start_failure(&captured)
+    {
+        return Err(unavailable(message));
+    }
     let Captured {
         status,
         stdout,
         stderr,
-    } = capture(cmd, timeout)?;
+    } = captured;
     if !status.success() {
-        // sandbox-exec reports its own failures before Lean starts, so Lean never judged the proof.
-        if cmd.get_program() == backend::SANDBOX_EXEC
-            && stdout.is_empty()
-            && stderr.starts_with(b"sandbox-exec: ")
-        {
-            let detail = String::from_utf8_lossy(&stderr);
-            return Err(unavailable(format!(
-                "the macOS Seatbelt sandbox could not start Lean ({}). If Plumb itself runs inside another sandbox, run it outside that sandbox.",
-                detail.lines().next().unwrap_or_default().trim()
-            )));
-        }
         let output = [stdout, stderr].concat();
         let mut output = String::from_utf8_lossy(&output).into_owned();
         for dir in extra_ro {
