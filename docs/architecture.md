@@ -18,9 +18,11 @@ Layer 2: Standard Library (std/, written in .plumb)
            measurements & ladders (astronomy -> cosmology, quantum, particle, gravity),
            standard theories, reviewed predictions, and frozen audit scopes
 Layer 1: Standard Foundation (std.core, written in .plumb)
-           units, CODATA constants (tagged convention or measurement), math/physics helpers
+           exact unit scales with their authorities, CODATA constants (tagged convention or
+           measurement), math/physics helpers
 Layer 0: Tiny Trusted Rust Kernel + Raw Data Artifacts
-           parser, resolver, unit/role/epistemic typechecker, bias algebra, deterministic
+           parser, resolver, closed unit-symbol grammar and dimensions, unit/role/epistemic
+           typechecker, bias algebra, deterministic
            verification kernels (exact rationals, intervals, LDLT, vertex bounds, Lean target lowering),
            dependency/cycle/consistency graph engine + SHA-256 pinned data blobs
 ```
@@ -65,6 +67,10 @@ The pure crates must remain strictly pure (no filesystem, environment, clock, pr
 4. **Circular dependency detection:** A pure graph pass over the unified IR rejects structural cycles (`import`, `def`, `extends`, `rule`, `derived from`, `after`) and detects epistemic/calibration loops (for example, a measurement conditioned on a model or constant that was itself calibrated or inferred from that measurement).
 5. **Role plans:** Observables record declared `role`s; a theory’s `predict` declaration maps its parameters and definitions onto roles and a `rule` maps roles onto roles. `crates/plumb-evaluate/src/roles.rs` resolves, per comparison, the one arm that produces each observed role: the nearest prediction along the theory's `extends` chain, else a unique chain of at most six rules. Missing and ambiguous routes produce the receipt reasons `missing_bridge` and `ambiguous_bridge`. The ledger, the conditioning gate, the dependency graph and both comparison kernels read that one plan, so a grant counts only where its prediction or rule is evaluated, and an inherited prediction stops granting once the compared theory replaces a member or role it reads.
 6. **Indirect contradiction detection:** Beyond explicit joint `compare a, b ~ theory` obligations, the graph analyzer tracks connected components of measurements and inferences coupled through chains of predictions and shared parameters across imported modules, surfacing indirect contradictions (even when no direct edge connects two measurements) along with minimal conflicting subsets and their exact assumption ledgers.
+
+## Units
+
+The unit-symbol grammar is closed and lives in Rust: `plumb_domain::units::KNOWN_UNITS` fixes each symbol's dimension and name, and `BASE_UNITS` names the coherent base units (`m`, `s`, `kg`, `A`, `K`, `mol`, `arcsec`, `mag`). Scales live only in `std/core.plumb`, as `unit`/`units` declarations that each cite an authority; `unit` and `units` are contextual words accepted only in `std.core` (`P0125` elsewhere). `crates/plumb-syntax/src/resolve/units.rs` evaluates each scale exactly as a rational times an integer power of pi in coherent units (angles are coherent in arcseconds, so `rad` and `pc` carry `pi^-1`), checks the declared dimension against the grammar (`P0301`), requires exactly one declaration per symbol other than `1` (`P0125` missing, `P0121` duplicate, `P0124` unknown), rejects non-exact or non-positive scales (`P0125`) and detects cycles through units and conventions (`P0330`). The table lands in `ResolvedProgram.units` and in the canonical IR digest; every evaluator, the Lean lowering and coordinate parsing read scales only from there.
 
 ## Receipt & Storage Invariants
 

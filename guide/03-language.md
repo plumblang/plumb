@@ -37,11 +37,13 @@ Workspace modules resolve relative to the workspace root (e.g., `import helpers.
 
 Plumb accepts the unit symbols in this table. For a prefix absent from the table, write the scale explicitly, such as `1e-12 s` for a picosecond.
 
+`std.core` declares every symbol's exact scale and the authority it follows, for example `unit pc = 648000 / pi * 1 AU "IAU 2015 Resolution B2 exact definition."`. Run `plumb list units` to print each scale and its source, or `plumb doc std.core` to read the declarations. Every scale is an exact rational times a power of pi. Units with the same power of pi, such as `km` and `AU`, convert by an exact rational; a conversion across a factor of pi, such as `m` to `pc` or `deg` to `rad`, carries pi, so an `exact_rational` claim cannot certify it. Units cannot be declared outside `std.core`: `unit` there gives `P0125`.
+
 | Dimension | Allowed unit symbols |
 | --- | --- |
 | Dimensionless | `1` (use `Dimensionless` in type annotations) |
 | Length | `m`, `cm`, `mm`, `km`, `um`, `nm`, `fm`, `AU`, `pc`, `kpc`, `Mpc` |
-| Time | `s`, `ms`, `us`, `ns`, `d` (86400 s), `yr` (Julian year, 31557600 s), `Gyr` (a billion Julian years) |
+| Time | `s`, `ms`, `us`, `ns`, `d` (day), `yr` (Julian year), `Gyr` |
 | Frequency | `Hz`, `kHz`, `MHz`, `GHz` |
 | Mass | `kg`, `g`, `Msun` |
 | Energy | `J`, `erg`, `eV`, `meV`, `keV`, `MeV`, `GeV`, `TeV` |
@@ -52,9 +54,9 @@ Plumb accepts the unit symbols in this table. For a prefix absent from the table
 | Amount | `mol` |
 | Magnitude | `mag` |
 | Temperature | `K`, `mK` |
-| Angle | `arcsec`, `mas`, `uas`, `deg` (`3600 arcsec`), `rad` (`648000 / pi` arcsec) |
+| Angle | `arcsec`, `mas`, `uas`, `deg`, `rad` |
 
-Join compound unit symbols without spaces, as in `km/s/Mpc`, `kg*m^2/s`, or `m/s^2`. Write reciprocal units as `1/yr` or `yr^-1`, for example `2 1/yr` or `2 yr^-1`. The `Msun` scale is the IAU 2015 nominal `GM_sun` divided by the adopted CODATA 2022 value of `G`.
+Join compound unit symbols without spaces, as in `km/s/Mpc`, `kg*m^2/s`, or `m/s^2`. Write reciprocal units as `1/yr` or `yr^-1`, for example `2 1/yr` or `2 yr^-1`.
 
 ### Expressions, Built-In Functions & Control Forms
 
