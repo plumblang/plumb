@@ -73,6 +73,7 @@ pub struct ComparisonMemo<'a> {
     pub certificates: &'a CertificateSession<'a>,
     integrals: consistency::IntegralMemo,
     selected_parameters: RefCell<BTreeMap<String, BTreeSet<String>>>,
+    routing_only: RefCell<BTreeSet<String>>,
 }
 
 impl<'a> ComparisonMemo<'a> {
@@ -82,7 +83,24 @@ impl<'a> ComparisonMemo<'a> {
             certificates,
             integrals: Default::default(),
             selected_parameters: Default::default(),
+            routing_only: Default::default(),
         }
+    }
+
+    /// Runs `run` with the named comparisons stopped once their observations are forwarded, after
+    /// every conditioning gate and parameter record: their findings then settle only supersession.
+    pub fn routing_only<R>(&self, comparisons: BTreeSet<String>, run: impl FnOnce() -> R) -> R {
+        let saved = self.routing_only.replace(comparisons);
+        let out = run();
+        self.routing_only.replace(saved);
+        out
+    }
+
+    fn stop_after_routing(&self, comparison: &str) -> Run<()> {
+        if self.routing_only.borrow().contains(comparison) {
+            return Err(Halt::Unresolved("evaluated for supersession only".into()));
+        }
+        Ok(())
     }
 
     pub fn parameters_read(&self, comparison: &str) -> Option<BTreeSet<String>> {
@@ -1117,6 +1135,7 @@ impl<'a> Kernel<'a> {
             rule_validity::model_coordinate(&ctx, plan, role)
         })?;
         let runs = self.forward_observations(&ctx, &observed, &model, memo)?;
+        memo.stop_after_routing(&self.cmp.name)?;
         systematics::gate(&runs)?;
         self.gate_forward_models(&observed, &runs, planned)?;
         if let Model::Plan(plan) = &model

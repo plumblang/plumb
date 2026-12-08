@@ -1,6 +1,6 @@
 use super::audit::{
     Audit, Routed, block, evaluate_routed_block, global_joint, jointly_eligible, q_dmap_gate,
-    routing_premises, supersedable_observations,
+    route_predecessors, routing_premises, supersedable_observations,
 };
 use plumb_domain::{
     Accommodation, AuditStatus, AuditSummary, Complexity, Disposition, Finding, NextAction,
@@ -1104,18 +1104,34 @@ pub(super) fn summarize(
                 replay.resolved.compares.insert(id, compare);
             }
             let plan = super::obligation_plan(&replay);
+            // Pricing reads only the routes and the discharging claims, so a block no obligation
+            // consumes stops at its supersession decision.
+            let consumed: BTreeSet<_> = plan
+                .1
+                .values()
+                .flatten()
+                .chain(route_predecessors(&replay).values().flatten())
+                .cloned()
+                .collect();
+            let routing_only = p
+                .active_scopes()
+                .flat_map(scope_blocks)
+                .filter(|id| !p.backend_point && !consumed.contains(id))
+                .collect();
             let mut routes = Routed::new();
             let mut factors = Factors::new();
-            let findings = super::evaluate_obligations(
-                &replay,
-                evidence,
-                &plan,
-                memo,
-                &mut factors,
-                &mut routes,
-                seeds,
-                None,
-            );
+            let findings = memo.routing_only(routing_only, || {
+                super::evaluate_obligations(
+                    &replay,
+                    evidence,
+                    &plan,
+                    memo,
+                    &mut factors,
+                    &mut routes,
+                    seeds,
+                    None,
+                )
+            });
             (base.name.clone(), (replay, findings, routes))
         })
         .collect();

@@ -5903,6 +5903,7 @@ fn evaluate<'k>(
     })?;
     ctx.model_coordinates = coordinates;
     let runs = kernel.forward_observations(&ctx, &observed, &model, memo)?;
+    memo.stop_after_routing(&kernel.cmp.name)?;
     budget.add_calibrated(kernel, blocks, &runs)?;
     super::systematics::gate(&runs)?;
     kernel.gate_forward_models(&observed, &runs, planned)?;
