@@ -138,9 +138,16 @@ claim empty_tile: forall r in tiles, forall x in [r["lo"], 0.25], x <= 1
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let entry = root.join("examples/cosmology/cpl_gl8_bernstein.plumb");
-    let report = run_check_with_std(&entry, Some(&root.join("std")), None)
-        .unwrap()
-        .report;
+    let std_root = root.join("std");
+    let report = run_check(
+        &entry,
+        RunOptions {
+            std_root: Some(&std_root),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
     for name in [
         "ellipse_tile_cover",
         "ellipse_right_half_plane",
