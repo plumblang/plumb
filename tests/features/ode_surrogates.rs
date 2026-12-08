@@ -893,3 +893,37 @@ compare too_high : m ~ high_degree
         wrong.diagnostics
     );
 }
+
+const SIBLING_READ: &str = r#"
+role demo.survival_squared : Dimensionless
+theory decay_pair {
+  k : Dimensionless in [0.5, 1]
+  predict pair {
+    demo.survival = decay_hat(1, k) shared decay_surrogate_error along 1
+    demo.survival_squared = demo.survival^2
+  }
+}
+measurement squared_reading : demo.survival_squared = 0.2231 +- 0.001 assuming stat.gaussian_reading
+compare through_sibling : squared_reading ~ decay_pair
+  at k = 0.75
+  accept chi2 <= 4
+  by bounded_gaussian
+"#;
+
+#[test]
+fn an_arm_that_reads_a_shifted_sibling_prediction_is_blocked() {
+    let report = check(
+        &[SourceFile::new(
+            "main.plumb",
+            format!("{DOWNSTREAM}{SIBLING_READ}"),
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    refused(&report, "through_sibling", RefusalReason::UnconsumedBias);
+    assert!(
+        detail(&report, "through_sibling").contains("decay_surrogate_error"),
+        "{}",
+        detail(&report, "through_sibling")
+    );
+}

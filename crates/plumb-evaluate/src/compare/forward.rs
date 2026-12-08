@@ -2892,39 +2892,67 @@ impl<'a> Kernel<'a> {
     }
 
     /// Only Gaussian comparisons and exclusion contours carry a theory's bounded systematics, and
-    /// only on the role the prediction produces: a rule reading that role would move it unbounded.
+    /// only on the role the prediction produces: a rule or a sibling arm reading that role would
+    /// move with it unbounded.
     pub(super) fn gate_theory_shifts(&self, plan: &Plan<'_>) -> Run<()> {
-        for (role, producer) in plan.producers() {
-            let Some(shift) = producer.arm.shared.first() else {
-                continue;
-            };
-            let systematic = shift.systematic.dotted();
-            if !matches!(
-                self.method(),
-                "gaussian_ldlt" | "bounded_gaussian" | "exclusion_contour"
-            ) {
-                return Err(Halt::Blocked(
-                    RefusalReason::UnconsumedBias,
-                    Some(systematic.clone()),
-                    format!(
-                        "`{}` has no term for the bounded systematic `{systematic}` on the prediction of `{role}`; compare with bounded_gaussian",
-                        self.method()
-                    ),
-                ));
+        let shifted: BTreeMap<&str, String> = plan
+            .producers()
+            .filter_map(|(role, p)| Some((role, p.arm.shared.first()?.systematic.dotted())))
+            .collect();
+        let Some((role, systematic)) = shifted.iter().next() else {
+            return Ok(());
+        };
+        if !matches!(
+            self.method(),
+            "gaussian_ldlt" | "bounded_gaussian" | "exclusion_contour"
+        ) {
+            return Err(Halt::Blocked(
+                RefusalReason::UnconsumedBias,
+                Some(systematic.clone()),
+                format!(
+                    "`{}` has no term for the bounded systematic `{systematic}` on the prediction of `{role}`; compare with bounded_gaussian",
+                    self.method()
+                ),
+            ));
+        }
+        let unpropagated = |reader: String, role: &str| {
+            let systematic = &shifted[role];
+            Err(Halt::Blocked(
+                RefusalReason::UnconsumedBias,
+                Some(systematic.clone()),
+                format!(
+                    "{reader} reads `{role}`, so the bounded systematic `{systematic}` on its prediction does not reach the compared role; declare the propagated systematic on the prediction of the compared role"
+                ),
+            ))
+        };
+        for owner in plan.owners() {
+            if let Owner::Reduction(rule) = owner
+                && let Some(input) = rule
+                    .inputs
+                    .iter()
+                    .find(|input| shifted.contains_key(input.dotted().as_str()))
+            {
+                return unpropagated(format!("rule `{}`", rule.name), &input.dotted());
             }
-            for owner in plan.owners() {
-                if let Owner::Reduction(rule) = owner
-                    && rule.inputs.iter().any(|input| input.dotted() == role)
-                {
-                    return Err(Halt::Blocked(
-                        RefusalReason::UnconsumedBias,
-                        Some(systematic.clone()),
-                        format!(
-                            "rule `{}` reads `{role}`, so the bounded systematic `{systematic}` on its prediction does not reach the compared role; declare the systematic on the prediction of the compared role",
-                            rule.name
-                        ),
-                    ));
-                }
+        }
+        for (role, producer) in plan.producers() {
+            let mut read = None;
+            plumb_syntax::ast::walk_expression_names(
+                &producer.arm.body,
+                &mut Vec::new(),
+                true,
+                None,
+                &mut |path, _| {
+                    if let Some(other) = path.role_ref()
+                        && other != role
+                        && shifted.contains_key(other)
+                    {
+                        read.get_or_insert_with(|| other.to_owned());
+                    }
+                },
+            );
+            if let Some(other) = read {
+                return unpropagated(format!("the prediction of `{role}`"), &other);
             }
         }
         Ok(())
