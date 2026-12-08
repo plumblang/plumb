@@ -4422,6 +4422,24 @@ pub fn entry_can_discharge(program: &ResolvedProgram, premise: &str) -> bool {
     })
 }
 
+/// What to do instead of discharging a premise of `kind`.
+pub(crate) fn undischargeable_help(kind: AssumptionKind) -> &'static str {
+    match kind {
+        AssumptionKind::RegimeApproximation => {
+            "restate the approximation as a MathematicalPremise or NumericalApproximation that states its bound, or derive it directly"
+        }
+        AssumptionKind::PhysicalOntology
+        | AssumptionKind::CalibrationAndInstrument
+        | AssumptionKind::StatisticalModel
+        | AssumptionKind::ParameterDomain => {
+            "test this premise against data instead of discharging it with a claim"
+        }
+        AssumptionKind::MathematicalPremise | AssumptionKind::NumericalApproximation => {
+            "state the proposition the claim proves with `states <proposition>`"
+        }
+    }
+}
+
 /// Records each claim's `discharges` on the premise it names, so a downstream module can prove a
 /// premise stated upstream. A premise outside the claim's trust domain stays undischarged.
 fn attach_claim_discharges(program: &mut ResolvedProgram, diagnostics: &mut Vec<Diagnostic>) {
@@ -4461,6 +4479,16 @@ fn attach_claim_discharges(program: &mut ResolvedProgram, diagnostics: &mut Vec<
                         "candidate claim `{}` cannot discharge referee premise `{name}`",
                         claim.name
                     ),
+                ));
+            } else if !premise.kind.dischargeable() {
+                diagnostics.push(Diagnostic::syntax_error(
+                    Code::MethodGoalMismatch,
+                    target.span,
+                    format!(
+                        "`{name}` is a {:?}; only a MathematicalPremise or NumericalApproximation can be discharged",
+                        premise.kind
+                    ),
+                    undischargeable_help(premise.kind),
                 ));
             } else if premise.discharge.is_none() {
                 diagnostics.push(error(

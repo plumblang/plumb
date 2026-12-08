@@ -158,6 +158,18 @@ fn discharges_must_name_one_stated_premise_of_the_same_proposition() {
             "P0207",
             "MathematicalPremise or NumericalApproximation",
         ),
+        (
+            "numeric.energy_sum : NumericalApproximation \"Three-term sum of the energy agrees with its closed form.\"\n  states energy(0) + energy(1) + energy(2) == 8\n",
+            "numeric.energy_sum : RegimeApproximation \"Three-term sum of the energy agrees with its closed form.\"\n",
+            "P0207",
+            "help: restate the approximation as a MathematicalPremise or NumericalApproximation",
+        ),
+        (
+            "numeric.energy_sum : NumericalApproximation \"Three-term sum of the energy agrees with its closed form.\"\n  states energy(0) + energy(1) + energy(2) == 8\n",
+            "numeric.energy_sum : PhysicalOntology \"Three-term sum of the energy agrees with its closed form.\"\n",
+            "P0207",
+            "help: test this premise against data instead of discharging it with a claim",
+        ),
     ] {
         let dir = tower(&[
             ("action.plumb", &ACTION.replace(from, to)),

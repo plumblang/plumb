@@ -4607,7 +4607,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                         "`{}` is a {:?}; only a MathematicalPremise or NumericalApproximation can be discharged",
                         premise.name, premise.kind
                     ),
-                    "test this premise against data instead of proving it",
+                    crate::resolve::undischargeable_help(premise.kind),
                 ));
                 continue;
             }
