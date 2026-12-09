@@ -474,6 +474,54 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
         }
     }
 
+    /// The residual x^2 - 2*x - target loses its x = 1 cancellation under interval arithmetic.
+    fn margin_source(domain: &str, target: &str, cut: &str) -> String {
+        dense_source()
+            .replace("x in [0,4]", &format!("x in {domain}"))
+            .replace("predict square = x^2", "predict square = x^2 - 2*x")
+            .replace(
+                "target: square = 1 +- 1",
+                &format!("target: square = {target} +- 1"),
+            )
+            .replace("chi2 <= 0.25", &format!("chi2 <= {cut}"))
+    }
+
+    #[test]
+    fn a_passing_box_search_recovers_no_margin() {
+        let pass = run(&margin_source("[0,4]", "-1", "0.25"));
+        assert_eq!(pass.disposition.class_key(), "compared", "{pass:?}");
+        assert!(!pass.measures.contains_key("search.margin_recovery"));
+    }
+
+    #[test]
+    fn a_wide_margin_conflict_keeps_its_interval_bound() {
+        let conflict = run(&margin_source("[0,1]", "-30", "9/2"));
+        assert_eq!(conflict.disposition.class_key(), "conflict", "{conflict:?}");
+        assert!(!conflict.measures.contains_key("search.margin_recovery"));
+        // The root box alone clears 9/2 by far, below the true minimum 29^2 * 4/3.
+        assert!(number(&conflict, "chi2.lo") > q_int(1042));
+        assert!(number(&conflict, "chi2.lo") <= q_rat(3364, 3));
+    }
+
+    #[test]
+    fn a_thin_margin_conflict_recovers_a_taylor_model_lower_bound() {
+        // The minimum residual is 2 at x = 1, so chi2 >= 4 * 4/3 = 16/3 under the pad correlation,
+        // while the interval leaves stop as soon as they clear 9/2, near 75/16.
+        let root = run(&margin_source("[1/2,3/2]", "-3", "9/2"));
+        assert_eq!(root.disposition.class_key(), "conflict", "{root:?}");
+        assert_eq!(root.measures["search.margin_recovery"], "taylor_model");
+        assert!(!root.measures.contains_key("search.escalation"));
+        assert!(number(&root, "chi2.lo") > q_rat(53, 10));
+        assert!(number(&root, "chi2.lo") <= q_rat(16, 3));
+        assert!(number(&root, "chi2.hi") >= q_rat(27, 4));
+        // Over [0, 4] the root model straddles the budget, so only the lowest leaves tighten.
+        let leaves = run(&margin_source("[0,4]", "-3", "9/2"));
+        assert_eq!(leaves.disposition.class_key(), "conflict", "{leaves:?}");
+        assert_eq!(leaves.measures["search.margin_recovery"], "taylor_model");
+        assert!(number(&leaves, "chi2.lo") > q_rat(75, 16));
+        assert!(number(&leaves, "chi2.lo") <= q_rat(16, 3));
+    }
+
     #[test]
     fn validated_box_and_exact_branch_caps_resolve_with_audited_overrides() {
         let exact = SINGLE

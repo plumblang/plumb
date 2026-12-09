@@ -539,6 +539,14 @@ impl Budget {
             .iter()
             .any(|c| lower > &c.value.hi || (c.strict && lower == &c.value.hi))
     }
+
+    /// Whether `lower` clears some cut by at most the larger of 1 and a twentieth of the cut.
+    fn barely_rejects(&self, lower: &Q) -> bool {
+        self.0.iter().any(|c| {
+            let cut = &c.value.hi;
+            lower >= cut && lower - cut <= (cut / q_int(20)).max(q_one())
+        })
+    }
 }
 
 impl Budgets {
@@ -5287,6 +5295,42 @@ type BoxCuts<'b> = (
     Vec<BoxConstraint<'b>>,
 );
 
+/// Excluded leaves a Taylor-model enclosure may still tighten.
+const MARGIN_LEAVES: usize = 4;
+
+/// The excluded leaves whose joint lower bounds barely clear the joint budget, lowest first, and
+/// the lowest joint lower bound of every other excluded leaf.
+struct MarginLeaves<'b> {
+    budget: &'b Budget,
+    leaves: Vec<(Q, Vec<Interval>)>,
+    rest: Option<Q>,
+}
+
+impl<'b> MarginLeaves<'b> {
+    fn new(budget: &'b Budget) -> Self {
+        Self {
+            budget,
+            leaves: Vec::new(),
+            rest: None,
+        }
+    }
+
+    fn push(&mut self, lower: &Q, leaf: &[Interval]) {
+        let at = self.leaves.partition_point(|(lo, _)| lo <= lower);
+        let evicted = if at < MARGIN_LEAVES && self.budget.barely_rejects(lower) {
+            self.leaves.insert(at, (lower.clone(), leaf.to_vec()));
+            (self.leaves.len() > MARGIN_LEAVES)
+                .then(|| self.leaves.pop().map(|(lo, _)| lo))
+                .flatten()
+        } else {
+            Some(lower.clone())
+        };
+        if let Some(lo) = evicted {
+            self.rest = Some(self.rest.take().map_or(lo.clone(), |rest| rest.min(lo)));
+        }
+    }
+}
+
 /// The fixed inputs of one validated box search.
 struct BoxSearch<'s, 'a> {
     runs: &'s [ObsRun],
@@ -5309,7 +5353,7 @@ struct BoxSearch<'s, 'a> {
     read: &'s BTreeSet<usize>,
 }
 
-impl<'a> BoxSearch<'_, 'a> {
+impl<'s, 'a> BoxSearch<'s, 'a> {
     fn residuals(
         &self,
         kernel: &Kernel<'a>,
@@ -5564,11 +5608,7 @@ impl<'a> BoxSearch<'_, 'a> {
         cx: &Ctx<'_>,
         leaves: &VecDeque<Vec<Interval>>,
     ) -> BoxEscalation {
-        let exclusion = taylor::Exclusion {
-            cuts: self.cuts,
-            shared: self.box_cuts.map(|(_, _, domain)| domain.as_slice()),
-            joint_defect: self.joint_defect,
-        };
+        let exclusion = self.exclusion();
         // The enclosures get one comparison context of their own, beside the spent search context.
         let mut context = kernel.comparison_context();
         context.use_graph_quadrature(self.integrals);
@@ -5633,6 +5673,67 @@ impl<'a> BoxSearch<'_, 'a> {
             return BoxEscalation::Excluded { scores, whole };
         }
         proposal.map_or(BoxEscalation::Undecided, BoxEscalation::Propose)
+    }
+
+    fn exclusion(&self) -> taylor::Exclusion<'s, 's> {
+        taylor::Exclusion {
+            cuts: self.cuts,
+            shared: self.box_cuts.map(|(_, _, domain)| domain.as_slice()),
+            joint_defect: self.joint_defect,
+        }
+    }
+
+    /// Tightens the joint score bounds of an interval exclusion that barely clears the joint
+    /// budget with a Taylor-model enclosure of the whole root and, while the margin stays thin, of
+    /// the lowest excluded leaves. Each enclosure only intersects bounds already proved. No box is
+    /// split.
+    fn recover_margin(
+        &self,
+        kernel: &mut Kernel<'a>,
+        margin: &MarginLeaves<'_>,
+        lower: &mut Q,
+        upper: &mut Q,
+    ) {
+        let exclusion = self.exclusion();
+        let mut context = kernel.comparison_context();
+        context.use_graph_quadrature(self.integrals);
+        let mut enclose = |domain: &[Interval]| match taylor::escalate(
+            self.runs,
+            self.plan,
+            self.params,
+            self.blocks,
+            &mut context,
+            domain,
+            &exclusion,
+        ) {
+            taylor::Escalation::Excluded(joint) => Some(joint),
+            taylor::Escalation::Undecided(_) => None,
+        };
+        if let Some(joint) = enclose(self.root) {
+            if joint.lo > *lower {
+                *lower = joint.lo;
+            }
+            if joint.hi < *upper {
+                *upper = joint.hi;
+            }
+        }
+        if margin.budget.barely_rejects(lower)
+            && let Some(leaves) = margin
+                .leaves
+                .iter()
+                .map(|(lo, leaf)| match enclose(leaf) {
+                    Some(joint) if joint.lo > *lo => joint.lo,
+                    _ => lo.clone(),
+                })
+                .chain(margin.rest.clone())
+                .min()
+            && leaves > *lower
+        {
+            *lower = leaves;
+        }
+        kernel
+            .measures
+            .insert("search.margin_recovery".into(), "taylor_model".into());
     }
 }
 
@@ -5748,6 +5849,7 @@ fn validated_consistency<'a>(
             .collect();
         (budgets, witness, domain)
     });
+    let mut margin = cuts.get(&None).map(|(budget, _)| MarginLeaves::new(budget));
     let mut shared_exclusion = false;
     let fixed = params.outer.iter().all(Interval::is_point);
     if discrete_access && !params.outer.iter().all(Interval::is_point) {
@@ -5881,6 +5983,9 @@ fn validated_consistency<'a>(
                 root_score = Some(joint.clone());
             }
             if excluded && projected.is_none() {
+                if let Some(margin) = &mut margin {
+                    margin.push(&joint.lo, &domain);
+                }
                 lower = Some(lower.map_or(joint.lo.clone(), |v| v.min(joint.lo)));
                 upper = Some(upper.map_or(joint.hi.clone(), |v| v.max(joint.hi)));
             }
@@ -5937,6 +6042,7 @@ fn validated_consistency<'a>(
             // point check, changes the outcome.
             match check.escalate(kernel, &cx, &boxes) {
                 BoxEscalation::Excluded { mut scores, whole } => {
+                    margin = None;
                     // Boxes the interval search excluded keep their own bounds.
                     if !whole && let (Some(lo), Some(hi)) = (lower.take(), upper.take()) {
                         scores.push(Interval::new(lo, hi));
@@ -6015,6 +6121,11 @@ fn validated_consistency<'a>(
         });
     }
     params.certify_nonempty(&cx, plan.theory, search)?;
+    if let (Some(margin), Some(lo), Some(hi)) = (&margin, &mut lower, &mut upper)
+        && margin.budget.barely_rejects(lo)
+    {
+        check.recover_margin(kernel, margin, lo, hi);
+    }
     if let (Some(lo), Some(hi)) = (lower, upper) {
         kernel.put_bound("chi2.lo", &lo, false);
         kernel.put_bound("chi2.hi", &hi, true);
