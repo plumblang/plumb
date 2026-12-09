@@ -406,10 +406,10 @@ pub const SUMMARY_MD: &str = include_str!("../../../../guide/SUMMARY.md");
 pub const DOC_PAGES: &[DocPage] = &[
     DocPage {
         slug: "mental-model",
-        aliases: &["1", "01", "overview", "intro", "principles", "big-idea"],
+        aliases: &["1", "01", "overview", "intro", "principles"],
         path: "guide/01-mental-model.md",
-        title: "Mental Model: How Plumb Thinks",
-        summary: "Core philosophy, .plumb vs raw JSON vs lockfiles, built-in checkers vs. Lean 4 and external MCMC/fitters, and the four non-negotiable rules.",
+        title: "What Plumb Checks",
+        summary: "What a comparison establishes, separating random noise from worst-case bounds, shared inputs, joint agreement, and where inputs live.",
         content: include_str!("../../../../guide/01-mental-model.md"),
     },
     DocPage {
@@ -479,7 +479,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         ],
         path: "guide/06-verdicts-and-receipts.md",
         title: "Verdicts, Receipts & CLI Reference",
-        summary: "Every Disposition and RefusalReason, expect syntax, receipt.json structure, open goals (plumb goals), assumption groups (plumb axioms), plumb parity for MCMC/fitters, plumb serve for agents, CLI commands, and exit codes.",
+        summary: "Verdicts and refusal reasons, expect syntax, receipt.json structure, open goals (plumb goals), assumption groups (plumb axioms), plumb parity for MCMC/fitters, plumb serve for agents, CLI commands, and exit codes.",
         content: include_str!("../../../../guide/06-verdicts-and-receipts.md"),
     },
     DocPage {

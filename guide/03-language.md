@@ -671,7 +671,7 @@ Inside an arm each input role is in scope by its last segment or full path (and 
 For a role without a theory prediction, Plumb looks for a chain of up to six rules whose starting inputs the theory can predict. Each evaluated rule's grants enter the ledger and count toward conditioning. The receipt records the chain in `bridge_id`.
 
 - A prediction of the theory always outranks a rule.
-- No chain: `Blocked(MissingBridge)`. Two chains (two predictions of the same theory onto the role, or two rules that both reach it): `Blocked(AmbiguousBridge)` — Plumb never picks one for you.
+- No chain: `blocked missing_bridge`. Two chains (two predictions of the same theory onto the role, or two rules that both reach it): `blocked ambiguous_bridge` — Plumb never picks one for you.
 - Rules must not form a cycle (`P0330`).
 
 ### `condition`
