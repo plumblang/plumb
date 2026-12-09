@@ -46,12 +46,22 @@ pub fn files_with_extension(dir: &Path, ext: &str) -> Vec<PathBuf> {
     out
 }
 
-/// Every `.plumb` file under `examples/`, as paths relative to `examples/`.
+pub fn slow_examples_dir() -> PathBuf {
+    examples_dir().join("slow")
+}
+
+/// Every `.plumb` file of the `examples/` workspace, as paths relative to `examples/`. Nested
+/// workspaces such as `examples/slow/` have their own lockfile and are not part of it.
 pub fn example_names() -> Vec<String> {
     static NAMES: LazyLock<Vec<String>> = LazyLock::new(|| {
         let root = examples_dir();
         files_with_extension(&root, "plumb")
             .iter()
+            .filter(|p| {
+                p.ancestors()
+                    .take_while(|dir| *dir != root)
+                    .all(|dir| !dir.join("plumb.lock").is_file())
+            })
             .map(|p| {
                 p.strip_prefix(&root)
                     .unwrap()

@@ -1,4 +1,4 @@
-use crate::support::fixtures::{example_names, path_pins, pins, read_example};
+use crate::support::fixtures::{example_names, path_pins, pins, read_example, slow_examples_dir};
 use plumb::syntax::parser::{format, parse};
 use plumb::syntax::span::SourceFile;
 use std::collections::BTreeSet;
@@ -512,5 +512,26 @@ fn gw170817_timing_audits_local_tensor_propagation() {
             Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(ref premise), .. }
                 if premise == missing
         ));
+    }
+}
+
+#[test]
+fn slow_examples_compile_without_evaluating() {
+    let root = slow_examples_dir();
+    let lock = plumb::loader::load_and_verify_lockfile(&root, "plumb.lock").unwrap();
+    assert!(!lock.lockfile.modules.is_empty());
+    for module in lock.lockfile.modules.values() {
+        let path = root.join(&module.path);
+        let mut loaded = plumb::loader::load_program(&path, None, None).unwrap();
+        let parsed = plumb::check::ParsedProgram::read(
+            std::slice::from_ref(&loaded.entry_file),
+            &loaded.modules,
+            false,
+            &mut loaded.parses,
+        )
+        .unwrap_or_else(|d| panic!("{}: {d:?}", path.display()));
+        if let Err(diagnostics) = parsed.prepare(&loaded.store, None) {
+            panic!("{}: {diagnostics:?}", path.display());
+        }
     }
 }

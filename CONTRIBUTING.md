@@ -54,14 +54,17 @@ cargo run --locked --bin plumb -- validate
 
 The workspace's default members include every crate, so these commands cover the whole workspace from its root. Run these checks locally. When Lean 4 is installed, use `PLUMB_REQUIRE_LEAN=1 cargo test --locked` so the Lean integration tests fail loudly instead of skipping. Contributors can open pull requests against `main`. Only the maintainer can update `main`, including by merging a pull request or pushing directly.
 
-CI is kept cheap: each push to `main` runs formatting, lint, the test suite without Lean, and `plumb validate` on a 2-vCPU Linux runner, a newer push cancels a running check, and changes that touch only prose, editors, or release tooling skip it. Dispatch CI with `lean` to require the Lean-backed tests, or `cross_os` for macOS and Windows library tests. The verify job of [Release](docs/releasing.md) always runs the full suite with Lean.
+CI is kept cheap: each push to `main` runs formatting, lint, the test suite without Lean, and `plumb validate` on a 2-vCPU Linux runner, a newer push cancels a running check, and changes that touch only prose, editors, or release tooling skip it. Dispatch CI with `lean` to require the Lean-backed tests, `cross_os` for macOS and Windows library tests, or `slow_examples` to certify `examples/slow/` on a release build, which CI also does weekly. The verify job of [Release](docs/releasing.md) always runs the full suite with Lean.
 
 If you touched `std/` or `examples/`, also verify lockfiles:
 
 ```sh
 cargo run --locked --bin plumb -- lock --check std
 cargo run --locked --bin plumb -- lock --check examples
+cargo run --locked --bin plumb -- lock --check examples/slow
 ```
+
+`examples/slow/` holds certificates that take minutes. It has its own lockfile, so it is a separate workspace that `plumb validate` and the example sweeps in `cargo test` skip; `cargo test` only compiles it without evaluating, and `cargo test --locked --release --test features -- --ignored the_full_peebles_history` certifies it locally.
 
 ## Review & Admission Policy
 

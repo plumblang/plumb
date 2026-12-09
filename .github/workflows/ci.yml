@@ -32,12 +32,18 @@ on:
         description: Run the Lean tests on macOS and build the tests on Windows
         type: boolean
         default: false
+      slow_examples:
+        description: Certify the slow examples under examples/slow with a release build
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 3 * * 1'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ (github.event_name == 'schedule' || inputs.slow_examples) && '-slow' || '' }}
   cancel-in-progress: true
 
 env:
@@ -50,6 +56,7 @@ env:
 jobs:
   linux:
     name: Verify Rust and Plumb
+    if: github.event_name != 'schedule'
     runs-on: ${{ vars.CI_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
     timeout-minutes: 40
     defaults:
@@ -164,3 +171,24 @@ jobs:
       - name: Build the test suite
         if: runner.os == 'Windows'
         run: cargo test --locked --no-run
+
+  slow-examples:
+    name: Certify the slow examples
+    if: github.event_name == 'schedule' || inputs.slow_examples
+    runs-on: ${{ vars.CI_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ci-slow-examples
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build the release binary
+        run: cargo build --release --locked --bin plumb
+      - name: Certify examples/slow
+        run: target/release/plumb validate examples/slow

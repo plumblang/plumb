@@ -1,0 +1,66 @@
+{
+ "schema_version": "plumb.table/v1",
+ "id": "peebles_bounds",
+ "columns": [
+  "n_start",
+  "n_end",
+  "residual",
+  "error"
+ ],
+ "rows": [
+  {
+   "label": "piece0",
+   "values": {
+    "n_start": "-7.44",
+    "n_end": "-7.37",
+    "residual": "0.000004",
+    "error": "0.000004"
+   }
+  },
+  {
+   "label": "piece1",
+   "values": {
+    "n_start": "-7.37",
+    "n_end": "-7.30",
+    "residual": "0.0000007",
+    "error": "0.00000002"
+   }
+  },
+  {
+   "label": "piece2",
+   "values": {
+    "n_start": "-7.30",
+    "n_end": "-7.20",
+    "residual": "0.0000008",
+    "error": "0.00000005"
+   }
+  },
+  {
+   "label": "piece3",
+   "values": {
+    "n_start": "-7.20",
+    "n_end": "-7.05",
+    "residual": "0.0000002",
+    "error": "0.00000010"
+   }
+  },
+  {
+   "label": "piece4",
+   "values": {
+    "n_start": "-7.05",
+    "n_end": "-6.85",
+    "residual": "0.0000003",
+    "error": "0.00000005"
+   }
+  },
+  {
+   "label": "piece5",
+   "values": {
+    "n_start": "-6.85",
+    "n_end": "-6.55",
+    "residual": "0.0000003",
+    "error": "0.00000004"
+   }
+  }
+ ]
+}

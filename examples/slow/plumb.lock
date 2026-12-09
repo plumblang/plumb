@@ -1,0 +1,74 @@
+{
+  "schema_version": "plumb.lock/v1",
+  "modules": {
+    "cosmology.recombination.peebles_full": {
+      "path": "cosmology/recombination/peebles_full.plumb",
+      "sha256": "bc1833ef4aed3ef5cb5a3a2ab677183ef044335f123247f0999ba7d8a95d78a2",
+      "byte_length": 15647,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.thermo",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": [
+        "data/peebles.axes.json",
+        "data/peebles_bounds.axes.json",
+        "data/peebles_bounds.table.json",
+        "data/peebles_piece0.table.json",
+        "data/peebles_piece1.table.json",
+        "data/peebles_piece2.table.json",
+        "data/peebles_piece3.table.json",
+        "data/peebles_piece4.table.json",
+        "data/peebles_piece5.table.json"
+      ]
+    }
+  },
+  "artifacts": {
+    "data/peebles.axes.json": {
+      "path": "data/peebles.axes.json",
+      "sha256": "a4e8ce386c148a9fff6fd2c3494a228a157228a775de18b819ce532f777f5b9f",
+      "byte_length": 1803
+    },
+    "data/peebles_bounds.axes.json": {
+      "path": "data/peebles_bounds.axes.json",
+      "sha256": "d7b03ae3cb5996e86da43065b4ae33cd1f7a73d6152bee4cf21a5305a0cab009",
+      "byte_length": 760
+    },
+    "data/peebles_bounds.table.json": {
+      "path": "data/peebles_bounds.table.json",
+      "sha256": "d4466a380e8a9787aaf676cf1e4475e250b287bfdf0aefce1aaf4d0c6119d512",
+      "byte_length": 1054
+    },
+    "data/peebles_piece0.table.json": {
+      "path": "data/peebles_piece0.table.json",
+      "sha256": "b0bdfe90508e6bab772046fb1a32bd55a6b170ca13432c0e0a75be60b48f6d88",
+      "byte_length": 3052
+    },
+    "data/peebles_piece1.table.json": {
+      "path": "data/peebles_piece1.table.json",
+      "sha256": "d59419533460667237f4bf23ce443f914d52e23e86ada6e0b8d88c74025c20f2",
+      "byte_length": 3051
+    },
+    "data/peebles_piece2.table.json": {
+      "path": "data/peebles_piece2.table.json",
+      "sha256": "b9a69c0e57ae320c2196acd1ddc15fae774e8b80a8553c6d763b92b52ca273d8",
+      "byte_length": 3054
+    },
+    "data/peebles_piece3.table.json": {
+      "path": "data/peebles_piece3.table.json",
+      "sha256": "3867dcf37ded22ae1860fbf589fe64baa2717d74c59eb61af2a56e501e35b884",
+      "byte_length": 3056
+    },
+    "data/peebles_piece4.table.json": {
+      "path": "data/peebles_piece4.table.json",
+      "sha256": "3349a046df7d4bfb2aaa899e1768d441b9230254de3d06c2af8ab30f8fd80c54",
+      "byte_length": 3053
+    },
+    "data/peebles_piece5.table.json": {
+      "path": "data/peebles_piece5.table.json",
+      "sha256": "a640b9233c41987bbb0e56326678769786e12d9443be4d14222fb51fa543b38b",
+      "byte_length": 3055
+    }
+  }
+}

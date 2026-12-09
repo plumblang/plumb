@@ -334,7 +334,11 @@ artifact mat : Matrix from "matrix.json" axes ax
 #[test]
 fn shipped_lockfiles_match_schema() {
     let schema = read("schemas/v1/lock.schema.json");
-    for path in ["std/lock.json", "examples/plumb.lock"] {
+    for path in [
+        "std/lock.json",
+        "examples/plumb.lock",
+        "examples/slow/plumb.lock",
+    ] {
         let mut lock = read(path);
         assert!(matches(&lock, &schema, &schema), "{path}");
         let module = lock["modules"]

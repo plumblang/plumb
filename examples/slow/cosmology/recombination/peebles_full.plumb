@@ -1,0 +1,386 @@
+-- Hydrogen recombination certified from Saha equilibrium at z = 3000 to z = 698 with a piecewise
+-- surrogate. The faster examples/cosmology/ode_surrogate/peebles.plumb starts at z = 1106.7 and
+-- takes the history before it as a premise.
+-- The rate is the effective three-level atom of Peebles, ApJ 153, 1 (1968), in the form
+-- of Seager, Sasselov & Scott, ApJ 523, L1 (1999), Eq. (1), for hydrogen alone with T_M = T_R.
+-- Case-B coefficient: Pequignot, Petitjean & Boisson, A&A 251, 680 (1991), Eq. (1) and Table 1
+-- (a = 4.309, b = -0.6166, c = 0.6703, d = 0.5300), times the RECFAST fudge factor F = 1.14.
+-- Lambda_2s1s, the Lyman-alpha and ionization wavenumbers and m_H are the RECFAST 1.5 values.
+-- produce_peebles_full.py proposes the Chebyshev coefficients and their bounds. The checks use
+-- outward-rounded arithmetic on the equations below.
+import std.thermo (omega_gamma_of, regime.blackbody_photon_gas)
+import std.cosmology.recombination (radiation_density, sound_speed_over_c)
+
+roles recombination {
+  chebyshev_coefficient "Chebyshev coefficients for the neutral hydrogen fraction."
+  piece_bounds "Interval, residual bound and error bound of each fitted piece."
+}
+
+artifact peebles_orders: Axes
+  from "data/peebles.axes.json"
+  rows 15
+
+artifact peebles_piece0: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/peebles_piece0.table.json"
+  axes peebles_orders
+  rows 15
+
+artifact peebles_piece1: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/peebles_piece1.table.json"
+  axes peebles_orders
+  rows 15
+
+artifact peebles_piece2: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/peebles_piece2.table.json"
+  axes peebles_orders
+  rows 15
+
+artifact peebles_piece3: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/peebles_piece3.table.json"
+  axes peebles_orders
+  rows 15
+
+artifact peebles_piece4: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/peebles_piece4.table.json"
+  axes peebles_orders
+  rows 15
+
+artifact peebles_piece5: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/peebles_piece5.table.json"
+  axes peebles_orders
+  rows 15
+
+artifact peebles_pieces: Axes
+  from "data/peebles_bounds.axes.json"
+  rows 6
+
+artifact peebles_bounds: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/peebles_bounds.table.json"
+  axes peebles_pieces
+  rows 6
+
+assumptions RegimeApproximation {
+  regime.hydrogen_three_level_atom
+      "Hydrogen recombines as the Peebles effective three-level atom with the fudged case-B coefficient; helium is omitted from the ionization dynamics."
+  regime.matter_radiation_temperature "The matter temperature equals the radiation temperature."
+  regime.fixed_lcdm_background
+      "A flat background with omega_m = 0.1430, h = 0.6736 and N_eff = 3.046 massless neutrinos."
+  regime.tight_coupling_sound_speed
+      "Photons and baryons propagate as a tightly coupled plasma up to the visibility maximum."
+}
+
+-- Planck 2018 VI Table 2 (TT,TE,EE+lowE+lensing) background and the FIRAS temperature.
+convention T0: K = 2.7255 K "Fixsen 2009, ApJ 707, 916"
+
+convention little_h: Dimensionless = 0.6736 "Planck 2018 VI Table 2"
+
+convention omega_m: Dimensionless = 0.143 "Planck 2018 VI Table 2"
+
+convention n_eff: Dimensionless = 3.046 "Planck 2018 VI baseline"
+
+convention helium: Dimensionless = 0.245 "Primordial helium mass fraction Y_p"
+
+convention H100: 1/s = 100 km/s/Mpc "Hubble parameter reference scale"
+
+convention m_H: kg = 1.673575e-27 kg "RECFAST 1.5 hydrogen atom mass"
+
+convention lyman_alpha: 1/m = 8.225916453e6 m^-1 "RECFAST 1.5 Lyman-alpha wavenumber"
+
+convention ionization: 1/m = 1.096787737e7 m^-1 "RECFAST 1.5 hydrogen ionization wavenumber"
+
+convention two_photon: 1/s = 8.2245809 s^-1 "RECFAST 1.5 two-photon rate Lambda_2s1s"
+
+convention fudge: Dimensionless = 1.14 "RECFAST 1.5 fudge factor F"
+
+convention sigma_T: m^2 = 6.6524587051e-29 m^2 "CODATA 2022 Thomson cross-section"
+
+def wb_lo = 0.0214
+
+def wb_hi = 0.0234
+
+def omega_gamma = omega_gamma_of(T0)
+
+def omega_r = radiation_density(omega_gamma, n_eff)
+
+def omega_lambda = little_h^2 - omega_m - omega_r
+
+def rho_crit_100: kg/m^3 = 3 * H100^2 / (8 * pi * G)
+
+-- n differs from ln a by a constant so that the initial endpoint is exact.
+def n_saha = -8.0067
+
+def inverse_scale_factor(n) = 3001 * exp(n_saha - n)
+
+def redshift(n) = inverse_scale_factor(n) - 1
+
+def temperature(n): K = T0 * inverse_scale_factor(n)
+
+-- q(a) = a^4 H(a)^2 / H100^2, evaluated without a singularity at a = 0.
+def expansion(a) = omega_r + omega_m * a + omega_lambda * a^4
+
+def hubble(n): 1/s =
+    let v = inverse_scale_factor(n) in H100 * sqrt(omega_m * v^3 + omega_r * v^4 + omega_lambda)
+
+def hydrogen(n, wb): 1/m^3 = (1 - helium) * wb * rho_crit_100 / m_H * inverse_scale_factor(n)^3
+
+def case_b(T: K): m^3/s =
+    let t = T / 10000 K in fudge * 1e-19 m^3/s * 4.309 * t^-0.6166 / (1 + 0.6703 * t^0.53)
+
+def thermal(T: K): 1/m^3 = (2 * pi * m_e * k_B * T / h^2)^(3 / 2)
+
+def ion_energy: J = h * c * ionization
+
+def photoionization(T: K): 1/s = case_b(T) * thermal(T) * exp(-ion_energy / (4 * k_B * T))
+
+-- The Peebles factor C for neutral fraction u = 1 - x_e.
+def peebles_factor(n, u, wb) =
+    let k = hydrogen(n, wb) / (lyman_alpha^3 * 8 * pi * hubble(n)) in
+    (1 + k * two_photon * u) / (1 + k * (two_photon + photoionization(temperature(n))) * u)
+
+def saha_balance(n, wb) =
+    let T = temperature(n) in thermal(T) * exp(-ion_energy / (k_B * T)) / hydrogen(n, wb)
+
+-- Positive root of (1 - u)^2 = s u in [0, 1], written without subtracting nearly equal numbers.
+def neutral_equilibrium(s) = 4 / (sqrt(s) + sqrt(s + 4))^2
+
+def saha_neutral(n, wb) = neutral_equilibrium(saha_balance(n, wb))
+
+-- Factor (1 - u)^2 - s u about its Saha root, where the stiff reaction terms cancel.
+def neutral_rate(n, u, wb) =
+    let s = saha_balance(n, wb) in
+    let u_eq = neutral_equilibrium(s) in
+    peebles_factor(n, u, wb)
+        * case_b(temperature(n))
+        * hydrogen(n, wb)
+        / hubble(n)
+        * (u_eq - u)
+        * (2 - u - u_eq + s)
+
+def n_start(k) = peebles_bounds[k]["n_start"]
+
+def n_end(k) = peebles_bounds[k]["n_end"]
+
+def piece_residual(k) = peebles_bounds[k]["residual"]
+
+def piece_error(k) = peebles_bounds[k]["error"]
+
+-- Each row is an order i in N on the piece; columns w0..w3 hold the orders in omega_b.
+-- Maps [lo, hi] onto [-1, 1], where the Chebyshev polynomials live.
+def to_unit(v, lo, hi) = (2 * v - lo - hi) / (hi - lo)
+
+def neutral_piece0(n, wb) =
+    let t = to_unit(n, n_start(0), n_end(0)) in
+    let w = to_unit(wb, wb_lo, wb_hi) in
+    sum(
+        r in peebles_piece0,
+        chebyshev(r["i"], t)
+            * (r["w0"] + r["w1"] * w + r["w2"] * chebyshev(2, w) + r["w3"] * chebyshev(3, w))
+    )
+
+def neutral_piece1(n, wb) =
+    let t = to_unit(n, n_start(1), n_end(1)) in
+    let w = to_unit(wb, wb_lo, wb_hi) in
+    sum(
+        r in peebles_piece1,
+        chebyshev(r["i"], t)
+            * (r["w0"] + r["w1"] * w + r["w2"] * chebyshev(2, w) + r["w3"] * chebyshev(3, w))
+    )
+
+def neutral_piece2(n, wb) =
+    let t = to_unit(n, n_start(2), n_end(2)) in
+    let w = to_unit(wb, wb_lo, wb_hi) in
+    sum(
+        r in peebles_piece2,
+        chebyshev(r["i"], t)
+            * (r["w0"] + r["w1"] * w + r["w2"] * chebyshev(2, w) + r["w3"] * chebyshev(3, w))
+    )
+
+def neutral_piece3(n, wb) =
+    let t = to_unit(n, n_start(3), n_end(3)) in
+    let w = to_unit(wb, wb_lo, wb_hi) in
+    sum(
+        r in peebles_piece3,
+        chebyshev(r["i"], t)
+            * (r["w0"] + r["w1"] * w + r["w2"] * chebyshev(2, w) + r["w3"] * chebyshev(3, w))
+    )
+
+def neutral_piece4(n, wb) =
+    let t = to_unit(n, n_start(4), n_end(4)) in
+    let w = to_unit(wb, wb_lo, wb_hi) in
+    sum(
+        r in peebles_piece4,
+        chebyshev(r["i"], t)
+            * (r["w0"] + r["w1"] * w + r["w2"] * chebyshev(2, w) + r["w3"] * chebyshev(3, w))
+    )
+
+def neutral_piece5(n, wb) =
+    let t = to_unit(n, n_start(5), n_end(5)) in
+    let w = to_unit(wb, wb_lo, wb_hi) in
+    sum(
+        r in peebles_piece5,
+        chebyshev(r["i"], t)
+            * (r["w0"] + r["w1"] * w + r["w2"] * chebyshev(2, w) + r["w3"] * chebyshev(3, w))
+    )
+
+assumption numeric.peebles_surrogate: NumericalApproximation
+    "The surrogate bounds the Peebles history initialized at Saha equilibrium at z = 3000. Near the initial epoch the surrogate is the Saha curve itself."
+  states forall wb in [wb_lo, wb_hi],
+      ode n in [n_saha, n_end(5)] {
+          u' = neutral_rate(n, u, wb) from saha_neutral(n_saha, wb)
+      }
+      on [n_saha, -7.8] { u approx saha_neutral(n, wb) } residual <= 2e-6, error <= 1e-10
+      on [-7.8, -7.65] { u approx saha_neutral(n, wb) } residual <= 9e-5, error <= 1e-9
+      on [-7.65, -7.55] { u approx saha_neutral(n, wb) } residual <= 0.0015, error <= 1e-8
+      on [-7.55, -7.48] { u approx saha_neutral(n, wb) } residual <= 0.013, error <= 2e-7
+      on [-7.48, n_start(0)] { u approx saha_neutral(n, wb) } residual <= 0.05, error <= 2e-6
+      on [n_start(0), n_end(0)] {
+          u approx neutral_piece0(n, wb)
+      } residual <= piece_residual(0), error <= piece_error(0)
+      on [n_start(1), n_end(1)] {
+          u approx neutral_piece1(n, wb)
+      } residual <= piece_residual(1), error <= piece_error(1)
+      on [n_start(2), n_end(2)] {
+          u approx neutral_piece2(n, wb)
+      } residual <= piece_residual(2), error <= piece_error(2)
+      on [n_start(3), n_end(3)] {
+          u approx neutral_piece3(n, wb)
+      } residual <= piece_residual(3), error <= piece_error(3)
+      on [n_start(4), n_end(4)] {
+          u approx neutral_piece4(n, wb)
+      } residual <= piece_residual(4), error <= piece_error(4)
+      on [n_start(5), n_end(5)] {
+          u approx neutral_piece5(n, wb)
+      } residual <= piece_residual(5), error <= piece_error(5)
+
+claim recombination_history discharges numeric.peebles_surrogate
+  expect conditional_result
+  by ode_residual
+
+def ionization_fraction_at_peak(n, wb) = 1 - neutral_piece4(n, wb)
+
+def ionization_error = piece_error(4)
+
+-- At n = -7 (z = 1095.6) every history within the certified error has 0.136 < x_e < 0.144.
+claim ionization_at_n7: forall wb in [wb_lo, wb_hi],
+    forall dx in [-ionization_error, ionization_error],
+        0.136 < ionization_fraction_at_peak(-7, wb) + dx < 0.144
+  assuming numeric.peebles_surrogate,
+      regime.hydrogen_three_level_atom,
+      regime.matter_radiation_temperature,
+      regime.fixed_lcdm_background,
+      regime.blackbody_photon_gas
+  expect conditional_result
+  by interval_enclosure
+
+-- Conformal-time visibility is a n_H sigma_T c x_e exp(-tau). Since a n_H scales as a^-2
+-- and -d tau/dn = kappa, its derivative has the sign of x_e' + (kappa - 2) x_e.
+def kappa(n, x, wb) = x * hydrogen(n, wb) * sigma_T * c / hubble(n)
+
+def visibility_turn(n, x, wb) = -neutral_rate(n, 1 - x, wb) + (kappa(n, x, wb) - 2) * x
+
+def n_before_peak = -6.996
+
+def n_after_peak = -6.985
+
+def z_star_lo = 1079.3
+
+def z_star_hi = 1091.3
+
+assumption math.peebles_visibility_redshift_bracket: MathematicalPremise
+    "The conformal visibility sample times are inside the stated redshift bracket."
+  states z_star_lo < redshift(n_after_peak) < redshift(n_before_peak) < z_star_hi
+
+claim visibility_redshift_bracket discharges math.peebles_visibility_redshift_bracket
+  expect conditional_result
+  by interval_enclosure
+
+-- Opposite endpoint signs put a maximum of the conformal-time visibility inside this interval.
+assumption math.peebles_visibility_rising: MathematicalPremise
+    "The derivative of the conformal visibility is positive at the early endpoint."
+  states forall wb in [wb_lo, wb_hi],
+      forall dx in [-ionization_error, ionization_error],
+          visibility_turn(n_before_peak, ionization_fraction_at_peak(n_before_peak, wb) + dx, wb)
+              > 0
+
+claim visibility_rising discharges math.peebles_visibility_rising
+  assuming numeric.peebles_surrogate,
+      regime.hydrogen_three_level_atom,
+      regime.matter_radiation_temperature,
+      regime.fixed_lcdm_background,
+      regime.blackbody_photon_gas
+  expect conditional_result
+  by interval_enclosure
+
+assumption math.peebles_visibility_falling: MathematicalPremise
+    "The derivative of the conformal visibility is negative at the late endpoint."
+  states forall wb in [wb_lo, wb_hi],
+      forall dx in [-ionization_error, ionization_error],
+          visibility_turn(n_after_peak, ionization_fraction_at_peak(n_after_peak, wb) + dx, wb) < 0
+
+claim visibility_falling discharges math.peebles_visibility_falling
+  assuming numeric.peebles_surrogate,
+      regime.hydrogen_three_level_atom,
+      regime.matter_radiation_temperature,
+      regime.fixed_lcdm_background,
+      regime.blackbody_photon_gas
+  expect conditional_result
+  by interval_enclosure
+
+-- Use the plasma sound speed from std.cosmology.recombination at photon last scattering.
+-- Both integrals use fixed integration coordinates, with their Jacobians in the integrands.
+-- For a = a_star * t, write q(a) / a_star^2 term by term to keep the shared scale in the denominator.
+def sound_horizon_panel(t, a_star, wb): Mpc =
+    c
+        / H100
+        * sound_speed_over_c(a_star * t, wb, omega_gamma)
+        / sqrt(omega_r / a_star^2 + omega_m * t / a_star + omega_lambda * a_star^2 * t^4)
+
+def sound_horizon(z, wb): Mpc = integral(t in range(0, 1), sound_horizon_panel(t, 1 / (1 + z), wb))
+
+-- Flat transverse comoving distance, using x = sqrt(a) to smooth the early-time integrand.
+def distance_panel(t, x_star): Mpc =
+    let x = x_star + (1 - x_star) * t in c / H100 * (1 - x_star) * 2 * x / sqrt(expansion(x^2))
+
+def transverse_distance(z): Mpc = integral(t in range(0, 1), distance_panel(t, 1 / sqrt(1 + z)))
+
+def sound_horizon_mid = 144.75
+
+def sound_horizon_radius = 1.75
+
+def distance_mid = 13870
+
+def distance_radius = 25
+
+assumption numeric.peebles_sound_horizon: NumericalApproximation
+    "The sound horizon at the bracketed visibility maximum lies between 143 and 146.5 Mpc."
+  states forall z in [z_star_lo, z_star_hi],
+      forall wb in [wb_lo, wb_hi],
+          abs(sound_horizon(z, wb) - sound_horizon_mid * 1 Mpc) < sound_horizon_radius * 1 Mpc
+
+claim sound_horizon_enclosure discharges numeric.peebles_sound_horizon
+  assuming regime.fixed_lcdm_background,
+      regime.blackbody_photon_gas,
+      regime.tight_coupling_sound_speed
+  expect conditional_result
+  by certified_quadrature
+
+assumption numeric.peebles_transverse_distance: NumericalApproximation
+    "The transverse comoving distance at the bracketed visibility maximum lies between 13845 and 13895 Mpc."
+  states forall z in [z_star_lo, z_star_hi],
+      abs(transverse_distance(z) - distance_mid * 1 Mpc) < distance_radius * 1 Mpc
+
+claim transverse_distance_enclosure discharges numeric.peebles_transverse_distance
+  assuming regime.fixed_lcdm_background, regime.blackbody_photon_gas
+  expect conditional_result
+  by certified_quadrature
+
+claim acoustic_angle_enclosure: forall rs in [sound_horizon_mid - sound_horizon_radius, sound_horizon_mid + sound_horizon_radius],
+    forall dm in [distance_mid - distance_radius, distance_mid + distance_radius],
+        0.01029 rad < rs / dm * 1 rad < 0.01059 rad
+  assuming math.peebles_visibility_rising,
+      math.peebles_visibility_falling,
+      math.peebles_visibility_redshift_bracket,
+      numeric.peebles_sound_horizon,
+      numeric.peebles_transverse_distance
+  expect conditional_result
+  by interval_enclosure

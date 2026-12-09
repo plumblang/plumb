@@ -1,0 +1,42 @@
+{
+ "schema_version": "plumb.axis_manifest/v1",
+ "id": "peebles_bounds",
+ "items": [
+  {
+   "id": "piece0",
+   "role": "recombination.piece_bounds",
+   "unit": "1",
+   "coordinate": "piece=0"
+  },
+  {
+   "id": "piece1",
+   "role": "recombination.piece_bounds",
+   "unit": "1",
+   "coordinate": "piece=1"
+  },
+  {
+   "id": "piece2",
+   "role": "recombination.piece_bounds",
+   "unit": "1",
+   "coordinate": "piece=2"
+  },
+  {
+   "id": "piece3",
+   "role": "recombination.piece_bounds",
+   "unit": "1",
+   "coordinate": "piece=3"
+  },
+  {
+   "id": "piece4",
+   "role": "recombination.piece_bounds",
+   "unit": "1",
+   "coordinate": "piece=4"
+  },
+  {
+   "id": "piece5",
+   "role": "recombination.piece_bounds",
+   "unit": "1",
+   "coordinate": "piece=5"
+  }
+ ]
+}

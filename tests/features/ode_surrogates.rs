@@ -1524,3 +1524,11 @@ fn consistency_graph_carries_and_cancels_theory_shifts() {
         );
     }
 }
+
+#[test]
+#[ignore = "certifies for minutes; the slow_examples CI job runs it on a release build"]
+fn the_full_peebles_history_certifies_from_saha_equilibrium() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/slow");
+    let summary = plumb::runner::validate_dir(&root).expect("examples/slow must validate");
+    assert!(summary.modules >= 1);
+}
