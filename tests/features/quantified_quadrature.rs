@@ -176,10 +176,7 @@ claim empty_tile: forall r in tiles, forall x in [r["lo"], 0.25], x <= 1
         "ellipse_tile_cover",
         "ellipse_right_half_plane",
         "cpl_ellipse_bound",
-        "rounded_rule_mass",
-        "rounded_rule_support",
-        "rounded_rule_positive",
-        "rounded_cpl_gl8_error_per_redshift",
+        "cpl_gl8_error_per_redshift",
     ] {
         expect(&report, name, "conditional_result");
     }
@@ -189,7 +186,7 @@ claim empty_tile: forall r in tiles, forall x in [r["lo"], 0.25], x <= 1
     assert!(cells > 64);
     eprintln!("CPL Bernstein ellipse: {cells} parameter cells");
     assert!(
-        report.findings["rounded_cpl_gl8_error_per_redshift"]
+        report.findings["cpl_gl8_error_per_redshift"]
             .assumptions
             .assumptions["math.cpl_gl8_ellipse"]
             .discharged_by
@@ -200,7 +197,7 @@ claim empty_tile: forall r in tiles, forall x in [r["lo"], 0.25], x <= 1
 }
 
 #[test]
-fn cpl_age_and_early_distance_certify_the_rounded_gl8_rules() {
+fn cpl_age_and_early_distance_certify_the_gl8_rules() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let std_root = root.join("std");
     let options = RunOptions {

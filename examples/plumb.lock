@@ -1130,10 +1130,10 @@
     },
     "cosmology.cpl_gl8_age": {
       "path": "cosmology/cpl_gl8_age.plumb",
-      "sha256": "02c0a945594f3938ce230d3591f69ecd70c6ee2166a3d544d2ac607c2fbc8672",
-      "byte_length": 7376,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "dd8f61bbe754e1274f7f46456003a50c0ef531f8f13b9f3bd593fe47a46f8e54",
+      "byte_length": 7222,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.cpl"
       ],
@@ -1141,10 +1141,10 @@
     },
     "cosmology.cpl_gl8_bernstein": {
       "path": "cosmology/cpl_gl8_bernstein.plumb",
-      "sha256": "ce4d2536d930bbe86ada1fa19425a3c26a7e51d66501658dd8296e3d0c36dd26",
-      "byte_length": 4289,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "ad11c9794899d5257dc82c6b68e476e2576b6a2e28ceb4bae70ad34f1bc2ed77",
+      "byte_length": 3865,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.math.quadrature"
       ],
@@ -1152,10 +1152,10 @@
     },
     "cosmology.cpl_gl8_early_distance": {
       "path": "cosmology/cpl_gl8_early_distance.plumb",
-      "sha256": "ed26c1293d146616317da69eb1e52bb02d865d385177ee4a358e98c7d12f87b4",
-      "byte_length": 15461,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "61172edf7e69366d9cd932606a8e83feb8477cd13856c8a9260b476b8f62a779",
+      "byte_length": 15453,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.cpl"
       ],

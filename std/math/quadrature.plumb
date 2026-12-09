@@ -21,27 +21,22 @@ claim gauss_legendre_8_moments: sum(
     < 1e-28
   by exact_rational
 
--- Historical CPL rule on [0,1], stored as four pairs (t, 1-t).
-table rounded_gauss_legendre_8(node, weight)
-  | n1 => 0.019855071751, 0.050614268145
-  | n2 => 0.101666761293, 0.111190517227
-  | n3 => 0.237233795042, 0.156853322939
-  | n4 => 0.408282678752, 0.181341891689
-
-assumption math.rounded_gauss_legendre_8_measure: MathematicalPremise
-    "The rounded rule and its reflected nodes give a symmetric positive measure of unit mass on [0,1]."
-  states abs(2 * sum(r in rounded_gauss_legendre_8, r["weight"]) - 1)
+assumption math.gauss_legendre_8_measure: MathematicalPremise
+    "gauss_legendre_8 is a symmetric positive measure of mass two on [-1, 1]."
+  states abs(sum(r in gauss_legendre_8, r["weight"]) - 2)
+      + sum(r in gauss_legendre_8, max(0, -r["weight"]) + max(0, abs(r["node"]) - 1))
       + sum(
-          r in rounded_gauss_legendre_8,
-          max(0, -r["weight"]) + max(0, -r["node"]) + max(0, r["node"] - 1 / 2)
+          k in range(0, 8),
+          abs(gauss_legendre_8[k]["node"] + gauss_legendre_8[7 - k]["node"])
+              + abs(gauss_legendre_8[k]["weight"] - gauss_legendre_8[7 - k]["weight"])
       )
       == 0
 
-claim rounded_gauss_legendre_8_measure discharges math.rounded_gauss_legendre_8_measure
+claim gauss_legendre_8_measure discharges math.gauss_legendre_8_measure
   by exact_rational
 
 assumption math.bernstein_chebyshev_moments: MathematicalPremise
-    "Trefethen, Approximation Theory and Approximation Practice, extended edition (SIAM, 2019), Theorems 8.1 and 19.3, doi:10.1137/1.9781611975949. For a function analytic throughout the filled Bernstein ellipse of radius rho > 1 and bounded there by M, its Chebyshev coefficients satisfy |a_k| <= 2 M rho^(-k). The difference of two positive measures of mass at most one on [-1,1] has Chebyshev moments bounded by two. Symmetric measures cancel the odd moments. Include low-degree moment defects of the rounded rule."
+    "Trefethen, Approximation Theory and Approximation Practice, extended edition (SIAM, 2019), Theorems 8.1 and 19.3, doi:10.1137/1.9781611975949. For a function analytic throughout the filled Bernstein ellipse of radius rho > 1 and bounded there by M, its Chebyshev coefficients satisfy |a_k| <= 2 M rho^(-k). The difference of two positive measures of mass at most one on [-1,1] has Chebyshev moments bounded by two. Symmetric measures cancel the odd moments. Include the low-degree moment defects of the rule."
 
 assumption math.bernstein_boundary_bound: MathematicalPremise
     "NIST DLMF §§1.10(iv)–(v), https://dlmf.nist.gov/1.10. A continuous, path-connected family of analytic denominators on a filled ellipse has constant zero count if none vanishes on the contour. A zero-free member therefore establishes a holomorphic inverse square root for every member, with its modulus bounded by the maximum on the contour."
@@ -54,11 +49,11 @@ def bernstein_arc_y(arc, t) = if arc == 0 then sqrt(1 - t^2) else t
 
 def chebyshev_mean_moment(k) = if mod(k, 2) == 0 then 1 / (1 - k^2) else 0
 
--- Even-degree moment defect on [-1,1] after mapping the rounded nodes.
-def rounded_gl8_even_moment_defect(k) =
+-- Chebyshev moment defect of the rule's mean on [-1, 1].
+def gauss_legendre_8_moment_defect(k) =
     abs(
         chebyshev_mean_moment(k)
-            - 2 * sum(r in rounded_gauss_legendre_8, r["weight"] * chebyshev(k, 1 - 2 * r["node"]))
+            - sum(r in gauss_legendre_8, r["weight"] * chebyshev(k, r["node"])) / 2
     )
 
 -- Mean of (centre + half_width*t)^2 T_k(t) for -1 <= t <= 1.

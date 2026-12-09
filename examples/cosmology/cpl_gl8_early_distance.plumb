@@ -358,7 +358,7 @@ def early_mean_error(rho, modulus) =
         modulus,
         sum(
             j in range(0, early_first_omitted / 2),
-            rounded_gl8_even_moment_defect(2 * j) / rho^(2 * j)
+            gauss_legendre_8_moment_defect(2 * j) / rho^(2 * j)
         ),
         early_first_omitted
     )
@@ -384,7 +384,7 @@ claim historical_cpl_gl8_early_distance_error: c / H100 * early_gl8_error < 34 M
       math.cpl_early_far_left_arc,
       math.cpl_early_far_upper_left_arc,
       math.cpl_early_far_right_arc,
-      math.rounded_gauss_legendre_8_measure,
+      math.gauss_legendre_8_measure,
       math.bernstein_boundary_bound,
       math.bernstein_chebyshev_moments
   expect conditional_result

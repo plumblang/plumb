@@ -11,6 +11,7 @@ import std.cosmology.age
 import std.cosmology.chronometers
 import std.cosmology.lss.growth
 import std.cosmology.lss.lensing
+import std.math.quadrature
 
 assumption numeric.gl8_quadrature: NumericalApproximation
     "Eight-point Gauss-Legendre distance and age evaluation, with residual checked at selected points only."
@@ -28,26 +29,10 @@ bounded flat_theta_star_t1_error: abs(delta)
     <= flat_theta_star_t1_error_limit assuming regime.linearized_theta_star
 
 def gl8_flat_chi(z, om) =
-    z
-        * (
-            0.050614268145
-                * (1 / E_flat(z * 0.019855071751, om) + 1 / E_flat(z * 0.980144928249, om))
-                + 0.111190517227
-                    * (1 / E_flat(z * 0.101666761293, om) + 1 / E_flat(z * 0.898333238707, om))
-                + 0.156853322939
-                    * (1 / E_flat(z * 0.237233795042, om) + 1 / E_flat(z * 0.762766204958, om))
-                + 0.181341891689
-                    * (1 / E_flat(z * 0.408282678752, om) + 1 / E_flat(z * 0.591717321248, om))
-        )
+    z / 2 * sum(r in gauss_legendre_8, r["weight"] / E_flat(z * (1 + r["node"]) / 2, om))
 
 def gl8_flat_age(h: km/s/Mpc, om): Gyr =
-    (
-        0.050614268145 * (age_kernel(0.019855071751, om) + age_kernel(0.980144928249, om))
-            + 0.111190517227 * (age_kernel(0.101666761293, om) + age_kernel(0.898333238707, om))
-            + 0.156853322939 * (age_kernel(0.237233795042, om) + age_kernel(0.762766204958, om))
-            + 0.181341891689 * (age_kernel(0.408282678752, om) + age_kernel(0.591717321248, om))
-    )
-        / h
+    sum(r in gauss_legendre_8, r["weight"] * age_kernel((1 + r["node"]) / 2, om)) / 2 / h
 
 -- Tangent of flrw_acoustic_angle(camb_star(b, bc), b, bc, 3.046, h, 0)
 -- at the DESI mean densities and h = 0.672512, with T_CMB = 2.7255 K.
@@ -62,17 +47,13 @@ def early_lcdm_theta_linear(h, b, bc) =
 def relative_inverse_expansion(z, pivot, om) =
     if om == 0 then 1 else sqrt(1 + ((1 + pivot)^3 - (1 + z)^3) / (1 / om + ((1 + z)^3 - 1)))
 
-def relative_distance_pair(lo, hi, pivot, om, u) =
-    relative_inverse_expansion(lo + (hi - lo) * u, pivot, om)
-        + relative_inverse_expansion(hi - (hi - lo) * u, pivot, om)
-
 def relative_distance_gl8(lo, hi, pivot, om) =
     (hi - lo)
-        * (
-            0.050614268145 * relative_distance_pair(lo, hi, pivot, om, 0.019855071751)
-                + 0.111190517227 * relative_distance_pair(lo, hi, pivot, om, 0.101666761293)
-                + 0.156853322939 * relative_distance_pair(lo, hi, pivot, om, 0.237233795042)
-                + 0.181341891689 * relative_distance_pair(lo, hi, pivot, om, 0.408282678752)
+        / 2
+        * sum(
+            r in gauss_legendre_8,
+            r["weight"]
+                * relative_inverse_expansion(lo + (hi - lo) * (1 + r["node"]) / 2, pivot, om)
         )
 
 -- D_dt = D_M(l) [1 + chi(0,l)/chi(l,s)] for a flat background and 0 < l < s.

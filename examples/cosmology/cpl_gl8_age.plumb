@@ -134,20 +134,14 @@ def age_weighted_sample(k, t) =
 def age_moment_defect(k) =
     abs(
         (1 - age_cutoff) * chebyshev_quadratic_mean_moment(k, age_centre, age_half_width)
-            - sum(
-                r in rounded_gauss_legendre_8,
-                let t = r["node"] in
-                r["weight"] * (age_weighted_sample(k, t) + age_weighted_sample(k, 1 - t))
-            )
+            - sum(r in gauss_legendre_8, r["weight"] * age_weighted_sample(k, (1 + r["node"]) / 2))
+                / 2
     )
 
 def age_omitted_weight(t) = if t < age_cutoff then t^2 else 0
 
 def age_omitted_mass =
-    sum(
-        r in rounded_gauss_legendre_8,
-        let t = r["node"] in r["weight"] * (age_omitted_weight(t) + age_omitted_weight(1 - t))
-    )
+    sum(r in gauss_legendre_8, r["weight"] * age_omitted_weight((1 + r["node"]) / 2)) / 2
 
 -- Both omitted contributions are nonnegative and bounded by their x²
 -- masses times 2/sqrt(0.2). Their difference is bounded by the larger.
@@ -189,7 +183,7 @@ claim historical_cpl_gl8_age_error: 17 * age_gl8_error * 1 Gyr < 0.42 Gyr
       math.cpl_age_matter_domain,
       math.cpl_age_tail_bound,
       math.cpl_age_conversion,
-      math.rounded_gauss_legendre_8_measure,
+      math.gauss_legendre_8_measure,
       math.bernstein_boundary_bound,
       math.bernstein_chebyshev_moments
   expect conditional_result

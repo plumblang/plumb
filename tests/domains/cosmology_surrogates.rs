@@ -184,7 +184,7 @@ claim narrow_unphysical_history: cpl_e2(1, narrow_matter, 0.5, -1) > 0
   expect conflict certified_enclosure
   by interval_enclosure
 
-claim nodes_on_either_side_of_gap: min(cpl_e2(2.33 * 0.408282678752, narrow_matter, 0.5, -1), cpl_e2(2.33 * 0.591717321248, narrow_matter, 0.5, -1)) > 0
+claim nodes_on_either_side_of_gap: forall r in gauss_legendre_8, cpl_e2(2.33 * (1 + r["node"]) / 2, narrow_matter, 0.5, -1) > 0
   expect conditional_result
   by interval_enclosure
 

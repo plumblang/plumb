@@ -1562,10 +1562,10 @@
     },
     "std.cosmology.cpl": {
       "path": "cosmology/cpl.plumb",
-      "sha256": "fcfb8f16a3e2f49ee78da7941da7b9ef15962450ef4d1ff5ff0a0ebbdbd2947f",
-      "byte_length": 4144,
-      "revision": 7,
-      "supersedes": 6,
+      "sha256": "b6a477089128c92f633328539f391a39215fdc9403105acb5bdad24a8951fd41",
+      "byte_length": 3827,
+      "revision": 8,
+      "supersedes": 7,
       "imports": [
         "std.cosmology.recombination",
         "std.math.quadrature"
@@ -1652,10 +1652,10 @@
     },
     "std.cosmology.lcdm": {
       "path": "cosmology/lcdm.plumb",
-      "sha256": "9f079173bc69f4d03d7fc5d87a8a2984c7294244e507c15e4cff5d2ac0a4bfe4",
-      "byte_length": 8940,
-      "revision": 8,
-      "supersedes": 7,
+      "sha256": "acd02456eed7d3ed2b7bd5575aba41fe1851ad14f42cd4139765a5c09c69a601",
+      "byte_length": 7827,
+      "revision": 9,
+      "supersedes": 8,
       "imports": [
         "std.cosmology.lss.sixdf_2011_bao",
         "std.cosmology.time_delays.b1608_656",
@@ -1669,7 +1669,8 @@
         "std.cosmology.age",
         "std.cosmology.chronometers",
         "std.cosmology.lss.growth",
-        "std.cosmology.lss.lensing"
+        "std.cosmology.lss.lensing",
+        "std.math.quadrature"
       ],
       "artifacts": []
     },
@@ -2559,10 +2560,10 @@
     },
     "std.math.quadrature": {
       "path": "math/quadrature.plumb",
-      "sha256": "59470d5b478ef56dfb376b3119b430c7cf32fbaebf45cf2f7c4963e5f20ef2ae",
-      "byte_length": 4784,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "4d9dc6fdd107bd20c70ffb9f69c98ccd59288171486fff84283dfc9143d1fab9",
+      "byte_length": 4572,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [],
       "artifacts": []
     },

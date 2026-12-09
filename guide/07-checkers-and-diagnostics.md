@@ -21,9 +21,9 @@
 
 In a quantified `interval_enclosure` or `certified_quadrature` claim, Plumb splits the parameter box into cells and each cell must satisfy the comparison. A certified violation on a cell gives a conflict. If the search reaches its limit of 1,024 cells, or 16,384 quadrature panels, before Plumb decides the whole box, the claim returns `unresolved work_limit`. A cell that remains undecided after 40 bisections returns `unresolved bound_too_loose`. Use an explicit error inequality to check the accuracy of a quadrature result over a box.
 
-With `interval_enclosure`, an outer `forall` over a table can give each row its own interval bounds. The row boxes share the cell budget. A conflict names the failing case in enumeration order, starting at one. The [CPL distance example](../examples/cosmology/cpl_gl8_bernstein.plumb) uses this form to tile a Bernstein ellipse and bound the error of the rounded eight-point Gauss–Legendre rule.
+With `interval_enclosure`, an outer `forall` over a table can give each row its own interval bounds. The row boxes share the cell budget. A conflict names the failing case in enumeration order, starting at one. The [CPL distance example](../examples/cosmology/cpl_gl8_bernstein.plumb) uses this form to tile a Bernstein ellipse and bound the error of the eight-point Gauss–Legendre rule.
 
-The [CPL age example](../examples/cosmology/cpl_gl8_age.plumb) bounds the same rounded rule with quadratic-weighted Chebyshev moments and a cutoff-tail estimate. The [CPL early-distance example](../examples/cosmology/cpl_gl8_early_distance.plumb) checks the branch of the massive-neutrino square root on both integration panels. Both examples check the ellipse contour and use the argument principle to extend the bound through the interior.
+The [CPL age example](../examples/cosmology/cpl_gl8_age.plumb) bounds the same rule with quadratic-weighted Chebyshev moments and a cutoff-tail estimate. The [CPL early-distance example](../examples/cosmology/cpl_gl8_early_distance.plumb) checks the branch of the massive-neutrino square root on both integration panels. Both examples check the ellipse contour and use the argument principle to extend the bound through the interior.
 
 ### Certify an ODE surrogate
 

@@ -1,7 +1,7 @@
 -- Chevallier & Polarski (gr-qc/0009008), Linder (astro-ph/0208512, Eqs. 5-6).
 -- Flat matter + dark energy at late times; early distance retains the T1 radiation
 -- and massive-neutrino terms in a^4 E^2. The age substitution is a = x^2.
--- The rounded GL8 rules are approximations under numeric.gl8_quadrature.
+-- The GL8 rules are approximations under numeric.gl8_quadrature.
 import std.cosmology.recombination
 import std.math.quadrature
 
@@ -46,22 +46,18 @@ def cpl_e_inverse(z, om, w0, wa) = 1 / sqrt(cpl_e2(z, om, w0, wa))
 def gl8_cpl_chi_late(z, om, w0, wa) =
     if z >= 0 and cpl_late_e2_floor(1 / (1 + z), om, w0, wa) > 0 then
         z
+            / 2
             * sum(
-                r in rounded_gauss_legendre_8,
-                let t = r["node"] in
-                r["weight"]
-                    * (cpl_e_inverse(z * t, om, w0, wa) + cpl_e_inverse(z * (1 - t), om, w0, wa))
+                r in gauss_legendre_8,
+                r["weight"] * cpl_e_inverse(z * (1 + r["node"]) / 2, om, w0, wa)
             )
     else
         1 / 0
 
 def gl8_cpl_age(h: km/s/Mpc, om, w0, wa): Gyr =
     if h > 0 km/s/Mpc and cpl_late_e2_floor(0, om, w0, wa) > 0 then
-        sum(
-            r in rounded_gauss_legendre_8,
-            let t = r["node"] in
-            r["weight"] * (cpl_age_kernel(t, om, w0, wa) + cpl_age_kernel(1 - t, om, w0, wa))
-        )
+        sum(r in gauss_legendre_8, r["weight"] * cpl_age_kernel((1 + r["node"]) / 2, om, w0, wa))
+            / 2
             / h
     else
         1 Gyr / 0
@@ -76,14 +72,10 @@ def cpl_chi_integrand(x, bc, light, vacuum, w0, wa) =
 def gl8_cpl_panel(x1, x2, bc, light, vacuum, w0, wa) =
     let d = x2 - x1 in
     d
+        / 2
         * sum(
-            r in rounded_gauss_legendre_8,
-            let t = r["node"] in
-            r["weight"]
-                * (
-                    cpl_chi_integrand(x1 + d * t, bc, light, vacuum, w0, wa)
-                        + cpl_chi_integrand(x1 + d * (1 - t), bc, light, vacuum, w0, wa)
-                )
+            r in gauss_legendre_8,
+            r["weight"] * cpl_chi_integrand(x1 + d * (1 + r["node"]) / 2, bc, light, vacuum, w0, wa)
         )
 
 -- On 0 < a <= 1, light/a >= light and flrw_massive_nu(a)/a is at least the rest-mass density.
