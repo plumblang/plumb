@@ -1542,7 +1542,8 @@ fn certified_root_reports_what_stopped_its_bracket() {
     let defined = root("x - 1 + 0 * sqrt(x)");
     let undefined = root("x - 1 + 0 * sqrt(x - 3/2)");
     let heavy = root("x - 1 + 0 * f18(x)");
-    let capped = root("integral(t in range(0, 1), x * (exp(t) - 1.717)) - 0.0013");
+    // The integral's slope is exactly zero, so only the bracketing term decides the sign.
+    let capped = root("integral(t in range(0, 1), x * (exp(t) - exp(1) + 1)) + (x - 1) / 1000000");
     let source = format!(
         r#"{SCALAR_OBSERVATION}{chain}
 theory defined {{ predict demo.value = {defined} - 1 }}
@@ -1597,8 +1598,8 @@ claim capped_claim : {capped} < 2
     }
     for (name, limit) in [
         ("heavy_point", "evaluation step budget"),
-        ("capped_point", "limit of 128 panels"),
-        ("capped_claim", "limit of 128 panels"),
+        ("capped_point", "work limit ran out"),
+        ("capped_claim", "work limit ran out"),
     ] {
         let finding = &report.findings[name];
         assert!(
@@ -1610,6 +1611,83 @@ claim capped_claim : {capped} < 2
             "{name}: {finding:?}"
         );
     }
+}
+
+/// The standard library's pinned data, as the loader supplies it to the embedded modules.
+fn std_store() -> MemoryStore {
+    let mut store = MemoryStore::default();
+    store.pin_path(plumb::stdlib::STD_ARTIFACT_SEAL, "");
+    for (path, bytes) in plumb::stdlib::std_artifacts() {
+        store.insert_hashed(
+            format!("{}{path}", plumb::stdlib::STD_ARTIFACT_PREFIX),
+            bytes,
+        );
+    }
+    store
+}
+
+const SLSN_PEAK: &str = r#"
+import std.astronomy.supernovae.slsn_magnetar
+role probe.phase : d
+measurement located : probe.phase as d {
+  value 32.9802 d
+  noise gaussian(sigma = 0.01 d)
+}
+measurement displaced : probe.phase as d {
+  value 33.5 d
+  noise gaussian(sigma = 0.01 d)
+}
+def diffusion : s = slsn_diffusion_time(5 Msun, 10000 km/s, 0.1 cm^2/g)
+def slope(t : d) : mag/d =
+  slsn_400_ab_slope(t, slsn_rotational_energy(2 ms), slsn_spin_down_time(2 ms, 1e14 gauss), diffusion, 10000 km/s, 6000 K)
+theory wide {
+  predict probe.phase = certified_root(t in range(6/5 * diffusion, 3/2 * diffusion), slope(t))
+}
+theory rising {
+  predict probe.phase = certified_root(t in range(diffusion, 6/5 * diffusion), slope(t))
+}
+claim enclosed : 32.97 d < certified_root(t in range(6/5 * diffusion, 3/2 * diffusion), slope(t)) < 32.99 d
+  by interval_enclosure
+compare point : located ~ wide
+  accept chi2 <= 4
+  by gaussian_ldlt
+compare graph : located ~ wide
+  accept chi2 <= 4
+  by consistency_graph
+compare far : displaced ~ wide
+  accept chi2 <= 4
+  by gaussian_ldlt
+compare unbracketed : located ~ rising
+  accept chi2 <= 4
+  by gaussian_ldlt
+"#;
+
+/// The SLSN magnitude slope changes sign once in [6/5, 3/2] diffusion times, about 32.98 d for a
+/// 2 ms, 1e14 G engine. Certifying it needs a strict sign of the magnitude's second derivative.
+#[test]
+fn certified_root_brackets_the_wide_slsn_peak() {
+    let store = std_store();
+    let report = checked(SLSN_PEAK, &store);
+    class(&report, "enclosed", "conditional_result");
+    for finding in ["point", "graph"] {
+        class(&report, finding, "compared");
+    }
+    class(&report, "far", "conflict");
+    violation(&report, "unbracketed");
+
+    let starved = plumb::evaluate::num::with_root_work_limit(64, || checked(SLSN_PEAK, &store));
+    for name in ["point", "enclosed"] {
+        let finding = &starved.findings[name];
+        assert!(
+            matches!(
+                &finding.disposition,
+                Disposition::Evaluated { outcome: Outcome::Unresolved { reason: UnresolvedReason::WorkLimit, detail } }
+                    if detail.contains("work limit ran out")
+            ),
+            "{name}: {finding:?}"
+        );
+    }
+    violation(&starved, "unbracketed");
 }
 
 #[test]

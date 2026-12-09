@@ -6,7 +6,7 @@ pub use plumb_domain::data::rational::q_from_str;
 use plumb_syntax::ast::{Decimal, TypeArg, UnitExpr};
 use plumb_syntax::ir::ResolvedUnit;
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::OnceLock;
 
 pub type Q = BigRational;
@@ -26,7 +26,38 @@ thread_local! {
     pub static QUADRATURE_CAPPED: Cell<bool> = const { Cell::new(false) };
     static QUADRATURE_STOP: Cell<Option<QuadratureStop>> = const { Cell::new(None) };
     static QUADRATURE_BUDGET: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
-    static LEIBNIZ_CAPPED: Cell<bool> = const { Cell::new(false) };
+    static ROOT_WORK: Cell<Option<usize>> = const { Cell::new(None) };
+    static ROOT_WORK_LIMIT: Cell<usize> = const { Cell::new(ROOT_WORK_UNITS) };
+}
+
+/// Integrand evaluations and slope cells one certified root may spend, nested roots included.
+const ROOT_WORK_UNITS: usize = 1 << 16;
+
+/// Runs `f` with a smaller certified root work allowance.
+#[doc(hidden)]
+pub fn with_root_work_limit<T>(units: usize, f: impl FnOnce() -> T) -> T {
+    struct Restore(usize);
+
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ROOT_WORK_LIMIT.set(self.0);
+        }
+    }
+
+    let _restore = Restore(ROOT_WORK_LIMIT.replace(units));
+    f()
+}
+
+fn spend_root_work(units: usize) -> bool {
+    let Some(remaining) = ROOT_WORK.get() else {
+        return true;
+    };
+    ROOT_WORK.set(Some(remaining.saturating_sub(units)));
+    remaining >= units
+}
+
+pub(super) fn root_work_spent() -> bool {
+    ROOT_WORK.get() == Some(0)
 }
 
 pub(super) fn with_quadrature_budget<T>(
@@ -2286,8 +2317,8 @@ impl Jet6 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RootFailure {
     Uncertified(&'static str),
-    /// The residual's slope reached the Leibniz panel limit without one strict sign.
-    PanelLimit,
+    /// The work allowance ran out while an integral kept the residual's slope undecided.
+    WorkLimit,
 }
 
 impl From<&'static str> for RootFailure {
@@ -2296,51 +2327,121 @@ impl From<&'static str> for RootFailure {
     }
 }
 
+const NO_STRICT_SLOPE: &str =
+    "could not certify a derivative with one strict sign throughout the bracket";
+const OPPOSITE_SIGNS: &str = "could not certify opposite endpoint signs";
+const SLOPE_SPLITS: u8 = 5;
+/// Integrals in the slope trade panels against cells, so their cells may split further.
+const INTEGRAL_SLOPE_SPLITS: u8 = 7;
+
+/// Covers the bracket with closed cells on which the slope has one common strict sign.
+/// Undecided cells are refined breadth first, so opposite signs are found before the finest cells.
+fn monotone_slope(
+    bracket: &Interval,
+    slope: &impl Fn(Interval) -> Option<RootSlope>,
+) -> Result<RootSlope, RootFailure> {
+    let mut pending = VecDeque::from([(bracket.clone(), 0)]);
+    let mut certified: Option<RootSlope> = None;
+    while let Some((cell, depth)) = pending.pop_front() {
+        if !spend_root_work(1) {
+            return Err(RootFailure::WorkLimit);
+        }
+        let before = ROOT_WORK.get();
+        let evaluated = slope(cell.clone());
+        let integrated = ROOT_WORK.get() != before;
+        let splits = match &evaluated {
+            Some(d) if !d.first.contains_zero() => {
+                let joined = match certified.take() {
+                    Some(c) if c.first.lo.is_positive() != d.first.lo.is_positive() => {
+                        return Err(NO_STRICT_SLOPE.into());
+                    }
+                    Some(c) => RootSlope {
+                        first: c.first.hull(&d.first),
+                        second: c.second.zip(d.second.as_ref()).map(|(a, b)| a.hull(b)),
+                    },
+                    None => RootSlope {
+                        first: d.first.clone(),
+                        second: d.second.clone(),
+                    },
+                };
+                certified = Some(joined);
+                continue;
+            }
+            Some(_) if integrated => INTEGRAL_SLOPE_SPLITS,
+            _ => SLOPE_SPLITS,
+        };
+        if root_work_spent() {
+            return Err(RootFailure::WorkLimit);
+        }
+        if depth >= splits {
+            return Err(if evaluated.is_some() && integrated {
+                RootFailure::WorkLimit
+            } else {
+                NO_STRICT_SLOPE.into()
+            });
+        }
+        let mid = cell.midpoint();
+        let left = (Interval::new(cell.lo.clone(), mid.clone()), depth + 1);
+        let right = (Interval::new(mid, cell.hi), depth + 1);
+        if evaluated.is_some() {
+            pending.extend([left, right]);
+        } else {
+            // A failed evaluation usually fails again, so reach the finest such cell first.
+            pending.push_front(right);
+            pending.push_front(left);
+        }
+    }
+    certified.ok_or_else(|| NO_STRICT_SLOPE.into())
+}
+
 pub(super) fn certified_root(
     lo: &Interval,
     hi: &Interval,
     residual: impl Fn(Interval) -> Option<Interval>,
     slope: impl Fn(Interval) -> Option<RootSlope>,
 ) -> Result<Interval, RootFailure> {
-    fn monotone_slope(
-        bracket: &Interval,
-        slope: &impl Fn(Interval) -> Option<RootSlope>,
-        depth: u8,
-    ) -> Option<RootSlope> {
-        if let Some(d) = slope(bracket.clone())
-            && !d.first.contains_zero()
-        {
-            return Some(d);
+    struct Restore;
+
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ROOT_WORK.set(None);
         }
-        if depth == 0 {
-            return None;
-        }
-        let mid = bracket.midpoint();
-        let left = monotone_slope(
-            &Interval::new(bracket.lo.clone(), mid.clone()),
-            slope,
-            depth - 1,
-        )?;
-        let right = monotone_slope(&Interval::new(mid, bracket.hi.clone()), slope, depth - 1)?;
-        let first = left.first.hull(&right.first);
-        (!first.contains_zero()).then(|| RootSlope {
-            first,
-            second: left.second.zip(right.second).map(|(a, b)| a.hull(&b)),
-        })
     }
 
     if lo.hi >= hi.lo {
         return Err("bracket endpoints are not strictly ordered".into());
     }
-    let mut bracket = Interval::new(lo.lo.clone(), hi.hi.clone());
-    LEIBNIZ_CAPPED.set(false);
-    let Some(derivative) = monotone_slope(&bracket, &slope, 5) else {
-        return Err(if LEIBNIZ_CAPPED.get() {
-            RootFailure::PanelLimit
-        } else {
-            "could not certify a derivative with one strict sign throughout the bracket".into()
-        });
+    // Nested roots draw on the allowance of the outermost one.
+    let _restore = ROOT_WORK.get().is_none().then(|| {
+        ROOT_WORK.set(Some(ROOT_WORK_LIMIT.get()));
+        Restore
+    });
+    let derivative = match monotone_slope(&Interval::new(lo.lo.clone(), hi.hi.clone()), &slope) {
+        Ok(derivative) => derivative,
+        Err(RootFailure::WorkLimit) => {
+            // A residual with one strict sign at both ends has no bracketed root to certify.
+            let sign = |x: &Interval| {
+                residual(x.clone())
+                    .filter(|r| !r.contains_zero())
+                    .map(|r| r.lo.is_positive())
+            };
+            return Err(match (sign(lo), sign(hi)) {
+                (Some(a), Some(b)) if a == b => OPPOSITE_SIGNS.into(),
+                _ => RootFailure::WorkLimit,
+            });
+        }
+        Err(failure) => return Err(failure),
     };
+    refine_root(lo, hi, &residual, derivative)
+}
+
+fn refine_root(
+    lo: &Interval,
+    hi: &Interval,
+    residual: &impl Fn(Interval) -> Option<Interval>,
+    derivative: RootSlope,
+) -> Result<Interval, RootFailure> {
+    let mut bracket = Interval::new(lo.lo.clone(), hi.hi.clone());
     let increasing = derivative.first.lo.is_positive();
     let signed = |x| -> Result<Interval, RootFailure> {
         let fx = residual(x).ok_or("residual is not defined throughout the bracket")?;
@@ -2349,7 +2450,7 @@ pub(super) fn certified_root(
     let left = signed(lo.clone())?;
     let right = signed(hi.clone())?;
     if left.hi.is_positive() || right.lo.is_negative() {
-        return Err("could not certify opposite endpoint signs".into());
+        return Err(OPPOSITE_SIGNS.into());
     }
     if left.is_zero() {
         return Ok(lo.clone());
@@ -2535,50 +2636,173 @@ where
     .ok()
 }
 
-const LEIBNIZ_FIRST_PANELS: i128 = 8;
-const LEIBNIZ_MAX_PANELS: i128 = 128;
-/// Refinement stops once the slope enclosure is this many times narrower than its magnitude.
+const LEIBNIZ_FIRST_PANELS: i128 = 4;
+const LEIBNIZ_MAX_PANELS: usize = 128;
+/// A coefficient is settled once its enclosure is this many times narrower than its magnitude.
 const LEIBNIZ_SETTLED_RATIO: i128 = 1024;
 pub(super) const LEIBNIZ_MOVING_LIMIT: &str = "certified_root cannot differentiate an integral whose limits move with the root variable; substitute t = a + (b - a) * u to integrate over fixed limits";
-pub(super) const LEIBNIZ_PANEL_LIMIT: &str = "certified_root: the slope of an integral in the residual kept both signs at the limit of 128 panels; narrow the bracket";
+pub(super) const ROOT_WORK_LIMIT_DETAIL: &str = "certified_root: the slope of an integral in the residual kept both signs when the root's work limit ran out; narrow the bracket";
+
+/// One panel `[u0, u1]` of the unit integration coordinate and the enclosures of its
+/// contribution to each Taylor coefficient in the root variable.
+struct LeibnizPanel {
+    u0: Q,
+    u1: Q,
+    terms: [Interval; 7],
+    /// The width of the midpoint terms of the value and slope, which splitting cannot remove.
+    floor: [Q; 2],
+}
+
+impl LeibnizPanel {
+    fn reducible(&self, k: usize) -> Q {
+        (self.terms[k].width() - &self.floor[k]).max(q_zero())
+    }
+}
 
 /// Leibniz rule for `integral(t in range(lo, hi), f(t, x))` with limits independent of `x`: each
-/// Taylor coefficient in `x` is the integral of the integrand's coefficient. `integrand` encloses
-/// the jet in `x` over an interval of `t`, so each panel contributes its width times that range.
-/// Panels double until the first derivative settles or stops narrowing.
+/// Taylor coefficient `g_k` in `x` is integrated separately. `range` encloses the jet in `x` over
+/// an interval of `t`, so a panel of width `h` contributes `h * g_k(panel)`. `at` evaluates the
+/// integrand at a jet in `t`, from which the panel also gets the midpoint rule
+/// `h * g_k(m) + h^3 / 24 * g_k''(panel)` for `k <= 2`, with `g_k''` taken along the unit
+/// coordinate. With `t = T + beta * s^2` the coefficient `k + 4` of the integrand is
+/// `[s^(k+4)] f + beta * [s^(k+2)] f_t + beta^2 / 2 * g_k'' + ...`, whose odd powers of `beta`
+/// cancel between `+beta` and `-beta`. Panels with the most refinable error in the value and
+/// slope bisect until that error is below the spread of the midpoint terms or the magnitude.
 pub fn leibniz_jet(
     lo: &Interval,
     hi: &Interval,
-    mut integrand: impl FnMut(Interval) -> Option<Jet6>,
-) -> Option<Jet6> {
+    range: impl Fn(Interval) -> Option<Jet6>,
+    at: impl Fn(Jet6) -> Option<Jet6>,
+) -> Result<Jet6, QuadratureFailure> {
     let span = hi.sub(lo);
-    let mut previous: Option<Q> = None;
-    let mut panels = LEIBNIZ_FIRST_PANELS;
-    loop {
-        let width = Interval::point(q_rat(1, panels));
-        let mut total = Jet6::constant(Interval::from_int(0));
-        for i in 0..panels {
-            let u = Interval::new(q_rat(i, panels), q_rat(i + 1, panels));
-            let jet = integrand(lo.interpolate(hi, &u))?;
-            total = total.add(&Jet6 {
-                c: std::array::from_fn(|k| jet.c[k].mul(&width)),
-            });
-        }
-        let spread = total.c[1].width();
-        let scale = total.c[1].lo.abs().max(total.c[1].hi.abs());
-        let settled = spread <= scale / q_int(LEIBNIZ_SETTLED_RATIO);
-        let stalled = previous.is_some_and(|p| &spread * q_int(4) > p * q_int(3));
-        if settled || stalled || panels >= LEIBNIZ_MAX_PANELS {
-            if !settled && !stalled {
-                LEIBNIZ_CAPPED.set(true);
+    let beta = Some(span.midpoint())
+        .filter(|beta| !beta.is_zero())
+        .unwrap_or_else(q_one);
+    let scale = span.div(&Interval::point(beta.clone())).map(|r| r.sq());
+    let evaluate = |f: &dyn Fn() -> Option<Jet6>| spend_root_work(1).then(f).flatten();
+    let panel = |u0: Q, u1: Q| -> Result<LeibnizPanel, QuadratureFailure> {
+        let h = &u1 - &u0;
+        let width = Interval::point(h.clone());
+        let cell = lo.interpolate(hi, &Interval::new(u0.clone(), u1.clone()));
+        let whole = evaluate(&|| range(cell.clone())).ok_or(QuadratureFailure::Undefined)?;
+        let mut terms = std::array::from_fn(|k| whole.c[k].mul(&width));
+        let mut floor = [q_zero(), q_zero()];
+        let middle = lo.interpolate(hi, &Interval::point((&u0 + &u1) / q_int(2)));
+        let directed = |sign: i128| {
+            let mut t = Jet6::constant(cell.clone());
+            t.c[2] = Interval::point(&beta * q_int(sign));
+            evaluate(&|| at(t.clone()))
+        };
+        let refined = scale.as_ref().and_then(|scale| {
+            let mid = evaluate(&|| at(Jet6::constant(middle.clone())))?;
+            Some((scale, mid, directed(1)?, directed(-1)?))
+        });
+        if let Some((scale, mid, up, down)) = refined {
+            let cube = Interval::point(h.pow(3) / q_int(24));
+            for k in 0..3 {
+                let curvature = up.c[k + 4]
+                    .add(&down.c[k + 4])
+                    .sub(&whole.c[k + 4].mul(&Interval::from_int(2)))
+                    .mul(scale);
+                let value = mid.c[k].mul(&width);
+                if let Some(floor) = floor.get_mut(k) {
+                    *floor = value.width();
+                }
+                terms[k] = terms[k]
+                    .intersection(&value.add(&cube.mul(&curvature)))
+                    .ok_or(QuadratureFailure::InconsistentEnclosure)?;
             }
-            return Some(Jet6 {
-                c: std::array::from_fn(|k| total.c[k].mul(&span)),
-            });
         }
-        previous = Some(spread);
-        panels *= 2;
-    }
+        Ok(LeibnizPanel {
+            u0,
+            u1,
+            terms,
+            floor,
+        })
+    };
+    let mut panels = (0..LEIBNIZ_FIRST_PANELS)
+        .map(|i| {
+            panel(
+                q_rat(i, LEIBNIZ_FIRST_PANELS),
+                q_rat(i + 1, LEIBNIZ_FIRST_PANELS),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut previous: Option<([Interval; 7], Q)> = None;
+    let totals = loop {
+        let mut totals: [Interval; 7] = std::array::from_fn(|k| {
+            panels
+                .iter()
+                .fold(Interval::from_int(0), |acc, p| acc.add(&p.terms[k]))
+        });
+        if let Some((before, _)) = &previous {
+            for (total, before) in totals.iter_mut().zip(before) {
+                *total = total
+                    .intersection(before)
+                    .ok_or(QuadratureFailure::InconsistentEnclosure)?;
+            }
+        }
+        // The error each coefficient may keep: a share of its unremovable spread, or of its magnitude.
+        let allowed: [Q; 2] = std::array::from_fn(|k| {
+            let floor = panels.iter().fold(q_zero(), |acc, p| acc + &p.floor[k]);
+            let magnitude = totals[k].lo.abs().max(totals[k].hi.abs());
+            (floor / q_int(FLOOR_SHARE)).max(magnitude / q_int(LEIBNIZ_SETTLED_RATIO))
+        });
+        // Each panel's refinable error relative to what its coefficient may keep; zero once settled.
+        let share = |p: &LeibnizPanel| {
+            (0..2)
+                .filter(|&k| allowed[k].is_positive())
+                .map(|k| p.reducible(k) / &allowed[k])
+                .fold(q_zero(), Q::max)
+        };
+        let excess = panels.iter().fold(q_zero(), |acc, p| acc + share(p));
+        let stalled = previous
+            .as_ref()
+            .is_some_and(|(_, before)| &excess * q_int(4) > before * q_int(3));
+        let count = q_int(panels.len() as i128);
+        let mut splits: Vec<_> = panels
+            .iter()
+            .enumerate()
+            .map(|(index, p)| (index, share(p)))
+            .filter(|(_, share)| share * &count > q_one())
+            .collect();
+        let capacity = LEIBNIZ_MAX_PANELS - panels.len();
+        if excess <= q_one() || stalled || splits.is_empty() || capacity == 0 || root_work_spent() {
+            break totals;
+        }
+        if splits.len() > capacity {
+            splits.sort_unstable_by(|(i, a), (j, b)| b.cmp(a).then(i.cmp(j)));
+            splits.truncate(capacity);
+            splits.sort_unstable_by_key(|(index, _)| *index);
+        }
+        let mut splits = splits.into_iter().map(|(index, _)| index).peekable();
+        let mut next = Vec::with_capacity(panels.len() + capacity);
+        let mut incomplete = false;
+        for (index, p) in panels.into_iter().enumerate() {
+            if incomplete || splits.next_if_eq(&index).is_none() {
+                next.push(p);
+                continue;
+            }
+            let mid = (&p.u0 + &p.u1) / q_int(2);
+            match (panel(p.u0.clone(), mid.clone()), panel(mid, p.u1.clone())) {
+                (Ok(left), Ok(right)) => next.extend([left, right]),
+                (Err(QuadratureFailure::InconsistentEnclosure), _)
+                | (_, Err(QuadratureFailure::InconsistentEnclosure)) => {
+                    return Err(QuadratureFailure::InconsistentEnclosure);
+                }
+                // A narrower panel can fail only when the work allowance runs out.
+                _ => {
+                    incomplete = true;
+                    next.push(p);
+                }
+            }
+        }
+        panels = next;
+        previous = Some((totals, excess));
+    };
+    Ok(Jet6 {
+        c: std::array::from_fn(|k| totals[k].mul(&span).round_outward(interval_bits())),
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

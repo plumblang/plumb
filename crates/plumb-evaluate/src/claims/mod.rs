@@ -3036,18 +3036,25 @@ impl Scalar {
         if !lo.is_constant() || !hi.is_constant() {
             return None;
         }
-        crate::num::leibniz_jet(&lo.c[0], &hi.c[0], |t| {
+        let integrand = |t: Jet6| {
             body.jet_in(
                 &|n| {
                     if n == variable {
-                        Some(Jet6::constant(t.clone()))
+                        Some(t.clone())
                     } else {
                         vars(n)
                     }
                 },
                 true,
             )
-        })
+        };
+        crate::num::leibniz_jet(
+            &lo.c[0],
+            &hi.c[0],
+            |t| integrand(Jet6::constant(t)),
+            integrand,
+        )
+        .ok()
     }
 
     fn children(&self) -> &[Self] {
@@ -3511,8 +3518,8 @@ impl IntervalEvaluation<'_> {
         );
         match root {
             Ok(root) => Some(root),
-            Err(crate::num::RootFailure::PanelLimit) => {
-                self.record(Err(Failure::WorkLimit(crate::num::LEIBNIZ_PANEL_LIMIT)))
+            Err(crate::num::RootFailure::WorkLimit) => {
+                self.record(Err(Failure::WorkLimit(crate::num::ROOT_WORK_LIMIT_DETAIL)))
             }
             Err(_) => {
                 // Slope certification can fail before the first residual sample.

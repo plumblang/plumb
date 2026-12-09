@@ -990,7 +990,7 @@ pub(super) fn root_slope_integral<T: Field>(
         cx.root_slope_used_quadrature.set(true);
         T::leibniz(&a.iv(), &b.iv(), |t| {
             let mut local = env.clone();
-            local.insert(var.to_string(), lift(Real::from_interval(t))?);
+            local.insert(var.to_string(), t);
             eval(&local)
         })
         .unwrap_or_else(|| Err(domain()))
@@ -1090,7 +1090,7 @@ pub(super) fn root_value<T: Field>(
             return error;
         }
         let crate::num::RootFailure::Uncertified(e) = e else {
-            return EvalError::WorkLimit(crate::num::LEIBNIZ_PANEL_LIMIT.into());
+            return EvalError::WorkLimit(crate::num::ROOT_WORK_LIMIT_DETAIL.into());
         };
         let detail = format!("certified_root: {e}");
         // Parameter widths affect the error classification only. Reading them on a successful
@@ -1268,12 +1268,12 @@ pub trait Field: Clone + 'static {
     fn center(&self) -> Option<Self> {
         Some(self.clone())
     }
-    /// Differentiates under the integral sign; `panel` evaluates the integrand over an interval of
-    /// the integration variable. Only Taylor jets carry a variable to differentiate in.
+    /// Differentiates under the integral sign; `integrand` evaluates the body at a value of the
+    /// integration variable. Only Taylor jets carry a variable to differentiate in.
     fn leibniz(
         _lo: &Interval,
         _hi: &Interval,
-        _panel: impl Fn(Interval) -> EvalResult<Self>,
+        _integrand: impl Fn(Self) -> EvalResult<Self>,
     ) -> Option<EvalResult<Self>> {
         None
     }
@@ -1593,24 +1593,39 @@ impl Field for BJet {
     fn leibniz(
         lo: &Interval,
         hi: &Interval,
-        panel: impl Fn(Interval) -> EvalResult<Self>,
+        integrand: impl Fn(Self) -> EvalResult<Self>,
     ) -> Option<EvalResult<Self>> {
         let failure = RefCell::new(None);
         let vector = Cell::new(false);
-        let jet = crate::num::leibniz_jet(lo, hi, |t| {
-            let jet = quadrature_sample(panel(t), &failure)?.into_scalar();
-            vector.set(jet.is_none());
-            jet
-        });
-        Some(jet.map(Self::new).ok_or_else(|| {
-            failure.into_inner().unwrap_or_else(|| {
-                if vector.get() {
-                    "certified_root needs a scalar integrand".into()
-                } else {
-                    domain()
-                }
-            })
-        }))
+        let jet = crate::num::leibniz_jet(
+            lo,
+            hi,
+            |t| {
+                let sample = integrand(Self::new(Jet6::constant(t)));
+                let jet = quadrature_sample(sample, &failure)?.into_scalar();
+                vector.set(jet.is_none());
+                jet
+            },
+            // Midpoint terms only tighten the panel enclosure, so their failures are not reported.
+            |t| integrand(Self::new(t)).ok()?.into_scalar(),
+        );
+        Some(match jet {
+            Ok(jet) => Ok(Self::new(jet)),
+            Err(crate::num::QuadratureFailure::InconsistentEnclosure) => Err(EvalError::Domain(
+                crate::num::QuadratureFailure::INCONSISTENT_DETAIL.into(),
+            )),
+            Err(crate::num::QuadratureFailure::Undefined) => {
+                Err(failure.into_inner().unwrap_or_else(|| {
+                    if vector.get() {
+                        "certified_root needs a scalar integrand".into()
+                    } else if crate::num::root_work_spent() {
+                        EvalError::WorkLimit(crate::num::ROOT_WORK_LIMIT_DETAIL.into())
+                    } else {
+                        domain()
+                    }
+                }))
+            }
+        })
     }
     fn recall(memo: &RefCell<BTreeMap<String, V>>, key: &str) -> Option<Self> {
         let memo_key = format!("jet:{key}");
