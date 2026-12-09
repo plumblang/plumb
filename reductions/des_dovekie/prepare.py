@@ -1,9 +1,10 @@
-"""Stage the DES-Dovekie split-bin likelihood in covariance form."""
+"""Stage the DES-Dovekie split-bin likelihood with its released precision."""
 
 import argparse
 import hashlib
 import json
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
@@ -39,37 +40,19 @@ def load(cache):
     return rows, precision
 
 
-def stage_precision(dest, precision, design, response):
-    # Loss of (Wy, WX, W) is exactly that of (y, X, W^-1) for SPD W.
-    # Multiply the pinned binary values as dyadics to preserve the identity.
-    def scaled(values):
-        ratios = [float(value).as_integer_ratio() for value in values.flat]
-        denominator = max(d for _, d in ratios)
-        num = np.array([n * (denominator // d) for n, d in ratios], dtype=object)
-        return num.reshape(values.shape), denominator
-
-    w, w_den = scaled(precision)
-    y, y_den = scaled(response)
-    wx = [w[:, members != 0].sum(axis=1) for members in design.T]
-    wy = w @ y
-    with (dest / "design.csv").open("w") as stream:
-        for col in wx:
-            stream.write(",".join(dyadic(n, w_den) for n in col) + "\n")
+def stage(dest, precision, design, response):
     labels = [f"dovekie_{i:04d}" for i in range(len(response))]
     axis_path = dest / "rows.json"
     axis(axis_path, labels, ["dovekie_replay.equation"] * len(labels))
-    table = dict(schema_version="plumb.table/v1", id="weighted_moduli",
+    with (dest / "design.csv").open("w") as stream:
+        for col in design.T:
+            stream.write(",".join(map(str, col)) + "\n")
+    table = dict(schema_version="plumb.table/v1", id="distance_moduli",
                  axis_manifest_sha256=hashlib.sha256(axis_path.read_bytes()).hexdigest(),
-                 columns=["value"], rows=[dict(label=label, values={"value": dyadic(n, w_den * y_den)})
-                                          for label, n in zip(labels, wy, strict=True)])
+                 columns=["value"], rows=[dict(label=label, values={"value": f"{Decimal(value):f}"})
+                                          for label, value in zip(labels, response, strict=True)])
     (dest / "response.json").write_text(json.dumps(table, separators=(",", ":")) + "\n")
     write_image(dest, "precision", precision)
-
-
-def dyadic(n, d):
-    k = d.bit_length() - 1
-    digits = str(abs(n) * 5**k).zfill(k + 1)
-    return ("-" if n < 0 else "") + (digits[:-k] + "." + digits[-k:] if k else digits)
 
 
 def observations(cache):
@@ -95,7 +78,7 @@ def prepare(cache):
     dest = ROOT / "data"
     dest.mkdir(exist_ok=True)
     axis(dest / "bins.json", (item["id"] for item in items), (item["role"] for item in items))
-    stage_precision(dest, precision, design, response)
+    stage(dest, precision, design, response)
     print("DES-Dovekie bin counts", design.sum(axis=0).tolist())
 
 

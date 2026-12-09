@@ -1,7 +1,9 @@
 """Verify the native split and DES marginal against an independent precision solve."""
 
 import argparse
+import json
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +21,11 @@ def verify(cache, plumb):
     factors = native_check(plumb, ROOT, "dovekie")
     _, precision, raw_design, response = observations(cache)
     np.testing.assert_array_equal(fits.getdata(artifacts / "precision.fits"), precision)
+    staged_design = np.loadtxt(artifacts / "design.csv", delimiter=",", dtype=int)
+    np.testing.assert_array_equal(staged_design, raw_design.T)
+    staged = json.loads((artifacts / "response.json").read_text())["rows"]
+    if [Fraction(row["values"]["value"]) for row in staged] != [Fraction(v) for v in response]:
+        raise ValueError("Staged response differs from the centered moduli")
     whitening = cholesky(precision)
     y = whitening @ response
     design = whitening @ raw_design

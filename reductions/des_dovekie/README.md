@@ -10,23 +10,16 @@ last 16 coordinates of the joint result. It retains information from both
 surveys and its covariance is the principal submatrix of the 22-bin
 covariance.
 
-Plumb's GLS takes covariance. In numerical magnitude coordinates, $W$
-denotes the entries of the released precision in mag⁻². For the centered
-response $y$ and bin design $X$, preparation stages $Wy$, $WX$, and covariance
-$W$. The transformed response and covariance are expressed in mag and mag².
-After Plumb certifies
-that $W$ is positive definite, the exact identity
-
-$$
-(Wy - WXq)^T W^{-1}(Wy - WXq) = (y - Xq)^T W(y - Xq)
-$$
-
-preserves the estimator, covariance, minimum χ² and degrees of freedom.
+In numerical magnitude coordinates, $W$ denotes the entries of the released
+precision in mag⁻². For the centered response $y$ and the 0/1 bin design $X$,
+the reduction states `noise gaussian(precision = released_precision)` directly
+on $(y, X, W)$. Plumb certifies that $W$ is positive definite and minimizes
+$(y - Xq)^T W (y - Xq)$ without inverting $W$.
 The NPZ entries are binary32 and the staged response is binary64.
-Preparation multiplies these values as exact dyadic rationals and writes
-the original $W$ entries losslessly into FITS. The independent verifier
-whitens the original response and design with a Cholesky factor of $W$ and
-checks the native fit against an SVD solve and the std data.
+Preparation writes the original $W$ entries losslessly into FITS and each
+response entry as the exact decimal expansion of its binary64 value. The
+independent verifier whitens the response and design with a Cholesky factor of
+$W$ and checks the native fit against an SVD solve and the std data.
 
 ## Replay
 

@@ -3,9 +3,10 @@
   "modules": {
     "dovekie": {
       "path": "dovekie.plumb",
-      "sha256": "568d253a3b3598f44260008c6d79c8e785f6764fd8efd8f6fe850383583274a4",
-      "byte_length": 3579,
-      "revision": 1,
+      "sha256": "deeec2a74a8c68ab0d419526b884bca9673644d9f21769c63c011e5057dc0aee",
+      "byte_length": 3567,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.flrw",
         "std.astronomy.supernovae.des_dovekie"
@@ -27,8 +28,8 @@
     },
     "data/design.csv": {
       "path": "data/design.csv",
-      "sha256": "8bcf0285954f448219192d9210a59ae6d93501fa7dfb9db86080f32c9baffb07",
-      "byte_length": 3349616
+      "sha256": "4fcc43579dd13387e6fe186e3046330501e50fd3184e7f8cb94e2f2206cbc7e0",
+      "byte_length": 80080
     },
     "data/precision.fits": {
       "path": "data/precision.fits",
@@ -37,8 +38,8 @@
     },
     "data/response.json": {
       "path": "data/response.json",
-      "sha256": "57188a4f081baee1bd43df6493bb48c8e3d9794ec1e2f75d40ca9436f7e3f64e",
-      "byte_length": 322710
+      "sha256": "ca6b511c8cdb5b5ee9dc35e07de49fb258e8ce5fc165a20ae610d466268ca999",
+      "byte_length": 173268
     },
     "data/rows.json": {
       "path": "data/rows.json",
