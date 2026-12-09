@@ -6,7 +6,7 @@ import std.cosmology.cpl
 -- L = -6(w0+wa) log(x) + 3 wa (x²-1). The radiation model is the analytic single-momentum
 -- interpolation in std.cosmology.recombination, with one massive species.
 -- Certified in this file: massive-neutrino square-root branches, contour modulus bounds and
--- zero-free references on both panels, rounded GL8 moment defects and the 34 Mpc error bound.
+-- zero-free references on both panels, GL8 moment defects and the 34 Mpc error bound.
 -- Premised: math.bernstein_boundary_bound and math.bernstein_chebyshev_moments (std.math.quadrature).
 def early_start_min = 0.029
 

@@ -1316,7 +1316,8 @@ theory proposal extends reference {
             memo.audit(&library, EXTENSION, &store, |_| {}),
             activity(1, 0, 1)
         );
-        let contaminations: [(&str, fn(&mut Prepared)); 3] = [
+        type Contaminate = fn(&mut Prepared);
+        let contaminations: [(&str, Contaminate); 3] = [
             ("a candidate referee file", |prepared| {
                 prepared.program.resolved.candidate_files.insert(FileId(1));
             }),

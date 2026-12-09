@@ -1562,10 +1562,10 @@
     },
     "std.cosmology.cpl": {
       "path": "cosmology/cpl.plumb",
-      "sha256": "b6a477089128c92f633328539f391a39215fdc9403105acb5bdad24a8951fd41",
-      "byte_length": 3827,
-      "revision": 8,
-      "supersedes": 7,
+      "sha256": "dc30b356abe65140a452110aa78522507d6d41603188ba1a6c2048f09c8c8afe",
+      "byte_length": 3849,
+      "revision": 9,
+      "supersedes": 8,
       "imports": [
         "std.cosmology.recombination",
         "std.math.quadrature"
