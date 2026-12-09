@@ -1301,16 +1301,12 @@ impl<'a> Kernel<'a> {
                 if shifts.iter().all(Vec::is_empty) {
                     runs
                 } else {
-                    // The residual is observation minus prediction, so the theory's shifts enter negated.
                     combined = runs
                         .iter()
                         .zip(shifts)
                         .map(|(r, boxes)| {
                             let mut shifted = r.clone();
-                            shifted.boxes.extend(boxes.into_iter().map(|bx| BoxTerm {
-                                weights: bx.weights.iter().map(|w| -w).collect(),
-                                ..bx
-                            }));
+                            shifted.subtract_prediction_shifts(boxes);
                             shifted
                         })
                         .collect();

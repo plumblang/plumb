@@ -2840,7 +2840,8 @@ impl<'a> Kernel<'a> {
     }
 
     /// The bounded systematics a theory's predictions carry, weighted on the rows of `run` they
-    /// produce, in `run`'s units like an observation's `shared` stage.
+    /// produce. Half-widths are in `run`'s units like an observation's `shared` stage, and the
+    /// weights convert them into each row's unit, which differs per row in a joint factor view.
     pub(super) fn theory_boxes(
         &self,
         ctx: &Ctx<'_>,
@@ -2885,15 +2886,15 @@ impl<'a> Kernel<'a> {
                         producer.arm.label.dotted()
                     ))
                 })?;
-                boxes[at].weights[i] += weight;
+                boxes[at].weights[i] += weight * unit_ratio(&run.scale, run.row_unit(i))?;
             }
         }
         Ok(boxes)
     }
 
-    /// Only Gaussian comparisons and exclusion contours carry a theory's bounded systematics, and
-    /// only on the role the prediction produces: a rule or a sibling arm reading that role would
-    /// move with it unbounded.
+    /// Only Gaussian comparisons, consistency graphs and exclusion contours carry a theory's
+    /// bounded systematics, and only on the role the prediction produces: a rule or a sibling arm
+    /// reading that role would move with it unbounded.
     pub(super) fn gate_theory_shifts(&self, plan: &Plan<'_>) -> Run<()> {
         let shifted: BTreeMap<&str, String> = plan
             .producers()
@@ -2904,7 +2905,7 @@ impl<'a> Kernel<'a> {
         };
         if !matches!(
             self.method(),
-            "gaussian_ldlt" | "bounded_gaussian" | "exclusion_contour"
+            "gaussian_ldlt" | "bounded_gaussian" | "consistency_graph" | "exclusion_contour"
         ) {
             return Err(Halt::Blocked(
                 RefusalReason::UnconsumedBias,

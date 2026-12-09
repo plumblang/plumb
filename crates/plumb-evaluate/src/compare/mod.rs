@@ -940,6 +940,39 @@ impl ObsRun {
         self.row_units.get(i).unwrap_or(&self.scale)
     }
 
+    /// The residual is observation minus prediction, so a prediction's bounded shifts enter
+    /// negated and pool with the observation's shifts of the same systematic. A systematic that
+    /// cancels exactly on every selected row leaves no term.
+    fn subtract_prediction_shifts(&mut self, shifts: Vec<BoxTerm>) {
+        for shift in shifts {
+            let negated: Vec<Q> = shift.weights.iter().map(|w| -w).collect();
+            let Some(at) = self
+                .boxes
+                .iter()
+                .position(|b| b.key == shift.key && b.bound == shift.bound)
+            else {
+                self.boxes.push(BoxTerm {
+                    weights: negated,
+                    ..shift
+                });
+                continue;
+            };
+            let term = &mut self.boxes[at];
+            term.strict |= shift.strict;
+            if shift.inner_fraction < term.inner_fraction {
+                term.inner_fraction = shift.inner_fraction;
+            }
+            for (w, n) in term.weights.iter_mut().zip(negated) {
+                *w += n;
+            }
+            if !self.response_radii.contains_key(&term.key)
+                && self.selected.iter().all(|&i| term.weights[i].is_zero())
+            {
+                self.boxes.remove(at);
+            }
+        }
+    }
+
     /// Pushes earlier systematic responses and noise through an affine transform with per-row slopes.
     fn rescale(&mut self, slopes: &[Q]) -> Run<()> {
         if slopes.iter().any(|s| !s.is_one()) {

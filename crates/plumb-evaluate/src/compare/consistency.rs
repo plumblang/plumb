@@ -6347,9 +6347,13 @@ fn evaluate<'k>(
         super::rule_validity::model_coordinate(&domain, plan, role)
     })?;
     ctx.model_coordinates = coordinates;
-    let runs = kernel.forward_observations(&ctx, &observed, &model, memo)?;
+    let mut runs = kernel.forward_observations(&ctx, &observed, &model, memo)?;
     memo.stop_after_routing(&kernel.cmp.name)?;
     budget.add_calibrated(kernel, blocks, &runs)?;
+    for run in &mut runs {
+        let shifts = kernel.theory_boxes(&ctx, run, plan)?;
+        run.subtract_prediction_shifts(shifts);
+    }
     super::systematics::gate(&runs)?;
     kernel.gate_forward_models(&observed, &runs, planned)?;
     let structured_predictions = super::super::graph::has_structured_predictions(kernel.p, plan);

@@ -909,9 +909,6 @@ compare cancelled_error : same_shift ~ decay
   at k = 0.75
   accept chi2 <= 9
   by bounded_gaussian
-compare graph_error : one_error_high ~ decay
-  accept chi2 <= 9
-  by consistency_graph
 role demo.log_survival : Dimensionless
 rule log_of_survival : (demo.survival) -> demo.log_survival = ln(survival)
 measurement log_reading : demo.log_survival = -0.75 +- 0.01 assuming stat.gaussian_reading
@@ -947,14 +944,12 @@ fn a_theory_carries_its_certified_surrogate_error_as_a_bounded_shift() {
     expect(&report, "outside_error", "conflict");
     // The same shift on the reading and on the prediction cancels in their residual.
     expect(&report, "cancelled_error", "compared");
-    for name in ["graph_error", "through_rule"] {
-        refused(&report, name, RefusalReason::UnconsumedBias);
-        assert!(
-            detail(&report, name).contains("decay_surrogate_error"),
-            "{name}: {}",
-            detail(&report, name)
-        );
-    }
+    refused(&report, "through_rule", RefusalReason::UnconsumedBias);
+    assert!(
+        detail(&report, "through_rule").contains("decay_surrogate_error"),
+        "{}",
+        detail(&report, "through_rule")
+    );
 
     let full = format!("{DOWNSTREAM}{SHIFTED_READINGS}");
     for (source, wanted) in [
@@ -1300,6 +1295,120 @@ fn gaussian_ldlt_and_exclusion_contour_carry_and_cancel_theory_shifts() {
         "contour_limit_pass",
         "contour_interval_pass",
     ] {
+        assert!(
+            report.findings[name]
+                .assumptions
+                .assumptions
+                .contains_key("numeric.decay_surrogate"),
+            "{name}: {:?}",
+            report.findings[name].assumptions
+        );
+    }
+}
+
+// The readings of LDLT_AND_CONTOUR_SHIFTS: on the surrogate, 4 and 7 sigma above it, and 2 and 4
+// sigma above it with the same shift. The certified error spans 2 sigma.
+const GRAPH_SHIFTS: &str = r#"
+compare graph_within_error : ldlt_on_surrogate ~ decay
+  at k = 0.75
+  accept chi2 <= 9
+  by consistency_graph
+compare graph_rescued_by_error : ldlt_four_sigma ~ decay
+  at k = 0.75
+  accept chi2 <= 9
+  by consistency_graph
+compare graph_outside_error : ldlt_seven_sigma ~ decay
+  at k = 0.75
+  accept chi2 <= 9
+  by consistency_graph
+compare graph_cancelled_pass : ldlt_two_sigma_shared ~ decay
+  at k = 0.75
+  accept chi2 <= 9
+  by consistency_graph
+compare graph_cancelled_conflict : ldlt_four_sigma_shared ~ decay
+  at k = 0.75
+  accept chi2 <= 9
+  by consistency_graph
+compare graph_through_rule : log_reading ~ decay
+  at k = 0.75
+  accept chi2 <= 4
+  by consistency_graph
+compare bound_has_no_shift_term : ldlt_on_surrogate ~ decay
+  at k = 0.75
+  accept excess <= 10
+  by gaussian_bound
+
+-- Over k in [0.5, 1] the prediction tops out at 0.6065; the shift spans 2 sigma.
+bounded wide_error: abs(delta) <= 0.02
+theory decay_wide {
+  k : Dimensionless in [0.5, 1]
+  predict demo.survival = decay_hat(1, k) shared wide_error along 1
+}
+measurement within_range : demo.survival = 0.5 +- 0.01 assuming stat.gaussian_reading
+measurement four_sigma_above_range : demo.survival = 0.6465 +- 0.01 assuming stat.gaussian_reading
+measurement six_sigma_above_range : demo.survival = 0.6665 +- 0.01 assuming stat.gaussian_reading
+compare graph_free_pass : within_range ~ decay_wide
+  accept chi2 <= 9
+  by consistency_graph
+compare graph_free_rescued : four_sigma_above_range ~ decay_wide
+  accept chi2 <= 9
+  by consistency_graph
+compare graph_free_conflict : six_sigma_above_range ~ decay_wide
+  accept chi2 <= 9
+  by consistency_graph
+"#;
+
+#[test]
+fn consistency_graph_carries_and_cancels_theory_shifts() {
+    let report = check(
+        &[SourceFile::new(
+            "main.plumb",
+            format!("{DOWNSTREAM}{SHIFTED_READINGS}{LDLT_AND_CONTOUR_SHIFTS}{GRAPH_SHIFTS}"),
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+
+    for name in [
+        "graph_within_error",
+        "graph_cancelled_pass",
+        "graph_free_pass",
+    ] {
+        expect(&report, name, "compared");
+    }
+    // Without the shift chi2 = 16; the worst-case shift of 2 sigma brings it to 4, never in quadrature.
+    for (name, systematic) in [
+        ("graph_rescued_by_error", "decay_surrogate_error"),
+        ("graph_free_rescued", "wide_error"),
+    ] {
+        assert!(
+            matches!(
+                &report.findings[name].disposition,
+                Disposition::Evaluated {
+                    outcome: Outcome::SystematicsLimited { limited_by, .. }
+                } if limited_by.iter().any(|label| label.contains(systematic))
+            ),
+            "{name}: {:?}",
+            report.findings[name]
+        );
+    }
+    // The shift reaches 2 of 7 or 6 sigma; on both sides it cancels and leaves 4 sigma.
+    for name in [
+        "graph_outside_error",
+        "graph_cancelled_conflict",
+        "graph_free_conflict",
+    ] {
+        expect(&report, name, "conflict");
+    }
+    for name in ["graph_through_rule", "bound_has_no_shift_term"] {
+        refused(&report, name, RefusalReason::UnconsumedBias);
+        assert!(
+            detail(&report, name).contains("decay_surrogate_error"),
+            "{name}: {}",
+            detail(&report, name)
+        );
+    }
+    for name in ["graph_within_error", "graph_rescued_by_error"] {
         assert!(
             report.findings[name]
                 .assumptions
