@@ -890,9 +890,9 @@ measurement magnitudes"#,
     assert_eq!(f.measures["dof"], "182");
 }
 
-#[test]
-fn mixed_unit_fit_view_uses_each_emitted_role() {
-    let src = SOURCE
+/// A fit view whose rows keep their own units: `M_B` in mag and `flow` in km.
+fn mixed_unit_source() -> String {
+    SOURCE
         .replace(
             "role phot.magnitude: mag",
             "role phot.magnitude: mag\nrole geo.length: km",
@@ -900,23 +900,107 @@ fn mixed_unit_fit_view_uses_each_emitted_role() {
         .replace(
             "flow: phot.magnitude = q[\"M_B\"] - q[\"scale\"]",
             "flow: geo.length = q[\"scale\"]",
-        );
-    let src = src
-        + r#"
+        )
+}
+fn mixed_unit_case(src: &str) -> Case {
+    let mut params: serde_json::Value = serde_json::from_slice(&axis(&["M_B", "scale"])).unwrap();
+    params["items"][1]["role"] = "geo.length".into();
+    params["items"][1]["unit"] = "km".into();
+    case(src).with_artifact("parameters", serde_json::to_vec(&params).unwrap())
+}
+
+#[test]
+fn mixed_unit_fit_view_uses_each_emitted_role() {
+    let r = mixed_unit_case(
+        &(mixed_unit_source()
+            + r#"
 theory flat {predict phot.magnitude = 1 mag predict geo.length = 0 m}
 theory shifted {predict phot.magnitude = 1 mag predict geo.length = 1000 m}
 compare both: ladder.summary ~ flat accept chi2 < 1 by gaussian_ldlt
 compare mixed_shift: ladder.summary ~ shifted accept chi2 < 1 by gaussian_ldlt
-"#;
-    let mut params: serde_json::Value = serde_json::from_slice(&axis(&["M_B", "scale"])).unwrap();
-    params["items"][1]["role"] = "geo.length".into();
-    params["items"][1]["unit"] = "km".into();
-    let r = case(&src)
-        .with_artifact("parameters", serde_json::to_vec(&params).unwrap())
-        .check();
+"#),
+    )
+    .check();
     r.assert_clean();
     r.assert_class("both", "compared");
     r.assert_conflict("mixed_shift", ConflictKind::CertifiedEnclosure);
+}
+
+#[test]
+fn a_theory_shift_on_a_mixed_unit_fit_view_uses_the_row_unit() {
+    // chi2 = 5 r^2 on the km row: a 100 m box around 50 m passes, a 2.5 km box around 3 km
+    // leaves r >= 0.5 km.
+    let r = mixed_unit_case(
+        &(mixed_unit_source()
+            + r#"
+assumption numeric.length_model: NumericalApproximation "The length surrogate stays within its error."
+bounded near_error: abs(delta) <= 100 m assuming numeric.length_model
+bounded far_error: abs(delta) <= 2500 m assuming numeric.length_model
+bounded open_error: abs(delta) <= inf assuming numeric.length_model
+theory near {predict phot.magnitude = 1 mag predict geo.length = 50 m shared near_error along 1}
+theory far {predict phot.magnitude = 1 mag predict geo.length = 3000 m shared far_error along 1}
+theory unbounded {predict phot.magnitude = 1 mag predict geo.length = 50 m shared open_error along 1}
+compare within_box: ladder.summary ~ near accept chi2 < 1 by gaussian_ldlt
+compare beyond_box: ladder.summary ~ far accept chi2 < 1 by gaussian_ldlt
+compare unbounded_box: ladder.summary ~ unbounded accept chi2 < 1 by gaussian_ldlt
+"#),
+    )
+    .check();
+    r.assert_clean();
+    r.assert_class("within_box", "compared");
+    r.assert_conflict("beyond_box", ConflictKind::CertifiedEnclosure);
+    assert_eq!(
+        r.measure("beyond_box", "chi2.lo"),
+        crate::support::rat(5, 4)
+    );
+    r.assert_class("unbounded_box", "unresolved");
+}
+#[test]
+fn a_theory_shift_pools_with_the_same_systematic_on_a_fit_factor() {
+    use crate::support::rat;
+    let theories = |magnitude: &str, extra: &str| {
+        format!(
+            "theory same {{predict phot.magnitude = {magnitude} shared drift along 1{extra}}}\n\
+             theory opposite {{predict phot.magnitude = {magnitude} shared drift along -1{extra}}}\n"
+        )
+    };
+    // h = 1 mag with variance 1/2 and a drift response of 0.1 mag: the same shift cancels
+    // exactly, the opposite one doubles.
+    let scalar = systematic_source()
+        .replace("shared zp along response", "shared drift along response")
+        + &theories("1.5 mag", "")
+        + r#"
+measurement wrapped: phot.magnitude { value ladder.h }
+compare factor_same: ladder.h ~ same accept chi2 < 1 by gaussian_ldlt
+compare factor_opposite: ladder.h ~ opposite accept chi2 < 1 by gaussian_ldlt
+compare wrapped_same: wrapped ~ same accept chi2 < 1 by gaussian_ldlt
+compare wrapped_opposite: wrapped ~ opposite accept chi2 < 1 by gaussian_ldlt
+"#;
+    let scalar = systematic_case(&scalar, [1., 1.]).check();
+    // On the mag and km view the drift moves M_B alone and chi2 = 3 r^2.
+    let view = mixed_unit_source().replace(
+        "noise gaussian(sigma = 1 mag)",
+        "shared drift along 1 noise gaussian(sigma = 1 mag)",
+    ) + &theories("1.3 mag", " predict geo.length = 0 m")
+        + r#"
+assumption calib.zero: CalibrationAndInstrument
+bounded drift: abs(delta) <= 0.1 mag assuming calib.zero
+compare view_same: ladder.summary ~ same accept chi2 < 1 by gaussian_ldlt
+compare view_opposite: ladder.summary ~ opposite accept chi2 < 1 by gaussian_ldlt
+"#;
+    let view = mixed_unit_case(&view).check();
+    for (checked, name, lo, hi) in [
+        (&scalar, "factor_same", rat(1, 2), rat(1, 2)),
+        (&scalar, "factor_opposite", rat(9, 50), rat(49, 50)),
+        (&scalar, "wrapped_same", rat(1, 2), rat(1, 2)),
+        (&scalar, "wrapped_opposite", rat(9, 50), rat(49, 50)),
+        (&view, "view_same", rat(27, 100), rat(27, 100)),
+        (&view, "view_opposite", rat(3, 100), rat(3, 4)),
+    ] {
+        checked.assert_class(name, "compared");
+        assert_eq!(checked.measure(name, "chi2.lo"), lo, "{name}");
+        assert_eq!(checked.measure(name, "chi2.hi"), hi, "{name}");
+    }
 }
 #[test]
 fn scalar_fit_design_converts_axis_units() {
