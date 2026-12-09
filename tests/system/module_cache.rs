@@ -1,3 +1,5 @@
+#![cfg_attr(not(unix), allow(unused_imports))]
+
 use crate::write_tower;
 use plumb::runner::modules::{CheckCache, ModuleStats};
 use plumb::runner::{

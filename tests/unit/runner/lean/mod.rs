@@ -1,6 +1,7 @@
 mod backend;
 mod olean_cache;
 
+#[cfg_attr(not(unix), allow(unused_imports))]
 mod tests {
     use plumb::check;
     use plumb::domain::RefusalReason;

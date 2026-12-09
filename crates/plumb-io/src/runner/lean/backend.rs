@@ -221,13 +221,13 @@ pub fn validate_cache_path(
 }
 
 #[cfg(unix)]
-pub(super) fn private_cache_status(root: &Path, create: bool) -> Result<PathBuf, String> {
+pub fn private_cache_status(root: &Path, create: bool) -> Result<PathBuf, String> {
     let path = cache_location().ok_or_else(|| "no cache directory configured".to_string())?;
     validate_cache_path(root, &path, user_home().as_deref(), create)
 }
 
 #[cfg(not(unix))]
-pub(super) fn private_cache_status(_root: &Path, _create: bool) -> Result<PathBuf, String> {
+pub fn private_cache_status(_root: &Path, _create: bool) -> Result<PathBuf, String> {
     Err("private Lean cache requires a Unix filesystem".into())
 }
 
@@ -823,7 +823,7 @@ impl Backend {
         self.bwrap.is_some() || self.namespace.is_some() || self.sandbox_exec.is_some()
     }
 
-    pub(super) fn command(
+    pub fn command(
         &self,
         exe: &Path,
         dir: &Path,

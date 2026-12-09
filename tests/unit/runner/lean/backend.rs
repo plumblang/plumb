@@ -1,3 +1,4 @@
+#[cfg_attr(not(unix), allow(unused_imports))]
 mod tests {
     use plumb::runner::lean::backend::*;
     use std::env;
