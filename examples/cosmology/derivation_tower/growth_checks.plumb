@@ -4,26 +4,19 @@ convention rvm_fsigma8_shift_limit: Dimensionless = 0.014
 
 bounded rvm_fsigma8_shift: abs(delta) <= rvm_fsigma8_shift_limit
 
--- A symmetric shift on the prediction is equivalent to the opposite shift
--- on the residual's data side. Reuse the published centre, noise and lineage.
-inference desi_lrg2_with_rvm_error: growth.desi_lrg2 {
-  value desi_dr1_lrg2_fsigma8
-  shared rvm_fsigma8_shift along 1
-}
-
 -- Same data and budgets as std.cosmology.growth. The running-vacuum
--- prediction certifies the numerical allowance used by the DESI block.
+-- prediction carries its certified numerical allowance on f sigma_8.
 scope running_vacuum_growth_checks {
   baseline flat_lcdm_growth
   limit price <= 12
   limit free_parameters <= 4
   alpha 0.05
   allow regime.velocity_index, regime.shapefit_response, regime.s8_reduction
-  check growth_desi: desi_lrg2_with_rvm_error accept chi2 <= 9
+  check growth_desi: desi_dr1_lrg2_fsigma8 accept chi2 <= 9
   check shear_s8: des_y6_s8 accept chi2 <= 9
 }
 
-compare lcdm_growth_control: desi_lrg2_with_rvm_error ~ flat_lcdm_growth
+compare lcdm_growth_control: desi_dr1_lrg2_fsigma8 ~ flat_lcdm_growth
   at little_h = 0.68, bc = 0.14, sigma8 = 0.79
   accept chi2 <= 9
   expect compared

@@ -11,7 +11,9 @@ theory running_vacuum_growth {
   assume ontology.cand.running_vacuum,
       math.cand.rvm_expansion_positive,
       regime.cand.rvm_linear_growth
-  predict growth.desi_lrg2 = rvm_fsigma8(rvm_desi_lrg2_redshift, om, nu, sigma8)
+  predict growth.desi_lrg2 =
+      rvm_fsigma8(rvm_desi_lrg2_redshift, om, nu, sigma8)
+      shared rvm_fsigma8_shift along 1
     assuming regime.velocity_index, regime.shapefit_response, numeric.cand.rvm_fsigma8_shift
   predict growth.s8 = lensing_amplitude(sigma8, om, 1 / 2)
     assuming regime.s8_reduction

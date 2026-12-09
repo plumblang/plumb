@@ -121,26 +121,29 @@ fn the_growth_layer_discharges_its_premises_with_lean_and_ode_residual() {
     let price = complexity["price"].as_u64().unwrap();
     assert!(price <= 12, "{complexity}");
     eprintln!("Running-vacuum growth audit price: {price}");
+    // The running-vacuum prediction carries the shift, so the DESI reading stays unshifted.
     let growth = &receipt["body"]["findings"][GROWTH_BLOCK];
     assert!(
-        growth["active_biases"]
+        !growth["active_biases"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|bias| {
-                bias.as_str().is_some_and(|bias| {
-                    bias.contains(".shared.") && bias.ends_with("rvm_fsigma8_shift")
-                })
-            }),
+            .any(|bias| bias.as_str().is_some_and(|bias| bias.contains(".shared."))),
+        "{growth}"
+    );
+    assert!(
+        growth["assumptions"]["assumptions"]
+            .get(SHIFT_PREMISE)
+            .is_some(),
         "{growth}"
     );
 
     fs::write(
         root.join("growth_comparison.plumb"),
         r#"
+import std.cosmology.lss.growth (desi_dr1_lrg2_fsigma8)
 import cosmology.derivation_tower.growth_audit (running_vacuum_growth)
-import cosmology.derivation_tower.growth_checks (desi_lrg2_with_rvm_error)
-compare growth_point: desi_lrg2_with_rvm_error ~ running_vacuum_growth
+compare growth_point: desi_dr1_lrg2_fsigma8 ~ running_vacuum_growth
   at om = 0.3, nu = 0, sigma8 = 0.79
   accept chi2 <= 9
   expect compared
