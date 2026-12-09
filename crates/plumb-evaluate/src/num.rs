@@ -335,10 +335,16 @@ pub fn unit_scale(units: &Units, unit: &UnitExpr) -> Option<UnitScale> {
 // Validated outward-rounded rational interval arithmetic
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Eq)]
 pub struct Interval {
     pub lo: Q,
     pub hi: Q,
+}
+
+impl PartialEq for Interval {
+    fn eq(&self, other: &Self) -> bool {
+        q_eq(&self.lo, &other.lo) && q_eq(&self.hi, &other.hi)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

@@ -341,7 +341,6 @@ pub(super) fn named_arg<'x>(args: &'x [Arg], name: &str) -> Option<&'x Expr> {
         .map(|a| &a.value)
 }
 
-/// `abs(delta) <= B` (or `< B`): returns `None` for an unbounded `B = inf`.
 /// The half-width of a bounded systematic in `scale` units, the fraction of it a strict bound
 /// attains, and whether the bound is strict. An unbounded `delta` has no half-width.
 fn bounded_half_width(
@@ -375,6 +374,7 @@ fn bounded_half_width(
     Ok((Some(outer), fraction, !closed))
 }
 
+/// `abs(delta) <= B` (or `< B`): returns `None` for an unbounded `B = inf`.
 pub(super) fn bounded_limit(bound: &Expr) -> Result<Option<&Expr>, String> {
     let ExprKind::Chain { first, links } = &bound.kind else {
         return Err("bounded stages declare `abs(delta) <= bound`".to_string());

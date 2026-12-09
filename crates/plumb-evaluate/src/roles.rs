@@ -1091,12 +1091,12 @@ impl<'p> Plan<'p> {
             })
     }
 
-    /// The arms of `owner` the plan evaluates.
     /// The roles this plan produces, each with its producing arm.
     pub(crate) fn producers(&self) -> impl Iterator<Item = (&str, &Producer<'p>)> {
         self.producers.iter().map(|(role, p)| (role.as_str(), p))
     }
 
+    /// The arms of `owner` the plan evaluates.
     pub fn arms_of(&self, owner: Owner<'p>) -> Vec<&'p Arm> {
         self.producers
             .values()

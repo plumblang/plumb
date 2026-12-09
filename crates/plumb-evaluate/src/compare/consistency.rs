@@ -1938,13 +1938,6 @@ fn evaluation_dependencies<'a>(
 type PredictionCache = VecDeque<(Vec<Interval>, BTreeMap<usize, Option<Real>>)>;
 type AffineRow = (Real, Vec<Q>);
 
-fn same_parameter_box(a: &[Interval], b: &[Interval]) -> bool {
-    a.len() == b.len()
-        && a.iter()
-            .zip(b)
-            .all(|(a, b)| q_eq(&a.lo, &b.lo) && q_eq(&a.hi, &b.hi))
-}
-
 struct PredictionContext<'a> {
     ctx: Ctx<'a>,
     bindings: Env<'a, V>,
@@ -2201,12 +2194,12 @@ impl<'a> Joint<'a> {
                     }
                     domain
                 });
-                let distinct = !same_parameter_box(domain, values);
+                let distinct = domain != values;
                 let mut wide_failed = false;
                 for (key, wide) in [(domain.as_slice(), true), (values, false)] {
                     if let Some(hit) = cache
                         .iter()
-                        .find(|(at, _)| same_parameter_box(at, key))
+                        .find(|(at, _)| at == key)
                         .and_then(|(_, predictions)| predictions.get(&i))
                     {
                         if let Some(value) = hit {
@@ -2218,7 +2211,7 @@ impl<'a> Joint<'a> {
                 let mut record = |key: &[Interval], value: Option<Real>| {
                     let index = cache
                         .iter()
-                        .position(|(at, _)| same_parameter_box(at, key))
+                        .position(|(at, _)| at == key)
                         .unwrap_or_else(|| {
                             if cache.len() == 64 {
                                 cache.pop_front();
@@ -5324,11 +5317,7 @@ impl RowPredictionCache {
             return kernel.plan_predictions(ctx, run, plan);
         }
         let key: Vec<_> = self.axes.iter().map(|&i| values[i].clone()).collect();
-        if let Some((_, v)) = self
-            .recent
-            .iter()
-            .find(|(k, _)| same_parameter_box(k, &key))
-        {
+        if let Some((_, v)) = self.recent.iter().find(|(k, _)| *k == key) {
             return v
                 .clone()
                 .map_or_else(|| kernel.plan_predictions(ctx, run, plan), Ok);
@@ -5732,10 +5721,7 @@ impl<'s, 'a> BoxSearch<'s, 'a> {
                     .clone()
                 })
                 .collect();
-            if let Some((_, joint)) = enclosed
-                .iter()
-                .find(|(key, _)| same_parameter_box(key, &widened))
-            {
+            if let Some((_, joint)) = enclosed.iter().find(|(key, _)| *key == widened) {
                 return joint.clone();
             }
             let joint = match taylor::escalate(

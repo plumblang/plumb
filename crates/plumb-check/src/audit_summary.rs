@@ -1116,10 +1116,11 @@ pub(super) fn summarize(
                     .chain(route_predecessors(&replay).values().flatten())
                     .cloned()
                     .collect();
-                let routing_only = p
+                let routing_only = replay
+                    .resolved
                     .active_scopes()
                     .flat_map(scope_blocks)
-                    .filter(|id| !p.backend_point && !consumed.contains(id))
+                    .filter(|id| !replay.resolved.backend_point && !consumed.contains(id))
                     .collect();
                 let mut routes = Routed::new();
                 let findings = memo.routing_only(routing_only, || {

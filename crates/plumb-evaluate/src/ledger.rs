@@ -733,7 +733,6 @@ impl<'p> Closure<'p> {
     }
 }
 
-/// The declared name of a shared nuisance or bounded systematic, borrowed from the program.
 /// The bounded systematics a prediction arm carries, with the premises behind their bounds.
 fn arm_shifts<'p>(p: &'p ResolvedProgram, arm: &'p Arm, none: Lexical<'p>) -> Vec<Work<'p>> {
     arm.shared
@@ -747,6 +746,7 @@ fn arm_shifts<'p>(p: &'p ResolvedProgram, arm: &'p Arm, none: Lexical<'p>) -> Ve
         .collect()
 }
 
+/// The declared name of a shared nuisance or bounded systematic, borrowed from the program.
 fn shared_key<'p>(p: &'p ResolvedProgram, name: &str) -> Option<&'p str> {
     p.nuisances
         .get_key_value(name)
