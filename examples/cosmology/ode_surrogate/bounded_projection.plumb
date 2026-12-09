@@ -1,0 +1,101 @@
+-- The certified Omega_phi error of quintessence.plumb in a joint check of two blocks that share lam.
+-- The error stays a bounded shift of the prediction, never variance: it widens what the
+-- Omega_phi block allows for lam by its half-width, one shift serves every block that reads the
+-- prediction, and the same error on a reading and on the prediction cancels.
+-- Omega_phi(lam) falls from 0.6568 at lam = 0.5 to 0.6322 at lam = 1, so the half-width
+-- omega_phi_error = 0.00005 moves lam by about 0.001.
+-- Certified in quintessence.plumb: the surrogate trajectory and the omega_phi_error it propagates.
+-- Premised: the synthetic Gaussian readings below (stat.quintessence_mock_reading).
+import cosmology.ode_surrogate.quintessence
+
+roles quintessence {
+  potential_slope "Slope lambda of the exponential potential, in units of kappa."
+  matter_fraction "Present-day dust density parameter Omega_m."
+}
+
+theory thawing_with_slope extends thawing_quintessence {
+  predict quintessence.potential_slope = lam
+}
+
+-- Synthetic readings made for this example, each from its own benchmark. None is a measurement.
+-- Within one sigma, the Omega_phi reading allows lam in [0.74958, 0.75060] on the surrogate and
+-- lam in [0.74857, 0.75161] with the certified error.
+prediction projection_mock_fraction: quintessence.dark_energy_fraction {
+  value 0.64647
+  noise gaussian(sigma = 0.000025) assuming stat.quintessence_mock_reading
+  derived from benchmark.synthetic_projection_fraction
+}
+
+-- The same reading taken from the surrogate itself, so it carries the same certified error.
+prediction projection_surrogate_fraction: quintessence.dark_energy_fraction {
+  value 0.64647
+  noise gaussian(sigma = 0.000025) assuming stat.quintessence_mock_reading
+  derived from benchmark.synthetic_projection_surrogate_fraction
+  shared quintessence_surrogate_omega along 1
+}
+
+prediction slope_on_surrogate: quintessence.potential_slope {
+  value 0.75
+  noise gaussian(sigma = 0.0005) assuming stat.quintessence_mock_reading
+  derived from benchmark.synthetic_slope_on_surrogate
+}
+
+-- lam >= 0.7511 misses the surrogate window by 0.0005 and lies 0.0005 inside the certified one.
+prediction slope_within_error: quintessence.potential_slope {
+  value 0.7516
+  noise gaussian(sigma = 0.0005) assuming stat.quintessence_mock_reading
+  derived from benchmark.synthetic_slope_within_error
+}
+
+-- lam >= 0.7521 lies 0.0005 beyond the certified window.
+prediction slope_beyond_error: quintessence.potential_slope {
+  value 0.7526
+  noise gaussian(sigma = 0.0005) assuming stat.quintessence_mock_reading
+  derived from benchmark.synthetic_slope_beyond_error
+}
+
+prediction projection_mock_matter: quintessence.matter_fraction {
+  value 0.35353
+  noise gaussian(sigma = 0.000025) assuming stat.quintessence_mock_reading
+  derived from benchmark.synthetic_projection_matter
+}
+
+compare slope_on_surrogate_fits: projection_mock_fraction, slope_on_surrogate ~ thawing_with_slope
+  accept projection_mock_fraction.chi2 <= 1
+  accept slope_on_surrogate.chi2 <= 1
+  expect compared
+  by consistency_graph
+
+-- Only the certified error lets both blocks meet.
+compare error_reconciles_slope: projection_mock_fraction, slope_within_error ~ thawing_with_slope
+  accept projection_mock_fraction.chi2 <= 1
+  accept slope_within_error.chi2 <= 1
+  expect systematics_limited
+  by consistency_graph
+
+-- No shift within the certified error reaches a common lam.
+compare error_cannot_reach_slope: projection_mock_fraction, slope_beyond_error ~ thawing_with_slope
+  accept projection_mock_fraction.chi2 <= 1
+  accept slope_beyond_error.chi2 <= 1
+  expect conflict certified_enclosure
+  by consistency_graph
+
+-- The shared error cancels between the reading and the prediction, so it cannot reconcile them.
+compare cancelled_error_cannot_reconcile: projection_surrogate_fraction,
+    slope_within_error ~ thawing_with_slope
+  accept projection_surrogate_fraction.chi2 <= 1
+  accept slope_within_error.chi2 <= 1
+  expect conflict certified_enclosure
+  by consistency_graph
+
+-- Closure gives Omega_m = 1 - Omega_phi for dust and the field. The rule reads the shifted
+-- Omega_phi prediction, so the error would reach Omega_m unbounded.
+rule flat_closure: (quintessence.dark_energy_fraction) -> quintessence.matter_fraction
+  = 1 - dark_energy_fraction
+
+compare closure_needs_propagated_error: projection_mock_matter,
+    slope_on_surrogate ~ thawing_with_slope
+  accept projection_mock_matter.chi2 <= 1
+  accept slope_on_surrogate.chi2 <= 1
+  expect blocked unconsumed_bias
+  by consistency_graph

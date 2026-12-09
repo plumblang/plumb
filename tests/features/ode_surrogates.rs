@@ -1661,6 +1661,29 @@ fn bounded_projection_widens_one_block_by_the_certified_shift() {
 }
 
 #[test]
+fn bounded_projection_example_meets_its_expectations() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let run = plumb::runner::run_check(
+        &root.join("examples/cosmology/ode_surrogate/bounded_projection.plumb"),
+        plumb::runner::RunOptions {
+            std_root: plumb::runner::default_std_root().as_deref(),
+            cache: false,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        run.report.diagnostics.is_empty(),
+        "{:?}",
+        run.report.diagnostics
+    );
+    assert_eq!(run.receipt.body.expectations.len(), 5);
+    for (name, passed) in &run.receipt.body.expectations {
+        assert!(*passed, "{name}: {:?}", run.receipt.body.findings[name]);
+    }
+}
+
+#[test]
 #[ignore = "certifies for minutes; the slow_examples CI job runs it on a release build"]
 fn the_full_peebles_history_certifies_from_saha_equilibrium() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/slow");
