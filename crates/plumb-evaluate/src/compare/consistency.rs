@@ -5379,9 +5379,17 @@ thread_local! {
 /// Runs `f` with conflict-core prediction reuse on or off; also returns the predictions reused.
 #[doc(hidden)]
 pub fn with_prediction_reuse<T>(on: bool, f: impl FnOnce() -> T) -> (T, u64) {
-    let outer = PREDICTION_REUSE.replace((on, 0));
+    struct Restore(Option<(bool, u64)>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            if let Some(outer) = self.0.take() {
+                PREDICTION_REUSE.set(outer);
+            }
+        }
+    }
+    let mut guard = Restore(Some(PREDICTION_REUSE.replace((on, 0))));
     let out = f();
-    let (_, reused) = PREDICTION_REUSE.replace(outer);
+    let (_, reused) = PREDICTION_REUSE.replace(guard.0.take().unwrap());
     (out, reused)
 }
 

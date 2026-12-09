@@ -72,7 +72,7 @@ includes a bounded systematic.
 Use `gaussian_ldlt` or `bounded_gaussian` for point comparisons (both evaluate
 bounded shifts, with `bounded_gaussian` making the presence of worst-case bounds
 explicit), and `consistency_graph` for parameter-box comparisons with bounded
-shifts on observations. At a fixed
+shifts on observations or predictions. At a fixed
 prediction, `bounded_gaussian` reports the following verdicts.
 
 - `compared` means the budget holds throughout the allowed range of shifts.

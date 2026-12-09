@@ -576,9 +576,14 @@ fn representative_examples_check_identically_with_shared_checked_modules() {
         "{:?}",
         growth.keys()
     );
-    assert!(
-        !growth.contains_key("running_vacuum_growth_checks::global_joint"),
-        "without Lean the growth block is blocked, so no joint block is formed"
+    let growth_evaluated = matches!(
+        growth["running_vacuum_growth_checks::growth_desi"].disposition,
+        plumb::domain::Disposition::Evaluated { .. }
+    );
+    assert_eq!(
+        growth.contains_key("running_vacuum_growth_checks::global_joint"),
+        growth_evaluated,
+        "global_joint is formed if and only if the Lean-gated growth block evaluates"
     );
     let mut cache = CheckCache::in_memory();
     for pass in ["cold", "warm"] {
@@ -1057,7 +1062,7 @@ role probe.middle
 role probe.direct
 role probe.anchor
 inference compressed : probe.summary = 0 +- 1 {
-  conditioned on compression requires regime.first
+  conditioned on compression requires regime.first, regime.second
 }
 measurement anchor : probe.anchor = 2 +- 1
 "#;
@@ -1081,7 +1086,7 @@ measurement direct : Vector[row_axes, Dimensionless] {
     const BASELINE: &str = r#"
 theory reference {
   x in [0,4]
-  predict probe.summary = 0 assuming regime.first
+  predict probe.summary = 0 assuming regime.first, regime.second
   predict probe.direct = x
   predict probe.anchor = x
 }
@@ -1441,7 +1446,7 @@ theory proposal extends reference {
     #[test]
     fn baseline_replay_does_not_store_rerouted_block() {
         let memo = Counting::default();
-        let unpremised = BASELINE.replace(" assuming regime.first", "");
+        let unpremised = BASELINE.replace(" assuming regime.first, regime.second", "");
         let rerouted = modules(&[("std.referee", &frozen(SCALAR, &unpremised, CHECKS))]);
         for _ in 0..2 {
             assert_eq!(

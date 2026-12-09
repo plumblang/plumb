@@ -386,7 +386,10 @@ impl<'a> ReplaySession<'a> {
             return full();
         };
         let own = || ComparisonMemo::new(memo.certificates);
-        if let Some(replay) = store.replay(&context) {
+        if let Some(replay) = store
+            .replay(&context)
+            .or_else(|| self.fresh.borrow().get(&context).cloned())
+        {
             #[cfg(debug_assertions)]
             assert_same_replay(
                 &run(program, &own(), seeds),

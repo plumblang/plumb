@@ -295,7 +295,7 @@ Relative paths resolve against the server's working directory.
 
 ```json
 {"id": 1, "method": "check", "params": {"target": "audit.plumb"}}
-{"id": 1, "exit_code": 0, "result": {"axiom_summary": {...}, "diagnostics": [], "findings": {"rvm_fits": {...}, ...}, ...}, "modules": {"reused": 1, "checked": 0, "obligations_reused": 2, "baseline_replays_reused": 0}}
+{"id": 1, "exit_code": 0, "result": {"axiom_summary": {...}, "diagnostics": [], "findings": {"rvm_fits": {...}, ...}, ...}, "modules": {"reused": 1, "checked": 0, "obligations_reused": 2, "baseline_replays_reused": 0}, "artifacts": {"read": 0, "reused": 0, "hashed": 0, "decoded": 0}}
 ```
 
 The response's `result` is the same JSON value that the matching command prints

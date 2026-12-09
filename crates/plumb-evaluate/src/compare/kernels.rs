@@ -1093,7 +1093,10 @@ impl Ldlt {
         columns: &[Vec<Real>],
         inserted: &Range<usize>,
     ) -> WhitenedGram {
-        if base.bits != interval_bits() || base.columns.len() + inserted.len() != columns.len() {
+        if base.bits != interval_bits()
+            || inserted.start > base.columns.len()
+            || base.columns.len() + inserted.len() != columns.len()
+        {
             return self.whiten_gram(columns);
         }
         let carried = |k: usize| match k {

@@ -319,13 +319,13 @@ impl EmbeddedStd {
             }));
             pinned_source_artifact_refs(root, source, &mut parses, &mut kinds)?;
         }
-        let mut fits = BTreeMap::new();
+        let mut fits: BTreeMap<String, Vec<DecodedFits>> = BTreeMap::new();
         for &(path, bytes) in EMBEDDED_STD_ARTIFACTS {
             let decoded = validate_artifact(&root.join(path), bytes, kinds.get(path), None)?;
             if let Some(digest) = self.digest(path)
                 && !decoded.is_empty()
             {
-                fits.insert(digest.to_owned(), decoded);
+                fits.entry(digest.to_owned()).or_default().extend(decoded);
             }
         }
         let _ = self.artifact_kinds.set(Some(kinds));
@@ -358,7 +358,7 @@ impl EmbeddedStd {
         self.fits
             .get_or_init(|| {
                 let kinds = self.artifact_kinds()?;
-                let mut fits = BTreeMap::new();
+                let mut fits: BTreeMap<String, Vec<DecodedFits>> = BTreeMap::new();
                 for &(path, bytes) in EMBEDDED_STD_ARTIFACTS {
                     let decoded: Vec<_> = kinds
                         .get(path)
@@ -372,7 +372,9 @@ impl EmbeddedStd {
                         })
                         .collect();
                     if !decoded.is_empty() {
-                        fits.insert(self.digest(path)?.to_owned(), decoded);
+                        fits.entry(self.digest(path)?.to_owned())
+                            .or_default()
+                            .extend(decoded);
                     }
                 }
                 Some(fits)
