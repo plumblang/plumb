@@ -1525,6 +1525,141 @@ fn consistency_graph_carries_and_cancels_theory_shifts() {
     }
 }
 
+// Unit readings and unit cuts on two blocks that share p in [0, 4]. Reading 0 of `demo.first`
+// allows p in [-1, 1] on the model and p in [-5/4, 5/4] with its certified shift.
+const BOUNDED_PROJECTION: &str = r#"
+assumption stat.unit_reading : StatisticalModel "Unit-variance Gaussian readings."
+assumption numeric.first_model : NumericalApproximation "The model of demo.first is within 1/4 of p."
+bounded first_model_error: abs(delta) <= 0.25 assuming numeric.first_model
+
+role demo.first : Dimensionless
+role demo.second : Dimensionless
+role demo.first_doubled : Dimensionless
+
+theory first_shifted {
+  p in [0, 4]
+  predict demo.first = p shared first_model_error along 1
+  predict demo.second = p
+}
+theory both_shifted {
+  p in [0, 4]
+  predict demo.first = p shared first_model_error along 1
+  predict demo.second = p shared first_model_error along 1
+}
+theory sibling_reads_first {
+  p in [0, 4]
+  predict pair {
+    demo.first = p shared first_model_error along 1
+    demo.first_doubled = 2 * demo.first
+  }
+  predict demo.second = p
+}
+rule double_first : (demo.first) -> demo.first_doubled = 2 * first
+
+measurement first_at_zero : demo.first = 0 +- 1 assuming stat.unit_reading
+measurement first_on_model : demo.first = 0 +- 1 {
+  assuming stat.unit_reading
+  shared first_model_error along 1
+}
+measurement doubled_at_zero : demo.first_doubled = 0 +- 2 assuming stat.unit_reading
+measurement second_at_two : demo.second = 2 +- 1 assuming stat.unit_reading
+measurement second_at_two_point_two : demo.second = 2.2 +- 1 assuming stat.unit_reading
+measurement second_at_two_and_half : demo.second = 2.5 +- 1 assuming stat.unit_reading
+
+-- p = 1 meets both cuts without the shift; p = 1.1 with delta = -0.2 meets them inside.
+compare projection_pass : first_at_zero, second_at_two ~ first_shifted
+  accept first_at_zero.chi2 <= 1
+  accept second_at_two.chi2 <= 1
+  by consistency_graph
+-- p >= 1.2 needs the shift: only p in [1.2, 1.25] meets both cuts.
+compare projection_needs_shift : first_at_zero, second_at_two_point_two ~ first_shifted
+  accept first_at_zero.chi2 <= 1
+  accept second_at_two_point_two.chi2 <= 1
+  by consistency_graph
+-- p <= 1.25 against p >= 1.5 across the full allowed shift.
+compare projection_conflict : first_at_zero, second_at_two_and_half ~ first_shifted
+  accept first_at_zero.chi2 <= 1
+  accept second_at_two_and_half.chi2 <= 1
+  by consistency_graph
+-- One key is one coordinate: p + delta <= 1 against p + delta >= 1.2.
+compare projection_one_key : first_at_zero, second_at_two_point_two ~ both_shifted
+  accept first_at_zero.chi2 <= 1
+  accept second_at_two_point_two.chi2 <= 1
+  by consistency_graph
+-- The same loading on the reading and the prediction cancels back to p <= 1.
+compare projection_cancelled : first_on_model, second_at_two_point_two ~ first_shifted
+  accept first_on_model.chi2 <= 1
+  accept second_at_two_point_two.chi2 <= 1
+  by consistency_graph
+compare projection_through_rule : doubled_at_zero, second_at_two ~ first_shifted
+  accept doubled_at_zero.chi2 <= 1
+  accept second_at_two.chi2 <= 1
+  by consistency_graph
+compare projection_through_sibling : doubled_at_zero, second_at_two ~ sibling_reads_first
+  accept doubled_at_zero.chi2 <= 1
+  accept second_at_two.chi2 <= 1
+  by consistency_graph
+"#;
+
+#[test]
+fn bounded_projection_widens_one_block_by_the_certified_shift() {
+    let report = check(
+        &[SourceFile::new("main.plumb", BOUNDED_PROJECTION)],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+
+    expect(&report, "projection_pass", "compared");
+    assert!(
+        matches!(
+            &report.findings["projection_needs_shift"].disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::SystematicsLimited { limited_by, .. }
+            } if limited_by.iter().any(|label| label.contains("first_model_error"))
+        ),
+        "{:?}",
+        report.findings["projection_needs_shift"]
+    );
+    for (name, core) in [
+        (
+            "projection_conflict",
+            "first_at_zero,second_at_two_and_half",
+        ),
+        (
+            "projection_one_key",
+            "first_at_zero,second_at_two_point_two",
+        ),
+        (
+            "projection_cancelled",
+            "first_on_model,second_at_two_point_two",
+        ),
+    ] {
+        expect(&report, name, "conflict");
+        assert_eq!(
+            report.findings[name].measures["conflict_core"], core,
+            "{name}"
+        );
+    }
+    for name in ["projection_through_rule", "projection_through_sibling"] {
+        refused(&report, name, RefusalReason::UnconsumedBias);
+        assert!(
+            detail(&report, name).contains("first_model_error"),
+            "{name}: {}",
+            detail(&report, name)
+        );
+    }
+    for name in ["projection_pass", "projection_needs_shift"] {
+        assert!(
+            report.findings[name]
+                .assumptions
+                .assumptions
+                .contains_key("numeric.first_model"),
+            "{name}: {:?}",
+            report.findings[name].assumptions
+        );
+    }
+}
+
 #[test]
 #[ignore = "certifies for minutes; the slow_examples CI job runs it on a release build"]
 fn the_full_peebles_history_certifies_from_saha_equilibrium() {
