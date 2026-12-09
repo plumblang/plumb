@@ -146,7 +146,7 @@ impl Code {
                 "Attach the exponent directly to the unit, as in `2 kpc^2`. Use `(2 kpc)^2` to raise the whole quantity to a power."
             }
             Code::MalformedGoal => {
-                "Use a theory name or application before `supports` or `conflicts`, followed by the condition being tested."
+                "Use a theory name or application before `supports` or `conflicts`, followed by the condition being tested. In an `ode` proposition, place surrogates either inline on every equation or in `on` pieces, not both."
             }
             Code::UnknownWord => {
                 "Use one of the spellings listed in the diagnostic for this clause."
@@ -173,7 +173,7 @@ impl Code {
                 "Unit scales are declared only in std.core: one `unit` (or one line of a `units { ... }` block) per built-in symbol, bare for the base units (m, s, kg, A, K, mol, arcsec, mag) and otherwise `= <scale>`, a positive exact rational times an integer power of `pi` built from literals, `pi`, quantities of declared units and std.core conventions."
             }
             Code::MethodGoalMismatch => {
-                "Choose a verification method that accepts this goal shape, such as `exact_scaling` for a scaling invariance. Only a `MathematicalPremise` or `NumericalApproximation` may declare `states` or be discharged. A claim that discharges a premise must prove exactly the proposition the premise states, and only the standard library discharges its own premises."
+                "Choose a verification method that accepts this goal shape, such as `exact_scaling` for a scaling invariance. Only a `MathematicalPremise` or `NumericalApproximation` may declare `states` or be discharged. A claim that discharges a premise must prove exactly the proposition the premise states, and only the standard library discharges its own premises. Certified ODE state reads (`<premise>.<state>(...)`) are allowed only in `surrogate_certificate` claims, which must contain at least one."
             }
             Code::DimensionMismatch => {
                 "Check the units and arithmetic so the expression has the physical dimension required by the declaration or comparison."
@@ -221,7 +221,7 @@ impl Code {
                 "Audit candidates declare new premises under <family>.cand.<name> so they can never be confused with referee premises."
             }
             Code::CandidateForbiddenItem => {
-                "Audit candidates may import modules and declare assumptions, assumption bundles, mixins, theories, definitions, inline predictions, claims, and an audit against a frozen library scope."
+                "Audit candidates may import modules and declare assumptions, assumption bundles, mixins, theories, definitions, inline predictions, claims, and an audit against a frozen library scope. A candidate claim may discharge only candidate premises."
             }
             Code::DependencyCycle => {
                 "Break the cycle: an import, definition, theory, mixin, assumption bundle, rule, observable, or obligation cannot depend on itself, directly or through other declarations."

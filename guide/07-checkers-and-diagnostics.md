@@ -108,7 +108,7 @@ A stiff solver, an emulator or an AI agent can propose a surrogate, but Plumb ne
 - Claim a residual with a safety margin over the measured one (twice is typical). Estimate `error` from the same chained bound with a padded logarithmic norm.
 - Carry the certified error to observables with a `surrogate_certificate` claim, or with `forall` offsets bounded by `error` around the surrogate when an expression must cancel them by hand. Then declare the result as a `bounded` systematic and attach it to the theory's prediction with `shared <bounded> along 1`, not to the observation and not as variance. Declare one systematic per separately certified error: two predictions that share a systematic are assumed to shift together.
 
-[`examples/cosmology/ode_surrogate/`](../examples/cosmology/ode_surrogate/quintessence.plumb) certifies a thawing-quintessence trajectory from a SciPy-fitted Chebyshev surrogate, bounds `w_phi` today and compares the resulting `Omega_phi` with a reading, with the propagated surrogate error carried by the prediction. Its producer script pins its Python, NumPy and SciPy versions and reproduces the committed data exactly.
+[`examples/cosmology/ode_surrogate/`](../examples/cosmology/ode_surrogate/quintessence.plumb) certifies a thawing-quintessence trajectory from a SciPy-fitted Chebyshev surrogate, bounds `w_phi` today and compares the resulting `Omega_phi` with a reading, with the propagated surrogate error carried by the prediction. Its producer script pins its Python, NumPy and SciPy versions and reproduces the committed data exactly. [`peebles.plumb`](../examples/cosmology/ode_surrogate/peebles.plumb) certifies a two-piece Chebyshev surrogate for Peebles hydrogen recombination across the visibility maximum from a stated Saha-start premise and encloses the acoustic angle with `certified_quadrature`.
 
 ### Check a proof with Lean 4
 
@@ -197,12 +197,13 @@ Run `plumb explain <CODE>` for details about a diagnostic you encountered.
 | `P0107` | `Juxtaposition` | Insert `*` between a number and an identifier or call (`2 * pi`, not `2 pi`). |
 | `P0108` | `MixedChain` | Keep comparison chains monotonic (`0 <= x <= 1`) or join with `and`. |
 | `P0109` | `LooseUnit` | Attach exponents directly to the unit (`2 kpc^2`) or parenthesize (`(2 kpc)^2`). |
+| `P0110` | `MalformedGoal` | Put a theory name or application before `supports` or `conflicts`, followed by the tested condition. In an `ode` proposition, place surrogates either inline on every equation or in `on` pieces, not both. |
 | `P0112` | `InvalidScaledUnit` | Write a scaled column unit as a positive decimal, a space and a unit, as in `1e-8 erg/cm^2/s`, and only among a `Table`, `CSV`, `FITS` or `Matrix` artifact's element types. |
 | `P0120` | `UnresolvedName` | Check spelling/qualification or add the missing `import`. A `...` role, prediction target, or rule input must be a declared `role`. |
 | `P0121` | `DuplicateDefinition` | Rename the colliding symbol (watch out for `std.core` constants like `c`, `h`, `G` when `import std.core` is active — or use selective imports!), or keep one claim discharging each premise. |
 | `P0124` | `UnknownUnit` | Use a symbol from the unit table in `plumb doc language`. For unlisted prefixes, write the scale explicitly, as in `1e-3 s`. |
 | `P0125` | `InvalidUnitDeclaration` | Only `std.core` declares units. Outside it, write the scale as a quantity, as in `201.168 m`. |
-| `P0207` | `MethodGoalMismatch` | Pick a verification method matching your goal shape (see tables above). Only a `MathematicalPremise` or `NumericalApproximation` may declare `states` or be discharged. A discharging claim must prove the premise's exact proposition; standard library premises are discharged only inside the standard library. |
+| `P0207` | `MethodGoalMismatch` | Pick a verification method matching your goal shape (see tables above). Only a `MathematicalPremise` or `NumericalApproximation` may declare `states` or be discharged. A discharging claim must prove the premise's exact proposition; standard library premises are discharged only inside the standard library. Certified ODE state reads (`<premise>.<state>(...)`) are allowed only in `surrogate_certificate` claims, which must contain at least one. |
 | `P0301` | `DimensionMismatch` | Fix unit arithmetic so both sides of `==`, `<=`, `+`, `-`, or parameter/return annotations have matching physical dimensions. Also raised when an observable's unit, a prediction or rule arm, a parameter's default box, or a member that replaces an inherited one does not have the dimension it must. |
 | `P0302` | `RoleMismatch` | Compare observables with matching roles, or connect a theory via an inline prediction. Also raised when an axis manifest row names a role that is not declared (or a bare name several roles share), an observable or fit axis manifest omits `role`, an arm is labelled with a role that is not a target, or a target has no arm. |
 | `P0303` | `InvalidArgument` | Pass a value the function accepts, such as a whole-number `chebyshev` degree from 0 to 64. |
@@ -214,7 +215,7 @@ Run `plumb explain <CODE>` for details about a diagnostic you encountered.
 | `P0325` | `InvalidBackendRange` | Bind a multipole range only from `camb.lensed_tt`, `camb.lensed_ee`, `camb.lensed_te` or `camb.lens_potential_pp`, as `tt(l in range(lo, hi))`, with integer literal bounds, `lo` below `hi`, multipoles from 2 through 9000, and the binder passed once as the multipole argument. |
 | `P0330` | `DependencyCycle` | Break the circular dependency in imports, `def`s, observables, predictions, rules, `extends`, or `scope after`. |
 | `P0341` | `CandidateShadowing` | Give a candidate declaration or import alias a name distinct from the referee and standard library. |
-| `P0342` | `CandidateForbiddenItem` | Keep observations, rules, acceptance budgets and the audit scope in the referee library. |
+| `P0342` | `CandidateForbiddenItem` | Keep observations, rules, acceptance budgets and the audit scope in the referee library. A candidate claim may discharge only candidate premises. |
 | `P0343` | `CandidateAssumptionNamespace` | Declare each new candidate premise under `<family>.cand.<name>`. |
 | `P0401` | `RowCountMismatch` | Match the `rows N` pin on `artifact` with the actual number of rows in the JSON file. |
 | `P0402` | `ArtifactHashMismatch` | File bytes differ from `plumb.lock`; verify the change and re-run `plumb lock`. |
