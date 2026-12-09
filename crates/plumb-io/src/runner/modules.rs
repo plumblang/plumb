@@ -28,7 +28,7 @@ pub struct ModuleStats {
     /// Upstream obligations whose verdict was reused instead of re-evaluated.
     pub obligations_reused: usize,
     /// Baseline replays of an audit summary reused instead of re-evaluated.
-    pub replays_reused: usize,
+    pub baseline_replays_reused: usize,
 }
 
 impl ModuleStats {
@@ -37,7 +37,7 @@ impl ModuleStats {
             reused: self.reused - before.reused,
             checked: self.checked - before.checked,
             obligations_reused: self.obligations_reused - before.obligations_reused,
-            replays_reused: self.replays_reused - before.replays_reused,
+            baseline_replays_reused: self.baseline_replays_reused - before.baseline_replays_reused,
         }
     }
 }

@@ -295,7 +295,7 @@ Relative paths resolve against the server's working directory.
 
 ```json
 {"id": 1, "method": "check", "params": {"target": "audit.plumb"}}
-{"id": 1, "exit_code": 0, "result": {"axiom_summary": {...}, "diagnostics": [], "findings": {"rvm_fits": {...}, ...}, ...}, "modules": {"reused": 1, "checked": 0, "obligations_reused": 2}}
+{"id": 1, "exit_code": 0, "result": {"axiom_summary": {...}, "diagnostics": [], "findings": {"rvm_fits": {...}, ...}, ...}, "modules": {"reused": 1, "checked": 0, "obligations_reused": 2, "baseline_replays_reused": 0}}
 ```
 
 The response's `result` is the same JSON value that the matching command prints
@@ -316,7 +316,7 @@ again, whatever its modification time.
 | `goals` | `target`, optional `theory`, `scope`, `std`, `locked`, `no_cache` | `plumb --json goals` |
 | `axioms` | `target`, optional `theory`, `scope`, `obligation`, `std`, `locked`, `no_cache` | `plumb --json axioms` |
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |
-| `invalidate` | none | Drops the checked module results, baseline refits, covariance certificates and data files held in memory; the private cache is untouched. |
+| `invalidate` | none | Drops the checked module results, baseline replays, covariance certificates and data files held in memory; the private cache is untouched. |
 
 Flags are booleans, `deny` is a list of `--deny` statuses, and `force`
 requires `out`. As on the command line, `class_sha256` requires `class`,
@@ -326,14 +326,15 @@ in memory or in the private cache, as `--no-cache` does; the server also
 verifies its built-in standard library in full before the first such request.
 `params` is a JSON object. An `id` is a whole number from 0 to 2^64 − 1 or a
 string and is echoed back unchanged. For `check`, `audit`, `goals` and `axioms`, `modules` counts the
-imported modules whose checked results were `reused` or freshly `checked`, and
+imported modules whose checked results were `reused` or freshly `checked`,
 the upstream claims and fits whose results were reused from them
-(`obligations_reused`), and `artifacts` counts the data files `read`, those
-whose bytes were `reused` unchanged, those `hashed` because they were new or
-changed, and the FITS selections `decoded`; a `no_cache` request or one that
-fails has neither `modules` nor `artifacts`. Editing only the claims and
-comparisons of the module you check reuses the results of the modules it
-imports.
+(`obligations_reused`), and the audit-summary baseline replays reused across
+audits (`baseline_replays_reused`), and `artifacts` counts the data files
+`read`, those whose bytes were `reused` unchanged, those `hashed` because they
+were new or changed, and the FITS selections `decoded`; a `no_cache` request or
+one that fails has neither `modules` nor `artifacts`. Editing only the claims
+and comparisons of the module you check reuses the results of the modules it
+imports, and auditing against the same frozen scope reuses its baseline replay.
 
 A request that cannot be served gets a structured error, and the server keeps
 running:

@@ -33,7 +33,7 @@ fn stats(reused: usize, checked: usize, obligations_reused: usize) -> ModuleStat
         reused,
         checked,
         obligations_reused,
-        replays_reused: 0,
+        baseline_replays_reused: 0,
     }
 }
 
@@ -510,7 +510,7 @@ fn baseline_replays_are_reused_only_for_an_identical_replay_program() {
     for (index, selection) in selections.into_iter().enumerate() {
         let run = audit(selection, &mut cache);
         assert_eq!(
-            run.modules.replays_reused,
+            run.modules.baseline_replays_reused,
             usize::from(index > 0),
             "{selection:?}"
         );
@@ -528,7 +528,7 @@ fn baseline_replays_are_reused_only_for_an_identical_replay_program() {
     for selection in selections {
         let run = audit(selection, &mut cache);
         assert_eq!(
-            run.modules.replays_reused, 1,
+            run.modules.baseline_replays_reused, 1,
             "a candidate definition is outside the replay program: {selection:?}"
         );
         assert_eq!(
@@ -1015,7 +1015,7 @@ fn baseline_replay_shares_frozen_scope_across_candidate_files() {
     let mut cache = CheckCache::in_memory();
     let mut expect = |target: &Path, theory: &str, reused: usize, label: &str| {
         let run = audit(target, theory, &mut cache);
-        assert_eq!(run.modules.replays_reused, reused, "{label}");
+        assert_eq!(run.modules.baseline_replays_reused, reused, "{label}");
         assert_eq!(
             run.report,
             audit(target, theory, &mut CheckCache::default()).report,

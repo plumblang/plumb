@@ -601,7 +601,7 @@ fn audit_in(
         &replay_session,
     );
     replays.persist(&replay_session);
-    cache.stats.replays_reused += replay_session.reused();
+    cache.stats.baseline_replays_reused += replay_session.reused();
     let (hits, keys) = warm.persist(&session);
     let has_errors = report
         .diagnostics
