@@ -464,18 +464,21 @@ fn project(
         .filter(|(_, key, _)| refereed(key))
         .filter_map(|(_, _, span)| span.map(|s| s.file))
         .collect();
-    let (kept, dropped): (Vec<_>, Vec<_>) =
-        items
-            .iter()
-            .partition(|(_, key, span)| match p.symbol_origins.get(*key) {
+    // Units come only from the prelude and canonical items carry each one in full. A bridge
+    // also needs a reached theory, so a candidate theory's inherited arms stay out.
+    let (kept, dropped): (Vec<_>, Vec<_>) = items.iter().partition(|(kind, key, span)| {
+        *kind == "unit"
+            || match p.symbol_origins.get(*key) {
                 Some(origin) => p.referee_symbols.contains(origin),
                 None => span.is_some_and(|s| referee_files.contains(&s.file)),
-            });
+            } && (*kind != "bridge" || refereed(&p.bridges[*key].theory))
+    });
     let kept_items: BTreeSet<(&str, &str)> =
         kept.iter().map(|(kind, key, _)| (*kind, *key)).collect();
     let kept_keys: BTreeSet<&str> = kept.iter().map(|(_, key, _)| *key).collect();
     let kept_files: BTreeSet<FileId> = kept
         .iter()
+        .filter(|(kind, _, _)| *kind != "unit")
         .filter_map(|(_, _, span)| span.map(|s| s.file))
         .collect();
     let kept_origins: BTreeSet<&SymbolId> = kept_keys
