@@ -44,7 +44,7 @@ claim rvm_growth_series_residual_identity discharges math.cand.rvm_growth_series
 -- side of a barrier, a positive violation decreases wherever the flow is
 -- decreasing in f. Start at positive tau and send it to zero to bound the
 -- singular endpoint. The remainder is at most 0.15 tau^2, or 1.5e-5 at the start.
-assumption regime.cand.rvm_growth_start: NumericalApproximation
+assumption numeric.cand.rvm_growth_start: NumericalApproximation
     "The growing-mode rate differs from its linear matter-era series by at most 0.15 tau squared through tau = 0.01. The two quadratic barriers have opposite residual signs."
   states forall nu in [-0.005, 0.005],
       forall tau in [0, rvm_growth_start_tau],
@@ -72,7 +72,7 @@ assumption math.cand.rvm_growth_contraction: MathematicalPremise
 claim rvm_growth_contraction discharges math.cand.rvm_growth_contraction
   by interval_enclosure
 
-claim rvm_growth_start_remainder discharges regime.cand.rvm_growth_start
+claim rvm_growth_start_remainder discharges numeric.cand.rvm_growth_start
   assuming math.cand.rvm_growth_series_residual,
       math.cand.rvm_growth_contraction,
       math.cand.rvm_matter_era_growth
@@ -140,7 +140,7 @@ assumption numeric.cand.rvm_fsigma8_surrogate: NumericalApproximation
               < 0.02
 
 claim rvm_fsigma8_surrogate discharges numeric.cand.rvm_fsigma8_surrogate
-  assuming regime.cand.rvm_growth_start,
+  assuming numeric.cand.rvm_growth_start,
       numeric.cand.rvm_growth_rate_surrogate,
       numeric.cand.rvm_growth_tau_range
   by interval_enclosure

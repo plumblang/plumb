@@ -9,7 +9,7 @@ const AUDIT: &str = "cosmology/derivation_tower/growth_audit.plumb";
 const PERTURBATIONS: &str = "cosmology/derivation_tower/perturbations.plumb";
 const LEAN_PREMISE: &str = "math.cand.rvm_matter_era_growth";
 const ODE_PREMISE: &str = "numeric.cand.rvm_growth_rate_surrogate";
-const START_PREMISE: &str = "regime.cand.rvm_growth_start";
+const START_PREMISE: &str = "numeric.cand.rvm_growth_start";
 const SHIFT_PREMISE: &str = "numeric.cand.rvm_fsigma8_shift";
 const GROWTH_BLOCK: &str = "running_vacuum_growth_checks::growth_desi";
 
