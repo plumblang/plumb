@@ -326,7 +326,7 @@ claim dipole_initial_power: 1.2499e39 W
   by interval_enclosure
 
 claim inserra_declines: sum(r in inserra_400_photometry, r["delta_M400_30"]) == 14.71 mag
-  assuming calibration.slsn_rest_photometry, ontology.slsn_distance_scale
+  assuming calibration.slsn_rest_photometry
   expect conditional_result
   by exact_rational
 

@@ -3,7 +3,7 @@ import std.cosmology.cpl
 -- Chevallier-Polarski (gr-qc/0009008), Linder (astro-ph/0208512, Eqs. 5–6).
 -- In x = sqrt(a), cpl_chi_integrand = 2/sqrt(D), with
 -- D = bc + (light + sqrt(one² + mass² x⁴))/x² + vacuum * exp(L).
--- L = -6(w0+wa) log(x) + 3 wa (x²-1). The radiation model is the T1
+-- L = -6(w0+wa) log(x) + 3 wa (x²-1). The radiation model is the analytic single-momentum
 -- interpolation in std.cosmology.recombination, with one massive species.
 -- Certified in this file: massive-neutrino square-root branches, contour modulus bounds and
 -- zero-free references on both panels, rounded GL8 moment defects and the 34 Mpc error bound.

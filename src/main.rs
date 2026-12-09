@@ -391,7 +391,7 @@ enum Commands {
     },
     #[command(about = "Read, search, or export the built-in Plumb user guide")]
     Doc {
-        /// Guide topic slug or number (for example `language`, `biases`, or `3`).
+        /// Guide topic slug or number, `units`, or a `std.<module>` name (for example `language`, `units`, or `std.core`).
         topic: Option<String>,
         /// Print every guide page in order.
         #[arg(long, conflicts_with_all = ["llms", "search", "topic"])]

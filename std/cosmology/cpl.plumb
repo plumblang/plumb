@@ -1,6 +1,6 @@
 -- Chevallier & Polarski (gr-qc/0009008), Linder (astro-ph/0208512, Eqs. 5-6).
--- Flat matter + dark energy at late times; early distance retains the T1 radiation
--- and massive-neutrino terms in a^4 E^2. The age substitution is a = x^2.
+-- Flat matter + dark energy at late times; early distance retains the analytic single-momentum
+-- radiation and massive-neutrino terms in a^4 E^2. The age substitution is a = x^2.
 -- The GL8 rules are approximations under numeric.gl8_quadrature.
 import std.cosmology.recombination
 import std.math.quadrature

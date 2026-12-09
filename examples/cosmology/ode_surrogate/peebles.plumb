@@ -192,6 +192,7 @@ def ionization_late(n, wb) = 1 - neutral_piece1(n, wb)
 
 def ionization_error = max(piece_error(0), piece_error(1))
 
+-- Bound dx explicitly with interval_enclosure so the downstream visibility premises state plain boxes.
 -- At n = -7 (z = 1095.6) every history within the certified error has 0.136 < x_e < 0.144.
 claim ionization_at_n7: forall wb in [wb_lo, wb_hi],
     forall dx in [-ionization_error, ionization_error],
