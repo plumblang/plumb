@@ -12,6 +12,43 @@ pub(super) fn point<'a>(
     budgets: &Budgets,
     integrals: &IntegralMemo,
 ) -> Option<Vec<Interval>> {
+    search(kernel, runs, plan, params, budgets, integrals, None)
+        .ok()
+        .flatten()
+}
+
+/// `point`, reusing the predictions of a pass in which `runs[k]` is the run `indices[k]`.
+pub(super) fn search<'a>(
+    kernel: &Kernel<'a>,
+    runs: &[ObsRun],
+    plan: &Plan<'a>,
+    params: &Parameters,
+    budgets: &Budgets,
+    integrals: &IntegralMemo,
+    reuse: Option<(&RefCell<PredictionReuse>, &[usize])>,
+) -> Result<Option<Vec<Interval>>, Diverged> {
+    let diverged = Cell::new(false);
+    let point = search_point(
+        kernel, runs, plan, params, budgets, integrals, reuse, &diverged,
+    );
+    if diverged.get() {
+        Err(Diverged)
+    } else {
+        Ok(point)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn search_point<'a>(
+    kernel: &Kernel<'a>,
+    runs: &[ObsRun],
+    plan: &Plan<'a>,
+    params: &Parameters,
+    budgets: &Budgets,
+    integrals: &IntegralMemo,
+    reuse: Option<(&RefCell<PredictionReuse>, &[usize])>,
+    diverged: &Cell<bool>,
+) -> Option<Vec<Interval>> {
     let n = params.names.len();
     if n == 0 || n > 10 || runs.iter().map(|r| r.selected.len()).sum::<usize>() > 96 {
         return None;
@@ -59,10 +96,24 @@ pub(super) fn point<'a>(
         ctx.set_globals(params.values(&at).collect());
         ctx.forget_parameter_calls();
         let mut values = Vec::new();
-        for ((r, l), cache) in runs.iter().zip(&weights).zip(&mut caches) {
-            let pred = cache
-                .predictions(kernel, &mut ctx, plan, r, params, &at)
-                .ok()?;
+        for (k, ((r, l), cache)) in runs.iter().zip(&weights).zip(&mut caches).enumerate() {
+            let every_axis = cache.reads_every_axis(&at);
+            let mut evaluate =
+                |ctx: &mut Ctx<'_>| cache.predictions(kernel, ctx, plan, r, params, &at);
+            let pred = match reuse {
+                Some((reuse, indices)) => {
+                    let reused = reuse
+                        .borrow_mut()
+                        .predictions(&mut ctx, indices[k], &at, every_axis, evaluate);
+                    let Ok(pred) = reused else {
+                        diverged.set(true);
+                        return None;
+                    };
+                    pred
+                }
+                None => evaluate(&mut ctx),
+            }
+            .ok()?;
             let mut white = Vec::new();
             for (i, (&j, p)) in r.selected.iter().zip(pred).enumerate() {
                 let raw = r.vals[j].sub(&p).iv().midpoint().to_f64()?;

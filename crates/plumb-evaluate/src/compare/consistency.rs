@@ -1702,6 +1702,7 @@ impl IntegralMemo {
         input: Option<IntegralInput>,
         compute: impl FnOnce() -> EvalResult<(Real, bool)>,
     ) -> EvalResult<Real> {
+        cx.read_history()?;
         if let Some(key) = &input
             && let Some(hit) = self.get(key)
         {
@@ -5338,6 +5339,134 @@ impl RowPredictionCache {
         }
         self.recent.push_back((key, result.clone()));
         result.map_or_else(|| kernel.plan_predictions(ctx, run, plan), Ok)
+    }
+}
+
+impl RowPredictionCache {
+    fn reads_every_axis(&self, values: &[Interval]) -> bool {
+        self.axes.len() == values.len()
+    }
+}
+
+type ReuseKey = (usize, u32, (bool, bool, bool), Vec<(Q, Q)>);
+
+/// The successful predictions of each run at an exact parameter box, shared by the contexts of
+/// one conflict-core pass. An evaluation is kept only when it read no quadrature, root, shared
+/// integral or memoized call, so its value, step cost and memoized calls depend on nothing but
+/// the box.
+#[derive(Default)]
+struct PredictionReuse {
+    entries: BTreeMap<ReuseKey, Reusable>,
+    order: VecDeque<ReuseKey>,
+}
+
+struct Reusable {
+    predictions: Vec<Real>,
+    steps: u64,
+    calls: usize,
+}
+
+/// A reused prediction stood in for an evaluation its context could no longer skip; the caller
+/// repeats the context without reuse.
+struct Diverged;
+
+const PREDICTION_REUSE_ENTRIES: usize = 512;
+
+thread_local! {
+    static PREDICTION_REUSE: Cell<(bool, u64)> = const { Cell::new((true, 0)) };
+}
+
+/// Runs `f` with conflict-core prediction reuse on or off; also returns the predictions reused.
+#[doc(hidden)]
+pub fn with_prediction_reuse<T>(on: bool, f: impl FnOnce() -> T) -> (T, u64) {
+    let outer = PREDICTION_REUSE.replace((on, 0));
+    let out = f();
+    let (_, reused) = PREDICTION_REUSE.replace(outer);
+    (out, reused)
+}
+
+fn prediction_reuse_enabled() -> bool {
+    PREDICTION_REUSE.get().0
+}
+
+impl PredictionReuse {
+    /// The predictions of `run` (its index in the pass) at `values`, reused while every earlier
+    /// evaluation of `ctx` read every axis and no history. Reuse charges the recorded steps, which
+    /// bound what the evaluation would have spent while no memo of `ctx` can drop a call. A later
+    /// evaluation that needs the exact step count or a cache shared outside `ctx`, a failure, or
+    /// a memo that could fill diverges.
+    fn predictions(
+        &mut self,
+        ctx: &mut Ctx<'_>,
+        run: usize,
+        values: &[Interval],
+        every_axis: bool,
+        evaluate: impl FnOnce(&mut Ctx<'_>) -> Run<Vec<Real>>,
+    ) -> Result<Run<Vec<Real>>, Diverged> {
+        let key = every_axis.then(|| {
+            (
+                run,
+                crate::num::interval_bits(),
+                ctx.modes(),
+                values
+                    .iter()
+                    .map(|v| (v.lo.clone(), v.hi.clone()))
+                    .collect::<Vec<_>>(),
+            )
+        });
+        let skipped = ctx.skipped_calls.get();
+        if ctx.history_reads.get() == 0
+            && let Some(reused) = key.as_ref().and_then(|k| self.entries.get(k))
+        {
+            let steps = ctx.steps.get().saturating_add(reused.steps);
+            let calls = skipped.unwrap_or(0).saturating_add(reused.calls);
+            if steps <= ctx.step_limit && calls < ctx.memo_room() {
+                ctx.steps.set(steps);
+                ctx.skipped_calls.set(Some(calls));
+                let (on, count) = PREDICTION_REUSE.get();
+                PREDICTION_REUSE.set((on, count + 1));
+                return Ok(Ok(reused.predictions.clone()));
+            }
+        }
+        if skipped.is_some() && !every_axis {
+            return Err(Diverged);
+        }
+        if !every_axis {
+            // The run's own cache outlives the context, so a later reuse could not be repeated.
+            ctx.history_reads.set(ctx.history_reads.get() + 1);
+        }
+        let (steps, reads, hits, calls) = (
+            ctx.steps.get(),
+            ctx.history_reads.get(),
+            ctx.memo_hits.get(),
+            ctx.memoized_calls(),
+        );
+        let result = evaluate(ctx);
+        if ctx.diverged.get()
+            || skipped.is_some_and(|skipped| result.is_err() || skipped >= ctx.memo_room())
+        {
+            return Err(Diverged);
+        }
+        if let (Some(key), Ok(predictions)) = (key, &result)
+            && ctx.history_reads.get() == reads
+            && ctx.memo_hits.get() == hits
+            && ctx.memo_room() > 0
+        {
+            if self.order.len() == PREDICTION_REUSE_ENTRIES
+                && let Some(oldest) = self.order.pop_front()
+            {
+                self.entries.remove(&oldest);
+            }
+            let reusable = Reusable {
+                predictions: predictions.clone(),
+                steps: ctx.steps.get().saturating_sub(steps),
+                calls: ctx.memoized_calls().saturating_sub(calls),
+            };
+            if self.entries.insert(key.clone(), reusable).is_none() {
+                self.order.push_back(key);
+            }
+        }
+        Ok(result)
     }
 }
 

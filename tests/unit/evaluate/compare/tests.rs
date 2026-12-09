@@ -2843,6 +2843,57 @@ theory model {
 }
 
 #[test]
+fn reused_core_predictions_match_fresh_evaluation_bit_for_bit() {
+    use plumb::evaluate::compare::consistency::with_prediction_reuse;
+    let case = |near: &str| {
+        dense_comparison(65, false)
+            .edit("noise gaussian(cov = cov)", "noise gaussian(sigma = 1)")
+            .edit(
+                "theory model { predict test.y = 0 }",
+                &format!(
+                    r#"
+role near_role
+role far_role
+measurement near: near_role = -1 +- 1
+measurement far: far_role = 10 +- 1
+theory model {{
+  t in [0, 10]
+  predict near_role = {near}
+  predict far_role = t
+  predict test.y = 0
+}}"#
+                ),
+            )
+            .edit(
+                "y ~ model accept chi2 <= 1 by gaussian_ldlt",
+                "y, near, far ~ model accept near.chi2 <= 4, far.chi2 <= 1 by consistency_graph",
+            )
+    };
+    let pass = case("t")
+        .edit("y, near, far ~ model", "far ~ model")
+        .edit("near.chi2 <= 4, ", "");
+    let undefined_near = case("t - 2 * t / (t - 1 / 3)");
+    let mut reused = 0;
+    // Without a joint cut, deleting observations from the disjoint pair runs the marginal checker,
+    // which scores the unbudgeted vector again on every subset that keeps it.
+    for (case, expected) in [
+        (case("(t - t) + t"), Some("conflict")),
+        (undefined_near, None),
+        (pass, Some("compared")),
+    ] {
+        let (fresh, none) = with_prediction_reuse(false, || case.run());
+        let (shared, hits) = with_prediction_reuse(true, || case.run());
+        assert_eq!(none, 0);
+        if let Some(expected) = expected {
+            assert_eq!(class(&shared["agreement"]), expected);
+        }
+        assert_eq!(format!("{fresh:?}"), format!("{shared:?}"));
+        reused += hits;
+    }
+    assert!(reused > 0);
+}
+
+#[test]
 fn disjoint_projections_defer_to_exact_pair_search_for_a_joint_cut() {
     let case = dense_comparison(65, false)
         .edit("noise gaussian(cov = cov)", "noise gaussian(sigma = 1)")

@@ -901,6 +901,7 @@ pub(super) fn box_quadrature(
     scalar: impl Fn(Interval) -> EvalResult<Interval>,
     jet: impl Fn(Jet6) -> EvalResult<Jet6>,
 ) -> EvalResult<(Real, bool)> {
+    cx.read_history()?;
     if b.sub(a).iv().is_zero() {
         return Ok((Real::int(0), true));
     }
@@ -1023,6 +1024,7 @@ pub(super) fn root_value<T: Field>(
     residual: impl Fn(&Env<V>) -> EvalResult<V>,
     derivative: impl Fn(&Env<BJet>) -> EvalResult<BJet>,
 ) -> EvalResult<T> {
+    cx.read_history()?;
     let unsupported =
         || EvalError::Domain("certified_root needs scalar brackets and parameters".into());
     if T::smooth() {
@@ -2547,6 +2549,15 @@ pub struct Ctx<'a> {
     pub steps: Cell<u64>,
     pub(super) nesting: Cell<u32>,
     pub(super) fresh: Cell<u64>,
+    /// Quadratures, certified roots and shared integral reads so far: their results can depend
+    /// on the steps already spent or on state other contexts share.
+    pub(super) history_reads: Cell<u64>,
+    pub(super) memo_hits: Cell<u64>,
+    /// While predictions reused from other contexts stand in for evaluations this context
+    /// skipped, the calls those evaluations would have memoized; its step count is then only an
+    /// upper bound.
+    pub(super) skipped_calls: Cell<Option<usize>>,
+    pub(super) diverged: Cell<bool>,
 }
 
 impl Ctx<'_> {
@@ -2586,7 +2597,43 @@ impl Ctx<'_> {
             steps: Cell::new(0),
             nesting: Cell::new(0),
             fresh: Cell::new(0),
+            history_reads: Cell::new(0),
+            memo_hits: Cell::new(0),
+            skipped_calls: Cell::new(None),
+            diverged: Cell::new(false),
         }
+    }
+
+    pub(super) fn memoized_calls(&self) -> usize {
+        self.memo.borrow().len()
+            + self.stable_memo.borrow().len()
+            + self.stable_models.borrow().len()
+    }
+
+    /// The calls the fullest memo of this context holds before it drops one.
+    pub(super) fn memo_room(&self) -> usize {
+        let fullest = [
+            self.memo.borrow().len(),
+            self.stable_memo.borrow().len(),
+            self.stable_models.borrow().len(),
+        ]
+        .into_iter()
+        .max()
+        .unwrap_or(0);
+        MAX_MEMOIZED_CALLS.saturating_sub(fullest)
+    }
+
+    /// Marks an evaluation whose result can depend on this context's history. A context whose
+    /// step count reused predictions only bound cannot run it.
+    pub(super) fn read_history(&self) -> EvalResult<()> {
+        self.history_reads.set(self.history_reads.get() + 1);
+        if self.skipped_calls.get().is_some() {
+            self.diverged.set(true);
+            return Err(EvalError::Unresolved(
+                "reused predictions cannot stand in for this evaluation".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Evaluates a certified root's residual slope, where integrals differentiate under the
@@ -3475,9 +3522,11 @@ impl<'e> Ev<'e> {
         if let Some((k, _)) = &key {
             if let Some(hit) = T::recall(&cx.memo, k) {
                 cx.read_globals();
+                cx.memo_hits.set(cx.memo_hits.get() + 1);
                 return Ok(hit);
             }
             if let Some(hit) = T::recall(&cx.stable_memo, k) {
+                cx.memo_hits.set(cx.memo_hits.get() + 1);
                 return Ok(hit);
             }
         }
@@ -3685,6 +3734,7 @@ impl<'e> Ev<'e> {
         if op != "integral" {
             return Err(format!("`{op}` folds are not evaluable here").into());
         }
+        self.cx.read_history()?;
         let (a, b) = range_bounds(over).ok_or("integrals run over `range(a, b)`")?;
         let (a, b) = strict_operands(self.eval(a, env), || self.eval(b, env))?;
         let captured = env.captured(body, var);

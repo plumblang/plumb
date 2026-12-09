@@ -506,6 +506,7 @@ struct MarginalSubsets<'a, 'k> {
     integrals: &'k IntegralMemo,
     factors: BTreeMap<usize, super::super::validated::Factor>,
     predictions: Vec<RowPredictionCache>,
+    reuse: RefCell<PredictionReuse>,
     witnesses: Vec<Vec<Interval>>,
 }
 
@@ -547,25 +548,45 @@ impl<'a, 'k> MarginalSubsets<'a, 'k> {
             integrals,
             factors,
             predictions,
+            reuse: RefCell::default(),
             witnesses: params.witness.clone().into_iter().collect(),
         })
     }
 
     fn score(&mut self, subset: &[usize], values: &[Interval]) -> (bool, Option<Proof>) {
+        match self.score_reusing(subset, values, prediction_reuse_enabled()) {
+            Ok(score) => score,
+            Err(Diverged) => self
+                .score_reusing(subset, values, false)
+                .unwrap_or((false, None)),
+        }
+    }
+
+    fn score_reusing(
+        &mut self,
+        subset: &[usize],
+        values: &[Interval],
+        reuse: bool,
+    ) -> Result<(bool, Option<Proof>), Diverged> {
         let mut ctx = self.kernel.comparison_context();
         ctx.use_graph_quadrature(self.integrals);
         ctx.set_globals(self.params.values(values).collect());
         let mut accepts = true;
         for &i in subset {
             let run = &self.runs[i];
-            let Ok(prediction) = self.predictions[i].predictions(
-                self.kernel,
-                &mut ctx,
-                self.plan,
-                run,
-                self.params,
-                values,
-            ) else {
+            let cache = &mut self.predictions[i];
+            let every_axis = cache.reads_every_axis(values);
+            let (kernel, plan, params) = (self.kernel, self.plan, self.params);
+            let mut evaluate =
+                |ctx: &mut Ctx<'_>| cache.predictions(kernel, ctx, plan, run, params, values);
+            let prediction = if reuse {
+                self.reuse
+                    .borrow_mut()
+                    .predictions(&mut ctx, i, values, every_axis, evaluate)?
+            } else {
+                evaluate(&mut ctx)
+            };
+            let Ok(prediction) = prediction else {
                 accepts = false;
                 continue;
             };
@@ -591,17 +612,17 @@ impl<'a, 'k> MarginalSubsets<'a, 'k> {
                 && run.response_radii.is_empty()
                 && budget.rejects(&score.lo)
             {
-                return (
+                return Ok((
                     false,
                     Some(Proof::Residual {
                         observation: i,
                         lower: score.lo.clone(),
                     }),
-                );
+                ));
             }
             accepts &= budget.accepts(&score.hi);
         }
-        (accepts, None)
+        Ok((accepts, None))
     }
 
     fn decide(&mut self, subset: &[usize], domain: &[Interval]) -> SubsetDecision<Proof> {
@@ -676,8 +697,22 @@ impl<'a, 'k> MarginalSubsets<'a, 'k> {
                 .map(|(local, &i)| (Some(vec![local]), self.budgets.0[&Some(vec![i])].clone()))
                 .collect(),
         );
-        if let Some(point) =
-            proposal::point(&kernel, &runs, self.plan, params, &budgets, self.integrals)
+        let search = |reuse| {
+            proposal::search(
+                &kernel,
+                &runs,
+                self.plan,
+                params,
+                &budgets,
+                self.integrals,
+                reuse,
+            )
+        };
+        let point = search(prediction_reuse_enabled().then_some((&self.reuse, active.as_slice())))
+            .or_else(|Diverged| search(None))
+            .ok()
+            .flatten();
+        if let Some(point) = point
             && self.score(subset, &point).0
         {
             self.witnesses.push(point);
