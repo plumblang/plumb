@@ -1369,16 +1369,16 @@
     },
     "std.cosmology.cmb.aps_lensing": {
       "path": "cosmology/cmb/aps_lensing.plumb",
-      "sha256": "bb51f162a5b07bdd952a5ce5a57232d7f0fdbd00694e1cf46cfccba98829e895",
-      "byte_length": 3300,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "6698274ecfb8d3e6d450f58d400c8aae4f7ecee82761721213aed33aa09027d9",
+      "byte_length": 4487,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [],
       "artifacts": [
         "data/cmb_aps_lensing.axes.json",
         "data/cmb_aps_lensing_bandpowers.csv",
         "data/cmb_aps_lensing_covariance.json",
-        "data/cmb_aps_lensing_multipoles.axes.json",
+        "data/cmb_aps_lensing_windows.axes.json",
         "data/cmb_aps_lensing_windows.csv"
       ]
     },
@@ -3540,23 +3540,23 @@
     },
     "data/cmb_aps_lensing_bandpowers.csv": {
       "path": "data/cmb_aps_lensing_bandpowers.csv",
-      "sha256": "8c19493646c6e00f9b911df603741e02883fb2e5e9c5c1710ba570e0cd53ef27",
-      "byte_length": 1159
+      "sha256": "2cf88c44990c9dd54c2cf86cc7073ce841d4d41407b07b7f73459e096896d0cc",
+      "byte_length": 1661
     },
     "data/cmb_aps_lensing_covariance.json": {
       "path": "data/cmb_aps_lensing_covariance.json",
       "sha256": "480e4bbb3c2a4fca541627c8439606f0521658913afb2247ad532271c168ae6f",
       "byte_length": 65715
     },
-    "data/cmb_aps_lensing_multipoles.axes.json": {
-      "path": "data/cmb_aps_lensing_multipoles.axes.json",
-      "sha256": "0ac1081b5331b2cde321ead4b8359c087e53b3e1f010d82762cc5cc87c6c53de",
-      "byte_length": 289458
+    "data/cmb_aps_lensing_windows.axes.json": {
+      "path": "data/cmb_aps_lensing_windows.axes.json",
+      "sha256": "1dddbdb71aa04517418d61b33bdca4d0e4ef2a233559589cc01caa1b0c8585d5",
+      "byte_length": 340218
     },
     "data/cmb_aps_lensing_windows.csv": {
       "path": "data/cmb_aps_lensing_windows.csv",
-      "sha256": "8caebed9b964d9cf5d1d80cc803741c192ee9d60e2e9accb05d8bd331d26e5af",
-      "byte_length": 333606
+      "sha256": "2c2fdd6c06e571b0f4b9a01c5f94f6bc11672e19ccc02f8565cf72698566b9d6",
+      "byte_length": 183040
     },
     "data/dark_matter_lz_ws2022_ws2024_si.axes.json": {
       "path": "data/dark_matter_lz_ws2022_ws2024_si.axes.json",

@@ -1514,8 +1514,8 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &[u8])] = &[
         include_bytes!("../../../std/data/cmb_aps_lensing_covariance.json"),
     ),
     (
-        "data/cmb_aps_lensing_multipoles.axes.json",
-        include_bytes!("../../../std/data/cmb_aps_lensing_multipoles.axes.json"),
+        "data/cmb_aps_lensing_windows.axes.json",
+        include_bytes!("../../../std/data/cmb_aps_lensing_windows.axes.json"),
     ),
     (
         "data/cmb_aps_lensing_windows.csv",

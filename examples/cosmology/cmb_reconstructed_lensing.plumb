@@ -3,54 +3,36 @@ import std.cosmology.cmb.early_lcdm
 import std.cosmology.cmb.spt_d1_ee_tail
 
 -- LAMBDA ACT DR6 likelihood release 1.2,
--- https://lambda.gsfc.nasa.gov/product/act/actadv_dr6_lensing_lh_get.html
--- like_corrs/cosmo2017_10K_acc3_lenspotentialCls.dat column 6:
--- convert [L(L+1)]² C_L^(phi phi)/(2 pi) to C_L^(kappa kappa)
--- with 2 pi / 4, then multiply by aps_lensing_windows.
--- The upstream lensing likelihood test uses this same fiducial spectrum.
-table aps_fiducial_reference(band, power)
-  | act02 => 0, 2.1354917885134886e-07
-  | act03 => 1, 1.821242347809823e-07
-  | act04 => 2, 1.4343119283547904e-07
-  | act05 => 3, 1.0833799401864329e-07
-  | act06 => 4, 8.073481380688594e-08
-  | act07 => 5, 6.042136276646549e-08
-  | act08 => 6, 4.536859630848664e-08
-  | act09 => 7, 3.390025757001565e-08
-  | act10 => 8, 2.5357045383843675e-08
-  | act11 => 9, 1.9205129356720058e-08
-  | act12 => 10, 1.4758503282199426e-08
-  | act13 => 11, 1.1069226480358536e-08
-  | act14 => 12, 8.23585550636039e-09
-  | pr4_00 => 13, 2.1697126557691054e-07
-  | pr4_01 => 14, 2.030035230041842e-07
-  | pr4_02 => 15, 1.588676749955585e-07
-  | pr4_03 => 16, 1.2195353005416325e-07
-  | pr4_04 => 17, 9.578794370269003e-08
-  | pr4_05 => 18, 7.73649150792152e-08
-  | pr4_06 => 19, 6.398518715181185e-08
-  | pr4_07 => 20, 5.3904362012262966e-08
-  | pr4_08 => 21, 4.599449697488973e-08
-  | spt00 => 22, 2.2254110829903508e-07
-  | spt01 => 23, 2.1181429259444597e-07
-  | spt02 => 24, 1.8288526134333385e-07
-  | spt03 => 25, 1.4958874544607725e-07
-  | spt04 => 26, 1.212786644577893e-07
-  | spt05 => 27, 9.58078252963923e-08
-  | spt06 => 28, 7.332205900092674e-08
-  | spt07 => 29, 5.4289522002195534e-08
-  | spt08 => 30, 3.8904690815903895e-08
-  | spt09 => 31, 2.7226396205496766e-08
-  | spt10 => 32, 1.8550019970109634e-08
-  | spt11 => 33, 1.2451343755397854e-08
-  | spt12 => 34, 8.19356044972715e-09
-  | spt13 => 35, 5.3455477081063966e-09
-  | spt14 => 36, 3.4552248585213358e-09
-  | spt15 => 37, 2.170469293206516e-09
+-- https://lambda.gsfc.nasa.gov/data/suborbital/ACT/ACT_dr6/likelihood/data/ACT_dr6_likelihood_v1.2.tgz
+-- SHA256 bbcde3bcacd7c9a97138c4873c8a1217635a18504d15c4f86b1fba39d3601085, member
+-- v1.2/like_corrs/cosmo2017_10K_acc3_lenspotentialCls.dat SHA256
+-- 53d01931defba4cadda8781f9d6049cc56fea075295f58405812096abc2da9ae.
+-- Its PP column, [L(L+1)]^2 C_L^(phi phi) / (2 pi), with the printed digits
+-- for L = 2..3073. The upstream lensing likelihood test uses this spectrum.
+artifact aps_fiducial_multipoles: Axes
+  from "data/aps_lensing_fiducial_pp.axes.json"
+  rows 3072
 
-theory aps_fiducial_bands {
+artifact aps_fiducial_pp: CSV[Dimensionless, Dimensionless]
+  from "data/aps_lensing_fiducial_pp.csv"
+  axes aps_fiducial_multipoles
+  layout table
+  labels "id"
+  rows 3072
+
+def fiducial_pp(L): Dimensionless when 2 <= L <= 3073 = aps_fiducial_pp[L - 2]["pp"]
+
+-- The highest SPT band reads L up to 3073.
+def fiducial_pp_to_3000(L): Dimensionless when L <= 3000 = fiducial_pp(L)
+
+theory aps_fiducial_spectrum {
   predict cmb.aps_convergence_bandpower(band) =
-      sum(row in aps_fiducial_reference, if row["band"] == band then row["power"] else 0)
+      cmb_convergence_cl_from_pp(aps_lensing_band_sum(fiducial_pp, band))
+}
+
+theory aps_truncated_spectrum {
+  predict cmb.aps_convergence_bandpower(band) =
+      cmb_convergence_cl_from_pp(aps_lensing_band_sum(fiducial_pp_to_3000, band))
 }
 
 theory zero_cmb_lensing {
@@ -63,10 +45,16 @@ theory unwindowed_cmb_lensing {
 
 -- Reproduce the lens-only extended-variant upstream test (41.27 after
 -- its precision correction). This is a released-inputs arithmetic check.
-compare aps_fiducial: aps_reconstructed_cmb_lensing ~ aps_fiducial_bands
+compare aps_fiducial: aps_reconstructed_cmb_lensing ~ aps_fiducial_spectrum
   assuming calibration.aps_lensing_window_response
   accept 41.26 < chi2 < 41.28
   expect compared
+  by gaussian_ldlt
+
+compare aps_truncated_input: aps_reconstructed_cmb_lensing ~ aps_truncated_spectrum
+  assuming calibration.aps_lensing_window_response
+  accept chi2 <= 60
+  expect blocked domain_violation
   by gaussian_ldlt
 
 compare aps_no_lensing: aps_reconstructed_cmb_lensing ~ zero_cmb_lensing

@@ -1093,16 +1093,19 @@
     },
     "cosmology.cmb_reconstructed_lensing": {
       "path": "cosmology/cmb_reconstructed_lensing.plumb",
-      "sha256": "d567b63a1f0c944cdd63b5080cbb0dda8b98a50f0b5d58ce646242ba6a69f447",
-      "byte_length": 4059,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "8499665c20c7145618c2f747b614b2b98f5a4fe53baf44ba6fa2a5f4c4bbdf41",
+      "byte_length": 3505,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.cosmology.cmb.aps_lensing",
         "std.cosmology.cmb.early_lcdm",
         "std.cosmology.cmb.spt_d1_ee_tail"
       ],
-      "artifacts": []
+      "artifacts": [
+        "data/aps_lensing_fiducial_pp.axes.json",
+        "data/aps_lensing_fiducial_pp.csv"
+      ]
     },
     "cosmology.cmb_spt_damping_tail": {
       "path": "cosmology/cmb_spt_damping_tail.plumb",
@@ -3105,6 +3108,16 @@
       "path": "data/act_dr6_camb_reference.csv",
       "sha256": "fac7b45b071197eee65a0160bb3720048249821e41bb9a4d4fad2b42e0c78525",
       "byte_length": 5950
+    },
+    "data/aps_lensing_fiducial_pp.axes.json": {
+      "path": "data/aps_lensing_fiducial_pp.axes.json",
+      "sha256": "ebdb7f27fdb93a7e89f1503dc33fd8003db8db2a2f46ecb43654890a8420a664",
+      "byte_length": 176059
+    },
+    "data/aps_lensing_fiducial_pp.csv": {
+      "path": "data/aps_lensing_fiducial_pp.csv",
+      "sha256": "f6ebf5af1b270feef912f5b06ae08c1bdd81d8f3d80ab780394bebf34d7a2079",
+      "byte_length": 68456
     },
     "data/daya_bay_621d_capture_channels.axes.json": {
       "path": "data/daya_bay_621d_capture_channels.axes.json",
