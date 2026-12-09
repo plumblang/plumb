@@ -449,14 +449,18 @@ fn run(
     disk: Option<&DiskMemo>,
     theory: &str,
 ) -> Result<BackendPoint, RunnerError> {
-    let spectra = request
+    let spectra: BTreeSet<_> = request
         .outputs
         .iter()
-        .any(|output| matches!(output.quantity, Quantity::Camb(q) if q.ell().is_some()));
+        .filter_map(|output| match output.quantity {
+            Quantity::Camb(q) => q.spectrum(),
+            Quantity::Class(_) => None,
+        })
+        .collect();
     let solver = request.solver;
     let camb_run = matches!(solver, Solver::Camb(_));
     let ini = if camb_run {
-        camb::config(&request.inputs, spectra)?
+        camb::config(&request.inputs, &spectra)?
     } else {
         solver.class_config(&request.inputs)?
     };
@@ -489,7 +493,7 @@ fn run(
             fs::write(tmp.path().join("point.ini"), &ini)?;
             let stdout = execute(tmp.path(), solver)?;
             let camb = if camb_run {
-                Some(camb::Output::read(tmp.path(), spectra)?)
+                Some(camb::Output::read(tmp.path(), &spectra)?)
             } else {
                 None
             };

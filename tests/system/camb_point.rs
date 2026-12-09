@@ -802,3 +802,266 @@ fn camb_spectra_reach_the_plik_lite_floor_through_the_routed_block() {
         } if premise == "regime.plik_lite_foreground_model"
     ));
 }
+
+const LENS_POTENTIAL_HEADER: &str = "#    L             TT             EE             BB             TE             PP             TP             EP\n";
+
+/// CAMB's lens-potential file: dense rows through L = 10000, then every hundredth
+/// multipole with L printed as a real, with PP from `pp` (or 1e-9 past its end).
+fn lens_potential_table(pp: &[f64]) -> String {
+    let row = |l: f64, pp: f64| {
+        format!(
+            "{:>15.6E}{:>15.6E}{:>15.6E}{:>15.6E}{pp:>15.6E}{:>15.6E}{:>15.6E}\n",
+            1e-10,
+            1e-12,
+            0.0,
+            -1e-12 * l.recip(),
+            2e-9,
+            -1e-11
+        )
+    };
+    let mut table = String::from(LENS_POTENTIAL_HEADER);
+    for l in 2..=10000usize {
+        let pp = pp.get(l - 2).copied().unwrap_or(1e-9);
+        table.push_str(&format!("{l:6}{}", row(l as f64, pp)));
+    }
+    for l in (10100..=11000).step_by(100) {
+        table.push_str(&format!("{:>15.5E}{}", l as f64, row(l as f64, 1e-12)));
+    }
+    table
+}
+
+/// The release's fiducial PP for L = 2..3073 from the reconstructed-lensing example.
+fn aps_fiducial_pp() -> Vec<f64> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let table = fs::read_to_string(root.join("examples/data/aps_lensing_fiducial_pp.csv")).unwrap();
+    let pp: Vec<f64> = table
+        .lines()
+        .skip(1)
+        .enumerate()
+        .map(|(index, row)| {
+            let f: Vec<_> = row.split(',').collect();
+            assert_eq!(f[1], (index + 2).to_string());
+            f[2].parse().unwrap()
+        })
+        .collect();
+    assert_eq!(pp.len(), 3072);
+    pp
+}
+
+fn write_aps_point(dir: &Path, pp: &[f64], range: (usize, usize), assume: &str) {
+    fs::write(
+        dir.join("referee.plumb"),
+        "import std.cosmology.cmb.aps_lensing\nscope lensing {
+  backend camb
+  allow calibration.aps_lensing_window_response
+  check lensing: aps_reconstructed_cmb_lensing accept chi2 <= 53.384
+}
+",
+    )
+    .unwrap();
+    let (first, end) = range;
+    fs::write(
+        dir.join("proposal.plumb"),
+        format!(
+            "import std.cosmology.cmb.aps_lensing\ntheory proposal {{
+  {assume}
+  pp(L in range({first}, {end})) : Dimensionless from camb.lens_potential_pp({ACT_INPUTS}, L, 1e-15)
+  predict cmb.aps_convergence_bandpower(band) =
+    cmb_convergence_cl_from_pp(aps_lensing_band_sum(pp, band))
+}}
+"
+        ),
+    )
+    .unwrap();
+    fs::write(dir.join("lenspotential.txt"), lens_potential_table(pp)).unwrap();
+    lock_dir(dir).unwrap();
+}
+
+#[test]
+fn camb_lens_potential_reaches_the_aps_lensing_windows() {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = format!(
+        "{MOCK}/bin/cp {} point_lenspotential.dat\n",
+        dir.path().join("lenspotential.txt").display()
+    );
+    let block = "lensing::lensing";
+    let calibrated = "assume calibration.aps_lensing_window_response";
+    let fiducial = aps_fiducial_pp();
+    let run = |pp: &[f64], range, assume: &str| {
+        write_aps_point(dir.path(), pp, range, assume);
+        let pins = install_mock(dir.path(), &mock);
+        success_receipt(
+            dir.path(),
+            camb(dir.path(), "lensing", Path::new("camb"), &pins).arg("--no-cache"),
+        )
+    };
+
+    // Re-printing the release's five-digit PP leaves the bandpowers unchanged:
+    // chi2 41.27 as in the extended lens-only upstream test, below 53.384.
+    let compared = run(&fiducial, (8, 3074), calibrated);
+    let point = compared.body.backend_point.as_ref().unwrap();
+    assert_eq!(point.quantities.len(), 3066);
+    let first = &point.quantities["pp[8]"];
+    assert_eq!(first.quantity, "camb.lens_potential_pp[8]");
+    assert_eq!(first.unit, "Dimensionless");
+    assert_eq!(first.print_error, "1/20000000000000");
+    assert_eq!(first.declared_error, "1/1000000000000000");
+    assert_eq!(
+        point.quantities["pp[3073]"].quantity,
+        "camb.lens_potential_pp[3073]"
+    );
+    assert!(
+        point
+            .configuration
+            .contains("lens_potential_output_file = lenspotential.dat")
+    );
+    assert!(point.configuration.contains("do_lensing = T"));
+    let finding = &compared.body.findings[block];
+    assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+    let chi2 = |end: &str| {
+        q_from_str(&finding.measures[&format!("chi2.{end}")])
+            .unwrap()
+            .to_f64()
+            .unwrap()
+    };
+    assert!(41.26 < chi2("lo") && chi2("hi") < 41.28, "{finding:?}");
+
+    // A 10% higher lensing amplitude gives chi2 near 89.
+    let amplified: Vec<_> = fiducial.iter().map(|pp| 1.1 * pp).collect();
+    let finding = &run(&amplified, (8, 3074), calibrated).body.findings[block];
+    assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
+
+    // The windows read L = 8..3073; a binding one multipole short either way is refused.
+    for range in [(9, 3074), (8, 3073)] {
+        let finding = &run(&fiducial, range, calibrated).body.findings[block];
+        assert!(
+            matches!(
+                &finding.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::DomainViolation,
+                    ..
+                }
+            ),
+            "{range:?}: {finding:?}"
+        );
+    }
+
+    let uncalibrated = run(&fiducial, (8, 3074), "");
+    assert!(matches!(
+        &uncalibrated.body.findings[block].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::IncompatibleConditioning,
+            blocked_by: Some(premise),
+            ..
+        } if premise == "calibration.aps_lensing_window_response"
+    ));
+}
+
+#[test]
+fn camb_refuses_malformed_short_and_unqualified_lens_potential_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let table = format!(
+        "{LENS_POTENTIAL_HEADER}     2   1.000000E-10   1.000000E-12   0.000000E+00  -1.000000E-12   1.000000E-10   2.000000E-09  -1.000000E-11\n     3   1.000000E-10   1.000000E-12   0.000000E+00   1.000000E-12   1.200000E-10   2.000000E-09  -1.000000E-11\n"
+    );
+    let mock =
+        |table: &str| format!("{MOCK}/bin/cat > point_lenspotential.dat <<'DATA'\n{table}DATA\n");
+    let pp_point = |dir: &Path, ell: &str, discrepancy: &str| {
+        write_point(dir, "0.674", "0.674", "147.1");
+        rewrite_proposal(dir, |p| {
+            p.replace(
+                "  predict observed.temperature = tt",
+                &format!(
+                    "  pp : Dimensionless from camb.lens_potential_pp({INPUTS}, {ell}, {discrepancy})\n  predict observed.temperature = pp"
+                ),
+            )
+        });
+    };
+
+    pp_point(dir.path(), "2", "1e-15");
+    let pins = install_mock(dir.path(), &mock(&table));
+    let receipt = uncached_receipt(dir.path(), &pins);
+    let point = receipt.body.backend_point.as_ref().unwrap();
+    assert_eq!(point.quantities["pp"].quantity, "camb.lens_potential_pp[2]");
+    assert_eq!(point.quantities["pp"].value, "1/10000000000");
+    assert_eq!(point.quantities["pp"].print_error, "1/20000000000000000");
+    assert_eq!(point.quantities["pp"].declared_error, "1/1000000000000000");
+    assert_eq!(
+        receipt.body.findings["frozen::cmb"].disposition.class_key(),
+        "compared"
+    );
+
+    // Only a lens-potential binding asks CAMB for the file.
+    write_point(dir.path(), "0.674", "0.674", "147.1");
+    let pins = install_mock(dir.path(), MOCK);
+    let lensed = uncached_receipt(dir.path(), &pins);
+    let lensed = lensed.body.backend_point.unwrap();
+    assert!(!lensed.configuration.contains("lens_potential"));
+
+    pp_point(dir.path(), "2", "1e-15");
+    for (script, message) in [
+        (
+            MOCK.to_owned(),
+            "CAMB did not write point_lenspotential.dat",
+        ),
+        (
+            mock(&table.replace("TP             EP", "PT             PE")),
+            "unexpected CAMB lens potential spectrum columns",
+        ),
+        (
+            mock(&table.replace("     2   ", "     4   ")),
+            "CAMB lens potential spectrum is missing multipole 2",
+        ),
+        (
+            mock(&table.replace("1.000000E-10   2.0", "bad   2.0")),
+            "malformed CAMB lens potential spectrum value",
+        ),
+        (
+            mock(&table.replace("   2.000000E-09  -1.000000E-11\n     3", "\n     3")),
+            "malformed CAMB lens potential spectrum row",
+        ),
+        (
+            mock(&table.replace("1.000000E-10   2.0", "-1.000000E-10   2.0")),
+            "negative auto-spectrum power",
+        ),
+        (
+            format!("{MOCK}/usr/bin/head -c 2097153 /dev/zero > point_lenspotential.dat\n"),
+            "exceeded the point_lenspotential.dat output limit",
+        ),
+    ] {
+        let pins = install_mock(dir.path(), &script);
+        camb_refused(dir.path(), "camb", &pins, message);
+    }
+
+    pp_point(dir.path(), "4", "1e-15");
+    let pins = install_mock(dir.path(), &mock(&table));
+    camb_refused(
+        dir.path(),
+        "camb",
+        &pins,
+        "CAMB did not report lens potential spectrum at ell=4",
+    );
+
+    pp_point(dir.path(), "2", "0");
+    camb_refused(
+        dir.path(),
+        "missing",
+        &pins,
+        "declare a positive absolute backend discrepancy",
+    );
+
+    write_point(dir.path(), "0.674", "0.674", "147.1");
+    rewrite_proposal(dir.path(), |p| {
+        p.replace(
+            "  predict observed.temperature = tt",
+            &format!(
+                "  pp(L in range(1, 3)) : Dimensionless from camb.lens_potential_pp({INPUTS}, L, 1e-15)\n  predict observed.temperature = pp(2)"
+            ),
+        )
+    });
+    camb_refused(
+        dir.path(),
+        "missing",
+        &pins,
+        "`range(1, 3)` reaches outside the multipoles 2 to 9000 that `camb.lens_potential_pp` reports",
+    );
+}

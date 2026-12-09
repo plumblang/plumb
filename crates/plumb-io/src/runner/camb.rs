@@ -6,7 +6,12 @@ use num_traits::{ToPrimitive, Zero};
 use plumb_evaluate::num::{Q, q_canonical, q_from_decimal, q_from_str, q_int, q_pow_i32, q_rat};
 use plumb_syntax::ast::{Arg, ExprKind};
 use plumb_syntax::lower::MULTIPOLES;
-use std::{collections::BTreeMap, fs, io::Read, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::Read,
+    path::Path,
+};
 
 pub(super) const SOURCE_REVISION: &str = "53c1f1c0208f75223cf3da2b163187deb7310f42";
 pub(super) const HIGH_L_TEMPLATE: (&str, &str) = (
@@ -14,13 +19,62 @@ pub(super) const HIGH_L_TEMPLATE: (&str, &str) = (
     "506ddef3d81ae0b5e62b675742c87f0de09fa2b39a31fdebf3091d3e0197c44f",
 );
 
-/// The column of CAMB's lensed spectrum file (`TT EE BB TE` after `L`) a binding reads.
+/// A CAMB spectrum output file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[doc(hidden)]
-pub fn lensed_column(name: &str) -> Option<usize> {
+pub enum SpectrumFile {
+    /// `lensed_output_file`: `L TT EE BB TE`, lensed.
+    Lensed,
+    /// `lens_potential_output_file`: `L TT EE BB TE PP TP EP`, unlensed.
+    LensPotential,
+}
+
+impl SpectrumFile {
+    fn output(self) -> &'static str {
+        match self {
+            Self::Lensed => "point_lensed.dat",
+            Self::LensPotential => "point_lenspotential.dat",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Lensed => "lensed spectrum",
+            Self::LensPotential => "lens potential spectrum",
+        }
+    }
+
+    fn columns(self) -> &'static [&'static str] {
+        match self {
+            Self::Lensed => &["TT", "EE", "BB", "TE"],
+            Self::LensPotential => &["TT", "EE", "BB", "TE", "PP", "TP", "EP"],
+        }
+    }
+
+    fn auto_spectra(self) -> &'static [usize] {
+        match self {
+            Self::Lensed => &[0, 1, 2],
+            Self::LensPotential => &[0, 1, 2, 4],
+        }
+    }
+
+    // Rows of about 67 and 112 bytes, through L = 10000 and a sparse tail.
+    fn byte_limit(self) -> u64 {
+        match self {
+            Self::Lensed => 1024 * 1024,
+            Self::LensPotential => 2 * 1024 * 1024,
+        }
+    }
+}
+
+/// The CAMB spectrum file and its column after `L` that a binding reads.
+#[doc(hidden)]
+pub fn spectrum_column(name: &str) -> Option<(SpectrumFile, usize)> {
     match name {
-        "camb.lensed_tt" => Some(0),
-        "camb.lensed_ee" => Some(1),
-        "camb.lensed_te" => Some(3),
+        "camb.lensed_tt" => Some((SpectrumFile::Lensed, 0)),
+        "camb.lensed_ee" => Some((SpectrumFile::Lensed, 1)),
+        "camb.lensed_te" => Some((SpectrumFile::Lensed, 3)),
+        "camb.lens_potential_pp" => Some((SpectrumFile::LensPotential, 4)),
         _ => None,
     }
 }
@@ -29,7 +83,11 @@ pub fn lensed_column(name: &str) -> Option<usize> {
 pub(super) enum Quantity {
     Drag,
     ThetaAtRecombination,
-    Lensed { column: usize, ell: usize },
+    Spectrum {
+        file: SpectrumFile,
+        column: usize,
+        ell: usize,
+    },
 }
 
 impl Quantity {
@@ -37,10 +95,14 @@ impl Quantity {
         match name {
             "camb.drag_horizon" => Some(Self::Drag),
             "camb.theta_s" => Some(Self::ThetaAtRecombination),
-            _ => Some(Self::Lensed {
-                column: lensed_column(name)?,
-                ell: 0,
-            }),
+            _ => {
+                let (file, column) = spectrum_column(name)?;
+                Some(Self::Spectrum {
+                    file,
+                    column,
+                    ell: 0,
+                })
+            }
         }
     }
 
@@ -48,12 +110,12 @@ impl Quantity {
         match self {
             Self::Drag => "Mpc",
             Self::ThetaAtRecombination => "rad",
-            Self::Lensed { .. } => "Dimensionless",
+            Self::Spectrum { .. } => "Dimensionless",
         }
     }
 
     pub(super) fn take_axis<'a>(&mut self, coords: &'a [Arg]) -> Result<&'a [Arg], RunnerError> {
-        let Self::Lensed { ell, .. } = self else {
+        let Self::Spectrum { ell, .. } = self else {
             return Ok(coords);
         };
         let Some((arg, cosmology)) = coords.split_last() else {
@@ -75,13 +137,23 @@ impl Quantity {
 
     pub(super) fn ell(self) -> Option<usize> {
         match self {
-            Self::Lensed { ell, .. } => Some(ell),
+            Self::Spectrum { ell, .. } => Some(ell),
+            _ => None,
+        }
+    }
+
+    pub(super) fn spectrum(self) -> Option<SpectrumFile> {
+        match self {
+            Self::Spectrum { file, .. } => Some(file),
             _ => None,
         }
     }
 }
 
-pub(super) fn config(inputs: &[String], spectra: bool) -> Result<String, RunnerError> {
+pub(super) fn config(
+    inputs: &[String],
+    spectra: &BTreeSet<SpectrumFile>,
+) -> Result<String, RunnerError> {
     let [
         h,
         baryons,
@@ -141,7 +213,7 @@ pub(super) fn config(inputs: &[String], spectra: bool) -> Result<String, RunnerE
     // Spectra apply DR6-ACT-lite 880eacb4 yamls/theories/camb.yaml (lens_potential_accuracy = 8,
     // lens_margin = 2050, lAccuracyBoost = 1.2, DoLateRadTruncation = False) to the
     // multipole limit of 9000, as Python set_for_lmax would.
-    let (lensing, accuracy) = if spectra {
+    let (lensing, accuracy) = if !spectra.is_empty() {
         (
             "do_lensing = T\n\
              do_nonlinear = 2\n\
@@ -161,6 +233,12 @@ pub(super) fn config(inputs: &[String], spectra: bool) -> Result<String, RunnerE
         )
     };
     let template = HIGH_L_TEMPLATE.0;
+    let lens_potential = if spectra.contains(&SpectrumFile::LensPotential) {
+        "# camb.lens_potential_pp gives dimensionless [L*(L+1)]^2*C_L^phiphi/(2*pi).\n\
+         lens_potential_output_file = lenspotential.dat\n"
+    } else {
+        ""
+    };
     Ok(format!(
         "# camb.drag_horizon gives the comoving sound horizon at drag in Mpc.\n\
          # camb.theta_s gives the angle in radians at z_star, where optical depth excluding reionization reaches one.\n\
@@ -180,6 +258,7 @@ pub(super) fn config(inputs: &[String], spectra: bool) -> Result<String, RunnerE
          scalar_output_file =\n\
          scalar_covariance_output_file =\n\
          lensed_output_file = lensed.dat\n\
+         {lens_potential}\
          output_file_headers = T\n\
          CMB_outputscale = 1\n\
          hubble = {hubble}\n\
@@ -281,22 +360,29 @@ fn ini_values(contents: &str) -> Result<BTreeMap<&str, &str>, RunnerError> {
 pub struct Output {
     params: String,
     lensed: Option<String>,
+    lens_potential: Option<String>,
 }
 
 impl Output {
-    pub(super) fn read(dir: &Path, spectra: bool) -> Result<Self, RunnerError> {
-        let params = read_output(dir, "point_params.ini", 65_536)?;
-        let lensed = spectra
-            .then(|| read_output(dir, "point_lensed.dat", 1024 * 1024))
-            .transpose()?;
-        Ok(Self { params, lensed })
+    pub(super) fn read(dir: &Path, spectra: &BTreeSet<SpectrumFile>) -> Result<Self, RunnerError> {
+        let read = |file: SpectrumFile| {
+            spectra
+                .contains(&file)
+                .then(|| read_output(dir, file.output(), file.byte_limit()))
+                .transpose()
+        };
+        Ok(Self {
+            params: read_output(dir, "point_params.ini", 65_536)?,
+            lensed: read(SpectrumFile::Lensed)?,
+            lens_potential: read(SpectrumFile::LensPotential)?,
+        })
     }
 }
 
 pub(super) struct Point<'a> {
     pub(super) version: &'a str,
     stdout: &'a str,
-    lensed: Vec<[Printed; 4]>,
+    spectra: BTreeMap<SpectrumFile, Vec<Vec<Printed>>>,
 }
 
 impl<'a> Point<'a> {
@@ -314,16 +400,19 @@ impl<'a> Point<'a> {
                 )));
             }
         }
-        let lensed = output
-            .lensed
-            .as_deref()
-            .map(read_lensed)
-            .transpose()?
-            .unwrap_or_default();
+        let mut spectra = BTreeMap::new();
+        for (file, text) in [
+            (SpectrumFile::Lensed, &output.lensed),
+            (SpectrumFile::LensPotential, &output.lens_potential),
+        ] {
+            if let Some(text) = text {
+                spectra.insert(file, read_spectrum(text, file)?);
+            }
+        }
         Ok(Self {
             version,
             stdout,
-            lensed,
+            spectra,
         })
     }
 
@@ -331,13 +420,14 @@ impl<'a> Point<'a> {
         let (key, places, scale) = match quantity {
             Quantity::Drag => ("r_s(zdrag)/Mpc", 2, 1),
             Quantity::ThetaAtRecombination => ("100*theta", 6, 100),
-            Quantity::Lensed { column, ell } => {
+            Quantity::Spectrum { file, column, ell } => {
                 return self
-                    .lensed
-                    .get(ell - 2)
+                    .spectra
+                    .get(&file)
+                    .and_then(|rows| rows.get(ell - 2))
                     .map(|row| row[column].clone())
                     .ok_or_else(|| {
-                        invalid(format!("CAMB did not report lensed spectrum at ell={ell}"))
+                        invalid(format!("CAMB did not report {} at ell={ell}", file.label()))
                     });
             }
         };
@@ -357,32 +447,37 @@ impl<'a> Point<'a> {
     }
 }
 
-fn read_lensed(file: &str) -> Result<Vec<[Printed; 4]>, RunnerError> {
-    let mut lines = file.lines();
+// CAMB writes the lens potential file densely through L = 10000, then every
+// hundredth multipole with L printed as a real; only L = 2..9000 is read.
+fn read_spectrum(text: &str, file: SpectrumFile) -> Result<Vec<Vec<Printed>>, RunnerError> {
+    let label = file.label();
+    let mut lines = text.lines();
     if !lines.next().is_some_and(|line| {
         line.split_whitespace()
-            .eq(["#", "L", "TT", "EE", "BB", "TE"])
+            .eq(["#", "L"].into_iter().chain(file.columns().iter().copied()))
     }) {
-        return Err(invalid("unexpected CAMB lensed spectrum columns"));
+        return Err(invalid(format!("unexpected CAMB {label} columns")));
     }
+    let multipoles = (*MULTIPOLES.end() - 1) as usize;
     lines
+        .take(multipoles)
         .enumerate()
         .map(|(index, line)| {
             let mut fields = line.split_whitespace();
             if fields.next().and_then(|s| s.parse::<usize>().ok()) != Some(index + 2) {
                 return Err(invalid(format!(
-                    "CAMB spectrum is missing multipole {}",
+                    "CAMB {label} is missing multipole {}",
                     index + 2
                 )));
             }
             let row: Vec<_> = fields
                 .map(|s| parse_number(s, None))
                 .collect::<Option<_>>()
-                .ok_or_else(|| invalid("malformed CAMB lensed spectrum value"))?;
-            let row: [Printed; 4] = row
-                .try_into()
-                .map_err(|_| invalid("malformed CAMB lensed spectrum row"))?;
-            if row[..3].iter().any(|(q, _)| q < &Q::zero()) {
+                .ok_or_else(|| invalid(format!("malformed CAMB {label} value")))?;
+            if row.len() != file.columns().len() {
+                return Err(invalid(format!("malformed CAMB {label} row")));
+            }
+            if file.auto_spectra().iter().any(|&c| row[c].0 < Q::zero()) {
                 return Err(invalid("CAMB returned negative auto-spectrum power"));
             }
             Ok(row)

@@ -136,7 +136,12 @@ Plumb records the binary and table digests. Add `--class-sha256` or
 A CAMB spectrum binding can cover a multipole range, read as `tt(l)`:
 `tt(l in range(576, 6326)) : Dimensionless from camb.lensed_tt(<cosmology>, l, <discrepancy>)`.
 Pass it to a release's band helper, such as `act_dr6_band_mean(tt, band)` or
-`plik_lite_band_sum(tt, band)`.
+`plik_lite_band_sum(tt, band)`. `camb.lens_potential_pp` gives CAMB's
+lensing-potential `PP` = [L(L+1)]² C_L^φφ/(2π); sum it over the joint
+ACT, Planck and SPT lensing windows with
+`cmb_convergence_cl_from_pp(aps_lensing_band_sum(pp, band))`.
+The final argument of a backend binding is your declared solver discrepancy,
+not a convergence measurement; findings are conditional on it.
 
 For linear fits, `emit (label: role = expr)` names an affine projection.
 Use `pin (a, b) from upstream.view` to keep joint covariance and data

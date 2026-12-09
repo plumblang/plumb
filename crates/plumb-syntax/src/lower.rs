@@ -5,7 +5,12 @@ use crate::diag::{Code, Diagnostic};
 use crate::span::{Span, Spanned};
 
 /// Backend quantities whose second-to-last argument is a multipole.
-pub const SPECTRUM_BACKENDS: [&str; 3] = ["camb.lensed_tt", "camb.lensed_ee", "camb.lensed_te"];
+pub const SPECTRUM_BACKENDS: [&str; 4] = [
+    "camb.lensed_tt",
+    "camb.lensed_ee",
+    "camb.lensed_te",
+    "camb.lens_potential_pp",
+];
 /// The multipoles a spectrum backend reports.
 pub const MULTIPOLES: std::ops::RangeInclusive<i64> = 2..=9000;
 
@@ -116,7 +121,7 @@ fn lower(param: &Param, axis: &Axis) -> Result<Vec<Member>, Box<Diagnostic>> {
         return Err(refuse(
             callee.span,
             format!("`{backend}` has no multipole axis"),
-            "bind a multipole range only from camb.lensed_tt, camb.lensed_ee or camb.lensed_te",
+            "bind a multipole range only from camb.lensed_tt, camb.lensed_ee, camb.lensed_te or camb.lens_potential_pp",
         ));
     }
     let is_var = |arg: &Arg| {

@@ -211,7 +211,7 @@ Run `plumb explain <CODE>` for details about a diagnostic you encountered.
 | `P0321` | `PredictionWithoutLineage` | Add `derived from <inputs>` to every `prediction`. |
 | `P0322` | `OntologyInMeasurement` | Move `PhysicalOntology` assumptions off `measurement`; declare the model-conditioned quantity as `inference ... conditioned on ... requires ...`. |
 | `P0323` | `InvalidSupersession` | Declare `supersedes` on a `measurement` or `inference` that replaces a different `measurement` or `inference`, naming only assumptions from that observation's `conditioned on ... requires` clause. In a scope replacement budget, list each observation once and use one fixed upper cut on the group’s `chi2`. |
-| `P0325` | `InvalidBackendRange` | Bind a multipole range only from `camb.lensed_tt`, `camb.lensed_ee` or `camb.lensed_te`, as `tt(l in range(lo, hi))`, with integer literal bounds, `lo` below `hi`, multipoles from 2 through 9000, and the binder passed once as the multipole argument. |
+| `P0325` | `InvalidBackendRange` | Bind a multipole range only from `camb.lensed_tt`, `camb.lensed_ee`, `camb.lensed_te` or `camb.lens_potential_pp`, as `tt(l in range(lo, hi))`, with integer literal bounds, `lo` below `hi`, multipoles from 2 through 9000, and the binder passed once as the multipole argument. |
 | `P0330` | `DependencyCycle` | Break the circular dependency in imports, `def`s, observables, predictions, rules, `extends`, or `scope after`. |
 | `P0341` | `CandidateShadowing` | Give a candidate declaration or import alias a name distinct from the referee and standard library. |
 | `P0342` | `CandidateForbiddenItem` | Keep observations, rules, acceptance budgets and the audit scope in the referee library. |
@@ -317,7 +317,7 @@ the stated discrepancies. The host runtime and dynamically linked system librari
 are part of the external solver trust boundary. The private cache reuses matching solver output;
 `--no-cache` executes the solver again.
 
-## CAMB thermodynamics and lensed spectra at one cosmological point
+## CAMB thermodynamics and spectra at one cosmological point
 
 A frozen scope authorizes these point diagnostics with `backend camb`. Place
 the bindings inside the selected theory and use the bound names in predictions.
@@ -342,6 +342,7 @@ Use the same cosmological coordinates for all bindings.
 | `camb.drag_horizon` | Comoving sound horizon at baryon drag in Mpc |
 | `camb.theta_s` | Sound horizon angle at CAMB's recombination redshift *z*<sub>*</sub>, in radians |
 | `camb.lensed_tt`, `camb.lensed_ee`, `camb.lensed_te` | Dimensionless lensed *D*<sub>ℓ</sub> = ℓ(ℓ+1)*C*<sub>ℓ</sub>/(2π), with `CMB_outputscale = 1` |
+| `camb.lens_potential_pp` | Dimensionless lensing-potential power [*L*(*L*+1)]²*C*<sub>*L*</sub><sup>φφ</sup>/(2π), the `PP` column of CAMB's lens-potential output |
 
 For the spectra, append a literal integer multipole `ell` from 2 through
 9000 after the cosmological coordinates. The final argument in every
@@ -360,8 +361,8 @@ tt(l in range(576, 6326)) : Dimensionless from camb.lensed_tt(
 the discrepancy applies to each multipole. Reading a multipole outside the
 range fails the binding's domain guard, so the check is `blocked
 domain_violation`. The receipt reports each multipole
-as `tt[l]`. Only `camb.lensed_tt`, `camb.lensed_ee` and `camb.lensed_te`
-take a range. Its bounds must be integer literals with `lo` below `hi`, and
+as `tt[l]`. Only `camb.lensed_tt`, `camb.lensed_ee`, `camb.lensed_te` and
+`camb.lens_potential_pp` take a range. Its bounds must be integer literals with `lo` below `hi`, and
 the multipoles must lie from 2 through 9000; anything else is `P0325`.
 
 Pass a range binding to a release's band helper to get band averages.
@@ -393,6 +394,24 @@ predict cmb.plik_lite_tt_bandpower(band) =
   plik_lite_response(plik_lite_camb_power(plik_lite_band_sum(tt, band)), A_planck)
 ```
 
+For the joint ACT, Planck and SPT lensing bandpowers of
+`std.cosmology.cmb.aps_lensing`, `aps_lensing_band_sum(pp, b)` sums `pp(L)`
+over the released window of band `b`. It reads `pp` only where the window
+is nonzero, which across the 38 bands is *L* = 8 through 3073, so bind at
+least that range. `cmb_convergence_cl_from_pp` multiplies by π/2 to give
+the convergence power *C*<sub>*L*</sub><sup>κκ</sup>:
+
+```text
+pp(L in range(8, 3074)) : Dimensionless from camb.lens_potential_pp(
+  0.674, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054, L, 1e-15)
+predict cmb.aps_convergence_bandpower(band) =
+  cmb_convergence_cl_from_pp(aps_lensing_band_sum(pp, band))
+```
+
+These lensing bandpowers marginalize the primary CMB spectra in their
+covariance. They do not supply the response to TT, TE or EE that a joint
+fit with primary CMB bandpowers needs.
+
 CAMB sets *z*<sub>*</sub> where the optical depth **excluding reionization**
 reaches one and prints 100 times the corresponding angle. Plumb divides it
 by 100. Plumb runs public CLASS with `reio_parametrization = reio_none`
@@ -415,6 +434,7 @@ lensing (`do_nonlinear = 2`, `halofit_version = 9`), `l_max_scalar = 11050`,
 Recfast rather than CosmoRec, keeps CAMB's default
 `min_l_logl_sampling = 5000` rather than 6000, and omits the matter-power
 settings `kmax = 10` and `k_per_logint = 130`. A spectrum point takes minutes rather than seconds.
+The lensing potential uses the same configuration.
 [CAMB Python configuration](https://github.com/cmbant/CAMB/blob/53c1f1c0208f75223cf3da2b163187deb7310f42/camb/model.py#L956),
 [ACT DR6 likelihood CAMB settings](https://github.com/ACTCollaboration/DR6-ACT-lite/blob/880eacb40d66722eb1c32d7b5621e91662b4d808/yamls/theories/camb.yaml)
 
@@ -437,3 +457,16 @@ The receipt records the reported solver version, settings, binary and
 template digests, and typed quantities with their print-rounding and
 declared discrepancy allowances. Each finding is conditional on those
 allowances at this point.
+
+The discrepancy is your claim about the solver. Plumb checks only that it
+is positive, then widens each printed value *v* with print radius *p* to
+[*v* − *p* − *e*, *v* + *p* + *e*]. To qualify a discrepancy *e* for a study, run the same
+physical model and fixed parameters through a separately bounded reference
+and show that this interval contains the reference at every spectrum and
+multipole the check reads. The differences between this configuration and
+a likelihood's own theory settings, listed above, can move the spectra
+beyond a small allowance. Spreads between runs at different accuracy
+settings, or against a finer run, do not bound the error. To bound the
+error of a whole band instead, declare a band-level interval that
+encloses the signed window sum and calibration. Never add a solver
+discrepancy to a Gaussian covariance.
