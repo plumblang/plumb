@@ -541,38 +541,61 @@ fn baseline_replays_are_reused_only_for_an_identical_replay_program() {
 }
 
 #[test]
-fn every_example_checks_identically_with_shared_checked_modules() {
-    let root = crate::support::fixtures::examples_dir();
-    let lock = plumb::loader::load_and_verify_lockfile(&root, "plumb.lock").unwrap();
-    let targets: Vec<PathBuf> = lock
-        .lockfile
-        .modules
-        .values()
-        .map(|module| root.join(&module.path))
+fn representative_examples_check_identically_with_shared_checked_modules() {
+    use crate::support::fixtures::{REPRESENTATIVE_EXAMPLES, examples_dir};
+    let root = examples_dir();
+    let targets: Vec<PathBuf> = REPRESENTATIVE_EXAMPLES
+        .iter()
+        .map(|rel| root.join(rel))
         .collect();
-    assert!(targets.len() > 100);
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let chunks: Vec<&[PathBuf]> = targets.chunks(targets.len().div_ceil(workers)).collect();
-    let seeded: usize = std::thread::scope(|scope| {
-        let workers: Vec<_> = chunks
-            .into_iter()
+    let expected: Vec<_> = std::thread::scope(|scope| {
+        let handles: Vec<_> = targets
+            .chunks(targets.len().div_ceil(workers))
             .map(|chunk| {
-                scope.spawn(move || {
-                    let mut cache = CheckCache::in_memory();
-                    let expected: Vec<_> = chunk.iter().map(|t| uncached(t).report).collect();
-                    for pass in ["cold", "warm"] {
-                        for (target, expected) in chunk.iter().zip(&expected) {
-                            let run = check(target, &mut cache);
-                            assert_eq!(&run.report, expected, "{pass}: {}", target.display());
-                        }
-                    }
-                    cache.stats.obligations_reused
-                })
+                scope.spawn(move || chunk.iter().map(|t| uncached(t).report).collect::<Vec<_>>())
             })
             .collect();
-        workers.into_iter().map(|w| w.join().unwrap()).sum()
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
     });
-    assert!(seeded > 20, "{seeded}");
+    let reusing = [
+        "cosmology/derivation_tower/audit.plumb",
+        "cosmology/cmb_firas_distortions.plumb",
+    ];
+    let growth = REPRESENTATIVE_EXAMPLES
+        .iter()
+        .position(|rel| *rel == "cosmology/derivation_tower/growth_audit.plumb")
+        .map(|i| &expected[i].findings)
+        .unwrap();
+    assert!(
+        ["growth_desi", "shear_s8"]
+            .iter()
+            .all(|b| growth.contains_key(&format!("running_vacuum_growth_checks::{b}"))),
+        "{:?}",
+        growth.keys()
+    );
+    assert!(
+        !growth.contains_key("running_vacuum_growth_checks::global_joint"),
+        "without Lean the growth block is blocked, so no joint block is formed"
+    );
+    let mut cache = CheckCache::in_memory();
+    for pass in ["cold", "warm"] {
+        for ((rel, target), expected) in REPRESENTATIVE_EXAMPLES.iter().zip(&targets).zip(&expected)
+        {
+            let run = check(target, &mut cache);
+            assert_eq!(&run.report, expected, "{pass}: {rel}");
+            if pass == "warm" && reusing.contains(rel) {
+                assert!(
+                    run.modules.obligations_reused > 0,
+                    "{rel}: {:?}",
+                    run.modules
+                );
+            }
+        }
+    }
 }
 
 #[cfg(unix)]

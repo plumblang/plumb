@@ -1,4 +1,4 @@
-//! Shared test harness for the `system` and `spec` binaries. It contains no `#[test]`.
+//! Shared test harness for the `system`, `spec` and `unit` binaries. It contains no `#[test]`.
 #![allow(dead_code, unused_imports)]
 
 pub mod case;

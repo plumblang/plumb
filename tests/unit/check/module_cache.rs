@@ -1,3 +1,4 @@
+use crate::support::fixtures::{examples_dir, upstream_consumer_examples};
 use plumb::check::module_cache::{ModuleResults, Seeds, check_upstream, seed_requests};
 use plumb::check::{MemoryStore, prepare};
 use plumb::domain::json::parse_json_strict;
@@ -109,53 +110,59 @@ fn modules_that_fail_to_check_yield_no_results() {
 }
 
 #[test]
-fn every_example_module_results_round_trip_through_strict_json() {
-    let root = std::path::Path::new("examples");
-    let lock = plumb::loader::load_and_verify_lockfile(root, "plumb.lock").unwrap();
-    let targets: Vec<_> = lock
-        .lockfile
-        .modules
-        .values()
-        .map(|module| root.join(&module.path))
-        .collect();
-    let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let factors: usize = std::thread::scope(|scope| {
-        let handles: Vec<_> = targets
-            .chunks(targets.len().div_ceil(workers))
-            .map(|chunk| scope.spawn(move || chunk.iter().map(|t| round_trip(t)).sum::<usize>()))
+fn representative_upstream_results_round_trip_through_strict_json() {
+    for rel in upstream_consumer_examples() {
+        let target = examples_dir().join(rel);
+        let mut loaded = plumb::loader::load_program(&target, None, None).unwrap();
+        let parsed = plumb::check::ParsedProgram::read(
+            std::slice::from_ref(&loaded.entry_file),
+            &loaded.modules,
+            false,
+            &mut loaded.parses,
+        )
+        .unwrap_or_else(|_| panic!("{rel} must parse"));
+        let prepared = parsed
+            .prepare(&loaded.store, None)
+            .unwrap_or_else(|_| panic!("{rel} must prepare"));
+        let resolved = &prepared.program.resolved;
+        let lean: Vec<&String> = prepared
+            .obligation_order()
+            .iter()
+            .filter(|id| {
+                resolved
+                    .claims
+                    .get(*id)
+                    .is_some_and(|claim| claim.method.name.text == "lean")
+            })
             .collect();
-        handles.into_iter().map(|h| h.join().unwrap()).sum()
-    });
-    assert!(factors > 0);
-}
-
-/// Checks that every upstream result of `target` survives strict JSON exactly; returns the
-/// number of emitted factors among them.
-fn round_trip(target: &std::path::Path) -> usize {
-    let mut loaded = plumb::loader::load_program(target, None, None).unwrap();
-    let Ok(parsed) = plumb::check::ParsedProgram::read(
-        std::slice::from_ref(&loaded.entry_file),
-        &loaded.modules,
-        false,
-        &mut loaded.parses,
-    ) else {
-        return 0;
-    };
-    let Ok(prepared) = parsed.prepare(&loaded.store, None) else {
-        return 0;
-    };
-    let results = check_upstream(
-        &prepared,
-        &seed_requests(&prepared),
-        &Seeds::default(),
-        &CertificateSession::default(),
-    );
-    let mut factors = 0;
-    for results in results.values() {
-        let bytes = serde_json::to_vec(results).unwrap();
-        let reread: ModuleResults = parse_json_strict(&bytes, "module results").unwrap();
-        assert_eq!(&reread, results, "{}", target.display());
-        factors += results.factors.len();
+        let results = check_upstream(
+            &prepared,
+            &seed_requests(&prepared),
+            &Seeds::default(),
+            &CertificateSession::default(),
+        );
+        let (mut claims, mut fits, mut factors) = (0, 0, 0);
+        for results in results.values() {
+            let bytes = serde_json::to_vec(results).unwrap();
+            let reread: ModuleResults = parse_json_strict(&bytes, "module results").unwrap();
+            assert_eq!(&reread, results, "{rel}");
+            for id in results.obligations.keys() {
+                assert!(!lean.contains(&id), "{rel}: Lean claim {id} was captured");
+                claims += usize::from(resolved.claims.contains_key(id));
+                fits += usize::from(resolved.fits.contains_key(id));
+            }
+            factors += results.factors.len();
+        }
+        match *rel {
+            "cosmology/derivation_tower/audit.plumb" => assert!(claims > 0, "{rel}"),
+            "cosmology/derivation_tower/growth_audit.plumb" => assert!(!lean.is_empty(), "{rel}"),
+            "cosmology/cmb_firas_distortions.plumb" => {
+                assert!(
+                    fits > 0 && factors > 0,
+                    "{rel}: {fits} fits, {factors} factors"
+                );
+            }
+            other => panic!("{other} is not an upstream consumer"),
+        }
     }
-    factors
 }

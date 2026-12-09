@@ -73,6 +73,30 @@ pub fn example_names() -> Vec<String> {
     NAMES.clone()
 }
 
+/// Examples, relative to `examples/`, that together reach every checker and module-cache path;
+/// cache-equivalence tests sample these while the full sweeps still check every example. The
+/// first three consume upstream claims and fits that the module cache stores.
+pub const REPRESENTATIVE_EXAMPLES: &[&str] = &[
+    "cosmology/derivation_tower/audit.plumb",
+    "cosmology/derivation_tower/growth_audit.plumb",
+    "cosmology/cmb_firas_distortions.plumb",
+    "nuclear/capture_combination.plumb",
+    "cosmology/ode_surrogate/quintessence.plumb",
+    "particle/lmu_ltau_zprime.plumb",
+    "materials/synthetic_flux.plumb",
+    "statistics/table_folds.plumb",
+    "quantum/bell_chsh.plumb",
+    "gravity/lorentz_violation.plumb",
+    "gravity/static_support.plumb",
+    "astronomy/frb_dm_z.plumb",
+    "particle/two_higgs_doublet.plumb",
+    "gravity/black_hole_entropy.plumb",
+];
+
+pub fn upstream_consumer_examples() -> &'static [&'static str] {
+    &REPRESENTATIVE_EXAMPLES[..3]
+}
+
 #[track_caller]
 pub fn read_example(rel: &str) -> String {
     static EXAMPLES: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
