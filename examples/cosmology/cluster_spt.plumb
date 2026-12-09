@@ -11,13 +11,19 @@ theory spt_cluster_growth {
 
 compare spt_2024_native_growth: spt_2024_cluster_amplitude ~ spt_cluster_growth
   at sigma8 = 0.89, Omega_m = 0.2
-  assuming ontology.cold_dark_matter, regime.spt_2024_abundance, calibration.spt_2024_selection, calibration.spt_2024_lensing_mass
+  assuming ontology.cold_dark_matter,
+      regime.spt_2024_abundance,
+      calibration.spt_2024_selection,
+      calibration.spt_2024_lensing_mass
   expect compared
   by exclusion_contour
 
 compare spt_2024_low_growth: spt_2024_cluster_amplitude ~ spt_cluster_growth
   at sigma8 = 0.75, Omega_m = 0.2
-  assuming ontology.cold_dark_matter, regime.spt_2024_abundance, calibration.spt_2024_selection, calibration.spt_2024_lensing_mass
+  assuming ontology.cold_dark_matter,
+      regime.spt_2024_abundance,
+      calibration.spt_2024_selection,
+      calibration.spt_2024_lensing_mass
   expect conflict declared_budget_exceeded
   by exclusion_contour
 
@@ -27,21 +33,30 @@ compare spt_2024_without_mass_calibration: spt_2024_cluster_amplitude ~ spt_clus
   expect blocked incompatible_conditioning from calibration.spt_2024_lensing_mass
   by exclusion_contour
 
-compare spt_sz_reused_catalogue: spt_sz_2019_cluster_amplitude, spt_2024_cluster_amplitude ~ spt_cluster_growth
+compare spt_sz_reused_catalogue: spt_sz_2019_cluster_amplitude,
+    spt_2024_cluster_amplitude ~ spt_cluster_growth
   at sigma8 = 0.8, Omega_m = 0.3
-  assuming ontology.cold_dark_matter, regime.spt_2024_abundance, calibration.spt_2024_selection, calibration.spt_2024_lensing_mass, regime.spt_sz_halo_abundance, stat.spt_sz_cosmology_priors, calibration.spt_sz_cluster_masses
+  assuming ontology.cold_dark_matter,
+      regime.spt_2024_abundance,
+      calibration.spt_2024_selection,
+      calibration.spt_2024_lensing_mass,
+      regime.spt_sz_halo_abundance,
+      stat.spt_sz_cosmology_priors,
+      calibration.spt_sz_cluster_masses
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
 
 -- At fixed apparent SZ signal, the lower threshold keeps more halos.
-claim spt_lower_xi_cut_admits_more: spt_sz_significance_selection(13 / 3, 4.25) > spt_sz_significance_selection(13 / 3, 5)
+claim spt_lower_xi_cut_admits_more: spt_sz_significance_selection(13 / 3, 4.25)
+    > spt_sz_significance_selection(13 / 3, 5)
   assuming calibration.spt_2024_selection
   expect conditional_result
   by interval_enclosure
 
 -- At each release's pivot and fixed depth, scaling the true mass changes zeta, hence selection.
-claim spt_2024_more_mass_increases_signal: spt_2024_median_zeta(6, 1, 0.72, 1.69, 0.5) > spt_2024_median_zeta(3, 1, 0.72, 1.69, 0.5)
+claim spt_2024_more_mass_increases_signal: spt_2024_median_zeta(6, 1, 0.72, 1.69, 0.5)
+    > spt_2024_median_zeta(3, 1, 0.72, 1.69, 0.5)
   assuming calibration.spt_2024_selection, calibration.spt_2024_lensing_mass
   expect conditional_result
   by interval_enclosure

@@ -1,6 +1,11 @@
 -- Test absence of electron helicity dependence and audit the nuclear extractions.
 import std.weak.nuclear_form_factors
-import std.astroparticle.neutron_star_matter (j0740_salmi_radius, calibration.j0740_fonseca_radio, ontology.j0740_gr_timing, regime.j0740_salmi_pulse_profile)
+import std.astroparticle.neutron_star_matter (
+    j0740_salmi_radius,
+    calibration.j0740_fonseca_radio,
+    ontology.j0740_gr_timing,
+    regime.j0740_salmi_pulse_profile
+)
 
 theory parity_conserving_elastic_scattering {
   assume calibration.prex_ii_asymmetry, calibration.crex_asymmetry
@@ -23,9 +28,17 @@ claim crex_reported_form_factor_difference: crex_charge_minus_weak_form_factor =
   expect conditional_result
   by exact_rational
 
-assumption regime.nuclear_pves_single_angle_born: RegimeApproximation "Illustrate the plane-wave approximation evaluated at the published central kinematics"
+assumption regime.nuclear_pves_single_angle_born: RegimeApproximation
+    "Illustrate the plane-wave approximation evaluated at the published central kinematics"
 
-def prex_ii_born_asymmetry = spin_zero_pves_born(prex_ii_q2, prex_ii_nuclear_weak_charge, 82, prex_ii_weak_form_factor_central, prex_ii_charge_form_factor)
+def prex_ii_born_asymmetry =
+    spin_zero_pves_born(
+        prex_ii_q2,
+        prex_ii_nuclear_weak_charge,
+        82,
+        prex_ii_weak_form_factor_central,
+        prex_ii_charge_form_factor
+    )
 
 -- The input form factor came from the same run. This check quantifies the
 -- effect of substituting a plane-wave expression into the reduction.
@@ -34,7 +47,14 @@ claim prex_ii_plane_wave_central_value: 716e-9 < prex_ii_born_asymmetry < 717e-9
   expect conditional_result
   by interval_enclosure
 
-def crex_born_asymmetry = spin_zero_pves_born(crex_q2, crex_nuclear_weak_charge, 20, crex_weak_form_factor_central, crex_charge_form_factor)
+def crex_born_asymmetry =
+    spin_zero_pves_born(
+        crex_q2,
+        crex_nuclear_weak_charge,
+        20,
+        crex_weak_form_factor_central,
+        crex_charge_form_factor
+    )
 
 claim crex_plane_wave_central_value: 2864e-9 < crex_born_asymmetry < 2865e-9
   assuming regime.nuclear_pves_single_angle_born, regime.crex_weak_form_factor
@@ -56,7 +76,8 @@ theory crex_matched_form_factor extends crex_fixed_summaries {
   assume regime.crex_weak_form_factor
 }
 
-compare crex_asymmetry_reused_in_extraction: crex_asymmetry, crex_weak_form_factor ~ crex_matched_form_factor
+compare crex_asymmetry_reused_in_extraction: crex_asymmetry,
+    crex_weak_form_factor ~ crex_matched_form_factor
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
@@ -75,10 +96,12 @@ compare nuclear_fit_without_stellar_prediction: j0740_salmi_radius ~ crex_with_j
   by gaussian_ldlt
 
 roles neutron_star {
-  nonrotating_radius_at_1_4_msun: km "Circumferential radius of a nonrotating 1.4 solar mass neutron star"
+  nonrotating_radius_at_1_4_msun: km
+      "Circumferential radius of a nonrotating 1.4 solar mass neutron star"
 }
 
-assumption ontology.fsugold2: PhysicalOntology "Use the original FSUGold2 relativistic density functional and Zhao et al. crust prescription for a cold nonrotating star"
+assumption ontology.fsugold2: PhysicalOntology
+    "Use the original FSUGold2 relativistic density functional and Zhao et al. crust prescription for a cold nonrotating star"
 
 -- Zhao et al., Characterizing the nuclear models informed by PREX and CREX,
 -- PRR 7 (2025) 043335, doi:10.1103/472x-9cxj, CC BY 4.0, Tables III–IV.
@@ -87,7 +110,12 @@ assumption ontology.fsugold2: PhysicalOntology "Use the original FSUGold2 relati
 def fsugold2_canonical_radius = 14.1 km
 
 theory original_fsugold2 {
-  assume ontology.fsugold2, calibration.prex_ii_asymmetry, calibration.crex_asymmetry, regime.prex_ii_weak_form_factor, regime.prex_ii_model_envelope, regime.crex_weak_form_factor
+  assume ontology.fsugold2,
+      calibration.prex_ii_asymmetry,
+      calibration.crex_asymmetry,
+      regime.prex_ii_weak_form_factor,
+      regime.prex_ii_model_envelope,
+      regime.crex_weak_form_factor
   predict ew.prex_ii_charge_minus_weak = 0.0423
   predict ew.crex_charge_minus_weak = 0.0564
   predict neutron_star.nonrotating_radius_at_1_4_msun = fsugold2_canonical_radius
@@ -103,12 +131,15 @@ compare fsugold2_calcium: crex_charge_minus_weak ~ original_fsugold2
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
-assumption regime.gw170817_gw190425_radius_summary: RegimeApproximation "Adopt the low-spin shared-EOS radius posterior under the Hernandez Vivanco et al. piecewise-polytrope fit with its 1.97 solar mass minimum for the maximum mass"
+assumption regime.gw170817_gw190425_radius_summary: RegimeApproximation
+    "Adopt the low-spin shared-EOS radius posterior under the Hernandez Vivanco et al. piecewise-polytrope fit with its 1.97 solar mass minimum for the maximum mass"
 
 -- Hernandez Vivanco et al., MNRAS 499 (2020) 5972–5977,
 -- doi:10.1093/mnras/staa3243, Secs. 4–5 and Fig. 3. This check compares
 -- a nominal radius to the published 90% interval under that analysis's priors.
-claim fsugold2_inside_published_canonical_radius_interval: 10.7 km <= fsugold2_canonical_radius <= 13.2 km
+claim fsugold2_inside_published_canonical_radius_interval: 10.7 km
+    <= fsugold2_canonical_radius
+    <= 13.2 km
   assuming ontology.fsugold2, regime.gw170817_gw190425_radius_summary
   expect conflict exact_witness
   by exact_rational

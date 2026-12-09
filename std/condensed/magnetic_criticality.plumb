@@ -1,17 +1,23 @@
 -- Susceptibility above the Curie transition in ultrathin Fe/W(110).
 roles magnetic {
-  equilibrium_susceptibility_gamma "Zero-field equilibrium susceptibility exponent above the Curie temperature."
-  ac_susceptibility_gamma "Exponent fitted to the real easy-axis ac susceptibility above the Curie temperature."
+  equilibrium_susceptibility_gamma
+      "Zero-field equilibrium susceptibility exponent above the Curie temperature."
+  ac_susceptibility_gamma
+      "Exponent fitted to the real easy-axis ac susceptibility above the Curie temperature."
 }
 
 assumptions PhysicalOntology {
-  ontology.square_lattice_ising "Infinite square-lattice Ising ferromagnet with nearest-neighbour coupling."
-  ontology.curie_weiss_magnet "Curie-Weiss ferromagnet with mean-field coupling in the thermodynamic limit."
+  ontology.square_lattice_ising
+      "Infinite square-lattice Ising ferromagnet with nearest-neighbour coupling."
+  ontology.curie_weiss_magnet
+      "Curie-Weiss ferromagnet with mean-field coupling in the thermodynamic limit."
 }
 
-assumption regime.dunlavy_venus_scaling_window: RegimeApproximation "The Fe/W(110) ac fit window traces leading zero-field equilibrium scaling."
+assumption regime.dunlavy_venus_scaling_window: RegimeApproximation
+    "The Fe/W(110) ac fit window traces leading zero-field equilibrium scaling."
 
-assumption stat.dunlavy_venus_gamma_gaussian: StatisticalModel "Gaussian approximation to the reported one-sigma fit uncertainty."
+assumption stat.dunlavy_venus_gamma_gaussian: StatisticalModel
+    "Gaussian approximation to the reported one-sigma fit uncertainty."
 
 -- Wu, McCoy, Tracy & Barouch, Phys. Rev. B 13 (1976) 316, doi:10.1103/PhysRevB.13.316.
 -- The exact leading singularity of the zero-field susceptibility is |1 - Tc/T|^(-7/4).
@@ -29,7 +35,9 @@ theory curie_weiss_magnet {
 
 -- Dunlavy & Venus, Eqs. (4)–(5). The identification requires negligible field,
 -- demagnetizing, finite-size, dynamic and subleading scaling shifts of the slope.
-rule ac_gamma_from_equilibrium_gamma: (magnetic.equilibrium_susceptibility_gamma) -> magnetic.ac_susceptibility_gamma
+rule ac_gamma_from_equilibrium_gamma: (
+    magnetic.equilibrium_susceptibility_gamma
+) -> magnetic.ac_susceptibility_gamma
   requires regime.dunlavy_venus_scaling_window
   = equilibrium_susceptibility_gamma
 

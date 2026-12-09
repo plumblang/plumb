@@ -2,9 +2,12 @@
 import std.atomic.mu_variation
 
 assumptions PhysicalOntology {
-  ontology.cand.fixed_hadronic_scale "The proton mass and hadronic reference scale stay fixed, as does the fine-structure constant."
-  ontology.cand.shift_through_absorber "The recombination mass persists through z = 0.88582 and relaxes to the laboratory value before the earliest clock observation, remaining constant during all clock observations."
-  ontology.cand.restored_below_z50 "The electron mass has returned to the laboratory value for redshifts below 50."
+  ontology.cand.fixed_hadronic_scale
+      "The proton mass and hadronic reference scale stay fixed, as does the fine-structure constant."
+  ontology.cand.shift_through_absorber
+      "The recombination mass persists through z = 0.88582 and relaxes to the laboratory value before the earliest clock observation, remaining constant during all clock observations."
+  ontology.cand.restored_below_z50
+      "The electron mass has returned to the laboratory value for redshifts below 50."
 }
 
 -- ACT DR6, arXiv:2503.14454v2, Sec. 5.2.1. The P-ACT-LB CLASS minimum
@@ -14,26 +17,34 @@ assumptions PhysicalOntology {
 theory recombination_mass_only {
   -- m_e(rec) / m_e(lab)
   def recombination_ratio = 1.007901667
-  assume ontology.cand.fixed_hadronic_scale, regime.pks1830_methanol_kinematics, regime.pks1830_core_shift_box
+  assume ontology.cand.fixed_hadronic_scale,
+      regime.pks1830_methanol_kinematics,
+      regime.pks1830_core_shift_box
 }
 
 -- With fixed m_p, mu_abs/mu_lab = m_e(lab)/m_e(abs). The methanol fit tests
 -- the two endpoints of this proposed history, without measuring when the mass changed.
 theory mass_shift_through_absorber extends recombination_mass_only {
   predict atomic.mu_drift = 0 yr^-1
-    assuming ontology.cand.shift_through_absorber, regime.lange_secular_clock_response, regime.cs_hyperfine_response
+    assuming ontology.cand.shift_through_absorber,
+        regime.lange_secular_clock_response,
+        regime.cs_hyperfine_response
   def absorber_ratio = recombination_ratio
   def mu_shift = 1 / absorber_ratio - 1
-  predict atomic.mu_ratio_pks1830 = mu_shift assuming ontology.cand.shift_through_absorber
+  predict atomic.mu_ratio_pks1830 = mu_shift
+    assuming ontology.cand.shift_through_absorber
 }
 
 -- The ACT prescription (also used in plumb-hubble's varying_electron_mass)
 -- restores the mass below z = 50. Both the absorber and the lab lie below that cutoff.
 theory mass_restored_before_absorber extends recombination_mass_only {
   predict atomic.mu_drift = 0 yr^-1
-    assuming ontology.cand.restored_below_z50, regime.lange_secular_clock_response, regime.cs_hyperfine_response
+    assuming ontology.cand.restored_below_z50,
+        regime.lange_secular_clock_response,
+        regime.cs_hyperfine_response
   def absorber_ratio = 1
-  predict atomic.mu_ratio_pks1830 = 1 / absorber_ratio - 1 assuming ontology.cand.restored_below_z50
+  predict atomic.mu_ratio_pks1830 = 1 / absorber_ratio - 1
+    assuming ontology.cand.restored_below_z50
 }
 
 claim signed_shift_at_absorber: mass_shift_through_absorber.mu_shift == -7901667 / 1007901667

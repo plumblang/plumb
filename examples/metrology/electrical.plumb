@@ -3,20 +3,25 @@ import std.metrology.electrical
 import std.materials (R_K)
 
 roles electrical {
-  pqcg_relative_deviation "Fractional deviation of sensed current from the nominal generator current."
+  pqcg_relative_deviation
+      "Fractional deviation of sensed current from the nominal generator current."
   ulca_relative_deviation "Fractional deviation of the ULCA reading from the PQCG output."
   nist_pjvs_voltage: V "Voltage of the twelve-junction NIST subarray."
 }
 
 assumptions CalibrationAndInstrument {
-  calibration.pqcg_quantum_readout "Triple series connection and quantum voltmeter with a common frequency reference."
+  calibration.pqcg_quantum_readout
+      "Triple series connection and quantum voltmeter with a common frequency reference."
   calibration.ptb_lne_ulca "PTB-traceable ULCA transresistance and LNE-traceable voltmeter."
-  calibration.nist_pjvs_voltage_check "Voltmeter independently calibrated against a separate Josephson standard."
+  calibration.nist_pjvs_voltage_check
+      "Voltmeter independently calibrated against a separate Josephson standard."
 }
 
-assumption stat.electrical_gaussian_summary: StatisticalModel "Gaussian approximation using the published combined k = 1 standard uncertainty."
+assumption stat.electrical_gaussian_summary: StatisticalModel
+    "Gaussian approximation using the published combined k = 1 standard uncertainty."
 
-assumption regime.nist_ideal_qah_null: RegimeApproximation "Anomalous Hall resistance equal to R_K and zero null voltage."
+assumption regime.nist_ideal_qah_null: RegimeApproximation
+    "Anomalous Hall resistance equal to R_K and zero null voltage."
 
 -- Djordjevic, Behr & Poirier, Nat. Commun. 16, 1447 (2025), doi:10.1038/s41467-025-56413-9.
 -- Table 2, 57.42 µA row: n1 = 4096, f1 = f2 = 70 GHz, N1/N2 = 160/128, n2 = 5120.
@@ -35,7 +40,8 @@ claim table_2_nominal_current: 5.7422010555e-5 A < pqcg_nominal_current < 5.7422
 -- This is a relative agreement test between two quantum realizations sharing the frequency reference.
 inference pqcg_57ua_relative_deviation: electrical.pqcg_relative_deviation = 1.9e-9 +- 2.6e-9 {
   assuming calibration.pqcg_quantum_readout, stat.electrical_gaussian_summary
-  conditioned on pqcg_quantum_voltmeter requires regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
+  conditioned on pqcg_quantum_voltmeter requires regime.josephson_locked_steps,
+      regime.integer_quantum_hall_plateau
 }
 
 theory junction_setting {
@@ -48,7 +54,9 @@ theory junction_setting {
 }
 
 -- Eq. (2) at the null: the sense junction array gives the Hall voltage at f2_eq.
-rule pqcg_relative_deviation_from_junction: (electrical.hall_plateau_two_first_step_current) -> electrical.pqcg_relative_deviation
+rule pqcg_relative_deviation_from_junction: (
+    electrical.hall_plateau_two_first_step_current
+) -> electrical.pqcg_relative_deviation
   = 5120 * hall_plateau_two_first_step_current / pqcg_nominal_current - 1
 
 compare pqcg_nominal_agreement: pqcg_57ua_relative_deviation ~ junction_setting
@@ -104,12 +112,15 @@ compare pqcg_plateau_outside_mode: pqcg_57ua_relative_deviation ~ junction_setti
 -- Djordjevic et al., Metrologia 58, 045005 (2021), doi:10.1088/1681-7575/ac0503.
 -- Section 2.1 identifies PJVS A, driven at 70 GHz per Brun-Picard et al. (2016), Table I, doi:10.1103/PhysRevX.6.041051.
 -- Table 1 nominal row has n_J = 2048 and N_JK/N = 160/84. Section 5 gives cable correction alpha = 1.35e-7.
-def ulca_reference_output(junction_current: A): A = 2048 * 160 / 84 * (1 - 1.35e-7) * junction_current
+def ulca_reference_output(junction_current: A): A =
+    2048 * 160 / 84 * (1 - 1.35e-7) * junction_current
 
 def ulca_nominal_current: A = ulca_reference_output(josephson_hall_current(70 GHz, 1, 2))
 
 claim ulca_43ua_setting: 4.37495e-5 A < ulca_nominal_current < 4.37505e-5 A
-  assuming regime.josephson_locked_steps, regime.integer_quantum_hall_plateau, calibration.ptb_lne_ulca
+  assuming regime.josephson_locked_steps,
+      regime.integer_quantum_hall_plateau,
+      calibration.ptb_lne_ulca
   expect conditional_result
   by exact_rational
 
@@ -117,10 +128,13 @@ claim ulca_43ua_setting: 4.37495e-5 A < ulca_nominal_current < 4.37505e-5 A
 -- The same relative transfer applies to both gains, so its comparison uses the published aggregate once.
 inference ulca_2021_relative_deviation: electrical.ulca_relative_deviation = -3.7e-7 +- 3.1e-7 {
   assuming calibration.ptb_lne_ulca, stat.electrical_gaussian_summary
-  conditioned on ptb_lne_ulca_comparison requires regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
+  conditioned on ptb_lne_ulca_comparison requires regime.josephson_locked_steps,
+      regime.integer_quantum_hall_plateau
 }
 
-rule ulca_relative_deviation_from_junction: (electrical.hall_plateau_two_first_step_current) -> electrical.ulca_relative_deviation
+rule ulca_relative_deviation_from_junction: (
+    electrical.hall_plateau_two_first_step_current
+) -> electrical.ulca_relative_deviation
   = ulca_reference_output(hall_plateau_two_first_step_current) / ulca_nominal_current - 1
 
 compare ulca_transfer_agreement: ulca_2021_relative_deviation ~ junction_setting
@@ -140,7 +154,9 @@ inference nist_pjvs_12_junctions: electrical.nist_pjvs_voltage {
   assuming calibration.nist_pjvs_voltage_check
 }
 
-rule nist_subarray_voltage: (electrical.josephson_first_step_voltage) -> electrical.nist_pjvs_voltage
+rule nist_subarray_voltage: (
+    electrical.josephson_first_step_voltage
+) -> electrical.nist_pjvs_voltage
   = 12 * josephson_first_step_voltage
 
 compare nist_voltage_agreement: nist_pjvs_12_junctions ~ junction_setting

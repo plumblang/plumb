@@ -1,13 +1,26 @@
 -- First-surface power reflectance at a plane dielectric interface.
 import std.core
 
-assumption regime.lossless_dielectric_interface: RegimeApproximation "One plane interface between isotropic, nonmagnetic, lossless media, with incidence below the critical angle and no contribution from a second surface."
+assumption regime.lossless_dielectric_interface: RegimeApproximation
+    "One plane interface between isotropic, nonmagnetic, lossless media, with incidence below the critical angle and no contribution from a second surface."
 
 -- Fresnel power forms used by Goldfain et al. (2024), Appl. Opt. 63, 7715–7725,
 -- doi:10.1364/AO.527427, Sec. 3.C and Fig. 4(b). The index ratio is n_transmitted/n_incident.
 -- Snell's law gives the transmitted normal wavevector in units of the incident wavenumber.
-def fresnel_normal_wavevector(relative_index, sin_incidence_squared): Dimensionless = if relative_index > 0 and 0 <= sin_incidence_squared <= 1 and sin_incidence_squared < relative_index^2 then sqrt(relative_index^2 - sin_incidence_squared) else 1 / 0
+def fresnel_normal_wavevector(relative_index, sin_incidence_squared): Dimensionless =
+    if relative_index > 0
+        and 0 <= sin_incidence_squared <= 1
+        and sin_incidence_squared < relative_index^2 then
+        sqrt(relative_index^2 - sin_incidence_squared)
+    else
+        1 / 0
 
-def fresnel_s_reflectance(relative_index, sin_incidence_squared): Dimensionless = let incident = sqrt(1 - sin_incidence_squared) in let transmitted = fresnel_normal_wavevector(relative_index, sin_incidence_squared) in ((incident - transmitted) / (incident + transmitted))^2
+def fresnel_s_reflectance(relative_index, sin_incidence_squared): Dimensionless =
+    let incident = sqrt(1 - sin_incidence_squared) in
+    let transmitted = fresnel_normal_wavevector(relative_index, sin_incidence_squared) in
+    ((incident - transmitted) / (incident + transmitted))^2
 
-def fresnel_p_reflectance(relative_index, sin_incidence_squared): Dimensionless = let incident = relative_index^2 * sqrt(1 - sin_incidence_squared) in let transmitted = fresnel_normal_wavevector(relative_index, sin_incidence_squared) in ((incident - transmitted) / (incident + transmitted))^2
+def fresnel_p_reflectance(relative_index, sin_incidence_squared): Dimensionless =
+    let incident = relative_index^2 * sqrt(1 - sin_incidence_squared) in
+    let transmitted = fresnel_normal_wavevector(relative_index, sin_incidence_squared) in
+    ((incident - transmitted) / (incident + transmitted))^2

@@ -4,13 +4,15 @@
 -- Public-domain observations. Column A gives quarter-inches of trapped air. Column B
 -- gives added mercury head in inches. Compute absolute pressure using the common
 -- barometer (29 2/16 inches Hg); this also avoids printed arithmetic errors in column D.
-assumption regime.boyle_trapped_air: RegimeApproximation "Sealed air at a common temperature in a uniform bore with unchanged gravity and mercury density."
+assumption regime.boyle_trapped_air: RegimeApproximation
+    "Sealed air at a common temperature in a uniform bore with unchanged gravity and mercury density."
 
 def boyle_barometer = 29 + 2 / 16
 
 def boyle_initial_length = 48
 
-def boyle_pv_ratio(length, head, atmosphere) = (atmosphere + head) * length / (atmosphere * boyle_initial_length)
+def boyle_pv_ratio(length, head, atmosphere) =
+    (atmosphere + head) * length / (atmosphere * boyle_initial_length)
 
 table boyle_compression(quarter_inches, added_head_inches)
   | length_48 => 48, 0

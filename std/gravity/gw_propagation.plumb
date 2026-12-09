@@ -1,15 +1,24 @@
 -- GW170817 and GRB 170817A. Abbott et al. (2017), ApJL 848 L13,
 -- doi:10.3847/2041-8213/aa920c, Secs. 2.1, 2.2 and 4.1.
 import std.gravity.gw_speed
-import std.relativity (gw170817_grb_lag, multimessenger.photon_minus_gw_arrival, multimessenger.photon_minus_gw_emission, multimessenger.gw_speed_offset)
+import std.relativity (
+    gw170817_grb_lag,
+    multimessenger.photon_minus_gw_arrival,
+    multimessenger.photon_minus_gw_emission,
+    multimessenger.gw_speed_offset
+)
 import std.core (c)
 
-role gravity.ngc4993_path_mpc "Effective propagation distance in units of one Mpc to NGC 4993 in the nearby common-path approximation."
+role gravity.ngc4993_path_mpc
+    "Effective propagation distance in units of one Mpc to NGC 4993 in the nearby common-path approximation."
 
 assumptions RegimeApproximation {
-  regime.gw170817_common_path "Both signals propagate from NGC 4993 along the same low-redshift path at constant speeds, with photon speed c and negligible differential Shapiro and dispersive delays."
-  regime.gw170817_emission_window "Gamma-ray onset follows coalescence by 0 to 10 s in observer-equivalent time, including time dilation of the source lag."
-  regime.ngc4993_distance_box "Adopt 20 to 50 Mpc as a hard scenario for effective path length, using electromagnetic luminosity distance as a low-redshift proxy."
+  regime.gw170817_common_path
+      "Both signals propagate from NGC 4993 along the same low-redshift path at constant speeds, with photon speed c and negligible differential Shapiro and dispersive delays."
+  regime.gw170817_emission_window
+      "Gamma-ray onset follows coalescence by 0 to 10 s in observer-equivalent time, including time dilation of the source lag."
+  regime.ngc4993_distance_box
+      "Adopt 20 to 50 Mpc as a hard scenario for effective path length, using electromagnetic luminosity distance as a low-redshift proxy."
 }
 
 -- Cantiello et al. (2018), ApJL 854 L31, doi:10.3847/2041-8213/aaad64,
@@ -19,17 +28,25 @@ assumptions RegimeApproximation {
 -- At fixed emission times t_gamma - t_GW = D/c - D/[c(1+delta)].
 def photon_minus_tensor_travel_time(path: m, delta): s = path / c * delta / (1 + delta)
 
-rule gw170817_arrival_from_speed: (multimessenger.photon_minus_gw_emission, gravity.ngc4993_path_mpc, multimessenger.gw_speed_offset) -> multimessenger.photon_minus_gw_arrival
+rule gw170817_arrival_from_speed: (
+    multimessenger.photon_minus_gw_emission,
+    gravity.ngc4993_path_mpc,
+    multimessenger.gw_speed_offset
+) -> multimessenger.photon_minus_gw_arrival
   requires regime.gw170817_common_path, regime.ngc4993_distance_box, regime.gw170817_emission_window
   valid when photon_minus_gw_emission >= 0 s
   valid when photon_minus_gw_emission <= 10 s
   valid when ngc4993_path_mpc >= 20
   valid when ngc4993_path_mpc <= 50
   valid when gw_speed_offset > -1
-  = photon_minus_gw_emission + photon_minus_tensor_travel_time(ngc4993_path_mpc * 1 Mpc, gw_speed_offset)
+  = photon_minus_gw_emission
+      + photon_minus_tensor_travel_time(ngc4993_path_mpc * 1 Mpc, gw_speed_offset)
 
 -- The budget spans the reported 1.74 +/- 0.05 s onset timing interval.
 scope std.gravity.gw_propagation {
-  allow regime.tensor_speed_in_gw_band, regime.gw170817_common_path, regime.ngc4993_distance_box, regime.gw170817_emission_window
+  allow regime.tensor_speed_in_gw_band,
+      regime.gw170817_common_path,
+      regime.ngc4993_distance_box,
+      regime.gw170817_emission_window
   check arrival_lag: gw170817_grb_lag accept chi2 <= 1
 }

@@ -1,15 +1,20 @@
 -- Daya Bay's first six-detector data sample, 24 December 2011 to 17 February 2012.
 -- An et al., Phys. Rev. Lett. 108 (2012) 171803, doi:10.1103/PhysRevLett.108.171803, arXiv:1203.1669v2.
 -- Numerical facts from the arXiv version (arXiv non-exclusive distribution license).
-role daya_bay.far_ibd_rate_ratio "Far-hall observed inverse beta decay signal over its weighted near-hall no-oscillation expectation"
+role daya_bay.far_ibd_rate_ratio
+    "Far-hall observed inverse beta decay signal over its weighted near-hall no-oscillation expectation"
 
-assumption calibration.daya_bay_2012_rate_corrections: CalibrationAndInstrument "Use the first-run inverse beta decay selection, detector efficiencies and background subtraction."
+assumption calibration.daya_bay_2012_rate_corrections: CalibrationAndInstrument
+    "Use the first-run inverse beta decay selection, detector efficiencies and background subtraction."
 
-assumption regime.daya_bay_2012_near_to_far_transfer: RegimeApproximation "Use the published no-oscillation transfer from the two near halls to the far hall, with weights set by baselines and thermal powers."
+assumption regime.daya_bay_2012_near_to_far_transfer: RegimeApproximation
+    "Use the published no-oscillation transfer from the two near halls to the far hall, with weights set by baselines and thermal powers."
 
 assumptions StatisticalModel {
-  stat.daya_bay_2012_counting "Gaussian approximation to the published statistical error of the far rate ratio."
-  stat.daya_bay_2012_systematic_pull "Approximate the published systematic standard uncertainty by one additive Gaussian pull independent of the counting error."
+  stat.daya_bay_2012_counting
+      "Gaussian approximation to the published statistical error of the far rate ratio."
+  stat.daya_bay_2012_systematic_pull
+      "Approximate the published systematic standard uncertainty by one additive Gaussian pull independent of the counting error."
 }
 
 -- Table II, AD1–AD6 in order. DAQ live time is in days; the background and signal columns are per day.
@@ -22,29 +27,59 @@ table daya_bay_2012_detector_summary(far_hall, candidates, live_days, efficiency
   | ad5 => 1, 3436, 48.9473, 0.9543, 3.33, 0.04, 0.16, 0.2, 0.03, 69.8
   | ad6 => 1, 3452, 48.9473, 0.9538, 3.12, 0.04, 0.16, 0.2, 0.03, 70.39
 
-def daya_bay_ibd_signal_rate(candidates, livetime: d, efficiency, background_rate: d^-1): d^-1 = candidates / (livetime * efficiency) - background_rate
+def daya_bay_ibd_signal_rate(candidates, livetime: d, efficiency, background_rate: d^-1): d^-1 =
+    candidates / (livetime * efficiency) - background_rate
 
-claim daya_bay_2012_far_candidates: sum(row in daya_bay_2012_detector_summary, row["far_hall"] * row["candidates"]) == 10416
+claim daya_bay_2012_far_candidates: sum(
+    row in daya_bay_2012_detector_summary,
+    row["far_hall"] * row["candidates"]
+)
+    == 10416
   expect conditional_result
   by exact_rational
 
-claim daya_bay_2012_near_candidates: sum(row in daya_bay_2012_detector_summary, (1 - row["far_hall"]) * row["candidates"]) == 80376
+claim daya_bay_2012_near_candidates: sum(
+    row in daya_bay_2012_detector_summary,
+    (1 - row["far_hall"]) * row["candidates"]
+)
+    == 80376
   expect conditional_result
   by exact_rational
 
-claim daya_bay_2012_detector_rates: sum(row in daya_bay_2012_detector_summary, let background = (row["accidentals"] + row["fast_neutrons"] + row["li_he"] + row["am_c"] + row["carbon_alpha_n"]) * 1 d^-1 in let signal = daya_bay_ibd_signal_rate(row["candidates"], row["live_days"] * 1 d, row["efficiency"], background) in if abs(signal - row["signal_rate"] * 1 d^-1) <= 0.005 d^-1 then 0 else 1) == 0
+claim daya_bay_2012_detector_rates: sum(
+    row in daya_bay_2012_detector_summary,
+    let background = (
+        row["accidentals"]
+            + row["fast_neutrons"]
+            + row["li_he"]
+            + row["am_c"]
+            + row["carbon_alpha_n"]
+    )
+        * 1 d^-1 in
+    let signal = daya_bay_ibd_signal_rate(
+        row["candidates"],
+        row["live_days"] * 1 d,
+        row["efficiency"],
+        background
+    ) in
+    if abs(signal - row["signal_rate"] * 1 d^-1) <= 0.005 d^-1 then 0 else 1
+)
+    == 0
   assuming calibration.daya_bay_2012_rate_corrections
   expect conditional_result
   by exact_rational
 
 -- Far-rate ratio R immediately before Eq. (2). The weighted near-hall denominator is taken
 -- from the published compression. The per-detector oscillation fit and its significance are outside this check.
-nuisance daya_bay_2012_ratio_systematic: Dimensionless ~ gaussian(sigma = 0.004) assuming stat.daya_bay_2012_systematic_pull
+nuisance daya_bay_2012_ratio_systematic: Dimensionless ~ gaussian(
+    sigma = 0.004
+) assuming stat.daya_bay_2012_systematic_pull
 
 inference daya_bay_2012_far_ratio: daya_bay.far_ibd_rate_ratio {
   value 0.94
   shared daya_bay_2012_ratio_systematic along 1
   noise gaussian(sigma = 0.011) assuming stat.daya_bay_2012_counting
   derived from benchmark.daya_bay_2012_first_run
-  conditioned on daya_bay_2012_far_rate_analysis requires calibration.daya_bay_2012_rate_corrections, regime.daya_bay_2012_near_to_far_transfer
+  conditioned on daya_bay_2012_far_rate_analysis requires calibration.daya_bay_2012_rate_corrections,
+      regime.daya_bay_2012_near_to_far_transfer
 }

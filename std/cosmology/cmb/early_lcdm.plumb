@@ -33,8 +33,12 @@ artifact cmb_covariance: Matrix
 inference planck_pr4_camspec_compressed: Vector[cmb_axes, Dimensionless] {
   value cmb_mean["value"]
   noise gaussian(cov = cmb_covariance) assuming stat.gaussian_compressed
-  derived from benchmark.planck_hfi_high_ell_sky, benchmark.planck_pr4_camspec_ttteee, benchmark.planck_pr4_lensing, benchmark.planck_pr3_simall_ee_low_ell
-  conditioned on early_lcdm requires regime.early_cmb_compression, ontology.standard_bbn_recombination
+  derived from benchmark.planck_hfi_high_ell_sky,
+      benchmark.planck_pr4_camspec_ttteee,
+      benchmark.planck_pr4_lensing,
+      benchmark.planck_pr3_simall_ee_low_ell
+  conditioned on early_lcdm requires regime.early_cmb_compression,
+      ontology.standard_bbn_recombination
   supersedes planck_2018_rd when not regime.flat_lcdm_background
 }
 
@@ -45,6 +49,12 @@ inference planck_pr4_camspec_compressed: Vector[cmb_axes, Dimensionless] {
 -- early.omega_bc). The candidate's cosmo.drag_horizon is outside that comparison.
 scope std.cosmology.cmb.drag_ruler {
   backend class
-  allow ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, ontology.planck_base_gravity, regime.flat_lcdm_background, regime.early_cmb_compression
-  check ruler: planck_2018_rd accept chi2 <= 3.841 when planck_pr4_camspec_compressed accept chi2 <= 7.815
+  allow ontology.cold_dark_matter,
+      ontology.standard_neutrinos_neff3046,
+      ontology.standard_bbn_recombination,
+      ontology.planck_base_gravity,
+      regime.flat_lcdm_background,
+      regime.early_cmb_compression
+  check ruler: planck_2018_rd accept chi2
+      <= 3.841 when planck_pr4_camspec_compressed accept chi2 <= 7.815
 }

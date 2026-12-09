@@ -2,7 +2,10 @@
 import std.geophysics.earth_inertia
 
 -- The historical inertia constraint is reproduced to its printed precision.
-claim prem_inertia_calibration_replay: abs(prem_1981_inertia_coefficient - prem_1981_inertia_coefficient_target) < 0.00005
+claim prem_inertia_calibration_replay: abs(
+    prem_1981_inertia_coefficient - prem_1981_inertia_coefficient_target
+)
+    < 0.00005
   assuming regime.prem_spherical_earth
   expect conditional_result
   by exact_rational
@@ -20,7 +23,8 @@ compare prem_calibration_as_independent_test: prem_mass_calibration ~ prem_integ
 
 -- At fixed shell radii, rounding each coefficient to the printed digit changes
 -- density by at most 0.5 kg/m³. This also covers the three-decimal surface layers.
-assumption math.prem_density_rounding: MathematicalPremise "Treat printed radial density coefficients as rounded to nearest and keep shell boundaries fixed."
+assumption math.prem_density_rounding: MathematicalPremise
+    "Treat printed radial density coefficients as rounded to nearest and keep shell boundaries fixed."
 
 def density_rounding = 0.5 kg/m^3
 
@@ -33,7 +37,8 @@ def inertia_rounding = 2 / 5 * prem_1981_radius^2 * mass_rounding
 -- This interval is a sensitivity analysis. It assigns no joint coverage probability to the inputs.
 def codata_2022_g_error = 1.5e-15 m^3/kg/s^2
 
-def prem_gm_lower = (G - codata_2022_g_error) * (prem_1981_mass - mass_rounding + earth_atmospheric_mass)
+def prem_gm_lower =
+    (G - codata_2022_g_error) * (prem_1981_mass - mass_rounding + earth_atmospheric_mass)
 
 claim prem_lageos_gm_sensitivity: prem_gm_lower <= lageos_1992_earth_gm + lageos_1992_earth_gm_error
   assuming regime.prem_spherical_earth, calibration.codata_2022, math.prem_density_rounding
@@ -42,16 +47,21 @@ claim prem_lageos_gm_sensitivity: prem_gm_lower <= lageos_1992_earth_gm + lageos
 
 -- Dimensional I/M avoids renormalizing the observation using PREM's radius.
 -- Later geodetic and precession reductions constrain this global moment of the density profile.
-def prem_inertia_per_mass_lower = (prem_1981_rotational_inertia - inertia_rounding) / (prem_1981_mass + mass_rounding)
+def prem_inertia_per_mass_lower =
+    (prem_1981_rotational_inertia - inertia_rounding) / (prem_1981_mass + mass_rounding)
 
-claim prem_chambat_inertia: prem_inertia_per_mass_lower <= chambat_2010_inertia_per_mass + chambat_2010_inertia_per_mass_error
-  assuming regime.prem_spherical_earth, regime.chambat_spherical_reduction, math.prem_density_rounding
+claim prem_chambat_inertia: prem_inertia_per_mass_lower
+    <= chambat_2010_inertia_per_mass + chambat_2010_inertia_per_mass_error
+  assuming regime.prem_spherical_earth,
+      regime.chambat_spherical_reduction,
+      math.prem_density_rounding
   expect conflict certified_enclosure
   by interval_enclosure
 
 -- A uniform sphere can reproduce any prescribed mass at fixed radius by choosing its density.
 -- Its inertia per mass remains 2 R² / 5, even when it has the same mass as PREM.
-claim uniform_earth_chambat_inertia: abs(2 / 5 * prem_1981_radius^2 - chambat_2010_inertia_per_mass) <= chambat_2010_inertia_per_mass_error
+claim uniform_earth_chambat_inertia: abs(2 / 5 * prem_1981_radius^2 - chambat_2010_inertia_per_mass)
+    <= chambat_2010_inertia_per_mass_error
   assuming regime.prem_spherical_earth, regime.chambat_spherical_reduction
   expect conflict exact_witness
   by exact_rational

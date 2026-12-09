@@ -8,24 +8,50 @@ claim bonhomme_quantified_recoil_row_count: sum(row in bonhomme_ge_recoils, 1) =
 
 -- This is an in-sample diagnostic on the printed point widths with shared
 -- shifts fixed at their nominal values. It assigns no joint likelihood.
-def nominal_quenching_squared_residuals = sum(row in bonhomme_ge_recoils, ((ge_lindhard_quenching(row["recoil_keVnr"] * 1000 eV, bonhomme_ge_lindhard_k) - row["q"]) / row["point_width_q"])^2)
+def nominal_quenching_squared_residuals =
+    sum(
+        row in bonhomme_ge_recoils,
+        ((ge_lindhard_quenching(row["recoil_keVnr"] * 1000 eV, bonhomme_ge_lindhard_k) - row["q"]) / row["point_width_q"])^2
+    )
 
-claim lindhard_mean_squared_point_residual_below_one: nominal_quenching_squared_residuals < sum(row in bonhomme_ge_recoils, 1)
+claim lindhard_mean_squared_point_residual_below_one: nominal_quenching_squared_residuals
+    < sum(row in bonhomme_ge_recoils, 1)
   assuming calibration.bonhomme_2022_recoil_rows, regime.ge_lindhard_eq7
   expect conditional_result
   by interval_enclosure
 
 -- For a zero-intercept linear energy response q is constant. A common recoil
 -- energy rescaling within Table 6(b) can be absorbed into that unknown slope.
-assumption regime.bonhomme_linear_test_envelope: RegimeApproximation "Use Table 6(b) at 2.01 and 6.32 keVnr. Allow three printed point widths in quenching and the shared 12 eVee scale offset. Follow the source in treating the trigger effect above 1.2 keVnr as negligible. This is a sensitivity envelope."
+assumption regime.bonhomme_linear_test_envelope: RegimeApproximation
+    "Use Table 6(b) at 2.01 and 6.32 keVnr. Allow three printed point widths in quenching and the shared 12 eVee scale offset. Follow the source in treating the trigger effect above 1.2 keVnr as negligible. This is a sensitivity envelope."
 
 -- One row at 2.01 keV and the two entries at 6.32 keV in Table 6(b).
 -- The average of the signed bounds is valid with arbitrary dependence.
-def highest_low_energy_linear_slope = sum(row in bonhomme_ge_recoils, (if row["recoil_keVnr"] == 2.01 then 1 else 0) * (row["q"] + 3 * row["point_width_q"] + bonhomme_ge_ionization_scale_bound / (row["recoil_keVnr"] * 1000 eV)))
+def highest_low_energy_linear_slope =
+    sum(
+        row in bonhomme_ge_recoils,
+        (if row["recoil_keVnr"] == 2.01 then 1 else 0)
+            * (
+                row["q"]
+                    + 3 * row["point_width_q"]
+                    + bonhomme_ge_ionization_scale_bound / (row["recoil_keVnr"] * 1000 eV)
+            )
+    )
 
-def lowest_high_energy_linear_slope = sum(row in bonhomme_ge_recoils, (if row["recoil_keVnr"] == 6.32 then 1 else 0) * (row["q"] - 3 * row["point_width_q"] - bonhomme_ge_ionization_scale_bound / (row["recoil_keVnr"] * 1000 eV))) / 2
+def lowest_high_energy_linear_slope =
+    sum(
+        row in bonhomme_ge_recoils,
+        (if row["recoil_keVnr"] == 6.32 then 1 else 0)
+            * (
+                row["q"]
+                    - 3 * row["point_width_q"]
+                    - bonhomme_ge_ionization_scale_bound / (row["recoil_keVnr"] * 1000 eV)
+            )
+    )
+        / 2
 
-claim linear_ionization_through_origin_has_common_slope: highest_low_energy_linear_slope >= lowest_high_energy_linear_slope
+claim linear_ionization_through_origin_has_common_slope: highest_low_energy_linear_slope
+    >= lowest_high_energy_linear_slope
   assuming calibration.bonhomme_2022_recoil_rows, regime.bonhomme_linear_test_envelope
   expect conflict exact_witness
   by exact_rational
@@ -43,10 +69,16 @@ compare calibrated_response_below_fitted_domain: kavner_2024_ge_ionization ~ bon
 
 -- Deliberately extrapolate the 88 K form to the 77 K detector. Compare the
 -- printed ±0.004 sensitivity interval against three quoted Kavner widths.
-assumption regime.ge_lindhard_subkev_transfer: RegimeApproximation "Extend the 88 K calibration formula to the independent 77 K detector and 254.1 eV recoil. Sweep k over the published central value plus or minus its reported width."
+assumption regime.ge_lindhard_subkev_transfer: RegimeApproximation
+    "Extend the 88 K calibration formula to the independent 77 K detector and 254.1 eV recoil. Sweep k over the published central value plus or minus its reported width."
 
-claim extrapolated_lindhard_undershoots_kavner: forall k in [bonhomme_ge_lindhard_k - bonhomme_ge_lindhard_reported_width, bonhomme_ge_lindhard_k + bonhomme_ge_lindhard_reported_width], ge_lindhard_ionization(kavner_ge_recoil_energy, k) < kavner_ge_ionization_mean - 3 * kavner_ge_ionization_reported_width
-  assuming calibration.bonhomme_2022_recoil_rows, calibration.kavner_2024_ge_capture, regime.ge_lindhard_eq7, regime.ge_lindhard_subkev_transfer
+claim extrapolated_lindhard_undershoots_kavner: forall k in [bonhomme_ge_lindhard_k - bonhomme_ge_lindhard_reported_width, bonhomme_ge_lindhard_k + bonhomme_ge_lindhard_reported_width],
+    ge_lindhard_ionization(kavner_ge_recoil_energy, k)
+        < kavner_ge_ionization_mean - 3 * kavner_ge_ionization_reported_width
+  assuming calibration.bonhomme_2022_recoil_rows,
+      calibration.kavner_2024_ge_capture,
+      regime.ge_lindhard_eq7,
+      regime.ge_lindhard_subkev_transfer
   expect conditional_result
   by interval_enclosure
 
@@ -63,8 +95,13 @@ compare published_k_centre_without_fit_likelihood: bonhomme_2022_lindhard_fit ~ 
   expect blocked unspecified_uncertainty from bonhomme_2022_lindhard_fit
   by gaussian_ldlt
 
-compare reused_calibration_is_dependent: bonhomme_2022_lindhard_fit, conus_plus_2025_published_joint_centre ~ joint_detector_summary
+compare reused_calibration_is_dependent: bonhomme_2022_lindhard_fit,
+    conus_plus_2025_published_joint_centre ~ joint_detector_summary
   accept chi2 <= 9
-  assuming regime.ge_lindhard_eq7, calibration.conus_plus_2025_ionization_windows, calibration.conus_plus_2025_detector_response, regime.conus_plus_2025_signal_template, stat.conus_plus_2025_joint_fit
+  assuming regime.ge_lindhard_eq7,
+      calibration.conus_plus_2025_ionization_windows,
+      calibration.conus_plus_2025_detector_response,
+      regime.conus_plus_2025_signal_template,
+      stat.conus_plus_2025_joint_fit
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt

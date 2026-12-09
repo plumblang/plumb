@@ -17,7 +17,9 @@ theory w_lepton_couplings_cms extends w_lepton_couplings {
   assume regime.cms_2022_w_tau_mu_templates
 }
 
-claim finite_mass_suppression: 0.99926 < w_leptonic_weight(m_tau_energy, 80.4 GeV) / w_leptonic_weight(m_mu_energy, 80.4 GeV) < 0.99928
+claim finite_mass_suppression: 0.99926
+    < w_leptonic_weight(m_tau_energy, 80.4 GeV) / w_leptonic_weight(m_mu_energy, 80.4 GeV)
+    < 0.99928
   assuming regime.w_leptonic_tree
   expect conditional_result
   by exact_rational
@@ -61,7 +63,8 @@ compare cms_without_its_template_applicability: cms_2022_w_tau_mu ~ w_lepton_cou
   expect blocked incompatible_conditioning from regime.cms_2022_w_tau_mu_templates
   by gaussian_ldlt
 
-compare w_ratios_reusing_tau_branching_data: atlas_2021_w_tau_mu, cms_2022_w_tau_mu ~ w_lepton_couplings_atlas
+compare w_ratios_reusing_tau_branching_data: atlas_2021_w_tau_mu,
+    cms_2022_w_tau_mu ~ w_lepton_couplings_atlas
   at coupling_ratio = 1
   assuming regime.cms_2022_w_tau_mu_templates
   accept chi2 <= 25

@@ -1,15 +1,32 @@
 -- Cross-check absorbers, BBN and the CMB in both abundance and baryon density.
 import std.cosmology.bbn.deuterium
-import std.cosmology.bbn.primordial (bbn.deuterium_ratio, cooke_2018_dh, calibration.primordial_deuterium_fit)
+import std.cosmology.bbn.primordial (
+    bbn.deuterium_ratio,
+    cooke_2018_dh,
+    calibration.primordial_deuterium_fit
+)
 import std.cosmology.cmb.planck_2018 (planck_2018_baryon_density, ontology.planck_base_gravity)
-import std.cosmology.lss.lensing (act_dr6_bao_s8, growth.s8, regime.gr_flat_lcdm_lensing, regime.lensing_bao_common_priors, calibration.act_dr6_cmb_lensing)
-import std.cosmology.recombination (ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background)
+import std.cosmology.lss.lensing (
+    act_dr6_bao_s8,
+    growth.s8,
+    regime.gr_flat_lcdm_lensing,
+    regime.lensing_bao_common_priors,
+    calibration.act_dr6_cmb_lensing
+)
+import std.cosmology.recombination (
+    ontology.cold_dark_matter,
+    ontology.standard_neutrinos_neff3046,
+    ontology.standard_bbn_recombination,
+    regime.flat_lcdm_background
+)
 
 -- At the same omega_b used for the PRIMAT Planck+BAO prediction, the PArthENoPE
 -- central-rate abundance lies between 2.50 and 2.52 per 100000 H atoms, including
 -- the 0.1% surrogate error. PRIMAT Table 2 gives 2.439 at its adopted inputs.
 -- The interval here covers only the fit to the numerical calculation.
-claim parthenope_at_planck_bao_density: 2.50e-5 * (1 + pisanti_2021_relative_fit_error) < pisanti_2021_standard_dh(0.02242) < 2.52e-5 * (1 - pisanti_2021_relative_fit_error)
+claim parthenope_at_planck_bao_density: 2.50e-5 * (1 + pisanti_2021_relative_fit_error)
+    < pisanti_2021_standard_dh(0.02242)
+    < 2.52e-5 * (1 - pisanti_2021_relative_fit_error)
   assuming regime.pisanti_2021_standard_fit
   expect conditional_result
   by exact_rational
@@ -23,20 +40,28 @@ claim parthenope_at_bbn_density: 2.5265e-5 < pisanti_2021_standard_dh(0.02233) <
 
 -- Outward-rounded limits on the numerical BBN abundance at that same density.
 -- This interval propagates only the reported 0.1% relative polynomial error.
-claim parthenope_fit_error_at_bbn_density: 2.524406e-5 * (1 + pisanti_2021_relative_fit_error) < pisanti_2021_standard_dh(0.02233) < 2.529461e-5 * (1 - pisanti_2021_relative_fit_error)
+claim parthenope_fit_error_at_bbn_density: 2.524406e-5 * (1 + pisanti_2021_relative_fit_error)
+    < pisanti_2021_standard_dh(0.02233)
+    < 2.529461e-5 * (1 - pisanti_2021_relative_fit_error)
   assuming regime.pisanti_2021_standard_fit
   expect conditional_result
   by exact_rational
 
-claim parthenope_outside_baryon_range: exists omega_b in [0.01, 0.03], 0 < pisanti_2021_standard_dh(omega_b)
+claim parthenope_outside_baryon_range: exists omega_b in [0.01, 0.03],
+    0 < pisanti_2021_standard_dh(omega_b)
   witness omega_b = 0.031
   assuming regime.pisanti_2021_standard_fit
   expect blocked domain_violation
   by exact_witness
 
 theory common_primordial_abundance {
-  assume ontology.cold_dark_matter, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
-  assume regime.conserved_baryon_photon_ratio, calibration.primordial_deuterium_fit, stat.independent_bbn_marginals
+  assume ontology.cold_dark_matter,
+      ontology.standard_bbn_recombination,
+      regime.flat_lcdm_background,
+      ontology.planck_base_gravity
+  assume regime.conserved_baryon_photon_ratio,
+      calibration.primordial_deuterium_fit,
+      stat.independent_bbn_marginals
   predict bbn.dh_residual = 0
   predict bbn.baryon_density_residual = 0
 }
@@ -76,13 +101,15 @@ compare primat_without_rate_choice: cooke_minus_primat_dh ~ common_primordial_ab
 
 -- The code releases share the observed D/H, CMB data and LUNA measurement.
 -- Ranking the rate choices would require a model for their joint uncertainties.
-compare release_residuals_as_independent: cooke_minus_mossa_dh, cooke_minus_primat_dh ~ common_primordial_abundance
+compare release_residuals_as_independent: cooke_minus_mossa_dh,
+    cooke_minus_primat_dh ~ common_primordial_abundance
   assuming regime.mossa_2020_rates, regime.primat_2021_rates
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
-compare forward_inverse_as_independent: cooke_minus_mossa_dh, mossa_minus_planck_baryon_density ~ common_primordial_abundance
+compare forward_inverse_as_independent: cooke_minus_mossa_dh,
+    mossa_minus_planck_baryon_density ~ common_primordial_abundance
   assuming regime.mossa_2020_rates, ontology.standard_neutrinos_neff3046
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence
@@ -93,14 +120,16 @@ theory quoted_density_and_abundance extends common_primordial_abundance {
   predict bbn.deuterium_ratio = 2.527e-5
 }
 
-compare cooke_and_its_baryon_fit: cooke_2018_dh, mossa_2020_bbn_baryon_density ~ quoted_density_and_abundance
+compare cooke_and_its_baryon_fit: cooke_2018_dh,
+    mossa_2020_bbn_baryon_density ~ quoted_density_and_abundance
   assuming regime.mossa_2020_rates
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
 -- The forward PRIMAT residual already used the Planck CMB likelihood.
-compare input_planck_density_again: planck_2018_baryon_density, cooke_minus_primat_dh ~ quoted_density_and_abundance
+compare input_planck_density_again: planck_2018_baryon_density,
+    cooke_minus_primat_dh ~ quoted_density_and_abundance
   assuming regime.primat_2021_rates, ontology.standard_neutrinos_neff3046
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence
@@ -111,8 +140,12 @@ theory quoted_density_and_lensing extends quoted_density_and_abundance {
 }
 
 -- The ACT DR6 lensing+BAO posterior uses Mossa's D-only density as a prior.
-compare lensing_bao_and_its_bbn_prior: act_dr6_bao_s8, mossa_2020_bbn_baryon_density ~ quoted_density_and_lensing
-  assuming regime.mossa_2020_rates, regime.gr_flat_lcdm_lensing, regime.lensing_bao_common_priors, calibration.act_dr6_cmb_lensing
+compare lensing_bao_and_its_bbn_prior: act_dr6_bao_s8,
+    mossa_2020_bbn_baryon_density ~ quoted_density_and_lensing
+  assuming regime.mossa_2020_rates,
+      regime.gr_flat_lcdm_lensing,
+      regime.lensing_bao_common_priors,
+      calibration.act_dr6_cmb_lensing
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt

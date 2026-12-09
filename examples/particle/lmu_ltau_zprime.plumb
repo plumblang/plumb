@@ -1,6 +1,14 @@
 -- Audit a 10 MeV vector against muon g-2 and cosmology.
 -- The WP20 variant uses the dispersive muon reference in std.leptons.wp20.
-import std.leptons (delta_a_mu_vector, vector_10mev_lo, vector_10mev_hi, delta_a_mu_wp20, delta_a_mu_wp25, lepton.delta_a_mu, stat.wp20_dispersive_hvp)
+import std.leptons (
+    delta_a_mu_vector,
+    vector_10mev_lo,
+    vector_10mev_hi,
+    delta_a_mu_wp20,
+    delta_a_mu_wp25,
+    lepton.delta_a_mu,
+    stat.wp20_dispersive_hvp
+)
 import std.cosmology.particle_cosmo
 import std.particle.neutrino_trident
 
@@ -21,9 +29,11 @@ theory lmu_ltau_zprime {
 -- Escudero et al., JHEP 03 (2019) 071, Eqs. (3.13)–(3.14), Fig. 5 (bottom left).
 -- Use the published 10 MeV contour bracket 3.5 < N_eff < 4.0. The 0.21 freeze-in
 -- plateau in Sec. 3.2 applies in a different regime.
-assumption regime.cand.escudero_thermal_contours: RegimeApproximation "At 10 MeV and zero kinetic mixing, assume a common active-neutrino temperature and monotonic interpolation between the surrounding late N_eff contours in Figure 5. No numerical contour error is published."
+assumption regime.cand.escudero_thermal_contours: RegimeApproximation
+    "At 10 MeV and zero kinetic mixing, assume a common active-neutrino temperature and monotonic interpolation between the surrounding late N_eff contours in Figure 5. No numerical contour error is published."
 
-assumption regime.cand.planck_neff_compression: RegimeApproximation "Apply the fixed-G Planck free-N_eff marginal to the late radiation density as a sensitivity test, with the fit's standard BBN helium prescription."
+assumption regime.cand.planck_neff_compression: RegimeApproximation
+    "Apply the fixed-G Planck free-N_eff marginal to the late radiation density as a sensitivity test, with the fit's standard BBN helium prescription."
 
 theory lmu_ltau_wp25 extends lmu_ltau_zprime {
   g_zp in [0.0001, 0.002]
@@ -33,7 +43,10 @@ theory lmu_ltau_wp25 extends lmu_ltau_zprime {
   assume calibration.primordial_helium_fit, calibration.primordial_deuterium_fit
   def late_excess = thermal_neff - 3.046
   predict particle.delta_neff = late_excess
-    assuming regime.cand.escudero_thermal_contours, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
+    assuming regime.cand.escudero_thermal_contours,
+        ontology.cold_dark_matter,
+        regime.flat_lcdm_background,
+        ontology.planck_base_gravity
 }
 
 -- Sabti et al., arXiv:2107.11232, Table 1: for their thermal, purely
@@ -41,11 +54,15 @@ theory lmu_ltau_wp25 extends lmu_ltau_zprime {
 -- are 3.1 MeV (BBN), 10.1 MeV (Planck), 6.8 MeV (Planck+H0) and 8.6–10.1 MeV
 -- (BBN+Planck across nuclear-rate choices). BBN alone admits 10 MeV in that
 -- plasma model. Applying its contours here requires matching the thermal history.
-
 -- Conditional sensitivity to the published Planck+BAO compression.
 theory lmu_ltau_planck_sensitivity extends lmu_ltau_wp25 {
   predict particle.delta_neff = late_excess
-    assuming regime.cand.escudero_thermal_contours, regime.cand.planck_neff_compression, regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
+    assuming regime.cand.escudero_thermal_contours,
+        regime.cand.planck_neff_compression,
+        regime.planck_free_neff,
+        ontology.cold_dark_matter,
+        regime.flat_lcdm_background,
+        ontology.planck_base_gravity
 }
 
 theory lmu_ltau_wp20 extends lmu_ltau_wp25 {
@@ -56,6 +73,8 @@ theory lmu_ltau_wp20 extends lmu_ltau_wp25 {
 -- The only fitted freedom in the loop coefficient is its numerical enclosure.
 -- Eq. (2.4) is exactly quadratic in g; this unit-coupling evaluation extracts
 -- the coefficient without assuming perturbation theory is accurate at g = 1.
-claim enclosed_vector_coefficient: vector_10mev_lo <= delta_a_mu_vector(1, 10 MeV) <= vector_10mev_hi
+claim enclosed_vector_coefficient: vector_10mev_lo
+    <= delta_a_mu_vector(1, 10 MeV)
+    <= vector_10mev_hi
   expect conditional_result
   by certified_quadrature

@@ -12,26 +12,35 @@ roles ddo154 {
   distance: Mpc "Distance to DDO 154 at fixed angular radius."
   inclination: deg "Model disk inclination measured from its normal to the sightline."
   gas_drift: km^2/s^2 "Signed pressure support term V_c^2 - V_rot^2 for the candidate gas."
-  reference_drift: km^2/s^2 "Pressure term used to reduce the observed ring at its reference geometry."
+  reference_drift: km^2/s^2
+      "Pressure term used to reduce the observed ring at its reference geometry."
   disk_ml "Stellar mass-to-light ratio in solar units at 3.6 micrometres."
   halo_scale_radius: kpc "NFW scale radius or pseudo-isothermal core radius."
   halo_speed_squared: km^2/s^2 "Halo contribution to the radial circular speed squared."
-  circular_speed: km/s "Model speed expressed in the catalogue's deprojected and pressure-corrected convention."
+  circular_speed: km/s
+      "Model speed expressed in the catalogue's deprojected and pressure-corrected convention."
 }
 
-assumption calibration.ddo154_tilted_rings: CalibrationAndInstrument "Use the Oh et al. DDO 154 bulk 21 cm tilted-ring reduction, Table 1 distance 3.7 Mpc and reference inclination 68.2 degrees. Changes use a one-angle major-axis projection, with no refit of the velocity field."
+assumption calibration.ddo154_tilted_rings: CalibrationAndInstrument
+    "Use the Oh et al. DDO 154 bulk 21 cm tilted-ring reduction, Table 1 distance 3.7 Mpc and reference inclination 68.2 degrees. Changes use a one-angle major-axis projection, with no refit of the velocity field."
 
-assumption calibration.ddo154_stellar_template: CalibrationAndInstrument "Use the SPARC DDO154 gas and 3.6-micrometre unit-M/L disk templates as a conditional baryonic transfer, registered by angular radius. SPARC Table 1 adopts 4.04 Mpc and an inclination of 64 +/- 3 degrees. The LITTLE THINGS rings use Oh et al.'s 68.2 degrees. Retain the published SPARC baryonic profiles without an inclination refit."
+assumption calibration.ddo154_stellar_template: CalibrationAndInstrument
+    "Use the SPARC DDO154 gas and 3.6-micrometre unit-M/L disk templates as a conditional baryonic transfer, registered by angular radius. SPARC Table 1 adopts 4.04 Mpc and an inclination of 64 +/- 3 degrees. The LITTLE THINGS rings use Oh et al.'s 68.2 degrees. Retain the published SPARC baryonic profiles without an inclination refit."
 
-assumption regime.ddo154_pressure_support: RegimeApproximation "Use the source Eq. (3) thin gas disk, constant scale height and radial pressure correction. Eq. (5) adds the signed V_c^2 - V_rot^2 once. The catalogue Data rows already include the reference correction."
+assumption regime.ddo154_pressure_support: RegimeApproximation
+    "Use the source Eq. (3) thin gas disk, constant scale height and radial pressure correction. Eq. (5) adds the signed V_c^2 - V_rot^2 once. The catalogue Data rows already include the reference correction."
 
-assumption regime.ddo154_feedback_profile: RegimeApproximation "Test a present-day static spherical halo with either a cusp or a core. Feedback can change the profile; the rotation curve alone supplies no causal feedback diagnostic."
+assumption regime.ddo154_feedback_profile: RegimeApproximation
+    "Test a present-day static spherical halo with either a cusp or a core. Feedback can change the profile; the rotation curve alone supplies no causal feedback diagnostic."
 
-assumption ontology.ddo154_nfw_halo: PhysicalOntology "Use a spherical NFW halo with rho = rho_s/[x(1+x)^2] and x=r/r_s."
+assumption ontology.ddo154_nfw_halo: PhysicalOntology
+    "Use a spherical NFW halo with rho = rho_s/[x(1+x)^2] and x=r/r_s."
 
-assumption ontology.ddo154_iso_halo: PhysicalOntology "Use a spherical pseudo-isothermal halo with rho = rho_0/(1+x^2) and x=r/r_c."
+assumption ontology.ddo154_iso_halo: PhysicalOntology
+    "Use a spherical pseudo-isothermal halo with rho = rho_0/(1+x^2) and x=r/r_c."
 
-assumption stat.ddo154_ring_marginal: StatisticalModel "Use one published ring uncertainty as a Gaussian marginal. The release does not supply a covariance for scoring multiple rings jointly."
+assumption stat.ddo154_ring_marginal: StatisticalModel
+    "Use one published ring uncertainty as a Gaussian marginal. The release does not supply a covariance for scoring multiple rings jointly."
 
 def ddo154_reference_distance = 3.7 Mpc
 
@@ -61,9 +70,12 @@ artifact ddo154_ring_data: Table
 inference ddo154_little_things_circular_curve: Vector[ddo154_ring_axes, km/s] {
   value ddo154_ring_coordinates["reference_speed"] * ddo154_ring_coordinates["speed_ratio"]
   select model coordinate ddo154_ring_coordinates["radius_ratio"] == ddo154.scaled_ring
-  noise gaussian(sigma = ddo154_tabulated_v03 * ddo154_ring_data["error_ratio"]) assuming stat.ddo154_ring_marginal
+  noise gaussian(
+      sigma = ddo154_tabulated_v03 * ddo154_ring_data["error_ratio"]
+  ) assuming stat.ddo154_ring_marginal
   derived from benchmark.ddo154_little_things_hi_cube
-  conditioned on ddo154_oh_tilted_ring_fit requires calibration.ddo154_tilted_rings, regime.ddo154_pressure_support
+  conditioned on ddo154_oh_tilted_ring_fit requires calibration.ddo154_tilted_rings,
+      regime.ddo154_pressure_support
 }
 
 -- Lelli et al. AJ 152, 157 (2016), doi:10.3847/0004-6256/152/6/157,
@@ -84,54 +96,116 @@ table ddo154_sparc_baryons(index, r, gas, disk)
   | r11 => 11, 5.43, 16.28, 6.55
   | r12 => 12, 5.92, 15.64, 6.26
 
-def ddo154_sparc_force(gas, disk, ml): km^2/s^2 = baryonic_speed_squared(gas * 1 km/s, disk * 1 km/s, 0 km/s, ml, 0)
+def ddo154_sparc_force(gas, disk, ml): km^2/s^2 =
+    baryonic_speed_squared(gas * 1 km/s, disk * 1 km/s, 0 km/s, ml, 0)
 
 -- Piecewise-linear interpolation of the signed radial force (v^2 at fixed r).
 -- Evaluate only within adjacent data points, with no extension beyond the table.
-def ddo154_sparc_baryon_speed_squared(x, ml): km^2/s^2 = if x < 0.49 or x > 5.92 then 1 km^2/s^2 / 0 else sum(lo in ddo154_sparc_baryons, sum(hi in ddo154_sparc_baryons, if hi["index"] == lo["index"] + 1 and lo["r"] <= x and (x < hi["r"] or hi["r"] == 5.92 and x == hi["r"]) then let w = (x - lo["r"]) / (hi["r"] - lo["r"]) in (1 - w) * ddo154_sparc_force(lo["gas"], lo["disk"], ml) + w * ddo154_sparc_force(hi["gas"], hi["disk"], ml) else 0 km^2/s^2))
+def ddo154_sparc_baryon_speed_squared(x, ml): km^2/s^2 =
+    if x < 0.49 or x > 5.92 then
+        1 km^2/s^2 / 0
+    else
+        sum(
+            lo in ddo154_sparc_baryons,
+            sum(
+                hi in ddo154_sparc_baryons,
+                if hi["index"] == lo["index"] + 1
+                    and lo["r"] <= x
+                    and (x < hi["r"] or hi["r"] == 5.92 and x == hi["r"]) then
+                    let w = (x - lo["r"]) / (hi["r"] - lo["r"]) in
+                    (1 - w) * ddo154_sparc_force(lo["gas"], lo["disk"], ml)
+                        + w * ddo154_sparc_force(hi["gas"], hi["disk"], ml)
+                else
+                    0 km^2/s^2
+            )
+        )
 
 -- Distance scales disk v^2 linearly at a fixed angular coordinate and M/L.
-def ddo154_baryons_at_ring(ratio, distance: Mpc, ml): km^2/s^2 = let r = rescale_ring_radius(ratio * ddo154_tabulated_r03, ddo154_reference_distance, ddo154_sparc_distance) in distance / ddo154_sparc_distance * ddo154_sparc_baryon_speed_squared(r / 1 kpc, ml)
+def ddo154_baryons_at_ring(ratio, distance: Mpc, ml): km^2/s^2 =
+    let r = rescale_ring_radius(
+        ratio * ddo154_tabulated_r03,
+        ddo154_reference_distance,
+        ddo154_sparc_distance
+    ) in
+    distance / ddo154_sparc_distance * ddo154_sparc_baryon_speed_squared(r / 1 kpc, ml)
 
 -- Oh et al. Sec. 3.1.2 Eq. (3) and (5). The logarithmic radial derivative
 -- is d ln(Sigma_HI sigma_g^2)/d ln(r), so the pressure term can be signed.
 def ddo154_drift_squared(dispersion: km/s, log_gradient): km^2/s^2 = -dispersion^2 * log_gradient
 
-def ddo154_speed_in_catalogue(circular_squared: km^2/s^2, inclination: deg, pressure: km^2/s^2, reference_pressure: km^2/s^2): km/s = let los = major_axis_los_speed(sqrt(circular_squared - pressure), inclination) in sqrt(major_axis_deprojected_speed(los, ddo154_reference_inclination)^2 + reference_pressure)
+def ddo154_speed_in_catalogue(circular_squared: km^2/s^2, inclination: deg, pressure: km^2/s^2, reference_pressure: km^2/s^2): km/s =
+    let los = major_axis_los_speed(sqrt(circular_squared - pressure), inclination) in
+    sqrt(major_axis_deprojected_speed(los, ddo154_reference_inclination)^2 + reference_pressure)
 
 -- Oh et al. Sec. 4.2, NFW and pseudo-isothermal spherical halo integrals.
-def ddo154_nfw_speed_squared(r: kpc, rs: kpc, rho: kg/m^3): km^2/s^2 = let x = r / rs in 4 * pi * G * rho * rs^2 * (ln(1 + x) - x / (1 + x)) / x
+def ddo154_nfw_speed_squared(r: kpc, rs: kpc, rho: kg/m^3): km^2/s^2 =
+    let x = r / rs in 4 * pi * G * rho * rs^2 * (ln(1 + x) - x / (1 + x)) / x
 
-def ddo154_iso_speed_squared(r: kpc, rc: kpc, rho: kg/m^3): km^2/s^2 = let x = r / rc in 4 * pi * G * rho * rc^2 * (1 - atan(x) / 1 rad / x)
+def ddo154_iso_speed_squared(r: kpc, rc: kpc, rho: kg/m^3): km^2/s^2 =
+    let x = r / rc in 4 * pi * G * rho * rc^2 * (1 - atan(x) / 1 rad / x)
 
 -- Distinct profile roles keep candidate profile selection explicit.
 role ddo154.nfw_density: kg/m^3 "Scale density input selecting an NFW profile."
 
 role ddo154.iso_density: kg/m^3 "Central density input selecting a pseudo-isothermal profile."
 
-rule ddo154_nfw_halo_velocity: (ddo154.scaled_ring, ddo154.distance, ddo154.halo_scale_radius, ddo154.nfw_density) -> ddo154.halo_speed_squared
+rule ddo154_nfw_halo_velocity: (
+    ddo154.scaled_ring,
+    ddo154.distance,
+    ddo154.halo_scale_radius,
+    ddo154.nfw_density
+) -> ddo154.halo_speed_squared
   requires ontology.ddo154_nfw_halo, regime.ddo154_feedback_profile
   valid when scaled_ring > 0
   valid when distance > 0 Mpc
   valid when halo_scale_radius > 0 kpc
   valid when nfw_density >= 0 kg/m^3
-  = ddo154_nfw_speed_squared(rescale_ring_radius(scaled_ring * ddo154_tabulated_r03, ddo154_reference_distance, distance), halo_scale_radius, nfw_density)
+  = ddo154_nfw_speed_squared(
+      rescale_ring_radius(scaled_ring * ddo154_tabulated_r03, ddo154_reference_distance, distance),
+      halo_scale_radius,
+      nfw_density
+  )
 
-rule ddo154_iso_halo_velocity: (ddo154.scaled_ring, ddo154.distance, ddo154.halo_scale_radius, ddo154.iso_density) -> ddo154.halo_speed_squared
+rule ddo154_iso_halo_velocity: (
+    ddo154.scaled_ring,
+    ddo154.distance,
+    ddo154.halo_scale_radius,
+    ddo154.iso_density
+) -> ddo154.halo_speed_squared
   requires ontology.ddo154_iso_halo, regime.ddo154_feedback_profile
   valid when scaled_ring > 0
   valid when distance > 0 Mpc
   valid when halo_scale_radius > 0 kpc
   valid when iso_density >= 0 kg/m^3
-  = ddo154_iso_speed_squared(rescale_ring_radius(scaled_ring * ddo154_tabulated_r03, ddo154_reference_distance, distance), halo_scale_radius, iso_density)
+  = ddo154_iso_speed_squared(
+      rescale_ring_radius(scaled_ring * ddo154_tabulated_r03, ddo154_reference_distance, distance),
+      halo_scale_radius,
+      iso_density
+  )
 
-rule ddo154_halo_to_observed_ring: (ddo154.scaled_ring, ddo154.distance, ddo154.inclination, ddo154.halo_speed_squared, ddo154.disk_ml, ddo154.gas_drift, ddo154.reference_drift) -> ddo154.circular_speed
-  requires calibration.ddo154_tilted_rings, calibration.ddo154_stellar_template, regime.major_axis_disk_projection, regime.ddo154_pressure_support
+rule ddo154_halo_to_observed_ring: (
+    ddo154.scaled_ring,
+    ddo154.distance,
+    ddo154.inclination,
+    ddo154.halo_speed_squared,
+    ddo154.disk_ml,
+    ddo154.gas_drift,
+    ddo154.reference_drift
+) -> ddo154.circular_speed
+  requires calibration.ddo154_tilted_rings,
+      calibration.ddo154_stellar_template,
+      regime.major_axis_disk_projection,
+      regime.ddo154_pressure_support
   valid when distance > 0 Mpc
   valid when inclination > 0 deg
   valid when inclination <= 90 deg
   valid when disk_ml >= 0
-  = ddo154_speed_in_catalogue(halo_speed_squared + ddo154_baryons_at_ring(scaled_ring, distance, disk_ml), inclination, gas_drift, reference_drift)
+  = ddo154_speed_in_catalogue(
+      halo_speed_squared + ddo154_baryons_at_ring(scaled_ring, distance, disk_ml),
+      inclination,
+      gas_drift,
+      reference_drift
+  )
 
 theory ddo154_halo_ring {
   ring
@@ -142,7 +216,10 @@ theory ddo154_halo_ring {
   stellar_ml
   gas_drift: km^2/s^2
   reference_drift: km^2/s^2
-  assume calibration.ddo154_stellar_template, regime.major_axis_disk_projection, regime.ddo154_pressure_support, regime.ddo154_feedback_profile
+  assume calibration.ddo154_stellar_template,
+      regime.major_axis_disk_projection,
+      regime.ddo154_pressure_support,
+      regime.ddo154_feedback_profile
   predict ddo154.scaled_ring = ring
   predict ddo154.distance = distance
   predict ddo154.inclination = inclination

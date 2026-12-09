@@ -7,9 +7,16 @@ import std.cosmology.cmb.planck_2018 (ontology.planck_base_gravity)
 theory early_weyl_singlet {
   assume ontology.single_thermal_weyl, regime.separate_entropy_conservation
   predict relic.temperature_ratio = thermal_relic_temperature_ratio(106.75)
-    assuming regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
+    assuming regime.planck_free_neff,
+        ontology.cold_dark_matter,
+        regime.flat_lcdm_background,
+        ontology.planck_base_gravity
   predict ew.invisible_width_in_neutrino_units = 3
-    assuming calibration.janot_jadach_lep_luminosity, ontology.lep_charged_lepton_universality, ontology.lep_sm_hadronic_interference, regime.lep_qed_line_shape, ontology.z_invisible_neutrino_width
+    assuming calibration.janot_jadach_lep_luminosity,
+        ontology.lep_charged_lepton_universality,
+        ontology.lep_sm_hadronic_interference,
+        regime.lep_qed_line_shape,
+        ontology.z_invisible_neutrino_width
 }
 
 audit early_weyl_singlet against std.astroparticle.light_relics

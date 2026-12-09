@@ -30,13 +30,16 @@ def alpha_secant: K^-1 = (1653.36 kg/m^3 - 1570.5 kg/m^3) / ((323.2 K - 283.22 K
 
 -- UCT MicroCalvet, sample 2, 101.325 kPa, second large-sample calorimetry block.
 -- The molar mass 414.11 g/mol is from HFE7500_SpeedofSound.pif in supplement 2.
-def molar_cp: J/mol/K = 476.9 J/mol/K + (480.1 J/mol/K - 476.9 J/mol/K) * (state_T - 300 K) / (305 K - 300 K)
+def molar_cp: J/mol/K =
+    476.9 J/mol/K + (480.1 J/mol/K - 476.9 J/mol/K) * (state_T - 300 K) / (305 K - 300 K)
 
 def mass_cp: J/kg/K = molar_cp / 414.11 g/mol
 
-assumption regime.hfe7500_secants: RegimeApproximation "Treat the pressure and temperature stencils as isothermal and isobaric respectively, use their slopes at the reference point, and transfer interpolated ambient-pressure Cp to 1.08 MPa."
+assumption regime.hfe7500_secants: RegimeApproximation
+    "Treat the pressure and temperature stencils as isothermal and isobaric respectively, use their slopes at the reference point, and transfer interpolated ambient-pressure Cp to 1.08 MPa."
 
-assumption regime.hfe7500_state_transfer: RegimeApproximation "Compare Prague batch 21375 at 303.16 K and 1.08 MPa to degassed Chemnitz batch 21543 at 303.02 K and 1.33 MPa, treating the 5 MHz speed as adiabatic."
+assumption regime.hfe7500_state_transfer: RegimeApproximation
+    "Compare Prague batch 21375 at 303.16 K and 1.08 MPa to degassed Chemnitz batch 21543 at 303.02 K and 1.33 MPa, treating the 5 MHz speed as adiabatic."
 
 def beta_T(slope: kg/m^3/Pa): Pa^-1 = slope / rho_0
 
@@ -62,7 +65,9 @@ claim secant_speed_discrepancy: 0.076 < acoustic_speed(slope_1) / observed_speed
   expect conditional_result
   by interval_enclosure
 
-claim quadratic_speed_discrepancy: 0.02 < acoustic_speed(slope_quadratic) / observed_speed - 1 < 0.021
+claim quadratic_speed_discrepancy: 0.02
+    < acoustic_speed(slope_quadratic) / observed_speed - 1
+    < 0.021
   assuming regime.hfe7500_secants, regime.hfe7500_state_transfer
   expect conditional_result
   by interval_enclosure

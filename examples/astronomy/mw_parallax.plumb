@@ -35,7 +35,8 @@ theory table2_calibration {
 }
 
 -- The two Table 2 marginals share Cepheids and were fitted together.
-compare gaia_table2_double_counting: riess21_mw_w_absolute_mag, riess21_mw_residual_zp ~ table2_calibration
+compare gaia_table2_double_counting: riess21_mw_w_absolute_mag,
+    riess21_mw_residual_zp ~ table2_calibration
   at M_W = -5.915 mag, zp = -0.014 mas
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence

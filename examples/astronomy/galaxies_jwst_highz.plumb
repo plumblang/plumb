@@ -1,15 +1,29 @@
 import std.astronomy.galaxies.jwst_highz_counts
 
-claim donnan_nominal_bright_bin: sum(row in donnan_uv_table, if row["z_center"] == 9 and row["m_uv_ab"] == -20.75 then row["density_1e6"] else 0 Mpc^-3) == 12e-6 Mpc^-3
+claim donnan_nominal_bright_bin: sum(
+    row in donnan_uv_table,
+    if row["z_center"] == 9 and row["m_uv_ab"] == -20.75 then row["density_1e6"] else 0 Mpc^-3
+)
+    == 12e-6 Mpc^-3
   expect conditional_result
   by exact_rational
 
-claim donnan_tentative_bin: sum(row in donnan_uv_table, if row["z_center"] == 14.5 then row["density_1e6"] + row["minus_1e6"] + row["plus_1e6"] else 0 Mpc^-3) == 11e-6 Mpc^-3
+claim donnan_tentative_bin: sum(
+    row in donnan_uv_table,
+    if row["z_center"] == 14.5 then
+        row["density_1e6"] + row["minus_1e6"] + row["plus_1e6"]
+    else
+        0 Mpc^-3
+)
+    == 11e-6 Mpc^-3
   expect conditional_result
   by exact_rational
 
 theory trial_uv_density {
-  assume ontology.donnan_uv_volume, calibration.donnan_photoz_sed, regime.donnan_effective_volume, regime.donnan_uv_population
+  assume ontology.donnan_uv_volume,
+      calibration.donnan_photoz_sed,
+      regime.donnan_effective_volume,
+      regime.donnan_uv_population
   predict galaxy.donnan_uv_density_z9_m2075 = 12e-6 Mpc^-3
 }
 
@@ -18,28 +32,68 @@ compare uv_bin_needs_a_likelihood: donnan_2024_uv_z9_m2075 ~ trial_uv_density
   expect blocked unspecified_uncertainty
   by gaussian_ldlt
 
-claim cumulative_source_row_is_unique: sum(row in labbe_cumulative_table, if row["z_low"] == 8.5 and row["threshold_msun"] == labbe_z9_threshold then 1 else 0) == 1
+claim cumulative_source_row_is_unique: sum(
+    row in labbe_cumulative_table,
+    if row["z_low"] == 8.5 and row["threshold_msun"] == labbe_z9_threshold then 1 else 0
+)
+    == 1
   expect conditional_result
   by exact_rational
 
-claim cumulative_source_values: sum(row in labbe_cumulative_table, if row["z_low"] == 8.5 and row["threshold_msun"] == labbe_z9_threshold then abs(row["cumulative_msun"] - labbe_z9_density * labbe_z9_volume) + abs(row["lower_msun"] - labbe_z9_density_lower * labbe_z9_volume) + abs(row["upper_msun"] - labbe_z9_density_upper * labbe_z9_volume) else 0 Msun) == 0 Msun
+claim cumulative_source_values: sum(
+    row in labbe_cumulative_table,
+    if row["z_low"] == 8.5 and row["threshold_msun"] == labbe_z9_threshold then
+        abs(row["cumulative_msun"] - labbe_z9_density * labbe_z9_volume)
+            + abs(row["lower_msun"] - labbe_z9_density_lower * labbe_z9_volume)
+            + abs(row["upper_msun"] - labbe_z9_density_upper * labbe_z9_volume)
+    else
+        0 Msun
+)
+    == 0 Msun
   expect conditional_result
   by exact_rational
 
 -- Test the lower observational endpoint against the one-sided baryon bound.
 -- Lowering efficiency also raises the halo mass threshold used for rho_m.
-claim threshold_moves_with_efficiency: halo_mass_for_stellar_threshold(labbe_z9_threshold, boylan_kolchin_baryon_fraction, 0.1) == 10 * halo_mass_for_stellar_threshold(labbe_z9_threshold, boylan_kolchin_baryon_fraction, 1)
+claim threshold_moves_with_efficiency: halo_mass_for_stellar_threshold(
+    labbe_z9_threshold,
+    boylan_kolchin_baryon_fraction,
+    0.1
+)
+    == 10 * halo_mass_for_stellar_threshold(labbe_z9_threshold, boylan_kolchin_baryon_fraction, 1)
   assuming ontology.halo_baryon_budget
   expect conditional_result
   by exact_rational
 
-claim ten_percent_efficiency: labbe_z9_density_lower <= stellar_mass_density_ceiling(boylan_kolchin_matter_density_z9_tenth, boylan_kolchin_baryon_fraction, 0.1)
-  assuming ontology.halo_baryon_budget, regime.boylan_kolchin_reference_hmf, calibration.labbe_photoz, calibration.labbe_salpeter_sed, regime.labbe_no_agn, regime.labbe_effective_volume, stat.labbe_cumulative_interval
+claim ten_percent_efficiency: labbe_z9_density_lower
+    <= stellar_mass_density_ceiling(
+        boylan_kolchin_matter_density_z9_tenth,
+        boylan_kolchin_baryon_fraction,
+        0.1
+    )
+  assuming ontology.halo_baryon_budget,
+      regime.boylan_kolchin_reference_hmf,
+      calibration.labbe_photoz,
+      calibration.labbe_salpeter_sed,
+      regime.labbe_no_agn,
+      regime.labbe_effective_volume,
+      stat.labbe_cumulative_interval
   expect conflict certified_enclosure
   by interval_enclosure
 
-claim absolute_baryon_ceiling: labbe_z9_density_lower <= stellar_mass_density_ceiling(boylan_kolchin_matter_density_z9_full, boylan_kolchin_baryon_fraction, 1)
-  assuming ontology.halo_baryon_budget, regime.boylan_kolchin_reference_hmf, calibration.labbe_photoz, calibration.labbe_salpeter_sed, regime.labbe_no_agn, regime.labbe_effective_volume, stat.labbe_cumulative_interval
+claim absolute_baryon_ceiling: labbe_z9_density_lower
+    <= stellar_mass_density_ceiling(
+        boylan_kolchin_matter_density_z9_full,
+        boylan_kolchin_baryon_fraction,
+        1
+    )
+  assuming ontology.halo_baryon_budget,
+      regime.boylan_kolchin_reference_hmf,
+      calibration.labbe_photoz,
+      calibration.labbe_salpeter_sed,
+      regime.labbe_no_agn,
+      regime.labbe_effective_volume,
+      stat.labbe_cumulative_interval
   expect conditional_result
   by interval_enclosure
 

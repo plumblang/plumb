@@ -15,7 +15,11 @@ theory heavy_bottom_portal extends bottom_scalar_thermal_relic {
 }
 
 compare heavy_relic_density: planck_2018_thermal_cdm_density ~ heavy_bottom_portal
-  assuming ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
+  assuming ontology.cold_dark_matter,
+      regime.flat_lcdm_background,
+      ontology.planck_base_gravity,
+      ontology.standard_neutrinos_neff3046,
+      ontology.standard_bbn_recombination
   accept abs(pull) <= 5
   expect compared
   by gaussian_ldlt
@@ -28,7 +32,11 @@ compare heavy_lz_off_grid: lz_ws2022_ws2024_si_limit ~ heavy_bottom_portal
   by exclusion_contour
 
 compare neighboring_lz_endpoint: lz_ws2022_ws2024_si_limit ~ bottom_scalar_thermal_relic
-  at dark_mass = 1008 GeV, mediator = 4032 GeV, scalar_trilinear = 1300 GeV, y_bottom = 0.8, f_bottom = 0.068
+  at dark_mass = 1008 GeV,
+      mediator = 4032 GeV,
+      scalar_trilinear = 1300 GeV,
+      y_bottom = 0.8,
+      f_bottom = 0.068
   assuming regime.lz_si_nuclear_response, calibration.lz_ws2022_nr, calibration.lz_ws2024_nr
   expect compared
   by exclusion_contour
@@ -39,7 +47,9 @@ compare heavy_xenonnt_recoil: xenonnt_sr0_si_limit ~ heavy_bottom_portal
   by exclusion_contour
 
 compare heavy_fermi_dwarfs: fermi_lat_2015_dwarf_bb_limit ~ heavy_bottom_portal
-  assuming regime.fermi_lat_2015_dwarf_bb_spectrum, regime.fermi_dwarf_j_factors, calibration.fermi_dwarf_pass8
+  assuming regime.fermi_lat_2015_dwarf_bb_spectrum,
+      regime.fermi_dwarf_j_factors,
+      calibration.fermi_dwarf_pass8
   expect compared
   by exclusion_contour
 
@@ -52,19 +62,32 @@ scope heavy_thermal_candidate {
 }
 
 compare light_portal_above_xenonnt: xenonnt_sr0_si_limit ~ bottom_scalar_thermal_relic
-  at dark_mass = 25 GeV, mediator = 125 GeV, scalar_trilinear = 1 GeV, y_bottom = 0.8, f_bottom = 0.068
+  at dark_mass = 25 GeV,
+      mediator = 125 GeV,
+      scalar_trilinear = 1 GeV,
+      y_bottom = 0.8,
+      f_bottom = 0.068
   assuming regime.xenonnt_sr0_si_nuclear_response, calibration.xenonnt_sr0_nr
   expect conflict declared_budget_exceeded
   by exclusion_contour
 
 compare light_portal_above_fermi: fermi_lat_2015_dwarf_bb_limit ~ bottom_scalar_thermal_relic
-  at dark_mass = 25 GeV, mediator = 125 GeV, scalar_trilinear = 1 GeV, y_bottom = 0.8, f_bottom = 0.068
-  assuming regime.fermi_lat_2015_dwarf_bb_spectrum, regime.fermi_dwarf_j_factors, calibration.fermi_dwarf_pass8
+  at dark_mass = 25 GeV,
+      mediator = 125 GeV,
+      scalar_trilinear = 1 GeV,
+      y_bottom = 0.8,
+      f_bottom = 0.068
+  assuming regime.fermi_lat_2015_dwarf_bb_spectrum,
+      regime.fermi_dwarf_j_factors,
+      calibration.fermi_dwarf_pass8
   expect conflict declared_budget_exceeded
   by exclusion_contour
 
 theory bottom_p_wave {
-  assume ontology.self_conjugate_halo_dm, ontology.pure_bb_annihilation, regime.pure_p_wave_freezeout, regime.p_wave_dwarf_moment
+  assume ontology.self_conjugate_halo_dm,
+      ontology.pure_bb_annihilation,
+      regime.pure_p_wave_freezeout,
+      regime.p_wave_dwarf_moment
   predict freezeout.p_wave_coefficient = 8.45e-26 cm^3/s
   predict freezeout.x_f = 25
   predict freezeout.dwarf_v2 = 1e-8
@@ -72,22 +95,35 @@ theory bottom_p_wave {
 
 -- Supplying s-wave premises cannot turn a p-wave rate into an s-wave input.
 compare p_wave_cannot_use_s_wave_relic_fit: planck_2018_thermal_cdm_density ~ bottom_p_wave
-  assuming regime.steigman_s_wave_freezeout, regime.separate_entropy_conservation, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
+  assuming regime.steigman_s_wave_freezeout,
+      regime.separate_entropy_conservation,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background,
+      ontology.planck_base_gravity,
+      ontology.standard_neutrinos_neff3046,
+      ontology.standard_bbn_recombination
   accept abs(pull) <= 5
   expect blocked missing_bridge
   by gaussian_ldlt
 
 compare p_wave_needs_velocity_weighted_dwarf_likelihood: fermi_lat_2015_dwarf_bb_limit ~ bottom_p_wave
-  assuming regime.steady_s_wave_annihilation, regime.fermi_lat_2015_dwarf_bb_spectrum, regime.fermi_dwarf_j_factors, calibration.fermi_dwarf_pass8
+  assuming regime.steady_s_wave_annihilation,
+      regime.fermi_lat_2015_dwarf_bb_spectrum,
+      regime.fermi_dwarf_j_factors,
+      calibration.fermi_dwarf_pass8
   expect blocked missing_bridge
   by exclusion_contour
 
-claim heavy_portal_dwarf_rate: 2.02 < bottom_portal_annihilation(1000 GeV, 4000 GeV, 1280 GeV, 0.8) / 1e-26 cm^3/s < 2.04
+claim heavy_portal_dwarf_rate: 2.02
+    < bottom_portal_annihilation(1000 GeV, 4000 GeV, 1280 GeV, 0.8) / 1e-26 cm^3/s
+    < 2.04
   assuming ontology.real_scalar_bottom_portal, regime.bottom_portal_off_resonance
   expect conditional_result
   by interval_enclosure
 
-claim heavy_portal_si_rate: 2.6 < bottom_portal_scattering(1000 GeV, 4000 GeV, 1280 GeV, 0.8, 0.068) / 1e-47 cm^2 < 2.62
+claim heavy_portal_si_rate: 2.6
+    < bottom_portal_scattering(1000 GeV, 4000 GeV, 1280 GeV, 0.8, 0.068) / 1e-47 cm^2
+    < 2.62
   assuming ontology.real_scalar_bottom_portal, regime.bottom_scalar_nucleon_matching
   expect conditional_result
   by interval_enclosure

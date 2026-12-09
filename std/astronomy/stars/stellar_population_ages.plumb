@@ -4,20 +4,30 @@
 import std.cosmology.flrw (stat.gaussian_compressed)
 
 roles zfuds7329 {
-  half_mass_lookback: Gyr "Elapsed time between formation of half of the fitted stellar mass and observation of ZF-UDS-7329."
-  redshift: Dimensionless "Spectroscopic redshift of ZF-UDS-7329."
+  half_mass_lookback: Gyr
+      "Elapsed time between formation of half of the fitted stellar mass and observation of ZF-UDS-7329."
+  redshift "Spectroscopic redshift of ZF-UDS-7329."
   observation_epoch: Gyr "Cosmic proper time at observation of ZF-UDS-7329."
 }
 
-assumption regime.zfuds7329_fastpp_sfh: RegimeApproximation "Use the FAST++ grid with exponentially rising and falling main star formation and a separate recent residual component, following Schreiber et al. (2018), doi:10.1051/0004-6361/201731917, §3.2.2, Eq. (1) and Fig. 8. Apply the age statement to half-mass lookback for that SFH."
-assumption regime.zfuds7329_chabrier_imf: RegimeApproximation "Use the Chabrier initial mass function of the FAST++ fit."
-assumption calibration.zfuds7329_fastpp_sed: CalibrationAndInstrument "Use the Glazebrook et al. NIRSpec PRISM spectrum with wavelength-dependent line spread, the accompanying photometry, fitted dust attenuation, and solar-scaled metallicity models up to 2.5 times solar. Use the original model grid and its priors, transporting this fixed spectral summary to the conditional age check."
-assumption regime.zfuds7329_fastpp_fiducial_cosmology: RegimeApproximation "Use the Glazebrook et al. Methods fiducial flat cosmology (Omega_m = 0.3, Omega_Lambda = 0.7, H0 = 70 km/s/Mpc) adopted for the FAST++ maximum-age prior capped at t_U(z) and the derived stellar mass."
+assumption regime.zfuds7329_fastpp_sfh: RegimeApproximation
+    "Use the FAST++ grid with exponentially rising and falling main star formation and a separate recent residual component, following Schreiber et al. (2018), doi:10.1051/0004-6361/201731917, §3.2.2, Eq. (1) and Fig. 8. Apply the age statement to half-mass lookback for that SFH."
+
+assumption regime.zfuds7329_chabrier_imf: RegimeApproximation
+    "Use the Chabrier initial mass function of the FAST++ fit."
+
+assumption calibration.zfuds7329_fastpp_sed: CalibrationAndInstrument
+    "Use the Glazebrook et al. NIRSpec PRISM spectrum with wavelength-dependent line spread, the accompanying photometry, fitted dust attenuation, and solar-scaled metallicity models up to 2.5 times solar. Use the original model grid and its priors, transporting this fixed spectral summary to the conditional age check."
+
+assumption regime.zfuds7329_fastpp_fiducial_cosmology: RegimeApproximation
+    "Use the Glazebrook et al. Methods fiducial flat cosmology (Omega_m = 0.3, Omega_Lambda = 0.7, H0 = 70 km/s/Mpc) adopted for the FAST++ maximum-age prior capped at t_U(z) and the derived stellar mass."
 
 def zfuds7329_redshift = 3.205
+
 def zfuds7329_redshift_width = 0.005
 
-assumption calibration.zfuds7329_slinefit: CalibrationAndInstrument "Use the slinefit 2.3 redshift and its local Monte Carlo width, including the wavelength-dependent NIRSpec PRISM line-spread function."
+assumption calibration.zfuds7329_slinefit: CalibrationAndInstrument
+    "Use the slinefit 2.3 redshift and its local Monte Carlo width, including the wavelength-dependent NIRSpec PRISM line-spread function."
 
 inference glazebrook_2024_zfuds7329_z: zfuds7329.redshift {
   value zfuds7329_redshift
@@ -29,19 +39,23 @@ inference glazebrook_2024_zfuds7329_z: zfuds7329.redshift {
 -- The width is a Gaussian summary of the reported grid/Monte Carlo t50
 -- uncertainty. It carries no dispersion over alternate SFHs or IMFs.
 def zfuds7329_t50 = 1.52 Gyr
+
 def zfuds7329_t50_width = 0.16 Gyr
 
 inference glazebrook_2024_zfuds7329_t50: zfuds7329.half_mass_lookback {
   value zfuds7329_t50
   noise gaussian(sigma = zfuds7329_t50_width) assuming stat.gaussian_compressed
   derived from benchmark.zfuds7329_primer_nirspec
-  conditioned on zfuds7329_fastpp requires regime.zfuds7329_fastpp_sfh, regime.zfuds7329_chabrier_imf, calibration.zfuds7329_fastpp_sed, regime.zfuds7329_fastpp_fiducial_cosmology
+  conditioned on zfuds7329_fastpp requires regime.zfuds7329_fastpp_sfh,
+      regime.zfuds7329_chabrier_imf,
+      calibration.zfuds7329_fastpp_sed,
+      regime.zfuds7329_fastpp_fiducial_cosmology
 }
 
 -- t_form is a declared positive lower bound on cosmic time to the half-mass
 -- epoch. The necessary condition is t_cosmo >= t50 + t_form.
 condition zfuds7329_cosmic_age_bound(t50: Gyr, t_cosmo: Gyr, t_form: Gyr) =
-  t50 <= (if t_form > 0 Gyr then t_cosmo - t_form else 1 Gyr / 0)
+    t50 <= (if t_form > 0 Gyr then t_cosmo - t_form else 1 Gyr / 0)
 
 -- Direct numerical transcription of the FAST++ t50, its quoted width,
 -- and the spectroscopic redshift and width. The two summaries share spectra.

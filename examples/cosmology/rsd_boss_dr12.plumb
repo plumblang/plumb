@@ -8,7 +8,8 @@ theory boss_growth extends flat_flrw_free_ruler {
   growth_amplitude
   assume ontology.cold_dark_matter, regime.template_near_fiducial
   predict bao.boss_dm_scaled_mpc(z) = boss_dr12_dm_coordinate(c * I_flat(z, Omega_m) / (H0 * r_d))
-  predict bao.boss_h_scaled_km_s_mpc(z) = boss_dr12_h_coordinate(c / (H0 * E_flat(z, Omega_m) * r_d))
+  predict bao.boss_h_scaled_km_s_mpc(z) =
+      boss_dr12_h_coordinate(c / (H0 * E_flat(z, Omega_m) * r_d))
   -- A trial growth history specified at the three measured redshifts.
   predict growth.f_sigma8(z) = growth_amplitude * (0.48 - 0.08 * (z - 0.38))
 }

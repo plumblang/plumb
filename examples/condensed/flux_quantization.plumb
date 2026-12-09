@@ -2,22 +2,31 @@
 import std.condensed.flux_quantization
 
 theory single_electron_trapped_flux {
-  assume ontology.charged_condensate_winding, ontology.single_electron_condensate, regime.trapped_flux_tracks_fluxoid
+  assume ontology.charged_condensate_winding,
+      ontology.single_electron_condensate,
+      regime.trapped_flux_tracks_fluxoid
   def first_plateau_flux: V*s = fluxoid_winding_step(e_charge)
   predict superconducting_flux.trapped_step = first_plateau_flux
 }
 
-claim single_electron_step_exceeds_reported_error: abs(single_electron_trapped_flux.first_plateau_flux - deaver_fairbank_1961_reference) <= deaver_fairbank_1961_error
+claim single_electron_step_exceeds_reported_error: abs(
+    single_electron_trapped_flux.first_plateau_flux - deaver_fairbank_1961_reference
+)
+    <= deaver_fairbank_1961_error
   assuming calibration.deaver_fairbank_1961, stat.deaver_fairbank_1961_error_envelope
   expect conflict exact_witness
   by exact_rational
 
 -- Conclusion item 1 allows a further 11% (large sample) or 17% (small sample) if the copper
 -- correction fails. Give the upper endpoint of the 20% envelope a further 17% increase.
-assumption calibration.deaver_fairbank_1961_geometry_sensitivity: CalibrationAndInstrument "Apply the larger published additional area-calibration error as a multiplicative worst-case increase to the upper bound of the first-step envelope."
+assumption calibration.deaver_fairbank_1961_geometry_sensitivity: CalibrationAndInstrument
+    "Apply the larger published additional area-calibration error as a multiplicative worst-case increase to the upper bound of the first-step envelope."
 
-claim single_electron_step_exceeds_expanded_envelope: single_electron_trapped_flux.first_plateau_flux > (deaver_fairbank_1961_reference + deaver_fairbank_1961_error) * 1.17
-  assuming calibration.deaver_fairbank_1961, stat.deaver_fairbank_1961_error_envelope, calibration.deaver_fairbank_1961_geometry_sensitivity
+claim single_electron_step_exceeds_expanded_envelope: single_electron_trapped_flux.first_plateau_flux
+    > (deaver_fairbank_1961_reference + deaver_fairbank_1961_error) * 1.17
+  assuming calibration.deaver_fairbank_1961,
+      stat.deaver_fairbank_1961_error_envelope,
+      calibration.deaver_fairbank_1961_geometry_sensitivity
   expect conditional_result
   by exact_rational
 

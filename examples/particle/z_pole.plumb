@@ -7,7 +7,10 @@ import std.particle.z_pole
 -- Section 7.1 of Schael et al. gives the SM ratio Gamma_nu/Gamma_l = 1.99125 +/- 0.00083
 -- from varying the input top and Higgs masses. Use those endpoints as a sensitivity interval.
 compare three_light_neutrinos: lep_z_pole ~ z_pole_neutrino_width_lep
-  at m_z in [91.177 GeV, 91.198 GeV], r_lepton in [20.642, 20.892], n_light = 3, r_neutrino in [1.99042, 1.99208]
+  at m_z in [91.177, 91.198] GeV,
+      r_lepton in [20.642, 20.892],
+      n_light = 3,
+      r_neutrino in [1.99042, 1.99208]
   assuming regime.lep_sm_width_ratio_scan
   accept chi2 <= 25
   expect compared
@@ -17,14 +20,20 @@ compare three_light_neutrinos: lep_z_pole ~ z_pole_neutrino_width_lep
 -- The test applies to its contribution to the invisible Z width, so sterile states and mass
 -- thresholds require a different hypothesis.
 compare four_light_neutrinos: lep_z_pole ~ z_pole_neutrino_width_lep
-  at m_z in [91.177 GeV, 91.198 GeV], r_lepton in [20.642, 20.892], n_light = 4, r_neutrino in [1.99042, 1.99208]
+  at m_z in [91.177, 91.198] GeV,
+      r_lepton in [20.642, 20.892],
+      n_light = 4,
+      r_neutrino in [1.99042, 1.99208]
   assuming regime.lep_sm_width_ratio_scan
   accept chi2 <= 25
   expect conflict certified_enclosure
   by consistency_graph
 
 compare without_lep_extraction_premises: lep_z_pole ~ z_pole_neutrino_width
-  at m_z in [91.177 GeV, 91.198 GeV], r_lepton in [20.642, 20.892], n_light = 3, r_neutrino in [1.99042, 1.99208]
+  at m_z in [91.177, 91.198] GeV,
+      r_lepton in [20.642, 20.892],
+      n_light = 3,
+      r_neutrino in [1.99042, 1.99208]
   assuming regime.lep_sm_width_ratio_scan
   accept chi2 <= 25
   expect blocked incompatible_conditioning from ontology.lep_sm_hadronic_interference

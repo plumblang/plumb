@@ -13,15 +13,18 @@ roles bao {
   boss_h_scaled_km_s_mpc "Numeric H r_d/r_d,fid in km/s/Mpc in the BOSS DR12 likelihood."
 }
 
-assumption regime.boss_dr12_reconstruction_and_rsd: RegimeApproximation "Use the BOSS DR12 fiducial clustering template and velocity response for the joint post-reconstruction BAO and pre-reconstruction full-shape analyses."
+assumption regime.boss_dr12_reconstruction_and_rsd: RegimeApproximation
+    "Use the BOSS DR12 fiducial clustering template and velocity response for the joint post-reconstruction BAO and pre-reconstruction full-shape analyses."
 
-assumption stat.boss_dr12_consensus_gaussian: StatisticalModel "Use the released joint Gaussian consensus covariance, including the statistical and modeling systematic variance specified in Alam et al. Sections 7.4 and 8."
+assumption stat.boss_dr12_consensus_gaussian: StatisticalModel
+    "Use the released joint Gaussian consensus covariance, including the statistical and modeling systematic variance specified in Alam et al. Sections 7.4 and 8."
 
 def boss_dr12_rd_fid = 147.78 Mpc
 
 def boss_dr12_dm_coordinate(dm_rd) = dm_rd * boss_dr12_rd_fid / 1 Mpc
 
-def boss_dr12_h_coordinate(dh_rd) = if dh_rd > 0 then c / (boss_dr12_rd_fid * dh_rd) / 1 km/s/Mpc else 1 / 0
+def boss_dr12_h_coordinate(dh_rd) =
+    if dh_rd > 0 then c / (boss_dr12_rd_fid * dh_rd) / 1 km/s/Mpc else 1 / 0
 
 artifact boss_dr12_axes: Axes
   from "data/boss_dr12_bao_rsd.axes.json"
@@ -45,5 +48,7 @@ inference boss_dr12_bao_rsd: Vector[boss_dr12_axes, Dimensionless] {
   value boss_dr12_values["value"]
   noise gaussian(cov = boss_dr12_cov) assuming stat.boss_dr12_consensus_gaussian
   derived from boss_dr12_catalogue
-  conditioned on boss_dr12_bao_full_shape requires regime.boss_dr12_reconstruction_and_rsd, regime.template_near_fiducial, ontology.cold_dark_matter
+  conditioned on boss_dr12_bao_full_shape requires regime.boss_dr12_reconstruction_and_rsd,
+      regime.template_near_fiducial,
+      ontology.cold_dark_matter
 }

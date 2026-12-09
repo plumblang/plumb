@@ -2,7 +2,8 @@
 import std.cosmology.time_delays.b1608_656
 
 -- Illustrative angular-diameter distances at the lens and source redshifts.
-claim lens_geometry: flrw_time_delay_distance(b1608_lens_redshift, 1500 Mpc, 1800 Mpc, 900 Mpc) == 4891.2 Mpc
+claim lens_geometry: flrw_time_delay_distance(b1608_lens_redshift, 1500 Mpc, 1800 Mpc, 900 Mpc)
+    == 4891.2 Mpc
   expect conditional_result
   by exact_rational
 

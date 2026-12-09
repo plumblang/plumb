@@ -2,15 +2,20 @@
 -- Table 1, in printed order and precision. Mass columns carry the printed units in their names.
 -- Perseus fgas = 0.129 is the printed estimate; the listed marginal masses give a ratio near 0.126.
 -- The authors' full likelihood inputs are at abmantz/fgas-cosmo@759723f51e236f1932648fbe32bd86b207694196 (BSD-3-Clause).
-role cluster.fgas_reference "X-ray gas mass fraction in the shell spanning 0.8–1.2 r2500, reduced in the Mantz reference geometry."
+role cluster.fgas_reference
+    "X-ray gas mass fraction in the shell spanning 0.8–1.2 r2500, reduced in the Mantz reference geometry."
 
-assumption regime.mantz_fgas_reference: RegimeApproximation "Mantz et al. Table 1 reduction in flat Lambda CDM with h = 0.7, Omega_m = 0.3. Use Eqs. (1)–(6) to express predictions in the reference geometry."
+assumption regime.mantz_fgas_reference: RegimeApproximation
+    "Mantz et al. Table 1 reduction in flat Lambda CDM with h = 0.7, Omega_m = 0.3. Use Eqs. (1)–(6) to express predictions in the reference geometry."
 
-assumption regime.mantz_relaxed_cluster_depletion: RegimeApproximation "Use the relaxed-cluster shell depletion model with supplied Upsilon0, Upsilon1 and mass slope alpha."
+assumption regime.mantz_relaxed_cluster_depletion: RegimeApproximation
+    "Use the relaxed-cluster shell depletion model with supplied Upsilon0, Upsilon1 and mass slope alpha."
 
-assumption calibration.mantz_shared_mass_scale: CalibrationAndInstrument "Use one supplied lensing-to-X-ray mass ratio K(z) = K0 (1 + K1 z), shared by all clusters. Adopt supplied aperture slopes eta_f and eta_M."
+assumption calibration.mantz_shared_mass_scale: CalibrationAndInstrument
+    "Use one supplied lensing-to-X-ray mass ratio K(z) = K0 (1 + K1 z), shared by all clusters. Adopt supplied aperture slopes eta_f and eta_M."
 
-assumption stat.mantz_fgas_table1: StatisticalModel "Conditional comparison with the printed statistical fgas errors, treated as independent Gaussian widths at fixed reference masses and common calibration. It omits intrinsic scatter and the bivariate log-normal mass–fraction likelihood and shear profiles used for the published cosmology fit."
+assumption stat.mantz_fgas_table1: StatisticalModel
+    "Conditional comparison with the printed statistical fgas errors, treated as independent Gaussian widths at fixed reference masses and common calibration. It omits intrinsic scatter and the bivariate log-normal mass–fraction likelihood and shear profiles used for the published cosmology fit."
 
 artifact mantz_fgas_axes: Axes
   from "data/mantz_fgas.axes.json"
@@ -25,7 +30,9 @@ inference mantz_2022_fgas: Vector[mantz_fgas_axes, Dimensionless] {
   value mantz_fgas_table["fgas"]
   noise gaussian(sigma = mantz_fgas_table["sigma_fgas"]) assuming stat.mantz_fgas_table1
   derived from benchmark.mantz_2022_relaxed_cluster_xray
-  conditioned on mantz_relaxed_xray requires regime.mantz_fgas_reference, regime.mantz_relaxed_cluster_depletion, calibration.mantz_shared_mass_scale
+  conditioned on mantz_relaxed_xray requires regime.mantz_fgas_reference,
+      regime.mantz_relaxed_cluster_depletion,
+      calibration.mantz_shared_mass_scale
 }
 
 -- d_ref_over_d = d_A^ref/d_A; hz_over_ref = H/H^ref. The Eq. (4) aperture ratio is their quotient.
@@ -33,11 +40,19 @@ def mantz_fgas_aperture(d_ref_over_d, hz_over_ref): Dimensionless = hz_over_ref 
 
 -- Eq. (6) multiplies true M2500 by A(z)^eta_M and d_A^ref/d_A to give M2500^ref.
 -- Divide out both factors before applying the 3e14 solar-mass depletion pivot.
-def mantz_mass_pivot_ratio(m_ref_in_1e14_solar, d_ref_over_d, hz_over_ref, eta_m): Dimensionless = m_ref_in_1e14_solar / (3 * d_ref_over_d * mantz_fgas_aperture(d_ref_over_d, hz_over_ref)^eta_m)
+def mantz_mass_pivot_ratio(m_ref_in_1e14_solar, d_ref_over_d, hz_over_ref, eta_m): Dimensionless =
+    m_ref_in_1e14_solar / (3 * d_ref_over_d * mantz_fgas_aperture(d_ref_over_d, hz_over_ref)^eta_m)
 
-def mantz_fgas_depletion(z, mass_pivot_ratio, Upsilon0, Upsilon1, alpha): Dimensionless = Upsilon0 * (1 + Upsilon1 * z) * mass_pivot_ratio^alpha
+def mantz_fgas_depletion(z, mass_pivot_ratio, Upsilon0, Upsilon1, alpha): Dimensionless =
+    Upsilon0 * (1 + Upsilon1 * z) * mass_pivot_ratio^alpha
 
-def mantz_fgas_observed(z, baryon_fraction, depletion, d_ref_over_d, hz_over_ref, eta_f, K0, K1): Dimensionless = K0 * (1 + K1 * z) * mantz_fgas_aperture(d_ref_over_d, hz_over_ref)^eta_f * d_ref_over_d^(3 / 2) * depletion * baryon_fraction
+def mantz_fgas_observed(z, baryon_fraction, depletion, d_ref_over_d, hz_over_ref, eta_f, K0, K1): Dimensionless =
+    K0
+        * (1 + K1 * z)
+        * mantz_fgas_aperture(d_ref_over_d, hz_over_ref)^eta_f
+        * d_ref_over_d^(3 / 2)
+        * depletion
+        * baryon_fraction
 
 -- Section 3: shell aperture slope from the X-ray fits; distinct from the mass slope.
 def mantz_eta_f = 0.39

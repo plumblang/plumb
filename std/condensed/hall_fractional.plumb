@@ -9,30 +9,41 @@ roles hall {
   bridge_difference: Ohm "Signed bridge difference R_xy(1/3) - 6 * R_xy(2)."
 }
 
-assumption ontology.hall_one_third_laughlin: PhysicalOntology "The filling-1/3 Laughlin state has Hall conductance e^2/(3 * h). Laughlin (1983), doi:10.1103/PhysRevLett.50.1395, p. 1398."
+assumption ontology.hall_one_third_laughlin: PhysicalOntology
+    "The filling-1/3 Laughlin state has Hall conductance e^2/(3 * h). Laughlin (1983), doi:10.1103/PhysRevLett.50.1395, p. 1398."
 
-assumption regime.hall_zero_longitudinal_conductance: RegimeApproximation "With zero longitudinal conductance, the Hall resistance magnitude is the reciprocal of the Hall conductance magnitude."
+assumption regime.hall_zero_longitudinal_conductance: RegimeApproximation
+    "With zero longitudinal conductance, the Hall resistance magnitude is the reciprocal of the Hall conductance magnitude."
 
-assumption calibration.ahlers_2017_bridge: CalibrationAndInstrument "Ahlers et al. §§2–3 and Figs. 2–4. The 3840:640 cryogenic current comparator reads the fractional GaAs/AlGaAs device at 16.24 T and a bath temperature of about 40 mK against the integer device at 10 T and 2.2 K."
+assumption calibration.ahlers_2017_bridge: CalibrationAndInstrument
+    "Ahlers et al. §§2–3 and Figs. 2–4. The 3840:640 cryogenic current comparator reads the fractional GaAs/AlGaAs device at 16.24 T and a bath temperature of about 40 mK against the integer device at 10 T and 2.2 K."
 
-assumption stat.ahlers_2017_type_a: StatisticalModel "Gaussian approximation to Table I Type A reversal errors, with the two Hall-contact errors combined as independent as in Table I. The finite-current comparison uses nominal row errors without adjusting them for the excess scatter seen in the zero-dissipation fits."
+assumption stat.ahlers_2017_type_a: StatisticalModel
+    "Gaussian approximation to Table I Type A reversal errors, with the two Hall-contact errors combined as independent as in Table I. The finite-current comparison uses nominal row errors without adjusting them for the excess scatter seen in the zero-dissipation fits."
 
-assumption stat.ahlers_2017_york_interval: StatisticalModel "Adopt the published 95% York regression interval at zero longitudinal resistance, using Birge scaling for reduced chi-squared around 9."
+assumption stat.ahlers_2017_york_interval: StatisticalModel
+    "Adopt the published 95% York regression interval at zero longitudinal resistance, using Birge scaling for reduced chi-squared around 9."
 
 theory dissipationless_hall_plateaus {
-  assume ontology.hall_one_third_laughlin, regime.integer_quantum_hall_plateau, regime.hall_zero_longitudinal_conductance
+  assume ontology.hall_one_third_laughlin,
+      regime.integer_quantum_hall_plateau,
+      regime.hall_zero_longitudinal_conductance
   def fractional_resistance: Ohm = 3 * R_K
   def integer_resistance: Ohm = quantum_hall_resistance(2)
   predict hall.resistance_one_third = fractional_resistance
   predict hall.resistance_two = integer_resistance
 }
 
-rule fractional_hall_bridge_difference: (hall.resistance_one_third, hall.resistance_two) -> hall.bridge_difference
+rule fractional_hall_bridge_difference: (
+    hall.resistance_one_third,
+    hall.resistance_two
+) -> hall.bridge_difference
   = resistance_one_third - 6 * resistance_two
 
 -- Table I uses peak-to-peak nV and fractional-arm current amplitude in µA. The contact average
 -- and reversal amplitude each contribute a factor of two; see Fig. 3 and §3.4.
-def ahlers_hall_type_a(current_ua, sigma_a_nv, sigma_d_nv): Ohm = sqrt(sigma_a_nv^2 + sigma_d_nv^2) * 1e-3 Ohm / (4 * current_ua)
+def ahlers_hall_type_a(current_ua, sigma_a_nv, sigma_d_nv): Ohm =
+    sqrt(sigma_a_nv^2 + sigma_d_nv^2) * 1e-3 Ohm / (4 * current_ua)
 
 -- Cable leakage is a common bound. SQUID rectification can vary between runs (§3.3).
 def ahlers_leakage_limit: Ohm = 0.12e-3 Ohm

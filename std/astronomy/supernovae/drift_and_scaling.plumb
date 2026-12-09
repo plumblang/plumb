@@ -1,18 +1,30 @@
-import std.astronomy.supernovae (d_l_series, regime.r22_kinematic_q0j0, astro.hubble_intercept, astro.sn_ia_fiducial_mB)
+import std.astronomy.supernovae (
+    d_l_series,
+    regime.r22_kinematic_q0j0,
+    astro.hubble_intercept,
+    astro.sn_ia_fiducial_mB
+)
 import std.cosmology.flrw (cosmo.hubble_constant)
 
 -- Riess et al. (2022), arXiv:2112.04510v3, Eqs. (4)–(5) and §5.2.
 -- Algebraically exact for the intercept defined with the same cosmography and magnitude system.
-def flow_intercept_from_scale(M_B: mag, hubble: km/s/Mpc): Dimensionless = log10(hubble / 1 km/s/Mpc) - M_B / 5 mag - 5
+def flow_intercept_from_scale(M_B: mag, hubble: km/s/Mpc): Dimensionless =
+    log10(hubble / 1 km/s/Mpc) - M_B / 5 mag - 5
 
-def flow_intercept_at_redshift(z, standardized_m_b: mag, q0, j0): Dimensionless = log10(1 km/s/Mpc * d_l_series(z, 1 km/s/Mpc, q0, j0) / 1 km/s) - standardized_m_b / 5 mag
+def flow_intercept_at_redshift(z, standardized_m_b: mag, q0, j0): Dimensionless =
+    log10(1 km/s/Mpc * d_l_series(z, 1 km/s/Mpc, q0, j0) / 1 km/s) - standardized_m_b / 5 mag
 
 roles sn {
   flow_deceleration "Deceleration used to reduce the Hubble-flow intercept."
   flow_jerk "Jerk used to reduce the Hubble-flow intercept."
 }
 
-rule r22_flow_intercept_from_scale: (astro.sn_ia_fiducial_mB, cosmo.hubble_constant, sn.flow_deceleration, sn.flow_jerk) -> astro.hubble_intercept
+rule r22_flow_intercept_from_scale: (
+    astro.sn_ia_fiducial_mB,
+    cosmo.hubble_constant,
+    sn.flow_deceleration,
+    sn.flow_jerk
+) -> astro.hubble_intercept
   requires regime.r22_kinematic_q0j0
   valid when hubble_constant > 0 km/s/Mpc
   valid when flow_deceleration == -0.55
@@ -21,10 +33,17 @@ rule r22_flow_intercept_from_scale: (astro.sn_ia_fiducial_mB, cosmo.hubble_const
 
 -- The signed drift amplitude is a one-magnitude reference coordinate. Supply the
 -- worst-case magnitude over the reference span in the response loading.
-assumption regime.sn_linear_drift_envelope: RegimeApproximation "Admit one coherent linear SN magnitude drift with a specified half-width over the reference redshift span, with a common reference and no extrapolation."
+assumption regime.sn_linear_drift_envelope: RegimeApproximation
+    "Admit one coherent linear SN magnitude drift with a specified half-width over the reference redshift span, with a common reference and no extrapolation."
 
 bounded sn_luminosity_drift: abs(delta) <= 1 mag assuming regime.sn_linear_drift_envelope
 
-def luminosity_drift_response(z, z_reference, z_end): Dimensionless = if 0 <= z_reference <= z and z <= z_end and z_reference < z_end then (z - z_reference) / (z_end - z_reference) else 1 / 0
+def luminosity_drift_response(z, z_reference, z_end): Dimensionless =
+    if 0 <= z_reference <= z and z <= z_end and z_reference < z_end then
+        (z - z_reference) / (z_end - z_reference)
+    else
+        1 / 0
 
-def luminosity_drift_contrast(z_first, z_second, z_reference, z_end): Dimensionless = luminosity_drift_response(z_second, z_reference, z_end) - luminosity_drift_response(z_first, z_reference, z_end)
+def luminosity_drift_contrast(z_first, z_second, z_reference, z_end): Dimensionless =
+    luminosity_drift_response(z_second, z_reference, z_end)
+        - luminosity_drift_response(z_first, z_reference, z_end)

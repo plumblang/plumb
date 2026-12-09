@@ -3,28 +3,36 @@
 import std.astroparticle.sno_three_phase (sno_three.flux)
 
 roles solar {
-  borexino_cno_rate: d^-1/kg "Solar CNO neutrino interaction rate in Borexino per unit scintillator mass."
+  borexino_cno_rate: d^-1/kg
+      "Solar CNO neutrino interaction rate in Borexino per unit scintillator mass."
   oxygen15_flux_over_gs98 "Oxygen-15 neutrino flux at Earth relative to the B16-GS98 reference."
   photosphere_cn_over_h "Present-day photospheric number ratio (carbon plus nitrogen) to hydrogen."
   s114_at_zero "Astrophysical S factor at zero energy for 14N(p,gamma)15O, in keV barn."
 }
 
-assumption calibration.borexino_cno_mv_cid: CalibrationAndInstrument "The Phase-III spectral fit with the full 2007–2021 CID constraints, and the published energy region, backgrounds, response and systematic treatment apply."
+assumption calibration.borexino_cno_mv_cid: CalibrationAndInstrument
+    "The Phase-III spectral fit with the full 2007–2021 CID constraints, and the published energy region, backgrounds, response and systematic treatment apply."
 
-assumption regime.borexino_cno_external_pulls: RegimeApproximation "Use the standard flavor-conversion parameters and SSM inputs of the 2.74 +/- 0.04 counts/(day times 100 tonnes) solar pep prior, the high- and low-metallicity 7Be and pep timing-calibration templates, the 210Bi upper pull at 10.8 +/- 1.0, the SK boron-8 subtraction in CID, and the fixed high-metallicity boron-8 spectral component."
+assumption regime.borexino_cno_external_pulls: RegimeApproximation
+    "Use the standard flavor-conversion parameters and SSM inputs of the 2.74 +/- 0.04 counts/(day times 100 tonnes) solar pep prior, the high- and low-metallicity 7Be and pep timing-calibration templates, the 210Bi upper pull at 10.8 +/- 1.0, the SK boron-8 subtraction in CID, and the fixed high-metallicity boron-8 spectral component."
 
-assumption ontology.borexino_b16_cn_transfer: PhysicalOntology "Apply the B16-GS98 response to the solar core CNO production and diffusion to the photosphere, with standard active-neutrino MSW conversion and the adopted nitrogen-13 to oxygen-15 flux ratio."
+assumption ontology.borexino_b16_cn_transfer: PhysicalOntology
+    "Apply the B16-GS98 response to the solar core CNO production and diffusion to the photosphere, with standard active-neutrino MSW conversion and the adopted nitrogen-13 to oxygen-15 flux ratio."
 
-assumption regime.borexino_cn_nominal_other_inputs: RegimeApproximation "Carbon and nitrogen scale together to first order. Vary the oxygen-15 and boron-8 fluxes and S114, with remaining nuclear, environmental and diffusion inputs at their B16-GS98 reference values."
+assumption regime.borexino_cn_nominal_other_inputs: RegimeApproximation
+    "Carbon and nitrogen scale together to first order. Vary the oxygen-15 and boron-8 fluxes and S114, with remaining nuclear, environmental and diffusion inputs at their B16-GS98 reference values."
 
-assumption stat.borexino_fig12_vector_readout: StatisticalModel "Read the solid black profile with systematic uncertainties in Fig. 12 and linearly interpolate between adjacent digitized vertices. Use a fixed-rate deviance budget."
+assumption stat.borexino_fig12_vector_readout: StatisticalModel
+    "Read the solid black profile with systematic uncertainties in Fig. 12 and linearly interpolate between adjacent digitized vertices. Use a fixed-rate deviance budget."
 
 -- Sec. 4.1 and Fig. 12 (gray band). This set is distinct from the CID-only posterior.
-assumption stat.borexino_cno_rate_profile_quantile: StatisticalModel "Use the reported 68% quantile of the final multivariate-plus-CID rate likelihood profile after convolution with systematics. Test closed endpoints at published precision in counts per day per 100 tonnes."
+assumption stat.borexino_cno_rate_profile_quantile: StatisticalModel
+    "Use the reported 68% quantile of the final multivariate-plus-CID rate likelihood profile after convolution with systematics. Test closed endpoints at published precision in counts per day per 100 tonnes."
 
 -- Published summaries retain the asymmetric total errors separately. The rate interval is the
 -- reported 68% likelihood quantile interval; the abundance includes inputs beyond the detector fit.
-convention borexino_cno_rate_unit: d^-1/kg = 1e-5 d^-1/kg "One interaction per day per 100 metric tonnes."
+convention borexino_cno_rate_unit: d^-1/kg = 1e-5 d^-1/kg
+    "One interaction per day per 100 metric tonnes."
 
 def borexino_cno_rate_centre = 6.7
 
@@ -43,9 +51,23 @@ def borexino_cn_error_upper = 1.22e-4
 -- Ref. 6 also supplies SK to CID.
 inference borexino_cno_rate_2023: solar.borexino_cno_rate {
   value borexino_cno_rate_centre * borexino_cno_rate_unit
-  noise published_interval(lower = (borexino_cno_rate_centre - borexino_cno_rate_error_lower) * borexino_cno_rate_unit, upper = (borexino_cno_rate_centre + borexino_cno_rate_error_upper) * borexino_cno_rate_unit, level = 0.68) assuming stat.borexino_cno_rate_profile_quantile
-  derived from benchmark.borexino_phase_iii_cno_spectrum, benchmark.borexino_phase_i_ii_iii_cno_cid, benchmark.borexino_phase_i_solar_spectrum, benchmark.borexino_phase_ii_pp_chain, benchmark.super_kamiokande_solar_boron8, benchmark.sno_phase_i_events, benchmark.sno_phase_ii_391_day_events, benchmark.sno_phase_iii_events, benchmark.kamland_reactor_spectrum, benchmark.solar_radiochemical_rates
-  conditioned on borexino_mv_cid_2023 requires calibration.borexino_cno_mv_cid, regime.borexino_cno_external_pulls
+  noise published_interval(
+      lower = (borexino_cno_rate_centre - borexino_cno_rate_error_lower) * borexino_cno_rate_unit,
+      upper = (borexino_cno_rate_centre + borexino_cno_rate_error_upper) * borexino_cno_rate_unit,
+      level = 0.68
+  ) assuming stat.borexino_cno_rate_profile_quantile
+  derived from benchmark.borexino_phase_iii_cno_spectrum,
+      benchmark.borexino_phase_i_ii_iii_cno_cid,
+      benchmark.borexino_phase_i_solar_spectrum,
+      benchmark.borexino_phase_ii_pp_chain,
+      benchmark.super_kamiokande_solar_boron8,
+      benchmark.sno_phase_i_events,
+      benchmark.sno_phase_ii_391_day_events,
+      benchmark.sno_phase_iii_events,
+      benchmark.kamland_reactor_spectrum,
+      benchmark.solar_radiochemical_rates
+  conditioned on borexino_mv_cid_2023 requires calibration.borexino_cno_mv_cid,
+      regime.borexino_cno_external_pulls
 }
 
 -- Sec. 4.1 follows Appel et al. (2022), whose global boron-8 analysis contains SNO, SK, earlier
@@ -53,12 +75,15 @@ inference borexino_cno_rate_2023: solar.borexino_cno_rate {
 inference borexino_cn_2023: solar.photosphere_cn_over_h {
   value borexino_cn_centre
   derived from borexino_cno_rate_2023, benchmark.borexino_global_boron8_analysis
-  conditioned on borexino_global_boron8_2023 requires ontology.borexino_b16_cn_transfer, calibration.borexino_cno_mv_cid, regime.borexino_cno_external_pulls
+  conditioned on borexino_global_boron8_2023 requires ontology.borexino_b16_cn_transfer,
+      calibration.borexino_cno_mv_cid,
+      regime.borexino_cno_external_pulls
 }
 
 -- Vinyoles et al., arXiv:1611.09867, Table 1, doi:10.3847/1538-4357/835/2/202.
 -- log-epsilon = 12 + log10(N_i/N_H).
-def photosphere_cn_from_log_epsilon(carbon, nitrogen): Dimensionless = 10^(carbon - 12) + 10^(nitrogen - 12)
+def photosphere_cn_from_log_epsilon(carbon, nitrogen): Dimensionless =
+    10^(carbon - 12) + 10^(nitrogen - 12)
 
 def b16_gs98_cn_reference: Dimensionless = photosphere_cn_from_log_epsilon(8.52, 7.92)
 
@@ -68,10 +93,18 @@ def b16_agss09met_cn_reference: Dimensionless = photosphere_cn_from_log_epsilon(
 -- CNO counting-rate thermometer uses k=0.716. Appel et al. (2022), doi:10.1103/PhysRevLett.129.252701,
 -- Eqs. (3)–(6) and Supplemental Eq. (.6), use k=0.769 for the oxygen-15 flux with B16-GS98,
 -- and S114 sensitivity +1.046 in the forward relation. The inversion changes its sign.
-def borexino_cn_from_oxygen15(oxygen15_ratio, boron8_ratio, s114_ratio): Dimensionless = if oxygen15_ratio > 0 and boron8_ratio > 0 and s114_ratio > 0 then b16_gs98_cn_reference * oxygen15_ratio / (boron8_ratio^0.769 * s114_ratio^1.046) else 1 / 0
+def borexino_cn_from_oxygen15(oxygen15_ratio, boron8_ratio, s114_ratio): Dimensionless =
+    if oxygen15_ratio > 0 and boron8_ratio > 0 and s114_ratio > 0 then
+        b16_gs98_cn_reference * oxygen15_ratio / (boron8_ratio^0.769 * s114_ratio^1.046)
+    else
+        1 / 0
 
 -- B16 Table 2 uses 1.59 keV barn and B16 Table 6 gives 5.46e6 cm^-2 s^-1 for boron-8.
-rule b16_cn_from_neutrinos_and_capture: (solar.oxygen15_flux_over_gs98, sno_three.flux, solar.s114_at_zero) -> solar.photosphere_cn_over_h
+rule b16_cn_from_neutrinos_and_capture: (
+    solar.oxygen15_flux_over_gs98,
+    sno_three.flux,
+    solar.s114_at_zero
+) -> solar.photosphere_cn_over_h
   requires ontology.borexino_b16_cn_transfer, regime.borexino_cn_nominal_other_inputs
   = borexino_cn_from_oxygen15(oxygen15_flux_over_gs98, flux / 5.46, s114_at_zero / 1.59)
 
@@ -173,6 +206,17 @@ table borexino_cno_fig12_segments(lo, hi, q_lo, q_hi)
   | segment_91 => 17.97025, 17.9902, 78.88217, 79.44377
   | segment_92 => 17.9902, 18, 79.44377, 79.87102
 
-def borexino_cno_plot_segment(rate, lo, hi, q_lo, q_hi): Dimensionless = if lo <= rate and (rate < hi or rate == 18 and hi == 18) then q_lo + (q_hi - q_lo) * (rate - lo) / (hi - lo) else 0
+def borexino_cno_plot_segment(rate, lo, hi, q_lo, q_hi): Dimensionless =
+    if lo <= rate and (rate < hi or rate == 18 and hi == 18) then
+        q_lo + (q_hi - q_lo) * (rate - lo) / (hi - lo)
+    else
+        0
 
-def borexino_cno_fig12_deviance(rate): Dimensionless = if 0 <= rate <= 18 then sum(s in borexino_cno_fig12_segments, borexino_cno_plot_segment(rate, s["lo"], s["hi"], s["q_lo"], s["q_hi"])) else 1 / 0
+def borexino_cno_fig12_deviance(rate): Dimensionless =
+    if 0 <= rate <= 18 then
+        sum(
+            s in borexino_cno_fig12_segments,
+            borexino_cno_plot_segment(rate, s["lo"], s["hi"], s["q_lo"], s["q_hi"])
+        )
+    else
+        1 / 0

@@ -8,29 +8,43 @@ roles helium_lambda {
 }
 
 assumptions RegimeApproximation {
-  regime.lipa_flight_heat_capacity_fit "Lipa et al. (2003) Eq. (9), saturated-vapor-pressure calorimetry. Separate singular amplitudes, common background, correction exponent fixed to 0.529. Reduced temperature is the distance from the flight sample's own lambda point divided by that transition temperature."
-  regime.goldner_second_sound_fit "Goldner and Ahlers infer the leading superfluid fraction exponent from the zero-amplitude velocity of nonlinear second-sound pulses and the two-fluid thermodynamic conversion at saturated vapor pressure."
-  regime.helium_single_length "In the bulk critical regime there is one diverging correlation length. The singular free-energy density varies as xi^(-d); the phase stiffness varies as xi^(2-d)."
-  regime.greywall_two_fluid_shape "Below the transition, the weakly coupled second-sound mode has u2^2 Cp/T proportional to specific entropy squared times rho_s/rho_n. This finite-window leading-order test drops the variation of entropy, normal fraction and corrections to the stiffness power law."
-  regime.lipa_flight_rounding_envelope "Local fit sensitivity around the published flight reduction. The gravity shift is bounded by the Sec. I.B estimate; the surface and T_lambda displacements are symmetrized source sensitivity scenarios."
-  regime.hasenbusch_clock_scaling "Use the finite-size-scaling exponent of the improved clock model on the simple cubic lattice. Each site has eight equally spaced planar spin directions and a zero state (Hasenbusch 2019, Sec. II)."
+  regime.lipa_flight_heat_capacity_fit
+      "Lipa et al. (2003) Eq. (9), saturated-vapor-pressure calorimetry. Separate singular amplitudes, common background, correction exponent fixed to 0.529. Reduced temperature is the distance from the flight sample's own lambda point divided by that transition temperature."
+  regime.goldner_second_sound_fit
+      "Goldner and Ahlers infer the leading superfluid fraction exponent from the zero-amplitude velocity of nonlinear second-sound pulses and the two-fluid thermodynamic conversion at saturated vapor pressure."
+  regime.helium_single_length
+      "In the bulk critical regime there is one diverging correlation length. The singular free-energy density varies as xi^(-d); the phase stiffness varies as xi^(2-d)."
+  regime.greywall_two_fluid_shape
+      "Below the transition, the weakly coupled second-sound mode has u2^2 Cp/T proportional to specific entropy squared times rho_s/rho_n. This finite-window leading-order test drops the variation of entropy, normal fraction and corrections to the stiffness power law."
+  regime.lipa_flight_rounding_envelope
+      "Local fit sensitivity around the published flight reduction. The gravity shift is bounded by the Sec. I.B estimate; the surface and T_lambda displacements are symmetrized source sensitivity scenarios."
+  regime.hasenbusch_clock_scaling
+      "Use the finite-size-scaling exponent of the improved clock model on the simple cubic lattice. Each site has eight equally spaced planar spin directions and a zero state (Hasenbusch 2019, Sec. II)."
 }
 
 assumptions PhysicalOntology {
-  ontology.helium_bulk_xy "Bulk neutral helium-4 near its lambda point is in the three-dimensional XY universality class."
-  ontology.helium_landau_mean_field "An analytic quartic Landau free energy with regular gradient stiffness gives a heat-capacity jump and stiffness proportional to the squared order parameter."
+  ontology.helium_bulk_xy
+      "Bulk neutral helium-4 near its lambda point is in the three-dimensional XY universality class."
+  ontology.helium_landau_mean_field
+      "An analytic quartic Landau free energy with regular gradient stiffness gives a heat-capacity jump and stiffness proportional to the squared order parameter."
 }
 
 assumptions CalibrationAndInstrument {
-  calibration.lipa_flight_nk "Shuttle STS-52 heat pulses and high-resolution magnetic thermometers use the flight cell's transition reference; calibration and window variations are described in Secs. IV–VI."
-  calibration.goldner_pulse_thermometry "Ground second-sound pulse fit uses the acoustic cell's own transition reference. Its conversion uses published helium thermodynamic inputs and predates the 2003 flight calorimetry result."
-  calibration.greywall_its90 "Donnelly and Barenghi Table 4.1 lists the measured resonance velocities on ITS-90. Use the compilation's common 2.1768 K transition origin as stated, and normalize velocities to the lowest-temperature datum in the window."
+  calibration.lipa_flight_nk
+      "Shuttle STS-52 heat pulses and high-resolution magnetic thermometers use the flight cell's transition reference; calibration and window variations are described in Secs. IV–VI."
+  calibration.goldner_pulse_thermometry
+      "Ground second-sound pulse fit uses the acoustic cell's own transition reference. Its conversion uses published helium thermodynamic inputs and predates the 2003 flight calorimetry result."
+  calibration.greywall_its90
+      "Donnelly and Barenghi Table 4.1 lists the measured resonance velocities on ITS-90. Use the compilation's common 2.1768 K transition origin as stated, and normalize velocities to the lowest-temperature datum in the window."
 }
 
 assumptions StatisticalModel {
-  stat.helium_reported_fit_widths "Use the reported exponent widths as Gaussian one-standard-deviation summaries. Treat the flight calorimetry and ground pulse-fit errors as independent at this summary level. The full fit covariance, cross-calibration and acoustic thermodynamic-input systematics are unavailable."
-  stat.lipa_nominal_fit_statistical "Use the parenthesized statistical fit uncertainty in Lipa et al. Table II, Eq. (9) row. Keep the modeled fit displacements in separate deterministic stages."
-  stat.hasenbusch_reported_mc_width "Use the quoted finite-size-scaling uncertainty as a Gaussian standard deviation independent of the flight calorimetry fit."
+  stat.helium_reported_fit_widths
+      "Use the reported exponent widths as Gaussian one-standard-deviation summaries. Treat the flight calorimetry and ground pulse-fit errors as independent at this summary level. The full fit covariance, cross-calibration and acoustic thermodynamic-input systematics are unavailable."
+  stat.lipa_nominal_fit_statistical
+      "Use the parenthesized statistical fit uncertainty in Lipa et al. Table II, Eq. (9) row. Keep the modeled fit displacements in separate deterministic stages."
+  stat.hasenbusch_reported_mc_width
+      "Use the quoted finite-size-scaling uncertainty as a Gaussian standard deviation independent of the flight calorimetry fit."
 }
 
 -- Lipa, Nissen, Stricker, Swanson & Chui, Phys. Rev. B 68, 174518 (2003),
@@ -68,7 +82,8 @@ theory bulk_helium_xy_scaling {
   predict helium_lambda.correlation_nu = nu
   predict helium_lambda.heat_capacity_alpha = helium_hyperscaling_alpha(nu)
   predict helium_lambda.superfluid_zeta = helium_josephson_zeta(nu)
-  predict helium_lambda.josephson_residual = helium_hyperscaling_alpha(nu) + 3 * helium_josephson_zeta(nu) - 2
+  predict helium_lambda.josephson_residual =
+      helium_hyperscaling_alpha(nu) + 3 * helium_josephson_zeta(nu) - 2
 }
 
 theory bulk_helium_landau {
@@ -90,7 +105,8 @@ bounded lipa_gravity_alpha_shift: abs(delta) <= 5e-5 assuming regime.lipa_flight
 
 bounded lipa_surface_alpha_shift: abs(delta) <= 3.4e-5 assuming regime.lipa_flight_rounding_envelope
 
-bounded lipa_transition_origin_alpha_shift: abs(delta) <= 1.4e-4 assuming regime.lipa_flight_rounding_envelope, calibration.lipa_flight_nk
+bounded lipa_transition_origin_alpha_shift: abs(delta)
+    <= 1.4e-4 assuming regime.lipa_flight_rounding_envelope, calibration.lipa_flight_nk
 
 def lipa_eq9_alpha: Dimensionless = -0.01264
 
@@ -125,7 +141,12 @@ prediction hasenbusch_clock_alpha: helium_lambda.heat_capacity_alpha {
 
 -- Table II, Eq. (9), row 1, below T_lambda. Keep the coefficient set together.
 -- The flight paper reports strongly correlated fit coefficients.
-def lipa_below_eq9_cp(t): J/mol/K = 5.6537 J/mol/K / lipa_eq9_alpha * exp(-lipa_eq9_alpha * ln(t)) * (1 - 0.0157 * exp(0.529 * ln(t)) + 0.3311 * exp(1.058 * ln(t))) + 460.19 J/mol/K
+def lipa_below_eq9_cp(t): J/mol/K =
+    5.6537 J/mol/K
+        / lipa_eq9_alpha
+        * exp(-lipa_eq9_alpha * ln(t))
+        * (1 - 0.0157 * exp(0.529 * ln(t)) + 0.3311 * exp(1.058 * ln(t)))
+        + 460.19 J/mol/K
 
 -- Donnelly & Barenghi, J. Phys. Chem. Ref. Data 27, 1217 (1998),
 -- doi:10.1063/1.556028, pp. 1231–1232, Table 4.1, key 2. Numerical
@@ -147,10 +168,23 @@ artifact greywall_resonance_values: Table[K, m/s]
 
 def greywall_tlambda: K = 2.1768 K
 
-def greywall_reduced_temperature(temperature: K): Dimensionless = (greywall_tlambda - temperature) / greywall_tlambda
+def greywall_reduced_temperature(temperature: K): Dimensionless =
+    (greywall_tlambda - temperature) / greywall_tlambda
 
 -- The acoustic shape uses zeta inferred from the nominal flight fit alpha.
 -- The reference cancels the nonuniversal amplitude and multiplicative sound calibration.
-def greywall_shape_ratio(temperature: K, speed: m/s, reference_temperature: K, reference_speed: m/s): Dimensionless = (speed / reference_speed)^2 * (reference_temperature / temperature) * exp(helium_josephson_zeta(helium_hyperscaling_nu(lipa_eq9_alpha)) * ln(greywall_reduced_temperature(reference_temperature) / greywall_reduced_temperature(temperature)))
+def greywall_shape_ratio(temperature: K, speed: m/s, reference_temperature: K, reference_speed: m/s): Dimensionless =
+    (speed / reference_speed)^2
+        * (reference_temperature / temperature)
+        * exp(
+            helium_josephson_zeta(helium_hyperscaling_nu(lipa_eq9_alpha))
+                * ln(
+                    greywall_reduced_temperature(reference_temperature)
+                        / greywall_reduced_temperature(temperature)
+                )
+        )
 
-def greywall_heat_corrected_shape(temperature: K, speed: m/s, reference_temperature: K, reference_speed: m/s): Dimensionless = greywall_shape_ratio(temperature, speed, reference_temperature, reference_speed) * lipa_below_eq9_cp(greywall_reduced_temperature(temperature)) / lipa_below_eq9_cp(greywall_reduced_temperature(reference_temperature))
+def greywall_heat_corrected_shape(temperature: K, speed: m/s, reference_temperature: K, reference_speed: m/s): Dimensionless =
+    greywall_shape_ratio(temperature, speed, reference_temperature, reference_speed)
+        * lipa_below_eq9_cp(greywall_reduced_temperature(temperature))
+        / lipa_below_eq9_cp(greywall_reduced_temperature(reference_temperature))

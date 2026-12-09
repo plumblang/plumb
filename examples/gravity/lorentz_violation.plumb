@@ -2,7 +2,8 @@
 import std.cosmology.flrw
 import std.relativity
 
-assumption ontology.planck_scale_liv: PhysicalOntology "Modified photon dispersion at order n with scale E_QG and sign s_n."
+assumption ontology.planck_scale_liv: PhysicalOntology
+    "Modified photon dispersion at order n with scale E_QG and sign s_n."
 
 assumptions RegimeApproximation {
   regime.flat_flrw_background
@@ -11,7 +12,8 @@ assumptions RegimeApproximation {
 
 assumption stat.gaussian_arrival_times: StatisticalModel
 
-assumption calibration.grb_band_timing: CalibrationAndInstrument "Pinned energy bands, time origin and feature-matching rule."
+assumption calibration.grb_band_timing: CalibrationAndInstrument
+    "Pinned energy bands, time origin and feature-matching rule."
 
 theory liv_dispersion {
   n
@@ -24,11 +26,14 @@ theory liv_dispersion {
   def H(z) = H0 * sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
   def I_liv(z_s) = integral(z in range(0, z_s), (1 + z)^n / H(z))
   -- Delta_t = t_h - t_l to leading order in (E / E_QG)^n.
-  def delay_prop(E_h: GeV, E_l: GeV, z_s) = -((n + 1) / 2) * s_n * ((E_h^n - E_l^n) / E_QG^n) * I_liv(z_s)
+  def delay_prop(E_h: GeV, E_l: GeV, z_s) =
+      -((n + 1) / 2) * s_n * ((E_h^n - E_l^n) / E_QG^n) * I_liv(z_s)
   predict grb.lag_high_minus_low = delay_prop(30 GeV, 0.1 GeV, z_burst)
 }
 
-claim liv_ir_residual: forall E in (0 GeV, 1000 GeV], (E^2 - liv_dispersion.photon_pc(E)^2) / E^2 == liv_dispersion.s_n * (E / liv_dispersion.E_QG)^liv_dispersion.n
+claim liv_ir_residual: forall E in (0 GeV, 1000 GeV],
+    (E^2 - liv_dispersion.photon_pc(E)^2) / E^2
+        == liv_dispersion.s_n * (E / liv_dispersion.E_QG)^liv_dispersion.n
   at n = 1, s_n = 1, E_QG = 1.22e19 GeV
   by exact_symbolic
 

@@ -6,17 +6,21 @@
 import std.astronomy.supernovae.shoes_2022
 
 assumptions CalibrationAndInstrument {
-  calibration.edd_rizzi "Anand et al. EDD ACS F814W tip, dereddened F606W-F814W color and NGC 4258 maser calibration"
+  calibration.edd_rizzi
+      "Anand et al. EDD ACS F814W tip, dereddened F606W-F814W color and NGC 4258 maser calibration"
   calibration.anand_pantheon "Anand et al. Table 2 Pantheon standardized B magnitudes"
   calibration.anand_csp "Anand et al. Table 2 CSP standardized B magnitudes"
 }
 
-assumption stat.anand_host_block: StatisticalModel "Sensitivity model with independent SN residuals, independent tip, color and extinction errors within each host, and one shared NGC 4258 calibration"
+assumption stat.anand_host_block: StatisticalModel
+    "Sensitivity model with independent SN residuals, independent tip, color and extinction errors within each host, and one shared NGC 4258 calibration"
 
 -- Equations 2 and 4: both moduli use the same Rizzi color calibration.
-def edd_modulus(tip: mag, extinction: mag, color0: mag): mag = tip - extinction + 4.06 mag - 0.2 * (color0 - 1.23 mag)
+def edd_modulus(tip: mag, extinction: mag, color0: mag): mag =
+    tip - extinction + 4.06 mag - 0.2 * (color0 - 1.23 mag)
 
-def edd_anchor_transfer(host: mag, anchor_trgb: mag, anchor_maser: mag): mag = host - anchor_trgb + anchor_maser
+def edd_anchor_transfer(host: mag, anchor_trgb: mag, anchor_maser: mag): mag =
+    host - anchor_trgb + anchor_maser
 
 -- Table 2: all 16 calibrator events in paper order. Host is the NGC number
 -- (M66 = N3627, M96 = N3368, M101 = N5457). All other columns are magnitudes.
@@ -42,13 +46,25 @@ table anand22_events(event_row, host, mu, err_mu, pan, err_pan, csp, err_csp)
 
 -- Section 5: inverse variance weighting in magnitude space. csp_sample = 0
 -- selects Pantheon, csp_sample = 1 selects CSP. Work in numerical mag units.
-def sn_variance(csp_sample, err_pan, err_csp) = if csp_sample == 1 then err_csp^2 + 0.1^2 else err_pan^2
+def sn_variance(csp_sample, err_pan, err_csp) =
+    if csp_sample == 1 then err_csp^2 + 0.1^2 else err_pan^2
 
 def sn_absolute(csp_sample, pan, csp, mu) = (if csp_sample == 1 then csp else pan) - mu
 
-def event_weight(csp_sample, err_pan, err_csp, err_mu) = 1 / (sn_variance(csp_sample, err_pan, err_csp) + err_mu^2)
+def event_weight(csp_sample, err_pan, err_csp, err_mu) =
+    1 / (sn_variance(csp_sample, err_pan, err_csp) + err_mu^2)
 
-def anand_mb(csp_sample): mag = 1 mag * sum(r in anand22_events, sn_absolute(csp_sample, r["pan"], r["csp"], r["mu"]) * event_weight(csp_sample, r["err_pan"], r["err_csp"], r["err_mu"])) / sum(r in anand22_events, event_weight(csp_sample, r["err_pan"], r["err_csp"], r["err_mu"]))
+def anand_mb(csp_sample): mag =
+    1 mag
+        * sum(
+            r in anand22_events,
+            sn_absolute(csp_sample, r["pan"], r["csp"], r["mu"])
+                * event_weight(csp_sample, r["err_pan"], r["err_csp"], r["err_mu"])
+        )
+        / sum(
+            r in anand22_events,
+            event_weight(csp_sample, r["err_pan"], r["err_csp"], r["err_mu"])
+        )
 
 -- Table 2 columns 2-4: tip error, dereddened color error and extinction
 -- A_F814W in mag, once per host. Section 5 assigns a 15% extinction error.
@@ -70,19 +86,44 @@ table anand22_host_errors(host, err_tip, err_color, extinction)
   | n4536 => 4536, 0.12, 0.04, 0.028
   | n5643 => 5643, 0.03, 0.03, 0.278
 
-claim one_error_budget_per_event_host: sum(r in anand22_events, abs(sum(h in anand22_host_errors, if r["host"] == h["host"] then 1 else 0) - 1)) == 0
+claim one_error_budget_per_event_host: sum(
+    r in anand22_events,
+    abs(sum(h in anand22_host_errors, if r["host"] == h["host"] then 1 else 0) - 1)
+)
+    == 0
   expect conditional_result
   by exact_rational
 
-def host_variance(host_id) = sum(h in anand22_host_errors, (if h["host"] == host_id then 1 else 0) * (h["err_tip"]^2 + (0.2 * h["err_color"])^2 + (0.15 * h["extinction"])^2))
+def host_variance(host_id) =
+    sum(
+        h in anand22_host_errors,
+        (if h["host"] == host_id then 1 else 0)
+            * (h["err_tip"]^2 + (0.2 * h["err_color"])^2 + (0.15 * h["extinction"])^2)
+    )
 
 -- For C_host = diag(v_i) + h * 11', the i-th component of C_host^(-1) 1
 -- is (1/v_i) / (1 + h * sum_j(1/v_j)). Cross-survey covariances remain unknown.
-def host_sn_precision(host_id, csp_sample) = sum(s in anand22_events, if s["host"] == host_id then 1 / sn_variance(csp_sample, s["err_pan"], s["err_csp"]) else 0)
+def host_sn_precision(host_id, csp_sample) =
+    sum(
+        s in anand22_events,
+        if s["host"] == host_id then 1 / sn_variance(csp_sample, s["err_pan"], s["err_csp"]) else 0
+    )
 
-def host_weight(host_id, csp_sample, err_pan, err_csp) = 1 / (sn_variance(csp_sample, err_pan, err_csp) * (1 + host_variance(host_id) * host_sn_precision(host_id, csp_sample)))
+def host_weight(host_id, csp_sample, err_pan, err_csp) =
+    1
+        / (
+            sn_variance(csp_sample, err_pan, err_csp)
+                * (1 + host_variance(host_id) * host_sn_precision(host_id, csp_sample))
+        )
 
-def anand_host_mb(csp_sample): mag = 1 mag * sum(r in anand22_events, sn_absolute(csp_sample, r["pan"], r["csp"], r["mu"]) * host_weight(r["host"], csp_sample, r["err_pan"], r["err_csp"])) / sum(r in anand22_events, host_weight(r["host"], csp_sample, r["err_pan"], r["err_csp"]))
+def anand_host_mb(csp_sample): mag =
+    1 mag
+        * sum(
+            r in anand22_events,
+            sn_absolute(csp_sample, r["pan"], r["csp"], r["mu"])
+                * host_weight(r["host"], csp_sample, r["err_pan"], r["err_csp"])
+        )
+        / sum(r in anand22_events, host_weight(r["host"], csp_sample, r["err_pan"], r["err_csp"]))
 
 -- The published absolute magnitudes have different standardization conventions.
 claim anand_pantheon_rounding: -19.315 mag < anand_mb(0) < -19.305 mag
@@ -97,11 +138,17 @@ claim anand_csp_rounding: -19.185 mag < anand_mb(1) < -19.175 mag
 
 -- The two light-curve reductions concern the same explosion. A second copy
 -- of either Table 2 marginal cannot supply their cross-reduction covariance.
-role astro.anand_csp_apparent: mag "CSP standardized apparent B magnitude in the Anand et al. convention"
+role astro.anand_csp_apparent: mag
+    "CSP standardized apparent B magnitude in the Anand et al. convention"
 
 -- The 15th calibrator is SN 2013aa. Check its two scalar entries before using
 -- them in the forward model, and carry the verified table as a data origin.
-claim anand_csp_2013aa_row: abs(sum(r in anand22_events, if r["event_row"] == 15 then 1 else 0) - 1) + sum(r in anand22_events, if r["event_row"] == 15 then abs(r["csp"] - 11.31) + abs(r["err_csp"] - 0.09) else 0) == 0
+claim anand_csp_2013aa_row: abs(sum(r in anand22_events, if r["event_row"] == 15 then 1 else 0) - 1)
+    + sum(
+        r in anand22_events,
+        if r["event_row"] == 15 then abs(r["csp"] - 11.31) + abs(r["err_csp"] - 0.09) else 0
+    )
+    == 0
   assuming calibration.anand_csp
   expect conditional_result
   by exact_rational
@@ -125,12 +172,16 @@ inference anand_n5643_modulus: astro.n5643_modulus = 30.42 +- 0.07 mag {
 -- The §5 CSP linkage marginal holds the common NGC 4258 scale fixed. Table 3
 -- lists the tip and maser uncertainties separately. The inferred centre uses
 -- all 16 SNe, eight of which also occur in the R22 calibrator sample.
-assumption calibration.edd_fixed_anchor: CalibrationAndInstrument "Condition on the adopted NGC 4258 tip and geometric distance for the SN-TRGB linkage"
+assumption calibration.edd_fixed_anchor: CalibrationAndInstrument
+    "Condition on the adopted NGC 4258 tip and geometric distance for the SN-TRGB linkage"
 
-role astro.anand_csp_mean_absolute: mag "CSP population mean absolute magnitude at fixed EDD anchor calibration"
+role astro.anand_csp_mean_absolute: mag
+    "CSP population mean absolute magnitude at fixed EDD anchor calibration"
 
 inference anand_csp_link: astro.anand_csp_mean_absolute = -19.18 +- 0.034 mag {
   derived from anand_csp_rounding, anand_n5643_modulus, r22_anand_common_events
   assuming calibration.anand_csp
-  conditioned on fixed_edd_anchor requires calibration.edd_fixed_anchor, calibration.edd_rizzi, calibration.anand_csp
+  conditioned on fixed_edd_anchor requires calibration.edd_fixed_anchor,
+      calibration.edd_rizzi,
+      calibration.anand_csp
 }

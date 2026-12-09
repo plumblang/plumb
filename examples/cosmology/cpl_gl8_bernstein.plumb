@@ -4,9 +4,13 @@ import std.math.quadrature
 -- The ellipse for [1, 1+z] is a contraction of the ellipse for [1, 3.33]
 -- about 1, so convexity puts every shorter-panel ellipse inside this one.
 def ellipse_radius = 1.9
+
 def ellipse_centre = (3.33 + 1) / 2
+
 def ellipse_major = (3.33 - 1) * (ellipse_radius + 1 / ellipse_radius) / 4
+
 def ellipse_minor = (3.33 - 1) * (ellipse_radius - 1 / ellipse_radius) / 4
+
 def inverse_expansion_bound = 6
 
 claim ellipse_right_half_plane: ellipse_centre - ellipse_major > 0
@@ -19,17 +23,25 @@ claim ellipse_right_half_plane: ellipse_centre - ellipse_major > 0
 -- (m - (1-m)s)² + 4 m(1-m)s cos²(t/2). The bound on |E²| gives a zero-free
 -- ellipse, so the positive real inverse square root extends holomorphically.
 def expansion_e2_modulus_squared(a, b, m, w0, wa) =
-  let r2 = a^2 + b^2 in
-  let real_log = ln(r2) / 2 in
-  let angle = atan(b / a) in
-  let real_reciprocal = 1 / (a + b^2 / a) in
-  let s = exp(3 * (w0 * real_log + wa * (real_log - 1 + real_reciprocal))) in
-  let half_phase = 3 / 2 * (w0 * angle + wa * (angle - b / r2 * 1 rad)) in
-  r2^3 * ((m - (1 - m) * s)^2 + 4 * (1/4 - (m - 1/2)^2) * s * cos(half_phase)^2)
+    let r2 = a^2 + b^2 in
+    let real_log = ln(r2) / 2 in
+    let angle = atan(b / a) in
+    let real_reciprocal = 1 / (a + b^2 / a) in
+    let s = exp(3 * (w0 * real_log + wa * (real_log - 1 + real_reciprocal))) in
+    let half_phase = 3 / 2 * (w0 * angle + wa * (angle - b / r2 * 1 rad)) in
+    r2^3 * ((m - (1 - m) * s)^2 + 4 * (1 / 4 - (m - 1 / 2)^2) * s * cos(half_phase)^2)
 
 def ellipse_expansion(x, y, m, w0, wa) =
-  if x^2 + y^2 > 1 then 1
-  else expansion_e2_modulus_squared(ellipse_centre + ellipse_major * x, ellipse_minor * y, m, w0, wa)
+    if x^2 + y^2 > 1 then
+        1
+    else
+        expansion_e2_modulus_squared(
+            ellipse_centre + ellipse_major * x,
+            ellipse_minor * y,
+            m,
+            w0,
+            wa
+        )
 
 -- Tile [-1,1] × [0,1] first. Conjugation supplies the lower half, and
 -- cells outside the disk are immaterial. The other three axes are the
@@ -48,12 +60,16 @@ claim ellipse_tile_cover: sum(k in range(0, 8), abs(ellipse_tiles[k]["index"] - 
   expect conditional_result
   by exact_rational
 
-assumption math.cpl_gl8_ellipse: MathematicalPremise "The flat late-time CPL inverse expansion is analytic on the radius-1.9 Bernstein ellipse for [1,3.33] and has modulus below six throughout the historical parameter box."
-  states forall i in ellipse_tiles, forall j in ellipse_tiles,
-    forall x in [i["index"] / 4 - 1, (i["index"] + 1) / 4 - 1],
-    forall y in [j["index"] / 8, (j["index"] + 1) / 8],
-    forall m in [0.2, 0.42], forall w0 in [-1.5, -0.5], forall wa in [-2, 1],
-    ellipse_expansion(x, y, m, w0, wa) > 1 / inverse_expansion_bound^4
+assumption math.cpl_gl8_ellipse: MathematicalPremise
+    "The flat late-time CPL inverse expansion is analytic on the radius-1.9 Bernstein ellipse for [1,3.33] and has modulus below six throughout the historical parameter box."
+  states forall i in ellipse_tiles,
+      forall j in ellipse_tiles,
+          forall x in [i["index"] / 4 - 1, (i["index"] + 1) / 4 - 1],
+              forall y in [j["index"] / 8, (j["index"] + 1) / 8],
+                  forall m in [0.2, 0.42],
+                      forall w0 in [-1.5, -0.5],
+                          forall wa in [-2, 1],
+                              ellipse_expansion(x, y, m, w0, wa) > 1 / inverse_expansion_bound^4
 
 claim cpl_ellipse_bound discharges math.cpl_gl8_ellipse
   expect conditional_result
@@ -72,12 +88,24 @@ claim rounded_rule_positive: forall r in rounded_gauss_legendre_8, r["weight"] >
   by exact_rational
 
 def first_omitted_degree = 26
-def weighted_defects = sum(j in range(0, first_omitted_degree / 2), rounded_gl8_even_moment_defect(2*j) / ellipse_radius^(2*j))
+
+def weighted_defects =
+    sum(
+        j in range(0, first_omitted_degree / 2),
+        rounded_gl8_even_moment_defect(2 * j) / ellipse_radius^(2 * j)
+    )
 
 -- The normalized error bounds |chi(z) - gl8_cpl_chi_late(z)| / z.
-claim rounded_cpl_gl8_error_per_redshift:
-  bernstein_symmetric_mean_error(ellipse_radius, inverse_expansion_bound, weighted_defects, first_omitted_degree) < 0.00042
-  assuming math.cpl_gl8_ellipse, math.rounded_gauss_legendre_8_measure, math.bernstein_chebyshev_moments
+claim rounded_cpl_gl8_error_per_redshift: bernstein_symmetric_mean_error(
+    ellipse_radius,
+    inverse_expansion_bound,
+    weighted_defects,
+    first_omitted_degree
+)
+    < 0.00042
+  assuming math.cpl_gl8_ellipse,
+      math.rounded_gauss_legendre_8_measure,
+      math.bernstein_chebyshev_moments
   expect conditional_result
   by exact_rational
 
@@ -85,7 +113,8 @@ claim too_small_ellipse_bound: ellipse_expansion(0, 0, 0.3, -1, 0) > 1 / 0.1^4
   expect conflict
   by interval_enclosure
 
-claim missing_ellipse_tile: forall i in ellipse_tiles, forall x in [i["index"] / 4, -1],
-  ellipse_expansion(x, 0, 0.3, -1, 0) > 1 / inverse_expansion_bound^4
+claim missing_ellipse_tile: forall i in ellipse_tiles,
+    forall x in [i["index"] / 4, -1],
+        ellipse_expansion(x, 0, 0.3, -1, 0) > 1 / inverse_expansion_bound^4
   expect blocked domain_violation
   by interval_enclosure

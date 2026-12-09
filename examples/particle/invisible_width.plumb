@@ -3,8 +3,11 @@ import std.particle.z_pole
 import std.particle.invisible_width
 
 theory updated_width extends z_pole_neutrino_width {
-  assume calibration.janot_jadach_lep_luminosity, ontology.lep_sm_hadronic_interference, regime.lep_qed_line_shape
-  predict ew.invisible_width_in_neutrino_units = n_light * r_neutrino / janot_jadach_reference_width_ratio
+  assume calibration.janot_jadach_lep_luminosity,
+      ontology.lep_sm_hadronic_interference,
+      regime.lep_qed_line_shape
+  predict ew.invisible_width_in_neutrino_units =
+      n_light * r_neutrino / janot_jadach_reference_width_ratio
 }
 
 compare three_width_units: janot_jadach_2020_invisible_width ~ updated_width

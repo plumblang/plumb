@@ -49,7 +49,8 @@ table aps_fiducial_reference(band, power)
   | spt15 => 37, 2.170469293206516e-09
 
 theory aps_fiducial_bands {
-  predict cmb.aps_convergence_bandpower(band) = sum(row in aps_fiducial_reference, if row["band"] == band then row["power"] else 0)
+  predict cmb.aps_convergence_bandpower(band) =
+      sum(row in aps_fiducial_reference, if row["band"] == band then row["power"] else 0)
 }
 
 theory zero_cmb_lensing {
@@ -88,14 +89,20 @@ theory cmb_overlap_probe extends zero_cmb_lensing {
   predict cmb.spt_d1_ee_bandpower = 0 K^2
 }
 
-compare aps_reuses_planck_pr4: aps_reconstructed_cmb_lensing, planck_pr4_camspec_compressed ~ cmb_overlap_probe
-  assuming calibration.aps_lensing_window_response, regime.early_cmb_compression, ontology.standard_bbn_recombination
+compare aps_reuses_planck_pr4: aps_reconstructed_cmb_lensing,
+    planck_pr4_camspec_compressed ~ cmb_overlap_probe
+  assuming calibration.aps_lensing_window_response,
+      regime.early_cmb_compression,
+      ontology.standard_bbn_recombination
   accept chi2 <= 60
   expect blocked unknown_dataset_dependence
   by consistency_graph
 
-compare aps_reuses_spt_maps: aps_reconstructed_cmb_lensing, spt_d1_ee_damping_tail ~ cmb_overlap_probe
-  assuming calibration.aps_lensing_window_response, regime.primary_cmb_damping_transfer, calibration.spt_d1_lite_ee_response
+compare aps_reuses_spt_maps: aps_reconstructed_cmb_lensing,
+    spt_d1_ee_damping_tail ~ cmb_overlap_probe
+  assuming calibration.aps_lensing_window_response,
+      regime.primary_cmb_damping_transfer,
+      calibration.spt_d1_lite_ee_response
   accept chi2 <= 60
   expect blocked unknown_dataset_dependence
   by consistency_graph

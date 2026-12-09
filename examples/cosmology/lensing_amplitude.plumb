@@ -20,7 +20,9 @@ compare act_native_at_shared_point: act_dr6_lensing_s8_cmbl ~ projected_lensing_
 
 compare des_native_at_shared_point: des_y3_shear_s8 ~ projected_lensing_growth
   at sigma8 = 0.86, Omega_m = 0.24
-  assuming regime.des_y3_angular_shear_model, regime.des_y3_fiducial_shear, calibration.des_y3_cosmic_shear
+  assuming regime.des_y3_angular_shear_model,
+      regime.des_y3_fiducial_shear,
+      calibration.des_y3_cosmic_shear
   expect compared
   by exclusion_contour
 
@@ -33,7 +35,9 @@ compare act_native_at_density_pivot: act_dr6_lensing_s8_cmbl ~ projected_lensing
 
 compare des_native_at_density_pivot: des_y3_shear_s8 ~ projected_lensing_growth
   at sigma8 = 0.818, Omega_m = 0.3
-  assuming regime.des_y3_angular_shear_model, regime.des_y3_fiducial_shear, calibration.des_y3_cosmic_shear
+  assuming regime.des_y3_angular_shear_model,
+      regime.des_y3_fiducial_shear,
+      calibration.des_y3_cosmic_shear
   expect conflict declared_budget_exceeded
   by exclusion_contour
 
@@ -46,35 +50,56 @@ compare des_without_calibration: des_y3_shear_s8 ~ projected_lensing_growth
 -- Shaikh et al., MNRAS 528 (2024), doi:10.1093/mnras/stad3987, §§1 and 8.
 -- ACT DR6 covers nearly the DES Y3 footprint. Shared lensing modes can correlate the estimates.
 -- These separate projected bands supply no ACT–DES cross-covariance or joint significance.
-compare native_lensing_gaussian_product: act_dr6_lensing_s8_cmbl, des_y3_shear_s8 ~ projected_lensing_growth
+compare native_lensing_gaussian_product: act_dr6_lensing_s8_cmbl,
+    des_y3_shear_s8 ~ projected_lensing_growth
   at sigma8 = 0.86, Omega_m = 0.24
-  assuming regime.act_dr6_lensing_only, calibration.act_dr6_cmb_lensing, regime.des_y3_angular_shear_model, regime.des_y3_fiducial_shear, calibration.des_y3_cosmic_shear
+  assuming regime.act_dr6_lensing_only,
+      calibration.act_dr6_cmb_lensing,
+      regime.des_y3_angular_shear_model,
+      regime.des_y3_fiducial_shear,
+      calibration.des_y3_cosmic_shear
   accept chi2 <= 4
   expect blocked incompatible_conditioning
   by consistency_graph
 
 -- Both lensing-plus-BAO rows already use the same conventional S8 coordinate.
 claim common_s8_bao_bands_disjoint: des_y3_bao_s8_upper < act_dr6_bao_s8_lower
-  assuming ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.des_y3_angular_shear_model, regime.lensing_bao_common_priors, calibration.act_dr6_cmb_lensing, calibration.des_y3_cosmic_shear, calibration.primordial_deuterium_fit, stat.lensing_bao_s8_interval
+  assuming ontology.cold_dark_matter,
+      regime.gr_flat_lcdm_lensing,
+      regime.des_y3_angular_shear_model,
+      regime.lensing_bao_common_priors,
+      calibration.act_dr6_cmb_lensing,
+      calibration.des_y3_cosmic_shear,
+      calibration.primordial_deuterium_fit,
+      stat.lensing_bao_s8_interval
   expect conditional_result
   by exact_rational
 
 compare act_bao_at_reported_s8: act_dr6_bao_s8 ~ projected_lensing_growth
   at sigma8 = 0.84, Omega_m = 0.3
-  assuming regime.lensing_bao_common_priors, calibration.act_dr6_cmb_lensing, calibration.primordial_deuterium_fit
+  assuming regime.lensing_bao_common_priors,
+      calibration.act_dr6_cmb_lensing,
+      calibration.primordial_deuterium_fit
   expect compared
   by exclusion_contour
 
 compare des_bao_at_act_s8: des_y3_bao_s8 ~ projected_lensing_growth
   at sigma8 = 0.84, Omega_m = 0.3
-  assuming regime.des_y3_angular_shear_model, regime.lensing_bao_common_priors, calibration.des_y3_cosmic_shear, calibration.primordial_deuterium_fit
+  assuming regime.des_y3_angular_shear_model,
+      regime.lensing_bao_common_priors,
+      calibration.des_y3_cosmic_shear,
+      calibration.primordial_deuterium_fit
   expect conflict declared_budget_exceeded
   by exclusion_contour
 
 -- A product would reuse both the BAO distances and the deuterium-calibrated BBN prior.
 compare lensing_bao_reused_inputs: act_dr6_bao_s8, des_y3_bao_s8 ~ projected_lensing_growth
   at sigma8 = 0.8, Omega_m = 0.3
-  assuming regime.des_y3_angular_shear_model, regime.lensing_bao_common_priors, calibration.act_dr6_cmb_lensing, calibration.des_y3_cosmic_shear, calibration.primordial_deuterium_fit
+  assuming regime.des_y3_angular_shear_model,
+      regime.lensing_bao_common_priors,
+      calibration.act_dr6_cmb_lensing,
+      calibration.des_y3_cosmic_shear,
+      calibration.primordial_deuterium_fit
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence
   by consistency_graph

@@ -2,15 +2,20 @@
 -- Phys. Rev. X 11, 041050, doi:10.1103/PhysRevX.11.041050 (CC BY 4.0).
 import std.orbital.pulsar_timing
 
-assumption calibration.j0737_tdb_timing: CalibrationAndInstrument "Kramer et al. Table IV: modified Tempo/DDS with higher-order propagation and aberration, DE436 barycentring in TDB, 30-second arrival-time data, and Monte Carlo over astrometry and dispersion."
+assumption calibration.j0737_tdb_timing: CalibrationAndInstrument
+    "Kramer et al. Table IV: modified Tempo/DDS with higher-order propagation and aberration, DE436 barycentring in TDB, 30-second arrival-time data, and Monte Carlo over astrometry and dispersion."
 
-assumption calibration.j0737_galactic_correction: CalibrationAndInstrument "Kramer et al. Eqs. (39)–(41): combined timing and VLBA distance distribution and McMillan Galactic potential; the two kinematic corrections share the distance."
+assumption calibration.j0737_galactic_correction: CalibrationAndInstrument
+    "Kramer et al. Eqs. (39)–(41): combined timing and VLBA distance distribution and McMillan Galactic potential; the two kinematic corrections share the distance."
 
-assumption ontology.j0737_spin_down_mass_loss: PhysicalOntology "Kramer et al. Eqs. (20) and (43): rotational energy loss contributes to orbital expansion with the adopted pulsar-A moment-of-inertia distribution derived from neutron-star radius constraints."
+assumption ontology.j0737_spin_down_mass_loss: PhysicalOntology
+    "Kramer et al. Eqs. (20) and (43): rotational energy loss contributes to orbital expansion with the adopted pulsar-A moment-of-inertia distribution derived from neutron-star radius constraints."
 
-assumption ontology.j0737_gr_mass_calibration: PhysicalOntology "Kramer et al. Eqs. (36)–(37), (45)–(48): GR masses from periastron advance and Shapiro shape with post-Newtonian and spin-orbit terms, and 2.5PN plus 3.5PN GR damping as the reference; orbital decay is excluded from that mass calibration."
+assumption ontology.j0737_gr_mass_calibration: PhysicalOntology
+    "Kramer et al. Eqs. (36)–(37), (45)–(48): GR masses from periastron advance and Shapiro shape with post-Newtonian and spin-orbit terms, and 2.5PN plus 3.5PN GR damping as the reference; orbital decay is excluded from that mass calibration."
 
-assumption stat.j0737_joint_ratio_marginal: StatisticalModel "Scalar Gaussian approximation to the ratio marginal in Eq. (48), with the paper's simultaneous Monte Carlo over timing parameters, masses, corrections, and moment of inertia."
+assumption stat.j0737_joint_ratio_marginal: StatisticalModel
+    "Scalar Gaussian approximation to the ratio marginal in Eq. (48), with the paper's simultaneous Monte Carlo over timing parameters, masses, corrections, and moment of inertia."
 
 -- Table IV point summaries in TDB, with Pdot in s/s. The period,
 -- eccentricity and astrometry below serve only in nominal calculations.
@@ -57,5 +62,9 @@ def j0737_gr_damping = -1.247827e-12
 -- together with the correlated uncertainties in the correction and prediction.
 inference j0737_damping_ratio: pulsar.gw_pbdot_over_gr = 0.999963 +- 0.000063 {
   assuming stat.j0737_joint_ratio_marginal
-  conditioned on gr_damping_reference requires calibration.j0737_tdb_timing, calibration.j0737_galactic_correction, ontology.j0737_spin_down_mass_loss, ontology.j0737_gr_mass_calibration, regime.binary_pulsar_secular_decay
+  conditioned on gr_damping_reference requires calibration.j0737_tdb_timing,
+      calibration.j0737_galactic_correction,
+      ontology.j0737_spin_down_mass_loss,
+      ontology.j0737_gr_mass_calibration,
+      regime.binary_pulsar_secular_decay
 }

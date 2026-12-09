@@ -5,38 +5,52 @@ import std.cosmology.flrw (cosmo.hubble_constant, cosmo.posterior_lineage)
 import std.cosmology.lss.desi_dr2_bao (desi_dr2_bao)
 
 roles lens {
-  pg1115_model_distance: Mpc "PG 1115+080 time-delay distance from the power-law model before internal and external mass sheets."
-  wfi2033_model_distance: Mpc "WFI 2033-4723 time-delay distance from the power-law model before internal and external mass sheets."
-  distance_chain_bin_weight "Weight of released power-law lens-distance posterior draws in a distance bin."
+  pg1115_model_distance: Mpc
+      "PG 1115+080 time-delay distance from the power-law model before internal and external mass sheets."
+  wfi2033_model_distance: Mpc
+      "WFI 2033-4723 time-delay distance from the power-law model before internal and external mass sheets."
+  distance_chain_bin_weight
+      "Weight of released power-law lens-distance posterior draws in a distance bin."
   tdcosmo_population_lambda "Mean internal mass-sheet factor at R_eff/theta_E = 1."
   slacs_j0029_vrms: km/s "KCWI second velocity moment in a radial shell of SDSS J0029-0055."
 }
 
-assumption ontology.tdcosmo_gr_lensing: PhysicalOntology "Use general relativity for gravitational deflection and time delays and its weak-field limit for stellar dynamics."
+assumption ontology.tdcosmo_gr_lensing: PhysicalOntology
+    "Use general relativity for gravitational deflection and time delays and its weak-field limit for stellar dynamics."
 
-assumption regime.tdcosmo_extended_sheet: RegimeApproximation "The effective internal sheet extends well outside the kinematic aperture. Use the leading response J(lambda) = lambda * J(1) of Eq. (13)."
+assumption regime.tdcosmo_extended_sheet: RegimeApproximation
+    "The effective internal sheet extends well outside the kinematic aperture. Use the leading response J(lambda) = lambda * J(1) of Eq. (13)."
 
-assumption calibration.tdcosmo_power_law_imaging: CalibrationAndInstrument "Use the released lens-model-only power-law distance samples for PG 1115+080 and WFI 2033-4723. Line-of-sight convergence and internal mass-sheet corrections enter the prediction as explicit coordinates."
+assumption calibration.tdcosmo_power_law_imaging: CalibrationAndInstrument
+    "Use the released lens-model-only power-law distance samples for PG 1115+080 and WFI 2033-4723. Line-of-sight convergence and internal mass-sheet corrections enter the prediction as explicit coordinates."
 
-assumption calibration.tdcosmo_slacs_kcwi: CalibrationAndInstrument "Use TDCOSMO's KCWI radial second moments and released within-lens covariance, including the authors' statistical treatment of template and continuum-model uncertainty."
+assumption calibration.tdcosmo_slacs_kcwi: CalibrationAndInstrument
+    "Use TDCOSMO's KCWI radial second moments and released within-lens covariance, including the authors' statistical treatment of template and continuum-model uncertainty."
 
-assumption stat.tdcosmo_ifu_covariance: StatisticalModel "Use a joint Gaussian on the six KCWI shells with the released covariance fixed."
+assumption stat.tdcosmo_ifu_covariance: StatisticalModel
+    "Use a joint Gaussian on the six KCWI shells with the released covariance fixed."
 
-assumption stat.tdcosmo_2025_hierarchy: StatisticalModel "Use the TDCOSMO-2025 mass-profile, external-convergence and stellar-anisotropy population model. Table 3 uses uniform lambda_0 in [0.5,1.5], uniform slope in [-1,1], and log-uniform intrinsic Gaussian scatter in [0.001,0.5] at fixed R_eff/theta_E."
+assumption stat.tdcosmo_2025_hierarchy: StatisticalModel
+    "Use the TDCOSMO-2025 mass-profile, external-convergence and stellar-anisotropy population model. Table 3 uses uniform lambda_0 in [0.5,1.5], uniform slope in [-1,1], and log-uniform intrinsic Gaussian scatter in [0.001,0.5] at fixed R_eff/theta_E."
 
-assumption stat.tdcosmo_lens_intervals: StatisticalModel "Use weighted empirical 16th and 84th percentiles of the imaging and delay chains on the power-law model distance coordinate."
+assumption stat.tdcosmo_lens_intervals: StatisticalModel
+    "Use weighted empirical 16th and 84th percentiles of the imaging and delay chains on the power-law model distance coordinate."
 
-assumption stat.tdcosmo_2025_intervals: StatisticalModel "Use the marginal 16th and 84th percentiles of Table 6, retaining all likelihood terms, population priors and their degeneracies."
+assumption stat.tdcosmo_2025_intervals: StatisticalModel
+    "Use the marginal 16th and 84th percentiles of Table 6, retaining all likelihood terms, population priors and their degeneracies."
 
-assumption regime.tdcosmo_2025_flat_background: RegimeApproximation "Use flat Lambda-CDM and the Table 3 priors H0 uniform on [0,150] km/s/Mpc and Omega_m uniform on [0.05,0.5]."
+assumption regime.tdcosmo_2025_flat_background: RegimeApproximation
+    "Use flat Lambda-CDM and the Table 3 priors H0 uniform on [0,150] km/s/Mpc and Omega_m uniform on [0.05,0.5]."
 
 -- Eq. (23); the offset is a per-lens realization of the population scatter.
-def tdcosmo_lambda(lambda0, population_slope, size_ratio, scatter_offset): Dimensionless = lambda0 + population_slope * (size_ratio - 1) + scatter_offset
+def tdcosmo_lambda(lambda0, population_slope, size_ratio, scatter_offset): Dimensionless =
+    lambda0 + population_slope * (size_ratio - 1) + scatter_offset
 
 -- Eqs. (9) and (14). Here the input distance is the actual cosmological
 -- D_delta_t. The uncorrected model inferred from a measured delay equals
 -- lambda_int * (1 - kappa_ext) * D_delta_t.
-def tdcosmo_model_distance(distance: Mpc, lambda_int, kappa_ext): Mpc = distance * lambda_int * (1 - kappa_ext)
+def tdcosmo_model_distance(distance: Mpc, lambda_int, kappa_ext): Mpc =
+    distance * lambda_int * (1 - kappa_ext)
 
 -- Eqs. (12)–(13). The baseline second moment already includes the source
 -- to lens distance ratio and the anisotropy, aperture, and sightline model.
@@ -74,20 +88,40 @@ artifact tdcosmo_distance_bins: Table[Dimensionless, Mpc, Mpc, Dimensionless]
 -- reaches 0.16, 0.50 or 0.84 of the full chain weight, before binning.
 inference tdcosmo_pg1115_model_distance: lens.pg1115_model_distance {
   value 1458.173437 Mpc
-  noise published_interval(lower = 1341.764014 Mpc, upper = 1574.629573 Mpc, level = 0.68) assuming stat.tdcosmo_lens_intervals
+  noise published_interval(
+      lower = 1341.764014 Mpc,
+      upper = 1574.629573 Mpc,
+      level = 0.68
+  ) assuming stat.tdcosmo_lens_intervals
   derived from tdcosmo_pg1115_lens
-  conditioned on tdcosmo_power_law_chain requires ontology.tdcosmo_gr_lensing, calibration.tdcosmo_power_law_imaging
+  conditioned on tdcosmo_power_law_chain requires ontology.tdcosmo_gr_lensing,
+      calibration.tdcosmo_power_law_imaging
 }
 
 inference tdcosmo_wfi2033_model_distance: lens.wfi2033_model_distance {
   value 4541.026 Mpc
-  noise published_interval(lower = 4388.532 Mpc, upper = 4675.434 Mpc, level = 0.68) assuming stat.tdcosmo_lens_intervals
+  noise published_interval(
+      lower = 4388.532 Mpc,
+      upper = 4675.434 Mpc,
+      level = 0.68
+  ) assuming stat.tdcosmo_lens_intervals
   derived from tdcosmo_wfi2033_lens
-  conditioned on tdcosmo_power_law_chain requires ontology.tdcosmo_gr_lensing, calibration.tdcosmo_power_law_imaging
+  conditioned on tdcosmo_power_law_chain requires ontology.tdcosmo_gr_lensing,
+      calibration.tdcosmo_power_law_imaging
 }
 
 inference tdcosmo_2025_lens_sample: cosmo.posterior_lineage {
-  derived from benchmark.b1608_radio_time_delays, benchmark.b1608_hst_lens_images, benchmark.he0435_cosmograil_delays, benchmark.he0435_hst_imaging, tdcosmo_pg1115_lens, tdcosmo_wfi2033_lens, benchmark.tdcosmo_rxj1131_lensing_and_ifu, benchmark.tdcosmo_sdss1206_lensing_and_kinematics, benchmark.tdcosmo_des0408_lensing_and_kinematics, benchmark.tdcosmo_wgd2038_lensing_and_kinematics, benchmark.tdcosmo_2025_stellar_kinematics
+  derived from benchmark.b1608_radio_time_delays,
+      benchmark.b1608_hst_lens_images,
+      benchmark.he0435_cosmograil_delays,
+      benchmark.he0435_hst_imaging,
+      tdcosmo_pg1115_lens,
+      tdcosmo_wfi2033_lens,
+      benchmark.tdcosmo_rxj1131_lensing_and_ifu,
+      benchmark.tdcosmo_sdss1206_lensing_and_kinematics,
+      benchmark.tdcosmo_des0408_lensing_and_kinematics,
+      benchmark.tdcosmo_wgd2038_lensing_and_kinematics,
+      benchmark.tdcosmo_2025_stellar_kinematics
 }
 
 -- Exact shell order from SDSSJ0029-0055_kinmap.csv (d7ab07a0b65e5988c57ee7636a67d176f061545a2721ce57f1a479ad0474aae0)
@@ -109,7 +143,8 @@ inference tdcosmo_slacs_j0029_kinematics: Vector[tdcosmo_slacs_j0029_axes, km/s]
   value tdcosmo_slacs_j0029_shells["vrms"]
   noise gaussian(cov = tdcosmo_slacs_j0029_cov) assuming stat.tdcosmo_ifu_covariance
   derived from benchmark.slacs_j0029_keck_kcwi_cube
-  conditioned on tdcosmo_radial_kinematics requires ontology.tdcosmo_gr_lensing, calibration.tdcosmo_slacs_kcwi
+  conditioned on tdcosmo_radial_kinematics requires ontology.tdcosmo_gr_lensing,
+      calibration.tdcosmo_slacs_kcwi
 }
 
 inference tdcosmo_slacs_population: cosmo.posterior_lineage {
@@ -120,9 +155,15 @@ inference tdcosmo_slacs_population: cosmo.posterior_lineage {
 -- SLACS without an external cosmological probe. The interval includes KCWI.
 inference tdcosmo_2025_slacs_lambda: lens.tdcosmo_population_lambda {
   value 1.06
-  noise published_interval(lower = 1, upper = 1.12, level = 0.68) assuming stat.tdcosmo_2025_intervals
+  noise published_interval(
+      lower = 1,
+      upper = 1.12,
+      level = 0.68
+  ) assuming stat.tdcosmo_2025_intervals
   derived from tdcosmo_2025_lens_sample, tdcosmo_slacs_population
-  conditioned on tdcosmo_2025_slacs_fit requires ontology.tdcosmo_gr_lensing, regime.tdcosmo_2025_flat_background, stat.tdcosmo_2025_hierarchy
+  conditioned on tdcosmo_2025_slacs_fit requires ontology.tdcosmo_gr_lensing,
+      regime.tdcosmo_2025_flat_background,
+      stat.tdcosmo_2025_hierarchy
 }
 
 -- Table 6 ΛCDM1a, ΛCDM2a, ΛCDM3a. These are three separate reductions of
@@ -130,32 +171,56 @@ inference tdcosmo_2025_slacs_lambda: lens.tdcosmo_population_lambda {
 -- Section 8.2.1 uses the Pantheon+ STAT+SYS covariance and event sample.
 -- The exclusion of the SH0ES magnitude calibration still leaves shared SNe.
 inference tdcosmo_2025_pantheon_sample: cosmo.posterior_lineage {
-  derived from benchmark.pantheon_plus_magnitude_covariance, benchmark.des_cid1248677, benchmark.sn2001ah_event, benchmark.sn2006ob_event
+  derived from benchmark.pantheon_plus_magnitude_covariance,
+      benchmark.des_cid1248677,
+      benchmark.sn2001ah_event,
+      benchmark.sn2006ob_event
 }
 
 inference tdcosmo_2025_pantheon_hubble: cosmo.hubble_constant {
   value 71.6 km/s/Mpc
-  noise published_interval(lower = 68.3 km/s/Mpc, upper = 75.5 km/s/Mpc, level = 0.68) assuming stat.tdcosmo_2025_intervals
+  noise published_interval(
+      lower = 68.3 km/s/Mpc,
+      upper = 75.5 km/s/Mpc,
+      level = 0.68
+  ) assuming stat.tdcosmo_2025_intervals
   derived from tdcosmo_2025_lens_sample, tdcosmo_2025_pantheon_sample
-  conditioned on tdcosmo_2025_pantheon_fit requires ontology.tdcosmo_gr_lensing, regime.tdcosmo_2025_flat_background, stat.tdcosmo_2025_hierarchy
+  conditioned on tdcosmo_2025_pantheon_fit requires ontology.tdcosmo_gr_lensing,
+      regime.tdcosmo_2025_flat_background,
+      stat.tdcosmo_2025_hierarchy
 }
 
 -- Section 8.2.2 uses the original DES-SN5YR distances. DES-SN5YR_HD.csv
 -- at legacy release e3493cb includes CID 1248677, SN 2001ah and SN 2006ob.
 inference tdcosmo_2025_des_sn5yr: cosmo.posterior_lineage {
-  derived from benchmark.des_sn5yr_distance_moduli_and_covariance, benchmark.des_cid1248677, benchmark.sn2001ah_event, benchmark.sn2006ob_event
+  derived from benchmark.des_sn5yr_distance_moduli_and_covariance,
+      benchmark.des_cid1248677,
+      benchmark.sn2001ah_event,
+      benchmark.sn2006ob_event
 }
 
 inference tdcosmo_2025_des_hubble: cosmo.hubble_constant {
   value 71.2 km/s/Mpc
-  noise published_interval(lower = 67.6 km/s/Mpc, upper = 74.9 km/s/Mpc, level = 0.68) assuming stat.tdcosmo_2025_intervals
+  noise published_interval(
+      lower = 67.6 km/s/Mpc,
+      upper = 74.9 km/s/Mpc,
+      level = 0.68
+  ) assuming stat.tdcosmo_2025_intervals
   derived from tdcosmo_2025_lens_sample, tdcosmo_2025_des_sn5yr
-  conditioned on tdcosmo_2025_des_fit requires ontology.tdcosmo_gr_lensing, regime.tdcosmo_2025_flat_background, stat.tdcosmo_2025_hierarchy
+  conditioned on tdcosmo_2025_des_fit requires ontology.tdcosmo_gr_lensing,
+      regime.tdcosmo_2025_flat_background,
+      stat.tdcosmo_2025_hierarchy
 }
 
 inference tdcosmo_2025_desi_hubble: cosmo.hubble_constant {
   value 72.4 km/s/Mpc
-  noise published_interval(lower = 68.8 km/s/Mpc, upper = 76.3 km/s/Mpc, level = 0.68) assuming stat.tdcosmo_2025_intervals
+  noise published_interval(
+      lower = 68.8 km/s/Mpc,
+      upper = 76.3 km/s/Mpc,
+      level = 0.68
+  ) assuming stat.tdcosmo_2025_intervals
   derived from tdcosmo_2025_lens_sample, desi_dr2_bao
-  conditioned on tdcosmo_2025_desi_fit requires ontology.tdcosmo_gr_lensing, regime.tdcosmo_2025_flat_background, stat.tdcosmo_2025_hierarchy
+  conditioned on tdcosmo_2025_desi_fit requires ontology.tdcosmo_gr_lensing,
+      regime.tdcosmo_2025_flat_background,
+      stat.tdcosmo_2025_hierarchy
 }

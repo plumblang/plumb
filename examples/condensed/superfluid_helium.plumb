@@ -15,7 +15,8 @@ compare helium_mean_field_exponents: lipa_flight_alpha, goldner_pulse_zeta ~ bul
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
-compare helium_missing_acoustic_reduction: lipa_flight_alpha, goldner_pulse_zeta ~ bulk_helium_xy_scaling
+compare helium_missing_acoustic_reduction: lipa_flight_alpha,
+    goldner_pulse_zeta ~ bulk_helium_xy_scaling
   assuming regime.lipa_flight_heat_capacity_fit
   accept chi2 <= 4
   expect blocked incompatible_conditioning from regime.goldner_second_sound_fit
@@ -45,7 +46,8 @@ compare helium_josephson_tight_budget: helium_josephson_rounding_sensitivity ~ b
   expect systematics_limited
   by bounded_gaussian
 
-compare helium_flight_refit_is_same_data: lipa_flight_alpha, lipa_nominal_alpha ~ bulk_helium_xy_scaling
+compare helium_flight_refit_is_same_data: lipa_flight_alpha,
+    lipa_nominal_alpha ~ bulk_helium_xy_scaling
   assuming regime.lipa_flight_heat_capacity_fit
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence
@@ -91,17 +93,39 @@ def reference_temperature: K = 2.174954 K
 
 def reference_speed: m/s = 2.9844 m/s
 
-claim helium_resonance_calibration_readback: sum(r in greywall_resonance_values, if r["T90"] == reference_temperature and r["u2"] == reference_speed then 1 else 0) == 1
+claim helium_resonance_calibration_readback: sum(
+    r in greywall_resonance_values,
+    if r["T90"] == reference_temperature and r["u2"] == reference_speed then 1 else 0
+)
+    == 1
   assuming calibration.greywall_its90
   expect conditional_result
   by exact_rational
 
-claim helium_calorimetry_corrects_acoustic_shape: sum(r in greywall_resonance_values, (greywall_heat_corrected_shape(r["T90"], r["u2"], reference_temperature, reference_speed) - 1)^2) / 9 < 0.01^2
-  assuming calibration.greywall_its90, regime.greywall_two_fluid_shape, regime.lipa_flight_heat_capacity_fit, ontology.helium_bulk_xy, regime.helium_single_length
+claim helium_calorimetry_corrects_acoustic_shape: sum(
+    r in greywall_resonance_values,
+    (greywall_heat_corrected_shape(r["T90"], r["u2"], reference_temperature, reference_speed) - 1)^2
+)
+    / 9
+    < 0.01^2
+  assuming calibration.greywall_its90,
+      regime.greywall_two_fluid_shape,
+      regime.lipa_flight_heat_capacity_fit,
+      ontology.helium_bulk_xy,
+      regime.helium_single_length
   expect conditional_result
   by interval_enclosure
 
-claim helium_constant_heat_capacity_fails_acoustic_shape: sum(r in greywall_resonance_values, (greywall_shape_ratio(r["T90"], r["u2"], reference_temperature, reference_speed) - 1)^2) / 9 < 0.01^2
-  assuming calibration.greywall_its90, regime.greywall_two_fluid_shape, regime.lipa_flight_heat_capacity_fit, ontology.helium_bulk_xy, regime.helium_single_length
+claim helium_constant_heat_capacity_fails_acoustic_shape: sum(
+    r in greywall_resonance_values,
+    (greywall_shape_ratio(r["T90"], r["u2"], reference_temperature, reference_speed) - 1)^2
+)
+    / 9
+    < 0.01^2
+  assuming calibration.greywall_its90,
+      regime.greywall_two_fluid_shape,
+      regime.lipa_flight_heat_capacity_fit,
+      ontology.helium_bulk_xy,
+      regime.helium_single_length
   expect conflict certified_enclosure
   by interval_enclosure

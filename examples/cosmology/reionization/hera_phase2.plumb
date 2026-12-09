@@ -50,6 +50,6 @@ theory narrow_feature extends phase2_control {
 compare exact_window_response: hera_phase2_spw07 ~ narrow_feature
   at amplitude = 0.002 K^2
   assuming calibration.hera_phase2_spw07_window, regime.hera_phase2_foreground_response
-  accept 48.09 < chi2 < 48.10
+  accept 48.09 < chi2 < 48.1
   expect compared
   by gaussian_ldlt

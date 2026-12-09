@@ -5,7 +5,13 @@
 -- Source CSV SHA-256 (T15): 8fccd48f444351908a59cbdc1bfb9cd216c915faf5d508f5f5ea3a093c4b47f3.
 import std.astroparticle.dark_matter_recoil (regime.wimp_baxter_standard_halo)
 import std.atomic (atomic.fine_structure_alpha_inv, ontology.qed_electron_moment)
-import std.atomic.electron_moment (fan_2023_electron_anomaly, wp25_rb_recoil_inverse_alpha, lepton.a_e, electron_wp25_sm, regime.wp25_electron_series)
+import std.atomic.electron_moment (
+    fan_2023_electron_anomaly,
+    wp25_rb_recoil_inverse_alpha,
+    lepton.a_e,
+    electron_wp25_sm,
+    regime.wp25_electron_series
+)
 import std.core (m_e, c)
 
 roles absorption {
@@ -19,17 +25,23 @@ roles absorption {
   equivalent_kappa "Kinetic mixing that gives the same rate at full local density."
 }
 
-assumption ontology.lz_axioelectric: PhysicalOntology "Nonrelativistic pseudoscalar absorption on xenon electrons through the axion-electron coupling. Use the LZ single-signal line template."
+assumption ontology.lz_axioelectric: PhysicalOntology
+    "Nonrelativistic pseudoscalar absorption on xenon electrons through the axion-electron coupling. Use the LZ single-signal line template."
 
-assumption ontology.lz_hidden_photoelectric: PhysicalOntology "Nonrelativistic vector absorption through kinetic mixing, with the published xenon photoelectric response. Use the LZ single-signal line template."
+assumption ontology.lz_hidden_photoelectric: PhysicalOntology
+    "Nonrelativistic vector absorption through kinetic mixing, with the published xenon photoelectric response. Use the LZ single-signal line template."
 
-assumption ontology.kinetically_mixed_light_vector: PhysicalOntology "The absorbed boson is a massive vector coupled to the electromagnetic current through kinetic mixing kappa, with no other new contribution to the electron anomaly."
+assumption ontology.kinetically_mixed_light_vector: PhysicalOntology
+    "The absorbed boson is a massive vector coupled to the electromagnetic current through kinetic mixing kappa, with no other new contribution to the electron anomaly."
 
-assumption regime.hidden_photon_electron_anomaly: RegimeApproximation "Use the vacuum one-loop vector contribution at leading order in kinetic mixing alongside the WP25 electron prediction. For this benchmark use the published rubidium recoil alpha reduction at fixed auxiliary calibration and compare its marginal and the trap result separately."
+assumption regime.hidden_photon_electron_anomaly: RegimeApproximation
+    "Use the vacuum one-loop vector contribution at leading order in kinetic mixing alongside the WP25 electron prediction. For this benchmark use the published rubidium recoil alpha reduction at fixed auxiliary calibration and compare its marginal and the trap result separately."
 
-assumption calibration.lz_combined_1d_er: CalibrationAndInstrument "Use the WS2022 and WS2024 4.2 tonne-year electronic-recoil selection, detector response and calibrated energy likelihood."
+assumption calibration.lz_combined_1d_er: CalibrationAndInstrument
+    "Use the WS2022 and WS2024 4.2 tonne-year electronic-recoil selection, detector response and calibrated energy likelihood."
 
-assumption stat.lz_boson_er_endpoint: StatisticalModel "Use the observed power-constrained 90% upper endpoint of the combined one-dimensional likelihood, with one boson signal at a time."
+assumption stat.lz_boson_er_endpoint: StatisticalModel
+    "Use the observed power-constrained 90% upper endpoint of the combined one-dimensional likelihood, with one boson signal at a time."
 
 artifact lz_er_alp_axes: Axes
   from "data/dm_lz_electron_alp.axes.json"
@@ -53,26 +65,42 @@ inference lz_er_alp_limit: Vector[lz_er_alp_axes, Dimensionless] {
   value lz_er_alp_curve["upper_limit"]
   select model coordinate lz_er_alp_curve["rest_energy"] == absorption.alp_rest_energy
   noise published_limit(confidence = 0.9) assuming stat.lz_boson_er_endpoint
-  derived from benchmark.lz_ws2022_er_events, benchmark.lz_ws2024_er_events, benchmark.lz_ws2022_exposure, benchmark.lz_ws2024_exposure
-  conditioned on lz_alp_only requires ontology.lz_axioelectric, regime.wimp_baxter_standard_halo, calibration.lz_combined_1d_er valid when predicted >= 0
+  derived from benchmark.lz_ws2022_er_events,
+      benchmark.lz_ws2024_er_events,
+      benchmark.lz_ws2022_exposure,
+      benchmark.lz_ws2024_exposure
+  conditioned on lz_alp_only requires ontology.lz_axioelectric,
+      regime.wimp_baxter_standard_halo,
+      calibration.lz_combined_1d_er valid when predicted >= 0
 }
 
 inference lz_er_hp_limit: Vector[lz_er_hp_axes, Dimensionless] {
   value lz_er_hp_curve["upper_limit"]
   select model coordinate lz_er_hp_curve["rest_energy"] == absorption.hidden_photon_rest_energy
   noise published_limit(confidence = 0.9) assuming stat.lz_boson_er_endpoint
-  derived from benchmark.lz_ws2022_er_events, benchmark.lz_ws2024_er_events, benchmark.lz_ws2022_exposure, benchmark.lz_ws2024_exposure
-  conditioned on lz_hidden_photon_only requires ontology.lz_hidden_photoelectric, regime.wimp_baxter_standard_halo, calibration.lz_combined_1d_er valid when predicted >= 0
+  derived from benchmark.lz_ws2022_er_events,
+      benchmark.lz_ws2024_er_events,
+      benchmark.lz_ws2022_exposure,
+      benchmark.lz_ws2024_exposure
+  conditioned on lz_hidden_photon_only requires ontology.lz_hidden_photoelectric,
+      regime.wimp_baxter_standard_halo,
+      calibration.lz_combined_1d_er valid when predicted >= 0
 }
 
 -- The two rates each scale with the local species density times coupling squared.
-rule axioelectric_at_reference_density: (absorption.gae, absorption.alp_fraction) -> absorption.equivalent_gae
+rule axioelectric_at_reference_density: (
+    absorption.gae,
+    absorption.alp_fraction
+) -> absorption.equivalent_gae
   requires ontology.lz_axioelectric, regime.wimp_baxter_standard_halo
   valid when alp_fraction >= 0
   valid when alp_fraction <= 1
   = abs(gae) * sqrt(alp_fraction)
 
-rule hidden_photoelectric_at_reference_density: (absorption.kappa, absorption.hidden_photon_fraction) -> absorption.equivalent_kappa
+rule hidden_photoelectric_at_reference_density: (
+    absorption.kappa,
+    absorption.hidden_photon_fraction
+) -> absorption.equivalent_kappa
   requires ontology.lz_hidden_photoelectric, regime.wimp_baxter_standard_halo
   valid when hidden_photon_fraction >= 0
   valid when hidden_photon_fraction <= 1
@@ -81,19 +109,31 @@ rule hidden_photoelectric_at_reference_density: (absorption.kappa, absorption.hi
 -- Endo, Hamaguchi and Mishima, PRD 86, 095029 (2012), Eq. (6).
 -- Substitute x = 1-z and divide by the quadratic x^2-r^2*x+r^2
 -- before integrating. This form applies for 0 < r < 2.
-def hidden_photon_loop(r): Dimensionless = let a = r^2 in let root = sqrt(4 - a) in 1 - 2 * a - a * (2 - a) * ln(a) - 2 * r * (2 - 4 * a + a^2) / root * (atan(root / r) / 1 rad)
+def hidden_photon_loop(r): Dimensionless =
+    let a = r^2 in
+    let root = sqrt(4 - a) in
+    1 - 2 * a - a * (2 - a) * ln(a) - 2 * r * (2 - 4 * a + a^2) / root * (atan(root / r) / 1 rad)
 
-def hidden_photon_anomaly_shift(mass_energy: keV, mixing, inverse_alpha): Dimensionless = mixing^2 / (2 * pi * inverse_alpha) * hidden_photon_loop(mass_energy / (m_e * c^2))
+def hidden_photon_anomaly_shift(mass_energy: keV, mixing, inverse_alpha): Dimensionless =
+    mixing^2 / (2 * pi * inverse_alpha) * hidden_photon_loop(mass_energy / (m_e * c^2))
 
-rule hidden_photon_to_electron_anomaly: (absorption.hidden_photon_rest_energy, absorption.kappa, atomic.fine_structure_alpha_inv) -> lepton.a_e
-  requires ontology.kinetically_mixed_light_vector, regime.hidden_photon_electron_anomaly, ontology.qed_electron_moment, regime.wp25_electron_series
+rule hidden_photon_to_electron_anomaly: (
+    absorption.hidden_photon_rest_energy,
+    absorption.kappa,
+    atomic.fine_structure_alpha_inv
+) -> lepton.a_e
+  requires ontology.kinetically_mixed_light_vector,
+      regime.hidden_photon_electron_anomaly,
+      ontology.qed_electron_moment,
+      regime.wp25_electron_series
   valid when hidden_photon_rest_energy >= 1 keV
   valid when hidden_photon_rest_energy <= 20 keV
   valid when kappa >= -1e-5
   valid when kappa <= 1e-5
   valid when fine_structure_alpha_inv >= 137.03599
   valid when fine_structure_alpha_inv <= 137.03601
-  = electron_wp25_sm(fine_structure_alpha_inv) + hidden_photon_anomaly_shift(hidden_photon_rest_energy, kappa, fine_structure_alpha_inv)
+  = electron_wp25_sm(fine_structure_alpha_inv)
+      + hidden_photon_anomaly_shift(hidden_photon_rest_energy, kappa, fine_structure_alpha_inv)
 
 theory local_alp {
   mass_energy: keV
@@ -117,12 +157,21 @@ theory local_hidden_photon {
 
 theory hidden_photon_electron_moment extends local_hidden_photon {
   inverse_alpha
-  assume ontology.kinetically_mixed_light_vector, regime.hidden_photon_electron_anomaly, ontology.qed_electron_moment, regime.wp25_electron_series
+  assume ontology.kinetically_mixed_light_vector,
+      regime.hidden_photon_electron_anomaly,
+      ontology.qed_electron_moment,
+      regime.wp25_electron_series
   predict atomic.fine_structure_alpha_inv = inverse_alpha
 }
 
 scope std.astroparticle.dm.electron_absorption.hidden_photon_precision {
-  allow ontology.lz_hidden_photoelectric, regime.wimp_baxter_standard_halo, calibration.lz_combined_1d_er, ontology.kinetically_mixed_light_vector, regime.hidden_photon_electron_anomaly, ontology.qed_electron_moment, regime.wp25_electron_series
+  allow ontology.lz_hidden_photoelectric,
+      regime.wimp_baxter_standard_halo,
+      calibration.lz_combined_1d_er,
+      ontology.kinetically_mixed_light_vector,
+      regime.hidden_photon_electron_anomaly,
+      ontology.qed_electron_moment,
+      regime.wp25_electron_series
   check xenon_absorption: lz_er_hp_limit by exclusion_contour
   check recoil_alpha: wp25_rb_recoil_inverse_alpha accept chi2 <= 16
   check trap_anomaly: fan_2023_electron_anomaly accept chi2 <= 16

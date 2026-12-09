@@ -4,11 +4,14 @@
 -- https://www.osti.gov/etdeweb/servlets/purl/20189611
 -- IAEA/AQ/10 (2009), sections 1, 4–7 and Appendix I Table 6. Published numeric data.
 -- https://www-pub.iaea.org/MTCD/Publications/PDF/IAEA-AQ-10_web.pdf
-assumption calibration.irish_sea_portions: CalibrationAndInstrument "IAEA-381 and IAEA-443 sample separate portions of the same preserved water collection."
+assumption calibration.irish_sea_portions: CalibrationAndInstrument
+    "IAEA-381 and IAEA-443 sample separate portions of the same preserved water collection."
 
-assumption regime.closed_cs137_per_kg: RegimeApproximation "The portions represent the same initial activity per kg. Caesium-137 decay alone changes that activity between reference dates."
+assumption regime.closed_cs137_per_kg: RegimeApproximation
+    "The portions represent the same initial activity per kg. Caesium-137 decay alone changes that activity between reference dates."
 
-assumption stat.iaea_reported_bands: StatisticalModel "Compare published marginal intervals directly. The rounds share the sampled water and may share calibration errors."
+assumption stat.iaea_reported_bands: StatisticalModel
+    "Compare published marginal intervals directly. The rounds share the sampled water and may share calibration errors."
 
 -- Hz/kg expresses Bq/kg. Table XI certifies the round median and gives a two-sided
 -- nonparametric 95% confidence interval. The text reports 19 of 25 means accepted;
@@ -32,7 +35,11 @@ def cs137_half_life: s = 30.018 * cs137_decay_year
 
 def cs137_half_life_u: s = 0.022 * cs137_decay_year
 
-def preserved_cs137(activity: Hz/kg, elapsed: s, half_life: s): Hz/kg = if activity >= 0 Hz/kg and half_life > 0 s then activity * exp(-ln(2) * elapsed / half_life) else 1 Hz/kg / 0
+def preserved_cs137(activity: Hz/kg, elapsed: s, half_life: s): Hz/kg =
+    if activity >= 0 Hz/kg and half_life > 0 s then
+        activity * exp(-ln(2) * elapsed / half_life)
+    else
+        1 Hz/kg / 0
 
 -- IAEA/AQ/10 Table 6: all eleven accepted laboratory means and their quoted 2σ
 -- uncertainties for Cs-137, in Bq/kg as of 2007-01-01. The lab codes are local to

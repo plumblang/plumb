@@ -2,35 +2,65 @@
 import std.astroparticle.ultrahigh_energy_neutrinos
 
 claim uhe_one_selected_event: uhe_km3_count + uhe_icecube_count + uhe_auger_count == 1
-  assuming calibration.uhe_selected_counts, regime.uhe_diffuse_e_minus_two, regime.uhe_fixed_window_assignment
+  assuming calibration.uhe_selected_counts,
+      regime.uhe_diffuse_e_minus_two,
+      regime.uhe_fixed_window_assignment
   expect conditional_result
   by exact_rational
 
 -- At the rounded window boundaries, the flux that gives one KM3NeT event
 -- rounds to 5.8e-8 GeV cm^-2 s^-1 sr^-1 in the per-flavour normalization.
-claim km3_diffuse_normalization_rounds: abs(1 / uhe_spectrum_response(0) - 5.8e-8 GeV/cm^2/s) < 0.05e-8 GeV/cm^2/s
-  assuming calibration.km3_bright_track_area, regime.uhe_diffuse_e_minus_two, regime.uhe_fixed_window_assignment, regime.uhe_linear_area_samples
+claim km3_diffuse_normalization_rounds: abs(1 / uhe_spectrum_response(0) - 5.8e-8 GeV/cm^2/s)
+    < 0.05e-8 GeV/cm^2/s
+  assuming calibration.km3_bright_track_area,
+      regime.uhe_diffuse_e_minus_two,
+      regime.uhe_fixed_window_assignment,
+      regime.uhe_linear_area_samples
   expect conditional_result
   by interval_enclosure
 
 -- The two released response tables come from different detectors. This
 -- contrast includes neither the IceTop veto nor an Auger response.
-claim icecube_pre_veto_window_response_contrast: abs(uhe_spectrum_response(1) / uhe_spectrum_response(0) - 72.26) < 0.01
-  assuming calibration.km3_bright_track_area, calibration.icecube_before_icetop_veto, regime.uhe_diffuse_e_minus_two, regime.uhe_fixed_window_assignment, regime.uhe_linear_area_samples
+claim icecube_pre_veto_window_response_contrast: abs(
+    uhe_spectrum_response(1) / uhe_spectrum_response(0) - 72.26
+)
+    < 0.01
+  assuming calibration.km3_bright_track_area,
+      calibration.icecube_before_icetop_veto,
+      regime.uhe_diffuse_e_minus_two,
+      regime.uhe_fixed_window_assignment,
+      regime.uhe_linear_area_samples
   expect conditional_result
   by interval_enclosure
 
-def uhe_joint_selected_km3_allocation = uhe_km3_one_event_probability(uhe_joint_km3_expected, uhe_joint_icecube_expected, uhe_joint_auger_expected)
+def uhe_joint_selected_km3_allocation =
+    uhe_km3_one_event_probability(
+        uhe_joint_km3_expected,
+        uhe_joint_icecube_expected,
+        uhe_joint_auger_expected
+    )
 
 claim published_mean_conditional_allocation: uhe_joint_selected_km3_allocation == 1 / 99
-  assuming calibration.uhe_selected_counts, regime.uhe_diffuse_e_minus_two, regime.uhe_fixed_window_assignment, stat.uhe_conditioned_total_count
+  assuming calibration.uhe_selected_counts,
+      regime.uhe_diffuse_e_minus_two,
+      regime.uhe_fixed_window_assignment,
+      stat.uhe_conditioned_total_count
   expect conditional_result
   by exact_rational
 
 -- Use an illustrative 2% threshold for the conditional detector label under
 -- the rounded fitted means. The event-dependent window is held fixed.
-claim km3_label_reaches_two_percent_given_one_event: uhe_km3_one_event_probability(uhe_joint_km3_expected + 0.005, uhe_joint_icecube_expected - 0.005, uhe_joint_auger_expected - 0.05) >= 0.02
-  assuming calibration.uhe_selected_counts, regime.uhe_diffuse_e_minus_two, regime.uhe_fixed_window_assignment, stat.uhe_conditioned_total_count, stat.uhe_rounded_joint_mean_sensitivity
+claim km3_label_reaches_two_percent_given_one_event: uhe_km3_one_event_probability(
+    uhe_joint_km3_expected + 0.005,
+    uhe_joint_icecube_expected - 0.005,
+    uhe_joint_auger_expected - 0.05
+)
+    >= 0.02
+  assuming calibration.uhe_selected_counts,
+      regime.uhe_diffuse_e_minus_two,
+      regime.uhe_fixed_window_assignment,
+      stat.uhe_conditioned_total_count,
+      stat.uhe_rounded_joint_mean_sensitivity
   expect conflict exact_witness
   by exact_rational
 

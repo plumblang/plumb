@@ -1,29 +1,42 @@
 -- Abbott et al., Phys. Rev. X 9, 011001 (2019), Sec. II and Fig. 4,
 -- LIGO-P1800061-v11, figure_4.tar.gz SHA-256
 -- 3b3ac72ad8221f0f7b33f66bf94e0ad88536307baf99912174e954ada52e3c45.
-import std.astronomy.sirens.gw170817 (siren.luminosity_distance, calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform)
+import std.astronomy.sirens.gw170817 (
+    siren.luminosity_distance,
+    calibration.gw170817_counterpart_sky,
+    ontology.gw170817_gr_waveform
+)
 import std.astronomy.sirens.gw170817_fig4_knots (gw170817_fig4_knots)
 import std.cosmology.flrw (cosmo.posterior_lineage)
 
 roles siren {
-  em_luminosity_distance: Mpc "Photon luminosity distance. GW amplitude constrains a separate coordinate."
+  em_luminosity_distance: Mpc
+      "Photon luminosity distance. GW amplitude constrains a separate coordinate."
   cos_inclination "Cosine of the angle between total binary angular momentum and line of sight."
   jet_viewing_angle: rad "Viewing angle from the approaching jet axis."
-  jet_centroid_displacement: mas "VLBI sky displacement of the afterglow centroid between 75 and 230 days."
-  relative_strain_likelihood "Relative marginalized strain likelihood on the tabulated distance and inclination domain."
+  jet_centroid_displacement: mas
+      "VLBI sky displacement of the afterglow centroid between 75 and 230 days."
+  relative_strain_likelihood
+      "Relative marginalized strain likelihood on the tabulated distance and inclination domain."
 }
 
-assumption ontology.gw_em_distance_equivalence: PhysicalOntology "Gravitational waves and electromagnetic radiation have the same luminosity distance for the sources under comparison."
+assumption ontology.gw_em_distance_equivalence: PhysicalOntology
+    "Gravitational waves and electromagnetic radiation have the same luminosity distance for the sources under comparison."
 
-assumption stat.gw170817_joint_grid: StatisticalModel "Use the PRX Figure 4 low-spin volumetric-prior KDE at the counterpart sky position. Use native bilinear interpolation in distance and inclination. Retain all four corners of every cell touching a knot at or above 1% of the released KDE peak. Maximum verified relative error against all 4076 release knots at or above 1% of peak is exactly 0%; the bilinear surfaces coincide throughout every retained cell. Evaluate the likelihood at or above that KDE threshold and within 100 to 175 degrees, using inward-rounded cosine bounds for the strain rule. The released inclination grid starts at 100 degrees. Exclude the face-off band above 175 degrees because the released KDE has nonzero density at 180 degrees and division by the isotropic inclination prior creates an artificial peak there. Divide by the distance-squared and isotropic inclination sampling density. The other waveform, spin and calibration priors are retained."
+assumption stat.gw170817_joint_grid: StatisticalModel
+    "Use the PRX Figure 4 low-spin volumetric-prior KDE at the counterpart sky position. Use native bilinear interpolation in distance and inclination. Retain all four corners of every cell touching a knot at or above 1% of the released KDE peak. Maximum verified relative error against all 4076 release knots at or above 1% of peak is exactly 0%; the bilinear surfaces coincide throughout every retained cell. Evaluate the likelihood at or above that KDE threshold and within 100 to 175 degrees, using inward-rounded cosine bounds for the strain rule. The released inclination grid starts at 100 degrees. Exclude the face-off band above 175 degrees because the released KDE has nonzero density at 180 degrees and division by the isotropic inclination prior creates an artificial peak there. Divide by the distance-squared and isotropic inclination sampling density. The other waveform, spin and calibration priors are retained."
 
-assumption regime.gw170817_jet_alignment: RegimeApproximation "Identify the jet symmetry axis with the binary total angular momentum, in the near-antialigned branch shown by the strain grid."
+assumption regime.gw170817_jet_alignment: RegimeApproximation
+    "Identify the jet symmetry axis with the binary total angular momentum, in the near-antialigned branch shown by the strain grid."
 
-assumption regime.gw170817_vlbi_narrow_jet: RegimeApproximation "Hotokezaka et al. (2019), doi:10.1038/s41550-019-0820-1, discussion preceding Fig. 1: approximate the mean apparent centroid speed near the light-curve peak as c divided by the angle from the near jet edge in radians. Use the leading-order low-redshift conversion from EM luminosity distance to apparent angular motion over 155 days. This is a narrow-jet approximation with an explicit opening angle."
+assumption regime.gw170817_vlbi_narrow_jet: RegimeApproximation
+    "Hotokezaka et al. (2019), doi:10.1038/s41550-019-0820-1, discussion preceding Fig. 1: approximate the mean apparent centroid speed near the light-curve peak as c divided by the angle from the near jet edge in radians. Use the leading-order low-redshift conversion from EM luminosity distance to apparent angular motion over 155 days. This is a narrow-jet approximation with an explicit opening angle."
 
-assumption stat.gw170817_vlbi_displacement: StatisticalModel "Mooley et al. (2018), Nature 561, 355–359, doi:10.1038/s41586-018-0486-3, Fig. 3: model the published 2.7 mas centroid displacement from days 75 to 230 with Gaussian standard deviation 0.3 mas (their rounded 1-sigma observational uncertainty, 68.27% under the Gaussian). The observation is angular and does not import their assumed 41 Mpc distance."
+assumption stat.gw170817_vlbi_displacement: StatisticalModel
+    "Mooley et al. (2018), Nature 561, 355–359, doi:10.1038/s41586-018-0486-3, Fig. 3: model the published 2.7 mas centroid displacement from days 75 to 230 with Gaussian standard deviation 0.3 mas (their rounded 1-sigma observational uncertainty, 68.27% under the Gaussian). The observation is angular and does not import their assumed 41 Mpc distance."
 
-assumption stat.gw170817_gaussian_jet_posterior: StatisticalModel "Hotokezaka et al. (2019), Fig. 1 VLBI+LC and Extended Data Fig. 2: the Gaussian-jet EM-only marginal viewing angle is 0.30 rad with central 68% credible interval 0.28 to 0.32 rad. The model uses VLBI centroid motion and the light curve with an isotropic viewing-angle prior and volumetric distance prior."
+assumption stat.gw170817_gaussian_jet_posterior: StatisticalModel
+    "Hotokezaka et al. (2019), Fig. 1 VLBI+LC and Extended Data Fig. 2: the Gaussian-jet EM-only marginal viewing angle is 0.30 rad with central 68% credible interval 0.28 to 0.32 rad. The model uses VLBI centroid motion and the light curve with an isotropic viewing-angle prior and volumetric distance prior."
 
 rule gw170817_equal_luminosity_distance: (siren.em_luminosity_distance) -> siren.luminosity_distance
   requires ontology.gw_em_distance_equivalence
@@ -38,7 +51,9 @@ rule gw170817_aligned_jet: (siren.cos_inclination) -> siren.jet_viewing_angle
 
 inference gw170817_joint_strain_lineage: cosmo.posterior_lineage {
   derived from benchmark.gw170817_ligo_virgo_strain, benchmark.gw170817_prx_figure4_volumetric_grid
-  conditioned on volumetric_prior_grid requires calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid
+  conditioned on volumetric_prior_grid requires calibration.gw170817_counterpart_sky,
+      ontology.gw170817_gr_waveform,
+      stat.gw170817_joint_grid
 }
 
 def gw170817_vlbi_displacement_center = 2.7 mas
@@ -53,33 +68,71 @@ inference gw170817_vlbi_centroid_displacement: siren.jet_centroid_displacement {
 
 inference gw170817_gaussian_jet_viewing_angle: siren.jet_viewing_angle {
   value 0.3 rad
-  noise published_interval(lower = 0.28 rad, upper = 0.32 rad, level = 0.68) assuming stat.gw170817_gaussian_jet_posterior
+  noise published_interval(
+      lower = 0.28 rad,
+      upper = 0.32 rad,
+      level = 0.68
+  ) assuming stat.gw170817_gaussian_jet_posterior
   derived from benchmark.gw170817_mooley_vlbi, benchmark.gw170817_afterglow_light_curve
   conditioned on gaussian_jet_model requires stat.gw170817_gaussian_jet_posterior
 }
 
 inference gw170817_strain_and_jet_lineage: cosmo.posterior_lineage {
   derived from gw170817_joint_strain_lineage, gw170817_vlbi_centroid_displacement
-  conditioned on aligned_jet requires regime.gw170817_jet_alignment, regime.gw170817_vlbi_narrow_jet, stat.gw170817_vlbi_displacement
+  conditioned on aligned_jet requires regime.gw170817_jet_alignment,
+      regime.gw170817_vlbi_narrow_jet,
+      stat.gw170817_vlbi_displacement
 }
 
-def gw170817_interpolated_density(distance: Mpc, inclination: deg): Dimensionless = let d_index = 149 * (distance / 1 Mpc - 10) / 45 in let i_index = 149 * (inclination / 1 deg - 100) / 80 in sum(r in gw170817_fig4_knots, if abs(d_index - r["d_index"]) < 1 then r["density"] * (1 - abs(d_index - r["d_index"])) * max(0, 1 - abs(i_index - r["i_index"])) else 0)
+def gw170817_interpolated_density(distance: Mpc, inclination: deg): Dimensionless =
+    let d_index = 149 * (distance / 1 Mpc - 10) / 45 in
+    let i_index = 149 * (inclination / 1 deg - 100) / 80 in
+    sum(
+        r in gw170817_fig4_knots,
+        if abs(d_index - r["d_index"]) < 1 then
+            r["density"]
+                * (1 - abs(d_index - r["d_index"]))
+                * max(0, 1 - abs(i_index - r["i_index"]))
+        else
+            0
+    )
 
 -- Below the active cutoff there is no strain likelihood from this crop.
 -- In (D, angle) coordinates the isotropic sampling density includes sin(angle).
-def gw170817_strain_likelihood(distance: Mpc, inclination: deg): Dimensionless when 10 Mpc <= distance <= 55 Mpc and 100 deg <= inclination <= 175 deg and gw170817_interpolated_density(distance, inclination) >= 0.00006990698706134972594 = gw170817_interpolated_density(distance, inclination) / ((distance / 1 Mpc)^2 * sin(inclination))
+def gw170817_strain_likelihood(distance: Mpc, inclination: deg): Dimensionless when 10 Mpc
+    <= distance
+    <= 55 Mpc
+    and 100 deg <= inclination <= 175 deg
+    and gw170817_interpolated_density(distance, inclination) >= 0.00006990698706134972594 =
+    gw170817_interpolated_density(distance, inclination) / ((distance / 1 Mpc)^2 * sin(inclination))
 
 -- cos(175 deg) and cos(100 deg), rounded toward the supported inclinations.
-rule gw170817_strain_response: (siren.luminosity_distance, siren.cos_inclination) -> siren.relative_strain_likelihood
-  requires calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid
+rule gw170817_strain_response: (
+    siren.luminosity_distance,
+    siren.cos_inclination
+) -> siren.relative_strain_likelihood
+  requires calibration.gw170817_counterpart_sky,
+      ontology.gw170817_gr_waveform,
+      stat.gw170817_joint_grid
   valid when luminosity_distance >= 10 Mpc
   valid when luminosity_distance <= 55 Mpc
   valid when cos_inclination >= -0.9961946980917455
   valid when cos_inclination <= -0.1736481776669304
   = gw170817_strain_likelihood(luminosity_distance, acos(cos_inclination))
 
-def gw170817_predicted_displacement(distance_em: Mpc, viewing: deg, opening: deg): mas when distance_em > 0 Mpc and 0 deg <= opening < viewing = c * 155 d / (distance_em * ((viewing - opening) / 1 rad)) * 1 rad
+def gw170817_predicted_displacement(distance_em: Mpc, viewing: deg, opening: deg): mas when distance_em
+    > 0 Mpc
+    and 0 deg <= opening < viewing =
+    c * 155 d / (distance_em * ((viewing - opening) / 1 rad)) * 1 rad
 
-def gw170817_vlbi_likelihood(distance_em: Mpc, viewing: deg, opening: deg): Dimensionless = let residual = (gw170817_predicted_displacement(distance_em, viewing, opening) - gw170817_vlbi_displacement_center) / gw170817_vlbi_displacement_sigma in exp(-residual^2 / 2)
+def gw170817_vlbi_likelihood(distance_em: Mpc, viewing: deg, opening: deg): Dimensionless =
+    let residual = (
+        gw170817_predicted_displacement(distance_em, viewing, opening)
+            - gw170817_vlbi_displacement_center
+    )
+        / gw170817_vlbi_displacement_sigma in
+    exp(-residual^2 / 2)
 
-def gw170817_joint_response(distance_gw: Mpc, distance_em: Mpc, inclination: deg, opening: deg): Dimensionless = gw170817_strain_likelihood(distance_gw, inclination) * gw170817_vlbi_likelihood(distance_em, 180 deg - inclination, opening)
+def gw170817_joint_response(distance_gw: Mpc, distance_em: Mpc, inclination: deg, opening: deg): Dimensionless =
+    gw170817_strain_likelihood(distance_gw, inclination)
+        * gw170817_vlbi_likelihood(distance_em, 180 deg - inclination, opening)

@@ -1,6 +1,11 @@
 -- Static support at areal radius r: x = 2 * G * M / (r * c^2), a_N = G * M / r^2.
 import std.gravity.roles
-import std.gravity.screened_fifth_force (lee_2020_unit_yukawa_range as lee_2020_yukawa_range, ontology.newtonian_plus_yukawa, calibration.lee_2020_platinum_torque, regime.lee_unscreened_yukawa)
+import std.gravity.screened_fifth_force (
+    lee_2020_unit_yukawa_range as lee_2020_yukawa_range,
+    ontology.newtonian_plus_yukawa,
+    calibration.lee_2020_platinum_torque,
+    regime.lee_unscreened_yukawa
+)
 
 assumptions RegimeApproximation {
   regime.static_spherical_vacuum "Static, spherically symmetric vacuum exterior of a mass M > 0."
@@ -16,10 +21,14 @@ assumption calibration.cassini_doppler: CalibrationAndInstrument
 assumption stat.gaussian_ppn: StatisticalModel
 
 -- The fractional excess (1 - x)^(-1/2) - 1 is increasing, so its maximum on (0, delta] is attained at x = delta < 1.
-condition static_support_recovery(T: Theory, delta) = forall x in (0, delta], 0 <= T.support_ratio(x) - 1 <= (1 - delta)^(-1 / 2) - 1
+condition static_support_recovery(T: Theory, delta) =
+    forall x in (0, delta], 0 <= T.support_ratio(x) - 1 <= (1 - delta)^(-1 / 2) - 1
 
 theory schwarzschild_gr {
-  assume regime.static_spherical_vacuum, regime.static_observer, regime.ppn_expandable, ontology.universal_metric_coupling
+  assume regime.static_spherical_vacuum,
+      regime.static_observer,
+      regime.ppn_expandable,
+      ontology.universal_metric_coupling
   def support_ratio(x) = (1 - x)^(-1 / 2)
   predict gravity.ppn_gamma_minus_one = 0
 }
@@ -35,7 +44,10 @@ theory yukawa_point_mass {
 -- ds^2 = -exp(-2 * u) * c^2 * dt^2 + dx^2 with u = G * M / (r * c^2): the spatial metric is flat in isotropic
 -- coordinates, so c^2 * |grad ln exp(-u)| = G * M / r^2 exactly and gamma = 0.
 theory exponential_lapse {
-  assume regime.static_spherical_vacuum, regime.static_observer, regime.ppn_expandable, ontology.universal_metric_coupling
+  assume regime.static_spherical_vacuum,
+      regime.static_observer,
+      regime.ppn_expandable,
+      ontology.universal_metric_coupling
   def lapse(u) = exp(-u)
   def support_ratio(x) = 1
   def ppn_gamma = 0
@@ -49,7 +61,10 @@ claim lapse_static_support: exponential_lapse supports static_support_recovery(1
   by finite_monotone_bound
 
 -- alpha = 1/10 and r = lambda = 200 * G * M / c^2 put x = 1/100 at the envelope edge: the excess is 1 / (5 * e).
-claim yukawa_finite_conflict: yukawa_point_mass(alpha = 1 / 10, lambda_rg = 200) conflicts static_support_recovery(1 / 100)
+claim yukawa_finite_conflict: yukawa_point_mass(
+    alpha = 1 / 10,
+    lambda_rg = 200
+) conflicts static_support_recovery(1 / 100)
   witness x = 1 / 100
   assuming regime.point_force_holding
   expect conflict certified_enclosure
@@ -78,7 +93,9 @@ compare yukawa_vs_cassini: cassini_gamma ~ yukawa_point_mass
 
 theory unit_strength_yukawa {
   interaction_range: um
-  assume ontology.newtonian_plus_yukawa, calibration.lee_2020_platinum_torque, regime.lee_unscreened_yukawa
+  assume ontology.newtonian_plus_yukawa,
+      calibration.lee_2020_platinum_torque,
+      regime.lee_unscreened_yukawa
   predict gravity.yukawa_range_limit_unit_strength = interaction_range
 }
 
@@ -100,6 +117,8 @@ compare zero_range_yukawa: lee_2020_yukawa_range ~ unit_strength_yukawa
 -- Raw torque harmonics need the interaction integrated over both density distributions; a point-force ratio has no prediction.
 compare yukawa_vs_torsion_balance: lee_2020_yukawa_range ~ yukawa_point_mass
   at alpha = 1 / 10, lambda_rg = 200
-  assuming ontology.newtonian_plus_yukawa, calibration.lee_2020_platinum_torque, regime.lee_unscreened_yukawa
+  assuming ontology.newtonian_plus_yukawa,
+      calibration.lee_2020_platinum_torque,
+      regime.lee_unscreened_yukawa
   expect blocked missing_bridge
   by exclusion_contour

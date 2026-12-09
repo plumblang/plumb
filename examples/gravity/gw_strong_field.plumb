@@ -5,7 +5,9 @@ import std.relativity (gw170817_grb_lag, multimessenger.photon_minus_gw_emission
 
 theory massive_graviton_propagation {
   mass_energy in [1e-23, 1e-23] eV
-  assume ontology.gwtc4_massive_graviton, regime.gwtc4_single_dispersion, regime.gwtc4_dispersion_distance
+  assume ontology.gwtc4_massive_graviton,
+      regime.gwtc4_single_dispersion,
+      regime.gwtc4_dispersion_distance
   predict gw_dispersion.a_zero = mass_energy^2
 }
 
@@ -27,10 +29,16 @@ theory propagation {
 
 -- The massless propagation and unshifted Kerr controls for the frozen strong-field scope.
 theory strong_field_reference extends propagation {
-  assume ontology.gwtc4_massive_graviton, regime.gwtc4_single_dispersion, regime.gwtc4_dispersion_distance
+  assume ontology.gwtc4_massive_graviton,
+      regime.gwtc4_single_dispersion,
+      regime.gwtc4_dispersion_distance
   assume calibration.gw250114_imr_kerr_reference, regime.gw250114_220_and_221
-  assume regime.common_shadow_scale_transfer, calibration.eht_m87_kerr_plasma, ontology.m87_stellar_dynamics
-  assume ontology.schwarzschild_distant_shadow, ontology.sgra_relativistic_stellar_orbits, calibration.sgra_eht_fiducial_shadow
+  assume regime.common_shadow_scale_transfer,
+      calibration.eht_m87_kerr_plasma,
+      ontology.m87_stellar_dynamics
+  assume ontology.schwarzschild_distant_shadow,
+      ontology.sgra_relativistic_stellar_orbits,
+      calibration.sgra_eht_fiducial_shadow
   predict gw_dispersion.a_zero = 0 eV^2
   predict gw250114.overtone_start_over_remnant_time = 6
   predict gw250114.frequency_221_fraction = 0
@@ -83,7 +91,9 @@ theory ringdown {
   overtone_shift in [0, 0]
   overtone_damping_shift in [0, 0]
   damping_shift in [0, 0]
-  assume calibration.gw250114_imr_kerr_reference, regime.gw250114_220_and_221, regime.gw250114_full_signal_pseobnr
+  assume calibration.gw250114_imr_kerr_reference,
+      regime.gw250114_220_and_221,
+      regime.gw250114_full_signal_pseobnr
   predict gw250114.overtone_start_over_remnant_time = start
   predict gw250114.frequency_221_fraction = overtone_shift
   predict gw250114.damping_221_fraction = overtone_damping_shift
@@ -116,7 +126,8 @@ compare tripled_overtone_damping: gw250114_overtone_damping ~ ringdown
   expect conflict declared_budget_exceeded
   by exclusion_contour
 
-compare overtone_summaries_reuse_strain: gw250114_overtone_frequency, gw250114_overtone_damping ~ ringdown
+compare overtone_summaries_reuse_strain: gw250114_overtone_frequency,
+    gw250114_overtone_damping ~ ringdown
   expect blocked unknown_dataset_dependence
   by exclusion_contour
 
@@ -147,7 +158,9 @@ compare doubled_fundamental_damping: gw250114_fundamental_damping ~ ringdown
 theory shadow_geometry {
   shift in [0, 0]
   assume regime.common_shadow_scale_transfer, calibration.eht_m87_kerr_plasma
-  assume ontology.schwarzschild_distant_shadow, ontology.sgra_relativistic_stellar_orbits, calibration.sgra_eht_fiducial_shadow
+  assume ontology.schwarzschild_distant_shadow,
+      ontology.sgra_relativistic_stellar_orbits,
+      calibration.sgra_eht_fiducial_shadow
   predict horizon.common_shadow_scale_shift = shift
 }
 
@@ -173,7 +186,8 @@ compare m87_stellar_prior_required: eht_m87_stellar_scale ~ gas_shadow_geometry
   expect blocked incompatible_conditioning from ontology.m87_stellar_dynamics
   by exclusion_contour
 
-compare m87_prior_branches_reuse_visibilities: eht_m87_stellar_scale, eht_m87_gas_scale ~ gas_shadow_geometry
+compare m87_prior_branches_reuse_visibilities: eht_m87_stellar_scale,
+    eht_m87_gas_scale ~ gas_shadow_geometry
   expect blocked unknown_dataset_dependence
   by exclusion_contour
 
@@ -184,7 +198,8 @@ compare sgra_zero_shadow_shift: eht_sgra_vlti_shadow_deviation ~ shadow_geometry
 
 -- These targets are independent. The checker still needs a joint likelihood
 -- for a pooled inference and applies each published interval separately.
-compare independent_shadows_need_joint_checker: eht_m87_stellar_scale, eht_sgra_vlti_shadow_deviation ~ stellar_shadow_geometry
+compare independent_shadows_need_joint_checker: eht_m87_stellar_scale,
+    eht_sgra_vlti_shadow_deviation ~ stellar_shadow_geometry
   at shift = 0
   expect blocked incompatible_conditioning
   by exclusion_contour

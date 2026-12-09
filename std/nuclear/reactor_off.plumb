@@ -4,12 +4,15 @@ import std.core
 
 roles reactor_off {
   double_chooz_dcii_count "Double Chooz far-detector DCII candidates with both reactors off."
-  double_chooz_dcii_background_rate: 1/d "Double Chooz far-detector DCII background events per live day."
+  double_chooz_dcii_background_rate: 1/d
+      "Double Chooz far-detector DCII background events per live day."
 }
 
-assumption calibration.double_chooz_dcii: CalibrationAndInstrument "2011–12 far-detector DCII prompt-delayed selection and muon veto live time."
+assumption calibration.double_chooz_dcii: CalibrationAndInstrument
+    "2011–12 far-detector DCII prompt-delayed selection and muon veto live time."
 
-assumption regime.double_chooz_dcii_residual_point: RegimeApproximation "Adopt the published central estimate of residual detected antineutrino candidates for Table I central-value reconstruction."
+assumption regime.double_chooz_dcii_residual_point: RegimeApproximation
+    "Adopt the published central estimate of residual detected antineutrino candidates for Table I central-value reconstruction."
 
 -- Prompt 0.7–12.2 MeV, delayed 6.0–12.0 MeV, delay 2–100 us, with the DCII vetoes.
 def double_chooz_dcii_run_time = 7.53 d
@@ -32,7 +35,11 @@ def double_chooz_dcii_published_background_rate = 1 d^-1
 
 def reactor_off_rate(count, live_time: d): 1/d = count / live_time
 
-def double_chooz_dcii_background_point = reactor_off_rate(double_chooz_dcii_count - double_chooz_dcii_residual, double_chooz_dcii_live_time)
+def double_chooz_dcii_background_point =
+    reactor_off_rate(
+        double_chooz_dcii_count - double_chooz_dcii_residual,
+        double_chooz_dcii_live_time
+    )
 
 -- Table I reports 1.0 ± 0.4 events/day. This inference reconstructs the central value only.
 inference double_chooz_dcii_background: reactor_off.double_chooz_dcii_background_rate {
@@ -42,7 +49,10 @@ inference double_chooz_dcii_background: reactor_off.double_chooz_dcii_background
   assuming calibration.double_chooz_dcii
 }
 
-claim double_chooz_dcii_background_rounding: abs(double_chooz_dcii_background_point - double_chooz_dcii_published_background_rate) < 0.05 d^-1
+claim double_chooz_dcii_background_rounding: abs(
+    double_chooz_dcii_background_point - double_chooz_dcii_published_background_rate
+)
+    < 0.05 d^-1
   assuming calibration.double_chooz_dcii, regime.double_chooz_dcii_residual_point
   expect conditional_result
   by exact_rational

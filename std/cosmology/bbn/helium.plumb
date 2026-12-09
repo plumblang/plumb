@@ -8,14 +8,16 @@ roles neutron {
 
 -- PDG 2022, Prog. Theor. Exp. Phys. 2022, 083C01, neutron mean life listing, p. 3.
 -- The ultracold-neutron average includes a scale factor of 1.8 in its 0.5 s error.
-assumption stat.pdg_2022_lifetime_gaussian: StatisticalModel "Gaussian compression of the 2022 PDG ultracold-neutron average"
+assumption stat.pdg_2022_lifetime_gaussian: StatisticalModel
+    "Gaussian compression of the 2022 PDG ultracold-neutron average"
 
 inference pdg_2022_ucn_lifetime: neutron.total_mean_life = 878.4 +- 0.5 s
   assuming stat.pdg_2022_lifetime_gaussian
 
 -- The standard weak rates use the beta-decay lifetime for n-p interconversion;
 -- free-neutron survival uses the total lifetime. The two coincide in this model.
-assumption ontology.sbbn_beta_decay: PhysicalOntology "Free-neutron disappearance proceeds through standard beta decay"
+assumption ontology.sbbn_beta_decay: PhysicalOntology
+    "Free-neutron disappearance proceeds through standard beta decay"
 
 -- Yeh, Olive & Fields, Universe 9 (2023) 183, doi:10.3390/universe9040183,
 -- Eqs. (1), (13) and Sec. 3. Radiation-dominated GR, three standard neutrino species,
@@ -23,7 +25,8 @@ assumption ontology.sbbn_beta_decay: PhysicalOntology "Free-neutron disappearanc
 -- The updated Wagoner network is described in Yeh et al., JCAP 10 (2022) 046,
 -- doi:10.1088/1475-7516/2022/10/046, Secs. 1-2. The d(p,gamma)3He rate includes LUNA
 -- data. The d(d,n)3He and d(d,p)t rates use the authors' updated empirical fits.
-assumption regime.yeh_2023_local_helium: RegimeApproximation "Yeh 2023 fixed-input linear helium response within 10 s of 878.4 s"
+assumption regime.yeh_2023_local_helium: RegimeApproximation
+    "Yeh 2023 fixed-input linear helium response within 10 s of 878.4 s"
 
 -- First-order slice of Eq. (13), as used for the 10 s sensitivity estimate in Sec. 3.
 -- The 10 s window is the local applicability premise. The paper gives no fit-error bound.
@@ -39,9 +42,11 @@ rule helium_from_neutron_lifetime: (neutron.total_mean_life) -> bbn.helium_mass_
 -- The published errors are +0.0034/-0.0033. Use the larger error for both sides.
 -- Sec. 2.2 includes Sample 1 of Hsyu et al., ApJ 896 (2020) 77, Table 4,
 -- doi:10.3847/1538-4357/ab91af. Its HeBCD spectrum of SBS 0940+544 2 also enters Aver et al.
-assumption calibration.empress_viii_helium: CalibrationAndInstrument "EMPRESS VIII nebular line analysis and zero-metallicity regression"
+assumption calibration.empress_viii_helium: CalibrationAndInstrument
+    "EMPRESS VIII nebular line analysis and zero-metallicity regression"
 
-assumption stat.empress_viii_helium_gaussian: StatisticalModel "Gaussian approximation using the larger reported uncertainty"
+assumption stat.empress_viii_helium_gaussian: StatisticalModel
+    "Gaussian approximation using the larger reported uncertainty"
 
 inference empress_viii_yp: bbn.helium_mass_fraction = 0.237 +- 0.0034 {
   assuming stat.empress_viii_helium_gaussian

@@ -8,17 +8,23 @@ roles graphene_optics {
 }
 
 assumptions RegimeApproximation {
-  regime.graphene_interband "Photon energy is large compared with thermal and Fermi energies. Use the leading interband response, neglecting finite-energy band and interaction corrections."
-  regime.normal_sheet_optics "Use the normal-incidence optical boundary condition for a real sheet conductance with the surrounding air treated as free space."
+  regime.graphene_interband
+      "Photon energy is large compared with thermal and Fermi energies. Use the leading interband response, neglecting finite-energy band and interaction corrections."
+  regime.normal_sheet_optics
+      "Use the normal-incidence optical boundary condition for a real sheet conductance with the surrounding air treated as free space."
 }
 
-assumption ontology.graphene_two_valley_dirac: PhysicalOntology "Independent massless Dirac carriers in one graphene layer, with two spins and two equivalent optically active valleys."
+assumption ontology.graphene_two_valley_dirac: PhysicalOntology
+    "Independent massless Dirac carriers in one graphene layer, with two spins and two equivalent optically active valleys."
 
-assumption calibration.nair_2008_transmission: CalibrationAndInstrument "Normalize the suspended sample spectrum to the signal through empty space or an uncovered aperture. Layer count was verified by atomic force and Raman microscopy."
+assumption calibration.nair_2008_transmission: CalibrationAndInstrument
+    "Normalize the suspended sample spectrum to the signal through empty space or an uncovered aperture. Layer count was verified by atomic force and Raman microscopy."
 
 assumptions StatisticalModel {
-  stat.nair_2008_transmittance_gaussian "Gaussian approximation to the optical transmission summary using the standard error identified in Fig. 1B."
-  stat.nair_2008_conductance_gaussian "Use a Gaussian approximation with the published statistical standard error of the optical conductance mean."
+  stat.nair_2008_transmittance_gaussian
+      "Gaussian approximation to the optical transmission summary using the standard error identified in Fig. 1B."
+  stat.nair_2008_conductance_gaussian
+      "Use a Gaussian approximation with the published statistical standard error of the optical conductance mean."
 }
 
 -- Fig. 1B and Supporting Online Material, p. 3. The published summary uses 450 < lambda < 800 nm.
@@ -47,7 +53,10 @@ theory graphene_dirac_interband {
 }
 
 -- Normal incidence: T = (1 + Z0 G / 2)^(-2), with Z0 e^2 / (4 hbar) = pi alpha.
-rule graphene_sheet_transmission: (graphene_optics.sheet_conductance_ratio, atomic.fine_structure_alpha) -> graphene_optics.transmittance
+rule graphene_sheet_transmission: (
+    graphene_optics.sheet_conductance_ratio,
+    atomic.fine_structure_alpha
+) -> graphene_optics.transmittance
   requires regime.normal_sheet_optics
   = 1 / (1 + pi * fine_structure_alpha * sheet_conductance_ratio / 2)^2
 
@@ -58,7 +67,8 @@ theory graphene_optical_response extends graphene_dirac_interband {
 
 -- A single alpha must satisfy both the independent CODATA adjustment and the transmission.
 -- The declared witness is the CODATA central value. The optical summary supplies no spectral-shape test.
-compare nair_2008_dirac_transmittance: alpha_codata2022, nair_2008_transmittance ~ graphene_optical_response
+compare nair_2008_dirac_transmittance: alpha_codata2022,
+    nair_2008_transmittance ~ graphene_optical_response
   at optical_alpha = 7.2973525643e-3
   assuming ontology.qed_electron_moment, regime.normal_sheet_optics
   accept alpha_codata2022.chi2 <= 1

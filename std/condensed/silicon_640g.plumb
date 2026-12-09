@@ -2,9 +2,11 @@
 -- https://doi.org/10.6028/NIST.SP.260-245 (U.S. government reference data).
 import std.condensed.cubic_diffraction
 
-assumption calibration.srm640g_pawley: CalibrationAndInstrument "NIST fundamental-parameters Pawley refinements for SRM 640g silicon powder, corrected to 22.5 degrees Celsius."
+assumption calibration.srm640g_pawley: CalibrationAndInstrument
+    "NIST fundamental-parameters Pawley refinements for SRM 640g silicon powder, corrected to 22.5 degrees Celsius."
 
-assumption stat.srm640g_pooled_preparations: StatisticalModel "NIST pools all 22 preparations after checking run order and bottle effects, and estimates the Type A standard uncertainty from the sample standard error."
+assumption stat.srm640g_pooled_preparations: StatisticalModel
+    "NIST pools all 22 preparations after checking run order and bottle effects, and estimates the Type A standard uncertainty from the sample standard error."
 
 -- Table 1. Pair the preparations by bottle. The run columns retain the original acquisition order.
 table srm640g_refinements(bottle, run_a, edge_a_nm, run_b, edge_b_nm)
@@ -22,11 +24,16 @@ table srm640g_refinements(bottle, run_a, edge_a_nm, run_b, edge_b_nm)
 
 def srm640g_n: Dimensionless = sum(row in srm640g_refinements, 2)
 
-def srm640g_mean_nm: Dimensionless = sum(row in srm640g_refinements, row["edge_a_nm"] + row["edge_b_nm"]) / srm640g_n
+def srm640g_mean_nm: Dimensionless =
+    sum(row in srm640g_refinements, row["edge_a_nm"] + row["edge_b_nm"]) / srm640g_n
 
 -- Expanded Type A uncertainty of the mean. The much larger expanded Type B
 -- contribution of 0.000008 nm comes from the individual-profile analysis (Fig. 11).
-def srm640g_total_ss_nm2: Dimensionless = sum(row in srm640g_refinements, (row["edge_a_nm"] - srm640g_mean_nm)^2 + (row["edge_b_nm"] - srm640g_mean_nm)^2)
+def srm640g_total_ss_nm2: Dimensionless =
+    sum(
+        row in srm640g_refinements,
+        (row["edge_a_nm"] - srm640g_mean_nm)^2 + (row["edge_b_nm"] - srm640g_mean_nm)^2
+    )
 
 def srm640g_expanded_a: m = 2 nm * sqrt(srm640g_total_ss_nm2 / (srm640g_n * (srm640g_n - 1)))
 
@@ -64,7 +71,22 @@ table srm640g_information_lines(hh, kk, ll, two_theta_deg)
   | p620 => 6, 2, 0, 127.537
   | p533 => 5, 3, 3, 136.883
 
-def srm640g_unmatched_lines(edge: m): Dimensionless = sum(row in srm640g_information_lines, if abs(cubic_two_theta(edge, srm640g_copper_wavelength, row["hh"]^2 + row["kk"]^2 + row["ll"]^2) - row["two_theta_deg"] * 1 deg) <= 0.0005 deg then 0 else 1)
+def srm640g_unmatched_lines(edge: m): Dimensionless =
+    sum(
+        row in srm640g_information_lines,
+        if abs(
+            cubic_two_theta(
+                edge,
+                srm640g_copper_wavelength,
+                row["hh"]^2 + row["kk"]^2 + row["ll"]^2
+            )
+                - row["two_theta_deg"] * 1 deg
+        )
+            <= 0.0005 deg then
+            0
+        else
+            1
+    )
 
 claim srm640g_table2_rounding: srm640g_unmatched_lines(srm640g_nominal_edge) == 0
   assuming calibration.srm640g_pawley, regime.indexed_cubic_bragg

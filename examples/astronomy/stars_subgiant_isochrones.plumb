@@ -5,7 +5,10 @@ import std.astronomy.ladder.parallax (stat.box_bound_modeling)
 
 theory hd140283_background {
   hubble: km/s/Mpc
-  assume regime.flat_matter_lambda_age, regime.hd140283_cosmic_clock, calibration.bond_2013_fgs, regime.bond_2013_victoria
+  assume regime.flat_matter_lambda_age,
+      regime.hd140283_cosmic_clock,
+      calibration.bond_2013_fgs,
+      regime.bond_2013_victoria
   predict hd140283.cosmic_age = flat_age_at_redshift(hubble, 0.315, 0)
 }
 
@@ -50,7 +53,8 @@ compare bond_omitted_abundances_refused: bond_2013_hd140283_age ~ hd140283_birth
 -- Fig. 1 gives about 13.8 and 13.3 Gyr for initial oxygen increases of 0.15
 -- and 0.30 dex. Test the envelope of those examples and the nominal fit;
 -- its endpoints are rounded and it is a sensitivity trial at fixed microphysics.
-assumption regime.bond_fig1_oxygen_trial: RegimeApproximation "Allow the age offset within the envelope spanned by the three Figure 1 examples and keep the nominal photometric width fixed."
+assumption regime.bond_fig1_oxygen_trial: RegimeApproximation
+    "Allow the age offset within the envelope spanned by the three Figure 1 examples and keep the nominal photometric width fixed."
 
 bounded bond_fig1_oxygen_range: abs(delta) <= 0.58 Gyr assuming stat.box_bound_modeling
 
@@ -59,7 +63,9 @@ inference bond_fig1_oxygen_trial: hd140283.elapsed_age = 14.46 +- 0.31 Gyr {
   derived from benchmark.bond_2013_hd140283
   transform x => x - 0.58 Gyr
   shared bond_fig1_oxygen_range along 1
-  conditioned on bond_oxygen_trial requires regime.bond_fig1_oxygen_trial, calibration.bond_2013_fgs, regime.bond_2013_victoria
+  conditioned on bond_oxygen_trial requires regime.bond_fig1_oxygen_trial,
+      calibration.bond_2013_fgs,
+      regime.bond_2013_victoria
 }
 
 compare bond_oxygen_sensitive: bond_fig1_oxygen_trial ~ hd140283_birth_epoch
@@ -69,7 +75,6 @@ compare bond_oxygen_sensitive: bond_fig1_oxygen_trial ~ hd140283_birth_epoch
   expect systematics_limited
   by bounded_gaussian
 
-claim bond_table1_error_budget:
-  sum(r in bond_2013_error_budget, r["age_sigma"]^2) == 0.6452 Gyr^2
+claim bond_table1_error_budget: sum(r in bond_2013_error_budget, r["age_sigma"]^2) == 0.6452 Gyr^2
   expect conditional_result
   by exact_rational

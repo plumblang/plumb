@@ -3,7 +3,8 @@ import std.quantum.heralded_anticorrelation
 
 -- Supplementary Information §§I and VI describe the per-channel time-tagger dead time
 -- of 86 ns and how the analysis counts two detections in the same fluorescence gate.
-assumption calibration.li_2023_fluorescence_gates: CalibrationAndInstrument "Each reported Detector 1 herald defines a 10 ns fluorescence gate. The two singles and coincidence counts are binary outcomes for the same gates."
+assumption calibration.li_2023_fluorescence_gates: CalibrationAndInstrument
+    "Each reported Detector 1 herald defines a 10 ns fluorescence gate. The two singles and coincidence counts are binary outcomes for the same gates."
 
 def heralds = sum(row in li_2023_fluorescence_counts, row["heralds"])
 
@@ -15,7 +16,13 @@ def coincidences = sum(row in li_2023_fluorescence_counts, row["coincidences"])
 
 def fluorescence_g2 = heralded_click_g2(heralds, detector_2, detector_3, coincidences)
 
-def classical_p_bound = classical_heralded_gate_test.coincidence_deficit_p_bound(heralds, detector_2, detector_3, coincidences)
+def classical_p_bound =
+    classical_heralded_gate_test.coincidence_deficit_p_bound(
+        heralds,
+        detector_2,
+        detector_3,
+        coincidences
+    )
 
 claim fluorescence_count_ratio: fluorescence_g2 == 3949699916 / 19324100147
   assuming calibration.li_2023_fluorescence_gates
@@ -34,7 +41,8 @@ claim classical_tail_bound_above_threshold: classical_p_bound >= 1e-5
   expect conflict certified_enclosure
   by interval_enclosure
 
-claim coincidences_must_fit_both_margins: exists both in [heralded_min_coincidences(100, 20, 30), heralded_max_coincidences(20, 30)], heralded_click_g2(100, 20, 30, both) >= 0
+claim coincidences_must_fit_both_margins: exists both in [heralded_min_coincidences(100, 20, 30), heralded_max_coincidences(20, 30)],
+    heralded_click_g2(100, 20, 30, both) >= 0
   witness both = 21
   expect blocked domain_violation
   by exact_witness

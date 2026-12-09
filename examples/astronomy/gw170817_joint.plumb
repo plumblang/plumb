@@ -1,4 +1,7 @@
-import std.astronomy.sirens.gw170817 (gw170817_fixed_sky_distance, stat.gw170817_strain_distance_priors)
+import std.astronomy.sirens.gw170817 (
+    gw170817_fixed_sky_distance,
+    stat.gw170817_strain_distance_priors
+)
 import std.astronomy.sirens.gw170817_joint
 
 -- The Gaussian-jet credible interval is an EM-only posterior marginal.
@@ -24,28 +27,47 @@ claim centroid_likelihood_has_a_tail: 0 < gw170817_vlbi_likelihood(41 Mpc, 0.451
   expect conditional_result
   by interval_enclosure
 
-claim increasing_em_distance_reduces_centroid_shift: gw170817_predicted_displacement(41 Mpc, 20 deg, 0.05 rad) > gw170817_predicted_displacement(60 Mpc, 20 deg, 0.05 rad)
+claim increasing_em_distance_reduces_centroid_shift: gw170817_predicted_displacement(
+    41 Mpc,
+    20 deg,
+    0.05 rad
+)
+    > gw170817_predicted_displacement(60 Mpc, 20 deg, 0.05 rad)
   assuming regime.gw170817_vlbi_narrow_jet
   expect conditional_result
   by interval_enclosure
 
-claim centroid_displacement_matches_narrow_jet_response: 2.18871921161 mas < gw170817_predicted_displacement(41 Mpc, 20 deg, 0.05 rad) < 2.18871921162 mas
+claim centroid_displacement_matches_narrow_jet_response: 2.18871921161 mas
+    < gw170817_predicted_displacement(41 Mpc, 20 deg, 0.05 rad)
+    < 2.18871921162 mas
   assuming regime.gw170817_vlbi_narrow_jet
   expect conditional_result
   by interval_enclosure
 
-claim centroid_displacement_refuses_zero_distance: gw170817_predicted_displacement(0 Mpc, 20 deg, 0.05 rad) > 0 mas
+claim centroid_displacement_refuses_zero_distance: gw170817_predicted_displacement(
+    0 Mpc,
+    20 deg,
+    0.05 rad
+)
+    > 0 mas
   assuming regime.gw170817_vlbi_narrow_jet
   expect blocked domain_violation
   by interval_enclosure
 
-claim centroid_displacement_refuses_jet_edge: gw170817_predicted_displacement(41 Mpc, 20 deg, 20 deg) > 0 mas
+claim centroid_displacement_refuses_jet_edge: gw170817_predicted_displacement(
+    41 Mpc,
+    20 deg,
+    20 deg
+)
+    > 0 mas
   assuming regime.gw170817_vlbi_narrow_jet
   expect blocked domain_violation
   by interval_enclosure
 
 theory photon_distance_only {
-  assume calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_strain_distance_priors
+  assume calibration.gw170817_counterpart_sky,
+      ontology.gw170817_gr_waveform,
+      stat.gw170817_strain_distance_priors
   predict siren.em_luminosity_distance = 42 Mpc
 }
 
@@ -61,20 +83,26 @@ compare photon_distance_with_explicit_equivalence: gw170817_fixed_sky_distance ~
   expect compared
   by exclusion_contour
 
-compare both_reductions_reuse_the_same_strain: gw170817_fixed_sky_distance, gw170817_strain_and_jet_lineage ~ equal_propagation
+compare both_reductions_reuse_the_same_strain: gw170817_fixed_sky_distance,
+    gw170817_strain_and_jet_lineage ~ equal_propagation
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
 -- Fig. 4 native bilinear prior-corrected ordinate at the off-knot point
 -- (42 Mpc, 145 deg), which was distorted by stride-10 decimation.
-claim strain_response_matches_full_grid: 1.554e-7 < gw170817_strain_likelihood(42 Mpc, 145 deg) < 1.555e-7
-  assuming calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid
+claim strain_response_matches_full_grid: 1.554e-7
+    < gw170817_strain_likelihood(42 Mpc, 145 deg)
+    < 1.555e-7
+  assuming calibration.gw170817_counterpart_sky,
+      ontology.gw170817_gr_waveform,
+      stat.gw170817_joint_grid
   expect conditional_result
   by interval_enclosure
 
 -- This numerical regression window around the Fig. 4 ordinate exercises the strain rule.
-assumption stat.strain_ordinate_reference: StatisticalModel "For this numerical regression, scale the squared residual by the square of the window half-width."
+assumption stat.strain_ordinate_reference: StatisticalModel
+    "For this numerical regression, scale the squared residual by the square of the window half-width."
 
 inference strain_ordinate_reference: siren.relative_strain_likelihood {
   value 1.5545e-7
@@ -84,7 +112,9 @@ inference strain_ordinate_reference: siren.relative_strain_likelihood {
 
 theory strain_trial {
   inclination_cosine
-  assume calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid
+  assume calibration.gw170817_counterpart_sky,
+      ontology.gw170817_gr_waveform,
+      stat.gw170817_joint_grid
   predict siren.luminosity_distance = 42 Mpc
   predict siren.cos_inclination = inclination_cosine
 }
@@ -117,7 +147,9 @@ compare strain_rule_refuses_below_grid: strain_ordinate_reference ~ strain_trial
 
 -- At 42 Mpc and 120 degrees the Fig. 4 KDE is below the 1% cutoff.
 claim strain_likelihood_refuses_below_kde_cutoff: gw170817_strain_likelihood(42 Mpc, 120 deg) >= 0
-  assuming calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid
+  assuming calibration.gw170817_counterpart_sky,
+      ontology.gw170817_gr_waveform,
+      stat.gw170817_joint_grid
   expect blocked domain_violation
   by interval_enclosure
 
@@ -127,7 +159,8 @@ compare strain_rule_refuses_below_kde_cutoff: strain_ordinate_reference ~ strain
   expect blocked domain_violation
   by gaussian_ldlt
 
-compare angle_and_centroid_reuse_vlbi: gw170817_gaussian_jet_viewing_angle, gw170817_vlbi_centroid_displacement ~ gaussian_jet_trial
+compare angle_and_centroid_reuse_vlbi: gw170817_gaussian_jet_viewing_angle,
+    gw170817_vlbi_centroid_displacement ~ gaussian_jet_trial
   at viewing = 0.3 rad
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence

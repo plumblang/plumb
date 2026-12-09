@@ -4,13 +4,16 @@
 -- Select original zero-based indices 2..14 and 18..42 from the 43-band
 -- release. The order is 13 ACT DR6, 9 Planck PR4 and 16 SPT-3G M2PM bands.
 roles cmb {
-  aps_convergence_bandpower "Windowed C_L of the reconstructed lensing convergence for the joint ACT, Planck and SPT likelihood"
+  aps_convergence_bandpower
+      "Windowed C_L of the reconstructed lensing convergence for the joint ACT, Planck and SPT likelihood"
   convergence_spectrum "Unwindowed C_L of the CMB lensing convergence"
 }
 
-assumption calibration.aps_lensing_window_response: CalibrationAndInstrument "Use the released ACT, Planck and SPT response windows on the convergence power spectrum. In this lensing-only likelihood the ACT and Planck corrections for dependence on the primary CMB spectra are marginalized in the covariance. SPT M2PM uses its released marginalized reconstruction."
+assumption calibration.aps_lensing_window_response: CalibrationAndInstrument
+    "Use the released ACT, Planck and SPT response windows on the convergence power spectrum. In this lensing-only likelihood the ACT and Planck corrections for dependence on the primary CMB spectra are marginalized in the covariance. SPT M2PM uses its released marginalized reconstruction."
 
-assumption stat.aps_lensing_joint_covariance: StatisticalModel "Use the released lensing-only Gaussian covariance with analytic cross-survey terms and the release's Hartlap precision correction."
+assumption stat.aps_lensing_joint_covariance: StatisticalModel
+    "Use the released lensing-only Gaussian covariance with analytic cross-survey terms and the release's Hartlap precision correction."
 
 artifact aps_lensing_axes: Axes
   from "data/cmb_aps_lensing.axes.json"
@@ -52,7 +55,11 @@ artifact aps_lensing_windows: CSV
 inference aps_reconstructed_cmb_lensing: Vector[aps_lensing_axes, Dimensionless] {
   value aps_lensing_bandpowers["clkk"]
   noise gaussian(cov = aps_lensing_covariance) assuming stat.aps_lensing_joint_covariance
-  derived from benchmark.act_dr6_baseline_lensing, benchmark.planck_pr4_lensing, benchmark.planck_hfi_high_ell_sky, benchmark.spt3g_d1_main_2019_2020, benchmark.spt3g_m2pm_lensing
+  derived from benchmark.act_dr6_baseline_lensing,
+      benchmark.planck_pr4_lensing,
+      benchmark.planck_hfi_high_ell_sky,
+      benchmark.spt3g_d1_main_2019_2020,
+      benchmark.spt3g_m2pm_lensing
   conditioned on aps_lensing_only requires calibration.aps_lensing_window_response
 }
 

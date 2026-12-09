@@ -5,13 +5,19 @@ import std.atomic.electron_moment
 -- Compare each branch at the same one-dimensional chi-square budget. Positive a_exp - a_SM
 -- for Rb, negative for Cs. The outcomes include the entire common hadronic sensitivity interval.
 compare electron_moment_from_rb: fan_2023_electron_anomaly ~ electron_wp25_rb
-  assuming ontology.qed_electron_moment, regime.wp25_electron_series, stat.wp25_electron_recoil, regime.wp25_electron_hadronic_box
+  assuming ontology.qed_electron_moment,
+      regime.wp25_electron_series,
+      stat.wp25_electron_recoil,
+      regime.wp25_electron_hadronic_box
   accept chi2 <= 9
   expect compared
   by bounded_gaussian
 
 compare electron_moment_from_cs: fan_2023_electron_anomaly ~ electron_wp25_cs
-  assuming ontology.qed_electron_moment, regime.wp25_electron_series, stat.wp25_electron_recoil, regime.wp25_electron_hadronic_box
+  assuming ontology.qed_electron_moment,
+      regime.wp25_electron_series,
+      stat.wp25_electron_recoil,
+      regime.wp25_electron_hadronic_box
   accept chi2 <= 9
   expect conflict declared_budget_exceeded
   by bounded_gaussian
@@ -34,7 +40,8 @@ compare electron_moment_at_rb_centre: fan_2023_electron_anomaly ~ free_electron_
   by gaussian_ldlt
 
 -- The inverse-alpha summary in Fan Eq. (8) and the measured a_e in Eq. (6) reuse the same electron.
-compare electron_inversion_double_counted: fan_2023_alpha_inv, fan_2023_electron_anomaly ~ free_electron_sm
+compare electron_inversion_double_counted: fan_2023_alpha_inv,
+    fan_2023_electron_anomaly ~ free_electron_sm
   at inverse_alpha = 137.035999166
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
@@ -48,7 +55,8 @@ compare electron_moment_without_sm_vertex: fan_2023_electron_anomaly ~ free_elec
   by gaussian_ldlt
 
 -- The two published 2025 reductions share the same Rydberg constant and electron mass.
-compare recoil_calibration_reused: wp25_cs_recoil_inverse_alpha, wp25_rb_recoil_inverse_alpha ~ free_electron_coupling
+compare recoil_calibration_reused: wp25_cs_recoil_inverse_alpha,
+    wp25_rb_recoil_inverse_alpha ~ free_electron_coupling
   at inverse_alpha = 137.0359992
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
@@ -57,7 +65,7 @@ compare recoil_calibration_reused: wp25_cs_recoil_inverse_alpha, wp25_rb_recoil_
 -- CODATA 2022 Table XXXIII, with R∞ held at its printed centre for this identity check.
 theory codata_electron_mass_curve extends free_electron_coupling {
   assume ontology.codata_2022_spectroscopic_adjustment
-  predict codata.electron_mass = 2 * h * (10973731.568157 m^-1) * inverse_alpha^2 / c
+  predict codata.electron_mass = 2 * h * 10973731.568157 m^-1 * inverse_alpha^2 / c
 }
 
 compare electron_mass_at_adjusted_coupling: m_e_codata2022 ~ codata_electron_mass_curve
@@ -72,7 +80,8 @@ compare electron_mass_at_shifted_coupling: m_e_codata2022 ~ codata_electron_mass
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
-compare electron_mass_reuses_recoil: m_e_codata2022, wp25_rb_recoil_inverse_alpha ~ codata_electron_mass_curve
+compare electron_mass_reuses_recoil: m_e_codata2022,
+    wp25_rb_recoil_inverse_alpha ~ codata_electron_mass_curve
   at inverse_alpha = 137.035999177
   accept chi2 <= 25
   expect blocked unknown_dataset_dependence

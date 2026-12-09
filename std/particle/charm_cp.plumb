@@ -1,17 +1,23 @@
 -- Direct CP asymmetries of neutral charm decays to charged kaon and pion pairs.
 roles charm {
-  direct_cp_kk "Direct CP asymmetry of D0 to K- K+, with the D0 rate minus the anti-D0 rate in the numerator"
-  direct_cp_pipi "Direct CP asymmetry of D0 to pi- pi+, with the D0 rate minus the anti-D0 rate in the numerator"
+  direct_cp_kk
+      "Direct CP asymmetry of D0 to K- K+, with the D0 rate minus the anti-D0 rate in the numerator"
+  direct_cp_pipi
+      "Direct CP asymmetry of D0 to pi- pi+, with the D0 rate minus the anti-D0 rate in the numerator"
 }
 
-assumption regime.lhcb_charm_first_order_common_slope: RegimeApproximation "Use first-order neutral-charm mixing and a common time-dependent CP asymmetry slope for KK and pi pi."
+assumption regime.lhcb_charm_first_order_common_slope: RegimeApproximation
+    "Use first-order neutral-charm mixing and a common time-dependent CP asymmetry slope for KK and pi pi."
 
 -- LHCb Eqs. (5) and (6): these control channels subtract production and detector asymmetries.
-assumption regime.lhcb_charm_control_cp: RegimeApproximation "Intrinsic charm CP asymmetries in the Cabibbo-favored calibration decays are negligible"
+assumption regime.lhcb_charm_control_cp: RegimeApproximation
+    "Intrinsic charm CP asymmetries in the Cabibbo-favored calibration decays are negligible"
 
-assumption stat.lhcb_charm_cp_gaussian: StatisticalModel "Gaussian approximation to the joint direct CP summary with the published total uncertainties and correlation."
+assumption stat.lhcb_charm_cp_gaussian: StatisticalModel
+    "Gaussian approximation to the joint direct CP summary with the published total uncertainties and correlation."
 
-assumption regime.sm_charm_exact_uspin: RegimeApproximation "Use Standard Model weak amplitudes in the exact U-spin limit at leading order in the CKM-suppressed amplitude ratio."
+assumption regime.sm_charm_exact_uspin: RegimeApproximation
+    "Use Standard Model weak amplitudes in the exact U-spin limit at leading order in the CKM-suppressed amplitude ratio."
 
 -- Iguro et al., Phys. Rev. D 111 (2025) 035023, doi:10.1103/PhysRevD.111.035023, Eq. (5).
 rule uspin_pion_asymmetry_from_kaon: (charm.direct_cp_kk) -> charm.direct_cp_pipi
@@ -41,5 +47,6 @@ artifact lhcb_charm_cp_covariance: Matrix
 inference lhcb_2023_charm_direct_cp: Vector[lhcb_charm_cp_axes, Dimensionless] {
   value lhcb_charm_cp_values["value"]
   noise gaussian(cov = lhcb_charm_cp_covariance) assuming stat.lhcb_charm_cp_gaussian
-  conditioned on lhcb_2023_charm_cp_combination requires regime.lhcb_charm_first_order_common_slope, regime.lhcb_charm_control_cp
+  conditioned on lhcb_2023_charm_cp_combination requires regime.lhcb_charm_first_order_common_slope,
+      regime.lhcb_charm_control_cp
 }

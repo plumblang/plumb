@@ -1,28 +1,36 @@
 -- Martins et al., Eur. Phys. J. Plus 141, 71 (2026), doi:10.1140/epjp/s13360-025-07181-4.
 import std.core (k_B)
 
-assumption regime.canonical_harmonic_trap: RegimeApproximation "The measured axis has a harmonic potential and each drive starts in canonical equilibrium at the common bath temperature."
+assumption regime.canonical_harmonic_trap: RegimeApproximation
+    "The measured axis has a harmonic potential and each drive starts in canonical equilibrium at the common bath temperature."
 
-assumption regime.time_reversed_trap_drives: RegimeApproximation "Open-loop compression and expansion are time-reversed stiffness protocols under microscopically reversible dynamics, with a thermalization hold at each endpoint."
+assumption regime.time_reversed_trap_drives: RegimeApproximation
+    "Open-loop compression and expansion are time-reversed stiffness protocols under microscopically reversible dynamics, with a thermalization hold at each endpoint."
 
 -- Eqs. (27)–(31) and Figs. 7–9. Separate equilibrium PSD fits give stiffness
 -- 24.9 * (PD voltage / V) + 0.09 in pN/um and QPD gain 1.17 * (PD voltage / V)
 -- + 3.33 in V/um. Each half uses its initial-hold gain. Axial radiation pressure
 -- can change the gain during a ramp. Both reductions share the stiffness calibration.
-assumption calibration.martins_optical_work: CalibrationAndInstrument "Use the published photodiode stiffness calibration, initial-hold displacement gain and synchronized work reduction."
+assumption calibration.martins_optical_work: CalibrationAndInstrument
+    "Use the published photodiode stiffness calibration, initial-hold displacement gain and synchronized work reduction."
 
-assumption calibration.martins_work_figures: CalibrationAndInstrument "Read central curves and traces at the resolution of the published plots."
+assumption calibration.martins_work_figures: CalibrationAndInstrument
+    "Read central curves and traces at the resolution of the published plots."
 
 -- Work done on the particle, with position at the left endpoint (Eq. 31).
-def stiffness_work_step(position: m, stiffness_before: N/m, stiffness_after: N/m): J = position^2 * (stiffness_after - stiffness_before) / 2
+def stiffness_work_step(position: m, stiffness_before: N/m, stiffness_after: N/m): J =
+    position^2 * (stiffness_after - stiffness_before) / 2
 
 -- Eqs. (23) and (32): for positive stiffness at fixed bath temperature, the
 -- partition function for the measured axis is proportional to stiffness^(-1/2).
-def harmonic_beta_free_energy(stiffness_initial: N/m, stiffness_final: N/m): Dimensionless = ln(stiffness_final / stiffness_initial) / 2
+def harmonic_beta_free_energy(stiffness_initial: N/m, stiffness_final: N/m): Dimensionless =
+    ln(stiffness_final / stiffness_initial) / 2
 
-def harmonic_partition_ratio(stiffness_initial: N/m, stiffness_final: N/m): Dimensionless = sqrt(stiffness_initial / stiffness_final)
+def harmonic_partition_ratio(stiffness_initial: N/m, stiffness_final: N/m): Dimensionless =
+    sqrt(stiffness_initial / stiffness_final)
 
-def jarzynski_weight(work_on_particle: J, bath_temperature: K): Dimensionless = exp(-work_on_particle / (k_B * bath_temperature))
+def jarzynski_weight(work_on_particle: J, bath_temperature: K): Dimensionless =
+    exp(-work_on_particle / (k_B * bath_temperature))
 
 -- Eq. (34) compares the forward density at w with the reverse density at -w.
 -- Here both work and free energy are expressed in units of k_B T.
@@ -47,7 +55,8 @@ def martins_compression_plot_mean = 0.7074
 
 inference martins_compression_moment: fluctuation_work.forward_weight_mean {
   value martins_compression_plot_mean
-  conditioned on plot_reduction requires calibration.martins_optical_work, calibration.martins_work_figures
+  conditioned on plot_reduction requires calibration.martins_optical_work,
+      calibration.martins_work_figures
 }
 
 def martins_compression_reference = 0.7062

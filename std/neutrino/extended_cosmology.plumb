@@ -7,17 +7,25 @@ roles cosmo {
   desi_profile_mass_sum: eV "Physical mass sum supplied to the DESI equal-mass Boltzmann profile"
 }
 
-release desi_2025_neutrino_profiles: "Elbers et al. (DESI), arXiv:2503.14744v3, Phys. Rev. D 112, 083513 (2025), doi:10.1103/w9pk-xsk7. Sec. II C,E,F; Sec. IV A–C; Sec. V A, Table 3 and Fig. 10."
+release desi_2025_neutrino_profiles:
+    "Elbers et al. (DESI), arXiv:2503.14744v3, Phys. Rev. D 112, 083513 (2025), doi:10.1103/w9pk-xsk7. Sec. II C,E,F; Sec. IV A–C; Sec. V A, Table 3 and Fig. 10."
 
-assumption regime.desi_flat_w0wa_background: RegimeApproximation "Flat GR background with the CPL equation of state w(a) = w0 + wa(1 - a); use the DESI profile over both dark-energy parameters."
+assumption regime.desi_flat_w0wa_background: RegimeApproximation
+    "Flat GR background with the CPL equation of state w(a) = w0 + wa(1 - a); use the DESI profile over both dark-energy parameters."
 
-assumption regime.desi_mass_sum_profile_transfer: RegimeApproximation "Use the published equal-mass Boltzmann profile evaluated at the sum of a physically ordered triplet. This approximation retains the leading mass-sum response and does not test unequal-mass transfer functions."
+assumption regime.desi_mass_sum_profile_transfer: RegimeApproximation
+    "Use the published equal-mass Boltzmann profile evaluated at the sum of a physically ordered triplet. This approximation retains the leading mass-sum response and does not test unequal-mass transfer functions."
 
-assumption stat.desi_parabolic_mass_profile: StatisticalModel "Use the printed minimum and curvature in DESI Table 3 as a quadratic profile score relative to its own fitted minimum. The scale is curvature, not a posterior standard deviation. A score cut is not a Feldman–Cousins confidence limit or ordering odds."
+assumption stat.desi_parabolic_mass_profile: StatisticalModel
+    "Use the printed minimum and curvature in DESI Table 3 as a quadratic profile score relative to its own fitted minimum. The scale is curvature, not a posterior standard deviation. A score cut is not a Feldman–Cousins confidence limit or ordering odds."
 
-assumption stat.katrin_knm15_positive_flank: StatisticalModel "Approximate the positive flank of the KNM1–5 profiled squared-mass score by its upper one-sigma scale, 0.13 eV^2. Use it only for physical squared masses up to 0.05 eV^2. The published confidence construction is a separate check on the same data."
+assumption stat.katrin_knm15_positive_flank: StatisticalModel
+    "Approximate the positive flank of the KNM1–5 profiled squared-mass score by its upper one-sigma scale, 0.13 eV^2. Use it only for physical squared masses up to 0.05 eV^2. The published confidence construction is a separate check on the same data."
 
-rule ordered_mass_sum_for_desi_profile: (cosmo.neutrino_mass_sum, cosmo.desi_profile_neff) -> cosmo.desi_profile_mass_sum
+rule ordered_mass_sum_for_desi_profile: (
+    cosmo.neutrino_mass_sum,
+    cosmo.desi_profile_neff
+) -> cosmo.desi_profile_mass_sum
   requires ontology.desi_standard_neutrino_population, regime.desi_mass_sum_profile_transfer
   valid when desi_profile_neff == 3.044
   valid when neutrino_mass_sum >= 0 eV
@@ -35,14 +43,24 @@ inference desi_dr2_flat_neutrino_profile: cosmo.desi_profile_mass_sum {
   value -0.036 eV
   noise gaussian(sigma = 0.043 eV) assuming stat.desi_parabolic_mass_profile
   derived from desi_dr2_bao, desi_dr2_neutrino_baseline_cmb
-  conditioned on desi_dr2_flat_mass_profile requires ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity, regime.template_near_fiducial, ontology.desi_standard_neutrino_population, regime.desi_mass_sum_profile_transfer
+  conditioned on desi_dr2_flat_mass_profile requires ontology.cold_dark_matter,
+      regime.flat_lcdm_background,
+      ontology.planck_base_gravity,
+      regime.template_near_fiducial,
+      ontology.desi_standard_neutrino_population,
+      regime.desi_mass_sum_profile_transfer
 }
 
 inference desi_dr2_w0wa_neutrino_profile: cosmo.desi_profile_mass_sum {
   value 0.024 eV
   noise gaussian(sigma = 0.078 eV) assuming stat.desi_parabolic_mass_profile
   derived from desi_dr2_bao, desi_dr2_neutrino_baseline_cmb
-  conditioned on desi_dr2_w0wa_mass_profile requires ontology.cold_dark_matter, regime.desi_flat_w0wa_background, ontology.planck_base_gravity, regime.template_near_fiducial, ontology.desi_standard_neutrino_population, regime.desi_mass_sum_profile_transfer
+  conditioned on desi_dr2_w0wa_mass_profile requires ontology.cold_dark_matter,
+      regime.desi_flat_w0wa_background,
+      ontology.planck_base_gravity,
+      regime.template_near_fiducial,
+      ontology.desi_standard_neutrino_population,
+      regime.desi_mass_sum_profile_transfer
 }
 
 -- KATRIN, Science 388 (2025) 180–185, doi:10.1126/science.adq9592,
@@ -52,7 +70,9 @@ inference katrin_knm15_beta_mass_profile: neutrino.beta_mass_squared {
   value -0.14 eV^2
   noise gaussian(sigma = 0.13 eV^2) assuming stat.katrin_knm15_positive_flank
   derived from benchmark.katrin_knm15_endpoint_spectra
-  conditioned on katrin_knm15_physical_flank requires ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint, stat.katrin_knm15_positive_flank valid when 0 eV^2 <= predicted and predicted <= 0.05 eV^2
+  conditioned on katrin_knm15_physical_flank requires ontology.beta_endpoint_three_active,
+      regime.katrin_knm15_endpoint,
+      stat.katrin_knm15_positive_flank valid when 0 eV^2 <= predicted and predicted <= 0.05 eV^2
 }
 
 -- One NuFIT marginal per scope: the solar and atmospheric reductions of the
@@ -61,14 +81,34 @@ inference katrin_knm15_beta_mass_profile: neutrino.beta_mass_squared {
 -- zero-mass boundary this contributes chi2 = (0.14 / 0.13)^2 ≈ 1.16 for KATRIN
 -- and (0.036 / 0.043)^2 ≈ 0.70 for the companion flat DESI profile.
 scope std.neutrino.extended_cosmology.normal {
-  allow ontology.three_active_mass_eigenstates, regime.neutrino_normal_spectrum, ontology.cold_dark_matter, regime.desi_flat_w0wa_background, ontology.planck_base_gravity, regime.template_near_fiducial, ontology.desi_standard_neutrino_population, regime.desi_mass_sum_profile_transfer, ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint, stat.katrin_knm15_positive_flank
+  allow ontology.three_active_mass_eigenstates,
+      regime.neutrino_normal_spectrum,
+      ontology.cold_dark_matter,
+      regime.desi_flat_w0wa_background,
+      ontology.planck_base_gravity,
+      regime.template_near_fiducial,
+      ontology.desi_standard_neutrino_population,
+      regime.desi_mass_sum_profile_transfer,
+      ontology.beta_endpoint_three_active,
+      regime.katrin_knm15_endpoint,
+      stat.katrin_knm15_positive_flank
   check oscillation: nufit6_ic24_normal_atmospheric_splitting accept chi2 <= 4
   check cosmology: desi_dr2_w0wa_neutrino_profile accept chi2 <= 4
   check endpoint: katrin_knm15_beta_mass_profile accept chi2 <= 4
 }
 
 scope std.neutrino.extended_cosmology.inverted {
-  allow ontology.three_active_mass_eigenstates, regime.neutrino_inverted_spectrum, ontology.cold_dark_matter, regime.desi_flat_w0wa_background, ontology.planck_base_gravity, regime.template_near_fiducial, ontology.desi_standard_neutrino_population, regime.desi_mass_sum_profile_transfer, ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint, stat.katrin_knm15_positive_flank
+  allow ontology.three_active_mass_eigenstates,
+      regime.neutrino_inverted_spectrum,
+      ontology.cold_dark_matter,
+      regime.desi_flat_w0wa_background,
+      ontology.planck_base_gravity,
+      regime.template_near_fiducial,
+      ontology.desi_standard_neutrino_population,
+      regime.desi_mass_sum_profile_transfer,
+      ontology.beta_endpoint_three_active,
+      regime.katrin_knm15_endpoint,
+      stat.katrin_knm15_positive_flank
   check oscillation: nufit6_ic24_inverted_atmospheric_splitting accept chi2 <= 4
   check cosmology: desi_dr2_w0wa_neutrino_profile accept chi2 <= 4
   check endpoint: katrin_knm15_beta_mass_profile accept chi2 <= 4

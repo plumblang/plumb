@@ -1,27 +1,42 @@
 -- Rigault et al. (2020), A&A 644, A176, doi:10.1051/0004-6361/201730404.
 -- arXiv:1806.03849v2 PDF SHA-256 dde0ea5df9a90e62a301a07c13091fc77d9f761e5099c5f24f175eeda533c859.
 import std.cosmology.flrw (cosmo.posterior_lineage)
-import std.astronomy.supernovae.tripp_standardization (des_sn5yr_sample_lineage, bs21_dust_fit, sn.des_mass_step, calibration.des_sn5yr_bbc, stat.des_sn5yr_nuisance_marginal)
+import std.astronomy.supernovae.tripp_standardization (
+    des_sn5yr_sample_lineage,
+    bs21_dust_fit,
+    sn.des_mass_step,
+    calibration.des_sn5yr_bbc,
+    stat.des_sn5yr_nuisance_marginal
+)
 
 roles sn {
-  rigault_mass_step: mag "Low-mass minus high-mass standardized magnitude; the high-mass host is the reference."
-  local_ssfr_step: mag "High local sSFR minus low local sSFR standardized magnitude; the low local sSFR environment is the reference."
+  rigault_mass_step: mag
+      "Low-mass minus high-mass standardized magnitude; the high-mass host is the reference."
+  local_ssfr_step: mag
+      "High local sSFR minus low local sSFR standardized magnitude; the low local sSFR environment is the reference."
   local_ssfr_high_mb: mag "Standardized B magnitude for the high local sSFR class."
   local_ssfr_low_mb: mag "Standardized B magnitude for the low local sSFR class."
-  progenitor_age_step: mag "Young minus old standardized magnitude at fixed host mass for a specified progenitor-age split."
+  progenitor_age_step: mag
+      "Young minus old standardized magnitude at fixed host mass for a specified progenitor-age split."
 }
 
-assumption calibration.rigault_local_ssfr: CalibrationAndInstrument "Use the Nearby Supernova Factory SALT2.4 sample and probability of log10(local sSFR / yr^-1) > -10.8 from H-alpha and stellar mass within projected 1 kpc."
+assumption calibration.rigault_local_ssfr: CalibrationAndInstrument
+    "Use the Nearby Supernova Factory SALT2.4 sample and probability of log10(local sSFR / yr^-1) > -10.8 from H-alpha and stellar mass within projected 1 kpc."
 
-assumption stat.rigault_local_step_fit: StatisticalModel "Fit the local sSFR class probability jointly with linear stretch and colour corrections, with no global host-mass term."
+assumption stat.rigault_local_step_fit: StatisticalModel
+    "Fit the local sSFR class probability jointly with linear stretch and colour corrections, with no global host-mass term."
 
-assumption stat.rigault_joint_host_fit: StatisticalModel "Fit both the local sSFR class probability and the probability that log10(global stellar mass / Msun) exceeds 10, along with SALT2.4 corrections as in Rigault §4.3. The two step estimates have shared fit uncertainty."
+assumption stat.rigault_joint_host_fit: StatisticalModel
+    "Fit both the local sSFR class probability and the probability that log10(global stellar mass / Msun) exceeds 10, along with SALT2.4 corrections as in Rigault §4.3. The two step estimates have shared fit uncertainty."
 
-assumption stat.rigault_step_marginal: StatisticalModel "Use the quoted uncertainty for one fitted Table 3 coordinate as a Gaussian marginal."
+assumption stat.rigault_step_marginal: StatisticalModel
+    "Use the quoted uncertainty for one fitted Table 3 coordinate as a Gaussian marginal."
 
-assumption ontology.local_ssfr_age_response: PhysicalOntology "At fixed host mass, supply the difference in young-progenitor fraction between the high and low local sSFR classes, and attribute the residual class contrast to the two-age luminosity difference. Dust, selection and other class-dependent residuals must be controlled."
+assumption ontology.local_ssfr_age_response: PhysicalOntology
+    "At fixed host mass, supply the difference in young-progenitor fraction between the high and low local sSFR classes, and attribute the residual class contrast to the two-age luminosity difference. Dust, selection and other class-dependent residuals must be controlled."
 
-release rigault_nearby_sn_factory: "Rigault et al. Table 1, Nearby Supernova Factory Hubble-flow sample."
+release rigault_nearby_sn_factory:
+    "Rigault et al. Table 1, Nearby Supernova Factory Hubble-flow sample."
 
 inference rigault_environment_fit_lineage: cosmo.posterior_lineage {
   derived from rigault_nearby_sn_factory
@@ -32,26 +47,31 @@ inference rigault_environment_fit_lineage: cosmo.posterior_lineage {
 inference rigault_local_step: sn.local_ssfr_step = 0.163 +- 0.029 mag {
   assuming stat.rigault_step_marginal
   derived from rigault_environment_fit_lineage
-  conditioned on rigault_local_fit requires calibration.rigault_local_ssfr, stat.rigault_local_step_fit
+  conditioned on rigault_local_fit requires calibration.rigault_local_ssfr,
+      stat.rigault_local_step_fit
 }
 
 inference rigault_joint_local_step: sn.local_ssfr_step = 0.129 +- 0.032 mag {
   assuming stat.rigault_step_marginal
   derived from rigault_environment_fit_lineage
-  conditioned on rigault_joint_fit requires calibration.rigault_local_ssfr, stat.rigault_joint_host_fit
+  conditioned on rigault_joint_fit requires calibration.rigault_local_ssfr,
+      stat.rigault_joint_host_fit
 }
 
 inference rigault_joint_mass_step: sn.rigault_mass_step = 0.064 +- 0.029 mag {
   assuming stat.rigault_step_marginal
   derived from rigault_environment_fit_lineage
-  conditioned on rigault_joint_fit requires calibration.rigault_local_ssfr, stat.rigault_joint_host_fit
+  conditioned on rigault_joint_fit requires calibration.rigault_local_ssfr,
+      stat.rigault_joint_host_fit
 }
 
 -- Vincenzi et al. 2401.02945v2, Table 8, data rows.
 -- These reprocess the same sample as the nominal P21(M*) fit (gamma=0.038 mag).
-assumption stat.des_sn5yr_no_dust_g10: StatisticalModel "Use the G10 intrinsic scatter bias-correction simulation, without the host-dependent dust model."
+assumption stat.des_sn5yr_no_dust_g10: StatisticalModel
+    "Use the G10 intrinsic scatter bias-correction simulation, without the host-dependent dust model."
 
-assumption stat.des_sn5yr_bs21_variant: StatisticalModel "Use the original Brout–Scolnic dust parameters for the bias-correction simulation."
+assumption stat.des_sn5yr_bs21_variant: StatisticalModel
+    "Use the original Brout–Scolnic dust parameters for the bias-correction simulation."
 
 inference des_sn5yr_g10_gamma: sn.des_mass_step = 0.055 +- 0.009 mag {
   assuming stat.des_sn5yr_nuisance_marginal
@@ -68,9 +88,13 @@ inference des_sn5yr_bs21_gamma: sn.des_mass_step = 0.026 +- 0.008 mag {
 rule local_ssfr_contrast: (sn.local_ssfr_high_mb, sn.local_ssfr_low_mb) -> sn.local_ssfr_step
   = local_ssfr_high_mb - local_ssfr_low_mb
 
-role sn.young_fraction_contrast "Young progenitor fraction in the high local sSFR class minus the fraction in the low local sSFR class, at fixed mass."
+role sn.young_fraction_contrast
+    "Young progenitor fraction in the high local sSFR class minus the fraction in the low local sSFR class, at fixed mass."
 
-rule local_ssfr_from_age_mixture: (sn.progenitor_age_step, sn.young_fraction_contrast) -> sn.local_ssfr_step
+rule local_ssfr_from_age_mixture: (
+    sn.progenitor_age_step,
+    sn.young_fraction_contrast
+) -> sn.local_ssfr_step
   requires ontology.local_ssfr_age_response
   valid when young_fraction_contrast > 0
   valid when young_fraction_contrast <= 1

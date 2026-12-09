@@ -31,7 +31,8 @@ compare srm2490_low_rate_marginal: srm2490_viscosity_at_0p001_per_second ~ rate_
   by gaussian_ldlt
 
 -- The same rheometer series supplies both values. A pooled chi-square requires cross-rate covariance.
-compare srm2490_independent_endpoints_refused: srm2490_viscosity_at_0p001_per_second, srm2490_viscosity_at_100_per_second ~ rate_independent_viscosity
+compare srm2490_independent_endpoints_refused: srm2490_viscosity_at_0p001_per_second,
+    srm2490_viscosity_at_100_per_second ~ rate_independent_viscosity
   at viscosity = 98 Pa*s
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence

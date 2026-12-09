@@ -4,20 +4,26 @@ import std.astronomy.ladder.parallax (stat.box_bound_modeling)
 
 role age.globular_cluster: Gyr
 
-assumption calibration.cluster_clock: CalibrationAndInstrument "Valcin stellar evolution and CMD ages trace elapsed proper time"
+assumption calibration.cluster_clock: CalibrationAndInstrument
+    "Valcin stellar evolution and CMD ages trace elapsed proper time"
 
 def age_kernel(x, om) = 2 * x^2 / sqrt(om + (1 - om) * x^6)
 
 def flat_age(h: km/s/Mpc, om): Gyr = integral(x in range(0, 1), age_kernel(x, om)) / h
 
-assumption regime.flat_matter_lambda_age: RegimeApproximation "Use the cosmic proper time in a spatially flat matter-plus-Lambda background with radiation neglected."
+assumption regime.flat_matter_lambda_age: RegimeApproximation
+    "Use the cosmic proper time in a spatially flat matter-plus-Lambda background with radiation neglected."
 
 -- Integrate the same age kernel up to a = 1/(1+z), using the asinh primitive.
 def flat_age_at_redshift(h: km/s/Mpc, om, z): Gyr =
-  if h > 0 km/s/Mpc and 0 < om <= 1 and z >= 0 then
-    if om == 1 then 2 / (3 * h * (1 + z)^(3 / 2)) else
-      let x = sqrt((1 - om) / om) / (1 + z)^(3 / 2) in ln(x + sqrt(1 + x^2)) / (3 / 2 * h * sqrt(1 - om))
-  else 1 Gyr / 0
+    if h > 0 km/s/Mpc and 0 < om <= 1 and z >= 0 then
+        if om == 1 then
+            2 / (3 * h * (1 + z)^(3 / 2))
+        else
+            let x = sqrt((1 - om) / om) / (1 + z)^(3 / 2) in
+            ln(x + sqrt(1 + x^2)) / (3 / 2 * h * sqrt(1 - om))
+    else
+        1 Gyr / 0
 
 -- Partial cluster-level lineage: NGC 6397 is one of the 36–38 metal-poor
 -- clusters in Valcin 2021 Table 6 and the reused HST catalogue metallicity cut
@@ -37,7 +43,8 @@ inference valcin_2021_gc_age: age.globular_cluster = 13.32 +- 0.1 Gyr {
   conditioned on stellar_age requires calibration.cluster_clock
 }
 
-assumption stat.valcin_2026_intrinsic_dispersion: StatisticalModel "The 0.25 Gyr Gaussian width follows Valcin et al. (2026), Eq. (3.3), using the intrinsic dispersion of the oldest age-mixture component as the uncertainty scale."
+assumption stat.valcin_2026_intrinsic_dispersion: StatisticalModel
+    "The 0.25 Gyr Gaussian width follows Valcin et al. (2026), Eq. (3.3), using the intrinsic dispersion of the oldest age-mixture component as the uncertainty scale."
 
 -- arXiv:2603.04872 v1, Eq. (3.3), old metal-poor component, before formation delay.
 inference valcin_2026_gc_age: age.globular_cluster = 13.61 +- 0.25 Gyr {

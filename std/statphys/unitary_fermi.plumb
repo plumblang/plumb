@@ -6,11 +6,14 @@
 -- https://arxiv.org/pdf/1110.3309
 -- Authors' tabulation: https://www.rle.mit.edu/uqg/Fig4.dat (numeric observations).
 assumptions CalibrationAndInstrument {
-  calibration.ku_density_profiles "Ku et al. calibrate absorption on a noninteracting gas and reconstruct density and pressure from the same trapped profiles."
-  calibration.ku_virial_reference "The integration for temperature starts in the hot virial regime; the tabulation is conditioned on that reference."
+  calibration.ku_density_profiles
+      "Ku et al. calibrate absorption on a noninteracting gas and reconstruct density and pressure from the same trapped profiles."
+  calibration.ku_virial_reference
+      "The integration for temperature starts in the hot virial regime; the tabulation is conditioned on that reference."
 }
 
-assumption regime.ku_third_virial: RegimeApproximation "Homogeneous balanced unitary gas in local equilibrium; truncate both interacting and ideal fugacity series through z cubed."
+assumption regime.ku_third_virial: RegimeApproximation
+    "Homogeneous balanced unitary gas in local equilibrium; truncate both interacting and ideal fugacity series through z cubed."
 
 -- Columns: beta*mu, n(mu,T)/n0(mu,T), P(mu,T)/P0(mu,T) from Fig4.dat.
 -- All 77 central-value rows, in publication order. Error columns are sparse and
@@ -110,7 +113,8 @@ def ideal_b3 = 1 / (9 * sqrt(3))
 
 def virial_pressure_ratio(z) = (1 + ku_b2 * z + ku_b3 * z^2) / (1 + ideal_b2 * z + ideal_b3 * z^2)
 
-def virial_density_ratio(z) = (1 + 2 * ku_b2 * z + 3 * ku_b3 * z^2) / (1 + 2 * ideal_b2 * z + 3 * ideal_b3 * z^2)
+def virial_density_ratio(z) =
+    (1 + 2 * ku_b2 * z + 3 * ku_b3 * z^2) / (1 + 2 * ideal_b2 * z + 3 * ideal_b3 * z^2)
 
 claim dilute_density_limit: virial_density_ratio(0) == 1
   assuming regime.ku_third_virial
@@ -139,20 +143,23 @@ inference ku_hot_virial_reference: unitary_eos.virial_scale_reference {
 
 -- Last row with all three error columns populated, beta*mu = -0.6698821
 -- (+/- 0.02971506). Both ratios also share uncertainty in that coordinate.
-assumption stat.ku_marginal: StatisticalModel "Treat a plotted single-axis error as a Gaussian marginal at the nominal coordinate."
+assumption stat.ku_marginal: StatisticalModel
+    "Treat a plotted single-axis error as a Gaussian marginal at the nominal coordinate."
 
 inference ku_density_at_last_error_bar: unitary_eos.density_ratio {
   value 1.594591
   noise gaussian(sigma = 0.05411176) assuming stat.ku_marginal
   derived from ku_profile_series, ku_hot_virial_reference
-  conditioned on figure_four requires calibration.ku_density_profiles, calibration.ku_virial_reference
+  conditioned on figure_four requires calibration.ku_density_profiles,
+      calibration.ku_virial_reference
 }
 
 inference ku_pressure_at_last_error_bar: unitary_eos.pressure_ratio {
   value 1.30595
   noise gaussian(sigma = 0.04613791) assuming stat.ku_marginal
   derived from ku_profile_series, ku_hot_virial_reference
-  conditioned on figure_four requires calibration.ku_density_profiles, calibration.ku_virial_reference
+  conditioned on figure_four requires calibration.ku_density_profiles,
+      calibration.ku_virial_reference
 }
 
 -- Row 77 has no published pressure error. Shared origin blocks an independent score
@@ -160,7 +167,8 @@ inference ku_pressure_at_last_error_bar: unitary_eos.pressure_ratio {
 inference ku_reconstructed_hot_pressure: unitary_eos.pressure_ratio {
   value ku_pressure_at_minimum_fugacity
   derived from ku_profile_series, ku_hot_virial_reference
-  conditioned on figure_four requires calibration.ku_density_profiles, calibration.ku_virial_reference
+  conditioned on figure_four requires calibration.ku_density_profiles,
+      calibration.ku_virial_reference
 }
 
 prediction ku_reference_curve_at_hot_coordinate: unitary_eos.pressure_ratio {
@@ -176,4 +184,5 @@ def ku_lowest_scaled_pressure = 0.3799432
 
 def ku_compressibility_at_lowest_pressure = 2.655974
 
-assumption regime.unitary_ground_state: RegimeApproximation "At zero temperature a balanced unitary gas has P proportional to n^(5/3), so scaled compressibility times scaled pressure is one."
+assumption regime.unitary_ground_state: RegimeApproximation
+    "At zero temperature a balanced unitary gas has P proportional to n^(5/3), so scaled compressibility times scaled pressure is one."

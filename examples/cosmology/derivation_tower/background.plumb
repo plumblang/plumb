@@ -7,4 +7,3 @@ def rvm_inverse_hubble(z, om, nu) = 1 / sqrt(rvm_e2(z, om, nu))
 
 -- Comoving distance from lo to hi in units of c / H0.
 def rvm_chi(lo, hi, om, nu) = integral(u in range(lo, hi), rvm_inverse_hubble(u, om, nu))
-

@@ -7,14 +7,18 @@ roles orbital {
   mass_ratio_b_over_a "Binary component mass ratio M_B / M_A."
 }
 
-assumption regime.newtonian_binary_reflex: RegimeApproximation "Both positive Doppler semi-amplitudes trace one Newtonian two-body orbit."
+assumption regime.newtonian_binary_reflex: RegimeApproximation
+    "Both positive Doppler semi-amplitudes trace one Newtonian two-body orbit."
 
 -- Wilson (1941), ApJ 93, 29, Eqs. (1)–(2), doi:10.1086/144239.
 -- In the binary barycentric frame the momentum projections are equal and opposite.
 -- The common line-of-sight projection cancels for nonzero semi-amplitudes.
 def sb2_mass_ratio(k_a: km/s, k_b: km/s): Dimensionless = k_a / k_b
 
-rule mass_ratio_from_rv_semiamplitudes: (orbital.rv_semiamplitude_a, orbital.rv_semiamplitude_b) -> orbital.mass_ratio_b_over_a
+rule mass_ratio_from_rv_semiamplitudes: (
+    orbital.rv_semiamplitude_a,
+    orbital.rv_semiamplitude_b
+) -> orbital.mass_ratio_b_over_a
   requires regime.newtonian_binary_reflex
   valid when rv_semiamplitude_a > 0 km/s
   valid when rv_semiamplitude_b > 0 km/s

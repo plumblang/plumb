@@ -11,19 +11,25 @@ roles annihilation {
 }
 
 assumptions PhysicalOntology {
-  ontology.self_conjugate_halo_dm "The particle is its own antiparticle and accounts for the entire inferred dark matter density of each dwarf."
+  ontology.self_conjugate_halo_dm
+      "The particle is its own antiparticle and accounts for the entire inferred dark matter density of each dwarf."
   ontology.pure_bb_annihilation "Every annihilation produces a bottom quark and antiquark."
 }
 
 assumptions RegimeApproximation {
-  regime.steady_s_wave_annihilation "Annihilation is steady with the same velocity-independent sigma v throughout all dwarf halos."
-  regime.fermi_lat_2015_dwarf_bb_spectrum "Use the prompt photon yield per bottom-quark pair from the release's DMFIT spectra based on Pythia 8.165."
-  regime.fermi_dwarf_j_factors "Use the release's spatially extended Navarro–Frenk–White halo profiles and the stellar-kinematic J-factors in Table I, integrated within 0.5 degrees of each dwarf."
+  regime.steady_s_wave_annihilation
+      "Annihilation is steady with the same velocity-independent sigma v throughout all dwarf halos."
+  regime.fermi_lat_2015_dwarf_bb_spectrum
+      "Use the prompt photon yield per bottom-quark pair from the release's DMFIT spectra based on Pythia 8.165."
+  regime.fermi_dwarf_j_factors
+      "Use the release's spatially extended Navarro–Frenk–White halo profiles and the stellar-kinematic J-factors in Table I, integrated within 0.5 degrees of each dwarf."
 }
 
-assumption calibration.fermi_dwarf_pass8: CalibrationAndInstrument "Use the six-year Pass 8 LAT event selection, instrument response and fitted diffuse and point-source backgrounds."
+assumption calibration.fermi_dwarf_pass8: CalibrationAndInstrument
+    "Use the six-year Pass 8 LAT event selection, instrument response and fitted diffuse and point-source backgrounds."
 
-assumption stat.fermi_dwarf_profile_limit: StatisticalModel "At each fixed mass, profile the 15 J-factors with Eq. (3), using log-normal fits to the Martinez (2015) stellar-kinematic posteriors to approximate sampling distributions for the measured J-factors. The one-sided 95% endpoint uses a profile log-likelihood drop of 2.71/2. It includes statistical J-factor uncertainty. Changes of halo profile, diffuse background model and LAT response were assessed separately in the paper."
+assumption stat.fermi_dwarf_profile_limit: StatisticalModel
+    "At each fixed mass, profile the 15 J-factors with Eq. (3), using log-normal fits to the Martinez (2015) stellar-kinematic posteriors to approximate sampling distributions for the measured J-factors. The one-sided 95% endpoint uses a profile log-likelihood drop of 2.71/2. It includes statistical J-factor uncertainty. Changes of halo profile, diffuse background model and LAT response were assessed separately in the paper."
 
 artifact fermi_lat_2015_dwarf_bb_axes: Axes
   from "data/fermi_lat_2015_dwarf_bb.axes.json"
@@ -38,14 +44,22 @@ inference fermi_lat_2015_dwarf_bb_limit: Vector[fermi_lat_2015_dwarf_bb_axes, cm
   value fermi_lat_2015_dwarf_bb_curve["upper_limit"]
   select model coordinate fermi_lat_2015_dwarf_bb_curve["rest_energy"] == annihilation.rest_energy
   noise published_limit(confidence = 0.95) assuming stat.fermi_dwarf_profile_limit
-  derived from benchmark.fermi_pass8_six_year_dwarf_photons, benchmark.martinez_dwarf_stellar_kinematics
-  conditioned on fermi_lat_2015_dwarf_bb_fit requires ontology.self_conjugate_halo_dm, ontology.pure_bb_annihilation, regime.steady_s_wave_annihilation, regime.fermi_lat_2015_dwarf_bb_spectrum, regime.fermi_dwarf_j_factors, calibration.fermi_dwarf_pass8 valid when predicted >= 0 cm^3/s
+  derived from benchmark.fermi_pass8_six_year_dwarf_photons,
+      benchmark.martinez_dwarf_stellar_kinematics
+  conditioned on fermi_lat_2015_dwarf_bb_fit requires ontology.self_conjugate_halo_dm,
+      ontology.pure_bb_annihilation,
+      regime.steady_s_wave_annihilation,
+      regime.fermi_lat_2015_dwarf_bb_spectrum,
+      regime.fermi_dwarf_j_factors,
+      calibration.fermi_dwarf_pass8 valid when predicted >= 0 cm^3/s
 }
 
 theory steady_bb_annihilation {
   mass_energy: GeV
   rate_coefficient: cm^3/s
-  assume ontology.self_conjugate_halo_dm, ontology.pure_bb_annihilation, regime.steady_s_wave_annihilation
+  assume ontology.self_conjugate_halo_dm,
+      ontology.pure_bb_annihilation,
+      regime.steady_s_wave_annihilation
   predict annihilation.rest_energy = mass_energy
   predict annihilation.sigma_v = rate_coefficient
 }

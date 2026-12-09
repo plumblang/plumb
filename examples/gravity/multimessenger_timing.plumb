@@ -6,7 +6,8 @@ import std.astronomy.sirens.gw170817 (gw170817_fixed_sky_distance)
 -- 26 Mpc is the lower endpoint of the GW luminosity distance's 90% credible interval.
 -- Use it as a fixed path length in the low-redshift approximation.
 -- The assumed 0 to 10 s emission window is in observer time, where a source-frame lag scales by 1 + z.
-assumption regime.gw170817_timing_scenario: RegimeApproximation "Use a 26 Mpc propagation distance and a 0 to 10 s observer-frame emission lag."
+assumption regime.gw170817_timing_scenario: RegimeApproximation
+    "Use a 26 Mpc propagation distance and a 0 to 10 s observer-frame emission lag."
 
 def scenario_distance = 26 Mpc
 
@@ -18,16 +19,27 @@ def arrival_lag_low = gw170817_arrival_lag_estimate - gw170817_arrival_lag_sigma
 
 def arrival_lag_high = gw170817_arrival_lag_estimate + gw170817_arrival_lag_sigma
 
-def speed_offset_from_lags(arrival: s, emission: s): Dimensionless = (arrival - emission) / (scenario_distance / c)
+def speed_offset_from_lags(arrival: s, emission: s): Dimensionless =
+    (arrival - emission) / (scenario_distance / c)
 
 -- Invert the first-order arrival-lag rule over the one-sigma timing budget (chi2 <= 1).
-claim slower_gw_endpoint: forall arrival in [arrival_lag_low, arrival_lag_high], forall emission in [min_emission_lag, max_emission_lag], speed_offset_from_lags(arrival, emission) >= -3.106e-15
-  assuming regime.nearby_multimessenger_propagation, regime.gw170817_timing_scenario, calibration.gw170817_geocentric_timing, stat.gw170817_lag_gaussian
+claim slower_gw_endpoint: forall arrival in [arrival_lag_low, arrival_lag_high],
+    forall emission in [min_emission_lag, max_emission_lag],
+        speed_offset_from_lags(arrival, emission) >= -3.106e-15
+  assuming regime.nearby_multimessenger_propagation,
+      regime.gw170817_timing_scenario,
+      calibration.gw170817_geocentric_timing,
+      stat.gw170817_lag_gaussian
   expect conditional_result
   by interval_enclosure
 
-claim faster_gw_endpoint: forall arrival in [arrival_lag_low, arrival_lag_high], forall emission in [min_emission_lag, max_emission_lag], speed_offset_from_lags(arrival, emission) <= 6.689e-16
-  assuming regime.nearby_multimessenger_propagation, regime.gw170817_timing_scenario, calibration.gw170817_geocentric_timing, stat.gw170817_lag_gaussian
+claim faster_gw_endpoint: forall arrival in [arrival_lag_low, arrival_lag_high],
+    forall emission in [min_emission_lag, max_emission_lag],
+        speed_offset_from_lags(arrival, emission) <= 6.689e-16
+  assuming regime.nearby_multimessenger_propagation,
+      regime.gw170817_timing_scenario,
+      calibration.gw170817_geocentric_timing,
+      stat.gw170817_lag_gaussian
   expect conditional_result
   by interval_enclosure
 

@@ -8,20 +8,32 @@ roles hd140283 {
   formation_delay: Gyr "Cosmic proper time from the Big Bang to formation of HD 140283."
 }
 
-assumption calibration.bond_2013_fgs: CalibrationAndInstrument "Use HST/FGS absolute parallax 17.15 ± 0.14 mas, apparent V = 7.205 ± 0.02 mag and E(B−V) = 0.000 ± 0.002 mag (Bond et al. Table 1)."
-assumption regime.bond_2013_victoria: RegimeApproximation "Use the University of Victoria tracks of Bond et al. §4 and Fig. 1 (13.4, 13.9 and 14.4 Gyr plotted), with Y = 0.250, helium settling, the paper's reaction rates, convection and opacity prescription. The tabulation does not bound changes to the stellar microphysics."
-assumption calibration.bond_2013_abundances: CalibrationAndInstrument "Fix the infrared-flux temperature to 5777 K, surface [Fe/H] to −2.40 and [O/H] to −1.67 dex ([O/Fe] approximately +0.7); adopt initial [Fe/H] = −2.3 and [O/H] = −1.54 after the diffusion corrections, with solar log N(O) = 8.69."
-assumption regime.hd140283_cosmic_clock: RegimeApproximation "For the nearby halo star, use present-epoch cosmic proper time and neglect the difference between stellar and background clock rates."
+assumption calibration.bond_2013_fgs: CalibrationAndInstrument
+    "Use HST/FGS absolute parallax 17.15 ± 0.14 mas, apparent V = 7.205 ± 0.02 mag and E(B−V) = 0.000 ± 0.002 mag (Bond et al. Table 1)."
+
+assumption regime.bond_2013_victoria: RegimeApproximation
+    "Use the University of Victoria tracks of Bond et al. §4 and Fig. 1 (13.4, 13.9 and 14.4 Gyr plotted), with Y = 0.250, helium settling, the paper's reaction rates, convection and opacity prescription. The tabulation does not bound changes to the stellar microphysics."
+
+assumption calibration.bond_2013_abundances: CalibrationAndInstrument
+    "Fix the infrared-flux temperature to 5777 K, surface [Fe/H] to −2.40 and [O/H] to −1.67 dex ([O/Fe] approximately +0.7); adopt initial [Fe/H] = −2.3 and [O/H] = −1.54 after the diffusion corrections, with solar log N(O) = 8.69."
+
+assumption regime.hd140283_cosmic_clock: RegimeApproximation
+    "For the nearby halo star, use present-epoch cosmic proper time and neglect the difference between stellar and background clock rates."
 
 -- Only parallax, photometry and extinction enter the conditional 0.31 Gyr width.
 -- Table 1's approximate 0.80 Gyr total includes extra terms and assumes no correlations.
 inference bond_2013_hd140283_age: hd140283.elapsed_age = 14.46 +- 0.31 Gyr {
   assuming stat.gaussian_compressed
   derived from benchmark.bond_2013_hd140283
-  conditioned on bond_2013_isochrone requires calibration.bond_2013_fgs, calibration.bond_2013_abundances, regime.bond_2013_victoria
+  conditioned on bond_2013_isochrone requires calibration.bond_2013_fgs,
+      calibration.bond_2013_abundances,
+      regime.bond_2013_victoria
 }
 
-rule hd140283_age_since_formation: (hd140283.cosmic_age, hd140283.formation_delay) -> hd140283.elapsed_age
+rule hd140283_age_since_formation: (
+    hd140283.cosmic_age,
+    hd140283.formation_delay
+) -> hd140283.elapsed_age
   requires regime.hd140283_cosmic_clock
   valid when cosmic_age > 0 Gyr
   valid when formation_delay > 0 Gyr

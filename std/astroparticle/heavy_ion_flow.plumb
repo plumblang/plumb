@@ -1,9 +1,11 @@
 -- ALICE, Phys. Lett. B 869 (2025) 139855, doi:10.1016/j.physletb.2025.139855.
 -- Transcribed all nine bins from HEPData Table 1b, doi:10.17182/hepdata.165380.v1/t2.
 -- The deposited submission specifies CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
-assumption calibration.alice_2025_elliptic_flow_selection: CalibrationAndInstrument "ALICE V0 centrality percentiles of the corresponding inelastic cross section, with charged tracks at |eta| < 0.8 and 0.2 < pT < 3 GeV/c. The four-particle cumulant has no pseudorapidity gap."
+assumption calibration.alice_2025_elliptic_flow_selection: CalibrationAndInstrument
+    "ALICE V0 centrality percentiles of the corresponding inelastic cross section, with charged tracks at |eta| < 0.8 and 0.2 < pT < 3 GeV/c. The four-particle cumulant has no pseudorapidity gap."
 
-assumption calibration.alice_2025_flow_systematic_excursion: CalibrationAndInstrument "For sensitivity, allow one reported systematic uncertainty in either direction in each bin. The half-width is the systematic estimate from the analysis variations in Sec. 3."
+assumption calibration.alice_2025_flow_systematic_excursion: CalibrationAndInstrument
+    "For sensitivity, allow one reported systematic uncertainty in either direction in each bin. The half-width is the systematic estimate from the analysis variations in Sec. 3."
 
 -- Columns are centrality percentile edges, then dimensionless v2{4}, statistical and systematic errors
 -- for 5.44 TeV Xe–Xe followed by 5.02 TeV Pb–Pb, both at the stated energy per nucleon pair.
@@ -19,22 +21,43 @@ table alice_2025_v2_4(centrality_lo, centrality_hi, xe, xe_stat, xe_sys, pb, pb_
   | c50_60 => 50, 60, 0.071673, 0.000995, 0.00054, 0.083833, 0.00008, 0.00091
 
 -- Eq. (5) on the nonnegative real v2{4} branch.
-def elliptic_four_particle_cumulant(v2_four): Dimensionless = if v2_four >= 0 then -v2_four^4 else 1 / 0
+def elliptic_four_particle_cumulant(v2_four): Dimensionless =
+    if v2_four >= 0 then -v2_four^4 else 1 / 0
 
 -- Monotonicity of -v^4 on v >= 0 puts the upper endpoint at the smallest allowed v.
 -- A test of c2{4} = 0 would need the null sampling distribution of the raw cumulant.
-def elliptic_four_particle_cumulant_upper(v2_four, stat_error, sys_error): Dimensionless = if v2_four >= 0 and stat_error >= 0 and sys_error >= 0 then elliptic_four_particle_cumulant(max(0, v2_four - 3 * stat_error - sys_error)) else 1 / 0
+def elliptic_four_particle_cumulant_upper(v2_four, stat_error, sys_error): Dimensionless =
+    if v2_four >= 0 and stat_error >= 0 and sys_error >= 0 then
+        elliptic_four_particle_cumulant(max(0, v2_four - 3 * stat_error - sys_error))
+    else
+        1 / 0
 
-def alice_2025_xe_negative_cumulant_bins = sum(row in alice_2025_v2_4, if elliptic_four_particle_cumulant_upper(row["xe"], row["xe_stat"], row["xe_sys"]) < 0 then 1 else 0)
+def alice_2025_xe_negative_cumulant_bins =
+    sum(
+        row in alice_2025_v2_4,
+        if elliptic_four_particle_cumulant_upper(row["xe"], row["xe_stat"], row["xe_sys"]) < 0 then
+            1
+        else
+            0
+    )
 
-def alice_2025_pb_negative_cumulant_bins = sum(row in alice_2025_v2_4, if elliptic_four_particle_cumulant_upper(row["pb"], row["pb_stat"], row["pb_sys"]) < 0 then 1 else 0)
+def alice_2025_pb_negative_cumulant_bins =
+    sum(
+        row in alice_2025_v2_4,
+        if elliptic_four_particle_cumulant_upper(row["pb"], row["pb_stat"], row["pb_sys"]) < 0 then
+            1
+        else
+            0
+    )
 
 claim alice_2025_xe_negative_four_particle_cumulant: alice_2025_xe_negative_cumulant_bins == 9
-  assuming calibration.alice_2025_elliptic_flow_selection, calibration.alice_2025_flow_systematic_excursion
+  assuming calibration.alice_2025_elliptic_flow_selection,
+      calibration.alice_2025_flow_systematic_excursion
   expect conditional_result
   by exact_rational
 
 claim alice_2025_pb_negative_four_particle_cumulant: alice_2025_pb_negative_cumulant_bins == 9
-  assuming calibration.alice_2025_elliptic_flow_selection, calibration.alice_2025_flow_systematic_excursion
+  assuming calibration.alice_2025_elliptic_flow_selection,
+      calibration.alice_2025_flow_systematic_excursion
   expect conditional_result
   by exact_rational

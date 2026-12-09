@@ -36,7 +36,8 @@ assumptions CalibrationAndInstrument {
 assumptions StatisticalModel {
   -- Uncorrelated noise dominates the standard uncertainty of the 28-comparison mean.
   stat.gaussian_qhe_comparison "Gaussian uncertainty on weighted Hall comparison"
-  stat.gaussian_gap_ratio "Approximate each quoted experimental gap-ratio error as one Gaussian standard deviation."
+  stat.gaussian_gap_ratio
+      "Approximate each quoted experimental gap-ratio error as one Gaussian standard deviation."
   -- The tabulation quotes no uncertainty.
   stat.calorimetry_one_percent "Adopted one-percent Gaussian calorimetry uncertainty"
 }
@@ -44,10 +45,14 @@ assumptions StatisticalModel {
 assumptions RegimeApproximation {
   -- T_c / omega_ln tends to zero.
   regime.bcs_weak_coupling "Instantaneous weak pairing at low critical temperature"
-  regime.sn_pb_low_temperature_gap "Use the near-1 K Sn and Pb gaps as zero-temperature estimates with bulk T_c, following Giaever and Megerle."
-  regime.al_gap_extrapolation "Use Giaever and Megerle's zero-temperature estimate for Al films normalized with the bulk T_c despite the sample-dependent film transitions."
-  regime.eliashberg_leading_correction "Apply the two-parameter trend fitted to numerical Eliashberg gap ratios at fixed material inputs."
-  regime.carbotte_pb_spectrum "Adopt Carbotte's tunnelling-inverted Pb spectral density and Coulomb parameter adjusted to the observed T_c."
+  regime.sn_pb_low_temperature_gap
+      "Use the near-1 K Sn and Pb gaps as zero-temperature estimates with bulk T_c, following Giaever and Megerle."
+  regime.al_gap_extrapolation
+      "Use Giaever and Megerle's zero-temperature estimate for Al films normalized with the bulk T_c despite the sample-dependent film transitions."
+  regime.eliashberg_leading_correction
+      "Apply the two-parameter trend fitted to numerical Eliashberg gap ratios at fixed material inputs."
+  regime.carbotte_pb_spectrum
+      "Adopt Carbotte's tunnelling-inverted Pb spectral density and Coulomb parameter adjusted to the observed T_c."
   -- k_B * T is far above each mode energy.
   regime.classical_equipartition "Heat capacity k_B per mode"
 }
@@ -105,7 +110,9 @@ compare alpha_from_mu_0_is_circular: alpha_codata2022 ~ alpha_from_mu_0_and_r_k
   expect blocked circular_calibration
   by gaussian_ldlt
 
-claim mu_0_closes_on_alpha: 7.2973525642e-3 < 1.25663706127e-6 N/A^2 * c / (2 * R_K) < 7.2973525644e-3
+claim mu_0_closes_on_alpha: 7.2973525642e-3
+    < 1.25663706127e-6 N/A^2 * c / (2 * R_K)
+    < 7.2973525644e-3
   expect conditional_result
   by interval_enclosure
 
@@ -150,7 +157,8 @@ table harmonic_terms(k)
 def harmonic_10: Dimensionless = sum(t in harmonic_terms, 1 / t["k"])
 
 -- The Euler-Mascheroni constant is not a built-in: this point value is checked against the bracket below.
-convention euler_gamma: Dimensionless = 0.5772156649015329 "Euler-Mascheroni constant, adopted 16-digit point value"
+convention euler_gamma: Dimensionless = 0.5772156649015329
+    "Euler-Mascheroni constant, adopted 16-digit point value"
 
 def euler_gamma_upper: Dimensionless = harmonic_10 - ln(10) - 1 / 20 + 1 / 1200
 
@@ -207,7 +215,8 @@ theory bcs_weak {
 theory bcs_strong_coupling extends bcs_weak {
   tc_over_omega_ln in [0.001, 0.25]
   assume regime.eliashberg_leading_correction
-  def gap_ratio: Dimensionless = 3.53 * (1 + 12.5 * tc_over_omega_ln^2 * ln(1 / (2 * tc_over_omega_ln)))
+  def gap_ratio: Dimensionless =
+      3.53 * (1 + 12.5 * tc_over_omega_ln^2 * ln(1 / (2 * tc_over_omega_ln)))
 }
 
 compare aluminium_vs_bcs_weak: giaever_megerle_1961_al ~ bcs_weak
@@ -239,12 +248,15 @@ def sn_tc_over_omega_ln: Dimensionless = 0.3233 / 8.4
 table carbotte_1990_pb(tc_mev, log_phonon_energy_mev, gap_ratio)
   | pb => 0.6198, 4.83, 4.497
 
-def pb_tc_over_omega_ln: Dimensionless = sum(row in carbotte_1990_pb, row["tc_mev"] / row["log_phonon_energy_mev"])
+def pb_tc_over_omega_ln: Dimensionless =
+    sum(row in carbotte_1990_pb, row["tc_mev"] / row["log_phonon_energy_mev"])
 
 def carbotte_pb_gap_ratio: Dimensionless = sum(row in carbotte_1990_pb, row["gap_ratio"])
 
 -- The signed differences quantify the accuracy of the interpolation at these three tabulated points.
-claim aluminium_strong_coupling_table_residual: -0.0017 < bcs_strong_coupling.gap_ratio - 3.535 < -0.0016
+claim aluminium_strong_coupling_table_residual: -0.0017
+    < bcs_strong_coupling.gap_ratio - 3.535
+    < -0.0016
   at tc_over_omega_ln = al_tc_over_omega_ln
   assuming regime.eliashberg_leading_correction
   expect conditional_result
@@ -256,7 +268,9 @@ claim tin_strong_coupling_table_residual: -0.0074 < bcs_strong_coupling.gap_rati
   expect conditional_result
   by interval_enclosure
 
-claim lead_strong_coupling_table_residual: 0.021 < bcs_strong_coupling.gap_ratio - carbotte_pb_gap_ratio < 0.022
+claim lead_strong_coupling_table_residual: 0.021
+    < bcs_strong_coupling.gap_ratio - carbotte_pb_gap_ratio
+    < 0.022
   at tc_over_omega_ln = pb_tc_over_omega_ln
   assuming regime.eliashberg_leading_correction, regime.carbotte_pb_spectrum
   expect conditional_result
@@ -294,18 +308,29 @@ measurement victor_1962_diamond_cp: materials.diamond_cp_298k {
 def debye_integrand(x): Dimensionless = x^4 * exp(-x) / (1 - exp(-x))^2
 
 -- exp(x) / (exp(x) - 1)^2 = sum_k k * exp(-k * x), integrated term by term from x to infinity.
-def debye_tail_term(x, k): Dimensionless = exp(-k * x) * (x^4 + 4 * x^3 / k + 12 * x^2 / k^2 + 24 * x / k^3 + 24 / k^4)
+def debye_tail_term(x, k): Dimensionless =
+    exp(-k * x) * (x^4 + 4 * x^3 / k + 12 * x^2 / k^2 + 24 * x / k^3 + 24 / k^4)
 
-def debye_tail(x): Dimensionless = if x >= 5 then debye_tail_term(x, 1) + debye_tail_term(x, 2) + debye_tail_term(x, 3) + debye_tail_term(x, 4) else 1 / 0
+def debye_tail(x): Dimensionless =
+    if x >= 5 then
+        debye_tail_term(x, 1)
+            + debye_tail_term(x, 2)
+            + debye_tail_term(x, 3)
+            + debye_tail_term(x, 4)
+    else
+        1 / 0
 
 -- The integral of the Debye integrand over [0, x_D] is 4 * pi^4 / 15 minus the tail beyond x_D.
 -- Four terms are kept, so this form is for x_D = Theta_D / T >= 5.
 def debye_integral(x_D): Dimensionless = 4 * pi^4 / 15 - debye_tail(x_D)
 
-def debye_heat_capacity(T: K, theta: K): J/mol/K = if T > 0 K then 9 * R_gas * (T / theta)^3 * debye_integral(theta / T) else 1 J/mol/K / 0
+def debye_heat_capacity(T: K, theta: K): J/mol/K =
+    if T > 0 K then 9 * R_gas * (T / theta)^3 * debye_integral(theta / T) else 1 J/mol/K / 0
 
 -- The series against direct quadrature on [6, 13/2], which contains diamond at room temperature.
-claim debye_series_matches_quadrature: -1e-8 < integral(x in range(6, 13 / 2), debye_integrand(x)) - (debye_tail(6) - debye_tail(13 / 2)) < 1e-8
+claim debye_series_matches_quadrature: -1e-8
+    < integral(x in range(6, 13 / 2), debye_integrand(x)) - (debye_tail(6) - debye_tail(13 / 2))
+    < 1e-8
   assuming math.debye_series_tail
   expect conditional_result
   by certified_quadrature
@@ -323,7 +348,9 @@ claim debye_diamond_2230: 4.071 J/mol/K < debye_heat_capacity(298.15 K, 2230 K) 
   by interval_enclosure
 
 -- Far below Theta_D the tail vanishes and C_V = (12 * pi^4 / 5) * R * (T / Theta_D)^3.
-claim debye_t_cubed_law: 0.999999 * 12 * pi^4 / 5 * R_gas / 50^3 < debye_heat_capacity(44.6 K, 2230 K) < 12 * pi^4 / 5 * R_gas / 50^3
+claim debye_t_cubed_law: 0.999999 * 12 * pi^4 / 5 * R_gas / 50^3
+    < debye_heat_capacity(44.6 K, 2230 K)
+    < 12 * pi^4 / 5 * R_gas / 50^3
   assuming math.debye_series_tail
   expect conditional_result
   by interval_enclosure

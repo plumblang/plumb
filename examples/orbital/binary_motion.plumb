@@ -12,12 +12,14 @@ def capella_reported_q = 0.96653
 
 -- Half a unit in the last printed digit of q. All three entries come from the
 -- same orbital fit, so this check reproduces the nominal value without propagating fit uncertainties.
-claim capella_printed_mass_ratio: abs(sb2_mass_ratio(capella_k_a, capella_k_b) - capella_reported_q) < 5e-6
+claim capella_printed_mass_ratio: abs(sb2_mass_ratio(capella_k_a, capella_k_b) - capella_reported_q)
+    < 5e-6
   assuming regime.newtonian_binary_reflex
   expect conditional_result
   by exact_rational
 
-claim capella_reversed_labels: abs(sb2_mass_ratio(capella_k_b, capella_k_a) - capella_reported_q) < 5e-6
+claim capella_reversed_labels: abs(sb2_mass_ratio(capella_k_b, capella_k_a) - capella_reported_q)
+    < 5e-6
   assuming regime.newtonian_binary_reflex
   expect conflict exact_witness
   by exact_rational

@@ -48,11 +48,18 @@ artifact hamuy_pinto_i_band: Table[mag, mag]
 
 -- Bose & Kumar (2014), ApJ 782 98, doi:10.1088/0004-637X/782/2/98,
 -- Eq. (6): theta_BB = sqrt(f_dered / b_lambda) = xi * theta_ph.
-assumption regime.type_ii_epm: RegimeApproximation "Nearby spherical homologous ejecta with negligible initial radius. Use rest-frame phase and identify physical distance with radius divided by angular radius."
+assumption regime.type_ii_epm: RegimeApproximation
+    "Nearby spherical homologous ejecta with negligible initial radius. Use rest-frame phase and identify physical distance with radius divided by angular radius."
 
-assumption calibration.type_ii_epm_atmosphere: CalibrationAndInstrument "Use an epoch- and band-matched dilution factor, extinction-corrected continuum normalization and a calibrated line-to-photospheric velocity correction."
+assumption calibration.type_ii_epm_atmosphere: CalibrationAndInstrument
+    "Use an epoch- and band-matched dilution factor, extinction-corrected continuum normalization and a calibrated line-to-photospheric velocity correction."
 
-rule type_ii_epm_distance: (type_ii.epm_phase, type_ii.epm_velocity, type_ii.epm_blackbody_angle, type_ii.epm_dilution) -> type_ii.epm_distance
+rule type_ii_epm_distance: (
+    type_ii.epm_phase,
+    type_ii.epm_velocity,
+    type_ii.epm_blackbody_angle,
+    type_ii.epm_dilution
+) -> type_ii.epm_distance
   requires regime.type_ii_epm, calibration.type_ii_epm_atmosphere
   valid when epm_phase > 0 d
   valid when epm_velocity > 0 km/s
@@ -61,13 +68,25 @@ rule type_ii_epm_distance: (type_ii.epm_phase, type_ii.epm_velocity, type_ii.epm
   = epm_velocity * epm_phase * epm_dilution / epm_blackbody_angle
 
 -- de Jaeger et al. (2022), MNRAS 514 4620, doi:10.1093/mnras/stac1661, Eq. (1).
-assumption calibration.type_ii_scm_photometry: CalibrationAndInstrument "Use the 43-day i-band magnitude and colour with consistent Milky Way extinction, K and S corrections. The fitted colour term carries the empirical colour standardization."
+assumption calibration.type_ii_scm_photometry: CalibrationAndInstrument
+    "Use the 43-day i-band magnitude and colour with consistent Milky Way extinction, K and S corrections. The fitted colour term carries the empirical colour standardization."
 
-assumption calibration.type_ii_scm_velocity: CalibrationAndInstrument "Use H-beta absorption and the H-beta sample pivot at the same rest-frame epoch. The day-50 Fe-II catalogue requires a separate line and phase transfer."
+assumption calibration.type_ii_scm_velocity: CalibrationAndInstrument
+    "Use H-beta absorption and the H-beta sample pivot at the same rest-frame epoch. The day-50 Fe-II catalogue requires a separate line and phase transfer."
 
-assumption calibration.type_ii_scm_zero_point: CalibrationAndInstrument "Use a joint i-band zero point and colour/velocity calibration tied to the geometric, Cepheid and TRGB hosts. The Hubble-flow fit requires its stated velocity-flow and distance-redshift prescription."
+assumption calibration.type_ii_scm_zero_point: CalibrationAndInstrument
+    "Use a joint i-band zero point and colour/velocity calibration tied to the geometric, Cepheid and TRGB hosts. The Hubble-flow fit requires its stated velocity-flow and distance-redshift prescription."
 
-rule type_ii_scm_modulus: (type_ii.scm_i, type_ii.scm_absolute_i, type_ii.scm_velocity_ratio, type_ii.scm_color_offset, type_ii.scm_alpha, type_ii.scm_beta) -> type_ii.scm_modulus
-  requires calibration.type_ii_scm_photometry, calibration.type_ii_scm_velocity, calibration.type_ii_scm_zero_point
+rule type_ii_scm_modulus: (
+    type_ii.scm_i,
+    type_ii.scm_absolute_i,
+    type_ii.scm_velocity_ratio,
+    type_ii.scm_color_offset,
+    type_ii.scm_alpha,
+    type_ii.scm_beta
+) -> type_ii.scm_modulus
+  requires calibration.type_ii_scm_photometry,
+      calibration.type_ii_scm_velocity,
+      calibration.type_ii_scm_zero_point
   valid when scm_velocity_ratio > 0
   = scm_i - scm_absolute_i + scm_alpha * log10(scm_velocity_ratio) - scm_beta * scm_color_offset

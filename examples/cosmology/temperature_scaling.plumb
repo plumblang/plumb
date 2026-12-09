@@ -5,14 +5,17 @@ import std.thermo (calibration.fixsen2009_monopole_combination, regime.blackbody
 -- Klimenko et al., Astronomy Letters 46 (2020), doi:10.1134/S1063773720110031, arXiv:2106.00119v1, §6 and Table 2.
 -- The absorber-frame fit uses a uniform cloud, CMB pumping, collisions with H, H2 and He,
 -- and gas-density constraints from C I at a fixed kinetic temperature of 100 K.
-assumption regime.j1705_co_excitation: RegimeApproximation "Klimenko et al. CO excitation model and C I gas constraints for J1705+3543."
+assumption regime.j1705_co_excitation: RegimeApproximation
+    "Klimenko et al. CO excitation model and C I gas constraints for J1705+3543."
 
-assumption stat.j1705_co_reported_interval: StatisticalModel "Use the published asymmetric endpoints as an interval membership criterion."
+assumption stat.j1705_co_reported_interval: StatisticalModel
+    "Use the published asymmetric endpoints as an interval membership criterion."
 
 -- Adopt the tabulated absorber redshift as the cosmological redshift for this check.
 def j1705_redshift: Dimensionless = 2.0377
 
-role cosmo.cmb_temperature_j1705: K "CMB monopole temperature at the J1705+3543 absorber redshift z = 2.0377."
+role cosmo.cmb_temperature_j1705: K
+    "CMB monopole temperature at the J1705+3543 absorber redshift z = 2.0377."
 
 def j1705_cmb_center: K = 8.6 K
 
@@ -38,14 +41,21 @@ def fixsen_t0: K = 2.72548 K
 
 def fixsen_t0_sigma: K = 0.00057 K
 
-claim adiabatic_cmb_in_j1705_reported_interval: forall T0 in [fixsen_t0 - fixsen_t0_sigma, fixsen_t0 + fixsen_t0_sigma], j1705_cmb_lower <= cmb_temperature_from_redshift(T0, j1705_redshift) <= j1705_cmb_upper
-  assuming regime.blackbody_photon_gas, regime.cmb_adiabatic_redshift, calibration.fixsen2009_monopole_combination, regime.j1705_co_excitation, stat.j1705_co_reported_interval
+claim adiabatic_cmb_in_j1705_reported_interval: forall T0 in [fixsen_t0 - fixsen_t0_sigma, fixsen_t0 + fixsen_t0_sigma],
+    j1705_cmb_lower <= cmb_temperature_from_redshift(T0, j1705_redshift) <= j1705_cmb_upper
+  assuming regime.blackbody_photon_gas,
+      regime.cmb_adiabatic_redshift,
+      calibration.fixsen2009_monopole_combination,
+      regime.j1705_co_excitation,
+      stat.j1705_co_reported_interval
   expect conditional_result
   by interval_enclosure
 
 -- A synthetic no-evolution prediction at the adopted present-day temperature.
 claim constant_cmb_in_j1705_reported_interval: j1705_cmb_lower <= fixsen_t0 <= j1705_cmb_upper
-  assuming calibration.fixsen2009_monopole_combination, regime.j1705_co_excitation, stat.j1705_co_reported_interval
+  assuming calibration.fixsen2009_monopole_combination,
+      regime.j1705_co_excitation,
+      stat.j1705_co_reported_interval
   expect conflict exact_witness
   by exact_rational
 

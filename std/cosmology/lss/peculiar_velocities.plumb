@@ -4,15 +4,21 @@
 import std.cosmology.flrw (cosmo.posterior_lineage)
 import std.cosmology.lss.growth (growth.f_sigma8, regime.velocity_index)
 
-assumption calibration.said_2020_field_and_distances: CalibrationAndInstrument "Use the fitted 6dFGSv J-band and SDSS r-band Fundamental Planes, luminosity-dependent bias corrections, 2M++ density and velocity fields and galaxy-fluctuation normalization, and the authors' selection and Malmquist-bias model."
+assumption calibration.said_2020_field_and_distances: CalibrationAndInstrument
+    "Use the fitted 6dFGSv J-band and SDSS r-band Fundamental Planes, luminosity-dependent bias corrections, 2M++ density and velocity fields and galaxy-fluctuation normalization, and the authors' selection and Malmquist-bias model."
 
-assumption stat.said_2020_local_growth_gaussian: StatisticalModel "Approximate the joint 6dFGSv and SDSS f sigma_8 summary as Gaussian with its published spread after the 2M++ amplitude conversion. The summary does not specify a covariance with separately fitted bulk-flow or density observables."
+assumption stat.said_2020_local_growth_gaussian: StatisticalModel
+    "Approximate the joint 6dFGSv and SDSS f sigma_8 summary as Gaussian with its published spread after the 2M++ amplitude conversion. The summary does not specify a covariance with separately fitted bulk-flow or density observables."
 
 -- Carrick et al. 2M++ supplies both predicted velocities and the galaxy density normalization.
 -- The 2M++ density catalogue incorporates SDSS DR7 redshifts (Lavaux and Hudson 2011, Section 2).
 -- GW170817 and H0DN also use this reconstruction for the flow at NGC 4993.
 inference said_2020_velocity_catalogues: cosmo.posterior_lineage {
-  derived from benchmark.sixdf_redshift_survey, benchmark.springob2014_6df_ngc4993_flow, benchmark.sdss_fundamental_plane, benchmark.sdss_dr7_galaxy_redshifts, benchmark.carrick2015_ngc4993_flow
+  derived from benchmark.sixdf_redshift_survey,
+      benchmark.springob2014_6df_ngc4993_flow,
+      benchmark.sdss_fundamental_plane,
+      benchmark.sdss_dr7_galaxy_redshifts,
+      benchmark.carrick2015_ngc4993_flow
 }
 
 artifact said_2020_axes: Axes
@@ -32,5 +38,6 @@ inference said_2020_fsigma8: Vector[said_2020_axes, Dimensionless] {
   value said_2020_values["value"]
   noise gaussian(cov = said_2020_cov) assuming stat.said_2020_local_growth_gaussian
   derived from said_2020_velocity_catalogues
-  conditioned on said_2020_joint_velocity_density requires calibration.said_2020_field_and_distances, regime.velocity_index
+  conditioned on said_2020_joint_velocity_density requires calibration.said_2020_field_and_distances,
+      regime.velocity_index
 }

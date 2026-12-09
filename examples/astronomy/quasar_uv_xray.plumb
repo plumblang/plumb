@@ -26,54 +26,74 @@ prediction quasar_row_reference: quasar.flux_deviance {
   value -1.103221918461
   noise gaussian(sigma = 0.01)
   derived from benchmark.lusso_2020_table_3, benchmark.synthetic_quasar_calibration
-  conditioned on selected_row requires stat.quasar_intrinsic_dispersion, calibration.quasar_flux_selection, calibration.quasar_intercept, stat.quasar_redshift_evolution
+  conditioned on selected_row requires stat.quasar_intrinsic_dispersion,
+      calibration.quasar_flux_selection,
+      calibration.quasar_intercept,
+      stat.quasar_redshift_evolution
 }
 
 compare selected_row: quasar_row_reference ~ quasar_flux_trial
   at distance = 27000 Mpc, scatter = 0.2, limit = -33
-  assuming stat.quasar_intrinsic_dispersion, calibration.quasar_flux_selection, calibration.quasar_intercept, stat.quasar_redshift_evolution
+  assuming stat.quasar_intrinsic_dispersion,
+      calibration.quasar_flux_selection,
+      calibration.quasar_intercept,
+      stat.quasar_redshift_evolution
   accept chi2 <= 4
   expect compared
   by gaussian_ldlt
 
 compare changed_law: quasar_row_reference ~ quasar_flux_trial
   at distance = 13500 Mpc, scatter = 0.2, limit = -33
-  assuming stat.quasar_intrinsic_dispersion, calibration.quasar_flux_selection, calibration.quasar_intercept, stat.quasar_redshift_evolution
+  assuming stat.quasar_intrinsic_dispersion,
+      calibration.quasar_flux_selection,
+      calibration.quasar_intercept,
+      stat.quasar_redshift_evolution
   accept chi2 <= 4
   expect conflict
   by gaussian_ldlt
 
 compare missing_scatter_model: quasar_row_reference ~ quasar_flux_trial
   at distance = 27000 Mpc, scatter = 0.2, limit = -33
-  assuming calibration.quasar_flux_selection, calibration.quasar_intercept, stat.quasar_redshift_evolution
+  assuming calibration.quasar_flux_selection,
+      calibration.quasar_intercept,
+      stat.quasar_redshift_evolution
   accept chi2 <= 4
   expect blocked incompatible_conditioning from stat.quasar_intrinsic_dispersion
   by gaussian_ldlt
 
 compare missing_absolute_calibration: quasar_row_reference ~ quasar_flux_trial
   at distance = 27000 Mpc, scatter = 0.2, limit = -33
-  assuming stat.quasar_intrinsic_dispersion, calibration.quasar_flux_selection, stat.quasar_redshift_evolution
+  assuming stat.quasar_intrinsic_dispersion,
+      calibration.quasar_flux_selection,
+      stat.quasar_redshift_evolution
   accept chi2 <= 4
   expect blocked incompatible_conditioning from calibration.quasar_intercept
   by gaussian_ldlt
 
 compare missing_evolution_model: quasar_row_reference ~ quasar_flux_trial
   at distance = 27000 Mpc, scatter = 0.2, limit = -33
-  assuming stat.quasar_intrinsic_dispersion, calibration.quasar_flux_selection, calibration.quasar_intercept
+  assuming stat.quasar_intrinsic_dispersion,
+      calibration.quasar_flux_selection,
+      calibration.quasar_intercept
   accept chi2 <= 4
   expect blocked incompatible_conditioning from stat.quasar_redshift_evolution
   by gaussian_ldlt
 
 compare below_flux_selection: quasar_row_reference ~ quasar_flux_trial
   at distance = 27000 Mpc, scatter = 0.2, limit = -32
-  assuming stat.quasar_intrinsic_dispersion, calibration.quasar_flux_selection, calibration.quasar_intercept, stat.quasar_redshift_evolution
+  assuming stat.quasar_intrinsic_dispersion,
+      calibration.quasar_flux_selection,
+      calibration.quasar_intercept,
+      stat.quasar_redshift_evolution
   accept chi2 <= 4
   expect blocked domain_violation
   by gaussian_ldlt
 
 compare missing_flux_selection: quasar_row_reference ~ quasar_flux_trial
   at distance = 27000 Mpc, scatter = 0.2, limit = -33
-  assuming stat.quasar_intrinsic_dispersion, calibration.quasar_intercept, stat.quasar_redshift_evolution
+  assuming stat.quasar_intrinsic_dispersion,
+      calibration.quasar_intercept,
+      stat.quasar_redshift_evolution
   accept chi2 <= 4
   expect blocked incompatible_conditioning from calibration.quasar_flux_selection
   by gaussian_ldlt

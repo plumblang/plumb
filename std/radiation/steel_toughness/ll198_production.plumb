@@ -92,7 +92,12 @@ def ll198_tk_sum: J = sum(row in ll198_tk, row["energy_j"]) * 1 J
 
 def ll198_tk_mean: J = ll198_tk_sum / ll198_tk_count
 
-def ll198_production_mean: J = ((sum(row in ll198_si, row["energy_j"]) + sum(row in ll198_to, row["energy_j"])) * 1 J + ll198_tk_sum) / (ll198_si_count + ll198_to_count + ll198_tk_count)
+def ll198_production_mean: J =
+    (
+        (sum(row in ll198_si, row["energy_j"]) + sum(row in ll198_to, row["energy_j"])) * 1 J
+            + ll198_tk_sum
+    )
+        / (ll198_si_count + ll198_to_count + ll198_tk_count)
 
 -- Certificate of 17 July 2024, page 1: 19.1 J at 21 °C ± 1 °C, 2 mm striker.
 -- Expanded U = 0.2 J (k = 2.0010, 59 degrees of freedom). The rounding test

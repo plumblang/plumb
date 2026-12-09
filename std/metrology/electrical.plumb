@@ -8,12 +8,15 @@ roles electrical {
   josephson_step "Signed Josephson step index of one junction."
   josephson_first_step_voltage: V "Voltage across one junction on its positive first step."
   hall_plateau_index "Integer quantum Hall plateau index."
-  hall_plateau_two_first_step_current: A "Ideal current from one positive first-step junction through a plateau-two Hall resistance."
+  hall_plateau_two_first_step_current: A
+      "Ideal current from one positive first-step junction through a plateau-two Hall resistance."
 }
 
 assumptions RegimeApproximation {
-  regime.josephson_locked_steps "Each active junction is locked to its specified integer Josephson step."
-  regime.integer_quantum_hall_plateau "The Hall resistance is quantized at the specified positive integer filling."
+  regime.josephson_locked_steps
+      "Each active junction is locked to its specified integer Josephson step."
+  regime.integer_quantum_hall_plateau
+      "The Hall resistance is quantized at the specified positive integer filling."
 }
 
 -- Unguarded arithmetic for a positive drive frequency and a signed sum of integer step indices.
@@ -25,13 +28,19 @@ def quantum_hall_resistance(i): Ohm = R_K / i
 -- Ideal arithmetic transfer for a series connection on the specified steps and plateau.
 def josephson_hall_current(f: Hz, n, i): A = josephson_voltage(f, n) / quantum_hall_resistance(i)
 
-rule josephson_first_step_from_drive: (electrical.josephson_drive_frequency, electrical.josephson_step) -> electrical.josephson_first_step_voltage
+rule josephson_first_step_from_drive: (
+    electrical.josephson_drive_frequency,
+    electrical.josephson_step
+) -> electrical.josephson_first_step_voltage
   requires regime.josephson_locked_steps
   valid when josephson_drive_frequency > 0 Hz
   valid when josephson_step == 1
   = josephson_voltage(josephson_drive_frequency, 1)
 
-rule hall_plateau_two_from_first_step: (electrical.josephson_first_step_voltage, electrical.hall_plateau_index) -> electrical.hall_plateau_two_first_step_current
+rule hall_plateau_two_from_first_step: (
+    electrical.josephson_first_step_voltage,
+    electrical.hall_plateau_index
+) -> electrical.hall_plateau_two_first_step_current
   requires regime.integer_quantum_hall_plateau
   valid when josephson_first_step_voltage > 0 V
   valid when hall_plateau_index == 2

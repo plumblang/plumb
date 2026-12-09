@@ -10,11 +10,14 @@ roles sto_echo {
   off_axis_slow_quasi_transverse: s "Off-axis slowest round-trip echo time."
 }
 
-assumption regime.sto_bulk_cubic_acoustics: RegimeApproximation "At 25 °C a common homogeneous, linearly elastic cubic stiffness tensor describes the bulk sound modes of both cuts of the boule."
+assumption regime.sto_bulk_cubic_acoustics: RegimeApproximation
+    "At 25 °C a common homogeneous, linearly elastic cubic stiffness tensor describes the bulk sound modes of both cuts of the boule."
 
-assumption calibration.wachtman_sto_echo: CalibrationAndInstrument "Use the published mode assignments, thicknesses, direction cosines, and echo timing scale. The authors neglect thickness and density uncertainty and do not estimate orientation uncertainty."
+assumption calibration.wachtman_sto_echo: CalibrationAndInstrument
+    "Use the published mode assignments, thicknesses, direction cosines, and echo timing scale. The authors neglect thickness and density uncertainty and do not estimate orientation uncertainty."
 
-assumption stat.wachtman_sto_echo: StatisticalModel "Approximate the Table 1 transit-time errors by independent Gaussians with the reported standard deviations, conditional on the adopted geometry and timing calibration."
+assumption stat.wachtman_sto_echo: StatisticalModel
+    "Approximate the Table 1 transit-time errors by independent Gaussians with the reported standard deviations, conditional on the adopted geometry and timing calibration."
 
 -- Table 1, [110] column, in mode order t1, t2, t3, converted to seconds.
 def wachtman_110_t1: s = 11.36e-6 s
@@ -57,19 +60,48 @@ def wachtman_110_thickness: cm = 4.567 cm
 
 def wachtman_off_axis_thickness: cm = 5.3045 cm
 
-def wachtman_110_modal_stiffness(echo_time: s): Pa = wachtman_sto_density * (2 * wachtman_110_thickness / echo_time)^2
+def wachtman_110_modal_stiffness(echo_time: s): Pa =
+    wachtman_sto_density * (2 * wachtman_110_thickness / echo_time)^2
 
-def wachtman_sto_echo_time(thickness: m, modal_stiffness: Pa): s = 2 * thickness * sqrt(wachtman_sto_density / modal_stiffness)
+def wachtman_sto_echo_time(thickness: m, modal_stiffness: Pa): s =
+    2 * thickness * sqrt(wachtman_sto_density / modal_stiffness)
 
 -- Eqs. (1)–(9). Subtract the mean eigenvalue and write y^3 - 3p^2 y - det = 0,
 -- where 6p^2 is the trace of the square of the centered matrix.
-def christoffel_centered_root(d_l: Pa, d_m: Pa, d_n: Pa, f_lm: Pa, f_ln: Pa, f_mn: Pa, shift: deg): Pa = let p = sqrt((d_l^2 + d_m^2 + d_n^2 + 2 * (f_lm^2 + f_ln^2 + f_mn^2)) / 6) in let det = d_l * d_m * d_n + 2 * f_lm * f_ln * f_mn - d_l * f_mn^2 - d_m * f_ln^2 - d_n * f_lm^2 in if p == 0 Pa then 0 Pa else 2 * p * cos(acos(det / (2 * p^3)) / 3 + shift)
+def christoffel_centered_root(d_l: Pa, d_m: Pa, d_n: Pa, f_lm: Pa, f_ln: Pa, f_mn: Pa, shift: deg): Pa =
+    let p = sqrt((d_l^2 + d_m^2 + d_n^2 + 2 * (f_lm^2 + f_ln^2 + f_mn^2)) / 6) in
+    let det = d_l * d_m * d_n
+        + 2 * f_lm * f_ln * f_mn
+        - d_l * f_mn^2
+        - d_m * f_ln^2
+        - d_n * f_lm^2 in
+    if p == 0 Pa then 0 Pa else 2 * p * cos(acos(det / (2 * p^3)) / 3 + shift)
 
 -- The phase shifts (0, -120, 120) degrees give the eigenvalues in descending order.
-def cubic_christoffel_eigenvalue(c11: Pa, c12: Pa, c44: Pa, l, m, n, shift: deg): Pa = let norm = l^2 + m^2 + n^2 in let mean = (c11 + 2 * c44) / 3 in let d_l = c44 - mean + (c11 - c44) * l^2 / norm in let d_m = c44 - mean + (c11 - c44) * m^2 / norm in let d_n = c44 - mean + (c11 - c44) * n^2 / norm in let coupling = (c12 + c44) / norm in mean + christoffel_centered_root(d_l, d_m, d_n, coupling * l * m, coupling * l * n, coupling * m * n, shift)
+def cubic_christoffel_eigenvalue(c11: Pa, c12: Pa, c44: Pa, l, m, n, shift: deg): Pa =
+    let norm = l^2 + m^2 + n^2 in
+    let mean = (c11 + 2 * c44) / 3 in
+    let d_l = c44 - mean + (c11 - c44) * l^2 / norm in
+    let d_m = c44 - mean + (c11 - c44) * m^2 / norm in
+    let d_n = c44 - mean + (c11 - c44) * n^2 / norm in
+    let coupling = (c12 + c44) / norm in
+    mean
+        + christoffel_centered_root(
+            d_l,
+            d_m,
+            d_n,
+            coupling * l * m,
+            coupling * l * n,
+            coupling * m * n,
+            shift
+        )
 
 -- Direction cosines from Table 1, normalized by their squared norm in the matrix.
-def wachtman_off_axis_echo(c11: Pa, c12: Pa, c44: Pa, shift: deg): s = wachtman_sto_echo_time(wachtman_off_axis_thickness, cubic_christoffel_eigenvalue(c11, c12, c44, 0.67905, 0.2716, 0.682, shift))
+def wachtman_off_axis_echo(c11: Pa, c12: Pa, c44: Pa, shift: deg): s =
+    wachtman_sto_echo_time(
+        wachtman_off_axis_thickness,
+        cubic_christoffel_eigenvalue(c11, c12, c44, 0.67905, 0.2716, 0.682, shift)
+    )
 
 theory wachtman_cubic_echoes {
   c11: Pa
@@ -77,9 +109,11 @@ theory wachtman_cubic_echoes {
   c44: Pa
   assume regime.sto_bulk_cubic_acoustics, calibration.wachtman_sto_echo
   -- Eqs. (104)–(106) inverted, with transverse polarizations assigned before calibration.
-  predict sto_echo.longitudinal_110 = wachtman_sto_echo_time(wachtman_110_thickness, (c11 + c12 + 2 * c44) / 2)
+  predict sto_echo.longitudinal_110 =
+      wachtman_sto_echo_time(wachtman_110_thickness, (c11 + c12 + 2 * c44) / 2)
   predict sto_echo.transverse_001_110 = wachtman_sto_echo_time(wachtman_110_thickness, c44)
-  predict sto_echo.transverse_in_plane_110 = wachtman_sto_echo_time(wachtman_110_thickness, (c11 - c12) / 2)
+  predict sto_echo.transverse_in_plane_110 =
+      wachtman_sto_echo_time(wachtman_110_thickness, (c11 - c12) / 2)
   predict sto_echo.off_axis_quasi_longitudinal = wachtman_off_axis_echo(c11, c12, c44, 0 deg)
   predict sto_echo.off_axis_fast_quasi_transverse = wachtman_off_axis_echo(c11, c12, c44, -120 deg)
   predict sto_echo.off_axis_slow_quasi_transverse = wachtman_off_axis_echo(c11, c12, c44, 120 deg)
@@ -98,22 +132,29 @@ def wachtman_110_c12: Pa = wachtman_110_x1 - wachtman_110_x2 - wachtman_110_x3
 
 def wachtman_110_c44: Pa = wachtman_110_x2
 
-def wachtman_off_axis_echo_from_110(shift: deg): s = wachtman_off_axis_echo(wachtman_110_c11, wachtman_110_c12, wachtman_110_c44, shift)
+def wachtman_off_axis_echo_from_110(shift: deg): s =
+    wachtman_off_axis_echo(wachtman_110_c11, wachtman_110_c12, wachtman_110_c44, shift)
 
 prediction wachtman_off_axis_longitudinal_from_110: sto_echo.off_axis_quasi_longitudinal {
   value wachtman_off_axis_echo_from_110(0 deg)
-  derived from wachtman_110_longitudinal, wachtman_110_transverse_001, wachtman_110_transverse_in_plane
+  derived from wachtman_110_longitudinal,
+      wachtman_110_transverse_001,
+      wachtman_110_transverse_in_plane
   assuming regime.sto_bulk_cubic_acoustics
 }
 
 prediction wachtman_off_axis_fast_transverse_from_110: sto_echo.off_axis_fast_quasi_transverse {
   value wachtman_off_axis_echo_from_110(-120 deg)
-  derived from wachtman_110_longitudinal, wachtman_110_transverse_001, wachtman_110_transverse_in_plane
+  derived from wachtman_110_longitudinal,
+      wachtman_110_transverse_001,
+      wachtman_110_transverse_in_plane
   assuming regime.sto_bulk_cubic_acoustics
 }
 
 prediction wachtman_off_axis_slow_transverse_from_110: sto_echo.off_axis_slow_quasi_transverse {
   value wachtman_off_axis_echo_from_110(120 deg)
-  derived from wachtman_110_longitudinal, wachtman_110_transverse_001, wachtman_110_transverse_in_plane
+  derived from wachtman_110_longitudinal,
+      wachtman_110_transverse_001,
+      wachtman_110_transverse_in_plane
   assuming regime.sto_bulk_cubic_acoustics
 }

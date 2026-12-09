@@ -32,7 +32,9 @@ claim princeton_blasius_extrapolation: abs(0.00708 / pipe_blasius_darcy(35540000
 -- Princeton row 13 is inside the nominal high-Reynolds-number fit window.
 -- The residual decreases strictly with positive Darcy λ, so these signs bracket its fitted value.
 -- Equation (1) uses the Princeton series in its calibration.
-claim princeton_log_fit_at_1024000: superpipe_log_residual(1024000, 0.01183 / 0.995) < 0 < superpipe_log_residual(1024000, 0.01183 / 1.005)
+claim princeton_log_fit_at_1024000: superpipe_log_residual(1024000, 0.01183 / 0.995)
+    < 0
+    < superpipe_log_residual(1024000, 0.01183 / 1.005)
   assuming regime.smooth_pipe_turbulence, calibration.princeton_superpipe_reduction
   expect conditional_result
   by interval_enclosure

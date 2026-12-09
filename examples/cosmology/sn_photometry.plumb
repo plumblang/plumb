@@ -4,7 +4,8 @@ import std.astronomy.photometry
 
 assumptions CalibrationAndInstrument {
   calibration.sn_zeropoint_tie
-  calibration.host_dust_bound "Residual host-galaxy extinction is at most 0.02 mag times the dust response."
+  calibration.host_dust_bound
+      "Residual host-galaxy extinction is at most 0.02 mag times the dust response."
 }
 
 assumption stat.gaussian_magnitudes: StatisticalModel

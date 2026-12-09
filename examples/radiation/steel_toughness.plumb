@@ -9,18 +9,35 @@ table nist_charpy_lots(lot, valid_atms, certified_j, tk_n, tk_mean_j, tk_sd_j)
   | hh_149 => 149, 10, 134.7, 24, 135.8, 4.66
   | sh_67 => 67, 10, 206.3, 25, 207.7, 2.95
 
-claim charpy_valid_readings: forall row in nist_charpy_lots, atms_count(row["lot"]) == row["valid_atms"]
+claim charpy_valid_readings: forall row in nist_charpy_lots,
+    atms_count(row["lot"]) == row["valid_atms"]
   expect conditional_result
   by exact_enumeration
 
-claim atms_means_meet_certificate_bias: forall row in nist_charpy_lots, charpy_bias_excess(row["lot"], 0.01 m, row["certified_j"] * 1 J) <= 0 J
+claim atms_means_meet_certificate_bias: forall row in nist_charpy_lots,
+    charpy_bias_excess(row["lot"], 0.01 m, row["certified_j"] * 1 J) <= 0 J
   assuming calibration.tn2301_impact
   expect conditional_result
   by exact_enumeration
 
 -- Descriptive three-standard-error screen on the two machine means. Each lot stands
 -- alone. This does not reconstruct Table 8 p-values or establish machine equivalence.
-def tk_contrast(lot) = if sum(row in nist_charpy_lots, if row["lot"] == lot then 1 else 0) == 1 then sum(row in nist_charpy_lots, if row["lot"] == lot then charpy_mean_contrast_squared(row["lot"], row["tk_n"], row["tk_mean_j"] * 1 J, row["tk_sd_j"] * 1 J) else 0) else 1 / 0
+def tk_contrast(lot) =
+    if sum(row in nist_charpy_lots, if row["lot"] == lot then 1 else 0) == 1 then
+        sum(
+            row in nist_charpy_lots,
+            if row["lot"] == lot then
+                charpy_mean_contrast_squared(
+                    row["lot"],
+                    row["tk_n"],
+                    row["tk_mean_j"] * 1 J,
+                    row["tk_sd_j"] * 1 J
+                )
+            else
+                0
+        )
+    else
+        1 / 0
 
 claim hh149_machine_means_within_three_se: tk_contrast(149) <= 9
   assuming calibration.tn2301_impact, stat.charpy_separate_sets
@@ -44,11 +61,17 @@ claim transfer_ll198_to_half_width: tn2301_standard_specimen conflicts ll198_wit
 
 -- The NIST TK group is part of the certification data. It cannot serve as an
 -- independent verification of that certificate. ATMS used separate specimens.
-claim ll198_machine_group_sizes: (ll198_si_count - 24)^2 + (ll198_to_count - 25)^2 + (ll198_tk_count - 23)^2 == 0
+claim ll198_machine_group_sizes: (ll198_si_count - 24)^2
+    + (ll198_to_count - 25)^2
+    + (ll198_tk_count - 23)^2
+    == 0
   expect conditional_result
   by exact_rational
 
-claim ll198_production_mean_at_certificate_precision: abs(ll198_production_mean - ll198_assigned_energy) < 0.05 J
+claim ll198_production_mean_at_certificate_precision: abs(
+    ll198_production_mean - ll198_assigned_energy
+)
+    < 0.05 J
   expect conditional_result
   by exact_rational
 

@@ -10,7 +10,8 @@ def rvm_growth_tau(z, om, nu) = 1 - om * (1 + z)^(3 * (1 - nu)) / ((1 - nu) * rv
 def rvm_growth_tau_flow(tau, nu) = 3 * (1 - nu) * tau * (1 - tau)
 
 -- Two constants fitted to the growth equation adjust the LCDM growth index; ode_residual checks them.
-def rvm_growth_rate_hat(tau, nu) = (1 - 3 * nu) * (1 - tau)^(gamma_gr_limit + 2.163 * nu + 0.014 * tau)
+def rvm_growth_rate_hat(tau, nu) =
+    (1 - 3 * nu) * (1 - tau)^(gamma_gr_limit + 2.163 * nu + 0.014 * tau)
 
 def rvm_growth_start_tau = 0.01
 
@@ -21,12 +22,20 @@ def rvm_growth_series(tau, nu, k) = 1 - 3 * nu + rvm_growth_series_slope(nu) * t
 def rvm_growth_remainder_coefficient = 0.15
 
 -- Cancel the constant and linear terms before enclosing the residual at tau = 0.
-def rvm_growth_series_residual(tau, nu, k) = let b = rvm_growth_series_slope(nu) in
-  b * (b - 3 / 2 * (1 - nu)) + k * (6 * (1 - nu) + (5 - 3 * nu) / 2 + (2 * b - 9 / 2 * (1 - nu)) * tau) + k^2 * tau^2
+def rvm_growth_series_residual(tau, nu, k) =
+    let b = rvm_growth_series_slope(nu) in
+    b * (b - 3 / 2 * (1 - nu))
+        + k * (6 * (1 - nu) + (5 - 3 * nu) / 2 + (2 * b - 9 / 2 * (1 - nu)) * tau)
+        + k^2 * tau^2
 
-assumption math.cand.rvm_growth_series_residual: MathematicalPremise "The quadratic barrier's growth-equation residual is tau squared times the reduced residual."
-  states forall nu in [-0.005, 0.005], forall tau in [0, rvm_growth_start_tau], forall k in [-rvm_growth_remainder_coefficient, rvm_growth_remainder_coefficient],
-    rvm_growth_tau_flow(tau, nu) * deriv(tau, rvm_growth_series(tau, nu, k)) - rvm_growth_flow(rvm_growth_series(tau, nu, k), (1 - nu) * (1 - tau), nu) == tau^2 * rvm_growth_series_residual(tau, nu, k)
+assumption math.cand.rvm_growth_series_residual: MathematicalPremise
+    "The quadratic barrier's growth-equation residual is tau squared times the reduced residual."
+  states forall nu in [-0.005, 0.005],
+      forall tau in [0, rvm_growth_start_tau],
+          forall k in [-rvm_growth_remainder_coefficient, rvm_growth_remainder_coefficient],
+              rvm_growth_tau_flow(tau, nu) * deriv(tau, rvm_growth_series(tau, nu, k))
+                  - rvm_growth_flow(rvm_growth_series(tau, nu, k), (1 - nu) * (1 - tau), nu)
+                  == tau^2 * rvm_growth_series_residual(tau, nu, k)
 
 claim rvm_growth_series_residual_identity discharges math.cand.rvm_growth_series_residual
   by exact_symbolic
@@ -35,31 +44,54 @@ claim rvm_growth_series_residual_identity discharges math.cand.rvm_growth_series
 -- side of a barrier, a positive violation decreases wherever the flow is
 -- decreasing in f. Start at positive tau and send it to zero to bound the
 -- singular endpoint. The remainder is at most 0.15 tau^2, or 1.5e-5 at the start.
-assumption regime.cand.rvm_growth_start: NumericalApproximation "The growing-mode rate differs from its linear matter-era series by at most 0.15 tau squared through tau = 0.01. The two quadratic barriers have opposite residual signs."
-  states forall nu in [-0.005, 0.005], forall tau in [0, rvm_growth_start_tau],
-    rvm_growth_series_residual(tau, nu, -rvm_growth_remainder_coefficient) < 0 < rvm_growth_series_residual(tau, nu, rvm_growth_remainder_coefficient)
+assumption regime.cand.rvm_growth_start: NumericalApproximation
+    "The growing-mode rate differs from its linear matter-era series by at most 0.15 tau squared through tau = 0.01. The two quadratic barriers have opposite residual signs."
+  states forall nu in [-0.005, 0.005],
+      forall tau in [0, rvm_growth_start_tau],
+          rvm_growth_series_residual(tau, nu, -rvm_growth_remainder_coefficient)
+              < 0
+              < rvm_growth_series_residual(tau, nu, rvm_growth_remainder_coefficient)
 
 def rvm_growth_surrogate_error = 0.01
 
-def rvm_growth_rate_error = rvm_growth_surrogate_error + rvm_growth_remainder_coefficient * rvm_growth_start_tau^2
+def rvm_growth_rate_error =
+    rvm_growth_surrogate_error + rvm_growth_remainder_coefficient * rvm_growth_start_tau^2
 
 -- The Riccati flow's f-slope decreases with f, so its slope at zero suffices
 -- for all positive f. The barriers near tau = 0 are positive. After the start,
 -- the surrogate minus the total error stays positive, so the two solutions
 -- cannot separate by more than their initial difference before leaving f > 0.
-assumption math.cand.rvm_growth_contraction: MathematicalPremise "The flow contracts positive rates through tau = 0.75, and the surrogate's error tube stays positive."
-  states forall nu in [-0.005, 0.005], forall tau in [0, 0.75],
-    rvm_growth_flow_slope(0, (1 - nu) * (1 - tau), nu) < 0 < rvm_growth_rate_hat(tau, nu) - rvm_growth_rate_error
+assumption math.cand.rvm_growth_contraction: MathematicalPremise
+    "The flow contracts positive rates through tau = 0.75, and the surrogate's error tube stays positive."
+  states forall nu in [-0.005, 0.005],
+      forall tau in [0, 0.75],
+          rvm_growth_flow_slope(0, (1 - nu) * (1 - tau), nu)
+              < 0
+              < rvm_growth_rate_hat(tau, nu) - rvm_growth_rate_error
 
 claim rvm_growth_contraction discharges math.cand.rvm_growth_contraction
   by interval_enclosure
 
 claim rvm_growth_start_remainder discharges regime.cand.rvm_growth_start
-  assuming math.cand.rvm_growth_series_residual, math.cand.rvm_growth_contraction, math.cand.rvm_matter_era_growth
+  assuming math.cand.rvm_growth_series_residual,
+      math.cand.rvm_growth_contraction,
+      math.cand.rvm_matter_era_growth
   by interval_enclosure
 
-assumption numeric.cand.rvm_growth_rate_surrogate: NumericalApproximation "The growth-rate surrogate stays within 0.01 of the growth rate started on the series at tau = 1/100."
-  states forall nu in [-0.005, 0.005], ode tau in [rvm_growth_start_tau, 0.75] { f' = rvm_growth_flow(f, (1 - nu) * (1 - tau), nu) / rvm_growth_tau_flow(tau, nu) from rvm_growth_series(rvm_growth_start_tau, nu, 0) approx rvm_growth_rate_hat(tau, nu) } residual <= 0.03, error <= rvm_growth_surrogate_error
+assumption numeric.cand.rvm_growth_rate_surrogate: NumericalApproximation
+    "The growth-rate surrogate stays within 0.01 of the growth rate started on the series at tau = 1/100."
+  states forall nu in [-0.005, 0.005],
+      ode tau in [rvm_growth_start_tau, 0.75] {
+          f' = rvm_growth_flow(f, (1 - nu) * (1 - tau), nu)
+              / rvm_growth_tau_flow(
+                  tau,
+                  nu
+              ) from rvm_growth_series(
+              rvm_growth_start_tau,
+              nu,
+              0
+          ) approx rvm_growth_rate_hat(tau, nu)
+      } residual <= 0.03, error <= rvm_growth_surrogate_error
 
 claim rvm_growth_rate_trajectory discharges numeric.cand.rvm_growth_rate_surrogate
   by ode_residual
@@ -69,16 +101,21 @@ claim rvm_matter_era_growth discharges math.cand.rvm_matter_era_growth
 
 def rvm_desi_lrg2_redshift = 0.706
 
-assumption numeric.cand.rvm_growth_tau_range: NumericalApproximation "Between today and the DESI LRG2 redshift the running vacuum stays inside the tau range the growth-rate surrogate is certified on."
-  states forall z in [0, rvm_desi_lrg2_redshift], forall om in [0.27, 0.33], forall nu in [-0.005, 0.005], rvm_growth_start_tau <= rvm_growth_tau(z, om, nu) <= 0.75
+assumption numeric.cand.rvm_growth_tau_range: NumericalApproximation
+    "Between today and the DESI LRG2 redshift the running vacuum stays inside the tau range the growth-rate surrogate is certified on."
+  states forall z in [0, rvm_desi_lrg2_redshift],
+      forall om in [0.27, 0.33],
+          forall nu in [-0.005, 0.005], rvm_growth_start_tau <= rvm_growth_tau(z, om, nu) <= 0.75
 
 claim rvm_growth_tau_range discharges numeric.cand.rvm_growth_tau_range
   by interval_enclosure
 
 -- D(z) / D(0) = exp(-integral of f dz / (1 + z)) and sigma_8(z) = sigma_8 D(z) / D(0) (Eq. 7.8).
-def rvm_growth_suppression(z, om, nu) = exp(-integral(u in range(0, z), rvm_growth_rate_hat(rvm_growth_tau(u, om, nu), nu) / (1 + u)))
+def rvm_growth_suppression(z, om, nu) =
+    exp(-integral(u in range(0, z), rvm_growth_rate_hat(rvm_growth_tau(u, om, nu), nu) / (1 + u)))
 
-def rvm_fsigma8(z, om, nu, s8) = s8 * rvm_growth_rate_hat(rvm_growth_tau(z, om, nu), nu) * rvm_growth_suppression(z, om, nu)
+def rvm_fsigma8(z, om, nu, s8) =
+    s8 * rvm_growth_rate_hat(rvm_growth_tau(z, om, nu), nu) * rvm_growth_suppression(z, om, nu)
 
 def rvm_sigma8_max = 0.88
 
@@ -86,21 +123,38 @@ def rvm_sigma8_max = 0.88
 -- The upper relative error dominates the lower one, and D_hat(z) / D_hat(0) <= 1.
 def rvm_growth_suppression_ratio_bound(z) = exp(rvm_growth_rate_error * ln(1 + z))
 
-def rvm_fsigma8_error(f, z) = let ratio = rvm_growth_suppression_ratio_bound(z) in rvm_growth_rate_error * ratio + f * (ratio - 1)
+def rvm_fsigma8_error(f, z) =
+    let ratio = rvm_growth_suppression_ratio_bound(z) in
+    rvm_growth_rate_error * ratio + f * (ratio - 1)
 
 def rvm_fsigma8_relative_error(f, z) = rvm_fsigma8_error(f, z) / f
 
-assumption numeric.cand.rvm_fsigma8_surrogate: NumericalApproximation "Including series truncation and the ODE surrogate, f sigma_8 at the DESI LRG2 redshift moves by under 2 percent."
-  states forall om in [0.27, 0.33], forall nu in [-0.005, 0.005],
-    rvm_fsigma8_relative_error(rvm_growth_rate_hat(rvm_growth_tau(rvm_desi_lrg2_redshift, om, nu), nu), rvm_desi_lrg2_redshift) < 0.02
+assumption numeric.cand.rvm_fsigma8_surrogate: NumericalApproximation
+    "Including series truncation and the ODE surrogate, f sigma_8 at the DESI LRG2 redshift moves by under 2 percent."
+  states forall om in [0.27, 0.33],
+      forall nu in [-0.005, 0.005],
+          rvm_fsigma8_relative_error(
+              rvm_growth_rate_hat(rvm_growth_tau(rvm_desi_lrg2_redshift, om, nu), nu),
+              rvm_desi_lrg2_redshift
+          )
+              < 0.02
 
 claim rvm_fsigma8_surrogate discharges numeric.cand.rvm_fsigma8_surrogate
-  assuming regime.cand.rvm_growth_start, numeric.cand.rvm_growth_rate_surrogate, numeric.cand.rvm_growth_tau_range
+  assuming regime.cand.rvm_growth_start,
+      numeric.cand.rvm_growth_rate_surrogate,
+      numeric.cand.rvm_growth_tau_range
   by interval_enclosure
 
-assumption numeric.cand.rvm_fsigma8_shift: NumericalApproximation "At the DESI LRG2 redshift the absolute f sigma_8 shift is bounded by rvm_fsigma8_shift_limit over the running-vacuum parameter box."
-  states forall om in [0.27, 0.33], forall nu in [-0.005, 0.005],
-    rvm_sigma8_max * rvm_fsigma8_error(rvm_growth_rate_hat(rvm_growth_tau(rvm_desi_lrg2_redshift, om, nu), nu), rvm_desi_lrg2_redshift) <= rvm_fsigma8_shift_limit
+assumption numeric.cand.rvm_fsigma8_shift: NumericalApproximation
+    "At the DESI LRG2 redshift the absolute f sigma_8 shift is bounded by rvm_fsigma8_shift_limit over the running-vacuum parameter box."
+  states forall om in [0.27, 0.33],
+      forall nu in [-0.005, 0.005],
+          rvm_sigma8_max
+              * rvm_fsigma8_error(
+                  rvm_growth_rate_hat(rvm_growth_tau(rvm_desi_lrg2_redshift, om, nu), nu),
+                  rvm_desi_lrg2_redshift
+              )
+              <= rvm_fsigma8_shift_limit
 
 claim rvm_fsigma8_absolute_shift discharges numeric.cand.rvm_fsigma8_shift
   assuming numeric.cand.rvm_fsigma8_surrogate

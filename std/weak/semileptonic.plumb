@@ -5,34 +5,47 @@ import std.weak.neutron_beta (neutron.axial_vector_ratio, ontology.neutron_beta_
 role ckm.v_ud "Magnitude of the up–down CKM matrix element"
 
 roles weak {
-  superallowed_ft: s "Mean corrected comparative half-life for superallowed 0+ to 0+ nuclear beta decay"
+  superallowed_ft: s
+      "Mean corrected comparative half-life for superallowed 0+ to 0+ nuclear beta decay"
   vector_inner_radiative_correction "Universal inner radiative correction Delta_R^V"
 }
 
-assumption ontology.superallowed_cvc: PhysicalOntology "Conserved vector current and pure Fermi superallowed beta transitions with no scalar Fierz term"
+assumption ontology.superallowed_cvc: PhysicalOntology
+    "Conserved vector current and pure Fermi superallowed beta transitions with no scalar Fierz term"
 
-assumption regime.hardy_towner_2020_nuclear_corrections: RegimeApproximation "Hardy–Towner 2020 transition-dependent delta_R', delta_NS, and delta_C prescriptions in the 15-transition average"
+assumption regime.hardy_towner_2020_nuclear_corrections: RegimeApproximation
+    "Hardy–Towner 2020 transition-dependent delta_R', delta_NS, and delta_C prescriptions in the 15-transition average"
 
-assumption regime.hardy_towner_2020_inner_correction: RegimeApproximation "Hardy–Towner 2020 Eq. (10) weighted average of the dispersive and Bjorken-sum-rule inner corrections"
+assumption regime.hardy_towner_2020_inner_correction: RegimeApproximation
+    "Hardy–Towner 2020 Eq. (10) weighted average of the dispersive and Bjorken-sum-rule inner corrections"
 
-assumption regime.semileptonic_muon_fermi_normalization: RegimeApproximation "Standard muon-decay Fermi coupling also normalizes the semileptonic weak current, at the quoted central K and G_F"
+assumption regime.semileptonic_muon_fermi_normalization: RegimeApproximation
+    "Standard muon-decay Fermi coupling also normalizes the semileptonic weak current, at the quoted central K and G_F"
 
-assumption stat.hardy_towner_2020_gaussian: StatisticalModel "Gaussian compression of Hardy–Towner's reported combined one-standard-deviation uncertainties"
+assumption stat.hardy_towner_2020_gaussian: StatisticalModel
+    "Gaussian compression of Hardy–Towner's reported combined one-standard-deviation uncertainties"
 
 -- Eq. (1) and Sec. V A. G_F is the MuLan value.
-convention beta_decay_k: s/GeV^4 = 8.12027648e-7 s/GeV^4 "Hardy–Towner 2020 K/(hbar c)^6 central value"
+convention beta_decay_k: s/GeV^4 = 8.12027648e-7 s/GeV^4
+    "Hardy–Towner 2020 K/(hbar c)^6 central value"
 
-convention muon_fermi_coupling: GeV^-2 = 1.1663787e-5 GeV^-2 "Hardy–Towner 2020 G_F/(hbar c)^3 central value"
+convention muon_fermi_coupling: GeV^-2 = 1.1663787e-5 GeV^-2
+    "Hardy–Towner 2020 G_F/(hbar c)^3 central value"
 
 def fermi_ft_normalization: s = beta_decay_k / (2 * muon_fermi_coupling^2)
 
 def semileptonic_vector_strength(v_ud, delta_inner): Dimensionless = v_ud^2 * (1 + delta_inner)
 
-def superallowed_ft_at(v_ud, delta_inner): s = fermi_ft_normalization / semileptonic_vector_strength(v_ud, delta_inner)
+def superallowed_ft_at(v_ud, delta_inner): s =
+    fermi_ft_normalization / semileptonic_vector_strength(v_ud, delta_inner)
 
-def superallowed_v_ud_squared(ft: s, delta_inner): Dimensionless = fermi_ft_normalization / (ft * (1 + delta_inner))
+def superallowed_v_ud_squared(ft: s, delta_inner): Dimensionless =
+    fermi_ft_normalization / (ft * (1 + delta_inner))
 
-rule superallowed_ft_from_v_ud: (ckm.v_ud, weak.vector_inner_radiative_correction) -> weak.superallowed_ft
+rule superallowed_ft_from_v_ud: (
+    ckm.v_ud,
+    weak.vector_inner_radiative_correction
+) -> weak.superallowed_ft
   requires ontology.superallowed_cvc, regime.semileptonic_muon_fermi_normalization
   valid when v_ud > 0
   valid when vector_inner_radiative_correction > -1
@@ -42,7 +55,8 @@ rule superallowed_ft_from_v_ud: (ckm.v_ud, weak.vector_inner_radiative_correctio
 -- 0.36 s (outer-correction estimate), and 1.73 s (nuclear-structure estimate).
 inference ft_superallowed: weak.superallowed_ft = 3072.24 +- 1.85 s {
   assuming stat.hardy_towner_2020_gaussian
-  conditioned on hardy_towner_2020_fermi_fit requires ontology.superallowed_cvc, regime.hardy_towner_2020_nuclear_corrections
+  conditioned on hardy_towner_2020_fermi_fit requires ontology.superallowed_cvc,
+      regime.hardy_towner_2020_nuclear_corrections
 }
 
 -- Eq. (10) and Table X. Convert 2.454(19)% to a dimensionless rate correction.
@@ -60,10 +74,14 @@ inference v_ud_superallowed: ckm.v_ud {
   value hardy_towner_2020_v_ud_central
   noise gaussian(sigma = hardy_towner_2020_v_ud_sigma) assuming stat.hardy_towner_2020_gaussian
   derived from ft_superallowed, delta_r_v
-  conditioned on hardy_towner_2020_ckm_extraction requires ontology.superallowed_cvc, regime.hardy_towner_2020_nuclear_corrections, regime.hardy_towner_2020_inner_correction, regime.semileptonic_muon_fermi_normalization
+  conditioned on hardy_towner_2020_ckm_extraction requires ontology.superallowed_cvc,
+      regime.hardy_towner_2020_nuclear_corrections,
+      regime.hardy_towner_2020_inner_correction,
+      regime.semileptonic_muon_fermi_normalization
 }
 
-assumption regime.neutron_beta_integrated_phase_space: RegimeApproximation "Use central continuum phase-space and outer QED factors and the effective asymmetry coupling for the beta rate up to the roughly four-ppm bound-state branch"
+assumption regime.neutron_beta_integrated_phase_space: RegimeApproximation
+    "Use central continuum phase-space and outer QED factors and the effective asymmetry coupling for the beta rate up to the roughly four-ppm bound-state branch"
 
 -- Czarnecki, Marciano & Sirlin, PRD 100 (2019) 073008, doi:10.1103/PhysRevD.100.073008,
 -- Eq. (15) and Sec. II. Dubbers et al., PLB 791 (2019) 6–10,
@@ -71,16 +89,27 @@ assumption regime.neutron_beta_integrated_phase_space: RegimeApproximation "Use 
 -- Their quoted uncertainties are 0.0002 and 0.000002, respectively.
 def neutron_phase_space_with_outer_qed: Dimensionless = 1.6887 * (1 + 0.014902)
 
-def neutron_beta_normalization: s = 2 * fermi_ft_normalization / (ln(2) * neutron_phase_space_with_outer_qed)
+def neutron_beta_normalization: s =
+    2 * fermi_ft_normalization / (ln(2) * neutron_phase_space_with_outer_qed)
 
-def neutron_beta_mean_life_at(v_ud, lambda, delta_inner): s = neutron_beta_normalization / (semileptonic_vector_strength(v_ud, delta_inner) * (1 + 3 * lambda^2))
+def neutron_beta_mean_life_at(v_ud, lambda, delta_inner): s =
+    neutron_beta_normalization
+        / (semileptonic_vector_strength(v_ud, delta_inner) * (1 + 3 * lambda^2))
 
-def neutron_beta_v_ud_squared(tau_beta: s, lambda, delta_inner): Dimensionless = neutron_beta_normalization / (tau_beta * (1 + 3 * lambda^2) * (1 + delta_inner))
+def neutron_beta_v_ud_squared(tau_beta: s, lambda, delta_inner): Dimensionless =
+    neutron_beta_normalization / (tau_beta * (1 + 3 * lambda^2) * (1 + delta_inner))
 
-def neutron_beta_mean_life_from_ft(ft: s, lambda, phase_space_with_outer_qed): s = 2 * ft / (ln(2) * phase_space_with_outer_qed * (1 + 3 * lambda^2))
+def neutron_beta_mean_life_from_ft(ft: s, lambda, phase_space_with_outer_qed): s =
+    2 * ft / (ln(2) * phase_space_with_outer_qed * (1 + 3 * lambda^2))
 
-rule neutron_beta_lifetime_from_v_ud: (ckm.v_ud, neutron.axial_vector_ratio, weak.vector_inner_radiative_correction) -> neutron.beta_partial_mean_life
-  requires ontology.neutron_beta_real_va, regime.neutron_beta_integrated_phase_space, regime.semileptonic_muon_fermi_normalization
+rule neutron_beta_lifetime_from_v_ud: (
+    ckm.v_ud,
+    neutron.axial_vector_ratio,
+    weak.vector_inner_radiative_correction
+) -> neutron.beta_partial_mean_life
+  requires ontology.neutron_beta_real_va,
+      regime.neutron_beta_integrated_phase_space,
+      regime.semileptonic_muon_fermi_normalization
   valid when v_ud > 0
   valid when vector_inner_radiative_correction > -1
   = neutron_beta_mean_life_at(v_ud, axial_vector_ratio, vector_inner_radiative_correction)

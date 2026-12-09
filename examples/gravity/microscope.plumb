@@ -8,7 +8,9 @@ claim positive_ti_excess: eotvos_ratio(3 m/s^2, 2 m/s^2) == 2 / 5
 theory microscope_free_fall {
   eta
   predict gravity.microscope_ti_pt_eta = eta
-    assuming calibration.microscope_suep, calibration.microscope_residual_envelope, regime.microscope_earth_signal
+    assuming calibration.microscope_suep,
+        calibration.microscope_residual_envelope,
+        regime.microscope_earth_signal
 }
 
 -- At the two-sigma statistical budget, equal free fall survives every allowed shift.

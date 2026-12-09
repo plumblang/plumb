@@ -43,7 +43,11 @@ compare cms_checks_lhcb_bs_point_stat_only: cms_bs_13_stat_only ~ lhcb_bs_run2_p
 
 -- Pretending that the CMS statistical covariance is diagonal gives chi2
 -- about 7.43 at the same LHCb point. The published correlations give 8.34.
-claim cms_diagonal_statistic_at_lhcb_point: (0.034 / 0.022)^2 + (0.0084 / 0.004)^2 + (0.01 / 0.014)^2 + (0.014 / 0.04)^2 < 7.779
+claim cms_diagonal_statistic_at_lhcb_point: (0.034 / 0.022)^2
+    + (0.0084 / 0.004)^2
+    + (0.01 / 0.014)^2
+    + (0.014 / 0.04)^2
+    < 7.779
   expect conditional_result
   by exact_rational
 

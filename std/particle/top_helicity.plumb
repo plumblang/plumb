@@ -7,17 +7,23 @@ roles top {
   w_right_fraction "Positive W+ helicity fraction and its negative W− CP conjugate"
 }
 
-assumption ontology.top_w_leptonic_va: PhysicalOntology "The W decay to a charged lepton and neutrino has the standard left-chiral angular analyzer"
+assumption ontology.top_w_leptonic_va: PhysicalOntology
+    "The W decay to a charged lepton and neutrino has the standard left-chiral angular analyzer"
 
-assumption ontology.top_helicity_cp_conjugate: PhysicalOntology "Top and antitop have common CP-conjugate helicity fractions"
+assumption ontology.top_helicity_cp_conjugate: PhysicalOntology
+    "Top and antitop have common CP-conjugate helicity fractions"
 
-assumption regime.atlas_cms_top_helicity_templates: RegimeApproximation "The ATLAS and CMS production and selection response and background treatment apply when varying the common helicity-angle templates"
+assumption regime.atlas_cms_top_helicity_templates: RegimeApproximation
+    "The ATLAS and CMS production and selection response and background treatment apply when varying the common helicity-angle templates"
 
-assumption stat.atlas_cms_top_helicity_gaussian: StatisticalModel "The unconstrained BLUE summary is approximated by a joint Gaussian with total covariance reconstructed from the rounded Table 7 entries"
+assumption stat.atlas_cms_top_helicity_gaussian: StatisticalModel
+    "The unconstrained BLUE summary is approximated by a joint Gaussian with total covariance reconstructed from the rounded Table 7 entries"
 
 -- ATLAS and CMS, JHEP 08 (2020) 051, §3.3 and Table 3.
 -- The input template variations use 1 GeV and are correlated across the combination.
-nuisance atlas_cms_8tev_top_template_mass: GeV ~ gaussian(sigma = 1 GeV) assuming stat.atlas_cms_top_helicity_gaussian
+nuisance atlas_cms_8tev_top_template_mass: GeV ~ gaussian(
+    sigma = 1 GeV
+) assuming stat.atlas_cms_top_helicity_gaussian
 
 -- ATLAS and CMS, JHEP 08 (2020) 051, doi:10.1007/JHEP08(2020)051
 -- (CC BY 4.0), arXiv:2005.03799, Eq. (1), Sections 2 and 5 and Table 7.
@@ -42,27 +48,41 @@ artifact atlas_cms_top_helicity_covariance: Matrix
 -- reported central estimate of -0.008 because the combination did not impose positivity.
 inference atlas_cms_8tev_top_helicity: Vector[atlas_cms_top_helicity_axes, Dimensionless] {
   value atlas_cms_top_helicity_values["value"]
-  noise gaussian(cov = atlas_cms_top_helicity_covariance) assuming stat.atlas_cms_top_helicity_gaussian
-  conditioned on atlas_cms_8tev_helicity_angle_fit requires ontology.top_w_leptonic_va, ontology.top_helicity_cp_conjugate, regime.atlas_cms_top_helicity_templates
+  noise gaussian(
+      cov = atlas_cms_top_helicity_covariance
+  ) assuming stat.atlas_cms_top_helicity_gaussian
+  conditioned on atlas_cms_8tev_helicity_angle_fit requires ontology.top_w_leptonic_va,
+      ontology.top_helicity_cp_conjugate,
+      regime.atlas_cms_top_helicity_templates
 }
 
 def top_w_remaining_helicity(a, b): Dimensionless = 1 - a - b
 
-rule top_right_helicity_from_normalization: (top.w_longitudinal_fraction, top.w_left_fraction) -> top.w_right_fraction
+rule top_right_helicity_from_normalization: (
+    top.w_longitudinal_fraction,
+    top.w_left_fraction
+) -> top.w_right_fraction
   = top_w_remaining_helicity(w_longitudinal_fraction, w_left_fraction)
 
-assumption ontology.top_wtb_va: PhysicalOntology "The tWb vertex is purely left-chiral, with no tensor couplings"
+assumption ontology.top_wtb_va: PhysicalOntology
+    "The tWb vertex is purely left-chiral, with no tensor couplings"
 
-assumption regime.top_w_helicity_tree: RegimeApproximation "On-shell two-body t to W b decay at tree level with m_t > m_W > 0 and a massless bottom quark"
+assumption regime.top_w_helicity_tree: RegimeApproximation
+    "On-shell two-body t to W b decay at tree level with m_t > m_W > 0 and a massless bottom quark"
 
 -- Czarnecki, Körner and Piclum, Phys. Rev. D 81 (2010) 111503,
 -- doi:10.1103/PhysRevD.81.111503, arXiv:1005.2625v1, Eq. (1).
 -- Their longitudinal and negative-helicity fractions map to ATLAS and CMS's F_0 and F_L.
-def top_w_longitudinal_tree(m_top: GeV, m_w: GeV): Dimensionless = if 0 GeV < m_w < m_top then 1 / (1 + 2 * (m_w / m_top)^2) else 1 / 0
+def top_w_longitudinal_tree(m_top: GeV, m_w: GeV): Dimensionless =
+    if 0 GeV < m_w < m_top then 1 / (1 + 2 * (m_w / m_top)^2) else 1 / 0
 
-def top_w_left_tree(m_top: GeV, m_w: GeV): Dimensionless = 2 * (m_w / m_top)^2 * top_w_longitudinal_tree(m_top, m_w)
+def top_w_left_tree(m_top: GeV, m_w: GeV): Dimensionless =
+    2 * (m_w / m_top)^2 * top_w_longitudinal_tree(m_top, m_w)
 
-rule top_longitudinal_from_open_decay: (top.w_rest_energy, top.top_minus_w_rest_energy) -> top.w_longitudinal_fraction
+rule top_longitudinal_from_open_decay: (
+    top.w_rest_energy,
+    top.top_minus_w_rest_energy
+) -> top.w_longitudinal_fraction
   requires ontology.top_wtb_va, regime.top_w_helicity_tree
   valid when w_rest_energy > 0 GeV
   valid when top_minus_w_rest_energy > 0 GeV
@@ -76,7 +96,10 @@ rule top_left_from_tree_longitudinal: (top.w_longitudinal_fraction) -> top.w_lef
 theory top_w_helicity_va_tree {
   m_top: GeV
   m_w: GeV
-  assume ontology.top_w_leptonic_va, ontology.top_helicity_cp_conjugate, ontology.top_wtb_va, regime.top_w_helicity_tree
+  assume ontology.top_w_leptonic_va,
+      ontology.top_helicity_cp_conjugate,
+      ontology.top_wtb_va,
+      regime.top_w_helicity_tree
   predict top.w_rest_energy = m_w
   predict top.top_minus_w_rest_energy = m_top - m_w
 }

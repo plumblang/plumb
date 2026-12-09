@@ -7,8 +7,12 @@ claim york_hyperfine_centroid: york_frequency + 147958100 Hz == 1057829800 Hz
   expect conditional_result
   by exact_rational
 
-claim york_curve_at_muonic_radius: 909874150 Hz < york_transition(crema_radius_centre) < 909874250 Hz
-  assuming ontology.common_em_radius, ontology.electronic_hydrogen_levels, calibration.york_2014_inputs
+claim york_curve_at_muonic_radius: 909874150 Hz
+    < york_transition(crema_radius_centre)
+    < 909874250 Hz
+  assuming ontology.common_em_radius,
+      ontology.electronic_hydrogen_levels,
+      calibration.york_2014_inputs
   expect conditional_result
   by interval_enclosure
 
@@ -18,7 +22,9 @@ claim york_curve_at_codata_2014_radius: 909885650 Hz < york_transition(0.8751e-1
   by interval_enclosure
 
 -- Round the positive-radius solution of the measured frequency to the paper's 0.833 fm.
-claim york_measured_radius_bracket: york_transition(0.8325e-15 m) < york_frequency < york_transition(0.8335e-15 m)
+claim york_measured_radius_bracket: york_transition(0.8325e-15 m)
+    < york_frequency
+    < york_transition(0.8335e-15 m)
   assuming ontology.electronic_hydrogen_levels, calibration.york_2014_inputs
   expect conditional_result
   by interval_enclosure
@@ -30,50 +36,71 @@ compare york_frequency_with_muonic_input: bezginov_2019_h_interval ~ york_from_c
 
 -- Reproduce Pohl's 2010 comparison with the then-recommended CODATA 2006 radius.
 -- The historical quadrature convention assumes negligible cross-covariance.
-assumption stat.pohl_historical_contrast: StatisticalModel "Neglect cross-covariance in reproducing the published 2010 standardized difference."
+assumption stat.pohl_historical_contrast: StatisticalModel
+    "Neglect cross-covariance in reproducing the published 2010 standardized difference."
 
-claim historical_pohl_five_sigma: 5^2 < (pohl_radius_centre - codata_2006_proton_centre)^2 / (pohl_radius_sigma^2 + codata_2006_proton_sigma^2) < 5.1^2
-  assuming ontology.common_em_radius, ontology.pohl_2010_muonic_atom, regime.codata_2006_adjustment, stat.pohl_historical_contrast
+claim historical_pohl_five_sigma: 5^2
+    < (pohl_radius_centre - codata_2006_proton_centre)^2
+        / (pohl_radius_sigma^2 + codata_2006_proton_sigma^2)
+    < 5.1^2
+  assuming ontology.common_em_radius,
+      ontology.pohl_2010_muonic_atom,
+      regime.codata_2006_adjustment,
+      stat.pohl_historical_contrast
   expect conditional_result
   by exact_rational
 
 -- Even at the largest possible uncertainty of the difference, the gap exceeds 4u.
-claim old_radius_agrees_within_four_standard_uncertainties: abs(pohl_radius_centre - codata_2006_proton_centre) <= 4 * (pohl_radius_sigma + codata_2006_proton_sigma)
+claim old_radius_agrees_within_four_standard_uncertainties: abs(
+    pohl_radius_centre - codata_2006_proton_centre
+)
+    <= 4 * (pohl_radius_sigma + codata_2006_proton_sigma)
   assuming ontology.common_em_radius, ontology.pohl_2010_muonic_atom, regime.codata_2006_adjustment
   expect conflict exact_witness
   by exact_rational
 
-claim updated_adjustment_near_crema: abs(codata_2018_proton_centre - crema_radius_centre) < codata_2018_proton_sigma
+claim updated_adjustment_near_crema: abs(codata_2018_proton_centre - crema_radius_centre)
+    < codata_2018_proton_sigma
   assuming regime.codata_2018_adjustment, ontology.crema_2013_structure
   expect conditional_result
   by exact_rational
 
 theory adjusted_common_radius {
   radius: m
-  assume ontology.common_em_radius, ontology.crema_2013_structure, ontology.crema_2013_levels, regime.codata_2018_adjustment, ontology.electronic_hydrogen_levels, calibration.york_2014_inputs
+  assume ontology.common_em_radius,
+      ontology.crema_2013_structure,
+      ontology.crema_2013_levels,
+      regime.codata_2018_adjustment,
+      ontology.electronic_hydrogen_levels,
+      calibration.york_2014_inputs
   predict proton.charge_radius = radius
 }
 
-compare codata_2018_reuses_muonic_input: codata_2018_proton_radius, crema_2013_radius ~ adjusted_common_radius
+compare codata_2018_reuses_muonic_input: codata_2018_proton_radius,
+    crema_2013_radius ~ adjusted_common_radius
   at radius = 0.841e-15 m
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
 
-compare codata_2018_reuses_electronic_input: codata_2018_proton_radius, bezginov_2019_radius ~ adjusted_common_radius
+compare codata_2018_reuses_electronic_input: codata_2018_proton_radius,
+    bezginov_2019_radius ~ adjusted_common_radius
   at radius = 0.841e-15 m
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
 
 -- Eq. (7): removing the hyperfine correction would leave a 132.985 MHz shift.
-claim six_p_centroid_from_hyperfine_lines: abs(six_p_centroid_from_lines - 730690248610790 Hz) < 10 Hz
+claim six_p_centroid_from_hyperfine_lines: abs(six_p_centroid_from_lines - 730690248610790 Hz)
+    < 10 Hz
   assuming regime.six_p_hyperfine_centroid
   expect conditional_result
   by exact_rational
 
 claim six_p_qed_sum: six_p_sm_frequency == six_p_tabulated_total
-  assuming ontology.common_em_radius, ontology.electronic_hydrogen_levels, ontology.pachucki_2024_muonic_levels
+  assuming ontology.common_em_radius,
+      ontology.electronic_hydrogen_levels,
+      ontology.pachucki_2024_muonic_levels
   expect conditional_result
   by exact_rational
 
@@ -122,7 +149,8 @@ theory optical_fit_with_centroid extends electronic_radius_and_rydberg {
   predict hydrogen.six_p_centroid = centroid
 }
 
-compare optical_fit_cannot_reuse_centroid: maisenbacher_2026_optical_fit, maisenbacher_2026_centroid ~ optical_fit_with_centroid
+compare optical_fit_cannot_reuse_centroid: maisenbacher_2026_optical_fit,
+    maisenbacher_2026_centroid ~ optical_fit_with_centroid
   at radius = 0.8406e-15 m, rydberg = 10973731.568152 m^-1, centroid = 730690248610790 Hz
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
@@ -134,7 +162,8 @@ theory codata_with_four_p_split extends adjusted_common_radius {
   predict hydrogen.four_p_f1_split = split
 }
 
-compare codata_2018_reuses_beyer_lines: codata_2018_proton_radius, beyer_2017_four_p_split ~ codata_with_four_p_split
+compare codata_2018_reuses_beyer_lines: codata_2018_proton_radius,
+    beyer_2017_four_p_split ~ codata_with_four_p_split
   at radius = 0.8414e-15 m, split = 1367435700 Hz
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
@@ -142,8 +171,13 @@ compare codata_2018_reuses_beyer_lines: codata_2018_proton_radius, beyer_2017_fo
 
 -- Rounded historical energy tables give a second central-value reconstruction.
 -- No 2026 QED covariance or likelihood is assigned to the 2016 calculation.
-claim historical_hh_level_ratio_six_p: 730690248610840 Hz < hh_six_p_from_anchor < 730690248610850 Hz
-  assuming calibration.horbatsch_hessels_2016_hydrogen_inputs, calibration.parthey_2011_clock, ontology.electronic_hydrogen_levels, ontology.common_em_radius
+claim historical_hh_level_ratio_six_p: 730690248610840 Hz
+    < hh_six_p_from_anchor
+    < 730690248610850 Hz
+  assuming calibration.horbatsch_hessels_2016_hydrogen_inputs,
+      calibration.parthey_2011_clock,
+      ontology.electronic_hydrogen_levels,
+      ontology.common_em_radius
   expect conditional_result
   by exact_rational
 
@@ -152,7 +186,8 @@ theory optical_fit_with_anchor extends electronic_radius_and_rydberg {
   predict hydrogen.one_s_two_s_centroid = anchor
 }
 
-compare optical_fit_cannot_reuse_1s2s: maisenbacher_2026_optical_fit, parthey_2011_centroid ~ optical_fit_with_anchor
+compare optical_fit_cannot_reuse_1s2s: maisenbacher_2026_optical_fit,
+    parthey_2011_centroid ~ optical_fit_with_anchor
   at radius = 0.8406e-15 m, rydberg = 10973731.568152 m^-1, anchor = 2466061413187035 Hz
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
@@ -160,12 +195,17 @@ compare optical_fit_cannot_reuse_1s2s: maisenbacher_2026_optical_fit, parthey_20
 
 -- The same change in the two coordinates preserves 1S–2S and moves 2S–6P.
 -- It represents a local degeneracy of one optical line, not a kHz-precision model.
-claim one_optical_line_degeneracy: forall x in (0 Hz, inf), forall y in (0 Hz, inf), forall d in (0 Hz, inf), leading_1s2s(x + 7 * d, y + 6 * d) == leading_1s2s(x, y)
+claim one_optical_line_degeneracy: forall x in (0 Hz, inf),
+    forall y in (0 Hz, inf),
+        forall d in (0 Hz, inf), leading_1s2s(x + 7 * d, y + 6 * d) == leading_1s2s(x, y)
   assuming regime.leading_hydrogen_radius_response
   expect conditional_result
   by exact_symbolic
 
-claim second_line_breaks_degeneracy: forall x in (0 Hz, inf), forall y in (0 Hz, inf), forall d in (0 Hz, inf), leading_2s6p(x + 7 * d, y + 6 * d) - leading_2s6p(x, y) == 29 * d / 36
+claim second_line_breaks_degeneracy: forall x in (0 Hz, inf),
+    forall y in (0 Hz, inf),
+        forall d in (0 Hz, inf),
+            leading_2s6p(x + 7 * d, y + 6 * d) - leading_2s6p(x, y) == 29 * d / 36
   assuming regime.leading_hydrogen_radius_response
   expect conditional_result
   by exact_symbolic

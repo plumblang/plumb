@@ -1,6 +1,7 @@
 import std.condensed.silicon_640g_bottles
 
-assumption calibration.srm640g_printed_digit: CalibrationAndInstrument "A Table 1 lattice parameter is rounded to the nearest 0.00000001 nm, allowing a sub-digit perturbation when reconstructing the reported test."
+assumption calibration.srm640g_printed_digit: CalibrationAndInstrument
+    "A Table 1 lattice parameter is rounded to the nearest 0.00000001 nm, allowing a sub-digit perturbation when reconstructing the reported test."
 
 -- Table 1 prints 3460a to eight decimal places in nm. A +4.9e-9 nm shift
 -- leaves its printed value unchanged. All other readings stay at their printed centers.
@@ -11,7 +12,8 @@ theory srm640g_bottle_test {
   def bottle_p(displacement_nm): Dimensionless = srm640g_bottle_p(displacement_nm)
 }
 
-condition bottle_decision_stable(Model: Theory) = forall displacement_nm in [-5e-9, 5e-9], Model.bottle_p(displacement_nm) >= 0.05
+condition bottle_decision_stable(Model: Theory) =
+    forall displacement_nm in [-5e-9, 5e-9], Model.bottle_p(displacement_nm) >= 0.05
 
 claim rounding_can_cross_bottle_threshold: srm640g_bottle_test conflicts bottle_decision_stable
   witness displacement_nm = 4.9e-9

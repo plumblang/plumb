@@ -20,7 +20,8 @@ assumptions CalibrationAndInstrument {
 }
 
 assumptions StatisticalModel {
-  stat.bell_trial_gaussian "Gaussian standard error of the mean CHSH value over the recorded trials."
+  stat.bell_trial_gaussian
+      "Gaussian standard error of the mean CHSH value over the recorded trials."
 }
 
 theory bell_local_causal {

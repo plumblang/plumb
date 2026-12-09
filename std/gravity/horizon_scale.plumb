@@ -5,41 +5,55 @@ import std.core (c)
 roles sgra {
   emission_ring_diameter: uas "Diameter of the bright 1.3 mm emission ring on the sky."
   shadow_diameter: uas "Diameter of the photon-capture shadow on the sky."
-  schwarzschild_shadow_deviation "Fractional shift in the shadow diameter relative to Schwarzschild at the same angular gravitational radius."
+  schwarzschild_shadow_deviation
+      "Fractional shift in the shadow diameter relative to Schwarzschild at the same angular gravitational radius."
 }
 
 assumptions PhysicalOntology {
-  ontology.schwarzschild_distant_shadow "Null geodesics of the Schwarzschild exterior at a distant observer. The critical impact parameter for photon capture sets the apparent shadow radius."
-  ontology.sgra_relativistic_stellar_orbits "The published stellar-dynamics anchors use relativistic orbits around a central mass. Use the same GM as the mass parameter of the shadow geometry."
+  ontology.schwarzschild_distant_shadow
+      "Null geodesics of the Schwarzschild exterior at a distant observer. The critical impact parameter for photon capture sets the apparent shadow radius."
+  ontology.sgra_relativistic_stellar_orbits
+      "The published stellar-dynamics anchors use relativistic orbits around a central mass. Use the same GM as the mass parameter of the shadow geometry."
 }
 
 assumptions CalibrationAndInstrument {
-  calibration.sgra_eht_ring_morphology "Use the EHT Paper IV debiased geometric and image-domain ring-size summaries for the April 2017 1.3 mm visibilities."
-  calibration.sgra_eht_fiducial_shadow "Keep the EHT Paper VI April 7 eht-imaging response calibration and the Kerr GRMHD emission-to-shadow calibration. The simulation library varies spin, inclination, accretion and plasma prescriptions. Applying this reduction to a candidate requires that calibration to remain applicable."
+  calibration.sgra_eht_ring_morphology
+      "Use the EHT Paper IV debiased geometric and image-domain ring-size summaries for the April 2017 1.3 mm visibilities."
+  calibration.sgra_eht_fiducial_shadow
+      "Keep the EHT Paper VI April 7 eht-imaging response calibration and the Kerr GRMHD emission-to-shadow calibration. The simulation library varies spin, inclination, accretion and plasma prescriptions. Applying this reduction to a candidate requires that calibration to remain applicable."
 }
 
 assumptions StatisticalModel {
-  stat.sgra_ring_credible_68 "Paper IV Sec. 8.2.1 combines geometric and image-domain size summaries, averaging the measurement samples. Use the authors' symmetrized 68% credible interval."
-  stat.sgra_shadow_credible_68 "Paper VI Eq. (4) uses a broad flat shadow-diameter prior and marginalizes over its theoretical and measurement calibration distributions. Use the fiducial 68% credible interval from Table 1."
-  stat.sgra_shadow_deviation_credible_68 "Paper VI Eq. (5) uses a broad flat fractional-deviation prior, marginalizing both ring calibrations and the named stellar-orbit angular gravitational radius prior. Use the fiducial 68% credible interval from Table 2."
+  stat.sgra_ring_credible_68
+      "Paper IV Sec. 8.2.1 combines geometric and image-domain size summaries, averaging the measurement samples. Use the authors' symmetrized 68% credible interval."
+  stat.sgra_shadow_credible_68
+      "Paper VI Eq. (4) uses a broad flat shadow-diameter prior and marginalizes over its theoretical and measurement calibration distributions. Use the fiducial 68% credible interval from Table 1."
+  stat.sgra_shadow_deviation_credible_68
+      "Paper VI Eq. (5) uses a broad flat fractional-deviation prior, marginalizing both ring calibrations and the named stellar-orbit angular gravitational radius prior. Use the fiducial 68% credible interval from Table 2."
 }
 
-release eht_sgra_2017_visibilities: "April 2017 EHT Sgr A* 1.3 mm campaign. The Paper VI fits use the April 7 subset of the visibility data analyzed in Paper IV."
+release eht_sgra_2017_visibilities:
+    "April 2017 EHT Sgr A* 1.3 mm campaign. The Paper VI fits use the April 7 subset of the visibility data analyzed in Paper IV."
 
-release gravity_sgra_2022_orbits: "GRAVITY Collaboration, A&A 657 L12 (2022), doi:10.1051/0004-6361/202142465, Sec. 2 and Table B.1, with the joint orbit posterior summarized by EHT Paper VI Sec. 2.1."
+release gravity_sgra_2022_orbits:
+    "GRAVITY Collaboration, A&A 657 L12 (2022), doi:10.1051/0004-6361/202142465, Sec. 2 and Table B.1, with the joint orbit posterior summarized by EHT Paper VI Sec. 2.1."
 
-release keck_sgra_2019_orbits: "Do et al., Science 365, 664–668 (2019), doi:10.1126/science.aav8137, GR-fixed S0-2 orbit posterior summarized by EHT Paper VI Sec. 2.1."
+release keck_sgra_2019_orbits:
+    "Do et al., Science 365, 664–668 (2019), doi:10.1126/science.aav8137, GR-fixed S0-2 orbit posterior summarized by EHT Paper VI Sec. 2.1."
 
-release sgra_early_keck_s2_spectra: "Early Keck S2/S0-2 spectra reused in both orbital analyses, GRAVITY 2022 Sec. 2 and Do et al. 2019 Table S2."
+release sgra_early_keck_s2_spectra:
+    "Early Keck S2/S0-2 spectra reused in both orbital analyses, GRAVITY 2022 Sec. 2 and Do et al. 2019 Table S2."
 
 -- Small-angle limit, with GM given directly as a mass parameter.
 def angular_gravitational_radius(gm: m^3/s^2, distance: m): uas = gm / (c^2 * distance) * 1 rad
 
 -- In Schwarzschild, the null radial turning-point condition is b^2 = r^2/(1 - 2 r_g/r).
-def schwarzschild_impact_parameter_sq_over_rg_sq(radius_over_rg): Dimensionless = radius_over_rg^3 / (radius_over_rg - 2)
+def schwarzschild_impact_parameter_sq_over_rg_sq(radius_over_rg): Dimensionless =
+    radius_over_rg^3 / (radius_over_rg - 2)
 
 -- The right side is nonnegative for x > 2 and vanishes at x = 3. Thus b_crit^2 = 27 r_g^2.
-claim schwarzschild_capture_impact_minimum: forall x in (2, inf), (schwarzschild_impact_parameter_sq_over_rg_sq(x) - 27) * (x - 2) == (x - 3)^2 * (x + 6)
+claim schwarzschild_capture_impact_minimum: forall x in (2, inf),
+    (schwarzschild_impact_parameter_sq_over_rg_sq(x) - 27) * (x - 2) == (x - 3)^2 * (x + 6)
   assuming ontology.schwarzschild_distant_shadow
   expect conditional_result
   by exact_symbolic
@@ -48,14 +62,20 @@ claim schwarzschild_capture_impact_minimum: forall x in (2, inf), (schwarzschild
 def schwarzschild_shadow_diameter(theta_g: uas): uas = 2 * sqrt(27) * theta_g
 
 -- Paper VI Eq. (1), with alpha_c = alpha_1 * alpha_2. Each factor is dimensionless.
-def calibrated_ring_shadow_diameter(ring: uas, alpha_emission, alpha_reconstruction): uas = ring / (alpha_emission * alpha_reconstruction)
+def calibrated_ring_shadow_diameter(ring: uas, alpha_emission, alpha_reconstruction): uas =
+    ring / (alpha_emission * alpha_reconstruction)
 
-def shadow_size_deviation(shadow: uas, theta_g: uas): Dimensionless = shadow / schwarzschild_shadow_diameter(theta_g) - 1
+def shadow_size_deviation(shadow: uas, theta_g: uas): Dimensionless =
+    shadow / schwarzschild_shadow_diameter(theta_g) - 1
 
 -- EHT Paper IV Sec. 8.2.1 and Paper I Table 1. Angular diameter on the observer's sky.
 inference eht_sgra_emission_ring: sgra.emission_ring_diameter {
   value 51.8 uas
-  noise published_interval(lower = 49.5 uas, upper = 54.1 uas, level = 0.68) assuming stat.sgra_ring_credible_68
+  noise published_interval(
+      lower = 49.5 uas,
+      upper = 54.1 uas,
+      level = 0.68
+  ) assuming stat.sgra_ring_credible_68
   derived from eht_sgra_2017_visibilities
   conditioned on eht_sgra_debiased_ring requires calibration.sgra_eht_ring_morphology
 }
@@ -66,7 +86,11 @@ def eht_sgra_fiducial_shadow_centre: uas = 48.9 uas
 
 inference eht_sgra_fiducial_shadow: sgra.shadow_diameter {
   value eht_sgra_fiducial_shadow_centre
-  noise published_interval(lower = 43.8 uas, upper = 54.1 uas, level = 0.68) assuming stat.sgra_shadow_credible_68
+  noise published_interval(
+      lower = 43.8 uas,
+      upper = 54.1 uas,
+      level = 0.68
+  ) assuming stat.sgra_shadow_credible_68
   derived from eht_sgra_2017_visibilities
   conditioned on eht_sgra_calibrated_shadow requires calibration.sgra_eht_fiducial_shadow
 }
@@ -82,14 +106,24 @@ def sgra_keck_theta_g_centre: uas = 4.92 uas
 -- and calibration. Eq. (5) marginalizes with the orbit prior indicated for each fit.
 inference eht_sgra_vlti_shadow_deviation: sgra.schwarzschild_shadow_deviation {
   value -0.08
-  noise published_interval(lower = -0.17, upper = 0.01, level = 0.68) assuming stat.sgra_shadow_deviation_credible_68
+  noise published_interval(
+      lower = -0.17,
+      upper = 0.01,
+      level = 0.68
+  ) assuming stat.sgra_shadow_deviation_credible_68
   derived from eht_sgra_2017_visibilities, gravity_sgra_2022_orbits, sgra_early_keck_s2_spectra
-  conditioned on eht_sgra_joint_with_vlti requires calibration.sgra_eht_fiducial_shadow, ontology.sgra_relativistic_stellar_orbits
+  conditioned on eht_sgra_joint_with_vlti requires calibration.sgra_eht_fiducial_shadow,
+      ontology.sgra_relativistic_stellar_orbits
 }
 
 inference eht_sgra_keck_shadow_deviation: sgra.schwarzschild_shadow_deviation {
   value -0.04
-  noise published_interval(lower = -0.14, upper = 0.05, level = 0.68) assuming stat.sgra_shadow_deviation_credible_68
+  noise published_interval(
+      lower = -0.14,
+      upper = 0.05,
+      level = 0.68
+  ) assuming stat.sgra_shadow_deviation_credible_68
   derived from eht_sgra_2017_visibilities, keck_sgra_2019_orbits, sgra_early_keck_s2_spectra
-  conditioned on eht_sgra_joint_with_keck requires calibration.sgra_eht_fiducial_shadow, ontology.sgra_relativistic_stellar_orbits
+  conditioned on eht_sgra_joint_with_keck requires calibration.sgra_eht_fiducial_shadow,
+      ontology.sgra_relativistic_stellar_orbits
 }

@@ -5,10 +5,12 @@ assumption ontology.cold_dark_matter: PhysicalOntology
 
 assumptions RegimeApproximation {
   regime.flat_flrw_background
-  regime.template_near_fiducial "Template-based BAO fits are valid only near the fiducial cosmology."
+  regime.template_near_fiducial
+      "Template-based BAO fits are valid only near the fiducial cosmology."
 }
 
-assumption calibration.supplied_ruler: CalibrationAndInstrument "r_d is a free ruler, not a recombination-physics prediction."
+assumption calibration.supplied_ruler: CalibrationAndInstrument
+    "r_d is a free ruler, not a recombination-physics prediction."
 
 artifact desi_axes: Axes
   from "data/desi_bao.axes.json"
@@ -32,13 +34,15 @@ artifact desi_lcdm_template: Table
 inference desi_bao: Vector[desi_axes, Dimensionless] {
   value desi_values["value"]
   noise gaussian(cov = desi_cov) assuming stat.gaussian_compressed
-  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial valid when abs(predicted / fiducial - 1) <= 0.1
+  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter,
+      regime.template_near_fiducial valid when abs(predicted / fiducial - 1) <= 0.1
 }
 
 prediction desi_synthetic_lcdm: Vector[desi_axes, Dimensionless] {
   value desi_lcdm_template["value"]
   derived from benchmark.synthetic_flat_lcdm_template
-  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial
+  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter,
+      regime.template_near_fiducial
 }
 
 theory flat_flrw_free_ruler {
@@ -62,7 +66,8 @@ theory flat_lcdm_conditioned extends flat_flrw_free_ruler {
 }
 
 -- Only the product H0 * r_d is constrained: absolute H0 is not identifiable from BAO ratios alone.
-claim free_ruler_scaling: forall s in (0, inf), invariant flat_flrw_free_ruler.bao_ratios under (H0, r_d) -> (s * H0, r_d / s)
+claim free_ruler_scaling: forall s in (0, inf),
+    invariant flat_flrw_free_ruler.bao_ratios under (H0, r_d) -> (s * H0, r_d / s)
   by exact_scaling
 
 compare desi_without_cdm: desi_bao ~ flat_flrw_free_ruler

@@ -1,10 +1,16 @@
 -- JUNO Collaboration, arXiv:2511.14593v1 (CC BY 4.0), Fig. 4 and Methods Eq. (5).
 -- Normal ordering, first 59.1 live days. Only the signed solar splitting is retained.
-import std.neutrino.mass_ordering (neutrino.delta_m21_squared, ontology.three_active_mass_eigenstates, regime.neutrino_normal_spectrum)
+import std.neutrino.mass_ordering (
+    neutrino.delta_m21_squared,
+    ontology.three_active_mass_eigenstates,
+    regime.neutrino_normal_spectrum
+)
 
-assumption regime.juno_reactor_fit: RegimeApproximation "Standard three-flavor propagation at constant crust density with JUNO's reactor flux, detector response and backgrounds. Use Daya Bay's reference spectrum and external constraints on sin²(theta13) and delta m31 squared."
+assumption regime.juno_reactor_fit: RegimeApproximation
+    "Standard three-flavor propagation at constant crust density with JUNO's reactor flux, detector response and backgrounds. Use Daya Bay's reference spectrum and external constraints on sin²(theta13) and delta m31 squared."
 
-assumption stat.juno_profile_interval: StatisticalModel "Nominal one-sigma confidence interval from the one-dimensional Combined Neyman-Pearson chi-squared profile over sin²(theta12) and nuisance parameters. Test membership at the precision of the printed errors."
+assumption stat.juno_profile_interval: StatisticalModel
+    "Nominal one-sigma confidence interval from the one-dimensional Combined Neyman-Pearson chi-squared profile over sin²(theta12) and nuisance parameters. Test membership at the precision of the printed errors."
 
 -- Daya Bay constrains the reactor shape (Refs. 55, 56, 88), the atmospheric
 -- splitting and mixing (Ref. 46), and the cosmogenic background (Refs. 44, 46).
@@ -14,10 +20,32 @@ assumption stat.juno_profile_interval: StatisticalModel "Nominal one-sigma confi
 -- Its solar and KamLAND data and external theta13 constraints enter indirectly.
 inference juno_59d_normal_solar_splitting: neutrino.delta_m21_squared {
   value 7.50e-5 eV^2
-  noise published_interval(lower = 7.38e-5 eV^2, upper = 7.62e-5 eV^2, level = 0.6827) assuming stat.juno_profile_interval
+  noise published_interval(
+      lower = 7.38e-5 eV^2,
+      upper = 7.62e-5 eV^2,
+      level = 0.6827
+  ) assuming stat.juno_profile_interval
   derived from benchmark.juno_59d_ibd_prompt_spectrum
-  derived from benchmark.daya_bay_2021_unfolded_reactor_spectrum, benchmark.daya_bay_2025_reactor_flux_spectrum, benchmark.daya_bay_3158d_ngd_ibd, benchmark.daya_bay_621d_ngd_ibd, benchmark.daya_bay_2012_first_run, benchmark.daya_bay_621d_shared_reactor_detector_inputs, benchmark.daya_bay_he8_yield
-  derived from benchmark.pdg_2020_solar_oscillation_inputs, benchmark.kamland_reactor_spectrum, benchmark.solar_radiochemical_rates, benchmark.borexino_phase_i_solar_spectrum, benchmark.super_kamiokande_solar_boron8, benchmark.sno_phase_i_events, benchmark.sno_phase_ii_391_day_events, benchmark.sno_phase_iii_events
-  derived from benchmark.t2k_2011_appearance, benchmark.minos_2011_appearance, benchmark.double_chooz_2012_disappearance, benchmark.reno_2012_disappearance
-  conditioned on juno_59d_normal requires ontology.three_active_mass_eigenstates, regime.neutrino_normal_spectrum, regime.juno_reactor_fit
+  derived from benchmark.daya_bay_2021_unfolded_reactor_spectrum,
+      benchmark.daya_bay_2025_reactor_flux_spectrum,
+      benchmark.daya_bay_3158d_ngd_ibd,
+      benchmark.daya_bay_621d_ngd_ibd,
+      benchmark.daya_bay_2012_first_run,
+      benchmark.daya_bay_621d_shared_reactor_detector_inputs,
+      benchmark.daya_bay_he8_yield
+  derived from benchmark.pdg_2020_solar_oscillation_inputs,
+      benchmark.kamland_reactor_spectrum,
+      benchmark.solar_radiochemical_rates,
+      benchmark.borexino_phase_i_solar_spectrum,
+      benchmark.super_kamiokande_solar_boron8,
+      benchmark.sno_phase_i_events,
+      benchmark.sno_phase_ii_391_day_events,
+      benchmark.sno_phase_iii_events
+  derived from benchmark.t2k_2011_appearance,
+      benchmark.minos_2011_appearance,
+      benchmark.double_chooz_2012_disappearance,
+      benchmark.reno_2012_disappearance
+  conditioned on juno_59d_normal requires ontology.three_active_mass_eigenstates,
+      regime.neutrino_normal_spectrum,
+      regime.juno_reactor_fit
 }

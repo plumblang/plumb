@@ -5,9 +5,11 @@
 import std.cosmology.flrw (cosmo.posterior_lineage)
 import std.cosmology.lss.growth (growth.f_sigma8, regime.velocity_index)
 
-assumption regime.desi_dr1_pv_templates: RegimeApproximation "The DESI DR1 joint Fundamental Plane, Tully-Fisher and BGS growth response applies with the authors' bias, velocity, distance-zero-point and scale-cut treatments."
+assumption regime.desi_dr1_pv_templates: RegimeApproximation
+    "The DESI DR1 joint Fundamental Plane, Tully-Fisher and BGS growth response applies with the authors' bias, velocity, distance-zero-point and scale-cut treatments."
 
-assumption stat.desi_dr1_pv_consensus_gaussian: StatisticalModel "Use the published growth consensus and its Gaussian width. The authors combined the correlated estimators using fits to common AbacusSummit mocks. The released scalar has already incorporated the correlations among the three methods."
+assumption stat.desi_dr1_pv_consensus_gaussian: StatisticalModel
+    "Use the published growth consensus and its Gaussian width. The authors combined the correlated estimators using fits to common AbacusSummit mocks. The released scalar has already incorporated the correlations among the three methods."
 
 inference desi_dr1_pv_sample: cosmo.posterior_lineage {
   -- Turner et al. (2025), §§2.1 and 4.3.5, use BGS at z < 0.1. The BGS tag records the
@@ -32,5 +34,6 @@ inference desi_dr1_pv_fsigma8: Vector[desi_dr1_pv_axes, Dimensionless] {
   value desi_dr1_pv_values["value"]
   noise gaussian(cov = desi_dr1_pv_cov) assuming stat.desi_dr1_pv_consensus_gaussian
   derived from desi_dr1_pv_sample
-  conditioned on desi_dr1_joint_density_velocity_consensus requires regime.desi_dr1_pv_templates, regime.velocity_index
+  conditioned on desi_dr1_joint_density_velocity_consensus requires regime.desi_dr1_pv_templates,
+      regime.velocity_index
 }

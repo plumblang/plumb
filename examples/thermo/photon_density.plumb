@@ -1,7 +1,7 @@
 -- Synthetic density and Gaussian scale to exercise the blackbody conversion.
 import std.thermo (omega_gamma_from_tcmb, omega_gamma_of, cosmo.cmb_temperature, cosmo.omega_gamma)
 
-measurement reference_density: cosmo.omega_gamma = 0.000024729 +- 0.0000001
+measurement reference_density: cosmo.omega_gamma = 0.000024729 +- 1e-7
 
 theory thermal_monopole {
   temperature: K
@@ -27,6 +27,7 @@ compare negative_monopole_temperature: reference_density ~ thermal_monopole
   by gaussian_ldlt
 
 -- Direct callers of the helper must also lose the spurious fourth-power equality.
-claim opposite_temperatures_give_equal_density: omega_gamma_of(-2.72548 K) == omega_gamma_of(2.72548 K)
+claim opposite_temperatures_give_equal_density: omega_gamma_of(-2.72548 K)
+    == omega_gamma_of(2.72548 K)
   expect unresolved bound_too_loose
   by interval_enclosure

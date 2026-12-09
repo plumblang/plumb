@@ -10,19 +10,23 @@ roles ckm {
   isospin_decay_constant_ratio "Kaon-to-pion decay-constant ratio in isosymmetric QCD"
 }
 
-assumption ontology.kaon_left_handed_current: PhysicalOntology "Universal left-handed charged current for the kaon and pion decays"
+assumption ontology.kaon_left_handed_current: PhysicalOntology
+    "Universal left-handed charged current for the kaon and pion decays"
 
-assumption ontology.first_row_ckm_unitarity: PhysicalOntology "The sum of the three first-row CKM magnitudes squared is one"
+assumption ontology.first_row_ckm_unitarity: PhysicalOntology
+    "The sum of the three first-row CKM magnitudes squared is one"
 
 assumptions RegimeApproximation {
   regime.kl3_decay_fit "Dispersive kaon form-factor shapes with radiative and isospin corrections"
   regime.kmu2_decay_fit "Photon-inclusive widths corrected for QED and strong isospin breaking"
   regime.milc_2019_fplus "Four-flavor HISQ lattice QCD with the neutral-channel isospin correction"
   regime.rbc_2016_fk_fpi "Three-flavor domain-wall lattice QCD with isosymmetric quark masses"
-  regime.kmu2_isospin_matching "Treat the different isosymmetric kaon mass tunings as equivalent at summary precision"
+  regime.kmu2_isospin_matching
+      "Treat the different isosymmetric kaon mass tunings as equivalent at summary precision"
 }
 
-assumption stat.kaon_summary_gaussian: StatisticalModel "Gaussian approximations to the quoted kaon summary uncertainties"
+assumption stat.kaon_summary_gaussian: StatisticalModel
+    "Gaussian approximations to the quoted kaon summary uncertainties"
 
 -- Cirigliano et al. 2023, doi:10.1016/j.physletb.2023.137748, Sec. 2 and Table 1 (CC BY 4.0).
 -- Both products use its charged-kaon branching and lifetime fit. Table 1 gives
@@ -37,7 +41,8 @@ def kl3_product_sigma = 0.00035
 inference kl3_decay_product: ckm.kl3_product = kl3_product_central +- kl3_product_sigma {
   assuming stat.kaon_summary_gaussian
   derived from charged_kaon_fit
-  conditioned on cirigliano_2023_kaon_fit requires ontology.kaon_left_handed_current, regime.kl3_decay_fit
+  conditioned on cirigliano_2023_kaon_fit requires ontology.kaon_left_handed_current,
+      regime.kl3_decay_fit
 }
 
 -- Cirigliano et al. 2023, Table 1, current fit. The correction removes both QED
@@ -49,7 +54,8 @@ def kmu2_product_sigma = 0.00034
 inference kmu2_decay_product: ckm.kmu2_product = kmu2_product_central +- kmu2_product_sigma {
   assuming stat.kaon_summary_gaussian
   derived from charged_kaon_fit
-  conditioned on cirigliano_2023_muonic_ratio requires ontology.kaon_left_handed_current, regime.kmu2_decay_fit
+  conditioned on cirigliano_2023_muonic_ratio requires ontology.kaon_left_handed_current,
+      regime.kmu2_decay_fit
 }
 
 -- Bazavov et al. 2019, doi:10.1103/PhysRevD.99.114509, Eq. (6.1).
@@ -82,7 +88,11 @@ rule kl3_product_from_ckm: (ckm.v_us, ckm.kpi_vector_form_factor) -> ckm.kl3_pro
   valid when v_us >= 0
   = v_us * kpi_vector_form_factor
 
-rule kmu2_product_from_ckm: (ckm.v_ud, ckm.v_us, ckm.isospin_decay_constant_ratio) -> ckm.kmu2_product
+rule kmu2_product_from_ckm: (
+    ckm.v_ud,
+    ckm.v_us,
+    ckm.isospin_decay_constant_ratio
+) -> ckm.kmu2_product
   requires ontology.kaon_left_handed_current, regime.kmu2_decay_fit, regime.kmu2_isospin_matching
   valid when v_us >= 0
   valid when v_ud > 0

@@ -5,18 +5,24 @@
 import std.cosmology.flrw (cosmo.hubble_constant)
 
 roles sn {
-  local_ccsn_rate: yr^-1/Mpc^3 "Intrinsic volumetric rate for the optically represented CCSN population, averaged over the PTF z <= 0.035 volume-time."
-  local_ccsn_rate_h70: yr^-1/Mpc^3 "Coefficient of h70 cubed in the local CCSN rate, h70 = H0 / (70 km/s/Mpc)."
+  local_ccsn_rate: yr^-1/Mpc^3
+      "Intrinsic volumetric rate for the optically represented CCSN population, averaged over the PTF z <= 0.035 volume-time."
+  local_ccsn_rate_h70: yr^-1/Mpc^3
+      "Coefficient of h70 cubed in the local CCSN rate, h70 = H0 / (70 km/s/Mpc)."
   detection_efficiency_lineage "Survey efficiency calibration used to infer transient rates."
 }
 
-assumption ontology.ptf_volume: PhysicalOntology "Use the paper's flat Lambda-CDM comoving volume with Omega_m = 0.3. Vary only the distance normalization H0, holding the dimensionless expansion history and survey selection fixed."
+assumption ontology.ptf_volume: PhysicalOntology
+    "Use the paper's flat Lambda-CDM comoving volume with Omega_m = 0.3. Vary only the distance normalization H0, holding the dimensionless expansion history and survey selection fixed."
 
-assumption calibration.ptf_detection: CalibrationAndInstrument "Use the PTF cadence, difference-image injection efficiencies, host surface brightness and four detections with real-bogus score at least 0.07 spaced by at least 12 hours."
+assumption calibration.ptf_detection: CalibrationAndInstrument
+    "Use the PTF cadence, difference-image injection efficiencies, host surface brightness and four detections with real-bogus score at least 0.07 spaced by at least 12 hours."
 
-assumption regime.ptf_ccsn_population: RegimeApproximation "Use a constant rate across the nine 2010–2012 search regions to z = 0.035, with the adopted subtype mix and host-extincted Vincenzi et al. light curves and luminosity functions. A fully obscured population is outside the reduction."
+assumption regime.ptf_ccsn_population: RegimeApproximation
+    "Use a constant rate across the nine 2010–2012 search regions to z = 0.035, with the adopted subtype mix and host-extincted Vincenzi et al. light curves and luminosity functions. A fully obscured population is outside the reduction."
 
-assumption stat.ptf_ccsn_quantiles: StatisticalModel "Frohmaier et al. §4.1 draws a Poisson count about 86, samples intrinsic rates from simulations matching that output count, and fits a skew Gaussian to the resulting distribution. Use its reported 16th and 84th percentiles."
+assumption stat.ptf_ccsn_quantiles: StatisticalModel
+    "Frohmaier et al. §4.1 draws a Poisson count about 86, samples intrinsic rates from simulations matching that output count, and fits a skew Gaussian to the resulting distribution. Use its reported 16th and 84th percentiles."
 
 inference ptf_2017_detection_efficiency: sn.detection_efficiency_lineage {
   derived from benchmark.frohmaier_2017_ptf_injection_efficiency_grid
@@ -24,7 +30,8 @@ inference ptf_2017_detection_efficiency: sn.detection_efficiency_lineage {
 
 -- At fixed E(z), Eq. (2) gives V proportional to H0^-3. To compare a
 -- physical rate to the published coefficient, divide it by h70 cubed.
-def rate_at_h70_one(rate: yr^-1/Mpc^3, hubble: km/s/Mpc): yr^-1/Mpc^3 = rate / (hubble / (70 km/s/Mpc))^3
+def rate_at_h70_one(rate: yr^-1/Mpc^3, hubble: km/s/Mpc): yr^-1/Mpc^3 =
+    rate / (hubble / 70 km/s/Mpc)^3
 
 rule local_ccsn_h70: (sn.local_ccsn_rate, cosmo.hubble_constant) -> sn.local_ccsn_rate_h70
   requires ontology.ptf_volume
@@ -36,20 +43,30 @@ rule local_ccsn_h70: (sn.local_ccsn_rate, cosmo.hubble_constant) -> sn.local_ccs
 -- Table 4 rounds the mode (9.10e-5). Section 4.1 supplies the median below.
 inference ptf_2021_cc_rate: sn.local_ccsn_rate_h70 {
   value 9.18e-5 yr^-1/Mpc^3
-  noise published_interval(lower = 7.83e-5 yr^-1/Mpc^3, upper = 10.66e-5 yr^-1/Mpc^3, level = 0.68) assuming stat.ptf_ccsn_quantiles
+  noise published_interval(
+      lower = 7.83e-5 yr^-1/Mpc^3,
+      upper = 10.66e-5 yr^-1/Mpc^3,
+      level = 0.68
+  ) assuming stat.ptf_ccsn_quantiles
   derived from benchmark.frohmaier_2021_table2_ccsne, ptf_2017_detection_efficiency
-  conditioned on ptf_ccsn_reduction requires ontology.ptf_volume, calibration.ptf_detection, regime.ptf_ccsn_population
+  conditioned on ptf_ccsn_reduction requires ontology.ptf_volume,
+      calibration.ptf_detection,
+      regime.ptf_ccsn_population
 }
 
 -- Hydrogen-poor SLSNe, §§2.2.2, 3.3 and 4.3, Fig. 7 and Table 5.
 roles sn {
-  ptf_slsn_i_rate: yr^-1/Mpc^3 "Intrinsic hydrogen-poor superluminous SN volumetric rate averaged over the PTF z <= 0.2 volume-time."
-  ptf_slsn_i_rate_h70: yr^-1/Mpc^3 "Coefficient of h70 cubed in the PTF hydrogen-poor superluminous SN rate."
+  ptf_slsn_i_rate: yr^-1/Mpc^3
+      "Intrinsic hydrogen-poor superluminous SN volumetric rate averaged over the PTF z <= 0.2 volume-time."
+  ptf_slsn_i_rate_h70: yr^-1/Mpc^3
+      "Coefficient of h70 cubed in the PTF hydrogen-poor superluminous SN rate."
 }
 
-assumption regime.ptf_slsn_i_population: RegimeApproximation "Use the §3.3 eight-event classification including PTF10hgi and the entire 2010–2012 PTF search footprint. Model detectability using the R-band luminosity and duration distribution generated by the Table 1 magnetar light-curve fits."
+assumption regime.ptf_slsn_i_population: RegimeApproximation
+    "Use the §3.3 eight-event classification including PTF10hgi and the entire 2010–2012 PTF search footprint. Model detectability using the R-band luminosity and duration distribution generated by the Table 1 magnetar light-curve fits."
 
-assumption stat.ptf_slsn_i_quantiles: StatisticalModel "Frohmaier et al. §4.3 matches simulations to counts sampled about eight with Eq. (4), then fits a lognormal to the bootstrap rate distribution. Use the reported 16th and 84th percentiles."
+assumption stat.ptf_slsn_i_quantiles: StatisticalModel
+    "Frohmaier et al. §4.3 matches simulations to counts sampled about eight with Eq. (4), then fits a lognormal to the bootstrap rate distribution. Use the reported 16th and 84th percentiles."
 
 rule ptf_slsn_i_h70: (sn.ptf_slsn_i_rate, cosmo.hubble_constant) -> sn.ptf_slsn_i_rate_h70
   requires ontology.ptf_volume
@@ -63,7 +80,15 @@ def per_year_per_gpc_cubed = 1 yr^-1 / (1000 Mpc)^3
 
 inference ptf_2021_slsn_i_rate: sn.ptf_slsn_i_rate_h70 {
   value 39 * per_year_per_gpc_cubed
-  noise published_interval(lower = 22 * per_year_per_gpc_cubed, upper = 60 * per_year_per_gpc_cubed, level = 0.68) assuming stat.ptf_slsn_i_quantiles
-  derived from benchmark.frohmaier_2021_table3_slsne, benchmark.frohmaier_2021_table1_templates, ptf_2017_detection_efficiency
-  conditioned on ptf_slsn_i_reduction requires ontology.ptf_volume, calibration.ptf_detection, regime.ptf_slsn_i_population
+  noise published_interval(
+      lower = 22 * per_year_per_gpc_cubed,
+      upper = 60 * per_year_per_gpc_cubed,
+      level = 0.68
+  ) assuming stat.ptf_slsn_i_quantiles
+  derived from benchmark.frohmaier_2021_table3_slsne,
+      benchmark.frohmaier_2021_table1_templates,
+      ptf_2017_detection_efficiency
+  conditioned on ptf_slsn_i_reduction requires ontology.ptf_volume,
+      calibration.ptf_detection,
+      regime.ptf_slsn_i_population
 }

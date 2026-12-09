@@ -3,7 +3,8 @@ import std.materials
 
 -- The two separate Pb and Sn film measurements in Figs. 5 and 6 are compared under a
 -- diagonal-noise approximation. Pb alone suffices to reject the common weak-coupling limit.
-assumption stat.sn_pb_separate_films: StatisticalModel "Treat the marginal errors on the two distinct junctions as independent in this joint check."
+assumption stat.sn_pb_separate_films: StatisticalModel
+    "Treat the marginal errors on the two distinct junctions as independent in this joint check."
 
 compare tin_and_lead_gaps_vs_bcs_weak: giaever_megerle_1961_sn, giaever_megerle_1961_pb ~ bcs_weak
   assuming regime.sn_pb_low_temperature_gap, stat.sn_pb_separate_films
@@ -47,7 +48,8 @@ claim aluminium_strong_coupling_ratio: 0 < bcs_strong_coupling.gap_ratio / 3.53 
   by interval_enclosure
 
 -- Einstein (1907) repaired Dulong-Petit for diamond with one quantised mode at Theta_E = 1320 K.
-assumption ontology.einstein_single_mode: PhysicalOntology "Every lattice mode has the one frequency k_B * Theta_E / hbar."
+assumption ontology.einstein_single_mode: PhysicalOntology
+    "Every lattice mode has the one frequency k_B * Theta_E / hbar."
 
 theory einstein_solid extends classical_dulong_petit {
   theta_E in [1000, 1600] K
@@ -62,7 +64,7 @@ compare diamond_vs_einstein_1320: victor_1962_diamond_cp ~ einstein_solid
   expect compared
   by bounded_gaussian
 
-claim debye_tail_at_window_edge: 9.19 J/mol/K < debye_heat_capacity(300 K, 1500 K) < 9.20 J/mol/K
+claim debye_tail_at_window_edge: 9.19 J/mol/K < debye_heat_capacity(300 K, 1500 K) < 9.2 J/mol/K
   assuming math.debye_series_tail
   expect conditional_result
   by interval_enclosure
@@ -85,7 +87,10 @@ claim diamond_far_below_classical: debye_heat_capacity(298.15 K, 1860 K) < 3 * R
 
 -- Direct certified quadrature of the Debye integrand across diamond's x_D = 1860 / 298.15 ~= 6.24,
 -- against the series the library evaluates.
-claim debye_quadrature_at_diamond: -1e-8 < integral(x in range(31 / 5, 63 / 10), debye_integrand(x)) - (debye_tail(31 / 5) - debye_tail(63 / 10)) < 1e-8
+claim debye_quadrature_at_diamond: -1e-8
+    < integral(x in range(31 / 5, 63 / 10), debye_integrand(x))
+        - (debye_tail(31 / 5) - debye_tail(63 / 10))
+    < 1e-8
   assuming math.debye_series_tail
   by certified_quadrature
 

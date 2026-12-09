@@ -1,25 +1,32 @@
 -- Delva et al. (2018), Phys. Rev. Lett. 121, 231101, doi:10.1103/PhysRevLett.121.231101.
 import std.core
 
-role gravity.galileo_maser_redshift_alpha "Fractional deviation from the standard gravitational redshift for the Galileo passive hydrogen masers."
+role gravity.galileo_maser_redshift_alpha
+    "Fractional deviation from the standard gravitational redshift for the Galileo passive hydrogen masers."
 
 assumptions RegimeApproximation {
-  regime.weak_field_stationary_clocks "Stationary clocks in a static weak field, at leading order in the gravitational potential divided by c squared."
-  regime.galileo_redshift_only "A common constant alpha rescales only the Earth and solar/lunar tidal potential terms. The fitted orbit, time transfer, velocity correction and daily clock drift model are retained."
+  regime.weak_field_stationary_clocks
+      "Stationary clocks in a static weak field, at leading order in the gravitational potential divided by c squared."
+  regime.galileo_redshift_only
+      "A common constant alpha rescales only the Earth and solar/lunar tidal potential terms. The fitted orbit, time transfer, velocity correction and daily clock drift model are retained."
 }
 
-assumption stat.galileo_clock_noise: StatisticalModel "Approximate the Monte Carlo statistical uncertainty of the combined clock fit by one Gaussian standard deviation."
+assumption stat.galileo_clock_noise: StatisticalModel
+    "Approximate the Monte Carlo statistical uncertainty of the combined clock fit by one Gaussian standard deviation."
 
-assumption calibration.galileo_systematic_envelopes: CalibrationAndInstrument "Adopt the Table II combined orbit, temperature and magnetic field estimates as separate symmetric limits on shifts of the fitted alpha."
+assumption calibration.galileo_systematic_envelopes: CalibrationAndInstrument
+    "Adopt the Table II combined orbit, temperature and magnetic field estimates as separate symmetric limits on shifts of the fitted alpha."
 
 bounded galileo_orbit: abs(delta) <= 0.70e-5 assuming calibration.galileo_systematic_envelopes
 
 bounded galileo_temperature: abs(delta) <= 0.55e-5 assuming calibration.galileo_systematic_envelopes
 
-bounded galileo_magnetic_field: abs(delta) <= 1.91e-5 assuming calibration.galileo_systematic_envelopes
+bounded galileo_magnetic_field: abs(delta)
+    <= 1.91e-5 assuming calibration.galileo_systematic_envelopes
 
 -- Eq. (1), gravitational part only. Delta potential is Phi(clock) - Phi(reference), with Phi = -GM/r for a point mass.
-def weak_field_clock_redshift(delta_potential: m^2/s^2, alpha): Dimensionless = (1 + alpha) * delta_potential / c^2
+def weak_field_clock_redshift(delta_potential: m^2/s^2, alpha): Dimensionless =
+    (1 + alpha) * delta_potential / c^2
 
 -- Table II, Combined row for GSAT0201 and GSAT0202 (1008 days). All inputs are dimensionless.
 -- Eqs. (2)–(6) use geocentric coordinate time and the GCRS orbits. This uses the published fit, without replaying the clock or orbit time series.
@@ -31,5 +38,6 @@ inference galileo_redshift_alpha: gravity.galileo_maser_redshift_alpha {
   shared galileo_orbit along 1
   shared galileo_temperature along 1
   shared galileo_magnetic_field along 1
-  conditioned on galileo_clock_bias_fit requires regime.galileo_redshift_only, calibration.galileo_systematic_envelopes
+  conditioned on galileo_clock_bias_fit requires regime.galileo_redshift_only,
+      calibration.galileo_systematic_envelopes
 }

@@ -23,7 +23,8 @@ compare drifting_mass_ratio: lange_2021_mu_drift ~ steady_clock_drift
   by gaussian_ldlt
 
 -- Both fits reuse Yb+ E3/E2 observations. Their joint score needs a covariance.
-compare overlapping_clock_reductions: lange_2021_mu_drift, filzinger_2023_alpha_drift ~ steady_clock_drift
+compare overlapping_clock_reductions: lange_2021_mu_drift,
+    filzinger_2023_alpha_drift ~ steady_clock_drift
   at drift = 0 yr^-1
   assuming regime.lange_secular_clock_response, regime.cs_hyperfine_response
   accept chi2 <= 9

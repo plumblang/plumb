@@ -7,17 +7,20 @@ def polar_reference = 9.8321849379 m/s^2
 
 def polar_rounding = 5e-11 m/s^2
 
-claim wgs84_polar_normal_gravity: abs(wgs84_surface_normal_gravity(90 deg, 0 m) - polar_reference) < polar_rounding
+claim wgs84_polar_normal_gravity: abs(wgs84_surface_normal_gravity(90 deg, 0 m) - polar_reference)
+    < polar_rounding
   assuming regime.wgs84_normal_ellipsoid
   expect conditional_result
   by interval_enclosure
 
-claim equatorial_gravity_at_pole: abs(wgs84_equatorial_normal_gravity - polar_reference) < polar_rounding
+claim equatorial_gravity_at_pole: abs(wgs84_equatorial_normal_gravity - polar_reference)
+    < polar_rounding
   assuming regime.wgs84_normal_ellipsoid
   expect conflict certified_enclosure
   by interval_enclosure
 
-claim above_ellipsoid_using_surface_formula: exists h in [0 m, 0 m], 0 m/s^2 < wgs84_surface_normal_gravity(45 deg, h)
+claim above_ellipsoid_using_surface_formula: exists h in [0 m, 0 m],
+    0 m/s^2 < wgs84_surface_normal_gravity(45 deg, h)
   witness h = 1000 m
   assuming regime.wgs84_normal_ellipsoid
   expect blocked domain_violation

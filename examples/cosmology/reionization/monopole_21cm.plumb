@@ -5,7 +5,8 @@ claim template_centre: abs(edges_2018_best_fit_monopole(78.1 MHz) + 0.53 K) < 1e
   expect conditional_result
   by certified_quadrature
 
-claim template_half_width: abs(edges_2018_best_fit_monopole(78.1 MHz + 18.7 MHz / 2) + 0.53 K / 2) < 1e-9 K
+claim template_half_width: abs(edges_2018_best_fit_monopole(78.1 MHz + 18.7 MHz / 2) + 0.53 K / 2)
+    < 1e-9 K
   expect conditional_result
   by certified_quadrature
 
@@ -17,13 +18,15 @@ theory fixed_shape {
 
 compare saras_null_profile: saras_3_edges_best_fit_scale ~ fixed_shape
   at scale = 0
-  assuming calibration.edges_2018_foreground_chromaticity, calibration.saras_3_foreground_chromaticity
+  assuming calibration.edges_2018_foreground_chromaticity,
+      calibration.saras_3_foreground_chromaticity
   expect compared
   by exclusion_contour
 
 compare saras_edges_profile: saras_3_edges_best_fit_scale ~ fixed_shape
   at scale = 1
-  assuming calibration.edges_2018_foreground_chromaticity, calibration.saras_3_foreground_chromaticity
+  assuming calibration.edges_2018_foreground_chromaticity,
+      calibration.saras_3_foreground_chromaticity
   expect conflict declared_budget_exceeded
   by exclusion_contour
 

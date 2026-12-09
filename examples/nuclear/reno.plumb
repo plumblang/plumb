@@ -6,17 +6,33 @@ def ibd_rate(candidates, live_time: d, background: d^-1): d^-1 = candidates / li
 
 def half_printed_rate_step: d^-1 = 0.005 d^-1
 
-claim near_ibd_rate_reconstructed: abs(ibd_rate(reno_2025_near_candidate_count, reno_2025_near_exposure, reno_2025_near_background_centre) - reno_2025_near_ibd_centre) < half_printed_rate_step
+claim near_ibd_rate_reconstructed: abs(
+    ibd_rate(
+        reno_2025_near_candidate_count,
+        reno_2025_near_exposure,
+        reno_2025_near_background_centre
+    )
+        - reno_2025_near_ibd_centre
+)
+    < half_printed_rate_step
   assuming calibration.reno_2025_gd_selection
   expect conditional_result
   by exact_rational
 
-claim far_ibd_rate_reconstructed: abs(ibd_rate(reno_2025_far_candidate_count, reno_2025_far_exposure, reno_2025_far_background_centre) - reno_2025_far_ibd_centre) < half_printed_rate_step
+claim far_ibd_rate_reconstructed: abs(
+    ibd_rate(reno_2025_far_candidate_count, reno_2025_far_exposure, reno_2025_far_background_centre)
+        - reno_2025_far_ibd_centre
+)
+    < half_printed_rate_step
   assuming calibration.reno_2025_gd_selection
   expect conditional_result
   by exact_rational
 
-claim far_ibd_rate_without_background_subtraction: abs(ibd_rate(reno_2025_far_candidate_count, reno_2025_far_exposure, 0 d^-1) - reno_2025_far_ibd_centre) < half_printed_rate_step
+claim far_ibd_rate_without_background_subtraction: abs(
+    ibd_rate(reno_2025_far_candidate_count, reno_2025_far_exposure, 0 d^-1)
+        - reno_2025_far_ibd_centre
+)
+    < half_printed_rate_step
   assuming calibration.reno_2025_gd_selection
   expect conflict exact_witness
   by exact_rational
@@ -32,15 +48,18 @@ theory reported_rate_hypothesis {
 }
 
 -- The published net rate already uses the same background estimate.
-compare background_and_net_rate_as_independent: reno_2025_near_background, reno_2025_near_ibd ~ reported_rate_hypothesis
+compare background_and_net_rate_as_independent: reno_2025_near_background,
+    reno_2025_near_ibd ~ reported_rate_hypothesis
   at signal_rate = reno_2025_near_ibd_centre, background_rate = reno_2025_near_background_centre
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
 -- Both detectors use the same Li/He spectral shape in their residual background estimates.
-compare backgrounds_with_shared_shape: reno_2025_near_background, reno_2025_far_background ~ reported_rate_hypothesis
-  at background_rate = reno_2025_near_background_centre, far_background_rate = reno_2025_far_background_centre
+compare backgrounds_with_shared_shape: reno_2025_near_background,
+    reno_2025_far_background ~ reported_rate_hypothesis
+  at background_rate = reno_2025_near_background_centre,
+      far_background_rate = reno_2025_far_background_centre
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
@@ -48,13 +67,20 @@ compare backgrounds_with_shared_shape: reno_2025_near_background, reno_2025_far_
 theory oscillation_point {
   amplitude
   splitting: eV^2
-  assume ontology.reno_2025_three_flavour, regime.reno_2025_short_baseline, regime.reno_2025_expected_spectrum, calibration.reno_2025_background_model, calibration.reno_2025_gd_selection, calibration.reno_2025_spectral_response, stat.reno_2025_spectral_pulls
+  assume ontology.reno_2025_three_flavour,
+      regime.reno_2025_short_baseline,
+      regime.reno_2025_expected_spectrum,
+      calibration.reno_2025_background_model,
+      calibration.reno_2025_gd_selection,
+      calibration.reno_2025_spectral_response,
+      stat.reno_2025_spectral_pulls
   predict neutrino.sin2_2theta13 = amplitude
   predict neutrino.abs_delta_m2_ee = splitting
 }
 
 -- The two parameters were profiled in the same fit, with shared detector data.
-compare fit_marginals_as_independent: reno_2025_sin2_2theta13, reno_2025_abs_delta_m2_ee ~ oscillation_point
+compare fit_marginals_as_independent: reno_2025_sin2_2theta13,
+    reno_2025_abs_delta_m2_ee ~ oscillation_point
   at amplitude = 0.092, splitting = 0.00257 eV^2
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence

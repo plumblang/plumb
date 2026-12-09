@@ -11,10 +11,13 @@ claim feedstock_as_finished_powder: srm640g_unmatched_lines(0.543102055 nm) == 0
 -- h^2 + k^2 + l^2 <= (2a/lambda)^2. Even an allowed diamond reflection (888)
 -- is inaccessible with this wavelength.
 theory srm640g_geometry {
-  def sine_squared(index_squared): Dimensionless = index_squared * (srm640g_copper_wavelength / (2 * srm640g_nominal_edge))^2
+  def sine_squared(index_squared): Dimensionless =
+      index_squared * (srm640g_copper_wavelength / (2 * srm640g_nominal_edge))^2
 }
 
-condition srm640g_accessible_angle(Model: Theory) = forall index_squared in (0, (2 * srm640g_nominal_edge / srm640g_copper_wavelength)^2], Model.sine_squared(index_squared) <= 1
+condition srm640g_accessible_angle(Model: Theory) =
+    forall index_squared in (0, (2 * srm640g_nominal_edge / srm640g_copper_wavelength)^2],
+        Model.sine_squared(index_squared) <= 1
 
 claim srm640g_888_outside_geometry: srm640g_geometry conflicts srm640g_accessible_angle
   witness index_squared = 192

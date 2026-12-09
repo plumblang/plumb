@@ -1,24 +1,33 @@
 -- Mn characteristic X-rays after electron capture in Fe-55. These energies are atomic line references.
 roles fe55_mn {
   ka1_energy: eV "Photon energy of the Mn Kα1 line following Fe-55 electron capture."
-  kbeta_energy: eV "Reference photon energy of the unresolved Mn Kβ1,3 feature following Fe-55 electron capture."
+  kbeta_energy: eV
+      "Reference photon energy of the unresolved Mn Kβ1,3 feature following Fe-55 electron capture."
 }
 
 roles silicon_charge {
-  mn_work_123k: eV "Mean energy spent per collected pair in full-energy Mn X-ray events in silicon at 123 K."
-  mn_ka_work_185k: eV "Mean energy spent per collected pair in full-energy Mn Kα events in silicon at 185 K."
-  mn_kbeta_pairs_123k "Mean collected pair count for the full-energy Mn Kβ peak in silicon at 123 K."
+  mn_work_123k: eV
+      "Mean energy spent per collected pair in full-energy Mn X-ray events in silicon at 123 K."
+  mn_ka_work_185k: eV
+      "Mean energy spent per collected pair in full-energy Mn Kα events in silicon at 185 K."
+  mn_kbeta_pairs_123k
+      "Mean collected pair count for the full-energy Mn Kβ peak in silicon at 123 K."
 }
 
-assumption regime.si_mn_full_energy: RegimeApproximation "For selected full-energy peaks the Mn photon energy is deposited in active silicon, and each collected electron represents a generated electron–hole pair. Escape peaks and incomplete charge collection are outside this approximation."
+assumption regime.si_mn_full_energy: RegimeApproximation
+    "For selected full-energy peaks the Mn photon energy is deposited in active silicon, and each collected electron represents a generated electron–hole pair. Escape peaks and incomplete charge collection are outside this approximation."
 
-assumption regime.si_mn_common_work_123k: RegimeApproximation "Use one local mean pair-creation work at 123 K between Mn Kα and Kβ. This is a transfer hypothesis between these lines."
+assumption regime.si_mn_common_work_123k: RegimeApproximation
+    "Use one local mean pair-creation work at 123 K between Mn Kα and Kβ. This is a transfer hypothesis between these lines."
 
-assumption calibration.lbl_mn_xray_lines: CalibrationAndInstrument "Use the Mn Kα1 and Kβ1,3 reference energies at the precision adopted in Rodrigues et al. Table II."
+assumption calibration.lbl_mn_xray_lines: CalibrationAndInstrument
+    "Use the Mn Kα1 and Kβ1,3 reference energies at the precision adopted in Rodrigues et al. Table II."
 
-assumption calibration.rodrigues_skipper_123k: CalibrationAndInstrument "Rodrigues et al. used resolved integer charge peaks to calibrate the Skipper-CCD at 123 K. Their selected event clusters have a full-energy peak plus fitted low-charge tails."
+assumption calibration.rodrigues_skipper_123k: CalibrationAndInstrument
+    "Rodrigues et al. used resolved integer charge peaks to calibrate the Skipper-CCD at 123 K. Their selected event clusters have a full-energy peak plus fitted low-charge tails."
 
-assumption stat.rodrigues_kbeta_fit: StatisticalModel "Use the published Kβ centroid fit uncertainty as a scalar Gaussian approximation conditional on the Skipper event selection and line-shape model. The multipeak fit ties widths through one common Fano factor."
+assumption stat.rodrigues_kbeta_fit: StatisticalModel
+    "Use the published Kβ centroid fit uncertainty as a scalar Gaussian approximation conditional on the Skipper event selection and line-shape model. The multipeak fit ties widths through one common Fano factor."
 
 -- Rodrigues et al., NIM A 1010, 165511 (2021), doi:10.1016/j.nima.2021.165511.
 -- Author version arXiv:2004.11499v3, Tables I–III and Sec. V(g).
@@ -39,7 +48,10 @@ def rodrigues_mn_kbeta_fit_width = 0.55
 
 def silicon_full_energy_pairs(photon_energy: eV, work: eV): Dimensionless = photon_energy / work
 
-rule silicon_mn_kbeta_full_energy_pairs: (fe55_mn.kbeta_energy, silicon_charge.mn_work_123k) -> silicon_charge.mn_kbeta_pairs_123k
+rule silicon_mn_kbeta_full_energy_pairs: (
+    fe55_mn.kbeta_energy,
+    silicon_charge.mn_work_123k
+) -> silicon_charge.mn_kbeta_pairs_123k
   requires regime.si_mn_common_work_123k
   grants regime.si_mn_full_energy
   valid when kbeta_energy > 0 eV
@@ -68,7 +80,8 @@ inference rodrigues_kbeta_peak_123k: silicon_charge.mn_kbeta_pairs_123k {
 -- Kotov, Neal and O'Connor, NIM A 901, 126–132 (2018), doi:10.1016/j.nima.2018.06.022.
 -- OSTI manuscript 1456908, §5.2, https://www.osti.gov/servlets/purl/1456908.
 -- Use the unresolved Kα blend and the CCD250 gain from optical flat fields.
-assumption calibration.kotov_ccd250_185k: CalibrationAndInstrument "Use the optically calibrated CCD250 at 185 K and Kotov et al.'s effective energy of the unresolved Mn Kα doublet."
+assumption calibration.kotov_ccd250_185k: CalibrationAndInstrument
+    "Use the optically calibrated CCD250 at 185 K and Kotov et al.'s effective energy of the unresolved Mn Kα doublet."
 
 def kotov_mn_ka_energy: eV = 5895 eV
 
@@ -87,9 +100,11 @@ inference kotov_ka_work_185k: silicon_charge.mn_ka_work_185k {
 
 -- Lowe and Sareen, NIM A 576, 367–370 (2007), doi:10.1016/j.nima.2007.03.020,
 -- Secs. 4–5 and Fig. 4. The quoted fractional coefficient uses percent per K.
-assumption calibration.lowe_sareen_si_diode: CalibrationAndInstrument "Use the Lowe–Sareen 5.9 keV silicon p–i–n diode results, whose absolute uncertainty was dominated by the diode capacitance estimate."
+assumption calibration.lowe_sareen_si_diode: CalibrationAndInstrument
+    "Use the Lowe–Sareen 5.9 keV silicon p–i–n diode results, whose absolute uncertainty was dominated by the diode capacitance estimate."
 
-assumption regime.lowe_sareen_si_temperature_transfer: RegimeApproximation "Transfer the Lowe–Sareen linear fractional slope to the silicon CCDs between 80 K and 270 K using the diode’s 155 K normalization. Use the printed error endpoints as sensitivity ranges with unspecified coverage."
+assumption regime.lowe_sareen_si_temperature_transfer: RegimeApproximation
+    "Transfer the Lowe–Sareen linear fractional slope to the silicon CCDs between 80 K and 270 K using the diode’s 155 K normalization. Use the printed error endpoints as sensitivity ranges with unspecified coverage."
 
 def lowe_si_work_155k: eV = 3.73 eV
 
@@ -99,4 +114,5 @@ def lowe_si_fractional_slope: K^-1 = -0.000131 K^-1
 
 def lowe_si_slope_width: K^-1 = 4e-6 K^-1
 
-def lowe_si_temperature_factor(temperature: K, slope: K^-1): Dimensionless = 1 + slope * (temperature - 155 K)
+def lowe_si_temperature_factor(temperature: K, slope: K^-1): Dimensionless =
+    1 + slope * (temperature - 155 K)

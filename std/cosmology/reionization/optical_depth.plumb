@@ -6,25 +6,42 @@ roles reion {
   hydrogen_midpoint "Redshift at half hydrogen ionization in the declared history."
 }
 
-assumption stat.planck_2018_tau_interval: StatisticalModel "Use the asymmetric 68% marginalized TT,TE,EE+lowE interval in Planck 2018 VI §3.3, Eq. (15)."
-assumption regime.planck_2018_tau_transfer: RegimeApproximation "Use the Planck VI §3.3 optical-depth marginal, conditioned on the footnote 15 tanh history with Δz=0.5 and helium double ionization at z=3.5, as a conditional check on the stated late electron history. This assumes that replacing the original history at fixed optical depth preserves the CMB compression. Verify changes to the polarization transfer against the spectra themselves."
+assumption stat.planck_2018_tau_interval: StatisticalModel
+    "Use the asymmetric 68% marginalized TT,TE,EE+lowE interval in Planck 2018 VI §3.3, Eq. (15)."
+
+assumption regime.planck_2018_tau_transfer: RegimeApproximation
+    "Use the Planck VI §3.3 optical-depth marginal, conditioned on the footnote 15 tanh history with Δz=0.5 and helium double ionization at z=3.5, as a conditional check on the stated late electron history. This assumes that replacing the original history at fixed optical depth preserves the CMB compression. Verify changes to the polarization transfer against the spectra themselves."
 
 inference planck_2018_tau: reion.optical_depth {
   value 0.0544
-  noise published_interval(lower = 0.0463, upper = 0.0614, level = 0.68) assuming stat.planck_2018_tau_interval
+  noise published_interval(
+      lower = 0.0463,
+      upper = 0.0614,
+      level = 0.68
+  ) assuming stat.planck_2018_tau_interval
   derived from planck_2018_cmb_likelihood
-  conditioned on planck_2018_tanh_tau requires regime.planck_2018_tau_transfer, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
+  conditioned on planck_2018_tanh_tau requires regime.planck_2018_tau_transfer,
+      ontology.cold_dark_matter,
+      ontology.standard_neutrinos_neff3046,
+      ontology.standard_bbn_recombination,
+      regime.flat_lcdm_background,
+      ontology.planck_base_gravity
 }
 
 -- Nuclear masses and Thomson cross-section at CODATA 2022 central values.
 convention reion_thomson_cross_section: m^2 = 6.6524587051e-29 m^2
+
 convention reion_hydrogen_nuclear_mass: kg = 1.67262192595e-27 kg
+
 convention reion_helium_nuclear_mass: kg = 3.972599690252 * reion_hydrogen_nuclear_mass
 
 -- The fractions are relative to the total number of each element.
-def reion_electrons_per_baryon_mass(yp, h_ii, he_ii, he_iii): kg^-1 = (1 - yp) * h_ii / reion_hydrogen_nuclear_mass + yp * (he_ii + 2 * he_iii) / reion_helium_nuclear_mass
+def reion_electrons_per_baryon_mass(yp, h_ii, he_ii, he_iii): kg^-1 =
+    (1 - yp) * h_ii / reion_hydrogen_nuclear_mass
+        + yp * (he_ii + 2 * he_iii) / reion_helium_nuclear_mass
 
-def reion_comoving_electrons(omega_b, yp, h_ii, he_ii, he_iii): m^-3 = 3 * H100^2 / (8 * pi * G) * omega_b * reion_electrons_per_baryon_mass(yp, h_ii, he_ii, he_iii)
+def reion_comoving_electrons(omega_b, yp, h_ii, he_ii, he_iii): m^-3 =
+    3 * H100^2 / (8 * pi * G) * omega_b * reion_electrons_per_baryon_mass(yp, h_ii, he_ii, he_iii)
 
 -- The exact Thomson integrand is c σ_T n_e^comoving (1+z)^2 / H(z).
 -- In flat matter + Λ, u = H(z)/H100 and du/dz = 3 omega_m (1+z)^2/(2u).
@@ -32,11 +49,24 @@ def reion_comoving_electrons(omega_b, yp, h_ii, he_ii, he_iii): m^-3 = 3 * H100^
 -- This substitution reduces the redshift quadrature to a polynomial.
 def reion_hubble_over_h100(z, h, omega_m) = sqrt(h^2 + omega_m * ((1 + z)^3 - 1))
 
-def reion_thomson_segment(z0, z1, h, omega_m, electrons0: m^-3, electrons1: m^-3): Dimensionless = (2 * c * reion_thomson_cross_section / (3 * omega_m * H100)) * (reion_hubble_over_h100(z1, h, omega_m) - reion_hubble_over_h100(z0, h, omega_m)) * integral(t in range(0, 1), (1 - t) * electrons0 + t * electrons1)
+def reion_thomson_segment(z0, z1, h, omega_m, electrons0: m^-3, electrons1: m^-3): Dimensionless =
+    2
+        * c
+        * reion_thomson_cross_section
+        / (3 * omega_m * H100)
+        * (reion_hubble_over_h100(z1, h, omega_m) - reion_hubble_over_h100(z0, h, omega_m))
+        * integral(t in range(0, 1), (1 - t) * electrons0 + t * electrons1)
 
-assumption regime.reion_matter_lambda_expansion: RegimeApproximation "Use a flat matter plus cosmological-constant H(z) over the ionized redshifts, treating all matter as pressureless and neglecting radiation. The quadrature is exact for this background and for the stated piecewise-linear comoving electron density."
+assumption regime.reion_matter_lambda_expansion: RegimeApproximation
+    "Use a flat matter plus cosmological-constant H(z) over the ionized redshifts, treating all matter as pressureless and neglecting radiation. The quadrature is exact for this background and for the stated piecewise-linear comoving electron density."
 
 -- H I and He I ionize together over [z_h_lo,z_h_hi]. The second
 -- helium ionization completes later, over [z_he_lo,z_he_hi]. Earlier
 -- than z_h_hi the reionization electron density is zero.
-def reion_two_stage_optical_depth(z_he_lo, z_he_hi, z_h_lo, z_h_hi, omega_b, yp, h, omega_m): Dimensionless = let once = reion_comoving_electrons(omega_b, yp, 1, 1, 0) in let twice = reion_comoving_electrons(omega_b, yp, 1, 0, 1) in reion_thomson_segment(0, z_he_lo, h, omega_m, twice, twice) + reion_thomson_segment(z_he_lo, z_he_hi, h, omega_m, twice, once) + reion_thomson_segment(z_he_hi, z_h_lo, h, omega_m, once, once) + reion_thomson_segment(z_h_lo, z_h_hi, h, omega_m, once, 0 m^-3)
+def reion_two_stage_optical_depth(z_he_lo, z_he_hi, z_h_lo, z_h_hi, omega_b, yp, h, omega_m): Dimensionless =
+    let once = reion_comoving_electrons(omega_b, yp, 1, 1, 0) in
+    let twice = reion_comoving_electrons(omega_b, yp, 1, 0, 1) in
+    reion_thomson_segment(0, z_he_lo, h, omega_m, twice, twice)
+        + reion_thomson_segment(z_he_lo, z_he_hi, h, omega_m, twice, once)
+        + reion_thomson_segment(z_he_hi, z_h_lo, h, omega_m, once, once)
+        + reion_thomson_segment(z_h_lo, z_h_hi, h, omega_m, once, 0 m^-3)

@@ -2,43 +2,71 @@
 -- Table II ("Default"), Secs. II–IV. A Bayesian lower endpoint for a thermal
 -- relic is represented as an upper endpoint on 5.72 keV / m_thermal.
 import std.astroparticle.dm.thermal_links (planck_2018_thermal_cdm_density, freezeout.omega_chi_h2)
-import std.astroparticle.thermal_relics (relic.temperature_ratio, regime.separate_entropy_conservation)
+import std.astroparticle.thermal_relics (
+    relic.temperature_ratio,
+    regime.separate_entropy_conservation
+)
 import std.cosmology.cmb.planck_2018 (ontology.planck_base_gravity)
-import std.cosmology.recombination (ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background)
+import std.cosmology.recombination (
+    ontology.cold_dark_matter,
+    ontology.standard_neutrinos_neff3046,
+    ontology.standard_bbn_recombination,
+    regime.flat_lcdm_background
+)
 
 roles forest_wdm {
   thermal_rest_energy: keV "Rest energy of the pure thermal relic used by the forest emulator."
   alpha: Mpc "Comoving Viel transfer length at the fiducial forest cosmology."
-  thermal_half_mode: Mpc^-1 "Comoving wavenumber where the pure thermal-relic transfer amplitude falls to one half."
-  model_half_mode: Mpc^-1 "Comoving wavenumber where a proposed nonthermal or mixed model reaches half the CDM transfer amplitude."
-  inverse_mass_ratio "The published lower endpoint divided by the model's equivalent thermal relic rest energy."
+  thermal_half_mode: Mpc^-1
+      "Comoving wavenumber where the pure thermal-relic transfer amplitude falls to one half."
+  model_half_mode: Mpc^-1
+      "Comoving wavenumber where a proposed nonthermal or mixed model reaches half the CDM transfer amplitude."
+  inverse_mass_ratio
+      "The published lower endpoint divided by the model's equivalent thermal relic rest energy."
 }
 
-assumption regime.irsic_2024_igm_history: RegimeApproximation "Use the default temperature and cumulative-heat envelope of the hydrodynamical simulations over redshifts 4.2, 4.6 and 5.0."
+assumption regime.irsic_2024_igm_history: RegimeApproximation
+    "Use the default temperature and cumulative-heat envelope of the hydrodynamical simulations over redshifts 4.2, 4.6 and 5.0."
 
-assumption regime.irsic_2024_homogeneous_reionization: RegimeApproximation "Use the spatially homogeneous ultraviolet background of the default analysis and its range of end redshifts. The patchy correction is a different Table II fit."
+assumption regime.irsic_2024_homogeneous_reionization: RegimeApproximation
+    "Use the spatially homogeneous ultraviolet background of the default analysis and its range of end redshifts. The patchy correction is a different Table II fit."
 
-assumption calibration.irsic_2024_flux_emulator: CalibrationAndInstrument "Use the default HIRES/UVES selection and 1D flux-power grid through 0.2 s/km, with linear interpolation, the fiducial mass-resolution correction and the paper's cosmological priors."
+assumption calibration.irsic_2024_flux_emulator: CalibrationAndInstrument
+    "Use the default HIRES/UVES selection and 1D flux-power grid through 0.2 s/km, with linear interpolation, the fiducial mass-resolution correction and the paper's cosmological priors."
 
-assumption stat.irsic_2024_thermal_endpoint: StatisticalModel "Use the Table II default marginal lower 95% endpoint in the published Bayesian thermal-relic fit. This endpoint supplies neither a Gaussian error nor a likelihood for combinations."
+assumption stat.irsic_2024_thermal_endpoint: StatisticalModel
+    "Use the Table II default marginal lower 95% endpoint in the published Bayesian thermal-relic fit. This endpoint supplies neither a Gaussian error nor a likelihood for combinations."
 
-assumption regime.irsic_thermal_flux_response: RegimeApproximation "Use the response of the calibrated pure thermal-relic flux template at the candidate's equivalent mass."
+assumption regime.irsic_thermal_flux_response: RegimeApproximation
+    "Use the response of the calibrated pure thermal-relic flux template at the candidate's equivalent mass."
 
-assumption regime.viel_thermal_transfer: RegimeApproximation "Evaluate Viel et al.'s pure-thermal transfer with nu=1.12 at the Iršič simulation reference h=0.678, Omega_m=0.308, Omega_b=0.0482, taking the relic to supply Omega_m - Omega_b. Fix these values so the half-mode re-expresses the calibrated mass endpoint in the reference template. It is not a transfer calculation for a varied cosmology, and its formal half-mode can lie outside Viel's fitted k range."
+assumption regime.viel_thermal_transfer: RegimeApproximation
+    "Evaluate Viel et al.'s pure-thermal transfer with nu=1.12 at the Iršič simulation reference h=0.678, Omega_m=0.308, Omega_b=0.0482, taking the relic to supply Omega_m - Omega_b. Fix these values so the half-mode re-expresses the calibrated mass endpoint in the reference template. It is not a transfer calculation for a varied cosmology, and its formal half-mode can lie outside Viel's fitted k range."
 
-assumption regime.irsic_calibrated_half_mode_transfer: RegimeApproximation "An external hydrodynamical flux calibration must establish that the supplied nonthermal or mixed model has the same flux response as the thermal template at matched half-mode, over the default redshifts, wavenumbers and thermal histories. Matching one linear-power scale alone is insufficient."
+assumption regime.irsic_calibrated_half_mode_transfer: RegimeApproximation
+    "An external hydrodynamical flux calibration must establish that the supplied nonthermal or mixed model has the same flux response as the thermal template at matched half-mode, over the default redshifts, wavenumbers and thermal histories. Matching one linear-power scale alone is insufficient."
 
-assumption ontology.thermal_fermion_dark_matter: PhysicalOntology "One species with two populated spin states and a zero-chemical-potential Fermi-Dirac distribution decouples while relativistic, is nonrelativistic today and supplies all of the nonbaryonic dark matter apart from the standard neutrinos."
+assumption ontology.thermal_fermion_dark_matter: PhysicalOntology
+    "One species with two populated spin states and a zero-chemical-potential Fermi-Dirac distribution decouples while relativistic, is nonrelativistic today and supplies all of the nonbaryonic dark matter apart from the standard neutrinos."
 
-assumption regime.thermal_relic_cmb_cold_proxy: RegimeApproximation "Use the Planck base-Lambda-CDM physical density as an abundance benchmark only when the warm relic is effectively cold on CMB scales and its early radiation is negligible at Planck precision. Keep the forest transfer at its reference cosmology. The forest endpoint uses Planck priors and the two reductions do not give a joint likelihood."
+assumption regime.thermal_relic_cmb_cold_proxy: RegimeApproximation
+    "Use the Planck base-Lambda-CDM physical density as an abundance benchmark only when the warm relic is effectively cold on CMB scales and its early radiation is negligible at Planck precision. Keep the forest transfer at its reference cosmology. The forest endpoint uses Planck priors and the two reductions do not give a joint likelihood."
 
 def irsic_thermal_lower_endpoint = 5.72 keV
 
 inference irsic_2024_thermal_limit: forest_wdm.inverse_mass_ratio {
   value 1
   noise published_limit(confidence = 0.95) assuming stat.irsic_2024_thermal_endpoint
-  derived from benchmark.irsic_2024_hires_quasar_spectra, benchmark.irsic_2024_uves_quasar_spectra, benchmark.irsic_2024_thermal_flux_grid, benchmark.planck_hfi_high_ell_sky, benchmark.planck_pr3_commander_tt_low_ell, benchmark.planck_pr3_simall_ee_low_ell
-  conditioned on irsic_default_thermal_fit requires regime.irsic_2024_igm_history, regime.irsic_2024_homogeneous_reionization, calibration.irsic_2024_flux_emulator, regime.irsic_thermal_flux_response valid when predicted > 0
+  derived from benchmark.irsic_2024_hires_quasar_spectra,
+      benchmark.irsic_2024_uves_quasar_spectra,
+      benchmark.irsic_2024_thermal_flux_grid,
+      benchmark.planck_hfi_high_ell_sky,
+      benchmark.planck_pr3_commander_tt_low_ell,
+      benchmark.planck_pr3_simall_ee_low_ell
+  conditioned on irsic_default_thermal_fit requires regime.irsic_2024_igm_history,
+      regime.irsic_2024_homogeneous_reionization,
+      calibration.irsic_2024_flux_emulator,
+      regime.irsic_thermal_flux_response valid when predicted > 0
 }
 
 -- Viel et al., Phys. Rev. D 71, 063534 (2005), Eqs. (6)–(7),
@@ -46,11 +74,13 @@ inference irsic_2024_thermal_limit: forest_wdm.inverse_mass_ratio {
 -- Omega_m=0.308, Omega_b=0.0482. Fractional powers use exp/ln.
 def viel_nu = 1.12
 
-def viel_alpha_scale = 0.049 / 0.678 * 1 Mpc * exp(0.11 * ln((0.308 - 0.0482) / 0.25) + 1.22 * ln(0.678 / 0.7))
+def viel_alpha_scale =
+    0.049 / 0.678 * 1 Mpc * exp(0.11 * ln((0.308 - 0.0482) / 0.25) + 1.22 * ln(0.678 / 0.7))
 
 def viel_alpha_wdm(mass_energy: keV): Mpc = viel_alpha_scale * exp(-1.11 * ln(mass_energy / 1 keV))
 
-def viel_thermal_transfer(k: Mpc^-1, length: Mpc): Dimensionless = if k == 0 Mpc^-1 then 1 else exp(-5 / viel_nu * ln(1 + exp(2 * viel_nu * ln(k * length))))
+def viel_thermal_transfer(k: Mpc^-1, length: Mpc): Dimensionless =
+    if k == 0 Mpc^-1 then 1 else exp(-5 / viel_nu * ln(1 + exp(2 * viel_nu * ln(k * length))))
 
 def viel_half_mode_factor = exp(ln(exp(viel_nu * ln(2) / 5) - 1) / (2 * viel_nu))
 
@@ -66,20 +96,29 @@ rule viel_scale_to_half_mode: (forest_wdm.alpha) -> forest_wdm.thermal_half_mode
   valid when alpha > 0 Mpc
   = viel_half_mode(alpha)
 
-rule calibrated_half_mode_to_thermal_template: (forest_wdm.model_half_mode) -> forest_wdm.thermal_half_mode
+rule calibrated_half_mode_to_thermal_template: (
+    forest_wdm.model_half_mode
+) -> forest_wdm.thermal_half_mode
   requires regime.viel_thermal_transfer, regime.irsic_calibrated_half_mode_transfer
   grants regime.irsic_thermal_flux_response
   valid when model_half_mode > 0 Mpc^-1
   = model_half_mode
 
-rule thermal_half_mode_to_forest_endpoint: (forest_wdm.thermal_half_mode) -> forest_wdm.inverse_mass_ratio
+rule thermal_half_mode_to_forest_endpoint: (
+    forest_wdm.thermal_half_mode
+) -> forest_wdm.inverse_mass_ratio
   requires regime.viel_thermal_transfer
   valid when thermal_half_mode > 0 Mpc^-1
   = exp(ln(viel_half_mode(viel_alpha_wdm(irsic_thermal_lower_endpoint)) / thermal_half_mode) / 1.11)
 
 -- Viel et al., Eq. (2), with the ideal neutrino temperature and two spin states.
-rule relativistic_relic_density: (forest_wdm.thermal_rest_energy, relic.temperature_ratio) -> freezeout.omega_chi_h2
-  requires ontology.thermal_fermion_dark_matter, regime.separate_entropy_conservation, regime.thermal_relic_cmb_cold_proxy
+rule relativistic_relic_density: (
+    forest_wdm.thermal_rest_energy,
+    relic.temperature_ratio
+) -> freezeout.omega_chi_h2
+  requires ontology.thermal_fermion_dark_matter,
+      regime.separate_entropy_conservation,
+      regime.thermal_relic_cmb_cold_proxy
   grants ontology.cold_dark_matter
   valid when thermal_rest_energy >= 4 keV
   valid when temperature_ratio > 0
@@ -99,7 +138,19 @@ theory forest_half_mode_candidate {
 }
 
 scope std.astroparticle.dm.lya_forest.thermal_structure {
-  allow regime.viel_thermal_transfer, regime.irsic_thermal_flux_response, regime.irsic_2024_igm_history, regime.irsic_2024_homogeneous_reionization, calibration.irsic_2024_flux_emulator, ontology.thermal_fermion_dark_matter, regime.separate_entropy_conservation, regime.thermal_relic_cmb_cold_proxy, ontology.cold_dark_matter, ontology.planck_base_gravity, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
+  allow regime.viel_thermal_transfer,
+      regime.irsic_thermal_flux_response,
+      regime.irsic_2024_igm_history,
+      regime.irsic_2024_homogeneous_reionization,
+      calibration.irsic_2024_flux_emulator,
+      ontology.thermal_fermion_dark_matter,
+      regime.separate_entropy_conservation,
+      regime.thermal_relic_cmb_cold_proxy,
+      ontology.cold_dark_matter,
+      ontology.planck_base_gravity,
+      ontology.standard_neutrinos_neff3046,
+      ontology.standard_bbn_recombination,
+      regime.flat_lcdm_background
   check cmb_abundance: planck_2018_thermal_cdm_density accept chi2 <= 9
   check forest_cutoff: irsic_2024_thermal_limit by exclusion_contour
   open joint_likelihood "The forest posterior used Planck priors. A common Boltzmann and flux likelihood is required for a joint constraint or for varying the reference cosmology."

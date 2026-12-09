@@ -3,23 +3,35 @@ import std.nuclear.gamma_calibration
 
 -- Hariasz et al. (2023), doi:10.1103/PhysRevC.108.014327, Table IV,
 -- reports 10.31% for excited-state capture. These endpoints reflect rounding.
-claim kdk_excited_capture_rounding: 0.10305 < k40_excited_capture_fraction(k40_beta_minus_rate, k40_excited_capture_rate, k40_ground_to_excited_capture, k40_beta_plus_to_minus) < 0.10315
+claim kdk_excited_capture_rounding: 0.10305
+    < k40_excited_capture_fraction(
+        k40_beta_minus_rate,
+        k40_excited_capture_rate,
+        k40_ground_to_excited_capture,
+        k40_beta_plus_to_minus
+    )
+    < 0.10315
   assuming ontology.k40_four_decay_branches, calibration.k40_published_central_values
   expect conditional_result
   by exact_rational
 
 -- The bracket checks the arithmetic at the nominal inputs.
-claim k40_nominal_gamma_yield: 0.10313117 < k40_gamma_fraction(k40_ground_to_excited_capture) < 0.10313118
+claim k40_nominal_gamma_yield: 0.10313117
+    < k40_gamma_fraction(k40_ground_to_excited_capture)
+    < 0.10313118
   assuming ontology.k40_four_decay_branches, calibration.k40_published_central_values
   expect conditional_result
   by exact_rational
 
 -- Test the erroneous identification of ground-state captures as 1461 keV emitters.
-condition reproduces_k40_gamma_yield(Model: Theory) = forall ground_to_excited in [0, inf), Model.gamma_yield(ground_to_excited) == k40_gamma_fraction(ground_to_excited)
+condition reproduces_k40_gamma_yield(Model: Theory) =
+    forall ground_to_excited in [0, inf),
+        Model.gamma_yield(ground_to_excited) == k40_gamma_fraction(ground_to_excited)
 
 theory all_captures_emit_1461_gamma {
   assume ontology.k40_four_decay_branches, calibration.k40_published_central_values
-  def gamma_yield(ground_to_excited): Dimensionless = (1 + ground_to_excited) * k40_gamma_fraction(ground_to_excited)
+  def gamma_yield(ground_to_excited): Dimensionless =
+      (1 + ground_to_excited) * k40_gamma_fraction(ground_to_excited)
 }
 
 claim including_ground_state_captures_conflicts: all_captures_emit_1461_gamma conflicts reproduces_k40_gamma_yield

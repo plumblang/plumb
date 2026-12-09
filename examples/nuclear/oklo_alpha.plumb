@@ -6,7 +6,9 @@ theory homogeneous_linear_alpha {
   -- Trial range for the signed sensitivity, including both sides of the ceiling.
   coulomb in [-2.8, -1] MeV
   assume ontology.alpha_homogeneous_history, regime.alpha_linear_lookback
-  assume ontology.oklo_fixed_xq, regime.oklo_linear_nuclear_response, regime.oklo_eq3_no_cancellation
+  assume ontology.oklo_fixed_xq,
+      regime.oklo_linear_nuclear_response,
+      regime.oklo_eq3_no_cancellation
   assume regime.oklo_right_branch
   assume calibration.yb_ion_sensitivity_coefficients, regime.he0515_terrestrial_isotopes
   predict atomic.alpha_drift = drift
@@ -56,7 +58,9 @@ theory coulomb_without_nuclear_response {
   predict oklo.k_alpha = -2.8 MeV
 }
 
-compare independent_epochs: gould_2006_sm149_shift, filzinger_2023_alpha_drift, espresso_he0515_alpha ~ homogeneous_linear_alpha
+compare independent_epochs: gould_2006_sm149_shift,
+    filzinger_2023_alpha_drift,
+    espresso_he0515_alpha ~ homogeneous_linear_alpha
   at drift = 0 yr^-1, coulomb = -2.18 MeV
   accept chi2 <= 9
   expect compared
@@ -120,7 +124,8 @@ compare oklo_requires_epoch_history: gould_2006_sm149_shift ~ slope_without_hist
   expect blocked incompatible_conditioning from ontology.alpha_homogeneous_history
   by consistency_graph
 
-compare shared_yb_clock_data: filzinger_2023_alpha_drift, lange_2021_mu_drift ~ homogeneous_linear_alpha
+compare shared_yb_clock_data: filzinger_2023_alpha_drift,
+    lange_2021_mu_drift ~ homogeneous_linear_alpha
   at drift = 0 yr^-1, coulomb = -2.18 MeV
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence

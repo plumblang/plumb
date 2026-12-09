@@ -1,9 +1,23 @@
 -- Primordial D/H from metal-poor absorbers and from CMB-calibrated standard BBN.
 import std.cosmology.bbn.pisanti (pisanti_2021_dh, pisanti_dh_fit_error)
-import std.cosmology.bbn.primordial (bbn.deuterium_ratio, cooke_2018_dh, calibration.primordial_deuterium_fit)
-import std.cosmology.cmb.planck_2018 (planck_2018_bao_distances, planck_2018_cmb_likelihood, planck_2018_baryon_density, ontology.planck_base_gravity)
+import std.cosmology.bbn.primordial (
+    bbn.deuterium_ratio,
+    cooke_2018_dh,
+    calibration.primordial_deuterium_fit
+)
+import std.cosmology.cmb.planck_2018 (
+    planck_2018_bao_distances,
+    planck_2018_cmb_likelihood,
+    planck_2018_baryon_density,
+    ontology.planck_base_gravity
+)
 import std.cosmology.flrw (cosmo.posterior_lineage, cosmo.omega_b, stat.gaussian_compressed)
-import std.cosmology.recombination (ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background)
+import std.cosmology.recombination (
+    ontology.cold_dark_matter,
+    ontology.standard_neutrinos_neff3046,
+    ontology.standard_bbn_recombination,
+    regime.flat_lcdm_background
+)
 
 roles bbn {
   dh_residual "Primordial D/H from absorption minus the CMB-calibrated BBN prediction."
@@ -11,16 +25,23 @@ roles bbn {
 }
 
 assumptions RegimeApproximation {
-  regime.conserved_baryon_photon_ratio "Use the standard thermal history to identify the baryon density of nucleosynthesis with that inferred at recombination."
-  regime.mossa_2020_rates "Mossa et al. use second-release PArthENoPE with three active neutrinos (N_eff = 3.045), their LUNA proton-capture result and their updated deuteron-transfer rates."
-  regime.pisanti_2021_standard_fit "Use the zero-extra-radiation slice of PArthENoPE 2.1, with N_eff = 3.045, neutron lifetime 879.4 s and the nominal Pisanti et al. 2021 rates."
-  regime.primat_2021_rates "Pitrou et al. use PRIMAT 2021, N_eff = 3.044, the Mossa LUNA proton-capture result, the Gomez Inesta et al. 2017 deuteron-transfer evaluation and a neutron lifetime of 879.4 ± 0.6 s."
-  regime.bbn_two_release_dh "Compare only two published standard-radiation D/H prescriptions at the stated baryon density. Pisanti Appendix B uses N_eff = 3.045 and 879.4 s. PRIMAT September 2024 uses N_eff = 3.044 and 878.4 s. Both use LUNA proton-capture data, with different deuteron-transfer evaluations."
+  regime.conserved_baryon_photon_ratio
+      "Use the standard thermal history to identify the baryon density of nucleosynthesis with that inferred at recombination."
+  regime.mossa_2020_rates
+      "Mossa et al. use second-release PArthENoPE with three active neutrinos (N_eff = 3.045), their LUNA proton-capture result and their updated deuteron-transfer rates."
+  regime.pisanti_2021_standard_fit
+      "Use the zero-extra-radiation slice of PArthENoPE 2.1, with N_eff = 3.045, neutron lifetime 879.4 s and the nominal Pisanti et al. 2021 rates."
+  regime.primat_2021_rates
+      "Pitrou et al. use PRIMAT 2021, N_eff = 3.044, the Mossa LUNA proton-capture result, the Gomez Inesta et al. 2017 deuteron-transfer evaluation and a neutron lifetime of 879.4 ± 0.6 s."
+  regime.bbn_two_release_dh
+      "Compare only two published standard-radiation D/H prescriptions at the stated baryon density. Pisanti Appendix B uses N_eff = 3.045 and 879.4 s. PRIMAT September 2024 uses N_eff = 3.044 and 878.4 s. Both use LUNA proton-capture data, with different deuteron-transfer evaluations."
 }
 
-assumption stat.independent_bbn_marginals: StatisticalModel "Within each residual use Gaussian approximations to the published one-sigma widths. Treat absorber spectroscopy, CMB or CMB-plus-BAO data, and laboratory rate measurements as independent inputs, conditional on the fixed BBN helium prescription in the CMB likelihood. Use the authors' propagated width for each release."
+assumption stat.independent_bbn_marginals: StatisticalModel
+    "Within each residual use Gaussian approximations to the published one-sigma widths. Treat absorber spectroscopy, CMB or CMB-plus-BAO data, and laboratory rate measurements as independent inputs, conditional on the fixed BBN helium prescription in the CMB likelihood. Use the authors' propagated width for each release."
 
-assumption stat.bbn_two_release_hull: StatisticalModel "Use the convex hull of the two central D/H prescriptions as a deterministic sensitivity to release choice. Score with Cooke observational noise only. The hull covers these releases at their own standard inputs and cannot bound other prescriptions or laboratory rate uncertainty."
+assumption stat.bbn_two_release_hull: StatisticalModel
+    "Use the convex hull of the two central D/H prescriptions as a deterministic sensitivity to release choice. Score with Cooke observational noise only. The hull covers these releases at their own standard inputs and cannot bound other prescriptions or laboratory rate uncertainty."
 
 bounded bbn_dh_prescription: abs(delta) <= 1 assuming stat.bbn_two_release_hull
 
@@ -30,16 +51,20 @@ bounded bbn_dh_prescription: abs(delta) <= 1 assuming stat.bbn_two_release_hull
 -- 6e308488cebdc9850b597d969555aa3406ecbb835a06fcb9c00dac83325234a4.
 -- Positive prescription shift moves from the midpoint toward PArthENoPE.
 def primat_2024_dh_at_0224 = 2.441024e-5
+
 def primat_2024_dh_at_0228 = 2.371007e-5
+
 def primat_2024_dh_at_0250 = 2.034160e-5
 
 def bbn_release_dh_midpoint(b, primat_dh) = (pisanti_2021_dh(b, 0) + primat_dh) / 2
+
 def bbn_release_dh_half_spread(b, primat_dh) = (pisanti_2021_dh(b, 0) - primat_dh) / 2
 
 -- For Appendix B fractional residual e = (fit - network) / network,
 -- |fit - network| <= fit * max|e| / (1 - max|e|) at these positive fits.
 -- Applying this extra box to the whole hull gives an outer enclosure.
-def bbn_release_dh_fit_bound(b) = pisanti_2021_dh(b, 0) * pisanti_dh_fit_error / (1 - pisanti_dh_fit_error)
+def bbn_release_dh_fit_bound(b) =
+    pisanti_2021_dh(b, 0) * pisanti_dh_fit_error / (1 - pisanti_dh_fit_error)
 
 prediction bbn_release_dh_at_0224: bbn.deuterium_ratio {
   value bbn_release_dh_midpoint(0.0224, primat_2024_dh_at_0224)
@@ -58,9 +83,9 @@ prediction bbn_release_dh_at_0228: bbn.deuterium_ratio {
 }
 
 prediction bbn_release_dh_at_0250: bbn.deuterium_ratio {
-  value bbn_release_dh_midpoint(0.0250, primat_2024_dh_at_0250)
-  shared bbn_dh_prescription along bbn_release_dh_half_spread(0.0250, primat_2024_dh_at_0250)
-  bounded appendix_b_residual: abs(delta) <= bbn_release_dh_fit_bound(0.0250) along 1
+  value bbn_release_dh_midpoint(0.025, primat_2024_dh_at_0250)
+  shared bbn_dh_prescription along bbn_release_dh_half_spread(0.025, primat_2024_dh_at_0250)
+  bounded appendix_b_residual: abs(delta) <= bbn_release_dh_fit_bound(0.025) along 1
   derived from benchmark.primat_september_2024_grid, benchmark.luna_mossa_2020_deuterium_burning
   conditioned on bbn_release_dh_standard_0250 requires regime.bbn_two_release_dh
 }
@@ -80,21 +105,27 @@ inference mossa_2020_bbn_prior_lineage: cosmo.posterior_lineage {
 inference mossa_2020_bbn_baryon_density: cosmo.omega_b = 0.02233 +- 0.00036 {
   assuming stat.gaussian_compressed
   derived from mossa_2020_bbn_prior_lineage
-  conditioned on mossa_d_three_nu requires regime.mossa_2020_rates, regime.conserved_baryon_photon_ratio, calibration.primordial_deuterium_fit
+  conditioned on mossa_d_three_nu requires regime.mossa_2020_rates,
+      regime.conserved_baryon_photon_ratio,
+      calibration.primordial_deuterium_fit
 }
 
 -- Mossa Table 1 inverts Cooke et al. Eq. (10) through their BBN network.
 -- Use that same spectroscopic abundance if the inversion does not apply.
 inference cooke_2018_dh_for_bbn: bbn.deuterium_ratio {
   value cooke_2018_dh
-  supersedes mossa_2020_bbn_baryon_density when not regime.mossa_2020_rates, regime.conserved_baryon_photon_ratio
+  supersedes mossa_2020_bbn_baryon_density when not regime.mossa_2020_rates,
+      regime.conserved_baryon_photon_ratio
 }
 
 -- After routing, this scope checks D/H directly. The candidate's cosmo.omega_b
 -- is outside the routed comparison.
 scope std.cosmology.bbn.baryon_density {
-  allow regime.mossa_2020_rates, regime.conserved_baryon_photon_ratio, calibration.primordial_deuterium_fit
-  check deuterium: mossa_2020_bbn_baryon_density accept chi2 <= 3.841 when cooke_2018_dh_for_bbn accept chi2 <= 3.841
+  allow regime.mossa_2020_rates,
+      regime.conserved_baryon_photon_ratio,
+      calibration.primordial_deuterium_fit
+  check deuterium: mossa_2020_bbn_baryon_density accept chi2
+      <= 3.841 when cooke_2018_dh_for_bbn accept chi2 <= 3.841
 }
 
 -- Mossa p. 211 uses the Table 1 Planck+3nu density, 0.02236 ± 0.00015,
@@ -105,7 +136,12 @@ prediction mossa_2020_cmb_dh: bbn.deuterium_ratio {
   value 2.52e-5
   noise gaussian(sigma = sqrt(0.03e-5^2 + 0.06e-5^2)) assuming stat.independent_bbn_marginals
   derived from planck_2018_cmb_likelihood, benchmark.luna_mossa_2020_deuterium_burning
-  conditioned on mossa_planck_three_nu requires regime.mossa_2020_rates, regime.conserved_baryon_photon_ratio, ontology.cold_dark_matter, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
+  conditioned on mossa_planck_three_nu requires regime.mossa_2020_rates,
+      regime.conserved_baryon_photon_ratio,
+      ontology.cold_dark_matter,
+      ontology.standard_bbn_recombination,
+      regime.flat_lcdm_background,
+      ontology.planck_base_gravity
 }
 
 -- Pitrou et al., MNRAS 502 (2021) 2474, arXiv:2011.11320v3, Table 2 and
@@ -113,8 +149,18 @@ prediction mossa_2020_cmb_dh: bbn.deuterium_ratio {
 -- (0.02242 ± 0.00014), neutron lifetime and nuclear uncertainties.
 prediction primat_2021_cmb_bao_dh: bbn.deuterium_ratio = 2.439e-5 +- 0.037e-5 {
   assuming stat.gaussian_compressed
-  derived from planck_2018_cmb_likelihood, planck_2018_bao_distances, benchmark.luna_mossa_2020_deuterium_burning, benchmark.planck_2018_bao, benchmark.madhavacheril_2024_6dfgs_mgs_dr12_bao, benchmark.sixdf_2011_bao_fit
-  conditioned on primat_planck_bao_three_nu requires regime.primat_2021_rates, regime.conserved_baryon_photon_ratio, ontology.cold_dark_matter, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
+  derived from planck_2018_cmb_likelihood,
+      planck_2018_bao_distances,
+      benchmark.luna_mossa_2020_deuterium_burning,
+      benchmark.planck_2018_bao,
+      benchmark.madhavacheril_2024_6dfgs_mgs_dr12_bao,
+      benchmark.sixdf_2011_bao_fit
+  conditioned on primat_planck_bao_three_nu requires regime.primat_2021_rates,
+      regime.conserved_baryon_photon_ratio,
+      ontology.cold_dark_matter,
+      ontology.standard_bbn_recombination,
+      regime.flat_lcdm_background,
+      ontology.planck_base_gravity
 }
 
 inference cooke_minus_mossa_dh: bbn.dh_residual {

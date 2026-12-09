@@ -24,7 +24,10 @@ claim pooled_tested_homes_fraction: 0.1127 < radon_pooled_printed_fraction < 0.1
   expect conditional_result
   by exact_rational
 
-claim weighting_by_tests_reproduces_table_4: abs(radon_pooled_printed_fraction - radon_2012_population_fraction) <= 0.0005
+claim weighting_by_tests_reproduces_table_4: abs(
+    radon_pooled_printed_fraction - radon_2012_population_fraction
+)
+    <= 0.0005
   assuming calibration.health_canada_track_detectors
   expect conflict exact_witness
   by exact_rational

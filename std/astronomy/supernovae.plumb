@@ -16,12 +16,15 @@ role astro.event_lineage "Identity of a supernova observed in more than one redu
 role sn.m_b_pantheon_plus: mag "Absolute magnitude on the Pantheon+ system"
 
 assumptions RegimeApproximation {
-  regime.r22_kinematic_q0j0 "Adopt the R22 flow reduction at q0=-0.55 and j0=1. The full-fit magnitude marginal retains a response to redshift-dependent changes in the flow rows."
+  regime.r22_kinematic_q0j0
+      "Adopt the R22 flow reduction at q0=-0.55 and j0=1. The full-fit magnitude marginal retains a response to redshift-dependent changes in the flow rows."
 }
 
-def d_l_series(z, H0: km/s/Mpc, q0, j0): Mpc = c / H0 * z * (1 + (1 - q0) * z / 2 - (1 - q0 - 3 * q0^2 + j0) * z^2 / 6)
+def d_l_series(z, H0: km/s/Mpc, q0, j0): Mpc =
+    c / H0 * z * (1 + (1 - q0) * z / 2 - (1 - q0 - 3 * q0^2 + j0) * z^2 / 6)
 
-def sn_magnitude(z, H0: km/s/Mpc, M_B: mag, q0, j0): mag = M_B + 5 mag * log10(d_l_series(z, H0, q0, j0) / 10 pc)
+def sn_magnitude(z, H0: km/s/Mpc, M_B: mag, q0, j0): mag =
+    M_B + 5 mag * log10(d_l_series(z, H0, q0, j0) / 10 pc)
 
 def obs_mu(distance: Mpc, intercept: mag): mag = intercept + 5 mag * log10(distance / 10 pc)
 

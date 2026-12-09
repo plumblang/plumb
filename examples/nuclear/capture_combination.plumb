@@ -2,7 +2,12 @@
 -- The comparison concerns published detector-fit summaries.
 import std.math.correlated_estimates (blue_variance)
 import std.nuclear.capture_combination
-import std.nuclear.daya_bay (daya_bay_2012_far_ratio, calibration.daya_bay_2012_rate_corrections, daya_bay.far_ibd_rate_ratio, regime.daya_bay_2012_near_to_far_transfer)
+import std.nuclear.daya_bay (
+    daya_bay_2012_far_ratio,
+    calibration.daya_bay_2012_rate_corrections,
+    daya_bay.far_ibd_rate_ratio,
+    regime.daya_bay_2012_near_to_far_transfer
+)
 import std.nuclear.reno (neutrino.sin2_2theta13)
 
 artifact capture_channels: Axes
@@ -30,16 +35,24 @@ artifact capture_order: CSV
 -- In nH, nGd order, the diagonal entries are the squared published total
 -- errors. The off-diagonal is 0.02 times their product, from Section VIII.3.
 inference capture_amplitudes: Vector[capture_channels, Dimensionless] {
-  value if capture_order["channel"] == 1 then daya_bay_621d_nh_amplitude else daya_bay_621d_ngd_amplitude
+  value if capture_order["channel"] == 1 then
+      daya_bay_621d_nh_amplitude
+  else
+      daya_bay_621d_ngd_amplitude
   noise gaussian(cov = capture_total_covariance) assuming stat.daya_bay_621d_gaussian_amplitudes
   derived from daya_bay_621d_nh, daya_bay_621d_ngd
-  conditioned on daya_bay_621d_capture_covariance requires ontology.daya_bay_621d_three_flavour, calibration.daya_bay_621d_nh_rate_fit, calibration.daya_bay_621d_ngd_spectral_fit
+  conditioned on daya_bay_621d_capture_covariance requires ontology.daya_bay_621d_three_flavour,
+      calibration.daya_bay_621d_nh_rate_fit,
+      calibration.daya_bay_621d_ngd_spectral_fit
 }
 
 -- One common amplitude with unit response in the nH and nGd channels.
 -- Use the published extraction conditions and the covariance of the rounded summaries.
 fit fitted_capture: capture_amplitudes ~ linear(capture_design) as q
-  assuming ontology.daya_bay_621d_three_flavour, calibration.daya_bay_621d_nh_rate_fit, calibration.daya_bay_621d_ngd_spectral_fit, stat.blue_common_mean
+  assuming ontology.daya_bay_621d_three_flavour,
+      calibration.daya_bay_621d_nh_rate_fit,
+      calibration.daya_bay_621d_ngd_spectral_fit,
+      stat.blue_common_mean
   emit (amplitude: neutrino.sin2_2theta13 = q["amplitude"])
   accept chi2 <= 3.841 and dof == 1 and abs(q["amplitude"] - daya_bay_621d_capture_centre) <= 1e-12
   expect compared
@@ -47,7 +60,10 @@ fit fitted_capture: capture_amplitudes ~ linear(capture_design) as q
 
 -- The same design can fit the two scalar summaries with their declared cross-covariance.
 fit fitted_capture_correlated: daya_bay_621d_nh, daya_bay_621d_ngd ~ linear(capture_design) as q
-  assuming ontology.daya_bay_621d_three_flavour, calibration.daya_bay_621d_nh_rate_fit, calibration.daya_bay_621d_ngd_spectral_fit, stat.blue_common_mean
+  assuming ontology.daya_bay_621d_three_flavour,
+      calibration.daya_bay_621d_nh_rate_fit,
+      calibration.daya_bay_621d_ngd_spectral_fit,
+      stat.blue_common_mean
   emit (amplitude: neutrino.sin2_2theta13 = q["amplitude"])
   accept chi2 <= 3.841 and dof == 1 and abs(q["amplitude"] - daya_bay_621d_capture_centre) <= 1e-12
   expect compared
@@ -55,7 +71,10 @@ fit fitted_capture_correlated: daya_bay_621d_nh, daya_bay_621d_ngd ~ linear(capt
 
 theory daya_bay_amplitude {
   amplitude
-  assume ontology.daya_bay_621d_three_flavour, calibration.daya_bay_621d_nh_rate_fit, calibration.daya_bay_621d_ngd_spectral_fit, stat.blue_common_mean
+  assume ontology.daya_bay_621d_three_flavour,
+      calibration.daya_bay_621d_nh_rate_fit,
+      calibration.daya_bay_621d_ngd_spectral_fit,
+      stat.blue_common_mean
   predict neutrino.sin2_2theta13 = amplitude
 }
 
@@ -74,7 +93,8 @@ compare common_amplitude_profile: daya_bay_621d_nh, daya_bay_621d_ngd ~ daya_bay
 
 -- Hold the two printed marginal errors fixed and set their covariance to zero.
 -- At the printed inputs, retaining the correlation raises the BLUE variance.
-claim effect_of_capture_covariance: daya_bay_621d_capture_variance > blue_variance(daya_bay_621d_nh_sigma^2, daya_bay_621d_ngd_sigma^2, 0)
+claim effect_of_capture_covariance: daya_bay_621d_capture_variance
+    > blue_variance(daya_bay_621d_nh_sigma^2, daya_bay_621d_ngd_sigma^2, 0)
   assuming stat.blue_common_mean, stat.daya_bay_621d_gaussian_amplitudes
   expect conditional_result
   by exact_rational
@@ -100,7 +120,8 @@ theory daya_bay_amplitude_and_rate extends daya_bay_amplitude {
 
 -- The 2012 nGd ratio and 621-day nH fit share first-run inputs. The 0.02
 -- correlation applies only to the two 621-day amplitude fits (2016 Table IV).
-compare first_run_ratio_and_hydrogen_capture: daya_bay_2012_far_ratio, daya_bay_621d_nh ~ daya_bay_amplitude_and_rate
+compare first_run_ratio_and_hydrogen_capture: daya_bay_2012_far_ratio,
+    daya_bay_621d_nh ~ daya_bay_amplitude_and_rate
   at amplitude = daya_bay_621d_nh_amplitude, ratio = 0.94
   assuming calibration.daya_bay_2012_rate_corrections, regime.daya_bay_2012_near_to_far_transfer
   accept chi2 <= 4
@@ -108,7 +129,8 @@ compare first_run_ratio_and_hydrogen_capture: daya_bay_2012_far_ratio, daya_bay_
   by gaussian_ldlt
 
 -- The nGd contribution already contains the 2012 first-run events.
-compare overlapping_first_run: daya_bay_621d_capture_combined, daya_bay_2012_far_ratio ~ daya_bay_amplitude_and_rate
+compare overlapping_first_run: daya_bay_621d_capture_combined,
+    daya_bay_2012_far_ratio ~ daya_bay_amplitude_and_rate
   at amplitude = daya_bay_621d_capture_centre, ratio = 0.94
   assuming calibration.daya_bay_2012_rate_corrections, regime.daya_bay_2012_near_to_far_transfer
   accept chi2 <= 4
@@ -116,7 +138,8 @@ compare overlapping_first_run: daya_bay_621d_capture_combined, daya_bay_2012_far
   by gaussian_ldlt
 
 -- The fitted amplitude retains the nGd lineage that overlaps the 2012 first run.
-compare fitted_overlap: fitted_capture.amplitude, daya_bay_2012_far_ratio ~ daya_bay_amplitude_and_rate
+compare fitted_overlap: fitted_capture.amplitude,
+    daya_bay_2012_far_ratio ~ daya_bay_amplitude_and_rate
   at amplitude = daya_bay_621d_capture_centre, ratio = 0.94
   assuming calibration.daya_bay_2012_rate_corrections, regime.daya_bay_2012_near_to_far_transfer
   accept chi2 <= 4

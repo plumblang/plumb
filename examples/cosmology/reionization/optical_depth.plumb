@@ -5,8 +5,13 @@ import std.cosmology.cmb.early_lcdm
 -- Transition widths are illustrative and interpolation is linear in H(z).
 theory ionization_history {
   z_h in [5, 20]
-  assume ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
-  predict reion.optical_depth = reion_two_stage_optical_depth(3, 4, z_h - 0.5, z_h + 0.5, 0.02236, 0.2454, 0.6727, 0.1432)
+  assume ontology.cold_dark_matter,
+      ontology.standard_neutrinos_neff3046,
+      ontology.standard_bbn_recombination,
+      regime.flat_lcdm_background,
+      ontology.planck_base_gravity
+  predict reion.optical_depth =
+      reion_two_stage_optical_depth(3, 4, z_h - 0.5, z_h + 0.5, 0.02236, 0.2454, 0.6727, 0.1432)
     assuming regime.reion_matter_lambda_expansion
 }
 
@@ -27,7 +32,12 @@ theory midpoint_only {
 }
 
 compare no_history: planck_2018_tau ~ midpoint_only
-  assuming regime.planck_2018_tau_transfer, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
+  assuming regime.planck_2018_tau_transfer,
+      ontology.cold_dark_matter,
+      ontology.standard_neutrinos_neff3046,
+      ontology.standard_bbn_recombination,
+      regime.flat_lcdm_background,
+      ontology.planck_base_gravity
   expect blocked missing_bridge
   by exclusion_contour
 
@@ -37,7 +47,12 @@ theory planck_overlap_probe {
   predict early.theta_star = 0.01041
   predict cosmo.omega_b = 0.0224
   predict early.omega_bc = 0.142
-  assume ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity, regime.planck_2018_tau_transfer
+  assume ontology.cold_dark_matter,
+      ontology.standard_neutrinos_neff3046,
+      ontology.standard_bbn_recombination,
+      regime.flat_lcdm_background,
+      ontology.planck_base_gravity,
+      regime.planck_2018_tau_transfer
 }
 
 compare shared_planck_h0: planck_2018_tau, planck_2018_h0 ~ planck_overlap_probe

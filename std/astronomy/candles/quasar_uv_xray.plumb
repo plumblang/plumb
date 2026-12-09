@@ -32,32 +32,69 @@ artifact lusso_quasar_fluxes: Table[deg, deg, Dimensionless, Dimensionless, Dime
   axes lusso_quasar_axes
   rows 2421
 
-assumption stat.quasar_intrinsic_dispersion: StatisticalModel "Use a positive intrinsic dispersion in log X-ray flux plus independent quoted UV and X-ray measurement uncertainties, with UV errors projected through the local slope."
+assumption stat.quasar_intrinsic_dispersion: StatisticalModel
+    "Use a positive intrinsic dispersion in log X-ray flux plus independent quoted UV and X-ray measurement uncertainties, with UV errors projected through the local slope."
 
-assumption calibration.quasar_flux_selection: CalibrationAndInstrument "Condition on selection with a fixed pre-fit expected 2 keV flux and a per-source 2 keV sensitivity, using the same catalogue band conversion and selection padding. The final flux catalogue alone contains no sensitivity column."
+assumption calibration.quasar_flux_selection: CalibrationAndInstrument
+    "Condition on selection with a fixed pre-fit expected 2 keV flux and a per-source 2 keV sensitivity, using the same catalogue band conversion and selection padding. The final flux catalogue alone contains no sensitivity column."
 
-assumption calibration.quasar_intercept: CalibrationAndInstrument "Use the absolute scale of a separately constrained cgs luminosity intercept, carrying the provenance of the cross-calibrating distance ladder."
+assumption calibration.quasar_intercept: CalibrationAndInstrument
+    "Use the absolute scale of a separately constrained cgs luminosity intercept, carrying the provenance of the cross-calibrating distance ladder."
 
-assumption stat.quasar_redshift_evolution: StatisticalModel "Allow both slope and intercept to vary linearly in log10(1+z) about z=0. Setting either evolution coefficient to zero is an explicit model choice."
+assumption stat.quasar_redshift_evolution: StatisticalModel
+    "Allow both slope and intercept to vary linearly in log10(1+z) about z=0. Setting either evolution coefficient to zero is an explicit model choice."
 
 -- Eq. (4) in cgs, so beta and its evolution keep Lusso's meaning.
-def quasar_x_log_flux(uv, luminosity_distance: Mpc, gamma, beta) = gamma * uv + beta + (gamma - 1) * log10(4 * pi * (luminosity_distance / 1 cm)^2)
+def quasar_x_log_flux(uv, luminosity_distance: Mpc, gamma, beta) =
+    gamma * uv + beta + (gamma - 1) * log10(4 * pi * (luminosity_distance / 1 cm)^2)
 
-def quasar_log_flux_deviance(observed, mean, gamma, sigma_uv, sigma_x, delta) = let variance = sigma_x^2 + (gamma * sigma_uv)^2 + delta^2 in (observed - mean)^2 / variance + ln(2 * pi * variance)
+def quasar_log_flux_deviance(observed, mean, gamma, sigma_uv, sigma_x, delta) =
+    let variance = sigma_x^2 + (gamma * sigma_uv)^2 + delta^2 in
+    (observed - mean)^2 / variance + ln(2 * pi * variance)
 
 -- Lusso Eqs. (3), (4), (10), (13). Selection is on an expected flux from
 -- the fixed selection calibration. The residual is against the trial model.
-rule quasar_flux_limit_margin: (quasar.expected_selection_flux, quasar.log_flux_limit, quasar.selection_padding) -> quasar.selection_margin
+rule quasar_flux_limit_margin: (
+    quasar.expected_selection_flux,
+    quasar.log_flux_limit,
+    quasar.selection_padding
+) -> quasar.selection_margin
   requires calibration.quasar_flux_selection
   valid when selection_padding >= 0
   = expected_selection_flux - log_flux_limit - selection_padding
 
-rule quasar_selected_flux_deviance: (quasar.redshift, quasar.uv_flux, quasar.observed_x_flux, quasar.uv_error, quasar.x_error, quasar.luminosity_distance, quasar.slope, quasar.slope_evolution, quasar.intercept, quasar.intercept_evolution, quasar.intrinsic_scatter, quasar.selection_margin) -> quasar.flux_deviance
-  requires stat.quasar_intrinsic_dispersion, calibration.quasar_flux_selection, calibration.quasar_intercept, stat.quasar_redshift_evolution
+rule quasar_selected_flux_deviance: (
+    quasar.redshift,
+    quasar.uv_flux,
+    quasar.observed_x_flux,
+    quasar.uv_error,
+    quasar.x_error,
+    quasar.luminosity_distance,
+    quasar.slope,
+    quasar.slope_evolution,
+    quasar.intercept,
+    quasar.intercept_evolution,
+    quasar.intrinsic_scatter,
+    quasar.selection_margin
+) -> quasar.flux_deviance
+  requires stat.quasar_intrinsic_dispersion,
+      calibration.quasar_flux_selection,
+      calibration.quasar_intercept,
+      stat.quasar_redshift_evolution
   valid when redshift >= 0
   valid when luminosity_distance > 0 Mpc
   valid when intrinsic_scatter > 0
   valid when uv_error >= 0
   valid when x_error >= 0
   valid when selection_margin > 0
-  = let epoch = log10(1 + redshift) in let gamma = slope + slope_evolution * epoch in let beta = intercept + intercept_evolution * epoch in quasar_log_flux_deviance(observed_x_flux, quasar_x_log_flux(uv_flux, luminosity_distance, gamma, beta), gamma, uv_error, x_error, intrinsic_scatter)
+  = let epoch = log10(1 + redshift) in
+  let gamma = slope + slope_evolution * epoch in
+  let beta = intercept + intercept_evolution * epoch in
+  quasar_log_flux_deviance(
+      observed_x_flux,
+      quasar_x_log_flux(uv_flux, luminosity_distance, gamma, beta),
+      gamma,
+      uv_error,
+      x_error,
+      intrinsic_scatter
+  )

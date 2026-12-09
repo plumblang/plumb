@@ -5,32 +5,44 @@
 -- C_ij = sigma_i rho_ij sigma_j, with the fitted external-neutron component marginalised by sub-block selection.
 roles solar_neutrino {
   boron8_e_flux: cm^-2/s "Electron-neutrino component of the solar boron-8 flux at Earth."
-  boron8_mu_tau_flux: cm^-2/s "Muon- plus tau-neutrino component of the solar boron-8 flux at Earth."
+  boron8_mu_tau_flux: cm^-2/s
+      "Muon- plus tau-neutrino component of the solar boron-8 flux at Earth."
   sno_cc_flux: cm^-2/s "Electron-equivalent boron-8 flux from SNO's charged-current channel."
   sno_nc_flux: cm^-2/s "Electron-equivalent boron-8 flux from SNO's neutral-current channel."
   sno_es_flux: cm^-2/s "Electron-equivalent boron-8 flux from SNO's elastic-scattering channel."
 }
 
-assumption ontology.sno_weak_response: PhysicalOntology "Standard weak neutrino-deuteron and neutrino-electron responses. CC responds to electron neutrinos, NC equally to all active neutrinos, and ES has reduced muon and tau sensitivity."
+assumption ontology.sno_weak_response: PhysicalOntology
+    "Standard weak neutrino-deuteron and neutrino-electron responses. CC responds to electron neutrinos, NC equally to all active neutrinos, and ES has reduced muon and tau sensitivity."
 
-assumption regime.sno_boron8_undistorted: RegimeApproximation "The arriving boron-8 flavor spectra use the common undistorted Ortiz et al. shape (SNO ref. 38), with time-averaged flux normalizations and the fixed hep contribution of 9.3e3 cm^-2/s."
+assumption regime.sno_boron8_undistorted: RegimeApproximation
+    "The arriving boron-8 flavor spectra use the common undistorted Ortiz et al. shape (SNO ref. 38), with time-averaged flux normalizations and the fixed hep contribution of 9.3e3 cm^-2/s."
 
-assumption calibration.sno_salt_signal_extraction: CalibrationAndInstrument "SNO Phase II salt calibration, fiducial and energy selection, and its correlated signal and background extraction apply at the nominal calibration."
+assumption calibration.sno_salt_signal_extraction: CalibrationAndInstrument
+    "SNO Phase II salt calibration, fiducial and energy selection, and its correlated signal and background extraction apply at the nominal calibration."
 
-assumption stat.sno_salt_gaussian: StatisticalModel "Joint Gaussian approximation to the published shape-constrained SNO salt fit, using statistical covariance only."
+assumption stat.sno_salt_gaussian: StatisticalModel
+    "Joint Gaussian approximation to the published shape-constrained SNO salt fit, using statistical covariance only."
 
 -- §XI gives the ES muon/tau to electron response ratio for the stated spectral convention.
-convention sno_salt_es_mu_tau_response: Dimensionless = 0.1553 "SNO salt exposure and undistorted boron-8 flux convention."
+convention sno_salt_es_mu_tau_response: Dimensionless = 0.1553
+    "SNO salt exposure and undistorted boron-8 flux convention."
 
 rule sno_salt_cc_response: (solar_neutrino.boron8_e_flux) -> solar_neutrino.sno_cc_flux
   requires ontology.sno_weak_response, regime.sno_boron8_undistorted
   = boron8_e_flux
 
-rule sno_salt_nc_response: (solar_neutrino.boron8_e_flux, solar_neutrino.boron8_mu_tau_flux) -> solar_neutrino.sno_nc_flux
+rule sno_salt_nc_response: (
+    solar_neutrino.boron8_e_flux,
+    solar_neutrino.boron8_mu_tau_flux
+) -> solar_neutrino.sno_nc_flux
   requires ontology.sno_weak_response, regime.sno_boron8_undistorted
   = boron8_e_flux + boron8_mu_tau_flux
 
-rule sno_salt_es_response: (solar_neutrino.boron8_e_flux, solar_neutrino.boron8_mu_tau_flux) -> solar_neutrino.sno_es_flux
+rule sno_salt_es_response: (
+    solar_neutrino.boron8_e_flux,
+    solar_neutrino.boron8_mu_tau_flux
+) -> solar_neutrino.sno_es_flux
   requires ontology.sno_weak_response, regime.sno_boron8_undistorted
   = boron8_e_flux + sno_salt_es_mu_tau_response * boron8_mu_tau_flux
 
@@ -53,5 +65,7 @@ inference sno_salt_fluxes_stat: Vector[sno_salt_axes, cm^-2/s] {
   value sno_salt_values["flux"]
   derived from benchmark.sno_phase_ii_391_day_events
   noise gaussian(cov = sno_salt_cov_stat) assuming stat.sno_salt_gaussian
-  conditioned on sno_salt_shape_constrained requires ontology.sno_weak_response, regime.sno_boron8_undistorted, calibration.sno_salt_signal_extraction
+  conditioned on sno_salt_shape_constrained requires ontology.sno_weak_response,
+      regime.sno_boron8_undistorted,
+      calibration.sno_salt_signal_extraction
 }

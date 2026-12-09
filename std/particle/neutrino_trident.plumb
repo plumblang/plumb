@@ -1,13 +1,16 @@
 -- Muon-neutrino-induced muon-pair production on iron.
 roles trident {
-  ccfr_cross_section_ratio "CCFR muonic trident cross section divided by its Standard Model prediction"
+  ccfr_cross_section_ratio
+      "CCFR muonic trident cross section divided by its Standard Model prediction"
   zprime_coupling "Gauged L_mu - L_tau coupling g'"
   zprime_mass: GeV "Z' rest energy"
 }
 
-assumption regime.ccfr_trident_reference: RegimeApproximation "CCFR geometric and kinematic corrections and its W/Z Standard Model normalization apply"
+assumption regime.ccfr_trident_reference: RegimeApproximation
+    "CCFR geometric and kinematic corrections and its W/Z Standard Model normalization apply"
 
-assumption stat.ccfr_trident_gaussian: StatisticalModel "Scalar Gaussian approximation to the published CCFR ratio uncertainty"
+assumption stat.ccfr_trident_gaussian: StatisticalModel
+    "Scalar Gaussian approximation to the published CCFR ratio uncertainty"
 
 -- Mishra et al. (CCFR), Phys. Rev. Lett. 66 (1991) 3117, doi:10.1103/PhysRevLett.66.3117.
 -- Corrected signal: 37.0 +/- 12.4 events. SM reference: 45.3 +/- 2.3 events.
@@ -24,15 +27,19 @@ inference ccfr_muonic_trident: trident.ccfr_cross_section_ratio = 0.82 +- 0.28 {
   conditioned on ccfr_sm_normalization requires regime.ccfr_trident_reference
 }
 
-assumption ontology.lmu_ltau_vector: PhysicalOntology "The L_mu - L_tau boson couples to the muon vector current and the left-handed muon-neutrino current, with negligible kinetic mixing"
+assumption ontology.lmu_ltau_vector: PhysicalOntology
+    "The L_mu - L_tau boson couples to the muon vector current and the left-handed muon-neutrino current, with negligible kinetic mixing"
 
-assumption regime.lmu_ltau_trident_contact: RegimeApproximation "At tree level the Z' rest energy far exceeds the neutrino-photon subprocess energies that contribute to the CCFR rate, and muon-mass corrections to the ratio are neglected"
+assumption regime.lmu_ltau_trident_contact: RegimeApproximation
+    "At tree level the Z' rest energy far exceeds the neutrino-photon subprocess energies that contribute to the CCFR rate, and muon-mass corrections to the ratio are neglected"
 
 -- Altmannshofer et al. (2014), Eq. (8), using v_Z' = m_Z'/g'.
-convention trident_higgs_vev: GeV = 246 GeV "Electroweak vacuum expectation value used in the tree-level ratio"
+convention trident_higgs_vev: GeV = 246 GeV
+    "Electroweak vacuum expectation value used in the tree-level ratio"
 
 -- PDG 2024, Electroweak Model and Constraints on New Physics, Table 10.2, MS-bar at M_Z.
-convention trident_sin2_theta_w: Dimensionless = 0.23129 "Fixed weak mixing input for the tree-level benchmark"
+convention trident_sin2_theta_w: Dimensionless = 0.23129
+    "Fixed weak mixing input for the tree-level benchmark"
 
 -- Eq. (11) assumes m_Zprime far above sqrt(s). Phase space before Eq. (9)
 -- requires sqrt(s) > 2 m_mu. The rule enforces only this necessary floor
@@ -41,9 +48,14 @@ convention trident_sin2_theta_w: Dimensionless = 0.23129 "Fixed weak mixing inpu
 -- typical CCFR momentum transfer of a few GeV from its spectrum.
 -- Altmannshofer et al. (2014), Eq. (11). The unit axial term is unchanged;
 -- the factor of two follows from using twice the vector coefficient of Eq. (7).
-def trident_contact_ratio(g_zp, m_zp: GeV): Dimensionless = let sm_vector = 1 + 4 * trident_sin2_theta_w in (1 + (sm_vector + 2 * (trident_higgs_vev * g_zp / m_zp)^2)^2) / (1 + sm_vector^2)
+def trident_contact_ratio(g_zp, m_zp: GeV): Dimensionless =
+    let sm_vector = 1 + 4 * trident_sin2_theta_w in
+    (1 + (sm_vector + 2 * (trident_higgs_vev * g_zp / m_zp)^2)^2) / (1 + sm_vector^2)
 
-rule ccfr_trident_from_heavy_zprime: (trident.zprime_coupling, trident.zprime_mass) -> trident.ccfr_cross_section_ratio
+rule ccfr_trident_from_heavy_zprime: (
+    trident.zprime_coupling,
+    trident.zprime_mass
+) -> trident.ccfr_cross_section_ratio
   requires ontology.lmu_ltau_vector, regime.lmu_ltau_trident_contact
   valid when zprime_mass > 0.211316751 GeV
   = trident_contact_ratio(zprime_coupling, zprime_mass)

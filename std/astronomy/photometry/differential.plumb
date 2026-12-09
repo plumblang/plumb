@@ -1,18 +1,49 @@
 -- A common additive zero point in same-band magnitudes cancels within each exposure.
-assumption calibration.common_exposure_zero_point: CalibrationAndInstrument "Both magnitudes use the same passband and receive the same additive zero point in each exposure. The zero point may vary between exposures."
+assumption calibration.common_exposure_zero_point: CalibrationAndInstrument
+    "Both magnitudes use the same passband and receive the same additive zero point in each exposure. The zero point may vary between exposures."
 
 -- Both time arguments must identify the same exposure, on the same time scale.
-def same_epoch_magnitude_difference(target: mag, reference: mag, target_time: d, reference_time: d): mag = if target_time == reference_time then target - reference else 1 mag / 0
+def same_epoch_magnitude_difference(target: mag, reference: mag, target_time: d, reference_time: d): mag =
+    if target_time == reference_time then target - reference else 1 mag / 0
 
 def differential_time_contrast(early: mag, late: mag): mag = late - early
 
-claim common_zero_point_cancels: forall target in (-inf, inf), forall reference in (-inf, inf), forall zero in (-inf, inf), same_epoch_magnitude_difference((target + zero) * 1 mag, (reference + zero) * 1 mag, 0 d, 0 d) == (target - reference) * 1 mag
+claim common_zero_point_cancels: forall target in (-inf, inf),
+    forall reference in (-inf, inf),
+        forall zero in (-inf, inf),
+            same_epoch_magnitude_difference(
+                (target + zero) * 1 mag,
+                (reference + zero) * 1 mag,
+                0 d,
+                0 d
+            )
+                == (target - reference) * 1 mag
   assuming calibration.common_exposure_zero_point
   expect conditional_result
   by exact_symbolic
 
 -- The early and late exposures may have different common zero points.
-claim differential_time_zero_points_cancel: forall early_target in (-inf, inf), forall early_ref in (-inf, inf), forall late_target in (-inf, inf), forall late_ref in (-inf, inf), forall early_zero in (-inf, inf), forall late_zero in (-inf, inf), differential_time_contrast(same_epoch_magnitude_difference((early_target + early_zero) * 1 mag, (early_ref + early_zero) * 1 mag, 0 d, 0 d), same_epoch_magnitude_difference((late_target + late_zero) * 1 mag, (late_ref + late_zero) * 1 mag, 1 d, 1 d)) == (late_target - late_ref - (early_target - early_ref)) * 1 mag
+claim differential_time_zero_points_cancel: forall early_target in (-inf, inf),
+    forall early_ref in (-inf, inf),
+        forall late_target in (-inf, inf),
+            forall late_ref in (-inf, inf),
+                forall early_zero in (-inf, inf),
+                    forall late_zero in (-inf, inf),
+                        differential_time_contrast(
+                            same_epoch_magnitude_difference(
+                                (early_target + early_zero) * 1 mag,
+                                (early_ref + early_zero) * 1 mag,
+                                0 d,
+                                0 d
+                            ),
+                            same_epoch_magnitude_difference(
+                                (late_target + late_zero) * 1 mag,
+                                (late_ref + late_zero) * 1 mag,
+                                1 d,
+                                1 d
+                            )
+                        )
+                            == (late_target - late_ref - (early_target - early_ref)) * 1 mag
   assuming calibration.common_exposure_zero_point
   expect conditional_result
   by exact_symbolic

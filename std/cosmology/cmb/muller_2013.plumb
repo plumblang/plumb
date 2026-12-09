@@ -1,18 +1,25 @@
 -- Muller et al., A&A 551, A109 (2013), doi:10.1051/0004-6361/201220613.
 -- Southwest image of PKS 1830−211. Section 2 adopts z = 0.88582 for the absorber's velocity zero.
 import std.thermo (cosmo.cmb_temperature, regime.blackbody_photon_gas)
-import std.cosmology.cmb.temperature_scaling (cmb_temperature_from_redshift, regime.cmb_adiabatic_redshift)
+import std.cosmology.cmb.temperature_scaling (
+    cmb_temperature_from_redshift,
+    regime.cmb_adiabatic_redshift
+)
 import std.cosmology.flrw (cosmo.posterior_lineage)
 
-role cosmo.cmb_temperature_pks1830: K "Radiation temperature of the CMB in the rest frame of the PKS 1830−211 southwest absorber."
+role cosmo.cmb_temperature_pks1830: K
+    "Radiation temperature of the CMB in the rest frame of the PKS 1830−211 southwest absorber."
 
 def pks1830_redshift: Dimensionless = 0.88582
 
-assumption regime.pks1830_molecular_excitation: RegimeApproximation "RADEX uses the adopted molecular frequencies and H2 collision rates for non-LTE excitation in a CMB-only radiation field. Each observing epoch has one gas kinetic temperature and density shared across species. Both epochs see the same CMB."
+assumption regime.pks1830_molecular_excitation: RegimeApproximation
+    "RADEX uses the adopted molecular frequencies and H2 collision rates for non-LTE excitation in a CMB-only radiation field. Each observing epoch has one gas kinetic temperature and density shared across species. Both epochs see the same CMB."
 
-assumption calibration.pks1830_continuum: CalibrationAndInstrument "The southwest gas fully covers the continuum source. Saturated HCO+ and HCN absorption sets the southwest illumination fraction for each epoch."
+assumption calibration.pks1830_continuum: CalibrationAndInstrument
+    "The southwest gas fully covers the continuum source. Saturated HCO+ and HCN absorption sets the southwest illumination fraction for each epoch."
 
-assumption stat.muller_2013_temperature_percentiles: StatisticalModel "Use the marginal 68% MCMC interval for temperature from the joint line fit with gas conditions restricted to the available collision-rate grid."
+assumption stat.muller_2013_temperature_percentiles: StatisticalModel
+    "Use the marginal 68% MCMC interval for temperature from the joint line fit with gas conditions restricted to the available collision-rate grid."
 
 -- Shared sightline for molecular probes. The gas and continuum illumination sampled can vary by epoch and frequency.
 inference pks1830_sw_sightline: cosmo.posterior_lineage {
@@ -23,14 +30,24 @@ inference pks1830_sw_sightline: cosmo.posterior_lineage {
 -- The Gaussian curve over the plotted marginal supplies no joint likelihood or tail probabilities here.
 inference muller_2013_cmb_temperature: cosmo.cmb_temperature_pks1830 {
   value 5.0791 K
-  noise published_interval(lower = 5.0791 K - 0.0994 K, upper = 5.0791 K + 0.0993 K, level = 0.68) assuming stat.muller_2013_temperature_percentiles
-  derived from pks1830_sw_sightline, benchmark.pks1830_sw_atca_2009, benchmark.pks1830_sw_atca_2011_july
-  conditioned on molecular_line_fit requires regime.pks1830_molecular_excitation, calibration.pks1830_continuum
+  noise published_interval(
+      lower = 5.0791 K - 0.0994 K,
+      upper = 5.0791 K + 0.0993 K,
+      level = 0.68
+  ) assuming stat.muller_2013_temperature_percentiles
+  derived from pks1830_sw_sightline,
+      benchmark.pks1830_sw_atca_2009,
+      benchmark.pks1830_sw_atca_2011_july
+  conditioned on molecular_line_fit requires regime.pks1830_molecular_excitation,
+      calibration.pks1830_continuum
 }
 
-assumption regime.pks1830_cosmological_redshift: RegimeApproximation "Use the adopted heliocentric absorber redshift as the cosmological redshift, neglecting peculiar velocities."
+assumption regime.pks1830_cosmological_redshift: RegimeApproximation
+    "Use the adopted heliocentric absorber redshift as the cosmological redshift, neglecting peculiar velocities."
 
 rule adiabatic_temperature_pks1830: (cosmo.cmb_temperature) -> cosmo.cmb_temperature_pks1830
-  requires regime.blackbody_photon_gas, regime.cmb_adiabatic_redshift, regime.pks1830_cosmological_redshift
+  requires regime.blackbody_photon_gas,
+      regime.cmb_adiabatic_redshift,
+      regime.pks1830_cosmological_redshift
   valid when cmb_temperature > 0 K
   = cmb_temperature_from_redshift(cmb_temperature, pks1830_redshift)

@@ -7,7 +7,8 @@ import cosmology.derivation_tower.background
 import std.cosmology.time_delays
 
 -- D_dt = (c / H0) chi(0, l) [1 + chi(0, l) / chi(l, s)] in a flat background.
-def rvm_time_delay_distance(h0: km/s/Mpc, zl, zs, om, nu): Mpc = c / h0 * rvm_chi(0, zl, om, nu) * (1 + rvm_chi(0, zl, om, nu) / rvm_chi(zl, zs, om, nu))
+def rvm_time_delay_distance(h0: km/s/Mpc, zl, zs, om, nu): Mpc =
+    c / h0 * rvm_chi(0, zl, om, nu) * (1 + rvm_chi(0, zl, om, nu) / rvm_chi(zl, zs, om, nu))
 
 theory running_vacuum {
   little_h in [0.66, 0.76]
@@ -15,10 +16,20 @@ theory running_vacuum {
   nu in [-0.005, 0.005]
   def H0: km/s/Mpc = little_h * H100
   assume ontology.cand.running_vacuum, math.cand.rvm_expansion_positive
-  predict lens.b1608_time_delay_distance = rvm_time_delay_distance(H0, b1608_lens_redshift, b1608_source_redshift, om, nu)
-    assuming ontology.b1608_lensing_gravity, regime.b1608_lens_profile, regime.b1608_stellar_kinematics, calibration.b1608_external_convergence
-  predict lens.he0435_time_delay_distance = rvm_time_delay_distance(H0, he0435_lens_redshift, he0435_source_redshift, om, nu)
-    assuming stat.he0435_posterior_transfer, ontology.he0435_lensing_gravity, regime.he0435_lens_profile, regime.he0435_stellar_kinematics, regime.he0435_effective_distance, calibration.he0435_external_convergence
+  predict lens.b1608_time_delay_distance =
+      rvm_time_delay_distance(H0, b1608_lens_redshift, b1608_source_redshift, om, nu)
+    assuming ontology.b1608_lensing_gravity,
+        regime.b1608_lens_profile,
+        regime.b1608_stellar_kinematics,
+        calibration.b1608_external_convergence
+  predict lens.he0435_time_delay_distance =
+      rvm_time_delay_distance(H0, he0435_lens_redshift, he0435_source_redshift, om, nu)
+    assuming stat.he0435_posterior_transfer,
+        ontology.he0435_lensing_gravity,
+        regime.he0435_lens_profile,
+        regime.he0435_stellar_kinematics,
+        regime.he0435_effective_distance,
+        calibration.he0435_external_convergence
 }
 
 audit running_vacuum against std.cosmology.time_delays

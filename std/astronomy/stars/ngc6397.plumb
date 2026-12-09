@@ -2,23 +2,32 @@
 -- https://arxiv.org/abs/astro-ph/0701738v2, §§3–5, Fig. 17 and Appendix A.
 -- Source PDF SHA-256 d0fb169bfa8d211970984b84e4b9e5992e3c8d1f4bed31f364829bc61a17fe6d.
 roles ngc6397 {
-  progenitor_lifetime: Gyr "Time from birth of a cluster member to the start of its white dwarf cooling track."
+  progenitor_lifetime: Gyr
+      "Time from birth of a cluster member to the start of its white dwarf cooling track."
   cooling_time: Gyr "Time on the cooling track for that same white dwarf."
   cluster_age: Gyr "Elapsed time since formation of NGC 6397's stellar population."
 }
 
-assumption regime.ngc6397_coeval_member: RegimeApproximation "The modeled white dwarf is a coeval cluster member whose progenitor evolution and subsequent cooling cover its history."
+assumption regime.ngc6397_coeval_member: RegimeApproximation
+    "The modeled white dwarf is a coeval cluster member whose progenitor evolution and subsequent cooling cover its history."
 
-assumption regime.hansen_2007_cooling_tracks: RegimeApproximation "The metal-poor progenitor lifetimes, initial-final mass relations, core compositions and hydrogen envelopes explored by Hansen et al. apply."
+assumption regime.hansen_2007_cooling_tracks: RegimeApproximation
+    "The metal-poor progenitor lifetimes, initial-final mass relations, core compositions and hydrogen envelopes explored by Hansen et al. apply."
 
-assumption calibration.hansen_2007_cmd: CalibrationAndInstrument "Use the NGC 6397 HST/ACS F606W and F814W photometry with its artificial-star error and completeness model."
+assumption calibration.hansen_2007_cmd: CalibrationAndInstrument
+    "Use the NGC 6397 HST/ACS F606W and F814W photometry with its artificial-star error and completeness model."
 
-assumption stat.hansen_2007_age_interval: StatisticalModel "Use the published 95% age interval after marginalizing over distance, extinction, white dwarf masses, binary fraction and the stellar-model choices in the fit."
+assumption stat.hansen_2007_age_interval: StatisticalModel
+    "Use the published 95% age interval after marginalizing over distance, extinction, white dwarf masses, binary fraction and the stellar-model choices in the fit."
 
-release ngc6397_acs_go10424: "HST GO-10424, NGC 6397 ACS color-magnitude diagram, Hansen et al. (2007), Table 1."
+release ngc6397_acs_go10424:
+    "HST GO-10424, NGC 6397 ACS color-magnitude diagram, Hansen et al. (2007), Table 1."
 
 -- §4.1, Fig. 20 and Appendix A. The two times refer to successive stages of one star.
-rule ngc6397_age_from_member: (ngc6397.progenitor_lifetime, ngc6397.cooling_time) -> ngc6397.cluster_age
+rule ngc6397_age_from_member: (
+    ngc6397.progenitor_lifetime,
+    ngc6397.cooling_time
+) -> ngc6397.cluster_age
   requires regime.ngc6397_coeval_member
   valid when progenitor_lifetime > 0 Gyr
   valid when cooling_time >= 0 Gyr
@@ -31,6 +40,12 @@ rule ngc6397_age_from_member: (ngc6397.progenitor_lifetime, ngc6397.cooling_time
 inference hansen_2007_ngc6397_age: ngc6397.cluster_age {
   value 11.47 Gyr
   derived from ngc6397_acs_go10424, benchmark.cluster_ngc6397
-  noise published_interval(lower = 11.00 Gyr, upper = 11.94 Gyr, level = 0.95) assuming stat.hansen_2007_age_interval
-  conditioned on ngc6397_cooling_sequence requires regime.hansen_2007_cooling_tracks, calibration.hansen_2007_cmd, regime.ngc6397_coeval_member
+  noise published_interval(
+      lower = 11 Gyr,
+      upper = 11.94 Gyr,
+      level = 0.95
+  ) assuming stat.hansen_2007_age_interval
+  conditioned on ngc6397_cooling_sequence requires regime.hansen_2007_cooling_tracks,
+      calibration.hansen_2007_cmd,
+      regime.ngc6397_coeval_member
 }

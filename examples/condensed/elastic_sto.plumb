@@ -19,8 +19,13 @@ compare strontium_titanate_held_out_slow_transverse: wachtman_off_axis_slow_quas
   by gaussian_ldlt
 
 -- Check that one tensor is compatible with all six timing uncertainties.
-compare strontium_titanate_shared_tensor: wachtman_110_longitudinal, wachtman_110_transverse_001, wachtman_110_transverse_in_plane, wachtman_off_axis_quasi_longitudinal, wachtman_off_axis_fast_quasi_transverse, wachtman_off_axis_slow_quasi_transverse ~ wachtman_cubic_echoes
-  at c11 in [305e9 Pa, 325e9 Pa], c12 in [92e9 Pa, 112e9 Pa], c44 in [118e9 Pa, 126e9 Pa]
+compare strontium_titanate_shared_tensor: wachtman_110_longitudinal,
+    wachtman_110_transverse_001,
+    wachtman_110_transverse_in_plane,
+    wachtman_off_axis_quasi_longitudinal,
+    wachtman_off_axis_fast_quasi_transverse,
+    wachtman_off_axis_slow_quasi_transverse ~ wachtman_cubic_echoes
+  at c11 in [305e9, 325e9] Pa, c12 in [92e9, 112e9] Pa, c44 in [118e9, 126e9] Pa
   accept wachtman_110_longitudinal.chi2 <= 9
   accept wachtman_110_transverse_001.chi2 <= 9
   accept wachtman_110_transverse_in_plane.chi2 <= 9
@@ -30,7 +35,8 @@ compare strontium_titanate_shared_tensor: wachtman_110_longitudinal, wachtman_11
   expect compared
   by consistency_graph
 
-assumption regime.sto_isotropic_shear: RegimeApproximation "Isotropic elasticity gives the two transverse polarizations of a bulk wave the same velocity, hence the same round-trip time in one cut."
+assumption regime.sto_isotropic_shear: RegimeApproximation
+    "Isotropic elasticity gives the two transverse polarizations of a bulk wave the same velocity, hence the same round-trip time in one cut."
 
 theory isotropic_shear_echo_110 {
   shear_echo_time in [1e-6, 1e-3] s
@@ -39,14 +45,20 @@ theory isotropic_shear_echo_110 {
   predict sto_echo.transverse_in_plane_110 = shear_echo_time
 }
 
-compare strontium_titanate_isotropic_shear_conflict: wachtman_110_transverse_001, wachtman_110_transverse_in_plane ~ isotropic_shear_echo_110
+compare strontium_titanate_isotropic_shear_conflict: wachtman_110_transverse_001,
+    wachtman_110_transverse_in_plane ~ isotropic_shear_echo_110
   accept chi2 <= 25
   expect conflict certified_enclosure
   by consistency_graph
 
 prediction wachtman_110_longitudinal_from_110: sto_echo.longitudinal_110 {
-  value wachtman_sto_echo_time(wachtman_110_thickness, (wachtman_110_c11 + wachtman_110_c12 + 2 * wachtman_110_c44) / 2)
-  derived from wachtman_110_longitudinal, wachtman_110_transverse_001, wachtman_110_transverse_in_plane
+  value wachtman_sto_echo_time(
+      wachtman_110_thickness,
+      (wachtman_110_c11 + wachtman_110_c12 + 2 * wachtman_110_c44) / 2
+  )
+  derived from wachtman_110_longitudinal,
+      wachtman_110_transverse_001,
+      wachtman_110_transverse_in_plane
   assuming regime.sto_bulk_cubic_acoustics
 }
 

@@ -15,7 +15,10 @@ compare lmc_slope_transfers_to_smc: breuval24_smc_w_h_period_slope ~ fixed_lmc_s
   by gaussian_ldlt
 
 theory no_iron_dependence {
-  assume calibration.breuval24_wfc3_reduction, calibration.breuval24_geometric_iron_fit, regime.breuval24_smc_core, regime.breuval24_linear_iron_dependence
+  assume calibration.breuval24_wfc3_reduction,
+      calibration.breuval24_geometric_iron_fit,
+      regime.breuval24_smc_core,
+      regime.breuval24_linear_iron_dependence
   predict cepheid.w_h_iron_slope = 0 mag
   predict cepheid.w_i_iron_slope = 0 mag
 }
@@ -31,7 +34,8 @@ compare i_band_detects_iron_dependence: breuval24_w_i_iron_slope ~ no_iron_depen
   by gaussian_ldlt
 
 -- A joint statistic needs the cross-band covariance from the common calibration.
-compare two_passbands_share_cepheid_calibration: breuval24_w_h_iron_slope, breuval24_w_i_iron_slope ~ no_iron_dependence
+compare two_passbands_share_cepheid_calibration: breuval24_w_h_iron_slope,
+    breuval24_w_i_iron_slope ~ no_iron_dependence
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
@@ -41,6 +45,7 @@ theory smc_period_and_iron extends no_iron_dependence {
   predict cepheid.w_h_period_slope = riess19_lmc_w_h_slope_centre
 }
 
-compare smc_period_and_iron_share_stars: breuval24_smc_w_h_period_slope, breuval24_w_h_iron_slope ~ smc_period_and_iron
+compare smc_period_and_iron_share_stars: breuval24_smc_w_h_period_slope,
+    breuval24_w_h_iron_slope ~ smc_period_and_iron
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt

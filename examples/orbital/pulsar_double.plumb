@@ -5,7 +5,9 @@ import std.orbital.pulsar_j0737_3039
 
 -- Eq. (5) and Fig. 6. Convert the excess orbital phase at 16 Julian years
 -- into a periastron-time shift to first order in Pdot.
-def j0737_phase_advance = pulsar_orbit_count(16 yr, j0737_period, j0737_observed_pbdot) - pulsar_orbit_count(16 yr, j0737_period, 0)
+def j0737_phase_advance =
+    pulsar_orbit_count(16 yr, j0737_period, j0737_observed_pbdot)
+        - pulsar_orbit_count(16 yr, j0737_period, 0)
 
 claim j0737_earlier_periastron: -18.1 s < -j0737_period * j0737_phase_advance < -17.9 s
   assuming calibration.j0737_tdb_timing, regime.binary_pulsar_secular_decay
@@ -14,7 +16,11 @@ claim j0737_earlier_periastron: -18.1 s < -j0737_period * j0737_phase_advance < 
 
 -- The published kinematic terms share the distance. These are checks of
 -- printed centres; the joint damping comparison below uses Eq. (48).
-claim j0737_shklovskii_central: abs(pulsar_shklovskii_pbdot(j0737_period, j0737_mu_ra, j0737_mu_dec, j0737_distance) - j0737_shklovskii) < 5e-19
+claim j0737_shklovskii_central: abs(
+    pulsar_shklovskii_pbdot(j0737_period, j0737_mu_ra, j0737_mu_dec, j0737_distance)
+        - j0737_shklovskii
+)
+    < 5e-19
   assuming calibration.j0737_galactic_correction, regime.binary_pulsar_secular_decay
   expect conditional_result
   by interval_enclosure
@@ -25,18 +31,24 @@ claim j0737_external_central: j0737_shklovskii + j0737_galactic == j0737_externa
   by exact_rational
 
 claim j0737_intrinsic_central: j0737_observed_pbdot - j0737_external == j0737_intrinsic
-  assuming calibration.j0737_tdb_timing, calibration.j0737_galactic_correction, regime.binary_pulsar_secular_decay
+  assuming calibration.j0737_tdb_timing,
+      calibration.j0737_galactic_correction,
+      regime.binary_pulsar_secular_decay
   expect conditional_result
   by exact_rational
 
 -- Rounding of the separately printed terms allows a one-unit difference
 -- in the last digit of Eq. (44).
 claim j0737_gw_central: abs(j0737_intrinsic - j0737_spin_down - j0737_gw_damping) <= 1e-18
-  assuming calibration.j0737_tdb_timing, calibration.j0737_galactic_correction, ontology.j0737_spin_down_mass_loss, regime.binary_pulsar_secular_decay
+  assuming calibration.j0737_tdb_timing,
+      calibration.j0737_galactic_correction,
+      ontology.j0737_spin_down_mass_loss,
+      regime.binary_pulsar_secular_decay
   expect conditional_result
   by exact_rational
 
-def j0737_nominal_quadrupole = peters_mathews(j0737_period, j0737_time_eccentricity, j0737_mass_a, j0737_mass_b)
+def j0737_nominal_quadrupole =
+    peters_mathews(j0737_period, j0737_time_eccentricity, j0737_mass_a, j0737_mass_b)
 
 claim j0737_quadrupole_central: abs(j0737_nominal_quadrupole - j0737_gr_2p5pn) < 5e-19
   assuming calibration.j0737_tdb_timing, ontology.j0737_gr_mass_calibration
@@ -54,10 +66,15 @@ claim j0737_gr_central: abs(j0737_nominal_gw - j0737_gr_damping) < 1e-18
 
 -- Arithmetic residual from the printed centres. The ratio comparison below
 -- uses the published joint uncertainty.
-def j0737_forward_residual = j0737_nominal_gw + j0737_spin_down + j0737_external - j0737_observed_pbdot
+def j0737_forward_residual =
+    j0737_nominal_gw + j0737_spin_down + j0737_external - j0737_observed_pbdot
 
 claim j0737_forward_timing_central: -4.8e-17 < j0737_forward_residual < -4.6e-17
-  assuming calibration.j0737_tdb_timing, calibration.j0737_galactic_correction, ontology.j0737_spin_down_mass_loss, ontology.j0737_gr_mass_calibration, regime.binary_pulsar_secular_decay
+  assuming calibration.j0737_tdb_timing,
+      calibration.j0737_galactic_correction,
+      ontology.j0737_spin_down_mass_loss,
+      ontology.j0737_gr_mass_calibration,
+      regime.binary_pulsar_secular_decay
   expect conditional_result
   by interval_enclosure
 
@@ -96,7 +113,11 @@ compare synthetic_reversed_forward_sign: synthetic_observed_decay ~ synthetic_re
 -- Eq. (48) measures radiation damping conditional on the conservative
 -- GR mass calibration. The scalar check does not refit pulse arrival times.
 theory j0737_gr_ratio {
-  assume calibration.j0737_tdb_timing, calibration.j0737_galactic_correction, ontology.j0737_spin_down_mass_loss, ontology.j0737_gr_mass_calibration, regime.binary_pulsar_secular_decay
+  assume calibration.j0737_tdb_timing,
+      calibration.j0737_galactic_correction,
+      ontology.j0737_spin_down_mass_loss,
+      ontology.j0737_gr_mass_calibration,
+      regime.binary_pulsar_secular_decay
   predict pulsar.gw_pbdot_over_gr = 1
 }
 
@@ -115,7 +136,10 @@ compare j0737_zero_damping: j0737_damping_ratio ~ j0737_no_radiative_damping
   by gaussian_ldlt
 
 theory j0737_unspecified_mass_calibration {
-  assume calibration.j0737_tdb_timing, calibration.j0737_galactic_correction, ontology.j0737_spin_down_mass_loss, regime.binary_pulsar_secular_decay
+  assume calibration.j0737_tdb_timing,
+      calibration.j0737_galactic_correction,
+      ontology.j0737_spin_down_mass_loss,
+      regime.binary_pulsar_secular_decay
   predict pulsar.gw_pbdot_over_gr = 1
 }
 

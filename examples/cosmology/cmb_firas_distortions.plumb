@@ -12,11 +12,19 @@ table firas_distortion_design_samples(channel, y, mu)
 
 def firas_intensity_scale: W/m^2/Hz = 2 * h * c * (1000 m^-1)^3 * firas_planck_argument(1, 2.728 K)
 
-claim firas_y_design_shape: sum(row in firas_distortion_design_samples, (1e-5 * firas_intensity_scale * firas_y_shape(firas_native_x(row["channel"]), 2.728 K) / (row["y"] * 1 W/m^2/Hz) - 1)^2) < 1e-20
+claim firas_y_design_shape: sum(
+    row in firas_distortion_design_samples,
+    (1e-5 * firas_intensity_scale * firas_y_shape(firas_native_x(row["channel"]), 2.728 K) / (row["y"] * 1 W/m^2/Hz) - 1)^2
+)
+    < 1e-20
   expect conditional_result
   by interval_enclosure
 
-claim firas_mu_design_shape: sum(row in firas_distortion_design_samples, (1e-4 * firas_intensity_scale * firas_mu_shape(firas_native_x(row["channel"]), 2.728 K) / (row["mu"] * 1 W/m^2/Hz) - 1)^2) < 1e-20
+claim firas_mu_design_shape: sum(
+    row in firas_distortion_design_samples,
+    (1e-4 * firas_intensity_scale * firas_mu_shape(firas_native_x(row["channel"]), 2.728 K) / (row["mu"] * 1 W/m^2/Hz) - 1)^2
+)
+    < 1e-20
   expect conditional_result
   by interval_enclosure
 
@@ -31,27 +39,41 @@ theory distorted_monopole {
 }
 
 compare firas_y_null: firas_1996_y_limit ~ undistorted_monopole
-  assuming regime.blackbody_photon_gas, calibration.firas_1996_monopole_fit, regime.firas_distortion_projection, regime.firas_only_y_template
+  assuming regime.blackbody_photon_gas,
+      calibration.firas_1996_monopole_fit,
+      regime.firas_distortion_projection,
+      regime.firas_only_y_template
   expect compared
   by exclusion_contour
 
 compare firas_mu_null: firas_1996_mu_limit ~ undistorted_monopole
-  assuming regime.blackbody_photon_gas, calibration.firas_1996_monopole_fit, regime.firas_distortion_projection, regime.firas_only_mu_template
+  assuming regime.blackbody_photon_gas,
+      calibration.firas_1996_monopole_fit,
+      regime.firas_distortion_projection,
+      regime.firas_only_mu_template
   expect compared
   by exclusion_contour
 
 compare firas_large_negative_y: firas_1996_y_limit ~ distorted_monopole
-  assuming regime.blackbody_photon_gas, calibration.firas_1996_monopole_fit, regime.firas_distortion_projection, regime.firas_only_y_template
+  assuming regime.blackbody_photon_gas,
+      calibration.firas_1996_monopole_fit,
+      regime.firas_distortion_projection,
+      regime.firas_only_y_template
   expect conflict declared_budget_exceeded
   by exclusion_contour
 
 compare firas_large_mu: firas_1996_mu_limit ~ distorted_monopole
-  assuming regime.blackbody_photon_gas, calibration.firas_1996_monopole_fit, regime.firas_distortion_projection, regime.firas_only_mu_template
+  assuming regime.blackbody_photon_gas,
+      calibration.firas_1996_monopole_fit,
+      regime.firas_distortion_projection,
+      regime.firas_only_mu_template
   expect conflict declared_budget_exceeded
   by exclusion_contour
 
 compare firas_missing_projection: firas_1996_y_limit ~ undistorted_monopole
-  assuming regime.blackbody_photon_gas, calibration.firas_1996_monopole_fit, regime.firas_only_y_template
+  assuming regime.blackbody_photon_gas,
+      calibration.firas_1996_monopole_fit,
+      regime.firas_only_y_template
   expect blocked incompatible_conditioning from regime.firas_distortion_projection
   by exclusion_contour
 
@@ -60,7 +82,10 @@ theory monopole_temperature_only {
 }
 
 compare firas_missing_distortion_prediction: firas_1996_mu_limit ~ monopole_temperature_only
-  assuming regime.blackbody_photon_gas, calibration.firas_1996_monopole_fit, regime.firas_distortion_projection, regime.firas_only_mu_template
+  assuming regime.blackbody_photon_gas,
+      calibration.firas_1996_monopole_fit,
+      regime.firas_distortion_projection,
+      regime.firas_only_mu_template
   expect blocked missing_bridge
   by exclusion_contour
 
@@ -69,19 +94,36 @@ compare firas_missing_distortion_prediction: firas_1996_mu_limit ~ monopole_temp
 -- The chi-square budgets below test the local fits; the paper's 95% limits
 -- use its full instrument and Galactic-model analysis.
 compare firas_local_y_null: firas_local_projected_y.y ~ undistorted_monopole
-  assuming calibration.firas_1996_monopole_fit, regime.blackbody_photon_gas, regime.firas_1996_null_fit, stat.firas_local_fit_rank, regime.firas_band_center_distortion_fit, regime.firas_only_y_template
+  assuming calibration.firas_1996_monopole_fit,
+      regime.blackbody_photon_gas,
+      regime.firas_1996_null_fit,
+      stat.firas_local_fit_rank,
+      regime.firas_band_center_distortion_fit,
+      regime.firas_only_y_template
   accept 0.02582 < chi2 < 0.02583
   expect compared
   by gaussian_ldlt
 
 compare firas_local_mu_null: firas_local_projected_mu.mu ~ undistorted_monopole
-  assuming calibration.firas_1996_monopole_fit, regime.blackbody_photon_gas, regime.firas_1996_null_fit, stat.firas_local_fit_rank, regime.firas_band_center_distortion_fit, regime.firas_only_mu_template
+  assuming calibration.firas_1996_monopole_fit,
+      regime.blackbody_photon_gas,
+      regime.firas_1996_null_fit,
+      stat.firas_local_fit_rank,
+      regime.firas_band_center_distortion_fit,
+      regime.firas_only_mu_template
   accept 0.18018 < chi2 < 0.1802
   expect compared
   by gaussian_ldlt
 
-compare firas_local_distortions_share_channels: firas_local_projected_y.y, firas_local_projected_mu.mu ~ undistorted_monopole
-  assuming calibration.firas_1996_monopole_fit, regime.blackbody_photon_gas, regime.firas_1996_null_fit, stat.firas_local_fit_rank, regime.firas_band_center_distortion_fit, regime.firas_only_y_template, regime.firas_only_mu_template
+compare firas_local_distortions_share_channels: firas_local_projected_y.y,
+    firas_local_projected_mu.mu ~ undistorted_monopole
+  assuming calibration.firas_1996_monopole_fit,
+      regime.blackbody_photon_gas,
+      regime.firas_1996_null_fit,
+      stat.firas_local_fit_rank,
+      regime.firas_band_center_distortion_fit,
+      regime.firas_only_y_template,
+      regime.firas_only_mu_template
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence
   by consistency_graph

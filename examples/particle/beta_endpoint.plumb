@@ -5,7 +5,8 @@ import std.particle.beta_endpoint
 theory endpoint_mass_triplet {
   q1: eV^2
   assume ontology.beta_endpoint_three_active
-  predict neutrino.beta_mass_squared = beta_endpoint_mass_squared(q1, q1 + 0.000075 eV^2, q1 + 0.0025 eV^2, 0.3, 0.02)
+  predict neutrino.beta_mass_squared =
+      beta_endpoint_mass_squared(q1, q1 + 0.000075 eV^2, q1 + 0.0025 eV^2, 0.3, 0.02)
 }
 
 theory katrin_unresolved_triplet extends endpoint_mass_triplet {
@@ -13,7 +14,9 @@ theory katrin_unresolved_triplet extends endpoint_mass_triplet {
 }
 
 -- At these inputs, shifting all three squared masses shifts the endpoint parameter equally.
-claim endpoint_common_shift: forall q in [0.09 eV^2, 0.25 eV^2], beta_endpoint_mass_squared(q, q + 0.000075 eV^2, q + 0.0025 eV^2, 0.3, 0.02) == q + 0.0000725 eV^2
+claim endpoint_common_shift: forall q in [0.09 eV^2, 0.25 eV^2],
+    beta_endpoint_mass_squared(q, q + 0.000075 eV^2, q + 0.0025 eV^2, 0.3, 0.02)
+        == q + 0.0000725 eV^2
   assuming ontology.beta_endpoint_three_active
   expect conditional_result
   by exact_symbolic

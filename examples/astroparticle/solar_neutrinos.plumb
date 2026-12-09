@@ -10,7 +10,9 @@ theory solar_boron8_fluxes {
 }
 
 theory sno_shape_constrained extends solar_boron8_fluxes {
-  assume ontology.sno_weak_response, regime.sno_boron8_undistorted, calibration.sno_salt_signal_extraction
+  assume ontology.sno_weak_response,
+      regime.sno_boron8_undistorted,
+      calibration.sno_salt_signal_extraction
 }
 
 -- The CC normalization and NC−CC contrast supply one appearance witness for all three channels.
@@ -23,7 +25,7 @@ compare active_appearance: sno_salt_fluxes_stat ~ sno_shape_constrained
 -- Boron-8 beta-plus decay produces electron neutrinos. The null has no active non-electron
 -- component at Earth and profiles the common flux without a solar production normalization prior.
 compare electron_only_null: sno_salt_fluxes_stat ~ sno_shape_constrained
-  at electron_flux in [0 cm^-2/s, 10e6 cm^-2/s], mu_tau_flux = 0 cm^-2/s
+  at electron_flux in [0, 10e6] cm^-2/s, mu_tau_flux = 0 cm^-2/s
   accept chi2 <= 25
   expect conflict certified_enclosure
   by consistency_graph

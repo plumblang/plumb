@@ -22,13 +22,17 @@ compare quiet_dipole_equal_spacing: bison_quiet_dipole_curvature ~ p_mode_spacin
   expect conflict declared_budget_exceeded
   by gaussian_bound
 
-compare intermediate_radial_equal_spacing: bison_intermediate_radial_curvature ~ p_mode_spacing_lower_bound(0 Hz)
+compare intermediate_radial_equal_spacing: bison_intermediate_radial_curvature ~ p_mode_spacing_lower_bound(
+    0 Hz
+)
   assuming calibration.bison_2009_peakbag, calibration.bison_2009_activity
   accept excess <= 5
   expect conflict declared_budget_exceeded
   by gaussian_bound
 
-compare intermediate_dipole_equal_spacing: bison_intermediate_dipole_curvature ~ p_mode_spacing_lower_bound(0 Hz)
+compare intermediate_dipole_equal_spacing: bison_intermediate_dipole_curvature ~ p_mode_spacing_lower_bound(
+    0 Hz
+)
   assuming calibration.bison_2009_peakbag, calibration.bison_2009_activity
   accept excess <= 5
   expect conflict declared_budget_exceeded
@@ -36,21 +40,29 @@ compare intermediate_dipole_equal_spacing: bison_intermediate_dipole_curvature ~
 
 -- Interpolating the matched radial centroids at the midpoint also gives a
 -- smaller upper spacing. Both input fits share the same velocities.
-compare midpoint_radial_equal_spacing: bison_mid_activity_radial_curvature ~ p_mode_spacing_lower_bound(0 Hz)
-  assuming calibration.bison_2009_peakbag, calibration.bison_2009_activity, regime.bison_2009_linear_activity
+compare midpoint_radial_equal_spacing: bison_mid_activity_radial_curvature ~ p_mode_spacing_lower_bound(
+    0 Hz
+)
+  assuming calibration.bison_2009_peakbag,
+      calibration.bison_2009_activity,
+      regime.bison_2009_linear_activity
   accept excess <= 5
   expect conflict declared_budget_exceeded
   by gaussian_bound
 
 -- The same orders and degrees test equal spacing in a later observing window.
 -- Its nominal activity differs from the long-series quiet-Sun correction.
-compare cycle2425_radial_equal_spacing: bison_cycle2425_radial_curvature ~ p_mode_spacing_lower_bound(0 Hz)
+compare cycle2425_radial_equal_spacing: bison_cycle2425_radial_curvature ~ p_mode_spacing_lower_bound(
+    0 Hz
+)
   assuming calibration.bison_2026_minimum_peakbag
   accept excess <= 5
   expect conflict declared_budget_exceeded
   by gaussian_bound
 
-compare cycle2425_dipole_equal_spacing: bison_cycle2425_dipole_curvature ~ p_mode_spacing_lower_bound(0 Hz)
+compare cycle2425_dipole_equal_spacing: bison_cycle2425_dipole_curvature ~ p_mode_spacing_lower_bound(
+    0 Hz
+)
   assuming calibration.bison_2026_minimum_peakbag
   accept excess <= 5
   expect conflict declared_budget_exceeded
@@ -66,16 +78,20 @@ compare cycle2425_radial_curvature_example: bison_cycle2425_radial_curvature ~ p
 
 -- The two activity corrections and the earlier minimum reuse BiSON velocities.
 -- They would need a joint noise model before any pooled comparison.
-compare shared_activity_products: bison_quiet_radial_curvature, bison_intermediate_radial_curvature ~ p_mode_spacing
+compare shared_activity_products: bison_quiet_radial_curvature,
+    bison_intermediate_radial_curvature ~ p_mode_spacing
   at curvature = -5.5e-6 Hz
   assuming calibration.bison_2009_peakbag, calibration.bison_2009_activity
   accept chi2 <= 25
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
-compare overlapping_minimum: bison_quiet_radial_curvature, bison_cycle2223_radial_curvature ~ p_mode_spacing
+compare overlapping_minimum: bison_quiet_radial_curvature,
+    bison_cycle2223_radial_curvature ~ p_mode_spacing
   at curvature = -5.5e-6 Hz
-  assuming calibration.bison_2009_peakbag, calibration.bison_2009_activity, calibration.bison_2026_minimum_peakbag
+  assuming calibration.bison_2009_peakbag,
+      calibration.bison_2009_activity,
+      calibration.bison_2026_minimum_peakbag
   accept chi2 <= 25
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt

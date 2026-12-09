@@ -1,7 +1,12 @@
 -- PArthENoPE with a change in BBN expansion at fixed baryon density and rates.
 -- Use the baryon density in Pisanti et al. Eqs. (16)-(17) as a benchmark input.
 import std.cosmology.bbn.pisanti
-import std.cosmology.bbn.primordial (cooke_2018_dh, calibration.primordial_deuterium_fit, aver_2021_yp, calibration.primordial_helium_fit)
+import std.cosmology.bbn.primordial (
+    cooke_2018_dh,
+    calibration.primordial_deuterium_fit,
+    aver_2021_yp,
+    calibration.primordial_helium_fit
+)
 
 -- Both comparisons allow the full deterministic polynomial residual. The
 -- chi-squared budget uses only the observational error at these fixed rates.

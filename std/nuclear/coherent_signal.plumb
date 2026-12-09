@@ -4,18 +4,25 @@ import std.detectors.germanium_ionization (bonhomme_2022_ge_calibration_origin)
 -- doi:10.1038/s41586-025-09322-2. Numerical excerpts from Extended Data Tables 2 and 3,
 -- CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Fit window from the main text
 -- and Extended Data Fig. 4. Analysis and conditioning from Methods, Eqs. (2)–(4).
-role conus_plus.run1_published_fit_centre "Reported central event yield from a CONUS+ Run 1 fit to the selected detector windows."
+role conus_plus.run1_published_fit_centre
+    "Reported central event yield from a CONUS+ Run 1 fit to the selected detector windows."
 
-assumption calibration.conus_plus_2025_ionization_windows: CalibrationAndInstrument "Use the printed active masses and reactor-on live times with detector-specific lower ionization cuts and a common 800 eVee upper edge."
+assumption calibration.conus_plus_2025_ionization_windows: CalibrationAndInstrument
+    "Use the printed active masses and reactor-on live times with detector-specific lower ionization cuts and a common 800 eVee upper edge."
 
-assumption calibration.conus_plus_2025_detector_response: CalibrationAndInstrument "Use the published germanium response with the Bonhomme Lindhard calibration, trigger efficiency and energy-scale correction."
+assumption calibration.conus_plus_2025_detector_response: CalibrationAndInstrument
+    "Use the published germanium response with the Bonhomme Lindhard calibration, trigger efficiency and energy-scale correction."
 
-assumption regime.conus_plus_2025_signal_template: RegimeApproximation "Use the collaboration's detector-level signal and background spectral templates described in Methods."
+assumption regime.conus_plus_2025_signal_template: RegimeApproximation
+    "Use the collaboration's detector-level signal and background spectral templates described in Methods."
 
 assumptions StatisticalModel {
-  stat.conus_plus_2025_separate_fits "Use the published fits of the binned on/off data, with a separate signal amplitude for each detector."
-  stat.conus_plus_2025_joint_fit "Use the published joint fit of the three binned on/off spectra with one shared signal amplitude and the profile-likelihood treatment."
-  stat.conus_plus_2025_uncertainty_budget "Reproduce the collaboration's quadrature combination of the fit uncertainty and the three additional systematic uncertainty estimates."
+  stat.conus_plus_2025_separate_fits
+      "Use the published fits of the binned on/off data, with a separate signal amplitude for each detector."
+  stat.conus_plus_2025_joint_fit
+      "Use the published joint fit of the three binned on/off spectra with one shared signal amplitude and the profile-likelihood treatment."
+  stat.conus_plus_2025_uncertainty_budget
+      "Reproduce the collaboration's quadrature combination of the fit uncertainty and the three additional systematic uncertainty estimates."
 }
 
 -- Table 2 columns in the published C2, C3, C5 order. Thresholds are electron-equivalent
@@ -28,40 +35,71 @@ table conus_plus_2025_detectors(threshold_evee, active_mass_kg, on_live_days, fi
 
 -- Half-open windows in reconstructed ionization energy. This accounts for nominal
 -- mass times live time using the printed inputs. Detector efficiencies belong in the fit.
-def conus_plus_2025_nominal_on_exposure(ionization_energy: eV): kg*d = sum(detector in conus_plus_2025_detectors, (if detector["threshold_evee"] * 1 eV <= ionization_energy and ionization_energy < 800 eV then 1 else 0) * detector["active_mass_kg"] * detector["on_live_days"]) * 1 kg*d
+def conus_plus_2025_nominal_on_exposure(ionization_energy: eV): kg*d =
+    sum(
+        detector in conus_plus_2025_detectors,
+        (
+            if detector["threshold_evee"] * 1 eV <= ionization_energy
+                and ionization_energy < 800 eV then
+                1
+            else
+                0
+        )
+            * detector["active_mass_kg"]
+            * detector["on_live_days"]
+    )
+        * 1 kg*d
 
-claim conus_plus_2025_first_bin_exposure: conus_plus_2025_nominal_on_exposure(165 eV) == 103.306 kg*d
+claim conus_plus_2025_first_bin_exposure: conus_plus_2025_nominal_on_exposure(165 eV)
+    == 103.306 kg*d
   assuming calibration.conus_plus_2025_ionization_windows
   expect conditional_result
   by exact_rational
 
-claim conus_plus_2025_second_bin_exposure: conus_plus_2025_nominal_on_exposure(175 eV) == 215.636 kg*d
+claim conus_plus_2025_second_bin_exposure: conus_plus_2025_nominal_on_exposure(175 eV)
+    == 215.636 kg*d
   assuming calibration.conus_plus_2025_ionization_windows
   expect conditional_result
   by exact_rational
 
-claim conus_plus_2025_full_exposure_rounding: abs(conus_plus_2025_nominal_on_exposure(185 eV) - 327 kg*d) < 0.5 kg*d
+claim conus_plus_2025_full_exposure_rounding: abs(
+    conus_plus_2025_nominal_on_exposure(185 eV) - 327 kg*d
+)
+    < 0.5 kg*d
   assuming calibration.conus_plus_2025_ionization_windows
   expect conditional_result
   by exact_rational
 
-def conus_plus_2025_separate_fit_events = sum(detector in conus_plus_2025_detectors, detector["fitted_signal_events"])
+def conus_plus_2025_separate_fit_events =
+    sum(detector in conus_plus_2025_detectors, detector["fitted_signal_events"])
 
 def conus_plus_2025_joint_fit_events = 395
 
 -- The individual and joint fits reuse the same selected on/off detector spectra.
 inference conus_plus_2025_separate_fit_centre_sum: conus_plus.run1_published_fit_centre {
   value conus_plus_2025_separate_fit_events
-  derived from benchmark.conus_plus_run1_c2, benchmark.conus_plus_run1_c3, benchmark.conus_plus_run1_c5, bonhomme_2022_ge_calibration_origin
-  conditioned on conus_plus_2025_separate_on_off_fits requires calibration.conus_plus_2025_ionization_windows, calibration.conus_plus_2025_detector_response, regime.conus_plus_2025_signal_template, stat.conus_plus_2025_separate_fits
+  derived from benchmark.conus_plus_run1_c2,
+      benchmark.conus_plus_run1_c3,
+      benchmark.conus_plus_run1_c5,
+      bonhomme_2022_ge_calibration_origin
+  conditioned on conus_plus_2025_separate_on_off_fits requires calibration.conus_plus_2025_ionization_windows,
+      calibration.conus_plus_2025_detector_response,
+      regime.conus_plus_2025_signal_template,
+      stat.conus_plus_2025_separate_fits
 }
 
 -- The joint fit gives 395 ± 86 events before additional systematics, and 395 ± 106
 -- with the full uncertainty budget. Only the printed centre is exported for accounting.
 inference conus_plus_2025_published_joint_centre: conus_plus.run1_published_fit_centre {
   value conus_plus_2025_joint_fit_events
-  derived from benchmark.conus_plus_run1_c2, benchmark.conus_plus_run1_c3, benchmark.conus_plus_run1_c5, bonhomme_2022_ge_calibration_origin
-  conditioned on conus_plus_2025_joint_on_off_fit requires calibration.conus_plus_2025_ionization_windows, calibration.conus_plus_2025_detector_response, regime.conus_plus_2025_signal_template, stat.conus_plus_2025_joint_fit
+  derived from benchmark.conus_plus_run1_c2,
+      benchmark.conus_plus_run1_c3,
+      benchmark.conus_plus_run1_c5,
+      bonhomme_2022_ge_calibration_origin
+  conditioned on conus_plus_2025_joint_on_off_fit requires calibration.conus_plus_2025_ionization_windows,
+      calibration.conus_plus_2025_detector_response,
+      regime.conus_plus_2025_signal_template,
+      stat.conus_plus_2025_joint_fit
 }
 
 -- Table 3, uncertainties on the fitted signal yield in units of selected events.
@@ -71,9 +109,12 @@ table conus_plus_2025_joint_uncertainties(events)
   | background_model => 40
   | nonlinearity => 47
 
-def conus_plus_2025_joint_squared_uncertainty = sum(component in conus_plus_2025_joint_uncertainties, component["events"]^2)
+def conus_plus_2025_joint_squared_uncertainty =
+    sum(component in conus_plus_2025_joint_uncertainties, component["events"]^2)
 
-claim conus_plus_2025_joint_uncertainty_rounding: 105.5^2 < conus_plus_2025_joint_squared_uncertainty < 106.5^2
+claim conus_plus_2025_joint_uncertainty_rounding: 105.5^2
+    < conus_plus_2025_joint_squared_uncertainty
+    < 106.5^2
   assuming stat.conus_plus_2025_joint_fit, stat.conus_plus_2025_uncertainty_budget
   expect conditional_result
   by exact_rational

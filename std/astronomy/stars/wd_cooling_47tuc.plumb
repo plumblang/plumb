@@ -3,18 +3,28 @@ import std.astronomy.ladder.parallax (stat.box_bound_modeling)
 import std.astronomy.stars.ngc6397 (ngc6397.cooling_time)
 
 roles tuc47 {
-  progenitor_lifetime: Gyr "Elapsed time from formation of a 47 Tuc member to the start of its white dwarf cooling track."
+  progenitor_lifetime: Gyr
+      "Elapsed time from formation of a 47 Tuc member to the start of its white dwarf cooling track."
   cooling_time: Gyr "Time the same member has spent on its cooling track."
   cluster_age: Gyr "Elapsed time since formation of the coeval 47 Tuc population."
-  peak_bin_magnitude: mag "JWST F150W2 Vega magnitude at the centre of a blue luminosity-function bin."
+  peak_bin_magnitude: mag
+      "JWST F150W2 Vega magnitude at the centre of a blue luminosity-function bin."
 }
 
-assumption regime.tuc47_coeval_member: RegimeApproximation "The progenitor and white dwarf are successive stages of the same coeval member population of 47 Tuc (NGC 104)."
-assumption regime.salaris_2025_tracks: RegimeApproximation "Use BaSTI-IAC alpha-enhanced progenitor lifetimes ([Fe/H] = −0.75, [alpha/Fe] = +0.4), the Cummings et al. initial-to-final mass relation, mass-function slope alpha = −2.35, and hydrogen-atmosphere Salaris et al. cooling physics with Cassisi et al. (2007) conductive opacities, crystallization, CO phase separation and neon-22 diffusion."
-assumption calibration.salaris_2025_lf: CalibrationAndInstrument "Use the proper-motion-selected JWST GO-2559 F150W2 luminosity function (plotted in blue in Fig. 4) with the HST GO-11677 baseline and artificial-star completeness. Use eclipsing-binary distance modulus 13.29 mag and E(B−V) = 0.024 mag as the reference values."
-assumption regime.salaris_2025_peak_envelope: RegimeApproximation "Compare only the F150W2 luminosity-function peak under the published calibration and population variations (§5–§5.1): ±0.05 mag in distance modulus, ±0.1 dex in [Fe/H], reddening 0.024–0.04 mag, and helium spread Delta Y. The age range represents peak compatibility over these variations."
+assumption regime.tuc47_coeval_member: RegimeApproximation
+    "The progenitor and white dwarf are successive stages of the same coeval member population of 47 Tuc (NGC 104)."
 
-def tuc47_elapsed_age(progenitor_lifetime: Gyr, cooling_time: Gyr): Gyr = progenitor_lifetime + cooling_time
+assumption regime.salaris_2025_tracks: RegimeApproximation
+    "Use BaSTI-IAC alpha-enhanced progenitor lifetimes ([Fe/H] = −0.75, [alpha/Fe] = +0.4), the Cummings et al. initial-to-final mass relation, mass-function slope alpha = −2.35, and hydrogen-atmosphere Salaris et al. cooling physics with Cassisi et al. (2007) conductive opacities, crystallization, CO phase separation and neon-22 diffusion."
+
+assumption calibration.salaris_2025_lf: CalibrationAndInstrument
+    "Use the proper-motion-selected JWST GO-2559 F150W2 luminosity function (plotted in blue in Fig. 4) with the HST GO-11677 baseline and artificial-star completeness. Use eclipsing-binary distance modulus 13.29 mag and E(B−V) = 0.024 mag as the reference values."
+
+assumption regime.salaris_2025_peak_envelope: RegimeApproximation
+    "Compare only the F150W2 luminosity-function peak under the published calibration and population variations (§5–§5.1): ±0.05 mag in distance modulus, ±0.1 dex in [Fe/H], reddening 0.024–0.04 mag, and helium spread Delta Y. The age range represents peak compatibility over these variations."
+
+def tuc47_elapsed_age(progenitor_lifetime: Gyr, cooling_time: Gyr): Gyr =
+    progenitor_lifetime + cooling_time
 
 rule tuc47_age_from_member: (tuc47.progenitor_lifetime, tuc47.cooling_time) -> tuc47.cluster_age
   requires regime.tuc47_coeval_member
@@ -23,6 +33,7 @@ rule tuc47_age_from_member: (tuc47.progenitor_lifetime, tuc47.cooling_time) -> t
   = tuc47_elapsed_age(progenitor_lifetime, cooling_time)
 
 def salaris_2025_tuc47_age_centre = 11.8 Gyr
+
 def salaris_2025_tuc47_peak_halfwidth = 0.5 Gyr
 
 -- §5 gives [11.3, 12.3] Gyr without a confidence level or likelihood, so no
@@ -31,14 +42,18 @@ def salaris_2025_tuc47_peak_halfwidth = 0.5 Gyr
 -- the bridge, guard, and refusal checks on this inference.
 -- The parent catalogues contain NGC 104, but the Valcin oldest-cluster
 -- compressions use the metal-poor cut. The comparable overlapping object is NGC 6397.
-bounded salaris_2025_tuc47_peak_range: abs(delta) <= salaris_2025_tuc47_peak_halfwidth
-  assuming stat.box_bound_modeling, regime.salaris_2025_peak_envelope
+bounded salaris_2025_tuc47_peak_range: abs(delta)
+    <= salaris_2025_tuc47_peak_halfwidth assuming stat.box_bound_modeling,
+    regime.salaris_2025_peak_envelope
 
 inference salaris_2025_tuc47_age: tuc47.cluster_age {
   value salaris_2025_tuc47_age_centre
   shared salaris_2025_tuc47_peak_range along 1
   derived from benchmark.salaris_2025_blue_lf, benchmark.cluster_ngc104
-  conditioned on salaris_2025_wd_models requires regime.tuc47_coeval_member, regime.salaris_2025_tracks, calibration.salaris_2025_lf, regime.salaris_2025_peak_envelope
+  conditioned on salaris_2025_wd_models requires regime.tuc47_coeval_member,
+      regime.salaris_2025_tracks,
+      calibration.salaris_2025_lf,
+      regime.salaris_2025_peak_envelope
 }
 
 -- Table B1, blue F150W2 peak bins selected in §5 and Fig. 7, in magnitude order.
@@ -56,7 +71,8 @@ artifact salaris_2025_blue_peak: Table[mag, Dimensionless, Dimensionless]
 -- far-red-wing Ly-alpha opacity. At 0.5 and 0.6 solar masses the central
 -- cooling times increase by 0.6 and 0.5 Gyr. This is a paired model
 -- sensitivity, not an error added to the Hansen cluster-age interval.
-assumption regime.kowalski_2007_lyman_alpha: RegimeApproximation "Interpret the paired NGC 6397 cutoff tests at 0.5 and 0.6 solar masses with the same Richer et al. interior cooling models and with or without the pure-hydrogen Ly-alpha red wing. The shift applies to those two tests."
+assumption regime.kowalski_2007_lyman_alpha: RegimeApproximation
+    "Interpret the paired NGC 6397 cutoff tests at 0.5 and 0.6 solar masses with the same Richer et al. interior cooling models and with or without the pure-hydrogen Ly-alpha red wing. The shift applies to those two tests."
 
 artifact kowalski_2007_ngc6397_axes: Axes
   from "data/stars_47tuc_kowalski_opacity.axes.json"

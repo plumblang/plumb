@@ -13,7 +13,8 @@ role sn.dovekie_des_modulus: mag
 
 role sn.dovekie_legacy_modulus: mag
 
-assumption calibration.dovekie_split: CalibrationAndInstrument "Model the residual from flat LCDM (Omega_m=0.3, H0=70 km/s/Mpc) as constant within each of 6 legacy and 16 DES bins. Evaluate the distance prediction at each representative redshift."
+assumption calibration.dovekie_split: CalibrationAndInstrument
+    "Model the residual from flat LCDM (Omega_m=0.3, H0=70 km/s/Mpc) as constant within each of 6 legacy and 16 DES bins. Evaluate the distance prediction at each representative redshift."
 
 artifact dovekie_split_axes: Axes
   from "data/dovekie_split_axes.json"
@@ -55,7 +56,30 @@ artifact dovekie_summary_design: CSV
 
 fit des_dovekie_summary: des_dovekie_split_sn ~ linear(dovekie_summary_design) as q
   assuming calibration.dovekie_split
-  emit (dovekie_leg_01: sn.dovekie_legacy_modulus = q["dovekie_leg_01"], dovekie_leg_02: sn.dovekie_legacy_modulus = q["dovekie_leg_02"], dovekie_leg_03: sn.dovekie_legacy_modulus = q["dovekie_leg_03"], dovekie_leg_04: sn.dovekie_legacy_modulus = q["dovekie_leg_04"], dovekie_leg_05: sn.dovekie_legacy_modulus = q["dovekie_leg_05"], dovekie_leg_06: sn.dovekie_legacy_modulus = q["dovekie_leg_06"], dovekie_des_01: sn.dovekie_des_modulus = q["dovekie_des_01"], dovekie_des_02: sn.dovekie_des_modulus = q["dovekie_des_02"], dovekie_des_03: sn.dovekie_des_modulus = q["dovekie_des_03"], dovekie_des_04: sn.dovekie_des_modulus = q["dovekie_des_04"], dovekie_des_05: sn.dovekie_des_modulus = q["dovekie_des_05"], dovekie_des_06: sn.dovekie_des_modulus = q["dovekie_des_06"], dovekie_des_07: sn.dovekie_des_modulus = q["dovekie_des_07"], dovekie_des_08: sn.dovekie_des_modulus = q["dovekie_des_08"], dovekie_des_09: sn.dovekie_des_modulus = q["dovekie_des_09"], dovekie_des_10: sn.dovekie_des_modulus = q["dovekie_des_10"], dovekie_des_11: sn.dovekie_des_modulus = q["dovekie_des_11"], dovekie_des_12: sn.dovekie_des_modulus = q["dovekie_des_12"], dovekie_des_13: sn.dovekie_des_modulus = q["dovekie_des_13"], dovekie_des_14: sn.dovekie_des_modulus = q["dovekie_des_14"], dovekie_des_15: sn.dovekie_des_modulus = q["dovekie_des_15"], dovekie_des_16: sn.dovekie_des_modulus = q["dovekie_des_16"])
+  emit (
+      dovekie_leg_01: sn.dovekie_legacy_modulus = q["dovekie_leg_01"],
+      dovekie_leg_02: sn.dovekie_legacy_modulus = q["dovekie_leg_02"],
+      dovekie_leg_03: sn.dovekie_legacy_modulus = q["dovekie_leg_03"],
+      dovekie_leg_04: sn.dovekie_legacy_modulus = q["dovekie_leg_04"],
+      dovekie_leg_05: sn.dovekie_legacy_modulus = q["dovekie_leg_05"],
+      dovekie_leg_06: sn.dovekie_legacy_modulus = q["dovekie_leg_06"],
+      dovekie_des_01: sn.dovekie_des_modulus = q["dovekie_des_01"],
+      dovekie_des_02: sn.dovekie_des_modulus = q["dovekie_des_02"],
+      dovekie_des_03: sn.dovekie_des_modulus = q["dovekie_des_03"],
+      dovekie_des_04: sn.dovekie_des_modulus = q["dovekie_des_04"],
+      dovekie_des_05: sn.dovekie_des_modulus = q["dovekie_des_05"],
+      dovekie_des_06: sn.dovekie_des_modulus = q["dovekie_des_06"],
+      dovekie_des_07: sn.dovekie_des_modulus = q["dovekie_des_07"],
+      dovekie_des_08: sn.dovekie_des_modulus = q["dovekie_des_08"],
+      dovekie_des_09: sn.dovekie_des_modulus = q["dovekie_des_09"],
+      dovekie_des_10: sn.dovekie_des_modulus = q["dovekie_des_10"],
+      dovekie_des_11: sn.dovekie_des_modulus = q["dovekie_des_11"],
+      dovekie_des_12: sn.dovekie_des_modulus = q["dovekie_des_12"],
+      dovekie_des_13: sn.dovekie_des_modulus = q["dovekie_des_13"],
+      dovekie_des_14: sn.dovekie_des_modulus = q["dovekie_des_14"],
+      dovekie_des_15: sn.dovekie_des_modulus = q["dovekie_des_15"],
+      dovekie_des_16: sn.dovekie_des_modulus = q["dovekie_des_16"]
+  )
   view des_only(dovekie_des_01, dovekie_des_02, dovekie_des_03, dovekie_des_04, dovekie_des_05, dovekie_des_06, dovekie_des_07, dovekie_des_08, dovekie_des_09, dovekie_des_10, dovekie_des_11, dovekie_des_12, dovekie_des_13, dovekie_des_14, dovekie_des_15, dovekie_des_16)
   expect compared
   by validated_gls

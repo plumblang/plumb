@@ -2,7 +2,8 @@
 import std.cosmology.recombination
 
 assumptions RegimeApproximation {
-  regime.template_near_fiducial "Template-based BAO fits are valid only near the fiducial cosmology."
+  regime.template_near_fiducial
+      "Template-based BAO fits are valid only near the fiducial cosmology."
 }
 
 assumptions CalibrationAndInstrument {
@@ -10,11 +11,16 @@ assumptions CalibrationAndInstrument {
 }
 
 -- Abdul Karim et al., Phys. Rev. D 112, 083514, Eqs. (9)–(12).
-assumption stat.desi_dr2_lya_bao_shift: StatisticalModel "Independent Gaussian dilation shifts with width 0.003 on the radial and transverse DR2 Ly-alpha BAO scales."
+assumption stat.desi_dr2_lya_bao_shift: StatisticalModel
+    "Independent Gaussian dilation shifts with width 0.003 on the radial and transverse DR2 Ly-alpha BAO scales."
 
-nuisance desi_dr2_lya_radial_shift: Dimensionless ~ gaussian(sigma = 0.003) assuming stat.desi_dr2_lya_bao_shift
+nuisance desi_dr2_lya_radial_shift: Dimensionless ~ gaussian(
+    sigma = 0.003
+) assuming stat.desi_dr2_lya_bao_shift
 
-nuisance desi_dr2_lya_transverse_shift: Dimensionless ~ gaussian(sigma = 0.003) assuming stat.desi_dr2_lya_bao_shift
+nuisance desi_dr2_lya_transverse_shift: Dimensionless ~ gaussian(
+    sigma = 0.003
+) assuming stat.desi_dr2_lya_bao_shift
 
 artifact desi_dr2_axes: Axes
   from "data/desi_dr2_bao.axes.json"
@@ -34,10 +40,14 @@ artifact desi_dr2_cov: Matrix
 -- DESI DR2 II Table IV uses LRG3+ELG1; the individual LRG3 and ELG1 fits reuse its tracers.
 -- The forest term probes overlapping volume with the earlier eBOSS forest fit.
 inference desi_dr2_bao: Vector[desi_dr2_axes, Dimensionless] {
-  derived from desi_dr1_dr2_tracers, benchmark.desi_dr2_lrg3_elg1, benchmark.sdss_desi_lya_forest_volume, benchmark.desi_bgs_density_field
+  derived from desi_dr1_dr2_tracers,
+      benchmark.desi_dr2_lrg3_elg1,
+      benchmark.sdss_desi_lya_forest_volume,
+      benchmark.desi_bgs_density_field
   value desi_dr2_values["value"]
   noise gaussian(cov = desi_dr2_cov) assuming stat.gaussian_compressed
-  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial
+  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter,
+      regime.template_near_fiducial
 }
 
 theory flat_flrw_free_ruler {
@@ -54,7 +64,8 @@ theory flat_flrw_free_ruler {
 }
 
 -- Exact structural non-identifiability: BAO ratios alone constrain only the product H0 * r_d.
-claim desi_dr2_free_ruler_scaling: forall s in (0, inf), invariant flat_flrw_free_ruler.desi_dr2_free_ruler_bridge under (H0, r_d) -> (s * H0, r_d / s)
+claim desi_dr2_free_ruler_scaling: forall s in (0, inf),
+    invariant flat_flrw_free_ruler.desi_dr2_free_ruler_bridge under (H0, r_d) -> (s * H0, r_d / s)
   expect conditional_result
   by exact_scaling
 

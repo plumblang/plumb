@@ -4,9 +4,17 @@ import std.cosmology.cmb.planck_2018 (planck_2018_h0)
 import std.cosmology.lss.lensing (act_dr6_lensing_s8_cmbl)
 import std.cosmology.lss.desi_dr2_bao (regime.template_near_fiducial)
 import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_background)
-import std.nuclear.capture_combination (daya_bay_621d_ngd, ontology.daya_bay_621d_three_flavour, calibration.daya_bay_621d_ngd_spectral_fit)
+import std.nuclear.capture_combination (
+    daya_bay_621d_ngd,
+    ontology.daya_bay_621d_three_flavour,
+    calibration.daya_bay_621d_ngd_spectral_fit
+)
 import std.nuclear.reno (neutrino.sin2_2theta13)
-import std.particle.beta_endpoint (katrin_knm15_beta_mass_limit, ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint)
+import std.particle.beta_endpoint (
+    katrin_knm15_beta_mass_limit,
+    ontology.beta_endpoint_three_active,
+    regime.katrin_knm15_endpoint
+)
 
 theory nufit6_normal_spectrum {
   m_lightest: eV
@@ -67,7 +75,8 @@ compare daya_bay_capture_witness: daya_bay_621d_ngd ~ reactor_and_oscillation_wi
   expect compared
   by gaussian_ldlt
 
-compare daya_bay_events_reused_in_nufit: nufit6_ic24_normal_atmospheric_splitting, daya_bay_621d_ngd ~ reactor_and_oscillation_witness
+compare daya_bay_events_reused_in_nufit: nufit6_ic24_normal_atmospheric_splitting,
+    daya_bay_621d_ngd ~ reactor_and_oscillation_witness
   accept chi2 <= 6
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
@@ -85,11 +94,16 @@ compare solar_labels_swapped: nufit6_ic24_solar_splitting ~ inverted_solar_label
 
 -- DESI Eqs. (20) and (21). Use dimensionless eV coordinates for the interval
 -- checks so the precision of the square-root enclosures scales with the masses.
-def mass_sum_in_ev(lightest_in_ev, offset_a: eV^2, offset_b: eV^2): Dimensionless = lightest_in_ev + neutrino_mass_from_lightest_in_ev(lightest_in_ev, offset_a) + neutrino_mass_from_lightest_in_ev(lightest_in_ev, offset_b)
+def mass_sum_in_ev(lightest_in_ev, offset_a: eV^2, offset_b: eV^2): Dimensionless =
+    lightest_in_ev
+        + neutrino_mass_from_lightest_in_ev(lightest_in_ev, offset_a)
+        + neutrino_mass_from_lightest_in_ev(lightest_in_ev, offset_b)
 
-def normal_mass_sum_in_ev(lightest_in_ev): Dimensionless = mass_sum_in_ev(lightest_in_ev, nufit6_ic24_d21, nufit6_ic24_normal_d31)
+def normal_mass_sum_in_ev(lightest_in_ev): Dimensionless =
+    mass_sum_in_ev(lightest_in_ev, nufit6_ic24_d21, nufit6_ic24_normal_d31)
 
-def inverted_mass_sum_in_ev(lightest_in_ev): Dimensionless = mass_sum_in_ev(lightest_in_ev, -nufit6_ic24_inverted_d31, -nufit6_ic24_inverted_d32)
+def inverted_mass_sum_in_ev(lightest_in_ev): Dimensionless =
+    mass_sum_in_ev(lightest_in_ev, -nufit6_ic24_inverted_d31, -nufit6_ic24_inverted_d32)
 
 -- The minima occur at a massless lightest state. The splittings stay at their
 -- NuFIT best fits while m_lightest ranges over the DESI prior support [0,5] eV.
@@ -113,22 +127,36 @@ claim inverted_mass_sum_minimum: 0.09892 < inverted_mass_sum_in_ev(0) < 0.09893
   expect conditional_result
   by interval_enclosure
 
-claim normal_mass_order: forall m in [0 eV, 5 eV], m^2 < neutrino_mass_from_lightest(m, nufit6_ic24_d21)^2 < neutrino_mass_from_lightest(m, nufit6_ic24_normal_d31)^2
+claim normal_mass_order: forall m in [0 eV, 5 eV],
+    m^2
+        < neutrino_mass_from_lightest(m, nufit6_ic24_d21)^2
+        < neutrino_mass_from_lightest(m, nufit6_ic24_normal_d31)^2
   assuming ontology.three_active_mass_eigenstates
   expect conditional_result
   by exact_symbolic
 
-claim inverted_mass_order: forall m in [0 eV, 5 eV], m^2 < neutrino_mass_from_lightest(m, -nufit6_ic24_inverted_d31)^2 < neutrino_mass_from_lightest(m, -nufit6_ic24_inverted_d32)^2
+claim inverted_mass_order: forall m in [0 eV, 5 eV],
+    m^2
+        < neutrino_mass_from_lightest(m, -nufit6_ic24_inverted_d31)^2
+        < neutrino_mass_from_lightest(m, -nufit6_ic24_inverted_d32)^2
   assuming ontology.three_active_mass_eigenstates
   expect conditional_result
   by exact_symbolic
 
 theory desi_normal_spectrum extends nufit6_normal_spectrum {
-  assume ontology.cold_dark_matter, regime.flat_lcdm_background, regime.template_near_fiducial, ontology.desi_standard_neutrino_population, stat.desi_ordered_mass_posterior
+  assume ontology.cold_dark_matter,
+      regime.flat_lcdm_background,
+      regime.template_near_fiducial,
+      ontology.desi_standard_neutrino_population,
+      stat.desi_ordered_mass_posterior
 }
 
 theory desi_inverted_spectrum extends nufit6_inverted_spectrum {
-  assume ontology.cold_dark_matter, regime.flat_lcdm_background, regime.template_near_fiducial, ontology.desi_standard_neutrino_population, stat.desi_ordered_mass_posterior
+  assume ontology.cold_dark_matter,
+      regime.flat_lcdm_background,
+      regime.template_near_fiducial,
+      ontology.desi_standard_neutrino_population,
+      stat.desi_ordered_mass_posterior
 }
 
 -- Includes the massless-lightest-state endpoint in both orderings. These are
@@ -165,21 +193,24 @@ compare inverted_with_normal_posterior: desi_dr2_normal_mass_sum_limit ~ desi_in
   by exclusion_contour
 
 -- NuFIT already enters the DESI posterior through the splitting priors.
-compare oscillations_reused_as_independent: nufit6_ic24_inverted_atmospheric_splitting, desi_dr2_inverted_mass_sum_limit ~ desi_inverted_spectrum
+compare oscillations_reused_as_independent: nufit6_ic24_inverted_atmospheric_splitting,
+    desi_dr2_inverted_mass_sum_limit ~ desi_inverted_spectrum
   at m_lightest = 0 eV
   accept chi2 <= 1
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
 -- Planck's H0 summary and the DESI mass posterior both use PR3 low-ell CMB data.
-compare planck_low_multipoles_reused_as_independent: planck_2018_h0, desi_dr2_inverted_mass_sum_limit ~ desi_inverted_spectrum
+compare planck_low_multipoles_reused_as_independent: planck_2018_h0,
+    desi_dr2_inverted_mass_sum_limit ~ desi_inverted_spectrum
   at m_lightest = 0 eV
   accept chi2 <= 1
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
 -- The DESI CMB likelihood also includes the ACT DR6 reconstruction.
-compare act_lensing_reused_as_independent: act_dr6_lensing_s8_cmbl, desi_dr2_inverted_mass_sum_limit ~ desi_inverted_spectrum
+compare act_lensing_reused_as_independent: act_dr6_lensing_s8_cmbl,
+    desi_dr2_inverted_mass_sum_limit ~ desi_inverted_spectrum
   at m_lightest = 0 eV
   accept chi2 <= 1
   expect blocked unknown_dataset_dependence
@@ -201,12 +232,28 @@ theory katrin_normal_spectrum extends nufit6_normal_spectrum {
 
 -- The effective mass is an electron-flavor-weighted norm, even for a hierarchical
 -- triplet. These kinematic values do not apply the KATRIN spectral approximation.
-claim normal_beta_mass_at_zero_lightest: (0.00884 eV)^2 < neutrino_beta_mass_squared(0 eV, neutrino_mass_from_lightest(0 eV, nufit6_ic24_d21), neutrino_mass_from_lightest(0 eV, nufit6_ic24_normal_d31), nufit6_ic24_sin_sq_theta12, nufit6_ic24_normal_sin_sq_theta13) < (0.00885 eV)^2
+claim normal_beta_mass_at_zero_lightest: (0.00884 eV)^2
+    < neutrino_beta_mass_squared(
+        0 eV,
+        neutrino_mass_from_lightest(0 eV, nufit6_ic24_d21),
+        neutrino_mass_from_lightest(0 eV, nufit6_ic24_normal_d31),
+        nufit6_ic24_sin_sq_theta12,
+        nufit6_ic24_normal_sin_sq_theta13
+    )
+    < (0.00885 eV)^2
   assuming ontology.three_active_mass_eigenstates
   expect conditional_result
   by exact_symbolic
 
-claim inverted_beta_mass_at_zero_lightest: (0.04876 eV)^2 < neutrino_beta_mass_squared(neutrino_mass_from_lightest(0 eV, -nufit6_ic24_inverted_d31), neutrino_mass_from_lightest(0 eV, -nufit6_ic24_inverted_d32), 0 eV, nufit6_ic24_sin_sq_theta12, nufit6_ic24_inverted_sin_sq_theta13) < (0.04877 eV)^2
+claim inverted_beta_mass_at_zero_lightest: (0.04876 eV)^2
+    < neutrino_beta_mass_squared(
+        neutrino_mass_from_lightest(0 eV, -nufit6_ic24_inverted_d31),
+        neutrino_mass_from_lightest(0 eV, -nufit6_ic24_inverted_d32),
+        0 eV,
+        nufit6_ic24_sin_sq_theta12,
+        nufit6_ic24_inverted_sin_sq_theta13
+    )
+    < (0.04877 eV)^2
   assuming ontology.three_active_mass_eigenstates
   expect conditional_result
   by exact_symbolic

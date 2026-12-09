@@ -8,23 +8,32 @@ roles siren {
   h0_bin_count "Number of released posterior draws in an H0 bin."
 }
 
-assumption regime.gw170817_low_z: RegimeApproximation "At the redshift of NGC 4993, model group recession as H0 times the GW luminosity distance plus the group's peculiar velocity."
+assumption regime.gw170817_low_z: RegimeApproximation
+    "At the redshift of NGC 4993, model group recession as H0 times the GW luminosity distance plus the group's peculiar velocity."
 
-assumption calibration.gw170817_group_flow: CalibrationAndInstrument "Use the Crook et al. ESO-508 group recession in the CMB frame and the Springob et al. 6dF flow estimate near NGC 4993. The authors use a conservative 150 km/s scale informed by their Carrick et al. cross-check."
+assumption calibration.gw170817_group_flow: CalibrationAndInstrument
+    "Use the Crook et al. ESO-508 group recession in the CMB frame and the Springob et al. 6dF flow estimate near NGC 4993. The authors use a conservative 150 km/s scale informed by their Carrick et al. cross-check."
 
-assumption stat.gw170817_velocity_likelihood: StatisticalModel "The group recession and local flow estimate have separate Gaussian likelihoods conditional on H0, distance and the true peculiar velocity."
+assumption stat.gw170817_velocity_likelihood: StatisticalModel
+    "The group recession and local flow estimate have separate Gaussian likelihoods conditional on H0, distance and the true peculiar velocity."
 
-assumption calibration.gw170817_counterpart_sky: CalibrationAndInstrument "Fix the strain source sky position to the optical counterpart of GW170817 in NGC 4993 and use the published LIGO–Virgo marginalization over detector calibration and binary parameters."
+assumption calibration.gw170817_counterpart_sky: CalibrationAndInstrument
+    "Fix the strain source sky position to the optical counterpart of GW170817 in NGC 4993 and use the published LIGO–Virgo marginalization over detector calibration and binary parameters."
 
-assumption ontology.gw170817_gr_waveform: PhysicalOntology "Evaluate the inspiral waveform in general relativity."
+assumption ontology.gw170817_gr_waveform: PhysicalOntology
+    "Evaluate the inspiral waveform in general relativity."
 
-assumption stat.gw170817_strain_distance_priors: StatisticalModel "For the fixed-sky strain-only distance marginal, use a uniform-in-volume source prior proportional to squared luminosity distance and uniform cosine of inclination (Abbott et al., 2017, Methods)."
+assumption stat.gw170817_strain_distance_priors: StatisticalModel
+    "For the fixed-sky strain-only distance marginal, use a uniform-in-volume source prior proportional to squared luminosity distance and uniform cosine of inclination (Abbott et al., 2017, Methods)."
 
-assumption stat.gw170817_distance_interval: StatisticalModel "Minimum-width 68.3% credible interval in the fixed-sky strain-only distance marginal, with endpoints rounded as published."
+assumption stat.gw170817_distance_interval: StatisticalModel
+    "Minimum-width 68.3% credible interval in the fixed-sky strain-only distance marginal, with endpoints rounded as published."
 
-assumption stat.gw170817_posterior_priors: StatisticalModel "Abbott et al. Eq. (7) uses p(d) proportional to d squared, uniform cos(iota), p(H0) proportional to 1/H0 and uniform peculiar velocity between -1000 and 1000 km/s. At fixed distance, GW-dominated selection is H0-independent."
+assumption stat.gw170817_posterior_priors: StatisticalModel
+    "Abbott et al. Eq. (7) uses p(d) proportional to d squared, uniform cos(iota), p(H0) proportional to 1/H0 and uniform peculiar velocity between -1000 and 1000 km/s. At fixed distance, GW-dominated selection is H0-independent."
 
-assumption stat.gw170817_hubble_prior_replacement: StatisticalModel "Replace the log-flat H0 prior by the historical Gaussian Planck or SHoES constraint in Eq. (13), retaining all other conditioning and selection."
+assumption stat.gw170817_hubble_prior_replacement: StatisticalModel
+    "Replace the log-flat H0 prior by the historical Gaussian Planck or SHoES constraint in Eq. (13), retaining all other conditioning and selection."
 
 -- Eqs. (5)–(6). The flow model error scale enters the paper's likelihood once.
 measurement gw170817_group_recession: siren.recessional_velocity = 3327 +- 72 km/s
@@ -32,14 +41,21 @@ measurement gw170817_group_recession: siren.recessional_velocity = 3327 +- 72 km
 
 inference gw170817_group_flow: siren.peculiar_velocity = 310 +- 150 km/s {
   -- Springob used the peculiar-velocity subset of the 6dF redshift survey.
-  derived from benchmark.sixdf_redshift_survey, benchmark.springob2014_6df_ngc4993_flow, benchmark.carrick2015_ngc4993_flow
+  derived from benchmark.sixdf_redshift_survey,
+      benchmark.springob2014_6df_ngc4993_flow,
+      benchmark.carrick2015_ngc4993_flow
   assuming stat.gw170817_velocity_likelihood
   conditioned on ngc4993_local_flow requires calibration.gw170817_group_flow
 }
 
-def nearby_recession(hubble: km/s/Mpc, distance: Mpc, peculiar: km/s): km/s = hubble * distance + peculiar
+def nearby_recession(hubble: km/s/Mpc, distance: Mpc, peculiar: km/s): km/s =
+    hubble * distance + peculiar
 
-rule nearby_host_recession: (cosmo.hubble_constant, siren.luminosity_distance, siren.peculiar_velocity) -> siren.recessional_velocity
+rule nearby_host_recession: (
+    cosmo.hubble_constant,
+    siren.luminosity_distance,
+    siren.peculiar_velocity
+) -> siren.recessional_velocity
   requires regime.gw170817_low_z
   valid when luminosity_distance > 0 Mpc
   = nearby_recession(hubble_constant, luminosity_distance, peculiar_velocity)
@@ -48,9 +64,15 @@ rule nearby_host_recession: (cosmo.hubble_constant, siren.luminosity_distance, s
 -- interval [36.9, 46.7] Mpc. These values describe a skew posterior.
 inference gw170817_fixed_sky_distance: siren.luminosity_distance {
   value 43.8 Mpc
-  noise published_interval(lower = 36.9 Mpc, upper = 46.7 Mpc, level = 0.683) assuming stat.gw170817_distance_interval
+  noise published_interval(
+      lower = 36.9 Mpc,
+      upper = 46.7 Mpc,
+      level = 0.683
+  ) assuming stat.gw170817_distance_interval
   derived from benchmark.gw170817_ligo_virgo_strain
-  conditioned on fixed_counterpart_sky requires calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_strain_distance_priors
+  conditioned on fixed_counterpart_sky requires calibration.gw170817_counterpart_sky,
+      ontology.gw170817_gr_waveform,
+      stat.gw170817_strain_distance_priors
 }
 
 -- The Figure 1 MAP (68.3% minimum-width interval [62, 82] km/s/Mpc) already
@@ -59,7 +81,12 @@ inference gw170817_fixed_sky_distance: siren.luminosity_distance {
 inference gw170817_hubble_mode: cosmo.hubble_constant {
   value 70 km/s/Mpc
   derived from benchmark.gw170817_ligo_virgo_strain, gw170817_group_recession, gw170817_group_flow
-  conditioned on bright_siren_canonical requires calibration.gw170817_counterpart_sky, calibration.gw170817_group_flow, ontology.gw170817_gr_waveform, regime.gw170817_low_z, stat.gw170817_posterior_priors, stat.gw170817_velocity_likelihood
+  conditioned on bright_siren_canonical requires calibration.gw170817_counterpart_sky,
+      calibration.gw170817_group_flow,
+      ontology.gw170817_gr_waveform,
+      regime.gw170817_low_z,
+      stat.gw170817_posterior_priors,
+      stat.gw170817_velocity_likelihood
 }
 
 -- Figure2.csv, public release https://dcc.ligo.org/LIGO-P1700296-v5/public.
@@ -78,23 +105,32 @@ artifact gw170817_posterior_counts: Table[km/s/Mpc, km/s/Mpc, Dimensionless, Dim
 
 -- Eq. (13) divided by Eq. (7)'s H0 prior. The Gaussian normalizing constant
 -- cancels in an inclination quantile. Bound H0 and the exponent separately.
-def prior_exponent(hubble: km/s/Mpc, centre: km/s/Mpc, sigma: km/s/Mpc): Dimensionless = ((hubble - centre) / sigma)^2 / 2
+def prior_exponent(hubble: km/s/Mpc, centre: km/s/Mpc, sigma: km/s/Mpc): Dimensionless =
+    ((hubble - centre) / sigma)^2 / 2
 
-def farther_hubble(lo: km/s/Mpc, hi: km/s/Mpc, centre: km/s/Mpc): km/s/Mpc = if centre - lo > hi - centre then lo else hi
+def farther_hubble(lo: km/s/Mpc, hi: km/s/Mpc, centre: km/s/Mpc): km/s/Mpc =
+    if centre - lo > hi - centre then lo else hi
 
-def nearest_hubble(lo: km/s/Mpc, hi: km/s/Mpc, centre: km/s/Mpc): km/s/Mpc = if centre < lo then lo else if hi < centre then hi else centre
+def nearest_hubble(lo: km/s/Mpc, hi: km/s/Mpc, centre: km/s/Mpc): km/s/Mpc =
+    if centre < lo then lo else if hi < centre then hi else centre
 
 -- Clipping the exponent at 40 enlarges the upper bound far into either tail.
 def gaussian_low(exponent): Dimensionless = if exponent > 40 then 0 else exp(-exponent)
 
 def gaussian_high(exponent): Dimensionless = if exponent > 40 then exp(-40) else exp(-exponent)
 
-def prior_weight_low(lo: km/s/Mpc, hi: km/s/Mpc, centre: km/s/Mpc, sigma: km/s/Mpc): Dimensionless = lo / 1 km/s/Mpc * gaussian_low(prior_exponent(farther_hubble(lo, hi, centre), centre, sigma))
+def prior_weight_low(lo: km/s/Mpc, hi: km/s/Mpc, centre: km/s/Mpc, sigma: km/s/Mpc): Dimensionless =
+    lo / 1 km/s/Mpc * gaussian_low(prior_exponent(farther_hubble(lo, hi, centre), centre, sigma))
 
-def prior_weight_high(lo: km/s/Mpc, hi: km/s/Mpc, centre: km/s/Mpc, sigma: km/s/Mpc): Dimensionless = hi / 1 km/s/Mpc * gaussian_high(prior_exponent(nearest_hubble(lo, hi, centre), centre, sigma))
+def prior_weight_high(lo: km/s/Mpc, hi: km/s/Mpc, centre: km/s/Mpc, sigma: km/s/Mpc): Dimensionless =
+    hi / 1 km/s/Mpc * gaussian_high(prior_exponent(nearest_hubble(lo, hi, centre), centre, sigma))
 
 -- A negative signed mass implies less than half of the reweighted sample
 -- lies at or below the cut. The weight bounds enclose sub-bin placements.
-def signed_mass_lower(lo: km/s/Mpc, hi: km/s/Mpc, draws, below, centre: km/s/Mpc, sigma: km/s/Mpc): Dimensionless = below * prior_weight_low(lo, hi, centre, sigma) - (draws - below) * prior_weight_high(lo, hi, centre, sigma)
+def signed_mass_lower(lo: km/s/Mpc, hi: km/s/Mpc, draws, below, centre: km/s/Mpc, sigma: km/s/Mpc): Dimensionless =
+    below * prior_weight_low(lo, hi, centre, sigma)
+        - (draws - below) * prior_weight_high(lo, hi, centre, sigma)
 
-def signed_mass_upper(lo: km/s/Mpc, hi: km/s/Mpc, draws, below, centre: km/s/Mpc, sigma: km/s/Mpc): Dimensionless = below * prior_weight_high(lo, hi, centre, sigma) - (draws - below) * prior_weight_low(lo, hi, centre, sigma)
+def signed_mass_upper(lo: km/s/Mpc, hi: km/s/Mpc, draws, below, centre: km/s/Mpc, sigma: km/s/Mpc): Dimensionless =
+    below * prior_weight_high(lo, hi, centre, sigma)
+        - (draws - below) * prior_weight_low(lo, hi, centre, sigma)

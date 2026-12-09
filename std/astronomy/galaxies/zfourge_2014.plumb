@@ -22,26 +22,41 @@
 -- sum to this total. covarianceError is a separate diagnostic. No cross-redshift block is supplied.
 import std.astronomy.galaxies.stellar_mass_function
 
-assumption ontology.zfourge_volume: PhysicalOntology "Flat Lambda-CDM with H0 = 70 km/s/Mpc, Omega_m = 0.3 and Omega_Lambda = 0.7 sets luminosity distances, stellar masses and comoving volumes."
+assumption ontology.zfourge_volume: PhysicalOntology
+    "Flat Lambda-CDM with H0 = 70 km/s/Mpc, Omega_m = 0.3 and Omega_Lambda = 0.7 sets luminosity distances, stellar masses and comoving volumes."
 
-assumption calibration.zfourge_stellar_mass: CalibrationAndInstrument "EAZY redshifts and FAST stellar masses on the Chabrier IMF scale (0.1–100 solar masses), with Bruzual-Charlot populations, solar metallicity and exponentially declining star formation."
+assumption calibration.zfourge_stellar_mass: CalibrationAndInstrument
+    "EAZY redshifts and FAST stellar masses on the Chabrier IMF scale (0.1–100 solar masses), with Bruzual-Charlot populations, solar metallicity and exponentially declining star formation."
 
-assumption regime.zfourge_completeness: RegimeApproximation "Use the published total-population mass selection and redshift shell, combining ZFOURGE with the wider NMBS fields where mass-complete."
+assumption regime.zfourge_completeness: RegimeApproximation
+    "Use the published total-population mass selection and redshift shell, combining ZFOURGE with the wider NMBS fields where mass-complete."
 
-assumption stat.zfourge_hod_covariance: StatisticalModel "Fix the Galacticus ZFOURGE/NMBS angular masks and mass-dependent depths (Eq. 11), and the fitted Behroozi/Leauthaud halo occupation, Tinker halo abundance and bias, sigma8 = 0.807 and ns = 0.961 for the shot-noise, large-scale-structure and halo-occupation covariance."
+assumption stat.zfourge_hod_covariance: StatisticalModel
+    "Fix the Galacticus ZFOURGE/NMBS angular masks and mass-dependent depths (Eq. 11), and the fitted Behroozi/Leauthaud halo occupation, Tinker halo abundance and bias, sigma8 = 0.807 and ns = 0.961 for the shot-noise, large-scale-structure and halo-occupation covariance."
 
-assumption stat.zfourge_gaussian: StatisticalModel "Approximate the 14 linear densities by a joint Gaussian with the fixed Galacticus covariance. Tomczak's marginal Poisson, cosmic-variance and SED errors are a separate error construction."
+assumption stat.zfourge_gaussian: StatisticalModel
+    "Approximate the 14 linear densities by a joint Gaussian with the fixed Galacticus covariance. Tomczak's marginal Poisson, cosmic-variance and SED errors are a separate error construction."
 
-artifact zfourge_axes: Axes from "data/zfourge_2014.axes.json" rows 14
+artifact zfourge_axes: Axes
+  from "data/zfourge_2014.axes.json"
+  rows 14
 
 artifact zfourge_bins: Table[Dimensionless, Mpc^-3, Dimensionless]
-  from "data/zfourge_2014.table.json" axes zfourge_axes rows 14
+  from "data/zfourge_2014.table.json"
+  axes zfourge_axes
+  rows 14
 
-artifact zfourge_hod: Table from "data/zfourge_2014.hod.json" axes zfourge_axes rows 14
+artifact zfourge_hod: Table
+  from "data/zfourge_2014.hod.json"
+  axes zfourge_axes
+  rows 14
 
-artifact zfourge_covariance: Matrix from "data/zfourge_2014.cov.json" axes zfourge_axes
+artifact zfourge_covariance: Matrix
+  from "data/zfourge_2014.cov.json"
+  axes zfourge_axes
 
-role galaxy.zfourge_catalogue: Dimensionless
+role galaxy.zfourge_catalogue
+
 inference zfourge_catalogue: galaxy.zfourge_catalogue {
 }
 
@@ -49,5 +64,8 @@ inference zfourge_2014_total_smf_z020_z050: Vector[zfourge_axes, Mpc^-3] {
   value zfourge_bins["observed_per_ln"]
   noise gaussian(cov = zfourge_covariance) assuming stat.zfourge_gaussian
   derived from zfourge_catalogue
-  conditioned on zfourge_reduction requires ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness, stat.zfourge_hod_covariance
+  conditioned on zfourge_reduction requires ontology.zfourge_volume,
+      calibration.zfourge_stellar_mass,
+      regime.zfourge_completeness,
+      stat.zfourge_hod_covariance
 }

@@ -5,21 +5,30 @@ roles neutron_star {
   gravitational_mass: Msun "Gravitational mass of the observed star."
   equatorial_radius: km "Circumferential radius at the equator of the rotating star."
   equatorial_compactness "GM/(R_eq c²) of the observed star."
-  stable_mass_ceiling: Msun "Upper mass of the adopted cold equilibrium sequence at the stated spin."
+  stable_mass_ceiling: Msun
+      "Upper mass of the adopted cold equilibrium sequence at the stated spin."
 }
 
-def neutron_star_equatorial_compactness(mass: Msun, equatorial_radius: km): Dimensionless = mass / 1 Msun * GM_sun / (equatorial_radius * c^2)
+def neutron_star_equatorial_compactness(mass: Msun, equatorial_radius: km): Dimensionless =
+    mass / 1 Msun * GM_sun / (equatorial_radius * c^2)
 
-rule neutron_star_compactness_from_mass_and_radius: (neutron_star.gravitational_mass, neutron_star.equatorial_radius) -> neutron_star.equatorial_compactness
+rule neutron_star_compactness_from_mass_and_radius: (
+    neutron_star.gravitational_mass,
+    neutron_star.equatorial_radius
+) -> neutron_star.equatorial_compactness
   = neutron_star_equatorial_compactness(gravitational_mass, equatorial_radius)
 
-assumption ontology.j0740_gr_timing: PhysicalOntology "General-relativistic binary timing with the Shapiro delay from the white-dwarf companion."
+assumption ontology.j0740_gr_timing: PhysicalOntology
+    "General-relativistic binary timing with the Shapiro delay from the white-dwarf companion."
 
-assumption calibration.j0740_fonseca_radio: CalibrationAndInstrument "Fonseca et al., ApJL 915 L12 (2021), DOI 10.3847/2041-8213/ac03b8, Tables 2–3 and Sec. 5.3. NANOGrav GBT and CHIME/Pulsar timing with model averaging over the dispersion prescriptions."
+assumption calibration.j0740_fonseca_radio: CalibrationAndInstrument
+    "Fonseca et al., ApJL 915 L12 (2021), DOI 10.3847/2041-8213/ac03b8, Tables 2–3 and Sec. 5.3. NANOGrav GBT and CHIME/Pulsar timing with model averaging over the dispersion prescriptions."
 
-assumption calibration.j0740_ng15_radio: CalibrationAndInstrument "Agazie et al., ApJL 951 L9 (2023), Table 4, arXiv:2306.16217. NANOGrav-only NG15 timing, with overlapping GBT observations and orbital-phase campaigns."
+assumption calibration.j0740_ng15_radio: CalibrationAndInstrument
+    "Agazie et al., ApJL 951 L9 (2023), Table 4, arXiv:2306.16217. NANOGrav-only NG15 timing, with overlapping GBT observations and orbital-phase campaigns."
 
-assumption regime.j0740_salmi_pulse_profile: RegimeApproximation "Salmi et al., ApJ 974 294 (2024), DOI 10.3847/1538-4357/ad5f1f, Secs. 2.3–2.4, Fig. 2 and Table 1. Joint NICER and XMM-Newton with radio mass, distance and inclination priors. The oblate Schwarzschild pulse model uses two circular uniform-temperature regions, an ionized hydrogen atmosphere and a 16 km radius ceiling."
+assumption regime.j0740_salmi_pulse_profile: RegimeApproximation
+    "Salmi et al., ApJ 974 294 (2024), DOI 10.3847/1538-4357/ad5f1f, Secs. 2.3–2.4, Fig. 2 and Table 1. Joint NICER and XMM-Newton with radio mass, distance and inclination priors. The oblate Schwarzschild pulse model uses two circular uniform-temperature regions, an ionized hydrogen atmosphere and a 16 km radius ceiling."
 
 -- One shared timing lineage covers the overlapping NANOGrav GBT arrivals.
 inference j0740_nano_grav_shared_timing: neutron_star.gravitational_mass {
@@ -30,7 +39,8 @@ inference j0740_nano_grav_shared_timing: neutron_star.gravitational_mass {
 inference j0740_fonseca_mass: neutron_star.gravitational_mass {
   value 2.08 Msun
   derived from j0740_nano_grav_shared_timing, benchmark.j0740_fonseca_chime
-  conditioned on fonseca_2021_timing requires ontology.j0740_gr_timing, calibration.j0740_fonseca_radio
+  conditioned on fonseca_2021_timing requires ontology.j0740_gr_timing,
+      calibration.j0740_fonseca_radio
 }
 
 inference j0740_ng15_mass: neutron_star.gravitational_mass {
@@ -51,14 +61,19 @@ def j0740_salmi_plot_mass = 2.073 Msun
 inference j0740_salmi_radius: neutron_star.equatorial_radius {
   value 12.49 km
   derived from j0740_fonseca_mass, benchmark.j0740_salmi_nicer_xmm
-  conditioned on salmi_joint_pulse_profile requires ontology.j0740_gr_timing, calibration.j0740_fonseca_radio, regime.j0740_salmi_pulse_profile
+  conditioned on salmi_joint_pulse_profile requires ontology.j0740_gr_timing,
+      calibration.j0740_fonseca_radio,
+      regime.j0740_salmi_pulse_profile
 }
 
-assumption ontology.tong_2025_rotating_matter: PhysicalOntology "Tong, Elhatisari and Meißner, Hyperneutron Stars from an Ab Initio Calculation, ApJ 982 164 (2025), DOI 10.3847/1538-4357/adba47, Secs. 2–3. Cold hyperneutron matter in general relativity with stationary rigid rotation."
+assumption ontology.tong_2025_rotating_matter: PhysicalOntology
+    "Tong, Elhatisari and Meißner, Hyperneutron Stars from an Ab Initio Calculation, ApJ 982 164 (2025), DOI 10.3847/1538-4357/adba47, Secs. 2–3. Cold hyperneutron matter in general relativity with stationary rigid rotation."
 
-assumption regime.j0740_published_spin_sequence: RegimeApproximation "Use the published 346 Hz sequence for the measured 346.531996 Hz spin and its nominal equilibrium maxima. The reported 0.01 and 0.01 Msun uncertainty estimates and the small spin mismatch have no assigned hard envelope here."
+assumption regime.j0740_published_spin_sequence: RegimeApproximation
+    "Use the published 346 Hz sequence for the measured 346.531996 Hz spin and its nominal equilibrium maxima. The reported 0.01 and 0.01 Msun uncertainty estimates and the small spin mismatch have no assigned hard envelope here."
 
-assumption regime.j0740_hnm_plot_slice: RegimeApproximation "Use piecewise linear coordinates of the displayed nominal HNM(III) branch and the Salmi joint 68% contour at 2.073 Msun in Tong et al. Fig. 9(c), arXiv:2502.14435v1. This compares the published plot at its displayed resolution."
+assumption regime.j0740_hnm_plot_slice: RegimeApproximation
+    "Use piecewise linear coordinates of the displayed nominal HNM(III) branch and the Salmi joint 68% contour at 2.073 Msun in Tong et al. Fig. 9(c), arXiv:2502.14435v1. This compares the published plot at its displayed resolution."
 
 -- Tong et al. Sec. 3 and Fig. 9(c), nominal at 346 Hz. Adapted from CC BY 4.0.
 def tong_j0740_sequence_spin = 346 Hz
@@ -69,12 +84,20 @@ def tong_hnm_iii_j0740_ceiling = 2.19 Msun
 
 -- Secant between two equilibrium samples on the same branch. Use only
 -- within the mass bracket and at the sequence's spin and composition.
-def radius_on_stellar_segment(mass: Msun, mass_low: Msun, radius_low: km, mass_high: Msun, radius_high: km): km = if 0 Msun < mass_low < mass_high and mass_low <= mass <= mass_high and radius_low > 0 km and radius_high > 0 km then radius_low + (mass - mass_low) / (mass_high - mass_low) * (radius_high - radius_low) else 1 km / 0
+def radius_on_stellar_segment(mass: Msun, mass_low: Msun, radius_low: km, mass_high: Msun, radius_high: km): km =
+    if 0 Msun < mass_low < mass_high
+        and mass_low <= mass <= mass_high
+        and radius_low > 0 km
+        and radius_high > 0 km then
+        radius_low + (mass - mass_low) / (mass_high - mass_low) * (radius_high - radius_low)
+    else
+        1 km / 0
 
 -- Figure 9(c), red dashed HNM(III) centreline. Two consecutive PDF vertices
 -- bracket 2.073 Msun. Calibrate R with panel (c) ticks 8 through 16 km
 -- and M with the 0, 1 and 2 Msun ticks.
-def j0740_hnm_iii_segment_radius(mass: Msun): km = radius_on_stellar_segment(mass, 2.06310 Msun, 12.1576 km, 2.08108 Msun, 12.0746 km)
+def j0740_hnm_iii_segment_radius(mass: Msun): km =
+    radius_on_stellar_segment(mass, 2.0631 Msun, 12.1576 km, 2.08108 Msun, 12.0746 km)
 
 def j0740_hnm_iii_plot_radius = j0740_hnm_iii_segment_radius(j0740_salmi_plot_mass)
 

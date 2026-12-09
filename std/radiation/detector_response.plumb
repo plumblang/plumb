@@ -1,9 +1,11 @@
 -- Bissaldi et al., Experimental Astronomy 24 (2009), 47–88, Tables 1 and 5.
 -- https://doi.org/10.1007/s10686-008-9135-4; author manuscript https://arxiv.org/abs/0812.2908
 -- Numerical peak-fit results only. FM 04 NaI(Tl), MPE on-axis laboratory measurements.
-assumption calibration.gbm_fm04_mpe: CalibrationAndInstrument "FM 04 pulse-height widths in the MPE ground calibration at normal incidence."
+assumption calibration.gbm_fm04_mpe: CalibrationAndInstrument
+    "FM 04 pulse-height widths in the MPE ground calibration at normal incidence."
 
-assumption stat.gbm_width_bands: StatisticalModel "Use each published FWHM plus or minus its quoted fit margin as a comparison band."
+assumption stat.gbm_width_bands: StatisticalModel
+    "Use each published FWHM plus or minus its quoted fit margin as a comparison band."
 
 -- Section 4.1.1 includes scatter over background and fit-window choices in the margins.
 -- These bands carry no stated simultaneous coverage. All widths below are ADC channels.
@@ -29,12 +31,22 @@ table fm04_interior_peaks(energy_kev, width_channels, margin_channels)
 -- Hypothesis in pulse-height space: W_ch²/E = B + C E. Interpolate the normalized
 -- squared widths of the two calibration peaks. Section 4.3 fits widths converted to
 -- keV; this channel-space surrogate neither reproduces that fit nor assumes a pedestal.
-def fm04_width_squared(energy: MeV, low_width, high_width): Dimensionless = let t = (energy - fm04_low_line) / (fm04_high_line - fm04_low_line) in if 0 <= t <= 1 and low_width > 0 and high_width > 0 then energy * ((1 - t) * low_width^2 / fm04_low_line + t * high_width^2 / fm04_high_line) else 1 / 0
+def fm04_width_squared(energy: MeV, low_width, high_width): Dimensionless =
+    let t = (energy - fm04_low_line) / (fm04_high_line - fm04_low_line) in
+    if 0 <= t <= 1 and low_width > 0 and high_width > 0 then
+        energy * ((1 - t) * low_width^2 / fm04_low_line + t * high_width^2 / fm04_high_line)
+    else
+        1 / 0
 
-assumption regime.gbm_channel_width_law: RegimeApproximation "On the calibrated energy interval, squared pulse-height width per unit line energy is affine in energy."
+assumption regime.gbm_channel_width_law: RegimeApproximation
+    "On the calibrated energy interval, squared pulse-height width per unit line energy is affine in energy."
 
 -- Taking C = 0 gives a counting-only channel-space scaling W_ch² proportional to E.
-def fm04_counting_width_squared(energy: MeV, low_width): Dimensionless = if fm04_low_line <= energy <= fm04_high_line and low_width > 0 then low_width^2 * energy / fm04_low_line else 1 / 0
+def fm04_counting_width_squared(energy: MeV, low_width): Dimensionless =
+    if fm04_low_line <= energy <= fm04_high_line and low_width > 0 then
+        low_width^2 * energy / fm04_low_line
+    else
+        1 / 0
 
 theory fm04_central_response {
   energy: MeV in [fm04_low_line, fm04_high_line]
@@ -42,4 +54,5 @@ theory fm04_central_response {
   def width_squared = fm04_width_squared(energy, fm04_low_width, fm04_high_width)
 }
 
-condition fm04_positive_width(M: Theory) = forall energy in [fm04_low_line, fm04_high_line], M.width_squared > 0
+condition fm04_positive_width(M: Theory) =
+    forall energy in [fm04_low_line, fm04_high_line], M.width_squared > 0

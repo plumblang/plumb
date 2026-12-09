@@ -8,9 +8,11 @@ role bao.sdss_mgs_dilation "D_V/r_d at z = 0.15 divided by the Ross et al. fiduc
 
 role bao.mgs_profile_deviance "Ross et al. post-reconstruction DR7 MGS consensus delta chi-square."
 
-assumption regime.sdss_mgs_reconstruction: RegimeApproximation "Apply the Ross et al. isotropic dilation to the post-reconstruction DR7 MGS power-spectrum and correlation-function templates, with their fiducial damping and broadband profiling."
+assumption regime.sdss_mgs_reconstruction: RegimeApproximation
+    "Apply the Ross et al. isotropic dilation to the post-reconstruction DR7 MGS power-spectrum and correlation-function templates, with their fiducial damping and broadband profiling."
 
-assumption stat.sdss_mgs_profile: StatisticalModel "Interpolate the released mean delta chi-square of the two correlated fits linearly between adjacent nodes. Use the paper's nominal two-sigma delta chi-square cut of 4."
+assumption stat.sdss_mgs_profile: StatisticalModel
+    "Interpolate the released mean delta chi-square of the two correlated fits linearly between adjacent nodes. Use the paper's nominal two-sigma delta chi-square cut of 4."
 
 def sdss_mgs_rd_fid = 148.69 Mpc
 
@@ -18,7 +20,21 @@ def sdss_mgs_dv_fid = 638.95 Mpc
 
 def sdss_mgs_alpha(dv_over_rd) = dv_over_rd * sdss_mgs_rd_fid / sdss_mgs_dv_fid
 
-def sdss_mgs_profile_at(alpha) = if 0.8015 <= alpha <= 1.1985 then sum(s in sdss_mgs_bao_profile, if s["alpha_lo"] <= alpha and (alpha < s["alpha_hi"] or alpha == 1.1985 and s["alpha_hi"] == 1.1985) then s["q_lo"] + (s["q_hi"] - s["q_lo"]) * (alpha - s["alpha_lo"]) / (s["alpha_hi"] - s["alpha_lo"]) else 0) else 1 / 0
+def sdss_mgs_profile_at(alpha) =
+    if 0.8015 <= alpha <= 1.1985 then
+        sum(
+            s in sdss_mgs_bao_profile,
+            if s["alpha_lo"] <= alpha
+                and (alpha < s["alpha_hi"] or alpha == 1.1985 and s["alpha_hi"] == 1.1985) then
+                s["q_lo"]
+                    + (s["q_hi"] - s["q_lo"])
+                        * (alpha - s["alpha_lo"])
+                        / (s["alpha_hi"] - s["alpha_lo"])
+            else
+                0
+        )
+    else
+        1 / 0
 
 rule sdss_mgs_from_volume_ratio: (bao.sdss_mgs_dilation) -> bao.mgs_profile_deviance
   requires regime.sdss_mgs_reconstruction, regime.template_near_fiducial, ontology.cold_dark_matter
@@ -30,7 +46,9 @@ inference sdss_mgs_bao: bao.mgs_profile_deviance {
   value 4
   noise published_limit(confidence = 0.9545) assuming stat.sdss_mgs_profile
   derived from benchmark.sdss_dr7_mgs_bao, benchmark.sdss_dr7_galaxy_redshifts
-  conditioned on ross_mgs_reconstruction requires regime.sdss_mgs_reconstruction, regime.template_near_fiducial, ontology.cold_dark_matter
+  conditioned on ross_mgs_reconstruction requires regime.sdss_mgs_reconstruction,
+      regime.template_near_fiducial,
+      ontology.cold_dark_matter
 }
 
 table sdss_mgs_bao_profile(alpha_lo, alpha_hi, q_lo, q_hi)

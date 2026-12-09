@@ -1,16 +1,28 @@
 -- NIST SRM 2490 Certificate of Analysis, 24 May 2011, pp. 1–2 and Tables 4b/5b.
 -- https://tsapps.nist.gov/srmext/certificates/archives/2490.pdf (U.S. government certificate).
-import std.materials.polymer_rheology (srm2490_steady_shear, srm2490_viscosity_at_100_per_second, srm2490_last_viscosity, srm2490_last_expanded_uncertainty, calibration.nist_srm2490_steady_shear, stat.nist_srm2490_marginal_coverage)
+import std.materials.polymer_rheology (
+    srm2490_steady_shear,
+    srm2490_viscosity_at_100_per_second,
+    srm2490_last_viscosity,
+    srm2490_last_expanded_uncertainty,
+    calibration.nist_srm2490_steady_shear,
+    stat.nist_srm2490_marginal_coverage
+)
 
-role rheology.oscillatory_viscosity_magnitude: Pa*s "Magnitude of the linear complex shear viscosity at the stated angular frequency and temperature."
+role rheology.oscillatory_viscosity_magnitude: Pa*s
+    "Magnitude of the linear complex shear viscosity at the stated angular frequency and temperature."
 
-assumption calibration.nist_srm2490_oscillatory_shear: CalibrationAndInstrument "Anton Paar Physica MCR 501 with CP 50-1 geometry, 51 micrometre truncation and Peltier temperature control. The 2011 certificate labels the oscillatory values informational and supplies no associated uncertainty."
+assumption calibration.nist_srm2490_oscillatory_shear: CalibrationAndInstrument
+    "Anton Paar Physica MCR 501 with CP 50-1 geometry, 51 micrometre truncation and Peltier temperature control. The 2011 certificate labels the oscillatory values informational and supplies no associated uncertainty."
 
-assumption regime.srm2490_matched_rates: RegimeApproximation "Cox and Merz (1958), doi:10.1002/pol.1958.1202811812. Test the empirical equality of steady viscosity and the magnitude of complex viscosity for the same formulation at 298.15 K, pairing numerically equal shear rates in inverse seconds and angular frequencies in radians per second."
+assumption regime.srm2490_matched_rates: RegimeApproximation
+    "Cox and Merz (1958), doi:10.1002/pol.1958.1202811812. Test the empirical equality of steady viscosity and the magnitude of complex viscosity for the same formulation at 298.15 K, pairing numerically equal shear rates in inverse seconds and angular frequencies in radians per second."
 
-assumption regime.srm2490_linear_oscillation: RegimeApproximation "For linear oscillatory shear, G* equals i times angular frequency times complex viscosity. Treat the tabulated G' and G'' as the components of G* at each stated frequency."
+assumption regime.srm2490_linear_oscillation: RegimeApproximation
+    "For linear oscillatory shear, G* equals i times angular frequency times complex viscosity. Treat the tabulated G' and G'' as the components of G* at each stated frequency."
 
-assumption calibration.srm2490_decimal_printing: CalibrationAndInstrument "To test consistency of the printed columns with a common value, enclose each number by one half of its printed last decimal place. These widths describe decimal rounding alone."
+assumption calibration.srm2490_decimal_printing: CalibrationAndInstrument
+    "To test consistency of the printed columns with a common value, enclose each number by one half of its printed last decimal place. These widths describe decimal rounding alone."
 
 def srm2490_informational_eta_value_1: Pa*s = 76.94 Pa*s
 
@@ -49,15 +61,47 @@ table srm2490_oscillation_with_storage(omega, storage, loss, eta, domega, dstora
   | r24 => 251.2, 1026, 529.7, 4.603, 0.05, 0.5, 0.05, 0.0005
   | r25 => 398.1, 1124, 565.1, 3.295, 0.05, 0.5, 0.05, 0.0005
 
-def srm2490_has_steady_rate(omega): Dimensionless = sum(row in srm2490_steady_shear, if row["shear_rate"] == omega then 1 else 0)
+def srm2490_has_steady_rate(omega): Dimensionless =
+    sum(row in srm2490_steady_shear, if row["shear_rate"] == omega then 1 else 0)
 
-def srm2490_published_band_miss(omega, eta): Dimensionless = sum(row in srm2490_steady_shear, if row["shear_rate"] == omega and abs(eta - row["viscosity"]) > row["expanded_uncertainty"] then 1 else 0)
+def srm2490_published_band_miss(omega, eta): Dimensionless =
+    sum(
+        row in srm2490_steady_shear,
+        if row["shear_rate"] == omega
+            and abs(eta - row["viscosity"]) > row["expanded_uncertainty"] then
+            1
+        else
+            0
+    )
 
-def srm2490_reconstructed_band_miss(omega, storage, loss): Dimensionless = sum(row in srm2490_steady_shear, if row["shear_rate"] == omega and (storage^2 + loss^2 > (omega * (row["viscosity"] + row["expanded_uncertainty"]))^2 or storage^2 + loss^2 < (omega * (row["viscosity"] - row["expanded_uncertainty"]))^2) then 1 else 0)
+def srm2490_reconstructed_band_miss(omega, storage, loss): Dimensionless =
+    sum(
+        row in srm2490_steady_shear,
+        if row["shear_rate"] == omega
+            and (
+                storage^2 + loss^2 > (omega * (row["viscosity"] + row["expanded_uncertainty"]))^2
+                    or storage^2 + loss^2
+                        < (omega * (row["viscosity"] - row["expanded_uncertainty"]))^2
+            ) then
+            1
+        else
+            0
+    )
 
-def srm2490_printed_identity_miss(omega, storage, loss, eta, domega, dstorage, dloss, deta): Dimensionless = if (storage - dstorage)^2 + (loss - dloss)^2 > ((omega + domega) * (eta + deta))^2 or (storage + dstorage)^2 + (loss + dloss)^2 < ((omega - domega) * (eta - deta))^2 then 1 else 0
+def srm2490_printed_identity_miss(omega, storage, loss, eta, domega, dstorage, dloss, deta): Dimensionless =
+    if (storage - dstorage)^2 + (loss - dloss)^2 > ((omega + domega) * (eta + deta))^2
+        or (storage + dstorage)^2 + (loss + dloss)^2 < ((omega - domega) * (eta - deta))^2 then
+        1
+    else
+        0
 
-def srm2490_lower_steady_viscosity_1: Pa*s = 1 Pa*s * sum(row in srm2490_steady_shear, (if row["shear_rate"] == 1 then 1 else 0) * (row["viscosity"] - row["expanded_uncertainty"]))
+def srm2490_lower_steady_viscosity_1: Pa*s =
+    1 Pa*s
+        * sum(
+            row in srm2490_steady_shear,
+            (if row["shear_rate"] == 1 then 1 else 0)
+                * (row["viscosity"] - row["expanded_uncertainty"])
+        )
 
 measurement srm2490_informational_eta_100: rheology.oscillatory_viscosity_magnitude {
   value srm2490_informational_eta_value_100

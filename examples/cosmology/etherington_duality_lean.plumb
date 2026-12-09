@@ -10,7 +10,8 @@ def emitted_luminosity(rate: s^-1, energy: J): W = rate * energy
 def observer_area_distance(da: m, z): m = (1 + z) * da
 
 -- Bolometric flux times 4π, with rate dilation, energy redshift and metric area reciprocity.
-def bolometric_flux(rate: s^-1, energy: J, z, da: m): W/m^2 = rate / (1 + z) * (energy / (1 + z)) / observer_area_distance(da, z)^2
+def bolometric_flux(rate: s^-1, energy: J, z, da: m): W/m^2 =
+    rate / (1 + z) * (energy / (1 + z)) / observer_area_distance(da, z)^2
 
 def conserved_dl(da: m, z): m = (1 + z)^2 * da
 
@@ -20,15 +21,34 @@ claim etherington_reciprocity discharges math.cand.etherington_reciprocity
   by lean theorem Etherington.reciprocity_and_tolman from lake "cosmology/formal/etherington" module Etherington
 
 -- The surviving flux fraction is s².
-claim photon_loss_strictly_dims: forall z in [0, inf), forall da in (0 m, inf), forall rate in (0 s^-1, inf), forall energy in (0 J, inf), forall s in (0, 1), emitted_luminosity(rate, energy) / attenuated_dl(da, z, s)^2 == s^2 * bolometric_flux(rate, energy, z, da) and distance_eta(attenuated_dl(da, z, s), da, z) > 1
+claim photon_loss_strictly_dims: forall z in [0, inf),
+    forall da in (0 m, inf),
+        forall rate in (0 s^-1, inf),
+            forall energy in (0 J, inf),
+                forall s in (0, 1),
+                    emitted_luminosity(rate, energy) / attenuated_dl(da, z, s)^2
+                        == s^2 * bolometric_flux(rate, energy, z, da)
+                        and distance_eta(attenuated_dl(da, z, s), da, z) > 1
   by lean theorem Etherington.photon_loss_flux_and_eta from lake "cosmology/formal/etherington" module Etherington
 
-assumption math.cand.etherington_reciprocity: MathematicalPremise "Metric null-geodesic reciprocity with conserved photons gives d_L = (1+z)^2 d_A (eta = 1, tilt epsilon = 0)."
-  states forall z in [0, inf), forall da in (0 m, inf), forall rate in (0 s^-1, inf), forall energy in (0 J, inf), emitted_luminosity(rate, energy) / bolometric_flux(rate, energy, z, da) == conserved_dl(da, z)^2 and bolometric_flux(rate, energy, z, da) / (emitted_luminosity(rate, energy) / da^2) == 1 / (1 + z)^4
+assumption math.cand.etherington_reciprocity: MathematicalPremise
+    "Metric null-geodesic reciprocity with conserved photons gives d_L = (1+z)^2 d_A (eta = 1, tilt epsilon = 0)."
+  states forall z in [0, inf),
+      forall da in (0 m, inf),
+          forall rate in (0 s^-1, inf),
+              forall energy in (0 J, inf),
+                  emitted_luminosity(rate, energy) / bolometric_flux(rate, energy, z, da)
+                      == conserved_dl(da, z)^2
+                      and bolometric_flux(rate, energy, z, da)
+                          / (emitted_luminosity(rate, energy) / da^2)
+                          == 1 / (1 + z)^4
 
 theory conserved_metric_photons extends flat_lcdm_background {
   predict propagation.tilt = 0
-    assuming regime.flat_lcdm_background, ontology.cold_dark_matter, regime.template_near_fiducial, math.cand.etherington_reciprocity
+    assuming regime.flat_lcdm_background,
+        ontology.cold_dark_matter,
+        regime.template_near_fiducial,
+        math.cand.etherington_reciprocity
 }
 
 -- Positive tilt raises d_L at z > 0. The fixed tilt corresponds to s = (1+z)^(-0.05).

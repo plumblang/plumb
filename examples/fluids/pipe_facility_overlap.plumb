@@ -17,17 +17,38 @@ table facility_overlap(re_p, lambda_p, re_lo, lambda_lo, re_hi, lambda_hi)
   | p750700 => 750700, 0.01249, 587500, 0.01313, 824200, 0.01244
   | p1024000 => 1024000, 0.01183, 824200, 0.01244, 1050000, 0.01198
 
-assumption regime.oregon_linear_interpolation: RegimeApproximation "Interpolate the published Oregon Darcy factors linearly in Reynolds number between adjacent observations."
+assumption regime.oregon_linear_interpolation: RegimeApproximation
+    "Interpolate the published Oregon Darcy factors linearly in Reynolds number between adjacent observations."
 
-def relative_gap(re_p, lambda_p, re_lo, lambda_lo, re_hi, lambda_hi): Dimensionless = let weight = (re_p - re_lo) / (re_hi - re_lo) in lambda_p / (lambda_lo + weight * (lambda_hi - lambda_lo)) - 1
+def relative_gap(re_p, lambda_p, re_lo, lambda_lo, re_hi, lambda_hi): Dimensionless =
+    let weight = (re_p - re_lo) / (re_hi - re_lo) in
+    lambda_p / (lambda_lo + weight * (lambda_hi - lambda_lo)) - 1
 
-claim all_princeton_points_bracketed: sum(row in facility_overlap, if row["re_lo"] < row["re_p"] < row["re_hi"] then 1 else 0) == 13
+claim all_princeton_points_bracketed: sum(
+    row in facility_overlap,
+    if row["re_lo"] < row["re_p"] < row["re_hi"] then 1 else 0
+)
+    == 13
   expect conditional_result
   by exact_rational
 
 -- Equal weight per Princeton row; denominator is the interpolated Oregon value in each pair.
 -- The paper reports an average of 1.7% without specifying this interpolation and weighting.
-def average_absolute_gap: Dimensionless = sum(row in facility_overlap, abs(relative_gap(row["re_p"], row["lambda_p"], row["re_lo"], row["lambda_lo"], row["re_hi"], row["lambda_hi"]))) / 13
+def average_absolute_gap: Dimensionless =
+    sum(
+        row in facility_overlap,
+        abs(
+            relative_gap(
+                row["re_p"],
+                row["lambda_p"],
+                row["re_lo"],
+                row["lambda_lo"],
+                row["re_hi"],
+                row["lambda_hi"]
+            )
+        )
+    )
+        / 13
 
 claim facility_mean_gap: 0.01774 < average_absolute_gap < 0.01775
   assuming regime.oregon_linear_interpolation
@@ -35,7 +56,24 @@ claim facility_mean_gap: 0.01774 < average_absolute_gap < 0.01775
   by exact_rational
 
 -- One pair differs by over 6%, at Re = 41440. Counting rows avoids hiding it in the average.
-claim pairs_over_six_percent: sum(row in facility_overlap, if abs(relative_gap(row["re_p"], row["lambda_p"], row["re_lo"], row["lambda_lo"], row["re_hi"], row["lambda_hi"])) > 0.06 then 1 else 0) == 1
+claim pairs_over_six_percent: sum(
+    row in facility_overlap,
+    if abs(
+        relative_gap(
+            row["re_p"],
+            row["lambda_p"],
+            row["re_lo"],
+            row["lambda_lo"],
+            row["re_hi"],
+            row["lambda_hi"]
+        )
+    )
+        > 0.06 then
+        1
+    else
+        0
+)
+    == 1
   assuming regime.oregon_linear_interpolation
   expect conditional_result
   by exact_rational

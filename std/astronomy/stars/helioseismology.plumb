@@ -10,25 +10,42 @@
 -- Transcription keeps the reported frequencies and marginal errors in µHz. Rows are
 -- angular degree 0 then 1; columns pair frequency and error for n = 12, 15, 18
 -- within each product. These common modes give two equal-width radial-order spans.
-role bison.p_mode_second_difference: Hz "Difference between the upper and lower three-order p-mode separations at a specified angular degree."
+role bison.p_mode_second_difference: Hz
+    "Difference between the upper and lower three-order p-mode separations at a specified angular degree."
 
-assumption calibration.bison_2009_peakbag: CalibrationAndInstrument "BiSON Sun-as-a-star Doppler spectra from 8640 days beginning 1985-04-04 and ending 2008-12-16; use Broomhall et al.'s pseudo-global mode fits."
+assumption calibration.bison_2009_peakbag: CalibrationAndInstrument
+    "BiSON Sun-as-a-star Doppler spectra from 8640 days beginning 1985-04-04 and ending 2008-12-16; use Broomhall et al.'s pseudo-global mode fits."
 
-assumption calibration.bison_2009_activity: CalibrationAndInstrument "Broomhall et al. infer multiplet centroids at 64 and 118 solar flux units using their solar-cycle and visibility corrections. In unresolved spectra only components with even l+m are prominent, and their activity-dependent asymmetry matters for the nonradial centroid."
+assumption calibration.bison_2009_activity: CalibrationAndInstrument
+    "Broomhall et al. infer multiplet centroids at 64 and 118 solar flux units using their solar-cycle and visibility corrections. In unresolved spectra only components with even l+m are prominent, and their activity-dependent asymmetry matters for the nonradial centroid."
 
-assumption calibration.bison_2026_minimum_peakbag: CalibrationAndInstrument "Use Basu et al.'s two-year Sun-as-a-star Bayesian mode fits after their published quality selection. Use the frequencies at each observed minimum, with the 22/23 and 24/25 mean activity levels of 72.77 and 71.24 solar flux units, respectively."
+assumption calibration.bison_2026_minimum_peakbag: CalibrationAndInstrument
+    "Use Basu et al.'s two-year Sun-as-a-star Bayesian mode fits after their published quality selection. Use the frequencies at each observed minimum, with the 22/23 and 24/25 mean activity levels of 72.77 and 71.24 solar flux units, respectively."
 
-assumption regime.bison_2009_linear_activity: RegimeApproximation "Take the Broomhall et al. matched mode centroids to interpolate linearly between the two published activity levels."
+assumption regime.bison_2009_linear_activity: RegimeApproximation
+    "Take the Broomhall et al. matched mode centroids to interpolate linearly between the two published activity levels."
 
-assumption stat.bison_contrast_envelope: StatisticalModel "Approximate the published mode-frequency errors entering each contrast as centered jointly Gaussian with the tabulated marginal standard deviations. The comparison uses the sum of their weighted marginal deviations as an upper bound on a scalar contrast's standard deviation, allowing arbitrary covariance between its inputs. Apply the approximation to each contrast separately."
+assumption stat.bison_contrast_envelope: StatisticalModel
+    "Approximate the published mode-frequency errors entering each contrast as centered jointly Gaussian with the tabulated marginal standard deviations. The comparison uses the sum of their weighted marginal deviations as an upper bound on a scalar contrast's standard deviation, allowing arbitrary covariance between its inputs. Apply the approximation to each contrast separately."
 
 -- Broomhall et al. (2009), §4: linear interpolation of each matched multiplet
 -- centroid from the two corrected catalogues in 10.7-cm solar flux units.
-convention bison_quiet_radio_flux: W/m^2/Hz = 64e-22 W/m^2/Hz "Canonical quiet-Sun 10.7-cm spectral flux."
+convention bison_quiet_radio_flux: W/m^2/Hz = 64e-22 W/m^2/Hz
+    "Canonical quiet-Sun 10.7-cm spectral flux."
 
-convention bison_intermediate_radio_flux: W/m^2/Hz = 118e-22 W/m^2/Hz "Intermediate 10.7-cm spectral flux."
+convention bison_intermediate_radio_flux: W/m^2/Hz = 118e-22 W/m^2/Hz
+    "Intermediate 10.7-cm spectral flux."
 
-def bison_activity_interpolation(quiet: Hz, intermediate: Hz, flux: W/m^2/Hz): Hz = if bison_quiet_radio_flux <= flux <= bison_intermediate_radio_flux then quiet + (intermediate - quiet) * ((flux - bison_quiet_radio_flux) / (bison_intermediate_radio_flux - bison_quiet_radio_flux)) else 1 Hz / 0
+def bison_activity_interpolation(quiet: Hz, intermediate: Hz, flux: W/m^2/Hz): Hz =
+    if bison_quiet_radio_flux <= flux <= bison_intermediate_radio_flux then
+        quiet
+            + (intermediate - quiet)
+                * (
+                    (flux - bison_quiet_radio_flux)
+                        / (bison_intermediate_radio_flux - bison_quiet_radio_flux)
+                )
+    else
+        1 Hz / 0
 
 -- The n=15 mode is excluded when predicting it from n=12 and n=18 under
 -- equal spacing. Negative curvature means the middle mode lies above
@@ -36,7 +53,8 @@ def bison_activity_interpolation(quiet: Hz, intermediate: Hz, flux: W/m^2/Hz): H
 def bison_spacing_curvature(low: Hz, middle: Hz, high: Hz): Hz = high - middle - (middle - low)
 
 -- Cauchy–Schwarz gives |Cov(error_i,error_j)| <= sigma_i*sigma_j.
-def bison_curvature_sigma_upper(low: Hz, middle: Hz, high: Hz): Hz = if 0 Hz < low and 0 Hz < middle and 0 Hz < high then low + 2 * middle + high else 1 Hz / 0
+def bison_curvature_sigma_upper(low: Hz, middle: Hz, high: Hz): Hz =
+    if 0 Hz < low and 0 Hz < middle and 0 Hz < high then low + 2 * middle + high else 1 Hz / 0
 
 artifact bison_triplet_axes: Axes
   from "data/bison_triplets.axes.json"
@@ -49,24 +67,55 @@ artifact bison_triplet_data: CSV
   labels "ell"
   rows 2
 
-def bison_quiet_curvature_centre: Hz = bison_spacing_curvature(bison_triplet_data["quiet_nu12"] * 1e-6 Hz, bison_triplet_data["quiet_nu15"] * 1e-6 Hz, bison_triplet_data["quiet_nu18"] * 1e-6 Hz)
+def bison_quiet_curvature_centre: Hz =
+    bison_spacing_curvature(
+        bison_triplet_data["quiet_nu12"] * 1e-6 Hz,
+        bison_triplet_data["quiet_nu15"] * 1e-6 Hz,
+        bison_triplet_data["quiet_nu18"] * 1e-6 Hz
+    )
 
-def bison_quiet_curvature_sigma: Hz = bison_curvature_sigma_upper(bison_triplet_data["quiet_sigma12"] * 1e-6 Hz, bison_triplet_data["quiet_sigma15"] * 1e-6 Hz, bison_triplet_data["quiet_sigma18"] * 1e-6 Hz)
+def bison_quiet_curvature_sigma: Hz =
+    bison_curvature_sigma_upper(
+        bison_triplet_data["quiet_sigma12"] * 1e-6 Hz,
+        bison_triplet_data["quiet_sigma15"] * 1e-6 Hz,
+        bison_triplet_data["quiet_sigma18"] * 1e-6 Hz
+    )
 
-def bison_intermediate_curvature_centre: Hz = bison_spacing_curvature(bison_triplet_data["intermediate_nu12"] * 1e-6 Hz, bison_triplet_data["intermediate_nu15"] * 1e-6 Hz, bison_triplet_data["intermediate_nu18"] * 1e-6 Hz)
+def bison_intermediate_curvature_centre: Hz =
+    bison_spacing_curvature(
+        bison_triplet_data["intermediate_nu12"] * 1e-6 Hz,
+        bison_triplet_data["intermediate_nu15"] * 1e-6 Hz,
+        bison_triplet_data["intermediate_nu18"] * 1e-6 Hz
+    )
 
-def bison_intermediate_curvature_sigma: Hz = bison_curvature_sigma_upper(bison_triplet_data["intermediate_sigma12"] * 1e-6 Hz, bison_triplet_data["intermediate_sigma15"] * 1e-6 Hz, bison_triplet_data["intermediate_sigma18"] * 1e-6 Hz)
+def bison_intermediate_curvature_sigma: Hz =
+    bison_curvature_sigma_upper(
+        bison_triplet_data["intermediate_sigma12"] * 1e-6 Hz,
+        bison_triplet_data["intermediate_sigma15"] * 1e-6 Hz,
+        bison_triplet_data["intermediate_sigma18"] * 1e-6 Hz
+    )
 
-def bison_min2425_curvature_centre: Hz = bison_spacing_curvature(bison_triplet_data["min2425_nu12"] * 1e-6 Hz, bison_triplet_data["min2425_nu15"] * 1e-6 Hz, bison_triplet_data["min2425_nu18"] * 1e-6 Hz)
+def bison_min2425_curvature_centre: Hz =
+    bison_spacing_curvature(
+        bison_triplet_data["min2425_nu12"] * 1e-6 Hz,
+        bison_triplet_data["min2425_nu15"] * 1e-6 Hz,
+        bison_triplet_data["min2425_nu18"] * 1e-6 Hz
+    )
 
-def bison_min2425_curvature_sigma: Hz = bison_curvature_sigma_upper(bison_triplet_data["min2425_sigma12"] * 1e-6 Hz, bison_triplet_data["min2425_sigma15"] * 1e-6 Hz, bison_triplet_data["min2425_sigma18"] * 1e-6 Hz)
+def bison_min2425_curvature_sigma: Hz =
+    bison_curvature_sigma_upper(
+        bison_triplet_data["min2425_sigma12"] * 1e-6 Hz,
+        bison_triplet_data["min2425_sigma15"] * 1e-6 Hz,
+        bison_triplet_data["min2425_sigma18"] * 1e-6 Hz
+    )
 
 inference bison_quiet_radial_curvature: Vector[bison_triplet_axes, Hz] {
   value bison_quiet_curvature_centre
   noise gaussian(sigma = bison_quiet_curvature_sigma) assuming stat.bison_contrast_envelope
   select mask covariate bison_triplet_data["ell"] == 0
   derived from benchmark.bison_1985_2008_doppler
-  conditioned on bison_2009_at_64_sfu requires calibration.bison_2009_peakbag, calibration.bison_2009_activity
+  conditioned on bison_2009_at_64_sfu requires calibration.bison_2009_peakbag,
+      calibration.bison_2009_activity
 }
 
 inference bison_quiet_dipole_curvature: Vector[bison_triplet_axes, Hz] {
@@ -74,7 +123,8 @@ inference bison_quiet_dipole_curvature: Vector[bison_triplet_axes, Hz] {
   noise gaussian(sigma = bison_quiet_curvature_sigma) assuming stat.bison_contrast_envelope
   select mask covariate bison_triplet_data["ell"] == 1
   derived from benchmark.bison_1985_2008_doppler
-  conditioned on bison_2009_at_64_sfu requires calibration.bison_2009_peakbag, calibration.bison_2009_activity
+  conditioned on bison_2009_at_64_sfu requires calibration.bison_2009_peakbag,
+      calibration.bison_2009_activity
 }
 
 inference bison_intermediate_radial_curvature: Vector[bison_triplet_axes, Hz] {
@@ -82,7 +132,8 @@ inference bison_intermediate_radial_curvature: Vector[bison_triplet_axes, Hz] {
   noise gaussian(sigma = bison_intermediate_curvature_sigma) assuming stat.bison_contrast_envelope
   select mask covariate bison_triplet_data["ell"] == 0
   derived from benchmark.bison_1985_2008_doppler
-  conditioned on bison_2009_at_118_sfu requires calibration.bison_2009_peakbag, calibration.bison_2009_activity
+  conditioned on bison_2009_at_118_sfu requires calibration.bison_2009_peakbag,
+      calibration.bison_2009_activity
 }
 
 inference bison_intermediate_dipole_curvature: Vector[bison_triplet_axes, Hz] {
@@ -90,23 +141,46 @@ inference bison_intermediate_dipole_curvature: Vector[bison_triplet_axes, Hz] {
   noise gaussian(sigma = bison_intermediate_curvature_sigma) assuming stat.bison_contrast_envelope
   select mask covariate bison_triplet_data["ell"] == 1
   derived from benchmark.bison_1985_2008_doppler
-  conditioned on bison_2009_at_118_sfu requires calibration.bison_2009_peakbag, calibration.bison_2009_activity
+  conditioned on bison_2009_at_118_sfu requires calibration.bison_2009_peakbag,
+      calibration.bison_2009_activity
 }
 
 -- Apply the same affine map to the centers and to the worst-case standard deviations.
 -- The interpolation weights are nonnegative, including for errors shared by the two fits.
 inference bison_mid_activity_radial_curvature: Vector[bison_triplet_axes, Hz] {
-  value bison_activity_interpolation(bison_quiet_curvature_centre, bison_intermediate_curvature_centre, 91e-22 W/m^2/Hz)
-  noise gaussian(sigma = bison_activity_interpolation(bison_quiet_curvature_sigma, bison_intermediate_curvature_sigma, 91e-22 W/m^2/Hz)) assuming stat.bison_contrast_envelope
+  value bison_activity_interpolation(
+      bison_quiet_curvature_centre,
+      bison_intermediate_curvature_centre,
+      91e-22 W/m^2/Hz
+  )
+  noise gaussian(
+      sigma = bison_activity_interpolation(
+          bison_quiet_curvature_sigma,
+          bison_intermediate_curvature_sigma,
+          91e-22 W/m^2/Hz
+      )
+  ) assuming stat.bison_contrast_envelope
   select mask covariate bison_triplet_data["ell"] == 0
   derived from benchmark.bison_1985_2008_doppler
-  conditioned on bison_2009_interpolated_at_91_sfu requires calibration.bison_2009_peakbag, calibration.bison_2009_activity, regime.bison_2009_linear_activity
+  conditioned on bison_2009_interpolated_at_91_sfu requires calibration.bison_2009_peakbag,
+      calibration.bison_2009_activity,
+      regime.bison_2009_linear_activity
 }
 
 -- Two years centered 1996-07-18, wholly inside the Broomhall time span.
 inference bison_cycle2223_radial_curvature: Vector[bison_triplet_axes, Hz] {
-  value bison_spacing_curvature(bison_triplet_data["min2223_nu12"] * 1e-6 Hz, bison_triplet_data["min2223_nu15"] * 1e-6 Hz, bison_triplet_data["min2223_nu18"] * 1e-6 Hz)
-  noise gaussian(sigma = bison_curvature_sigma_upper(bison_triplet_data["min2223_sigma12"] * 1e-6 Hz, bison_triplet_data["min2223_sigma15"] * 1e-6 Hz, bison_triplet_data["min2223_sigma18"] * 1e-6 Hz)) assuming stat.bison_contrast_envelope
+  value bison_spacing_curvature(
+      bison_triplet_data["min2223_nu12"] * 1e-6 Hz,
+      bison_triplet_data["min2223_nu15"] * 1e-6 Hz,
+      bison_triplet_data["min2223_nu18"] * 1e-6 Hz
+  )
+  noise gaussian(
+      sigma = bison_curvature_sigma_upper(
+          bison_triplet_data["min2223_sigma12"] * 1e-6 Hz,
+          bison_triplet_data["min2223_sigma15"] * 1e-6 Hz,
+          bison_triplet_data["min2223_sigma18"] * 1e-6 Hz
+      )
+  ) assuming stat.bison_contrast_envelope
   select mask covariate bison_triplet_data["ell"] == 0
   derived from benchmark.bison_1985_2008_doppler
   conditioned on bison_2026_cycle2223_epoch requires calibration.bison_2026_minimum_peakbag

@@ -1,19 +1,41 @@
 -- Static Young–Laplace pressure and the Jurin rise in a circular capillary.
 -- For the cylindrical-tube equations, see Baek et al. (2021), Eqs. (6)–(8), doi:10.3390/app11083533.
-assumption regime.narrow_equilibrium_capillary: RegimeApproximation "A vertical circular tube is narrow relative to the capillary length, with hydrostatic equilibrium, uniform surface tension and a nearly spherical meniscus."
+assumption regime.narrow_equilibrium_capillary: RegimeApproximation
+    "A vertical circular tube is narrow relative to the capillary length, with hydrostatic equilibrium, uniform surface tension and a nearly spherical meniscus."
 
 -- Gas pressure minus liquid pressure for a wetting meniscus. The contact angle is measured through the liquid.
-def capillary_pressure(surface_tension: N/m, contact_cosine, radius: m): Pa = 2 * surface_tension * contact_cosine / radius
+def capillary_pressure(surface_tension: N/m, contact_cosine, radius: m): Pa =
+    2 * surface_tension * contact_cosine / radius
 
 -- Use liquid density minus gas density. The signed height is measured from the external liquid level.
-def equilibrium_capillary_height(surface_tension: N/m, contact_cosine, radius: m, density_contrast: kg/m^3, gravity: m/s^2): m = capillary_pressure(surface_tension, contact_cosine, radius) / (density_contrast * gravity)
+def equilibrium_capillary_height(surface_tension: N/m, contact_cosine, radius: m, density_contrast: kg/m^3, gravity: m/s^2): m =
+    capillary_pressure(surface_tension, contact_cosine, radius) / (density_contrast * gravity)
 
 -- The rise height determines gamma times cos(theta). Separate the factors using an independent input.
-def capillary_projected_tension(height: m, radius: m, density_contrast: kg/m^3, gravity: m/s^2): N/m = density_contrast * gravity * height * radius / 2
+def capillary_projected_tension(height: m, radius: m, density_contrast: kg/m^3, gravity: m/s^2): N/m =
+    density_contrast * gravity * height * radius / 2
 
-def capillary_bond_number(surface_tension: N/m, radius: m, density_contrast: kg/m^3, gravity: m/s^2): Dimensionless = density_contrast * gravity * radius^2 / surface_tension
+def capillary_bond_number(surface_tension: N/m, radius: m, density_contrast: kg/m^3, gravity: m/s^2): Dimensionless =
+    density_contrast * gravity * radius^2 / surface_tension
 
-claim capillary_height_recovers_projected_tension: forall surface_tension in (0 N/m, inf), forall contact_cosine in [-1, 1], forall radius in (0 m, inf), forall density_contrast in (0 kg/m^3, inf), forall gravity in (0 m/s^2, inf), capillary_projected_tension(equilibrium_capillary_height(surface_tension, contact_cosine, radius, density_contrast, gravity), radius, density_contrast, gravity) == surface_tension * contact_cosine
+claim capillary_height_recovers_projected_tension: forall surface_tension in (0 N/m, inf),
+    forall contact_cosine in [-1, 1],
+        forall radius in (0 m, inf),
+            forall density_contrast in (0 kg/m^3, inf),
+                forall gravity in (0 m/s^2, inf),
+                    capillary_projected_tension(
+                        equilibrium_capillary_height(
+                            surface_tension,
+                            contact_cosine,
+                            radius,
+                            density_contrast,
+                            gravity
+                        ),
+                        radius,
+                        density_contrast,
+                        gravity
+                    )
+                        == surface_tension * contact_cosine
   assuming regime.narrow_equilibrium_capillary
   expect conditional_result
   by exact_symbolic

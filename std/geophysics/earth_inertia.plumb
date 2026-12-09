@@ -1,13 +1,17 @@
 -- Dziewonski and Anderson (1981), doi:10.1016/0031-9201(81)90046-7, §3.1 (p. 300) and Table I (p. 308).
 import std.core
 
-role geophysics.spherical_earth_mass: kg "Mass assigned to the spherical Earth model through the surface ocean."
+role geophysics.spherical_earth_mass: kg
+    "Mass assigned to the spherical Earth model through the surface ocean."
 
-assumption regime.prem_spherical_earth: RegimeApproximation "Integrate the tabulated radial density as a spherical Earth through the surface ocean."
+assumption regime.prem_spherical_earth: RegimeApproximation
+    "Integrate the tabulated radial density as a spherical Earth through the surface ocean."
 
-assumption regime.chambat_spherical_reduction: RegimeApproximation "Use the atmosphere-free spherical-equivalent inertia reduced from geodesy and precession."
+assumption regime.chambat_spherical_reduction: RegimeApproximation
+    "Use the atmosphere-free spherical-equivalent inertia reduced from geodesy and precession."
 
-convention prem_1981_radius: km = 6371 km "PREM Section 3.1 adopted radius and Table I radial normalization."
+convention prem_1981_radius: km = 6371 km
+    "PREM Section 3.1 adopted radius and Table I radial normalization."
 
 def prem_1981_mass_target = 5.974e24 kg
 
@@ -30,9 +34,21 @@ table prem_1981_density_coefficients(inner_km, outer_km, c0, c1, c2, c3)
   | ocean => 6368, 6371, 1.02, 0, 0, 0
 
 -- Integrate each polynomial on its own interval, without smoothing density steps.
-def prem_radial_primitive(x, n, c0, c1, c2, c3): Dimensionless = c0 * x^(n + 1) / (n + 1) + c1 * x^(n + 2) / (n + 2) + c2 * x^(n + 3) / (n + 3) + c3 * x^(n + 4) / (n + 4)
+def prem_radial_primitive(x, n, c0, c1, c2, c3): Dimensionless =
+    c0 * x^(n + 1) / (n + 1)
+        + c1 * x^(n + 2) / (n + 2)
+        + c2 * x^(n + 3) / (n + 3)
+        + c3 * x^(n + 4) / (n + 4)
 
-def prem_density_moment(n): kg/m^3 = sum(layer in prem_1981_density_coefficients, let lower = layer["inner_km"] * 1 km / prem_1981_radius in let upper = layer["outer_km"] * 1 km / prem_1981_radius in prem_radial_primitive(upper, n, layer["c0"], layer["c1"], layer["c2"], layer["c3"]) - prem_radial_primitive(lower, n, layer["c0"], layer["c1"], layer["c2"], layer["c3"])) * 1000 kg/m^3
+def prem_density_moment(n): kg/m^3 =
+    sum(
+        layer in prem_1981_density_coefficients,
+        let lower = layer["inner_km"] * 1 km / prem_1981_radius in
+        let upper = layer["outer_km"] * 1 km / prem_1981_radius in
+        prem_radial_primitive(upper, n, layer["c0"], layer["c1"], layer["c2"], layer["c3"])
+            - prem_radial_primitive(lower, n, layer["c0"], layer["c1"], layer["c2"], layer["c3"])
+    )
+        * 1000 kg/m^3
 
 def prem_1981_mass: kg = 4 * pi * prem_1981_radius^3 * prem_density_moment(2)
 

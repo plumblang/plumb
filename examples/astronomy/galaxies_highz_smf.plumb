@@ -1,9 +1,16 @@
 import std.astronomy.galaxies.highz_smf
-import std.astronomy.galaxies.stellar_mass_function (galaxy.stellar_density_per_ln_mass, stellar_density_per_decade)
+import std.astronomy.galaxies.stellar_mass_function (
+    galaxy.stellar_density_per_ln_mass,
+    stellar_density_per_decade
+)
 import std.astronomy.galaxies.zfourge_2014 (zfourge_2014_total_smf_z020_z050)
 
 -- The highest-redshift vector and published per-dex table describe the same bins.
-claim highest_shell_per_dex: sum(bin in zfourge_z250_z300_table, abs(log10(stellar_density_per_decade(bin["observed_per_ln"]) / 1 Mpc^-3) - bin["log10_phi_dex"])) < 0.005
+claim highest_shell_per_dex: sum(
+    bin in zfourge_z250_z300_table,
+    abs(log10(stellar_density_per_decade(bin["observed_per_ln"]) / 1 Mpc^-3) - bin["log10_phi_dex"])
+)
+    < 0.005
   expect conditional_result
   by interval_enclosure
 
@@ -28,7 +35,7 @@ theory zfourge_fixed_hod_covariance extends zfourge_trial_shape {
 -- Replay the seven quadratic forms with a synthetic mass-dependent curve.
 compare synthetic_covariance_replay: zfourge_total_smf_z050_z075 ~ zfourge_fixed_hod_covariance
   at amplitude = 1
-  accept 121.050 <= chi2 <= 121.052
+  accept 121.05 <= chi2 <= 121.052
   expect compared
   by gaussian_ldlt
 
@@ -48,7 +55,8 @@ theory zfourge_adjacent_shells extends zfourge_fixed_hod_covariance {
   predict galaxy.stellar_density_per_ln_mass(log_mass) = amplitude * trial_density(log_mass)
 }
 
-compare cross_shells_need_covariance: zfourge_2014_total_smf_z020_z050, zfourge_total_smf_z050_z075 ~ zfourge_adjacent_shells
+compare cross_shells_need_covariance: zfourge_2014_total_smf_z020_z050,
+    zfourge_total_smf_z050_z075 ~ zfourge_adjacent_shells
   at amplitude = 1
   accept chi2 <= 130
   expect blocked unknown_dataset_dependence
@@ -62,7 +70,7 @@ compare released_quadratic_z075_z100: zfourge_total_smf_z075_z100 ~ zfourge_fixe
 
 compare released_quadratic_z100_z125: zfourge_total_smf_z100_z125 ~ zfourge_fixed_hod_covariance
   at amplitude = 1
-  accept 389.120 <= chi2 <= 389.121
+  accept 389.12 <= chi2 <= 389.121
   expect compared
   by gaussian_ldlt
 
@@ -94,7 +102,10 @@ compare released_quadratic_z250_z300: zfourge_total_smf_z250_z300 ~ zfourge_fixe
 prediction fitted_hod: Vector[zfourge_z050_z075_axes, Mpc^-3] {
   value zfourge_z050_z075_table["hod_per_ln"]
   derived from zfourge_catalogue
-  assuming ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness, stat.zfourge_hod_covariance
+  assuming ontology.zfourge_volume,
+      calibration.zfourge_stellar_mass,
+      regime.zfourge_completeness,
+      stat.zfourge_hod_covariance
 }
 
 compare fitted_hod_reuses_galaxies: zfourge_total_smf_z050_z075 ~ fitted_hod

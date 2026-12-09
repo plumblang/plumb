@@ -7,9 +7,11 @@ roles muonic_h {
   hyperfine: eV "2S1/2 triplet minus singlet energy."
 }
 
-assumption ontology.crema_2013_levels: PhysicalOntology "Muonic hydrogen fine structure, hyperfine structure and 2P mixing of Eq. (4)."
+assumption ontology.crema_2013_levels: PhysicalOntology
+    "Muonic hydrogen fine structure, hyperfine structure and 2P mixing of Eq. (4)."
 
-assumption ontology.crema_2013_structure: PhysicalOntology "Bound-state QED and the 2013 dispersive proton two-photon exchange correction."
+assumption ontology.crema_2013_structure: PhysicalOntology
+    "Bound-state QED and the 2013 dispersive proton two-photon exchange correction."
 
 -- Eqs. (2)–(3), water-line calibration. Singlet: 1.00 GHz statistical, 0.30 GHz
 -- systematic; triplet: 0.57 and 0.30 GHz. Use each reported total marginal once.
@@ -36,13 +38,18 @@ measurement crema_2013_triplet: proton.muonic_triplet = crema_t +- crema_t_error
 -- 8.8123(2) and 3.2480(2) meV. Both offsets depend on 2P hyperfine structure.
 def crema_frequency_scale = 241.79893 GHz / millielectronvolt
 
-def crema_lamb_from_lines(s: GHz, t: GHz): eV = (s + 3 * t) / (4 * crema_frequency_scale) - 8.8123 * millielectronvolt
+def crema_lamb_from_lines(s: GHz, t: GHz): eV =
+    (s + 3 * t) / (4 * crema_frequency_scale) - 8.8123 * millielectronvolt
 
-def crema_hfs_from_lines(s: GHz, t: GHz): eV = (s - t) / crema_frequency_scale + 3.248 * millielectronvolt
+def crema_hfs_from_lines(s: GHz, t: GHz): eV =
+    (s - t) / crema_frequency_scale + 3.248 * millielectronvolt
 
-def crema_triplet_from_levels(lamb: eV, hfs: eV): GHz = crema_frequency_scale * (lamb + 8.8123 * millielectronvolt - (hfs - 3.248 * millielectronvolt) / 4)
+def crema_triplet_from_levels(lamb: eV, hfs: eV): GHz =
+    crema_frequency_scale
+        * (lamb + 8.8123 * millielectronvolt - (hfs - 3.248 * millielectronvolt) / 4)
 
-def crema_singlet_from_levels(lamb: eV, hfs: eV): GHz = crema_triplet_from_levels(lamb, hfs) + crema_frequency_scale * (hfs - 3.248 * millielectronvolt)
+def crema_singlet_from_levels(lamb: eV, hfs: eV): GHz =
+    crema_triplet_from_levels(lamb, hfs) + crema_frequency_scale * (hfs - 3.248 * millielectronvolt)
 
 -- Eqs. (5)–(6) are published projections of the same two lines.
 inference crema_2013_lamb: muonic_h.lamb = 0.2023706 +- 2.3e-6 eV {
@@ -74,7 +81,8 @@ def crema_tpe = (0.0295 - 0.0048 - 0.0042 + 0.0127) * millielectronvolt
 
 def crema_tpe_sigma = 0.002 * millielectronvolt
 
-def crema_lamb_theory(r: m): eV = crema_point_qed - crema_size_coefficient * (r / femtometre)^2 + crema_tpe
+def crema_lamb_theory(r: m): eV =
+    crema_point_qed - crema_size_coefficient * (r / femtometre)^2 + crema_tpe
 
 -- Positive-radius branch of Eq. (7) using central theory inputs.
 def crema_radius_squared(lamb: eV) = (crema_point_qed + crema_tpe - lamb) / crema_size_coefficient
@@ -87,13 +95,15 @@ def crema_radius_sigma = 0.00039 * femtometre
 inference crema_2013_radius: proton.charge_radius = crema_radius_centre +- crema_radius_sigma {
   assuming stat.radius_marginal
   derived from crema_2013_lamb
-  conditioned on crema_2013_lamb_fit requires ontology.crema_2013_levels, ontology.crema_2013_structure
+  conditioned on crema_2013_lamb_fit requires ontology.crema_2013_levels,
+      ontology.crema_2013_structure
 }
 
 -- Pachucki et al., Rev. Mod. Phys. 96, 015001 (2024), Table I, muonic H column.
 -- Revised point-nucleus QED 206.0344(3) meV, slope −5.2259 meV/fm², and residual
 -- nuclear structure 0.0289(25) meV, including higher-order exchange contributions.
-assumption ontology.pachucki_2024_muonic_levels: PhysicalOntology "2024 Lamb-shift corrections for point and extended protons."
+assumption ontology.pachucki_2024_muonic_levels: PhysicalOntology
+    "2024 Lamb-shift corrections for point and extended protons."
 
 def pachucki_radius_squared(lamb: eV) = (206.0344 + 0.0289 - lamb / millielectronvolt) / 5.2259
 
@@ -104,7 +114,8 @@ def pachucki_radius_sigma = 0.00039 * femtometre
 inference pachucki_2024_muonic_radius: proton.charge_radius = pachucki_radius_centre +- pachucki_radius_sigma {
   assuming stat.radius_marginal
   derived from crema_2013_lamb
-  conditioned on pachucki_muonic_lamb_fit requires ontology.crema_2013_levels, ontology.pachucki_2024_muonic_levels
+  conditioned on pachucki_muonic_lamb_fit requires ontology.crema_2013_levels,
+      ontology.pachucki_2024_muonic_levels
 }
 
 -- Antognini et al. (2013), Eqs. (9)–(11). The Zemach radius is the first
@@ -112,17 +123,22 @@ inference pachucki_2024_muonic_radius: proton.charge_radius = pachucki_radius_ce
 -- distinct from the electric RMS radius. The 22.9763(15) meV intercept includes
 -- the small electric-radius term at the reference radius; the slope is 0.1621(10)
 -- meV/fm. The 0.0080(26) meV polarizability comes from polarized structure functions.
-def crema_hfs_theory(zemach: m): eV = (22.9763 - 0.1621 * zemach / femtometre + 0.008) * millielectronvolt
+def crema_hfs_theory(zemach: m): eV =
+    (22.9763 - 0.1621 * zemach / femtometre + 0.008) * millielectronvolt
 
 def crema_zemach_centre = 1.082 * femtometre
 
-def crema_zemach_from_hfs(hfs: eV): m = (22.9763 + 0.008 - hfs / millielectronvolt) / 0.1621 * femtometre
+def crema_zemach_from_hfs(hfs: eV): m =
+    (22.9763 + 0.008 - hfs / millielectronvolt) / 0.1621 * femtometre
 
-assumption ontology.crema_hfs_structure: PhysicalOntology "2013 Zemach and spin-dependent polarizability terms in the muonic 2S hyperfine splitting."
+assumption ontology.crema_hfs_structure: PhysicalOntology
+    "2013 Zemach and spin-dependent polarizability terms in the muonic 2S hyperfine splitting."
 
 -- Rectangular acceptance in the original frequencies maps to two intersecting
 -- strips in level space. This construction uses only marginal budgets and the
 -- central 2P offsets; it imposes no independence or joint coverage probability.
-def singlet_pull_at_levels(lamb: eV, hfs: eV) = (crema_singlet_from_levels(lamb, hfs) - crema_s) / crema_s_error
+def singlet_pull_at_levels(lamb: eV, hfs: eV) =
+    (crema_singlet_from_levels(lamb, hfs) - crema_s) / crema_s_error
 
-def triplet_pull_at_levels(lamb: eV, hfs: eV) = (crema_triplet_from_levels(lamb, hfs) - crema_t) / crema_t_error
+def triplet_pull_at_levels(lamb: eV, hfs: eV) =
+    (crema_triplet_from_levels(lamb, hfs) - crema_t) / crema_t_error

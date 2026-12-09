@@ -19,8 +19,10 @@ assumptions CalibrationAndInstrument {
   -- Recoil gives alpha^2 = (2 * R_inf / c) * (m_atom / m_e) * (h / m_atom).
   calibration.recoil_alpha_inputs "Adjusted Rydberg constant and atomic masses"
   -- The fitted transitions use calculated sensitivity coefficients q.
-  calibration.many_multiplet_lab_wavelengths "Laboratory wavelengths and many-multiplet sensitivities"
-  calibration.yb_ion_sensitivity_coefficients "Calculated sensitivities of the 171Yb+ E3 and E2 clock transitions to alpha."
+  calibration.many_multiplet_lab_wavelengths
+      "Laboratory wavelengths and many-multiplet sensitivities"
+  calibration.yb_ion_sensitivity_coefficients
+      "Calculated sensitivities of the 171Yb+ E3 and E2 clock transitions to alpha."
 }
 
 assumptions PhysicalOntology {
@@ -32,13 +34,15 @@ assumptions StatisticalModel {
   stat.alpha_gaussian "Gaussian standard uncertainty as published."
   -- Neglect common Rydberg and electron-mass inputs below 2e-9 on 1 / alpha.
   stat.alpha_recoil_independent "Independent caesium and rubidium recoils"
-  stat.he0515_espresso_gaussian "Gaussian summary treating the statistical and systematic standard uncertainties as independent, following the quadrature combination in Murphy et al. (2022), Fig. 11."
+  stat.he0515_espresso_gaussian
+      "Gaussian summary treating the statistical and systematic standard uncertainties as independent, following the quadrature combination in Murphy et al. (2022), Fig. 11."
 }
 
 assumptions RegimeApproximation {
   -- Extrapolate to z = 0 with dz / dt = -(1 + z) * H.
   regime.alpha_log_slope_today "Unscreened logarithmic alpha evolution today"
-  regime.he0515_terrestrial_isotopes "The fiducial ESPRESSO fit uses terrestrial isotopic abundances. The reported error budget excludes abundance variations (Murphy et al. 2022, Sec. 4.3.6)."
+  regime.he0515_terrestrial_isotopes
+      "The fiducial ESPRESSO fit uses terrestrial isotopic abundances. The reported error budget excludes abundance variations (Murphy et al. 2022, Sec. 4.3.6)."
 }
 
 -- Parker et al. (2018, Science 360, 191): Cs recoil, 1 / alpha = 137.035999046(27).
@@ -84,13 +88,16 @@ compare cs_vs_rb_recoil_alpha: parker_2018_alpha_inv, morel_2020_alpha_inv ~ uni
   expect conflict certified_enclosure
   by consistency_graph
 
-compare rb_recoil_vs_electron_moment_alpha: morel_2020_alpha_inv, fan_2023_alpha_inv ~ universal_alpha_qed
+compare rb_recoil_vs_electron_moment_alpha: morel_2020_alpha_inv,
+    fan_2023_alpha_inv ~ universal_alpha_qed
   accept chi2 <= 25
   expect compared
   by consistency_graph
 
 -- No single alpha fits all three within the 5-sigma budget; the minimal conflict core is the recoil pair.
-compare alpha_triad: parker_2018_alpha_inv, morel_2020_alpha_inv, fan_2023_alpha_inv ~ universal_alpha_qed
+compare alpha_triad: parker_2018_alpha_inv,
+    morel_2020_alpha_inv,
+    fan_2023_alpha_inv ~ universal_alpha_qed
   accept chi2 <= 25
   assuming stat.alpha_recoil_independent
   expect conflict certified_enclosure
@@ -109,7 +116,9 @@ def he0515_absorber_redshift: Dimensionless = 1.1508
 
 -- The systematic standard uncertainty combines redispersion, alternative profile fits,
 -- and minimizer convergence tests in Secs. 4.2.1–4.2.3.
-nuisance he0515_espresso_systematic: Dimensionless ~ gaussian(sigma = 0.43e-6) assuming stat.he0515_espresso_gaussian
+nuisance he0515_espresso_systematic: Dimensionless ~ gaussian(
+    sigma = 0.43e-6
+) assuming stat.he0515_espresso_gaussian
 
 inference espresso_he0515_alpha: atomic.alpha_ratio_espresso {
   value 1.31e-6
@@ -125,7 +134,9 @@ inference espresso_he0515_alpha: atomic.alpha_ratio_espresso {
 -- alpha drift is its interpretation using the transitions' relative sensitivity.
 inference filzinger_2023_alpha_drift: atomic.alpha_drift = 1.8e-19 +- 2.5e-19 yr^-1 {
   assuming stat.alpha_gaussian
-  derived from benchmark.filzinger_2023_e3_e2_series, benchmark.ptb_yb_e3_e2_2016_2020, benchmark.ptb_yb_e3_e2_2020_2022
+  derived from benchmark.filzinger_2023_e3_e2_series,
+      benchmark.ptb_yb_e3_e2_2016_2020,
+      benchmark.ptb_yb_e3_e2_2020_2022
   conditioned on yb_clock_ratio_response requires calibration.yb_ion_sensitivity_coefficients
 }
 
@@ -139,7 +150,10 @@ compare clock_summary_requires_ion_sensitivities: filzinger_2023_alpha_drift ~ c
   by gaussian_ldlt
 
 -- Delta alpha / alpha = zeta * ln(1 + z) and dz / dt = -(1 + z) * H give (d alpha / dt) / alpha = -zeta * H0 at z = 0.
-rule alpha_drift_from_log_slope: (atomic.alpha_log_slope, cosmo.hubble_constant) -> atomic.alpha_drift
+rule alpha_drift_from_log_slope: (
+    atomic.alpha_log_slope,
+    cosmo.hubble_constant
+) -> atomic.alpha_drift
   grants regime.alpha_log_slope_today
   = -alpha_log_slope * hubble_constant
 

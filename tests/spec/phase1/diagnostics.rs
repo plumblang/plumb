@@ -1,5 +1,5 @@
 use crate::support::Case;
-use crate::support::edit::{delete_line, replace_in};
+use crate::support::edit::replace_in;
 use crate::support::fixtures::{files_with_extension, overlaps, repo_root, ui_expectation};
 use plumb::syntax::diag::Code;
 use std::fs;
@@ -67,7 +67,11 @@ fn shared_nuisance_inside_covariance_is_double_counted() {
 fn prediction_without_derived_from_has_no_lineage() {
     let base = Case::example("particle/muon_g2.plumb");
     base.check().assert_clean().assert_has_findings();
-    let orphan = base.edit(delete_line("a_mu_sm_2020", "derived from"));
+    let orphan = base.edit(replace_in(
+        "a_mu_sm_2020",
+        "  derived from benchmark.alpha_and_lepton_masses,\n      benchmark.qed_wp20,\n      benchmark.ew_wp20,\n      benchmark.hlbl_wp20,\n      benchmark.hvp_lo_dispersive_wp20\n",
+        "",
+    ));
     orphan
         .check()
         .assert_code_at(Code::PredictionWithoutLineage, "a_mu_sm_2020");

@@ -5,9 +5,11 @@
 -- The matching v1 deposit is CC BY 4.0 (https://doi.org/10.5281/zenodo.16284118).
 import std.astronomy.galaxies.rotation (kinematics.v_flat)
 
-assumption calibration.sparc_tilted_disk_curve: CalibrationAndInstrument "Use the published SPARC deprojected H I tracer rotation curve at its adopted orientation and distance. Ring errors account for the fit and kinematic asymmetry under that geometry."
+assumption calibration.sparc_tilted_disk_curve: CalibrationAndInstrument
+    "Use the published SPARC deprojected H I tracer rotation curve at its adopted orientation and distance. Ring errors account for the fit and kinematic asymmetry under that geometry."
 
-assumption regime.sparc_outer_flat_selection: RegimeApproximation "Lelli et al. (2016), ApJL 816 L14, section 2.2. Start at the two outer rows in radius order, update the mean while each successive inward row is within five percent of it, and require at least three rows."
+assumption regime.sparc_outer_flat_selection: RegimeApproximation
+    "Lelli et al. (2016), ApJL 816 L14, section 2.2. Start at the two outer rows in radius order, update the mean while each successive inward row is within five percent of it, and require at least three rows."
 
 -- Every supplied radius for both galaxies. Radii are kpc at the release distances.
 -- Vobs is an in-plane gas rotation estimate. Vgas, Vdisk and Vbul are signed
@@ -45,19 +47,54 @@ def sparc_ugc6930_distance_error = 2.5 Mpc
 def sparc_ugc6930_published_flat_speed = 107.2 km/s
 
 -- Order by the catalogue's numeric radius column at the fixed release distance.
-def sparc_outer_ring_count(ugc, radius_kpc): Dimensionless = sum(row in sparc_rotation_samples, if row["ugc"] == ugc and radius_kpc < row["radius_kpc"] then 1 else 0)
+def sparc_outer_ring_count(ugc, radius_kpc): Dimensionless =
+    sum(
+        row in sparc_rotation_samples,
+        if row["ugc"] == ugc and radius_kpc < row["radius_kpc"] then 1 else 0
+    )
 
-def sparc_outer_ring_mean(ugc, radius_kpc): km/s = sum(row in sparc_rotation_samples, (if row["ugc"] == ugc and radius_kpc < row["radius_kpc"] then 1 else 0) * row["vobs_kms"]) * 1 km/s / sparc_outer_ring_count(ugc, radius_kpc)
+def sparc_outer_ring_mean(ugc, radius_kpc): km/s =
+    sum(
+        row in sparc_rotation_samples,
+        (if row["ugc"] == ugc and radius_kpc < row["radius_kpc"] then 1 else 0) * row["vobs_kms"]
+    )
+        * 1 km/s
+        / sparc_outer_ring_count(ugc, radius_kpc)
 
-def sparc_inward_step_failed(ugc, radius_kpc, rotation: km/s): Dimensionless = if sparc_outer_ring_count(ugc, radius_kpc) < 2 then 0 else let outer_mean = sparc_outer_ring_mean(ugc, radius_kpc) in if abs(rotation - outer_mean) > outer_mean / 20 then 1 else 0
+def sparc_inward_step_failed(ugc, radius_kpc, rotation: km/s): Dimensionless =
+    if sparc_outer_ring_count(ugc, radius_kpc) < 2 then
+        0
+    else
+        let outer_mean = sparc_outer_ring_mean(ugc, radius_kpc) in
+        if abs(rotation - outer_mean) > outer_mean / 20 then 1 else 0
 
 -- Verify each accepted step in the proposed suffix, then its first rejected ring.
-def sparc_failed_steps_outside(ugc, stop_radius_kpc): Dimensionless = sum(row in sparc_rotation_samples, if row["ugc"] == ugc and stop_radius_kpc < row["radius_kpc"] then sparc_inward_step_failed(ugc, row["radius_kpc"], row["vobs_kms"] * 1 km/s) else 0)
+def sparc_failed_steps_outside(ugc, stop_radius_kpc): Dimensionless =
+    sum(
+        row in sparc_rotation_samples,
+        if row["ugc"] == ugc and stop_radius_kpc < row["radius_kpc"] then
+            sparc_inward_step_failed(ugc, row["radius_kpc"], row["vobs_kms"] * 1 km/s)
+        else
+            0
+    )
 
-def sparc_stop_ring_failed(ugc, stop_radius_kpc): Dimensionless = sum(row in sparc_rotation_samples, if row["ugc"] == ugc and stop_radius_kpc == row["radius_kpc"] then sparc_inward_step_failed(ugc, row["radius_kpc"], row["vobs_kms"] * 1 km/s) else 0)
+def sparc_stop_ring_failed(ugc, stop_radius_kpc): Dimensionless =
+    sum(
+        row in sparc_rotation_samples,
+        if row["ugc"] == ugc and stop_radius_kpc == row["radius_kpc"] then
+            sparc_inward_step_failed(ugc, row["radius_kpc"], row["vobs_kms"] * 1 km/s)
+        else
+            0
+    )
 
 -- A zero-radius stop represents a curve that accepted all rings.
-def sparc_flat_speed_at_cut(ugc, stop_radius_kpc): km/s = if sparc_outer_ring_count(ugc, stop_radius_kpc) >= 3 and sparc_failed_steps_outside(ugc, stop_radius_kpc) == 0 and (stop_radius_kpc == 0 or sparc_stop_ring_failed(ugc, stop_radius_kpc) == 1) then sparc_outer_ring_mean(ugc, stop_radius_kpc) else 1 km/s / 0
+def sparc_flat_speed_at_cut(ugc, stop_radius_kpc): km/s =
+    if sparc_outer_ring_count(ugc, stop_radius_kpc) >= 3
+        and sparc_failed_steps_outside(ugc, stop_radius_kpc) == 0
+        and (stop_radius_kpc == 0 or sparc_stop_ring_failed(ugc, stop_radius_kpc) == 1) then
+        sparc_outer_ring_mean(ugc, stop_radius_kpc)
+    else
+        1 km/s / 0
 
 -- The reported uncertainty is carried on this catalogue entry only. No independent
 -- likelihood for the tabulated summary and the constituent rings is available.
@@ -71,7 +108,9 @@ inference sparc_ugc6930_reported_flat_speed: kinematics.v_flat {
   value sparc_ugc6930_published_flat_speed
   noise gaussian(sigma = 5.1 km/s) assuming stat.sparc_flat_catalogue_summary
   derived from sparc_ugc6930_hi_input
-  conditioned on sparc_flat_tabulation requires calibration.sparc_tilted_disk_curve, regime.sparc_outer_flat_selection
+  conditioned on sparc_flat_tabulation requires calibration.sparc_tilted_disk_curve,
+      regime.sparc_outer_flat_selection
 }
 
-assumption stat.sparc_flat_catalogue_summary: StatisticalModel "Represent the printed Table 1 speed and error as one Gaussian marginal. It shares the original H I data with the constituent rings."
+assumption stat.sparc_flat_catalogue_summary: StatisticalModel
+    "Represent the printed Table 1 speed and error as one Gaussian marginal. It shares the original H I data with the constituent rings."

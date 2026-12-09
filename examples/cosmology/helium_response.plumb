@@ -9,7 +9,9 @@ theory standard_neutron_bbn {
 }
 
 -- Sec. 3 quotes Delta Y_p = 0.0021 for a 10 s lifetime shift, rounded to four decimals.
-claim published_ten_second_shift: 0.00205 < yeh_2023_helium(888.4 s) - yeh_2023_helium(878.4 s) < 0.00215
+claim published_ten_second_shift: 0.00205
+    < yeh_2023_helium(888.4 s) - yeh_2023_helium(878.4 s)
+    < 0.00215
   assuming ontology.sbbn_beta_decay, regime.yeh_2023_local_helium
   expect conditional_result
   by exact_rational

@@ -1,5 +1,10 @@
 import std.astronomy.supernovae.host_environment
-import std.astronomy.supernovae.tripp_standardization (sn.des_mass_step, des_sn5yr_gamma, calibration.des_sn5yr_bbc, stat.des_sn5yr_p21)
+import std.astronomy.supernovae.tripp_standardization (
+    sn.des_mass_step,
+    des_sn5yr_gamma,
+    calibration.des_sn5yr_bbc,
+    stat.des_sn5yr_p21
+)
 
 theory local_populations {
   high_ssfr_mb: mag
@@ -32,7 +37,8 @@ compare joint_host_mass_at_fit: rigault_joint_mass_step ~ joint_host_populations
   expect compared
   by gaussian_ldlt
 
-compare shared_environment_fit: rigault_joint_local_step, rigault_joint_mass_step ~ joint_host_populations
+compare shared_environment_fit: rigault_joint_local_step,
+    rigault_joint_mass_step ~ joint_host_populations
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
@@ -116,12 +122,14 @@ compare des_nominal_and_g10_share_events: des_sn5yr_gamma, des_sn5yr_g10_gamma ~
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
-compare des_nominal_and_bs21_share_events: des_sn5yr_gamma, des_sn5yr_bs21_gamma ~ des_mass_under_p21
+compare des_nominal_and_bs21_share_events: des_sn5yr_gamma,
+    des_sn5yr_bs21_gamma ~ des_mass_under_p21
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
-compare des_g10_and_bs21_share_events: des_sn5yr_g10_gamma, des_sn5yr_bs21_gamma ~ des_mass_under_g10
+compare des_g10_and_bs21_share_events: des_sn5yr_g10_gamma,
+    des_sn5yr_bs21_gamma ~ des_mass_under_g10
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt

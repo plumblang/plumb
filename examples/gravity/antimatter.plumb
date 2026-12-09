@@ -41,7 +41,8 @@ compare negative_mass_ratio: base_2022_antiproton_qm ~ reversed_charge_and_mass
 
 theory neutral_free_fall {
   acceleration_ratio
-  predict gravity.antihydrogen_downward_acceleration = acceleration_ratio * alpha_g_reference_acceleration
+  predict gravity.antihydrogen_downward_acceleration =
+      acceleration_ratio * alpha_g_reference_acceleration
     assuming regime.alpha_g_release_template
 }
 
@@ -87,7 +88,8 @@ compare clock_bound_without_free_fall_bridge: alpha_g_2023_antihydrogen_accelera
   expect blocked missing_bridge
   by gaussian_ldlt
 
-assumption ontology.antimatter_clock_free_fall_equality: PhysicalOntology "Hypothetical equality between the signed BASE solar clock excess and the fractional antihydrogen free-fall excess in Earth's field."
+assumption ontology.antimatter_clock_free_fall_equality: PhysicalOntology
+    "Hypothetical equality between the signed BASE solar clock excess and the fractional antihydrogen free-fall excess in Earth's field."
 
 theory equal_clock_and_free_fall_excess {
   excess

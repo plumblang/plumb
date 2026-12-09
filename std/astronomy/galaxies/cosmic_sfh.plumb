@@ -4,32 +4,51 @@ import std.astronomy.supernovae.ia_rates_dtd (madau_fragos_sfr)
 -- Eq. (15), §3.1 and Fig. 8. Madau & Fragos (2017), doi:10.3847/1538-4357/aa6af9,
 -- arXiv:1606.07887v2, §2 and Eq. (1). The two fits share part of the input census.
 roles galaxy {
-  salpeter_sfr_density_z2: Msun/yr/Mpc^3 "Comoving rate of initially formed stellar mass at z = 2 on the Salpeter scale."
-  kroupa_sfr_density_z2: Msun/yr/Mpc^3 "Comoving rate of initially formed stellar mass at z = 2 on the Kroupa scale."
-  chabrier_sfr_density_z2: Msun/yr/Mpc^3 "Comoving rate of initially formed stellar mass at z = 2 on the Chabrier scale."
-  driver_log_sfr_density "Log10 of Driver Table 4 SFR density at h70 = 1, in solar masses per year per comoving cubic megaparsec."
-  driver_log_mass_density "Log10 of Driver Table 5 surviving stellar mass density at h70 = 1, in solar masses per comoving cubic megaparsec."
+  salpeter_sfr_density_z2: Msun/yr/Mpc^3
+      "Comoving rate of initially formed stellar mass at z = 2 on the Salpeter scale."
+  kroupa_sfr_density_z2: Msun/yr/Mpc^3
+      "Comoving rate of initially formed stellar mass at z = 2 on the Kroupa scale."
+  chabrier_sfr_density_z2: Msun/yr/Mpc^3
+      "Comoving rate of initially formed stellar mass at z = 2 on the Chabrier scale."
+  driver_log_sfr_density
+      "Log10 of Driver Table 4 SFR density at h70 = 1, in solar masses per year per comoving cubic megaparsec."
+  driver_log_mass_density
+      "Log10 of Driver Table 5 surviving stellar mass density at h70 = 1, in solar masses per comoving cubic megaparsec."
 }
 
-assumption calibration.sfh_uv_ir: CalibrationAndInstrument "Use the Madau–Dickinson Salpeter 0.1–100 solar mass continuous-SFR calibration (FUV 1.15e-28 per erg/s/Hz at 1500 Å and IR 4.5e-44 per erg/s), with survey-specific dust corrections from UV slopes, SED modelling or IR/FUV ratios. The Madau–Fragos update includes newer high-redshift UV reductions."
-assumption regime.sfh_uv_completeness: RegimeApproximation "Use the published UV/IR luminosity-function completeness and faint-end integrations. Madau–Dickinson use a 0.03 L-star threshold. Madau–Fragos distinguish the fiducial fit from a separate high-SFR extrapolation for UV sources between -17 and -15 mag."
-assumption ontology.sfh_salpeter: PhysicalOntology "Use the Salpeter IMF for initially formed mass."
-assumption ontology.sfh_kroupa: PhysicalOntology "Use the Kroupa IMF for initially formed mass. Madau–Fragos applied a factor of 0.66 to their fitted Salpeter normalization."
-assumption ontology.sfh_chabrier: PhysicalOntology "Use the Chabrier IMF for initially formed mass."
-assumption regime.sfh_imf_conversion: RegimeApproximation "Use the constant SFR conversion in Madau–Dickinson §3.1 for a matched luminosity calibration. Their Chabrier-to-Salpeter ratio is 0.63 and their Kroupa-to-Salpeter ratio is 0.67. These SFR ratios do not convert surviving stellar masses or reconcile differences in the two redshift fits."
+assumption calibration.sfh_uv_ir: CalibrationAndInstrument
+    "Use the Madau–Dickinson Salpeter 0.1–100 solar mass continuous-SFR calibration (FUV 1.15e-28 per erg/s/Hz at 1500 Å and IR 4.5e-44 per erg/s), with survey-specific dust corrections from UV slopes, SED modelling or IR/FUV ratios. The Madau–Fragos update includes newer high-redshift UV reductions."
 
-def madau_dickinson_sfr(z): Msun/yr/Mpc^3 = 0.015 Msun/yr/Mpc^3 * (1 + z)^2.7 / (1 + ((1 + z) / 2.9)^5.6)
+assumption regime.sfh_uv_completeness: RegimeApproximation
+    "Use the published UV/IR luminosity-function completeness and faint-end integrations. Madau–Dickinson use a 0.03 L-star threshold. Madau–Fragos distinguish the fiducial fit from a separate high-SFR extrapolation for UV sources between -17 and -15 mag."
+
+assumption ontology.sfh_salpeter: PhysicalOntology "Use the Salpeter IMF for initially formed mass."
+
+assumption ontology.sfh_kroupa: PhysicalOntology
+    "Use the Kroupa IMF for initially formed mass. Madau–Fragos applied a factor of 0.66 to their fitted Salpeter normalization."
+
+assumption ontology.sfh_chabrier: PhysicalOntology "Use the Chabrier IMF for initially formed mass."
+
+assumption regime.sfh_imf_conversion: RegimeApproximation
+    "Use the constant SFR conversion in Madau–Dickinson §3.1 for a matched luminosity calibration. Their Chabrier-to-Salpeter ratio is 0.63 and their Kroupa-to-Salpeter ratio is 0.67. These SFR ratios do not convert surviving stellar masses or reconcile differences in the two redshift fits."
+
+def madau_dickinson_sfr(z): Msun/yr/Mpc^3 =
+    0.015 Msun/yr/Mpc^3 * (1 + z)^2.7 / (1 + ((1 + z) / 2.9)^5.6)
 
 prediction madau_dickinson_z2: galaxy.salpeter_sfr_density_z2 {
   value madau_dickinson_sfr(2)
   derived from benchmark.madau_dickinson_2014_sfh
-  conditioned on madau_dickinson_sfh requires ontology.sfh_salpeter, calibration.sfh_uv_ir, regime.sfh_uv_completeness
+  conditioned on madau_dickinson_sfh requires ontology.sfh_salpeter,
+      calibration.sfh_uv_ir,
+      regime.sfh_uv_completeness
 }
 
 prediction madau_fragos_z2: galaxy.kroupa_sfr_density_z2 {
   value madau_fragos_sfr(2)
   derived from benchmark.madau_dickinson_2014_sfh, benchmark.madau_fragos_2017_sfh
-  conditioned on madau_fragos_sfh requires ontology.sfh_kroupa, calibration.sfh_uv_ir, regime.sfh_uv_completeness
+  conditioned on madau_fragos_sfh requires ontology.sfh_kroupa,
+      calibration.sfh_uv_ir,
+      regime.sfh_uv_completeness
 }
 
 rule chabrier_sfr_from_salpeter: (galaxy.salpeter_sfr_density_z2) -> galaxy.chabrier_sfr_density_z2
@@ -47,28 +66,60 @@ rule kroupa_sfr_from_salpeter: (galaxy.salpeter_sfr_density_z2) -> galaxy.kroupa
 -- redshift and is lookback time. Densities and all four offsets are in dex at h70 = 1.
 -- The Eddington correction is already subtracted. AGN errors are half the
 -- range across three classification choices. Table 4 and 5 share the catalogues.
-release driver_2018_galaxies: "Driver et al. Tables 4–5, joint GAMA, G10-COSMOS and 3D-HST MAGPHYS reduction."
-assumption ontology.driver_sfh_volume: PhysicalOntology "Use the Driver et al. flat reference cosmology with H0 = 70 km/s/Mpc and Omega_m = 0.3."
-assumption calibration.driver_sfh_sed: CalibrationAndInstrument "Use energy-balance MAGPHYS UV-to-far-IR SED models, Chabrier IMF, dust attenuation and survey-specific redshifts, flux limits, volumes and AGN selections."
-assumption regime.driver_sfh_completeness: RegimeApproximation "Use the Eddington-corrected, spline-integrated estimates with the survey-specific SFR and mass completeness limits in Table 3. Compare to a shell average of the matching population and keep the AGN classification choice explicit."
-assumption stat.driver_sfh_marginal: StatisticalModel "At fixed AGN classification use the published Poisson/measurement and cosmic-variance excursions as marginal 16th–84th percentile scales. Their sum is a conservative envelope with nominal minimum coverage 36% if both component intervals have 68% coverage and their shifts add; cross-bin or cross-table covariance is unavailable."
+release driver_2018_galaxies:
+    "Driver et al. Tables 4–5, joint GAMA, G10-COSMOS and 3D-HST MAGPHYS reduction."
 
-artifact driver_sfr_axes: Axes from "data/galaxies_sfh_driver_sfr.axes.json" release driver_2018_galaxies rows 19
-artifact driver_sfr_table: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless] from "data/galaxies_sfh_driver_sfr.table.json" axes driver_sfr_axes rows 19
-artifact driver_mass_axes: Axes from "data/galaxies_sfh_driver_mass.axes.json" release driver_2018_galaxies rows 19
-artifact driver_mass_table: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless] from "data/galaxies_sfh_driver_mass.table.json" axes driver_mass_axes rows 19
+assumption ontology.driver_sfh_volume: PhysicalOntology
+    "Use the Driver et al. flat reference cosmology with H0 = 70 km/s/Mpc and Omega_m = 0.3."
+
+assumption calibration.driver_sfh_sed: CalibrationAndInstrument
+    "Use energy-balance MAGPHYS UV-to-far-IR SED models, Chabrier IMF, dust attenuation and survey-specific redshifts, flux limits, volumes and AGN selections."
+
+assumption regime.driver_sfh_completeness: RegimeApproximation
+    "Use the Eddington-corrected, spline-integrated estimates with the survey-specific SFR and mass completeness limits in Table 3. Compare to a shell average of the matching population and keep the AGN classification choice explicit."
+
+assumption stat.driver_sfh_marginal: StatisticalModel
+    "At fixed AGN classification use the published Poisson/measurement and cosmic-variance excursions as marginal 16th–84th percentile scales. Their sum is a conservative envelope with nominal minimum coverage 36% if both component intervals have 68% coverage and their shifts add; cross-bin or cross-table covariance is unavailable."
+
+artifact driver_sfr_axes: Axes
+  from "data/galaxies_sfh_driver_sfr.axes.json"
+  release driver_2018_galaxies
+  rows 19
+
+artifact driver_sfr_table: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/galaxies_sfh_driver_sfr.table.json"
+  axes driver_sfr_axes
+  rows 19
+
+artifact driver_mass_axes: Axes
+  from "data/galaxies_sfh_driver_mass.axes.json"
+  release driver_2018_galaxies
+  rows 19
+
+artifact driver_mass_table: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/galaxies_sfh_driver_mass.table.json"
+  axes driver_mass_axes
+  rows 19
 
 -- One shell illustrates use of the separate error components. The full width
 -- across the three tested AGN classifications bounds movement relative to the
 -- fiducial classification within those alternatives.
-def driver_sfr_z175_z220 = -1.30
+def driver_sfr_z175_z220 = -1.3
+
 def driver_sfr_z175_z220_stat = 0.01 + 0.07
+
 def driver_sfr_z175_z220_agn = 2 * 0.06
 
 inference driver_2018_sfr_z175_z220: galaxy.driver_log_sfr_density {
   value driver_sfr_z175_z220
-  noise published_interval(lower = driver_sfr_z175_z220 - driver_sfr_z175_z220_stat, upper = driver_sfr_z175_z220 + driver_sfr_z175_z220_stat, level = 0.36) assuming stat.driver_sfh_marginal
+  noise published_interval(
+      lower = driver_sfr_z175_z220 - driver_sfr_z175_z220_stat,
+      upper = driver_sfr_z175_z220 + driver_sfr_z175_z220_stat,
+      level = 0.36
+  ) assuming stat.driver_sfh_marginal
   bounded driver_agn_choices: abs(delta) <= driver_sfr_z175_z220_agn along 1
   derived from driver_2018_galaxies
-  conditioned on driver_sfh requires ontology.driver_sfh_volume, calibration.driver_sfh_sed, regime.driver_sfh_completeness
+  conditioned on driver_sfh requires ontology.driver_sfh_volume,
+      calibration.driver_sfh_sed,
+      regime.driver_sfh_completeness
 }

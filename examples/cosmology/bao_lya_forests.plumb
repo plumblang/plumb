@@ -64,6 +64,7 @@ inference desi_dr2_lrg3_or_elg1: cosmo.posterior_lineage {
   derived from benchmark.desi_dr2_lrg3_elg1
 }
 
-compare components_inside_desi_combination: desi_dr2_bao, desi_dr2_lrg3_or_elg1 ~ flat_flrw_free_ruler
+compare components_inside_desi_combination: desi_dr2_bao,
+    desi_dr2_lrg3_or_elg1 ~ flat_flrw_free_ruler
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt

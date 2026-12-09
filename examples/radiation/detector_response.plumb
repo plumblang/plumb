@@ -4,7 +4,8 @@ import std.radiation.detector_response
 
 -- First fix both endpoints to the independently measured central widths. The
 -- comparisons use no interior width to choose either coefficient.
-def fm04_centered_width_squared(energy: MeV) = fm04_width_squared(energy, fm04_low_width, fm04_high_width)
+def fm04_centered_width_squared(energy: MeV) =
+    fm04_width_squared(energy, fm04_low_width, fm04_high_width)
 
 -- One pair of nuisance values for the endpoint widths. This pair was selected with
 -- the interior bands visible. Its existence is a compatibility result.
@@ -22,14 +23,30 @@ claim fm04_high_anchor_in_band: abs(fm04_witness_high - fm04_high_width) <= fm04
   expect conditional_result
   by exact_rational
 
-claim fm04_three_interior_lines: forall row in fm04_interior_peaks, (row["width_channels"] - row["margin_channels"])^2 <= fm04_width_squared(row["energy_kev"] * 1000 eV, fm04_witness_low, fm04_witness_high) <= (row["width_channels"] + row["margin_channels"])^2
+claim fm04_three_interior_lines: forall row in fm04_interior_peaks,
+    (row["width_channels"] - row["margin_channels"])^2
+        <= fm04_width_squared(row["energy_kev"] * 1000 eV, fm04_witness_low, fm04_witness_high)
+        <= (row["width_channels"] + row["margin_channels"])^2
   assuming calibration.gbm_fm04_mpe, stat.gbm_width_bands, regime.gbm_channel_width_law
   expect conditional_result
   by exact_enumeration
 
 -- At the central anchors 511 keV is inside its band and 834.84 keV is outside.
 -- The latter remains incompatible even at the precision of the printed widths.
-def fm04_centered_matches(line_kev) = if sum(row in fm04_interior_peaks, if row["energy_kev"] == line_kev then 1 else 0) == 1 then sum(row in fm04_interior_peaks, if row["energy_kev"] == line_kev and (row["width_channels"] - row["margin_channels"])^2 <= fm04_centered_width_squared(row["energy_kev"] * 1000 eV) <= (row["width_channels"] + row["margin_channels"])^2 then 1 else 0) else 1 / 0
+def fm04_centered_matches(line_kev) =
+    if sum(row in fm04_interior_peaks, if row["energy_kev"] == line_kev then 1 else 0) == 1 then
+        sum(
+            row in fm04_interior_peaks,
+            if row["energy_kev"] == line_kev
+                and (row["width_channels"] - row["margin_channels"])^2
+                    <= fm04_centered_width_squared(row["energy_kev"] * 1000 eV)
+                    <= (row["width_channels"] + row["margin_channels"])^2 then
+                1
+            else
+                0
+        )
+    else
+        1 / 0
 
 claim fm04_nominal_endpoints_predict_na22: fm04_centered_matches(511) == 1
   assuming calibration.gbm_fm04_mpe, stat.gbm_width_bands, regime.gbm_channel_width_law
@@ -50,7 +67,15 @@ claim fm04_nominal_endpoints_predict_mn54: fm04_centered_matches(834.84) == 1
 
 -- At the broadest low anchor allowed, counting-only scaling still undershoots every
 -- interior band. Width increases monotonically with the positive anchor width.
-claim fm04_counting_only_reaches_any_interior_band: sum(row in fm04_interior_peaks, if fm04_counting_width_squared(row["energy_kev"] * 1000 eV, fm04_low_width + fm04_low_margin) >= (row["width_channels"] - row["margin_channels"])^2 then 1 else 0) > 0
+claim fm04_counting_only_reaches_any_interior_band: sum(
+    row in fm04_interior_peaks,
+    if fm04_counting_width_squared(row["energy_kev"] * 1000 eV, fm04_low_width + fm04_low_margin)
+        >= (row["width_channels"] - row["margin_channels"])^2 then
+        1
+    else
+        0
+)
+    > 0
   assuming calibration.gbm_fm04_mpe, stat.gbm_width_bands
   expect conflict exact_witness
   by exact_rational

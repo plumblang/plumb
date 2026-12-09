@@ -11,9 +11,11 @@ import std.cosmology.flrw (cosmo.posterior_lineage, stat.gaussian_compressed)
 import std.cosmology.lss.desi_dr2_bao (regime.template_near_fiducial)
 import std.cosmology.recombination (ontology.cold_dark_matter)
 
-role growth.f_sigma8 "Logarithmic growth rate d ln D / d ln a times the linear matter fluctuation amplitude sigma_8 in spheres of radius 8 h^-1 Mpc."
+role growth.f_sigma8
+    "Logarithmic growth rate d ln D / d ln a times the linear matter fluctuation amplitude sigma_8 in spheres of radius 8 h^-1 Mpc."
 
-assumption regime.eboss_gr_reconstruction: RegimeApproximation "The DR16 LRG consensus uses a fiducial flat LCDM full-shape template and a GR-based BAO reconstruction."
+assumption regime.eboss_gr_reconstruction: RegimeApproximation
+    "The DR16 LRG consensus uses a fiducial flat LCDM full-shape template and a GR-based BAO reconstruction."
 
 artifact eboss_lrg_dr16_axes: Axes
   from "data/eboss_lrg_dr16.axes.json"
@@ -38,12 +40,16 @@ inference eboss_lrg_dr16_bao_rsd: Vector[eboss_lrg_dr16_axes, Dimensionless] {
   value eboss_lrg_dr16_values["value"]
   derived from eboss_lrg_dr16_catalogue
   noise gaussian(cov = eboss_lrg_dr16_cov) assuming stat.gaussian_compressed
-  conditioned on eboss_lrg_dr16_bao_full_shape requires ontology.cold_dark_matter, regime.template_near_fiducial, regime.eboss_gr_reconstruction
+  conditioned on eboss_lrg_dr16_bao_full_shape requires ontology.cold_dark_matter,
+      regime.template_near_fiducial,
+      regime.eboss_gr_reconstruction
 }
 
-assumption regime.velocity_index: RegimeApproximation "Scale-independent linear growing mode and standard velocity-density continuity"
+assumption regime.velocity_index: RegimeApproximation
+    "Scale-independent linear growing mode and standard velocity-density continuity"
 
-assumption regime.shapefit_response: RegimeApproximation "T0 reference-shape screen: fiducial sound rescaling, cold+baryon normalisation and zero shape correction in DESI Eq. 4.10"
+assumption regime.shapefit_response: RegimeApproximation
+    "T0 reference-shape screen: fiducial sound rescaling, cold+baryon normalisation and zero shape correction in DESI Eq. 4.10"
 
 def gamma_gr_limit = 6 / 11
 

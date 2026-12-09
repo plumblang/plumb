@@ -110,7 +110,8 @@ jobs:
         run: cargo test --locked
       - name: Validate the standard library and examples
         run: target/debug/plumb validate
-      # Re-enable plumb fmt --check after clearing the formatting backlog in std/ and examples/.
+      - name: Check Plumb formatting
+        run: find std examples -type f -name '*.plumb' -exec target/debug/plumb fmt --check {} +
       - name: Check the Lean sandbox
         if: inputs.lean
         run: target/debug/plumb doctor --lean --json | jq -e '.available and .backend.bwrap != null and .backend.mode == "lake_comparator"'

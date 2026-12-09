@@ -26,7 +26,8 @@ claim longitudinal_modulus_as_bulk: abs(density * p_speed^2 - 492.5e9 Pa) < 5e7 
   by exact_rational
 
 -- A radius of 3000 km lies in the fluid outer core.
-claim middle_mantle_formula_at_outer_core: exists r in (3630 km, 5600 km), 0 km/s < prem_middle_lower_mantle_s_speed(r)
+claim middle_mantle_formula_at_outer_core: exists r in (3630 km, 5600 km),
+    0 km/s < prem_middle_lower_mantle_s_speed(r)
   witness r = 3000 km
   assuming regime.prem_1981_isotropic_lower_mantle
   expect blocked domain_violation

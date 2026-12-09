@@ -4,27 +4,38 @@ roles antimatter {
   antiproton_over_proton_charge "Signed antiproton-to-proton electric charge ratio."
   antiproton_over_proton_inertial_mass "Positive antiproton-to-proton inertial mass ratio."
   antiproton_over_proton_qm "Signed (q/m)_antiproton divided by (q/m)_proton."
-  solar_cyclotron_clock_excess_magnitude "Magnitude of alpha_g,D minus one in BASE's annual solar-potential template."
+  solar_cyclotron_clock_excess_magnitude
+      "Magnitude of alpha_g,D minus one in BASE's annual solar-potential template."
 }
 
-role gravity.antihydrogen_downward_acceleration: m/s^2 "Vertical acceleration of neutral antihydrogen at CERN, positive towards Earth."
+role gravity.antihydrogen_downward_acceleration: m/s^2
+    "Vertical acceleration of neutral antihydrogen at CERN, positive towards Earth."
 
-assumption calibration.base_hminus_proxy: CalibrationAndInstrument "Use the BASE corrected free cyclotron frequencies and its H-minus calibration for the proton."
+assumption calibration.base_hminus_proxy: CalibrationAndInstrument
+    "Use the BASE corrected free cyclotron frequencies and its H-minus calibration for the proton."
 
-assumption regime.base_solar_cyclotron_template: RegimeApproximation "A constant differential cyclotron clock coefficient multiplies the annual change of the Sun's potential as in Borchert et al., Eq. (5) of arXiv:2311.16006v1."
+assumption regime.base_solar_cyclotron_template: RegimeApproximation
+    "A constant differential cyclotron clock coefficient multiplies the annual change of the Sun's potential as in Borchert et al., Eq. (5) of arXiv:2311.16006v1."
 
-assumption regime.alpha_g_release_template: RegimeApproximation "An additive downward acceleration in the ALPHA-g 20-second release trajectory model with its magnetic fields, initial energies and detector response retained."
+assumption regime.alpha_g_release_template: RegimeApproximation
+    "An additive downward acceleration in the ALPHA-g 20-second release trajectory model with its magnetic fields, initial energies and detector response retained."
 
 assumptions StatisticalModel {
-  stat.base_qm_gaussian "Approximate the BASE combined 68% charge-to-mass ratio uncertainty as one Gaussian standard deviation."
-  stat.base_solar_clock_published_limit "Use BASE's reported 68% threshold on the magnitude of the differential cyclotron clock coefficient."
-  stat.alpha_g_experimental_gaussian "Approximate the combined detector, counting and other experimental uncertainty by a scalar Gaussian."
-  stat.alpha_g_simulation_gaussian "Represent the quoted simulation standard deviation as an additive Gaussian shift independent of the experimental component."
+  stat.base_qm_gaussian
+      "Approximate the BASE combined 68% charge-to-mass ratio uncertainty as one Gaussian standard deviation."
+  stat.base_solar_clock_published_limit
+      "Use BASE's reported 68% threshold on the magnitude of the differential cyclotron clock coefficient."
+  stat.alpha_g_experimental_gaussian
+      "Approximate the combined detector, counting and other experimental uncertainty by a scalar Gaussian."
+  stat.alpha_g_simulation_gaussian
+      "Represent the quoted simulation standard deviation as an additive Gaussian shift independent of the experimental component."
 }
 
-release base_2022_cyclotron_campaigns: "Borchert et al. (BASE), Nature 601, 53–57 (2022), doi:10.1038/s41586-021-04203-w."
+release base_2022_cyclotron_campaigns:
+    "Borchert et al. (BASE), Nature 601, 53–57 (2022), doi:10.1038/s41586-021-04203-w."
 
-release alpha_g_2023_20s_release: "ALPHA Collaboration, Nature 621, 716–722 (2023), doi:10.1038/s41586-023-06527-1, CERN CDS 2875183."
+release alpha_g_2023_20s_release:
+    "ALPHA Collaboration, Nature 621, 716–722 (2023), doi:10.1038/s41586-023-06527-1, CERN CDS 2875183."
 
 -- arXiv:2311.16006v1, Eq. (3). Four combined campaigns, including correlated systematic corrections.
 -- The H-minus proxy has the antiproton's sign. The proton in the final denominator has the opposite sign.
@@ -39,22 +50,33 @@ inference base_2022_solar_clock_limit: antimatter.solar_cyclotron_clock_excess_m
   value 0.03
   noise published_limit(confidence = 0.68) assuming stat.base_solar_clock_published_limit
   derived from base_2022_cyclotron_campaigns
-  conditioned on base_annual_frequency_ratio requires regime.base_solar_cyclotron_template valid when 0 <= predicted
+  conditioned on base_annual_frequency_ratio requires regime.base_solar_cyclotron_template valid when 0
+      <= predicted
 }
 
-rule signed_antiproton_charge_to_mass: (antimatter.antiproton_over_proton_charge, antimatter.antiproton_over_proton_inertial_mass) -> antimatter.antiproton_over_proton_qm
+rule signed_antiproton_charge_to_mass: (
+    antimatter.antiproton_over_proton_charge,
+    antimatter.antiproton_over_proton_inertial_mass
+) -> antimatter.antiproton_over_proton_qm
   valid when antiproton_over_proton_inertial_mass > 0
   = antiproton_over_proton_charge / antiproton_over_proton_inertial_mass
 
-convention alpha_g_reference_acceleration: m/s^2 = 9.81 m/s^2 "ALPHA-g normalization for local matter acceleration, positive down."
+convention alpha_g_reference_acceleration: m/s^2 = 9.81 m/s^2
+    "ALPHA-g normalization for local matter acceleration, positive down."
 
 -- Fig. 5 and Table 3. The two published one-standard-deviation terms are 0.13g and 0.16g.
-nuisance alpha_g_2023_simulation: m/s^2 ~ gaussian(sigma = 0.16 * alpha_g_reference_acceleration) assuming stat.alpha_g_simulation_gaussian
+nuisance alpha_g_2023_simulation: m/s^2 ~ gaussian(
+    sigma = 0.16 * alpha_g_reference_acceleration
+) assuming stat.alpha_g_simulation_gaussian
 
 inference alpha_g_2023_antihydrogen_acceleration: gravity.antihydrogen_downward_acceleration {
   value 0.75 * alpha_g_reference_acceleration
-  noise gaussian(sigma = 0.13 * alpha_g_reference_acceleration) assuming stat.alpha_g_experimental_gaussian
+  noise gaussian(
+      sigma = 0.13 * alpha_g_reference_acceleration
+  ) assuming stat.alpha_g_experimental_gaussian
   shared alpha_g_2023_simulation along 1
   derived from alpha_g_2023_20s_release
-  conditioned on alpha_g_20s_escape_curve requires regime.alpha_g_release_template valid when -alpha_g_reference_acceleration <= predicted <= alpha_g_reference_acceleration
+  conditioned on alpha_g_20s_escape_curve requires regime.alpha_g_release_template valid when -alpha_g_reference_acceleration
+      <= predicted
+      <= alpha_g_reference_acceleration
 }

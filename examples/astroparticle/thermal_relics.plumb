@@ -8,15 +8,24 @@ theory thermal_singlet {
   assume ontology.single_thermal_weyl
   predict relic.temperature_ratio = ratio
   predict ew.invisible_width_in_neutrino_units = 3
-    assuming calibration.janot_jadach_lep_luminosity, ontology.lep_charged_lepton_universality, ontology.lep_sm_hadronic_interference, regime.lep_qed_line_shape, ontology.z_invisible_neutrino_width
+    assuming calibration.janot_jadach_lep_luminosity,
+        ontology.lep_charged_lepton_universality,
+        ontology.lep_sm_hadronic_interference,
+        regime.lep_qed_line_shape,
+        ontology.z_invisible_neutrino_width
 }
 
 theory planck_thermal_singlet extends thermal_singlet {
-  assume regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
+  assume regime.planck_free_neff,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background,
+      ontology.planck_base_gravity
 }
 
 -- Planck Eq. (65) with ideal-gas SM entropy degrees of freedom 106.75 and one Weyl species.
-claim high_temperature_relic_contribution: 0.0468 < thermal_relic_temperature_ratio(106.75)^4 < 0.0469
+claim high_temperature_relic_contribution: 0.0468
+    < thermal_relic_temperature_ratio(106.75)^4
+    < 0.0469
   assuming ontology.single_thermal_weyl, regime.separate_entropy_conservation
   expect conditional_result
   by interval_enclosure

@@ -4,15 +4,23 @@ import std.cosmology.flrw (cosmo.omega_m)
 import std.cosmology.lss.lensing (growth.sigma8_today)
 import std.cosmology.recombination (ontology.cold_dark_matter)
 
-role growth.spt_sz_amplitude "Present-day linear sigma_8 times (Omega_m / 0.3)^(1/5), the SPT-SZ cluster abundance coordinate in Bocquet et al. (2019)."
+role growth.spt_sz_amplitude
+    "Present-day linear sigma_8 times (Omega_m / 0.3)^(1/5), the SPT-SZ cluster abundance coordinate in Bocquet et al. (2019)."
 
 rule spt_sz_amplitude_from_growth: (growth.sigma8_today, cosmo.omega_m) -> growth.spt_sz_amplitude
   = sigma8_today * (omega_m / 0.3)^(1 / 5)
 
-assumption regime.spt_sz_halo_abundance: RegimeApproximation "Flat Lambda-CDM with two massless neutrinos and one of variable mass, the Tinker halo mass function, and SZ and X-ray mass scaling relations with correlated lognormal scatter (Sections 3.1-3.3)."
-assumption stat.spt_sz_cosmology_priors: StatisticalModel "Table 2 uniform priors on Omega_m [0.05,0.6], A_s [1e-10,1e-8], h [0.55,0.9], omega_nu [0,0.01], omega_b [0.020,0.024] and n_s [0.94,1.00]. The last two ranges were guided by Planck. The halo mass function requires Omega_m(z) >= 0.15625 over the sample."
-assumption calibration.spt_sz_cluster_masses: CalibrationAndInstrument "Magellan/Megacam and HST/ACS shear profiles calibrate masses, with simulation-calibrated lensing bias and scatter. Chandra Y_X enters the joint mass scaling fit (Tables 1-2)."
-assumption stat.spt_sz_published_interval: StatisticalModel "Posterior mean and shortest 68% credible interval from the marginalized SPTcl chain."
+assumption regime.spt_sz_halo_abundance: RegimeApproximation
+    "Flat Lambda-CDM with two massless neutrinos and one of variable mass, the Tinker halo mass function, and SZ and X-ray mass scaling relations with correlated lognormal scatter (Sections 3.1-3.3)."
+
+assumption stat.spt_sz_cosmology_priors: StatisticalModel
+    "Table 2 uniform priors on Omega_m [0.05,0.6], A_s [1e-10,1e-8], h [0.55,0.9], omega_nu [0,0.01], omega_b [0.020,0.024] and n_s [0.94,1.00]. The last two ranges were guided by Planck. The halo mass function requires Omega_m(z) >= 0.15625 over the sample."
+
+assumption calibration.spt_sz_cluster_masses: CalibrationAndInstrument
+    "Magellan/Megacam and HST/ACS shear profiles calibrate masses, with simulation-calibrated lensing bias and scatter. Chandra Y_X enters the joint mass scaling fit (Tables 1-2)."
+
+assumption stat.spt_sz_published_interval: StatisticalModel
+    "Posterior mean and shortest 68% credible interval from the marginalized SPTcl chain."
 
 -- 343 confirmed clusters at z > 0.25 and SZ detection significance > 5. The same
 -- catalogue underlies de Haan et al. (2016). This fit uses 32 lensing and 89 X-ray
@@ -21,7 +29,17 @@ assumption stat.spt_sz_published_interval: StatisticalModel "Posterior mean and 
 -- joint consistency or reproduce the cluster count likelihood.
 inference spt_sz_2019_cluster_amplitude: growth.spt_sz_amplitude {
   value 0.766
-  noise published_interval(lower = 0.741, upper = 0.791, level = 0.68) assuming stat.spt_sz_published_interval
-  derived from benchmark.spt_sz_2500_cluster_catalogue, benchmark.spt_megacam19_shear, benchmark.spt_hst13_shear, benchmark.spt_chandra89_yx
-  conditioned on spt_sz_cluster_abundance requires ontology.cold_dark_matter, regime.spt_sz_halo_abundance, stat.spt_sz_cosmology_priors, calibration.spt_sz_cluster_masses
+  noise published_interval(
+      lower = 0.741,
+      upper = 0.791,
+      level = 0.68
+  ) assuming stat.spt_sz_published_interval
+  derived from benchmark.spt_sz_2500_cluster_catalogue,
+      benchmark.spt_megacam19_shear,
+      benchmark.spt_hst13_shear,
+      benchmark.spt_chandra89_yx
+  conditioned on spt_sz_cluster_abundance requires ontology.cold_dark_matter,
+      regime.spt_sz_halo_abundance,
+      stat.spt_sz_cosmology_priors,
+      calibration.spt_sz_cluster_masses
 }

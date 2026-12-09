@@ -3,18 +3,24 @@ import std.materials (K_J, R_K)
 
 roles planck_metrology {
   historical_planck_constant: J*s "Numerical value of h in joule seconds under the pre-2019 SI."
-  historical_avogadro_constant: mol^-1 "Number of entities per mole, with the pre-2019 definition of the mole."
+  historical_avogadro_constant: mol^-1
+      "Number of entities per mole, with the pre-2019 definition of the mole."
   historical_molar_planck_constant: J*s/mol "The product N_A h in pre-2019 SI units."
 }
 
-assumption calibration.planck_pre_2019_si: CalibrationAndInstrument "Use the prototype-based SI kilogram and the pre-2019 mole definition, with exact molar mass constant 0.001 kg/mol."
+assumption calibration.planck_pre_2019_si: CalibrationAndInstrument
+    "Use the prototype-based SI kilogram and the pre-2019 mole definition, with exact molar mass constant 0.001 kg/mol."
 
-assumption calibration.kibble_conventional_electrical_scale: CalibrationAndInstrument "Use the 1990 conventional volt and ohm and the Josephson and quantum Hall relations to reduce the force and velocity balances."
+assumption calibration.kibble_conventional_electrical_scale: CalibrationAndInstrument
+    "Use the 1990 conventional volt and ohm and the Josephson and quantum Hall relations to reduce the force and velocity balances."
 
 assumptions StatisticalModel {
-  stat.planck_published_standard_uncertainties "Use the original combined standard uncertainties as Gaussian scalars. The CODATA 2017 fit's uncertainty expansion is separate."
-  stat.planck_cross_method_covariance "For these pairwise diagnostics use zero cross-covariance between the Kibble and XRCD inputs, consistent with the reporting threshold of CODATA 2017 Table 5. Linearize H_m / N_A, and neglect cross-covariances involving the much more precise CODATA 2014 molar Planck calibration."
-  stat.planck_2017_special_adjustment "Use the Planck marginal of the final CODATA 2017 special least-squares adjustment, with its published input correlations, exclusions and 1.7 uncertainty expansions."
+  stat.planck_published_standard_uncertainties
+      "Use the original combined standard uncertainties as Gaussian scalars. The CODATA 2017 fit's uncertainty expansion is separate."
+  stat.planck_cross_method_covariance
+      "For these pairwise diagnostics use zero cross-covariance between the Kibble and XRCD inputs, consistent with the reporting threshold of CODATA 2017 Table 5. Linearize H_m / N_A, and neglect cross-covariances involving the much more precise CODATA 2014 molar Planck calibration."
+  stat.planck_2017_special_adjustment
+      "Use the Planck marginal of the final CODATA 2017 special least-squares adjustment, with its published input correlations, exclusions and 1.7 uncertainty expansions."
 }
 
 -- CIPM (1988), Recommendations 1 and 2, as applied from 1990. The typed values
@@ -23,7 +29,8 @@ convention K_J90: Hz/V = 483597.9 GHz/V "Exact conventional Josephson coefficien
 
 convention R_K90: Ohm = 25812.807 Ohm "Exact conventional von Klitzing coefficient (1990)."
 
-def planck_from_electrical_coefficients(josephson: Hz/V, von_klitzing: Ohm): J*s = 4 / (josephson^2 * von_klitzing)
+def planck_from_electrical_coefficients(josephson: Hz/V, von_klitzing: Ohm): J*s =
+    4 / (josephson^2 * von_klitzing)
 
 def h_90: J*s = planck_from_electrical_coefficients(K_J90, R_K90)
 
@@ -40,7 +47,8 @@ def watt_90_to_si = volt_90_to_si * ampere_90_to_si
 
 -- Wood et al. (2017), doi:10.1088/1681-7575/aa70bf, Eqs. (4)-(5):
 -- the power ratio divides the mechanical numerical value in W by the electrical value in W_90.
-def planck_from_kibble_power_ratio(mechanical_over_conventional): J*s = h_90 * mechanical_over_conventional
+def planck_from_kibble_power_ratio(mechanical_over_conventional): J*s =
+    h_90 * mechanical_over_conventional
 
 -- Pre-2019, H_m = c M_u A_r(e) alpha^2 / (2 R_infinity); see Mohr et al.
 -- (2018), doi:10.1088/1681-7575/aa99bc, Eq. (6) for the old-SI bridge.
@@ -54,7 +62,9 @@ def iac_2017_na_uncertainty: mol^-1 = 7.0e15 mol^-1
 
 measurement iac_2017_xrcd_avogadro: planck_metrology.historical_avogadro_constant {
   value iac_2017_na
-  noise gaussian(sigma = iac_2017_na_uncertainty) assuming stat.planck_published_standard_uncertainties
+  noise gaussian(
+      sigma = iac_2017_na_uncertainty
+  ) assuming stat.planck_published_standard_uncertainties
   assuming calibration.planck_pre_2019_si
   derived from benchmark.bartl_2017_si28_23pr11_xrcd
 }
@@ -67,19 +77,26 @@ def codata_2014_h_molar_uncertainty: J*s/mol = 1.8e-19 J*s/mol
 
 inference codata_2014_molar_planck: planck_metrology.historical_molar_planck_constant {
   value codata_2014_h_molar
-  noise gaussian(sigma = codata_2014_h_molar_uncertainty) assuming stat.planck_published_standard_uncertainties
+  noise gaussian(
+      sigma = codata_2014_h_molar_uncertainty
+  ) assuming stat.planck_published_standard_uncertainties
   assuming calibration.planck_pre_2019_si
   derived from benchmark.codata_2014_adjusted_molar_planck
 }
 
 def iac_2017_h: J*s = planck_from_molar_planck(codata_2014_h_molar, iac_2017_na)
 
-def iac_2017_h_variance = (codata_2014_h_molar_uncertainty / iac_2017_na)^2 + (iac_2017_h * iac_2017_na_uncertainty / iac_2017_na)^2
+def iac_2017_h_variance =
+    (codata_2014_h_molar_uncertainty / iac_2017_na)^2
+        + (iac_2017_h * iac_2017_na_uncertainty / iac_2017_na)^2
 
 inference iac_2017_xrcd_planck: planck_metrology.historical_planck_constant {
   value iac_2017_h
-  noise gaussian(sigma = sqrt(iac_2017_h_variance)) assuming stat.planck_published_standard_uncertainties, stat.planck_cross_method_covariance
-  conditioned on pre_2019_molar_planck_conversion requires calibration.planck_pre_2019_si, stat.planck_cross_method_covariance
+  noise gaussian(
+      sigma = sqrt(iac_2017_h_variance)
+  ) assuming stat.planck_published_standard_uncertainties, stat.planck_cross_method_covariance
+  conditioned on pre_2019_molar_planck_conversion requires calibration.planck_pre_2019_si,
+      stat.planck_cross_method_covariance
   derived from iac_2017_xrcd_avogadro, codata_2014_molar_planck
 }
 
@@ -90,7 +107,8 @@ def nist_2017_h: J*s = 6.626069934e-34 J*s
 inference nist_2017_kibble_planck: planck_metrology.historical_planck_constant {
   value nist_2017_h
   noise gaussian(sigma = 8.9e-42 J*s) assuming stat.planck_published_standard_uncertainties
-  conditioned on pre_2019_kibble_reduction requires calibration.planck_pre_2019_si, calibration.kibble_conventional_electrical_scale
+  conditioned on pre_2019_kibble_reduction requires calibration.planck_pre_2019_si,
+      calibration.kibble_conventional_electrical_scale
   derived from benchmark.haddad_2017_nist_4_kibble
 }
 
@@ -99,7 +117,8 @@ inference nist_2017_kibble_planck: planck_metrology.historical_planck_constant {
 inference nrc_2017_kibble_planck: planck_metrology.historical_planck_constant {
   value 6.626070133e-34 J*s
   noise gaussian(sigma = 6.0e-42 J*s) assuming stat.planck_published_standard_uncertainties
-  conditioned on pre_2019_kibble_reduction requires calibration.planck_pre_2019_si, calibration.kibble_conventional_electrical_scale
+  conditioned on pre_2019_kibble_reduction requires calibration.planck_pre_2019_si,
+      calibration.kibble_conventional_electrical_scale
   derived from benchmark.wood_2017_nrc_kibble
 }
 
@@ -111,5 +130,14 @@ inference nrc_2017_kibble_planck: planck_metrology.historical_planck_constant {
 inference codata_2017_special_h: planck_metrology.historical_planck_constant = 6.626070150e-34 +- 6.9e-42 J*s {
   assuming calibration.planck_pre_2019_si, stat.planck_2017_special_adjustment
   conditioned on codata_2017_special_adjustment requires calibration.kibble_conventional_electrical_scale
-  derived from benchmark.schlamminger_2015_nist_3_kibble, nist_2017_kibble_planck, nrc_2017_kibble_planck, benchmark.thomas_2017_lne_kibble, benchmark.azuma_2015_iac_11_xrcd, benchmark.azuma_2015_iac_15_xrcd, iac_2017_xrcd_avogadro, benchmark.kuramoto_2017_nmij_xrcd, benchmark.fujii_2018_xrcd_revision, benchmark.codata_2017_special_other_inputs
+  derived from benchmark.schlamminger_2015_nist_3_kibble,
+      nist_2017_kibble_planck,
+      nrc_2017_kibble_planck,
+      benchmark.thomas_2017_lne_kibble,
+      benchmark.azuma_2015_iac_11_xrcd,
+      benchmark.azuma_2015_iac_15_xrcd,
+      iac_2017_xrcd_avogadro,
+      benchmark.kuramoto_2017_nmij_xrcd,
+      benchmark.fujii_2018_xrcd_revision,
+      benchmark.codata_2017_special_other_inputs
 }

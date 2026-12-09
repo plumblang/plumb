@@ -5,17 +5,23 @@ import std.cosmology.lss.lensing (growth.sigma8_today)
 import std.cosmology.lss.cluster_selection (cluster_poisson_deviance, cluster_gaussian_detection)
 import std.cosmology.recombination (ontology.cold_dark_matter)
 
-role growth.planck_sz_amplitude "Planck Table 3 cluster coordinate sigma_8 (Omega_m / 0.31)^0.3, at z = 0."
+role growth.planck_sz_amplitude
+    "Planck Table 3 cluster coordinate sigma_8 (Omega_m / 0.31)^0.3, at z = 0."
 
-role cluster.planck_one_minus_b "Hydrostatic X-ray mass divided by true halo mass in the Planck SZ relation."
+role cluster.planck_one_minus_b
+    "Hydrostatic X-ray mass divided by true halo mass in the Planck SZ relation."
 
-assumption regime.planck_sz_mass_function: RegimeApproximation "Flat Lambda CDM, Tinker et al. (2008) halo mass function, lognormal SZ scatter and Eqs. (7)–(8) with beta fixed at 2/3 for Table 3; alpha is free in the 2D count likelihood."
+assumption regime.planck_sz_mass_function: RegimeApproximation
+    "Flat Lambda CDM, Tinker et al. (2008) halo mass function, lognormal SZ scatter and Eqs. (7)–(8) with beta fixed at 2/3 for Table 3; alpha is free in the 2D count likelihood."
 
-assumption calibration.planck_sz_mmf3_selection: CalibrationAndInstrument "Use the MMF3 sky mask, q > 6 detection, sky-position and angular-size dependent filter noise, and the analytical error-function completeness of Eq. (14) conditional on the true SZ signal."
+assumption calibration.planck_sz_mmf3_selection: CalibrationAndInstrument
+    "Use the MMF3 sky mask, q > 6 detection, sky-position and angular-size dependent filter noise, and the analytical error-function completeness of Eq. (14) conditional on the true SZ signal."
 
-assumption calibration.planck_sz_fixed_mass_scale: CalibrationAndInstrument "Hold 1-b at 0.8, as in the fixed-mass-scale MMF3 comparison in Section 6 and Appendix A.1."
+assumption calibration.planck_sz_fixed_mass_scale: CalibrationAndInstrument
+    "Hold 1-b at 0.8, as in the fixed-mass-scale MMF3 comparison in Section 6 and Appendix A.1."
 
-assumption calibration.planck_sz_cccp_mass_scale: CalibrationAndInstrument "Marginalize a constant 1-b using the Canadian Cluster Comparison Project weak-lensing prior 0.780 ± 0.092, as in the Table 3 baseline."
+assumption calibration.planck_sz_cccp_mass_scale: CalibrationAndInstrument
+    "Marginalize a constant 1-b using the Canadian Cluster Comparison Project weak-lensing prior 0.780 ± 0.092, as in the Table 3 baseline."
 
 -- XXIV §5.2 labels the SDSS input MGS but cites Padmanabhan et al. (2012),
 -- the reconstructed DR7 LRG distance at z = 0.35 (doi:10.1111/j.1365-2966.2012.21888.x),
@@ -23,15 +29,22 @@ assumption calibration.planck_sz_cccp_mass_scale: CalibrationAndInstrument "Marg
 -- uses Ross et al. (2015) DR7 MGS at z = 0.15 (doi:10.1093/mnras/stv154).
 -- The shared inputs are 6dFGS (Beutler et al. 2011) and BOSS DR11 LOWZ and CMASS
 -- (Anderson et al. 2014, doi:10.1093/mnras/stu523).
-assumption stat.planck_sz_external_priors: StatisticalModel "Table 3 baseline combines SZ counts with the galaxy BAO, BBN baryon-density prior, and Planck 2013 spectral-index prior described in Section 5.2."
+assumption stat.planck_sz_external_priors: StatisticalModel
+    "Table 3 baseline combines SZ counts with the galaxy BAO, BBN baryon-density prior, and Planck 2013 spectral-index prior described in Section 5.2."
 
-assumption stat.planck_sz_table3_gaussian: StatisticalModel "Local Gaussian approximation to the reported Table 3 marginal width for the native growth coordinate."
+assumption stat.planck_sz_table3_gaussian: StatisticalModel
+    "Local Gaussian approximation to the reported Table 3 marginal width for the native growth coordinate."
 
-assumption stat.planck_sz_cccp_gaussian: StatisticalModel "Planck XXIV Table 2 uses a Gaussian on 1-b for the CCCP weak-lensing calibration."
+assumption stat.planck_sz_cccp_gaussian: StatisticalModel
+    "Planck XXIV Table 2 uses a Gaussian on 1-b for the CCCP weak-lensing calibration."
 
-assumption stat.planck_sz_total_count: StatisticalModel "Total-count Poisson deviance for the stated MMF3 sample, conditional on a supplied selection-folded mean. It discards the redshift and signal-to-noise distribution in Eq. (15)."
+assumption stat.planck_sz_total_count: StatisticalModel
+    "Total-count Poisson deviance for the stated MMF3 sample, conditional on a supplied selection-folded mean. It discards the redshift and signal-to-noise distribution in Eq. (15)."
 
-rule planck_sz_amplitude_from_growth: (growth.sigma8_today, cosmo.omega_m) -> growth.planck_sz_amplitude
+rule planck_sz_amplitude_from_growth: (
+    growth.sigma8_today,
+    cosmo.omega_m
+) -> growth.planck_sz_amplitude
   = sigma8_today * (omega_m / 0.31)^0.3
 
 def planck_mmf3_count = 439
@@ -40,15 +53,24 @@ def planck_sz_fixed_one_minus_b = 0.8
 
 -- Eq. (7), in units of 1e-4 Mpc^2 for D_A^2 Y500. Table 1 lists beta = 0.66 ± 0.50.
 -- The Table 3 baseline fixes beta at 2/3.
-def planck_sz_scaled_flux(m500_over_pivot, one_minus_b, h_over_0p7, expansion, Y_star, alpha, beta): Dimensionless = Y_star * h_over_0p7^(alpha - 2) * (one_minus_b * m500_over_pivot)^alpha * expansion^beta
+def planck_sz_scaled_flux(m500_over_pivot, one_minus_b, h_over_0p7, expansion, Y_star, alpha, beta): Dimensionless =
+    Y_star * h_over_0p7^(alpha - 2) * (one_minus_b * m500_over_pivot)^alpha * expansion^beta
 
 -- Eq. (8): evaluate the filter noise for this angular size at the sky position.
-def planck_sz_theta500(m500_over_size_pivot, one_minus_b, h_over_0p7, expansion, d_a_over_500_mpc): deg = 6.997 deg / 60 * h_over_0p7^(-2 / 3) * (one_minus_b * m500_over_size_pivot)^(1 / 3) * expansion^(-2 / 3) / d_a_over_500_mpc
+def planck_sz_theta500(m500_over_size_pivot, one_minus_b, h_over_0p7, expansion, d_a_over_500_mpc): deg =
+    6.997 deg
+        / 60
+        * h_over_0p7^(-2 / 3)
+        * (one_minus_b * m500_over_size_pivot)^(1 / 3)
+        * expansion^(-2 / 3)
+        / d_a_over_500_mpc
 
 -- Eq. (14): conditional on Y500 and on the filter noise at the correct angular size.
-def planck_mmf3_detection_probability(sz_signal_over_noise): Dimensionless = cluster_gaussian_detection(sz_signal_over_noise, 6)
+def planck_mmf3_detection_probability(sz_signal_over_noise): Dimensionless =
+    cluster_gaussian_detection(sz_signal_over_noise, 6)
 
-def planck_mmf3_total_deviance(expected_count): Dimensionless = cluster_poisson_deviance(planck_mmf3_count, expected_count)
+def planck_mmf3_total_deviance(expected_count): Dimensionless =
+    cluster_poisson_deviance(planck_mmf3_count, expected_count)
 
 inference planck_sz_cccp_one_minus_b: cluster.planck_one_minus_b = 0.78 +- 0.092 {
   assuming stat.planck_sz_cccp_gaussian
@@ -60,6 +82,18 @@ inference planck_sz_cccp_one_minus_b: cluster.planck_one_minus_b = 0.78 +- 0.092
 -- and reconstructed DR7 LRG (Padmanabhan et al. 2012) citations.
 inference planck_sz_cccp_amplitude: growth.planck_sz_amplitude = 0.774 +- 0.034 {
   assuming stat.planck_sz_table3_gaussian
-  derived from benchmark.planck_2015_mmf3_clusters, planck_sz_cccp_one_minus_b, benchmark.planck_hfi_high_ell_sky, benchmark.sixdf_2011_bao_fit, benchmark.sixdf_redshift_survey, benchmark.sdss_dr7_mgs_bao, benchmark.sdss_dr7_galaxy_redshifts, benchmark.boss_dr12_lowz_cmass, benchmark.boss_dr12_high_z_cmass
-  conditioned on planck_sz_counts_cccp_bao_bbn requires ontology.cold_dark_matter, regime.planck_sz_mass_function, calibration.planck_sz_mmf3_selection, calibration.planck_sz_cccp_mass_scale, stat.planck_sz_external_priors
+  derived from benchmark.planck_2015_mmf3_clusters,
+      planck_sz_cccp_one_minus_b,
+      benchmark.planck_hfi_high_ell_sky,
+      benchmark.sixdf_2011_bao_fit,
+      benchmark.sixdf_redshift_survey,
+      benchmark.sdss_dr7_mgs_bao,
+      benchmark.sdss_dr7_galaxy_redshifts,
+      benchmark.boss_dr12_lowz_cmass,
+      benchmark.boss_dr12_high_z_cmass
+  conditioned on planck_sz_counts_cccp_bao_bbn requires ontology.cold_dark_matter,
+      regime.planck_sz_mass_function,
+      calibration.planck_sz_mmf3_selection,
+      calibration.planck_sz_cccp_mass_scale,
+      stat.planck_sz_external_priors
 }

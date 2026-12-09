@@ -25,7 +25,6 @@ assumptions StatisticalModel {
 -- R22, arXiv:2112.04510v3 (PDF SHA-256 572e5d2c0f32bf6e80a118eec13ed0107e1e2830f9ebe90b5bc4e9d1b7fa5df1).
 -- Table 6 rows 33-34: these NGC 5643 explosions enter both the R22 baseline
 -- and external TRGB calibrations. Event identifiers carry no invented m_B.
-
 inference sn2013aa_event: astro.event_lineage {
 }
 
@@ -36,7 +35,14 @@ inference sn2017cbv_event: astro.event_lineage {
 -- also used in Anand et al. (2022) Table 2. An event identity does not
 -- assert the same standardization or photometric reduction.
 inference r22_anand_common_events: astro.event_lineage {
-  derived from benchmark.sn2011fe_event, benchmark.sn2012fr_event, benchmark.sn2001el_event, benchmark.sn2007sr_event, benchmark.sn2012cg_event, benchmark.sn1981b_event, sn2013aa_event, sn2017cbv_event
+  derived from benchmark.sn2011fe_event,
+      benchmark.sn2012fr_event,
+      benchmark.sn2001el_event,
+      benchmark.sn2007sr_event,
+      benchmark.sn2012cg_event,
+      benchmark.sn1981b_event,
+      sn2013aa_event,
+      sn2017cbv_event
 }
 
 -- Table 4 and section 4.1: the MW contribution uses the R21 Gaia Cepheids
@@ -50,7 +56,15 @@ inference riess18_mw_spatial_scan_inputs: astro.joint_fit_lineage {
 -- uncertainties already include its anchor constraints. SN 2001ah (IDSURVEY 63)
 -- is flagged USED_IN_SH0ES_HF in Pantheon+ and also enters DES-Dovekie.
 inference shoes_2022_joint_fit: astro.joint_fit_lineage {
-  derived from ngc4258_maser, lmc_deb, riess21_mw_inputs, riess18_mw_spatial_scan_inputs, r22_ceph_host_overlap, r22_anand_common_events, benchmark.sn2001ah_event, benchmark.pantheon_plus_magnitude_covariance, benchmark.sn1999dq_event
+  derived from ngc4258_maser,
+      lmc_deb,
+      riess21_mw_inputs,
+      riess18_mw_spatial_scan_inputs,
+      r22_ceph_host_overlap,
+      r22_anand_common_events,
+      benchmark.sn2001ah_event,
+      benchmark.pantheon_plus_magnitude_covariance,
+      benchmark.sn1999dq_event
   assuming calibration.shoes_2022_baseline
 }
 
@@ -66,7 +80,9 @@ inference shoes_hubble_flow_aB: astro.hubble_intercept = 0.714158 +- 0.001769 {
 inference shoes_2022_mb0: astro.sn_ia_fiducial_mB = -19.253 +- 0.027 mag {
   assuming stat.gaussian_shoes
   derived from shoes_2022_joint_fit
-  conditioned on shoes_cepheid_sn_ladder requires calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
+  conditioned on shoes_cepheid_sn_ladder requires calibration.shoes_2022_baseline,
+      calibration.sn_standardization,
+      regime.low_z_cosmography
 }
 
 -- Riess et al. (2022, ApJ 934, L7, Table 5 baseline): H0 = 73.04 +/- 1.01 km/s/Mpc.
@@ -74,7 +90,9 @@ inference shoes_2022_mb0: astro.sn_ia_fiducial_mB = -19.253 +- 0.027 mag {
 inference shoes_2022_h0: cosmo.hubble_constant = 73.04 +- 1.01 km/s/Mpc {
   assuming stat.gaussian_shoes
   derived from shoes_2022_mb0, shoes_hubble_flow_aB
-  conditioned on shoes_cepheid_sn_ladder requires calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
+  conditioned on shoes_cepheid_sn_ladder requires calibration.shoes_2022_baseline,
+      calibration.sn_standardization,
+      regime.low_z_cosmography
 }
 
 -- Certified enclosure verifying Eq. 5 maps (M_B^0 = -19.253 mag, a_B = 0.714158) to 73.0395... km/s/Mpc.
@@ -88,7 +106,6 @@ claim shoes_eq5_upper: h0_from_mb_ab(-19.253 mag, 0.714158) < 73.05 km/s/Mpc
 
 -- Riess et al. Eq. 6. PantheonPlusSH0ES/DataRelease@c447f0fea703fcd0fff57de5000947b5ca81286b
 -- SH0ES_Data/ally, alll and allc, shoes_ceph_topantheonwt6.0_112221.fits.
-
 -- arXiv:2112.04510 §5.2 and arXiv:2506.03023. Shared low-z SN photometry.
 inference pantheon_shape_sample: astro.joint_fit_lineage {
 }
@@ -115,7 +132,9 @@ inference shoes_2022_mb_flow: Vector[r22_axes, mag] {
   value r22_values["value"]
   noise gaussian(cov = r22_covariance) assuming stat.r22_gls_projection
   derived from shoes_2022_joint_fit, pantheon_shape_sample
-  conditioned on r22_projection_fit requires regime.r22_kinematic_q0j0, calibration.shoes_2022_baseline, calibration.sn_standardization
+  conditioned on r22_projection_fit requires regime.r22_kinematic_q0j0,
+      calibration.shoes_2022_baseline,
+      calibration.sn_standardization
 }
 
 -- The marginal of each axis uses its own diagonal of the same covariance.
@@ -137,7 +156,9 @@ inference shoes_2022_mb_marginal: Vector[mb_axes, mag] {
   value mb_values["value"]
   noise gaussian(cov = mb_covariance) assuming stat.r22_gls_projection
   derived from shoes_2022_joint_fit
-  conditioned on r22_full_fit_marginal requires calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
+  conditioned on r22_full_fit_marginal requires calibration.shoes_2022_baseline,
+      calibration.sn_standardization,
+      regime.r22_kinematic_q0j0
 }
 
 artifact flow_axes: Axes
@@ -164,14 +185,28 @@ inference shoes_2022_flow_marginal: Vector[flow_axes, mag] {
 -- Retain rows [0,3215), columns [0,46), and the principal data covariance.
 -- The 77 calibrator light curves remain. Removing the 277 flow rows removes
 -- the fixed flow cosmography. Other Pantheon+ magnitudes can share calibration.
-artifact calibrator_mb_values: Table from "data/shoes_calibrator_mb.table.json" axes mb_axes rows 1
-artifact calibrator_mb_covariance: Matrix from "data/shoes_calibrator_mb.cov.json" axes mb_axes
+artifact calibrator_mb_values: Table
+  from "data/shoes_calibrator_mb.table.json"
+  axes mb_axes
+  rows 1
+
+artifact calibrator_mb_covariance: Matrix
+  from "data/shoes_calibrator_mb.cov.json"
+  axes mb_axes
 
 inference shoes_2022_calibrator_mb: Vector[mb_axes, mag] {
   value calibrator_mb_values["value"]
   noise gaussian(cov = calibrator_mb_covariance) assuming stat.r22_gls_projection
-  derived from ngc4258_maser, lmc_deb, riess21_mw_inputs, riess18_mw_spatial_scan_inputs, r22_ceph_host_overlap, r22_anand_common_events, benchmark.pantheon_plus_magnitude_covariance, benchmark.sn1999dq_event
-  conditioned on r22_calibrator_fit requires calibration.shoes_2022_baseline, calibration.sn_standardization
+  derived from ngc4258_maser,
+      lmc_deb,
+      riess21_mw_inputs,
+      riess18_mw_spatial_scan_inputs,
+      r22_ceph_host_overlap,
+      r22_anand_common_events,
+      benchmark.pantheon_plus_magnitude_covariance,
+      benchmark.sn1999dq_event
+  conditioned on r22_calibrator_fit requires calibration.shoes_2022_baseline,
+      calibration.sn_standardization
 }
 
 -- The two coordinates form one likelihood. Each emitted view retains the full
@@ -182,13 +217,20 @@ artifact r22_summary_design: CSV
   layout matrix
 
 fit shoes_2022_r22_summary: shoes_2022_mb_flow ~ linear(r22_summary_design) as q
-  assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
-  emit (absolute_magnitude: sn.m_b_pantheon_plus = q["absolute_magnitude"], flow_intercept: sn.flow_magnitude = q["flow_intercept"])
+  assuming calibration.shoes_2022_baseline,
+      calibration.sn_standardization,
+      regime.r22_kinematic_q0j0
+  emit (
+      absolute_magnitude: sn.m_b_pantheon_plus = q["absolute_magnitude"],
+      flow_intercept: sn.flow_magnitude = q["flow_intercept"]
+  )
   expect compared
   by validated_gls
 
 fit shoes_2022_r22_refuse_reuse: shoes_2022_mb_flow ~ linear(r22_summary_design)
-  assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
+  assuming calibration.shoes_2022_baseline,
+      calibration.sn_standardization,
+      regime.r22_kinematic_q0j0
   pin absolute_magnitude from shoes_2022_r22_summary.absolute_magnitude
   expect blocked unknown_dataset_dependence
   by validated_gls

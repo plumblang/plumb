@@ -13,7 +13,8 @@ claim malitson_table_rounding: abs(fused_silica_phase_index_air(546.074 nm) - 1.
 -- authors from 25 °C to 20 °C. NASA identifies the report as a U.S. government work.
 -- The 3e-5 screening tolerance sums the reported 1e-5 instrument accuracy scale
 -- and 2e-5 specimen variation scale. It carries no confidence level or independence claim.
-assumption calibration.charms_2004_fused_silica: CalibrationAndInstrument "NASA CHARMS first-light prism indices in air corrected to 20 °C, NTRS 20040171401 Table 4."
+assumption calibration.charms_2004_fused_silica: CalibrationAndInstrument
+    "NASA CHARMS first-light prism indices in air corrected to 20 °C, NTRS 20040171401 Table 4."
 
 table charms_phase_indices(wavelength_nm, phase_index)
   | nm640p1 => 640.1, 1.45682
@@ -23,7 +24,15 @@ table charms_phase_indices(wavelength_nm, phase_index)
   | nm594p1 => 594.1, 1.458229
   | nm543p5 => 543.5, 1.460199
 
-claim charms_measured_phase_indices: sum(row in charms_phase_indices, if abs(fused_silica_phase_index_air(row["wavelength_nm"] * 1 nm) - row["phase_index"]) < 3e-5 then 0 else 1) < 1
+claim charms_measured_phase_indices: sum(
+    row in charms_phase_indices,
+    if abs(fused_silica_phase_index_air(row["wavelength_nm"] * 1 nm) - row["phase_index"])
+        < 3e-5 then
+        0
+    else
+        1
+)
+    < 1
   assuming regime.malitson_fused_silica, calibration.charms_2004_fused_silica
   expect conditional_result
   by interval_enclosure
@@ -35,7 +44,8 @@ claim charms_measured_phase_indices: sum(row in charms_phase_indices, if abs(fus
 -- Marker positions read at 10 nm spacing from the figure, with an envelope of 0.001 in index
 -- for digitization and room-temperature comparison. The dots overlap the model curve at
 -- this precision. The authors' more precise residual cannot be recovered from the plot.
-assumption calibration.bor_1990_michelson: CalibrationAndInstrument "Bor et al. absolute group index inferred from a room-temperature fringe-envelope displacement and sample thickness."
+assumption calibration.bor_1990_michelson: CalibrationAndInstrument
+    "Bor et al. absolute group index inferred from a room-temperature fringe-envelope displacement and sample thickness."
 
 table bor_group_indices(wavelength_nm, group_index)
   | nm420 => 420, 1.5078
@@ -53,7 +63,15 @@ table bor_group_indices(wavelength_nm, group_index)
   | nm540 => 540, 1.485
   | nm550 => 550, 1.4835
 
-claim bor_measured_group_indices: sum(row in bor_group_indices, if abs(fused_silica_group_index_vacuum(row["wavelength_nm"] * 1 nm) - row["group_index"]) < 0.001 then 0 else 1) < 1
+claim bor_measured_group_indices: sum(
+    row in bor_group_indices,
+    if abs(fused_silica_group_index_vacuum(row["wavelength_nm"] * 1 nm) - row["group_index"])
+        < 0.001 then
+        0
+    else
+        1
+)
+    < 1
   assuming regime.malitson_fused_silica, regime.standard_dry_air, calibration.bor_1990_michelson
   expect conditional_result
   by interval_enclosure
@@ -63,7 +81,8 @@ claim phase_index_as_group_index: abs(fused_silica_phase_index_vacuum(450 nm) - 
   expect conflict certified_enclosure
   by interval_enclosure
 
-claim malitson_at_193_nm: exists wavelength in [213.856 nm, 3706.7 nm], fused_silica_phase_index_air(wavelength) > 1
+claim malitson_at_193_nm: exists wavelength in [213.856 nm, 3706.7 nm],
+    fused_silica_phase_index_air(wavelength) > 1
   witness wavelength = 193 nm
   expect blocked domain_violation
   by exact_witness

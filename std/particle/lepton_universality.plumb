@@ -6,9 +6,11 @@ role lepton.w_tau_mu_coupling_ratio "Real left-handed W coupling ratio g_tau/g_m
 
 role ew.w_tau_mu_branching_ratio "Inclusive B(W to tau nu_tau) / B(W to mu nu_mu)"
 
-assumption ontology.w_left_handed_lepton_current: PhysicalOntology "A left-handed W current with real flavour-dependent strengths"
+assumption ontology.w_left_handed_lepton_current: PhysicalOntology
+    "A left-handed W current with real flavour-dependent strengths"
 
-assumption regime.w_leptonic_tree: RegimeApproximation "On-shell W at tree level with negligible neutrino masses"
+assumption regime.w_leptonic_tree: RegimeApproximation
+    "On-shell W at tree level with negligible neutrino masses"
 
 -- BESIII, Phys. Rev. D 90 (2014) 012001, doi:10.1103/PhysRevD.90.012001.
 convention m_tau_energy: MeV = 1776.91 MeV "BESIII 2014 tau rest energy adopted as a point"
@@ -16,18 +18,26 @@ convention m_tau_energy: MeV = 1776.91 MeV "BESIII 2014 tau rest energy adopted 
 -- Abada et al., EPJC 84 (2024) 149, doi:10.1140/epjc/s10052-023-12364-3, Eq. (23).
 -- For a massless neutrino, Kallen phase space and the spin sum give (1-r)^2 * (1+r/2).
 -- The same total W width and common decay prefactor cancel in the branching ratio.
-def w_leptonic_weight(m_lepton: MeV, m_w: MeV): Dimensionless = if m_w > m_lepton then let r = (m_lepton / m_w)^2 in (1 - r)^2 * (1 + r / 2) else 0
+def w_leptonic_weight(m_lepton: MeV, m_w: MeV): Dimensionless =
+    if m_w > m_lepton then let r = (m_lepton / m_w)^2 in (1 - r)^2 * (1 + r / 2) else 0
 
 -- The muon channel must be open. The literal guard uses the same CODATA 2022
 -- point as m_mu_energy. An open muon channel with a closed tau channel gives zero.
-rule w_tau_mu_branching_from_couplings: (ew.w_boson_mass, lepton.w_tau_mu_coupling_ratio) -> ew.w_tau_mu_branching_ratio
+rule w_tau_mu_branching_from_couplings: (
+    ew.w_boson_mass,
+    lepton.w_tau_mu_coupling_ratio
+) -> ew.w_tau_mu_branching_ratio
   requires ontology.w_left_handed_lepton_current, regime.w_leptonic_tree
   valid when w_boson_mass > 105.6583755 MeV
-  = w_tau_mu_coupling_ratio^2 * w_leptonic_weight(m_tau_energy, w_boson_mass) / w_leptonic_weight(m_mu_energy, w_boson_mass)
+  = w_tau_mu_coupling_ratio^2
+      * w_leptonic_weight(m_tau_energy, w_boson_mass)
+      / w_leptonic_weight(m_mu_energy, w_boson_mass)
 
-assumption regime.atlas_2021_w_tau_mu_templates: RegimeApproximation "ATLAS top and Wt templates, tau lifetime and decay kinematics, and external tau-to-muon branching fraction apply"
+assumption regime.atlas_2021_w_tau_mu_templates: RegimeApproximation
+    "ATLAS top and Wt templates, tau lifetime and decay kinematics, and external tau-to-muon branching fraction apply"
 
-assumption stat.atlas_2021_w_tau_mu_gaussian: StatisticalModel "Gaussian approximation to the published profiled total uncertainty"
+assumption stat.atlas_2021_w_tau_mu_gaussian: StatisticalModel
+    "Gaussian approximation to the published profiled total uncertainty"
 
 -- ATLAS, Nat. Phys. 17 (2021) 813–818, doi:10.1038/s41567-021-01236-w (CC BY 4.0).
 -- Extraction of R(tau/mu), Table 1 and Fig. 4, 139 fb^-1 at 13 TeV. The reported dimensionless
@@ -39,9 +49,11 @@ inference atlas_2021_w_tau_mu: ew.w_tau_mu_branching_ratio = 0.992 +- 0.013 {
   conditioned on atlas_2021_w_tau_mu_fit requires regime.atlas_2021_w_tau_mu_templates
 }
 
-assumption regime.cms_2022_w_tau_mu_templates: RegimeApproximation "CMS template efficiencies, W rate reweighting, and externally constrained tau branching fractions apply"
+assumption regime.cms_2022_w_tau_mu_templates: RegimeApproximation
+    "CMS template efficiencies, W rate reweighting, and externally constrained tau branching fractions apply"
 
-assumption stat.cms_2022_w_tau_mu_gaussian: StatisticalModel "Gaussian approximation to the 68% projection of the transformed ratio likelihood"
+assumption stat.cms_2022_w_tau_mu_gaussian: StatisticalModel
+    "Gaussian approximation to the 68% projection of the transformed ratio likelihood"
 
 -- CMS, Precision measurement of the W boson decay branching fractions in proton-proton
 -- collisions at sqrt(s) = 13 TeV, Phys. Rev. D 105 (2022) 072008 (CC BY 4.0).

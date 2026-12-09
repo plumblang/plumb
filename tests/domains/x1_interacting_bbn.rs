@@ -222,8 +222,8 @@ claim surviving_neutrons: sum(row in interacting_history, if row["mass_index"] =
 fn missing_transport_or_weak_premises_and_unreplayed_domains_are_refused() {
     for premise in [
         ", ontology.interacting_bbn_weak",
-        "regime.interacting_bbn_history, ",
-        ", regime.interacting_bbn_fixed_omega_b",
+        "regime.interacting_bbn_history,\n      ",
+        ",\n      regime.interacting_bbn_fixed_omega_b",
         "  assume regime.full_flavor_equilibration\n",
     ] {
         assert!(SOURCE.contains(premise));

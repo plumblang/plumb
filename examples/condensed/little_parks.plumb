@@ -2,21 +2,38 @@
 import std.condensed.little_parks
 
 theory single_electron_little_parks {
-  assume ontology.charged_condensate_winding, ontology.single_electron_condensate, regime.little_parks_equilibrium, regime.little_parks_annular_area
-  def field_period(diameter: m): T = little_parks_field_period(fluxoid_winding_step(e_charge), diameter)
+  assume ontology.charged_condensate_winding,
+      ontology.single_electron_condensate,
+      regime.little_parks_equilibrium,
+      regime.little_parks_annular_area
+  def field_period(diameter: m): T =
+      little_parks_field_period(fluxoid_winding_step(e_charge), diameter)
   predict little_parks.calorimetric_period(diameter) = field_period(diameter)
 }
 
 -- The paper reports geometric spread below 3%. Apply that spread to the outer
 -- diameter as a sensitivity test. The largest area gives the shortest period.
-claim ong_2006_single_electron_minimum_period_fits: single_electron_little_parks.field_period(1.03 * ong_2006_outer_diameter) <= ong_2006_field_period + ong_2006_field_period_error
-  assuming calibration.ong_2006_field_scale, calibration.ong_2006_ring_geometry, stat.ong_2006_period_envelope
+claim ong_2006_single_electron_minimum_period_fits: single_electron_little_parks.field_period(
+    1.03 * ong_2006_outer_diameter
+)
+    <= ong_2006_field_period + ong_2006_field_period_error
+  assuming calibration.ong_2006_field_scale,
+      calibration.ong_2006_ring_geometry,
+      stat.ong_2006_period_envelope
   expect conflict certified_enclosure
   by interval_enclosure
 
 -- At the nominal midline the paired step predicts a period below the quoted interval.
-claim ong_2006_paired_nominal_midline_fits: abs(paired_electron_little_parks.field_period((ong_2006_inner_diameter + ong_2006_outer_diameter) / 2) - ong_2006_field_period) <= ong_2006_field_period_error
-  assuming calibration.ong_2006_field_scale, calibration.ong_2006_ring_geometry, stat.ong_2006_period_envelope
+claim ong_2006_paired_nominal_midline_fits: abs(
+    paired_electron_little_parks.field_period(
+        (ong_2006_inner_diameter + ong_2006_outer_diameter) / 2
+    )
+        - ong_2006_field_period
+)
+    <= ong_2006_field_period_error
+  assuming calibration.ong_2006_field_scale,
+      calibration.ong_2006_ring_geometry,
+      stat.ong_2006_period_envelope
   expect conflict certified_enclosure
   by interval_enclosure
 
@@ -26,7 +43,10 @@ compare ong_2006_winding_without_transition_model: ong_2006_calorimetric_period 
 
 -- The effective diameter obtained by assuming h/2e in Fig. 2 reuses the field period.
 prediction ong_2006_period_using_inferred_area: little_parks.calorimetric_period {
-  value little_parks_field_period(paired_electron_fluxoid.winding_flux, sqrt(4 * paired_electron_fluxoid.winding_flux / (pi * ong_2006_calorimetric_period)))
+  value little_parks_field_period(
+      paired_electron_fluxoid.winding_flux,
+      sqrt(4 * paired_electron_fluxoid.winding_flux / (pi * ong_2006_calorimetric_period))
+  )
   derived from ong_2006_calorimetric_period
 }
 

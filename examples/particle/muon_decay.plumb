@@ -11,8 +11,14 @@ theory muon_decay_vectors_with_twist extends muon_decay_vectors {
   assume regime.twist_2012_rho_templates
 }
 
-claim v_minus_a_mean_energy_fraction: integral(x in range(0, 1), x * muon_decay_born_shape(x, muon_decay_vector_rho(0))) == 7 / 10
-  assuming ontology.muon_decay_ll_lr_vectors, regime.muon_decay_contact, regime.muon_decay_massless_born_shape
+claim v_minus_a_mean_energy_fraction: integral(
+    x in range(0, 1),
+    x * muon_decay_born_shape(x, muon_decay_vector_rho(0))
+)
+    == 7 / 10
+  assuming ontology.muon_decay_ll_lr_vectors,
+      regime.muon_decay_contact,
+      regime.muon_decay_massless_born_shape
   expect conditional_result
   by exact_quadrature
 

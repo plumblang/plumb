@@ -12,7 +12,8 @@ roles slsn {
   peak_phase: d "Rest-frame phase of the 400 nm light-curve maximum"
   peak_400: mag "Rest-frame synthetic 400 nm AB absolute magnitude at maximum"
   decline_400: mag "Increase in synthetic 400 nm AB magnitude after 30 rest-frame days"
-  inserra_residual: mag "Single-event peak magnitude relative to the Inserra population mean at its decline"
+  inserra_residual: mag
+      "Single-event peak magnitude relative to the Inserra population mean at its decline"
 }
 
 -- Table 2, the 20 fit events in source order, with subtype coded 1 for F and
@@ -27,15 +28,20 @@ artifact inserra_400_photometry: Table[Dimensionless, Dimensionless, mag, mag, m
   axes inserra_400_axes
   rows 20
 
-assumption regime.slsn_fast_unclassified: RegimeApproximation "SLSNe I passing the spectroscopic, light-curve and four-observable cuts of Inserra et al., excluding objects classified as slow"
+assumption regime.slsn_fast_unclassified: RegimeApproximation
+    "SLSNe I passing the spectroscopic, light-curve and four-observable cuts of Inserra et al., excluding objects classified as slow"
 
-assumption calibration.slsn_rest_photometry: CalibrationAndInstrument "Milky Way extinction correction, negligible host extinction, phase-dependent cross-filter K corrections to synthetic 400 and 520 nm bands and Matern-3/2 light-curve interpolation"
+assumption calibration.slsn_rest_photometry: CalibrationAndInstrument
+    "Milky Way extinction correction, negligible host extinction, phase-dependent cross-filter K corrections to synthetic 400 and 520 nm bands and Matern-3/2 light-curve interpolation"
 
-assumption ontology.slsn_distance_scale: PhysicalOntology "Absolute magnitudes calibrated in flat LCDM with H0 = 72 km/s/Mpc, Omega_m = 0.27 and Omega_Lambda = 0.73"
+assumption ontology.slsn_distance_scale: PhysicalOntology
+    "Absolute magnitudes calibrated in flat LCDM with H0 = 72 km/s/Mpc, Omega_m = 0.27 and Omega_Lambda = 0.73"
 
-assumption stat.slsn_linear_population: StatisticalModel "Affine conditional mean in latent decline with intrinsic dispersion and measurement error in both coordinates"
+assumption stat.slsn_linear_population: StatisticalModel
+    "Affine conditional mean in latent decline with intrinsic dispersion and measurement error in both coordinates"
 
-assumption stat.slsn_coefficient_marginal: StatisticalModel "Gaussian approximation for one published regression coefficient using its quoted marginal uncertainty"
+assumption stat.slsn_coefficient_marginal: StatisticalModel
+    "Gaussian approximation for one published regression coefficient using its quoted marginal uncertainty"
 
 inference inserra_peak_decline_fit: slsn.calibration_sample {
   derived from benchmark.inserra_2021_table2_fast_unclassified
@@ -46,33 +52,53 @@ inference inserra_peak_decline_fit: slsn.calibration_sample {
 inference inserra_peak_decline_slope: slsn.peak_decline_slope = 0.72 +- 0.14 {
   assuming stat.slsn_coefficient_marginal
   derived from inserra_peak_decline_fit
-  conditioned on inserra_peak_decline_regression requires regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+  conditioned on inserra_peak_decline_regression requires regime.slsn_fast_unclassified,
+      calibration.slsn_rest_photometry,
+      ontology.slsn_distance_scale,
+      stat.slsn_linear_population
 }
 
 inference inserra_peak_decline_intercept: slsn.peak_decline_intercept = -22.62 +- 0.19 mag {
   assuming stat.slsn_coefficient_marginal
   derived from inserra_peak_decline_fit
-  conditioned on inserra_peak_decline_regression requires regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+  conditioned on inserra_peak_decline_regression requires regime.slsn_fast_unclassified,
+      calibration.slsn_rest_photometry,
+      ontology.slsn_distance_scale,
+      stat.slsn_linear_population
 }
 
 -- For an affine population mean, two evaluations within the sampled decline
 -- range determine both coefficients. Neither point represents a single event.
 -- Table 2 samples declines on both sides of the two evaluation points.
-claim inserra_declines_reach_half_mag: sum(r in inserra_400_photometry, if r["delta_M400_30"] <= 0.5 mag then 1 else 0) > 0
+claim inserra_declines_reach_half_mag: sum(
+    r in inserra_400_photometry,
+    if r["delta_M400_30"] <= 0.5 mag then 1 else 0
+)
+    > 0
   assuming calibration.slsn_rest_photometry
   expect conditional_result
   by exact_rational
 
-claim inserra_declines_reach_one_mag: sum(r in inserra_400_photometry, if r["delta_M400_30"] >= 1 mag then 1 else 0) > 0
+claim inserra_declines_reach_one_mag: sum(
+    r in inserra_400_photometry,
+    if r["delta_M400_30"] >= 1 mag then 1 else 0
+)
+    > 0
   assuming calibration.slsn_rest_photometry
   expect conditional_result
   by exact_rational
 
-rule slsn_slope_from_mean_peaks: (slsn.peak_at_half_mag_decline, slsn.peak_at_one_mag_decline) -> slsn.peak_decline_slope
+rule slsn_slope_from_mean_peaks: (
+    slsn.peak_at_half_mag_decline,
+    slsn.peak_at_one_mag_decline
+) -> slsn.peak_decline_slope
   requires stat.slsn_linear_population
   = (peak_at_one_mag_decline - peak_at_half_mag_decline) / 0.5 mag
 
-rule slsn_intercept_from_mean_peaks: (slsn.peak_at_half_mag_decline, slsn.peak_at_one_mag_decline) -> slsn.peak_decline_intercept
+rule slsn_intercept_from_mean_peaks: (
+    slsn.peak_at_half_mag_decline,
+    slsn.peak_at_one_mag_decline
+) -> slsn.peak_decline_intercept
   requires stat.slsn_linear_population
   = 2 * peak_at_half_mag_decline - peak_at_one_mag_decline
 
@@ -81,11 +107,17 @@ rule slsn_intercept_from_mean_peaks: (slsn.peak_at_half_mag_decline, slsn.peak_a
 def inserra_mean_peak(decline: mag): mag = -22.62 mag + 0.72 * decline
 
 theory inserra_peak_decline_reference {
-  assume regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+  assume regime.slsn_fast_unclassified,
+      calibration.slsn_rest_photometry,
+      ontology.slsn_distance_scale,
+      stat.slsn_linear_population
   predict slsn.peak_at_half_mag_decline = inserra_mean_peak(0.5 mag)
   predict slsn.peak_at_one_mag_decline = inserra_mean_peak(1 mag)
 }
 
 rule slsn_inserra_magnitude_offset: (slsn.peak_400, slsn.decline_400) -> slsn.inserra_residual
-  requires regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+  requires regime.slsn_fast_unclassified,
+      calibration.slsn_rest_photometry,
+      ontology.slsn_distance_scale,
+      stat.slsn_linear_population
   = peak_400 - inserra_mean_peak(decline_400)

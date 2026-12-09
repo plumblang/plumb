@@ -4,23 +4,32 @@ roles surface_wave {
 }
 
 assumptions RegimeApproximation {
-  regime.deep_water_linear_waves "Small-amplitude waves on a quiescent, effectively deep free surface. Neglect viscous and gas-inertia corrections to the real dispersion."
-  regime.water_air_tension_transfer "Treat both distilled-water samples at the stated 25 °C reference as comparable clean interfaces. Surface contamination and temperature-transfer errors are outside this comparison."
-  regime.diffraction_capillary_fit "Nikolić and Nešić (2012), Eq. (4) and §4. Fit the water rows with the capillary-only Kelvin relation."
-  regime.reflected_slope_viscous_fit "Måløy, Feder and Jøssang (1989), Eqs. (7), (10), (11) and (21). Fit a complex wavenumber with finite gas viscosity and normalize to 25 °C."
+  regime.deep_water_linear_waves
+      "Small-amplitude waves on a quiescent, effectively deep free surface. Neglect viscous and gas-inertia corrections to the real dispersion."
+  regime.water_air_tension_transfer
+      "Treat both distilled-water samples at the stated 25 °C reference as comparable clean interfaces. Surface contamination and temperature-transfer errors are outside this comparison."
+  regime.diffraction_capillary_fit
+      "Nikolić and Nešić (2012), Eq. (4) and §4. Fit the water rows with the capillary-only Kelvin relation."
+  regime.reflected_slope_viscous_fit
+      "Måløy, Feder and Jøssang (1989), Eqs. (7), (10), (11) and (21). Fit a complex wavenumber with finite gas viscosity and normalize to 25 °C."
 }
 
 assumptions CalibrationAndInstrument {
-  calibration.nikolic_nesic_2012_diffraction "Drive-frequency readout and a CCD image of diffraction maxima from mechanically excited waves on distilled water."
-  calibration.nikolic_nesic_2012_readout "Apply the reported 0.11 mm absolute spacing-readout error to each row, with one fixed screen distance, grazing angle and laser wavelength. This checks sensitivity to the reported readout scale."
-  calibration.maloy_feder_jossang_1989_slope_scan "Scan the reflected probe beam over mechanically excited waves on double-quartz-distilled water, using a knife-edge detector and lock-in amplifier."
+  calibration.nikolic_nesic_2012_diffraction
+      "Drive-frequency readout and a CCD image of diffraction maxima from mechanically excited waves on distilled water."
+  calibration.nikolic_nesic_2012_readout
+      "Apply the reported 0.11 mm absolute spacing-readout error to each row, with one fixed screen distance, grazing angle and laser wavelength. This checks sensitivity to the reported readout scale."
+  calibration.maloy_feder_jossang_1989_slope_scan
+      "Scan the reflected probe beam over mechanically excited waves on double-quartz-distilled water, using a knife-edge detector and lock-in amplifier."
 }
 
 -- Behroozi and Perkins (2006), doi:10.1119/1.2215617, Eq. (21).
-def deep_water_angular_frequency_squared(k: m^-1, gravity: m/s^2, tension: N/m, density: kg/m^3): s^-2 = gravity * k + tension / density * k^3
+def deep_water_angular_frequency_squared(k: m^-1, gravity: m/s^2, tension: N/m, density: kg/m^3): s^-2 =
+    gravity * k + tension / density * k^3
 
 -- With tension zero, c = g/ω and the same g and 2π cancel from the speed ratio.
-def deep_water_gravity_wave_speed_ratio(first_frequency: Hz, second_frequency: Hz): Dimensionless = first_frequency / second_frequency
+def deep_water_gravity_wave_speed_ratio(first_frequency: Hz, second_frequency: Hz): Dimensionless =
+    first_frequency / second_frequency
 
 -- Nikolić and Nešić (2012), doi:10.1088/0143-0807/33/6/1677, Table 1, all 15 water runs.
 -- Columns in source order f (Hz), x (m, central to first diffraction maximum), k = 2π/λ (rad/m).
@@ -43,7 +52,8 @@ table nikolic_nesic_2012_wave_readings(f, x, k)
   | row_14 => 375, 0.02231, 4246.84
   | row_15 => 400, 0.02314, 4430.17
 
-assumption stat.wave_tension_reported_scales: StatisticalModel "For the summary comparison, treat each published ± scale as one Gaussian standard deviation. The papers use different reductions and these scales supply no full calibration or model-error covariance."
+assumption stat.wave_tension_reported_scales: StatisticalModel
+    "For the summary comparison, treat each published ± scale as one Gaussian standard deviation. The papers use different reductions and these scales supply no full calibration or model-error covariance."
 
 -- Nikolić and Nešić (2012), p. 1682, §4, water sample at 25 °C, in N/m.
 -- This is the quoted estimate from the Table 1 series. The Table 2 fit reuses those data.

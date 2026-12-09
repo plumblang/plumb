@@ -4,12 +4,15 @@
 import std.astroparticle.heavy_ion_flow
 
 roles heavy_ion {
-  xe_over_pb_v2_4_00_04 "ALICE charged-particle v2{4} ratio of 5.44 TeV Xe–Xe to 5.02 TeV Pb–Pb at 0–4% centrality"
-  xe_over_pb_v2_4_04_07 "ALICE charged-particle v2{4} ratio of 5.44 TeV Xe–Xe to 5.02 TeV Pb–Pb at 4–7% centrality"
+  xe_over_pb_v2_4_00_04
+      "ALICE charged-particle v2{4} ratio of 5.44 TeV Xe–Xe to 5.02 TeV Pb–Pb at 0–4% centrality"
+  xe_over_pb_v2_4_04_07
+      "ALICE charged-particle v2{4} ratio of 5.44 TeV Xe–Xe to 5.02 TeV Pb–Pb at 4–7% centrality"
   alice_2025_ratio_lineage "Common release lineage of the ALICE four-particle flow ratio"
 }
 
-assumption stat.alice_2025_v2_4_ratio_marginal: StatisticalModel "Approximate the statistical uncertainty of each released Xe–Xe/Pb–Pb v2{4} ratio by a Gaussian marginal. The cross-bin covariance is unspecified."
+assumption stat.alice_2025_v2_4_ratio_marginal: StatisticalModel
+    "Approximate the statistical uncertainty of each released Xe–Xe/Pb–Pb v2{4} ratio by a Gaussian marginal. The cross-bin covariance is unspecified."
 
 -- Shared origin of the scalar views of Table 1d.
 inference alice_2025_ratio_hepdata: heavy_ion.alice_2025_ratio_lineage {
@@ -44,7 +47,8 @@ measurement alice_2025_v2_4_ratio_00_04: heavy_ion.xe_over_pb_v2_4_00_04 {
   bounded ratio_systematic: abs(delta) <= alice_2025_ratio_sys_00_04 along 1
   noise gaussian(sigma = alice_2025_ratio_stat_00_04) assuming stat.alice_2025_v2_4_ratio_marginal
   derived from alice_2025_ratio_hepdata
-  conditioned on alice_2025_matched_centrality requires calibration.alice_2025_elliptic_flow_selection, calibration.alice_2025_flow_systematic_excursion
+  conditioned on alice_2025_matched_centrality requires calibration.alice_2025_elliptic_flow_selection,
+      calibration.alice_2025_flow_systematic_excursion
 }
 
 measurement alice_2025_v2_4_ratio_04_07: heavy_ion.xe_over_pb_v2_4_04_07 {
@@ -52,13 +56,37 @@ measurement alice_2025_v2_4_ratio_04_07: heavy_ion.xe_over_pb_v2_4_04_07 {
   bounded ratio_systematic: abs(delta) <= alice_2025_ratio_sys_04_07 along 1
   noise gaussian(sigma = alice_2025_ratio_stat_04_07) assuming stat.alice_2025_v2_4_ratio_marginal
   derived from alice_2025_ratio_hepdata
-  conditioned on alice_2025_matched_centrality requires calibration.alice_2025_elliptic_flow_selection, calibration.alice_2025_flow_systematic_excursion
+  conditioned on alice_2025_matched_centrality requires calibration.alice_2025_elliptic_flow_selection,
+      calibration.alice_2025_flow_systematic_excursion
 }
 
 -- The quotient interval and the published ratio interval must overlap after six-decimal rounding.
-def alice_2025_flow_ratio_rounding_match(xe, pb, ratio): Dimensionless = let half_digit = 5e-7 in if pb > half_digit and (xe - half_digit) / (pb + half_digit) <= ratio + half_digit and ratio - half_digit <= (xe + half_digit) / (pb - half_digit) then 1 else 0
+def alice_2025_flow_ratio_rounding_match(xe, pb, ratio): Dimensionless =
+    let half_digit = 5e-7 in
+    if pb > half_digit
+        and (xe - half_digit) / (pb + half_digit) <= ratio + half_digit
+        and ratio - half_digit <= (xe + half_digit) / (pb - half_digit) then
+        1
+    else
+        0
 
-def alice_2025_v2_4_ratio_matches = sum(ratio in alice_2025_v2_4_ratio, let matches = sum(amplitude in alice_2025_v2_4, if ratio["centrality_lo"] == amplitude["centrality_lo"] and ratio["centrality_hi"] == amplitude["centrality_hi"] then alice_2025_flow_ratio_rounding_match(amplitude["xe"], amplitude["pb"], ratio["ratio"]) else 0) in if matches == 1 then 1 else 0)
+def alice_2025_v2_4_ratio_matches =
+    sum(
+        ratio in alice_2025_v2_4_ratio,
+        let matches = sum(
+            amplitude in alice_2025_v2_4,
+            if ratio["centrality_lo"] == amplitude["centrality_lo"]
+                and ratio["centrality_hi"] == amplitude["centrality_hi"] then
+                alice_2025_flow_ratio_rounding_match(
+                    amplitude["xe"],
+                    amplitude["pb"],
+                    ratio["ratio"]
+                )
+            else
+                0
+        ) in
+        if matches == 1 then 1 else 0
+    )
 
 claim alice_2025_released_ratios_agree_at_published_precision: alice_2025_v2_4_ratio_matches == 9
   assuming calibration.alice_2025_elliptic_flow_selection
@@ -66,14 +94,38 @@ claim alice_2025_released_ratios_agree_at_published_precision: alice_2025_v2_4_r
   by exact_rational
 
 -- Direction relative to equality for the chosen marginal interval at three statistical errors.
-def alice_2025_flow_ratio_side_of_unity(ratio, stat_error, sys_error): Dimensionless = let width = 3 * stat_error + sys_error in if ratio - width > 1 then 1 else if ratio + width < 1 then -1 else 0
+def alice_2025_flow_ratio_side_of_unity(ratio, stat_error, sys_error): Dimensionless =
+    let width = 3 * stat_error + sys_error in
+    if ratio - width > 1 then 1 else if ratio + width < 1 then -1 else 0
 
-def alice_2025_flow_ratio_ordering_bins = sum(row in alice_2025_v2_4_ratio, let side = alice_2025_flow_ratio_side_of_unity(row["ratio"], row["stat_error"], row["sys_error"]) in if side == (if row["centrality_hi"] <= 4 then 1 else if row["centrality_hi"] <= 7 then 0 else -1) then 1 else 0)
+def alice_2025_flow_ratio_ordering_bins =
+    sum(
+        row in alice_2025_v2_4_ratio,
+        let side = alice_2025_flow_ratio_side_of_unity(
+            row["ratio"],
+            row["stat_error"],
+            row["sys_error"]
+        ) in
+        if side
+            == (
+                if row["centrality_hi"] <= 4 then
+                    1
+                else if row["centrality_hi"] <= 7 then
+                    0
+                else
+                    -1
+            ) then
+            1
+        else
+            0
+    )
 
 -- Pointwise: Xe–Xe above Pb–Pb at 0–4%, equality inside the envelope at 4–7%,
 -- and Xe–Xe below Pb–Pb in each bin from 7–60%. Attributing the ordering to nuclear
 -- deformation would require a model of the initial geometry and medium evolution.
 claim alice_2025_v2_4_ratio_centrality_ordering: alice_2025_flow_ratio_ordering_bins == 9
-  assuming calibration.alice_2025_elliptic_flow_selection, calibration.alice_2025_flow_systematic_excursion, stat.alice_2025_v2_4_ratio_marginal
+  assuming calibration.alice_2025_elliptic_flow_selection,
+      calibration.alice_2025_flow_systematic_excursion,
+      stat.alice_2025_v2_4_ratio_marginal
   expect conditional_result
   by exact_rational

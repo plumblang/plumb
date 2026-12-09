@@ -5,26 +5,35 @@ import std.particle.two_pion_spectrum (stat.besiii_pipi_shared_normalization)
 
 -- For any allowed correlation, (u1-u2)^2 <= Var(X-Y) <= (u1+u2)^2.
 -- These marginal checks require no guessed inter-experiment covariance or combined fit.
-claim kloe_besiii_within_one_sigma: (besiii_published_a - kloe18_published_a)^2 < (besiii_total_sigma - kloe18_published_sigma)^2
+claim kloe_besiii_within_one_sigma: (besiii_published_a - kloe18_published_a)^2
+    < (besiii_total_sigma - kloe18_published_sigma)^2
   assuming stat.pipi_window_marginals
   expect conditional_result
   by interval_enclosure
 
-claim kloe_babar_within_two_sigma: (babar09_kloe18_a - kloe18_published_a)^2 <= 4 * (babar09_kloe18_sigma + kloe18_published_sigma)^2
+claim kloe_babar_within_two_sigma: (babar09_kloe18_a - kloe18_published_a)^2
+    <= 4 * (babar09_kloe18_sigma + kloe18_published_sigma)^2
   assuming stat.pipi_window_marginals
   expect conflict exact_witness
   by exact_rational
 
 -- Table 3 prints the four inputs to one decimal. Values strictly inside the half-last-digit
 -- intervals can cross the two-sigma boundary in the maximally anticorrelated limit.
-claim kloe_babar_table_precision: (babar09_kloe18_a - 0.049 - (kloe18_published_a + 0.049))^2 < 4 * (babar09_kloe18_sigma + 0.049 + (kloe18_published_sigma + 0.049))^2
+claim kloe_babar_table_precision: (babar09_kloe18_a - 0.049 - (kloe18_published_a + 0.049))^2
+    < 4 * (babar09_kloe18_sigma + 0.049 + (kloe18_published_sigma + 0.049))^2
   assuming stat.pipi_window_marginals
   expect conditional_result
   by exact_rational
 
 -- BESIII's alternative running-coupling projection uses the same 0.9% Gaussian scale as its g-2 integral.
-claim kloe_besiii_running_within_two_sigma: (besiii_window_d - kloe18_d_midpoint)^2 < 4 * (sqrt(besiii_window_d_sigma^2 + (besiii_pipi_normalization_fraction * besiii_window_d)^2) - sqrt(kloe18_dd))^2
-  assuming stat.pipi_window_marginals, stat.kloe18_total_covariance, regime.kloe18_pipi_midpoint, regime.besiii_running_midpoint, stat.besiii_window_gaussian_normalization
+claim kloe_besiii_running_within_two_sigma: (besiii_window_d - kloe18_d_midpoint)^2
+    < 4
+        * (sqrt(besiii_window_d_sigma^2 + (besiii_pipi_normalization_fraction * besiii_window_d)^2) - sqrt(kloe18_dd))^2
+  assuming stat.pipi_window_marginals,
+      stat.kloe18_total_covariance,
+      regime.kloe18_pipi_midpoint,
+      regime.besiii_running_midpoint,
+      stat.besiii_window_gaussian_normalization
   expect conditional_result
   by interval_enclosure
 
@@ -34,7 +43,8 @@ theory common_pipi_contribution {
   predict particle.pipi_window_lo_hvp_e10 = contribution
 }
 
-compare joint_isr_without_cross_covariance: kloe18_window_a, besiii_corrected_window_a ~ common_pipi_contribution
+compare joint_isr_without_cross_covariance: kloe18_window_a,
+    besiii_corrected_window_a ~ common_pipi_contribution
   at contribution = 368
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
@@ -42,12 +52,18 @@ compare joint_isr_without_cross_covariance: kloe18_window_a, besiii_corrected_wi
 
 theory common_pipi_running {
   contribution
-  assume calibration.besiii_pipi_bare, stat.besiii_pipi_shared_normalization, regime.besiii_running_midpoint, stat.besiii_window_gaussian_normalization, calibration.kloe18_pipi_bare, regime.kloe18_pipi_midpoint
+  assume calibration.besiii_pipi_bare,
+      stat.besiii_pipi_shared_normalization,
+      regime.besiii_running_midpoint,
+      stat.besiii_window_gaussian_normalization,
+      calibration.kloe18_pipi_bare,
+      regime.kloe18_pipi_midpoint
   predict particle.pipi_window_delta_alpha_e4 = contribution
   predict particle.besiii_pipi_delta_alpha_mz_e4 = contribution
 }
 
-compare joint_running_without_cross_covariance: kloe18_window_running, besiii_window_delta_alpha ~ common_pipi_running
+compare joint_running_without_cross_covariance: kloe18_window_running,
+    besiii_window_delta_alpha ~ common_pipi_running
   at contribution = 27
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence

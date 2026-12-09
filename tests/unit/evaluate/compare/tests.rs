@@ -422,8 +422,8 @@ fn fair_sampling_is_recognised_by_kind_not_name() {
 fn postselected_bound_requires_the_larsson_bound() {
     let naive = Case::new(BELL)
         .edit(
-            "chsh_bound(local_hidden_variables.chsh_max_postselected(eta_weihs))",
-            "chsh_bound(local_hidden_variables.chsh_max)",
+            "local_hidden_variables.chsh_max_postselected(eta_weihs)",
+            "local_hidden_variables.chsh_max",
         )
         .run();
     assert_eq!(

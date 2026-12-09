@@ -4,7 +4,8 @@ import std.core
 roles cosmo {
   hubble_constant: km/s/Mpc "Present-day expansion rate H0."
   drag_horizon: Mpc "Comoving sound horizon r_d at the baryon drag epoch."
-  reference_drag_horizon: Mpc "Comoving sound horizon at baryon drag for the specified reference expansion and thermal history."
+  reference_drag_horizon: Mpc
+      "Comoving sound horizon at baryon drag for the specified reference expansion and thermal history."
   omega_b "Physical baryon density, Omega_b h^2."
   posterior_lineage "Shared likelihood or posterior origin"
   omega_m "Present-day total matter density parameter."

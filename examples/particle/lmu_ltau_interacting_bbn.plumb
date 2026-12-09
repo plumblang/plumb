@@ -1,11 +1,18 @@
 import std.cosmology.bbn.interacting_endpoints
 import std.cosmology.bbn.planck_free_helium
 import std.cosmology.bbn.interacting_neutrinos
-import std.cosmology.bbn.primordial (calibration.primordial_helium_fit, calibration.primordial_deuterium_fit)
+import std.cosmology.bbn.primordial (
+    calibration.primordial_helium_fit,
+    calibration.primordial_deuterium_fit
+)
 import std.cosmology.cmb.planck_2018
 import std.cosmology.recombination
 import std.leptons (vector_10mev_lo, vector_10mev_hi, lepton.delta_a_mu)
-import std.particle.neutrino_trident (trident.zprime_coupling, trident.zprime_mass, ontology.lmu_ltau_vector)
+import std.particle.neutrino_trident (
+    trident.zprime_coupling,
+    trident.zprime_mass,
+    ontology.lmu_ltau_vector
+)
 
 -- Check the fully thermalized history at zero kinetic mixing. Assume the
 -- natural loop contribution (|epsilon| ≈ g'/70, Escudero et al.
@@ -16,7 +23,9 @@ def benchmark_coupling = 0.0003
 
 theory lmu_ltau_thermal_inputs {
   assume ontology.lmu_ltau_vector, ontology.interacting_bbn_plasma, ontology.interacting_bbn_weak
-  assume regime.interacting_bbn_history, regime.interacting_bbn_rates, regime.interacting_bbn_fixed_omega_b
+  assume regime.interacting_bbn_history,
+      regime.interacting_bbn_rates,
+      regime.interacting_bbn_fixed_omega_b
   assume regime.planck_free_helium_transfer
   assume calibration.primordial_helium_fit, calibration.primordial_deuterium_fit
   assume ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
@@ -87,9 +96,16 @@ theory lmu_ltau_light_bbn extends lmu_ltau_interacting_bbn {
 -- exclusion boundary is above the conservative interior point g' = 0.0006.
 -- This checks the published contour at the benchmark, without assigning a
 -- likelihood ordinate or using the heavy-mediator contact ratio.
-assumption regime.cand.ccfr_10mev_interior: RegimeApproximation "Use the published finite-mediator CCFR contour at 10 MeV. The interval 0 <= g' <= 0.0006 lies on its nonexcluded side."
+assumption regime.cand.ccfr_10mev_interior: RegimeApproximation
+    "Use the published finite-mediator CCFR contour at 10 MeV. The interval 0 <= g' <= 0.0006 lies on its nonexcluded side."
 
-claim ccfr_contour: (if benchmark_mass == 10 MeV and 0 <= benchmark_coupling <= 0.0006 then 1 else 0) == 1
+claim ccfr_contour: (
+    if benchmark_mass == 10 MeV and 0 <= benchmark_coupling <= 0.0006 then
+        1
+    else
+        0
+)
+    == 1
   assuming regime.cand.ccfr_10mev_interior
   expect conditional_result
   by exact_rational

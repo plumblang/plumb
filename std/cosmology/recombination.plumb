@@ -11,20 +11,31 @@ assumptions PhysicalOntology {
   ontology.standard_bbn_recombination "Standard nucleosynthesis and hydrogen–helium recombination"
 }
 
-assumption regime.flat_lcdm_background: RegimeApproximation "Spatially flat FLRW radiation + matter + cosmological-constant background."
+assumption regime.flat_lcdm_background: RegimeApproximation
+    "Spatially flat FLRW radiation + matter + cosmological-constant background."
 
-convention H100: km/s/Mpc = 100 km/s/Mpc "Dimensionless Hubble parameter reference scale h = H0 / H100"
+convention H100: km/s/Mpc = 100 km/s/Mpc
+    "Dimensionless Hubble parameter reference scale h = H0 / H100"
 
 -- Baryon-to-photon momentum density ratio R_b(a) = (3 * omega_b / (4 * omega_gamma)) * a.
-def baryon_photon_ratio(a, omega_b, omega_gamma): Dimensionless = 3 * omega_b / (4 * omega_gamma) * a
+def baryon_photon_ratio(a, omega_b, omega_gamma): Dimensionless =
+    3 * omega_b / (4 * omega_gamma) * a
 
 -- Sound speed in the tightly coupled baryon-photon plasma in units of c.
-def sound_speed_over_c(a, omega_b, omega_gamma): Dimensionless = 1 / sqrt(3 * (1 + baryon_photon_ratio(a, omega_b, omega_gamma)))
+def sound_speed_over_c(a, omega_b, omega_gamma): Dimensionless =
+    1 / sqrt(3 * (1 + baryon_photon_ratio(a, omega_b, omega_gamma)))
 
 -- Comoving drag horizon integral in scale factor a = 1 / (1 + z) in [0, a_d] (smooth and finite at a = 0):
 -- Here omega_m is the pressureless component; a species in omega_r cannot also enter omega_m.
 -- r_d = (c / H100) * integral_0^{a_d} da / (sqrt(3 * (1 + R_b(a))) * sqrt(omega_r + omega_m * a + omega_L * a^4)).
-def r_d_comoving(a_d, omega_b, omega_m, omega_r, omega_gamma, h): Mpc = c / H100 * integral(a in range(0, a_d), sound_speed_over_c(a, omega_b, omega_gamma) / sqrt(omega_r + omega_m * a + (h^2 - omega_m - omega_r) * a^4))
+def r_d_comoving(a_d, omega_b, omega_m, omega_r, omega_gamma, h): Mpc =
+    c
+        / H100
+        * integral(
+            a in range(0, a_d),
+            sound_speed_over_c(a, omega_b, omega_gamma)
+                / sqrt(omega_r + omega_m * a + (h^2 - omega_m - omega_r) * a^4)
+        )
 
 assumptions RegimeApproximation {
   regime.radiation_matter_drag "Relativistic neutrinos and negligible early dark energy"
@@ -34,38 +45,70 @@ assumptions RegimeApproximation {
 -- omega_b=0.02237 and omega_c=0.1200. In this relativistic approximation
 -- the neutrino species enter radiation only. Use the rounded photon density
 -- 2.4728e-5 and hold the epoch fixed when varying N_eff (Eq. 64).
-def planck_fixed_epoch_ruler(n): Mpc = let g = 2.4728e-5 in r_d_comoving(1 / 1060.94, 0.02237, 0.02237 + 0.1200, radiation_density(g, n), g, 0.6736)
+def planck_fixed_epoch_ruler(n): Mpc =
+    let g = 2.4728e-5 in
+    r_d_comoving(1 / 1060.94, 0.02237, 0.02237 + 0.12, radiation_density(g, n), g, 0.6736)
 
-claim planck_rd_enclosure: 147.10 Mpc < planck_fixed_epoch_ruler(3.046)
-  assuming ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, regime.radiation_matter_drag
+claim planck_rd_enclosure: 147.1 Mpc < planck_fixed_epoch_ruler(3.046)
+  assuming ontology.cold_dark_matter,
+      ontology.standard_neutrinos_neff3046,
+      ontology.standard_bbn_recombination,
+      regime.flat_lcdm_background,
+      regime.radiation_matter_drag
   expect conditional_result
   by certified_quadrature
 
 claim planck_rd_upper: planck_fixed_epoch_ruler(3.046) < 147.11 Mpc
-  assuming ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, regime.radiation_matter_drag
+  assuming ontology.cold_dark_matter,
+      ontology.standard_neutrinos_neff3046,
+      ontology.standard_bbn_recombination,
+      regime.flat_lcdm_background,
+      regime.radiation_matter_drag
   expect conditional_result
   by certified_quadrature
 
 assumptions RegimeApproximation {
-  regime.hyrec_camb_epochs "Standard drag and optical-depth epochs from local HyRec-2 fits with CAMB convention offsets"
-  regime.single_momentum_neutrino "Relativistic neutrinos in the early sound integral and single-momentum massive species in the distance"
+  regime.hyrec_camb_epochs
+      "Standard drag and optical-depth epochs from local HyRec-2 fits with CAMB convention offsets"
+  regime.single_momentum_neutrino
+      "Relativistic neutrinos in the early sound integral and single-momentum massive species in the distance"
 }
 
 def radiation_density(g, n): Dimensionless = g * (1 + 7 / 8 * (4 / 11)^(4 / 3) * n)
 
-def drag_analytic(a, k, m, r): Mpc = c / H100 * 2 / sqrt(3 * k * m) * ln((sqrt(m * (1 + k * a)) + sqrt(k * (r + m * a))) / (sqrt(m) + sqrt(k * r)))
+def drag_analytic(a, k, m, r): Mpc =
+    c
+        / H100
+        * 2
+        / sqrt(3 * k * m)
+        * ln((sqrt(m * (1 + k * a)) + sqrt(k * (r + m * a))) / (sqrt(m) + sqrt(k * r)))
 
-def drag_integral(a, k, m, r): Mpc = c / H100 * integral(x in range(0, a), 1 / sqrt(3 * (1 + k * x) * (r + m * x)))
+def drag_integral(a, k, m, r): Mpc =
+    c / H100 * integral(x in range(0, a), 1 / sqrt(3 * (1 + k * x) * (r + m * x)))
 
-def rd_at_drag(z, b, m, n, T: K): Mpc = drag_analytic(1 / (1 + z), 3 * b / (4 * omega_gamma_of(T)), m, radiation_density(omega_gamma_of(T), n))
+def rd_at_drag(z, b, m, n, T: K): Mpc =
+    drag_analytic(
+        1 / (1 + z),
+        3 * b / (4 * omega_gamma_of(T)),
+        m,
+        radiation_density(omega_gamma_of(T), n)
+    )
 
-def rd_integrated(z, b, m, n, T: K): Mpc = drag_integral(1 / (1 + z), 3 * b / (4 * omega_gamma_of(T)), m, radiation_density(omega_gamma_of(T), n))
+def rd_integrated(z, b, m, n, T: K): Mpc =
+    drag_integral(
+        1 / (1 + z),
+        3 * b / (4 * omega_gamma_of(T)),
+        m,
+        radiation_density(omega_gamma_of(T), n)
+    )
 
 -- Aizpuru et al., arXiv:2106.00428 Eqs. A2 and A4. The last term of the A2
 -- numerator uses the matter coordinate. For the massless fit use bc.
-def hyrec_drag(b, bc) = (1 + 428.169 * b^0.256459 * bc^0.616388 + 925.56 * bc^0.751615) / bc^0.714129
+def hyrec_drag(b, bc) =
+    (1 + 428.169 * b^0.256459 * bc^0.616388 + 925.56 * bc^0.751615) / bc^0.714129
 
-def hyrec_star(b, bc) = (391.672 * bc^-0.372296 + 937.422 * b^-0.97966) / (bc^-0.0192951 * b^-0.93681) + bc^-0.731631
+def hyrec_star(b, bc) =
+    (391.672 * bc^-0.372296 + 937.422 * b^-0.97966) / (bc^-0.0192951 * b^-0.93681) + bc^-0.731631
 
 -- CAMB 1.6.5, RECFAST default, T=2.7255 K, N_eff=3.046, one 0.06 eV state,
 -- H0=68, omega_c=bc-b. Offsets map the two definitions to zdrag and zstar.
@@ -90,14 +133,27 @@ def flrw_q(a, bc, light, k, vacuum) = light + flrw_massive_nu(a) + bc * a + k * 
 -- Distance in units of c/H100, x=sqrt(a). k is Omega_k h^2.
 def flrw_chi_integrand(x, bc, light, k, vacuum) = 2 * x / sqrt(flrw_q(x^2, bc, light, k, vacuum))
 
-def flrw_chi(z, bc, light, k, vacuum) = let x0 = 1 / sqrt(1 + z) in (1 - x0) * integral(u in range(0, 1), flrw_chi_integrand(x0 + (1 - x0) * u, bc, light, k, vacuum))
+def flrw_chi(z, bc, light, k, vacuum) =
+    let x0 = 1 / sqrt(1 + z) in
+    (1 - x0)
+        * integral(u in range(0, 1), flrw_chi_integrand(x0 + (1 - x0) * u, bc, light, k, vacuum))
 
-def flrw_transverse(y, k) = if k > 0 then sinh(sqrt(k) * y) / sqrt(k) else if k < 0 then sin(sqrt(-k) * y * 1 rad) / sqrt(-k) else y
+def flrw_transverse(y, k) =
+    if k > 0 then
+        sinh(sqrt(k) * y) / sqrt(k)
+    else if k < 0 then
+        sin(sqrt(-k) * y * 1 rad) / sqrt(-k)
+    else
+        y
 
 def flrw_light(n) = radiation_density(omega_gamma_of(2.7255 K), n) - flrw_one_rel
 
 def flrw_vacuum(hh, bc, light, k) = hh^2 - bc - light - flrw_massive_nu(1) - k
 
-def flrw_dm(z, bc, light, k, vacuum): Mpc = c / H100 * flrw_transverse(flrw_chi(z, bc, light, k, vacuum), k)
+def flrw_dm(z, bc, light, k, vacuum): Mpc =
+    c / H100 * flrw_transverse(flrw_chi(z, bc, light, k, vacuum), k)
 
-def flrw_acoustic_angle(z, b, bc, n, hh, ok) = let k = ok * hh^2 in let light = flrw_light(n) in rd_at_drag(z, b, bc, n, 2.7255 K) / flrw_dm(z, bc, light, k, flrw_vacuum(hh, bc, light, k))
+def flrw_acoustic_angle(z, b, bc, n, hh, ok) =
+    let k = ok * hh^2 in
+    let light = flrw_light(n) in
+    rd_at_drag(z, b, bc, n, 2.7255 K) / flrw_dm(z, bc, light, k, flrw_vacuum(hh, bc, light, k))

@@ -9,59 +9,87 @@ roles gw_dispersion {
 }
 
 roles gw250114 {
-  overtone_start_over_remnant_time "Ringdown start after the NRSur7dq4 peak, in units of redshifted GM_f/c^3."
+  overtone_start_over_remnant_time
+      "Ringdown start after the NRSur7dq4 peak, in units of redshifted GM_f/c^3."
   frequency_221_fraction "Fractional 221 overtone frequency shift from the Kerr reference."
   frequency_221_log_ratio "Natural log of the 221 frequency divided by the Kerr frequency."
   damping_221_fraction "Fractional 221 overtone damping-time shift from the Kerr reference."
   damping_221: ms "Detector-frame damping time of the 221 overtone."
-  frequency_220_fraction "Fractional fundamental 220 frequency shift in the pSEOBNR full-signal analysis."
-  damping_220_fraction "Fractional fundamental 220 damping-time shift in the pSEOBNR full-signal analysis."
+  frequency_220_fraction
+      "Fractional fundamental 220 frequency shift in the pSEOBNR full-signal analysis."
+  damping_220_fraction
+      "Fractional fundamental 220 damping-time shift in the pSEOBNR full-signal analysis."
 }
 
 roles horizon {
-  common_shadow_scale_shift "Trial multiplicative shift in geometric shadow diameter at fixed dynamical GM/D and source-specific reference geometry."
-  m87_kerr_scale_deviation "Fractional Kerr-calibrated mass-to-distance discrepancy theta_g/theta_dyn minus one, EHT Paper VI Eq. (31)."
+  common_shadow_scale_shift
+      "Trial multiplicative shift in geometric shadow diameter at fixed dynamical GM/D and source-specific reference geometry."
+  m87_kerr_scale_deviation
+      "Fractional Kerr-calibrated mass-to-distance discrepancy theta_g/theta_dyn minus one, EHT Paper VI Eq. (31)."
 }
 
 assumptions RegimeApproximation {
-  regime.gwtc4_single_dispersion "LVK DCC P2500066-v9, Sec. 3.1, Eqs. (11)–(13), Table 5: one frequency-dependent propagation term, weak dispersion and group velocity, with a common amplitude across events. Keep the GR binary-generation model and the selected BBH waveform validity cuts."
-  regime.gwtc4_dispersion_distance "Use the analysis's flat Lambda-CDM redshift–luminosity-distance mapping and the redshift integral D_alpha in Eq. (13), retaining the assumed extrinsic distance inference. A changed distance relation or redshift evolution needs a new phase transfer."
-  regime.gw170817_constant_a_two "Only the A_2 term is present at the relevant GW170817 frequencies and distances, and it is constant on that path. At alpha = 2 the group and phase velocities coincide; there is no frequency-dependent phase test in Table 5."
-  regime.gw250114_220_and_221 "Use the 220 plus deformed 221 ringdown waveform and the fit starting six detector-frame remnant mass times after the NRSur7dq4 peak."
-  regime.gw250114_full_signal_pseobnr "Use the GW250114 pSEOBNR inspiral–merger–ringdown waveform with independently deformed 220 frequency and decay time; this full-signal result is a different reduction from the post-peak overtone fit."
-  regime.common_shadow_scale_transfer "Test a common multiplicative scale shift relative to the separate reference geometries, at fixed dynamical mass-to-distance ratios, plasma calibrations and inclinations. This is a restricted phenomenological deformation across M87* and Sgr A*."
+  regime.gwtc4_single_dispersion
+      "LVK DCC P2500066-v9, Sec. 3.1, Eqs. (11)–(13), Table 5: one frequency-dependent propagation term, weak dispersion and group velocity, with a common amplitude across events. Keep the GR binary-generation model and the selected BBH waveform validity cuts."
+  regime.gwtc4_dispersion_distance
+      "Use the analysis's flat Lambda-CDM redshift–luminosity-distance mapping and the redshift integral D_alpha in Eq. (13), retaining the assumed extrinsic distance inference. A changed distance relation or redshift evolution needs a new phase transfer."
+  regime.gw170817_constant_a_two
+      "Only the A_2 term is present at the relevant GW170817 frequencies and distances, and it is constant on that path. At alpha = 2 the group and phase velocities coincide; there is no frequency-dependent phase test in Table 5."
+  regime.gw250114_220_and_221
+      "Use the 220 plus deformed 221 ringdown waveform and the fit starting six detector-frame remnant mass times after the NRSur7dq4 peak."
+  regime.gw250114_full_signal_pseobnr
+      "Use the GW250114 pSEOBNR inspiral–merger–ringdown waveform with independently deformed 220 frequency and decay time; this full-signal result is a different reduction from the post-peak overtone fit."
+  regime.common_shadow_scale_transfer
+      "Test a common multiplicative scale shift relative to the separate reference geometries, at fixed dynamical mass-to-distance ratios, plasma calibrations and inclinations. This is a restricted phenomenological deformation across M87* and Sgr A*."
 }
 
 assumptions CalibrationAndInstrument {
-  calibration.gw250114_imr_kerr_reference "Use the redshifted mass and spin from the NRSur7dq4 GR IMR analysis for the Kerr reference, and its peak for the ringdown start. See the area-law Letter, PRL 135, 111403 (2025), doi:10.1103/kw5g-d732, and the spectroscopy Letter, PRL 136, 041403 (2026), doi:10.1103/6c61-fm1n, LVK P2500461 (arXiv:2509.08099)."
-  calibration.eht_m87_kerr_plasma "EHT M87 Paper VI, ApJL 875, L6 (2019), doi:10.3847/2041-8213/ab1141, Sec. 9.2 and Fig. 21. Keep the Kerr GRMHD conversion from observed emission structure to angular gravitational radius. A geometric scale deformation can use this compression only if that emission calibration remains adequate."
+  calibration.gw250114_imr_kerr_reference
+      "Use the redshifted mass and spin from the NRSur7dq4 GR IMR analysis for the Kerr reference, and its peak for the ringdown start. See the area-law Letter, PRL 135, 111403 (2025), doi:10.1103/kw5g-d732, and the spectroscopy Letter, PRL 136, 041403 (2026), doi:10.1103/6c61-fm1n, LVK P2500461 (arXiv:2509.08099)."
+  calibration.eht_m87_kerr_plasma
+      "EHT M87 Paper VI, ApJL 875, L6 (2019), doi:10.3847/2041-8213/ab1141, Sec. 9.2 and Fig. 21. Keep the Kerr GRMHD conversion from observed emission structure to angular gravitational radius. A geometric scale deformation can use this compression only if that emission calibration remains adequate."
 }
 
 assumptions PhysicalOntology {
-  ontology.gwtc4_massive_graviton "A_0 = (m_g c^2)^2 is positive in the massive-graviton branch of the propagation-only dispersion model."
-  ontology.m87_stellar_dynamics "Use the Gebhardt et al. stellar-dynamical prior from EHT Paper VI Table 9, theta_dyn = 3.62 (+0.60, -0.34) uas."
-  ontology.m87_gas_dynamics "Use the Walsh et al. gas-dynamical prior from EHT Paper VI Table 9, theta_dyn = 2.05 (+0.48, -0.16) uas."
+  ontology.gwtc4_massive_graviton
+      "A_0 = (m_g c^2)^2 is positive in the massive-graviton branch of the propagation-only dispersion model."
+  ontology.m87_stellar_dynamics
+      "Use the Gebhardt et al. stellar-dynamical prior from EHT Paper VI Table 9, theta_dyn = 3.62 (+0.60, -0.34) uas."
+  ontology.m87_gas_dynamics
+      "Use the Walsh et al. gas-dynamical prior from EHT Paper VI Table 9, theta_dyn = 2.05 (+0.48, -0.16) uas."
 }
 
 assumptions StatisticalModel {
-  stat.gwtc4_mass_prior "Use the GWTC-4.0 Table 5 90% upper credible limit after transforming to the uniform graviton-mass prior."
-  stat.gwtc4_dispersion_credible "Use the reported GWTC-4.0 Table 5 90% marginal credible interval with the single A_alpha term varied."
-  stat.gw250114_credible "Use each reported 90% marginal credible interval separately. Reconstructions from the same strain share lineage."
-  stat.gw250114_overtone_damping_projection "Use the damping-axis projection of the 90% joint frequency and damping contour in Fig. 2, rounded outward to 0.01 ms. This is a one-way exclusion test: passing the projection leaves consistency with the joint contour undecided."
-  stat.eht_m87_scale_credible "Paper VI Fig. 21 and Eqs. (31)–(32): use the 68% credible interval for the scale discrepancy obtained by marginalizing the named dynamical prior."
+  stat.gwtc4_mass_prior
+      "Use the GWTC-4.0 Table 5 90% upper credible limit after transforming to the uniform graviton-mass prior."
+  stat.gwtc4_dispersion_credible
+      "Use the reported GWTC-4.0 Table 5 90% marginal credible interval with the single A_alpha term varied."
+  stat.gw250114_credible
+      "Use each reported 90% marginal credible interval separately. Reconstructions from the same strain share lineage."
+  stat.gw250114_overtone_damping_projection
+      "Use the damping-axis projection of the 90% joint frequency and damping contour in Fig. 2, rounded outward to 0.01 ms. This is a one-way exclusion test: passing the projection leaves consistency with the joint contour undecided."
+  stat.eht_m87_scale_credible
+      "Paper VI Fig. 21 and Eqs. (31)–(32): use the 68% credible interval for the scale discrepancy obtained by marginalizing the named dynamical prior."
 }
 
-release gwtc4_bbh_strain: "Shared BBH strain analyzed by the overlapping GWTC-4.0 Tests of GR Papers I and II."
+release gwtc4_bbh_strain:
+    "Shared BBH strain analyzed by the overlapping GWTC-4.0 Tests of GR Papers I and II."
 
-release gw250114_strain: "GW250114 in O4b, including IMR and ringdown reductions. LVK Zenodo 17018009."
+release gw250114_strain:
+    "GW250114 in O4b, including IMR and ringdown reductions. LVK Zenodo 17018009."
 
-release eht_m87_2017_visibilities: "April 2017 EHT M87* 1.3 mm visibilities. The Sgr A* target has its own source observations and reduction."
+release eht_m87_2017_visibilities:
+    "April 2017 EHT M87* 1.3 mm visibilities. The Sgr A* target has its own source observations and reduction."
 
-release m87_gebhardt_2011_stellar: "Gebhardt et al. 2011, ApJ 729, 119, doi:10.1088/0004-637X/729/2/119, stellar kinematics."
+release m87_gebhardt_2011_stellar:
+    "Gebhardt et al. 2011, ApJ 729, 119, doi:10.1088/0004-637X/729/2/119, stellar kinematics."
 
-release m87_walsh_2013_gas: "Walsh et al. 2013, ApJ 770, 86, doi:10.1088/0004-637X/770/2/86, ionized gas kinematics."
+release m87_walsh_2013_gas:
+    "Walsh et al. 2013, ApJ 770, 86, doi:10.1088/0004-637X/770/2/86, ionized gas kinematics."
 
-rule massive_graviton_energy_from_dispersion: (gw_dispersion.a_zero) -> gw_dispersion.graviton_mass_energy
+rule massive_graviton_energy_from_dispersion: (
+    gw_dispersion.a_zero
+) -> gw_dispersion.graviton_mass_energy
   requires ontology.gwtc4_massive_graviton
   valid when a_zero >= 0 eV^2
   = sqrt(a_zero)
@@ -76,18 +104,28 @@ inference gwtc4_graviton_mass_ceiling: gw_dispersion.graviton_mass_energy {
   value 1.92e-23 eV
   noise published_limit(confidence = 0.9) assuming stat.gwtc4_mass_prior
   derived from gwtc4_bbh_strain
-  conditioned on gwtc4_mdr_mass requires ontology.gwtc4_massive_graviton, regime.gwtc4_single_dispersion, regime.gwtc4_dispersion_distance
+  conditioned on gwtc4_mdr_mass requires ontology.gwtc4_massive_graviton,
+      regime.gwtc4_single_dispersion,
+      regime.gwtc4_dispersion_distance
 }
 
 inference gwtc4_a_four: gw_dispersion.a_four {
-  noise published_interval(lower = -620 eV^-2, upper = 190 eV^-2, level = 0.9) assuming stat.gwtc4_dispersion_credible
+  noise published_interval(
+      lower = -620 eV^-2,
+      upper = 190 eV^-2,
+      level = 0.9
+  ) assuming stat.gwtc4_dispersion_credible
   derived from gwtc4_bbh_strain
-  conditioned on gwtc4_mdr_four requires regime.gwtc4_single_dispersion, regime.gwtc4_dispersion_distance
+  conditioned on gwtc4_mdr_four requires regime.gwtc4_single_dispersion,
+      regime.gwtc4_dispersion_distance
 }
 
 -- Area-law Letter Fig. 4 gives the rounded log-frequency shift. Use the more precise
 -- value quoted for that analysis by the spectroscopy Letter at t > t_peak + 6 GM_f/c^3.
-rule gw250114_overtone_log_frequency: (gw250114.frequency_221_fraction, gw250114.overtone_start_over_remnant_time) -> gw250114.frequency_221_log_ratio
+rule gw250114_overtone_log_frequency: (
+    gw250114.frequency_221_fraction,
+    gw250114.overtone_start_over_remnant_time
+) -> gw250114.frequency_221_log_ratio
   requires calibration.gw250114_imr_kerr_reference, regime.gw250114_220_and_221
   valid when frequency_221_fraction > -1
   valid when overtone_start_over_remnant_time == 6
@@ -97,7 +135,8 @@ inference gw250114_overtone_frequency: gw250114.frequency_221_log_ratio {
   value 0.09
   noise published_interval(lower = -0.21, upper = 0.38, level = 0.9) assuming stat.gw250114_credible
   derived from gw250114_strain
-  conditioned on gw250114_six_remnant_times requires calibration.gw250114_imr_kerr_reference, regime.gw250114_220_and_221
+  conditioned on gw250114_six_remnant_times requires calibration.gw250114_imr_kerr_reference,
+      regime.gw250114_220_and_221
 }
 
 -- Nominal detector-frame Kerr reference read from the black 221 contour in P2500461 Fig. 2.
@@ -105,7 +144,10 @@ def gw250114_imr_kerr_damping_221: ms = 1.36 ms
 
 -- The spectroscopy Letter defines delta tau_hat_221 = ln(tau_221 / tau_221,Kerr).
 -- The contour is plotted in absolute time, so transfer the fractional prediction to ms.
-rule gw250114_overtone_damping_time: (gw250114.damping_221_fraction, gw250114.overtone_start_over_remnant_time) -> gw250114.damping_221
+rule gw250114_overtone_damping_time: (
+    gw250114.damping_221_fraction,
+    gw250114.overtone_start_over_remnant_time
+) -> gw250114.damping_221
   requires calibration.gw250114_imr_kerr_reference, regime.gw250114_220_and_221
   valid when damping_221_fraction > -1
   valid when overtone_start_over_remnant_time == 6
@@ -114,9 +156,14 @@ rule gw250114_overtone_damping_time: (gw250114.damping_221_fraction, gw250114.ov
 -- P2500461-v7 Fig. 2, dashed pink path. Reading the vector path against the 2
 -- and 4 ms ticks gives about 0.806 to 2.846 ms; retain an outward-rounded projection.
 inference gw250114_overtone_damping: gw250114.damping_221 {
-  noise published_interval(lower = 0.8 ms, upper = 2.85 ms, level = 0.9) assuming stat.gw250114_overtone_damping_projection
+  noise published_interval(
+      lower = 0.8 ms,
+      upper = 2.85 ms,
+      level = 0.9
+  ) assuming stat.gw250114_overtone_damping_projection
   derived from gw250114_strain
-  conditioned on gw250114_six_remnant_times requires calibration.gw250114_imr_kerr_reference, regime.gw250114_220_and_221
+  conditioned on gw250114_six_remnant_times requires calibration.gw250114_imr_kerr_reference,
+      regime.gw250114_220_and_221
 }
 
 -- LVK P2500461 (arXiv:2509.08099), Eq. (2) and Fig. 4. The pSEOBNR 220 shifts are fractional.
@@ -136,30 +183,62 @@ inference gw250114_fundamental_damping: gw250114.damping_220_fraction {
 
 inference eht_m87_stellar_scale: horizon.m87_kerr_scale_deviation {
   value -0.01
-  noise published_interval(lower = -0.18, upper = 0.16, level = 0.68) assuming stat.eht_m87_scale_credible
+  noise published_interval(
+      lower = -0.18,
+      upper = 0.16,
+      level = 0.68
+  ) assuming stat.eht_m87_scale_credible
   derived from eht_m87_2017_visibilities, m87_gebhardt_2011_stellar
-  conditioned on eht_m87_stellar_prior requires calibration.eht_m87_kerr_plasma, ontology.m87_stellar_dynamics
+  conditioned on eht_m87_stellar_prior requires calibration.eht_m87_kerr_plasma,
+      ontology.m87_stellar_dynamics
 }
 
 inference eht_m87_gas_scale: horizon.m87_kerr_scale_deviation {
   value 0.78
-  noise published_interval(lower = 0.48, upper = 1.08, level = 0.68) assuming stat.eht_m87_scale_credible
+  noise published_interval(
+      lower = 0.48,
+      upper = 1.08,
+      level = 0.68
+  ) assuming stat.eht_m87_scale_credible
   derived from eht_m87_2017_visibilities, m87_walsh_2013_gas
-  conditioned on eht_m87_gas_prior requires calibration.eht_m87_kerr_plasma, ontology.m87_gas_dynamics
+  conditioned on eht_m87_gas_prior requires calibration.eht_m87_kerr_plasma,
+      ontology.m87_gas_dynamics
 }
 
-rule m87_shadow_scale_transfer: (horizon.common_shadow_scale_shift) -> horizon.m87_kerr_scale_deviation
+rule m87_shadow_scale_transfer: (
+    horizon.common_shadow_scale_shift
+) -> horizon.m87_kerr_scale_deviation
   requires regime.common_shadow_scale_transfer, calibration.eht_m87_kerr_plasma
   valid when common_shadow_scale_shift > -1
   = common_shadow_scale_shift
 
-rule sgra_shadow_scale_transfer: (horizon.common_shadow_scale_shift) -> sgra.schwarzschild_shadow_deviation
-  requires regime.common_shadow_scale_transfer, ontology.schwarzschild_distant_shadow, ontology.sgra_relativistic_stellar_orbits, calibration.sgra_eht_fiducial_shadow
+rule sgra_shadow_scale_transfer: (
+    horizon.common_shadow_scale_shift
+) -> sgra.schwarzschild_shadow_deviation
+  requires regime.common_shadow_scale_transfer,
+      ontology.schwarzschild_distant_shadow,
+      ontology.sgra_relativistic_stellar_orbits,
+      calibration.sgra_eht_fiducial_shadow
   valid when common_shadow_scale_shift > -1
   = common_shadow_scale_shift
 
 scope std.gravity.gw_strong_field {
-  allow regime.gw170817_constant_a_two, regime.tensor_speed_in_gw_band, regime.gw170817_common_path, regime.ngc4993_distance_box, regime.gw170817_emission_window, ontology.gwtc4_massive_graviton, regime.gwtc4_single_dispersion, regime.gwtc4_dispersion_distance, calibration.gw250114_imr_kerr_reference, regime.gw250114_220_and_221, regime.common_shadow_scale_transfer, calibration.eht_m87_kerr_plasma, ontology.m87_stellar_dynamics, ontology.schwarzschild_distant_shadow, ontology.sgra_relativistic_stellar_orbits, calibration.sgra_eht_fiducial_shadow
+  allow regime.gw170817_constant_a_two,
+      regime.tensor_speed_in_gw_band,
+      regime.gw170817_common_path,
+      regime.ngc4993_distance_box,
+      regime.gw170817_emission_window,
+      ontology.gwtc4_massive_graviton,
+      regime.gwtc4_single_dispersion,
+      regime.gwtc4_dispersion_distance,
+      calibration.gw250114_imr_kerr_reference,
+      regime.gw250114_220_and_221,
+      regime.common_shadow_scale_transfer,
+      calibration.eht_m87_kerr_plasma,
+      ontology.m87_stellar_dynamics,
+      ontology.schwarzschild_distant_shadow,
+      ontology.sgra_relativistic_stellar_orbits,
+      calibration.sgra_eht_fiducial_shadow
   check counterpart_arrival: gw170817_grb_lag accept chi2 <= 1
   -- One published reduction per shared strain or visibility dataset.
   check graviton_mass: gwtc4_graviton_mass_ceiling by exclusion_contour

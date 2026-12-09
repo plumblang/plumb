@@ -30,25 +30,79 @@ artifact amati_a118_grbs: Table[Dimensionless, keV, keV, 1e-5 erg/cm^2, 1e-5 erg
 -- Cao Table 1 footnote resolves the six cases with a missing A suffix in
 -- Khadka. The original identifiers in each table are preserved.
 inference platinum_lineage: grb.sample_lineage {
-  derived from benchmark.cao_2022_table_a1, benchmark.grb_060418, benchmark.grb_080721, benchmark.grb_081008, benchmark.grb_090418a, benchmark.grb_091020, benchmark.grb_091029, benchmark.grb_110213a, benchmark.grb_110818a, benchmark.grb_111008a, benchmark.grb_120811c, benchmark.grb_120922a, benchmark.grb_121128a, benchmark.grb_131030a, benchmark.grb_131105a, benchmark.grb_140206a, benchmark.grb_150314a, benchmark.grb_150403a
+  derived from benchmark.cao_2022_table_a1,
+      benchmark.grb_060418,
+      benchmark.grb_080721,
+      benchmark.grb_081008,
+      benchmark.grb_090418a,
+      benchmark.grb_091020,
+      benchmark.grb_091029,
+      benchmark.grb_110213a,
+      benchmark.grb_110818a,
+      benchmark.grb_111008a,
+      benchmark.grb_120811c,
+      benchmark.grb_120922a,
+      benchmark.grb_121128a,
+      benchmark.grb_131030a,
+      benchmark.grb_131105a,
+      benchmark.grb_140206a,
+      benchmark.grb_150314a,
+      benchmark.grb_150403a
 }
 
 inference amati_a118_lineage: grb.sample_lineage {
-  derived from benchmark.khadka_2021_table_7, benchmark.grb_060418, benchmark.grb_080721, benchmark.grb_081008, benchmark.grb_090418a, benchmark.grb_091020, benchmark.grb_091029, benchmark.grb_110213a, benchmark.grb_110818a, benchmark.grb_111008a, benchmark.grb_120811c, benchmark.grb_120922a, benchmark.grb_121128a, benchmark.grb_131030a, benchmark.grb_131105a, benchmark.grb_140206a, benchmark.grb_150314a, benchmark.grb_150403a
+  derived from benchmark.khadka_2021_table_7,
+      benchmark.grb_060418,
+      benchmark.grb_080721,
+      benchmark.grb_081008,
+      benchmark.grb_090418a,
+      benchmark.grb_091020,
+      benchmark.grb_091029,
+      benchmark.grb_110213a,
+      benchmark.grb_110818a,
+      benchmark.grb_111008a,
+      benchmark.grb_120811c,
+      benchmark.grb_120922a,
+      benchmark.grb_121128a,
+      benchmark.grb_131030a,
+      benchmark.grb_131105a,
+      benchmark.grb_140206a,
+      benchmark.grb_150314a,
+      benchmark.grb_150403a
 }
 
-assumption calibration.platinum_grb_plane: CalibrationAndInstrument "Use Cao's rest-frame plateau duration and common spectral K correction for plateau and one-second prompt peak flux. Match the Platinum light-curve selection and use externally supplied plane slopes and intercept."
+assumption calibration.platinum_grb_plane: CalibrationAndInstrument
+    "Use Cao's rest-frame plateau duration and common spectral K correction for plateau and one-second prompt peak flux. Match the Platinum light-curve selection and use externally supplied plane slopes and intercept."
 
-assumption calibration.amati_grb_relation: CalibrationAndInstrument "Use the A118 rest-frame peak energy and 1–10000 keV rest-frame bolometric correction, with the Amati slope and an intercept tied to a stated distance scale."
+assumption calibration.amati_grb_relation: CalibrationAndInstrument
+    "Use the A118 rest-frame peak energy and 1–10000 keV rest-frame bolometric correction, with the Amati slope and an intercept tied to a stated distance scale."
 
-assumption stat.grb_projected_log_noise: StatisticalModel "Project independent log-coordinate errors through the fitted slopes and include intrinsic scatter. Supply symmetric statistical errors explicitly when the raw table gives asymmetric limits. Treat any separately bounded calibration shifts outside the likelihood variance."
+assumption stat.grb_projected_log_noise: StatisticalModel
+    "Project independent log-coordinate errors through the fitted slopes and include intrinsic scatter. Supply symmetric statistical errors explicitly when the raw table gives asymmetric limits. Treat any separately bounded calibration shifts outside the likelihood variance."
 
-def platinum_log_area(z, luminosity_distance: Mpc, beta_x) = log10(4 * pi * (luminosity_distance / 1 cm)^2) + (beta_x - 1) * log10(1 + z)
+def platinum_log_area(z, luminosity_distance: Mpc, beta_x) =
+    log10(4 * pi * (luminosity_distance / 1 cm)^2) + (beta_x - 1) * log10(1 + z)
 
-def platinum_log_flux(z, luminosity_distance: Mpc, beta_x, log_duration, prompt_flux: erg/cm^2/s, intercept, time_slope, peak_slope) = let log_area = platinum_log_area(z, luminosity_distance, beta_x) in intercept + time_slope * log_duration + peak_slope * (log10(prompt_flux / 1 erg/cm^2/s) + log_area) - log_area
+def platinum_log_flux(z, luminosity_distance: Mpc, beta_x, log_duration, prompt_flux: erg/cm^2/s, intercept, time_slope, peak_slope) =
+    let log_area = platinum_log_area(z, luminosity_distance, beta_x) in
+    intercept
+        + time_slope * log_duration
+        + peak_slope * (log10(prompt_flux / 1 erg/cm^2/s) + log_area)
+        - log_area
 
-def platinum_log_likelihood(residual, sigma_x, sigma_duration, sigma_peak, scatter, time_slope, peak_slope) = let variance = sigma_x^2 + (time_slope * sigma_duration)^2 + (peak_slope * sigma_peak)^2 + scatter^2 in -(residual^2 / variance + ln(2 * pi * variance)) / 2
+def platinum_log_likelihood(residual, sigma_x, sigma_duration, sigma_peak, scatter, time_slope, peak_slope) =
+    let variance = sigma_x^2
+        + (time_slope * sigma_duration)^2
+        + (peak_slope * sigma_peak)^2
+        + scatter^2 in
+    -(residual^2 / variance + ln(2 * pi * variance)) / 2
 
-def amati_fluence(z, luminosity_distance: Mpc, peak_energy: keV, intercept, slope): erg/cm^2 = (1 + z) * 10^(intercept + slope * log10(peak_energy / 1 keV)) * 1 erg / (4 * pi * luminosity_distance^2)
+def amati_fluence(z, luminosity_distance: Mpc, peak_energy: keV, intercept, slope): erg/cm^2 =
+    (1 + z)
+        * 10^(intercept + slope * log10(peak_energy / 1 keV))
+        * 1 erg
+        / (4 * pi * luminosity_distance^2)
 
-def amati_log_likelihood(log_residual, sigma_fluence, sigma_energy, scatter, slope) = let variance = sigma_fluence^2 + (slope * sigma_energy)^2 + scatter^2 in -(log_residual^2 / variance + ln(2 * pi * variance)) / 2
+def amati_log_likelihood(log_residual, sigma_fluence, sigma_energy, scatter, slope) =
+    let variance = sigma_fluence^2 + (slope * sigma_energy)^2 + scatter^2 in
+    -(log_residual^2 / variance + ln(2 * pi * variance)) / 2

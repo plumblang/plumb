@@ -2,11 +2,14 @@
 import std.core (h, k_B)
 
 roles thermal_transport {
-  normalized_finite_bias_coefficient "Per-mode heat current divided by the squared-temperature difference and by pi² k_B²/(6h)."
-  normalized_differential_conductance "Differential heat conductance divided by the single-mode quantum at the operating temperature."
+  normalized_finite_bias_coefficient
+      "Per-mode heat current divided by the squared-temperature difference and by pi² k_B²/(6h)."
+  normalized_differential_conductance
+      "Differential heat conductance divided by the single-mode quantum at the operating temperature."
 }
 
-assumption regime.ballistic_thermal_channels: RegimeApproximation "Independent gapless modes with unit energy transmission throughout the thermal window. The reservoirs are in equilibrium, with equal electrochemical potentials for electronic heat flow."
+assumption regime.ballistic_thermal_channels: RegimeApproximation
+    "Independent gapless modes with unit energy transmission throughout the thermal window. The reservoirs are in equilibrium, with equal electrochemical potentials for electronic heat flow."
 
 -- Jezouin et al., doi:10.1126/science.1241912, Eq. (2) and the conductance quantum in the introduction.
 -- Meschke et al., doi:10.1038/nature05276, Eqs. (2)–(3) in arXiv:cond-mat/0605678v1 for a matched circuit.
@@ -15,9 +18,11 @@ def thermal_conductance_per_kelvin: W/K^2 = pi^2 * k_B^2 / (3 * h)
 def thermal_conductance_quantum(temperature: K): W/K = thermal_conductance_per_kelvin * temperature
 
 -- Integrate G_Q from the cold to the hot reservoir. Count each transmitted mode once.
-def ballistic_mode_heat_current(hot: K, cold: K): W = thermal_conductance_per_kelvin * (hot^2 - cold^2) / 2
+def ballistic_mode_heat_current(hot: K, cold: K): W =
+    thermal_conductance_per_kelvin * (hot^2 - cold^2) / 2
 
-def parallel_heat_current(channels, hot: K, cold: K): W = channels * ballistic_mode_heat_current(hot, cold)
+def parallel_heat_current(channels, hot: K, cold: K): W =
+    channels * ballistic_mode_heat_current(hot, cold)
 
 theory ideal_ballistic_thermal_transport {
   assume regime.ballistic_thermal_channels
@@ -26,22 +31,35 @@ theory ideal_ballistic_thermal_transport {
   predict thermal_transport.normalized_differential_conductance = differential_fraction
 }
 
-claim thermal_quantum_si_scale: 9.46431e-13 W/K^2 < thermal_conductance_per_kelvin < 9.46432e-13 W/K^2
+claim thermal_quantum_si_scale: 9.46431e-13 W/K^2
+    < thermal_conductance_per_kelvin
+    < 9.46432e-13 W/K^2
   expect conditional_result
   by interval_enclosure
 
-claim differential_conductance_at_hot_endpoint: forall hot in (0 K, inf), forall cold in (0 K, inf), deriv(hot, ballistic_mode_heat_current(hot, cold)) == thermal_conductance_quantum(hot)
+claim differential_conductance_at_hot_endpoint: forall hot in (0 K, inf),
+    forall cold in (0 K, inf),
+        deriv(hot, ballistic_mode_heat_current(hot, cold)) == thermal_conductance_quantum(hot)
   assuming regime.ballistic_thermal_channels
   expect conditional_result
   by exact_symbolic
 
-claim finite_bias_secant_uses_mean_temperature: forall hot in (0 K, inf), forall cold in (0 K, inf), ballistic_mode_heat_current(hot, cold) == thermal_conductance_quantum((hot + cold) / 2) * (hot - cold)
+claim finite_bias_secant_uses_mean_temperature: forall hot in (0 K, inf),
+    forall cold in (0 K, inf),
+        ballistic_mode_heat_current(hot, cold)
+            == thermal_conductance_quantum((hot + cold) / 2) * (hot - cold)
   assuming regime.ballistic_thermal_channels
   expect conditional_result
   by exact_symbolic
 
 -- Differencing the three- and four-mode powers at the same temperatures eliminates the common heat leak.
-claim matched_temperature_leak_cancellation: forall hot in (0 K, inf), forall cold in (0 K, inf), forall leak in [0 W, inf), parallel_heat_current(3, hot, cold) + leak - (parallel_heat_current(4, hot, cold) + leak) == -ballistic_mode_heat_current(hot, cold)
+claim matched_temperature_leak_cancellation: forall hot in (0 K, inf),
+    forall cold in (0 K, inf),
+        forall leak in [0 W, inf),
+            parallel_heat_current(3, hot, cold)
+                + leak
+                - (parallel_heat_current(4, hot, cold) + leak)
+                == -ballistic_mode_heat_current(hot, cold)
   assuming regime.ballistic_thermal_channels
   expect conditional_result
   by exact_symbolic

@@ -5,10 +5,12 @@ import std.quantum
 assumption ontology.local_realism: PhysicalOntology "Bell factorization at fixed hidden state"
 
 -- P(lambda | x, y) = P(lambda).
-assumption regime.measurement_independence: RegimeApproximation "Settings independent of hidden state"
+assumption regime.measurement_independence: RegimeApproximation
+    "Settings independent of hidden state"
 
 -- One normalized state and dichotomic observables on each wing.
-assumption ontology.hilbert_space_born_rule: PhysicalOntology "Born expectations of commuting wing observables"
+assumption ontology.hilbert_space_born_rule: PhysicalOntology
+    "Born expectations of commuting wing observables"
 
 assumptions StatisticalModel {
   stat.memory_aware_null "Hensen et al. 2015 predeclared null test allowing memory across trials."
@@ -43,12 +45,20 @@ theory quantum_mechanics {
 condition chsh_bound(S, B) = abs(S) <= B
 
 -- The 16 deterministic local assignments are the vertices of the local polytope; mixtures stay inside.
-claim local_realism_bound: forall a0 in pm_one, forall a1 in pm_one, forall b0 in pm_one, forall b1 in pm_one, abs(chsh(a0["v"] * b0["v"], a0["v"] * b1["v"], a1["v"] * b0["v"], a1["v"] * b1["v"])) <= local_hidden_variables.chsh_max
+claim local_realism_bound: forall a0 in pm_one,
+    forall a1 in pm_one,
+        forall b0 in pm_one,
+            forall b1 in pm_one,
+                abs(
+                    chsh(a0["v"] * b0["v"], a0["v"] * b1["v"], a1["v"] * b0["v"], a1["v"] * b1["v"])
+                )
+                    <= local_hidden_variables.chsh_max
   assuming ontology.local_realism, regime.measurement_independence
   by exact_enumeration
 
 -- |Phi+> with Alice Z, X and Bob (Z + X) / sqrt(2), (Z - X) / sqrt(2) saturates Tsirelson.
-claim tsirelson_saturated: chsh(1 / sqrt(2), 1 / sqrt(2), 1 / sqrt(2), -1 / sqrt(2)) == quantum_mechanics.chsh_max
+claim tsirelson_saturated: chsh(1 / sqrt(2), 1 / sqrt(2), 1 / sqrt(2), -1 / sqrt(2))
+    == quantum_mechanics.chsh_max
   assuming ontology.hilbert_space_born_rule
   by exact_symbolic
 
@@ -91,7 +101,9 @@ compare weihs_fair_sampling: weihs_1998 ~ chsh_bound(local_hidden_variables.chsh
 -- postselected_bound consumes the coincidence selection through Larsson's bound B(eta) = min(4, 4 / eta - 2).
 -- A central S = 2.73 exceeds B only for eta > 400 / 473, and the 5 sigma budget is exceeded only for
 -- eta > 400 / 463. At eta = 1/20 the local bound is the trivial 4, so the comparison is merely compared.
-compare weihs_efficiency_aware: weihs_1998 ~ chsh_bound(local_hidden_variables.chsh_max_postselected(eta_weihs))
+compare weihs_efficiency_aware: weihs_1998 ~ chsh_bound(
+    local_hidden_variables.chsh_max_postselected(eta_weihs)
+)
   accept excess <= 5
   expect compared
   by postselected_bound

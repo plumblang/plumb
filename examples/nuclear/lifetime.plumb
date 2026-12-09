@@ -13,16 +13,31 @@ table shetty_2022_f18_peaks(elapsed_min, labeled_area, carrier_area)
   | fourth => 169.2, 4607.6, 9667600
   | fifth => last_elapsed_min, 3230.5, 9872400
 
-def labeled_fraction(labeled_area, carrier_area): Dimensionless = labeled_area / (labeled_area + carrier_area)
+def labeled_fraction(labeled_area, carrier_area): Dimensionless =
+    labeled_area / (labeled_area + carrier_area)
 
-def fraction_at_elapsed_min(elapsed_min): Dimensionless = sum(row in shetty_2022_f18_peaks, if row["elapsed_min"] == elapsed_min then labeled_fraction(row["labeled_area"], row["carrier_area"]) else 0)
+def fraction_at_elapsed_min(elapsed_min): Dimensionless =
+    sum(
+        row in shetty_2022_f18_peaks,
+        if row["elapsed_min"] == elapsed_min then
+            labeled_fraction(row["labeled_area"], row["carrier_area"])
+        else
+            0
+    )
 
 -- Fit ln(fraction) with a free intercept. The slope is unchanged by a common activity conversion factor.
 def mean_elapsed: s = sum(row in shetty_2022_f18_peaks, row["elapsed_min"] * 60 s) / 5
 
-def time_spread: s^2 = sum(row in shetty_2022_f18_peaks, (row["elapsed_min"] * 60 s - mean_elapsed)^2)
+def time_spread: s^2 =
+    sum(row in shetty_2022_f18_peaks, (row["elapsed_min"] * 60 s - mean_elapsed)^2)
 
-def fitted_decay_rate: s^-1 = -sum(row in shetty_2022_f18_peaks, (row["elapsed_min"] * 60 s - mean_elapsed) * ln(labeled_fraction(row["labeled_area"], row["carrier_area"]))) / time_spread
+def fitted_decay_rate: s^-1 =
+    -sum(
+        row in shetty_2022_f18_peaks,
+        (row["elapsed_min"] * 60 s - mean_elapsed)
+            * ln(labeled_fraction(row["labeled_area"], row["carrier_area"]))
+    )
+        / time_spread
 
 -- Table 1 gives central peak areas for these five points of one run. Fig. 3 reports a mean over six full runs.
 claim table_1_half_life: 6410 s < half_life_from_decay_rate(fitted_decay_rate) < 6412 s
@@ -31,14 +46,19 @@ claim table_1_half_life: 6410 s < half_life_from_decay_rate(fitted_decay_rate) <
   by interval_enclosure
 
 -- Eq. (2) with the study's adopted 6588 s reference. The first row corresponds to about 88.8 GBq/µmol.
-claim table_1_initial_molar_activity: 8.87e16 mol^-1/s < molar_decay_activity(fraction_at_elapsed_min(0), decay_rate_from_half_life(6588 s)) < 8.89e16 mol^-1/s
+claim table_1_initial_molar_activity: 8.87e16 mol^-1/s
+    < molar_decay_activity(fraction_at_elapsed_min(0), decay_rate_from_half_life(6588 s))
+    < 8.89e16 mol^-1/s
   assuming regime.constant_radioactive_decay, calibration.f18_lcms_response
   expect conditional_result
   by interval_enclosure
 
 -- The conversion from fraction to molar activity cancels in the observed ratio.
 -- Report the residual between the five-point fit and the measured endpoints.
-claim table_1_activity_ratio_residual: 0.003 < surviving_fraction(fitted_decay_rate, last_elapsed_min * 60 s) - fraction_at_elapsed_min(last_elapsed_min) / fraction_at_elapsed_min(0) < 0.004
+claim table_1_activity_ratio_residual: 0.003
+    < surviving_fraction(fitted_decay_rate, last_elapsed_min * 60 s)
+        - fraction_at_elapsed_min(last_elapsed_min) / fraction_at_elapsed_min(0)
+    < 0.004
   assuming regime.constant_radioactive_decay, calibration.f18_lcms_response
   expect conditional_result
   by interval_enclosure
@@ -49,13 +69,15 @@ theory f18_constant_half_life {
 }
 
 -- Compare the repeatability of the six-run mean with the radiometric combined uncertainty.
-compare f18_cross_method_agreement: shetty_2022_f18_half_life, garcia_torano_2010_f18_half_life ~ f18_constant_half_life
+compare f18_cross_method_agreement: shetty_2022_f18_half_life,
+    garcia_torano_2010_f18_half_life ~ f18_constant_half_life
   accept chi2 <= 9
   assuming regime.constant_radioactive_decay, stat.f18_lcms_mean_repeatability
   expect compared
   by consistency_graph
 
-compare f18_shifted_half_life_conflicts: shetty_2022_f18_half_life, garcia_torano_2010_f18_half_life ~ f18_constant_half_life
+compare f18_shifted_half_life_conflicts: shetty_2022_f18_half_life,
+    garcia_torano_2010_f18_half_life ~ f18_constant_half_life
   at half_life = 7200 s
   accept chi2 <= 9
   assuming regime.constant_radioactive_decay, stat.f18_lcms_mean_repeatability

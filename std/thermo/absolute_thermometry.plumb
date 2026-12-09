@@ -7,17 +7,23 @@ import std.cosmology.cmb.firas (firas_external_calibrator_observations)
 import std.thermo (cosmo.cmb_temperature)
 
 assumptions CalibrationAndInstrument {
-  calibration.firas_external_thermometry "External calibrator matched to the sky, with its germanium thermometer readings corrected for high-current self-heating."
-  calibration.firas_color_frequency_scale "Low-frequency scale set by FIRAS observations of interstellar CO and neutral-carbon lines."
-  calibration.firas_wmap_velocity_fit "WMAP maps calibrated in v/c, convolved with the FIRAS beam, and fit with the foreground templates and 15% sky cut of Fixsen (2009)."
+  calibration.firas_external_thermometry
+      "External calibrator matched to the sky, with its germanium thermometer readings corrected for high-current self-heating."
+  calibration.firas_color_frequency_scale
+      "Low-frequency scale set by FIRAS observations of interstellar CO and neutral-carbon lines."
+  calibration.firas_wmap_velocity_fit
+      "WMAP maps calibrated in v/c, convolved with the FIRAS beam, and fit with the foreground templates and 15% sky cut of Fixsen (2009)."
 }
 
 assumptions RegimeApproximation {
-  regime.firas_color_blackbody "Color temperature fitted with a Planck spectrum on the calibrated frequency scale."
-  regime.firas_linear_doppler "Blackbody Doppler response to first order in the line-of-sight velocity divided by c."
+  regime.firas_color_blackbody
+      "Color temperature fitted with a Planck spectrum on the calibrated frequency scale."
+  regime.firas_linear_doppler
+      "Blackbody Doppler response to first order in the line-of-sight velocity divided by c."
 }
 
-assumption stat.firas_thermometry_gaussian: StatisticalModel "Approximate the published temperature and calibration standard uncertainties by Gaussian response terms."
+assumption stat.firas_thermometry_gaussian: StatisticalModel
+    "Approximate the published temperature and calibration standard uncertainties by Gaussian response terms."
 
 -- The thermometer and color estimates use the external-calibrator observations.
 -- The velocity estimate cancels the thermometer zero point but still uses the
@@ -35,20 +41,24 @@ def firas_color_fit_sigma: K = 0.0002 K
 
 def firas_color_scale_sigma: K = 0.00082 K
 
-nuisance firas_color_frequency_scale: K ~ gaussian(sigma = firas_color_scale_sigma) assuming calibration.firas_color_frequency_scale, stat.firas_thermometry_gaussian
+nuisance firas_color_frequency_scale: K ~ gaussian(
+    sigma = firas_color_scale_sigma
+) assuming calibration.firas_color_frequency_scale, stat.firas_thermometry_gaussian
 
 inference firas_color_temperature: cosmo.cmb_temperature {
   value 2.7255 K
   shared firas_color_frequency_scale along 1
   noise gaussian(sigma = firas_color_fit_sigma) assuming stat.firas_thermometry_gaussian
   derived from firas_external_calibrator_observations
-  conditioned on firas_color_fit requires calibration.firas_color_frequency_scale, regime.firas_color_blackbody
+  conditioned on firas_color_fit requires calibration.firas_color_frequency_scale,
+      regime.firas_color_blackbody
 }
 
 def firas_color_temperature_variance: K^2 = firas_color_fit_sigma^2 + firas_color_scale_sigma^2
 
 -- Eq. (2): T * dB_nu/dT is the specific intensity per unit v/c, for nu,T > 0.
-def firas_velocity_brightness_response(nu: Hz, temperature: K): W/m^2/Hz = let x = h * nu / (k_B * temperature) in 2 * h * nu^3 / c^2 * x * exp(x) / (exp(x) - 1)^2
+def firas_velocity_brightness_response(nu: Hz, temperature: K): W/m^2/Hz =
+    let x = h * nu / (k_B * temperature) in 2 * h * nu^3 / c^2 * x * exp(x) / (exp(x) - 1)^2
 
 -- Table 1, complete values in K. Rows are WMAP differencing assemblies in
 -- publication order. Columns are observing years 1–5; the FIRAS data are reused.
@@ -66,11 +76,28 @@ table firas_wmap_temperature_fits(year1, year2, year3, year4, year5)
 
 def firas_wmap_fit_count: Dimensionless = sum(row in firas_wmap_temperature_fits, 5)
 
-def firas_wmap_table_mean: K = 1 K * sum(row in firas_wmap_temperature_fits, row["year1"] + row["year2"] + row["year3"] + row["year4"] + row["year5"]) / firas_wmap_fit_count
+def firas_wmap_table_mean: K =
+    1 K
+        * sum(
+            row in firas_wmap_temperature_fits,
+            row["year1"] + row["year2"] + row["year3"] + row["year4"] + row["year5"]
+        )
+        / firas_wmap_fit_count
 
 -- Table dispersion is descriptive; §3.2 excludes common WMAP and FIRAS errors
 -- from the nominal 0.09 mK error of the mean.
-def firas_wmap_table_nominal_mean_variance: K^2 = let center = firas_wmap_table_mean / 1 K in 1 K^2 * sum(row in firas_wmap_temperature_fits, (row["year1"] - center)^2 + (row["year2"] - center)^2 + (row["year3"] - center)^2 + (row["year4"] - center)^2 + (row["year5"] - center)^2) / (firas_wmap_fit_count * (firas_wmap_fit_count - 1))
+def firas_wmap_table_nominal_mean_variance: K^2 =
+    let center = firas_wmap_table_mean / 1 K in
+    1 K^2
+        * sum(
+            row in firas_wmap_temperature_fits,
+            (row["year1"] - center)^2
+                + (row["year2"] - center)^2
+                + (row["year3"] - center)^2
+                + (row["year4"] - center)^2
+                + (row["year5"] - center)^2
+        )
+        / (firas_wmap_fit_count * (firas_wmap_fit_count - 1))
 
 -- Section 3.1. These are uncertainties of the fitted temperature, in K.
 -- The paper reports frequency correlations and the PEP term together at 1.09 mK.
@@ -80,16 +107,20 @@ def firas_velocity_correlated_sigma: K = 0.00109 K
 
 def firas_velocity_inflated_variance: K^2 = firas_velocity_correlated_sigma^2 * 98.7 / 69
 
-release firas_wmap_velocity_reduction_2009: "Fixsen (2009) FIRAS spectrum fitted using the five-year WMAP velocity maps"
+release firas_wmap_velocity_reduction_2009:
+    "Fixsen (2009) FIRAS spectrum fitted using the five-year WMAP velocity maps"
 
 -- Section 3.2 adds the WMAP contribution and retains the rounded 1.3 mK total.
 inference firas_wmap_velocity_temperature: cosmo.cmb_temperature = 2.726 +- 0.0013 K {
   assuming stat.firas_thermometry_gaussian
   derived from firas_wmap_velocity_reduction_2009, firas_external_calibrator_observations
-  conditioned on firas_wmap_velocity_reduction requires calibration.firas_wmap_velocity_fit, regime.firas_linear_doppler
+  conditioned on firas_wmap_velocity_reduction requires calibration.firas_wmap_velocity_fit,
+      regime.firas_linear_doppler
 }
 
-claim firas_color_uncertainty_from_components: (0.00084 K)^2 <= firas_color_temperature_variance < (0.00085 K)^2
+claim firas_color_uncertainty_from_components: (0.00084 K)^2
+    <= firas_color_temperature_variance
+    < (0.00085 K)^2
   assuming calibration.firas_color_frequency_scale, stat.firas_thermometry_gaussian
   expect conditional_result
   by exact_rational
@@ -104,7 +135,9 @@ claim firas_wmap_table_mean_value: firas_wmap_table_mean == 2.7260346 K
   expect conditional_result
   by exact_rational
 
-claim firas_wmap_firas_uncertainty: (0.00125 K)^2 <= firas_velocity_inflated_variance < (0.00135 K)^2
+claim firas_wmap_firas_uncertainty: (0.00125 K)^2
+    <= firas_velocity_inflated_variance
+    < (0.00135 K)^2
   assuming calibration.firas_wmap_velocity_fit
   expect conditional_result
   by exact_rational

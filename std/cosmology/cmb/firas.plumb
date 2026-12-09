@@ -56,9 +56,11 @@ table firas_monopole_v1(channel, wavenumber_cm_inv, monopole_mjy_per_sr, residua
 -- fit the CMB temperature correction and the residual Galactic emissivity and dust
 -- temperature (9 K), consistent with 43 channels minus three fitted quantities.
 -- Their published 46/40 uses correlated frequency errors (section 3.3).
-assumption calibration.firas_1996_monopole_fit: CalibrationAndInstrument "Fixsen et al. (1996) Table 4 monopole extraction and foreground treatment"
+assumption calibration.firas_1996_monopole_fit: CalibrationAndInstrument
+    "Fixsen et al. (1996) Table 4 monopole extraction and foreground treatment"
 
-assumption regime.firas_1996_null_fit: RegimeApproximation "Linearized Planck spectrum with fitted CMB temperature, modified blackbody foreground and zero distortion"
+assumption regime.firas_1996_null_fit: RegimeApproximation
+    "Linearized Planck spectrum with fitted CMB temperature, modified blackbody foreground and zero distortion"
 
 role firas.peak_normalized_residual_rms "Weighted residual RMS divided by peak monopole brightness"
 
@@ -66,28 +68,43 @@ catalogue firas_spectral_channels: "COBE/FIRAS low-frequency spectral channels"
 
 -- The absolute monopole and FIRAS temperature determinations reuse the external
 -- calibrator observations described in Fixsen et al. (1996), §§3–4.
-release firas_external_calibrator_observations: "COBE FIRAS external-calibrator data and gain calibration"
+release firas_external_calibrator_observations:
+    "COBE FIRAS external-calibrator data and gain calibration"
 
-release cobe_firas_monopole_v1: "Fixsen et al. (1996) Table 4 monopole residuals, distributed by NASA LAMBDA in May 2005"
+release cobe_firas_monopole_v1:
+    "Fixsen et al. (1996) Table 4 monopole residuals, distributed by NASA LAMBDA in May 2005"
   objects firas_spectral_channels
 
 -- The rounded section 6.1 report is a descriptive statistic of the fit.
 inference firas_1996_reported_rms: firas.peak_normalized_residual_rms {
   value 50e-6
   derived from cobe_firas_monopole_v1, firas_external_calibrator_observations
-  conditioned on fixsen_1996_monopole_fit requires calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit
+  conditioned on fixsen_1996_monopole_fit requires calibration.firas_1996_monopole_fit,
+      regime.firas_1996_null_fit
 }
 
-def firas_v1_peak_kjy_per_sr: Dimensionless = 1e3 * sum(bin in firas_monopole_v1, (if bin["channel"] == 7 then 1 else 0) * bin["monopole_mjy_per_sr"])
+def firas_v1_peak_kjy_per_sr: Dimensionless =
+    1e3
+        * sum(
+            bin in firas_monopole_v1,
+            (if bin["channel"] == 7 then 1 else 0) * bin["monopole_mjy_per_sr"]
+        )
 
-claim firas_v1_peak_bin: sum(bin in firas_monopole_v1, if 1e3 * bin["monopole_mjy_per_sr"] >= firas_v1_peak_kjy_per_sr then 1 else 0) == 1
+claim firas_v1_peak_bin: sum(
+    bin in firas_monopole_v1,
+    if 1e3 * bin["monopole_mjy_per_sr"] >= firas_v1_peak_kjy_per_sr then 1 else 0
+)
+    == 1
   expect conditional_result
   by exact_rational
 
 -- Section 6.1 inverse-variance weighted RMS, normalized to the brightest released bin.
 -- The weights describe the released post-fit scatter. They supply no joint likelihood
 -- or independent constraints on temperature, chemical potential, or Comptonization.
-def firas_v1_relative_residual_rms_squared: Dimensionless = sum(bin in firas_monopole_v1, (bin["residual_kjy_per_sr"] / bin["sigma_kjy_per_sr"])^2) / sum(bin in firas_monopole_v1, 1 / bin["sigma_kjy_per_sr"]^2) / firas_v1_peak_kjy_per_sr^2
+def firas_v1_relative_residual_rms_squared: Dimensionless =
+    sum(bin in firas_monopole_v1, (bin["residual_kjy_per_sr"] / bin["sigma_kjy_per_sr"])^2)
+        / sum(bin in firas_monopole_v1, 1 / bin["sigma_kjy_per_sr"]^2)
+        / firas_v1_peak_kjy_per_sr^2
 
 claim firas_v1_residual_rms_below_50_ppm: firas_v1_relative_residual_rms_squared <= 50e-6^2
   assuming calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit

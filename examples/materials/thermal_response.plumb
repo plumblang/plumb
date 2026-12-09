@@ -7,24 +7,33 @@ def rod_reference_length: m = 0.051 m
 -- are outside this nominal calculation.
 def travel_allowance: m = 160 um
 
-def rod_length_change(final_strain): m = thermal_length_change(rod_reference_length, 0, final_strain)
+def rod_length_change(final_strain): m =
+    thermal_length_change(rod_reference_length, 0, final_strain)
 
-claim copper_rod_contraction_at_80k: -154 um < rod_length_change(srm736_copper_expansion.strain) < -153 um
+claim copper_rod_contraction_at_80k: -154 um
+    < rod_length_change(srm736_copper_expansion.strain)
+    < -153 um
   at temperature = 80 K
   expect conditional_result
   by exact_rational
 
 -- Certificate p. 1 gives 16.64 ppm/K at 293 K. Here it is kept constant on cooling.
-assumption regime.constant_warm_expansivity: RegimeApproximation "The 293 K reference-normalized expansivity is held constant on cooling."
+assumption regime.constant_warm_expansivity: RegimeApproximation
+    "The 293 K reference-normalized expansivity is held constant on cooling."
 
 theory constant_warm_expansion {
-  assume calibration.srm736_1990_spline, regime.free_thermal_equilibrium, regime.constant_warm_expansivity
+  assume calibration.srm736_1990_spline,
+      regime.free_thermal_equilibrium,
+      regime.constant_warm_expansivity
   def strain_at(T: K): Dimensionless = 16.64e-6 / 1 K * (T - 293 K)
 }
 
-condition within_dilatometer_travel(Model: Theory) = forall temperature in [80 K, 293 K], abs(rod_length_change(Model.strain_at(temperature))) <= travel_allowance
+condition within_dilatometer_travel(Model: Theory) =
+    forall temperature in [80 K, 293 K],
+        abs(rod_length_change(Model.strain_at(temperature))) <= travel_allowance
 
-claim spline_within_dilatometer_travel: forall temperature in [80 K, 293 K], abs(rod_length_change(srm736_strain_spline_62p5_to_350(temperature))) <= travel_allowance
+claim spline_within_dilatometer_travel: forall temperature in [80 K, 293 K],
+    abs(rod_length_change(srm736_strain_spline_62p5_to_350(temperature))) <= travel_allowance
   assuming calibration.srm736_1990_spline, regime.free_thermal_equilibrium
   expect conditional_result
   by finite_monotone_bound
@@ -34,7 +43,8 @@ claim warm_expansivity_exceeds_travel: constant_warm_expansion conflicts within_
   expect conflict exact_witness
   by exact_witness
 
-condition positive_srm736_length(Model: Theory) = forall temperature in [srm736_calibration_min, srm736_calibration_max], 0 < 1 + Model.strain
+condition positive_srm736_length(Model: Theory) =
+    forall temperature in [srm736_calibration_min, srm736_calibration_max], 0 < 1 + Model.strain
 
 claim helium_temperature_outside_reference: srm736_copper_expansion conflicts positive_srm736_length
   witness temperature = 4 K

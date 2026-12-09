@@ -24,7 +24,11 @@ theory thdm_bounded_control {
 
 condition bounded_below(T: Theory, L) = forall t in [0, inf), T.V_path(t) >= L
 
-claim path_on_light_cone: forall t in [0, inf), thdm_counterexample.K1_path(t)^2 + thdm_counterexample.K2_path(t)^2 + thdm_counterexample.K3_path(t)^2 == thdm_counterexample.K0_path(t)^2
+claim path_on_light_cone: forall t in [0, inf),
+    thdm_counterexample.K1_path(t)^2
+        + thdm_counterexample.K2_path(t)^2
+        + thdm_counterexample.K3_path(t)^2
+        == thdm_counterexample.K0_path(t)^2
   by exact_symbolic
 
 claim curved_path_unbounded: thdm_counterexample conflicts bounded_below(-10)
@@ -32,8 +36,10 @@ claim curved_path_unbounded: thdm_counterexample conflicts bounded_below(-10)
   expect conflict exact_witness
   by exact_witness
 
-claim control_marginal_criterion: forall k1 in [-1, 1), thdm_bounded_control.J2(k1)^2 <= 1 * thdm_bounded_control.J4(k1)
+claim control_marginal_criterion: forall k1 in [-1, 1),
+    thdm_bounded_control.J2(k1)^2 <= 1 * thdm_bounded_control.J4(k1)
   by exact_symbolic
 
-claim control_bounded_below: forall k1 in [-1, 1], forall K0 in [0, inf), thdm_bounded_control.V(K0, k1) >= -1 / 4
+claim control_bounded_below: forall k1 in [-1, 1],
+    forall K0 in [0, inf), thdm_bounded_control.V(K0, k1) >= -1 / 4
   by sos_certificate

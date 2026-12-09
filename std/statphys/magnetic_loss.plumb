@@ -1,11 +1,14 @@
 -- Dynamic work per core volume and cycle, with signed H (A/m) and B (T).
 -- A closed, time-ordered polygon integrates H dB exactly on each straight chord.
-assumption calibration.magnet_bh_cycle: CalibrationAndInstrument "Use the released synchronised B and H channels, winding polarities, core geometry and measured cycle frequency."
+assumption calibration.magnet_bh_cycle: CalibrationAndInstrument
+    "Use the released synchronised B and H channels, winding polarities, core geometry and measured cycle frequency."
 
-def magnetic_chord(h_start: A/m, h_end: A/m, b_start: T, b_end: T): J/m^3 = (h_start + h_end) * (b_end - b_start) / 2
+def magnetic_chord(h_start: A/m, h_end: A/m, b_start: T, b_end: T): J/m^3 =
+    (h_start + h_end) * (b_end - b_start) / 2
 
 def magnetic_loss_density(work: J/m^3, frequency: Hz): W/m^3 = work * frequency
 
-claim chord_reversal: forall x in [-1, 1], magnetic_chord(0 A/m, 1 A/m, 0 T, x * 1 T) == -magnetic_chord(1 A/m, 0 A/m, x * 1 T, 0 T)
+claim chord_reversal: forall x in [-1, 1],
+    magnetic_chord(0 A/m, 1 A/m, 0 T, x * 1 T) == -magnetic_chord(1 A/m, 0 A/m, x * 1 T, 0 T)
   expect conditional_result
   by exact_symbolic

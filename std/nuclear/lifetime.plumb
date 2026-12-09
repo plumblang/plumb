@@ -1,14 +1,18 @@
 import std.core (N_A)
 
-assumption regime.constant_radioactive_decay: RegimeApproximation "The selected nuclide in the closed specimen follows a single constant total decay rate."
+assumption regime.constant_radioactive_decay: RegimeApproximation
+    "The selected nuclide in the closed specimen follows a single constant total decay rate."
 
 assumptions CalibrationAndInstrument {
-  calibration.f18_lcms_response "LC–MS/MS peak-area fractions track the labeled isotopologue fraction over the time series."
-  calibration.f18_radiometric_response "The published combined decay fit uses ionization chambers, Ge detectors and fast-scintillator coincidence."
+  calibration.f18_lcms_response
+      "LC–MS/MS peak-area fractions track the labeled isotopologue fraction over the time series."
+  calibration.f18_radiometric_response
+      "The published combined decay fit uses ionization chambers, Ge detectors and fast-scintillator coincidence."
 }
 
 assumptions StatisticalModel {
-  stat.f18_lcms_mean_repeatability "Treat the six fitted half-lives as independent, equally precise runs. Use a Gaussian approximation for the repeatability of their mean, with shared LC–MS/MS calibration held fixed."
+  stat.f18_lcms_mean_repeatability
+      "Treat the six fitted half-lives as independent, equally precise runs. Use a Gaussian approximation for the repeatability of their mean, with shared LC–MS/MS calibration held fixed."
   stat.f18_radiometric_summary "Use the reported combined standard uncertainty as a Gaussian scale."
 }
 
@@ -30,7 +34,8 @@ def shetty_f18_run_sd: s = 144 s
 inference shetty_2022_f18_half_life: nuclear.f18_half_life {
   value 6583.8 s
   noise gaussian(sigma = shetty_f18_run_sd / sqrt(6)) assuming stat.f18_lcms_mean_repeatability
-  conditioned on shetty_2022_lcms_time_series requires regime.constant_radioactive_decay, stat.f18_lcms_mean_repeatability
+  conditioned on shetty_2022_lcms_time_series requires regime.constant_radioactive_decay,
+      stat.f18_lcms_mean_repeatability
   derived from benchmark.shetty_2022_f18_lcms
   assuming calibration.f18_lcms_response
 }

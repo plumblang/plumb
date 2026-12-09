@@ -6,7 +6,35 @@ scope std.cosmology {
   limit price <= 12
   limit free_parameters <= 4
   alpha 0.05
-  allow regime.early_cmb_compression, ontology.standard_bbn_recombination, regime.single_momentum_neutrino, regime.hyrec_camb_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022, calibration.primordial_deuterium_fit, regime.bbn_equivalent_radiation, regime.bbn_linear_helium, calibration.primordial_helium_fit, regime.template_near_fiducial, ontology.cold_dark_matter, calibration.shoes_2022_baseline, calibration.pantheon_cepheid_distances, calibration.sn_standardization, calibration.pantheon_disjoint, calibration.cc_bc03, regime.stellar_clock, calibration.cluster_clock, regime.linearized_theta_star, numeric.gl8_quadrature, regime.fields_central_rates, regime.s8_reduction, regime.flat_lcdm_background, ontology.b1608_lensing_gravity, regime.b1608_lens_profile, regime.b1608_stellar_kinematics, calibration.b1608_external_convergence
+  allow regime.early_cmb_compression,
+      ontology.standard_bbn_recombination,
+      regime.single_momentum_neutrino,
+      regime.hyrec_camb_epochs,
+      regime.radiation_matter_drag,
+      regime.blackbody_photon_gas,
+      calibration.codata_2022,
+      calibration.primordial_deuterium_fit,
+      regime.bbn_equivalent_radiation,
+      regime.bbn_linear_helium,
+      calibration.primordial_helium_fit,
+      regime.template_near_fiducial,
+      ontology.cold_dark_matter,
+      calibration.shoes_2022_baseline,
+      calibration.pantheon_cepheid_distances,
+      calibration.sn_standardization,
+      calibration.pantheon_disjoint,
+      calibration.cc_bc03,
+      regime.stellar_clock,
+      calibration.cluster_clock,
+      regime.linearized_theta_star,
+      numeric.gl8_quadrature,
+      regime.fields_central_rates,
+      regime.s8_reduction,
+      regime.flat_lcdm_background,
+      ontology.b1608_lensing_gravity,
+      regime.b1608_lens_profile,
+      regime.b1608_stellar_kinematics,
+      calibration.b1608_external_convergence
   check ladder: pantheon_plus_calibrator_mb accept chi2 <= 9
   check sn_shape: pantheon_plus_disjoint_sn accept chi2 <= 40
   check bao: desi_dr2_bao accept chi2 <= 25

@@ -44,12 +44,20 @@ theory kids_shared_catalogue {
 }
 
 compare kids_3x2pt_matter_density: kids_1000_3x2pt_omega_m ~ kids_shared_catalogue
-  assuming ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.kids1000_3x2pt, calibration.kids1000_3x2pt
+  assuming ontology.cold_dark_matter,
+      regime.gr_flat_lcdm_lensing,
+      regime.kids1000_3x2pt,
+      calibration.kids1000_3x2pt
   expect compared
   by exclusion_contour
 
 compare kids_shear_reused_in_3x2pt: kids_1000_cosebis, kids_1000_3x2pt_s8 ~ kids_shared_catalogue
-  assuming regime.kids1000_cosebi_projection, calibration.kids1000_shear_photoz, ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.kids1000_3x2pt, calibration.kids1000_3x2pt
+  assuming regime.kids1000_cosebi_projection,
+      calibration.kids1000_shear_photoz,
+      ontology.cold_dark_matter,
+      regime.gr_flat_lcdm_lensing,
+      regime.kids1000_3x2pt,
+      calibration.kids1000_3x2pt
   accept chi2 <= 100
   expect blocked unknown_dataset_dependence
   by consistency_graph

@@ -3,17 +3,41 @@
 -- https://doi.org/10.6028/NIST.SP.260-245
 import std.condensed.silicon_640g
 
-assumption stat.srm640g_bottle_f_test: StatisticalModel "Under the equal-bottle-means null, independent normal preparation errors have common variance. Between- and within-bottle mean squares then give an F statistic with 10 and 11 degrees of freedom."
+assumption stat.srm640g_bottle_f_test: StatisticalModel
+    "Under the equal-bottle-means null, independent normal preparation errors have common variance. Between- and within-bottle mean squares then give an F statistic with 10 and 11 degrees of freedom."
 
 -- The sensitivity coordinate adds a displacement in nm to preparation 3460a only.
-def srm640g_within_ss_nm2(displacement_nm): Dimensionless = sum(row in srm640g_refinements, (row["edge_a_nm"] + (if row["bottle"] == 3460 then displacement_nm else 0) - row["edge_b_nm"])^2 / 2)
+def srm640g_within_ss_nm2(displacement_nm): Dimensionless =
+    sum(
+        row in srm640g_refinements,
+        (row["edge_a_nm"] + (if row["bottle"] == 3460 then displacement_nm else 0) - row["edge_b_nm"])^2
+            / 2
+    )
 
-def srm640g_shifted_total_ss_nm2(displacement_nm): Dimensionless = let mean = srm640g_mean_nm + displacement_nm / srm640g_n in sum(row in srm640g_refinements, (row["edge_a_nm"] + (if row["bottle"] == 3460 then displacement_nm else 0) - mean)^2 + (row["edge_b_nm"] - mean)^2)
+def srm640g_shifted_total_ss_nm2(displacement_nm): Dimensionless =
+    let mean = srm640g_mean_nm + displacement_nm / srm640g_n in
+    sum(
+        row in srm640g_refinements,
+        (row["edge_a_nm"] + (if row["bottle"] == 3460 then displacement_nm else 0) - mean)^2
+            + (row["edge_b_nm"] - mean)^2
+    )
 
 -- x = 10F/(10F+11) = SS_between/SS_total. The survival function is the
 -- remaining Beta(5,11/2) mass above x. Four integrations by parts terminate
 -- the integer-shape recurrence, leaving the polynomial times (1-x)^(11/2).
-def srm640g_bottle_p(displacement_nm): Dimensionless = let y = srm640g_within_ss_nm2(displacement_nm) / srm640g_shifted_total_ss_nm2(displacement_nm) in let x = 1 - y in y^5 * sqrt(y) * (1 + 11 / 2 * x + 11 * 13 / 8 * x^2 + 11 * 13 * 15 / 48 * x^3 + 11 * 13 * 15 * 17 / 384 * x^4)
+def srm640g_bottle_p(displacement_nm): Dimensionless =
+    let y = srm640g_within_ss_nm2(displacement_nm)
+        / srm640g_shifted_total_ss_nm2(displacement_nm) in
+    let x = 1 - y in
+    y^5
+        * sqrt(y)
+        * (
+            1
+                + 11 / 2 * x
+                + 11 * 13 / 8 * x^2
+                + 11 * 13 * 15 / 48 * x^3
+                + 11 * 13 * 15 * 17 / 384 * x^4
+        )
 
 claim srm640g_figure7_bottle_p: abs(srm640g_bottle_p(0) - 0.0503) < 0.00005
   assuming calibration.srm640g_pawley, stat.srm640g_bottle_f_test

@@ -1,7 +1,11 @@
 import std.cosmology.bbn.lithium
 import std.cosmology.bbn.primordial (calibration.primordial_deuterium_fit)
 import std.cosmology.cmb.planck_2018 (planck_2018_baryon_density, ontology.planck_base_gravity)
-import std.cosmology.recombination (ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, regime.flat_lcdm_background)
+import std.cosmology.recombination (
+    ontology.cold_dark_matter,
+    ontology.standard_neutrinos_neff3046,
+    regime.flat_lcdm_background
+)
 
 theory primordial_only {
   predict cosmo.omega_b = 0.02225
@@ -14,20 +18,29 @@ theory sample_lithium extends primordial_only {
 
 compare with_stellar_depletion: sbordone_2010_spite_lithium ~ sample_lithium
   at retention = 0.28
-  assuming calibration.sbordone_2010_3d_nlte, ontology.lithium_stellar_depletion, ontology.standard_bbn_recombination, regime.pitrou_2018_local_lithium
+  assuming calibration.sbordone_2010_3d_nlte,
+      ontology.lithium_stellar_depletion,
+      ontology.standard_bbn_recombination,
+      regime.pitrou_2018_local_lithium
   accept chi2 <= 1
   expect compared
   by gaussian_ldlt
 
 compare explicit_zero_depletion: sbordone_2010_spite_lithium ~ sample_lithium
   at retention = 1
-  assuming calibration.sbordone_2010_3d_nlte, ontology.lithium_stellar_depletion, ontology.standard_bbn_recombination, regime.pitrou_2018_local_lithium
+  assuming calibration.sbordone_2010_3d_nlte,
+      ontology.lithium_stellar_depletion,
+      ontology.standard_bbn_recombination,
+      regime.pitrou_2018_local_lithium
   accept chi2 <= 9
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
 compare no_surface_bridge: sbordone_2010_spite_lithium ~ primordial_only
-  assuming calibration.sbordone_2010_3d_nlte, ontology.lithium_stellar_depletion, ontology.standard_bbn_recombination, regime.pitrou_2018_local_lithium
+  assuming calibration.sbordone_2010_3d_nlte,
+      ontology.lithium_stellar_depletion,
+      ontology.standard_bbn_recombination,
+      regime.pitrou_2018_local_lithium
   accept chi2 <= 9
   expect blocked missing_bridge
   by gaussian_ldlt
@@ -38,7 +51,12 @@ compare lithium_at_reference_density: pitrou_2018_li7_at_reference_density ~ pri
   by exclusion_contour
 
 compare reuses_cmb_for_baryons: pitrou_2018_cmb_li7, planck_2018_baryon_density ~ primordial_only
-  assuming ontology.standard_bbn_recombination, regime.pitrou_2018_local_lithium, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, regime.flat_lcdm_background, ontology.planck_base_gravity
+  assuming ontology.standard_bbn_recombination,
+      regime.pitrou_2018_local_lithium,
+      ontology.cold_dark_matter,
+      ontology.standard_neutrinos_neff3046,
+      regime.flat_lcdm_background,
+      ontology.planck_base_gravity
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
@@ -48,11 +66,20 @@ theory cooke_density_projection {
 }
 
 compare cooke_rate_box_propagates: pitrou_2018_cooke_li7_sensitivity ~ cooke_density_projection
-  assuming calibration.primordial_deuterium_fit, ontology.standard_bbn_recombination, regime.pitrou_2018_local_lithium
+  assuming calibration.primordial_deuterium_fit,
+      ontology.standard_bbn_recombination,
+      regime.pitrou_2018_local_lithium
   accept chi2 <= 9
   expect compared
   by bounded_gaussian
 
-claim published_surface_ratio_rounding: sum(row in sbordone_2010_surface_ratio_summary, if abs(spite_surface_ratio_from_dex(row["abundance_dex"]) - row["ratio"]) < 0.005e-10 then 0 else 1) == 0
+claim published_surface_ratio_rounding: sum(
+    row in sbordone_2010_surface_ratio_summary,
+    if abs(spite_surface_ratio_from_dex(row["abundance_dex"]) - row["ratio"]) < 0.005e-10 then
+        0
+    else
+        1
+)
+    == 0
   expect conditional_result
   by certified_quadrature

@@ -1,21 +1,33 @@
 -- Janot and Jadach, Phys. Lett. B 803 (2020) 135319, Sec. 6, Eqs. (4)–(7) and Table 9.
 -- https://doi.org/10.1016/j.physletb.2020.135319
-import std.particle.z_pole (lep_i_combined_lineshape_samples, ontology.lep_charged_lepton_universality, ontology.lep_sm_hadronic_interference, regime.lep_qed_line_shape)
+import std.particle.z_pole (
+    lep_i_combined_lineshape_samples,
+    ontology.lep_charged_lepton_universality,
+    ontology.lep_sm_hadronic_interference,
+    regime.lep_qed_line_shape
+)
 
-role ew.invisible_width_in_neutrino_units "Invisible Z width divided by the reference massless SM-neutrino partial width"
+role ew.invisible_width_in_neutrino_units
+    "Invisible Z width divided by the reference massless SM-neutrino partial width"
 
-assumption calibration.janot_jadach_lep_luminosity: CalibrationAndInstrument "Revised small-angle Bhabha cross sections and beam-induced luminosity corrections for the four LEP experiments."
+assumption calibration.janot_jadach_lep_luminosity: CalibrationAndInstrument
+    "Revised small-angle Bhabha cross sections and beam-induced luminosity corrections for the four LEP experiments."
 
-assumption stat.janot_jadach_width_summary: StatisticalModel "Gaussian approximation to the published uncertainty on the combined width ratio from the electroweak fit."
+assumption stat.janot_jadach_width_summary: StatisticalModel
+    "Gaussian approximation to the published uncertainty on the combined width ratio from the electroweak fit."
 
 -- Section 6 uses this updated SM ratio, with its uncertainty of 0.00021
 -- already propagated into the reported effective number of neutrinos.
-convention janot_jadach_reference_width_ratio: Dimensionless = 1.99060 "SM single-neutrino width divided by the massless charged-lepton width"
+convention janot_jadach_reference_width_ratio: Dimensionless = 1.9906
+    "SM single-neutrino width divided by the massless charged-lepton width"
 
 -- The common error of 0.0032 belongs to the individual experiment results.
 -- Table 9 already propagates common terms through the original fit coordinates.
 inference janot_jadach_2020_invisible_width: ew.invisible_width_in_neutrino_units = 2.9963 +- 0.0074 {
   assuming stat.janot_jadach_width_summary
   derived from lep_i_combined_lineshape_samples
-  conditioned on corrected_lep_width_extraction requires calibration.janot_jadach_lep_luminosity, ontology.lep_charged_lepton_universality, ontology.lep_sm_hadronic_interference, regime.lep_qed_line_shape
+  conditioned on corrected_lep_width_extraction requires calibration.janot_jadach_lep_luminosity,
+      ontology.lep_charged_lepton_universality,
+      ontology.lep_sm_hadronic_interference,
+      regime.lep_qed_line_shape
 }

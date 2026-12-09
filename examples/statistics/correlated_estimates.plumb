@@ -35,12 +35,14 @@ claim dropping_covariance_preserves_estimate: blue_estimate(b1, b2, v1, v2, 0) =
 
 role statistics.valassi_common_mean
 
-assumption stat.illustrative_gaussian_blue: StatisticalModel "Gaussian uncertainty for the illustrative BLUE summary."
+assumption stat.illustrative_gaussian_blue: StatisticalModel
+    "Gaussian uncertainty for the illustrative BLUE summary."
 
 inference valassi_blue: statistics.valassi_common_mean {
   value blue_estimate(b1, b2, v1, v2, c12)
   noise gaussian(sigma = sqrt(blue_variance(v1, v2, c12))) assuming stat.illustrative_gaussian_blue
-  conditioned on fixed_covariance requires stat.blue_common_mean valid when 0 < v1 and 0 < blue_covariance_determinant(v1, v2, c12)
+  conditioned on fixed_covariance requires stat.blue_common_mean valid when 0 < v1
+      and 0 < blue_covariance_determinant(v1, v2, c12)
 }
 
 -- The invalid covariance yields a positive ratio of two negative quantities in blue_variance.
@@ -48,8 +50,11 @@ def invalid_c12 = 49
 
 inference indefinite_blue: statistics.valassi_common_mean {
   value blue_estimate(b1, b2, v1, v2, invalid_c12)
-  noise gaussian(sigma = sqrt(blue_variance(v1, v2, invalid_c12))) assuming stat.illustrative_gaussian_blue
-  conditioned on fixed_covariance requires stat.blue_common_mean valid when 0 < v1 and 0 < blue_covariance_determinant(v1, v2, invalid_c12)
+  noise gaussian(
+      sigma = sqrt(blue_variance(v1, v2, invalid_c12))
+  ) assuming stat.illustrative_gaussian_blue
+  conditioned on fixed_covariance requires stat.blue_common_mean valid when 0 < v1
+      and 0 < blue_covariance_determinant(v1, v2, invalid_c12)
 }
 
 theory fixed_mean {

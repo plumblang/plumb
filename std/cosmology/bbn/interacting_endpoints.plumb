@@ -1,10 +1,21 @@
-import std.cosmology.bbn.primordial (aver_2021_yp, cooke_2018_dh, bbn.helium_mass_fraction, bbn.deuterium_ratio, stat.abundance_marginal, calibration.primordial_helium_fit, calibration.primordial_deuterium_fit)
+import std.cosmology.bbn.primordial (
+    aver_2021_yp,
+    cooke_2018_dh,
+    bbn.helium_mass_fraction,
+    bbn.deuterium_ratio,
+    stat.abundance_marginal,
+    calibration.primordial_helium_fit,
+    calibration.primordial_deuterium_fit
+)
 
-assumption ontology.interacting_bbn_weak: PhysicalOntology "Use standard charged-current neutron–proton interconversion and beta decay with electron and electron-neutrino distributions at their respective temperatures."
+assumption ontology.interacting_bbn_weak: PhysicalOntology
+    "Use standard charged-current neutron–proton interconversion and beta decay with electron and electron-neutrino distributions at their respective temperatures."
 
-assumption regime.interacting_bbn_rates: RegimeApproximation "Integrate the specified light-element network using the thermal history's time–temperature relation and time-dependent weak rates, normalized to a fixed neutron lifetime of 879.4 s."
+assumption regime.interacting_bbn_rates: RegimeApproximation
+    "Integrate the specified light-element network using the thermal history's time–temperature relation and time-dependent weak rates, normalized to a fixed neutron lifetime of 879.4 s."
 
-assumption stat.interacting_bbn_nuclear_cov: StatisticalModel "Treat abundance measurement errors and laboratory rate errors as independent. Linearize independent lognormal rate variations at the equilibrated 10 MeV PArthENoPE point and keep the resulting BBN covariance fixed across the replay cases, including a nominal-rate PRIMAT sensitivity comparison."
+assumption stat.interacting_bbn_nuclear_cov: StatisticalModel
+    "Treat abundance measurement errors and laboratory rate errors as independent. Linearize independent lognormal rate variations at the equilibrated 10 MeV PArthENoPE point and keep the resulting BBN covariance fixed across the replay cases, including a nominal-rate PRIMAT sensitivity comparison."
 
 artifact interacting_observed_axes: Axes
   from "data/bbn_interacting_observed.axes.json"
@@ -25,9 +36,13 @@ artifact interacting_observed_cov: Matrix
 -- PArthENoPE network, vary each lognormal lab rate independently by ±1 SD.
 -- At fixed tau_n, sum the outer products of the paired half-differences
 -- (Y_p, D/H). Store its lower Cholesky factor as the two shared responses.
-nuisance interacting_nuclear_he: Dimensionless ~ gaussian(sigma = 1) assuming stat.interacting_bbn_nuclear_cov
+nuisance interacting_nuclear_he: Dimensionless ~ gaussian(
+    sigma = 1
+) assuming stat.interacting_bbn_nuclear_cov
 
-nuisance interacting_nuclear_d: Dimensionless ~ gaussian(sigma = 1) assuming stat.interacting_bbn_nuclear_cov
+nuisance interacting_nuclear_d: Dimensionless ~ gaussian(
+    sigma = 1
+) assuming stat.interacting_bbn_nuclear_cov
 
 inference interacting_primordial_abundances: Vector[interacting_observed_axes, Dimensionless] {
   value interacting_observed_values["value"]
@@ -35,5 +50,8 @@ inference interacting_primordial_abundances: Vector[interacting_observed_axes, D
   shared interacting_nuclear_he along interacting_observed_values["rate_he"]
   shared interacting_nuclear_d along interacting_observed_values["rate_d"]
   derived from aver_2021_yp, cooke_2018_dh, benchmark.luna_mossa_2020_deuterium_burning
-  conditioned on primordial_abundance_fit requires calibration.primordial_helium_fit, calibration.primordial_deuterium_fit, ontology.interacting_bbn_weak, regime.interacting_bbn_rates
+  conditioned on primordial_abundance_fit requires calibration.primordial_helium_fit,
+      calibration.primordial_deuterium_fit,
+      ontology.interacting_bbn_weak,
+      regime.interacting_bbn_rates
 }

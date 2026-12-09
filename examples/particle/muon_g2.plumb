@@ -15,13 +15,21 @@ measurement a_mu_exp: lepton.a_mu_e11 = 116592071.5 +- 14.5
 -- Theory Initiative 2020: dispersive e+e- leading-order HVP.
 prediction a_mu_sm_2020: lepton.a_mu_e11 = 116591810 +- 43 {
   assuming stat.gaussian_theory
-  derived from benchmark.alpha_and_lepton_masses, benchmark.qed_wp20, benchmark.ew_wp20, benchmark.hlbl_wp20, benchmark.hvp_lo_dispersive_wp20
+  derived from benchmark.alpha_and_lepton_masses,
+      benchmark.qed_wp20,
+      benchmark.ew_wp20,
+      benchmark.hlbl_wp20,
+      benchmark.hvp_lo_dispersive_wp20
 }
 
 -- Theory Initiative 2025: lattice leading-order HVP (the 2025 update also revised hadronic light-by-light).
 prediction a_mu_sm_2025: lepton.a_mu_e11 = 116592033 +- 62 {
   assuming stat.gaussian_theory
-  derived from benchmark.alpha_and_lepton_masses, benchmark.qed_wp25, benchmark.ew_wp25, benchmark.hlbl_wp25, benchmark.hvp_lo_lattice_wp25
+  derived from benchmark.alpha_and_lepton_masses,
+      benchmark.qed_wp25,
+      benchmark.ew_wp25,
+      benchmark.hlbl_wp25,
+      benchmark.hvp_lo_lattice_wp25
 }
 
 compare muon_vs_dispersive_2020: a_mu_exp ~ a_mu_sm_2020

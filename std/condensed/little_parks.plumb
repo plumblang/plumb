@@ -2,19 +2,25 @@
 -- Ong et al. (2006), doi:10.1103/PhysRevB.74.140503, arXiv:cond-mat/0609548v1.
 import std.condensed.flux_quantization
 
-role little_parks.calorimetric_period: T "Applied perpendicular field spacing of the near-transition heat capacity oscillations."
+role little_parks.calorimetric_period: T
+    "Applied perpendicular field spacing of the near-transition heat capacity oscillations."
 
 -- Figs. 1–2 and 4, and Eqs. (1)–(2). Both the shift in Tc and the heat-capacity
 -- jump contribute to the fixed-temperature oscillations.
-assumption regime.little_parks_equilibrium: RegimeApproximation "The oscillatory heat-capacity feature follows consecutive equilibrium winding branches near the superconducting transition."
+assumption regime.little_parks_equilibrium: RegimeApproximation
+    "The oscillatory heat-capacity feature follows consecutive equilibrium winding branches near the superconducting transition."
 
-assumption regime.little_parks_annular_area: RegimeApproximation "Screening and flux focusing are negligible near the transition. The winding period samples an effective circular area between the two edges of the annulus."
+assumption regime.little_parks_annular_area: RegimeApproximation
+    "Screening and flux focusing are negligible near the transition. The winding period samples an effective circular area between the two edges of the annulus."
 
-assumption calibration.ong_2006_field_scale: CalibrationAndInstrument "Adopt the reported applied perpendicular field scale. A constant offset cancels. No separate gain uncertainty is specified."
+assumption calibration.ong_2006_field_scale: CalibrationAndInstrument
+    "Adopt the reported applied perpendicular field scale. A constant offset cancels. No separate gain uncertainty is specified."
 
-assumption calibration.ong_2006_ring_geometry: CalibrationAndInstrument "Use the reported inner and outer diameters as the independent annular geometry."
+assumption calibration.ong_2006_ring_geometry: CalibrationAndInstrument
+    "Use the reported inner and outer diameters as the independent annular geometry."
 
-assumption stat.ong_2006_period_envelope: StatisticalModel "Use the reported period ±0.17 mT as a comparison interval. The paper specifies no confidence level for this error."
+assumption stat.ong_2006_period_envelope: StatisticalModel
+    "Use the reported period ±0.17 mT as a comparison interval. The paper specifies no confidence level for this error."
 
 -- On the field scale labelled H in the paper, the reported induction-equivalent
 -- period is measured on the descending scan at 1.45 K in Fig. 2.
@@ -36,7 +42,8 @@ def ong_2006_inner_diameter: m = 924 nm
 
 def ong_2006_outer_diameter: m = 1100 nm
 
-def little_parks_field_period(winding_step: V*s, diameter: m): T = 4 * winding_step / (pi * diameter^2)
+def little_parks_field_period(winding_step: V*s, diameter: m): T =
+    4 * winding_step / (pi * diameter^2)
 
 theory paired_electron_little_parks extends paired_electron_fluxoid {
   assume regime.little_parks_equilibrium, regime.little_parks_annular_area
@@ -46,8 +53,13 @@ theory paired_electron_little_parks extends paired_electron_fluxoid {
 
 -- The reported inner edge supplies a diameter within the annulus that fits
 -- the field-period interval. The amplitude and detailed transition shape are open.
-claim ong_2006_paired_period_compatible: abs(paired_electron_little_parks.field_period(ong_2006_inner_diameter) - ong_2006_field_period) <= ong_2006_field_period_error
-  assuming calibration.ong_2006_field_scale, calibration.ong_2006_ring_geometry, stat.ong_2006_period_envelope
+claim ong_2006_paired_period_compatible: abs(
+    paired_electron_little_parks.field_period(ong_2006_inner_diameter) - ong_2006_field_period
+)
+    <= ong_2006_field_period_error
+  assuming calibration.ong_2006_field_scale,
+      calibration.ong_2006_ring_geometry,
+      stat.ong_2006_period_envelope
   accept 0 nm < ong_2006_inner_diameter < ong_2006_outer_diameter
   expect conditional_result
   by interval_enclosure

@@ -20,7 +20,17 @@ inference amati_150314a: grb.prompt_fluence {
 -- The source calibrations require the entire sample and its selection.
 theory one_burst_control {
   distance: Mpc
-  predict grb.plateau_log_flux = platinum_log_flux(1.758, distance, 1.73, 2.49217, 381e-8 erg/cm^2/s, 11.855783135799, -0.7, 0.75)
+  predict grb.plateau_log_flux =
+      platinum_log_flux(
+          1.758,
+          distance,
+          1.73,
+          2.49217,
+          381e-8 erg/cm^2/s,
+          11.855783135799,
+          -0.7,
+          0.75
+      )
   predict grb.prompt_fluence = amati_fluence(1.758, distance, 985.66 keV, 50.416142293653, 1.14)
 }
 
@@ -66,12 +76,14 @@ compare joint_shared_bursts: platinum_150314a, amati_150314a ~ one_burst_control
   by gaussian_ldlt
 
 -- A zero residual tests the normalizing term independently of chi-square.
-claim dainotti_normalization_has_slopes: platinum_log_likelihood(0, 0.1, 0.1, 0.1, 0.2, -1, 1) < platinum_log_likelihood(0, 0.1, 0.1, 0.1, 0.2, 0, 0)
+claim dainotti_normalization_has_slopes: platinum_log_likelihood(0, 0.1, 0.1, 0.1, 0.2, -1, 1)
+    < platinum_log_likelihood(0, 0.1, 0.1, 0.1, 0.2, 0, 0)
   assuming stat.grb_projected_log_noise
   expect conditional_result
   by interval_enclosure
 
-claim amati_normalization_has_slope: amati_log_likelihood(0, 0.05, 0.1, 0.4, 2) < amati_log_likelihood(0, 0.05, 0.1, 0.4, 1)
+claim amati_normalization_has_slope: amati_log_likelihood(0, 0.05, 0.1, 0.4, 2)
+    < amati_log_likelihood(0, 0.05, 0.1, 0.4, 1)
   assuming stat.grb_projected_log_noise
   expect conditional_result
   by interval_enclosure
@@ -84,14 +96,20 @@ claim amati_a118_grbs_checksum: sum(r in amati_a118_grbs, r["Ep"]) == 121079.538
   expect conditional_result
   by exact_rational
 
-claim platinum_150314a_peak_flux: lookup(r in platinum_grbs where r["z"] == 1.758, r["Fpeak"]) == 381e-8 erg/cm^2/s
+claim platinum_150314a_peak_flux: lookup(r in platinum_grbs where r["z"] == 1.758, r["Fpeak"])
+    == 381e-8 erg/cm^2/s
   expect conditional_result
   by exact_rational
 
-claim amati_150314a_fluence: lookup(r in amati_a118_grbs where r["z"] == 1.758, r["Sbolo"]) == 9.20e-5 erg/cm^2
+claim amati_150314a_fluence: lookup(r in amati_a118_grbs where r["z"] == 1.758, r["Sbolo"])
+    == 9.20e-5 erg/cm^2
   expect conditional_result
   by exact_rational
 
-claim amati_150314a_fluence_error: lookup(r in amati_a118_grbs where r["z"] == 1.758, r["Sbolo_err"]) == 0.12e-5 erg/cm^2
+claim amati_150314a_fluence_error: lookup(
+    r in amati_a118_grbs where r["z"] == 1.758,
+    r["Sbolo_err"]
+)
+    == 0.12e-5 erg/cm^2
   expect conditional_result
   by exact_rational

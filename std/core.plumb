@@ -21,7 +21,8 @@ units {
   A "SI 2019 base unit of electric current."
   K "SI 2019 base unit of thermodynamic temperature."
   mol "SI 2019 base unit of amount of substance."
-  arcsec "Arcsecond, Plumb's coherent unit of plane angle; SI Brochure (2019): 1 arcsec = pi/648000 rad."
+  arcsec
+      "Arcsecond, Plumb's coherent unit of plane angle; SI Brochure (2019): 1 arcsec = pi/648000 rad."
   mag "Astronomical (Pogson) magnitude, Plumb's coherent logarithmic unit."
 }
 
@@ -59,7 +60,8 @@ units {
   T = 1 V*s/m^2 "SI 2019 derived unit of magnetic flux density."
   erg = 1e-7 J "CGS unit of energy, SI Brochure 8th edition (2006): 1 erg = 1e-7 J."
   gauss = 1e-4 T "CGS unit of magnetic flux density, SI Brochure 8th edition (2006): 1 G = 1e-4 T."
-  eV = e_charge * 1 V "Electronvolt, the energy an electron gains crossing 1 V, with the SI 2019 exact elementary charge."
+  eV = e_charge * 1 V
+      "Electronvolt, the energy an electron gains crossing 1 V, with the SI 2019 exact elementary charge."
   meV = 1e-3 eV "SI prefix milli."
   keV = 1e3 eV "SI prefix kilo."
   MeV = 1e6 eV "SI prefix mega."
@@ -100,25 +102,52 @@ convention AU: m = 1 AU "IAU 2012 Resolution B2 exact definition"
 
 convention pc: m = 1 pc "IAU 2015 Resolution B2 exact definition"
 
-convention GM_sun: m^3/s^2 = 1.3271244e20 m^3/s^2 "IAU 2015 Resolution B3, nominal solar mass parameter."
+convention GM_sun: m^3/s^2 = 1.3271244e20 m^3/s^2
+    "IAU 2015 Resolution B3, nominal solar mass parameter."
 
 -- Adopted point conventions for exact algebraic/symbolic expressions (uncertainty not propagated).
-convention m_e: kg = 9.1093837139e-31 kg "CODATA 2022 adopted point value; uncertainty not propagated"
+convention m_e: kg = 9.1093837139e-31 kg
+    "CODATA 2022 adopted point value; uncertainty not propagated"
 
-convention G: m^3/kg/s^2 = 6.67430e-11 m^3/kg/s^2 "CODATA 2022 adopted point value; uncertainty not propagated"
+convention G: m^3/kg/s^2 = 6.67430e-11 m^3/kg/s^2
+    "CODATA 2022 adopted point value; uncertainty not propagated"
 
 -- CODATA 2022, doi:10.1103/RevModPhys.97.025002, Sec. VI and Tables XI, XIV, XXV.
 -- In SI, m_e = 2 h R∞ / (c α²). The published marginal includes the adjustment covariance.
-assumption ontology.codata_2022_spectroscopic_adjustment: PhysicalOntology "Use the CODATA 2022 hydrogenic level and electron-anomaly theory in the joint adjustment of the Rydberg and fine-structure constants."
+assumption ontology.codata_2022_spectroscopic_adjustment: PhysicalOntology
+    "Use the CODATA 2022 hydrogenic level and electron-anomaly theory in the joint adjustment of the Rydberg and fine-structure constants."
 
 inference m_e_codata2022: codata.electron_mass = 9.1093837139e-31 +- 2.8e-40 kg {
   assuming stat.codata_gaussian, calibration.codata_2022
-  derived from benchmark.parker_2018_cs_recoil, benchmark.morel_2020_rb_recoil, benchmark.fan_2023_cyclotron, benchmark.parthey_2011_hydrogen_1s2s, benchmark.beyer_2017_2s4p, benchmark.bezginov_2019_fosof, benchmark.crema_triplet_events, benchmark.crema_raman_scale, benchmark.pre_2006_h_spectroscopy
+  derived from benchmark.parker_2018_cs_recoil,
+      benchmark.morel_2020_rb_recoil,
+      benchmark.fan_2023_cyclotron,
+      benchmark.parthey_2011_hydrogen_1s2s,
+      benchmark.beyer_2017_2s4p,
+      benchmark.bezginov_2019_fosof,
+      benchmark.crema_triplet_events,
+      benchmark.crema_raman_scale,
+      benchmark.pre_2006_h_spectroscopy
   conditioned on codata_2022_adjustment requires ontology.codata_2022_spectroscopic_adjustment
 }
 
 -- CODATA 2022 Table XXX input lineage for the expanded least-squares adjustment.
 inference G_codata2022: codata.newton_G = 6.67430e-11 +- 1.5e-15 m^3/kg/s^2 {
-  derived from benchmark.g_nist_82, benchmark.g_trd_96, benchmark.g_lanl_97, benchmark.g_uwash_00, benchmark.g_bipm_01, benchmark.g_uwup_02, benchmark.g_msl_03, benchmark.g_hust_05, benchmark.g_uzur_06, benchmark.g_hust_2009, benchmark.g_bipm_14, benchmark.g_lens_14, benchmark.g_uci_14, benchmark.g_hust_tos_2018, benchmark.g_hust_aaf_2018, benchmark.g_jila_18
+  derived from benchmark.g_nist_82,
+      benchmark.g_trd_96,
+      benchmark.g_lanl_97,
+      benchmark.g_uwash_00,
+      benchmark.g_bipm_01,
+      benchmark.g_uwup_02,
+      benchmark.g_msl_03,
+      benchmark.g_hust_05,
+      benchmark.g_uzur_06,
+      benchmark.g_hust_2009,
+      benchmark.g_bipm_14,
+      benchmark.g_lens_14,
+      benchmark.g_uci_14,
+      benchmark.g_hust_tos_2018,
+      benchmark.g_hust_aaf_2018,
+      benchmark.g_jila_18
   assuming stat.codata_gaussian, calibration.codata_2022
 }

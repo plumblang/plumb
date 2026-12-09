@@ -1,6 +1,15 @@
 import std.astronomy.supernovae.drift_and_scaling
-import std.astronomy.supernovae (sn_magnitude, astro.hubble_intercept, astro.sn_ia_fiducial_mB, regime.r22_kinematic_q0j0)
-import std.astronomy.supernovae.shoes_2022 (shoes_hubble_flow_aB, calibration.sn_standardization, regime.low_z_cosmography)
+import std.astronomy.supernovae (
+    sn_magnitude,
+    astro.hubble_intercept,
+    astro.sn_ia_fiducial_mB,
+    regime.r22_kinematic_q0j0
+)
+import std.astronomy.supernovae.shoes_2022 (
+    shoes_hubble_flow_aB,
+    calibration.sn_standardization,
+    regime.low_z_cosmography
+)
 import std.cosmology.flrw (cosmo.hubble_constant)
 
 theory flow_scale {
@@ -34,7 +43,16 @@ compare flow_with_different_deceleration: shoes_hubble_flow_aB ~ flow_scale
   by gaussian_ldlt
 
 -- A synthetic standardized magnitude at z=0.05 recovers the scale intercept.
-claim flow_redshift_matches_scale: abs(flow_intercept_at_redshift(0.05, sn_magnitude(0.05, 73.04 km/s/Mpc, -19.253 mag, -0.55, 1), -0.55, 1) - flow_intercept_from_scale(-19.253 mag, 73.04 km/s/Mpc)) < 0.000001
+claim flow_redshift_matches_scale: abs(
+    flow_intercept_at_redshift(
+        0.05,
+        sn_magnitude(0.05, 73.04 km/s/Mpc, -19.253 mag, -0.55, 1),
+        -0.55,
+        1
+    )
+        - flow_intercept_from_scale(-19.253 mag, 73.04 km/s/Mpc)
+)
+    < 1e-6
   expect conditional_result
   by interval_enclosure
 
@@ -44,32 +62,41 @@ def drift_demo_half_width = 0.02 mag
 
 role sn.drift_demo_residual: mag
 
-assumption stat.sn_drift_demo_noise: StatisticalModel "Illustrative Gaussian measurement noise in a magnitude residual."
+assumption stat.sn_drift_demo_noise: StatisticalModel
+    "Illustrative Gaussian measurement noise in a magnitude residual."
 
 inference high_z_residual: sn.drift_demo_residual {
   value 0 mag
   noise gaussian(sigma = 0.01 mag) assuming stat.sn_drift_demo_noise
   derived from benchmark.synthetic_sn_drift_residual
   conditioned on coherent_synthetic_drift requires regime.sn_linear_drift_envelope
-  shared sn_luminosity_drift along drift_demo_half_width / 1 mag * luminosity_drift_contrast(0.02, 0.12, 0.02, 0.12)
+  shared sn_luminosity_drift along drift_demo_half_width
+      / 1 mag
+      * luminosity_drift_contrast(0.02, 0.12, 0.02, 0.12)
 }
 
 prediction equal_high_z_response: sn.drift_demo_residual {
   derived from benchmark.synthetic_sn_drift_response
   value 0 mag
-  shared sn_luminosity_drift along drift_demo_half_width / 1 mag * luminosity_drift_contrast(0.02, 0.12, 0.02, 0.12)
+  shared sn_luminosity_drift along drift_demo_half_width
+      / 1 mag
+      * luminosity_drift_contrast(0.02, 0.12, 0.02, 0.12)
 }
 
 prediction reversed_high_z_response: sn.drift_demo_residual {
   derived from benchmark.synthetic_sn_drift_response
   value 0 mag
-  shared sn_luminosity_drift along drift_demo_half_width / 1 mag * luminosity_drift_contrast(0.12, 0.02, 0.02, 0.12)
+  shared sn_luminosity_drift along drift_demo_half_width
+      / 1 mag
+      * luminosity_drift_contrast(0.12, 0.02, 0.02, 0.12)
 }
 
 prediction shifted_high_z_response: sn.drift_demo_residual {
   derived from benchmark.synthetic_sn_drift_response
   value 0.08 mag
-  shared sn_luminosity_drift along drift_demo_half_width / 1 mag * luminosity_drift_contrast(0.12, 0.02, 0.02, 0.12)
+  shared sn_luminosity_drift along drift_demo_half_width
+      / 1 mag
+      * luminosity_drift_contrast(0.12, 0.02, 0.02, 0.12)
 }
 
 compare common_drift_cancels: high_z_residual ~ equal_high_z_response

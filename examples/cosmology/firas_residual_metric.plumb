@@ -1,6 +1,10 @@
 -- Reconstruct the quadratic on the published, rounded FIRAS residuals.
 import std.cosmology.cmb.firas_residual_metric
-import std.cosmology.cmb.firas_fit_rank (firas_planck_slope_shape, firas_dust_shape, firas_dust_slope_shape)
+import std.cosmology.cmb.firas_fit_rank (
+    firas_planck_slope_shape,
+    firas_dust_shape,
+    firas_dust_slope_shape
+)
 
 theory firas_zero_residual {
   predict firas.monopole_residual(wavenumber) = 0 W/m^2/Hz
@@ -38,13 +42,21 @@ compare firas_missing_foreground_fit: firas_fixed_monopole_residuals ~ firas_zer
 -- A local refit on the released channels. X has the three Eq. (3) tangent
 -- columns evaluated at the rounded channel centers, before band averaging.
 -- Its columns have the normalizations used by std.cosmology.cmb.firas_fit_rank.
-assumption regime.firas_band_center_tangents: RegimeApproximation "Evaluate the three local spectral derivatives at the published channel centers, at 2.728 K CMB and 9 K dust temperatures, without band averaging."
+assumption regime.firas_band_center_tangents: RegimeApproximation
+    "Evaluate the three local spectral derivatives at the published channel centers, at 2.728 K CMB and 9 K dust temperatures, without band averaging."
 
 theory firas_three_mode_correction {
   cmb_slope
   dust_amplitude
   dust_slope
-  predict firas.monopole_residual(wavenumber) = let x = wavenumber / 1000 m^-1 in firas_kjy_per_sr * (cmb_slope * firas_planck_slope_shape(x, 2.728 K) + dust_amplitude * firas_dust_shape(x, 9 K) + dust_slope * firas_dust_slope_shape(x, 9 K, 1))
+  predict firas.monopole_residual(wavenumber) =
+      let x = wavenumber / 1000 m^-1 in
+      firas_kjy_per_sr
+          * (
+              cmb_slope * firas_planck_slope_shape(x, 2.728 K)
+                  + dust_amplitude * firas_dust_shape(x, 9 K)
+                  + dust_slope * firas_dust_slope_shape(x, 9 K, 1)
+          )
 }
 
 -- Solve (X^T C^-1 X) a = X^T C^-1 r. Rounded coefficients from that solve
@@ -53,7 +65,9 @@ theory firas_three_mode_correction {
 -- This point check certifies the stated correction on the published channels.
 compare firas_local_three_mode_refit_point: firas_fixed_monopole_residuals ~ firas_three_mode_correction
   at cmb_slope = 21.363, dust_amplitude = -0.79451, dust_slope = 0.61013
-  assuming calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit, regime.firas_band_center_tangents
+  assuming calibration.firas_1996_monopole_fit,
+      regime.firas_1996_null_fit,
+      regime.firas_band_center_tangents
   accept 49.771 < chi2 < 49.772
   expect compared
   by gaussian_ldlt

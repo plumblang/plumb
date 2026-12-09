@@ -1,25 +1,40 @@
 -- Fixsen et al., ApJ 473, 576 (1996), doi:10.1086/178173,
 -- arXiv:astro-ph/9605054v1, Eqs. (3)–(7), §§6.1–6.3, Table 2.
-import std.cosmology.cmb.firas (cobe_firas_monopole_v1, firas_external_calibrator_observations, calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit)
-import std.cosmology.cmb.firas_fit_rank (firas_planck_argument, firas_occupation, firas_planck_slope_shape, stat.firas_local_fit_rank)
+import std.cosmology.cmb.firas (
+    cobe_firas_monopole_v1,
+    firas_external_calibrator_observations,
+    calibration.firas_1996_monopole_fit,
+    regime.firas_1996_null_fit
+)
+import std.cosmology.cmb.firas_fit_rank (
+    firas_planck_argument,
+    firas_occupation,
+    firas_planck_slope_shape,
+    stat.firas_local_fit_rank
+)
 import std.cosmology.cmb.firas_residual_metric (firas_metric_axes, firas_fixed_monopole_residuals)
 import std.thermo (regime.blackbody_photon_gas)
 
 roles firas {
-  tangent_coefficient "Dimensionless coefficient of a normalized local FIRAS foreground or temperature tangent"
+  tangent_coefficient
+      "Dimensionless coefficient of a normalized local FIRAS foreground or temperature tangent"
   y_distortion "Signed nonrelativistic Compton y of the monopole"
   mu_distortion "Signed dimensionless linearized Bose–Einstein chemical potential of the monopole"
   y_magnitude "Absolute value of the fitted monopole Compton y"
   mu_magnitude "Absolute value of the fitted monopole chemical potential"
 }
 
-assumption regime.firas_distortion_projection: RegimeApproximation "Use the response of the linearized FIRAS fit that re-estimates the monopole temperature and Galactic foreground. The reported sensitivity is after removal of the fitted directions."
+assumption regime.firas_distortion_projection: RegimeApproximation
+    "Use the response of the linearized FIRAS fit that re-estimates the monopole temperature and Galactic foreground. The reported sensitivity is after removal of the fitted directions."
 
-assumption regime.firas_only_y_template: RegimeApproximation "The candidate's departure from the Planck monopole is a nonrelativistic Kompaneets y distortion. Fix the chemical-potential amplitude to zero."
+assumption regime.firas_only_y_template: RegimeApproximation
+    "The candidate's departure from the Planck monopole is a nonrelativistic Kompaneets y distortion. Fix the chemical-potential amplitude to zero."
 
-assumption regime.firas_only_mu_template: RegimeApproximation "The candidate's departure from the Planck monopole is a linearized Bose–Einstein chemical-potential distortion. Fix the Compton amplitude to zero."
+assumption regime.firas_only_mu_template: RegimeApproximation
+    "The candidate's departure from the Planck monopole is a linearized Bose–Einstein chemical-potential distortion. Fix the Compton amplitude to zero."
 
-assumption stat.firas_distortion_published_limit: StatisticalModel "Apply the published 95% magnitude limit for one distortion at a time. The limit already includes the authors' assessment of systematic and foreground-model variation."
+assumption stat.firas_distortion_published_limit: StatisticalModel
+    "Apply the published 95% magnitude limit for one distortion at a time. The limit already includes the authors' assessment of systematic and foreground-model variation."
 
 -- The Table 2 statistical widths already include fitting the nuisance
 -- directions in Eq. (3). The final limits retain the paper's treatment of
@@ -28,14 +43,20 @@ inference firas_1996_y_limit: firas.y_magnitude {
   value 15e-6
   noise published_limit(confidence = 0.95) assuming stat.firas_distortion_published_limit
   derived from cobe_firas_monopole_v1, firas_external_calibrator_observations
-  conditioned on fixsen_1996_y_fit requires calibration.firas_1996_monopole_fit, regime.blackbody_photon_gas, regime.firas_distortion_projection, regime.firas_only_y_template valid when predicted >= 0
+  conditioned on fixsen_1996_y_fit requires calibration.firas_1996_monopole_fit,
+      regime.blackbody_photon_gas,
+      regime.firas_distortion_projection,
+      regime.firas_only_y_template valid when predicted >= 0
 }
 
 inference firas_1996_mu_limit: firas.mu_magnitude {
   value 9e-5
   noise published_limit(confidence = 0.95) assuming stat.firas_distortion_published_limit
   derived from cobe_firas_monopole_v1, firas_external_calibrator_observations
-  conditioned on fixsen_1996_mu_fit requires calibration.firas_1996_monopole_fit, regime.blackbody_photon_gas, regime.firas_distortion_projection, regime.firas_only_mu_template valid when predicted >= 0
+  conditioned on fixsen_1996_mu_fit requires calibration.firas_1996_monopole_fit,
+      regime.blackbody_photon_gas,
+      regime.firas_distortion_projection,
+      regime.firas_only_mu_template valid when predicted >= 0
 }
 
 rule firas_y_magnitude: (firas.y_distortion) -> firas.y_magnitude
@@ -48,11 +69,14 @@ rule firas_mu_magnitude: (firas.mu_distortion) -> firas.mu_magnitude
 
 -- Same removed normalization as firas_planck_slope_shape. Here x is
 -- wavenumber / (10 cm^-1) and u = hc * wavenumber / (k_B T0).
-def firas_y_shape(x, T0: K) = let u = firas_planck_argument(x, T0) in firas_planck_slope_shape(x, T0) * (u * (1 + 2 * firas_occupation(x, T0)) - 4)
+def firas_y_shape(x, T0: K) =
+    let u = firas_planck_argument(x, T0) in
+    firas_planck_slope_shape(x, T0) * (u * (1 + 2 * firas_occupation(x, T0)) - 4)
 
 def firas_mu_shape(x, T0: K) = -firas_planck_slope_shape(x, T0) / firas_planck_argument(x, T0)
 
-assumption regime.firas_band_center_distortion_fit: RegimeApproximation "Linearize the released zero-distortion FIRAS residuals at 2.728 K and 9 K on the rounded channel centers. Refit the three null-fit tangents and one distortion in the reconstructed input metric. Instrument band averaging and the full Galactic-model variation are outside this local diagnostic."
+assumption regime.firas_band_center_distortion_fit: RegimeApproximation
+    "Linearize the released zero-distortion FIRAS residuals at 2.728 K and 9 K on the rounded channel centers. Refit the three null-fit tangents and one distortion in the reconstructed input metric. Instrument band averaging and the full Galactic-model variation are outside this local diagnostic."
 
 -- Parameter rows are CMB temperature tangent, dust amplitude, dust temperature
 -- tangent, and distortion. Columns follow the native 43-channel residual axis.
@@ -83,11 +107,21 @@ artifact firas_local_mu_design: CSV
 -- the Schur complement d^T C^-1 d - d^T C^-1 X (X^T C^-1 X)^-1 X^T C^-1 d.
 -- Both fits use the same spectrum and remove the same three directions.
 fit firas_local_projected_y: firas_fixed_monopole_residuals ~ linear(firas_local_y_design) as q
-  assuming calibration.firas_1996_monopole_fit, regime.blackbody_photon_gas, regime.firas_1996_null_fit, stat.firas_local_fit_rank, regime.firas_band_center_distortion_fit, regime.firas_only_y_template
+  assuming calibration.firas_1996_monopole_fit,
+      regime.blackbody_photon_gas,
+      regime.firas_1996_null_fit,
+      stat.firas_local_fit_rank,
+      regime.firas_band_center_distortion_fit,
+      regime.firas_only_y_template
   emit (y: firas.y_distortion = 1e-5 * q["y"])
   by validated_gls
 
 fit firas_local_projected_mu: firas_fixed_monopole_residuals ~ linear(firas_local_mu_design) as q
-  assuming calibration.firas_1996_monopole_fit, regime.blackbody_photon_gas, regime.firas_1996_null_fit, stat.firas_local_fit_rank, regime.firas_band_center_distortion_fit, regime.firas_only_mu_template
+  assuming calibration.firas_1996_monopole_fit,
+      regime.blackbody_photon_gas,
+      regime.firas_1996_null_fit,
+      stat.firas_local_fit_rank,
+      regime.firas_band_center_distortion_fit,
+      regime.firas_only_mu_template
   emit (mu: firas.mu_distortion = 1e-4 * q["mu"])
   by validated_gls

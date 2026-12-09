@@ -10,20 +10,27 @@ roles multimessenger {
   gw_speed_offset "Fractional group-speed difference (v_GW - v_EM) / v_EM."
 }
 
-assumption regime.nearby_multimessenger_propagation: RegimeApproximation "Common low-redshift path, v_EM = c, small speed offset and negligible differential dispersion and Shapiro delay."
+assumption regime.nearby_multimessenger_propagation: RegimeApproximation
+    "Common low-redshift path, v_EM = c, small speed offset and negligible differential dispersion and Shapiro delay."
 
 -- Abbott et al. (2017), ApJL 848 L13, doi:10.3847/2041-8213/aa920c, Sec. 4.1.
 -- To first order, D / v_EM - D / v_GW = (D / c) * gw_speed_offset.
 -- Faster GWs therefore increase the photon-minus-GW lag at fixed emission times.
-rule photon_gw_arrival_lag: (multimessenger.photon_minus_gw_emission, multimessenger.propagation_distance, multimessenger.gw_speed_offset) -> multimessenger.photon_minus_gw_arrival
+rule photon_gw_arrival_lag: (
+    multimessenger.photon_minus_gw_emission,
+    multimessenger.propagation_distance,
+    multimessenger.gw_speed_offset
+) -> multimessenger.photon_minus_gw_arrival
   requires regime.nearby_multimessenger_propagation
   valid when propagation_distance > 0 Mpc
   valid when gw_speed_offset > -1
   = photon_minus_gw_emission + propagation_distance / c * gw_speed_offset
 
-assumption calibration.gw170817_geocentric_timing: CalibrationAndInstrument "Fermi GBM fitted photon onset and LIGO–Virgo merger time, referred to the geocenter."
+assumption calibration.gw170817_geocentric_timing: CalibrationAndInstrument
+    "Fermi GBM fitted photon onset and LIGO–Virgo merger time, referred to the geocenter."
 
-assumption stat.gw170817_lag_gaussian: StatisticalModel "Approximate the reported 68% timing interval by a scalar Gaussian."
+assumption stat.gw170817_lag_gaussian: StatisticalModel
+    "Approximate the reported 68% timing interval by a scalar Gaussian."
 
 -- Abbott et al. (2017), ApJL 848 L13, Secs. 2.1 and 2.2. Fermi's fitted onset is shifted
 -- by +3.176 ms to the geocenter before subtracting the GW170817 reference time.

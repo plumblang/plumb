@@ -105,7 +105,10 @@ compare beyond_pilot_range: na64_mu_2022_coupling_limit ~ lmu_ltau_pilot_candida
   by exclusion_contour
 
 theory no_na64_acceptance {
-  assume ontology.lmu_ltau_vector, regime.na64_mu_bremsstrahlung, regime.na64_mu_invisible_scaling, regime.na64_mu_fig4_reading
+  assume ontology.lmu_ltau_vector,
+      regime.na64_mu_bremsstrahlung,
+      regime.na64_mu_invisible_scaling,
+      regime.na64_mu_fig4_reading
   predict trident.zprime_mass = 10 MeV
   predict trident.zprime_coupling = 0.0002
   predict na64.invisible_branching_fraction = 1

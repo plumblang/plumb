@@ -53,7 +53,8 @@ theory baryons_plus_nfw_halo extends baryons_only {
   r200: kpc
   assume ontology.cold_dark_matter
   def m_nfw(y) = ln(1 + y) - y / (1 + y)
-  def v_circ(R: kpc) = sqrt(mass_to_light * v_star(R)^2 + v200^2 * m_nfw(c200 * R / r200) / (R / r200 * m_nfw(c200)))
+  def v_circ(R: kpc) =
+      sqrt(mass_to_light * v_star(R)^2 + v200^2 * m_nfw(c200 * R / r200) / (R / r200 * m_nfw(c200)))
 }
 
 -- Over the 7 radii beyond 2 kpc the beam-smearing vertices give chi2 in [1782.1, 1825.5] for baryons alone,

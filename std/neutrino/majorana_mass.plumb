@@ -1,5 +1,12 @@
 import std.core (m_e, c)
-import std.neutrino.mass_ordering (neutrino.mass_1, neutrino.mass_2, neutrino.mass_3, neutrino.sin_sq_theta12, neutrino.sin_sq_theta13, ontology.three_active_mass_eigenstates)
+import std.neutrino.mass_ordering (
+    neutrino.mass_1,
+    neutrino.mass_2,
+    neutrino.mass_3,
+    neutrino.sin_sq_theta12,
+    neutrino.sin_sq_theta13,
+    ontology.three_active_mass_eigenstates
+)
 
 roles neutrino {
   majorana_phase_21: deg "Relative phase of U_e2 squared with respect to U_e1 squared"
@@ -8,28 +15,41 @@ roles neutrino {
 }
 
 roles double_beta {
-  xe136_inverse_half_life "Inverse neutrinoless double-beta decay half-life of xenon-136 in units of 10^-26 per year"
-  ge76_inverse_half_life "Inverse neutrinoless double-beta decay half-life of germanium-76 in units of 10^-26 per year"
-  xe136_matrix_element "Magnitude of the xenon-136 neutrinoless double-beta decay nuclear matrix element"
-  ge76_matrix_element "Magnitude of the germanium-76 neutrinoless double-beta decay nuclear matrix element"
+  xe136_inverse_half_life
+      "Inverse neutrinoless double-beta decay half-life of xenon-136 in units of 10^-26 per year"
+  ge76_inverse_half_life
+      "Inverse neutrinoless double-beta decay half-life of germanium-76 in units of 10^-26 per year"
+  xe136_matrix_element
+      "Magnitude of the xenon-136 neutrinoless double-beta decay nuclear matrix element"
+  ge76_matrix_element
+      "Magnitude of the germanium-76 neutrinoless double-beta decay nuclear matrix element"
 }
 
-assumption ontology.light_majorana_exchange: PhysicalOntology "Three light Majorana eigenstates dominate the neutrinoless double-beta decay amplitude through the standard weak current."
+assumption ontology.light_majorana_exchange: PhysicalOntology
+    "Three light Majorana eigenstates dominate the neutrinoless double-beta decay amplitude through the standard weak current."
 
 assumptions RegimeApproximation {
-  regime.kamland_zen_0nu_template "The hypothesis yields the published xenon-136 ground-state 0νββ signal template."
-  regime.gerda_0nu_template "The hypothesis yields the published germanium-76 ground-state 0νββ signal template."
-  regime.double_beta_outer_axial_127 "Use the experiments' g_A = 1.27 for the outer g_A^4 factor with the nuclear matrix elements held at their published values."
-  regime.double_beta_edf_shape_pairing "Use the EDF matrix elements with shape and pairing fluctuations and g_A = 1.25 inside the Fermi term."
-  regime.double_beta_qrpa_argonne "Use the Fang et al. QRPA isotope pair with unquenched g_A and Argonne V18 short-range correlations."
+  regime.kamland_zen_0nu_template
+      "The hypothesis yields the published xenon-136 ground-state 0νββ signal template."
+  regime.gerda_0nu_template
+      "The hypothesis yields the published germanium-76 ground-state 0νββ signal template."
+  regime.double_beta_outer_axial_127
+      "Use the experiments' g_A = 1.27 for the outer g_A^4 factor with the nuclear matrix elements held at their published values."
+  regime.double_beta_edf_shape_pairing
+      "Use the EDF matrix elements with shape and pairing fluctuations and g_A = 1.25 inside the Fermi term."
+  regime.double_beta_qrpa_argonne
+      "Use the Fang et al. QRPA isotope pair with unquenched g_A and Argonne V18 short-range correlations."
 }
 
 assumptions StatisticalModel {
-  stat.kamland_zen_profile "Published frequentist 90% lower half-life limit from the profile-likelihood analysis."
-  stat.gerda_profile "Published frequentist 90% lower half-life limit from a profile-likelihood test statistic calibrated by Monte Carlo."
+  stat.kamland_zen_profile
+      "Published frequentist 90% lower half-life limit from the profile-likelihood analysis."
+  stat.gerda_profile
+      "Published frequentist 90% lower half-life limit from a profile-likelihood test statistic calibrated by Monte Carlo."
 }
 
-assumption math.double_beta_half_life_resolution: MathematicalPremise "Allow half the last digit of each printed lower half-life limit and require the prediction to fall strictly outside the corresponding inverse-half-life band."
+assumption math.double_beta_half_life_resolution: MathematicalPremise
+    "Allow half the last digit of each printed lower half-life limit and require the prediction to fall strictly outside the corresponding inverse-half-life band."
 
 -- Normalize both sides in units of 10^-26 per Julian year to resolve the
 -- endpoint margin in the numerical receipt.
@@ -48,7 +68,9 @@ inference kamland_zen_complete_inverse_half_life_limit: double_beta.xe136_invers
   noise published_limit(confidence = 0.9) assuming stat.kamland_zen_profile
   assuming math.double_beta_half_life_resolution
   derived from benchmark.kamland_zen_400, benchmark.kamland_zen_800_complete
-  conditioned on kamland_zen_complete_profile requires regime.kamland_zen_0nu_template valid when 0 <= predicted and (predicted < 1 / 3.85 or 1 / 3.75 < predicted)
+  conditioned on kamland_zen_complete_profile requires regime.kamland_zen_0nu_template valid when 0
+      <= predicted
+      and (predicted < 1 / 3.85 or 1 / 3.75 < predicted)
 }
 
 inference kamland_zen_800_inverse_half_life_limit: double_beta.xe136_inverse_half_life {
@@ -56,7 +78,9 @@ inference kamland_zen_800_inverse_half_life_limit: double_beta.xe136_inverse_hal
   noise published_limit(confidence = 0.9) assuming stat.kamland_zen_profile
   assuming math.double_beta_half_life_resolution
   derived from benchmark.kamland_zen_800_complete
-  conditioned on kamland_zen_800_profile requires regime.kamland_zen_0nu_template valid when 0 <= predicted and (predicted < 1 / 3.55 or 1 / 3.45 < predicted)
+  conditioned on kamland_zen_800_profile requires regime.kamland_zen_0nu_template valid when 0
+      <= predicted
+      and (predicted < 1 / 3.55 or 1 / 3.45 < predicted)
 }
 
 -- GERDA, Phys. Rev. Lett. 125 (2020) 252502, doi:10.1103/PhysRevLett.125.252502,
@@ -69,7 +93,9 @@ inference gerda_final_inverse_half_life_limit: double_beta.ge76_inverse_half_lif
   noise published_limit(confidence = 0.9) assuming stat.gerda_profile
   assuming math.double_beta_half_life_resolution
   derived from benchmark.gerda_phase_i, benchmark.gerda_phase_ii_complete
-  conditioned on gerda_phase_i_ii_profile requires regime.gerda_0nu_template valid when 0 <= predicted and (predicted < 1 / 1.85 or 1 / 1.75 < predicted)
+  conditioned on gerda_phase_i_ii_profile requires regime.gerda_0nu_template valid when 0
+      <= predicted
+      and (predicted < 1 / 1.85 or 1 / 1.75 < predicted)
 }
 
 -- KamLAND-Zen Eq. (2) and Table II use the Xe phase-space factor below. For Ge,
@@ -92,9 +118,21 @@ def ge76_qrpa_argonne = 3.12
 
 -- KamLAND-Zen introduction, effective mass |sum_i U_ei^2 m_i|. Here m1, m2
 -- and m3 are rest energies. The angles include the relative phases of U_ei^2.
-def light_majorana_mass_squared(m1: eV, m2: eV, m3: eV, s12_sq, s13_sq, phase21: deg, phase31: deg): eV^2 = let a1 = (1 - s13_sq) * (1 - s12_sq) * m1 in let a2 = (1 - s13_sq) * s12_sq * m2 in let a3 = s13_sq * m3 in (a1 + a2 * cos(phase21) + a3 * cos(phase31))^2 + (a2 * sin(phase21) + a3 * sin(phase31))^2
+def light_majorana_mass_squared(m1: eV, m2: eV, m3: eV, s12_sq, s13_sq, phase21: deg, phase31: deg): eV^2 =
+    let a1 = (1 - s13_sq) * (1 - s12_sq) * m1 in
+    let a2 = (1 - s13_sq) * s12_sq * m2 in
+    let a3 = s13_sq * m3 in
+    (a1 + a2 * cos(phase21) + a3 * cos(phase31))^2 + (a2 * sin(phase21) + a3 * sin(phase31))^2
 
-rule majorana_mass_from_neutrino_masses: (neutrino.mass_1, neutrino.mass_2, neutrino.mass_3, neutrino.sin_sq_theta12, neutrino.sin_sq_theta13, neutrino.majorana_phase_21, neutrino.majorana_phase_31) -> neutrino.majorana_mass_squared
+rule majorana_mass_from_neutrino_masses: (
+    neutrino.mass_1,
+    neutrino.mass_2,
+    neutrino.mass_3,
+    neutrino.sin_sq_theta12,
+    neutrino.sin_sq_theta13,
+    neutrino.majorana_phase_21,
+    neutrino.majorana_phase_31
+) -> neutrino.majorana_mass_squared
   requires ontology.three_active_mass_eigenstates, ontology.light_majorana_exchange
   valid when mass_1 >= 0 eV
   valid when mass_2 >= 0 eV
@@ -103,33 +141,68 @@ rule majorana_mass_from_neutrino_masses: (neutrino.mass_1, neutrino.mass_2, neut
   valid when sin_sq_theta12 <= 1
   valid when sin_sq_theta13 >= 0
   valid when sin_sq_theta13 <= 1
-  = light_majorana_mass_squared(mass_1, mass_2, mass_3, sin_sq_theta12, sin_sq_theta13, majorana_phase_21, majorana_phase_31)
+  = light_majorana_mass_squared(
+      mass_1,
+      mass_2,
+      mass_3,
+      sin_sq_theta12,
+      sin_sq_theta13,
+      majorana_phase_21,
+      majorana_phase_31
+  )
 
 -- Kotila and Iachello Eq. (54), with g_A^4 out of G^(0). Both detector limits
 -- use inverse half-life 1/T_{1/2}. The event decay constant is ln(2)/T_{1/2}.
-def light_majorana_inverse_half_life(phase_space: yr^-1, matrix_element, mass_squared: eV^2): yr^-1 = phase_space * 1.27^4 * matrix_element^2 * mass_squared / (m_e * c^2)^2
+def light_majorana_inverse_half_life(phase_space: yr^-1, matrix_element, mass_squared: eV^2): yr^-1 =
+    phase_space * 1.27^4 * matrix_element^2 * mass_squared / (m_e * c^2)^2
 
-rule xe136_inverse_half_life_from_majorana_mass: (neutrino.majorana_mass_squared, double_beta.xe136_matrix_element) -> double_beta.xe136_inverse_half_life
+rule xe136_inverse_half_life_from_majorana_mass: (
+    neutrino.majorana_mass_squared,
+    double_beta.xe136_matrix_element
+) -> double_beta.xe136_inverse_half_life
   requires ontology.light_majorana_exchange, regime.double_beta_outer_axial_127
   valid when majorana_mass_squared >= 0 eV^2
   valid when xe136_matrix_element > 0
-  = double_beta_half_life_scale * light_majorana_inverse_half_life(xe136_phase_space, xe136_matrix_element, majorana_mass_squared)
+  = double_beta_half_life_scale
+      * light_majorana_inverse_half_life(
+          xe136_phase_space,
+          xe136_matrix_element,
+          majorana_mass_squared
+      )
 
-rule ge76_inverse_half_life_from_majorana_mass: (neutrino.majorana_mass_squared, double_beta.ge76_matrix_element) -> double_beta.ge76_inverse_half_life
+rule ge76_inverse_half_life_from_majorana_mass: (
+    neutrino.majorana_mass_squared,
+    double_beta.ge76_matrix_element
+) -> double_beta.ge76_inverse_half_life
   requires ontology.light_majorana_exchange, regime.double_beta_outer_axial_127
   valid when majorana_mass_squared >= 0 eV^2
   valid when ge76_matrix_element > 0
-  = double_beta_half_life_scale * light_majorana_inverse_half_life(ge76_phase_space, ge76_matrix_element, majorana_mass_squared)
+  = double_beta_half_life_scale
+      * light_majorana_inverse_half_life(
+          ge76_phase_space,
+          ge76_matrix_element,
+          majorana_mass_squared
+      )
 
 -- These are the two extremes within KamLAND-Zen's phenomenological Table II.
 -- The paper separately quotes other models spanning 25–138 meV. Table II's
 -- printed endpoints are checked here within the rounding of the half-life.
-claim kamland_zen_edf_mass_limit: 1 / 3.85e26 yr < light_majorana_inverse_half_life(xe136_phase_space, xe136_edf_shape_pairing, (0.0284 eV)^2) < 1 / 3.75e26 yr
-  assuming ontology.light_majorana_exchange, regime.double_beta_outer_axial_127, regime.double_beta_edf_shape_pairing, math.double_beta_half_life_resolution
+claim kamland_zen_edf_mass_limit: 1 / 3.85e26 yr
+    < light_majorana_inverse_half_life(xe136_phase_space, xe136_edf_shape_pairing, (0.0284 eV)^2)
+    < 1 / 3.75e26 yr
+  assuming ontology.light_majorana_exchange,
+      regime.double_beta_outer_axial_127,
+      regime.double_beta_edf_shape_pairing,
+      math.double_beta_half_life_resolution
   expect conditional_result
   by exact_rational
 
-claim kamland_zen_qrpa_mass_limit: 1 / 3.85e26 yr < light_majorana_inverse_half_life(xe136_phase_space, xe136_qrpa_argonne, (0.122 eV)^2) < 1 / 3.75e26 yr
-  assuming ontology.light_majorana_exchange, regime.double_beta_outer_axial_127, regime.double_beta_qrpa_argonne, math.double_beta_half_life_resolution
+claim kamland_zen_qrpa_mass_limit: 1 / 3.85e26 yr
+    < light_majorana_inverse_half_life(xe136_phase_space, xe136_qrpa_argonne, (0.122 eV)^2)
+    < 1 / 3.75e26 yr
+  assuming ontology.light_majorana_exchange,
+      regime.double_beta_outer_axial_127,
+      regime.double_beta_qrpa_argonne,
+      math.double_beta_half_life_resolution
   expect conditional_result
   by exact_rational

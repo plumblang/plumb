@@ -1,9 +1,17 @@
-import std.atomic (atomic.alpha_drift, atomic.alpha_ratio_espresso, filzinger_2023_alpha_drift, espresso_he0515_alpha, calibration.yb_ion_sensitivity_coefficients, regime.he0515_terrestrial_isotopes)
+import std.atomic (
+    atomic.alpha_drift,
+    atomic.alpha_ratio_espresso,
+    filzinger_2023_alpha_drift,
+    espresso_he0515_alpha,
+    calibration.yb_ion_sensitivity_coefficients,
+    regime.he0515_terrestrial_isotopes
+)
 
 roles oklo {
   alpha_shift "Fractional alpha shift at Oklo relative to today"
   xq_shift "Fractional shift of the mean light-quark mass divided by the QCD scale at Oklo"
-  k_alpha: MeV "Signed Coulomb response of the Sm-149 neutron capture resonance to a fractional alpha shift"
+  k_alpha: MeV
+      "Signed Coulomb response of the Sm-149 neutron capture resonance to a fractional alpha shift"
   k_quark: MeV "Signed response of the resonance to a fractional X_q shift"
   quark_energy_shift: eV "Contribution of X_q to the shift of the Sm-149 resonance"
   resonance_shift: eV "Sm-149 neutron capture resonance energy at Oklo minus its present value"
@@ -11,29 +19,41 @@ roles oklo {
   abs_alpha_shift "Magnitude of the fractional alpha shift at Oklo"
 }
 
-release davis_hamdan_2015_oklo: "Davis & Hamdan, Phys. Rev. C 92, 014319 (2015), doi:10.1103/PhysRevC.92.014319. Eqs. (1)–(3), (11)–(12) and Table IV."
+release davis_hamdan_2015_oklo:
+    "Davis & Hamdan, Phys. Rev. C 92, 014319 (2015), doi:10.1103/PhysRevC.92.014319. Eqs. (1)–(3), (11)–(12) and Table IV."
 
-assumption ontology.oklo_fixed_xq: PhysicalOntology "The ratio of the mean light-quark mass to the QCD scale is unchanged, with no other varying nuclear couplings."
+assumption ontology.oklo_fixed_xq: PhysicalOntology
+    "The ratio of the mean light-quark mass to the QCD scale is unchanged, with no other varying nuclear couplings."
 
-assumption ontology.oklo_coupled_xq: PhysicalOntology "The only varying nuclear couplings in the model are alpha and X_q = m_q/Lambda_QCD; supply a signed X_q shift and signed nuclear response."
+assumption ontology.oklo_coupled_xq: PhysicalOntology
+    "The only varying nuclear couplings in the model are alpha and X_q = m_q/Lambda_QCD; supply a signed X_q shift and signed nuclear response."
 
-assumption ontology.alpha_homogeneous_history: PhysicalOntology "The same homogeneous alpha history applies in the laboratory, the reactor and the HE 0515-4414 absorber, including in their distinct environments."
+assumption ontology.alpha_homogeneous_history: PhysicalOntology
+    "The same homogeneous alpha history applies in the laboratory, the reactor and the HE 0515-4414 absorber, including in their distinct environments."
 
-assumption regime.alpha_linear_lookback: RegimeApproximation "A constant fractional drift referred to today's alpha over the full 8.51 Gyr lookback. Adopt 1.8 Gyr for Oklo (roughly z = 0.14) and 8.51 Gyr for the absorber (z = 1.1508 in flat LambdaCDM with H0 = 67.4 km/s/Mpc and Omega_m = 0.315)."
+assumption regime.alpha_linear_lookback: RegimeApproximation
+    "A constant fractional drift referred to today's alpha over the full 8.51 Gyr lookback. Adopt 1.8 Gyr for Oklo (roughly z = 0.14) and 8.51 Gyr for the absorber (z = 1.1508 in flat LambdaCDM with H0 = 67.4 km/s/Mpc and Omega_m = 0.315)."
 
-assumption regime.oklo_linear_nuclear_response: RegimeApproximation "Use the first-order response in Davis and Hamdan Eq. (1) at fixed present reference energies."
+assumption regime.oklo_linear_nuclear_response: RegimeApproximation
+    "Use the first-order response in Davis and Hamdan Eq. (1) at fixed present reference energies."
 
-assumption regime.oklo_right_branch: RegimeApproximation "Use the near-zero branch of the Sm-149 burn-up reconstruction, with the other solution excluded by the reactor and isotope argument in Davis and Hamdan Sec. IV."
+assumption regime.oklo_right_branch: RegimeApproximation
+    "Use the near-zero branch of the Sm-149 burn-up reconstruction, with the other solution excluded by the reactor and isotope argument in Davis and Hamdan Sec. IV."
 
-assumption regime.oklo_eq3_no_cancellation: RegimeApproximation "The candidate guarantees Eq. (3): X_q is fixed or the magnitude of its signed energy response is at least twice the magnitude of the Coulomb response."
+assumption regime.oklo_eq3_no_cancellation: RegimeApproximation
+    "The candidate guarantees Eq. (3): X_q is fixed or the magnitude of its signed energy response is at least twice the magnitude of the Coulomb response."
 
-assumption stat.oklo_gould_gaussian: StatisticalModel "Treat the Gould right-branch summary in Davis and Hamdan Table IV as Gaussian. The 9.4 meV scale is one quarter of the Gould Eq. (30) interval width, which incorporates RZ10 cross-section scatter and the 200–300 Celsius neutron-spectrum envelope."
+assumption stat.oklo_gould_gaussian: StatisticalModel
+    "Treat the Gould right-branch summary in Davis and Hamdan Table IV as Gaussian. The 9.4 meV scale is one quarter of the Gould Eq. (30) interval width, which incorporates RZ10 cross-section scatter and the 200–300 Celsius neutron-spectrum envelope."
 
-assumption stat.oklo_gould_two_sigma_band: StatisticalModel "Membership in the quoted Gould et al. right-branch range from a two-standard-deviation cross-section band and the 200–300 Celsius temperature envelope."
+assumption stat.oklo_gould_two_sigma_band: StatisticalModel
+    "Membership in the quoted Gould et al. right-branch range from a two-standard-deviation cross-section band and the 200–300 Celsius temperature envelope."
 
-assumption stat.oklo_davis_hamdan_limit: StatisticalModel "Use the published Eq. (12) confidence limit after the Eq. (3) transfer and Davis and Hamdan's ratio approximation using the uncertain Eq. (11) ceiling."
+assumption stat.oklo_davis_hamdan_limit: StatisticalModel
+    "Use the published Eq. (12) confidence limit after the Eq. (3) transfer and Davis and Hamdan's ratio approximation using the uncertain Eq. (11) ceiling."
 
-assumption stat.oklo_coulomb_ceiling: StatisticalModel "Use the upper one-standard-error endpoint of the calculated Eq. (11) ceiling. Its 0.26 MeV error combines the Damour–Dyson and nuclear-correction uncertainties in quadrature. The 0.8413 level is nominal under a Gaussian approximation for the ceiling."
+assumption stat.oklo_coulomb_ceiling: StatisticalModel
+    "Use the upper one-standard-error endpoint of the calculated Eq. (11) ceiling. Its 0.26 MeV error combines the Damour–Dyson and nuclear-correction uncertainties in quadrature. The 0.8413 level is nominal under a Gaussian approximation for the ceiling."
 
 -- Gould et al., Phys. Rev. C 74, 024607 (2006), doi:10.1103/PhysRevC.74.024607,
 -- Eqs. (28), (30) and Fig. 4 (arXiv:nucl-ex/0701019v2), as summarized in
@@ -49,7 +69,11 @@ inference gould_2006_sm149_shift: oklo.resonance_shift {
 -- Keep the original temperature-margined range in the published limit lineage.
 inference gould_2006_sm149_reported_band: oklo.resonance_shift {
   value 0.0072 eV
-  noise published_interval(lower = -0.0116 eV, upper = 0.026 eV, level = 0.95) assuming stat.oklo_gould_two_sigma_band
+  noise published_interval(
+      lower = -0.0116 eV,
+      upper = 0.026 eV,
+      level = 0.95
+  ) assuming stat.oklo_gould_two_sigma_band
   derived from benchmark.oklo_rz10_isotopic_burnup
   conditioned on oklo_reported_right_branch requires regime.oklo_right_branch
 }
@@ -65,8 +89,12 @@ inference davis_hamdan_sm149_coulomb_upper_bound: oklo.k_alpha {
 inference davis_hamdan_sm149_alpha_limit: oklo.abs_alpha_shift {
   value 1.1e-8
   noise published_limit(confidence = 0.95) assuming stat.oklo_davis_hamdan_limit
-  derived from gould_2006_sm149_reported_band, benchmark.oklo_sm_charge_radii, benchmark.davis_hamdan_sm_nuclear_models
-  conditioned on davis_hamdan_eq12 requires regime.oklo_right_branch, regime.oklo_linear_nuclear_response, regime.oklo_eq3_no_cancellation
+  derived from gould_2006_sm149_reported_band,
+      benchmark.oklo_sm_charge_radii,
+      benchmark.davis_hamdan_sm_nuclear_models
+  conditioned on davis_hamdan_eq12 requires regime.oklo_right_branch,
+      regime.oklo_linear_nuclear_response,
+      regime.oklo_eq3_no_cancellation
 }
 
 rule alpha_at_oklo_from_secular_drift: (atomic.alpha_drift) -> oklo.alpha_shift
@@ -81,14 +109,21 @@ rule coupled_xq_oklo_energy_shift: (oklo.xq_shift, oklo.k_quark) -> oklo.quark_e
   requires ontology.oklo_coupled_xq, regime.oklo_linear_nuclear_response
   = xq_shift * k_quark
 
-rule oklo_sm149_resonance_response: (oklo.alpha_shift, oklo.k_alpha, oklo.quark_energy_shift) -> oklo.resonance_shift
+rule oklo_sm149_resonance_response: (
+    oklo.alpha_shift,
+    oklo.k_alpha,
+    oklo.quark_energy_shift
+) -> oklo.resonance_shift
   requires regime.oklo_linear_nuclear_response
   valid when k_alpha < 0 MeV
   = alpha_shift * k_alpha + quark_energy_shift
 
 rule oklo_eq3_margin: (oklo.alpha_shift, oklo.k_alpha, oklo.quark_energy_shift) -> oklo.eq3_margin
   requires regime.oklo_linear_nuclear_response
-  = if quark_energy_shift == 0 eV then 0 eV else abs(quark_energy_shift) - 2 * abs(k_alpha * alpha_shift)
+  = if quark_energy_shift == 0 eV then
+      0 eV
+  else
+      abs(quark_energy_shift) - 2 * abs(k_alpha * alpha_shift)
 
 rule oklo_alpha_magnitude: (oklo.alpha_shift, oklo.k_alpha, oklo.eq3_margin) -> oklo.abs_alpha_shift
   requires regime.oklo_eq3_no_cancellation
@@ -97,7 +132,14 @@ rule oklo_alpha_magnitude: (oklo.alpha_shift, oklo.k_alpha, oklo.eq3_margin) -> 
   = abs(alpha_shift)
 
 scope std.nuclear.oklo_sm149 {
-  allow ontology.alpha_homogeneous_history, regime.alpha_linear_lookback, ontology.oklo_fixed_xq, ontology.oklo_coupled_xq, regime.oklo_linear_nuclear_response, regime.oklo_right_branch, calibration.yb_ion_sensitivity_coefficients, regime.he0515_terrestrial_isotopes
+  allow ontology.alpha_homogeneous_history,
+      regime.alpha_linear_lookback,
+      ontology.oklo_fixed_xq,
+      ontology.oklo_coupled_xq,
+      regime.oklo_linear_nuclear_response,
+      regime.oklo_right_branch,
+      calibration.yb_ion_sensitivity_coefficients,
+      regime.he0515_terrestrial_isotopes
   check reactor: gould_2006_sm149_shift accept chi2 <= 9
   check clocks: filzinger_2023_alpha_drift accept chi2 <= 9
   check quasar: espresso_he0515_alpha accept chi2 <= 9

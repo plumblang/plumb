@@ -5,11 +5,14 @@ import std.cosmology.flrw (cosmo.posterior_lineage, stat.gaussian_compressed)
 -- HzTable_MM_BC03.dat and data_MM20.dat in release order, km/s/Mpc.
 role cc.bc03_rate: km/s/Mpc
 
-assumption calibration.cc_bc03: CalibrationAndInstrument "BC03 differential ageing and sample selection for matched passive populations"
+assumption calibration.cc_bc03: CalibrationAndInstrument
+    "BC03 differential ageing and sample selection for matched passive populations"
 
-assumption regime.stellar_clock: RegimeApproximation "Galaxy age slopes trace observer proper time with the standard redshift mapping"
+assumption regime.stellar_clock: RegimeApproximation
+    "Galaxy age slopes trace observer proper time with the standard redshift mapping"
 
-assumption stat.cc15_population_gaussian: StatisticalModel "Independent unit Gaussian amplitudes multiply the tabulated IMF and SPS responses in the Moresco BC03 covariance reduction"
+assumption stat.cc15_population_gaussian: StatisticalModel
+    "Independent unit Gaussian amplitudes multiply the tabulated IMF and SPS responses in the Moresco BC03 covariance reduction"
 
 nuisance cc_imf: Dimensionless ~ gaussian(sigma = 1) assuming stat.cc15_population_gaussian
 

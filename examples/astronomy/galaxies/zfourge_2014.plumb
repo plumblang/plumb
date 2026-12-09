@@ -3,7 +3,11 @@ import std.astronomy.galaxies.stellar_mass_function
 
 -- Recover Tomczak Table 1 in all 14 bins. An absolute error sum below half of the
 -- last printed decimal bounds each individual discrepancy by the same amount.
-claim published_total_per_decade: sum(bin in zfourge_bins, abs(log10(stellar_density_per_decade(bin["observed_per_ln"]) / 1 Mpc^-3) - bin["log10_phi_dex"])) < 0.005
+claim published_total_per_decade: sum(
+    bin in zfourge_bins,
+    abs(log10(stellar_density_per_decade(bin["observed_per_ln"]) / 1 Mpc^-3) - bin["log10_phi_dex"])
+)
+    < 0.005
   expect conditional_result
   by interval_enclosure
 
@@ -11,13 +15,24 @@ claim published_total_per_decade: sum(bin in zfourge_bins, abs(log10(stellar_den
 -- component contributes ln(10) Phi* exp(-t) t^(1+alpha) per decade.
 -- Evaluate the published fit at bin centers and score with Benson's covariance.
 -- The resulting quadratic differs from the reduced chi-square in Table 2.
-assumption regime.zfourge_bin_centers: RegimeApproximation "Evaluate the continuous double-Schechter curve at each reported bin center."
+assumption regime.zfourge_bin_centers: RegimeApproximation
+    "Evaluate the continuous double-Schechter curve at each reported bin center."
 
-def tomczak_total_per_decade(log_mass): Mpc^-3 = let u = (log_mass - 10.78) * ln(10) in ln(10) * exp(-exp(u)) * (exp(-2.54 * ln(10) + 0.02 * u) + exp(-4.29 * ln(10) - 0.90 * u)) * 1 Mpc^-3
+def tomczak_total_per_decade(log_mass): Mpc^-3 =
+    let u = (log_mass - 10.78) * ln(10) in
+    ln(10)
+        * exp(-exp(u))
+        * (exp(-2.54 * ln(10) + 0.02 * u) + exp(-4.29 * ln(10) - 0.9 * u))
+        * 1 Mpc^-3
 
 theory published_double_schechter {
-  assume ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness, stat.zfourge_hod_covariance
-  predict galaxy.stellar_density_per_ln_mass(log_mass) = stellar_density_per_natural_log(tomczak_total_per_decade(log_mass)) assuming regime.zfourge_bin_centers
+  assume ontology.zfourge_volume,
+      calibration.zfourge_stellar_mass,
+      regime.zfourge_completeness,
+      stat.zfourge_hod_covariance
+  predict galaxy.stellar_density_per_ln_mass(log_mass) =
+      stellar_density_per_natural_log(tomczak_total_per_decade(log_mass))
+    assuming regime.zfourge_bin_centers
 }
 
 compare per_decade_fit_in_natural_log_bins: zfourge_2014_total_smf_z020_z050 ~ published_double_schechter
@@ -65,21 +80,31 @@ compare missing_halo_covariance_model: zfourge_2014_total_smf_z020_z050 ~ zfourg
 
 -- Table 1 quotes -1.37 (+0.06, -0.07) for the same lowest bin. Adding it to the
 -- vector would count those galaxies twice, even with a different error prescription.
-role galaxy.log10_low_mass_phi_dex: Dimensionless
-assumption stat.tomczak_total_marginal: StatisticalModel "Use the reported one-sigma log-density limits from Tomczak Eq. (1), including SED scatter."
+role galaxy.log10_low_mass_phi_dex
+
+assumption stat.tomczak_total_marginal: StatisticalModel
+    "Use the reported one-sigma log-density limits from Tomczak Eq. (1), including SED scatter."
 
 inference tomczak_first_bin: galaxy.log10_low_mass_phi_dex {
   value -1.37
-  noise published_interval(lower = -1.44, upper = -1.31, level = 0.68) assuming stat.tomczak_total_marginal
+  noise published_interval(
+      lower = -1.44,
+      upper = -1.31,
+      level = 0.68
+  ) assuming stat.tomczak_total_marginal
   derived from zfourge_catalogue
-  conditioned on zfourge_reduction requires ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness
+  conditioned on zfourge_reduction requires ontology.zfourge_volume,
+      calibration.zfourge_stellar_mass,
+      regime.zfourge_completeness
 }
 
 theory zfourge_both_summaries extends zfourge_fixed_covariance {
-  predict galaxy.log10_low_mass_phi_dex = log10(stellar_density_per_decade(amplitude * 0.017986154194374285 Mpc^-3) / 1 Mpc^-3)
+  predict galaxy.log10_low_mass_phi_dex =
+      log10(stellar_density_per_decade(amplitude * 0.017986154194374285 Mpc^-3) / 1 Mpc^-3)
 }
 
-compare reused_table_one_bin: zfourge_2014_total_smf_z020_z050, tomczak_first_bin ~ zfourge_both_summaries
+compare reused_table_one_bin: zfourge_2014_total_smf_z020_z050,
+    tomczak_first_bin ~ zfourge_both_summaries
   at amplitude = 1
   accept chi2 <= 24
   expect blocked unknown_dataset_dependence

@@ -4,219 +4,378 @@ import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_
 -- Tables 2 and H1 (arXiv:2009.00016). T = T0 (rho_b / mean(rho_b))^(gamma-1).
 -- Use the reported bands marginally. The joint fits give correlated
 -- T0 and gamma; Table H1 supplies an error budget, not a joint covariance.
+assumption calibration.gaikwad_2021_continuum: CalibrationAndInstrument
+    "Use the selected high-resolution QSO forest spectra, masking and continuum placement of Gaikwad et al.; Table H1 propagates the tested ±5% continuum-placement perturbation into T0 and gamma."
 
-assumption calibration.gaikwad_2021_continuum: CalibrationAndInstrument "Use the selected high-resolution QSO forest spectra, masking and continuum placement of Gaikwad et al.; Table H1 propagates the tested ±5% continuum-placement perturbation into T0 and gamma."
-assumption regime.gaikwad_2021_sherwood_thermal: RegimeApproximation "Use the Sherwood-based flat ΛCDM cold-dark-matter hydrodynamical models with CITE thermal histories, mean-flux matching and the joint flux power, wavelet, curvature and Doppler parameter statistics."
-assumption stat.gaikwad_2021_thermal_marginal: StatisticalModel "Use the Table 2 one-sigma marginal band with the reported total uncertainty. The total adds the statistical, model, cosmological and metal terms in quadrature and the continuum term linearly. The H1 components are retained separately and do not define a joint covariance or deterministic support."
+assumption regime.gaikwad_2021_sherwood_thermal: RegimeApproximation
+    "Use the Sherwood-based flat ΛCDM cold-dark-matter hydrodynamical models with CITE thermal histories, mean-flux matching and the joint flux power, wavelet, curvature and Doppler parameter statistics."
+
+assumption stat.gaikwad_2021_thermal_marginal: StatisticalModel
+    "Use the Table 2 one-sigma marginal band with the reported total uncertainty. The total adds the statistical, model, cosmological and metal terms in quadrature and the continuum term linearly. The H1 components are retained separately and do not define a joint covariance or deterministic support."
 
 table gaikwad_2021_t0_error_budget(redshift, statistical, model, cosmological, metals, continuum, best_fit, total)
-  | row_000 => 2.0, 1254, 285, 31, 125, 100, 9500, 1393
+  | row_000 => 2, 1254, 285, 31, 125, 100, 9500, 1393
   | row_001 => 2.2, 831, 330, 36, 125, 125, 11000, 1028
   | row_002 => 2.4, 952, 382, 41, 100, 100, 12750, 1132
   | row_003 => 2.6, 894, 405, 44, 125, 400, 13500, 1390
   | row_004 => 2.8, 848, 442, 48, 125, 375, 14750, 1341
-  | row_005 => 3.0, 827, 442, 48, 125, 375, 14750, 1322
+  | row_005 => 3, 827, 442, 48, 125, 375, 14750, 1322
   | row_006 => 3.2, 1045, 382, 41, 100, 375, 12750, 1493
   | row_007 => 3.4, 796, 338, 37, 125, 250, 11250, 1125
   | row_008 => 3.6, 885, 308, 33, 125, 125, 10250, 1070
   | row_009 => 3.8, 690, 278, 30, 100, 125, 9250, 876
 
-def gaikwad_2021_t0_central(z) = sum(row in gaikwad_2021_t0_error_budget, if row["redshift"] == z then row["best_fit"] else 0) * 1 K
+def gaikwad_2021_t0_central(z) =
+    sum(row in gaikwad_2021_t0_error_budget, if row["redshift"] == z then row["best_fit"] else 0)
+        * 1 K
 
-def gaikwad_2021_t0_width(z) = sum(row in gaikwad_2021_t0_error_budget, if row["redshift"] == z then row["total"] else 0) * 1 K
+def gaikwad_2021_t0_width(z) =
+    sum(row in gaikwad_2021_t0_error_budget, if row["redshift"] == z then row["total"] else 0) * 1 K
 
 role igm.lya_t0_z20: K "IGM temperature at the mean baryon density, in the forest bin z=2.0 ± 0.1."
 
 inference gaikwad_2021_t0_z20: igm.lya_t0_z20 {
-  value gaikwad_2021_t0_central(2.0)
-  noise published_interval(lower = gaikwad_2021_t0_central(2.0) - gaikwad_2021_t0_width(2.0), upper = gaikwad_2021_t0_central(2.0) + gaikwad_2021_t0_width(2.0), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  value gaikwad_2021_t0_central(2)
+  noise published_interval(
+      lower = gaikwad_2021_t0_central(2) - gaikwad_2021_t0_width(2),
+      upper = gaikwad_2021_t0_central(2) + gaikwad_2021_t0_width(2),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
 role igm.lya_t0_z22: K "IGM temperature at the mean baryon density, in the forest bin z=2.2 ± 0.1."
 
 inference gaikwad_2021_t0_z22: igm.lya_t0_z22 {
   value gaikwad_2021_t0_central(2.2)
-  noise published_interval(lower = gaikwad_2021_t0_central(2.2) - gaikwad_2021_t0_width(2.2), upper = gaikwad_2021_t0_central(2.2) + gaikwad_2021_t0_width(2.2), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_t0_central(2.2) - gaikwad_2021_t0_width(2.2),
+      upper = gaikwad_2021_t0_central(2.2) + gaikwad_2021_t0_width(2.2),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
 role igm.lya_t0_z24: K "IGM temperature at the mean baryon density, in the forest bin z=2.4 ± 0.1."
 
 inference gaikwad_2021_t0_z24: igm.lya_t0_z24 {
   value gaikwad_2021_t0_central(2.4)
-  noise published_interval(lower = gaikwad_2021_t0_central(2.4) - gaikwad_2021_t0_width(2.4), upper = gaikwad_2021_t0_central(2.4) + gaikwad_2021_t0_width(2.4), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_t0_central(2.4) - gaikwad_2021_t0_width(2.4),
+      upper = gaikwad_2021_t0_central(2.4) + gaikwad_2021_t0_width(2.4),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
 role igm.lya_t0_z26: K "IGM temperature at the mean baryon density, in the forest bin z=2.6 ± 0.1."
 
 inference gaikwad_2021_t0_z26: igm.lya_t0_z26 {
   value gaikwad_2021_t0_central(2.6)
-  noise published_interval(lower = gaikwad_2021_t0_central(2.6) - gaikwad_2021_t0_width(2.6), upper = gaikwad_2021_t0_central(2.6) + gaikwad_2021_t0_width(2.6), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_t0_central(2.6) - gaikwad_2021_t0_width(2.6),
+      upper = gaikwad_2021_t0_central(2.6) + gaikwad_2021_t0_width(2.6),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
 role igm.lya_t0_z28: K "IGM temperature at the mean baryon density, in the forest bin z=2.8 ± 0.1."
 
 inference gaikwad_2021_t0_z28: igm.lya_t0_z28 {
   value gaikwad_2021_t0_central(2.8)
-  noise published_interval(lower = gaikwad_2021_t0_central(2.8) - gaikwad_2021_t0_width(2.8), upper = gaikwad_2021_t0_central(2.8) + gaikwad_2021_t0_width(2.8), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_t0_central(2.8) - gaikwad_2021_t0_width(2.8),
+      upper = gaikwad_2021_t0_central(2.8) + gaikwad_2021_t0_width(2.8),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
 role igm.lya_t0_z30: K "IGM temperature at the mean baryon density, in the forest bin z=3.0 ± 0.1."
 
 inference gaikwad_2021_t0_z30: igm.lya_t0_z30 {
-  value gaikwad_2021_t0_central(3.0)
-  noise published_interval(lower = gaikwad_2021_t0_central(3.0) - gaikwad_2021_t0_width(3.0), upper = gaikwad_2021_t0_central(3.0) + gaikwad_2021_t0_width(3.0), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  value gaikwad_2021_t0_central(3)
+  noise published_interval(
+      lower = gaikwad_2021_t0_central(3) - gaikwad_2021_t0_width(3),
+      upper = gaikwad_2021_t0_central(3) + gaikwad_2021_t0_width(3),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
 role igm.lya_t0_z32: K "IGM temperature at the mean baryon density, in the forest bin z=3.2 ± 0.1."
 
 inference gaikwad_2021_t0_z32: igm.lya_t0_z32 {
   value gaikwad_2021_t0_central(3.2)
-  noise published_interval(lower = gaikwad_2021_t0_central(3.2) - gaikwad_2021_t0_width(3.2), upper = gaikwad_2021_t0_central(3.2) + gaikwad_2021_t0_width(3.2), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_t0_central(3.2) - gaikwad_2021_t0_width(3.2),
+      upper = gaikwad_2021_t0_central(3.2) + gaikwad_2021_t0_width(3.2),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
 role igm.lya_t0_z34: K "IGM temperature at the mean baryon density, in the forest bin z=3.4 ± 0.1."
 
 inference gaikwad_2021_t0_z34: igm.lya_t0_z34 {
   value gaikwad_2021_t0_central(3.4)
-  noise published_interval(lower = gaikwad_2021_t0_central(3.4) - gaikwad_2021_t0_width(3.4), upper = gaikwad_2021_t0_central(3.4) + gaikwad_2021_t0_width(3.4), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_t0_central(3.4) - gaikwad_2021_t0_width(3.4),
+      upper = gaikwad_2021_t0_central(3.4) + gaikwad_2021_t0_width(3.4),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
 role igm.lya_t0_z36: K "IGM temperature at the mean baryon density, in the forest bin z=3.6 ± 0.1."
 
 inference gaikwad_2021_t0_z36: igm.lya_t0_z36 {
   value gaikwad_2021_t0_central(3.6)
-  noise published_interval(lower = gaikwad_2021_t0_central(3.6) - gaikwad_2021_t0_width(3.6), upper = gaikwad_2021_t0_central(3.6) + gaikwad_2021_t0_width(3.6), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_t0_central(3.6) - gaikwad_2021_t0_width(3.6),
+      upper = gaikwad_2021_t0_central(3.6) + gaikwad_2021_t0_width(3.6),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
 role igm.lya_t0_z38: K "IGM temperature at the mean baryon density, in the forest bin z=3.8 ± 0.1."
 
 inference gaikwad_2021_t0_z38: igm.lya_t0_z38 {
   value gaikwad_2021_t0_central(3.8)
-  noise published_interval(lower = gaikwad_2021_t0_central(3.8) - gaikwad_2021_t0_width(3.8), upper = gaikwad_2021_t0_central(3.8) + gaikwad_2021_t0_width(3.8), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_t0_central(3.8) - gaikwad_2021_t0_width(3.8),
+      upper = gaikwad_2021_t0_central(3.8) + gaikwad_2021_t0_width(3.8),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
 table gaikwad_2021_gamma_error_budget(redshift, statistical, model, cosmological, metals, continuum, best_fit, total)
-  | row_000 => 2.0, 0.081, 0.018, 0.003, 0.010, 0.012, 1.500, 0.096
-  | row_001 => 2.2, 0.080, 0.017, 0.003, 0.013, 0.050, 1.425, 0.133
-  | row_002 => 2.4, 0.095, 0.016, 0.003, 0.010, 0.025, 1.325, 0.122
+  | row_000 => 2, 0.081, 0.018, 0.003, 0.01, 0.012, 1.5, 0.096
+  | row_001 => 2.2, 0.08, 0.017, 0.003, 0.013, 0.05, 1.425, 0.133
+  | row_002 => 2.4, 0.095, 0.016, 0.003, 0.01, 0.025, 1.325, 0.122
   | row_003 => 2.6, 0.092, 0.015, 0.003, 0.025, 0.025, 1.275, 0.122
-  | row_004 => 2.8, 0.094, 0.015, 0.003, 0.010, 0.012, 1.250, 0.109
-  | row_005 => 3.0, 0.106, 0.015, 0.003, 0.013, 0.012, 1.225, 0.120
+  | row_004 => 2.8, 0.094, 0.015, 0.003, 0.01, 0.012, 1.25, 0.109
+  | row_005 => 3, 0.106, 0.015, 0.003, 0.013, 0.012, 1.225, 0.12
   | row_006 => 3.2, 0.115, 0.015, 0.003, 0.013, 0.013, 1.275, 0.129
-  | row_007 => 3.4, 0.096, 0.016, 0.003, 0.012, 0.010, 1.350, 0.108
-  | row_008 => 3.6, 0.088, 0.017, 0.003, 0.012, 0.010, 1.400, 0.101
-  | row_009 => 3.8, 0.066, 0.018, 0.003, 0.038, 0.062, 1.525, 0.140
+  | row_007 => 3.4, 0.096, 0.016, 0.003, 0.012, 0.01, 1.35, 0.108
+  | row_008 => 3.6, 0.088, 0.017, 0.003, 0.012, 0.01, 1.4, 0.101
+  | row_009 => 3.8, 0.066, 0.018, 0.003, 0.038, 0.062, 1.525, 0.14
 
-def gaikwad_2021_gamma_central(z) = sum(row in gaikwad_2021_gamma_error_budget, if row["redshift"] == z then row["best_fit"] else 0)
+def gaikwad_2021_gamma_central(z) =
+    sum(row in gaikwad_2021_gamma_error_budget, if row["redshift"] == z then row["best_fit"] else 0)
 
-def gaikwad_2021_gamma_width(z) = sum(row in gaikwad_2021_gamma_error_budget, if row["redshift"] == z then row["total"] else 0)
+def gaikwad_2021_gamma_width(z) =
+    sum(row in gaikwad_2021_gamma_error_budget, if row["redshift"] == z then row["total"] else 0)
 
-role igm.lya_gamma_z20 "Slope of the IGM temperature-density relation, in the forest bin z=2.0 ± 0.1."
+role igm.lya_gamma_z20
+    "Slope of the IGM temperature-density relation, in the forest bin z=2.0 ± 0.1."
 
 inference gaikwad_2021_gamma_z20: igm.lya_gamma_z20 {
-  value gaikwad_2021_gamma_central(2.0)
-  noise published_interval(lower = gaikwad_2021_gamma_central(2.0) - gaikwad_2021_gamma_width(2.0), upper = gaikwad_2021_gamma_central(2.0) + gaikwad_2021_gamma_width(2.0), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  value gaikwad_2021_gamma_central(2)
+  noise published_interval(
+      lower = gaikwad_2021_gamma_central(2) - gaikwad_2021_gamma_width(2),
+      upper = gaikwad_2021_gamma_central(2) + gaikwad_2021_gamma_width(2),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
-role igm.lya_gamma_z22 "Slope of the IGM temperature-density relation, in the forest bin z=2.2 ± 0.1."
+role igm.lya_gamma_z22
+    "Slope of the IGM temperature-density relation, in the forest bin z=2.2 ± 0.1."
 
 inference gaikwad_2021_gamma_z22: igm.lya_gamma_z22 {
   value gaikwad_2021_gamma_central(2.2)
-  noise published_interval(lower = gaikwad_2021_gamma_central(2.2) - gaikwad_2021_gamma_width(2.2), upper = gaikwad_2021_gamma_central(2.2) + gaikwad_2021_gamma_width(2.2), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_gamma_central(2.2) - gaikwad_2021_gamma_width(2.2),
+      upper = gaikwad_2021_gamma_central(2.2) + gaikwad_2021_gamma_width(2.2),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
-role igm.lya_gamma_z24 "Slope of the IGM temperature-density relation, in the forest bin z=2.4 ± 0.1."
+role igm.lya_gamma_z24
+    "Slope of the IGM temperature-density relation, in the forest bin z=2.4 ± 0.1."
 
 inference gaikwad_2021_gamma_z24: igm.lya_gamma_z24 {
   value gaikwad_2021_gamma_central(2.4)
-  noise published_interval(lower = gaikwad_2021_gamma_central(2.4) - gaikwad_2021_gamma_width(2.4), upper = gaikwad_2021_gamma_central(2.4) + gaikwad_2021_gamma_width(2.4), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_gamma_central(2.4) - gaikwad_2021_gamma_width(2.4),
+      upper = gaikwad_2021_gamma_central(2.4) + gaikwad_2021_gamma_width(2.4),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
-role igm.lya_gamma_z26 "Slope of the IGM temperature-density relation, in the forest bin z=2.6 ± 0.1."
+role igm.lya_gamma_z26
+    "Slope of the IGM temperature-density relation, in the forest bin z=2.6 ± 0.1."
 
 inference gaikwad_2021_gamma_z26: igm.lya_gamma_z26 {
   value gaikwad_2021_gamma_central(2.6)
-  noise published_interval(lower = gaikwad_2021_gamma_central(2.6) - gaikwad_2021_gamma_width(2.6), upper = gaikwad_2021_gamma_central(2.6) + gaikwad_2021_gamma_width(2.6), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_gamma_central(2.6) - gaikwad_2021_gamma_width(2.6),
+      upper = gaikwad_2021_gamma_central(2.6) + gaikwad_2021_gamma_width(2.6),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
-role igm.lya_gamma_z28 "Slope of the IGM temperature-density relation, in the forest bin z=2.8 ± 0.1."
+role igm.lya_gamma_z28
+    "Slope of the IGM temperature-density relation, in the forest bin z=2.8 ± 0.1."
 
 inference gaikwad_2021_gamma_z28: igm.lya_gamma_z28 {
   value gaikwad_2021_gamma_central(2.8)
-  noise published_interval(lower = gaikwad_2021_gamma_central(2.8) - gaikwad_2021_gamma_width(2.8), upper = gaikwad_2021_gamma_central(2.8) + gaikwad_2021_gamma_width(2.8), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_gamma_central(2.8) - gaikwad_2021_gamma_width(2.8),
+      upper = gaikwad_2021_gamma_central(2.8) + gaikwad_2021_gamma_width(2.8),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
-role igm.lya_gamma_z30 "Slope of the IGM temperature-density relation, in the forest bin z=3.0 ± 0.1."
+role igm.lya_gamma_z30
+    "Slope of the IGM temperature-density relation, in the forest bin z=3.0 ± 0.1."
 
 inference gaikwad_2021_gamma_z30: igm.lya_gamma_z30 {
-  value gaikwad_2021_gamma_central(3.0)
-  noise published_interval(lower = gaikwad_2021_gamma_central(3.0) - gaikwad_2021_gamma_width(3.0), upper = gaikwad_2021_gamma_central(3.0) + gaikwad_2021_gamma_width(3.0), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  value gaikwad_2021_gamma_central(3)
+  noise published_interval(
+      lower = gaikwad_2021_gamma_central(3) - gaikwad_2021_gamma_width(3),
+      upper = gaikwad_2021_gamma_central(3) + gaikwad_2021_gamma_width(3),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
-role igm.lya_gamma_z32 "Slope of the IGM temperature-density relation, in the forest bin z=3.2 ± 0.1."
+role igm.lya_gamma_z32
+    "Slope of the IGM temperature-density relation, in the forest bin z=3.2 ± 0.1."
 
 inference gaikwad_2021_gamma_z32: igm.lya_gamma_z32 {
   value gaikwad_2021_gamma_central(3.2)
-  noise published_interval(lower = gaikwad_2021_gamma_central(3.2) - gaikwad_2021_gamma_width(3.2), upper = gaikwad_2021_gamma_central(3.2) + gaikwad_2021_gamma_width(3.2), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_gamma_central(3.2) - gaikwad_2021_gamma_width(3.2),
+      upper = gaikwad_2021_gamma_central(3.2) + gaikwad_2021_gamma_width(3.2),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
-role igm.lya_gamma_z34 "Slope of the IGM temperature-density relation, in the forest bin z=3.4 ± 0.1."
+role igm.lya_gamma_z34
+    "Slope of the IGM temperature-density relation, in the forest bin z=3.4 ± 0.1."
 
 inference gaikwad_2021_gamma_z34: igm.lya_gamma_z34 {
   value gaikwad_2021_gamma_central(3.4)
-  noise published_interval(lower = gaikwad_2021_gamma_central(3.4) - gaikwad_2021_gamma_width(3.4), upper = gaikwad_2021_gamma_central(3.4) + gaikwad_2021_gamma_width(3.4), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_gamma_central(3.4) - gaikwad_2021_gamma_width(3.4),
+      upper = gaikwad_2021_gamma_central(3.4) + gaikwad_2021_gamma_width(3.4),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
-role igm.lya_gamma_z36 "Slope of the IGM temperature-density relation, in the forest bin z=3.6 ± 0.1."
+role igm.lya_gamma_z36
+    "Slope of the IGM temperature-density relation, in the forest bin z=3.6 ± 0.1."
 
 inference gaikwad_2021_gamma_z36: igm.lya_gamma_z36 {
   value gaikwad_2021_gamma_central(3.6)
-  noise published_interval(lower = gaikwad_2021_gamma_central(3.6) - gaikwad_2021_gamma_width(3.6), upper = gaikwad_2021_gamma_central(3.6) + gaikwad_2021_gamma_width(3.6), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_gamma_central(3.6) - gaikwad_2021_gamma_width(3.6),
+      upper = gaikwad_2021_gamma_central(3.6) + gaikwad_2021_gamma_width(3.6),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }
 
-role igm.lya_gamma_z38 "Slope of the IGM temperature-density relation, in the forest bin z=3.8 ± 0.1."
+role igm.lya_gamma_z38
+    "Slope of the IGM temperature-density relation, in the forest bin z=3.8 ± 0.1."
 
 inference gaikwad_2021_gamma_z38: igm.lya_gamma_z38 {
   value gaikwad_2021_gamma_central(3.8)
-  noise published_interval(lower = gaikwad_2021_gamma_central(3.8) - gaikwad_2021_gamma_width(3.8), upper = gaikwad_2021_gamma_central(3.8) + gaikwad_2021_gamma_width(3.8), level = 0.68) assuming stat.gaikwad_2021_thermal_marginal
+  noise published_interval(
+      lower = gaikwad_2021_gamma_central(3.8) - gaikwad_2021_gamma_width(3.8),
+      upper = gaikwad_2021_gamma_central(3.8) + gaikwad_2021_gamma_width(3.8),
+      level = 0.68
+  ) assuming stat.gaikwad_2021_thermal_marginal
   derived from benchmark.gaikwad_2021_lya_flux_spectra, benchmark.gaikwad_2021_sherwood_thermal_grid
-  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum, regime.gaikwad_2021_sherwood_thermal, ontology.cold_dark_matter, regime.flat_lcdm_background
+  conditioned on gaikwad_2021_thermal_fit requires calibration.gaikwad_2021_continuum,
+      regime.gaikwad_2021_sherwood_thermal,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
 }

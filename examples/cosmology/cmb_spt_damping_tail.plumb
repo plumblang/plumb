@@ -14,9 +14,19 @@ def spt_reference_ecal = 0.999
 
 -- The three released EE samples at ell = 3499, 3500 and 3501 check the
 -- aberration and calibration response before applying the band windows.
-def spt_test_ee_derivative: K^2 = pi * (0.3377857953031332405 / (3501 * 3502) - 0.3388240619017922617 / (3499 * 3500)) * 1e-12 K^2
+def spt_test_ee_derivative: K^2 =
+    pi * (0.3377857953031332405 / (3501 * 3502) - 0.3388240619017922617 / (3499 * 3500)) * 1e-12 K^2
 
-claim spt_reference_channel_response: 0.3371042 < spt_d1_ee_response(3500, 0.3383068887163381833e-12 K^2, spt_test_ee_derivative, spt_reference_tcal, spt_reference_ecal) / 1e-12 K^2 < 0.33710422
+claim spt_reference_channel_response: 0.3371042
+    < spt_d1_ee_response(
+        3500,
+        0.3383068887163381833e-12 K^2,
+        spt_test_ee_derivative,
+        spt_reference_tcal,
+        spt_reference_ecal
+    )
+        / 1e-12 K^2
+    < 0.33710422
   expect conditional_result
   by interval_enclosure
 
@@ -47,7 +57,10 @@ theory spt_d1_ee_windowed_test {
   Ecal
   predict cmb.spt_d1_temperature_calibration = Tcal
   predict cmb.spt_d1_polarization_efficiency = Ecal
-  predict cmb.spt_d1_ee_bandpower(band) = 1e-12 K^2 * sum(row in spt_d1_ee_reference, if row["band"] == band then row["power"] else 0) * (spt_reference_tcal * spt_reference_ecal / (Tcal * Ecal))^2
+  predict cmb.spt_d1_ee_bandpower(band) =
+      1e-12 K^2
+          * sum(row in spt_d1_ee_reference, if row["band"] == band then row["power"] else 0)
+          * (spt_reference_tcal * spt_reference_ecal / (Tcal * Ecal))^2
 }
 
 theory no_primary_polarization {
@@ -110,13 +123,23 @@ theory spt_planck_overlap_probe extends no_primary_polarization {
 }
 
 compare spt_reuses_planck_pr3: spt_d1_ee_damping_tail, planck_2018_h0 ~ spt_planck_overlap_probe
-  assuming regime.primary_cmb_damping_transfer, calibration.spt_d1_lite_ee_response, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
+  assuming regime.primary_cmb_damping_transfer,
+      calibration.spt_d1_lite_ee_response,
+      ontology.cold_dark_matter,
+      ontology.standard_neutrinos_neff3046,
+      ontology.standard_bbn_recombination,
+      regime.flat_lcdm_background,
+      ontology.planck_base_gravity
   accept chi2 <= 40
   expect blocked unknown_dataset_dependence
   by consistency_graph
 
-compare spt_reuses_planck_pr4: spt_d1_ee_damping_tail, planck_pr4_camspec_compressed ~ spt_planck_overlap_probe
-  assuming regime.primary_cmb_damping_transfer, calibration.spt_d1_lite_ee_response, regime.early_cmb_compression, ontology.standard_bbn_recombination
+compare spt_reuses_planck_pr4: spt_d1_ee_damping_tail,
+    planck_pr4_camspec_compressed ~ spt_planck_overlap_probe
+  assuming regime.primary_cmb_damping_transfer,
+      calibration.spt_d1_lite_ee_response,
+      regime.early_cmb_compression,
+      ontology.standard_bbn_recombination
   accept chi2 <= 40
   expect blocked unknown_dataset_dependence
   by consistency_graph

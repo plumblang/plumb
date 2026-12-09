@@ -18,13 +18,15 @@ assumptions CalibrationAndInstrument {
 
 assumptions StatisticalModel {
   stat.gaussian_geometric "Gaussian statistical uncertainty on geometric distance anchor."
-  stat.anchor_systematic_gaussian "Independent Gaussian approximation to each anchor's quoted systematic error scale"
+  stat.anchor_systematic_gaussian
+      "Independent Gaussian approximation to each anchor's quoted systematic error scale"
   stat.box_bound_modeling "Assumed hard envelope for sensitivity studies"
 }
 
 -- Scenario for bounded-bias sensitivity exercises. Lindegren et al. do not establish
 -- 15 microarcseconds as a maximum residual for bright Cepheids.
-bounded gaia_edr3_zp: abs(delta) <= 0.015 mas assuming calibration.gaia_edr3_zp_model, stat.box_bound_modeling
+bounded gaia_edr3_zp: abs(delta)
+    <= 0.015 mas assuming calibration.gaia_edr3_zp_model, stat.box_bound_modeling
 
 -- Exact distance-modulus <-> angular-parallax and luminosity-distance kinematics:
 -- mu = 5 * log10(d / 10 pc) = 10 - 5 * log10(varpi / mas).
@@ -35,7 +37,9 @@ def distance_from_mu(mu: mag): Mpc = 10^((mu - 25 mag) / 5 mag) * 1 Mpc
 -- Reid, Pesce & Riess (2019), arXiv:1908.05625v2, Table 1 and its note.
 -- The table combines these scales in quadrature. Keep the disk-model term
 -- identifiable for consumers that share this anchor.
-nuisance maser_disk_sys: Mpc ~ gaussian(sigma = 0.076 Mpc) assuming calibration.ngc4258_maser_disk, stat.anchor_systematic_gaussian
+nuisance maser_disk_sys: Mpc ~ gaussian(
+    sigma = 0.076 Mpc
+) assuming calibration.ngc4258_maser_disk, stat.anchor_systematic_gaussian
 
 measurement ngc4258_maser: astro.distance_megamaser = 7.576 +- 0.082 Mpc {
   assuming stat.gaussian_geometric, calibration.ngc4258_maser_disk
@@ -45,7 +49,9 @@ measurement ngc4258_maser: astro.distance_megamaser = 7.576 +- 0.082 Mpc {
 -- Pietrzynski et al. (2019), doi:10.1038/s41586-019-0999-4, LMC barycentre.
 -- The aggregate systematic scale includes surface brightness, photometric
 -- zero points and reddening. The Gaussian shape is a modelling assumption.
-nuisance lmc_deb_sys: mag ~ gaussian(sigma = 0.026 mag) assuming calibration.lmc_deb_sb, stat.anchor_systematic_gaussian
+nuisance lmc_deb_sys: mag ~ gaussian(
+    sigma = 0.026 mag
+) assuming calibration.lmc_deb_sb, stat.anchor_systematic_gaussian
 
 measurement lmc_deb: astro.modulus_lmc = 18.477 +- 0.004 mag {
   assuming stat.gaussian_geometric, calibration.lmc_deb_sb

@@ -1,32 +1,51 @@
 -- Free axial expansion from strain referred to a fixed length.
 assumptions RegimeApproximation {
-  regime.free_thermal_equilibrium "Uniform equilibrium temperature with negligible mechanical restraint."
+  regime.free_thermal_equilibrium
+      "Uniform equilibrium temperature with negligible mechanical restraint."
 }
 
 -- Both strains use the same reference length, even when the start is at a different temperature.
-def thermal_length_change(reference_length: m, start_strain, end_strain): m = reference_length * (end_strain - start_strain)
+def thermal_length_change(reference_length: m, start_strain, end_strain): m =
+    reference_length * (end_strain - start_strain)
 
 -- NIST SRM 736, 7 October 1990, pp. 1 and 3 (U.S. government certificate).
 -- https://tsapps.nist.gov/srmext/certificates/archives/736.pdf
 assumptions CalibrationAndInstrument {
-  calibration.srm736_1990_spline "NIST's Fizeau interferometer spline for annealed SRM 736 copper, normalized to its length at 293 K."
+  calibration.srm736_1990_spline
+      "NIST's Fizeau interferometer spline for annealed SRM 736 copper, normalized to its length at 293 K."
 }
 
 -- Antiderivatives of the three printed spline pieces, with t in kelvin and the integral in ppm.
-def srm736_integral_62p5_to_90(t): Dimensionless = -7.5 * t + 0.27851 * t^2 / 2 - 0.0011049 * t^3 / 3 + 1.160e-6 * t^4 / 4
+def srm736_integral_62p5_to_90(t): Dimensionless =
+    -7.5 * t + 0.27851 * t^2 / 2 - 0.0011049 * t^3 / 3 + 1.160e-6 * t^4 / 4
 
-def srm736_integral_90_to_178(t): Dimensionless = -8.528 * t + 0.312779 * t^2 / 2 - 0.00148566 * t^3 / 3 + 2.5705e-6 * t^4 / 4
+def srm736_integral_90_to_178(t): Dimensionless =
+    -8.528 * t + 0.312779 * t^2 / 2 - 0.00148566 * t^3 / 3 + 2.5705e-6 * t^4 / 4
 
-def srm736_integral_178_to_350(t): Dimensionless = 4.788 * t + 0.088354 * t^2 / 2 - 0.000224845 * t^3 / 3 + 2.0939e-7 * t^4 / 4
+def srm736_integral_178_to_350(t): Dimensionless =
+    4.788 * t + 0.088354 * t^2 / 2 - 0.000224845 * t^3 / 3 + 2.0939e-7 * t^4 / 4
 
-def srm736_strain_ppm_above_178(t): Dimensionless = srm736_integral_178_to_350(t) - srm736_integral_178_to_350(293)
+def srm736_strain_ppm_above_178(t): Dimensionless =
+    srm736_integral_178_to_350(t) - srm736_integral_178_to_350(293)
 
-def srm736_strain_ppm_above_90(t): Dimensionless = srm736_strain_ppm_above_178(178) + srm736_integral_90_to_178(t) - srm736_integral_90_to_178(178)
+def srm736_strain_ppm_above_90(t): Dimensionless =
+    srm736_strain_ppm_above_178(178) + srm736_integral_90_to_178(t) - srm736_integral_90_to_178(178)
 
-def srm736_strain_ppm_below_90(t): Dimensionless = srm736_strain_ppm_above_90(90) + srm736_integral_62p5_to_90(t) - srm736_integral_62p5_to_90(90)
+def srm736_strain_ppm_below_90(t): Dimensionless =
+    srm736_strain_ppm_above_90(90) + srm736_integral_62p5_to_90(t) - srm736_integral_62p5_to_90(90)
 
 -- Nominal strain (L(T) - L(293 K)) / L(293 K), for 62.5 to 350 K.
-def srm736_strain_spline_62p5_to_350(temperature: K): Dimensionless = let t = temperature / 1 K in 1e-6 * (if t < 90 then srm736_strain_ppm_below_90(t) else if t < 178 then srm736_strain_ppm_above_90(t) else srm736_strain_ppm_above_178(t))
+def srm736_strain_spline_62p5_to_350(temperature: K): Dimensionless =
+    let t = temperature / 1 K in
+    1e-6
+        * (
+            if t < 90 then
+                srm736_strain_ppm_below_90(t)
+            else if t < 178 then
+                srm736_strain_ppm_above_90(t)
+            else
+                srm736_strain_ppm_above_178(t)
+        )
 
 def srm736_calibration_min: K = 62.5 K
 
@@ -62,7 +81,15 @@ table srm736_tabulated_expansion(temperature, strain_ppm)
   | t340 => 340, 793
 
 -- The table was derived from the same fit. This checks transcription and rounding.
-claim srm736_reproduces_tabulation: sum(row in srm736_tabulated_expansion, if abs(srm736_strain_spline_62p5_to_350(row["temperature"] * 1 K) - 1e-6 * row["strain_ppm"]) <= 0.5e-6 then 0 else 1) == 0
+claim srm736_reproduces_tabulation: sum(
+    row in srm736_tabulated_expansion,
+    if abs(srm736_strain_spline_62p5_to_350(row["temperature"] * 1 K) - 1e-6 * row["strain_ppm"])
+        <= 0.5e-6 then
+        0
+    else
+        1
+)
+    == 0
   assuming calibration.srm736_1990_spline
   expect conditional_result
   by exact_rational

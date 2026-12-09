@@ -2,7 +2,8 @@
 -- Compare axial tracer mobility in a microchannel and in its adjoining reservoirs.
 import std.soft_matter.brownian_diffusion
 
-assumption calibration.dettmer_local_tracking: CalibrationAndInstrument "Local displacement tracking of 505 nm polystyrene spheres in 5 mM KCl, with approximately 1 um wide PDMS channels and 16 um thick reservoirs."
+assumption calibration.dettmer_local_tracking: CalibrationAndInstrument
+    "Local displacement tracking of 505 nm polystyrene spheres in 5 mM KCl, with approximately 1 um wide PDMS channels and 16 um thick reservoirs."
 
 -- Fig. 1 and §VI, Fig. 8, arXiv:1408.4309v1. Rounded values in the text, with no quoted
 -- uncertainty on these summaries. Both corrected values use the two-lag local MSD slope.
@@ -15,16 +16,22 @@ def dettmer_reservoir_apparent_dx: um^2/s = 0.7 um^2/s
 
 -- The common bath temperature cancels. The ratio compares two geometries and does not estimate bulk viscosity.
 theory dettmer_tracking_mobility {
-  assume regime.equilibrium_brownian_response, regime.linear_tracking_msd, calibration.dettmer_local_tracking
-  def channel_to_reservoir(bath_temperature: K): Dimensionless = brownian_mobility(bath_temperature, dettmer_channel_dx) / brownian_mobility(bath_temperature, dettmer_reservoir_dx)
+  assume regime.equilibrium_brownian_response,
+      regime.linear_tracking_msd,
+      calibration.dettmer_local_tracking
+  def channel_to_reservoir(bath_temperature: K): Dimensionless =
+      brownian_mobility(bath_temperature, dettmer_channel_dx)
+          / brownian_mobility(bath_temperature, dettmer_reservoir_dx)
 }
 
-claim channel_has_reduced_axial_mobility: forall bath_temperature in (0 K, inf), dettmer_tracking_mobility.channel_to_reservoir(bath_temperature) == 2 / 5
+claim channel_has_reduced_axial_mobility: forall bath_temperature in (0 K, inf),
+    dettmer_tracking_mobility.channel_to_reservoir(bath_temperature) == 2 / 5
   expect conditional_result
   by exact_symbolic
 
 -- Use the 33 ms lag reported in §IV. This is the net MSD offset, combining localization and exposure blur.
-def dettmer_reservoir_msd_offset: um^2 = 2 * 0.033 s * (dettmer_reservoir_apparent_dx - dettmer_reservoir_dx)
+def dettmer_reservoir_msd_offset: um^2 =
+    2 * 0.033 s * (dettmer_reservoir_apparent_dx - dettmer_reservoir_dx)
 
 claim reservoir_offset_is_positive: dettmer_reservoir_msd_offset == 0.0132 um^2
   assuming regime.linear_tracking_msd, calibration.dettmer_local_tracking
@@ -38,7 +45,9 @@ theory geometry_independent_mobility {
   def channel_to_reservoir(bath_temperature: K): Dimensionless = 1
 }
 
-condition reported_channel_mobility_ratio(Model: Theory) = forall bath_temperature in (0 K, inf), Model.channel_to_reservoir(bath_temperature) == dettmer_channel_dx / dettmer_reservoir_dx
+condition reported_channel_mobility_ratio(Model: Theory) =
+    forall bath_temperature in (0 K, inf),
+        Model.channel_to_reservoir(bath_temperature) == dettmer_channel_dx / dettmer_reservoir_dx
 
 claim geometry_independent_mobility_conflicts: geometry_independent_mobility conflicts reported_channel_mobility_ratio
   witness bath_temperature = 300 K

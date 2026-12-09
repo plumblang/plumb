@@ -6,8 +6,12 @@ theory screened_scalar {
   foil_length in [5, 5] um
   galaxy_charge in [1e-6, 1e-6]
   scale in [0.0024, 0.0024] eV
-  assume ontology.conformal_scalar_charge, ontology.inverse_power_chameleon, ontology.cepheid_scalar_hydrostatics
-  assume calibration.sabulsky_2019_sphere, calibration.sabulsky_2019_vacuum, regime.sabulsky_screened_chameleon
+  assume ontology.conformal_scalar_charge,
+      ontology.inverse_power_chameleon,
+      ontology.cepheid_scalar_hydrostatics
+  assume calibration.sabulsky_2019_sphere,
+      calibration.sabulsky_2019_vacuum,
+      regime.sabulsky_screened_chameleon
   assume calibration.jain_2013_distance_sample, regime.jain_cepheid_linear_distance
   predict screening.conformal_strength = alpha
   predict screening.inverse_power_scale = scale
@@ -61,7 +65,9 @@ compare source_screening_not_certified: sabulsky_2019_anomalous_acceleration ~ s
 
 theory unit_yukawa {
   range: um
-  assume ontology.newtonian_plus_yukawa, calibration.lee_2020_platinum_torque, regime.lee_unscreened_yukawa
+  assume ontology.newtonian_plus_yukawa,
+      calibration.lee_2020_platinum_torque,
+      regime.lee_unscreened_yukawa
   predict screening.yukawa_strength = 1
   predict screening.eotwash_range = range
 }

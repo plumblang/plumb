@@ -9,19 +9,23 @@ roles cosmo {
 }
 
 assumptions RegimeApproximation {
-  regime.blackbody_photon_gas "The CMB monopole is a Planck spectrum, so its energy density is a_rad * T^4."
+  regime.blackbody_photon_gas
+      "The CMB monopole is a Planck spectrum, so its energy density is a_rad * T^4."
 }
 
 assumptions CalibrationAndInstrument {
   -- Fixsen (2009) includes FIRAS thermometry, color and WMAP velocity fits in its literature mean.
-  calibration.fixsen2009_monopole_combination "Fixsen (2009), Table 2. The literature mean includes absolute, color and velocity FIRAS determinations that share the external calibrator."
+  calibration.fixsen2009_monopole_combination
+      "Fixsen (2009), Table 2. The literature mean includes absolute, color and velocity FIRAS determinations that share the external calibrator."
 }
 
 assumptions StatisticalModel {
-  stat.gaussian_cmb_temperature "Use the author’s independent-input weighting and reported combined uncertainty as a scalar Gaussian approximation. The joint calibration covariance of the FIRAS inputs is unavailable."
+  stat.gaussian_cmb_temperature
+      "Use the author’s independent-input weighting and reported combined uncertainty as a scalar Gaussian approximation. The joint calibration covariance of the FIRAS inputs is unavailable."
 }
 
-convention sigma_SB: W/m^2/K^4 = 2 * pi^5 * k_B^4 / (15 * h^3 * c^2) "SI 2019 derived exact definition"
+convention sigma_SB: W/m^2/K^4 = 2 * pi^5 * k_B^4 / (15 * h^3 * c^2)
+    "SI 2019 derived exact definition"
 
 convention a_rad: J/m^3/K^4 = 4 * sigma_SB / c "SI 2019 derived exact definition"
 
@@ -68,12 +72,14 @@ claim carnot_below_unity: forall r in (0, 1), carnot_engine.efficiency(r) < 1
   expect conditional_result
   by exact_symbolic
 
-claim curzon_ahlborn_root_form: curzon_ahlborn_engine.efficiency(1 / 4) == curzon_ahlborn_engine.efficiency_in_root(1 / 2)
+claim curzon_ahlborn_root_form: curzon_ahlborn_engine.efficiency(1 / 4)
+    == curzon_ahlborn_engine.efficiency_in_root(1 / 2)
   expect conditional_result
   by exact_symbolic
 
 -- 1 - s <= 1 - s^2 on (0, 1), that is eta_CA <= eta_Carnot at r = s^2.
-claim curzon_ahlborn_within_carnot: forall s in (0, 1), curzon_ahlborn_engine.efficiency_in_root(s) <= carnot_engine.efficiency(s^2)
+claim curzon_ahlborn_within_carnot: forall s in (0, 1),
+    curzon_ahlborn_engine.efficiency_in_root(s) <= carnot_engine.efficiency(s^2)
   expect conditional_result
   by exact_symbolic
 
@@ -89,9 +95,11 @@ measurement cmb_temperature_fixsen2009: cosmo.cmb_temperature = 2.72548 +- 0.000
 }
 
 -- Critical density for H0 = 100 km/s/Mpc; G is the CODATA 2022 point value (relative uncertainty 2.2e-5, not propagated).
-convention rho_crit_100: kg/m^3 = 3 * (100 km/s/Mpc)^2 / (8 * pi * G) "Critical density at h = 1 from the adopted G"
+convention rho_crit_100: kg/m^3 = 3 * (100 km/s/Mpc)^2 / (8 * pi * G)
+    "Critical density at h = 1 from the adopted G"
 
-def omega_gamma_of(T: K): Dimensionless = if T >= 0 K then a_rad * T^4 / (c^2 * rho_crit_100) else 1 / 0
+def omega_gamma_of(T: K): Dimensionless =
+    if T >= 0 K then a_rad * T^4 / (c^2 * rho_crit_100) else 1 / 0
 
 rule omega_gamma_from_tcmb: (cosmo.cmb_temperature) -> cosmo.omega_gamma
   grants regime.blackbody_photon_gas, calibration.codata_2022

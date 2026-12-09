@@ -3,19 +3,27 @@
 -- column gives the inferred local slope, in inverse years.
 import std.atomic (calibration.yb_ion_sensitivity_coefficients)
 
-role atomic.mu_drift: 1/yr "Laboratory fractional drift of the proton-to-electron mass ratio mu = mp/me."
+role atomic.mu_drift: 1/yr
+    "Laboratory fractional drift of the proton-to-electron mass ratio mu = mp/me."
 
-assumption regime.lange_secular_clock_response: RegimeApproximation "Each fractional drift is steady across the non-coincident optical and fountain data sets, including the 2010–2019 E3/Cs series, the 2016–2020 E3/E2 series and the earlier external constraints."
+assumption regime.lange_secular_clock_response: RegimeApproximation
+    "Each fractional drift is steady across the non-coincident optical and fountain data sets, including the 2010–2019 E3/Cs series, the 2016–2020 E3/E2 series and the earlier external constraints."
 
-assumption regime.cs_hyperfine_response: RegimeApproximation "Use the calculated electronic and Cs hyperfine sensitivities in Eq. (2), including the nuclear magnetic moment response to the light-quark mass relative to the QCD scale."
+assumption regime.cs_hyperfine_response: RegimeApproximation
+    "Use the calculated electronic and Cs hyperfine sensitivities in Eq. (2), including the nuclear magnetic moment response to the light-quark mass relative to the QCD scale."
 
-assumption stat.lange_mu_drift_marginal: StatisticalModel "Use the Table II steady-drift estimate and its reported standard uncertainty as a scalar Gaussian summary."
+assumption stat.lange_mu_drift_marginal: StatisticalModel
+    "Use the Table II steady-drift estimate and its reported standard uncertainty as a scalar Gaussian summary."
 
 -- The E3/Cs fractional slope is (-31 ± 34) × 10^-18/yr. The inference also
 -- uses the Yb+ E3/E2 alpha drift and the Rb/Cs plus Al+/Hg+ quark-mass constraint.
 -- A derivative during the campaign does not fix mu at cosmological redshift.
 inference lange_2021_mu_drift: atomic.mu_drift = -8e-18 +- 36e-18 yr^-1 {
   assuming stat.lange_mu_drift_marginal, calibration.yb_ion_sensitivity_coefficients
-  derived from benchmark.ptb_yb_e3_e2_2016_2020, benchmark.ptb_yb_e3_cs_2010_2019, benchmark.rb_cs_fountains_guena_2012, benchmark.al_hg_ratio_rosenband_2008
-  conditioned on lange_clock_drift_fit requires regime.lange_secular_clock_response, regime.cs_hyperfine_response
+  derived from benchmark.ptb_yb_e3_e2_2016_2020,
+      benchmark.ptb_yb_e3_cs_2010_2019,
+      benchmark.rb_cs_fountains_guena_2012,
+      benchmark.al_hg_ratio_rosenband_2008
+  conditioned on lange_clock_drift_fit requires regime.lange_secular_clock_response,
+      regime.cs_hyperfine_response
 }

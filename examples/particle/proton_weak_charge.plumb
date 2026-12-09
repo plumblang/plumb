@@ -24,7 +24,8 @@ theory point_proton_ep {
   proton_charge
   gamma_z
   assume calibration.qweak_elastic_acceptance, regime.qweak_low_q_interference
-  predict ew.qweak_elastic_ep_asymmetry = qweak_low_q_asymmetry(qweak_2018_q2, proton_charge, 0, gamma_z)
+  predict ew.qweak_elastic_ep_asymmetry =
+      qweak_low_q_asymmetry(qweak_2018_q2, proton_charge, 0, gamma_z)
 }
 
 compare omitting_finite_q_hadronic_structure: qweak_2018_asymmetry ~ point_proton_ep
@@ -46,18 +47,25 @@ theory low_energy_weak_couplings_at_scattering_kinematics extends low_energy_wea
 }
 
 theory low_energy_weak_couplings_matched extends low_energy_weak_couplings_at_scattering_kinematics {
-  assume regime.qweak_pves_form_factors, regime.dzuba_2012_atomic_structure, regime.dzuba_2012_density_transfer
+  assume regime.qweak_pves_form_factors,
+      regime.dzuba_2012_atomic_structure,
+      regime.dzuba_2012_density_transfer
 }
 
-assumption stat.pves_apv_independent: StatisticalModel "Treat the Gaussian errors in the scattering and atomic extractions as independent once their correction conventions are fixed"
+assumption stat.pves_apv_independent: StatisticalModel
+    "Treat the Gaussian errors in the scattering and atomic extractions as independent once their correction conventions are fixed"
 
-claim cesium_radiative_factor_rounding: abs(cesium_apv_qed_factor - (1 - 1 / (2 * pi * weak_charge_inverse_alpha))) < 5e-13
+claim cesium_radiative_factor_rounding: abs(
+    cesium_apv_qed_factor - (1 - 1 / (2 * pi * weak_charge_inverse_alpha))
+)
+    < 5e-13
   expect conditional_result
   by interval_enclosure
 
 -- Test the rounded Standard Model point from Qweak Fig. 4 against the PVES-only
 -- intercept and the separate Dzuba et al. APV extraction over its atomic theory envelope.
-compare published_sm_couplings: qweak_2018_proton_charge, dzuba_2012_cesium_sensitivity_box ~ low_energy_weak_couplings_matched
+compare published_sm_couplings: qweak_2018_proton_charge,
+    dzuba_2012_cesium_sensitivity_box ~ low_energy_weak_couplings_matched
   at c_up = -0.1887, c_down = 0.3419
   assuming stat.pves_apv_independent, regime.dzuba_2012_atomic_envelope
   accept chi2 <= 25
@@ -90,7 +98,8 @@ compare charge_proportional_apv_only: dzuba_2012_cesium_sensitivity_box ~ charge
 -- Outside this box the PVES result alone exceeds the budget. Within it,
 -- PVES requires negative strength whereas APV still requires positive strength
 -- throughout the atomic theory envelope.
-compare charge_proportional_combined: qweak_2018_proton_charge, dzuba_2012_cesium_sensitivity_box ~ charge_proportional_quark_couplings
+compare charge_proportional_combined: qweak_2018_proton_charge,
+    dzuba_2012_cesium_sensitivity_box ~ charge_proportional_quark_couplings
   at strength in [-1, 1]
   assuming stat.pves_apv_independent, regime.dzuba_2012_atomic_envelope
   accept chi2 <= 25
@@ -106,7 +115,8 @@ theory fixed_qweak_summaries extends low_energy_weak_couplings_matched {
   predict ew.qweak_elastic_ep_asymmetry = -226.5e-9
 }
 
-compare overlapping_scattering_summaries: qweak_2018_asymmetry, qweak_2018_proton_charge ~ fixed_qweak_summaries
+compare overlapping_scattering_summaries: qweak_2018_asymmetry,
+    qweak_2018_proton_charge ~ fixed_qweak_summaries
   at c_up = -0.1887, c_down = 0.3419
   accept chi2 <= 25
   expect blocked unknown_dataset_dependence

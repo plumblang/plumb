@@ -45,47 +45,131 @@ table dampe_2017_table(energy_lo, energy_hi, energy_mean, energy_error, acceptan
   | bin_37 => 3467.4, 3981.1, 3712.4, 46.4, 0.218, 0.018, 4, 11.2, 2.6, 9.07e-10, 5.12e-10, 7.7e-11
   | bin_38 => 3981.1, 4570.9, 4262.4, 53.3, 0.21, 0.02, 3, 11.4, 4, 6.15e-10, 4.02e-10, 6e-11
 
-def dampe_2017_bin_matches(lo: GeV, hi: GeV, table_lo, table_hi): Dimensionless = if lo == table_lo * 1 GeV and hi == table_hi * 1 GeV then 1 else 0
+def dampe_2017_bin_matches(lo: GeV, hi: GeV, table_lo, table_hi): Dimensionless =
+    if lo == table_lo * 1 GeV and hi == table_hi * 1 GeV then 1 else 0
 
-def dampe_2017_bin_matches_count(lo: GeV, hi: GeV): Dimensionless = sum(r in dampe_2017_table, dampe_2017_bin_matches(lo, hi, r["energy_lo"], r["energy_hi"]))
+def dampe_2017_bin_matches_count(lo: GeV, hi: GeV): Dimensionless =
+    sum(r in dampe_2017_table, dampe_2017_bin_matches(lo, hi, r["energy_lo"], r["energy_hi"]))
 
 -- Require one matching bin. Zero or multiple matches have no defined flux or error.
-def dampe_2017_bin_unique(lo: GeV, hi: GeV): Dimensionless = 1 / (if dampe_2017_bin_matches_count(lo, hi) == 1 then 1 else 0)
+def dampe_2017_bin_unique(lo: GeV, hi: GeV): Dimensionless =
+    1 / (if dampe_2017_bin_matches_count(lo, hi) == 1 then 1 else 0)
 
-def dampe_2017_bin_flux(lo: GeV, hi: GeV): m^-2/s/GeV = 1 m^-2/s/GeV * dampe_2017_bin_unique(lo, hi) * sum(r in dampe_2017_table, dampe_2017_bin_matches(lo, hi, r["energy_lo"], r["energy_hi"]) * r["flux"])
+def dampe_2017_bin_flux(lo: GeV, hi: GeV): m^-2/s/GeV =
+    1 m^-2/s/GeV
+        * dampe_2017_bin_unique(lo, hi)
+        * sum(
+            r in dampe_2017_table,
+            dampe_2017_bin_matches(lo, hi, r["energy_lo"], r["energy_hi"]) * r["flux"]
+        )
 
-def dampe_2017_bin_stat(lo: GeV, hi: GeV): m^-2/s/GeV = 1 m^-2/s/GeV * dampe_2017_bin_unique(lo, hi) * sum(r in dampe_2017_table, dampe_2017_bin_matches(lo, hi, r["energy_lo"], r["energy_hi"]) * r["stat"])
+def dampe_2017_bin_stat(lo: GeV, hi: GeV): m^-2/s/GeV =
+    1 m^-2/s/GeV
+        * dampe_2017_bin_unique(lo, hi)
+        * sum(
+            r in dampe_2017_table,
+            dampe_2017_bin_matches(lo, hi, r["energy_lo"], r["energy_hi"]) * r["stat"]
+        )
 
-def dampe_2017_bin_sys(lo: GeV, hi: GeV): m^-2/s/GeV = 1 m^-2/s/GeV * dampe_2017_bin_unique(lo, hi) * sum(r in dampe_2017_table, dampe_2017_bin_matches(lo, hi, r["energy_lo"], r["energy_hi"]) * r["sys"])
+def dampe_2017_bin_sys(lo: GeV, hi: GeV): m^-2/s/GeV =
+    1 m^-2/s/GeV
+        * dampe_2017_bin_unique(lo, hi)
+        * sum(
+            r in dampe_2017_table,
+            dampe_2017_bin_matches(lo, hi, r["energy_lo"], r["energy_hi"]) * r["sys"]
+        )
 
-assumption calibration.dampe_reported_scale: CalibrationAndInstrument "DAMPE Table 1 coordinates and flux on the published, uncorrected energy scale."
+assumption calibration.dampe_reported_scale: CalibrationAndInstrument
+    "DAMPE Table 1 coordinates and flux on the published, uncorrected energy scale."
 
-assumption calibration.dampe_profiled_acceptance: CalibrationAndInstrument "Absorb the quoted energy-independent 2.2% geometric-acceptance uncertainty into one free flux normalization across the fit window."
+assumption calibration.dampe_profiled_acceptance: CalibrationAndInstrument
+    "Absorb the quoted energy-independent 2.2% geometric-acceptance uncertainty into one free flux normalization across the fit window."
 
-assumption stat.dampe_statistical_only: StatisticalModel "Independent Gaussian approximation using the rounded Table 1 statistical errors, conditional on fixed energy-dependent detector corrections."
+assumption stat.dampe_statistical_only: StatisticalModel
+    "Independent Gaussian approximation using the rounded Table 1 statistical errors, conditional on fixed energy-dependent detector corrections."
 
-assumption regime.dampe_mean_energy_flux: RegimeApproximation "Compare each published bin flux to the spectral function at the reported mean energy."
+assumption regime.dampe_mean_energy_flux: RegimeApproximation
+    "Compare each published bin flux to the spectral function at the reported mean energy."
 
 -- Methods, Comparison of different spectral models. Equal indices select the single
 -- power law. For a steepening with positive smoothness, the index tends from low_index
 -- to high_index as energy increases. The asymptotes swap if the inner exponent is negative.
-def dampe_spectral_shape(E: GeV, low_index, high_index, break_energy: GeV, smoothness): Dimensionless = let low = exp(-low_index * ln(E / 100 GeV)) in if low_index == high_index then low else low * exp(-smoothness * ln(1 + exp((high_index - low_index) / smoothness * ln(E / break_energy))))
+def dampe_spectral_shape(E: GeV, low_index, high_index, break_energy: GeV, smoothness): Dimensionless =
+    let low = exp(-low_index * ln(E / 100 GeV)) in
+    if low_index == high_index then
+        low
+    else
+        low
+            * exp(
+                -smoothness
+                    * ln(1 + exp((high_index - low_index) / smoothness * ln(E / break_energy)))
+            )
 
 -- The printed edges specify the paper's rounded 55 GeV to 2.63 TeV window.
 -- The first row's statistical error rounds to zero and lies outside this window.
-def dampe_2017_fit_bin(energy_lo, energy_hi): Dimensionless = if energy_lo >= 55 and energy_hi <= 2630.3 then 1 else 0
+def dampe_2017_fit_bin(energy_lo, energy_hi): Dimensionless =
+    if energy_lo >= 55 and energy_hi <= 2630.3 then 1 else 0
 
 def dampe_stat_residual_sqr(flux, sigma, model): Dimensionless = ((flux - model) / sigma)^2
 
-def dampe_2017_stat_chi2(flux_scale: m^-2/s/GeV, low_index, high_index, break_energy: GeV, smoothness): Dimensionless = sum(r in dampe_2017_table, if dampe_2017_fit_bin(r["energy_lo"], r["energy_hi"]) == 1 then dampe_stat_residual_sqr(r["flux"], r["stat"], flux_scale / 1 m^-2/s/GeV * dampe_spectral_shape(r["energy_mean"] * 1 GeV, low_index, high_index, break_energy, smoothness)) else 0)
+def dampe_2017_stat_chi2(flux_scale: m^-2/s/GeV, low_index, high_index, break_energy: GeV, smoothness): Dimensionless =
+    sum(
+        r in dampe_2017_table,
+        if dampe_2017_fit_bin(r["energy_lo"], r["energy_hi"]) == 1 then
+            dampe_stat_residual_sqr(
+                r["flux"],
+                r["stat"],
+                flux_scale
+                    / 1 m^-2/s/GeV
+                    * dampe_spectral_shape(
+                        r["energy_mean"] * 1 GeV,
+                        low_index,
+                        high_index,
+                        break_energy,
+                        smoothness
+                    )
+            )
+        else
+            0
+    )
 
 -- For one common amplitude A and shape s_i, chi2(A) = c - 2*A*b + A^2*a.
 -- The energy-independent acceptance factor is degenerate with A. Profiling A
 -- removes that factor coherently across the full fit window.
-def dampe_2017_stat_c: Dimensionless = sum(r in dampe_2017_table, if dampe_2017_fit_bin(r["energy_lo"], r["energy_hi"]) == 1 then dampe_stat_residual_sqr(r["flux"], r["stat"], 0) else 0)
+def dampe_2017_stat_c: Dimensionless =
+    sum(
+        r in dampe_2017_table,
+        if dampe_2017_fit_bin(r["energy_lo"], r["energy_hi"]) == 1 then
+            dampe_stat_residual_sqr(r["flux"], r["stat"], 0)
+        else
+            0
+    )
 
-def dampe_stat_shape_term(flux, sigma, shape, flux_power, shape_power): Dimensionless = flux^flux_power * shape^shape_power / sigma^2
+def dampe_stat_shape_term(flux, sigma, shape, flux_power, shape_power): Dimensionless =
+    flux^flux_power * shape^shape_power / sigma^2
 
-def dampe_2017_stat_weighted_shape(flux_power, shape_power, low_index, high_index, break_energy: GeV, smoothness): Dimensionless = sum(r in dampe_2017_table, if dampe_2017_fit_bin(r["energy_lo"], r["energy_hi"]) == 1 then dampe_stat_shape_term(r["flux"], r["stat"], dampe_spectral_shape(r["energy_mean"] * 1 GeV, low_index, high_index, break_energy, smoothness), flux_power, shape_power) else 0)
+def dampe_2017_stat_weighted_shape(flux_power, shape_power, low_index, high_index, break_energy: GeV, smoothness): Dimensionless =
+    sum(
+        r in dampe_2017_table,
+        if dampe_2017_fit_bin(r["energy_lo"], r["energy_hi"]) == 1 then
+            dampe_stat_shape_term(
+                r["flux"],
+                r["stat"],
+                dampe_spectral_shape(
+                    r["energy_mean"] * 1 GeV,
+                    low_index,
+                    high_index,
+                    break_energy,
+                    smoothness
+                ),
+                flux_power,
+                shape_power
+            )
+        else
+            0
+    )
 
-def dampe_2017_profiled_chi2(low_index, high_index, break_energy: GeV, smoothness): Dimensionless = let a = dampe_2017_stat_weighted_shape(0, 2, low_index, high_index, break_energy, smoothness) in let b = dampe_2017_stat_weighted_shape(1, 1, low_index, high_index, break_energy, smoothness) in dampe_2017_stat_c - b^2 / a
+def dampe_2017_profiled_chi2(low_index, high_index, break_energy: GeV, smoothness): Dimensionless =
+    let a = dampe_2017_stat_weighted_shape(0, 2, low_index, high_index, break_energy, smoothness) in
+    let b = dampe_2017_stat_weighted_shape(1, 1, low_index, high_index, break_energy, smoothness) in
+    dampe_2017_stat_c - b^2 / a

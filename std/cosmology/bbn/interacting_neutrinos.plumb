@@ -8,22 +8,33 @@ import std.cosmology.bbn.interacting_endpoints
 import std.cosmology.bbn.planck_free_helium
 import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_background)
 import std.cosmology.cmb.planck_2018 (ontology.planck_base_gravity, particle.delta_neff)
-import std.particle.neutrino_trident (ontology.lmu_ltau_vector, trident.zprime_mass, trident.zprime_coupling)
+import std.particle.neutrino_trident (
+    ontology.lmu_ltau_vector,
+    trident.zprime_mass,
+    trident.zprime_coupling
+)
 import std.leptons (delta_a_mu_wp25, stat.wp25_lattice_hvp)
 
-assumption ontology.interacting_bbn_plasma: PhysicalOntology "Use radiation-dominated GR, conserved baryon number, standard electron mass and vanishing lepton asymmetry. The thermal vector has three spin states, decays to active neutrinos and has zero kinetic mixing. At zero coupling assume no primordial vectors."
+assumption ontology.interacting_bbn_plasma: PhysicalOntology
+    "Use radiation-dominated GR, conserved baryon number, standard electron mass and vanishing lepton asymmetry. The thermal vector has three spin states, decays to active neutrinos and has zero kinetic mixing. At zero coupling assume no primordial vectors."
 
 assumptions RegimeApproximation {
-  regime.interacting_bbn_history "Use equilibrium thermal histories at the tabulated masses with ideal Bose–Einstein and Fermi–Dirac thermodynamics, Maxwell–Boltzmann energy-transfer terms and thermal spectra at zero chemical potential. Start at a common temperature of 10 MeV and t_0 = 0.005 s. Normalize the weak rates to tau_n = 879.4 s."
-  regime.interacting_bbn_fixed_omega_b "Fix Omega_b h^2 = 0.02242 at the Planck 2018 base-Lambda CDM + BAO central value. Omit its 0.00014 standard uncertainty and correlation with N_eff in the joint score."
-  regime.full_flavor_equilibration "Use one common active-neutrino temperature throughout vector heating and neutrino decoupling."
-  regime.flavor_separated_neutrinos "Evolve electron and muon/tau neutrinos at separate temperatures with standard energy exchange and neglect active flavor oscillations."
+  regime.interacting_bbn_history
+      "Use equilibrium thermal histories at the tabulated masses with ideal Bose–Einstein and Fermi–Dirac thermodynamics, Maxwell–Boltzmann energy-transfer terms and thermal spectra at zero chemical potential. Start at a common temperature of 10 MeV and t_0 = 0.005 s. Normalize the weak rates to tau_n = 879.4 s."
+  regime.interacting_bbn_fixed_omega_b
+      "Fix Omega_b h^2 = 0.02242 at the Planck 2018 base-Lambda CDM + BAO central value. Omit its 0.00014 standard uncertainty and correlation with N_eff in the joint score."
+  regime.full_flavor_equilibration
+      "Use one common active-neutrino temperature throughout vector heating and neutrino decoupling."
+  regime.flavor_separated_neutrinos
+      "Evolve electron and muon/tau neutrinos at separate temperatures with standard energy exchange and neglect active flavor oscillations."
   regime.parthenope_nuclear_rates "Use the nominal LINX key_PArthENoPE rates."
-  regime.primat_nuclear_rates "Use the nominal LINX key_PRIMAT_2023 rates with the same thermal history as the PArthENoPE calculation."
+  regime.primat_nuclear_rates
+      "Use the nominal LINX key_PRIMAT_2023 rates with the same thermal history as the PArthENoPE calculation."
 }
 
 roles bbn {
-  thermal_benchmark "Equilibrium vector history mass index, 0 for the unpopulated zero-coupling reference, 5 and 10 for those masses in MeV."
+  thermal_benchmark
+      "Equilibrium vector history mass index, 0 for the unpopulated zero-coupling reference, 5 and 10 for those masses in MeV."
   equilibrated_transport "Select the fully equilibrated thermal history with value 0."
   separated_transport "Select the flavor-separated thermal history with value 1."
   parthenope_rates "Select the nominal LINX PArthENoPE yields with value 0."
@@ -50,9 +61,16 @@ artifact interacting_yields: Table[Dimensionless, Dimensionless, Dimensionless, 
 -- In this zero-mixing limit g' drops out of the energy-balance equations
 -- once thermalized. The chosen coupling domain stays well above the
 -- thermalization estimate in Escudero Eq. (3.15). Freeze-in needs another solver.
-def interacting_thermal_index(mass: MeV, g) = if mass == 5 MeV or mass == 10 MeV then if g == 0 then 0 else if g >= 0.0001 then mass / 1 MeV else 1 / 0 else 1 / 0
+def interacting_thermal_index(mass: MeV, g) =
+    if mass == 5 MeV or mass == 10 MeV then
+        if g == 0 then 0 else if g >= 0.0001 then mass / 1 MeV else 1 / 0
+    else
+        1 / 0
 
-rule interacting_vector_history: (trident.zprime_mass, trident.zprime_coupling) -> bbn.thermal_benchmark
+rule interacting_vector_history: (
+    trident.zprime_mass,
+    trident.zprime_coupling
+) -> bbn.thermal_benchmark
   requires ontology.lmu_ltau_vector, ontology.interacting_bbn_plasma, regime.interacting_bbn_history
   valid when zprime_mass >= 5 MeV
   valid when zprime_mass <= 10 MeV
@@ -63,7 +81,8 @@ rule interacting_vector_history: (trident.zprime_mass, trident.zprime_coupling) 
 -- For one flavor, rho_nu = (7 pi^2/120) T_nu^4 including antineutrinos.
 -- Eq. (3.5) applies after the vector and e+e- disappear; the history's
 -- H column includes their energy during BBN and uses the same photon T.
-def interacting_neff(te_ratio, tx_ratio): Dimensionless = (11 / 4)^(4 / 3) * (te_ratio^4 + 2 * tx_ratio^4)
+def interacting_neff(te_ratio, tx_ratio): Dimensionless =
+    (11 / 4)^(4 / 3) * (te_ratio^4 + 2 * tx_ratio^4)
 
 -- Snapshot columns in order: vector mass index, transport index, T_gamma in
 -- MeV, T_nue/T_gamma, T_numu,tau/T_gamma, t, a, rho_vector, H, both weak
@@ -87,35 +106,164 @@ def interacting_neff(te_ratio, tx_ratio): Dimensionless = (11 / 4)^(4 / 3) * (te
 -- against the locked replay artifacts.
 -- Late temperature ratios and final nuclear number abundances from the interacting-neutrino replay.
 table interacting_replay_endpoints(mass_index, transport, late_te_ratio, late_tx_ratio, he4_per_baryon, d_per_baryon, h_per_baryon, primat_yp, primat_dh)
-  | m0_0 => 0, 0, 0.7160544052816, 0.7160544052816, 0.06177179621295, 1.884194547518e-05, 0.7528517901779, 0.2471999746296, 2.434457617921e-05
-  | m5_0 => 5, 0, 0.7730063075241, 0.7730063075241, 0.06209389760739, 2.097101883881e-05, 0.7515582773128, 0.2484776635562, 2.715026681918e-05
-  | m10_0 => 10, 0, 0.7341362963888, 0.7341362963888, 0.06179069107101, 1.946864675585e-05, 0.7527746977262, 0.2472713126644, 2.515927419006e-05
-  | m10_1 => 10, 1, 0.7189298978472, 0.7597196596552, 0.0634037306324, 2.004720113951e-05, 0.7463212714234, 0.2537170923234, 2.613426302332e-05
+  | m0_0 => 0,
+      0,
+      0.7160544052816,
+      0.7160544052816,
+      0.06177179621295,
+      1.884194547518e-05,
+      0.7528517901779,
+      0.2471999746296,
+      2.434457617921e-05
+  | m5_0 => 5,
+      0,
+      0.7730063075241,
+      0.7730063075241,
+      0.06209389760739,
+      2.097101883881e-05,
+      0.7515582773128,
+      0.2484776635562,
+      2.715026681918e-05
+  | m10_0 => 10,
+      0,
+      0.7341362963888,
+      0.7341362963888,
+      0.06179069107101,
+      1.946864675585e-05,
+      0.7527746977262,
+      0.2472713126644,
+      2.515927419006e-05
+  | m10_1 => 10,
+      1,
+      0.7189298978472,
+      0.7597196596552,
+      0.0634037306324,
+      2.004720113951e-05,
+      0.7463212714234,
+      0.2537170923234,
+      2.613426302332e-05
 
-def interacting_endpoint_present(case_id, transport): Dimensionless = sum(r in interacting_replay_endpoints, if r["mass_index"] == case_id and r["transport"] == transport then 1 else 0)
+def interacting_endpoint_present(case_id, transport): Dimensionless =
+    sum(
+        r in interacting_replay_endpoints,
+        if r["mass_index"] == case_id and r["transport"] == transport then 1 else 0
+    )
 
-def interacting_helium(case_id, transport, rates): Dimensionless = if interacting_endpoint_present(case_id, transport) == 1 then sum(r in interacting_replay_endpoints, if r["mass_index"] == case_id and r["transport"] == transport then if rates == 0 then 4 * r["he4_per_baryon"] else r["primat_yp"] else 0) else 1 / 0
+def interacting_helium(case_id, transport, rates): Dimensionless =
+    if interacting_endpoint_present(case_id, transport) == 1 then
+        sum(
+            r in interacting_replay_endpoints,
+            if r["mass_index"] == case_id and r["transport"] == transport then
+                if rates == 0 then 4 * r["he4_per_baryon"] else r["primat_yp"]
+            else
+                0
+        )
+    else
+        1 / 0
 
-def interacting_deuterium(case_id, transport, rates): Dimensionless = if interacting_endpoint_present(case_id, transport) == 1 then sum(r in interacting_replay_endpoints, if r["mass_index"] == case_id and r["transport"] == transport then if rates == 0 then r["d_per_baryon"] / r["h_per_baryon"] else r["primat_dh"] else 0) else 1 / 0
+def interacting_deuterium(case_id, transport, rates): Dimensionless =
+    if interacting_endpoint_present(case_id, transport) == 1 then
+        sum(
+            r in interacting_replay_endpoints,
+            if r["mass_index"] == case_id and r["transport"] == transport then
+                if rates == 0 then r["d_per_baryon"] / r["h_per_baryon"] else r["primat_dh"]
+            else
+                0
+        )
+    else
+        1 / 0
 
-def interacting_prediction_neff(case_id, transport): Dimensionless = if interacting_endpoint_present(case_id, transport) == 1 then sum(r in interacting_replay_endpoints, if r["mass_index"] == case_id and r["transport"] == transport then interacting_neff(r["late_te_ratio"], r["late_tx_ratio"]) else 0) else 1 / 0
+def interacting_prediction_neff(case_id, transport): Dimensionless =
+    if interacting_endpoint_present(case_id, transport) == 1 then
+        sum(
+            r in interacting_replay_endpoints,
+            if r["mass_index"] == case_id and r["transport"] == transport then
+                interacting_neff(r["late_te_ratio"], r["late_tx_ratio"])
+            else
+                0
+        )
+    else
+        1 / 0
 
-def interacting_endpoint_temperatures_match(case_id, transport, te_ratio, tx_ratio): Dimensionless = sum(r in interacting_replay_endpoints, if r["mass_index"] == case_id and r["transport"] == transport and r["late_te_ratio"] == te_ratio and r["late_tx_ratio"] == tx_ratio then 1 else 0)
+def interacting_endpoint_temperatures_match(case_id, transport, te_ratio, tx_ratio): Dimensionless =
+    sum(
+        r in interacting_replay_endpoints,
+        if r["mass_index"] == case_id
+            and r["transport"] == transport
+            and r["late_te_ratio"] == te_ratio
+            and r["late_tx_ratio"] == tx_ratio then
+            1
+        else
+            0
+    )
 
-claim interacting_abundance_projection: sum(r in interacting_yields, if interacting_helium(r["mass_index"], r["transport"], 0) == 4 * r["he4_per_baryon"] and interacting_deuterium(r["mass_index"], r["transport"], 0) * r["h_per_baryon"] == r["d_per_baryon"] and interacting_helium(r["mass_index"], r["transport"], 1) == r["primat_yp"] and interacting_deuterium(r["mass_index"], r["transport"], 1) == r["primat_dh"] then 1 else 0) == 4
+claim interacting_abundance_projection: sum(
+    r in interacting_yields,
+    if interacting_helium(r["mass_index"], r["transport"], 0) == 4 * r["he4_per_baryon"]
+        and interacting_deuterium(r["mass_index"], r["transport"], 0) * r["h_per_baryon"]
+            == r["d_per_baryon"]
+        and interacting_helium(r["mass_index"], r["transport"], 1) == r["primat_yp"]
+        and interacting_deuterium(r["mass_index"], r["transport"], 1) == r["primat_dh"] then
+        1
+    else
+        0
+)
+    == 4
   expect conditional_result
   by exact_rational
 
-claim interacting_temperature_projection: sum(r in interacting_history, if r["photon_mev"] == 0.0052 then interacting_endpoint_temperatures_match(r["mass_index"], r["transport"], r["te_ratio"], r["tx_ratio"]) else 0) == 4
+claim interacting_temperature_projection: sum(
+    r in interacting_history,
+    if r["photon_mev"] == 0.0052 then
+        interacting_endpoint_temperatures_match(
+            r["mass_index"],
+            r["transport"],
+            r["te_ratio"],
+            r["tx_ratio"]
+        )
+    else
+        0
+)
+    == 4
   expect conditional_result
   by exact_rational
 
-claim interacting_weak_freezeout: sum(thermal in interacting_history, if thermal["mass_index"] == 10 and thermal["transport"] == 0 and thermal["photon_mev"] == 0.8 then sum(sm in interacting_history, if sm["mass_index"] == 0 and sm["transport"] == 0 and sm["photon_mev"] == 0.8 and thermal["te_ratio"] > sm["te_ratio"] and thermal["p_to_n_per_s"] > sm["p_to_n_per_s"] and thermal["hubble_per_s"] > sm["hubble_per_s"] then 1 else 0) else 0) == 1
+claim interacting_weak_freezeout: sum(
+    thermal in interacting_history,
+    if thermal["mass_index"] == 10
+        and thermal["transport"] == 0
+        and thermal["photon_mev"] == 0.8 then
+        sum(
+            sm in interacting_history,
+            if sm["mass_index"] == 0
+                and sm["transport"] == 0
+                and sm["photon_mev"] == 0.8
+                and thermal["te_ratio"] > sm["te_ratio"]
+                and thermal["p_to_n_per_s"] > sm["p_to_n_per_s"]
+                and thermal["hubble_per_s"] > sm["hubble_per_s"] then
+                1
+            else
+                0
+        )
+    else
+        0
+)
+    == 1
   expect conditional_result
   by exact_rational
 
-rule interacting_abundances_equilibrated_parthenope: (bbn.thermal_benchmark, bbn.equilibrated_transport, bbn.parthenope_rates) -> bbn.helium_mass_fraction, bbn.deuterium_ratio
-  requires ontology.interacting_bbn_plasma, regime.interacting_bbn_history, ontology.interacting_bbn_weak, regime.interacting_bbn_rates, regime.interacting_bbn_fixed_omega_b, regime.full_flavor_equilibration, regime.parthenope_nuclear_rates
+rule interacting_abundances_equilibrated_parthenope: (
+    bbn.thermal_benchmark,
+    bbn.equilibrated_transport,
+    bbn.parthenope_rates
+) -> bbn.helium_mass_fraction, bbn.deuterium_ratio
+  requires ontology.interacting_bbn_plasma,
+      regime.interacting_bbn_history,
+      ontology.interacting_bbn_weak,
+      regime.interacting_bbn_rates,
+      regime.interacting_bbn_fixed_omega_b,
+      regime.full_flavor_equilibration,
+      regime.parthenope_nuclear_rates
   valid when thermal_benchmark >= 0
   valid when thermal_benchmark <= 10
   valid when mod(thermal_benchmark, 5) == 0
@@ -126,8 +274,18 @@ rule interacting_abundances_equilibrated_parthenope: (bbn.thermal_benchmark, bbn
     bbn.deuterium_ratio = interacting_deuterium(thermal_benchmark, 0, 0)
   }
 
-rule interacting_abundances_separated_parthenope: (bbn.thermal_benchmark, bbn.separated_transport, bbn.parthenope_rates) -> bbn.helium_mass_fraction, bbn.deuterium_ratio
-  requires ontology.interacting_bbn_plasma, regime.interacting_bbn_history, ontology.interacting_bbn_weak, regime.interacting_bbn_rates, regime.interacting_bbn_fixed_omega_b, regime.flavor_separated_neutrinos, regime.parthenope_nuclear_rates
+rule interacting_abundances_separated_parthenope: (
+    bbn.thermal_benchmark,
+    bbn.separated_transport,
+    bbn.parthenope_rates
+) -> bbn.helium_mass_fraction, bbn.deuterium_ratio
+  requires ontology.interacting_bbn_plasma,
+      regime.interacting_bbn_history,
+      ontology.interacting_bbn_weak,
+      regime.interacting_bbn_rates,
+      regime.interacting_bbn_fixed_omega_b,
+      regime.flavor_separated_neutrinos,
+      regime.parthenope_nuclear_rates
   valid when thermal_benchmark == 10
   valid when separated_transport == 1
   valid when parthenope_rates == 0
@@ -136,8 +294,18 @@ rule interacting_abundances_separated_parthenope: (bbn.thermal_benchmark, bbn.se
     bbn.deuterium_ratio = interacting_deuterium(thermal_benchmark, 1, 0)
   }
 
-rule interacting_abundances_equilibrated_primat: (bbn.thermal_benchmark, bbn.equilibrated_transport, bbn.primat_rates) -> bbn.helium_mass_fraction, bbn.deuterium_ratio
-  requires ontology.interacting_bbn_plasma, regime.interacting_bbn_history, ontology.interacting_bbn_weak, regime.interacting_bbn_rates, regime.interacting_bbn_fixed_omega_b, regime.full_flavor_equilibration, regime.primat_nuclear_rates
+rule interacting_abundances_equilibrated_primat: (
+    bbn.thermal_benchmark,
+    bbn.equilibrated_transport,
+    bbn.primat_rates
+) -> bbn.helium_mass_fraction, bbn.deuterium_ratio
+  requires ontology.interacting_bbn_plasma,
+      regime.interacting_bbn_history,
+      ontology.interacting_bbn_weak,
+      regime.interacting_bbn_rates,
+      regime.interacting_bbn_fixed_omega_b,
+      regime.full_flavor_equilibration,
+      regime.primat_nuclear_rates
   valid when thermal_benchmark >= 0
   valid when thermal_benchmark <= 10
   valid when mod(thermal_benchmark, 5) == 0
@@ -148,8 +316,18 @@ rule interacting_abundances_equilibrated_primat: (bbn.thermal_benchmark, bbn.equ
     bbn.deuterium_ratio = interacting_deuterium(thermal_benchmark, 0, 1)
   }
 
-rule interacting_abundances_separated_primat: (bbn.thermal_benchmark, bbn.separated_transport, bbn.primat_rates) -> bbn.helium_mass_fraction, bbn.deuterium_ratio
-  requires ontology.interacting_bbn_plasma, regime.interacting_bbn_history, ontology.interacting_bbn_weak, regime.interacting_bbn_rates, regime.interacting_bbn_fixed_omega_b, regime.flavor_separated_neutrinos, regime.primat_nuclear_rates
+rule interacting_abundances_separated_primat: (
+    bbn.thermal_benchmark,
+    bbn.separated_transport,
+    bbn.primat_rates
+) -> bbn.helium_mass_fraction, bbn.deuterium_ratio
+  requires ontology.interacting_bbn_plasma,
+      regime.interacting_bbn_history,
+      ontology.interacting_bbn_weak,
+      regime.interacting_bbn_rates,
+      regime.interacting_bbn_fixed_omega_b,
+      regime.flavor_separated_neutrinos,
+      regime.primat_nuclear_rates
   valid when thermal_benchmark == 10
   valid when separated_transport == 1
   valid when primat_rates == 1
@@ -161,16 +339,26 @@ rule interacting_abundances_separated_primat: (bbn.thermal_benchmark, bbn.separa
 -- In the contact regime, g'^4 T_nu^5 / m^4 is of order 1e-26 s^-1 or
 -- smaller in the replay's mass/coupling domain at T_nu <= 0.2 eV.
 -- The vector has decayed and residual self-scattering is negligible.
-rule interacting_delta_neff_equilibrated: (bbn.thermal_benchmark, bbn.equilibrated_transport) -> particle.delta_neff
-  requires ontology.interacting_bbn_plasma, regime.interacting_bbn_history, regime.full_flavor_equilibration
+rule interacting_delta_neff_equilibrated: (
+    bbn.thermal_benchmark,
+    bbn.equilibrated_transport
+) -> particle.delta_neff
+  requires ontology.interacting_bbn_plasma,
+      regime.interacting_bbn_history,
+      regime.full_flavor_equilibration
   valid when thermal_benchmark >= 0
   valid when thermal_benchmark <= 10
   valid when mod(thermal_benchmark, 5) == 0
   valid when equilibrated_transport == 0
   = interacting_prediction_neff(thermal_benchmark, 0) - 3.046
 
-rule interacting_delta_neff_separated: (bbn.thermal_benchmark, bbn.separated_transport) -> particle.delta_neff
-  requires ontology.interacting_bbn_plasma, regime.interacting_bbn_history, regime.flavor_separated_neutrinos
+rule interacting_delta_neff_separated: (
+    bbn.thermal_benchmark,
+    bbn.separated_transport
+) -> particle.delta_neff
+  requires ontology.interacting_bbn_plasma,
+      regime.interacting_bbn_history,
+      regime.flavor_separated_neutrinos
   valid when thermal_benchmark == 10
   valid when separated_transport == 1
   = interacting_prediction_neff(thermal_benchmark, 1) - 3.046
@@ -180,12 +368,40 @@ rule interacting_delta_neff_separated: (bbn.thermal_benchmark, bbn.separated_tra
 -- Sabti et al. use marginalized Delta chi2
 -- from the best fit in their mass-limit contours.
 scope std.cosmology.bbn.interacting_neutrinos.bbn_only {
-  allow ontology.lmu_ltau_vector, ontology.interacting_bbn_plasma, ontology.interacting_bbn_weak, regime.interacting_bbn_history, regime.interacting_bbn_rates, regime.interacting_bbn_fixed_omega_b, regime.full_flavor_equilibration, regime.flavor_separated_neutrinos, regime.parthenope_nuclear_rates, regime.primat_nuclear_rates, calibration.primordial_helium_fit, calibration.primordial_deuterium_fit
+  allow ontology.lmu_ltau_vector,
+      ontology.interacting_bbn_plasma,
+      ontology.interacting_bbn_weak,
+      regime.interacting_bbn_history,
+      regime.interacting_bbn_rates,
+      regime.interacting_bbn_fixed_omega_b,
+      regime.full_flavor_equilibration,
+      regime.flavor_separated_neutrinos,
+      regime.parthenope_nuclear_rates,
+      regime.primat_nuclear_rates,
+      calibration.primordial_helium_fit,
+      calibration.primordial_deuterium_fit
   check primordial: interacting_primordial_abundances accept chi2 <= 5.991464547
 }
 
 scope std.cosmology.bbn.interacting_neutrinos.joint {
-  allow ontology.lmu_ltau_vector, ontology.interacting_bbn_plasma, ontology.interacting_bbn_weak, regime.interacting_bbn_history, regime.interacting_bbn_rates, regime.interacting_bbn_fixed_omega_b, regime.full_flavor_equilibration, regime.flavor_separated_neutrinos, regime.parthenope_nuclear_rates, regime.primat_nuclear_rates, regime.planck_free_helium_transfer, calibration.primordial_helium_fit, calibration.primordial_deuterium_fit, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity, stat.wp25_lattice_hvp
+  allow ontology.lmu_ltau_vector,
+      ontology.interacting_bbn_plasma,
+      ontology.interacting_bbn_weak,
+      regime.interacting_bbn_history,
+      regime.interacting_bbn_rates,
+      regime.interacting_bbn_fixed_omega_b,
+      regime.full_flavor_equilibration,
+      regime.flavor_separated_neutrinos,
+      regime.parthenope_nuclear_rates,
+      regime.primat_nuclear_rates,
+      regime.planck_free_helium_transfer,
+      calibration.primordial_helium_fit,
+      calibration.primordial_deuterium_fit,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background,
+      ontology.planck_base_gravity,
+      stat.wp25_lattice_hvp
   check muon_wp25: delta_a_mu_wp25 accept chi2 <= 4
-  check cosmology: interacting_primordial_abundances, planck_2018_free_helium_neff accept chi2 <= 9.487729037
+  check cosmology: interacting_primordial_abundances,
+      planck_2018_free_helium_neff accept chi2 <= 9.487729037
 }

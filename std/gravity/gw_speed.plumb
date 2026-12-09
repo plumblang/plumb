@@ -1,9 +1,11 @@
 -- Bellini & Sawicki (2014), JCAP 07 050, arXiv:1404.3713, Eq. (3.14).
 import std.relativity (multimessenger.gw_speed_offset)
 
-role gravity.tensor_speed_excess "Tensor speed squared relative to light speed squared, minus one (alpha_T)."
+role gravity.tensor_speed_excess
+    "Tensor speed squared relative to light speed squared, minus one (alpha_T)."
 
-assumption regime.tensor_speed_in_gw_band: RegimeApproximation "The candidate's tensor coefficient describes the nondispersive group velocity in the observed GW170817 inspiral band along this nearby path."
+assumption regime.tensor_speed_in_gw_band: RegimeApproximation
+    "The candidate's tensor coefficient describes the nondispersive group velocity in the observed GW170817 inspiral band along this nearby path."
 
 -- Positive-speed branch of c_T^2/c^2 = 1 + alpha_T, rationalized near zero.
 def fractional_tensor_speed_shift(alpha_T) = alpha_T / (1 + sqrt(1 + alpha_T))

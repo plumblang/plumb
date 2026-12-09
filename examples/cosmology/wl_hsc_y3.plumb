@@ -11,12 +11,20 @@ theory hsc_y3_checks {
 
 -- Separate marginal interval checks do not construct a joint credible region.
 compare hsc_fourier_supported_s8: hsc_y3_dalal_s8 ~ hsc_y3_checks
-  assuming ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.hsc_y3_fourier_window, regime.hsc_y3_tatt, calibration.hsc_y3_shear_photoz
+  assuming ontology.cold_dark_matter,
+      regime.gr_flat_lcdm_lensing,
+      regime.hsc_y3_fourier_window,
+      regime.hsc_y3_tatt,
+      calibration.hsc_y3_shear_photoz
   expect compared
   by exclusion_contour
 
 compare hsc_real_supported_density: hsc_y3_li_omega_m ~ hsc_y3_checks
-  assuming ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.hsc_y3_real_window, regime.hsc_y3_tatt, calibration.hsc_y3_shear_photoz
+  assuming ontology.cold_dark_matter,
+      regime.gr_flat_lcdm_lensing,
+      regime.hsc_y3_real_window,
+      regime.hsc_y3_tatt,
+      calibration.hsc_y3_shear_photoz
   expect compared
   by exclusion_contour
 
@@ -39,7 +47,10 @@ compare hsc_missing_redshift_and_shear_calibration: hsc_y3_dalal_bandpowers ~ hs
   by gaussian_ldlt
 
 compare hsc_common_shapes: hsc_y3_dalal_bandpowers, hsc_y3_li_correlations ~ hsc_y3_checks
-  assuming regime.hsc_y3_fourier_window, regime.hsc_y3_real_window, regime.hsc_y3_tatt, calibration.hsc_y3_shear_photoz
+  assuming regime.hsc_y3_fourier_window,
+      regime.hsc_y3_real_window,
+      regime.hsc_y3_tatt,
+      calibration.hsc_y3_shear_photoz
   accept chi2 <= 200
   expect blocked unknown_dataset_dependence
   by consistency_graph

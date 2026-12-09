@@ -135,7 +135,7 @@ jobs:
         shell: bash
         run: |
           target/debug/plumb validate
-          # Re-enable plumb fmt --check after clearing the formatting backlog in std/ and examples/.
+          find std examples -type f -name '*.plumb' -exec target/debug/plumb fmt --check {} +
           target/debug/plumb doctor --lean --json | jq -e '.available and .backend.mode == "lake_comparator"'
 
   build:

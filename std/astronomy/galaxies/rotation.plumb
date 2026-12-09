@@ -5,18 +5,36 @@ role kinematics.v_los: km/s "Line-of-sight speed at a projected galactocentric r
 
 roles kinematics {
   v_rot: km/s "In-plane tracer rotation speed inferred at a specified orientation and radius."
-  v_flat: km/s "Mean in-plane tracer rotation speed of a selected outer portion of a rotation curve."
+  v_flat: km/s
+      "Mean in-plane tracer rotation speed of a selected outer portion of a rotation curve."
 }
 
-assumption regime.major_axis_disk_projection: RegimeApproximation "A thin disk in circular rotation, evaluated on its projected major axis after removing the systemic velocity. Inclination is the angle between the disk normal and the line of sight."
+assumption regime.major_axis_disk_projection: RegimeApproximation
+    "A thin disk in circular rotation, evaluated on its projected major axis after removing the systemic velocity. Inclination is the angle between the disk normal and the line of sight."
 
 -- Speed magnitudes on the projected major axis. The azimuth factor has magnitude one.
-def major_axis_los_speed(rotation_speed: km/s, inclination: deg): km/s = if 0 km/s <= rotation_speed and 0 deg <= inclination <= 90 deg then rotation_speed * sin(inclination) else 1 km/s / 0
+def major_axis_los_speed(rotation_speed: km/s, inclination: deg): km/s =
+    if 0 km/s <= rotation_speed and 0 deg <= inclination <= 90 deg then
+        rotation_speed * sin(inclination)
+    else
+        1 km/s / 0
 
-def major_axis_deprojected_speed(los_speed: km/s, inclination: deg): km/s = if 0 km/s <= los_speed and 0 deg < inclination <= 90 deg then los_speed / sin(inclination) else 1 km/s / 0
+def major_axis_deprojected_speed(los_speed: km/s, inclination: deg): km/s =
+    if 0 km/s <= los_speed and 0 deg < inclination <= 90 deg then
+        los_speed / sin(inclination)
+    else
+        1 km/s / 0
 
 -- Change distance at fixed angular geometry. The same factor acts on every radius.
-def rescale_ring_radius(radius: kpc, reference_distance: Mpc, distance: Mpc): kpc = if 0 kpc <= radius and 0 Mpc < reference_distance and 0 Mpc < distance then radius * distance / reference_distance else 1 kpc / 0
+def rescale_ring_radius(radius: kpc, reference_distance: Mpc, distance: Mpc): kpc =
+    if 0 kpc <= radius and 0 Mpc < reference_distance and 0 Mpc < distance then
+        radius * distance / reference_distance
+    else
+        1 kpc / 0
 
 -- SPARC encodes signed radial forces as V*abs(V), including outward gas forces.
-def baryonic_speed_squared(gas: km/s, disk: km/s, bulge: km/s, disk_ml, bulge_ml): km^2/s^2 = if 0 <= disk_ml and 0 <= bulge_ml then gas * abs(gas) + disk_ml * disk * abs(disk) + bulge_ml * bulge * abs(bulge) else 1 km^2/s^2 / 0
+def baryonic_speed_squared(gas: km/s, disk: km/s, bulge: km/s, disk_ml, bulge_ml): km^2/s^2 =
+    if 0 <= disk_ml and 0 <= bulge_ml then
+        gas * abs(gas) + disk_ml * disk * abs(disk) + bulge_ml * bulge * abs(bulge)
+    else
+        1 km^2/s^2 / 0

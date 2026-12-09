@@ -4,73 +4,282 @@ import std.plasma.solar_wind
 -- November 6 uses the three analysis windows in §4.1. The November 4 windows
 -- avoid the leading (17:05:26–37) and trailing (17:06:26–46) transitions in §§3.2, 4.2.
 -- Window-mean inputs retain 726 matched records from 749 candidate SPC records.
-claim matched_window_coverage: sum(row in psp_solar_wind_windows, if row["matched"] > 0.95 * row["spc_records"] and row["max_skew_s"] <= 0.002 s and row["max_gap_s"] < 1.75 s then row["matched"] else 0) == 726
-  assuming calibration.psp_fields_mag_rtn, calibration.psp_sweap_spc_rtn, regime.psp_window_compression
+claim matched_window_coverage: sum(
+    row in psp_solar_wind_windows,
+    if row["matched"] > 0.95 * row["spc_records"]
+        and row["max_skew_s"] <= 0.002 s
+        and row["max_gap_s"] < 1.75 s then
+        row["matched"]
+    else
+        0
+)
+    == 726
+  assuming calibration.psp_fields_mag_rtn,
+      calibration.psp_sweap_spc_rtn,
+      regime.psp_window_compression
   expect conditional_result
   by exact_rational
 
 -- Edge times here are seconds from each observation day's UTC midnight.
-claim windows_clear_reported_boundaries: sum(row in psp_solar_wind_windows, let begins = row["start_s"] in let ends = row["stop_s"] in let region = row["region"] in if begins < ends and (row["day"] == 6 and (region == 0 and ends < 84768 s or region == 1 and 84768 s < begins and ends < 85145 s or region == 2 and begins > 85145 s) or row["day"] == 4 and (region == 0 and ends < 61526 s or region == 1 and 61537 s < begins and ends < 61586 s or region == 2 and begins > 61610 s)) then 1 else 0) == 6
+claim windows_clear_reported_boundaries: sum(
+    row in psp_solar_wind_windows,
+    let begins = row["start_s"] in
+    let ends = row["stop_s"] in
+    let region = row["region"] in
+    if begins < ends
+        and (
+            row["day"] == 6
+                and (
+                    region == 0 and ends < 84768 s
+                        or region == 1 and 84768 s < begins and ends < 85145 s
+                        or region == 2 and begins > 85145 s
+                )
+                or row["day"] == 4
+                    and (
+                        region == 0 and ends < 61526 s
+                            or region == 1 and 61537 s < begins and ends < 61586 s
+                            or region == 2 and begins > 61610 s
+                    )
+        ) then
+        1
+    else
+        0
+)
+    == 6
   assuming regime.psp_window_compression
   expect conditional_result
   by exact_rational
 
 -- §3.1 describes a large vector deflection. The mean B_R of each window remains inward.
-claim november_6_inward_field: sum(row in psp_solar_wind_windows, if row["day"] == 6 and row["b_r"] < 0 T then 1 else 0) == 3
-  assuming calibration.psp_fields_mag_rtn, calibration.psp_sweap_spc_rtn, regime.psp_window_compression
+claim november_6_inward_field: sum(
+    row in psp_solar_wind_windows,
+    if row["day"] == 6 and row["b_r"] < 0 T then 1 else 0
+)
+    == 3
+  assuming calibration.psp_fields_mag_rtn,
+      calibration.psp_sweap_spc_rtn,
+      regime.psp_window_compression
   expect conditional_result
   by exact_rational
 
-claim november_6_rotation: sum(inside in psp_solar_wind_windows, sum(reference in psp_solar_wind_windows, if inside["day"] == 6 and reference["day"] == 6 and inside["region"] == 1 and reference["region"] != 1 then let dot = inside["b_r"] * reference["b_r"] + inside["b_t"] * reference["b_t"] + inside["b_n"] * reference["b_n"] in let norm_product_squared = (inside["b_r"]^2 + inside["b_t"]^2 + inside["b_n"]^2) * (reference["b_r"]^2 + reference["b_t"]^2 + reference["b_n"]^2) in if dot > 0 T^2 and 0.4^2 * norm_product_squared < dot^2 and dot^2 < 0.5^2 * norm_product_squared then 1 else 0 else 0)) == 2
-  assuming calibration.psp_fields_mag_rtn, calibration.psp_sweap_spc_rtn, regime.psp_window_compression
+claim november_6_rotation: sum(
+    inside in psp_solar_wind_windows,
+    sum(
+        reference in psp_solar_wind_windows,
+        if inside["day"] == 6
+            and reference["day"] == 6
+            and inside["region"] == 1
+            and reference["region"] != 1 then
+            let dot = inside["b_r"] * reference["b_r"]
+                + inside["b_t"] * reference["b_t"]
+                + inside["b_n"] * reference["b_n"] in
+            let norm_product_squared = (inside["b_r"]^2 + inside["b_t"]^2 + inside["b_n"]^2)
+                * (reference["b_r"]^2 + reference["b_t"]^2 + reference["b_n"]^2) in
+            if dot > 0 T^2
+                and 0.4^2 * norm_product_squared < dot^2
+                and dot^2 < 0.5^2 * norm_product_squared then
+                1
+            else
+                0
+        else
+            0
+    )
+)
+    == 2
+  assuming calibration.psp_fields_mag_rtn,
+      calibration.psp_sweap_spc_rtn,
+      regime.psp_window_compression
   expect conditional_result
   by exact_rational
 
 -- Apply the same descriptive ±5% field-strength screen against both quiet sides.
 -- The later archive and time pairing do not reproduce every rounded Table 1 cell.
-claim november_6_small_field_strength_change: sum(inside in psp_solar_wind_windows, sum(reference in psp_solar_wind_windows, if inside["day"] == 6 and reference["day"] == 6 and inside["region"] == 1 and reference["region"] != 1 and abs(inside["mean_b_magnitude"] / reference["mean_b_magnitude"] - 1) <= 0.05 then 1 else 0)) == 2
-  assuming calibration.psp_fields_mag_rtn, calibration.psp_sweap_spc_rtn, regime.psp_window_compression
+claim november_6_small_field_strength_change: sum(
+    inside in psp_solar_wind_windows,
+    sum(
+        reference in psp_solar_wind_windows,
+        if inside["day"] == 6
+            and reference["day"] == 6
+            and inside["region"] == 1
+            and reference["region"] != 1
+            and abs(inside["mean_b_magnitude"] / reference["mean_b_magnitude"] - 1) <= 0.05 then
+            1
+        else
+            0
+    )
+)
+    == 2
+  assuming calibration.psp_fields_mag_rtn,
+      calibration.psp_sweap_spc_rtn,
+      regime.psp_window_compression
   expect conditional_result
   by exact_rational
 
-claim november_4_small_field_strength_change: sum(inside in psp_solar_wind_windows, sum(reference in psp_solar_wind_windows, if inside["day"] == 4 and reference["day"] == 4 and inside["region"] == 1 and reference["region"] != 1 and abs(inside["mean_b_magnitude"] / reference["mean_b_magnitude"] - 1) <= 0.05 then 1 else 0)) == 2
-  assuming calibration.psp_fields_mag_rtn, calibration.psp_sweap_spc_rtn, regime.psp_window_compression
+claim november_4_small_field_strength_change: sum(
+    inside in psp_solar_wind_windows,
+    sum(
+        reference in psp_solar_wind_windows,
+        if inside["day"] == 4
+            and reference["day"] == 4
+            and inside["region"] == 1
+            and reference["region"] != 1
+            and abs(inside["mean_b_magnitude"] / reference["mean_b_magnitude"] - 1) <= 0.05 then
+            1
+        else
+            0
+    )
+)
+    == 2
+  assuming calibration.psp_fields_mag_rtn,
+      calibration.psp_sweap_spc_rtn,
+      regime.psp_window_compression
   expect conflict exact_witness
   by exact_rational
 
 -- Both November 4 references show a field decrease of 17–20% and a density decrease of 8.5–11.4%.
-claim november_4_field_and_density_decrease: sum(inside in psp_solar_wind_windows, sum(reference in psp_solar_wind_windows, if inside["day"] == 4 and reference["day"] == 4 and inside["region"] == 1 and reference["region"] != 1 and inside["mean_b_magnitude"] < 0.85 * reference["mean_b_magnitude"] and inside["proton_density"] < 0.92 * reference["proton_density"] then 1 else 0)) == 2
-  assuming calibration.psp_fields_mag_rtn, calibration.psp_sweap_spc_rtn, regime.psp_window_compression
+claim november_4_field_and_density_decrease: sum(
+    inside in psp_solar_wind_windows,
+    sum(
+        reference in psp_solar_wind_windows,
+        if inside["day"] == 4
+            and reference["day"] == 4
+            and inside["region"] == 1
+            and reference["region"] != 1
+            and inside["mean_b_magnitude"] < 0.85 * reference["mean_b_magnitude"]
+            and inside["proton_density"] < 0.92 * reference["proton_density"] then
+            1
+        else
+            0
+    )
+)
+    == 2
+  assuming calibration.psp_fields_mag_rtn,
+      calibration.psp_sweap_spc_rtn,
+      regime.psp_window_compression
   expect conditional_result
   by exact_rational
 
 -- A positive velocity–field alignment is common to both events, so alignment
 -- alone cannot separate the weak-|B|-change case from the compressional case.
-claim both_events_positive_jump_alignment: sum(inside in psp_solar_wind_windows, sum(reference in psp_solar_wind_windows, if inside["day"] == reference["day"] and inside["region"] == 1 and reference["region"] != 1 then let br = inside["b_r"] - reference["b_r"] in let bt = inside["b_t"] - reference["b_t"] in let bnormal = inside["b_n"] - reference["b_n"] in let vr = inside["v_r"] - reference["v_r"] in let vt = inside["v_t"] - reference["v_t"] in let vn = inside["v_n"] - reference["v_n"] in let dot = br * vr + bt * vt + bnormal * vn in if dot > 0 T*m/s and dot^2 > 0.95^2 * (br^2 + bt^2 + bnormal^2) * (vr^2 + vt^2 + vn^2) then 1 else 0 else 0)) == 4
-  assuming calibration.psp_fields_mag_rtn, calibration.psp_sweap_spc_rtn, regime.psp_window_compression
+claim both_events_positive_jump_alignment: sum(
+    inside in psp_solar_wind_windows,
+    sum(
+        reference in psp_solar_wind_windows,
+        if inside["day"] == reference["day"]
+            and inside["region"] == 1
+            and reference["region"] != 1 then
+            let br = inside["b_r"] - reference["b_r"] in
+            let bt = inside["b_t"] - reference["b_t"] in
+            let bnormal = inside["b_n"] - reference["b_n"] in
+            let vr = inside["v_r"] - reference["v_r"] in
+            let vt = inside["v_t"] - reference["v_t"] in
+            let vn = inside["v_n"] - reference["v_n"] in
+            let dot = br * vr + bt * vt + bnormal * vn in
+            if dot > 0 T*m/s
+                and dot^2 > 0.95^2 * (br^2 + bt^2 + bnormal^2) * (vr^2 + vt^2 + vn^2) then
+                1
+            else
+                0
+        else
+            0
+    )
+)
+    == 4
+  assuming calibration.psp_fields_mag_rtn,
+      calibration.psp_sweap_spc_rtn,
+      regime.psp_window_compression
   expect conditional_result
   by exact_rational
 
 -- Nominal positive-branch momentum relation Δv=ΔB/sqrt(mu_0 rho_ref).
 -- An amplitude within 20% is a descriptive tolerance with no confidence level.
-claim november_6_walen_amplitude: sum(inside in psp_solar_wind_windows, sum(reference in psp_solar_wind_windows, if inside["day"] == 6 and reference["day"] == 6 and inside["region"] == 1 and reference["region"] != 1 then let delta_b_squared = (inside["b_r"] - reference["b_r"])^2 + (inside["b_t"] - reference["b_t"])^2 + (inside["b_n"] - reference["b_n"])^2 in let delta_v_squared = (inside["v_r"] - reference["v_r"])^2 + (inside["v_t"] - reference["v_t"])^2 + (inside["v_n"] - reference["v_n"])^2 in let ratio_squared = psp_walen_amplitude_ratio_squared(delta_b_squared, delta_v_squared, reference["proton_density"]) in if 0.8^2 < ratio_squared and ratio_squared < 1.2^2 then 1 else 0 else 0)) == 2
-  assuming calibration.psp_fields_mag_rtn, calibration.psp_sweap_spc_rtn, regime.psp_window_compression, regime.psp_proton_mass_density, regime.psp_isotropic_walen
+claim november_6_walen_amplitude: sum(
+    inside in psp_solar_wind_windows,
+    sum(
+        reference in psp_solar_wind_windows,
+        if inside["day"] == 6
+            and reference["day"] == 6
+            and inside["region"] == 1
+            and reference["region"] != 1 then
+            let delta_b_squared = (inside["b_r"] - reference["b_r"])^2
+                + (inside["b_t"] - reference["b_t"])^2
+                + (inside["b_n"] - reference["b_n"])^2 in
+            let delta_v_squared = (inside["v_r"] - reference["v_r"])^2
+                + (inside["v_t"] - reference["v_t"])^2
+                + (inside["v_n"] - reference["v_n"])^2 in
+            let ratio_squared = psp_walen_amplitude_ratio_squared(
+                delta_b_squared,
+                delta_v_squared,
+                reference["proton_density"]
+            ) in
+            if 0.8^2 < ratio_squared and ratio_squared < 1.2^2 then 1 else 0
+        else
+            0
+    )
+)
+    == 2
+  assuming calibration.psp_fields_mag_rtn,
+      calibration.psp_sweap_spc_rtn,
+      regime.psp_window_compression,
+      regime.psp_proton_mass_density,
+      regime.psp_isotropic_walen
   expect conditional_result
   by exact_rational
 
-claim november_6_reference_alfven_speeds: sum(row in psp_solar_wind_windows, if row["day"] == 6 and row["region"] != 1 then let speed_squared = psp_alfven_speed_squared(row["mean_b_magnitude"]^2, row["proton_density"]) in if (100 km/s)^2 < speed_squared and speed_squared < (105 km/s)^2 then 1 else 0 else 0) == 2
-  assuming calibration.psp_fields_mag_rtn, calibration.psp_sweap_spc_rtn, regime.psp_window_compression, regime.psp_proton_mass_density
+claim november_6_reference_alfven_speeds: sum(
+    row in psp_solar_wind_windows,
+    if row["day"] == 6 and row["region"] != 1 then
+        let speed_squared = psp_alfven_speed_squared(
+            row["mean_b_magnitude"]^2,
+            row["proton_density"]
+        ) in
+        if (100 km/s)^2 < speed_squared and speed_squared < (105 km/s)^2 then 1 else 0
+    else
+        0
+)
+    == 2
+  assuming calibration.psp_fields_mag_rtn,
+      calibration.psp_sweap_spc_rtn,
+      regime.psp_window_compression,
+      regime.psp_proton_mass_density
   expect conditional_result
   by exact_rational
 
 -- The selected November 6 central densities increase by 6.7–11.6% in the interior.
-claim november_6_equal_density: sum(inside in psp_solar_wind_windows, sum(reference in psp_solar_wind_windows, if inside["day"] == 6 and reference["day"] == 6 and inside["region"] == 1 and reference["region"] != 1 and abs(inside["proton_density"] / reference["proton_density"] - 1) <= 0.05 then 1 else 0)) == 2
-  assuming calibration.psp_fields_mag_rtn, calibration.psp_sweap_spc_rtn, regime.psp_window_compression
+claim november_6_equal_density: sum(
+    inside in psp_solar_wind_windows,
+    sum(
+        reference in psp_solar_wind_windows,
+        if inside["day"] == 6
+            and reference["day"] == 6
+            and inside["region"] == 1
+            and reference["region"] != 1
+            and abs(inside["proton_density"] / reference["proton_density"] - 1) <= 0.05 then
+            1
+        else
+            0
+    )
+)
+    == 2
+  assuming calibration.psp_fields_mag_rtn,
+      calibration.psp_sweap_spc_rtn,
+      regime.psp_window_compression
   expect conflict exact_witness
   by exact_rational
 
-claim radial_ram_exceeds_magnetic_pressure: sum(row in psp_solar_wind_windows, if psp_proton_ram_pressure(row["proton_density"], row["v_r"]) > 10 * psp_mean_magnetic_pressure(row["mean_b_squared"]) then 1 else 0) == 6
-  assuming calibration.psp_fields_mag_rtn, calibration.psp_sweap_spc_rtn, regime.psp_window_compression, regime.psp_proton_mass_density
+claim radial_ram_exceeds_magnetic_pressure: sum(
+    row in psp_solar_wind_windows,
+    if psp_proton_ram_pressure(row["proton_density"], row["v_r"])
+        > 10 * psp_mean_magnetic_pressure(row["mean_b_squared"]) then
+        1
+    else
+        0
+)
+    == 6
+  assuming calibration.psp_fields_mag_rtn,
+      calibration.psp_sweap_spc_rtn,
+      regime.psp_window_compression,
+      regime.psp_proton_mass_density
   expect conditional_result
   by exact_rational
 

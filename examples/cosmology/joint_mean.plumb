@@ -1,7 +1,8 @@
 -- Two independent Gaussian anchors of one shared mean: each fits alone, together they cannot.
 import std.statistics
 
-assumption stat.independent_gaussian_anchors: StatisticalModel "The two anchors have independent Gaussian errors."
+assumption stat.independent_gaussian_anchors: StatisticalModel
+    "The two anchors have independent Gaussian errors."
 
 measurement anchor_1: statistics.shared_mean = 0 +- 1 / 10
   assuming stat.independent_gaussian_anchors

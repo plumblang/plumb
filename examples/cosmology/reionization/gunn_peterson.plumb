@@ -36,31 +36,44 @@ compare neutral_fraction_needs_radiative_transfer: bosman_2022_flux_z60 ~ neutra
   by exclusion_contour
 
 theory spike_temperature {
-  temperature: K in [5000 K, 30000 K]
+  temperature in [5000, 30000] K
   predict igm.spike_temperature_z56 = temperature
 }
 
 compare spike_consistent: gaikwad_2020_spike_temperature_z56 ~ spike_temperature
   at temperature = 11000 K
-  assuming calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization, ontology.cold_dark_matter, regime.flat_lcdm_background
+  assuming calibration.gaikwad_2020_spike_continuum,
+      regime.gaikwad_2020_spike_ionization,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
   expect compared
   by exclusion_contour
 
 compare spike_hot: gaikwad_2020_spike_temperature_z56 ~ spike_temperature
   at temperature = 20000 K
-  assuming calibration.gaikwad_2020_spike_continuum, regime.gaikwad_2020_spike_ionization, ontology.cold_dark_matter, regime.flat_lcdm_background
+  assuming calibration.gaikwad_2020_spike_continuum,
+      regime.gaikwad_2020_spike_ionization,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
   expect conflict declared_budget_exceeded
   by exclusion_contour
 
 compare spike_without_ionization_model: gaikwad_2020_spike_temperature_z56 ~ spike_temperature
   at temperature = 11000 K
-  assuming calibration.gaikwad_2020_spike_continuum, ontology.cold_dark_matter, regime.flat_lcdm_background
+  assuming calibration.gaikwad_2020_spike_continuum,
+      ontology.cold_dark_matter,
+      regime.flat_lcdm_background
   expect blocked incompatible_conditioning from regime.gaikwad_2020_spike_ionization
   by exclusion_contour
 
 -- Figure B3's 0.362 and 0.500 trials in units of 1e-12 s^-1, on a
 -- unit-optical-depth mock pixel. The identity applies before sightline averaging.
-claim higher_rate_increases_pixel_flux: gaikwad_2020_rescale_pixel_flux(1, 0.362e-12 Hz, 0.500e-12 Hz) > gaikwad_2020_rescale_pixel_flux(1, 0.362e-12 Hz, 0.362e-12 Hz)
+claim higher_rate_increases_pixel_flux: gaikwad_2020_rescale_pixel_flux(
+    1,
+    0.362e-12 Hz,
+    0.500e-12 Hz
+)
+    > gaikwad_2020_rescale_pixel_flux(1, 0.362e-12 Hz, 0.362e-12 Hz)
   assuming regime.gaikwad_2020_spike_ionization
   expect conditional_result
   by certified_quadrature

@@ -9,7 +9,8 @@ claim firas_v1_residual_rms_below_40_ppm: firas_v1_relative_residual_rms_squared
 prediction fitted_to_firas: firas.peak_normalized_residual_rms {
   value 50e-6
   derived from cobe_firas_monopole_v1
-  conditioned on fixsen_1996_monopole_fit requires calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit
+  conditioned on fixsen_1996_monopole_fit requires calibration.firas_1996_monopole_fit,
+      regime.firas_1996_null_fit
 }
 
 -- A prediction taken from the same fit provides no independent spectral test.

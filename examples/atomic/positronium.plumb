@@ -22,8 +22,15 @@ compare newson_against_qed: newson_2026_positronium_microwave ~ positronium_trip
   by gaussian_ldlt
 
 -- The individually rounded Table 1 terms reproduce its optical total to within 20 kHz.
-claim positronium_optical_table_closes: abs(positronium_coulomb_interval(positronium_rydberg_reference, 1 / 2) + positronium_optical_correction(positronium_rydberg_reference, 1, 1) - 1233607222.12 MHz) < 0.02 MHz
-  assuming ontology.positronium_equal_masses, calibration.positronium_2018_constants, regime.positronium_qed_orders
+claim positronium_optical_table_closes: abs(
+    positronium_coulomb_interval(positronium_rydberg_reference, 1 / 2)
+        + positronium_optical_correction(positronium_rydberg_reference, 1, 1)
+        - 1233607222.12 MHz
+)
+    < 0.02 MHz
+  assuming ontology.positronium_equal_masses,
+      calibration.positronium_2018_constants,
+      regime.positronium_qed_orders
   expect conditional_result
   by exact_rational
 
@@ -32,14 +39,18 @@ claim triplet_radiative_recoil_scale: 8.09 MHz < positronium_radiative_recoil_1s
   expect conditional_result
   by exact_rational
 
-assumption regime.positronium_remove_leading_annihilation: RegimeApproximation "Remove the leading real energy shift from virtual one-photon annihilation and refit the common frequency scale at fixed α to Fee et al. Hold all other dimensionless QED coefficients fixed. Assume the assigned lines and experimental corrections, including Stark, Zeeman and interference corrections, remain applicable."
+assumption regime.positronium_remove_leading_annihilation: RegimeApproximation
+    "Remove the leading real energy shift from virtual one-photon annihilation and refit the common frequency scale at fixed α to Fee et al. Hold all other dimensionless QED coefficients fixed. Assume the assigned lines and experimental corrections, including Stark, Zeeman and interference corrections, remain applicable."
 
 -- At fixed α the energies scale linearly with cR∞. Freeing that scale allows
 -- the Fee frequency to set it in this example. The omitted term reverses the
 -- microwave level order and the comparison uses the positive resonance frequency.
-def no_annihilation_optical_reference: MHz = positronium_coulomb_interval(positronium_rydberg_reference, 1 / 2) + positronium_optical_correction(positronium_rydberg_reference, 0, 1)
+def no_annihilation_optical_reference: MHz =
+    positronium_coulomb_interval(positronium_rydberg_reference, 1 / 2)
+        + positronium_optical_correction(positronium_rydberg_reference, 0, 1)
 
-def no_annihilation_microwave_reference: MHz = -positronium_signed_microwave(positronium_rydberg_reference, 0, 1)
+def no_annihilation_microwave_reference: MHz =
+    -positronium_signed_microwave(positronium_rydberg_reference, 0, 1)
 
 claim no_annihilation_microwave_is_positive: no_annihilation_microwave_reference > 0 MHz
   assuming regime.positronium_remove_leading_annihilation
@@ -53,8 +64,12 @@ prediction optical_refit_at_fee: positronium.triplet_1s2s {
 }
 
 prediction microwave_after_fee_refit: positronium.triplet_2s2p2 {
-  value fee_1993_positronium_triplet * (no_annihilation_microwave_reference / no_annihilation_optical_reference)
-  assuming ontology.positronium_equal_masses, calibration.positronium_2018_constants, regime.positronium_qed_orders, regime.positronium_remove_leading_annihilation
+  value fee_1993_positronium_triplet
+      * (no_annihilation_microwave_reference / no_annihilation_optical_reference)
+  assuming ontology.positronium_equal_masses,
+      calibration.positronium_2018_constants,
+      regime.positronium_qed_orders,
+      regime.positronium_remove_leading_annihilation
   derived from fee_1993_positronium_triplet
 }
 

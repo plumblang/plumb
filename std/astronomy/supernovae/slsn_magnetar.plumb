@@ -15,47 +15,75 @@ roles slsn_magnetar {
   floor_temperature: K "Photosphere temperature once the photosphere recedes"
 }
 
-assumption ontology.slsn_vacuum_dipole: PhysicalOntology "Use a 1.4 solar mass neutron star, a vacuum dipole with the perpendicular field convention of Nicholl et al., and full thermalization of the released energy."
+assumption ontology.slsn_vacuum_dipole: PhysicalOntology
+    "Use a 1.4 solar mass neutron star, a vacuum dipole with the perpendicular field convention of Nicholl et al., and full thermalization of the released energy."
 
-assumption regime.slsn_grey_diffusion: RegimeApproximation "Use one-zone Arnett diffusion with constant grey opacity, a homologous ejecta velocity and the diffusion constant 13.7. Neglect high-energy leakage over the modeled phases."
+assumption regime.slsn_grey_diffusion: RegimeApproximation
+    "Use one-zone Arnett diffusion with constant grey opacity, a homologous ejecta velocity and the diffusion constant 13.7. Neglect high-energy leakage over the modeled phases."
 
-assumption regime.slsn_blackbody_400: RegimeApproximation "Use a spherical blackbody with photospheric speed equal to ejecta speed until the temperature floor, then recede at fixed temperature while conserving bolometric luminosity. Use a photon-counting AB top hat from 360 to 440 nm, following Inserra et al. (2018), doi:10.3847/1538-4357/aaaaaa."
+assumption regime.slsn_blackbody_400: RegimeApproximation
+    "Use a spherical blackbody with photospheric speed equal to ejecta speed until the temperature floor, then recede at fixed temperature while conserving bolometric luminosity. Use a photon-counting AB top hat from 360 to 440 nm, following Inserra et al. (2018), doi:10.3847/1538-4357/aaaaaa."
 
-assumption regime.slsn_unimodal_peak: RegimeApproximation "Require a single 400 nm maximum between 1.2 and 1.5 diffusion times, so a certified sign change of the magnitude slope locates it."
+assumption regime.slsn_unimodal_peak: RegimeApproximation
+    "Require a single 400 nm maximum between 1.2 and 1.5 diffusion times, so a certified sign change of the magnitude slope locates it."
 
-assumption numeric.slsn_peak_phase: NumericalApproximation "Report the photometry at a phase certified to lie within 0.001 rest-frame days of the 400 nm maximum. The reported peak magnitude, and the magnitude 30 days later, then differ from those at the maximum by at most 0.001 d times the largest absolute magnitude slope within 0.001 d of the maximum, or of the phase 30 days after it. The rules do not apply this shift; a comparison carries it as a bounded systematic."
+assumption numeric.slsn_peak_phase: NumericalApproximation
+    "Report the photometry at a phase certified to lie within 0.001 rest-frame days of the 400 nm maximum. The reported peak magnitude, and the magnitude 30 days later, then differ from those at the maximum by at most 0.001 d times the largest absolute magnitude slope within 0.001 d of the maximum, or of the phase 30 days after it. The rules do not apply this shift; a comparison carries it as a bounded systematic."
 
-assumptions slsn_magnetar_model = ontology.slsn_vacuum_dipole, regime.slsn_grey_diffusion, regime.slsn_blackbody_400, regime.slsn_unimodal_peak, numeric.slsn_peak_phase
+assumptions slsn_magnetar_model = ontology.slsn_vacuum_dipole,
+    regime.slsn_grey_diffusion,
+    regime.slsn_blackbody_400,
+    regime.slsn_unimodal_peak,
+    numeric.slsn_peak_phase
 
 def slsn_rotational_energy(period: ms): J = 2.6e52 erg * (period / 1 ms)^-2
 
-def slsn_spin_down_time(period: ms, field: gauss): s = 1.3e5 s * (period / 1 ms)^2 / (field / 1e14 gauss)^2
+def slsn_spin_down_time(period: ms, field: gauss): s =
+    1.3e5 s * (period / 1 ms)^2 / (field / 1e14 gauss)^2
 
-def slsn_spin_down_luminosity(t: d, energy: J, spin_time: s): W = energy / spin_time / (1 + t / spin_time)^2
+def slsn_spin_down_luminosity(t: d, energy: J, spin_time: s): W =
+    energy / spin_time / (1 + t / spin_time)^2
 
-def slsn_diffusion_time(ejecta: Msun, speed: km/s, kappa: cm^2/g): s = sqrt(2 * kappa * ejecta / (13.7 * c * speed))
+def slsn_diffusion_time(ejecta: Msun, speed: km/s, kappa: cm^2/g): s =
+    sqrt(2 * kappa * ejecta / (13.7 * c * speed))
 
 -- Integrate over u=t'/t to keep the exponential nonpositive and the
 -- quadrature dimensionless. The leakage factor is set to unity.
-def slsn_diffusion_kernel(t: d, spin_time: s, diffusion: s): Dimensionless = let y2 = (t / diffusion)^2 in integral(u in range(0, 1), u * exp(y2 * (u^2 - 1)) / (1 + u * t / spin_time)^2)
+def slsn_diffusion_kernel(t: d, spin_time: s, diffusion: s): Dimensionless =
+    let y2 = (t / diffusion)^2 in
+    integral(u in range(0, 1), u * exp(y2 * (u^2 - 1)) / (1 + u * t / spin_time)^2)
 
-def slsn_diffused_luminosity(t: d, energy: J, spin_time: s, diffusion: s): W = energy / spin_time * 2 * (t / diffusion)^2 * slsn_diffusion_kernel(t, spin_time, diffusion)
+def slsn_diffused_luminosity(t: d, energy: J, spin_time: s, diffusion: s): W =
+    energy / spin_time * 2 * (t / diffusion)^2 * slsn_diffusion_kernel(t, spin_time, diffusion)
 
-def slsn_blackbody_temperature(lum: W, radius: m): K = (lum / (4 * pi * sigma_SB * radius^2))^(1 / 4)
+def slsn_blackbody_temperature(lum: W, radius: m): K =
+    (lum / (4 * pi * sigma_SB * radius^2))^(1 / 4)
 
 -- Photon-counting 360–440 nm top hat over a Planck spectrum, with x = wavelength / 400 nm.
-def slsn_400_photon_integral(temperature: K): Dimensionless = integral(x in range(0.9, 1.1), 1 / (x^4 * (exp(h * c / (x * 400 nm * k_B * temperature)) - 1)))
+def slsn_400_photon_integral(temperature: K): Dimensionless =
+    integral(x in range(0.9, 1.1), 1 / (x^4 * (exp(h * c / (x * 400 nm * k_B * temperature)) - 1)))
 
 -- Logarithmic temperature derivative T dB/dT / B of the 400 nm band integral.
 def slsn_400_temperature_response(temperature: K): Dimensionless =
-  let a = h * c / (400 nm * k_B * temperature) in
-  integral(x in range(0.9, 1.1), a / x / (x^4 * (2 * cosh(a / x) - 2))) / integral(x in range(0.9, 1.1), 1 / (x^4 * (exp(a / x) - 1)))
+    let a = h * c / (400 nm * k_B * temperature) in
+    integral(x in range(0.9, 1.1), a / x / (x^4 * (2 * cosh(a / x) - 2)))
+        / integral(x in range(0.9, 1.1), 1 / (x^4 * (exp(a / x) - 1)))
 
 def slsn_400_ab_magnitude(t: d, energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): mag =
-  let lum = slsn_diffused_luminosity(t, energy, spin_time, diffusion) in
-  let temperature = max(floor, slsn_blackbody_temperature(lum, speed * t)) in
-  let radius_squared = lum / (4 * pi * sigma_SB * temperature^4) in
-  ab_magnitude(pi * radius_squared / (10 pc)^2 * 2 * h * c / (400 nm)^3 * slsn_400_photon_integral(temperature) / ln(11 / 9))
+    let lum = slsn_diffused_luminosity(t, energy, spin_time, diffusion) in
+    let temperature = max(floor, slsn_blackbody_temperature(lum, speed * t)) in
+    let radius_squared = lum / (4 * pi * sigma_SB * temperature^4) in
+    ab_magnitude(
+        pi
+            * radius_squared
+            / (10 pc)^2
+            * 2
+            * h
+            * c
+            / (400 nm)^3
+            * slsn_400_photon_integral(temperature)
+            / ln(11 / 9)
+    )
 
 -- Time derivative of slsn_400_ab_magnitude. Diffusion gives
 -- dL/dt = 2 t (L_in - L) / diffusion^2 exactly. Above the floor the
@@ -63,57 +91,135 @@ def slsn_400_ab_magnitude(t: d, energy: J, spin_time: s, diffusion: s, speed: km
 -- band responds through slsn_400_temperature_response. On the floor only the
 -- luminosity changes.
 def slsn_400_ab_slope(t: d, energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): mag/d =
-  let kernel = slsn_diffusion_kernel(t, spin_time, diffusion) in
-  let log_slope = 2 * t / diffusion^2 * (slsn_spin_down_luminosity(t, energy, spin_time) / (energy / spin_time * 2 * (t / diffusion)^2 * kernel) - 1) in
-  let hot = slsn_blackbody_temperature(energy / spin_time * 2 * kernel, speed * diffusion) in
-  -2.5 mag / ln(10) * (2 / t + (if hot > floor then slsn_400_temperature_response(hot) / 4 else 1) * (log_slope - 2 / t))
+    let kernel = slsn_diffusion_kernel(t, spin_time, diffusion) in
+    let log_slope = 2
+        * t
+        / diffusion^2
+        * (
+            slsn_spin_down_luminosity(t, energy, spin_time)
+                / (energy / spin_time * 2 * (t / diffusion)^2 * kernel)
+                - 1
+        ) in
+    let hot = slsn_blackbody_temperature(energy / spin_time * 2 * kernel, speed * diffusion) in
+    -2.5 mag
+        / ln(10)
+        * (
+            2 / t
+                + (if hot > floor then slsn_400_temperature_response(hot) / 4 else 1)
+                    * (log_slope - 2 / t)
+        )
 
-def slsn_halve(phase: d, lower: d, step: d): d = if phase < lower + step then lower else lower + step
+def slsn_halve(phase: d, lower: d, step: d): d =
+    if phase < lower + step then lower else lower + step
 
-def slsn_halve4(phase: d, lower: d, width: d): d = slsn_halve(phase, slsn_halve(phase, slsn_halve(phase, slsn_halve(phase, lower, width / 2), width / 4), width / 8), width / 16)
+def slsn_halve4(phase: d, lower: d, width: d): d =
+    slsn_halve(
+        phase,
+        slsn_halve(
+            phase,
+            slsn_halve(phase, slsn_halve(phase, lower, width / 2), width / 4),
+            width / 8
+        ),
+        width / 16
+    )
 
 -- Round a proposed phase down to the grid of 2^22 steps across [lower, lower + width],
 -- so later quadratures run at exact points. Comparisons cannot yet certify the
 -- sign of the slope's derivative, so certified_root cannot replace the grid.
 def slsn_phase_grid(phase: d, lower: d, width: d): d =
-  let g4 = slsn_halve4(phase, lower, width) in
-  let g8 = slsn_halve4(phase, g4, width / 16) in
-  let g12 = slsn_halve4(phase, g8, width / 256) in
-  let g16 = slsn_halve4(phase, g12, width / 4096) in
-  let g20 = slsn_halve4(phase, g16, width / 65536) in
-  slsn_halve(phase, slsn_halve(phase, g20, width / 2097152), width / 4194304)
+    let g4 = slsn_halve4(phase, lower, width) in
+    let g8 = slsn_halve4(phase, g4, width / 16) in
+    let g12 = slsn_halve4(phase, g8, width / 256) in
+    let g16 = slsn_halve4(phase, g12, width / 4096) in
+    let g20 = slsn_halve4(phase, g16, width / 65536) in
+    slsn_halve(phase, slsn_halve(phase, g20, width / 2097152), width / 4194304)
 
-def slsn_secant(a: d, slope_a: mag/d, b: d, slope_b: mag/d): d = b - slope_b * (b - a) / (slope_b - slope_a)
+def slsn_secant(a: d, slope_a: mag/d, b: d, slope_b: mag/d): d =
+    b - slope_b * (b - a) / (slope_b - slope_a)
 
 -- A maximum lies within 0.001 d of the phase when the slope is negative
 -- 0.001 d before it and positive 0.001 d after it.
-def slsn_bracketed_maximum(phase: d, energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): d
-  when slsn_400_ab_slope(phase - 0.001 d, energy, spin_time, diffusion, speed, floor) < 0 mag/d < slsn_400_ab_slope(phase + 0.001 d, energy, spin_time, diffusion, speed, floor) =
-  phase
+def slsn_bracketed_maximum(phase: d, energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): d when slsn_400_ab_slope(
+    phase - 0.001 d,
+    energy,
+    spin_time,
+    diffusion,
+    speed,
+    floor
+)
+    < 0 mag/d
+    < slsn_400_ab_slope(phase + 0.001 d, energy, spin_time, diffusion, speed, floor) =
+    phase
 
 -- Require the magnitude slope to change sign between 6/5 and 3/2 diffusion
 -- times. Three secant steps from there propose the maximum on the phase grid.
-def slsn_peak_phase(energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): d
-  when slsn_400_ab_slope(6 / 5 * diffusion, energy, spin_time, diffusion, speed, floor) < 0 mag/d < slsn_400_ab_slope(3 / 2 * diffusion, energy, spin_time, diffusion, speed, floor) =
-  let t0 = 6 / 5 * diffusion in
-  let s0 = slsn_400_ab_slope(t0, energy, spin_time, diffusion, speed, floor) in
-  let t1 = 3 / 2 * diffusion in
-  let s1 = slsn_400_ab_slope(t1, energy, spin_time, diffusion, speed, floor) in
-  let t2 = slsn_phase_grid(slsn_secant(t0, s0, t1, s1), diffusion / 2, 2 * diffusion) in
-  let s2 = slsn_400_ab_slope(t2, energy, spin_time, diffusion, speed, floor) in
-  let t3 = slsn_phase_grid(slsn_secant(t1, s1, t2, s2), diffusion / 2, 2 * diffusion) in
-  let s3 = slsn_400_ab_slope(t3, energy, spin_time, diffusion, speed, floor) in
-  slsn_bracketed_maximum(slsn_phase_grid(slsn_secant(t2, s2, t3, s3), diffusion / 2, 2 * diffusion), energy, spin_time, diffusion, speed, floor)
+def slsn_peak_phase(energy: J, spin_time: s, diffusion: s, speed: km/s, floor: K): d when slsn_400_ab_slope(
+    6 / 5 * diffusion,
+    energy,
+    spin_time,
+    diffusion,
+    speed,
+    floor
+)
+    < 0 mag/d
+    < slsn_400_ab_slope(3 / 2 * diffusion, energy, spin_time, diffusion, speed, floor) =
+    let t0 = 6 / 5 * diffusion in
+    let s0 = slsn_400_ab_slope(t0, energy, spin_time, diffusion, speed, floor) in
+    let t1 = 3 / 2 * diffusion in
+    let s1 = slsn_400_ab_slope(t1, energy, spin_time, diffusion, speed, floor) in
+    let t2 = slsn_phase_grid(slsn_secant(t0, s0, t1, s1), diffusion / 2, 2 * diffusion) in
+    let s2 = slsn_400_ab_slope(t2, energy, spin_time, diffusion, speed, floor) in
+    let t3 = slsn_phase_grid(slsn_secant(t1, s1, t2, s2), diffusion / 2, 2 * diffusion) in
+    let s3 = slsn_400_ab_slope(t3, energy, spin_time, diffusion, speed, floor) in
+    slsn_bracketed_maximum(
+        slsn_phase_grid(slsn_secant(t2, s2, t3, s3), diffusion / 2, 2 * diffusion),
+        energy,
+        spin_time,
+        diffusion,
+        speed,
+        floor
+    )
 
 -- Photometry calls the certified phase rather than reading a role, so a
 -- predicted peak phase cannot stand in for the certificate.
-def slsn_certified_phase(period: ms, field: gauss, ejecta: Msun, speed: km/s, kappa: cm^2/g, floor: K): d = slsn_peak_phase(slsn_rotational_energy(period), slsn_spin_down_time(period, field), slsn_diffusion_time(ejecta, speed, kappa), speed, floor)
+def slsn_certified_phase(period: ms, field: gauss, ejecta: Msun, speed: km/s, kappa: cm^2/g, floor: K): d =
+    slsn_peak_phase(
+        slsn_rotational_energy(period),
+        slsn_spin_down_time(period, field),
+        slsn_diffusion_time(ejecta, speed, kappa),
+        speed,
+        floor
+    )
 
-def slsn_certified_peak_400(period: ms, field: gauss, ejecta: Msun, speed: km/s, kappa: cm^2/g, floor: K): mag = slsn_400_ab_magnitude(slsn_certified_phase(period, field, ejecta, speed, kappa, floor), slsn_rotational_energy(period), slsn_spin_down_time(period, field), slsn_diffusion_time(ejecta, speed, kappa), speed, floor)
+def slsn_certified_peak_400(period: ms, field: gauss, ejecta: Msun, speed: km/s, kappa: cm^2/g, floor: K): mag =
+    slsn_400_ab_magnitude(
+        slsn_certified_phase(period, field, ejecta, speed, kappa, floor),
+        slsn_rotational_energy(period),
+        slsn_spin_down_time(period, field),
+        slsn_diffusion_time(ejecta, speed, kappa),
+        speed,
+        floor
+    )
 
-def slsn_certified_decline_400(period: ms, field: gauss, ejecta: Msun, speed: km/s, kappa: cm^2/g, floor: K): mag = slsn_400_ab_magnitude(slsn_certified_phase(period, field, ejecta, speed, kappa, floor) + 30 d, slsn_rotational_energy(period), slsn_spin_down_time(period, field), slsn_diffusion_time(ejecta, speed, kappa), speed, floor) - slsn_certified_peak_400(period, field, ejecta, speed, kappa, floor)
+def slsn_certified_decline_400(period: ms, field: gauss, ejecta: Msun, speed: km/s, kappa: cm^2/g, floor: K): mag =
+    slsn_400_ab_magnitude(
+        slsn_certified_phase(period, field, ejecta, speed, kappa, floor) + 30 d,
+        slsn_rotational_energy(period),
+        slsn_spin_down_time(period, field),
+        slsn_diffusion_time(ejecta, speed, kappa),
+        speed,
+        floor
+    )
+        - slsn_certified_peak_400(period, field, ejecta, speed, kappa, floor)
 
-rule slsn_magnetar_photometry: (slsn_magnetar.spin_period, slsn_magnetar.dipole_perpendicular, slsn_magnetar.ejecta_mass, slsn_magnetar.ejecta_speed, slsn_magnetar.opacity, slsn_magnetar.floor_temperature) -> slsn.peak_phase, slsn.peak_400, slsn.decline_400
+rule slsn_magnetar_photometry: (
+    slsn_magnetar.spin_period,
+    slsn_magnetar.dipole_perpendicular,
+    slsn_magnetar.ejecta_mass,
+    slsn_magnetar.ejecta_speed,
+    slsn_magnetar.opacity,
+    slsn_magnetar.floor_temperature
+) -> slsn.peak_phase, slsn.peak_400, slsn.decline_400
   requires slsn_magnetar_model
   valid when spin_period > 0 ms
   valid when dipole_perpendicular > 0 gauss
@@ -122,7 +228,31 @@ rule slsn_magnetar_photometry: (slsn_magnetar.spin_period, slsn_magnetar.dipole_
   valid when opacity > 0 cm^2/g
   valid when floor_temperature > 0 K
   {
-    slsn.peak_phase = slsn_certified_phase(spin_period, dipole_perpendicular, ejecta_mass, ejecta_speed, opacity, floor_temperature)
-    slsn.peak_400 = slsn_certified_peak_400(spin_period, dipole_perpendicular, ejecta_mass, ejecta_speed, opacity, floor_temperature)
-    slsn.decline_400 = slsn_certified_decline_400(spin_period, dipole_perpendicular, ejecta_mass, ejecta_speed, opacity, floor_temperature)
+    slsn.peak_phase =
+        slsn_certified_phase(
+            spin_period,
+            dipole_perpendicular,
+            ejecta_mass,
+            ejecta_speed,
+            opacity,
+            floor_temperature
+        )
+    slsn.peak_400 =
+        slsn_certified_peak_400(
+            spin_period,
+            dipole_perpendicular,
+            ejecta_mass,
+            ejecta_speed,
+            opacity,
+            floor_temperature
+        )
+    slsn.decline_400 =
+        slsn_certified_decline_400(
+            spin_period,
+            dipole_perpendicular,
+            ejecta_mass,
+            ejecta_speed,
+            opacity,
+            floor_temperature
+        )
   }

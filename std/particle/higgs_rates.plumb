@@ -2,30 +2,40 @@
 roles higgs {
   ggf_diphoton_strength "Ratio of ggF production times diphoton branching fraction to the SM"
   vbf_diphoton_strength "Ratio of VBF production times diphoton branching fraction to the SM"
-  cms_diphoton_profile_q "Observed CMS diphoton profile likelihood ratio statistic in the effective-coupling plane"
+  cms_diphoton_profile_q
+      "Observed CMS diphoton profile likelihood ratio statistic in the effective-coupling plane"
 }
 
 assumptions PhysicalOntology {
-  ontology.higgs_effective_loops_only "Only the effective Hgg and diphoton couplings vary. The remaining SM production and partial decay rates are fixed."
-  ontology.higgs_no_exotic_width "The Higgs total width sums over SM final states with their modified partial widths."
+  ontology.higgs_effective_loops_only
+      "Only the effective Hgg and diphoton couplings vary. The remaining SM production and partial decay rates are fixed."
+  ontology.higgs_no_exotic_width
+      "The Higgs total width sums over SM final states with their modified partial widths."
 }
 
 assumptions RegimeApproximation {
-  regime.higgs_narrow_on_shell "One narrow spin-zero Higgs resonance with factorizable on-shell production and decay"
-  regime.cms_diphoton_template_response "At fixed m_H = 125.38 GeV, the rescaled SM templates preserve the CMS signal shapes, category acceptances and efficiencies."
-  regime.higgs_rounded_branching_weights "Use the rounded SM gluon and diphoton branching fractions in CMS EPJC 79 (2019) 421 Table 6 for the rate illustration."
+  regime.higgs_narrow_on_shell
+      "One narrow spin-zero Higgs resonance with factorizable on-shell production and decay"
+  regime.cms_diphoton_template_response
+      "At fixed m_H = 125.38 GeV, the rescaled SM templates preserve the CMS signal shapes, category acceptances and efficiencies."
+  regime.higgs_rounded_branching_weights
+      "Use the rounded SM gluon and diphoton branching fractions in CMS EPJC 79 (2019) 421 Table 6 for the rate illustration."
 }
 
-assumption stat.cms_diphoton_profile_likelihood: StatisticalModel "Profile the CMS diphoton likelihood at fixed effective couplings, using the published two-parameter confidence region."
+assumption stat.cms_diphoton_profile_likelihood: StatisticalModel
+    "Profile the CMS diphoton likelihood at fixed effective couplings, using the published two-parameter confidence region."
 
-assumption stat.cms_diphoton_tabulated_ordinate: StatisticalModel "Use each released profile likelihood ordinate at its tabulated precision as a fixed lookup value in the CMS confidence-set test."
+assumption stat.cms_diphoton_tabulated_ordinate: StatisticalModel
+    "Use each released profile likelihood ordinate at its tabulated precision as a fixed lookup value in the CMS confidence-set test."
 
 -- CMS, Eur. Phys. J. C 79 (2019) 421, doi:10.1140/epjc/s10052-019-6909-y, Eqs. (5)–(6).
 -- Table 6 gives rounded SM branching fractions of 0.08 for gg and 0.0023 for gamma gamma.
 -- Normalize the unaffected partial widths by their complement so the SM point gives exactly one.
-def higgs_effective_width_ratio(kappa_g, kappa_gamma): Dimensionless = 1 + 0.08 * (kappa_g^2 - 1) + 0.0023 * (kappa_gamma^2 - 1)
+def higgs_effective_width_ratio(kappa_g, kappa_gamma): Dimensionless =
+    1 + 0.08 * (kappa_g^2 - 1) + 0.0023 * (kappa_gamma^2 - 1)
 
-def higgs_diphoton_strength(production_ratio, kappa_gamma, width_ratio): Dimensionless = production_ratio * kappa_gamma^2 / width_ratio
+def higgs_diphoton_strength(production_ratio, kappa_gamma, width_ratio): Dimensionless =
+    production_ratio * kappa_gamma^2 / width_ratio
 
 -- CMS, JHEP 07 (2021) 027, doi:10.1007/JHEP07(2021)027, arXiv:2103.06956v2,
 -- Sections 7 and 9.3, Eq. (1) and Figure 22 (lower panel).
@@ -44,7 +54,10 @@ inference cms_diphoton_observed_profile: Vector[cms_diphoton_scan_axes, Dimensio
   value cms_diphoton_scan["q"]
   noise none assuming stat.cms_diphoton_tabulated_ordinate
   derived from benchmark.cms_hig_19_015_diphoton_likelihood
-  conditioned on cms_diphoton_profile_extraction requires ontology.higgs_effective_loops_only, ontology.higgs_no_exotic_width, regime.higgs_narrow_on_shell, regime.cms_diphoton_template_response
+  conditioned on cms_diphoton_profile_extraction requires ontology.higgs_effective_loops_only,
+      ontology.higgs_no_exotic_width,
+      regime.higgs_narrow_on_shell,
+      regime.cms_diphoton_template_response
 }
 
 -- CMS Section 7 defines q < 5.99. The validity premise excludes equality
@@ -54,15 +67,22 @@ def cms_diphoton_q95: Dimensionless = 5.99
 -- The coordinates supplied by `at` must select exactly one published node.
 inference cms_diphoton_95_cutoff: Vector[cms_diphoton_scan_axes, Dimensionless] {
   value cms_diphoton_q95
-  select mask covariate cms_diphoton_scan["kappa_gamma"] == kappa_gamma and cms_diphoton_scan["kappa_g"] == kappa_g
+  select mask covariate cms_diphoton_scan["kappa_gamma"] == kappa_gamma
+      and cms_diphoton_scan["kappa_g"] == kappa_g
   noise published_limit(confidence = 0.95) assuming stat.cms_diphoton_profile_likelihood
-  conditioned on cms_diphoton_effective_coupling_fit requires ontology.higgs_effective_loops_only, ontology.higgs_no_exotic_width, regime.higgs_narrow_on_shell, regime.cms_diphoton_template_response valid when predicted >= 0 and predicted != cms_diphoton_q95
+  conditioned on cms_diphoton_effective_coupling_fit requires ontology.higgs_effective_loops_only,
+      ontology.higgs_no_exotic_width,
+      regime.higgs_narrow_on_shell,
+      regime.cms_diphoton_template_response valid when predicted >= 0
+      and predicted != cms_diphoton_q95
 }
 
 theory effective_diphoton_rates {
   kappa_g
   kappa_gamma
-  assume ontology.higgs_effective_loops_only, ontology.higgs_no_exotic_width, regime.higgs_narrow_on_shell
+  assume ontology.higgs_effective_loops_only,
+      ontology.higgs_no_exotic_width,
+      regime.higgs_narrow_on_shell
   def width_ratio = higgs_effective_width_ratio(kappa_g, kappa_gamma)
   predict higgs.ggf_diphoton_strength = higgs_diphoton_strength(kappa_g^2, kappa_gamma, width_ratio)
     assuming regime.higgs_rounded_branching_weights

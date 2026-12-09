@@ -54,16 +54,19 @@ inference delta_a_mu_wp25: lepton.delta_a_mu {
   conditioned on wp25 requires stat.wp25_lattice_hvp
 }
 
-convention m_mu_energy: MeV = 105.6583755 MeV "CODATA 2022 muon mass energy equivalent; adopted point for the one-loop benchmark."
+convention m_mu_energy: MeV = 105.6583755 MeV
+    "CODATA 2022 muon mass energy equivalent; adopted point for the one-loop benchmark."
 
 -- Escudero et al., JHEP 03 (2019) 071, Eq. (2.4), pure vector coupling.
 -- Positive mediator mass. For m_med -> 0, the weight tends to 2 z almost everywhere
 -- and is bounded by 2 z. Its integral tends to one by dominated convergence.
-def vector_loop_weight(z, m_med: MeV): Dimensionless = 2 * z * (1 - z)^2 / ((1 - z)^2 + z * (m_med / m_mu_energy)^2)
+def vector_loop_weight(z, m_med: MeV): Dimensionless =
+    2 * z * (1 - z)^2 / ((1 - z)^2 + z * (m_med / m_mu_energy)^2)
 
 def delta_a_mu_vector_light(g): Dimensionless = g^2 / (8 * pi^2)
 
-def delta_a_mu_vector(g, m_med: MeV): Dimensionless = delta_a_mu_vector_light(g) * integral(z in range(0, 1), vector_loop_weight(z, m_med))
+def delta_a_mu_vector(g, m_med: MeV): Dimensionless =
+    delta_a_mu_vector_light(g) * integral(z in range(0, 1), vector_loop_weight(z, m_med))
 
 claim vector_massless_weight: integral(z in range(0, 1), 2 * z) == 1
   expect conditional_result

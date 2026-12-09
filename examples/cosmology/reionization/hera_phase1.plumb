@@ -46,7 +46,8 @@ compare band_centre_lacks_window: hera_2023_power_limit_band2_c ~ point_power_on
   expect blocked missing_bridge
   by exclusion_contour
 
-compare two_marginal_limits: hera_2023_power_limit_band1_d, hera_2023_power_limit_band2_c ~ hera_scaled_fluctuations
+compare two_marginal_limits: hera_2023_power_limit_band1_d,
+    hera_2023_power_limit_band2_c ~ hera_scaled_fluctuations
   at amplitude = 1, band1_d_reference = 1000e-6 K^2, band2_c_reference = 200e-6 K^2
   assuming calibration.hera_band1_d_window, calibration.hera_band2_c_window
   expect blocked unknown_dataset_dependence

@@ -9,7 +9,8 @@ import std.core (c, hbar)
 roles freezeout {
   omega_chi_h2 "Present physical density of the candidate thermal relic."
   s_wave_sigma_v_fo: cm^3/s "Constant s-wave annihilation rate coefficient at chemical freeze-out."
-  p_wave_sigma_v_fo: cm^3/s "Thermally averaged pure p-wave annihilation rate coefficient at chemical freeze-out."
+  p_wave_sigma_v_fo: cm^3/s
+      "Thermally averaged pure p-wave annihilation rate coefficient at chemical freeze-out."
   p_wave_coefficient: cm^3/s "Coefficient b in sigma v = b (v_rel/c)^2."
   x_f "Ratio of particle mass to bath temperature at freeze-out in natural units."
   dwarf_v2 "Mean squared relative speed in a specified dwarf, in units of c^2."
@@ -25,23 +26,33 @@ roles bottom_portal {
   s_wave_rate: cm^3/s "Leading low-velocity chi chi to bottom-pair rate."
 }
 
-assumption ontology.real_scalar_bottom_portal: PhysicalOntology "A stable real scalar chi couples to a CP-even scalar S by -A S chi^2/2, with -y_b S b-bar b as its only tree-level Standard Model interaction. Retain only the tree-level bottom-pair annihilation channel and drop loop-induced annihilation and additional dark-sector particles."
+assumption ontology.real_scalar_bottom_portal: PhysicalOntology
+    "A stable real scalar chi couples to a CP-even scalar S by -A S chi^2/2, with -y_b S b-bar b as its only tree-level Standard Model interaction. Retain only the tree-level bottom-pair annihilation channel and drop loop-induced annihilation and additional dark-sector particles."
 
-assumption regime.bottom_portal_off_resonance: RegimeApproximation "Use the nonrelativistic leading s-wave term and the tree-level propagator away from threshold and resonance. Width, thermal velocity corrections and loop corrections to annihilation are outside this benchmark."
+assumption regime.bottom_portal_off_resonance: RegimeApproximation
+    "Use the nonrelativistic leading s-wave term and the tree-level propagator away from threshold and resonance. Width, thermal velocity corrections and loop corrections to annihilation are outside this benchmark."
 
-assumption regime.bottom_scalar_nucleon_matching: RegimeApproximation "At small momentum transfer use the leading heavy-bottom-quark matching g_N = y_b m_N f_Tb / m_b. f_Tb = (2/27)(1 - sum_{u,d,s} f_Tq) at leading order. Use one isoscalar nucleon matrix element."
+assumption regime.bottom_scalar_nucleon_matching: RegimeApproximation
+    "At small momentum transfer use the leading heavy-bottom-quark matching g_N = y_b m_N f_Tb / m_b. f_Tb = (2/27)(1 - sum_{u,d,s} f_Tq) at leading order. Use one isoscalar nucleon matrix element."
 
-assumption regime.steigman_s_wave_freezeout: RegimeApproximation "Use Steigman, Dasgupta and Beacom's Eq. (25) fit for a self-conjugate relic in standard radiation domination and conserved entropy, with constant s-wave sigma v and no coannihilation. Limit the benchmark to masses through 1 TeV so nonrelativistic freeze-out occurs in the broken electroweak phase where the bottom vertex is defined."
+assumption regime.steigman_s_wave_freezeout: RegimeApproximation
+    "Use Steigman, Dasgupta and Beacom's Eq. (25) fit for a self-conjugate relic in standard radiation domination and conserved entropy, with constant s-wave sigma v and no coannihilation. Limit the benchmark to masses through 1 TeV so nonrelativistic freeze-out occurs in the broken electroweak phase where the bottom vertex is defined."
 
-assumption regime.pure_p_wave_freezeout: RegimeApproximation "Use a nonrelativistic Maxwell-Boltzmann relic with a pure p-wave law at freeze-out. The thermal relative-speed moment is 6/x_f."
+assumption regime.pure_p_wave_freezeout: RegimeApproximation
+    "Use a nonrelativistic Maxwell-Boltzmann relic with a pure p-wave law at freeze-out. The thermal relative-speed moment is 6/x_f."
 
-assumption regime.p_wave_dwarf_moment: RegimeApproximation "Use the local pairwise velocity moment of one dwarf for its pure p-wave rate. A velocity-weighted J-factor and likelihood for each dwarf are needed for a joint gamma-ray analysis."
+assumption regime.p_wave_dwarf_moment: RegimeApproximation
+    "Use the local pairwise velocity moment of one dwarf for its pure p-wave rate. A velocity-weighted J-factor and likelihood for each dwarf are needed for a joint gamma-ray analysis."
 
 -- Planck 2018 VI, A&A 641 A6 (2020), Table 2, Plik TT,TE,EE+lowE+lensing.
 inference planck_2018_thermal_cdm_density: freezeout.omega_chi_h2 = 0.12 +- 0.0012 {
   assuming stat.gaussian_compressed
   derived from planck_2018_base_lcdm_posterior
-  conditioned on planck_thermal_cdm requires ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
+  conditioned on planck_thermal_cdm requires ontology.cold_dark_matter,
+      regime.flat_lcdm_background,
+      ontology.planck_base_gravity,
+      ontology.standard_neutrinos_neff3046,
+      ontology.standard_bbn_recombination
 }
 
 -- Leading tree amplitudes for the stated Lagrangian. See the scalar-portal
@@ -53,18 +64,37 @@ def bottom_portal_mb = 4.18 GeV
 
 def bottom_portal_mn = 0.93892 GeV
 
-def bottom_portal_annihilation(m: GeV, mediator: GeV, a: GeV, y_b): cm^3/s = if mediator < 4 * m or abs(a) > 4 * mediator then 1 cm^3/s / 0 else let beta2 = 1 - (bottom_portal_mb / m)^2 in 3 / (4 * pi) * (hbar * c * a * y_b / (mediator^2 - 4 * m^2))^2 * beta2 * sqrt(beta2) * c
+def bottom_portal_annihilation(m: GeV, mediator: GeV, a: GeV, y_b): cm^3/s =
+    if mediator < 4 * m or abs(a) > 4 * mediator then
+        1 cm^3/s / 0
+    else
+        let beta2 = 1 - (bottom_portal_mb / m)^2 in
+        3 / (4 * pi) * (hbar * c * a * y_b / (mediator^2 - 4 * m^2))^2 * beta2 * sqrt(beta2) * c
 
-def bottom_portal_scattering(m: GeV, mediator: GeV, a: GeV, y_b, f_tb): cm^2 = let mu = m * bottom_portal_mn / (m + bottom_portal_mn) in (hbar * c * a * y_b * bottom_portal_mn * f_tb * mu / (bottom_portal_mb * m * mediator^2))^2 / (4 * pi)
+def bottom_portal_scattering(m: GeV, mediator: GeV, a: GeV, y_b, f_tb): cm^2 =
+    let mu = m * bottom_portal_mn / (m + bottom_portal_mn) in
+    (hbar * c * a * y_b * bottom_portal_mn * f_tb * mu / (bottom_portal_mb * m * mediator^2))^2
+        / (4 * pi)
 
-rule bottom_portal_to_s_wave: (bottom_portal.chi_mass, bottom_portal.mediator_mass, bottom_portal.trilinear, bottom_portal.bottom_yukawa) -> bottom_portal.s_wave_rate
+rule bottom_portal_to_s_wave: (
+    bottom_portal.chi_mass,
+    bottom_portal.mediator_mass,
+    bottom_portal.trilinear,
+    bottom_portal.bottom_yukawa
+) -> bottom_portal.s_wave_rate
   requires ontology.real_scalar_bottom_portal, regime.bottom_portal_off_resonance
   valid when chi_mass >= 10 GeV
   valid when bottom_yukawa >= -1
   valid when bottom_yukawa <= 1
   = bottom_portal_annihilation(chi_mass, mediator_mass, trilinear, bottom_yukawa)
 
-rule bottom_portal_to_nuclear_recoil: (bottom_portal.chi_mass, bottom_portal.mediator_mass, bottom_portal.trilinear, bottom_portal.bottom_yukawa, bottom_portal.bottom_form_factor) -> wimp.si_nucleon_cross_section
+rule bottom_portal_to_nuclear_recoil: (
+    bottom_portal.chi_mass,
+    bottom_portal.mediator_mass,
+    bottom_portal.trilinear,
+    bottom_portal.bottom_yukawa,
+    bottom_portal.bottom_form_factor
+) -> wimp.si_nucleon_cross_section
   requires ontology.real_scalar_bottom_portal, regime.bottom_scalar_nucleon_matching
   grants ontology.wimp_elastic_isoscalar_contact
   valid when chi_mass > 0 GeV
@@ -91,20 +121,29 @@ rule bottom_portal_dwarf_mass: (bottom_portal.chi_mass) -> annihilation.rest_ene
   = chi_mass
 
 -- Steigman et al., PRD 86, 023506 (2012), doi:10.1103/PhysRevD.86.023506, Eq. (25).
-rule freezeout_to_relic_density: (freezeout.s_wave_sigma_v_fo, bottom_portal.chi_mass) -> freezeout.omega_chi_h2
+rule freezeout_to_relic_density: (
+    freezeout.s_wave_sigma_v_fo,
+    bottom_portal.chi_mass
+) -> freezeout.omega_chi_h2
   requires regime.steigman_s_wave_freezeout, regime.separate_entropy_conservation
   valid when chi_mass <= 1000 GeV
   valid when s_wave_sigma_v_fo >= 1e-27 cm^3/s
   valid when s_wave_sigma_v_fo <= 1e-15 cm^3/s
   = let u = s_wave_sigma_v_fo / 1e-27 cm^3/s in (2 + 0.3 * ln(u) / ln(10)) / u
 
-rule p_wave_at_freezeout: (freezeout.p_wave_coefficient, freezeout.x_f) -> freezeout.p_wave_sigma_v_fo
+rule p_wave_at_freezeout: (
+    freezeout.p_wave_coefficient,
+    freezeout.x_f
+) -> freezeout.p_wave_sigma_v_fo
   requires regime.pure_p_wave_freezeout
   valid when p_wave_coefficient >= 0 cm^3/s
   valid when x_f >= 15
   = 6 * p_wave_coefficient / x_f
 
-rule p_wave_in_one_dwarf: (freezeout.p_wave_coefficient, freezeout.dwarf_v2) -> freezeout.dwarf_p_wave_rate
+rule p_wave_in_one_dwarf: (
+    freezeout.p_wave_coefficient,
+    freezeout.dwarf_v2
+) -> freezeout.dwarf_p_wave_rate
   requires regime.p_wave_dwarf_moment
   valid when p_wave_coefficient >= 0 cm^3/s
   valid when dwarf_v2 >= 0
@@ -117,7 +156,11 @@ theory bottom_scalar_thermal_relic {
   scalar_trilinear: GeV
   y_bottom
   f_bottom
-  assume ontology.real_scalar_bottom_portal, regime.bottom_portal_off_resonance, regime.bottom_scalar_nucleon_matching, regime.steigman_s_wave_freezeout, regime.separate_entropy_conservation
+  assume ontology.real_scalar_bottom_portal,
+      regime.bottom_portal_off_resonance,
+      regime.bottom_scalar_nucleon_matching,
+      regime.steigman_s_wave_freezeout,
+      regime.separate_entropy_conservation
   assume ontology.self_conjugate_halo_dm, regime.wimp_baxter_standard_halo
   predict bottom_portal.chi_mass = dark_mass
   predict bottom_portal.mediator_mass = mediator

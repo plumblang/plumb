@@ -4,7 +4,11 @@ claim dampe_2017_table_has_38_bins: sum(r in dampe_2017_table, 1) == 38
   expect conditional_result
   by exact_rational
 
-claim dampe_2017_window_has_28_bins: sum(r in dampe_2017_table, dampe_2017_fit_bin(r["energy_lo"], r["energy_hi"])) == 28
+claim dampe_2017_window_has_28_bins: sum(
+    r in dampe_2017_table,
+    dampe_2017_fit_bin(r["energy_lo"], r["energy_hi"])
+)
+    == 28
   expect conditional_result
   by exact_rational
 
@@ -12,7 +16,8 @@ claim dampe_2017_window_has_28_bins: sum(r in dampe_2017_table, dampe_2017_fit_b
 -- supply the strictly positive scale needed to form a squared residual.
 def dampe_2017_first_bin_printed_stat = dampe_2017_bin_stat(24 GeV, 27.5 GeV)
 
-claim dampe_2017_first_bin_positive_stat: exists sigma in (0 m^-2/s/GeV, inf), sigma == dampe_2017_first_bin_printed_stat
+claim dampe_2017_first_bin_positive_stat: exists sigma in (0 m^-2/s/GeV, inf),
+    sigma == dampe_2017_first_bin_printed_stat
   witness sigma = dampe_2017_first_bin_printed_stat
   expect blocked domain_violation
   by exact_witness
@@ -21,27 +26,47 @@ claim dampe_2017_first_bin_positive_stat: exists sigma in (0 m^-2/s/GeV, inf), s
 -- reference threshold (41.337) is used as a descriptive budget.
 def dampe_2017_shape_budget = 41.337
 
-claim dampe_2017_published_single: dampe_2017_stat_chi2(1.64e-4 m^-2/s/GeV, 3.13, 3.13, 914 GeV, 0.1) <= dampe_2017_shape_budget
-  assuming calibration.dampe_reported_scale, stat.dampe_statistical_only, regime.dampe_mean_energy_flux
+claim dampe_2017_published_single: dampe_2017_stat_chi2(
+    1.64e-4 m^-2/s/GeV,
+    3.13,
+    3.13,
+    914 GeV,
+    0.1
+)
+    <= dampe_2017_shape_budget
+  assuming calibration.dampe_reported_scale,
+      stat.dampe_statistical_only,
+      regime.dampe_mean_energy_flux
   expect conflict certified_enclosure
   by interval_enclosure
 
 -- DAMPE arXiv v1 TeX gives 0.1 as the smoothness, followed by a citation to ref. 38.
-claim dampe_2017_published_break: dampe_2017_stat_chi2(1.62e-4 m^-2/s/GeV, 3.09, 3.92, 914 GeV, 0.1) <= dampe_2017_shape_budget
-  assuming calibration.dampe_reported_scale, stat.dampe_statistical_only, regime.dampe_mean_energy_flux
+claim dampe_2017_published_break: dampe_2017_stat_chi2(1.62e-4 m^-2/s/GeV, 3.09, 3.92, 914 GeV, 0.1)
+    <= dampe_2017_shape_budget
+  assuming calibration.dampe_reported_scale,
+      stat.dampe_statistical_only,
+      regime.dampe_mean_energy_flux
   expect conditional_result
   by interval_enclosure
 
 -- Profile only one amplitude. The spectral indices, break energy and smoothness
 -- stay fixed at their published values. The published single-law shape exceeds
 -- the budget even after this normalization is free.
-claim dampe_2017_profiled_single: dampe_2017_profiled_chi2(3.13, 3.13, 914 GeV, 0.1) <= dampe_2017_shape_budget
-  assuming calibration.dampe_reported_scale, calibration.dampe_profiled_acceptance, stat.dampe_statistical_only, regime.dampe_mean_energy_flux
+claim dampe_2017_profiled_single: dampe_2017_profiled_chi2(3.13, 3.13, 914 GeV, 0.1)
+    <= dampe_2017_shape_budget
+  assuming calibration.dampe_reported_scale,
+      calibration.dampe_profiled_acceptance,
+      stat.dampe_statistical_only,
+      regime.dampe_mean_energy_flux
   expect conflict certified_enclosure
   by interval_enclosure
 
-claim dampe_2017_profiled_break: dampe_2017_profiled_chi2(3.09, 3.92, 914 GeV, 0.1) <= dampe_2017_shape_budget
-  assuming calibration.dampe_reported_scale, calibration.dampe_profiled_acceptance, stat.dampe_statistical_only, regime.dampe_mean_energy_flux
+claim dampe_2017_profiled_break: dampe_2017_profiled_chi2(3.09, 3.92, 914 GeV, 0.1)
+    <= dampe_2017_shape_budget
+  assuming calibration.dampe_reported_scale,
+      calibration.dampe_profiled_acceptance,
+      stat.dampe_statistical_only,
+      regime.dampe_mean_energy_flux
   expect conditional_result
   by interval_enclosure
 

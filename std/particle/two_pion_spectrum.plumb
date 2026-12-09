@@ -6,9 +6,12 @@
 import std.leptons (m_mu_energy)
 
 roles particle {
-  pipi_bare_cross_section_nb "Bare two-pion cross section divided by 1 nb, inclusive of final-state radiation."
-  pipi_cross_section_stat_covariance_nb2 "Statistical covariance of two two-pion cross sections divided by 1 nb^2."
-  besiii_pipi_lo_hvp_e10 "BESIII two-pion contribution to the muon anomaly at leading HVP order, scaled by 10^10."
+  pipi_bare_cross_section_nb
+      "Bare two-pion cross section divided by 1 nb, inclusive of final-state radiation."
+  pipi_cross_section_stat_covariance_nb2
+      "Statistical covariance of two two-pion cross sections divided by 1 nb^2."
+  besiii_pipi_lo_hvp_e10
+      "BESIII two-pion contribution to the muon anomaly at leading HVP order, scaled by 10^10."
 }
 
 artifact besiii_pipi_bin_axes: Axes
@@ -29,24 +32,50 @@ artifact besiii_pipi_stat_pairs: Table[Dimensionless, Dimensionless, Dimensionle
   axes besiii_pipi_pair_axes
   rows 1770
 
-assumption calibration.besiii_pipi_bare: CalibrationAndInstrument "BESIII ISR unfolding, vacuum-polarization removal and inclusive final-state radiation correction apply."
+assumption calibration.besiii_pipi_bare: CalibrationAndInstrument
+    "BESIII ISR unfolding, vacuum-polarization removal and inclusive final-state radiation correction apply."
 
-assumption regime.besiii_pipi_lo_hvp_midpoint: RegimeApproximation "Use the leading-order dispersion relation, sampling the QED kernel at each energy bin midpoint. Use the adopted muon rest energy. The within-bin spectrum is unresolved."
+assumption regime.besiii_pipi_lo_hvp_midpoint: RegimeApproximation
+    "Use the leading-order dispersion relation, sampling the QED kernel at each energy bin midpoint. Use the adopted muon rest energy. The within-bin spectrum is unresolved."
 
-assumption stat.besiii_pipi_stat_only: StatisticalModel "Use only the corrected BESIII joint statistical Gaussian covariance. The separately reported systematic uncertainty is excluded."
+assumption stat.besiii_pipi_stat_only: StatisticalModel
+    "Use only the corrected BESIII joint statistical Gaussian covariance. The separately reported systematic uncertainty is excluded."
 
 -- Eidelman and Jegerlehner, Z. Phys. C 67 (1995) 585–602, doi:10.1007/BF01553984, Eq. (5), for s/m_mu^2 > 4.
 -- s_ratio is s/(m_mu c^2)^2. The rationalized x avoids subtracting nearby numbers.
-def lo_hvp_kernel(s_ratio): Dimensionless = let beta = sqrt(1 - 4 / s_ratio) in let x = 4 / (s_ratio * (1 + beta)^2) in x^2 * (2 - x^2) / 2 + (1 + x^2) * (1 + x)^2 / x^2 * (ln(1 + x) - x + x^2 / 2) + (1 + x) / (1 - x) * x^2 * ln(x)
+def lo_hvp_kernel(s_ratio): Dimensionless =
+    let beta = sqrt(1 - 4 / s_ratio) in
+    let x = 4 / (s_ratio * (1 + beta)^2) in
+    x^2 * (2 - x^2) / 2
+        + (1 + x^2) * (1 + x)^2 / x^2 * (ln(1 + x) - x + x^2 / 2)
+        + (1 + x) / (1 - x) * x^2 * ln(x)
 
-def besiii_pipi_hvp_bin_weight(energy_lo: GeV, energy_hi: GeV): Dimensionless = let energy_mid = (energy_lo + energy_hi) / 2 in let s_ratio = (energy_mid / m_mu_energy)^2 in (energy_hi^2 - energy_lo^2) / (1 GeV)^2 * lo_hvp_kernel(s_ratio)
+def besiii_pipi_hvp_bin_weight(energy_lo: GeV, energy_hi: GeV): Dimensionless =
+    let energy_mid = (energy_lo + energy_hi) / 2 in
+    let s_ratio = (energy_mid / m_mu_energy)^2 in
+    (energy_hi^2 - energy_lo^2) / (1 GeV)^2 * lo_hvp_kernel(s_ratio)
 
 -- Convert the released lower edge to its one-based covariance coordinate.
 def besiii_pipi_bin_index(energy_lo: GeV): Dimensionless = (energy_lo / 1 GeV - 0.595) / 0.005
 
 -- Degree-five interpolation at one-based bins 1, 7, 21, 40, 54 and 60. Its error is checked
 -- against the QED kernel at every released bin center.
-def besiii_pipi_projection_weight(bin): Dimensionless = let t = (bin - 30) / 30 in 0.00004341261637647807 + t * (-7.10663757010898e-6 + t * (1.10539006183102e-6 + t * (-1.6345001623514e-7 + t * (2.315082905439e-8 - t * 2.84444639733e-9))))
+def besiii_pipi_projection_weight(bin): Dimensionless =
+    let t = (bin - 30) / 30 in
+    0.00004341261637647807
+        + t
+            * (
+                -7.10663757010898e-6
+                    + t
+                        * (
+                            1.10539006183102e-6
+                                + t
+                                    * (
+                                        -1.6345001623514e-7
+                                            + t * (2.315082905439e-8 - t * 2.84444639733e-9)
+                                    )
+                        )
+            )
 
 -- Convert nb to GeV^-2 using hbar*c before multiplying by the dispersion prefactor.
 def besiii_pipi_hvp_scale_e10: Dimensionless = 1e10 * 1e-37 m^2 / (hbar * c / 1 GeV)^2 / (4 * pi^3)
@@ -58,11 +87,16 @@ def besiii_pipi_weight_norm_limit: Dimensionless = 0.003
 def besiii_pipi_cov_entry_limit: Dimensionless = 1000
 
 -- For the off-diagonal matrix C, |w^T C w - v^T C v| <= max_ij |C_ij| * ||w-v||_1 * (2 ||w||_1 + ||w-v||_1).
-def besiii_pipi_hvp_variance_error_e20: Dimensionless = besiii_pipi_hvp_scale_e10^2 * besiii_pipi_cov_entry_limit * besiii_pipi_weight_error_limit * (2 * besiii_pipi_weight_norm_limit + besiii_pipi_weight_error_limit)
+def besiii_pipi_hvp_variance_error_e20: Dimensionless =
+    besiii_pipi_hvp_scale_e10^2
+        * besiii_pipi_cov_entry_limit
+        * besiii_pipi_weight_error_limit
+        * (2 * besiii_pipi_weight_norm_limit + besiii_pipi_weight_error_limit)
 
 -- BESIII 2016, doi:10.1016/j.physletb.2015.11.043, Table 4 caption. The
 -- corrigendum, Sec. 2, retains the 0.9% systematic across the 60 bins.
-assumption stat.besiii_pipi_shared_normalization: StatisticalModel "The 0.9% systematic is fully correlated across the 0.600–0.900 GeV window"
+assumption stat.besiii_pipi_shared_normalization: StatisticalModel
+    "The 0.9% systematic is fully correlated across the 0.600–0.900 GeV window"
 
 def besiii_pipi_normalization_fraction: Dimensionless = 0.009
 
@@ -70,5 +104,6 @@ def besiii_pipi_normalization_fraction: Dimensionless = 0.009
 inference besiii_pipi_lo_hvp_stat_only: particle.besiii_pipi_lo_hvp_e10 = 368.2 +- 1.5 {
   assuming stat.besiii_pipi_stat_only
   derived from benchmark.besiii_pipi_hvp_release
-  conditioned on besiii_pipi_corrigendum requires calibration.besiii_pipi_bare, stat.besiii_pipi_stat_only
+  conditioned on besiii_pipi_corrigendum requires calibration.besiii_pipi_bare,
+      stat.besiii_pipi_stat_only
 }

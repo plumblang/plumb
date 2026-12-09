@@ -2,54 +2,80 @@
 -- HFE-7300 (C7H3F13O, CAS 132182-92-4). Article and Zenodo 18335397 are CC BY 4.0.
 -- https://creativecommons.org/licenses/by/4.0/
 assumptions CalibrationAndInstrument {
-  calibration.hfe7300_density "Rackett and Tait density correlations in Kocian et al. (2026), Eqs. (19)–(21) and Table 13, determined from density data."
-  calibration.hfe7300_calorimetry "Liquid molar heat capacity from Eq. (16), using UCT Microcalvet and DSC calorimetry with the authors' two-phase corrections and cross-calibration."
-  calibration.hfe7300_echoes "Table 11 TUC dual-path 5 MHz pulse echo. Density and acoustic measurements at TUC share a sample batch and pressure system."
+  calibration.hfe7300_density
+      "Rackett and Tait density correlations in Kocian et al. (2026), Eqs. (19)–(21) and Table 13, determined from density data."
+  calibration.hfe7300_calorimetry
+      "Liquid molar heat capacity from Eq. (16), using UCT Microcalvet and DSC calorimetry with the authors' two-phase corrections and cross-calibration."
+  calibration.hfe7300_echoes
+      "Table 11 TUC dual-path 5 MHz pulse echo. Density and acoustic measurements at TUC share a sample batch and pressure system."
 }
 
 assumptions RegimeApproximation {
-  regime.hfe7300_liquid_acoustics "Single-phase, fixed-composition equilibrium liquid with isentropic acoustic response and the thermodynamic identity in Eq. (23)."
-  regime.hfe7300_ambient_pressure "The nominal 100 kPa prediction is compared with readings between 120 and 170 kPa as in Figure 10."
+  regime.hfe7300_liquid_acoustics
+      "Single-phase, fixed-composition equilibrium liquid with isentropic acoustic response and the thermodynamic identity in Eq. (23)."
+  regime.hfe7300_ambient_pressure
+      "The nominal 100 kPa prediction is compared with readings between 120 and 170 kPa as in Figure 10."
 }
 
 -- The low-temperature branch of Eq. (20) has a fixed 100 kPa reference pressure.
 -- Its 263 K lower limit and the last Cp datum at 365.2 K bound this acoustic closure.
-convention hfe7300_reference_pressure: Pa = 100000 Pa "Kocian et al. (2026), Eq. (20), below the normal boiling point."
+convention hfe7300_reference_pressure: Pa = 100000 Pa
+    "Kocian et al. (2026), Eq. (20), below the normal boiling point."
 
-convention hfe7300_molar_mass: kg/mol = 0.350077 kg/mol "Kocian et al. (2026), Section 3.1, molar mass used for conversion."
+convention hfe7300_molar_mass: kg/mol = 0.350077 kg/mol
+    "Kocian et al. (2026), Section 3.1, molar mass used for conversion."
 
 def hfe7300_min_temperature: K = 263 K
 
 def hfe7300_max_temperature: K = 365.2 K
 
-def hfe7300_tait_b(temperature: K): Pa = let t = temperature / 100 K in (319.0308 - 147.4386 * t + 21.1144 * t^2 - 0.872506 * t^3) * 1000000 Pa
+def hfe7300_tait_b(temperature: K): Pa =
+    let t = temperature / 100 K in
+    (319.0308 - 147.4386 * t + 21.1144 * t^2 - 0.872506 * t^3) * 1000000 Pa
 
-def hfe7300_log_rackett_ratio(temperature: K): Dimensionless = -ln(0.28809) * exp(0.30992 * ln(1 - temperature / 506.9 K))
+def hfe7300_log_rackett_ratio(temperature: K): Dimensionless =
+    -ln(0.28809) * exp(0.30992 * ln(1 - temperature / 506.9 K))
 
-def hfe7300_reference_density(temperature: K): kg/m^3 = 644 kg/m^3 * exp(hfe7300_log_rackett_ratio(temperature))
+def hfe7300_reference_density(temperature: K): kg/m^3 =
+    644 kg/m^3 * exp(hfe7300_log_rackett_ratio(temperature))
 
-def hfe7300_tait_volume_ratio(temperature: K, pressure: Pa): Dimensionless = let b = hfe7300_tait_b(temperature) in 1 - 0.080238 * ln((b + pressure) / (b + hfe7300_reference_pressure))
+def hfe7300_tait_volume_ratio(temperature: K, pressure: Pa): Dimensionless =
+    let b = hfe7300_tait_b(temperature) in
+    1 - 0.080238 * ln((b + pressure) / (b + hfe7300_reference_pressure))
 
 -- log derivatives give κ_T = -∂p ln(v) at fixed T and α_p = -∂T ln(ρ) at fixed p.
-def hfe7300_isothermal_at(temperature: K, pressure: Pa): Pa^-1 = -deriv(pressure, ln(hfe7300_tait_volume_ratio(temperature, pressure)))
+def hfe7300_isothermal_at(temperature: K, pressure: Pa): Pa^-1 =
+    -deriv(pressure, ln(hfe7300_tait_volume_ratio(temperature, pressure)))
 
-def hfe7300_reference_isothermal(temperature: K): Pa^-1 = hfe7300_isothermal_at(temperature, hfe7300_reference_pressure)
+def hfe7300_reference_isothermal(temperature: K): Pa^-1 =
+    hfe7300_isothermal_at(temperature, hfe7300_reference_pressure)
 
-def hfe7300_reference_expansivity(temperature: K): K^-1 = -deriv(temperature, hfe7300_log_rackett_ratio(temperature))
+def hfe7300_reference_expansivity(temperature: K): K^-1 =
+    -deriv(temperature, hfe7300_log_rackett_ratio(temperature))
 
-def hfe7300_reference_cp(temperature: K): J/kg/K = let t = temperature / 1000 K in (258.17 + 407.77 * t + 151.5 * t^2) * 1 J/mol/K / hfe7300_molar_mass
+def hfe7300_reference_cp(temperature: K): J/kg/K =
+    let t = temperature / 1000 K in
+    (258.17 + 407.77 * t + 151.5 * t^2) * 1 J/mol/K / hfe7300_molar_mass
 
 -- From ds = (cp/T) dT - (∂v/∂T)_p dp, the pressure derivative at fixed entropy
 -- gains T (∂v/∂T)_p^2 / cp over the one at fixed temperature. Here v = 1/ρ.
-def hfe7300_compressibility_correction(temperature: K): Pa^-1 = temperature * hfe7300_reference_expansivity(temperature)^2 / (hfe7300_reference_density(temperature) * hfe7300_reference_cp(temperature))
+def hfe7300_compressibility_correction(temperature: K): Pa^-1 =
+    temperature
+        * hfe7300_reference_expansivity(temperature)^2
+        / (hfe7300_reference_density(temperature) * hfe7300_reference_cp(temperature))
 
-def hfe7300_reference_isentropic(temperature: K): Pa^-1 = hfe7300_reference_isothermal(temperature) - hfe7300_compressibility_correction(temperature)
+def hfe7300_reference_isentropic(temperature: K): Pa^-1 =
+    hfe7300_reference_isothermal(temperature) - hfe7300_compressibility_correction(temperature)
 
-def hfe7300_reference_sound(temperature: K): m/s = sqrt(1 / (hfe7300_reference_density(temperature) * hfe7300_reference_isentropic(temperature)))
+def hfe7300_reference_sound(temperature: K): m/s =
+    sqrt(1 / (hfe7300_reference_density(temperature) * hfe7300_reference_isentropic(temperature)))
 
-def hfe7300_acoustic_isentropic(temperature: K, sound_speed: m/s): Pa^-1 = 1 / (hfe7300_reference_density(temperature) * sound_speed^2)
+def hfe7300_acoustic_isentropic(temperature: K, sound_speed: m/s): Pa^-1 =
+    1 / (hfe7300_reference_density(temperature) * sound_speed^2)
 
-def hfe7300_acoustic_isothermal(temperature: K, sound_speed: m/s): Pa^-1 = hfe7300_acoustic_isentropic(temperature, sound_speed) + hfe7300_compressibility_correction(temperature)
+def hfe7300_acoustic_isothermal(temperature: K, sound_speed: m/s): Pa^-1 =
+    hfe7300_acoustic_isentropic(temperature, sound_speed)
+        + hfe7300_compressibility_correction(temperature)
 
 -- Full Table 11, in ThermoML order, joined to publisher supplement HFE7300_SpeedofSound_TUC.pif
 -- for expanded U(c), k=2. Columns are K, kPa, m/s, m/s. Pressure is converted to kPa from PIF.

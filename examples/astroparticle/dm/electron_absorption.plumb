@@ -9,7 +9,10 @@ theory hidden_photon_precision_point extends hidden_photon_electron_moment {
   def inverse_alpha = wp25_rb_inverse_alpha_centre
   assume calibration.lz_combined_1d_er
   predict absorption.kappa = kinetic_mixing
-    assuming ontology.kinetically_mixed_light_vector, regime.hidden_photon_electron_anomaly, ontology.qed_electron_moment, regime.wp25_electron_series
+    assuming ontology.kinetically_mixed_light_vector,
+        regime.hidden_photon_electron_anomaly,
+        ontology.qed_electron_moment,
+        regime.wp25_electron_series
   predict absorption.hidden_photon_fraction = local_fraction
     assuming ontology.lz_hidden_photoelectric, regime.wimp_baxter_standard_halo
 }
@@ -25,7 +28,9 @@ compare hidden_photon_trap_anomaly: fan_2023_electron_anomaly ~ hidden_photon_pr
   expect compared
   by gaussian_ldlt
 
-claim hidden_photon_loop_benchmark: 1.1543e-13 < hidden_photon_anomaly_shift(1 keV, 1e-5, wp25_rb_inverse_alpha_centre) < 1.1545e-13
+claim hidden_photon_loop_benchmark: 1.1543e-13
+    < hidden_photon_anomaly_shift(1 keV, 1e-5, wp25_rb_inverse_alpha_centre)
+    < 1.1545e-13
   assuming ontology.kinetically_mixed_light_vector, regime.hidden_photon_electron_anomaly
   expect conditional_result
   by interval_enclosure
@@ -65,7 +70,9 @@ compare unphysical_local_fraction: lz_er_hp_limit ~ local_hidden_photon
   by exclusion_contour
 
 theory both_absorption_signals {
-  assume ontology.lz_axioelectric, ontology.lz_hidden_photoelectric, regime.wimp_baxter_standard_halo
+  assume ontology.lz_axioelectric,
+      ontology.lz_hidden_photoelectric,
+      regime.wimp_baxter_standard_halo
   predict absorption.alp_rest_energy = 1 keV
   predict absorption.hidden_photon_rest_energy = 1 keV
   predict absorption.gae = 1e-14
@@ -80,12 +87,16 @@ compare shared_lz_electron_exposure: lz_er_alp_limit, lz_er_hp_limit ~ both_abso
   by exclusion_contour
 
 theory two_lz_recoil_channels extends hidden_photon_precision_point {
-  assume ontology.wimp_elastic_isoscalar_contact, regime.lz_si_nuclear_response, calibration.lz_ws2022_nr, calibration.lz_ws2024_nr
+  assume ontology.wimp_elastic_isoscalar_contact,
+      regime.lz_si_nuclear_response,
+      calibration.lz_ws2022_nr,
+      calibration.lz_ws2024_nr
   predict wimp.rest_energy = 36 GeV
   predict wimp.si_nucleon_cross_section = 0 cm^2
 }
 
-compare shared_lz_electronic_and_nuclear_exposure: lz_er_hp_limit, lz_ws2022_ws2024_si_limit ~ two_lz_recoil_channels
+compare shared_lz_electronic_and_nuclear_exposure: lz_er_hp_limit,
+    lz_ws2022_ws2024_si_limit ~ two_lz_recoil_channels
   expect blocked unknown_dataset_dependence
   by exclusion_contour
 

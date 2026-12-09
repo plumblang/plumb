@@ -5,24 +5,33 @@ import std.gravity.weak_field (weak_field_clock_redshift)
 roles skytree {
   vertical_separation: m "Geometrical height of the upper atom sample above the lower sample."
   mean_gravity: m/s^2 "Arithmetic mean of the two local endpoint gravity readings."
-  potential_step: m^2/s^2 "Effective potential step from lower to upper: W_lower minus W_upper in geodetic sign convention."
-  sr_fractional_beat "Upper minus lower fractional beat of the two 87Sr 1S0–3P0 optical lattice clocks at Skytree."
-  sr_same_height_fractional_beat "Fractional beat of the same clock pair in the later RIKEN same-height test."
+  potential_step: m^2/s^2
+      "Effective potential step from lower to upper: W_lower minus W_upper in geodetic sign convention."
+  sr_fractional_beat
+      "Upper minus lower fractional beat of the two 87Sr 1S0–3P0 optical lattice clocks at Skytree."
+  sr_same_height_fractional_beat
+      "Fractional beat of the same clock pair in the later RIKEN same-height test."
   sr_pair_lineage "Shared clock-pair calibration across both comparison epochs."
 }
 
 assumptions CalibrationAndInstrument {
-  calibration.skytree_local_survey "Use the March–April 2019 laser survey, spirit-levelling ties and atom-sample offsets. The continuously ranged segments were corrected for local air temperature, pressure and humidity."
-  calibration.skytree_endpoint_gravity "Two relative gravimeters tied to the Japan Gravity Standardization Net 2016 reference in Tsukuba on MJD 58415, with solid-Earth tide, ocean tide and air pressure corrections. Carry the endpoint mean forward to the clock week within its quoted uncertainty."
-  calibration.skytree_sr_pair "Use the published corrected differential beats of the same 87Sr clock pair. Clock spectroscopy uses synchronous interrogation and Doppler-noise-cancelled optical fibre."
+  calibration.skytree_local_survey
+      "Use the March–April 2019 laser survey, spirit-levelling ties and atom-sample offsets. The continuously ranged segments were corrected for local air temperature, pressure and humidity."
+  calibration.skytree_endpoint_gravity
+      "Two relative gravimeters tied to the Japan Gravity Standardization Net 2016 reference in Tsukuba on MJD 58415, with solid-Earth tide, ocean tide and air pressure corrections. Carry the endpoint mean forward to the clock week within its quoted uncertainty."
+  calibration.skytree_sr_pair
+      "Use the published corrected differential beats of the same 87Sr clock pair. Clock spectroscopy uses synchronous interrogation and Doppler-noise-cancelled optical fibre."
 }
 
 assumptions StatisticalModel {
-  stat.skytree_clock_gaussian_summary "Use each published corrected beat and its combined standard uncertainty as a scalar Gaussian summary. Cross-epoch dependence from reuse of the clocks and their calibrations is unspecified."
-  stat.skytree_survey_gaussian_summary "Use the reported height and mean-gravity standard uncertainties as independent scalar Gaussians. Propagate them to the potential to first order and take the geodetic and differential-clock errors to be independent."
+  stat.skytree_clock_gaussian_summary
+      "Use each published corrected beat and its combined standard uncertainty as a scalar Gaussian summary. Cross-epoch dependence from reuse of the clocks and their calibrations is unspecified."
+  stat.skytree_survey_gaussian_summary
+      "Use the reported height and mean-gravity standard uncertainties as independent scalar Gaussians. Propagate them to the potential to first order and take the geodetic and differential-clock errors to be independent."
 }
 
-assumption regime.skytree_terrestrial_weak_field: RegimeApproximation "At leading weak-field order, clocks at rest in the rotating terrestrial frame compare the effective geopotential, which includes centrifugal effects. Approximate the gravity integral by the endpoint trapezoid along the near-vertical path."
+assumption regime.skytree_terrestrial_weak_field: RegimeApproximation
+    "At leading weak-field order, clocks at rest in the rotating terrestrial frame compare the effective geopotential, which includes centrifugal effects. Approximate the gravity integral by the endpoint trapezoid along the near-vertical path."
 
 -- Table 1 and Methods. Gravities are in m/s², including the local centrifugal contribution.
 def skytree_clock_week_height = 452.596 m
@@ -56,7 +65,9 @@ def skytree_potential_centre = skytree_path_mean_gravity * skytree_clock_week_he
 -- Expand g_mean * height about the surveyed centres. The omitted product of a 1-sigma
 -- height and a 1-sigma gravity perturbation is 3.12e-7 m²/s².
 inference skytree_survey_potential: skytree.potential_step {
-  value skytree_potential_centre + skytree_path_mean_gravity * (skytree_survey_height - skytree_clock_week_height) + skytree_clock_week_height * (skytree_gravimeter_mean - skytree_path_mean_gravity)
+  value skytree_potential_centre
+      + skytree_path_mean_gravity * (skytree_survey_height - skytree_clock_week_height)
+      + skytree_clock_week_height * (skytree_gravimeter_mean - skytree_path_mean_gravity)
   assuming regime.skytree_terrestrial_weak_field
 }
 
@@ -94,6 +105,7 @@ def skytree_sr_nominal_carrier = 429228 GHz
 
 -- IAG Resolution 1 (2015), IHRS. The convention assigns the same datum to both endpoints.
 -- https://www.iag-aig.org/doc/5d10c798b5280.pdf#page=1
-convention iag_ihrs_reference_potential: m^2/s^2 = 62636853.4 m^2/s^2 "IHRS conventional reference geopotential W0 for the mean tidal system and mean crust."
+convention iag_ihrs_reference_potential: m^2/s^2 = 62636853.4 m^2/s^2
+    "IHRS conventional reference geopotential W0 for the mean tidal system and mean crust."
 
 def geopotential_number(datum: m^2/s^2, geopotential: m^2/s^2): m^2/s^2 = datum - geopotential

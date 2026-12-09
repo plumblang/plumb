@@ -45,7 +45,8 @@ compare lrg2_no_velocity_response: desi_dr1_lrg2_shape_fit ~ lrg2_trial_shape
   expect blocked incompatible_conditioning from regime.velocity_index
   by gaussian_ldlt
 
-compare lrg2_and_its_amplitude: desi_dr1_lrg2_shape_fit, desi_dr1_lrg2_fsigma8 ~ lrg2_reference_shape
+compare lrg2_and_its_amplitude: desi_dr1_lrg2_shape_fit,
+    desi_dr1_lrg2_fsigma8 ~ lrg2_reference_shape
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 

@@ -17,21 +17,29 @@ roles neutrino {
   abs_delta_m2_ee: eV^2 "Absolute effective electron-flavour mass-squared splitting |Δm²ee|"
 }
 
-assumption calibration.reno_2025_gd_selection: CalibrationAndInstrument "RENO n-Gd IBD selection, live times and residual background estimates for 1.2 < E_prompt < 8.0 MeV"
+assumption calibration.reno_2025_gd_selection: CalibrationAndInstrument
+    "RENO n-Gd IBD selection, live times and residual background estimates for 1.2 < E_prompt < 8.0 MeV"
 
-assumption calibration.reno_2025_background_model: CalibrationAndInstrument "Estimate the residual Li/He yield using the shared spectral shape from both detectors, the simulated IBD spectrum and the 7–12 MeV control fit."
+assumption calibration.reno_2025_background_model: CalibrationAndInstrument
+    "Estimate the residual Li/He yield using the shared spectral shape from both detectors, the simulated IBD spectrum and the 7–12 MeV control fit."
 
-assumption regime.reno_2025_expected_spectrum: RegimeApproximation "Use RENO's published near-to-far transfer for its six-core flux and inverse beta decay cross section."
+assumption regime.reno_2025_expected_spectrum: RegimeApproximation
+    "Use RENO's published near-to-far transfer for its six-core flux and inverse beta decay cross section."
 
-assumption stat.reno_2025_rate_uncertainty: StatisticalModel "Gaussian approximation to each published Table VI rate uncertainty"
+assumption stat.reno_2025_rate_uncertainty: StatisticalModel
+    "Gaussian approximation to each published Table VI rate uncertainty"
 
-assumption ontology.reno_2025_three_flavour: PhysicalOntology "Three-flavour electron-antineutrino vacuum survival, Eq. (1)"
+assumption ontology.reno_2025_three_flavour: PhysicalOntology
+    "Three-flavour electron-antineutrino vacuum survival, Eq. (1)"
 
-assumption regime.reno_2025_short_baseline: RegimeApproximation "Effective mass splitting in the short-baseline survival approximation, Eq. (2)"
+assumption regime.reno_2025_short_baseline: RegimeApproximation
+    "Effective mass splitting in the short-baseline survival approximation, Eq. (2)"
 
-assumption calibration.reno_2025_spectral_response: CalibrationAndInstrument "RENO near-to-far spectral transfer, relative energy scale and efficiency"
+assumption calibration.reno_2025_spectral_response: CalibrationAndInstrument
+    "RENO near-to-far spectral transfer, relative energy scale and efficiency"
 
-assumption stat.reno_2025_spectral_pulls: StatisticalModel "Far-to-near prompt-spectrum chi-squared with systematic pull parameters, Eq. (4)"
+assumption stat.reno_2025_spectral_pulls: StatisticalModel
+    "Far-to-near prompt-spectrum chi-squared with systematic pull parameters, Eq. (4)"
 
 -- Sec. VI counts and Table VI live times and background rates, by detector.
 def reno_2025_near_candidate_count = 1211995
@@ -78,15 +86,21 @@ measurement reno_2025_far_live_time: reno.far_live_time {
 inference reno_2025_near_background: reno.near_background_rate {
   value reno_2025_near_background_centre
   noise gaussian(sigma = 0.19 d^-1) assuming stat.reno_2025_rate_uncertainty
-  derived from benchmark.reno_2025_near_gd_sample, benchmark.reno_2509d_near_gd_sample, benchmark.reno_2025_shared_lihe_shape
-  conditioned on reno_2025_background_estimation requires calibration.reno_2025_gd_selection, calibration.reno_2025_background_model
+  derived from benchmark.reno_2025_near_gd_sample,
+      benchmark.reno_2509d_near_gd_sample,
+      benchmark.reno_2025_shared_lihe_shape
+  conditioned on reno_2025_background_estimation requires calibration.reno_2025_gd_selection,
+      calibration.reno_2025_background_model
 }
 
 inference reno_2025_far_background: reno.far_background_rate {
   value reno_2025_far_background_centre
   noise gaussian(sigma = 0.13 d^-1) assuming stat.reno_2025_rate_uncertainty
-  derived from benchmark.reno_2025_far_gd_sample, benchmark.reno_2908d_far_gd_sample, benchmark.reno_2025_shared_lihe_shape
-  conditioned on reno_2025_background_estimation requires calibration.reno_2025_gd_selection, calibration.reno_2025_background_model
+  derived from benchmark.reno_2025_far_gd_sample,
+      benchmark.reno_2908d_far_gd_sample,
+      benchmark.reno_2025_shared_lihe_shape
+  conditioned on reno_2025_background_estimation requires calibration.reno_2025_gd_selection,
+      calibration.reno_2025_background_model
 }
 
 inference reno_2025_near_ibd: reno.near_ibd_rate {
@@ -108,8 +122,18 @@ inference reno_2025_far_ibd: reno.far_ibd_rate {
 -- The fit centres are unscored literature summaries.
 inference reno_2025_sin2_2theta13: neutrino.sin2_2theta13 {
   value 0.092
-  derived from benchmark.reno_2025_near_gd_sample, benchmark.reno_2509d_near_gd_sample, benchmark.reno_2025_far_gd_sample, benchmark.reno_2908d_far_gd_sample, benchmark.reno_2025_shared_lihe_shape
-  conditioned on reno_2025_rate_and_spectrum requires ontology.reno_2025_three_flavour, regime.reno_2025_short_baseline, regime.reno_2025_expected_spectrum, calibration.reno_2025_background_model, calibration.reno_2025_gd_selection, calibration.reno_2025_spectral_response, stat.reno_2025_spectral_pulls
+  derived from benchmark.reno_2025_near_gd_sample,
+      benchmark.reno_2509d_near_gd_sample,
+      benchmark.reno_2025_far_gd_sample,
+      benchmark.reno_2908d_far_gd_sample,
+      benchmark.reno_2025_shared_lihe_shape
+  conditioned on reno_2025_rate_and_spectrum requires ontology.reno_2025_three_flavour,
+      regime.reno_2025_short_baseline,
+      regime.reno_2025_expected_spectrum,
+      calibration.reno_2025_background_model,
+      calibration.reno_2025_gd_selection,
+      calibration.reno_2025_spectral_response,
+      stat.reno_2025_spectral_pulls
 }
 
 def reno_2025_sin2_2theta13_stat_down = 0.0042
@@ -120,8 +144,18 @@ def reno_2025_sin2_2theta13_syst = 0.0041
 
 inference reno_2025_abs_delta_m2_ee: neutrino.abs_delta_m2_ee {
   value 0.00257 eV^2
-  derived from benchmark.reno_2025_near_gd_sample, benchmark.reno_2509d_near_gd_sample, benchmark.reno_2025_far_gd_sample, benchmark.reno_2908d_far_gd_sample, benchmark.reno_2025_shared_lihe_shape
-  conditioned on reno_2025_rate_and_spectrum requires ontology.reno_2025_three_flavour, regime.reno_2025_short_baseline, regime.reno_2025_expected_spectrum, calibration.reno_2025_background_model, calibration.reno_2025_gd_selection, calibration.reno_2025_spectral_response, stat.reno_2025_spectral_pulls
+  derived from benchmark.reno_2025_near_gd_sample,
+      benchmark.reno_2509d_near_gd_sample,
+      benchmark.reno_2025_far_gd_sample,
+      benchmark.reno_2908d_far_gd_sample,
+      benchmark.reno_2025_shared_lihe_shape
+  conditioned on reno_2025_rate_and_spectrum requires ontology.reno_2025_three_flavour,
+      regime.reno_2025_short_baseline,
+      regime.reno_2025_expected_spectrum,
+      calibration.reno_2025_background_model,
+      calibration.reno_2025_gd_selection,
+      calibration.reno_2025_spectral_response,
+      stat.reno_2025_spectral_pulls
 }
 
 def reno_2025_abs_delta_m2_ee_stat_down: eV^2 = 0.00011 eV^2

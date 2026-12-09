@@ -3,7 +3,8 @@ import std.core
 
 role statistics.shared_mean "Common mean of repeated dimensionless measurements."
 
-assumption stat.common_covariance_scale: StatisticalModel "All standard uncertainties scale together, with fixed correlation coefficients and the same fitted model."
+assumption stat.common_covariance_scale: StatisticalModel
+    "All standard uncertainties scale together, with fixed correlation coefficients and the same fitted model."
 
 -- Use a minimized chi-squared and positive residual degrees of freedom (N minus the fitted rank).
 -- Bodnar and Elster, Metrologia 51, 516 (2014), doi:10.1088/0026-1394/51/5/516.

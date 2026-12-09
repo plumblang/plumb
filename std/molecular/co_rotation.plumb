@@ -5,13 +5,15 @@
 -- https://spec.jpl.nasa.gov/ftp/pub/catalog/doc/d028001.cat
 -- Negative tags identify laboratory frequencies. Only numeric facts are transcribed.
 -- Frequency and catalogue error are in MHz. No fitted catalogue constants or intensities enter.
-assumption calibration.cologne_subdoppler: CalibrationAndInstrument "Cologne laboratory line centres on the reported frequency scale, with possible shared calibration."
+assumption calibration.cologne_subdoppler: CalibrationAndInstrument
+    "Cologne laboratory line centres on the reported frequency scale, with possible shared calibration."
 
 -- E(J)/h = B J(J+1) - D J^2(J+1)^2, so the upper-J transition is 2BJ - 4DJ^3.
 -- Solve for B and D using only the 1-0 and 2-1 lines; keep the shared inputs explicit.
 def co_rigid_frequency(j, first: MHz): MHz = j * first
 
-def co_distorted_frequency(j, first: MHz, second: MHz): MHz = j * first + (j^3 - j) * (second / 2 - first) / 3
+def co_distorted_frequency(j, first: MHz, second: MHz): MHz =
+    j * first + (j^3 - j) * (second / 2 - first) / 3
 
 def co_j1: MHz = 115271.2018 MHz
 

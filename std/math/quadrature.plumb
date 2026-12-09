@@ -4,17 +4,21 @@
 -- (b - a) / 2 * sum(r in gauss_legendre_8, r["weight"] * f((a + b) / 2 + (b - a) / 2 * r["node"])).
 -- Use it inside a candidate when a NumericalApproximation premise bounds the rule's error.
 table gauss_legendre_8(node, weight)
-  | n1 => -0.960289856497536231683560868569, 0.101228536290376259152531354310
+  | n1 => -0.960289856497536231683560868569, 0.10122853629037625915253135431
   | n2 => -0.796666477413626739591553936476, 0.222381034453374470544355994426
   | n3 => -0.525532409916328985817739049189, 0.313706645877887287337962201987
-  | n4 => -0.183434642495649804939476142360, 0.362683783378361982965150449277
-  | n5 => 0.183434642495649804939476142360, 0.362683783378361982965150449277
+  | n4 => -0.18343464249564980493947614236, 0.362683783378361982965150449277
+  | n5 => 0.18343464249564980493947614236, 0.362683783378361982965150449277
   | n6 => 0.525532409916328985817739049189, 0.313706645877887287337962201987
   | n7 => 0.796666477413626739591553936476, 0.222381034453374470544355994426
-  | n8 => 0.960289856497536231683560868569, 0.101228536290376259152531354310
+  | n8 => 0.960289856497536231683560868569, 0.10122853629037625915253135431
 
 -- The moments of x^k on [-1, 1] for k = 0..15 fix the eight nodes and weights uniquely.
-claim gauss_legendre_8_moments: sum(k in range(0, 16), abs(sum(r in gauss_legendre_8, r["weight"] * r["node"]^k) - (1 + (-1)^k) / (k + 1))) < 1e-28
+claim gauss_legendre_8_moments: sum(
+    k in range(0, 16),
+    abs(sum(r in gauss_legendre_8, r["weight"] * r["node"]^k) - (1 + (-1)^k) / (k + 1))
+)
+    < 1e-28
   by exact_rational
 
 -- Historical CPL rule on [0,1], stored as four pairs (t, 1-t).
@@ -24,41 +28,51 @@ table rounded_gauss_legendre_8(node, weight)
   | n3 => 0.237233795042, 0.156853322939
   | n4 => 0.408282678752, 0.181341891689
 
-assumption math.rounded_gauss_legendre_8_measure: MathematicalPremise "The rounded rule and its reflected nodes give a symmetric positive measure of unit mass on [0,1]."
+assumption math.rounded_gauss_legendre_8_measure: MathematicalPremise
+    "The rounded rule and its reflected nodes give a symmetric positive measure of unit mass on [0,1]."
   states abs(2 * sum(r in rounded_gauss_legendre_8, r["weight"]) - 1)
-    + sum(r in rounded_gauss_legendre_8, max(0, -r["weight"]) + max(0, -r["node"]) + max(0, r["node"] - 1 / 2)) == 0
+      + sum(
+          r in rounded_gauss_legendre_8,
+          max(0, -r["weight"]) + max(0, -r["node"]) + max(0, r["node"] - 1 / 2)
+      )
+      == 0
 
 claim rounded_gauss_legendre_8_measure discharges math.rounded_gauss_legendre_8_measure
   by exact_rational
 
-assumption math.bernstein_chebyshev_moments: MathematicalPremise "Trefethen, Approximation Theory and Approximation Practice, extended edition (SIAM, 2019), Theorems 8.1 and 19.3, doi:10.1137/1.9781611975949. For a function analytic throughout the filled Bernstein ellipse of radius rho > 1 and bounded there by M, its Chebyshev coefficients satisfy |a_k| <= 2 M rho^(-k). The difference of two positive measures of mass at most one on [-1,1] has Chebyshev moments bounded by two. Symmetric measures cancel the odd moments. Include low-degree moment defects of the rounded rule."
+assumption math.bernstein_chebyshev_moments: MathematicalPremise
+    "Trefethen, Approximation Theory and Approximation Practice, extended edition (SIAM, 2019), Theorems 8.1 and 19.3, doi:10.1137/1.9781611975949. For a function analytic throughout the filled Bernstein ellipse of radius rho > 1 and bounded there by M, its Chebyshev coefficients satisfy |a_k| <= 2 M rho^(-k). The difference of two positive measures of mass at most one on [-1,1] has Chebyshev moments bounded by two. Symmetric measures cancel the odd moments. Include low-degree moment defects of the rounded rule."
 
-assumption math.bernstein_boundary_bound: MathematicalPremise "NIST DLMF §§1.10(iv)–(v), https://dlmf.nist.gov/1.10. A continuous, path-connected family of analytic denominators on a filled ellipse has constant zero count if none vanishes on the contour. A zero-free member therefore establishes a holomorphic inverse square root for every member, with its modulus bounded by the maximum on the contour."
+assumption math.bernstein_boundary_bound: MathematicalPremise
+    "NIST DLMF §§1.10(iv)–(v), https://dlmf.nist.gov/1.10. A continuous, path-connected family of analytic denominators on a filled ellipse has constant zero count if none vanishes on the contour. A zero-free member therefore establishes a holomorphic inverse square root for every member, with its modulus bounded by the maximum on the contour."
 
 -- Upper unit semicircle: arc = 0 uses the horizontal coordinate;
 -- arc = -1 or 1 uses the vertical coordinate on the left or right.
 def bernstein_arc_x(arc, t) = if arc == 0 then t else arc * sqrt(1 - t^2)
+
 def bernstein_arc_y(arc, t) = if arc == 0 then sqrt(1 - t^2) else t
 
 def chebyshev_mean_moment(k) = if mod(k, 2) == 0 then 1 / (1 - k^2) else 0
 
 -- Even-degree moment defect on [-1,1] after mapping the rounded nodes.
 def rounded_gl8_even_moment_defect(k) =
-  abs(chebyshev_mean_moment(k) - 2 * sum(r in rounded_gauss_legendre_8,
-    r["weight"] * chebyshev(k, 1 - 2 * r["node"])))
+    abs(
+        chebyshev_mean_moment(k)
+            - 2 * sum(r in rounded_gauss_legendre_8, r["weight"] * chebyshev(k, 1 - 2 * r["node"]))
+    )
 
 -- Mean of (centre + half_width*t)^2 T_k(t) for -1 <= t <= 1.
 -- Expand t T_k = (T_(k-1) + T_(k+1))/2, with T_(-k) = T_k.
 def chebyshev_quadratic_mean_moment(k, centre, half_width) =
-  (centre^2 + half_width^2 / 2) * chebyshev_mean_moment(k)
-  + centre * half_width * (chebyshev_mean_moment(k - 1) + chebyshev_mean_moment(k + 1))
-  + half_width^2 / 4 * (chebyshev_mean_moment(k - 2) + chebyshev_mean_moment(k + 2))
+    (centre^2 + half_width^2 / 2) * chebyshev_mean_moment(k)
+        + centre * half_width * (chebyshev_mean_moment(k - 1) + chebyshev_mean_moment(k + 1))
+        + half_width^2 / 4 * (chebyshev_mean_moment(k - 2) + chebyshev_mean_moment(k + 2))
 
 -- weighted_defects sums |L(T_k)| / rho^k below first_omitted.
 def bernstein_mean_error(rho, max_modulus, weighted_defects, first_omitted) =
-  2 * max_modulus * (weighted_defects + 2 / (rho^first_omitted * (1 - 1 / rho)))
+    2 * max_modulus * (weighted_defects + 2 / (rho^first_omitted * (1 - 1 / rho)))
 
 -- weighted_defects sums |L(T_k)| / rho^k for the even degrees below first_omitted.
 -- The bound uses normalized rules; multiply by the physical panel length for an integral.
 def bernstein_symmetric_mean_error(rho, max_modulus, weighted_defects, first_omitted) =
-  2 * max_modulus * (weighted_defects + 2 / (rho^first_omitted * (1 - 1 / rho^2)))
+    2 * max_modulus * (weighted_defects + 2 / (rho^first_omitted * (1 - 1 / rho^2)))

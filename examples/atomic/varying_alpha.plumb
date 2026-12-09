@@ -5,7 +5,8 @@ import std.atomic
 audit log_varying_alpha against std.atomic.alpha_variation
 
 -- The coupling moves alpha by zeta per e-fold of cosmic expansion.
-assumption ontology.cand.light_scalar_alpha_coupling: PhysicalOntology "Light scalar coupled to electromagnetism"
+assumption ontology.cand.light_scalar_alpha_coupling: PhysicalOntology
+    "Light scalar coupled to electromagnetism"
 
 theory log_varying_alpha {
   zeta in [-1e-5, 1e-5]
@@ -38,6 +39,8 @@ claim no_offset_today: log_varying_alpha.delta_alpha_over_alpha(0) == 0
   by exact_rational
 
 -- The absorber provides ln(2.1508) ≈ 0.76584 e-folds of expansion.
-claim espresso_lever_arm: 0.765 < log_varying_alpha.delta_alpha_over_alpha(he0515_absorber_redshift) < 0.766
+claim espresso_lever_arm: 0.765
+    < log_varying_alpha.delta_alpha_over_alpha(he0515_absorber_redshift)
+    < 0.766
   at zeta = 1
   by interval_enclosure

@@ -3,7 +3,9 @@ import std.atomic.spectroscopy
 import std.atomic.hydrogen_radius_network (parthey_2011_centroid, hydrogen.one_s_two_s_centroid)
 
 -- Horbatsch and Hessels (2016), Table IV, n=4, columns F=1 of j=3/2 then j=1/2, in Hz.
-claim tabulated_four_p_split: hydrogen_four_p_hyperfine.fine_structure_split + hydrogen_four_p_hyperfine.differential_shift == -205504057100400 Hz - -205505424533700 Hz
+claim tabulated_four_p_split: hydrogen_four_p_hyperfine.fine_structure_split
+    + hydrogen_four_p_hyperfine.differential_shift
+    == -205504057100400 Hz - -205505424533700 Hz
   expect conditional_result
   by exact_rational
 
@@ -22,7 +24,8 @@ compare fine_structure_only_leaves_f1_split_uncovered: beyer_2017_four_p_split ~
   expect blocked missing_bridge
   by gaussian_ldlt
 
-assumption regime.omit_four_p_hyperfine: RegimeApproximation "Approximate the F=1 energies by their respective fine-structure energies before hyperfine shifts."
+assumption regime.omit_four_p_hyperfine: RegimeApproximation
+    "Approximate the F=1 energies by their respective fine-structure energies before hyperfine shifts."
 
 theory hydrogen_four_p_omit_hyperfine extends hydrogen_four_p_fine_structure {
   assume regime.omit_four_p_hyperfine
@@ -36,10 +39,12 @@ compare zero_hyperfine_correction_conflicts: beyer_2017_four_p_split ~ hydrogen_
 
 -- Sensitivity calculation around the same Table IV central value, using the uncertainty
 -- scale quoted after Beyer Eq. (8). The chosen interval has no coverage interpretation.
-assumption regime.four_p_theory_sensitivity: RegimeApproximation "Sweep the tabulated prediction by 300 Hz in either direction."
+assumption regime.four_p_theory_sensitivity: RegimeApproximation
+    "Sweep the tabulated prediction by 300 Hz in either direction."
 
 prediction four_p_tabulation_sensitivity: hydrogen.four_p_f1_split {
-  value hydrogen_four_p_hyperfine.fine_structure_split + hydrogen_four_p_hyperfine.differential_shift
+  value hydrogen_four_p_hyperfine.fine_structure_split
+      + hydrogen_four_p_hyperfine.differential_shift
   bounded theory_variation: abs(delta) <= 300 Hz along 1
   assuming regime.four_p_theory_sensitivity
   derived from horbatsch_hessels_2016_four_p_split
@@ -50,7 +55,6 @@ compare measured_split_across_theory_variation: beyer_2017_four_p_split ~ four_p
   expect compared
   by bounded_gaussian
 
-
 theory hydrogen_two_intervals {
   split: Hz
   anchor: Hz
@@ -58,7 +62,8 @@ theory hydrogen_two_intervals {
   predict hydrogen.one_s_two_s_centroid = anchor
 }
 
-compare four_p_tabulation_reuses_1s2s_anchor: horbatsch_hessels_2016_four_p_split, parthey_2011_centroid ~ hydrogen_two_intervals
+compare four_p_tabulation_reuses_1s2s_anchor: horbatsch_hessels_2016_four_p_split,
+    parthey_2011_centroid ~ hydrogen_two_intervals
   at split = 1367433300 Hz, anchor = 2466061413187035 Hz
   accept chi2 <= 1
   expect blocked unknown_dataset_dependence

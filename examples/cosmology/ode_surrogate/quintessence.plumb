@@ -54,12 +54,43 @@ def clw_v_rate(x, v, lam) = -lam * sqrt(1.5) * x + clw_q(x, v)
 def to_unit(v, lo, hi) = (2 * v - lo - hi) / (hi - lo)
 
 -- One row per order i in N; columns x0..x4 and v0..v4 hold the orders in lambda.
-def quintessence_x(n, lam) = let u = to_unit(n, n_start, n_end) in let w = to_unit(lam, lambda_lo, lambda_hi) in sum(r in quintessence_coefficients, chebyshev(r["i"], u) * (r["x0"] + r["x1"] * w + r["x2"] * chebyshev(2, w) + r["x3"] * chebyshev(3, w) + r["x4"] * chebyshev(4, w)))
+def quintessence_x(n, lam) =
+    let u = to_unit(n, n_start, n_end) in
+    let w = to_unit(lam, lambda_lo, lambda_hi) in
+    sum(
+        r in quintessence_coefficients,
+        chebyshev(r["i"], u)
+            * (
+                r["x0"]
+                    + r["x1"] * w
+                    + r["x2"] * chebyshev(2, w)
+                    + r["x3"] * chebyshev(3, w)
+                    + r["x4"] * chebyshev(4, w)
+            )
+    )
 
-def quintessence_v(n, lam) = let u = to_unit(n, n_start, n_end) in let w = to_unit(lam, lambda_lo, lambda_hi) in sum(r in quintessence_coefficients, chebyshev(r["i"], u) * (r["v0"] + r["v1"] * w + r["v2"] * chebyshev(2, w) + r["v3"] * chebyshev(3, w) + r["v4"] * chebyshev(4, w)))
+def quintessence_v(n, lam) =
+    let u = to_unit(n, n_start, n_end) in
+    let w = to_unit(lam, lambda_lo, lambda_hi) in
+    sum(
+        r in quintessence_coefficients,
+        chebyshev(r["i"], u)
+            * (
+                r["v0"]
+                    + r["v1"] * w
+                    + r["v2"] * chebyshev(2, w)
+                    + r["v3"] * chebyshev(3, w)
+                    + r["v4"] * chebyshev(4, w)
+            )
+    )
 
-assumption numeric.quintessence_surrogate: NumericalApproximation "The Chebyshev surrogates stay within the certificate's error bound of the CLW trajectory from x = 0, y = y_start at N = n_start."
-  states forall lam in [lambda_lo, lambda_hi], ode n in [n_start, n_end] { x' = clw_x_rate(x, v, lam) from 0 approx quintessence_x(n, lam), v' = clw_v_rate(x, v, lam) from ln(y_start) approx quintessence_v(n, lam) } residual <= surrogate_residual, error <= surrogate_error
+assumption numeric.quintessence_surrogate: NumericalApproximation
+    "The Chebyshev surrogates stay within the certificate's error bound of the CLW trajectory from x = 0, y = y_start at N = n_start."
+  states forall lam in [lambda_lo, lambda_hi],
+      ode n in [n_start, n_end] {
+          x' = clw_x_rate(x, v, lam) from 0 approx quintessence_x(n, lam),
+          v' = clw_v_rate(x, v, lam) from ln(y_start) approx quintessence_v(n, lam)
+      } residual <= surrogate_residual, error <= surrogate_error
 
 claim quintessence_trajectory discharges numeric.quintessence_surrogate
   expect conditional_result
@@ -73,31 +104,44 @@ def w_phi(x, v) = (x^2 - exp(2 * v)) / (x^2 + exp(2 * v))
 def omega_phi_shift(x, v, dx, dv) = dx * (2 * x + dx) + exp(2 * v) * (exp(2 * dv) - 1)
 
 -- Every trajectory the certificate admits thaws to -0.98 <= w_phi <= -0.85 today.
-claim present_equation_of_state: forall lam in [lambda_lo, lambda_hi], -0.98 <= w_phi(numeric.quintessence_surrogate.x(0, lam), numeric.quintessence_surrogate.v(0, lam)) <= -0.85
+claim present_equation_of_state: forall lam in [lambda_lo, lambda_hi],
+    -0.98
+        <= w_phi(numeric.quintessence_surrogate.x(0, lam), numeric.quintessence_surrogate.v(0, lam))
+        <= -0.85
   expect conditional_result
   by surrogate_certificate
 
 convention omega_phi_error: Dimensionless = 0.00005
 
-assumption numeric.quintessence_omega_phi: NumericalApproximation "Omega_phi today moves by at most omega_phi_error when the state moves within the certified error of the surrogate."
-  states forall lam in [lambda_lo, lambda_hi], forall dx in [-surrogate_error, surrogate_error], forall dv in [-surrogate_error, surrogate_error], abs(omega_phi_shift(quintessence_x(0, lam), quintessence_v(0, lam), dx, dv)) <= omega_phi_error
+assumption numeric.quintessence_omega_phi: NumericalApproximation
+    "Omega_phi today moves by at most omega_phi_error when the state moves within the certified error of the surrogate."
+  states forall lam in [lambda_lo, lambda_hi],
+      forall dx in [-surrogate_error, surrogate_error],
+          forall dv in [-surrogate_error, surrogate_error],
+              abs(omega_phi_shift(quintessence_x(0, lam), quintessence_v(0, lam), dx, dv))
+                  <= omega_phi_error
 
 claim omega_phi_propagation discharges numeric.quintessence_omega_phi
   assuming numeric.quintessence_surrogate
   expect conditional_result
   by interval_enclosure
 
-bounded quintessence_surrogate_omega: abs(delta) <= omega_phi_error assuming numeric.quintessence_surrogate, numeric.quintessence_omega_phi
+bounded quintessence_surrogate_omega: abs(delta)
+    <= omega_phi_error assuming numeric.quintessence_surrogate, numeric.quintessence_omega_phi
 
-assumption stat.quintessence_mock_reading: StatisticalModel "Synthetic Gaussian reading made for this example. It is not a survey measurement."
+assumption stat.quintessence_mock_reading: StatisticalModel
+    "Synthetic Gaussian reading made for this example. It is not a survey measurement."
 
 -- A mock dark-energy fraction.
-measurement quintessence_mock_fraction: quintessence.dark_energy_fraction = 0.65 +- 0.01 assuming stat.quintessence_mock_reading
+measurement quintessence_mock_fraction: quintessence.dark_energy_fraction = 0.65 +- 0.01
+  assuming stat.quintessence_mock_reading
 
 -- The prediction carries the propagated surrogate error as a bounded shift, not as variance.
 theory thawing_quintessence {
   lam in [lambda_lo, lambda_hi]
-  predict quintessence.dark_energy_fraction = omega_phi(quintessence_x(0, lam), quintessence_v(0, lam)) shared quintessence_surrogate_omega along 1
+  predict quintessence.dark_energy_fraction =
+      omega_phi(quintessence_x(0, lam), quintessence_v(0, lam))
+      shared quintessence_surrogate_omega along 1
 }
 
 compare thawing_fraction: quintessence_mock_fraction ~ thawing_quintessence

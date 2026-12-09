@@ -1,7 +1,8 @@
 -- Kinematic controls for the tree-level W branching-ratio rule at hypothetical masses.
 import std.particle.lepton_universality
 
-assumption stat.w_threshold_fixture: StatisticalModel "Synthetic Gaussian width for the zero-ratio control"
+assumption stat.w_threshold_fixture: StatisticalModel
+    "Synthetic Gaussian width for the zero-ratio control"
 
 prediction closed_tau_control: ew.w_tau_mu_branching_ratio = 0 +- 0.01 {
   assuming stat.w_threshold_fixture
@@ -22,7 +23,7 @@ compare closed_tau_open_muon_point: closed_tau_control ~ w_threshold_control
   by gaussian_ldlt
 
 compare closed_tau_open_muon_box: closed_tau_control ~ w_threshold_control
-  at m_w in [1 GeV, 1.5 GeV]
+  at m_w in [1, 1.5] GeV
   accept chi2 <= 1
   expect compared
   by consistency_graph
@@ -40,14 +41,14 @@ compare nonpositive_w_energy: closed_tau_control ~ w_threshold_control
   by gaussian_ldlt
 
 compare both_channels_closed: closed_tau_control ~ w_threshold_control
-  at m_w in [90 MeV, 100 MeV]
+  at m_w in [90, 100] MeV
   accept chi2 <= 1
   expect blocked domain_violation from w_tau_mu_branching_from_couplings
   by consistency_graph
 
 -- A valid midpoint cannot excuse a closed denominator elsewhere in the box.
 compare box_straddles_muon_threshold: closed_tau_control ~ w_threshold_control
-  at m_w in [100 MeV, 120 MeV]
+  at m_w in [100, 120] MeV
   accept chi2 <= 1
   expect blocked domain_violation from w_tau_mu_branching_from_couplings
   by consistency_graph

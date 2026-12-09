@@ -1,19 +1,26 @@
 -- Compare six finite-current bridge readings with the ideal 6:1 fractional-to-integer Hall ratio.
 import std.condensed.hall_fractional
 
-assumption regime.ahlers_no_finite_current_shift: RegimeApproximation "Apply the dissipationless plateau prediction to the bridge reading at the stated finite current."
+assumption regime.ahlers_no_finite_current_shift: RegimeApproximation
+    "Apply the dissipationless plateau prediction to the bridge reading at the stated finite current."
 
 theory current_independent_hall_plateaus extends dissipationless_hall_plateaus {
   assume regime.ahlers_no_finite_current_shift
 }
 
-claim ideal_fractional_to_integer_ratio: dissipationless_hall_plateaus.fractional_resistance == 6 * dissipationless_hall_plateaus.integer_resistance
+claim ideal_fractional_to_integer_ratio: dissipationless_hall_plateaus.fractional_resistance
+    == 6 * dissipationless_hall_plateaus.integer_resistance
   expect conditional_result
   by exact_rational
 
 -- Ahlers et al. §4.2 report a relative residual (-5.3 ± 6.3)e-8 at 95% confidence.
 -- The interval is taken from the published fit. A common fractional shift of both resistances cancels.
-claim ideal_difference_in_published_zero_rxx_interval: abs(dissipationless_hall_plateaus.fractional_resistance - 6 * dissipationless_hall_plateaus.integer_resistance - ahlers_zero_rxx_offset) <= ahlers_zero_rxx_ci95_radius
+claim ideal_difference_in_published_zero_rxx_interval: abs(
+    dissipationless_hall_plateaus.fractional_resistance
+        - 6 * dissipationless_hall_plateaus.integer_resistance
+        - ahlers_zero_rxx_offset
+)
+    <= ahlers_zero_rxx_ci95_radius
   assuming calibration.ahlers_2017_bridge, stat.ahlers_2017_york_interval
   expect conditional_result
   by exact_rational
@@ -68,7 +75,9 @@ compare plateau_without_bridge_calibration: ahlers_hall_82na ~ current_independe
 -- Birge rescaling there. Test a hypothetical threefold Type A scale at 326 nA
 -- to see whether that nominal conflict survives. This is a sensitivity witness,
 -- not a re-estimate of the finite-current error.
-claim ahlers_326na_threefold_noise_sensitivity: (abs(ahlers_326na_reading) - ahlers_326na_rectification_limit - ahlers_leakage_limit)^2 / (3 * ahlers_326na_standard_error)^2 < 25
+claim ahlers_326na_threefold_noise_sensitivity: (abs(ahlers_326na_reading) - ahlers_326na_rectification_limit - ahlers_leakage_limit)^2
+    / (3 * ahlers_326na_standard_error)^2
+    < 25
   assuming calibration.ahlers_2017_bridge, stat.ahlers_2017_type_a
   expect conditional_result
   by interval_enclosure

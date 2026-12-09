@@ -4,28 +4,38 @@ import std.leptons (m_mu_energy)
 
 role kaon.ke2_kmu2 "Ratio of electron to muon leptonic kaon widths including inner bremsstrahlung"
 
-assumption ontology.kaon_universal_va: PhysicalOntology "Universal left-handed charged current in charged kaon decay"
+assumption ontology.kaon_universal_va: PhysicalOntology
+    "Universal left-handed charged current in charged kaon decay"
 
-assumption regime.kaon_two_body: RegimeApproximation "On-shell charged kaon and negligible neutrino masses"
+assumption regime.kaon_two_body: RegimeApproximation
+    "On-shell charged kaon and negligible neutrino masses"
 
-assumption regime.kaon_chiral_ib: RegimeApproximation "Adopt the published chiral and resummed electromagnetic central corrections for the inner-bremsstrahlung width"
+assumption regime.kaon_chiral_ib: RegimeApproximation
+    "Adopt the published chiral and resummed electromagnetic central corrections for the inner-bremsstrahlung width"
 
-assumption regime.na62_rk_signal: RegimeApproximation "NA62 inner-bremsstrahlung signal and structure-dependent radiative background treatment apply"
+assumption regime.na62_rk_signal: RegimeApproximation
+    "NA62 inner-bremsstrahlung signal and structure-dependent radiative background treatment apply"
 
-assumption stat.na62_rk_combination: StatisticalModel "Gaussian approximation to the total uncertainty of the NA62 40-subsample combination"
+assumption stat.na62_rk_combination: StatisticalModel
+    "Gaussian approximation to the total uncertainty of the NA62 40-subsample combination"
 
 -- PDG 2024, Review of the charged kaon mass, Eq. (1). Fixed mass inputs in the benchmark.
-convention charged_kaon_energy: MeV = 493.677 MeV "PDG 2024 charged kaon rest energy adopted as a point"
+convention charged_kaon_energy: MeV = 493.677 MeV
+    "PDG 2024 charged kaon rest energy adopted as a point"
 
 -- Cirigliano & Rosell, Phys. Rev. Lett. 99 (2007) 231801, Eq. (2).
 -- For 0 <= m_e,m_mu < m_K and m_mu > 0. CKM, decay constant and common prefactor cancel.
-def kaon_rk_born(electron: MeV, muon: MeV, kaon: MeV): Dimensionless = (electron / muon)^2 * ((kaon^2 - electron^2) / (kaon^2 - muon^2))^2
+def kaon_rk_born(electron: MeV, muon: MeV, kaon: MeV): Dimensionless =
+    (electron / muon)^2 * ((kaon^2 - electron^2) / (kaon^2 - muon^2))^2
 
 -- Table II, kaon column, and Eq. (14): multiply the fixed-order result by the
 -- resummed leading-log factor. Structure-dependent real radiation is excluded.
 -- These rounded central terms replay Eq. (16); its quoted theory error of
 -- 0.001e-5 estimates chiral/matching effects and is not an experimental variance.
-def kaon_rk_ib_point = kaon_rk_born(m_e * c^2, m_mu_energy, charged_kaon_energy) * (1 - 0.03786 + 0.00135) * (1 + 0.00055)
+def kaon_rk_ib_point =
+    kaon_rk_born(m_e * c^2, m_mu_energy, charged_kaon_energy)
+        * (1 - 0.03786 + 0.00135)
+        * (1 + 0.00055)
 
 -- NA62, Phys. Lett. B 719 (2013) 326, doi:10.1016/j.physletb.2013.01.037,
 -- Introduction, Secs. 3.3.3 and 4, Table 2. K±, 2007-08, 40 correlated subsamples. The

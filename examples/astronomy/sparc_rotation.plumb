@@ -14,7 +14,10 @@ claim ugc6930_plateau_contains_six_rings: sparc_outer_ring_count(6930, ugc6930_s
   expect conditional_result
   by exact_rational
 
-claim ugc6930_reproduces_published_flat_speed: abs(ugc6930_flat_speed - sparc_ugc6930_published_flat_speed) < 0.05 km/s
+claim ugc6930_reproduces_published_flat_speed: abs(
+    ugc6930_flat_speed - sparc_ugc6930_published_flat_speed
+)
+    < 0.05 km/s
   assuming calibration.sparc_tilted_disk_curve, regime.sparc_outer_flat_selection
   expect conditional_result
   by exact_rational
@@ -27,7 +30,11 @@ claim ugc6930_exact_flat_speed: ugc6930_flat_speed == ugc6930_flat_speed_certifi
   by exact_rational
 
 -- Table 1's zero entry for UGC 7577 marks a missing flat speed. Its third outermost row fails.
-claim ugc7577_has_only_two_outer_rings_before_stop: sparc_outer_ring_count(7577, ugc7577_stop_radius_kpc) == 2
+claim ugc7577_has_only_two_outer_rings_before_stop: sparc_outer_ring_count(
+    7577,
+    ugc7577_stop_radius_kpc
+)
+    == 2
   assuming calibration.sparc_tilted_disk_curve, regime.sparc_outer_flat_selection
   expect conditional_result
   by exact_rational
@@ -44,31 +51,68 @@ claim ugc7577_flat_speed_undefined: 0 km/s < sparc_flat_speed_at_cut(7577, ugc75
 
 -- Reproject the deprojected SPARC value for an inclination sensitivity calculation.
 -- One angle acts on every ring. The reconstructed 56.8 km/s is a modelled amplitude.
-def ugc6930_projected_flat_speed = major_axis_los_speed(ugc6930_flat_speed, sparc_ugc6930_inclination)
+def ugc6930_projected_flat_speed =
+    major_axis_los_speed(ugc6930_flat_speed, sparc_ugc6930_inclination)
 
-claim ugc6930_projected_speed_cannot_equal_in_plane_speed: abs(ugc6930_projected_flat_speed - ugc6930_flat_speed) < 0.1 km/s
-  assuming calibration.sparc_tilted_disk_curve, regime.sparc_outer_flat_selection, regime.major_axis_disk_projection
+claim ugc6930_projected_speed_cannot_equal_in_plane_speed: abs(
+    ugc6930_projected_flat_speed - ugc6930_flat_speed
+)
+    < 0.1 km/s
+  assuming calibration.sparc_tilted_disk_curve,
+      regime.sparc_outer_flat_selection,
+      regime.major_axis_disk_projection
   expect conflict certified_enclosure
   by interval_enclosure
 
 -- Fix the reconstructed projected speed, and vary the shared inclination by its quoted error.
 -- This conditional scenario retains the disk geometry apart from one common tilt.
 -- The 27-degree trial lies below the nominal 30-degree SPARC science-sample cut.
-claim ugc6930_shared_inclination_sensitivity: 94.3 km/s < major_axis_deprojected_speed(ugc6930_projected_flat_speed, sparc_ugc6930_inclination + sparc_ugc6930_inclination_error) < 94.5 km/s < 125 km/s < major_axis_deprojected_speed(ugc6930_projected_flat_speed, sparc_ugc6930_inclination - sparc_ugc6930_inclination_error) < 125.2 km/s
-  assuming calibration.sparc_tilted_disk_curve, regime.sparc_outer_flat_selection, regime.major_axis_disk_projection
+claim ugc6930_shared_inclination_sensitivity: 94.3 km/s
+    < major_axis_deprojected_speed(
+        ugc6930_projected_flat_speed,
+        sparc_ugc6930_inclination + sparc_ugc6930_inclination_error
+    )
+    < 94.5 km/s
+    < 125 km/s
+    < major_axis_deprojected_speed(
+        ugc6930_projected_flat_speed,
+        sparc_ugc6930_inclination - sparc_ugc6930_inclination_error
+    )
+    < 125.2 km/s
+  assuming calibration.sparc_tilted_disk_curve,
+      regime.sparc_outer_flat_selection,
+      regime.major_axis_disk_projection
   expect conditional_result
   by interval_enclosure
 
-claim face_on_outside_sparc_inclination_domain: exists i in [30 deg, 90 deg], 0 km/s < major_axis_deprojected_speed(56.8 km/s, i)
+claim face_on_outside_sparc_inclination_domain: exists i in [30 deg, 90 deg],
+    0 km/s < major_axis_deprojected_speed(56.8 km/s, i)
   witness i = 0 deg
   assuming regime.major_axis_disk_projection
   expect blocked domain_violation
   by exact_witness
 
 -- At fixed angle, changing distance changes the kpc label. Inclination rescales velocities.
-def ugc6930_outermost_radius: kpc = sum(row in sparc_rotation_samples, (if row["ugc"] == 6930 and sparc_outer_ring_count(6930, row["radius_kpc"]) == 0 then 1 else 0) * row["radius_kpc"]) * 1 kpc
+def ugc6930_outermost_radius: kpc =
+    sum(
+        row in sparc_rotation_samples,
+        (
+            if row["ugc"] == 6930 and sparc_outer_ring_count(6930, row["radius_kpc"]) == 0 then
+                1
+            else
+                0
+        )
+            * row["radius_kpc"]
+    )
+        * 1 kpc
 
-claim ugc6930_distance_sensitivity: 18.91 kpc < rescale_ring_radius(ugc6930_outermost_radius, sparc_ugc6930_distance, sparc_ugc6930_distance + sparc_ugc6930_distance_error) < 18.92 kpc
+claim ugc6930_distance_sensitivity: 18.91 kpc
+    < rescale_ring_radius(
+        ugc6930_outermost_radius,
+        sparc_ugc6930_distance,
+        sparc_ugc6930_distance + sparc_ugc6930_distance_error
+    )
+    < 18.92 kpc
   assuming calibration.sparc_tilted_disk_curve
   expect conditional_result
   by interval_enclosure
@@ -76,11 +120,27 @@ claim ugc6930_distance_sensitivity: 18.91 kpc < rescale_ring_radius(ugc6930_oute
 -- Newtonian force from the released gas and stellar model columns at the last ring.
 -- Use 0.5 and 0.7 solar mass-to-light ratios for the disk and bulge, respectively, at 3.6 µm.
 -- Testing gravitational circular speed separately requires a tracer pressure-support model.
-assumption ontology.sparc_newtonian_baryon_model: PhysicalOntology "Use SPARC's Newtonian radial forces from the gas and stellar mass models at the release distance, with fixed 3.6 micron stellar mass-to-light ratios of 0.5 for the disk and 0.7 for the bulge."
+assumption ontology.sparc_newtonian_baryon_model: PhysicalOntology
+    "Use SPARC's Newtonian radial forces from the gas and stellar mass models at the release distance, with fixed 3.6 micron stellar mass-to-light ratios of 0.5 for the disk and 0.7 for the bulge."
 
-def ugc6930_outermost_baryonic_speed_squared = sum(row in sparc_rotation_samples, if row["ugc"] == 6930 and sparc_outer_ring_count(6930, row["radius_kpc"]) == 0 then baryonic_speed_squared(row["vgas_kms"] * 1 km/s, row["vdisk_kms"] * 1 km/s, row["vbul_kms"] * 1 km/s, 0.5, 0.7) else 0 km^2/s^2)
+def ugc6930_outermost_baryonic_speed_squared =
+    sum(
+        row in sparc_rotation_samples,
+        if row["ugc"] == 6930 and sparc_outer_ring_count(6930, row["radius_kpc"]) == 0 then
+            baryonic_speed_squared(
+                row["vgas_kms"] * 1 km/s,
+                row["vdisk_kms"] * 1 km/s,
+                row["vbul_kms"] * 1 km/s,
+                0.5,
+                0.7
+            )
+        else
+            0 km^2/s^2
+    )
 
-claim ugc6930_baryonic_model_readback: (54.17 km/s)^2 < ugc6930_outermost_baryonic_speed_squared < (54.18 km/s)^2
+claim ugc6930_baryonic_model_readback: (54.17 km/s)^2
+    < ugc6930_outermost_baryonic_speed_squared
+    < (54.18 km/s)^2
   assuming ontology.sparc_newtonian_baryon_model
   expect conditional_result
   by exact_rational

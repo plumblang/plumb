@@ -1,7 +1,21 @@
 import std.astronomy.supernovae.tripp_standardization
-import std.astronomy.supernovae.jla (jla_2014_host_mass_step, calibration.jla_standardization, stat.jla_host_step, sn.host_mass_step)
-import std.astronomy.supernovae.des_dovekie (des_dovekie_split_sn, sn.dovekie_des_modulus, sn.dovekie_legacy_modulus, calibration.dovekie_split)
-import std.astronomy.supernovae.pantheon_plus (pantheon_plus_disjoint_sn, sn.pantheon_disjoint_mb, calibration.pantheon_disjoint)
+import std.astronomy.supernovae.jla (
+    jla_2014_host_mass_step,
+    calibration.jla_standardization,
+    stat.jla_host_step,
+    sn.host_mass_step
+)
+import std.astronomy.supernovae.des_dovekie (
+    des_dovekie_split_sn,
+    sn.dovekie_des_modulus,
+    sn.dovekie_legacy_modulus,
+    calibration.dovekie_split
+)
+import std.astronomy.supernovae.pantheon_plus (
+    pantheon_plus_disjoint_sn,
+    sn.pantheon_disjoint_mb,
+    calibration.pantheon_disjoint
+)
 import std.cosmology.recombination (regime.flat_lcdm_background)
 
 theory des_salt3_coefficients {
@@ -53,17 +67,39 @@ compare des_beta_at_fit: des_sn5yr_beta ~ des_salt3_coefficients
   expect compared
   by gaussian_ldlt
 
-compare jla_same_fit: jla_2014_alpha, jla_2014_beta, jla_2014_host_mass_step ~ jla_salt2_coefficients
+compare jla_same_fit: jla_2014_alpha,
+    jla_2014_beta,
+    jla_2014_host_mass_step ~ jla_salt2_coefficients
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
 -- The fixture magnitudes and colours below are illustrative.
-claim jla_modulus_signs: tripp_modulus(20 mag, -19.05 mag, 1, 0.1, 0.141 mag, 3.101 mag, jla_host_offset(10, -0.07 mag)) == 38.9509 mag
+claim jla_modulus_signs: tripp_modulus(
+    20 mag,
+    -19.05 mag,
+    1,
+    0.1,
+    0.141 mag,
+    3.101 mag,
+    jla_host_offset(10, -0.07 mag)
+)
+    == 38.9509 mag
   expect conditional_result
   by exact_rational
 
-claim des_midpoint_convention: des_tripp_modulus(20 mag, -19 mag, 1, 0.1, 0.161 mag, 3.12 mag, 11, 0.038 mag, 0.01 mag) == 38.858 mag
+claim des_midpoint_convention: des_tripp_modulus(
+    20 mag,
+    -19 mag,
+    1,
+    0.1,
+    0.161 mag,
+    3.12 mag,
+    11,
+    0.038 mag,
+    0.01 mag
+)
+    == 38.858 mag
   expect conditional_result
   by exact_rational
 
@@ -106,16 +142,22 @@ claim dust_low_mass_dimming: split_colour_dimming(0.04, 0.1, 1.98 mag, 2.75) == 
   expect conditional_result
   by exact_rational
 
-claim dust_colour_difference: split_colour_dimming(0.04, 0.1, 1.98 mag, 2.75) - split_colour_dimming(0.04, 0.1, 1.98 mag, 1.5) == 0.125 mag
+claim dust_colour_difference: split_colour_dimming(0.04, 0.1, 1.98 mag, 2.75)
+    - split_colour_dimming(0.04, 0.1, 1.98 mag, 1.5)
+    == 0.125 mag
   expect conditional_result
   by exact_rational
 
 theory shared_surveys {
   assume regime.flat_lcdm_background, calibration.jla_standardization, stat.jla_host_step
-  assume calibration.des_sn5yr_bbc, stat.des_sn5yr_p21, calibration.bs21_salt2_simulations, stat.bs21_mass_split_dust
+  assume calibration.des_sn5yr_bbc,
+      stat.des_sn5yr_p21,
+      calibration.bs21_salt2_simulations,
+      stat.bs21_mass_split_dust
   predict sn.tripp_beta = 3.11 mag
   predict sn.dust_rv_low_mass = 2.75
-  predict sn.pantheon_disjoint_mb(z) = 37 mag assuming calibration.pantheon_disjoint
+  predict sn.pantheon_disjoint_mb(z) = 37 mag
+    assuming calibration.pantheon_disjoint
   predict dovekie assuming calibration.dovekie_split {
     sn.dovekie_des_modulus(z) = 42 mag
     sn.dovekie_legacy_modulus(z) = 37 mag
@@ -137,7 +179,8 @@ compare des_and_dovekie_share_events: des_sn5yr_beta, des_dovekie_split_sn ~ sha
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
-compare des_and_pantheon_plus_share_events: des_sn5yr_beta, pantheon_plus_disjoint_sn ~ shared_surveys
+compare des_and_pantheon_plus_share_events: des_sn5yr_beta,
+    pantheon_plus_disjoint_sn ~ shared_surveys
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
@@ -147,7 +190,8 @@ compare bs21_and_jla_share_inputs: bs21_low_mass_rv, jla_2014_beta ~ shared_surv
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
-compare bs21_and_pantheon_plus_share_inputs: bs21_low_mass_rv, pantheon_plus_disjoint_sn ~ shared_surveys
+compare bs21_and_pantheon_plus_share_inputs: bs21_low_mass_rv,
+    pantheon_plus_disjoint_sn ~ shared_surveys
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt

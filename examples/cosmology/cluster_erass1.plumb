@@ -4,7 +4,8 @@ import std.cosmology.lss.des_3x2pt
 import std.cosmology.lss.hsc_y3
 import std.cosmology.lss.kids_1000
 
-claim erass1_catalogue_count: sum(row in erass1_redshift_counts, row["count"]) == erass1_selected_count
+claim erass1_catalogue_count: sum(row in erass1_redshift_counts, row["count"])
+    == erass1_selected_count
   expect conditional_result
   by interval_enclosure
 
@@ -41,14 +42,20 @@ theory erass1_summary_model {
 
 compare erass1_baseline_amplitude: erass1_cluster_s8 ~ erass1_summary_model
   at S8 = 0.86
-  assuming ontology.cold_dark_matter, regime.erass1_halo_abundance, calibration.erass1_selection, calibration.erass1_wl_mass
+  assuming ontology.cold_dark_matter,
+      regime.erass1_halo_abundance,
+      calibration.erass1_selection,
+      calibration.erass1_wl_mass
   accept chi2 <= 9
   expect compared
   by gaussian_ldlt
 
 compare erass1_low_amplitude: erass1_cluster_s8 ~ erass1_summary_model
   at S8 = 0.78
-  assuming ontology.cold_dark_matter, regime.erass1_halo_abundance, calibration.erass1_selection, calibration.erass1_wl_mass
+  assuming ontology.cold_dark_matter,
+      regime.erass1_halo_abundance,
+      calibration.erass1_selection,
+      calibration.erass1_wl_mass
   accept chi2 <= 9
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
@@ -62,21 +69,38 @@ compare erass1_uncalibrated: erass1_cluster_s8 ~ erass1_summary_model
 
 compare erass1_des_calibrator_overlap: erass1_cluster_s8, des_y3_3x2pt ~ erass1_summary_model
   at S8 = 0.86
-  assuming ontology.cold_dark_matter, regime.erass1_halo_abundance, calibration.erass1_selection, calibration.erass1_wl_mass, calibration.des_y3_3x2pt, regime.des_y3_3x2pt_cuts
+  assuming ontology.cold_dark_matter,
+      regime.erass1_halo_abundance,
+      calibration.erass1_selection,
+      calibration.erass1_wl_mass,
+      calibration.des_y3_3x2pt,
+      regime.des_y3_3x2pt_cuts
   accept chi2 <= 100
   expect blocked unknown_dataset_dependence
   by consistency_graph
 
 compare erass1_kids_calibrator_overlap: erass1_cluster_s8, kids_1000_cosebis ~ erass1_summary_model
   at S8 = 0.86
-  assuming ontology.cold_dark_matter, regime.erass1_halo_abundance, calibration.erass1_selection, calibration.erass1_wl_mass, regime.kids1000_cosebi_projection, calibration.kids1000_shear_photoz
+  assuming ontology.cold_dark_matter,
+      regime.erass1_halo_abundance,
+      calibration.erass1_selection,
+      calibration.erass1_wl_mass,
+      regime.kids1000_cosebi_projection,
+      calibration.kids1000_shear_photoz
   accept chi2 <= 100
   expect blocked unknown_dataset_dependence
   by consistency_graph
 
-compare erass1_hsc_calibrator_overlap: erass1_cluster_s8, hsc_y3_dalal_bandpowers ~ erass1_summary_model
+compare erass1_hsc_calibrator_overlap: erass1_cluster_s8,
+    hsc_y3_dalal_bandpowers ~ erass1_summary_model
   at S8 = 0.86
-  assuming ontology.cold_dark_matter, regime.erass1_halo_abundance, calibration.erass1_selection, calibration.erass1_wl_mass, regime.hsc_y3_fourier_window, regime.hsc_y3_tatt, calibration.hsc_y3_shear_photoz
+  assuming ontology.cold_dark_matter,
+      regime.erass1_halo_abundance,
+      calibration.erass1_selection,
+      calibration.erass1_wl_mass,
+      regime.hsc_y3_fourier_window,
+      regime.hsc_y3_tatt,
+      calibration.hsc_y3_shear_photoz
   accept chi2 <= 100
   expect blocked unknown_dataset_dependence
   by consistency_graph

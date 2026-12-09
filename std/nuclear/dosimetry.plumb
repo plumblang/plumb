@@ -1,12 +1,16 @@
 -- C. Kessler et al. 2026 CIPM MRA Comparison reports 06009, BIPM.RI(I)-K6 (NPL 2025), doi:10.59161/TJVV2367.
 -- Numerical extract from the BIPM final report, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
-role dosimetry.npl_bipm_relative_water_dose "Fractional difference of the NPL absorbed-dose-to-water standard from the BIPM reference."
+role dosimetry.npl_bipm_relative_water_dose
+    "Fractional difference of the NPL absorbed-dose-to-water standard from the BIPM reference."
 
-assumption regime.npl_bipm_10mv_reference: RegimeApproximation "The NPL and BIPM 10 MV beams share TPR20,10 = 0.733 at reported precision. The report accounts for the different calibration depths in water (NPL 5 and BIPM 10 g/cm^2)."
+assumption regime.npl_bipm_10mv_reference: RegimeApproximation
+    "The NPL and BIPM 10 MV beams share TPR20,10 = 0.733 at reported precision. The report accounts for the different calibration depths in water (NPL 5 and BIPM 10 g/cm^2)."
 
-assumption calibration.npl_bipm_chamber_transfer: CalibrationAndInstrument "The same two chambers transfer both laboratories' reference calibrations. The reported uncertainty retains each laboratory's common reference contribution to the chamber mean."
+assumption calibration.npl_bipm_chamber_transfer: CalibrationAndInstrument
+    "The same two chambers transfer both laboratories' reference calibrations. The reported uncertainty retains each laboratory's common reference contribution to the chamber mean."
 
-assumption stat.npl_bipm_k6_gaussian_summary: StatisticalModel "One Gaussian approximation to the published combined k = 1 standard uncertainty for the 10 MV comparison."
+assumption stat.npl_bipm_k6_gaussian_summary: StatisticalModel
+    "One Gaussian approximation to the published combined k = 1 standard uncertainty for the 10 MV comparison."
 
 -- Eq. (10) and section 7. At fixed corrected charge, the dose ratio equals the calibration coefficient ratio.
 def water_dose_relative_difference(n_lab: J/kg/C, n_ref: J/kg/C): Dimensionless = n_lab / n_ref - 1

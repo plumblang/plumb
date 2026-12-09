@@ -3,9 +3,14 @@ import std.nuclear.water_calorimetry
 
 -- Table 2 (p. 222) gives corrected voltage, current and time for the 27 Oct. 1937 run.
 -- The signed corrections are pump, heat leaks, startup, equilibrium, and interval endpoints.
-def october_27_even_interval_energy: J = (65.9418 * 0.599163 * 600 + 3.7 + 0 - 0.1 + 0.3 + 2.3 - 0.2 + 11.4 - 13.3) * osborne_1939_international_joule
+def october_27_even_interval_energy: J =
+    (65.9418 * 0.599163 * 600 + 3.7 + 0 - 0.1 + 0.3 + 2.3 - 0.2 + 11.4 - 13.3)
+        * osborne_1939_international_joule
 
-claim october_27_energy_rounds_to_table_2: abs(october_27_even_interval_energy - 23710 * osborne_1939_international_joule) <= 0.05 * osborne_1939_international_joule
+claim october_27_energy_rounds_to_table_2: abs(
+    october_27_even_interval_energy - 23710 * osborne_1939_international_joule
+)
+    <= 0.05 * osborne_1939_international_joule
   assuming calibration.osborne_1939_calorimeter
   expect conditional_result
   by exact_rational
@@ -15,7 +20,8 @@ def table_5_alpha_slope: J/kg/K = 4.17538 * osborne_1939_international_joule / 1
 
 def table_5_midpoint_cp: J/kg/K = 4.1784 * osborne_1939_international_joule / 1 g / 1 K
 
-def alternate_alpha_excess: J/kg/K = osborne_1939_delta_alpha / osborne_1939_temperature_span - table_5_alpha_slope
+def alternate_alpha_excess: J/kg/K =
+    osborne_1939_delta_alpha / osborne_1939_temperature_span - table_5_alpha_slope
 
 claim finite_alpha_excess_over_table_5: 0.0231 J/kg/K < alternate_alpha_excess < 0.0232 J/kg/K
   assuming calibration.osborne_1939_calorimeter
@@ -30,24 +36,42 @@ claim saturated_enthalpy_rise: 20898 J/kg < osborne_1939_saturated_enthalpy_rise
 -- Table 5 prints four summands and their sum to 0.00001 international J/g/K.
 def table_5_rounding_allowance: J/kg/K = 5 * 5e-6 * osborne_1939_international_joule / 1 g / 1 K
 
-claim table_5_midpoint_reduction_rounding: abs(table_5_alpha_slope + osborne_1939_saturation_slope_correction + osborne_1939_atmospheric_midpoint_correction - table_5_midpoint_cp) <= table_5_rounding_allowance
-  assuming calibration.osborne_1939_calorimeter, regime.osborne_1939_water_saturation, regime.osborne_1939_water_atmospheric
+claim table_5_midpoint_reduction_rounding: abs(
+    table_5_alpha_slope
+        + osborne_1939_saturation_slope_correction
+        + osborne_1939_atmospheric_midpoint_correction
+        - table_5_midpoint_cp
+)
+    <= table_5_rounding_allowance
+  assuming calibration.osborne_1939_calorimeter,
+      regime.osborne_1939_water_saturation,
+      regime.osborne_1939_water_atmospheric
   expect conditional_result
   by exact_rational
 
 def alternate_midpoint_cp_excess: J/kg/K = osborne_1939_cp_at_27_5c_1atm - table_5_midpoint_cp
 
-claim atmospheric_cp_excess_over_table_5: 0.0331 J/kg/K < alternate_midpoint_cp_excess < 0.0332 J/kg/K
-  assuming calibration.osborne_1939_calorimeter, regime.osborne_1939_water_saturation, regime.osborne_1939_water_atmospheric
+claim atmospheric_cp_excess_over_table_5: 0.0331 J/kg/K
+    < alternate_midpoint_cp_excess
+    < 0.0332 J/kg/K
+  assuming calibration.osborne_1939_calorimeter,
+      regime.osborne_1939_water_saturation,
+      regime.osborne_1939_water_atmospheric
   expect conditional_result
   by exact_rational
 
-claim pressure_and_midpoint_shift: 0.51 J/kg/K < osborne_1939_mean_saturation_slope - osborne_1939_cp_at_27_5c_1atm < 0.511 J/kg/K
-  assuming calibration.osborne_1939_calorimeter, regime.osborne_1939_water_saturation, regime.osborne_1939_water_atmospheric
+claim pressure_and_midpoint_shift: 0.51 J/kg/K
+    < osborne_1939_mean_saturation_slope - osborne_1939_cp_at_27_5c_1atm
+    < 0.511 J/kg/K
+  assuming calibration.osborne_1939_calorimeter,
+      regime.osborne_1939_water_saturation,
+      regime.osborne_1939_water_atmospheric
   expect conditional_result
   by exact_rational
 
-claim omitting_saturation_correction_misses_enthalpy: 20898 J/kg < osborne_1939_delta_alpha < 20899 J/kg
+claim omitting_saturation_correction_misses_enthalpy: 20898 J/kg
+    < osborne_1939_delta_alpha
+    < 20899 J/kg
   assuming calibration.osborne_1939_calorimeter, regime.osborne_1939_water_saturation
   expect conflict exact_witness
   by exact_rational

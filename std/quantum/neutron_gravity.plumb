@@ -2,20 +2,28 @@
 import std.core (h, hbar, calibration.codata_2022)
 
 roles neutron_gravity {
-  local_effective_acceleration: m/s^2 "Local downward effective acceleration used in the vertical neutron potential."
-  transition_1_3: Hz "Cyclic resonance frequency for the neutron gravitational transition from level 1 to 3."
-  transition_1_4: Hz "Cyclic resonance frequency for the neutron gravitational transition from level 1 to 4."
-  transition_1_6: Hz "Cyclic resonance frequency for the neutron gravitational transition from level 1 to 6."
+  local_effective_acceleration: m/s^2
+      "Local downward effective acceleration used in the vertical neutron potential."
+  transition_1_3: Hz
+      "Cyclic resonance frequency for the neutron gravitational transition from level 1 to 3."
+  transition_1_4: Hz
+      "Cyclic resonance frequency for the neutron gravitational transition from level 1 to 4."
+  transition_1_6: Hz
+      "Cyclic resonance frequency for the neutron gravitational transition from level 1 to 6."
 }
 
-assumption ontology.neutron_gravity_schrodinger: PhysicalOntology "A nonrelativistic neutron obeys the vertical Schrödinger equation in the potential m g z, with inertial and gravitational mass equal."
+assumption ontology.neutron_gravity_schrodinger: PhysicalOntology
+    "A nonrelativistic neutron obeys the vertical Schrödinger equation in the potential m g z, with inertial and gravitational mass equal."
 
-assumption regime.neutron_gravity_single_mirror: RegimeApproximation "Use uniform local effective gravity and one horizontal reflecting plane with a Dirichlet boundary in the spectroscopy region. Neglect state-dependent surface and drive shifts in the nominal spectrum."
+assumption regime.neutron_gravity_single_mirror: RegimeApproximation
+    "Use uniform local effective gravity and one horizontal reflecting plane with a Dirichlet boundary in the spectroscopy region. Neglect state-dependent surface and drive shifts in the nominal spectrum."
 
-assumption math.neutron_gravity_airy_spectrum: MathematicalPremise "Decay at infinity selects Ai and the mirror boundary imposes Ai(−E/E₀)=0. Use the rounded Airy zeros from NIST DLMF Table 9.9.1."
+assumption math.neutron_gravity_airy_spectrum: MathematicalPremise
+    "Decay at infinity selects Ai and the mirror boundary imposes Ai(−E/E₀)=0. Use the rounded Airy zeros from NIST DLMF Table 9.9.1."
 
 -- CODATA 2022 neutron rest mass. Relative standard uncertainty 5.1e-10 is negligible here.
-convention neutron_mass_codata_point: kg = 1.67492750056e-27 kg "CODATA 2022 neutron mass, adopted as a point."
+convention neutron_mass_codata_point: kg = 1.67492750056e-27 kg
+    "CODATA 2022 neutron mass, adopted as a point."
 
 -- NIST DLMF Table 9.9.1 (https://dlmf.nist.gov/9.9.T1), positive magnitudes of the negative Ai zeros.
 def neutron_airy_zero_1 = 2.3381074105
@@ -29,33 +37,71 @@ def neutron_airy_zero_6 = 9.0226508533
 -- Cronenberg et al., doi:10.1038/s41567-018-0205-x, Methods. The energy unit is m g z₀.
 def neutron_gravity_length(g: m/s^2): m = (hbar^2 / (2 * neutron_mass_codata_point^2 * g))^(1 / 3)
 
-def neutron_gravity_energy(g: m/s^2, zero): J = zero * neutron_mass_codata_point * g * neutron_gravity_length(g)
+def neutron_gravity_energy(g: m/s^2, zero): J =
+    zero * neutron_mass_codata_point * g * neutron_gravity_length(g)
 
-def neutron_gravity_frequency(g: m/s^2, upper_zero, lower_zero): Hz = neutron_gravity_energy(g, upper_zero - lower_zero) / h
+def neutron_gravity_frequency(g: m/s^2, upper_zero, lower_zero): Hz =
+    neutron_gravity_energy(g, upper_zero - lower_zero) / h
 
-rule neutron_gravity_transition_13_from_local_g: (neutron_gravity.local_effective_acceleration) -> neutron_gravity.transition_1_3
-  requires ontology.neutron_gravity_schrodinger, regime.neutron_gravity_single_mirror, math.neutron_gravity_airy_spectrum, calibration.codata_2022
+rule neutron_gravity_transition_13_from_local_g: (
+    neutron_gravity.local_effective_acceleration
+) -> neutron_gravity.transition_1_3
+  requires ontology.neutron_gravity_schrodinger,
+      regime.neutron_gravity_single_mirror,
+      math.neutron_gravity_airy_spectrum,
+      calibration.codata_2022
   valid when local_effective_acceleration > 0 m/s^2
-  = neutron_gravity_frequency(local_effective_acceleration, neutron_airy_zero_3, neutron_airy_zero_1)
+  = neutron_gravity_frequency(
+      local_effective_acceleration,
+      neutron_airy_zero_3,
+      neutron_airy_zero_1
+  )
 
-rule neutron_gravity_transition_14_from_local_g: (neutron_gravity.local_effective_acceleration) -> neutron_gravity.transition_1_4
-  requires ontology.neutron_gravity_schrodinger, regime.neutron_gravity_single_mirror, math.neutron_gravity_airy_spectrum, calibration.codata_2022
+rule neutron_gravity_transition_14_from_local_g: (
+    neutron_gravity.local_effective_acceleration
+) -> neutron_gravity.transition_1_4
+  requires ontology.neutron_gravity_schrodinger,
+      regime.neutron_gravity_single_mirror,
+      math.neutron_gravity_airy_spectrum,
+      calibration.codata_2022
   valid when local_effective_acceleration > 0 m/s^2
-  = neutron_gravity_frequency(local_effective_acceleration, neutron_airy_zero_4, neutron_airy_zero_1)
+  = neutron_gravity_frequency(
+      local_effective_acceleration,
+      neutron_airy_zero_4,
+      neutron_airy_zero_1
+  )
 
-rule neutron_gravity_transition_16_from_local_g: (neutron_gravity.local_effective_acceleration) -> neutron_gravity.transition_1_6
-  requires ontology.neutron_gravity_schrodinger, regime.neutron_gravity_single_mirror, math.neutron_gravity_airy_spectrum, calibration.codata_2022
+rule neutron_gravity_transition_16_from_local_g: (
+    neutron_gravity.local_effective_acceleration
+) -> neutron_gravity.transition_1_6
+  requires ontology.neutron_gravity_schrodinger,
+      regime.neutron_gravity_single_mirror,
+      math.neutron_gravity_airy_spectrum,
+      calibration.codata_2022
   valid when local_effective_acceleration > 0 m/s^2
-  = neutron_gravity_frequency(local_effective_acceleration, neutron_airy_zero_6, neutron_airy_zero_1)
+  = neutron_gravity_frequency(
+      local_effective_acceleration,
+      neutron_airy_zero_6,
+      neutron_airy_zero_1
+  )
 
 theory neutron_gravity_linear_spectrum {
   g: m/s^2
-  assume ontology.neutron_gravity_schrodinger, regime.neutron_gravity_single_mirror, math.neutron_gravity_airy_spectrum, calibration.codata_2022
+  assume ontology.neutron_gravity_schrodinger,
+      regime.neutron_gravity_single_mirror,
+      math.neutron_gravity_airy_spectrum,
+      calibration.codata_2022
   predict neutron_gravity.local_effective_acceleration = g
 }
 
 -- The frequency scale cancels in ratios of ideal gaps, even if the local gravity is unknown.
-claim neutron_gravity_gap_ratio_is_scale_independent: forall scale in (0 Hz, inf), (neutron_airy_zero_4 - neutron_airy_zero_1) * scale / ((neutron_airy_zero_3 - neutron_airy_zero_1) * scale) == (neutron_airy_zero_4 - neutron_airy_zero_1) / (neutron_airy_zero_3 - neutron_airy_zero_1)
-  assuming ontology.neutron_gravity_schrodinger, regime.neutron_gravity_single_mirror, math.neutron_gravity_airy_spectrum
+claim neutron_gravity_gap_ratio_is_scale_independent: forall scale in (0 Hz, inf),
+    (neutron_airy_zero_4 - neutron_airy_zero_1)
+        * scale
+        / ((neutron_airy_zero_3 - neutron_airy_zero_1) * scale)
+        == (neutron_airy_zero_4 - neutron_airy_zero_1) / (neutron_airy_zero_3 - neutron_airy_zero_1)
+  assuming ontology.neutron_gravity_schrodinger,
+      regime.neutron_gravity_single_mirror,
+      math.neutron_gravity_airy_spectrum
   expect conditional_result
   by exact_symbolic

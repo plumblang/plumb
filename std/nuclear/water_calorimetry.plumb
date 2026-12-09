@@ -1,12 +1,16 @@
 -- Osborne, Stimson & Ginnings, J. Res. NBS 23 (1939), 197–260, RP1228.
 -- https://doi.org/10.6028/jres.023.008 (U.S. government publication).
-role water.saturated_liquid_enthalpy_rise_25_to_30: J/kg "Specific enthalpy rise of saturated liquid water from 25 to 30 °C on the experiment's International Temperature Scale."
+role water.saturated_liquid_enthalpy_rise_25_to_30: J/kg
+    "Specific enthalpy rise of saturated liquid water from 25 to 30 °C on the experiment's International Temperature Scale."
 
-assumption calibration.osborne_1939_calorimeter: CalibrationAndInstrument "Use the authors' thermometer scale, calibrated masses and energy corrections, and their adopted international-to-absolute joule conversion. The reconstruction retains their printed central values."
+assumption calibration.osborne_1939_calorimeter: CalibrationAndInstrument
+    "Use the authors' thermometer scale, calibrated masses and energy corrections, and their adopted international-to-absolute joule conversion. The reconstruction retains their printed central values."
 
-assumption regime.osborne_1939_water_saturation: RegimeApproximation "Air-free liquid water along its liquid-vapor saturation curve. The 25 to 30 °C reduction uses the authors' saturated liquid volumes and vapor-pressure derivatives."
+assumption regime.osborne_1939_water_saturation: RegimeApproximation
+    "Air-free liquid water along its liquid-vapor saturation curve. The 25 to 30 °C reduction uses the authors' saturated liquid volumes and vapor-pressure derivatives."
 
-assumption regime.osborne_1939_water_atmospheric: RegimeApproximation "The paper's pressure reduction to 101325 Pa and finite-interval reduction to the 27.5 °C midpoint apply."
+assumption regime.osborne_1939_water_atmospheric: RegimeApproximation
+    "The paper's pressure reduction to 101325 Pa and finite-interval reduction to the 27.5 °C midpoint apply."
 
 -- Tables 3 (p. 231) and 4 (p. 235), 20 large- and 11 small-charge runs in printed date order.
 -- The extract covers the complete 25–30 °C interval group in each table.
@@ -52,9 +56,19 @@ def osborne_1939_international_joule: J = 1.00019 J
 
 def osborne_1939_temperature_span: K = 5 K
 
-def osborne_1939_delta_charge: kg = 1 g * (sum(run in osborne_1939_large_charge, run["mass_g"]) / 20 - sum(run in osborne_1939_small_charge, run["mass_g"]) / 11)
+def osborne_1939_delta_charge: kg =
+    1 g
+        * (
+            sum(run in osborne_1939_large_charge, run["mass_g"]) / 20
+                - sum(run in osborne_1939_small_charge, run["mass_g"]) / 11
+        )
 
-def osborne_1939_delta_energy: J = osborne_1939_international_joule * (sum(run in osborne_1939_large_charge, run["energy_int_j"]) / 20 - sum(run in osborne_1939_small_charge, run["energy_int_j"]) / 11)
+def osborne_1939_delta_energy: J =
+    osborne_1939_international_joule
+        * (
+            sum(run in osborne_1939_large_charge, run["energy_int_j"]) / 20
+                - sum(run in osborne_1939_small_charge, run["energy_int_j"]) / 11
+        )
 
 -- Pp. 219, 223: ΔQ = ΔZ + M Δα. Subtract the charge-group means to cancel the tare ΔZ.
 -- This estimator solves the single interval directly. The authors fitted the tare across temperatures.
@@ -62,16 +76,22 @@ def osborne_1939_delta_alpha: J/kg = osborne_1939_delta_energy / osborne_1939_de
 
 -- Table 5 (p. 237), 25–30 °C row, columns 3–5 in international J/g/K.
 -- Δh_sat = Δα + Δβ, with β = T v_liquid dp_sat/dT (pp. 199, 225).
-def osborne_1939_saturation_slope_correction: J/kg/K = 0.00354 * osborne_1939_international_joule / 1 g / 1 K
+def osborne_1939_saturation_slope_correction: J/kg/K =
+    0.00354 * osborne_1939_international_joule / 1 g / 1 K
 
-def osborne_1939_saturated_enthalpy_rise: J/kg = osborne_1939_delta_alpha + osborne_1939_temperature_span * osborne_1939_saturation_slope_correction
+def osborne_1939_saturated_enthalpy_rise: J/kg =
+    osborne_1939_delta_alpha
+        + osborne_1939_temperature_span * osborne_1939_saturation_slope_correction
 
-def osborne_1939_mean_saturation_slope: J/kg/K = osborne_1939_saturated_enthalpy_rise / osborne_1939_temperature_span
+def osborne_1939_mean_saturation_slope: J/kg/K =
+    osborne_1939_saturated_enthalpy_rise / osborne_1939_temperature_span
 
 -- Transfer the finite slope to 1 atm, then reduce it to c_p at the midpoint.
-def osborne_1939_atmospheric_midpoint_correction: J/kg/K = (-0.00047 - 0.00004) * osborne_1939_international_joule / 1 g / 1 K
+def osborne_1939_atmospheric_midpoint_correction: J/kg/K =
+    (-0.00047 - 0.00004) * osborne_1939_international_joule / 1 g / 1 K
 
-def osborne_1939_cp_at_27_5c_1atm: J/kg/K = osborne_1939_mean_saturation_slope + osborne_1939_atmospheric_midpoint_correction
+def osborne_1939_cp_at_27_5c_1atm: J/kg/K =
+    osborne_1939_mean_saturation_slope + osborne_1939_atmospheric_midpoint_correction
 
 -- Central-value reconstruction. The paper reports an unexplained run-date shift on p. 225.
 inference osborne_1939_saturated_water_enthalpy: water.saturated_liquid_enthalpy_rise_25_to_30 {

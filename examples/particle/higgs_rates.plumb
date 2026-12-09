@@ -2,20 +2,33 @@
 import std.particle.higgs_rates
 
 claim sm_rate_normalization: higgs_diphoton_strength(1, 1, higgs_effective_width_ratio(1, 1)) == 1
-  assuming regime.higgs_narrow_on_shell, regime.higgs_rounded_branching_weights, ontology.higgs_no_exotic_width
+  assuming regime.higgs_narrow_on_shell,
+      regime.higgs_rounded_branching_weights,
+      ontology.higgs_no_exotic_width
   expect conditional_result
   by exact_rational
 
 -- With the same decay, the ggF/VBF strength ratio isolates kappa_g^2.
-claim production_ratio_cancels_width: forall kappa_g in (0, inf), forall kappa_gamma in (0, inf), forall width_ratio in (0, inf), higgs_diphoton_strength(kappa_g^2, kappa_gamma, width_ratio) == kappa_g^2 * higgs_diphoton_strength(1, kappa_gamma, width_ratio)
+claim production_ratio_cancels_width: forall kappa_g in (0, inf),
+    forall kappa_gamma in (0, inf),
+        forall width_ratio in (0, inf),
+            higgs_diphoton_strength(kappa_g^2, kappa_gamma, width_ratio)
+                == kappa_g^2 * higgs_diphoton_strength(1, kappa_gamma, width_ratio)
   assuming ontology.higgs_effective_loops_only, regime.higgs_narrow_on_shell
   expect conditional_result
   by exact_symbolic
 
 def modified_loops_width: Dimensionless = higgs_effective_width_ratio(0.98214, 1.0429)
 
-claim modified_loops_rate_pair: max(abs(higgs_diphoton_strength(0.98214^2, 1.0429, modified_loops_width) - 1.052), abs(higgs_diphoton_strength(1, 1.0429, modified_loops_width) - 1.091)) < 0.001
-  assuming ontology.higgs_effective_loops_only, ontology.higgs_no_exotic_width, regime.higgs_narrow_on_shell, regime.higgs_rounded_branching_weights
+claim modified_loops_rate_pair: max(
+    abs(higgs_diphoton_strength(0.98214^2, 1.0429, modified_loops_width) - 1.052),
+    abs(higgs_diphoton_strength(1, 1.0429, modified_loops_width) - 1.091)
+)
+    < 0.001
+  assuming ontology.higgs_effective_loops_only,
+      ontology.higgs_no_exotic_width,
+      regime.higgs_narrow_on_shell,
+      regime.higgs_rounded_branching_weights
   expect conditional_result
   by exact_rational
 
@@ -33,7 +46,11 @@ compare suppressed_loops_outside_cms_region: cms_diphoton_95_cutoff ~ cms_diphot
   by exclusion_contour
 
 -- Both coordinate values occur on the grid, but there is no node at this pair.
-claim missing_cartesian_pair: sum(r in cms_diphoton_scan, if r["kappa_gamma"] == 1.1286 and r["kappa_g"] == 1.9464 then 1 else 0) == 0
+claim missing_cartesian_pair: sum(
+    r in cms_diphoton_scan,
+    if r["kappa_gamma"] == 1.1286 and r["kappa_g"] == 1.9464 then 1 else 0
+)
+    == 0
   expect conditional_result
   by exact_rational
 
@@ -42,7 +59,11 @@ compare off_grid_profile: cms_diphoton_95_cutoff ~ cms_diphoton_observed_profile
   expect unassessed no_applicable_checker
   by exclusion_contour
 
-claim no_released_node_equals_cutoff: sum(r in cms_diphoton_scan, if r["q"] == cms_diphoton_q95 then 1 else 0) == 0
+claim no_released_node_equals_cutoff: sum(
+    r in cms_diphoton_scan,
+    if r["q"] == cms_diphoton_q95 then 1 else 0
+)
+    == 0
   expect conditional_result
   by exact_rational
 
@@ -50,7 +71,9 @@ theory diphoton_with_invisible_width {
   kappa_g
   kappa_gamma
   extra_width_ratio
-  assume ontology.higgs_effective_loops_only, regime.higgs_narrow_on_shell, regime.cms_diphoton_template_response
+  assume ontology.higgs_effective_loops_only,
+      regime.higgs_narrow_on_shell,
+      regime.cms_diphoton_template_response
   def width_ratio = higgs_effective_width_ratio(kappa_g, kappa_gamma) + extra_width_ratio
   predict higgs.ggf_diphoton_strength = higgs_diphoton_strength(kappa_g^2, kappa_gamma, width_ratio)
     assuming regime.higgs_rounded_branching_weights

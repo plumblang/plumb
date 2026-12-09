@@ -9,7 +9,9 @@ theory boron8_survival_summary {
   c2 in [-0.002, 0.002]
   a0 in [-0.1, 0.1]
   a1 in [-0.03, 0.03]
-  assume ontology.sno_weak_response, ontology.sno_three_active_signal, calibration.sno_three_phase_extraction
+  assume ontology.sno_weak_response,
+      ontology.sno_three_active_signal,
+      calibration.sno_three_phase_extraction
   predict sno_three.flux = flux
   predict sno_three.c0 = c0
   predict sno_three.c1 = c1
@@ -68,11 +70,15 @@ claim pivot_asymmetry_sign: 0.317 < sno_night_survival(0.317, 0.046) == 324291 /
   expect conditional_result
   by exact_rational
 
-claim daytime_energy_contrast: sno_day_survival(8 MeV, 0.317, 0.0039, -0.001) - sno_day_survival(12 MeV, 0.317, 0.0039, -0.001) == -0.0156
+claim daytime_energy_contrast: sno_day_survival(8 MeV, 0.317, 0.0039, -0.001)
+    - sno_day_survival(12 MeV, 0.317, 0.0039, -0.001)
+    == -0.0156
   expect conditional_result
   by exact_rational
 
-claim nighttime_asymmetry_contrast: sno_night_day_asymmetry(12 MeV, 0.046, -0.016) - sno_night_day_asymmetry(8 MeV, 0.046, -0.016) == -0.064
+claim nighttime_asymmetry_contrast: sno_night_day_asymmetry(12 MeV, 0.046, -0.016)
+    - sno_night_day_asymmetry(8 MeV, 0.046, -0.016)
+    == -0.064
   expect conditional_result
   by exact_rational
 
@@ -85,12 +91,19 @@ claim energy_contrast_covariance: -4 * 4 * -0.677 * 0.0066 * 0.025 == 0.00178728
 -- In standardized slope coordinates the cross term is -2*rho*u*v.
 def sno_slope_profile_chi2(u, v, rho): Dimensionless = (u^2 - 2 * rho * u * v + v^2) / (1 - rho^2)
 
-claim correlated_slopes_vs_independent_marginals: sno_slope_profile_chi2(0.0039 / 0.0066, -0.016 / 0.025, -0.677) < 0.6 < sno_slope_profile_chi2(0.0039 / 0.0066, -0.016 / 0.025, 0)
+claim correlated_slopes_vs_independent_marginals: sno_slope_profile_chi2(
+    0.0039 / 0.0066,
+    -0.016 / 0.025,
+    -0.677
+)
+    < 0.6
+    < sno_slope_profile_chi2(0.0039 / 0.0066, -0.016 / 0.025, 0)
   assuming stat.sno_three_fit_gaussian
   expect conditional_result
   by exact_rational
 
-claim response_folded_daytime_survival: sno_cc_day_response_average(0.317, 0.0039, -0.001) == 630932291 / 2014560000
+claim response_folded_daytime_survival: sno_cc_day_response_average(0.317, 0.0039, -0.001)
+    == 630932291 / 2014560000
   assuming regime.sno_flat_response_within_bin
   expect conditional_result
   by exact_rational

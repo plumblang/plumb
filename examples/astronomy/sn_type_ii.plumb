@@ -44,7 +44,9 @@ prediction scm_control: type_ii.scm_modulus {
   value 34.006114754244 mag
   noise gaussian(sigma = 0.28 mag)
   derived from benchmark.synthetic_type_ii_scm
-  conditioned on synthetic_scm requires calibration.type_ii_scm_photometry, calibration.type_ii_scm_velocity, calibration.type_ii_scm_zero_point
+  conditioned on synthetic_scm requires calibration.type_ii_scm_photometry,
+      calibration.type_ii_scm_velocity,
+      calibration.type_ii_scm_zero_point
 }
 
 -- Table 2 fiducial central alpha, beta, M_i and sigma_int are used at this
@@ -61,14 +63,18 @@ theory scm_observables {
 
 compare scm_agrees: scm_control ~ scm_observables
   at absolute_i = -16.7 mag
-  assuming calibration.type_ii_scm_photometry, calibration.type_ii_scm_velocity, calibration.type_ii_scm_zero_point
+  assuming calibration.type_ii_scm_photometry,
+      calibration.type_ii_scm_velocity,
+      calibration.type_ii_scm_zero_point
   accept chi2 <= 4
   expect compared
   by gaussian_ldlt
 
 compare scm_wrong_zero_point: scm_control ~ scm_observables
   at absolute_i = -15.7 mag
-  assuming calibration.type_ii_scm_photometry, calibration.type_ii_scm_velocity, calibration.type_ii_scm_zero_point
+  assuming calibration.type_ii_scm_photometry,
+      calibration.type_ii_scm_velocity,
+      calibration.type_ii_scm_zero_point
   accept chi2 <= 4
   expect conflict
   by gaussian_ldlt
@@ -81,7 +87,9 @@ compare scm_needs_hbeta: scm_control ~ scm_observables
   by gaussian_ldlt
 
 compare epm_does_not_standardize: scm_control ~ epm_observables
-  assuming calibration.type_ii_scm_photometry, calibration.type_ii_scm_velocity, calibration.type_ii_scm_zero_point
+  assuming calibration.type_ii_scm_photometry,
+      calibration.type_ii_scm_velocity,
+      calibration.type_ii_scm_zero_point
   accept chi2 <= 4
   expect blocked missing_bridge
   by gaussian_ldlt

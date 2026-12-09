@@ -36,7 +36,14 @@ compare core_missing_inclination_conditioning: ddo154_little_things_circular_cur
 -- A fixed illustrative dense cusp is incompatible at the inner ring.
 -- These ring checks do not prefer a core over the best fit of the NFW family.
 compare dense_cusp_inner_ring: ddo154_little_things_circular_curve ~ ddo154_nfw_ring
-  at ring = 0.208944, distance = 3.7 Mpc, inclination = 68.2 deg, radius = 2 kpc, density = 1e-20 kg/m^3, stellar_ml = 0.5, gas_drift = 0 km^2/s^2, reference_drift = 0 km^2/s^2
+  at ring = 0.208944,
+      distance = 3.7 Mpc,
+      inclination = 68.2 deg,
+      radius = 2 kpc,
+      density = 1e-20 kg/m^3,
+      stellar_ml = 0.5,
+      gas_drift = 0 km^2/s^2,
+      reference_drift = 0 km^2/s^2
   assuming calibration.ddo154_tilted_rings
   accept chi2 <= 9
   expect conflict declared_budget_exceeded

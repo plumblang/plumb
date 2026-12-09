@@ -5,7 +5,9 @@ def measured_muonic_lamb = crema_lamb_from_lines(crema_s, crema_t)
 
 def measured_muonic_hfs = crema_hfs_from_lines(crema_s, crema_t)
 
-claim singlet_triplet_lamb_projection: 202.37055 < measured_muonic_lamb / millielectronvolt < 202.37065
+claim singlet_triplet_lamb_projection: 202.37055
+    < measured_muonic_lamb / millielectronvolt
+    < 202.37065
   assuming ontology.crema_2013_levels
   expect conditional_result
   by exact_rational
@@ -15,7 +17,9 @@ claim singlet_triplet_hfs_projection: 22.80885 < measured_muonic_hfs / millielec
   expect conditional_result
   by exact_rational
 
-claim muonic_charge_radius_inversion: 0.840865^2 < crema_radius_squared(measured_muonic_lamb) < 0.840875^2
+claim muonic_charge_radius_inversion: 0.840865^2
+    < crema_radius_squared(measured_muonic_lamb)
+    < 0.840875^2
   assuming ontology.crema_2013_levels, ontology.crema_2013_structure
   expect conditional_result
   by exact_rational
@@ -32,7 +36,9 @@ claim crema_experimental_radius_error: 0.000255 < 0.0023 / lamb_slope < 0.000265
   by exact_rational
 
 -- Rounded component errors give 0.0002955 fm; Eq. (8) prints 0.00029 fm.
-claim crema_theory_radius_error: 0.000285^2 < (0.0015^2 + (0.001 * radius_fm^2)^2 + (crema_tpe_sigma / millielectronvolt)^2) / lamb_slope^2 < 0.0003^2
+claim crema_theory_radius_error: 0.000285^2
+    < (0.0015^2 + (0.001 * radius_fm^2)^2 + (crema_tpe_sigma / millielectronvolt)^2) / lamb_slope^2
+    < 0.0003^2
   assuming ontology.crema_2013_structure
   expect conditional_result
   by exact_rational
@@ -53,7 +59,8 @@ compare omitted_hyperfine_changes_singlet: crema_2013_singlet ~ muonic_free_leve
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
-compare laser_line_covariance_unreleased: crema_2013_singlet, crema_2013_triplet ~ muonic_free_levels
+compare laser_line_covariance_unreleased: crema_2013_singlet,
+    crema_2013_triplet ~ muonic_free_levels
   at lamb = 0.2023706 eV, hfs = 0.0228089 eV
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
@@ -71,20 +78,25 @@ compare triplet_reanalysis_reuses_2010: pohl_2010_triplet, crema_2013_triplet ~ 
   expect blocked unknown_dataset_dependence
   by consistency_graph
 
-compare original_triplet_and_singlet_share_calibration: pohl_2010_triplet, crema_2013_singlet ~ muonic_free_levels
+compare original_triplet_and_singlet_share_calibration: pohl_2010_triplet,
+    crema_2013_singlet ~ muonic_free_levels
   at lamb = 0.2023706 eV, hfs = 0.0228089 eV
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
 
-claim revised_theory_same_muonic_lines: 0.840595^2 < pachucki_radius_squared(measured_muonic_lamb) < 0.840605^2
+claim revised_theory_same_muonic_lines: 0.840595^2
+    < pachucki_radius_squared(measured_muonic_lamb)
+    < 0.840605^2
   assuming ontology.crema_2013_levels, ontology.pachucki_2024_muonic_levels
   expect conditional_result
   by exact_rational
 
 -- The two lines fit two parameters. Forward reconstruction at the reported
 -- radii checks rounding and sign conventions and has no held-out degrees of freedom.
-claim zemach_radius_inversion: 1.0815 < crema_zemach_from_hfs(measured_muonic_hfs) / femtometre < 1.0825
+claim zemach_radius_inversion: 1.0815
+    < crema_zemach_from_hfs(measured_muonic_hfs) / femtometre
+    < 1.0825
   assuming ontology.crema_2013_levels, ontology.crema_hfs_structure
   expect conditional_result
   by exact_rational
@@ -109,12 +121,18 @@ def displaced_lamb = measured_muonic_lamb + 0.0044 * millielectronvolt
 
 def displaced_hfs = measured_muonic_hfs + 0.0099 * millielectronvolt
 
-claim displaced_pair_inside_triplet_strip: abs(triplet_pull_at_levels(displaced_lamb, displaced_hfs)) <= 2
+claim displaced_pair_inside_triplet_strip: abs(
+    triplet_pull_at_levels(displaced_lamb, displaced_hfs)
+)
+    <= 2
   assuming ontology.crema_2013_levels
   expect conditional_result
   by exact_rational
 
-claim displaced_pair_inside_singlet_strip: abs(singlet_pull_at_levels(displaced_lamb, displaced_hfs)) <= 2
+claim displaced_pair_inside_singlet_strip: abs(
+    singlet_pull_at_levels(displaced_lamb, displaced_hfs)
+)
+    <= 2
   assuming ontology.crema_2013_levels
   expect conflict exact_witness
   by exact_rational

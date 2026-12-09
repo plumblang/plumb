@@ -7,20 +7,25 @@ roles neutron {
   continuum_beta_mean_life: s "Inverse partial rate for neutron beta decay producing a free proton"
 }
 
-assumption ontology.neutron_beta_real_va: PhysicalOntology "Real Standard Model vector and axial-vector neutron beta-decay couplings"
+assumption ontology.neutron_beta_real_va: PhysicalOntology
+    "Real Standard Model vector and axial-vector neutron beta-decay couplings"
 
 -- Märkisch et al., PRL 122 (2019) 242501, doi:10.1103/PhysRevLett.122.242501, Eq. (3).
 -- For W(theta) = 1 + (v/c) P A cos(theta), theta is measured from the neutron spin.
 -- The fit includes weak magnetism, nucleon recoil, and outer radiative corrections to A_0.
 def neutron_beta_asymmetry(lambda): Dimensionless = -2 * lambda * (lambda + 1) / (1 + 3 * lambda^2)
 
-rule neutron_asymmetry_from_axial_vector_ratio: (neutron.axial_vector_ratio) -> neutron.beta_asymmetry
+rule neutron_asymmetry_from_axial_vector_ratio: (
+    neutron.axial_vector_ratio
+) -> neutron.beta_asymmetry
   requires ontology.neutron_beta_real_va
   = neutron_beta_asymmetry(axial_vector_ratio)
 
-assumption calibration.perkeo_iii_2019_asymmetry_fit: CalibrationAndInstrument "PERKEO III corrected electron spectra and one-parameter asymmetry fit"
+assumption calibration.perkeo_iii_2019_asymmetry_fit: CalibrationAndInstrument
+    "PERKEO III corrected electron spectra and one-parameter asymmetry fit"
 
-assumption stat.perkeo_iii_2019_gaussian: StatisticalModel "Gaussian approximation using the reported total uncertainty"
+assumption stat.perkeo_iii_2019_gaussian: StatisticalModel
+    "Gaussian approximation using the reported total uncertainty"
 
 -- Eq. (4), Table I and Fig. 4. The fit uses four spectra in the 300–700 keV
 -- window, with one free parameter and no independent Fierz distortion. The
@@ -28,7 +33,8 @@ assumption stat.perkeo_iii_2019_gaussian: StatisticalModel "Gaussian approximati
 inference perkeo_iii_2019_lambda: neutron.axial_vector_ratio = -1.27641 +- 0.00056 {
   assuming stat.perkeo_iii_2019_gaussian
   derived from benchmark.perkeo_iii_2019_electron_spectra
-  conditioned on perkeo_iii_2019_fit requires ontology.neutron_beta_real_va, calibration.perkeo_iii_2019_asymmetry_fit
+  conditioned on perkeo_iii_2019_fit requires ontology.neutron_beta_real_va,
+      calibration.perkeo_iii_2019_asymmetry_fit
 }
 
 -- The corresponding A_0 summary from the same fit uses Eq. (3).
@@ -36,18 +42,24 @@ inference perkeo_iii_2019_lambda: neutron.axial_vector_ratio = -1.27641 +- 0.000
 inference perkeo_iii_2019_asymmetry: neutron.beta_asymmetry = -0.11985 +- 0.00021 {
   assuming stat.perkeo_iii_2019_gaussian
   derived from perkeo_iii_2019_lambda
-  conditioned on perkeo_iii_2019_fit requires ontology.neutron_beta_real_va, calibration.perkeo_iii_2019_asymmetry_fit
+  conditioned on perkeo_iii_2019_fit requires ontology.neutron_beta_real_va,
+      calibration.perkeo_iii_2019_asymmetry_fit
 }
 
-assumption calibration.yue_2013_proton_fluence: CalibrationAndInstrument "NIST BL1 trapped-proton efficiency and revised neutron fluence calibration"
+assumption calibration.yue_2013_proton_fluence: CalibrationAndInstrument
+    "NIST BL1 trapped-proton efficiency and revised neutron fluence calibration"
 
-assumption stat.yue_2013_beam_gaussian: StatisticalModel "Gaussian approximation using the reported combined lifetime uncertainty"
+assumption stat.yue_2013_beam_gaussian: StatisticalModel
+    "Gaussian approximation using the reported combined lifetime uncertainty"
 
 -- Bahcall, Phys. Rev. 124 (1961) 495, doi:10.1103/PhysRev.124.495, Eq. (17):
 -- neutron decay into neutral hydrogen contributes about 4.2 ppm of the continuum rate.
-assumption regime.neutron_continuum_beta_approximation: RegimeApproximation "Neglect bound-state neutron beta decay in the lifetime prediction"
+assumption regime.neutron_continuum_beta_approximation: RegimeApproximation
+    "Neglect bound-state neutron beta decay in the lifetime prediction"
 
-rule neutron_continuum_from_inclusive_beta_lifetime: (neutron.beta_partial_mean_life) -> neutron.continuum_beta_mean_life
+rule neutron_continuum_from_inclusive_beta_lifetime: (
+    neutron.beta_partial_mean_life
+) -> neutron.continuum_beta_mean_life
   requires regime.neutron_continuum_beta_approximation
   = beta_partial_mean_life
 

@@ -6,9 +6,11 @@ roles ge_ionization {
   lindhard_k "Dimensionless coefficient of the standard Lindhard ionization response in germanium."
 }
 
-assumption calibration.bonhomme_2022_recoil_rows: CalibrationAndInstrument "Use the published germanium coincidence-fit summaries at 88 K, with nominal simulated mean recoil energies and the release's pointwise quenching widths."
+assumption calibration.bonhomme_2022_recoil_rows: CalibrationAndInstrument
+    "Use the published germanium coincidence-fit summaries at 88 K, with nominal simulated mean recoil energies and the release's pointwise quenching widths."
 
-assumption regime.ge_lindhard_eq7: RegimeApproximation "Use the single-coefficient Lindhard ionization response of Bonhomme et al. Eq. (7) for germanium."
+assumption regime.ge_lindhard_eq7: RegimeApproximation
+    "Use the single-coefficient Lindhard ionization response of Bonhomme et al. Eq. (7) for germanium."
 
 -- Combined fit to the measured points from 0.60 to 6.32 keVnr. The quoted
 -- width includes statistical and systematic contributions from the same fit.
@@ -31,14 +33,20 @@ inference bonhomme_2022_lindhard_fit: ge_ionization.lindhard_k {
 
 def ge_lindhard_reduced_energy(recoil: eV): Dimensionless = 11.5 * 32^(-7 / 3) * recoil / 1000 eV
 
-def ge_lindhard_quenching(recoil: eV, k): Dimensionless = let eps = ge_lindhard_reduced_energy(recoil) in let kg = k * (3 * eps^0.15 + 0.7 * eps^0.6 + eps) in kg / (1 + kg)
+def ge_lindhard_quenching(recoil: eV, k): Dimensionless =
+    let eps = ge_lindhard_reduced_energy(recoil) in
+    let kg = k * (3 * eps^0.15 + 0.7 * eps^0.6 + eps) in
+    kg / (1 + kg)
 
 def ge_lindhard_ionization(recoil: eV, k): eV = recoil * ge_lindhard_quenching(recoil, k)
 
 -- Fitted-mean recoil domain from Tables 5 and 6. The 0.4 keV observation
 -- in Fig. 13 supplies a 90% upper limit of q = 0.28. A separate 0.6 keV
 -- upper limit in Fig. 14 accompanies quantified fits from the other settings.
-rule bonhomme_ge_fitted_domain_response: (ge_ionization.recoil_energy, ge_ionization.lindhard_k) -> ge_ionization.ionization_energy
+rule bonhomme_ge_fitted_domain_response: (
+    ge_ionization.recoil_energy,
+    ge_ionization.lindhard_k
+) -> ge_ionization.ionization_energy
   requires regime.ge_lindhard_eq7
   valid when recoil_energy >= 600 eV
   valid when recoil_energy <= 6320 eV
@@ -132,7 +140,8 @@ def bonhomme_ge_ionization_scale_bound: eV = 12 eV
 
 -- Kavner and Jovanovic, Phys. Rev. D 110, 083043 (2024), doi:10.1103/PhysRevD.110.083043.
 -- https://www.osti.gov/pages/servlets/purl/2475397 · Sec. VI A, numerical results.
-assumption calibration.kavner_2024_ge_capture: CalibrationAndInstrument "Use the independent 77 K germanium recoil measurement and the adopted nuclear-transition energy for its ionization subtraction. The printed uncertainty includes that energy's contribution."
+assumption calibration.kavner_2024_ge_capture: CalibrationAndInstrument
+    "Use the independent 77 K germanium recoil measurement and the adopted nuclear-transition energy for its ionization subtraction. The printed uncertainty includes that energy's contribution."
 
 def kavner_ge_recoil_energy: eV = 254.1 eV
 

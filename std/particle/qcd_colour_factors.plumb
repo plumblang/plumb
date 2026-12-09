@@ -5,7 +5,8 @@ roles qcd {
   tr_over_cf "Quark trace normalization divided by its quadratic Casimir T_R / C_F"
 }
 
-assumption ontology.su_fundamental_colour: PhysicalOntology "SU(N) colour with integer N >= 2 and quarks in the defining representation"
+assumption ontology.su_fundamental_colour: PhysicalOntology
+    "SU(N) colour with integer N >= 2 and quarks in the defining representation"
 
 -- Haber, SciPost Phys. Lect. Notes 21 (2021), arXiv:1912.13302v2, Eqs. (3), (5), (45).
 -- With Tr(T^a T^b) = delta^ab/2, C_A = N, C_F = (N^2 - 1)/(2N), T_R = 1/2.
@@ -21,11 +22,14 @@ rule su_trace_to_quark_casimir: (qcd.su_colour_dimension) -> qcd.tr_over_cf
   valid when mod(su_colour_dimension, 1) == 0
   = su_colour_dimension / (su_colour_dimension^2 - 1)
 
-assumption regime.opal_2001_colour_templates: RegimeApproximation "OPAL's five-flavour perturbative templates and detector and hadronisation corrections apply to the tested colour factors"
+assumption regime.opal_2001_colour_templates: RegimeApproximation
+    "OPAL's five-flavour perturbative templates and detector and hadronisation corrections apply to the tested colour factors"
 
-assumption regime.opal_2001_systematic_box: RegimeApproximation "Combined shifts in C_A / C_F and T_R / C_F stay within the adopted sensitivity box"
+assumption regime.opal_2001_systematic_box: RegimeApproximation
+    "Combined shifts in C_A / C_F and T_R / C_F stay within the adopted sensitivity box"
 
-assumption stat.opal_2001_colour_gaussian: StatisticalModel "Gaussian approximation to the statistical colour-factor summary with the reported correlation"
+assumption stat.opal_2001_colour_gaussian: StatisticalModel
+    "Gaussian approximation to the statistical colour-factor summary with the reported correlation"
 
 artifact opal_2001_colour_axes: Axes
   from "data/particle_qcd_opal_2001.axes.json"
@@ -53,5 +57,6 @@ inference opal_2001_colour_factors: Vector[opal_2001_colour_axes, Dimensionless]
   bounded ca_over_cf_shift: abs(delta) <= 0.27 along opal_2001_colour_table["ca_over_cf_shift"]
   bounded tr_over_cf_shift: abs(delta) <= 0.09 along opal_2001_colour_table["tr_over_cf_shift"]
   noise gaussian(cov = opal_2001_colour_stat_cov) assuming stat.opal_2001_colour_gaussian
-  conditioned on opal_2001_colour_fit requires regime.opal_2001_colour_templates, regime.opal_2001_systematic_box
+  conditioned on opal_2001_colour_fit requires regime.opal_2001_colour_templates,
+      regime.opal_2001_systematic_box
 }

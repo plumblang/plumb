@@ -1,7 +1,14 @@
 -- Reconstruct the Double Chooz reactor-off rate and test its inclusive count with a Poisson model.
 import std.nuclear.reactor_off
 
-claim run_time_cannot_reproduce_table_i: abs(reactor_off_rate(double_chooz_dcii_count - double_chooz_dcii_residual, double_chooz_dcii_run_time) - double_chooz_dcii_published_background_rate) < 0.05 d^-1
+claim run_time_cannot_reproduce_table_i: abs(
+    reactor_off_rate(
+        double_chooz_dcii_count - double_chooz_dcii_residual,
+        double_chooz_dcii_run_time
+    )
+        - double_chooz_dcii_published_background_rate
+)
+    < 0.05 d^-1
   assuming calibration.double_chooz_dcii, regime.double_chooz_dcii_residual_point
   expect conflict exact_witness
   by exact_rational
@@ -18,7 +25,8 @@ compare missing_residual_signal_subtraction: double_chooz_dcii_background ~ back
   expect blocked incompatible_conditioning from regime.double_chooz_dcii_residual_point
   by gaussian_ldlt
 
-assumption stat.double_chooz_dcii_poisson_count: StatisticalModel "At fixed DCII live time, the inclusive selected count is Poisson with mean equal to the total candidate rate times live time."
+assumption stat.double_chooz_dcii_poisson_count: StatisticalModel
+    "At fixed DCII live time, the inclusive selected count is Poisson with mean equal to the total candidate rate times live time."
 
 table double_chooz_dcii_poisson_terms(order, factorial)
   | zero => 0, 1
@@ -31,7 +39,9 @@ table double_chooz_dcii_poisson_terms(order, factorial)
   | seven => 7, 5040
   | eight => 8, 40320
 
-def probability_of_eight_or_fewer(mean): Dimensionless = exp(-mean) * sum(term in double_chooz_dcii_poisson_terms, mean^term["order"] / term["factorial"])
+def probability_of_eight_or_fewer(mean): Dimensionless =
+    exp(-mean)
+        * sum(term in double_chooz_dcii_poisson_terms, mean^term["order"] / term["factorial"])
 
 claim inclusive_sample_has_eight_candidates: double_chooz_dcii_count == 8
   assuming calibration.double_chooz_dcii
@@ -41,12 +51,18 @@ claim inclusive_sample_has_eight_candidates: double_chooz_dcii_count == 8
 -- For the observed eight candidates this CDF decreases for positive mean:
 -- its derivative with respect to the mean is -exp(-mean) * mean^8 / 8!.
 -- Invert the lower tail at 0.05. The bound covers the inclusive candidate rate.
-claim lower_endpoint_accepted: probability_of_eight_or_fewer(2.1103 d^-1 * double_chooz_dcii_live_time) >= 0.05
+claim lower_endpoint_accepted: probability_of_eight_or_fewer(
+    2.1103 d^-1 * double_chooz_dcii_live_time
+)
+    >= 0.05
   assuming calibration.double_chooz_dcii, stat.double_chooz_dcii_poisson_count
   expect conditional_result
   by interval_enclosure
 
-claim upper_endpoint_accepted: probability_of_eight_or_fewer(2.1104 d^-1 * double_chooz_dcii_live_time) >= 0.05
+claim upper_endpoint_accepted: probability_of_eight_or_fewer(
+    2.1104 d^-1 * double_chooz_dcii_live_time
+)
+    >= 0.05
   assuming calibration.double_chooz_dcii, stat.double_chooz_dcii_poisson_count
   expect conflict certified_enclosure
   by interval_enclosure

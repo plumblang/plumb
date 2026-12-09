@@ -1,54 +1,83 @@
 -- Compare two cold, uniformly rotating EOS sequences to J0740+6620 at the reported spin.
 import std.astroparticle.neutron_star_matter
 
-claim published_sequence_matches_spin_to_one_hertz: abs(j0740_radio_spin - tong_j0740_sequence_spin) < 1 Hz
+claim published_sequence_matches_spin_to_one_hertz: abs(j0740_radio_spin - tong_j0740_sequence_spin)
+    < 1 Hz
   assuming calibration.j0740_fonseca_radio
   expect conditional_result
   by exact_rational
 
 -- Compare the rotating maximum to the lower endpoint of the adopted radio credible interval.
 claim hnm_i_reaches_the_radio_interval: tong_hnm_i_j0740_ceiling >= j0740_fonseca_mass_lower
-  assuming ontology.j0740_gr_timing, calibration.j0740_fonseca_radio, ontology.tong_2025_rotating_matter, regime.j0740_published_spin_sequence
+  assuming ontology.j0740_gr_timing,
+      calibration.j0740_fonseca_radio,
+      ontology.tong_2025_rotating_matter,
+      regime.j0740_published_spin_sequence
   expect conflict exact_witness
   by exact_rational
 
 -- This is one point of HNM(III) on the plotted branch before its maximum.
-claim hnm_iii_point_below_the_ceiling: j0740_fonseca_mass_lower <= j0740_salmi_plot_mass < tong_hnm_iii_j0740_ceiling
-  assuming ontology.j0740_gr_timing, calibration.j0740_fonseca_radio, ontology.tong_2025_rotating_matter, regime.j0740_published_spin_sequence
+claim hnm_iii_point_below_the_ceiling: j0740_fonseca_mass_lower
+    <= j0740_salmi_plot_mass
+    < tong_hnm_iii_j0740_ceiling
+  assuming ontology.j0740_gr_timing,
+      calibration.j0740_fonseca_radio,
+      ontology.tong_2025_rotating_matter,
+      regime.j0740_published_spin_sequence
   expect conditional_result
   by exact_rational
 
 -- Same mass in the nominal HNM(III) branch and the joint NICER/XMM contour.
 -- The digitized slice is a compatibility check of the displayed summary.
-claim hnm_iii_point_in_salmi_joint_plot: j0740_salmi_plot_radius_lower < j0740_hnm_iii_plot_radius < j0740_salmi_plot_radius_upper
-  assuming ontology.j0740_gr_timing, calibration.j0740_fonseca_radio, regime.j0740_salmi_pulse_profile, ontology.tong_2025_rotating_matter, regime.j0740_published_spin_sequence, regime.j0740_hnm_plot_slice
+claim hnm_iii_point_in_salmi_joint_plot: j0740_salmi_plot_radius_lower
+    < j0740_hnm_iii_plot_radius
+    < j0740_salmi_plot_radius_upper
+  assuming ontology.j0740_gr_timing,
+      calibration.j0740_fonseca_radio,
+      regime.j0740_salmi_pulse_profile,
+      ontology.tong_2025_rotating_matter,
+      regime.j0740_published_spin_sequence,
+      regime.j0740_hnm_plot_slice
   expect conditional_result
   by exact_rational
 
 -- A tick-calibrated readout separates the two hundredth-kilometre rounding bins.
 claim hnm_iii_radius_rounds_to_12p11: 12.105 km <= j0740_hnm_iii_plot_radius < 12.115 km
-  assuming ontology.tong_2025_rotating_matter, regime.j0740_published_spin_sequence, regime.j0740_hnm_plot_slice
+  assuming ontology.tong_2025_rotating_matter,
+      regime.j0740_published_spin_sequence,
+      regime.j0740_hnm_plot_slice
   expect conditional_result
   by exact_rational
 
 claim hnm_iii_radius_rounds_to_12p12: 12.115 km <= j0740_hnm_iii_plot_radius < 12.125 km
-  assuming ontology.tong_2025_rotating_matter, regime.j0740_published_spin_sequence, regime.j0740_hnm_plot_slice
+  assuming ontology.tong_2025_rotating_matter,
+      regime.j0740_published_spin_sequence,
+      regime.j0740_hnm_plot_slice
   expect conflict exact_witness
   by exact_rational
 
 -- The local secant ends before the maximum mass of this sequence.
-claim radius_at_ceiling_from_local_segment: 0 km < j0740_hnm_iii_segment_radius(tong_hnm_iii_j0740_ceiling)
-  assuming ontology.tong_2025_rotating_matter, regime.j0740_published_spin_sequence, regime.j0740_hnm_plot_slice
+claim radius_at_ceiling_from_local_segment: 0 km
+    < j0740_hnm_iii_segment_radius(tong_hnm_iii_j0740_ceiling)
+  assuming ontology.tong_2025_rotating_matter,
+      regime.j0740_published_spin_sequence,
+      regime.j0740_hnm_plot_slice
   expect unresolved optimizer_inconclusive
   by exact_rational
 
-claim hnm_iii_equatorial_compactness: 0.25 < neutron_star_equatorial_compactness(j0740_salmi_plot_mass, j0740_hnm_iii_plot_radius) < 0.26
+claim hnm_iii_equatorial_compactness: 0.25
+    < neutron_star_equatorial_compactness(j0740_salmi_plot_mass, j0740_hnm_iii_plot_radius)
+    < 0.26
   assuming ontology.tong_2025_rotating_matter, regime.j0740_hnm_plot_slice
   expect conditional_result
   by exact_rational
 
 theory j0740_with_mass_and_ceiling {
-  assume ontology.j0740_gr_timing, calibration.j0740_fonseca_radio, regime.j0740_salmi_pulse_profile, ontology.tong_2025_rotating_matter, regime.j0740_published_spin_sequence
+  assume ontology.j0740_gr_timing,
+      calibration.j0740_fonseca_radio,
+      regime.j0740_salmi_pulse_profile,
+      ontology.tong_2025_rotating_matter,
+      regime.j0740_published_spin_sequence
   predict neutron_star.gravitational_mass = j0740_salmi_plot_mass
   predict neutron_star.stable_mass_ceiling = tong_hnm_iii_j0740_ceiling
 }
@@ -68,10 +97,12 @@ compare salmi_marginal_without_a_covariance: j0740_salmi_radius ~ j0740_with_hnm
   expect blocked unspecified_uncertainty from j0740_salmi_radius
   by consistency_graph
 
-compare radio_and_nicer_reuse_the_radio_prior: j0740_fonseca_mass, j0740_salmi_radius ~ j0740_with_hnm_iii_radius
+compare radio_and_nicer_reuse_the_radio_prior: j0740_fonseca_mass,
+    j0740_salmi_radius ~ j0740_with_hnm_iii_radius
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
-compare radio_reanalyses_reuse_gbt_arrivals: j0740_fonseca_mass, j0740_ng15_mass ~ j0740_with_hnm_iii_radius
+compare radio_reanalyses_reuse_gbt_arrivals: j0740_fonseca_mass,
+    j0740_ng15_mass ~ j0740_with_hnm_iii_radius
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt

@@ -11,10 +11,16 @@ table hensen_2015_outcomes(alice, bob, equal, unequal)
 
 def hensen_trials = sum(row in hensen_2015_outcomes, row["equal"] + row["unequal"])
 
-def hensen_wins = sum(row in hensen_2015_outcomes, let unequal_wins = row["alice"] * row["bob"] in (1 - unequal_wins) * row["equal"] + unequal_wins * row["unequal"])
+def hensen_wins =
+    sum(
+        row in hensen_2015_outcomes,
+        let unequal_wins = row["alice"] * row["bob"] in
+        (1 - unequal_wins) * row["equal"] + unequal_wins * row["unequal"]
+    )
 
 -- Elkouss and Wehner (2016), Fig. 1, uses this bound on excess predictability per setting bit.
-assumption calibration.hensen_2015_trial_protocol: CalibrationAndInstrument "Use the published Delft event-ready trial definition, space-time assessment and setting RNG calibration."
+assumption calibration.hensen_2015_trial_protocol: CalibrationAndInstrument
+    "Use the published Delft event-ready trial definition, space-time assessment and setting RNG calibration."
 
 def hensen_setting_bias = 1.08e-5
 
@@ -40,7 +46,8 @@ claim hensen_local_null_accepted_at_five_percent: hensen_local_tail >= 0.05
   expect conflict exact_witness
   by exact_rational
 
-claim wins_must_fit_trial_count: exists wins in [0, hensen_trials], chsh_local_trials.tail(hensen_trials, wins, hensen_setting_bias) <= 1
+claim wins_must_fit_trial_count: exists wins in [0, hensen_trials],
+    chsh_local_trials.tail(hensen_trials, wins, hensen_setting_bias) <= 1
   witness wins = 246
   expect blocked domain_violation
   by exact_witness

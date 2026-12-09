@@ -4,13 +4,18 @@ import std.cosmology.time_delays.b1608_656 (flrw_time_delay_distance)
 
 -- Illustrative angular-diameter distances to the main lens, to the quasar,
 -- and from lens to quasar. Wong Eq. (2) defines the effective coordinate.
-claim he0435_geometry: flrw_time_delay_distance(he0435_lens_redshift, 1200 Mpc, 1800 Mpc, 1200 Mpc) == 2618.28 Mpc
+claim he0435_geometry: flrw_time_delay_distance(he0435_lens_redshift, 1200 Mpc, 1800 Mpc, 1200 Mpc)
+    == 2618.28 Mpc
   expect conditional_result
   by exact_rational
 
 theory he0435_trial_distance {
   distance: Mpc
-  assume stat.he0435_posterior_transfer, ontology.he0435_lensing_gravity, regime.he0435_lens_profile, regime.he0435_stellar_kinematics, regime.he0435_effective_distance
+  assume stat.he0435_posterior_transfer,
+      ontology.he0435_lensing_gravity,
+      regime.he0435_lens_profile,
+      regime.he0435_stellar_kinematics,
+      regime.he0435_effective_distance
   predict lens.he0435_time_delay_distance = distance
 }
 

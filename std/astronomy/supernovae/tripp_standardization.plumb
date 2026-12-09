@@ -1,54 +1,76 @@
 -- Phillips (1993), ApJ 413, L105; Tripp (1998), A&A 331, 815, §2.
 -- The SALT stretch coordinate replaces the historical B-band decline rate.
-import std.astronomy.supernovae.jla (jla_2014_joint_fit, stat.jla_fit_error, stat.jla_host_step, calibration.jla_standardization)
+import std.astronomy.supernovae.jla (
+    jla_2014_joint_fit,
+    stat.jla_fit_error,
+    stat.jla_host_step,
+    calibration.jla_standardization
+)
 import std.cosmology.recombination (regime.flat_lcdm_background)
 import std.cosmology.flrw (cosmo.posterior_lineage)
 
 roles sn {
   tripp_alpha: mag "Magnitude correction per unit SALT stretch x1."
   tripp_beta: mag "Magnitude correction per unit SALT colour c."
-  des_mass_step: mag "DES high-minus-low correction added to the distance modulus, opposite to the high-minus-low luminosity offset."
+  des_mass_step: mag
+      "DES high-minus-low correction added to the distance modulus, opposite to the high-minus-low luminosity offset."
 }
 
 -- Betoule et al. (2014), arXiv:1401.4064v2, Eqs. (4)–(5).
 -- M_B is the reference magnitude; delta_host is the signed magnitude offset.
-def tripp_modulus(m_b: mag, M_B: mag, x1, colour, alpha: mag, beta: mag, delta_host: mag): mag = m_b - M_B + alpha * x1 - beta * colour - delta_host
+def tripp_modulus(m_b: mag, M_B: mag, x1, colour, alpha: mag, beta: mag, delta_host: mag): mag =
+    m_b - M_B + alpha * x1 - beta * colour - delta_host
 
-def jla_host_offset(log_stellar_mass, high_minus_low: mag): mag = if log_stellar_mass < 10 then 0 mag else high_minus_low
+def jla_host_offset(log_stellar_mass, high_minus_low: mag): mag =
+    if log_stellar_mass < 10 then 0 mag else high_minus_low
 
 -- Table 10, JLA (stat+sys). These are single marginals of one SALT2 fit.
 inference jla_2014_alpha: sn.tripp_alpha = 0.141 +- 0.006 mag {
   assuming stat.jla_fit_error
   derived from jla_2014_joint_fit
-  conditioned on jla_flat_lcdm_fit requires regime.flat_lcdm_background, calibration.jla_standardization, stat.jla_host_step
+  conditioned on jla_flat_lcdm_fit requires regime.flat_lcdm_background,
+      calibration.jla_standardization,
+      stat.jla_host_step
 }
 
 inference jla_2014_beta: sn.tripp_beta = 3.101 +- 0.075 mag {
   assuming stat.jla_fit_error
   derived from jla_2014_joint_fit
-  conditioned on jla_flat_lcdm_fit requires regime.flat_lcdm_background, calibration.jla_standardization, stat.jla_host_step
+  conditioned on jla_flat_lcdm_fit requires regime.flat_lcdm_background,
+      calibration.jla_standardization,
+      stat.jla_host_step
 }
 
 -- Vincenzi et al. (2024), arXiv:2401.02945v2, PDF SHA-256
 -- 92738269faa973460c5e133f84a7403438ca192739aff3f8258bcda3b5f2ac31.
 -- Eqs. (1)–(2): M_B is the midpoint reference. Supply the BBC bias correction separately.
-def des_host_offset(log_stellar_mass, gamma: mag): mag = if log_stellar_mass > 10 then -gamma / 2 else gamma / 2
+def des_host_offset(log_stellar_mass, gamma: mag): mag =
+    if log_stellar_mass > 10 then -gamma / 2 else gamma / 2
 
-def des_tripp_modulus(m_b: mag, M_B: mag, x1, colour, alpha: mag, beta: mag, log_stellar_mass, gamma: mag, mu_bias: mag): mag = tripp_modulus(m_b, M_B, x1, colour, alpha, beta, des_host_offset(log_stellar_mass, gamma)) - mu_bias
+def des_tripp_modulus(m_b: mag, M_B: mag, x1, colour, alpha: mag, beta: mag, log_stellar_mass, gamma: mag, mu_bias: mag): mag =
+    tripp_modulus(m_b, M_B, x1, colour, alpha, beta, des_host_offset(log_stellar_mass, gamma))
+        - mu_bias
 
-assumption calibration.des_sn5yr_bbc: CalibrationAndInstrument "Use the DES-SN5YR plus low-z SALT3 and BBC reduction, including sample selection, classification weights and simulated distance-bias corrections."
+assumption calibration.des_sn5yr_bbc: CalibrationAndInstrument
+    "Use the DES-SN5YR plus low-z SALT3 and BBC reduction, including sample selection, classification weights and simulated distance-bias corrections."
 
-assumption stat.des_sn5yr_p21: StatisticalModel "Use the nominal host-mass-dependent P21 dust and colour simulations, with a fitted residual host-mass step at 10^10 solar masses."
+assumption stat.des_sn5yr_p21: StatisticalModel
+    "Use the nominal host-mass-dependent P21 dust and colour simulations, with a fitted residual host-mass step at 10^10 solar masses."
 
-assumption stat.des_sn5yr_nuisance_marginal: StatisticalModel "Approximate one quoted BBC nuisance fit coordinate by a Gaussian with its tabulated error."
+assumption stat.des_sn5yr_nuisance_marginal: StatisticalModel
+    "Approximate one quoted BBC nuisance fit coordinate by a Gaussian with its tabulated error."
 
-release des_sn5yr_light_curves: "Vincenzi et al. §5.1 and Table 5, nominal 1829 DES-SN plus low-z SNe Ia."
+release des_sn5yr_light_curves:
+    "Vincenzi et al. §5.1 and Table 5, nominal 1829 DES-SN plus low-z SNe Ia."
 
 -- DES-SN5YR_HD.csv at e3493cb3b9505fc1f3f392d887364b50dae21439.
 -- CID 1248677 also enters Dovekie and Pantheon+. CfA SN 2006ob also
 -- enters JLA. SN 2001ah is shared with the SH0ES Hubble flow.
 inference des_sn5yr_sample_lineage: cosmo.posterior_lineage {
-  derived from des_sn5yr_light_curves, benchmark.des_cid1248677, benchmark.sn2006ob_event, benchmark.sn2001ah_event
+  derived from des_sn5yr_light_curves,
+      benchmark.des_cid1248677,
+      benchmark.sn2006ob_event,
+      benchmark.sn2001ah_event
 }
 
 inference des_sn5yr_bbc_fit: cosmo.posterior_lineage {
@@ -82,17 +104,23 @@ roles sn {
   dust_rv_high_mass "Mean dust R_V in the high stellar-mass population."
 }
 
-def split_colour(intrinsic_colour, dust_reddening): Dimensionless = intrinsic_colour + dust_reddening
+def split_colour(intrinsic_colour, dust_reddening): Dimensionless =
+    intrinsic_colour + dust_reddening
 
-def split_colour_dimming(intrinsic_colour, dust_reddening, intrinsic_beta: mag, rv): mag = intrinsic_beta * intrinsic_colour + (rv + 1) * 1 mag * dust_reddening
+def split_colour_dimming(intrinsic_colour, dust_reddening, intrinsic_beta: mag, rv): mag =
+    intrinsic_beta * intrinsic_colour + (rv + 1) * 1 mag * dust_reddening
 
-assumption calibration.bs21_salt2_simulations: CalibrationAndInstrument "Use the Brout–Scolnic SALT2 sample and survey selection simulations."
+assumption calibration.bs21_salt2_simulations: CalibrationAndInstrument
+    "Use the Brout–Scolnic SALT2 sample and survey selection simulations."
 
-assumption stat.bs21_mass_split_dust: StatisticalModel "Use the Brout–Scolnic latent intrinsic-colour and nonnegative dust-reddening model with a host-mass split in the dust R_V distribution."
+assumption stat.bs21_mass_split_dust: StatisticalModel
+    "Use the Brout–Scolnic latent intrinsic-colour and nonnegative dust-reddening model with a host-mass split in the dust R_V distribution."
 
-assumption stat.bs21_rv_marginal: StatisticalModel "Approximate one Table 1 fitted population-mean R_V by a Gaussian with the quoted uncertainty on the mean."
+assumption stat.bs21_rv_marginal: StatisticalModel
+    "Approximate one Table 1 fitted population-mean R_V by a Gaussian with the quoted uncertainty on the mean."
 
-release bs21_light_curves: "Brout & Scolnic §2 and Table 1: CfA, CSP, Foundation, DES, PS1, SNLS and SDSS."
+release bs21_light_curves:
+    "Brout & Scolnic §2 and Table 1: CfA, CSP, Foundation, DES, PS1, SNLS and SDSS."
 
 -- BS21 §2.1 reuses the CfA3–4/CSP low-z input of DES3YR. Brout et al.
 -- (2019), ApJ 874, 150, Table 12 lists SN 2006ob in that input. Use it
@@ -109,11 +137,13 @@ inference bs21_dust_fit: cosmo.posterior_lineage {
 inference bs21_low_mass_rv: sn.dust_rv_low_mass = 2.75 +- 0.35 {
   assuming stat.bs21_rv_marginal
   derived from bs21_dust_fit
-  conditioned on bs21_dust_split requires calibration.bs21_salt2_simulations, stat.bs21_mass_split_dust
+  conditioned on bs21_dust_split requires calibration.bs21_salt2_simulations,
+      stat.bs21_mass_split_dust
 }
 
 inference bs21_high_mass_rv: sn.dust_rv_high_mass = 1.5 +- 0.25 {
   assuming stat.bs21_rv_marginal
   derived from bs21_dust_fit
-  conditioned on bs21_dust_split requires calibration.bs21_salt2_simulations, stat.bs21_mass_split_dust
+  conditioned on bs21_dust_split requires calibration.bs21_salt2_simulations,
+      stat.bs21_mass_split_dust
 }

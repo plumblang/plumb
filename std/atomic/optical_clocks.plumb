@@ -9,21 +9,30 @@ roles optical_clock {
 }
 
 assumptions StatisticalModel {
-  stat.bacon_2025_hierarchical "Published hierarchical aggregation of corrected daily ratios with shared clock effects, daily statistical correlations, between-day scatter, and uncertainties in the geopotential and optical transfer."
-  stat.bacon_2025_gaussian_summary "Approximate the joint posterior by a Gaussian in the absolute ratios using the published means, standard deviations and rounded Pearson coefficients."
+  stat.bacon_2025_hierarchical
+      "Published hierarchical aggregation of corrected daily ratios with shared clock effects, daily statistical correlations, between-day scatter, and uncertainties in the geopotential and optical transfer."
+  stat.bacon_2025_gaussian_summary
+      "Approximate the joint posterior by a Gaussian in the absolute ratios using the published means, standard deviations and rounded Pearson coefficients."
 }
 
 -- Supplement §II.3.1. Unit Gaussian amplitudes multiply the daily clock responses.
 -- Both Sr ratios share the NIST–JILA height difference and transfer path.
 -- Table S1 gives ratio-level geopotential and network widths. The published
 -- joint summary supplies no separate covariance for those shared effects.
-nuisance bacon_2025_al_shift: Dimensionless ~ gaussian(sigma = 1) assuming stat.bacon_2025_hierarchical
+nuisance bacon_2025_al_shift: Dimensionless ~ gaussian(
+    sigma = 1
+) assuming stat.bacon_2025_hierarchical
 
-nuisance bacon_2025_yb_shift: Dimensionless ~ gaussian(sigma = 1) assuming stat.bacon_2025_hierarchical
+nuisance bacon_2025_yb_shift: Dimensionless ~ gaussian(
+    sigma = 1
+) assuming stat.bacon_2025_hierarchical
 
-nuisance bacon_2025_sr_shift: Dimensionless ~ gaussian(sigma = 1) assuming stat.bacon_2025_hierarchical
+nuisance bacon_2025_sr_shift: Dimensionless ~ gaussian(
+    sigma = 1
+) assuming stat.bacon_2025_hierarchical
 
-release bacon_2025_ratio_posterior: "Joint frequency-ratio posterior from the BACON 2025 Boulder campaign."
+release bacon_2025_ratio_posterior:
+    "Joint frequency-ratio posterior from the BACON 2025 Boulder campaign."
   covariance bacon_2025_ratio_cov
 
 artifact bacon_2025_ratio_axes: Axes
@@ -52,5 +61,8 @@ inference bacon_2025_optical_ratios: Vector[bacon_2025_ratio_axes, Dimensionless
 }
 
 -- A single assignment of the three transition frequencies gives R_Al,Sr = R_Al,Yb * R_Yb,Sr.
-rule optical_clock_ratio_product: (optical_clock.al_over_yb, optical_clock.yb_over_sr) -> optical_clock.al_over_sr
+rule optical_clock_ratio_product: (
+    optical_clock.al_over_yb,
+    optical_clock.yb_over_sr
+) -> optical_clock.al_over_sr
   = al_over_yb * yb_over_sr

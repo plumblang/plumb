@@ -3,14 +3,18 @@
 -- https://www.canada.ca/content/dam/hc-sc/migration/hc-sc/ewh-semt/alt_formats/pdf/radiation/radon/survey-sondage-eng.pdf
 roles radon {
   tested_homes_above_200 "Pooled share of tested homes reported above 200 Bq/m³."
-  population_above_200 "Share of Canada's population living in homes estimated above 200 Bq/m³ in the 2012 survey."
+  population_above_200
+      "Share of Canada's population living in homes estimated above 200 Bq/m³ in the 2012 survey."
 }
 
-assumption calibration.health_canada_track_detectors: CalibrationAndInstrument "Valid 2009–2011 residential alpha-track detector results from the two fall/winter testing seasons."
+assumption calibration.health_canada_track_detectors: CalibrationAndInstrument
+    "Valid 2009–2011 residential alpha-track detector results from the two fall/winter testing seasons."
 
-assumption stat.radon_home_selection: StatisticalModel "Use the survey's eligible owner-occupied dwellings with a valid returned detector to represent their region, subject to nonresponse and heating-season sampling."
+assumption stat.radon_home_selection: StatisticalModel
+    "Use the survey's eligible owner-occupied dwellings with a valid returned detector to represent their region, subject to nonresponse and heating-season sampling."
 
-assumption stat.health_region_census_weights: StatisticalModel "The 2012 estimate weights each health region by its 2006 Census population."
+assumption stat.health_region_census_weights: StatisticalModel
+    "The 2012 estimate weights each health region by its 2006 Census population."
 
 -- All Table 5 rows in release order. Labels use the published health-region codes,
 -- including the survey's combined northern regions. Percentages retain the printed precision.
@@ -139,11 +143,15 @@ table radon_region_results(tested, above_200_percent)
 
 def radon_valid_results = sum(row in radon_region_results, row["tested"])
 
-def radon_pooled_printed_fraction = sum(row in radon_region_results, row["tested"] * row["above_200_percent"]) / (100 * radon_valid_results)
+def radon_pooled_printed_fraction =
+    sum(row in radon_region_results, row["tested"] * row["above_200_percent"])
+        / (100 * radon_valid_results)
 
-def radon_regions_with_exceedances = sum(row in radon_region_results, if row["above_200_percent"] > 0 then 1 else 0)
+def radon_regions_with_exceedances =
+    sum(row in radon_region_results, if row["above_200_percent"] > 0 then 1 else 0)
 
-def radon_regions_at_least_ten_percent = sum(row in radon_region_results, if row["above_200_percent"] >= 10 then 1 else 0)
+def radon_regions_at_least_ten_percent =
+    sum(row in radon_region_results, if row["above_200_percent"] >= 10 then 1 else 0)
 
 -- Table 4 gives a population-weighted estimate. Its sampling covariance and the
 -- underlying regional census weights are outside this aggregate release extract.
@@ -153,5 +161,6 @@ inference radon_2012_national_estimate: radon.population_above_200 {
   value radon_2012_population_fraction
   derived from benchmark.health_canada_2012_radon_survey
   assuming calibration.health_canada_track_detectors
-  conditioned on health_canada_2012_weighting requires stat.health_region_census_weights, stat.radon_home_selection
+  conditioned on health_canada_2012_weighting requires stat.health_region_census_weights,
+      stat.radon_home_selection
 }

@@ -3,16 +3,21 @@ import std.core
 
 roles superconducting_flux {
   fluxoid_step: V*s "Magnitude of the fluxoid change for one winding increment."
-  trapped_step: V*s "Magnitude of the first trapped axial magnetic flux plateau after removing the cooling field."
+  trapped_step: V*s
+      "Magnitude of the first trapped axial magnetic flux plateau after removing the cooling field."
 }
 
-assumption ontology.charged_condensate_winding: PhysicalOntology "A coherent charged condensate has a single-valued phase around the bore, so one winding changes the canonical circulation by h. Onsager (1961), DOI 10.1103/PhysRevLett.7.50, p. 50."
+assumption ontology.charged_condensate_winding: PhysicalOntology
+    "A coherent charged condensate has a single-valued phase around the bore, so one winding changes the canonical circulation by h. Onsager (1961), DOI 10.1103/PhysRevLett.7.50, p. 50."
 
-assumption ontology.paired_electron_condensate: PhysicalOntology "The coherent carrier has charge magnitude 2e. The paired branch has period hc/2e in Gaussian units in Byers and Yang (1961), DOI 10.1103/PhysRevLett.7.46, pp. 48–49, Fig. 3 and the last table."
+assumption ontology.paired_electron_condensate: PhysicalOntology
+    "The coherent carrier has charge magnitude 2e. The paired branch has period hc/2e in Gaussian units in Byers and Yang (1961), DOI 10.1103/PhysRevLett.7.46, pp. 48–49, Fig. 3 and the last table."
 
-assumption ontology.single_electron_condensate: PhysicalOntology "The coherent carrier has charge magnitude e, as in the original London argument summarized by Onsager (1961), DOI 10.1103/PhysRevLett.7.50, p. 50."
+assumption ontology.single_electron_condensate: PhysicalOntology
+    "The coherent carrier has charge magnitude e, as in the original London argument summarized by Onsager (1961), DOI 10.1103/PhysRevLett.7.50, p. 50."
 
-assumption regime.trapped_flux_tracks_fluxoid: RegimeApproximation "The first plateau samples an adjacent winding state and the change in kinetic circulation along a closed path in the wall is negligible at the measurement resolution."
+assumption regime.trapped_flux_tracks_fluxoid: RegimeApproximation
+    "The first plateau samples an adjacent winding state and the change in kinetic circulation along a closed path in the wall is negligible at the measurement resolution."
 
 -- The source uses Gaussian flux units. 1 G cm^2 = 1e-8 V s, and hc/q in Gaussian units becomes h/q in SI.
 def fluxoid_winding_step(charge_magnitude: C): V*s = h / charge_magnitude
@@ -29,13 +34,16 @@ theory paired_electron_trapped_flux extends paired_electron_fluxoid {
   predict superconducting_flux.trapped_step = first_plateau_flux
 }
 
-assumption calibration.deaver_fairbank_1961: CalibrationAndInstrument "Deaver and Fairbank (1961), DOI 10.1103/PhysRevLett.7.43, pp. 43–45, upper panels of Figs. 1–2 and conclusion item 1. Absolute pickup calibration uses a known field and an area from measured diameters with a 0.6 micrometre copper-contact correction."
+assumption calibration.deaver_fairbank_1961: CalibrationAndInstrument
+    "Deaver and Fairbank (1961), DOI 10.1103/PhysRevLett.7.43, pp. 43–45, upper panels of Figs. 1–2 and conclusion item 1. Absolute pickup calibration uses a known field and an area from measured diameters with a 0.6 micrometre copper-contact correction."
 
-assumption stat.deaver_fairbank_1961_error_envelope: StatisticalModel "Use the authors' estimated 20% first-step error as a numerical comparison window. The report gives no confidence level or separate statistical variance."
+assumption stat.deaver_fairbank_1961_error_envelope: StatisticalModel
+    "Use the authors' estimated 20% first-step error as a numerical comparison window. The report gives no confidence level or separate statistical variance."
 
 -- This is the rounded reference used to state the empirical estimate, from p. 43.
 -- The report supplies one summary for both cylinders and gives no independent fitted central value.
-convention deaver_fairbank_1961_reference: V*s = 2.07e-15 V*s "Deaver and Fairbank (1961), p. 43, 2.07e-7 gauss cm^2."
+convention deaver_fairbank_1961_reference: V*s = 2.07e-15 V*s
+    "Deaver and Fairbank (1961), p. 43, 2.07e-7 gauss cm^2."
 
 -- Reported margin paired with the rounded reference; its coverage is unspecified.
 def deaver_fairbank_1961_error: V*s = 0.2 * deaver_fairbank_1961_reference
@@ -48,7 +56,10 @@ inference deaver_fairbank_1961_first_step: superconducting_flux.trapped_step {
 
 -- This checks the first plateau height at the calibrated scale. Transition fields, later steps,
 -- finite-wall corrections and the microscopic pairing mechanism need their own evidence.
-claim deaver_fairbank_1961_pair_step: abs(paired_electron_trapped_flux.first_plateau_flux - deaver_fairbank_1961_reference) <= deaver_fairbank_1961_error
+claim deaver_fairbank_1961_pair_step: abs(
+    paired_electron_trapped_flux.first_plateau_flux - deaver_fairbank_1961_reference
+)
+    <= deaver_fairbank_1961_error
   assuming calibration.deaver_fairbank_1961, stat.deaver_fairbank_1961_error_envelope
   expect conditional_result
   by exact_rational

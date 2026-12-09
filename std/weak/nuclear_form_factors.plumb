@@ -2,8 +2,10 @@
 import std.particle.proton_weak_charge (qweak_interference_factor)
 
 roles ew {
-  prex_ii_asymmetry "Acceptance-averaged lead-208 helicity asymmetry (sigma_R - sigma_L) / (sigma_R + sigma_L)"
-  crex_asymmetry "Acceptance-averaged calcium-48 helicity asymmetry (sigma_R - sigma_L) / (sigma_R + sigma_L)"
+  prex_ii_asymmetry
+      "Acceptance-averaged lead-208 helicity asymmetry (sigma_R - sigma_L) / (sigma_R + sigma_L)"
+  crex_asymmetry
+      "Acceptance-averaged calcium-48 helicity asymmetry (sigma_R - sigma_L) / (sigma_R + sigma_L)"
   prex_ii_weak_form_factor "Normalized lead-208 weak charge form factor at q = 0.3977 fm^-1"
   crex_weak_form_factor "Normalized calcium-48 weak charge form factor at q = 0.8733 fm^-1"
   prex_ii_charge_minus_weak "Lead-208 charge minus weak form factor at q = 0.3977 fm^-1"
@@ -15,19 +17,28 @@ roles ew {
 convention femtometre: m = 1e-15 m "Exact SI length conversion"
 
 assumptions CalibrationAndInstrument {
-  calibration.prex_ii_asymmetry "PREX-II helicity, polarimetry, background and elastic acceptance corrections"
-  calibration.crex_asymmetry "CREX helicity, polarimetry, background and elastic acceptance corrections"
+  calibration.prex_ii_asymmetry
+      "PREX-II helicity, polarimetry, background and elastic acceptance corrections"
+  calibration.crex_asymmetry
+      "CREX helicity, polarimetry, background and elastic acceptance corrections"
 }
 
-assumption stat.nuclear_pves_gaussian: StatisticalModel "Treat the quoted experimental uncertainties as scalar Gaussian standard deviations at the published corrections"
+assumption stat.nuclear_pves_gaussian: StatisticalModel
+    "Treat the quoted experimental uncertainties as scalar Gaussian standard deviations at the published corrections"
 
 assumptions RegimeApproximation {
-  regime.prex_ii_weak_form_factor "PREX-II distorted-wave calculation averaged over the acceptance, with the adopted charge density and radiatively corrected weak charge"
-  regime.crex_weak_form_factor "CREX distorted-wave calculation averaged over the acceptance, with the composite charge density and radiatively corrected weak charge"
-  regime.prex_ii_weak_density "Use the PREX-II two-parameter Fermi profile and the model range of surface thicknesses with single-nucleon weak form factors"
-  regime.crex_weak_density "Use the CREX density-functional profile range and full current operators including spin-orbit contributions"
-  regime.prex_ii_model_envelope "Treat reported PREX-II theory spreads as bounds for a sensitivity check within the adopted extraction"
-  regime.crex_model_envelope "Treat the reported CREX profile spread as a bound for a sensitivity check within the adopted extraction"
+  regime.prex_ii_weak_form_factor
+      "PREX-II distorted-wave calculation averaged over the acceptance, with the adopted charge density and radiatively corrected weak charge"
+  regime.crex_weak_form_factor
+      "CREX distorted-wave calculation averaged over the acceptance, with the composite charge density and radiatively corrected weak charge"
+  regime.prex_ii_weak_density
+      "Use the PREX-II two-parameter Fermi profile and the model range of surface thicknesses with single-nucleon weak form factors"
+  regime.crex_weak_density
+      "Use the CREX density-functional profile range and full current operators including spin-orbit contributions"
+  regime.prex_ii_model_envelope
+      "Treat reported PREX-II theory spreads as bounds for a sensitivity check within the adopted extraction"
+  regime.crex_model_envelope
+      "Treat the reported CREX profile spread as a bound for a sensitivity check within the adopted extraction"
 }
 
 -- PREX Collaboration, PRL 126 (2021) 172502, doi:10.1103/PhysRevLett.126.172502,
@@ -46,7 +57,9 @@ inference prex_ii_weak_form_factor: ew.prex_ii_weak_form_factor {
   bounded prex_ii_form_factor_shift: abs(delta) <= 0.001 along 1
   noise gaussian(sigma = 0.013) assuming stat.nuclear_pves_gaussian
   derived from prex_ii_asymmetry
-  conditioned on prex_ii_form_factor_extraction requires calibration.prex_ii_asymmetry, regime.prex_ii_weak_form_factor, regime.prex_ii_model_envelope
+  conditioned on prex_ii_form_factor_extraction requires calibration.prex_ii_asymmetry,
+      regime.prex_ii_weak_form_factor,
+      regime.prex_ii_model_envelope
 }
 
 -- Fig. 3 and accompanying text. PREX-II alone yields 0.278 fm. Table III
@@ -56,7 +69,10 @@ inference prex_ii_neutron_skin: ew.prex_ii_neutron_skin {
   bounded prex_ii_skin_shift: abs(delta) <= 0.012 * femtometre along 1
   noise gaussian(sigma = 0.078 * femtometre) assuming stat.nuclear_pves_gaussian
   derived from prex_ii_asymmetry
-  conditioned on prex_ii_skin_extraction requires calibration.prex_ii_asymmetry, regime.prex_ii_weak_form_factor, regime.prex_ii_weak_density, regime.prex_ii_model_envelope
+  conditioned on prex_ii_skin_extraction requires calibration.prex_ii_asymmetry,
+      regime.prex_ii_weak_form_factor,
+      regime.prex_ii_weak_density,
+      regime.prex_ii_model_envelope
 }
 
 -- CREX Collaboration, PRL 129 (2022) 042501, doi:10.1103/PhysRevLett.129.042501,
@@ -73,10 +89,13 @@ measurement crex_asymmetry: ew.crex_asymmetry = 2668e-9 +- sqrt(106^2 + 40^2) * 
 
 def crex_weak_form_factor_central = 0.1304
 
-inference crex_weak_form_factor: ew.crex_weak_form_factor = crex_weak_form_factor_central +- sqrt(0.0052^2 + 0.002^2) {
+inference crex_weak_form_factor: ew.crex_weak_form_factor = crex_weak_form_factor_central +- sqrt(
+    0.0052^2 + 0.002^2
+) {
   assuming stat.nuclear_pves_gaussian
   derived from crex_asymmetry
-  conditioned on crex_form_factor_extraction requires calibration.crex_asymmetry, regime.crex_weak_form_factor
+  conditioned on crex_form_factor_extraction requires calibration.crex_asymmetry,
+      regime.crex_weak_form_factor
 }
 
 -- CREX Fig. 2 reports the PREX-II difference. Zhao et al., PRR 7 (2025)
@@ -88,7 +107,9 @@ inference prex_ii_charge_minus_weak: ew.prex_ii_charge_minus_weak {
   bounded prex_ii_form_factor_shift: abs(delta) <= 0.001 along -1
   noise gaussian(sigma = 0.013) assuming stat.nuclear_pves_gaussian
   derived from prex_ii_weak_form_factor
-  conditioned on prex_ii_form_factor_extraction requires calibration.prex_ii_asymmetry, regime.prex_ii_weak_form_factor, regime.prex_ii_model_envelope
+  conditioned on prex_ii_form_factor_extraction requires calibration.prex_ii_asymmetry,
+      regime.prex_ii_weak_form_factor,
+      regime.prex_ii_model_envelope
 }
 
 def crex_charge_minus_weak_form_factor = crex_charge_form_factor - crex_weak_form_factor_central
@@ -97,7 +118,8 @@ def crex_charge_minus_weak_form_factor = crex_charge_form_factor - crex_weak_for
 inference crex_charge_minus_weak: ew.crex_charge_minus_weak = crex_charge_minus_weak_form_factor +- 0.0055 {
   assuming stat.nuclear_pves_gaussian
   derived from crex_weak_form_factor
-  conditioned on crex_form_factor_extraction requires calibration.crex_asymmetry, regime.crex_weak_form_factor
+  conditioned on crex_form_factor_extraction requires calibration.crex_asymmetry,
+      regime.crex_weak_form_factor
 }
 
 -- CREX Fig. 4 and Table III. Both extracted observables reuse the same events.
@@ -106,9 +128,16 @@ inference crex_neutron_skin: ew.crex_neutron_skin {
   bounded crex_skin_shift: abs(delta) <= 0.024 * femtometre along 1
   noise gaussian(sigma = 0.026 * femtometre) assuming stat.nuclear_pves_gaussian
   derived from crex_asymmetry
-  conditioned on crex_skin_extraction requires calibration.crex_asymmetry, regime.crex_weak_form_factor, regime.crex_weak_density, regime.crex_model_envelope
+  conditioned on crex_skin_extraction requires calibration.crex_asymmetry,
+      regime.crex_weak_form_factor,
+      regime.crex_weak_density,
+      regime.crex_model_envelope
 }
 
 -- CREX Eq. (1). The signed Qweak normalization uses the same electroweak
 -- prefactor. A single-angle plane wave omits Coulomb distortion and acceptance.
-def spin_zero_pves_born(q2: GeV^2, neutron_rich_weak_charge, proton_number, weak_form_factor, charge_form_factor): Dimensionless = -qweak_interference_factor(q2) * abs(neutron_rich_weak_charge) * weak_form_factor / (proton_number * charge_form_factor)
+def spin_zero_pves_born(q2: GeV^2, neutron_rich_weak_charge, proton_number, weak_form_factor, charge_form_factor): Dimensionless =
+    -qweak_interference_factor(q2)
+        * abs(neutron_rich_weak_charge)
+        * weak_form_factor
+        / (proton_number * charge_form_factor)

@@ -3,33 +3,98 @@ import std.nuclear.insulation_reference
 
 -- Independent interval endpoints for decimal rounding of positive inputs and output.
 -- These are display bounds. Instrument and specimen uncertainty are outside this replay.
-def rounding_disagrees(scale, meter_flux: W/m^2, thickness: m, delta_t: K, reported: W/m/K): Dimensionless = let lower = guarded_pair_conductivity(meter_flux - 0.005 W/m^2, thickness - 5e-6 m, delta_t + 0.0005 K) in let upper = guarded_pair_conductivity(meter_flux + 0.005 W/m^2, thickness + 5e-6 m, delta_t - 0.0005 K) in if scale * lower <= reported + 5e-8 W/m/K and reported - 5e-8 W/m/K <= scale * upper then 0 else 1
+def rounding_disagrees(scale, meter_flux: W/m^2, thickness: m, delta_t: K, reported: W/m/K): Dimensionless =
+    let lower = guarded_pair_conductivity(
+        meter_flux - 0.005 W/m^2,
+        thickness - 5e-6 m,
+        delta_t + 0.0005 K
+    ) in
+    let upper = guarded_pair_conductivity(
+        meter_flux + 0.005 W/m^2,
+        thickness + 5e-6 m,
+        delta_t - 0.0005 K
+    ) in
+    if scale * lower <= reported + 5e-8 W/m/K and reported - 5e-8 W/m/K <= scale * upper then
+        0
+    else
+        1
 
-claim paired_board_reconstructs_release: sum(run in srm1450e_pair_780_862, rounding_disagrees(1, run["meter_flux"] * 1 W/m^2, run["thickness"] * 1 m, run["delta_temp"] * 1 K, run["conductivity"] * 1 W/m/K)) == 0
+claim paired_board_reconstructs_release: sum(
+    run in srm1450e_pair_780_862,
+    rounding_disagrees(
+        1,
+        run["meter_flux"] * 1 W/m^2,
+        run["thickness"] * 1 m,
+        run["delta_temp"] * 1 K,
+        run["conductivity"] * 1 W/m/K
+    )
+)
+    == 0
   assuming calibration.srm1450e_guarded_hot_plate, regime.srm1450e_paired_steady_state
   expect conditional_result
   by exact_rational
 
 -- Appendix E §E1.1.2 uses ±5 mK as an engineering bound on primary guard gap temperature.
-claim paired_board_guard_balance: sum(run in srm1450e_pair_780_862, if abs(run["guard_gap"] * 1 K) <= 0.005 K then 0 else 1) == 0
+claim paired_board_guard_balance: sum(
+    run in srm1450e_pair_780_862,
+    if abs(run["guard_gap"] * 1 K) <= 0.005 K then 0 else 1
+)
+    == 0
   assuming calibration.srm1450e_guarded_hot_plate
   expect conditional_result
   by exact_rational
 
 -- The lot fit includes these runs. This is a central-value check against the published
 -- k = 2 expanded band, with no statistical combination of the three correlated readings.
-claim paired_board_centres_agree_with_lot_fit: sum(run in srm1450e_pair_780_862, let temperature = run["mean_temp"] * 1 K in let density = run["density"] * 1 kg/m^3 in let pressure = run["pressure"] * 1000 Pa in let measured = guarded_pair_conductivity(run["meter_flux"] * 1 W/m^2, run["thickness"] * 1 m, run["delta_temp"] * 1 K) in let nominal = srm1450e_nominal_conductivity(temperature, density) in if srm1450e_min_temperature <= temperature and temperature <= srm1450e_max_temperature and srm1450e_min_bulk_density <= density and density <= srm1450e_max_bulk_density and srm1450e_min_air_pressure <= pressure and pressure <= srm1450e_max_air_pressure and abs(measured / nominal - 1) <= srm1450e_expanded_relative_uncertainty then 0 else 1) == 0
-  assuming calibration.srm1450e_guarded_hot_plate, calibration.srm1450e_lot_fit, regime.srm1450e_paired_steady_state, regime.srm1450e_certificate
+claim paired_board_centres_agree_with_lot_fit: sum(
+    run in srm1450e_pair_780_862,
+    let temperature = run["mean_temp"] * 1 K in
+    let density = run["density"] * 1 kg/m^3 in
+    let pressure = run["pressure"] * 1000 Pa in
+    let measured = guarded_pair_conductivity(
+        run["meter_flux"] * 1 W/m^2,
+        run["thickness"] * 1 m,
+        run["delta_temp"] * 1 K
+    ) in
+    let nominal = srm1450e_nominal_conductivity(temperature, density) in
+    if srm1450e_min_temperature <= temperature
+        and temperature <= srm1450e_max_temperature
+        and srm1450e_min_bulk_density <= density
+        and density <= srm1450e_max_bulk_density
+        and srm1450e_min_air_pressure <= pressure
+        and pressure <= srm1450e_max_air_pressure
+        and abs(measured / nominal - 1) <= srm1450e_expanded_relative_uncertainty then
+        0
+    else
+        1
+)
+    == 0
+  assuming calibration.srm1450e_guarded_hot_plate,
+      calibration.srm1450e_lot_fit,
+      regime.srm1450e_paired_steady_state,
+      regime.srm1450e_certificate
   expect conditional_result
   by exact_rational
 
 -- Treating Q/A as a single-specimen flux drops the divisor two in Eq. (18).
-claim one_face_normalization_conflicts: sum(run in srm1450e_pair_780_862, rounding_disagrees(2, run["meter_flux"] * 1 W/m^2, run["thickness"] * 1 m, run["delta_temp"] * 1 K, run["conductivity"] * 1 W/m/K)) == 0
+claim one_face_normalization_conflicts: sum(
+    run in srm1450e_pair_780_862,
+    rounding_disagrees(
+        2,
+        run["meter_flux"] * 1 W/m^2,
+        run["thickness"] * 1 m,
+        run["delta_temp"] * 1 K,
+        run["conductivity"] * 1 W/m/K
+    )
+)
+    == 0
   assuming calibration.srm1450e_guarded_hot_plate, regime.srm1450e_paired_steady_state
   expect conflict exact_witness
   by exact_rational
 
-condition positive_srm1450e_conductivity(Model: Theory) = forall air_pressure in [srm1450e_min_air_pressure, srm1450e_max_air_pressure], 0 W/m/K < Model.conductivity
+condition positive_srm1450e_conductivity(Model: Theory) =
+    forall air_pressure in [srm1450e_min_air_pressure, srm1450e_max_air_pressure],
+        0 W/m/K < Model.conductivity
 
 -- An attempted witness below the certificate's air-pressure domain.
 claim air_pressure_below_certificate: srm1450e_certificate conflicts positive_srm1450e_conductivity

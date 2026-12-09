@@ -4,29 +4,42 @@
 import std.astronomy.ladder.parallax
 
 roles astro {
-  ngc4258_trgb_f814w_apparent: mag "Apparent HST/ACS F814W tip of the red giant branch in the selected NGC 4258 outer halo."
-  ngc4258_trgb_f814w_extinction: mag "F814W extinction correction toward the selected NGC 4258 outer halo."
-  ngc4258_trgb_f814w_corrected: mag "Extinction-corrected HST/ACS F814W tip in the selected NGC 4258 outer halo."
-  trgb_f814w_absolute: mag "Absolute HST/ACS F814W magnitude of the blue tip of the red giant branch."
+  ngc4258_trgb_f814w_apparent: mag
+      "Apparent HST/ACS F814W tip of the red giant branch in the selected NGC 4258 outer halo."
+  ngc4258_trgb_f814w_extinction: mag
+      "F814W extinction correction toward the selected NGC 4258 outer halo."
+  ngc4258_trgb_f814w_corrected: mag
+      "Extinction-corrected HST/ACS F814W tip in the selected NGC 4258 outer halo."
+  trgb_f814w_absolute: mag
+      "Absolute HST/ACS F814W magnitude of the blue tip of the red giant branch."
 }
 
 assumptions CalibrationAndInstrument {
-  calibration.ngc4258_trgb_blue_halo "CCHP ACS F814W photometry and Sobel tip for blue RGB stars beyond SMA 14 arcmin, with F555W−F814W cut 1.3 to 2.3 mag at the tip."
-  calibration.ngc4258_trgb_extinction "Jang et al. Table 5 foreground extinction estimate with residual internal halo extinction in its uncertainty."
+  calibration.ngc4258_trgb_blue_halo
+      "CCHP ACS F814W photometry and Sobel tip for blue RGB stars beyond SMA 14 arcmin, with F555W−F814W cut 1.3 to 2.3 mag at the tip."
+  calibration.ngc4258_trgb_extinction
+      "Jang et al. Table 5 foreground extinction estimate with residual internal halo extinction in its uncertainty."
 }
 
 assumptions StatisticalModel {
-  stat.ngc4258_trgb_edge "Gaussian sampling uncertainty from the artificial-star tip detections, independent of the geometric maser data."
-  stat.ngc4258_trgb_systematic_gaussian "Independent Gaussian approximations to the published photometry and extinction systematic scales."
+  stat.ngc4258_trgb_edge
+      "Gaussian sampling uncertainty from the artificial-star tip detections, independent of the geometric maser data."
+  stat.ngc4258_trgb_systematic_gaussian
+      "Independent Gaussian approximations to the published photometry and extinction systematic scales."
 }
 
-assumption regime.ngc4258_trgb_maser_linearization: RegimeApproximation "Local first-order Gaussian propagation through the maser modulus at 7.576 Mpc; local error assessed over 7.1 to 8.1 Mpc."
+assumption regime.ngc4258_trgb_maser_linearization: RegimeApproximation
+    "Local first-order Gaussian propagation through the maser modulus at 7.576 Mpc; local error assessed over 7.1 to 8.1 Mpc."
 
 -- Table 5 combines seven photometry systematic scales into 0.039 mag and reports
 -- a separate 0.016 mag extinction scale. Each is a Gaussian nuisance by assumption.
-nuisance jang_2021_ngc4258_tip_sys: mag ~ gaussian(sigma = 0.039 mag) assuming calibration.ngc4258_trgb_blue_halo, stat.ngc4258_trgb_systematic_gaussian
+nuisance jang_2021_ngc4258_tip_sys: mag ~ gaussian(
+    sigma = 0.039 mag
+) assuming calibration.ngc4258_trgb_blue_halo, stat.ngc4258_trgb_systematic_gaussian
 
-nuisance jang_2021_ngc4258_extinction_sys: mag ~ gaussian(sigma = 0.016 mag) assuming calibration.ngc4258_trgb_extinction, stat.ngc4258_trgb_systematic_gaussian
+nuisance jang_2021_ngc4258_extinction_sys: mag ~ gaussian(
+    sigma = 0.016 mag
+) assuming calibration.ngc4258_trgb_extinction, stat.ngc4258_trgb_systematic_gaussian
 
 measurement ngc4258_trgb_f814w_apparent: astro.ngc4258_trgb_f814w_apparent {
   value 25.372 mag
@@ -45,29 +58,51 @@ inference ngc4258_trgb_f814w_corrected: astro.ngc4258_trgb_f814w_corrected {
 
 def trgb_distance_modulus(distance: Mpc): mag = 25 mag + 5 mag * log10(distance / 1 Mpc)
 
-def trgb_absolute_magnitude(apparent: mag, extinction: mag, modulus: mag): mag = apparent - extinction - modulus
+def trgb_absolute_magnitude(apparent: mag, extinction: mag, modulus: mag): mag =
+    apparent - extinction - modulus
 
 -- Affine propagation carries the canonical maser noise and shared systematic with a negative loading.
-def ngc4258_maser_affine_modulus(distance: Mpc): mag = 29.3972 mag + 0.286625 mag * (distance / 1 Mpc - 7.576)
+def ngc4258_maser_affine_modulus(distance: Mpc): mag =
+    29.3972 mag + 0.286625 mag * (distance / 1 Mpc - 7.576)
 
 inference ngc4258_trgb_f814w_absolute: astro.trgb_f814w_absolute {
   value ngc4258_trgb_f814w_corrected - ngc4258_maser_affine_modulus(ngc4258_maser)
-  conditioned on blue_halo_trgb requires calibration.ngc4258_trgb_blue_halo, regime.ngc4258_trgb_maser_linearization
+  conditioned on blue_halo_trgb requires calibration.ngc4258_trgb_blue_halo,
+      regime.ngc4258_trgb_maser_linearization
 }
 
-rule ngc4258_trgb_corrected_from_geometry: (astro.trgb_f814w_absolute, astro.distance_megamaser) -> astro.ngc4258_trgb_f814w_corrected
+rule ngc4258_trgb_corrected_from_geometry: (
+    astro.trgb_f814w_absolute,
+    astro.distance_megamaser
+) -> astro.ngc4258_trgb_f814w_corrected
   requires calibration.ngc4258_trgb_blue_halo
   valid when distance_megamaser > 0 Mpc
   = trgb_f814w_absolute + trgb_distance_modulus(distance_megamaser)
 
 -- The exact log reproduces the Table 5 zero point to its reported precision.
-claim jang_2021_ngc4258_trgb_zero_point: -4.0505 mag < trgb_absolute_magnitude(25.372 mag, 0.025 mag, trgb_distance_modulus(7.576 Mpc)) < -4.0495 mag
-  assuming calibration.ngc4258_trgb_blue_halo, calibration.ngc4258_trgb_extinction, calibration.ngc4258_maser_disk
+claim jang_2021_ngc4258_trgb_zero_point: -4.0505 mag
+    < trgb_absolute_magnitude(25.372 mag, 0.025 mag, trgb_distance_modulus(7.576 Mpc))
+    < -4.0495 mag
+  assuming calibration.ngc4258_trgb_blue_halo,
+      calibration.ngc4258_trgb_extinction,
+      calibration.ngc4258_maser_disk
   expect conditional_result
   by interval_enclosure
 
 -- Taylor's theorem bounds the local error using the largest distance offset
 -- and the smallest distance on [7.1, 8.1] Mpc, plus intercept and slope rounding.
-claim ngc4258_trgb_modulus_taylor_budget: abs(trgb_distance_modulus(7.576 Mpc) - ngc4258_maser_affine_modulus(7.576 Mpc)) + 0.524 * abs(5 mag / (ln(10) * 7.576) - (ngc4258_maser_affine_modulus(8.076 Mpc) - ngc4258_maser_affine_modulus(7.076 Mpc))) + 5 mag * 0.524^2 / (2 * ln(10) * 7.1^2) < 0.006 mag
+claim ngc4258_trgb_modulus_taylor_budget: abs(
+    trgb_distance_modulus(7.576 Mpc) - ngc4258_maser_affine_modulus(7.576 Mpc)
+)
+    + 0.524
+        * abs(
+            5 mag / (ln(10) * 7.576)
+                - (
+                    ngc4258_maser_affine_modulus(8.076 Mpc)
+                        - ngc4258_maser_affine_modulus(7.076 Mpc)
+                )
+        )
+    + 5 mag * 0.524^2 / (2 * ln(10) * 7.1^2)
+    < 0.006 mag
   expect conditional_result
   by interval_enclosure

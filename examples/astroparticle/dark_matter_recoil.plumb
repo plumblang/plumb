@@ -38,19 +38,26 @@ compare lz_ws2022_at_other_mass: lz_ws2022_si_limit_36_gev ~ elastic_isoscalar_w
   expect blocked domain_violation
   by exclusion_contour
 
-compare repeated_lz_ws2022_exposure: lz_ws2022_si_limit_36_gev, lz_ws2022_ws2024_si_limit ~ elastic_isoscalar_wimp
+compare repeated_lz_ws2022_exposure: lz_ws2022_si_limit_36_gev,
+    lz_ws2022_ws2024_si_limit ~ elastic_isoscalar_wimp
   at wimp_rest_energy = 36 GeV, sigma_nucleon = 1e-48 cm^2
   assuming regime.lz_si_nuclear_response, calibration.lz_ws2022_nr, calibration.lz_ws2024_nr
   expect blocked unknown_dataset_dependence
   by exclusion_contour
 
-compare separate_endpoints_have_no_joint_limit: lz_ws2022_ws2024_si_limit, xenonnt_sr0_si_limit ~ elastic_isoscalar_wimp
+compare separate_endpoints_have_no_joint_limit: lz_ws2022_ws2024_si_limit,
+    xenonnt_sr0_si_limit ~ elastic_isoscalar_wimp
   at wimp_rest_energy = 40 GeV, sigma_nucleon = 1e-48 cm^2
-  assuming regime.lz_si_nuclear_response, calibration.lz_ws2022_nr, calibration.lz_ws2024_nr, regime.xenonnt_sr0_si_nuclear_response, calibration.xenonnt_sr0_nr
+  assuming regime.lz_si_nuclear_response,
+      calibration.lz_ws2022_nr,
+      calibration.lz_ws2024_nr,
+      regime.xenonnt_sr0_si_nuclear_response,
+      calibration.xenonnt_sr0_nr
   expect blocked incompatible_conditioning
   by exclusion_contour
 
-assumption regime.wimp_cold_stream: RegimeApproximation "Use a cold stream contribution that changes the laboratory velocity distribution and the xenon recoil spectrum."
+assumption regime.wimp_cold_stream: RegimeApproximation
+    "Use a cold stream contribution that changes the laboratory velocity distribution and the xenon recoil spectrum."
 
 theory elastic_wimp_with_cold_stream {
   wimp_rest_energy: GeV
