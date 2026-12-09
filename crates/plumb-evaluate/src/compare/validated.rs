@@ -2,6 +2,7 @@ use super::*;
 use crate::linalg::{CertError, EXACT_LDLT_MAX_N, ProjectedSpdCertificate, SpdCertificate, small};
 use plumb_domain::data::DenseArtifact;
 use std::cell::OnceCell;
+use std::ops::Range;
 use std::rc::Rc;
 
 impl From<CertError> for Halt {
@@ -739,7 +740,10 @@ pub struct Blocks {
     groups: Vec<Vec<usize>>,
     factors: Rc<Vec<Factor>>,
     responses: Vec<Vec<Vec<Real>>>,
-    whitened: Vec<OnceCell<WhitenedGram>>,
+    whitened: Vec<OnceCell<Rc<WhitenedGram>>>,
+    /// The base whitening of each exact group when `inserted` columns extend an earlier block.
+    carried: Vec<Option<Rc<WhitenedGram>>>,
+    inserted: Range<usize>,
     normals: usize,
     boxes: Vec<BoxCoordinate>,
 }
@@ -962,6 +966,8 @@ impl Blocks {
         }
         Ok(Self {
             whitened: (0..groups.len()).map(|_| OnceCell::new()).collect(),
+            carried: vec![None; groups.len()],
+            inserted: 0..0,
             groups,
             factors: Rc::new(factors),
             responses,
@@ -979,7 +985,8 @@ impl Blocks {
     /// The same blocks with further bounded coordinates in [-1, 1]: `columns[run][k]` is the response
     /// of the selected rows of `run` to coordinate `k`. Exclusion over the enlarged box covers every
     /// assignment of the original coordinates.
-    pub(super) fn with_bounded_columns(&self, columns: &[Vec<Vec<Real>>], label: &str) -> Self {
+    #[doc(hidden)]
+    pub fn with_bounded_columns(&self, columns: &[Vec<Vec<Real>>], label: &str) -> Self {
         let count = columns.first().map_or(0, Vec::len);
         let at = self.boxes.len();
         let responses = self
@@ -1009,6 +1016,8 @@ impl Blocks {
             factors: self.factors.clone(),
             responses,
             whitened: (0..self.groups.len()).map(|_| OnceCell::new()).collect(),
+            carried: self.whitened.iter().map(|w| w.get().cloned()).collect(),
+            inserted: at..at + count,
             normals: self.normals,
             boxes,
         }
@@ -1044,14 +1053,19 @@ impl Blocks {
             .iter()
             .zip(&self.responses)
             .zip(&self.groups)
-            .zip(&self.whitened)
-            .map(|(((f, cols), group), whitened)| {
+            .zip(self.whitened.iter().zip(&self.carried))
+            .map(|(((f, cols), group), (whitened, carried))| {
                 let r: Vec<_> = group
                     .iter()
                     .flat_map(|&i| residuals[i].iter().cloned())
                     .collect();
                 if let Factor::Exact(factor) = f {
-                    let fixed = whitened.get_or_init(|| factor.whiten_gram(cols));
+                    let fixed = whitened.get_or_init(|| {
+                        Rc::new(match carried {
+                            Some(base) => factor.whiten_extended_gram(base, cols, &self.inserted),
+                            None => factor.whiten_gram(cols),
+                        })
+                    });
                     return Ok(factor.residual_gram(&r, fixed));
                 }
                 let inputs = std::iter::once(r)

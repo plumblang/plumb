@@ -7,7 +7,9 @@ mod tests {
     use plumb::evaluate::linalg::CertificateSession;
     use plumb::evaluate::linalg::EXACT_LDLT_MAX_N;
     use plumb::evaluate::num::UnitScale;
-    use plumb::evaluate::num::{Interval, q_int, q_one, q_rat, q_zero};
+    use plumb::evaluate::num::{
+        INTERVAL_BITS, Interval, q_int, q_one, q_rat, q_zero, with_interval_bits,
+    };
     use std::collections::{BTreeMap, BTreeSet};
 
     fn dense(data: [f64; 4]) -> Noise {
@@ -165,6 +167,67 @@ compare straddles: open_box ~ fixed accept chi2 <= 0 by bounded_gaussian
                 }
             }
         ));
+    }
+
+    /// Gaussian nuisances local to one run give the exact covariance [[1, 1, 0], [1, 2, 0], [0, 0, 1]],
+    /// whose factor has zeros left of the last diagonal.
+    fn sparse_exact_run() -> ObsRun {
+        let mut run = run("sparse", 1);
+        run.noise = Noise::Absent;
+        run.vals = vec![Real::int(0); 3];
+        run.selected = vec![0, 1, 2];
+        run.shared = vec![
+            ("a".into(), vec![q_one(), q_one(), q_zero()]),
+            ("b".into(), vec![q_zero(), q_one(), q_zero()]),
+            ("c".into(), vec![q_zero(), q_zero(), q_one()]),
+        ];
+        run.boxes[0].weights = vec![q_int(1), q_int(-2), q_rat(1, 3)];
+        run
+    }
+
+    #[test]
+    fn carried_exact_whitening_matches_a_fresh_whitening_bit_for_bit() {
+        let prepare = || {
+            ready(Blocks::prepare(
+                &CertificateSession::default(),
+                &[sparse_exact_run()],
+                None,
+                std::iter::empty(),
+            ))
+        };
+        let exact = vec![vec![Real::int(1), Real::int(2), Real::int(3)]];
+        let grams = ready(prepare().grams(exact.clone()));
+        assert_eq!(grams[0][0][0], Interval::from_int(11));
+
+        let residuals = || {
+            vec![vec![
+                Real::Approx(Interval::new(q_rat(-1, 3), q_rat(1, 7))),
+                Real::PiPower(q_rat(2, 5), 1),
+                Real::Exact(q_rat(5, 9)),
+            ]]
+        };
+        let columns = vec![vec![
+            vec![
+                Real::PiPower(q_rat(1, 4), -1),
+                Real::Exact(q_rat(-3, 2)),
+                Real::Approx(Interval::new(q_rat(1, 9), q_rat(1, 8))),
+            ],
+            vec![Real::int(0), Real::Exact(q_rat(7, 4)), Real::int(-1)],
+        ]];
+        for bits in [INTERVAL_BITS, 160] {
+            let carried = prepare();
+            ready(carried.grams(exact.clone()));
+            let carried = carried.with_bounded_columns(&columns, "taylor");
+            let uncached = prepare().with_bounded_columns(&columns, "taylor");
+            let (carried, uncached) = with_interval_bits(bits, || {
+                (
+                    ready(carried.grams(residuals())),
+                    ready(uncached.grams(residuals())),
+                )
+            });
+            assert_eq!(carried, uncached);
+            assert_eq!(carried[0].len(), 4);
+        }
     }
 
     #[test]

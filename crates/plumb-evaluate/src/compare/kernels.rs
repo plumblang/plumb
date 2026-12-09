@@ -1,4 +1,6 @@
 use super::*;
+use crate::num::interval_bits;
+use std::ops::Range;
 
 impl<'a> Kernel<'a> {
     pub(super) fn gaussian(
@@ -961,25 +963,38 @@ pub(super) struct Ldlt {
     pub(super) l: Vec<Vec<Q>>,
     pub(super) d: Vec<Q>,
     bareiss: Vec<crate::num::BareissForward>,
+    /// The columns of the nonzero entries left of each diagonal, in ascending order.
+    below: Vec<Vec<usize>>,
 }
 
 pub(super) struct WhitenedGram {
     columns: Vec<Vec<Real>>,
     gram: Vec<Vec<Interval>>,
+    bits: u32,
 }
 
 impl Ldlt {
     pub(super) fn new(l: Vec<Vec<Q>>, d: Vec<Q>) -> Self {
-        Self {
-            l,
-            d,
-            bareiss: Vec::new(),
-        }
+        Self::with_forward(l, d, Vec::new())
     }
 
     pub(super) fn factor(cov: &[Vec<Q>]) -> Option<Self> {
         let ((l, d), bareiss) = crate::num::ldlt_factor_with_forward(cov)?;
-        Some(Self { l, d, bareiss })
+        Some(Self::with_forward(l, d, bareiss))
+    }
+
+    fn with_forward(l: Vec<Vec<Q>>, d: Vec<Q>, bareiss: Vec<crate::num::BareissForward>) -> Self {
+        let below = l
+            .iter()
+            .enumerate()
+            .map(|(i, row)| (0..i).filter(|&j| !row[j].is_zero()).collect())
+            .collect();
+        Self {
+            l,
+            d,
+            bareiss,
+            below,
+        }
     }
 
     pub(super) fn decoupled_subset(&self, rows: &[usize]) -> Self {
@@ -993,7 +1008,7 @@ impl Ldlt {
             .iter()
             .filter_map(|c| c.restrict(rows))
             .collect();
-        Self { l, d, bareiss }
+        Self::with_forward(l, d, bareiss)
     }
 
     fn forward(&self, v: &[Real]) -> Vec<Real> {
@@ -1021,10 +1036,8 @@ impl Ldlt {
                 continue;
             }
             let mut s = vi.clone();
-            for (j, yj) in y.iter().enumerate() {
-                if !self.l[i][j].is_zero() {
-                    s = s.sub(&yj.scale(&self.l[i][j]));
-                }
+            for &j in &self.below[i] {
+                s = s.sub(&y[j].scale(&self.l[i][j]));
             }
             y.push(s);
         }
@@ -1068,6 +1081,49 @@ impl Ldlt {
         WhitenedGram {
             columns: whitened,
             gram,
+            bits: interval_bits(),
+        }
+    }
+
+    /// `whiten_gram(columns)` for `columns` that insert `inserted` into the columns of `base`:
+    /// the base's whitened columns and their Gram entries carry over unchanged.
+    pub(super) fn whiten_extended_gram(
+        &self,
+        base: &WhitenedGram,
+        columns: &[Vec<Real>],
+        inserted: &Range<usize>,
+    ) -> WhitenedGram {
+        if base.bits != interval_bits() || base.columns.len() + inserted.len() != columns.len() {
+            return self.whiten_gram(columns);
+        }
+        let carried = |k: usize| match k {
+            k if k < inserted.start => Some(k),
+            k if inserted.contains(&k) => None,
+            k => Some(k - inserted.len()),
+        };
+        let whitened: Vec<_> = columns
+            .iter()
+            .enumerate()
+            .map(|(k, column)| match carried(k) {
+                Some(old) => base.columns[old].clone(),
+                None => self.forward(column),
+            })
+            .collect();
+        let mut gram = vec![vec![Interval::zero(); whitened.len()]; whitened.len()];
+        for (i, a) in whitened.iter().enumerate() {
+            for (j, b) in whitened[..=i].iter().enumerate() {
+                let entry = match (carried(i), carried(j)) {
+                    (Some(i), Some(j)) => base.gram[i][j].clone(),
+                    _ => self.whitened_bilin(a, b).iv(),
+                };
+                gram[j][i] = entry.clone();
+                gram[i][j] = entry;
+            }
+        }
+        WhitenedGram {
+            columns: whitened,
+            gram,
+            bits: base.bits,
         }
     }
 
