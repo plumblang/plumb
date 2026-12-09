@@ -84,7 +84,9 @@ claim survival_today: forall k in [0.5, 1],
 
 Plumb replaces each read by the surrogate of the piece that contains `t`, plus an offset anywhere within that piece's `error`, and checks the claim as an interval enclosure over the offsets. Reads of one state with the same arguments share one offset, because they are the same value of the solution. The claim cites the premise, so its verdict rests on the premise and `plumb axioms` lists it as discharged or open.
 
-- The time must be an exact constant inside the `ode` interval. At a knot, the earlier piece's bound applies.
+- The time is an exact constant or an expression of exact constants and the claim's `forall` variables, such as `y(0.5 / k, k)`. Plumb encloses it once over those variables' boxes, and the enclosure must lie inside the `ode` interval; an open end of the interval is excluded.
+- When the enclosure crosses knots, each time reads the earlier piece whose span contains it, with that piece's own offset, so the receipt lists one `read.k` per piece, marked `on [a, b]`. The pieces must cover the enclosure without gaps. At a knot, the earlier piece's bound applies.
+- Each error bound the claim reads must be a nonnegative exact number.
 - Each parameter argument is an exact constant or a `forall` variable of the claim. Its range must lie inside the premise's box.
 - A read cannot sit under a `let`, a fold, a lookup or a derivative.
 
@@ -92,8 +94,8 @@ Plumb replaces each read by the surrogate of the piece that contains `t`, plus a
 | --- | --- |
 | `conditional_result` | The claim holds for every solution the premise admits. The receipt records each distinct read and its error bound as `read.k`, counted from 0. |
 | `conflict` | The claim fails for some solution within the error bound, even if it holds on the surrogate. |
-| `blocked domain_violation` | A time lies outside the `ode` interval, or a parameter range leaves the premise's box. |
-| `blocked unsupported` | A time is not an exact constant, a parameter is neither a constant nor a `forall` variable, or a read sits under a binder. |
+| `blocked domain_violation` | A time's enclosure leaves the `ode` interval or meets a gap between pieces, or a parameter range leaves the premise's box. |
+| `blocked unsupported` | A time has no enclosure over the claim's boxes, an error bound is not a nonnegative exact number, a parameter is neither a constant nor a `forall` variable, or a read sits under a binder. |
 
 Only a `surrogate_certificate` claim can read a certified state, and such a claim must read at least one (`P0207`). A claim of this kind can discharge another `NumericalApproximation`, for example the error it propagates to an observable, which a `bounded` systematic then assumes.
 

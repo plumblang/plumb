@@ -714,7 +714,9 @@ claim survival_after_interval: numeric.decay_surrogate.y(2, 0.75) > 0
   by surrogate_certificate
 claim survival_outside_box: forall k in [0.4, 1], numeric.decay_surrogate.y(1, k) > 0
   by surrogate_certificate
-claim survival_at_varying_time: forall s in [0, 1], numeric.decay_surrogate.y(s, 0.75) > 0
+claim survival_at_varying_time: forall s in [0, 1], numeric.decay_surrogate.y(s, 0.75) > 0.4
+  by surrogate_certificate
+claim survival_at_unenclosed_time: forall s in [0, exp(-1)], numeric.decay_surrogate.y(s, 0.75) > 0
   by surrogate_certificate
 "#;
 
@@ -732,6 +734,7 @@ fn a_claim_reads_the_solution_a_cited_surrogate_certificate_bounds() {
         "survival_over_box",
         "survival_within_error",
         "survival_read_twice",
+        "survival_at_varying_time",
     ] {
         expect(&report, name, "conditional_result");
         assert!(
@@ -758,9 +761,10 @@ fn a_claim_reads_the_solution_a_cited_surrogate_certificate_bounds() {
     }
     refused(
         &report,
-        "survival_at_varying_time",
+        "survival_at_unenclosed_time",
         RefusalReason::Unsupported,
     );
+    assert!(detail(&report, "survival_at_unenclosed_time").contains("no enclosure"));
 
     for (claim, wanted) in [
         (
@@ -818,6 +822,107 @@ fn a_claim_variable_cannot_rebind_a_name_of_a_certified_read() {
         "survival_with_captured_surrogate",
         RefusalReason::Unsupported,
     );
+}
+
+// exp(-k t) at t = 0.5 / k is exp(-0.5) = 0.60653 for every k, and at t = 1 + 0.5 / k it is
+// exp(-k - 0.5), 0.22313 at k = 1. The pieces of decay_pieces bound exp(-k t) within 0.0001 on
+// [0, 1] and within 0.2 on [1, 2].
+const TIMED_READS: &str = r#"
+def late = 2
+assumption numeric.decay_pieces : NumericalApproximation "Two pieces stay within their error bounds of exp(-k t)."
+  states forall k in [0.5, 1], ode t in [0, 2] { y' = -k * y from 1 }
+  on [0, 1] { y approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  on [1, 2] { y approx decay_hat(1, k) * decay_hat(t - 1, k) } residual <= 0.0001, error <= 0.2
+assumption numeric.decay_gap : NumericalApproximation "Two pieces with a gap between them."
+  states forall k in [0.5, 1], ode t in [0, 2] { y' = -k * y from 1 }
+  on [0, 1] { y approx decay_hat(t, k) } residual <= 0.00003, error <= 0.0001
+  on [1.5, 2] { y approx decay_hat(1.5, k) * decay_hat(t - 1.5, k) } residual <= 0.0001, error <= 0.001
+assumption numeric.decay_open : NumericalApproximation "The polynomial stays within decay_error of exp(-k t) after t = 0."
+  states forall k in [0.5, 1], ode t in (0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= decay_error
+assumption numeric.decay_negative : NumericalApproximation "A negative error bound."
+  states forall k in [0.5, 1], ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= -0.0001
+claim half_life_read: forall k in [0.5, 1], 0.5 < numeric.decay_surrogate.y(0.5 / k, k) < 0.7
+  by surrogate_certificate
+claim late_read_beyond_error: forall k in [0.5, 1], numeric.decay_pieces.y(1 + 0.5 / k, k) > 0.15
+  by surrogate_certificate
+claim half_life_after_interval: forall k in [0.5, 1], numeric.decay_surrogate.y(0.6 / k, k) > 0
+  by surrogate_certificate
+claim shadowed_time: forall late in [0.2, 0.3], numeric.decay_surrogate.y(late, 0.75) > 0.7
+  by surrogate_certificate
+claim across_knot: forall s in [0.5, 1.5], numeric.decay_pieces.y(s, 0.75) > 0.05
+  by surrogate_certificate
+claim across_knot_beyond_late_error: forall s in [0.5, 1.5], numeric.decay_pieces.y(s, 0.75) > 0.3
+  by surrogate_certificate
+claim at_knot: numeric.decay_pieces.y(1, 0.75) > 0.47
+  by surrogate_certificate
+claim across_gap: forall s in [0.5, 1.6], numeric.decay_gap.y(s, 0.75) > 0
+  by surrogate_certificate
+claim open_start: numeric.decay_open.y(0, 0.75) > 0
+  by surrogate_certificate
+claim after_open_start: numeric.decay_open.y(0.5, 0.75) > 0.68
+  by surrogate_certificate
+claim negative_error: numeric.decay_negative.y(0.5, 0.75) > 0.68
+  by surrogate_certificate
+"#;
+
+#[test]
+fn a_certified_read_at_a_parameter_dependent_time_reads_every_piece_it_may_fall_on() {
+    let report = check(
+        &[SourceFile::new(
+            "main.plumb",
+            format!("{DOWNSTREAM}{TIMED_READS}"),
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    for name in [
+        "half_life_read",
+        "shadowed_time",
+        "across_knot",
+        "at_knot",
+        "after_open_start",
+    ] {
+        expect(&report, name, "conditional_result");
+    }
+    // The surrogate alone clears 0.15 at k = 1; the solution within 0.2 of it does not.
+    expect(&report, "late_read_beyond_error", "conflict");
+    assert!(
+        detail(&report, "half_life_after_interval")
+            .contains("outside the certified interval [0, 1]")
+    );
+    refused(
+        &report,
+        "half_life_after_interval",
+        RefusalReason::DomainViolation,
+    );
+    // Each piece the time may fall on carries its own offset.
+    let measures = &report.findings["across_knot"].measures;
+    assert_eq!(
+        measures.get("read.0").map(String::as_str),
+        Some("numeric.decay_pieces.y(s, 0.75) on [0, 1] within 0.0001"),
+        "{measures:?}"
+    );
+    assert_eq!(
+        measures.get("read.1").map(String::as_str),
+        Some("numeric.decay_pieces.y(s, 0.75) on [1, 2] within 0.2"),
+        "{measures:?}"
+    );
+    // Only the later piece's looser error reaches below 0.3, near s = 1.5.
+    expect(&report, "across_knot_beyond_late_error", "conflict");
+    // At a knot the earlier piece's bound applies.
+    assert_eq!(
+        report.findings["at_knot"]
+            .measures
+            .get("read.0")
+            .map(String::as_str),
+        Some("numeric.decay_pieces.y(1, 0.75) within 0.0001")
+    );
+    refused(&report, "across_gap", RefusalReason::DomainViolation);
+    assert!(detail(&report, "across_gap").contains("no piece of its certificate covers (1, 1.5)"));
+    refused(&report, "open_start", RefusalReason::DomainViolation);
+    assert!(detail(&report, "open_start").contains("(0, 1]"));
+    refused(&report, "negative_error", RefusalReason::Unsupported);
+    assert!(detail(&report, "negative_error").contains("nonnegative"));
 }
 
 const READ_PREMISE: &str = r#"

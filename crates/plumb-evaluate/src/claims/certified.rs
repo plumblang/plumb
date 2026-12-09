@@ -2,9 +2,12 @@
 //! `<premise>.<state>(t, p, ...)`. Each read becomes the surrogate of the piece containing `t` plus
 //! an offset bounded by that piece's error bound, and the claim is then an interval enclosure over
 //! the offsets. Reads of one state at the same arguments share one offset, because they are one
-//! value of the solution.
+//! value of the solution. `t` may depend on the claim's `forall` variables: it is enclosed once
+//! over their boxes, the enclosure must lie in the certified interval, and where it crosses knots
+//! the read becomes `if t <= knot then ... else ...` with one offset per piece, so every `t` reads
+//! the earlier piece whose closed span contains it.
 
-use super::ode::show;
+use super::ode::{bind, show};
 use super::*;
 use plumb_syntax::ast::{Ident, Ode};
 use plumb_syntax::ir::CertifiedState;
@@ -23,6 +26,14 @@ struct Tube<'c, 'a> {
     /// What each offset bounds, for the receipt.
     reads: Vec<String>,
     keys: BTreeMap<String, usize>,
+}
+
+/// One piece a read falls on: its end, its span, the state's surrogate and its error bound.
+struct Reading<'o> {
+    end: &'o Expr,
+    span: (Q, Q),
+    surrogate: &'o Expr,
+    error: &'o Expr,
 }
 
 impl<'a> Checker<'a> {
@@ -202,7 +213,7 @@ impl Tube<'_, '_> {
     }
 
     /// `surrogate(t, p) + offset`, with the arguments bound before the premise's own names so they
-    /// cannot capture each other.
+    /// cannot capture each other. Across knots, the earlier piece whose span contains `t` is read.
     fn read(
         &mut self,
         read: &CertifiedState<'_>,
@@ -211,41 +222,41 @@ impl Tube<'_, '_> {
         span: Span,
     ) -> Lowering<Expr> {
         let name = format!("{}.{}", read.premise.name, read.state);
-        let refuse = |reason, detail: String| Err(Box::new(blocked(reason, &detail)));
         let [time, params @ ..] = args else {
-            return refuse(
+            return Err(Box::new(blocked(
                 RefusalReason::Unsupported,
-                format!("`{name}` needs the time to read"),
-            );
-        };
-        let Some(t) = self.exact(&time.value) else {
-            return refuse(
-                RefusalReason::Unsupported,
-                format!("`{name}` is read at a time that is not an exact constant"),
-            );
+                &format!("`{name}` needs the time to read"),
+            )));
         };
         for ((var, domain), arg) in read.params.iter().zip(params) {
             self.parameter(&name, var, domain, &arg.value, binders)?;
         }
-        let (surrogate, error) = self.piece(read.ode, read.state, &t, &name)?;
+        let at = self.time(&name, &time.value, binders)?;
+        let readings = self.pieces(read.ode, read.state, &at, &name)?;
         let own: Vec<&str> = std::iter::once(read.ode.var.text.as_str())
             .chain(read.params.iter().map(|(var, _)| var.text.as_str()))
             .collect();
         let mut captured = None;
-        plumb_syntax::ast::free_names(surrogate, &mut own.clone(), &mut |path, _| {
+        let mut capture = |path: &Path, _: Option<&str>| {
             if let [segment] = path.segments.as_slice()
                 && binders.iter().any(|(binder, _)| *binder == segment.text)
             {
                 captured.get_or_insert_with(|| segment.text.clone());
             }
-        });
+        };
+        for (k, reading) in readings.iter().enumerate() {
+            plumb_syntax::ast::free_names(reading.surrogate, &mut own.clone(), &mut capture);
+            if k + 1 < readings.len() {
+                plumb_syntax::ast::free_names(reading.end, &mut Vec::new(), &mut capture);
+            }
+        }
         if let Some(binder) = captured {
-            return refuse(
+            return Err(Box::new(blocked(
                 RefusalReason::Unsupported,
-                format!(
+                &format!(
                     "the surrogate of `{name}` reads `{binder}`, which a `forall` of the claim rebinds; rename the claim's variable"
                 ),
-            );
+            )));
         }
         let key = format!(
             "{name}({})",
@@ -254,6 +265,63 @@ impl Tube<'_, '_> {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
+        let local = |text: String| Ident { text, span };
+        let mut terms = Vec::new();
+        for reading in &readings {
+            let key = match readings.len() {
+                1 => key.clone(),
+                _ => format!(
+                    "{key} on [{}, {}]",
+                    show(&reading.span.0),
+                    show(&reading.span.1)
+                ),
+            };
+            let offset = self.offset(key, reading.error, read.state, span);
+            let mut value = reading.surrogate.clone();
+            let names =
+                std::iter::once(&read.ode.var).chain(read.params.iter().map(|(var, _)| *var));
+            for (i, var) in names.enumerate().collect::<Vec<_>>().into_iter().rev() {
+                value = let_in(
+                    local(var.text.clone()),
+                    name_expr(format!("@arg{i}"), span),
+                    value,
+                );
+            }
+            terms.push(Expr {
+                kind: ExprKind::Binary {
+                    op: BinOp::Add,
+                    lhs: Box::new(value),
+                    rhs: Box::new(name_expr(offset, span)),
+                },
+                span,
+            });
+        }
+        let mut value = terms.pop().expect("a read falls on at least one piece");
+        for (reading, term) in readings.iter().zip(terms).rev() {
+            let guard = Expr {
+                kind: ExprKind::Chain {
+                    first: Box::new(name_expr("@arg0".to_owned(), span)),
+                    links: vec![(CmpOp::Le, reading.end.clone())],
+                },
+                span,
+            };
+            value = Expr {
+                kind: ExprKind::If {
+                    guard: Box::new(guard),
+                    yes: Box::new(term),
+                    no: Box::new(value),
+                },
+                span,
+            };
+        }
+        for (i, arg) in args.iter().enumerate().rev() {
+            value = let_in(local(format!("@arg{i}")), arg.value.clone(), value);
+        }
+        Ok(value)
+    }
+
+    /// The offset bounding one read on one piece; equal reads share it.
+    fn offset(&mut self, key: String, error: &Expr, state: &str, span: Span) -> String {
         let next = self.offsets.len();
         let k = *self.keys.entry(key.clone()).or_insert(next);
         if k == next {
@@ -268,33 +336,47 @@ impl Tube<'_, '_> {
             };
             self.offsets.push((
                 Ident {
-                    text: format!("@{}_error{suffix}", read.state),
+                    text: format!("@{state}_error{suffix}"),
                     span,
                 },
                 error.clone(),
             ));
         }
-        let local = |text: String| Ident { text, span };
-        let mut value = surrogate.clone();
-        let names = std::iter::once(&read.ode.var).chain(read.params.iter().map(|(var, _)| *var));
-        for (i, var) in names.enumerate().collect::<Vec<_>>().into_iter().rev() {
-            value = let_in(
-                local(var.text.clone()),
-                name_expr(format!("@arg{i}"), span),
-                value,
-            );
+        self.offsets[k].0.text.clone()
+    }
+
+    /// An outward enclosure of the read's time over the boxes of the claim's `forall` variables.
+    fn time(&self, name: &str, time: &Expr, binders: &Binders) -> Lowering<(Q, Q)> {
+        let mut scope = Scope {
+            parameters: self.expand.parameter_bindings.clone(),
+            ..Scope::default()
+        };
+        for (index, (binder, range)) in binders.iter().enumerate() {
+            let symbol = format!("@read:{binder}@{index}");
+            match range {
+                Some((lo, hi)) if lo <= hi => bind(&mut scope, binder, &symbol, lo, hi),
+                _ => {
+                    scope.rows.remove(binder);
+                    scope
+                        .locals
+                        .insert(binder.clone(), Scalar::Variable(symbol));
+                }
+            }
         }
-        for (i, arg) in args.iter().enumerate().rev() {
-            value = let_in(local(format!("@arg{i}")), arg.value.clone(), value);
-        }
-        Ok(Expr {
-            kind: ExprKind::Binary {
-                op: BinOp::Add,
-                lhs: Box::new(value),
-                rhs: Box::new(name_expr(self.offsets[k].0.text.clone(), span)),
-            },
-            span,
-        })
+        self.expand
+            .scalar(time, &scope)
+            .and_then(|value| value.interval_with(&|symbol| scope.intervals.get(symbol).cloned()))
+            .map(|enclosure| (enclosure.lo, enclosure.hi))
+            .ok_or_else(|| {
+                Box::new(self.expand.limit().unwrap_or_else(|| {
+                    blocked(
+                        RefusalReason::Unsupported,
+                        &format!(
+                            "the time `{name}` is read at has no enclosure; build it from exact constants and `forall` variables of the claim with exact boxes"
+                        ),
+                    )
+                }))
+            })
     }
 
     /// A parameter is a constant or a `forall` variable of the claim, inside the premise's box.
@@ -363,58 +445,110 @@ impl Tube<'_, '_> {
         )))
     }
 
-    /// The piece containing `t`, the state's surrogate on it and its error bound.
-    fn piece<'o>(
+    /// The pieces a read at times in `at` falls on, in order. They must tile `at` without gaps.
+    fn pieces<'o>(
         &self,
         ode: &'o Ode,
         state: &str,
-        t: &Q,
+        (lo, hi): &(Q, Q),
         name: &str,
-    ) -> Lowering<(&'o Expr, &'o Expr)> {
+    ) -> Lowering<Vec<Reading<'o>>> {
         let inexact = || {
             Box::new(blocked(
                 RefusalReason::Unsupported,
                 &format!("the certified interval and pieces of `{name}` must have exact ends"),
             ))
         };
-        let Domain::Interval { lo, hi, .. } = &ode.domain else {
+        let outside =
+            |detail: String| Err(Box::new(blocked(RefusalReason::DomainViolation, &detail)));
+        let times = if lo == hi {
+            show(lo)
+        } else {
+            format!("times in [{}, {}]", show(lo), show(hi))
+        };
+        let Domain::Interval {
+            lo: start,
+            lo_closed,
+            hi: end,
+            hi_closed,
+        } = &ode.domain
+        else {
             return Err(inexact());
         };
-        let whole = self.exact(lo).zip(self.exact(hi)).ok_or_else(inexact)?;
+        let whole = self.exact(start).zip(self.exact(end)).ok_or_else(inexact)?;
+        let above = if *lo_closed {
+            *lo >= whole.0
+        } else {
+            *lo > whole.0
+        };
+        let below = if *hi_closed {
+            *hi <= whole.1
+        } else {
+            *hi < whole.1
+        };
+        if !(above && below) {
+            return outside(format!(
+                "`{name}` is read at {times}, outside the certified interval {}{}, {}{}",
+                if *lo_closed { "[" } else { "(" },
+                show(&whole.0),
+                show(&whole.1),
+                if *hi_closed { "]" } else { ")" },
+            ));
+        }
+        let mut readings: Vec<Reading<'o>> = Vec::new();
         for piece in &ode.pieces {
-            let (a, b) = match &piece.on {
-                Some(on) => self
-                    .exact(&on.lo)
-                    .zip(self.exact(&on.hi))
-                    .ok_or_else(inexact)?,
-                None => whole.clone(),
+            let (knot, span) = match &piece.on {
+                Some(on) => (
+                    &on.hi,
+                    self.exact(&on.lo)
+                        .zip(self.exact(&on.hi))
+                        .ok_or_else(inexact)?,
+                ),
+                None => (end, whole.clone()),
             };
-            if !(a <= *t && *t <= b) {
+            if span.1 < *lo {
                 continue;
             }
+            let from = readings.last().map_or(lo, |previous| &previous.span.1);
+            if span.0 > *from {
+                return outside(format!(
+                    "`{name}` is read at {times}, but no piece of its certificate covers ({}, {})",
+                    show(from),
+                    show(&span.0)
+                ));
+            }
             let Some(surrogate) = piece.surrogates.iter().find(|s| s.state.text == state) else {
-                break;
+                return Err(inexact());
             };
             let Some(bounds) = Ode::bounds(piece, surrogate) else {
-                break;
+                return Err(inexact());
             };
-            if self.exact(&bounds.error).is_none() {
+            if !self
+                .exact(&bounds.error)
+                .is_some_and(|error| !error.is_negative())
+            {
                 return Err(Box::new(blocked(
                     RefusalReason::Unsupported,
-                    &format!("the error bound of `{name}` must be an exact constant"),
+                    &format!("the error bound of `{name}` must be a nonnegative exact number"),
                 )));
             }
-            return Ok((&surrogate.value, &bounds.error));
+            let last = *hi <= span.1;
+            readings.push(Reading {
+                end: knot,
+                span,
+                surrogate: &surrogate.value,
+                error: &bounds.error,
+            });
+            if last {
+                return Ok(readings);
+            }
         }
-        Err(Box::new(blocked(
-            RefusalReason::DomainViolation,
-            &format!(
-                "`{name}` is read at {}, outside the certified interval [{}, {}]",
-                show(t),
-                show(&whole.0),
-                show(&whole.1)
-            ),
-        )))
+        let from = readings.last().map_or(lo, |previous| &previous.span.1);
+        outside(format!(
+            "`{name}` is read at {times}, but no piece of its certificate covers ({}, {}]",
+            show(from),
+            show(hi)
+        ))
     }
 }
 

@@ -1151,7 +1151,7 @@ impl<'a> Checker<'a> {
     }
 }
 
-fn bind(scope: &mut Scope<'_>, name: &str, symbol: &str, lo: &Q, hi: &Q) {
+pub(super) fn bind(scope: &mut Scope<'_>, name: &str, symbol: &str, lo: &Q, hi: &Q) {
     let interval = Interval::new(lo.clone(), hi.clone());
     scope.rows.remove(name);
     scope
