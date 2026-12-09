@@ -2365,8 +2365,10 @@ fn remember_stable<T: Field>(
     let reads = cx.row_reads.get();
     let interpolations = cx.uncertain_interpolations.get();
     let global_reads = cx.global_reads();
-    let value = eval()?;
-    if cx.row_reads.get() == reads
+    let (value, complete) = crate::num::with_complete_quadrature(eval);
+    let value = value?;
+    if complete
+        && cx.row_reads.get() == reads
         && cx.uncertain_interpolations.get() == interpolations
         && cx.global_reads() == global_reads
     {
@@ -2771,10 +2773,11 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let reads = cx.row_reads.get();
         let interpolations = cx.uncertain_interpolations.get();
         let global_reads = cx.global_reads();
-        let value = eval()?;
+        let (value, complete) = crate::num::with_complete_quadrature(eval);
+        let value = value?;
         if cx.row_reads.get() == reads && cx.uncertain_interpolations.get() == interpolations {
             match stable {
-                Some((stable, key)) if cx.global_reads() == global_reads => {
+                Some((stable, key)) if complete && cx.global_reads() == global_reads => {
                     stable.borrow_mut().insert(key, value.clone());
                 }
                 _ => {

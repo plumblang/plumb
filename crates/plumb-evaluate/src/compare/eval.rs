@@ -3400,26 +3400,20 @@ impl<'e> Ev<'e> {
         env: &Env<T>,
     ) -> EvalResult<T> {
         let cx = self.cx;
+        // Every input of a call besides its arguments and the parameter values it reads.
         let key = key.map(|(k, identity)| {
             (
                 format!(
-                    "{k}|{:?}|{}|{}",
+                    "{k}|{:?}|{:?}|{:?}|{}|{}|{:?}|{}",
                     body.span,
-                    self.plan.is_some(),
-                    crate::num::interval_bits()
+                    self.plan.map(Plan::id),
+                    self.plan.and_then(|plan| plan.theory).map(|t| &t.name),
+                    q_canonical(&self.cell_scale.exact),
+                    self.cell_scale.pi_pow,
+                    cx.modes(),
+                    crate::num::interval_bits(),
                 ),
                 identity,
-            )
-        });
-        // Every other input of a call that reads no parameter value stays fixed for the context.
-        let stable_key = key.as_ref().map(|(k, _)| {
-            format!(
-                "{k}|{:?}|{:?}|{}|{}|{:?}",
-                self.plan.map(Plan::id),
-                self.plan.and_then(|plan| plan.theory).map(|t| &t.name),
-                q_canonical(&self.cell_scale.exact),
-                self.cell_scale.pi_pow,
-                cx.modes(),
             )
         });
         if let Some((k, _)) = &key {
@@ -3427,17 +3421,15 @@ impl<'e> Ev<'e> {
                 cx.read_globals();
                 return Ok(hit);
             }
-            if let Some(hit) = stable_key
-                .as_deref()
-                .and_then(|k| T::recall(&cx.stable_memo, k))
-            {
+            if let Some(hit) = T::recall(&cx.stable_memo, k) {
                 return Ok(hit);
             }
         }
         let reads = cx.row_reads.get();
         let interpolations = cx.uncertain_interpolations.get();
         let global_reads = cx.global_reads.get();
-        let mut out = self.eval(body, env)?;
+        let (out, complete) = crate::num::with_complete_quadrature(|| self.eval(body, env));
+        let mut out = out?;
         if let Some((k, identity)) = key
             && interpolations == cx.uncertain_interpolations.get()
         {
@@ -3445,11 +3437,10 @@ impl<'e> Ev<'e> {
                 if identity && out.key().is_none() {
                     out = out.with_key(k.clone());
                 }
-                match stable_key {
-                    Some(stable) if global_reads == cx.global_reads.get() => {
-                        out.remember(&cx.stable_memo, stable);
-                    }
-                    _ => out.remember(&cx.memo, k),
+                if global_reads == cx.global_reads.get() && complete {
+                    out.remember(&cx.stable_memo, k);
+                } else {
+                    out.remember(&cx.memo, k);
                 }
             } else if identity && out.key().is_none() {
                 // Keep exact self-cancellation (e.g. f(x) - f(x)) within a single row without sharing across rows.

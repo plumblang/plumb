@@ -98,6 +98,24 @@ pub(super) fn unrestricted_quadrature() -> bool {
     unrestricted
 }
 
+/// Runs `f` and reports whether its own integrals ran to their full tolerance, neither stopped
+/// early, budgeted nor capped, so a value it returns can answer any later question. A capped
+/// integral still marks the enclosing attempt.
+pub(super) fn with_complete_quadrature<T>(f: impl FnOnce() -> T) -> (T, bool) {
+    struct Merge(bool);
+
+    impl Drop for Merge {
+        fn drop(&mut self) {
+            QUADRATURE_CAPPED.set(self.0 || QUADRATURE_CAPPED.get());
+        }
+    }
+
+    let _merge = Merge(QUADRATURE_CAPPED.replace(false));
+    let out = f();
+    let complete = !QUADRATURE_CAPPED.get() && unrestricted_quadrature();
+    (out, complete)
+}
+
 #[doc(hidden)]
 pub fn interval_bits() -> u32 {
     WORKING_BITS.get()
