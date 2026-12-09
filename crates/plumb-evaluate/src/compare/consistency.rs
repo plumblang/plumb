@@ -1956,7 +1956,14 @@ struct Joint<'a> {
     noise: CovSandwich,
     gaussian: BTreeMap<String, Vec<Q>>,
     boxes: Vec<BoxColumn>,
+    /// Evaluation steps the search's predictions have spent, across every cell.
+    prediction_steps: Cell<u64>,
+    /// Why the first candidate point the search proposed could not be scored.
+    rejection: RefCell<Option<EvalError>>,
 }
+
+/// Evaluation steps all predictions of one search may spend.
+const SEARCH_PREDICTION_STEPS: u64 = 4096 * super::MAX_EVAL_STEPS;
 
 impl<'a> Joint<'a> {
     fn assemble(
@@ -2119,6 +2126,8 @@ impl<'a> Joint<'a> {
             noise,
             gaussian: shared,
             boxes: box_columns,
+            prediction_steps: Cell::new(0),
+            rejection: RefCell::new(None),
         })
     }
 
@@ -2154,11 +2163,17 @@ impl<'a> Joint<'a> {
     }
 
     fn predict(&self, rows: &[usize], values: &[Interval]) -> EvalResult<Vec<Real>> {
+        if self.prediction_steps.get() >= SEARCH_PREDICTION_STEPS {
+            return Err(EvalError::WorkLimit(format!(
+                "the search's predictions spent their {SEARCH_PREDICTION_STEPS} evaluation steps; narrow the parameter box or supply a witness"
+            )));
+        }
         let mut cache = self.predictions.borrow_mut();
         let mut group_domains = vec![None; self.groups.len()];
         let mut group_contexts = (0..self.groups.len()).map(|_| None).collect::<Vec<_>>();
         let mut requested_context = None;
-        rows.iter()
+        let predictions = rows
+            .iter()
             .map(|&i| {
                 let group = self.groups.partition_point(|rows| rows.end <= i);
                 let domain = group_domains[group].get_or_insert_with(|| {
@@ -2226,7 +2241,16 @@ impl<'a> Joint<'a> {
                 record(values, Some(value.clone()));
                 Ok(value)
             })
-            .collect()
+            .collect();
+        let spent = group_contexts
+            .iter()
+            .flatten()
+            .chain(&requested_context)
+            .map(|context: &PredictionContext<'_>| context.ctx.steps.get())
+            .sum::<u64>();
+        self.prediction_steps
+            .set(self.prediction_steps.get().saturating_add(spent));
+        predictions
     }
 
     fn affine(&self, rows: &[usize]) -> Option<(Vec<Real>, Vec<Vec<Q>>)> {
@@ -3577,7 +3601,15 @@ impl<'a> Residuals<'a> {
             .filter(|i| !self.values.contains_key(i))
             .collect();
         if !missing.is_empty() {
-            let predictions = self.joint.predict(&missing, self.at).ok()?;
+            let predictions = match self.joint.predict(&missing, self.at) {
+                Ok(predictions) => predictions,
+                Err(error) => {
+                    if self.at.iter().all(Interval::is_point) {
+                        self.joint.rejection.borrow_mut().get_or_insert(error);
+                    }
+                    return None;
+                }
+            };
             for (i, prediction) in missing.into_iter().zip(predictions) {
                 let row = &self.joint.rows[i];
                 self.values
@@ -4115,15 +4147,22 @@ impl<'a> Problem<'a> {
             })
             .collect::<Option<Vec<_>>>()?;
         let mut seen = BTreeSet::new();
+        let midpoint = restricted(self.joint.theory)
+            .then(|| inner.iter().map(Interval::midpoint).collect::<Vec<_>>());
         self.metrics
             .iter()
             .filter_map(|m| m.candidate(self.joint, &inner, &self.sweeps))
-            .chain(
-                restricted(self.joint.theory)
-                    .then(|| inner.iter().map(Interval::midpoint).collect()),
-            )
+            .chain(midpoint.clone())
             .filter(|p| seen.insert(p.clone()))
             .find_map(|p| self.scores(p))
+            .or_else(|| {
+                // Score the midpoint's parameters as a supplied witness, with optimized offsets.
+                let dims = self.joint.parameters.names.len();
+                let point = midpoint.filter(|p| p.len() > dims)?;
+                let parameters: Vec<_> =
+                    point[..dims].iter().cloned().map(Interval::point).collect();
+                self.declared_witness(&parameters)
+            })
     }
 
     fn lower(&self, at: &[Interval]) -> (Q, bool) {
@@ -5061,19 +5100,33 @@ fn systematics_limited(
     }
 }
 
-fn unresolved(kernel: &mut Kernel<'_>, exhausted: Option<Exhaustion>) -> Outcome {
-    if let Some(exhausted) = exhausted {
-        exhausted.record(&mut kernel.measures, "search");
-        Outcome::Unresolved {
+fn unresolved(
+    kernel: &mut Kernel<'_>,
+    exhausted: Option<Exhaustion>,
+    rejection: Option<EvalError>,
+) -> Outcome {
+    const UNDECIDED: &str =
+        "certified bounds and feasible witnesses did not decide the fixed chi2 budget";
+    match (exhausted, rejection) {
+        (Some(exhausted), _) => {
+            exhausted.record(&mut kernel.measures, "search");
+            Outcome::Unresolved {
+                reason: UnresolvedReason::WorkLimit,
+                detail: exhausted.detail(),
+            }
+        }
+        (None, Some(EvalError::WorkLimit(detail))) => Outcome::Unresolved {
             reason: UnresolvedReason::WorkLimit,
-            detail: exhausted.detail(),
-        }
-    } else {
-        Outcome::Unresolved {
+            detail,
+        },
+        (None, Some(error)) => Outcome::Unresolved {
             reason: UnresolvedReason::OptimizerInconclusive,
-            detail: "certified bounds and feasible witnesses did not decide the fixed chi2 budget"
-                .into(),
-        }
+            detail: format!("{UNDECIDED}; the first proposed point could not be scored: {error}"),
+        },
+        (None, None) => Outcome::Unresolved {
+            reason: UnresolvedReason::OptimizerInconclusive,
+            detail: UNDECIDED.into(),
+        },
     }
 }
 
@@ -6689,7 +6742,7 @@ fn solve_joint(
         if let Err(err @ Halt::Blocked(..)) = joint.certify_nonempty(search) {
             return Err(err);
         }
-        Ok(unresolved(kernel, cause))
+        Ok(unresolved(kernel, cause, joint.rejection.take()))
     };
     if let Some(unbounded) = joint.boxes.iter().find(|col| col.bound.is_none()) {
         joint.certify_nonempty(search)?;
