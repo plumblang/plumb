@@ -76,7 +76,6 @@ strip = "symbols"
 panic = "abort"
 
 [profile.dev]
-opt-level = 1
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
