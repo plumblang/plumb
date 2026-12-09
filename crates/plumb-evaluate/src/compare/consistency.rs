@@ -1625,6 +1625,9 @@ impl IntegralInput {
         (globals, locals): (&Env<V>, &Env<V>),
         tolerance: &QuadTolerance,
     ) -> Option<Self> {
+        if locals.has_unkeyed_bindings() || !crate::num::unrestricted_quadrature() {
+            return None;
+        }
         let (dependencies, cacheable) = evaluation_dependencies(ev, body, vec![var], locals, false);
         if !cacheable {
             return None;

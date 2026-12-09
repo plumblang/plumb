@@ -2412,6 +2412,17 @@ impl<'a, T> Env<'a, T> {
         local
     }
 
+    /// Observations, inline rows, and branch refinements of free names a local also binds: the
+    /// bindings `keys` does not yield, so an integral's key cannot record them.
+    pub(super) fn has_unkeyed_bindings(&self) -> bool {
+        !self.observations.is_empty()
+            || !self.inline_rows.is_empty()
+            || self
+                .free_refinements
+                .keys()
+                .any(|name| self.identities.contains_key(name))
+    }
+
     pub(super) fn map<'b, U>(
         &'b self,
         f: impl Fn(&T) -> Option<U> + Copy + 'b,
@@ -3733,10 +3744,6 @@ impl<'e> Ev<'e> {
         let root_integrals = self.cx.root_integrals.borrow().clone();
         if let Some(integrals) = root_integrals
             && !T::smooth()
-            && env.observations.is_empty()
-            && env.inline_rows.is_empty()
-            && env.free_refinements.is_empty()
-            && crate::num::unrestricted_quadrature()
         {
             use super::consistency::{IntegralEvaluator, IntegralInput};
             let globals = self
