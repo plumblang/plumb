@@ -149,6 +149,8 @@ For example, `provide_bridge` calls for a missing prediction or rule and
   A fixed box contributes its fixed value once. Constant expressions count
   as their simplified value, with structural values $0$, $\pm1$, $\pm2$ and
   $\pm1/2$ excluded when dimensionless, and zero excluded in any unit.
+  The $\pi$ inside an angle unit is not a literal, so `37 deg` costs the
+  same one literal as `37`.
   Numbers inside standard-library or referee definitions and tables are
   not counted, so folding over a reviewed rule such as
   `std.math.quadrature`'s `gauss_legendre_8` adds no literals.

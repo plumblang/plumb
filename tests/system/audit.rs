@@ -1258,6 +1258,37 @@ theory proposal extends reference {
 }
 
 #[test]
+fn angle_units_price_only_the_literals_they_scale() {
+    let lib = r#"
+role tilt : Dimensionless
+measurement tilt_obs : tilt = 0.5 +- 0.1 {}
+theory reference {
+  a in [0, 1]
+  def f() = a
+  predict tilt = f()
+}
+scope frozen {
+  baseline reference
+  limit price <= 9, free_parameters <= 3
+  check t: tilt_obs accept chi2 <= 4
+}"#;
+    // The pi of 1 deg = pi/180 rad and 1 arcsec = pi/648000 rad is unit normalization, while a
+    // tuned rational multiple of it, such as 37 deg = 37/180 pi rad, stays charged.
+    for (body, expected) in [
+        ("sin(a * 37 deg)", 1),
+        ("sin(a * 37 arcsec)", 1),
+        ("sin(a * 37 deg) + sin(a * 41 deg)", 2),
+        ("sin(a * 37 deg) + cos(a * 37 arcsec)", 2),
+        ("a * (37 deg / 1 rad)", 1),
+        ("a * (37 deg / 1 rad) + a * (41 deg / 1 rad)", 2),
+    ] {
+        let candidate = format!("theory proposal extends reference {{\n  def f() = {body}\n}}");
+        let summary = audit_mem(lib, &candidate).audit_summary.unwrap();
+        assert_eq!(summary.complexity.numeric_literals, expected, "{body}");
+    }
+}
+
+#[test]
 fn semantic_unused_parameters_catch_cancelled_knobs() {
     use plumb::domain::{AuditStatus, NextAction};
     let lib = r#"

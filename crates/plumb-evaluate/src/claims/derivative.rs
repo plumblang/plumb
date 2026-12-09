@@ -387,8 +387,8 @@ impl Walker<'_> {
         }
         self.seen.insert(s.clone(), depth);
         if !has_free_symbol(s) {
-            if let Some((q, pi_pow)) = s.exact_pi(&Symbols::new())
-                && (q.is_zero() || (pi_pow == 0 && is_structural_rational(&q)))
+            if let Some((q, _)) = s.exact_pi(&Symbols::new())
+                && is_structural_rational(&q)
             {
                 return;
             }
