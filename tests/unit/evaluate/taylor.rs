@@ -250,3 +250,70 @@ fn long_taylor_model_chains_keep_dyadic_coefficients_and_enclosures() {
         assert!(enclosure.lo <= truth.lo && truth.hi <= enclosure.hi);
     }
 }
+
+#[test]
+fn taylor_compositions_match_the_full_jet_bit_for_bit() {
+    use num_traits::Signed;
+    let one = || Jet6::constant(Interval::from_int(1));
+    // (lo, hi, every composition of x and x + bump defined)
+    let bases = [
+        (q_rat(1, 1_000_000), q_rat(3, 1_000_000), false),
+        (q_rat(1, 1000), q_int(1), true),
+        (q_rat(-3, 1_000_000), q_rat(-1, 1_000_000), false),
+        (q_rat(9, 10), q_rat(11, 10), true),
+        (q_rat(1, 3), q_int(7), true),
+        (q_rat(2, 3), q_rat(2, 3), true),
+    ];
+    for bits in [INTERVAL_BITS, 160, 256] {
+        with_interval_bits(bits, || {
+            for order in 1..=MAX_TAYLOR_ORDER {
+                for (lo, hi, defined) in &bases {
+                    let x = TaylorModel::variable(0, &Interval::new(lo.clone(), hi.clone()), order);
+                    let y =
+                        TaylorModel::variable(1, &Interval::new(q_rat(-1, 9), q_rat(1, 7)), order);
+                    let bump = y.mul(&y).scale(&q_rat(1, 4_000_000));
+                    for (form, base) in [x.clone(), x.add(&bump), x.mul(&x).add(&bump)]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        let range = base.range();
+                        let positive = range.lo.is_positive();
+                        let full = |ok: bool, f: &dyn Fn(&Jet6) -> Option<Jet6>| {
+                            ok.then(|| base.compose(f)).flatten()
+                        };
+                        let pairs = [
+                            (
+                                base.sqrt(),
+                                full(!range.lo.is_negative(), &|j: &Jet6| j.sqrt()),
+                            ),
+                            (
+                                base.recip(),
+                                full(!range.contains_zero(), &|j: &Jet6| one().div(j)),
+                            ),
+                            (
+                                base.exp(),
+                                full(range.try_exp().is_some(), &|j: &Jet6| Some(j.exp())),
+                            ),
+                            (base.ln(), full(positive, &|j: &Jet6| j.ln())),
+                            (
+                                base.pow_rat(1, 3),
+                                full(positive, &|j: &Jet6| j.pow_rat(1, 3)),
+                            ),
+                            (
+                                base.pow_rat(-7, 10),
+                                full(positive, &|j: &Jet6| j.pow_rat(-7, 10)),
+                            ),
+                        ];
+                        for (limited, full) in pairs {
+                            assert_eq!(limited, full);
+                            assert!(
+                                !defined || form == 2 || limited.is_some(),
+                                "{lo}..{hi} form {form}"
+                            );
+                        }
+                    }
+                }
+            }
+        });
+    }
+}

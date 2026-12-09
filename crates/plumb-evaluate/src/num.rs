@@ -2154,11 +2154,17 @@ impl Jet6 {
     }
 
     pub fn div(&self, rhs: &Self) -> Option<Self> {
+        self.div_through(rhs, 6)
+    }
+
+    // Each `*_through(order)` recurrence fills coefficients 0..=order exactly as the full jet does
+    // and leaves the rest zero: coefficient k reads only coefficients below k.
+    fn div_through(&self, rhs: &Self, order: usize) -> Option<Self> {
         let inv_b0 = rhs.c[0].recip()?;
         if rhs.is_constant() {
             return Some(Self {
                 c: std::array::from_fn(|k| {
-                    if self.c[k].is_zero() {
+                    if k > order || self.c[k].is_zero() {
                         Interval::point(q_zero())
                     } else {
                         self.c[k].mul(&inv_b0)
@@ -2167,7 +2173,7 @@ impl Jet6 {
             });
         }
         let mut out: [Interval; 7] = std::array::from_fn(|_| Interval::point(q_zero()));
-        for k in 0..7 {
+        for k in 0..=order {
             let mut sum = self.c[k].clone();
             for j in 1..=k {
                 if rhs.c[j].is_zero() || out[k - j].is_zero() {
@@ -2209,6 +2215,10 @@ impl Jet6 {
     }
 
     pub fn sqrt(&self) -> Option<Self> {
+        self.sqrt_through(6)
+    }
+
+    fn sqrt_through(&self, order: usize) -> Option<Self> {
         let s0 = self.c[0].sqrt()?;
         if self.is_constant() {
             return Some(Self::constant(s0));
@@ -2220,7 +2230,7 @@ impl Jet6 {
         let inv = two_s0.recip()?;
         let mut out: [Interval; 7] = std::array::from_fn(|_| Interval::point(q_zero()));
         out[0] = s0;
-        for k in 1..7 {
+        for k in 1..=order {
             let mut sum = self.c[k].clone();
             for j in 1..k {
                 if out[j].is_zero() || out[k - j].is_zero() {
@@ -2236,12 +2246,16 @@ impl Jet6 {
     }
 
     fn exp_with_c0(&self, e0: Interval) -> Self {
+        self.exp_with_c0_through(e0, 6)
+    }
+
+    fn exp_with_c0_through(&self, e0: Interval, order: usize) -> Self {
         if self.is_constant() {
             return Self::constant(e0);
         }
         let mut out: [Interval; 7] = std::array::from_fn(|_| Interval::point(q_zero()));
         out[0] = e0;
-        for k in 1..7 {
+        for k in 1..=order {
             let mut sum = Interval::point(q_zero());
             for j in 1..=k {
                 if self.c[j].is_zero() || out[k - j].is_zero() {
@@ -2261,11 +2275,19 @@ impl Jet6 {
         self.exp_with_c0(self.c[0].exp())
     }
 
+    fn exp_through(&self, order: usize) -> Self {
+        self.exp_with_c0_through(self.c[0].exp(), order)
+    }
+
     pub(crate) fn try_exp(&self) -> Option<Self> {
         Some(self.exp_with_c0(self.c[0].try_exp()?))
     }
 
     pub fn ln(&self) -> Option<Self> {
+        self.ln_through(6)
+    }
+
+    fn ln_through(&self, order: usize) -> Option<Self> {
         let l0 = self.c[0].ln()?;
         if self.is_constant() {
             return Some(Self::constant(l0));
@@ -2273,7 +2295,7 @@ impl Jet6 {
         let inv_a0 = self.c[0].recip()?;
         let mut out: [Interval; 7] = std::array::from_fn(|_| Interval::point(q_zero()));
         out[0] = l0;
-        for k in 1..7 {
+        for k in 1..=order {
             let mut sum = self.c[k].mul(&Interval::from_int(k as i128));
             for j in 1..k {
                 let term = self.c[j]
@@ -2304,13 +2326,17 @@ impl Jet6 {
     }
 
     pub(crate) fn pow_constant(&self, p: &Interval) -> Option<Self> {
+        self.pow_constant_through(p, 6)
+    }
+
+    fn pow_constant_through(&self, p: &Interval, order: usize) -> Option<Self> {
         if self.is_constant() {
             return Some(Self::constant(self.c[0].pow_interval(p)?));
         }
         if self.c[0].lo.is_positive() {
-            let log = self.ln()?.mul(&Self::constant(p.clone()));
+            let log = self.ln_through(order)?.mul(&Self::constant(p.clone()));
             let e0 = log.c[0].try_exp()?;
-            return Some(log.exp_with_c0(e0));
+            return Some(log.exp_with_c0_through(e0, order));
         }
         let value = self.c[0].pow_interval(p)?;
         if p.lo <= q_int(6) {

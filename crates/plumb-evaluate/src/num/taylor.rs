@@ -296,16 +296,22 @@ impl TaylorModel {
     /// the constant term c of `self`; with h = self - c and H an enclosure of h and zero,
     /// f(c + h) = sum_{k <= N} f^(k)(c) / k! h^k + f^(N+1)(xi) / (N+1)! h^(N+1) with xi in c + H.
     pub fn compose(&self, f: impl Fn(&Jet6) -> Option<Jet6>) -> Option<Self> {
+        self.compose_through(|x, _| f(x))
+    }
+
+    /// `compose` for a jet that may stop at the highest coefficient read: `f(x, k)` must agree with
+    /// the full jet in coefficients `0..=k`.
+    fn compose_through(&self, f: impl Fn(&Jet6, usize) -> Option<Jet6>) -> Option<Self> {
         if self.is_constant() {
-            return Some(Self::constant(&f(&Jet6::constant(self.range()))?.c[0]));
+            return Some(Self::constant(&f(&Jet6::constant(self.range()), 0)?.c[0]));
         }
         let n = usize::from(self.order.min(MAX_TAYLOR_ORDER));
         let center = self.constant_term();
         let mut h = self.clone();
         h.terms.remove(&Vec::new());
         let spread = h.range().hull(&Interval::zero());
-        let at_center = f(&Jet6::var(Interval::point(center.clone())))?;
-        let over = f(&Jet6::var(Interval::point(center).add(&spread)))?;
+        let at_center = f(&Jet6::var(Interval::point(center.clone())), n)?;
+        let over = f(&Jet6::var(Interval::point(center).add(&spread)), n + 1)?;
         let lagrange = over.c[n + 1].mul(&spread.pow_int(i32::try_from(n + 1).ok()?)?);
         let mut result = Self::constant(&lagrange);
         result.order = self.order;
@@ -329,7 +335,7 @@ impl TaylorModel {
         if self.range().contains_zero() {
             return None;
         }
-        self.compose(|x| Jet6::constant(Interval::from_int(1)).div(x))
+        self.compose_through(|x, k| Jet6::constant(Interval::from_int(1)).div_through(x, k))
     }
 
     pub fn div(&self, rhs: &Self) -> Option<Self> {
@@ -344,21 +350,21 @@ impl TaylorModel {
         if self.range().lo.is_negative() {
             return None;
         }
-        self.compose(Jet6::sqrt)
+        self.compose_through(Jet6::sqrt_through)
     }
 
     pub fn exp(&self) -> Option<Self> {
         if !self.range().exp_is_bounded() {
             return None;
         }
-        self.compose(|x| Some(x.exp()))
+        self.compose_through(|x, k| Some(x.exp_through(k)))
     }
 
     pub fn ln(&self) -> Option<Self> {
         if !self.range().lo.is_positive() {
             return None;
         }
-        self.compose(Jet6::ln)
+        self.compose_through(Jet6::ln_through)
     }
 
     pub fn sin(&self) -> Option<Self> {
@@ -376,7 +382,11 @@ impl TaylorModel {
         if !self.range().lo.is_positive() {
             return None;
         }
-        self.compose(|x| x.pow_rat(num, den))
+        if den <= 0 || den == 2 {
+            return self.compose(|x| x.pow_rat(num, den));
+        }
+        let exponent = Interval::point(Q::new(num.into(), den.into()));
+        self.compose_through(|x, k| x.pow_constant_through(&exponent, k))
     }
 
     /// x^p for a constant exponent enclosure, on a strictly positive base.
@@ -384,6 +394,6 @@ impl TaylorModel {
         if !self.range().lo.is_positive() {
             return None;
         }
-        self.compose(|x| x.pow_constant(exponent))
+        self.compose_through(|x, k| x.pow_constant_through(exponent, k))
     }
 }
