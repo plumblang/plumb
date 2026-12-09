@@ -1662,19 +1662,24 @@ fn bounded_projection_widens_one_block_by_the_certified_shift() {
 
 // Two correlated blocks plus 63 padding rows take the validated covariance path, where each
 // budget projects onto x. Without the shift the windows are x in [-1, 1] and x in [3, 5].
-fn shifted_projection(limit: &str) -> Report {
+fn shifted_projection(limit: &str, cancel_on_reading: bool) -> Report {
     let pads = (0..63).map(|i| format!("pad{i}")).collect::<Vec<_>>();
     let readings = pads
         .iter()
         .map(|pad| format!("measurement {pad}: fixed = 0 +- 1 {{}}\n"))
         .collect::<String>();
+    let reading_a = if cancel_on_reading {
+        "measurement a: near = 0 +- 1 { shared near_model_error along 1 }"
+    } else {
+        "measurement a: near = 0 +- 1 {}"
+    };
     let source = format!(
         "role fixed: Dimensionless
 role near: Dimensionless
 role far: Dimensionless
 assumption numeric.near_model: NumericalApproximation \"The model of near is within the bound of x.\"
 bounded near_model_error: abs(delta) <= {limit} assuming numeric.near_model
-measurement a: near = 0 +- 1 {{}}
+{reading_a}
 measurement b: far = 4 +- 1 {{}}
 correlated calibration: a, b cov 0.5
 {readings}theory model {{
@@ -1701,7 +1706,7 @@ compare agreement: a, b, {} ~ model
 #[test]
 fn bounded_projection_widens_the_ellipsoid_by_a_theory_shift() {
     // |x| <= 1 + 1.5 stays disjoint from [3, 5].
-    let report = shifted_projection("1.5");
+    let report = shifted_projection("1.5", false);
     let finding = &report.findings["agreement"];
     assert!(
         matches!(
@@ -1722,7 +1727,7 @@ fn bounded_projection_widens_the_ellipsoid_by_a_theory_shift() {
     );
 
     // |x| <= 1 + 2.5 meets [3, 5], so only the shift admits a common point.
-    let report = shifted_projection("2.5");
+    let report = shifted_projection("2.5", false);
     let finding = &report.findings["agreement"];
     assert!(
         matches!(
@@ -1732,6 +1737,19 @@ fn bounded_projection_widens_the_ellipsoid_by_a_theory_shift() {
         ),
         "{finding:?}"
     );
+
+    // Carrying the same shift on reading `a` cancels the widening and restores the disjoint projection.
+    let report = shifted_projection("2.5", true);
+    let finding = &report.findings["agreement"];
+    assert!(
+        matches!(
+            &finding.disposition,
+            Disposition::Evaluated { outcome: Outcome::Conflict { witness, .. } }
+                if witness.contains("budget projections on x are disjoint")
+        ),
+        "{finding:?}"
+    );
+    assert_eq!(finding.measures["conflict_core"], "a,b");
 }
 
 #[test]

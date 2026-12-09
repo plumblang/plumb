@@ -10,8 +10,7 @@ last 16 coordinates of the joint result. It retains information from both
 surveys and its covariance is the principal submatrix of the 22-bin
 covariance.
 
-In numerical magnitude coordinates, $W$ denotes the entries of the released
-precision in mag⁻². For the centered response $y$ and the 0/1 bin design $X$,
+$W$ denotes the entries of the released precision in mag⁻². For the centered response $y$ and the 0/1 bin design $X$,
 the reduction states `noise gaussian(precision = released_precision)` directly
 on $(y, X, W)$. Plumb certifies that $W$ is positive definite and minimizes
 $(y - Xq)^T W (y - Xq)$ without inverting $W$.

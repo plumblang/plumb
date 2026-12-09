@@ -49,7 +49,7 @@ def stage(dest, precision, design, response):
             stream.write(",".join(map(str, col)) + "\n")
     table = dict(schema_version="plumb.table/v1", id="distance_moduli",
                  axis_manifest_sha256=hashlib.sha256(axis_path.read_bytes()).hexdigest(),
-                 columns=["value"], rows=[dict(label=label, values={"value": f"{Decimal(value):f}"})
+                 columns=["value"], rows=[dict(label=label, values={"value": f"{Decimal.from_float(float(value)):f}"})
                                           for label, value in zip(labels, response, strict=True)])
     (dest / "response.json").write_text(json.dumps(table, separators=(",", ":")) + "\n")
     write_image(dest, "precision", precision)
