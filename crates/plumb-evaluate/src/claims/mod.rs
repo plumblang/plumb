@@ -2829,51 +2829,19 @@ impl Scalar {
     /// With `leibniz`, an integral whose integrand depends on a jet variable is differentiated
     /// under the integral sign; otherwise jets stop at integrals.
     fn jet_in(&self, vars: &dyn Fn(&str) -> Option<Jet6>, leibniz: bool) -> Option<Jet6> {
-        match self {
-            Self::Number(q) => Some(Jet6::constant(Interval::point(q.clone()))),
-            Self::Variable(name) => vars(name),
-            Self::Sum(a, b) => Self::jet_binary(a, b, vars, leibniz, |a, b| Some(a.add(b))),
-            Self::Difference(a, b) => Self::jet_binary(a, b, vars, leibniz, |a, b| Some(a.sub(b))),
-            Self::Product(a, b) => Self::jet_binary(a, b, vars, leibniz, |a, b| Some(a.mul(b))),
-            Self::Quotient(a, b) => Self::jet_binary(a, b, vars, leibniz, Jet6::div),
-            Self::Power(a, b) => Self::jet_power(a, b, vars, leibniz),
-            Self::Call(f, args) => Self::jet_call(f, args, vars, leibniz),
-            Self::Integral {
-                variable,
-                lo,
-                hi,
-                body,
-            } if leibniz => Self::jet_integral(variable, lo, hi, body, vars),
-            _ => None,
+        JetEvaluation {
+            vars,
+            leibniz,
+            lets: RefCell::default(),
         }
+        .run(self, None)
     }
 
     #[cfg_attr(debug_assertions, inline(never))]
-    fn jet_binary(
-        a: &Self,
-        b: &Self,
-        vars: &dyn Fn(&str) -> Option<Jet6>,
-        leibniz: bool,
-        op: fn(&Jet6, &Jet6) -> Option<Jet6>,
-    ) -> Option<Jet6> {
-        let a = a.jet_in(vars, leibniz);
-        let a = a.as_ref()?;
-        let b = b.jet_in(vars, leibniz);
-        op(a, b.as_ref()?)
-    }
-
-    #[cfg_attr(debug_assertions, inline(never))]
-    fn jet_power(
-        a: &Self,
-        b: &Self,
-        vars: &dyn Fn(&str) -> Option<Jet6>,
-        leibniz: bool,
-    ) -> Option<Jet6> {
-        let exponent = b.jet_in(vars, leibniz)?;
-        let base = a.jet_in(vars, leibniz)?;
+    fn jet_power(base: &Jet6, exponent: &Jet6) -> Option<Jet6> {
         let p = &exponent.c[0];
         if !exponent.c[1..].iter().all(Interval::is_zero) {
-            return jet_exp(&base.ln()?.mul(&exponent));
+            return jet_exp(&base.ln()?.mul(exponent));
         }
         if p.is_point()
             && let Some(d @ (1 | 2)) = p.lo.denom().to_i64()
@@ -2886,142 +2854,28 @@ impl Scalar {
         }
     }
 
-    fn jet_call(
-        f: &Function,
-        args: &[Self],
-        vars: &dyn Fn(&str) -> Option<Jet6>,
-        leibniz: bool,
-    ) -> Option<Jet6> {
-        match (f, args) {
-            (Function::Let(name), [value, body]) => Self::jet_let(name, value, body, vars, leibniz),
-            (Function::CheckDomain, _) => {
-                let (body, checks) = args.split_last()?;
-                checks
-                    .iter()
-                    .try_for_each(|arg| arg.jet_in(vars, leibniz).map(|_| ()))?;
-                body.jet_in(vars, leibniz)
-            }
-            (Function::Choice, [g, a, b]) => {
-                let t = Self::jet_value(g, vars, leibniz)?;
-                if !t.is_point() {
-                    return None;
-                }
-                if t.is_zero() { b } else { a }.jet_in(vars, leibniz)
-            }
-            (Function::Compare(op), [a, b]) => Self::jet_comparison(*op, a, b, vars, leibniz),
-            (Function::And | Function::Or | Function::Not, _) => {
-                let values = args
-                    .iter()
-                    .map(|a| Self::jet_value(a, vars, leibniz))
-                    .collect::<Option<Vec<_>>>()?;
-                Some(Jet6::constant(interval_call(f, &values)?))
-            }
-            (
-                Function::Elementary(_)
-                | Function::Abs
-                | Function::Sqrt
-                | Function::Exp
-                | Function::Ln
-                | Function::Log10,
-                [a],
-            ) => Self::jet_unary(f, a, vars, leibniz),
-            (Function::Pi | Function::UnitPi, []) => Some(Jet6::constant(interval_call(f, &[])?)),
-            (Function::Index, [index, items @ ..]) => Self::jet_index(index, items, vars, leibniz),
-            (Function::Len, _) => {
-                args.iter()
-                    .try_for_each(|arg| arg.jet_in(vars, leibniz).map(|_| ()))?;
-                Some(Jet6::constant(Interval::from_int(args.len() as i128)))
-            }
-            _ => None,
-        }
-    }
-
     #[cfg_attr(debug_assertions, inline(never))]
-    fn jet_value(
-        expr: &Self,
-        vars: &dyn Fn(&str) -> Option<Jet6>,
-        leibniz: bool,
-    ) -> Option<Interval> {
-        Some(expr.jet_in(vars, leibniz)?.c[0].clone())
-    }
-
-    #[cfg_attr(debug_assertions, inline(never))]
-    fn jet_let(
-        name: &str,
-        value: &Self,
-        body: &Self,
-        vars: &dyn Fn(&str) -> Option<Jet6>,
-        leibniz: bool,
-    ) -> Option<Jet6> {
-        let cached = std::cell::OnceCell::new();
-        body.jet_in(
-            &|n| {
-                if n == name {
-                    cached.get_or_init(|| value.jet_in(vars, leibniz)).clone()
-                } else {
-                    vars(n)
-                }
-            },
-            leibniz,
-        )
-    }
-
-    #[cfg_attr(debug_assertions, inline(never))]
-    fn jet_comparison(
-        op: CmpOp,
-        a: &Self,
-        b: &Self,
-        vars: &dyn Fn(&str) -> Option<Jet6>,
-        leibniz: bool,
-    ) -> Option<Jet6> {
-        let (a, b) = (
-            Self::jet_value(a, vars, leibniz)?,
-            Self::jet_value(b, vars, leibniz)?,
-        );
+    fn jet_comparison(op: CmpOp, a: &Jet6, b: &Jet6) -> Option<Jet6> {
+        let (a, b) = (&a.c[0], &b.c[0]);
         if a.hi >= b.lo && b.hi >= a.lo {
             return None;
         }
         Some(Jet6::constant(Interval::from_int(i128::from(
-            a.compare(op, &b)?,
+            a.compare(op, b)?,
         ))))
     }
 
     #[cfg_attr(debug_assertions, inline(never))]
-    fn jet_unary(
-        f: &Function,
-        a: &Self,
-        vars: &dyn Fn(&str) -> Option<Jet6>,
-        leibniz: bool,
-    ) -> Option<Jet6> {
-        let a = a.jet_in(vars, leibniz)?;
+    fn jet_unary(f: &Function, a: &Jet6) -> Option<Jet6> {
         match f {
-            Function::Elementary(op) => op.jet(&a),
+            Function::Elementary(op) => op.jet(a),
             Function::Abs => a.abs(),
             Function::Sqrt => a.sqrt(),
-            Function::Exp => jet_exp(&a),
+            Function::Exp => jet_exp(a),
             Function::Ln => a.ln(),
             Function::Log10 => a.ln()?.div(&Jet6::constant(Interval::from_int(10).ln()?)),
             _ => None,
         }
-    }
-
-    #[cfg_attr(debug_assertions, inline(never))]
-    fn jet_index(
-        index: &Self,
-        items: &[Self],
-        vars: &dyn Fn(&str) -> Option<Jet6>,
-        leibniz: bool,
-    ) -> Option<Jet6> {
-        let index = index.jet_in(vars, leibniz)?;
-        if index.c[1..].iter().any(|c| !c.is_zero()) {
-            return None;
-        }
-        let i = structured::index(&index.c[0], items.len()).ok()?;
-        let mut values = items
-            .iter()
-            .map(|item| item.jet_in(vars, leibniz))
-            .collect::<Option<Vec<_>>>()?;
-        Some(values.swap_remove(i))
     }
 
     #[cfg_attr(debug_assertions, inline(never))]
@@ -3158,6 +3012,318 @@ impl Scalar {
     }
 }
 
+/// A lexical scope: an index into an evaluation's binding arena, or `None` for the caller's scope.
+type LetScope = Option<usize>;
+
+struct Binding<'s, T> {
+    name: &'s str,
+    outer: LetScope,
+    state: T,
+}
+
+fn binding_slot<T>(bindings: &[Binding<'_, T>], mut scope: LetScope, name: &str) -> Option<usize> {
+    while let Some(slot) = scope {
+        if bindings[slot].name == name {
+            return Some(slot);
+        }
+        scope = bindings[slot].outer;
+    }
+    None
+}
+
+/// A `let` value computed in its defining scope on first read.
+struct Thunk<'s, T> {
+    value: &'s Scalar,
+    cached: Option<T>,
+}
+
+type JetOp = fn(&Jet6, &Jet6) -> Option<Jet6>;
+
+enum JetStep<'s> {
+    Visit(&'s Scalar, LetScope),
+    Binary(JetOp),
+    Power,
+    KeepLast(usize),
+    Choose(&'s Scalar, &'s Scalar, LetScope),
+    Compare(CmpOp),
+    Logic(&'s Function, usize),
+    Unary(&'s Function),
+    Select(&'s [Scalar], LetScope),
+    Pick(usize, usize),
+    Len(usize),
+    Cache(usize),
+    EndLet(usize),
+}
+
+/// Jet evaluation on heap stacks; the first undefined subterm ends the whole walk.
+struct JetEvaluation<'a, 's> {
+    vars: &'a dyn Fn(&str) -> Option<Jet6>,
+    leibniz: bool,
+    lets: RefCell<Vec<Binding<'s, Thunk<'s, Option<Jet6>>>>>,
+}
+
+impl<'s> JetEvaluation<'_, 's> {
+    fn run(&self, root: &'s Scalar, scope: LetScope) -> Option<Jet6> {
+        let mark = self.lets.borrow().len();
+        let mut steps = vec![JetStep::Visit(root, scope)];
+        let mut values = Vec::new();
+        while let Some(step) = steps.pop() {
+            if self.step(step, &mut steps, &mut values).is_none() {
+                let mut lets = self.lets.borrow_mut();
+                for step in &steps {
+                    if let JetStep::Cache(slot) = step {
+                        lets[*slot].state.cached = Some(None);
+                    }
+                }
+                lets.truncate(mark);
+                return None;
+            }
+        }
+        values.pop()
+    }
+
+    fn read(&self, scope: LetScope, name: &str) -> Option<Jet6> {
+        let Some(slot) = binding_slot(&self.lets.borrow(), scope, name) else {
+            return (self.vars)(name);
+        };
+        let pending = {
+            let lets = self.lets.borrow();
+            let binding = &lets[slot];
+            binding
+                .state
+                .cached
+                .is_none()
+                .then_some((binding.state.value, binding.outer))
+        };
+        if let Some((value, outer)) = pending {
+            let jet = self.run(value, outer);
+            self.lets.borrow_mut()[slot].state.cached = Some(jet);
+        }
+        self.lets.borrow()[slot].state.cached.clone().flatten()
+    }
+
+    fn step(
+        &self,
+        step: JetStep<'s>,
+        steps: &mut Vec<JetStep<'s>>,
+        values: &mut Vec<Jet6>,
+    ) -> Option<()> {
+        let value = match step {
+            JetStep::Visit(node, scope) => return self.visit(node, scope, steps, values),
+            JetStep::Binary(op) => {
+                let b = values.pop()?;
+                op(&values.pop()?, &b)?
+            }
+            JetStep::Power => {
+                let base = values.pop()?;
+                Scalar::jet_power(&base, &values.pop()?)?
+            }
+            JetStep::KeepLast(checks) => {
+                let body = values.pop()?;
+                values.truncate(values.len().checked_sub(checks)?);
+                body
+            }
+            JetStep::Choose(yes, no, scope) => {
+                let t = &values.pop()?.c[0];
+                if !t.is_point() {
+                    return None;
+                }
+                steps.push(JetStep::Visit(if t.is_zero() { no } else { yes }, scope));
+                return Some(());
+            }
+            JetStep::Compare(op) => {
+                let b = values.pop()?;
+                Scalar::jet_comparison(op, &values.pop()?, &b)?
+            }
+            JetStep::Logic(f, count) => {
+                let args = values.split_off(values.len().checked_sub(count)?);
+                let args: Vec<Interval> = args.into_iter().map(|a| a.c[0].clone()).collect();
+                Jet6::constant(interval_call(f, &args)?)
+            }
+            JetStep::Unary(f) => Scalar::jet_unary(f, &values.pop()?)?,
+            JetStep::Select(items, scope) => {
+                let index = values.pop()?;
+                if index.c[1..].iter().any(|c| !c.is_zero()) {
+                    return None;
+                }
+                let i = structured::index(&index.c[0], items.len()).ok()?;
+                steps.push(JetStep::Pick(i, items.len()));
+                steps.extend(items.iter().rev().map(|item| JetStep::Visit(item, scope)));
+                return Some(());
+            }
+            JetStep::Pick(i, count) => {
+                let mut items = values.split_off(values.len().checked_sub(count)?);
+                items.swap_remove(i)
+            }
+            JetStep::Len(count) => {
+                values.truncate(values.len().checked_sub(count)?);
+                Jet6::constant(Interval::from_int(count as i128))
+            }
+            JetStep::Cache(slot) => {
+                let jet = values.last()?.clone();
+                self.lets.borrow_mut()[slot].state.cached = Some(Some(jet));
+                return Some(());
+            }
+            JetStep::EndLet(slot) => {
+                self.lets.borrow_mut().truncate(slot);
+                return Some(());
+            }
+        };
+        values.push(value);
+        Some(())
+    }
+
+    fn visit(
+        &self,
+        node: &'s Scalar,
+        scope: LetScope,
+        steps: &mut Vec<JetStep<'s>>,
+        values: &mut Vec<Jet6>,
+    ) -> Option<()> {
+        let mut binary = |a: &'s Rc<Scalar>, b: &'s Rc<Scalar>, op: JetOp| {
+            steps.extend([
+                JetStep::Binary(op),
+                JetStep::Visit(b, scope),
+                JetStep::Visit(a, scope),
+            ]);
+            Some(())
+        };
+        let value = match node {
+            Scalar::Number(q) => Jet6::constant(Interval::point(q.clone())),
+            Scalar::Sum(a, b) => return binary(a, b, |a, b| Some(a.add(b))),
+            Scalar::Difference(a, b) => return binary(a, b, |a, b| Some(a.sub(b))),
+            Scalar::Product(a, b) => return binary(a, b, |a, b| Some(a.mul(b))),
+            Scalar::Quotient(a, b) => return binary(a, b, Jet6::div),
+            Scalar::Variable(name) => {
+                let lets = self.lets.borrow();
+                let Some(slot) = binding_slot(&lets, scope, name) else {
+                    drop(lets);
+                    values.push((self.vars)(name)?);
+                    return Some(());
+                };
+                let binding = &lets[slot];
+                match &binding.state.cached {
+                    Some(jet) => jet.clone()?,
+                    None => {
+                        steps.extend([
+                            JetStep::Cache(slot),
+                            JetStep::Visit(binding.state.value, binding.outer),
+                        ]);
+                        return Some(());
+                    }
+                }
+            }
+            Scalar::Power(a, b) => {
+                steps.extend([
+                    JetStep::Power,
+                    JetStep::Visit(a, scope),
+                    JetStep::Visit(b, scope),
+                ]);
+                return Some(());
+            }
+            Scalar::Call(f, args) => return self.call(f, args, scope, steps, values),
+            Scalar::Integral {
+                variable,
+                lo,
+                hi,
+                body,
+            } if self.leibniz => {
+                Scalar::jet_integral(variable, lo, hi, body, &|name| self.read(scope, name))?
+            }
+            _ => return None,
+        };
+        values.push(value);
+        Some(())
+    }
+
+    fn call(
+        &self,
+        f: &'s Function,
+        args: &'s [Scalar],
+        scope: LetScope,
+        steps: &mut Vec<JetStep<'s>>,
+        values: &mut Vec<Jet6>,
+    ) -> Option<()> {
+        let visit = |arg| JetStep::Visit(arg, scope);
+        match (f, args) {
+            (Function::Let(name), [value, body]) => {
+                let mut lets = self.lets.borrow_mut();
+                let slot = lets.len();
+                lets.push(Binding {
+                    name,
+                    outer: scope,
+                    state: Thunk {
+                        value,
+                        cached: None,
+                    },
+                });
+                steps.extend([JetStep::EndLet(slot), JetStep::Visit(body, Some(slot))]);
+            }
+            (Function::CheckDomain, _) => {
+                let (body, checks) = args.split_last()?;
+                steps.extend([JetStep::KeepLast(checks.len()), visit(body)]);
+                steps.extend(checks.iter().rev().map(visit));
+            }
+            (Function::Choice, [g, a, b]) => {
+                steps.extend([JetStep::Choose(a, b, scope), visit(g)]);
+            }
+            (Function::Compare(op), [a, b]) => {
+                steps.extend([JetStep::Compare(*op), visit(b), visit(a)]);
+            }
+            (Function::And | Function::Or | Function::Not, _) => {
+                steps.push(JetStep::Logic(f, args.len()));
+                steps.extend(args.iter().rev().map(visit));
+            }
+            (
+                Function::Elementary(_)
+                | Function::Abs
+                | Function::Sqrt
+                | Function::Exp
+                | Function::Ln
+                | Function::Log10,
+                [a],
+            ) => steps.extend([JetStep::Unary(f), visit(a)]),
+            (Function::Pi | Function::UnitPi, []) => {
+                values.push(Jet6::constant(interval_call(f, &[])?));
+            }
+            (Function::Index, [index, items @ ..]) => {
+                steps.extend([JetStep::Select(items, scope), visit(index)]);
+            }
+            (Function::Len, _) => {
+                steps.push(JetStep::Len(args.len()));
+                steps.extend(args.iter().rev().map(visit));
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+}
+
+type IntervalLets<'s> =
+    RefCell<Vec<Binding<'s, Thunk<'s, (Result<Option<Interval>, Failure>, bool)>>>>;
+
+enum Combine<'s> {
+    Binary(fn(&Interval, &Interval) -> Interval),
+    Quotient,
+    Power,
+    CheckDomain(usize),
+    Call(&'s Function, &'s [Scalar]),
+}
+
+enum IntervalStep<'s> {
+    Visit(&'s Scalar, LetScope),
+    TakeTableError,
+    RestoreTableError,
+    Settle {
+        slot: usize,
+        before: u64,
+        failure: Option<Failure>,
+    },
+    Read(usize),
+    EndLet(usize),
+    Combine(Combine<'s>),
+}
+
 struct IntervalEvaluation<'a> {
     vars: &'a dyn Fn(&str) -> Result<Option<Interval>, Failure>,
     failure: &'a Cell<Option<Failure>>,
@@ -3211,73 +3377,294 @@ impl IntervalEvaluation<'_> {
     }
 
     fn evaluate(&self, scalar: &Scalar) -> Option<Interval> {
-        if self.tables.steps.get() != 0 {
-            self.tables.spend(1)?;
-        }
-        let value = match scalar {
-            Scalar::Number(q) => Some(Interval::point(q.clone())),
-            Scalar::Variable(name) => match (self.vars)(name) {
-                Ok(value) => value,
-                Err(error) => self.record(Err(error)),
-            },
-            Scalar::Sum(a, b) => self.binary(a, b, Interval::add),
-            Scalar::Difference(a, b) => self.binary(a, b, Interval::sub),
-            Scalar::Product(a, b) => self.binary(a, b, Interval::mul),
-            Scalar::Quotient(a, b) => self.quotient(a, b),
-            Scalar::Power(a, b) => self.power(a, b),
-            Scalar::Call(Function::CheckDomain, args) => {
-                let (body, checks) = args.split_last()?;
-                let mut defined = true;
-                for check in checks {
-                    defined &= self.operand(check).is_some();
+        self.run(&RefCell::default(), scalar, None)
+    }
+
+    fn run<'s>(
+        &self,
+        lets: &IntervalLets<'s>,
+        root: &'s Scalar,
+        scope: LetScope,
+    ) -> Option<Interval> {
+        let mut steps = vec![IntervalStep::Visit(root, scope)];
+        let mut values = Vec::new();
+        let mut table_errors = Vec::new();
+        while let Some(step) = steps.pop() {
+            let value = match step {
+                IntervalStep::Visit(node, scope) => {
+                    if self.tables.steps.get() == 0 || self.tables.spend(1).is_some() {
+                        self.visit(lets, node, scope, &mut steps, &mut values);
+                        continue;
+                    }
+                    None
                 }
-                let value = self.operand(body);
-                value.filter(|_| defined)
+                IntervalStep::TakeTableError => {
+                    table_errors.push(self.tables.error.take());
+                    continue;
+                }
+                IntervalStep::RestoreTableError => {
+                    if let Some(error) = table_errors.pop().flatten() {
+                        self.tables.fail::<()>(error);
+                    }
+                    continue;
+                }
+                IntervalStep::Settle {
+                    slot,
+                    before,
+                    failure,
+                } => {
+                    self.settle(lets, slot, values.pop().flatten(), before, failure);
+                    continue;
+                }
+                IntervalStep::Read(slot) => self
+                    .bound(lets, slot)
+                    .unwrap_or_else(|error| self.record(Err(error))),
+                IntervalStep::EndLet(slot) => {
+                    lets.borrow_mut().truncate(slot);
+                    values.pop().flatten()
+                }
+                IntervalStep::Combine(combine) => self.combine(combine, &mut values),
+            };
+            values.push(value.and_then(bounded_interval));
+        }
+        values.pop().flatten()
+    }
+
+    fn visit<'s>(
+        &self,
+        lets: &IntervalLets<'s>,
+        node: &'s Scalar,
+        scope: LetScope,
+        steps: &mut Vec<IntervalStep<'s>>,
+        values: &mut Vec<Option<Interval>>,
+    ) {
+        let operand = |steps: &mut Vec<IntervalStep<'s>>, value| {
+            steps.extend([
+                IntervalStep::RestoreTableError,
+                IntervalStep::Visit(value, scope),
+                IntervalStep::TakeTableError,
+            ]);
+        };
+        let mut combine = |combine, a, b| {
+            steps.push(IntervalStep::Combine(combine));
+            operand(steps, b);
+            operand(steps, a);
+        };
+        let value = match node {
+            Scalar::Number(q) => Some(Interval::point(q.clone())),
+            Scalar::Variable(name) => {
+                let Some(slot) = binding_slot(&lets.borrow(), scope, name) else {
+                    let value = (self.vars)(name).unwrap_or_else(|error| self.record(Err(error)));
+                    values.push(value.and_then(bounded_interval));
+                    return;
+                };
+                let pending = {
+                    let lets = lets.borrow();
+                    let binding = &lets[slot];
+                    binding
+                        .state
+                        .cached
+                        .is_none()
+                        .then_some((binding.state.value, binding.outer))
+                };
+                if let Some((value, outer)) = pending {
+                    steps.extend([
+                        IntervalStep::Read(slot),
+                        IntervalStep::Settle {
+                            slot,
+                            before: self.uncertainty.get(),
+                            failure: self.failure.take(),
+                        },
+                        IntervalStep::Visit(value, outer),
+                    ]);
+                    return;
+                }
+                self.bound(lets, slot)
+                    .unwrap_or_else(|error| self.record(Err(error)))
             }
-            Scalar::Call(Function::Let(name), args) => self.let_binding(name, args),
-            Scalar::Call(Function::Choice, args) => return self.choice(args),
-            Scalar::Call(Function::Lookup(name), args) => self.lookup(name, args),
-            Scalar::Call(Function::RowIndex(name), args) => self.row_index(name, args),
-            Scalar::Call(Function::IntegerFold(symbol, product), args) => {
-                self.integer_fold(symbol, *product, args)
+            Scalar::Sum(a, b) => return combine(Combine::Binary(Interval::add), a, b),
+            Scalar::Difference(a, b) => return combine(Combine::Binary(Interval::sub), a, b),
+            Scalar::Product(a, b) => return combine(Combine::Binary(Interval::mul), a, b),
+            Scalar::Quotient(a, b) => return combine(Combine::Quotient, a, b),
+            Scalar::Power(a, b) => return combine(Combine::Power, a, b),
+            Scalar::Call(Function::CheckDomain, args) => {
+                if let Some((body, checks)) = args.split_last() {
+                    steps.push(IntervalStep::Combine(Combine::CheckDomain(checks.len())));
+                    operand(steps, body);
+                    for check in checks.iter().rev() {
+                        operand(steps, check);
+                    }
+                    return;
+                }
+                None
             }
-            Scalar::Call(Function::TableError(error), _) => self.tables.fail(error.clone()),
-            Scalar::Call(Function::Root(variable), args) => self.root(variable, args),
-            Scalar::Call(Function::Invalid(err), _) => self.record(Err(*err)),
-            Scalar::Call(Function::Index, args) => self.index(args),
-            Scalar::Call(Function::Interp(grid), args) => self.interpolate(grid, args),
-            Scalar::Call(f, args) => self.call(f, args),
+            Scalar::Call(Function::Let(name), args) => {
+                if let [value, body] = args.as_slice() {
+                    let mut lets = lets.borrow_mut();
+                    let slot = lets.len();
+                    lets.push(Binding {
+                        name,
+                        outer: scope,
+                        state: Thunk {
+                            value,
+                            cached: None,
+                        },
+                    });
+                    steps.extend([
+                        IntervalStep::EndLet(slot),
+                        IntervalStep::Visit(body, Some(slot)),
+                    ]);
+                    return;
+                }
+                None
+            }
+            Scalar::Call(Function::Choice, args) => {
+                values.push(self.scoped(lets, scope, |at| at.choice(args)));
+                return;
+            }
             Scalar::Integral {
                 variable,
                 lo,
                 hi,
                 body,
-            } => return self.integral(variable, lo, hi, body),
+            } => {
+                values.push(self.scoped(lets, scope, |at| at.integral(variable, lo, hi, body)));
+                return;
+            }
+            Scalar::Call(Function::Lookup(name), args) => {
+                self.scoped(lets, scope, |at| at.lookup(name, args))
+            }
+            Scalar::Call(Function::RowIndex(name), args) => {
+                self.scoped(lets, scope, |at| at.row_index(name, args))
+            }
+            Scalar::Call(Function::IntegerFold(symbol, product), args) => {
+                self.scoped(lets, scope, |at| at.integer_fold(symbol, *product, args))
+            }
+            Scalar::Call(Function::TableError(error), _) => self.tables.fail(error.clone()),
+            Scalar::Call(Function::Root(variable), args) => {
+                self.scoped(lets, scope, |at| at.root(variable, args))
+            }
+            Scalar::Call(Function::Invalid(err), _) => self.record(Err(*err)),
+            Scalar::Call(Function::Index, args) => self.scoped(lets, scope, |at| at.index(args)),
+            Scalar::Call(Function::Interp(grid), args) => {
+                self.scoped(lets, scope, |at| at.interpolate(grid, args))
+            }
+            Scalar::Call(f, args) => {
+                steps.push(IntervalStep::Combine(Combine::Call(f, args)));
+                for arg in args.iter().rev() {
+                    operand(steps, arg);
+                }
+                return;
+            }
             Scalar::Unsupported => None,
-        }?;
-        bounded_interval(value)
+        };
+        values.push(value.and_then(bounded_interval));
     }
 
     #[cfg_attr(debug_assertions, inline(never))]
-    fn binary(
+    fn combine(
         &self,
-        a: &Scalar,
-        b: &Scalar,
-        op: fn(&Interval, &Interval) -> Interval,
+        combine: Combine<'_>,
+        values: &mut Vec<Option<Interval>>,
     ) -> Option<Interval> {
-        let left = self.operand(a);
-        let right = self.operand(b);
-        Some(op(left.as_ref()?, right.as_ref()?))
+        let count = match combine {
+            Combine::CheckDomain(checks) => checks + 1,
+            Combine::Call(_, args) => args.len(),
+            Combine::Binary(_) | Combine::Quotient | Combine::Power => 2,
+        };
+        let mut operands = values.split_off(values.len().checked_sub(count)?);
+        match combine {
+            Combine::Binary(op) => Some(op(operands[0].as_ref()?, operands[1].as_ref()?)),
+            Combine::Quotient => {
+                let denominator = operands.pop()??;
+                if denominator.is_zero()
+                    && self.tables.arithmetic != ArithmeticScope::PowerDomainsOnly
+                {
+                    return self.record(Err(Failure::Domain("division by zero")));
+                }
+                operands.pop()??.div(&denominator)
+            }
+            Combine::Power => {
+                let power = operands.pop()??;
+                self.power(operands.pop()??, power)
+            }
+            Combine::CheckDomain(_) => {
+                let value = operands.pop()?;
+                value.filter(|_| operands.iter().all(Option::is_some))
+            }
+            Combine::Call(f, args) => {
+                self.call(f, args, operands.into_iter().collect::<Option<_>>()?)
+            }
+        }
     }
 
-    #[cfg_attr(debug_assertions, inline(never))]
-    fn quotient(&self, a: &Scalar, b: &Scalar) -> Option<Interval> {
-        let numerator = self.operand(a);
-        let denominator = self.operand(b)?;
-        if denominator.is_zero() && self.tables.arithmetic != ArithmeticScope::PowerDomainsOnly {
-            return self.record(Err(Failure::Domain("division by zero")));
+    /// Evaluates a callback-driven operation in `scope`, reading its bindings through `read`.
+    fn scoped<'s, T>(
+        &self,
+        lets: &IntervalLets<'s>,
+        scope: LetScope,
+        f: impl FnOnce(&IntervalEvaluation<'_>) -> T,
+    ) -> T {
+        if scope.is_none() {
+            return f(self);
         }
-        numerator?.div(&denominator)
+        f(&self.with_vars(&|name| self.read(lets, scope, name)))
+    }
+
+    fn read<'s>(
+        &self,
+        lets: &IntervalLets<'s>,
+        scope: LetScope,
+        name: &str,
+    ) -> Result<Option<Interval>, Failure> {
+        let Some(slot) = binding_slot(&lets.borrow(), scope, name) else {
+            return (self.vars)(name);
+        };
+        let pending = {
+            let lets = lets.borrow();
+            let binding = &lets[slot];
+            binding
+                .state
+                .cached
+                .is_none()
+                .then_some((binding.state.value, binding.outer))
+        };
+        if let Some((value, outer)) = pending {
+            let before = self.uncertainty.get();
+            let failure = self.failure.take();
+            let value = self.run(lets, value, outer);
+            self.settle(lets, slot, value, before, failure);
+        }
+        self.bound(lets, slot)
+    }
+
+    /// Caches a `let` value with its own failure, restoring the reader's failure.
+    fn settle(
+        &self,
+        lets: &IntervalLets<'_>,
+        slot: usize,
+        value: Option<Interval>,
+        before: u64,
+        failure: Option<Failure>,
+    ) {
+        let failure = self.failure.replace(failure);
+        lets.borrow_mut()[slot].state.cached = Some((
+            failure.map_or(Ok(value), Err),
+            self.uncertainty.get() != before,
+        ));
+    }
+
+    /// Each read of an uncertain `let` value counts as one more uncertain step.
+    fn bound(&self, lets: &IntervalLets<'_>, slot: usize) -> Result<Option<Interval>, Failure> {
+        let (value, uncertain) = lets.borrow()[slot]
+            .state
+            .cached
+            .clone()
+            .unwrap_or((Ok(None), false));
+        if uncertain {
+            self.uncertainty.set(self.uncertainty.get() + 1);
+        }
+        value
     }
 
     #[cfg_attr(debug_assertions, inline(never))]
@@ -3314,8 +3701,7 @@ impl IntervalEvaluation<'_> {
     }
 
     #[cfg_attr(debug_assertions, inline(never))]
-    fn power(&self, a: &Scalar, b: &Scalar) -> Option<Interval> {
-        let (base, power) = self.operands(a, b)?;
+    fn power(&self, base: Interval, power: Interval) -> Option<Interval> {
         if let Err(error) = structured::power_domain(&base, &power) {
             return self.record(Err(error));
         }
@@ -3327,38 +3713,6 @@ impl IntervalEvaluation<'_> {
         } else {
             base.pow_interval(&power)
         }
-    }
-
-    #[cfg_attr(debug_assertions, inline(never))]
-    fn let_binding(&self, name: &str, args: &[Scalar]) -> Option<Interval> {
-        let [value, body] = args else {
-            return None;
-        };
-        let cached = std::cell::OnceCell::new();
-        self.with_vars(&|n| {
-            if n == name {
-                let (value, uncertain) = cached.get_or_init(|| {
-                    let before = self.uncertainty.get();
-                    let failure = Cell::new(None);
-                    let value = IntervalEvaluation {
-                        failure: &failure,
-                        ..*self
-                    }
-                    .evaluate(value);
-                    (
-                        failure.get().map_or(Ok(value), Err),
-                        self.uncertainty.get() != before,
-                    )
-                });
-                if *uncertain {
-                    self.uncertainty.set(self.uncertainty.get() + 1);
-                }
-                value.clone()
-            } else {
-                (self.vars)(n)
-            }
-        })
-        .evaluate(body)
     }
 
     #[cfg_attr(debug_assertions, inline(never))]
@@ -3574,8 +3928,7 @@ impl IntervalEvaluation<'_> {
     }
 
     #[cfg_attr(debug_assertions, inline(never))]
-    fn call(&self, f: &Function, args: &[Scalar]) -> Option<Interval> {
-        let values = self.values(args)?;
+    fn call(&self, f: &Function, args: &[Scalar], values: Vec<Interval>) -> Option<Interval> {
         if self.tables.arithmetic == ArithmeticScope::GuardedArguments {
             match (f, values.as_slice()) {
                 (Function::Ln | Function::Log10, [x]) => self

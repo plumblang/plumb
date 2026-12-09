@@ -47,6 +47,228 @@ pub(super) fn certificate(
     }
 }
 
+type TaylorOp = fn(&TaylorModel, &TaylorModel) -> Option<TaylorModel>;
+
+/// A `let` model with the memo of its body, whose bound name may model differently outside.
+struct TaylorLet<'s> {
+    model: TaylorModel,
+    memo: BTreeMap<&'s Scalar, TaylorModel>,
+}
+
+enum TaylorStep<'s> {
+    Visit(&'s Scalar, LetScope),
+    Memo(&'s Scalar, LetScope),
+    Binary(TaylorOp),
+    Power(&'s Scalar, LetScope),
+    PowerExponent,
+    Bind(&'s str, &'s Scalar, LetScope),
+    EndLet(usize),
+    KeepLast(usize),
+    Choose(&'s Scalar, &'s Scalar, LetScope),
+    Compare(CmpOp),
+    Logic(&'s Function, usize),
+    Unary(&'s Function),
+}
+
+/// Taylor-model evaluation on heap stacks; the first undefined subterm ends the whole walk.
+struct TaylorEvaluation<'a, 'm, 's> {
+    vars: &'a dyn Fn(&str) -> Option<TaylorModel>,
+    memo: &'m mut BTreeMap<&'s Scalar, TaylorModel>,
+    lets: Vec<Binding<'s, TaylorLet<'s>>>,
+    steps: Vec<TaylorStep<'s>>,
+    values: Vec<TaylorModel>,
+}
+
+impl<'s> TaylorEvaluation<'_, '_, 's> {
+    fn run(mut self, root: &'s Scalar) -> Option<TaylorModel> {
+        self.steps.push(TaylorStep::Visit(root, None));
+        while let Some(step) = self.steps.pop() {
+            let value = self.step(step)?;
+            self.values.extend(value);
+        }
+        self.values.pop()
+    }
+
+    fn memo(&mut self, scope: LetScope) -> &mut BTreeMap<&'s Scalar, TaylorModel> {
+        match scope {
+            Some(slot) => &mut self.lets[slot].state.memo,
+            None => self.memo,
+        }
+    }
+
+    fn read(&self, scope: LetScope, name: &str) -> Option<TaylorModel> {
+        match binding_slot(&self.lets, scope, name) {
+            Some(slot) => Some(self.lets[slot].state.model.clone()),
+            None => (self.vars)(name),
+        }
+    }
+
+    fn step(&mut self, step: TaylorStep<'s>) -> Option<Option<TaylorModel>> {
+        Some(Some(match step {
+            TaylorStep::Visit(node, scope) => return self.visit(node, scope),
+            TaylorStep::Memo(node, scope) => {
+                let model = self.values.last()?.clone();
+                self.memo(scope).insert(node, model);
+                return Some(None);
+            }
+            TaylorStep::Binary(op) => {
+                let b = self.values.pop()?;
+                op(&self.values.pop()?, &b)?
+            }
+            TaylorStep::Power(exponent, scope) => {
+                let base = self.values.pop()?;
+                match exponent.exact() {
+                    Some(p) if p.is_integer() => base.pow_int(p.numer().to_i32()?)?,
+                    Some(p) => base.pow_rat(p.numer().to_i64()?, p.denom().to_i64()?)?,
+                    None => {
+                        self.values.push(base);
+                        self.steps.extend([
+                            TaylorStep::PowerExponent,
+                            TaylorStep::Visit(exponent, scope),
+                        ]);
+                        return Some(None);
+                    }
+                }
+            }
+            TaylorStep::PowerExponent => {
+                let exponent = self.values.pop()?;
+                let base = self.values.pop()?;
+                if exponent.is_constant() && exponent.remainder().is_zero() {
+                    base.pow_constant(&exponent.range())?
+                } else {
+                    base.ln()?.mul(&exponent).exp()?
+                }
+            }
+            TaylorStep::Bind(name, body, outer) => {
+                let model = self.values.pop()?;
+                let slot = self.lets.len();
+                self.lets.push(Binding {
+                    name,
+                    outer,
+                    state: TaylorLet {
+                        model,
+                        memo: BTreeMap::new(),
+                    },
+                });
+                self.steps.extend([
+                    TaylorStep::EndLet(slot),
+                    TaylorStep::Visit(body, Some(slot)),
+                ]);
+                return Some(None);
+            }
+            TaylorStep::EndLet(slot) => {
+                self.lets.truncate(slot);
+                return Some(None);
+            }
+            TaylorStep::KeepLast(checks) => {
+                let body = self.values.pop()?;
+                self.values.truncate(self.values.len().checked_sub(checks)?);
+                body
+            }
+            TaylorStep::Choose(yes, no, scope) => {
+                let truth = self.values.pop()?.range();
+                if !truth.is_point() {
+                    return None;
+                }
+                let branch = if truth.is_zero() { no } else { yes };
+                self.steps.push(TaylorStep::Visit(branch, scope));
+                return Some(None);
+            }
+            TaylorStep::Compare(op) => {
+                let b = self.values.pop()?.range();
+                let a = self.values.pop()?.range();
+                if a.hi >= b.lo && b.hi >= a.lo {
+                    return None;
+                }
+                let truth = a.compare(op, &b)?;
+                TaylorModel::constant(&Interval::from_int(i128::from(truth)))
+            }
+            TaylorStep::Logic(f, count) => {
+                let args = self.values.split_off(self.values.len().checked_sub(count)?);
+                let args: Vec<Interval> = args.iter().map(TaylorModel::range).collect();
+                TaylorModel::constant(&interval_call(f, &args)?)
+            }
+            TaylorStep::Unary(f) => unary(f, self.values.pop()?)?,
+        }))
+    }
+
+    fn visit(&mut self, node: &'s Scalar, scope: LetScope) -> Option<Option<TaylorModel>> {
+        if let Some(model) = self.memo(scope).get(node) {
+            return Some(Some(model.clone()));
+        }
+        let visit = |e| TaylorStep::Visit(e, scope);
+        let leaf = match node {
+            Scalar::Number(q) => Some(TaylorModel::constant(&Interval::point(q.clone()))),
+            Scalar::Variable(name) => Some(self.read(scope, name)?),
+            Scalar::Integral {
+                variable,
+                lo,
+                hi,
+                body,
+            } => Some(integral(
+                variable,
+                &lo.exact()?,
+                &hi.exact()?,
+                body,
+                &|name| self.read(scope, name),
+            )?),
+            Scalar::Call(f @ (Function::Pi | Function::UnitPi), args) if args.is_empty() => {
+                Some(TaylorModel::constant(&interval_call(f, &[])?))
+            }
+            Scalar::Unsupported => return None,
+            _ => None,
+        };
+        if let Some(model) = leaf {
+            self.memo(scope).insert(node, model.clone());
+            return Some(Some(model));
+        }
+        self.steps.push(TaylorStep::Memo(node, scope));
+        let steps = &mut self.steps;
+        let mut binary = |a: &'s Rc<Scalar>, b: &'s Rc<Scalar>, op: TaylorOp| {
+            steps.extend([TaylorStep::Binary(op), visit(b), visit(a)]);
+        };
+        match node {
+            Scalar::Sum(a, b) => binary(a, b, |a, b| Some(a.add(b))),
+            Scalar::Difference(a, b) => binary(a, b, |a, b| Some(a.sub(b))),
+            Scalar::Product(a, b) => binary(a, b, |a, b| Some(a.mul(b))),
+            Scalar::Quotient(a, b) => binary(a, b, TaylorModel::div),
+            Scalar::Power(a, b) => steps.extend([TaylorStep::Power(b, scope), visit(a)]),
+            Scalar::Call(f, args) => match (f, args.as_slice()) {
+                (Function::Let(name), [value, body]) => {
+                    steps.extend([TaylorStep::Bind(name, body, scope), visit(value)]);
+                }
+                (Function::CheckDomain, _) => {
+                    let (body, checks) = args.split_last()?;
+                    steps.extend([TaylorStep::KeepLast(checks.len()), visit(body)]);
+                    steps.extend(checks.iter().rev().map(visit));
+                }
+                (Function::Choice, [g, a, b]) => {
+                    steps.extend([TaylorStep::Choose(a, b, scope), visit(g)]);
+                }
+                (Function::Compare(op), [a, b]) => {
+                    steps.extend([TaylorStep::Compare(*op), visit(b), visit(a)]);
+                }
+                (Function::And | Function::Or | Function::Not, _) => {
+                    steps.push(TaylorStep::Logic(f, args.len()));
+                    steps.extend(args.iter().rev().map(visit));
+                }
+                (
+                    Function::Elementary(_)
+                    | Function::Abs
+                    | Function::Sqrt
+                    | Function::Exp
+                    | Function::Ln
+                    | Function::Log10,
+                    [a],
+                ) => steps.extend([TaylorStep::Unary(f), visit(a)]),
+                _ => return None,
+            },
+            _ => return None,
+        }
+        Some(None)
+    }
+}
+
 impl Scalar {
     pub(super) fn taylor_with(
         &self,
@@ -60,169 +282,45 @@ impl Scalar {
         vars: &dyn Fn(&str) -> Option<TaylorModel>,
         memo: &mut BTreeMap<&'s Scalar, TaylorModel>,
     ) -> Option<TaylorModel> {
-        if let Some(model) = memo.get(self) {
-            return Some(model.clone());
+        TaylorEvaluation {
+            vars,
+            memo,
+            lets: Vec::new(),
+            steps: Vec::new(),
+            values: Vec::new(),
         }
-        let model = match self {
-            Self::Number(q) => TaylorModel::constant(&Interval::point(q.clone())),
-            Self::Variable(name) => vars(name)?,
-            Self::Sum(a, b) => Self::taylor_binary(a, b, vars, memo, |a, b| Some(a.add(b)))?,
-            Self::Difference(a, b) => Self::taylor_binary(a, b, vars, memo, |a, b| Some(a.sub(b)))?,
-            Self::Product(a, b) => Self::taylor_binary(a, b, vars, memo, |a, b| Some(a.mul(b)))?,
-            Self::Quotient(a, b) => Self::taylor_binary(a, b, vars, memo, TaylorModel::div)?,
-            Self::Power(a, b) => Self::taylor_power(a, b, vars, memo)?,
-            Self::Call(f, args) => Self::taylor_call(f, args, vars, memo)?,
-            Self::Integral {
-                variable,
-                lo,
-                hi,
-                body,
-            } => integral(variable, &lo.exact()?, &hi.exact()?, body, vars)?,
-            Self::Unsupported => return None,
-        };
-        memo.insert(self, model.clone());
-        Some(model)
+        .run(self)
     }
+}
 
-    #[cfg_attr(debug_assertions, inline(never))]
-    fn taylor_binary<'s>(
-        a: &'s Self,
-        b: &'s Self,
-        vars: &dyn Fn(&str) -> Option<TaylorModel>,
-        memo: &mut BTreeMap<&'s Scalar, TaylorModel>,
-        op: fn(&TaylorModel, &TaylorModel) -> Option<TaylorModel>,
-    ) -> Option<TaylorModel> {
-        op(&a.taylor_memo(vars, memo)?, &b.taylor_memo(vars, memo)?)
-    }
-
-    #[cfg_attr(debug_assertions, inline(never))]
-    fn taylor_power<'s>(
-        a: &'s Self,
-        b: &'s Self,
-        vars: &dyn Fn(&str) -> Option<TaylorModel>,
-        memo: &mut BTreeMap<&'s Scalar, TaylorModel>,
-    ) -> Option<TaylorModel> {
-        let base = a.taylor_memo(vars, memo)?;
-        match b.exact() {
-            Some(p) if p.is_integer() => base.pow_int(p.numer().to_i32()?),
-            Some(p) => base.pow_rat(p.numer().to_i64()?, p.denom().to_i64()?),
-            None => {
-                let exponent = b.taylor_memo(vars, memo)?;
-                if exponent.is_constant() && exponent.remainder().is_zero() {
-                    base.pow_constant(&exponent.range())
-                } else {
-                    base.ln()?.mul(&exponent).exp()
-                }
+#[cfg_attr(debug_assertions, inline(never))]
+fn unary(f: &Function, a: TaylorModel) -> Option<TaylorModel> {
+    Some(match f {
+        Function::Elementary(Elementary::Sin) => a.sin()?,
+        Function::Elementary(Elementary::Cos) => a.cos()?,
+        Function::Elementary(op) => {
+            op.interval(&a.range())?;
+            a.compose(|x| op.jet(x))?
+        }
+        Function::Abs => {
+            let range = a.range();
+            if !range.lo.is_negative() {
+                a
+            } else if !range.hi.is_positive() {
+                a.neg()
+            } else {
+                TaylorModel::constant(&range.abs())
             }
         }
-    }
-
-    #[cfg_attr(debug_assertions, inline(never))]
-    fn taylor_call<'s>(
-        f: &Function,
-        args: &'s [Self],
-        vars: &dyn Fn(&str) -> Option<TaylorModel>,
-        memo: &mut BTreeMap<&'s Scalar, TaylorModel>,
-    ) -> Option<TaylorModel> {
-        Some(match (f, args) {
-            (Function::Let(name), [value, body]) => {
-                let value = value.taylor_memo(vars, memo)?;
-                body.taylor_with(&|n| {
-                    if n == name {
-                        Some(value.clone())
-                    } else {
-                        vars(n)
-                    }
-                })?
-            }
-            (Function::CheckDomain, _) => {
-                let (body, checks) = args.split_last()?;
-                for check in checks {
-                    check.taylor_memo(vars, memo)?;
-                }
-                body.taylor_memo(vars, memo)?
-            }
-            (Function::Choice, [g, a, b]) => {
-                let truth = g.taylor_memo(vars, memo)?.range();
-                if !truth.is_point() {
-                    return None;
-                }
-                if truth.is_zero() { b } else { a }.taylor_memo(vars, memo)?
-            }
-            (Function::Compare(op), [a, b]) => {
-                let (a, b) = (
-                    a.taylor_memo(vars, memo)?.range(),
-                    b.taylor_memo(vars, memo)?.range(),
-                );
-                if a.hi >= b.lo && b.hi >= a.lo {
-                    return None;
-                }
-                let truth = a.compare(*op, &b)?;
-                TaylorModel::constant(&Interval::from_int(i128::from(truth)))
-            }
-            (Function::And | Function::Or | Function::Not, _) => {
-                let values = args
-                    .iter()
-                    .map(|a| Some(a.taylor_memo(vars, memo)?.range()))
-                    .collect::<Option<Vec<_>>>()?;
-                TaylorModel::constant(&interval_call(f, &values)?)
-            }
-            (
-                Function::Elementary(_)
-                | Function::Abs
-                | Function::Sqrt
-                | Function::Exp
-                | Function::Ln
-                | Function::Log10,
-                [a],
-            ) => a.taylor_unary(f, vars, memo)?,
-            (Function::Pi | Function::UnitPi, []) => TaylorModel::constant(&interval_call(f, &[])?),
-            _ => return None,
-        })
-    }
-
-    #[cfg_attr(debug_assertions, inline(never))]
-    fn taylor_unary<'s>(
-        &'s self,
-        f: &Function,
-        vars: &dyn Fn(&str) -> Option<TaylorModel>,
-        memo: &mut BTreeMap<&'s Scalar, TaylorModel>,
-    ) -> Option<TaylorModel> {
-        Some(match (f, self) {
-            (Function::Elementary(op), a) => {
-                let a = a.taylor_memo(vars, memo)?;
-                match op {
-                    Elementary::Sin => a.sin()?,
-                    Elementary::Cos => a.cos()?,
-                    _ => {
-                        op.interval(&a.range())?;
-                        a.compose(|x| op.jet(x))?
-                    }
-                }
-            }
-            (Function::Abs, a) => {
-                let a = a.taylor_memo(vars, memo)?;
-                let range = a.range();
-                if !range.lo.is_negative() {
-                    a
-                } else if !range.hi.is_positive() {
-                    a.neg()
-                } else {
-                    TaylorModel::constant(&range.abs())
-                }
-            }
-            (Function::Sqrt, a) => a.taylor_memo(vars, memo)?.sqrt()?,
-            (Function::Exp, a) => a.taylor_memo(vars, memo)?.exp()?,
-            (Function::Ln, a) => a.taylor_memo(vars, memo)?.ln()?,
-            (Function::Log10, a) => {
-                let ln10 = Interval::from_int(10).ln()?;
-                a.taylor_memo(vars, memo)?
-                    .ln()?
-                    .div(&TaylorModel::constant(&ln10))?
-            }
-            _ => return None,
-        })
-    }
+        Function::Sqrt => a.sqrt()?,
+        Function::Exp => a.exp()?,
+        Function::Ln => a.ln()?,
+        Function::Log10 => {
+            let ln10 = Interval::from_int(10).ln()?;
+            a.ln()?.div(&TaylorModel::constant(&ln10))?
+        }
+        _ => return None,
+    })
 }
 
 /// Composite three-point Gauss-Legendre over `[a, b]`: the node sums are Taylor models in the cell's
