@@ -572,6 +572,28 @@ impl<'a> Expand<'a> {
     fn expr<'e>(&self, expr: &'e Expr, scope: &Scope<'e>, depth: u32) -> Option<Scalar> {
         self.spend_nodes(1)?;
         let depth = self.deeper(depth)?;
+        match &expr.kind {
+            ExprKind::Unary {
+                op: UnOp::Neg,
+                operand,
+            } => Some(Scalar::binary(
+                BinOp::Mul,
+                Scalar::int(-1),
+                self.expr(operand, scope, depth)?,
+            )),
+            ExprKind::Binary { op, lhs, rhs } => Some(Scalar::binary(
+                *op,
+                self.expr(lhs, scope, depth)?,
+                self.expr(rhs, scope, depth)?,
+            )),
+            ExprKind::If { guard, yes, no } => self.lower_choice(guard, yes, no, scope, depth),
+            ExprKind::Let { var, value, body } => self.lower_let(var, value, body, scope, depth),
+            _ => self.lower_term(expr, scope, depth),
+        }
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn lower_term<'e>(&self, expr: &'e Expr, scope: &Scope<'e>, depth: u32) -> Option<Scalar> {
         Some(match &expr.kind {
             ExprKind::Number(value) => Scalar::Number(q_from_decimal(value)?),
             ExprKind::Quantity { value, unit } => Scalar::quantity(
@@ -582,19 +604,6 @@ impl<'a> Expand<'a> {
             ExprKind::Call { callee, args } => {
                 self.reference(callee, Arguments::Call(args), scope, depth)?
             }
-            ExprKind::Unary {
-                op: UnOp::Neg,
-                operand,
-            } => Scalar::binary(
-                BinOp::Mul,
-                Scalar::int(-1),
-                self.expr(operand, scope, depth)?,
-            ),
-            ExprKind::Binary { op, lhs, rhs } => Scalar::binary(
-                *op,
-                self.expr(lhs, scope, depth)?,
-                self.expr(rhs, scope, depth)?,
-            ),
             ExprKind::Array(items) => Scalar::array(
                 items
                     .iter()
@@ -630,8 +639,6 @@ impl<'a> Expand<'a> {
                 body,
             } => self.lookup(var, table, predicate, body, scope, depth)?,
             ExprKind::Deriv { var, body } => self.lower_derivative(var, body, scope, depth)?,
-            ExprKind::If { guard, yes, no } => self.lower_choice(guard, yes, no, scope, depth)?,
-            ExprKind::Let { var, value, body } => self.lower_let(var, value, body, scope, depth)?,
             ExprKind::Fold {
                 op,
                 var,

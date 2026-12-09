@@ -582,10 +582,7 @@ impl Expand<'_> {
         if let Some(d) = memo.slopes.get(e) {
             return Some(d.clone());
         }
-        let int = |k| Sized::leaf(Scalar::int(k));
         let out = match e {
-            Scalar::Number(_) | Scalar::Call(Function::Pi | Function::UnitPi, _) => int(0),
-            Scalar::Variable(n) => int(i128::from(n == x)),
             Scalar::Sum(a, b) => {
                 let (da, db) = (self.slope(a, x, memo)?, self.slope(b, x, memo)?);
                 self.node(BinOp::Add, da, db)?
@@ -594,20 +591,41 @@ impl Expand<'_> {
                 let (da, db) = (self.slope(a, x, memo)?, self.slope(b, x, memo)?);
                 self.node(BinOp::Sub, da, db)?
             }
-            Scalar::Product(a, b) => {
-                let (da, db) = (self.slope(a, x, memo)?, self.slope(b, x, memo)?);
-                let left = self.node(BinOp::Mul, da, self.copy(b, memo)?)?;
-                let right = self.node(BinOp::Mul, self.copy(a, memo)?, db)?;
-                self.node(BinOp::Add, left, right)?
-            }
-            Scalar::Quotient(a, b) => {
-                let (da, db) = (self.slope(a, x, memo)?, self.slope(b, x, memo)?);
-                let left = self.node(BinOp::Mul, da, self.copy(b, memo)?)?;
-                let right = self.node(BinOp::Mul, self.copy(a, memo)?, db)?;
-                let numerator = self.node(BinOp::Sub, left, right)?;
-                let denominator = self.node(BinOp::Pow, self.copy(b, memo)?, int(2))?;
-                self.node(BinOp::Div, numerator, denominator)?
-            }
+            Scalar::Product(a, b) => self.slope_product(a, b, false, x, memo)?,
+            Scalar::Quotient(a, b) => self.slope_product(a, b, true, x, memo)?,
+            _ => self.slope_term(e, x, memo)?,
+        };
+        memo.slopes.insert(e.clone(), out.clone());
+        Some(out)
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn slope_product(
+        &self,
+        a: &Scalar,
+        b: &Scalar,
+        divide: bool,
+        x: &str,
+        memo: &mut SlopeMemo,
+    ) -> Option<Sized> {
+        let (da, db) = (self.slope(a, x, memo)?, self.slope(b, x, memo)?);
+        let left = self.node(BinOp::Mul, da, self.copy(b, memo)?)?;
+        let right = self.node(BinOp::Mul, self.copy(a, memo)?, db)?;
+        if !divide {
+            return self.node(BinOp::Add, left, right);
+        }
+        let numerator = self.node(BinOp::Sub, left, right)?;
+        let denominator =
+            self.node(BinOp::Pow, self.copy(b, memo)?, Sized::leaf(Scalar::int(2)))?;
+        self.node(BinOp::Div, numerator, denominator)
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn slope_term(&self, e: &Scalar, x: &str, memo: &mut SlopeMemo) -> Option<Sized> {
+        let int = |k| Sized::leaf(Scalar::int(k));
+        Some(match e {
+            Scalar::Number(_) | Scalar::Call(Function::Pi | Function::UnitPi, _) => int(0),
+            Scalar::Variable(n) => int(i128::from(n == x)),
             Scalar::Power(a, b) => {
                 if let Some(k) = b.exact() {
                     if k.is_zero() {
@@ -801,10 +819,12 @@ impl Expand<'_> {
                     self.node(BinOp::Sub, added, lower)?
                 }
             }
-            Scalar::Unsupported => return None,
-        };
-        memo.slopes.insert(e.clone(), out.clone());
-        Some(out)
+            Scalar::Sum(..)
+            | Scalar::Difference(..)
+            | Scalar::Product(..)
+            | Scalar::Quotient(..)
+            | Scalar::Unsupported => return None,
+        })
     }
 
     /// An input subtree, shared rather than copied, with its depth measured once per distinct node.
