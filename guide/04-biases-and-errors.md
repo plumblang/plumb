@@ -69,8 +69,10 @@ A calibration drift bounded by $\pm 0.02\text{ mag}$ gives a range of possible
 shifts. Put it in `bounded`. Plumb reports `P0312` if a Gaussian covariance
 includes a bounded systematic.
 
-Use `gaussian_ldlt` for Gaussian errors alone. Use `bounded_gaussian` or
-`consistency_graph` when the comparison includes bounded shifts. At a fixed
+Use `gaussian_ldlt` or `bounded_gaussian` for point comparisons (both evaluate
+bounded shifts, with `bounded_gaussian` making the presence of worst-case bounds
+explicit), and `consistency_graph` for parameter-box comparisons with bounded
+shifts on observations. At a fixed
 prediction, `bounded_gaussian` reports the following verdicts.
 
 - `compared` means the budget holds throughout the allowed range of shifts.
