@@ -1532,3 +1532,75 @@ fn the_full_peebles_history_certifies_from_saha_equilibrium() {
     let summary = plumb::runner::validate_dir(&root).expect("examples/slow must validate");
     assert!(summary.modules >= 1);
 }
+
+const OPEN_ENDS: &str = r#"
+assumption numeric.open_decay : NumericalApproximation "The polynomial stays within decay_error of exp(-k t) for k above 0.5 and t below 1."
+  states forall k in (0.5, 1], ode t in [0, 1) { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= decay_error
+claim inner_box: forall k in [0.6, 1], 0.36 < numeric.open_decay.y(0.5, k) < 0.8
+  by surrogate_certificate
+claim inner_box_too_tight: forall k in [0.6, 1], numeric.open_decay.y(0.5, k) > 0.8
+  by surrogate_certificate
+claim closed_box: forall k in [0.5, 1], numeric.open_decay.y(0.5, k) > 0
+  by surrogate_certificate
+claim open_end: numeric.open_decay.y(1, 0.75) > 0
+  by surrogate_certificate
+"#;
+
+#[test]
+fn a_surrogate_read_respects_open_ends_of_the_certified_boxes() {
+    let report = check(
+        &[SourceFile::new(
+            "main.plumb",
+            format!("{DOWNSTREAM}{OPEN_ENDS}"),
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    expect(&report, "inner_box", "conditional_result");
+    expect(&report, "inner_box_too_tight", "conflict");
+    for name in ["closed_box", "open_end"] {
+        refused(&report, name, RefusalReason::DomainViolation);
+    }
+    for (name, wanted) in [
+        (
+            "closed_box",
+            "`k` of `numeric.open_decay.y` ranges over [0.5, 1]",
+        ),
+        (
+            "open_end",
+            "read at 1, outside the certified interval [0, 1)",
+        ),
+    ] {
+        assert!(
+            format!("{:?}", report.findings[name].disposition).contains(wanted),
+            "{name}: {:?}",
+            report.findings[name].disposition
+        );
+    }
+}
+
+const NEGATIVE_ERROR: &str = r#"
+assumption numeric.inverted_decay : NumericalApproximation "A misstated error bound."
+  states forall k in [0.5, 1], ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= -decay_error
+claim inverted_reading: numeric.inverted_decay.y(1, 0.75) > 1
+  by surrogate_certificate
+"#;
+
+#[test]
+fn a_negative_surrogate_error_bound_is_refused() {
+    let report = check(
+        &[SourceFile::new(
+            "main.plumb",
+            format!("{DOWNSTREAM}{NEGATIVE_ERROR}"),
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    refused(&report, "inverted_reading", RefusalReason::Unsupported);
+    assert!(
+        format!("{:?}", report.findings["inverted_reading"].disposition)
+            .contains("error bound of `numeric.inverted_decay.y` must be a nonnegative"),
+        "{:?}",
+        report.findings["inverted_reading"].disposition
+    );
+}
