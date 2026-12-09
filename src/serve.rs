@@ -14,6 +14,7 @@ use super::{
 };
 use clap::ValueEnum;
 use plumb::domain::json::parse_json_strict;
+use plumb::loader::ArtifactStats;
 use plumb::runner::modules::{CheckCache, ModuleStats};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -168,6 +169,8 @@ enum Response {
         message: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         modules: Option<ModuleStats>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        artifacts: Option<ArtifactStats>,
     },
     Error {
         id: Option<Id>,
@@ -238,6 +241,7 @@ impl Server {
         let raw = request.params.as_deref();
         let mut out = Out::Capture(None);
         let before = self.cache.stats;
+        let artifacts_before = self.cache.artifact_stats();
         let mut fresh = CheckCache::default();
         let (outcome, cached) = match request.method {
             Method::Check | Method::Audit => {
@@ -320,6 +324,7 @@ impl Server {
             Err(CliError::Rendered(code, text)) => (code, (!text.is_empty()).then_some(text)),
         };
         let stats = self.cache.stats.since(before);
+        let artifacts = self.cache.artifact_stats().since(artifacts_before);
         Response::Answer {
             id,
             exit_code,
@@ -329,6 +334,7 @@ impl Server {
             },
             message,
             modules: (cached && exit_code <= 1).then_some(stats),
+            artifacts: (cached && exit_code <= 1).then_some(artifacts),
         }
     }
 }

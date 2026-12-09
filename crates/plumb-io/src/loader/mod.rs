@@ -24,6 +24,9 @@ use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use thiserror::Error;
 
+mod artifacts;
+pub use artifacts::{ArtifactMemo, ArtifactStats};
+
 #[doc(hidden)]
 pub const LOCK_SCHEMA: &str = "plumb.lock/v1";
 #[doc(hidden)]
@@ -251,6 +254,8 @@ pub struct EmbeddedStd {
     pub parses: ParseCache,
     pub store: MemoryStore,
     artifact_kinds: OnceLock<Option<BTreeMap<String, ArtifactFormats>>>,
+    /// FITS decodings of the embedded artifacts by digest, shared by every load in this process.
+    fits: OnceLock<Option<BTreeMap<String, Vec<DecodedFits>>>>,
 }
 
 /// What full verification of the embedded standard library establishes beyond its pins, which
@@ -287,6 +292,7 @@ impl EmbeddedStd {
             parses: ParseCache::default(),
             store,
             artifact_kinds: OnceLock::new(),
+            fits: OnceLock::new(),
         })
     }
 
@@ -313,10 +319,17 @@ impl EmbeddedStd {
             }));
             pinned_source_artifact_refs(root, source, &mut parses, &mut kinds)?;
         }
+        let mut fits = BTreeMap::new();
         for &(path, bytes) in EMBEDDED_STD_ARTIFACTS {
-            validate_artifact(&root.join(path), bytes, kinds.get(path))?;
+            let decoded = validate_artifact(&root.join(path), bytes, kinds.get(path), None)?;
+            if let Some(digest) = self.digest(path)
+                && !decoded.is_empty()
+            {
+                fits.insert(digest.to_owned(), decoded);
+            }
         }
         let _ = self.artifact_kinds.set(Some(kinds));
+        let _ = self.fits.set(Some(fits));
         Ok(StdFacts { scopes })
     }
 
@@ -334,6 +347,39 @@ impl EmbeddedStd {
             .as_ref()
     }
 
+    fn digest(&self, path: &str) -> Option<&str> {
+        self.store
+            .sha256_for_path(&format!("{STD_ARTIFACT_PREFIX}{path}"))
+    }
+
+    /// The FITS decodings of the embedded artifacts by digest, made once per process unless
+    /// full verification already made them.
+    fn kept_fits(&self) -> Option<&BTreeMap<String, Vec<DecodedFits>>> {
+        self.fits
+            .get_or_init(|| {
+                let kinds = self.artifact_kinds()?;
+                let mut fits = BTreeMap::new();
+                for &(path, bytes) in EMBEDDED_STD_ARTIFACTS {
+                    let decoded: Vec<_> = kinds
+                        .get(path)
+                        .into_iter()
+                        .flat_map(|formats| &formats.options)
+                        .filter_map(|option| match option {
+                            ArtifactOptions::Fits(cfg) => {
+                                Some((cfg.clone(), fits::decode_with(bytes, cfg).ok()?))
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    if !decoded.is_empty() {
+                        fits.insert(self.digest(path)?.to_owned(), decoded);
+                    }
+                }
+                Some(fits)
+            })
+            .as_ref()
+    }
+
     /// Bytes identical to an embedded artifact validated under the same declared formats
     /// need no second decode; their digest is the embedded pin's.
     fn validated_artifact(
@@ -345,9 +391,7 @@ impl EmbeddedStd {
         if self.artifact_kinds()?.get(path) != formats {
             return None;
         }
-        let sha256 = self
-            .store
-            .sha256_for_path(&format!("{STD_ARTIFACT_PREFIX}{path}"))?;
+        let sha256 = self.digest(path)?;
         let blob = self.store.shared_bytes(sha256)?;
         (**blob == *bytes).then_some((sha256, blob, self.store.digest_verified(sha256)))
     }
@@ -441,6 +485,14 @@ pub fn load_and_verify_lockfile(
     root: &Path,
     lock_file_name: &str,
 ) -> Result<VerifiedLibrary, LoaderError> {
+    verify_lockfile(root, lock_file_name, None)
+}
+
+fn verify_lockfile(
+    root: &Path,
+    lock_file_name: &str,
+    memo: Option<&mut ArtifactMemo>,
+) -> Result<VerifiedLibrary, LoaderError> {
     let root = canonical_root(root)?;
     let is_std = lock_file_name == STD_LOCK;
     let lock_path = locked_file(&root, lock_file_name).map_err(|error| match error {
@@ -502,6 +554,7 @@ pub fn load_and_verify_lockfile(
         embedded,
         is_std,
         &mut store,
+        memo,
     )?;
 
     Ok(VerifiedLibrary {
@@ -586,25 +639,37 @@ fn load_artifact_pins<'a>(
     embedded: Option<&EmbeddedStd>,
     is_std: bool,
     store: &mut MemoryStore,
+    mut memo: Option<&mut ArtifactMemo>,
 ) -> Result<(), LoaderError> {
     for pin in pins {
         let path = locked_file(root, &pin.path)?;
-        let bytes = io_at(&path, fs::read(&path))?;
+        let (bytes, read_digest) = read_artifact(&path, memo.as_deref_mut())?;
         let kind = artifact_kinds.get(&pin.path);
         let key = if is_std {
             format!("{STD_ARTIFACT_PREFIX}{}", pin.path)
         } else {
             pin.path.clone()
         };
-        let shared = embedded.and_then(|e| e.validated_artifact(&pin.path, kind, &bytes));
-        let decoded = if shared.is_none() && !lake_metadata(&path) {
-            validate_artifact(&path, &bytes, kind)?
-        } else {
-            Vec::new()
+        let shared = embedded.and_then(|e| {
+            let (digest, blob, verified) = e.validated_artifact(&pin.path, kind, &bytes)?;
+            // Only a worker shares decodings across loads.
+            let decoded = memo.is_some().then(|| e.kept_fits()?.get(digest)).flatten();
+            Some((digest, blob, verified, decoded.cloned().unwrap_or_default()))
+        });
+        let decoded = match &shared {
+            Some((.., decoded)) => decoded.clone(),
+            None if lake_metadata(&path) => Vec::new(),
+            None => validate_artifact(
+                &path,
+                &bytes,
+                kind,
+                memo.as_deref_mut().zip(read_digest.as_deref()),
+            )?,
         };
         let length = bytes.len() as u64;
-        let digest = match shared {
-            Some((digest, blob, verified)) => {
+        let validate_lake = shared.is_none() && lake_metadata(&path);
+        let digest = match (shared, read_digest) {
+            (Some((digest, blob, verified, _)), _) => {
                 if verified {
                     store.insert_verified_path(key, digest, Arc::clone(blob));
                 } else {
@@ -612,7 +677,11 @@ fn load_artifact_pins<'a>(
                 }
                 digest.to_owned()
             }
-            None => store.insert_hashed(key, bytes),
+            (None, Some(digest)) => {
+                store.insert_verified_path(key, digest.clone(), bytes);
+                digest
+            }
+            (None, None) => store.insert_hashed(key, bytes),
         };
         if digest != pin.sha256 || length != pin.byte_length {
             return Err(LoaderError::ArtifactHashMismatch {
@@ -622,11 +691,27 @@ fn load_artifact_pins<'a>(
             });
         }
         store.keep_fits(&digest, decoded);
-        if shared.is_none() && lake_metadata(&path) {
-            validate_artifact(&path, store.bytes(&digest).expect("inserted above"), kind)?;
+        if validate_lake {
+            validate_artifact(
+                &path,
+                store.bytes(&digest).expect("inserted above"),
+                kind,
+                None,
+            )?;
         }
     }
     Ok(())
+}
+
+/// The bytes of an artifact file, with their digest when a worker's memo read them.
+fn read_artifact(
+    path: &Path,
+    memo: Option<&mut ArtifactMemo>,
+) -> Result<(Arc<[u8]>, Option<String>), LoaderError> {
+    match memo {
+        Some(memo) => memo.read(path).map(|(bytes, digest)| (bytes, Some(digest))),
+        None => Ok((io_at(path, fs::read(path))?.into(), None)),
+    }
 }
 
 pub(crate) fn add_embedded_std_artifacts(
@@ -641,14 +726,14 @@ pub(crate) fn add_embedded_std_artifacts(
     }
     store.pin_path(STD_ARTIFACT_SEAL, "");
     for (path, bytes) in std_artifacts() {
-        let decoded = validate_artifact(&root.join(&path), &bytes, kinds.get(&path))?;
+        let decoded = validate_artifact(&root.join(&path), &bytes, kinds.get(&path), None)?;
         let sha256 = store.insert_hashed(format!("{STD_ARTIFACT_PREFIX}{path}"), bytes);
         store.keep_fits(&sha256, decoded);
     }
     Ok(())
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct ArtifactFormats {
     kind: ArtifactKind,
     options: BTreeSet<ArtifactOptions>,
@@ -662,7 +747,21 @@ fn validate_artifact(
     path: &Path,
     bytes: &[u8],
     format: Option<&ArtifactFormats>,
+    mut memo: Option<(&mut ArtifactMemo, &str)>,
 ) -> Result<Vec<DecodedFits>, LoaderError> {
+    // Declared formats decode the same bytes alike wherever they live.
+    if let (Some((memo, digest)), Some(formats)) = (&memo, format)
+        && memo.validated(digest, formats)
+    {
+        return Ok(formats
+            .options
+            .iter()
+            .filter_map(|option| match option {
+                ArtifactOptions::Fits(cfg) => Some((cfg.clone(), memo.fits(digest, cfg)?)),
+                _ => None,
+            })
+            .collect());
+    }
     plumb_domain::data::reject_lfs_pointer(bytes).map_err(|e| {
         LoaderError::InvalidDataArtifact {
             path: path.into(),
@@ -679,9 +778,19 @@ fn validate_artifact(
                     ArtifactOptions::Csv(cfg) => {
                         plumb_domain::data::csv::decode(bytes, cfg).map(|_| ())
                     }
-                    ArtifactOptions::Fits(cfg) => {
-                        fits::decode_with(bytes, cfg).map(|data| decoded.push((cfg.clone(), data)))
+                    ArtifactOptions::Fits(cfg) => match memo
+                        .as_mut()
+                        .and_then(|(memo, digest)| memo.fits(digest, cfg))
+                    {
+                        Some(data) => Ok(data),
+                        None => {
+                            if let Some((memo, _)) = &mut memo {
+                                memo.stats.decoded += 1;
+                            }
+                            fits::decode_with(bytes, cfg)
+                        }
                     }
+                    .map(|data| decoded.push((cfg.clone(), data))),
                     ArtifactOptions::Json => {
                         unreachable!("binary and text formats have decoding options")
                     }
@@ -714,6 +823,11 @@ fn validate_artifact(
         }
         None => Ok(()),
     };
+    if result.is_ok()
+        && let (Some((memo, digest)), Some(formats)) = (memo, format)
+    {
+        memo.keep(digest, formats, &decoded);
+    }
     result
         .map(|()| decoded)
         .map_err(|detail| LoaderError::InvalidDataArtifact {
@@ -943,7 +1057,7 @@ pub fn generate_lockfile_with_existing(
         let kind = artifact_kinds.get(&relative);
         let path = locked_file(&root, &relative)?;
         let bytes = io_at(&path, fs::read(&path))?;
-        validate_artifact(&path, &bytes, kind)?;
+        validate_artifact(&path, &bytes, kind, None)?;
         artifacts.insert(
             relative.clone(),
             LockedArtifact {
@@ -1067,7 +1181,25 @@ pub fn load_program_with_lock_mode(
     std_root: Option<&Path>,
     locked: bool,
 ) -> Result<LoadedProgram, LoaderError> {
-    load_library(entry_path, workspace_root, std_root, false, None, locked)
+    load_library(
+        entry_path,
+        workspace_root,
+        std_root,
+        false,
+        None,
+        locked,
+        None,
+    )
+}
+
+/// Loads a program for a check, reading artifacts through a worker's memo.
+pub(crate) fn load_program_in(
+    entry_path: &Path,
+    std_root: Option<&Path>,
+    locked: bool,
+    memo: Option<&mut ArtifactMemo>,
+) -> Result<LoadedProgram, LoaderError> {
+    load_library(entry_path, None, std_root, false, None, locked, memo)
 }
 
 pub fn load_audit_program(
@@ -1076,7 +1208,18 @@ pub fn load_audit_program(
     scope: Option<&str>,
     locked: bool,
 ) -> Result<LoadedProgram, LoaderError> {
-    load_library(entry_path, None, std_root, true, scope, locked)
+    load_audit_program_in(entry_path, std_root, scope, locked, None)
+}
+
+/// Loads a program for an audit, reading artifacts through a worker's memo when one is given.
+pub(crate) fn load_audit_program_in(
+    entry_path: &Path,
+    std_root: Option<&Path>,
+    scope: Option<&str>,
+    locked: bool,
+    memo: Option<&mut ArtifactMemo>,
+) -> Result<LoadedProgram, LoaderError> {
+    load_library(entry_path, None, std_root, true, scope, locked, memo)
 }
 
 fn load_library(
@@ -1086,6 +1229,7 @@ fn load_library(
     external_audit: bool,
     requested_scope: Option<&str>,
     locked: bool,
+    mut memo: Option<&mut ArtifactMemo>,
 ) -> Result<LoadedProgram, LoaderError> {
     let entry_absolute = io_at(entry_path, entry_path.canonicalize())?;
     if locked {
@@ -1118,7 +1262,7 @@ fn load_library(
     let (mut std_sources, std_entry, mut store, std_lock_sha256, mut parses, std_digests) =
         match std_root.as_deref() {
             Some(root) => {
-                let mut library = load_and_verify_lockfile(root, STD_LOCK)?;
+                let mut library = verify_lockfile(root, STD_LOCK, memo.as_deref_mut())?;
                 let entry = if let Ok(relative) = entry_absolute.strip_prefix(root) {
                     let (name, pin) = library
                         .lockfile
@@ -1145,10 +1289,15 @@ fn load_library(
             }
             None => {
                 let embedded = embedded_std()?;
+                let mut store = embedded.store.clone();
+                let kept = memo.is_some().then(|| embedded.kept_fits()).flatten();
+                for (digest, decoded) in kept.into_iter().flatten() {
+                    store.keep_fits(digest, decoded.iter().cloned());
+                }
                 (
                     embedded.modules.clone(),
                     None,
-                    embedded.store.clone(),
+                    store,
                     embedded.lock_sha256.clone(),
                     embedded.parses.clone(),
                     embedded.module_sha256.clone(),
@@ -1281,6 +1430,7 @@ fn load_library(
                 &lock,
                 &mut parses,
                 &mut workspace_ids,
+                memo.as_deref_mut(),
             )?;
             // Scope discovery uses live files. Only the verified snapshot can supply it.
             if !sources
@@ -1375,6 +1525,7 @@ fn load_library(
             None,
             false,
             &mut store,
+            memo,
         )?;
     } else {
         let mut refs = BTreeSet::new();
@@ -1409,10 +1560,20 @@ fn load_library(
                 }
                 Err(error) => return Err(error),
             };
-            let bytes = io_at(&path, fs::read(&path))?;
-            let decoded =
-                validate_artifact(&path, &bytes, workspace_artifact_kinds.get(&relative))?;
-            let sha256 = store.insert_hashed(relative, bytes);
+            let (bytes, digest) = read_artifact(&path, memo.as_deref_mut())?;
+            let decoded = validate_artifact(
+                &path,
+                &bytes,
+                workspace_artifact_kinds.get(&relative),
+                memo.as_deref_mut().zip(digest.as_deref()),
+            )?;
+            let sha256 = match digest {
+                Some(digest) => {
+                    store.insert_verified_path(relative, digest.clone(), bytes);
+                    digest
+                }
+                None => store.insert_hashed(relative, bytes),
+            };
             store.keep_fits(&sha256, decoded);
         }
     }
@@ -1489,6 +1650,7 @@ fn verify_local_referee(
     lock: &Lockfile,
     parses: &mut ParseCache,
     ids: &mut std::ops::Range<u32>,
+    memo: Option<&mut ArtifactMemo>,
 ) -> Result<(BTreeMap<String, SourceFile>, MemoryStore), LoaderError> {
     let mut sources = BTreeMap::new();
     let mut kinds = BTreeMap::new();
@@ -1524,6 +1686,7 @@ fn verify_local_referee(
         None,
         false,
         &mut store,
+        memo,
     )?;
     Ok((sources, store))
 }

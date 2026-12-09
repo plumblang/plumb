@@ -575,3 +575,166 @@ fn serve_shares_baseline_replays_across_candidate_files() {
     );
     session.finish();
 }
+
+fn observations(flux: [f64; 2]) -> Vec<u8> {
+    use crate::data_formats::{GZIP1, empty_primary, extend_covariance, extend_flux_table};
+    let mut file = empty_primary();
+    extend_flux_table(&mut file, "PHOTOMETRY", flux, b"south    ");
+    extend_covariance(&mut file, "COVARIANCE", 2, "GZIP_1", &GZIP1);
+    file
+}
+
+/// A locked workspace whose check reads two FITS selections, a CSV table and an axis manifest.
+fn write_data_workspace(root: &Path) -> std::path::PathBuf {
+    use crate::data_formats::{CSV, SOURCE, axes};
+    fs::create_dir_all(root).unwrap();
+    fs::write(root.join("axes.json"), axes()).unwrap();
+    fs::write(root.join("flux.csv"), CSV).unwrap();
+    fs::write(root.join("observations.fits"), observations([1., 2.])).unwrap();
+    let entry = root.join("example.plumb");
+    fs::write(&entry, SOURCE).unwrap();
+    lock_dir(root).unwrap();
+    entry
+}
+
+fn artifact_counts(read: usize, reused: usize, hashed: usize, decoded: usize) -> Value {
+    json!({"read": read, "reused": reused, "hashed": hashed, "decoded": decoded})
+}
+
+#[test]
+fn serve_reuses_identical_artifact_bytes_and_decodings_only() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("ws");
+    let entry = write_data_workspace(&root);
+    let cli_cache = tmp.path().join("cli-cache");
+    let fresh = |root: &Path| cli(root, &cli_cache, &["check", "example.plumb", "--no-cache"]);
+    let mut session = Session::start(&root, &tmp.path().join("cache"));
+    let target = json!({"target": "example.plumb"});
+
+    let cold = session.call(1, "check", target.clone());
+    assert_eq!(cold["artifacts"], artifact_counts(3, 0, 3, 2), "{cold}");
+    assert_eq!(cold["result"], fresh(&root));
+    let warm = session.call(2, "check", target.clone());
+    assert_eq!(warm["artifacts"], artifact_counts(3, 3, 0, 0), "{warm}");
+    assert_eq!(warm["result"], cold["result"]);
+
+    // Same length and modification time: only the bytes tell the edit apart.
+    let path = root.join("observations.fits");
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    let edited = observations([1., 3.]);
+    assert_eq!(edited.len(), fs::metadata(&path).unwrap().len() as usize);
+    let mut file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.write_all(&edited).unwrap();
+    file.set_modified(modified).unwrap();
+    drop(file);
+    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), modified);
+    let changed = session.call(3, "check", target.clone());
+    assert_eq!(
+        changed["artifacts"],
+        artifact_counts(3, 2, 1, 2),
+        "{changed}"
+    );
+    assert_ne!(changed["result"]["findings"], warm["result"]["findings"]);
+    assert_eq!(changed["result"], fresh(&root));
+    // A locked check reads the same bytes and still refuses the earlier pin.
+    let stale = session.call(
+        4,
+        "check",
+        json!({"target": "example.plumb", "locked": true}),
+    );
+    assert!(
+        stale["exit_code"].as_i64() > Some(1) && stale.to_string().contains("observations.fits"),
+        "{stale}"
+    );
+
+    let source = fs::read_to_string(&entry).unwrap();
+    fs::write(&entry, source.replace("hdu 3", r#"hdu "COVARIANCE""#)).unwrap();
+    let selection = session.call(5, "check", target.clone());
+    assert_eq!(
+        selection["artifacts"],
+        artifact_counts(3, 3, 0, 1),
+        "{selection}"
+    );
+    assert_eq!(
+        selection["result"]["findings"],
+        changed["result"]["findings"]
+    );
+    assert_eq!(selection["result"], fresh(&root));
+
+    let uncached = session.call(
+        6,
+        "check",
+        json!({"target": "example.plumb", "no_cache": true}),
+    );
+    assert!(uncached.get("artifacts").is_none(), "{uncached}");
+    assert_eq!(uncached["result"], selection["result"]);
+    session.call(7, "invalidate", json!({}));
+    let reloaded = session.call(8, "check", target);
+    assert_eq!(
+        reloaded["artifacts"],
+        artifact_counts(3, 0, 3, 2),
+        "{reloaded}"
+    );
+    assert_eq!(reloaded["result"], selection["result"]);
+    session.finish();
+}
+
+#[test]
+fn artifact_memo_evicts_under_its_byte_budget_without_changing_reports() {
+    use plumb::loader::ArtifactStats;
+    use plumb::runner::modules::CheckCache;
+    use plumb::runner::{RunOptions, default_std_root, run_check_in};
+    let tmp = tempdir().unwrap();
+    let entry = write_data_workspace(tmp.path());
+    let options = || RunOptions {
+        cache: false,
+        ..RunOptions::default()
+    };
+    let expected = run_check_in(&entry, options(), &mut CheckCache::default())
+        .unwrap()
+        .report;
+    let counts = |read, reused, hashed, decoded| ArtifactStats {
+        read,
+        reused,
+        hashed,
+        decoded,
+    };
+    let small =
+        ["axes.json", "flux.csv"].map(|name| fs::read(tmp.path().join(name)).unwrap().len());
+    for (budget, warm) in [
+        // The FITS file never fits; the small files stay.
+        (small[0] + small[1], counts(3, 2, 1, 2)),
+        // Each file evicts the one read before it.
+        (small[0] + small[1] - 1, counts(3, 0, 3, 2)),
+        (1 << 30, counts(3, 3, 0, 0)),
+    ] {
+        let mut cache = CheckCache::in_memory_with_artifact_budget(budget);
+        for expected_stats in [counts(3, 0, 3, 2), warm] {
+            let before = cache.artifact_stats();
+            let run = run_check_in(&entry, options(), &mut cache).unwrap();
+            assert_eq!(
+                cache.artifact_stats().since(before),
+                expected_stats,
+                "{budget}"
+            );
+            assert_eq!(run.report, expected, "{budget}");
+        }
+    }
+
+    let std_root = default_std_root().unwrap();
+    let with_std = || RunOptions {
+        std_root: Some(&std_root),
+        ..options()
+    };
+    let expected = run_check_in(&entry, with_std(), &mut CheckCache::default())
+        .unwrap()
+        .report;
+    let mut cache = CheckCache::in_memory();
+    run_check_in(&entry, with_std(), &mut cache).unwrap();
+    let before = cache.artifact_stats();
+    let run = run_check_in(&entry, with_std(), &mut cache).unwrap();
+    let warm = cache.artifact_stats().since(before);
+    assert!(warm.read > 3, "{warm:?}");
+    assert_eq!(warm, counts(warm.read, warm.read, 0, 0));
+    assert_eq!(run.report, expected);
+}

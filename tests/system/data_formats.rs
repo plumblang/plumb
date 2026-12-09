@@ -10,7 +10,7 @@ use plumb::syntax::span::SourceFile;
 use serde_json::json;
 use std::{collections::BTreeMap, fs, sync::Arc};
 
-const SOURCE: &str = r#"
+pub(crate) const SOURCE: &str = r#"
 role sample.flux: Dimensionless
 catalogue sky: "Stable object IDs"
 release observing_run: "Two calibrated observations" objects sky
@@ -36,13 +36,13 @@ claim equal_checksums: sum(row in optical, row["flux"]) == sum(other in infrared
   by exact_rational
 "#;
 
-const CSV: &str = r#""row,id",object,"flux"
+pub(crate) const CSV: &str = r#""row,id",object,"flux"
 "north, a","object ""A""","1"
 south,object B,"2"
 "#;
 
 // Generated independently with Python gzip.compress from two rows of binary64 covariance.
-const GZIP1: [&[u8]; 2] = [
+pub(crate) const GZIP1: [&[u8]; 2] = [
     &[
         31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 115, 96, 128, 0, 251, 7, 16, 26, 0, 105, 90, 136, 157,
         16, 0, 0, 0,
@@ -73,7 +73,7 @@ fn extend_hdu(bytes: &mut Vec<u8>, cards: &[&str], data: &[u8]) {
     bytes.resize(bytes.len().next_multiple_of(2880), 0);
 }
 
-fn empty_primary() -> Vec<u8> {
+pub(crate) fn empty_primary() -> Vec<u8> {
     let mut file = Vec::new();
     extend_hdu(
         &mut file,
@@ -83,7 +83,12 @@ fn empty_primary() -> Vec<u8> {
     file
 }
 
-fn extend_flux_table(file: &mut Vec<u8>, name: &str, flux: [f64; 2], second_label: &[u8; 9]) {
+pub(crate) fn extend_flux_table(
+    file: &mut Vec<u8>,
+    name: &str,
+    flux: [f64; 2],
+    second_label: &[u8; 9],
+) {
     let mut table = Vec::new();
     for (label, object, value) in [
         (b"north, a ", b"object \"A\"", flux[0]),
@@ -116,7 +121,7 @@ fn extend_flux_table(file: &mut Vec<u8>, name: &str, flux: [f64; 2], second_labe
     );
 }
 
-fn extend_covariance(
+pub(crate) fn extend_covariance(
     file: &mut Vec<u8>,
     name: &str,
     side: usize,
@@ -166,7 +171,7 @@ fn fits(algorithm: &str, tiles: [&[u8]; 2], second_label: &[u8; 9]) -> Vec<u8> {
     file
 }
 
-fn axes() -> Vec<u8> {
+pub(crate) fn axes() -> Vec<u8> {
     serde_json::to_vec(&json!({
         "schema_version": "plumb.axis_manifest/v1",
         "id": "observing_run_rows",

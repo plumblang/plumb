@@ -1,6 +1,6 @@
 use super::memo::{BUILD_ID, CertificateMemory, CheckedModuleId, DiskMemo};
 use crate::evidence::sha256_hex;
-use crate::loader::{LoadedProgram, module_file_refs};
+use crate::loader::{ArtifactMemo, ArtifactStats, LoadedProgram, module_file_refs};
 use plumb_check::module_cache::{
     BaselineReplay, ModuleCacheKeyInput, ModuleResults, ReplayMemo, ReplaySession, Seeds,
     check_upstream, context_sha256, interface_sha256, module_cache_key, seed_requests,
@@ -46,12 +46,13 @@ type ReplayMemory = RefCell<BTreeMap<String, Arc<BaselineReplay>>>;
 
 /// State shared across checks: checked modules and baseline replays, always backed by the
 /// private cache when it is enabled, and, in a long-lived server, the checked modules, baseline
-/// replays and dense-covariance certificates held in memory.
+/// replays, dense-covariance certificates and artifact bytes held in memory.
 #[derive(Default)]
 pub struct CheckCache {
     memory: Option<BTreeMap<String, Arc<ModuleResults>>>,
     certificates: Option<Rc<CertificateMemory>>,
     replays: Option<Rc<ReplayMemory>>,
+    artifacts: Option<ArtifactMemo>,
     pub stats: ModuleStats,
 }
 
@@ -324,12 +325,30 @@ impl CheckCache {
     /// A cache that also keeps checked modules, baseline replays and certificates in memory for
     /// the life of a server.
     pub fn in_memory() -> Self {
+        Self::in_memory_with_artifact_budget(ArtifactMemo::DEFAULT_BUDGET)
+    }
+
+    /// An in-memory cache that holds at most `bytes` of artifact bytes and decodings.
+    #[doc(hidden)]
+    pub fn in_memory_with_artifact_budget(bytes: usize) -> Self {
         Self {
             memory: Some(BTreeMap::new()),
             certificates: Some(Rc::default()),
             replays: Some(Rc::default()),
+            artifacts: Some(ArtifactMemo::new(bytes)),
             stats: ModuleStats::default(),
         }
+    }
+
+    /// Artifact loading activity since the cache was made; zero without an in-memory cache.
+    pub fn artifact_stats(&self) -> ArtifactStats {
+        self.artifacts
+            .as_ref()
+            .map_or_else(ArtifactStats::default, |memo| memo.stats)
+    }
+
+    pub(super) fn artifacts(&mut self) -> Option<&mut ArtifactMemo> {
+        self.artifacts.as_mut()
     }
 
     pub(super) fn certificates(&self) -> Option<Rc<CertificateMemory>> {
@@ -379,6 +398,9 @@ impl CheckCache {
         }
         if let Some(replays) = &self.replays {
             replays.borrow_mut().clear();
+        }
+        if let Some(artifacts) = &mut self.artifacts {
+            artifacts.clear();
         }
     }
 }

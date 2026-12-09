@@ -17,7 +17,7 @@ use crate::evidence::{EvidenceError, ReceiptMetadata, build_receipt, write_recei
 use crate::loader::{
     LoadedProgram, LoaderError, Lockfile, VerifiedLibrary, check_lockfile_up_to_date, embedded_std,
     find_workspace_root_for_file, load_and_verify_lockfile, load_audit_program,
-    load_program_with_lock_mode, write_lockfile_atomic,
+    load_audit_program_in, load_program_in, write_lockfile_atomic,
 };
 use plumb_check::Report;
 use plumb_check::module_cache::ReplaySession;
@@ -322,7 +322,7 @@ pub fn run_check_in(
     }
     let predecessor = load_parent(options.parent)?;
     prepare_embedded_std(target, options.cache)?;
-    let mut loaded = load_program_with_lock_mode(target, None, std_root, locked)?;
+    let mut loaded = load_program_in(target, std_root, locked, cache.artifacts())?;
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
     let certificates = cache.certificates();
     let warm = memo::WarmMemo {
@@ -400,7 +400,8 @@ fn audit_in(
     } = options;
     let predecessor = load_parent(options.parent)?;
     prepare_embedded_std(target, options.cache)?;
-    let mut loaded = load_audit_program(target, std_root, selection.scope, locked)?;
+    let mut loaded =
+        load_audit_program_in(target, std_root, selection.scope, locked, cache.artifacts())?;
     let entry = loaded.parses.get(&loaded.entry_file);
     let (theory, scope) = select_audit(target, &loaded.entry_file, &entry, &selection)?;
     let scope = scope.as_ref();
