@@ -38,7 +38,7 @@ impl CheckerRegistry {
         for (id, summary, evidence_method) in [
             (
                 "exact_rational",
-                "Claim: exact rational arithmetic and finite table sums and products.",
+                "Claim: exact rational arithmetic, finite table sums and products, and `and` conjunctions.",
                 EvidenceMethod::ReviewedAnalytic,
             ),
             (
@@ -68,7 +68,7 @@ impl CheckerRegistry {
             ),
             (
                 "interval_enclosure",
-                "Claim: outward-rounded validated interval inequality verification.",
+                "Claim: outward-rounded validated interval inequality and `and` conjunction verification.",
                 EvidenceMethod::ReviewedAnalytic,
             ),
             (

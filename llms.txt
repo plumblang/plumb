@@ -66,7 +66,9 @@ box. Integration limits can depend on the parameters. Exhausted enclosure work
 returns `unresolved work_limit`. `by interval_enclosure` checks an
 inequality without integrals over a `forall` box the same way: when the
 enclosure over the whole box is too loose, Plumb bisects the box into cells
-until every cell holds or one cell fails.
+until every cell holds or one cell fails. Both `exact_rational` (top-level or
+over a table) and `interval_enclosure` (top-level or under `forall`, outside
+`exists`) also certify `and` conjunctions.
 
 Use `claim name : forall p in [lo, hi], ode t in [t0, t1] { y' = F(t, y, p)
 from y0 approx surrogate(t, p) } residual <= eps, error <= delta by ode_residual` to
