@@ -44,7 +44,13 @@ pub struct MemoryStore {
 
 impl MemoryStore {
     pub fn insert(&mut self, sha256: impl Into<String>, bytes: impl Into<Arc<[u8]>>) {
-        self.blobs.insert(sha256.into(), (bytes.into(), false));
+        self.put(sha256.into(), bytes.into(), false);
+    }
+
+    /// FITS decodings belong to the bytes they were made from, so new bytes drop them.
+    fn put(&mut self, sha256: String, bytes: Arc<[u8]>, verified: bool) {
+        self.fits.retain(|(sha, _), _| *sha != sha256);
+        self.blobs.insert(sha256, (bytes, verified));
     }
 
     /// Pins `path` to the SHA-256 of `bytes`, computed here so that readers need not hash them
@@ -57,7 +63,7 @@ impl MemoryStore {
         let bytes = bytes.into();
         let sha = module_cache::sha256_hex(&bytes);
         self.paths.insert(path.into(), sha.clone());
-        self.blobs.insert(sha.clone(), (bytes, true));
+        self.put(sha.clone(), bytes, true);
         sha
     }
 
@@ -73,7 +79,7 @@ impl MemoryStore {
     ) {
         let sha = sha256.into();
         self.paths.insert(path.into(), sha.clone());
-        self.blobs.insert(sha, (bytes.into(), false));
+        self.put(sha, bytes.into(), false);
     }
 
     #[doc(hidden)]
@@ -85,7 +91,7 @@ impl MemoryStore {
     ) {
         let sha = sha256.into();
         self.paths.insert(path.into(), sha.clone());
-        self.blobs.insert(sha, (bytes.into(), true));
+        self.put(sha, bytes.into(), true);
     }
 
     pub fn remove_path(&mut self, path: &str) -> Option<String> {
@@ -97,12 +103,17 @@ impl MemoryStore {
         self.blobs.remove(sha256).map(|(bytes, _)| bytes.to_vec())
     }
 
-    /// Keeps FITS decodings of the bytes stored for `sha256`.
+    /// Keeps FITS decodings of the bytes stored for `sha256`, once those bytes are verified
+    /// against it.
+    #[doc(hidden)]
     pub fn keep_fits(
         &mut self,
         sha256: &str,
         decoded: impl IntoIterator<Item = (fits::Config, (fits::Data, usize))>,
     ) {
+        if !self.digest_verified(sha256) {
+            return;
+        }
         self.fits.extend(
             decoded
                 .into_iter()
@@ -118,12 +129,9 @@ impl MemoryStore {
     pub fn extend_from(&mut self, other: &MemoryStore) {
         self.paths
             .extend(other.paths.iter().map(|(k, v)| (k.clone(), v.clone())));
-        self.blobs.extend(
-            other
-                .blobs
-                .iter()
-                .map(|(k, (v, verified))| (k.clone(), (Arc::clone(v), *verified))),
-        );
+        for (sha, (bytes, verified)) in &other.blobs {
+            self.put(sha.clone(), Arc::clone(bytes), *verified);
+        }
         self.fits
             .extend(other.fits.iter().map(|(k, v)| (k.clone(), v.clone())));
     }

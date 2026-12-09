@@ -265,7 +265,8 @@ fn fits_and_quoted_csv_pass_and_conflict_with_the_same_exact_covariance() {
 }
 
 // Elaboration takes the FITS decodings a store kept while validating a digest instead of decoding
-// the bytes again, and decodes them itself for any other selection.
+// the bytes again, and decodes them itself for any other selection. Kept decodings stand for the
+// verified bytes of a digest, so decodings of other bytes show that they are the ones read.
 #[test]
 fn elaboration_reads_the_fits_decodings_a_store_kept_for_a_digest() {
     use plumb::domain::data::fits::{Config, HduSelection, decode_with};
@@ -283,22 +284,29 @@ fn elaboration_reads_the_fits_decodings_a_store_kept_for_a_digest() {
         hdu: Some(HduSelection::Index(3)),
         ..Config::default()
     };
-    let kept = |bytes: &[u8], configs: &[&Config]| {
-        let mut store = store(&served, CSV.as_bytes(), &axes);
+    let keep = |store: &mut MemoryStore, bytes: &[u8], configs: &[&Config]| {
         store.keep_fits(
             &sha256_hex(&served),
             configs
                 .iter()
                 .map(|&cfg| (cfg.clone(), decode_with(bytes, cfg).unwrap())),
         );
+    };
+    let kept = |bytes: &[u8], configs: &[&Config], verified: bool| {
+        let mut store = store(&served, CSV.as_bytes(), &axes);
+        if verified {
+            store.insert_hashed("observations.fits", served.clone());
+        }
+        keep(&mut store, bytes, configs);
         check(&[SourceFile::new("example.plumb", SOURCE)], &store)
     };
+    let both = [&photometry, &covariance];
     let plain = pure_check(SOURCE, &served, CSV.as_bytes(), &axes);
     assert_eq!(plain.findings["fits_agreement"].measures["chi2"], "4");
-    let same = kept(&served, &[&photometry, &covariance]);
+    let same = kept(&served, &both, true);
     assert_eq!(same.findings, plain.findings);
     assert_eq!(same.ir_sha256, plain.ir_sha256);
-    let replaced = kept(&doubled, &[&photometry, &covariance]);
+    let replaced = kept(&doubled, &both, true);
     let finding = &replaced.findings["fits_agreement"];
     assert_eq!(finding.measures["chi2"], "16");
     assert_eq!(finding.disposition.class_key(), "conflict");
@@ -306,7 +314,16 @@ fn elaboration_reads_the_fits_decodings_a_store_kept_for_a_digest() {
         hdu: Some(HduSelection::Index(2)),
         ..photometry.clone()
     };
-    assert_eq!(kept(&doubled, &[&elsewhere]).findings, plain.findings);
+    assert_eq!(kept(&doubled, &[&elsewhere], true).findings, plain.findings);
+    // Bytes not yet verified against their digest keep no decodings.
+    assert_eq!(kept(&doubled, &both, false).findings, plain.findings);
+    // New bytes for a digest drop the decodings kept for the old ones.
+    let mut store = store(&served, CSV.as_bytes(), &axes);
+    store.insert_hashed("observations.fits", served.clone());
+    keep(&mut store, &doubled, &both);
+    store.insert(sha256_hex(&served), served.clone());
+    let overwritten = check(&[SourceFile::new("example.plumb", SOURCE)], &store);
+    assert_eq!(overwritten.findings, plain.findings);
 }
 
 #[test]
