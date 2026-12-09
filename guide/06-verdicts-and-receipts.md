@@ -24,9 +24,11 @@ A Lean proof check can also report `unresolved timeout`.
 `unresolved work_limit` means the check stopped at a fixed work limit before it
 could decide. Examples are the evaluation step budget of a claim or comparison,
 expressions nested more than 128 levels deep, the cell or panel limit of a box
-search or ODE certificate, and the search caps of `consistency_graph`
+search or ODE certificate, the search caps of `consistency_graph`
 (`max_bb_nodes`, `max_validated_boxes`, `max_sweeps`, `max_box_dimensions`,
-`max_shared_box_nodes`). The detail names the limit and how to stay within it,
+`max_shared_box_nodes`), and more than `max_box_dimensions` (10) bounded
+systematics in one `bounded_gaussian` or `gaussian_ldlt` comparison or
+`validated_gls` fit. The detail names the limit and how to stay within it,
 for example by binding repeated subexpressions with `let`. `unresolved
 optimizer_inconclusive` is reserved for genuinely inconclusive non-budget
 outcomes (for example, a strict open bound whose optimum lies on the boundary).

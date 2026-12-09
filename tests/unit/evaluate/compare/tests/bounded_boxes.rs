@@ -1,5 +1,5 @@
 use super::*;
-use plumb::domain::{UnassessedReason, UnresolvedReason};
+use plumb::domain::UnresolvedReason;
 
 const SCALAR: &str = r#"
 assumption stat.example: StatisticalModel
@@ -164,23 +164,111 @@ theory trial {
 
 #[test]
 fn box_dimension_limit_precedes_enumeration() {
-    let src = |n| {
+    let src = |n, prediction: &str, budget: &str| {
         let terms = (0..n)
             .map(|i| format!("  bounded drift{i}: abs(delta) <= 1 along 1\n"))
             .collect::<String>();
-        SCALAR.replace(
-            "  bounded first: abs(delta) <= 1 along 1\n  bounded second: abs(delta) <= 1 along 1\n",
-            &terms,
-        )
+        SCALAR
+            .replace(
+                "  bounded first: abs(delta) <= 1 along 1\n  bounded second: abs(delta) <= 1 along 1\n",
+                &terms,
+            )
+            .replace("probe.scalar = 10", prediction)
+            .replace("chi2 <= 25", budget)
     };
-    let f = &Case::new(&src(MAX_BOX_DIMENSIONS + 1)).run()["agreement"];
-    assert!(matches!(
-        f.disposition,
-        Disposition::Unassessed {
-            reason: UnassessedReason::NoApplicableChecker
-        }
+    let finding = |src: String| Case::new(&src).run().remove("agreement").unwrap();
+    // At the limit the ten parallel shifts span a residual of 10 on either side.
+    let pass = finding(src(MAX_BOX_DIMENSIONS, "probe.scalar = 10", "chi2 <= 400"));
+    assert_eq!(class(&pass), "compared");
+    assert_eq!(
+        (measure(&pass, "chi2.lo"), measure(&pass, "chi2.hi")),
+        (q_int(0), q_int(400))
+    );
+    let conflict = finding(src(MAX_BOX_DIMENSIONS, "probe.scalar = 30", "chi2 <= 25"));
+    assert_eq!(
+        conflict_kind(&conflict),
+        ConflictKind::DeclaredBudgetExceeded
+    );
+    assert_eq!(measure(&conflict, "chi2.lo"), q_int(400));
+
+    let over = finding(src(
+        MAX_BOX_DIMENSIONS + 1,
+        "probe.scalar = 10",
+        "chi2 <= 400",
     ));
-    assert!(!f.measures.contains_key("chi2.lo"));
+    assert!(
+        work_limit(&over).contains(&format!(
+            "{} exceeds max_box_dimensions {MAX_BOX_DIMENSIONS}",
+            MAX_BOX_DIMENSIONS + 1
+        )),
+        "{over:?}"
+    );
+    assert!(!over.measures.contains_key("chi2.lo"));
+}
+
+// p fits the first row; every bounded systematic shifts both rows, so the second row's residual
+// spans its value plus or minus the number of systematics.
+const FIT: &str = r#"
+role phot.magnitude: mag
+artifact rows_axis: Axes from "rows.json"
+artifact parameters: Axes from "params.json"
+artifact design: CSV layout matrix from "design.csv" axes parameters, rows_axis
+measurement magnitudes: Vector[rows_axis, mag] {
+  value 0 mag
+BOUNDED  noise gaussian(sigma = 1 mag)
+}
+fit offset: magnitudes ~ linear(design) as q
+  accept chi2 <= 400
+  by validated_gls
+"#;
+
+fn fit(n: usize, value: &str, budget: &str) -> Finding {
+    let axis = |ids: &[&str]| {
+        serde_json::to_vec(&serde_json::json!({
+            "schema_version": "plumb.axis_manifest/v1",
+            "id": "manifest",
+            "items": ids.iter().map(|id| serde_json::json!({
+                "id": id, "role": "phot.magnitude", "unit": "mag", "coordinate": ""
+            })).collect::<Vec<_>>()
+        }))
+        .unwrap()
+    };
+    let terms = (0..n)
+        .map(|i| format!("  bounded drift{i}: abs(delta) <= 1 mag along 1\n"))
+        .collect::<String>();
+    let src = FIT
+        .replace("BOUNDED", &terms)
+        .replace("value 0 mag", value)
+        .replace("chi2 <= 400", budget);
+    Case::new(&src)
+        .blob("rows.json", axis(&["a", "b"]))
+        .blob("params.json", axis(&["p"]))
+        .blob("design.csv", b"1,0\n".to_vec())
+        .run_fits()
+        .remove("offset")
+        .unwrap()
+}
+
+#[test]
+fn fit_box_dimension_limit_reports_work_limit() {
+    assert_eq!(
+        class(&fit(MAX_BOX_DIMENSIONS, "value 0 mag", "chi2 <= 400")),
+        "compared"
+    );
+    let conflict = fit(MAX_BOX_DIMENSIONS, "value 30 mag", "chi2 <= 25");
+    assert_eq!(class(&conflict), "conflict");
+    assert!(
+        measure(&conflict, "chi2_min.lo") >= q_int(399),
+        "{conflict:?}"
+    );
+    let over = fit(MAX_BOX_DIMENSIONS + 1, "value 0 mag", "chi2 <= 400");
+    assert!(
+        work_limit(&over).contains(&format!(
+            "{} exceeds max_box_dimensions {MAX_BOX_DIMENSIONS}",
+            MAX_BOX_DIMENSIONS + 1
+        )),
+        "{over:?}"
+    );
 }
 
 #[test]

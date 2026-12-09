@@ -756,6 +756,12 @@ fn failed<T>(msg: impl Into<String>) -> Run<T> {
     Err(Halt::Failed(msg.into()))
 }
 
+fn too_many_boxes(count: usize, limit: usize) -> Halt {
+    Halt::WorkLimit(format!(
+        "too many bounded systematics ({count} exceeds max_box_dimensions {limit})"
+    ))
+}
+
 enum Model<'a> {
     Observable(&'a ResolvedObservable),
     /// A theory or a bridge, read through the arm its plan gives every role.

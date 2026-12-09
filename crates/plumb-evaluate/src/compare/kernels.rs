@@ -238,7 +238,7 @@ impl<'a> Kernel<'a> {
             }
         }
         if active.len() > MAX_BOX_DIMENSIONS {
-            return failed("too many bounded systematics for vertex enumeration");
+            return Err(too_many_boxes(active.len(), MAX_BOX_DIMENSIONS));
         }
         if let Some(label) = free_label {
             return self.profiled(ctx, cov.upper(), &r, &free, &active, &label);

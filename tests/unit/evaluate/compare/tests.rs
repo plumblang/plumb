@@ -168,6 +168,26 @@ impl Case {
     }
 
     fn run_with(&self, strict: bool) -> BTreeMap<String, Finding> {
+        let elab = self.elaborate(strict);
+        elab.resolved
+            .compares
+            .values()
+            .map(|c| (c.name.clone(), evaluate_compare(&elab, c)))
+            .collect()
+    }
+
+    fn run_fits(&self) -> BTreeMap<String, Finding> {
+        let elab = self.elaborate(true);
+        let memo = plumb::evaluate::linalg::CertificateSession::default();
+        let mut factors = Factors::new();
+        elab.resolved
+            .fits
+            .iter()
+            .map(|(name, fit)| (name.clone(), evaluate_fit(&elab, fit, &memo, &mut factors)))
+            .collect()
+    }
+
+    fn elaborate(&self, strict: bool) -> ElaboratedProgram {
         let mut store = MemoryStore::default();
         for (path, digest) in &self.paths {
             store.pin_path(path.clone(), digest.clone());
@@ -187,11 +207,7 @@ impl Case {
             .map(|d| d.message.clone())
             .collect();
         assert!(!strict || errors.is_empty(), "diagnostics: {errors:?}");
-        elab.resolved
-            .compares
-            .values()
-            .map(|c| (c.name.clone(), evaluate_compare(&elab, c)))
-            .collect()
+        elab
     }
 }
 

@@ -958,10 +958,7 @@ impl Blocks {
                 .collect();
         }
         if boxes.len() > max_boxes {
-            return Err(Halt::WorkLimit(format!(
-                "too many bounded systematics ({} exceeds max_box_dimensions {max_boxes})",
-                boxes.len()
-            )));
+            return Err(too_many_boxes(boxes.len(), max_boxes));
         }
         Ok(Self {
             whitened: (0..groups.len()).map(|_| OnceCell::new()).collect(),

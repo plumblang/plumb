@@ -439,7 +439,7 @@ impl FitData {
         responses: &systematics::Responses,
     ) -> Run<(Interval, Vec<Interval>)> {
         if responses.bounded.len() > MAX_BOX_DIMENSIONS {
-            return Err(Halt::Unresolved("too many bounded systematics".into()));
+            return Err(too_many_boxes(responses.bounded.len(), MAX_BOX_DIMENSIONS));
         }
         // [residual, bounded, design, Gaussian]. First marginalize unit-prior Gaussian
         // columns, then profile the free design coordinates by a Schur complement.
