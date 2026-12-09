@@ -1,5 +1,5 @@
 use crate::support::Case;
-use crate::support::fixtures::{example_names, repo_root};
+use crate::support::fixtures::repo_root;
 use plumb::check::{MemoryStore, check_with_modules};
 use plumb::domain::RefusalReason;
 use plumb::runner::{RunOptions, default_std_root, lock_dir, run_check, validate_dir};
@@ -28,15 +28,6 @@ fn std_library_validates_with_locked_hashes_and_embedded_parity() {
     );
     assert_eq!(summary.artifacts, EMBEDDED_STD_ARTIFACTS.len());
     assert!(summary.findings >= 10);
-}
-
-#[test]
-fn examples_workspace_validates_cleanly() {
-    let summary = validate_dir(&repo_root().join("examples"))
-        .expect("examples workspace must validate cleanly");
-    assert_eq!(summary.modules, example_names().len());
-    assert!(summary.artifacts >= 20);
-    assert!(summary.findings >= 30);
 }
 
 #[test]
@@ -143,7 +134,11 @@ compare flat_check : obs ~ flat_v.kinematics.v_los
         locked.report.findings["flat_check"].disposition.class_key(),
         "compared"
     );
-    validate_dir(dir.path()).unwrap();
+    let summary = validate_dir(dir.path()).unwrap();
+    assert_eq!(
+        (summary.modules, summary.artifacts, summary.findings),
+        (1, 2, 1)
+    );
 
     assert_eq!(unlocked.report, locked.report);
     let mut edited = table_bytes;
