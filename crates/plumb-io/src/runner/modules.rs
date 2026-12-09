@@ -56,11 +56,13 @@ pub struct CheckCache {
 }
 
 /// Baseline replays in memory and the private cache, stored under their replay context and the
-/// file id each module was loaded as, since the program names source positions by file id.
+/// verified standard library lock. The context names each reached source file by the id it was
+/// loaded as, since the program names source positions by file id.
 pub(super) struct Replays<'a> {
     disk: Option<&'a DiskMemo>,
     memory: Option<Rc<ReplayMemory>>,
-    files_sha256: String,
+    std_lock_sha256: String,
+    files: BTreeMap<FileId, String>,
 }
 
 impl ReplayMemo for Replays<'_> {
@@ -79,12 +81,16 @@ impl ReplayMemo for Replays<'_> {
         }
         Some(replay)
     }
+
+    fn file_identity(&self, file: FileId) -> Option<String> {
+        self.files.get(&file).cloned()
+    }
 }
 
 impl Replays<'_> {
     fn key(&self, context_sha256: &str) -> String {
         sha256_hex(
-            &serde_json::to_vec(&(BUILD_ID, &self.files_sha256, context_sha256))
+            &serde_json::to_vec(&(BUILD_ID, &self.std_lock_sha256, context_sha256))
                 .expect("replay key fields serialize"),
         )
     }
@@ -335,18 +341,24 @@ impl CheckCache {
         loaded: &LoadedProgram,
         disk: Option<&'a DiskMemo>,
     ) -> Replays<'a> {
-        let files: BTreeMap<&str, u32> = loaded
+        // The verified std lock pins every standard library module's exact bytes.
+        let files = loaded
             .modules
             .iter()
-            .map(|(name, source)| (name.as_str(), source.id.0))
+            .map(|(name, source)| {
+                let identity = if is_std_module(name) {
+                    name.clone()
+                } else {
+                    format!("{name}@{}", sha256_hex(source.text.as_bytes()))
+                };
+                (source.id, identity)
+            })
             .collect();
-        let files_sha256 = sha256_hex(
-            &serde_json::to_vec(&(loaded.entry_file.id.0, files)).expect("loaded files serialize"),
-        );
         Replays {
             disk,
             memory: self.replays.clone(),
-            files_sha256,
+            std_lock_sha256: loaded.std_lock_sha256.clone(),
+            files,
         }
     }
 

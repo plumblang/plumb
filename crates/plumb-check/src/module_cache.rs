@@ -9,8 +9,9 @@
 //! dependencies on every run. Comparisons depend on the importer's audit context and Lean
 //! verdicts on the installed toolchain, so both, and anything ordered after them, are always
 //! re-evaluated, except in a baseline replay: an audit summary re-evaluates the frozen scope
-//! against its baseline, and that replay is keyed to its own complete program, which audits of
-//! one candidate under different theories, witnesses or fixed points share.
+//! against its baseline on the program the referee loads without the candidate, and that replay
+//! is keyed to the closed projection it ran on, which audits of different candidates, theories,
+//! witnesses or fixed points share.
 
 use crate::audit::Routed;
 use crate::{Prepared, evaluate_obligations, plan_for};
@@ -18,7 +19,7 @@ use plumb_domain::{Disposition, Factor, Finding};
 use plumb_evaluate::compare::{ComparisonMemo, Factors};
 use plumb_evaluate::lean::LeanEvidence;
 use plumb_evaluate::linalg::CertificateSession;
-use plumb_syntax::ir::{ElaboratedProgram, LoadedArtifact};
+use plumb_syntax::ir::{ElaboratedProgram, LoadedArtifact, ResolvedProgram, SymbolId, symbol_id};
 use plumb_syntax::span::FileId;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -29,7 +30,7 @@ use std::sync::Arc;
 pub const CHECKED_MODULE_SCHEMA: &str = "plumb.checked_module/v1";
 const MODULE_INTERFACE_TAG: &str = "plumb.module_interface/v1";
 const MODULE_CONTEXT_TAG: &str = "plumb.module_context/v1";
-const REPLAY_CONTEXT_TAG: &str = "plumb.baseline_replay_context/v1";
+const REPLAY_CONTEXT_TAG: &str = "plumb.baseline_replay_context/v2";
 
 /// Upstream kernel results and factors to reuse instead of re-evaluating, keyed by obligation id.
 #[derive(Debug, Clone, Default)]
@@ -315,16 +316,19 @@ pub fn check_upstream(
 }
 
 /// The scope blocks evaluated against a scope's baseline theory, kept only when no superseding
-/// observation rerouted a block.
+/// observation rerouted a block or refused to.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BaselineReplay {
     pub findings: BTreeMap<String, Finding>,
 }
 
-/// Stored baseline replays, looked up by the hash of their replay program.
+/// Stored baseline replays, looked up by the hash of their closed replay program.
 pub trait ReplayMemo {
     fn replay(&self, context_sha256: &str) -> Option<Arc<BaselineReplay>>;
+    /// The module a loaded file holds and, outside the sealed standard library, the hash of its
+    /// text; `None` for a file the memo cannot name.
+    fn file_identity(&self, file: FileId) -> Option<String>;
 }
 
 /// The baseline replays of one run: reused from a memo or evaluated and kept for it.
@@ -334,6 +338,9 @@ pub struct ReplaySession<'a> {
     fresh: RefCell<BTreeMap<String, Arc<BaselineReplay>>>,
     reused: Cell<usize>,
 }
+
+/// Findings and routes of one evaluation of a replay plan.
+pub(crate) type ReplayRun = (BTreeMap<String, Finding>, Routed);
 
 impl<'a> ReplaySession<'a> {
     pub fn new(memo: &'a dyn ReplayMemo) -> Self {
@@ -351,96 +358,302 @@ impl<'a> ReplaySession<'a> {
         self.reused.get()
     }
 
+    /// Replays `plan` on `program`, whose scope blocks face `baseline`. With a memo, a replay
+    /// whose reached inputs close over the referee runs on that closed projection, is reused
+    /// under its hash and is kept when no block was rerouted; any other replay runs on the full
+    /// program and is never kept.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn replay(
         &self,
         program: &ElaboratedProgram,
         plan: &crate::ObligationPlan,
+        routing_only: &BTreeSet<String>,
         baseline: &str,
-        evaluate: impl FnOnce() -> (BTreeMap<String, Finding>, Routed),
+        memo: &ComparisonMemo,
+        seeds: &Seeds,
+        run: impl Fn(&ElaboratedProgram, &ComparisonMemo, &Seeds) -> ReplayRun,
     ) -> (Arc<BaselineReplay>, Routed) {
-        let context = self
-            .memo
-            .and_then(|_| replay_context_sha256(program, plan, baseline));
-        if let Some((memo, context)) = self.memo.zip(context.as_deref())
-            && let Some(replay) = memo.replay(context)
-        {
+        let full = || {
+            let (findings, routes) = run(program, memo, seeds);
+            (Arc::new(BaselineReplay { findings }), routes)
+        };
+        let Some((store, (projected, context))) = self.memo.and_then(|store| {
+            Some((
+                store,
+                project(program, plan, routing_only, baseline, store)?,
+            ))
+        }) else {
+            return full();
+        };
+        let own = || ComparisonMemo::new(memo.certificates);
+        if let Some(replay) = store.replay(&context) {
+            #[cfg(debug_assertions)]
+            assert_same_replay(
+                &run(program, &own(), seeds),
+                &(replay.findings.clone(), Routed::new()),
+            );
             self.reused.set(self.reused.get() + 1);
             return (replay, Routed::new());
         }
-        let (findings, routes) = evaluate();
-        let replay = Arc::new(BaselineReplay { findings });
-        if let Some(context) = context
-            && routes.is_empty()
-        {
-            self.fresh.borrow_mut().insert(context, Arc::clone(&replay));
+        let (findings, routes) = run(&projected, &own(), &Seeds::default());
+        let rerouted = !routes.is_empty()
+            || findings
+                .values()
+                .any(|f| f.measures.contains_key("supersession.refused"));
+        if rerouted {
+            return full();
         }
+        #[cfg(debug_assertions)]
+        assert_same_replay(
+            &run(program, &own(), seeds),
+            &(findings.clone(), Routed::new()),
+        );
+        let replay = Arc::new(BaselineReplay { findings });
+        self.fresh.borrow_mut().insert(context, Arc::clone(&replay));
         (replay, routes)
     }
 }
 
-/// Hash of everything a baseline replay reads: the canonical form of every item of the replay
-/// program, recomputed after its scope blocks face `baseline`, the program fields those items
-/// leave out, and the typer's subscript lengths. The other elaborated tables derive from tables,
-/// artifacts, releases and observables, never from comparisons. `None` when the replay plan
-/// holds a Lean claim or a data artifact did not load, since a canonical artifact names only
-/// its pinned hash.
-fn replay_context_sha256(
+#[cfg(debug_assertions)]
+fn assert_same_replay(full: &ReplayRun, projected: &ReplayRun) {
+    let routes = |run: &ReplayRun| format!("{:?}", run.1);
+    assert!(
+        full.0 == projected.0 && routes(full) == routes(projected),
+        "a closed baseline replay differs from the full program's"
+    );
+}
+
+/// Item kinds a candidate or an unreached import may declare without changing a replay: no
+/// evaluator selects them across the program by anything a reached item can match, except as
+/// checked in `project`.
+const INERT_KINDS: [&str; 9] = [
+    "assumption",
+    "assumption_bundle",
+    "bridge",
+    "claim",
+    "def",
+    "mixin",
+    "observable",
+    "role",
+    "theory",
+];
+
+/// The replay program restricted to what the referee loads on its own, and the hash of
+/// everything the replay reads from it. `None` when an unreached item could still be selected,
+/// candidate provenance is reached, the plan holds a Lean claim or leaves the projection, or a
+/// reached artifact did not load: such a replay runs on the full program and is never kept.
+fn project(
     program: &ElaboratedProgram,
-    (order, _): &crate::ObligationPlan,
+    (order, deps): &crate::ObligationPlan,
+    routing_only: &BTreeSet<String>,
     baseline: &str,
-) -> Option<String> {
+    store: &dyn ReplayMemo,
+) -> Option<(ElaboratedProgram, String)> {
     let p = &program.resolved;
+    if p.referee_symbols.is_empty() {
+        return None;
+    }
+    let refereed = |key: &str| {
+        p.symbol_origins
+            .get(key)
+            .is_some_and(|origin| p.referee_symbols.contains(origin))
+    };
+    let items = p.declared_items();
+    let referee_files: BTreeSet<FileId> = items
+        .iter()
+        .filter(|(_, key, _)| refereed(key))
+        .filter_map(|(_, _, span)| span.map(|s| s.file))
+        .collect();
+    let (kept, dropped): (Vec<_>, Vec<_>) =
+        items
+            .iter()
+            .partition(|(_, key, span)| match p.symbol_origins.get(*key) {
+                Some(origin) => p.referee_symbols.contains(origin),
+                None => span.is_some_and(|s| referee_files.contains(&s.file)),
+            });
+    let kept_items: BTreeSet<(&str, &str)> =
+        kept.iter().map(|(kind, key, _)| (*kind, *key)).collect();
+    let kept_keys: BTreeSet<&str> = kept.iter().map(|(_, key, _)| *key).collect();
+    let kept_files: BTreeSet<FileId> = kept
+        .iter()
+        .filter_map(|(_, _, span)| span.map(|s| s.file))
+        .collect();
+    let kept_origins: BTreeSet<&SymbolId> = kept_keys
+        .iter()
+        .filter_map(|key| p.symbol_origins.get(*key))
+        .collect();
+    let kept_modules: BTreeSet<&str> = kept_origins.iter().map(|(m, _)| m.as_str()).collect();
+    let theory_symbols: BTreeSet<SymbolId> = kept
+        .iter()
+        .filter(|(kind, _, _)| *kind == "theory")
+        .map(|(_, key, _)| symbol_id(p, key))
+        .collect();
+    let role_leaves: BTreeSet<String> = kept
+        .iter()
+        .filter(|(kind, _, _)| *kind == "role")
+        .map(|(_, key, _)| role_leaf(p, key))
+        .collect();
+
+    let candidate = kept_files.iter().any(|f| p.candidate_files.contains(f))
+        || p.candidate_grants
+            .keys()
+            .any(|s| kept_files.contains(&s.file))
+        || kept_keys
+            .iter()
+            .filter_map(|key| p.theories.get(*key))
+            .any(|t| {
+                t.member_mixins
+                    .values()
+                    .any(|origin| p.candidate_files.contains(&origin.site.file))
+            });
     let lean = order.iter().any(|id| {
         p.claims
             .get(id)
             .is_some_and(|c| c.method.name.text == "lean")
     });
-    let unloaded = program.artifacts.values().any(|artifact| {
+    let obligation_kinds = ["claim", "fit", "compare", "open"];
+    let unplanned = order.iter().any(|id| {
+        !obligation_kinds
+            .iter()
+            .any(|kind| kept_items.contains(&(*kind, id.as_str())))
+    });
+    let unloaded = kept_keys.iter().any(|key| {
         matches!(
-            artifact,
-            LoadedArtifact::HashHole
-                | LoadedArtifact::MissingBytes { .. }
-                | LoadedArtifact::HashMismatch { .. }
-                | LoadedArtifact::Invalid { .. }
+            program.artifacts.get(*key),
+            Some(
+                LoadedArtifact::HashHole
+                    | LoadedArtifact::MissingBytes { .. }
+                    | LoadedArtifact::HashMismatch { .. }
+                    | LoadedArtifact::Invalid { .. }
+            )
         )
     });
-    if lean || unloaded {
+    let selectable = dropped.iter().any(|(kind, key, _)| {
+        let origin = p.symbol_origins.get(*key);
+        !INERT_KINDS.contains(kind)
+            || origin.is_some_and(|o| kept_origins.contains(o))
+            || match *kind {
+                "observable" => origin.is_some_and(|(m, _)| kept_modules.contains(m.as_str())),
+                "role" => role_leaves.contains(&role_leaf(p, key)),
+                "bridge" => {
+                    let bridge = &p.bridges[*key];
+                    let own = (symbol_id(p, &bridge.name).0, bridge.theory.clone());
+                    theory_symbols.contains(&symbol_id(p, &bridge.theory))
+                        || theory_symbols.contains(&own)
+                }
+                _ => false,
+            }
+    });
+    if candidate || lean || unplanned || unloaded || selectable {
         return None;
     }
-    let items: BTreeMap<String, String> =
-        plumb_syntax::elab::canonical_items(p, &program.artifacts)
-            .into_iter()
-            .map(|(key, text)| (key, sha256_hex(text.as_bytes())))
-            .collect();
-    let module_imports: BTreeMap<&str, BTreeSet<&str>> = p
-        .module_imports
+    let files: BTreeMap<u32, String> = kept_files
         .iter()
-        .map(|(module, imports)| {
-            (
-                module.as_str(),
-                imports.iter().map(|(name, _)| name.as_str()).collect(),
-            )
-        })
+        .map(|file| Some((file.0, store.file_identity(*file)?)))
+        .collect::<Option<_>>()?;
+
+    let mut projected = program.clone();
+    let q = &mut projected.resolved;
+    q.retain_items(|kind, key| kept_items.contains(&(kind, key)));
+    if q.has_def_guards() != p.has_def_guards() {
+        return None;
+    }
+    q.symbol_origins.retain(|key, origin| {
+        kept_keys.contains(key.as_str()) || p.referee_symbols.contains(origin)
+    });
+    q.entry_obligations = order.iter().cloned().collect();
+    q.audit_obligation_scopes
+        .retain(|id, _| kept_keys.contains(id.as_str()));
+    q.candidate_files.clear();
+    q.candidate_grants.clear();
+    q.imports.clear();
+    q.import_items.clear();
+    let mut modules: BTreeSet<&str> = kept_modules.clone();
+    let mut todo: Vec<&str> = modules.iter().copied().collect();
+    while let Some(module) = todo.pop() {
+        for (target, _) in p.module_imports.get(module).into_iter().flatten() {
+            if modules.insert(target) {
+                todo.push(target);
+            }
+        }
+    }
+    q.module_imports
+        .retain(|module, _| modules.contains(module.as_str()));
+    projected.subscript_lengths.retain(|(within, at), _| {
+        kept_files.contains(&at.file) && within.is_none_or(|w| kept_files.contains(&w.file))
+    });
+    projected
+        .typed_tables
+        .retain(|key, _| kept_keys.contains(key.as_str()));
+    projected
+        .asymmetric_decimals
+        .retain(|key, _| kept_keys.contains(key.as_str()));
+    projected
+        .releases
+        .retain(|id, _| p.referee_symbols.contains(id));
+    projected
+        .axes_identity
+        .retain(|key, _| kept_keys.contains(key.as_str()));
+    projected
+        .artifacts
+        .retain(|key, _| kept_keys.contains(key.as_str()));
+    projected
+        .observable_shapes
+        .retain(|key, _| kept_keys.contains(key.as_str()));
+    projected
+        .axes_roles
+        .retain(|key, _| kept_keys.contains(key.as_str()));
+    projected.expectations.clear();
+    projected.canonical_items =
+        plumb_syntax::elab::canonical_items(&projected.resolved, &projected.artifacts);
+
+    let q = &projected.resolved;
+    let items: BTreeMap<&str, String> = projected
+        .canonical_items
+        .iter()
+        .map(|(key, text)| (key.as_str(), sha256_hex(text.as_bytes())))
         .collect();
-    let candidate_grants: Vec<_> = p.candidate_grants.iter().collect();
-    let subscript_lengths: Vec<_> = program.subscript_lengths.iter().collect();
+    let scopes: Vec<&str> = q.active_scopes().map(|s| s.name.as_str()).collect();
+    let tables = sha256_hex(
+        format!(
+            "{:?}",
+            (
+                &q.module_imports,
+                &projected.subscript_lengths,
+                &projected.typed_tables,
+                &projected.asymmetric_decimals,
+                &projected.releases,
+                &projected.axes_identity,
+                &projected.observable_shapes,
+                &projected.axes_roles,
+            )
+        )
+        .as_bytes(),
+    );
     let bytes = serde_json::to_vec(&(
         REPLAY_CONTEXT_TAG,
         baseline,
+        &q.audit_scope,
+        scopes,
+        q.backend_point,
+        q.entry_is_std(),
+        order,
+        deps,
+        routing_only,
         items,
-        &p.imports,
-        &p.import_items,
-        &p.symbol_origins,
-        module_imports,
-        &p.audit_scope,
-        &p.audit_obligation_scopes,
-        &p.candidate_files,
-        candidate_grants,
-        &p.entry_obligations,
-        p.entry_is_std(),
-        p.backend_point,
-        subscript_lengths,
+        &q.symbol_origins,
+        &q.audit_obligation_scopes,
+        &q.referee_symbols,
+        files,
+        tables,
     ))
     .expect("replay context fields serialize");
-    Some(sha256_hex(&bytes))
+    let context = sha256_hex(&bytes);
+    projected.ir_sha256.clone_from(&context);
+    Some((projected, context))
+}
+
+fn role_leaf(p: &ResolvedProgram, key: &str) -> String {
+    let name = p.symbol_origins.get(key).map_or(key, |(_, name)| name);
+    plumb_syntax::ast::role_leaf(name).to_ascii_lowercase()
 }

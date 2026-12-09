@@ -1105,38 +1105,52 @@ pub(super) fn summarize(
                 let compare = baseline_block(&p.compares[&id], base);
                 replay.resolved.compares.insert(id, compare);
             }
-            let plan = super::obligation_plan(&replay);
-            let (replayed, routes) = replays.replay(&replay, &plan, &base.name, || {
-                // Pricing reads only the routes and the discharging claims, so a block no
-                // obligation consumes stops at its supersession decision.
-                let consumed: BTreeSet<_> = plan
-                    .1
-                    .values()
-                    .flatten()
-                    .chain(route_predecessors(&replay).values().flatten())
-                    .cloned()
-                    .collect();
-                let routing_only = replay
-                    .resolved
-                    .active_scopes()
-                    .flat_map(scope_blocks)
-                    .filter(|id| !replay.resolved.backend_point && !consumed.contains(id))
-                    .collect();
-                let mut routes = Routed::new();
-                let findings = memo.routing_only(routing_only, || {
-                    super::evaluate_obligations(
-                        &replay,
-                        evidence,
-                        &plan,
-                        memo,
-                        &mut Factors::new(),
-                        &mut routes,
-                        seeds,
-                        None,
-                    )
-                });
-                (findings, routes)
-            });
+            let plan = super::plan_for(&replay, &super::audit::scope_obligations(&replay.resolved));
+            // Pricing reads only the routes and the discharging claims, so a block no scheduled
+            // obligation consumes stops at its supersession decision.
+            let predecessors = route_predecessors(&replay);
+            let consumed: BTreeSet<_> = plan
+                .0
+                .iter()
+                .flat_map(|id| {
+                    plan.1
+                        .get(id)
+                        .into_iter()
+                        .flatten()
+                        .chain(predecessors.get(id).into_iter().flatten())
+                })
+                .cloned()
+                .collect();
+            let routing_only: BTreeSet<_> = replay
+                .resolved
+                .active_scopes()
+                .flat_map(scope_blocks)
+                .filter(|id| !replay.resolved.backend_point && !consumed.contains(id))
+                .collect();
+            let (replayed, routes) = replays.replay(
+                &replay,
+                &plan,
+                &routing_only,
+                &base.name,
+                memo,
+                seeds,
+                |program, memo, seeds| {
+                    let mut routes = Routed::new();
+                    let findings = memo.routing_only(routing_only.clone(), || {
+                        super::evaluate_obligations(
+                            program,
+                            evidence,
+                            &plan,
+                            memo,
+                            &mut Factors::new(),
+                            &mut routes,
+                            seeds,
+                            None,
+                        )
+                    });
+                    (findings, routes)
+                },
+            );
             (base.name.clone(), (replay, replayed, routes))
         })
         .collect();

@@ -19,7 +19,8 @@ use plumb_syntax::ast::{
 };
 use plumb_syntax::diag::{Code, Diagnostic};
 use plumb_syntax::ir::{
-    ObservableShape, ResolvedCompare, ResolvedProgram, ResolvedTheory, SymbolId, symbol_id,
+    ObservableShape, ResolvedCompare, ResolvedProgram, ResolvedScope, ResolvedTheory, SymbolId,
+    symbol_id,
 };
 use plumb_syntax::parser::{parse_expr, replacement_budget_text};
 use plumb_syntax::resolve::item_name;
@@ -128,6 +129,29 @@ fn replacement_budgets<'a>(p: &'a ResolvedProgram, id: &str) -> Option<&'a [Repl
         } if scope.block_id(&name.text) == id => Some(replacements.as_slice()),
         _ => None,
     })
+}
+
+/// The obligation a frozen scope entry instantiates.
+fn scope_obligation(scope: &ResolvedScope, entry: &ScopeEntry) -> Option<String> {
+    match entry {
+        ScopeEntry::Policy(_) | ScopeEntry::Note { .. } => None,
+        ScopeEntry::AuditBlock { name, .. } => Some(scope.block_id(&name.text)),
+        ScopeEntry::Open { name, .. } | ScopeEntry::Obligation { target: name, .. } => {
+            Some(name.dotted())
+        }
+    }
+}
+
+/// Every obligation the active scopes instantiate.
+pub(super) fn scope_obligations(p: &ResolvedProgram) -> BTreeSet<String> {
+    p.active_scopes()
+        .flat_map(|scope| {
+            scope
+                .entries
+                .iter()
+                .filter_map(move |entry| scope_obligation(scope, &entry.node))
+        })
+        .collect()
 }
 
 /// Modules reached from the module that declares the frozen scope.
@@ -1078,6 +1102,7 @@ impl Audit<'_> {
         entries: &mut [Module],
         library: &BTreeMap<String, Module>,
         candidate_files: &mut BTreeSet<FileId>,
+        referee_symbols: &mut BTreeSet<SymbolId>,
         witness: &mut BTreeMap<String, Expr>,
         fixed: &mut BTreeMap<String, Expr>,
     ) -> Vec<Diagnostic> {
@@ -1216,10 +1241,11 @@ impl Audit<'_> {
             span,
         };
         // Resolve the referee independently so a candidate can never supply a missing premise or declaration.
-        let (_, diags) = resolve_referee(library, import.clone());
+        let (referee, diags) = resolve_referee(library, import.clone());
         if !diags.is_empty() {
             return diags;
         }
+        referee_symbols.extend(referee.symbol_origins.into_values());
         let Some(entry) = entries.first_mut() else {
             return vec![diagnostic(
                 Code::ExpectedItem,
@@ -1414,15 +1440,17 @@ impl Audit<'_> {
         p.entry_obligations.clear();
         for scope in scopes {
             for entry in &scope.entries {
-                let name = match &entry.node {
-                    ScopeEntry::Policy(_) | ScopeEntry::Note { .. } => continue,
+                let Some(id) = scope_obligation(&scope, &entry.node) else {
+                    continue;
+                };
+                match &entry.node {
+                    ScopeEntry::Policy(_) | ScopeEntry::Note { .. } => {}
                     ScopeEntry::AuditBlock {
                         name,
                         observed,
                         accept,
                         ..
                     } => {
-                        let id = scope.block_id(&name.text);
                         let span = entry.span;
                         let mut judges = judges.clone();
                         judges.extend(accept.iter().filter(|e| !is_alpha_cut(e)).map(|expr| {
@@ -1470,18 +1498,15 @@ impl Audit<'_> {
                                 name_span: name.span,
                             },
                         );
-                        id
                     }
-                    ScopeEntry::Open { name, .. } | ScopeEntry::Obligation { target: name, .. } => {
-                        let id = name.dotted();
+                    ScopeEntry::Open { .. } | ScopeEntry::Obligation { .. } => {
                         p.audit_obligation_scopes
                             .entry(id.clone())
                             .or_default()
                             .insert(scope.name.clone());
-                        id
                     }
-                };
-                p.entry_obligations.insert(name);
+                }
+                p.entry_obligations.insert(id);
             }
         }
         Vec::new()

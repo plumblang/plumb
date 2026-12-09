@@ -1286,6 +1286,8 @@ pub struct ResolvedProgram {
     pub candidate_files: BTreeSet<crate::span::FileId>,
     /// Grant sites in the audit candidate, recorded before theory inheritance and import rewrites.
     pub candidate_grants: BTreeMap<Span, String>,
+    /// Every symbol the frozen scope's module loads when resolved without the candidate.
+    pub referee_symbols: BTreeSet<SymbolId>,
     pub imports: BTreeSet<String>,
     /// Every `import` declared by each loaded module (entry or library), cycles included.
     pub module_imports: BTreeMap<String, Vec<(String, Span)>>,
@@ -1386,6 +1388,159 @@ impl ResolvedProgram {
 
     pub fn entry_is_std(&self) -> bool {
         self.entry_is_std
+    }
+
+    /// Every declared item as `(kind, key, declaration span)`; a bundle or catalogue has no span.
+    pub fn declared_items(&self) -> Vec<(&'static str, &str, Option<Span>)> {
+        fn add<'a, V>(
+            out: &mut Vec<(&'static str, &'a str, Option<Span>)>,
+            kind: &'static str,
+            map: &'a BTreeMap<String, V>,
+            span: impl Fn(&V) -> Option<Span>,
+        ) {
+            out.extend(map.iter().map(|(key, v)| (kind, key.as_str(), span(v))));
+        }
+        let Self {
+            backend_point: _,
+            audit_scope: _,
+            audit_obligation_scopes: _,
+            candidate_files: _,
+            candidate_grants: _,
+            referee_symbols: _,
+            imports: _,
+            module_imports: _,
+            import_items: _,
+            names: _,
+            module_wildcard_imports: _,
+            symbol_origins: _,
+            entry_obligations: _,
+            entry_is_std: _,
+            assumptions,
+            assumption_bundles,
+            mixins,
+            roles,
+            catalogues,
+            releases,
+            artifacts,
+            tables,
+            nuisances,
+            conventions,
+            units,
+            bounded,
+            observables,
+            theories,
+            defs,
+            bridges,
+            fits,
+            correlations,
+            reductions,
+            conditions,
+            claims,
+            compares,
+            scopes,
+            open_obligations,
+        } = self;
+        let mut out = Vec::new();
+        add(&mut out, "assumption", assumptions, |v| Some(v.span));
+        add(&mut out, "assumption_bundle", assumption_bundles, |_| None);
+        add(&mut out, "mixin", mixins, |v| Some(v.span));
+        add(&mut out, "role", roles, |v| Some(v.span));
+        add(&mut out, "catalogue", catalogues, |_| None);
+        add(&mut out, "release", releases, |v| Some(v.span));
+        add(&mut out, "artifact", artifacts, |v| Some(v.span));
+        add(&mut out, "table", tables, |v| Some(v.span));
+        add(&mut out, "nuisance", nuisances, |v| Some(v.span));
+        add(&mut out, "convention", conventions, |v| Some(v.span));
+        add(&mut out, "unit", units, |v| Some(v.span));
+        add(&mut out, "bounded", bounded, |v| Some(v.span));
+        add(&mut out, "observable", observables, |v| Some(v.span));
+        add(&mut out, "theory", theories, |v| Some(v.span));
+        add(&mut out, "def", defs, |v| Some(v.span));
+        add(&mut out, "bridge", bridges, |v| Some(v.span));
+        add(&mut out, "fit", fits, |v| Some(v.span));
+        add(&mut out, "correlation", correlations, |v| Some(v.cov.span));
+        add(&mut out, "reduction", reductions, |v| Some(v.span));
+        add(&mut out, "condition", conditions, |v| Some(v.span));
+        add(&mut out, "claim", claims, |v| Some(v.span));
+        add(&mut out, "compare", compares, |v| Some(v.span));
+        add(&mut out, "scope", scopes, |v| Some(v.span));
+        add(&mut out, "open", open_obligations, |v| Some(v.span));
+        out
+    }
+
+    /// Drops every declared item `keep` rejects, by the kind and key `declared_items` reports.
+    pub fn retain_items(&mut self, keep: impl Fn(&'static str, &str) -> bool) {
+        fn retain<V>(
+            map: &mut BTreeMap<String, V>,
+            kind: &'static str,
+            keep: &impl Fn(&'static str, &str) -> bool,
+        ) {
+            map.retain(|key, _| keep(kind, key));
+        }
+        let Self {
+            backend_point: _,
+            audit_scope: _,
+            audit_obligation_scopes: _,
+            candidate_files: _,
+            candidate_grants: _,
+            referee_symbols: _,
+            imports: _,
+            module_imports: _,
+            import_items: _,
+            names: _,
+            module_wildcard_imports: _,
+            symbol_origins: _,
+            entry_obligations: _,
+            entry_is_std: _,
+            assumptions,
+            assumption_bundles,
+            mixins,
+            roles,
+            catalogues,
+            releases,
+            artifacts,
+            tables,
+            nuisances,
+            conventions,
+            units,
+            bounded,
+            observables,
+            theories,
+            defs,
+            bridges,
+            fits,
+            correlations,
+            reductions,
+            conditions,
+            claims,
+            compares,
+            scopes,
+            open_obligations,
+        } = self;
+        retain(assumptions, "assumption", &keep);
+        retain(assumption_bundles, "assumption_bundle", &keep);
+        retain(mixins, "mixin", &keep);
+        retain(roles, "role", &keep);
+        retain(catalogues, "catalogue", &keep);
+        retain(releases, "release", &keep);
+        retain(artifacts, "artifact", &keep);
+        retain(tables, "table", &keep);
+        retain(nuisances, "nuisance", &keep);
+        retain(conventions, "convention", &keep);
+        retain(units, "unit", &keep);
+        retain(bounded, "bounded", &keep);
+        retain(observables, "observable", &keep);
+        retain(theories, "theory", &keep);
+        retain(defs, "def", &keep);
+        retain(bridges, "bridge", &keep);
+        retain(fits, "fit", &keep);
+        retain(correlations, "correlation", &keep);
+        retain(reductions, "reduction", &keep);
+        retain(conditions, "condition", &keep);
+        retain(claims, "claim", &keep);
+        retain(compares, "compare", &keep);
+        retain(scopes, "scope", &keep);
+        retain(open_obligations, "open", &keep);
     }
 
     pub fn bridge_grant_withheld(

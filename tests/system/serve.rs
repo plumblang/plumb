@@ -521,3 +521,57 @@ fn serve_passes_backend_pins_to_audits_like_the_cli() {
     }
     session.finish();
 }
+
+#[test]
+fn serve_shares_baseline_replays_across_candidate_files() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("ws");
+    write_tower(&root);
+    crate::module_cache::write_second_candidate(&root);
+    let cli_cache = tmp.path().join("cli-cache");
+    let first = "cosmology/derivation_tower/audit.plumb";
+    let second = "cosmology/derivation_tower/audit_b.plumb";
+    let witness = tmp.path().join("witness.json");
+    fs::write(&witness, r#"{"little_h": "0.7", "om": "0.3", "nu": "0"}"#).unwrap();
+    let replays = |response: &Value| response["modules"]["replays_reused"].clone();
+    let mut session = Session::start(&root, &tmp.path().join("cache"));
+
+    let cold = session.call(1, "audit", json!({"target": first}));
+    assert_eq!(replays(&cold), 0, "{cold}");
+    let warm = session.call(2, "audit", json!({"target": second}));
+    assert_eq!(replays(&warm), 1, "another candidate file: {warm}");
+    assert_eq!(
+        warm["result"],
+        cli(&root, &cli_cache, &["audit", second, "--no-cache"])
+    );
+
+    let uncached = session.call(3, "audit", json!({"target": second, "no_cache": true}));
+    assert!(uncached.get("modules").is_none(), "{uncached}");
+    assert_eq!(uncached["result"], warm["result"]);
+
+    assert_eq!(
+        session.call(4, "invalidate", json!({})),
+        json!({"id": 4, "exit_code": 0})
+    );
+    let reloaded = session.call(5, "audit", json!({"target": second, "witness": witness}));
+    assert_eq!(
+        replays(&reloaded),
+        1,
+        "the private cache still holds the replay"
+    );
+    assert_eq!(
+        reloaded["result"],
+        cli(
+            &root,
+            &cli_cache,
+            &[
+                "audit",
+                second,
+                "--witness",
+                witness.to_str().unwrap(),
+                "--no-cache"
+            ]
+        )
+    );
+    session.finish();
+}

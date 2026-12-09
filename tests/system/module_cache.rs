@@ -528,9 +528,8 @@ fn baseline_replays_are_reused_only_for_an_identical_replay_program() {
     for selection in selections {
         let run = audit(selection, &mut cache);
         assert_eq!(
-            run.modules.replays_reused,
-            usize::from(selection != selections[0]),
-            "an edited candidate definition is part of the replay program: {selection:?}"
+            run.modules.replays_reused, 1,
+            "a candidate definition is outside the replay program: {selection:?}"
         );
         assert_eq!(
             run.report,
@@ -819,11 +818,12 @@ mod disk {
         run("truncated");
         assert_eq!(fs::read(&replay).unwrap(), stored);
 
-        let forgeries: [(&str, Forgery); 4] = [
+        let forgeries: [(&str, Forgery); 5] = [
             ("other-build", |v| v["build_id"] = "0.0.0:other".into()),
             ("other-context", |v| {
                 v["context_sha256"] = "0".repeat(64).into()
             }),
+            ("other-key", |v| v["key"] = "0".repeat(64).into()),
             ("unknown-field", |v| {
                 let findings = v["replay"]["findings"].as_object_mut().unwrap();
                 let (_, finding) = findings.iter_mut().next().unwrap();
@@ -839,6 +839,28 @@ mod disk {
             run(label);
             assert_eq!(fs::read(&replay).unwrap(), stored, "{label}");
         }
+
+        let key: [u8; 32] = fs::read(cache.join("certificates/key"))
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let name = replay.file_name().unwrap().to_str().unwrap();
+        let fields = serde_json::to_vec(&body(&replay)).unwrap();
+        let repeated = [br#"{"build_id":"0.0.0:other","#.as_slice(), &fields[1..]].concat();
+        let mut file = mac(&key, &format!("replay-{name}"), &repeated).to_vec();
+        file.extend(repeated);
+        fs::write(&replay, file).unwrap();
+        run("duplicate-field");
+        assert_eq!(fs::read(&replay).unwrap(), stored);
+
+        let [seal] = entries(&cache, "plumb.std_seal/v1").try_into().unwrap();
+        fs::copy(&seal, &replay).unwrap();
+        run("cross-copied");
+        assert_eq!(
+            fs::read(&replay).unwrap(),
+            stored,
+            "an entry authenticated for another key is not a replay"
+        );
         assert!(!tmp.path().join("unused-cache").exists());
     }
 
@@ -925,5 +947,523 @@ mod disk {
             assert_eq!(run(&[]), first, "{}", change.0);
             assert_eq!(fs::read(&seal).unwrap(), stored, "{}", change.0);
         }
+    }
+}
+
+/// A second candidate for the tower's frozen scope in another file, with its own theory, imported
+/// helper, candidate-only premise and standalone claim.
+pub(crate) fn write_second_candidate(root: &Path) -> PathBuf {
+    let dir = root.join("cosmology/derivation_tower");
+    let mut source = fs::read_to_string(dir.join("audit.plumb")).unwrap();
+    for (from, to) in [
+        (
+            "import std.cosmology.time_delays\n",
+            "import std.cosmology.time_delays\nimport cosmology.derivation_tower.helper\n",
+        ),
+        ("theory running_vacuum {", "theory running_vacuum_b {"),
+        (
+            "math.cand.rvm_expansion_positive\n",
+            "math.cand.rvm_expansion_positive, regime.cand.second_candidate\n",
+        ),
+        (
+            "audit running_vacuum against",
+            "audit running_vacuum_b against",
+        ),
+    ] {
+        assert!(source.contains(from), "{from:?}");
+        source = source.replacen(from, to, 1);
+    }
+    fs::write(dir.join("helper.plumb"), "def second_scale(x) = 2 * x\n").unwrap();
+    let target = dir.join("audit_b.plumb");
+    fs::write(
+        &target,
+        format!(
+            "{source}
+assumption regime.cand.second_candidate: RegimeApproximation \"A premise only the second candidate states.\"
+
+claim second_identity: 1 + 1 == 2
+  by exact_rational
+"
+        ),
+    )
+    .unwrap();
+    lock_dir(root).unwrap();
+    target
+}
+
+#[test]
+fn baseline_replay_shares_frozen_scope_across_candidate_files() {
+    let tmp = tempdir().unwrap();
+    let first = write_tower(tmp.path()).join("audit.plumb");
+    let second = write_second_candidate(tmp.path());
+    let audit = |target: &Path, theory: &str, cache: &mut CheckCache| {
+        run_audit_in(
+            target,
+            AuditSelection {
+                theory: Some(theory),
+                scope: None,
+                witness: None,
+            },
+            RunOptions {
+                cache: false,
+                ..RunOptions::default()
+            },
+            cache,
+        )
+        .unwrap()
+    };
+    let mut cache = CheckCache::in_memory();
+    let mut expect = |target: &Path, theory: &str, reused: usize, label: &str| {
+        let run = audit(target, theory, &mut cache);
+        assert_eq!(run.modules.replays_reused, reused, "{label}");
+        assert_eq!(
+            run.report,
+            audit(target, theory, &mut CheckCache::default()).report,
+            "{label}"
+        );
+    };
+    expect(&first, "running_vacuum", 0, "cold first candidate");
+    expect(
+        &second,
+        "running_vacuum_b",
+        1,
+        "another file, theory and helper",
+    );
+    edit(&second, "1 + 1 == 2", "2 + 2 == 4");
+    expect(&second, "running_vacuum_b", 1, "an edited standalone claim");
+    edit(&second.with_file_name("helper.plumb"), "2 * x", "3 * x");
+    expect(&second, "running_vacuum_b", 1, "an edited candidate helper");
+    expect(&first, "running_vacuum", 1, "back to the first candidate");
+}
+
+mod replay {
+    use plumb::check::audit::{Audit, AuditMode};
+    use plumb::check::module_cache::{BaselineReplay, ReplayMemo, ReplaySession};
+    use plumb::check::{MemoryStore, Prepared, Report, check_with_memo, prepare};
+    use plumb::evaluate::lean::LeanEvidence;
+    use plumb::evaluate::linalg::CertificateSession;
+    use plumb::syntax::ir::LoadedArtifact;
+    use plumb::syntax::span::{FileId, SourceFile};
+    use sha2::{Digest, Sha256};
+    use std::cell::{Cell, RefCell};
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    const OBSERVATIONS: &str = r#"
+assumption regime.first : RegimeApproximation
+assumption regime.second : RegimeApproximation
+role probe.summary
+role probe.middle
+role probe.direct
+role probe.anchor
+inference compressed : probe.summary = 0 +- 1 {
+  conditioned on compression requires regime.first
+}
+measurement anchor : probe.anchor = 2 +- 1
+"#;
+    const SCALAR: &str = r#"
+measurement direct : probe.direct = 0 +- 1 {
+  supersedes compressed when not regime.first
+}
+"#;
+    const VECTOR: &str = r#"
+artifact row_axes : Axes from "axes.json" rows 2
+measurement direct : Vector[row_axes, Dimensionless] {
+  value 0
+  noise gaussian(sigma = 1)
+  supersedes compressed when not regime.first
+}
+"#;
+    const AXES: &str = r#"{"schema_version":"plumb.axis_manifest/v1","id":"pair","items":[
+    {"id":"a","role":"probe.direct","unit":"1","coordinate":"a"},
+    {"id":"b","role":"probe.direct","unit":"1","coordinate":"b"}
+]}"#;
+    const BASELINE: &str = r#"
+theory reference {
+  x in [0,4]
+  predict probe.summary = 0 assuming regime.first
+  predict probe.direct = x
+  predict probe.anchor = x
+}
+"#;
+    const EXTENSION: &str = r#"
+theory proposal extends reference {
+  step in [-4,4]
+  predict probe.summary = 0
+  predict probe.direct = x + step
+}
+"#;
+    const CHECKS: &str = "  check early: compressed accept chi2 <= 16 when direct accept chi2 <= 4
+  check late: anchor accept chi2 <= 4";
+
+    fn frozen(deeper: &str, baseline: &str, checks: &str) -> String {
+        format!(
+            "{OBSERVATIONS}{deeper}{baseline}\nscope frozen {{\n  baseline reference\n{checks}\n}}\n"
+        )
+    }
+
+    fn sha256(bytes: &[u8]) -> String {
+        format!("{:x}", Sha256::digest(bytes))
+    }
+
+    fn modules(files: &[(&str, &str)]) -> BTreeMap<String, SourceFile> {
+        files
+            .iter()
+            .zip(1..)
+            .map(|((name, text), id)| {
+                (
+                    (*name).to_owned(),
+                    SourceFile::with_id(FileId(id), format!("{name}.plumb"), *text),
+                )
+            })
+            .collect()
+    }
+
+    fn axes_store() -> MemoryStore {
+        let mut store = MemoryStore::default();
+        store.insert_path(
+            "axes.json",
+            sha256(AXES.as_bytes()),
+            AXES.as_bytes().to_vec(),
+        );
+        store
+    }
+
+    /// Replay activity of one audit.
+    #[derive(Debug, PartialEq)]
+    struct Activity {
+        lookups: usize,
+        reused: usize,
+        fresh: usize,
+    }
+
+    const fn activity(lookups: usize, reused: usize, fresh: usize) -> Activity {
+        Activity {
+            lookups,
+            reused,
+            fresh,
+        }
+    }
+
+    /// A replay memo that counts lookups and names each library file by its module and text.
+    #[derive(Default)]
+    struct Counting {
+        files: RefCell<BTreeMap<FileId, String>>,
+        stored: RefCell<BTreeMap<String, Arc<BaselineReplay>>>,
+        lookups: Cell<usize>,
+    }
+
+    impl ReplayMemo for Counting {
+        fn replay(&self, context_sha256: &str) -> Option<Arc<BaselineReplay>> {
+            self.lookups.set(self.lookups.get() + 1);
+            self.stored.borrow().get(context_sha256).cloned()
+        }
+
+        fn file_identity(&self, file: FileId) -> Option<String> {
+            self.files.borrow().get(&file).cloned()
+        }
+    }
+
+    impl Counting {
+        /// Audits `candidate` against the library's `frozen` scope, keeps the fresh replays and
+        /// requires the report of a memo-less audit of the same prepared program.
+        fn audit(
+            &self,
+            library: &BTreeMap<String, SourceFile>,
+            candidate: &str,
+            store: &MemoryStore,
+            change: impl Fn(&mut Prepared),
+        ) -> Activity {
+            *self.files.borrow_mut() = library
+                .iter()
+                .map(|(name, source)| {
+                    (
+                        source.id,
+                        format!("{name}@{}", sha256(source.text.as_bytes())),
+                    )
+                })
+                .collect();
+            let audit = Audit {
+                theory: "proposal",
+                scope: "frozen",
+                witness: None,
+                fixed: None,
+                mode: AuditMode::Search,
+            };
+            let sources = [SourceFile::new("proposal.plumb", candidate)];
+            let mut prepared = prepare(&sources, library, store, Some(&audit))
+                .unwrap_or_else(|diagnostics| panic!("{diagnostics:#?}"));
+            change(&mut prepared);
+            let run = |replays: &ReplaySession| -> Report {
+                check_with_memo(
+                    &prepared,
+                    &LeanEvidence::new(),
+                    Some(&audit),
+                    &CertificateSession::default(),
+                    replays,
+                )
+            };
+            let uncached = run(&ReplaySession::default());
+            let before = self.lookups.get();
+            let session = ReplaySession::new(self);
+            assert_eq!(run(&session), uncached);
+            let fresh = session.take_fresh();
+            let activity = activity(self.lookups.get() - before, session.reused(), fresh.len());
+            self.stored.borrow_mut().extend(fresh);
+            activity
+        }
+    }
+
+    #[test]
+    fn baseline_replay_isolates_reachable_inputs() {
+        let memo = Counting::default();
+        let store = MemoryStore::default();
+        let clean = frozen(SCALAR, BASELINE, CHECKS);
+        let library = modules(&[("std.referee", &clean)]);
+        // Only the candidate is rerouted, so the baseline replay is kept.
+        assert_eq!(
+            memo.audit(&library, EXTENSION, &store, |_| {}),
+            activity(1, 0, 1)
+        );
+        assert_eq!(
+            memo.audit(&library, EXTENSION, &store, |_| {}),
+            activity(1, 1, 0)
+        );
+        let narrower = EXTENSION.replace("step in [-4,4]", "step in [-2,2]");
+        assert_eq!(
+            memo.audit(&library, &narrower, &store, |_| {}),
+            activity(1, 1, 0)
+        );
+
+        let unrelated = modules(&[
+            ("std.referee", &clean),
+            (
+                "std.extra",
+                "claim unrelated : 2 == 2\n  by exact_rational\n",
+            ),
+        ]);
+        let importer = format!("import std.extra\n{EXTENSION}");
+        assert_eq!(
+            memo.audit(&unrelated, &importer, &store, |_| {}),
+            activity(1, 1, 0),
+            "an unreached trusted claim stays outside the replay"
+        );
+        let selectable = modules(&[
+            ("std.referee", &clean),
+            (
+                "std.extra",
+                "import std.referee\nrule lift : (probe.anchor) -> probe.middle\n  = anchor\n",
+            ),
+        ]);
+        assert_eq!(
+            memo.audit(&selectable, &importer, &store, |_| {}),
+            activity(0, 0, 0),
+            "an unreached rule could still be selected"
+        );
+
+        for (label, referee) in [
+            (
+                "baseline prediction",
+                frozen(
+                    SCALAR,
+                    &BASELINE.replace("predict probe.anchor = x", "predict probe.anchor = x / 2"),
+                    CHECKS,
+                ),
+            ),
+            (
+                "observation",
+                clean.replace(
+                    "anchor : probe.anchor = 2 +- 1",
+                    "anchor : probe.anchor = 2 +- 2",
+                ),
+            ),
+            (
+                "scope cut",
+                frozen(
+                    SCALAR,
+                    BASELINE,
+                    &CHECKS.replace("anchor accept chi2 <= 4", "anchor accept chi2 <= 9"),
+                ),
+            ),
+            (
+                "replacement budget",
+                frozen(
+                    SCALAR,
+                    BASELINE,
+                    &CHECKS.replace("direct accept chi2 <= 4", "direct accept chi2 <= 9"),
+                ),
+            ),
+            (
+                "route premise",
+                clean.replace("when not regime.first", "when not regime.second"),
+            ),
+        ] {
+            let library = modules(&[("std.referee", &referee)]);
+            assert_eq!(
+                memo.audit(&library, EXTENSION, &store, |_| {}),
+                activity(1, 0, 1),
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
+    fn baseline_replay_rejects_candidate_provenance() {
+        let memo = Counting::default();
+        let store = MemoryStore::default();
+        let library = modules(&[("std.referee", &frozen(SCALAR, BASELINE, CHECKS))]);
+        assert_eq!(
+            memo.audit(&library, EXTENSION, &store, |_| {}),
+            activity(1, 0, 1)
+        );
+        let contaminations: [(&str, fn(&mut Prepared)); 3] = [
+            ("a candidate referee file", |prepared| {
+                prepared.program.resolved.candidate_files.insert(FileId(1));
+            }),
+            ("a candidate grant inside the referee", |prepared| {
+                let p = &mut prepared.program.resolved;
+                let span = p.theories["reference"].span;
+                p.candidate_grants.insert(span, "regime.first".into());
+            }),
+            ("an unresolved referee", |prepared| {
+                prepared.program.resolved.referee_symbols.clear();
+            }),
+        ];
+        for (label, contaminate) in contaminations {
+            assert_eq!(
+                memo.audit(&library, EXTENSION, &store, contaminate),
+                activity(0, 0, 0),
+                "{label}"
+            );
+        }
+        assert_eq!(
+            memo.audit(&library, EXTENSION, &store, |prepared| {
+                let p = &mut prepared.program.resolved;
+                let span = p.theories["proposal"].span;
+                p.candidate_grants.insert(span, "regime.first".into());
+            }),
+            activity(1, 1, 0),
+            "a grant in the candidate's own file"
+        );
+    }
+
+    #[test]
+    fn baseline_replay_does_not_store_missing_data() {
+        let memo = Counting::default();
+        let store = axes_store();
+        let checks = "  check early: compressed accept chi2 <= 16 when direct accept chi2 <= 8
+  check late: anchor accept chi2 <= 4";
+        let library = modules(&[("std.referee", &frozen(VECTOR, BASELINE, checks))]);
+        assert_eq!(
+            memo.audit(&library, EXTENSION, &store, |_| {}),
+            activity(1, 0, 1)
+        );
+        let pinned = sha256(AXES.as_bytes());
+        for unloaded in [
+            LoadedArtifact::MissingBytes {
+                expected_sha256: pinned.clone(),
+            },
+            LoadedArtifact::HashHole,
+            LoadedArtifact::HashMismatch {
+                expected: pinned.clone(),
+                actual: "0".repeat(64),
+            },
+            LoadedArtifact::Invalid {
+                error: "truncated manifest".into(),
+            },
+        ] {
+            let label = format!("{unloaded:?}");
+            let change = move |prepared: &mut Prepared| {
+                prepared
+                    .program
+                    .artifacts
+                    .insert("row_axes".into(), unloaded.clone());
+            };
+            assert_eq!(
+                memo.audit(&library, EXTENSION, &store, change),
+                activity(0, 0, 0),
+                "{label}"
+            );
+        }
+        assert_eq!(
+            memo.audit(&library, EXTENSION, &store, |_| {}),
+            activity(1, 1, 0),
+            "restored bytes"
+        );
+        let mut forged = MemoryStore::default();
+        forged.insert_path("axes.json", pinned, b"{}".to_vec());
+        let sources = [SourceFile::new("proposal.plumb", EXTENSION)];
+        let audit = Audit {
+            theory: "proposal",
+            scope: "frozen",
+            witness: None,
+            fixed: None,
+            mode: AuditMode::Search,
+        };
+        assert!(
+            prepare(&sources, &library, &forged, Some(&audit)).is_err(),
+            "mismatched bytes stop the audit before any replay"
+        );
+    }
+
+    #[test]
+    fn baseline_replay_does_not_store_lean_plan() {
+        let memo = Counting::default();
+        let store = MemoryStore::default();
+        let checks = format!("{CHECKS} after identity\n  check identity");
+        let referee = frozen(SCALAR, BASELINE, &checks).replace(
+            "scope frozen {",
+            "claim identity : 1 == 1\n  by exact_rational\nscope frozen {",
+        );
+        let library = modules(&[("std.referee", &referee)]);
+        assert_eq!(
+            memo.audit(&library, EXTENSION, &store, |_| {}),
+            activity(1, 0, 1)
+        );
+        let lean = |prepared: &mut Prepared| {
+            let claim = prepared
+                .program
+                .resolved
+                .claims
+                .get_mut("identity")
+                .unwrap();
+            claim.method.name.text = "lean".into();
+        };
+        for _ in 0..2 {
+            assert_eq!(
+                memo.audit(&library, EXTENSION, &store, lean),
+                activity(0, 0, 0)
+            );
+        }
+    }
+
+    #[test]
+    fn baseline_replay_does_not_store_rerouted_block() {
+        let memo = Counting::default();
+        let unpremised = BASELINE.replace(" assuming regime.first", "");
+        let rerouted = modules(&[("std.referee", &frozen(SCALAR, &unpremised, CHECKS))]);
+        for _ in 0..2 {
+            assert_eq!(
+                memo.audit(&rerouted, EXTENSION, &MemoryStore::default(), |_| {}),
+                activity(1, 0, 0),
+                "the baseline itself is rerouted"
+            );
+        }
+        let unbudgeted =
+            "  check early: compressed accept chi2 <= 16\n  check late: anchor accept chi2 <= 4";
+        let refused = modules(&[("std.referee", &frozen(VECTOR, &unpremised, unbudgeted))]);
+        for _ in 0..2 {
+            assert_eq!(
+                memo.audit(&refused, EXTENSION, &axes_store(), |_| {}),
+                activity(1, 0, 0),
+                "the baseline's reroute is refused"
+            );
+        }
+        let candidate_only = modules(&[("std.referee", &frozen(SCALAR, BASELINE, CHECKS))]);
+        assert_eq!(
+            memo.audit(&candidate_only, EXTENSION, &MemoryStore::default(), |_| {}),
+            activity(1, 0, 1),
+            "only the candidate is rerouted"
+        );
     }
 }
