@@ -132,9 +132,12 @@ bounded quintessence_surrogate_omega: abs(delta)
 assumption stat.quintessence_mock_reading: StatisticalModel
     "Synthetic Gaussian reading made for this example. It is not a survey measurement."
 
--- A mock dark-energy fraction.
-measurement quintessence_mock_fraction: quintessence.dark_energy_fraction = 0.65 +- 0.01
-  assuming stat.quintessence_mock_reading
+-- A synthetic dark-energy fraction for this example (not a survey measurement).
+prediction quintessence_mock_fraction: quintessence.dark_energy_fraction {
+  value 0.65
+  noise gaussian(sigma = 0.01) assuming stat.quintessence_mock_reading
+  derived from benchmark.synthetic_quintessence_fraction
+}
 
 -- The prediction carries the propagated surrogate error as a bounded shift, not as variance.
 theory thawing_quintessence {
