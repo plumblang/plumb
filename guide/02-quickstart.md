@@ -220,7 +220,9 @@ plumb validate .
 `lock` records source and data files in `plumb.lock`. `--locked` verifies
 those pins for a single `check`, `audit`, or `parity` run. `validate` verifies
 the pins and reruns the checks and expectations in the project. Keep the
-lockfile with the study and regenerate it after intentional changes.
+lockfile with the study and regenerate it after intentional changes. A
+subfolder with its own `plumb.lock` is a separate project: the outer `lock`
+and `validate` skip it, so slow checks can live there and run on their own.
 
 A scope defined in your workspace and used as an audit referee must already
 be locked with its dependencies, even for a live audit or an inline

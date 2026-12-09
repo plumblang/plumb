@@ -40,6 +40,35 @@ fn examples_workspace_validates_cleanly() {
 }
 
 #[test]
+fn a_directory_with_its_own_lockfile_is_a_separate_workspace() {
+    let dir = tempdir().unwrap();
+    let nested = dir.path().join("slow");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(
+        dir.path().join("fast.plumb"),
+        "claim fast: 1 + 1 == 2\n  by exact_rational\n",
+    )
+    .unwrap();
+    fs::write(
+        nested.join("long.plumb"),
+        "claim long: 2 * 2 == 4\n  by exact_rational\n",
+    )
+    .unwrap();
+    assert_eq!(lock_dir(dir.path()).unwrap().1.modules.len(), 2);
+
+    let (_, inner) = lock_dir(&nested).unwrap();
+    let (_, outer) = lock_dir(dir.path()).unwrap();
+    assert_eq!(inner.modules.keys().collect::<Vec<_>>(), ["long"]);
+    assert_eq!(outer.modules.keys().collect::<Vec<_>>(), ["fast"]);
+    assert_eq!(validate_dir(dir.path()).unwrap().modules, 1);
+    assert_eq!(validate_dir(&nested).unwrap().modules, 1);
+
+    // Without its lockfile the nested module is an unpinned module of the outer workspace.
+    fs::remove_file(nested.join("plumb.lock")).unwrap();
+    assert!(validate_dir(dir.path()).is_err());
+}
+
+#[test]
 fn plumb_lock_round_trip_and_tamper_detection() {
     let dir = tempdir().unwrap();
     let data_dir = dir.path().join("data");

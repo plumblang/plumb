@@ -1940,7 +1940,11 @@ fn plumb_files(root: &Path) -> Result<BTreeSet<PathBuf>, LoaderError> {
             if io_at(&path, entry.file_type())?.is_dir() {
                 let name = entry.file_name();
                 let bytes = name.as_encoded_bytes();
-                if bytes.starts_with(b".") || bytes == b"target" {
+                // A directory with its own lockfile is a separate workspace.
+                if bytes.starts_with(b".")
+                    || bytes == b"target"
+                    || path.join(WORKSPACE_LOCK).is_file()
+                {
                     continue;
                 }
                 directories.insert(path);
