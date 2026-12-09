@@ -1513,7 +1513,7 @@ impl Field for V {
         memo.borrow().get(key).cloned()
     }
     fn remember(&self, memo: &RefCell<BTreeMap<String, V>>, key: String) {
-        memo.borrow_mut().insert(key, self.clone());
+        bounded_insert(memo, key, self.clone());
     }
     fn stable_definitions<'c>(cx: &'c Ctx<'_>) -> Option<&'c RefCell<BTreeMap<String, Self>>> {
         Some(&cx.stable_memo)
@@ -1672,7 +1672,7 @@ impl Field for BJet {
     }
     fn remember(&self, memo: &RefCell<BTreeMap<String, V>>, key: String) {
         if let Some(value) = self.rebind::<V>() {
-            memo.borrow_mut().insert(format!("jet:{key}"), value);
+            bounded_insert(memo, format!("jet:{key}"), value);
         }
     }
     fn pow_general(&self, exponent: &Self) -> Option<Self> {
@@ -2483,6 +2483,40 @@ pub type IntegralCache = BTreeMap<IntegralKey, BTreeMap<Q, Interval>>;
 
 pub(super) type StableCalls = Rc<RefCell<BTreeMap<String, V>>>;
 
+const MAX_MEMOIZED_CALLS: usize = 16_384;
+
+/// Memos shared across parameter boxes outlive many boxes, so a memo holds a bounded number of
+/// calls and drops its first key when full.
+pub(super) fn bounded_insert<T>(memo: &RefCell<BTreeMap<String, T>>, key: String, value: T) {
+    let mut memo = memo.borrow_mut();
+    if memo.len() >= MAX_MEMOIZED_CALLS && !memo.contains_key(&key) {
+        memo.pop_first();
+    }
+    memo.insert(key, value);
+}
+
+/// What a call read besides its arguments, which decides how long its value holds.
+#[derive(Clone, Copy)]
+pub(super) struct CallReads {
+    rows: bool,
+    interpolations: bool,
+    parameters: bool,
+    complete_quadrature: bool,
+}
+
+impl CallReads {
+    /// The value holds for every row of the context.
+    pub(super) fn per_context(self) -> bool {
+        !self.rows && !self.interpolations
+    }
+
+    /// The value also holds across parameter boxes: it read no parameter value and its
+    /// integrals ran to full tolerance.
+    pub(super) fn stable(self) -> bool {
+        self.per_context() && !self.parameters && self.complete_quadrature
+    }
+}
+
 #[doc(hidden)]
 pub struct Ctx<'a> {
     pub(super) program: &'a ElaboratedProgram,
@@ -2623,12 +2657,23 @@ impl Ctx<'_> {
         self.stable_memo = Rc::clone(calls);
     }
 
-    pub(super) fn read_globals(&self) {
-        self.global_reads.set(self.global_reads.get() + 1);
+    /// Evaluates a call and reports what it read besides its arguments.
+    pub(super) fn tracked<R>(&self, eval: impl FnOnce() -> R) -> (R, CallReads) {
+        let rows = self.row_reads.get();
+        let interpolations = self.uncertain_interpolations.get();
+        let parameters = self.global_reads.get();
+        let (out, complete_quadrature) = crate::num::with_complete_quadrature(eval);
+        let reads = CallReads {
+            rows: rows != self.row_reads.get(),
+            interpolations: interpolations != self.uncertain_interpolations.get(),
+            parameters: parameters != self.global_reads.get(),
+            complete_quadrature,
+        };
+        (out, reads)
     }
 
-    pub(super) fn global_reads(&self) -> u64 {
-        self.global_reads.get()
+    pub(super) fn read_globals(&self) {
+        self.global_reads.set(self.global_reads.get() + 1);
     }
 
     pub(super) fn work_limit(&self, detail: String) -> EvalError {
@@ -3436,19 +3481,16 @@ impl<'e> Ev<'e> {
                 return Ok(hit);
             }
         }
-        let reads = cx.row_reads.get();
-        let interpolations = cx.uncertain_interpolations.get();
-        let global_reads = cx.global_reads.get();
-        let (out, complete) = crate::num::with_complete_quadrature(|| self.eval(body, env));
+        let (out, reads) = cx.tracked(|| self.eval(body, env));
         let mut out = out?;
         if let Some((k, identity)) = key
-            && interpolations == cx.uncertain_interpolations.get()
+            && !reads.interpolations
         {
-            if reads == cx.row_reads.get() {
+            if !reads.rows {
                 if identity && out.key().is_none() {
                     out = out.with_key(k.clone());
                 }
-                if global_reads == cx.global_reads.get() && complete {
+                if reads.stable() {
                     out.remember(&cx.stable_memo, k);
                 } else {
                     out.remember(&cx.memo, k);

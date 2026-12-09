@@ -2340,6 +2340,8 @@ struct DefinitionKey {
     instance: Option<String>,
     plan: bool,
     scale: (Q, i32),
+    modes: (bool, bool, bool),
+    precision: u32,
 }
 
 // One prediction environment and plan. Refined environments don't share it.
@@ -2365,21 +2367,10 @@ fn remember_stable<T: Field>(
     let Some((memo, key)) = stable else {
         return eval();
     };
-    let reads = cx.row_reads.get();
-    let interpolations = cx.uncertain_interpolations.get();
-    let global_reads = cx.global_reads();
-    let (value, complete) = crate::num::with_complete_quadrature(eval);
+    let (value, reads) = cx.tracked(eval);
     let value = value?;
-    if complete
-        && cx.row_reads.get() == reads
-        && cx.uncertain_interpolations.get() == interpolations
-        && cx.global_reads() == global_reads
-    {
-        let mut memo = memo.borrow_mut();
-        if memo.len() >= 16_384 {
-            memo.pop_first();
-        }
-        memo.insert(key, value.clone());
+    if reads.stable() {
+        super::bounded_insert(memo, key, value.clone());
     }
     Ok(value)
 }
@@ -2768,20 +2759,19 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 inner.ev.cell_scale.exact.clone(),
                 inner.ev.cell_scale.pi_pow,
             ),
+            modes: cx.modes(),
+            precision: crate::num::interval_bits(),
         };
         if let Some(hit) = memo.values.borrow().get(&key) {
             cx.read_globals();
             return Ok(hit.clone());
         }
-        let reads = cx.row_reads.get();
-        let interpolations = cx.uncertain_interpolations.get();
-        let global_reads = cx.global_reads();
-        let (value, complete) = crate::num::with_complete_quadrature(eval);
+        let (value, reads) = cx.tracked(eval);
         let value = value?;
-        if cx.row_reads.get() == reads && cx.uncertain_interpolations.get() == interpolations {
+        if reads.per_context() {
             match stable {
-                Some((stable, key)) if complete && cx.global_reads() == global_reads => {
-                    stable.borrow_mut().insert(key, value.clone());
+                Some((stable, key)) if reads.stable() => {
+                    super::bounded_insert(stable, key, value.clone());
                 }
                 _ => {
                     memo.values.borrow_mut().insert(key, value.clone());
