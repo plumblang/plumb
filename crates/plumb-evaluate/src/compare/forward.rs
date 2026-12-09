@@ -2857,26 +2857,6 @@ impl<'a> Kernel<'a> {
             for shift in &producer.arm.shared {
                 let systematic = &self.p.bounded[&shift.systematic.dotted()];
                 let key = self.canonical(&systematic.name);
-                let at = match boxes.iter().position(|b| b.key == key) {
-                    Some(at) => at,
-                    None => {
-                        let (bound, inner_fraction, strict) = bounded_half_width(
-                            ctx,
-                            &run.scale,
-                            &systematic.bound,
-                            &systematic.name,
-                        )?;
-                        boxes.push(BoxTerm {
-                            key,
-                            label: systematic.name.clone(),
-                            bound,
-                            inner_fraction,
-                            strict,
-                            weights: vec![q_zero(); run.rows.len()],
-                        });
-                        boxes.len() - 1
-                    }
-                };
                 let along =
                     Ev::root(ctx, Some(row), &UnitScale::one()).real(&shift.along, &Env::new())?;
                 let weight = along.exact().cloned().ok_or_else(|| {
@@ -2886,7 +2866,63 @@ impl<'a> Kernel<'a> {
                         producer.arm.label.dotted()
                     ))
                 })?;
-                boxes[at].weights[i] += weight * unit_ratio(&run.scale, run.row_unit(i))?;
+                if run.row_units.is_empty() {
+                    let at = match boxes.iter().position(|b| b.key == key) {
+                        Some(at) => at,
+                        None => {
+                            let (bound, inner_fraction, strict) = bounded_half_width(
+                                ctx,
+                                &run.scale,
+                                &systematic.bound,
+                                &systematic.name,
+                            )?;
+                            boxes.push(BoxTerm {
+                                key,
+                                label: systematic.name.clone(),
+                                bound,
+                                inner_fraction,
+                                strict,
+                                weights: vec![q_zero(); run.rows.len()],
+                            });
+                            boxes.len() - 1
+                        }
+                    };
+                    boxes[at].weights[i] += weight;
+                } else {
+                    let (row_bound, inner_fraction, strict) = bounded_half_width(
+                        ctx,
+                        run.row_unit(i),
+                        &systematic.bound,
+                        &systematic.name,
+                    )?;
+                    let Some(row_bound) = row_bound else {
+                        return Err(Halt::Unresolved(format!(
+                            "bounded systematic `{}` has no finite worst-case bound on row {}",
+                            systematic.name, i
+                        )));
+                    };
+                    let at = match boxes.iter().position(|b| b.key == key) {
+                        Some(at) => {
+                            boxes[at].strict |= strict;
+                            if inner_fraction < boxes[at].inner_fraction {
+                                boxes[at].inner_fraction = inner_fraction;
+                            }
+                            at
+                        }
+                        None => {
+                            boxes.push(BoxTerm {
+                                key,
+                                label: systematic.name.clone(),
+                                bound: Some(q_one()),
+                                inner_fraction,
+                                strict,
+                                weights: vec![q_zero(); run.rows.len()],
+                            });
+                            boxes.len() - 1
+                        }
+                    };
+                    boxes[at].weights[i] += weight * row_bound;
+                }
             }
         }
         Ok(boxes)

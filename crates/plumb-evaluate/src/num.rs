@@ -28,6 +28,7 @@ thread_local! {
     static QUADRATURE_BUDGET: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
     static ROOT_WORK: Cell<Option<usize>> = const { Cell::new(None) };
     static ROOT_WORK_LIMIT: Cell<usize> = const { Cell::new(ROOT_WORK_UNITS) };
+    static ROOT_INTEGRATED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Integrand evaluations and slope cells one certified root may spend, nested roots included.
@@ -2317,6 +2318,8 @@ impl Jet6 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RootFailure {
     Uncertified(&'static str),
+    /// Proven invalid over every point of the endpoint intervals (e.g. same strict sign at both ends).
+    Domain(&'static str),
     /// The work allowance ran out while an integral kept the residual's slope undecided.
     WorkLimit,
 }
@@ -2346,9 +2349,9 @@ fn monotone_slope(
         if !spend_root_work(1) {
             return Err(RootFailure::WorkLimit);
         }
-        let before = ROOT_WORK.get();
+        let outer_integrated = ROOT_INTEGRATED.replace(false);
         let evaluated = slope(cell.clone());
-        let integrated = ROOT_WORK.get() != before;
+        let integrated = ROOT_INTEGRATED.replace(outer_integrated);
         let splits = match &evaluated {
             Some(d) if !d.first.contains_zero() => {
                 let joined = match certified.take() {
@@ -2426,7 +2429,7 @@ pub(super) fn certified_root(
                     .map(|r| r.lo.is_positive())
             };
             return Err(match (sign(lo), sign(hi)) {
-                (Some(a), Some(b)) if a == b => OPPOSITE_SIGNS.into(),
+                (Some(a), Some(b)) if a == b => RootFailure::Domain(OPPOSITE_SIGNS),
                 _ => RootFailure::WorkLimit,
             });
         }
@@ -2449,6 +2452,9 @@ fn refine_root(
     };
     let left = signed(lo.clone())?;
     let right = signed(hi.clone())?;
+    if left.lo.is_positive() || right.hi.is_negative() {
+        return Err(RootFailure::Domain(OPPOSITE_SIGNS));
+    }
     if left.hi.is_positive() || right.lo.is_negative() {
         return Err(OPPOSITE_SIGNS.into());
     }
@@ -2674,6 +2680,7 @@ pub fn leibniz_jet(
     range: impl Fn(Interval) -> Option<Jet6>,
     at: impl Fn(Jet6) -> Option<Jet6>,
 ) -> Result<Jet6, QuadratureFailure> {
+    ROOT_INTEGRATED.set(true);
     let span = hi.sub(lo);
     let beta = Some(span.midpoint())
         .filter(|beta| !beta.is_zero())
@@ -2699,7 +2706,7 @@ pub fn leibniz_jet(
         });
         if let Some((scale, mid, up, down)) = refined {
             let cube = Interval::point(h.pow(3) / q_int(24));
-            for k in 0..3 {
+            for (k, term) in terms.iter_mut().enumerate().take(3) {
                 let curvature = up.c[k + 4]
                     .add(&down.c[k + 4])
                     .sub(&whole.c[k + 4].mul(&Interval::from_int(2)))
@@ -2708,7 +2715,7 @@ pub fn leibniz_jet(
                 if let Some(floor) = floor.get_mut(k) {
                     *floor = value.width();
                 }
-                terms[k] = terms[k]
+                *term = term
                     .intersection(&value.add(&cube.mul(&curvature)))
                     .ok_or(QuadratureFailure::InconsistentEnclosure)?;
             }

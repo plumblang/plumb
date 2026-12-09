@@ -952,11 +952,11 @@ impl ObsRun {
     fn subtract_prediction_shifts(&mut self, shifts: Vec<BoxTerm>) {
         for shift in shifts {
             let negated: Vec<Q> = shift.weights.iter().map(|w| -w).collect();
-            let Some(at) = self
-                .boxes
-                .iter()
-                .position(|b| b.key == shift.key && b.bound == shift.bound)
-            else {
+            let at = self.boxes.iter().position(|b| {
+                b.key == shift.key
+                    && (b.bound == shift.bound || (b.bound.is_some() && shift.bound.is_some()))
+            });
+            let Some(at) = at else {
                 self.boxes.push(BoxTerm {
                     weights: negated,
                     ..shift
@@ -968,8 +968,15 @@ impl ObsRun {
             if shift.inner_fraction < term.inner_fraction {
                 term.inner_fraction = shift.inner_fraction;
             }
-            for (w, n) in term.weights.iter_mut().zip(negated) {
-                *w += n;
+            if term.bound == shift.bound {
+                for (w, n) in term.weights.iter_mut().zip(negated) {
+                    *w += n;
+                }
+            } else if let (Some(tb), Some(sb)) = (term.bound.clone(), shift.bound.clone()) {
+                for (w, n) in term.weights.iter_mut().zip(negated) {
+                    *w = &*w * &tb + n * &sb;
+                }
+                term.bound = Some(q_one());
             }
             if !self.response_radii.contains_key(&term.key)
                 && self.selected.iter().all(|&i| term.weights[i].is_zero())

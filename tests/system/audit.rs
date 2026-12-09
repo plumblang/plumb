@@ -1281,6 +1281,8 @@ scope frozen {
         ("sin(a * 37 deg) + cos(a * 37 arcsec)", 2),
         ("a * (37 deg / 1 rad)", 1),
         ("a * (37 deg / 1 rad) + a * (41 deg / 1 rad)", 2),
+        ("(180 deg / 1 rad)^137", 1),
+        ("a * (180 deg / 1 rad)^137", 1),
     ] {
         let candidate = format!("theory proposal extends reference {{\n  def f() = {body}\n}}");
         let summary = audit_mem(lib, &candidate).audit_summary.unwrap();

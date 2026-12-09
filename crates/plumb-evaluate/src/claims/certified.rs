@@ -73,8 +73,20 @@ impl<'a> Checker<'a> {
 
 impl Tube<'_, '_> {
     fn exact(&self, expr: &Expr) -> Option<Q> {
+        self.exact_in(expr, &[])
+    }
+
+    fn exact_in(&self, expr: &Expr, binders: &[(String, Option<(Q, Q)>)]) -> Option<Q> {
+        let mut scope = Scope::default();
+        for (index, (binder, _)) in binders.iter().enumerate() {
+            scope.rows.remove(binder);
+            scope.locals.insert(
+                binder.clone(),
+                Scalar::Variable(format!("@bound:{binder}@{index}")),
+            );
+        }
         self.expand
-            .scalar(expr, &Scope::default())
+            .scalar(expr, &scope)
             .and_then(|value| value.exact())
     }
 
@@ -108,7 +120,7 @@ impl Tube<'_, '_> {
                     Domain::Interval { lo, hi, .. } => {
                         self.expr(lo, binders)?;
                         self.expr(hi, binders)?;
-                        self.exact(lo).zip(self.exact(hi))
+                        self.exact_in(lo, binders).zip(self.exact_in(hi, binders))
                     }
                     Domain::Family(_) => None,
                 };

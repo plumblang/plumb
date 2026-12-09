@@ -783,12 +783,13 @@ pub(super) fn lookup_table<'a, T: Field>(
         env,
         &eval,
         |index, inner| {
-            let truth =
-                match guard_truth(predicate, true, ev.cx.guard_scan, &|e| eval(ev, e, &inner)) {
-                    Ok(truth) => truth,
-                    Err(EvalError::Unresolved(_)) => None,
-                    Err(error) => return Err(error),
-                };
+            let truth = match guard_truth(predicate, true, ev.cx.guard_scan(), &|e| {
+                eval(ev, e, &inner)
+            }) {
+                Ok(truth) => truth,
+                Err(EvalError::Unresolved(_)) => None,
+                Err(error) => return Err(error),
+            };
             if truth == Some(true) {
                 selected = Some(inner);
             }
@@ -819,7 +820,7 @@ pub(super) fn table_fold<'a, T: Field>(
     eval: impl Fn(&Ev<'a>, &Expr, &Env<T>) -> EvalResult<T>,
 ) -> EvalResult<T> {
     let product = op == "prod";
-    let mut errors = GuardScan::new(ev.cx.guard_scan);
+    let mut errors = GuardScan::new(ev.cx.guard_scan());
     let mut acc: Option<T> = None;
     let mut incomplete = None;
     let mut combine = |term: EvalResult<T>| -> EvalResult<()> {
@@ -832,7 +833,7 @@ pub(super) fn table_fold<'a, T: Field>(
                 });
             }
             Err(error @ EvalError::Domain(_)) => return Err(error),
-            Err(error) if ev.cx.guard_scan => errors.record(error),
+            Err(error) if ev.cx.guard_scan() => errors.record(error),
             Err(error) => {
                 incomplete.get_or_insert(error);
             }
@@ -993,12 +994,23 @@ pub(super) fn root_slope_integral<T: Field>(
     // Rebinding cannot tell whether a deferred let carries a derivative until the let is read.
     (!env.delayed.is_empty() || env.map(Field::rebind::<V>).is_none()).then(|| {
         cx.root_slope_used_quadrature.set(true);
-        T::leibniz(&a.iv(), &b.iv(), |t| {
+        let before_steps = cx.steps.get();
+        let panel_calls = Cell::new(0u64);
+        let result = T::leibniz(&a.iv(), &b.iv(), |t| {
+            panel_calls.set(panel_calls.get() + 1);
             let mut local = env.clone();
             local.insert(var.to_string(), t);
-            eval(&local)
+            let saved = cx.steps.replace(0);
+            let out = eval(&local);
+            cx.steps.set(saved);
+            out
         })
-        .unwrap_or_else(|| Err(domain()))
+        .unwrap_or_else(|| Err(domain()));
+        cx.steps.set(before_steps.saturating_add(panel_calls.get()));
+        if cx.steps.get() > cx.step_limit {
+            return Err(cx.work_limit(cx.steps_exhausted()));
+        }
+        result
     })
 }
 
@@ -1023,11 +1035,16 @@ pub(super) fn root_value<T: Field>(
     let scalar = env.map(Field::rebind).ok_or_else(unsupported)?;
     let jets = env.map(Field::rebind).ok_or_else(unsupported)?;
     let integrals = cx.graph_integrals.empty_like();
+    let before_root_steps = cx.steps.get();
+    let root_samples = Cell::new(0u64);
     let sample = |x| {
+        root_samples.set(root_samples.get() + 1);
         let mut local = scalar.clone();
         local.insert(var.to_owned(), V::new(Real::from_interval(x)));
         let outer = cx.root_integrals.replace(Some(integrals.clone()));
+        let saved_steps = cx.steps.replace(0);
         let value = residual(&local);
+        cx.steps.set(saved_steps);
         cx.root_integrals.replace(outer);
         value.and_then(V::into_real).map(|value| value.iv())
     };
@@ -1083,6 +1100,9 @@ pub(super) fn root_value<T: Field>(
         },
     )
     .map_err(|e| {
+        if let crate::num::RootFailure::Domain(e) = e {
+            return EvalError::Domain(format!("certified_root: {e}"));
+        }
         if let Some(error) = invalid_residual.into_inner() {
             return error;
         }
@@ -1094,19 +1114,33 @@ pub(super) fn root_value<T: Field>(
         {
             return error;
         }
-        let crate::num::RootFailure::Uncertified(e) = e else {
-            return EvalError::WorkLimit(crate::num::ROOT_WORK_LIMIT_DETAIL.into());
-        };
-        let detail = format!("certified_root: {e}");
-        // Parameter widths affect the error classification only. Reading them on a successful
-        // solve would prevent reuse of a root whose residual and bracket need only local bindings.
-        if uncertain_parameters() || !lo.is_point() || !hi.is_point() || env.has_interval() {
-            EvalError::Unresolved(detail)
-        } else {
-            EvalError::Domain(detail)
+        match e {
+            crate::num::RootFailure::WorkLimit => {
+                EvalError::WorkLimit(crate::num::ROOT_WORK_LIMIT_DETAIL.into())
+            }
+            crate::num::RootFailure::Domain(e) => EvalError::Domain(format!("certified_root: {e}")),
+            crate::num::RootFailure::Uncertified(e) => {
+                let detail = format!("certified_root: {e}");
+                // Parameter widths affect the error classification only. Reading them on a successful
+                // solve would prevent reuse of a root whose residual and bracket need only local bindings.
+                if uncertain_parameters() || !lo.is_point() || !hi.is_point() || env.has_interval()
+                {
+                    EvalError::Unresolved(detail)
+                } else {
+                    EvalError::Domain(detail)
+                }
+            }
         }
-    })?;
-    lift(Real::from_interval(root))
+    });
+    cx.steps.set(
+        before_root_steps
+            .max(cx.steps.get())
+            .saturating_add(root_samples.get()),
+    );
+    if cx.steps.get() > cx.step_limit {
+        return Err(cx.work_limit(cx.steps_exhausted()));
+    }
+    lift(Real::from_interval(root?))
 }
 
 // Cancel a literal radian factor before lifting a coefficient to an interval or jet.
@@ -2449,7 +2483,7 @@ pub struct Ctx<'a> {
     pub integrals: RefCell<IntegralCache>,
     #[doc(hidden)]
     pub graph_integrals: super::consistency::IntegralMemo,
-    pub(super) guard_scan: bool,
+    guard_scan: Cell<bool>,
     /// Guard scans also enclose integrals and roots by certified evaluation, not only rectangles.
     pub(super) guard_refinement: bool,
     graph_quadrature: bool,
@@ -2492,7 +2526,7 @@ impl Ctx<'_> {
             model_coordinates: BTreeMap::new(),
             integrals: RefCell::new(BTreeMap::new()),
             graph_integrals: Default::default(),
-            guard_scan: false,
+            guard_scan: Cell::new(false),
             guard_refinement: false,
             graph_quadrature: false,
             memo: RefCell::new(BTreeMap::new()),
@@ -2546,10 +2580,29 @@ impl Ctx<'_> {
         self.memo.get_mut().clear();
     }
 
+    pub(super) fn guard_scan(&self) -> bool {
+        self.guard_scan.get()
+    }
+
+    pub(super) fn set_guard_scan(&self, on: bool) {
+        self.guard_scan.set(on);
+    }
+
+    pub(super) fn without_guard_scan<R>(&self, f: impl FnOnce() -> R) -> R {
+        struct Restore<'a>(&'a Cell<bool>, bool);
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                self.0.set(self.1);
+            }
+        }
+        let _restore = Restore(&self.guard_scan, self.guard_scan.replace(false));
+        f()
+    }
+
     /// The evaluation modes a memoized value depends on besides its call.
     pub(super) fn modes(&self) -> (bool, bool, bool) {
         (
-            self.guard_scan,
+            self.guard_scan.get(),
             self.graph_quadrature,
             self.differentiating_root.get(),
         )
@@ -2568,7 +2621,7 @@ impl Ctx<'_> {
     }
 
     pub(super) fn work_limit(&self, detail: String) -> EvalError {
-        if self.guard_scan {
+        if self.guard_scan.get() {
             EvalError::DefGuard(DefGuardFailure {
                 violated: false,
                 retry: false,
@@ -2827,13 +2880,13 @@ impl<'e> Ev<'e> {
     ) -> EvalResult<T> {
         match &expr.kind {
             ExprKind::Array(items) => array(GuardScan::values(
-                self.cx.guard_scan,
+                self.cx.guard_scan(),
                 items.iter().map(|item| eval(self, item, env)),
             )?),
             ExprKind::Subscript { base, index } => {
                 let base_value = eval(self, base, env);
                 let (value, index) = GuardScan::operands(
-                    self.cx.guard_scan,
+                    self.cx.guard_scan(),
                     base_value.as_ref().map_err(Clone::clone),
                     || {
                         let index = eval(self, index, env)?
@@ -2932,7 +2985,7 @@ impl<'e> Ev<'e> {
             }
             Ok(x)
         });
-        let inputs = GuardScan::operands(self.cx.guard_scan, x, || {
+        let inputs = GuardScan::operands(self.cx.guard_scan(), x, || {
             let bound = call
                 .bound
                 .map(|e| Ok::<_, EvalError>(real(eval(e)?, y_scale)?.iv()))
@@ -2941,7 +2994,7 @@ impl<'e> Ev<'e> {
             Ok(bound)
         });
         let ((grid, _, y_scale), (x, bound)) =
-            GuardScan::operands(self.cx.guard_scan, grid, || inputs)?;
+            GuardScan::operands(self.cx.guard_scan(), grid, || inputs)?;
         let enclosure = grid.enclose(&x, bound.as_ref())?;
         self.cx
             .record_interpolation(&grid, bound.as_ref(), &enclosure);

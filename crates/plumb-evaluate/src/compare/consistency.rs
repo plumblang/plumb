@@ -434,9 +434,10 @@ pub(super) fn scan_accept_guards(
     compare: &ResolvedCompare,
     accepts: &[&Expr],
 ) -> Run<()> {
-    let mut scan = Ctx::new(ctx.program);
+    let scan = Ctx::new(ctx.program);
+    let mut scan = scan;
     scan.set_globals(ctx.globals().clone());
-    scan.guard_scan = true;
+    scan.set_guard_scan(true);
     let one = UnitScale::one();
     let globals = ctx
         .globals()
@@ -465,7 +466,7 @@ fn certify_def_domains(
 ) -> Run<()> {
     let scan = |values: &[Interval], refined: bool| {
         let mut cx = Ctx::new(program).with_rows(rows.len());
-        cx.guard_scan = true;
+        cx.set_guard_scan(true);
         cx.guard_refinement = refined;
         let globals = params
             .values(values)
@@ -482,6 +483,9 @@ fn certify_def_domains(
     };
     // Integrals and roots a rectangle leaves too loose to decide a guard get certified evaluation.
     let refined_scan = |values: &[Interval]| match scan(values, false) {
+        Err(EvalError::DefGuard(failure)) if failure.exhausted && !failure.violated => {
+            Err(Halt::WorkLimit(failure.detail))
+        }
         Err(EvalError::DefGuard(failure)) if !failure.violated => match scan(values, true) {
             Err(EvalError::DefGuard(failure)) if failure.exhausted && !failure.violated => {
                 Err(Halt::WorkLimit(failure.detail))
@@ -491,7 +495,11 @@ fn certify_def_domains(
         result => Ok(result),
     };
     if let Some(witness) = &params.witness {
-        refined_scan(witness)??;
+        match refined_scan(witness)? {
+            Ok(()) => {}
+            Err(EvalError::DefGuard(failure)) if !failure.violated => {}
+            Err(error) => return Err(error.into()),
+        }
     }
     let cap = SearchCap::ValidatedBoxes;
     let mut pending = VecDeque::from([params.outer.clone()]);
@@ -1464,7 +1472,7 @@ impl<'a> Prediction<'a> {
     ) -> EvalResult<T> {
         let row = &self.run.rows[self.row];
         let mut binders = Env::new();
-        let mut errors = GuardScan::new(ctx.guard_scan);
+        let mut errors = GuardScan::new(ctx.guard_scan());
         let coordinates = row.coordinate_binders(self.arm)?;
         for (index, b) in self.arm.binders.iter().enumerate() {
             let value = match coordinates.get(index).copied().flatten() {
@@ -2468,7 +2476,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
         }
         // A descendant can replace an inherited parameter with a definition.
         let def = root.defs.get(name).ok_or_else(unbound)?;
-        let mut errors = GuardScan::new(self.ev.cx.guard_scan);
+        let mut errors = GuardScan::new(self.ev.cx.guard_scan());
         let bound = self.arguments(
             def.params.iter().map(|param| param.name.text.as_str()),
             &[],
@@ -2555,7 +2563,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             } => self.eval(operand, env)?.neg().ok_or_else(super::domain),
             ExprKind::Binary { op, lhs, rhs } => {
                 let (a, b) =
-                    GuardScan::operands(self.ev.cx.guard_scan, self.eval(lhs, env), || {
+                    GuardScan::operands(self.ev.cx.guard_scan(), self.eval(lhs, env), || {
                         self.eval(rhs, env)
                     })?;
                 match op {
@@ -2568,7 +2576,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 }
                 .ok_or_else(super::domain)
             }
-            ExprKind::Deriv { body, .. } if self.ev.cx.guard_scan => {
+            ExprKind::Deriv { body, .. } if self.ev.cx.guard_scan() => {
                 let mut errors = GuardScan::new(true);
                 errors.visit(self.eval(body, env))?;
                 errors.finish(super::eval_calculus(
@@ -2590,7 +2598,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 yes,
                 no,
                 env,
-                self.ev.cx.guard_scan,
+                self.ev.cx.guard_scan(),
                 |e, inner| self.eval_refined(e, inner),
             ),
             ExprKind::Let { var, value, body } => {
@@ -2616,7 +2624,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     env,
                     Some(self.calculus_globals(&Env::new())),
                 );
-                if !self.ev.cx.guard_scan {
+                if !self.ev.cx.guard_scan() {
                     return result;
                 }
                 match result {
@@ -2661,7 +2669,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 var,
                 over,
                 body,
-            } if self.ev.cx.guard_scan
+            } if self.ev.cx.guard_scan()
                 && matches!(op.dotted().as_str(), "integral" | "certified_root") =>
             {
                 self.scan_range(op.dotted() == "integral", &var.text, over, body, env)
@@ -2732,7 +2740,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let inner = self.nested(theory, None)?;
         let cx = self.ev.cx;
         let eval = || {
-            super::check_def_guard(def, cx.guard_scan, |expr| inner.eval(expr, args))?;
+            super::check_def_guard(def, cx.guard_scan(), |expr| inner.eval(expr, args))?;
             inner.eval(&def.body, args)
         };
         let stable = T::stable_definitions(cx)
@@ -2833,7 +2841,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
     fn call(&self, path: &Path, args: &[Arg], env: &Env<T>, explicit: bool) -> EvalResult<T> {
         let ev = &self.ev;
         let p = &ev.cx.program.resolved;
-        let mut errors = GuardScan::new(ev.cx.guard_scan);
+        let mut errors = GuardScan::new(ev.cx.guard_scan());
         if let Some(role) = path.role_ref() {
             let (owner, arm) = ev.role_arm(role)?;
             let bound = if explicit {
@@ -2901,7 +2909,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     return value;
                 }
                 let values = GuardScan::values(
-                    ev.cx.guard_scan,
+                    ev.cx.guard_scan(),
                     args.iter().map(|arg| self.eval(&arg.value, env)),
                 );
                 return errors
@@ -2950,7 +2958,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let evaluated = args
             .iter()
             .map(|arg| self.ev.eval_argument(arg, |e| self.eval(e, env)));
-        let values = if self.ev.cx.guard_scan {
+        let values = if self.ev.cx.guard_scan() {
             evaluated.collect()
         } else {
             super::strict_values(evaluated)?
@@ -3021,22 +3029,25 @@ impl<'a, T: Field> GraphEval<'a, T> {
             return Ok(coarse);
         }
         // The body was scanned over the whole range above; certified evaluation only narrows the value.
-        let refined = if integral {
-            self.integral(var, over, body, env)
-        } else {
-            self.root(var, over, body, env)
-        };
-        match (
-            refined.ok().as_ref().and_then(T::constant),
-            coarse.constant(),
-        ) {
-            (Some(refined), Some(rectangle)) => {
-                let narrowed = refined.iv().intersection(&rectangle.iv()).ok_or_else(|| {
-                    EvalError::Domain(crate::num::QuadratureFailure::INCONSISTENT_DETAIL.into())
-                })?;
-                T::lift(&Real::from_interval(narrowed)).ok_or_else(super::domain)
+        let refined = self.ev.cx.without_guard_scan(|| {
+            if integral {
+                self.integral(var, over, body, env)
+            } else {
+                self.root(var, over, body, env)
             }
-            _ => Ok(coarse),
+        });
+        match refined {
+            Err(EvalError::WorkLimit(detail)) => Err(self.ev.cx.work_limit(detail)),
+            Ok(value) => match (value.constant(), coarse.constant()) {
+                (Some(refined), Some(rectangle)) => {
+                    let narrowed = refined.iv().intersection(&rectangle.iv()).ok_or_else(|| {
+                        EvalError::Domain(crate::num::QuadratureFailure::INCONSISTENT_DETAIL.into())
+                    })?;
+                    T::lift(&Real::from_interval(narrowed)).ok_or_else(super::domain)
+                }
+                _ => Ok(coarse),
+            },
+            Err(_) => Ok(coarse),
         }
     }
 
@@ -3605,7 +3616,13 @@ impl<'a> Residuals<'a> {
                 Ok(predictions) => predictions,
                 Err(error) => {
                     if self.at.iter().all(Interval::is_point) {
-                        self.joint.rejection.borrow_mut().get_or_insert(error);
+                        let mut slot = self.joint.rejection.borrow_mut();
+                        if slot.is_none()
+                            || (matches!(error, EvalError::WorkLimit(_))
+                                && !matches!(slot.as_ref(), Some(EvalError::WorkLimit(_))))
+                        {
+                            *slot = Some(error);
+                        }
                     }
                     return None;
                 }
@@ -5801,12 +5818,15 @@ impl<'s, 'a> BoxSearch<'s, 'a> {
             taylor::Escalation::Excluded(joint) => Some(joint),
             taylor::Escalation::Undecided(_) => None,
         };
+        let mut tightened = false;
         if let Some(joint) = enclose(self.root) {
             if joint.lo > *lower {
                 *lower = joint.lo;
+                tightened = true;
             }
             if joint.hi < *upper {
                 *upper = joint.hi;
+                tightened = true;
             }
         }
         if margin.budget.barely_rejects(lower)
@@ -5822,10 +5842,13 @@ impl<'s, 'a> BoxSearch<'s, 'a> {
             && leaves > *lower
         {
             *lower = leaves;
+            tightened = true;
         }
-        kernel
-            .measures
-            .insert("search.margin_recovery".into(), "taylor_model".into());
+        if tightened {
+            kernel
+                .measures
+                .insert("search.margin_recovery".into(), "taylor_model".into());
+        }
     }
 }
 
@@ -6213,7 +6236,8 @@ fn validated_consistency<'a>(
         });
     }
     params.certify_nonempty(&cx, plan.theory, search)?;
-    if let (Some(margin), Some(lo), Some(hi)) = (&margin, &mut lower, &mut upper)
+    if !check.fixed
+        && let (Some(margin), Some(lo), Some(hi)) = (&margin, &mut lower, &mut upper)
         && margin.budget.barely_rejects(lo)
     {
         check.recover_margin(kernel, margin, lo, hi);

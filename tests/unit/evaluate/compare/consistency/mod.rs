@@ -2710,4 +2710,82 @@ compare agreement : located ~ engine
         }
         assert_eq!(unwitnessed.disposition, witnessed.disposition);
     }
+
+    #[test]
+    fn guard_refinement_certifies_root_over_integral_without_discarding_leibniz() {
+        // A guard invoking certified_root over an integral whose slope needs Leibniz refinement.
+        let source = r#"
+role demo : Dimensionless
+measurement obs : demo as Dimensionless {
+  value 1.25
+  noise gaussian(sigma = 0.25)
+}
+def guarded_root(a : Dimensionless) : Dimensionless
+  when certified_root(x in range(1/2, 2), integral(t in range(0, 1), exp(a * x * t)) - 2) > 1
+  = certified_root(x in range(1/2, 2), integral(t in range(0, 1), exp(a * x * t)) - 2)
+theory model {
+  a : Dimensionless
+  predict demo = guarded_root(a)
+}
+compare agreement : obs ~ model.demo
+  at a in [1, 1]
+  accept chi2 <= 4
+  by consistency_graph
+"#;
+        assert_eq!(run(source).disposition.class_key(), "compared");
+    }
+
+    #[test]
+    fn exact_search_midpoint_witness_and_rejection_diagnostics_work() {
+        // Restricted theory with a bounded systematic solved via the midpoint witness fallback.
+        let witness_src = r#"
+role demo : Dimensionless
+bounded shift : abs(delta) <= 2
+measurement obs : demo as Dimensionless {
+  value 0
+  noise gaussian(sigma = 1)
+  shared shift along 1
+}
+theory model {
+  x : Dimensionless
+  where x >= -1
+  predict demo = x + 3
+}
+compare agreement : obs ~ model.demo
+  at x in [-1, 1]
+  accept chi2 <= 1
+  by consistency_graph
+"#;
+        let finding = run(witness_src);
+        assert_eq!(finding.disposition.class_key(), "systematics_limited");
+
+        // When exact-search points hit a domain error at an indivisible point, report the cause.
+        let domain_src = r#"
+role demo : Dimensionless
+measurement obs : demo as Dimensionless {
+  value 0
+  noise gaussian(sigma = 1)
+}
+theory model {
+  x : Dimensionless
+  predict demo = sqrt(x - 2)
+}
+compare agreement : obs ~ model.demo
+  at x = 0
+  accept chi2 <= 1
+  by consistency_graph
+"#;
+        let finding = run(domain_src);
+        assert!(
+            matches!(
+                finding.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::DomainViolation,
+                    ref detail,
+                    ..
+                } if detail.contains("square root")
+            ),
+            "{finding:?}"
+        );
+    }
 }

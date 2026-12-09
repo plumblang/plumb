@@ -2022,8 +2022,36 @@ compare collision_box: sample ~ collision witness t = -1 accept chi2 <= 1 by con
     check_clean(&report);
     let pass = disposition(&report, "shadow_pass");
     assert_eq!(pass.class_key(), "compared", "{pass:?}");
-    unresolved(disposition(&report, "shadow_fail"), "`capped`");
-    unresolved(disposition(&report, "collision_box"), "`guarded`");
+    assert!(
+        matches!(
+            disposition(&report, "shadow_fail"),
+            Disposition::Evaluated {
+                outcome: Outcome::Unresolved {
+                    reason: UnresolvedReason::WorkLimit,
+                    detail,
+                }
+            } if detail.contains("max_validated_boxes")
+                && detail.contains("domain guard")
+                && detail.contains("`capped`")
+        ),
+        "{:?}",
+        disposition(&report, "shadow_fail"),
+    );
+    assert!(
+        matches!(
+            disposition(&report, "collision_box"),
+            Disposition::Evaluated {
+                outcome: Outcome::Unresolved {
+                    reason: UnresolvedReason::WorkLimit,
+                    detail,
+                }
+            } if detail.contains("max_validated_boxes")
+                && detail.contains("domain guard")
+                && detail.contains("`guarded`")
+        ),
+        "{:?}",
+        disposition(&report, "collision_box"),
+    );
 }
 
 #[test]
