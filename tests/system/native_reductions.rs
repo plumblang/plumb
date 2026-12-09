@@ -1,3 +1,4 @@
+use crate::support::Case;
 use plumb::domain::{ConflictKind, Disposition, Outcome, RefusalReason, factor::IntervalBound};
 use plumb::evaluate::num::{q_from_str, q_zero};
 use plumb::runner::{RunOptions, default_std_root, lock_dir, run_check};
@@ -264,4 +265,84 @@ fit pin_des: des_dovekie_split_sn ~ linear(dovekie_summary_design)
         ),
         "{refusal:?}"
     );
+}
+
+const PRECISION_REPLAY: &str = r#"
+role dovekie_replay.equation: mag
+artifact equation_rows: Axes from "rows.json"
+artifact reordered_rows: Axes from "reordered.json"
+artifact bins: Axes from "bins.json"
+artifact design: CSV from "design.csv" axes bins, equation_rows layout matrix
+artifact response: FITS from "response.fits" axes equation_rows
+artifact released_precision: FITS from "precision.fits" axes equation_rows, equation_rows
+measurement distance_equations: Vector[equation_rows, mag] {
+  value response
+  noise gaussian(precision = released_precision)
+}
+fit survey_split: distance_equations ~ linear(design) as q
+  emit (level: dovekie_replay.equation = q["level"] + 40 mag)
+  by validated_gls
+"#;
+
+fn replay_axis(ids: &[&str]) -> Vec<u8> {
+    let items: Vec<_> = ids
+        .iter()
+        .map(|id| serde_json::json!({"id": id, "role": "dovekie_replay.equation", "unit": "mag", "coordinate": ""}))
+        .collect();
+    serde_json::to_vec(&serde_json::json!({
+        "schema_version": "plumb.axis_manifest/v1", "id": "rows", "items": items
+    }))
+    .unwrap()
+}
+
+fn fits_image(shape: &[usize], values: &[f64]) -> Vec<u8> {
+    let mut cards = vec![
+        "SIMPLE  = T".to_owned(),
+        "BITPIX  = -64".to_owned(),
+        format!("NAXIS   = {}", shape.len()),
+    ];
+    cards.extend(
+        shape
+            .iter()
+            .rev()
+            .enumerate()
+            .map(|(i, n)| format!("NAXIS{:<3}= {n}", i + 1)),
+    );
+    cards.push("END".to_owned());
+    let mut bytes: Vec<u8> = cards
+        .iter()
+        .flat_map(|c| format!("{c:<80}").into_bytes())
+        .collect();
+    bytes.resize(2880, b' ');
+    bytes.extend(values.iter().flat_map(|v| v.to_be_bytes()));
+    bytes.resize(bytes.len().div_ceil(2880) * 2880, 0);
+    bytes
+}
+
+fn precision_replay(source: &str, precision: [f64; 9]) -> Case {
+    Case::inline("replay.plumb", source)
+        .with_artifact("equation_rows", replay_axis(&["r0", "r1", "r2"]))
+        .with_artifact("reordered_rows", replay_axis(&["r1", "r0", "r2"]))
+        .with_artifact("bins", replay_axis(&["level"]))
+        .with_artifact("design", b"1,1,1\n".to_vec())
+        .with_artifact("response", fits_image(&[3], &[0.1, 0.2, 0.3]))
+        .with_artifact("released_precision", fits_image(&[3, 3], &precision))
+}
+
+#[test]
+fn precision_replay_refuses_an_indefinite_or_misaligned_released_precision() {
+    let spd = [2., 1., 0., 1., 2., 1., 0., 1., 2.];
+    precision_replay(PRECISION_REPLAY, spd)
+        .check()
+        .assert_class("survey_split", "compared");
+    precision_replay(PRECISION_REPLAY, [1., 2., 0., 2., 1., 0., 0., 0., 1.])
+        .check()
+        .assert_blocked("survey_split", RefusalReason::NonPositiveDefiniteCovariance);
+    let misaligned = PRECISION_REPLAY.replace(
+        "axes equation_rows, equation_rows",
+        "axes reordered_rows, reordered_rows",
+    );
+    precision_replay(&misaligned, spd)
+        .check()
+        .assert_blocked("survey_split", RefusalReason::AxisMismatch);
 }
