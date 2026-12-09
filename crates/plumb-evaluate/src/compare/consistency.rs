@@ -2818,7 +2818,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             None => std::borrow::Cow::Owned(shape()),
         };
         Some(format!(
-            "{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}|{:?}|{}|{shape}|{}",
+            "{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}|{:?}|{}|{shape}|{arguments:?}",
             def.name.text,
             def.body.span,
             theory.map(|t| &t.name),
@@ -2830,7 +2830,6 @@ impl<'a, T: Field> GraphEval<'a, T> {
             self.ev.cell_scale.pi_pow,
             self.ev.cx.modes(),
             crate::num::interval_bits(),
-            arguments.join(","),
         ))
     }
 
