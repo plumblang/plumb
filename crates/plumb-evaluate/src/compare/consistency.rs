@@ -461,10 +461,12 @@ fn certify_def_domains(
     program: &ElaboratedProgram,
     params: &Parameters,
     rows: &[Prediction<'_>],
+    search: &SearchBudget,
 ) -> Run<()> {
-    let scan = |values: &[Interval]| {
+    let scan = |values: &[Interval], refined: bool| {
         let mut cx = Ctx::new(program).with_rows(rows.len());
         cx.guard_scan = true;
+        cx.guard_refinement = refined;
         let globals = params
             .values(values)
             .map(|(name, value)| (name, V::new(value)))
@@ -478,26 +480,37 @@ fn certify_def_domains(
             _ => Ok(()),
         }
     };
+    // Integrals and roots a rectangle leaves too loose to decide a guard get certified evaluation.
+    let refined_scan = |values: &[Interval]| match scan(values, false) {
+        Err(EvalError::DefGuard(failure)) if !failure.violated => match scan(values, true) {
+            Err(EvalError::DefGuard(failure)) if failure.exhausted && !failure.violated => {
+                Err(Halt::WorkLimit(failure.detail))
+            }
+            result => Ok(result),
+        },
+        result => Ok(result),
+    };
     if let Some(witness) = &params.witness {
-        scan(witness)?;
+        refined_scan(witness)??;
     }
+    let cap = SearchCap::ValidatedBoxes;
     let mut pending = VecDeque::from([params.outer.clone()]);
     let mut inconclusive = None;
+    let mut exhausted = false;
     let mut splits = 0;
     while let Some(panel) = pending.pop_front() {
-        match scan(&panel) {
+        match refined_scan(&panel)? {
             Ok(()) => {}
             Err(EvalError::DefGuard(failure)) if !failure.violated => {
-                // Start refining when arithmetic failed to produce an enclosure.
-                // A narrower enclosure can still be too loose to decide the predicate.
-                if (failure.retry || splits > 0)
-                    && splits < SearchCap::ValidatedBoxes.spec().1
-                    && let Some(children) = split_box(&panel, &params.outer)
-                {
-                    pending.extend(children);
-                    splits += 1;
-                } else {
-                    inconclusive.get_or_insert(failure);
+                match split_box(&panel, &params.outer) {
+                    Some(children) if splits < search.limit(cap) => {
+                        pending.extend(children);
+                        splits += 1;
+                    }
+                    children => {
+                        exhausted |= children.is_some();
+                        inconclusive.get_or_insert(failure);
+                    }
                 }
             }
             Err(EvalError::DefGuard(failure)) if splits > 0 => {
@@ -510,6 +523,11 @@ fn certify_def_domains(
         }
     }
     match inconclusive {
+        Some(failure) if exhausted => Err(Halt::WorkLimit(format!(
+            "{}: {}",
+            search.exhausted(cap, splits).detail(),
+            failure.detail
+        ))),
         Some(failure) => Err(Halt::DefGuard(failure)),
         None => Ok(()),
     }
@@ -2974,7 +2992,28 @@ impl<'a, T: Field> GraphEval<'a, T> {
         } else {
             range
         };
-        errors.finish(result.ok_or_else(super::domain))
+        let coarse = errors.finish(result.ok_or_else(super::domain))?;
+        if !self.ev.cx.guard_refinement {
+            return Ok(coarse);
+        }
+        // The body was scanned over the whole range above; certified evaluation only narrows the value.
+        let refined = if integral {
+            self.integral(var, over, body, env)
+        } else {
+            self.root(var, over, body, env)
+        };
+        match (
+            refined.ok().as_ref().and_then(T::constant),
+            coarse.constant(),
+        ) {
+            (Some(refined), Some(rectangle)) => {
+                let narrowed = refined.iv().intersection(&rectangle.iv()).ok_or_else(|| {
+                    EvalError::Domain(crate::num::QuadratureFailure::INCONSISTENT_DETAIL.into())
+                })?;
+                T::lift(&Real::from_interval(narrowed)).ok_or_else(super::domain)
+            }
+            _ => Ok(coarse),
+        }
     }
 
     fn root(&self, var: &str, over: &Expr, body: &Expr, env: &Env<T>) -> EvalResult<T> {
@@ -6368,7 +6407,7 @@ fn evaluate<'k>(
                     .map(|&row| Prediction::for_row(run, row, plan))
             })
             .collect::<Run<Vec<_>>>()?;
-        certify_def_domains(kernel.prog, &parameters, &rows)?;
+        certify_def_domains(kernel.prog, &parameters, &rows, search)?;
     }
     let validated = super::validated::needed(&runs)
         || (joint.is_some() && runs.iter().map(|r| r.selected.len()).sum::<usize>() > 64);

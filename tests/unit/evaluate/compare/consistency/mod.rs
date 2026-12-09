@@ -2606,4 +2606,108 @@ compare agreement : obs ~ M
         assert_eq!(finding.measures["conflict_cores.complete"], "false");
         assert!(!finding.measures["conflict_core"].is_empty());
     }
+
+    fn unresolved_detail(finding: &Finding, expected: UnresolvedReason) -> String {
+        match &finding.disposition {
+            Disposition::Evaluated {
+                outcome: Outcome::Unresolved { reason, detail },
+            } if *reason == expected => detail.clone(),
+            other => panic!("expected unresolved {expected:?}, found {other:?}"),
+        }
+    }
+
+    // (e^theta - 1) / theta exceeds 3/2 theta on [19/10, 21/10], though enclosures over
+    // [19/10, 2] cannot show it, and stays below 3 until just above 19/10.
+    const GUARDED_INTEGRAL: &str = r#"
+role demo : Dimensionless
+measurement obs : demo as Dimensionless {
+  value 2
+  noise gaussian(sigma = 1)
+}
+def gain(theta : Dimensionless) : Dimensionless when integral(t in range(0, 1), exp(theta * t)) > 3/2 * theta = theta
+theory model {
+  theta : Dimensionless
+  predict demo = gain(theta)
+}
+compare agreement : obs ~ model.demo
+  at theta in [19/10, 21/10]
+  accept chi2 <= 1
+  by consistency_graph
+"#;
+
+    #[test]
+    fn guard_refinement_certifies_integral_guards_over_split_boxes() {
+        assert_eq!(run(GUARDED_INTEGRAL).disposition.class_key(), "compared");
+
+        let cap = SearchCap::ValidatedBoxes;
+        let search = SearchBudget::default().with_limit(cap, 1).unwrap();
+        let exhausted = run_with_budget(GUARDED_INTEGRAL, &search);
+        let detail = unresolved_detail(&exhausted, UnresolvedReason::WorkLimit);
+        assert!(detail.contains(cap.name()), "{detail}");
+        assert!(
+            detail.contains("domain guard could not be certified for `gain`"),
+            "{detail}"
+        );
+
+        let partly_false = run(&GUARDED_INTEGRAL.replace("> 3/2 * theta", "> 3"));
+        let detail = unresolved_detail(&partly_false, UnresolvedReason::BoundTooLoose);
+        assert!(
+            detail.contains("domain guard failed for `gain` in a subbox of the outer domain"),
+            "{detail}"
+        );
+    }
+
+    #[test]
+    fn guard_refinement_covers_the_slsn_period_box_with_or_without_a_witness() {
+        let source = r#"
+import std.astronomy.supernovae.slsn_magnetar
+role probe.phase : d
+measurement located : probe.phase as d {
+  value 32.98 d
+  noise gaussian(sigma = 0.1 d)
+}
+theory engine {
+  period : ms
+  predict probe.phase = slsn_certified_phase(period, 1e14 gauss, 5 Msun, 10000 km/s, 0.1 cm^2/g, 6000 K)
+}
+compare agreement : located ~ engine
+  at period in [1.9 ms, 2.1 ms]
+  accept chi2 <= 4
+  by consistency_graph
+"#;
+        let cap = SearchCap::ValidatedBoxes;
+        let search = SearchBudget::default().with_limit(cap, 2).unwrap();
+        let mut store = MemoryStore::default();
+        store.pin_path(plumb::stdlib::STD_ARTIFACT_SEAL, "");
+        for (path, bytes) in plumb::stdlib::std_artifacts() {
+            store.insert_hashed(
+                format!("{}{path}", plumb::stdlib::STD_ARTIFACT_PREFIX),
+                bytes,
+            );
+        }
+        let run = |source: &str| {
+            let prepared = plumb::check::prepare(
+                &[SourceFile::new("network.plumb", source)],
+                &plumb::syntax::resolve::std_modules(),
+                &store,
+                None,
+            )
+            .unwrap();
+            evaluate_consistency_graph_with_budget(
+                &prepared.program,
+                &prepared.program.resolved.compares["agreement"],
+                &search,
+            )
+        };
+        // A supplied point is certified first, but never stands in for the whole period box.
+        let unwitnessed = run(source);
+        let witnessed = run(&source.replace(
+            "at period in [1.9 ms, 2.1 ms]",
+            "at period in [1.9 ms, 2.1 ms]\n  witness period = 2 ms",
+        ));
+        for finding in [&unwitnessed, &witnessed] {
+            unresolved_detail(finding, UnresolvedReason::WorkLimit);
+        }
+        assert_eq!(unwitnessed.disposition, witnessed.disposition);
+    }
 }

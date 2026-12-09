@@ -53,7 +53,9 @@ numeric literals count toward audit complexity.
 
 Use `def f(x) when x > 0 = 1 / x` to declare a definition's domain.
 A guard proved false gives `blocked domain_violation`. If Plumb cannot
-certify the guard over the input range, it gives `unresolved bound_too_loose`.
+certify the guard over the input range, it gives `unresolved bound_too_loose`,
+or `unresolved work_limit` once `consistency_graph` has split the box
+`max_validated_boxes` times.
 A parameter typed `Function[Dimensionless, Dimensionless]` takes a definition
 by name, such as `def apply(f: Function[Dimensionless, Dimensionless], x) = f(x)`
 called as `apply(sq, 3)`. Plumb checks the call as its written-out form.

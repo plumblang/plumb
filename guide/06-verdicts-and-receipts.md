@@ -55,8 +55,9 @@ outcomes (for example, a strict open bound whose optimum lies on the boundary).
 
 A definition's `when` guard is checked on the inputs to the call. A guard proved
 false yields `blocked domain_violation`. A guard that Plumb cannot certify over
-the input range yields `unresolved bound_too_loose`. The detail names the guarded
-definition. In an audit, a blocked comparison contributes to `incomplete`, and
+the input range yields `unresolved bound_too_loose`, or `unresolved work_limit`
+when `consistency_graph` runs out of `max_validated_boxes` splitting the box.
+The detail names the guarded definition. In an audit, a blocked comparison contributes to `incomplete`, and
 an unresolved comparison contributes to `unresolved`.
 
 ## Save and inspect a receipt

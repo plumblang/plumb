@@ -444,7 +444,13 @@ definitions, predicates, and predictions. A guard proved false produces
 the input range, it reports `unresolved bound_too_loose`. For example, a
 comparison can remain unresolved when its parameter box straddles a guard
 boundary even though a proposed witness satisfies the guard. Narrow the input
-range or use an `if` branch that establishes the required bound.
+range or use an `if` branch that establishes the required bound. In a
+`consistency_graph` comparison, Plumb tightens integrals and certified roots in
+an undecided guard and then splits the parameter box. A guard proved false on
+part of the box reports `unresolved bound_too_loose` for that subbox, and a box
+that still needs splitting after `max_validated_boxes` subboxes reports
+`unresolved work_limit`. A supplied witness never replaces this check over the
+whole box.
 
 A `def ... when` guard checks each call. A rule's [`valid when` clause](#rule--reviewed-role-to-role-maps) checks the input roles supplied to that rule.
 

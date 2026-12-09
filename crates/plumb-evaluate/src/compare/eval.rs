@@ -63,6 +63,7 @@ pub(super) fn eval_calculus<T: Field>(
         Some((violated, detail)) => EvalError::DefGuard(DefGuardFailure {
             violated,
             retry: false,
+            exhausted: false,
             detail,
         }),
         None => domain(),
@@ -308,6 +309,8 @@ pub(super) fn guard_truth<T: Field>(
 pub struct DefGuardFailure {
     pub violated: bool,
     pub retry: bool,
+    /// An evaluation limit, not the guard's enclosure, left it undecided.
+    pub exhausted: bool,
     pub detail: String,
 }
 
@@ -378,14 +381,15 @@ pub(super) fn check_def_guard<T: Field>(
     let Some(guard) = &def.guard else {
         return Ok(());
     };
-    let (violated, retry) = match guard_truth(guard, false, scan, &eval) {
+    let (violated, retry, exhausted) = match guard_truth(guard, false, scan, &eval) {
         Ok(Some(true)) => return Ok(()),
-        Ok(Some(false)) => (true, false),
+        Ok(Some(false)) => (true, false, false),
         Err(err @ (EvalError::DefGuard(_) | EvalError::UnavailableStatistic(_))) => {
             return Err(err);
         }
-        Err(_) => (false, scan),
-        Ok(None) => (false, false),
+        Err(EvalError::WorkLimit(_)) => (false, scan, true),
+        Err(_) => (false, scan, false),
+        Ok(None) => (false, false, false),
     };
     let status = if violated {
         "failed"
@@ -395,6 +399,7 @@ pub(super) fn check_def_guard<T: Field>(
     Err(EvalError::DefGuard(DefGuardFailure {
         violated,
         retry,
+        exhausted,
         detail: format!("domain guard {status} for `{}`", def.name.text),
     }))
 }
@@ -2445,6 +2450,8 @@ pub struct Ctx<'a> {
     #[doc(hidden)]
     pub graph_integrals: super::consistency::IntegralMemo,
     pub(super) guard_scan: bool,
+    /// Guard scans also enclose integrals and roots by certified evaluation, not only rectangles.
+    pub(super) guard_refinement: bool,
     graph_quadrature: bool,
     pub(super) memo: RefCell<BTreeMap<String, V>>,
     pub(super) differentiating_root: Cell<bool>,
@@ -2486,6 +2493,7 @@ impl Ctx<'_> {
             integrals: RefCell::new(BTreeMap::new()),
             graph_integrals: Default::default(),
             guard_scan: false,
+            guard_refinement: false,
             graph_quadrature: false,
             memo: RefCell::new(BTreeMap::new()),
             differentiating_root: Cell::new(false),
@@ -2564,6 +2572,7 @@ impl Ctx<'_> {
             EvalError::DefGuard(DefGuardFailure {
                 violated: false,
                 retry: false,
+                exhausted: true,
                 detail: format!("domain guard certification incomplete: {detail}"),
             })
         } else {
