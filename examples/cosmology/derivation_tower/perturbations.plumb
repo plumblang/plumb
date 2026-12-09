@@ -1,3 +1,7 @@
+-- Certified in this file: matter-era growing-mode limit (Lean), small-tau series barrier and
+-- contraction bounds, ODE growth-rate surrogate (ode_residual), tau range, and f sigma_8 error bounds.
+-- Premised: the running-vacuum background (ontology.cand.running_vacuum) and synchronous-gauge
+-- linear growth equation (regime.cand.rvm_linear_growth) from action.plumb.
 import cosmology.derivation_tower.background
 import cosmology.derivation_tower.growth_checks (rvm_fsigma8_shift_limit)
 import std.cosmology.lss.growth (gamma_gr_limit)

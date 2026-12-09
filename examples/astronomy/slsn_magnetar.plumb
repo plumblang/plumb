@@ -1,3 +1,8 @@
+-- Certified in this file: peak-phase brackets and phase-error magnitude slopes for the 2 ms,
+-- 5 ms and energetic-ejecta engines, dipole power, photosphere slopes, and Inserra decline checks.
+-- Premised: the magnetar/diffusion model (slsn_magnetar_model, including regime.slsn_unimodal_peak),
+-- Inserra Table 2/3 photometry and fixed 0.33 mag scatter (stat.inserra_fixed_population_scatter),
+-- and the external Simpson reference values (benchmark.synthetic_slsn_magnetar_400_simpson).
 import std.astronomy.supernovae.slsn_magnetar
 import std.astronomy.supernovae.slsne (
     inserra_peak_decline_fit,

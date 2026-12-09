@@ -1,8 +1,10 @@
 import std.math.quadrature
 
 -- Late flat CPL distance for 0 < z <= 2.33, with no radiation in this kernel.
--- The ellipse for [1, 1+z] is a contraction of the ellipse for [1, 3.33]
--- about 1, so convexity puts every shorter-panel ellipse inside this one.
+-- Certified in this file: the filled-ellipse modulus bound on |E^2|, the rounded GL8 moment
+-- defects and the resulting per-redshift error bound.
+-- Premised: math.bernstein_chebyshev_moments (std.math.quadrature); the ellipse for [1, 1+z]
+-- contracts the [1, 3.33] ellipse about 1, so convexity puts every shorter-panel ellipse inside it.
 def ellipse_radius = 1.9
 
 def ellipse_centre = (3.33 + 1) / 2
