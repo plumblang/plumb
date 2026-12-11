@@ -5030,8 +5030,8 @@ struct LoweredGoal<'a> {
 impl<'a> Checker<'a> {
     fn run(&self, measures: &mut Measures) -> Disposition {
         let method = self.claim.method.name.text.as_str();
-        if method == "surrogate_certificate" {
-            return self.surrogate_certificate(measures);
+        if method == "ode_enclosure" {
+            return self.ode_enclosure(measures);
         }
         if !matches!(
             method,

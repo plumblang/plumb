@@ -1,4 +1,4 @@
-//! `surrogate_certificate`: a claim about the solution an `ode` premise certifies, read as
+//! `ode_enclosure`: a claim about the solution an `ode` premise certifies, read as
 //! `<premise>.<state>(t, p, ...)`. Each read becomes the surrogate of the piece containing `t` plus
 //! an offset bounded by that piece's error bound, and the claim is then an interval enclosure over
 //! the offsets. Reads of one state at the same arguments share one offset, because they are one
@@ -37,11 +37,11 @@ struct Reading<'o> {
 }
 
 impl<'a> Checker<'a> {
-    pub(super) fn surrogate_certificate(&self, measures: &mut Measures) -> Disposition {
+    pub(super) fn ode_enclosure(&self, measures: &mut Measures) -> Disposition {
         let Goal::Prop(goal) = &self.claim.goal else {
             return blocked(
                 RefusalReason::Unsupported,
-                "surrogate_certificate takes a proposition about certified ODE states",
+                "ode_enclosure takes a proposition about certified ODE states",
             );
         };
         let expand = self.expand();
@@ -132,7 +132,7 @@ impl Tube<'_, '_> {
             Prop::Holds(expr) => self.expr(expr, binders),
             _ => Err(Box::new(blocked(
                 RefusalReason::Unsupported,
-                "surrogate_certificate takes `forall` boxes around a comparison",
+                "ode_enclosure takes `forall` boxes around a comparison",
             ))),
         }
     }

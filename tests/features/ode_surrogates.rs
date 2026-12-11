@@ -703,25 +703,25 @@ fn a_certified_surrogate_discharges_the_error_premise_of_a_comparison() {
 // The certified solution at t = 1 is exp(-k) within decay_error: decay_hat(1, 0.75) = 0.4723667...
 const CERTIFIED_READS: &str = r#"
 claim survival_over_box: forall k in [0.5, 1], 0.36 < numeric.decay_surrogate.y(1, k) < 0.61
-  by surrogate_certificate
+  by ode_enclosure
 claim survival_within_error: 0.47225 < numeric.decay_surrogate.y(1, 0.75) < 0.47248
-  by surrogate_certificate
+  by ode_enclosure
 claim survival_read_twice: forall k in [0.7, 0.8], numeric.decay_surrogate.y(1, k) * numeric.decay_surrogate.y(1, k) < 0.25
-  by surrogate_certificate
+  by ode_enclosure
 claim survival_beyond_surrogate: 0.4723 < numeric.decay_surrogate.y(1, 0.75)
-  by surrogate_certificate
+  by ode_enclosure
 claim survival_after_interval: numeric.decay_surrogate.y(2, 0.75) > 0
-  by surrogate_certificate
+  by ode_enclosure
 claim survival_outside_box: forall k in [0.4, 1], numeric.decay_surrogate.y(1, k) > 0
-  by surrogate_certificate
+  by ode_enclosure
 claim survival_at_varying_time: forall s in [0, 1], numeric.decay_surrogate.y(s, 0.75) > 0.4
-  by surrogate_certificate
+  by ode_enclosure
 claim survival_at_unenclosed_time: forall s in [0, exp(-1)], numeric.decay_surrogate.y(s, 0.75) > 0
-  by surrogate_certificate
+  by ode_enclosure
 "#;
 
 #[test]
-fn a_claim_reads_the_solution_a_cited_surrogate_certificate_bounds() {
+fn a_claim_reads_the_solution_a_cited_ode_enclosure_bounds() {
     let report = check(
         &[SourceFile::new(
             "main.plumb",
@@ -769,14 +769,14 @@ fn a_claim_reads_the_solution_a_cited_surrogate_certificate_bounds() {
     for (claim, wanted) in [
         (
             "claim c: numeric.decay_surrogate.y(1, 0.75) > 0\n  by interval_enclosure\n",
-            "only a `surrogate_certificate` claim",
+            "only an `ode_enclosure` claim",
         ),
         (
-            "claim c: decay_hat(1, 0.75) > 0\n  by surrogate_certificate\n",
+            "claim c: decay_hat(1, 0.75) > 0\n  by ode_enclosure\n",
             "reads no certified ODE state",
         ),
         (
-            "claim c: numeric.decay_surrogate.y(1) > 0\n  by surrogate_certificate\n",
+            "claim c: numeric.decay_surrogate.y(1) > 0\n  by ode_enclosure\n",
             "takes `t` and then `k`",
         ),
     ] {
@@ -800,9 +800,9 @@ fn a_claim_reads_the_solution_a_cited_surrogate_certificate_bounds() {
 
 const RENAMED_READS: &str = r#"
 claim survival_beyond_shadowed_bound: forall decay_error in [0, 0], 0.4723 < numeric.decay_surrogate.y(1, 0.75)
-  by surrogate_certificate
+  by ode_enclosure
 claim survival_with_captured_surrogate: forall decay_hat in [0, 1], numeric.decay_surrogate.y(1, 0.75) > 0
-  by surrogate_certificate
+  by ode_enclosure
 "#;
 
 #[test]
@@ -842,27 +842,27 @@ assumption numeric.decay_open : NumericalApproximation "The polynomial stays wit
 assumption numeric.decay_negative : NumericalApproximation "A negative error bound."
   states forall k in [0.5, 1], ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= -0.0001
 claim half_life_read: forall k in [0.5, 1], 0.5 < numeric.decay_surrogate.y(0.5 / k, k) < 0.7
-  by surrogate_certificate
+  by ode_enclosure
 claim late_read_beyond_error: forall k in [0.5, 1], numeric.decay_pieces.y(1 + 0.5 / k, k) > 0.15
-  by surrogate_certificate
+  by ode_enclosure
 claim half_life_after_interval: forall k in [0.5, 1], numeric.decay_surrogate.y(0.6 / k, k) > 0
-  by surrogate_certificate
+  by ode_enclosure
 claim shadowed_time: forall late in [0.2, 0.3], numeric.decay_surrogate.y(late, 0.75) > 0.7
-  by surrogate_certificate
+  by ode_enclosure
 claim across_knot: forall s in [0.5, 1.5], numeric.decay_pieces.y(s, 0.75) > 0.05
-  by surrogate_certificate
+  by ode_enclosure
 claim across_knot_beyond_late_error: forall s in [0.5, 1.5], numeric.decay_pieces.y(s, 0.75) > 0.3
-  by surrogate_certificate
+  by ode_enclosure
 claim at_knot: numeric.decay_pieces.y(1, 0.75) > 0.47
-  by surrogate_certificate
+  by ode_enclosure
 claim across_gap: forall s in [0.5, 1.6], numeric.decay_gap.y(s, 0.75) > 0
-  by surrogate_certificate
+  by ode_enclosure
 claim open_start: numeric.decay_open.y(0, 0.75) > 0
-  by surrogate_certificate
+  by ode_enclosure
 claim after_open_start: numeric.decay_open.y(0.5, 0.75) > 0.68
-  by surrogate_certificate
+  by ode_enclosure
 claim negative_error: numeric.decay_negative.y(0.5, 0.75) > 0.68
-  by surrogate_certificate
+  by ode_enclosure
 "#;
 
 #[test]
@@ -929,14 +929,14 @@ const READ_PREMISE: &str = r#"
 assumption numeric.survival_today : NumericalApproximation "Every certified history has 0.36 < y < 0.61 at t = 1."
   states forall k in [0.5, 1], 0.36 < numeric.decay_surrogate.y(1, k) < 0.61
 claim survival_today discharges numeric.survival_today
-  by surrogate_certificate
+  by ode_enclosure
 claim uses_survival_today : 1 == 1
   assuming numeric.survival_today
   by exact_rational
 "#;
 
 #[test]
-fn a_surrogate_certificate_claim_discharges_a_premise_stated_through_certified_reads() {
+fn an_ode_enclosure_claim_discharges_a_premise_stated_through_certified_reads() {
     let source = format!("{DOWNSTREAM}{READ_PREMISE}");
     let report = check(
         &[SourceFile::new("main.plumb", source.clone())],
@@ -974,7 +974,7 @@ fn another_module_cites_a_certified_solution() {
     fs::write(dir.path().join("certificate.plumb"), CERTIFICATE_MODULE).unwrap();
     fs::write(
         dir.path().join("survival.plumb"),
-        "import certificate\nclaim survival_today: forall k in [0.5, 1], 0.36 < numeric.decay_surrogate.y(1, k) < 0.61\n  expect conditional_result\n  by surrogate_certificate\n",
+        "import certificate\nclaim survival_today: forall k in [0.5, 1], 0.36 < numeric.decay_surrogate.y(1, k) < 0.61\n  expect conditional_result\n  by ode_enclosure\n",
     )
     .unwrap();
     let out = cli(dir.path(), &["--json", "axioms", "survival.plumb"]);
@@ -1787,13 +1787,13 @@ const OPEN_ENDS: &str = r#"
 assumption numeric.open_decay : NumericalApproximation "The polynomial stays within decay_error of exp(-k t) for k above 0.5 and t below 1."
   states forall k in (0.5, 1], ode t in [0, 1) { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= decay_error
 claim inner_box: forall k in [0.6, 1], 0.36 < numeric.open_decay.y(0.5, k) < 0.8
-  by surrogate_certificate
+  by ode_enclosure
 claim inner_box_too_tight: forall k in [0.6, 1], numeric.open_decay.y(0.5, k) > 0.8
-  by surrogate_certificate
+  by ode_enclosure
 claim closed_box: forall k in [0.5, 1], numeric.open_decay.y(0.5, k) > 0
-  by surrogate_certificate
+  by ode_enclosure
 claim open_end: numeric.open_decay.y(1, 0.75) > 0
-  by surrogate_certificate
+  by ode_enclosure
 "#;
 
 #[test]
@@ -1833,7 +1833,7 @@ const NEGATIVE_ERROR: &str = r#"
 assumption numeric.inverted_decay : NumericalApproximation "A misstated error bound."
   states forall k in [0.5, 1], ode t in [0, 1] { y' = -k * y from 1 approx decay_hat(t, k) } residual <= 0.00003, error <= -decay_error
 claim inverted_reading: numeric.inverted_decay.y(1, 0.75) > 1
-  by surrogate_certificate
+  by ode_enclosure
 "#;
 
 #[test]

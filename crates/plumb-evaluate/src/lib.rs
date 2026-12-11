@@ -92,7 +92,7 @@ impl CheckerRegistry {
                 EvidenceMethod::ReviewedAnalytic,
             ),
             (
-                "surrogate_certificate",
+                "ode_enclosure",
                 "Claim: a bound on the solution an ode_residual premise certifies, read at a time and parameter point as the piece's surrogate plus an offset within its error bound, by interval enclosure.",
                 EvidenceMethod::ReviewedAnalytic,
             ),

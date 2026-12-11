@@ -173,7 +173,7 @@ impl Code {
                 "Unit scales are declared only in std.core: one `unit` (or one line of a `units { ... }` block) per built-in symbol, bare for the base units (m, s, kg, A, K, mol, arcsec, mag) and otherwise `= <scale>`, a positive exact rational times an integer power of `pi` built from literals, `pi`, quantities of declared units and std.core conventions."
             }
             Code::MethodGoalMismatch => {
-                "Choose a verification method that accepts this goal shape, such as `exact_scaling` for a scaling invariance. Only a `MathematicalPremise` or `NumericalApproximation` may declare `states` or be discharged. A claim that discharges a premise must prove exactly the proposition the premise states, and only the standard library discharges its own premises. Certified ODE state reads (`<premise>.<state>(...)`) are allowed only in `surrogate_certificate` claims, which must contain at least one."
+                "Choose a verification method that accepts this goal shape, such as `exact_scaling` for a scaling invariance. Only a `MathematicalPremise` or `NumericalApproximation` may declare `states` or be discharged. A claim that discharges a premise must prove exactly the proposition the premise states, and only the standard library discharges its own premises. Certified ODE state reads (`<premise>.<state>(...)`) are allowed only in `ode_enclosure` claims, which must contain at least one."
             }
             Code::DimensionMismatch => {
                 "Check the units and arithmetic so the expression has the physical dimension required by the declaration or comparison."

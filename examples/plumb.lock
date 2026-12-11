@@ -1457,10 +1457,10 @@
     },
     "cosmology.ode_surrogate.quintessence": {
       "path": "cosmology/ode_surrogate/quintessence.plumb",
-      "sha256": "e929c6ccc868162226f1a5b7180b9b99cf29cb8fc2d67011cb09f2a92ac5e560",
-      "byte_length": 6331,
-      "revision": 12,
-      "supersedes": 11,
+      "sha256": "11d43881e1b4f2643926e745fed5aeef379665003859ec89dba7d41730d4fd1c",
+      "byte_length": 6323,
+      "revision": 13,
+      "supersedes": 12,
       "imports": [],
       "artifacts": [
         "data/quintessence.axes.json",

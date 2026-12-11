@@ -2143,7 +2143,7 @@ struct Typer<'p, 'm> {
     memo: &'m mut DefDimensions,
     result_types: BTreeMap<(Option<&'p str>, Span), SignatureType>,
     active: BTreeSet<(String, String)>,
-    /// The certified-state reads in a `surrogate_certificate` claim's goal; `None` elsewhere.
+    /// The certified-state reads in an `ode_enclosure` claim's goal; `None` elsewhere.
     certified_reads: Option<usize>,
     diags: Vec<Diagnostic>,
 }
@@ -2970,11 +2970,11 @@ impl<'p, 'm> Typer<'p, 'm> {
                     Code::MethodGoalMismatch,
                     callee.span,
                     format!(
-                        "`{}` reads the solution that premise `{}` certifies, which only a `surrogate_certificate` claim can read",
+                        "`{}` reads the solution that premise `{}` certifies, which only an `ode_enclosure` claim can read",
                         callee.dotted(),
                         read.premise.name
                     ),
-                    "state the bound in a claim checked `by surrogate_certificate`",
+                    "state the bound in a claim checked `by ode_enclosure`",
                 )),
                 Some(reads) => *reads += 1,
             }
@@ -4827,7 +4827,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
         for claim in self.p.claims.values() {
             let mut scope = Scope::default();
-            let certified = claim.method.name.text == "surrogate_certificate";
+            let certified = claim.method.name.text == "ode_enclosure";
             self.certified_reads = certified.then_some(0);
             match &claim.goal {
                 Goal::Relation {
@@ -4843,7 +4843,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                     Code::MethodGoalMismatch,
                     claim.method.name.span,
                     format!(
-                        "claim `{}` reads no certified ODE state, so `surrogate_certificate` has nothing to certify",
+                        "claim `{}` reads no certified ODE state, so `ode_enclosure` has nothing to certify",
                         claim.name
                     ),
                     "read a state as `<premise>.<state>(t, ...)`, or check the claim `by interval_enclosure`",
@@ -5132,10 +5132,7 @@ const CLAIM_METHODS: &[(&str, &[GoalShape])] = &[
         "interval_enclosure",
         &[GoalShape::Holds, GoalShape::Forall, GoalShape::Relation],
     ),
-    (
-        "surrogate_certificate",
-        &[GoalShape::Holds, GoalShape::Forall],
-    ),
+    ("ode_enclosure", &[GoalShape::Holds, GoalShape::Forall]),
     ("exact_quadrature", &[GoalShape::Holds]),
     (
         "certified_quadrature",

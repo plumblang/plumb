@@ -586,7 +586,7 @@ fn each_open_premise_is_an_unproved_assumption_goal_until_proved() {
             suggested_checkers: vec![
                 "certified_quadrature".into(),
                 "ode_residual".into(),
-                "surrogate_certificate".into(),
+                "ode_enclosure".into(),
                 "interval_enclosure".into(),
                 "lean".into()
             ],
@@ -594,7 +594,7 @@ fn each_open_premise_is_an_unproved_assumption_goal_until_proved() {
     );
     assert_eq!(
         goal.resolution_paths[0].text(),
-        "state a proposition on `numeric.series_cutoff` (`states ...`) and discharge it with certified_quadrature, ode_residual, surrogate_certificate, interval_enclosure, or lean"
+        "state a proposition on `numeric.series_cutoff` (`states ...`) and discharge it with certified_quadrature, ode_residual, ode_enclosure, interval_enclosure, or lean"
     );
     let stated = check(
         &PREMISES.replace(
@@ -609,7 +609,7 @@ fn each_open_premise_is_an_unproved_assumption_goal_until_proved() {
         .unwrap();
     assert_eq!(
         goal.resolution_paths[0].text(),
-        "discharge `numeric.series_cutoff` with certified_quadrature, ode_residual, surrogate_certificate, interval_enclosure, or lean"
+        "discharge `numeric.series_cutoff` with certified_quadrature, ode_residual, ode_enclosure, interval_enclosure, or lean"
     );
     let open = &proved.to_audit_body(None).axiom_summary.open_premise_ids;
     assert_eq!(

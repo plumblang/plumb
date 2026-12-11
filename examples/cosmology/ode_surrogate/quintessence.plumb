@@ -109,7 +109,7 @@ claim present_equation_of_state: forall lam in [lambda_lo, lambda_hi],
         <= w_phi(numeric.quintessence_surrogate.x(0, lam), numeric.quintessence_surrogate.v(0, lam))
         <= -0.85
   expect conditional_result
-  by surrogate_certificate
+  by ode_enclosure
 
 convention omega_phi_error: Dimensionless = 0.00005
 

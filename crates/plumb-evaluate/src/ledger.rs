@@ -25,7 +25,7 @@ enum Work<'p> {
     Judges(&'p [Spanned<Judge>], &'p str, Vec<String>),
     Obligation(&'p str),
     Claim(&'p ResolvedClaim),
-    /// A premise whose certified `ode` solution a `surrogate_certificate` claim reads.
+    /// A premise whose certified `ode` solution an `ode_enclosure` claim reads.
     Certified(&'p ResolvedAssumption, &'p str),
     Compare(&'p ResolvedCompare, Option<Plan<'p>>),
 }
@@ -483,7 +483,7 @@ impl<'p> Closure<'p> {
                     }
                     Goal::Prop(prop) => {
                         out.push(Work::Prop(prop, Vec::new()));
-                        if claim.method.name.text == "surrogate_certificate" {
+                        if claim.method.name.text == "ode_enclosure" {
                             plumb_syntax::ast::proposition_names(
                                 prop,
                                 &mut Vec::new(),

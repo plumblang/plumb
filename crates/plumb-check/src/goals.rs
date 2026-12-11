@@ -108,7 +108,7 @@ fn discharge_checkers(kind: AssumptionKind) -> Option<&'static [&'static str]> {
         AssumptionKind::NumericalApproximation => Some(&[
             "certified_quadrature",
             "ode_residual",
-            "surrogate_certificate",
+            "ode_enclosure",
             "interval_enclosure",
             "lean",
         ]),

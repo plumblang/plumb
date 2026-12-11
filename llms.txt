@@ -84,7 +84,7 @@ states the same proposition, then carry `delta` into a `bounded` systematic that
 the theory's prediction declares: `predict role = s(...) shared surrogate_error
 along 1`. A bounded shift on a prediction is a worst-case range, never variance.
 Read the certified solution in a later claim as `<premise>.<state>(t, p, ...)`
-and check it `by surrogate_certificate`: each read becomes the piece's surrogate
+and check it `by ode_enclosure`: each read becomes the piece's surrogate
 plus an offset within its error bound. `t` may depend on the claim's `forall`
 variables; its enclosure must stay inside the `ode` interval, and across knots
 each `t` reads the earlier piece that contains it.
