@@ -116,7 +116,7 @@ fn independent_ruler_control_and_shared_ppn_lineage() {
 import std.gravity
 
 theory test_coupling {
-  omega : Dimensionless in [100, 100]
+  param omega : Dimensionless in [100, 100]
   predict gravity.scalar_tensor_omega = omega
     assuming regime.unscreened_solar_system, regime.ppn_metric, regime.nariai_matter_era_powerlaw
   predict cosmo.reference_drag_horizon = 150 Mpc
@@ -229,7 +229,7 @@ compare fixed_gr_extraction: planck_2018_rd ~ bd_relief
   accept chi2 <= 9 by consistency_graph
 
 theory calibrated {
-  g
+  param g
   assume regime.flat_lcdm_background, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046
   assume ontology.standard_bbn_recombination, ontology.planck_base_gravity, regime.uniform_pre_drag_g_rescale
   predict cosmo.reference_drag_horizon = planck_2018_rd
@@ -293,7 +293,7 @@ import std.gravity
 
 inference sample: gravity.g_ratio_early = 1.084 +- 0.001
 theory dust {
-  omega
+  param omega
   assume regime.nariai_matter_era_powerlaw
   predict gravity.scalar_tensor_omega = omega
 }
@@ -342,7 +342,7 @@ fn b1913_galactic_box_only_applies_to_intrinsic_decay() {
 import std.orbital
 
 theory apparent_period_drift {
-  pdot
+  param pdot
   assume calibration.b1913_timing_fit
   predict orbital.apparent_pbdot = pdot
 }

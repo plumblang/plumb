@@ -670,12 +670,10 @@ impl Buffer {
         let member_grant = |members: &[plumb_syntax::span::Spanned<Member>]| {
             members
                 .iter()
-                .any(|member| matches!(&member.node, Member::Assume(paths) if has_reference(paths)))
+                .any(|member| matches!(&member.node, Member::Assume(paths) | Member::Relax(paths) if has_reference(paths)))
         };
         if doc.module().items.iter().any(|item| match &item.kind {
-            ItemKind::Theory {
-                without, members, ..
-            } => has_reference(without) || member_grant(members),
+            ItemKind::Theory { members, .. } => member_grant(members),
             ItemKind::Mixin {
                 members,
                 predictions,

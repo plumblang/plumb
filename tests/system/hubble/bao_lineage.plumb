@@ -4,7 +4,7 @@ import std.cosmology.lss.growth
 import std.cosmology.bbn.primordial (calibration.primordial_deuterium_fit)
 
 theory compressed_coordinates {
-  p
+  param p
   assume ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity, regime.planck_free_neff
   predict particle.delta_neff = p
   predict growth.s8 = 0.773

@@ -138,7 +138,7 @@ claim wrong: at_index(1) == 2 m
 measurement near: trace.sample = 4 +- 0.1 m
 measurement far: trace.sample = 6 +- 0.1 m
 theory fitted {
-  key in [0, 10]
+  param key in [0, 10]
   def get(i: Dimensionless): m = at_index(i)
   predict trace.sample = keyed(7, key) + get(key - 1)
 }
@@ -350,7 +350,7 @@ fn an_unconstrained_function_argument_shadows_a_global_definition() {
 def apply(fetch: Function[Dimensionless, Dimensionless]): Dimensionless =
   sum(i in range(0, 1), fetch(i))
 theory alternative {{
-  op: Function[Dimensionless, Dimensionless]
+  param op: Function[Dimensionless, Dimensionless]
   def applied = apply(op)
 }}
 claim probe: alternative.applied == 8
@@ -373,7 +373,7 @@ table cells(plain, other)
   | first => 1, {unused}
 measurement observed: signal = 2 +- 0.1
 theory model {{
-  k in [0, 1]
+  param k in [0, 1]
   predict signal = k / k + {op}(r in cells, r["plain"])
 }}
 compare probe: observed ~ model witness k = 1 accept chi2 <= 1
@@ -450,7 +450,7 @@ fn relation_arguments_must_be_defined_even_when_unused() {
         checked(source(&format!(
             r#"
 theory model {{
-  k in [0, 10]
+  param k in [0, 10]
 }}
 condition equals_one(x: Dimensionless) = 1 == 1
 def discard(x: Dimensionless) = 1
@@ -475,11 +475,11 @@ table cells(key, v)
   | first => 1, 3
 measurement observed: signal = 3 +- 0.1
 theory selected {{
-  k in [0, 2]
+  param k in [0, 2]
   predict signal = lookup(r in cells where r["key"] == 1, deriv(k, r["v"] * k))
 }}
 theory folded {{
-  k in [0, 2]
+  param k in [0, 2]
   predict signal = sum(r in cells, deriv(k, r["v"] * k))
 }}
 compare lookup_check: observed ~ selected at k = 1 accept chi2 <= 0
@@ -510,7 +510,7 @@ measurement fold_expected: signal.folded = 4 +- 0.1
 measurement fold_conflict: signal.folded = 2 +- 0.1
 measurement pinned_zero: signal.constant = 0 +- 0.1
 theory model {{
-  k in [0, 3]
+  param k in [0, 3]
   def scale = k
   predict signal.selected = lookup(r in cells where r["key"] == 1, deriv(k, r["v"] * k))
   predict signal.folded = sum(r in cells, deriv(k, r["v"] * k))
@@ -611,11 +611,11 @@ claim one_plus_indeterminate: forall k in [0, 1/2],
 
 measurement sample: trace.sample = 2 +- 0.1 m
 theory keyed {
-  k in [6, 10]
+  param k in [6, 10]
   predict trace.sample = lookup(r in readings where r["host"] == k and r["bin"] == 1, r["distance"])
 }
 theory indexed {
-  k in [-1, 3]
+  param k in [-1, 3]
   predict trace.sample = readings[k]["distance"]
 }
 condition invalid_threshold(x: m) = 2 * x + readings[-1]["distance"] <= 1 m
@@ -725,7 +725,7 @@ table source_scale(amplitude)
 table scales(key, amplitude)
   | r => 0, source_scale[0]["amplitude"]
 theory model {{
-  k in [1, 2]
+  param k in [1, 2]
   def scale = k
   predict signal = integral(z in range(0, 1), exp(z) * {access}) / (exp(1) - 1)
 }}
@@ -1025,11 +1025,11 @@ role signal: Dimensionless
 measurement sample: signal = 2 +- 0.1
 def amplitude(k: Dimensionless) = {access}
 theory indexed {{
-  k in [0, 1]
+  param k in [0, 1]
   predict signal = integral(t in range(0, 1), amplitude(k) + 0 * exp(t))
 }}
 theory smooth {{
-  k in [0, 1]
+  param k in [0, 1]
   predict signal = k / k + 1
 }}
 compare boxed: sample ~ indexed at k in [0, 1] witness k = 0 accept chi2 <= 1
@@ -1114,7 +1114,7 @@ table inline_readings(amplitude)
   | first => model.scale
 measurement observed: signal = 2 +- 0.1
 theory model {
-  k in [1, 2]
+  param k in [1, 2]
   def scale = k
   predict signal = inline_readings[0]["amplitude"]
 }
@@ -1138,7 +1138,7 @@ claim duplicate: forall k in [2, 4],
 role signal: Dimensionless
 measurement observed: signal = 2 +- 0.1
 theory model {
-  k in [2, 4]
+  param k in [2, 4]
   predict signal = lookup(r in samples where r["H"] < 2 or r["H"] == k, r["B"])
 }
 compare duplicate_prediction: observed ~ model accept chi2 <= 1
@@ -1186,7 +1186,7 @@ fn supports_checks_power_domains_and_uses_theory_bounds() {
 table cells(k)
   | first => -1
 theory model {
-  k in [1, 10]
+  param k in [1, 10]
 }
 condition trivial(x: Dimensionless) = 1 == 1
 condition nonneg(x: Dimensionless) = x >= 0
@@ -1217,7 +1217,7 @@ fn specialized_supports_preserves_inline_cells() {
 table cells(v)
   | only => model.scale
 theory model {
-  k in [1, 10]
+  param k in [1, 10]
   def scale = k
   def indexed = cells[0]["v"]
   def keyed = lookup(r in cells where 1 == 1, r["v"])
@@ -1237,7 +1237,7 @@ fn unused_theory_parameter_preserves_univariate_proof() {
     checked(source(
         r#"
 theory model {
-  k in [1, 10]
+  param k in [1, 10]
 }
 condition positive() = forall x in [0, 2], x*x - 2*x + 2 > 0
 claim positive_with_unused_parameter: model supports positive()
@@ -1289,7 +1289,7 @@ fn specialized_supports_differentiates_cells_and_binds_scalar_arguments() {
 table cells(v)
   | only => model.scale
 theory model {{
-  k in [1, 10]
+  param k in [1, 10]
   def scale = k
   def slope = deriv(k, {cell})
 }}
@@ -1390,7 +1390,7 @@ claim discarded_bad_cell: forall y in [1, 2], deriv(y, one(bad[0]["v"] ^ (1 / 4)
     checked(source(&format!(
         r#"{common}
 theory model {{
-  k in [1, 10]
+  param k in [1, 10]
   def slope = deriv(k, first(k, k * k))
 }}
 condition unit_slope(m: Theory) = m.slope == 1

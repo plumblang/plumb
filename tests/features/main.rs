@@ -17,6 +17,7 @@ mod math_identifiers;
 mod non_rect_and_multi_coord;
 mod ode_surrogates;
 mod open_goals;
+mod overrides_and_hitting_sets;
 mod quantified_quadrature;
 mod role_coordinates;
 mod scaled_columns;
@@ -25,7 +26,6 @@ mod selected_observations;
 mod table_primitives;
 mod taylor_escalation;
 mod theory_composition;
-mod variants_and_hitting_sets;
 mod vectors_and_interpolation;
 
 fn cli(dir: &std::path::Path, args: &[&str]) -> std::process::Output {

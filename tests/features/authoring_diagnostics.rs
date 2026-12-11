@@ -339,7 +339,7 @@ fn authoring_diagnostics_keep_codes_and_suggest_concrete_fixes() {
             "did you mean `reference`?",
         ),
         (
-            "theory fixed { amplitude }\nclaim sanity: fixed.amplitud == 1 by exact_rational",
+            "theory fixed { param amplitude }\nclaim sanity: fixed.amplitud == 1 by exact_rational",
             Code::UnresolvedName,
             "did you mean `fixed.amplitude`?",
         ),

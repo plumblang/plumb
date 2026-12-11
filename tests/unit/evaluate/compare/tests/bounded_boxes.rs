@@ -101,8 +101,8 @@ measurement vertical: probe.vertical = 0 +- 2 {
   shared common along 1
 }
 theory trial {
-  x
-  y
+  param x
+  param y
   predict probe.horizontal = x
   predict probe.vertical = y
 }

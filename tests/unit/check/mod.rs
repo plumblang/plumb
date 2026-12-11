@@ -47,7 +47,7 @@ measurement anchor : demo.a as Dimensionless {
 }
 
 theory level {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict demo.a = theta
   predict demo.b = theta
 }
@@ -266,7 +266,7 @@ measurement stacked : demo.d as mag {
 }
 
 theory offset {
-  mu : mag
+  param mu : mag
   predict demo.d = mu
 }
 
@@ -321,7 +321,7 @@ measurement up_obs : demo.u as Dimensionless {
 }
 
 theory up_level {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict demo.u = theta
 }
 
@@ -344,7 +344,7 @@ measurement down_obs : demo.d as Dimensionless {
 }
 
 theory down_level {
-  phi : Dimensionless
+  param phi : Dimensionless
   predict demo.d = phi
 }
 
@@ -381,7 +381,7 @@ measurement cal_b : demo.cal as Dimensionless {
 convention zero_point : Dimensionless = 100
 
 theory level {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict demo.cal = theta
 }
 
@@ -446,7 +446,7 @@ measurement speed : demo.c as m/s {
 }
 
 theory light {
-  v : m/s
+  param v : m/s
   predict demo.c = v
 }
 
@@ -624,7 +624,7 @@ inference relayed : demo.b as Dimensionless {
 }
 
 theory level {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict demo.b = theta
 }
 
@@ -643,8 +643,8 @@ compare relayed_check : relayed ~ level.demo.b
             )
         );
         let granted = run(&src.replace(
-            "  theta : Dimensionless\n",
-            "  theta : Dimensionless\n  assume ontology.unseen\n",
+            "  param theta : Dimensionless\n",
+            "  param theta : Dimensionless\n  assume ontology.unseen\n",
         ));
         assert_eq!(
             granted.findings["relayed_check"].disposition.class_key(),
@@ -680,8 +680,8 @@ compare relayed_check : relayed ~ level.demo.b
             )
         );
         let granted = run(&conditioned.replace(
-            "theory level {\n  theta : Dimensionless\n",
-            "theory level {\n  theta : Dimensionless\n  assume ontology.unseen\n",
+            "theory level {\n  param theta : Dimensionless\n",
+            "theory level {\n  param theta : Dimensionless\n  assume ontology.unseen\n",
         ));
         assert_eq!(
             granted.findings["downstream_check"].disposition.class_key(),
@@ -726,12 +726,12 @@ measurement obs : demo.rec as Dimensionless {
 }
 
 theory th {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict demo.rec = theta + 0 * aux
 }
 
 theory echo {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict demo.rec = 0 * theta + obs
 }
 

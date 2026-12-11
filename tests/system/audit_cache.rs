@@ -34,8 +34,8 @@ scope cache_demo_scope {
             r#"import referee
 
 theory linear_demo {
-  a : Dimensionless in [0, 30]
-  b : Dimensionless in [0, 30]
+  param a : Dimensionless in [0, 30]
+  param b : Dimensionless in [0, 30]
   predict cache_demo.x = a
   predict cache_demo.y = b
 }
@@ -290,8 +290,8 @@ theory linear_demo {
             r#"import referee
 
 theory linear_demo {
-  a : Dimensionless in [0, 1]
-  b : Dimensionless in [0, 1]
+  param a : Dimensionless in [0, 1]
+  param b : Dimensionless in [0, 1]
   predict cache_demo.x = a
   predict cache_demo.y = b
 }

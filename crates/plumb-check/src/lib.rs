@@ -19,15 +19,15 @@ use plumb_evaluate::graph::{check_cycles, derived_upstreams};
 use plumb_evaluate::lean::{LeanEvidence, evaluate_lean_claim};
 use plumb_evaluate::linalg::CertificateSession;
 use plumb_evaluate::roles::{
-    compare_carries_ontology, effective_theory_grants, standalone_bridge_grants,
+    check_relaxations, compare_carries_ontology, standalone_bridge_grants,
 };
 use plumb_syntax::ast::{ItemKind, Member, Module};
-use plumb_syntax::diag::{Code, Diagnostic, Severity};
+use plumb_syntax::diag::{Diagnostic, Severity};
 use plumb_syntax::elab::{
     ArtifactLookup, DeclaredJudges, DefDimensions, check_epistemics, recheck_parity_compares,
     sort_diagnostics,
 };
-use plumb_syntax::ir::{ElaboratedProgram, ResolvedProgram, expectation_matches, symbol_id};
+use plumb_syntax::ir::{ElaboratedProgram, ResolvedProgram, expectation_matches};
 use plumb_syntax::parser::{Parse, UnitSymbols};
 use plumb_syntax::resolve::{WitnessScope, resolve_program, std_modules};
 use plumb_syntax::span::FileId;
@@ -969,9 +969,6 @@ impl ParsedProgram {
         let mut def_dims = DefDimensions::new();
         let (mut elaborated, mut elab_diags) =
             elaborate_with_dims(resolved, all_sources, store, &mut def_dims);
-        diagnostics.extend(plumb_evaluate::roles::check_variant_relaxations(
-            &elaborated,
-        ));
         diagnostics.append(&mut elab_diags);
         if diagnostics.iter().any(|d| {
             d.severity == Severity::Error && d.code != plumb_syntax::diag::Code::InvalidDataArtifact
@@ -1019,7 +1016,7 @@ fn elaborate_with_dims(
     let (mut program, mut diagnostics) =
         plumb_syntax::elab::elaborate_with_dims(resolved, sources, store, def_dims);
     diagnostics.extend(plumb_evaluate::compare::check_emissions(&mut program));
-    check_withholding(&program, &mut diagnostics);
+    diagnostics.extend(check_relaxations(&program));
     check_epistemics(
         &program,
         standalone_bridge_grants,
@@ -1028,40 +1025,6 @@ fn elaborate_with_dims(
     );
     sort_diagnostics(&mut diagnostics);
     (program, diagnostics)
-}
-
-fn check_withholding(program: &ElaboratedProgram, diags: &mut Vec<Diagnostic>) {
-    let p = &program.resolved;
-    for child in p
-        .theories
-        .values()
-        .filter(|theory| !theory.without.is_empty())
-    {
-        let Some(parent) = child
-            .extends
-            .as_ref()
-            .and_then(|(key, _)| p.theories.get(key))
-        else {
-            continue;
-        };
-        let available = effective_theory_grants(program, parent);
-        for path in &child.without {
-            let assumption = path.dotted();
-            if p.assumptions.contains_key(&assumption)
-                && !available.contains(&symbol_id(p, &assumption))
-            {
-                diags.push(Diagnostic::syntax_error(
-                    Code::UnresolvedName,
-                    path.span,
-                    format!(
-                        "cannot withhold `{assumption}`: theory `{}` does not grant it",
-                        parent.name
-                    ),
-                    "withhold a premise from one of the parent's effective grants",
-                ));
-            }
-        }
-    }
 }
 
 fn check_witness(

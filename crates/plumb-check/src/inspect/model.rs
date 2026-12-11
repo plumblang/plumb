@@ -61,14 +61,12 @@ pub struct Theory {
     pub id: Id,
     pub name: String,
     pub extends: Option<Id>,
-    pub variant: bool,
     pub parameters: Vec<Member>,
     pub definitions: Vec<Member>,
     pub predictions: Vec<Member>,
     pub constraints: Vec<Id>,
     pub assumes: Vec<Id>,
     pub relaxed: Vec<Id>,
-    pub without: Vec<Id>,
     pub premises: BTreeSet<Id>,
     pub unresolved: BTreeMap<String, String>,
 }
@@ -510,7 +508,6 @@ pub enum Relation {
     Inherits,
     Specializes,
     Overrides,
-    Withdraws,
     Relaxes,
     Includes,
     Reads,
@@ -572,7 +569,6 @@ impl Relation {
                 Self::Contains
                     | Self::Extends
                     | Self::Overrides
-                    | Self::Withdraws
                     | Self::Relaxes
                     | Self::Supersedes
                     | Self::Produces

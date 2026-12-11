@@ -43,8 +43,9 @@ scope frozen {
                 ("in [0, 1]", "", "blocked"),
                 ("", "assume regime.fit", "blocked"),
             ] {
-                let candidate =
-                    format!("theory proposal {{ x {bounds}\n {grant}\n predict demo.shift = x }}");
+                let candidate = format!(
+                    "theory proposal {{ param x {bounds}\n {grant}\n predict demo.shift = x }}"
+                );
                 let report = audit_with_modules(
                     &[SourceFile::new("candidate.plumb", &candidate)],
                     &libraries,
@@ -209,7 +210,7 @@ measurement edge: test.signal {
     fn endpoint_conflicts_are_evidence_alongside_gaussian_conflict_cores() {
         let scope = r#"
 theory reference {
-  x in [0, 4]
+  param x in [0, 4]
   predict test.first = x
   predict test.second = x
   predict test.signal = 2
@@ -224,7 +225,7 @@ scope frozen {
         let library = format!("{ENDPOINT_SCOPE_DATA}{scope}");
         let report = audit_endpoint_scope(
             &library,
-            "theory proposal extends reference { predict test.second = 4 }",
+            "theory proposal extends reference { override predict test.second = 4 }",
         );
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.status, AuditStatus::Contradicted);
@@ -246,9 +247,9 @@ scope frozen {
         let accommodated = audit_endpoint_scope(
             &library,
             r#"theory proposal extends reference {
-  step in [0, 4]
-  predict test.second = x + step
-  predict test.signal = 1
+  param step in [0, 4]
+  override predict test.second = x + step
+  override predict test.signal = 1
 }"#,
         );
         let summary = accommodated.audit_summary.unwrap();
@@ -423,7 +424,7 @@ inference rd_summary : cosmo.rd = 147 +- 1 {
             assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
             report.findings["frozen::rd_block"].clone()
         };
-        let theory = "theory proposal {\n  rd in [140, 155]\n  predict cosmo.rd = rd\n  predict cosmo.theta = rd / 147\n}";
+        let theory = "theory proposal {\n  param rd in [140, 155]\n  predict cosmo.rd = rd\n  predict cosmo.theta = rd / 147\n}";
         let ignored = run(referee, &format!("import std.deeper\n{theory}"));
         assert!(
             matches!(&ignored.disposition, Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), .. } if req == "ontology.early"),
@@ -509,7 +510,7 @@ scope referee {
   check solar_fit: solar accept chi2 <= 1
 }
 "#;
-        let candidate = "theory proposal {\n  omega : Dimensionless in [0, 1]\n  predict native.omega = omega\n}";
+        let candidate = "theory proposal {\n  param omega : Dimensionless in [0, 1]\n  predict native.omega = omega\n}";
         let file = SourceFile::with_id(FileId(1), "referee.plumb", library);
         let canonical = format(&parse(&file).module, &file);
         let file = SourceFile::with_id(FileId(1), "referee.plumb", canonical.clone());
@@ -537,9 +538,9 @@ scope referee {
             report
         };
         let family = format!(
-            "{canonical}\ntheory trusted_base {{\n omega: Dimensionless in [0, 2]\n assume regime.unscreened\n def gain = 1\n predict native.omega = gain * omega\n}}"
+            "{canonical}\ntheory trusted_base {{\n param omega: Dimensionless in [0, 2]\n assume regime.unscreened\n def gain = 1\n predict native.omega = gain * omega\n}}"
         );
-        let child = "theory proposal extends trusted_base {\n omega: Dimensionless in [0, 1]\n predict extra.role = omega\n}";
+        let child = "theory proposal extends trusted_base {\n override param omega: Dimensionless in [0, 1]\n predict extra.role = omega\n}";
         let family = format!("role extra.role: Dimensionless\n{family}");
         assert_eq!(
             run(&family, child).findings["referee::solar_fit"]
@@ -553,7 +554,10 @@ scope referee {
                 .class_key(),
             "conflict"
         );
-        for changed in ["def gain = 2", "predict native.omega = omega"] {
+        for changed in [
+            "override def gain = 2",
+            "override predict native.omega = omega",
+        ] {
             let child = child.replace("predict extra.role = omega", changed);
             assert!(
                 matches!(&run(&family, &child).findings["referee::solar_fit"].disposition,
@@ -770,7 +774,7 @@ scope laboratory {
             let file = SourceFile::new(
                 "point.plumb",
                 format!(
-                    "theory point {{ r in {range}\n predict sample.direct = r\n predict sample.summary = 1 }}"
+                    "theory point {{ param r in {range}\n predict sample.direct = r\n predict sample.summary = 1 }}"
                 ),
             );
             let prepared =
@@ -788,7 +792,7 @@ scope laboratory {
         }
 
         let library = &modules["lab"].text;
-        let source = "theory point { r in [1,11]\n predict sample.direct = r }";
+        let source = "theory point { param r in [1,11]\n predict sample.direct = r }";
         for (observed, supersession) in [
             ("direct", None),
             (
@@ -826,7 +830,7 @@ scope laboratory {
         src.text.push_str("\nmeasurement other : sample.direct = 10 +- 1 {\n supersedes summary when not regime.compressed\n}");
         let file = SourceFile::new(
             "point.plumb",
-            "theory point { r in [9,11]\n predict sample.direct = r\n predict sample.summary = 1 }",
+            "theory point { param r in [9,11]\n predict sample.direct = r\n predict sample.summary = 1 }",
         );
         let prepared =
             plumb::check::prepare(&[file], &ambiguous, &MemoryStore::default(), Some(&audit))
@@ -891,7 +895,7 @@ scope laboratory {
             )]);
             let source = SourceFile::new(
                 "point.plumb",
-                "theory point { r in [9,9]\n predict sample.direct = r\n predict sample.retained = 1\n predict sample.summary = 1 }",
+                "theory point { param r in [9,9]\n predict sample.direct = r\n predict sample.retained = 1\n predict sample.summary = 1 }",
             );
             let prepared =
                 plumb::check::prepare(&[source], &modules, &MemoryStore::default(), Some(&audit))

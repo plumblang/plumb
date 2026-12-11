@@ -41,7 +41,7 @@ scope frozen {
 const CANDIDATE: &str = r#"
 assumption regime.cand.new : RegimeApproximation
 theory proposal {
-  x : Dimensionless in [-10, 10]
+  param x : Dimensionless in [-10, 10]
   assume regime.cand.new
   predict particle.delta = x
     assuming calibration.reviewed
@@ -661,7 +661,7 @@ fn an_external_witness_is_validated_across_blocks_reading_different_parameters()
     );
     let candidate = CANDIDATE.replace(
         "  assume regime.cand.new",
-        "  y : Dimensionless in [-5, 5]\n  assume regime.cand.new",
+        "  param y : Dimensionless in [-5, 5]\n  assume regime.cand.new",
     );
     let candidate = candidate.replace(
         "  assume regime.cand.new",
@@ -1136,7 +1136,7 @@ scope frozen {
 assumption regime.cand.new : RegimeApproximation
 def shift(x) = 0.25 * x + 0.5 - 1 / 2
 theory proposal {
-  x in [-1, 1]
+  param x in [-1, 1]
   assume regime.cand.new
   predict demo = shift(x)
 }"#;
@@ -1181,8 +1181,8 @@ theory proposal {
     let unused = summary(
         &lib.replace("baseline reference", "limit free_parameters <= 1"),
         &candidate.replace(
-            "  x in",
-            "  fudge in [-1, 1]\n  fixed in [2, 1 + 1]\n  x in",
+            "  param x in",
+            "  param fudge in [-1, 1]\n  param fixed in [2, 1 + 1]\n  param x in",
         ),
     );
     assert_eq!(unused.complexity.free_parameters, 2);
@@ -1279,8 +1279,8 @@ scope frozen {
 }"#;
     let candidate = r#"
 theory proposal {
-  x in [-1, 1]
-  y in [-1, 1]
+  param x in [-1, 1]
+  param y in [-1, 1]
   predict late = x
   predict early = y
 }"#;
@@ -1300,8 +1300,8 @@ scope frozen {
 }"#;
     let missing_bridge = r#"
 theory proposal {
-  x in [-1, 1]
-  y in [-1, 1]
+  param x in [-1, 1]
+  param y in [-1, 1]
   predict late = x
 }"#;
     let missing = audit_mem(lib_unconditioned, missing_bridge)
@@ -1321,8 +1321,8 @@ role ratio : Dimensionless
 measurement h0_obs : rate = 70 +- 5 km/s/Mpc {}
 measurement om_obs : ratio = 0.3 +- 0.1 {}
 theory reference {
-  H0 in [60, 80] km/s/Mpc
-  Omega_m in [0.1, 0.5]
+  param H0 in [60, 80] km/s/Mpc
+  param Omega_m in [0.1, 0.5]
   assume baseline.early
   def h_rate() = H0
   predict rate = h_rate()
@@ -1340,9 +1340,9 @@ scope frozen {
     let rd_like = r#"
 assumption ontology.cand.early : PhysicalOntology
 theory proposal extends reference {
-  eps in [0, 0.1]
+  param eps in [0, 0.1]
   assume ontology.cand.early
-  def h_rate() = (1 - eps) * H0
+  override def h_rate() = (1 - eps) * H0
 }"#;
     let ok = summary(rd_like);
     assert_eq!(
@@ -1358,8 +1358,8 @@ theory proposal extends reference {
     let pinned = summary(
         r#"
 theory proposal extends reference {
-  k in [73.04, 73.04]
-  def h_rate() = k * H0
+  param k in [73.04, 73.04]
+  override def h_rate() = k * H0
 }"#,
     );
     assert_eq!(pinned.complexity.free_parameters, 0);
@@ -1369,7 +1369,7 @@ theory proposal extends reference {
     let symmetric = summary(
         r#"
 theory proposal extends reference {
-  def h_rate() = (1 + Omega_m)^-2 * (-0.5) * (-2) * H0
+  override def h_rate() = (1 + Omega_m)^-2 * (-0.5) * (-2) * H0
 }"#,
     );
     assert_eq!(symmetric.complexity.numeric_literals, 0);
@@ -1392,7 +1392,8 @@ theory proposal extends reference {
         ("self_half_sum", "H0 + H0 / 2"),
         ("pi_triple", "(pi + pi + pi) * H0"),
     ] {
-        let src = format!("theory proposal extends reference {{\n  def h_rate() = {body}\n}}");
+        let src =
+            format!("theory proposal extends reference {{\n  override def h_rate() = {body}\n}}");
         let got = summary(&src);
         assert!(
             got.complexity.numeric_literals >= 1,
@@ -1406,7 +1407,7 @@ theory proposal extends reference {
 def two = 1 + 1
 def three = two + 1
 theory proposal extends reference {
-  def h_rate() = three * H0
+  override def h_rate() = three * H0
 }"#,
     );
     assert_eq!(split_defs.complexity.numeric_literals, 1);
@@ -1421,7 +1422,8 @@ theory proposal extends reference {
             2,
         ),
     ] {
-        let src = format!("theory proposal extends reference {{\n  def h_rate() = {body}\n}}");
+        let src =
+            format!("theory proposal extends reference {{\n  override def h_rate() = {body}\n}}");
         let got = summary(&src);
         assert_eq!(
             got.complexity.numeric_literals, expected,
@@ -1435,7 +1437,7 @@ theory proposal extends reference {
         &lib_with_helper,
         r#"
 theory proposal extends reference {
-  def h_rate() = lib_bump(lib_bump(lib_bump(1))) * H0
+  override def h_rate() = lib_bump(lib_bump(lib_bump(1))) * H0
 }"#,
     )
     .audit_summary
@@ -1452,7 +1454,7 @@ fn angle_units_price_only_the_literals_they_scale() {
 role tilt : Dimensionless
 measurement tilt_obs : tilt = 0.5 +- 0.1 {}
 theory reference {
-  a in [0, 1]
+  param a in [0, 1]
   def f() = a
   predict tilt = f()
 }
@@ -1473,7 +1475,8 @@ scope frozen {
         ("(180 deg / 1 rad)^137", 1),
         ("a * (180 deg / 1 rad)^137", 1),
     ] {
-        let candidate = format!("theory proposal extends reference {{\n  def f() = {body}\n}}");
+        let candidate =
+            format!("theory proposal extends reference {{\n  override def f() = {body}\n}}");
         let summary = audit_mem(lib, &candidate).audit_summary.unwrap();
         assert_eq!(summary.complexity.numeric_literals, expected, "{body}");
     }
@@ -1496,7 +1499,7 @@ scope frozen {
         "if fudge > 0 then x else x",
     ] {
         let candidate = format!(
-            "theory proposal {{\n  x in [-1, 1]\n  fudge in [-5, 5]\n  predict demo = {expr}\n}}"
+            "theory proposal {{\n  param x in [-1, 1]\n  param fudge in [-5, 5]\n  predict demo = {expr}\n}}"
         );
         let summary = audit_mem(lib, &candidate).audit_summary.unwrap();
         assert_eq!(summary.unused_parameters, ["fudge"], "{expr}");
@@ -1522,7 +1525,7 @@ scope frozen {
 }"#;
     let candidate = r#"
 theory cand_base {
-  x in [-1, 1]
+  param x in [-1, 1]
   assume calibration.allowed
   predict demo = x
 }
@@ -1548,7 +1551,7 @@ scope frozen {
 }"#;
     let rule_cand = r#"
 theory proposal {
-  x in [-1, 1]
+  param x in [-1, 1]
   assume calibration.allowed
   predict raw = x
 }"#;
@@ -1589,7 +1592,7 @@ scope frozen {
 }"#;
     let candidate = r#"
 theory proposal {
-  x in [-10, 10]
+  param x in [-10, 10]
   predict a = x
   predict b = x
   predict c = x
@@ -1872,7 +1875,7 @@ measurement ladder : local.h0 = 73 +- 1 assuming calibration.sn_universality
 measurement cmb : early.h0 = 67 +- 0.5 {}
 measurement bao : late.shape = 0 +- 1 {}
 theory reference {
-  H0 in [60, 80]
+  param H0 in [60, 80]
   predict local.h0 = H0
   predict early.h0 = H0
   predict late.shape = 0
@@ -1888,7 +1891,7 @@ scope frozen {
 fn predictive_surplus_separates_accommodation_from_consistent() {
     use plumb::domain::{AuditStatus, NextAction};
     let summary = |lib: &str, source: &str| audit_mem(lib, source).audit_summary.unwrap();
-    let knob = "theory proposal extends reference {\n  step in [-10, 10]\n  predict local.h0 = H0 + step\n}";
+    let knob = "theory proposal extends reference {\n  param step in [-10, 10]\n  override predict local.h0 = H0 + step\n}";
 
     // Accommodation: the step only reads an observation of the baseline's conflict core.
     let flagged = summary(SURPLUS_LIBRARY, knob);
@@ -1922,7 +1925,7 @@ fn predictive_surplus_separates_accommodation_from_consistent() {
     // Pass: the same step also moves an observation outside the conflict core.
     let surplus = summary(
         SURPLUS_LIBRARY,
-        &knob.replace("\n}", "\n  predict late.shape = step / 6\n}"),
+        &knob.replace("\n}", "\n  override predict late.shape = step / 6\n}"),
     );
     assert_eq!(
         (surplus.status, surplus.next_action),
@@ -1982,7 +1985,7 @@ measurement bystander: Vector[ax, Dimensionless] { value 0 noise gaussian(sigma 
 theory reference { predict a = 0 predict b = 0 }
 scope frozen { baseline reference check network: problem, bystander accept chi2 <= 1 }
 "#;
-    let candidate = "theory proposal extends reference { k in [-1,1] predict a = 2 predict b = k }";
+    let candidate = "theory proposal extends reference { param k in [-1,1] override predict a = 2 override predict b = k }";
     // At the baseline, problem contributes 4 and every bystander residual is zero.
     // The dense check certifies the block conflict without identifying a minimal core.
     let f = Fixture::new("", candidate);
@@ -2027,7 +2030,7 @@ measurement cmb_early : cosmo.theta = 1 +- 0.01 {
 }
 measurement late : late.h = 0 +- 1 {}
 theory lcdm {
-  rd in [140, 155]
+  param rd in [140, 155]
   assume ontology.lcdm_early
   predict cosmo.rd = rd
   predict cosmo.theta = rd / 147
@@ -2041,7 +2044,7 @@ scope frozen {
 
 const NON_LCDM: &str = r#"
 theory proposal {
-  rd in [140, 155]
+  param rd in [140, 155]
   predict cosmo.rd = rd
   predict cosmo.theta = rd / 147
   predict late.h = 0
@@ -2147,7 +2150,7 @@ role b
 measurement m : a = 0 +- 1 {}
 measurement n : b = 0 +- 1 {}
 theory reference {
-  background in [0,1]
+  param background in [0,1]
   predict a = 0
 }
 scope frozen {
@@ -2158,7 +2161,8 @@ scope other {
   baseline reference
   check distant: n accept chi2 <= 1
 }"#;
-    let candidate = "theory proposal extends reference {\n  shift in [0,1]\n  predict b = shift\n}";
+    let candidate =
+        "theory proposal extends reference {\n  param shift in [0,1]\n  predict b = shift\n}";
     for (value, status) in [
         ("0", AuditStatus::Consistent),
         ("2", AuditStatus::Contradicted),
@@ -2426,8 +2430,8 @@ scope frozen {
 "#;
     let candidate = r#"
 theory proposal {
-  x in [0, 20] m
-  m0 in [-19.6, -19.0] mag
+  param x in [0, 20] m
+  param m0 in [-19.6, -19.0] mag
   predict demo.signal = x
   predict demo.offset = m0
 }

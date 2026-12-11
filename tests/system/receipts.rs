@@ -250,7 +250,7 @@ compare test: x ~ zero accept chi2 <= 9 by gaussian_ldlt
 fn fixed_claim_bindings_are_load_bearing_only_on_conflict() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("fixed.plumb");
-    std::fs::write(&path, "theory t {\n x\n def prediction_x = x\n}\nclaim pass: t.prediction_x == 1\n at x = 1\n by exact_rational\nclaim fails: t.prediction_x == 1\n at x = 2\n by exact_rational").unwrap();
+    std::fs::write(&path, "theory t {\n param x\n def prediction_x = x\n}\nclaim pass: t.prediction_x == 1\n at x = 1\n by exact_rational\nclaim fails: t.prediction_x == 1\n at x = 2\n by exact_rational").unwrap();
     let findings = run_check(
         &path,
         RunOptions {

@@ -3357,7 +3357,7 @@ impl<'e> Ev<'e> {
                 return self.call_def(def, Some(t), vals);
             }
             if let Some(theory) = self.theory.filter(|_| !callee.declaration)
-                && p.variant_parameter(theory, n)
+                && p.parameter_replaces_def(theory, n)
                 && args.is_empty()
             {
                 let value = self
@@ -3402,7 +3402,7 @@ impl<'e> Ev<'e> {
                 let vals = self.bind_params(&def.params, args, env)?;
                 return self.call_def(def, Some(theory), vals);
             }
-            if args.is_empty() && p.variant_parameter(theory, &d.text) {
+            if args.is_empty() && p.parameter_replaces_def(theory, &d.text) {
                 let value = self
                     .cx
                     .globals()
@@ -3419,7 +3419,7 @@ impl<'e> Ev<'e> {
         if env.contains(name)
             || self.theory.is_some_and(|t| {
                 self.cx.program.resolved.reads_parameter(t, name, true)
-                    && !self.cx.program.resolved.variant_parameter(t, name)
+                    && !self.cx.program.resolved.parameter_replaces_def(t, name)
             })
         {
             return Err(format!("local function `{name}` has no callable value").into());

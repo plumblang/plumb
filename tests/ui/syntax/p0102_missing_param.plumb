@@ -1,0 +1,4 @@
+-- expect: P0102 length
+theory sample {
+  length in [1, 2] m
+}

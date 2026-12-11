@@ -3,8 +3,8 @@ import std.astronomy.ladder.same_host (cchp_r24_ceph_minus_trgb, calibration.n42
 import std.astronomy.supernovae.pantheon_plus
 
 theory magnitudes {
-  mb: mag
-  flow: mag
+  param mb: mag
+  param flow: mag
   predict sn.m_b_pantheon_plus = mb
     assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
   predict sn.flow_magnitude = flow

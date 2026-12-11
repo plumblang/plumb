@@ -205,9 +205,9 @@ measurement synth_delta_mu : synth.delta_mu {
 }
 
 theory shifted_cepheid_model {
-  mu_lmc  : mag
-  mu_host : mag
-  M_H_W   : mag
+  param mu_lmc  : mag
+  param mu_host : mag
+  param M_H_W   : mag
   predict synth.wesenheit_lmc = wesenheit_plz(mu_lmc, M_H_W, -3.299 mag, -0.217 mag, 10 d, 0)
   predict synth.wesenheit_host = wesenheit_plz(mu_host, M_H_W, -3.299 mag, -0.217 mag, 10 d, 0)
   predict synth.delta_mu = mu_host - mu_lmc
@@ -245,7 +245,7 @@ measurement cluster_star_3 : synth.cluster_parallax {
 }
 
 theory distant_cluster {
-  mu : mag
+  param mu : mag
   -- One bridge serves all three stars: they record the same role.
   predict synth.cluster_parallax = parallax_from_mu(mu)
 }
@@ -310,8 +310,8 @@ import std.cosmology.flrw (cosmo.hubble_constant)
 import std.astronomy.ladder.parallax (ngc4258_maser, astro.distance_megamaser)
 
 theory double_count_model {
-  H0   : km/s/Mpc
-  d_ng : Mpc
+  param H0   : km/s/Mpc
+  param d_ng : Mpc
   assume calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
   predict cosmo.hubble_constant = H0
   predict astro.distance_megamaser = d_ng
@@ -392,7 +392,7 @@ import std.astronomy.supernovae.shoes_2022 (shoes_2022_h0, calibration.shoes_202
 import std.cosmology.flrw (cosmo.hubble_constant)
 
 theory circular_h0 {
-  scale : Dimensionless
+  param scale : Dimensionless
   assume calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
   predict cosmo.hubble_constant = scale * shoes_2022_h0
 }
@@ -452,9 +452,9 @@ inference bao_hrd : synth.hrd {
 }
 
 theory indirect_triangle {
-  H0   : km/s/Mpc
-  r_d  : Mpc
-  d_ng : Mpc
+  param H0   : km/s/Mpc
+  param r_d  : Mpc
+  param d_ng : Mpc
   assume ontology.early_rd_synth, regime.bao_hrd_synth
   predict synth.h0 = H0
   predict synth.rd = r_d

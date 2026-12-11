@@ -263,9 +263,6 @@ pub(super) fn show(report: &Inspection) {
         for id in &theory.premises {
             println!("  premise {}", name(&nodes, id));
         }
-        for id in &theory.without {
-            println!("  without {}", name(&nodes, id));
-        }
         for id in &theory.relaxed {
             println!("  relaxed {}", name(&nodes, id));
         }

@@ -10,7 +10,7 @@ fn source(binding: &str) -> String {
         "role demo.reading : Dimensionless
 measurement observed : demo.reading = 1 +- 1
 theory proposal {{
-  {binding}
+  param {binding}
   predict demo.reading = (tt(577) + tt(579)) / 2
 }}
 compare reading : observed ~ proposal accept chi2 <= 1 by consistency_graph
@@ -29,7 +29,7 @@ fn range_binding_formats_and_needs_backend_evidence_once() {
     let formatted = format(&parsed.module, &file);
     assert!(
         formatted.contains(
-            "  tt(l in range(576, 580)) from camb.lensed_tt(\n\
+            "  param tt(l in range(576, 580)) from camb.lensed_tt(\n\
              \x20     0.674,\n\
              \x20     0.0224,\n\
              \x20     0.12,\n\
@@ -183,7 +183,7 @@ fn range_binders_stay_in_theories_and_require_a_backend() {
     let report = check(
         &[SourceFile::new(
             "proposal.plumb",
-            format!("mixin spectra {{\n  {binding}\n}}\n"),
+            format!("mixin spectra {{\n  param {binding}\n}}\n"),
         )],
         &MemoryStore::default(),
     );
@@ -197,8 +197,8 @@ fn range_binders_stay_in_theories_and_require_a_backend() {
         report.diagnostics
     );
     for text in [
-        "theory proposal {\n  tt(l in range(576, 580)) : Dimensionless\n}\n".to_owned(),
-        "theory base {\n  x in [0, 1]\n}\nvariant proposal of base {\n  free x(l in range(576, 580)) in [0, 1]\n}\n".to_owned(),
+        "theory proposal {\n  param tt(l in range(576, 580)) : Dimensionless\n}\n".to_owned(),
+        "theory base {\n  param x in [0, 1]\n}\ntheory proposal extends base {\n  override param x(l in range(576, 580)) in [0, 1]\n}\n".to_owned(),
     ] {
         let parsed = parse(&SourceFile::new("proposal.plumb", &text));
         assert!(!parsed.diagnostics.is_empty(), "{text}");

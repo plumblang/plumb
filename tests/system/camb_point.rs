@@ -50,12 +50,12 @@ scope frozen {{
         dir.join("proposal.plumb"),
         format!(
             r#"theory proposal {{
-  h in [{h}, {hi}]
-  rd : Mpc from camb.drag_horizon({INPUTS}, 0.005 Mpc)
-  theta : rad from camb.theta_s({INPUTS}, 0.0000001 rad)
-  tt : Dimensionless from camb.lensed_tt({INPUTS}, 2, 1e-13)
-  ee : Dimensionless from camb.lensed_ee({INPUTS}, 2, 1e-14)
-  te : Dimensionless from camb.lensed_te({INPUTS}, 2, 1e-14)
+  param h in [{h}, {hi}]
+  param rd : Mpc from camb.drag_horizon({INPUTS}, 0.005 Mpc)
+  param theta : rad from camb.theta_s({INPUTS}, 0.0000001 rad)
+  param tt : Dimensionless from camb.lensed_tt({INPUTS}, 2, 1e-13)
+  param ee : Dimensionless from camb.lensed_ee({INPUTS}, 2, 1e-14)
+  param te : Dimensionless from camb.lensed_te({INPUTS}, 2, 1e-14)
   predict observed.ruler = rd
   predict observed.temperature = tt
   predict observed.angle = theta
@@ -415,7 +415,7 @@ fn mismatched_backend_flags_are_refused() {
     )
     .unwrap();
     rewrite_proposal(dir.path(), |_| {
-        "theory proposal {\n rd : Mpc from class.drag_horizon(0.674, 0.0224, 0.12, 2.03, 1, 0.005 Mpc)\n predict observed.ruler = rd\n}\n".into()
+        "theory proposal {\n param rd : Mpc from class.drag_horizon(0.674, 0.0224, 0.12, 2.03, 1, 0.005 Mpc)\n predict observed.ruler = rd\n}\n".into()
     });
     camb_refused(
         dir.path(),
@@ -513,7 +513,7 @@ fn pinned_native_camb_checks_consumed_drag_and_spectrum_settings() {
             if spectra {
                 proposal.replace(", 2, ", ", 2000, ").replace(
                     "  predict observed.temperature = tt",
-                    &format!("  pp : Dimensionless from camb.lens_potential_pp({INPUTS}, 2000, 1e-15)\n  predict observed.temperature = tt"),
+                    &format!("  param pp : Dimensionless from camb.lens_potential_pp({INPUTS}, 2000, 1e-15)\n  predict observed.temperature = tt"),
                 )
             } else {
                 proposal
@@ -630,13 +630,13 @@ fn write_act_point(dir: &Path, column: &str, premises: &str, first: usize) {
         dir.join("proposal.plumb"),
         format!(
             "import std.cosmology.cmb.act_dr6_spectra\nimport std.cosmology.cmb.early_lcdm\ntheory proposal {{
-  A_act in [1, 1]
-  P_act in [1, 1]
+  param A_act in [1, 1]
+  param P_act in [1, 1]
   assume {premises}
-  tt(l in range({first}, 6326)) : Dimensionless from camb.lensed_tt(
+  param tt(l in range({first}, 6326)) : Dimensionless from camb.lensed_tt(
     {ACT_INPUTS}, l, 1e-18)
-  te(l in range({first}, 6326)) : Dimensionless from camb.lensed_te({ACT_INPUTS}, l, 1e-18)
-  ee(l in range({first}, 6326)) : Dimensionless from camb.lensed_ee({ACT_INPUTS}, l, 1e-18)
+  param te(l in range({first}, 6326)) : Dimensionless from camb.lensed_te({ACT_INPUTS}, l, 1e-18)
+  param ee(l in range({first}, 6326)) : Dimensionless from camb.lensed_ee({ACT_INPUTS}, l, 1e-18)
   predict cmb.act_dr6_tt_bandpower(band) =
     act_dr6_tt_response(act_dr6_camb_power(act_dr6_band_mean(tt, band)), A_act)
   predict cmb.act_dr6_te_bandpower(band) =
@@ -790,11 +790,11 @@ fn write_plik_point(dir: &Path, spectra: &[[f64; 3]], premises: &str) {
         dir.join("proposal.plumb"),
         format!(
             "import std.cosmology.cmb.plik_lite\nimport std.cosmology.cmb.early_lcdm\ntheory proposal {{
-  A_planck in [1, 1]
+  param A_planck in [1, 1]
   assume {premises}
-  tt(l in range(30, 2509)) : Dimensionless from camb.lensed_tt({ACT_INPUTS}, l, 1e-18)
-  te(l in range(30, 1997)) : Dimensionless from camb.lensed_te({ACT_INPUTS}, l, 1e-18)
-  ee(l in range(30, 1997)) : Dimensionless from camb.lensed_ee({ACT_INPUTS}, l, 1e-18)
+  param tt(l in range(30, 2509)) : Dimensionless from camb.lensed_tt({ACT_INPUTS}, l, 1e-18)
+  param te(l in range(30, 1997)) : Dimensionless from camb.lensed_te({ACT_INPUTS}, l, 1e-18)
+  param ee(l in range(30, 1997)) : Dimensionless from camb.lensed_ee({ACT_INPUTS}, l, 1e-18)
   predict cmb.plik_lite_tt_bandpower(band) =
     plik_lite_response(plik_lite_camb_power(plik_lite_band_sum(tt, band)), A_planck)
   predict cmb.plik_lite_te_bandpower(band) =
@@ -966,7 +966,7 @@ fn write_aps_point(dir: &Path, pp: &[f64], range: (usize, usize), assume: &str) 
         format!(
             "import std.cosmology.cmb.aps_lensing\ntheory proposal {{
   {assume}
-  pp(L in range({first}, {end})) : Dimensionless from camb.lens_potential_pp({ACT_INPUTS}, L, 1e-15)
+  param pp(L in range({first}, {end})) : Dimensionless from camb.lens_potential_pp({ACT_INPUTS}, L, 1e-15)
   predict cmb.aps_convergence_bandpower(band) =
     cmb_convergence_cl_from_pp(aps_lensing_band_sum(pp, band))
 }}
@@ -1070,7 +1070,7 @@ fn camb_refuses_malformed_short_and_unqualified_lens_potential_output() {
             p.replace(
                 "  predict observed.temperature = tt",
                 &format!(
-                    "  pp : Dimensionless from camb.lens_potential_pp({INPUTS}, {ell}, {discrepancy})\n  predict observed.temperature = pp"
+                    "  param pp : Dimensionless from camb.lens_potential_pp({INPUTS}, {ell}, {discrepancy})\n  predict observed.temperature = pp"
                 ),
             )
         });
@@ -1178,7 +1178,7 @@ fn camb_refuses_malformed_short_and_unqualified_lens_potential_output() {
         p.replace(
             "  predict observed.temperature = tt",
             &format!(
-                "  pp(L in range(1, 3)) : Dimensionless from camb.lens_potential_pp({INPUTS}, L, 1e-15)\n  predict observed.temperature = pp(2)"
+                "  param pp(L in range(1, 3)) : Dimensionless from camb.lens_potential_pp({INPUTS}, L, 1e-15)\n  predict observed.temperature = pp(2)"
             ),
         )
     });

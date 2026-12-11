@@ -257,7 +257,7 @@ inference relative_band: distance {
   shared origin along 1
   noise published_interval(lower = 6 um, upper = 9 um, level = 0.9) assuming stat.interval
 }
-theory fixed { x: um predict distance = x }
+theory fixed { param x: um predict distance = x }
 prediction spans_both: distance { value 7 um bounded offset: abs(delta) <= 4 um along 1 derived from benchmark.geometry }
 prediction touches: distance { value 5 um bounded offset: abs(delta) <= 1 um along 1 derived from benchmark.geometry }
 prediction strict_below: distance { value 5 um bounded offset: abs(delta) < 1 um along 1 derived from benchmark.geometry }

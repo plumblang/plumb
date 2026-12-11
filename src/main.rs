@@ -1546,7 +1546,7 @@ measurement measured: Vector[samples, m] {
 }
 
 theory same_length {
-  length: m
+  param length: m
   predict demo.length = length
 }
 

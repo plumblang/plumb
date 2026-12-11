@@ -23,8 +23,8 @@ scope frozen {
 
 const CANDIDATE: &str = r#"
 theory proposal {
-  v in [8, 12] km/s
-  x in [1, 3]
+  param v in [8, 12] km/s
+  param x in [1, 3]
   predict probe.speed = v
   predict probe.ratio = x
 }
@@ -185,7 +185,7 @@ fn missing_vector_prediction_lists_its_coordinate_axes() {
 role demo.flux : mag
 artifact flux_axes : Axes from "axis.json" rows 2
 measurement raw : Vector[flux_axes, mag] { value 2 mag noise gaussian(sigma = 0.1 mag) }
-theory proposal { k in [0, 1] mag }
+theory proposal { param k in [0, 1] mag }
 compare row_fit : raw ~ proposal accept chi2 <= 1 by consistency_graph
 "#;
     let report = check(source, &store);
@@ -197,8 +197,8 @@ compare row_fit : raw ~ proposal accept chi2 <= 1 by consistency_graph
 
     let predicted = check(
         &source.replace(
-            "theory proposal { k in [0, 1] mag }",
-            "theory proposal { k in [2, 2] mag predict demo.flux(z) = k + 0 mag * z }",
+            "theory proposal { param k in [0, 1] mag }",
+            "theory proposal { param k in [2, 2] mag predict demo.flux(z) = k + 0 mag * z }",
         ),
         &store,
     );
@@ -249,7 +249,7 @@ fn a_revoked_inherited_premise_is_listed_alone() {
     assert_eq!(status(&audit(&library, &granted)), AuditStatus::Consistent);
 
     let revoked = granted.replace("theory proposal {", "theory base {")
-        + "theory proposal extends base without regime.template {}\n";
+        + "theory proposal extends base { relax regime.template }\n";
     let report = audit(&library, &revoked);
     assert_eq!(status(&report), AuditStatus::Incomplete);
     let goal = only(&report, GoalKind::BrokenPremise);
@@ -416,7 +416,7 @@ inference summary: probe.ratio = 2 +- 1 {
 measurement raw_ratio: probe.ratio = 2 +- 1 {
   supersedes summary when not regime.compression
 }
-theory proposal { x in [1, 3] predict probe.ratio = x }
+theory proposal { param x in [1, 3] predict probe.ratio = x }
 compare summary_fit : summary ~ proposal accept chi2 <= 4 by consistency_graph
 "#;
     let report = check(source, &MemoryStore::default());
@@ -507,7 +507,7 @@ measurement a: r = 1 +- 1
 measurement b: r {
   value a + 0
 }
-theory proposal { x in [0, 4] predict r = x }
+theory proposal { param x in [0, 4] predict r = x }
 compare twice : a, b ~ proposal accept chi2 <= 4 by gaussian_ldlt
 "#;
     let report = check(source, &MemoryStore::default());
@@ -535,7 +535,7 @@ claim sum_is_two : 1 + 1 == 2
 role demo.signal : Dimensionless
 measurement reading : demo.signal = 2 +- 1
 theory steady {
-  x : Dimensionless
+  param x : Dimensionless
   predict demo.signal = x assuming numeric.series_cutoff, math.sum
 }
 compare steady_fits : reading ~ steady
@@ -870,7 +870,7 @@ fn plumb_goals_prints_a_grouped_list_and_strict_json() {
     let file = dir.path().join("module.plumb");
     std::fs::write(
         &file,
-        "role probe.ratio\nmeasurement ratio: probe.ratio = 2 +- 1\ntheory proposal { x in [1, 3] }\ncompare ratio_fit : ratio ~ proposal accept chi2 <= 4 by consistency_graph\n",
+        "role probe.ratio\nmeasurement ratio: probe.ratio = 2 +- 1\ntheory proposal { param x in [1, 3] }\ncompare ratio_fit : ratio ~ proposal accept chi2 <= 4 by consistency_graph\n",
     )
     .unwrap();
     let run = |args: &[&str]| {

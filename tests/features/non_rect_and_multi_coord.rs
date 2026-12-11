@@ -19,8 +19,8 @@ role demo.sum : Dimensionless
 measurement reading : demo.sum = 1/4 +- 1
 
 theory prior {
-  w0 in [-3, 1]
-  wa in [-3, 2]
+  param w0 in [-3, 1]
+  param wa in [-3, 2]
   def early = w0 + wa
   where early < 0
   predict demo.sum = early
@@ -140,8 +140,8 @@ fn empty_domain_and_ill_typed_predicates_are_refused() {
 #[test]
 fn a_mixin_cannot_declare_a_where_domain() {
     let mixed = CPL.replace(
-        "theory prior {\n  w0 in [-3, 1]\n  wa in [-3, 2]\n  def early = w0 + wa\n  where early < 0",
-        "mixin coupled {\n  w0 in [-3, 1]\n  wa in [-3, 2]\n  def early = w0 + wa\n  where early < 0\n}\ntheory prior {\n  include coupled",
+        "theory prior {\n  param w0 in [-3, 1]\n  param wa in [-3, 2]\n  def early = w0 + wa\n  where early < 0",
+        "mixin coupled {\n  param w0 in [-3, 1]\n  param wa in [-3, 2]\n  def early = w0 + wa\n  where early < 0\n}\ntheory prior {\n  include coupled",
     );
     assert_ne!(mixed, CPL);
     let report = check(&mixed);
@@ -150,13 +150,13 @@ fn a_mixin_cannot_declare_a_where_domain() {
             .diagnostics
             .iter()
             .any(|d| d.code == Code::UnexpectedToken
-                && d.message.contains("`where` domain belongs in a theory")),
+                && d.message.contains("`where` belongs in a theory")),
         "{:?}",
         report.diagnostics
     );
     let hosted = CPL.replace(
-        "theory prior {\n  w0 in [-3, 1]\n  wa in [-3, 2]\n  def early = w0 + wa",
-        "mixin coupled {\n  w0 in [-3, 1]\n  wa in [-3, 2]\n  def early = w0 + wa\n}\ntheory prior {\n  include coupled",
+        "theory prior {\n  param w0 in [-3, 1]\n  param wa in [-3, 2]\n  def early = w0 + wa",
+        "mixin coupled {\n  param w0 in [-3, 1]\n  param wa in [-3, 2]\n  def early = w0 + wa\n}\ntheory prior {\n  include coupled",
     );
     assert_ne!(hosted, CPL);
     assert_class(&check(&hosted), "test", "compared");
@@ -166,16 +166,16 @@ fn a_mixin_cannot_declare_a_where_domain() {
 fn where_can_name_an_unboxed_or_backend_parameter() {
     for (body, backend) in [
         ("where", false),
-        ("where\n  wa", false),
+        ("where\n  param wa", false),
         ("where from cls.r(1)", true),
     ] {
-        let source = SourceFile::new("main.plumb", format!("theory model {{ {body} }}"));
+        let source = SourceFile::new("main.plumb", format!("theory model {{ param {body} }}"));
         let parsed = parser::parse(&source);
         assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
         let ItemKind::Theory { members, .. } = &parsed.module.items[0].kind else {
             panic!("expected a theory");
         };
-        assert!(matches!(&members[0].node, Member::Param(p)
+        assert!(matches!(&members[0].node, Member::Param { param: p, .. }
             if p.name.text == "where" && p.bounds.is_none() && p.backend.is_some() == backend));
     }
 }
@@ -211,7 +211,7 @@ inference ontology_cap : demo.sum = 1 +- 1 {
 }
 measurement reading : demo.sum = 0 +- 1
 theory restricted {
-  z in [0, 1]
+  param z in [0, 1]
   where z <= ontology_cap
   predict demo.sum = z
 }
@@ -249,8 +249,8 @@ role demo.sum : Dimensionless
 measurement reading : demo.sum = -1/2 +- 1
 def cap = 0
 theory prior {
-  w0 in [-3, 1]
-  wa in [-3, 2]
+  param w0 in [-3, 1]
+  param wa in [-3, 2]
   def early = w0 + wa
   where early < cap
   predict demo.sum = early
@@ -676,7 +676,7 @@ role demo.output : Dimensionless
 rule guarded : (demo.input) -> demo.output valid when input >= 0 = input
 measurement reading : demo.output = 1/2 +- 1
 theory model {
-  t in [-1, 1]
+  param t in [-1, 1]
   where t >= 0
   predict demo.input = t
 }
@@ -716,7 +716,7 @@ fn validated_covariance_checks_rule_validity_over_the_feasible_domain() {
 role demo.input : Dimensionless
 rule guarded : (demo.input) -> demo.field valid when input >= 0 = input * 1 m/s
 theory model {
-  t in [-1, 1]
+  param t in [-1, 1]
   where t >= 0"#,
         )
         .replace("predict demo.field(x, y) = x / y", "predict demo.input = t");
@@ -743,7 +743,7 @@ role demo.input : Dimensionless
 role demo.pick : m/s
 rule pick : (demo.input) -> demo.pick valid when input >= 0.125 = 1 m/s
 theory model {
-  t in [-1, 1]
+  param t in [-1, 1]
   where t^2 >= 1/4
   predict demo.input = t^2"#,
         )
@@ -783,7 +783,7 @@ inference reading : demo.reading = 0 +- 1 {
   conditioned on calibration requires calibration.reviewed
 }
 theory parent {
-  z in [0, 1]
+  param z in [0, 1]
   where z <= cap
   assume calibration.reviewed
   predict demo.reading = z
@@ -848,7 +848,7 @@ inference reading : demo.reading = 0 +- 1 {
   conditioned on calibration requires calibration.reviewed
 }
 theory parent {
-  z in [0, 1]
+  param z in [0, 1]
   where z <= 1
   assume calibration.reviewed
   predict demo.reading = z
@@ -857,7 +857,8 @@ scope frozen {
   check probe: reading accept chi2 <= 1
 }
 "#;
-    let candidate = "import referee (parent)\ntheory candidate extends parent { z in [0, 1/2] }";
+    let candidate =
+        "import referee (parent)\ntheory candidate extends parent { override param z in [0, 1/2] }";
     assert_class(
         &audit(candidate, library, None),
         "frozen::probe",
@@ -871,7 +872,7 @@ scope frozen {
         "calibration.reviewed",
     );
     let library_with_def = library.replace("where z <= 1", "def cap = 1\n  where z <= cap");
-    let def_override = candidate.replace("[0, 1/2]", "[0, 1/2]\n  def cap = 2");
+    let def_override = candidate.replace("[0, 1/2]", "[0, 1/2]\n  override def cap = 2");
     assert_refusal(
         &audit(&def_override, &library_with_def, None),
         "frozen::probe",
@@ -892,7 +893,7 @@ scope frozen {
     let report = audit(
         r#"
 theory candidate {
-  z in [0, 1]
+  param z in [0, 1]
   where z >= 0
   predict demo.reading = 0
 }
@@ -922,7 +923,7 @@ scope frozen {
     ] {
         let candidate = r#"
 theory candidate {
-  z in [0, 1]
+  param z in [0, 1]
   where PREDICATE
   predict demo.reading = z
 }
@@ -1150,7 +1151,7 @@ inference reading : demo.reading = 2 +- 1 {
   conditioned on calibration requires calibration.reviewed
 }
 theory base {
-  z in [0, 2]
+  param z in [0, 2]
   def cap = 1
   where z <= cap
 }
@@ -1167,22 +1168,22 @@ scope frozen {
         "frozen::probe",
         "compared",
     );
-    let override_cap = candidate.replace("{}", "{ def cap = 2 }");
+    let override_cap = candidate.replace("{}", "{ override def cap = 2 }");
     assert_refusal(
         &audit(&override_cap, library, None),
         "frozen::probe",
         RefusalReason::IncompatibleConditioning,
         "calibration.reviewed",
     );
-    let cap_parameter = library.replace("def cap = 1", "cap in [0, 1]");
+    let cap_parameter = library.replace("def cap = 1", "param cap in [0, 1]");
     let fixed = BTreeMap::from([("z".into(), "1".into()), ("cap".into(), "1".into())]);
-    let narrow = candidate.replace("{}", "{ cap in [1/2, 1] }");
+    let narrow = candidate.replace("{}", "{ override param cap in [1/2, 1] }");
     assert_class(
         &audit(&narrow, &cap_parameter, Some(&fixed)),
         "frozen::probe",
         "compared",
     );
-    let widen = candidate.replace("{}", "{ cap in [0, 2] }");
+    let widen = candidate.replace("{}", "{ override param cap in [0, 2] }");
     assert_refusal(
         &audit(&widen, &cap_parameter, Some(&fixed)),
         "frozen::probe",
@@ -1200,8 +1201,8 @@ inference reading : demo.reading = 2 +- 1 {
   conditioned on calibration requires calibration.reviewed
 }
 theory base {
-  z in [0, 2]
-  cap in [0, 1]
+  param z in [0, 2]
+  param cap in [0, 1]
   def upper = cap
 }
 theory parent extends base {
@@ -1212,7 +1213,8 @@ scope frozen {
   check probe: reading accept chi2 <= 1
 }
 "#;
-    let candidate = "import referee (parent)\ntheory candidate extends parent { cap in BOX }";
+    let candidate =
+        "import referee (parent)\ntheory candidate extends parent { override param cap in BOX }";
     let narrow = candidate.replace("BOX", "[1/2, 1]");
     let fixed_narrow = BTreeMap::from([("z".into(), "1".into()), ("cap".into(), "1".into())]);
     assert_class(
@@ -1240,7 +1242,7 @@ scope frozen {
         .replace("where z <= wrapper", "where z <= helper.wrapper");
     let sibling_parameter = cross_theory.replace(
         "theory helper { def wrapper = base.upper }",
-        "theory helper { cap in [0, 1] def wrapper = cap }",
+        "theory helper { param cap in [0, 1] def wrapper = cap }",
     );
     let wide = candidate.replace("BOX", "[0, 2]");
     for library in [library, &wrapped, &convention, &cross_theory] {
@@ -1272,7 +1274,7 @@ fn axis_rows_check_units_of_theory_parameter_and_at_binders() {
     let parameter = source
         .replace(
             "theory model {",
-            "theory model {\n  h in [2, 2] s\n  where h == 2 s",
+            "theory model {\n  param h in [2, 2] s\n  where h == 2 s",
         )
         .replace(
             "compare point : reading ~ model",
@@ -1314,7 +1316,7 @@ inference reading : demo.reading = 1/2 +- 1 {
   conditioned on calibration requires calibration.reviewed valid when predicted >= 0
 }
 theory model {
-  t in [-1, 1]
+  param t in [-1, 1]
   where t >= 0
   assume calibration.reviewed
   predict demo.reading = t
@@ -1362,7 +1364,7 @@ measurement reading : demo.reading = 0 +- 1 {
   bounded offset : abs(delta) <= inf along ones
 }
 theory model {
-  t in [-1, 1]
+  param t in [-1, 1]
   where t >= 1/2
   predict demo.reading = 1 / t
 }
@@ -1390,13 +1392,13 @@ measurement reading : demo.reading = 0 +- 1 {
   bounded offset : abs(delta) <= inf along ones
 }
 theory model {
-  t in [-1, 1]
+  param t in [-1, 1]
   CONDITION
   predict demo.reading = 1 / t
 }
 compare test : reading ~ model accept chi2 <= 1 by consistency_graph
 "#;
-    for condition in ["where t + t >= 1", "u in [1/2, 1]\n  where t >= u"] {
+    for condition in ["where t + t >= 1", "param u in [1/2, 1]\n  where t >= u"] {
         assert_class(
             &check(&source.replace("CONDITION", condition)),
             "test",
@@ -1419,7 +1421,7 @@ measurement reading : demo.reading = 0 +- 1 {
   bounded offset : abs(delta) <= inf along ones
 }
 theory model {
-  t in [0, 1]
+  param t in [0, 1]
   where t >= 0
   predict demo.reading = 1 / DENOMINATOR
 }
@@ -1448,7 +1450,7 @@ fn exact_consistency_finds_the_rational_point_of_an_equality_domain() {
 role demo.reading : Dimensionless
 measurement reading : demo.reading = 0 +- 1
 theory model {
-  t in [-1, 1]
+  param t in [-1, 1]
   where t == 1/3
   predict demo.reading = t
 }
@@ -1473,7 +1475,7 @@ fn validated_covariance_splits_before_evaluating_an_excluded_pole() {
         )
         .replace(
             "theory model {",
-            "theory model {\n  t in [-1, 1]\n  where t >= 1/2",
+            "theory model {\n  param t in [-1, 1]\n  where t >= 1/2",
         )
         .replace("x / y", "x / (y * t)")
         .replace("chi2 <= 1", "chi2 <= 1/100");
@@ -1521,11 +1523,11 @@ fn theory_parameter_reads_do_not_depend_on_unrelated_definitions() {
             "main.plumb",
             r#"
 theory A {
-  q : 1 in [0, 1]
+  param q : 1 in [0, 1]
   def x = B.y
 }
 theory B {
-  r : 1 in [0, 1]
+  param r : 1 in [0, 1]
   def y = A.q
 }
 "#,
@@ -1544,7 +1546,7 @@ fn qualified_domain_parameters_use_the_active_bindings() {
 role demo.value : Dimensionless
 measurement reading : demo.value = 1 +- 1
 theory T {{
-  p : 1 in [0, 1]
+  param p : 1 in [0, 1]
   predict demo.value = p
 }}
 theory Derived extends T {{
@@ -1565,12 +1567,12 @@ fn foreign_definitions_cannot_read_comparison_parameter_bindings() {
 role demo.duration : s
 measurement reading : demo.duration = 1 +- 1 s
 theory E {{
-  p : kg in [0 kg, 0 kg]
+  param p : kg in [0 kg, 0 kg]
   where E.p == 0 kg
   def mass : kg = {parameter}
 }}
 theory T {{
-  p : s in [1 s, 1 s]
+  param p : s in [1 s, 1 s]
   where E.mass == 1 kg
   predict demo.duration = p
 }}
@@ -1589,13 +1591,13 @@ fn inherited_where_resolves_a_parameter_replaced_by_a_definition() {
 role demo.value : Dimensionless
 measurement reading : demo.value = 1 +- 1
 theory T {{
-  p : 1 in [0, 1]
-  k : 1 in [0, 1]
+  param p : 1 in [0, 1]
+  param k : 1 in [0, 1]
   predict demo.value = k
   where {parameter} == 1
 }}
 theory Derived extends T {{
-  def p : Dimensionless = 1
+  override def p : Dimensionless = 1
 }}
 compare test : reading ~ Derived at k = 1 accept chi2 <= 1 by consistency_graph
 "#
@@ -1613,7 +1615,7 @@ fn foreign_instances_keep_ancestor_members_unbound() {
 role demo.duration : s
 measurement reading : demo.duration = 1 +- 1 s
 theory Base {{
-  p : s in [0 s, 2 s]
+  param p : s in [0 s, 2 s]
   def own : s = p
 }}
 theory E extends Base {{
@@ -1640,7 +1642,7 @@ theory E {
   def mass : s = T.p
 }
 theory T {
-  p : s in [0 s, 2 s]
+  param p : s in [0 s, 2 s]
   where E.mass == 1 s
   predict demo.duration = p
 }
@@ -1661,7 +1663,7 @@ role demo.shift : Dimensionless
 measurement anchor : demo.shift = 0 +- 1/1000
 measurement reading : demo.value = 2 +- 1/1000
 theory T {{
-  p : 1 in [0, 2]
+  param p : 1 in [0, 2]
   predict demo.shift = 2 - p
   predict demo.value = integral(x in range(0, 1), exp(x) * {parameter}) / (exp(1) - 1)
 }}
@@ -1679,11 +1681,11 @@ fn foreign_derivatives_cannot_read_comparison_parameter_bindings() {
 role demo.duration : s
 measurement reading : demo.duration = 1 +- 1 s
 theory E {
-  p : s in [0 s, 2 s]
+  param p : s in [0 s, 2 s]
   def slope(x) = deriv(x, x * p)
 }
 theory T {
-  p : s in [0 s, 2 s]
+  param p : s in [0 s, 2 s]
   where E.slope(1) == 1 s
   predict demo.duration = p
 }

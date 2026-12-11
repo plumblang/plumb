@@ -848,31 +848,19 @@ impl Formatter<'_> {
                 members,
                 predictions,
             } => {
-                self.theory_body(
-                    span,
-                    format!("mixin {}", name.text),
-                    members,
-                    predictions,
-                    false,
-                );
+                self.theory_body(span, format!("mixin {}", name.text), members, predictions);
             }
             ItemKind::Theory {
                 name,
                 extends,
-                variant,
-                without,
                 members,
             } => {
-                let keyword = if *variant { "variant" } else { "theory" };
-                let mut header = format!("{keyword} {}", name.text);
+                let mut header = format!("theory {}", name.text);
                 if let Some(parent) = extends {
-                    append_phrase(&mut header, if *variant { "of" } else { "extends" });
+                    append_phrase(&mut header, "extends");
                     append_phrase(&mut header, &parent.dotted());
                 }
-                if !without.is_empty() {
-                    append_phrase(&mut header, &format!("without {}", paths_text(without)));
-                }
-                self.theory_body(span, header, members, predictions, *variant);
+                self.theory_body(span, header, members, predictions);
             }
             ItemKind::Def(def) => self.header(span, None, |f| f.def(def, "")),
             ItemKind::Predict { .. } => unreachable!("predictions belong to a theory"),
@@ -1171,7 +1159,6 @@ impl Formatter<'_> {
         mut header: String,
         members: &[Spanned<Member>],
         predictions: &[Item],
-        variant: bool,
     ) {
         header.push_str(" {");
         let mut predictions = predictions.iter().peekable();
@@ -1189,18 +1176,25 @@ impl Formatter<'_> {
                     .peek()
                     .is_none_or(|p| m.span.start < p.span.start)
             }) {
-                self.clause(member.span, |f| f.member(&member.node, variant));
+                self.clause(member.span, |f| f.member(&member.node));
             } else if let Some(prediction) = predictions.next() {
-                self.prediction(prediction, variant);
+                self.prediction(prediction);
             }
         }
         self.close_block(span, 0);
     }
 
-    fn member(&mut self, member: &Member, variant: bool) -> Doc {
+    fn member(&mut self, member: &Member) -> Doc {
         match member {
-            Member::Param(p) => {
-                let prefix = if variant { "free " } else { "" };
+            Member::Param {
+                param: p,
+                is_override,
+            } => {
+                let prefix = if *is_override {
+                    "override param "
+                } else {
+                    "param "
+                };
                 self.laid(format!("{prefix}{}", param_text(p)), |f| {
                     vec![prefix.into(), f.param(p)]
                 })
@@ -1219,7 +1213,9 @@ impl Formatter<'_> {
             Member::Where(expr) => self.laid(format!("where {}", expr_text(expr, 0)), |f| {
                 vec!["where ".into(), f.expr(expr, 0)]
             }),
-            Member::Def(def) => self.def(def, if variant { "swap " } else { "" }),
+            Member::Def { def, is_override } => {
+                self.def(def, if *is_override { "override " } else { "" })
+            }
         }
     }
 
@@ -1305,9 +1301,9 @@ impl Formatter<'_> {
         })
     }
 
-    fn prediction(&mut self, item: &Item, variant: bool) {
-        let keyword = if variant { "swap predict" } else { "predict" };
+    fn prediction(&mut self, item: &Item) {
         let ItemKind::Predict {
+            is_override,
             name,
             theory,
             arms,
@@ -1316,6 +1312,11 @@ impl Formatter<'_> {
         } = &item.kind
         else {
             unreachable!()
+        };
+        let keyword = if *is_override {
+            "override predict"
+        } else {
+            "predict"
         };
         let id = &name.text[theory.dotted().len() + 1..];
         if let [arm] = arms.as_slice()

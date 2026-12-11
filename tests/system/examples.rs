@@ -288,7 +288,7 @@ compare without_normalization : planck_2018_rd ~ lmu_ltau_wp25
   by gaussian_ldlt
 
 theory radiation_without_gravity {
-  thermal_neff
+  param thermal_neff
   assume regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background
   predict particle.delta_neff = thermal_neff - 3.046
 }

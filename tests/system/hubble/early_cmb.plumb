@@ -4,9 +4,9 @@ import std.cosmology.lss.lensing (act_dr6_lensing_s8_cmbl, regime.gr_flat_lcdm_l
 import std.cosmology.cmb.planck_2018
 
 theory early_cmb_coordinates {
-  theta_star
-  omega_b
-  omega_bc
+  param theta_star
+  param omega_b
+  param omega_bc
   predict early_coordinates assuming regime.early_cmb_compression, ontology.standard_bbn_recombination {
     early.theta_star = theta_star
     cosmo.omega_b = omega_b
@@ -33,7 +33,7 @@ compare cmb_posterior_and_compression: planck_pr4_camspec_compressed, planck_201
   by consistency_graph
 
 theory early_cmb_joint_guard extends early_cmb_coordinates {
-  H0: km/s/Mpc
+  param H0: km/s/Mpc
   predict cosmo.hubble_constant = H0
 }
 
@@ -63,7 +63,7 @@ compare act_normalization_reuses_cmb: planck_pr4_camspec_compressed, act_dr6_len
 -- With released densities, the native acoustic response gives chi2 = 9.22
 -- at this h. This point detects drift in the local affine coefficients.
 theory local_acoustic_response {
-  h0_pivot
+  param h0_pivot
   predict coordinates assuming regime.linearized_theta_star, regime.early_cmb_compression, ontology.standard_bbn_recombination {
     early.theta_star = early_lcdm_theta_linear(h0_pivot, 0.02223208, 0.14207901)
     cosmo.omega_b = 0.02223208

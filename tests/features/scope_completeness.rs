@@ -12,7 +12,7 @@ use plumb::syntax::parser::{dump, format, parse};
 use plumb::syntax::span::{FileId, SourceFile};
 use std::collections::BTreeMap;
 
-const THEORY: &str = "theory proposal { x in [0, 8] predict r = x }";
+const THEORY: &str = "theory proposal { param x in [0, 8] predict r = x }";
 
 fn run(library: &str, theory: &str) -> Report {
     audit(library, theory, "proposal")
@@ -425,7 +425,7 @@ role r
 role s
 measurement a: r = 0 +- 1
 measurement b: s = 4 +- 1
-theory reference { x in [0, 8] predict r = x predict s = x }
+theory reference { param x in [0, 8] predict r = x predict s = x }
 scope frozen {
     baseline reference
     check left: a accept chi2 <= 100
@@ -443,7 +443,7 @@ scope frozen {
     );
     assert_eq!(bounds(&baseline, "frozen::q_dmap", "q_dmap").lo, q_int(8));
 
-    let proposal = "theory proposal extends reference { y in [0, 8] predict s = y }";
+    let proposal = "theory proposal extends reference { param y in [0, 8] override predict s = y }";
     let candidate = run(library, proposal);
     assert_eq!(bounds(&candidate, "frozen::q_dmap", "q_dmap").hi, q_int(0));
     assert_eq!(status(&candidate), AuditStatus::Accommodation);
@@ -465,14 +465,14 @@ scope frozen {
     let baseline = audit(&library, "", "reference");
     assert_eq!(bounds(&baseline, "frozen::q_dmap", "q_dmap").lo, q_int(8));
     let shared_parameter = "theory proposal extends reference {
-        y in [0, 8] predict s = y predict control = y - 4
+        param y in [0, 8] override predict s = y override predict control = y - 4
     }";
     let report = run(&library, shared_parameter);
     assert_eq!(status(&report), AuditStatus::Consistent);
     assert!(report.audit_summary.unwrap().accommodation.is_none());
 
     let separate_parameters = "theory proposal extends reference {
-        y in [0, 8] w in [-1, 1] predict s = y predict control = w
+        param y in [0, 8] param w in [-1, 1] override predict s = y override predict control = w
     }";
     let report = run(&library, separate_parameters);
     assert_eq!(status(&report), AuditStatus::Accommodation);
@@ -497,7 +497,7 @@ role t
 measurement a: r = 0 +- 1
 measurement b: s = 4 +- 1
 measurement c: t = 4 +- 1
-theory reference { x in [0, 8] predict r = x predict s = x predict t = x }
+theory reference { param x in [0, 8] predict r = x predict s = x predict t = x }
 scope frozen {
     baseline reference
     check first: a accept chi2 <= 100
@@ -519,7 +519,7 @@ fn baseline_q_dmap_cores_survive_a_joint_budget_conflict() {
 
     let candidate = run(
         &library,
-        "theory proposal extends reference { y in [0, 8] predict s = x + 4 predict t = y }",
+        "theory proposal extends reference { param y in [0, 8] override predict s = x + 4 override predict t = y }",
     );
     assert_eq!(status(&candidate), AuditStatus::Accommodation);
     let accommodation = candidate.audit_summary.unwrap().accommodation.unwrap();
@@ -541,7 +541,7 @@ inference contour: endpoint {
 measurement b: control = 0 +- 1
 measurement c: r = 0 +- 1
 measurement d: s = 4 +- 1
-theory reference { x in [0, 8] predict endpoint = 0 predict control = 0 predict r = x predict s = x }
+theory reference { param x in [0, 8] predict endpoint = 0 predict control = 0 predict r = x predict s = x }
 scope frozen {
     baseline reference
     check first: contour by exclusion_contour
@@ -571,7 +571,7 @@ scope frozen {
     );
 
     let proposal = "theory proposal extends reference {
-        y in [0, 8] predict endpoint = 2 predict s = y
+        param y in [0, 8] override predict endpoint = 2 override predict s = y
     }";
     let candidate = run(library, proposal);
     assert_eq!(status(&candidate), AuditStatus::Accommodation);
@@ -588,8 +588,10 @@ scope frozen {
             "accept q_dmap",
             "check fifth: e accept chi2 <= 100\n    accept q_dmap",
         );
-    let with_control_reader =
-        proposal.replace("predict s = y", "predict s = y predict control = y - 4");
+    let with_control_reader = proposal.replace(
+        "predict s = y",
+        "predict s = y override predict control = y - 4",
+    );
     let candidate = run(&with_control, &with_control_reader);
     assert_eq!(
         candidate.findings["frozen::q_dmap"].disposition.class_key(),
@@ -610,7 +612,7 @@ inference contour: endpoint {
 }
 measurement b: control = 0 +- 1
 measurement c: r = 4 +- 1
-theory reference { x in [0, 8] predict endpoint = 0 predict control = x predict r = x }
+theory reference { param x in [0, 8] predict endpoint = 0 predict control = x predict r = x }
 scope frozen {
     baseline reference
     check first: contour by exclusion_contour
@@ -620,7 +622,7 @@ scope frozen {
 }
 "#;
     let proposal = "theory proposal extends reference {
-        y in [0, 8] predict endpoint = 2 predict r = y
+        param y in [0, 8] override predict endpoint = 2 override predict r = y
     }";
     for policy in ["", "accept q_dmap <= 100"] {
         let library = library.replace("Q_DMAP", policy);
@@ -663,7 +665,7 @@ fn overlapping_baseline_q_dmap_cores_are_independent_of_block_order() {
         "check third: c accept chi2 <= 100\n    check second: b accept chi2 <= 100",
     );
     let three_block_core = THREE_BLOCK_TENSION.replace("q_dmap <= 7", "q_dmap <= 9");
-    let proposal = "theory proposal extends reference { y in [0, 8] predict s = y predict t = y }";
+    let proposal = "theory proposal extends reference { param y in [0, 8] override predict s = y override predict t = y }";
     for library in [THREE_BLOCK_TENSION, &reordered, &three_block_core] {
         let report = run(library, proposal);
         assert_eq!(status(&report), AuditStatus::Accommodation);
@@ -690,7 +692,7 @@ fn inconclusive_baseline_q_dmap_subset_cannot_certify_predictive_surplus() {
 
     let report = run(
         &library,
-        "theory proposal extends reference { y in [0, 8] predict s = y predict t = 4 }",
+        "theory proposal extends reference { param y in [0, 8] override predict s = y override predict t = 4 }",
     );
     assert_eq!(
         report.findings["frozen::q_dmap"].disposition.class_key(),
@@ -999,13 +1001,13 @@ fn named_comparisons_require_a_shared_free_parameter_witness() {
     ) + r#"
 measurement c: r = 0 +- 1
 measurement d: r = 8 +- 1
-theory control { z in [0, 8] predict r = z }
+theory control { param z in [0, 8] predict r = z }
 compare p1: c ~ control accept chi2 <= 0 by consistency_graph
 compare p2: d ~ control accept chi2 <= 0 by consistency_graph
 "#;
     let id = "frozen::shared_witness";
     let inherited = library.replace("d ~ control", "d ~ extended_control")
-        + "\ntheory extended_control extends control { predict r = z }";
+        + "\ntheory extended_control extends control { override predict r = z }";
     let overridden = library
         .replace("z in [0, 8]", "z in [0, 0]")
         .replace("d ~ control", "d ~ control at z = 8");
@@ -1019,13 +1021,13 @@ compare p2: d ~ control accept chi2 <= 0 by consistency_graph
     }
 
     let independent = library.replace("d ~ control", "d ~ other")
-        + "\ntheory other { z in [0, 8] predict r = z }";
+        + "\ntheory other { param z in [0, 8] predict r = z }";
     let fixed = library
-        .replace("z in [0, 8] predict r = z", "predict r = 0")
+        .replace("param z in [0, 8] predict r = z", "predict r = 0")
         .replace("d: r = 8", "d: r = 0");
     let unobserved = fixed.replace(
         "theory control { predict r = 0 }",
-        "role extra\ntheory control { z in [0, 8] predict r = 0 predict extra = z }",
+        "role extra\ntheory control { param z in [0, 8] predict r = 0 predict extra = z }",
     );
     let singleton = library
         .replace("z in [0, 8]", "z in [0, 0]")
@@ -1058,7 +1060,7 @@ measurement c: Vector[bins, Dimensionless] {
     SELECTORS
 }
 measurement d: extra = 8 +- 1
-theory control { z in [0, 8] PREDICTION predict extra = z predict pick = 1 }
+theory control { param z in [0, 8] PREDICTION predict extra = z predict pick = 1 }
 compare p1: c ~ control accept chi2 <= 0 by consistency_graph
 compare p2: d ~ control accept chi2 <= 0 by consistency_graph
 "#;
@@ -1270,7 +1272,7 @@ scope frozen {
             "check right: b accept chi2 <= 1",
             "check right: point accept chi2 <= 1",
         ),
-        "theory proposal { x in [0, 8] predict r = x predict fit_role = 2000 m }",
+        "theory proposal { param x in [0, 8] predict r = x predict fit_role = 2000 m }",
     );
     assert_eq!(status(&coupled), AuditStatus::Unresolved);
     assert_eq!(
@@ -1305,7 +1307,7 @@ scope companion {
     check contour_block: contour by exclusion_contour
 }
 "#;
-    let proposal = "theory proposal { x in [0, 8] assume regime.fit predict r = x }";
+    let proposal = "theory proposal { param x in [0, 8] assume regime.fit predict r = x }";
     let unresolved = run(&library.replace("UPPER", "1"), proposal);
     assert_eq!(status(&unresolved), AuditStatus::Unresolved);
     assert_eq!(
@@ -1535,7 +1537,7 @@ scope frozen {
     check counter: other accept chi2 <= 1
 }
 "#;
-const TIER_THEORY: &str = "theory proposal { x in [0, 8] predict r = x predict deeper = x }";
+const TIER_THEORY: &str = "theory proposal { param x in [0, 8] predict r = x predict deeper = x }";
 
 #[test]
 fn supersession_checks_the_active_observation_at_the_joint_witness() {
@@ -1686,7 +1688,8 @@ fn predictive_surplus_uses_the_routed_baseline_conflict() {
             "theory reference { predict r = 1 predict deeper = 0 }\nscope frozen {\n    baseline reference",
         );
     let direct = routed.replace("check baseline: base ", "check baseline: deep ");
-    let proposal = "theory proposal extends reference { x in [0, 8] predict deeper = x }";
+    let proposal =
+        "theory proposal extends reference { param x in [0, 8] override predict deeper = x }";
     let promoted = run(&routed, proposal);
     let explicit = run(&direct, proposal);
     assert_eq!(status(&promoted), AuditStatus::Accommodation);
@@ -1728,8 +1731,8 @@ scope frozen {
     ));
 
     let proposal = "theory proposal extends reference {
-        x in [0, 8] y in [0, 8]
-        predict r = x predict s = y
+        param x in [0, 8] param y in [0, 8]
+        override predict r = x override predict s = y
     }";
     let candidate = run(library, proposal);
     assert_eq!(
@@ -1743,7 +1746,7 @@ scope frozen {
 
     let candidate = run(
         library,
-        "theory proposal extends reference { y in [0, 8] predict r = 2 predict s = y }",
+        "theory proposal extends reference { param y in [0, 8] override predict r = 2 override predict s = y }",
     );
     assert_eq!(
         candidate.findings["frozen::second"].disposition.class_key(),
@@ -1792,8 +1795,8 @@ scope frozen {
     let report = run(
         library,
         "theory proposal extends reference {
-        x in [0, 8] y in [0, 8]
-        predict r = x predict s = y
+        param x in [0, 8] param y in [0, 8]
+        override predict r = x override predict s = y
     }",
     );
     assert_eq!(
@@ -1821,7 +1824,7 @@ fn companion_grants_stay_with_their_own_scope() {
             "check right: b accept chi2 <= 1",
             "check right: b accept chi2 <= 1\n    check named_check after right",
         );
-    let candidate = "theory proposal { x in [0, 8] assume regime.compression predict r = x }";
+    let candidate = "theory proposal { param x in [0, 8] assume regime.compression predict r = x }";
     let permitted = run(
         &library.replace(
             "scope companion {",
@@ -1902,7 +1905,7 @@ scope companion {
 }
 "#;
     let theory =
-        "theory proposal { x in [0, 8] predict r = x predict s = x assuming calibration.p }";
+        "theory proposal { param x in [0, 8] predict r = x predict s = x assuming calibration.p }";
     let report = run(library, theory);
     assert_eq!(
         status(&report),
@@ -2011,7 +2014,7 @@ fn companion_free_parameter_limit_uses_its_own_baseline() {
 role r
 measurement a: r = 1 +- 1
 measurement b: r = 1 +- 1
-theory reference { x in [0, 8] predict r = x }
+theory reference { param x in [0, 8] predict r = x }
 theory other { predict r = 1 }
 scope frozen {
     baseline reference
@@ -2073,7 +2076,7 @@ scope companion {
     check right: b accept chi2 <= 1
 }
 "#;
-    let proposal = "theory proposal { x in [0, 3] predict r = x }";
+    let proposal = "theory proposal { param x in [0, 3] predict r = x }";
     let report = run(library, proposal);
     assert_eq!(
         status(&report),
@@ -2110,7 +2113,7 @@ scope companion {
     check right: b accept chi2 <= 1
 }
 "#;
-    let proposal = "theory proposal extends reference { y in [0, 8] predict s = y }";
+    let proposal = "theory proposal extends reference { param y in [0, 8] override predict s = y }";
     for scope in ["companion", "frozen"] {
         let report = audit_scope(library, proposal, "proposal", scope);
         assert_eq!(status(&report), AuditStatus::Accommodation, "{scope}");
@@ -2120,7 +2123,7 @@ scope companion {
     }
     let with_primary_baseline = library.replace(
         "scope frozen {",
-        "theory current extends reference { y in [0, 8] predict s = y }
+        "theory current extends reference { param y in [0, 8] override predict s = y }
 scope frozen {
     baseline current",
     );
@@ -2130,7 +2133,7 @@ scope frozen {
     assert_eq!(summary.complexity.free_parameters, 0);
     assert_eq!(summary.accommodation.unwrap().parameters, ["y"]);
 
-    let proposal = proposal.replace("predict s = y", "predict s = y predict r = y - 4");
+    let proposal = proposal.replace("predict s = y", "predict s = y override predict r = y - 4");
     assert_eq!(status(&run(library, &proposal)), AuditStatus::Consistent);
 }
 
@@ -2141,7 +2144,7 @@ role r
 measurement a: r = 1 +- 1
 measurement b: r = 2 +- 1
 theory reference { predict r = 1 }
-theory current extends reference { y in [0, 8] }
+theory current extends reference { param y in [0, 8] }
 scope frozen {
     baseline current
     share witness with companion
@@ -2275,7 +2278,7 @@ scope frozen {
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
         report
     };
-    let proposal = "theory proposal { x in [-5, 5] predict r = x }";
+    let proposal = "theory proposal { param x in [-5, 5] predict r = x }";
     let local = parity(library, proposal);
     let linked = parity(&split, proposal);
     for (report, second) in [(&local, "frozen::second"), (&linked, "companion::second")] {
@@ -2306,7 +2309,7 @@ scope frozen {
             "scope companion {",
             "scope companion {\n    allow regime.compression",
         );
-    let proposal = "theory proposal { x in [-5, 5] assume regime.compression predict r = x }";
+    let proposal = "theory proposal { param x in [-5, 5] assume regime.compression predict r = x }";
     for report in [parity(&conditioned, proposal), run(&conditioned, proposal)] {
         for block in ["frozen::first", "companion::second"] {
             assert_eq!(report.findings[block].disposition.class_key(), "compared");
@@ -2515,7 +2518,7 @@ fn a_standard_quadrature_rule_costs_nothing_while_typed_rule_constants_are_price
         .find(|(name, ..)| *name == "std.math.quadrature")
         .map(|(_, _, text)| *text)
         .unwrap();
-    let prediction = "theory proposal { s in [0.99, 1.01] predict r = s * sum(q in gauss_legendre_8, q[\"weight\"] * exp(q[\"node\"])) }";
+    let prediction = "theory proposal { param s in [0.99, 1.01] predict r = s * sum(q in gauss_legendre_8, q[\"weight\"] * exp(q[\"node\"])) }";
     let standard = audit_with_modules(
         &[SourceFile::new(
             "proposal.plumb",
@@ -2562,7 +2565,7 @@ fn a_standard_quadrature_rule_costs_nothing_while_typed_rule_constants_are_price
     .join(" + ");
     let written = run(
         library,
-        &format!("theory proposal {{ s in [0.99, 1.01] predict r = s * ({typed}) }}"),
+        &format!("theory proposal {{ param s in [0.99, 1.01] predict r = s * ({typed}) }}"),
     );
     let summary = written.audit_summary.unwrap();
     assert!(summary.complexity.numeric_literals >= 8, "{summary:?}");

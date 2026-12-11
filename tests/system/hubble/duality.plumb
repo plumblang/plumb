@@ -3,7 +3,7 @@ import std.cosmology.recombination (ontology.cold_dark_matter)
 import std.cosmology.propagation
 
 theory flat_attenuation {
-  epsilon in [0, 0.2]
+  param epsilon in [0, 0.2]
   predict propagation.tilt = epsilon
     assuming regime.flat_lcdm_background, ontology.cold_dark_matter, regime.template_near_fiducial
 }

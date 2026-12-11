@@ -8,7 +8,7 @@ assumption regime.cand.emg_distance: RegimeApproximation "Flat matter-plus-Lambd
 assumption regime.cand.emg_stars: RegimeApproximation "The local candle calibration and standardized magnitudes carry over."
 
 theory quartic_optimizer_a {
-  M_B in [-19.6, -19.1] mag
+  param M_B in [-19.6, -19.1] mag
   def H0: km/s/Mpc = 0.6963271 * H100
   def omega_m = 0.2989512
   def dl(z): Mpc = (1 + z) * c / H0 * gl8_flat_chi(z, omega_m)

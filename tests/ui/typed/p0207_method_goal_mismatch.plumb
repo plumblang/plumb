@@ -4,8 +4,8 @@ import std.cosmology.flrw
 assumption regime.flat_flrw_background : RegimeApproximation
 
 theory flat_flrw_free_ruler {
-  H0  : km/s/Mpc
-  r_d : Mpc
+  param H0  : km/s/Mpc
+  param r_d : Mpc
   assume regime.flat_flrw_background
   predict bao.d_h_over_r_d = c / (H0 * r_d)
 }

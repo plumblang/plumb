@@ -2,7 +2,7 @@
 assumption stat.independent_gaussian_anchors : StatisticalModel
 
 theory shared_mean {
-  theta : Dimensionless
+  param theta : Dimensionless
 }
 
 compare anchor_alone : anchor_missing ~ shared_mean

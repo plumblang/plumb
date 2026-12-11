@@ -88,7 +88,7 @@ compare contour_guard: guarded_limit ~ tally assuming regime.positive by exclusi
 compare missing_grant: guarded ~ tally by gaussian_ldlt
 inference estimate: count { value tally noise gaussian(sigma = 1) }
 theory candidate {
-  rate in [1, 10]
+  param rate in [1, 10]
   predict count = rate
 }
 compare endpoint_check: endpoint ~ tally by exclusion_contour
@@ -167,7 +167,7 @@ scope frozen { check counts: estimate accept chi2 <= 1 }
     let report = plumb::check::audit_with_modules(
         &[SourceFile::new(
             "proposal.plumb",
-            "theory proposal { rate in [1, 10] predict count = rate }",
+            "theory proposal { param rate in [1, 10] predict count = rate }",
         )],
         &BTreeMap::from([(
             "referee".into(),

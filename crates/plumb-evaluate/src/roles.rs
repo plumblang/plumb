@@ -7,7 +7,7 @@ use crate::graph::{
 };
 use plumb_syntax::ast::{
     Arm, BinOp, Expr, ExprKind, Ident, NameUse, Param, Path, ScopeEntry, ScopePolicy, Type,
-    TypeArg, expression_names, free_names,
+    TypeArg, expression_names,
 };
 use plumb_syntax::diag::{Code, Diagnostic};
 use plumb_syntax::ir::{
@@ -236,28 +236,15 @@ fn same_parameter_type(units: &Units, child: &Param, parent: &Param) -> bool {
     }
 }
 
-/// Whether `theory` changed a member `ancestor` declares. Redeclaring a parameter with the same type
-/// keeps it only when the box narrows; a mixin member must also keep its backend.
+/// A parameter preserves evidence only if its type and backend are unchanged and its box narrows.
 fn member_changed(
     program: &ElaboratedProgram,
     theory: &ResolvedTheory,
     ancestor: &ResolvedTheory,
     name: &str,
-    mixin_bridge: bool,
 ) -> bool {
-    if same_origin(&program.resolved, theory, ancestor, name) {
-        return false;
-    }
-    let child = parameter(theory, name);
-    let parent = parameter(ancestor, name);
-    if mixin_bridge
-        || theory.member_mixins.contains_key(name)
-        || ancestor.member_mixins.contains_key(name)
-    {
-        return !parameter_narrowed(program, child, parent);
-    }
-    !matches!((child, parent), (Some(c), Some(a))
-        if same_parameter_type(&program.resolved.units, c, a) && box_narrowed(program, c, a))
+    !same_origin(&program.resolved, theory, ancestor, name)
+        && !parameter_narrowed(program, parameter(theory, name), parameter(ancestor, name))
 }
 
 fn same_origin(p: &ResolvedProgram, a: &ResolvedTheory, b: &ResolvedTheory, name: &str) -> bool {
@@ -274,7 +261,7 @@ fn preserves_member(
     if same_origin(&program.resolved, child, parent, name) {
         return true;
     }
-    if member_changed(program, child, parent, name, false) {
+    if member_changed(program, child, parent, name) {
         return false;
     }
     matches!(
@@ -287,7 +274,12 @@ fn preserves_constraints(program: &ElaboratedProgram, chain: &[&ResolvedTheory])
     // A new member can capture a reference to a module-level definition or convention.
     chain.windows(2).all(|edge| {
         let (child, parent) = (edge[0], edge[1]);
-        theory_names_read(&program.resolved, parent, constraint_roots(parent))
+        let roots = constraint_roots(parent);
+        let mut names = BTreeSet::new();
+        member_references(&program.resolved, parent, roots, |_, name, _| {
+            names.insert(name);
+        });
+        names
             .into_iter()
             .all(|name| preserves_member(program, child, parent, name))
     })
@@ -330,16 +322,6 @@ pub fn has_theory_authority(program: &ElaboratedProgram, theory: &ResolvedTheory
         && shadows_inherited_member(program, theory, &chain[idx..], scope)
     {
         return false;
-    }
-    if chain[..idx].iter().any(|level| !level.without.is_empty()) {
-        let trusted = effective_theory_grants(program, ancestor);
-        if chain[..idx]
-            .iter()
-            .flat_map(|level| &level.without)
-            .any(|path| trusted.contains(&symbol_id(p, &path.dotted())))
-        {
-            return false;
-        }
     }
     let mut trusted_search = Search {
         p,
@@ -386,10 +368,12 @@ fn shadows_inherited_member(
         shadowed
     };
     if ancestor.defs.values().any(|def| {
-        shadows(
-            &def.body,
-            &mut def.params.iter().map(|p| p.name.text.as_str()).collect(),
-        )
+        def.expressions().any(|expr| {
+            shadows(
+                expr,
+                &mut def.params.iter().map(|p| p.name.text.as_str()).collect(),
+            )
+        })
     }) {
         return true;
     }
@@ -451,7 +435,7 @@ fn shadows_inherited_member(
     })
 }
 
-pub fn check_variant_relaxations(program: &ElaboratedProgram) -> Vec<Diagnostic> {
+pub fn check_relaxations(program: &ElaboratedProgram) -> Vec<Diagnostic> {
     let p = &program.resolved;
     let mut diagnostics = Vec::new();
     let mut checked = BTreeSet::new();
@@ -466,29 +450,10 @@ pub fn check_variant_relaxations(program: &ElaboratedProgram) -> Vec<Diagnostic>
         else {
             continue;
         };
-        let roles: BTreeSet<_> = p
-            .theory_chain(parent)
-            .iter()
-            .flat_map(|level| bridges_of(p, level))
-            .flat_map(|bridge| bridge.targets.iter().map(Path::dotted))
-            .collect();
-        let mut grants: BTreeSet<_> = parent.grants.iter().map(Path::dotted).collect();
-        for role in roles {
-            if let Ok(plan) = Plan::for_theory(p, Some(program), parent, &[role]) {
-                grants.extend(
-                    plan.grants()
-                        .into_iter()
-                        .filter(|(_, owner)| p.bridges.contains_key(*owner))
-                        .map(|(grant, _)| grant.dotted()),
-                );
-            }
-        }
+        let grants = effective_theory_grants(program, parent);
         for relaxation in &theory.relaxations {
             let name = relaxation.dotted();
-            if !grants
-                .iter()
-                .any(|grant| symbol_id(p, grant) == symbol_id(p, &name))
-            {
+            if !grants.contains(&symbol_id(p, &name)) {
                 let help = if grants.is_empty() {
                     "the base theory and its predictions grant no assumptions. Remove this `relax` clause".into()
                 } else {
@@ -496,13 +461,13 @@ pub fn check_variant_relaxations(program: &ElaboratedProgram) -> Vec<Diagnostic>
                         "the base theory and its predictions grant {}. Choose one of these assumptions or remove the clause",
                         grants
                             .iter()
-                            .map(|grant| format!("`{grant}`"))
+                            .map(|(_, grant)| format!("`{grant}`"))
                             .collect::<Vec<_>>()
                             .join(", ")
                     )
                 };
                 diagnostics.push(Diagnostic::syntax_error(
-                    Code::InvalidVariant,
+                    Code::InvalidComposition,
                     relaxation.span,
                     format!("cannot relax assumption `{name}` because base theory `{}` and its predictions do not grant it", parent.name),
                     help,
@@ -612,72 +577,6 @@ fn member_references<'p>(
     }
 }
 
-/// The members of `theory`'s chain, and the parameters of any theory, that `roots` read.
-fn theory_names_read<'p>(
-    p: &'p ResolvedProgram,
-    theory: &'p ResolvedTheory,
-    roots: impl Iterator<Item = (&'p Expr, Vec<&'p str>)>,
-) -> BTreeSet<&'p str> {
-    let mut out = BTreeSet::new();
-    let mut expanded = BTreeSet::new();
-    let mut chain = None;
-    let mut todo: Vec<_> = roots
-        .map(|(body, locals)| (Some(theory), body, locals))
-        .collect();
-    while let Some((scope, body, mut locals)) = todo.pop() {
-        let mut names = Vec::new();
-        free_names(body, &mut locals, &mut |path, _| names.push(path));
-        for path in names {
-            let (owner, member) = match path.segments.as_slice() {
-                [member] if !path.declaration => (scope, member),
-                [member] => (None, member),
-                [head, member] => {
-                    let Some(owner) = p.theories.get(&head.text) else {
-                        continue;
-                    };
-                    (Some(owner), member)
-                }
-                _ => continue,
-            };
-            let name = member.text.as_str();
-            if owner.is_some_and(|owner| {
-                owner.params.iter().any(|param| param.name.text == name)
-                    || chain
-                        .get_or_insert_with(|| {
-                            p.theory_chain(theory)
-                                .into_iter()
-                                .map(|t| symbol_id(p, &t.name))
-                                .collect::<BTreeSet<_>>()
-                        })
-                        .contains(&symbol_id(p, &owner.name))
-            }) {
-                out.insert(name);
-            }
-            let definition = match owner {
-                Some(owner) if owner.origins.contains_key(name) => {
-                    owner.defs.get(name).map(|def| (Some(owner), def))
-                }
-                _ if path.segments.len() == 1 => p.defs.get(name).map(|def| (None, &def.def)),
-                _ => None,
-            };
-            if let Some((scope, def)) = definition
-                && expanded.insert((scope.map(|t| t.name.as_str()), name))
-            {
-                let params = def.params.iter().map(|p| p.name.text.as_str()).collect();
-                todo.push((scope, &def.body, params));
-            } else if definition.is_none()
-                && path.segments.len() == 1
-                && owner.is_none_or(|t| !t.origins.contains_key(name))
-                && let Some(convention) = p.conventions.get(name)
-                && expanded.insert((None, name))
-            {
-                todo.push((None, &convention.value, Vec::new()));
-            }
-        }
-    }
-    out
-}
-
 /// A row supplies a binder only by name. Remaining binders can come from the comparison.
 pub(crate) fn coordinate_binders(arm: &Arm, keys: &[&str]) -> Result<Vec<Option<usize>>, String> {
     let binders = &arm.binders;
@@ -706,9 +605,7 @@ pub(crate) fn domain_parameters_read<'p>(
     p: &'p ResolvedProgram,
     theory: &'p ResolvedTheory,
 ) -> BTreeSet<&'p str> {
-    let roots = constraint_roots(theory)
-        .map(|(expr, locals)| (Some(theory), expr, locals))
-        .collect();
+    let roots = constraint_roots(theory);
     predicate_parameters(p, theory, roots)
 }
 
@@ -760,11 +657,12 @@ pub fn constraint_parameters<'p>(
     groups
 }
 
-fn constraint_roots(theory: &ResolvedTheory) -> impl Iterator<Item = (&Expr, Vec<&str>)> {
+fn constraint_roots(theory: &ResolvedTheory) -> Vec<MemberExpression<'_>> {
     theory
         .constraints
         .iter()
-        .map(|constraint| (&constraint.predicate, Vec::new()))
+        .map(|constraint| (Some(theory), &constraint.predicate, Vec::new()))
+        .collect()
 }
 
 impl PlanError {
@@ -915,23 +813,6 @@ impl<'p> Plan<'p> {
     pub(crate) fn for_obligation(mut self, id: &str) -> Self {
         self.scopes = authority_scopes(self.p, id);
         self
-    }
-
-    /// The plan of `theory` for `roles`: its own and inherited bridges first, reviewed reductions after.
-    pub(crate) fn for_theory(
-        p: &'p ResolvedProgram,
-        program: Option<&ElaboratedProgram>,
-        theory: &'p ResolvedTheory,
-        roles: &[String],
-    ) -> Result<Self, PlanError> {
-        Self::build(
-            p,
-            program,
-            ModelRef::Theory(theory),
-            roles,
-            BTreeMap::new(),
-            &BTreeMap::new(),
-        )
     }
 
     /// The plan of a theory or a named prediction for `roles`, without observation coordinates.
@@ -1165,9 +1046,8 @@ impl<'p> Plan<'p> {
                 .extends
                 .as_ref()
                 .and_then(|(parent, _)| self.p.theories.get(parent));
-            let mixin_bridge = bridge.mixin.is_some();
             let changed = |name: &str| {
-                if inherited && member_changed(program, theory, declared, name, mixin_bridge) {
+                if inherited && member_changed(program, theory, declared, name) {
                     return true;
                 }
                 let Some(mixin) = &bridge.mixin else {
@@ -1192,7 +1072,7 @@ impl<'p> Plan<'p> {
                         .is_some_and(|origin| same_mixin(&origin.mixin))
                     && declaring_parent.is_some_and(|parent| {
                         parent.origins.contains_key(name)
-                            && member_changed(program, declared, parent, name, mixin_bridge)
+                            && member_changed(program, declared, parent, name)
                     })
             };
             let mut member = false;
@@ -1236,9 +1116,6 @@ impl<'p> Plan<'p> {
             Owner::Bridge(b) => {
                 !self.stripped.contains(&b.name)
                     && prediction_grant_available(self.p, self.theory, b, grant)
-                    && !self
-                        .theory
-                        .is_some_and(|theory| self.p.bridge_grant_withheld(theory, b, grant))
             }
             Owner::Reduction(_) => true,
         })

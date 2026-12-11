@@ -24,26 +24,27 @@ pub fn declared_binding(name: &str) -> &str {
     name.split_once('[').map_or(name, |(binding, _)| binding)
 }
 
-/// Replaces each `x(l in range(lo, hi)) : T from f(..., l, d)` with one slot parameter per
+/// Replaces each `param x(l in range(lo, hi)) : T from f(..., l, d)` with one slot parameter per
 /// multipole, the slot vector `x[]` and `def x(l): T when lo <= l < hi = x[][l - lo]`.
 pub fn backend_ranges(members: &mut Vec<Spanned<Member>>, diagnostics: &mut Vec<Diagnostic>) {
     if !members
         .iter()
-        .any(|m| matches!(&m.node, Member::Param(p) if p.axis.is_some()))
+        .any(|m| matches!(&m.node, Member::Param { param: p, .. } if p.axis.is_some()))
     {
         return;
     }
     for member in std::mem::take(members) {
-        let Member::Param(
-            param @ Param {
+        let Member::Param {
+            param: param @ Param {
                 axis: Some(axis), ..
             },
-        ) = &member.node
+            is_override,
+        } = &member.node
         else {
             members.push(member);
             continue;
         };
-        match lower(param, axis) {
+        match lower(param, axis, *is_override) {
             Ok(lowered) => members.extend(lowered.into_iter().map(|node| Spanned {
                 node,
                 span: member.span,
@@ -51,17 +52,20 @@ pub fn backend_ranges(members: &mut Vec<Spanned<Member>>, diagnostics: &mut Vec<
             Err(diagnostic) => {
                 diagnostics.push(*diagnostic);
                 members.push(Spanned {
-                    node: Member::Def(Def {
-                        fixed: None,
-                        name: param.name.clone(),
-                        params: vec![multipole(&axis.var)],
-                        ty: Some(param.ty.clone()),
-                        guard: None,
-                        body: Expr {
-                            kind: ExprKind::Error,
-                            span: axis.range.span,
+                    node: Member::Def {
+                        is_override: *is_override,
+                        def: Def {
+                            fixed: None,
+                            name: param.name.clone(),
+                            params: vec![multipole(&axis.var)],
+                            ty: Some(param.ty.clone()),
+                            guard: None,
+                            body: Expr {
+                                kind: ExprKind::Error,
+                                span: axis.range.span,
+                            },
                         },
-                    }),
+                    },
                     span: member.span,
                 });
             }
@@ -103,7 +107,7 @@ fn not_a_range(axis: &Axis) -> Box<Diagnostic> {
     )
 }
 
-fn lower(param: &Param, axis: &Axis) -> Result<Vec<Member>, Box<Diagnostic>> {
+fn lower(param: &Param, axis: &Axis, is_override: bool) -> Result<Vec<Member>, Box<Diagnostic>> {
     let name = &param.name;
     let var = &axis.var;
     let call = param.backend.as_deref().expect("parser requires `from`");
@@ -223,75 +227,84 @@ fn lower(param: &Param, axis: &Axis) -> Result<Vec<Member>, Box<Diagnostic>> {
                 let span = args[axis_slot].value.span;
                 args[axis_slot].value = number(multipole, span);
             }
-            Member::Param(Param {
-                name: Ident {
-                    text: slot_name(&name.text, multipole),
-                    span: name.span,
+            Member::Param {
+                is_override: false,
+                param: Param {
+                    name: Ident {
+                        text: slot_name(&name.text, multipole),
+                        span: name.span,
+                    },
+                    ty: param.ty.clone(),
+                    axis: None,
+                    backend: Some(Box::new(call)),
+                    bounds: None,
                 },
-                ty: param.ty.clone(),
-                axis: None,
-                backend: Some(Box::new(call)),
-                bounds: None,
-            })
+            }
         })
         .collect();
-    lowered.push(Member::Def(Def {
-        fixed: None,
-        name: Ident {
-            text: vector.clone(),
-            span: name.span,
+    lowered.push(Member::Def {
+        is_override: false,
+        def: Def {
+            fixed: None,
+            name: Ident {
+                text: vector.clone(),
+                span: name.span,
+            },
+            params: Vec::new(),
+            ty: None,
+            guard: None,
+            body: Expr {
+                kind: ExprKind::Array(
+                    (first..end)
+                        .map(|multipole| Expr {
+                            kind: ExprKind::Name(Path::named(
+                                &slot_name(&name.text, multipole),
+                                name.span,
+                            )),
+                            span: name.span,
+                        })
+                        .collect(),
+                ),
+                span: name.span,
+            },
         },
-        params: Vec::new(),
-        ty: None,
-        guard: None,
-        body: Expr {
-            kind: ExprKind::Array(
-                (first..end)
-                    .map(|multipole| Expr {
-                        kind: ExprKind::Name(Path::named(
-                            &slot_name(&name.text, multipole),
-                            name.span,
-                        )),
+    });
+    lowered.push(Member::Def {
+        is_override,
+        def: Def {
+            fixed: None,
+            name: name.clone(),
+            params: vec![multipole(var)],
+            ty: Some(param.ty.clone()),
+            guard: Some(Expr {
+                kind: ExprKind::Chain {
+                    first: Box::new(number(first, lo.value.span)),
+                    links: vec![
+                        (CmpOp::Le, local()),
+                        (CmpOp::Lt, number(end, hi.value.span)),
+                    ],
+                },
+                span: axis.range.span,
+            }),
+            body: Expr {
+                kind: ExprKind::Subscript {
+                    base: Box::new(Expr {
+                        kind: ExprKind::Name(Path::named(&vector, name.span)),
                         span: name.span,
-                    })
-                    .collect(),
-            ),
-            span: name.span,
-        },
-    }));
-    lowered.push(Member::Def(Def {
-        fixed: None,
-        name: name.clone(),
-        params: vec![multipole(var)],
-        ty: Some(param.ty.clone()),
-        guard: Some(Expr {
-            kind: ExprKind::Chain {
-                first: Box::new(number(first, lo.value.span)),
-                links: vec![
-                    (CmpOp::Le, local()),
-                    (CmpOp::Lt, number(end, hi.value.span)),
-                ],
+                    }),
+                    index: Box::new(Expr {
+                        kind: ExprKind::Binary {
+                            op: BinOp::Sub,
+                            lhs: Box::new(local()),
+                            rhs: Box::new(number(first, lo.value.span)),
+                        },
+                        span: var.span,
+                    }),
+                },
+                span: axis.range.span,
             },
-            span: axis.range.span,
-        }),
-        body: Expr {
-            kind: ExprKind::Subscript {
-                base: Box::new(Expr {
-                    kind: ExprKind::Name(Path::named(&vector, name.span)),
-                    span: name.span,
-                }),
-                index: Box::new(Expr {
-                    kind: ExprKind::Binary {
-                        op: BinOp::Sub,
-                        lhs: Box::new(local()),
-                        rhs: Box::new(number(first, lo.value.span)),
-                    },
-                    span: var.span,
-                }),
-            },
-            span: axis.range.span,
         },
-    }));
+    });
     Ok(lowered)
 }
 

@@ -76,9 +76,9 @@ measurement obs_anchor : anchor as Dimensionless {
 }
 
 theory network {
-  x : Dimensionless
-  y : Dimensionless
-  scale : Dimensionless
+  param x : Dimensionless
+  param y : Dimensionless
+  param scale : Dimensionless
   def linear_sum = scale * (x + y)
   assume t.linearity
   predict x = x
@@ -101,7 +101,7 @@ measurement obs : demo as Dimensionless {
   noise gaussian(sigma = 1)
 }
 theory model {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict demo = theta
 }
 compare agreement : obs ~ model.demo
@@ -134,8 +134,8 @@ measurement obs_anchor : anchor as Dimensionless {
 
 def times(x : km/s/Mpc, y : Mpc) : km/s = x * y
 theory network {
-  H0 : km/s/Mpc
-  r_d : Mpc
+  param H0 : km/s/Mpc
+  param r_d : Mpc
   def model_product = times(H0, r_d)
   predict h = H0
   predict rd = r_d
@@ -267,7 +267,7 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
             "{DENSE_ARTIFACTS}
             bounded nuclear_rate : abs(delta) <= 1
             theory model {{
-                theta : Dimensionless
+                param theta : Dimensionless
                 predict demo = theta
             }}
             measurement helium : Vector[axis, Dimensionless] {{
@@ -475,7 +475,7 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
     fn dense_source() -> String {
         let mut src = String::from(
             "role square: Dimensionless\nrole fixed: Dimensionless\n\
-             theory m { x in [0,4]\n predict square = x^2\n predict fixed = 0 }\n\
+             theory m { param x in [0,4]\n predict square = x^2\n predict fixed = 0 }\n\
              measurement target: square = 1 +- 1\ncorrelated pair: target, pad0 cov 0.5\n",
         );
         let mut observations = vec!["target".to_owned()];
@@ -633,7 +633,7 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
         let source = SINGLE
             .replace(
                 "theta : Dimensionless",
-                "theta : Dimensionless\n  spare : Dimensionless",
+                "theta : Dimensionless\n  param spare : Dimensionless",
             )
             .replace("predict demo = theta", "predict demo = theta * (4 - theta)")
             .replace("at theta = 0", "at spare in [0, 4], theta in [0, 4]");
@@ -755,7 +755,7 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
                 "predict square = x * (x - 1) * (x - 3.9)",
             )
             .replace("target: square = 1 +- 1", "target: square = 0 +- 1")
-            .replace("x in [0,4]", "x in [0,4]\n z in [-0.1,0.1]")
+            .replace("x in [0,4]", "x in [0,4]\n param z in [-0.1,0.1]")
             .replace("predict fixed = 0", "predict fixed = z")
             .replace(
                 "accept chi2 <= 0.25",
@@ -985,7 +985,7 @@ measurement obs : demo = 0 +- 1 {
   bounded offset : abs(delta) <= inf along ones
 }
 theory model {
-  t in [-1, 1]
+  param t in [-1, 1]
   where t + t >= 1
   predict demo = 1 / t
 }
@@ -1016,7 +1016,7 @@ compare agreement : obs ~ model witness t = 1/2 accept chi2 <= 1 by consistency_
 role demo : Dimensionless
 measurement obs : demo = 10 +- 1
 theory model {
-  t in [-1, 1]
+  param t in [-1, 1]
   where (t - 0.123456) * (t - 0.123456) <= 0.0001
   predict demo = 0
 }
@@ -1108,7 +1108,7 @@ role x : Dimensionless
 role y : Dimensionless
 role z : Dimensionless
 theory model {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict x = theta
 }
 rule first : (x) -> y
@@ -1226,7 +1226,7 @@ compare agreement : obs ~ model
         let source = SINGLE
             .replace(
                 "theta : Dimensionless",
-                "y : Dimensionless\n  theta : Dimensionless",
+                "y : Dimensionless\n  param theta : Dimensionless",
             )
             .replace("  predict demo = theta", "  predict demo = theta^2 + y^2")
             .replace("value 3", "value 1")
@@ -1364,7 +1364,7 @@ compare agreement : obs ~ model
             .collect::<Vec<_>>()
             .join("\n");
         let finding = run(&format!(
-            "role demo : Dimensionless\n{rows}\ntheory proposal {{\n x in [0, 4]\n predict demo = x^2\n}}\ncompare agreement: a0,a1,a2,a3,a4 ~ proposal\n accept chi2 <= 100\n by consistency_graph"
+            "role demo : Dimensionless\n{rows}\ntheory proposal {{\n param x in [0, 4]\n predict demo = x^2\n}}\ncompare agreement: a0,a1,a2,a3,a4 ~ proposal\n accept chi2 <= 100\n by consistency_graph"
         ));
         assert_eq!(finding.disposition.class_key(), "compared");
         assert_eq!(bounds(&finding, "chi2_min").hi, q_zero());
@@ -1495,7 +1495,7 @@ measurement second : second_role as Dimensionless {
   noise gaussian(sigma = 1)
 }
 theory model {
-  x : Dimensionless
+  param x : Dimensionless
   predict first_role = x
   predict second_role = x
 }
@@ -1636,7 +1636,7 @@ compare agreement : first, second ~ model
         let extra = run(&base
             .replace(
                 "scale : Dimensionless",
-                "fudge : Dimensionless\n  scale : Dimensionless",
+                "fudge : Dimensionless\n  param scale : Dimensionless",
             )
             .replace("scale = 1", "scale = 1, fudge in [-99, 99]"));
         assert!(!loose.assumptions.contains("agreement::box.fudge"));
@@ -1915,7 +1915,7 @@ measurement obs_b : b as Dimensionless {
   noise gaussian(sigma = 1)
 }
 theory model {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict a = theta
   predict b = theta
 }
@@ -1954,7 +1954,7 @@ measurement obs_b : a as Dimensionless {
   noise gaussian(sigma = 1)
 }
 theory model {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict a = theta
 }
 compare agreement : obs_a, obs_b ~ model
@@ -2160,7 +2160,7 @@ measurement obs"#,
     fn parameter_free_calls_outlive_a_parameter_box() {
         let source = SourceFile::new(
             "stable.plumb",
-            "theory model {\n  amplitude : Dimensionless\n  def scaled(x : Dimensionless) = amplitude * x\n}\ndef square(x : Dimensionless) = x * x\ndef twice(x : Dimensionless) = square(x) + square(x)",
+            "theory model {\n  param amplitude : Dimensionless\n  def scaled(x : Dimensionless) = amplitude * x\n}\ndef square(x : Dimensionless) = x * x\ndef twice(x : Dimensionless) = square(x) + square(x)",
         );
         let (program, diagnostics) =
             plumb::syntax::resolve::resolve_modules(
@@ -2204,7 +2204,7 @@ measurement obs"#,
     fn quadrature_memo_reuses_captured_boxes_across_evaluation_contexts() {
         let source = SourceFile::new(
             "memo.plumb",
-            "theory model {\n  amplitude : Dimensionless\n  unused : Dimensionless\n  def rate(x : Dimensionless) = amplitude * exp(x)\n}",
+            "theory model {\n  param amplitude : Dimensionless\n  param unused : Dimensionless\n  def rate(x : Dimensionless) = amplitude * exp(x)\n}",
         );
         let (program, diagnostics) =
             plumb::syntax::resolve::resolve_modules(
@@ -2444,7 +2444,7 @@ compare agreement: anchor ~ m accept chi2 <= 1 by consistency_graph
     fn refuses_circular_calibration_and_aliased_derived_leaves() {
         let circular = run(r#"
 theory M {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict a = theta + anchor - anchor
 }
 role a : Dimensionless
@@ -2470,7 +2470,7 @@ compare agreement : anchor ~ M
 
         let aliased = run(r#"
 theory M {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict a = theta
   predict b = theta + 1
 }
@@ -2519,7 +2519,7 @@ compare agreement : base, shifted ~ M
         let tight = format!(
             r#"
 theory M {{
-  d : m
+  param d : m
   predict dist = d
 }}
 role dist : m
@@ -2543,7 +2543,7 @@ compare agreement : obs ~ M
         // A 2 Mpc systematic shift witness must be reported in SI meters, matching parameter witnesses.
         let sys_src = r#"
 theory M {
-  d : Mpc
+  param d : Mpc
   predict dist = d
 }
 role dist : Mpc
@@ -2581,7 +2581,7 @@ compare agreement : obs ~ M
     fn marginal_budget_projection_respects_joint_covariance() {
         let mut source = String::from(
             "role linear: Dimensionless\nrole square: Dimensionless\nrole fixed: Dimensionless\n\
-             theory m { x in [0,4]\n predict linear = x\n predict square = x^2\n predict fixed = 0 }\n\
+             theory m { param x in [0,4]\n predict linear = x\n predict square = x^2\n predict fixed = 0 }\n\
              measurement a: linear = 0 +- 1\nmeasurement b: square = 9 +- 1\n\
              correlated pair: a, b cov 0.5\n",
         );
@@ -2631,7 +2631,7 @@ compare agreement : obs ~ M
             meas.push_str(&format!(
                 "measurement a{i:02} : r{i:02} = 0 +- 1 {{}}\nmeasurement b{i:02} : r{i:02} = 3 +- 1 {{}}\n"
             ));
-            params.push_str(&format!("  x{i:02} in [-5, 5]\n"));
+            params.push_str(&format!("  param x{i:02} in [-5, 5]\n"));
             predicts.push_str(&format!("  predict r{i:02} = x{i:02}\n"));
             obs.push(format!("a{i:02}"));
             obs.push(format!("b{i:02}"));
@@ -2667,7 +2667,7 @@ compare agreement : obs ~ M
             obs.push(format!("b{i}"));
         }
         let src = format!(
-            "role r : Dimensionless\n{meas}theory t {{\n  x in [-5, 5]\n  y in [-1, 1]\n  predict r = x * y + exp(y) - exp(y)\n}}\ncompare agreement : {} ~ t\n  accept chi2 <= 1\n  by consistency_graph\n",
+            "role r : Dimensionless\n{meas}theory t {{\n  param x in [-5, 5]\n  param y in [-1, 1]\n  predict r = x * y + exp(y) - exp(y)\n}}\ncompare agreement : {} ~ t\n  accept chi2 <= 1\n  by consistency_graph\n",
             obs.join(", ")
         );
         let finding = run(&src);
@@ -2700,7 +2700,7 @@ measurement obs : demo as Dimensionless {
 }
 def gain(theta : Dimensionless) : Dimensionless when integral(t in range(0, 1), exp(theta * t)) > 3/2 * theta = theta
 theory model {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict demo = gain(theta)
 }
 compare agreement : obs ~ model.demo
@@ -2741,7 +2741,7 @@ measurement located : probe.phase as d {
   noise gaussian(sigma = 0.1 d)
 }
 theory engine {
-  period : ms
+  param period : ms
   predict probe.phase = slsn_certified_phase(period, 1e14 gauss, 5 Msun, 10000 km/s, 0.1 cm^2/g, 6000 K)
 }
 compare agreement : located ~ engine
@@ -2798,7 +2798,7 @@ def guarded_root(a : Dimensionless) : Dimensionless
   when certified_root(x in range(1/2, 2), integral(t in range(0, 1), exp(a * x * t)) - 2) > 1
   = certified_root(x in range(1/2, 2), integral(t in range(0, 1), exp(a * x * t)) - 2)
 theory model {
-  a : Dimensionless
+  param a : Dimensionless
   predict demo = guarded_root(a)
 }
 compare agreement : obs ~ model.demo
@@ -2821,7 +2821,7 @@ measurement obs : demo as Dimensionless {
   shared shift along 1
 }
 theory model {
-  x : Dimensionless
+  param x : Dimensionless
   where x >= -1
   predict demo = x + 3
 }
@@ -2841,7 +2841,7 @@ measurement obs : demo as Dimensionless {
   noise gaussian(sigma = 1)
 }
 theory model {
-  x : Dimensionless
+  param x : Dimensionless
   predict demo = sqrt(x - 2)
 }
 compare agreement : obs ~ model.demo

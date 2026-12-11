@@ -35,9 +35,9 @@ scope frozen {
 "#;
 const CANDIDATE: &str = r#"
 theory proposal {
-  h in [HUBBLE,HUBBLE]
-  ruler : Mpc from SOLVER.drag_horizon(POINT, ERROR Mpc)
-  angle_value : Dimensionless from SOLVER.ANGLEFN(POINT, 0.0000001)
+  param h in [HUBBLE,HUBBLE]
+  param ruler : Mpc from SOLVER.drag_horizon(POINT, ERROR Mpc)
+  param angle_value : Dimensionless from SOLVER.ANGLEFN(POINT, 0.0000001)
   predict probe.ruler = ruler
   predict probe.angle = angle_value
   predict probe.summary = 1
@@ -308,7 +308,7 @@ printf '%s\n' '    giving an angle 100*theta_* = ANGLE'
                 "import std.cosmology.cmb.early_lcdm
 theory proposal {{
   assume ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, ontology.planck_base_gravity{compression}
-  theta : Dimensionless from {angle}
+  param theta : Dimensionless from {angle}
   predict early.theta_star = theta
   predict cosmo.omega_b = 0.02223208
   predict early.omega_bc = 0.14207901
@@ -468,7 +468,7 @@ theory proposal {{
             "import std.cosmology.cmb.early_lcdm
 import std.cosmology.recombination
 theory proposal {
-  theta : Dimensionless from class.theta_star(0.672512, 0.02223208, 0.11984693, 2.0328, 1.08, 0.0000001)
+  param theta : Dimensionless from class.theta_star(0.672512, 0.02223208, 0.11984693, 2.0328, 1.08, 0.0000001)
   predict early.theta_star = theta assuming ontology.standard_bbn_recombination, regime.early_cmb_compression
   predict cosmo.omega_b = 0.02223208
   predict early.omega_bc = 0.14207901
@@ -488,7 +488,7 @@ theory proposal {
 import std.cosmology.recombination
 theory proposal {
   assume ontology.standard_bbn_recombination, regime.early_cmb_compression
-  theta : Dimensionless from class.theta_star(0.672512, 0.02223208, 0.11984693, 2.6, 1, 0.0000001)
+  param theta : Dimensionless from class.theta_star(0.672512, 0.02223208, 0.11984693, 2.6, 1, 0.0000001)
   predict early.theta_star = theta
   predict cosmo.omega_b = 0.02223208
   predict early.omega_bc = 0.14207901
@@ -534,7 +534,7 @@ import std.cosmology.cmb.early_lcdm
 import std.cosmology.recombination
 theory proposal {
   assume ontology.standard_bbn_recombination, regime.early_cmb_compression
-  theta : Dimensionless from class.theta_star(0.672512, 0.02223208, 0.11984693, 2.0308, 1, 0.0000001)
+  param theta : Dimensionless from class.theta_star(0.672512, 0.02223208, 0.11984693, 2.0308, 1, 0.0000001)
   predict early.theta_star = theta
   predict cosmo.omega_b = 0.02223208
   predict early.omega_bc = 0.14207901
@@ -566,7 +566,7 @@ theory proposal {
             dir.path().join("proposal.plumb"),
             "import std.cosmology.cmb.early_lcdm
 theory proposal {
-  theta : Dimensionless from class.theta_star(0.672512, 0.02223208, 0.11984693, 2.0308, 1.08, 0.0000001)
+  param theta : Dimensionless from class.theta_star(0.672512, 0.02223208, 0.11984693, 2.0308, 1.08, 0.0000001)
   predict early.theta_star = theta
   predict cosmo.omega_b = 0.02223208
   predict early.omega_bc = 0.14207901

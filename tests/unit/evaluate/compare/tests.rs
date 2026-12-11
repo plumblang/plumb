@@ -322,7 +322,7 @@ measurement toy : demo.x as Dimensionless {
 }
 
 theory toy_model {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict demo.x = theta
 }
 
@@ -724,7 +724,7 @@ measurement stacked : demo.d as mag {
 }
 
 theory offset {
-  mu : mag
+  param mu : mag
   predict demo.d = mu
 }
 
@@ -804,7 +804,7 @@ measurement kilometres : demo.l as km {
   value metres + 0.5 km
 }
 theory length {
-  ell : km
+  param ell : km
   predict demo.l = ell
 }
 compare km_check : kilometres ~ length.demo.l
@@ -1096,8 +1096,8 @@ fn quadrature_cache_is_keyed_by_row() {
 }
 
 theory level {
-  M : mag
-  k
+  param M : mag
+  param k
   predict photometry.peak_mag_b(z) = k * z * ln(2) * 1 mag
 }
 
@@ -1148,8 +1148,8 @@ measurement shifted : Vector[sn_axes, mag] {
 }
 
 theory level {
-  M : mag
-  k
+  param M : mag
+  param k
   predict photometry.peak_mag_b = M
 }
 
@@ -1188,8 +1188,8 @@ measurement rescaled : Vector[sn_axes, mag] {
 }
 
 theory level {
-  M : mag
-  k
+  param M : mag
+  param k
   predict photometry.peak_mag_b = M
 }
 
@@ -1218,7 +1218,7 @@ fn unused_theory_defs_are_not_the_model_side() {
 }
 
 theory leaky {
-  M : mag
+  param M : mag
   def leak = sn_table[\"m_B\"]
   predict photometry.peak_mag_b = M
 }
@@ -1270,7 +1270,7 @@ measurement near : demo.offset as m {
 }
 
 theory zero {
-  d : km
+  param d : km
   predict demo.offset = d
 }
 
@@ -1292,7 +1292,7 @@ fn stacked_inputs_carry_their_validity_premises() {
                 "role demo.x : Dimensionless\nmeasurement toy : demo.x as Dimensionless {\n  value 0\n  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n}\n",
                 "assumption regime.base : RegimeApproximation\n\nrole demo.x : Dimensionless\ninference base : demo.x as Dimensionless {\n  value 0\n  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n}\n\ninference toy : demo.x as Dimensionless {\n  value base\n}\n",
             )
-            .replace("  theta : Dimensionless\n", "  theta : Dimensionless\n  assume regime.base\n");
+            .replace("  param theta : Dimensionless\n", "  param theta : Dimensionless\n  assume regime.base\n");
     let out = Case::new(&src).run();
     assert_eq!(class(&out["toy_vs_model"]), "compared");
     for method in ["bounded_gaussian", "consistency_graph"] {
@@ -1347,8 +1347,8 @@ fn validity_premises_follow_derived_from_and_the_model_observable() {
                 "  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n  derived from base\n}\n\ntheory",
             )
             .replace(
-                "  theta : Dimensionless\n",
-                "  theta : Dimensionless\n  assume regime.base\n",
+                "  param theta : Dimensionless\n",
+                "  param theta : Dimensionless\n  assume regime.base\n",
             );
     let out = Case::new(&derived).run();
     assert_eq!(class(&out["toy_vs_model"]), "compared");
@@ -1504,7 +1504,7 @@ measurement dist : demo.d as Mpc {
 }
 
 theory geo {
-  D : Mpc
+  param D : Mpc
   predict demo.d = D
 }
 
@@ -1603,7 +1603,7 @@ fn on_small_stack(elab: ElaboratedProgram) -> (Finding, BTreeSet<String>) {
         .unwrap()
 }
 
-const DEEP_HEAD: &str = "assumption stat.g : StatisticalModel\nassumption calib.root : CalibrationAndInstrument\n\nrole demo.x : Dimensionless\n\ntheory t {\n  theta : Dimensionless\n  predict anchor_bridge {\n    demo.x = theta\n  }\n}\n\ncompare anchor_check : o0 ~ t.anchor_bridge\n  at     theta = 1\n  accept chi2 <= 1\n  by gaussian_ldlt\n\n";
+const DEEP_HEAD: &str = "assumption stat.g : StatisticalModel\nassumption calib.root : CalibrationAndInstrument\n\nrole demo.x : Dimensionless\n\ntheory t {\n  param theta : Dimensionless\n  predict anchor_bridge {\n    demo.x = theta\n  }\n}\n\ncompare anchor_check : o0 ~ t.anchor_bridge\n  at     theta = 1\n  accept chi2 <= 1\n  by gaussian_ldlt\n\n";
 
 #[test]
 fn deep_value_chains_evaluate_on_a_small_stack() {
@@ -1618,7 +1618,7 @@ fn deep_value_chains_evaluate_on_a_small_stack() {
         ));
     }
     src.push_str(&format!(
-            "theory trial extends t {{\n  predict demo.x = theta\n}}\n\ncompare deep : o{n} ~ trial.demo.x\n  at     theta = 1\n  accept chi2 <= 1\n  by gaussian_ldlt\n"
+            "theory trial extends t {{\n  override predict demo.x = theta\n}}\n\ncompare deep : o{n} ~ trial.demo.x\n  at     theta = 1\n  accept chi2 <= 1\n  by gaussian_ldlt\n"
         ));
     let (f, upstreams) = on_small_stack(elaborated(src));
     assert_eq!(class(&f), "compared", "{f:?}");
@@ -1637,7 +1637,7 @@ fn deep_def_chains_are_walked_on_a_small_stack() {
         src.push_str(&format!("def d{k} = d{}\n", k - 1));
     }
     src.push_str(&format!(
-            "theory trial extends t {{\n  predict demo.x = theta + d{n}\n}}\n\ncompare deep : o0 ~ trial.demo.x\n  at     theta = 1\n  accept chi2 <= 1\n  by gaussian_ldlt\n"
+            "theory trial extends t {{\n  override predict demo.x = theta + d{n}\n}}\n\ncompare deep : o0 ~ trial.demo.x\n  at     theta = 1\n  accept chi2 <= 1\n  by gaussian_ldlt\n"
         ));
     let (f, _) = on_small_stack(elaborated(src));
     assert_eq!(blocked(&f).0, RefusalReason::CircularCalibration);
@@ -1656,7 +1656,7 @@ fn deep_lineage_chains_gate_on_a_small_stack() {
             ));
     }
     src.push_str(&format!(
-            "theory trial extends t {{\n  predict demo.x = theta\n}}\n\ncompare deep : o{n} ~ trial.demo.x\n  at     theta = 1\n  accept chi2 <= 1\n  by gaussian_ldlt\n"
+            "theory trial extends t {{\n  override predict demo.x = theta\n}}\n\ncompare deep : o{n} ~ trial.demo.x\n  at     theta = 1\n  accept chi2 <= 1\n  by gaussian_ldlt\n"
         ));
     let (f, upstreams) = on_small_stack(elaborated(src));
     assert_eq!(
@@ -1690,14 +1690,14 @@ assumption ontology.unseen : PhysicalOntology
 assumption stat.g : StatisticalModel
 
 theory granting {
-  theta : Dimensionless
-  phi   : Dimensionless
+  param theta : Dimensionless
+  param phi   : Dimensionless
   assume ontology.unseen
   predict demo.a = theta * phi
 }
 
 theory clean {
-  y : Dimensionless
+  param y : Dimensionless
   predict demo.b = y
 }
 
@@ -1740,7 +1740,7 @@ nuisance zp_ont : Dimensionless ~ gaussian(sigma = 1)
   assuming ontology.unseen
 
 theory clean {
-  y : Dimensionless
+  param y : Dimensionless
   predict demo.b = y
 }
 
@@ -1849,7 +1849,7 @@ inference child : demo.x as Dimensionless {
 }
 
 theory m {
-  y : Dimensionless
+  param y : Dimensionless
   assume regime.r
   predict demo.x = y
 }
@@ -1902,7 +1902,7 @@ measurement obs : Vector[a, Dimensionless] {
 role demo.v : Dimensionless
 
 theory m {
-  y : Dimensionless
+  param y : Dimensionless
   predict demo.v(z) = y
 }
 
@@ -1949,7 +1949,7 @@ measurement obs : Vector[a, Dimensionless] {
 role demo.v : Dimensionless
 
 theory m {
-  y : Dimensionless
+  param y : Dimensionless
   predict demo.v(z) = y
 }
 
@@ -1990,7 +1990,7 @@ measurement obs_b : demo.x as Dimensionless {
 }
 
 theory m {
-  y : Dimensionless
+  param y : Dimensionless
   predict demo.x = y
 }
 
@@ -2082,7 +2082,7 @@ measurement obs_shared_a : Vector[a, Dimensionless] {
 role demo.v : Dimensionless
 
 theory m {
-  y : Dimensionless
+  param y : Dimensionless
   predict demo.v(z) = y
 }
 "#;
@@ -2221,7 +2221,7 @@ inference obs : demo.x as Dimensionless {
 }
 
 theory m {
-  y : Dimensionless
+  param y : Dimensionless
   assume regime.local
   predict demo.x = y
 }
@@ -2266,9 +2266,9 @@ measurement host_ceph: ceph.host_mag as mag {
 }
 
 theory ceph_model {
-  mu_anchor: mag
-  mu_host: mag
-  M_W: mag
+  param mu_anchor: mag
+  param mu_host: mag
+  param M_W: mag
   predict anchor_bridge {
     ceph.anchor_mag = mu_anchor + M_W
   }
@@ -2695,7 +2695,7 @@ fn validated_graph_conflict_reports_bounds_from_excluded_subboxes() {
     let case = dense_comparison(2, true)
         .edit(
             "theory model { predict test.y = 0 }",
-            "theory model { t: Dimensionless\n predict test.y = 1 - t * (1 - t) }",
+            "theory model { param t: Dimensionless\n predict test.y = 1 - t * (1 - t) }",
         )
         .edit(
             "accept chi2 <= 1 by gaussian_ldlt",
@@ -2763,7 +2763,7 @@ fn validated_graph_requires_the_whole_rule_domain_before_accepting_a_witness() {
     let case = dense_comparison(2, true)
         .edit(
             "theory model { predict test.y = 0 }",
-            "role test.input\ntheory model { t: Dimensionless\n predict test.input = t }\nrule guarded: (test.input) -> test.y valid when input >= 0 = 0",
+            "role test.input\ntheory model { param t: Dimensionless\n predict test.input = t }\nrule guarded: (test.input) -> test.y valid when input >= 0 = 0",
         )
         .edit(
             "accept chi2 <= 1 by gaussian_ldlt",
@@ -2782,7 +2782,7 @@ fn validated_graph_requires_rule_and_observation_guards_over_the_same_box() {
     let case = dense_comparison(2, true)
         .edit("measurement y:", "assumption stat.local: StatisticalModel\ninference y:")
         .edit(" noise gaussian", " conditioned on local_template requires stat.local valid when predicted <= 1\n noise gaussian")
-        .edit("theory model { predict test.y = 0 }", "role test.input\ntheory model { t: Dimensionless\n assume stat.local\n predict test.input = t }\nrule guarded: (test.input) -> test.y valid when input >= 0 = input")
+        .edit("theory model { predict test.y = 0 }", "role test.input\ntheory model { param t: Dimensionless\n assume stat.local\n predict test.input = t }\nrule guarded: (test.input) -> test.y valid when input >= 0 = input")
         .edit("accept chi2 <= 1 by gaussian_ldlt", "at t in [0, 1] witness t = 0 accept chi2 <= 1 by consistency_graph");
     assert_eq!(class(&case.run()["agreement"]), "compared");
     let singular = case
@@ -2815,7 +2815,7 @@ role far_role
 measurement near: near_role = -1 +- 1
 measurement far: far_role = 10 +- 1
 theory model {
-  t in [0, 10]
+  param t in [0, 10]
   predict near_role = (t - t) + t
   predict far_role = t
   predict test.y = 0
@@ -2857,7 +2857,7 @@ role far_role
 measurement near: near_role = -1 +- 1
 measurement far: far_role = 10 +- 1
 theory model {{
-  t in [0, 10]
+  param t in [0, 10]
   predict near_role = {near}
   predict far_role = t
   predict test.y = 0
@@ -2903,7 +2903,7 @@ role far_role
 measurement near: near_role = 0 +- 1
 measurement far: far_role = 6 +- 1
 theory model {
-  t in [-2, 8]
+  param t in [-2, 8]
   predict near_role = t
   predict far_role = t
   predict test.y = 0

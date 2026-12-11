@@ -59,7 +59,7 @@ prediction baseline : astro.flux {
 def one = 1e0
 def velocity(x : km, t : s) : km/s = x / t
 theory physics {
-  v:km/s in [1 km/s,  9 km/s]
+  param v:km/s in [1 km/s,  9 km/s]
   assume regime.newtonian
   def travel(t : s) = v*t
   predict response assuming regime.newtonian,  stat.gaussian { -- bridge header
@@ -69,8 +69,8 @@ theory physics {
   predict astro.bias = 0 -- shorthand
 }
 theory fast_physics extends physics { -- child note
-  boost : Dimensionless
-  def travel(t : s) = boost*v*t
+  param boost : Dimensionless
+  override def travel(t : s) = boost*v*t
 }
 rule bias_of_flux : ( astro.flux ) -> astro.bias
   grants stat.gaussian
@@ -190,16 +190,16 @@ fn every_declaration_and_clause_round_trips() {
     );
     assert!(
         matches!(&theory.kind, ItemKind::Theory { extends: None, members, .. } if
-        matches!(&members[0].node, Member::Param(Param { bounds: Some((lo, hi)), .. })
+        matches!(&members[0].node, Member::Param { param: Param { bounds: Some((lo, hi)), .. }, .. }
             if dump_expr(lo) == "(qty 1 km/s)" && dump_expr(hi) == "(qty 9 km/s)") &&
         matches!(members[1].node, Member::Assume(_)) &&
-        matches!(members[2].node, Member::Def(_)))
+        matches!(members[2].node, Member::Def { .. }))
     );
     assert!(
         matches!(&child.kind, ItemKind::Theory { extends: Some(parent), members, .. } if
         parent.dotted() == "physics" &&
-        matches!(&members[0].node, Member::Param(Param { bounds: None, .. })) &&
-        matches!(members[1].node, Member::Def(_)))
+        matches!(&members[0].node, Member::Param { param: Param { bounds: None, .. }, .. }) &&
+        matches!(members[1].node, Member::Def { .. }))
     );
     assert!(
         matches!(&bridge.kind, ItemKind::Predict { targets, grants: Some(grants), arms, .. } if
@@ -255,15 +255,12 @@ fn every_declaration_and_clause_round_trips() {
     assert!(
         canonical.contains("  supersedes flux when not ontology.background, stat.gaussian\n}\n")
     );
-    assert!(
-        canonical.contains(
-            "theory physics {\n  v in [1, 9] km/s\n  assume regime.newtonian\n  def travel"
-        )
-    );
-    assert!(
-        canonical
-            .contains("theory fast_physics extends physics { -- child note\n  boost\n  def travel")
-    );
+    assert!(canonical.contains(
+        "theory physics {\n  param v in [1, 9] km/s\n  assume regime.newtonian\n  def travel"
+    ));
+    assert!(canonical.contains(
+        "theory fast_physics extends physics { -- child note\n  param boost\n  override def travel"
+    ));
     assert!(canonical.contains(
         "  predict response assuming regime.newtonian, stat.gaussian { -- bridge header\n    astro.flux(x, t) = travel(t)\n    astro.bias = 0\n  }\n"
     ));
@@ -704,9 +701,9 @@ fn grouped_declarations_predictions_and_scalar_readings_round_trip() {
 }
 assumptions RegimeApproximation { regime.linear "Linear response" }
 theory T {
-  H in [60, 80] km/s/Mpc
-  omega in [0.1, 0.5]
-  scale
+  param H in [60, 80] km/s/Mpc
+  param omega in [0.1, 0.5]
+  param scale
   def square(x) = x^2
   predict assuming regime.linear {
     lab.length(z) = 2 m * z
@@ -755,6 +752,24 @@ fn retired_declaration_and_proof_spellings_are_rejected() {
         "reduction old : (lab.a) -> lab.b => a",
         "theory T\n  param x : m",
         "theory T { grants regime.linear }",
+        "theory T { x }",
+        "theory T { x : m }",
+        "theory T { x in [1, 2] m }",
+        "theory T { x from class.drag_horizon(1) }",
+        "theory T { param x y in [0, 1] }",
+        "mixin M { x in [0, 1] }",
+        "variant T of Base { free x in [0, 1] }",
+        "theory T extends Base without regime.linear {}",
+        "theory T extends Base { free x in [0, 1] }",
+        "theory T extends Base { swap def x = 1 }",
+        "theory T extends Base { swap predict lab.x = 1 }",
+        "theory T extends Base { override assume regime.linear }",
+        "theory T extends Base { override relax regime.linear }",
+        "theory T extends Base { override include component }",
+        "mixin M { override param x }",
+        "mixin M { override def x = 1 }",
+        "mixin M { override predict lab.x = 1 }",
+        "mixin M { relax regime.linear }",
         "measurement old : Scalar[lab.mass] { value 1 }",
         "measurement old : lab.mass\n  value 1",
         "scope s { obligation c }",
@@ -798,7 +813,7 @@ fn point_binding_and_scope_permission_survive_formatting() {
         "point.plumb",
         r#"
 theory example {
-  r: Mpc from class.drag_horizon(0.67, 0.022, 0.12, 2.03, 1, 0.01 Mpc)
+  param r: Mpc from class.drag_horizon(0.67, 0.022, 0.12, 2.03, 1, 0.01 Mpc)
 }
 scope diagnostic { backend class
  backend class_ede }
@@ -820,7 +835,7 @@ fn compare_at_trailing_unit_boxes_round_trip_and_reject_duplicate_units() {
 role sn.mag : mag
 measurement m_b : sn.mag = -19.3 +- 0.1 mag
 theory lamp {
-  M_B in [-19.6, -19.1] mag
+  param M_B in [-19.6, -19.1] mag
   predict sn.mag = M_B
 }
 compare check_trailing : m_b ~ lamp

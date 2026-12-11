@@ -831,7 +831,7 @@ bounded decay_surrogate_error: abs(delta) <= decay_error assuming numeric.decay_
 role demo.survival : Dimensionless
 measurement survival : demo.survival = 0.47 +- 0.01 assuming stat.gaussian_reading
 theory decay {
-  k : Dimensionless in [0.5, 1]
+  param k : Dimensionless in [0.5, 1]
   predict demo.survival = decay_hat(1, k) shared decay_surrogate_error along 1
 }
 compare survival_fits : survival ~ decay
@@ -1895,7 +1895,7 @@ claim folded: sum(r in series, r["c"] * chebyshev(r["i"], 0.9)) == 0.5 + 0.25 * 
 role demo.v : Dimensionless
 measurement m : demo.v = 0.216 +- 0.1
 theory cubic {
-  a : Dimensionless
+  param a : Dimensionless
   predict demo.v = chebyshev(3, a)
 }
 compare at_root : m ~ cubic
@@ -1947,7 +1947,7 @@ def high_degree_of(k) = 60 + k
 role demo.v : Dimensionless
 measurement m : demo.v = 0.216 +- 0.1
 theory high_degree {
-  a : Dimensionless
+  param a : Dimensionless
   predict demo.v = chebyshev(high_degree_of(5), a)
 }
 compare too_high : m ~ high_degree
@@ -1984,7 +1984,7 @@ compare too_high : m ~ high_degree
 const SIBLING_READ: &str = r#"
 role demo.survival_squared : Dimensionless
 theory decay_pair {
-  k : Dimensionless in [0.5, 1]
+  param k : Dimensionless in [0.5, 1]
   predict pair {
     demo.survival = decay_hat(1, k) shared decay_surrogate_error along 1
     demo.survival_squared = demo.survival^2
@@ -2229,7 +2229,7 @@ compare bound_has_no_shift_term : ldlt_on_surrogate ~ decay
 -- Over k in [0.5, 1] the prediction tops out at 0.6065; the shift spans 2 sigma.
 bounded wide_error: abs(delta) <= 0.02
 theory decay_wide {
-  k : Dimensionless in [0.5, 1]
+  param k : Dimensionless in [0.5, 1]
   predict demo.survival = decay_hat(1, k) shared wide_error along 1
 }
 measurement within_range : demo.survival = 0.5 +- 0.01 assuming stat.gaussian_reading
@@ -2310,7 +2310,7 @@ fn consistency_graph_carries_and_cancels_theory_shifts() {
 
 const UNSHIFTED_PREDICTIONS: &str = r#"
 theory decay_plain {
-  k : Dimensionless in [0.5, 1]
+  param k : Dimensionless in [0.5, 1]
   predict demo.survival = decay_hat(1, k)
 }
 compare plain_bounded : on_surrogate ~ decay_plain
@@ -2429,17 +2429,17 @@ role demo.second : Dimensionless
 role demo.first_doubled : Dimensionless
 
 theory first_shifted {
-  p in [0, 4]
+  param p in [0, 4]
   predict demo.first = p shared first_model_error along 1
   predict demo.second = p
 }
 theory both_shifted {
-  p in [0, 4]
+  param p in [0, 4]
   predict demo.first = p shared first_model_error along 1
   predict demo.second = p shared first_model_error along 1
 }
 theory sibling_reads_first {
-  p in [0, 4]
+  param p in [0, 4]
   predict pair {
     demo.first = p shared first_model_error along 1
     demo.first_doubled = 2 * demo.first
@@ -2575,7 +2575,7 @@ bounded near_model_error: abs(delta) <= {limit} assuming numeric.near_model
 measurement b: far = 4 +- 1 {{}}
 correlated calibration: a, b cov 0.5
 {readings}theory model {{
-  x in [-2, 8]
+  param x in [-2, 8]
   predict near = x shared near_model_error along 1
   predict far = x
   predict fixed = 0

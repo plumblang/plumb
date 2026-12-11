@@ -2,8 +2,8 @@ import std.astronomy.supernovae.pantheon_plus
 import std.astronomy.supernovae.shoes_2022
 
 theory calibrated_distances {
-  H0: km/s/Mpc
-  M_B: mag
+  param H0: km/s/Mpc
+  param M_B: mag
   def dl(z): Mpc = c / H0 * (1 + z) * I_flat(z, 0.3)
   predict sn.pantheon_disjoint_mb(z) = obs_mu(dl(z), M_B)
     assuming calibration.pantheon_disjoint, calibration.pantheon_hoyt_lowz
@@ -39,7 +39,7 @@ compare repeated_ladder: pantheon_plus_calibrator_mb, shoes_2022_calibrator_mb ~
   by consistency_graph
 
 theory fixed_hoyt_cov extends calibrated_distances {
-  predict sn.pantheon_disjoint_mb(z) = obs_mu(dl(z), M_B)
+  override predict sn.pantheon_disjoint_mb(z) = obs_mu(dl(z), M_B)
     assuming calibration.pantheon_hoyt_lowz, stat.pantheon_hoyt_mean_only, calibration.pantheon_disjoint
 }
 

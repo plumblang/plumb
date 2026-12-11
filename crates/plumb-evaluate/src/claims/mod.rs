@@ -1506,7 +1506,7 @@ impl<'a> Expand<'a> {
                     ));
                 }
                 if matches!(arguments, Arguments::Reference)
-                    || (args.is_empty() && self.program.variant_parameter(theory, name))
+                    || (args.is_empty() && self.program.parameter_replaces_def(theory, name))
                 {
                     if let Some(value) = frame.and_then(|f| f.params.get(name)) {
                         return self.clone_scalar(value);

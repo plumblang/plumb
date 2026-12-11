@@ -194,7 +194,7 @@ fn guards_resolve_selective_imports_and_form_dependency_edges() {
 const OBSERVATION: &str = "role demo.y: Dimensionless\nmeasurement sample: demo.y = 1 +- 0.1\n";
 const THEORY: &str = r#"
 theory candidate {
-  x: Dimensionless in [-1, 2]
+  param x: Dimensionless in [-1, 2]
   def floor = 0
   def positive(v) when v > floor = 1 / v
   predict demo.y = positive(x)
@@ -240,7 +240,7 @@ fn a_parameter_used_only_in_a_guard_still_supplies_its_default_box() {
     let source = format!(
         r#"{OBSERVATION}
 theory candidate {{
-  threshold: Dimensionless in [-1, 1]
+  param threshold: Dimensionless in [-1, 1]
   def constant when threshold > 0 = 1
   predict demo.y = constant
 }}
@@ -272,17 +272,17 @@ measurement sample: Vector[ax, Dimensionless] {{
 }}
 {THEORY}
 theory broad {{
-  x in [-1, 2]
+  param x in [-1, 2]
   def curve(v) when v > -5 = sqrt(v^2 - v + 1)
   predict demo.y = curve(x)
 }}
 theory obscured {{
-  x in [-1, 2]
+  param x in [-1, 2]
   def gate(v) when v > 0 = 0
   predict demo.y = sqrt(x^2 - x + 1) + gate(x)
 }}
 theory singular {{
-  x in [-1, 2]
+  param x in [-1, 2]
   def g(v) when v > -5 = v
   predict demo.y = g(x) * 0 + 1 / x
 }}
@@ -378,7 +378,7 @@ fn a_guard_does_not_turn_a_loose_prediction_enclosure_into_a_refusal() {
     let source = format!(
         r#"{OBSERVATION}
 theory candidate {{
-  x in [-1, 2]
+  param x in [-1, 2]
   def curve(v) when v > -5 = sqrt(v^2 - v + 1)
   predict demo.y = curve(x)
 }}
@@ -452,7 +452,7 @@ table values(v)
 table nested(v)
   | row => sum(r in values, r["v"])
 theory candidate {
-  x in [-1, 2]
+  param x in [-1, 2]
   def gate when x > 0 = x
   predict demo.y = integral(t in range(1, 2), abs(t) * sum(r in nested, r["v"]))
 }
@@ -495,7 +495,7 @@ measurement sample: demo.y = 3 +- 0.1
 table x(v)
   | row => 0
 theory candidate {
-  x in [1, 2]
+  param x in [1, 2]
   def scaled(v) when v > 0 = v
   predict demo.y = integral(t in range(1, 2), abs(t) * scaled(x))
 }
@@ -515,7 +515,7 @@ fn scalar_formals_cannot_call_a_shadowed_definition() {
 def positive(x) when x > 0 = 1
 def wrapper(positive, v) = positive(v)
 theory candidate {{
-  x in [-1, 2]
+  param x in [-1, 2]
   predict demo.y = wrapper(0, x)
 }}
 compare test: sample ~ candidate witness x = -1 accept chi2 <= 1 by consistency_graph
@@ -628,8 +628,8 @@ fn audit_candidate(source: &str, policy: &str) -> plumb::domain::AuditSummary {
 fn a_redundant_guard_preserves_unused_parameters_and_unaffected_status() {
     let candidate = r#"
 theory candidate {
-  z in [1, 2]
-  fudge in [0, 1]
+  param z in [1, 2]
+  param fudge in [0, 1]
   def pred when z > 0 = z + 0 * fudge
   predict demo.y = pred
 }
@@ -651,7 +651,7 @@ fn comparison_operands_get_the_same_price_in_expanded_and_factored_guards() {
             let source = format!(
                 r#"
 theory candidate {{
-  z in [1, 2]
+  param z in [1, 2]
   def pred when {guard} = z
   predict demo.y = pred
 }}
@@ -697,7 +697,7 @@ def nested(x) when when(x) > 0 = 1
 claim pass: nested(1) == 1 by exact_rational
 claim fail: nested(0) == 1 by exact_rational
 theory candidate {{
-  x in [0, 2]
+  param x in [0, 2]
   predict demo.y = nested(x)
 }}
 compare point_fail: sample ~ candidate at x = 0 accept chi2 <= 1 by consistency_graph
@@ -720,13 +720,13 @@ fn inherited_definitions_evaluate_guards_with_the_childs_members() {
     let report = check(&format!(
         r#"{OBSERVATION}
 theory parent {{
-  x in [0, 2]
+  param x in [0, 2]
   def floor = 0
   def guarded(v) when v > floor = v
   predict demo.y = guarded(x)
 }}
 theory child extends parent {{
-  def floor = 2
+  override def floor = 2
 }}
 compare parent_fit: sample ~ parent at x = 1 accept chi2 <= 1 by consistency_graph
 compare child_refusal: sample ~ child at x = 1 accept chi2 <= 1 by consistency_graph
@@ -760,15 +760,15 @@ fn guard_certification_checks_siblings_even_when_prediction_arithmetic_fails() {
 def gate(x) when x > 0 = 0
 def g(v) when v > -5 = v
 theory crossing {{
-  x in [-1, 2]
+  param x in [-1, 2]
   predict demo.y = sqrt(x^2 - x + 1) + gate(x)
 }}
 theory singular_witness {{
-  x in [-1, 2]
+  param x in [-1, 2]
   predict demo.y = g(x) * 0 + 1 / x
 }}
 theory guard_argument {{
-  x in [-1, 2]
+  param x in [-1, 2]
   predict demo.y = sqrt(x^2 - x + 1) + gate(sqrt(x^2 - x + 1))
 }}
 compare crossing_box: sample ~ crossing witness x = 1 accept chi2 <= 1 by consistency_graph
@@ -793,7 +793,7 @@ fn a_guard_violation_in_a_subbox_does_not_refuse_the_outer_box() {
 def h(v) when sqrt(v^2 - v + 1) > 0 and v > 0 = v
 def gate(v) = h(v) * 0
 theory candidate {{
-  x in [-1, 2]
+  param x in [-1, 2]
   predict demo.y = if sqrt(x^2 - x + 1) > 100 then 1 else 1 + gate(x)
 }}
 compare crossing: sample ~ candidate witness x = 1 accept chi2 <= 1 by consistency_graph
@@ -813,11 +813,11 @@ def gate(x) when x > 0 = x
 def f(x) = let y = x in if x > 0 then 1 else deriv(x, min(y, 2)) + gate(0)
 def swapped(x) = let y = x in if x > 0 then 1 else gate(0) + deriv(x, min(y, 2))
 theory first {{
-  x in [-1, 2]
+  param x in [-1, 2]
   predict demo.y = f(x)
 }}
 theory second {{
-  x in [-1, 2]
+  param x in [-1, 2]
   predict demo.y = swapped(x)
 }}
 compare model_f: sample ~ first witness x = 1 accept chi2 <= 1 by consistency_graph
@@ -838,7 +838,7 @@ def zero(v) when v == 0 = 1
 def f(x) = let y = x in
   if x > 0 then 1 else deriv(x, min(y, 2)) + zero(deriv(x, y))
 theory candidate {{
-  x in [-1, 2]
+  param x in [-1, 2]
   predict demo.y = f(x)
 }}
 compare graph: sample ~ candidate witness x = 1 accept chi2 <= 1 by consistency_graph
@@ -890,14 +890,14 @@ theory inline_windows {
   predict demo.hi = sum(l in range(2, 4), tt(l))
 }
 theory shifted extends windows {
-  def tt(l) when 0 <= l < 4 = l + 3
+  override def tt(l) when 0 <= l < 4 = l + 3
 }
 theory overflow extends windows {
-  predict demo.hi = band(tt, 2)
+  override predict demo.hi = band(tt, 2)
 }
 theory shadowing extends windows {
   def D = 1
-  predict demo.lo = offset(tt, 0, 3)
+  override predict demo.lo = offset(tt, 0, 3)
 }
 claim applied: apply(sq, 3) == 9
   expect conditional_result by exact_rational
@@ -953,8 +953,8 @@ measurement lo_sample: demo.lo = 1 +- 0.1
 measurement hi_sample: demo.hi = 3 +- 0.1
 def bandsum(D: Function[Dimensionless, Dimensionless], b): Dimensionless = sum(l in range(b, b + 2), D(l))
 theory pair {
-  a in [0, 2]
-  c in [0, 2]
+  param a in [0, 2]
+  param c in [0, 2]
   def fa(l) = a * l
   def fc(l) = c * l
   predict demo.lo = bandsum(fa, 0)
@@ -998,7 +998,7 @@ fn missing_function_parameter_bindings_cannot_call_a_global_definition() {
         r#"{OBSERVATION}
 def f(v) when v > 0 = v
 theory candidate {{
-  f: Function[Dimensionless, Dimensionless]
+  param f: Function[Dimensionless, Dimensionless]
   def result_value = f(1)
   predict demo.y = result_value
 }}
@@ -1070,7 +1070,7 @@ fn guarded_calls_in_guard_operands_use_the_parameter_box_for_literal_pricing() {
         let source = format!(
             r#"
 theory candidate {{
-  z in [1, 2]
+  param z in [1, 2]
   def pos(v) when v > 0 = v
   def pred when {guard} = z
   predict demo.y = pred
@@ -1155,11 +1155,11 @@ def g(x, y) when deriv(x, x) == 1 = 7
 claim invalid: forall t in [1, 2], f(t, t) == 7 by exact_symbolic
 claim same_formal: forall t in [1, 2], g(t, t) == 7 by exact_symbolic
 theory invalid_model {{
-  t: Dimensionless
+  param t: Dimensionless
   predict demo.y = f(t, t)
 }}
 theory valid_model {{
-  t: Dimensionless
+  param t: Dimensionless
   predict demo.y = g(t, t) - 6
 }}
 compare point_invalid: sample ~ invalid_model at t = 1 accept chi2 <= 1 by gaussian_ldlt
@@ -1188,11 +1188,11 @@ fn consistency_guard_derivatives_follow_let_bindings_over_a_parameter_box() {
 def good(x) when (let y = x in deriv(x, y)) == 1 = x
 def bad(x) when (let y = x in deriv(x, y)) == 0 = x
 theory valid_model {{
-  x: Dimensionless
+  param x: Dimensionless
   predict demo.y = good(x)
 }}
 theory invalid_model {{
-  x: Dimensionless
+  param x: Dimensionless
   predict demo.y = bad(x)
 }}
 compare valid_box: sample ~ valid_model at x in [1, 2] accept chi2 <= 1 by consistency_graph
@@ -1272,23 +1272,23 @@ def pos(x) when x > 0 = x
 def isolated(x) when x == 0 = x
 def with_let(x) = let y = pos(x) in deriv(x, x^2) + y
 theory direct {
-  x: Dimensionless
+  param x: Dimensionless
   predict demo.y = deriv(x, x^2) + pos(x)
 }
 theory sibling {
-  x: Dimensionless
+  param x: Dimensionless
   predict demo.y = let y = pos(x) in deriv(x, x^2) + y
 }
 theory formal {
-  x: Dimensionless
+  param x: Dimensionless
   predict demo.y = with_let(x)
 }
 theory inside {
-  x: Dimensionless
+  param x: Dimensionless
   predict demo.y = deriv(x, let y = isolated(x) in y)
 }
 theory captured {
-  x: Dimensionless
+  param x: Dimensionless
   predict demo.y = let y = isolated(x) in deriv(x, y)
 }
 compare direct_pass: sample ~ direct at x = 2 accept chi2 <= 1 by gaussian_ldlt
@@ -1438,7 +1438,7 @@ theory calibration {{
 }}
 def guarded(x) when x > calibration.minimum = x
 theory candidate {{
-  x: Dimensionless in [1, 2]
+  param x: Dimensionless in [1, 2]
   predict demo.y = x
 }}
 claim claim_at: 1 == 1 at x = guarded(1) by exact_rational
@@ -1757,7 +1757,7 @@ fn branch_refinement_preserves_theory_parameter_identity() {
             r#"{OBSERVATION}
 def zero(v) when v == 0 = 1
 theory candidate {{
-  x in [-1, 2]
+  param x in [-1, 2]
   predict demo.y = let y = x in
     if {condition} > 0 then 1 else deriv(x, min(y, 2)) + zero(deriv(x, y))
 }}
@@ -1777,15 +1777,15 @@ fn delayed_lets_see_only_their_active_branch_refinements() {
         r#"{OBSERVATION}
 def cap(v) when v >= 1 = 1
 theory valid_branch {{
-  x in [-1, 2]
+  param x in [-1, 2]
   predict demo.y = let y = cap(x) in if x >= 1 then y else 1
 }}
 theory invalid {{
-  x in [-1, 2]
+  param x in [-1, 2]
   predict demo.y = let y = cap(x) in if x >= 1 then 1 else y
 }}
 theory both {{
-  x in [-1, 2]
+  param x in [-1, 2]
   predict demo.y = let y = cap(x) in if x >= 1 then y else y
 }}
 compare pass: sample ~ valid_branch witness x = -1 accept chi2 <= 1 by consistency_graph
@@ -1836,12 +1836,12 @@ fn member_guards_see_active_parameter_refinements() {
     let report = check(&format!(
         r#"{OBSERVATION}
 theory valid_branch {{
-  x in [-1, 2]
+  param x in [-1, 2]
   def capped when x >= 1 = 1
   predict demo.y = if x >= 1 then capped else 1
 }}
 theory invalid {{
-  x in [-1, 2]
+  param x in [-1, 2]
   def capped when x >= 1 = 1
   predict demo.y = if x >= 1 then 1 else capped
 }}
@@ -1961,7 +1961,7 @@ fn branch_refinements_reach_sibling_predictions_and_aliased_parameters() {
         r#"{OBSERVATION}
 role demo.intermediate: Dimensionless
 theory sibling {{
-  x in [-1, 2]
+  param x in [-1, 2]
   def capped when x >= 1 = 1
   predict outputs {{
     demo.intermediate = capped
@@ -1969,17 +1969,17 @@ theory sibling {{
   }}
 }}
 theory alias {{
-  x in [-1, 2]
+  param x in [-1, 2]
   def capped when x >= 1 = 1
   predict demo.y = let y = x in if y >= 1 then capped else 1
 }}
 theory transitive {{
-  x in [-1, 2]
+  param x in [-1, 2]
   def capped when x >= 1 = 1
   predict demo.y = let y = x in let z = y in if z >= 1 then capped else 1
 }}
 theory invalid {{
-  x in [-1, 2]
+  param x in [-1, 2]
   def capped when x >= 1 = 1
   predict demo.y = let y = x in if y >= 1 then 1 else capped
 }}
@@ -2005,7 +2005,7 @@ fn branch_bounds_follow_captured_names_across_shadowing() {
         r#"{OBSERVATION}
 role demo.intermediate: Dimensionless
 theory shadow {{
-  x in [-1, 2]
+  param x in [-1, 2]
   def capped when x >= 1 = 1
   predict outputs {{
     demo.intermediate = capped
@@ -2014,16 +2014,16 @@ theory shadow {{
   }}
 }}
 theory invalid {{
-  x in [-1, 2]
+  param x in [-1, 2]
   def capped when x >= 1 = 1
   predict demo.y = let x = -x in let y = x in if y >= 1 then capped else 1
 }}
 theory other {{
-  x: Dimensionless
+  param x: Dimensionless
   def guarded when x >= 1 = 1
 }}
 theory collision {{
-  t in [-1, 2]
+  param t in [-1, 2]
   def x = t + 1
   predict demo.y = if x >= 1 then other.guarded else 1
 }}
@@ -2097,7 +2097,7 @@ fn array_operands_preserve_prediction_guard_failures() {
         r#"{OBSERVATION}
 def gate(x) when x > 0 = 0
 theory candidate {{
-  x in [-1, 2]
+  param x in [-1, 2]
   predict demo.y = [sqrt(x^2 - x + 1), gate(x)][0]
 }}
 compare crossing: sample ~ candidate witness x = 1 accept chi2 <= 1 by consistency_graph

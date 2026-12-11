@@ -58,7 +58,7 @@ role bao.ratio : Dimensionless
 role bao.reviewed : Dimensionless
 
 mixin common_distance {
-  offset in [-1, 1] mag
+  param offset in [-1, 1] mag
   def modulus(z : Dimensionless) : mag = zero_point + slope(z)
 }
 mixin split {
@@ -132,11 +132,11 @@ mixin alternate {
   def response = 2
   predict signal.amount = response
 }
-theory mixed extends parent { include alternate }
+theory mixed { include alternate }
 theory direct extends parent {
   include alternate
-  def response = 3
-  predict signal.amount = response
+  override def response = 3
+  override predict signal.amount = response
 }
 
 claim effective_member: mixed.response == 2 by exact_rational
@@ -193,10 +193,11 @@ assumptions all.premises=stat.gaussian,stat.gaussian
 role test.signal:Dimensionless
 theory parent { assume all.premises }
 mixin shift {include offset
-  predict test.signal = gain assuming all.premises
+  predict test.signal = gain
 }
 mixin offset { def gain=2 }
-theory child extends parent without all.premises {
+theory child extends parent {
+  relax all.premises
   include shift
   def include = gain
 }
@@ -214,7 +215,7 @@ theory child extends parent without all.premises {
         "(assumptions all.premises",
         "(mixin shift",
         "(include offset)",
-        "(without all.premises)",
+        "(relax all.premises)",
     ] {
         assert!(dumped.contains(form), "{dumped}");
     }
@@ -223,7 +224,7 @@ theory child extends parent without all.premises {
     clean(&original);
     clean(&canonical);
     assert_eq!(original.ir_sha256, canonical.ir_sha256);
-    let kept = check(&text.replace(" without all.premises", ""), &[]);
+    let kept = check(&text.replace("relax all.premises", ""), &[]);
     clean(&kept);
     assert_ne!(original.ir_sha256, kept.ir_sha256);
 }
@@ -249,8 +250,8 @@ compare network : first, second, sum_obs ~ model
 "#;
     let expanded = r#"
 theory model {
-  x in [-4, 4]
-  y in [-4, 4]
+  param x in [-4, 4]
+  param y in [-4, 4]
   predict test.first = x
   predict test.second = y
   predict test.sum = x + y
@@ -258,16 +259,17 @@ theory model {
 "#;
     let composed = r#"
 theory parent {
-  x in [-4, 4]
+  param x in [-4, 4]
   assume regime.withheld
   predict test.first = x assuming regime.withheld
 }
 mixin graph_output {
-  y in [-4, 4]
+  param y in [-4, 4]
   predict test.second = y
   predict test.sum = x + y
 }
-theory model extends parent without regime.withheld {
+theory model extends parent {
+  relax regime.withheld
   include graph_output
 }
 "#;
@@ -317,17 +319,17 @@ mixin template {}
             "as a mixin",
         ),
         (
-            "theory child extends base without regime.unknown {}",
-            Code::UnresolvedName,
+            "theory child extends base { relax regime.unknown }",
+            Code::InvalidComposition,
             "regime.unknown",
         ),
         (
-            "theory child extends base without regime.known {}",
-            Code::UnresolvedName,
-            "does not grant it",
+            "theory child extends base { relax regime.known }",
+            Code::InvalidComposition,
+            "do not grant it",
         ),
         (
-            "mixin a { x }\nmixin b { x }\ntheory child { include a\ninclude b }",
+            "mixin a { param x }\nmixin b { param x }\ntheory child { include a\ninclude b }",
             Code::DuplicateDefinition,
             "both declare member",
         ),
@@ -390,6 +392,155 @@ mixin template {}
     );
 }
 
+#[test]
+fn replacements_require_existing_distinct_targets_even_through_aliases() {
+    let lab = r#"
+assumption regime.reviewed : RegimeApproximation
+assumptions review = regime.reviewed
+role demo.length : m
+role demo.other : m
+mixin component {
+  param scale in [0, 2]
+  def offset = 1 m
+  predict demo.length = scale * offset assuming review
+}
+theory base { include component }
+"#;
+    let imports = "import lab (base as parent, component, demo.length as length, demo.other as other, regime.reviewed as approved, review)";
+    for (body, expected) in [
+        ("param scale", Code::InvalidComposition),
+        ("def offset = 1 m", Code::InvalidComposition),
+        ("predict length = 2 m", Code::InvalidComposition),
+        ("include component", Code::InvalidComposition),
+        ("override param typo in [0, 1]", Code::InvalidComposition),
+        ("override def typo = 1", Code::InvalidComposition),
+        ("override predict other = 1 m", Code::InvalidComposition),
+        (
+            "override predict group { length = 1 m other = 2 m }",
+            Code::InvalidComposition,
+        ),
+        (
+            "override param scale override param scale",
+            Code::DuplicateDefinition,
+        ),
+        (
+            "override param scale override def scale = 1",
+            Code::DuplicateDefinition,
+        ),
+        (
+            "override def offset = 1 m override def offset = 2 m",
+            Code::DuplicateDefinition,
+        ),
+        (
+            "override predict a { length = 1 m } override predict b { lab.demo.length = 2 m }",
+            Code::DuplicateDefinition,
+        ),
+        ("relax review, approved", Code::DuplicateClause),
+        ("relax review relax approved", Code::DuplicateClause),
+        ("relax review assume approved", Code::InvalidComposition),
+        (
+            "relax approved override predict length = 1 m assuming review",
+            Code::InvalidComposition,
+        ),
+    ] {
+        let text = format!("{imports}\ntheory child extends parent {{ {body} }}");
+        let report = check(&text, &[("lab", lab)]);
+        assert!(
+            report.diagnostics.iter().any(|d| d.code == expected),
+            "{body}: {:?}",
+            report.diagnostics
+        );
+    }
+    for body in ["param scale", "def offset = 2 m", "predict length = 2 m"] {
+        let text = format!("{imports}\ntheory child {{ include component {body} }}");
+        let report = check(&text, &[("lab", lab)]);
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == Code::InvalidComposition),
+            "{body}: {:?}",
+            report.diagnostics
+        );
+    }
+}
+
+#[test]
+fn replacing_a_mixin_constant_preserves_nullary_calls_but_revokes_their_grants() {
+    let source = r#"
+assumption regime.fixed : RegimeApproximation
+role demo.length : m
+mixin component {
+  def offset() = 0 m
+  predict demo.length = offset() assuming regime.fixed
+}
+theory varied { include component override param offset in [0, 3] m }
+theory child extends varied {}
+measurement raw : demo.length = 2 +- 1 m
+inference compressed : demo.length = 2 +- 1 m { conditioned on fitted requires regime.fixed }
+compare fits : raw ~ child at offset = 2 m accept chi2 <= 1 by gaussian_ldlt
+compare conflict_test : raw ~ varied at offset = 0 m accept chi2 <= 1 by consistency_graph
+compare refused : compressed ~ child at offset = 2 m by gaussian_ldlt
+"#;
+    let report = check(source, &[]);
+    clean(&report);
+    assert_eq!(report.findings["fits"].disposition.class_key(), "compared");
+    assert_eq!(
+        report.findings["conflict_test"].disposition.class_key(),
+        "conflict"
+    );
+    blocked(&report, "refused", "regime.fixed");
+    let invalid = source.replace("def offset()", "def offset(x)");
+    let report = check(&invalid, &[]);
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::DimensionMismatch)
+    );
+}
+
+#[test]
+fn selective_aliases_keep_only_grants_supported_by_the_effective_dependencies() {
+    let lab = r#"
+assumption regime.reviewed : RegimeApproximation
+role demo.length : m
+role demo.control : m
+mixin component {
+  param distance in [0, 2] m
+  def readout = distance
+  def calibrated = readout
+  predict demo.length = calibrated assuming regime.reviewed
+  predict demo.control = 1 m assuming regime.reviewed
+}
+theory base { include component }
+"#;
+    let text = r#"
+import lab (base as root, demo.length as length, demo.control as control, regime.reviewed as approved)
+inference sample : length = 1 +- 1 m { conditioned on calibration requires approved }
+inference reference : control = 1 +- 1 m { conditioned on calibration requires approved }
+theory narrow extends root { override param distance in [50, 100] cm }
+theory wide extends narrow { override param distance in [0, 3] m }
+theory changed extends narrow { override def readout = 5 m }
+theory replaced extends root { override predict length = 1 m }
+theory withdrawn extends narrow { relax approved }
+compare fits : sample ~ narrow at distance = 1 m by gaussian_ldlt
+compare wider : sample ~ wide at distance = 1 m by gaussian_ldlt
+compare helper : sample ~ changed at distance = 1 m by gaussian_ldlt
+compare replaced_arm : sample ~ replaced by gaussian_ldlt
+compare unrelated : reference ~ changed by gaussian_ldlt
+compare removed : reference ~ withdrawn by gaussian_ldlt
+"#;
+    let report = check(text, &[("lab", lab)]);
+    clean(&report);
+    for id in ["fits", "unrelated"] {
+        assert_eq!(report.findings[id].disposition.class_key(), "compared");
+    }
+    for id in ["wider", "helper", "replaced_arm", "removed"] {
+        blocked(&report, id, "approved");
+    }
+}
+
 const REFEREE: &str = r#"
 assumption regime.global : RegimeApproximation
 assumption regime.bridge : RegimeApproximation
@@ -413,15 +564,15 @@ inference linked_data : signal.linked = 1 +- 1 {
 measurement control_data : signal.control = 1 +- 1
 
 mixin parameterization {
-  slope in [-2, 2]
-  pinned in [2.7, 2.7]
+  param slope in [-2, 2]
+  param pinned in [2.7, 2.7]
   def intercept = 1.3
   def gain = 1 + slope
-  predict signal.control = 0.2 * slope + intercept
+  def control_response = 0.2 * slope + intercept
 }
 mixin trusted_bridge {
   def amplitude = 1
-  scale in [0, 2]
+  param scale in [0, 2]
   predict related assuming bridge_grant {
     signal.gated = amplitude * scale
     signal.linked = gated
@@ -489,12 +640,12 @@ fn importing_trusted_bundles_and_mixins_does_not_grant_audit_authority() {
 #[test]
 fn candidate_inclusion_prices_parameters_pinned_values_and_literals() {
     let imported = audit(
-        "import referee\ntheory proposal extends baseline { include parameterization }",
+        "import referee\ntheory proposal extends baseline { include parameterization override predict signal.control = control_response }",
         REFEREE,
     );
     let expanded = audit(
         &format!(
-            "import referee\ntheory proposal extends baseline {{ {} }}",
+            "import referee\ntheory proposal extends baseline {{ {} override predict signal.control = control_response }}",
             REFEREE
                 .split("mixin parameterization {")
                 .nth(1)
@@ -514,7 +665,7 @@ fn candidate_inclusion_prices_parameters_pinned_values_and_literals() {
 #[test]
 fn withholding_applies_down_the_chain_and_counts_against_the_baseline() {
     let report = audit(
-        "import referee (baseline as root, regime.bridge as bridge, referee)\ntheory intermediate extends root without bridge {}\ntheory proposal extends intermediate {}",
+        "import referee (baseline as root, regime.bridge as bridge, referee)\ntheory intermediate extends root { relax bridge }\ntheory proposal extends intermediate {}",
         REFEREE,
     );
     blocked(&report, "referee::bridge_check", "regime.bridge");
@@ -526,7 +677,7 @@ fn withholding_applies_down_the_chain_and_counts_against_the_baseline() {
     assert_eq!(summary.complexity.dropped_assumptions, 2);
 
     let report = audit(
-        "import referee\ntheory intermediate extends baseline without shared_grants {}\ntheory proposal extends intermediate {\n assume regime.global\n predict signal.gated = 1 assuming bridge_grant\n}",
+        "import referee\ntheory intermediate extends baseline { relax shared_grants }\ntheory proposal extends intermediate {\n assume regime.global\n override predict signal.gated = 1 assuming bridge_grant\n}",
         &REFEREE.replace("scope referee {", "scope referee {\n allow shared_grants"),
     );
     assert_eq!(
@@ -559,7 +710,7 @@ fn withholding_a_bundle_routes_to_the_authorized_deeper_observation() {
         "check bridge_check: bridge_data accept chi2 <= 4 when control_data accept chi2 <= 4",
     ).replace("  check control_check: control_data accept chi2 <= 4\n", "");
     let report = audit(
-        "import referee\ntheory proposal extends baseline without bridge_grant {}",
+        "import referee\ntheory proposal extends baseline { relax bridge_grant }",
         &referee,
     );
     let routed = &report.findings["referee::bridge_check"];
@@ -570,7 +721,8 @@ fn withholding_a_bundle_routes_to_the_authorized_deeper_observation() {
 
 #[test]
 fn mixin_predictions_lose_grants_on_member_and_role_replacement() {
-    let clean_child = "import referee\ntheory proposal extends baseline { scale in [0.5, 1] }";
+    let clean_child =
+        "import referee\ntheory proposal extends baseline { override param scale in [0.5, 1] }";
     let result = audit(clean_child, REFEREE);
     assert_eq!(
         result.findings["referee::bridge_check"]
@@ -579,14 +731,14 @@ fn mixin_predictions_lose_grants_on_member_and_role_replacement() {
         "compared"
     );
 
-    for replacement in ["def amplitude = 2", "scale in [-1, 2]"] {
-        let changed = clean_child.replace("scale in [0.5, 1]", replacement);
+    for replacement in ["def amplitude = 2", "param scale in [-1, 2]"] {
+        let changed = clean_child.replace("param scale in [0.5, 1]", replacement);
         let result = audit(&changed, REFEREE);
         blocked(&result, "referee::bridge_check", "regime.bridge");
     }
     let overridden_mixin = REFEREE.replace(
         "  include trusted_bridge\n",
-        "  include trusted_bridge\n  def amplitude = 2\n",
+        "  include trusted_bridge\n  override def amplitude = 2\n",
     );
     let no_changes = "import referee\ntheory proposal extends baseline {}";
     blocked(
@@ -608,7 +760,7 @@ fn mixin_predictions_lose_grants_on_member_and_role_replacement() {
     );
     let host_replacement = inherited_host_members.replace(
         "  include trusted_bridge\n",
-        "  include trusted_bridge\n  def amplitude = 2\n",
+        "  include trusted_bridge\n  override def amplitude = 2\n",
     );
     blocked(
         &audit(no_changes, &host_replacement),
@@ -631,7 +783,7 @@ fn mixin_predictions_lose_grants_on_member_and_role_replacement() {
         )
         .replace(
             "  include trusted_bridge\n",
-            "  include trusted_bridge\n  predict signal.gated = 1 assuming bridge_grant\n",
+            "  include trusted_bridge\n  override predict signal.gated = 1 assuming bridge_grant\n",
         );
     let result = audit(no_changes, &role_precedence);
     assert_eq!(
@@ -682,7 +834,7 @@ mixin model { predict signal.value = helper assuming regime.review }
         ),
         check(
             &format!(
-                "{library}\ntheory parent {{ def reading = helper predict signal.value = reading }}\ntheory proposal extends parent {{ helper in [7, 7] }}"
+                "{library}\ntheory parent {{ def reading = helper predict signal.value = reading }}\ntheory proposal extends parent {{ param helper in [7, 7] }}"
             ),
             &[],
         ),
@@ -733,7 +885,7 @@ fn child_members_named_like_inherited_globals_keep_bridge_and_theory_authority()
 }
 
 #[test]
-fn sibling_mixin_collision_and_child_mixin_override() {
+fn sibling_mixin_collision_and_explicit_replacement_of_an_inherited_mixin_member() {
     let referee = format!("{REFEREE}\nmixin update {{ def amplitude = 2 }}");
     let collided = check(
         &referee.replace(
@@ -753,7 +905,7 @@ fn sibling_mixin_collision_and_child_mixin_override() {
     );
 
     let child = audit(
-        "import referee (baseline, update as patch, referee)\ntheory proposal extends baseline { include patch }",
+        "import referee (baseline, update as patch, referee)\ntheory proposal extends baseline { include patch override def amplitude = 2 }",
         &referee,
     );
     blocked(&child, "referee::bridge_check", "regime.bridge");
@@ -766,11 +918,11 @@ assumption ontology.special : PhysicalOntology
 role demo.a : Dimensionless
 role demo.b : Dimensionless
 mixin bridge {
-  x in [0, 2]
+  param x in [0, 2]
   predict demo.a = x assuming ontology.special
 }
 theory parent { include bridge }
-theory child extends parent { x in [0, 3] }
+theory child extends parent { override param x in [0, 3] }
 measurement anchor : demo.a = 3 +- 1
 compare upstream : anchor ~ child at x = 3 by gaussian_ldlt
 measurement downstream : demo.b = 1 +- 1 { derived from upstream }
@@ -782,8 +934,8 @@ compare incomplete : missing_role ~ child at x = 2 by gaussian_ldlt
     for variant in [
         text.to_owned(),
         text.replace(
-            "extends parent { x in [0, 3] }",
-            "extends parent without ontology.special {}",
+            "extends parent { override param x in [0, 3] }",
+            "extends parent { relax ontology.special }",
         )
         .replace("at x = 3", "at x = 2"),
     ] {
@@ -822,7 +974,7 @@ assumption regime.review : RegimeApproximation
 assumption regime.model : RegimeApproximation
 role demo.length : m
 mixin bridge {
-  x in [0, 2] m
+  param x in [0, 2] m
   predict demo.length = x assuming regime.review
 }
 inference reading : demo.length = 0.1 +- 1 m {
@@ -839,7 +991,7 @@ scope referee {
 }
 "#;
     let narrowed = audit(
-        "import referee\ntheory proposal extends parent { x in [10, 10] cm }",
+        "import referee\ntheory proposal extends parent { override param x in [10, 10] cm }",
         length,
     );
     assert_eq!(
@@ -854,7 +1006,7 @@ scope referee {
     );
     let direct = check(
         &format!(
-            "{length}\ntheory test {{ include bridge x in [10, 10] cm }}\ncompare checked : reading ~ test at x = 10 cm by gaussian_ldlt"
+            "{length}\ntheory test {{ include bridge override param x in [10, 10] cm }}\ncompare checked : reading ~ test at x = 10 cm by gaussian_ldlt"
         ),
         &[],
     );
@@ -874,10 +1026,10 @@ scope referee {
 assumption regime.review : RegimeApproximation
 role demo.ratio : Dimensionless
 mixin bridge {
-  x : s in [0 s, 2 s]
+  param x : s in [0 s, 2 s]
   predict demo.ratio = x / x assuming regime.review
 }
-theory test { include bridge x in [1, 1] }
+theory test { include bridge override param x in [1, 1] }
 inference reading : demo.ratio = 1 +- 1 { conditioned on reviewed requires regime.review }
 compare checked : reading ~ test at x = 1 by gaussian_ldlt
 "#,
@@ -893,10 +1045,10 @@ fn plain_extends_redeclaration_keeps_bridge_grants_only_when_it_narrows() {
 assumption regime.review : RegimeApproximation
 role demo.value : Dimensionless
 theory parent {
-  x in [0, 2]
+  param x in [0, 2]
   predict demo.value = x assuming regime.review
 }
-theory child extends parent { x in BOX }
+theory child extends parent { override param x in BOX }
 inference reading : demo.value = 1 +- 1 { conditioned on reviewed requires regime.review }
 compare checked : reading ~ child at x = 1 by gaussian_ldlt
 "#;
@@ -912,12 +1064,55 @@ compare checked : reading ~ child at x = 1 by gaussian_ldlt
 }
 
 #[test]
+fn inherited_evidence_tracks_guards_and_table_cells_used_only_by_constraints() {
+    for (helper, domain) in [
+        ("", "checked(z) >= 0"),
+        (
+            "table samples(v)\n  | first => parent.cap",
+            r#"z <= sum(row in samples, row["v"])"#,
+        ),
+    ] {
+        let source = format!(
+            r#"
+assumption reg.valid : RegimeApproximation
+role demo.output
+{helper}
+theory parent {{
+  param z in [0, 1]
+  param cap in [1, 2]
+  def checked(v) when v <= cap = v
+  where {domain}
+  predict demo.output = z assuming reg.valid
+}}
+theory narrow extends parent {{ override param cap in [1, 1] }}
+theory wide extends parent {{ override param cap in [1, 3] }}
+inference observed : demo.output = 0 +- 1 {{ conditioned on fiducial requires reg.valid }}
+compare control : observed ~ narrow at cap = 1, z = 0 accept chi2 <= 1 by consistency_graph
+compare mismatch : observed ~ narrow at cap = 1, z = 1 accept chi2 <= 0.1 by consistency_graph
+compare changed : observed ~ wide at cap = 1, z = 0 accept chi2 <= 1 by consistency_graph
+"#
+        );
+        let report = check(&source, &[]);
+        clean(&report);
+        assert_eq!(
+            report.findings["control"].disposition.class_key(),
+            "compared"
+        );
+        assert_eq!(
+            report.findings["mismatch"].disposition.class_key(),
+            "conflict"
+        );
+        blocked(&report, "changed", "reg.valid");
+    }
+}
+
+#[test]
 fn aliased_parent_matches_frozen_baseline() {
     let referee = r#"
 role demo.value : Dimensionless
 measurement reading : demo.value = 1 +- 1
 theory baseline {
-  x in [0, 2]
+  param x in [0, 2]
   predict demo.value = x
 }
 scope referee {
@@ -998,8 +1193,8 @@ measurement reading : demo.value = 1 +- 1
 #[test]
 fn independent_include_order_leaves_the_ir_hash_unchanged() {
     let text = r#"
-mixin a { x in [0, 1] }
-mixin b { y in [0, 1] }
+mixin a { param x in [0, 1] }
+mixin b { param y in [0, 1] }
 mixin both { include b include a }
 theory child { include a include b }
 theory combined { include both }
@@ -1080,12 +1275,15 @@ compare measured : sample ~ model at scale = 1 by gaussian_ldlt
     let lab = r#"
 def scale = 10
 role demo.value : Dimensionless
-mixin response { scale in [0, 2] predict demo.value = scale }
+mixin response { param scale in [0, 2] predict demo.value = scale }
 measurement sample : demo.value = 1 +- 1
 "#;
     for variant in [
         source.to_owned(),
-        source.replace("include response }", "include response scale in [0, 1] }"),
+        source.replace(
+            "include response }",
+            "include response override param scale in [0, 1] }",
+        ),
     ] {
         let report = check(&variant, &[("lab", lab)]);
         clean(&report);
@@ -1099,7 +1297,7 @@ fn module_qualified_values_and_calls_bypass_host_members() {
 import library
 role demo.value : Dimensionless
 mixin response {
-  scale in [0, 1]
+  param scale in [0, 1]
   def reading(x : Dimensionless) = library.nominal + library.twice(x) + library.offset
   predict demo.value = reading(scale)
 }
@@ -1165,7 +1363,10 @@ compare checked : sample ~ model by gaussian_ldlt
         unchanged.findings["checked"].disposition.class_key(),
         "compared"
     );
-    for replacement in ["def amplitude = 2", "include update"] {
+    for replacement in [
+        "override def amplitude = 2",
+        "include update override def amplitude = 2",
+    ] {
         let report = check(
             &text.replace(
                 "include trusted_bridge }",
@@ -1184,10 +1385,10 @@ fn derived_measurement_checks_effective_bridge_ontology_for_both_targets() {
 assumption ontology.special : PhysicalOntology
 role demo.value : Dimensionless
 mixin bridge {
-  scale in [0, 2]
+  param scale in [0, 2]
   predict grp assuming ontology.special { demo.value = scale }
 }
-theory model { include bridge scale in [0, 3] }
+theory model { include bridge override param scale in [0, 3] }
 measurement sample : demo.value = 1 +- 1
 compare upstream : sample ~ model.grp at scale = 1 by gaussian_ldlt
 measurement downstream : demo.value = 1 +- 1 { derived from upstream }
@@ -1200,7 +1401,7 @@ measurement downstream : demo.value = 1 +- 1 { derived from upstream }
         assert_eq!(upstream.disposition.class_key(), "compared");
         assert!(!upstream.assumptions.contains("ontology.special"));
 
-        let kept = check(&text.replace(" scale in [0, 3]", ""), &[]);
+        let kept = check(&text.replace(" override param scale in [0, 3]", ""), &[]);
         assert!(
             kept.diagnostics
                 .iter()
@@ -1212,8 +1413,8 @@ measurement downstream : demo.value = 1 +- 1 { derived from upstream }
         let withheld = text
             .replace("grp assuming ontology.special", "grp")
             .replace(
-                "theory model { include bridge scale in [0, 3] }",
-                "theory parent { assume ontology.special }\ntheory model extends parent without ontology.special { include bridge }",
+                "theory model { include bridge override param scale in [0, 3] }",
+                "theory parent { assume ontology.special }\ntheory model extends parent { relax ontology.special include bridge }",
             );
         let report = check(&withheld, &[]);
         clean(&report);
@@ -1223,8 +1424,8 @@ measurement downstream : demo.value = 1 +- 1 { derived from upstream }
     }
 
     let inherited = text.replace(
-        "theory model { include bridge scale in [0, 3] }",
-        "theory parent { include bridge }\ntheory model extends parent without ontology.special {}",
+        "theory model { include bridge override param scale in [0, 3] }",
+        "theory parent { include bridge }\ntheory model extends parent { relax ontology.special }",
     );
     let report = check(&inherited.replace("~ model.grp", "~ model"), &[]);
     clean(&report);
@@ -1299,23 +1500,22 @@ fn sibling_of_baseline_pays_for_reopening_a_pinned_parameter() {
     let referee = r#"
 role demo.value : Dimensionless
 measurement sample : demo.value = 0 +- 1
-theory family { scale in [-1, 1] predict demo.value = scale }
-theory baseline extends family { scale in [0, 0] }
-mixin reopen { scale in [-1, 1] }
+theory family { param scale in [-1, 1] predict demo.value = scale }
+theory baseline extends family { override param scale in [0, 0] }
 scope referee {
   baseline baseline
   check checked: sample accept chi2 <= 4
 }
 "#;
     let report = audit(
-        "import referee\ntheory proposal extends family { include reopen }",
+        "import referee\ntheory proposal extends family { override param scale in [-1, 1] }",
         referee,
     );
     assert_eq!(report.audit_summary.unwrap().complexity.free_parameters, 1);
 
-    let unpinned = referee.replace("scale in [0, 0]", "");
+    let unpinned = referee.replace("override param scale in [0, 0]", "");
     let report = audit(
-        "import referee\ntheory proposal extends family { include reopen }",
+        "import referee\ntheory proposal extends family { override param scale in [-1, 1] }",
         &unpinned,
     );
     assert_eq!(report.audit_summary.unwrap().complexity.free_parameters, 0);
@@ -1339,7 +1539,7 @@ scope referee {
   check checked: compressed accept chi2 <= 4 when raw accept chi2 <= 4
 }
 "#;
-    let candidate = "import referee\ntheory proposal extends baseline without sci.p {}";
+    let candidate = "import referee\ntheory proposal extends baseline { relax sci.p }";
     let report = audit(candidate, referee);
     let finding = &report.findings["referee::checked"];
     assert_eq!(finding.disposition.class_key(), "compared");
@@ -1357,7 +1557,7 @@ scope referee {
     assert!(!finding.assumptions.contains("sci.p"));
 
     let usable = audit(
-        &candidate.replace("{}", "{ assume sci.other }"),
+        &candidate.replace("relax sci.p", "relax sci.p assume sci.other"),
         &guarded.replace("scope referee {", "scope referee { allow sci.other"),
     );
     let finding = &usable.findings["referee::checked"];
@@ -1495,23 +1695,24 @@ fn routed_baseline_and_empty_extension_have_zero_price() {
 }
 
 #[test]
-fn without_rejects_a_premise_the_parent_already_lost() {
+fn relax_rejects_a_premise_the_parent_already_lost() {
     let text = r#"
 assumption sci.old : RegimeApproximation
 role demo.value : Dimensionless
 mixin reviewed {
-  x in [0, 2]
+  param x in [0, 2]
   predict demo.value = x assuming sci.old
 }
 theory root { include reviewed }
-theory parent extends root { x in [0, 3] }
-theory model extends parent without sci.old {}
+theory parent extends root { override param x in [0, 3] }
+theory model extends parent { relax sci.old }
 "#;
     let refused = check(text, &[]);
     assert!(
         refused.diagnostics.iter().any(|d| {
-            d.code == Code::UnresolvedName
-                && d.message.contains("theory `parent` does not grant it")
+            d.code == Code::InvalidComposition
+                && d.message
+                    .contains("theory `parent` and its predictions do not grant it")
         }),
         "{:?}",
         refused.diagnostics
@@ -1525,7 +1726,7 @@ fn allowed_regrant_counts_for_pricing_even_when_the_role_is_unused() {
 assumption sci.old : RegimeApproximation
 role demo.unused : Dimensionless
 role demo.observed : Dimensionless
-mixin restore { predict demo.unused = 1 assuming sci.old }
+mixin restore { def restored = 1 }
 theory baseline {
   predict demo.unused = 1 assuming sci.old
   predict demo.observed = 1
@@ -1537,8 +1738,7 @@ scope referee {
   check checked: sample accept chi2 <= 4
 }
 "#;
-    let candidate =
-        "import referee\ntheory proposal extends baseline without sci.old { include restore }";
+    let candidate = "import referee\ntheory relaxed extends baseline { relax sci.old }\ntheory proposal extends relaxed { include restore override predict demo.unused = restored assuming sci.old }";
     let allowed = audit(candidate, referee);
     assert!(
         !allowed.findings["referee::checked"]
@@ -1570,7 +1770,8 @@ theory root {
   predict demo.unused = 1 assuming sci.p
   predict demo.observed = 1
 }
-theory baseline extends root without sci.p { predict demo.unused = 1 assuming sci.p }
+theory relaxed extends root { relax sci.p }
+theory baseline extends relaxed { override predict demo.unused = 1 assuming sci.p }
 measurement sample : demo.observed = 1 +- 1
 scope referee {
   baseline baseline
@@ -1611,7 +1812,7 @@ scope referee {
   check checked: sample accept chi2 <= 4
 }
 "#;
-    let candidate = "import referee\ntheory proposal extends baseline { include update }";
+    let candidate = "import referee\ntheory proposal extends baseline { include update override def amplitude = 1 }";
     let inherited = audit(candidate, referee);
     assert!(matches!(
         &inherited.findings["referee::checked"].disposition,
@@ -1653,7 +1854,10 @@ compare checked : sample ~ model by gaussian_ldlt
     );
 
     let overridden = check(
-        &text.replace("include reviewed }", "include reviewed def amplitude = 1 }"),
+        &text.replace(
+            "include reviewed }",
+            "include reviewed override def amplitude = 1 }",
+        ),
         &[],
     );
     clean(&overridden);
@@ -1803,8 +2007,7 @@ compare upstream : sample ~ model by gaussian_ldlt
 
 #[test]
 fn candidate_parameter_that_repairs_a_routed_baseline_conflict_is_accommodation() {
-    let candidate =
-        "import referee\ntheory proposal extends baseline { x in [1, 11] predict demo.raw = x }";
+    let candidate = "import referee\ntheory proposal extends baseline { param x in [1, 11] override predict demo.raw = x }";
     let direct = ROUTED_SCOPE.replace(
         "check checked: compressed accept chi2 <= 4 when raw_data accept chi2 <= 4",
         "check checked: raw_data accept chi2 <= 4",
@@ -1871,9 +2074,9 @@ theory baseline { predict demo.anchor = 1 "#,
     let candidate = r#"
 import referee
 theory proposal extends baseline {
-  x in [1, 11]
-  predict demo.raw = x
-  predict demo.anchor = 10
+  param x in [1, 11]
+  override predict demo.raw = x
+  override predict demo.anchor = 10
 }
 "#;
     let report = audit(candidate, &referee);
@@ -1984,9 +2187,9 @@ fn incomplete_plan_preserves_independent_upstream_ontology_when_routing() {
                  theory baseline { predict demo.raw = 1 assuming ont.o predict demo.converted = 1 assuming sci.q }"
             )
     );
-    for withdrawal in ["", " without sci.q"] {
+    for withdrawal in ["", " relax sci.q"] {
         let report = audit(
-            &format!("import referee\ntheory proposal extends baseline{withdrawal} {{}}"),
+            &format!("import referee\ntheory proposal extends baseline {{{withdrawal} }}"),
             &referee,
         );
         let finding = &report.findings["referee::checked"];
@@ -2036,9 +2239,9 @@ scope referee {
         .replace("compression requires sci.p", "compression requires ont.o")
         .replace("compressed when not sci.p", "compressed when not ont.o");
     for extension in [
-        "without ont.o {}",
-        "{ predict demo.converted = 1 }",
-        "{ def k = 2 }",
+        "{ relax ont.o }",
+        "{ override predict demo.converted = 1 }",
+        "{ override def k = 2 }",
     ] {
         let candidate = format!("import referee\ntheory proposal extends baseline {extension}");
         let carried = audit(&candidate, referee);
@@ -2081,9 +2284,11 @@ fn shadowing_a_rule_that_grants_a_routing_premise_costs_one() {
         "predict demo.raw = 1",
         "predict demo.raw = 1 predict demo.converted = 1 assuming sci.p",
     );
-    for referee in [&rule, &prediction] {
+    for (referee, prefix) in [(&rule, ""), (&prediction, "override ")] {
         let report = audit(
-            "import referee\ntheory proposal extends baseline { predict demo.converted = 1 }",
+            &format!(
+                "import referee\ntheory proposal extends baseline {{ {prefix}predict demo.converted = 1 }}"
+            ),
             referee,
         );
         let finding = &report.findings["referee::checked"];
@@ -2105,7 +2310,7 @@ fn a_sibling_block_does_not_exclude_carried_ontology_from_pricing() {
         .replace("predict demo.raw = 1", "predict demo.raw = 1 predict demo.summary = 1 assuming sci.p predict demo.intermediate = 1 predict demo.converted = 1 assuming ont.o")
         .replace("baseline baseline", "baseline baseline\n  limit price <= 0\n  check second: upstream accept chi2 <= 4");
     let report = audit(
-        "import referee\ntheory proposal extends baseline { predict demo.converted = 1 }",
+        "import referee\ntheory proposal extends baseline { override predict demo.converted = 1 }",
         &referee,
     );
     let summary = report.audit_summary.unwrap();
@@ -2152,7 +2357,7 @@ fn competing_rules_cannot_jointly_replace_a_prediction_granting_both_premises() 
         "{scope}\nrule first : (demo.raw) -> demo.converted grants sci.p = raw\nrule second : (demo.raw) -> demo.converted grants sci.q = raw"
     );
     let report = audit(
-        "import referee\ntheory proposal extends baseline { predict demo.intermediate = 1 }",
+        "import referee\ntheory proposal extends baseline { override predict demo.intermediate = 1 }",
         &referee,
     );
     assert_eq!(
@@ -2225,7 +2430,7 @@ scope referee {
     let candidate = r#"
 import referee
 theory proposal extends baseline {
-  predict demo.anchor = 10
+  override predict demo.anchor = 10
   predict demo.summary = 1
 }
 "#;
@@ -2257,8 +2462,8 @@ role demo.signal : Dimensionless
 theory physics { assume ontology.special def gain = 1 }
 "#;
     for model in [
-        "theory model { scale in [physics.gain, physics.gain] predict demo.signal = scale }",
-        "mixin source { scale in [physics.gain, physics.gain] predict demo.signal = scale }\n\
+        "theory model { param scale in [physics.gain, physics.gain] predict demo.signal = scale }",
+        "mixin source { param scale in [physics.gain, physics.gain] predict demo.signal = scale }\n\
          theory model { include source }",
     ] {
         let upstream = format!(
@@ -2373,12 +2578,12 @@ fn routing_premise_pricing_is_independent_of_how_the_grant_was_dropped() {
         "def k = 1 predict demo.raw = 1 predict demo.converted = k assuming sci.p, sci.q",
     );
     for (withdrawal, replacement) in [
-        (" without sci.p", ""),
-        ("", "predict demo.converted = 1"),
-        ("", "def k = 2"),
+        (" relax sci.p", ""),
+        ("", "override predict demo.converted = 1"),
+        ("", "override def k = 2"),
     ] {
         let candidate = format!(
-            "import referee\ntheory proposal extends baseline{withdrawal} {{ predict demo.raw = 10 {replacement} }}"
+            "import referee\ntheory proposal extends baseline {{{withdrawal} override predict demo.raw = 10 {replacement} }}"
         );
         let report = audit(&candidate, &referee);
         assert_eq!(
@@ -2414,7 +2619,7 @@ scope referee {
         "check first: a_data accept chi2 <= 4\n  check second: c_data accept chi2 <= 4",
     ] {
         let report = audit(
-            "import referee\ntheory proposal extends baseline without sci.q {}",
+            "import referee\ntheory proposal extends baseline { relax sci.q }",
             &referee.replace("BLOCKS", blocks),
         );
         let summary = report.audit_summary.unwrap();
@@ -2438,9 +2643,9 @@ fn rule_guards_read_the_parameter_box_when_routing_and_pricing() {
     let rule = "rule convert : (demo.raw) -> demo.converted grants sci.p valid when raw >= 2 = raw";
     for (prediction, inside) in [
         ("predict demo.raw = 3", true),
-        ("k in [3, 3] predict demo.raw = k", true),
-        ("k in [2, 4] predict demo.raw = k", true),
-        ("k in [0, 1] predict demo.raw = k", false),
+        ("param k in [3, 3] predict demo.raw = k", true),
+        ("param k in [2, 4] predict demo.raw = k", true),
+        ("param k in [0, 1] predict demo.raw = k", false),
     ] {
         let tier = format!("{}\n{rule}", guarded_scope(12)).replace(
             "theory baseline { predict demo.raw = 1 }",
@@ -2544,7 +2749,7 @@ role demo.spare : Dimensionless"#,
         let referee =
             format!("{scope}\nrule unused : (demo.absent) -> demo.spare {grant} = absent");
         let report = audit(
-            "import referee\ntheory proposal extends baseline { predict demo.intermediate = 1 }",
+            "import referee\ntheory proposal extends baseline { override predict demo.intermediate = 1 }",
             &referee,
         );
         assert_eq!(
@@ -2600,7 +2805,7 @@ scope referee {
     for extra in ["", "conditioned on lineage requires ont.o"] {
         let referee = referee.replace("EXTRA", extra);
         let report = audit(
-            "import referee\ntheory proposal extends baseline { predict demo.spare = 1 }",
+            "import referee\ntheory proposal extends baseline { override predict demo.spare = 1 }",
             &referee,
         );
         assert_eq!(
@@ -2617,7 +2822,7 @@ scope referee {
         assert_eq!(summary.status, AuditStatus::Consistent, "{extra}");
 
         let report = audit(
-            "import referee\ntheory proposal extends baseline { predict demo.a = 1 predict demo.b = 1 predict demo.spare = 1 }",
+            "import referee\ntheory proposal extends baseline { override predict demo.a = 1 override predict demo.b = 1 override predict demo.spare = 1 }",
             &referee,
         );
         let finding = &report.findings["referee::checked"];

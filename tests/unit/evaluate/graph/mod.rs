@@ -66,7 +66,7 @@ mod tests {
     #[test]
     fn theory_and_bridge_arm_recursion_are_cycles() {
         one_cycle(
-            "theory t {\n  a : Dimensionless\n  def p = q + a\n  def q = t.p\n}\n",
+            "theory t {\n  param a : Dimensionless\n  def p = q + a\n  def q = t.p\n}\n",
             "q",
             &["def `t.p`", "def `t.q`"],
         );
@@ -105,12 +105,12 @@ measurement xb : demo.xb as Dimensionless {
   derived from cmp_a
 }
 theory tx {
-  a : Dimensionless
+  param a : Dimensionless
   def uses = 0 * xa
   predict demo.oa = a
 }
 theory ty {
-  b : Dimensionless
+  param b : Dimensionless
   def uses = 0 * xb
   predict demo.ob = b
 }
@@ -191,7 +191,7 @@ compare cmp_b : ob ~ ty.demo.ob
 
     #[test]
     fn scope_after_cycles_are_reported() {
-        let src = "assumption stat.g : StatisticalModel\nrole demo.a : Dimensionless\nmeasurement a : demo.a as Dimensionless {\n  value 1\n  noise gaussian(sigma = 1) assuming stat.g\n}\ntheory t {\n  m : Dimensionless\n  predict tb {\n    demo.a = m\n  }\n}\ncompare c1 : a ~ t.tb\n  at m = 1\n  by gaussian_ldlt\ncompare c2 : a ~ t.tb\n  at m = 1\n  by gaussian_ldlt\nscope s {\n  check c1 after c2\n  check c2 after c1\n}\n";
+        let src = "assumption stat.g : StatisticalModel\nrole demo.a : Dimensionless\nmeasurement a : demo.a as Dimensionless {\n  value 1\n  noise gaussian(sigma = 1) assuming stat.g\n}\ntheory t {\n  param m : Dimensionless\n  predict tb {\n    demo.a = m\n  }\n}\ncompare c1 : a ~ t.tb\n  at m = 1\n  by gaussian_ldlt\ncompare c2 : a ~ t.tb\n  at m = 1\n  by gaussian_ldlt\nscope s {\n  check c1 after c2\n  check c2 after c1\n}\n";
         one_cycle(
             src,
             "c2",
@@ -290,8 +290,8 @@ compare cmp_b : ob ~ ty.demo.ob
     fn invariant_claim_target_participates_in_cycles() {
         let cyclic = r#"
 theory th {
-  a : Dimensionless
-  b : Dimensionless
+  param a : Dimensionless
+  param b : Dimensionless
   def uses = x
   predict demo.x = a * b
 }

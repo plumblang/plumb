@@ -159,8 +159,8 @@ measurement ladder: local = 0 +- 0.1 {}
 measurement cmb: early = 0 +- 0.1 {}
 measurement diagram: shape = 1 +- 0.1 {}
 theory reference {
-  x in [0, 2]
-  y in [-1, 1]
+  param x in [0, 2]
+  param y in [-1, 1]
   predict local = x
   predict early = y
   predict shape = x^2
@@ -277,7 +277,7 @@ fn disjoint_affine_budget_projections_certify_the_pair() {
     writeln!(
         source,
         "theory model {{
-  x in [-2, 8]
+  param x in [-2, 8]
   predict near = x
   predict far = x
   predict fixed = 0
@@ -315,8 +315,8 @@ measurement d: distance {{
   noise gaussian(sigma = 1e16 m)
 }}
 theory model {{
-  x in [-2, 8]
-  y in [0, 8]
+  param x in [-2, 8]
+  param y in [0, 8]
   predict near = x
   predict far = x
   predict distance = y * 1e16 m
@@ -398,8 +398,8 @@ fn a_local_only_screening_parameter_is_certified_as_accommodation() {
         &candidate,
         r#"
 theory screened extends reference {
-  enhancement in [0, 0.35]
-  predict local = x - 11.25 * log10(1 + enhancement)
+  param enhancement in [0, 0.35]
+  override predict local = x - 11.25 * log10(1 + enhancement)
 }
 "#,
     )

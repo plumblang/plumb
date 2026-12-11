@@ -17,16 +17,16 @@ claim age_local_upper: flat_age(73 km/s/Mpc, 0.3) < 12.92 Gyr
   by certified_quadrature
 
 theory flat_cluster_age {
-  H0 in [60, 80] km/s/Mpc
-  Omega_m in [0.2, 0.4]
-  delay in [0.2, 0.4] Gyr
+  param H0 in [60, 80] km/s/Mpc
+  param Omega_m in [0.2, 0.4]
+  param delay in [0.2, 0.4] Gyr
   predict age.globular_cluster = flat_age(H0, Omega_m) - delay
     assuming calibration.cluster_clock
 }
 
 theory fast_cluster_age extends flat_cluster_age {
-  H0 in [72.5, 74] km/s/Mpc
-  Omega_m in [0.29, 0.33]
+  override param H0 in [72.5, 74] km/s/Mpc
+  override param Omega_m in [0.29, 0.33]
 }
 
 compare age_reference_21: valcin_2021_gc_age ~ flat_cluster_age
@@ -53,7 +53,7 @@ compare age_fast_26: valcin_2026_gc_age ~ fast_cluster_age
   by consistency_graph
 
 theory varying_g_clock {
-  elapsed: Gyr
+  param elapsed: Gyr
   predict age.globular_cluster = elapsed
 }
 

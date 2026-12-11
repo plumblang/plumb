@@ -507,7 +507,7 @@ scope calibration {
         dir.path().join("candidate.plumb"),
         r#"import referee
 theory model {
-  x in [0, 10]
+  param x in [0, 10]
   predict demo.edge = x * 2 m
   predict demo.reading = x
   predict demo.approx = sqrt(2) * x

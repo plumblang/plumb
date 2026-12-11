@@ -2937,7 +2937,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 || path.declaration
                 || errors.visit(ev.check_call_binding(name, env))?.is_some();
             if let Some(theory) = ev.theory.filter(|_| !path.declaration)
-                && p.variant_parameter(theory, name)
+                && p.parameter_replaces_def(theory, name)
                 && args.is_empty()
             {
                 return self.parameter(self.instance, name, env);
@@ -2994,7 +2994,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
         } else if let [theory, name] = path.segments.as_slice()
             && let Some(theory) = self.qualifier(&theory.text)
         {
-            if (explicit && args.is_empty() && p.variant_parameter(theory, &name.text))
+            if (explicit && args.is_empty() && p.parameter_replaces_def(theory, &name.text))
                 || (!explicit && p.reads_parameter(theory, &name.text, false))
             {
                 return self.parameter(self.enter(Some(theory)), &name.text, env);

@@ -707,7 +707,7 @@ theory A {
     assume group
     predict demo.signal = 1 assuming group
 }
-theory B extends A without sci.q {}
+theory B extends A { relax sci.q }
 measurement obs: demo.signal = 1 +- 1
 compare checka: obs ~ A accept chi2 <= 9 by gaussian_ldlt
 compare checkb: obs ~ B accept chi2 <= 9 by gaussian_ldlt
@@ -715,7 +715,7 @@ compare checkb: obs ~ B accept chi2 <= 9 by gaussian_ldlt
     );
     let result = inspect(tmp.path(), &["expand", "input.plumb", "--theory", "B"]);
     assert_eq!(result["theories"][0]["premises"], json!(["<entry>::sci.p"]));
-    edge(&result, "<entry>::B", "withdraws", "<entry>::sci.q");
+    edge(&result, "<entry>::B", "relaxes", "<entry>::sci.q");
     edge(&result, "<entry>::group", "includes", "<entry>::both");
     assert_eq!(
         impact(tmp.path(), "sci.q")["impact"]["obligations"],

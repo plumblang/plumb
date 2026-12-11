@@ -46,7 +46,7 @@ measurement b : demo.b = 0 +- 1 {}
 correlated ab : a, b cov -0.9
 "#;
     let checks = r#"
-theory model { x : Dimensionless
+theory model { param x : Dimensionless
   predict demo.a = x
   predict demo.b = x
 }
@@ -1051,7 +1051,7 @@ measurement far_in_kpc : demo.range as kpc {
 }
 
 theory ruler {
-  d : Mpc
+  param d : Mpc
   predict demo.range = d
 }
 
@@ -1144,7 +1144,7 @@ inference planck_length: metrology.planck_length {
 }
 
 theory proposed_length {
-  length: m
+  param length: m
   predict metrology.planck_length = length
 }
 
@@ -1198,7 +1198,7 @@ measurement fluxes : Vector[flux_axes, mag] {
 }
 
 theory slope {
-  k : mag
+  param k : mag
   predict demo.flux(z) = k * z
 }
 
@@ -1430,12 +1430,12 @@ measurement second : demo.level {
 }
 
 theory flat {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict demo.level = theta
 }
 
 theory bare {
-  theta : Dimensionless
+  param theta : Dimensionless
 }
 
 compare both : first, second ~ flat
@@ -1600,7 +1600,7 @@ inference far_fit : demo.far {
 }
 
 theory model {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict demo.near = theta
     assuming regime.near, calibration.near_bridge
   predict demo.far = theta
@@ -1729,8 +1729,8 @@ inference product_fit : cosmo.product {
 }
 
 theory early {
-  H0    : km/s/Mpc
-  dneff : Dimensionless
+  param H0    : km/s/Mpc
+  param dneff : Dimensionless
   predict cosmo.rate = H0
   predict particle.delta_neff = dneff
 }
@@ -1919,7 +1919,7 @@ fn reduction_cycles_and_ill_typed_reductions_are_rejected_statically() {
 
 fn hop_chain(hops: usize) -> String {
     let mut src = String::from(
-        "assumption stat.g : StatisticalModel\n\ntheory seed {\n  x : Dimensionless\n  predict hop.s0 = x\n}\n\nrole hop.s0 : Dimensionless\n\n",
+        "assumption stat.g : StatisticalModel\n\ntheory seed {\n  param x : Dimensionless\n  predict hop.s0 = x\n}\n\nrole hop.s0 : Dimensionless\n\n",
     );
     for k in 1..=hops {
         src.push_str(&format!(
@@ -1972,7 +1972,7 @@ inference signal_fit : demo.signal {
 }
 
 theory parent {
-  amp : Dimensionless in [0, 10]
+  param amp : Dimensionless in [0, 10]
   assume regime.linear
   def gain = 2
   def spare = 7
@@ -1984,20 +1984,20 @@ theory same extends parent {
 }
 
 theory tweaked extends parent {
-  def spare = 8
+  override def spare = 8
 }
 
 theory narrowed extends parent {
-  amp : Dimensionless in [5/2, 7/2]
+  override param amp : Dimensionless in [5/2, 7/2]
 }
 
 theory swapped extends parent {
   assume ontology.candidate
-  def gain = 3
+  override def gain = 3
 }
 
 theory pinned extends parent {
-  def amp = 3
+  override def amp = 3
 }
 
 compare inherits : signal_fit ~ same
@@ -2125,7 +2125,7 @@ fn a_childs_own_bridge_replaces_its_parents_for_that_role() {
     // inherited for it.
     let own = FAMILY.replace(
         "theory same extends parent {\n}\n",
-        "theory same extends parent {\n  predict demo.signal = amp * gain\n}\n\n",
+        "theory same extends parent {\n  override predict demo.signal = amp * gain\n}\n\n",
     );
     let refused = case(&own).check();
     refused.assert_clean();
@@ -2139,8 +2139,8 @@ fn a_childs_own_bridge_replaces_its_parents_for_that_role() {
 
     // Pass: the child's bridge may grant the regime in its own name.
     let granted = own.replace(
-        "theory same extends parent {\n  predict demo.signal = amp * gain\n",
-        "theory same extends parent {\n  predict demo.signal = amp * gain\n    assuming regime.standard\n",
+        "theory same extends parent {\n  override predict demo.signal = amp * gain\n",
+        "theory same extends parent {\n  override predict demo.signal = amp * gain\n    assuming regime.standard\n",
     );
     let pass = case(&granted).check();
     pass.assert_class("inherits", "compared");
@@ -2153,8 +2153,8 @@ fn a_childs_own_bridge_replaces_its_parents_for_that_role() {
 
     // Conflict: the child's bridge is the one evaluated.
     let conflict = case(&granted.replace(
-        "theory same extends parent {\n  predict demo.signal = amp * gain",
-        "theory same extends parent {\n  predict demo.signal = amp * gain + 3",
+        "theory same extends parent {\n  override predict demo.signal = amp * gain",
+        "theory same extends parent {\n  override predict demo.signal = amp * gain + 3",
     ))
     .check();
     conflict.assert_conflict("inherits", ConflictKind::DeclaredBudgetExceeded);
@@ -2167,7 +2167,12 @@ fn a_replacing_member_keeps_the_signature_and_dimension_it_replaces() {
     case(FAMILY).check().assert_clean();
 
     // Refusal: the inherited bridge would read a length where the parent had a pure number.
-    let length = case(&edited(FAMILY, "  def gain = 3\n", "  def gain = 3 m\n")).check();
+    let length = case(&edited(
+        FAMILY,
+        "  override def gain = 3\n",
+        "  override def gain = 3 m\n",
+    ))
+    .check();
     let diagnostic = length.assert_code_at(Code::DimensionMismatch, "gain");
     assert!(diagnostic.message.contains("replaces a member of `parent`"));
     assert!(length.report.findings.is_empty());
@@ -2175,8 +2180,8 @@ fn a_replacing_member_keeps_the_signature_and_dimension_it_replaces() {
     // Refusal: a def that takes an argument cannot stand in for a constant.
     let arity = case(&edited(
         FAMILY,
-        "  def gain = 3\n",
-        "  def gain(x : Dimensionless) = 3 * x\n",
+        "  override def gain = 3\n",
+        "  override def gain(x : Dimensionless) = 3 * x\n",
     ))
     .check();
     arity.assert_code_at(Code::DimensionMismatch, "gain");
@@ -2187,12 +2192,12 @@ fn a_replacing_member_keeps_the_signature_and_dimension_it_replaces() {
         "  def spare = 7\n",
         "  def spare = 7\n  def scale(x : m) : m = 2 * x\n",
     );
-    let renamed = "  def spare = 8\n  def scale(y : m) : m = 3 * y\n";
-    case(&edited(&family, "  def spare = 8\n", renamed))
+    let renamed = "  override def spare = 8\n  override def scale(y : m) : m = 3 * y\n";
+    case(&edited(&family, "  override def spare = 8\n", renamed))
         .check()
         .assert_clean();
-    let time = "  def spare = 8\n  def scale(x : s) : m = 3 m\n";
-    let retyped = case(&edited(&family, "  def spare = 8\n", time)).check();
+    let time = "  override def spare = 8\n  override def scale(x : s) : m = 3 m\n";
+    let retyped = case(&edited(&family, "  override def spare = 8\n", time)).check();
     let diagnostic = retyped.assert_code_at(Code::DimensionMismatch, "scale");
     assert!(
         diagnostic.message.contains("parameter 1 of `scale`"),
@@ -2204,7 +2209,7 @@ fn a_replacing_member_keeps_the_signature_and_dimension_it_replaces() {
     // A child member with the same name leaves the inherited arm bound to the global.
     let global = FAMILY
         .replace("  def gain = 2\n  def spare = 7\n", "  def spare = 7\n")
-        .replace("  def gain = 3\n", "  def gain = 3 m\n")
+        .replace("  override def gain = 3\n", "  def gain = 3 m\n")
         .replace(
             "role demo.signal : Dimensionless\n",
             "role demo.signal : Dimensionless\n\ndef gain = 2\n",
@@ -2218,7 +2223,7 @@ fn a_replacing_member_keeps_the_signature_and_dimension_it_replaces() {
 
 #[test]
 fn extends_must_name_a_theory_and_must_not_cycle() {
-    let cyclic = "theory first extends second {\n  a : Dimensionless\n}\n\ntheory second extends first {\n  b : Dimensionless\n}\n";
+    let cyclic = "theory first extends second {\n  param a : Dimensionless\n}\n\ntheory second extends first {\n  param b : Dimensionless\n}\n";
     let checked = case(cyclic).check();
     let cycle = checked.assert_code(Code::DependencyCycle);
     assert!(
@@ -2232,7 +2237,7 @@ fn extends_must_name_a_theory_and_must_not_cycle() {
         cycle.message
     );
 
-    let orphan = case("theory child extends nobody {\n  a : Dimensionless\n}\n")
+    let orphan = case("theory child extends nobody {\n  param a : Dimensionless\n}\n")
         .check_expecting_diagnostics();
     orphan.assert_code_at(Code::UnresolvedName, "nobody");
 }
@@ -2345,7 +2350,7 @@ compare missing: input_a, input_c ~ model
 fn distance_modulus_predictions_carry_their_certified_power_enclosure() {
     for method in ["gaussian_ldlt", "bounded_gaussian", "consistency_graph"] {
         let source = format!(
-            "import std.astronomy.ladder.parallax\ntheory anchor {{\n mu: mag\n predict astro.distance_megamaser = distance_from_mu(mu)\n}}\ncompare trial: ngc4258_maser ~ anchor\n at mu = 29.397 mag\n accept chi2 <= 1\n by {method}"
+            "import std.astronomy.ladder.parallax\ntheory anchor {{\n param mu: mag\n predict astro.distance_megamaser = distance_from_mu(mu)\n}}\ncompare trial: ngc4258_maser ~ anchor\n at mu = 29.397 mag\n accept chi2 <= 1\n by {method}"
         );
         let pass = case(&source).check();
         pass.assert_clean();
@@ -2393,13 +2398,13 @@ fn positive_scalings_preserve_both_forms_of_supernova_log_magnitude() {
 role sn.apparent: mag
 def d_l_series(z, H0: km/s/Mpc, q0, j0): Mpc = c / H0 * z * (1 + (1 - q0) * z / 2 - (1 - q0 - 3 * q0^2 + j0) * z^2 / 6)
 theory amplitude {
- A
- H0: km/s/Mpc
+ param A
+ param H0: km/s/Mpc
  predict sn.apparent(z) = 5 mag * log10(A * d_l_series(z, H0, -0.55, 1) / 10 pc)
 }
 theory offset {
- M_B: mag
- H0: km/s/Mpc
+ param M_B: mag
+ param H0: km/s/Mpc
  predict sn.apparent(z) = M_B + 5 mag * log10(d_l_series(z, H0, -0.55, 1) / 10 pc)
 }
 claim amp: forall s in (0, inf), invariant amplitude.sn.apparent under (A, H0) -> (s * A, s * H0)
@@ -2507,7 +2512,7 @@ roles demo {
   response
 }
 theory ruler {
-  x in [0, 2] km
+  param x in [0, 2] km
   predict demo.distance = x
 }
 rule subtract_baseline: (demo.distance) -> demo.offset = distance - 1 km
@@ -2634,7 +2639,7 @@ fn rule_domain_uses_the_input_producers_lexical_scope_and_parameter_units() {
     let foreign = RULE_DOMAIN
         .replace(
             "theory ruler {",
-            "theory foreign { x: kg
+            "theory foreign { param x: kg
  def projected: km = x * (1 km / (1 kg)) }
 theory ruler {",
         )
@@ -2722,7 +2727,7 @@ inference datum: test.y = 0 +- 1 {
   conditioned on local_template requires stat.local valid when predicted <= ceiling
 }
 theory M {
-  t: Dimensionless
+  param t: Dimensionless
   predict test.input = t
   assume stat.local
 }
@@ -2821,7 +2826,7 @@ fn compare_at_trailing_unit_box_passes_conflicts_and_refuses_incompatible_units(
 role sn.mag : mag
 measurement m_b : sn.mag = -19.3 +- 0.05 mag
 theory candle {
-  M_B : mag
+  param M_B : mag
   predict sn.mag = M_B
 }
 compare check_box : m_b ~ candle
@@ -2873,9 +2878,9 @@ measurement obs_m_from_mpc : demo.mag as mag {
   noise gaussian(sigma = 1 mag)
 }
 theory model {
-  t0 in [-2, 2] s
-  m0 in [-2, 2] mag
-  d0 in [8, 12] Mpc
+  param t0 in [-2, 2] s
+  param m0 in [-2, 2] mag
+  param d0 in [8, 12] Mpc
   predict demo.time = t0
   predict demo.mag = m0
   predict demo.dist = d0
@@ -3157,7 +3162,7 @@ fn comparison_errors_display_builtin_names_as_written() {
 role demo.a : Dimensionless
 measurement obs : demo.a = 0 +- 1 {}
 theory model {
-    x : Dimensionless
+    param x : Dimensionless
     predict demo.a = x + inf
 }
 compare comparison : obs ~ model at x = 0 accept chi2 <= 1 by gaussian_ldlt
@@ -3349,7 +3354,7 @@ fn inherited_theory_cannot_capture_imported_observations_or_nuisances() {
                 )
             };
             let declarations = format!(
-                "{opening}\n{child}\ntheory base {{ def x = 1\n def read = x }}\ntheory override_model extends base {{ def x = 2 }}"
+                "{opening}\n{child}\ntheory base {{ def x = 1\n def read = x }}\ntheory override_model extends base {{ override def x = 2 }}"
             );
             let report = check_with_modules(
                 &[SourceFile::new(
@@ -3610,7 +3615,7 @@ fn claim_point_does_not_bind_inherited_module_declarations() {
         for extra in ["", ", cal as unused"] {
             let entry = format!(
                 "import data (parent{extra})
-theory child extends parent {{ cal : Dimensionless }}
+theory child extends parent {{ param cal : Dimensionless }}
 claim result : child.read == 2 at cal = 2 by exact_rational"
             );
             let report = check_import(&entry, &parent, &store);

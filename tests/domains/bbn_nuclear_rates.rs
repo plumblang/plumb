@@ -50,7 +50,7 @@ inference sensitive_density_dh_residual: bbn.dh_residual {
 }
 
 theory release_hull_with_free_helium {
-  helium_fraction in [0, 1]
+  param helium_fraction in [0, 1]
   predict bbn.dh_residual = 0
   predict bbn.helium_mass_fraction = helium_fraction
 }
@@ -256,11 +256,11 @@ theory at_pivot {
 }
 
 theory offset_dh extends at_pivot {
-  predict bbn.deuterium_ratio = 3e-5
+  override predict bbn.deuterium_ratio = 3e-5
 }
 
 theory off_pivot extends at_pivot {
-  predict bbn.omega_b = 0.025
+  override predict bbn.omega_b = 0.025
 }
 "#;
     let report = check_bbn(&format!(

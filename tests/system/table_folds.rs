@@ -552,7 +552,7 @@ rule nonnegative: (demo.input) -> demo.reading
   valid when input >= 0 m
   = input
 theory candidate {
-  x: m
+  param x: m
   predict demo.input = x
 }
 compare inside: edge ~ candidate
@@ -765,12 +765,12 @@ measurement edge: Vector[bins, Dimensionless] {
   noise published_limit(confidence = 0.90)
 }
 theory base {
-  my_length: m
+  param my_length: m
   predict demo.distance = my_length
   predict demo.reading = 20
 }
 theory child extends base {
-  predict demo.distance = 9000 m
+  override predict demo.distance = 9000 m
 }
 compare matches_request: edge ~ base at my_length = 40 km by exclusion_contour
 compare overridden: edge ~ child at my_length = 40 km by exclusion_contour
@@ -904,7 +904,7 @@ fn model_coordinate_requires_scope_authority_for_its_own_reduction() {
         "entry.plumb",
         r#"
 theory proposal {
-  knob: m in [9000 m, 9000 m]
+  param knob: m in [9000 m, 9000 m]
   predict demo.input = knob assuming regime.reviewed
   predict demo.reading = 9
 }
@@ -954,8 +954,8 @@ table weights(w, shift)
 measurement obs_e : demo.energy = 10 +- 0.5 GeV
 measurement obs_s : demo.scale = 8 +- 0.2
 theory folded {
-  g in [0, 3] GeV
-  s in [0.5, 2]
+  param g in [0, 3] GeV
+  param s in [0.5, 2]
   def weighted_sum(x : GeV) : GeV = sum(r in weights, r["w"] * x + r["shift"] * 1 GeV)
   def weighted_prod(y : Dimensionless) : Dimensionless = prod(r in weights, y * r["shift"])
   predict demo.energy = weighted_sum(g)

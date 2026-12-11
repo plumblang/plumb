@@ -70,6 +70,13 @@ impl Symbol {
         Self::new(path.dotted(), detail, kind, span, path.span)
     }
 
+    fn with_override(mut self, is_override: bool) -> Self {
+        if is_override {
+            self.signature.insert_str(0, "override ");
+        }
+        self
+    }
+
     fn typed(mut self, ty: &Type) -> Self {
         let text = type_text(ty);
         self.signature.push_str(&format!(": {text}"));
@@ -169,8 +176,8 @@ pub(super) fn markdown_code(code: &str) -> String {
     format!("```plumb\n{code}\n```")
 }
 
-fn param(p: &Param, span: Span) -> Symbol {
-    let mut symbol = Symbol::ident(&p.name, "parameter", Kind::Variable, span);
+fn param(p: &Param, span: Span, label: &str) -> Symbol {
+    let mut symbol = Symbol::ident(&p.name, label, Kind::Variable, span);
     if let Some(axis) = &p.axis {
         symbol.signature.push_str(&format!(
             "({} in {})",
@@ -194,7 +201,7 @@ fn params_signature(symbol: &mut Symbol, params: &[Param]) {
                 p.name.span.start,
                 end.max(p.name.span.end),
             );
-            symbol.children.push(param(p, span));
+            symbol.children.push(param(p, span, "parameter"));
             parts.push(format!("{}: {}", p.name.text, type_text(&p.ty)));
         }
         symbol
@@ -340,25 +347,26 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
         }
         Theory { name, members, .. } | Mixin { name, members, .. } => {
             let keyword = match &item.kind {
-                Theory { variant: true, .. } => "variant",
                 Theory { .. } => "theory",
                 _ => "mixin",
             };
             let mut s = ident(name, keyword, Kind::Class);
             if let Theory {
                 extends: Some(base),
-                variant,
                 ..
             } = &item.kind
             {
-                let relation = if *variant { "of" } else { "extends" };
-                s.signature
-                    .push_str(&format!(" {relation} {}", base.dotted()));
+                s.signature.push_str(&format!(" extends {}", base.dotted()));
             }
             for member in members {
                 s.children.push(match &member.node {
-                    Member::Param(p) => param(p, member.span),
-                    Member::Def(def) => definition(def, member.span),
+                    Member::Param {
+                        param: p,
+                        is_override,
+                    } => param(p, member.span, "param").with_override(*is_override),
+                    Member::Def { def, is_override } => {
+                        definition(def, member.span).with_override(*is_override)
+                    }
                     Member::Include(path) => {
                         Symbol::path(path, "include", Kind::Field, member.span)
                     }
@@ -406,7 +414,14 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
                     "rule"
                 },
                 Kind::Function,
-            );
+            )
+            .with_override(matches!(
+                item.kind,
+                Predict {
+                    is_override: true,
+                    ..
+                }
+            ));
             s.children
                 .extend(arms.iter().filter(|arm| arm.span != span).map(arm_symbol));
             s

@@ -44,7 +44,7 @@ correlated calibration: a, b cov 0.5
     writeln!(
         source,
         "theory model {{
-  x in [-2, 8]
+  param x in [-2, 8]
   predict near = x
   predict far = x
   predict fixed = 0
@@ -220,8 +220,8 @@ fn marginal_and_joint_checks_agree_on_a_bounded_age_shift() {
 import std.cosmology.expansion
 
 theory clock {
-  t0 in [10, 16] Gyr
-  M_B in [-19.6, -19.1] mag
+  param t0 in [10, 16] Gyr
+  param M_B in [-19.6, -19.1] mag
   predict age.globular_cluster = t0
     assuming calibration.cluster_clock
   predict sn.m_b_pantheon_plus = M_B

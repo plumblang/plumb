@@ -19,7 +19,7 @@ measurement observed: Vector[samples, Dimensionless] {
   noise gaussian(sigma = readings["sigma"])
 }
 theory constant_signal {
-  x : Dimensionless
+  param x : Dimensionless
   predict demo.signal = x
 }
 compare signal_agrees: observed ~ constant_signal
@@ -36,7 +36,7 @@ scope review {
 }
 "#;
 const PROPOSAL: &str = r#"theory proposal {
-  x in [2, 2]
+  param x in [2, 2]
   predict demo.signal = x
 }
 audit proposal against review
@@ -715,7 +715,7 @@ printf '%s\n' 'r_s(zdrag)/Mpc = 146.00'
             &root,
             "proposal.plumb",
             &format!(
-                "import helper\ntheory proposal {{\n  ruler_value : Mpc from {solver}.drag_horizon({coords}, 0.01 Mpc)\n  predict demo.ruler = ruler_value\n}}\naudit proposal against std.review\n"
+                "import helper\ntheory proposal {{\n  param ruler_value : Mpc from {solver}.drag_horizon({coords}, 0.01 Mpc)\n  predict demo.ruler = ruler_value\n}}\naudit proposal against std.review\n"
             ),
         );
         write(&root, "helper.plumb", "-- live candidate helper\n");

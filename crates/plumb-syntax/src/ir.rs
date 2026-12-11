@@ -1136,11 +1136,10 @@ pub fn type_arg_dim(units: &Units, arg: &TypeArg) -> Dim {
 pub struct ResolvedTheory {
     pub name: String,
     pub extends: Option<(String, Span)>,
-    pub variant: bool,
+    pub(crate) overrides: BTreeSet<String>,
     pub relaxations: Vec<Path>,
     pub relaxed: BTreeSet<String>,
     pub(crate) includes: Vec<Path>,
-    pub without: Vec<Path>,
     pub params: Vec<Param>,
     pub grants: Vec<Path>,
     /// Grants declared on this theory, before inclusion and inheritance.
@@ -1185,6 +1184,7 @@ pub struct TheoryConstraint {
 /// After resolution every target, and every arm label, is the canonical key of a declared role.
 #[derive(Debug, Clone)]
 pub struct ResolvedBridge {
+    pub(crate) is_override: bool,
     pub name: String,
     pub theory: String,
     pub theory_span: Span,
@@ -1643,25 +1643,6 @@ impl ResolvedProgram {
         self.assumption_bundles.get(name).map(Vec::as_slice)
     }
 
-    pub fn bridge_grant_withheld(
-        &self,
-        theory: &ResolvedTheory,
-        bridge: &ResolvedBridge,
-        grant: &Path,
-    ) -> bool {
-        let owner = symbol_id(self, &bridge.theory);
-        let assumption = symbol_id(self, &grant.dotted());
-        self.theory_chain(theory)
-            .into_iter()
-            .take_while(|level| symbol_id(self, &level.name) != owner)
-            .any(|level| {
-                level
-                    .without
-                    .iter()
-                    .any(|path| symbol_id(self, &path.dotted()) == assumption)
-            })
-    }
-
     pub fn candidate_mixin_member(&self, theory: &ResolvedTheory, name: &str) -> bool {
         theory
             .member_mixins
@@ -1765,20 +1746,18 @@ impl ResolvedProgram {
         active
     }
 
-    /// A scalar can retain call syntax when `free` replaces a theory definition.
-    pub fn variant_parameter(&self, theory: &ResolvedTheory, name: &str) -> bool {
+    /// A scalar parameter replacing a nullary definition still accepts calls in inherited expressions.
+    pub fn parameter_replaces_def(&self, theory: &ResolvedTheory, name: &str) -> bool {
         theory.params.iter().any(|param| param.name.text == name)
-            && self.theory_chain(theory).windows(2).any(|levels| {
-                let [child, parent] = levels else {
-                    unreachable!()
-                };
-                child.variant
-                    && child.origins.get(name) == Some(&child.name)
-                    && !child.defs.contains_key(name)
-                    && parent
-                        .defs
+            && self.theory_chain(theory).iter().any(|level| {
+                level
+                    .defs
+                    .get(name)
+                    .is_some_and(|def| def.params.is_empty())
+                    || level
+                        .overridden_mixin_members
                         .get(name)
-                        .is_some_and(|def| def.params.is_empty())
+                        .is_some_and(|member| member.parameter.is_none())
             })
     }
 
@@ -1787,7 +1766,7 @@ impl ResolvedProgram {
             param.name.text == name
                 && (!call
                     || matches!(&param.ty, Type::Named { name, .. } if name.text == "Function")
-                    || self.variant_parameter(theory, name))
+                    || self.parameter_replaces_def(theory, name))
         })
     }
 

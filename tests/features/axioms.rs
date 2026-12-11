@@ -23,7 +23,7 @@ measurement reading : demo.signal = 2 +- 1 {
   assuming stat.gaussian_readings
 }
 theory steady {
-  x : Dimensionless
+  param x : Dimensionless
   predict demo.signal = x assuming ontology.steady, numeric.series_cutoff, math.sum
 }
 compare steady_fits : reading ~ steady
@@ -301,8 +301,8 @@ measurement reading : demo.signal = 2 +- 1 {
   assuming stat.gaussian_readings
 }
 theory boxed {
-  x : Dimensionless in [0, 4]
-  y : Dimensionless in [-1, 1]
+  param x : Dimensionless in [0, 4]
+  param y : Dimensionless in [-1, 1]
   predict demo.signal = x + y assuming regime.linear
 }
 compare boxed_fits : reading ~ boxed
@@ -365,7 +365,7 @@ fn parameter_boxes_are_the_tested_domain_not_open_premises() {
 const CONSTRAINED: &str = r#"role demo.signal : Dimensionless
 measurement reading : demo.signal = 2 +- 1
 theory ranged {
-  x : Dimensionless in [0, 4]
+  param x : Dimensionless in [0, 4]
   where x > 1
   predict demo.signal = x
 }

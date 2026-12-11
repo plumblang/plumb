@@ -3,9 +3,9 @@ import std.cosmology.lss.growth
 import std.cosmology.lss.lensing
 
 theory growth_index {
-  om in [0.29, 0.32]
-  gamma in [0.3, 0.8]
-  sigma8 in [0.4, 0.9]
+  param om in [0.29, 0.32]
+  param gamma in [0.3, 0.8]
+  param sigma8 in [0.4, 0.9]
   predict growth.desi_lrg2 = growth_fsig(0.706, om, gamma, sigma8)
     assuming regime.velocity_index, regime.shapefit_response
   predict growth.s8 = lensing_amplitude(sigma8, om, 1 / 2)
@@ -25,7 +25,7 @@ compare growth_low_amplitude: desi_dr1_lrg2_fsigma8 ~ growth_index
   by gaussian_ldlt
 
 theory scale_dependent_velocity {
-  pivot
+  param pivot
   predict growth.desi_lrg2 = pivot
     assuming regime.shapefit_response
 }
@@ -48,8 +48,8 @@ compare displaced_shear: des_y6_s8 ~ growth_index
   by gaussian_ldlt
 
 theory growth_geometry extends growth_index {
-  H0: km/s/Mpc
-  r_d: Mpc
+  param H0: km/s/Mpc
+  param r_d: Mpc
   predict growth_bao assuming ontology.cold_dark_matter, regime.template_near_fiducial {
     bao.d_m_over_r_d(z) = c * integral(u in range(0, z), 1 / E_flat(u, om)) / (H0 * r_d)
     bao.d_h_over_r_d(z) = c / (H0 * r_d * E_flat(z, om))

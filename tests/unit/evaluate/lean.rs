@@ -173,12 +173,12 @@ mod tests {
                 goal.proposition
             );
         }
-        let theory = "theory T {\n  p : 1 in [2, 1]\n}";
+        let theory = "theory T {\n  param p : 1 in [2, 1]\n}";
         assert_eq!(
             goal(theory, "T.p == T.p").unwrap_err(),
             "theory parameter interval is empty"
         );
-        let theory = "theory T {\n  p : 1 in [pi, 2]\n}";
+        let theory = "theory T {\n  param p : 1 in [pi, 2]\n}";
         let symbolic = goal(theory, "T.p == T.p").unwrap();
         assert_eq!(symbolic.carrier, LeanCarrier::Real);
         assert!(
@@ -186,7 +186,8 @@ mod tests {
                 .proposition
                 .starts_with("((Real.pi ≤ ((2 : Rat) : Real)) ∧ ∀ ")
         );
-        let theory = "theory A {\n  p : 1 in [0, B.q]\n}\ntheory B {\n  q : 1 in [1, 2]\n}";
+        let theory =
+            "theory A {\n  param p : 1 in [0, B.q]\n}\ntheory B {\n  param q : 1 in [1, 2]\n}";
         let symbolic = goal(theory, "A.p == A.p").unwrap();
         assert!(
             symbolic
@@ -236,7 +237,8 @@ mod tests {
 
     #[test]
     fn theory_parameter_boxes_are_outer_and_digest_pinned() {
-        let theory = "theory T {\n  z : 1\n  p : m in [2, 3]\n  def f(x : m) = p + x\n}";
+        let theory =
+            "theory T {\n  param z : 1\n  param p : m in [2, 3]\n  def f(x : m) = p + x\n}";
         let prop = "forall x in [0 m, 1 m], T.f(x) >= T.p and T.z == T.z";
         let lowered = goal(theory, prop).unwrap();
         let changed = goal(&theory.replace("[2, 3]", "[1, 3]"), prop).unwrap();
@@ -252,7 +254,7 @@ mod tests {
 
     #[test]
     fn theory_predicates_restrict_lean_proofs_and_refutations() {
-        let theory = "theory T {\n  p : 1 in [0, 1]\n  where p == 0\n}";
+        let theory = "theory T {\n  param p : 1 in [0, 1]\n  where p == 0\n}";
         let prop = "T.p == 0";
         let proof = goal(theory, prop).unwrap();
         let body = proof
@@ -278,8 +280,8 @@ mod tests {
     fn inherited_theory_predicates_can_introduce_parameters_and_must_lower() {
         let theory = r#"
 theory Base {
-  p in [0, 1]
-  q in [0, 1]
+  param p in [0, 1]
+  param q in [0, 1]
   where p == q
 }
 theory T extends Base {
@@ -302,13 +304,13 @@ theory T extends Base {
     fn qualified_definitions_in_where_use_the_active_theorys_coordinates() {
         let theory = r#"
 theory Base {
-  p in [0, 2]
-  cap in [0, 1]
+  param p in [0, 2]
+  param cap in [0, 1]
   def upper = cap
   where p <= Base.upper
 }
 theory T extends Base {
-  cap in [0, 2]
+  override param cap in [0, 2]
 }
 "#;
         let proof = goal(theory, "T.p <= T.cap").unwrap();

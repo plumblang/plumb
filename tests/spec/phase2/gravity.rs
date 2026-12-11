@@ -323,11 +323,11 @@ measurement synthetic_speed: multimessenger.gw_speed_offset = 1 +- 0.01
   assuming stat.synthetic_speed
 
 theory transferred {
-  alpha
+  param alpha
   predict gravity.tensor_speed_excess = alpha assuming regime.tensor_speed_in_gw_band
 }
 theory cosmological {
-  alpha
+  param alpha
   predict gravity.tensor_speed_excess = alpha
 }
 compare twice_light_speed: synthetic_speed ~ transferred

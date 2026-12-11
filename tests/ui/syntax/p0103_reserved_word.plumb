@@ -1,4 +1,4 @@
 -- expect: P0103 value
 theory value {
-  theta : Dimensionless
+  param theta : Dimensionless
 }

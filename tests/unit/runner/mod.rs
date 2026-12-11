@@ -187,8 +187,8 @@ compare joint_marginals : planck_2018_delta_neff, planck_2018_rd ~ standard_radi
 import std.astronomy.supernovae.shoes_2022
 
 theory shoes_marginal_model {
-  M_B : mag
-  a_B : Dimensionless
+  param M_B : mag
+  param a_B : Dimensionless
   assume calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
   predict astro.sn_ia_fiducial_mB = M_B
   predict astro.hubble_intercept = a_B
@@ -502,8 +502,8 @@ scope demo_scope {
 "#;
         let candidate = r#"import referee
 theory linear {
-  mu : Dimensionless in [0, 30]
-  nu : Dimensionless in [-1, 1]
+  param mu : Dimensionless in [0, 30]
+  param nu : Dimensionless in [-1, 1]
   predict demo.a = mu
   predict demo.b = mu + nu
   predict demo.c = mu
@@ -680,7 +680,7 @@ scope h0_scope {
 "#;
         let unit_candidate = r#"import unit_referee
 theory h0_model {
-  H0 in [60, 80] km/s/Mpc
+  param H0 in [60, 80] km/s/Mpc
   predict cosmo.h0 = H0
 }
 "#;

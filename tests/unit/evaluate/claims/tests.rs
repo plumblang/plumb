@@ -708,7 +708,7 @@ claim age : 0.07 < integral(a in range(0, 1), a^(87/10) / sqrt(1 + a^3)) < 0.11
 #[test]
 fn certified_quadrature_separates_nearby_values() {
     let source = r#"theory flat_flrw {
-  Omega_m : Dimensionless
+  param Omega_m : Dimensionless
   def E(z : Dimensionless) = sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
   def distance(z_s : Dimensionless) = integral(z in range(0, z_s), 1 / E(z))
 }
@@ -884,8 +884,8 @@ fn scaling_probes_integrals_that_read_a_scaled_symbol() {
 fn certified_quadrature_resolves_si_scale_integrals() {
     // Comoving distance to z = 1 in metres: c / H0 ~ 1.3e26 m, times 0.7714270664.
     let source = r#"theory flat_flrw {
-  Omega_m : Dimensionless
-  H0 : Hz
+  param Omega_m : Dimensionless
+  param H0 : Hz
   def E(z : Dimensionless) = sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
   def distance(z_s : Dimensionless) = integral(z in range(0, z_s), c / H0 / E(z))
 }
@@ -1111,10 +1111,10 @@ fn effective_reads_keep_only_the_candidates_parameter_after_simplification() {
         "parameters.plumb",
         r#"
 theory calibration {
-  knob in [0, 4]
+  param knob in [0, 4]
 }
 theory baseline {
-  knob in [0, 4]
+  param knob in [0, 4]
   def slopes = [knob, 0]
 }
 theory candidate extends baseline {

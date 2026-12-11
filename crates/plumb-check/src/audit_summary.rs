@@ -1139,12 +1139,13 @@ pub(super) fn summarize(
     let domain = (!added.is_empty())
         .then(|| ReaderDomain::new(program, theory, fixed, &added))
         .flatten();
-    let withdrawals: BTreeSet<_> = p
-        .theory_chain(theory)
-        .into_iter()
-        .flat_map(|level| &level.without)
-        .map(|grant| symbol_id(p, &grant.dotted()))
-        .collect();
+    let relaxed = |t: &ResolvedTheory| {
+        t.relaxed
+            .iter()
+            .map(|name| symbol_id(p, name))
+            .collect::<BTreeSet<_>>()
+    };
+    let withdrawals = relaxed(theory);
     let routing_by_scope: BTreeMap<_, _> = p
         .active_scopes()
         .map(|member| {
@@ -1325,18 +1326,12 @@ pub(super) fn summarize(
     let numeric_literals = numeric_literals(program, theory, &free);
     let price = |scope: &ResolvedScope, baseline: Option<&ResolvedTheory>, free_parameters| {
         let (current, candidate_assumptions) = grants(scope, theory, true);
-        let relaxed = |t: &ResolvedTheory| {
-            t.relaxed
-                .iter()
-                .map(|name| symbol_id(p, name))
-                .collect::<BTreeSet<_>>()
-        };
         let dropped_assumptions = if let Some(base) = baseline {
             let (base_grants, _) = grants(scope, base, false);
             base_grants
                 .difference(&current)
                 .chain(
-                    relaxed(theory)
+                    withdrawals
                         .difference(&relaxed(base))
                         .filter(|id| !current.contains(*id)),
                 )
@@ -1344,7 +1339,7 @@ pub(super) fn summarize(
                 .collect::<BTreeSet<_>>()
                 .len()
         } else {
-            relaxed(theory).difference(&current).count()
+            withdrawals.difference(&current).count()
         };
         Complexity {
             free_parameters,

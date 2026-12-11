@@ -1449,7 +1449,7 @@ fn comparisons_check_factor_domains_and_budgets() {
     let src = FACTOR_CERTIFICATE.replace("valid p", "defect <= 2\n  valid p")
         + r#"
 theory point {
-  p: mag
+  param p: mag
   predict phot.magnitude = p
 }
 compare fixed_pass: source.p ~ point at p = 2 mag accept chi2 <= 6 by gaussian_ldlt

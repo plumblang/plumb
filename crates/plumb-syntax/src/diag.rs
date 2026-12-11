@@ -39,7 +39,7 @@ pub enum Code {
     PredictionWithoutLineage = 321,
     OntologyInMeasurement = 322,
     InvalidSupersession = 323,
-    InvalidVariant = 324,
+    InvalidComposition = 324,
     InvalidBackendRange = 325,
     DependencyCycle = 330,
     CandidateShadowing = 341,
@@ -91,7 +91,7 @@ impl Code {
         Code::PredictionWithoutLineage,
         Code::OntologyInMeasurement,
         Code::InvalidSupersession,
-        Code::InvalidVariant,
+        Code::InvalidComposition,
         Code::InvalidBackendRange,
         Code::DependencyCycle,
         Code::CandidateShadowing,
@@ -213,11 +213,11 @@ impl Code {
             Code::InvalidSupersession => {
                 "Declare `supersedes <observation> when not <assumption>` on a `measurement` or `inference` that replaces a different `measurement` or `inference`, naming only assumptions from that observation's `conditioned on ... requires` clause. A scope replacement budget names its complete observation group once and sets a fixed upper chi2 cut."
             }
-            Code::InvalidVariant => {
-                "In a variant, relax a premise supplied by its base, swap an existing definition or prediction, or use `free` to set a parameter box."
+            Code::InvalidComposition => {
+                "Use `override param`, `override def` or `override predict` only for a member or role inherited through `extends` or supplied by an included mixin. Use `relax` only for premises the parent or its effective predictions grant."
             }
             Code::InvalidBackendRange => {
-                "Bind a multipole range only from a CAMB spectrum backend (camb.lensed_tt, camb.lensed_ee, camb.lensed_te or camb.lens_potential_pp), as `tt(l in range(lo, hi)) : Dimensionless from camb.lensed_tt(<cosmology>, l, <discrepancy>)`. Give integer literal bounds with lo below hi, covering multipoles from 2 to 9000, and pass the binder once, as the multipole argument."
+                "Bind a multipole range only from a CAMB spectrum backend (camb.lensed_tt, camb.lensed_ee, camb.lensed_te or camb.lens_potential_pp), as `param tt(l in range(lo, hi)) : Dimensionless from camb.lensed_tt(<cosmology>, l, <discrepancy>)`. Give integer literal bounds with lo below hi, covering multipoles from 2 to 9000, and pass the binder once, as the multipole argument."
             }
             Code::CandidateShadowing => {
                 "Choose a candidate name distinct from the referee and standard library symbols."

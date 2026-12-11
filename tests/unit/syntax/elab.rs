@@ -410,7 +410,7 @@ measurement vector : deep = 1 +- 1 {
         let mut source = String::from(
             "role demo.signal : Dimensionless
 theory reference {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict demo.signal = theta
 }
 ",
@@ -523,12 +523,12 @@ inference fiducial_fit : demo.a as Dimensionless {
 }
 
 theory t {
-  theta : Dimensionless
+  param theta : Dimensionless
   def uses = 0 * fiducial_fit
 }
 
 theory plain {
-  phi : Dimensionless
+  param phi : Dimensionless
   predict demo.a = phi + 0 * fiducial_fit
 }
 
@@ -560,8 +560,8 @@ measurement m : demo.m as Dimensionless {
         }
         let grants = replace(
             &replace(src, "LINEAGE", "plain"),
-            "  phi : Dimensionless\n",
-            "  phi : Dimensionless\n  assume ontology.x\n",
+            "  param phi : Dimensionless\n",
+            "  param phi : Dimensionless\n  assume ontology.x\n",
         );
         let grants = replace(&grants, "  conditioned on fid requires ontology.x\n", "");
         run(&grants).code_at(Code::OntologyInMeasurement, "plain");
@@ -585,7 +585,7 @@ measurement obs : demo as km {
 }
 
 theory model {
-  theta : km
+  param theta : km
   predict demo = theta
 }
 
@@ -882,7 +882,7 @@ claim proof: {goal} by lean "proof.lean""#
         let dim_pow = r#"
 role demo.x: Dimensionless
 theory t {
-  n: Dimensionless
+  param n: Dimensionless
   predict demo.x = (2 m)^(n * 1)
 }
 "#;

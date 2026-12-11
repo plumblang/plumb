@@ -80,7 +80,7 @@ measurement obs : Vector[ax, km/s] {
 }
 
 theory flat_v {
-  v0 : km/s
+  param v0 : km/s
   predict kinematics.v_los(R) = v0
 }
 
@@ -216,7 +216,7 @@ measurement obs_b : demo.b as Dimensionless {
 }
 
 theory t {
-  theta : Dimensionless
+  param theta : Dimensionless
   predict demo.a = theta
   predict demo.b = theta
 }
@@ -380,7 +380,7 @@ scope frozen {
 role demo.x : m
 measurement forged : demo.x = 1 +- 0.1 m
 theory proposal {
-  x in [0, 2] m
+  param x in [0, 2] m
   predict demo.x = x
 }
 "#,
@@ -504,7 +504,7 @@ scope frozen {
         dir.path().join("cand.plumb"),
         r#"
 theory proposal {
-  x in [0, 2] m
+  param x in [0, 2] m
   predict demo.x = x
 }
 "#,

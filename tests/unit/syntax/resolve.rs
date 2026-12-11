@@ -184,7 +184,7 @@ measurement measured : Vector[dataset, Dimensionless] {
 }
 
 theory concrete {
-  scale : Dimensionless
+  param scale : Dimensionless
 }
 condition abstract_member(T : Theory) =
   forall row in dataset, T.value(row["v"]) == concrete.absent
@@ -675,7 +675,7 @@ measurement far : reach {
   value 1 Mpc
 }
 theory ruler {
-  d : Mpc
+  param d : Mpc
   predict reach = d
 }
 ";
@@ -684,7 +684,7 @@ measurement near : span {
   value 2 Mpc
 }
 theory rod {
-  d : Mpc
+  param d : Mpc
   predict span = d
 }
 ";
@@ -896,7 +896,7 @@ inference inf : Vector[ax, Dimensionless] {
 def g(x : Dimensionless) = k * x + tab.r
 def local_binder(k : Dimensionless) = k + 1
 theory th {
-  p : Dimensionless
+  param p : Dimensionless
   assume a.one
   def f(x : Dimensionless) = x * k + g(p)
   predict ro.v = p * k + f(k) + th.p
@@ -1023,7 +1023,7 @@ def planck = std.core.h
 def boltzmann = std.core.k_B
 def shifted = lib.g(1) + lib.th.p + lib.tab.r
 theory model {
-  v : m/s
+  param v : m/s
   assume lib.a.one
 }
 ";
@@ -1105,7 +1105,7 @@ table samples (a, a)
   | row => 0, 0
   | row => 1, 1
 theory candidate {
-  term : Dimensionless
+  param term : Dimensionless
   def term = 0
   def other(u : Dimensionless, u : Dimensionless) = u
 }

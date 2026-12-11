@@ -61,8 +61,8 @@ inference compressed_with_tangent_error: Vector[cmb_axes, Dimensionless] {
 }
 
 theory compressed_coordinates {
-  theta
-  baryons
+  param theta
+  param baryons
   predict coordinates assuming regime.early_cmb_compression, ontology.standard_bbn_recombination {
     early.theta_star = theta
     cosmo.omega_b = baryons

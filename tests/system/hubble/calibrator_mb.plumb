@@ -1,7 +1,7 @@
 import std.astronomy.supernovae.shoes_2022
 
 theory calibrated_sn {
-  mb: mag
+  param mb: mag
   predict sn.m_b_pantheon_plus = mb
     assuming calibration.shoes_2022_baseline, calibration.sn_standardization
 }

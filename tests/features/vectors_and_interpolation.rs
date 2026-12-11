@@ -251,23 +251,23 @@ measurement observed : demo.value as Dimensionless {
   noise gaussian(sigma = 1) assuming stat.g
 }
 theory linear {
-  x : Dimensionless
+  param x : Dimensionless
   predict demo.value = interp_linear(peak, "x", "y", x)
 }
 theory monotone {
-  x : Dimensionless
+  param x : Dimensionless
   predict demo.value = interp_monotone(falling, "x", "y", x)
 }
 theory uncertain {
-  x : Dimensionless
+  param x : Dimensionless
   predict demo.value = interp_linear(peak, "x", "y", x, 1)
 }
 theory matrix_model {
-  x : Dimensionless
+  param x : Dimensionless
   predict demo.value = matvec([[2, 1], [0, 3]], [x, 1])[0]
 }
 theory indexed {
-  i : Dimensionless
+  param i : Dimensionless
   predict demo.value = [0, 1][i]
 }
 compare point_pass : observed ~ linear
@@ -464,11 +464,11 @@ claim dependent_coordinate : forall x in [0, 1], interp_linear(grid, "x", "y", x
 claim guarded_coordinate : forall x in [0, 2], (if 2*x <= 2 then interp_linear(grid, "x", "y", x) else 0) <= 1
   by interval_enclosure
 theory dependent_model {
-  x in [0, 1]
+  param x in [0, 1]
   predict demo.value = interp_linear(grid, "x", "y", x - x*x)
 }
 theory guarded_model {
-  x in [0, 2]
+  param x in [0, 2]
   predict demo.value = if 2*x <= 2 then interp_linear(grid, "x", "y", x) else 0
 }
 compare dependent_graph : observed ~ dependent_model
@@ -501,7 +501,7 @@ table calibrated(x, y)
   | lo => 0, model.level
   | hi => 1, model.level + 1
 theory model {
-  knob : Dimensionless
+  param knob : Dimensionless
   def level = knob
   predict demo.value = integral(u in range(0, 1), exp(u) + interp_linear(calibrated, "x", "y", 0))
 }
@@ -709,8 +709,8 @@ fn equal_interval_arguments_do_not_identify_calls() {
         r#"{SCALAR_OBSERVATION}
 def f(x : Dimensionless) = x
 theory model {{
-  x : Dimensionless
-  y : Dimensionless
+  param x : Dimensionless
+  param y : Dimensionless
   predict demo.value = f(x) - f(y)
 }}
 compare distinct : observed ~ model
@@ -1218,7 +1218,7 @@ scope frozen {
             format!(
                 r#"import std.referee
 theory proposal {{
-  knob in [0, 1]
+  param knob in [0, 1]
   predict demo.value = {interpolate}(grid, "x", "y", knob)
 }}
 "#
@@ -1501,7 +1501,7 @@ measurement located : demo.value as Dimensionless {{
   noise gaussian(sigma = 1e-9)
 }}
 theory model {{
-  p : Dimensionless
+  param p : Dimensionless
   predict demo.value = certified_root(x in range(1/2, 2), integral(t in range(0, 1), exp(x * t)) - p)
 }}
 theory moving {{
@@ -1782,7 +1782,7 @@ measurement located : demo.value as Dimensionless {{
   noise gaussian(sigma = 0.1)
 }}
 theory model {{
-  p : Dimensionless
+  param p : Dimensionless
   predict demo.value = certified_root(x in range(1/2, 2),
     let k = exp(p) in integral(t in range(1, 2), k * exp(t)) +
       integral(t in range(0, 1), exp(x * t)) - 7)
@@ -1974,7 +1974,7 @@ table unsorted(x, y)
 def choose(x : Dimensionless, y : Dimensionless) = if x == 0 then 7 else y
 role select_value : Dimensionless
 theory model {{
-  knob in [0, 3/2]
+  param knob in [0, 3/2]
   predict pair {{
     select_value(x, y) = 7
     demo.value = {expr}
@@ -2014,7 +2014,7 @@ fn structured_precheck_follows_the_selected_prediction() {
             r#"
 role demo.other : Dimensionless
 theory rooted {
-  knob in [0, 3/2]
+  param knob in [0, 3/2]
   predict demo.value = certified_root(x in range(0, 1), x - knob)
   predict demo.other = interp_linear(grid, "x", "y", 2)
 }
@@ -2090,7 +2090,7 @@ fn comparison_calculus_limits_preserve_domain_failures() {
                 &format!(
                     r#"{UNIT_GRID}{SCALAR_OBSERVATION}
 theory model {{
-  knob in [-1, 1]
+  param knob in [-1, 1]
   predict demo.value = {fold}(t in range({lo}, {hi}), t - 1/2)
 }}
 compare point : observed ~ model
@@ -2127,7 +2127,7 @@ fn inline_table_cells_keep_inherited_parameters_effective_in_audit() {
             format!(
                 r#"{SCALAR_OBSERVATION}
 theory baseline {{
-  knob in [0, 4]
+  param knob in [0, 4]
   def level = knob
 }}
 table grid(x, y)
@@ -2224,14 +2224,14 @@ fn unrelated_grid_parameters_do_not_capture_candidate_bindings() {
             &format!(
                 r#"{SCALAR_OBSERVATION}
 theory calibration {{
-  knob in [100, 101]
+  param knob in [100, 101]
   def level = {level}
 }}
 table grid(x, y)
   | lo => 0, {ordinate}
   | hi => 1, {ordinate} + 1
 theory model {{
-  knob in [0, 1]
+  param knob in [0, 1]
   def level = knob
   predict demo.value = interp_linear(grid, "x", "y", 0)
 }}
@@ -2274,10 +2274,10 @@ fn replacing_an_inherited_parameter_removes_its_point_binding() {
         &format!(
             r#"{SCALAR_OBSERVATION}
 theory baseline {{
-  knob in [0, 4]
+  param knob in [0, 4]
 }}
 theory model extends baseline {{
-  def knob = 0
+  override def knob = 0
   def level = baseline.knob
   predict demo.value = level
 }}
@@ -2304,7 +2304,7 @@ compare graph : observed ~ model at knob = 4 accept chi2 <= 1 by consistency_gra
 fn bare_claim_bindings_require_an_owner_and_follow_ancestor_helpers() {
     let source = r#"
 theory calibration {
-  knob in [0, 4]
+  param knob in [0, 4]
   def signal = knob
 }
 table grid(x, y)
@@ -2338,8 +2338,8 @@ fn interpolation_audit_ignores_parameters_in_unread_columns() {
             format!(
                 r#"{SCALAR_OBSERVATION}
 theory base {{
-  knob in [0, 1]
-  other in [0, 1]
+  param knob in [0, 1]
+  param other in [0, 1]
   def signal = other
   def level = knob
 }}
@@ -2430,7 +2430,7 @@ table duplicate_grid(x, y)
   | lo => 0, {cell}
   | hi => 0, 1
 theory calibration {{
-  knob in [100, 101]
+  param knob in [100, 101]
   def level = knob
 }}
 table foreign_grid(x, y)
@@ -2538,7 +2538,7 @@ fn quantified_interpolation_keeps_theory_parameters_qualified() {
         let report = checked(
             &format!(
                 r#"theory calibration {{
-  knob in [100, 101]
+  param knob in [100, 101]
 }}
 table samples(x, y)
   | lo => 0, calibration.knob
@@ -2564,7 +2564,7 @@ fn qualified_derivative_coordinates_match_in_both_comparisons() {
     ] {
         let derived = format!(
             r#"theory derived_model extends baseline {{
-  predict demo.value = deriv(knob, {parameter}) / 2
+  override predict demo.value = deriv(knob, {parameter}) / 2
 }}"#
         );
         for model in ["baseline", "derived_model", "inherited_grid"] {
@@ -2572,7 +2572,7 @@ fn qualified_derivative_coordinates_match_in_both_comparisons() {
                 &format!(
                     r#"{SCALAR_OBSERVATION}
 theory baseline {{
-  knob in [0, 4]
+  param knob in [0, 4]
   def slopes = [{value}, 0]
   def level = deriv(knob, {parameter}) / 2
   predict demo.value = interp_linear(samples, "x", "y", 0)
@@ -2629,7 +2629,7 @@ fn qualified_ancestor_array_reads_keep_audit_parameters_effective() {
             format!(
                 r#"{SCALAR_OBSERVATION}
 theory baseline {{
-  knob in [0, 4]
+  param knob in [0, 4]
   def slopes = [knob, 0]
 }}
 scope frozen {{

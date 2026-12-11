@@ -3,10 +3,10 @@ import std.astronomy.supernovae.des_dovekie (des_dovekie_split_sn, calibration.d
 import std.astronomy.ladder.mw_parallax (riess21_mw_w_absolute_mag, calibration.riess21_r19_slopes, stat.riess21_offset_prior, astro.mw_cepheid_w_absolute_mag)
 
 theory h0dn_projected_ladder {
-  H0: km/s/Mpc
+  param H0: km/s/Mpc
   predict cosmo.hubble_constant = H0
     assuming stat.h0dn_gls, regime.h0dn_flow_cosmography
-  M_B in [-20, -18.5] mag
+  param M_B in [-20, -18.5] mag
   assume stat.h0dn_range_projection
   predict h0dn_h0_mb_pair assuming stat.h0dn_gls, stat.h0dn_range_projection, regime.h0dn_flow_cosmography {
     h0dn.five_log10_h0 = 5 mag * log10(H0 / 1 km/s/Mpc)

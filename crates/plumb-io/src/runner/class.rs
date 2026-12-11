@@ -282,7 +282,7 @@ impl<'a> Request<'a> {
         let params = members
             .iter()
             .filter_map(|m| {
-                if let Member::Param(p) = &m.node {
+                if let Member::Param { param: p, .. } = &m.node {
                     Some(p)
                 } else {
                     None
@@ -727,7 +727,7 @@ pub(super) fn audit(
     };
     let point = run(&request, disk, theory)?;
     for m in members(&mut parsed, theory)? {
-        let Member::Param(p) = &mut m.node else {
+        let Member::Param { param: p, .. } = &mut m.node else {
             continue;
         };
         if let Some(output) = point.quantities.get(&p.name.text) {

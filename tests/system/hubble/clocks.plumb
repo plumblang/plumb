@@ -2,14 +2,14 @@ import std.cosmology.chronometers
 import std.cosmology.flrw (E_flat)
 
 theory cc_flat {
-  H0: km/s/Mpc
-  Omega_m
+  param H0: km/s/Mpc
+  param Omega_m
   predict cc.bc03_rate(z) = H0 * E_flat(z, Omega_m)
     assuming calibration.cc_bc03, regime.stellar_clock
 }
 
 theory cc_no_clock {
-  H0: km/s/Mpc
+  param H0: km/s/Mpc
   predict cc.bc03_rate(z) = H0
 }
 

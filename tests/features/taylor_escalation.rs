@@ -30,7 +30,7 @@ correlated pair: a, b cov 0.0000001
     writeln!(
         source,
         "theory model {{
-  x in [-1, 1]
+  param x in [-1, 1]
 {defs}
   predict near = x + {zero}
   predict fixed = 0

@@ -311,7 +311,7 @@ fn same_host_replays_the_gr_null_before_judging_an_added_stellar_offset() {
     let run = companion_audit(
         scope,
         r#"theory response extends flat_lcdm_background {
-      offset in [0, 0.02] mag
+      param offset in [0, 0.02] mag
       predict local_ladder.ceph_host_true_minus_gr = offset
       predict local_ladder.ceph_n4258_true_minus_gr = 0 mag
       predict local_ladder.trgb_host_minus_n4258_correction = 0 mag
@@ -332,7 +332,7 @@ fn duality_replays_transparent_propagation_before_judging_an_added_tilt() {
     let run = companion_audit(
         scope,
         r#"theory response extends flat_lcdm_background {
-      epsilon in [-0.1, 0.1]
+      param epsilon in [-0.1, 0.1]
       predict propagation.tilt = epsilon
         assuming regime.flat_lcdm_background, regime.template_near_fiducial, ontology.cold_dark_matter
     }"#,

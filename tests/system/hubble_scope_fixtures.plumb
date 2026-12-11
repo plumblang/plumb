@@ -7,17 +7,17 @@ import std.cosmology.same_host
 
 -- Fixed coordinates exercise the budgets, including their joint check.
 theory fixed_primary_geometry extends flat_lcdm_background {
-  little_h in [0.6834, 0.6834]
-  b in [0.02238, 0.02238]
-  bc in [0.1398, 0.1398]
-  M_B in [-19.408, -19.408] mag
-  delay in [0.25, 0.25] Gyr
+  override param little_h in [0.6834, 0.6834]
+  override param b in [0.02238, 0.02238]
+  override param bc in [0.1398, 0.1398]
+  override param M_B in [-19.408, -19.408] mag
+  override param delay in [0.25, 0.25] Gyr
 }
 
 theory fixed_dovekie_geometry extends fixed_primary_geometry {
-  little_h in [0.685776, 0.685776]
-  bc in [0.1432926, 0.1432926]
-  des_offset in [-1, 0.3] mag
+  override param little_h in [0.685776, 0.685776]
+  override param bc in [0.1432926, 0.1432926]
+  param des_offset in [-1, 0.3] mag
   predict split assuming calibration.dovekie_split, numeric.gl8_quadrature {
     sn.dovekie_des_modulus(z) = obs_mu(dl_late(z), des_offset)
     sn.dovekie_legacy_modulus(z) = dovekie_des_modulus(z)
@@ -25,7 +25,7 @@ theory fixed_dovekie_geometry extends fixed_primary_geometry {
 }
 
 theory fixed_h0dn_coordinates extends fixed_primary_geometry {
-  predict sn.m_b_pantheon_plus = -19.2518 mag
+  override predict sn.m_b_pantheon_plus = -19.2518 mag
     assuming stat.h0dn_gls, stat.h0dn_range_projection
 }
 
@@ -44,7 +44,7 @@ theory fixed_deuterium {
 -- Scope-mechanics fixture only. The ladder and shape receive independent absolute
 -- magnitudes. A physical flat-Lambda-CDM control uses M_B for both predictions.
 theory synthetic_independent_supernova_magnitudes extends fixed_primary_geometry {
-  predict sn.m_b_pantheon_plus = -19.2488845401 mag
+  override predict sn.m_b_pantheon_plus = -19.2488845401 mag
     assuming calibration.pantheon_cepheid_distances, calibration.sn_standardization
 }
 

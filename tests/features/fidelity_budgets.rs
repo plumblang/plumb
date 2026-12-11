@@ -50,7 +50,7 @@ const AXES: &str = r#"{"schema_version":"plumb.axis_manifest/v1","id":"pair","it
 
 const CANDIDATE: &str = r#"
 theory proposal {
-  x in [0,4]
+  param x in [0,4]
   predict probe.summary = 0
   predict probe.middle = 0
   predict probe.direct = x
@@ -677,7 +677,7 @@ scope frozen {
 
 const BASELINE: &str = r#"
 theory reference {
-  x in [0,4]
+  param x in [0,4]
   predict probe.summary = 0 assuming regime.first
   predict probe.direct = x
   predict probe.anchor = x
@@ -685,9 +685,9 @@ theory reference {
 "#;
 const EXTENSION: &str = r#"
 theory proposal extends reference {
-  step in [-4,4]
-  predict probe.summary = 0
-  predict probe.direct = x + step
+  param step in [-4,4]
+  override predict probe.summary = 0
+  override predict probe.direct = x + step
 }
 "#;
 
@@ -729,7 +729,8 @@ scope frozen {{
   check late: anchor accept chi2 <= 0
 }}"
     );
-    let report = Fixture::new(&library, EXTENSION).audit(&[]);
+    let extension = EXTENSION.replace("override predict probe.direct", "predict probe.direct");
+    let report = Fixture::new(&library, &extension).audit(&[]);
     outcome(&report, "early", "compared");
     assert_eq!(report.findings["frozen::early"].observed[0].name, "direct");
     outcome(&report, "global_joint", "compared");
@@ -770,7 +771,7 @@ scope frozen {{
 #[test]
 fn accommodation_is_unresolved_when_the_joint_baseline_search_is_inconclusive() {
     let reference = BASELINE
-        .replace("x in [0,4]", "x in [0,4]\n  y in [-1,1]")
+        .replace("x in [0,4]", "x in [0,4]\n  param y in [-1,1]")
         .replace(" = x", " = x + y");
     let library = format!(
         "{OBSERVATIONS}{SCALAR}{reference}

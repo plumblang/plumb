@@ -586,7 +586,7 @@ impl Index<'_> {
             } = &mixin.kind
             {
                 for member in members {
-                    if let Member::Def(def) = &member.node {
+                    if let Member::Def { def, .. } = &member.node {
                         self.definition(def, Some(&name.text));
                     }
                 }

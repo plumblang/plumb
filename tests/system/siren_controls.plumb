@@ -9,12 +9,12 @@ theory nearby_host {
 }
 
 theory rescaled_host extends nearby_host {
-  predict cosmo.hubble_constant = 100 km/s/Mpc
-  predict siren.luminosity_distance = 30.1 Mpc
+  override predict cosmo.hubble_constant = 100 km/s/Mpc
+  override predict siren.luminosity_distance = 30.1 Mpc
 }
 
 theory faster_expansion extends nearby_host {
-  predict cosmo.hubble_constant = 100 km/s/Mpc
+  override predict cosmo.hubble_constant = 100 km/s/Mpc
 }
 
 theory hubble_only {

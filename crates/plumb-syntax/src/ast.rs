@@ -254,12 +254,11 @@ pub enum ItemKind {
     Theory {
         name: Ident,
         extends: Option<Path>,
-        variant: bool,
-        without: Vec<Path>,
         members: Vec<Spanned<Member>>,
     },
     Def(Def),
     Predict {
+        is_override: bool,
         name: Ident,
         theory: Path,
         targets: Vec<Path>,
@@ -496,19 +495,19 @@ impl SelectMode {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Member {
-    Param(Param),
+    Param { param: Param, is_override: bool },
     Assume(Vec<Path>),
     Relax(Vec<Path>),
     Include(Path),
     Where(Box<Expr>),
-    Def(Def),
+    Def { def: Def, is_override: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Param {
     pub name: Ident,
     pub ty: Type,
-    /// The multipole binder of a backend binding `name(var in range(lo, hi))`.
+    /// The multipole binder of a backend binding `param name(var in range(lo, hi))`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub axis: Option<Box<Axis>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

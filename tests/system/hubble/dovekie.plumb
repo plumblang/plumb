@@ -5,10 +5,10 @@ import std.astronomy.supernovae.shoes_2022 (shoes_2022_mb_marginal, calibration.
 import std.astronomy.supernovae.pantheon_plus (pantheon_plus_disjoint_sn, calibration.pantheon_disjoint, sn.pantheon_disjoint_mb)
 
 theory dovekie_lcdm_common {
-  H0: km/s/Mpc
-  r_d: Mpc
-  Omega_m
-  M_des: mag
+  param H0: km/s/Mpc
+  param r_d: Mpc
+  param Omega_m
+  param M_des: mag
   def dl_shape(z): Mpc = c / H0 * (1 + z) * I_flat(z, Omega_m)
   predict dovekie_sn assuming calibration.dovekie_split {
     sn.dovekie_des_modulus(z) = obs_mu(dl_shape(z), M_des)

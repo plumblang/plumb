@@ -36,17 +36,7 @@ pub fn dump(module: &Module) -> String {
             )],
         );
     }
-    let mut variant = false;
-    let items = module.items.iter().map(|item| {
-        if let ItemKind::Theory {
-            variant: is_variant,
-            ..
-        } = &item.kind
-        {
-            variant = *is_variant;
-        }
-        dump_item(&item.kind, variant)
-    });
+    let items = module.items.iter().map(|item| dump_item(&item.kind));
     sexpr(
         "module",
         module.imports.iter().map(dump_import).chain(items),
@@ -174,20 +164,26 @@ pub(crate) fn sexpr(tag: &str, fields: impl IntoIterator<Item = String>) -> Stri
     out
 }
 
-fn dump_member(member: &Member, variant: bool) -> String {
+fn dump_replacement(is_override: bool, declaration: String) -> String {
+    if is_override {
+        sexpr("override", [declaration])
+    } else {
+        declaration
+    }
+}
+
+fn dump_member(member: &Member) -> String {
     match member {
-        Member::Param(param) if variant => sexpr("free", [dump_param(param)]),
-        Member::Param(param) => dump_param(param),
+        Member::Param { param, is_override } => dump_replacement(*is_override, dump_param(param)),
         Member::Assume(paths) => dump_paths("grants", paths),
         Member::Relax(paths) => dump_paths("relax", paths),
         Member::Include(path) => sexpr("include", [path.dotted()]),
         Member::Where(expr) => sexpr("where", [dump_expr(expr)]),
-        Member::Def(def) if variant => sexpr("swap", [dump_def(def)]),
-        Member::Def(def) => dump_def(def),
+        Member::Def { def, is_override } => dump_replacement(*is_override, dump_def(def)),
     }
 }
 
-pub(crate) fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
+pub(crate) fn dump_item(item: &ItemKind) -> String {
     match item {
         ItemKind::Assumption {
             name,
@@ -327,53 +323,44 @@ pub(crate) fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
         } => sexpr(
             "mixin",
             std::iter::once(name.text.clone())
-                .chain(
-                    members
-                        .iter()
-                        .map(|member| dump_member(&member.node, false)),
-                )
-                .chain(predictions.iter().map(|item| dump_item(&item.kind, false))),
+                .chain(members.iter().map(|member| dump_member(&member.node)))
+                .chain(predictions.iter().map(|item| dump_item(&item.kind))),
         ),
         ItemKind::Theory {
             name,
             extends,
-            variant,
-            without,
             members,
         } => sexpr(
-            if *variant { "variant" } else { "theory" },
+            "theory",
             std::iter::once(name.text.clone())
-                .chain(extends.iter().map(|parent| {
-                    sexpr(if *variant { "of" } else { "extends" }, [parent.dotted()])
-                }))
-                .chain((!without.is_empty()).then(|| dump_paths("without", without)))
                 .chain(
-                    members
+                    extends
                         .iter()
-                        .map(|member| dump_member(&member.node, *variant)),
-                ),
+                        .map(|parent| sexpr("extends", [parent.dotted()])),
+                )
+                .chain(members.iter().map(|member| dump_member(&member.node))),
         ),
         ItemKind::Def(def) => dump_def(def),
         ItemKind::Predict {
+            is_override,
             name,
             theory,
             targets,
             grants,
             arms,
-        } => sexpr(
-            if variant_prediction {
-                "swap-predict"
-            } else {
-                "bridge"
-            },
-            [
-                name.text.clone(),
-                theory.dotted(),
-                dump_paths("targets", targets),
-            ]
-            .into_iter()
-            .chain(grants.as_ref().map(|g| dump_paths("grants", &g.node)))
-            .chain(arms.iter().map(dump_arm)),
+        } => dump_replacement(
+            *is_override,
+            sexpr(
+                "bridge",
+                [
+                    name.text.clone(),
+                    theory.dotted(),
+                    dump_paths("targets", targets),
+                ]
+                .into_iter()
+                .chain(grants.as_ref().map(|g| dump_paths("grants", &g.node)))
+                .chain(arms.iter().map(dump_arm)),
+            ),
         ),
         ItemKind::Fit(fit) => {
             dump_obligation("fit", fit_header(fit), &fit.judges, Some(&fit.method))

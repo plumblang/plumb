@@ -531,13 +531,10 @@ fn multipole_range_bindings_resolve_in_the_editor() {
     let mut client = Client::start(root.path());
     client.initialize(root.path());
     let uri = uri(&root.path().join("spectra.plumb"));
-    let source = "theory proposal {\n  tt(l in range(576, 580)) from camb.lensed_tt(0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, l, 1e-18)\n  def band = (tt(576) + tt(579)) / 2\n}\n";
+    let source = "theory proposal {\n  param tt(l in range(576, 580)) from camb.lensed_tt(0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, l, 1e-18)\n  def band = (tt(576) + tt(579)) / 2\n}\n";
     assert_empty(client.open(&uri, source));
-    let hover = client.hover(&uri, 1, 3);
-    assert!(
-        hover.contains("parameter tt(l in range(576, 580))"),
-        "{hover}"
-    );
+    let hover = client.hover(&uri, 1, 9);
+    assert!(hover.contains("param tt(l in range(576, 580))"), "{hover}");
     client.change(&uri, 2, &source.replace("580", "576"));
     let diagnostics = client.diagnostics(&uri, Some(2));
     assert_eq!(diagnostics.as_array().unwrap().len(), 1, "{diagnostics}");
@@ -545,8 +542,8 @@ fn multipole_range_bindings_resolve_in_the_editor() {
     assert_eq!(
         diagnostics[0]["range"],
         json!({
-            "start": {"line": 1, "character": 10},
-            "end": {"line": 1, "character": 25},
+            "start": {"line": 1, "character": 16},
+            "end": {"line": 1, "character": 31},
         })
     );
     client.finish(true);
@@ -740,6 +737,38 @@ fn definition_follows_composed_theory_declarations() {
 }
 
 #[test]
+fn hover_and_definition_use_explicit_overrides() {
+    let root = tempfile::tempdir().unwrap();
+    let entry = uri(&root.path().join("child.plumb"));
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    let source = r#"role demo.signal : m
+theory parent {
+  param length in [0, 2] m
+  def reading : m = length
+  predict demo.signal = reading
+}
+theory child extends parent {
+  override param length in [0, 1] m
+  override def reading : m = length
+  override predict demo.signal = reading
+}
+"#;
+    assert_empty(client.open(&entry, source));
+    for (line, reference, signature) in [
+        (8, "length", "override param length: m"),
+        (9, "reading", "override def reading: m"),
+    ] {
+        let character = source.lines().nth(line).unwrap().find(reference).unwrap() as u32;
+        let hover = client.hover(&entry, line as u32, character);
+        assert!(hover.contains(signature), "{hover}");
+        let target = client.at("textDocument/definition", &entry, line as u32, character);
+        assert_eq!(target["range"]["start"]["line"], line - 1);
+    }
+    client.finish(true);
+}
+
+#[test]
 fn definition_resolves_withheld_assumptions_and_transitive_mixin_members() {
     let root = tempfile::tempdir().unwrap();
     let entry = uri(&root.path().join("composition.plumb"));
@@ -757,7 +786,7 @@ fn definition_resolves_withheld_assumptions_and_transitive_mixin_members() {
         "  include inner\n",
         "}\n",
         "theory parent { assume review }\n",
-        "theory host extends parent without review {\n",
+        "theory host extends parent { relax review\n",
         "  include outer\n",
         "  def review = amplitude\n",
         "}\n",
@@ -1066,7 +1095,7 @@ fn document_symbols_are_hierarchical_and_formatting_is_safe() {
     let source = concat!(
         "roles lab {\n  distance: m \"Distance.\"\n}\n",
         "assumptions MathematicalPremise {\n  math.simple \"Simple premise.\"\n}\n",
-        "theory T {\n  x: m\n  def twice: m = 2 * x\n",
+        "theory T {\n  param x: m\n  def twice: m = 2 * x\n",
         "  predict distances {\n    lab.distance = twice\n  }\n}\n",
         "claim test: 1+1==2\n  by exact_rational\n",
         "scope referee {\n  check test\n  open other \"Another phenomenon.\"\n}\n",

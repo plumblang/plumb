@@ -1127,7 +1127,7 @@ measurement direct : Vector[row_axes, Dimensionless] {
 ]}"#;
     const BASELINE: &str = r#"
 theory reference {
-  x in [0,4]
+  param x in [0,4]
   predict probe.summary = 0 assuming regime.first, regime.second
   predict probe.direct = x
   predict probe.anchor = x
@@ -1135,9 +1135,9 @@ theory reference {
 "#;
     const EXTENSION: &str = r#"
 theory proposal extends reference {
-  step in [-4,4]
-  predict probe.summary = 0
-  predict probe.direct = x + step
+  param step in [-4,4]
+  override predict probe.summary = 0
+  override predict probe.direct = x + step
 }
 "#;
     const CHECKS: &str = "  check early: compressed accept chi2 <= 16 when direct accept chi2 <= 4

@@ -810,13 +810,19 @@ pub(crate) fn prediction_grant_available(
     let Some(theory) = theory else {
         return true;
     };
-    let name = grant.dotted();
-    !theory.relaxed.contains(&name)
-        || !p
-            .theory_chain(theory)
-            .into_iter()
-            .take_while(|level| !bridge_maps(p, bridge, &level.name))
-            .any(|level| level.relaxations.iter().any(|path| path.dotted() == name))
+    if theory.relaxed.is_empty() {
+        return true;
+    }
+    let id = symbol_id(p, &grant.dotted());
+    !p.theory_chain(theory)
+        .into_iter()
+        .take_while(|level| !bridge_maps(p, bridge, &level.name))
+        .any(|level| {
+            level
+                .relaxations
+                .iter()
+                .any(|path| symbol_id(p, &path.dotted()) == id)
+        })
 }
 
 pub(crate) fn bridge_maps(p: &ResolvedProgram, bridge: &ResolvedBridge, theory: &str) -> bool {

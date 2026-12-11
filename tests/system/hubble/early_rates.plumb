@@ -1,7 +1,7 @@
 import std.cosmology.expansion
 
 theory baryon_response {
-  b
+  param b
   predict cosmo.omega_b = b
     assuming ontology.standard_bbn_recombination, calibration.primordial_deuterium_fit
   predict bbn.baryons_from_deuterium = b
@@ -38,7 +38,7 @@ compare duplicate_deuterium: cooke_rate_envelope, cooke_2018_baryons_bounded ~ b
   by consistency_graph
 
 theory standard_bbn_response {
-  b
+  param b
   predict bbn.helium_mass_fraction = fields_helium(fields_eta10(b, 3), 3)
     assuming calibration.primordial_helium_fit
   predict bbn.deuterium_ratio = fields_deuterium(fields_eta10(b, 3), 3)
@@ -76,7 +76,7 @@ compare helium_high_density: aver_2021_yp ~ standard_bbn_response
   by consistency_graph
 
 theory uncalibrated_helium {
-  b
+  param b
   predict bbn.helium_mass_fraction = fields_helium(fields_eta10(b, 3), 3)
 }
 
@@ -87,7 +87,7 @@ compare missing_helium_calibration: aver_2021_yp ~ uncalibrated_helium
   by consistency_graph
 
 theory changed_radiation_history extends flat_lcdm_background {
-  def dne = 1
+  override def dne = 1
 }
 
 compare unqualified_radiation_deuterium: cooke_2018_dh ~ changed_radiation_history

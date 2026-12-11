@@ -26,7 +26,7 @@ inference matched_delta_10x_geom: Vector[paired_axes, mag] {
 }
 
 theory constant_host_offset {
-  delta: mag
+  param delta: mag
   predict local_ladder.ceph_minus_trgb(h) = delta
     assuming calibration.n4258_only, regime.paired_stellar_reduction
   predict local_ladder.jagb_minus_trgb(h) = delta

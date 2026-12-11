@@ -130,9 +130,18 @@ pub(super) fn instantiate(declarations: &mut Declarations) {
                 ) {
                     continue;
                 }
-                if theory.params.iter().any(|p| p.name.text == *name)
-                    || theory.defs.contains_key(name)
-                {
+                let parameter = theory.params.iter().find(|p| p.name.text == *name);
+                if parameter.is_some() || theory.defs.contains_key(name) {
+                    if let Some(param) = parameter
+                        && !def.params.is_empty()
+                        && theory.overrides.contains(name)
+                    {
+                        declarations.diagnostics.push(error(
+                            Code::DimensionMismatch,
+                            param.name.span,
+                            format!("parameter `{name}` replaces a member of mixin `{mixin}` that takes {} argument(s)", def.params.len()),
+                        ));
+                    }
                     theory.overridden_mixin_members.insert(
                         name.clone(),
                         OverriddenMixinMember {
@@ -185,6 +194,7 @@ pub(super) fn instantiate(declarations: &mut Declarations) {
                 p.bridges.insert(
                     name_key.clone(),
                     ResolvedBridge {
+                        is_override: false,
                         name: name_key,
                         theory: host.clone(),
                         theory_span: theory.name_span,
@@ -301,6 +311,199 @@ fn check_cycles<'a>(
     }
 }
 
+fn check_replacement(
+    span: Span,
+    kind: &str,
+    name: &str,
+    is_override: bool,
+    exists: bool,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if is_override == exists {
+        return;
+    }
+    let (message, help) = if exists {
+        (
+            format!("`{name}` already belongs to the parent theory or an included mixin"),
+            format!("write `override {kind} {name}` to replace it explicitly"),
+        )
+    } else {
+        (
+            format!(
+                "cannot override `{name}` because the parent theory and included mixins do not supply it"
+            ),
+            format!(
+                "use `{kind} {name}` for a new declaration or name an existing {}",
+                if kind == "predict" {
+                    "predicted role"
+                } else {
+                    "member"
+                }
+            ),
+        )
+    };
+    diagnostics.push(Diagnostic::syntax_error(
+        Code::InvalidComposition,
+        span,
+        message,
+        help,
+    ));
+}
+
+fn mixin_collision(site: Span, name: &str, diagnostics: &mut Vec<Diagnostic>) {
+    diagnostics.push(Diagnostic::syntax_error(
+        Code::InvalidComposition,
+        site,
+        format!("the included mixin would replace inherited `{name}`"),
+        "include components with distinct names and write replacements explicitly in the theory using `override`",
+    ));
+}
+
+pub(super) fn check_members(
+    theory: &ResolvedTheory,
+    parent: Option<&ResolvedTheory>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let params = theory.params.iter().map(|p| (&p.name, "param"));
+    let defs = theory.defs.values().map(|d| (&d.name, "def"));
+    for (id, kind) in params.chain(defs) {
+        let name = &id.text;
+        if name.contains('[') {
+            // Generated multipole slots are covered by the source binding.
+            continue;
+        }
+        let inherited = parent.is_some_and(|p| p.origins.contains_key(name));
+        if let Some(origin) = theory.member_mixins.get(name) {
+            if inherited {
+                mixin_collision(origin.site, name, diagnostics);
+            }
+            continue;
+        }
+        check_replacement(
+            id.span,
+            kind,
+            name,
+            theory.overrides.contains(name),
+            inherited || theory.overridden_mixin_members.contains_key(name),
+            diagnostics,
+        );
+    }
+}
+
+fn check_predictions(
+    p: &ResolvedProgram,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> BTreeSet<(SymbolId, SymbolId)> {
+    // Imports can expose one declaration through several aliases.
+    let mut checked = BTreeSet::new();
+    let mut direct = BTreeSet::new();
+    let mut mixed = BTreeMap::new();
+    let mut targets = Vec::new();
+    for bridge in p.bridges.values() {
+        let host = symbol_id(p, &bridge.theory);
+        if !checked.insert((host.clone(), bridge.name_span)) {
+            continue;
+        }
+        for target in &bridge.targets {
+            let name = target.dotted();
+            let key = (host.clone(), symbol_id(p, &name));
+            if let Some(mixin) = &bridge.mixin {
+                if let Some(previous) = mixed.insert(key.clone(), mixin) {
+                    diagnostics.push(error(
+                        Code::DuplicateDefinition,
+                        target.span,
+                        format!("predictions from mixins `{previous}` and `{mixin}` both target role `{name}` in `{}`", bridge.theory),
+                    ));
+                }
+            } else {
+                direct.insert(key.clone());
+            }
+            targets.push((bridge, target, key));
+        }
+    }
+    let mut seen = BTreeMap::<SymbolId, BTreeMap<String, Span>>::new();
+    for (bridge, target, key) in targets {
+        let Some(theory) = p.theories.get(&bridge.theory) else {
+            continue;
+        };
+        let inherited = p.theory_chain(theory).into_iter().skip(1).any(|ancestor| {
+            let key = (symbol_id(p, &ancestor.name), key.1.clone());
+            direct.contains(&key) || mixed.contains_key(&key)
+        });
+        let name = target.dotted();
+        if bridge.mixin.is_some() {
+            if inherited && !direct.contains(&key) {
+                mixin_collision(bridge.span, &name, diagnostics);
+            }
+            continue;
+        }
+        let supplied = inherited || mixed.contains_key(&key);
+        check_replacement(
+            target.span,
+            "predict",
+            &name,
+            bridge.is_override,
+            supplied,
+            diagnostics,
+        );
+        // Distinct new groups may provide competing routes. A replacement has a single owner.
+        if supplied || bridge.is_override {
+            declare(
+                seen.entry(key.0).or_default(),
+                name,
+                target.span,
+                diagnostics,
+            );
+        }
+    }
+    direct
+}
+
+fn check_relaxations(p: &ResolvedProgram, diagnostics: &mut Vec<Diagnostic>) {
+    let mut checked = BTreeSet::new();
+    for theory in p.theories.values().filter(|t| !t.relaxations.is_empty()) {
+        let host = symbol_id(p, &theory.name);
+        if !checked.insert(host.clone()) {
+            continue;
+        }
+        if theory.extends.is_none() {
+            diagnostics.push(Diagnostic::syntax_error(
+                Code::InvalidComposition,
+                theory.relaxations[0].span,
+                "`relax` requires a parent theory",
+                "write `theory Child extends Parent { relax assumption.name }`",
+            ));
+        }
+        let mut relaxed = BTreeSet::new();
+        for path in &theory.relaxations {
+            let name = path.dotted();
+            if !relaxed.insert(symbol_id(p, &name)) {
+                diagnostics.push(error(
+                    Code::DuplicateClause,
+                    path.span,
+                    format!("assumption `{name}` is relaxed more than once"),
+                ));
+            }
+        }
+        let prediction_grants = p
+            .bridges
+            .values()
+            .filter(|b| symbol_id(p, &b.theory) == host)
+            .flat_map(|b| &b.grants);
+        for grant in theory.grants.iter().chain(prediction_grants) {
+            let name = grant.dotted();
+            if relaxed.contains(&symbol_id(p, &name)) {
+                diagnostics.push(Diagnostic::syntax_error(
+                    Code::InvalidComposition,
+                    grant.span,
+                    format!("this theory both relaxes `{name}` and assumes it"),
+                    format!("remove `relax {name}` or remove `{name}` from the theory's grants"),
+                ));
+            }
+        }
+    }
+}
+
 pub(super) fn finish(declarations: &mut Declarations) {
     let p = &mut declarations.program;
     for theory in p.theories.values_mut() {
@@ -312,25 +515,7 @@ pub(super) fn finish(declarations: &mut Declarations) {
 
     // Keep original arm bodies through resolution so references to a replaced sibling role are
     // still recognized as role reads. The direct prediction supplies that role in the plan.
-    let mut direct_roles = BTreeSet::new();
-    let mut mixed_roles = BTreeMap::new();
-    for bridge in p.bridges.values() {
-        let host = symbol_id(p, &bridge.theory);
-        for target in &bridge.targets {
-            let role = symbol_id(p, &target.dotted());
-            if let Some(mixin) = &bridge.mixin {
-                if let Some(previous) = mixed_roles.insert((bridge.theory.as_str(), role), mixin) {
-                    declarations.diagnostics.push(error(
-                        Code::DuplicateDefinition,
-                        target.span,
-                        format!("predictions from mixins `{previous}` and `{mixin}` both target role `{}` in `{}`", target.dotted(), bridge.theory),
-                    ));
-                }
-            } else {
-                direct_roles.insert((host.clone(), role));
-            }
-        }
-    }
+    let direct_roles = check_predictions(p, &mut declarations.diagnostics);
     let origins = &p.symbol_origins;
     let id = |name: &str| {
         origins
@@ -354,6 +539,7 @@ pub(super) fn finish(declarations: &mut Declarations) {
     if !p.assumption_bundles.is_empty() {
         expand_assumptions(p);
     }
+    check_relaxations(p, &mut declarations.diagnostics);
     let own_grants =
         p.theories
             .values()
@@ -413,8 +599,14 @@ fn expand_assumptions(p: &mut ResolvedProgram) {
     for theory in p.theories.values_mut() {
         expand(&mut theory.grants);
         expand(&mut theory.declared_grants);
-        expand(&mut theory.without);
-        expand(&mut theory.relaxations);
+        theory.relaxations = std::mem::take(&mut theory.relaxations)
+            .into_iter()
+            .flat_map(|path| {
+                let mut paths = vec![path];
+                expand(&mut paths);
+                paths
+            })
+            .collect();
     }
     for bridge in p.bridges.values_mut() {
         expand(&mut bridge.grants);

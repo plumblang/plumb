@@ -106,7 +106,7 @@ fn lunar_drift_uses_the_signed_linear_fit_with_its_ephemeris() {
 import std.gravity.llr
 
 theory local_drift {
-  rate: 1/yr
+  param rate: 1/yr
   predict gravity.g_dot_over_g = rate
     assuming regime.llr_linear_ephemeris
 }

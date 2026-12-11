@@ -2104,7 +2104,7 @@ enum Callee<'p> {
     Function(Dim),
     Def(Option<&'p ResolvedTheory>, &'p Def),
     Theory(&'p ResolvedTheory),
-    VariantParameter(Dim),
+    ParamReplacingDef(Dim),
     Builtin(&'p str),
     Opaque,
 }
@@ -2977,10 +2977,10 @@ impl<'p, 'm> Typer<'p, 'm> {
                     if let Some(def) = theory.defs.get(name) {
                         return Callee::Def(Some(theory), def);
                     }
-                    if p.variant_parameter(theory, name)
+                    if p.parameter_replaces_def(theory, name)
                         && let Some(bind) = self.theory_param(theory, name)
                     {
-                        return Callee::VariantParameter(bind_value(&bind));
+                        return Callee::ParamReplacingDef(bind_value(&bind));
                     }
                     if let Some(Bind::Named(ty)) = self.theory_param(theory, name)
                         && let Some(result) = ty.function_result()
@@ -3010,10 +3010,10 @@ impl<'p, 'm> Typer<'p, 'm> {
                     if let Some(def) = theory.defs.get(&member.text) {
                         return Callee::Def(Some(theory), def);
                     }
-                    if p.variant_parameter(theory, &member.text)
+                    if p.parameter_replaces_def(theory, &member.text)
                         && let Some(bind) = self.theory_param(theory, &member.text)
                     {
-                        return Callee::VariantParameter(bind_value(&bind));
+                        return Callee::ParamReplacingDef(bind_value(&bind));
                     }
                 }
                 Callee::Opaque
@@ -3352,7 +3352,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                 self.infer_args(args, scope);
                 Dim::Any
             }
-            Callee::VariantParameter(dim) => {
+            Callee::ParamReplacingDef(dim) => {
                 self.positional(&callee.dotted(), callee.span, args, 0);
                 dim
             }
@@ -4777,7 +4777,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                 });
                 if authoring {
                     for member in members {
-                        if let Member::Param(param) = &member.node {
+                        if let Member::Param { param, .. } = &member.node {
                             scope.push(&param.name.text, type_bind(units, &param.ty));
                         }
                     }
@@ -4786,7 +4786,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             };
             for member in members {
                 match &member.node {
-                    Member::Param(param) => {
+                    Member::Param { param, .. } => {
                         if let Some((lo, hi)) = &param.bounds {
                             let want = bind_value(&type_bind(&self.p.units, &param.ty));
                             let what = format!("a bound of parameter `{}`", param.name.text);
@@ -4795,7 +4795,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                             }
                         }
                     }
-                    Member::Def(def) => {
+                    Member::Def { def, .. } => {
                         let mut scope = template_scope(&def.body);
                         for param in &def.params {
                             scope.push(&param.name.text, type_bind(&self.p.units, &param.ty));
@@ -4856,8 +4856,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                 self.known_dimensions = false;
             }
             for param in &theory.params {
-                if theory.variant
-                    && theory.origins.get(&param.name.text) == Some(&theory.name)
+                if theory.origins.get(&param.name.text) == Some(&theory.name)
                     && param.bounds.is_some()
                     && matches!(bind_value(&type_bind(&self.p.units, &param.ty)), Dim::Any)
                 {
@@ -5138,7 +5137,8 @@ impl<'p, 'm> Typer<'p, 'm> {
                 Bind::Row(_) => return Err("a table row is not a standalone value"),
             };
             if !call
-                || (local.is_none() && owner.is_some_and(|t| self.p.variant_parameter(t, name)))
+                || (local.is_none()
+                    && owner.is_some_and(|t| self.p.parameter_replaces_def(t, name)))
             {
                 return Ok(Some(ReferencedType::Value(ty)));
             }
@@ -6534,7 +6534,6 @@ pub fn canonical_items(
                     sexpr("origins", origins),
                 ]
                 .into_iter()
-                .chain(t.variant.then(|| sexpr("variant", [])))
                 .chain((!t.relaxations.is_empty()).then(|| c_paths("relax", &t.relaxations)))
                 .chain(
                     (!declared_grants.is_empty())
@@ -6550,7 +6549,6 @@ pub fn canonical_items(
                     )
                 }))
                 .chain((!t.includes.is_empty()).then(|| c_paths("includes", &t.includes)))
-                .chain((!t.without.is_empty()).then(|| c_paths("without", &t.without)))
                 .chain(t.defs.values().map(canonical_def))
                 .chain(
                     t.constraints
@@ -6572,7 +6570,7 @@ pub fn canonical_items(
             Member::Include(path) => Some(symbol_id(p, &path.dotted())),
             _ => None,
         });
-        items.insert(format!("mixin:{name}"), dump_item(&kind, false));
+        items.insert(format!("mixin:{name}"), dump_item(&kind));
     }
     for (name, d) in &p.defs {
         items.insert(format!("def:{name}"), canonical_def(&d.def));

@@ -20,7 +20,7 @@ claim energy_sum : energy(0) + energy(1) + energy(2) == 8
   discharges numeric.energy_sum
   by exact_rational
 theory model {
-  a : Dimensionless
+  param a : Dimensionless
   predict toy.signal = energy(a) assuming math.energy_positive, numeric.energy_sum
 }
 "#;
@@ -126,7 +126,7 @@ claim energy_positive discharges math.energy_positive
 claim energy_sum discharges numeric.energy_sum
   by exact_rational
 theory model {
-  a : Dimensionless
+  param a : Dimensionless
   predict toy.signal = energy(a) assuming math.energy_positive, numeric.energy_sum
 }
 "#;
@@ -350,7 +350,7 @@ claim coupling_positive : forall x in [0, 2], coupling(x) > 0
   discharges math.cand.coupling_positive
   by certified_quadrature
 theory proposal {
-  a in [0, 2]
+  param a in [0, 2]
   predict probe.summary = coupling(a) / coupling(a)
     assuming regime.compression, math.cand.coupling_positive
 }
@@ -437,7 +437,7 @@ inference middle : probe.ratio = 2 +- 1 {
 measurement raw : probe.ratio = RAW +- 1 {
   supersedes middle when not regime.compression
 }
-theory proposal { x in [1, 3] predict probe.ratio = x }
+theory proposal { param x in [1, 3] predict probe.ratio = x }
 compare summary_fit : summary ~ proposal accept chi2 <= 4 by consistency_graph
 compare raw_fit : raw ~ proposal accept chi2 <= 4 by consistency_graph
 "#;
@@ -611,7 +611,8 @@ fn audit_ladder_with(raw: &str, policy: &str, candidate: &str) -> plumb::check::
 
 #[test]
 fn an_audit_routes_each_revoked_premise_down_to_the_raw_floor() {
-    let candidate = "import referee\ntheory proposal { x in [1, 3] predict probe.ratio = x }\n";
+    let candidate =
+        "import referee\ntheory proposal { param x in [1, 3] predict probe.ratio = x }\n";
     let report = audit_ladder("2", candidate);
     assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
     let block = &report.findings["frozen::ratio_block"];
@@ -735,7 +736,7 @@ fn a_rule_in_one_module_grants_the_premise_a_downstream_comparison_needs() {
             ("bridge.plumb", bridge),
             (
                 "main.plumb",
-                "import bridge\ntheory hot { t: K in [1 K, 3 K] predict probe.temperature = t }\ncompare fits: ratio_summary ~ hot accept chi2 <= 4 by consistency_graph\n",
+                "import bridge\ntheory hot { param t: K in [1 K, 3 K] predict probe.temperature = t }\ncompare fits: ratio_summary ~ hot accept chi2 <= 4 by consistency_graph\n",
             ),
         ]);
         let out = cli(dir.path(), &["check", "main.plumb"]);
@@ -760,7 +761,7 @@ fn a_candidate_cannot_supply_its_own_bridge_or_fit_under_audit() {
         plumb::check::audit_with_modules(
             &[SourceFile::new(
                 "proposal.plumb",
-                "import referee\nimport bridge\ntheory hot { t: K in [1 K, 3 K] predict probe.temperature = t }\n",
+                "import referee\nimport bridge\ntheory hot { param t: K in [1 K, 3 K] predict probe.temperature = t }\n",
             )],
             &std::collections::BTreeMap::from([
                 (
@@ -802,7 +803,7 @@ fn a_candidate_cannot_supply_its_own_bridge_or_fit_under_audit() {
     // Nor can a rule in the candidate's own file grant a standard-library premise.
     let dir = tower(&[(
         "main.plumb",
-        "import std.cosmology.time_delays\nrule lens_from_h0: (cosmo.hubble_constant) -> lens.b1608_time_delay_distance\n  grants regime.b1608_lens_profile\n  = c / hubble_constant\ntheory t { h in [60 km/s/Mpc, 80 km/s/Mpc] predict cosmo.hubble_constant = h }\naudit t against std.cosmology.time_delays\n",
+        "import std.cosmology.time_delays\nrule lens_from_h0: (cosmo.hubble_constant) -> lens.b1608_time_delay_distance\n  grants regime.b1608_lens_profile\n  = c / hubble_constant\ntheory t { param h in [60 km/s/Mpc, 80 km/s/Mpc] predict cosmo.hubble_constant = h }\naudit t against std.cosmology.time_delays\n",
     )]);
     refused(
         dir.path(),
@@ -852,7 +853,7 @@ inference summary : probe.ratio = 2 +- 1 {
   conditioned on compressed requires regime.compression
   conditioned on templated requires regime.template
 }
-theory proposal { x in [1, 3] predict probe.ratio = x }
+theory proposal { param x in [1, 3] predict probe.ratio = x }
 compare summary_fit : summary ~ proposal accept chi2 <= 4 by consistency_graph
 "#,
     );

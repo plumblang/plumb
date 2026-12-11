@@ -341,7 +341,7 @@ name = "Demo"
 #[test]
 fn a_lean_proof_discharges_a_premise_stated_in_an_imported_module() {
     let ws = Workspace::new(
-        "import action\nclaim proof : 1 == 1\n  discharges math.unit\n  by lean \"proof.lean\"\nrole toy.signal : Dimensionless\ntheory model {\n  a : Dimensionless\n  predict toy.signal = a assuming math.unit\n}\nmeasurement reading : toy.signal = 1 +- 1\ncompare fits : reading ~ model\n  at a = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n",
+        "import action\nclaim proof : 1 == 1\n  discharges math.unit\n  by lean \"proof.lean\"\nrole toy.signal : Dimensionless\ntheory model {\n  param a : Dimensionless\n  predict toy.signal = a assuming math.unit\n}\nmeasurement reading : toy.signal = 1 +- 1\ncompare fits : reading ~ model\n  at a = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n",
     );
     let doctor = ws.cli(&["doctor", "--lean"]);
     if !sandboxed(&doctor) {

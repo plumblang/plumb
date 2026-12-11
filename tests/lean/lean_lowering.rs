@@ -183,33 +183,33 @@ fn lean_refutations_respect_theory_where_clauses() {
         root.join("main.plumb"),
         r#"
 theory Base {
-  p : 1 in [0, 1]
+  param p : 1 in [0, 1]
   where p == 0
 }
 theory T extends Base {}
 theory Split {
-  p : 1 in [0, 1]
+  param p : 1 in [0, 1]
   where p == 0 or 1/p == 1
 }
 theory Guard {
-  p : 1 in [0, 1]
+  param p : 1 in [0, 1]
   where (if p == 1 or 1/p == 1 then 1 else 0) == 0
 }
 theory Empty {
-  p : 1 in [0, 1]
+  param p : 1 in [0, 1]
   where p == 0
   where p == 1
 }
 theory Outside {
-  p : 1 in [0, 1]
+  param p : 1 in [0, 1]
   where p == 2
 }
 theory Negated {
-  p : 1 in [0, 1]
+  param p : 1 in [0, 1]
   where not (p == 0 or 1/p == 1)
 }
 theory Unsupported {
-  p : 1 in [0, 1]
+  param p : 1 in [0, 1]
   where p == integral(x in range(0, 1), x)
 }
 claim in_domain : T.p == 0 by lean "proof.lean"
@@ -323,11 +323,11 @@ fn lake_checks_bounded_parameters_against_a_pinned_statement_and_axiom_policy() 
         root.join("main.plumb"),
         r#"
 theory T {
-  p : 1 in [2, 3]
+  param p : 1 in [2, 3]
   def f(x : 1) = p + x
 }
 theory Empty {
-  p : 1 in [3, 2]
+  param p : 1 in [3, 2]
 }
 claim certified : T.f(1) >= 3 by lean theorem Demo.certified from lake "formal" module Demo
 claim missing : T.f(1) >= 3 by lean theorem Demo.missing from lake "formal" module Demo
@@ -508,7 +508,7 @@ fn real_claim_requires_trusted_mathlib() {
 }
 
 #[test]
-fn reentering_a_variant_restores_its_parameter_box_for_ancestor_reads() {
+fn reentering_a_child_restores_its_parameter_box_for_ancestor_reads() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("workspace");
     fs::create_dir(&root).unwrap();
@@ -521,13 +521,13 @@ fn reentering_a_variant_restores_its_parameter_box_for_ancestor_reads() {
         root.join("main.plumb"),
         r#"
 theory base {
-  p in [0, 1]
+  param p in [0, 1]
   def identity = base.p
   def out = sibling.reenter
   def reenter = proposal.identity
 }
-variant proposal of base { free p in [0, 3] }
-variant sibling of base { free p in [0, 0] }
+theory proposal extends base { override param p in [0, 3] }
+theory sibling extends base { override param p in [0, 0] }
 claim direct : proposal.p <= 0 by lean "bound.lean"
 claim reentered : proposal.out <= 0 by lean "bound.lean"
 claim sibling_control : sibling.identity <= 0 by lean "bound.lean"
@@ -557,23 +557,23 @@ fn lean_checks_unboxed_and_dependent_theory_domains() {
         root.join("main.plumb"),
         r#"
 theory T {
-  p : 1
+  param p : 1
   where p == 0
 }
 theory U {
-  p : 1
+  param p : 1
   where p > 0
 }
-theory E { p : 1 in [0, 1] }
+theory E { param p : 1 in [0, 1] }
 theory D {
-  q : 1 in [0, E.p]
+  param q : 1 in [0, E.p]
   where q <= 1
 }
 theory H {
-  q : 1 in [0, 1]
+  param q : 1 in [0, 1]
   where q == 0
 }
-theory B { p : 1 in [0, H.q] }
+theory B { param p : 1 in [0, H.q] }
 claim unboxed_eq : T.p == 0 by lean "unboxed.lean"
 claim unboxed_refutation : T.p != 0 by lean refute "zero.lean"
 claim unboxed_positive : U.p > 0 by lean "unboxed.lean"
@@ -638,36 +638,36 @@ fn lean_respects_dependent_and_inherited_domain_premises() {
         root.join("main.plumb"),
         r#"
 theory E {
-  p : 1 in [0, 1]
+  param p : 1 in [0, 1]
   where p == 1
 }
 theory D {
-  q : 1 in [1, E.p]
+  param q : 1 in [1, E.p]
   where q == 1
 }
 theory Guard {
-  p : 1 in [0, 1]
+  param p : 1 in [0, 1]
   where (if 1 < p < 1/p then 1 else 0) == 0
 }
 theory EmptyExtra {
-  p : 1 in [0, 1]
-  extra : 1
+  param p : 1 in [0, 1]
+  param extra : 1
   where p == 0
   where p == 1
 }
 theory EmptyInverted {
-  p : 1 in [0, 1]
-  extra : 1 in [1, 0]
+  param p : 1 in [0, 1]
+  param extra : 1 in [1, 0]
   where p == 0
   where p == 1
 }
 theory Base {
-  p : 1 in [0, 1]
+  param p : 1 in [0, 1]
   def val = p
   where Base.val == 2
 }
 theory Wide extends Base {
-  p : 1 in [0, 2]
+  override param p : 1 in [0, 2]
 }
 claim dependent : D.q == D.q by lean refute "dependent.lean"
 claim guard : Guard.p != 0 by lean "guard.lean"
@@ -739,9 +739,9 @@ fn lean_orders_same_theory_where_before_dependent_bound() {
             format!(
                 r#"
 theory T {{
-  a : 1 in [0, 1]
-  {auxiliary} : 1 in [0, 0]
-  q : 1 in [1, T.a]
+  param a : 1 in [0, 1]
+  param {auxiliary} : 1 in [0, 0]
+  param q : 1 in [1, T.a]
   where a + {auxiliary} == 1
 }}
 claim reflexive : T.q == T.q by lean refute "dependent.lean"
@@ -765,7 +765,7 @@ claim reflexive : T.q == T.q by lean refute "dependent.lean"
             root.join("main.plumb"),
             r#"
 theory E {
-  p : 1 in [0, 1]
+  param p : 1 in [0, 1]
   where E.p == 1
   where E.p == 0
 }
@@ -800,10 +800,10 @@ fn lean_orders_transitive_where_premises_before_a_dependent_bound() {
         root.join("main.plumb"),
         r#"
 theory T {
-  a : 1 in [0, 1]
-  q : 1 in [1, T.a]
-  z : 1 in [0, 1]
-  zz : 1 in [1, 1]
+  param a : 1 in [0, 1]
+  param q : 1 in [1, T.a]
+  param z : 1 in [0, 1]
+  param zz : 1 in [1, 1]
   where a == z
   where z == zz
 }
@@ -832,9 +832,9 @@ claim reflexive : T.q == T.q by lean refute "refute.lean"
 
 const BOUND_DESCENDANT_THEORY: &str = r#"
 theory T {
-  a : 1 in [0, 1]
-  q : 1 in [1, T.a]
-  r : 1 in [0, T.q]
+  param a : 1 in [0, 1]
+  param q : 1 in [1, T.a]
+  param r : 1 in [0, T.q]
   where a == r
 }
 "#;
@@ -914,12 +914,12 @@ fn lean_where_binds_only_the_active_theory_parameters() {
         root.join("main.plumb"),
         r#"
 theory T {
-  p : 1 in [0, 1]
-  k : 1 in [0, 1]
+  param p : 1 in [0, 1]
+  param k : 1 in [0, 1]
   where T.p == 1
 }
 theory Replaced extends T {
-  def p : Dimensionless = 1
+  override def p : Dimensionless = 1
 }
 theory Inherited extends T {
 }
@@ -959,18 +959,18 @@ claim inherited : Inherited.p == 1 by lean "inherited.lean"
     for source in [
         r#"
 theory E {
-  p : 1 in [0, 0]
+  param p : 1 in [0, 0]
   def m : 1 = p
 }
 theory S {
-  p : 1 in [1, 1]
+  param p : 1 in [1, 1]
   where E.m == 1
 }
 claim leak : S.p == S.p by lean "replaced.lean"
 "#,
         r#"
 theory Base {
-  p : 1 in [0, 1]
+  param p : 1 in [0, 1]
   def own : 1 = p
 }
 theory E extends Base {
@@ -1009,9 +1009,9 @@ fn lean_claim_and_where_expand_ancestor_parameters_on_the_same_instance() {
     fs::write(
         root.join("main.plumb"),
         r#"
-theory Base { p : 1 in [0, 0] }
+theory Base { param p : 1 in [0, 0] }
 theory T extends Base {
-  def p : Dimensionless = 1
+  override def p : Dimensionless = 1
   def m : Dimensionless = Base.p
   where m == 1
 }
@@ -1049,11 +1049,11 @@ fn lean_top_level_aliases_preserve_foreign_instances_in_where() {
             root.join("main.plumb"),
             format!(
                 r#"
-theory Base {{ p : 1 in [0, 0] }}
+theory Base {{ param p : 1 in [0, 0] }}
 {alias} imported : Dimensionless = Base.p
 theory E extends Base {{ def m : Dimensionless = imported }}
 theory S extends Base {{
-  p : 1 in [0, 1]
+  override param p : 1 in [0, 1]
   where p == 0 or E.m == 0
 }}
 claim leak : S.p == 0 by lean "proof.lean"

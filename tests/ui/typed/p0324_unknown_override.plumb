@@ -1,0 +1,8 @@
+-- expect: P0324 misspelled
+theory base {
+  param length in [1, 2] m
+}
+
+theory child extends base {
+  override param misspelled in [1, 1] m
+}
