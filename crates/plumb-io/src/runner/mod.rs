@@ -25,6 +25,7 @@ use crate::loader::{
 use plumb_check::Report;
 use plumb_check::module_cache::ReplaySession;
 use plumb_domain::json::{StrictJsonError, parse_json_strict};
+use plumb_domain::verdict::AuditInputs;
 use plumb_domain::{ComparisonVerdict, ExecutionState, IntervalBound, Measure, Receipt};
 use plumb_evaluate::compare_receipts;
 use plumb_report::render_markdown;
@@ -309,10 +310,8 @@ pub fn run_check_in(
 ) -> Result<CheckRun, RunnerError> {
     let RunOptions {
         std_root,
-        out_dir,
         locked,
         offline,
-        force,
         ..
     } = options;
     if options.boltzmann.is_some() {
@@ -374,7 +373,7 @@ pub fn run_check_in(
         Err(d) => plumb_check::empty_report(d),
     };
     let (hits, _) = warm.persist(&session);
-    let mut run = finish_run(target, out_dir, loaded, report, predecessor, hits, force)?;
+    let mut run = finish_run(target, options, loaded, report, predecessor, hits, None)?;
     run.modules = cache.stats.since(before);
     Ok(run)
 }
@@ -422,6 +421,123 @@ pub fn run_experiment_in(
     Ok(run)
 }
 
+struct AuditRequest {
+    inputs: AuditInputs,
+    experiment: Option<ExperimentPlan>,
+    witness: Option<BTreeMap<String, String>>,
+    fixed: Option<BTreeMap<String, String>>,
+}
+
+impl AuditRequest {
+    fn read(
+        target: &Path,
+        loaded: &mut LoadedProgram,
+        selection: AuditSelection<'_>,
+        case: Option<&str>,
+        options: RunOptions,
+    ) -> Result<Self, RunnerError> {
+        let entry = loaded.parses.get(&loaded.entry_file);
+        experiments::check_parse(target, &loaded.entry_file, &entry)?;
+        let experiment = experiments::select(
+            &entry,
+            case,
+            selection.theory.is_some() && selection.scope.is_some(),
+        )?;
+        let (theory, scope) = if let Some(plan) = &experiment {
+            if selection.theory.is_some()
+                || selection.scope.is_some()
+                || selection.witness.is_some()
+                || options.fix.is_some()
+                || options.boltzmann.is_some()
+            {
+                return Err(RunnerError::Validation(
+                    "a named audit supplies its own theory, scope, fixed values and witness".into(),
+                ));
+            }
+            loaded.inputs_sha256 = crate::evidence::sha256_hex(&serde_json::to_vec(&(
+                &loaded.inputs_sha256,
+                "experiment",
+                &plan.name,
+            ))?);
+            (
+                plan.theory.as_str(),
+                std::borrow::Cow::Borrowed(plan.scope.as_str()),
+            )
+        } else {
+            select_audit(&entry, &selection)?
+        };
+        let scope = scope.as_ref();
+        let read = |path: &Path| {
+            fs::read(path).map_err(|source| RunnerError::IoPath {
+                path: path.display().to_string(),
+                source,
+            })
+        };
+        let witness_bytes = match &experiment {
+            Some(plan) => plan.witness_bytes(target)?,
+            None => selection.witness.map(read).transpose()?,
+        };
+        let mut witness = witness_bytes
+            .as_deref()
+            .map(|bytes| parse_json_strict::<BTreeMap<String, String>>(bytes, "witness"))
+            .transpose()?;
+        let fix_bytes = if let Some(plan) = &experiment {
+            if let Some(seed) = &mut witness {
+                plan.remove_fixed(loaded.parses.symbols(), seed)?;
+                if seed.is_empty() {
+                    witness = None;
+                }
+            }
+            (!plan.fixed.is_empty())
+                .then(|| serde_json::to_vec(&plan.fixed))
+                .transpose()?
+        } else {
+            options.fix.map(read).transpose()?
+        };
+        let fixed = fix_bytes
+            .as_deref()
+            .map(|bytes| parse_json_strict::<BTreeMap<String, String>>(bytes, "fix"))
+            .transpose()?;
+        let witness_sha = witness_bytes.as_deref().map(crate::evidence::sha256_hex);
+        let fix_sha = fix_bytes.as_deref().map(crate::evidence::sha256_hex);
+        loaded.inputs_sha256 = if let Some(fix_sha) = fix_sha.as_deref() {
+            let inputs = (
+                &loaded.inputs_sha256,
+                theory,
+                scope,
+                witness_sha.as_deref(),
+                fix_sha,
+            );
+            crate::evidence::sha256_hex(&serde_json::to_vec(&inputs)?)
+        } else {
+            let inputs = (&loaded.inputs_sha256, theory, scope, witness_sha.as_deref());
+            crate::evidence::sha256_hex(&serde_json::to_vec(&inputs)?)
+        };
+        let inputs = AuditInputs {
+            theory: theory.to_owned(),
+            scope: scope.to_owned(),
+            witness_sha256: witness_sha,
+            fix_sha256: fix_sha,
+        };
+        Ok(Self {
+            inputs,
+            experiment,
+            witness,
+            fixed,
+        })
+    }
+
+    fn audit(&self) -> plumb_check::audit::Audit<'_> {
+        plumb_check::audit::Audit {
+            theory: &self.inputs.theory,
+            scope: &self.inputs.scope,
+            witness: self.witness.as_ref(),
+            fixed: self.fixed.as_ref(),
+            mode: AuditMode::Search,
+        }
+    }
+}
+
 fn audit_in(
     target: &Path,
     selection: AuditSelection<'_>,
@@ -431,10 +547,8 @@ fn audit_in(
 ) -> Result<CheckRun, RunnerError> {
     let RunOptions {
         std_root,
-        out_dir,
         locked,
         offline,
-        force,
         ..
     } = options;
     let predecessor = load_parent(options.parent)?;
@@ -448,92 +562,26 @@ fn audit_in(
         offline,
         cache.artifacts(),
     )?;
-    let entry = loaded.parses.get(&loaded.entry_file);
-    experiments::check_parse(target, &loaded.entry_file, &entry)?;
-    let experiment = experiments::select(
-        &entry,
-        case,
-        selection.theory.is_some() && selection.scope.is_some(),
-    )?;
-    let (theory, scope) = if let Some(plan) = &experiment {
-        if selection.theory.is_some()
-            || selection.scope.is_some()
-            || selection.witness.is_some()
-            || options.fix.is_some()
-            || options.boltzmann.is_some()
-        {
-            return Err(RunnerError::Validation(
-                "a named audit supplies its own theory, scope, fixed values and witness".into(),
-            ));
-        }
-        loaded.inputs_sha256 = crate::evidence::sha256_hex(&serde_json::to_vec(&(
-            &loaded.inputs_sha256,
-            "experiment",
-            &plan.name,
-        ))?);
-        (
-            plan.theory.as_str(),
-            std::borrow::Cow::Borrowed(plan.scope.as_str()),
+    let request = AuditRequest::read(target, &mut loaded, selection, case, options)?;
+    let audit = request.audit();
+    let (theory, scope) = (audit.theory, audit.scope);
+    let witness_sha = &request.inputs.witness_sha256;
+    let fix_sha = &request.inputs.fix_sha256;
+    let workspace_lock_sha256 = loaded.workspace_lock_sha256.clone().or_else(|| {
+        fs::read(loaded.workspace_root.join("plumb.lock"))
+            .ok()
+            .map(|bytes| crate::evidence::sha256_hex(&bytes))
+    });
+    let finish = |loaded, report, hits| {
+        finish_run(
+            target,
+            options,
+            loaded,
+            report,
+            predecessor,
+            hits,
+            Some(request.inputs.clone()),
         )
-    } else {
-        select_audit(&entry, &selection)?
-    };
-    let scope = scope.as_ref();
-    let read = |path: &Path| {
-        fs::read(path).map_err(|source| RunnerError::IoPath {
-            path: path.display().to_string(),
-            source,
-        })
-    };
-    let witness_bytes = match &experiment {
-        Some(plan) => plan.witness_bytes(target)?,
-        None => selection.witness.map(read).transpose()?,
-    };
-    let mut witness = witness_bytes
-        .as_deref()
-        .map(|bytes| parse_json_strict::<BTreeMap<String, String>>(bytes, "witness"))
-        .transpose()?;
-    let fix_bytes = if let Some(plan) = &experiment {
-        if let Some(seed) = &mut witness {
-            plan.remove_fixed(loaded.parses.symbols(), seed)?;
-            if seed.is_empty() {
-                witness = None;
-            }
-        }
-        (!plan.fixed.is_empty())
-            .then(|| serde_json::to_vec(&plan.fixed))
-            .transpose()?
-    } else {
-        options.fix.map(read).transpose()?
-    };
-    let fixed = fix_bytes
-        .as_deref()
-        .map(|bytes| parse_json_strict::<BTreeMap<String, String>>(bytes, "fix"))
-        .transpose()?;
-    let witness_sha = witness_bytes.as_deref().map(crate::evidence::sha256_hex);
-    let fix_sha = fix_bytes.as_deref().map(crate::evidence::sha256_hex);
-    loaded.inputs_sha256 = if let Some(fix_sha) = fix_sha.as_deref() {
-        let inputs = (
-            &loaded.inputs_sha256,
-            theory,
-            scope,
-            witness_sha.as_deref(),
-            fix_sha,
-        );
-        crate::evidence::sha256_hex(&serde_json::to_vec(&inputs)?)
-    } else {
-        let inputs = (&loaded.inputs_sha256, theory, scope, witness_sha.as_deref());
-        crate::evidence::sha256_hex(&serde_json::to_vec(&inputs)?)
-    };
-    let workspace_lock_sha256 = fs::read(loaded.workspace_root.join("plumb.lock"))
-        .ok()
-        .map(|bytes| crate::evidence::sha256_hex(&bytes));
-    let audit = plumb_check::audit::Audit {
-        theory,
-        scope,
-        witness: witness.as_ref(),
-        fixed: fixed.as_ref(),
-        mode: AuditMode::Search,
     };
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
     if let Some(pin) = options.boltzmann {
@@ -548,7 +596,7 @@ fn audit_in(
                 )));
             }
         }
-        if witness.is_some() || fixed.is_some() {
+        if audit.witness.is_some() || audit.fixed.is_some() {
             return Err(RunnerError::Validation(
                 "a backend point uses only the singleton parameters declared by its theory".into(),
             ));
@@ -557,7 +605,7 @@ fn audit_in(
         let session = warm.session();
         let report = class::audit(&mut loaded, theory, scope, pin, disk.as_ref(), &session)?;
         let (hits, _) = warm.persist(&session);
-        return finish_run(target, out_dir, loaded, report, predecessor, hits, force);
+        return finish(loaded, report, hits);
     }
 
     let (std_lock_sha256, inputs_sha256) =
@@ -579,15 +627,7 @@ fn audit_in(
         && !pack.has_lean_claims
         && let Some(report) = disk.audit_report(&cache_input, &pack.ir_sha256)
     {
-        return finish_run(
-            target,
-            out_dir,
-            loaded,
-            report,
-            predecessor,
-            Vec::new(),
-            force,
-        );
+        return finish(loaded, report, Vec::new());
     }
 
     crate::loader::warm_std_parses(&loaded.modules);
@@ -599,32 +639,17 @@ fn audit_in(
     ) {
         Ok(p) => p,
         Err(d) => {
-            return finish_run(
-                target,
-                out_dir,
-                loaded,
-                plumb_check::empty_report(d),
-                predecessor,
-                Vec::new(),
-                force,
-            );
+            return finish(loaded, plumb_check::empty_report(d), Vec::new());
         }
     };
     let mut prepared = match parsed.prepare(&loaded.store, Some(&audit)) {
         Ok(p) => p,
         Err(d) => {
-            return finish_run(
-                target,
-                out_dir,
-                loaded,
-                plumb_check::empty_report(d),
-                predecessor,
-                Vec::new(),
-                force,
-            );
+            return finish(loaded, plumb_check::empty_report(d), Vec::new());
         }
     };
-    let record = experiment
+    let record = request
+        .experiment
         .as_ref()
         .map(|plan| plan.record(&prepared))
         .transpose()?;
@@ -641,15 +666,7 @@ fn audit_in(
                 &std::collections::BTreeSet::new(),
             );
         }
-        return finish_run(
-            target,
-            out_dir,
-            loaded,
-            report,
-            predecessor,
-            Vec::new(),
-            force,
-        );
+        return finish(loaded, report, Vec::new());
     }
 
     let certificates = cache.certificates();
@@ -701,7 +718,7 @@ fn audit_in(
             disk.save_audit_report(&cache_input, &report);
         }
     }
-    finish_run(target, out_dir, loaded, report, predecessor, hits, force)
+    finish(loaded, report, hits)
 }
 
 /// Establishes the embedded standard library for this run: in full once per build when the
@@ -800,13 +817,14 @@ fn load_parent(path: Option<&Path>) -> Result<Option<ParentReceipt>, RunnerError
 
 fn finish_run(
     target: &Path,
-    out_dir: Option<&Path>,
+    options: RunOptions,
     loaded: LoadedProgram,
     report: Report,
     predecessor: Option<ParentReceipt>,
     hits: Vec<String>,
-    force: bool,
+    audit: Option<AuditInputs>,
 ) -> Result<CheckRun, RunnerError> {
+    let RunOptions { out_dir, force, .. } = options;
     let mut all_sources = vec![loaded.entry_file];
     all_sources.extend(loaded.modules.into_values());
     if report
@@ -863,6 +881,8 @@ fn finish_run(
     let mut receipt = build_receipt(
         ReceiptMetadata {
             predecessor_attempt_id,
+            workspace_lock_sha256: loaded.workspace_lock_sha256,
+            audit,
             target: target.display().to_string(),
             std_lock_sha256: loaded.std_lock_sha256,
             inputs_sha256: loaded.inputs_sha256,
@@ -1228,6 +1248,14 @@ pub fn load_receipt(path: &Path) -> Result<Receipt, RunnerError> {
         source,
     })?;
     let receipt: Receipt = parse_json_strict(&bytes, &path.display().to_string())?;
+    // Serde also accepts positional arrays for structs and collapses repeated set
+    // elements. Neither is the evidence whose typed serialization we hash.
+    if serde_json::from_slice::<serde_json::Value>(&bytes)? != serde_json::to_value(&receipt)? {
+        return Err(RunnerError::Validation(format!(
+            "noncanonical receipt structure in `{}`",
+            path.display()
+        )));
+    }
     for (section, actual, expected) in [
         ("receipt", &receipt.schema_version, "plumb.receipt/v1"),
         (
@@ -1244,17 +1272,35 @@ pub fn load_receipt(path: &Path) -> Result<Receipt, RunnerError> {
         }
     }
     let envelope = &receipt.envelope;
+    let audit = envelope.audit.as_ref();
+    let build_sha = envelope
+        .build_id
+        .split_once(':')
+        .filter(|(version, _)| *version == envelope.plumb_version)
+        .map_or("", |(_, digest)| digest);
     let digests = [
-        ("std_lock_sha256", &envelope.std_lock_sha256),
-        ("inputs_sha256", &envelope.inputs_sha256),
-        ("ir_sha256", &envelope.ir_sha256),
+        ("build_id", Some(build_sha)),
+        ("compiler_sha256", Some(envelope.compiler_sha256.as_str())),
+        ("std_lock_sha256", Some(envelope.std_lock_sha256.as_str())),
+        ("inputs_sha256", Some(envelope.inputs_sha256.as_str())),
+        ("ir_sha256", Some(envelope.ir_sha256.as_str())),
+        (
+            "workspace_lock_sha256",
+            envelope.workspace_lock_sha256.as_deref(),
+        ),
+        (
+            "witness_sha256",
+            audit.and_then(|a| a.witness_sha256.as_deref()),
+        ),
+        ("fix_sha256", audit.and_then(|a| a.fix_sha256.as_deref())),
     ]
     .into_iter()
+    .filter_map(|(field, digest)| Some((field, digest?)))
     .chain(
         envelope
             .certificate_memo_hits
             .iter()
-            .map(|hit| ("certificate_memo_hits", hit)),
+            .map(|hit| ("certificate_memo_hits", hit.as_str())),
     );
     for (field, digest) in digests {
         if digest.len() != 64
@@ -1270,15 +1316,7 @@ pub fn load_receipt(path: &Path) -> Result<Receipt, RunnerError> {
     }
     if crate::evidence::hash_audit_body(&receipt.body)? != envelope.body_sha256
         || envelope.ir_sha256 != receipt.body.ir_sha256
-        || crate::evidence::attempt_digest(
-            &envelope.body_sha256,
-            &envelope.inputs_sha256,
-            &envelope.std_lock_sha256,
-            envelope.predecessor_attempt_id.as_deref(),
-            &envelope.execution,
-            &envelope.target,
-            &envelope.plumb_version,
-        )? != envelope.attempt_id
+        || crate::evidence::attempt_digest(envelope)? != envelope.attempt_id
     {
         return Err(RunnerError::Validation(format!(
             "receipt digest mismatch in `{}`",

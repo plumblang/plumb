@@ -5,6 +5,84 @@ use tempfile::tempdir;
 const RECEIPT_SCHEMA: &str = include_str!("../../schemas/v1/receipt.schema.json");
 
 #[test]
+fn locked_attempt_binds_compiler_lock_and_audit_inputs() {
+    use plumb::evidence::{sha256_file, sha256_hex};
+    use plumb::runner::{AuditSelection, BUILD_ID, lock_dir, run_audit};
+    use serde_json::json;
+    use std::fs;
+
+    let tmp = tempdir().unwrap();
+    let target = tmp.path().join("model.plumb");
+    let fix = tmp.path().join("fix.json");
+    fs::write(
+        &target,
+        r#"theory light_time {
+  offset in [-1, 1]
+  predict gravity.ppn_gamma_minus_one = offset assuming regime.ppn_metric
+}"#,
+    )
+    .unwrap();
+    fs::write(&fix, r#"{"offset":"0"}"#).unwrap();
+    let (lock, _) = lock_dir(tmp.path()).unwrap();
+    let run = run_audit(
+        &target,
+        AuditSelection {
+            theory: Some("light_time"),
+            scope: Some("std.gravity.cassini"),
+            witness: None,
+        },
+        RunOptions {
+            locked: true,
+            fix: Some(&fix),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let receipt = serde_json::to_value(run.receipt).unwrap();
+    assert!(receipt_matches_schema(&receipt));
+    let envelope = &receipt["envelope"];
+    assert_eq!(envelope["build_id"], BUILD_ID);
+    assert_eq!(
+        envelope["compiler_sha256"],
+        sha256_file(&std::env::current_exe().unwrap()).unwrap().0
+    );
+    assert_eq!(
+        envelope["workspace_lock_sha256"],
+        sha256_hex(&fs::read(lock).unwrap())
+    );
+    assert_eq!(
+        envelope["audit"],
+        json!({
+            "theory":"light_time", "scope":"std.gravity.cassini", "fix_sha256":sha256_hex(&fs::read(fix).unwrap())
+        })
+    );
+    let path = tmp.path().join("receipt.json");
+    for (field, forged) in [
+        (
+            "/envelope/build_id",
+            format!("{}:{}", env!("CARGO_PKG_VERSION"), "f".repeat(64)),
+        ),
+        ("/envelope/compiler_sha256", "0".repeat(64)),
+        ("/envelope/workspace_lock_sha256", "1".repeat(64)),
+        ("/envelope/audit/theory", "other".into()),
+        ("/envelope/audit/fix_sha256", "2".repeat(64)),
+    ] {
+        let mut edited = receipt.clone();
+        *edited.pointer_mut(field).unwrap() = forged.into();
+        fs::write(&path, serde_json::to_vec(&edited).unwrap()).unwrap();
+        let err = load_receipt(&path).unwrap_err();
+        assert!(
+            err.to_string().contains("receipt digest mismatch"),
+            "{field}: {err}"
+        );
+    }
+
+    let array = json!([receipt["schema_version"], envelope, receipt["body"]]);
+    fs::write(&path, serde_json::to_vec(&array).unwrap()).unwrap();
+    assert_eq!(load_receipt(&path).unwrap_err().exit_code(), 2);
+}
+
+#[test]
 fn receipt_is_written_atomically_and_refuses_overwrite() {
     let root = repo_root();
     let dir = tempdir().unwrap();
@@ -76,6 +154,8 @@ fn receipt_requires_a_supported_audit_body_even_when_its_digest_matches() {
     let envelope = receipt.envelope;
     let receipt = build_receipt(
         ReceiptMetadata {
+            workspace_lock_sha256: None,
+            audit: None,
             predecessor_attempt_id: None,
             target: envelope.target,
             std_lock_sha256: envelope.std_lock_sha256,
@@ -117,6 +197,8 @@ fn receipt_rejects_noncanonical_sha256_fields() {
     ] {
         let mut body = source.body.clone();
         let mut metadata = ReceiptMetadata {
+            workspace_lock_sha256: None,
+            audit: None,
             predecessor_attempt_id: None,
             target: source.envelope.target.clone(),
             std_lock_sha256: source.envelope.std_lock_sha256.clone(),

@@ -107,6 +107,8 @@ fn sha256_hex(bytes: &[u8]) -> String {
 fn receipt(report: &Report) -> Receipt {
     let receipt = build_receipt(
         ReceiptMetadata {
+            workspace_lock_sha256: None,
+            audit: None,
             predecessor_attempt_id: None,
             target: "proposal.plumb".into(),
             std_lock_sha256: String::new(),

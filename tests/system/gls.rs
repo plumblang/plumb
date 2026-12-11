@@ -1195,6 +1195,8 @@ fn exact_factor_certificate_survives_pin_and_serialization() {
     }
     let receipt = build_receipt(
         ReceiptMetadata {
+            workspace_lock_sha256: None,
+            audit: None,
             predecessor_attempt_id: None,
             target: "factor.plumb".into(),
             std_lock_sha256: "a".repeat(64),

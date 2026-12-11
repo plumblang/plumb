@@ -56,6 +56,8 @@ fn bounds(report: &Report, block: &str, key: &str) -> plumb::evaluate::num::Inte
 fn markdown(report: &Report) -> String {
     let receipt = build_receipt(
         ReceiptMetadata {
+            workspace_lock_sha256: None,
+            audit: None,
             predecessor_attempt_id: None,
             target: "proposal.plumb".into(),
             std_lock_sha256: String::new(),

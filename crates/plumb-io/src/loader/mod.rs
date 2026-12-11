@@ -86,6 +86,8 @@ pub struct LoadedProgram {
     #[doc(hidden)]
     pub parses: ParseCache,
     pub workspace_root: PathBuf,
+    /// Only present when the loader enforced this exact workspace lock.
+    pub workspace_lock_sha256: Option<String>,
     pub entry_file: SourceFile,
     /// An import of the entry file shares its FileId(0).
     pub modules: BTreeMap<String, SourceFile>,
@@ -1270,7 +1272,7 @@ pub(crate) fn lockfile_for(
     let existing = if check {
         Some(verify_lockfile(&root_canon, lock_file_name, None, parses)?.lockfile)
     } else {
-        load_existing_lockfile(&root_canon, lock_file_name)?
+        load_existing_lockfile(&root_canon, lock_file_name)?.map(|(lock, _)| lock)
     };
     let lock = generate_lockfile_using(&root_canon, module_prefix, existing.as_ref(), symbols)?;
     if check {
@@ -1307,7 +1309,7 @@ pub(crate) fn lockfile_for(
 fn load_existing_lockfile(
     root_canon: &Path,
     lock_file_name: &str,
-) -> Result<Option<Lockfile>, LoaderError> {
+) -> Result<Option<(Lockfile, String)>, LoaderError> {
     let candidate = root_canon.join(lock_file_name);
     match candidate.symlink_metadata() {
         Ok(_) => {
@@ -1317,7 +1319,7 @@ fn load_existing_lockfile(
             if lock.schema_version != LOCK_SCHEMA {
                 return Err(LoaderError::SchemaVersion(lock.schema_version));
             }
-            Ok(Some(lock))
+            Ok(Some((lock, sha256_hex(&bytes))))
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(LoaderError::Io {
@@ -1436,14 +1438,16 @@ fn load_library(
         .or_else(|| entry_absolute.parent().map(Path::to_path_buf))
         .ok_or_else(|| LoaderError::InvalidPath(entry_absolute.clone()))?;
     let std_root = std_root.map(canonical_root).transpose()?;
+    let mut workspace_lock_sha256 = None;
     let workspace_lock = if locked
         && !std_root
             .as_ref()
             .is_some_and(|r| entry_absolute.starts_with(r))
     {
         let root = lock_root.unwrap_or_else(|| workspace_root.clone());
-        let lock = load_existing_lockfile(&root, WORKSPACE_LOCK)?
+        let (lock, digest) = load_existing_lockfile(&root, WORKSPACE_LOCK)?
             .ok_or_else(|| LoaderError::MissingWorkspaceLock(root.join(WORKSPACE_LOCK)))?;
+        workspace_lock_sha256 = Some(digest);
         Some((root, lock))
     } else {
         None
@@ -1617,7 +1621,7 @@ fn load_library(
                 }
                 return Ok(());
             }
-            let lock = load_existing_lockfile(root, WORKSPACE_LOCK)?
+            let (lock, _) = load_existing_lockfile(root, WORKSPACE_LOCK)?
                 .ok_or_else(|| LoaderError::MissingWorkspaceLock(root.join(WORKSPACE_LOCK)))?;
             let (sources, artifacts) = verify_local_referee(
                 root,
@@ -1842,6 +1846,7 @@ fn load_library(
     Ok(LoadedProgram {
         parses,
         workspace_root,
+        workspace_lock_sha256,
         entry_file,
         modules,
         store,

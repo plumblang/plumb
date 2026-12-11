@@ -14,6 +14,8 @@
         "attempt_id",
         "timestamp_utc",
         "plumb_version",
+        "build_id",
+        "compiler_sha256",
         "target",
         "std_lock_sha256",
         "inputs_sha256",
@@ -27,7 +29,21 @@
         "predecessor_attempt_id": {"type": "string"},
         "timestamp_utc": {"type": "string"},
         "plumb_version": {"type": "string"},
+        "build_id": {"type": "string"},
+        "compiler_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
         "target": {"type": "string"},
+        "workspace_lock_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "audit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["theory", "scope"],
+          "properties": {
+            "theory": {"type": "string"},
+            "scope": {"type": "string"},
+            "witness_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "fix_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+          }
+        },
         "std_lock_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
         "inputs_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
         "ir_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},

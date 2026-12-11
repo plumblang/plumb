@@ -1,8 +1,10 @@
+use plumb_domain::verdict::AuditInputs;
 use plumb_domain::{AttemptEnvelope, AuditBody, ExecutionState, Receipt};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Write;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
@@ -38,70 +40,71 @@ pub fn hash_audit_body(body: &AuditBody) -> Result<String, EvidenceError> {
     Ok(sha256_hex(&bytes))
 }
 
-/// Unkeyed SHA-256 attempt digest. Detects tampering or mismatch across receipt
-/// payload, envelope execution/target/version metadata, and predecessor links;
-/// non-repudiation relies on the caller's append-only attempt store.
-pub(crate) fn attempt_digest(
-    body: &str,
-    inputs: &str,
-    std_lock: &str,
-    parent: Option<&str>,
-    execution: &ExecutionState,
-    target: &str,
-    plumb_version: &str,
-) -> Result<String, EvidenceError> {
-    let bytes = serde_json::to_vec(&(
-        body,
-        inputs,
-        std_lock,
-        parent,
-        execution,
-        target,
-        plumb_version,
-    ))?;
-    Ok(format!("attempt-{}", sha256_hex(&bytes)))
+pub(crate) fn compiler_sha256() -> Result<&'static str, EvidenceError> {
+    static DIGEST: OnceLock<String> = OnceLock::new();
+    if let Some(digest) = DIGEST.get() {
+        return Ok(digest);
+    }
+    #[cfg(target_os = "linux")]
+    let mut file = fs::File::open("/proc/self/exe")?;
+    #[cfg(not(target_os = "linux"))]
+    let mut file = fs::File::open(std::env::current_exe()?)?;
+    let mut hash = Sha256::new();
+    std::io::copy(&mut file, &mut hash)?;
+    Ok(DIGEST.get_or_init(|| format!("{:x}", hash.finalize())))
+}
+
+/// Unkeyed SHA-256 over every stable envelope field, including the body digest.
+/// A trusted copy of the receipt is still needed to authenticate its origin.
+pub(crate) fn attempt_digest(envelope: &AttemptEnvelope) -> Result<String, EvidenceError> {
+    let stable = AttemptEnvelope {
+        attempt_id: String::new(),
+        timestamp_utc: String::new(),
+        certificate_memo_hits: Vec::new(),
+        ..envelope.clone()
+    };
+    Ok(format!(
+        "attempt-{}",
+        sha256_hex(&serde_json::to_vec(&stable)?)
+    ))
 }
 
 pub struct ReceiptMetadata {
     pub predecessor_attempt_id: Option<String>,
     pub target: String,
+    pub workspace_lock_sha256: Option<String>,
+    pub audit: Option<AuditInputs>,
     pub std_lock_sha256: String,
     pub inputs_sha256: String,
     pub execution: ExecutionState,
 }
 
 pub fn build_receipt(meta: ReceiptMetadata, body: AuditBody) -> Result<Receipt, EvidenceError> {
-    let body_sha256 = hash_audit_body(&body)?;
-    let ir_sha256 = body.ir_sha256.clone();
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let timestamp_utc = format!("unix:{secs}");
-    let plumb_version = env!("CARGO_PKG_VERSION").to_string();
+    let mut envelope = AttemptEnvelope {
+        certificate_memo_hits: Vec::new(),
+        attempt_id: String::new(),
+        predecessor_attempt_id: meta.predecessor_attempt_id,
+        timestamp_utc: format!("unix:{secs}"),
+        plumb_version: env!("CARGO_PKG_VERSION").to_string(),
+        build_id: env!("PLUMB_BUILD_ID").to_string(),
+        compiler_sha256: compiler_sha256()?.to_owned(),
+        target: meta.target,
+        workspace_lock_sha256: meta.workspace_lock_sha256,
+        audit: meta.audit,
+        std_lock_sha256: meta.std_lock_sha256,
+        inputs_sha256: meta.inputs_sha256,
+        ir_sha256: body.ir_sha256.clone(),
+        body_sha256: hash_audit_body(&body)?,
+        execution: meta.execution,
+    };
+    envelope.attempt_id = attempt_digest(&envelope)?;
     Ok(Receipt {
         schema_version: "plumb.receipt/v1".to_string(),
-        envelope: AttemptEnvelope {
-            certificate_memo_hits: Vec::new(),
-            attempt_id: attempt_digest(
-                &body_sha256,
-                &meta.inputs_sha256,
-                &meta.std_lock_sha256,
-                meta.predecessor_attempt_id.as_deref(),
-                &meta.execution,
-                &meta.target,
-                &plumb_version,
-            )?,
-            predecessor_attempt_id: meta.predecessor_attempt_id,
-            timestamp_utc,
-            plumb_version,
-            target: meta.target,
-            std_lock_sha256: meta.std_lock_sha256,
-            inputs_sha256: meta.inputs_sha256,
-            ir_sha256,
-            body_sha256,
-            execution: meta.execution,
-        },
+        envelope,
         body,
     })
 }

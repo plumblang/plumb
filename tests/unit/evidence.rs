@@ -25,6 +25,8 @@ mod tests {
         };
         build_receipt(
             ReceiptMetadata {
+                workspace_lock_sha256: None,
+                audit: None,
                 predecessor_attempt_id: None,
                 target: "demo.plumb".to_string(),
                 std_lock_sha256: "1".repeat(64),

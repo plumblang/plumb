@@ -1835,6 +1835,8 @@ compare unlocated : located ~ model
         }
         let mut receipt = build_receipt(
             ReceiptMetadata {
+                workspace_lock_sha256: None,
+                audit: None,
                 predecessor_attempt_id: None,
                 target: "l4.plumb".into(),
                 std_lock_sha256: String::new(),

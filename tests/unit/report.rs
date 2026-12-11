@@ -114,6 +114,10 @@ mod tests {
         Receipt {
             schema_version: "plumb.receipt/v1".into(),
             envelope: AttemptEnvelope {
+                workspace_lock_sha256: None,
+                audit: None,
+                build_id: String::new(),
+                compiler_sha256: String::new(),
                 certificate_memo_hits: Vec::new(),
                 attempt_id: String::new(),
                 predecessor_attempt_id: None,

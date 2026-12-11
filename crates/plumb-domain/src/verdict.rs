@@ -790,6 +790,17 @@ pub struct AuditBody {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct AuditInputs {
+    pub theory: String,
+    pub scope: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub witness_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix_sha256: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AttemptEnvelope {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub certificate_memo_hits: Vec<String>,
@@ -798,7 +809,13 @@ pub struct AttemptEnvelope {
     pub predecessor_attempt_id: Option<String>,
     pub timestamp_utc: String,
     pub plumb_version: String,
+    pub build_id: String,
+    pub compiler_sha256: String,
     pub target: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace_lock_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audit: Option<AuditInputs>,
     pub std_lock_sha256: String,
     pub inputs_sha256: String,
     pub ir_sha256: String,
