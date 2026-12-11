@@ -427,6 +427,21 @@ compare joint: summary ~ model accept chi2 <= 1 by consistency_graph
         let f = &different.findings[id];
         assert_eq!(f.disposition.class_key(), "conflict", "{f:?}");
     }
+    let unknown = check(&format!(
+        "{source}\nmeasurement independent: demo.length = 1 +- 1 m\ncompare no_axis: independent ~ summary.near accept chi2 <= 1 by gaussian_ldlt"
+    ));
+    assert!(unknown.diagnostics.is_empty(), "{:?}", unknown.diagnostics);
+    assert!(
+        matches!(
+            unknown.findings["no_axis"].disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::AxisMismatch,
+                ..
+            }
+        ),
+        "{:?}",
+        unknown.findings["no_axis"]
+    );
     let mix = source.replace(r#"q["release/A"]"#, r#"q["release/A"] + q["release/B"]"#);
     diagnostic(&check(&mix), Code::RoleMismatch, "no verified coordinates");
 }
@@ -516,8 +531,12 @@ fit stacked: later ~ linear(later_design)
   by validated_gls
 "#
     );
+    let source = source
+        .replace("role epoch.redshift", "role epoch.redshift: m")
+        .replace("epoch.redshift", "lab.radius")
+        .replace("z: lab.radius", "R: lab.radius");
     let check = |z: &str| {
-        let mut store = data(["z=0.5", "z=3"]);
+        let mut store = data(["R=0.5 m", "R=3 m"]);
         let axis = |id: &str, role: &str, coordinate: &str| {
             serde_json::to_vec(&json!({
                 "schema_version":"plumb.axis_manifest/v1", "id":id,
@@ -535,8 +554,45 @@ fit stacked: later ~ linear(later_design)
         }
         plumb::check::check(&[SourceFile::new("pins.plumb", &source)], &store)
     };
-    let pass = check("z=1/2");
+    let pass = check("R=0.0005 km");
     assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
     assert_eq!(pass.findings["stacked"].disposition.class_key(), "compared");
-    diagnostic(&check("z=3"), Code::RoleMismatch, "exported coordinates");
+    diagnostic(&check("R=3 m"), Code::RoleMismatch, "exported coordinates");
+}
+
+#[test]
+fn one_scalar_at_binding_cannot_stand_for_two_different_physical_coordinates() {
+    let source = r#"
+role epoch.redshift
+role epoch.scale_factor
+role demo.length(x: epoch.redshift): m
+role demo.time(x: epoch.redshift): s
+measurement length: demo.length = 1 +- 0.1 m
+measurement time: demo.time = 1 +- 0.1 s
+theory model {
+  predict demo.length(x) = x * 1 m
+  predict demo.time(x) = x * 1 s
+}
+compare point: length, time ~ model at x = 1 accept chi2 <= 1 by gaussian_ldlt
+compare joint: length, time ~ model at x = 1 accept chi2 <= 1 by consistency_graph
+"#;
+    result(&run(source, ["", ""]), "compared");
+    let bad = run(
+        &source.replace("time(x: epoch.redshift)", "time(x: epoch.scale_factor)"),
+        ["", ""],
+    );
+    assert!(bad.diagnostics.is_empty(), "{:?}", bad.diagnostics);
+    for id in ["point", "joint"] {
+        let f = &bad.findings[id];
+        assert!(
+            matches!(
+                f.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::AxisMismatch,
+                    ..
+                }
+            ),
+            "{f:?}"
+        );
+    }
 }

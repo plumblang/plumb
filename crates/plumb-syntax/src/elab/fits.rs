@@ -303,7 +303,7 @@ fn check_fit(
                                 row.id == item.id
                                     && row.unit == item.unit
                                     && row.coordinate == item.coordinate
-                                    && row.same_physical_coordinates(item)
+                                    && row.typed_coordinates == item.typed_coordinates
                                     && row.object == item.object
                                     && typer.p.axis_item_role(item).is_ok_and(|role| {
                                         typer.p.axis_item_role(row).is_ok_and(|other| other == role)

@@ -246,6 +246,26 @@ pub(super) fn parse_unit_text(units: &Units, text: &str) -> Option<UnitScale> {
     })
 }
 
+pub(super) fn same_physical_coordinates(
+    units: &Units,
+    left: Option<&AxesItem>,
+    right: Option<&AxesItem>,
+) -> bool {
+    let values = |row: Option<&AxesItem>| {
+        row.and_then(AxesItem::typed_coordinates)
+            .unwrap_or_default()
+            .iter()
+            .map(|v| {
+                let scale = parse_unit_text(units, &v.unit)?;
+                let q = &v.value * scale.exact;
+                let power = if q.is_zero() { 0 } else { scale.pi_pow };
+                Some((v.name.clone(), (v.dim, q, power)))
+            })
+            .collect::<Option<BTreeMap<_, _>>>()
+    };
+    matches!((values(left), values(right)), (Some(a), Some(b)) if a == b)
+}
+
 #[doc(hidden)]
 pub fn parse_coordinate(units: &Units, text: &str) -> Result<Vec<Coord>, String> {
     scale_coordinates(units, plumb_syntax::coordinates::parse(text, &[])?)
@@ -1272,6 +1292,15 @@ impl<'a> Kernel<'a> {
         };
         if ko != km || (ko == "Scalar" && scalar_role(obs) != scalar_role(model)) {
             return refuse("has a different shape or role from");
+        }
+        if ko == "Scalar"
+            && !same_physical_coordinates(
+                &self.p.units,
+                self.prog.fit_emission_axis(&obs.name),
+                self.prog.fit_emission_axis(&model.name),
+            )
+        {
+            return refuse("has different physical coordinates from");
         }
         if type_arg_dim(uo).is_none_or(|d| Some(d) != type_arg_dim(um)) {
             return refuse("has a different physical dimension from");
@@ -2728,6 +2757,7 @@ impl<'a> Kernel<'a> {
             .collect();
         let mut checked = BTreeSet::new();
         let mut fallback = None;
+        let mut at_roles = BTreeMap::new();
         for run in runs {
             for &i in &run.selected {
                 let row = &run.rows[i];
@@ -2746,12 +2776,22 @@ impl<'a> Kernel<'a> {
                     .binders
                     .iter()
                     .zip(coordinates)
-                    .map(|(binder, coordinate)| {
+                    .enumerate()
+                    .map(|(index, (binder, coordinate))| {
                         if let Some(coordinate) = coordinate {
                             return Ok(Dim::from_vec(coordinate.dim));
                         }
-                        if !signature.is_empty() && (row.index.is_some() || !at.contains_key(binder.text.as_str())) {
-                            return Err(format!("missing coordinate `{}` of `{role}`. Supply the named row coordinate or an explicit scalar `at` binding", binder.text));
+                        if let Some(input) = signature.get(index) {
+                            let name = binder.text.as_str();
+                            if row.index.is_some() || !at.contains_key(name) {
+                                return Err(format!("missing coordinate `{name}` of `{role}`. Supply the named row coordinate or an explicit scalar `at` binding"));
+                            }
+                            let key = input.role.dotted();
+                            if let Some(other) = at_roles.insert(name, key.clone())
+                                && key != other
+                            {
+                                return Err(format!("one `at {name}` binding cannot supply both `{other}` and `{key}`"));
+                            }
                         }
                         fallback
                             .get_or_insert_with(|| {

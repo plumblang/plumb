@@ -600,20 +600,6 @@ impl AxesItem {
     pub fn typed_coordinates(&self) -> Option<&[crate::coordinates::Value]> {
         self.typed_coordinates.as_deref()
     }
-
-    pub fn same_physical_coordinates(&self, other: &Self) -> bool {
-        match (self.typed_coordinates(), other.typed_coordinates()) {
-            (None, None) => true,
-            (Some(a), Some(b)) => {
-                a.len() == b.len()
-                    && a.iter().all(|x| {
-                        b.iter()
-                            .any(|y| x.name == y.name && x.value == y.value && x.unit == y.unit)
-                    })
-            }
-            _ => false,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

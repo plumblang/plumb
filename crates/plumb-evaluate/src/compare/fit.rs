@@ -246,7 +246,7 @@ fn check_pins(prog: &ElaboratedProgram, f: &FitDecl, diags: &mut Vec<Diagnostic>
                 );
             } else if let Some(e) = axis
                 && let Some(row) = prog.fit_emission_axis(&format!("{name}.{}", e.label.text))
-                && !row.same_physical_coordinates(param)
+                && !super::forward::same_physical_coordinates(&p.units, Some(row), Some(param))
             {
                 fail(
                     Code::RoleMismatch,
