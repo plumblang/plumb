@@ -2559,14 +2559,23 @@ impl<'p, 'm> Typer<'p, 'm> {
                     }
                     return bind_value(&type_bind(&convention.ty));
                 }
-                if let Some(LoadedArtifact::Matrix(matrix, _)) = self.artifacts.get(name)
-                    && let Some(art) = p.artifacts.get(name)
+                if let Some(art) = p.artifacts.get(name)
                     && let Some(dim) = matrix_element_dim(&art.ty)
                 {
-                    return Dim::array(
-                        matrix.entries.len(),
-                        Dim::array(matrix.entries.first().map_or(0, Vec::len), dim),
-                    );
+                    match self.artifacts.get(name) {
+                        Some(LoadedArtifact::Matrix(matrix, _)) => {
+                            return Dim::array(
+                                matrix.entries.len(),
+                                Dim::array(matrix.entries.first().map_or(0, Vec::len), dim),
+                            );
+                        }
+                        Some(LoadedArtifact::Dense(data, ..))
+                            if let [rows, cols] = data.shape.as_slice() =>
+                        {
+                            return Dim::array(*rows, Dim::array(*cols, dim));
+                        }
+                        _ => {}
+                    }
                 }
                 path.builtin_ref()
                     .and_then(constant_dim)

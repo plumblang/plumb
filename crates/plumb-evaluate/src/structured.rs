@@ -87,10 +87,14 @@ pub(super) fn matrix(
     program: &ResolvedProgram,
     artifacts: &BTreeMap<String, LoadedArtifact>,
     name: &str,
+    charge_dense_cells: impl FnOnce(usize) -> bool,
 ) -> Option<Result<Matrix, Failure>> {
-    let LoadedArtifact::Matrix(matrix, _) = artifacts.get(name)? else {
+    let artifact = artifacts.get(name)?;
+    if !matches!(artifact, LoadedArtifact::Matrix(..))
+        && !matches!(artifact, LoadedArtifact::Dense(data, ..) if data.shape.len() == 2)
+    {
         return None;
-    };
+    }
     let declaration = program.artifacts.get(name)?;
     let Type::Named { args, .. } = &declaration.ty else {
         return None;
@@ -104,29 +108,54 @@ pub(super) fn matrix(
         _ => None,
     };
     Some((|| {
-        let manifest = declaration
-            .axes
-            .first()
-            .and_then(|axis| artifacts.get(&axis.dotted()));
-        if declaration.axes.len() != 1 || !matrix.matches_manifest(manifest) {
-            return Err(Failure::Domain(
-                "matrix digest, label order, and dimensions must match the declared axis manifest",
-            ));
-        }
-        let scale = scale.ok_or(invalid)?;
-        if matrix.entries.is_empty() {
-            return Err(invalid);
-        }
-        let rows = matrix
-            .entries
-            .iter()
-            .map(|row| {
-                row.iter()
-                    .map(|cell| q_from_str(cell).ok_or(invalid))
-                    .collect()
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Matrix { rows, scale })
+        let rows = match artifact {
+            LoadedArtifact::Dense(data, ..) if let [rows, cols] = data.shape.as_slice() => {
+                if *rows == 0 || *cols == 0 || rows.checked_mul(*cols) != Some(data.data.len()) {
+                    return Err(invalid);
+                }
+                if !charge_dense_cells(data.data.len()) {
+                    return Err(Failure::WorkLimit(
+                        "matrix entries exceed the evaluation budget",
+                    ));
+                }
+                data.data
+                    .chunks_exact(*cols)
+                    .map(|row| {
+                        row.iter()
+                            .map(|&cell| Q::from_float(cell).ok_or(invalid))
+                            .collect()
+                    })
+                    .collect::<Result<_, _>>()?
+            }
+            LoadedArtifact::Matrix(matrix, _) => {
+                let manifest = declaration
+                    .axes
+                    .first()
+                    .and_then(|axis| artifacts.get(&axis.dotted()));
+                if declaration.axes.len() != 1 || !matrix.matches_manifest(manifest) {
+                    return Err(Failure::Domain(
+                        "matrix digest, label order, and dimensions must match the declared axis manifest",
+                    ));
+                }
+                if matrix.entries.is_empty() {
+                    return Err(invalid);
+                }
+                matrix
+                    .entries
+                    .iter()
+                    .map(|row| {
+                        row.iter()
+                            .map(|cell| q_from_str(cell).ok_or(invalid))
+                            .collect()
+                    })
+                    .collect::<Result<_, _>>()?
+            }
+            _ => unreachable!("not a two-dimensional matrix"),
+        };
+        Ok(Matrix {
+            rows,
+            scale: scale.ok_or(invalid)?,
+        })
     })())
 }
 

@@ -207,6 +207,8 @@ If an `if` condition is undecided and only one branch has an invalid index, the 
 
 A pinned `Matrix` artifact can be indexed in stored row and column order. Its labels and square dimensions must match the declared axis manifest. Use `Matrix[unit]` to specify the common element unit in an expression. A bare `Matrix` has dimensionless entries when used this way.
 
+A two-dimensional `FITS` image or a `CSV layout matrix` artifact can also be used in matrix expressions. Declare the row axis first and the column axis second for a rectangular matrix. In a FITS image, `NAXIS1` is the number of columns. Plumb uses the exact values of the decoded binary64 entries. Give the artifact one element unit or omit it for dimensionless entries.
+
 Use `len(v)` for the vector length, `len(M)` for the number of matrix rows, `dot(u, v)` for the dot product of equal-length vectors, and `matvec(M, v)` when the vector length matches the number of columns. Use `transpose(M)` to exchange rows and columns. Products multiply the element units. Add and subtract arrays of the same shape and dimension element by element. Multiply an array by a scalar on either side, or divide an array by a scalar.
 
 <!-- plumb:check -->

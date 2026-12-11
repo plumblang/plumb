@@ -695,6 +695,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../../../std/cosmology/lss/desi_dr1_full_shape.plumb"),
     ),
     (
+        "std.cosmology.lss.desi_dr1_lrg2_multipoles",
+        "std/cosmology/lss/desi_dr1_lrg2_multipoles.plumb",
+        include_str!("../../../std/cosmology/lss/desi_dr1_lrg2_multipoles.plumb"),
+    ),
+    (
         "std.cosmology.lss.desi_dr1_peculiar_velocities",
         "std/cosmology/lss/desi_dr1_peculiar_velocities.plumb",
         include_str!("../../../std/cosmology/lss/desi_dr1_peculiar_velocities.plumb"),

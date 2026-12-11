@@ -1,0 +1,114 @@
+import std.cosmology.lss.growth (
+    desi_growth_sample,
+    desi_dr1_lrg2_fsigma8,
+    regime.velocity_index,
+    regime.shapefit_response
+)
+import std.cosmology.lss.desi_dr1_full_shape (desi_dr1_lrg2_shape_fit)
+import std.cosmology.lss.desi_dr2_bao (regime.template_near_fiducial)
+
+-- Adame et al., JCAP 09 (2025) 008, arXiv:2411.12021, Table 1, Table 6,
+-- §§3, 5.3, 5.6–5.8 and 6.1. DESI DR1 Full Shape and BAO clustering VAC v1.0.
+-- https://data.desi.lbl.gov/public/dr1/vac/dr1/full-shape-bao-clustering/v1.0/data/likelihood/likelihood_spectrum-poles-rotated_syst-rotation-hod-photo_LRG_GCcomb_z0.6-0.8_thetacut0.05.h5
+-- Official SHA256 a72c9f8019ce43e47c812cf645df723c84f960c4c17e40bef2869e4b5d0ab81b.
+-- DESI data-use policy: https://data.desi.lbl.gov/doc/acknowledgments/
+-- GCcomb LRG2, 0.6 < z < 0.8, z_eff = 0.7057956472488681. Power spectrum only.
+roles lss {
+  desi_dr1_lrg2_rotated_power
+      "DESI DR1 LRG2 rotated redshift-space power, expressed as a numerical coefficient in (h_catalogue^-1 Mpc)^3."
+  desi_dr1_lrg2_unwindowed_power
+      "Unwindowed LRG2 redshift-space power coefficient in (h_catalogue^-1 Mpc)^3; k is a coefficient in h_catalogue Mpc^-1."
+}
+
+assumption regime.desi_dr1_lrg2_redshift_space: RegimeApproximation
+    "Supply tracer power multipoles at z_eff = 0.7057956472488681 for ell = 0, 2, 4 over the full theory grid, including the model's redshift-space and galaxy-bias response."
+
+assumption calibration.desi_dr1_lrg2_catalogue_grid: CalibrationAndInstrument
+    "DESI maps redshifts to distances on the Planck LCDM catalogue grid (Table 6, h = 0.6736). Express the candidate power in that grid, including the Alcock–Paczynski remapping and volume Jacobian when its distance relation differs."
+
+assumption calibration.desi_dr1_lrg2_rotated_window: CalibrationAndInstrument
+    "Convolve catalogue-grid power with the released rotated window for the 0.05 degree pair cut used to mitigate fibre assignment. The observed powers include radial and angular integral-constraint corrections."
+
+assumption stat.desi_dr1_lrg2_multipoles_gaussian: StatisticalModel
+    "Use the released Gaussian covariance with its mock-covariance correction, HOD contribution and rotation-template marginalization. The release includes the photometric-systematics prescription, whose template is zero for LRGs."
+
+artifact desi_dr1_lrg2_multipoles_axes: Axes
+  from "data/desi_dr1_lrg2_multipoles.axes.json"
+  rows 72
+
+-- observable/spectrum/{0,2}/{value,k,k_edges}, in increasing k for ell=0 then
+-- ell=2. Both sets of 36 bins span 0.02 to 0.20 h_catalogue Mpc^-1.
+-- Stored value is already normalized and shot-noise-subtracted. Power
+-- entries use exact decimal expansions of the released binary64 values.
+artifact desi_dr1_lrg2_multipoles_values: CSV[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/desi_dr1_lrg2_multipoles.csv"
+  axes desi_dr1_lrg2_multipoles_axes
+  layout table
+  labels "id"
+  rows 72
+
+-- covariance/value in observed axis order, in (h_catalogue^-1 Mpc)^6.
+-- Average (C_ij + C_ji)/2 in binary64 to remove the release's numerical
+-- asymmetry, then store as a big-endian binary64 FITS image.
+artifact desi_dr1_lrg2_multipoles_covariance: FITS
+  from "data/desi_dr1_lrg2_multipoles_covariance.fits"
+  axes desi_dr1_lrg2_multipoles_axes, desi_dr1_lrg2_multipoles_axes
+
+artifact desi_dr1_lrg2_theory_axes: Axes
+  from "data/desi_dr1_lrg2_theory.axes.json"
+  rows 1047
+
+-- window/theory/spectrum/{0,2,4}/k, 349 points from 0.001 to 0.349 in each block.
+artifact desi_dr1_lrg2_theory_grid: CSV[Dimensionless, Dimensionless]
+  from "data/desi_dr1_lrg2_theory.csv"
+  axes desi_dr1_lrg2_theory_axes
+  layout table
+  labels "id"
+  rows 1047
+
+-- window/value as an unmodified big-endian binary64 FITS image. Apply
+-- matvec(window, theory) in the released column order: ell=0, 2, 4,
+-- with k increasing inside each block. FITS NAXIS1 runs over theory columns.
+artifact desi_dr1_lrg2_window: FITS
+  from "data/desi_dr1_lrg2_multipoles_window.fits"
+  axes desi_dr1_lrg2_multipoles_axes, desi_dr1_lrg2_theory_axes
+
+-- This checks the released two-point statistic at a supplied model point.
+-- It covers neither post-reconstruction BAO nor a refit of the catalogue,
+-- galaxy-bias parameters or marginalized systematic templates.
+inference desi_dr1_lrg2_multipoles: Vector[desi_dr1_lrg2_multipoles_axes, Dimensionless] {
+  value desi_dr1_lrg2_multipoles_values["power"]
+  noise gaussian(
+      cov = desi_dr1_lrg2_multipoles_covariance
+  ) assuming stat.desi_dr1_lrg2_multipoles_gaussian
+  derived from desi_growth_sample
+  conditioned on desi_dr1_lrg2_catalogue_estimator requires regime.desi_dr1_lrg2_redshift_space,
+      calibration.desi_dr1_lrg2_catalogue_grid,
+      calibration.desi_dr1_lrg2_rotated_window
+  supersedes desi_dr1_lrg2_fsigma8 when not regime.velocity_index, regime.shapefit_response
+  supersedes desi_dr1_lrg2_shape_fit when not regime.velocity_index,
+      regime.shapefit_response,
+      regime.template_near_fiducial
+}
+
+-- Nominal 95% fixed-point cuts for 1, 4 and 72 Gaussian rows.
+scope std.cosmology.lss.desi_dr1_lrg2_growth_floor {
+  allow regime.velocity_index,
+      regime.shapefit_response,
+      regime.desi_dr1_lrg2_redshift_space,
+      calibration.desi_dr1_lrg2_catalogue_grid,
+      calibration.desi_dr1_lrg2_rotated_window
+  check growth: desi_dr1_lrg2_fsigma8 accept chi2
+      <= 3.841459 when desi_dr1_lrg2_multipoles accept chi2 <= 92.80827
+}
+
+scope std.cosmology.lss.desi_dr1_lrg2_shape_floor {
+  allow regime.velocity_index,
+      regime.shapefit_response,
+      regime.template_near_fiducial,
+      regime.desi_dr1_lrg2_redshift_space,
+      calibration.desi_dr1_lrg2_catalogue_grid,
+      calibration.desi_dr1_lrg2_rotated_window
+  check shape: desi_dr1_lrg2_shape_fit accept chi2
+      <= 9.487729 when desi_dr1_lrg2_multipoles accept chi2 <= 92.80827
+}

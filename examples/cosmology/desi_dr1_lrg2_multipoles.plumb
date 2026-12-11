@@ -1,0 +1,44 @@
+import std.cosmology.lss.desi_dr1_lrg2_multipoles
+
+-- Synthetic smooth test spectrum. Natural cubic splines at 13 equally spaced
+-- nodes between k=0.02 and 0.20 adjust ell=0 and 2, with a fixed ell=4.
+-- The coefficients minimize the covariance-weighted residual for these rows.
+artifact lrg2_reference_axis: Axes
+  from "data/desi_dr1_lrg2_reference.axes.json"
+  rows 1
+
+artifact lrg2_reference_poles: CSV
+  from "data/desi_dr1_lrg2_reference_poles.csv"
+  axes lrg2_reference_axis, desi_dr1_lrg2_theory_axes
+  layout matrix
+  rows 1
+
+def lrg2_rotated_reference = matvec(desi_dr1_lrg2_window, lrg2_reference_poles[0])
+
+theory lrg2_unconditioned {
+  assume regime.desi_dr1_lrg2_redshift_space, calibration.desi_dr1_lrg2_rotated_window
+  predict lss.desi_dr1_lrg2_rotated_power(row) = lrg2_rotated_reference[row]
+}
+
+theory lrg2_reference extends lrg2_unconditioned {
+  assume calibration.desi_dr1_lrg2_catalogue_grid
+}
+
+theory lrg2_rescaled extends lrg2_reference {
+  predict lss.desi_dr1_lrg2_rotated_power(row) = 1.2 * lrg2_rotated_reference[row]
+}
+
+compare lrg2_reference_pass: desi_dr1_lrg2_multipoles ~ lrg2_reference
+  accept chi2 <= 92.80827
+  expect compared
+  by gaussian_ldlt
+
+compare lrg2_rescaled_conflict: desi_dr1_lrg2_multipoles ~ lrg2_rescaled
+  accept chi2 <= 92.80827
+  expect conflict certified_enclosure
+  by gaussian_ldlt
+
+compare lrg2_missing_catalogue_grid: desi_dr1_lrg2_multipoles ~ lrg2_unconditioned
+  accept chi2 <= 92.80827
+  expect blocked incompatible_conditioning from calibration.desi_dr1_lrg2_catalogue_grid
+  by gaussian_ldlt

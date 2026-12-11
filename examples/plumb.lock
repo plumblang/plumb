@@ -1252,6 +1252,20 @@
         "data/desi_bao.template.json"
       ]
     },
+    "cosmology.desi_dr1_lrg2_multipoles": {
+      "path": "cosmology/desi_dr1_lrg2_multipoles.plumb",
+      "sha256": "e7269d446c4eefabc1e8c929ab47c5a2e7bb644144c24e49ec303a9740780c4f",
+      "byte_length": 1560,
+      "revision": 3,
+      "supersedes": 2,
+      "imports": [
+        "std.cosmology.lss.desi_dr1_lrg2_multipoles"
+      ],
+      "artifacts": [
+        "data/desi_dr1_lrg2_reference.axes.json",
+        "data/desi_dr1_lrg2_reference_poles.csv"
+      ]
+    },
     "cosmology.deuterium_abundance": {
       "path": "cosmology/deuterium_abundance.plumb",
       "sha256": "d69ee918557a95079d4ba44ff688d6fdd39aabe38a6179b2d5a77605734f3a7f",
@@ -3191,6 +3205,16 @@
       "path": "data/desi_bao.template.json",
       "sha256": "e6dde5791bad78a34de57791f764cbf46b4e3f168cfb2b48d5f8d76a9b0b9254",
       "byte_length": 1053
+    },
+    "data/desi_dr1_lrg2_reference.axes.json": {
+      "path": "data/desi_dr1_lrg2_reference.axes.json",
+      "sha256": "2b8a269f736eaea709b46df2b40f82839971f2824a4bb38dda7c7411c0a27858",
+      "byte_length": 201
+    },
+    "data/desi_dr1_lrg2_reference_poles.csv": {
+      "path": "data/desi_dr1_lrg2_reference_poles.csv",
+      "sha256": "af75fc36b827662d7a6e8c3183a8a6fc0ab6a10c8c7c110ffe43dd79ec213ec7",
+      "byte_length": 19172
     },
     "data/kids_1000_cosebi_fiducial.csv": {
       "path": "data/kids_1000_cosebi_fiducial.csv",

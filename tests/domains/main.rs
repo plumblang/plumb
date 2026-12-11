@@ -1,5 +1,6 @@
 mod bbn_nuclear_rates;
 mod cosmology_surrogates;
+mod desi_dr1_lrg2_multipoles;
 mod distance_indicators;
 mod lunar_ranging;
 mod metrology_and_positronium_sources;

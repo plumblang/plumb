@@ -1528,9 +1528,11 @@ impl<'a> Expand<'a> {
             return self.framed(&convention.value, &caller.global(), depth);
         }
         if matches!(arguments, Arguments::Reference)
-            && let Some(matrix) = self
-                .artifacts
-                .and_then(|artifacts| structured::matrix(self.program, artifacts, name))
+            && let Some(matrix) = self.artifacts.and_then(|artifacts| {
+                structured::matrix(self.program, artifacts, name, |cells| {
+                    self.spend_nodes(cells).is_some()
+                })
+            })
         {
             return Some(match matrix {
                 Ok(structured::Matrix { rows, scale }) => Scalar::array(

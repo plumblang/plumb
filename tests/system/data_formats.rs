@@ -732,3 +732,39 @@ compare check_alias: alias ~ zero accept chi2 <= 100 by gaussian_ldlt
     assert!(fresh.is_empty());
     assert_eq!(warm.findings, cold.findings);
 }
+
+#[test]
+fn binary64_matrix_artifacts_evaluate_as_rectangular_arrays() {
+    let source = r#"
+role sample.flux
+artifact observations: Axes from "axes.json" rows 2
+artifact input_axis: Axes from "input.json" rows 1
+artifact window: FITS[1e-1 m] from "observations.fits" axes observations, input_axis
+artifact column: CSV from "flux.csv" axes input_axis, input_axis layout matrix
+def projected = matvec(window, column[0])
+claim agrees: len(window) == 2 and projected[1] == 6 m expect conditional_result by exact_rational
+claim disagrees: projected[0] == 6 m expect conflict by exact_rational
+claim out_of_range: projected[2] == 0 m expect blocked domain_violation by exact_rational
+"#;
+    let mut image = Vec::new();
+    extend_hdu(
+        &mut image,
+        &[
+            "SIMPLE  = T",
+            "BITPIX  = -64",
+            "NAXIS   = 2",
+            "NAXIS1  = 1",
+            "NAXIS2  = 2",
+        ],
+        &[10.0_f64.to_be_bytes(), 20.0_f64.to_be_bytes()].concat(),
+    );
+    let mut store = store(&image, b"3\n", &axes());
+    let input = br#"{"schema_version":"plumb.axis_manifest/v1","id":"input_axis","items":[{"id":"sample","role":"sample.flux","unit":"1","coordinate":""}]}"#;
+    store.insert_path("input.json", sha256_hex(input), input.to_vec());
+    let report = check(&[SourceFile::new("example.plumb", source)], &store);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert_eq!(report.expectations.len(), 3);
+    for (name, passed) in &report.expectations {
+        assert!(*passed, "{name}: {:?}", report.findings[name]);
+    }
+}

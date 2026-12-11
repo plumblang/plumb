@@ -2737,7 +2737,11 @@ impl Ctx<'_> {
     }
 
     pub(super) fn step(&self) -> EvalResult<()> {
-        let steps = self.steps.get() + 1;
+        self.charge_steps(1)
+    }
+
+    fn charge_steps(&self, count: u64) -> EvalResult<()> {
+        let steps = self.steps.get().saturating_add(count);
         if steps > self.step_limit {
             return Err(EvalError::WorkLimit(self.steps_exhausted()));
         }
@@ -3228,7 +3232,11 @@ impl<'e> Ev<'e> {
         {
             return self.call_def(def, Some(theory), Env::new());
         }
-        if let Some(matrix) = structured::matrix(p, &self.cx.program.artifacts, &path.dotted()) {
+        if let Some(matrix) =
+            structured::matrix(p, &self.cx.program.artifacts, &path.dotted(), |cells| {
+                self.cx.charge_steps(cells as u64).is_ok()
+            })
+        {
             let structured::Matrix { rows, scale } = matrix?;
             return array(
                 rows.into_iter()

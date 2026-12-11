@@ -921,7 +921,7 @@ impl ResolvedArtifact {
         !args.is_empty()
             && match &self.options {
                 ArtifactOptions::Csv(cfg) => cfg.layout == csv::Layout::Table,
-                ArtifactOptions::Fits(_) => true,
+                ArtifactOptions::Fits(_) => self.axes.len() == 1,
                 ArtifactOptions::Json => self.kind == ArtifactKind::Table,
             }
     }

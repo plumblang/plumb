@@ -1768,6 +1768,26 @@
         "data/desi_dr1_fs_lrg2.table.json"
       ]
     },
+    "std.cosmology.lss.desi_dr1_lrg2_multipoles": {
+      "path": "cosmology/lss/desi_dr1_lrg2_multipoles.plumb",
+      "sha256": "eeaabbd74bfece6fb40db119b273bb77d4b8f0dc8353b08f0441c699f6caf550",
+      "byte_length": 5882,
+      "revision": 3,
+      "supersedes": 2,
+      "imports": [
+        "std.cosmology.lss.growth",
+        "std.cosmology.lss.desi_dr1_full_shape",
+        "std.cosmology.lss.desi_dr2_bao"
+      ],
+      "artifacts": [
+        "data/desi_dr1_lrg2_multipoles.axes.json",
+        "data/desi_dr1_lrg2_multipoles.csv",
+        "data/desi_dr1_lrg2_multipoles_covariance.fits",
+        "data/desi_dr1_lrg2_multipoles_window.fits",
+        "data/desi_dr1_lrg2_theory.axes.json",
+        "data/desi_dr1_lrg2_theory.csv"
+      ]
+    },
     "std.cosmology.lss.desi_dr1_peculiar_velocities": {
       "path": "cosmology/lss/desi_dr1_peculiar_velocities.plumb",
       "sha256": "a3ea6c92bf795ee6a78ad44df67742ad3bdc40f1897a7390dd5c9f97d31e1e8f",
@@ -3674,6 +3694,36 @@
       "path": "data/desi_dr1_fs_lrg2.table.json",
       "sha256": "82a89b81b0675d2167de693def085a242abe3151f8c749ce1373438ef0b52fc1",
       "byte_length": 666
+    },
+    "data/desi_dr1_lrg2_multipoles.axes.json": {
+      "path": "data/desi_dr1_lrg2_multipoles.axes.json",
+      "sha256": "7319da2346c4902a207496fae946d4343b141fad7772368db6f740c40437b488",
+      "byte_length": 8223
+    },
+    "data/desi_dr1_lrg2_multipoles.csv": {
+      "path": "data/desi_dr1_lrg2_multipoles.csv",
+      "sha256": "2baac7c26cfe0b3e579773f9fd5c7d37f86cd2624b2cd83aeae31bb6f43322af",
+      "byte_length": 6115
+    },
+    "data/desi_dr1_lrg2_multipoles_covariance.fits": {
+      "path": "data/desi_dr1_lrg2_multipoles_covariance.fits",
+      "sha256": "58667b69cee29d27b4c5359fc5e2844e5d286cfd411f613e621471b7dc99a723",
+      "byte_length": 46080
+    },
+    "data/desi_dr1_lrg2_multipoles_window.fits": {
+      "path": "data/desi_dr1_lrg2_multipoles_window.fits",
+      "sha256": "aaf3ed5d82c6857d70054af26ac671a2048639bf5f8b4899b0c5974145b3a6f0",
+      "byte_length": 607680
+    },
+    "data/desi_dr1_lrg2_theory.axes.json": {
+      "path": "data/desi_dr1_lrg2_theory.axes.json",
+      "sha256": "d4d16f3980cc4d37338d5dab56aaf39df9749b41305fe2f9325911e995ddd945",
+      "byte_length": 133785
+    },
+    "data/desi_dr1_lrg2_theory.csv": {
+      "path": "data/desi_dr1_lrg2_theory.csv",
+      "sha256": "9fc84bcd74740a52d554fbf731ef91b1208c913f22c3ef5f4d1a869edad32949",
+      "byte_length": 18531
     },
     "data/desi_dr2_bao.axes.json": {
       "path": "data/desi_dr2_bao.axes.json",
