@@ -97,6 +97,12 @@
     }
   },
   "$defs": {
+    "degeneracy": {
+      "oneOf": [
+        {"type": "object", "additionalProperties": false, "required": ["dependent_parameters"], "properties": {"dependent_parameters": {"type": "array", "minItems": 1, "items": {"type": "string"}}}},
+        {"type": "object", "additionalProperties": false, "required": ["unbounded_systematics"], "properties": {"unbounded_systematics": {"type": "array", "minItems": 1, "items": {"type": "string"}}}}
+      ]
+    },
     "backend_point": {"type": "object", "additionalProperties": false, "required": ["backend", "adapter_source_revision", "version", "tier", "trust", "theory", "executable_sha256", "data_sha256", "request_sha256", "configuration", "quantities"], "properties": {"backend": {"enum": ["class", "class_ede", "camb"]}, "adapter_source_revision": {"type": "string"}, "version": {"type": "string", "minLength": 1}, "tier": {"const": "T3"}, "trust": {"const": "backend_evaluated"}, "theory": {"type": "string"}, "executable_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "data_sha256": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}, "request_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "configuration": {"type": "string"}, "quantities": {"type": "object", "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["quantity", "unit", "value", "declared_error", "print_error"], "properties": {"quantity": {"type": "string"}, "unit": {"type": "string"}, "value": {"type": "string"}, "declared_error": {"type": "string"}, "print_error": {"type": "string"}}}}}},
     "interval_bound": {"type": "object", "additionalProperties": false, "required": ["lo", "hi"], "properties": {"lo": {"type": "string"}, "hi": {"type": "string"}}},
     "factor_domain_bound": {"type": "object", "additionalProperties": false, "required": ["lo", "hi", "unit"], "properties": {"lo": {"type": "string"}, "hi": {"type": "string"}, "unit": {"type": "string"}}},
@@ -416,10 +422,11 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["outcome", "method", "degeneracy_witness"],
+          "required": ["outcome", "method", "direction", "degeneracy_witness"],
           "properties": {
             "outcome": {"const": "non_identifiable"},
             "method": {"$ref": "#/$defs/evidence_method"},
+            "direction": {"$ref": "#/$defs/degeneracy"},
             "degeneracy_witness": {"type": "string"}
           }
         },

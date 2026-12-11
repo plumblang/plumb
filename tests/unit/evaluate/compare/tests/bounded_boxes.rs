@@ -290,6 +290,11 @@ theory distant"#,
     assert_eq!(measure(f, "chi2_profiled.lo"), q_int(64));
     let f = &Case::new(&src.replace("chi2 <= 25", "chi2 <= 64")).run()["agreement"];
     assert_eq!(class(f), "non_identifiable");
+    assert!(matches!(&f.disposition, Disposition::Evaluated {
+        outcome: Outcome::NonIdentifiable {
+            direction: plumb::domain::Degeneracy::UnboundedSystematics(ids), ..
+        }
+    } if ids == &["other.free_shift"]));
 }
 
 #[test]

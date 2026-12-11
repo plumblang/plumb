@@ -215,10 +215,17 @@ fn gls_fit_verdicts_and_rank() {
             .check()
             .assert_conflict("ladder", ConflictKind::CertifiedEnclosure);
     }
-    case(SOURCE)
+    let singular = case(SOURCE)
         .with_artifact("design", b"1,1,1\n2,2,2\n".to_vec())
-        .check()
-        .assert_class("ladder", "non_identifiable");
+        .check();
+    let fit = singular.assert_class("ladder", "non_identifiable");
+    assert!(
+        matches!(&fit.disposition, plumb::domain::Disposition::Evaluated {
+        outcome: plumb::domain::Outcome::NonIdentifiable {
+            direction: plumb::domain::Degeneracy::DependentParameters(ids), ..
+        }
+    } if ids == &["M_B", "scale"])
+    );
 }
 
 #[test]

@@ -6934,6 +6934,14 @@ fn solve_joint(
         }
         return Ok(Outcome::NonIdentifiable {
             method: EvidenceMethod::StatisticalComparison,
+            direction: plumb_domain::Degeneracy::UnboundedSystematics(
+                joint
+                    .boxes
+                    .iter()
+                    .filter(|col| col.bound.is_none())
+                    .map(|col| col.label.clone())
+                    .collect(),
+            ),
             degeneracy_witness: format!(
                 "`{}` is unbounded along a nonzero response",
                 unbounded.label

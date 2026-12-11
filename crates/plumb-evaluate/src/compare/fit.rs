@@ -1112,12 +1112,12 @@ impl Kernel<'_> {
                     .iter()
                     .zip(direction)
                     .filter(|(_, q)| !q.is_zero())
-                    .map(|(a, _)| a.id.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
+                    .map(|(a, _)| a.id.clone())
+                    .collect::<Vec<_>>();
                 return Ok(Outcome::NonIdentifiable {
                     method: EvidenceMethod::StatisticalComparison,
-                    degeneracy_witness: format!("dependent design columns {ids}"),
+                    degeneracy_witness: format!("dependent design columns {}", ids.join(", ")),
+                    direction: plumb_domain::Degeneracy::DependentParameters(ids),
                 });
             }
             return Err(Halt::Unresolved(

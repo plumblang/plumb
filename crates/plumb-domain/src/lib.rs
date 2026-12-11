@@ -18,8 +18,8 @@ pub use json::{StrictJsonError, parse_json_strict};
 pub use store::ArtifactStore;
 pub use verdict::{
     Accommodation, AssumptionHittingSets, AttemptEnvelope, AuditBody, AuditStatus, AuditSummary,
-    ComparisonRecord, ComparisonVerdict, Complexity, ConflictKind, CoverageMatrix, Disposition,
-    EvidenceMethod, ExclusionReason, ExecutionState, Finding, NextAction, ObligationId, Outcome,
-    PremiseAdmissibility, Receipt, RefusalReason, ScopeId, ScopeNote, UnassessedReason,
-    UnresolvedReason,
+    ComparisonRecord, ComparisonVerdict, Complexity, ConflictKind, CoverageMatrix, Degeneracy,
+    Disposition, EvidenceMethod, ExclusionReason, ExecutionState, Finding, NextAction,
+    ObligationId, Outcome, PremiseAdmissibility, Receipt, RefusalReason, ScopeId, ScopeNote,
+    UnassessedReason, UnresolvedReason,
 };

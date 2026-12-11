@@ -131,6 +131,14 @@ pub struct ComparisonRecord {
     pub unit: String,
 }
 
+/// One certified null direction of a fit, or the active unbounded shifts of a comparison.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Degeneracy {
+    DependentParameters(Vec<String>),
+    UnboundedSystematics(Vec<String>),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Outcome {
@@ -148,6 +156,7 @@ pub enum Outcome {
     },
     NonIdentifiable {
         method: EvidenceMethod,
+        direction: Degeneracy,
         degeneracy_witness: String,
     },
     SystematicsLimited {

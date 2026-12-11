@@ -209,7 +209,7 @@ impl<'a> Kernel<'a> {
 
         let mut active = Vec::new();
         let mut free = Vec::new();
-        let mut free_label = None;
+        let mut free_labels = Vec::new();
         let mut inner_fractions = Vec::new();
         for bx in boxes {
             let BoxTerm {
@@ -223,7 +223,7 @@ impl<'a> Kernel<'a> {
             }
             match bound {
                 None => {
-                    free_label.get_or_insert(label);
+                    free_labels.push(label);
                     free.push(w);
                 }
                 Some(b) if b.is_zero() => {}
@@ -242,8 +242,8 @@ impl<'a> Kernel<'a> {
         if active.len() > MAX_BOX_DIMENSIONS {
             return Err(too_many_boxes(active.len(), MAX_BOX_DIMENSIONS));
         }
-        if let Some(label) = free_label {
-            return self.profiled(ctx, cov.upper(), &r, &free, &active, &label);
+        if !free_labels.is_empty() {
+            return self.profiled(ctx, cov.upper(), &r, &free, &active, free_labels);
         }
 
         let (chi2, systematics) = if active.is_empty() {
@@ -302,16 +302,18 @@ impl<'a> Kernel<'a> {
         r: &[Real],
         free: &[Vec<Q>],
         active: &[(String, Q, Vec<Q>)],
-        label: &str,
+        labels: Vec<String>,
     ) -> Run<Outcome> {
         // Profiling can decide a verdict without evaluating every accept clause.
         if self.p.has_def_guards() {
             consistency::scan_accept_guards(ctx, self.cmp, &self.accepts())?;
         }
+        let label = labels.join("`, `");
         let degenerate = Outcome::NonIdentifiable {
             method: EvidenceMethod::StatisticalComparison,
+            direction: plumb_domain::Degeneracy::UnboundedSystematics(labels),
             degeneracy_witness: format!(
-                "`{label}` is unbounded along a non-zero response, so it absorbs any residual along that direction"
+                "Unbounded shifts along nonzero responses (`{label}`) absorb residuals in those directions"
             ),
         };
         let t = left_null_basis(free, r.len());
