@@ -78,11 +78,12 @@ theory daya_bay_amplitude {
   predict neutrino.sin2_2theta13 = amplitude
 }
 
--- Agreement of two channel summaries at the common BLUE, with one degree of freedom.
+-- The two channel data already determine the BLUE. Only the fits above and the profile below
+-- can test common-amplitude agreement without taking their own solution as input.
 compare common_amplitude: daya_bay_621d_nh, daya_bay_621d_ngd ~ daya_bay_amplitude
   at amplitude = daya_bay_621d_capture_centre
   accept chi2 <= 3.841
-  expect compared
+  expect blocked circular_calibration
   by gaussian_ldlt
 
 compare common_amplitude_profile: daya_bay_621d_nh, daya_bay_621d_ngd ~ daya_bay_amplitude
@@ -108,7 +109,7 @@ compare zero_theta13_amplitude: daya_bay_621d_capture_combined ~ daya_bay_amplit
   by gaussian_ldlt
 
 compare combined_and_source: daya_bay_621d_capture_combined, daya_bay_621d_nh ~ daya_bay_amplitude
-  at amplitude = daya_bay_621d_capture_centre
+  at amplitude = 0
   accept chi2 <= 3.841
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
@@ -122,7 +123,7 @@ theory daya_bay_amplitude_and_rate extends daya_bay_amplitude {
 -- correlation applies only to the two 621-day amplitude fits (2016 Table IV).
 compare first_run_ratio_and_hydrogen_capture: daya_bay_2012_far_ratio,
     daya_bay_621d_nh ~ daya_bay_amplitude_and_rate
-  at amplitude = daya_bay_621d_nh_amplitude, ratio = 0.94
+  at amplitude = 0, ratio = 0.94
   assuming calibration.daya_bay_2012_rate_corrections, regime.daya_bay_2012_near_to_far_transfer
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence
@@ -131,7 +132,7 @@ compare first_run_ratio_and_hydrogen_capture: daya_bay_2012_far_ratio,
 -- The nGd contribution already contains the 2012 first-run events.
 compare overlapping_first_run: daya_bay_621d_capture_combined,
     daya_bay_2012_far_ratio ~ daya_bay_amplitude_and_rate
-  at amplitude = daya_bay_621d_capture_centre, ratio = 0.94
+  at amplitude = 0, ratio = 0.94
   assuming calibration.daya_bay_2012_rate_corrections, regime.daya_bay_2012_near_to_far_transfer
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence
@@ -140,7 +141,7 @@ compare overlapping_first_run: daya_bay_621d_capture_combined,
 -- The fitted amplitude retains the nGd lineage that overlaps the 2012 first run.
 compare fitted_overlap: fitted_capture.amplitude,
     daya_bay_2012_far_ratio ~ daya_bay_amplitude_and_rate
-  at amplitude = daya_bay_621d_capture_centre, ratio = 0.94
+  at amplitude = 0, ratio = 0.94
   assuming calibration.daya_bay_2012_rate_corrections, regime.daya_bay_2012_near_to_far_transfer
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence
