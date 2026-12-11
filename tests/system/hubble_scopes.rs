@@ -329,3 +329,27 @@ fn duality_replays_transparent_propagation_before_judging_an_added_tilt() {
     let tilt = &null.report.findings["std.cosmology.duality::duality_tilt"];
     assert_eq!(tilt.measures["chi2"], "841/225");
 }
+
+#[test]
+fn h0dn_baseline_tests_one_shared_expansion_history() {
+    let scope = "std.cosmology.expansion.h0dn";
+    let run = companion_audit(scope, "theory response extends flat_lcdm_h0dn {}");
+    assert_eq!(
+        run.report.audit_summary.unwrap().status,
+        AuditStatus::Contradicted
+    );
+    for block in ["h0dn_local", "early_cmb", "bao_desi_dr2"] {
+        assert_eq!(
+            run.report.findings[&format!("{scope}::{block}")]
+                .disposition
+                .class_key(),
+            "compared"
+        );
+    }
+    assert_eq!(
+        run.report.findings[&format!("{scope}::global_joint")]
+            .disposition
+            .class_key(),
+        "conflict"
+    );
+}

@@ -1637,10 +1637,10 @@
     },
     "std.cosmology.expansion.h0dn": {
       "path": "cosmology/expansion/h0dn.plumb",
-      "sha256": "8d41bf04d998efc6f5742026c52005bbe30b818074f2154a72d28a8cd6e0cf33",
-      "byte_length": 844,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "ce4e3767e9b48cea094b7071e26aaed325228c030c9e6843de629231faa2f6da",
+      "byte_length": 1121,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.lcdm",
         "std.astronomy.ladder.h0dn"
