@@ -374,6 +374,9 @@ Use `--json` for machine-readable CLI output. On `plumb check --json`, `plumb au
 | `plumb lean init <file.plumb> --claim <name> [--force]` | Scaffold a sidecar `.lean` proof file for a `by lean "..."` claim. |
 | `plumb cache status` | Show the private cache location, build ID, and cached entry counts. |
 | `plumb cache clean [--all]` | Clear cached certificates, scope packs, checked module results, and audit results (add `--all` to also clear cached Lean proof builds). |
+| `plumb data fetch [--all \| <module>...]` | Download and verify pinned standard-library data files into the local cache (`--all` fetches every file; naming modules or scopes fetches only their dependencies). |
+| `plumb data path` | Print the local content-addressed data cache directory (`--json` includes configured mirrors and cached totals). |
+| `plumb data clean` | Clear downloaded standard-library data files from the local cache. |
 | `plumb doctor [--lean]` | Show Plumb’s version. Use `--lean` for backend and cache diagnostics. The JSON report includes those diagnostics with either spelling. |
 | `plumb doc [topic \| module \| --all \| --search <q> \| --llms]` | Read or search the guide and print standard library modules. `plumb doc units` lists every unit with its std.core scale and authority. |
 | `plumb lsp` | Start the editor language server over standard input and output. See the [editor setup](../editors/README.md). |
@@ -396,6 +399,8 @@ Use `plumb show <scope>` for a scope's observations and budgets.
 - **`3`** means an internal or I/O execution error.
 
 Dense covariance checks can reuse an authenticated positive-definiteness certificate in your private cache, recording reused certificate keys in `certificate_memo_hits`. Repeated `plumb audit` runs with unchanged inputs, witness/fix files, lockfiles, flags, and Plumb build ID can also reuse an authenticated cached audit result to skip redundant consistency searches while emitting a deterministic receipt and report. Plumb also caches the checked claims and fits of each imported module. Editing comments, layout or the checks of the file you run reuses them, any other change checks them again, and cached results never change a verdict, receipt or report. Use `--no-cache` with `check`, `audit`, `goals`, `axioms`, `parity`, or `validate` to force a fresh uncached evaluation. Set `PLUMB_CACHE_DIR` to choose an owner-only cache directory outside the workspace, and use `plumb cache status` or `plumb cache clean` to inspect or clear it.
+
+Standard-library `.plumb` modules and `std/lock.json` ship inside the `plumb` binary, while raw standard-library data files are fetched on demand from `https://data.plumb-lang.sh/sha256/<hex>` (or any comma-separated `https://` / `file://` base listed in `PLUMB_DATA_MIRROR`) and cached under `<PLUMB_CACHE_DIR>/sha256/<hex>`. Every downloaded or cached file is verified against its exact byte length and SHA-256 pin in the embedded lockfile; a hash or length mismatch is a hard error, and plaintext `http://` mirrors are refused. Pass `--offline` (or set `PLUMB_OFFLINE=1`) to forbid network sockets: cached files and `file://` mirrors still work, and any missing data file fails with its path, hash, and the `plumb data fetch` command to populate it. To build an air-gapped mirror for an offline machine or compute cluster, run `PLUMB_CACHE_DIR=/mnt/usb/plumb-data plumb data fetch --all` and set `PLUMB_DATA_MIRROR=file:///mnt/usb/plumb-data` with `--offline`.
 
 A successful linear fit writes its emitted views under `body.emitted`. Each
 view includes named axes with roles and units, certified mean and statistical

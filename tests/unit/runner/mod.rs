@@ -5,6 +5,7 @@ mod lean;
 mod memo;
 
 mod tests {
+    use crate::support::fixtures::std_artifacts;
     use plumb::domain::ArtifactStore;
     use plumb::domain::{Disposition, RefusalReason};
     use plumb::evaluate::compare_receipts;
@@ -15,7 +16,6 @@ mod tests {
     use plumb::loader::load_program_with_lock_mode;
     use plumb::runner::*;
     use plumb::stdlib::EMBEDDED_STD;
-    use plumb::stdlib::EMBEDDED_STD_ARTIFACTS;
     use plumb::stdlib::EMBEDDED_STD_LOCK;
     use std::fs;
     use std::path::Path;
@@ -25,11 +25,12 @@ mod tests {
     const DESI_TABLE: &str = "data/desi_dr2_bao.table.json";
 
     fn write_embedded_std(root: &Path) {
-        let files = EMBEDDED_STD
-            .iter()
-            .map(|(_, path, text)| (path.strip_prefix("std/").unwrap(), text.as_bytes()))
-            .chain(EMBEDDED_STD_ARTIFACTS.iter().copied());
-        for (path, bytes) in files {
+        for &(_, path, text) in EMBEDDED_STD {
+            let path = root.join(path.strip_prefix("std/").unwrap());
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text.as_bytes()).unwrap();
+        }
+        for (path, bytes) in std_artifacts() {
             let path = root.join(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, bytes).unwrap();

@@ -60,6 +60,8 @@ struct CheckParams {
     #[serde(default)]
     no_cache: bool,
     #[serde(default)]
+    offline: bool,
+    #[serde(default)]
     out: Option<PathBuf>,
     #[serde(default)]
     force: bool,
@@ -98,6 +100,8 @@ struct AuditParams {
     #[serde(default)]
     no_cache: bool,
     #[serde(default)]
+    offline: bool,
+    #[serde(default)]
     out: Option<PathBuf>,
     #[serde(default)]
     force: bool,
@@ -121,6 +125,8 @@ struct GoalsParams {
     locked: bool,
     #[serde(default)]
     no_cache: bool,
+    #[serde(default)]
+    offline: bool,
 }
 
 #[derive(Deserialize)]
@@ -139,6 +145,8 @@ struct AxiomsParams {
     locked: bool,
     #[serde(default)]
     no_cache: bool,
+    #[serde(default)]
+    offline: bool,
 }
 
 #[derive(Deserialize)]
@@ -215,6 +223,7 @@ fn deny(statuses: &[String]) -> Result<Vec<DenyStatus>, String> {
 
 struct Server {
     cache: CheckCache,
+    offline: bool,
 }
 
 impl Server {
@@ -245,14 +254,23 @@ impl Server {
         let mut fresh = CheckCache::default();
         let (outcome, cached) = match request.method {
             Method::Check | Method::Audit => {
-                let (target, options, audit) = match check_request(&request.method, raw) {
-                    Ok(parts) => parts,
-                    Err(message) => return invalid(Some(id), "invalid_params", message),
-                };
+                let (target, options, audit, req_offline) =
+                    match check_request(&request.method, raw) {
+                        Ok(parts) => parts,
+                        Err(message) => return invalid(Some(id), "invalid_params", message),
+                    };
                 let cached = !options.no_cache;
                 let cache = if cached { &mut self.cache } else { &mut fresh };
                 (
-                    check_command(true, target, options, audit, &mut out, cache),
+                    check_command(
+                        true,
+                        self.offline || req_offline,
+                        target,
+                        options,
+                        audit,
+                        &mut out,
+                        cache,
+                    ),
                     cached,
                 )
             }
@@ -272,6 +290,7 @@ impl Server {
                     std: p.std,
                     locked: p.locked,
                     no_cache: p.no_cache,
+                    offline: self.offline || p.offline,
                 };
                 let outcome = goals_command(true, p.target, inspection, &mut out, cache);
                 (outcome, !p.no_cache)
@@ -287,6 +306,7 @@ impl Server {
                     std: p.std,
                     locked: p.locked,
                     no_cache: p.no_cache,
+                    offline: self.offline || p.offline,
                 };
                 let cache = if p.no_cache {
                     &mut fresh
@@ -342,8 +362,8 @@ impl Server {
 fn check_request(
     method: &Method,
     raw: Option<&RawValue>,
-) -> Result<(PathBuf, CheckOptions, Option<AuditArgs>), String> {
-    let (target, options, audit) = if let Method::Audit = method {
+) -> Result<(PathBuf, CheckOptions, Option<AuditArgs>, bool), String> {
+    let (target, options, audit, offline) = if let Method::Audit = method {
         let p: AuditParams = params(raw)?;
         backend_params(&p)?;
         let options = CheckOptions {
@@ -364,7 +384,7 @@ fn check_request(
             camb: p.camb.map(|path| (path, p.camb_sha256)),
             camb_template_sha256: p.camb_template_sha256,
         };
-        (p.target, options, Some(audit))
+        (p.target, options, Some(audit), p.offline)
     } else {
         let p: CheckParams = params(raw)?;
         let options = CheckOptions {
@@ -376,12 +396,12 @@ fn check_request(
             parent: p.parent,
             deny: deny(&p.deny)?,
         };
-        (p.target, options, None)
+        (p.target, options, None, p.offline)
     };
     if options.force && options.out.is_none() {
         return Err("`force` requires `out`".into());
     }
-    Ok((target, options, audit))
+    Ok((target, options, audit, offline))
 }
 
 /// The CLI's argument rules for the CLASS and CAMB backend options.
@@ -431,14 +451,19 @@ fn io_error(error: std::io::Error) -> (i32, String) {
     (3, error.to_string())
 }
 
-pub(super) fn run(worker: bool) -> Result<(), CliError> {
-    if worker { serve() } else { relay() }
+pub(super) fn run(worker: bool, offline: bool) -> Result<(), CliError> {
+    if worker {
+        serve(offline)
+    } else {
+        relay(offline)
+    }
 }
 
 /// Answers each request line in this process, holding the caches warm between requests.
-fn serve() -> Result<(), CliError> {
+fn serve(offline: bool) -> Result<(), CliError> {
     let mut server = Server {
         cache: CheckCache::in_memory(),
+        offline,
     };
     let mut input = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
@@ -466,9 +491,13 @@ struct Worker {
 }
 
 impl Worker {
-    fn start() -> Result<Self, CliError> {
+    fn start(offline: bool) -> Result<Self, CliError> {
         let exe = std::env::current_exe().map_err(io_error)?;
-        let mut child = Command::new(exe)
+        let mut cmd = Command::new(exe);
+        if offline {
+            cmd.arg("--offline");
+        }
+        let mut child = cmd
             .args(["serve", "--worker"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -503,8 +532,8 @@ impl Worker {
 }
 
 /// Relays request lines to a worker, replacing it with a fresh one whenever it dies.
-fn relay() -> Result<(), CliError> {
-    let mut worker = Worker::start()?;
+fn relay(offline: bool) -> Result<(), CliError> {
+    let mut worker = Worker::start(offline)?;
     let mut input = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
     let mut line = Vec::new();
@@ -519,7 +548,7 @@ fn relay() -> Result<(), CliError> {
         let response = match worker.ask(&line) {
             Some(response) => response,
             None => {
-                std::mem::replace(&mut worker, Worker::start()?).stop();
+                std::mem::replace(&mut worker, Worker::start(offline)?).stop();
                 let error = invalid(
                     echo_id(line.trim_ascii_end()),
                     "internal_error",

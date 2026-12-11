@@ -237,6 +237,7 @@ the observations of the deepest tier. Example: `examples/cosmology/derivation_to
 | `plumb compare <left.json> <right.json>` | Check that receipts use comparable observations, uncertainties and test conditions. |
 | `plumb fmt <file.plumb>` | Format a file in place. |
 | `plumb cache status\|clean [--all]` | Inspect or clear the private evaluation cache. |
+| `plumb data fetch [--all \| <module>...] \| path \| clean` | Prefetch, inspect, or clear cached standard-library data files (verified by SHA-256 against the embedded lockfile; pass `--offline` / `PLUMB_OFFLINE=1` for zero-network runs or `PLUMB_DATA_MIRROR` for `https://`/`file://` mirrors). |
 | `plumb lsp` | Start the editor language server for diagnostics, navigation and formatting. |
 | `plumb serve` | Keep one checker running: send `check`, `audit`, `goals`, `axioms` or `show` requests as JSON lines and get the `--json` output back for each. |
 

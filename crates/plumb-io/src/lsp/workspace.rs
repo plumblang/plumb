@@ -1,7 +1,10 @@
 use super::analysis::{Document, EditorDiagnostic, analyze, contains};
 use super::protocol::{Position, Range};
 use super::symbols::{Symbol, assumption_help, find_symbol, markdown_code, word_at};
-use crate::loader::{add_embedded_std_artifacts, locked_file, module_path_to_rel_file};
+use crate::loader::{
+    load_embedded_std_artifacts_for, locked_file, module_path_to_rel_file,
+    pin_embedded_std_artifacts,
+};
 use plumb_check::{MemoryStore, ParseCache};
 use plumb_domain::ArtifactStore;
 use plumb_domain::units::lookup_unit;
@@ -87,8 +90,7 @@ impl Workspace {
         let sources = std_modules();
         let mut artifacts = MemoryStore::default();
         let mut parses = ParseCache::default();
-        add_embedded_std_artifacts(&mut artifacts, &sources, &mut parses)
-            .map_err(io::Error::other)?;
+        pin_embedded_std_artifacts(&mut artifacts).map_err(io::Error::other)?;
         let docs = sources
             .into_iter()
             .map(|(name, source)| {
@@ -245,6 +247,16 @@ impl Workspace {
             disk: MemoryStore::default(),
             embedded: std_root.is_none().then_some(&self.embedded.artifacts),
         };
+        if std_root.is_none() {
+            let embedded_modules: BTreeSet<String> = dependencies
+                .iter()
+                .filter(|(_, dep)| matches!(dep.location, FileLocation::Embedded))
+                .map(|(name, _)| name.clone())
+                .collect();
+            if !embedded_modules.is_empty() {
+                let _ = load_embedded_std_artifacts_for(&mut store.disk, &embedded_modules);
+            }
+        }
         self.load_artifacts(
             root.as_deref(),
             std_root.as_deref(),

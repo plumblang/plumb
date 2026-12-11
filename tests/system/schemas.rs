@@ -418,8 +418,8 @@ theory model {
 
 #[test]
 fn shipped_covariances_are_symmetric_positive_definite() {
+    use crate::support::fixtures::std_artifacts;
     use plumb::evaluate::num::{ldlt_factor, q_from_str};
-    use plumb::stdlib::std_artifacts;
     use plumb::syntax::ir::MatrixArtifact;
 
     let mut checked = 0;

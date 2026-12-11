@@ -23,8 +23,10 @@ plumb-syntax.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+rustls.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
+ureq.workspace = true
 
 [build-dependencies]
 sha2.workspace = true

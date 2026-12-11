@@ -2679,7 +2679,7 @@ compare agreement : located ~ engine
         let search = SearchBudget::default().with_limit(cap, 2).unwrap();
         let mut store = MemoryStore::default();
         store.pin_path(plumb::stdlib::STD_ARTIFACT_SEAL, "");
-        for (path, bytes) in plumb::stdlib::std_artifacts() {
+        for (path, bytes) in crate::support::fixtures::std_artifacts() {
             store.insert_hashed(
                 format!("{}{path}", plumb::stdlib::STD_ARTIFACT_PREFIX),
                 bytes,

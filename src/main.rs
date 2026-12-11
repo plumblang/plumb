@@ -1,5 +1,6 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use plumb::evaluate::CheckerRegistry;
+use plumb::loader::{data_clean, data_fetch, data_path};
 use plumb::report::{
     render_axioms, render_compare_verdicts, render_goals, render_receipt_summary,
     render_terminal_summary, render_trace,
@@ -8,7 +9,7 @@ use plumb::runner::modules::CheckCache;
 use plumb::runner::{
     AuditSelection, BackendPin, BoltzmannPin, CambPin, CheckRun, RunOptions, RunnerError,
     cache_clean, cache_status, check_lock_dir, default_std_root, doc, load_receipt, lock_dir,
-    run_audit_in, run_check_in, run_compare, run_parity_with_lock_mode, validate_dir_with_cache,
+    run_audit_in, run_check_in, run_compare, run_parity_with_options, validate_dir_with_options,
     write_diagnostics_atomic,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
@@ -20,6 +21,23 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod serve;
+
+#[derive(Subcommand)]
+enum DataAction {
+    /// Download and verify content-addressed standard-library data files into the local cache.
+    Fetch {
+        /// Fetch every data artifact pinned in the embedded standard library.
+        #[arg(long, conflicts_with = "targets")]
+        all: bool,
+        /// Standard-library module or scope names whose data artifacts to fetch.
+        #[arg(value_name = "MODULE", required_unless_present = "all")]
+        targets: Vec<String>,
+    },
+    /// Show the standard-library data cache path, configured mirrors, and cached byte totals.
+    Path,
+    /// Remove downloaded standard-library data files from the local cache.
+    Clean,
+}
 
 #[derive(Subcommand)]
 enum CacheAction {
@@ -66,6 +84,9 @@ struct Cli {
     /// Emit machine-readable JSON on stdout (including static error reports).
     #[arg(long, global = true)]
     json: bool,
+    /// Disable network fetches for standard-library data (equivalent to `PLUMB_OFFLINE=1`).
+    #[arg(long, global = true)]
+    offline: bool,
 
     #[command(subcommand)]
     command: Commands,
@@ -383,6 +404,11 @@ enum Commands {
         #[command(subcommand)]
         action: CacheAction,
     },
+    #[command(about = "Fetch, locate, or clear cached standard-library data files")]
+    Data {
+        #[command(subcommand)]
+        action: DataAction,
+    },
     #[command(about = "Inspect installed verification backends")]
     Doctor {
         /// Include detailed Lean 4 / Lake toolchain and cache diagnostics in plain-text output.
@@ -466,9 +492,10 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
                     .then_some(())
                     .ok_or(CliError::Rendered(1, String::new()))
             }),
-        Commands::Serve { worker } => serve::run(worker),
+        Commands::Serve { worker } => serve::run(worker, cli.offline),
         Commands::Check { target, options } => check_command(
             cli.json,
+            cli.offline,
             target,
             options,
             None,
@@ -493,6 +520,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
             } = *camb_args;
             check_command(
                 cli.json,
+                cli.offline,
                 target,
                 options,
                 Some(AuditArgs {
@@ -524,6 +552,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
                 std,
                 locked,
                 no_cache,
+                offline: cli.offline,
             },
             &mut Out::Stdout,
             &mut CheckCache::default(),
@@ -542,7 +571,15 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
             points,
             std,
         } => parity_command(
-            cli.json, target, std, theory, scope, points, !no_cache, locked,
+            cli.json,
+            target,
+            std,
+            theory,
+            scope,
+            points,
+            !no_cache,
+            locked,
+            cli.offline,
         ),
         Commands::Fmt {
             targets,
@@ -677,6 +714,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
                 std,
                 locked,
                 no_cache,
+                offline: cli.offline,
             },
             obligation,
             &mut Out::Stdout,
@@ -725,7 +763,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
             let mut summaries = Vec::new();
             for root in roots {
                 summaries.push(
-                    validate_dir_with_cache(&root, !no_cache)
+                    validate_dir_with_options(&root, !no_cache, cli.offline)
                         .map_err(|e| (e.exit_code(), lock_error_message(&e, &root)))?,
                 );
             }
@@ -892,6 +930,52 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
                             report.removed_entries,
                             report.removed_bytes,
                             report.buckets_cleaned.join(",")
+                        );
+                    }
+                }
+            }
+            Ok(())
+        }
+        Commands::Data { action } => {
+            match action {
+                DataAction::Fetch { all, targets } => {
+                    let report = data_fetch(all, &targets, cli.offline, !cli.json)
+                        .map_err(|e| (e.exit_code(), e.to_string()))?;
+                    if cli.json {
+                        print_json(&report)?;
+                    } else {
+                        println!(
+                            "plumb data fetch ok  dir={}  requested={}  cached={}  fetched={} ({} bytes)",
+                            report.data_dir,
+                            report.requested,
+                            report.already_cached,
+                            report.fetched,
+                            report.fetched_bytes
+                        );
+                    }
+                }
+                DataAction::Path => {
+                    let report =
+                        data_path(cli.offline).map_err(|e| (e.exit_code(), e.to_string()))?;
+                    if cli.json {
+                        print_json(&report)?;
+                    } else {
+                        println!("{}", report.data_dir);
+                    }
+                }
+                DataAction::Clean => {
+                    let report = data_clean().map_err(|e| (e.exit_code(), e.to_string()))?;
+                    if cli.json {
+                        print_json(&report)?;
+                    } else if report.removed_entries == 0 {
+                        println!(
+                            "plumb data clean ok  dir={}  nothing to remove",
+                            report.data_dir
+                        );
+                    } else {
+                        println!(
+                            "plumb data clean ok  dir={}  removed_entries={}  removed_bytes={}",
+                            report.data_dir, report.removed_entries, report.removed_bytes
                         );
                     }
                 }
@@ -1470,6 +1554,7 @@ fn emit_static_error(
 
 fn check_command(
     json: bool,
+    offline: bool,
     target: PathBuf,
     args: CheckOptions,
     audit: Option<AuditArgs>,
@@ -1529,6 +1614,7 @@ fn check_command(
         parent: parent.as_deref(),
         cache: !no_cache,
         locked,
+        offline,
         force,
     };
     let checked = match &audit {
@@ -1589,6 +1675,7 @@ struct Inspection {
     std: Option<PathBuf>,
     locked: bool,
     no_cache: bool,
+    offline: bool,
 }
 
 impl Inspection {
@@ -1600,6 +1687,7 @@ impl Inspection {
             std_root: std.as_deref(),
             cache: !self.no_cache,
             locked: self.locked,
+            offline: self.offline,
             ..RunOptions::default()
         };
         if self.theory.is_some() || self.scope.is_some() {
@@ -1719,13 +1807,15 @@ fn parity_command(
     points: PathBuf,
     cache: bool,
     locked: bool,
+    offline: bool,
 ) -> Result<(), CliError> {
     require_plumb_file(&target).map_err(|e| (e.exit_code(), e.to_string()))?;
     let std = std.or_else(default_std_root);
     let std_root = std.as_deref();
-    let report =
-        run_parity_with_lock_mode(&target, std_root, &theory, &scope, &points, cache, locked)
-            .map_err(|e| (e.exit_code(), lock_error_message(&e, &target)))?;
+    let report = run_parity_with_options(
+        &target, std_root, &theory, &scope, &points, cache, locked, offline,
+    )
+    .map_err(|e| (e.exit_code(), lock_error_message(&e, &target)))?;
     if json {
         let payload = serde_json::to_string_pretty(&report).map_err(|e| (3, e.to_string()))?;
         println!("{payload}");

@@ -19,8 +19,10 @@ num-traits = "0.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["raw_value"] }
 sha2 = "0.10"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tempfile = "3.15"
 thiserror = "2.0"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
 plumb-check = { path = "crates/plumb-check" }
 plumb-domain = { path = "crates/plumb-domain" }
 plumb-evaluate = { path = "crates/plumb-evaluate" }

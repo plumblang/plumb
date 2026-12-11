@@ -9,6 +9,7 @@ mod camb_point;
 mod class_point;
 mod contours;
 mod cosmology_supersedes;
+mod data_cache;
 mod data_formats;
 mod docs;
 mod examples;

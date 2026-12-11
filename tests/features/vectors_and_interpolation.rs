@@ -1617,9 +1617,12 @@ claim capped_claim : {capped} < 2
 fn std_store() -> MemoryStore {
     let mut store = MemoryStore::default();
     store.pin_path(plumb::stdlib::STD_ARTIFACT_SEAL, "");
-    for (path, bytes) in plumb::stdlib::std_artifacts() {
+    let lock = plumb::loader::verify_embedded_std_lock().expect("valid embedded std lock");
+    let std_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("std");
+    for pin in lock.artifacts.values() {
+        let bytes = std::fs::read(std_dir.join(&pin.path)).expect("read std artifact");
         store.insert_hashed(
-            format!("{}{path}", plumb::stdlib::STD_ARTIFACT_PREFIX),
+            format!("{}{}", plumb::stdlib::STD_ARTIFACT_PREFIX, pin.path),
             bytes,
         );
     }

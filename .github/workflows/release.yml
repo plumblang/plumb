@@ -431,6 +431,13 @@ jobs:
           ' | LC_ALL=C sort > uploaded.sha256
           (cd release && sha256sum --binary -- *) | LC_ALL=C sort > expected.sha256
           diff -u expected.sha256 uploaded.sha256
+      - name: Upload standard-library data blobs to Cloudflare R2
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: python3 .github/scripts/upload-std-data.py
       - name: Attest release files
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
         with:

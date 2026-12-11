@@ -63,7 +63,7 @@ fn is_sha256_hex(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn configured_cache_root() -> Option<(PathBuf, Option<PathBuf>)> {
+pub(crate) fn configured_cache_root() -> Option<(PathBuf, Option<PathBuf>)> {
     let home =
         std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
     let root = std::env::var_os("PLUMB_CACHE_DIR")

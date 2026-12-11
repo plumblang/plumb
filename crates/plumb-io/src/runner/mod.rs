@@ -15,18 +15,17 @@ pub use memo::{
 
 use crate::evidence::{EvidenceError, ReceiptMetadata, build_receipt, write_receipt_atomic};
 use crate::loader::{
-    LoadedProgram, LoaderError, Lockfile, VerifiedLibrary, check_lockfile_up_to_date, embedded_std,
-    find_workspace_root_for_file, load_and_verify_lockfile, load_audit_program,
-    load_audit_program_in, load_program_in, write_lockfile_atomic,
+    DataConfig, LoadedProgram, LoaderError, Lockfile, VerifiedLibrary, check_lockfile_up_to_date,
+    embedded_std, find_workspace_root_for_file, load_and_verify_lockfile, load_audit_program_in,
+    load_program_in, verify_embedded_std_lock, write_lockfile_atomic,
 };
 use plumb_check::Report;
 use plumb_check::module_cache::ReplaySession;
-use plumb_domain::ArtifactStore;
 use plumb_domain::json::{StrictJsonError, parse_json_strict};
 use plumb_domain::{ComparisonVerdict, ExecutionState, Receipt};
 use plumb_evaluate::compare_receipts;
 use plumb_report::render_markdown;
-use plumb_stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, EMBEDDED_STD_LOCK};
+use plumb_stdlib::{EMBEDDED_STD, EMBEDDED_STD_LOCK};
 use plumb_syntax::ast::ItemKind;
 use plumb_syntax::diag::{Diagnostic, Severity, render as render_diag};
 use plumb_syntax::span::SourceFile;
@@ -269,6 +268,7 @@ pub struct RunOptions<'a> {
     pub fix: Option<&'a Path>,
     pub cache: bool,
     pub locked: bool,
+    pub offline: bool,
     pub force: bool,
 }
 
@@ -282,6 +282,7 @@ impl Default for RunOptions<'_> {
             fix: None,
             cache: true,
             locked: false,
+            offline: false,
             force: false,
         }
     }
@@ -307,6 +308,7 @@ pub fn run_check_in(
         std_root,
         out_dir,
         locked,
+        offline,
         force,
         ..
     } = options;
@@ -322,7 +324,7 @@ pub fn run_check_in(
     }
     let predecessor = load_parent(options.parent)?;
     prepare_embedded_std(target, options.cache)?;
-    let mut loaded = load_program_in(target, std_root, locked, cache.artifacts())?;
+    let mut loaded = load_program_in(target, std_root, locked, offline, cache.artifacts())?;
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
     let certificates = cache.certificates();
     let warm = memo::WarmMemo {
@@ -395,13 +397,20 @@ fn audit_in(
         std_root,
         out_dir,
         locked,
+        offline,
         force,
         ..
     } = options;
     let predecessor = load_parent(options.parent)?;
     prepare_embedded_std(target, options.cache)?;
-    let mut loaded =
-        load_audit_program_in(target, std_root, selection.scope, locked, cache.artifacts())?;
+    let mut loaded = load_audit_program_in(
+        target,
+        std_root,
+        selection.scope,
+        locked,
+        offline,
+        cache.artifacts(),
+    )?;
     let entry = loaded.parses.get(&loaded.entry_file);
     let (theory, scope) = select_audit(target, &loaded.entry_file, &entry, &selection)?;
     let scope = scope.as_ref();
@@ -874,6 +883,14 @@ pub fn validate_dir(root: &Path) -> Result<ValidationSummary, RunnerError> {
 }
 
 pub fn validate_dir_with_cache(root: &Path, cache: bool) -> Result<ValidationSummary, RunnerError> {
+    validate_dir_with_options(root, cache, false)
+}
+
+pub fn validate_dir_with_options(
+    root: &Path,
+    cache: bool,
+    offline: bool,
+) -> Result<ValidationSummary, RunnerError> {
     if !root.exists() {
         return Err(RunnerError::Validation(format!(
             "validation root `{}` does not exist",
@@ -891,6 +908,53 @@ pub fn validate_dir_with_cache(root: &Path, cache: bool) -> Result<ValidationSum
         let embedded = embedded_std()?;
         verified.store.extend_from(&embedded.store);
         verified.parses.extend_from(&embedded.parses);
+        let mut std_pending = std::collections::BTreeSet::new();
+        for pin in verified.lockfile.modules.values() {
+            for imp in &pin.imports {
+                if plumb_stdlib::is_std_module(imp) {
+                    std_pending.insert(imp.clone());
+                }
+            }
+        }
+        for source in verified.modules.values() {
+            let parsed = verified.parses.get(source);
+            for item in &parsed.module.items {
+                if let ItemKind::Audit { scope, .. } = &item.kind {
+                    let scope_name = scope.dotted();
+                    for (name, std_file) in &embedded.modules {
+                        let std_mod = verified.parses.get(std_file);
+                        if std_mod.module.items.iter().any(|i| {
+                            matches!(&i.kind, ItemKind::Scope { name, .. } if name.dotted() == scope_name)
+                        }) {
+                            std_pending.insert(name.clone());
+                        }
+                    }
+                }
+            }
+        }
+        let mut needed_std = std::collections::BTreeSet::new();
+        while let Some(name) = std_pending.pop_first() {
+            if !needed_std.insert(name.clone()) {
+                continue;
+            }
+            if let Some(pin) = embedded.lock.modules.get(&name) {
+                for imp in &pin.imports {
+                    if plumb_stdlib::is_std_module(imp) {
+                        std_pending.insert(imp.clone());
+                    }
+                }
+            }
+        }
+        if !needed_std.is_empty() {
+            let data_config = DataConfig::from_env(offline)?;
+            embedded.load_artifacts_for_modules(
+                &needed_std,
+                &mut verified.store,
+                &data_config,
+                "plumb data fetch --all",
+                true,
+            )?;
+        }
         let mut library = embedded.modules.clone();
         library.extend(verified.modules.clone());
         library
@@ -1012,31 +1076,29 @@ pub fn verify_embedded_std_parity(verified: &VerifiedLibrary) -> Result<(), Runn
             )));
         }
     }
+    let embedded_lock = verify_embedded_std_lock()?;
     let disk_artifacts: BTreeMap<_, _> = verified
         .lockfile
         .artifacts
         .values()
-        .map(|pin| (pin.path.as_str(), pin.sha256.as_str()))
+        .map(|pin| (pin.path.as_str(), (pin.sha256.as_str(), pin.byte_length)))
         .collect();
-    for &(path, bytes) in EMBEDDED_STD_ARTIFACTS {
-        let Some(sha256) = disk_artifacts.get(path) else {
+    for (path, embedded_pin) in &embedded_lock.artifacts {
+        let Some(&(sha256, byte_length)) = disk_artifacts.get(path.as_str()) else {
             return Err(RunnerError::Validation(format!(
                 "embedded std artifact `{path}` is missing from on-disk `std/` lockfile"
             )));
         };
-        if verified.store.bytes(sha256) != Some(bytes) {
+        if sha256 != embedded_pin.sha256 || byte_length != embedded_pin.byte_length {
             return Err(RunnerError::Validation(format!(
-                "on-disk std artifact `{path}` differs from embedded `crates/plumb-stdlib/src/lib.rs`"
+                "on-disk std artifact `{path}` differs from embedded `std/lock.json`"
             )));
         }
     }
     for path in disk_artifacts.keys() {
-        if !EMBEDDED_STD_ARTIFACTS
-            .iter()
-            .any(|(embedded, _)| embedded == path)
-        {
+        if !embedded_lock.artifacts.contains_key(*path) {
             return Err(RunnerError::Validation(format!(
-                "on-disk std artifact `{path}` is not registered in `crates/plumb-stdlib/src/lib.rs`"
+                "on-disk std artifact `{path}` is not registered in embedded `std/lock.json`"
             )));
         }
     }
@@ -1272,6 +1334,7 @@ pub fn run_parity_with_cache(
     run_parity_with_lock_mode(target, std_root, theory, scope, points_path, cache, false)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn run_parity_with_lock_mode(
     target: &Path,
     std_root: Option<&Path>,
@@ -1281,8 +1344,31 @@ pub fn run_parity_with_lock_mode(
     cache: bool,
     locked: bool,
 ) -> Result<ParityReport, RunnerError> {
+    run_parity_with_options(
+        target,
+        std_root,
+        theory,
+        scope,
+        points_path,
+        cache,
+        locked,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_parity_with_options(
+    target: &Path,
+    std_root: Option<&Path>,
+    theory: &str,
+    scope: &str,
+    points_path: &Path,
+    cache: bool,
+    locked: bool,
+    offline: bool,
+) -> Result<ParityReport, RunnerError> {
     prepare_embedded_std(target, cache)?;
-    let mut loaded = load_audit_program(target, std_root, Some(scope), locked)?;
+    let mut loaded = load_audit_program_in(target, std_root, Some(scope), locked, offline, None)?;
     let disk = memo::DiskMemo::open(&loaded.workspace_root, cache);
     let warm = memo::WarmMemo::disk(disk.as_ref());
     let memo = warm.session();

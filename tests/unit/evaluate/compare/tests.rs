@@ -290,8 +290,9 @@ fn shipped_axis_coordinates_parse() {
         include_str!("../../../../examples/data/sn.axes.json"),
         include_str!("../../../../examples/data/synthetic_flux.axes.json"),
     ];
+    let std_art = crate::support::fixtures::std_artifacts();
     let units = plumb::syntax::resolve::resolve_modules(&[]).0.units;
-    for text in plumb::stdlib::EMBEDDED_STD_ARTIFACTS
+    for text in std_art
         .iter()
         .filter(|(name, _)| name.ends_with("axes.json"))
         .map(|(_, bytes)| std::str::from_utf8(bytes).unwrap())

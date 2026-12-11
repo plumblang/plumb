@@ -12,6 +12,24 @@ pub fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
+pub fn std_dir() -> PathBuf {
+    repo_root().join("std")
+}
+
+/// Every standard-library artifact pinned in `std/lock.json`, read from on-disk `std/`.
+pub fn std_artifacts() -> BTreeMap<String, Vec<u8>> {
+    let lock = plumb::loader::verify_embedded_std_lock().expect("HARNESS: valid embedded std lock");
+    let root = std_dir();
+    lock.artifacts
+        .values()
+        .map(|pin| {
+            let bytes = fs::read(root.join(&pin.path))
+                .unwrap_or_else(|e| panic!("HARNESS: cannot read std/{}: {e}", pin.path));
+            (pin.path.clone(), bytes)
+        })
+        .collect()
+}
+
 pub fn examples_dir() -> PathBuf {
     repo_root().join("examples")
 }

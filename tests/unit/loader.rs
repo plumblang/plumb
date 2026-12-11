@@ -1,10 +1,10 @@
 mod tests {
+    use crate::support::fixtures::std_artifacts;
     use plumb::domain::ArtifactStore;
     use plumb::domain::json::StrictJsonError;
     use plumb::evidence::sha256_hex;
     use plumb::loader::*;
     use plumb::stdlib::EMBEDDED_STD;
-    use plumb::stdlib::EMBEDDED_STD_ARTIFACTS;
     use plumb::stdlib::EMBEDDED_STD_LOCK;
     use plumb::stdlib::STD_FILE_ID_BASE as STD_FILE_ID;
     use plumb::syntax::span::FileId;
@@ -139,16 +139,16 @@ mod tests {
         for &(_, path, text) in EMBEDDED_STD {
             write(dir.path(), path, text.as_bytes());
         }
-        for &(path, bytes) in EMBEDDED_STD_ARTIFACTS {
-            write(&root, path, bytes);
+        for (path, bytes) in std_artifacts() {
+            write(&root, &path, &bytes);
         }
         write(&root, STD_LOCK, EMBEDDED_STD_LOCK.as_bytes());
         (dir, root)
     }
 
-    fn json_artifact() -> (&'static str, &'static [u8]) {
-        *EMBEDDED_STD_ARTIFACTS
-            .iter()
+    fn json_artifact() -> (String, Vec<u8>) {
+        std_artifacts()
+            .into_iter()
             .find(|(path, _)| path.ends_with(".table.json"))
             .unwrap()
     }
@@ -180,18 +180,35 @@ mod tests {
             assert!(Arc::ptr_eq(&parsed, &b.get(source)), "{name}");
             assert!(Arc::ptr_eq(&parsed, &disk.parses.get(&disk.modules[name])));
         }
-        for sha256 in embedded
+        // `std.core` needs no data artifacts, so lazy loading keeps blobs empty until used.
+        assert!(
+            first
+                .store
+                .path_pins()
+                .values()
+                .filter(|s| !s.is_empty())
+                .all(|s| first.store.shared_bytes(s).is_none())
+        );
+
+        // Loading a module with std data artifacts shares the exact verified `Arc<[u8]>` blobs
+        // across repeated loads and on-disk std verification.
+        let bao_entry = write(
+            workspace.path(),
+            "bao.plumb",
+            b"import std.cosmology.lss.desi_dr2_bao\n",
+        );
+        let bao_first = load_program(&bao_entry, None, None).unwrap();
+        let bao_second = load_program(&bao_entry, None, None).unwrap();
+        let disk_after = load_and_verify_lockfile(&root, STD_LOCK).unwrap();
+        let desi_sha = embedded
             .store
-            .path_pins()
-            .values()
-            .filter(|s| !s.is_empty())
-        {
-            let blob = embedded.store.shared_bytes(sha256).unwrap();
-            assert!(embedded.store.digest_verified(sha256));
-            for store in [&first.store, &second.store, &disk.store] {
-                assert!(Arc::ptr_eq(blob, store.shared_bytes(sha256).unwrap()));
-                assert!(store.digest_verified(sha256));
-            }
+            .sha256_for_path("std::data/desi_dr2_bao.table.json")
+            .unwrap();
+        let blob = bao_first.store.shared_bytes(desi_sha).unwrap();
+        assert!(bao_first.store.digest_verified(desi_sha));
+        for store in [&bao_second.store, &disk_after.store] {
+            assert!(Arc::ptr_eq(blob, store.shared_bytes(desi_sha).unwrap()));
+            assert!(store.digest_verified(desi_sha));
         }
     }
 
@@ -211,6 +228,8 @@ mod tests {
             LoaderError::ModuleHashMismatch { path, .. } if path.ends_with("core.plumb")
         ));
         let (artifact, bytes) = json_artifact();
+        let artifact = artifact.as_str();
+        let bytes = bytes.as_slice();
         let mut lock: Lockfile = serde_json::from_str(EMBEDDED_STD_LOCK).unwrap();
         lock.artifacts.get_mut(artifact).unwrap().sha256 = sha256_hex(b"");
         write(&root, STD_LOCK, &serde_json::to_vec(&lock).unwrap());

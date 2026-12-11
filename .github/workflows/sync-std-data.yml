@@ -1,0 +1,50 @@
+name: Sync std data to R2
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'std/lock.json'
+      - 'std/data/**'
+      - 'std/math/proofs/**'
+      - '.github/scripts/upload-std-data.py'
+      - '.github/workflows/sync-std-data.yml'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Verify std/lock.json against R2 without uploading
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-std-data
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    name: Upload pinned std artifacts to R2
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test uploader script
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_upload_std_data.py'
+      - name: Upload missing sha256 blobs to Cloudflare R2
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [[ "$DRY_RUN" == true ]]; then
+            python3 .github/scripts/upload-std-data.py --dry-run
+          else
+            python3 .github/scripts/upload-std-data.py
+          fi
