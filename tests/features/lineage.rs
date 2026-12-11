@@ -104,6 +104,39 @@ fn member(receipt: &mut Receipt) -> &mut AuditObservation {
 }
 
 #[test]
+fn named_audits_bind_their_published_fit_even_when_the_operator_omits_it() {
+    let mut trial = audit(10, true);
+    trial.body.audit_summary.as_mut().unwrap().experiment =
+        Some(plumb::domain::verdict::ExperimentRecord {
+            name: "published_point".into(),
+            theory: "trial".into(),
+            free_parameters: Default::default(),
+            witness_sha256: None,
+            published_fit: Some("point".into()),
+        });
+    let result = study().analyze(&trial, None, None).unwrap();
+    assert_eq!(result.fit_id.as_deref(), Some("point"));
+    assert!(study().analyze(&trial, None, Some("other")).is_err());
+    trial
+        .body
+        .audit_summary
+        .as_mut()
+        .unwrap()
+        .experiment
+        .as_mut()
+        .unwrap()
+        .published_fit = None;
+    assert!(study().analyze(&trial, None, Some("point")).is_err());
+    assert!(
+        study()
+            .analyze(&trial, None, None)
+            .unwrap()
+            .fit_id
+            .is_none()
+    );
+}
+
+#[test]
 fn study_is_standalone_contextual_and_has_no_referee_authority() {
     let pass = audit(0, true);
     assert_eq!(

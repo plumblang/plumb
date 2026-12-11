@@ -453,7 +453,9 @@ Use a control with the same standard library lock. A core contained in one
 control core is a `control_tension`. Any other common observation or family
 gives `shares_control_data`. An outside result needs at least one control core
 and complete review of all control cores. Without a control the relation is
-`unknown`. Omit `--fit` for an unpublished point.
+`unknown`. For a named audit, `lineage` reads the published fit directly
+from the experiment in the receipt. An explicit `--fit` must agree with
+that declaration. For an unnamed audit, omit `--fit` for an unpublished point.
 
 Only a core outside both gets `unrelated_to_fit_and_control: true`.
 An undecided result is `null`. Plumb records the citation without fetching

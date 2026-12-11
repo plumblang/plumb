@@ -233,6 +233,24 @@ impl Study {
         control: Option<&Receipt>,
         fit_id: Option<&str>,
     ) -> Result<Analysis, String> {
+        let fit_id = match receipt
+            .body
+            .audit_summary
+            .as_ref()
+            .and_then(|summary| summary.experiment.as_ref())
+        {
+            Some(case) => {
+                let declared = case.published_fit.as_deref();
+                if fit_id.is_some() && fit_id != declared {
+                    return Err(format!(
+                        "the fit must match the published fit declared by audit `{}`",
+                        case.name
+                    ));
+                }
+                declared
+            }
+            None => fit_id,
+        };
         let fit = fit_id
             .map(|id| {
                 self.fits
