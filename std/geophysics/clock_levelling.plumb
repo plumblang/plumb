@@ -60,14 +60,24 @@ measurement skytree_gravimeter_mean: skytree.mean_gravity {
   assuming calibration.skytree_endpoint_gravity
 }
 
-def skytree_potential_centre = skytree_path_mean_gravity * skytree_clock_week_height
+def skytree_nominal_gravity =
+    skytree_path_mean_gravity
+    fixed from skytree_gravimeter_mean
+    assuming stat.skytree_survey_gaussian_summary
+
+def skytree_nominal_height =
+    skytree_clock_week_height
+    fixed from skytree_survey_height
+    assuming stat.skytree_survey_gaussian_summary
+
+def skytree_potential_centre = skytree_nominal_gravity * skytree_nominal_height
 
 -- Expand g_mean * height about the surveyed centres. The omitted product of a 1-sigma
 -- height and a 1-sigma gravity perturbation is 3.12e-7 m²/s².
 inference skytree_survey_potential: skytree.potential_step {
   value skytree_potential_centre
-      + skytree_path_mean_gravity * (skytree_survey_height - skytree_clock_week_height)
-      + skytree_clock_week_height * (skytree_gravimeter_mean - skytree_path_mean_gravity)
+      + skytree_nominal_gravity * (skytree_survey_height - skytree_nominal_height)
+      + skytree_nominal_height * (skytree_gravimeter_mean - skytree_nominal_gravity)
   assuming regime.skytree_terrestrial_weak_field
 }
 

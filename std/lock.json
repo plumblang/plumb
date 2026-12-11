@@ -2317,10 +2317,10 @@
     },
     "std.geophysics.clock_levelling": {
       "path": "geophysics/clock_levelling.plumb",
-      "sha256": "a2483d0fde56a16646dbeb3dfa8db346e791d01af1ba1f0e0dc4b1ac8cd0ab74",
-      "byte_length": 6197,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "451f781edecf5f8a89496e5f26808632224ef345c8ff8a5d7cb3b5ae32465f2d",
+      "byte_length": 6479,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.gravity.weak_field"
       ],
