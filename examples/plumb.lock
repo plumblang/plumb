@@ -2865,10 +2865,10 @@
     },
     "plasma.qtn_density": {
       "path": "plasma/qtn_density.plumb",
-      "sha256": "c5aac37f2f5ae5048dda0db9cd9d899e05b87b4f8c32c3e7557ae1d808cc072d",
-      "byte_length": 6376,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "68b925d3161704e5a82df844bd4d73444026efec59193d436ae3478d2bfd9e6a",
+      "byte_length": 6396,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.plasma.qtn_density",
         "std.plasma.solar_wind"

@@ -143,9 +143,10 @@ inference psp_nov04_mass_trial: psp_qtn.ion_mass_density {
   derived from psp_spc_qtn_nov04_interior
 }
 
+-- A trial plasma, independent of either measured mean.
 theory psp_nov04_paired_number_densities {
-  predict psp_qtn.electron_number_density = psp_qtn_nov04_interior_mean
-  predict psp_qtn.proton_number_density = psp_spc_nov04_interior_mean
+  predict psp_qtn.electron_number_density = 300 cm^-3
+  predict psp_qtn.proton_number_density = 250 cm^-3
 }
 
 compare qtn_mass_without_composition_grant: psp_nov04_mass_trial ~ psp_nov04_paired_number_densities
