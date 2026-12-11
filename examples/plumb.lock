@@ -1839,10 +1839,10 @@
     },
     "fluids.oscillatory_rheology": {
       "path": "fluids/oscillatory_rheology.plumb",
-      "sha256": "715ac39ec8c17c445a613bf6ddbe1f960cebba7dcaea5976b7201a0d39f609ec",
-      "byte_length": 6819,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "1bb79b5d6f4a9c81ab28d500939583d96c3b68425d1b0ea32e2a4f48819439a2",
+      "byte_length": 7018,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.fluids.oscillatory_rheology",
         "std.materials.polymer_rheology"
