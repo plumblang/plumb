@@ -512,33 +512,11 @@ impl<'a> Kernel<'a> {
         if masked.is_empty() {
             return false;
         }
-        let mut measured = BTreeSet::new();
-        for obs in operands {
-            for o in std::iter::once(*obs).chain(self.upstream_closure(obs)) {
-                for stage in &o.stages {
-                    let (expr, local) = match &stage.node {
-                        Stage::Value(e) => (e, None),
-                        Stage::Transform { var, body } => (body, Some(var.text.as_str())),
-                        _ => continue,
-                    };
-                    measured
-                        .extend(expr_data_leaves(self.prog, expr, local.as_slice()).into_keys());
-                }
-            }
-        }
-        masked
-            .keys()
-            .filter(|m| {
-                !matches!(
-                    m,
-                    crate::graph::DataLeaf::Opaque { .. }
-                        | crate::graph::DataLeaf::LiteralOrigin {
-                            kind: crate::graph::LiteralOriginKind::Lineage,
-                            ..
-                        }
-                )
-            })
-            .any(|m| measured.iter().any(|v| m.overlaps(v)))
+        operands.iter().any(|obs| {
+            crate::graph::observed_leaves(self.prog, &obs.name)
+                .outcome_leaves()
+                .any(|v| masked.keys().any(|m| m.overlaps(&v)))
+        })
     }
 
     fn value_upstreams(&self, e: &Expr) -> Vec<&'a ResolvedObservable> {

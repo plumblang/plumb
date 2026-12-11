@@ -1,7 +1,7 @@
 use super::*;
 use crate::num::q_from_str;
 use num_traits::Zero;
-use plumb_domain::verdict::{AuditObservation, ObservationLineage};
+use plumb_domain::verdict::{AuditObservation, ObservationLineage, SelectionLineage};
 
 #[derive(Default)]
 #[doc(hidden)]
@@ -87,6 +87,69 @@ fn qualified(module: &str, name: &str) -> String {
     }
 }
 
+fn selected_tables(
+    tables: BTreeMap<TableOrigin, TableIdentity>,
+) -> BTreeMap<String, Option<BTreeSet<String>>> {
+    tables
+        .into_iter()
+        .map(|(origin, table)| {
+            let name = match origin {
+                TableOrigin::Artifact(sha) => format!("sha256:{sha}"),
+                TableOrigin::Literal((module, name)) => qualified(&module, &name),
+            };
+            (
+                name,
+                table
+                    .whole
+                    .is_none()
+                    .then(|| table.columns.into_keys().collect()),
+            )
+        })
+        .collect()
+}
+
+fn selections(
+    program: &ElaboratedProgram,
+    name: &str,
+    canonical: &impl Fn(&str) -> String,
+) -> Vec<SelectionLineage> {
+    let mut result = Vec::new();
+    let p = &program.resolved;
+    let Some(obs) = p.observables.get(name) else {
+        return result;
+    };
+    for stage in &obs.stages {
+        let Stage::Select { mode, predicate } = &stage.node else {
+            continue;
+        };
+        let mut steps = Vec::new();
+        expr_steps(p, predicate, Lexical::default(), &["x"], true, &mut steps);
+        let mut walk = Leaves::new(program);
+        let mut inputs = BTreeSet::new();
+        walk.run(steps, |source| {
+            inputs.insert(canonical(source));
+        });
+        for leaf in walk.out.leaves.into_keys() {
+            if let DataLeaf::LiteralOrigin { module, name, .. } = leaf {
+                inputs.insert(qualified(&module, &name));
+            }
+        }
+        inputs.extend(walk.out.conventions);
+        inputs.extend(walk.out.fits);
+        result.push(SelectionLineage {
+            observable: canonical(name),
+            predicate: format!(
+                "{} {}",
+                plumb_syntax::parser::select_spelling(*mode),
+                plumb_syntax::parser::expr_text(predicate, 0)
+            ),
+            inputs,
+            tables: selected_tables(walk.out.tables),
+        });
+    }
+    result
+}
+
 pub fn audit_observation(program: &ElaboratedProgram, path: &Path) -> AuditObservation {
     let name = path.dotted();
     let canonical = |key: &str| {
@@ -98,9 +161,12 @@ pub fn audit_observation(program: &ElaboratedProgram, path: &Path) -> AuditObser
         _ => canonical(&name),
     };
     let mut origins = BTreeSet::new();
+    let mut selection_inputs = Vec::new();
     let mut walk = Leaves::new(program);
     walk.observable(&name, |upstream| {
-        origins.insert(canonical(upstream));
+        if origins.insert(canonical(upstream)) {
+            selection_inputs.extend(selections(program, upstream, &canonical));
+        }
     });
     origins.remove(&symbol);
     let identity = walk.out;
@@ -127,23 +193,7 @@ pub fn audit_observation(program: &ElaboratedProgram, path: &Path) -> AuditObser
             _ => {}
         }
     }
-    let tables = identity
-        .tables
-        .into_iter()
-        .map(|(origin, table)| {
-            let name = match origin {
-                TableOrigin::Artifact(sha) => format!("sha256:{sha}"),
-                TableOrigin::Literal((module, name)) => qualified(&module, &name),
-            };
-            (
-                name,
-                table
-                    .whole
-                    .is_none()
-                    .then(|| table.columns.into_keys().collect()),
-            )
-        })
-        .collect();
+    let tables = selected_tables(identity.tables);
     let releases = identity
         .releases
         .into_iter()
@@ -175,6 +225,7 @@ pub fn audit_observation(program: &ElaboratedProgram, path: &Path) -> AuditObser
         name,
         symbol,
         lineage: ObservationLineage {
+            selections: selection_inputs,
             origins,
             tags,
             definitions,
@@ -189,6 +240,24 @@ pub fn audit_observation(program: &ElaboratedProgram, path: &Path) -> AuditObser
 }
 
 impl Identity {
+    pub(crate) fn outcome_leaves(self) -> impl Iterator<Item = DataLeaf> {
+        self.leaves.into_keys().filter(move |key| match key {
+            DataLeaf::LiteralOrigin {
+                kind: LiteralOriginKind::Definition,
+                module,
+                name,
+            } => self
+                .empirical_definitions
+                .contains(&(module.clone(), name.clone())),
+            DataLeaf::LiteralOrigin {
+                kind: LiteralOriginKind::Lineage,
+                ..
+            }
+            | DataLeaf::Opaque { .. } => false,
+            _ => true,
+        })
+    }
+
     pub fn convention(&mut self, (module, name): SymbolId) {
         self.conventions.insert(qualified(&module, &name));
     }

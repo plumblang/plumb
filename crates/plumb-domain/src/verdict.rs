@@ -200,7 +200,18 @@ impl Disposition {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct SelectionLineage {
+    pub observable: String,
+    pub predicate: String,
+    pub inputs: BTreeSet<String>,
+    pub tables: BTreeMap<String, Option<BTreeSet<String>>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ObservationLineage {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub selections: Vec<SelectionLineage>,
     pub origins: BTreeSet<String>,
     pub tags: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]

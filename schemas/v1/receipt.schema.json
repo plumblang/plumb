@@ -216,6 +216,20 @@
           "properties": {
             "origins": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
             "definitions": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+            "selections": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["observable", "predicate", "inputs", "tables"],
+                "properties": {
+                  "observable": {"type": "string"},
+                  "predicate": {"type": "string"},
+                  "inputs": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+                  "tables": {"$ref": "#/$defs/identity_selections"}
+                }
+              }
+            },
             "prediction_inputs": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
             "conventions": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
             "fits": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},

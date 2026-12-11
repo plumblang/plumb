@@ -286,3 +286,105 @@ compare pair: left, right ~ control
     );
     assert_eq!(report.findings["pair"].measures["chi2"], "2");
 }
+
+#[test]
+fn masking_uses_outcomes_without_treating_theory_inputs_as_data() {
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+def setting = 3
+def measured = 4
+measurement sample: lab.signal = measured +- 1
+prediction reference: lab.signal = setting +- 1 {
+  derived from benchmark.response_at_setting
+}
+inference residual: lab.signal {
+  value sample - reference
+  select mask covariate setting > 0
+}
+inference biased: lab.signal {
+  value sample - reference
+  select mask covariate measured > 0
+}
+theory model {
+  predict lab.signal = setting - 3
+}
+compare selected: residual ~ model
+  accept chi2 <= 9
+  by gaussian_ldlt
+compare biased_choice: biased ~ model
+  accept chi2 <= 9
+  by gaussian_ldlt
+"#,
+    );
+    assert_eq!(report.findings["selected"].measures["chi2"], "1/2");
+    assert!(matches!(
+        report.findings["biased_choice"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::UnconsumedBias,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn the_receipt_distinguishes_selected_data_from_the_selection_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for (name, bytes) in [
+        (
+            "candidate.plumb",
+            r#"theory candidate {
+  predict lab.signal = 0
+}
+audit candidate against frozen
+"#,
+        ),
+        (
+            "referee.plumb",
+            r#"role lab.signal: Dimensionless
+artifact rows_axis: Axes from "rows.json"
+artifact series: CSV[Dimensionless,Dimensionless] layout table labels "id" from "vals.csv" axes rows_axis
+def cut = 0
+measurement selected: Vector[rows_axis, Dimensionless] {
+  value series["reading"]
+  select mask covariate series["mask"] > cut
+  noise gaussian(sigma = 1)
+}
+scope frozen { check result: selected accept chi2 <= 9 }
+"#,
+        ),
+        (
+            "rows.json",
+            r#"{"schema_version": "plumb.axis_manifest/v1", "id": "rows", "items": [{"id": "a", "role": "lab.signal", "unit": "1", "coordinate": ""}, {"id": "b", "role": "lab.signal", "unit": "1", "coordinate": ""}]}"#,
+        ),
+        (
+            "vals.csv",
+            r#"id,reading,mask
+a,1,1
+b,10,0
+"#,
+        ),
+    ] {
+        fs::write(root.join(name), bytes).unwrap();
+    }
+    plumb::runner::lock_dir(root).unwrap();
+    let result = run_check(
+        &root.join("candidate.plumb"),
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap();
+    let finding = &result.report.findings["frozen::result"];
+    assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+    let lineage = &finding.observed[0].lineage;
+    let selection = &lineage.selections[0];
+    assert!(selection.predicate.contains("cut"), "{selection:?}");
+    assert!(selection.inputs.iter().any(|id| id.ends_with("cut")));
+    let (source, values) = lineage.tables.first_key_value().unwrap();
+    assert!(values.as_ref().unwrap().contains("reading"));
+    assert!(!values.as_ref().unwrap().contains("mask"));
+    assert!(selection.tables[source].as_ref().unwrap().contains("mask"));
+}

@@ -12,7 +12,7 @@ pub(super) fn layer_spelling(layer: Layer) -> &'static str {
     }
 }
 
-pub(super) fn select_spelling(mode: SelectMode) -> &'static str {
+pub fn select_spelling(mode: SelectMode) -> &'static str {
     match mode {
         SelectMode::ModelCoordinate => "model coordinate",
         SelectMode::MaskCovariate => "mask covariate",
