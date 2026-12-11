@@ -154,23 +154,17 @@ claim srm2490_common_gain_fits_shape: srm2490_lower_steady_viscosity_1
   expect conflict exact_witness
   by exact_rational
 
-theory srm2490_steady_central_value {
-  assume regime.srm2490_matched_rates, calibration.nist_srm2490_steady_shear
-  predict rheology.oscillatory_viscosity_magnitude = srm2490_last_viscosity
-  predict rheology.steady_shear_viscosity = srm2490_last_viscosity
-}
-
--- A Gaussian score for the informational row needs an oscillatory error model.
-compare srm2490_information_value_has_no_gaussian_score: srm2490_informational_eta_100 ~ srm2490_steady_central_value
-  accept chi2 <= 4
-  expect blocked unspecified_uncertainty from srm2490_informational_eta_100
-  by gaussian_ldlt
-
 theory srm2490_trial {
   assume regime.srm2490_matched_rates, calibration.nist_srm2490_steady_shear
   predict rheology.oscillatory_viscosity_magnitude = 7 Pa*s
   predict rheology.steady_shear_viscosity = 7 Pa*s
 }
+
+-- A Gaussian score for the informational row needs an oscillatory error model.
+compare srm2490_information_value_has_no_gaussian_score: srm2490_informational_eta_100 ~ srm2490_trial
+  accept chi2 <= 4
+  expect blocked unspecified_uncertainty from srm2490_informational_eta_100
+  by gaussian_ldlt
 
 -- The Cox–Merz prediction inherits the steady datum's calibration and noise.
 -- Including both in one score would count the steady datum twice.
