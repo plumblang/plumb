@@ -159,6 +159,8 @@ pub(super) fn config(
         baryons,
         cdm,
         neff,
+        degeneracy,
+        density,
         helium,
         amplitude,
         slope,
@@ -166,14 +168,27 @@ pub(super) fn config(
     ] = inputs
     else {
         return Err(invalid(
-            "CAMB needs h, omega_b, omega_cdm, N_eff, Y_He, A_s, n_s and tau",
+            "CAMB needs h, omega_b, omega_cdm, N_eff, massive neutrino degeneracy, omega_nu, Y_He, A_s, n_s and tau",
         ));
     };
-    let [h_value, ombh2, omch2, n_eff, y_he, a_s, n_s, tau] = [
+    let [
+        h_value,
+        ombh2,
+        omch2,
+        n_eff,
+        g_nu,
+        omnuh2,
+        y_he,
+        a_s,
+        n_s,
+        tau,
+    ] = [
         h,
         baryons,
         cdm,
         neff,
+        degeneracy,
+        density,
         helium,
         amplitude,
         slope,
@@ -183,7 +198,9 @@ pub(super) fn config(
     if h_value <= Q::zero()
         || ombh2 <= Q::zero()
         || omch2 <= Q::zero()
-        || n_eff < q_int(1)
+        || g_nu <= Q::zero()
+        || g_nu > n_eff
+        || omnuh2 <= Q::zero()
         || y_he >= q_int(1)
         || a_s <= Q::zero()
         || n_s <= Q::zero()
@@ -194,19 +211,14 @@ pub(super) fn config(
             "CAMB coordinates are outside the adapter's physical input domain",
         ));
     }
-    let massless = n_eff - q_int(1);
+    let massless = n_eff - g_nu;
     let hubble = decimal(h, 2);
     let massless = if massless.is_zero() {
         "0".to_owned()
     } else {
-        // Subtraction from a finite decimal preserves its decimal scale.
-        let scale = neff
-            .split_once('e')
-            .unwrap()
-            .1
-            .parse::<i32>()
-            .unwrap()
-            .min(0);
+        // A decimal difference needs the finer of the two input scales.
+        let exponent = |s: &str| s.split_once('e').unwrap().1.parse::<i32>().unwrap();
+        let scale = exponent(neff).min(exponent(degeneracy));
         let mantissa = massless / q_pow_i32(&q_int(10), scale).unwrap();
         format!("{}e{scale}", q_canonical(&mantissa))
     };
@@ -273,8 +285,9 @@ pub(super) fn config(
          massless_neutrinos = {massless}\n\
          massive_neutrinos = 1\n\
          nu_mass_eigenstates = 1\n\
-         share_delta_neff = T\n\
-         omnuh2 = 0.000645\n\
+         share_delta_neff = F\n\
+         nu_mass_degeneracies = {degeneracy}\n\
+         omnuh2 = {density}\n\
          recombination_model = Recfast\n\
          reionization = T\n\
          accurate_reionization = T\n\

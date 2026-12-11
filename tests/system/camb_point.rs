@@ -9,7 +9,8 @@ use plumb::runner::{load_receipt, lock_dir};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 const TEMPLATE: &str = "HighLExtrapTemplate_lenspotentialCls.dat";
-const INPUTS: &str = "h, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054";
+const INPUTS: &str =
+    "h, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054";
 const MOCK: &str = r#"#!/bin/sh
 set -eu
 export PATH=/usr/bin:/bin
@@ -206,6 +207,51 @@ fn camb_receipts_pin_the_solver_request_and_template() {
 }
 
 #[test]
+fn camb_splits_the_supplied_neutrino_density_without_redistributing_radiation() {
+    let dir = tempfile::tempdir().unwrap();
+    let pins = install_mock(dir.path(), MOCK);
+    let mut requests = std::collections::BTreeSet::new();
+    for (total, degeneracy, density, massless) in [
+        (
+            "2.833508707",
+            "1.0146666666666666",
+            "0.0006111246359988895",
+            "1.8188420403333334",
+        ),
+        ("3.044", "1", "0.000645", "2.044"),
+        ("1.25", "1.250", "0.000645", "0"),
+    ] {
+        write_point(dir.path(), "0.674", "0.674", "147.1");
+        rewrite_proposal(dir.path(), |p| {
+            p.replace(
+                "3.044, 1.0146666666666666, 0.000644866570625114",
+                &format!("{total}, {degeneracy}, {density}"),
+            )
+        });
+        let receipt = uncached_receipt(dir.path(), &pins);
+        let point = receipt.body.backend_point.unwrap();
+        assert!(requests.insert(point.request_sha256));
+        let config = &point.configuration;
+        assert!(config.contains("share_delta_neff = F"));
+        for (key, expected) in [
+            ("massless_neutrinos", massless),
+            ("nu_mass_degeneracies", degeneracy),
+            ("omnuh2", density),
+        ] {
+            let value = config
+                .lines()
+                .find_map(|line| line.strip_prefix(&format!("{key} = ")))
+                .unwrap();
+            assert_eq!(
+                q_from_str(value).unwrap(),
+                q_from_str(expected).unwrap(),
+                "{key}"
+            );
+        }
+    }
+}
+
+#[test]
 fn camb_compares_a_linked_companions_backend_point() {
     let dir = tempfile::tempdir().unwrap();
     write_point(dir.path(), "0.674", "0.674", "147.1");
@@ -360,6 +406,13 @@ fn camb_refuses_coordinates_outside_its_domain() {
     for (input, invalid, message) in [
         ("0.245", "1", "physical input domain"),
         ("3.044", "0.9", "physical input domain"),
+        ("1.0146666666666666", "0", "physical input domain"),
+        ("0.000644866570625114", "0", "physical input domain"),
+        (
+            "1.0146666666666666, 0.000644866570625114, ",
+            "",
+            "massive neutrino degeneracy",
+        ),
         ("0.12", "0", "physical input domain"),
         ("0.054", "0", "physical input domain"),
         ("0.054", "1", "physical input domain"),
@@ -497,7 +550,7 @@ fn pinned_native_camb_checks_consumed_drag_and_spectrum_settings() {
     }
 }
 
-const ACT_INPUTS: &str = "0.6767354479, 0.02249754018, 0.1191918509, 3.044, 0.2459100771, 2.123076565e-9, 0.9711681806, 0.06013004225";
+const ACT_INPUTS: &str = "0.6767354479, 0.02249754018, 0.1191918509, 3.044, 1.0146666666666666, 0.000644866570625114, 0.2459100771, 2.123076565e-9, 0.9711681806, 0.06013004225";
 
 /// Band edges from the std data and the named column of the example's pinned CAMB bandpowers.
 fn act_bands(column: &str) -> Vec<(usize, usize, f64)> {

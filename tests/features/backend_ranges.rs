@@ -3,7 +3,7 @@ use plumb::syntax::diag::Code;
 use plumb::syntax::parser::{format, parse};
 use plumb::syntax::span::SourceFile;
 
-const COSMOLOGY: &str = "0.674, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054";
+const COSMOLOGY: &str = "0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054";
 
 fn source(binding: &str) -> String {
     format!(
@@ -34,6 +34,8 @@ fn range_binding_formats_and_needs_backend_evidence_once() {
              \x20     0.0224,\n\
              \x20     0.12,\n\
              \x20     3.044,\n\
+             \x20     1.0146666666666666,\n\
+             \x20     0.000644866570625114,\n\
              \x20     0.245,\n\
              \x20     2.1e-9,\n\
              \x20     0.965,\n\

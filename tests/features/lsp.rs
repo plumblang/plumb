@@ -416,7 +416,7 @@ fn multipole_range_bindings_resolve_in_the_editor() {
     let mut client = Client::start(root.path());
     client.initialize(root.path());
     let uri = uri(&root.path().join("spectra.plumb"));
-    let source = "theory proposal {\n  tt(l in range(576, 580)) from camb.lensed_tt(0.674, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054, l, 1e-18)\n  def band = (tt(576) + tt(579)) / 2\n}\n";
+    let source = "theory proposal {\n  tt(l in range(576, 580)) from camb.lensed_tt(0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, l, 1e-18)\n  def band = (tt(576) + tt(579)) / 2\n}\n";
     assert_empty(client.open(&uri, source));
     let hover = client.hover(&uri, 1, 3);
     assert!(

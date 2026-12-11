@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ### Language
 
+- CAMB bindings now require the massive neutrino degeneracy and physical density immediately after total `N_eff`. The solver assigns the remaining radiation to massless species. Fit-specific neutrino inputs now travel with the point in its receipt.
 - **`ode_enclosure` checker:** the checker that reads a certified ODE solution as `<premise>.<state>(t, p, ...)` is now named `ode_enclosure`, beside `ode_residual`, which certifies it. Claims must use `by ode_enclosure`; the previous name (`surrogate_certificate`) is no longer accepted.
 - **2D `FITS` matrices in `matvec`:** two-dimensional `FITS` images can now be read as exact matrices in `matvec` expressions (metered by matrix entry count against the evaluation budget), enabling fast linear window-matrix convolutions such as DESI full-shape multipoles.
 

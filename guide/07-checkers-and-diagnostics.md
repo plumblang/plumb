@@ -324,19 +324,27 @@ A frozen scope authorizes these point diagnostics with `backend camb`. Place
 the bindings inside the selected theory and use the bound names in predictions.
 
 ```text
-rd : Mpc from camb.drag_horizon(0.674, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054, 0.01 Mpc)
-theta : rad from camb.theta_s(0.674, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054, 0.0000001 rad)
-tt : Dimensionless from camb.lensed_tt(0.674, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054, 2000, 1e-14)
+rd : Mpc from camb.drag_horizon(0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, 0.01 Mpc)
+theta : rad from camb.theta_s(0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, 0.0000001 rad)
+tt : Dimensionless from camb.lensed_tt(0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, 2000, 1e-14)
 ```
 
-The first eight arguments, in order, are little *h*, the physical baryon and
-cold-dark-matter densities *ω*<sub>b</sub> and *ω*<sub>c</sub>, total *N*<sub>eff</sub>, the helium mass
-fraction *Y*<sub>He</sub>, scalar amplitude *A*<sub>s</sub> at 0.05 Mpc⁻¹, scalar
-tilt *n*<sub>s</sub>, and reionization optical depth *τ*. The densities, *h*,
-the scalar amplitude and the tilt must be positive. The adapter accepts
-*N*<sub>eff</sub> ≥ 1, 0 ≤ *Y*<sub>He</sub> < 1, and 0 < *τ* < 1. Coordinates
-are dimensionless literals or local parameters with equal literal bounds.
-Use the same cosmological coordinates for all bindings.
+All bindings at a point take the same ten dimensionless coordinates in this order.
+
+| Position | Coordinate | Domain |
+| --- | --- | --- |
+| 1–3 | Little *h*, physical baryon density *ω*<sub>b</sub>, physical cold-dark-matter density *ω*<sub>c</sub> | Each positive |
+| 4–6 | Total *N*<sub>eff</sub>, degeneracy *g*<sub>ν</sub> of the one massive eigenstate, its physical density *ω*<sub>ν</sub> | 0 < *g*<sub>ν</sub> ≤ *N*<sub>eff</sub>, *ω*<sub>ν</sub> > 0 |
+| 7 | Helium mass fraction *Y*<sub>He</sub> | 0 ≤ *Y*<sub>He</sub> < 1 |
+| 8–10 | Scalar amplitude *A*<sub>s</sub> at 0.05 Mpc⁻¹, scalar tilt *n*<sub>s</sub>, reionization optical depth *τ* | *A*<sub>s</sub> and *n*<sub>s</sub> positive, 0 < *τ* < 1 |
+
+Use decimal literals or local parameters with equal literal bounds. For a fit
+made with CAMB's Python interface, read the massive species' degeneracy from
+`params.nu_mass_degeneracies[0]` and its density from `params.omnuh2` after
+`set_cosmology`. The latter is a physical density. Supplying a mass in eV
+would change the model. Recompute both values when varying the radiation
+content or neutrino prescription. [CAMB density conversion](https://github.com/cmbant/CAMB/blob/53c1f1c0208f75223cf3da2b163187deb7310f42/camb/model.py#L693-L709)
+and [eigenstate allocation](https://github.com/cmbant/CAMB/blob/53c1f1c0208f75223cf3da2b163187deb7310f42/fortran/model.f90#L253-L276).
 
 | Binding | Quantity |
 | --- | --- |
@@ -355,7 +363,7 @@ pass that name as the multipole argument:
 
 ```text
 tt(l in range(576, 6326)) : Dimensionless from camb.lensed_tt(
-  0.674, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054, l, 1e-18)
+  0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, l, 1e-18)
 ```
 
 `tt(l)` then reads the spectrum at multipole `l` from 576 through 6325, and
@@ -390,7 +398,7 @@ band `b`'s multipoles:
 
 ```text
 tt(l in range(30, 2509)) : Dimensionless from camb.lensed_tt(
-  0.674, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054, l, 1e-18)
+  0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, l, 1e-18)
 predict cmb.plik_lite_tt_bandpower(band) =
   plik_lite_response(plik_lite_camb_power(plik_lite_band_sum(tt, band)), A_planck)
 ```
@@ -404,7 +412,7 @@ the convergence power *C*<sub>*L*</sub><sup>κκ</sup>:
 
 ```text
 pp(L in range(8, 3074)) : Dimensionless from camb.lens_potential_pp(
-  0.674, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054, L, 1e-15)
+  0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, L, 1e-15)
 predict cmb.aps_convergence_bandpower(band) =
   cmb_convergence_cl_from_pp(aps_lensing_band_sum(pp, band))
 ```
@@ -422,9 +430,9 @@ so `class.theta_star` uses the same unit-optical-depth convention for
 [CLASS thermodynamics source](https://github.com/lesgourg/class_public/blob/3ad9caf3f9425cc7d6e17298e82c5b7b61f7bee3/source/thermodynamics.c#L3955)
 
 The native configuration uses a flat ΛCDM background, Recfast, a 2.7255 K
-photon temperature and one massive neutrino with fixed `omnuh2 = 0.000645`
-and `share_delta_neff = T`. The neutrino mass is roughly 0.06 eV near the
-standard *N*<sub>eff</sub> of 3.044 and varies when scanning *N*<sub>eff</sub>.
+photon temperature and one massive neutrino. With `share_delta_neff = F`,
+CAMB uses the supplied `nu_mass_degeneracies` and `omnuh2` and assigns the
+remaining *N*<sub>eff</sub> − *g*<sub>ν</sub> to massless species.
 The configuration sets `accurate_reionization = T`. Thermodynamics alone
 runs with `do_lensing = F` and `do_nonlinear = 0`. A spectrum runs at the
 lensing accuracy of the ACT DR6 likelihood's CAMB theory, carried up to the
