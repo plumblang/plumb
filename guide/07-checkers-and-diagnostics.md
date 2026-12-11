@@ -443,7 +443,11 @@ lensing (`do_nonlinear = 2`, `halofit_version = 9`), `l_max_scalar = 11050`,
 Recfast rather than CosmoRec, keeps CAMB's default
 `min_l_logl_sampling = 5000` rather than 6000, and omits the matter-power
 settings `kmax = 10` and `k_per_logint = 130`. A spectrum point takes minutes rather than seconds.
-The lensing potential uses the same configuration.
+The lensing potential uses the same configuration. Plumb reads `PP` from
+the [lens-potential file](https://github.com/cmbant/CAMB/blob/53c1f1c0208f75223cf3da2b163187deb7310f42/fortran/results.f90#L2956-L3000).
+Its accompanying temperature and polarization spectra are unlensed.
+Plumb checks their numeric format but only requires nonnegative power
+for `PP` in that file. Lensed TT, EE and TE come from a separate file.
 [CAMB Python configuration](https://github.com/cmbant/CAMB/blob/53c1f1c0208f75223cf3da2b163187deb7310f42/camb/model.py#L956),
 [ACT DR6 likelihood CAMB settings](https://github.com/ACTCollaboration/DR6-ACT-lite/blob/880eacb40d66722eb1c32d7b5621e91662b4d808/yamls/theories/camb.yaml)
 

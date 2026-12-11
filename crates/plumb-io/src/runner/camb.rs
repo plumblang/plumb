@@ -51,10 +51,12 @@ impl SpectrumFile {
         }
     }
 
-    fn auto_spectra(self) -> &'static [usize] {
+    fn nonnegative_columns(self) -> &'static [usize] {
         match self {
             Self::Lensed => &[0, 1, 2],
-            Self::LensPotential => &[0, 1, 2, 4],
+            // Only PP is read here. The other powers are unlensed interpolants,
+            // including EE which can cross zero in CAMB's high-L damping tail.
+            Self::LensPotential => &[4],
         }
     }
 
@@ -490,7 +492,11 @@ fn read_spectrum(text: &str, file: SpectrumFile) -> Result<Vec<Vec<Printed>>, Ru
             if row.len() != file.columns().len() {
                 return Err(invalid(format!("malformed CAMB {label} row")));
             }
-            if file.auto_spectra().iter().any(|&c| row[c].0 < Q::zero()) {
+            if file
+                .nonnegative_columns()
+                .iter()
+                .any(|&c| row[c].0 < Q::zero())
+            {
                 return Err(invalid("CAMB returned negative auto-spectrum power"));
             }
             Ok(row)

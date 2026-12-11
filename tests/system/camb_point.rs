@@ -485,7 +485,10 @@ fn pinned_native_camb_checks_consumed_drag_and_spectrum_settings() {
         write_point(dir.path(), "0.674", "0.674", "147.07");
         rewrite_proposal(dir.path(), |proposal| {
             if spectra {
-                proposal.replace(", 2, ", ", 2000, ")
+                proposal.replace(", 2, ", ", 2000, ").replace(
+                    "  predict observed.temperature = tt",
+                    &format!("  pp : Dimensionless from camb.lens_potential_pp({INPUTS}, 2000, 1e-15)\n  predict observed.temperature = tt"),
+                )
             } else {
                 proposal
                     .lines()
@@ -535,6 +538,11 @@ fn pinned_native_camb_checks_consumed_drag_and_spectrum_settings() {
         if spectra {
             assert!((0.010412..0.010413).contains(&quantity("theta")));
             assert_eq!(point.quantities["tt"].quantity, "camb.lensed_tt[2000]");
+            assert_eq!(
+                point.quantities["pp"].quantity,
+                "camb.lens_potential_pp[2000]"
+            );
+            assert!(quantity("pp") > 0.0);
             assert!(quantity("tt") > 0.0);
             assert!(quantity("ee") > 0.0);
             eprintln!(
@@ -1051,6 +1059,19 @@ fn camb_refuses_malformed_short_and_unqualified_lens_potential_output() {
         "compared"
     );
 
+    // CAMB 1.6.5 can print a negative *unlensed* EE tail alongside valid PP.
+    let tail = table.replace(
+        "1.000000E-12   0.000000E+00",
+        "-2.669720E-18   0.000000E+00",
+    );
+    assert_ne!(tail, table);
+    let pins = install_mock(dir.path(), &mock(&tail));
+    let with_tail = uncached_receipt(dir.path(), &pins);
+    assert_eq!(
+        with_tail.body.backend_point.unwrap().quantities,
+        point.quantities
+    );
+
     // Only a lens-potential binding asks CAMB for the file.
     write_point(dir.path(), "0.674", "0.674", "147.1");
     let pins = install_mock(dir.path(), MOCK);
@@ -1082,6 +1103,18 @@ fn camb_refuses_malformed_short_and_unqualified_lens_potential_output() {
         ),
         (
             mock(&table.replace("1.000000E-10   2.0", "-1.000000E-10   2.0")),
+            "negative auto-spectrum power",
+        ),
+        (
+            mock(&table.replace("1.200000E-10", "-1.200000E-10")),
+            "negative auto-spectrum power",
+        ),
+        (
+            mock(&tail.replace("-2.669720E-18", "bad")),
+            "malformed CAMB lens potential spectrum value",
+        ),
+        (
+            mock(&tail).replace("0.150000E-11", "-0.150000E-11"),
             "negative auto-spectrum power",
         ),
         (
