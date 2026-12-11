@@ -383,10 +383,10 @@
     },
     "astronomy.stars_population_ages": {
       "path": "astronomy/stars_population_ages.plumb",
-      "sha256": "17968e9ac2c653ec4e0c71bb7c02f7fd79f004861539b544e11dbe7db93d2f47",
-      "byte_length": 4832,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "4cda8eecaa1153a7b737b15e3c9194711493b40c7d50099ab8b144880301eeb4",
+      "byte_length": 5373,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.astronomy.stars.stellar_population_ages",
         "std.cosmology.age"
