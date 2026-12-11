@@ -189,3 +189,37 @@ compare also_empirical: same_name ~ trial
     circular(&report.findings["hidden_copy"]);
     circular(&report.findings["also_empirical"]);
 }
+
+#[test]
+fn interval_endpoints_are_observations_but_confidence_levels_are_not() {
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+assumption stat.profile: StatisticalModel "Reported 90% confidence set."
+def low = 2
+def high = 6
+def confidence = 0.9
+inference band: lab.signal {
+  noise published_interval(lower = low, upper = high, level = confidence) assuming stat.profile
+}
+theory midpoint {
+  predict lab.signal = (low + high) / 2
+}
+theory inside {
+  predict lab.signal = 4
+}
+theory outside {
+  predict lab.signal = confidence
+}
+compare reuse: band ~ midpoint by exclusion_contour
+compare pass: band ~ inside by exclusion_contour
+compare exclude: band ~ outside by exclusion_contour
+"#,
+    );
+    circular(&report.findings["reuse"]);
+    assert_eq!(report.findings["pass"].disposition.class_key(), "compared");
+    assert_eq!(
+        report.findings["exclude"].disposition.class_key(),
+        "conflict"
+    );
+}

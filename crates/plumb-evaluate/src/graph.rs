@@ -1173,10 +1173,7 @@ fn children<'p>(
                 if identity
                     && matches!(
                         &stage.node,
-                        Stage::Noise { .. }
-                            | Stage::Select { .. }
-                            | Stage::Shared { .. }
-                            | Stage::Bounded { .. }
+                        Stage::Select { .. } | Stage::Shared { .. } | Stage::Bounded { .. }
                     )
                 {
                     continue;
@@ -1190,6 +1187,12 @@ fn children<'p>(
                     Stage::Bounded { name, bound, along } => {
                         expr_steps(p, bound, none, &["delta", &name.text], false, &mut out);
                         expr_steps(p, along, none, &[], false, &mut out);
+                    }
+                    Stage::Noise { model, .. } if identity => {
+                        // Published endpoints are the data. A coverage level or an error scale is not.
+                        for endpoint in interval_endpoints(model) {
+                            expr_steps(p, endpoint, none, &[], true, &mut out);
+                        }
                     }
                     Stage::Noise { model, .. } => expr_steps(p, model, none, &[], false, &mut out),
                     Stage::DerivedFrom(paths) => {
@@ -1563,6 +1566,18 @@ impl DataLeaf {
             _ => self == other,
         }
     }
+}
+
+fn interval_endpoints(model: &Expr) -> impl Iterator<Item = &Expr> {
+    let args = match &model.kind {
+        ExprKind::Call { callee, args } if callee.builtin_ref() == Some("published_interval") => {
+            args.as_slice()
+        }
+        _ => &[],
+    };
+    args.iter().filter_map(|arg| {
+        matches!(arg.name.as_ref()?.text.as_str(), "lower" | "upper").then_some(&arg.value)
+    })
 }
 
 struct Frame<'p> {
