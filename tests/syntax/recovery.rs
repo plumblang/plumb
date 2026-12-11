@@ -212,10 +212,31 @@ fn deeply_nested_and_long_left_associative_expressions_recover() {
 }
 
 #[test]
+fn mathematical_names_stop_at_module_and_lean_path_boundaries() {
+    for source in [
+        "import lib.Ω",
+        "import Ω.lib",
+        "claim test: 1 == 1 by lean theorem Ω.x from lake \"project\" module Demo",
+        "claim test: 1 == 1 by lean theorem Demo.x from lake \"project\" module Demo.Ω",
+    ] {
+        let file = SourceFile::new("path", format!("{source}\ndef ρ = 2"));
+        let parsed = parse(&file);
+        assert!(parsed.module.imports.is_empty());
+        let [diagnostic] = &parsed.diagnostics[..] else {
+            panic!("{:?}", parsed.diagnostics)
+        };
+        assert_eq!(diagnostic.code, Code::UnexpectedChar);
+        assert_eq!(file.slice(diagnostic.primary.span), "Ω");
+        assert!(diagnostic.message.contains("ASCII"));
+        assert!(matches!(&parsed.module.items[1].kind, ItemKind::Def(def) if def.name.text == "ρ"));
+    }
+}
+
+#[test]
 fn arbitrary_unicode_sources_are_total_and_deterministic() {
     let alphabet = [
         'a', '3', 'e', '\r', '\n', ' ', '\t', '₀', '💫', '≤', '∃', '∞', ')', '[', '/', '-', '*',
-        ':', '"', '\\', '\0',
+        ':', '"', '\\', '\0', 'Ω', 'α', '_', '\u{301}', '\u{200d}',
     ];
     let mut state = 1234567u32;
     for size in 0..256 {

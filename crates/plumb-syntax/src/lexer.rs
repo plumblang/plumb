@@ -2,6 +2,49 @@ use crate::diag::{Code, Diagnostic};
 use crate::span::{SourceFile, Span};
 use serde::{Deserialize, Serialize};
 
+/// Exact identifier letters and their case-sensitive editor shortcuts.
+pub const MATH_LETTERS: &[(&str, char)] = &[
+    ("alpha", 'α'),
+    ("beta", 'β'),
+    ("gamma", 'γ'),
+    ("delta", 'δ'),
+    ("epsilon", 'ε'),
+    ("zeta", 'ζ'),
+    ("eta", 'η'),
+    ("theta", 'θ'),
+    ("iota", 'ι'),
+    ("kappa", 'κ'),
+    ("lambda", 'λ'),
+    ("mu", 'μ'),
+    ("nu", 'ν'),
+    ("xi", 'ξ'),
+    ("pi", 'π'),
+    ("rho", 'ρ'),
+    ("sigma", 'σ'),
+    ("tau", 'τ'),
+    ("upsilon", 'υ'),
+    ("phi", 'φ'),
+    ("chi", 'χ'),
+    ("psi", 'ψ'),
+    ("omega", 'ω'),
+    ("Gamma", 'Γ'),
+    ("Delta", 'Δ'),
+    ("Theta", 'Θ'),
+    ("Lambda", 'Λ'),
+    ("Xi", 'Ξ'),
+    ("Pi", 'Π'),
+    ("Sigma", 'Σ'),
+    ("Phi", 'Φ'),
+    ("Psi", 'Ψ'),
+    ("Omega", 'Ω'),
+];
+
+fn is_word_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric()
+        || ch == '_'
+        || (!ch.is_ascii() && MATH_LETTERS.iter().any(|&(_, letter)| ch == letter))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kw {
@@ -335,7 +378,7 @@ impl Lexer<'_> {
     fn run(&mut self) {
         while let Some(ch) = self.rest().chars().next() {
             let start = self.offset;
-            if ch.is_whitespace() {
+            if matches!(ch, ' ' | '\t' | '\r' | '\n') {
                 self.newline_before |= matches!(ch, '\n' | '\r');
                 self.offset += ch.len_utf8();
                 continue;
@@ -348,8 +391,8 @@ impl Lexer<'_> {
             }
 
             let kind = match ch {
-                'a'..='z' | 'A'..='Z' | '_' => self.word(),
                 '0'..='9' => self.number(),
+                _ if is_word_char(ch) => self.word(),
                 '"' => self.string(),
                 _ => self.punctuation(ch),
             };
@@ -376,8 +419,32 @@ impl Lexer<'_> {
 
     fn word(&mut self) -> TokenKind {
         let start = self.offset;
-        self.offset += self.rest().bytes().take_while(|&b| is_word_byte(b)).count();
-        Kw::from_word(&self.file.text[start..self.offset]).map_or(TokenKind::Ident, TokenKind::Kw)
+        let rest = self.rest();
+        let len = rest.find(|ch| !is_word_char(ch)).unwrap_or(rest.len());
+        self.offset += len;
+        let word = &self.file.text[start..self.offset];
+        if word.is_ascii() {
+            return Kw::from_word(word).map_or(TokenKind::Ident, TokenKind::Kw);
+        }
+        // Consume a mixed spelling as one error, never a keyword or unit prefix.
+        if word
+            .split('_')
+            .any(|part| !part.is_ascii() && !part.chars().skip(1).all(|ch| ch.is_ascii_digit()))
+        {
+            let help = if word.starts_with('μ') {
+                "use `u` for the micro prefix in units such as `um`. For a subscript write `μ_m`, or multiply with `*`"
+            } else {
+                "separate a Greek letter from other letters with `_` (as in `Ω_m`), or multiply with `*`"
+            };
+            self.result.diagnostics.push(Diagnostic::syntax_error(
+                Code::UnexpectedChar,
+                self.span(start, self.offset),
+                format!("invalid mathematical identifier `{word}`"),
+                help,
+            ));
+            return TokenKind::Unknown;
+        }
+        TokenKind::Ident
     }
 
     fn digits(&mut self) {
@@ -397,7 +464,7 @@ impl Lexer<'_> {
             if next.is_some_and(|b| b.is_ascii_digit()) {
                 self.offset += prefix;
                 self.digits();
-            } else if signed || !next.is_some_and(is_word_byte) {
+            } else if signed || !self.rest()[prefix..].starts_with(is_word_char) {
                 // An identifier such as eV can touch the number.
                 let span = self.span(self.offset, self.offset + prefix);
                 self.result.diagnostics.push(Diagnostic::syntax_error(
@@ -506,18 +573,25 @@ impl Lexer<'_> {
             '∞' => Ident,
             _ => {
                 let span = self.span(start, self.offset);
+                let help = match ch {
+                    'Ω' => "use Greek `Ω` (U+03A9) for a variable or `Ohm` for the unit",
+                    'µ' => "use Greek `μ` (U+03BC) for a variable or `u` in a unit such as `um`",
+                    '\\' => {
+                        "accept a backslash completion in the editor or type the letter directly"
+                    }
+                    _ if !ch.is_ascii() || ch.is_control() => {
+                        "use ASCII or a listed Greek letter such as `α`, `θ` or `ρ` (see `plumb doc language`). Use ordinary spaces or tabs between tokens"
+                    }
+                    _ => "remove the character or replace it with Plumb punctuation",
+                };
                 self.result.diagnostics.push(Diagnostic::syntax_error(
                     Code::UnexpectedChar,
                     span,
-                    format!("unexpected character {ch:?}"),
-                    "remove the character or replace it with Plumb punctuation",
+                    format!("unexpected character {ch:?} (U+{:04X})", ch as u32),
+                    help,
                 ));
                 Unknown
             }
         }
     }
-}
-
-fn is_word_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
 }

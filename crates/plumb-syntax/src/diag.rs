@@ -114,7 +114,7 @@ impl Code {
     pub fn explanation(self) -> &'static str {
         match self {
             Code::UnexpectedChar => {
-                "Remove the unsupported character or use the corresponding Plumb operator or string escape."
+                "Use the identifier letters, operators and string escapes listed in `plumb doc language`. Separate Greek letters from other letters with `_`, as in `Ω_m`."
             }
             Code::UnterminatedString => {
                 "Close the string with a double quote before the end of the line. Escape any double quote inside the string as `\\\"`."
@@ -449,20 +449,32 @@ fn render_label(out: &mut String, label: &Label, files: &[SourceFile], arrow: &s
     let gutter = line.to_string().len().max(2);
     let _ = writeln!(out, "{:gutter$}{arrow} {}:{line}:{col}", "", file.name);
     let _ = writeln!(out, "{:>width$}|", "", width = gutter + 1);
-    let _ = writeln!(out, "{line:>gutter$} | {line_text}");
-    let prefix = line_text
-        .chars()
-        .take(col.saturating_sub(1) as usize)
-        .map(|ch| if ch == '\t' { '\t' } else { ' ' })
-        .collect::<String>();
-    let end = if end_line == line {
-        end_col as usize - 1
-    } else {
-        line_text.chars().count()
-    };
-    let marks = mark
-        .to_string()
-        .repeat(end.saturating_sub(prefix.len()).max(1));
+    let _ = write!(out, "{line:>gutter$} | ");
+    let mut prefix = String::new();
+    let mut marked = 0;
+    for (i, ch) in line_text.chars().enumerate() {
+        // Show hidden controls and combining marks without moving the source location.
+        let width = if ch.is_ascii_graphic() || matches!(ch, ' ' | '\t') {
+            out.push(ch);
+            1
+        } else {
+            let escaped = ch.escape_debug();
+            let width = escaped.len();
+            out.extend(escaped);
+            width
+        };
+        let column = i as u32 + 1;
+        if column < col {
+            prefix.extend(std::iter::repeat_n(
+                if ch == '\t' { '\t' } else { ' ' },
+                width,
+            ));
+        } else if end_line != line || column < end_col {
+            marked += width;
+        }
+    }
+    out.push('\n');
+    let marks = mark.to_string().repeat(marked.max(1));
     let _ = write!(out, "{:gutter$} | {prefix}{marks}", "");
     if !label.text.is_empty() {
         let _ = write!(out, " {}", label.text);

@@ -41,6 +41,19 @@ fn rustc_style_output_marks_primary_help_and_suggested_fix() {
 }
 
 #[test]
+fn rejected_format_controls_are_visible_and_keep_the_original_column() {
+    let file = SourceFile::new("hidden.plumb", "def ρ = α\u{202e} + \u{200d}θ");
+    let diagnostics = parse(&file).diagnostics;
+    let rendered = render(&diagnostics[1], &[file]);
+    assert!(rendered.contains("hidden.plumb:1:14"), "{rendered}");
+    assert!(
+        rendered.contains("def ρ = α\\u{202e} + \\u{200d}θ\n   |                     ^^^^^^^^"),
+        "{rendered}"
+    );
+    assert!(!rendered.contains(['\u{202e}', '\u{200d}']));
+}
+
+#[test]
 fn secondary_label_renders_with_its_own_location() {
     let source = SourceFile::with_id(FileId(8), "chain.plumb", "def x = a ≤ b ≥ c\n");
     let parsed = parse(&source);

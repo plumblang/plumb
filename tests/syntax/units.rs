@@ -116,6 +116,20 @@ fn unknown_unit_points_to_symbol_and_suggests_multiplication() {
 }
 
 #[test]
+fn greek_letters_do_not_change_unit_symbols_or_imply_multiplication() {
+    assert_eq!(expression("1 Ohm * Ω"), "(* (qty 1 Ohm) Ω)");
+    assert_eq!(expression("1 um / μ"), "(/ (qty 1 um) μ)");
+    assert_eq!(expression("2 /m_θ"), "(/ 2 m_θ)");
+    assert_eq!(apply_fix("2Ω", Code::UnknownUnit), "2 * Ω");
+    assert_eq!(apply_fix("3 μ", Code::UnknownUnit), "3 * μ");
+    assert_eq!(apply_fix("4 ρ(θ)", Code::Juxtaposition), "4 * ρ(θ)");
+    for (source, hint) in [("1 Ω", "Ohm"), ("1 μm", "`um`"), ("1 μ", "`u`")] {
+        let (_, diagnostics) = parse_expr(&SourceFile::new("quantity", source));
+        assert!(diagnostics[0].help[0].contains(hint), "{diagnostics:?}");
+    }
+}
+
+#[test]
 fn loose_exponent_fix_preserves_unit_intent() {
     for source in ["2 kpc ^2", "2 kpc^ 2", "2 kpc^- 2", "2 kpc^ -2"] {
         let fixed = apply_fix(source, Code::LooseUnit);

@@ -1,0 +1,2 @@
+-- expect: P0001 ρressure
+def ρressure = 1 Pa

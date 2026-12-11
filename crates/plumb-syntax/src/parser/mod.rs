@@ -585,6 +585,21 @@ impl<'a> Parser<'a> {
         self.path_tail(head)
     }
 
+    fn ascii_path(&mut self) -> Parsed<Path> {
+        let path = self.path()?;
+        for segment in &path.segments {
+            if !self.file.slice(segment.span).is_ascii() {
+                return Err(Box::new(Diagnostic::syntax_error(
+                    Code::UnexpectedChar,
+                    segment.span,
+                    "module and external theorem paths require ASCII names",
+                    "use ASCII letters, digits and underscores in each path segment. A selected Plumb name or alias can use Greek letters",
+                )));
+            }
+        }
+        Ok(path)
+    }
+
     fn path_tail(&mut self, head: Ident) -> Parsed<Path> {
         let mut span = head.span;
         let mut segments = vec![head];
@@ -654,7 +669,7 @@ impl<'a> Parser<'a> {
     }
 
     fn import(&mut self, start: Span) -> Parsed<Import> {
-        let path = self.path()?;
+        let path = self.ascii_path()?;
         let items = match self.eat(TokenKind::LParen) {
             Some(open) => {
                 let items = self.list(Self::import_item)?;
@@ -2332,7 +2347,7 @@ impl<'a> Parser<'a> {
         } else {
             let refute = name.text == "lean" && self.eat_word("refute").is_some();
             if name.text == "lean" && self.eat_word("theorem").is_some() {
-                let theorem = self.path()?;
+                let theorem = self.ascii_path()?;
                 self.expect_word("from")?;
                 self.expect_word("lake")?;
                 let project = self.string()?;
@@ -2340,7 +2355,7 @@ impl<'a> Parser<'a> {
                 Some(MethodArg::Lake {
                     theorem,
                     project,
-                    module: self.path()?,
+                    module: self.ascii_path()?,
                     refute,
                 })
             } else if refute {
@@ -2807,7 +2822,11 @@ impl<'a> Parser<'a> {
                 Code::UnknownUnit,
                 symbol.span,
                 format!("unknown unit `{}`", symbol.text),
-                "run `plumb list units` or `plumb doc language` to see the selected library’s units. If this is a variable, insert `*` to multiply by it",
+                match symbol.text.as_str() {
+                    "Ω" => "write `Ohm` for the unit of resistance or insert `*` to multiply by the variable `Ω`",
+                    "μ" => "use `u` in a unit such as `um` or insert `*` to multiply by the variable `μ`",
+                    _ => "run `plumb list units` or `plumb doc language` to see the selected library’s units. If this is a variable, insert `*` to multiply by it",
+                },
             ).with_suggestion(&symbol.text, self.units.0.iter().map(String::as_str));
             if let Some(number) = quantity {
                 error.fix = Some(Fix {

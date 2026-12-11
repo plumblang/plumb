@@ -1,5 +1,5 @@
 use plumb::syntax::diag::Code;
-use plumb::syntax::lexer::{Kw, Token, TokenKind, lex};
+use plumb::syntax::lexer::{Kw, MATH_LETTERS, Token, TokenKind, lex};
 use plumb::syntax::span::{FileId, SourceFile, Span};
 
 fn spelling<'a>(file: &'a SourceFile, token: &Token) -> &'a str {
@@ -123,6 +123,67 @@ fn decimal_boundaries_and_touching_unit() {
             (Eof, ""),
         ],
     );
+}
+
+#[test]
+fn mathematical_names_are_exact_identifiers_with_utf8_spans() {
+    let letters = MATH_LETTERS.iter().map(|&(_, ch)| ch).collect::<String>();
+    assert_eq!(letters, "αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ");
+    let mut names = letters.chars().map(|c| c.to_string()).collect::<Vec<_>>();
+    for name in ["Ω_m", "Ω_Λ", "σ8", "H_α", "_θ0", "where_ρ", "α_2_β3", "m_θ"] {
+        names.push(name.into());
+    }
+    let file = SourceFile::new("names", names.join(" "));
+    let lexed = lex(&file);
+    assert!(lexed.diagnostics.is_empty(), "{:?}", lexed.diagnostics);
+    assert_eq!(lexed.tokens.len(), names.len() + 1);
+    for (token, name) in lexed.tokens.iter().zip(names) {
+        assert_eq!(token.kind, TokenKind::Ident);
+        assert_eq!(spelling(&file, token), name);
+    }
+}
+
+#[test]
+fn mixed_names_never_split_into_keywords_units_or_other_names() {
+    for name in [
+        "αβ",
+        "ρressure",
+        "dεf",
+        "inθ",
+        "H0α",
+        "θ2a",
+        "Ω_bθ",
+        "μm",
+        "keVα",
+    ] {
+        let file = SourceFile::new("mixed", name);
+        let lexed = lex(&file);
+        assert_eq!(lexed.tokens.len(), 2, "{name}");
+        assert_eq!(lexed.tokens[0].kind, TokenKind::Unknown);
+        assert_eq!(spelling(&file, &lexed.tokens[0]), name);
+        assert_eq!(lexed.diagnostics.len(), 1);
+        assert_eq!(lexed.diagnostics[0].code, Code::UnexpectedChar);
+        assert_eq!(lexed.diagnostics[0].primary.span, lexed.tokens[0].span);
+    }
+}
+
+#[test]
+fn lookalikes_combining_marks_and_invisible_separators_are_never_normalized() {
+    for ch in [
+        'Α', 'ο', 'О', 'а', 'ϑ', 'ϱ', 'ϕ', 'ς', 'µ', 'Ω', 'K', '𝛼', 'Ａ', 'ά', '₀', '\u{301}',
+        '\u{fe0f}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{202e}', '\u{2066}', '\u{feff}',
+        '\u{a0}', '\u{2028}', '\0', '\x0b', '\x0c', '\x1b', '\x7f',
+    ] {
+        let file = SourceFile::new("invalid", format!("Ω{ch}_m"));
+        let lexed = lex(&file);
+        let [diag] = &lexed.diagnostics[..] else {
+            panic!("{ch:?}: {:?}", lexed.diagnostics)
+        };
+        assert_eq!(diag.code, Code::UnexpectedChar);
+        assert_eq!(file.slice(diag.primary.span), ch.to_string());
+        assert!(diag.message.contains(&format!("U+{:04X}", ch as u32)));
+        assert!(diag.fix.is_none());
+    }
 }
 
 #[test]

@@ -13,6 +13,7 @@ mod fidelity_budgets;
 mod gaussian_precision;
 mod lineage;
 mod lsp;
+mod math_identifiers;
 mod non_rect_and_multi_coord;
 mod ode_surrogates;
 mod open_goals;
