@@ -172,6 +172,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.orbital.binary_motion` | Mass ratio from the two velocity semi-amplitudes of a double-lined spectroscopic binary. |
 | `std.orbital.pulsar_j0737_3039` | Double Pulsar orbital decay, external acceleration corrections and intrinsic timing inference. |
 | `std.orbital.pulsar_timing` | Secular binary-pulsar timing, apparent proper-motion decay and Galactic acceleration corrections. |
+| `std.planetary.jupiter_gravity` | Juno’s PJ3 and PJ6 joint gravity solution for Jupiter. Five odd zonal harmonics test equatorial symmetry separately using the published uncertainty scales. |
 | `std.relativity` | `grb.lag_high_minus_low: s`, the high-minus-low photon arrival lag role, plus a photon–GW propagation rule and the GW170817 / GRB 170817A geocentric timing record. |
 
 ### Particle, nuclear and neutrino physics

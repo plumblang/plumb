@@ -23,6 +23,7 @@ const DOMAINS: &[&str] = &[
     "orbital",
     "particle",
     "photometry",
+    "planetary",
     "plasma",
     "quantum",
     "radiation",

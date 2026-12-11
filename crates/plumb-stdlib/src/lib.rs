@@ -1270,6 +1270,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../../../std/particle/z_pole.plumb"),
     ),
     (
+        "std.planetary.jupiter_gravity",
+        "std/planetary/jupiter_gravity.plumb",
+        include_str!("../../../std/planetary/jupiter_gravity.plumb"),
+    ),
+    (
         "std.plasma.qtn_density",
         "std/plasma/qtn_density.plumb",
         include_str!("../../../std/plasma/qtn_density.plumb"),

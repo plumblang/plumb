@@ -2853,6 +2853,16 @@
       ],
       "artifacts": []
     },
+    "planetary.jupiter_gravity": {
+      "path": "planetary/jupiter_gravity.plumb",
+      "sha256": "28e1e5d3e537d66730d6d449d4ebc3a5b72b2e34e0aab5141602e4841e0626a9",
+      "byte_length": 1457,
+      "revision": 1,
+      "imports": [
+        "std.planetary.jupiter_gravity"
+      ],
+      "artifacts": []
+    },
     "plasma.qtn_density": {
       "path": "plasma/qtn_density.plumb",
       "sha256": "c5aac37f2f5ae5048dda0db9cd9d899e05b87b4f8c32c3e7557ae1d808cc072d",

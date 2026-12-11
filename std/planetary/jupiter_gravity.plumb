@@ -1,0 +1,76 @@
+-- Iess et al., Nature 555 (2018) 220–222, doi:10.1038/nature25776.
+-- Eqs. (1)–(2) and Table 1. All five odd zonals of the PJ3 + PJ6 solution.
+-- Numerical facts in dimensionless J_n, including the table's factor of 10^-6.
+roles jupiter {
+  j3 "Unnormalized third zonal gravity coefficient."
+  j5 "Unnormalized fifth zonal gravity coefficient."
+  j7 "Unnormalized seventh zonal gravity coefficient."
+  j9 "Unnormalized ninth zonal gravity coefficient."
+  j11 "Unnormalized eleventh zonal gravity coefficient."
+}
+
+convention juno_2018_radius: km = 71492 km "Iess et al. Table 1 reference equatorial radius."
+
+release juno_pj3_pj6:
+    "Juno gravity tracking, 11 December 2016 and 19 May 2017, joint orbit solution."
+
+assumption calibration.juno_2018_orbit: CalibrationAndInstrument
+    "Use the joint Doppler reduction including the orbit, tides and pole solution of Iess et al., with the Table 1 pole at J2017.0."
+
+assumption regime.juno_zonal_field: RegimeApproximation
+    "Use stationary zonal moments about the center of mass with potential GM/r times [1 − sum J_n (R/r)^n P_n(cos colatitude)], R = 71492 km, north along the spin axis."
+
+assumption stat.juno_2018_marginal_scale: StatisticalModel
+    "Use each quoted realistic uncertainty (three times the formal standard error) as the full Gaussian comparison scale. This is a marginal sensitivity test without a calibrated tail probability or a diagonal joint likelihood."
+
+-- Equal masses at opposite latitudes and equal radii cancel from the axial
+-- octupole. The sign follows J_n = -integral (r/R)^n P_n(x) dm / M.
+def zonal_j3_element(mass_fraction, radius_fraction, x) =
+    -mass_fraction * radius_fraction^3 * (5 * x^3 - 3 * x) / 2
+
+claim mirrored_j3_cancellation: forall f in [0, 1],
+    forall u in [0, 1],
+        forall x in [-1, 1], zonal_j3_element(f, u, x) + zonal_j3_element(f, u, -x) == 0
+  assuming regime.juno_zonal_field
+  expect conditional_result
+  by exact_symbolic
+
+def juno_j3 = -0.042e-6
+
+def juno_j3_width = 0.010e-6
+
+def juno_j5 = -0.069e-6
+
+def juno_j5_width = 0.008e-6
+
+inference iess_2018_j3: jupiter.j3 {
+  value juno_j3
+  noise gaussian(sigma = juno_j3_width) assuming stat.juno_2018_marginal_scale
+  derived from juno_pj3_pj6
+  conditioned on juno_zonal_fit requires calibration.juno_2018_orbit, regime.juno_zonal_field
+}
+
+inference iess_2018_j5: jupiter.j5 {
+  value juno_j5
+  noise gaussian(sigma = juno_j5_width) assuming stat.juno_2018_marginal_scale
+  derived from juno_pj3_pj6
+  conditioned on juno_zonal_fit requires calibration.juno_2018_orbit, regime.juno_zonal_field
+}
+
+inference iess_2018_j7: jupiter.j7 = 0.124e-6 +- 0.017e-6 {
+  assuming stat.juno_2018_marginal_scale
+  derived from juno_pj3_pj6
+  conditioned on juno_zonal_fit requires calibration.juno_2018_orbit, regime.juno_zonal_field
+}
+
+inference iess_2018_j9: jupiter.j9 = -0.106e-6 +- 0.044e-6 {
+  assuming stat.juno_2018_marginal_scale
+  derived from juno_pj3_pj6
+  conditioned on juno_zonal_fit requires calibration.juno_2018_orbit, regime.juno_zonal_field
+}
+
+inference iess_2018_j11: jupiter.j11 = 0.033e-6 +- 0.112e-6 {
+  assuming stat.juno_2018_marginal_scale
+  derived from juno_pj3_pj6
+  conditioned on juno_zonal_fit requires calibration.juno_2018_orbit, regime.juno_zonal_field
+}

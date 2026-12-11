@@ -3162,6 +3162,14 @@
         "data/particle_zpole_lep.table.json"
       ]
     },
+    "std.planetary.jupiter_gravity": {
+      "path": "planetary/jupiter_gravity.plumb",
+      "sha256": "22de856b7abf09b14d9602a369db12864f4e7fb783ca63517a4a0055ba1fae32",
+      "byte_length": 3258,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.plasma.qtn_density": {
       "path": "plasma/qtn_density.plumb",
       "sha256": "5c855d3f8fcc85f035925ec3c536348178080f6b9017258bf594227263841e7e",
