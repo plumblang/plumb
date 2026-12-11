@@ -1,8 +1,14 @@
 import std.cosmology.lcdm
 import std.cosmology.propagation
 
+-- Photon conservation and reciprocal metric distances imply eta(z) = 1.
+theory flat_lcdm_duality extends flat_lcdm_background {
+  predict propagation.tilt = 0
+    assuming regime.flat_lcdm_background, regime.template_near_fiducial, ontology.cold_dark_matter
+}
+
 scope std.cosmology.duality {
-  baseline flat_lcdm_background
+  baseline flat_lcdm_duality
   limit price <= 12
   limit free_parameters <= 4
   alpha 0.05

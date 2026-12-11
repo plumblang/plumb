@@ -310,3 +310,22 @@ fn same_host_replays_the_gr_null_before_judging_an_added_stellar_offset() {
     let chi2 = q_from_str(&host.measures["chi2.hi"]).unwrap();
     assert!(chi2 > q_int(5) && chi2 < q_int(6));
 }
+
+#[test]
+fn duality_replays_transparent_propagation_before_judging_an_added_tilt() {
+    let scope = "std.cosmology.duality";
+    let run = companion_audit(
+        scope,
+        r#"theory response extends flat_lcdm_background {
+      epsilon in [-0.1, 0.1]
+      predict propagation.tilt = epsilon
+        assuming regime.flat_lcdm_background, regime.template_near_fiducial, ontology.cold_dark_matter
+    }"#,
+    );
+    let summary = run.report.audit_summary.unwrap();
+    assert_eq!(summary.complexity.free_parameters, 1);
+    assert_eq!(summary.status, AuditStatus::Consistent);
+    let null = companion_audit(scope, "theory response extends flat_lcdm_duality {}");
+    let tilt = &null.report.findings["std.cosmology.duality::duality_tilt"];
+    assert_eq!(tilt.measures["chi2"], "841/225");
+}

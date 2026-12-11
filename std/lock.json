@@ -1602,9 +1602,10 @@
     },
     "std.cosmology.duality": {
       "path": "cosmology/duality.plumb",
-      "sha256": "46ffc6bf31f269184dbff2baef40a4f89092065897cfac57a33d878dd014a9d0",
-      "byte_length": 344,
-      "revision": 1,
+      "sha256": "896c358a33bd816f5d3cc36d923c2b7c9c453b323b90276fc0a42bd75266dda0",
+      "byte_length": 603,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.lcdm",
         "std.cosmology.propagation"
