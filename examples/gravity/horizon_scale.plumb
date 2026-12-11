@@ -33,7 +33,7 @@ compare sgra_shadow_at_keck_centre: eht_sgra_fiducial_shadow ~ sgra_keck_schwarz
   by exclusion_contour
 
 theory sgra_shadow_scale_family {
-  fractional_shift
+  param fractional_shift
   assume ontology.schwarzschild_distant_shadow,
       ontology.sgra_relativistic_stellar_orbits,
       calibration.sgra_eht_fiducial_shadow

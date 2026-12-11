@@ -10,7 +10,7 @@ prediction closed_tau_control: ew.w_tau_mu_branching_ratio = 0 +- 0.01 {
 }
 
 theory w_threshold_control {
-  m_w: MeV
+  param m_w: MeV
   assume ontology.w_left_handed_lepton_current, regime.w_leptonic_tree
   predict ew.w_boson_mass = m_w
   predict lepton.w_tau_mu_coupling_ratio = 1

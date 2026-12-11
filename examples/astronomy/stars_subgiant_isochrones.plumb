@@ -4,7 +4,7 @@ import std.cosmology.age (flat_age_at_redshift, regime.flat_matter_lambda_age)
 import std.astronomy.ladder.parallax (stat.box_bound_modeling)
 
 theory hd140283_background {
-  hubble: km/s/Mpc
+  param hubble: km/s/Mpc
   assume regime.flat_matter_lambda_age,
       regime.hd140283_cosmic_clock,
       calibration.bond_2013_fgs,
@@ -13,7 +13,7 @@ theory hd140283_background {
 }
 
 theory hd140283_birth_epoch extends hd140283_background {
-  birth_time: Gyr
+  param birth_time: Gyr
   predict hd140283.formation_delay = birth_time
 }
 

@@ -40,8 +40,8 @@ claim ideal_ratio_replays_calibrated_trace: sum(
 
 -- Try to assemble two marginals from one profile reconstruction without cross-covariance.
 theory ku_ratio_pair {
-  density
-  pressure
+  param density
+  param pressure
   predict unitary_eos.density_ratio = density
     assuming calibration.ku_density_profiles, calibration.ku_virial_reference
   predict unitary_eos.pressure_ratio = pressure

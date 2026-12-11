@@ -35,9 +35,9 @@ def fixed_d32 =
 def fixed_d31 = fixed_d32 + fixed_d21
 
 theory inverted_majorana_spectrum {
-  m_lightest: eV
-  phase21: deg
-  phase31: deg
+  param m_lightest: eV
+  param phase21: deg
+  param phase31: deg
   assume ontology.three_active_mass_eigenstates,
       regime.neutrino_inverted_spectrum,
       stat.nufit6_inverted_point

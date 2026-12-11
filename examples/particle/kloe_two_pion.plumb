@@ -38,7 +38,7 @@ claim kloe_besiii_running_within_two_sigma: (besiii_window_d - kloe18_d_midpoint
   by interval_enclosure
 
 theory common_pipi_contribution {
-  contribution
+  param contribution
   assume calibration.besiii_pipi_bare, stat.besiii_pipi_stat_only, calibration.kloe18_pipi_bare
   predict particle.pipi_window_lo_hvp_e10 = contribution
 }
@@ -51,7 +51,7 @@ compare joint_isr_without_cross_covariance: kloe18_window_a,
   by gaussian_ldlt
 
 theory common_pipi_running {
-  contribution
+  param contribution
   assume calibration.besiii_pipi_bare,
       stat.besiii_pipi_shared_normalization,
       regime.besiii_running_midpoint,

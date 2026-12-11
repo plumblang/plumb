@@ -1,8 +1,8 @@
 import std.gravity.antimatter
 
 theory baryon_charge_and_mass {
-  charge_ratio
-  mass_ratio in [0.5, 1.5]
+  param charge_ratio
+  param mass_ratio in [0.5, 1.5]
   predict antimatter.antiproton_over_proton_charge = charge_ratio
     assuming calibration.base_hminus_proxy
   predict antimatter.antiproton_over_proton_inertial_mass = mass_ratio
@@ -40,7 +40,7 @@ compare negative_mass_ratio: base_2022_antiproton_qm ~ reversed_charge_and_mass
   by gaussian_ldlt
 
 theory neutral_free_fall {
-  acceleration_ratio
+  param acceleration_ratio
   predict gravity.antihydrogen_downward_acceleration =
       acceleration_ratio * alpha_g_reference_acceleration
     assuming regime.alpha_g_release_template
@@ -67,7 +67,7 @@ compare upward_one_g: alpha_g_2023_antihydrogen_acceleration ~ neutral_free_fall
   by gaussian_ldlt
 
 theory charged_clock_only {
-  solar_clock_excess
+  param solar_clock_excess
   predict antimatter.solar_cyclotron_clock_excess_magnitude = abs(solar_clock_excess)
     assuming regime.base_solar_cyclotron_template
 }
@@ -92,7 +92,7 @@ assumption ontology.antimatter_clock_free_fall_equality: PhysicalOntology
     "Hypothetical equality between the signed BASE solar clock excess and the fractional antihydrogen free-fall excess in Earth's field."
 
 theory equal_clock_and_free_fall_excess {
-  excess
+  param excess
   assume ontology.antimatter_clock_free_fall_equality
   predict antimatter.solar_cyclotron_clock_excess_magnitude = abs(excess)
     assuming regime.base_solar_cyclotron_template

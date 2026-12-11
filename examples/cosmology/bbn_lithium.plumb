@@ -12,7 +12,7 @@ theory primordial_only {
 }
 
 theory sample_lithium extends primordial_only {
-  retention in [0.01, 1]
+  param retention in [0.01, 1]
   predict star.lithium_retention = retention
 }
 

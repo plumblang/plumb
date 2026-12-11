@@ -3,9 +3,9 @@ import std.astronomy.candles.quasar_uv_xray
 -- The flux pair and errors are catalogue source 030341.04-002321.9.
 -- Intercept, sensitivity, and distance are for an arithmetic control.
 theory quasar_flux_trial {
-  distance: Mpc
-  scatter
-  limit
+  param distance: Mpc
+  param scatter
+  param limit
   predict quasar.redshift = 3.235
   predict quasar.uv_flux = -27.0054
   predict quasar.observed_x_flux = -31.3776

@@ -3,7 +3,7 @@ import std.astronomy.supernovae.ptf_rates (ontology.ptf_volume)
 import std.cosmology.flrw (cosmo.hubble_constant, cosmo.omega_m)
 
 theory ptf_normal_population {
-  rate: yr^-1/Mpc^3
+  param rate: yr^-1/Mpc^3
   assume ontology.ptf_volume, calibration.ptf_normal_ia_efficiency
   predict cosmo.hubble_constant = 77 km/s/Mpc
   predict sn.normal_ia_rate = rate
@@ -35,7 +35,7 @@ compare ptf_unspecified_selection: ptf_2019_normal_ia_rate ~ ptf_normal_populati
   by exclusion_contour
 
 theory field_delay_distribution {
-  slope
+  param slope
   predict sn.dtd_integrated_yield = 0.0013 Msun^-1
   assume calibration.maoz_graur_rate_selection,
       ontology.maoz_graur_kroupa_formed_mass,
@@ -66,7 +66,7 @@ compare maoz_graur_fit_coordinates_overlap: maoz_graur_volume_slope,
   by gaussian_ldlt
 
 theory predict_dilday_rate {
-  normalization: Msun^-1
+  param normalization: Msun^-1
   def hubble = 70 km/s/Mpc
   assume calibration.maoz_graur_rate_selection,
       regime.maoz_graur_power_law,

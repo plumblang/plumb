@@ -15,8 +15,8 @@ import std.cosmology.recombination (
 )
 
 theory planck_sz_growth_point {
-  sigma8 in [0.5, 1]
-  Omega_m in [0.15, 0.5]
+  param sigma8 in [0.5, 1]
+  param Omega_m in [0.15, 0.5]
   predict growth.sigma8_today = sigma8
   predict cosmo.omega_m = Omega_m
   predict cosmo.hubble_constant = 67.36 km/s/Mpc

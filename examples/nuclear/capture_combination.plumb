@@ -74,7 +74,7 @@ fit fitted_capture_correlated: daya_bay_621d_nh, daya_bay_621d_ngd ~ linear(capt
   by validated_gls
 
 theory daya_bay_amplitude {
-  amplitude
+  param amplitude
   assume ontology.daya_bay_621d_three_flavour,
       calibration.daya_bay_621d_nh_rate_fit,
       calibration.daya_bay_621d_ngd_spectral_fit,
@@ -119,7 +119,7 @@ compare combined_and_source: daya_bay_621d_capture_combined, daya_bay_621d_nh ~ 
   by gaussian_ldlt
 
 theory daya_bay_amplitude_and_rate extends daya_bay_amplitude {
-  ratio
+  param ratio
   predict daya_bay.far_ibd_rate_ratio = ratio
 }
 

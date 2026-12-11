@@ -2,10 +2,10 @@
 import std.gravity.screened_fifth_force
 
 theory screened_scalar {
-  alpha in [20000, 20000]
-  foil_length in [5, 5] um
-  galaxy_charge in [1e-6, 1e-6]
-  scale in [0.0024, 0.0024] eV
+  param alpha in [20000, 20000]
+  param foil_length in [5, 5] um
+  param galaxy_charge in [1e-6, 1e-6]
+  param scale in [0.0024, 0.0024] eV
   assume ontology.conformal_scalar_charge,
       ontology.inverse_power_chameleon,
       ontology.cepheid_scalar_hydrostatics
@@ -64,7 +64,7 @@ compare source_screening_not_certified: sabulsky_2019_anomalous_acceleration ~ s
   by gaussian_ldlt
 
 theory unit_yukawa {
-  range: um
+  param range: um
   assume ontology.newtonian_plus_yukawa,
       calibration.lee_2020_platinum_torque,
       regime.lee_unscreened_yukawa

@@ -2,7 +2,7 @@ import std.cosmology.reionization.gunn_peterson
 import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_background)
 
 theory forest_prediction {
-  flux in [0, 1]
+  param flux in [0, 1]
   predict igm.lya_flux_z60 = flux
   predict igm.lya_flux_z59 = 0.011
 }
@@ -36,7 +36,7 @@ compare neutral_fraction_needs_radiative_transfer: bosman_2022_flux_z60 ~ neutra
   by exclusion_contour
 
 theory spike_temperature {
-  temperature in [5000, 30000] K
+  param temperature in [5000, 30000] K
   predict igm.spike_temperature_z56 = temperature
 }
 

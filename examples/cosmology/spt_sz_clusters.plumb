@@ -2,8 +2,8 @@
 import std.cosmology.lss.clusters
 
 theory cluster_growth_point {
-  sigma8 in [0.65, 0.9]
-  Omega_m in [0.2, 0.4]
+  param sigma8 in [0.65, 0.9]
+  param Omega_m in [0.2, 0.4]
   assume ontology.cold_dark_matter, regime.spt_sz_halo_abundance, stat.spt_sz_cosmology_priors
   predict growth.sigma8_today = sigma8
   predict cosmo.omega_m = Omega_m

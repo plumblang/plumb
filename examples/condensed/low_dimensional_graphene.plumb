@@ -29,7 +29,7 @@ assumption regime.independent_graphene_layers: RegimeApproximation
 
 theory two_independent_layers extends graphene_dirac_interband {
   assume regime.independent_graphene_layers
-  predict graphene_optics.sheet_conductance_ratio = 2 * ideal_conductance_ratio
+  override predict graphene_optics.sheet_conductance_ratio = 2 * ideal_conductance_ratio
 }
 
 compare double_sheet_conductance: nair_2008_sheet_conductance ~ two_independent_layers

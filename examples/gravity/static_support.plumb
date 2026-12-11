@@ -35,8 +35,8 @@ theory schwarzschild_gr {
 
 -- Phi = -G * M * (1 + alpha * exp(-r / lambda)) / r; lambda_rg = lambda * c^2 / (G * M), so r / lambda = 2 / (lambda_rg * x).
 theory yukawa_point_mass {
-  alpha
-  lambda_rg
+  param alpha
+  param lambda_rg
   assume regime.static_spherical_vacuum
   def support_ratio(x) = 1 + alpha * (1 + 2 / (lambda_rg * x)) * exp(-2 / (lambda_rg * x))
 }
@@ -92,7 +92,7 @@ compare yukawa_vs_cassini: cassini_gamma ~ yukawa_point_mass
   by gaussian_ldlt
 
 theory unit_strength_yukawa {
-  interaction_range: um
+  param interaction_range: um
   assume ontology.newtonian_plus_yukawa,
       calibration.lee_2020_platinum_torque,
       regime.lee_unscreened_yukawa

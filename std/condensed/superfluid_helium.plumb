@@ -77,7 +77,7 @@ def helium_hyperscaling_nu(alpha): Dimensionless = (2 - alpha) / 3
 def helium_josephson_zeta(nu): Dimensionless = (3 - 2) * nu
 
 theory bulk_helium_xy_scaling {
-  nu in [0.66, 0.68]
+  param nu in [0.66, 0.68]
   assume ontology.helium_bulk_xy, regime.helium_single_length
   predict helium_lambda.correlation_nu = nu
   predict helium_lambda.heat_capacity_alpha = helium_hyperscaling_alpha(nu)

@@ -2,7 +2,7 @@
 import std.nuclear.daya_bay
 
 theory daya_bay_far_rate_hypothesis {
-  ratio
+  param ratio
   assume calibration.daya_bay_2012_rate_corrections
   predict daya_bay.far_ibd_rate_ratio = ratio
 }

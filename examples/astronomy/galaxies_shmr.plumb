@@ -36,7 +36,7 @@ claim intrinsic_scatter_at_reference_mass: sum(
   by exact_rational
 
 theory trial_median_relation {
-  median_log_ratio
+  param median_log_ratio
   assume calibration.universe_machine_stellar_masses, regime.universe_machine_median
   predict galaxy.universe_machine_log_ratio_z01 = median_log_ratio
 }

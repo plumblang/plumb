@@ -77,7 +77,7 @@ claim omitting_saturation_correction_misses_enthalpy: 20898 J/kg
   by exact_rational
 
 theory atmospheric_cp_as_saturation_slope {
-  atmospheric_cp: J/kg/K
+  param atmospheric_cp: J/kg/K
   predict water.saturated_liquid_enthalpy_rise_25_to_30 = atmospheric_cp * 5 K
     assuming regime.osborne_1939_water_atmospheric
 }

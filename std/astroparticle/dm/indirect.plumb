@@ -56,8 +56,8 @@ inference fermi_lat_2015_dwarf_bb_limit: Vector[fermi_lat_2015_dwarf_bb_axes, cm
 }
 
 theory steady_bb_annihilation {
-  mass_energy: GeV
-  rate_coefficient: cm^3/s
+  param mass_energy: GeV
+  param rate_coefficient: cm^3/s
   assume ontology.self_conjugate_halo_dm,
       ontology.pure_bb_annihilation,
       regime.steady_s_wave_annihilation

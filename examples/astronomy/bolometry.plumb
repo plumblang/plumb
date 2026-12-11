@@ -49,7 +49,7 @@ claim zero_irradiance_witness: exists f in (0 W/m^2, inf), apparent_bolometric_m
 measurement absolute_zero_control: bolometry.absolute_mag = 0 +- 0.01 mag
 
 theory supplied_bolometric_power {
-  power: W
+  param power: W
   predict bolometry.luminosity = power
 }
 
@@ -75,7 +75,7 @@ compare absolute_zero_power_refused: absolute_zero_control ~ supplied_bolometric
 measurement apparent_zero_control: bolometry.apparent_mag = 0 +- 0.01 mag
 
 theory supplied_bolometric_flux {
-  flux: W/m^2
+  param flux: W/m^2
   predict bolometry.irradiance = flux
 }
 

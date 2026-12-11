@@ -2,7 +2,7 @@
 import std.cosmology.lss.eboss_dr16_elg
 
 theory elg_volume_distance {
-  ratio
+  param ratio
   assume ontology.cold_dark_matter, regime.template_near_fiducial
   predict bao.eboss_elg_dv_over_rd = ratio
 }

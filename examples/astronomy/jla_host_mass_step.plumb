@@ -21,8 +21,8 @@ import std.astronomy.supernovae.des_dovekie (
 )
 
 theory host_populations {
-  high_mass_mb: mag
-  low_mass_mb: mag
+  param high_mass_mb: mag
+  param low_mass_mb: mag
   assume regime.flat_lcdm_background, calibration.jla_standardization, stat.jla_host_step
   predict sn.mb_high_mass_host = high_mass_mb
   predict sn.mb_low_mass_host = low_mass_mb
@@ -73,9 +73,9 @@ compare jla_correlated_coordinates: jla_2014_host_mass_step,
   by gaussian_ldlt
 
 theory common_calibrations extends host_populations {
-  M_B: mag
-  des_offset: mag
-  legacy_offset: mag
+  param M_B: mag
+  param des_offset: mag
+  param legacy_offset: mag
   def dl(z): Mpc = c / 70 km/s/Mpc * (1 + z) * I_flat(z, 0.3)
   predict astro.sn_ia_fiducial_mB = M_B
     assuming calibration.shoes_2022_baseline, calibration.sn_standardization

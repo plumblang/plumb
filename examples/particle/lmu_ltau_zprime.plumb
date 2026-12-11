@@ -15,8 +15,8 @@ import std.particle.neutrino_trident
 audit lmu_ltau_wp25 against std.cosmology.particle_cosmo
 
 theory lmu_ltau_zprime {
-  g_zp in [0, 0.002]
-  loop_10mev in [vector_10mev_lo, vector_10mev_hi]
+  param g_zp in [0, 0.002]
+  param loop_10mev in [vector_10mev_lo, vector_10mev_hi]
   assume ontology.lmu_ltau_vector
   predict trident.zprime_mass = 10 MeV
   predict trident.zprime_coupling = g_zp
@@ -36,8 +36,8 @@ assumption regime.cand.planck_neff_compression: RegimeApproximation
     "Apply the fixed-G Planck free-N_eff marginal to the late radiation density as a sensitivity test, with the fit's standard BBN helium prescription."
 
 theory lmu_ltau_wp25 extends lmu_ltau_zprime {
-  g_zp in [0.0001, 0.002]
-  thermal_neff in [3.5, 4]
+  override param g_zp in [0.0001, 0.002]
+  param thermal_neff in [3.5, 4]
   -- Accept the two abundance extractions. Predicting either abundance would
   -- also require H(T), the electron-neutrino history and the n-p weak rates.
   assume calibration.primordial_helium_fit, calibration.primordial_deuterium_fit
@@ -56,7 +56,7 @@ theory lmu_ltau_wp25 extends lmu_ltau_zprime {
 -- plasma model. Applying its contours here requires matching the thermal history.
 -- Conditional sensitivity to the published Planck+BAO compression.
 theory lmu_ltau_planck_sensitivity extends lmu_ltau_wp25 {
-  predict particle.delta_neff = late_excess
+  override predict particle.delta_neff = late_excess
     assuming regime.cand.escudero_thermal_contours,
         regime.cand.planck_neff_compression,
         regime.planck_free_neff,
@@ -66,7 +66,7 @@ theory lmu_ltau_planck_sensitivity extends lmu_ltau_wp25 {
 }
 
 theory lmu_ltau_wp20 extends lmu_ltau_wp25 {
-  predict lepton.delta_a_mu = vector_shift
+  override predict lepton.delta_a_mu = vector_shift
     assuming stat.wp20_dispersive_hvp
 }
 

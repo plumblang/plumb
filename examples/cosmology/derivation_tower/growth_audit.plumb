@@ -5,9 +5,9 @@ import cosmology.derivation_tower.perturbations
 import cosmology.derivation_tower.growth_checks
 
 theory running_vacuum_growth {
-  om in [0.27, 0.33]
-  nu in [-0.005, 0.005]
-  sigma8 in [0.7, rvm_sigma8_max]
+  param om in [0.27, 0.33]
+  param nu in [-0.005, 0.005]
+  param sigma8 in [0.7, rvm_sigma8_max]
   assume ontology.cand.running_vacuum,
       math.cand.rvm_expansion_positive,
       regime.cand.rvm_linear_growth

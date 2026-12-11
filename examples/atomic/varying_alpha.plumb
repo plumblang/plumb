@@ -9,8 +9,8 @@ assumption ontology.cand.light_scalar_alpha_coupling: PhysicalOntology
     "Light scalar coupled to electromagnetism"
 
 theory log_varying_alpha {
-  zeta in [-1e-5, 1e-5]
-  H0 in [60, 80] km/s/Mpc
+  param zeta in [-1e-5, 1e-5]
+  param H0 in [60, 80] km/s/Mpc
   assume ontology.cand.light_scalar_alpha_coupling
   def delta_alpha_over_alpha(z): Dimensionless = zeta * ln(1 + z)
   predict atomic.alpha_log_slope = zeta
@@ -22,15 +22,15 @@ theory log_varying_alpha {
 
 -- Narrowing the zeta box keeps the parent predictions and their assumptions.
 theory log_varying_alpha_rising extends log_varying_alpha {
-  zeta in [1e-8, 1e-5]
+  override param zeta in [1e-8, 1e-5]
 }
 
 theory log_varying_alpha_falling extends log_varying_alpha {
-  zeta in [-1e-5, -1.6e-8]
+  override param zeta in [-1e-5, -1.6e-8]
 }
 
 theory log_varying_alpha_clock_allowed extends log_varying_alpha {
-  zeta in [-1.6e-8, 1e-8]
+  override param zeta in [-1.6e-8, 1e-8]
 }
 
 -- alpha today is the reference value: the model has no offset at z = 0.

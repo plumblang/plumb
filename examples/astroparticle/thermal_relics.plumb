@@ -4,7 +4,7 @@ import std.particle.invisible_width
 import std.cosmology.bbn.primordial
 
 theory thermal_singlet {
-  ratio
+  param ratio
   assume ontology.single_thermal_weyl
   predict relic.temperature_ratio = ratio
   predict ew.invisible_width_in_neutrino_units = 3
@@ -31,7 +31,7 @@ claim high_temperature_relic_contribution: 0.0468
   by interval_enclosure
 
 theory early_decoupled_singlet extends planck_thermal_singlet {
-  def ratio = thermal_relic_temperature_ratio(106.75)
+  override def ratio = thermal_relic_temperature_ratio(106.75)
   assume regime.separate_entropy_conservation
 }
 

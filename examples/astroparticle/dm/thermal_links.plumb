@@ -7,11 +7,11 @@ import std.cosmology.recombination
 -- The same 1 TeV point feeds Planck, XENONnT and Fermi. The 5% density
 -- envelope around 0.120 is a benchmark for the approximate freeze-out fit.
 theory heavy_bottom_portal extends bottom_scalar_thermal_relic {
-  def dark_mass = 1000 GeV
-  def mediator = 4000 GeV
-  def scalar_trilinear = 1280 GeV
-  def y_bottom = 0.8
-  def f_bottom = 0.068
+  override def dark_mass = 1000 GeV
+  override def mediator = 4000 GeV
+  override def scalar_trilinear = 1280 GeV
+  override def y_bottom = 0.8
+  override def f_bottom = 0.068
 }
 
 compare heavy_relic_density: planck_2018_thermal_cdm_density ~ heavy_bottom_portal

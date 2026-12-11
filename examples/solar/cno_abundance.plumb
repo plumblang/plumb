@@ -28,7 +28,7 @@ claim borexino_zero_cno_profile_readout: 63.3 < borexino_cno_fig12_deviance(0) <
 -- Check the reported one-dimensional set at its printed boundaries and on both sides.
 -- The B16-GS98 central rate is a fixed point here. Fig. 12 also shows its model uncertainty.
 theory fixed_borexino_rate {
-  rate: d^-1/kg
+  param rate: d^-1/kg
   assume calibration.borexino_cno_mv_cid, regime.borexino_cno_external_pulls
   predict solar.borexino_cno_rate = rate
 }

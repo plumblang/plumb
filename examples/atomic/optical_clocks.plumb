@@ -2,8 +2,8 @@
 import std.atomic.optical_clocks
 
 theory optical_clock_triangle {
-  al_yb
-  yb_sr
+  param al_yb
+  param yb_sr
   predict optical_clock.al_over_yb = al_yb
   predict optical_clock.yb_over_sr = yb_sr
 }

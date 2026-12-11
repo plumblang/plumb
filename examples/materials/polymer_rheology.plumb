@@ -19,7 +19,7 @@ claim srm2490_rate_independent_viscosity: srm2490_minimum_endpoint_drop <= 0 Pa*
   by exact_rational
 
 theory rate_independent_viscosity {
-  viscosity: Pa*s
+  param viscosity: Pa*s
   predict rheology.steady_shear_viscosity = viscosity
 }
 

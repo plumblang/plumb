@@ -3,8 +3,8 @@ import std.cosmology.lss.spt_clusters
 import std.cosmology.lss.clusters
 
 theory spt_cluster_growth {
-  sigma8 in [0.6, 1]
-  Omega_m in [0.15, 0.5]
+  param sigma8 in [0.6, 1]
+  param Omega_m in [0.15, 0.5]
   predict growth.sigma8_today = sigma8
   predict cosmo.omega_m = Omega_m
 }

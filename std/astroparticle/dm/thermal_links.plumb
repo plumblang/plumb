@@ -151,11 +151,11 @@ rule p_wave_in_one_dwarf: (
   = p_wave_coefficient * dwarf_v2
 
 theory bottom_scalar_thermal_relic {
-  dark_mass: GeV
-  mediator: GeV
-  scalar_trilinear: GeV
-  y_bottom
-  f_bottom
+  param dark_mass: GeV
+  param mediator: GeV
+  param scalar_trilinear: GeV
+  param y_bottom
+  param f_bottom
   assume ontology.real_scalar_bottom_portal,
       regime.bottom_portal_off_resonance,
       regime.bottom_scalar_nucleon_matching,

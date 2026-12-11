@@ -6,9 +6,9 @@ assumption regime.semiclassical_horizon: RegimeApproximation "Large-area horizon
 assumption math.bounded_remainder: MathematicalPremise "|R(x)| <= M_R for all x >= X_0."
 
 theory log_corrected_entropy {
-  c_log
-  M_R
-  R: Function[Dimensionless, Dimensionless]
+  param c_log
+  param M_R
+  param R: Function[Dimensionless, Dimensionless]
   assume regime.semiclassical_horizon
   def S_over_kB(x): Dimensionless = x / 4 + c_log * ln(x) + R(x)
 }

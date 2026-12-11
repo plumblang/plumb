@@ -49,7 +49,7 @@ def fm04_counting_width_squared(energy: MeV, low_width): Dimensionless =
         1 / 0
 
 theory fm04_central_response {
-  energy: MeV in [fm04_low_line, fm04_high_line]
+  param energy: MeV in [fm04_low_line, fm04_high_line]
   assume calibration.gbm_fm04_mpe, regime.gbm_channel_width_law
   def width_squared = fm04_width_squared(energy, fm04_low_width, fm04_high_width)
 }

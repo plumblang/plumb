@@ -39,9 +39,9 @@ def srm1450e_nominal_conductivity(temperature: K, bulk_density: kg/m^3): W/m/K =
         * 1 W/m/K
 
 theory srm1450e_certificate {
-  temperature: K in [srm1450e_min_temperature, srm1450e_max_temperature]
-  bulk_density: kg/m^3 in [srm1450e_min_bulk_density, srm1450e_max_bulk_density]
-  air_pressure: Pa in [srm1450e_min_air_pressure, srm1450e_max_air_pressure]
+  param temperature: K in [srm1450e_min_temperature, srm1450e_max_temperature]
+  param bulk_density: kg/m^3 in [srm1450e_min_bulk_density, srm1450e_max_bulk_density]
+  param air_pressure: Pa in [srm1450e_min_air_pressure, srm1450e_max_air_pressure]
   assume calibration.srm1450e_lot_fit, regime.srm1450e_certificate
   def conductivity: W/m/K = srm1450e_nominal_conductivity(temperature, bulk_density)
 }

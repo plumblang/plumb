@@ -51,9 +51,9 @@ inference desi_dr2_bao: Vector[desi_dr2_axes, Dimensionless] {
 }
 
 theory flat_flrw_free_ruler {
-  H0: km/s/Mpc
-  Omega_m
-  r_d: Mpc
+  param H0: km/s/Mpc
+  param Omega_m
+  param r_d: Mpc
   assume regime.flat_lcdm_background, calibration.supplied_ruler
   -- Maps the free-ruler background onto the three BAO distance-ratio roles, whichever dataset records them.
   predict desi_dr2_free_ruler_bridge {

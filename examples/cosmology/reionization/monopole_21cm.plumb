@@ -11,7 +11,7 @@ claim template_half_width: abs(edges_2018_best_fit_monopole(78.1 MHz + 18.7 MHz 
   by certified_quadrature
 
 theory fixed_shape {
-  scale in [0, 1]
+  param scale in [0, 1]
   predict global21.edges_best_fit_scale = scale
     assuming regime.saras_3_edges_best_fit_shape
 }

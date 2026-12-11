@@ -206,10 +206,10 @@ rule pisanti_helium_from_bbn_inputs: (
   = pisanti_2021_yp(omega_b, expansion_excess) / (1 + yp_fit_residual)
 
 theory pisanti_2021_bbn {
-  baryon_density in [0.01, 0.03]
-  bbn_excess in [-3, 3]
-  dh_error in [-pisanti_dh_fit_error, pisanti_dh_fit_error]
-  yp_error in [-pisanti_yp_fit_error, pisanti_yp_fit_error]
+  param baryon_density in [0.01, 0.03]
+  param bbn_excess in [-3, 3]
+  param dh_error in [-pisanti_dh_fit_error, pisanti_dh_fit_error]
+  param yp_error in [-pisanti_yp_fit_error, pisanti_yp_fit_error]
   assume regime.pisanti_bbn_expansion, regime.pisanti_central_rates
   predict bbn.omega_b = baryon_density
   predict bbn.expansion_excess = bbn_excess
@@ -303,8 +303,8 @@ rule pisanti_pivot_helium: (
   = helium_mass_fraction
 
 theory pisanti_2021_bbn_pivot {
-  dh_error in [-pisanti_dh_fit_error, pisanti_dh_fit_error]
-  yp_error in [-pisanti_yp_fit_error, pisanti_yp_fit_error]
+  param dh_error in [-pisanti_dh_fit_error, pisanti_dh_fit_error]
+  param yp_error in [-pisanti_yp_fit_error, pisanti_yp_fit_error]
   assume regime.pisanti_bbn_expansion,
       regime.pisanti_central_rates,
       regime.pisanti_lifetime_at_pivot

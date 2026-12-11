@@ -7,23 +7,23 @@ import std.atomic.electron_moment (
 )
 
 theory hidden_photon_precision_point extends hidden_photon_electron_moment {
-  def mass_energy = 1 keV
-  def kinetic_mixing = 1e-16
-  def local_fraction = 0.25
-  def inverse_alpha = wp25_rb_fixed_inverse_alpha
+  override def mass_energy = 1 keV
+  override def kinetic_mixing = 1e-16
+  override def local_fraction = 0.25
+  override def inverse_alpha = wp25_rb_fixed_inverse_alpha
   assume calibration.lz_combined_1d_er
-  predict absorption.kappa = kinetic_mixing
+  override predict absorption.kappa = kinetic_mixing
     assuming ontology.kinetically_mixed_light_vector,
         regime.hidden_photon_electron_anomaly,
         ontology.qed_electron_moment,
         regime.wp25_electron_series
-  predict absorption.hidden_photon_fraction = local_fraction
+  override predict absorption.hidden_photon_fraction = local_fraction
     assuming ontology.lz_hidden_photoelectric, regime.wimp_baxter_standard_halo
 }
 
 theory hidden_photon_full_halo extends hidden_photon_precision_point {
-  def local_fraction = 1
-  predict absorption.hidden_photon_fraction = local_fraction
+  override def local_fraction = 1
+  override predict absorption.hidden_photon_fraction = local_fraction
     assuming ontology.lz_hidden_photoelectric, regime.wimp_baxter_standard_halo
 }
 

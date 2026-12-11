@@ -2,7 +2,7 @@
 import std.particle.qcd_colour_factors
 
 theory su_colour {
-  N
+  param N
   assume ontology.su_fundamental_colour
   predict qcd.su_colour_dimension = N
 }

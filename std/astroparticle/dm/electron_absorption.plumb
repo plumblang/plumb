@@ -138,9 +138,9 @@ rule hidden_photon_to_electron_anomaly: (
       + hidden_photon_anomaly_shift(hidden_photon_rest_energy, kappa, fine_structure_alpha_inv)
 
 theory local_alp {
-  mass_energy: keV
-  electron_coupling
-  local_fraction
+  param mass_energy: keV
+  param electron_coupling
+  param local_fraction
   assume ontology.lz_axioelectric, regime.wimp_baxter_standard_halo
   predict absorption.alp_rest_energy = mass_energy
   predict absorption.gae = electron_coupling
@@ -148,9 +148,9 @@ theory local_alp {
 }
 
 theory local_hidden_photon {
-  mass_energy: keV
-  kinetic_mixing
-  local_fraction
+  param mass_energy: keV
+  param kinetic_mixing
+  param local_fraction
   assume ontology.lz_hidden_photoelectric, regime.wimp_baxter_standard_halo
   predict absorption.hidden_photon_rest_energy = mass_energy
   predict absorption.kappa = kinetic_mixing
@@ -158,7 +158,7 @@ theory local_hidden_photon {
 }
 
 theory hidden_photon_electron_moment extends local_hidden_photon {
-  inverse_alpha
+  param inverse_alpha
   assume ontology.kinetically_mixed_light_vector,
       regime.hidden_photon_electron_anomaly,
       ontology.qed_electron_moment,

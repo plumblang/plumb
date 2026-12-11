@@ -38,9 +38,9 @@ claim far_ibd_rate_without_background_subtraction: abs(
   by exact_rational
 
 theory reported_rate_hypothesis {
-  signal_rate: d^-1
-  background_rate: d^-1
-  far_background_rate: d^-1
+  param signal_rate: d^-1
+  param background_rate: d^-1
+  param far_background_rate: d^-1
   assume calibration.reno_2025_gd_selection, calibration.reno_2025_background_model
   predict reno.near_ibd_rate = signal_rate
   predict reno.far_background_rate = far_background_rate
@@ -64,8 +64,8 @@ compare backgrounds_with_shared_shape: reno_2025_near_background,
   by gaussian_ldlt
 
 theory oscillation_point {
-  amplitude
-  splitting: eV^2
+  param amplitude
+  param splitting: eV^2
   assume ontology.reno_2025_three_flavour,
       regime.reno_2025_short_baseline,
       regime.reno_2025_expected_spectrum,

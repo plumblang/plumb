@@ -3,7 +3,7 @@ import std.particle.beta_endpoint
 
 -- The splittings and normalized electron weights are fixed illustrative inputs.
 theory endpoint_mass_triplet {
-  q1: eV^2
+  param q1: eV^2
   assume ontology.beta_endpoint_three_active
   predict neutrino.beta_mass_squared =
       beta_endpoint_mass_squared(q1, q1 + 0.000075 eV^2, q1 + 0.0025 eV^2, 0.3, 0.02)
@@ -39,7 +39,7 @@ compare katrin_without_endpoint_regime: katrin_knm15_beta_mass_limit ~ endpoint_
 
 -- Probe the reported set in its own coordinate, including its physical lower edge.
 theory katrin_endpoint_coordinate {
-  q_beta: eV^2
+  param q_beta: eV^2
   assume ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint
   predict neutrino.beta_mass_squared = q_beta
 }

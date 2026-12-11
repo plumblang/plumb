@@ -78,7 +78,7 @@ def charpy_mean_contrast_squared(lot, tk_count, tk_mean: J, tk_sd: J): Dimension
         1 / 0
 
 theory tn2301_standard_specimen {
-  nominal_width in [0.01, 0.01] m
+  param nominal_width in [0.01, 0.01] m
   assume calibration.tn2301_impact
   def bias_excess(lot, certified_energy: J): J =
       charpy_bias_excess(lot, nominal_width, certified_energy)

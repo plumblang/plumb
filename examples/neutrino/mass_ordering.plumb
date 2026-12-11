@@ -17,7 +17,7 @@ import std.particle.beta_endpoint (
 )
 
 theory nufit6_normal_spectrum {
-  m_lightest: eV
+  param m_lightest: eV
   assume ontology.three_active_mass_eigenstates, regime.neutrino_normal_spectrum
   predict neutrino.mass_1 = m_lightest
   predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, nufit6_ic24_d21)
@@ -27,7 +27,7 @@ theory nufit6_normal_spectrum {
 }
 
 theory nufit6_inverted_spectrum {
-  m_lightest: eV
+  param m_lightest: eV
   assume ontology.three_active_mass_eigenstates, regime.neutrino_inverted_spectrum
   predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, -nufit6_ic24_inverted_d31)
   predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, -nufit6_ic24_inverted_d32)
@@ -58,7 +58,7 @@ compare inverted_solar_splitting: nufit6_ic24_solar_splitting ~ nufit6_inverted_
 -- Use trial splittings of 0.000075 and 0.0025 eV^2 without reading a fit centre.
 -- The fixed mixing coordinates are sensitivity points.
 theory normal_control {
-  m_lightest: eV
+  param m_lightest: eV
   assume ontology.three_active_mass_eigenstates, regime.neutrino_normal_spectrum
   predict neutrino.mass_1 = m_lightest
   predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, 0.000075 eV^2)
@@ -68,7 +68,7 @@ theory normal_control {
 }
 
 theory inverted_control {
-  m_lightest: eV
+  param m_lightest: eV
   assume ontology.three_active_mass_eigenstates, regime.neutrino_inverted_spectrum
   predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, 0.002425 eV^2)
   predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, 0.0025 eV^2)
@@ -122,8 +122,8 @@ compare daya_bay_events_reused_in_nufit: nufit6_ic24_normal_atmospheric_splittin
 
 -- A trial negative solar splitting tests the mass labels independently of the fitted values.
 theory inverted_solar_labels_swapped extends nufit6_inverted_spectrum {
-  predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, 0.0025 eV^2)
-  predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, 0.0024 eV^2)
+  override predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, 0.0025 eV^2)
+  override predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, 0.0024 eV^2)
 }
 
 compare solar_labels_swapped: nufit6_ic24_solar_splitting ~ inverted_solar_labels_swapped
@@ -247,8 +247,8 @@ compare inverted_with_normal_posterior: desi_dr2_normal_mass_sum_limit ~ desi_in
   by exclusion_contour
 
 theory inverted_trial extends desi_inverted_spectrum {
-  predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, 0.0024 eV^2)
-  predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, 0.0025 eV^2)
+  override predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, 0.0024 eV^2)
+  override predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, 0.0025 eV^2)
 }
 
 -- NuFIT already enters the DESI posterior through the splitting priors.

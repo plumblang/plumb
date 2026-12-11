@@ -4,7 +4,7 @@ import std.thermo (omega_gamma_from_tcmb, omega_gamma_of, cosmo.cmb_temperature,
 measurement reference_density: cosmo.omega_gamma = 0.000024729 +- 1e-7
 
 theory thermal_monopole {
-  temperature: K
+  param temperature: K
   predict cosmo.cmb_temperature = temperature
 }
 

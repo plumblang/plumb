@@ -32,7 +32,7 @@ def v_star(R: kpc) = 160 km/s * (R / 5 kpc) / (1 + (R / 5 kpc)^2)^(3 / 4)
 def sin_inclination = 0.95
 
 theory baryons_only {
-  mass_to_light
+  param mass_to_light
   def v_circ(R: kpc) = sqrt(mass_to_light) * v_star(R)
   -- One prediction projects whichever circular speed the compared theory defines: the two extensions inherit it
   -- and it reads their own `v_circ`.
@@ -42,19 +42,19 @@ theory baryons_only {
 -- Both alternatives keep the stellar disk and its mass-to-light ratio and replace the circular speed.
 -- Simple interpolating function: g = g_N / 2 + sqrt(g_N^2 / 4 + g_N * a0).
 theory mond_simple extends baryons_only {
-  a0: m/s^2
+  param a0: m/s^2
   assume ontology.mond_dynamics
   def g_N(R: kpc) = mass_to_light * v_star(R)^2 / R
-  def v_circ(R: kpc) = sqrt(R * (g_N(R) / 2 + sqrt(g_N(R)^2 / 4 + g_N(R) * a0)))
+  override def v_circ(R: kpc) = sqrt(R * (g_N(R) / 2 + sqrt(g_N(R)^2 / 4 + g_N(R) * a0)))
 }
 
 theory baryons_plus_nfw_halo extends baryons_only {
-  v200: km/s
-  c200
-  r200: kpc
+  param v200: km/s
+  param c200
+  param r200: kpc
   assume ontology.cold_dark_matter
   def m_nfw(y) = ln(1 + y) - y / (1 + y)
-  def v_circ(R: kpc) =
+  override def v_circ(R: kpc) =
       sqrt(mass_to_light * v_star(R)^2 + v200^2 * m_nfw(c200 * R / r200) / (R / r200 * m_nfw(c200)))
 }
 

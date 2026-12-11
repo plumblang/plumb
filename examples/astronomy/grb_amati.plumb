@@ -19,7 +19,7 @@ inference amati_150314a: grb.prompt_fluence {
 -- Choose the two zero points to center this one-burst arithmetic control.
 -- The source calibrations require the entire sample and its selection.
 theory one_burst_control {
-  distance: Mpc
+  param distance: Mpc
   predict grb.plateau_log_flux =
       platinum_log_flux(
           1.758,

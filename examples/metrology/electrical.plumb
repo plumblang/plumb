@@ -45,9 +45,9 @@ inference pqcg_57ua_relative_deviation: electrical.pqcg_relative_deviation = 1.9
 }
 
 theory junction_setting {
-  drive: Hz
-  step
-  plateau
+  param drive: Hz
+  param step
+  param plateau
   predict electrical.josephson_drive_frequency = drive
   predict electrical.josephson_step = step
   predict electrical.hall_plateau_index = plateau

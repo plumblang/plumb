@@ -4,8 +4,8 @@ import std.astronomy.ladder.parallax (astro.distance_megamaser, ngc4258_maser)
 import std.cosmology.flrw (cosmo.hubble_constant)
 
 theory mcp_fiducial_points {
-  hubble: km/s/Mpc
-  offset: km/s
+  param hubble: km/s/Mpc
+  param offset: km/s
   assume calibration.mcp2020_disks, stat.mcp2020_fiducial_flow, regime.mcp2020_flat_series
   predict cosmo.hubble_constant = hubble
   predict astro.distance_megamaser = 7.6 Mpc

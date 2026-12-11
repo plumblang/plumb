@@ -4,7 +4,7 @@ import std.astronomy.supernovae.ptf_rates
 import std.cosmology.flrw (cosmo.hubble_constant)
 
 theory ptf_populations {
-  slsn_rate: yr^-1/Mpc^3
+  param slsn_rate: yr^-1/Mpc^3
   assume ontology.ptf_volume, calibration.ptf_detection
   predict sn.ptf_slsn_i_rate = slsn_rate
   predict sn.local_ccsn_rate = 9e-5 yr^-1/Mpc^3

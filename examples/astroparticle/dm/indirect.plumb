@@ -29,8 +29,8 @@ assumption ontology.pure_tau_annihilation: PhysicalOntology
     "Every annihilation produces a tau lepton and antilepton."
 
 theory steady_tau_annihilation {
-  mass_energy: GeV
-  rate_coefficient: cm^3/s
+  param mass_energy: GeV
+  param rate_coefficient: cm^3/s
   assume ontology.self_conjugate_halo_dm,
       ontology.pure_tau_annihilation,
       regime.steady_s_wave_annihilation

@@ -7,7 +7,7 @@ import std.cosmology.bbn.helium (
 )
 
 theory neutron_angular_correlation {
-  lambda
+  param lambda
   assume ontology.neutron_beta_real_va
   predict neutron.axial_vector_ratio = lambda
 }
@@ -55,7 +55,7 @@ compare perkeo_double_counted: perkeo_iii_2019_lambda,
   by gaussian_ldlt
 
 theory proton_tagged_neutron_decay {
-  tau_continuum in [870, 895] s
+  param tau_continuum in [870, 895] s
   predict neutron.continuum_beta_mean_life = tau_continuum
 }
 
@@ -73,7 +73,7 @@ compare beam_prediction_against_total_lifetime: pdg_2022_ucn_lifetime ~ proton_t
   by gaussian_ldlt
 
 theory inclusive_neutron_beta_decay {
-  tau_beta in [870, 895] s
+  param tau_beta in [870, 895] s
   predict neutron.beta_partial_mean_life = tau_beta
 }
 

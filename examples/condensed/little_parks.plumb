@@ -57,7 +57,7 @@ compare ong_2006_inferred_area_is_circular: ong_2006_calorimetric_period ~ ong_2
 -- Use the same independent inner-edge witness as in the numerical window check.
 -- Its bare comparison has no published likelihood for the reported period.
 theory ong_al_inner_edge extends paired_electron_little_parks {
-  predict little_parks.calorimetric_period = field_period(ong_2006_inner_diameter)
+  override predict little_parks.calorimetric_period = field_period(ong_2006_inner_diameter)
 }
 
 compare ong_bare_period_has_no_score: ong_2006_calorimetric_period ~ ong_al_inner_edge

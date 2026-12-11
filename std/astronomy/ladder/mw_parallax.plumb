@@ -102,8 +102,8 @@ inference riess21_r19_parallax_rows: Vector[riess21_mw_axes, mas] {
 -- Equation (4): the measured parallax plus zp is compared to the photometric parallax.
 -- zp is one common fitted offset in mas. These row checks leave it free of a Gaussian prior.
 theory riess21_r19_angular_fit {
-  scale in [0.85, 1.15]
-  zp in [-0.05, 0.05] mas
+  param scale in [0.85, 1.15]
+  param zp in [-0.05, 0.05] mas
   predict astro.mw_cepheid_parallax = scale * riess21_reference_parallax - zp
     assuming calibration.riess21_r19_slopes, regime.riess21_reference_weights
 }

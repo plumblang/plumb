@@ -3,7 +3,7 @@ import std.cosmology.bbn.helium
 import std.cosmology.bbn.primordial (aver_2021_yp, calibration.primordial_helium_fit)
 
 theory standard_neutron_bbn {
-  tau_n in [868.4, 888.4] s
+  param tau_n in [868.4, 888.4] s
   assume ontology.sbbn_beta_decay, regime.yeh_2023_local_helium
   predict neutron.total_mean_life = tau_n
 }
@@ -46,7 +46,7 @@ compare lifetime_outside_local_response: aver_2021_yp ~ extrapolated_neutron_bbn
   by gaussian_ldlt
 
 theory partially_local_neutron_bbn {
-  tau_n in [860, 880] s
+  param tau_n in [860, 880] s
   assume ontology.sbbn_beta_decay, regime.yeh_2023_local_helium
   predict neutron.total_mean_life = tau_n
 }
@@ -59,7 +59,7 @@ compare partially_outside_local_response: aver_2021_yp ~ partially_local_neutron
   by consistency_graph
 
 theory proton_tagged_rate {
-  tau_beta: s
+  param tau_beta: s
   predict neutron.beta_partial_mean_life = tau_beta
 }
 

@@ -5,7 +5,7 @@ import std.cosmology.flrw (cosmo.hubble_constant)
 import std.cosmology.lss.lensing (des_y6_s8)
 
 theory population_conditioned_trial {
-  hubble: km/s/Mpc
+  param hubble: km/s/Mpc
   assume regime.gwtc5_fixed_background,
       stat.gwtc5_fullpop_mass,
       stat.gwtc5_rate_prior,

@@ -4,8 +4,8 @@
 import std.gravity.lunar_ranging
 
 theory enhanced_early_g {
-  p in [-0.01, -0.01]
-  H0 in [60, 80] km/s/Mpc
+  param p in [-0.01, -0.01]
+  param H0 in [60, 80] km/s/Mpc
   def g_ratio(a) = exp(p * ln(a))
   predict cosmo.g_log_scale_slope = p
     assuming ontology.lunar_g_tracks_background,
@@ -21,8 +21,8 @@ claim recombination_g_enhancement: 1.072 < enhanced_early_g.g_ratio(1 / 1101) < 
   by interval_enclosure
 
 theory constant_g extends enhanced_early_g {
-  p in [0, 0]
-  predict cosmo.g_log_scale_slope = p
+  override param p in [0, 0]
+  override predict cosmo.g_log_scale_slope = p
     assuming ontology.lunar_g_tracks_background,
         regime.secular_g_over_lunar_record,
         regime.llr_linear_ephemeris
@@ -49,7 +49,7 @@ claim plateau_during_ranging: forall a in [0.5, 1], late_g_plateau.g_ratio(a) ==
 
 -- The same background history with no local transfer supplies no lunar prediction.
 theory varying_g_without_local_transfer extends enhanced_early_g {
-  predict cosmo.g_log_scale_slope = p
+  override predict cosmo.g_log_scale_slope = p
     assuming regime.secular_g_over_lunar_record, regime.llr_linear_ephemeris
 }
 

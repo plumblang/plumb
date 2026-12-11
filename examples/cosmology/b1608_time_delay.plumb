@@ -8,7 +8,7 @@ claim lens_geometry: flrw_time_delay_distance(b1608_lens_redshift, 1500 Mpc, 180
   by exact_rational
 
 theory trial_lens_distance {
-  distance: Mpc
+  param distance: Mpc
   assume ontology.b1608_lensing_gravity, regime.b1608_lens_profile, regime.b1608_stellar_kinematics
   predict lens.b1608_time_delay_distance = distance
 }

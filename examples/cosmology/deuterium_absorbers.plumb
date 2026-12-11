@@ -36,7 +36,7 @@ claim cooke_linear_width: abs(ln(10) * cooke_ratio * sqrt(cooke_log_variance) - 
 def fixed_bbn_ratio = pisanti_2021_standard_dh(0.02285)
 
 theory neutral_absorber {
-  ratio
+  param ratio
   assume calibration.primordial_deuterium_fit, regime.absorber_neutral_ratio
   predict bbn.deuterium_ratio = ratio
 }

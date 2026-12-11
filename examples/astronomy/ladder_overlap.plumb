@@ -40,8 +40,8 @@ claim host_covariance_csp_shift: -0.0029 mag < anand_host_mb(1) - anand_mb(1) < 
 -- R22 Table 6 row 33 and Anand Table 2 both use SN 2013aa. The CSP apparent
 -- magnitude needs no maser anchor. The event alone rules out independence.
 theory local_sn_reductions {
-  hubble: km/s/Mpc
-  apparent: mag
+  param hubble: km/s/Mpc
+  param apparent: mag
   assume calibration.anand_csp,
       calibration.shoes_2022_baseline,
       calibration.sn_standardization,

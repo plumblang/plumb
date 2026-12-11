@@ -15,7 +15,7 @@ claim driver_shell_is_unique: sum(
   by exact_rational
 
 theory shell_average {
-  log_density
+  param log_density
   assume ontology.driver_sfh_volume, regime.driver_sfh_completeness
   predict galaxy.driver_log_sfr_density = log_density
 }

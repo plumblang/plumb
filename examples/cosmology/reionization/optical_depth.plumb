@@ -4,7 +4,7 @@ import std.cosmology.cmb.early_lcdm
 -- Fixed Planck VI Table 2 matter, baryon and helium abundances and H0.
 -- Transition widths are illustrative and interpolation is linear in H(z).
 theory ionization_history {
-  z_h in [5, 20]
+  param z_h in [5, 20]
   assume ontology.cold_dark_matter,
       ontology.standard_neutrinos_neff3046,
       ontology.standard_bbn_recombination,

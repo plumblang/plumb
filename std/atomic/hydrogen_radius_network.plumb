@@ -223,8 +223,8 @@ inference maisenbacher_2026_optical_fit: Vector[six_p_fit_axes, Dimensionless] {
 }
 
 theory electronic_radius_and_rydberg {
-  radius: m
-  rydberg: m^-1
+  param radius: m
+  param rydberg: m^-1
   assume ontology.electronic_hydrogen_levels, regime.six_p_hyperfine_centroid
   predict hydrogen.charge_radius_fm = radius / femtometre
   predict hydrogen.rydberg_per_metre = rydberg * 1 m

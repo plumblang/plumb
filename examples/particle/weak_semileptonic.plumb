@@ -23,8 +23,8 @@ import std.weak.neutron_beta (
 import std.cosmology.bbn.primordial (aver_2021_yp, calibration.primordial_helium_fit)
 
 theory superallowed_fermi_rate {
-  v_ud
-  delta_inner
+  param v_ud
+  param delta_inner
   assume ontology.superallowed_cvc, regime.semileptonic_muon_fermi_normalization
   predict ckm.v_ud = v_ud
   predict weak.vector_inner_radiative_correction = delta_inner
@@ -140,9 +140,9 @@ claim equivalent_neutron_rate_parameterizations: forall v_ud in [0.972, 0.976],
   by exact_symbolic
 
 theory neutron_fermi_rate extends superallowed_fermi_rate {
-  v_ud in [0.972, 0.976]
-  delta_inner in [0.023, 0.026]
-  lambda in [-1.282, -1.271]
+  override param v_ud in [0.972, 0.976]
+  override param delta_inner in [0.023, 0.026]
+  param lambda in [-1.282, -1.271]
   assume ontology.neutron_beta_real_va,
       regime.neutron_beta_integrated_phase_space,
       regime.hardy_towner_2020_nuclear_corrections
@@ -154,7 +154,7 @@ theory hardy_towner_neutron_fermi_rate extends neutron_fermi_rate {
 }
 
 theory dispersive_neutron_fermi_rate extends neutron_fermi_rate {
-  def delta_inner = 0.02467
+  override def delta_inner = 0.02467
   assume regime.seng_2018_inner_correction
 }
 
@@ -190,8 +190,8 @@ compare nuclear_and_ucn_rates_dispersive: ft_superallowed,
 
 -- Profile the same rate relation in terms of Ft after the exact cancellation.
 theory neutron_rate_relative_to_superallowed {
-  ft in [3040, 3100] s
-  lambda in [-1.282, -1.271]
+  param ft in [3040, 3100] s
+  param lambda in [-1.282, -1.271]
   assume ontology.superallowed_cvc,
       ontology.neutron_beta_real_va,
       regime.hardy_towner_2020_nuclear_corrections,

@@ -51,8 +51,8 @@ compare ceres_mean_cannot_validate_its_heat_anchor: loeb_2021_inventory_mean ~ l
   by gaussian_ldlt
 
 theory fixed_radiation_and_heat_trends {
-  toa: W/m^2/yr
-  heat: W/m^2/yr
+  param toa: W/m^2/yr
+  param heat: W/m^2/yr
   predict earth_budget.ceres_trend = toa
   predict earth_budget.ocean_trend = heat
   predict earth_budget.trend_difference = toa - heat

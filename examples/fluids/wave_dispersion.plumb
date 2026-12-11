@@ -5,7 +5,7 @@ assumption stat.independent_wave_tension_summaries: StatisticalModel
     "Treat the two laboratories' reported uncertainty scales as independent. Common dispersion-model errors and interlaboratory calibration offsets are outside this summary test."
 
 theory clean_water_surface_tension {
-  tension: N/m
+  param tension: N/m
   predict surface_wave.water_air_tension_at_25c = tension
 }
 

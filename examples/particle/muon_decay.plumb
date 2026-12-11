@@ -2,7 +2,7 @@
 import std.particle.muon_decay
 
 theory muon_decay_vectors {
-  lr_over_ll
+  param lr_over_ll
   assume ontology.muon_decay_ll_lr_vectors, regime.muon_decay_contact
   predict lepton.muon_decay_vector_lr_over_ll = lr_over_ll
 }

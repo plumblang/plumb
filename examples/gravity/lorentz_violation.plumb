@@ -16,11 +16,11 @@ assumption calibration.grb_band_timing: CalibrationAndInstrument
     "Pinned energy bands, time origin and feature-matching rule."
 
 theory liv_dispersion {
-  n
-  s_n
-  E_QG: GeV
-  H0: Hz
-  Omega_m
+  param n
+  param s_n
+  param E_QG: GeV
+  param H0: Hz
+  param Omega_m
   assume ontology.planck_scale_liv, regime.flat_flrw_background, regime.leading_order_liv
   def photon_pc(E: GeV) = E * sqrt(1 - s_n * (E / E_QG)^n)
   def H(z) = H0 * sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)

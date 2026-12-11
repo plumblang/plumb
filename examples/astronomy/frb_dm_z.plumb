@@ -8,9 +8,9 @@ claim dm_decomposition: frb_total_dm(0.5, 40 pc/cm^3, 50 pc/cm^3, 380 pc/cm^3, 9
   by exact_rational
 
 theory macquart_normalization {
-  h0: km/s/Mpc
-  omega_b
-  f_d
+  param h0: km/s/Mpc
+  param omega_b
+  param f_d
   predict product {
     frb.baryon_expansion_product = omega_b * h0 * f_d
   }
@@ -41,7 +41,7 @@ prediction external_h0_control: cosmo.hubble_constant {
 }
 
 theory dm_mean_only {
-  product: km/s/Mpc
+  param product: km/s/Mpc
   predict frb.baryon_expansion_product = product
 }
 
@@ -72,7 +72,7 @@ compare mean_alone_cannot_measure_h0: external_h0_control ~ dm_mean_only
   by gaussian_ldlt
 
 theory james_posterior_trial {
-  h0: km/s/Mpc
+  param h0: km/s/Mpc
   assume ontology.frb_james_background,
       calibration.frb_milky_way,
       stat.frb_host_dispersion,

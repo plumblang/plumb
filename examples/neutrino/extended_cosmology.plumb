@@ -4,7 +4,7 @@ import std.cosmology.cmb.planck_2018 (planck_2018_h0)
 import std.cosmology.lss.lensing (act_dr6_lensing_s8_cmbl)
 
 theory ordered_neutrino_profile {
-  m_lightest in [0, 0] eV
+  param m_lightest in [0, 0] eV
   assume ontology.three_active_mass_eigenstates, ontology.desi_standard_neutrino_population
   assume ontology.cold_dark_matter, ontology.planck_base_gravity, regime.template_near_fiducial
   assume regime.desi_mass_sum_profile_transfer
@@ -112,7 +112,7 @@ compare free_neff_requires_new_mass_profile: desi_dr2_w0wa_neutrino_profile ~ fr
   by consistency_graph
 
 theory higher_neff_spectrum extends cpl_normal {
-  predict cosmo.desi_profile_neff = 3.4
+  override predict cosmo.desi_profile_neff = 3.4
 }
 
 compare neff_outside_desi_mass_profile: desi_dr2_w0wa_neutrino_profile ~ higher_neff_spectrum

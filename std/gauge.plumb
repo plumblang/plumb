@@ -137,7 +137,7 @@ inference cms_2024_mw: ew.w_boson_mass = 80360.2 +- 9.9 MeV {
 }
 
 theory common_w_mass {
-  mw in [80000, 81000] MeV
+  param mw in [80000, 81000] MeV
   predict ew.w_boson_mass = mw
 }
 

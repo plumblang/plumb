@@ -3,7 +3,7 @@ import std.astronomy.supernovae.des_dovekie
 
 -- Relative distances have a single common survey normalization.
 theory flat_lcdm_dovekie extends flat_lcdm_background {
-  des_offset in [-1, 1] mag
+  param des_offset in [-1, 1] mag
   predict split assuming numeric.gl8_quadrature, calibration.dovekie_split {
     sn.dovekie_legacy_modulus(z) = obs_mu(dl_late(z), des_offset)
     sn.dovekie_des_modulus(z) = dovekie_legacy_modulus(z)

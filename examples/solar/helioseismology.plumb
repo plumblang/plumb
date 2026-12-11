@@ -3,7 +3,7 @@ import std.astronomy.stars.helioseismology
 condition p_mode_spacing_lower_bound(curvature: Hz, lower: Hz) = curvature >= lower
 
 theory p_mode_spacing {
-  curvature: Hz
+  param curvature: Hz
   predict bison.p_mode_second_difference(degree) = curvature
 }
 

@@ -94,8 +94,8 @@ rule top_left_from_tree_longitudinal: (top.w_longitudinal_fraction) -> top.w_lef
   = 1 - w_longitudinal_fraction
 
 theory top_w_helicity_va_tree {
-  m_top: GeV
-  m_w: GeV
+  param m_top: GeV
+  param m_w: GeV
   assume ontology.top_w_leptonic_va,
       ontology.top_helicity_cp_conjugate,
       ontology.top_wtb_va,

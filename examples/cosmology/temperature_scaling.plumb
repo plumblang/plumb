@@ -29,7 +29,7 @@ inference klimenko_2020_j1705_cmb: cosmo.cmb_temperature_j1705 {
 }
 
 theory adiabatic_cmb_j1705 {
-  T0: K
+  param T0: K
   assume regime.blackbody_photon_gas, regime.cmb_adiabatic_redshift
   predict cosmo.cmb_temperature_j1705 = cmb_temperature_from_redshift(T0, j1705_redshift)
 }

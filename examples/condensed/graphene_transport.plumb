@@ -165,7 +165,7 @@ prediction graphene_transfer_fixture: graphene_transport.normalized_lorenz_ratio
 }
 
 theory graphene_transfer_instrument {
-  sensitivity: V/K
+  param sensitivity: V/K
   assume calibration.graphene_noise_gain,
       regime.homogeneous_ohmic_sheet,
       regime.graphene_diffusive_contact_cooling

@@ -11,9 +11,9 @@ def rvm_time_delay_distance(h0: km/s/Mpc, zl, zs, om, nu): Mpc =
     c / h0 * rvm_chi(0, zl, om, nu) * (1 + rvm_chi(0, zl, om, nu) / rvm_chi(zl, zs, om, nu))
 
 theory running_vacuum {
-  little_h in [0.66, 0.76]
-  om in [0.27, 0.33]
-  nu in [-0.005, 0.005]
+  param little_h in [0.66, 0.76]
+  param om in [0.27, 0.33]
+  param nu in [-0.005, 0.005]
   def H0: km/s/Mpc = little_h * H100
   assume ontology.cand.running_vacuum, math.cand.rvm_expansion_positive
   predict lens.b1608_time_delay_distance =

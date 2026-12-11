@@ -3,7 +3,7 @@ import std.cosmology.lss.desi_dr1_peculiar_velocities
 import std.cosmology.lss.desi_dr2_bao (desi_dr2_bao)
 
 theory low_redshift_growth {
-  fsig
+  param fsig
   assume regime.velocity_index
   predict growth.f_sigma8 = fsig
 }

@@ -17,7 +17,7 @@ claim highest_shell_per_dex: sum(
 def trial_density(log_mass): Mpc^-3 = 0.00025 Mpc^-3 * (12 - log_mass)^3
 
 theory zfourge_trial_shape {
-  amplitude
+  param amplitude
   assume ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness
   predict galaxy.smf_per_ln_z050_z075(log_mass) = amplitude * trial_density(log_mass)
 }

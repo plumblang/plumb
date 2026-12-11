@@ -3,8 +3,8 @@
 import std.astroparticle.solar_neutrinos
 
 theory solar_boron8_fluxes {
-  electron_flux: cm^-2/s
-  mu_tau_flux: cm^-2/s
+  param electron_flux: cm^-2/s
+  param mu_tau_flux: cm^-2/s
   predict solar_neutrino.boron8_e_flux = electron_flux
   predict solar_neutrino.boron8_mu_tau_flux = mu_tau_flux
 }

@@ -10,7 +10,7 @@ import std.cosmology.cmb.firas (
 )
 
 theory fixed_temperature {
-  temperature: K
+  param temperature: K
   assume calibration.firas_color_frequency_scale, regime.firas_color_blackbody
   predict cosmo.cmb_temperature = temperature
 }

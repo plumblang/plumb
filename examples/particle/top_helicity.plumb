@@ -35,7 +35,7 @@ compare left_chiral_tree_point: atlas_cms_8tev_top_helicity ~ top_va_with_templa
 -- The result concerns a helicity shape under the stated response assumptions.
 -- A limit on tWb couplings needs an additional model and a check of template applicability.
 theory right_fraction_control {
-  longitudinal in [0, 0.985]
+  param longitudinal in [0, 0.985]
   assume ontology.top_w_leptonic_va,
       ontology.top_helicity_cp_conjugate,
       regime.atlas_cms_top_helicity_templates

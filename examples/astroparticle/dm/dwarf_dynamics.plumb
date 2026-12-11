@@ -4,13 +4,13 @@ import std.astroparticle.dm.dwarf_dynamics
 -- term in the candidate and reference reductions. Its value cancels at that
 -- geometry. The template transfer supplies baryonic forces at the same angle.
 theory ddo154_fiducial_core extends ddo154_isothermal_ring {
-  def distance = 3.7 Mpc
-  def inclination = 68.2 deg
-  def radius = 0.95 kpc
-  def density = 3.601056e-21 kg/m^3
-  def stellar_ml = 0.5
-  def gas_drift = 0 km^2/s^2
-  def reference_drift = gas_drift
+  override def distance = 3.7 Mpc
+  override def inclination = 68.2 deg
+  override def radius = 0.95 kpc
+  override def density = 3.601056e-21 kg/m^3
+  override def stellar_ml = 0.5
+  override def gas_drift = 0 km^2/s^2
+  override def reference_drift = gas_drift
 }
 
 compare core_inner_ring: ddo154_little_things_circular_curve ~ ddo154_fiducial_core

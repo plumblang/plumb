@@ -74,7 +74,7 @@ claim f814w_other_epoch_refused: exists exposure_mjd in [55008 d, 55008 d],
 measurement wavelength_flux_control: photometry.band_mean_flux_wavelength = 1.4980e-21 +- 1e-23 W/m^2/nm
 
 theory wavelength_flux_inputs {
-  rate: Hz
+  param rate: Hz
   predict photometry.count_rate = rate
   predict photometry.inverse_sensitivity = wfc3_f814w_2020_inverse_sensitivity(1, 55008 d)
 }
@@ -105,7 +105,7 @@ compare wavelength_flux_missing_calibration: wavelength_flux_control ~ wavelengt
 measurement frequency_flux_control: photometry.band_mean_flux_frequency = 3.2294e-33 +- 1e-35 W/m^2/Hz
 
 theory frequency_flux_inputs {
-  pivot: nm
+  param pivot: nm
   predict photometry.band_mean_flux_wavelength = f814w_unit_rate_wavelength_flux(1)
   predict photometry.pivot_wavelength = pivot
 }
@@ -136,7 +136,7 @@ compare frequency_flux_missing_calibration: frequency_flux_control ~ frequency_f
 measurement vega_ratio_control: photometry.vega_mag = 0 +- 0.01 mag
 
 theory vega_ratio_inputs {
-  target: Hz
+  param target: Hz
   predict photometry.count_rate = target
   predict photometry.vega_count_rate = 1 Hz
 }

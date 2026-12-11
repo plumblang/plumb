@@ -2,7 +2,7 @@
 import std.nuclear.coherent_limit
 
 theory conus_2021_signal_normalization {
-  strength
+  param strength
   assume regime.conus_2021_reference_yield
   predict conus.runs_1_2_signal_events = strength * conus_2021_reference_events
 }

@@ -11,7 +11,7 @@ measurement anchor_2: statistics.shared_mean = 2 +- 1 / 10
   assuming stat.independent_gaussian_anchors
 
 theory shared_mean {
-  theta
+  param theta
   -- Both anchors record the role `statistics.shared_mean`, so one prediction serves them both.
   predict statistics.shared_mean = theta
 }

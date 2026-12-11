@@ -2,7 +2,7 @@
 import std.particle.charm_cp
 
 theory exact_uspin {
-  kaon_asymmetry
+  param kaon_asymmetry
   assume regime.sm_charm_exact_uspin
   predict charm.direct_cp_kk = kaon_asymmetry
 }
@@ -10,7 +10,7 @@ theory exact_uspin {
 -- Iguro et al., Phys. Rev. D 111 (2025) 035023, doi:10.1103/PhysRevD.111.035023, Fig. 1.
 -- The same-sign 3:1 color-suppression benchmark illustrates compatibility with the data used to motivate it.
 theory same_sign_reference {
-  kaon_asymmetry
+  param kaon_asymmetry
   predict charm.direct_cp_kk = kaon_asymmetry
   predict charm.direct_cp_pipi = 3 * kaon_asymmetry
 }

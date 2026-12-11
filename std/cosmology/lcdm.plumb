@@ -61,11 +61,11 @@ def flat_lens_distance(dm_l: Mpc, zl, zs, om): Mpc =
     dm_l * (1 + relative_distance_gl8(0, zl, zl, om) / relative_distance_gl8(zl, zs, zl, om))
 
 theory flat_lcdm_background {
-  little_h in [0.6, 0.8]
-  b in [0.0214, 0.0234]
-  bc in [0.13, 0.15]
-  M_B in [-19.6, -19.1] mag
-  delay in [0.2, 0.4] Gyr
+  param little_h in [0.6, 0.8]
+  param b in [0.0214, 0.0234]
+  param bc in [0.13, 0.15]
+  param M_B in [-19.6, -19.1] mag
+  param delay in [0.2, 0.4] Gyr
   def H0: km/s/Mpc = little_h * H100
   def baryons = b
   def matter_bc = bc
@@ -162,7 +162,7 @@ theory flat_lcdm_background {
 
 -- Flat LCDM growth at z=0.706 with gamma=6/11 and the DES S8 pivot.
 theory flat_lcdm_growth extends flat_lcdm_background {
-  sigma8 in [0.7, 0.88]
+  param sigma8 in [0.7, 0.88]
   predict growth.desi_lrg2 = growth_fsig(0.706, omega_m_total, gamma_gr_limit, sigma8)
     assuming regime.velocity_index, regime.shapefit_response
   predict growth.s8 = lensing_amplitude(sigma8, omega_m_total, 1 / 2)

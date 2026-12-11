@@ -2,9 +2,9 @@ import std.nuclear.oklo_sm149
 import std.atomic.clock_drifts
 
 theory homogeneous_linear_alpha {
-  drift: yr^-1
+  param drift: yr^-1
   -- Trial range for the signed sensitivity, including both sides of the ceiling.
-  coulomb in [-2.8, -1] MeV
+  param coulomb in [-2.8, -1] MeV
   assume ontology.alpha_homogeneous_history, regime.alpha_linear_lookback
   assume ontology.oklo_fixed_xq,
       regime.oklo_linear_nuclear_response,
@@ -36,13 +36,13 @@ theory slope_without_history {
 }
 
 theory oklo_constant_alpha extends homogeneous_linear_alpha {
-  drift in [0, 0] yr^-1
-  coulomb in [-2.18, -2.18] MeV
+  override param drift in [0, 0] yr^-1
+  override param coulomb in [-2.18, -2.18] MeV
 }
 
 theory oklo_fast_linear_alpha extends homogeneous_linear_alpha {
-  drift in [2e-17, 2e-17] yr^-1
-  coulomb in [-2.44, -1.92] MeV
+  override param drift in [2e-17, 2e-17] yr^-1
+  override param coulomb in [-2.44, -1.92] MeV
 }
 
 theory oklo_shallow_coulomb {

@@ -8,8 +8,8 @@ import std.relativity (
 )
 
 theory luminal_tensor {
-  source_lag in [0, 10] s
-  path_mpc in [20, 50]
+  param source_lag in [0, 10] s
+  param path_mpc in [20, 50]
   def alpha_T = 0
   predict gravity.tensor_speed_excess = alpha_T
     assuming regime.tensor_speed_in_gw_band
@@ -22,25 +22,25 @@ theory luminal_tensor {
 -- Faster GWs arrive earlier, increasing photon-minus-GW arrival time.
 -- Even at 20 Mpc this shift adds over 2 s before any emission lag.
 theory faster_tensor extends luminal_tensor {
-  def alpha_T = 2e-15
-  predict gravity.tensor_speed_excess = alpha_T
+  override def alpha_T = 2e-15
+  override predict gravity.tensor_speed_excess = alpha_T
     assuming regime.tensor_speed_in_gw_band
 }
 
 theory slower_tensor extends luminal_tensor {
-  def alpha_T = -2e-14
-  predict gravity.tensor_speed_excess = alpha_T
+  override def alpha_T = -2e-14
+  override predict gravity.tensor_speed_excess = alpha_T
     assuming regime.tensor_speed_in_gw_band
 }
 
 -- A coefficient on cosmological scales alone supplies no detector-band transfer.
 theory cosmological_speed_only extends luminal_tensor {
-  predict gravity.tensor_speed_excess = alpha_T
+  override predict gravity.tensor_speed_excess = alpha_T
 }
 
 -- Withhold the astrophysical emission-window premise while keeping the same trial lags.
 theory without_emission_window extends luminal_tensor {
-  predict multimessenger.photon_minus_gw_emission = source_lag
+  override predict multimessenger.photon_minus_gw_emission = source_lag
 }
 
 -- At twice the photon speed, the travel-time difference is half the photon flight time.

@@ -6,13 +6,13 @@ import std.atomic.proton_radius (ontology.common_em_radius, proton.charge_radius
 -- All four transitions use one radius. The two optical lines share a Rydberg
 -- coordinate, fixed at the published optical value for the weak benchmark.
 theory scalar_weak_muon_philic extends hydrogenic_light_scalar {
-  def scalar_mass_energy = 500 keV
-  def y_e = 0
-  def y_mu = 1e-6
-  def y_p = 0.001
-  def radius = 0.8406e-15 m
-  def rydberg = scalar_reference_rydberg
-  predict hydrogenic_scalar.mediator_energy = scalar_mass_energy
+  override def scalar_mass_energy = 500 keV
+  override def y_e = 0
+  override def y_mu = 1e-6
+  override def y_p = 0.001
+  override def radius = 0.8406e-15 m
+  override def rydberg = scalar_reference_rydberg
+  override predict hydrogenic_scalar.mediator_energy = scalar_mass_energy
     assuming ontology.hydrogenic_yukawa,
         regime.hydrogenic_scalar_first_order,
         regime.hydrogenic_local_qed_response,
@@ -21,12 +21,12 @@ theory scalar_weak_muon_philic extends hydrogenic_light_scalar {
 }
 
 theory scalar_universal_candidate extends hydrogenic_lepton_universal {
-  def scalar_mass_energy = 500 keV
-  def y_e = 2e-6
-  def y_p = 0.001
-  def radius = 0.8406e-15 m
-  rydberg in [10973731.56798, 10973731.56822] m^-1
-  predict hydrogenic_scalar.mediator_energy = scalar_mass_energy
+  override def scalar_mass_energy = 500 keV
+  override def y_e = 2e-6
+  override def y_p = 0.001
+  override def radius = 0.8406e-15 m
+  override param rydberg in [10973731.56798, 10973731.56822] m^-1
+  override predict hydrogenic_scalar.mediator_energy = scalar_mass_energy
     assuming ontology.hydrogenic_yukawa,
         regime.hydrogenic_scalar_first_order,
         regime.hydrogenic_local_qed_response,
@@ -35,7 +35,7 @@ theory scalar_universal_candidate extends hydrogenic_lepton_universal {
 }
 
 theory scalar_strong_muon_philic extends scalar_weak_muon_philic {
-  def y_mu = 0.006
+  override def y_mu = 0.006
 }
 
 compare weak_scalar_joint_transitions: scalar_parthey_with_qed,

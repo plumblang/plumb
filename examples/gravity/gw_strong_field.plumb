@@ -4,7 +4,7 @@ import std.gravity.horizon_scale
 import std.relativity (gw170817_grb_lag, multimessenger.photon_minus_gw_emission)
 
 theory massive_graviton_propagation {
-  mass_energy in [1e-23, 1e-23] eV
+  param mass_energy in [1e-23, 1e-23] eV
   assume ontology.gwtc4_massive_graviton,
       regime.gwtc4_single_dispersion,
       regime.gwtc4_dispersion_distance
@@ -12,13 +12,13 @@ theory massive_graviton_propagation {
 }
 
 theory quartic_propagation {
-  quartic: eV^-2
+  param quartic: eV^-2
   assume regime.gwtc4_single_dispersion, regime.gwtc4_dispersion_distance
   predict gw_dispersion.a_four = quartic
 }
 
 theory propagation {
-  a2 in [0, 0]
+  param a2 in [0, 0]
   assume regime.gw170817_constant_a_two, regime.gw170817_common_path
   predict gw_dispersion.a_two = a2
   predict multimessenger.photon_minus_gw_emission = 1.74 s
@@ -87,10 +87,10 @@ compare changed_distance_needs_refit: gwtc4_graviton_mass_ceiling ~ unknown_gw_d
   by exclusion_contour
 
 theory ringdown {
-  start in [6, 6]
-  overtone_shift in [0, 0]
-  overtone_damping_shift in [0, 0]
-  damping_shift in [0, 0]
+  param start in [6, 6]
+  param overtone_shift in [0, 0]
+  param overtone_damping_shift in [0, 0]
+  param damping_shift in [0, 0]
   assume calibration.gw250114_imr_kerr_reference,
       regime.gw250114_220_and_221,
       regime.gw250114_full_signal_pseobnr
@@ -156,7 +156,7 @@ compare doubled_fundamental_damping: gw250114_fundamental_damping ~ ringdown
   by exclusion_contour
 
 theory shadow_geometry {
-  shift in [0, 0]
+  param shift in [0, 0]
   assume regime.common_shadow_scale_transfer, calibration.eht_m87_kerr_plasma
   assume ontology.schwarzschild_distant_shadow,
       ontology.sgra_relativistic_stellar_orbits,

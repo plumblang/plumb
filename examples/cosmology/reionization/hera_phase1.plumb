@@ -36,7 +36,7 @@ compare wrong_field_window: hera_2023_power_limit_band2_c ~ hera_scaled_fluctuat
 role eor.delta2_at_bin_centre: K^2 "Unwindowed Δ² at k = 0.337 h/Mpc and z = 7.9."
 
 theory point_power_only {
-  power: K^2
+  param power: K^2
   predict eor.delta2_at_bin_centre = power
 }
 

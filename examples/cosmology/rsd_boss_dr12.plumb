@@ -5,7 +5,7 @@ import std.cosmology.lss.boss_dr12
 import std.cosmology.lss.growth (growth.f_sigma8, eboss_lrg_dr16_bao_rsd)
 
 theory boss_growth extends flat_flrw_free_ruler {
-  growth_amplitude
+  param growth_amplitude
   assume ontology.cold_dark_matter, regime.template_near_fiducial
   predict bao.boss_dm_scaled_mpc(z) = boss_dr12_dm_coordinate(c * I_flat(z, Omega_m) / (H0 * r_d))
   predict bao.boss_h_scaled_km_s_mpc(z) =

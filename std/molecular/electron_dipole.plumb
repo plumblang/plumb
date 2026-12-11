@@ -78,8 +78,8 @@ def tho_edm_response: rad/s/C/m = -tho_effective_field / hbar * 1 rad
 def hff_edm_response: Hz/C/m = 2 * hff_effective_field / h
 
 theory molecular_edm_two_operator {
-  d_e: C*m
-  C_S
+  param d_e: C*m
+  param C_S
   assume ontology.molecular_edm_two_operator
   predict molecular_edm.tho_ne = tho_edm_response * (d_e + tho_scalar_edm_coefficient * C_S)
     assuming regime.acme_2018_tho_response
@@ -90,7 +90,7 @@ theory molecular_edm_two_operator {
 }
 
 theory hff_dipole_only {
-  d_e: C*m
+  param d_e: C*m
   assume ontology.molecular_edm_dipole_only
   predict molecular_edm.hff_db = hff_edm_response * d_e
     assuming regime.roussy_2023_hff_response

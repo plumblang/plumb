@@ -5,7 +5,7 @@ import std.cosmology.lss.desi_dr2_bao (flat_flrw_free_ruler, desi_dr2_bao)
 import std.cosmology.lss.growth (desi_dr1_lrg2_fsigma8)
 
 theory lrg2_reference_shape extends flat_flrw_free_ruler {
-  fsigma_s8
+  param fsigma_s8
   assume regime.template_near_fiducial, regime.velocity_index, regime.shapefit_response
   predict bao.d_h_over_d_m(z) = bao_radial_to_transverse(1 / E_flat(z, Omega_m), I_flat(z, Omega_m))
   predict growth.desi_lrg2 = fsigma_s8

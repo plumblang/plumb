@@ -27,8 +27,8 @@ claim corrected_group_width: 166 km/s < sqrt((72 km/s)^2 + (150 km/s)^2) < 167 k
   by interval_enclosure
 
 theory fixed_distance_host {
-  hubble: km/s/Mpc
-  peculiar: km/s
+  param hubble: km/s/Mpc
+  param peculiar: km/s
   assume regime.gw170817_low_z, calibration.gw170817_group_flow
   predict cosmo.hubble_constant = hubble
   predict siren.luminosity_distance = 43.8 Mpc
@@ -73,7 +73,7 @@ compare network_plus_host_flow: h0dn_v00, gw170817_group_flow ~ network_and_host
 -- Membership in the published distance interval is conditional on the GR
 -- waveform, counterpart position and source priors used to construct it.
 theory trial_distance {
-  distance: Mpc
+  param distance: Mpc
   predict siren.luminosity_distance = distance
     assuming calibration.gw170817_counterpart_sky,
         ontology.gw170817_gr_waveform,

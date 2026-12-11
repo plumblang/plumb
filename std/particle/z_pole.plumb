@@ -77,10 +77,10 @@ def z_hadronic_peak_cross_section(m_z: GeV, r_lepton, n_light, r_neutrino): m^2 
     12 * pi * (hbar * c / m_z)^2 * r_lepton / (r_lepton + 2.9977 + n_light * r_neutrino)^2
 
 theory z_pole_neutrino_width {
-  m_z: GeV
-  r_lepton
-  n_light
-  r_neutrino
+  param m_z: GeV
+  param r_lepton
+  param n_light
+  param r_neutrino
   assume ontology.lep_charged_lepton_universality, ontology.z_invisible_neutrino_width
   predict lep_width_relation {
     ew.lep_z_mass_gev = m_z / 1 GeV

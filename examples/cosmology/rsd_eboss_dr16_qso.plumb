@@ -3,7 +3,7 @@ import std.cosmology.lss.eboss_dr16_qso
 import std.cosmology.lss.desi_dr2_bao (flat_flrw_free_ruler)
 
 theory quasar_growth extends flat_flrw_free_ruler {
-  fsig
+  param fsig
   assume ontology.cold_dark_matter, regime.template_near_fiducial
   predict growth.f_sigma8 = fsig
 }

@@ -25,7 +25,7 @@ def growth_from_pivot(z, Omega_m): Dimensionless =
         exp(-integral(u in range(0.698, z), growth_rate(u, Omega_m) / (1 + u)))
 
 theory eboss_pivot_growth_index extends flat_flrw_free_ruler {
-  sigma8_at_zeff
+  param sigma8_at_zeff
   assume ontology.cold_dark_matter, regime.template_near_fiducial, regime.linear_growth_index
   predict growth.f_sigma8(z) =
       growth_rate(z, Omega_m) * growth_from_pivot(z, Omega_m) * sigma8_at_zeff

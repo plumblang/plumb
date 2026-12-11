@@ -61,7 +61,7 @@ rule graphene_sheet_transmission: (
   = 1 / (1 + pi * fine_structure_alpha * sheet_conductance_ratio / 2)^2
 
 theory graphene_optical_response extends graphene_dirac_interband {
-  optical_alpha in [0.007, 0.008]
+  param optical_alpha in [0.007, 0.008]
   predict atomic.fine_structure_alpha = optical_alpha
 }
 

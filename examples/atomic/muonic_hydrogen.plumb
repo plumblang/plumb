@@ -44,8 +44,8 @@ claim crema_theory_radius_error: 0.000285^2
   by exact_rational
 
 theory muonic_free_levels {
-  lamb: eV
-  hfs: eV
+  param lamb: eV
+  param hfs: eV
   assume ontology.crema_2013_levels
   predict muonic_h.singlet = crema_singlet_from_levels(lamb, hfs)
   predict proton.muonic_triplet = crema_triplet_from_levels(lamb, hfs)

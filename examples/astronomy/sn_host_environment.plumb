@@ -7,7 +7,7 @@ import std.astronomy.supernovae.tripp_standardization (
 )
 
 theory local_populations {
-  high_ssfr_mb: mag
+  param high_ssfr_mb: mag
   assume calibration.rigault_local_ssfr, stat.rigault_local_step_fit
   predict sn.local_ssfr_high_mb = high_ssfr_mb
   predict sn.local_ssfr_low_mb = -19.3 mag
@@ -44,7 +44,7 @@ compare shared_environment_fit: rigault_joint_local_step,
   by gaussian_ldlt
 
 theory age_mechanism {
-  age_step: mag
+  param age_step: mag
   assume calibration.rigault_local_ssfr, stat.rigault_joint_host_fit
   predict sn.rigault_mass_step = 0.064 mag
   predict sn.progenitor_age_step = age_step

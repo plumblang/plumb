@@ -60,8 +60,8 @@ assumption regime.wimp_cold_stream: RegimeApproximation
     "Use a cold stream contribution that changes the laboratory velocity distribution and the xenon recoil spectrum."
 
 theory elastic_wimp_with_cold_stream {
-  wimp_rest_energy: GeV
-  sigma_nucleon: cm^2
+  param wimp_rest_energy: GeV
+  param sigma_nucleon: cm^2
   assume ontology.wimp_elastic_isoscalar_contact, regime.wimp_cold_stream
   predict wimp.rest_energy = wimp_rest_energy
   predict wimp.si_nucleon_cross_section = sigma_nucleon

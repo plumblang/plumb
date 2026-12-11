@@ -3,7 +3,7 @@ import std.cosmology.cmb.muller_2013
 import std.thermo (cosmo.cmb_temperature, calibration.fixsen2009_monopole_combination)
 
 theory absorber_radiation {
-  T_abs: K
+  param T_abs: K
   predict cosmo.cmb_temperature_pks1830 = T_abs
 }
 
@@ -34,7 +34,7 @@ compare gaussian_score_from_percentiles: muller_2013_cmb_temperature ~ absorber_
   by consistency_graph
 
 theory present_temperature {
-  T0: K
+  param T0: K
   predict cosmo.cmb_temperature = T0
 }
 

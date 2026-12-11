@@ -104,7 +104,7 @@ claim expansion_weight_below_one: jarzynski_weight(
   by interval_enclosure
 
 theory uncalibrated_trap {
-  moment
+  param moment
   predict fluctuation_work.forward_weight_mean = moment
     assuming calibration.martins_work_figures
 }

@@ -77,7 +77,7 @@ compare electronic_quantum_with_published_sem: jezouin_2013_electrons ~ ideal_ba
 
 -- Omitting the factor 1/2 from the integrated heat current doubles its coefficient.
 theory doubled_finite_bias extends ideal_ballistic_thermal_transport {
-  predict thermal_transport.normalized_finite_bias_coefficient = 2
+  override predict thermal_transport.normalized_finite_bias_coefficient = 2
 }
 
 compare doubled_finite_bias_conflicts: jezouin_2013_electrons ~ doubled_finite_bias

@@ -69,9 +69,9 @@ compare sixdf_lower_tail_graph: sixdf_2011_bao ~ flat_flrw_free_ruler
 
 -- Springob's velocity catalogue samples the same southern survey used for the BAO fit.
 theory sixdf_joint_background extends flat_flrw_free_ruler {
-  s8
+  param s8
   predict growth.s8 = s8
-  velocity: km/s
+  param velocity: km/s
   predict siren.peculiar_velocity = velocity
 }
 

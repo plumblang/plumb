@@ -5,10 +5,10 @@ import std.gravity
 
 theory bd_h0 {
   assume ontology.cold_dark_matter, regime.flat_lcdm_background
-  omega_bd in [50, 100000]
+  param omega_bd in [50, 100000]
   def H0 = 72 km/s/Mpc
   def Omega_m = 0.3
-  reference_ruler in [145, 145] Mpc
+  param reference_ruler in [145, 145] Mpc
   def r_d = uniform_g_drag_horizon(reference_ruler, nariai_equality_g(omega_bd))
   predict gravity.scalar_tensor_omega = omega_bd
     assuming regime.ppn_metric, regime.unscreened_solar_system
@@ -29,12 +29,12 @@ theory bd_h0 {
 }
 
 theory bd_relief extends bd_h0 {
-  omega_bd in [80, 120]
+  override param omega_bd in [80, 120]
 }
 
 -- No screened exterior solution is supplied for the solar PPN map.
 theory bd_screened extends bd_h0 {
-  predict gravity.scalar_tensor_omega = omega_bd
+  override predict gravity.scalar_tensor_omega = omega_bd
 }
 
 -- Illustrative ruler response at omega=100; this is not a joint Hubble-tension fit.

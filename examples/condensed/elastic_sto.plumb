@@ -39,7 +39,7 @@ assumption regime.sto_isotropic_shear: RegimeApproximation
     "Isotropic elasticity gives the two transverse polarizations of a bulk wave the same velocity, hence the same round-trip time in one cut."
 
 theory isotropic_shear_echo_110 {
-  shear_echo_time in [1e-6, 1e-3] s
+  param shear_echo_time in [1e-6, 1e-3] s
   assume regime.sto_isotropic_shear
   predict sto_echo.transverse_001_110 = shear_echo_time
   predict sto_echo.transverse_in_plane_110 = shear_echo_time

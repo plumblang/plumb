@@ -12,7 +12,7 @@ import std.cosmology.recombination (
 )
 
 theory warm_thermal_structure extends forest_thermal_relic {
-  def mass_energy = 7 keV
+  override def mass_energy = 7 keV
   assume ontology.thermal_fermion_dark_matter,
       regime.separate_entropy_conservation,
       regime.thermal_relic_cmb_cold_proxy
@@ -23,16 +23,16 @@ theory warm_thermal_structure extends forest_thermal_relic {
   assume regime.irsic_2024_igm_history,
       regime.irsic_2024_homogeneous_reionization,
       calibration.irsic_2024_flux_emulator
-  predict forest_wdm.thermal_rest_energy = mass_energy
+  override predict forest_wdm.thermal_rest_energy = mass_energy
     assuming regime.viel_thermal_transfer, regime.irsic_thermal_flux_response
   predict relic.temperature_ratio = 0.1172
 }
 
 theory lower_mass_thermal_structure extends warm_thermal_structure {
-  def mass_energy = 4 keV
-  predict forest_wdm.thermal_rest_energy = mass_energy
+  override def mass_energy = 4 keV
+  override predict forest_wdm.thermal_rest_energy = mass_energy
     assuming regime.viel_thermal_transfer, regime.irsic_thermal_flux_response
-  predict relic.temperature_ratio = 0.1413
+  override predict relic.temperature_ratio = 0.1413
 }
 
 compare thermal_abundance: planck_2018_thermal_cdm_density ~ warm_thermal_structure

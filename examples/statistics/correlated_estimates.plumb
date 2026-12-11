@@ -58,7 +58,7 @@ inference indefinite_blue: statistics.valassi_common_mean {
 }
 
 theory fixed_mean {
-  mean
+  param mean
   predict statistics.valassi_common_mean = mean
     assuming stat.blue_common_mean
 }

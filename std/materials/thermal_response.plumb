@@ -52,7 +52,7 @@ def srm736_calibration_min: K = 62.5 K
 def srm736_calibration_max: K = 350 K
 
 theory srm736_copper_expansion {
-  temperature: K in [srm736_calibration_min, srm736_calibration_max]
+  param temperature: K in [srm736_calibration_min, srm736_calibration_max]
   assume calibration.srm736_1990_spline, regime.free_thermal_equilibrium
   def strain: Dimensionless = srm736_strain_spline_62p5_to_350(temperature)
 }

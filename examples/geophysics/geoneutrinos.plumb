@@ -142,7 +142,7 @@ claim borexino_central_heat_conversion: abs(
   by exact_rational
 
 theory borexino_overlapping_run_proposal {
-  signal: yr^-1
+  param signal: yr^-1
   predict geoneutrinos.gran_sasso_2015_selected_events =
       expected_geoneutrino_events(signal, borexino_2015_effective_proton_exposure, 1)
   predict geoneutrinos.gran_sasso_2020_selected_events =

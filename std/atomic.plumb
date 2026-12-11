@@ -73,7 +73,7 @@ inference alpha_codata2022: atomic.fine_structure_alpha = 7.2973525643e-3 +- 1.1
 }
 
 theory universal_alpha {
-  alpha_inv in [137.03599, 137.03601]
+  param alpha_inv in [137.03599, 137.03601]
   predict atomic.fine_structure_alpha_inv = alpha_inv
 }
 

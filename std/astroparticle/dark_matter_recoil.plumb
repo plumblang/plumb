@@ -114,8 +114,8 @@ inference xenonnt_sr0_si_limit: Vector[xenonnt_sr0_si_axes, cm^2] {
 }
 
 theory elastic_isoscalar_wimp {
-  wimp_rest_energy: GeV
-  sigma_nucleon: cm^2
+  param wimp_rest_energy: GeV
+  param sigma_nucleon: cm^2
   assume ontology.wimp_elastic_isoscalar_contact, regime.wimp_baxter_standard_halo
   predict wimp.rest_energy = wimp_rest_energy
   predict wimp.si_nucleon_cross_section = sigma_nucleon

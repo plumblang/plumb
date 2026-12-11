@@ -42,7 +42,7 @@ compare katrin_trial_triplet: katrin_knm15_beta_mass_limit ~ laboratory_triplet
 
 -- Increase the solar gap while retaining normal ordering.
 theory wider_solar_gap extends laboratory_triplet {
-  predict neutrino.mass_2 = 0.30014 eV
+  override predict neutrino.mass_2 = 0.30014 eV
 }
 
 compare juno_wider_gap: juno_59d_normal_solar_splitting ~ wider_solar_gap
@@ -65,9 +65,9 @@ compare juno_nufit_shared_daya_bay: juno_59d_normal_solar_splitting,
 -- Moving the triplet up to about 0.50 eV preserves the solar gap to the
 -- precision resolved by JUNO while exceeding KATRIN's 90% upper limit.
 theory heavier_laboratory_triplet extends laboratory_triplet {
-  predict neutrino.mass_1 = 0.5 eV
-  predict neutrino.mass_2 = 0.500075 eV
-  predict neutrino.mass_3 = 0.5025 eV
+  override predict neutrino.mass_1 = 0.5 eV
+  override predict neutrino.mass_2 = 0.500075 eV
+  override predict neutrino.mass_3 = 0.5025 eV
 }
 
 compare juno_heavier_triplet: juno_59d_normal_solar_splitting ~ heavier_laboratory_triplet

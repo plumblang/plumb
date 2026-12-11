@@ -2,7 +2,7 @@
 import std.cosmology.lss.sdss_mgs
 
 theory mgs_volume_distance {
-  scaled_dv: Mpc
+  param scaled_dv: Mpc
   predict bao.sdss_mgs_dilation = sdss_mgs_alpha(scaled_dv / sdss_mgs_rd_fid)
 }
 

@@ -2,13 +2,13 @@
 import std.gravity.weak_field
 
 theory galileo_redshift_model {
-  alpha
+  param alpha
   predict gravity.galileo_maser_redshift_alpha = alpha
     assuming regime.galileo_redshift_only, calibration.galileo_systematic_envelopes
 }
 
 theory clock_and_orbit_change {
-  alpha
+  param alpha
   predict gravity.galileo_maser_redshift_alpha = alpha
     assuming calibration.galileo_systematic_envelopes
 }

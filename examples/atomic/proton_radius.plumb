@@ -9,7 +9,7 @@ claim pohl_triplet_energy_reconstruction: 206.2948
   by exact_rational
 
 theory pohl_2010_triplet_curve {
-  radius: m
+  param radius: m
   assume ontology.pohl_2010_muonic_atom
   predict proton.muonic_triplet = pohl_triplet_energy(radius) / millielectronvolt * 241.79893 GHz
 }
@@ -41,7 +41,7 @@ claim prad_vs_pohl_with_unknown_correlation: abs(prad_radius_centre - pohl_radiu
   by interval_enclosure
 
 theory electron_scattering_radius {
-  radius: m
+  param radius: m
   assume ontology.common_em_radius, ontology.pohl_2010_muonic_atom
   predict proton.charge_radius = radius
     assuming regime.prad_low_q_squared

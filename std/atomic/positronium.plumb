@@ -112,9 +112,9 @@ def positronium_signed_microwave(rydberg: MHz, annihilation_weight, radiative_re
 
 -- At equal masses, μ/m_e = m_+ / (m_e + m_+) = 1/2.
 theory positronium_triplet_qed {
-  rydberg: MHz
-  annihilation_weight
-  radiative_recoil_weight
+  param rydberg: MHz
+  param annihilation_weight
+  param radiative_recoil_weight
   assume ontology.positronium_equal_masses,
       calibration.positronium_2018_constants,
       regime.positronium_qed_orders

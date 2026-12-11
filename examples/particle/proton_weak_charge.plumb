@@ -21,8 +21,8 @@ claim negative_interference_factor: -2231 < qweak_interference_factor(qweak_2018
 -- the 0.0046(5) correction to the reduced asymmetry from Methods.
 -- These intervals define this sensitivity check. At the central inputs the asymmetry is about -168 ppb.
 theory point_proton_ep {
-  proton_charge
-  gamma_z
+  param proton_charge
+  param gamma_z
   assume calibration.qweak_elastic_acceptance, regime.qweak_low_q_interference
   predict ew.qweak_elastic_ep_asymmetry =
       qweak_low_q_asymmetry(qweak_2018_q2, proton_charge, 0, gamma_z)
@@ -35,8 +35,8 @@ compare omitting_finite_q_hadronic_structure: qweak_2018_asymmetry ~ point_proto
   by consistency_graph
 
 theory low_energy_weak_couplings {
-  c_up
-  c_down
+  param c_up
+  param c_down
   assume ontology.low_energy_semileptonic_vector_current, regime.cesium_133_nuclear_matching
   predict ew.c1_up = c_up
   predict ew.c1_down = c_down
@@ -73,9 +73,9 @@ compare published_sm_couplings: qweak_2018_proton_charge,
   by bounded_gaussian
 
 theory charge_proportional_quark_couplings extends low_energy_weak_couplings_matched {
-  strength
-  predict ew.c1_up = 2 * strength / 3
-  predict ew.c1_down = -strength / 3
+  param strength
+  override predict ew.c1_up = 2 * strength / 3
+  override predict ew.c1_down = -strength / 3
 }
 
 -- A quark current proportional to electric charge gives Q_W(n) = 0, leaving

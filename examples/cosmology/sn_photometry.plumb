@@ -36,9 +36,9 @@ measurement sn_mag: Vector[sn_axes, mag] {
 }
 
 theory lcdm_mag {
-  Omega_m
-  H0: km/s/Mpc
-  M: mag
+  param Omega_m
+  param H0: km/s/Mpc
+  param M: mag
   -- Flat LCDM distance modulus: D_L = (1 + z) * c * I_flat(z, Omega_m) / H0, measured against 10 pc.
   predict photometry.peak_mag_b(z) = M + 5 * log10((1 + z) * c * I_flat(z, Omega_m) / (H0 * 10 pc))
 }

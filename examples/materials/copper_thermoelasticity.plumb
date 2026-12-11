@@ -162,7 +162,7 @@ claim copper_linear_for_volumetric_is_inconsistent: abs(
   by exact_rational
 
 theory isothermal_response_only {
-  bulk_modulus in [130e9, 135e9] Pa
+  param bulk_modulus in [130e9, 135e9] Pa
   predict thermoelastic.isothermal_bulk_modulus = bulk_modulus
 }
 

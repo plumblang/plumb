@@ -25,7 +25,7 @@ assumption calibration.song_2017_sns_wavelength: CalibrationAndInstrument
     "Use the published VULCAN diffraction scale and the SNAP time-of-flight scale, whose flight path was calibrated with Si powder. Residual inter-instrument scale uncertainty is not quantified in Table 2."
 
 theory nickel_powder_fcc_cell {
-  edge: nm
+  param edge: nm
   assume regime.indexed_cubic_bragg, regime.nickel_powder_common_fcc_cell
   predict neutron_diffraction.spacing_111 = cubic_plane_spacing(edge, 3)
   predict neutron_diffraction.spacing_200 = cubic_plane_spacing(edge, 4)

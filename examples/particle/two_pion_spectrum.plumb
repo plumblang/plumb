@@ -136,7 +136,7 @@ inference besiii_pipi_2016_superseded: particle.besiii_pipi_lo_hvp_e10 = 368.2 +
 }
 
 theory fixed_two_pion_contribution {
-  contribution_e10
+  param contribution_e10
   assume calibration.besiii_pipi_bare,
       stat.besiii_pipi_stat_only,
       stat.besiii_pipi_superseded_errors

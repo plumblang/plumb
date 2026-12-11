@@ -64,8 +64,8 @@ theory lmu_ltau_primat_bbn extends lmu_ltau_ten_mev_bbn {
 }
 
 theory lmu_ltau_decoupled_bbn extends lmu_ltau_interacting_bbn {
-  predict trident.zprime_coupling = 0
-  predict lepton.delta_a_mu = 0
+  override predict trident.zprime_coupling = 0
+  override predict lepton.delta_a_mu = 0
     assuming stat.wp25_lattice_hvp
 }
 
@@ -73,9 +73,9 @@ theory lmu_ltau_decoupled_bbn extends lmu_ltau_interacting_bbn {
 -- The vector loop weight decreases with mass at each integration point.
 -- The 10 MeV lower and massless upper bounds enclose its 5 MeV coefficient.
 theory lmu_ltau_light_bbn extends lmu_ltau_interacting_bbn {
-  loop_5mev in [vector_10mev_lo, 0.012666]
-  predict trident.zprime_mass = 5 MeV
-  predict lepton.delta_a_mu = loop_5mev * benchmark_coupling^2
+  param loop_5mev in [vector_10mev_lo, 0.012666]
+  override predict trident.zprime_mass = 5 MeV
+  override predict lepton.delta_a_mu = loop_5mev * benchmark_coupling^2
     assuming stat.wp25_lattice_hvp
 }
 

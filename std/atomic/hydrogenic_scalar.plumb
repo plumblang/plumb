@@ -211,12 +211,12 @@ rule scalar_to_optical_contrast: (
           )
 
 theory hydrogenic_light_scalar {
-  scalar_mass_energy: keV
-  y_e
-  y_mu
-  y_p
-  radius: m
-  rydberg: m^-1
+  param scalar_mass_energy: keV
+  param y_e
+  param y_mu
+  param y_p
+  param radius: m
+  param rydberg: m^-1
   assume ontology.hydrogenic_yukawa,
       regime.hydrogenic_scalar_first_order,
       regime.hydrogenic_local_qed_response
@@ -234,7 +234,7 @@ theory hydrogenic_light_scalar {
 }
 
 theory hydrogenic_lepton_universal extends hydrogenic_light_scalar {
-  def y_mu = y_e
+  override def y_mu = y_e
 }
 
 -- Horbatsch and Hessels Eq. (30): 2.2 kHz on the fine-structure correction.

@@ -18,8 +18,8 @@ def trial_kinematics(shell): km/s =
 -- These fixed trial distances and stellar-dynamical baselines exercise the
 -- responses. The sightline convergences and intrinsic MST offsets are fixed.
 theory population_sheet_trial {
-  lambda0
-  slope
+  param lambda0
+  param slope
   assume ontology.tdcosmo_gr_lensing,
       regime.tdcosmo_extended_sheet,
       calibration.tdcosmo_power_law_imaging,

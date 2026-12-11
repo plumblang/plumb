@@ -9,9 +9,9 @@ import std.cosmology.lss.desi_dr2_bao
 -- The theory itself grants only what flat LCDM is; every other premise is vouched for by the prediction
 -- that needs it, so a comparison carries the premises of the predictions it actually uses and no others.
 theory flat_lcdm_hubble_network {
-  H0: km/s/Mpc
-  r_d: Mpc
-  Omega_m
+  param H0: km/s/Mpc
+  param r_d: Mpc
+  param Omega_m
   assume ontology.cold_dark_matter, regime.flat_lcdm_background
   -- One prediction for every record of the role `cosmo.hubble_constant` (Planck 2018 VI and SH0ES 2022).
   predict cosmo.hubble_constant = H0

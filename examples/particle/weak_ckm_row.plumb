@@ -18,9 +18,9 @@ import std.weak.semileptonic (
 convention belle_ii_v_ub: Dimensionless = 0.00393 "Belle II 2025 B-to-pi semileptonic central value"
 
 theory kaon_first_row_inputs {
-  ud in [0.97, 0.978]
-  fplus in [0.958, 0.982]
-  fk_fpi in [1.14, 1.24]
+  param ud in [0.97, 0.978]
+  param fplus in [0.958, 0.982]
+  param fk_fpi in [1.14, 1.24]
   assume ontology.kaon_left_handed_current
   predict ckm.v_ud = ud
     assuming ontology.superallowed_cvc,
@@ -51,7 +51,7 @@ theory unitary_kaon_modes extends unitary_kmu2 {
 }
 
 theory unconstrained_first_row extends kaon_first_row_inputs {
-  us
+  param us
   assume regime.kl3_decay_fit
   predict ckm.v_us = us
 }

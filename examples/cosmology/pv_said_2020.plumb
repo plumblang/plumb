@@ -5,7 +5,7 @@ import std.cosmology.lss.sixdf_2011_bao (sixdf_2011_bao)
 import std.astronomy.sirens.gw170817 (gw170817_group_flow)
 
 theory local_growth {
-  fsig
+  param fsig
   assume regime.velocity_index
   predict growth.f_sigma8 = fsig
 }

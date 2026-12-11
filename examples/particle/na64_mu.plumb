@@ -1,9 +1,9 @@
 import std.particle.na64_mu
 
 theory lmu_ltau_pilot_candidate {
-  mass: MeV
-  g
-  invisible
+  param mass: MeV
+  param g
+  param invisible
   assume ontology.lmu_ltau_vector, calibration.na64_mu_signal_box, regime.na64_mu_bremsstrahlung
   assume regime.na64_mu_invisible_scaling, regime.na64_mu_fig4_reading
   assume regime.ccfr_trident_reference, regime.ccfr_light_mediator_curve, regime.lmu_ltau_one_loop
@@ -13,27 +13,27 @@ theory lmu_ltau_pilot_candidate {
 }
 
 theory wp25_light_point extends lmu_ltau_pilot_candidate {
-  mass in [10, 10] MeV
-  g in [0.0002, 0.0002]
-  invisible in [1, 1]
+  override param mass in [10, 10] MeV
+  override param g in [0.0002, 0.0002]
+  override param invisible in [1, 1]
   assume stat.wp25_lattice_hvp
 }
 
 theory wp20_light_point extends lmu_ltau_pilot_candidate {
-  mass in [10, 10] MeV
-  g in [0.00057, 0.00057]
-  invisible in [1, 1]
+  override param mass in [10, 10] MeV
+  override param g in [0.00057, 0.00057]
+  override param invisible in [1, 1]
   assume stat.wp20_dispersive_hvp
 }
 
 -- At zero coupling the vector leaves the CCFR Standard Model rate unchanged.
 theory wp25_zero_coupling extends wp25_light_point {
-  g in [0, 0]
+  override param g in [0, 0]
   predict trident.ccfr_cross_section_ratio = 1
 }
 
 theory wp20_zero_coupling extends wp20_light_point {
-  g in [0, 0]
+  override param g in [0, 0]
   predict trident.ccfr_cross_section_ratio = 1
 }
 

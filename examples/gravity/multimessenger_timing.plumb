@@ -44,8 +44,8 @@ claim faster_gw_endpoint: forall arrival in [arrival_lag_low, arrival_lag_high],
   by interval_enclosure
 
 theory nearby_propagation {
-  emission_lag: s
-  gw_offset
+  param emission_lag: s
+  param gw_offset
   assume regime.nearby_multimessenger_propagation, regime.gw170817_timing_scenario
   predict multimessenger.photon_minus_gw_emission = emission_lag
   predict multimessenger.propagation_distance = scenario_distance
@@ -72,7 +72,7 @@ compare slower_gw: gw170817_grb_lag ~ nearby_propagation
 
 -- At equal speeds the path length cancels numerically. It still has to be physical.
 theory negative_path extends nearby_propagation {
-  predict multimessenger.propagation_distance = -26 Mpc
+  override predict multimessenger.propagation_distance = -26 Mpc
 }
 
 compare negative_propagation_distance: gw170817_grb_lag ~ negative_path

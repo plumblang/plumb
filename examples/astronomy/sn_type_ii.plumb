@@ -12,7 +12,7 @@ prediction epm_control: type_ii.epm_distance {
 theory epm_observables {
   def phase = 10 d
   def speed = 5000 km/s
-  dilution
+  param dilution
   predict type_ii.epm_phase = phase
   predict type_ii.epm_velocity = speed
   predict type_ii.epm_blackbody_angle = 5000 km/s * 10 d * 0.5 / 10 Mpc
@@ -52,7 +52,7 @@ prediction scm_control: type_ii.scm_modulus {
 -- Table 2 fiducial central alpha, beta, M_i and sigma_int are used at this
 -- invented event. The fitted parameter uncertainty is outside this control.
 theory scm_observables {
-  absolute_i: mag
+  param absolute_i: mag
   predict type_ii.scm_i = 17 mag
   predict type_ii.scm_absolute_i = absolute_i
   predict type_ii.scm_velocity_ratio = 1.25

@@ -31,7 +31,7 @@ claim shifted_channels_reproduce_loss: abs(
 
 -- Loss depends on relative channel timing and winding polarity.
 theory unspecified_channel_alignment {
-  loss: W/m^3
+  param loss: W/m^3
   predict magnet.power_density = loss
 }
 

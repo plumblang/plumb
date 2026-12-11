@@ -7,7 +7,7 @@ import std.astronomy.sirens.gw170817_joint
 -- The Gaussian-jet credible interval is an EM-only posterior marginal.
 -- The centroid likelihood instead lets the EM distance vary explicitly.
 theory gaussian_jet_trial {
-  viewing: rad
+  param viewing: rad
   assume stat.gw170817_gaussian_jet_posterior
   predict siren.jet_viewing_angle = viewing
 }
@@ -111,7 +111,7 @@ inference strain_ordinate_reference: siren.relative_strain_likelihood {
 }
 
 theory strain_trial {
-  inclination_cosine
+  param inclination_cosine
   assume calibration.gw170817_counterpart_sky,
       ontology.gw170817_gr_waveform,
       stat.gw170817_joint_grid

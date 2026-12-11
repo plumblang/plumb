@@ -2,8 +2,8 @@
 import std.astronomy.ladder.trgb
 
 theory ngc4258_trgb_calibration {
-  M: mag
-  distance: Mpc
+  param M: mag
+  param distance: Mpc
   assume calibration.ngc4258_trgb_blue_halo
   assume regime.ngc4258_trgb_maser_linearization
   predict astro.trgb_f814w_absolute = M

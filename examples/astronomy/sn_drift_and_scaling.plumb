@@ -13,9 +13,9 @@ import std.astronomy.supernovae.shoes_2022 (
 import std.cosmology.flrw (cosmo.hubble_constant)
 
 theory flow_scale {
-  M_B: mag
-  hubble: km/s/Mpc
-  q0
+  param M_B: mag
+  param hubble: km/s/Mpc
+  param q0
   assume calibration.sn_standardization, regime.low_z_cosmography, regime.r22_kinematic_q0j0
   predict astro.sn_ia_fiducial_mB = M_B
   predict cosmo.hubble_constant = hubble
@@ -134,7 +134,7 @@ rule drift_demo_response: (sn.drift_demo_redshift) -> sn.drift_demo_residual
   = drift_demo_half_width * luminosity_drift_response(drift_demo_redshift, 0.02, 0.12)
 
 theory drift_at_redshift {
-  redshift
+  param redshift
   assume regime.sn_linear_drift_envelope
   predict sn.drift_demo_redshift = redshift
 }

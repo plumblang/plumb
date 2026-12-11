@@ -69,7 +69,7 @@ compare wrong_phase_sign_in_cms: cms_bs_13 ~ reversed_lhcb_phase
   by gaussian_ldlt
 
 theory mixing_phase_only {
-  phase
+  param phase
   assume regime.bs_common_polarization, regime.bs_positive_width_difference
   predict bs.mixing_phase_rad = phase
 }

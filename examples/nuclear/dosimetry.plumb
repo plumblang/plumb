@@ -16,7 +16,7 @@ claim reconstruct_table_10_central_value: -0.00165 < chamber_mean_difference < -
   by exact_rational
 
 theory npl_bipm_water_dose_offset {
-  relative_offset
+  param relative_offset
   predict dosimetry.npl_bipm_relative_water_dose = relative_offset
 }
 

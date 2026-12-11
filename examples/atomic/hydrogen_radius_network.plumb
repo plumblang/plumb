@@ -66,7 +66,7 @@ claim updated_adjustment_near_crema: abs(codata_2018_proton_centre - crema_radiu
   by exact_rational
 
 theory adjusted_common_radius {
-  radius: m
+  param radius: m
   assume ontology.common_em_radius,
       ontology.crema_2013_structure,
       ontology.crema_2013_levels,
@@ -145,7 +145,7 @@ compare optical_ellipse_at_historical_muonic_radius: maisenbacher_2026_optical_f
   by gaussian_ldlt
 
 theory optical_fit_with_centroid extends electronic_radius_and_rydberg {
-  centroid: Hz
+  param centroid: Hz
   predict hydrogen.six_p_centroid = centroid
 }
 
@@ -158,7 +158,7 @@ compare optical_fit_cannot_reuse_centroid: maisenbacher_2026_optical_fit,
 
 -- Both Beyer Eq. (8) and the CODATA input A9 (Beyer Eq. (9)) use Eqs. (6)–(7).
 theory codata_with_four_p_split extends adjusted_common_radius {
-  split: Hz
+  param split: Hz
   predict hydrogen.four_p_f1_split = split
 }
 
@@ -182,7 +182,7 @@ claim historical_hh_level_ratio_six_p: 730690248610840 Hz
   by exact_rational
 
 theory optical_fit_with_anchor extends electronic_radius_and_rydberg {
-  anchor: Hz
+  param anchor: Hz
   predict hydrogen.one_s_two_s_centroid = anchor
 }
 

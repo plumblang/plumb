@@ -46,9 +46,9 @@ prediction desi_synthetic_lcdm: Vector[desi_axes, Dimensionless] {
 }
 
 theory flat_flrw_free_ruler {
-  H0: km/s/Mpc
-  Omega_m
-  r_d: Mpc
+  param H0: km/s/Mpc
+  param Omega_m
+  param r_d: Mpc
   assume regime.flat_flrw_background, calibration.supplied_ruler
   -- One prediction onto the three BAO roles serves both theories. Reading a template-compressed ratio is valid
   -- only near the fiducial cosmology, so the prediction, not either theory, vouches for that regime.

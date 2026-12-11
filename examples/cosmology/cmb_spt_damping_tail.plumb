@@ -53,8 +53,8 @@ table spt_d1_ee_reference(band, power)
   | ee4000 => 19, 0.11509365974198099
 
 theory spt_d1_ee_windowed_test {
-  Tcal
-  Ecal
+  param Tcal
+  param Ecal
   predict cmb.spt_d1_temperature_calibration = Tcal
   predict cmb.spt_d1_polarization_efficiency = Ecal
   predict cmb.spt_d1_ee_bandpower(band) =

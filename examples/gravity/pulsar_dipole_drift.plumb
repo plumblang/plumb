@@ -4,8 +4,8 @@ import std.gravity.lunar_ranging
 import std.orbital.pulsar_j0737_3039
 
 theory secular_gravity {
-  drift in [0, 0] yr^-1
-  dipole in [0, 0]
+  param drift in [0, 0] yr^-1
+  param dipole in [0, 0]
   assume ontology.zhu_perturbative_sensitivities,
       ontology.zhu_published_fit_sensitivities,
       regime.zhu_common_dipole_drift,

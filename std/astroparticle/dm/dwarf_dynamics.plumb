@@ -209,14 +209,14 @@ rule ddo154_halo_to_observed_ring: (
   )
 
 theory ddo154_halo_ring {
-  ring
-  distance: Mpc
-  inclination: deg
-  radius: kpc
-  density: kg/m^3
-  stellar_ml
-  gas_drift: km^2/s^2
-  reference_drift: km^2/s^2
+  param ring
+  param distance: Mpc
+  param inclination: deg
+  param radius: kpc
+  param density: kg/m^3
+  param stellar_ml
+  param gas_drift: km^2/s^2
+  param reference_drift: km^2/s^2
   assume calibration.ddo154_stellar_template,
       regime.major_axis_disk_projection,
       regime.ddo154_pressure_support,

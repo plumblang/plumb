@@ -15,7 +15,7 @@ claim run_time_cannot_reproduce_table_i: abs(
 
 -- A background-only comparison requires the experiment's residual signal subtraction.
 theory background_rate_point {
-  background_rate: d^-1
+  param background_rate: d^-1
   predict reactor_off.double_chooz_dcii_background_rate = background_rate
 }
 

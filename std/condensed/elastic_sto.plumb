@@ -104,9 +104,9 @@ def wachtman_off_axis_echo(c11: Pa, c12: Pa, c44: Pa, shift: deg): s =
     )
 
 theory wachtman_cubic_echoes {
-  c11: Pa
-  c12: Pa
-  c44: Pa
+  param c11: Pa
+  param c12: Pa
+  param c44: Pa
   assume regime.sto_bulk_cubic_acoustics, calibration.wachtman_sto_echo
   -- Eqs. (104)–(106) inverted, with transverse polarizations assigned before calibration.
   predict sto_echo.longitudinal_110 =

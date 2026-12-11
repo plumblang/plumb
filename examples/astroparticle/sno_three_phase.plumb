@@ -3,12 +3,12 @@ import std.astroparticle.solar_neutrinos
 import std.astroparticle.sno_three_phase
 
 theory boron8_survival_summary {
-  flux in [3, 8]
-  c0 in [0.2, 0.9]
-  c1 in [-0.01, 0.01]
-  c2 in [-0.002, 0.002]
-  a0 in [-0.1, 0.1]
-  a1 in [-0.03, 0.03]
+  param flux in [3, 8]
+  param c0 in [0.2, 0.9]
+  param c1 in [-0.01, 0.01]
+  param c2 in [-0.002, 0.002]
+  param a0 in [-0.1, 0.1]
+  param a1 in [-0.03, 0.03]
   assume ontology.sno_weak_response,
       ontology.sno_three_active_signal,
       calibration.sno_three_phase_extraction

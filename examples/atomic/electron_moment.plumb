@@ -23,7 +23,7 @@ compare electron_moment_from_cs: fan_2023_electron_anomaly ~ electron_wp25_cs
   by bounded_gaussian
 
 theory free_electron_coupling {
-  inverse_alpha
+  param inverse_alpha
   predict atomic.fine_structure_alpha_inv = inverse_alpha
 }
 

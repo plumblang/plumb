@@ -7,7 +7,7 @@ theory adiabatic_sz_temperature {
 }
 
 theory sz_temperature_power_law {
-  beta
+  param beta
   assume regime.blackbody_photon_gas
   predict cosmo.cmb_temperature_tsz(z) = tsz_power_law_temperature(2.72548 K, z, beta)
 }

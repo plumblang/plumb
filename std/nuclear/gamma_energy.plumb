@@ -34,7 +34,7 @@ def tint_hpge_curvature: MeV =
 
 -- Eq. (1) motivates the quadratic form. The coefficients here come from the three anchors.
 theory tint_hpge_quadratic {
-  channel in [tint_ba133_anchor_channel, tint_co60_anchor_channel]
+  param channel in [tint_ba133_anchor_channel, tint_co60_anchor_channel]
   assume calibration.tint_hpge_2017
   def energy: MeV =
       tint_hpge_affine_energy(channel)

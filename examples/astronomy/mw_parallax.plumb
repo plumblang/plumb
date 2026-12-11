@@ -26,8 +26,8 @@ compare gaia_missing_calibration: riess21_r19_parallax_rows ~ unconditioned_angu
   by gaussian_ldlt
 
 theory table2_calibration {
-  M_W: mag
-  zp: mas
+  param M_W: mag
+  param zp: mas
   predict calibration assuming calibration.riess21_r19_slopes, stat.riess21_offset_prior {
     astro.mw_cepheid_w_absolute_mag = M_W
     astro.mw_cepheid_residual_zp = zp

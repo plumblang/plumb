@@ -78,8 +78,8 @@ inference cms_diphoton_95_cutoff: Vector[cms_diphoton_scan_axes, Dimensionless] 
 }
 
 theory effective_diphoton_rates {
-  kappa_g
-  kappa_gamma
+  param kappa_g
+  param kappa_gamma
   assume ontology.higgs_effective_loops_only,
       ontology.higgs_no_exotic_width,
       regime.higgs_narrow_on_shell

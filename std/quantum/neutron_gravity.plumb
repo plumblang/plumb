@@ -86,7 +86,7 @@ rule neutron_gravity_transition_16_from_local_g: (
   )
 
 theory neutron_gravity_linear_spectrum {
-  g: m/s^2
+  param g: m/s^2
   assume ontology.neutron_gravity_schrodinger,
       regime.neutron_gravity_single_mirror,
       math.neutron_gravity_airy_spectrum,

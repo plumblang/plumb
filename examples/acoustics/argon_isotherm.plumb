@@ -75,9 +75,9 @@ compare finite_pressure_without_extrapolation: nbs_1988_acoustic_result ~ finite
   by gaussian_ldlt
 
 theory dilute_argon {
-  intercept: m^2/s^2
-  mass_ratio: kg/mol
-  temperature: K
+  param intercept: m^2/s^2
+  param mass_ratio: kg/mol
+  param temperature: K
   predict acoustics.dilute_sound_speed_squared = intercept
   predict acoustics.molar_mass_over_gamma = mass_ratio
   predict acoustics.gas_temperature = temperature

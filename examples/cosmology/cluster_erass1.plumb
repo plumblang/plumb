@@ -30,7 +30,7 @@ claim erass1_total_underpredicts_sample: erass1_total_deviance(4500) <= 9
   by interval_enclosure
 
 theory erass1_summary_model {
-  S8 in [0.7, 1]
+  param S8 in [0.7, 1]
   predict growth.s8 = S8
   predict wl.des_y3_xip = 0
   predict wl.des_y3_xim = 0

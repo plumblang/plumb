@@ -52,9 +52,9 @@ scope particle.besiii_excursions {
 }
 
 theory fixed_dispersion_coordinates {
-  partial_a
-  partial_d
-  total_anomaly
+  param partial_a
+  param partial_d
+  param total_anomaly
   assume calibration.besiii_pipi_bare,
       stat.besiii_pipi_stat_only,
       stat.besiii_pipi_shared_normalization,

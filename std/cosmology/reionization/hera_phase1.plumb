@@ -46,9 +46,9 @@ assumption regime.hera_fixed_fluctuation_template: RegimeApproximation
     "The candidate multiplies the reference 21 cm fluctuation field by the same amplitude across all contributing modes and frequencies, preserving its shape in each band."
 
 theory hera_scaled_fluctuations {
-  amplitude
-  band1_d_reference: K^2
-  band2_c_reference: K^2
+  param amplitude
+  param band1_d_reference: K^2
+  param band2_c_reference: K^2
   assume regime.hera_fixed_fluctuation_template
   predict hera.band1_d_power = amplitude^2 * band1_d_reference
   predict hera.band2_c_power = amplitude^2 * band2_c_reference

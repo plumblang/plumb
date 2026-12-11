@@ -2,7 +2,7 @@
 import std.particle.lepton_universality
 
 theory w_lepton_couplings {
-  coupling_ratio
+  param coupling_ratio
   assume ontology.w_left_handed_lepton_current, regime.w_leptonic_tree
   -- Representative W rest energy. A shift of up to 50 MeV changes the ratio by less than 1e-6 here.
   predict ew.w_boson_mass = 80.4 GeV

@@ -46,9 +46,9 @@ assumption regime.firas_band_center_tangents: RegimeApproximation
     "Evaluate the three local spectral derivatives at the published channel centers, at 2.728 K CMB and 9 K dust temperatures, without band averaging."
 
 theory firas_three_mode_correction {
-  cmb_slope
-  dust_amplitude
-  dust_slope
+  param cmb_slope
+  param dust_amplitude
+  param dust_slope
   predict firas.monopole_residual(wavenumber) =
       let x = wavenumber / 1000 m^-1 in
       firas_kjy_per_sr

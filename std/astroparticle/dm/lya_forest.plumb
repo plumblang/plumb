@@ -126,13 +126,13 @@ rule relativistic_relic_density: (
   = thermal_rest_energy / 94 eV * temperature_ratio^3
 
 theory forest_thermal_relic {
-  mass_energy: keV
+  param mass_energy: keV
   assume regime.viel_thermal_transfer, regime.irsic_thermal_flux_response
   predict forest_wdm.thermal_rest_energy = mass_energy
 }
 
 theory forest_half_mode_candidate {
-  half_mode: Mpc^-1
+  param half_mode: Mpc^-1
   assume regime.viel_thermal_transfer
   predict forest_wdm.model_half_mode = half_mode
 }

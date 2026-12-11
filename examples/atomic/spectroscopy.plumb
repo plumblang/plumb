@@ -56,8 +56,8 @@ compare measured_split_across_theory_variation: beyer_2017_four_p_split ~ four_p
   by bounded_gaussian
 
 theory hydrogen_two_intervals {
-  split: Hz
-  anchor: Hz
+  param split: Hz
+  param anchor: Hz
   predict hydrogen.four_p_f1_split = split
   predict hydrogen.one_s_two_s_centroid = anchor
 }

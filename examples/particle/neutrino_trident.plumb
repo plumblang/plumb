@@ -3,8 +3,8 @@ import std.particle.neutrino_trident
 import std.leptons (m_mu_energy)
 
 theory lmu_ltau_trident {
-  g_zp
-  m_zp: GeV
+  param g_zp
+  param m_zp: GeV
   assume ontology.lmu_ltau_vector, regime.ccfr_trident_reference
   predict trident.zprime_coupling = g_zp
   predict trident.zprime_mass = m_zp
@@ -15,7 +15,7 @@ theory contact_asserted extends lmu_ltau_trident {
 }
 
 theory heavy_zprime extends contact_asserted {
-  def m_zp: GeV = 400 GeV
+  override def m_zp: GeV = 400 GeV
 }
 
 claim standard_model_normalization: trident_contact_ratio(0, 400 GeV) == 1

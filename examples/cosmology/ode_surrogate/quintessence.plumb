@@ -141,7 +141,7 @@ prediction quintessence_mock_fraction: quintessence.dark_energy_fraction {
 
 -- The prediction carries the propagated surrogate error as a bounded shift, not as variance.
 theory thawing_quintessence {
-  lam in [lambda_lo, lambda_hi]
+  param lam in [lambda_lo, lambda_hi]
   predict quintessence.dark_energy_fraction =
       omega_phi(quintessence_x(0, lam), quintessence_v(0, lam))
       shared quintessence_surrogate_omega along 1

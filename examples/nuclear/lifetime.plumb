@@ -64,7 +64,7 @@ claim table_1_activity_ratio_residual: 0.003
   by interval_enclosure
 
 theory f18_constant_half_life {
-  half_life in [6000, 7400] s
+  param half_life in [6000, 7400] s
   predict nuclear.f18_half_life = half_life
 }
 

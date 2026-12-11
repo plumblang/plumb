@@ -9,7 +9,7 @@ assumption regime.ambient_smow: RegimeApproximation
     "Air-free liquid water at standard mean ocean isotopic composition, 101325 Pa and ITS-90 temperature."
 
 theory patterson_morris_water {
-  temperature in [274.15, 313.15] K
+  param temperature in [274.15, 313.15] K
   assume regime.ambient_smow, calibration.patterson_morris_dilatation
   def delta_t = (temperature - 277.1318 K) / 1 K
   def density: kg/m^3 =

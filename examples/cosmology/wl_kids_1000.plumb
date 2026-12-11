@@ -12,7 +12,7 @@ artifact kids_cosebi_fiducial: CSV
   rows 75
 
 theory kids_cosebi_template {
-  amplitude in [0, 2]
+  param amplitude in [0, 2]
   predict wl.kids1000_e_mode = amplitude * kids_cosebi_fiducial["value"]
     assuming regime.kids1000_cosebi_projection
 }

@@ -100,8 +100,8 @@ compare synthetic_missing_secular_approximation: synthetic_observed_decay ~ synt
   by gaussian_ldlt
 
 theory synthetic_reversed_kinematics extends synthetic_decay_components {
-  predict pulsar.shklovskii_pbdot = -2e-14
-  predict pulsar.galactic_pbdot = 6e-14
+  override predict pulsar.shklovskii_pbdot = -2e-14
+  override predict pulsar.galactic_pbdot = 6e-14
 }
 
 compare synthetic_reversed_forward_sign: synthetic_observed_decay ~ synthetic_reversed_kinematics
@@ -127,7 +127,7 @@ compare j0737_joint_damping: j0737_damping_ratio ~ j0737_gr_ratio
   by gaussian_ldlt
 
 theory j0737_no_radiative_damping extends j0737_gr_ratio {
-  predict pulsar.gw_pbdot_over_gr = 0
+  override predict pulsar.gw_pbdot_over_gr = 0
 }
 
 compare j0737_zero_damping: j0737_damping_ratio ~ j0737_no_radiative_damping

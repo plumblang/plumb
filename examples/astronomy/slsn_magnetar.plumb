@@ -14,7 +14,7 @@ import std.astronomy.supernovae.slsne (
 )
 
 theory spin_only {
-  period: ms
+  param period: ms
   predict slsn_magnetar.spin_period = period
 }
 
@@ -158,7 +158,7 @@ compare compatible_with_inserra_line: reference_population_residual ~ magnetar_e
 def energetic_speed: km/s = sqrt(2 * 5e51 erg / 5 Msun)
 
 theory energetic_ejecta_event extends magnetar_event {
-  predict slsn_magnetar.ejecta_speed = energetic_speed
+  override predict slsn_magnetar.ejecta_speed = energetic_speed
 }
 
 -- Each engine carries its own phase shifts, bounded as for the reference engine.

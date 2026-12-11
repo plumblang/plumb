@@ -25,7 +25,7 @@ theory lrg2_reference extends lrg2_unconditioned {
 }
 
 theory lrg2_rescaled extends lrg2_reference {
-  predict lss.desi_dr1_lrg2_rotated_power(row) = 1.2 * lrg2_rotated_reference[row]
+  override predict lss.desi_dr1_lrg2_rotated_power(row) = 1.2 * lrg2_rotated_reference[row]
 }
 
 compare lrg2_reference_pass: desi_dr1_lrg2_multipoles ~ lrg2_reference

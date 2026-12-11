@@ -29,7 +29,7 @@ claim lowest_bin_has_full_exposure: conus_plus_2025_nominal_on_exposure(165 eV)
   by exact_rational
 
 theory selected_yield_hypothesis {
-  selected_yield
+  param selected_yield
   predict conus_plus.run1_published_fit_centre = selected_yield
 }
 

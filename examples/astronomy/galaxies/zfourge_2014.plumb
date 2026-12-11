@@ -43,7 +43,7 @@ compare per_decade_fit_in_natural_log_bins: zfourge_2014_total_smf_z020_z050 ~ p
 -- Benson fitted this HOD shape to the same mass function. Replay the quadratic
 -- residual as a numerical control. Its value has no held-out goodness-of-fit interpretation.
 theory zfourge_hod_shape {
-  amplitude
+  param amplitude
   assume ontology.zfourge_volume, calibration.zfourge_stellar_mass, regime.zfourge_completeness
   predict galaxy.stellar_density_per_ln_mass = amplitude * zfourge_hod["hod_per_ln"]
 }

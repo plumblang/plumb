@@ -68,9 +68,9 @@ claim no_released_node_equals_cutoff: sum(
   by exact_rational
 
 theory diphoton_with_invisible_width {
-  kappa_g
-  kappa_gamma
-  extra_width_ratio
+  param kappa_g
+  param kappa_gamma
+  param extra_width_ratio
   assume ontology.higgs_effective_loops_only,
       regime.higgs_narrow_on_shell,
       regime.cms_diphoton_template_response

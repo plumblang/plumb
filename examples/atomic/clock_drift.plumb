@@ -3,7 +3,7 @@ import std.atomic.clock_drifts
 import std.atomic (atomic.alpha_drift, filzinger_2023_alpha_drift)
 
 theory steady_clock_drift {
-  drift: yr^-1
+  param drift: yr^-1
   predict atomic.mu_drift = drift
   predict atomic.alpha_drift = 0 yr^-1
 }

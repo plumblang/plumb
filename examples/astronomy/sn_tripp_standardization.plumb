@@ -19,7 +19,7 @@ import std.astronomy.supernovae.pantheon_plus (
 import std.cosmology.recombination (regime.flat_lcdm_background)
 
 theory des_salt3_coefficients {
-  alpha: mag
+  param alpha: mag
   assume calibration.des_sn5yr_bbc, stat.des_sn5yr_p21
   predict sn.tripp_alpha = alpha
   predict sn.tripp_beta = 3.12 mag
@@ -104,7 +104,7 @@ claim des_midpoint_convention: des_tripp_modulus(
   by exact_rational
 
 theory dust_population {
-  rv_low
+  param rv_low
   assume calibration.bs21_salt2_simulations, stat.bs21_mass_split_dust
   predict sn.dust_rv_low_mass = rv_low
   predict sn.dust_rv_high_mass = 1.5
