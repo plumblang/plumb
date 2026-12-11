@@ -53,7 +53,8 @@ assumption math.double_beta_half_life_resolution: MathematicalPremise
 
 -- Normalize both sides in units of 10^-26 per Julian year to resolve the
 -- endpoint margin in the numerical receipt.
-def double_beta_half_life_scale = 1e26 yr
+convention double_beta_half_life_scale: yr = 1e26 yr
+    "Common normalization for inverse half-life limits."
 
 -- KamLAND-Zen, Phys. Rev. Lett. 135 (2025) 262501, doi:10.1103/jkf6-48j8,
 -- arXiv:2406.11438v2, Eq. (1) and text before Table I. The combined fit uses
