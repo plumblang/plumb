@@ -642,7 +642,7 @@ impl<'a> Parser<'a> {
             TokenKind::Kw(Kw::Inference) => self.observable(Layer::Inference),
             TokenKind::Kw(Kw::Prediction) => self.observable(Layer::Prediction),
             TokenKind::Kw(Kw::Theory) => self.theory(children, false),
-            TokenKind::Kw(Kw::Def) => self.def().map(ItemKind::Def),
+            TokenKind::Kw(Kw::Def) => self.def(true).map(ItemKind::Def),
             TokenKind::Kw(Kw::Audit) => self.audit(),
             TokenKind::Kw(Kw::Condition) => {
                 let name = self.ident()?;
@@ -1257,7 +1257,7 @@ impl<'a> Parser<'a> {
                 });
                 continue;
             } else if (!variant || swap) && self.eat_kw(Kw::Def).is_some() {
-                Member::Def(self.def()?)
+                Member::Def(self.def(false)?)
             } else if swap {
                 return Err(self.expected("`def` or `predict` after `swap`"));
             } else if variant && self.eat_word("relax").is_some() {
@@ -1378,14 +1378,24 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn def(&mut self) -> Parsed<Def> {
+    fn def(&mut self, top_level: bool) -> Parsed<Def> {
         let name = self.ident()?;
         let params = self.params()?;
         let ty = self.eat(TokenKind::Colon).map(|_| self.ty()).transpose()?;
         let guard = self.eat_word("when").map(|_| self.expr()).transpose()?;
         self.expect(TokenKind::Eq, "`=`")?;
         let body = self.expr()?;
+        let fixed = if top_level && self.eat_word("fixed").is_some() {
+            self.expect_word("from")?;
+            let source = self.path()?;
+            self.expect_kw(Kw::Assuming)?;
+            let premise = self.path()?;
+            Some(Box::new(FixedInput { source, premise }))
+        } else {
+            None
+        };
         Ok(Def {
+            fixed,
             name,
             params,
             ty,
@@ -2968,7 +2978,15 @@ impl<'a> Parser<'a> {
             || self.current().newline_before
             || matches!(
                 self.file.slice(self.current().span),
-                "after" | "when" | "from" | "discharges" | "within" | "approx" | "residual" | "on"
+                "after"
+                    | "when"
+                    | "from"
+                    | "fixed"
+                    | "discharges"
+                    | "within"
+                    | "approx"
+                    | "residual"
+                    | "on"
             )
         {
             return Ok(ExprTree::leaf(ExprKind::Number(value), start));

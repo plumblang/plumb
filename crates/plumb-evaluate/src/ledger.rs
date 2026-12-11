@@ -629,12 +629,21 @@ impl<'p> Closure<'p> {
                     return Vec::new();
                 }
                 let def = &p.defs[&d].def;
-                def.expressions()
-                    .map(|expr| {
-                        let params = def.params.iter().map(|x| x.name.text.as_str()).collect();
-                        Work::Expr(expr, none, params)
-                    })
-                    .collect()
+                let mut out = Vec::new();
+                if let Some(fixed) = &def.fixed {
+                    if let Some((name, _)) = p.observables.get_key_value(&fixed.source.dotted()) {
+                        out.push(Work::Observable(name));
+                    }
+                    out.push(Work::Paths(
+                        std::slice::from_ref(&fixed.premise),
+                        &def.name.text,
+                    ));
+                }
+                out.extend(def.expressions().map(|expr| {
+                    let params = def.params.iter().map(|x| x.name.text.as_str()).collect();
+                    Work::Expr(expr, none, params)
+                }));
+                out
             }
             Target::Node(Node::Convention(c)) => {
                 if !self.first(format!("convention:{c}")) {

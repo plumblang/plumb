@@ -7,6 +7,7 @@ use plumb_syntax::ast::Layer;
 struct Inputs {
     scalars: BTreeMap<SymbolId, String>,
     operands: BTreeSet<String>,
+    fixed: BTreeSet<String>,
 }
 
 impl Inputs {
@@ -23,6 +24,11 @@ impl Inputs {
             match target {
                 Target::Node(Node::Observable(name) | Node::Fit(name)) => {
                     inputs.operands.insert(name.clone());
+                    continue;
+                }
+                Target::Node(Node::Def(d)) if p.defs[d].def.fixed.is_some() => {
+                    let fixed = p.defs[d].def.fixed.as_ref().unwrap();
+                    inputs.fixed.insert(fixed.source.dotted());
                     continue;
                 }
                 Target::Node(Node::Convention(_)) if declaring => continue,
@@ -148,11 +154,61 @@ pub(crate) fn projections<'p>(
     result
 }
 
+fn conditioned_on_itself(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> Option<String> {
+    let p = &program.resolved;
+    if !p.defs.values().any(|d| d.def.fixed.is_some()) {
+        return None;
+    }
+    let mut pending = cmp.observed.iter().map(Path::dotted).collect::<Vec<_>>();
+    let mut seen = BTreeSet::new();
+    while let Some(name) = pending.pop() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let Some(obs) = p.observables.get(&name) else {
+            continue;
+        };
+        let mut operands = BTreeSet::new();
+        let mut held = BTreeSet::new();
+        for stage in &obs.stages {
+            let inputs = match &stage.node {
+                Stage::Value(expr) => Inputs::value(program, expr, &[], false),
+                Stage::Transform { var, body } => Inputs::value(program, body, &[&var.text], false),
+                _ => continue,
+            };
+            for id in inputs.scalars.keys() {
+                if let Some(readings) = owners(program).get(id) {
+                    operands.extend(readings.iter().cloned());
+                }
+            }
+            pending.extend(inputs.operands.iter().cloned());
+            operands.extend(inputs.operands);
+            held.extend(inputs.fixed);
+        }
+        for source in held {
+            if operands
+                .iter()
+                .any(|input| pin_overlap(program, &source, input).is_some())
+            {
+                return Some(source);
+            }
+        }
+    }
+    None
+}
+
 pub(crate) fn discarded_uncertainty(
     program: &ElaboratedProgram,
     cmp: &ResolvedCompare,
 ) -> Option<(plumb_domain::RefusalReason, String, String)> {
     use plumb_domain::RefusalReason;
+    if let Some(source) = conditioned_on_itself(program, cmp) {
+        return Some((
+            RefusalReason::CircularCalibration,
+            source.clone(),
+            format!("an observed value conditions on its own input `{source}`"),
+        ));
+    }
     let inputs = projections(program, cmp);
     let (&owner, scalar) = inputs.first_key_value()?;
     for (name, value) in &inputs {

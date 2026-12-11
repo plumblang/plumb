@@ -3037,6 +3037,10 @@ impl<'a> Resolver<'a> {
     }
 
     fn def(&mut self, def: &Def, outer: &Locals<'_>) {
+        if let Some(fixed) = &def.fixed {
+            self.require(&fixed.source, Reference::Observable);
+            self.require(&fixed.premise, Reference::Assumption);
+        }
         self.param_types(&def.params);
         if let Some(ty) = &def.ty {
             self.ty(ty);
@@ -4084,6 +4088,10 @@ impl Paths<'_> {
     }
 
     fn def(&mut self, def: &mut Def) {
+        if let Some(fixed) = &mut def.fixed {
+            self.path(&mut fixed.source);
+            self.path(&mut fixed.premise);
+        }
         self.params(&mut def.params);
         if let Some(ty) = &mut def.ty {
             self.ty(ty);

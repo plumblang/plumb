@@ -1206,6 +1206,14 @@ impl Formatter<'_> {
             parts.push(" =".into());
             let slot = f.sep(def.body.span.start, " ");
             parts.push(Doc::nest(vec![slot, f.expr(&def.body, 0)]));
+            if let Some(fixed) = &def.fixed {
+                parts.push(Doc::nest(vec![
+                    f.sep(fixed.source.span.start, " "),
+                    format!("fixed from {}", fixed.source.dotted()).into(),
+                    f.sep(fixed.premise.span.start, " "),
+                    format!("assuming {}", fixed.premise.dotted()).into(),
+                ]));
+            }
             parts
         })
     }
@@ -2438,6 +2446,16 @@ fn def_text(def: &Def) -> String {
     }
     append_phrase(&mut text, "=");
     append_phrase(&mut text, &expr_text(&def.body, 0));
+    if let Some(fixed) = &def.fixed {
+        append_phrase(
+            &mut text,
+            &format!(
+                "fixed from {} assuming {}",
+                fixed.source.dotted(),
+                fixed.premise.dotted()
+            ),
+        );
+    }
     text
 }
 

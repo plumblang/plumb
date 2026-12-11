@@ -479,3 +479,67 @@ compare propagated: target ~ survey accept chi2 <= 9 by gaussian_ldlt
     assert!(loss.assumptions.contains("stat.uncertainty"), "{loss:?}");
     assert_eq!(report.findings["propagated"].measures["chi2"], "16/101");
 }
+
+const CONDITIONED_INPUT: &str = r#"
+role lab.signal: Dimensionless
+assumption stat.hold: StatisticalModel "Condition on the calibration centre in this sensitivity check."
+def central = 4
+measurement reference: lab.signal = central +- 10
+def nominal = central fixed from reference assuming stat.hold
+measurement near: lab.signal = 5 +- 1
+measurement far: lab.signal = 8 +- 1
+theory point {
+  predict lab.signal = nominal
+}
+inference residual: lab.signal {
+  value reference - nominal
+}
+theory null_test {
+  predict lab.signal = 0
+}
+compare pass: near ~ point accept chi2 <= 9 by gaussian_ldlt
+compare conflict_test: far ~ point accept chi2 <= 9 by gaussian_ldlt
+compare calibration: reference ~ point accept chi2 <= 9 by gaussian_ldlt
+compare subtraction: residual ~ null_test accept chi2 <= 9 by gaussian_ldlt
+"#;
+
+#[test]
+fn explicit_fixed_references_are_conditional_and_cannot_hide_overlap() {
+    let report = evaluate(CONDITIONED_INPUT);
+    assert_eq!(report.findings["pass"].measures["chi2"], "1");
+    assert_eq!(report.findings["conflict_test"].measures["chi2"], "16");
+    for key in ["pass", "conflict_test", "calibration", "subtraction"] {
+        assert!(
+            report.findings[key].assumptions.contains("stat.hold"),
+            "{key}"
+        );
+    }
+    circular(&report.findings["calibration"]);
+    circular(&report.findings["subtraction"]);
+}
+
+#[test]
+fn fixed_references_require_the_right_source_and_a_statistical_premise() {
+    for (from, to) in [
+        ("fixed from reference", "fixed from near"),
+        ("StatisticalModel", "RegimeApproximation"),
+        ("nominal = central", "nominal = 4"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.plumb");
+        fs::write(&path, CONDITIONED_INPUT.replace(from, to)).unwrap();
+        let result = run_check(
+            &path,
+            RunOptions {
+                std_root: default_std_root().as_deref(),
+                ..RunOptions::default()
+            },
+        )
+        .err()
+        .expect("invalid projection was accepted");
+        assert!(
+            result.to_string().contains("fixed input"),
+            "{from}: {result:?}"
+        );
+    }
+}

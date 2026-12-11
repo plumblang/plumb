@@ -347,6 +347,7 @@ fn copy(source: &Def, key: &str, callables: Vec<Path>, theory: Option<&ResolvedT
     }
     let mut bound: Vec<String> = params.iter().map(|p| p.name.text.clone()).collect();
     let mut def = Def {
+        fixed: source.fixed.clone(),
         name: Ident {
             text: key.to_string(),
             span: source.name.span,

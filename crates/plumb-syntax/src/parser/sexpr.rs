@@ -763,7 +763,12 @@ fn dump_def(def: &Def) -> String {
                     .as_ref()
                     .map(|guard| sexpr("when", [dump_expr(guard)])),
             )
-            .chain([dump_expr(&def.body)]),
+            .chain([dump_expr(&def.body)])
+            .chain(
+                def.fixed
+                    .iter()
+                    .map(|f| sexpr("fixed", [f.source.dotted(), f.premise.dotted()])),
+            ),
     )
 }
 

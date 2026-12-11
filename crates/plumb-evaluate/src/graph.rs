@@ -300,6 +300,13 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
         }
     }
     for (name, d) in &p.defs {
+        if let Some(fixed) = &d.def.fixed {
+            g.add(
+                &Node::Def(name.clone()),
+                Node::Observable(fixed.source.dotted()),
+                fixed.source.span,
+            );
+        }
         let params: Vec<&str> = d.def.params.iter().map(|x| x.name.text.as_str()).collect();
         for expr in d.def.expressions() {
             g.expr(p, &Node::Def(name.clone()), none, expr, &params);
@@ -1228,6 +1235,18 @@ fn children<'p>(
         }
         Target::Node(Node::Def(d)) => {
             let def = &p.defs[d].def;
+            if let Some(fixed) = &def.fixed {
+                out.push(Step {
+                    target: Target::Node(Node::Observable(fixed.source.dotted())),
+                    column: None,
+                    counts: true,
+                });
+                out.push(Step {
+                    target: Target::Premise(&def.name.text, &fixed.premise),
+                    column: None,
+                    counts: false,
+                });
+            }
             let params: Vec<&str> = def.params.iter().map(|x| x.name.text.as_str()).collect();
             for expr in def.expressions() {
                 expr_steps(p, expr, none, &params, true, &mut out);

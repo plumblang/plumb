@@ -251,6 +251,37 @@ is blocked with `unspecified_uncertainty`. If an analysis genuinely conditions
 on a fixed input, declare the observable with `noise none assuming` and state
 the statistical premise. Use that observable in the calculation.
 
+For a sensitivity test at a measured centre or a first-order expansion,
+name the centre and state which input you hold fixed.
+
+<!-- plumb:check -->
+```plumb
+role lab.reading: Dimensionless
+def calibration_centre = 4
+measurement calibration_run: lab.reading = calibration_centre +- 1
+assumption stat.nominal: StatisticalModel
+    "Condition on the calibration centre for this sensitivity test."
+def nominal = calibration_centre fixed from calibration_run assuming stat.nominal
+measurement holdout: lab.reading = 5 +- 1
+theory calibrated {
+  predict lab.reading = nominal
+}
+compare independent: holdout ~ calibrated
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+compare reused: calibration_run ~ calibrated
+  accept chi2 <= 9
+  expect blocked circular_calibration
+  by gaussian_ldlt
+```
+
+Only the holdout error contributes to the first score. The result is
+conditional on `stat.nominal`. The reference must alias the definition
+that supplies the untransformed scalar centre. It inherits the source's
+lineage and premises. For a first-order prediction, use the observable
+for the fluctuating operand and the fixed alias for the expansion point.
+
 Use `convention` for an exact reference such as a unit conversion.
 Sharing the conversion or applying the same function to two samples does
 not identify the samples. A convention that reads measured data retains

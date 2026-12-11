@@ -52,6 +52,7 @@ pub fn backend_ranges(members: &mut Vec<Spanned<Member>>, diagnostics: &mut Vec<
                 diagnostics.push(*diagnostic);
                 members.push(Spanned {
                     node: Member::Def(Def {
+                        fixed: None,
                         name: param.name.clone(),
                         params: vec![multipole(&axis.var)],
                         ty: Some(param.ty.clone()),
@@ -235,6 +236,7 @@ fn lower(param: &Param, axis: &Axis) -> Result<Vec<Member>, Box<Diagnostic>> {
         })
         .collect();
     lowered.push(Member::Def(Def {
+        fixed: None,
         name: Ident {
             text: vector.clone(),
             span: name.span,
@@ -258,6 +260,7 @@ fn lower(param: &Param, axis: &Axis) -> Result<Vec<Member>, Box<Diagnostic>> {
         },
     }));
     lowered.push(Member::Def(Def {
+        fixed: None,
         name: name.clone(),
         params: vec![multipole(var)],
         ty: Some(param.ty.clone()),

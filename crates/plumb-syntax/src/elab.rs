@@ -1209,6 +1209,9 @@ fn ontology_inputs(
         }
         inputs.extend(cmp.observed.iter().map(whole));
     } else if let Some(def) = resolved.defs.get(name) {
+        if let Some(fixed) = &def.def.fixed {
+            inputs.push(whole(&fixed.source));
+        }
         let params: Vec<&str> = def
             .def
             .params
@@ -2412,7 +2415,49 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
     }
 
+    fn check_fixed_reference(&mut self, def: &Def) {
+        let Some(fixed) = &def.fixed else { return };
+        let p = self.p;
+        let Some(source) = p.observables.get(&fixed.source.dotted()) else {
+            return;
+        };
+        let Some(premise) = p.assumptions.get(&fixed.premise.dotted()) else {
+            return;
+        };
+        let supplied = source.stages.iter().any(|stage| {
+            matches!((&stage.node, &def.body.kind),
+                (Stage::Value(Expr {kind:ExprKind::Name(a),..}), ExprKind::Name(b))
+                if p.defs.contains_key(&a.dotted()) && symbol_id(p,&a.dotted()) == symbol_id(p,&b.dotted()))
+        });
+        if !supplied
+            || !def.params.is_empty()
+            || def.guard.is_some()
+            || source.layer == Layer::Prediction
+            || matches!(&source.ty, Type::Named { name,.. } if name.text == "Vector")
+            || source
+                .stages
+                .iter()
+                .any(|s| matches!(&s.node, Stage::Transform { .. } | Stage::Select { .. }))
+        {
+            self.diags.push(error(
+                Code::InvalidArgument,
+                def.body.span,
+                "a fixed input must name the centre of its declared measurement or inference",
+                "alias the scalar definition used directly as the source value",
+            ));
+        }
+        if premise.kind != AssumptionKind::StatisticalModel || premise.statement.trim().is_empty() {
+            self.diags.push(error(
+                Code::InvalidArgument,
+                fixed.premise.span,
+                "a fixed input needs a statistical premise stating what is held fixed",
+                "declare the statistical assumption and explain the conditioning or linearization",
+            ));
+        }
+    }
+
     fn check_definition(&mut self, theory: Option<&'p ResolvedTheory>, def: &'p Def) {
+        self.check_fixed_reference(def);
         let before = self.diags.len();
         self.def_dim(theory, def);
         if let Some(ty) = &def.ty
@@ -5465,7 +5510,12 @@ fn c_def(def: &Def) -> String {
                     .as_ref()
                     .map(|guard| sexpr("when", [dump_expr(guard)])),
             )
-            .chain([dump_expr(&def.body)]),
+            .chain([dump_expr(&def.body)])
+            .chain(
+                def.fixed
+                    .iter()
+                    .map(|f| sexpr("fixed", [f.source.dotted(), f.premise.dotted()])),
+            ),
     )
 }
 

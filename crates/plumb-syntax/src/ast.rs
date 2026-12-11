@@ -441,7 +441,15 @@ pub struct Axis {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FixedInput {
+    pub source: Path,
+    pub premise: Path,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Def {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed: Option<Box<FixedInput>>,
     pub name: Ident,
     pub params: Vec<Param>,
     pub ty: Option<Type>,
