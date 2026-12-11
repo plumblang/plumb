@@ -1,0 +1,115 @@
+-- Carron, Mirmelstein & Lewis, JCAP 09 (2022) 039, arXiv:2206.07773,
+-- Sec. 2.7 and Eq. (2.15), binned GMV NPIPE lensing with primary CMB power
+-- marginalized using smoothed Planck PR3 Plik-lite bandpowers and covariance.
+-- https://github.com/carronj/planck_PR4_lensing/tree/e08f1dc256f0c442662a708eb22e2cb488408fee
+-- The repository gives no separate data license.
+-- SHA256 for the release inputs (B = pp_consext8_npipe_smicaed_TiPi_jTP_pre30T_kfilt_rdn0cov_PS1):
+-- PlanckPR4LensingMarged.yaml
+--   11bbdc6c6c77050640657baaef79bc6f8a6c1b97c1376db319b5f95774f78c31
+-- planckpr4lensing.py
+--   17342558a2933f688b79d2555ec16b2bbc1c84964517f7bc04ea8e0c4085f2c3
+-- data_pr4/B_CMBmarged.dataset
+--   83d2c438226bc7f4477fa27ef1512cdc92abe0e60be5ef794c11fce2e30e7f8c
+-- data_pr4/B.dataset
+--   64b318fc5445931a0d6fa718e154c8bc154cf3f3cee2fbdfd27ae23374b7c2ff
+-- data_pr4/B_bandpowers.dat
+--   712ffa482d98436dd46ab2f76782a11490c177a738d3ac89670a7700394d52ed
+-- data_pr4/B_CMBmarged_cov.dat
+--   f4db1c9fddda9d1c59f133ba03bc78ccdd6163b7dce5ecf5d095e2a221f73df0
+-- data_pr4/B_CMBmarged_lensing_fiducial_correction.dat
+--   df4fe3c9fcb34ecb681810810312a1672a2b298935b704e527f1fe8629a5f8ce
+-- data_pr4/FFP10_wdipole_lenspotentialCls.dat
+--   a8410ac5a17fb10c2ab34ab2af72b810bc197c04b361b5f238bf6a4ab5849635
+-- data_pr4/B_window/windowN.dat
+--   1 5e27206e7d336b2ff2a38501d12260c62d9d705f8ff403cef9237ea4d6c7fb3b
+--   2 e22cb4e63d63088b2a984da6ab6bd1df973fe4ed9bb138a63450279cfa9e719e
+--   3 b7b55672fa67cf36df47e62852a655cf587bfb75ee64bd9df201c88b71f410e1
+--   4 9b86d2b3d46ab96da338608b3a48f5b09e88b1a9bd56f92105bfe99cdccd001e
+--   5 2ce9fc4011f96e7b4705f2d9ce043cbb57ece9c654c5021b12b386c6887fec0e
+--   6 f604cb6ec5c4bc56236c5f4a6dea15de96ebfa8ce5af4a5c58e6b19b88708f18
+--   7 2c3ce56a1d3e1609dfad1ed9d4588792407312064d007b68d11cd30bf1ff281d
+--   8 9a133818ae57cee9bbe3072cd212ac892ea373cf8f72968868da7c3a1795c79d
+--   9 0e75c66ed1cfa4b8a5e1cf760751836a546c4bfdf51896a35588c6af43885224
+-- data_pr4/B_CMBmarged_lens_delta_window/windowN.dat
+--   1 b4a7bb7a0deca2d441a1d9c60a8c8974c0ec286347c163352bc74fe33ec101b9
+--   2 6eddca78a6470de1f2f0499f9dcb234da7c6b4ca2c96c0e9ff92c4d3d2b23284
+--   3 da37c23165cd94448f809ecd467e398ca22c4f020e1c58ba10e61f20deaf98cf
+--   4 c5a2df3330eb666e9e3cdab5d00b9b6a5cd63cc517a148819ad2f5b00be2f463
+--   5 cd438d7a4cb08fc0aca6cb0ddb4583223dc798be3c0f69b72368d85fb53693ea
+--   6 e956dd380a450f371df8e7c373cd7721586c23b4988235539b1329974fea5b28
+--   7 467a79e135af77e027b8997db2eb575c5f157bf8a2979b9e2d292fcaaeca18fe
+--   8 3d82e39fb7a304b5e5b514c2ff21ffd7fc2511c75604d5cb0444f909e3c7c4e2
+--   9 533b4bec2bd1ea8b94a6276bc0420a714c90ffa9302988746f5d0ef0e0c07f07
+-- Cobaya CMBlikes.get_binned_map_cls and log_likelihood:
+-- https://github.com/CobayaSampler/cobaya/blob/b76b6fed2a6c8c5594c6f92d5058bef10079746a/cobaya/likelihoods/base_classes/cmblikes.py
+-- SHA256 5b837b3f40bc57ae45ad0cbf639a28013b8c2ddbf555b3372910888fe4877881
+import std.cosmology.recombination (ontology.standard_bbn_recombination)
+import std.cosmology.cmb.early_lcdm (planck_pr4_camspec_compressed, regime.early_cmb_compression)
+
+roles cmb {
+  planck_pr4_lensing_bandpower
+      "Windowed Planck PR4 lensing-potential power in dimensionless PP units"
+}
+
+assumption calibration.planck_pr4_lensing_response: CalibrationAndInstrument
+    "Use the released binning and linear N^(1) lensing response about the release fiducial spectrum."
+
+assumption regime.planck_pr4_lensing_cmbmarged: RegimeApproximation
+    "The released Gaussian marginalization over primary TT, TE and EE applies. This likelihood tests the lensing spectrum without separately testing the primary spectra or their reconstruction response."
+
+assumption stat.planck_pr4_lensing_cmbmarged: StatisticalModel
+    "Use the released nine-band Gaussian covariance including the propagated primary CMB uncertainty."
+
+artifact planck_pr4_lensing_axes: Axes
+  from "data/cmb_planck_pr4_lensing.axes.json"
+  rows 9
+
+-- Release bins 1..9 over L = 8..400, with zero-based band coordinates.
+-- PP and the fiducial correction are copied with their printed digits.
+-- Window offsets are zero-based, with an exclusive end.
+artifact planck_pr4_lensing_bandpowers: CSV[Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/cmb_planck_pr4_lensing_bandpowers.csv"
+  axes planck_pr4_lensing_axes
+  layout table
+  labels "id"
+  rows 9
+
+-- Average the printed triangles exactly (maximum asymmetry 3.719356e-30
+-- in PP squared). CMBlikes uses the covariance with scale 1.
+artifact planck_pr4_lensing_covariance: Matrix
+  from "data/cmb_planck_pr4_lensing_covariance.json"
+  axes planck_pr4_lensing_axes
+
+artifact planck_pr4_lensing_window_axes: Axes
+  from "data/cmb_planck_pr4_lensing_windows.axes.json"
+  rows 13521
+
+-- Add the primary (393 nonzero) and correction (13203 nonzero) weights
+-- exactly as printed. Store nonzero sums in release bin order, then by L.
+artifact planck_pr4_lensing_windows: CSV[Dimensionless, Dimensionless]
+  from "data/cmb_planck_pr4_lensing_windows.csv"
+  axes planck_pr4_lensing_window_axes
+  layout table
+  labels "id"
+  rows 13521
+
+inference planck_pr4_reconstructed_cmb_lensing: Vector[planck_pr4_lensing_axes, Dimensionless] {
+  value planck_pr4_lensing_bandpowers["pp"]
+  noise gaussian(cov = planck_pr4_lensing_covariance) assuming stat.planck_pr4_lensing_cmbmarged
+  derived from benchmark.planck_pr4_lensing, benchmark.planck_hfi_high_ell_sky
+  conditioned on planck_pr4_lensing_only requires calibration.planck_pr4_lensing_response,
+      regime.planck_pr4_lensing_cmbmarged
+  supersedes planck_pr4_camspec_compressed when not regime.early_cmb_compression,
+      ontology.standard_bbn_recombination
+}
+
+-- PP(L) = [L(L+1)]^2 C_L^(phi phi) / (2 pi), as returned by
+-- camb.lens_potential_pp. The combined windows read L = 8..2500.
+def planck_pr4_lensing_band_predict(PP: Function[Dimensionless, Dimensionless], b): Dimensionless =
+    let first = planck_pr4_lensing_bandpowers[b]["window_start"] in
+    let end = planck_pr4_lensing_bandpowers[b]["window_end"] in
+    sum(
+        i in range(first, end),
+        planck_pr4_lensing_windows[i]["weight"] * PP(planck_pr4_lensing_windows[i]["L"])
+    )
+        - planck_pr4_lensing_bandpowers[b]["fiducial_correction"]

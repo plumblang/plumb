@@ -1516,6 +1516,23 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.cmb.planck_pr4_lensing": {
+      "path": "cosmology/cmb/planck_pr4_lensing.plumb",
+      "sha256": "d3863b46c8c35186e68801ac92d420e917ecfd33c6b3a97e63a0c9b903e1aa43",
+      "byte_length": 6258,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.recombination",
+        "std.cosmology.cmb.early_lcdm"
+      ],
+      "artifacts": [
+        "data/cmb_planck_pr4_lensing.axes.json",
+        "data/cmb_planck_pr4_lensing_bandpowers.csv",
+        "data/cmb_planck_pr4_lensing_covariance.json",
+        "data/cmb_planck_pr4_lensing_windows.axes.json",
+        "data/cmb_planck_pr4_lensing_windows.csv"
+      ]
+    },
     "std.cosmology.cmb.plik_lite": {
       "path": "cosmology/cmb/plik_lite.plumb",
       "sha256": "3921a9414c4a4216a9ab55a5bac8c9f94b283db7e9f012007f3261442541ae83",
@@ -3557,6 +3574,31 @@
       "path": "data/cmb_aps_lensing_windows.csv",
       "sha256": "2c2fdd6c06e571b0f4b9a01c5f94f6bc11672e19ccc02f8565cf72698566b9d6",
       "byte_length": 183040
+    },
+    "data/cmb_planck_pr4_lensing.axes.json": {
+      "path": "data/cmb_planck_pr4_lensing.axes.json",
+      "sha256": "8371989d0f3d33474fba9438eea1715a71647b709f2b08e3e1731eae0126545f",
+      "byte_length": 995
+    },
+    "data/cmb_planck_pr4_lensing_bandpowers.csv": {
+      "path": "data/cmb_planck_pr4_lensing_bandpowers.csv",
+      "sha256": "1d524b1c23525178d258d608ac7a2791b2e1c2b8aecd4f500c371c2d9437c9d2",
+      "byte_length": 421
+    },
+    "data/cmb_planck_pr4_lensing_covariance.json": {
+      "path": "data/cmb_planck_pr4_lensing_covariance.json",
+      "sha256": "35d9051c4c03507ca6efe4850a012d655e2df8ea865657634248f5f425e40e21",
+      "byte_length": 3240
+    },
+    "data/cmb_planck_pr4_lensing_windows.axes.json": {
+      "path": "data/cmb_planck_pr4_lensing_windows.axes.json",
+      "sha256": "e80e4023d2d248f8f5782519d5937d4ac0ea75820bf782ac1487614ee519ee15",
+      "byte_length": 938784
+    },
+    "data/cmb_planck_pr4_lensing_windows.csv": {
+      "path": "data/cmb_planck_pr4_lensing_windows.csv",
+      "sha256": "4b251c91e975af39b86863201bf8ac828e0d24e987ac12106ef7abb90b5210ac",
+      "byte_length": 397182
     },
     "data/dark_matter_lz_ws2022_ws2024_si.axes.json": {
       "path": "data/dark_matter_lz_ws2022_ws2024_si.axes.json",

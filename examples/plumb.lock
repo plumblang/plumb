@@ -1469,6 +1469,23 @@
       ],
       "artifacts": []
     },
+    "cosmology.planck_pr4_lensing": {
+      "path": "cosmology/planck_pr4_lensing.plumb",
+      "sha256": "be7bae857f8b1c3680acc4e688991e2b3332276462fb3fcacdf8c23cdf129856",
+      "byte_length": 3835,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb.planck_pr4_lensing",
+        "std.cosmology.cmb.aps_lensing",
+        "std.cosmology.cmb.early_lcdm"
+      ],
+      "artifacts": [
+        "data/aps_lensing_fiducial_pp.axes.json",
+        "data/aps_lensing_fiducial_pp.csv",
+        "data/planck_pr4_ffp10_pp.axes.json",
+        "data/planck_pr4_ffp10_pp.csv"
+      ]
+    },
     "cosmology.pv_desi_dr1": {
       "path": "cosmology/pv_desi_dr1.plumb",
       "sha256": "ad374336d5fb7b66c60ed9272f43209d6f2f3030e446e40a4f0aa9b32e4fa90e",
@@ -3214,6 +3231,16 @@
       "path": "data/peebles_piece1.table.json",
       "sha256": "0bda0743e6cb555963503bfeb1e3e236dca03037a4f8b10a8da24b5cd2e061bb",
       "byte_length": 1296
+    },
+    "data/planck_pr4_ffp10_pp.axes.json": {
+      "path": "data/planck_pr4_ffp10_pp.axes.json",
+      "sha256": "76ee50955215d11b1b821592035c76a95e269e2fd1131c582d6867f1c1d93a00",
+      "byte_length": 142509
+    },
+    "data/planck_pr4_ffp10_pp.csv": {
+      "path": "data/planck_pr4_ffp10_pp.csv",
+      "sha256": "a2f60cd5edd05f90c64831c0efe4ea23251b7669f8f11f7273cecf181a627a48",
+      "byte_length": 55175
     },
     "data/plik_lite_camb_reference.csv": {
       "path": "data/plik_lite_camb_reference.csv",

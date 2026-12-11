@@ -3,6 +3,7 @@ mod cosmology_surrogates;
 mod distance_indicators;
 mod lunar_ranging;
 mod metrology_and_positronium_sources;
+mod planck_pr4_lensing;
 mod x1_interacting_bbn;
 mod x2_gravity;
 mod x3_constants_light_particles;

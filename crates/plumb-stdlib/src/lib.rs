@@ -605,6 +605,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../../../std/cosmology/cmb/planck_2018.plumb"),
     ),
     (
+        "std.cosmology.cmb.planck_pr4_lensing",
+        "std/cosmology/cmb/planck_pr4_lensing.plumb",
+        include_str!("../../../std/cosmology/cmb/planck_pr4_lensing.plumb"),
+    ),
+    (
         "std.cosmology.cmb.plik_lite",
         "std/cosmology/cmb/plik_lite.plumb",
         include_str!("../../../std/cosmology/cmb/plik_lite.plumb"),

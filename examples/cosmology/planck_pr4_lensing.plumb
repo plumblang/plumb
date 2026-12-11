@@ -1,0 +1,107 @@
+import std.cosmology.cmb.planck_pr4_lensing
+import std.cosmology.cmb.aps_lensing
+import std.cosmology.cmb.early_lcdm
+
+-- FFP10_wdipole_lenspotentialCls.dat PP column, L = 8..2500, from the
+-- release pinned in std.cosmology.cmb.planck_pr4_lensing.
+artifact ffp10_multipoles: Axes
+  from "data/planck_pr4_ffp10_pp.axes.json"
+  rows 2493
+
+artifact ffp10_spectrum: CSV[Dimensionless, Dimensionless]
+  from "data/planck_pr4_ffp10_pp.csv"
+  axes ffp10_multipoles
+  layout table
+  labels "id"
+  rows 2493
+
+-- The ACT DR6 reference PP used by cmb_reconstructed_lensing.
+artifact aps_reference_multipoles: Axes
+  from "data/aps_lensing_fiducial_pp.axes.json"
+  rows 3072
+
+artifact aps_reference_spectrum: CSV[Dimensionless, Dimensionless]
+  from "data/aps_lensing_fiducial_pp.csv"
+  axes aps_reference_multipoles
+  layout table
+  labels "id"
+  rows 3072
+
+def ffp10_pp(L): Dimensionless when 8 <= L <= 2500 = ffp10_spectrum[L - 8]["pp"]
+
+def aps_reference_pp(L): Dimensionless when 2 <= L <= 3073 = aps_reference_spectrum[L - 2]["pp"]
+
+def amplified_ffp10_pp(L): Dimensionless = 1.5 * ffp10_pp(L)
+
+theory ffp10_lensing {
+  predict cmb.planck_pr4_lensing_bandpower(band) = planck_pr4_lensing_band_predict(ffp10_pp, band)
+}
+
+theory amplified_ffp10_lensing {
+  predict cmb.planck_pr4_lensing_bandpower(band) =
+      planck_pr4_lensing_band_predict(amplified_ffp10_pp, band)
+}
+
+theory aps_reference_lensing {
+  predict cmb.planck_pr4_lensing_bandpower(band) =
+      planck_pr4_lensing_band_predict(aps_reference_pp, band)
+}
+
+-- The nominal 95% fixed-point Gaussian cut for nine bands.
+compare ffp10: planck_pr4_reconstructed_cmb_lensing ~ ffp10_lensing
+  assuming calibration.planck_pr4_lensing_response, regime.planck_pr4_lensing_cmbmarged
+  accept chi2 <= 16.919
+  expect compared
+  by gaussian_ldlt
+
+compare amplified_ffp10: planck_pr4_reconstructed_cmb_lensing ~ amplified_ffp10_lensing
+  assuming calibration.planck_pr4_lensing_response, regime.planck_pr4_lensing_cmbmarged
+  accept chi2 <= 16.919
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare aps_reference: planck_pr4_reconstructed_cmb_lensing ~ aps_reference_lensing
+  assuming calibration.planck_pr4_lensing_response, regime.planck_pr4_lensing_cmbmarged
+  accept chi2 <= 16.919
+  expect compared
+  by gaussian_ldlt
+
+compare missing_response: planck_pr4_reconstructed_cmb_lensing ~ ffp10_lensing
+  assuming regime.planck_pr4_lensing_cmbmarged
+  accept chi2 <= 16.919
+  expect blocked incompatible_conditioning from calibration.planck_pr4_lensing_response
+  by gaussian_ldlt
+
+compare missing_marginalization: planck_pr4_reconstructed_cmb_lensing ~ ffp10_lensing
+  assuming calibration.planck_pr4_lensing_response
+  accept chi2 <= 16.919
+  expect blocked incompatible_conditioning from regime.planck_pr4_lensing_cmbmarged
+  by gaussian_ldlt
+
+-- Give each compared role a prediction to isolate the lineage refusal.
+theory overlap_probe {
+  predict cmb.planck_pr4_lensing_bandpower = 0
+  predict cmb.aps_convergence_bandpower = 0
+  predict early.theta_star = 0.01041
+  predict cosmo.omega_b = 0.0224
+  predict early.omega_bc = 0.142
+}
+
+compare shared_aps_lensing: planck_pr4_reconstructed_cmb_lensing,
+    aps_reconstructed_cmb_lensing ~ overlap_probe
+  assuming calibration.planck_pr4_lensing_response,
+      regime.planck_pr4_lensing_cmbmarged,
+      calibration.aps_lensing_window_response
+  accept chi2 <= 16.919
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare shared_camspec_lensing: planck_pr4_reconstructed_cmb_lensing,
+    planck_pr4_camspec_compressed ~ overlap_probe
+  assuming calibration.planck_pr4_lensing_response,
+      regime.planck_pr4_lensing_cmbmarged,
+      regime.early_cmb_compression,
+      ontology.standard_bbn_recombination
+  accept chi2 <= 16.919
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
