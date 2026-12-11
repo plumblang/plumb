@@ -1156,7 +1156,8 @@ pub fn validate_dir_with_options(
             }
         }
         if !needed_std.is_empty() {
-            let data_config = DataConfig::from_env(offline)?;
+            let data_config =
+                DataConfig::for_modules(offline, verified.modules.keys().map(String::as_str))?;
             embedded.load_artifacts_for_modules(
                 &needed_std,
                 &mut verified.store,

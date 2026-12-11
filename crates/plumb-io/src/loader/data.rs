@@ -118,6 +118,14 @@ pub struct DataConfig {
 }
 
 impl DataConfig {
+    // A third-party import cannot authorize a download, even through a std dependency.
+    pub(crate) fn for_modules<'a>(
+        offline: bool,
+        mut names: impl Iterator<Item = &'a str>,
+    ) -> Result<Self, LoaderError> {
+        Self::from_env(offline || names.any(super::library::is_vendor))
+    }
+
     pub fn from_env(offline_flag: bool) -> Result<Self, LoaderError> {
         let offline = offline_flag || env_flag("PLUMB_OFFLINE");
         let cache_root = configured_cache_root().map(|(root, _)| root);

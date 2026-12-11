@@ -25,6 +25,7 @@ use thiserror::Error;
 
 mod artifacts;
 pub mod data;
+pub mod library;
 pub use artifacts::{ArtifactMemo, ArtifactStats};
 pub use data::{
     DEFAULT_DATA_MIRROR, DataCleanReport, DataConfig, DataFetchReport, DataMirror, DataPathReport,
@@ -111,6 +112,8 @@ pub enum LoaderError {
     SchemaVersion(String),
     #[error("invalid embedded std lock: {0}")]
     EmbeddedStdLock(String),
+    #[error("library: {0}")]
+    Library(String),
     #[error("invalid path `{0}`")]
     InvalidPath(PathBuf),
     #[error("source `{path}` is not valid UTF-8: {source}")]
@@ -749,7 +752,14 @@ fn verify_module_refs(
     parses: &mut ParseCache,
 ) -> Result<BTreeSet<String>, LoaderError> {
     let pin = &lockfile.modules[name];
+    library::check_pins(name, file, pin, lockfile, parses)?;
     let mut refs = pinned_source_artifact_refs(root, file, parses, artifact_kinds)?;
+    library::check_artifacts(name, &refs)?;
+    if library::is_vendor(name) && !refs.iter().eq(&pin.artifacts) {
+        return Err(LoaderError::Library(format!(
+            "data pins for `{name}` differ from its source"
+        )));
+    }
     for artifact in &refs {
         if !lockfile.artifacts.values().any(|pin| &pin.path == artifact) {
             return Err(LoaderError::UnpinnedArtifact {
@@ -1134,17 +1144,18 @@ pub fn generate_lockfile_with_existing(
     module_prefix: Option<&str>,
     existing: Option<&Lockfile>,
 ) -> Result<Lockfile, LoaderError> {
-    generate_lockfile_using(root, module_prefix, existing, UnitSymbols::default())
+    build_lockfile(root, module_prefix, existing, UnitSymbols::default()).map(|(lock, _)| lock)
 }
 
-fn generate_lockfile_using(
+fn build_lockfile(
     root: &Path,
     module_prefix: Option<&str>,
     existing: Option<&Lockfile>,
     mut symbols: UnitSymbols,
-) -> Result<Lockfile, LoaderError> {
+) -> Result<(Lockfile, BTreeSet<String>), LoaderError> {
     let root = canonical_root(root)?;
     let mut modules = BTreeMap::new();
+    let mut referees = BTreeSet::new();
     let mut artifact_kinds = BTreeMap::new();
     let mut provenance = Vec::new();
     let mut files = plumb_files(&root)?;
@@ -1184,6 +1195,16 @@ fn generate_lockfile_using(
         let parsed = symbols.parse(&source);
         let module = locked_declarations(&source, &parsed)?;
         provenance.extend(supplied_files(module).cloned());
+        if module_prefix.is_none() && library::is_vendor(&name) {
+            library::check_source(&name, &parsed)?;
+        }
+        if module
+            .items
+            .iter()
+            .any(|i| matches!(i.kind, ItemKind::Scope { .. }))
+        {
+            referees.insert(name.clone());
+        }
         let mod_artifacts: Vec<_> = record_artifact_refs(&root, module, &mut artifact_kinds, true)?
             .into_iter()
             .collect();
@@ -1230,11 +1251,15 @@ fn generate_lockfile_using(
     for file in &provenance {
         check_provenance_pin(&root, &artifacts, file)?;
     }
-    Ok(Lockfile {
+    let lock = Lockfile {
         schema_version: LOCK_SCHEMA.into(),
         modules,
         artifacts,
-    })
+    };
+    if module_prefix.is_none() {
+        library::check_dependencies(&lock)?;
+    }
+    Ok((lock, referees))
 }
 
 pub fn check_lockfile_up_to_date(
@@ -1272,14 +1297,51 @@ pub(crate) fn lockfile_for(
     check: bool,
     parses: ParseCache,
 ) -> Result<Lockfile, LoaderError> {
+    prepare_lock(
+        root,
+        lock_file_name,
+        module_prefix,
+        if check {
+            LockAction::Check
+        } else {
+            LockAction::Update
+        },
+        parses,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LockAction {
+    Check,
+    Update,
+    Review,
+}
+
+#[cfg(unix)]
+fn workspace_guard(root: &Path) -> Result<fs::File, LoaderError> {
+    let dir = io_at(root, fs::File::open(root))?;
+    io_at(root, dir.lock())?;
+    Ok(dir)
+}
+
+fn prepare_lock(
+    root: &Path,
+    lock_file_name: &str,
+    module_prefix: Option<&str>,
+    action: LockAction,
+    parses: ParseCache,
+) -> Result<Lockfile, LoaderError> {
     let root_canon = canonical_root(root)?;
+    let check = action == LockAction::Check;
+    #[cfg(unix)]
+    let _guard = (!check).then(|| workspace_guard(&root_canon)).transpose()?;
     let symbols = parses.symbols().clone();
     let existing = if check {
         Some(verify_lockfile(&root_canon, lock_file_name, None, parses, true)?.lockfile)
     } else {
         load_existing_lockfile(&root_canon, lock_file_name)?.map(|(lock, _)| lock)
     };
-    let lock = generate_lockfile_using(&root_canon, module_prefix, existing.as_ref(), symbols)?;
+    let (lock, referees) = build_lockfile(&root_canon, module_prefix, existing.as_ref(), symbols)?;
     if check {
         if existing.as_ref() != Some(&lock) {
             return Err(LoaderError::LockfileOutOfDate(
@@ -1288,27 +1350,37 @@ pub(crate) fn lockfile_for(
         }
         return Ok(lock);
     }
-    let final_path = root_canon.join(lock_file_name);
-    let tmp_path = root_canon.join(format!(".{lock_file_name}.{}.tmp", std::process::id()));
-    let mut bytes = serde_json::to_vec_pretty(&lock).map_err(|source| {
-        LoaderError::StrictJson(StrictJsonError::Syntax {
-            path: final_path.display().to_string(),
-            source,
-        })
-    })?;
-    bytes.push(b'\n');
-    let write_res = (|| -> Result<(), LoaderError> {
-        let mut f = io_at(&tmp_path, fs::File::create(&tmp_path))?;
-        io_at(&tmp_path, f.write_all(&bytes))?;
-        io_at(&tmp_path, f.sync_all())?;
-        io_at(&final_path, fs::rename(&tmp_path, &final_path))?;
-        Ok(())
-    })();
-    if let Err(err) = write_res {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(err);
+    if module_prefix.is_none() && action != LockAction::Review {
+        library::require_review(existing.as_ref(), &lock, referees)?;
     }
+    persist_lock(&root_canon, lock_file_name, &lock)?;
     Ok(lock)
+}
+
+fn lock_bytes(lock: &Lockfile) -> Vec<u8> {
+    let mut bytes = serde_json::to_vec_pretty(lock).expect("lockfile serializes");
+    bytes.push(b'\n');
+    bytes
+}
+
+fn temporary_output(parent: &Path) -> io::Result<tempfile::NamedTempFile> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".plumb-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o666));
+    }
+    builder.tempfile_in(parent)
+}
+
+fn persist_lock(root: &Path, name: &str, lock: &Lockfile) -> Result<(), LoaderError> {
+    let path = root.join(name);
+    let mut tmp = io_at(&path, temporary_output(root))?;
+    io_at(&path, tmp.write_all(&lock_bytes(lock)))?;
+    io_at(&path, tmp.as_file().sync_all())?;
+    io_at(&path, tmp.persist(&path).map_err(|e| e.error))?;
+    Ok(())
 }
 
 pub(crate) fn load_existing_lockfile(
@@ -1612,6 +1684,7 @@ fn load_library(
             return Err(LoaderError::UnpinnedModule(path.clone()));
         }
     }
+    let mut libraries = library::Live::default();
     let entry_file = if discovery {
         SourceFile::new("scope discovery", "")
     } else if let Some(entry) = std_entry {
@@ -1632,18 +1705,28 @@ fn load_library(
         }
         reject_std_workspace_module(entry_name, Path::new(relative.as_ref()))?;
 
+        let module = entry_name.replace(MAIN_SEPARATOR, ".");
         let mut file = if workspace_lock.is_some() {
             pinned_sources
                 .values()
                 .find(|(path, _)| *path == entry_absolute)
                 .map(|(_, file)| file.clone())
                 .ok_or_else(|| LoaderError::UnpinnedModule(entry_absolute.clone()))?
+        } else if library::is_vendor(&module) {
+            if module_path_to_rel_file(&module, None)? != Path::new(relative.as_ref()) {
+                return Err(LoaderError::InvalidPath(entry_absolute.clone()));
+            }
+            libraries.source(
+                &workspace_root,
+                &module,
+                &mut workspace_artifact_kinds,
+                &mut parses,
+            )?
         } else {
             require_regular_file(&entry_absolute)?;
             let bytes = io_at(&entry_absolute, fs::read(&entry_absolute))?;
             source_file(entry_path, bytes)?
         };
-        let module = entry_name.replace(MAIN_SEPARATOR, ".");
         if module_path_to_rel_file(&module, None)
             .is_ok_and(|path| path == Path::new(relative.as_ref()))
         {
@@ -1715,9 +1798,9 @@ fn load_library(
             }
             let (lock, _) = load_existing_lockfile(root, WORKSPACE_LOCK)?
                 .ok_or_else(|| LoaderError::MissingWorkspaceLock(root.join(WORKSPACE_LOCK)))?;
-            let (sources, artifacts) = verify_local_referee(
+            let (sources, artifacts) = verify_locked_closure(
                 root,
-                &entry_absolute,
+                Some(&entry_absolute),
                 roots,
                 &lock,
                 &mut parses,
@@ -1771,7 +1854,16 @@ fn load_library(
                     file.clone()
                 }
             } else {
-                let source = read_import(&workspace_root, &relative, &entry_absolute, &entry_file)?;
+                let source = if library::is_vendor(&name) && path != entry_absolute {
+                    libraries.source(
+                        &workspace_root,
+                        &name,
+                        &mut workspace_artifact_kinds,
+                        &mut parses,
+                    )?
+                } else {
+                    read_import(&workspace_root, &relative, &entry_absolute, &entry_file)?
+                };
                 if audit
                     && !std_has_scope
                     && path != entry_absolute
@@ -1850,7 +1942,13 @@ fn load_library(
     }
     if std_root.is_none() && !needed_std_modules.is_empty() {
         let embedded = embedded_std()?;
-        let mut data_config = DataConfig::from_env(offline)?;
+        let mut data_config = DataConfig::for_modules(
+            offline,
+            modules
+                .keys()
+                .map(String::as_str)
+                .chain(entry_file.module()),
+        )?;
         data_config.replay = matches!(mode, LoadMode::Replay);
         let suggested = if audit
             && std_has_scope
@@ -1886,20 +1984,29 @@ fn load_library(
             memo,
         )?;
     } else {
+        libraries.load_artifacts(
+            &workspace_root,
+            &workspace_artifact_kinds,
+            &mut store,
+            memo.as_deref_mut(),
+        )?;
         let mut refs = BTreeSet::new();
-        let sources = std::iter::once(("", &entry_file))
-            .chain(modules.iter().map(|(name, source)| (name.as_str(), source)));
+        let sources =
+            std::iter::once((entry_file.module().unwrap_or(&entry_file.name), &entry_file))
+                .chain(modules.iter().map(|(name, source)| (name.as_str(), source)));
         for (name, source) in sources {
             if is_std_module(name) || source == &entry_file && entry_file.is_std() {
                 continue;
             }
             // The checker diagnoses forbidden candidate data declarations before elaboration.
-            refs.extend(record_artifact_refs(
+            let paths = record_artifact_refs(
                 &workspace_root,
                 &parses.get(source).module,
                 &mut workspace_artifact_kinds,
                 !audit,
-            )?);
+            )?;
+            library::check_artifacts(name, &paths)?;
+            refs.extend(paths);
         }
         for relative in refs {
             if store.sha256_for_path(&relative).is_some() {
@@ -2002,9 +2109,9 @@ pub(crate) fn declares_scope(module: &Module, scope: &str) -> bool {
         .any(|item| matches!(&item.kind, ItemKind::Scope { name, .. } if name.dotted() == scope))
 }
 
-fn verify_local_referee(
+fn verify_locked_closure(
     root: &Path,
-    entry: &Path,
+    entry: Option<&Path>,
     mut pending: BTreeSet<String>,
     lock: &Lockfile,
     parses: &mut ParseCache,
@@ -2020,7 +2127,7 @@ fn verify_local_referee(
         }
         let relative = module_path_to_rel_file(&name, None)?;
         let path = root.join(relative);
-        if path == entry {
+        if Some(path.as_path()) == entry {
             return Err(LoaderError::RefereeImportsCandidate(name));
         }
         let pin = lock

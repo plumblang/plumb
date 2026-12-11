@@ -227,3 +227,87 @@ and `validate` skip it, so slow checks can live there and run on their own.
 A scope defined in your workspace and used as an audit referee must already
 be locked with its dependencies, even for a live audit or an inline
 `audit ... against ...`. Embedded `std.*` scopes are already pinned.
+
+## Share an independent library
+
+A library is a folder of ordinary modules under `vendor/<namespace>/`. Choose a
+lowercase identifier such as `decay`. Use lowercase filenames and keep any CSV,
+JSON or FITS data under the same folder, with paths from the project root.
+Libraries can import `std` and other vendored libraries. No registry or change
+to Plumb is needed.
+
+In a new folder called `author`, save **`vendor/decay/exponential.plumb`**.
+
+```plumb
+-- For survival probability exp(-rate * time), the mean lifetime is 1 / rate.
+def mean_lifetime(rate: Hz): us when rate > 0 Hz = 1 / rate
+```
+
+From `author`, check the files and make a portable archive.
+
+```sh
+plumb lock
+plumb --offline validate .
+plumb library pack decay
+```
+
+Share `decay.tar` or the locked folder. The archive includes the requested
+namespace, its transitive library dependencies, their referenced data and
+`plumb.lock`. It excludes the author's local studies and referees.
+
+In a new folder beside `author`, inspect the archive and install a local copy.
+
+```sh
+plumb library list --from ../author/decay.tar
+plumb library add decay ../author/decay.tar
+plumb library list decay
+```
+
+For a folder, use `plumb library add decay ../author` instead. Plumb reuses
+identical dependencies and refuses to replace conflicting files or refresh
+your referee. The hashes verify contents. Verify the publisher separately.
+
+Save **`test.plumb`** alongside the new `plumb.lock`.
+
+```plumb
+import vendor.decay.exponential
+
+claim half_second: mean_lifetime(2 Hz) == 0.5 s
+  by exact_rational
+```
+
+Run `plumb --offline check test.plumb`. To pin your own study too, run
+`plumb lock` and repeat the check with `--locked`.
+
+### Review a local referee
+
+Installing a library never authorizes a candidate grant or sets a budget.
+Libraries cannot contain scopes, audit directives or Lean sidecars. To use
+library observations in a referee, review the modules your scope reaches,
+including their imports, raw data, units and conditioning. Write the scope and
+its allowed premises in a separate local `.plumb` file. After review, run
+`plumb lock --review-libraries`. This updates the **whole workspace** lock.
+The same review is required to change pinned library contents. If you receive
+a complete study, review its local scopes and lock before trusting the results.
+
+The [muon lifetime study](../examples/particle/muon_decay/rates.plumb) uses
+a [local referee](../examples/particle/muon_decay/referee.plumb) and two libraries.
+It tests illustrative fixed decay rates against [MuLan's combined lifetime,
+Eq. (22) and Table V](https://arxiv.org/pdf/1211.0960#page=28). From that
+study's folder, run the three audits.
+
+```sh
+plumb --offline check rates.plumb --locked
+plumb --offline audit rates.plumb --locked --scope muon.decay --theory fast_rate
+plumb --offline audit rates.plumb --locked --scope muon.decay --theory unspecified_shape
+```
+
+At a budget of 9, 455,170 per second passes and 455,172 conflicts. The last
+model matches the mean but leaves the single-exponential premise open, so
+Plumb blocks the comparison. This tests the published summary only.
+
+For offline replay, keep `vendor/`, `plumb.lock`, the local files and the
+same Plumb build. Library imports never download data. If a standard module
+needs additional data, fetch it explicitly with `plumb data fetch <module>` before
+going offline or bring a local mirror. Verify the study with
+`plumb --offline validate .` on the receiving machine.

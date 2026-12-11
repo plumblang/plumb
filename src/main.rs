@@ -21,6 +21,7 @@ use std::process::ExitCode;
 
 mod inspect;
 mod inspection;
+mod library;
 mod lineage;
 mod receipts;
 mod serve;
@@ -403,6 +404,11 @@ enum Commands {
         #[arg(long)]
         std: Option<PathBuf>,
     },
+    #[command(about = "Pack, vendor or inspect independent scientific libraries offline")]
+    Library {
+        #[command(subcommand)]
+        action: library::Action,
+    },
     #[command(about = "Generate or verify exact-byte SHA-256 lockfile for modules and artifacts")]
     Lock {
         /// Workspace or `std` directory to lock (defaults to the current directory).
@@ -413,6 +419,9 @@ enum Commands {
         /// Read unit symbols from this locked standard library when parsing workspace files.
         #[arg(long)]
         std: Option<PathBuf>,
+        /// Admit reviewed library changes and local referees that depend on them.
+        #[arg(long, conflicts_with = "check")]
+        review_libraries: bool,
     },
     #[command(about = "Explain a Plumb diagnostic code (e.g. P0312)")]
     Explain {
@@ -823,10 +832,23 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
             }
             Ok(())
         }
-        Commands::Lock { path, check, std } => {
+        Commands::Library { action } => library::run(cli.json, action),
+        Commands::Lock {
+            path,
+            check,
+            std,
+            review_libraries,
+        } => {
             let root = path.unwrap_or_else(|| PathBuf::from("."));
-            let (lock_path, lock) = lock_dir_with_std(&root, std.as_deref(), check)
-                .map_err(|e| (e.exit_code(), lock_error_message(&e, &root)))?;
+            let (lock_path, lock) = if review_libraries {
+                selected_std_parses(std.as_deref()).and_then(|parses| {
+                    plumb::loader::library::lock_reviewed_with_parses(&root, parses)
+                        .map_err(RunnerError::from)
+                })
+            } else {
+                lock_dir_with_std(&root, std.as_deref(), check)
+            }
+            .map_err(|e| (e.exit_code(), lock_error_message(&e, &root)))?;
             if cli.json {
                 println!(
                     "{}",
