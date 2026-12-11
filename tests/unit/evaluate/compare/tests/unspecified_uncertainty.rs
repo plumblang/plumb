@@ -9,8 +9,8 @@ assumption stat.hypothetical_repeatability: StatisticalModel
 def published_centre: T = 3.17e-3 T
 inference raw: field { value published_centre }
 measurement observed: field = 3.40e-3 +- 0.02e-3 T
-inference affine: field { value 2 * raw - published_centre }
-inference nonlinear: field { value (raw / published_centre)^2 * published_centre }
+inference affine: field { value 2 * raw - 3.17e-3 T }
+inference nonlinear: field { value (raw / (1 T))^2 * (1 T) }
 prediction stacked: field { value affine derived from raw }
 inference local_noise: field = 3.17e-3 +- 0.17e-3 T {
   assuming stat.hypothetical_repeatability
@@ -20,11 +20,11 @@ inference late_noise: field {
   value affine
   noise gaussian(sigma = 0.17e-3 T) assuming stat.hypothetical_repeatability
 }
-prediction exact_curve: field { value published_centre derived from benchmark.illustration }
-measurement covariate: field { value published_centre noise none assuming stat.fixed_reference }
-prediction from_fixed: field { value (covariate / published_centre)^2 * published_centre derived from covariate }
+prediction exact_curve: field { value 3.17e-3 T derived from benchmark.illustration }
+measurement covariate: field { value 3.17e-3 T noise none assuming stat.fixed_reference }
+prediction from_fixed: field { value (covariate / (3.17e-3 T))^2 * (3.17e-3 T) derived from covariate }
 inference late_exact: field { value affine noise none assuming stat.fixed_reference }
-theory fixed { predict field = published_centre }
+theory fixed { predict field = 3.17e-3 T }
 compare rhs: observed ~ raw accept chi2 <= 1 by gaussian_ldlt
 compare lhs: raw ~ fixed accept chi2 <= 1 by gaussian_ldlt
 compare affine_rhs: observed ~ stacked accept chi2 <= 1 by gaussian_ldlt
