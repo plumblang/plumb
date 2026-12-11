@@ -1072,6 +1072,7 @@ pub(super) fn resolve_referee(
     import: Import,
 ) -> (ResolvedProgram, Vec<Diagnostic>) {
     let referee = Module {
+        study: None,
         groups: Vec::new(),
         imports: vec![import],
         items: vec![],

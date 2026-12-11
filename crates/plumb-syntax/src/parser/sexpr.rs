@@ -7,6 +7,35 @@ use crate::ast::*;
 use crate::span::Spanned;
 
 pub fn dump(module: &Module) -> String {
+    if let Some(study) = &module.study {
+        let names =
+            |datasets: &[StrLit]| sexpr("datasets", datasets.iter().map(|s| quoted(&s.value)));
+        let entries = study.entries.iter().map(|entry| match &entry.node {
+            StudyEntry::Datasets(datasets) => names(datasets),
+            StudyEntry::Source { name, pin } => {
+                sexpr("source", [name.text.clone(), quoted(&pin.value)])
+            }
+            StudyEntry::Fit {
+                name,
+                source,
+                datasets,
+            } => sexpr(
+                "fit",
+                [name.text.clone(), source.text.clone(), names(datasets)],
+            ),
+            StudyEntry::Identity { key, datasets } => {
+                sexpr("identity", [key.dotted(), names(datasets)])
+            }
+            StudyEntry::Reviewed(key) => sexpr("reviewed", [key.dotted()]),
+        });
+        return sexpr(
+            "module",
+            [sexpr(
+                "study",
+                std::iter::once(study.name.text.clone()).chain(entries),
+            )],
+        );
+    }
     let mut variant = false;
     let items = module.items.iter().map(|item| {
         if let ItemKind::Theory {

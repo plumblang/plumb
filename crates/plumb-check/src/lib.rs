@@ -4,6 +4,7 @@ use plumb_evaluate::ledger::{discharge_suppliers, own_obligation_ledger};
 pub mod audit;
 mod audit_summary;
 mod goals;
+pub mod lineage;
 pub mod module_cache;
 
 use plumb_domain::data::fits;
@@ -663,6 +664,14 @@ impl ParsedProgram {
             }
             library_modules.insert(mod_name, parsed.module.clone());
             all_sources.push(lib_src.clone());
+        }
+
+        for module in entry_modules.iter().chain(library_modules.values()) {
+            if let Some(study) = &module.study
+                && let Err(error) = lineage::Study::resolve(study)
+            {
+                diagnostics.push(*error);
+            }
         }
 
         if has_error_item || has_errors(&diagnostics) {

@@ -1,6 +1,7 @@
 mod format;
 mod layout;
 mod sexpr;
+mod study;
 
 pub use format::format;
 pub use format::{
@@ -27,6 +28,15 @@ pub fn parse(file: &SourceFile) -> Parse {
     let mut parser = Parser::new(file);
     let mut imports = Vec::new();
     let mut items = Vec::new();
+    let study = parser
+        .eat_word("study")
+        .and_then(|start| match parser.study(start) {
+            Ok(study) => Some(Box::new(study)),
+            Err(error) => {
+                items.push(parser.recover(start, *error));
+                None
+            }
+        });
     while let Some(start) = parser.eat_kw(Kw::Import) {
         match parser.import(start) {
             Ok(import) if parser.at_item_boundary() => imports.push(import),
@@ -82,6 +92,7 @@ pub fn parse(file: &SourceFile) -> Parse {
     let diagnostics = parser.finish_diagnostics();
     Parse {
         module: Module {
+            study,
             groups,
             imports,
             items,

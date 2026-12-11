@@ -388,3 +388,43 @@ split into statistical noise and named loadings. Plumb withholds the
 Gaussianity defect certificate when the factor drops residual dependence.
 Use the original observations to evaluate the full likelihood. The consumer
 reports the upstream fit's chi-square separately.
+
+## Check whether a conflict reuses fit data
+
+A standalone study maps receipt identities to dataset families, including
+partial sample overlap. Save this example as `study.plumb`.
+
+<!-- plumb:check -->
+```plumb
+study detector {
+  datasets ["calibration", "beam"]
+  source paper pin "Run 17 archive, release 2025-02-13, Table 4"
+  fit published from paper uses ["calibration"]
+  identity lab.anchor = ["calibration"]
+  identity benchmark.beam_run = ["beam"]
+  identity lab.catalogue = []
+  reviewed lab.reading
+}
+```
+
+```sh
+plumb lineage study.plumb --receipt trial/receipt.json \
+  --control baseline/receipt.json --fit published --json
+```
+
+Use the canonical observation symbol after `reviewed`. Plumb checks the
+symbol and its origins, tags, release keys and object catalogue keys.
+An empty list recognizes an identity without assigning a family. A shared
+family establishes overlap. An outside result requires a reviewed symbol,
+all input keys recognized and at least one family for **each** core member.
+
+Use a control with the same standard library lock. A core contained in one
+control core is a `control_tension`. Any other common observation or family
+gives `shares_control_data`. An outside result needs at least one control core
+and complete review of all control cores. Without a control the relation is
+`unknown`. Omit `--fit` for an unpublished point.
+
+Only a core outside both gets `unrelated_to_fit_and_control: true`.
+An undecided result is `null`. Plumb records the citation without fetching
+it. These annotations grant no premises, never change the audit verdict
+and never attribute a joint conflict to each member.

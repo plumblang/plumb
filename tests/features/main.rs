@@ -9,6 +9,7 @@ mod derivation_towers;
 mod experiments;
 mod fidelity_budgets;
 mod gaussian_precision;
+mod lineage;
 mod lsp;
 mod non_rect_and_multi_coord;
 mod ode_surrogates;

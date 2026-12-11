@@ -7,6 +7,7 @@ pub mod doc;
 mod experiments;
 pub use experiments::{ExperimentPlan, experiments};
 pub mod lean;
+pub mod lineage;
 #[doc(hidden)]
 pub mod memo;
 pub mod modules;

@@ -3,10 +3,39 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Module {
+    /// A standalone study has no declarations in the referee's namespace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub study: Option<Box<Study>>,
     pub groups: Vec<DeclarationGroup>,
     pub imports: Vec<Import>,
     pub items: Vec<Item>,
     pub comments: Vec<Span>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Study {
+    pub name: Ident,
+    pub entries: Vec<Spanned<StudyEntry>>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StudyEntry {
+    Datasets(Vec<StrLit>),
+    Source {
+        name: Ident,
+        pin: StrLit,
+    },
+    Fit {
+        name: Ident,
+        source: Ident,
+        datasets: Vec<StrLit>,
+    },
+    Identity {
+        key: Path,
+        datasets: Vec<StrLit>,
+    },
+    Reviewed(Path),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -20,6 +20,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod lineage;
 mod serve;
 
 #[derive(Subcommand)]
@@ -369,6 +370,8 @@ enum Commands {
         #[arg(long)]
         no_cache: bool,
     },
+    /// Compare certified conflict cores with a published fit and a control audit.
+    Lineage(lineage::Args),
     #[command(about = "Print the full transitive assumption and bias chain for a receipt")]
     Trace {
         /// Path to a `receipt.json` emitted by `plumb check` or `plumb audit`.
@@ -769,6 +772,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
             &mut Out::Stdout,
             &mut CheckCache::default(),
         ),
+        Commands::Lineage(args) => lineage::run(args, cli.json),
         Commands::Trace {
             receipt,
             obligation,

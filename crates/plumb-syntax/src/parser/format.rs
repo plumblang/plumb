@@ -145,6 +145,9 @@ pub fn format(module: &Module, file: &SourceFile) -> String {
         attached: 0,
         output: String::new(),
     };
+    if let Some(study) = &module.study {
+        formatter.study(study);
+    }
     for import in &module.imports {
         formatter.line(import.span, 0, false, |f| f.import(import));
     }
@@ -430,6 +433,49 @@ impl Formatter<'_> {
                 quoted(&statement.value).into(),
             ]));
         }
+    }
+
+    fn study(&mut self, study: &Study) {
+        self.header(study.span, study.entries.first().map(|e| e.span), |_| {
+            format!("study {} {{", study.name.text).into()
+        });
+        for entry in &study.entries {
+            self.clause(entry.span, |f| {
+                let (prefix, datasets) = match &entry.node {
+                    StudyEntry::Source { name, pin } => {
+                        let mark = f.attached;
+                        let tail =
+                            Doc::nest(vec![f.sep(pin.span.start, " "), quoted(&pin.value).into()]);
+                        return f
+                            .group(mark, vec![format!("source {} pin", name.text).into(), tail]);
+                    }
+                    StudyEntry::Reviewed(key) => {
+                        return format!("reviewed {}", key.dotted()).into();
+                    }
+                    StudyEntry::Datasets(datasets) => ("datasets".into(), datasets),
+                    StudyEntry::Fit {
+                        name,
+                        source,
+                        datasets,
+                    } => (
+                        format!("fit {} from {} uses", name.text, source.text),
+                        datasets,
+                    ),
+                    StudyEntry::Identity { key, datasets } => {
+                        (format!("identity {} =", key.dotted()), datasets)
+                    }
+                };
+                f.block(
+                    format!("{prefix} ["),
+                    datasets,
+                    |s| s.span.start,
+                    |_, s| quoted(&s.value).into(),
+                    entry.span.end,
+                    "]",
+                )
+            });
+        }
+        self.close_block(study.span, 0);
     }
 
     fn import(&mut self, import: &Import) -> Doc {

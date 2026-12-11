@@ -1,0 +1,314 @@
+//! Study annotations are read only after an audit. They introduce no referee symbols.
+mod cores;
+
+use plumb_domain::verdict::AuditObservation;
+use plumb_domain::{AuditStatus, Receipt};
+use plumb_syntax::ast::{self, StrLit, StudyEntry};
+use plumb_syntax::diag::{Code, Diagnostic};
+use plumb_syntax::span::Span;
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+type Families = BTreeSet<String>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FitRelation {
+    NoPublishedPoint,
+    SharesFitInputs,
+    OutsideFit,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ControlRelation {
+    ControlTension,
+    SharesControlData,
+    OutsideControl,
+    Unknown,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct ConflictLineage {
+    pub observations: BTreeSet<String>,
+    pub control_relation: ControlRelation,
+    pub fit_relation: FitRelation,
+    pub unrelated_to_fit_and_control: Option<bool>,
+    pub shared_families: BTreeSet<String>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Analysis {
+    pub study: String,
+    pub audit_status: AuditStatus,
+    pub receipt_attempt_id: String,
+    pub control_attempt_id: Option<String>,
+    pub fit_source: Option<String>,
+    pub fit_id: Option<String>,
+    pub conflict_lineage: Vec<ConflictLineage>,
+}
+
+pub struct Study {
+    name: String,
+    fits: BTreeMap<String, PublishedFit>,
+    identities: BTreeMap<String, Families>,
+    reviewed: BTreeSet<String>,
+}
+
+struct PublishedFit {
+    source: String,
+    datasets: Families,
+}
+
+fn duplicate(kind: &str, name: &str, span: Span) -> Box<Diagnostic> {
+    Box::new(Diagnostic::syntax_error(
+        Code::DuplicateDefinition,
+        span,
+        format!("duplicate {kind} `{name}`"),
+        format!("list this {kind} only once"),
+    ))
+}
+
+fn unknown(kind: &str, name: &str, span: Span) -> Box<Diagnostic> {
+    Box::new(Diagnostic::syntax_error(
+        Code::UnresolvedName,
+        span,
+        format!("unknown {kind} `{name}`"),
+        format!("declare the {kind} in this study or correct the reference"),
+    ))
+}
+
+fn check_text(literal: &StrLit, kind: &str) -> Result<(), Box<Diagnostic>> {
+    let text = &literal.value;
+    if text.is_empty() || text.trim() != text || text.contains(char::is_control) {
+        return Err(Box::new(Diagnostic::syntax_error(
+            Code::InvalidArgument,
+            literal.span,
+            format!("invalid {kind}"),
+            "use nonempty text without surrounding whitespace or control characters",
+        )));
+    }
+    Ok(())
+}
+
+impl Study {
+    pub fn resolve(study: &ast::Study) -> Result<Self, Box<Diagnostic>> {
+        let mut declared = Families::new();
+        let mut sources = BTreeMap::new();
+        for entry in &study.entries {
+            match &entry.node {
+                StudyEntry::Datasets(names) => {
+                    for name in names {
+                        check_text(name, "dataset name")?;
+                        if !declared.insert(name.value.clone()) {
+                            return Err(duplicate("dataset", &name.value, name.span));
+                        }
+                    }
+                }
+                StudyEntry::Source { name, pin } => {
+                    check_text(pin, "source pin")?;
+                    if sources.insert(&name.text, &pin.value).is_some() {
+                        return Err(duplicate("source", &name.text, name.span));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let families = |names: &[StrLit]| {
+            let mut ids = Families::new();
+            for name in names {
+                if !declared.contains(&name.value) {
+                    return Err(unknown("dataset", &name.value, name.span));
+                }
+                if !ids.insert(name.value.clone()) {
+                    return Err(duplicate("dataset", &name.value, name.span));
+                }
+            }
+            Ok(ids)
+        };
+        let mut fits = BTreeMap::new();
+        let mut identities = BTreeMap::new();
+        let mut reviewed = BTreeSet::new();
+        for entry in &study.entries {
+            match &entry.node {
+                StudyEntry::Fit {
+                    name,
+                    source,
+                    datasets,
+                } => {
+                    let Some(&pin) = sources.get(&source.text) else {
+                        return Err(unknown("source", &source.text, source.span));
+                    };
+                    let fit = PublishedFit {
+                        source: pin.clone(),
+                        datasets: families(datasets)?,
+                    };
+                    if fits.insert(name.text.clone(), fit).is_some() {
+                        return Err(duplicate("published fit", &name.text, name.span));
+                    }
+                }
+                StudyEntry::Identity { key, datasets } => {
+                    if identities
+                        .insert(key.dotted(), families(datasets)?)
+                        .is_some()
+                    {
+                        return Err(duplicate("identity", &key.dotted(), key.span));
+                    }
+                }
+                StudyEntry::Reviewed(key) if !reviewed.insert(key.dotted()) => {
+                    return Err(duplicate("reviewed observation", &key.dotted(), key.span));
+                }
+                _ => {}
+            }
+        }
+        if fits.is_empty() && identities.is_empty() {
+            return Err(Box::new(Diagnostic::syntax_error(
+                Code::InvalidArgument,
+                study.name.span,
+                "study has no fits or identities",
+                "declare the datasets used in a fit or identify a receipt input",
+            )));
+        }
+        Ok(Self {
+            name: study.name.text.clone(),
+            fits,
+            identities,
+            reviewed,
+        })
+    }
+}
+
+struct Core {
+    symbols: BTreeSet<String>,
+    families: Families,
+    qualified: bool,
+}
+
+impl Study {
+    fn identify(&self, cores: cores::Cores<'_>) -> Vec<Core> {
+        cores
+            .into_iter()
+            .map(|(symbols, members)| {
+                let mut families = Families::new();
+                let mut qualified = true;
+                for AuditObservation {
+                    symbol, lineage, ..
+                } in members
+                {
+                    let mut known = self.reviewed.contains(symbol);
+                    let mut datasets = Families::new();
+                    if let Some(ids) = self.identities.get(symbol) {
+                        datasets.extend(ids.iter().cloned());
+                    }
+                    for id in lineage
+                        .origins
+                        .iter()
+                        .chain(&lineage.tags)
+                        .chain(lineage.releases.keys())
+                        .chain(lineage.objects.keys())
+                    {
+                        if let Some(ids) = self.identities.get(id) {
+                            datasets.extend(ids.iter().cloned());
+                        } else {
+                            known = false;
+                        }
+                    }
+                    // Positive overlaps survive an unreviewed member. Disjointness does not.
+                    qualified &= known && !datasets.is_empty();
+                    families.extend(datasets);
+                }
+                Core {
+                    symbols,
+                    families,
+                    qualified,
+                }
+            })
+            .collect()
+    }
+
+    pub fn analyze(
+        &self,
+        receipt: &Receipt,
+        control: Option<&Receipt>,
+        fit_id: Option<&str>,
+    ) -> Result<Analysis, String> {
+        let fit = fit_id
+            .map(|id| {
+                self.fits
+                    .get(id)
+                    .ok_or_else(|| format!("unknown published fit `{id}` in study `{}`", self.name))
+            })
+            .transpose()?;
+        let mut lineage = BTreeMap::new();
+        let (audit_status, cores) = cores::conflicts(receipt, &mut lineage)?;
+        let controls = if let Some(reference) = control {
+            if reference.envelope.std_lock_sha256 != receipt.envelope.std_lock_sha256 {
+                return Err("receipt and control use different standard library locks".into());
+            }
+            let (_, reference_cores) = cores::conflicts(reference, &mut lineage)
+                .map_err(|error| format!("control: {error}"))?;
+            self.identify(reference_cores)
+        } else {
+            Vec::new()
+        };
+        let conflict_lineage = self
+            .identify(cores)
+            .into_iter()
+            .map(|core| core.classify(fit, &controls))
+            .collect();
+        Ok(Analysis {
+            study: self.name.clone(),
+            audit_status,
+            receipt_attempt_id: receipt.envelope.attempt_id.clone(),
+            control_attempt_id: control.map(|r| r.envelope.attempt_id.clone()),
+            fit_source: fit.map(|f| f.source.clone()),
+            fit_id: fit_id.map(str::to_owned),
+            conflict_lineage,
+        })
+    }
+}
+
+impl Core {
+    fn classify(self, fit: Option<&PublishedFit>, controls: &[Self]) -> ConflictLineage {
+        let shared_families: Families = fit.map_or_else(Families::new, |fit| {
+            self.families.intersection(&fit.datasets).cloned().collect()
+        });
+        let fit_relation = if fit.is_none() {
+            FitRelation::NoPublishedPoint
+        } else if !shared_families.is_empty() {
+            FitRelation::SharesFitInputs
+        } else if self.qualified {
+            FitRelation::OutsideFit
+        } else {
+            FitRelation::Unknown
+        };
+        let control_relation = if controls.iter().any(|c| self.symbols.is_subset(&c.symbols)) {
+            ControlRelation::ControlTension
+        } else if controls.iter().any(|c| {
+            !self.symbols.is_disjoint(&c.symbols) || !self.families.is_disjoint(&c.families)
+        }) {
+            ControlRelation::SharesControlData
+        } else if self.qualified && !controls.is_empty() && controls.iter().all(|c| c.qualified) {
+            ControlRelation::OutsideControl
+        } else {
+            ControlRelation::Unknown
+        };
+        let unrelated_to_fit_and_control = match (fit_relation, control_relation) {
+            (FitRelation::NoPublishedPoint, _) => None,
+            (FitRelation::SharesFitInputs, _)
+            | (_, ControlRelation::ControlTension | ControlRelation::SharesControlData) => {
+                Some(false)
+            }
+            (FitRelation::OutsideFit, ControlRelation::OutsideControl) => Some(true),
+            _ => None,
+        };
+        ConflictLineage {
+            observations: self.symbols,
+            control_relation,
+            fit_relation,
+            unrelated_to_fit_and_control,
+            shared_families,
+        }
+    }
+}
