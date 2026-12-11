@@ -12,8 +12,8 @@ Use `expect ...` in a `claim` or `compare` to record its intended result.
 | `Compared` | `expect compared` | Empirical comparison succeeded and stayed within the acceptance budget. |
 | `ConditionalResult` | `expect conditional_result` | Theoretical or mathematical `claim` certified under its declared assumptions. |
 | `Conflict` | `expect conflict exact_witness`<br>`expect conflict certified_enclosure`<br>`expect conflict declared_budget_exceeded` | Certified conflict (exact point witness, certified enclosure across the full domain/box, or declared budget exceeded at the fixed point). |
-| `NonIdentifiable` | `expect non_identifiable` | Exact structural degeneracy / unbounded direction along a nonzero response. |
-| `SystematicsLimited` | `expect systematics_limited [from <id>, ...]` | Deterministic bounded systematic box straddles the acceptance budget. |
+| `NonIdentifiable` | `expect non_identifiable` | The fit found a dependent parameter direction or an unbounded systematic has a nonzero response. |
+| `SystematicsLimited` | `expect systematics_limited [from <id>, ...]` | Allowed deterministic shifts change whether the budget is met. Inspect the finding’s `evidence`. |
 | `Unresolved` | `expect unresolved bound_too_loose`<br>`expect unresolved work_limit`<br>`expect unresolved optimizer_inconclusive` | Checker could not certify pass or conflict within its precision or work limits. |
 | `Blocked` | `expect blocked <reason> [from <id>]` | Scientific prerequisite failed (see refusal reasons below). |
 | `OutOfScope` | `expect out_of_scope out_of_claimed_scope`<br>`expect out_of_scope regime_not_applicable` | Reserved for explicit scope exclusions. Current checks do not emit this disposition. |
@@ -128,46 +128,154 @@ The `observed` array lists the observations each block tested. Match its
 observations, source tags, releases and objects. A `null` selection names
 the entire release or catalogue.
 
-The receipt's `audit_summary.status` gives the overall verdict:
+### Reading an audit
+
+Start with `body.audit_summary` in a receipt. A plain `plumb audit --json`
+report puts `audit_summary` at the top level, as does `plumb check --json`
+for an inline audit. With `--out` or `--parent`, the JSON is a full receipt.
+These fields describe a search audit. Explicit external backend points and
+`plumb parity` have their own results.
+
+| Field in `audit_summary` | Question it answers |
+| --- | --- |
+| `empirical` | Did the candidate satisfy the observations and budgets in the tested domain? |
+| `coverage` | Did every required check receive an evaluation, including linked scopes and joint checks? |
+| `tested_domain` | Which coordinates were fixed, profiled or checked over a whole box? Where is the verified witness? |
+| `conflicts` | Which required obligations conflict, including mathematical claims? |
+| `uncertainty` | Which checks depend on systematics or remain undecided? |
+| `unused_parameters` and `non_identifiable` | Which added parameters lack effective readers? Which checks found a degeneracy? |
+| `predictive_surplus` | Could the added freedom be serving only to accommodate a baseline conflict? |
+| `complexity` and `study_admission` | What does the theory cost under the declared counting rules, and does it meet the study limits? |
+
+All results are conditional on the recorded premises. Review
+`body.axiom_summary.counts.open_premises` and
+`body.axiom_summary.open_premise_ids` even when the candidate agrees.
+An open premise can be part of a completed conditional test.
+`unsatisfied_conditioning` lists requirements that actually block a comparison.
+
+**Read agreement and coverage together.** `empirical: agreement` requires a
+completed scope, at least one empirical comparison, and all required checks
+to clear their budgets and prerequisites. This includes the common assignment
+required by the joint checks and any declared `q_dmap` cut. A certified
+statistical conflict yields `empirical: conflict` even if other evidence is
+missing. Otherwise the result is `undetermined`. A failed mathematical claim can
+contradict the audit without establishing an empirical conflict.
+
+`coverage: incomplete` includes blocked, unassessed or excluded obligations,
+an empty scope, and blocks excluded from the joint check. A partial joint fit
+cannot establish agreement. Inspect `body.coverage.joint_excluded` even when
+`body.coverage.incomplete` is zero. An evaluated but inconclusive search
+can have `coverage: complete` and `empirical: undetermined`.
+
+For example, a fixed point can violate the local distance budget while a
+second block lacks a prediction. The result retains `empirical: conflict`,
+`coverage: incomplete` and the conflicting block ID. The conflict applies
+only to that point under the stated premises. The rest of the theory's
+parameter box remains untested.
+
+### Scientific status and next action
+
+`status` gives the first applicable scientific status. Additional statuses
+appear in `secondary_statuses`. Check both when filtering.
 
 | Status | Meaning |
 | --- | --- |
-| `contradicted` | At least one required test establishes a conflict. |
-| `incomplete` | One or more required observations or joint checks could not be evaluated. |
-| `unaffected` | The scope imposes no discriminating constraint on some of the theory's freedom: the theory exceeds a complexity limit, or has parameters the scope never reads or cannot identify. |
-| `unresolved` | The check could not certify a verdict. |
-| `systematics_limited` | The verdict depends on the allowed systematic shift. |
-| `accommodation` | Added freedom addresses a baseline conflict without affecting other observations in the scope. |
-| `consistent` | One shared parameter point clears every applicable observation and budget in the scope. |
+| `contradicted` | A required test establishes a conflict. |
+| `incomplete` | Required evidence or joint coverage is missing. |
+| `unaffected` | A check found a non-identifiable direction, or a comparison leaves added parameters unused. |
+| `unresolved` | A required search or claim remains undecided, there is no empirical comparison, or a baseline refit leaves accommodation undecided. |
+| `systematics_limited` | The conclusion depends on allowed systematic shifts. |
+| `accommodation` | At least one added parameter affects only observations in certified baseline conflict cores. |
+| `consistent` | The candidate agrees conditionally and none of the other statuses applies. |
 
-The first five statuses take precedence in table order. When several apply,
-the rest appear in `secondary_statuses`. Use `next_action` as a starting point.
-For example, `provide_bridge` calls for a missing prediction or rule and
-`escalate_tier` calls for an observation with usable conditioning.
+Candidate findings take precedence in table order. A baseline refit runs only
+after empirical agreement and can add `accommodation` or `unresolved` even
+when `unaffected` or `systematics_limited` applies. If one parameter
+accommodates a conflict while another is inconclusive, both statuses appear,
+with `accommodation` first.
 
-- `complexity` counts new free parameters, numerical literals and assumptions.
-  The reported `price` adds `free_parameters`, `numeric_literals` and
-  `dropped_assumptions`. Non-degenerate boxes contribute free parameters.
-  When a candidate extends the baseline, only added free parameters count.
-  A fixed box contributes its fixed value once. Constant expressions count
-  as their simplified value, with structural values $0$, $\pm1$, $\pm2$ and
-  $\pm1/2$ excluded when dimensionless, and zero excluded in any unit.
-  The $\pi$ inside an angle unit is not a literal, so `37 deg` costs the
-  same one literal as `37`.
-  Numbers inside standard-library or referee definitions and tables are
-  not counted, so folding over a reviewed rule such as
-  `std.math.quadrature`'s `gauss_legendre_8` adds no literals.
-- `exceeded_limits` lists failed scope limits. `unused_parameters` lists
-  newly added free parameters that cancel out or affect none of the planned
-  checks. A parameter used by another loaded referee scope can still count
-  as measured.
-  `unsatisfied_conditioning` lists premises that still block a comparison.
-- `accommodation` lists added parameters that affect only observations in
-  certified conflict cores for a `baseline` in the linked audit. Plumb checks
-  each baseline against the active scopes and reports the `conflict_core`
-  and `relabeled_assumptions` for confirmed cases. If an incomplete refit
-  leaves a parameter's membership in a conflict core uncertain, the gate
-  can report `unresolved`.
+`next_action` suggests a step for the primary status. For a conflict,
+`review_point`, `review_slice` or `review_conflict` identifies the extent of
+the result. For gaps, follow the finding and its open goals. A missing
+prediction calls for `provide_bridge`, absent data for `supply_data`,
+overlap for `resolve_overlap`, and failed conditioning for
+`check_conditioning`. A search may benefit from `supply_witness` or
+`refine_bounds`. `review_baseline` concerns the refit of the reference theory.
+`review_assumptions` asks you to check the scope and premises before
+interpreting agreement.
+
+`uncertainty.systematics_limited` maps each affected obligation to
+`limited_by` and `evidence`. A `feasible_witness` satisfies the cuts using
+allowed bounded shifts. A `cutoff_crossing` shows sensitivity to those shifts
+without certifying a common assignment. Only the former can support empirical
+agreement. `uncertainty.unresolved` maps each undecided obligation to its
+reason. The original findings retain the enclosures and numerical details.
+
+`unused_parameters` lists newly added free parameters that cancel out or have
+no effective reader in the planned checks. A parameter absent here can still
+count as measured by another loaded referee scope. `non_identifiable` maps
+obligation IDs to a certified direction, also recorded in the finding's
+`disposition.outcome.direction`. `dependent_parameters` names the coordinates
+that vary along any certified null direction of a fit.
+`unbounded_systematics` names the active unbounded shifts. Empty lists provide no general proof of identifiability.
+
+### What the baseline can establish
+
+After empirical agreement, Plumb checks which observations read each
+parameter added relative to each distinct `baseline`. When there are active
+readers, Plumb refits that baseline against the observations and cuts the
+candidate faced after routing, including companion scopes and their joint
+requirements. Reader analysis can retain a dependency when cancellation
+cannot be certified. Establishing independent predictive power requires
+additional evidence.
+
+| `predictive_surplus.status` | Interpretation |
+| --- | --- |
+| `not_assessed` | The candidate lacks certified empirical agreement. |
+| `no_baseline` | No active scope declares a reference theory. |
+| `no_added_parameters` | The candidate adds no free parameter relative to the reference. |
+| `no_active_readers` | The active observations read none of the added parameters. |
+| `no_baseline_conflict` | The refit found no baseline conflict to accommodate. |
+| `outside_core` | Each read parameter has a reader outside the known and possible conflict cores. |
+| `inconclusive` | Missing or inconclusive evidence leaves core membership or parameter use undecided. |
+| `accommodation` | At least one added parameter has readers confined to certified cores. |
+
+For multiple baselines the last applicable row summarizes the results.
+Inspect `predictive_surplus.baselines[theory]` for each reference's `status`,
+`readers` by added parameter, `conflict_core`, `possible_core` and
+`unverified_observations`. An observation in `possible_core` lacks a
+certificate of membership. `accommodated_parameters` and
+`inconclusive_parameters` can both be nonempty. The optional
+`audit_summary.accommodation` collects confirmed `parameters`,
+`conflict_core` and `relabeled_assumptions` across baselines.
+A missing baseline prediction can leave a refit inconclusive even when
+the candidate's own comparison is complete and agrees.
+
+### Study admission
+
+`study_admission.status` is `not_applicable` when no study limits were
+declared, `within_limits` when all were met, or `rejected` when any was
+exceeded. Each entry in `study_admission.limits` records `scope`, `metric`
+(`price` or `free_parameters`), `maximum` and `actual`. Equality meets a
+limit. Linked scopes use their own baselines and limits. Admission neither
+certifies a scientific result nor overrides a conflict, missing evidence or
+an inconclusive refit.
+
+`complexity` records the primary scope's counts. The reported `price`
+adds `free_parameters`, `numeric_literals` and `dropped_assumptions`.
+`candidate_assumptions` is a separate count. Added non-degenerate boxes
+and widened baseline boxes contribute to the parameter count. A fixed box
+contributes its fixed value once. Constant expressions count as their
+simplified value, with structural values $0$, $\pm1$, $\pm2$ and $\pm1/2$
+excluded when dimensionless, and zero excluded in any unit. The $\pi$
+inside an angle unit adds no literal, so `37 deg` costs the same one
+literal as `37`.
+
+Numbers inside standard-library or referee definitions and tables are
+excluded from the candidate's literal count. For example, `3 * x` may
+cost one literal more than calling a trusted helper that computes the
+same expression. Both can give χ² = 0 and the same scientific result
+while only one meets a study's price limit.
 
 ### Open goals
 
@@ -254,7 +362,7 @@ scope early {
 }
 ```
 
-When a candidate that does not grant `ontology.lcdm_early` reaches a block checking `rd_planck`, the block is evaluated against `cmb_early`. The candidate then needs a prediction for `cosmo.theta`, and it can pass or conflict there. The finding records the substitution in its `supersession` measure, for example `rd_planck -> cmb_early when not ontology.lcdm_early`, and the global joint uses the substituted observations. Only observations in the modules the scope's own module imports, directly or transitively, can supersede. A candidate cannot declare observations (`P0342`), so it cannot choose its own deeper tier. When no observation supersedes the summary, the block stays `blocked incompatible_conditioning`, and the audit is `incomplete` / `escalate_tier` with the requirement in `unsatisfied_conditioning`.
+When a candidate that does not grant `ontology.lcdm_early` reaches a block checking `rd_planck`, the block is evaluated against `cmb_early`. The candidate then needs a prediction for `cosmo.theta`, and it can pass or conflict there. The finding records the substitution in its `supersession` measure, for example `rd_planck -> cmb_early when not ontology.lcdm_early`, and the global joint uses the substituted observations. Only observations in the modules the scope's own module imports, directly or transitively, can supersede. A candidate cannot declare observations (`P0342`), so it cannot choose its own deeper tier. When no observation supersedes the summary, the block stays `blocked incompatible_conditioning`, and coverage is `incomplete`. Review the requirement in `unsatisfied_conditioning` before changing the conditioning or supplying deeper evidence.
 
 In the example, a candidate that retains the premise faces the inclusive cut of 4 on the summary. A routed candidate faces the strict cut of 9 on the deeper observation, both in the block and at the shared witness in `global_joint`. The receipt records the applied `when` clause in `supersession`. These numbers illustrate the syntax. The referee must justify each cut for its observable and covariance.
 
@@ -264,7 +372,34 @@ A scalar-to-scalar route can carry the original joint cut when the scope declare
 
 The `global_joint` finding tests the covered Gaussian blocks at one shared parameter assignment and retains each block's cuts. Its `joint.blocks` measure identifies the included blocks. Its `joint.endpoints` measure lists evaluated `by exclusion_contour` endpoint blocks (recorded on a `conditional_result` `global_joint` finding in search mode when fewer than two Gaussian blocks are evaluated). The `joint.excluded` measure explains each exclusion listed in `coverage.joint_excluded`. Exclusions contribute `incomplete` to the audit verdict, including as a secondary status when the included blocks establish a conflict. If every pair overlaps, the joint finding reports the dependence. A successful check reports `param.<name>.lo`, `param.<name>.hi`, and `param.<name>.unit` in the parameter's declared unit.
 
-Use `--witness point.json` to propose a point such as `{"H0":"70.02 km/s/Mpc","Omega_m":"0.285"}`. Supply all free parameters used by the tested blocks. Use `--fix fixed.json` (same JSON map format) to hold a subset of parameters strictly at their supplied points (never searching outside them or falling back to the theory box) while profiling the remaining free parameters over their declared boxes and keeping `complexity`/`price` computed from the original theory declaration. Unknown parameters or values outside the declared box are refused with exit code `2`. The receipt records the outcome for each block, including missing predictions, missing conditioning grants and explicitly open phenomena.
+Use `--witness point.json` to propose a starting point such as
+`{"H0":"70.02 km/s/Mpc","Omega_m":"0.285"}`. Supply the free coordinates used
+by the tested blocks. Plumb can find a different feasible point. Use
+`--fix fixed.json` with the same map format to hold coordinates strictly at
+their specified values. You can combine the flags for disjoint coordinates.
+A fixed coordinate cannot fall back to the original box. Unknown coordinates
+or values outside the declared domain are refused with exit code `2`.
+Pricing still uses the original theory declaration.
+
+Read `audit_summary.tested_domain` to see what the audit actually tested.
+
+- `theory` identifies the candidate. `kind` is `declared_domain`,
+  `fixed_slice` when only some free coordinates were fixed, or `fixed_point`
+  when no free coordinates remain. `fixed` records external restrictions,
+  `singletons` lists already fixed theory declarations, and `constraints`
+  records the theory's `where` predicates.
+- `profiled` gives the boxes searched by the evaluated likelihood blocks.
+  `whole_box` gives those checked by published contours. A coordinate can
+  appear in both. `unprobed` lists remaining free coordinates with no
+  evaluated box check. A search box is the input domain. Inspect the
+  finding's `param.<name>.lo` and `.hi` measures for outer bounds on feasible
+  values. Those bounds can enclose points that fail the cuts.
+- `proposed_witness` records the optional input. When a common assignment
+  was verified and recorded, `witness_obligation` points to the finding in
+  `body.findings`. Read its `measures["witness.<name>"]` and
+  `measures["witness.<name>.unit"]` for coordinate values. With only published
+  contours, an entire box may be certified without selecting a point.
+  Partial and conflicting results never advertise a verified common point.
 
 ## External MCMC & Fitter Parity (`plumb parity`)
 
@@ -318,7 +453,7 @@ again, whatever its modification time.
 | `show` | `target`: a receipt, checker, module or scope | `plumb --json show` |
 | `invalidate` | none | Drops the checked module results, baseline replays, covariance certificates and data files held in memory; the private cache is untouched. |
 
-Flags are booleans, `deny` is a list of `--deny` statuses, and `force`
+Flags are booleans, `deny` is a list of `--deny` filters, and `force`
 requires `out`. As on the command line, `class_sha256` requires `class`,
 `camb_sha256` and `camb_template_sha256` require `camb`, and a backend cannot
 be combined with the other backend, `witness` or `fix`. `no_cache` evaluates that request without any cached result
@@ -385,13 +520,40 @@ Use `--json` for machine-readable CLI output. On `plumb check --json`, `plumb au
 Use `plumb show <scope>` for a scope's observations and budgets.
 `plumb doc <name>` prints the module when that name also identifies a module.
 
+### Filtering outcomes
+
+Use repeatable `--deny` filters on `plumb check` or `plumb audit`.
+Any match gives exit code `1`. The report and receipt remain unchanged.
+The same names work in the `deny` array of `plumb serve`.
+
+```sh
+plumb audit candidate.plumb --scope std.cosmology.expansion --deny empirical_conflict --deny undetermined --deny policy_rejected
+```
+
+| Filter | Matches |
+| --- | --- |
+| `conflict`, `blocked`, `unassessed`, `out_of_scope`, `non_identifiable` | A finding with that disposition. |
+| `contradicted`, `incomplete`, `unaffected`, `accommodation` | The primary or any secondary scientific status. |
+| `unresolved`, `systematics_limited` | A finding or any scientific status with that result. |
+| `empirical_conflict`, `undetermined` | The corresponding `audit_summary.empirical` result. |
+| `unused_parameters` | At least one unused added parameter. |
+| `surplus_inconclusive` | At least one baseline has an inconclusive parameter, even alongside confirmed accommodation. |
+| `open_premises` | A nonzero open premise count in `axiom_summary`. |
+| `policy_rejected` | Any failed study limit, including a companion's limit. |
+| `price_exceeded`, `free_parameters_exceeded` | A failed limit on the selected metric in any active scope. |
+
+The example requires empirical agreement and enforces any declared study
+limits. Agreement can still depend on bounded systematics, accommodate
+a baseline conflict or rest on open premises. Add the corresponding
+filters when a study requires those checks too.
+
 ### Exit Codes
 
 - **`0`** means the check completed. Scientific conflicts and blocked or
   unresolved findings are valid outcomes. For example, a missing Lean sidecar
   can yield `blocked missing_asset` in a live run.
 - **`1`** means a completed `check` or `audit` matched a repeatable
-  `--deny <status>` filter in a finding or the audit summary.
+  `--deny <filter>` condition.
 - **`2`** means an input or validation error. Examples include a missing
   `.plumb` entry or declared data file, malformed data, failed expectations
   during `validate`, a missing or stale pin under `--locked`, a tampered or
