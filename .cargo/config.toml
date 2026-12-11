@@ -1,3 +1,5 @@
 # Lean proofs in tests and `cargo run` share a loaded machine; the installed default stays 120 s.
 [env]
 PLUMB_LEAN_TIMEOUT_SECS = "600"
+# Integration tests run the CLI in temporary workspaces, sometimes with a separate target dir.
+PLUMB_STD_DATA_DIR = { value = "std", relative = true }

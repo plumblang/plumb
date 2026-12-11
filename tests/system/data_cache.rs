@@ -67,6 +67,39 @@ fn std_core_check_works_offline_with_empty_cache() {
 }
 
 #[test]
+fn cargo_tests_find_checkout_data_outside_the_default_target_directory() {
+    let work = tempdir().unwrap();
+    let cache = tempdir().unwrap();
+    let binary = work
+        .path()
+        .join(format!("plumb{}", std::env::consts::EXE_SUFFIX));
+    fs::copy(plumb_bin(), &binary).unwrap();
+    fs::copy(
+        repo_root().join("examples/cosmology/hubble_tension.plumb"),
+        work.path().join("hubble.plumb"),
+    )
+    .unwrap();
+    let output = Command::new(binary)
+        .current_dir(work.path())
+        .env("PLUMB_CACHE_DIR", cache.path())
+        .env_remove("PLUMB_DATA_NO_LOCAL")
+        .env_remove("PLUMB_DATA_MIRROR")
+        .args(["--offline", "check", "--json", "hubble.plumb"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        fs::read_dir(cache.path().join("sha256")).map_or(0, |rd| rd.count()),
+        0
+    );
+}
+
+#[test]
 fn offline_mode_refuses_missing_std_data_with_actionable_command() {
     let work = tempdir().unwrap();
     let cache = tempdir().unwrap();
