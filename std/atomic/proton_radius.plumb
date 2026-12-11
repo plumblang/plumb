@@ -16,9 +16,9 @@ assumption stat.radius_marginal: StatisticalModel
 assumption ontology.common_em_radius: PhysicalOntology
     "Electron and muon probes couple to the same proton electric form factor."
 
-def femtometre = 1e-15 m
+convention femtometre: m = 1e-15 m "Exact SI prefix conversion."
 
-def millielectronvolt = 0.001 eV
+convention millielectronvolt: eV = 0.001 eV "Exact milli prefix conversion."
 
 -- 0.70 GHz statistical and 0.30 GHz systematic laser calibration. The authors quote 0.76 GHz total.
 -- Antognini et al. (2013) reanalysed these same triplet events.

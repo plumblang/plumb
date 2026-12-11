@@ -999,10 +999,10 @@
     },
     "std.atomic.proton_radius": {
       "path": "atomic/proton_radius.plumb",
-      "sha256": "b6bb4d2b58fa0e4462df5cab73c397f9383adc348120fa01d597dc513c276da1",
-      "byte_length": 2756,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "e9b1c1b7addf6d87b7148b6ed1a715b7208f60d3935046e14e859270c481d816",
+      "byte_length": 2840,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [],
       "artifacts": []
     },
