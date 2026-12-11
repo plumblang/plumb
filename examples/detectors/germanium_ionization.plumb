@@ -59,7 +59,7 @@ claim linear_ionization_through_origin_has_common_slope: highest_low_energy_line
 theory bonhomme_response_at_kavner_recoil {
   assume regime.ge_lindhard_eq7
   predict ge_ionization.recoil_energy = kavner_ge_recoil_energy
-  predict ge_ionization.lindhard_k = bonhomme_ge_lindhard_k
+  predict ge_ionization.lindhard_k = 0.16
 }
 
 compare calibrated_response_below_fitted_domain: kavner_2024_ge_ionization ~ bonhomme_response_at_kavner_recoil

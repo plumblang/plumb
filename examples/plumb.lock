@@ -1795,10 +1795,10 @@
     },
     "detectors.germanium_ionization": {
       "path": "detectors/germanium_ionization.plumb",
-      "sha256": "a0d07621fd7353b73ce38b210ef012f6209b9cd27d3c19ebb1679f1bd66d6510",
-      "byte_length": 4787,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "d6f8a3e09e5f8b6c54e8c3df0b8ae933e4394b7249925e1853bb160b56899a74",
+      "byte_length": 4769,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.detectors.germanium_ionization",
         "std.nuclear.coherent_signal"
