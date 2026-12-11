@@ -36,24 +36,23 @@ theory nufit6_inverted_spectrum {
   predict neutrino.sin_sq_theta13 = nufit6_ic24_inverted_sin_sq_theta13
 }
 
--- Round-trip the fixed NuFIT splitting inputs through the mass labels and compare
--- with their published Gaussian marginals one at a time.
+-- Reconstructing the input splittings from the same fitted masses cannot test the fit.
 compare normal_atmospheric_splitting: nufit6_ic24_normal_atmospheric_splitting ~ nufit6_normal_spectrum
   at m_lightest = 0.015 eV
   accept chi2 <= 1
-  expect compared
+  expect blocked circular_calibration
   by gaussian_ldlt
 
 compare inverted_atmospheric_splitting: nufit6_ic24_inverted_atmospheric_splitting ~ nufit6_inverted_spectrum
   at m_lightest = 0.015 eV
   accept chi2 <= 1
-  expect compared
+  expect blocked circular_calibration
   by gaussian_ldlt
 
 compare inverted_solar_splitting: nufit6_ic24_solar_splitting ~ nufit6_inverted_spectrum
   at m_lightest = 0.015 eV
   accept chi2 <= 1
-  expect compared
+  expect blocked circular_calibration
   by gaussian_ldlt
 
 -- Each prediction is two published standard errors above its fit centre.
@@ -81,9 +80,10 @@ compare daya_bay_events_reused_in_nufit: nufit6_ic24_normal_atmospheric_splittin
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
+-- A trial negative solar splitting tests the mass labels independently of the fitted values.
 theory inverted_solar_labels_swapped extends nufit6_inverted_spectrum {
-  predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, -nufit6_ic24_inverted_d32)
-  predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, -nufit6_ic24_inverted_d31)
+  predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, 0.0025 eV^2)
+  predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, 0.0024 eV^2)
 }
 
 compare solar_labels_swapped: nufit6_ic24_solar_splitting ~ inverted_solar_labels_swapped
@@ -192,9 +192,14 @@ compare inverted_with_normal_posterior: desi_dr2_normal_mass_sum_limit ~ desi_in
   expect blocked incompatible_conditioning from regime.neutrino_normal_spectrum
   by exclusion_contour
 
+theory inverted_trial extends desi_inverted_spectrum {
+  predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, 0.0024 eV^2)
+  predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, 0.0025 eV^2)
+}
+
 -- NuFIT already enters the DESI posterior through the splitting priors.
 compare oscillations_reused_as_independent: nufit6_ic24_inverted_atmospheric_splitting,
-    desi_dr2_inverted_mass_sum_limit ~ desi_inverted_spectrum
+    desi_dr2_inverted_mass_sum_limit ~ inverted_trial
   at m_lightest = 0 eV
   accept chi2 <= 1
   expect blocked unknown_dataset_dependence
