@@ -2429,10 +2429,10 @@
     },
     "nuclear.reno": {
       "path": "nuclear/reno.plumb",
-      "sha256": "58366660f13cf43f9a58b546f2f7ad0aa397ec00df3c3810bb3184ddcda68996",
-      "byte_length": 3206,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "2a2e70ec3f5e7c3f648c52c5378c46c2170850d39a6fa920d4614070f144fed1",
+      "byte_length": 3104,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.nuclear.reno"
       ],

@@ -50,7 +50,7 @@ theory reported_rate_hypothesis {
 -- The published net rate already uses the same background estimate.
 compare background_and_net_rate_as_independent: reno_2025_near_background,
     reno_2025_near_ibd ~ reported_rate_hypothesis
-  at signal_rate = reno_2025_near_ibd_centre, background_rate = reno_2025_near_background_centre
+  at signal_rate = 0 d^-1, background_rate = 0 d^-1
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
@@ -58,8 +58,7 @@ compare background_and_net_rate_as_independent: reno_2025_near_background,
 -- Both detectors use the same Li/He spectral shape in their residual background estimates.
 compare backgrounds_with_shared_shape: reno_2025_near_background,
     reno_2025_far_background ~ reported_rate_hypothesis
-  at background_rate = reno_2025_near_background_centre,
-      far_background_rate = reno_2025_far_background_centre
+  at background_rate = 0 d^-1, far_background_rate = 0 d^-1
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
