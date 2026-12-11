@@ -815,6 +815,51 @@ audit proposal against std.atomic.alpha_variation
 
 Define `theory proposal` in the same module. Both `plumb check` and `plumb validate` evaluate the candidate's claims and the frozen scope.
 
+### Run a named experiment
+
+Give each experiment its own name when testing several questions in one file.
+Here the first audit searches a parameter range and the second tests a
+specific value of the same parameter.
+
+```plumb
+theory light_time {
+  offset in [-1, 1]
+  predict gravity.ppn_gamma_minus_one = offset assuming regime.ppn_metric
+}
+
+audit mechanism: light_time against std.gravity.cassini {
+  free offset
+}
+
+audit null: light_time against std.gravity.cassini {
+  fix offset = 0
+}
+```
+
+Save this as `test.plumb`. Run `plumb experiments test.plumb` to see the
+questions, then `plumb audit test.plumb --case null`. Use the same
+`--case` with `plumb goals` or `plumb axioms`. A file with one experiment
+also works with `plumb check`. In a locked library, `plumb validate` runs
+every named experiment.
+
+- `fix` restricts the trial within the theory's declared bounds. A conflict at
+  that point alone cannot exclude the entire mechanism.
+- `free` lists the remaining coordinates. If you list any, list them all.
+  Omitting the list leaves all unfixed parameters available to the search.
+- `witness from "seed.json" sha256 "<digest>"` proposes a search point.
+  Use the file's 64 lowercase SHA-256 digits and a relative path under
+  the module's directory. The file maps parameter names to quoted values
+  with units where needed. Fixed entries may be repeated only if they agree.
+  A witness alone never restricts the search domain.
+- `published fit <name>` identifies the source fit for a study's overlap
+  analysis. It grants no assumptions or evidence.
+
+The receipt identifies the experiment, theory, fixed and unfixed coordinates,
+and any witness digest and published fit. Changing the case selects a
+separate attempt even if the resulting scores happen to agree.
+
+### Fit and emit quantities
+
 A linear fit declares its observation vector and a design matrix whose first axis names parameters and whose second axis names observations. Inside the fit, index a parameter by its axis item ID.
 
 ```plumb

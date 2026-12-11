@@ -234,6 +234,8 @@ the observations of the deepest tier. Example: `examples/cosmology/derivation_to
 | `plumb explain <code>` | Read about a reported diagnostic. |
 | `plumb check <file.plumb>` | Check a module. Add `--out <dir>` for a receipt. |
 | `plumb audit <file.plumb> --scope <S> [--theory <T>]` | Test a theory against a scope. The only declared theory is selected automatically. |
+| `plumb experiments <file.plumb> --json` | Read the named audits, fixed values, explicit free parameters, witness pins and published fit names. This does not evaluate them. |
+| `plumb audit <file.plumb> --case <name>` | Run one named audit. Use the same case for goals and axioms. The serve request field is `case`. |
 | `plumb goals <file.plumb> [--scope <S>] [--theory <T>] [--json]` | List what an incomplete check or audit still needs, as typed open goals. |
 | `plumb parity <file.plumb> --theory <T> --scope <S> --points <points.json>` | Get per-block chi-square and Gaussian log-likelihood at supplied points. |
 | `plumb axioms <file.plumb> [--theory <T>] [--scope <S>] [--obligation <O>] [--locked]` | Group the assumptions a result rests on into discharged, postulates, empirical floor, open premises and tested domain. |

@@ -114,6 +114,18 @@
         "unused_parameters": {"type": "array", "items": {"type": "string"}},
         "unsatisfied_conditioning": {"type": "array", "items": {"type": "string"}},
         "fixed_parameters": {"type": "object", "additionalProperties": {"type": "string"}},
+        "experiment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "theory", "free_parameters"],
+          "properties": {
+            "name": {"type": "string"},
+            "theory": {"type": "string"},
+            "free_parameters": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+            "witness_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "published_fit": {"type": "string"}
+          }
+        },
         "accommodation": {
           "type": "object",
           "additionalProperties": false,

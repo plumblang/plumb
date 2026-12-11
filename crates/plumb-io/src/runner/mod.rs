@@ -4,6 +4,8 @@ pub mod camb;
 #[doc(hidden)]
 pub mod class;
 pub mod doc;
+mod experiments;
+pub use experiments::{ExperimentPlan, experiments};
 pub mod lean;
 #[doc(hidden)]
 pub mod memo;
@@ -325,6 +327,21 @@ pub fn run_check_in(
     let predecessor = load_parent(options.parent)?;
     prepare_embedded_std(target, options.cache)?;
     let mut loaded = load_program_in(target, std_root, locked, offline, cache.artifacts())?;
+    let entry = loaded.parses.get(&loaded.entry_file);
+    if entry.module.items.iter().any(|item| {
+        matches!(
+            item.kind,
+            ItemKind::Audit {
+                experiment: Some(_),
+                ..
+            }
+        )
+    }) {
+        experiments::check_parse(target, &loaded.entry_file, &entry)?;
+        if let Some(plan) = experiments::select(&entry, None, false)? {
+            return run_experiment_in(target, &plan.name, options, cache);
+        }
+    }
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
     let certificates = cache.certificates();
     let warm = memo::WarmMemo {
@@ -382,7 +399,24 @@ pub fn run_audit_in(
     cache: &mut modules::CheckCache,
 ) -> Result<CheckRun, RunnerError> {
     let before = cache.stats;
-    let mut run = audit_in(target, selection, options, cache)?;
+    let mut run = audit_in(target, selection, None, options, cache)?;
+    run.modules = cache.stats.since(before);
+    Ok(run)
+}
+
+pub fn run_experiment_in(
+    target: &Path,
+    name: &str,
+    options: RunOptions,
+    cache: &mut modules::CheckCache,
+) -> Result<CheckRun, RunnerError> {
+    let before = cache.stats;
+    let selection = AuditSelection {
+        theory: None,
+        scope: None,
+        witness: None,
+    };
+    let mut run = audit_in(target, selection, Some(name), options, cache)?;
     run.modules = cache.stats.since(before);
     Ok(run)
 }
@@ -390,6 +424,7 @@ pub fn run_audit_in(
 fn audit_in(
     target: &Path,
     selection: AuditSelection<'_>,
+    case: Option<&str>,
     options: RunOptions,
     cache: &mut modules::CheckCache,
 ) -> Result<CheckRun, RunnerError> {
@@ -407,35 +442,69 @@ fn audit_in(
         target,
         std_root,
         selection.scope,
+        case,
         locked,
         offline,
         cache.artifacts(),
     )?;
     let entry = loaded.parses.get(&loaded.entry_file);
-    let (theory, scope) = select_audit(target, &loaded.entry_file, &entry, &selection)?;
+    experiments::check_parse(target, &loaded.entry_file, &entry)?;
+    let experiment = experiments::select(
+        &entry,
+        case,
+        selection.theory.is_some() && selection.scope.is_some(),
+    )?;
+    let (theory, scope) = if let Some(plan) = &experiment {
+        if selection.theory.is_some()
+            || selection.scope.is_some()
+            || selection.witness.is_some()
+            || options.fix.is_some()
+            || options.boltzmann.is_some()
+        {
+            return Err(RunnerError::Validation(
+                "a named audit supplies its own theory, scope, fixed values and witness".into(),
+            ));
+        }
+        loaded.inputs_sha256 = crate::evidence::sha256_hex(&serde_json::to_vec(&(
+            &loaded.inputs_sha256,
+            "experiment",
+            &plan.name,
+        ))?);
+        (
+            plan.theory.as_str(),
+            std::borrow::Cow::Borrowed(plan.scope.as_str()),
+        )
+    } else {
+        select_audit(&entry, &selection)?
+    };
     let scope = scope.as_ref();
-    let witness_bytes = selection
-        .witness
-        .map(|path| {
-            fs::read(path).map_err(|source| RunnerError::IoPath {
-                path: path.display().to_string(),
-                source,
-            })
+    let read = |path: &Path| {
+        fs::read(path).map_err(|source| RunnerError::IoPath {
+            path: path.display().to_string(),
+            source,
         })
-        .transpose()?;
-    let witness = witness_bytes
+    };
+    let witness_bytes = match &experiment {
+        Some(plan) => plan.witness_bytes(target)?,
+        None => selection.witness.map(read).transpose()?,
+    };
+    let mut witness = witness_bytes
         .as_deref()
         .map(|bytes| parse_json_strict::<BTreeMap<String, String>>(bytes, "witness"))
         .transpose()?;
-    let fix_bytes = options
-        .fix
-        .map(|path| {
-            fs::read(path).map_err(|source| RunnerError::IoPath {
-                path: path.display().to_string(),
-                source,
-            })
-        })
-        .transpose()?;
+    let fix_bytes = if let Some(plan) = &experiment {
+        if let Some(seed) = &mut witness {
+            plan.remove_fixed(seed)?;
+            if seed.is_empty() {
+                witness = None;
+            }
+        }
+        (!plan.fixed.is_empty())
+            .then(|| serde_json::to_vec(&plan.fixed))
+            .transpose()?
+    } else {
+        options.fix.map(read).transpose()?
+    };
     let fixed = fix_bytes
         .as_deref()
         .map(|bytes| parse_json_strict::<BTreeMap<String, String>>(bytes, "fix"))
@@ -554,6 +623,10 @@ fn audit_in(
             );
         }
     };
+    let record = experiment
+        .as_ref()
+        .map(|plan| plan.record(&prepared))
+        .transpose()?;
     let lean_claims = has_lean_claims(&prepared);
     if !lean_claims
         && let Some(disk) = disk.as_ref()
@@ -601,7 +674,7 @@ fn audit_in(
     );
     let replays = cache.replays(&loaded, disk.as_ref());
     let replay_session = replays.session();
-    let report = lean::check_prepared(
+    let mut report = lean::check_prepared(
         &prepared,
         &loaded.store,
         &loaded.workspace_root,
@@ -609,6 +682,9 @@ fn audit_in(
         &session,
         &replay_session,
     );
+    if let Some(summary) = &mut report.audit_summary {
+        summary.experiment = record;
+    }
     replays.persist(&replay_session);
     cache.stats.baseline_replays_reused += replay_session.reused();
     let (hits, keys) = warm.persist(&session);
@@ -661,27 +737,9 @@ fn has_lean_claims(prepared: &plumb_check::Prepared) -> bool {
 }
 
 fn select_audit<'a>(
-    target: &Path,
-    source: &SourceFile,
     entry: &'a plumb_syntax::parser::Parse,
     selection: &AuditSelection<'a>,
 ) -> Result<(&'a str, std::borrow::Cow<'a, str>), RunnerError> {
-    if entry
-        .diagnostics
-        .iter()
-        .any(|d| d.severity == Severity::Error)
-    {
-        let sources = std::slice::from_ref(source);
-        return Err(RunnerError::Diagnostics {
-            path: target.display().to_string(),
-            rendered: entry
-                .diagnostics
-                .iter()
-                .map(|d| render_diag(d, sources))
-                .collect(),
-            diagnostics: structure_diagnostics(&entry.diagnostics, sources),
-        });
-    }
     let theory = if let Some(theory) = selection.theory {
         theory
     } else {
@@ -977,6 +1035,35 @@ pub fn validate_dir_with_options(
         // Parity with the embedded standard library makes this root the standard library.
         if is_std {
             entry = entry.verified_as(mod_name.clone());
+        }
+        let parsed = parses.get(&entry);
+        let plans = experiments::plans(&parsed.module)?;
+        if !plans.is_empty() && !is_std {
+            let mut worker = modules::CheckCache::default();
+            let mut count = 0;
+            for plan in plans {
+                let run = run_experiment_in(
+                    &root.join(path),
+                    &plan.name,
+                    RunOptions {
+                        locked: true,
+                        offline,
+                        cache,
+                        ..RunOptions::default()
+                    },
+                    &mut worker,
+                )?;
+                if run.report.audit_summary.is_none()
+                    || run.report.expectations.values().any(|passed| !passed)
+                {
+                    return Err(RunnerError::Validation(format!(
+                        "`{mod_name}`: audit `{}` did not complete as declared",
+                        plan.name
+                    )));
+                }
+                count += run.report.findings.len();
+            }
+            return Ok(count);
         }
         let report = lean::check_program(
             &entry,
@@ -1368,7 +1455,8 @@ pub fn run_parity_with_options(
     offline: bool,
 ) -> Result<ParityReport, RunnerError> {
     prepare_embedded_std(target, cache)?;
-    let mut loaded = load_audit_program_in(target, std_root, Some(scope), locked, offline, None)?;
+    let mut loaded =
+        load_audit_program_in(target, std_root, Some(scope), None, locked, offline, None)?;
     let disk = memo::DiskMemo::open(&loaded.workspace_root, cache);
     let warm = memo::WarmMemo::disk(disk.as_ref());
     let memo = warm.session();

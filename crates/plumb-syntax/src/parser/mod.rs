@@ -631,14 +631,7 @@ impl<'a> Parser<'a> {
             TokenKind::Kw(Kw::Prediction) => self.observable(Layer::Prediction),
             TokenKind::Kw(Kw::Theory) => self.theory(children, false),
             TokenKind::Kw(Kw::Def) => self.def().map(ItemKind::Def),
-            TokenKind::Kw(Kw::Audit) => {
-                let theory = self.path()?;
-                self.expect_kw(Kw::Against)?;
-                Ok(ItemKind::Audit {
-                    theory,
-                    scope: self.path()?,
-                })
-            }
+            TokenKind::Kw(Kw::Audit) => self.audit(),
             TokenKind::Kw(Kw::Condition) => {
                 let name = self.ident()?;
                 let params = self.params()?;
@@ -1528,6 +1521,91 @@ impl<'a> Parser<'a> {
             node,
             span: self.through(start),
         }))
+    }
+
+    fn audit(&mut self) -> Parsed<ItemKind> {
+        let head = self.ident()?;
+        let (name, theory) = if self.eat(TokenKind::Colon).is_some() {
+            (Some(head), self.path()?)
+        } else {
+            (None, self.path_tail(head)?)
+        };
+        self.expect_kw(Kw::Against)?;
+        let scope = self.path()?;
+        let mut clauses = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        if let Some(open) = self.eat(TokenKind::LBrace) {
+            if name.is_none() {
+                return Err(Box::new(Diagnostic::syntax_error(
+                    Code::MissingClause,
+                    open,
+                    "an audit with clauses needs a name",
+                    "write `audit name: theory against scope { ... }`",
+                )));
+            }
+            while !self.at(TokenKind::RBrace) && !self.at(TokenKind::Eof) {
+                let start = self.current().span;
+                let (key, node) = if self.eat_word("fix").is_some() {
+                    let param = self.ident()?;
+                    self.expect(TokenKind::Eq, "`=`")?;
+                    (
+                        format!("parameter `{}`", param.text),
+                        ExperimentClause::Fix(param, Box::new(self.expr()?)),
+                    )
+                } else if self.eat_word("free").is_some() {
+                    let param = self.ident()?;
+                    (
+                        format!("parameter `{}`", param.text),
+                        ExperimentClause::Free(param),
+                    )
+                } else if self.eat_kw(Kw::Witness).is_some() {
+                    self.expect_word("from")?;
+                    let path = self.string()?;
+                    self.expect_word("sha256")?;
+                    let sha256 = self.string()?;
+                    if sha256.value.len() != 64
+                        || !sha256
+                            .value
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                    {
+                        return Err(Box::new(Diagnostic::syntax_error(
+                            Code::InvalidDataArtifact,
+                            sha256.span,
+                            "invalid witness digest",
+                            "use the 64 lowercase hexadecimal digits of the witness file's SHA-256",
+                        )));
+                    }
+                    ("witness".into(), ExperimentClause::Witness { path, sha256 })
+                } else if self.eat_word("published").is_some() {
+                    self.expect_kw(Kw::Fit)?;
+                    (
+                        "published fit".into(),
+                        ExperimentClause::Published(self.ident()?),
+                    )
+                } else {
+                    return Err(self.expected("`fix`, `free`, `witness from` or `published fit`"));
+                };
+                if !seen.insert(key.clone()) {
+                    return Err(Box::new(Diagnostic::syntax_error(
+                        Code::DuplicateClause,
+                        start,
+                        format!("duplicate {key} in audit"),
+                        "declare it once in the audit",
+                    )));
+                }
+                clauses.push(Spanned {
+                    node,
+                    span: self.through(start),
+                });
+            }
+            self.close(TokenKind::RBrace, "`}`", open)?;
+        }
+        Ok(ItemKind::Audit {
+            theory,
+            scope,
+            experiment: name.map(|name| Experiment { name, clauses }),
+        })
     }
 
     fn scope(&mut self) -> Parsed<ItemKind> {

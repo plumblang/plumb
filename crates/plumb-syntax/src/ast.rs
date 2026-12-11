@@ -271,8 +271,23 @@ pub enum ItemKind {
     Audit {
         theory: Path,
         scope: Path,
+        experiment: Option<Experiment>,
     },
     Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Experiment {
+    pub name: Ident,
+    pub clauses: Vec<Spanned<ExperimentClause>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ExperimentClause {
+    Fix(Ident, Box<Expr>),
+    Free(Ident),
+    Witness { path: StrLit, sha256: StrLit },
+    Published(Ident),
 }
 
 /// An optional list of assumptions, with the span of its keyword and paths.

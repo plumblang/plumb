@@ -1452,6 +1452,7 @@ pub(super) fn summarize(
         .into_iter()
         .collect();
     AuditSummary {
+        experiment: None,
         status,
         secondary_statuses,
         next_action,

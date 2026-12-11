@@ -450,7 +450,27 @@ pub(crate) fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
                 }
             })),
         ),
-        ItemKind::Audit { theory, scope } => sexpr("audit", [theory.dotted(), scope.dotted()]),
+        ItemKind::Audit {
+            theory,
+            scope,
+            experiment,
+        } => {
+            let mut fields = vec![theory.dotted(), scope.dotted()];
+            if let Some(e) = experiment {
+                fields.push(sexpr("case", [e.name.text.clone()]));
+                fields.extend(e.clauses.iter().map(|c| match &c.node {
+                    ExperimentClause::Free(id) => sexpr("free", [id.text.clone()]),
+                    ExperimentClause::Fix(id, expr) => {
+                        sexpr("fix", [id.text.clone(), dump_expr(expr)])
+                    }
+                    ExperimentClause::Witness { path, sha256 } => {
+                        sexpr("witness", [quoted(&path.value), quoted(&sha256.value)])
+                    }
+                    ExperimentClause::Published(id) => sexpr("published", [id.text.clone()]),
+                }));
+            }
+            sexpr("audit", fields)
+        }
         ItemKind::Error => "(error)".into(),
     }
 }

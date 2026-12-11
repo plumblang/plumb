@@ -125,6 +125,7 @@ mod tests {
                 axiom_summary: Default::default(),
                 open_goals: Vec::new(),
                 audit_summary: Some(AuditSummary {
+                    experiment: None,
                     status: AuditStatus::Incomplete,
                     secondary_statuses: Vec::new(),
                     next_action: NextAction::EscalateTier,

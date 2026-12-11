@@ -1294,6 +1294,7 @@ pub fn load_program_with_lock_mode(
         std_root,
         false,
         None,
+        None,
         locked,
         false,
         None,
@@ -1309,7 +1310,7 @@ pub(crate) fn load_program_in(
     memo: Option<&mut ArtifactMemo>,
 ) -> Result<LoadedProgram, LoaderError> {
     load_library(
-        entry_path, None, std_root, false, None, locked, offline, memo,
+        entry_path, None, std_root, false, None, None, locked, offline, memo,
     )
 }
 
@@ -1319,7 +1320,7 @@ pub fn load_audit_program(
     scope: Option<&str>,
     locked: bool,
 ) -> Result<LoadedProgram, LoaderError> {
-    load_audit_program_in(entry_path, std_root, scope, locked, false, None)
+    load_audit_program_in(entry_path, std_root, scope, None, locked, false, None)
 }
 
 /// Loads a program for an audit, reading artifacts through a worker's memo when one is given.
@@ -1327,12 +1328,13 @@ pub(crate) fn load_audit_program_in(
     entry_path: &Path,
     std_root: Option<&Path>,
     scope: Option<&str>,
+    case: Option<&str>,
     locked: bool,
     offline: bool,
     memo: Option<&mut ArtifactMemo>,
 ) -> Result<LoadedProgram, LoaderError> {
     load_library(
-        entry_path, None, std_root, true, scope, locked, offline, memo,
+        entry_path, None, std_root, true, scope, case, locked, offline, memo,
     )
 }
 
@@ -1343,6 +1345,7 @@ fn load_library(
     std_root: Option<&Path>,
     external_audit: bool,
     requested_scope: Option<&str>,
+    requested_case: Option<&str>,
     locked: bool,
     offline: bool,
     mut memo: Option<&mut ArtifactMemo>,
@@ -1489,7 +1492,13 @@ fn load_library(
     let entry_parse = parses.get(&entry_file);
     let entry = &entry_parse.module;
     let inline_scope = entry.items.iter().find_map(|item| match &item.kind {
-        ItemKind::Audit { scope, .. } => Some(scope.dotted()),
+        ItemKind::Audit {
+            scope, experiment, ..
+        } if requested_case
+            .is_none_or(|name| experiment.as_ref().is_some_and(|e| e.name.text == name)) =>
+        {
+            Some(scope.dotted())
+        }
         _ => None,
     });
     let audit = external_audit || inline_scope.is_some();

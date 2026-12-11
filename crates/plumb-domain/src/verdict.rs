@@ -365,7 +365,21 @@ pub struct Accommodation {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ExperimentRecord {
+    pub name: String,
+    pub theory: String,
+    pub free_parameters: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub witness_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published_fit: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AuditSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub experiment: Option<ExperimentRecord>,
     pub status: AuditStatus,
     /// Further statuses the scope's findings or policies support, in precedence order after `status`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

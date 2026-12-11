@@ -224,10 +224,18 @@ enum Commands {
         #[command(flatten)]
         options: CheckOptions,
     },
+    #[command(about = "List named audits, their coordinates and evidence without running them")]
+    Experiments {
+        /// Path to a candidate .plumb module.
+        target: PathBuf,
+    },
     #[command(about = "Audit a theory against a frozen library scope")]
     Audit {
         /// Path to the candidate .plumb module.
         target: PathBuf,
+        /// Run the named audit declared in the file.
+        #[arg(long, conflicts_with_all = ["theory", "scope", "witness", "fix", "class", "camb"])]
+        case: Option<String>,
         /// Name of the candidate theory (defaults to the only theory in the file).
         #[arg(long)]
         theory: Option<String>,
@@ -255,6 +263,9 @@ enum Commands {
     Goals {
         /// Path to the .plumb module.
         target: PathBuf,
+        /// Run the named audit declared in the file.
+        #[arg(long, conflicts_with_all = ["theory", "scope"])]
+        case: Option<String>,
         /// Audit this candidate theory (defaults to the only theory in the file).
         #[arg(long)]
         theory: Option<String>,
@@ -336,6 +347,9 @@ enum Commands {
     Axioms {
         /// Path to the .plumb module.
         target: PathBuf,
+        /// Run the named audit declared in the file.
+        #[arg(long, conflicts_with_all = ["theory", "scope"])]
+        case: Option<String>,
         /// Audit this theory (defaults to the only theory in the file).
         #[arg(long)]
         theory: Option<String>,
@@ -502,7 +516,37 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
             &mut Out::Stdout,
             &mut CheckCache::default(),
         ),
+        Commands::Experiments { target } => {
+            let plans = require_plumb_file(&target)
+                .and_then(|_| plumb::runner::experiments(&target))
+                .map_err(|error| {
+                    emit_static_error(cli.json, None, error, None, false, &mut Out::Stdout)
+                })?;
+            if cli.json {
+                return print_json(&plans);
+            }
+            for plan in plans {
+                println!("{}  {} against {}", plan.name, plan.theory, plan.scope);
+                for (id, value) in plan.fixed {
+                    println!("  fix {id} = {value}");
+                }
+                for id in plan.free {
+                    println!("  free {id}");
+                }
+                if let Some(path) = plan.witness {
+                    println!(
+                        "  witness from {path}  sha256 {}",
+                        plan.witness_sha256.unwrap_or_default()
+                    );
+                }
+                if let Some(id) = plan.published_fit {
+                    println!("  published fit {id}");
+                }
+            }
+            Ok(())
+        }
         Commands::Audit {
+            case,
             class,
             class_sha256,
             camb_args,
@@ -524,6 +568,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
                 target,
                 options,
                 Some(AuditArgs {
+                    case,
                     theory,
                     scope,
                     witness,
@@ -537,6 +582,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
             )
         }
         Commands::Goals {
+            case,
             target,
             theory,
             scope,
@@ -547,6 +593,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
             cli.json,
             target,
             Inspection {
+                case,
                 theory,
                 scope,
                 std,
@@ -698,6 +745,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
             Ok(())
         }
         Commands::Axioms {
+            case,
             target,
             theory,
             scope,
@@ -709,6 +757,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
             cli.json,
             target,
             Inspection {
+                case,
                 theory,
                 scope,
                 std,
@@ -1449,6 +1498,7 @@ audit starter against std.gravity.cassini
 }
 
 struct AuditArgs {
+    case: Option<String>,
     theory: Option<String>,
     scope: Option<String>,
     witness: Option<PathBuf>,
@@ -1619,6 +1669,9 @@ fn check_command(
     };
     let checked = match &audit {
         Some(AuditArgs {
+            case: Some(case), ..
+        }) => plumb::runner::run_experiment_in(&target, case, options, cache),
+        Some(AuditArgs {
             theory,
             scope,
             witness,
@@ -1670,6 +1723,7 @@ fn check_command(
 
 /// Which check or audit an inspection command runs before reporting on it.
 struct Inspection {
+    case: Option<String>,
     theory: Option<String>,
     scope: Option<String>,
     std: Option<PathBuf>,
@@ -1690,7 +1744,14 @@ impl Inspection {
             offline: self.offline,
             ..RunOptions::default()
         };
-        if self.theory.is_some() || self.scope.is_some() {
+        if let Some(case) = &self.case {
+            if self.theory.is_some() || self.scope.is_some() {
+                return Err(RunnerError::Validation(
+                    "a named audit supplies its own theory and scope".into(),
+                ));
+            }
+            plumb::runner::run_experiment_in(target, case, options, cache)
+        } else if self.theory.is_some() || self.scope.is_some() {
             let selection = AuditSelection {
                 theory: self.theory.as_deref(),
                 scope: self.scope.as_deref(),

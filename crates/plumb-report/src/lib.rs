@@ -57,6 +57,12 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
         ));
     }
     if let Some(summary) = &body.audit_summary {
+        if let Some(case) = &summary.experiment {
+            out.push_str(&format!(
+                "experiment   {}  theory={}\n",
+                case.name, case.theory
+            ));
+        }
         out.push_str(&format!(
             "audit        {}  next={}  free_parameters={}  price={}\n",
             summary.status.as_str(),
@@ -620,6 +626,29 @@ pub fn render_markdown(receipt: &Receipt) -> String {
         out.push('\n');
     }
     if let Some(summary) = &receipt.body.audit_summary {
+        if let Some(case) = &summary.experiment {
+            out.push_str(&format!(
+                "## Experiment `{}`\n\nTheory `{}`.\n",
+                case.name, case.theory
+            ));
+            if let Some(fit) = &case.published_fit {
+                out.push_str(&format!("Published fit `{fit}`.\n"));
+            }
+            if !case.free_parameters.is_empty() {
+                out.push_str(&format!(
+                    "Unfixed coordinates `{}`.\n",
+                    case.free_parameters
+                        .iter()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join("`, `")
+                ));
+            }
+            if let Some(sha) = &case.witness_sha256 {
+                out.push_str(&format!("Witness SHA-256 `{sha}`.\n"));
+            }
+            out.push('\n');
+        }
         out.push_str(&format!(
             "## Audit Summary\n\n- Status: `{}`\n- Next Action: `{}`\n- Complexity: free_parameters={}, numeric_literals={}, dropped_assumptions={}, candidate_assumptions={}, price={}\n",
             summary.status.as_str(),

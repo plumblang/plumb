@@ -74,6 +74,8 @@ struct CheckParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AuditParams {
+    #[serde(default)]
+    case: Option<String>,
     target: PathBuf,
     #[serde(default)]
     theory: Option<String>,
@@ -114,6 +116,8 @@ struct AuditParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GoalsParams {
+    #[serde(default)]
+    case: Option<String>,
     target: PathBuf,
     #[serde(default)]
     theory: Option<String>,
@@ -132,6 +136,8 @@ struct GoalsParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AxiomsParams {
+    #[serde(default)]
+    case: Option<String>,
     target: PathBuf,
     #[serde(default)]
     theory: Option<String>,
@@ -285,6 +291,7 @@ impl Server {
                     &mut self.cache
                 };
                 let inspection = Inspection {
+                    case: p.case,
                     theory: p.theory,
                     scope: p.scope,
                     std: p.std,
@@ -301,6 +308,7 @@ impl Server {
                     Err(message) => return invalid(Some(id), "invalid_params", message),
                 };
                 let inspection = Inspection {
+                    case: p.case,
                     theory: p.theory,
                     scope: p.scope,
                     std: p.std,
@@ -376,6 +384,7 @@ fn check_request(
             deny: deny(&p.deny)?,
         };
         let audit = AuditArgs {
+            case: p.case,
             theory: p.theory,
             scope: p.scope,
             witness: p.witness,
@@ -406,6 +415,18 @@ fn check_request(
 
 /// The CLI's argument rules for the CLASS and CAMB backend options.
 fn backend_params(p: &AuditParams) -> Result<(), String> {
+    if p.case.is_some()
+        && (p.theory.is_some()
+            || p.scope.is_some()
+            || p.fix.is_some()
+            || p.witness.is_some()
+            || p.class.is_some()
+            || p.camb.is_some())
+    {
+        return Err(
+            "a named audit supplies its own theory, scope, fixed values and witness".into(),
+        );
+    }
     let pins = [
         (
             "class_sha256",

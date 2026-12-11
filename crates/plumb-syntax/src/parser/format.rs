@@ -976,9 +976,51 @@ impl Formatter<'_> {
                 }
                 self.close_block(span, 0);
             }
-            ItemKind::Audit { theory, scope } => {
-                let text = format!("audit {} against {}", theory.dotted(), scope.dotted());
-                self.header(span, None, |_| text.into());
+            ItemKind::Audit {
+                theory,
+                scope,
+                experiment,
+            } => {
+                let name = experiment
+                    .as_ref()
+                    .map_or_else(String::new, |e| format!("{}: ", e.name.text));
+                let clauses = experiment
+                    .as_ref()
+                    .map_or(&[][..], |e| e.clauses.as_slice());
+                let body = if clauses.is_empty() { "" } else { " {" };
+                let text = format!(
+                    "audit {name}{} against {}{body}",
+                    theory.dotted(),
+                    scope.dotted()
+                );
+                self.header(span, clauses.first().map(|c| c.span), |_| text.into());
+                for clause in clauses {
+                    self.clause(clause.span, |f| match &clause.node {
+                        ExperimentClause::Free(id) => format!("free {}", id.text).into(),
+                        ExperimentClause::Published(id) => {
+                            format!("published fit {}", id.text).into()
+                        }
+                        ExperimentClause::Fix(id, expr) => {
+                            let mark = f.attached;
+                            let arg = f.expr(expr, 0);
+                            f.group(mark, vec![format!("fix {} = ", id.text).into(), arg])
+                        }
+                        ExperimentClause::Witness { path, sha256 } => {
+                            let mark = f.attached;
+                            let sep = f.sep(sha256.span.start, " ");
+                            f.group(
+                                mark,
+                                vec![
+                                    format!("witness from {} sha256", quoted(&path.value)).into(),
+                                    Doc::nest(vec![sep, quoted(&sha256.value).into()]),
+                                ],
+                            )
+                        }
+                    });
+                }
+                if !clauses.is_empty() {
+                    self.close_block(span, 0);
+                }
             }
             ItemKind::Error => {}
         }

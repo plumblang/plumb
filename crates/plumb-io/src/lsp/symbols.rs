@@ -479,12 +479,19 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
             }));
             s
         }
-        Audit { theory, scope } => Symbol::new(
-            format!("{} against {}", theory.dotted(), scope.dotted()),
+        Audit {
+            theory,
+            scope,
+            experiment,
+        } => Symbol::new(
+            experiment.as_ref().map_or_else(
+                || format!("{} against {}", theory.dotted(), scope.dotted()),
+                |e| e.name.text.clone(),
+            ),
             "audit",
             Kind::Function,
             span,
-            theory.span,
+            experiment.as_ref().map_or(theory.span, |e| e.name.span),
         ),
         Error => return None,
     };

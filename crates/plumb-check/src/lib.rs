@@ -573,11 +573,36 @@ impl ParsedProgram {
             return Err(diagnostics);
         }
 
+        let mut named = BTreeSet::new();
         let mut directives = entry_modules
             .iter()
             .flat_map(|m| &m.items)
             .filter_map(|item| {
-                if let ItemKind::Audit { theory, scope } = &item.kind {
+                if let ItemKind::Audit {
+                    theory,
+                    scope,
+                    experiment,
+                } = &item.kind
+                {
+                    if let Some(experiment) = experiment {
+                        if !named.insert(experiment.name.text.clone()) {
+                            diagnostics.push(Diagnostic::syntax_error(
+                                plumb_syntax::diag::Code::DuplicateDefinition,
+                                experiment.name.span,
+                                format!("duplicate audit `{}`", experiment.name.text),
+                                "give each audit a distinct name",
+                            ));
+                        }
+                        if !external_audit {
+                            diagnostics.push(Diagnostic::syntax_error(
+                                plumb_syntax::diag::Code::MissingClause,
+                                experiment.name.span,
+                                "select a named experiment to run",
+                                "use `plumb audit <file> --case <name>`",
+                            ));
+                        }
+                        return None;
+                    }
                     Some((theory.dotted(), scope.dotted(), item.span))
                 } else {
                     None
@@ -591,6 +616,19 @@ impl ParsedProgram {
                 "an audit entry selects one theory and frozen scope",
                 "put each audit in its own entry module",
             )]);
+        }
+        if !named.is_empty()
+            && let Some((_, _, span)) = &directive
+        {
+            return Err(vec![Diagnostic::syntax_error(
+                plumb_syntax::diag::Code::DuplicateClause,
+                *span,
+                "a file with multiple experiments needs a name for every audit",
+                "write `audit name: theory against scope`",
+            )]);
+        }
+        if has_errors(&diagnostics) {
+            return Err(diagnostics);
         }
         let audit = external_audit || directive.is_some();
         let mut pending: BTreeSet<_> = entry_modules
