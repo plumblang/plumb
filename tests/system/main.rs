@@ -25,6 +25,7 @@ mod purity;
 mod quartic_emg_magnitude;
 mod receipts;
 mod runner;
+mod scalar_origins;
 mod schemas;
 mod serve;
 mod sirens;

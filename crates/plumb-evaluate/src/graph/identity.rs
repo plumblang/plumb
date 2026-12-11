@@ -12,6 +12,8 @@ pub struct Identity {
     coupled_rows: BTreeMap<SymbolId, BTreeSet<u32>>,
     objects: BTreeMap<SymbolId, Mark<String>>,
     fits: BTreeSet<String>,
+    conventions: BTreeSet<String>,
+    pub(super) empirical_definitions: BTreeSet<SymbolId>,
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -102,12 +104,44 @@ pub fn audit_observation(program: &ElaboratedProgram, path: &Path) -> AuditObser
     });
     origins.remove(&symbol);
     let identity = walk.out;
-    let tags = identity
-        .leaves
-        .into_keys()
-        .filter_map(|leaf| match leaf {
-            DataLeaf::Opaque { tag } => Some(tag),
-            _ => None,
+    let mut tags = BTreeSet::new();
+    let mut definitions = BTreeSet::new();
+    let mut prediction_inputs = BTreeSet::new();
+    for leaf in identity.leaves.into_keys() {
+        match leaf {
+            DataLeaf::Opaque { tag } => {
+                tags.insert(tag);
+            }
+            DataLeaf::LiteralOrigin {
+                module,
+                name,
+                kind: LiteralOriginKind::Definition,
+            } => {
+                let id = qualified(&module, &name);
+                if identity.empirical_definitions.contains(&(module, name)) {
+                    definitions.insert(id);
+                } else {
+                    prediction_inputs.insert(id);
+                }
+            }
+            _ => {}
+        }
+    }
+    let tables = identity
+        .tables
+        .into_iter()
+        .map(|(origin, table)| {
+            let name = match origin {
+                TableOrigin::Artifact(sha) => format!("sha256:{sha}"),
+                TableOrigin::Literal((module, name)) => qualified(&module, &name),
+            };
+            (
+                name,
+                table
+                    .whole
+                    .is_none()
+                    .then(|| table.columns.into_keys().collect()),
+            )
         })
         .collect();
     let releases = identity
@@ -143,6 +177,11 @@ pub fn audit_observation(program: &ElaboratedProgram, path: &Path) -> AuditObser
         lineage: ObservationLineage {
             origins,
             tags,
+            definitions,
+            prediction_inputs,
+            conventions: identity.conventions,
+            fits: identity.fits,
+            tables,
             releases,
             objects,
         },
@@ -150,6 +189,9 @@ pub fn audit_observation(program: &ElaboratedProgram, path: &Path) -> AuditObser
 }
 
 impl Identity {
+    pub fn convention(&mut self, (module, name): SymbolId) {
+        self.conventions.insert(qualified(&module, &name));
+    }
     pub fn fit(&mut self, name: String) {
         self.fits.insert(name);
     }
@@ -381,6 +423,14 @@ pub(super) fn overlap(p: &ElaboratedProgram, a: &Identity, b: &Identity) -> Opti
                 let id = qualified(module, name);
                 match kind {
                     LiteralOriginKind::Value => duplicate.add(id, label),
+                    LiteralOriginKind::Definition => {
+                        let key = (module.clone(), name.clone());
+                        if a.empirical_definitions.contains(&key)
+                            || b.empirical_definitions.contains(&key)
+                        {
+                            duplicate.add(id, label);
+                        }
+                    }
                     LiteralOriginKind::Lineage => shared.add(id, label),
                 }
             }

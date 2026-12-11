@@ -1,0 +1,191 @@
+use plumb::check::Report;
+use plumb::domain::{Disposition, Finding, RefusalReason};
+use plumb::runner::{RunOptions, default_std_root, run_check};
+use std::fs;
+
+fn evaluate(source: &str) -> Report {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.plumb");
+    fs::write(&path, source).unwrap();
+    let report = run_check(
+        &path,
+        RunOptions {
+            std_root: default_std_root().as_deref(),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap()
+    .report;
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    report
+}
+
+fn cassini(prelude: &str, body: &str) -> Finding {
+    evaluate(&format!("{prelude}\ntheory trial {{\n  {body} assuming regime.ppn_metric\n}}\naudit trial against std.gravity.cassini\n"))
+        .findings.remove("std.gravity.cassini::cassini").unwrap()
+}
+
+fn circular(f: &Finding) {
+    assert!(
+        matches!(
+            f.disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::CircularCalibration,
+                ..
+            }
+        ),
+        "{f:?}"
+    );
+    assert!(!f.measures.contains_key("chi2"));
+}
+
+#[test]
+fn cassini_independent_null_and_excluded_point() {
+    for (prediction, result, score) in [
+        ("0", "compared", "441/529"),
+        ("1e-4", "conflict", "6241/529"),
+        ("2.1e-5", "compared", "0"),
+    ] {
+        let f = cassini(
+            "",
+            &format!("predict gravity.ppn_gamma_minus_one = {prediction}"),
+        );
+        assert_eq!(f.disposition.class_key(), result);
+        assert_eq!(f.measures["chi2_min.lo"], score);
+        let lineage = &f.observed[0].lineage;
+        assert!(lineage.definitions.contains("std.gravity.cassini_offset"));
+        assert!(!lineage.definitions.contains("std.gravity.cassini_error"));
+    }
+}
+
+#[test]
+fn cassini_scalar_and_observation_have_the_same_empirical_origin() {
+    for prediction in ["cassini_gamma", "cassini_offset", "cassini_offset + 0"] {
+        circular(&cassini(
+            "import std.gravity",
+            &format!("predict gravity.ppn_gamma_minus_one = {prediction}"),
+        ));
+    }
+    circular(&cassini(
+        "import std.gravity (cassini_offset as centre)\ndef add_centre(x) = x + centre\ndef twice = add_centre(centre)",
+        "def half = twice / 2\n  predict gravity.ppn_gamma_minus_one = half",
+    ));
+    let f = cassini(
+        "import std.gravity\ndef identity(cassini_offset) = cassini_offset",
+        "predict gravity.ppn_gamma_minus_one = identity(0)",
+    );
+    assert_eq!(f.measures["chi2_min.lo"], "441/529");
+}
+
+#[test]
+fn juno_fixed_point_cannot_reuse_a_published_zonal_coefficient() {
+    let report = evaluate(
+        r#"
+import std.planetary.jupiter_gravity
+theory polar {
+  amplitude
+  assume calibration.juno_2018_orbit, regime.juno_zonal_field
+  predict jupiter.j3 = amplitude
+}
+compare reused: iess_2018_j3 ~ polar
+  at amplitude = juno_j3
+  accept chi2 <= 9
+  by gaussian_ldlt
+compare symmetry: iess_2018_j3 ~ polar
+  at amplitude = 0
+  accept chi2 <= 9
+  by gaussian_ldlt
+"#,
+    );
+    circular(&report.findings["reused"]);
+    assert_eq!(
+        report.findings["symmetry"].disposition.class_key(),
+        "conflict"
+    );
+}
+
+#[test]
+fn common_conversions_and_functions_are_not_common_samples() {
+    let report = evaluate(
+        r#"
+role lab.length: m
+convention scale: m = 1 m "Reference unit."
+def convert(x) = x * scale
+def reading(unused) = 2
+measurement left: lab.length {
+  value convert(reading(0))
+  noise gaussian(sigma = 1 m)
+}
+measurement right: lab.length {
+  value convert(2)
+  noise gaussian(sigma = 1 m)
+}
+measurement copy: lab.length {
+  value convert(reading(1))
+  noise gaussian(sigma = 1 m)
+}
+theory control {
+  predict lab.length = convert(2)
+}
+compare control_pair: left, right ~ control
+  accept chi2 <= 4
+  by gaussian_ldlt
+compare duplicate_pair: left, copy ~ control
+  accept chi2 <= 4
+  by gaussian_ldlt
+"#,
+    );
+    assert_eq!(
+        report.findings["control_pair"].disposition.class_key(),
+        "compared"
+    );
+    assert!(matches!(
+        report.findings["duplicate_pair"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::UnknownDatasetDependence,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn conditional_predictions_share_parameters_but_never_erase_data() {
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+role lab.residual: Dimensionless
+def setting = 3
+def readout = 4
+measurement sample: lab.signal = readout +- 1
+prediction reference: lab.signal = setting +- 1 {
+  derived from benchmark.response_at_setting
+}
+inference residual: lab.residual {
+  value sample - reference
+}
+theory trial {
+  predict lab.residual = setting - 3
+}
+compare fixed_input: residual ~ trial
+  accept chi2 <= 4
+  by gaussian_ldlt
+prediction wrapped: lab.residual {
+  value readout - setting
+  derived from benchmark.other_response
+}
+compare hidden_copy: residual ~ wrapped
+  accept chi2 <= 4
+  by gaussian_ldlt
+inference same_name: lab.residual {
+  value reference - setting
+}
+compare also_empirical: same_name ~ trial
+  accept chi2 <= 4
+  by gaussian_ldlt
+"#,
+    );
+    let fixed = &report.findings["fixed_input"];
+    assert_eq!(fixed.disposition.class_key(), "compared", "{fixed:?}");
+    circular(&report.findings["hidden_copy"]);
+    circular(&report.findings["also_empirical"]);
+}

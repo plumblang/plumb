@@ -802,6 +802,23 @@ fn expr_steps<'p>(
     );
 }
 
+fn shift_steps<'p>(
+    p: &'p ResolvedProgram,
+    arm: &'p plumb_syntax::ast::Arm,
+    out: &mut Vec<Step<'p>>,
+) {
+    for shift in &arm.shared {
+        expr_steps(p, &shift.along, Lexical::default(), &[], true, out);
+        if let Some(target) = resolve_global(p, &shift.systematic.dotted()) {
+            out.push(Step {
+                target,
+                column: None,
+                counts: true,
+            });
+        }
+    }
+}
+
 fn prop_steps<'p>(
     p: &'p ResolvedProgram,
     prop: &'p Prop,
@@ -920,6 +937,7 @@ fn model_steps<'p>(
                 for arm in plan.arms_of(owner) {
                     let binders: Vec<_> = arm.binders.iter().map(|x| x.text.as_str()).collect();
                     expr_steps(p, &arm.body, lex, &binders, true, out);
+                    shift_steps(p, arm, out);
                 }
             }
         }
@@ -1052,6 +1070,28 @@ fn obligation_steps<'p>(
                     column: None,
                     counts: true,
                 });
+            }
+        }
+        let lex = Lexical::default();
+        if let Some(offset) = &fit.decl.offset {
+            expr_steps(p, offset, lex, &[], true, out);
+        }
+        for clause in &fit.decl.clauses {
+            use plumb_syntax::ast::FitClause;
+            match &clause.node {
+                FitClause::Free(_, Some((lo, hi))) | FitClause::Valid(_, (lo, hi)) => {
+                    for expr in [lo, hi] {
+                        expr_steps(p, expr, lex, &[], true, out);
+                    }
+                }
+                FitClause::Projected {
+                    rounding: Some(bound),
+                    ..
+                }
+                | FitClause::Defect(bound) => {
+                    expr_steps(p, bound, lex, &[], true, out);
+                }
+                _ => {}
             }
         }
     } else if let Some(cmp) = p.compares.get(name) {
@@ -1213,6 +1253,7 @@ fn children<'p>(
                     owner: Some(Owner::Bridge(bridge)),
                 };
                 expr_steps(p, &arm.body, lex, &binders, true, &mut out);
+                shift_steps(p, arm, &mut out);
             }
         }
         Target::Node(Node::ReductionArm(r, a)) => {
@@ -1467,6 +1508,7 @@ pub fn lineage<'p>(program: &'p ElaboratedProgram, roots: &[&str]) -> Vec<Target
 pub enum LiteralOriginKind {
     Value,
     Lineage,
+    Definition,
 }
 
 #[derive(serde::Serialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -1524,7 +1566,7 @@ impl DataLeaf {
 }
 
 struct Frame<'p> {
-    key: Option<String>,
+    key: Option<(String, bool)>,
     literal: Option<String>,
     steps: Vec<Step<'p>>,
     next: usize,
@@ -1535,8 +1577,22 @@ struct Frame<'p> {
 struct Leaves<'p> {
     prog: &'p ElaboratedProgram,
     p: &'p ResolvedProgram,
-    memo: BTreeMap<String, bool>,
+    memo: BTreeMap<(String, bool), bool>,
     out: Identity,
+}
+
+// A dummy argument must not turn a named reading into a reusable transformation.
+fn fixed_value(def: &Def) -> bool {
+    if def.params.is_empty() {
+        return true;
+    }
+    let mut uses_parameter = false;
+    plumb_syntax::ast::visit_names(&def.body, &mut |path| {
+        if let [id] = path.segments.as_slice() {
+            uses_parameter |= def.params.iter().any(|param| param.name.text == id.text);
+        }
+    });
+    !uses_parameter
 }
 
 enum Entered<'p> {
@@ -1662,14 +1718,45 @@ impl<'p> Leaves<'p> {
         }
     }
 
-    fn enter(&mut self, step: Step<'p>) -> Entered<'p> {
+    fn enter(&mut self, step: Step<'p>, empirical: bool) -> Entered<'p> {
         let Some(key) = node_key(self.p, &step.target) else {
             return Entered::Done(self.terminal(&step.target, step.column, step.counts));
         };
+        // A fixed input of a theoretical residual is not a measurement of that
+        // input. Crossing back into a measurement restores empirical tracking.
+        let empirical = match &step.target {
+            Target::Node(Node::Observable(o)) => {
+                self.p.observables[o].layer != plumb_syntax::ast::Layer::Prediction
+            }
+            _ => empirical,
+        };
+        let key = (key, empirical);
         if let Some(&reached) = self.memo.get(&key) {
             return Entered::Done(reached);
         }
         self.memo.insert(key.clone(), false);
+        if let Target::Node(Node::Def(d)) = &step.target
+            && fixed_value(&self.p.defs[d].def)
+        {
+            // Keep the observable's own origin too, even when its centre is named.
+            let (module, name) = symbol_id(self.p, d);
+            if empirical {
+                self.out
+                    .empirical_definitions
+                    .insert((module.clone(), name.clone()));
+            }
+            self.leaf(
+                DataLeaf::LiteralOrigin {
+                    module,
+                    name,
+                    kind: LiteralOriginKind::Definition,
+                },
+                format!("the value supplied by `{d}`"),
+            );
+        }
+        if let Target::Node(Node::Convention(c)) = &step.target {
+            self.out.convention(symbol_id(self.p, c));
+        }
         if let Target::Node(Node::Fit(f)) = &step.target {
             let (m, n) = symbol_id(self.p, f);
             self.out.fit(format!("{m}::{n}"));
@@ -1727,7 +1814,10 @@ impl<'p> Leaves<'p> {
             if let Some(step) = top.steps.get(top.next).cloned() {
                 top.next += 1;
                 let counts = step.counts;
-                match self.enter(step) {
+                match self.enter(
+                    step,
+                    top.key.as_ref().is_some_and(|(_, empirical)| *empirical),
+                ) {
                     Entered::Done(reached) => {
                         if counts && let Some(top) = stack.last_mut() {
                             top.reached |= reached;

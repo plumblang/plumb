@@ -1368,7 +1368,7 @@ compare lengths_agree: measured ~ same_length
 }
 "#;
     const AUDIT: &str = "theory starter {
-  predict gravity.ppn_gamma_minus_one = 2.1e-5 assuming regime.ppn_metric
+  predict gravity.ppn_gamma_minus_one = 0 assuming regime.ppn_metric
 }
 
 audit starter against std.gravity.cassini

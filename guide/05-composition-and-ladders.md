@@ -230,6 +230,27 @@ compare circular_calibration_refused: cal_anchor ~ cal_self_model
   by gaussian_ldlt
 ```
 
+The same rule applies to a named measured value. For example, the
+Cassini inference uses `cassini_offset` as its centre. Predicting either
+`cassini_gamma` or `cassini_offset` against that inference is circular.
+Renaming the import, applying a function, or fixing a parameter to the
+centre carries the dependency through. A null prediction of zero is an
+independent test.
+
+Use `convention` for an exact reference such as a unit conversion.
+Sharing the conversion or applying the same function to two samples does
+not identify the samples. A convention that reads measured data retains
+the dependency. A fixed parameter used to compute a theoretical reference
+can also specify the point at which you test that reference.
+
+In an audit, inspect each observation's `lineage`. The `definitions` field
+names fixed quantities used to construct empirical values.
+`prediction_inputs` lists fixed inputs used only through theoretical
+references. The receipt also identifies conventions, fits and the tables
+or columns read. Independent literals with equal values have different
+origins. If you copy a reported number by hand, Plumb cannot recover its
+source. Import the original declaration instead.
+
 ### Account for overlap between observations
 
 A joint comparison cannot count the same data twice. Copying a data file

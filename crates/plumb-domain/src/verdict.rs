@@ -203,6 +203,17 @@ impl Disposition {
 pub struct ObservationLineage {
     pub origins: BTreeSet<String>,
     pub tags: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub definitions: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub prediction_inputs: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub conventions: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub fits: BTreeSet<String>,
+    /// An entire input is null. Otherwise only the named columns were read.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tables: BTreeMap<String, Option<BTreeSet<String>>>,
     /// A whole release is null. A selection lists stable row IDs.
     pub releases: BTreeMap<String, Option<BTreeSet<String>>>,
     /// A whole catalogue is null. A selection lists stable object IDs.

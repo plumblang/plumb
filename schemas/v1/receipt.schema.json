@@ -203,6 +203,11 @@
           "required": ["origins", "tags", "releases", "objects"],
           "properties": {
             "origins": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+            "definitions": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+            "prediction_inputs": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+            "conventions": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+            "fits": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+            "tables": {"$ref": "#/$defs/identity_selections"},
             "tags": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
             "releases": {"$ref": "#/$defs/identity_selections"},
             "objects": {"$ref": "#/$defs/identity_selections"}
