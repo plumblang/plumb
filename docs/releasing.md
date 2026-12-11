@@ -54,8 +54,11 @@ Add the following repository secrets in **Settings → Secrets and variables →
 | Homebrew | `HOMEBREW_TAP_TOKEN` with Contents write access to `plumblang/homebrew-tap`. The job updates `Formula/plumb.rb`. |
 | Scoop | `SCOOP_BUCKET_TOKEN` with Contents write access to `plumblang/scoop-bucket`. The job updates `bucket/plumb.json` for x64 and ARM64. |
 | WinGet | Fork `microsoft/winget-pkgs` as `sprajs/winget-pkgs` and set `WINGET_TOKEN` to a classic personal access token with `public_repo` and `workflow` scopes. The `workflow` scope allows `gh repo sync` to bring upstream workflow changes into the fork. Keep the fork's `master` ready to sync from upstream. The job can submit the first `sprajs.plumb` version and subsequent updates from the verified x64 and ARM64 MSIs. |
+| Open VSX | `OVSX_PAT` for the `sprajs` Open VSX namespace. |
 
 On npm, add a GitHub Actions trusted publisher for the existing `plumb-lang` package. Set the owner to `plumblang`, repository to `plumb`, workflow filename to `release.yml`, and allowed action to `npm publish`. Leave the environment field blank. The workflow uses OIDC and requests provenance. [npm documentation](https://docs.npmjs.com/trusted-publishers/)
+
+On the Visual Studio Marketplace, add a GitHub Actions Trusted Publishing policy under the `sprajs` publisher with repository `plumblang/plumb`, workflow filename `release.yml`, and a blank environment. The workflow publishes `sprajs.plumb` with `vsce publish --oidc` without a stored Marketplace PAT.
 
 ## Docs Website & Single Source of Truth
 

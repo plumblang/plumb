@@ -536,6 +536,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: editors/vscode
@@ -555,17 +556,10 @@ jobs:
         with:
           name: vscode-extension
           path: editors/vscode/
-      # Set VSCE_PAT for the Marketplace publisher and OVSX_PAT for the Open VSX namespace.
+      # Uses Visual Studio Marketplace OIDC Trusted Publishing and OVSX_PAT for Open VSX.
       - name: Publish to Visual Studio Marketplace
         id: marketplace
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: |
-          if [[ -z "$VSCE_PAT" ]]; then
-            echo '::notice::Skipping Visual Studio Marketplace because VSCE_PAT is unset.'
-            exit 0
-          fi
-          npm run publish:marketplace -- --packagePath "plumb-$VERSION.vsix"
+        run: npm run publish:marketplace -- --oidc --packagePath "plumb-$VERSION.vsix"
       - name: Publish to Open VSX
         if: ${{ !cancelled() && steps.marketplace.outcome != 'skipped' }}
         env:
