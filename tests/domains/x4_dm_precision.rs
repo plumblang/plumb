@@ -1,5 +1,5 @@
 use plumb::check::Report;
-use plumb::domain::{AuditStatus, ConflictKind, Disposition, Finding, Outcome};
+use plumb::domain::{AuditStatus, ConflictKind, Disposition, Finding, Outcome, RefusalReason};
 use plumb::evaluate::num::q_from_str;
 use plumb::runner::{AuditSelection, RunOptions, run_audit};
 use std::fs;
@@ -13,6 +13,10 @@ fn example(relative: &str) -> PathBuf {
 
 fn audited(relative: &str, theory: &str, scope: &str) -> Report {
     let source = fs::read_to_string(example(relative)).unwrap();
+    audit_source(&source, theory, scope)
+}
+
+fn audit_source(source: &str, theory: &str, scope: &str) -> Report {
     let (candidates, _) = source.split_once("\ncompare ").unwrap();
     let scratch = tempfile::tempdir().unwrap();
     let path = scratch.path().join("candidate.plumb");
@@ -96,9 +100,34 @@ fn lz_absorption_hidden_photon_precision_scope_audits_joint_blocks() {
     let relative = "astroparticle/dm/electron_absorption.plumb";
     let scope = "std.astroparticle.dm.electron_absorption.hidden_photon_precision";
     let audit = audited(relative, "hidden_photon_precision_point", scope);
-    for label in ["xenon_absorption", "recoil_alpha", "trap_anomaly"] {
+    for label in ["xenon_absorption", "trap_anomaly"] {
         let finding = &audit.findings[&format!("{scope}::{label}")];
         assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+    }
+    let recoil = &audit.findings[&format!("{scope}::recoil_alpha")];
+    assert!(matches!(
+        &recoil.disposition,
+        Disposition::Blocked { reason: RefusalReason::CircularCalibration, detail, .. }
+            if detail.contains("wp25_rb_inverse_alpha_centre")
+    ));
+    assert!(!recoil.measures.contains_key("chi2"));
+
+    // A deliberately coarse trial point exercises both precision blocks independently.
+    let independent = fs::read_to_string(example(relative)).unwrap().replace(
+        "def inverse_alpha = wp25_rb_inverse_alpha_centre",
+        "def inverse_alpha = 137.036",
+    );
+    let audit = audit_source(&independent, "hidden_photon_precision_point", scope);
+    for label in ["recoil_alpha", "trap_anomaly", "global_joint"] {
+        assert!(matches!(
+            audit.findings[&format!("{scope}::{label}")].disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Conflict {
+                    kind: ConflictKind::CertifiedEnclosure,
+                    ..
+                }
+            }
+        ));
     }
     let joint = &audit.findings[&format!("{scope}::global_joint")];
     assert_eq!(joint.observed.len(), 2);
