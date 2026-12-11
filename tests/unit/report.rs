@@ -101,12 +101,11 @@ mod tests {
         assert!(summary.contains("COMPARED(chi2=70 km/s/Mpc)"), "{summary}");
     }
 
-    #[test]
-    fn markdown_places_joint_exclusions_outside_the_disposition_table() {
+    fn example_receipt() -> Receipt {
         let excluded = compared("frozen::overlap", "chi2", "0", "1");
         let mut coverage = CoverageMatrix::from_findings(std::slice::from_ref(&excluded));
         coverage.joint_excluded.push(excluded.obligation_id.clone());
-        let mut receipt = Receipt {
+        Receipt {
             schema_version: "plumb.receipt/v1".into(),
             envelope: AttemptEnvelope {
                 certificate_memo_hits: Vec::new(),
@@ -145,7 +144,65 @@ mod tests {
                 expectations: BTreeMap::new(),
                 emitted: BTreeMap::new(),
             },
-        };
+        }
+    }
+
+    #[test]
+    fn markdown_keeps_scalar_backend_values_and_splits_distinct_multipole_ranges() {
+        use plumb::domain::verdict::{BackendPoint, BackendQuantity, BackendTier, BackendTrust};
+
+        let mut receipt = example_receipt();
+        let mut quantities = BTreeMap::new();
+        for (binding, output, error, rounding) in [
+            ("rd", "drag_horizon", "1/100", "1/200"),
+            ("tt[9]", "lensed_tt[9]", "1/100", "1/8"),
+            ("tt[10]", "lensed_tt[10]", "1/100", "1/12"),
+            ("tt[12]", "lensed_tt[12]", "1/100", "1/10"),
+            ("tt[13]", "lensed_tt[13]", "1/200", "1/10"),
+            ("tt[14]", "lensed_tt[14]", "1/200", "1/20"),
+            ("tt[15]", "lensed_tt[16]", "1/200", "1/20"),
+        ] {
+            quantities.insert(
+                binding.into(),
+                BackendQuantity {
+                    quantity: format!("camb.{output}"),
+                    unit: if binding == "rd" {
+                        "Mpc"
+                    } else {
+                        "Dimensionless"
+                    }
+                    .into(),
+                    value: "123".into(),
+                    declared_error: error.into(),
+                    print_error: rounding.into(),
+                },
+            );
+        }
+        receipt.body.backend_point = Some(BackendPoint {
+            backend: "camb".into(),
+            adapter_source_revision: String::new(),
+            version: "1.6.5".into(),
+            tier: BackendTier::T3,
+            trust: BackendTrust::BackendEvaluated,
+            theory: "example".into(),
+            executable_sha256: String::new(),
+            data_sha256: BTreeMap::new(),
+            request_sha256: String::new(),
+            configuration: String::new(),
+            quantities,
+        });
+        let markdown = render_markdown(&receipt);
+        assert!(markdown.contains("`rd` (camb.drag_horizon): 123 Mpc"));
+        assert!(markdown.contains("`tt[9…10]` (`camb.lensed_tt`, 2 multipoles) with declared discrepancy 1/100 and maximum print rounding 1/8 Dimensionless"));
+        assert!(markdown.contains("`tt[12]` (camb.lensed_tt[12]): 123"));
+        assert!(markdown.contains("`tt[13…14]` (`camb.lensed_tt`, 2 multipoles) with declared discrepancy 1/200 and maximum print rounding 1/10 Dimensionless"));
+        assert!(markdown.contains("`tt[15]` (camb.lensed_tt[16]): 123"));
+        assert_eq!(markdown.matches("`receipt.json`").count(), 1);
+    }
+
+    #[test]
+    fn markdown_places_joint_exclusions_outside_the_disposition_table() {
+        let mut receipt = example_receipt();
         let table = "## Coverage\n\n| Class | Count |\n| --- | ---: |\n| total_obligations | 1 |\n| `compared` | 1 |\n";
         let note = "- Joint Excluded (1): `frozen::overlap`\n";
         let axioms = "## Assumptions\n\n| Group | Count |\n| --- | ---: |\n| `discharged` | 0 |\n| `postulates` | 0 |\n| `empirical_floor` | 0 |\n| `open_premises` | 0 |\n| `tested_domain` | 0 |\n";

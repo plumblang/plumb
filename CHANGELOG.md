@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ### CLI & Data Distribution
 
+- Markdown reports group consecutive spectrum multipoles with the same unit and declared discrepancy. Each range shows its largest print rounding. The receipt retains every value and error allowance.
 - **On-demand verified standard-library data (`plumb data`):** raw `std/data/` files are no longer compiled into the `plumb` binary (~10 MB reduction). `.plumb` modules and `std/lock.json` stay embedded, while referenced data artifacts are fetched lazily on first use from `https://data.plumb-lang.sh/sha256/<hex>` (or comma-separated `https://` / `file://` mirrors in `PLUMB_DATA_MIRROR`), verified against both `byte_length` and `sha256` in the embedded lockfile, and cached atomically under `<PLUMB_CACHE_DIR>/sha256/<hex>`. Plaintext `http://` mirrors and integrity mismatches are hard errors.
 - **Offline mode & air-gap mirrors:** pass `--offline` (or set `PLUMB_OFFLINE=1`) on any command to forbid network sockets while still reading the local cache and `file://` mirrors; missing files report their exact paths, SHA-256 digests, and the `plumb data fetch` command to populate them. Use `plumb data fetch [--all | <module>...]`, `plumb data path`, and `plumb data clean` to prefetch, inspect, or clear cached data.
 

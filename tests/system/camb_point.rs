@@ -656,6 +656,14 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
     };
     let shifted = run("h73_uk2", calibrated, 576);
     let point = shifted.body.backend_point.as_ref().unwrap();
+    let report = plumb::report::render_markdown(&shifted);
+    for spectrum in ["tt", "te", "ee"] {
+        assert!(report.contains(&format!(
+            "`{spectrum}[576…6325]` (`camb.lensed_{spectrum}`, 5750 multipoles)"
+        )));
+    }
+    assert_eq!(report.matches("maximum print rounding").count(), 3);
+    assert!(!report.contains("`tt[1000]`"));
     assert_eq!(point.quantities.len(), 3 * 5750);
     assert_eq!(point.quantities["tt[576]"].quantity, "camb.lensed_tt[576]");
     assert_eq!(

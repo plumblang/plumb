@@ -1,3 +1,4 @@
+use plumb_domain::verdict::{BackendPoint, BackendQuantity};
 use plumb_domain::{
     AssumptionKind, AuditBody, AxiomReport, ComparisonVerdict, DischargedBy, Disposition, Finding,
     GoalKind, OpenGoal, Outcome, Receipt,
@@ -526,6 +527,60 @@ pub fn render_axioms(report: &AxiomReport) -> String {
     out
 }
 
+fn backend_quantities(out: &mut String, point: &BackendPoint) {
+    fn single(out: &mut String, name: &str, q: &BackendQuantity) {
+        out.push_str(&format!(
+            "- `{name}` ({}): {} {} with declared discrepancy {} and print rounding {} {}.\n",
+            q.quantity, q.value, q.unit, q.declared_error, q.print_error, q.unit
+        ));
+    }
+
+    fn indexed(name: &str) -> Option<(&str, u32)> {
+        let (prefix, digits) = name.strip_suffix(']')?.rsplit_once('[')?;
+        let index = digits.parse::<u32>().ok()?;
+        (digits == index.to_string()).then_some((prefix, index))
+    }
+
+    let mut groups = std::collections::BTreeMap::new();
+    for (name, q) in &point.quantities {
+        if let Some((binding, i)) = indexed(name)
+            && let Some((source, j)) = indexed(&q.quantity)
+            && i == j
+            && let Ok(rounding) = q.print_error.parse::<num_rational::BigRational>()
+        {
+            groups
+                .entry((binding, source, &q.unit, &q.declared_error))
+                .or_insert_with(Vec::new)
+                .push((i, name, q, rounding));
+        } else {
+            single(out, name, q);
+        }
+    }
+    let mut grouped = false;
+    for ((binding, source, unit, error), mut rows) in groups {
+        rows.sort_unstable_by_key(|row| row.0);
+        for run in rows.chunk_by(|a, b| a.0.checked_add(1) == Some(b.0)) {
+            if let [(_, name, q, _)] = run {
+                single(out, name, q);
+                continue;
+            }
+            let first = run[0].0;
+            let last = run[run.len() - 1].0;
+            let rounding = run.iter().map(|row| &row.3).max().unwrap();
+            out.push_str(&format!(
+                "- `{binding}[{first}…{last}]` (`{source}`, {} multipoles) with declared discrepancy {error} and maximum print rounding {rounding} {unit}.\n",
+                run.len()
+            ));
+            grouped = true;
+        }
+    }
+    if grouped {
+        out.push_str(
+            "\n`receipt.json` records each multipole's value and both error allowances.\n",
+        );
+    }
+}
+
 pub fn render_markdown(receipt: &Receipt) -> String {
     let mut out = String::new();
     let coverage = &receipt.body.coverage;
@@ -561,12 +616,7 @@ pub fn render_markdown(receipt: &Receipt) -> String {
             point.trust.as_str(),
             point.theory
         ));
-        for (name, q) in &point.quantities {
-            out.push_str(&format!(
-                "- `{name}` ({}): {} {} with declared discrepancy {} and print rounding {} {}.\n",
-                q.quantity, q.value, q.unit, q.declared_error, q.print_error, q.unit
-            ));
-        }
+        backend_quantities(&mut out, point);
         out.push('\n');
     }
     if let Some(summary) = &receipt.body.audit_summary {

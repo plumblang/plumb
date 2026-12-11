@@ -465,7 +465,9 @@ The local `frozen` scope and its dependencies must already be in `plumb.lock`.
 The receipt records the reported solver version, settings, binary and
 template digests, and typed quantities with their print-rounding and
 declared discrepancy allowances. Each finding is conditional on those
-allowances at this point.
+allowances at this point. In `report.md`, each spectrum range shows its
+inclusive endpoints, multipole count and largest print rounding. Read
+`receipt.json` for the individual values and error allowances.
 
 The discrepancy is your claim about the solver. Plumb checks only that it
 is positive, then widens each printed value *v* with print radius *p* to
