@@ -133,6 +133,7 @@ compare kmu2_unitary: v_ud_superallowed, kmu2_decay_product, rbc_2016_fk_fpi ~ u
   expect compared
   by consistency_graph
 
+-- The three central values determine the free row. A zero residual here would be circular.
 compare kl3_free_row: v_ud_superallowed,
     kl3_decay_product,
     milc_2019_fplus ~ unconstrained_first_row
@@ -140,7 +141,7 @@ compare kl3_free_row: v_ud_superallowed,
   accept v_ud_superallowed.chi2 <= 0
   accept kl3_decay_product.chi2 <= 0
   accept milc_2019_fplus.chi2 <= 0
-  expect compared
+  expect blocked circular_calibration
   by consistency_graph
 
 compare shared_kaon_fit_refused: kl3_decay_product,
