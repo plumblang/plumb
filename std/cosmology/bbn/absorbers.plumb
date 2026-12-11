@@ -1,0 +1,62 @@
+-- Cooke, Pettini & Steidel, ApJ 855, 102 (2018), arXiv:1710.11129,
+-- Table 3, §§4.2–5.1, Eqs. (3)–(10). Numerical facts in source order.
+import std.cosmology.bbn.primordial (
+    bbn.deuterium_ratio,
+    calibration.primordial_deuterium_fit,
+    cooke_2018_dh
+)
+
+role bbn.log_deuterium_ratio "Base-10 logarithm of the primordial D/H number ratio."
+
+assumption regime.absorber_neutral_ratio: RegimeApproximation
+    "Identify the fitted neutral column ratio N(D I)/N(H I) with a common primordial D/H. Neglect differential ionization, astration and any trend with redshift or metallicity."
+
+assumption stat.cooke_common_log_ratio: StatisticalModel
+    "Use the seven independent Gaussian profile estimates in dex with zero intrinsic scatter as in Eq. (9). The free-scatter fit in Eq. (7) is a different summary."
+
+rule log_deuterium_from_ratio: (bbn.deuterium_ratio) -> bbn.log_deuterium_ratio
+  valid when deuterium_ratio > 0
+  = log10(deuterium_ratio)
+
+-- Absorber redshift, log10 column ratio and its reported standard error in dex.
+table cooke_2018_absorbers(z_abs, log_dh, sigma_dex)
+  | hs0105_plus_1619 => 2.53651, -4.589, 0.026
+  | q0913_plus_072 => 2.61829, -4.597, 0.018
+  | q1243_plus_307 => 2.52564, -4.622, 0.015
+  | j1358_plus_0349 => 2.85305, -4.582, 0.012
+  | j1358_plus_6522 => 3.06726, -4.588, 0.012
+  | j1419_plus_0829 => 3.04973, -4.601, 0.009
+  | j1558_minus_0031 => 2.70242, -4.619, 0.026
+
+def cooke_log_variance = 1 / sum(row in cooke_2018_absorbers, 1 / row["sigma_dex"]^2)
+
+def cooke_log_mean =
+    cooke_log_variance * sum(row in cooke_2018_absorbers, row["log_dh"] / row["sigma_dex"]^2)
+
+def cooke_log_chi2(mu) =
+    sum(row in cooke_2018_absorbers, ((row["log_dh"] - mu) / row["sigma_dex"])^2)
+
+-- Share the existing seven-system data origin. The numbers here come from
+-- Table 3 directly, without taking a logarithm of the rounded Eq. (10).
+inference cooke_2018_log_dh: bbn.log_deuterium_ratio {
+  value cooke_log_mean
+  noise gaussian(sigma = sqrt(cooke_log_variance)) assuming stat.cooke_common_log_ratio
+  derived from cooke_2018_dh
+  conditioned on cooke_precision_sample requires calibration.primordial_deuterium_fit,
+      regime.absorber_neutral_ratio
+}
+
+claim cooke_log_centre_rounding: abs(cooke_log_mean + 4.5974) < 0.00005
+  assuming stat.cooke_common_log_ratio
+  expect conditional_result
+  by exact_rational
+
+claim cooke_log_width_rounding: 0.00515^2 < cooke_log_variance < 0.00525^2
+  assuming stat.cooke_common_log_ratio
+  expect conditional_result
+  by exact_rational
+
+claim cooke_log_internal_scatter: 5.9052 < cooke_log_chi2(cooke_log_mean) < 5.90521
+  assuming stat.cooke_common_log_ratio
+  expect conditional_result
+  by exact_rational

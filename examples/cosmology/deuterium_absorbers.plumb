@@ -1,0 +1,86 @@
+-- Replay the published abundance and compare the same point in both coordinates.
+import std.cosmology.bbn.absorbers
+import std.cosmology.bbn.primordial (
+    bbn.deuterium_ratio,
+    calibration.primordial_deuterium_fit,
+    cooke_2018_dh
+)
+import std.cosmology.bbn.deuterium (
+    pisanti_2021_standard_dh,
+    pisanti_2021_relative_fit_error,
+    regime.pisanti_2021_standard_fit
+)
+
+def cooke_ratio = exp(ln(10) * cooke_log_mean)
+
+claim cooke_linear_centre: abs(cooke_ratio - 2.527e-5) < 0.0005e-5
+  assuming stat.cooke_common_log_ratio
+  expect conditional_result
+  by interval_enclosure
+
+-- First-order propagation reproduces the symmetric width in Eq. (10).
+claim cooke_linear_width: abs(ln(10) * cooke_ratio * sqrt(cooke_log_variance) - 0.030e-5)
+    < 0.0005e-5
+  assuming stat.cooke_common_log_ratio
+  expect conditional_result
+  by interval_enclosure
+
+-- Poulin et al., arXiv:2505.08051, Table I, P-ACT-LBS + SH0ES best-fit
+-- baryon density only. Adopt standard BBN and fixed central nuclear rates.
+def fixed_bbn_ratio = pisanti_2021_standard_dh(0.02285)
+
+theory neutral_absorber {
+  ratio
+  assume calibration.primordial_deuterium_fit, regime.absorber_neutral_ratio
+  predict bbn.deuterium_ratio = ratio
+}
+
+compare cooke_log_control: cooke_2018_log_dh ~ neutral_absorber
+  at ratio = 2.527e-5
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare central_rates_linear: cooke_2018_dh ~ neutral_absorber
+  at ratio = fixed_bbn_ratio
+  assuming regime.pisanti_2021_standard_fit
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare central_rates_log: cooke_2018_log_dh ~ neutral_absorber
+  at ratio = fixed_bbn_ratio
+  assuming regime.pisanti_2021_standard_fit
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- Subtract the internal six-degree-of-freedom scatter before testing one common mean.
+claim cooke_row_likelihood_ratio: 9.8508
+    < cooke_log_chi2(log10(fixed_bbn_ratio)) - cooke_log_chi2(cooke_log_mean)
+    < 9.8509
+  assuming stat.cooke_common_log_ratio,
+      calibration.primordial_deuterium_fit,
+      regime.absorber_neutral_ratio,
+      regime.pisanti_2021_standard_fit
+  expect conditional_result
+  by interval_enclosure
+
+assumption numerics.pisanti_dh_accuracy: NumericalApproximation
+    "Use the reported Appendix B relative accuracy as an envelope on (fit - network) / network. This tests interpolation sensitivity at nominal rates only."
+
+claim cooke_log_over_fit_error: forall error in [-pisanti_2021_relative_fit_error, pisanti_2021_relative_fit_error],
+    (log10(fixed_bbn_ratio / (1 + error)) - cooke_log_mean)^2 / cooke_log_variance > 9
+  assuming numerics.pisanti_dh_accuracy,
+      stat.cooke_common_log_ratio,
+      calibration.primordial_deuterium_fit,
+      regime.absorber_neutral_ratio,
+      regime.pisanti_2021_standard_fit
+  expect conditional_result
+  by interval_enclosure
+
+compare cooke_linear_and_log_reuse: cooke_2018_dh, cooke_2018_log_dh ~ neutral_absorber
+  at ratio = 2.527e-5
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

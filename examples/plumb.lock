@@ -1266,6 +1266,18 @@
         "data/desi_dr1_lrg2_reference_poles.csv"
       ]
     },
+    "cosmology.deuterium_absorbers": {
+      "path": "cosmology/deuterium_absorbers.plumb",
+      "sha256": "71b0a79bb1534911d89138fd1f058d8663c4a0b95315e15c4706652608911164",
+      "byte_length": 3098,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.bbn.absorbers",
+        "std.cosmology.bbn.primordial",
+        "std.cosmology.bbn.deuterium"
+      ],
+      "artifacts": []
+    },
     "cosmology.deuterium_abundance": {
       "path": "cosmology/deuterium_abundance.plumb",
       "sha256": "d69ee918557a95079d4ba44ff688d6fdd39aabe38a6179b2d5a77605734f3a7f",

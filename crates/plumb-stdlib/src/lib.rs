@@ -500,6 +500,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../../../std/cosmology/bbn.plumb"),
     ),
     (
+        "std.cosmology.bbn.absorbers",
+        "std/cosmology/bbn/absorbers.plumb",
+        include_str!("../../../std/cosmology/bbn/absorbers.plumb"),
+    ),
+    (
         "std.cosmology.bbn.deuterium",
         "std/cosmology/bbn/deuterium.plumb",
         include_str!("../../../std/cosmology/bbn/deuterium.plumb"),
