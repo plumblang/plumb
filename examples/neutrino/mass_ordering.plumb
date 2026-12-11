@@ -55,6 +55,46 @@ compare inverted_solar_splitting: nufit6_ic24_solar_splitting ~ nufit6_inverted_
   expect blocked circular_calibration
   by gaussian_ldlt
 
+-- Use trial splittings of 0.000075 and 0.0025 eV^2 without reading a fit centre.
+-- The fixed mixing coordinates are sensitivity points.
+theory normal_control {
+  m_lightest: eV
+  assume ontology.three_active_mass_eigenstates, regime.neutrino_normal_spectrum
+  predict neutrino.mass_1 = m_lightest
+  predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, 0.000075 eV^2)
+  predict neutrino.mass_3 = neutrino_mass_from_lightest(m_lightest, 0.0025 eV^2)
+  predict neutrino.sin_sq_theta12 = 0.31
+  predict neutrino.sin_sq_theta13 = 0.022
+}
+
+theory inverted_control {
+  m_lightest: eV
+  assume ontology.three_active_mass_eigenstates, regime.neutrino_inverted_spectrum
+  predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, 0.002425 eV^2)
+  predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, 0.0025 eV^2)
+  predict neutrino.mass_3 = m_lightest
+  predict neutrino.sin_sq_theta12 = 0.31
+  predict neutrino.sin_sq_theta13 = 0.022
+}
+
+compare trial_normal_atmospheric_splitting: nufit6_ic24_normal_atmospheric_splitting ~ normal_control
+  at m_lightest = 0.015 eV
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare trial_inverted_atmospheric_splitting: nufit6_ic24_inverted_atmospheric_splitting ~ inverted_control
+  at m_lightest = 0.015 eV
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare trial_inverted_solar_splitting: nufit6_ic24_solar_splitting ~ inverted_control
+  at m_lightest = 0.015 eV
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
 -- Each prediction is two published standard errors above its fit centre.
 -- NuFIT used the Daya Bay nGd events, so adding the two scores would count them twice.
 theory reactor_and_oscillation_witness {
@@ -143,7 +183,7 @@ claim inverted_mass_order: forall m in [0 eV, 5 eV],
   expect conditional_result
   by exact_symbolic
 
-theory desi_normal_spectrum extends nufit6_normal_spectrum {
+theory desi_normal_spectrum extends normal_control {
   assume ontology.cold_dark_matter,
       regime.flat_lcdm_background,
       regime.template_near_fiducial,
@@ -151,7 +191,7 @@ theory desi_normal_spectrum extends nufit6_normal_spectrum {
       stat.desi_ordered_mass_posterior
 }
 
-theory desi_inverted_spectrum extends nufit6_inverted_spectrum {
+theory desi_inverted_spectrum extends inverted_control {
   assume ontology.cold_dark_matter,
       regime.flat_lcdm_background,
       regime.template_near_fiducial,
@@ -159,9 +199,23 @@ theory desi_inverted_spectrum extends nufit6_inverted_spectrum {
       stat.desi_ordered_mass_posterior
 }
 
--- Includes the massless-lightest-state endpoint in both orderings. These are
--- conditional upper-quantile checks on trial spectra at fixed NuFIT best fits.
--- The DESI quantiles already use NuFIT and each comes from a different posterior.
+-- Each DESI quantile uses NuFIT splitting priors. Reusing the published
+-- NuFIT values cannot independently test the mass posterior.
+theory desi_from_fit extends nufit6_normal_spectrum {
+  assume ontology.cold_dark_matter,
+      regime.flat_lcdm_background,
+      regime.template_near_fiducial,
+      ontology.desi_standard_neutrino_population,
+      stat.desi_ordered_mass_posterior
+}
+
+compare desi_reuses_oscillation_fit: desi_dr2_normal_mass_sum_limit ~ desi_from_fit
+  at m_lightest = 0 eV
+  expect blocked circular_calibration
+  by exclusion_contour
+
+-- Evaluate each ordering's own posterior at the two trial spectra, including
+-- the massless-lightest-state endpoint. These are conditional quantile checks.
 compare desi_normal_floor: desi_dr2_normal_mass_sum_limit ~ desi_normal_spectrum
   at m_lightest = 0 eV
   expect compared
@@ -231,7 +285,7 @@ compare inverted_with_degenerate_posterior: desi_dr2_degenerate_mass_sum_limit ~
   expect blocked incompatible_conditioning from regime.desi_degenerate_mass_spectrum
   by exclusion_contour
 
-theory katrin_normal_spectrum extends nufit6_normal_spectrum {
+theory katrin_normal_spectrum extends normal_control {
   assume ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint
 }
 
@@ -274,7 +328,7 @@ compare katrin_heavier_witness: katrin_knm15_beta_mass_limit ~ katrin_normal_spe
   expect conflict declared_budget_exceeded
   by exclusion_contour
 
-theory no_quasi_degenerate_endpoint extends nufit6_normal_spectrum {
+theory no_quasi_degenerate_endpoint extends normal_control {
   assume ontology.beta_endpoint_three_active
 }
 

@@ -2283,10 +2283,10 @@
     },
     "neutrino.mass_ordering": {
       "path": "neutrino/mass_ordering.plumb",
-      "sha256": "6c6a54dbca90bec1ceb45bcfa973c8c0121677b81b49e49f7230923238f4bb2b",
-      "byte_length": 11707,
-      "revision": 6,
-      "supersedes": 5,
+      "sha256": "a517910d171fcbb246a62f7bbae9602ce1e792be61e118c0a344449a7b43dc1c",
+      "byte_length": 13663,
+      "revision": 7,
+      "supersedes": 6,
       "imports": [
         "std.neutrino.mass_ordering",
         "std.cosmology.cmb.planck_2018",
