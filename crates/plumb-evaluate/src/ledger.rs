@@ -825,6 +825,9 @@ pub(super) fn planned_compare_ledger<'p>(
 ) -> AssumptionLedger {
     let mut closure = Closure::new(program);
     closure.run(Work::Compare(compare, plan));
+    for owner in crate::graph::empirical::projections(program, compare).into_keys() {
+        closure.run(Work::Observable(owner));
+    }
     closure.ledger
 }
 pub fn discharge_suppliers(program: &ElaboratedProgram, name: &str) -> Vec<String> {

@@ -388,3 +388,94 @@ b,10,0
     assert!(!values.as_ref().unwrap().contains("mask"));
     assert!(selection.tables[source].as_ref().unwrap().contains("mask"));
 }
+
+#[test]
+fn raw_subtraction_cannot_remove_a_measurement_and_keep_its_noise() {
+    let report = evaluate(
+        r#"
+import std.gravity
+def relay(x) = x
+inference centered: gravity.ppn_gamma_minus_one {
+  value cassini_gamma - relay(cassini_offset)
+}
+inference shifted: gravity.ppn_gamma_minus_one {
+  value cassini_gamma
+  transform x => x - cassini_offset
+}
+inference cancelled: gravity.ppn_gamma_minus_one {
+  value cassini_gamma - cassini_gamma
+}
+theory null_test {
+  assume regime.ppn_metric
+  predict gravity.ppn_gamma_minus_one = 0
+}
+compare a: centered ~ null_test accept chi2 <= 1/2 by gaussian_ldlt
+compare b: shifted ~ null_test accept chi2 <= 1/2 by gaussian_ldlt
+compare c: cancelled ~ null_test accept chi2 <= 1/2 by gaussian_ldlt
+compare d: cassini_gamma ~ null_test accept chi2 <= 1/2 by gaussian_ldlt
+"#,
+    );
+    circular(&report.findings["a"]);
+    circular(&report.findings["b"]);
+    assert!(matches!(
+        report.findings["c"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::NonPositiveDefiniteCovariance,
+            ..
+        }
+    ));
+    assert_eq!(report.findings["d"].measures["chi2"], "441/529");
+}
+
+#[test]
+fn the_two_kaon_marginals_cannot_calibrate_each_other_through_a_scalar() {
+    let report = evaluate(
+        r#"
+import std.weak.ckm_row
+prediction scalar: ckm.kl3_product = 0.78 * kmu2_product_central +- 0.00026 {
+  derived from kmu2_product_central
+}
+compare reuse: kl3_decay_product ~ scalar
+  assuming ontology.kaon_left_handed_current, regime.kl3_decay_fit, regime.kmu2_decay_fit
+  accept chi2 <= 9
+  by gaussian_ldlt
+"#,
+    );
+    circular(&report.findings["reuse"]);
+}
+
+#[test]
+fn scalar_inputs_carry_the_premises_and_refuse_to_drop_the_noise() {
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+assumption ontology.reference: PhysicalOntology "A."
+assumption stat.uncertainty: StatisticalModel "G."
+def measured = 4
+inference survey: lab.signal = measured +- 10 {
+  assuming stat.uncertainty
+  conditioned on physical_model requires ontology.reference
+}
+measurement target: lab.signal = 0 +- 1
+theory plug_in {
+  predict lab.signal = measured
+}
+compare substituted: target ~ plug_in accept chi2 <= 9 by gaussian_ldlt
+compare propagated: target ~ survey accept chi2 <= 9 by gaussian_ldlt
+"#,
+    );
+    let loss = &report.findings["substituted"];
+    assert!(
+        matches!(
+            loss.disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::UnspecifiedUncertainty,
+                ..
+            }
+        ),
+        "{loss:?}"
+    );
+    assert!(loss.assumptions.contains("ontology.reference"), "{loss:?}");
+    assert!(loss.assumptions.contains("stat.uncertainty"), "{loss:?}");
+    assert_eq!(report.findings["propagated"].measures["chi2"], "16/101");
+}

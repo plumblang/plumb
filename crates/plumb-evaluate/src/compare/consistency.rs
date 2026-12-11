@@ -6547,6 +6547,7 @@ fn evaluate<'k>(
     if let Some(detail) = super::detect_circular_calibration(kernel.prog, kernel.cmp) {
         return Err(blocked(RefusalReason::CircularCalibration, detail));
     }
+    super::gate_empirical_inputs(kernel.prog, kernel.cmp)?;
     if let Some(detail) = super::detect_aliased_data_leaves(kernel.prog, kernel.cmp) {
         kernel.measures.extend(detail.measures);
         return Err(blocked(

@@ -1,0 +1,181 @@
+use super::*;
+use plumb_syntax::ast::Layer;
+
+/// Stop at a stochastic operand. Crossing its boundary would treat the named
+/// inputs of a correctly propagated measurement as extra, exact scalar reads.
+#[derive(Default)]
+struct Inputs {
+    scalars: BTreeMap<SymbolId, String>,
+    operands: BTreeSet<String>,
+}
+
+impl Inputs {
+    fn collect<'p>(
+        program: &'p ElaboratedProgram,
+        mut todo: Vec<Step<'p>>,
+        declaring: bool,
+    ) -> Self {
+        let p = &program.resolved;
+        let mut seen = BTreeSet::new();
+        let mut inputs = Self::default();
+        while let Some(step) = todo.pop() {
+            let target = &step.target;
+            match target {
+                Target::Node(Node::Observable(name) | Node::Fit(name)) => {
+                    inputs.operands.insert(name.clone());
+                    continue;
+                }
+                Target::Node(Node::Convention(_)) if declaring => continue,
+                _ => {}
+            }
+            if let Some(key) = node_key(p, target)
+                && seen.insert(key)
+            {
+                if let Some((id, name)) = fixed_origin(p, target) {
+                    inputs.scalars.insert(id, name);
+                }
+                todo.extend(children(p, Some(program), target, true));
+            }
+        }
+        inputs
+    }
+
+    fn value<'p>(
+        program: &'p ElaboratedProgram,
+        expr: &'p Expr,
+        locals: &[&str],
+        declaring: bool,
+    ) -> Self {
+        let mut steps = Vec::new();
+        expr_steps(
+            &program.resolved,
+            expr,
+            Lexical::default(),
+            locals,
+            true,
+            &mut steps,
+        );
+        Self::collect(program, steps, declaring)
+    }
+}
+
+/// A centre (or interval endpoint) names a reading only at a primitive
+/// empirical boundary. Do not assign theoretical settings, noise scales,
+/// mask thresholds or transformed residuals to the measured quantity.
+fn owners(program: &ElaboratedProgram) -> &BTreeMap<SymbolId, BTreeSet<String>> {
+    program.scalar_sources.get_or_init(|| {
+        let mut result = BTreeMap::<SymbolId, BTreeSet<String>>::new();
+        for (name, obs) in &program.resolved.observables {
+            if obs.layer == Layer::Prediction {
+                continue;
+            }
+            let mut add = |value: &Expr| {
+                let inputs = Inputs::value(program, value, &[], true);
+                if inputs.operands.is_empty() {
+                    for id in inputs.scalars.into_keys() {
+                        result.entry(id).or_default().insert(name.clone());
+                    }
+                }
+            };
+            for stage in &obs.stages {
+                match &stage.node {
+                    Stage::Value(value) => add(value),
+                    Stage::Noise { model, .. } => interval_endpoints(model).for_each(&mut add),
+                    _ => {}
+                }
+            }
+        }
+        result
+    })
+}
+
+pub(crate) fn projections<'p>(
+    program: &'p ElaboratedProgram,
+    cmp: &'p ResolvedCompare,
+) -> BTreeMap<&'p str, String> {
+    let source = owners(program);
+    let mut result = BTreeMap::new();
+    if source.is_empty() {
+        return result;
+    }
+    let p = &program.resolved;
+    let mut todo = BTreeSet::new();
+    let mut record = |inputs: Inputs, observed: &mut BTreeSet<String>| {
+        observed.extend(inputs.operands);
+        for (id, scalar) in inputs.scalars {
+            if let Some(readings) = source.get(&id) {
+                for reading in readings {
+                    result
+                        .entry(reading.as_str())
+                        .or_insert_with(|| scalar.clone());
+                }
+            }
+        }
+    };
+    let mut model = Vec::new();
+    model_steps(
+        p,
+        compare_reads(p, Some(program), cmp),
+        false,
+        cmp,
+        &mut model,
+    );
+    record(Inputs::collect(program, model, false), &mut todo);
+    todo.extend(cmp.observed.iter().map(Path::dotted));
+    let mut seen = BTreeSet::new();
+    while let Some(name) = todo.pop_first() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let Some(obs) = p.observables.get(&name) else {
+            continue;
+        };
+        for stage in &obs.stages {
+            match &stage.node {
+                Stage::Value(expr) => {
+                    let inputs = Inputs::value(program, expr, &[], false);
+                    if !inputs.operands.is_empty() || obs.layer == Layer::Prediction {
+                        record(inputs, &mut todo);
+                    }
+                }
+                Stage::Transform { var, body } => {
+                    record(Inputs::value(program, body, &[&var.text], false), &mut todo);
+                }
+                _ => {}
+            }
+        }
+    }
+    result
+}
+
+pub(crate) fn discarded_uncertainty(
+    program: &ElaboratedProgram,
+    cmp: &ResolvedCompare,
+) -> Option<(plumb_domain::RefusalReason, String, String)> {
+    use plumb_domain::RefusalReason;
+    let inputs = projections(program, cmp);
+    let (&owner, scalar) = inputs.first_key_value()?;
+    for (name, value) in &inputs {
+        for observed in &cmp.observed {
+            if let Some(hit) = pin_overlap(program, name, &observed.dotted()) {
+                return Some((
+                    RefusalReason::CircularCalibration,
+                    (*name).to_owned(),
+                    format!(
+                        "{} uses the scalar `{value}` from `{name}`, sharing {} with `{}`",
+                        cmp.name,
+                        hit.detail,
+                        observed.dotted()
+                    ),
+                ));
+            }
+        }
+    }
+    Some((
+        RefusalReason::UnspecifiedUncertainty,
+        owner.to_owned(),
+        format!(
+            "the scalar `{scalar}` omits the uncertainty of `{owner}`. Use the observable as an operand or declare a fixed reference with `noise none assuming`"
+        ),
+    ))
+}

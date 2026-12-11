@@ -237,6 +237,20 @@ Renaming the import, applying a function, or fixing a parameter to the
 centre carries the dependency through. A null prediction of zero is an
 independent test.
 
+Use the observable itself when a calculation needs its uncertainty.
+Subtracting `cassini_offset` from `cassini_gamma` would remove the observed
+centre while retaining the original variance. Plumb refuses that comparison.
+Subtracting the observable from itself cancels the shared noise too, leaving
+no positive variance for a Gaussian score.
+
+The centre and the endpoints of a published interval carry the source's
+lineage and premises. Two different summaries of the same fit can therefore
+be circular even if they have different names and numerical values. A
+calculation that reads only a centre in place of an independent noisy input
+is blocked with `unspecified_uncertainty`. If an analysis genuinely conditions
+on a fixed input, declare the observable with `noise none assuming` and state
+the statistical premise. Use that observable in the calculation.
+
 Use `convention` for an exact reference such as a unit conversion.
 Sharing the conversion or applying the same function to two samples does
 not identify the samples. A convention that reads measured data retains
@@ -246,8 +260,10 @@ can also specify the point at which you test that reference.
 In an audit, inspect each observation's `lineage`. The `definitions` field
 names fixed quantities used to construct empirical values.
 `prediction_inputs` lists fixed inputs used only through theoretical
-references. The receipt also identifies conventions, fits and the tables
-or columns read. Independent literals with equal values have different
+references. Each `selections` entry records a predicate and its inputs,
+including the table columns used to select rows. The receipt also identifies
+conventions, fits and the tables or columns read to compute the values.
+Independent literals with equal values have different
 origins. If you copy a reported number by hand, Plumb cannot recover its
 source. Import the original declaration instead.
 

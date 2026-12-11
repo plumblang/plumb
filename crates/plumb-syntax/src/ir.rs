@@ -2053,6 +2053,8 @@ pub struct AxesIdentity {
 
 #[derive(Debug, Clone)]
 pub struct ElaboratedProgram {
+    /// Index of primitive readings by the canonical symbol of each named scalar input.
+    pub scalar_sources: std::sync::OnceLock<BTreeMap<SymbolId, BTreeSet<String>>>,
     pub subscript_lengths: BTreeMap<(Option<Span>, Span), usize>,
     pub typed_tables: BTreeMap<String, TypedTable>,
     pub decimal_covariances: BTreeMap<String, std::sync::Arc<[String]>>,

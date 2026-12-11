@@ -905,6 +905,15 @@ struct Prediction {
     boxes: Vec<BoxTerm>,
 }
 
+fn gate_empirical_inputs(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> Run<()> {
+    if let Some((reason, owner, detail)) =
+        crate::graph::empirical::discarded_uncertainty(program, cmp)
+    {
+        return Err(Halt::Blocked(reason, Some(owner), detail));
+    }
+    Ok(())
+}
+
 fn require_uncertainty(unspecified: &Option<String>) -> Run<()> {
     if let Some(source) = unspecified {
         return Err(Halt::Blocked(
@@ -1161,6 +1170,7 @@ impl<'a> Kernel<'a> {
                 detail,
             ));
         }
+        gate_empirical_inputs(self.prog, self.cmp)?;
         if let Some(detail) = detect_aliased_data_leaves(self.prog, self.cmp) {
             self.measures.extend(detail.measures);
             return Err(Halt::Blocked(
