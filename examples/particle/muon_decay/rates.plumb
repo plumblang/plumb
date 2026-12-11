@@ -1,0 +1,19 @@
+-- Illustrative fixed rates in inverse seconds. Neither is an independent determination of G_F.
+import vendor.decay.exponential
+
+theory near_rate {
+  predict muon.positive_lifetime = mean_lifetime(455170 Hz)
+    assuming regime.single_exponential
+}
+
+theory fast_rate {
+  predict muon.positive_lifetime = mean_lifetime(455172 Hz)
+    assuming regime.single_exponential
+}
+
+-- A mean alone cannot justify using a single-exponential fit.
+theory unspecified_shape {
+  predict muon.positive_lifetime = 2.1969803 us
+}
+
+audit near_rate against muon.decay

@@ -1,0 +1,28 @@
+-- MuLan R06+R07 positive-muon lifetime. Tishchenko et al., arXiv:1211.0960v1, Eq. (22) and Table V.
+-- The combined row already accounts for shared uncertainties. Use it once.
+import vendor.decay.observable
+
+assumption stat.mulan_total: StatisticalModel
+    "Approximate the published combined uncertainty of 2.2 ps as one Gaussian width, including experimental systematics."
+
+assumption calibration.mulan_corrections: CalibrationAndInstrument
+    "Adopt MuLan's time calibration, pileup, gain and spin corrections for the two stopping targets."
+
+-- One combined row, converted from ps to us by dividing by 1,000,000.
+artifact lifetime_axis: Axes
+  from "vendor/mulan/axis.json"
+  rows 1
+
+artifact combined: CSV
+  layout table
+  labels "id"
+  from "vendor/mulan/combined.csv"
+  axes lifetime_axis
+
+inference mulan_lifetime: Vector[lifetime_axis, us] {
+  value combined["lifetime_us"]
+  noise gaussian(sigma = 2.2e-6 us) assuming stat.mulan_total
+  assuming calibration.mulan_corrections
+  derived from benchmark.mulan_r06, benchmark.mulan_r07
+  conditioned on mulan_decay_fit requires regime.single_exponential
+}

@@ -1,0 +1,7 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "mulan_lifetime",
+  "items": [
+    {"id": "r06_r07", "role": "muon.positive_lifetime", "unit": "us", "coordinate": "sample=1"}
+  ]
+}

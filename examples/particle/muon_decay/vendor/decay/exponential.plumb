@@ -1,0 +1,2 @@
+-- For survival probability exp(-rate * time), the mean lifetime is 1 / rate.
+def mean_lifetime(rate: Hz): us when rate > 0 Hz = 1 / rate

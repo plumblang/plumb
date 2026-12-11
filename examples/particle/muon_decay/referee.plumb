@@ -1,0 +1,7 @@
+-- Local study choice for the published summary. This does not refit decay histograms.
+import vendor.mulan.lifetime
+
+scope muon.decay {
+  allow regime.single_exponential
+  check lifetime: mulan_lifetime accept chi2 <= 9
+}

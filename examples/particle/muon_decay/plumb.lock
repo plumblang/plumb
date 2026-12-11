@@ -1,0 +1,66 @@
+{
+  "schema_version": "plumb.lock/v1",
+  "modules": {
+    "rates": {
+      "path": "rates.plumb",
+      "sha256": "a629bc2a9a2f7115a79caaa7d4f4e1b8c2c90c60bb8d246f5ad0846bad3175c3",
+      "byte_length": 547,
+      "revision": 1,
+      "imports": [
+        "vendor.decay.exponential"
+      ],
+      "artifacts": []
+    },
+    "referee": {
+      "path": "referee.plumb",
+      "sha256": "111d8dd99e24bcc9e850deda1f617467489c82d055971031a76740b85733e663",
+      "byte_length": 222,
+      "revision": 1,
+      "imports": [
+        "vendor.mulan.lifetime"
+      ],
+      "artifacts": []
+    },
+    "vendor.decay.exponential": {
+      "path": "vendor/decay/exponential.plumb",
+      "sha256": "fa8432cd3be9065d22096350e77e8594648c5f5e276727282a1b424d1efa1b6a",
+      "byte_length": 138,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
+    "vendor.decay.observable": {
+      "path": "vendor/decay/observable.plumb",
+      "sha256": "03264b63ca041dbe88984352d2b2b37d9af3c0f57f14e87f1f41ae3fbeeba6a4",
+      "byte_length": 306,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
+    "vendor.mulan.lifetime": {
+      "path": "vendor/mulan/lifetime.plumb",
+      "sha256": "5b8edb722697ef01df57e627c1abfbbee3e5730ac81bb3be5ec4b117cc7a5d65",
+      "byte_length": 1114,
+      "revision": 1,
+      "imports": [
+        "vendor.decay.observable"
+      ],
+      "artifacts": [
+        "vendor/mulan/axis.json",
+        "vendor/mulan/combined.csv"
+      ]
+    }
+  },
+  "artifacts": {
+    "vendor/mulan/axis.json": {
+      "path": "vendor/mulan/axis.json",
+      "sha256": "41f453bb4a0c05a55c461b05cf88b8e4e027b74a66982612a283c2ef90197690",
+      "byte_length": 189
+    },
+    "vendor/mulan/combined.csv": {
+      "path": "vendor/mulan/combined.csv",
+      "sha256": "82483d549f7b9955a135ae7a3a2fee19b7a20a313be2d65c772d1a4189527088",
+      "byte_length": 33
+    }
+  }
+}
