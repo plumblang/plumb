@@ -438,12 +438,42 @@ fn two_axis_coordinates_bind_in_both_covariance_checkers() {
 }
 
 #[test]
-fn a_lone_binder_accepts_a_coordinate_with_a_physical_label() {
+fn a_lone_binder_never_infers_physical_equivalence_by_position() {
     let source = AXIS_COMPARE.replace("demo.field(x, y) = x / y", "demo.field(x) = x * 1 m/s");
-    let report = axis_comparisons(&source, "R/R0.3=1", "R/R0.3=3", ["1", "3"]);
-    for name in ["point", "joint"] {
-        assert_class(&report, name, "compared");
-        assert_eq!(finding(&report, name).measures["chi2"], "0");
+    for (label, binder) in [("R/R0.3", "x"), ("a", "z"), ("Z", "z")] {
+        let source = source.replace("field(x) = x", &format!("field({binder}) = {binder}"));
+        let pass = axis_comparisons(
+            &source,
+            &format!("{binder}=0.5"),
+            &format!("{binder}=3"),
+            ["1/2", "3"],
+        );
+        let conflict = axis_comparisons(
+            &source,
+            &format!("{binder}=0.5"),
+            &format!("{binder}=3"),
+            ["5", "6"],
+        );
+        for fallback in [String::new(), format!("  at {binder} = 0.5\n")] {
+            let report = axis_comparisons(
+                &source.replace("  accept", &format!("{fallback}  accept")),
+                &format!("{label}=0.5"),
+                &format!("{binder}=3"),
+                ["1/2", "3"],
+            );
+            for name in ["point", "joint"] {
+                assert_class(&pass, name, "compared");
+                assert_class(&conflict, name, "conflict");
+                assert_refusal(
+                    &report,
+                    name,
+                    RefusalReason::AxisMismatch,
+                    &format!(
+                        "axis row `a` of `reading`: coordinate keys [{label}] must match arm binders [{binder}]"
+                    ),
+                );
+            }
+        }
     }
 
     let report = axis_comparisons(

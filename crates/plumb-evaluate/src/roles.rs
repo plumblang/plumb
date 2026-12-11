@@ -682,14 +682,11 @@ fn theory_names_read<'p>(
     out
 }
 
-/// Map row coordinates to binders. A single coordinate may supply a lone binder by position.
+/// A row supplies a binder only by name. Remaining binders can come from the comparison.
 pub(crate) fn coordinate_binders(arm: &Arm, keys: &[&str]) -> Result<Vec<Option<usize>>, String> {
     let binders = &arm.binders;
     if binders.is_empty() {
         return Ok(Vec::new());
-    }
-    if keys.len() == 1 && binders.len() == 1 {
-        return Ok(vec![Some(0)]);
     }
     let named: Vec<_> = binders
         .iter()

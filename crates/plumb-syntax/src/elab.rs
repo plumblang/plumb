@@ -77,8 +77,7 @@ pub fn check_bound_arm_dimensions<'p>(
             .iter()
             .map(|binder| {
                 let name = binder.text.as_str();
-                let lone = coordinates.len() == 1 && arm.binders.len() == 1;
-                if let Some((_, dim)) = coordinates.iter().find(|(key, _)| lone || *key == name) {
+                if let Some((_, dim)) = coordinates.iter().find(|(key, _)| *key == name) {
                     return Dim::from_vec(*dim);
                 }
                 binding_dims
