@@ -411,6 +411,121 @@ fn diagnostics_use_utf16_and_clear_on_fix_save_and_close() {
 }
 
 #[test]
+fn math_completions_are_explicit_case_sensitive_utf16_edits() {
+    let root = tempfile::tempdir().unwrap();
+    let mut client = Client::start(root.path());
+    let init = client.initialize(root.path());
+    assert_eq!(
+        init["capabilities"]["completionProvider"]["triggerCharacters"],
+        json!(["\\"])
+    );
+    let uri = uri(&root.path().join("symbols.plumb"));
+    let source = r#"def x = α + \Ome_m
+def x = "🌌" + \th
+def \
+def ρ = \rho
+def σ8 = 2 * \omega
+role demo.x: s "α \th"
+-- comment \alp
+def x = prefix\alp
+import lib.\alp
+def x = alpha
+def x = \omicron
+def x = \\alp
+def x = H_\alp
+import lib (\rho)
+import lib.in.\alp
+claim t: 1 == 1 by lean theorem Demo.\alp
+claim t: 1 == 1 by lean theorem Demo.t from lake "proj" module Demo.\alp
+unit \Omega"#;
+    client.open(&uri, source);
+    let mut complete = |line, column| client.at("textDocument/completion", &uri, line, column);
+    for (line, start, end, label, letter) in [
+        (0, 12, 16, "\\Omega", "Ω"),
+        (1, 15, 18, "\\theta", "θ"),
+        (3, 8, 12, "\\rho", "ρ"),
+        (4, 13, 19, "\\omega", "ω"),
+        (12, 10, 14, "\\alpha", "α"),
+        (13, 12, 16, "\\rho", "ρ"),
+    ] {
+        let items = complete(line, end);
+        assert_eq!(items.as_array().unwrap().len(), 1, "{items}");
+        assert_eq!(items[0]["label"], label);
+        assert_eq!(
+            items[0]["textEdit"],
+            json!({
+                "range": {
+                    "start": {"line": line, "character": start},
+                    "end": {"line": line, "character": end},
+                },
+                "newText": letter,
+            })
+        );
+    }
+    let all = complete(2, 5);
+    let letters = plumb::syntax::lexer::MATH_LETTERS;
+    assert_eq!(all.as_array().unwrap().len(), letters.len());
+    for (index, &(name, letter)) in letters.iter().enumerate() {
+        assert_eq!(all[index]["label"], format!("\\{name}"));
+        assert_eq!(all[index]["textEdit"]["newText"], letter.to_string());
+    }
+    for (line, column) in [
+        (5, 21),
+        (6, 15),
+        (7, 18),
+        (8, 15),
+        (9, 13),
+        (10, 16),
+        (11, 13),
+    ] {
+        assert_empty(complete(line, column));
+    }
+    for (line, text) in source.lines().enumerate().skip(14) {
+        assert_empty(complete(line as u32, text.encode_utf16().count() as u32));
+    }
+    client.finish(true);
+}
+
+#[test]
+fn greek_references_and_parameters_navigate_to_their_exact_spellings() {
+    let root = tempfile::tempdir().unwrap();
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    let uri = uri(&root.path().join("names.plumb"));
+    let source = "def ρ(α, θ) = α + θ\r\ndef Ω_m = ρ(1, 2)\r\ndef σ8 = Ω_m\r\n";
+    assert_empty(client.open(&uri, source));
+    assert!(client.hover(&uri, 0, 18).contains("parameter θ"));
+    assert!(client.hover(&uri, 1, 10).contains("def ρ(α:"));
+    let def = client.at("textDocument/definition", &uri, 0, 14);
+    assert_eq!(def["range"]["start"], json!({"line": 0, "character": 6}));
+    let def = client.at("textDocument/definition", &uri, 2, 11);
+    assert_eq!(
+        def["range"],
+        json!({
+            "start": {"line": 1, "character": 4},
+            "end": {"line": 1, "character": 7},
+        })
+    );
+    client.change(&uri, 2, "def ρ = Ω_m + Ω");
+    let diagnostics = client.diagnostics(&uri, Some(2));
+    assert_eq!(diagnostics[0]["code"], "P0001");
+    assert!(
+        diagnostics[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("U+2126")
+    );
+    assert_eq!(
+        diagnostics[0]["range"],
+        json!({
+            "start": {"line": 0, "character": 14},
+            "end": {"line": 0, "character": 15},
+        })
+    );
+    client.finish(true);
+}
+
+#[test]
 fn multipole_range_bindings_resolve_in_the_editor() {
     let root = tempfile::tempdir().unwrap();
     let mut client = Client::start(root.path());

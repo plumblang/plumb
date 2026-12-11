@@ -5,11 +5,19 @@ This is the complete syntax reference for `.plumb` modules.
 ## Lexical Rules & Comments
 
 - Line comments start with `--` and run to the end of the line.
-- Identifiers use ASCII letters, digits, and `_` (cannot start with a digit).
+- Identifiers use ASCII letters, digits, `_` and the Greek letters below. A digit cannot start a name. Separate tokens with spaces, tabs or line breaks.
 - Qualified names join identifiers with `.` (e.g., `ontology.cold_dark_matter`, `std.core.c`).
 - Numbers support integers (`42`), decimals (`73.04`), and scientific notation (`6.67430e-11`). Use `inf` for infinity.
 - Always write explicit `*` between a number and an identifier or function call (`2 * pi`, never `2 pi` — juxtaposition is rejected as `P0107`).
 - Attach unit exponents directly to the unit (`2 kpc^2`), or parenthesize the whole quantity (`(2 kpc)^2`). Writing `2 kpc ^ 2` with spaces is rejected (`P0109`).
+
+### Mathematical identifiers
+
+You can write `def ρ(Ω_m, α, θ) = Ω_m + α * θ`. With `plumb lsp`, type `\Omega`, accept the completion for `Ω`, then type `_m`. Shortcuts such as `\alpha`, `\rho` and `\theta` work only in the editor.
+
+Each part between underscores can be a single Greek letter followed by optional digits, as in `σ8`, `Ω_Λ` or `H_α`. Write `Ω_m` for a subscript and `Ω * m` for a product. Plumb rejects `Ωm`. The allowed letters are `α β γ δ ε ζ η θ ι κ λ μ ν ξ π ρ σ τ υ φ χ ψ ω` and `Γ Δ Θ Λ Ξ Π Σ Φ Ψ Ω`.
+
+Names are case-sensitive. Formatting preserves their exact spelling without Unicode normalization. `α` and `alpha` differ, and `π` is separate from the built-in `pi`. Plumb rejects combining marks, invisible characters and lookalikes such as the ohm sign `Ω` (U+2126) and micro sign `µ` (U+00B5). Use Greek `Ω` (U+03A9) and `μ` (U+03BC) as variables, as in `2 * Ω`. Write `1 Ohm` and `1 um` for units. Module and external theorem paths stay ASCII.
 
 ## Imports
 

@@ -1,5 +1,6 @@
 use super::protocol::*;
 use super::workspace::{Workspace, normalize_path, uri_path};
+use plumb_syntax::lexer::MATH_LETTERS;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Read, Write};
@@ -100,6 +101,7 @@ fn request(
                 "definitionProvider": true,
                 "documentSymbolProvider": true,
                 "documentFormattingProvider": true,
+                "completionProvider": {"triggerCharacters": ["\\"]},
             },
             "serverInfo": {"name": "plumb", "version": env!("CARGO_PKG_VERSION")}
         }));
@@ -122,6 +124,29 @@ fn request(
             let query: PositionParams = decode(params)?;
             Ok(json!(
                 workspace.definition(&query.text_document.uri, query.position)
+            ))
+        }
+        "textDocument/completion" => {
+            let query: PositionParams = decode(params)?;
+            let Some((prefix, range)) = workspace
+                .buffers
+                .get(&query.text_document.uri)
+                .and_then(|buffer| buffer.doc.math_prefix(query.position))
+            else {
+                return Ok(json!([]));
+            };
+            Ok(Value::Array(
+                MATH_LETTERS
+                    .iter()
+                    .filter(|(name, _)| name.starts_with(prefix))
+                    .map(|&(name, letter)| {
+                        json!({
+                            "label": format!("\\{name}"),
+                            "detail": format!("{letter} (U+{:04X})", letter as u32),
+                            "textEdit": { "range": range, "newText": letter },
+                        })
+                    })
+                    .collect(),
             ))
         }
         "textDocument/documentSymbol" => {

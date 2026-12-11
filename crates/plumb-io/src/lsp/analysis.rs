@@ -6,7 +6,7 @@ use plumb_evaluate::graph::check_cycles;
 use plumb_syntax::ast::{ItemKind, Module};
 use plumb_syntax::diag::{Diagnostic, HoleInfo, Severity};
 use plumb_syntax::ir::ResolvedProgram;
-use plumb_syntax::lexer::{Lexed, lex};
+use plumb_syntax::lexer::{Lexed, TokenKind, lex};
 use plumb_syntax::parser::{Parse, format, parse};
 use plumb_syntax::span::{SourceFile, Span};
 use serde::Serialize;
@@ -63,6 +63,45 @@ impl Document {
 
     pub fn offset(&self, pos: Position) -> Option<u32> {
         self.lines.offset(&self.source.text, pos)
+    }
+
+    pub fn math_prefix(&self, pos: Position) -> Option<(&str, Range)> {
+        let end = self.offset(pos)?;
+        let text = &self.source.text;
+        let before = text[..end as usize]
+            .trim_end_matches(|ch: char| ch.is_ascii_alphabetic())
+            .strip_suffix('\\')?;
+        if before.ends_with(|ch: char| ch == '\\' || ch.is_alphanumeric())
+            || text[end as usize..].starts_with(char::is_alphabetic)
+        {
+            return None;
+        }
+        let start = before.len() as u32;
+        let tokens = &self.lexed().tokens;
+        let index = tokens.partition_point(|token| token.span.start < start);
+        // Only a bare backslash is its own token. Strings and comments absorb theirs.
+        let slash = tokens.get(index)?;
+        if slash.span.start != start || slash.kind != TokenKind::Unknown {
+            return None;
+        }
+        // Walk back over the dotted prefix, including keywords used as path segments.
+        let mut context = &tokens[..index];
+        while let [rest @ .., segment, dot] = context
+            && dot.kind == TokenKind::Dot
+            && matches!(segment.kind, TokenKind::Ident | TokenKind::Kw(_))
+        {
+            context = rest;
+        }
+        if let Some(head) = context.last()
+            && matches!(
+                self.source.slice(head.span),
+                "import" | "theorem" | "module" | "unit"
+            )
+        {
+            return None;
+        }
+        let span = Span::new(self.source.id, start, end);
+        Some((&text[before.len() + 1..end as usize], self.range(span)))
     }
 
     pub fn formatted(&self) -> Option<(Range, String)> {
