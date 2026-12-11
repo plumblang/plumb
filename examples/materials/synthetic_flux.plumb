@@ -1,5 +1,7 @@
 -- Four synthetic, dimensionless readings from a linear instrument response.
-role instrument.flux
+role instrument.input "Dimensionless input level of the synthetic instrument."
+
+role instrument.flux(x: instrument.input)
 
 artifact bins: Axes
   from "data/synthetic_flux.axes.json"

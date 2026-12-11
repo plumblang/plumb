@@ -2,7 +2,9 @@
 -- Ong et al. (2006), doi:10.1103/PhysRevB.74.140503, arXiv:cond-mat/0609548v1.
 import std.condensed.flux_quantization
 
-role little_parks.calorimetric_period: T
+role little_parks.winding_diameter: m "Diameter of the effective circular winding path."
+
+role little_parks.calorimetric_period(diameter: little_parks.winding_diameter): T
     "Applied perpendicular field spacing of the near-transition heat capacity oscillations."
 
 -- Figs. 1–2 and 4, and Eqs. (1)–(2). Both the shift in Tc and the heat-capacity

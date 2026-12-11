@@ -7,7 +7,9 @@
 -- Numeric pairs are Re then λ, in column order within each instrument.
 -- The Oregon series reads down the first block, then down the second.
 roles fluids {
-  darcy_friction "Darcy friction factor for diameter and bulk velocity"
+  reynolds_number "Pipe Reynolds number based on diameter and bulk velocity."
+  darcy_friction(reynolds: fluids.reynolds_number)
+      "Darcy friction factor for diameter and bulk velocity"
 }
 
 assumptions RegimeApproximation {

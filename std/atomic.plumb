@@ -2,7 +2,8 @@
 import std.cosmology.flrw
 
 roles hydrogen {
-  lamb_2s_2p: MHz "Hydrogen 2S_1/2 - 2P_1/2 interval as an ordinary frequency."
+  lamb_2s_2p(alpha: atomic.fine_structure_alpha): MHz
+      "Hydrogen 2S_1/2 - 2P_1/2 interval as an ordinary frequency."
 }
 
 roles atomic {
