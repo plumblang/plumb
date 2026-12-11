@@ -2171,9 +2171,10 @@
     },
     "std.cosmology.same_host": {
       "path": "cosmology/same_host.plumb",
-      "sha256": "181211998d4f5c390caaf34e81a3a6030c656041a4dbe58a5d68d2edcc7efa37",
-      "byte_length": 322,
-      "revision": 1,
+      "sha256": "8ce3c023359ed1e40c1fb7247dfd7eed40028145a2653ac781d7ba6db02506a0",
+      "byte_length": 705,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.lcdm",
         "std.astronomy.ladder.same_host"

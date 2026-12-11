@@ -274,3 +274,39 @@ fn combined_cosmology_rejects_flat_lcdm_with_one_supernova_absolute_magnitude() 
         "pantheon_plus_calibrator_mb,pantheon_plus_disjoint_sn,planck_pr4_camspec_compressed"
     );
 }
+
+fn companion_audit(scope: &str, theory: &str) -> plumb::runner::CheckRun {
+    let candidate = tempfile::NamedTempFile::with_suffix(".plumb").unwrap();
+    fs::write(candidate.path(), format!("import {scope}\n{theory}\n")).unwrap();
+    run_audit(
+        candidate.path(),
+        AuditSelection {
+            theory: Some("response"),
+            scope: Some(scope),
+            witness: None,
+        },
+        RunOptions::default(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn same_host_replays_the_gr_null_before_judging_an_added_stellar_offset() {
+    let scope = "std.cosmology.same_host";
+    let run = companion_audit(
+        scope,
+        r#"theory response extends flat_lcdm_background {
+      offset in [0, 0.02] mag
+      predict local_ladder.ceph_host_true_minus_gr = offset
+      predict local_ladder.ceph_n4258_true_minus_gr = 0 mag
+      predict local_ladder.trgb_host_minus_n4258_correction = 0 mag
+    }"#,
+    );
+    let summary = run.report.audit_summary.unwrap();
+    assert_eq!(summary.complexity.free_parameters, 1);
+    assert_eq!(summary.status, AuditStatus::Consistent);
+    let null = companion_audit(scope, "theory response extends flat_lcdm_same_host {}");
+    let host = &null.report.findings["std.cosmology.same_host::paired_hosts"];
+    let chi2 = q_from_str(&host.measures["chi2.hi"]).unwrap();
+    assert!(chi2 > q_int(5) && chi2 < q_int(6));
+}
