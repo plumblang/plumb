@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
 ### CLI & Receipts
 
 - **Angle units add no audit literals:** the π inside an angle unit such as `deg`, `arcsec` or `rad` is no longer charged as a numeric literal in an audit's `complexity`, so `37 deg` costs the same one literal as `37`.
@@ -69,7 +71,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ### Distribution
 
-- **No more crates.io releases:** Plumb is no longer published to crates.io, and `plumb-lang 0.2.0` is the last version there. Install the `plumb` binary with the shell or PowerShell installer, Homebrew, Scoop, npm, or the archives on the GitHub Release; the VS Code extension is unchanged.
+- **No more crates.io releases:** Plumb is no longer distributed on crates.io (earlier `plumb-lang` releases have been yanked). Install the `plumb` binary with the shell or PowerShell installer, Homebrew, Scoop, npm, or the archives on the GitHub Release; the VS Code extension is unchanged.
 
 ## [0.2.0] - 2026-12-05
 
