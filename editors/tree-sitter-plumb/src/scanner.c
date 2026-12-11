@@ -15,15 +15,18 @@ enum Token {
 static bool digit(int32_t ch) { return ch >= '0' && ch <= '9'; }
 
 static bool word_char(int32_t ch) {
-  return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_' ||
-         digit(ch);
+  if (ch < 128)
+    return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_' ||
+           digit(ch);
+  static const wchar_t greek[] = L"αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ";
+  for (size_t i = 0; greek[i]; i++)
+    if (ch == greek[i])
+      return true;
+  return false;
 }
 
 static bool horizontal_space(int32_t ch) {
-  return ch == ' ' || ch == '\t' || ch == '\v' || ch == '\f' || ch == 0x85 ||
-         ch == 0xa0 || ch == 0x1680 || (ch >= 0x2000 && ch <= 0x200a) ||
-         ch == 0x2028 || ch == 0x2029 || ch == 0x202f || ch == 0x205f ||
-         ch == 0x3000;
+  return ch == ' ' || ch == '\t';
 }
 
 static bool whitespace(int32_t ch) {
@@ -33,6 +36,9 @@ static bool whitespace(int32_t ch) {
 static bool scan_word(TSLexer *lexer, char *word, size_t capacity) {
   size_t length = 0;
   while (word_char(lexer->lookahead) && length < capacity - 1) {
+    // Every unit and contextual word is ASCII. Never truncate a Greek letter.
+    if (lexer->lookahead >= 128)
+      return false;
     word[length++] = (char)lexer->lookahead;
     lexer->advance(lexer, false);
   }

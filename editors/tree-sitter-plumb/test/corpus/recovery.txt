@@ -83,3 +83,30 @@ def complete = "complete\n"
     name: (identifier)
     body: (string
       (escape_sequence))))
+
+==================
+Greek letters cannot name a module
+:error
+==================
+
+import local.Ω
+
+---
+
+==================
+The ohm sign is not Greek omega
+:error
+==================
+
+def Ω_m = 1
+
+---
+
+==================
+Mixed letters require a subscript separator
+:error
+==================
+
+def ρressure = 0
+
+---

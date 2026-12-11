@@ -1,0 +1,12 @@
+def ρ(α, θ) = α + θ
+--  ^ function
+--    ^ variable.parameter
+--       ^ variable.parameter
+--            ^ variable
+def Ω_m = ρ(θ = 1, α = 3)
+--  ^^^ function
+--        ^ function
+--          ^ property
+def resistance = 1 Ohm * Ω
+--                 ^^^ type
+--                       ^ variable

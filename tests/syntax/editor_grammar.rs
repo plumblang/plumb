@@ -1,4 +1,4 @@
-use plumb::syntax::lexer::Kw;
+use plumb::syntax::lexer::{Kw, MATH_LETTERS};
 use plumb::syntax::resolve::std_units;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -100,6 +100,46 @@ fn grammar_highlights_every_keyword_and_contextual_word() {
         .chain(CLAUSE_WORDS.iter().chain(SELECT_WORDS).copied());
     let missing: Vec<&str> = expected.filter(|w| !highlighted.contains(*w)).collect();
     assert!(missing.is_empty(), "grammar never mentions {missing:?}");
+}
+
+#[test]
+fn editor_identifier_alphabets_match_the_compiler() {
+    let letters: String = MATH_LETTERS.iter().map(|&(_, letter)| letter).collect();
+    let tree: Value = serde_json::from_str(include_str!(
+        "../../editors/tree-sitter-plumb/src/grammar.json"
+    ))
+    .unwrap();
+    let identifier = tree["rules"]["identifier"]["value"].as_str().unwrap();
+    assert!(identifier.contains(&format!("[{letters}]")));
+    assert!(SCANNER.contains(&format!("L\"{letters}\"")));
+
+    let config: Value = serde_json::from_str(include_str!(
+        "../../editors/vscode/language-configuration.json"
+    ))
+    .unwrap();
+    let word = config["wordPattern"].as_str().unwrap();
+    let ranges = letters
+        .replace("αβγδεζηθικλμνξ", "α-ξ")
+        .replace("στυφχψω", "σ-ω");
+    let name = format!("[A-Za-z_{ranges}][A-Za-z0-9_{ranges}]*");
+    assert!(word.contains(&name));
+    let grammar = grammar();
+    let rules = &grammar["repository"];
+    for (rule, field) in [
+        ("def-decl", "begin"),
+        ("theory-param", "begin"),
+        ("member", "match"),
+        ("call", "match"),
+        ("named-arg", "match"),
+    ] {
+        assert!(
+            rules[rule][field].as_str().unwrap().contains(&name),
+            "{rule}"
+        );
+    }
+    for rule in ["import", "unit-decl"] {
+        assert!(rules[rule]["begin"].as_str().unwrap().is_ascii());
+    }
 }
 
 fn assert_known_units<'a>(context: &str, symbols: impl Iterator<Item = &'a str>) {

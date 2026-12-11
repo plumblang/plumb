@@ -5,6 +5,9 @@ const arrow = choice('->', '→');
 const fatArrow = choice('=>', '⇒');
 const inWord = choice('in', '∈');
 const lessEqual = choice('<=', '≤');
+const greek = '[αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ]';
+const subscript = `_(?:[A-Za-z0-9]*|${greek}[0-9]*)`;
+const identifier = new RegExp(`(?:[A-Za-z][A-Za-z0-9]*|${greek}[0-9]*|${subscript})(?:${subscript})*|∞`);
 const path = ($, head) => seq(head, repeat(seq('.', field('segment', choice(
   $.identifier, alias(choice('∀', '∃', '∈'), $.identifier),
 )))));
@@ -12,7 +15,7 @@ const path = ($, head) => seq(head, repeat(seq('.', field('segment', choice(
 module.exports = grammar({
   name: 'plumb',
   word: $ => $.identifier,
-  extras: $ => [/\s|\p{White_Space}/, $.comment],
+  extras: $ => [/[ \t\r\n]/, $.comment],
 
   externals: $ => [
     $._quantity_unit,
@@ -48,7 +51,7 @@ module.exports = grammar({
     ),
 
     import_declaration: $ => seq(
-      'import', field('module', $.path), optional(parens(list($.import_item))),
+      'import', field('module', alias($._ascii_path, $.path)), optional(parens(list($.import_item))),
     ),
     import_item: $ => seq(field('name', $.path), optional(seq('as', field('alias', $.identifier)))),
 
@@ -279,7 +282,7 @@ module.exports = grammar({
       seq(field('method', $.identifier), optional($.string)),
     )),
     lean_theorem: $ => seq(
-      'theorem', field('theorem', $.path), 'from', 'lake', field('project', $.string), 'module', field('module', $.path),
+      'theorem', field('theorem', alias($._ascii_path, $.path)), 'from', 'lake', field('project', $.string), 'module', field('module', alias($._ascii_path, $.path)),
     ),
 
     scope_declaration: $ => seq('scope', field('name', $.path), block(repeat(choice(
@@ -420,7 +423,12 @@ module.exports = grammar({
     )),
 
     path: $ => path($, choice($.identifier, alias('lookup', $.identifier))),
-    identifier: _ => /[A-Za-z_][A-Za-z_0-9]*|∞/,
+    _ascii_path: $ => seq(
+      alias($._ascii_name, $.identifier),
+      repeat(seq('.', field('segment', alias($._ascii_name, $.identifier)))),
+    ),
+    _ascii_name: _ => /[A-Za-z_][A-Za-z_0-9]*/,
+    identifier: _ => identifier,
     quantity: $ => seq($.number, field('unit', alias($._quantity_unit, $.unit))),
     number: _ => /[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?/,
     _integer: _ => /[0-9]+/,

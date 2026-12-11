@@ -357,3 +357,69 @@ claim low: x >= 0 m
           unit: (unit))))
     (method_clause
       method: (identifier))))
+
+==================
+Greek names, arguments and units
+==================
+
+import local.data (θ as α)
+def ρ(Ω_m, θ) = Ω_m + α * θ
+def σ8 = ρ(θ = 1, Ω_m = model.Ω_Λ)
+def H_α = 1 Ohm * Ω
+def μ = 2 um / m_θ
+
+---
+
+(source_file
+  (import_declaration
+    module: (path
+      (identifier)
+      segment: (identifier))
+    (import_item
+      name: (path
+        (identifier))
+      alias: (identifier)))
+  (definition
+    name: (identifier)
+    (parameters
+      (parameter
+        name: (identifier))
+      (parameter
+        name: (identifier)))
+    body: (binary_expression
+      left: (path
+        (identifier))
+      right: (binary_expression
+        left: (path
+          (identifier))
+        right: (path
+          (identifier)))))
+  (definition
+    name: (identifier)
+    body: (call_expression
+      function: (path
+        (identifier))
+      (named_argument
+        name: (identifier)
+        value: (number))
+      (named_argument
+        name: (identifier)
+        value: (path
+          (identifier)
+          segment: (identifier)))))
+  (definition
+    name: (identifier)
+    body: (binary_expression
+      left: (quantity
+        (number)
+        unit: (unit))
+      right: (path
+        (identifier))))
+  (definition
+    name: (identifier)
+    body: (binary_expression
+      left: (quantity
+        (number)
+        unit: (unit))
+      right: (path
+        (identifier)))))
