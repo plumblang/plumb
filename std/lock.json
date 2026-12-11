@@ -1026,10 +1026,10 @@
     },
     "std.condensed.elastic_sto": {
       "path": "condensed/elastic_sto.plumb",
-      "sha256": "f1a549d4e41b2c43e7d6eb8b6c4f860eed529ec89cea48889c25f692c04ee8cc",
-      "byte_length": 7181,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "26960b8395ee390dbbfae2c3c0cb0ea33a258dd0ac435ebd97cce81e6ccc2549",
+      "byte_length": 7807,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [],
       "artifacts": []
     },

@@ -119,12 +119,30 @@ theory wachtman_cubic_echoes {
   predict sto_echo.off_axis_slow_quasi_transverse = wachtman_off_axis_echo(c11, c12, c44, 120 deg)
 }
 
+assumption stat.wachtman_110_fixed: StatisticalModel
+    "Condition on the three measured [110] transit-time centres when predicting the other cut. Only the held-out echo error contributes to each score."
+
+def wachtman_110_nominal_t1 =
+    wachtman_110_t1
+    fixed from wachtman_110_longitudinal
+    assuming stat.wachtman_110_fixed
+
+def wachtman_110_nominal_t2 =
+    wachtman_110_t2
+    fixed from wachtman_110_transverse_001
+    assuming stat.wachtman_110_fixed
+
+def wachtman_110_nominal_t3 =
+    wachtman_110_t3
+    fixed from wachtman_110_transverse_in_plane
+    assuming stat.wachtman_110_fixed
+
 -- Eqs. (104)–(106) evaluated from the [110] echo times alone.
-def wachtman_110_x1: Pa = wachtman_110_modal_stiffness(wachtman_110_t1)
+def wachtman_110_x1: Pa = wachtman_110_modal_stiffness(wachtman_110_nominal_t1)
 
-def wachtman_110_x2: Pa = wachtman_110_modal_stiffness(wachtman_110_t2)
+def wachtman_110_x2: Pa = wachtman_110_modal_stiffness(wachtman_110_nominal_t2)
 
-def wachtman_110_x3: Pa = wachtman_110_modal_stiffness(wachtman_110_t3)
+def wachtman_110_x3: Pa = wachtman_110_modal_stiffness(wachtman_110_nominal_t3)
 
 def wachtman_110_c11: Pa = wachtman_110_x1 - wachtman_110_x2 + wachtman_110_x3
 
