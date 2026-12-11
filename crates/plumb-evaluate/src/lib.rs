@@ -1,5 +1,6 @@
 pub mod claims;
 pub mod compare;
+pub mod diff;
 pub mod graph;
 pub mod lean;
 pub mod ledger;

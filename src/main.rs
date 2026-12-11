@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod lineage;
+mod receipts;
 mod serve;
 
 #[derive(Subcommand)]
@@ -260,7 +261,7 @@ enum Commands {
     #[command(about = "Serve the Plumb Language Server Protocol over stdio")]
     Lsp,
     #[command(
-        about = "Answer check, audit, goals, axioms and show requests as JSON lines over stdio, keeping checked modules warm"
+        about = "Answer check, audit, goals, axioms, show and diff requests as JSON lines over stdio, keeping checked modules warm"
     )]
     Serve {
         #[arg(long, hide = true)]
@@ -465,6 +466,8 @@ enum Commands {
         /// Path to the right `receipt.json`.
         right: PathBuf,
     },
+    /// Show scientific and provenance changes between receipts. Use compare for comparability.
+    Diff(receipts::Diff),
     #[command(about = "Inspect a Lean goal or create its proof source")]
     Lean {
         #[command(subcommand)]
@@ -888,6 +891,7 @@ fn dispatch(cli: Cli) -> Result<(), CliError> {
             }
             Ok(())
         }
+        Commands::Diff(args) => receipts::diff(cli.json, args, &mut Out::Stdout),
         Commands::Compare { left, right } => {
             let verdicts =
                 run_compare(&left, &right).map_err(|e| (e.exit_code(), e.to_string()))?;

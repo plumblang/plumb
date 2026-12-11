@@ -25,6 +25,7 @@ mod oracle_self;
 mod provenance;
 mod purity;
 mod quartic_emg_magnitude;
+mod receipt_tools;
 mod receipts;
 mod runner;
 mod scalar_origins;

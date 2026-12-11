@@ -1335,6 +1335,20 @@ pub fn run_compare(
     Ok(compare_receipts(&left, &right))
 }
 
+fn read_attempt(path: &Path) -> Result<Receipt, RunnerError> {
+    if path.is_dir() {
+        load_receipt(&path.join("receipt.json"))
+    } else {
+        load_receipt(path)
+    }
+}
+
+pub fn run_diff(old: &Path, new: &Path) -> Result<plumb_evaluate::diff::ReceiptDiff, RunnerError> {
+    let old = read_attempt(old)?;
+    let new = read_attempt(new)?;
+    Ok(plumb_evaluate::diff::diff_receipts(&old, &new)?)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ParityReport {
