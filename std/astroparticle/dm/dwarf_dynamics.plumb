@@ -17,7 +17,7 @@ roles ddo154 {
   disk_ml "Stellar mass-to-light ratio in solar units at 3.6 micrometres."
   halo_scale_radius: kpc "NFW scale radius or pseudo-isothermal core radius."
   halo_speed_squared: km^2/s^2 "Halo contribution to the radial circular speed squared."
-  circular_speed: km/s
+  circular_speed(ratio: ddo154.scaled_ring): km/s
       "Model speed expressed in the catalogue's deprojected and pressure-corrected convention."
 }
 
@@ -55,6 +55,7 @@ def ddo154_sparc_distance = 4.04 Mpc
 artifact ddo154_ring_axes: Axes
   from "data/dm_ddo154_little_things.axes.json"
   rows 55
+  coordinates (ratio: ddo154.scaled_ring from "R/R0.3")
 
 artifact ddo154_ring_coordinates: Table[kpc, km/s, Dimensionless, Dimensionless, Dimensionless]
   from "data/dm_ddo154_little_things.table.json"
