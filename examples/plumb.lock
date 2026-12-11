@@ -3128,10 +3128,10 @@
     },
     "weak.nuclear_form_factors": {
       "path": "weak/nuclear_form_factors.plumb",
-      "sha256": "afdafd35272ae1155e4de95ee1560253b5ba46c2123aebfb39e6705baef87b28",
-      "byte_length": 5547,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "b8f2fffb4cb3d40e5501746c4a4aeccbf804528f912d2798d615ad3129408b19",
+      "byte_length": 5521,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.weak.nuclear_form_factors",
         "std.astroparticle.neutron_star_matter"

@@ -64,7 +64,7 @@ claim crex_plane_wave_central_value: 2864e-9 < crex_born_asymmetry < 2865e-9
 theory crex_fixed_summaries {
   assume calibration.crex_asymmetry
   predict ew.crex_asymmetry = 2668e-9
-  predict ew.crex_weak_form_factor = crex_weak_form_factor_central
+  predict ew.crex_weak_form_factor = 0.1
   predict ew.crex_neutron_skin = 0.121 * femtometre
 }
 
