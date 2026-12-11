@@ -374,6 +374,75 @@ pub struct Complexity {
     pub price: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitMetric {
+    Price,
+    FreeParameters,
+}
+
+impl LimitMetric {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Price => "price",
+            Self::FreeParameters => "free_parameters",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StudyLimit {
+    pub scope: ScopeId,
+    pub metric: LimitMetric,
+    pub maximum: usize,
+    pub actual: usize,
+}
+
+impl StudyLimit {
+    pub fn exceeded(&self) -> bool {
+        self.actual > self.maximum
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdmissionStatus {
+    NotApplicable,
+    WithinLimits,
+    Rejected,
+}
+
+impl AdmissionStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NotApplicable => "not_applicable",
+            Self::WithinLimits => "within_limits",
+            Self::Rejected => "rejected",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StudyAdmission {
+    pub status: AdmissionStatus,
+    pub limits: Vec<StudyLimit>,
+}
+
+impl StudyAdmission {
+    pub fn assess(limits: Vec<StudyLimit>) -> Self {
+        let status = if limits.is_empty() {
+            AdmissionStatus::NotApplicable
+        } else if limits.iter().any(StudyLimit::exceeded) {
+            AdmissionStatus::Rejected
+        } else {
+            AdmissionStatus::WithinLimits
+        };
+        Self { status, limits }
+    }
+}
+
 /// Candidate parameters that only the baseline's conflict-core observations constrain.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -401,13 +470,12 @@ pub struct AuditSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub experiment: Option<ExperimentRecord>,
     pub status: AuditStatus,
-    /// Further statuses the scope's findings or policies support, in precedence order after `status`.
+    /// Further scientific statuses, in precedence order after `status`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secondary_statuses: Vec<AuditStatus>,
     pub next_action: NextAction,
     pub complexity: Complexity,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub exceeded_limits: Vec<String>,
+    pub study_admission: StudyAdmission,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unused_parameters: Vec<String>,
     /// Conditioning requirements that block a scope block with no superseding observation.

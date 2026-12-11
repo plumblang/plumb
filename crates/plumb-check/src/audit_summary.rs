@@ -4,8 +4,8 @@ use super::audit::{
 };
 use crate::module_cache::ReplaySession;
 use plumb_domain::{
-    Accommodation, AuditStatus, AuditSummary, Complexity, Disposition, Finding, NextAction,
-    Outcome, RefusalReason,
+    Accommodation, AuditStatus, AuditSummary, Complexity, Disposition, Finding, LimitMetric,
+    NextAction, Outcome, RefusalReason, StudyAdmission, StudyLimit,
 };
 use plumb_evaluate::claims::{collect_non_structural_terms, effective_parameters};
 use plumb_evaluate::compare::{
@@ -1282,7 +1282,7 @@ pub(super) fn summarize(
     };
     let complexity = price(scope, baseline, primary_free_parameters);
     let mut assessed = Vec::new();
-    let mut exceeded_limits = Vec::new();
+    let mut limits = Vec::new();
     for member in p.active_scopes() {
         let primary = member.name == scope.name;
         let companion_complexity;
@@ -1302,19 +1302,21 @@ pub(super) fn summarize(
             if let Some(id) = member.obligation_id(&entry.node) {
                 assessed.push(&findings[&id]);
             } else if let ScopeEntry::Policy(policy) = &entry.node {
-                let exceeded = match policy {
-                    ScopePolicy::Price(max) => own_complexity.price > *max,
-                    ScopePolicy::FreeParameters(max) => own_complexity.free_parameters > *max,
-                    _ => false,
+                let (metric, maximum, actual) = match policy {
+                    ScopePolicy::Price(max) => (LimitMetric::Price, *max, own_complexity.price),
+                    ScopePolicy::FreeParameters(max) => (
+                        LimitMetric::FreeParameters,
+                        *max,
+                        own_complexity.free_parameters,
+                    ),
+                    _ => continue,
                 };
-                if exceeded {
-                    let limit = policy.text();
-                    exceeded_limits.push(if primary {
-                        limit
-                    } else {
-                        format!("{}: {limit}", member.name)
-                    });
-                }
+                limits.push(StudyLimit {
+                    scope: member.name.clone(),
+                    metric,
+                    maximum,
+                    actual,
+                });
             }
         }
         for gate in ["global_joint", "q_dmap", "shared_witness"] {
@@ -1364,9 +1366,7 @@ pub(super) fn summarize(
         || has("out_of_scope")
         || assessed.is_empty()
         || has_joint_excluded;
-    let unaffected = !exceeded_limits.is_empty()
-        || has("non_identifiable")
-        || (!unused_parameters.is_empty() && has("compared"));
+    let unaffected = has("non_identifiable") || (!unused_parameters.is_empty() && has("compared"));
     let mut statuses = [
         (has("conflict"), AuditStatus::Contradicted),
         (incomplete, AuditStatus::Incomplete),
@@ -1459,7 +1459,7 @@ pub(super) fn summarize(
         next_action,
         complexity,
         unused_parameters,
-        exceeded_limits,
+        study_admission: StudyAdmission::assess(limits),
         unsatisfied_conditioning,
         fixed_parameters: audit.fixed.cloned().unwrap_or_default(),
         accommodation,

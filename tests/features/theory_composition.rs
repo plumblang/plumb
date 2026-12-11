@@ -1,5 +1,5 @@
 use plumb::check::{MemoryStore, Report, audit_with_modules, check_with_modules, elaborate};
-use plumb::domain::{AssumptionKind, AuditStatus, Disposition, RefusalReason};
+use plumb::domain::{AdmissionStatus, AssumptionKind, AuditStatus, Disposition, RefusalReason};
 use plumb::evaluate::lean;
 use plumb::syntax::{
     diag::Code,
@@ -1848,7 +1848,8 @@ fn pricing_ignores_grants_from_a_baseline_rule_with_an_unsatisfied_requirement()
     let report = audit(candidate, &referee.replace(" requires sci.q", ""));
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.complexity.dropped_assumptions, 1);
-    assert_eq!(summary.status, AuditStatus::Unaffected);
+    assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
+    assert_eq!(summary.status, AuditStatus::Consistent);
 }
 
 #[test]
@@ -2057,7 +2058,12 @@ scope referee {
         assert_eq!(finding.measures["chi2_min.lo"], "0", "{extension}");
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.dropped_assumptions, 1, "{extension}");
-        assert_eq!(summary.status, AuditStatus::Unaffected, "{extension}");
+        assert_eq!(
+            summary.study_admission.status,
+            AdmissionStatus::Rejected,
+            "{extension}"
+        );
+        assert_eq!(summary.status, AuditStatus::Consistent, "{extension}");
     }
 }
 
@@ -2081,7 +2087,8 @@ fn shadowing_a_rule_that_grants_a_routing_premise_costs_one() {
         assert_eq!(finding.measures["chi2_min.lo"], "0");
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.dropped_assumptions, 1);
-        assert_eq!(summary.status, AuditStatus::Unaffected);
+        assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
+        assert_eq!(summary.status, AuditStatus::Consistent);
     }
 }
 
@@ -2099,14 +2106,15 @@ fn a_sibling_block_does_not_exclude_carried_ontology_from_pricing() {
     );
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.complexity.dropped_assumptions, 1);
-    assert_eq!(summary.status, AuditStatus::Unaffected);
+    assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
+    assert_eq!(summary.status, AuditStatus::Consistent);
 }
 
 #[test]
 fn shadowing_a_rule_costs_only_grants_inside_its_numeric_domain() {
-    for (raw, dropped, status) in [
-        (1, 0, AuditStatus::Consistent),
-        (3, 1, AuditStatus::Unaffected),
+    for (raw, dropped, admission) in [
+        (1, 0, AdmissionStatus::WithinLimits),
+        (3, 1, AdmissionStatus::Rejected),
     ] {
         let scope = ROUTED_SCOPE
             .replace("raw_data : demo.raw = 10", "raw_data : demo.raw = 1")
@@ -2121,7 +2129,8 @@ fn shadowing_a_rule_costs_only_grants_inside_its_numeric_domain() {
         );
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.dropped_assumptions, dropped);
-        assert_eq!(summary.status, status);
+        assert_eq!(summary.study_admission.status, admission);
+        assert_eq!(summary.status, AuditStatus::Consistent);
     }
 }
 
@@ -2148,7 +2157,8 @@ fn competing_rules_cannot_jointly_replace_a_prediction_granting_both_premises() 
     );
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.complexity.dropped_assumptions, 2);
-    assert_eq!(summary.status, AuditStatus::Unaffected);
+    assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
+    assert_eq!(summary.status, AuditStatus::Consistent);
 }
 
 #[test]
@@ -2231,7 +2241,8 @@ theory proposal extends baseline {
     );
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.complexity.dropped_assumptions, 1);
-    assert_eq!(summary.status, AuditStatus::Unaffected);
+    assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
+    assert_eq!(summary.status, AuditStatus::Consistent);
 }
 
 #[test]
@@ -2452,12 +2463,13 @@ fn rule_guards_read_the_parameter_box_when_routing_and_pricing() {
             usize::from(inside),
             "{prediction}"
         );
-        let status = if inside {
-            AuditStatus::Unaffected
+        let admission = if inside {
+            AdmissionStatus::Rejected
         } else {
-            AuditStatus::Consistent
+            AdmissionStatus::WithinLimits
         };
-        assert_eq!(summary.status, status, "{prediction}");
+        assert_eq!(summary.study_admission.status, admission, "{prediction}");
+        assert_eq!(summary.status, AuditStatus::Consistent, "{prediction}");
     }
 }
 
@@ -2533,7 +2545,12 @@ role demo.spare : Dimensionless"#,
         );
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.dropped_assumptions, 1, "{grant}");
-        assert_eq!(summary.status, AuditStatus::Unaffected, "{grant}");
+        assert_eq!(
+            summary.study_admission.status,
+            AdmissionStatus::Rejected,
+            "{grant}"
+        );
+        assert_eq!(summary.status, AuditStatus::Consistent, "{grant}");
     }
 }
 
@@ -2584,7 +2601,12 @@ scope referee {
         );
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.dropped_assumptions, 1, "{extra}");
-        assert_eq!(summary.status, AuditStatus::Unaffected, "{extra}");
+        assert_eq!(
+            summary.study_admission.status,
+            AdmissionStatus::Rejected,
+            "{extra}"
+        );
+        assert_eq!(summary.status, AuditStatus::Consistent, "{extra}");
 
         let report = audit(
             "import referee\ntheory proposal extends baseline { predict demo.a = 1 predict demo.b = 1 predict demo.spare = 1 }",

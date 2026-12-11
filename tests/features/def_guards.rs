@@ -650,8 +650,12 @@ theory candidate {{
             );
             let summary = audit_candidate(&source, "limit price <= 1");
             assert_eq!(summary.complexity.numeric_literals, 1, "{guard}");
-            assert_eq!(summary.exceeded_limits, ["limit price <= 1"]);
-            assert_eq!(summary.status, plumb::domain::AuditStatus::Unaffected);
+            assert_eq!(
+                summary.study_admission.status,
+                plumb::domain::AdmissionStatus::Rejected
+            );
+            assert_eq!(summary.study_admission.limits[0].maximum, 1);
+            assert_eq!(summary.status, plumb::domain::AuditStatus::Consistent);
         }
     }
 }

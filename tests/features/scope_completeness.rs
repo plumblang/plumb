@@ -1,7 +1,9 @@
 use plumb::check::{
     MemoryStore, Report, audit_with_modules, check_with_modules, parity_point_with_modules,
 };
-use plumb::domain::{AuditStatus, ExecutionState, RefusalReason};
+use plumb::domain::{
+    AdmissionStatus, AuditStatus, ExecutionState, LimitMetric, RefusalReason, StudyLimit,
+};
 use plumb::evaluate::num::{Q, q_canonical, q_from_str, q_int};
 use plumb::evidence::{ReceiptMetadata, build_receipt};
 use plumb::syntax::diag::Code;
@@ -1557,7 +1559,7 @@ scope companion {
     let report = run(library, theory);
     assert_eq!(
         status(&report),
-        AuditStatus::Unaffected,
+        AuditStatus::Consistent,
         "{:?}",
         report.findings
     );
@@ -1570,9 +1572,21 @@ scope companion {
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.complexity.dropped_assumptions, 1);
     assert_eq!(summary.complexity.price, 2);
+    assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
     assert_eq!(
-        summary.exceeded_limits,
-        ["companion: limit free_parameters <= 0"]
+        summary
+            .study_admission
+            .limits
+            .iter()
+            .filter(|l| l.exceeded())
+            .cloned()
+            .collect::<Vec<_>>(),
+        [StudyLimit {
+            scope: "companion".into(),
+            metric: LimitMetric::FreeParameters,
+            maximum: 0,
+            actual: 1
+        }]
     );
 
     let permitted = run(
@@ -1623,7 +1637,7 @@ scope third {
 "#;
     let proposal = "theory proposal { assume regime.p predict r = 1 }";
     let report = run(library, proposal);
-    assert_eq!(status(&report), AuditStatus::Unaffected);
+    assert_eq!(status(&report), AuditStatus::Consistent);
     assert_eq!(
         report.findings["frozen::shared_witness"]
             .disposition
@@ -1632,9 +1646,15 @@ scope third {
     );
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.complexity.price, 0);
+    assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
     assert_eq!(
-        summary.exceeded_limits,
-        ["companion: limit price <= 0", "third: limit price <= 0"]
+        summary.study_admission.limits,
+        ["companion", "third"].map(|scope| StudyLimit {
+            scope: scope.into(),
+            metric: LimitMetric::Price,
+            maximum: 0,
+            actual: 1
+        })
     );
 }
 
@@ -1659,12 +1679,24 @@ scope companion {
 "#;
     let proposal = "theory proposal extends reference {}";
     let report = run(library, proposal);
-    assert_eq!(status(&report), AuditStatus::Unaffected);
+    assert_eq!(status(&report), AuditStatus::Consistent);
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.complexity.free_parameters, 0);
+    assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
     assert_eq!(
-        summary.exceeded_limits,
-        ["companion: limit free_parameters <= 0"]
+        summary
+            .study_admission
+            .limits
+            .iter()
+            .filter(|l| l.exceeded())
+            .cloned()
+            .collect::<Vec<_>>(),
+        [StudyLimit {
+            scope: "companion".into(),
+            metric: LimitMetric::FreeParameters,
+            maximum: 0,
+            actual: 1
+        }]
     );
 
     let allowed = run(
@@ -1672,7 +1704,10 @@ scope companion {
         proposal,
     );
     assert_eq!(status(&allowed), AuditStatus::Consistent);
-    assert!(allowed.audit_summary.unwrap().exceeded_limits.is_empty());
+    assert_eq!(
+        allowed.audit_summary.unwrap().study_admission.status,
+        AdmissionStatus::WithinLimits
+    );
 }
 
 #[test]
@@ -2143,7 +2178,10 @@ fn a_standard_quadrature_rule_costs_nothing_while_typed_rule_constants_are_price
     );
     let summary = standard.audit_summary.unwrap();
     assert_eq!(summary.complexity.numeric_literals, 0);
-    assert!(summary.exceeded_limits.is_empty());
+    assert_eq!(
+        summary.study_admission.status,
+        AdmissionStatus::WithinLimits
+    );
 
     let typed = [
         ("0.960289856497536", "0.101228536290376"),
@@ -2159,7 +2197,8 @@ fn a_standard_quadrature_rule_costs_nothing_while_typed_rule_constants_are_price
     );
     let summary = written.audit_summary.unwrap();
     assert!(summary.complexity.numeric_literals >= 8, "{summary:?}");
-    assert_eq!(summary.exceeded_limits, ["limit price <= 2"]);
+    assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
+    assert_eq!(summary.study_admission.limits[0].maximum, 2);
 
     // A candidate cannot declare its own copy of the table.
     let table = &rule[rule.find("table ").unwrap()..rule.find("\n\n--").unwrap()];

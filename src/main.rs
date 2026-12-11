@@ -118,6 +118,12 @@ enum DenyStatus {
     SystematicsLimited,
     /// Deny an audit with status `accommodation`.
     Accommodation,
+    /// Deny any failed study limit, including limits in linked scopes.
+    PolicyRejected,
+    /// Deny a study price above its declared maximum.
+    PriceExceeded,
+    /// Deny a study free-parameter count above its declared maximum.
+    FreeParametersExceeded,
 }
 
 impl DenyStatus {
@@ -134,11 +140,14 @@ impl DenyStatus {
             Self::NonIdentifiable => "non_identifiable",
             Self::SystematicsLimited => "systematics_limited",
             Self::Accommodation => "accommodation",
+            Self::PolicyRejected => "policy_rejected",
+            Self::PriceExceeded => "price_exceeded",
+            Self::FreeParametersExceeded => "free_parameters_exceeded",
         }
     }
 
     fn matches(self, report: &plumb::check::Report) -> bool {
-        use plumb::domain::AuditStatus;
+        use plumb::domain::{AdmissionStatus, AuditStatus, LimitMetric};
         let has_finding = |key: &str| {
             report
                 .findings
@@ -148,6 +157,15 @@ impl DenyStatus {
         let has_audit = |want: AuditStatus| {
             report.audit_summary.as_ref().is_some_and(|summary| {
                 summary.status == want || summary.secondary_statuses.contains(&want)
+            })
+        };
+        let admission = report.audit_summary.as_ref().map(|s| &s.study_admission);
+        let exceeded = |metric| {
+            admission.is_some_and(|study| {
+                study
+                    .limits
+                    .iter()
+                    .any(|limit| limit.metric == metric && limit.exceeded())
             })
         };
         match self {
@@ -164,6 +182,11 @@ impl DenyStatus {
                 has_finding("systematics_limited") || has_audit(AuditStatus::SystematicsLimited)
             }
             Self::Accommodation => has_audit(AuditStatus::Accommodation),
+            Self::PolicyRejected => {
+                admission.is_some_and(|a| a.status == AdmissionStatus::Rejected)
+            }
+            Self::PriceExceeded => exceeded(LimitMetric::Price),
+            Self::FreeParametersExceeded => exceeded(LimitMetric::FreeParameters),
         }
     }
 }
@@ -202,7 +225,7 @@ struct CheckOptions {
     /// Path to a previous receipt to record as the predecessor.
     #[arg(long)]
     parent: Option<PathBuf>,
-    /// Exit with code 1 if a finding or audit status matches (repeatable).
+    /// Exit with code 1 if a finding, scientific status or study limit matches (repeatable).
     #[arg(long, value_enum)]
     deny: Vec<DenyStatus>,
 }

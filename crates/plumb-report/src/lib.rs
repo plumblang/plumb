@@ -1,8 +1,28 @@
 use plumb_domain::verdict::{BackendPoint, BackendQuantity};
 use plumb_domain::{
     AssumptionKind, AuditBody, AxiomReport, ComparisonVerdict, DischargedBy, Disposition, Finding,
-    GoalKind, OpenGoal, Outcome, Receipt,
+    GoalKind, OpenGoal, Outcome, Receipt, StudyAdmission,
 };
+
+fn write_admission(out: &mut String, admission: &StudyAdmission, markdown: bool) {
+    let status = admission.status.as_str();
+    if markdown {
+        out.push_str(&format!("- Study admission `{status}`\n"));
+    } else {
+        out.push_str(&format!("study        {status}\n"));
+    }
+    for limit in &admission.limits {
+        let indent = if markdown { "  - " } else { "             " };
+        let result = if limit.exceeded() { "exceeded" } else { "met" };
+        out.push_str(&format!(
+            "{indent}{}  {} <= {}  actual={}  {result}\n",
+            limit.scope,
+            limit.metric.as_str(),
+            limit.maximum,
+            limit.actual
+        ));
+    }
+}
 
 pub fn render_terminal_summary(body: &AuditBody) -> String {
     render_summary_with_header(
@@ -81,12 +101,7 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
                     .join(", ")
             ));
         }
-        if !summary.exceeded_limits.is_empty() {
-            out.push_str(&format!(
-                "limits exceeded: {}\n",
-                summary.exceeded_limits.join(", ")
-            ));
-        }
+        write_admission(&mut out, &summary.study_admission, false);
         if !summary.unused_parameters.is_empty() {
             out.push_str(&format!(
                 "unused parameters: {}\n",
@@ -670,12 +685,7 @@ pub fn render_markdown(receipt: &Receipt) -> String {
                     .join(", ")
             ));
         }
-        if !summary.exceeded_limits.is_empty() {
-            out.push_str(&format!(
-                "- Limits Exceeded: {}\n",
-                summary.exceeded_limits.join(", ")
-            ));
-        }
+        write_admission(&mut out, &summary.study_admission, true);
         if !summary.unused_parameters.is_empty() {
             out.push_str(&format!(
                 "- Unused Parameters: {}\n",

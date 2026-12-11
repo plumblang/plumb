@@ -367,6 +367,46 @@ fn serve_never_carries_upstream_results_between_importers() {
 }
 
 #[test]
+fn serve_and_cli_enforce_study_admission_without_changing_the_result() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("ws");
+    let std = root.join("std");
+    fs::create_dir_all(&std).unwrap();
+    fs::write(std.join("referee.plumb"), "role signal\nmeasurement datum: signal = 0 +- 1\nscope frozen { limit price <= 1, free_parameters <= 1\n check probe: datum accept chi2 <= 1 }").unwrap();
+    lock_dir(&std).unwrap();
+    fs::write(root.join("candidate.plumb"), "import std.referee\ntheory proposal { x in [-1, 1] predict signal = 3 * x }\naudit proposal against frozen\n").unwrap();
+    let mut session = Session::start(&root, &tmp.path().join("cache"));
+    let mut id = 0;
+    for method in ["check", "audit"] {
+        let expected = cli(
+            &root,
+            &tmp.path().join("cli-cache"),
+            &[method, "--std", "std", "candidate.plumb"],
+        );
+        assert_eq!(
+            expected["audit_summary"]["status"], "consistent",
+            "{expected}"
+        );
+        for (filter, code) in [
+            ("policy_rejected", 1),
+            ("price_exceeded", 1),
+            ("free_parameters_exceeded", 0),
+            ("unaffected", 0),
+        ] {
+            id += 1;
+            let response = session.call(
+                id,
+                method,
+                json!({"target": "candidate.plumb", "std": "std", "deny": [filter]}),
+            );
+            assert_eq!(response["exit_code"], code, "{response}");
+            assert_eq!(response["result"], expected);
+        }
+    }
+    session.finish();
+}
+
+#[test]
 fn serve_checks_a_point_parameter_box_and_keeps_serving() {
     let tmp = tempdir().unwrap();
     let root = tmp.path().join("ws");

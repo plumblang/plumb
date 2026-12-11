@@ -1,5 +1,5 @@
 use plumb::check::{MemoryStore, Report, audit_with_modules, check, check_with_modules};
-use plumb::domain::{AuditStatus, Disposition, RefusalReason};
+use plumb::domain::{AdmissionStatus, AuditStatus, Disposition, RefusalReason};
 use plumb::evidence::sha256_hex;
 use plumb::report::render_terminal_summary;
 use plumb::syntax::diag::{Code, Severity};
@@ -146,17 +146,17 @@ scope frozen {
         (
             "variant proposal of base { free rate in [0, 2] }",
             1,
-            AuditStatus::Unaffected,
+            AuditStatus::Consistent,
         ),
         (
             "theory proposal extends base { rate in [0, 2] }",
             1,
-            AuditStatus::Unaffected,
+            AuditStatus::Consistent,
         ),
         (
             "variant wide of base { free rate in [0, 2] } theory proposal extends wide { rate in [0, 2] }",
             1,
-            AuditStatus::Unaffected,
+            AuditStatus::Consistent,
         ),
         (
             "theory proposal extends base {}",
@@ -176,6 +176,15 @@ scope frozen {
     ] {
         let summary = audit(referee, proposal).audit_summary.unwrap();
         assert_eq!(summary.complexity.free_parameters, price, "{proposal}");
+        assert_eq!(
+            summary.study_admission.status,
+            if price == 0 {
+                AdmissionStatus::WithinLimits
+            } else {
+                AdmissionStatus::Rejected
+            },
+            "{proposal}"
+        );
         assert_eq!(summary.status, expected, "{proposal}");
     }
 }
@@ -199,7 +208,8 @@ scope frozen {
     ] {
         let summary = audit(referee, proposal).audit_summary.unwrap();
         assert_eq!(summary.complexity.free_parameters, 1, "{proposal}");
-        assert_eq!(summary.status, AuditStatus::Unaffected, "{proposal}");
+        assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
+        assert_eq!(summary.status, AuditStatus::Consistent, "{proposal}");
     }
 }
 
@@ -617,7 +627,8 @@ scope frozen {
             ),
         );
         let summary = report.audit_summary.unwrap();
-        assert_eq!(summary.status, AuditStatus::Unaffected, "{expr}");
+        assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
+        assert_eq!(summary.status, AuditStatus::Consistent, "{expr}");
         assert_eq!(summary.complexity.numeric_literals, 1, "{expr}");
     }
 }

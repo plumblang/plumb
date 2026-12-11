@@ -1,6 +1,8 @@
 use crate::support::{Rat, fixtures::repo_root};
 use plumb::check::{MemoryStore, Report, audit_with_modules};
-use plumb::domain::{AuditStatus, Disposition, Finding, RefusalReason};
+use plumb::domain::{
+    AdmissionStatus, AuditStatus, Disposition, Finding, LimitMetric, RefusalReason, StudyLimit,
+};
 use plumb::runner::{AuditSelection, RunOptions, lock_dir};
 use plumb::syntax::diag::Severity;
 use plumb::syntax::span::{FileId, SourceFile};
@@ -952,6 +954,140 @@ fn candidate_namespace_applies_to_entries_imports_and_groups() {
 }
 
 #[test]
+fn equivalent_formulas_change_the_price_but_no_scientific_field() {
+    let library = r#"
+role signal
+def triple(z) = 3 * z
+measurement datum: signal = 0 +- 1
+scope frozen {
+  limit price <= 1, free_parameters <= 1
+  check probe: datum accept chi2 <= 1
+}
+"#;
+    for (centre, expected) in [
+        (0, AuditStatus::Consistent),
+        (10, AuditStatus::Contradicted),
+    ] {
+        let library = library.replace("signal = 0", &format!("signal = {centre}"));
+        let audit = |formula| {
+            audit_mem(
+                &library,
+                &format!("theory proposal {{ x in [-1, 1] predict signal = {formula} }}"),
+            )
+        };
+        let direct = audit("3 * x");
+        let helper = audit("triple(x)");
+        let probe = "frozen::probe";
+        assert_eq!(
+            direct.findings[probe].measures,
+            helper.findings[probe].measures
+        );
+        if centre == 0 {
+            assert_eq!(direct.findings[probe].measures["chi2"], "0");
+        }
+        let mut direct = direct.audit_summary.unwrap();
+        let helper = helper.audit_summary.unwrap();
+        assert_eq!(direct.status, expected);
+        assert_eq!(direct.complexity.price, 2);
+        assert_eq!(helper.complexity.price, 1);
+        assert_eq!(direct.study_admission.status, AdmissionStatus::Rejected);
+        assert_eq!(helper.study_admission.status, AdmissionStatus::WithinLimits);
+        direct.study_admission = helper.study_admission.clone();
+        direct.complexity = helper.complexity.clone();
+        assert_eq!(direct, helper);
+    }
+}
+
+#[test]
+fn a_rejected_study_still_tests_the_baseline_and_respects_blockers() {
+    let knob =
+        "theory proposal extends reference { step in [-10, 10] predict local.h0 = H0 + step }";
+    let priced = SURPLUS_LIBRARY.replace(
+        "baseline reference",
+        "baseline reference\n  limit price <= 0, free_parameters <= 0",
+    );
+    let unpriced = audit_mem(SURPLUS_LIBRARY, knob).audit_summary.unwrap();
+    assert_eq!(
+        unpriced.study_admission.status,
+        AdmissionStatus::NotApplicable
+    );
+    let mut rejected = audit_mem(&priced, knob).audit_summary.unwrap();
+    assert_eq!(rejected.status, AuditStatus::Accommodation);
+    assert_eq!(rejected.study_admission.status, AdmissionStatus::Rejected);
+    assert_eq!(rejected.study_admission.limits.len(), 2);
+    assert!(
+        rejected
+            .study_admission
+            .limits
+            .iter()
+            .all(StudyLimit::exceeded)
+    );
+    rejected.study_admission = unpriced.study_admission.clone();
+    assert_eq!(rejected, unpriced);
+
+    let open = priced.replace(
+        "scope frozen {",
+        "scope frozen { open unknown \"No observation\"",
+    );
+    let partial = audit_mem(&open, knob).audit_summary.unwrap();
+    assert_eq!(partial.status, AuditStatus::Incomplete);
+    assert_eq!(partial.study_admission.status, AdmissionStatus::Rejected);
+    assert!(partial.accommodation.is_none());
+    assert!(
+        !partial
+            .secondary_statuses
+            .contains(&AuditStatus::Unaffected)
+    );
+}
+
+#[test]
+fn audit_denies_study_limits_separately_and_preserves_receipts() {
+    for (price, free, denied) in [(1, 1, "price_exceeded"), (2, 0, "free_parameters_exceeded")] {
+        let fixture = Fixture::new(
+            &format!(
+                "role signal\nmeasurement datum: signal = 0 +- 1\nscope frozen {{ limit price <= {price}, free_parameters <= {free}\n check probe: datum accept chi2 <= 1 }}"
+            ),
+            "theory proposal { x in [-1,1] predict signal = 3 * x }",
+        );
+        let normal = fixture.report(&[]);
+        for filter in [
+            "price_exceeded",
+            "free_parameters_exceeded",
+            "unaffected",
+            "policy_rejected",
+        ] {
+            let out = fixture.audit(&["--json", "--deny", filter]);
+            assert_eq!(
+                out.status.code(),
+                Some(i32::from(filter == denied || filter == "policy_rejected")),
+                "{out:?}"
+            );
+            assert_eq!(
+                serde_json::from_slice::<Report>(&out.stdout).unwrap(),
+                normal
+            );
+        }
+        let dir = fixture.dir.path().join("attempt");
+        let out = fixture.audit(&["--deny", "policy_rejected", "--out", dir.to_str().unwrap()]);
+        assert_eq!(out.status.code(), Some(1));
+        let receipt = plumb::runner::load_receipt(&dir.join("receipt.json")).unwrap();
+        assert_eq!(receipt.body.audit_summary, normal.audit_summary);
+        assert!(super::receipts::receipt_matches_schema(
+            &serde_json::to_value(receipt).unwrap()
+        ));
+        for text in [
+            String::from_utf8(out.stdout).unwrap(),
+            fs::read_to_string(dir.join("report.md")).unwrap(),
+        ] {
+            assert!(
+                text.contains("rejected") && text.contains("actual=") && text.contains("exceeded"),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
 fn complexity_and_identifiability_follow_the_candidate_and_evaluated_scope() {
     use plumb::domain::{AuditStatus, NextAction};
     let lib = r#"
@@ -1000,8 +1136,18 @@ theory proposal {
         ),
         candidate,
     );
-    assert_eq!(limited.next_action, NextAction::ReduceFreedom);
-    assert_eq!(limited.exceeded_limits, ["limit price <= 2"]);
+    assert_eq!(limited.status, simple.status);
+    assert_eq!(limited.next_action, simple.next_action);
+    assert_eq!(limited.study_admission.status, AdmissionStatus::Rejected);
+    assert_eq!(
+        limited.study_admission.limits,
+        [StudyLimit {
+            scope: "frozen".into(),
+            metric: LimitMetric::Price,
+            maximum: 2,
+            actual: 3
+        }]
+    );
     let unused = summary(
         &lib.replace("baseline reference", "limit free_parameters <= 1"),
         &candidate.replace(
@@ -1012,7 +1158,16 @@ theory proposal {
     assert_eq!(unused.complexity.free_parameters, 2);
     assert_eq!(unused.status, AuditStatus::Unaffected);
     assert_eq!(unused.unused_parameters, ["fudge"]);
-    assert_eq!(unused.exceeded_limits, ["limit free_parameters <= 1"]);
+    assert_eq!(unused.study_admission.status, AdmissionStatus::Rejected);
+    assert_eq!(
+        unused.study_admission.limits,
+        [StudyLimit {
+            scope: "frozen".into(),
+            metric: LimitMetric::FreeParameters,
+            maximum: 1,
+            actual: 2
+        }]
+    );
 }
 
 #[test]

@@ -130,7 +130,7 @@ mod tests {
                     secondary_statuses: Vec::new(),
                     next_action: NextAction::EscalateTier,
                     complexity: Default::default(),
-                    exceeded_limits: Vec::new(),
+                    study_admission: plumb::domain::StudyAdmission::assess(Vec::new()),
                     unused_parameters: Vec::new(),
                     unsatisfied_conditioning: Vec::new(),
                     fixed_parameters: BTreeMap::new(),

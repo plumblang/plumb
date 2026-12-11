@@ -111,12 +111,33 @@
     "audit_summary": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["status", "next_action", "complexity"],
+      "required": ["status", "next_action", "complexity", "study_admission"],
       "properties": {
         "status": {"enum": ["contradicted", "incomplete", "consistent", "unresolved", "unaffected", "systematics_limited", "accommodation"]},
         "secondary_statuses": {"type": "array", "items": {"enum": ["incomplete", "unresolved", "unaffected", "systematics_limited"]}},
         "next_action": {"enum": ["retire", "escalate_tier", "provide_bridge", "supply_witness", "reduce_freedom", "hold_for_promotion", "tighten_or_justify"]},
-        "exceeded_limits": {"type": "array", "items": {"type": "string"}},
+        "study_admission": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "limits"],
+          "properties": {
+            "status": {"enum": ["not_applicable", "within_limits", "rejected"]},
+            "limits": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["scope", "metric", "maximum", "actual"],
+                "properties": {
+                  "scope": {"type": "string"},
+                  "metric": {"enum": ["price", "free_parameters"]},
+                  "maximum": {"type": "integer", "minimum": 0},
+                  "actual": {"type": "integer", "minimum": 0}
+                }
+              }
+            }
+          }
+        },
         "unused_parameters": {"type": "array", "items": {"type": "string"}},
         "unsatisfied_conditioning": {"type": "array", "items": {"type": "string"}},
         "fixed_parameters": {"type": "object", "additionalProperties": {"type": "string"}},
