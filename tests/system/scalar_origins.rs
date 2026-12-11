@@ -535,8 +535,7 @@ fn fixed_references_require_the_right_source_and_a_statistical_premise() {
                 ..RunOptions::default()
             },
         )
-        .err()
-        .expect("invalid projection was accepted");
+        .expect_err("invalid projection was accepted");
         assert!(
             result.to_string().contains("fixed input"),
             "{from}: {result:?}"
