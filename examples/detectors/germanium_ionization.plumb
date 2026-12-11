@@ -85,8 +85,8 @@ claim extrapolated_lindhard_undershoots_kavner: forall k in [bonhomme_ge_lindhar
 -- The CONUS+ fit conditions its detector response on the Bonhomme calibration.
 -- A joint score would need the conditional likelihood and shared response factor.
 theory joint_detector_summary {
-  predict ge_ionization.lindhard_k = bonhomme_ge_lindhard_k
-  predict conus_plus.run1_published_fit_centre = conus_plus_2025_joint_fit_events
+  predict ge_ionization.lindhard_k = 0.15
+  predict conus_plus.run1_published_fit_centre = 0
 }
 
 compare published_k_centre_without_fit_likelihood: bonhomme_2022_lindhard_fit ~ joint_detector_summary
