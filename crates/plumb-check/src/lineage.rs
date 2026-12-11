@@ -49,16 +49,19 @@ pub struct Analysis {
     pub conflict_lineage: Vec<ConflictLineage>,
 }
 
+#[derive(Serialize)]
 pub struct Study {
-    name: String,
-    fits: BTreeMap<String, PublishedFit>,
-    identities: BTreeMap<String, Families>,
-    reviewed: BTreeSet<String>,
+    pub name: String,
+    pub datasets: Families,
+    pub fits: BTreeMap<String, PublishedFit>,
+    pub identities: BTreeMap<String, Families>,
+    pub reviewed: BTreeSet<String>,
 }
 
-struct PublishedFit {
-    source: String,
-    datasets: Families,
+#[derive(Serialize)]
+pub struct PublishedFit {
+    pub source: String,
+    pub datasets: Families,
 }
 
 fn duplicate(kind: &str, name: &str, span: Span) -> Box<Diagnostic> {
@@ -172,6 +175,7 @@ impl Study {
         }
         Ok(Self {
             name: study.name.text.clone(),
+            datasets: declared,
             fits,
             identities,
             reviewed,

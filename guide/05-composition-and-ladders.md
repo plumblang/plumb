@@ -439,6 +439,7 @@ study detector {
 ```
 
 ```sh
+plumb lineage study.plumb --json
 plumb lineage study.plumb --receipt trial/receipt.json \
   --control baseline/receipt.json --fit published --json
 ```

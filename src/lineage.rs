@@ -7,21 +7,43 @@ use std::path::PathBuf;
 pub(super) struct Args {
     /// Standalone .plumb study containing the reviewed dataset identities.
     study: PathBuf,
-    /// Completed scope audit receipt.
+    /// Completed scope audit receipt. Omit to inspect the study's fit and dataset inventory.
     #[arg(long)]
-    receipt: PathBuf,
+    receipt: Option<PathBuf>,
     /// Completed reference audit receipt, which can use another scope.
-    #[arg(long)]
+    #[arg(long, requires = "receipt")]
     control: Option<PathBuf>,
     /// Published fit identifier declared in the study. Omit for an unpublished point.
-    #[arg(long)]
+    #[arg(long, requires = "receipt")]
     fit: Option<String>,
 }
 
 pub(super) fn run(args: Args, json: bool) -> Result<(), CliError> {
+    let Some(receipt) = args.receipt else {
+        let report = plumb::runner::lineage::inventory(&args.study)
+            .map_err(|e| emit_static_error(json, None, e, None, false, &mut Out::Stdout))?;
+        if json {
+            return print_json(&report);
+        }
+        let study = report.study;
+        println!(
+            "Study {}   {} datasets   {} reviewed observations",
+            study.name,
+            study.datasets.len(),
+            study.reviewed.len()
+        );
+        for (name, fit) in study.fits {
+            println!(
+                "{name}   {}\n  {}",
+                fit.source,
+                fit.datasets.into_iter().collect::<Vec<_>>().join(", ")
+            );
+        }
+        return Ok(());
+    };
     let report = run_lineage(
         &args.study,
-        &args.receipt,
+        &receipt,
         args.control.as_deref(),
         args.fit.as_deref(),
     )

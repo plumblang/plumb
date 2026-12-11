@@ -505,6 +505,17 @@ fn cli_reads_strict_receipts_is_deterministic_and_writes_nothing() {
     let bytes = serde_json::to_string(&audit).unwrap();
     fs::write(&study_file, STUDY).unwrap();
     fs::write(&file, &bytes).unwrap();
+    let inventory = cli(path, &["lineage", "study.plumb", "--json"]);
+    assert!(inventory.status.success(), "{inventory:?}");
+    let listing: Value = serde_json::from_slice(&inventory.stdout).unwrap();
+    assert_eq!(listing["fits"]["point"]["datasets"], json!(["3rd", "beam"]));
+    assert_eq!(listing["study_sha256"], sha256_hex(STUDY.as_bytes()));
+    assert_eq!(listing["reviewed"].as_array().unwrap().len(), 4);
+    assert!(
+        !cli(path, &["lineage", "study.plumb", "--fit", "point"])
+            .status
+            .success()
+    );
     let args = [
         "lineage",
         "study.plumb",

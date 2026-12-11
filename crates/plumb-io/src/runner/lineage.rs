@@ -15,12 +15,14 @@ pub struct LineageReport {
     pub analysis: Analysis,
 }
 
-pub fn run_lineage(
-    path: &Path,
-    receipt: &Path,
-    control: Option<&Path>,
-    fit: Option<&str>,
-) -> Result<LineageReport, RunnerError> {
+#[derive(Serialize)]
+pub struct Inventory {
+    pub study_sha256: String,
+    #[serde(flatten)]
+    pub study: Study,
+}
+
+pub fn inventory(path: &Path) -> Result<Inventory, RunnerError> {
     let path_name = path.display().to_string();
     let text = fs::read_to_string(path).map_err(|source| RunnerError::IoPath {
         path: path_name.clone(),
@@ -47,13 +49,29 @@ pub fn run_lineage(
         RunnerError::Validation(format!("expected a standalone `study` in `{path_name}`"))
     })?;
     let study = Study::resolve(declaration).map_err(|e| diagnostics(&[*e]))?;
+    Ok(Inventory {
+        study_sha256: sha256_hex(source.text.as_bytes()),
+        study,
+    })
+}
+
+pub fn run_lineage(
+    path: &Path,
+    receipt: &Path,
+    control: Option<&Path>,
+    fit: Option<&str>,
+) -> Result<LineageReport, RunnerError> {
+    let Inventory {
+        study_sha256,
+        study,
+    } = inventory(path)?;
     let receipt = load_receipt(receipt)?;
     let control = control.map(load_receipt).transpose()?;
     let analysis = study
         .analyze(&receipt, control.as_ref(), fit)
         .map_err(RunnerError::Validation)?;
     Ok(LineageReport {
-        study_sha256: sha256_hex(source.text.as_bytes()),
+        study_sha256,
         analysis,
     })
 }
