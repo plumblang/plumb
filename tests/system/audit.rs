@@ -976,11 +976,17 @@ scope frozen {
   check probe: datum accept chi2 <= 1
 }
 "#;
-    for (centre, expected) in [
-        (0, AuditStatus::Consistent),
-        (10, AuditStatus::Contradicted),
+    for (centre, baseline, expected) in [
+        (0, "", AuditStatus::Consistent),
+        (0, "baseline reference", AuditStatus::Accommodation),
+        (10, "baseline reference", AuditStatus::Contradicted),
     ] {
-        let library = library.replace("signal = 0", &format!("signal = {centre}"));
+        let library = library
+            .replace("signal = 0", &format!("signal = {centre}"))
+            .replace(
+                "scope frozen {",
+                &format!("theory reference {{ predict signal = 10 }}\nscope frozen {{ {baseline}"),
+            );
         let audit = |formula| {
             audit_mem(
                 &library,
@@ -2831,4 +2837,19 @@ scope frozen {
             .readers
             .is_empty()
     );
+}
+
+#[test]
+fn a_box_coordinate_in_a_domain_constraint_can_be_unused_by_the_observations() {
+    let report = audit_mem(
+        "role r\nmeasurement d: r = 0 +- 1\nscope frozen { check probe: d accept chi2 <= 1 }",
+        "theory proposal { x in [-1,1] z in [0,1] where z >= 0 predict r = x }",
+    );
+    let summary = report.audit_summary.unwrap();
+    assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+    assert_eq!(summary.status, AuditStatus::Unaffected);
+    assert_eq!(summary.unused_parameters, ["z"]);
+    assert_eq!(summary.tested_domain.constraints, ["z >= 0"]);
+    assert_eq!(summary.tested_domain.profiled["z"], "[0, 1]");
+    assert!(summary.tested_domain.unprobed.is_empty());
 }
