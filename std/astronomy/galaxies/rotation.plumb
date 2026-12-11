@@ -1,7 +1,10 @@
 -- Standard galactic and orbital kinematics.
 import std.core
 
-role kinematics.v_los: km/s "Line-of-sight speed at a projected galactocentric radius."
+role kinematics.projected_radius: kpc "Projected galactocentric radius."
+
+role kinematics.v_los(R: kinematics.projected_radius): km/s
+    "Line-of-sight speed at a projected galactocentric radius."
 
 roles kinematics {
   v_rot: km/s "In-plane tracer rotation speed inferred at a specified orientation and radius."

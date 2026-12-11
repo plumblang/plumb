@@ -10,7 +10,9 @@
 -- Transcription keeps the reported frequencies and marginal errors in µHz. Rows are
 -- angular degree 0 then 1; columns pair frequency and error for n = 12, 15, 18
 -- within each product. These common modes give two equal-width radial-order spans.
-role bison.p_mode_second_difference: Hz
+role bison.angular_degree "Spherical harmonic degree of a solar p-mode."
+
+role bison.p_mode_second_difference(degree: bison.angular_degree): Hz
     "Difference between the upper and lower three-order p-mode separations at a specified angular degree."
 
 assumption calibration.bison_2009_peakbag: CalibrationAndInstrument

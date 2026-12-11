@@ -12,6 +12,7 @@
 -- 359578d5ef060aaeb443fa0025ceeb1ee7caaab308c17ff02c55009afbfd2f71.
 -- Its 0.75 < z < 1.0 upperError list has 11 entries for 12 bins, so all
 -- log10_phi_dex and asymmetric error columns follow the arXiv Table 1 source.
+import std.astronomy.galaxies.stellar_mass_function (galaxy.log_stellar_mass)
 import std.astronomy.galaxies.zfourge_2014 (
     zfourge_catalogue,
     ontology.zfourge_volume,
@@ -21,19 +22,19 @@ import std.astronomy.galaxies.zfourge_2014 (
 )
 
 roles galaxy {
-  smf_per_ln_z050_z075: Mpc^-3
+  smf_per_ln_z050_z075(log_mass: galaxy.log_stellar_mass): Mpc^-3
       "Total comoving stellar mass function per unit natural log mass in the redshift shell 0.5 < z < 0.75."
-  smf_per_ln_z075_z100: Mpc^-3
+  smf_per_ln_z075_z100(log_mass: galaxy.log_stellar_mass): Mpc^-3
       "Total comoving stellar mass function per unit natural log mass in the redshift shell 0.75 < z < 1.0."
-  smf_per_ln_z100_z125: Mpc^-3
+  smf_per_ln_z100_z125(log_mass: galaxy.log_stellar_mass): Mpc^-3
       "Total comoving stellar mass function per unit natural log mass in the redshift shell 1.0 < z < 1.25."
-  smf_per_ln_z125_z150: Mpc^-3
+  smf_per_ln_z125_z150(log_mass: galaxy.log_stellar_mass): Mpc^-3
       "Total comoving stellar mass function per unit natural log mass in the redshift shell 1.25 < z < 1.5."
-  smf_per_ln_z150_z200: Mpc^-3
+  smf_per_ln_z150_z200(log_mass: galaxy.log_stellar_mass): Mpc^-3
       "Total comoving stellar mass function per unit natural log mass in the redshift shell 1.5 < z < 2.0."
-  smf_per_ln_z200_z250: Mpc^-3
+  smf_per_ln_z200_z250(log_mass: galaxy.log_stellar_mass): Mpc^-3
       "Total comoving stellar mass function per unit natural log mass in the redshift shell 2.0 < z < 2.5."
-  smf_per_ln_z250_z300: Mpc^-3
+  smf_per_ln_z250_z300(log_mass: galaxy.log_stellar_mass): Mpc^-3
       "Total comoving stellar mass function per unit natural log mass in the redshift shell 2.5 < z < 3.0."
 }
 

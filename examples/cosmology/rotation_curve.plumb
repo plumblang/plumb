@@ -11,6 +11,7 @@ assumption stat.gaussian_velocities: StatisticalModel
 artifact ngc3198_axes: Axes
   from "data/ngc3198.axes.json"
   rows 9
+  coordinates (R: kinematics.projected_radius)
 
 artifact ngc3198: Table
   from "data/ngc3198.table.json"

@@ -7,11 +7,12 @@ import std.astronomy.ladder.parallax (
 )
 
 roles local_ladder {
+  paired_host_index "Host index in the paired R24 and F25 sample, retained across subsamples."
   ceph_host_true_minus_gr: mag
   ceph_n4258_true_minus_gr: mag
   trgb_host_minus_n4258_correction: mag
-  ceph_minus_trgb: mag
-  jagb_minus_trgb: mag
+  ceph_minus_trgb(h: local_ladder.paired_host_index): mag
+  jagb_minus_trgb(h: local_ladder.paired_host_index): mag
   sample
 }
 

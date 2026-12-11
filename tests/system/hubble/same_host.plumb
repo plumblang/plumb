@@ -117,7 +117,7 @@ compare overlapping_host_selection: cchp_r24_ceph_minus_trgb_jagb7, cchp_r24_cep
   expect blocked unknown_dataset_dependence
   by consistency_graph
 
-role local_ladder.absolute_host_modulus: mag
+role local_ladder.absolute_host_modulus(h: local_ladder.paired_host_index): mag
 
 theory absolute_distance_only {
   predict local_ladder.absolute_host_modulus(h) = 30 mag
