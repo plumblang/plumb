@@ -1107,12 +1107,13 @@ impl Kernel<'_> {
             let rows: Vec<_> = (0..data.y.len())
                 .map(|i| data.x.iter().map(|col| col[i].clone()).collect())
                 .collect();
-            if let Some(direction) = left_null_basis(&rows, p).first() {
+            let null_basis = left_null_basis(&rows, p);
+            if !null_basis.is_empty() {
                 let ids = params
                     .iter()
-                    .zip(direction)
-                    .filter(|(_, q)| !q.is_zero())
-                    .map(|(a, _)| a.id.clone())
+                    .enumerate()
+                    .filter(|(i, _)| null_basis.iter().any(|direction| !direction[*i].is_zero()))
+                    .map(|(_, parameter)| parameter.id.clone())
                     .collect::<Vec<_>>();
                 return Ok(Outcome::NonIdentifiable {
                     method: EvidenceMethod::StatisticalComparison,

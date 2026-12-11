@@ -143,7 +143,7 @@ pub struct ComparisonRecord {
     pub unit: String,
 }
 
-/// One certified null direction of a fit, or the active unbounded shifts of a comparison.
+/// Coordinates that vary along a certified fit null direction, or active unbounded shifts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Degeneracy {

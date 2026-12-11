@@ -229,6 +229,28 @@ fn gls_fit_verdicts_and_rank() {
 }
 
 #[test]
+fn degeneracy_includes_every_dependent_coordinate_and_excludes_identified_axes() {
+    for (third, expected) in [
+        ("0,0,0", vec!["M_B", "scale", "offset"]),
+        ("0,1,2", vec!["M_B", "scale"]),
+    ] {
+        let rank_deficient = case(SOURCE)
+            .with_artifact("parameters", axis(&["M_B", "scale", "offset"]))
+            .with_artifact("design", format!("1,1,1\n2,2,2\n{third}\n").into_bytes())
+            .check();
+        let fit = rank_deficient.assert_class("ladder", "non_identifiable");
+        assert!(
+            matches!(&fit.disposition, plumb::domain::Disposition::Evaluated {
+            outcome: plumb::domain::Outcome::NonIdentifiable {
+                direction: plumb::domain::Degeneracy::DependentParameters(ids), ..
+            }
+        } if ids == &expected),
+            "{fit:?}"
+        );
+    }
+}
+
+#[test]
 fn covariance_symmetry_compares_numeric_zero_in_small_and_dense_fits() {
     for n in [2, plumb::evaluate::linalg::EXACT_LDLT_MAX_N + 1] {
         // y = (2, -2, 0, ...), a common mean, and identity covariance give chi2_min = 8.
