@@ -263,6 +263,35 @@ claim hidden_pole:
 }
 
 #[test]
+fn residual_refinement_follows_variation_in_time_or_in_a_parameter() {
+    let report = report(
+        r#"
+claim temporal: forall k in [1, 1.001],
+  ode t in [0, 1] {
+    y' = k * exp(t) from k approx k * exp(t)
+  } residual <= 1e-16, error <= 1e-10
+  by ode_residual
+
+claim parametric: forall k in [0, 1],
+  ode t in [0, 1] {
+    y' = exp(k) from 0 approx t * exp(k)
+  } residual <= 1e-15, error <= 1e-10
+  by ode_residual
+
+claim off_centre: forall k in [1, 1.001],
+  ode t in [0, 1] {
+    y' = k * exp(t) from k approx k * exp(t) + 1e-10 * (t - 0.5)^7
+  } residual <= 1e-16, error <= 1e-10
+  by ode_residual
+"#,
+    );
+    expect(&report, "temporal", "conditional_result");
+    expect(&report, "parametric", "conditional_result");
+    expect(&report, "off_centre", "conflict");
+    assert!(detail(&report, "off_centre").contains("residual"));
+}
+
+#[test]
 fn states_of_different_dimensions_carry_their_own_bounds() {
     let report = report(
         r#"

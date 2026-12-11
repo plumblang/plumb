@@ -155,6 +155,26 @@ struct Along {
     ranges: Option<Vec<Interval>>,
 }
 
+impl Along {
+    // When slope and rate must cancel, use the highest retained pure powers as a
+    // proxy for truncation in each direction. Their coefficients include the cell radii.
+    fn residual_axis(&self, piece: &Piece, residuals: &[Interval]) -> Option<usize> {
+        self.models
+            .as_ref()?
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !piece.zero_rhs[*i] && upper_abs(&residuals[*i]) > piece.epsilon[*i])
+            .flat_map(|(i, model)| {
+                model
+                    .terms()
+                    .filter(|(powers, _)| powers.last() == Some(&ORDER))
+                    .map(move |(powers, c)| (c.abs() / &piece.delta[i], powers.len() - 1))
+            })
+            .max()
+            .map(|(_, axis)| axis)
+    }
+}
+
 struct Accepted {
     cell: Cell,
     residuals: Vec<Q>,
@@ -298,24 +318,27 @@ impl OdeCertificate {
         meet(tm, iv)
     }
 
-    fn split(&self, cell: &[Interval], domain: &[(Q, Q)]) -> (Cell, Cell) {
-        let widest = cell
-            .iter()
-            .zip(domain)
-            .map(|(x, (lo, hi))| {
-                // A point axis (`forall k in [1, 1]`) never splits; time always has positive length.
-                if lo == hi {
-                    q_zero()
-                } else {
-                    x.width() / (hi - lo)
-                }
-            })
-            .enumerate()
-            .fold(
-                (0, q_zero()),
-                |best, (i, w)| if w > best.1 { (i, w) } else { best },
-            )
-            .0;
+    fn split(
+        &self,
+        cell: &[Interval],
+        domain: &[(Q, Q)],
+        preferred: Option<usize>,
+    ) -> (Cell, Cell) {
+        let (mut widest, mut best) = (0, q_zero());
+        for (i, (x, (lo, hi))) in cell.iter().zip(domain).enumerate() {
+            // A point axis never splits. Time always has positive length.
+            if lo == hi {
+                continue;
+            }
+            let mut width = x.width() / (hi - lo);
+            if preferred == Some(i) {
+                // Give this axis four bisections' head start so other axes still shrink.
+                width *= q_int(16);
+            }
+            if width > best {
+                (widest, best) = (i, width);
+            }
+        }
         let mid = (&cell[widest].lo + &cell[widest].hi) / q_int(2);
         let mut lower = cell.to_vec();
         let mut upper = cell.to_vec();
@@ -625,7 +648,7 @@ impl OdeCertificate {
                             )));
                         }
                     }
-                    let (a, b) = self.split(&cell, &domain);
+                    let (a, b) = self.split(&cell, &domain, None);
                     stack.extend([b, a]);
                     continue;
                 };
@@ -648,7 +671,7 @@ impl OdeCertificate {
                             )));
                         }
                     }
-                    let (a, b) = self.split(&cell, &domain);
+                    let (a, b) = self.split(&cell, &domain, along.residual_axis(piece, &ranges));
                     stack.extend([b, a]);
                     continue;
                 }
@@ -659,7 +682,7 @@ impl OdeCertificate {
                             self.describe(&point)
                         )));
                     }
-                    let (a, b) = self.split(&cell, &domain);
+                    let (a, b) = self.split(&cell, &domain, None);
                     stack.extend([b, a]);
                     continue;
                 };
@@ -667,7 +690,7 @@ impl OdeCertificate {
                     match self.start(k, &cell, carry)? {
                         Some(bounds) => Some(bounds),
                         None => {
-                            let (a, b) = self.split(&cell, &domain);
+                            let (a, b) = self.split(&cell, &domain, None);
                             stack.extend([b, a]);
                             continue;
                         }
@@ -721,7 +744,7 @@ impl OdeCertificate {
                 if !steep.is_empty() {
                     refining = true;
                     for a in steep {
-                        let (lower, upper) = self.split(&a.cell, &domain);
+                        let (lower, upper) = self.split(&a.cell, &domain, None);
                         stack.extend([upper, lower]);
                     }
                     continue;
