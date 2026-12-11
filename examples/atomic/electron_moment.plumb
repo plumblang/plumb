@@ -34,7 +34,7 @@ theory free_electron_sm extends free_electron_coupling {
 -- Hold the updated Rb coupling, the five-loop coefficient and hadronic input at their central values.
 -- Only the Penning-trap uncertainty enters this fixed-parameter check of the forward rule.
 compare electron_moment_at_rb_centre: fan_2023_electron_anomaly ~ free_electron_sm
-  at inverse_alpha = wp25_rb_inverse_alpha_centre
+  at inverse_alpha = wp25_rb_fixed_inverse_alpha
   accept chi2 <= 9
   expect compared
   by gaussian_ldlt

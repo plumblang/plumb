@@ -647,10 +647,10 @@
     },
     "atomic.electron_moment": {
       "path": "atomic/electron_moment.plumb",
-      "sha256": "0321c1b88ba6364bba89786dbb5f243ce4e0cb64571aa372e8a1710c6b4d995c",
-      "byte_length": 3510,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "2cd4d68ef6c55c6b02a2131b9e08fb914d0dc8b0d8ac92a5e2e9da690e8d0aa8",
+      "byte_length": 3509,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.atomic",
         "std.atomic.electron_moment"
