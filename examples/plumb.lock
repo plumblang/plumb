@@ -2786,10 +2786,10 @@
     },
     "particle.weak_ckm_row": {
       "path": "particle/weak_ckm_row.plumb",
-      "sha256": "774d8285bba06ce44852626bde36e7416cf2785af5ce2cb87d313a108abf7b07",
-      "byte_length": 5845,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "94db5c7d5623f27b6db0eacbec0cf267b0d8a151f4dba6d2220910a963454ad3",
+      "byte_length": 6215,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.weak.ckm_row",
         "std.weak.semileptonic"

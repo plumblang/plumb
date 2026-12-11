@@ -144,6 +144,17 @@ compare kl3_free_row: v_ud_superallowed,
   expect blocked circular_calibration
   by consistency_graph
 
+-- An independent trial point checks all three marginal budgets.
+compare kl3_trial_row: v_ud_superallowed,
+    kl3_decay_product,
+    milc_2019_fplus ~ unconstrained_first_row
+  at ud = 0.9737, fplus = 0.97, us = 0.223
+  accept v_ud_superallowed.chi2 <= 1
+  accept kl3_decay_product.chi2 <= 1
+  accept milc_2019_fplus.chi2 <= 1
+  expect compared
+  by consistency_graph
+
 compare shared_kaon_fit_refused: kl3_decay_product,
     kmu2_decay_product,
     milc_2019_fplus,
