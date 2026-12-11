@@ -130,15 +130,14 @@ claim majumdar_fig3_recovered_fit_ordinate: 0.00268
   expect conditional_result
   by interval_enclosure
 
-theory d2s1_fig3_snapshot {
+theory d2s1_trial {
   assume calibration.majumdar_2025_johnson_noise, regime.majumdar_2025_fitted_density_curve
-  predict graphene_transport.dc_sheet_conductivity = majumdar_fig3_dc
-  predict graphene_transport.electronic_sheet_thermal_conductivity = majumdar_fig3_kappa
+  predict graphene_transport.dc_sheet_conductivity = 0.03 Ohm^-1
+  predict graphene_transport.electronic_sheet_thermal_conductivity = 4e-10 W/K
   predict graphene_transport.bath_temperature = 170 K
 }
 
-compare majumdar_joint_dc_and_fit_refused: majumdar_fig3_sheet_dc,
-    majumdar_fig3_lorenz ~ d2s1_fig3_snapshot
+compare majumdar_joint_dc_and_fit_refused: majumdar_fig3_sheet_dc, majumdar_fig3_lorenz ~ d2s1_trial
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence
   by consistency_graph

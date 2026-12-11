@@ -784,10 +784,10 @@
     },
     "condensed.graphene_transport": {
       "path": "condensed/graphene_transport.plumb",
-      "sha256": "80631679c83c12d68431605a98102aca5f85c9951f81e4bdfd063e394bb969a2",
-      "byte_length": 9066,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "f91a598412e5ae594b648fc8db5af628151ccdbd05dba9de49ebc7b978ec1491",
+      "byte_length": 9031,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.condensed.graphene_transport",
         "std.condensed.low_dimensional_graphene"
