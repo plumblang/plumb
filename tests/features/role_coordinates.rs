@@ -394,6 +394,44 @@ fn signatures_and_source_mappings_round_trip_and_change_the_ir() {
 }
 
 #[test]
+fn projections_keep_the_design_coordinate_in_vector_and_scalar_fit_views() {
+    let source = format!(
+        r#"{DATA}{MODEL}
+artifact design: CSV layout matrix from "design.csv" axes samples, samples
+fit summary: observed ~ linear(design) as q
+  emit (near: demo.length = q["release/A"], far: demo.length = q["release/B"])
+  view reverse(far, near)
+  by validated_gls
+compare point: summary.reverse ~ model accept chi2 <= 1 by gaussian_ldlt
+compare single: summary.near ~ model accept chi2 <= 1 by gaussian_ldlt
+compare joint: summary ~ model accept chi2 <= 1 by consistency_graph
+"#
+    );
+    let mut store = data(["z=0.5", "z=3"]);
+    let csv = b"1,0\n0,1\n".to_vec();
+    store.insert_path("design.csv", format!("{:x}", Sha256::digest(&csv)), csv);
+    let check = |src: &str| plumb::check::check(&[SourceFile::new("fit.plumb", src)], &store);
+    let report = check(&source);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    for id in ["point", "single", "joint"] {
+        let f = &report.findings[id];
+        assert_eq!(f.disposition.class_key(), "compared", "{f:?}");
+    }
+    let different = check(&source.replace("z * 1 m", "z * 10 m"));
+    assert!(
+        different.diagnostics.is_empty(),
+        "{:?}",
+        different.diagnostics
+    );
+    for id in ["point", "single", "joint"] {
+        let f = &different.findings[id];
+        assert_eq!(f.disposition.class_key(), "conflict", "{f:?}");
+    }
+    let mix = source.replace(r#"q["release/A"]"#, r#"q["release/A"] + q["release/B"]"#);
+    diagnostic(&check(&mix), Code::RoleMismatch, "no verified coordinates");
+}
+
+#[test]
 fn dimensional_source_coordinates_are_scaled_and_raw_labels_are_unique() {
     let source = format!("{DATA}{MODEL}{CHECK}")
         .replace("role epoch.redshift", "role epoch.redshift: m")
@@ -457,4 +495,48 @@ theory model {{
         Code::RoleMismatch,
         "missing coordinate",
     );
+}
+
+#[test]
+fn pinned_axes_cannot_move_a_factor_to_another_coordinate_of_the_same_role() {
+    let source = format!(
+        r#"{DATA}
+artifact design: CSV layout matrix from "design.csv" axes samples, samples
+fit summary: observed ~ linear(design) as q
+  emit (near: demo.length = q["release/A"], far: demo.length = q["release/B"])
+  by validated_gls
+role lab.scalar: m
+artifact later_rows: Axes from "later.json"
+artifact params: Axes from "params.json"
+artifact later_design: CSV layout matrix from "later.csv" axes params, later_rows
+measurement later: lab.scalar = 1 +- 1 m
+fit stacked: later ~ linear(later_design)
+  pin p from summary.near
+  emit (p: demo.length = q["p"])
+  by validated_gls
+"#
+    );
+    let check = |z: &str| {
+        let mut store = data(["z=0.5", "z=3"]);
+        let axis = |id: &str, role: &str, coordinate: &str| {
+            serde_json::to_vec(&json!({
+                "schema_version":"plumb.axis_manifest/v1", "id":id,
+                "items":[{"id":id,"role":role,"unit":"m","coordinate":coordinate}]
+            }))
+            .unwrap()
+        };
+        for (path, bytes) in [
+            ("design.csv", b"1,0\n0,1\n".to_vec()),
+            ("later.csv", b"1\n".to_vec()),
+            ("later.json", axis("later", "lab.scalar", "")),
+            ("params.json", axis("p", "demo.length", z)),
+        ] {
+            store.insert_path(path, format!("{:x}", Sha256::digest(&bytes)), bytes);
+        }
+        plumb::check::check(&[SourceFile::new("pins.plumb", &source)], &store)
+    };
+    let pass = check("z=1/2");
+    assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+    assert_eq!(pass.findings["stacked"].disposition.class_key(), "compared");
+    diagnostic(&check("z=3"), Code::RoleMismatch, "exported coordinates");
 }

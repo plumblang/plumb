@@ -1526,11 +1526,19 @@ impl<'a> Kernel<'a> {
 
     fn rows_of(&self, obs: &ResolvedObservable) -> Run<Vec<RowCtx>> {
         let Some(axes) = vector_axes(obs) else {
+            let coords = self
+                .prog
+                .fit_emission_axis(&obs.name)
+                .and_then(|row| row.typed_coordinates())
+                .map(|values| scale_coordinates(&self.p.units, values.to_vec()))
+                .transpose()
+                .map_err(|detail| axis_binding_error(&obs.name, "scalar", detail))?
+                .unwrap_or_default();
             return Ok(vec![RowCtx {
                 index: None,
                 id: None,
                 role: scalar_role(obs),
-                coords: Vec::new(),
+                coords,
             }]);
         };
         let Some(LoadedArtifact::Axes(a, _)) = self.prog.artifacts.get(&axes) else {

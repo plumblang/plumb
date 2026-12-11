@@ -600,6 +600,20 @@ impl AxesItem {
     pub fn typed_coordinates(&self) -> Option<&[crate::coordinates::Value]> {
         self.typed_coordinates.as_deref()
     }
+
+    pub fn same_physical_coordinates(&self, other: &Self) -> bool {
+        match (self.typed_coordinates(), other.typed_coordinates()) {
+            (None, None) => true,
+            (Some(a), Some(b)) => {
+                a.len() == b.len()
+                    && a.iter().all(|x| {
+                        b.iter()
+                            .any(|y| x.name == y.name && x.value == y.value && x.unit == y.unit)
+                    })
+            }
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2106,6 +2120,17 @@ pub struct ElaboratedProgram {
     pub expectations: BTreeMap<String, ExpectationSpec>,
     pub ir_sha256: String,
     pub canonical_items: BTreeMap<String, String>,
+}
+
+impl ElaboratedProgram {
+    pub fn fit_emission_axis(&self, target: &str) -> Option<&AxesItem> {
+        let (fit, _, label) = self.resolved.fit_target(target)?;
+        let label = label?;
+        let LoadedArtifact::Axes(axis, _) = self.artifacts.get(&format!("#fit-axes:{fit}"))? else {
+            return None;
+        };
+        axis.items.iter().find(|row| row.id == label)
+    }
 }
 
 pub fn expectation_matches(finding: &Finding, spec: &ExpectationSpec) -> bool {

@@ -244,6 +244,14 @@ fn check_pins(prog: &ElaboratedProgram, f: &FitDecl, diags: &mut Vec<Diagnostic>
                     Code::RoleMismatch,
                     format!("exported role does not match parameter `{}`", id.text),
                 );
+            } else if let Some(e) = axis
+                && let Some(row) = prog.fit_emission_axis(&format!("{name}.{}", e.label.text))
+                && !row.same_physical_coordinates(param)
+            {
+                fail(
+                    Code::RoleMismatch,
+                    format!("exported coordinates do not match parameter `{}`", id.text),
+                );
             }
         }
         let (inc, loaded) = crate::graph::observable_nuisance_sets(prog, &key);

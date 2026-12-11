@@ -1789,6 +1789,7 @@ fn observation_coordinates<'p>(
                 let Some(role) = role else { continue };
                 let coordinate = axis_rows
                     .and_then(|rows| rows.get(index))
+                    .or_else(|| program?.fit_emission_axis(&obs.name))
                     .map(|row| match row.typed_coordinates() {
                         Some(values) => values.iter().map(|c| c.name.clone()).collect(),
                         None => row_coordinate_names(&p.units, &row.coordinate),

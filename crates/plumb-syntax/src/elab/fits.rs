@@ -1,5 +1,5 @@
 use super::*;
-use crate::ast::{FitClause, Ident};
+use crate::ast::{Emission, FitClause, FitDecl, Ident};
 use crate::ir::{AxesItem, ResolvedFit, ResolvedObservable};
 
 fn manifest<'a>(
@@ -12,6 +12,27 @@ fn manifest<'a>(
         None
     }
 }
+
+// An affine combination need not have the coordinate of any one of its terms.
+// Only projection of a named parameter of the same role preserves that row.
+fn projected_row<'a>(
+    p: &ResolvedProgram,
+    params: &'a AxesArtifact,
+    f: &FitDecl,
+    e: &Emission,
+) -> Option<&'a AxesItem> {
+    let ExprKind::Index { base, column } = &e.expr.kind else {
+        return None;
+    };
+    if !matches!(&base.kind, ExprKind::Name(path) if path.dotted() == f.parameter_name()) {
+        return None;
+    }
+    let row = params.items.iter().find(|r| r.id == column.value)?;
+    let role = p.axis_item_role(row).ok()?;
+    (symbol_id(p, role) == symbol_id(p, &e.role.dotted()) && row.typed_coordinates.is_some())
+        .then_some(row)
+}
+
 pub(super) fn register(
     p: &mut ResolvedProgram,
     arts: &mut BTreeMap<String, LoadedArtifact>,
@@ -21,6 +42,34 @@ pub(super) fn register(
         let f = &fit.decl;
         let span = f.name.span;
         let emissions = f.emissions().collect::<Vec<_>>();
+        let mut projections = BTreeMap::new();
+        if f.linear
+            && let Some(design) = p.artifacts.get(&f.model.dotted())
+            && let Some(params) = design.axes.first().and_then(|path| manifest(arts, path))
+        {
+            for e in &emissions {
+                if p.roles
+                    .get(&e.role.dotted())
+                    .is_none_or(|r| r.coordinates.is_empty())
+                {
+                    continue;
+                }
+                if let Some(row) = projected_row(p, params, f, e) {
+                    projections.insert(&e.label.text, row.clone());
+                } else {
+                    diags.push(error(
+                        Code::RoleMismatch,
+                        e.expr.span,
+                        format!(
+                            "fit emission `{}` has no verified coordinates for `{}`",
+                            e.label.text,
+                            e.role.dotted()
+                        ),
+                        "project a named design parameter with the same role and coordinates",
+                    ));
+                }
+            }
+        }
         let mut views = vec![(name.clone(), emissions.clone(), false)];
         for c in &f.clauses {
             if let FitClause::View(label, ids) = &c.node {
@@ -67,6 +116,7 @@ pub(super) fn register(
                         continue;
                     };
                     let unit = crate::parser::type_text(&role.ty);
+                    let projection = projections.get(&e.label.text);
                     rows.push(AxesItem {
                         id: e.label.text.clone(),
                         role: Some(p.role_name(&key).to_owned()),
@@ -77,8 +127,10 @@ pub(super) fn register(
                         } else {
                             unit
                         },
-                        coordinate: String::new(),
-                        typed_coordinates: None,
+                        coordinate: projection
+                            .map(|row| row.coordinate.clone())
+                            .unwrap_or_default(),
+                        typed_coordinates: projection.and_then(|row| row.typed_coordinates.clone()),
                         object: None,
                     });
                 }
@@ -251,6 +303,7 @@ fn check_fit(
                                 row.id == item.id
                                     && row.unit == item.unit
                                     && row.coordinate == item.coordinate
+                                    && row.same_physical_coordinates(item)
                                     && row.object == item.object
                                     && typer.p.axis_item_role(item).is_ok_and(|role| {
                                         typer.p.axis_item_role(row).is_ok_and(|other| other == role)
