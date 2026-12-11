@@ -28,7 +28,8 @@ assumptions RegimeApproximation {
       "Degenerate carriers carry heat and charge with a common, slowly varying elastic transport distribution in the thermal window."
 }
 
-def sommerfeld_lorenz_number: V^2/K^2 = pi^2 / 3 * (k_B / e_charge)^2
+convention sommerfeld_lorenz_number: V^2/K^2 = pi^2 / 3 * (k_B / e_charge)^2
+    "Sommerfeld reference for the normalized Lorenz ratio."
 
 def sheet_dc_conductivity(resistance: Ohm, length: m, width: m): 1/Ohm =
     length / (width * resistance)
