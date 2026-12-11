@@ -914,10 +914,10 @@
     },
     "std.atomic.electron_moment": {
       "path": "atomic/electron_moment.plumb",
-      "sha256": "d72b5a86b4c7f5ba1d59afaf7b2fce223a68a9f334c5a13fc620ec583326c674",
-      "byte_length": 7026,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "b4cc43a05ba9e72f9f9ae9fe9c2906e1e6751524b398de77e8d50562299284d9",
+      "byte_length": 7643,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.atomic",
         "std.leptons"

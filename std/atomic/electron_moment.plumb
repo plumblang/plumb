@@ -95,9 +95,27 @@ nuisance electron_wp25_five_loop: Dimensionless ~ gaussian(
 
 bounded electron_wp25_hadronic: abs(delta) <= 0.030e-12 assuming regime.wp25_electron_hadronic_box
 
+def wp25_cs_expansion_point =
+    wp25_cs_inverse_alpha_centre
+    fixed from wp25_cs_recoil_inverse_alpha
+    assuming stat.wp25_electron_recoil
+
+def wp25_rb_expansion_point =
+    wp25_rb_inverse_alpha_centre
+    fixed from wp25_rb_recoil_inverse_alpha
+    assuming stat.wp25_electron_recoil
+
+assumption stat.wp25_fixed_rb: StatisticalModel
+    "Condition on the WP25 rubidium inverse-alpha centre in a fixed-parameter sensitivity check. Its recoil uncertainty is excluded from that check."
+
+def wp25_rb_fixed_inverse_alpha =
+    wp25_rb_inverse_alpha_centre
+    fixed from wp25_rb_recoil_inverse_alpha
+    assuming stat.wp25_fixed_rb
+
 prediction electron_wp25_cs: lepton.a_e {
-  value electron_wp25_linearized(wp25_cs_recoil_inverse_alpha, wp25_cs_inverse_alpha_centre)
-  shared electron_wp25_five_loop along electron_wp25_x(wp25_cs_inverse_alpha_centre)^5
+  value electron_wp25_linearized(wp25_cs_recoil_inverse_alpha, wp25_cs_expansion_point)
+  shared electron_wp25_five_loop along electron_wp25_x(wp25_cs_expansion_point)^5
   shared electron_wp25_hadronic along 1
   derived from common_alpha_lepton_masses
   conditioned on wp25_electron_sm requires ontology.qed_electron_moment,
@@ -107,8 +125,8 @@ prediction electron_wp25_cs: lepton.a_e {
 }
 
 prediction electron_wp25_rb: lepton.a_e {
-  value electron_wp25_linearized(wp25_rb_recoil_inverse_alpha, wp25_rb_inverse_alpha_centre)
-  shared electron_wp25_five_loop along electron_wp25_x(wp25_rb_inverse_alpha_centre)^5
+  value electron_wp25_linearized(wp25_rb_recoil_inverse_alpha, wp25_rb_expansion_point)
+  shared electron_wp25_five_loop along electron_wp25_x(wp25_rb_expansion_point)^5
   shared electron_wp25_hadronic along 1
   derived from common_alpha_lepton_masses
   conditioned on wp25_electron_sm requires ontology.qed_electron_moment,
