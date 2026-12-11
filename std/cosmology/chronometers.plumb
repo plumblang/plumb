@@ -1,9 +1,9 @@
 -- Moresco BC03 subset, M12/M16/M15, release order. See Moresco+20 Eq. 3.
-import std.cosmology.flrw (cosmo.posterior_lineage, stat.gaussian_compressed)
+import std.cosmology.flrw (cosmo.redshift, cosmo.posterior_lineage, stat.gaussian_compressed)
 
 -- https://gitlab.com/mmoresco/CCcovariance/-/tree/881413330a7f1e1e5203607d6964db49b4c6c461
 -- HzTable_MM_BC03.dat and data_MM20.dat in release order, km/s/Mpc.
-role cc.bc03_rate: km/s/Mpc
+role cc.bc03_rate(z: cosmo.redshift): km/s/Mpc
 
 assumption calibration.cc_bc03: CalibrationAndInstrument
     "BC03 differential ageing and sample selection for matched passive populations"

@@ -1,6 +1,6 @@
 -- Plumb GLS compression of the DES-Dovekie release (Popovic et al., doi:10.1093/mnras/stag632).
 -- The DES/legacy comparison follows Nájera et al., arXiv:2610.23657v2.
-import std.cosmology.flrw (cosmo.posterior_lineage, stat.gaussian_compressed)
+import std.cosmology.flrw (cosmo.redshift, cosmo.posterior_lineage, stat.gaussian_compressed)
 
 -- https://github.com/des-science/DES-SN5YR/tree/c9a4fcafc4cbd19bd750dee47fc76194a45c181f/4_DISTANCES_COVMAT
 -- DES-Dovekie_HD.csv contains SN 2001ah (IDSURVEY 63), used in the R22 flow,
@@ -9,9 +9,9 @@ inference dovekie_shape_sample: cosmo.posterior_lineage {
   derived from benchmark.sn2001ah_event, benchmark.des_cid1248677, benchmark.sn2006ob_event
 }
 
-role sn.dovekie_des_modulus: mag
+role sn.dovekie_des_modulus(z: cosmo.redshift): mag
 
-role sn.dovekie_legacy_modulus: mag
+role sn.dovekie_legacy_modulus(z: cosmo.redshift): mag
 
 assumption calibration.dovekie_split: CalibrationAndInstrument
     "Model the residual from flat LCDM (Omega_m=0.3, H0=70 km/s/Mpc) as constant within each of 6 legacy and 16 DES bins. Evaluate the distance prediction at each representative redshift."

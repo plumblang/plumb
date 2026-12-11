@@ -1,7 +1,7 @@
 -- Adame et al., JCAP 09 (2025) 008, corrected arXiv:2411.12021v5, Table 1 and Appendix A.1, Eqs. (A.5)-(A.6).
 -- LRG2 pre-reconstruction ShapeFit at z_eff = 0.706, without the additional BAO likelihood.
 -- Axis order is D_V/r_d, D_H/D_M, f sigma_s8, m+n. The released f sigma_s8 includes the Eq. (4.10) shape correction.
-import std.cosmology.flrw (bao.d_m_over_r_d, bao.d_h_over_r_d, bao.d_v_over_r_d)
+import std.cosmology.flrw (cosmo.redshift, bao.d_m_over_r_d, bao.d_h_over_r_d, bao.d_v_over_r_d)
 import std.cosmology.lss.desi_dr2_bao (regime.template_near_fiducial)
 import std.cosmology.lss.growth (
     desi_growth_sample,
@@ -10,9 +10,9 @@ import std.cosmology.lss.growth (
     regime.shapefit_response
 )
 
-role bao.d_h_over_d_m "Radial-to-transverse distance ratio D_H / D_M."
+role bao.d_h_over_d_m(z: cosmo.redshift) "Radial-to-transverse distance ratio D_H / D_M."
 
-role growth.desi_shapefit_m_plus_n
+role growth.desi_shapefit_m_plus_n(z: cosmo.redshift)
     "The ShapeFit slope coordinate m+n at the DESI template pivot (Eq. 4.9)."
 
 assumption stat.desi_dr1_lrg2_shapefit_gaussian: StatisticalModel

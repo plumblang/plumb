@@ -1,7 +1,7 @@
 -- Pantheon+ SH0ES-disjoint 20-bin SN Ia shape factor (1,298 rows across 1,228 CIDs with zHD > 0.01,
 -- removing all light curves of all 281 CIDs flagged by IS_CALIBRATOR or USED_IN_SH0ES_HF),
 -- cross-checked against the Hoyt low-z bias-corrected release (Pantheon+SH0ES_HoytFixLowZbiasCorr.dat).
-import std.cosmology.flrw (stat.gaussian_compressed)
+import std.cosmology.flrw (cosmo.redshift, stat.gaussian_compressed)
 import std.astronomy.supernovae (sn.m_b_pantheon_plus)
 import std.astronomy.supernovae.shoes_2022 (calibration.sn_standardization, r22_anand_common_events)
 import std.astronomy.ladder.parallax (ngc4258_maser, lmc_deb)
@@ -18,7 +18,7 @@ release pantheon_disjoint_1298:
     "1,298 SH0ES-disjoint Pantheon+ zHD > 0.01 rows across 1,228 distinct CIDs"
   objects pantheon_plus_sn
 
-role sn.pantheon_disjoint_mb: mag
+role sn.pantheon_disjoint_mb(z: cosmo.redshift): mag
 
 assumptions CalibrationAndInstrument {
   calibration.pantheon_disjoint

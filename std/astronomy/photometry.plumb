@@ -1,8 +1,9 @@
 -- Standard astronomical photometry.
 import std.core
+import std.cosmology.flrw (cosmo.redshift)
 
 roles photometry {
-  peak_mag_b: mag "Rest-frame B-band peak apparent magnitude."
+  peak_mag_b(z: cosmo.redshift): mag "Rest-frame B-band peak apparent magnitude."
   count_rate: Hz "Detected counts per second after correction to the calibration aperture."
   inverse_sensitivity: J/m^2/nm "Band-mean wavelength flux density per detected count per second."
   pivot_wavelength: nm "Pivot wavelength of the full photon-counting system response."

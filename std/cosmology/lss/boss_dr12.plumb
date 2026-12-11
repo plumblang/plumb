@@ -3,14 +3,16 @@
 -- COMBINEDDR12_final_consensus_dM_Hz/final_consensus_{results,covtot}_dM_Hz_fsig.txt.
 -- Each redshift uses the released (D_M r_d,fid/r_d, H r_d/r_d,fid, f sigma_8) order.
 -- The first two coordinates are numeric values in Mpc and km/s/Mpc so the heterogeneous block keeps its exact published entries.
-import std.cosmology.flrw (cosmo.posterior_lineage)
+import std.cosmology.flrw (cosmo.redshift, cosmo.posterior_lineage)
 import std.cosmology.lss.growth (growth.f_sigma8)
 import std.cosmology.lss.desi_dr2_bao (regime.template_near_fiducial)
 import std.cosmology.recombination (ontology.cold_dark_matter)
 
 roles bao {
-  boss_dm_scaled_mpc "Numeric D_M r_d,fid/r_d in Mpc in the BOSS DR12 likelihood."
-  boss_h_scaled_km_s_mpc "Numeric H r_d/r_d,fid in km/s/Mpc in the BOSS DR12 likelihood."
+  boss_dm_scaled_mpc(z: cosmo.redshift)
+      "Numeric D_M r_d,fid/r_d in Mpc in the BOSS DR12 likelihood."
+  boss_h_scaled_km_s_mpc(z: cosmo.redshift)
+      "Numeric H r_d/r_d,fid in km/s/Mpc in the BOSS DR12 likelihood."
 }
 
 assumption regime.boss_dr12_reconstruction_and_rsd: RegimeApproximation

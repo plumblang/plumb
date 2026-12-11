@@ -1,10 +1,11 @@
 -- Hurier et al., A&A 561, A143 (2014), doi:10.1051/0004-6361/201322632,
 -- arXiv:1311.4694v3, §§4.1, 5.3, 6.3, 7 and Tables 3–4. All 18 populated
 -- redshift bins in increasing order. Empty bins carry no temperature constraint.
+import std.cosmology.flrw (cosmo.redshift)
 import std.thermo (regime.blackbody_photon_gas)
 import std.cosmology.cmb.temperature_scaling (cmb_temperature_from_redshift)
 
-role cosmo.cmb_temperature_tsz: K
+role cosmo.cmb_temperature_tsz(z: cosmo.redshift): K
     "Cluster-rest-frame blackbody temperature inferred from the stacked thermal SZ spectrum in a redshift bin"
 
 assumption regime.tsz_cluster_spectral_fit: RegimeApproximation

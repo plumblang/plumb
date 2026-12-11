@@ -37,4 +37,4 @@ def sixdf_eh_drag_over_volume(dv_over_rd) = 1.027369826 / dv_over_rd
 
 rule sixdf_from_volume_ratio: (bao.d_v_over_r_d) -> bao.sixdf_drag_over_volume
   requires calibration.sixdf_drag_convention
-  = sixdf_eh_drag_over_volume(d_v_over_r_d(0.106))
+  = sixdf_eh_drag_over_volume(d_v_over_r_d(z = 0.106))

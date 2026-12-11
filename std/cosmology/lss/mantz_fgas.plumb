@@ -2,7 +2,9 @@
 -- Table 1, in printed order and precision. Mass columns carry the printed units in their names.
 -- Perseus fgas = 0.129 is the printed estimate; the listed marginal masses give a ratio near 0.126.
 -- The authors' full likelihood inputs are at abmantz/fgas-cosmo@759723f51e236f1932648fbe32bd86b207694196 (BSD-3-Clause).
-role cluster.fgas_reference
+import std.cosmology.flrw (cosmo.redshift)
+
+role cluster.fgas_reference(z: cosmo.redshift)
     "X-ray gas mass fraction in the shell spanning 0.8–1.2 r2500, reduced in the Mantz reference geometry."
 
 assumption regime.mantz_fgas_reference: RegimeApproximation

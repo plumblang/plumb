@@ -2,6 +2,7 @@
 import std.core
 
 roles cosmo {
+  redshift "Redshift z at the epoch specified by the observation."
   hubble_constant: km/s/Mpc "Present-day expansion rate H0."
   drag_horizon: Mpc "Comoving sound horizon r_d at the baryon drag epoch."
   reference_drag_horizon: Mpc
@@ -12,9 +13,9 @@ roles cosmo {
 }
 
 roles bao {
-  d_m_over_r_d "Transverse comoving distance over the drag horizon, D_M / r_d."
-  d_h_over_r_d "Hubble distance over the drag horizon, D_H / r_d."
-  d_v_over_r_d "Volume-averaged distance over the drag horizon, D_V / r_d."
+  d_m_over_r_d(z: cosmo.redshift) "Transverse comoving distance over the drag horizon, D_M / r_d."
+  d_h_over_r_d(z: cosmo.redshift) "Hubble distance over the drag horizon, D_H / r_d."
+  d_v_over_r_d(z: cosmo.redshift) "Volume-averaged distance over the drag horizon, D_V / r_d."
 }
 
 def E_flat(z, Omega_m): Dimensionless = sqrt(1 + Omega_m * ((1 + z)^3 - 1))
