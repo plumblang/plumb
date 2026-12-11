@@ -6,7 +6,6 @@
   (observable_block)
   (theory_declaration)
   (mixin_declaration)
-  (variant_declaration)
   (array_expression)
   (mapping_block)
   (fit_declaration)

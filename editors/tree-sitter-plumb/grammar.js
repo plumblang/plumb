@@ -21,8 +21,6 @@ module.exports = grammar({
     $._quantity_unit,
     $._interval_unit,
     $._type_unit,
-    $._where_gap,
-    $._include_gap,
     $._error_recovery,
   ],
 
@@ -47,7 +45,7 @@ module.exports = grammar({
       $.catalogue_declaration, $.release_declaration, $.artifact_declaration,
       $.table_declaration, $.convention_declaration, $.nuisance_declaration,
       $.bounded_declaration, $.observable_declaration, $.correlated_declaration,
-      $.theory_declaration, $.mixin_declaration, $.variant_declaration,
+      $.theory_declaration, $.mixin_declaration,
       $.rule_declaration, $.definition, $.condition_declaration,
       $.fit_declaration, $.claim_declaration, $.compare_declaration,
       $.scope_declaration, $.audit_declaration, $.unit_declaration, $.units_declaration,
@@ -175,27 +173,19 @@ module.exports = grammar({
     validity_clause: $ => seq('valid', 'when', field('predicate', $._expression)),
 
     theory_declaration: $ => seq(
-      'theory', field('name', $.identifier), optional(seq(
-        'extends', field('parent', $.path), optional($.without_clause),
-      )),
-      block(repeat(choice($._theory_member, $.where_clause))),
+      'theory', field('name', $.identifier), optional(seq('extends', field('parent', $.path))),
+      block(repeat(choice($._theory_member, $.where_clause, $.override_clause, $.relax_clause))),
     ),
-    without_clause: $ => seq('without', list(field('assumption', $.path))),
-    where_clause: $ => seq('where', $._where_gap, field('predicate', $._expression)),
+    where_clause: $ => seq('where', field('predicate', $._expression)),
     mixin_declaration: $ => seq('mixin', field('name', $.identifier), block(repeat($._theory_member))),
     _theory_member: $ => choice(
       $.theory_parameter, $.assume_clause, $.include_clause, $.definition, $.predict_declaration,
     ),
-    include_clause: $ => seq('include', $._include_gap, field('mixin', $.path)),
-    variant_declaration: $ => seq(
-      'variant', field('name', $.identifier), 'of', field('parent', $.path),
-      block(repeat(choice($.variant_parameter, $.swap_clause, $.relax_clause))),
-    ),
-    variant_parameter: $ => seq('free', field('name', $.identifier), optional(seq(':', $.type)), inWord, $.interval),
-    swap_clause: $ => seq('swap', choice($.definition, $.predict_declaration)),
+    include_clause: $ => seq('include', field('mixin', $.path)),
+    override_clause: $ => seq('override', choice($.theory_parameter, $.definition, $.predict_declaration)),
     relax_clause: $ => seq('relax', list(field('assumption', $.path))),
     theory_parameter: $ => seq(
-      field('name', choice($.identifier, alias(choice('include', 'where'), $.identifier))),
+      'param', field('name', $.identifier),
       optional(field('axis', $.parameter_axis)),
       optional(seq(':', $.type)),
       optional(choice(seq(inWord, $.interval), seq('from', field('backend', $._expression)))),

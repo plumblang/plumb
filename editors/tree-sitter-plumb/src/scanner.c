@@ -7,8 +7,6 @@ enum Token {
   QUANTITY_UNIT,
   INTERVAL_UNIT,
   TYPE_UNIT,
-  WHERE_GAP,
-  INCLUDE_GAP,
   ERROR_RECOVERY,
 };
 
@@ -81,32 +79,6 @@ static bool scan_power(TSLexer *lexer) {
   return true;
 }
 
-static bool scan_clause_gap(TSLexer *lexer, enum Token token) {
-  lexer->mark_end(lexer);
-  while (horizontal_space(lexer->lookahead)) {
-    lexer->advance(lexer, false);
-  }
-  int32_t first = lexer->lookahead;
-  if (first == '-' && token == WHERE_GAP) {
-    lexer->advance(lexer, false);
-    return lexer->lookahead != '-';
-  }
-  if (lexer->eof(lexer) || first == '\r' || first == '\n' || first == ':' ||
-      first == '}' || first == 0x2208) {
-    return false;
-  }
-  if (!word_char(first) || digit(first))
-    return token == WHERE_GAP || first == 0x221e;
-
-  char word[8];
-  if (!scan_word(lexer, word, sizeof(word)))
-    return true;
-  if (strcmp(word, "in") == 0 || strcmp(word, "def") == 0 ||
-      strcmp(word, "predict") == 0 || strcmp(word, "assume") == 0)
-    return false;
-  return token == INCLUDE_GAP || strcmp(word, "from") != 0;
-}
-
 void *tree_sitter_plumb_external_scanner_create(void) { return NULL; }
 
 void tree_sitter_plumb_external_scanner_destroy(void *payload) {
@@ -133,13 +105,6 @@ bool tree_sitter_plumb_external_scanner_scan(void *payload, TSLexer *lexer,
   (void)payload;
   if (valid[ERROR_RECOVERY])
     return false;
-
-  // A contextual clause head can also be a theory parameter name.
-  if (valid[WHERE_GAP] || valid[INCLUDE_GAP]) {
-    enum Token token = valid[WHERE_GAP] ? WHERE_GAP : INCLUDE_GAP;
-    lexer->result_symbol = (TSSymbol)token;
-    return scan_clause_gap(lexer, token);
-  }
 
   // A trailing Gaussian unit applies to both the center and sigma.
   enum Token token = valid[INTERVAL_UNIT]   ? INTERVAL_UNIT

@@ -100,10 +100,6 @@
         },
         {
           "type": "SYMBOL",
-          "name": "variant_declaration"
-        },
-        {
-          "type": "SYMBOL",
           "name": "rule_declaration"
         },
         {
@@ -2471,18 +2467,6 @@
                     "type": "SYMBOL",
                     "name": "path"
                   }
-                },
-                {
-                  "type": "CHOICE",
-                  "members": [
-                    {
-                      "type": "SYMBOL",
-                      "name": "without_clause"
-                    },
-                    {
-                      "type": "BLANK"
-                    }
-                  ]
                 }
               ]
             },
@@ -2510,6 +2494,14 @@
                   {
                     "type": "SYMBOL",
                     "name": "where_clause"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "override_clause"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "relax_clause"
                   }
                 ]
               }
@@ -2522,58 +2514,12 @@
         }
       ]
     },
-    "without_clause": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "STRING",
-          "value": "without"
-        },
-        {
-          "type": "SEQ",
-          "members": [
-            {
-              "type": "FIELD",
-              "name": "assumption",
-              "content": {
-                "type": "SYMBOL",
-                "name": "path"
-              }
-            },
-            {
-              "type": "REPEAT",
-              "content": {
-                "type": "SEQ",
-                "members": [
-                  {
-                    "type": "STRING",
-                    "value": ","
-                  },
-                  {
-                    "type": "FIELD",
-                    "name": "assumption",
-                    "content": {
-                      "type": "SYMBOL",
-                      "name": "path"
-                    }
-                  }
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
     "where_clause": {
       "type": "SEQ",
       "members": [
         {
           "type": "STRING",
           "value": "where"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "_where_gap"
         },
         {
           "type": "FIELD",
@@ -2655,10 +2601,6 @@
           "value": "include"
         },
         {
-          "type": "SYMBOL",
-          "name": "_include_gap"
-        },
-        {
           "type": "FIELD",
           "name": "mixin",
           "content": {
@@ -2668,133 +2610,20 @@
         }
       ]
     },
-    "variant_declaration": {
+    "override_clause": {
       "type": "SEQ",
       "members": [
         {
           "type": "STRING",
-          "value": "variant"
-        },
-        {
-          "type": "FIELD",
-          "name": "name",
-          "content": {
-            "type": "SYMBOL",
-            "name": "identifier"
-          }
-        },
-        {
-          "type": "STRING",
-          "value": "of"
-        },
-        {
-          "type": "FIELD",
-          "name": "parent",
-          "content": {
-            "type": "SYMBOL",
-            "name": "path"
-          }
-        },
-        {
-          "type": "SEQ",
-          "members": [
-            {
-              "type": "STRING",
-              "value": "{"
-            },
-            {
-              "type": "REPEAT",
-              "content": {
-                "type": "CHOICE",
-                "members": [
-                  {
-                    "type": "SYMBOL",
-                    "name": "variant_parameter"
-                  },
-                  {
-                    "type": "SYMBOL",
-                    "name": "swap_clause"
-                  },
-                  {
-                    "type": "SYMBOL",
-                    "name": "relax_clause"
-                  }
-                ]
-              }
-            },
-            {
-              "type": "STRING",
-              "value": "}"
-            }
-          ]
-        }
-      ]
-    },
-    "variant_parameter": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "STRING",
-          "value": "free"
-        },
-        {
-          "type": "FIELD",
-          "name": "name",
-          "content": {
-            "type": "SYMBOL",
-            "name": "identifier"
-          }
+          "value": "override"
         },
         {
           "type": "CHOICE",
           "members": [
             {
-              "type": "SEQ",
-              "members": [
-                {
-                  "type": "STRING",
-                  "value": ":"
-                },
-                {
-                  "type": "SYMBOL",
-                  "name": "type"
-                }
-              ]
+              "type": "SYMBOL",
+              "name": "theory_parameter"
             },
-            {
-              "type": "BLANK"
-            }
-          ]
-        },
-        {
-          "type": "CHOICE",
-          "members": [
-            {
-              "type": "STRING",
-              "value": "in"
-            },
-            {
-              "type": "STRING",
-              "value": "∈"
-            }
-          ]
-        },
-        {
-          "type": "SYMBOL",
-          "name": "interval"
-        }
-      ]
-    },
-    "swap_clause": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "STRING",
-          "value": "swap"
-        },
-        {
-          "type": "CHOICE",
-          "members": [
             {
               "type": "SYMBOL",
               "name": "definition"
@@ -2853,34 +2682,15 @@
       "type": "SEQ",
       "members": [
         {
+          "type": "STRING",
+          "value": "param"
+        },
+        {
           "type": "FIELD",
           "name": "name",
           "content": {
-            "type": "CHOICE",
-            "members": [
-              {
-                "type": "SYMBOL",
-                "name": "identifier"
-              },
-              {
-                "type": "ALIAS",
-                "content": {
-                  "type": "CHOICE",
-                  "members": [
-                    {
-                      "type": "STRING",
-                      "value": "include"
-                    },
-                    {
-                      "type": "STRING",
-                      "value": "where"
-                    }
-                  ]
-                },
-                "named": true,
-                "value": "identifier"
-              }
-            ]
+            "type": "SYMBOL",
+            "name": "identifier"
           }
         },
         {
@@ -8232,14 +8042,6 @@
     {
       "type": "SYMBOL",
       "name": "_type_unit"
-    },
-    {
-      "type": "SYMBOL",
-      "name": "_where_gap"
-    },
-    {
-      "type": "SYMBOL",
-      "name": "_include_gap"
     },
     {
       "type": "SYMBOL",

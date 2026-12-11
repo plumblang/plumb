@@ -16,7 +16,6 @@
 (observable_type "Vector" @type)
 (theory_declaration name: (identifier) @type)
 (mixin_declaration name: (identifier) @type)
-(variant_declaration name: (identifier) @type)
 (include_clause mixin: (path (identifier) @type .))
 
 (definition name: (identifier) @function)
@@ -32,7 +31,6 @@
 
 (parameter name: (identifier) @variable.parameter)
 (theory_parameter name: (identifier) @variable.parameter)
-(variant_parameter name: (identifier) @variable.parameter)
 (mapping_arm parameter: (identifier) @variable.parameter)
 (lookup_expression parameter: (identifier) @variable.parameter)
 (transform_clause parameter: (identifier) @variable.parameter)
@@ -66,7 +64,7 @@
   "assuming" "assume" "requires" "grants" "states" "discharges"
   "at" "witness" "accept" "expect" "projected" "emit" "view" "pin" "free" "linear"
   "by" "refute" "theorem" "lake" "module"
-  "mixin" "include" "without" "where" "variant" "of" "swap" "relax"
+  "mixin" "include" "where" "param" "override" "relax"
   "discard" "contrasts" "rounding" "defect"
   "note" "q_dmap" "share" "with"
   "limit" "free_parameters" "price" "backend" "baseline" "allow" "alpha" "after"

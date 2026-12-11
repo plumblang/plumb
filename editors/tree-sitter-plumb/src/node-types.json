@@ -6132,6 +6132,29 @@
     }
   },
   {
+    "type": "override_clause",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "definition",
+          "named": true
+        },
+        {
+          "type": "predict_declaration",
+          "named": true
+        },
+        {
+          "type": "theory_parameter",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "parameter",
     "named": true,
     "fields": {
@@ -7695,10 +7718,6 @@
         {
           "type": "units_declaration",
           "named": true
-        },
-        {
-          "type": "variant_declaration",
-          "named": true
         }
       ]
     }
@@ -8055,25 +8074,6 @@
     }
   },
   {
-    "type": "swap_clause",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": false,
-      "required": true,
-      "types": [
-        {
-          "type": "definition",
-          "named": true
-        },
-        {
-          "type": "predict_declaration",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "table_declaration",
     "named": true,
     "fields": {
@@ -8241,7 +8241,15 @@
           "named": true
         },
         {
+          "type": "override_clause",
+          "named": true
+        },
+        {
           "type": "predict_declaration",
+          "named": true
+        },
+        {
+          "type": "relax_clause",
           "named": true
         },
         {
@@ -8250,10 +8258,6 @@
         },
         {
           "type": "where_clause",
-          "named": true
-        },
-        {
-          "type": "without_clause",
           "named": true
         }
       ]
@@ -8902,80 +8906,6 @@
     }
   },
   {
-    "type": "variant_declaration",
-    "named": true,
-    "fields": {
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "parent": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "path",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "relax_clause",
-          "named": true
-        },
-        {
-          "type": "swap_clause",
-          "named": true
-        },
-        {
-          "type": "variant_parameter",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "variant_parameter",
-    "named": true,
-    "fields": {
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "interval",
-          "named": true
-        },
-        {
-          "type": "type",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "view_clause",
     "named": true,
     "fields": {
@@ -9075,22 +9005,6 @@
           },
           {
             "type": "unary_expression",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "without_clause",
-    "named": true,
-    "fields": {
-      "assumption": {
-        "multiple": true,
-        "required": true,
-        "types": [
-          {
-            "type": "path",
             "named": true
           }
         ]
@@ -9586,10 +9500,6 @@
     "named": false
   },
   {
-    "type": "of",
-    "named": false
-  },
-  {
     "type": "on",
     "named": false
   },
@@ -9599,6 +9509,14 @@
   },
   {
     "type": "or",
+    "named": false
+  },
+  {
+    "type": "override",
+    "named": false
+  },
+  {
+    "type": "param",
     "named": false
   },
   {
@@ -9718,10 +9636,6 @@
     "named": false
   },
   {
-    "type": "swap",
-    "named": false
-  },
-  {
     "type": "table",
     "named": false
   },
@@ -9778,10 +9692,6 @@
     "named": false
   },
   {
-    "type": "variant",
-    "named": false
-  },
-  {
     "type": "view",
     "named": false
   },
@@ -9799,10 +9709,6 @@
   },
   {
     "type": "within",
-    "named": false
-  },
-  {
-    "type": "without",
     "named": false
   },
   {

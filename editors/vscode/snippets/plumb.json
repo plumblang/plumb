@@ -51,8 +51,20 @@
     "prefix": "theory",
     "body": [
       "theory ${1:reference} {",
-      "  ${2:length} in [${3:2}, ${4:3}] ${5:m}",
+      "  param ${2:length} in [${3:2}, ${4:3}] ${5:m}",
       "}$0"
+    ]
+  },
+  "Theory parameter": {
+    "prefix": "param",
+    "body": "param ${1:length} in [${2:2}, ${3:3}] ${4:m}"
+  },
+  "Extend a theory": {
+    "prefix": "extends",
+    "body": [
+      "theory ${1:child} extends ${2:parent} {",
+      "  override param ${3:length} in [${4:2}, ${5:3}] ${6:m}$0",
+      "}"
     ]
   },
   "Prediction inside a theory": {

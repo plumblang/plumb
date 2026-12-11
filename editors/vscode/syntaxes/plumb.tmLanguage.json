@@ -260,7 +260,7 @@
       }
     },
     "theory-block": {
-      "begin": "^\\s*(theory|mixin|variant)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)(?:\\s+(extends|of)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*))?(?:\\s+(without)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*(?:\\s*,\\s*[A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)*))?\\s*(\\{)",
+      "begin": "^\\s*(theory|mixin)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)(?:\\s+(extends)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*))?\\s*(\\{)",
       "beginCaptures": {
         "1": { "name": "storage.type.theory.plumb" },
         "2": { "name": "entity.name.type.class.theory.plumb" },
@@ -269,9 +269,7 @@
           "name": "entity.other.inherited-class.theory.plumb",
           "patterns": [{ "include": "#namespace-prefix" }]
         },
-        "5": { "name": "keyword.other.clause.plumb" },
-        "6": { "patterns": [{ "include": "#path-list" }] },
-        "7": { "name": "punctuation.section.block.plumb" }
+        "5": { "name": "punctuation.section.block.plumb" }
       },
       "end": "\\}",
       "endCaptures": { "0": { "name": "punctuation.section.block.plumb" } },
@@ -290,7 +288,7 @@
       ]
     },
     "theory-param": {
-      "begin": "^\\s*(?:(free)\\s+)?(?!(?:assume|assuming|def|predict)\\b)([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)(?:\\s*\\(\\s*([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)\\s+(in)\\s+([^()]*(?:\\([^()]*\\)[^()]*)*)\\))?(?:\\s*(:)(?!=)|(?=\\s+(?:from|in)\\b))",
+      "begin": "(?<![\\w.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ])((?:override\\s+)?param)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)(?:\\s*\\(\\s*([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)\\s+(in)\\s+([^()]*(?:\\([^()]*\\)[^()]*)*)\\))?(?:\\s*(:)(?!=))?",
       "beginCaptures": {
         "1": { "name": "keyword.other.clause.plumb" },
         "2": { "name": "variable.parameter.plumb" },
@@ -299,12 +297,12 @@
         "5": { "patterns": [{ "include": "#expression" }] },
         "6": { "name": "punctuation.separator.colon.plumb" }
       },
-      "end": "(?<=\\s)(from)(?=\\s)|(?=\\bin\\b|--|\\}|$)",
+      "end": "(?<=\\s)(from)(?=\\s)|(?=\\b(?:in|param|override|assume|relax|include|where|predict|def)\\b|--|\\}|$)",
       "endCaptures": { "1": { "name": "keyword.other.clause.plumb" } },
       "patterns": [{ "include": "#type-content" }]
     },
     "theory-decl": {
-      "match": "^\\s*(theory|mixin|variant)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)(?:\\s+(extends|of)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*))?(?:\\s+(without)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*(?:\\s*,\\s*[A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)*))?",
+      "match": "^\\s*(theory|mixin)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)(?:\\s+(extends)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*))?",
       "captures": {
         "1": { "name": "storage.type.theory.plumb" },
         "2": { "name": "entity.name.type.class.theory.plumb" },
@@ -312,9 +310,7 @@
         "4": {
           "name": "entity.other.inherited-class.theory.plumb",
           "patterns": [{ "include": "#namespace-prefix" }]
-        },
-        "5": { "name": "keyword.other.clause.plumb" },
-        "6": { "patterns": [{ "include": "#path-list" }] }
+        }
       }
     },
     "audit-decl": {
@@ -334,7 +330,7 @@
       }
     },
     "predict-block": {
-      "begin": "^\\s*(?:(swap)\\s+)?(predict)\\b(?:\\s+((?!assuming\\b)[A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*))?(?=[^\\n]*\\{)",
+      "begin": "^\\s*(?:(override)\\s+)?(predict)\\b(?:\\s+((?!assuming\\b)[A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*))?(?=[^\\n]*\\{)",
       "beginCaptures": {
         "1": { "name": "keyword.other.clause.plumb" },
         "2": { "name": "storage.type.predict.plumb" },
@@ -362,7 +358,7 @@
       }
     },
     "predict-decl": {
-      "match": "^\\s*(?:(swap)\\s+)?(predict)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)",
+      "match": "^\\s*(?:(override)\\s+)?(predict)\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)",
       "captures": {
         "1": { "name": "keyword.other.clause.plumb" },
         "2": { "name": "storage.type.predict.plumb" },
@@ -388,7 +384,7 @@
       ]
     },
     "def-decl": {
-      "begin": "^\\s*(?:(swap)\\s+)?(?:(def)|(condition))\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)",
+      "begin": "^\\s*(?:(override)\\s+)?(?:(def)|(condition))\\s+([A-Za-z_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ][A-Za-z0-9_α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ]*)",
       "beginCaptures": {
         "1": { "name": "keyword.other.clause.plumb" },
         "2": { "name": "storage.type.def.plumb" },
@@ -538,7 +534,7 @@
         },
         {
           "name": "keyword.other.clause.plumb",
-          "match": "(?<![\\w.])(?:projected\\s+by\\b|discard\\s+contrasts\\b|(?:defect|rounding)(?=\\s*(?:<=|≤))|swap(?=\\s+(?:def|predict)\\b)|hdu(?=\\s+(?:[0-9]|\")))"
+          "match": "(?<![\\w.α-ξπρσ-ωΓΔΘΛΞΠΣΦΨΩ])(?:projected\\s+by\\b|discard\\s+contrasts\\b|(?:defect|rounding)(?=\\s*(?:<=|≤))|override(?=\\s+(?:param|def|predict)\\b)|hdu(?=\\s+(?:[0-9]|\")))"
         },
         {
           "match": "^\\s*(emit(?=\\s*\\()|backend|allow|covariance|objects|layout|labels|delimiter)\\b(?!\\s*[:=])",

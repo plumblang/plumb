@@ -4,8 +4,8 @@ Theories, single and grouped predictions, and rules
 
 theory extended extends base.model {
   assume ontology.ideal
-  q: 1 in [0, 2]
-  r from solver(output = "r")
+  param q: 1 in [0, 2]
+  param r from solver(output = "r")
   def scale(x) = q * x
   predict demo.flux(t) = scale(t) assuming cal.stable
   predict pair assuming cal.stable {

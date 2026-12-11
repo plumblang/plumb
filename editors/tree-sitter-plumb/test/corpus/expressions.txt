@@ -277,13 +277,13 @@ Intervals, units and parameter boundaries
 ==================
 
 theory model {
-  x in [-2, 3] km/s/Mpc
-  elapsed: s ∈ [0, 2]
-  length in [2 m, 3 m]
-  scale in [0, 1]
-  m
+  param x in [-2, 3] km/s/Mpc
+  param elapsed: s ∈ [0, 2]
+  param length in [2 m, 3 m]
+  param scale in [0, 1]
+  param m
   def first = 2 -- The next line begins a new parameter.
-  km
+  param km
 }
 claim low: x >= 0 m
   at x in [0, 2] m, y = 3
