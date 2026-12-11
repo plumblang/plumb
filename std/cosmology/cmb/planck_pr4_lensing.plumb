@@ -47,7 +47,8 @@ import std.cosmology.recombination (ontology.standard_bbn_recombination)
 import std.cosmology.cmb.early_lcdm (planck_pr4_camspec_compressed, regime.early_cmb_compression)
 
 roles cmb {
-  planck_pr4_lensing_bandpower
+  planck_pr4_lensing_band "Zero-based index in the Planck PR4 lensing likelihood."
+  planck_pr4_lensing_bandpower(band: cmb.planck_pr4_lensing_band)
       "Windowed Planck PR4 lensing-potential power in dimensionless PP units"
 }
 

@@ -11,11 +11,14 @@ import std.cosmology.cmb.early_lcdm (planck_pr4_camspec_compressed, regime.early
 -- Read with sacc 2.4 in data-index order: 45 TT, 45 TE, then 45 EE bands.
 -- All 135 bands lie inside the release's ell cuts of 600–6500.
 roles cmb {
-  act_dr6_tt_bandpower: K^2
+  act_dr6_tt_band "Zero-based ACT DR6 TT band index."
+  act_dr6_te_band "Zero-based ACT DR6 TE band index."
+  act_dr6_ee_band "Zero-based ACT DR6 EE band index."
+  act_dr6_tt_bandpower(band: cmb.act_dr6_tt_band): K^2
       "ACT DR6 CMB-only lensed TT bandpower, the window average of D_ell = ell(ell+1) C_ell / (2 pi)"
-  act_dr6_te_bandpower: K^2
+  act_dr6_te_bandpower(band: cmb.act_dr6_te_band): K^2
       "ACT DR6 CMB-only lensed TE bandpower, the window average of D_ell = ell(ell+1) C_ell / (2 pi)"
-  act_dr6_ee_bandpower: K^2
+  act_dr6_ee_bandpower(band: cmb.act_dr6_ee_band): K^2
       "ACT DR6 CMB-only lensed EE bandpower, the window average of D_ell = ell(ell+1) C_ell / (2 pi)"
   act_dr6_calibration "ACT DR6 CMB-only overall temperature calibration A_act"
 }

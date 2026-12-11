@@ -4,9 +4,11 @@
 -- Select original zero-based indices 2..14 and 18..42 from the 43-band
 -- release. The order is 13 ACT DR6, 9 Planck PR4 and 16 SPT-3G M2PM bands.
 roles cmb {
-  aps_convergence_bandpower
+  aps_lensing_band "Band index in the retained ACT, Planck and SPT lensing vector."
+  lensing_multipole "Angular multipole of the lensing convergence field."
+  aps_convergence_bandpower(band: cmb.aps_lensing_band)
       "Windowed C_L of the reconstructed lensing convergence for the joint ACT, Planck and SPT likelihood"
-  convergence_spectrum "Unwindowed C_L of the CMB lensing convergence"
+  convergence_spectrum(L: cmb.lensing_multipole) "Unwindowed C_L of the CMB lensing convergence"
 }
 
 assumption calibration.aps_lensing_window_response: CalibrationAndInstrument

@@ -4,9 +4,12 @@
 -- Take zero-based data indices 176..195: the 20 highest-multipole EE bands
 -- (3000 <= ell < 4000) from the TT, TE, EE order 52 / 72 / 72.
 roles cmb {
-  spt_d1_ee_bandpower: K^2
+  spt_d1_ee_tail_band "Zero-based index in the retained SPTlite EE damping tail."
+  primary_multipole "Angular multipole of the primary CMB spectrum."
+  spt_d1_ee_bandpower(band: cmb.spt_d1_ee_tail_band): K^2
       "SPTlite lensed primary EE bandpower with the D_ell = ell(ell+1) C_ell / (2 pi) normalization"
-  primary_ee_spectrum: K^2 "Unbinned primary EE D_ell on the theory multipole grid"
+  primary_ee_spectrum(ell: cmb.primary_multipole): K^2
+      "Unbinned primary EE D_ell on the theory multipole grid"
   spt_d1_temperature_calibration "SPTlite external temperature calibration factor Tcal"
   spt_d1_polarization_efficiency "SPTlite external polarization efficiency factor Ecal"
 }

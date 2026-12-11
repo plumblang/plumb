@@ -4,7 +4,9 @@
 -- https://lambda.gsfc.nasa.gov/data/cobe/firas/monopole_spec/firas_monopole_spec_v1.txt
 import std.thermo.firas_covariance
 
-role firas.monopole_residual: W/m^2/Hz
+role firas.channel_wavenumber: cm^-1 "Spectroscopic wavenumber of a FIRAS monopole channel."
+
+role firas.monopole_residual(wavenumber: firas.channel_wavenumber): W/m^2/Hz
     "Specific intensity per steradian left after the zero-distortion CMB temperature and Galactic foreground fit, at the native FIRAS channel"
 
 -- Row i uses the label, wavenumber and signed residual of firas_monopole_v1 row i.

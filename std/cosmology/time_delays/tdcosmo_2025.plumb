@@ -5,6 +5,7 @@ import std.cosmology.flrw (cosmo.hubble_constant, cosmo.posterior_lineage)
 import std.cosmology.lss.desi_dr2_bao (desi_dr2_bao)
 
 roles lens {
+  slacs_j0029_shell "Radial shell index of the KCWI kinematic profile of SDSS J0029-0055."
   pg1115_model_distance: Mpc
       "PG 1115+080 time-delay distance from the power-law model before internal and external mass sheets."
   wfi2033_model_distance: Mpc
@@ -12,7 +13,8 @@ roles lens {
   distance_chain_bin_weight
       "Weight of released power-law lens-distance posterior draws in a distance bin."
   tdcosmo_population_lambda "Mean internal mass-sheet factor at R_eff/theta_E = 1."
-  slacs_j0029_vrms: km/s "KCWI second velocity moment in a radial shell of SDSS J0029-0055."
+  slacs_j0029_vrms(shell: lens.slacs_j0029_shell): km/s
+      "KCWI second velocity moment in a radial shell of SDSS J0029-0055."
 }
 
 assumption ontology.tdcosmo_gr_lensing: PhysicalOntology

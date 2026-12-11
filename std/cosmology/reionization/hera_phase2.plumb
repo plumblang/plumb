@@ -15,7 +15,9 @@
 -- printed entries. Table 5 uses stats_P_SN_0, a different uncertainty.
 -- Gaussian residuals with explicit foreground and signal-loss treatment are a
 -- conditional diagnostic; §6.2 uses a positive-foreground upper-limit likelihood.
-role hera.phase2_bandpower: K^2
+role hera.phase2_band "Combined Phase II spectral-window and estimator-bin identifier."
+
+role hera.phase2_bandpower(band: hera.phase2_band): K^2
     "Phase II spherical windowed Δ² with the estimator's output-k normalization."
 
 role hera.phase2_unwindowed_power: K^2 "Unwindowed Δ² at a specified k and z."

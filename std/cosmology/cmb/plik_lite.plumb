@@ -19,11 +19,14 @@ import std.cosmology.cmb.early_lcdm (planck_pr4_camspec_compressed, regime.early
 -- Order from plik_lite_v22.dataset (use_cl TT TE EE): 215 TT bands over
 -- 30 <= ell <= 2508, then 199 TE and 199 EE bands over 30 <= ell <= 1996.
 roles cmb {
-  plik_lite_tt_bandpower: uK^2
+  plik_lite_tt_band "Zero-based Planck Plik-lite TT band index."
+  plik_lite_te_band "Zero-based Planck Plik-lite TE band index."
+  plik_lite_ee_band "Zero-based Planck Plik-lite EE band index."
+  plik_lite_tt_bandpower(band: cmb.plik_lite_tt_band): uK^2
       "Planck 2018 Plik-lite CMB-only lensed TT bandpower, the weighted sum of C_ell over the band"
-  plik_lite_te_bandpower: uK^2
+  plik_lite_te_bandpower(band: cmb.plik_lite_te_band): uK^2
       "Planck 2018 Plik-lite CMB-only lensed TE bandpower, the weighted sum of C_ell over the band"
-  plik_lite_ee_bandpower: uK^2
+  plik_lite_ee_bandpower(band: cmb.plik_lite_ee_band): uK^2
       "Planck 2018 Plik-lite CMB-only lensed EE bandpower, the weighted sum of C_ell over the band"
   plik_lite_calibration "Planck 2018 overall map calibration y_P (A_planck)"
 }

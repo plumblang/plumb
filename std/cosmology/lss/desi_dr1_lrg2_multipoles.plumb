@@ -14,7 +14,8 @@ import std.cosmology.lss.desi_dr2_bao (regime.template_near_fiducial)
 -- DESI data-use policy: https://data.desi.lbl.gov/doc/acknowledgments/
 -- GCcomb LRG2, 0.6 < z < 0.8, z_eff = 0.7057956472488681. Power spectrum only.
 roles lss {
-  desi_dr1_lrg2_rotated_power
+  desi_dr1_lrg2_row "Row index of the rotated DESI DR1 LRG2 multipoles in release order."
+  desi_dr1_lrg2_rotated_power(row: lss.desi_dr1_lrg2_row)
       "DESI DR1 LRG2 rotated redshift-space power, expressed as a numerical coefficient in (h_catalogue^-1 Mpc)^3."
   desi_dr1_lrg2_unwindowed_power
       "Unwindowed LRG2 redshift-space power coefficient in (h_catalogue^-1 Mpc)^3; k is a coefficient in h_catalogue Mpc^-1."
