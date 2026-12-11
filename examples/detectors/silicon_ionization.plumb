@@ -132,8 +132,8 @@ claim stated_temperature_slope_reconciles_ccds: kotov_work_upper_transferred_to_
 
 theory wrong_mn_line_for_kbeta {
   assume regime.si_mn_common_work_123k
-  predict fe55_mn.ka1_energy = rodrigues_mn_ka1_energy
-  predict silicon_charge.mn_work_123k = rodrigues_mn_ka1_work
+  predict fe55_mn.ka1_energy = 5900 eV
+  predict silicon_charge.mn_work_123k = 3.7 eV
 }
 
 compare alpha_energy_cannot_supply_beta_role: rodrigues_kbeta_peak_123k ~ wrong_mn_line_for_kbeta

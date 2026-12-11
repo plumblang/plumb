@@ -1807,10 +1807,10 @@
     },
     "detectors.silicon_ionization": {
       "path": "detectors/silicon_ionization.plumb",
-      "sha256": "43bdcc1410d2d597a89226ba308f007c6235ed9a7a7611b1834ff52abfa8f9a8",
-      "byte_length": 5690,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "752d675bd0e15c5e8e092f71434ce154a33fb5a94a974e385b5920e033ff8103",
+      "byte_length": 5659,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.condensed.semiconductor_bandgap",
         "std.detectors.silicon_ionization"
