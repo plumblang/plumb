@@ -223,3 +223,66 @@ compare exclude: band ~ outside by exclusion_contour
         "conflict"
     );
 }
+
+#[test]
+fn dummy_bindings_and_inherited_values_cannot_create_new_readings() {
+    for formula in [
+        "let dead = x in 4",
+        "4 + 0*x",
+        "4 + (x-x)",
+        "let x = 4 in x",
+    ] {
+        let report = evaluate(&format!(
+            r#"
+role lab.signal: Dimensionless
+def reading(x) = {formula}
+measurement sample: lab.signal = reading(1) +- 1
+theory model {{
+  predict lab.signal = reading(2)
+}}
+compare self_test: sample ~ model
+  accept chi2 <= 9
+  by gaussian_ldlt
+"#
+        ));
+        circular(&report.findings["self_test"]);
+    }
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+theory original {
+  def reading = 4
+}
+theory child extends original {
+  predict lab.signal = reading
+}
+measurement sample: lab.signal = original.reading +- 1
+compare reuse: sample ~ child
+  accept chi2 <= 9
+  by gaussian_ldlt
+"#,
+    );
+    circular(&report.findings["reuse"]);
+}
+
+#[test]
+fn exact_conversions_retain_their_identity_through_transparent_aliases() {
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+def factor = 2
+convention scale: Dimensionless = factor "Exact conversion."
+def alias = scale
+def convert(x) = alias * x
+measurement left: lab.signal = convert(2) +- 1
+measurement right: lab.signal = convert(3) +- 1
+theory control {
+  predict lab.signal = convert(2.5)
+}
+compare pair: left, right ~ control
+  accept chi2 <= 9
+  by gaussian_ldlt
+"#,
+    );
+    assert_eq!(report.findings["pair"].measures["chi2"], "2");
+}

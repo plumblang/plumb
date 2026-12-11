@@ -1596,18 +1596,77 @@ struct Leaves<'p> {
     out: Identity,
 }
 
-// A dummy argument must not turn a named reading into a reusable transformation.
+fn varies(expr: &Expr, parameters: &BTreeSet<&str>) -> bool {
+    use plumb_syntax::ast::BinOp;
+    let zero = |e: &Expr| match &e.kind {
+        ExprKind::Number(n) | ExprKind::Quantity { value: n, .. } => {
+            n.digits.bytes().all(|c| c == b'0')
+        }
+        _ => false,
+    };
+    let same = |a: &Expr, b: &Expr| {
+        plumb_syntax::parser::expr_text(a, 0) == plumb_syntax::parser::expr_text(b, 0)
+    };
+    match &expr.kind {
+        ExprKind::Let { var, value, body } => {
+            let mut active = parameters.clone();
+            if varies(value, parameters) {
+                active.insert(&var.text);
+            } else {
+                active.remove(var.text.as_str());
+            }
+            varies(body, &active)
+        }
+        ExprKind::Unary { operand, .. } => varies(operand, parameters),
+        ExprKind::Binary { op, lhs, rhs } => match op {
+            BinOp::Mul if zero(lhs) || zero(rhs) => false,
+            BinOp::Pow if zero(rhs) => false,
+            BinOp::Sub | BinOp::Div if same(lhs, rhs) => false,
+            _ => varies(lhs, parameters) || varies(rhs, parameters),
+        },
+        ExprKind::If { guard, yes, no } => {
+            varies(yes, parameters)
+                || (!same(yes, no) && (varies(no, parameters) || varies(guard, parameters)))
+        }
+        ExprKind::Call { callee, args } => {
+            parameters.contains(callee.dotted().as_str())
+                || args.iter().any(|a| varies(&a.value, parameters))
+        }
+        _ => {
+            let mut read = false;
+            plumb_syntax::ast::visit_names(expr, &mut |path| {
+                if let Some(id) = path.segments.first() {
+                    read |= !path.declaration && parameters.contains(id.text.as_str());
+                }
+            });
+            read
+        }
+    }
+}
+
+// A transparent alias inherits its target. A dummy argument does not make a reading a transformation.
 fn fixed_value(def: &Def) -> bool {
     if def.params.is_empty() {
-        return true;
+        return !matches!(def.body.kind, ExprKind::Name(_));
     }
-    let mut uses_parameter = false;
-    plumb_syntax::ast::visit_names(&def.body, &mut |path| {
-        if let [id] = path.segments.as_slice() {
-            uses_parameter |= def.params.iter().any(|param| param.name.text == id.text);
+    !varies(
+        &def.body,
+        &def.params.iter().map(|p| p.name.text.as_str()).collect(),
+    )
+}
+
+fn fixed_origin(p: &ResolvedProgram, target: &Target<'_>) -> Option<(SymbolId, String)> {
+    match target {
+        Target::Node(Node::Def(d)) if fixed_value(&p.defs[d].def) => {
+            Some((symbol_id(p, d), d.clone()))
         }
-    });
-    !uses_parameter
+        Target::Node(Node::TheoryDef(t, d)) if fixed_value(&p.theories[t].defs[d]) => {
+            let owner = p.theories[t].origins.get(d).unwrap_or(t);
+            let (module, original) = symbol_id(p, owner);
+            Some(((module, format!("{original}.{d}")), format!("{t}.{d}")))
+        }
+        _ => None,
+    }
 }
 
 enum Entered<'p> {
@@ -1743,6 +1802,7 @@ impl<'p> Leaves<'p> {
             Target::Node(Node::Observable(o)) => {
                 self.p.observables[o].layer != plumb_syntax::ast::Layer::Prediction
             }
+            Target::Node(Node::Convention(_)) => false,
             _ => empirical,
         };
         let key = (key, empirical);
@@ -1750,11 +1810,7 @@ impl<'p> Leaves<'p> {
             return Entered::Done(reached);
         }
         self.memo.insert(key.clone(), false);
-        if let Target::Node(Node::Def(d)) = &step.target
-            && fixed_value(&self.p.defs[d].def)
-        {
-            // Keep the observable's own origin too, even when its centre is named.
-            let (module, name) = symbol_id(self.p, d);
+        if let Some(((module, name), d)) = fixed_origin(self.p, &step.target) {
             if empirical {
                 self.out
                     .empirical_definitions
