@@ -1218,9 +1218,10 @@
     },
     "std.cosmology.bbn.absorbers": {
       "path": "cosmology/bbn/absorbers.plumb",
-      "sha256": "8e8e4daafd8fab1be4310fc41b4ea00bd3080ad7f6755e5db7ce2586615eb18b",
-      "byte_length": 2693,
-      "revision": 1,
+      "sha256": "2271cbc6b466853c3b9318980ad11fe10d8fe60c23b4f486c9f6874100e2a00c",
+      "byte_length": 3691,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.bbn.primordial"
       ],

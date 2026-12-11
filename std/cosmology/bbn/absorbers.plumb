@@ -60,3 +60,22 @@ claim cooke_log_internal_scatter: 5.9052 < cooke_log_chi2(cooke_log_mean) < 5.90
   assuming stat.cooke_common_log_ratio
   expect conditional_result
   by exact_rational
+
+-- Kislitsyn et al., MNRAS 528 (2024) 4068, doi:10.1093/mnras/stae248,
+-- Table 4, J1332+0052 at z_abs = 3.42. Use this row alone, not their pooled value.
+assumption calibration.j1332_profiles: CalibrationAndInstrument
+    "Adopt the VLT/UVES and Keck/HIRES Lyman-series and low-ion metal fits and the authors' treatment of velocity structure, blends and continuum choices."
+
+assumption stat.j1332_total_width: StatisticalModel
+    "Approximate the reported total 0.014 dex width by a Gaussian scale. It already includes statistical (0.008 dex) and model-choice (0.012 dex) contributions. The latter is not a hard bound."
+
+def j1332_log_mean = -4.622
+
+def j1332_log_variance = 0.014^2
+
+inference kislitsyn_2024_j1332: bbn.log_deuterium_ratio {
+  value j1332_log_mean
+  noise gaussian(sigma = sqrt(j1332_log_variance)) assuming stat.j1332_total_width
+  derived from benchmark.j1332_0052_uves_hires
+  conditioned on j1332_sub_dla requires calibration.j1332_profiles, regime.absorber_neutral_ratio
+}

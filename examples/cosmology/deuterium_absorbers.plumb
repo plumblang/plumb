@@ -1,4 +1,10 @@
 -- Replay the published abundance and compare the same point in both coordinates.
+import std.math.correlated_estimates (
+    blue_estimate,
+    blue_variance,
+    blue_contrast_variance,
+    stat.blue_common_mean
+)
 import std.cosmology.bbn.absorbers
 import std.cosmology.bbn.primordial (
     bbn.deuterium_ratio,
@@ -84,3 +90,126 @@ compare cooke_linear_and_log_reuse: cooke_2018_dh, cooke_2018_log_dh ~ neutral_a
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
+
+-- Use a separate line of sight as a check before considering a combination.
+compare j1332_at_fixed_density: kislitsyn_2024_j1332 ~ neutral_absorber
+  at ratio = fixed_bbn_ratio
+  assuming calibration.j1332_profiles, regime.pisanti_2021_standard_fit
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare j1332_wrong_abundance: kislitsyn_2024_j1332 ~ neutral_absorber
+  at ratio = 3e-5
+  assuming calibration.j1332_profiles
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare j1332_without_profile_model: kislitsyn_2024_j1332 ~ neutral_absorber
+  at ratio = 2.527e-5
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from calibration.j1332_profiles
+  by gaussian_ldlt
+
+-- Sensitivity scenarios for the correlation between the seven-system
+-- estimate and J1332. The correlations are illustrative. The common-mean
+-- statistic is a likelihood ratio after subtracting the internal contrast.
+assumption stat.absorber_covariance_scenarios: StatisticalModel
+    "Treat the two fitted log abundances as jointly Gaussian with the specified correlation, at fixed marginal widths. There is no calibration of their cross-survey covariance here."
+
+def absorber_covariance(rho) =
+    if -1 < rho < 1 then rho * sqrt(cooke_log_variance * j1332_log_variance) else 1 / 0
+
+def eight_log_mean(rho) =
+    blue_estimate(
+        cooke_log_mean,
+        j1332_log_mean,
+        cooke_log_variance,
+        j1332_log_variance,
+        absorber_covariance(rho)
+    )
+
+def eight_log_variance(rho) =
+    blue_variance(cooke_log_variance, j1332_log_variance, absorber_covariance(rho))
+
+def eight_mean_chi2(rho, error) =
+    (log10(fixed_bbn_ratio / (1 + error)) - eight_log_mean(rho))^2 / eight_log_variance(rho)
+
+claim independent_sample_contrast: 2.7118
+    < (cooke_log_mean - j1332_log_mean)^2
+        / blue_contrast_variance(cooke_log_variance, j1332_log_variance, 0)
+    < 2.7119
+  assuming stat.cooke_common_log_ratio,
+      stat.j1332_total_width,
+      stat.absorber_covariance_scenarios,
+      calibration.primordial_deuterium_fit,
+      calibration.j1332_profiles,
+      regime.absorber_neutral_ratio
+  expect conditional_result
+  by exact_rational
+
+claim independent_eight_centre: 2.50959e-5 < exp(ln(10) * eight_log_mean(0)) < 2.50960e-5
+  assuming stat.blue_common_mean,
+      stat.cooke_common_log_ratio,
+      stat.j1332_total_width,
+      stat.absorber_covariance_scenarios,
+      calibration.primordial_deuterium_fit,
+      calibration.j1332_profiles,
+      regime.absorber_neutral_ratio
+  expect conditional_result
+  by interval_enclosure
+
+claim independent_eight_at_fixed_density: 7.4842 < eight_mean_chi2(0, 0) < 7.4843
+  assuming stat.blue_common_mean,
+      stat.cooke_common_log_ratio,
+      stat.j1332_total_width,
+      stat.absorber_covariance_scenarios,
+      calibration.primordial_deuterium_fit,
+      calibration.j1332_profiles,
+      regime.absorber_neutral_ratio,
+      regime.pisanti_2021_standard_fit
+  expect conditional_result
+  by interval_enclosure
+
+claim independent_eight_over_fit_error: forall error in [-pisanti_2021_relative_fit_error, pisanti_2021_relative_fit_error],
+    7 < eight_mean_chi2(0, error) < 7.98
+  assuming numerics.pisanti_dh_accuracy,
+      stat.blue_common_mean,
+      stat.cooke_common_log_ratio,
+      stat.j1332_total_width,
+      stat.absorber_covariance_scenarios,
+      calibration.primordial_deuterium_fit,
+      calibration.j1332_profiles,
+      regime.absorber_neutral_ratio,
+      regime.pisanti_2021_standard_fit
+  expect conditional_result
+  by interval_enclosure
+
+-- Even with both BLUE weights positive, a change in correlation can
+-- move the central prediction across the common-mean budget.
+claim eight_covariance_sensitivity: eight_mean_chi2(0.29, 0) < 9 < eight_mean_chi2(0.3, 0)
+  assuming stat.blue_common_mean,
+      stat.cooke_common_log_ratio,
+      stat.j1332_total_width,
+      stat.absorber_covariance_scenarios,
+      calibration.primordial_deuterium_fit,
+      calibration.j1332_profiles,
+      regime.absorber_neutral_ratio,
+      regime.pisanti_2021_standard_fit
+  expect conditional_result
+  by interval_enclosure
+
+claim correlated_eight_over_fit_error: forall error in [-pisanti_2021_relative_fit_error, pisanti_2021_relative_fit_error],
+    9.06 < eight_mean_chi2(0.35, error) < 10.1
+  assuming numerics.pisanti_dh_accuracy,
+      stat.blue_common_mean,
+      stat.cooke_common_log_ratio,
+      stat.j1332_total_width,
+      stat.absorber_covariance_scenarios,
+      calibration.primordial_deuterium_fit,
+      calibration.j1332_profiles,
+      regime.absorber_neutral_ratio,
+      regime.pisanti_2021_standard_fit
+  expect conditional_result
+  by interval_enclosure

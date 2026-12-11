@@ -1268,10 +1268,12 @@
     },
     "cosmology.deuterium_absorbers": {
       "path": "cosmology/deuterium_absorbers.plumb",
-      "sha256": "71b0a79bb1534911d89138fd1f058d8663c4a0b95315e15c4706652608911164",
-      "byte_length": 3098,
-      "revision": 1,
+      "sha256": "b06d22d800f3c51d603d7ba67e8648856b177c06db3bb8f8f10f3e0d11cbd1a4",
+      "byte_length": 7931,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
+        "std.math.correlated_estimates",
         "std.cosmology.bbn.absorbers",
         "std.cosmology.bbn.primordial",
         "std.cosmology.bbn.deuterium"
