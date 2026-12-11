@@ -1,12 +1,16 @@
 import std.astroparticle.dm.electron_absorption
 import std.astroparticle.dark_matter_recoil
-import std.atomic.electron_moment (fan_2023_electron_anomaly, wp25_rb_inverse_alpha_centre)
+import std.atomic.electron_moment (
+    fan_2023_electron_anomaly,
+    wp25_rb_inverse_alpha_centre,
+    wp25_rb_fixed_inverse_alpha
+)
 
 theory hidden_photon_precision_point extends hidden_photon_electron_moment {
   def mass_energy = 1 keV
   def kinetic_mixing = 1e-16
   def local_fraction = 0.25
-  def inverse_alpha = wp25_rb_inverse_alpha_centre
+  def inverse_alpha = wp25_rb_fixed_inverse_alpha
   assume calibration.lz_combined_1d_er
   predict absorption.kappa = kinetic_mixing
     assuming ontology.kinetically_mixed_light_vector,
@@ -36,7 +40,7 @@ claim hidden_photon_loop_benchmark: 1.1543e-13
   by interval_enclosure
 
 compare hidden_photon_outside_precision_benchmark: fan_2023_electron_anomaly ~ hidden_photon_electron_moment
-  at mass_energy = 0.1 keV, kinetic_mixing = 1e-16, inverse_alpha = wp25_rb_inverse_alpha_centre
+  at mass_energy = 0.1 keV, kinetic_mixing = 1e-16, inverse_alpha = wp25_rb_fixed_inverse_alpha
   accept chi2 <= 16
   expect blocked domain_violation from hidden_photon_to_electron_anomaly
   by gaussian_ldlt

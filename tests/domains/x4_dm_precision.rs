@@ -114,7 +114,7 @@ fn lz_absorption_hidden_photon_precision_scope_audits_joint_blocks() {
 
     // A deliberately coarse trial point exercises both precision blocks independently.
     let independent = fs::read_to_string(example(relative)).unwrap().replace(
-        "def inverse_alpha = wp25_rb_inverse_alpha_centre",
+        "def inverse_alpha = wp25_rb_fixed_inverse_alpha",
         "def inverse_alpha = 137.036",
     );
     let audit = audit_source(&independent, "hidden_photon_precision_point", scope);

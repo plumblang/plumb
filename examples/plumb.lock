@@ -476,10 +476,10 @@
     },
     "astroparticle.dm.electron_absorption": {
       "path": "astroparticle/dm/electron_absorption.plumb",
-      "sha256": "0714236c348a9d117d71c4ae9c075d5995ac06d3d778cdd8e879235c232e4b52",
-      "byte_length": 4415,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "8a1a62b791d9e6bb42e50134062408c23d9b617cc6b09b1276fab585743b47e2",
+      "byte_length": 4456,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.astroparticle.dm.electron_absorption",
         "std.astroparticle.dark_matter_recoil",
