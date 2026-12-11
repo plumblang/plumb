@@ -3,7 +3,7 @@ use super::protocol::Range;
 use plumb_domain::AssumptionKind;
 use plumb_syntax::ast::*;
 use plumb_syntax::lexer::{Kw, TokenKind};
-use plumb_syntax::parser::{expr_text, type_text};
+use plumb_syntax::parser::{coordinates_text, expr_text, type_text};
 use plumb_syntax::span::Span;
 use serde::Serialize;
 
@@ -321,10 +321,15 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
         Role {
             name,
             ty,
+            coordinates,
             doc: role_doc,
-        } => path(name, "role", Kind::Field)
-            .typed(ty)
-            .documented(role_doc.as_ref()),
+        } => {
+            let mut s = path(name, "role", Kind::Field);
+            let args = coordinates_text(coordinates);
+            s.signature.push_str(&args);
+            s.detail.push_str(&args);
+            s.typed(ty).documented(role_doc.as_ref())
+        }
         Theory { name, members, .. } | Mixin { name, members, .. } => {
             let keyword = match &item.kind {
                 Theory { variant: true, .. } => "variant",

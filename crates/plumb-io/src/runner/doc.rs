@@ -4,7 +4,7 @@ use plumb_domain::units::{BASE_UNITS, Dimension, KNOWN_UNITS};
 use plumb_stdlib::EMBEDDED_STD;
 use plumb_syntax::ast::{ItemKind, ScopeEntry};
 use plumb_syntax::ir::ObservableShape;
-use plumb_syntax::parser::{expr_text, parse, type_text};
+use plumb_syntax::parser::{coordinates_text, expr_text, parse, type_text};
 use plumb_syntax::resolve::std_units;
 use plumb_syntax::span::SourceFile;
 use serde::Serialize;
@@ -78,6 +78,8 @@ pub fn list_units(filter: &str) -> BTreeMap<Dimension, Vec<UnitEntry>> {
 #[derive(Debug, Serialize)]
 pub struct StdRoleEntry {
     pub role: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub coordinates: String,
     pub unit: String,
     pub module: &'static str,
 }
@@ -122,9 +124,16 @@ pub fn list_std_roles() -> Vec<StdRoleEntry> {
     let mut roles = Vec::new();
     for &(module, path, content) in EMBEDDED_STD {
         for item in parse(&SourceFile::new(path, content)).module.items {
-            if let ItemKind::Role { name, ty, .. } = item.kind {
+            if let ItemKind::Role {
+                name,
+                coordinates,
+                ty,
+                ..
+            } = item.kind
+            {
                 roles.push(StdRoleEntry {
                     role: name.dotted(),
+                    coordinates: coordinates_text(&coordinates),
                     unit: type_text(&ty),
                     module,
                 });

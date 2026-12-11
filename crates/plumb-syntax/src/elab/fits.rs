@@ -78,6 +78,7 @@ pub(super) fn register(
                             unit
                         },
                         coordinate: String::new(),
+                        typed_coordinates: None,
                         object: None,
                     });
                 }

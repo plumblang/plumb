@@ -5,11 +5,11 @@ mod study;
 
 pub use format::format;
 pub use format::{
-    bindings_text, expr_text, input_bound_text, quoted, replacement_budget_text, select_spelling,
-    type_text,
+    bindings_text, coordinates_text, expr_text, input_bound_text, quoted, replacement_budget_text,
+    select_spelling, type_text,
 };
 pub use sexpr::{dump, dump_binding, dump_expr};
-pub(crate) use sexpr::{dump_item, dump_ode};
+pub(crate) use sexpr::{dump_coordinates, dump_item, dump_ode};
 pub(crate) use sexpr::{dump_replacement_budget, fit_header, sexpr};
 
 use crate::ast::*;
@@ -730,9 +730,15 @@ impl<'a> Parser<'a> {
             TokenKind::Kw(Kw::Scope) => self.scope(),
             TokenKind::Kw(Kw::Role) => {
                 let name = self.path()?;
+                let coordinates = self.role_coordinates()?;
                 let ty = self.optional_type(name.span)?;
                 let doc = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
-                Ok(ItemKind::Role { name, ty, doc })
+                Ok(ItemKind::Role {
+                    name,
+                    coordinates,
+                    ty,
+                    doc,
+                })
             }
             TokenKind::Kw(Kw::Fit) => self.fit(start),
             TokenKind::Kw(Kw::Correlated) => {
@@ -787,6 +793,7 @@ impl<'a> Parser<'a> {
             let start = self.current().span;
             let kind = if roles {
                 let entry = self.ident()?;
+                let coordinates = self.role_coordinates()?;
                 let ty = self.optional_type(entry.span)?;
                 let mut segments = prefix.segments.clone();
                 segments.push(entry);
@@ -797,6 +804,7 @@ impl<'a> Parser<'a> {
                         segments,
                         span: start,
                     },
+                    coordinates,
                     ty,
                     doc,
                 }
@@ -817,6 +825,31 @@ impl<'a> Parser<'a> {
         }
         self.close(TokenKind::RBrace, "`}`", open)?;
         Ok(Some(header))
+    }
+
+    fn role_coordinates(&mut self) -> Parsed<Vec<Coordinate>> {
+        if self.at(TokenKind::LParen) {
+            self.coordinates(false)
+        } else {
+            Ok(Vec::new())
+        }
+    }
+
+    fn coordinates(&mut self, axes: bool) -> Parsed<Vec<Coordinate>> {
+        let open = self.expect(TokenKind::LParen, "`(`")?;
+        let coordinates = self.list(|parser| {
+            let name = parser.ident()?;
+            parser.expect(TokenKind::Colon, "`:` followed by a coordinate role")?;
+            let role = parser.path()?;
+            let source = if axes && parser.eat_word("from").is_some() {
+                Some(parser.string()?)
+            } else {
+                None
+            };
+            Ok(Coordinate { name, role, source })
+        })?;
+        self.close(TokenKind::RParen, "`)`", open)?;
+        Ok(coordinates)
     }
 
     fn optional_type(&mut self, span: Span) -> Parsed<Type> {
@@ -861,7 +894,7 @@ impl<'a> Parser<'a> {
             } else if self.at(TokenKind::Ident)
                 && matches!(
                     self.file.slice(self.current().span),
-                    "delimiter" | "layout" | "labels" | "objects" | "hdu"
+                    "delimiter" | "layout" | "labels" | "objects" | "hdu" | "coordinates"
                 )
             {
                 self.file.slice(self.current().span)
@@ -922,6 +955,7 @@ impl<'a> Parser<'a> {
                 "from" => Pin::From(self.string()?),
                 "release" => Pin::Release(self.path()?),
                 "axes" => Pin::Axes(self.list(Self::path)?),
+                "coordinates" => Pin::Coordinates(self.coordinates(true)?),
                 "rows" => {
                     let (span, text) = self.integer_text()?;
                     let count = text.parse().map_err(|_| {

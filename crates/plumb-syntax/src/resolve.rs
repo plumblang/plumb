@@ -2,9 +2,9 @@ mod composition;
 mod units;
 
 use crate::ast::{
-    Arm, BUILTIN_PREFIX, BindingValue, Decimal, Def, Domain, Expr, ExprKind, Goal, Ident, Item,
-    ItemKind, Judge, MATH_BUILTINS, Member, Module, Ode, Param, Path, Pin, Prop, ROLE_REF,
-    ScopeEntry, ScopePolicy, SelectMode, Stage, Type, TypeArg, is_alpha_cut, role_leaf,
+    Arm, BUILTIN_PREFIX, BindingValue, Coordinate, Decimal, Def, Domain, Expr, ExprKind, Goal,
+    Ident, Item, ItemKind, Judge, MATH_BUILTINS, Member, Module, Ode, Param, Path, Pin, Prop,
+    ROLE_REF, ScopeEntry, ScopePolicy, SelectMode, Stage, Type, TypeArg, is_alpha_cut, role_leaf,
     visit_names,
 };
 use crate::diag::{Code, Diagnostic, Label};
@@ -1339,11 +1339,17 @@ impl Declarations {
                     },
                 );
             }
-            ItemKind::Role { ty, doc, .. } => {
+            ItemKind::Role {
+                coordinates,
+                ty,
+                doc,
+                ..
+            } => {
                 self.program.roles.insert(
                     name.clone(),
                     ResolvedRole {
                         name,
+                        coordinates: coordinates.clone(),
                         ty: ty.clone(),
                         doc: doc.as_ref().map_or_else(String::new, |d| d.value.clone()),
                         span,
@@ -1605,7 +1611,8 @@ impl Declarations {
         };
         for pin in pins {
             match &pin.node {
-                Pin::Delimiter(_)
+                Pin::Coordinates(_)
+                | Pin::Delimiter(_)
                 | Pin::Layout(_)
                 | Pin::Labels(_)
                 | Pin::Objects(_)
@@ -2010,6 +2017,7 @@ impl<'a> Resolver<'a> {
         let global = Locals::new();
         for (key, role) in &program.roles {
             self.enter(key);
+            self.coordinates(&role.coordinates);
             if role_type_dim(&role.ty).is_none() {
                 let (span, text) = match &role.ty {
                     Type::Named { name, span, .. } => (*span, name.text.clone()),
@@ -2111,6 +2119,7 @@ impl<'a> Resolver<'a> {
         }
         for (key, artifact) in &program.artifacts {
             self.enter(key);
+            self.coordinates(artifact.coordinates());
             if artifact.is_typed_table()
                 && let Type::Named { args, .. } = &artifact.ty
             {
@@ -2913,6 +2922,34 @@ impl<'a> Resolver<'a> {
             .collect()
     }
 
+    fn coordinates(&mut self, coordinates: &[Coordinate]) {
+        check_unique(coordinates.iter().map(|c| &c.name), self.diagnostics);
+        let mapped = coordinates.iter().any(|c| c.source.is_some());
+        let mut sources = BTreeMap::new();
+        for coordinate in coordinates {
+            self.role(&coordinate.role);
+            let key = coordinate.source_key();
+            let span = coordinate
+                .source
+                .as_ref()
+                .map_or(coordinate.name.span, |s| s.span);
+            if key.is_empty()
+                || key.trim() != key
+                || key.contains([',', '='])
+                || key.chars().any(char::is_control)
+            {
+                self.diagnostics.push(error(
+                    Code::RoleMismatch,
+                    span,
+                    format!("invalid axis coordinate label `{key}`"),
+                ));
+            }
+            if mapped {
+                declare(&mut sources, key, span, self.diagnostics);
+            }
+        }
+    }
+
     /// The canonical key of the declared role `path` names, rewriting the reference to it.
     fn role(&mut self, path: &Path) -> Option<String> {
         let name = path.dotted();
@@ -3430,6 +3467,7 @@ impl<'a> Resolver<'a> {
         }
         self.arm_roles = Some(scope);
         for arm in arms {
+            check_unique(&arm.binders, self.diagnostics);
             let mut locals = outer.clone();
             locals.extend(
                 arm.binders
@@ -4462,6 +4500,12 @@ pub(crate) fn visit_program(program: &mut ResolvedProgram, f: &mut dyn Visit) {
             visit.path(path);
         }
     }
+    for (key, role) in &mut program.roles {
+        let mut visit = Paths { key, f: &mut *f };
+        for coordinate in &mut role.coordinates {
+            visit.path(&mut coordinate.role);
+        }
+    }
     for (key, artifact) in &mut program.artifacts {
         let mut visit = Paths { key, f: &mut *f };
         visit.ty(&mut artifact.ty);
@@ -4476,6 +4520,11 @@ pub(crate) fn visit_program(program: &mut ResolvedProgram, f: &mut dyn Visit) {
             match &mut pin.node {
                 Pin::Release(path) => visit.path(path),
                 Pin::Axes(paths) => visit.paths(paths),
+                Pin::Coordinates(coordinates) => {
+                    for coordinate in coordinates {
+                        visit.path(&mut coordinate.role);
+                    }
+                }
                 Pin::Includes(paths) => visit.paths(paths),
                 Pin::Delimiter(_)
                 | Pin::Layout(_)

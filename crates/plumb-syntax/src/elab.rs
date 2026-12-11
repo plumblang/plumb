@@ -1,3 +1,4 @@
+mod coordinates;
 mod fits;
 mod releases;
 mod typed_tables;
@@ -14,7 +15,9 @@ use crate::ir::{
     ResolvedProgram, ResolvedTheory, SymbolId, TableArtifact, TypedTable, axis_label_mismatch,
     symbol_id, type_arg_dim, unit_dim,
 };
-use crate::parser::{dump_binding, dump_expr, dump_item, dump_ode, quoted, sexpr, type_text};
+use crate::parser::{
+    dump_binding, dump_coordinates, dump_expr, dump_item, dump_ode, quoted, sexpr, type_text,
+};
 use crate::resolve::resolve_included_nuisance;
 use crate::span::{SourceFile, Span};
 use num_traits::{One, Signed};
@@ -407,6 +410,7 @@ fn load_artifacts(
             for item in &mut manifest.items {
                 item.role_module = Some(module.clone());
             }
+            coordinates::check_manifest(resolved, art, manifest, diags);
         }
         loaded.insert(name.clone(), artifact);
     }
@@ -1696,6 +1700,7 @@ fn shape_of(ty: &Type) -> Option<ObservableShape> {
 #[derive(Debug, Clone)]
 enum Bind {
     Val(Dim),
+    Coordinate(String, Dim),
     Named(SignatureType),
     Row(String),
 }
@@ -1717,7 +1722,7 @@ fn matrix_element_dim(ty: &Type) -> Option<Dim> {
 
 fn bind_value(bind: &Bind) -> Dim {
     match bind {
-        Bind::Val(dim) => dim.clone(),
+        Bind::Val(dim) | Bind::Coordinate(_, dim) => dim.clone(),
         Bind::Named(_) | Bind::Row(_) => Dim::Any,
     }
 }
@@ -2561,7 +2566,10 @@ impl<'p, 'm> Typer<'p, 'm> {
             _ if path.role_ref().is_some() && self.coordinate_arms.is_some() => {
                 self.call(path, &[], &mut scope.clone())
             }
-            _ if let Some(role) = path.role_ref() => self.role_reference(role, None),
+            _ if let Some(role) = path.role_ref() => {
+                self.check_role_arguments(path, &[], &[], scope);
+                self.role_reference(role, None)
+            }
             [single] => {
                 let name = single.text.as_str();
                 if !path.declaration
@@ -2982,12 +2990,17 @@ impl<'p, 'm> Typer<'p, 'm> {
                 .copied()
             && !(args.is_empty() && !arm.binders.is_empty())
         {
-            let mut unused: Vec<_> = arm.binders.iter().enumerate().collect();
+            let mut unused: Vec<_> = self
+                .p
+                .arm_arguments(role, arm)
+                .into_iter()
+                .enumerate()
+                .collect();
             let mut dims = vec![Dim::Any; unused.len()];
             for arg in args {
                 let dim = self.infer(&arg.value, scope);
                 let at = match &arg.name {
-                    Some(name) => unused.iter().position(|(_, b)| b.text == name.text),
+                    Some(name) => unused.iter().position(|(_, b)| *b == name.text),
                     None => (!unused.is_empty()).then_some(0),
                 };
                 let Some(at) = at else {
@@ -3011,6 +3024,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
         if let Some(role) = callee.role_ref() {
             let dims = self.infer_args(args, scope);
+            self.check_role_arguments(callee, args, &dims, scope);
             return self.role_reference(role, Some((args, dims)));
         }
         if let Some(read) = self.p.certified_state(callee) {
@@ -3835,7 +3849,9 @@ impl<'p, 'm> Typer<'p, 'm> {
     }
     fn let_dim(&mut self, name: &str, value: &Expr, body: &Expr, scope: &mut Scope<'p>) -> Dim {
         let dim = self.infer(value, scope);
-        let bind = if matches!(dim, Dim::Any) {
+        let bind = if let Some(bind) = coordinates::alias(value, scope, &dim) {
+            bind
+        } else if matches!(dim, Dim::Any) {
             self.expr_result_type(value, scope.clone(), 0)
                 .map(SignatureType::into_bind)
                 .unwrap_or(Bind::Val(dim))
@@ -4355,9 +4371,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                         .get(&arm.label.dotted())
                         .map_or(Dim::Any, |role| role.dim());
                     let mut scope = template_scope(&arm.body);
-                    for binder in &arm.binders {
-                        scope.push(&binder.text, Bind::Val(Dim::Any));
-                    }
+                    self.arm_scope(&arm.label.dotted(), arm, &mut scope);
                     self.expect_dim(
                         &arm.body,
                         &want,
@@ -4658,7 +4672,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         if let Some(bind) = binding {
             let ty = match bind {
                 Bind::Named(ty) => ty,
-                Bind::Val(dim) => SignatureType::Scalar(dim),
+                Bind::Val(dim) | Bind::Coordinate(_, dim) => SignatureType::Scalar(dim),
                 Bind::Row(_) => return Err("a table row is not a standalone value"),
             };
             if !call
@@ -4738,9 +4752,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             }
             let target = p.roles.get(&role).map_or(Dim::Any, |r| r.dim());
             let depth = scope.locals.len();
-            for binder in &arm.binders {
-                scope.push(&binder.text, Bind::Val(Dim::Any));
-            }
+            self.arm_scope(&role, arm, &mut scope);
             let what = format!("the arm of {owner} for role `{role}`");
             self.expect_dim(&arm.body, &target, &mut scope, &what);
             scope.locals.truncate(depth);
@@ -5716,6 +5728,7 @@ fn c_artifact(art: &ResolvedArtifact, loaded: Option<&LoadedArtifact>) -> String
             sexpr("includes", includes),
         ]
         .into_iter()
+        .chain((!art.coordinates().is_empty()).then(|| dump_coordinates(art.coordinates())))
         .chain(match &art.options {
             ArtifactOptions::Csv(cfg) => Some(sexpr(
                 "csv",
@@ -5937,7 +5950,12 @@ pub fn canonical_items(
     for r in p.roles.values() {
         items.insert(
             format!("role:{}", r.name),
-            sexpr("role", [r.name.clone(), c_type(&r.ty), quoted(&r.doc)]),
+            sexpr(
+                "role",
+                [r.name.clone(), c_type(&r.ty), quoted(&r.doc)]
+                    .into_iter()
+                    .chain((!r.coordinates.is_empty()).then(|| dump_coordinates(&r.coordinates))),
+            ),
         );
     }
     for t in p.theories.values() {

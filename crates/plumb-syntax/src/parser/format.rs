@@ -506,11 +506,20 @@ impl Formatter<'_> {
 
     fn group_entry(&mut self, item: &Item) -> Doc {
         let (head, unit, doc) = match &item.kind {
-            ItemKind::Role { name, ty, doc } => (
-                typed_label(role_leaf(&name.dotted()), ty),
-                None,
-                doc.as_ref(),
-            ),
+            ItemKind::Role {
+                name,
+                coordinates,
+                ty,
+                doc,
+            } => {
+                return self.role(
+                    role_leaf(&name.dotted()),
+                    coordinates,
+                    ty,
+                    doc.as_ref(),
+                    item.span.end,
+                );
+            }
             ItemKind::Assumption {
                 name, statement, ..
             } => (name.dotted(), None, statement.as_ref()),
@@ -534,6 +543,41 @@ impl Formatter<'_> {
                 Some((symbol, scale)) => f.unit_declaration(symbol, scale),
                 None => head.into(),
             }];
+            Self::statement(&mut parts, doc);
+            parts
+        })
+    }
+
+    fn coordinates(&mut self, coordinates: &[Coordinate], end: u32) -> Doc {
+        self.block(
+            "(".into(),
+            coordinates,
+            |c| c.name.span.start,
+            |_, c| coordinate_text(c).into(),
+            end,
+            ")",
+        )
+    }
+
+    fn role(
+        &mut self,
+        name: &str,
+        coordinates: &[Coordinate],
+        ty: &Type,
+        doc: Option<&StrLit>,
+        end: u32,
+    ) -> Doc {
+        let suffix = typed_label("", ty);
+        let mut text = format!("{name}{}{suffix}", coordinates_text(coordinates));
+        if let Some(doc) = doc {
+            append_phrase(&mut text, &quoted(&doc.value));
+        }
+        self.laid(text, |f| {
+            let mut parts = vec![name.to_string().into()];
+            if !coordinates.is_empty() {
+                parts.push(f.coordinates(coordinates, end));
+            }
+            parts.push(suffix.into());
             Self::statement(&mut parts, doc);
             parts
         })
@@ -612,7 +656,7 @@ impl Formatter<'_> {
                 let header = format!("artifact {}: {}", name.text, type_text(ty));
                 self.header(span, pins.first().map(|pin| pin.span), |_| header.into());
                 for pin in pins {
-                    self.clause(pin.span, |f| f.pin(&pin.node));
+                    self.clause(pin.span, |f| f.pin(&pin.node, pin.span.end));
                 }
             }
             ItemKind::Table {
@@ -767,18 +811,20 @@ impl Formatter<'_> {
                     self.close_block(span, 0);
                 }
             }
-            ItemKind::Role { name, ty, doc } => {
-                let head = format!("role {}", typed_label(&name.dotted(), ty));
-                let mut text = head.clone();
-                if let Some(doc) = doc {
-                    append_phrase(&mut text, &quoted(&doc.value));
-                }
+            ItemKind::Role {
+                name,
+                coordinates,
+                ty,
+                doc,
+            } => {
                 self.header(span, None, |f| {
-                    f.laid(text, |_| {
-                        let mut parts = vec![head.into()];
-                        Self::statement(&mut parts, doc.as_ref());
-                        parts
-                    })
+                    f.role(
+                        &format!("role {}", name.dotted()),
+                        coordinates,
+                        ty,
+                        doc.as_ref(),
+                        span.end,
+                    )
                 });
             }
             ItemKind::AssumptionBundle { name, assumptions } => self.header(span, None, |f| {
@@ -1072,7 +1118,7 @@ impl Formatter<'_> {
         }
     }
 
-    fn pin(&mut self, pin: &Pin) -> Doc {
+    fn pin(&mut self, pin: &Pin, end: u32) -> Doc {
         let text = match pin {
             Pin::Delimiter(s) => format!("delimiter {}", quoted(&s.value)),
             Pin::Objects(s) => format!("objects {}", quoted(&s.value)),
@@ -1089,6 +1135,7 @@ impl Formatter<'_> {
             Pin::From(path) => format!("from {}", quoted(&path.value)),
             Pin::Release(path) => format!("release {}", path.dotted()),
             Pin::Axes(path) => format!("axes {}", paths_text(path)),
+            Pin::Coordinates(coords) => format!("coordinates {}", coordinates_text(coords)),
             Pin::Rows(count) => format!("rows {count}"),
             Pin::Includes(paths) => format!("includes {}", paths_text(paths)),
         };
@@ -1098,6 +1145,7 @@ impl Formatter<'_> {
                 f.hanging(labels, |s| s.span.start, |_, s| quoted(&s.value).into()),
             ],
             Pin::Axes(paths) => vec!["axes ".into(), f.paths(paths)],
+            Pin::Coordinates(coords) => vec!["coordinates ".into(), f.coordinates(coords, end)],
             Pin::Includes(paths) => vec!["includes ".into(), f.paths(paths)],
             _ => vec![text.into()],
         })
@@ -2007,6 +2055,22 @@ pub(crate) fn fit_clause_text(c: &FitClause) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
+    }
+}
+
+fn coordinate_text(coordinate: &Coordinate) -> String {
+    let mut text = format!("{}: {}", coordinate.name.text, coordinate.role.dotted());
+    if let Some(source) = &coordinate.source {
+        text.push_str(&format!(" from {}", quoted(&source.value)));
+    }
+    text
+}
+
+pub fn coordinates_text(coordinates: &[Coordinate]) -> String {
+    if coordinates.is_empty() {
+        String::new()
+    } else {
+        format!("({})", join(coordinates.iter().map(coordinate_text)))
     }
 }
 

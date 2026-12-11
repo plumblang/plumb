@@ -1406,15 +1406,19 @@ impl<'a> Expand<'a> {
             let arm = bridge?.arm(role)?;
             let bridge = bridge?;
             self.spend_definition()?;
-            let names: Vec<_> = arm
-                .binders
-                .iter()
-                .map(|binder| binder.text.as_str())
-                .collect();
+            let names = self.program.arm_arguments(role, arm);
             let locals = self.bind(&names, args, &caller.unpruned_call_inputs(&arm.body), depth)?;
             if locals.len() != names.len() {
                 return None;
             }
+            let locals = if arm.binders.is_empty() {
+                locals
+                    .into_iter()
+                    .map(|(key, value)| (format!("@unused:{key}"), value))
+                    .collect()
+            } else {
+                locals
+            };
             return self.framed_call(
                 &arm.body,
                 &Scope {

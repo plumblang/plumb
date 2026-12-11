@@ -5,7 +5,6 @@ use crate::graph::{
     Lexical, Node, Target, bridge_maps, bridge_theory, prediction_grant_available, resolve,
     symbol_id,
 };
-use crate::num::Units;
 use plumb_syntax::ast::{
     Arm, Expr, ExprKind, Ident, NameUse, Param, Path, ScopeEntry, ScopePolicy, Type, TypeArg,
     expression_names, free_names,
@@ -25,7 +24,7 @@ pub(crate) const MAX_REDUCTION_HOPS: usize = 6;
 
 /// Per loaded `Axes` artifact, the canonical role of every row.
 pub(crate) type AxesRoles = BTreeMap<String, Vec<Option<String>>>;
-type RowCoordinates<'a> = BTreeMap<String, BTreeSet<Option<&'a str>>>;
+type RowCoordinates = BTreeMap<String, BTreeSet<Vec<String>>>;
 
 #[derive(Clone, Copy)]
 pub enum Owner<'p> {
@@ -105,10 +104,7 @@ pub struct Plan<'p> {
     stripped: BTreeSet<String>,
 }
 
-fn coordinate_locals<'a>(units: &Units, arm: &'a Arm, coordinate: Option<&str>) -> Vec<&'a str> {
-    let names = coordinate
-        .map(|text| row_coordinate_names(units, text))
-        .unwrap_or_default();
+fn coordinate_locals<'a>(arm: &'a Arm, names: &[String]) -> Vec<&'a str> {
     let keys: Vec<_> = names.iter().map(String::as_str).collect();
     coordinate_binders(arm, &keys)
         .unwrap_or_default()
@@ -444,7 +440,7 @@ fn shadows_inherited_member(
                 rows.get(&role)
                     .into_iter()
                     .flatten()
-                    .map(|&coordinate| coordinate_locals(&p.units, arm, coordinate)),
+                    .map(|coordinate| coordinate_locals(arm, coordinate)),
             )
             .peekable();
         if bindings.peek().is_none() {
@@ -917,7 +913,7 @@ impl<'p> Plan<'p> {
         program: Option<&ElaboratedProgram>,
         model: ModelRef<'p>,
         roles: &[String],
-        row_coordinates: RowCoordinates<'_>,
+        row_coordinates: RowCoordinates,
         choices: &BTreeMap<String, String>,
     ) -> Result<Self, PlanError> {
         let (theory, named) = match model {
@@ -972,7 +968,7 @@ impl<'p> Plan<'p> {
             }
             let bindings = arm_bindings.entry(role).or_default();
             for coordinate in coordinates {
-                bindings.insert(coordinate_locals(&p.units, arm, coordinate));
+                bindings.insert(coordinate_locals(arm, &coordinate));
             }
         }
         for producer in producers.values() {
@@ -1772,7 +1768,7 @@ fn observation_coordinates<'p>(
     p: &'p ResolvedProgram,
     program: Option<&'p ElaboratedProgram>,
     observations: impl IntoIterator<Item = &'p Path>,
-) -> (Vec<String>, RowCoordinates<'p>) {
+) -> (Vec<String>, RowCoordinates) {
     let mut roles = Vec::new();
     let mut row_coordinates = BTreeMap::<_, BTreeSet<_>>::new();
     for path in observations {
@@ -1793,7 +1789,11 @@ fn observation_coordinates<'p>(
                 let Some(role) = role else { continue };
                 let coordinate = axis_rows
                     .and_then(|rows| rows.get(index))
-                    .map(|row| row.coordinate.as_str());
+                    .map(|row| match row.typed_coordinates() {
+                        Some(values) => values.iter().map(|c| c.name.clone()).collect(),
+                        None => row_coordinate_names(&p.units, &row.coordinate),
+                    })
+                    .unwrap_or_default();
                 row_coordinates
                     .entry(role.clone())
                     .or_default()
@@ -1805,7 +1805,7 @@ fn observation_coordinates<'p>(
                 row_coordinates
                     .entry(role.clone())
                     .or_default()
-                    .insert(None);
+                    .insert(Vec::new());
                 roles.push(role);
             }
         }
@@ -1948,14 +1948,20 @@ pub fn missing_roles(program: &ElaboratedProgram, compare: &ResolvedCompare) -> 
                     role: absent.clone(),
                     coordinate_axes: BTreeSet::new(),
                 });
-            if absent == role {
+            if let Some(decl) = p.roles.get(&absent)
+                && !decl.coordinates.is_empty()
+            {
+                entry
+                    .coordinate_axes
+                    .extend(decl.coordinates.iter().map(|c| c.name.text.clone()));
+            } else if absent == role {
                 entry.coordinate_axes.extend(
                     coordinates
                         .get(&role)
                         .into_iter()
                         .flatten()
                         .flatten()
-                        .flat_map(|text| row_coordinate_names(&program.resolved.units, text)),
+                        .cloned(),
                 );
             }
         }

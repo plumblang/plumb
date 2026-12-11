@@ -1,0 +1,460 @@
+use plumb::check::{MemoryStore, Report, check_with_modules};
+use plumb::domain::{Disposition, RefusalReason};
+use plumb::syntax::{
+    diag::Code,
+    parser,
+    span::{FileId, SourceFile},
+};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+
+const DATA: &str = r#"
+role epoch.redshift
+role demo.length(z: epoch.redshift): m
+artifact samples: Axes from "axis.json" rows 2
+artifact readings: Table from "readings.json" axes samples rows 2
+artifact cov: Matrix from "cov.json" axes samples rows 2
+measurement observed: Vector[samples, m] {
+  value readings["length"]
+  noise gaussian(cov = cov)
+}
+"#;
+const MODEL: &str = "theory model { predict demo.length(z) = z * 1 m }";
+const CHECK: &str = r#"
+compare point: observed ~ model accept chi2 <= 1 by gaussian_ldlt
+compare joint: observed ~ model accept chi2 <= 1 by consistency_graph
+"#;
+
+fn data(coordinates: [&str; 2]) -> MemoryStore {
+    let ids = ["release/A", "release/B"];
+    let mut store = MemoryStore::default();
+    for (name, value) in [
+        (
+            "axis.json",
+            json!({
+                "schema_version": "plumb.axis_manifest/v1", "id": "untouched",
+                "items": ids.iter().zip(coordinates).map(|(id,coordinate)|
+                    json!({"id": id, "role": "demo.length", "unit":"m", "coordinate": coordinate})).collect::<Vec<_>>(),
+            }),
+        ),
+        (
+            "readings.json",
+            json!({
+                "schema_version":"plumb.table/v1","id":"readings","columns":["length"],
+                "rows": ids.iter().zip(["1/2","3"]).map(|(id,x)| json!({"label":id,"values":{"length":x}})).collect::<Vec<_>>(),
+            }),
+        ),
+        (
+            "cov.json",
+            json!({
+                "schema_version":"plumb.matrix/v1","id":"cov","labels":ids,
+                "entries":[["1","0"],["0","1"]],"includes":[],
+            }),
+        ),
+    ] {
+        let bytes = serde_json::to_vec(&value).unwrap();
+        store.insert_path(name, format!("{:x}", Sha256::digest(&bytes)), bytes);
+    }
+    store
+}
+
+fn run_modules(src: &str, coordinates: [&str; 2], modules: &[(&str, &str)]) -> Report {
+    let modules = modules
+        .iter()
+        .enumerate()
+        .map(|(i, (key, text))| {
+            (
+                key.to_string(),
+                SourceFile::with_id(FileId(i as u32 + 1), format!("{key}.plumb"), *text),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+    check_with_modules(
+        &[SourceFile::new("entry.plumb", src)],
+        &modules,
+        &data(coordinates),
+    )
+}
+
+fn run(src: &str, coordinates: [&str; 2]) -> Report {
+    run_modules(src, coordinates, &[])
+}
+
+fn result(report: &Report, class: &str) {
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    for id in ["point", "joint"] {
+        let f = &report.findings[id];
+        assert_eq!(f.disposition.class_key(), class, "{f:?}");
+        if class == "compared" {
+            assert_eq!(f.measures["chi2"], "0", "{f:?}");
+        }
+    }
+}
+
+fn diagnostic(report: &Report, code: Code, detail: &str) {
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == code && d.message.contains(detail)),
+        "{code:?} {detail}: {report:?}"
+    );
+    assert!(report.findings.is_empty(), "{:?}", report.findings);
+}
+
+#[test]
+fn signed_rows_require_named_coordinates_including_for_constant_predictions() {
+    let src = format!("{DATA}{MODEL}{CHECK}");
+    let z = ["z=0.5", "z=3"];
+    result(&run(&src, z), "compared");
+    result(&run(&src.replace("z * 1 m", "z * 10 m"), z), "conflict");
+    let constant = src.replace("length(z) = z * 1 m", "length = 10 m");
+    result(&run(&constant, z), "conflict");
+    for src in [src.as_str(), &constant] {
+        for bad in ["a=0.5", "Z=0.5", "z=0.5, a=0.5", "z=1, z=2", "0.5", ""] {
+            diagnostic(&run(src, [bad, z[1]]), Code::RoleMismatch, "release/A");
+        }
+        diagnostic(
+            &run(src, [z[0], "z=3 m"]),
+            Code::DimensionMismatch,
+            "release/B",
+        );
+    }
+    diagnostic(
+        &run(&src.replace("length(z) = z", "length(a) = a"), z),
+        Code::RoleMismatch,
+        "must bind (z)",
+    );
+    diagnostic(
+        &run(&src.replace("z * 1 m", "z * 1 s"), z),
+        Code::DimensionMismatch,
+        "demo.length",
+    );
+    diagnostic(
+        &run(&src.replace("epoch.redshift):", "epoch.unknown):"), z),
+        Code::UnresolvedName,
+        "epoch.unknown",
+    );
+}
+
+#[test]
+fn physical_labels_use_declared_axis_keys_and_keep_release_row_ids() {
+    let src = format!("{DATA}{MODEL}{CHECK}")
+        .replace("epoch.redshift", "ring.radius_ratio")
+        .replace(
+            "rows 2\nartifact readings",
+            "rows 2 coordinates (z: ring.radius_ratio from \"R/R0.3\")\nartifact readings",
+        );
+    let rows = ["R/R0.3=1/2", "R/R0.3=3"];
+    result(&run(&src, rows), "compared");
+    result(&run(&src.replace("z * 1 m", "z * 4 m"), rows), "conflict");
+    diagnostic(
+        &run(&src, ["z=0.5", rows[1]]),
+        Code::RoleMismatch,
+        "undeclared source coordinate",
+    );
+    diagnostic(
+        &run(&src.replace(" from \"R/R0.3\"", ""), rows),
+        Code::RoleMismatch,
+        "R/R0.3",
+    );
+    diagnostic(
+        &run(
+            &src.replace("role demo.length", "role ring.other\nrole demo.length")
+                .replace(
+                    "coordinates (z: ring.radius_ratio",
+                    "coordinates (z: ring.other",
+                ),
+            rows,
+        ),
+        Code::RoleMismatch,
+        "ring.other",
+    );
+    let missing = run(&src.replace("predict demo.length(z) = z * 1 m", ""), rows);
+    assert!(missing.diagnostics.is_empty(), "{:?}", missing.diagnostics);
+    assert!(
+        missing
+            .open_goals
+            .iter()
+            .any(|g| g.coordinate_axes == ["z"]),
+        "{:?}",
+        missing.open_goals
+    );
+}
+
+#[test]
+fn typed_rule_coordinates_require_a_physical_conversion() {
+    let src = format!(
+        r#"
+role epoch.scale_factor
+role epoch.redshift(a: epoch.scale_factor)
+role demo.distance(z: epoch.redshift): m
+rule convert: (demo.distance) -> epoch.redshift, demo.length {{
+  epoch.redshift(a) = 1 / a - 1
+  demo.length(a) = distance(redshift(a))
+}}
+{}
+theory model {{ predict demo.distance(z) = z * 1 m }}
+{CHECK}"#,
+        DATA.replace("role epoch.redshift\n", "")
+            .replace("z: epoch.redshift", "a: epoch.scale_factor")
+    );
+    let rows = ["a=2/3", "a=1/4"];
+    result(&run(&src, rows), "compared");
+    result(
+        &run(&src.replace("1 / a - 1", "1 / a + 1"), rows),
+        "conflict",
+    );
+    for replacement in [
+        "distance(a)",
+        "distance(z = a)",
+        "let z = a in distance(z)",
+        "distance(a + 0)",
+        "distance(1 / a - 1)",
+        "distance(z = 1 / a - 1)",
+        "distance(z = if a > 0 then redshift(a) else a)",
+    ] {
+        diagnostic(
+            &run(&src.replace("distance(redshift(a))", replacement), rows),
+            Code::RoleMismatch,
+            "epoch.redshift",
+        );
+    }
+    let shadowed = src.replace(
+        "distance(redshift(a))",
+        "let z = redshift(a) in let z = a in distance(z)",
+    );
+    diagnostic(
+        &run(&shadowed, rows),
+        Code::RoleMismatch,
+        "epoch.scale_factor",
+    );
+    let alias = src.replace(
+        "distance(redshift(a))",
+        "let z = redshift(a) in distance(z)",
+    );
+    result(&run(&alias, rows), "compared");
+}
+
+#[test]
+fn role_aliases_keep_canonical_coordinate_identity_through_selective_imports() {
+    let epoch = "role epoch.redshift\nrole epoch.scale_factor";
+    let library = r#"import epoch (epoch.redshift as Z)
+role demo.distance(z: Z): m
+theory model { predict demo.distance(z) = z * 1 m }
+"#;
+    let src = format!(
+        r#"import distance_data (demo.distance as D, model)
+import epoch (epoch.redshift as E)
+role epoch.redshift
+{}
+rule project: (D) -> demo.length {{
+  demo.length(z) = D(z)
+}}
+{CHECK}"#,
+        DATA.replace("role epoch.redshift\n", "")
+            .replace("z: epoch.redshift", "z: E")
+    );
+    let check = |src: &str| {
+        run_modules(
+            src,
+            ["z=0.5", "z=3"],
+            &[("distance_data", library), ("epoch", epoch)],
+        )
+    };
+    result(&check(&src), "compared");
+    for different in [
+        src.replace("z: E", "z: epoch.redshift"),
+        src.replace("epoch.redshift as E", "epoch.scale_factor as E"),
+    ] {
+        diagnostic(&check(&different), Code::RoleMismatch, "coordinate `z`");
+    }
+}
+
+#[test]
+fn ordered_coordinate_signatures_check_every_call_and_every_binder() {
+    let src = format!(
+        r#"
+roles epoch {{
+  redshift
+  scale_factor
+}}
+role demo.input(z: epoch.redshift, a: epoch.scale_factor): m
+{}
+rule read: (demo.input) -> demo.length {{
+  demo.length(z, a) = input(a = a, z = z)
+}}
+theory model {{ predict demo.input(z, a) = z * 1 m }}
+{CHECK}"#,
+        DATA.replace("role epoch.redshift\n", "").replace(
+            "z: epoch.redshift",
+            "z: epoch.redshift, a: epoch.scale_factor"
+        )
+    );
+    let rows = ["a=2/3, z=0.5", "z=3, a=1/4"];
+    result(&run(&src, rows), "compared");
+    for change in [
+        "input(a, z)",
+        "input(z, z)",
+        "input(z = a, a = z)",
+        "input(z)",
+        "input(z = z, z = z)",
+        "input",
+        "input(0.5, a)",
+    ] {
+        diagnostic(
+            &run(&src.replace("input(a = a, z = z)", change), rows),
+            Code::RoleMismatch,
+            "coordinate",
+        );
+    }
+    let bad = src.replace("demo.input(z, a)", "demo.input(a, z)");
+    diagnostic(&run(&bad, rows), Code::RoleMismatch, "declaration order");
+    diagnostic(
+        &run(
+            &src.replace("a: epoch.scale_factor", "z: epoch.scale_factor"),
+            rows,
+        ),
+        Code::DuplicateDefinition,
+        "z",
+    );
+    diagnostic(
+        &run(&src.replace("demo.input(z, a)", "demo.input(z, z)"), rows),
+        Code::DuplicateDefinition,
+        "z",
+    );
+}
+
+#[test]
+fn typed_scalar_inputs_need_an_explicit_at_value_with_the_declared_dimension() {
+    let src = format!(
+        r#"
+role lab.distance: m
+role demo.length(x: lab.distance): m
+measurement observed: demo.length = 1 +- 0.1 m
+theory model {{ predict demo.length(x) = 1 m }}
+{CHECK}"#
+    );
+    let at = src.replace(" accept", " at x = 0.001 km accept");
+    result(&run(&at, ["", ""]), "compared");
+    for bad in [
+        &src,
+        &at.replace("0.001 km", "1 s"),
+        &src.replace("theory model {", "theory model { x in [1, 1] m"),
+    ] {
+        let report = run(bad, ["", ""]);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        for id in ["point", "joint"] {
+            let f = &report.findings[id];
+            assert!(
+                matches!(
+                    f.disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::AxisMismatch,
+                        ..
+                    }
+                ),
+                "{f:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn signatures_and_source_mappings_round_trip_and_change_the_ir() {
+    let src = format!(
+        r#"{}{}{}"#,
+        DATA.replace(
+            "role epoch.redshift",
+            "roles epoch { redshift scale_factor }"
+        )
+        .replace(
+            "rows 2\nartifact readings",
+            "rows 2 coordinates(z:epoch.redshift from \"z_eff\")\nartifact readings"
+        ),
+        MODEL,
+        CHECK
+    );
+    let rows = ["z_eff=0.5", "z_eff=3"];
+    let file = SourceFile::new("typed.plumb", &src);
+    let parsed = parser::parse(&file);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let formatted = parser::format(&parsed.module, &file);
+    let roundtrip = SourceFile::new("typed.plumb", &formatted);
+    let reparsed = parser::parse(&roundtrip);
+    assert_eq!(parser::dump(&parsed.module), parser::dump(&reparsed.module));
+    assert_eq!(parser::format(&reparsed.module, &roundtrip), formatted);
+    let original = run(&src, rows);
+    result(&original, "compared");
+    assert_eq!(original.ir_sha256, run(&formatted, rows).ir_sha256);
+    let retagged = run(&src.replace("epoch.redshift", "epoch.scale_factor"), rows);
+    result(&retagged, "compared");
+    assert_ne!(original.ir_sha256, retagged.ir_sha256);
+}
+
+#[test]
+fn dimensional_source_coordinates_are_scaled_and_raw_labels_are_unique() {
+    let source = format!("{DATA}{MODEL}{CHECK}")
+        .replace("role epoch.redshift", "role epoch.redshift: m")
+        .replace("epoch.redshift", "spatial.radius")
+        .replace("z * 1 m", "z")
+        .replace(
+            "rows 2\nartifact readings",
+            "rows 2 coordinates (z: spatial.radius from \"R/kpc\")\nartifact readings",
+        );
+    let rows = ["R/kpc=0.0005 km", "R/kpc=3 m"];
+    result(&run(&source, rows), "compared");
+    diagnostic(
+        &run(&source, ["R/kpc=0.5 s", rows[1]]),
+        Code::DimensionMismatch,
+        "spatial.radius",
+    );
+    for invalid in ["R=kpc", "R,kpc", " R/kpc", ""] {
+        diagnostic(
+            &run(&source.replace("R/kpc", invalid), rows),
+            Code::RoleMismatch,
+            "invalid axis coordinate label",
+        );
+    }
+    let alias = source.replace(
+        "from \"R/kpc\")",
+        "from \"R/kpc\", y: spatial.radius from \"R/kpc\")",
+    );
+    diagnostic(&run(&alias, rows), Code::DuplicateDefinition, "R/kpc");
+    let extra = source.replace("from \"R/kpc\")", "from \"R/kpc\", y: spatial.radius)");
+    diagnostic(&run(&extra, rows), Code::RoleMismatch, "release/A");
+}
+
+#[test]
+fn a_called_constant_prediction_still_checks_the_coordinate_without_capturing_it() {
+    let source = format!(
+        r#"{DATA}
+role demo.offset(z: epoch.redshift): m
+rule project: (demo.offset) -> demo.length {{
+  demo.length(z) = offset(z) + z * 1 m
+}}
+theory model {{
+  z in [0, 0]
+  predict demo.offset = z * 1 m
+}}
+{CHECK}"#
+    )
+    .replace(" accept", " at z = 0 accept");
+    let rows = ["z=0.5", "z=3"];
+    result(&run(&source, rows), "compared");
+    result(
+        &run(&source.replace("offset(z) +", "offset(z = 5) +"), rows),
+        "compared",
+    );
+    diagnostic(
+        &run(&source.replace("offset(z) +", "offset(z = 1 s) +"), rows),
+        Code::DimensionMismatch,
+        "epoch.redshift",
+    );
+    diagnostic(
+        &run(&source.replace("offset(z) +", "offset +"), rows),
+        Code::RoleMismatch,
+        "missing coordinate",
+    );
+}

@@ -1,5 +1,6 @@
 pub mod ast;
 pub mod canonical;
+pub mod coordinates;
 pub mod diag;
 pub mod elab;
 pub mod ir;

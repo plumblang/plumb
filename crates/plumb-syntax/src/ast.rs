@@ -230,6 +230,7 @@ pub enum ItemKind {
     },
     Role {
         name: Path,
+        coordinates: Vec<Coordinate>,
         ty: Type,
         doc: Option<StrLit>,
     },
@@ -333,6 +334,7 @@ pub enum Layer {
 pub enum Pin {
     From(StrLit),
     Axes(Vec<Path>),
+    Coordinates(Vec<Coordinate>),
     Release(Path),
     Delimiter(StrLit),
     Layout(Ident),
@@ -341,6 +343,20 @@ pub enum Pin {
     Hdu(HduPin),
     Rows(u64),
     Includes(Vec<Path>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Coordinate {
+    pub name: Ident,
+    pub role: Path,
+    /// Only an Axes declaration can rename a raw key.
+    pub source: Option<StrLit>,
+}
+
+impl Coordinate {
+    pub fn source_key(&self) -> &str {
+        self.source.as_ref().map_or(&self.name.text, |s| &s.value)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

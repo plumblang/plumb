@@ -2835,13 +2835,18 @@ impl<'a, T: Field> GraphEval<'a, T> {
             let (owner, arm) = ev.role_arm(role)?;
             let bound = if explicit {
                 self.arguments(
-                    arm.binders.iter().map(|b| b.text.as_str()),
+                    p.arm_arguments(role, arm).into_iter(),
                     args,
                     env,
                     &mut errors,
                 )?
             } else {
                 Env::new()
+            };
+            let bound = if arm.binders.is_empty() {
+                Env::new()
+            } else {
+                bound
             };
             return errors.finish(
                 self.nested(ev.arm_theory(owner), Some(owner))?

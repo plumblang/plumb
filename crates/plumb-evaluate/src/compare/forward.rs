@@ -246,76 +246,30 @@ pub(super) fn parse_unit_text(units: &Units, text: &str) -> Option<UnitScale> {
     })
 }
 
-fn decimal_prefix(text: &str) -> usize {
-    let bytes = text.as_bytes();
-    let mut end = 0;
-    while end < bytes.len() {
-        let c = bytes[end];
-        let exp_start = (c == b'e' || c == b'E')
-            && bytes
-                .get(end + 1)
-                .is_some_and(|n| n.is_ascii_digit() || *n == b'-' || *n == b'+');
-        if c.is_ascii_digit() || c == b'.' || ((c == b'-' || c == b'+') && end == 0) {
-            end += 1;
-        } else if exp_start {
-            end += 2;
-        } else {
-            break;
-        }
-    }
-    end
-}
-
 #[doc(hidden)]
 pub fn parse_coordinate(units: &Units, text: &str) -> Result<Vec<Coord>, String> {
-    if !text.contains('=') {
-        return Ok(Vec::new());
-    }
-    let named = text.contains(',');
-    let mut seen = BTreeSet::new();
-    text.split(',')
-        .map(|segment| {
-            let (name, rest) = segment.split_once('=').ok_or_else(|| {
+    scale_coordinates(units, plumb_syntax::coordinates::parse(text, &[])?)
+}
+
+fn scale_coordinates(
+    units: &Units,
+    coordinates: Vec<plumb_syntax::coordinates::Value>,
+) -> Result<Vec<Coord>, String> {
+    coordinates
+        .into_iter()
+        .map(|coordinate| {
+            let unit_scale = parse_unit_text(units, &coordinate.unit).ok_or_else(|| {
                 format!(
-                    "expected a key=value coordinate, found `{}`",
-                    segment.trim()
+                    "invalid unit on coordinate `{}`: `{}`",
+                    coordinate.name, coordinate.unit
                 )
             })?;
-            let name = name.trim();
-            let mut chars = name.chars();
-            let identifier = chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
-                && chars.all(|c| c.is_alphanumeric() || c == '_');
-            if name.is_empty() || (named && !identifier) {
-                return Err(format!("invalid coordinate key `{name}`"));
-            }
-            if !seen.insert(name) {
-                return Err(format!("duplicate coordinate key `{name}`"));
-            }
-            let rest = rest.trim();
-            let mut end = decimal_prefix(rest);
-            if let Some(denominator) = rest[end..].strip_prefix('/') {
-                let digits = decimal_prefix(denominator);
-                if digits > 0 {
-                    end += 1 + digits;
-                }
-            }
-            let value = q_from_str(&rest[..end])
-                .ok_or_else(|| format!("coordinate `{name}` needs a number"))?;
-            let unit = &rest[end..];
-            let unit_scale = parse_unit_text(units, unit)
-                .ok_or_else(|| format!("invalid unit on coordinate `{name}`: `{}`", unit.trim()))?;
-            let dim =
-                plumb_domain::units::fold_unit_text(unit, DimRatVec::ZERO, |acc, sym, exp| {
-                    acc.checked_add(
-                        DimRatVec::from_unit_symbol(sym)?.checked_scale(Frac::from_int(exp))?,
-                    )
-                })
-                .ok_or_else(|| format!("unsupported dimension on coordinate `{name}`"))?;
             Ok(Coord {
-                name: name.to_string(),
-                value_si: Real::Exact(value).scale_unit(&unit_scale),
+                name: coordinate.name,
+                source: coordinate.source,
+                value_si: Real::Exact(coordinate.value).scale_unit(&unit_scale),
                 unit_scale,
-                dim,
+                dim: coordinate.dim,
             })
         })
         .collect()
@@ -1591,8 +1545,11 @@ impl<'a> Kernel<'a> {
                     index: Some(i),
                     id: Some(item.id.clone()),
                     role: roles.and_then(|rows| rows.get(i).cloned().flatten()),
-                    coords: parse_coordinate(&self.prog.resolved.units, &item.coordinate)
-                        .map_err(|detail| axis_binding_error(&obs.name, &item.id, detail))?,
+                    coords: match item.typed_coordinates() {
+                        Some(values) => scale_coordinates(&self.p.units, values.to_vec()),
+                        None => parse_coordinate(&self.p.units, &item.coordinate),
+                    }
+                    .map_err(|detail| axis_binding_error(&obs.name, &item.id, detail))?,
                 })
             })
             .collect()
@@ -2097,11 +2054,8 @@ impl<'a> Kernel<'a> {
     ) -> Run<()> {
         let mut checked = BTreeSet::new();
         for row in rows.iter().filter(|row| !row.coords.is_empty()) {
-            let signature: BTreeMap<_, _> = row
-                .coords
-                .iter()
-                .map(|c| (c.name.as_str(), c.dim))
-                .collect();
+            let signature: BTreeMap<_, _> =
+                row.coords.iter().map(|c| (c.source_key(), c.dim)).collect();
             if checked.insert(signature.clone()) {
                 let dimensions = signature
                     .into_iter()
@@ -2777,6 +2731,8 @@ impl<'a> Kernel<'a> {
                     axis_binding_error(&run.name, row.id.as_deref().unwrap_or("scalar"), detail)
                 };
                 let arm = producer.arm;
+                let role = arm.label.dotted();
+                let signature = &self.p.roles[&role].coordinates;
                 let coordinates = row.coordinate_binders(arm).map_err(refuse)?;
                 let dims = arm
                     .binders
@@ -2785,6 +2741,9 @@ impl<'a> Kernel<'a> {
                     .map(|(binder, coordinate)| {
                         if let Some(coordinate) = coordinate {
                             return Ok(Dim::from_vec(coordinate.dim));
+                        }
+                        if !signature.is_empty() && (row.index.is_some() || !at.contains_key(binder.text.as_str())) {
+                            return Err(format!("missing coordinate `{}` of `{role}`. Supply the named row coordinate or an explicit scalar `at` binding", binder.text));
                         }
                         fallback
                             .get_or_insert_with(|| {
@@ -2796,11 +2755,19 @@ impl<'a> Kernel<'a> {
                     })
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(refuse)?;
-                let role = arm.label.dotted();
+                for (coord, actual) in signature.iter().zip(&dims) {
+                    let key = coord.role.dotted();
+                    if *actual != self.p.roles[&key].dim() {
+                        return Err(refuse(format!(
+                            "coordinate `{}` of `{role}` needs the units of `{key}`",
+                            coord.name.text
+                        )));
+                    }
+                }
                 let coordinate_dims: BTreeMap<_, _> = row
                     .coords
                     .iter()
-                    .map(|coord| (coord.name.as_str(), Dim::from_vec(coord.dim)))
+                    .map(|coord| (coord.source_key(), Dim::from_vec(coord.dim)))
                     .collect();
                 if checked.insert((role.clone(), dims.clone(), coordinate_dims.clone())) {
                     let arms = plan

@@ -1357,12 +1357,17 @@ fn list_command(json: bool, kind: ListKind, filter: Option<&str>) -> Result<(), 
         }
         ListKind::Roles => {
             let mut roles = doc::list_std_roles();
-            roles.retain(|r| matches(&[&r.role, &r.unit, r.module]));
+            roles.retain(|r| matches(&[&r.role, &r.coordinates, &r.unit, r.module]));
             if json {
                 return print_json(&roles);
             }
             for r in roles {
-                println!("{:<45} {:<18} {}", r.role, r.unit, r.module);
+                println!(
+                    "{:<45} {:<18} {}",
+                    r.role + &r.coordinates,
+                    r.unit,
+                    r.module
+                );
             }
         }
     }

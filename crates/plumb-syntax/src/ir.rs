@@ -1,6 +1,6 @@
 use crate::ast::{
-    Arm, Def, Domain, Expr, ExprKind, Goal, HduPin, Ident, Layer, Method, Ode, Param, Path, Pin,
-    Prop, Row, ScopeEntry, Stage, StrLit, Type, TypeArg, UnitExpr,
+    Arm, Coordinate, Def, Domain, Expr, ExprKind, Goal, HduPin, Ident, Layer, Method, Ode, Param,
+    Path, Pin, Prop, Row, ScopeEntry, Stage, StrLit, Type, TypeArg, UnitExpr,
 };
 use crate::span::{Span, Spanned};
 use plumb_domain::data::{csv, fits};
@@ -590,8 +590,16 @@ pub struct AxesItem {
     pub unit: String,
     #[serde(deserialize_with = "plumb_domain::json::exact_text")]
     pub coordinate: String,
+    #[serde(skip)]
+    pub(crate) typed_coordinates: Option<Vec<crate::coordinates::Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object: Option<String>,
+}
+
+impl AxesItem {
+    pub fn typed_coordinates(&self) -> Option<&[crate::coordinates::Value]> {
+        self.typed_coordinates.as_deref()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -831,6 +839,9 @@ impl ArtifactOptions {
         let mut fits = fits::Config::default();
         for pin in pins {
             match &pin.node {
+                Pin::Coordinates(_) if kind != ArtifactKind::Axes => {
+                    return Err("coordinates can only be declared on an Axes artifact".into());
+                }
                 Pin::Delimiter(s) if kind == ArtifactKind::Csv => {
                     csv.delimiter = match s.value.as_str() {
                         "," => ',',
@@ -906,6 +917,16 @@ pub struct ResolvedArtifact {
 }
 
 impl ResolvedArtifact {
+    pub fn coordinates(&self) -> &[Coordinate] {
+        self.pins
+            .iter()
+            .find_map(|pin| match &pin.node {
+                Pin::Coordinates(coordinates) => Some(coordinates.as_slice()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
     pub(crate) fn is_table(&self) -> bool {
         match &self.options {
             ArtifactOptions::Csv(cfg) => cfg.layout == csv::Layout::Table,
@@ -1019,6 +1040,7 @@ pub struct ResolvedObservable {
 #[derive(Debug, Clone)]
 pub struct ResolvedRole {
     pub name: String,
+    pub coordinates: Vec<Coordinate>,
     pub ty: Type,
     pub doc: String,
     pub span: Span,
@@ -1797,6 +1819,21 @@ impl ResolvedProgram {
             .keys()
             .find(|alias| self.symbol_origins.get(*alias) == Some(origin))
             .map(String::as_str)
+    }
+
+    /// An explicitly called constant arm still accepts its role's coordinates. Evaluate
+    /// those arguments, but never let them capture names in the constant expression.
+    pub fn arm_arguments<'a>(&'a self, role: &str, arm: &'a Arm) -> Vec<&'a str> {
+        if arm.binders.is_empty()
+            && let Some(decl) = self.roles.get(role)
+        {
+            decl.coordinates
+                .iter()
+                .map(|c| c.name.text.as_str())
+                .collect()
+        } else {
+            arm.binders.iter().map(|b| b.text.as_str()).collect()
+        }
     }
 
     fn qualified_role_name(&self, key: &str) -> String {

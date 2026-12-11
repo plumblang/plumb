@@ -293,10 +293,16 @@ pub(crate) fn dump_item(item: &ItemKind, variant_prediction: bool) -> String {
                 .into_iter()
                 .chain(stages.iter().map(|stage| dump_stage(&stage.node))),
         ),
-        ItemKind::Role { name, ty, doc } => sexpr(
+        ItemKind::Role {
+            name,
+            coordinates,
+            ty,
+            doc,
+        } => sexpr(
             "role",
             [name.dotted(), dump_type(ty)]
                 .into_iter()
+                .chain((!coordinates.is_empty()).then(|| dump_coordinates(coordinates)))
                 .chain(doc.iter().map(|s| quoted(&s.value))),
         ),
         ItemKind::AssumptionBundle { name, assumptions } => sexpr(
@@ -581,6 +587,20 @@ fn dump_judge(judge: &Judge) -> String {
     }
 }
 
+pub(crate) fn dump_coordinates(coordinates: &[Coordinate]) -> String {
+    sexpr(
+        "coordinates",
+        coordinates.iter().map(|c| {
+            sexpr(
+                "coordinate",
+                [c.name.text.clone(), c.role.dotted()]
+                    .into_iter()
+                    .chain(c.source.iter().map(|s| quoted(&s.value))),
+            )
+        }),
+    )
+}
+
 fn dump_pin(pin: &Pin) -> String {
     match pin {
         Pin::Delimiter(s) => sexpr("delimiter", [quoted(&s.value)]),
@@ -592,6 +612,7 @@ fn dump_pin(pin: &Pin) -> String {
         Pin::From(path) => sexpr("from", [quoted(&path.value)]),
         Pin::Release(path) => sexpr("release", [path.dotted()]),
         Pin::Axes(path) => sexpr("axes", path.iter().map(Path::dotted)),
+        Pin::Coordinates(coordinates) => dump_coordinates(coordinates),
         Pin::Rows(count) => sexpr("rows", [count.to_string()]),
         Pin::Includes(paths) => dump_paths("includes", paths),
     }

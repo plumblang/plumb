@@ -171,6 +171,20 @@ Two fields connect a row to the model side:
 - `"role"` names a **visible `role`** (see below). Role names are case-sensitive. Plumb checks the full declared name first, such as `"demo.flux"`. If a bare name such as `"flux"` has no full match, it may match the last segment of exactly one visible role. Use the qualified name when several roles share that segment. Lookup-only manifests used solely by tables or CSV files may omit `"role"`; omitting it on an observable or fit axis, or naming an unknown or ambiguous role, gives `P0302`. A role whose dimension differs from the observable's unit gives `P0301`.
 - `"coordinate"` supplies the row's coordinates. Use `"z=0.1"` for one coordinate or `"x=1 m, y=2 s"` for two. Each value can carry its own unit, independently of the row's observable unit. An untyped table cell whose column matches a coordinate key inherits that coordinate's unit. A matching arm can use both values, as in `demo.speed(x, y) = x / y`.
 
+When a role declares coordinates, **every** row of that role must supply exactly those keys, once each, in any order. Units must match each coordinate's dimension. This also applies to masked rows and predictions that ignore the coordinate.
+
+Use `coordinates` on an `Axes` artifact to document the source labels. For example, a catalogue may print `R/R0.3=0.5` for a dimensionless ring radius.
+
+```plumb
+role ring.scaled_radius
+role ring.speed(ratio: ring.scaled_radius): km/s
+
+artifact rings: Axes from "rings.json"
+  coordinates (ratio: ring.scaled_radius from "R/R0.3")
+```
+
+This maps the printed key to `ratio` and leaves the row ID, table column names and data bytes intact. List all coordinates on the axis, omitting `from` where the names already coincide. Each source key must occur once and denote the same role as the corresponding coordinate in the signature. A label mapping asserts that the source already measures that quantity. Use a rule for a change of physical coordinate.
+
 **2. `Table` (`plumb.table/v1`):**
 ```json
 {
@@ -330,15 +344,19 @@ Integer folds visit `lo` through `hi - 1` in ascending order. Both bounds must b
 A `role` identifies a measurable quantity by name. For example, $D_M/r_d$ and $D_H/r_d$ are distinct roles with the same dimension. Observables record roles. Predictions and rules produce them. A role has an optional unit and description and defaults to `Dimensionless`.
 
 ```plumb
-role cosmo.hubble_constant : km/s/Mpc "Present-day expansion rate H0."
+role cosmo.hubble_constant: km/s/Mpc "Present-day expansion rate H0."
+role cosmo.redshift
+role cosmo.rate(z: cosmo.redshift): km/s/Mpc
 
 roles bao {
-  d_m_over_r_d "Transverse comoving distance over drag horizon"
-  d_h_over_r_d "Hubble distance over drag horizon"
+  d_m_over_r_d(z: cosmo.redshift) "Transverse comoving distance over drag horizon"
+  d_h_over_r_d(z: cosmo.redshift) "Hubble distance over drag horizon"
 }
 ```
 
-`roles <prefix> { ... }` adds the prefix to each entry, giving `bao.d_m_over_r_d` and `bao.d_h_over_r_d` above. An imported role keeps its identity under aliases. Use `plumb doc std` to find roles in the standard library.
+`roles <prefix> { ... }` adds the prefix to each entry, giving `bao.d_m_over_r_d` and `bao.d_h_over_r_d` above. Use `plumb list roles` to find standard roles and their coordinate signatures.
+
+In `cosmo.rate(z: cosmo.redshift)`, `z` names the input and `cosmo.redshift` identifies its physical meaning and dimension. A coordinate must name a declared role. Importing that role under an alias preserves its identity. A scale factor and a redshift are both dimensionless, yet a scale factor cannot supply this input.
 
 ### `nuisance` and Top-Level `bounded`
 
@@ -630,7 +648,9 @@ theory background extends flat_lcdm {
 
 - Every target is a declared role, every arm is labelled with one target (by its full path or its last segment), and every target has exactly one arm (`P0302`, `P0121`).
 - An arm's body has the dimension of its role (`P0301`).
-- An arm with no binders ignores the row's coordinates. Otherwise each coordinate binds **by name**, even on a row with one coordinate. A row labelled `a=0.5` cannot supply a binder `z`. With a single matching coordinate, other binders may take matching `at` bindings. With several coordinates the names must match the arm's binders exactly, in any order. Duplicate names, unexpected keys and incompatible units block the comparison. A row without coordinates can use matching `at` bindings.
+- Coordinates bind **by name**, even when there is only one. A row labelled `a=0.5` cannot supply a binder `z`, even with `at z = 0.5`. Omit all binders for a prediction independent of the coordinates.
+- For a role with a coordinate signature, write the binders in declaration order. A scalar observation with no row coordinates needs an explicit `at` value for each binder. A role call must supply every declared coordinate, even when the chosen prediction is constant. Pass a binder of the required role, a value produced by that role or a named fixed value such as `d_v_over_r_d(z = 0.106)`.
+- For a role without a signature, one matching row coordinate may share an arm with other binders supplied by `at`. With several row coordinates the names must match the arm's binders exactly, in any order. Duplicate names, unexpected keys and incompatible units block the comparison. A row without coordinates can use matching `at` bindings.
 - An arm may read a sibling role by its last segment or full path, as a value or applied to binders (`d_m_over_r_d(z)`). A binder or theory parameter of the same name takes precedence; write the full path to read the role.
 - A prediction's `assuming` clause satisfies `conditioned on ... requires` and enters the ledger only when that prediction is evaluated.
 - Append `shared <bounded> along <weight>` to an arm when the prediction itself is only known to within a worst-case bound, for example the certified error of a surrogate: `predict cosmo.omega_de = omega_hat(lam) shared surrogate_error along 1`. The weight is an exact dimensionless number. The systematic's bound has the role's dimension, and its `assuming` premises enter the ledger with the prediction. `bounded_gaussian`, `gaussian_ldlt`, `consistency_graph` and `exclusion_contour` carry the shift with the opposite sign to an observation's, so the same systematic on both sides cancels. A rule or another arm of the theory that reads the shifted role gives `blocked unconsumed_bias`: declare the propagated systematic on the prediction of the role you compare instead.
@@ -668,7 +688,33 @@ rule local_response: (neutron.total_mean_life) -> bbn.helium_mass_fraction
 
 Plumb checks the inputs supplied by the selected prediction or rule chain on each selected row. Every bound must hold over the entire declared comparison box, even if a proposed witness satisfies it. A failed or uncertifiable bound produces `blocked domain_violation`. Guarded inputs require scalar expressions with known dimensions throughout. Use the compared theory's parameters and unqualified members. Coordinate-taking arms, implicit table rows, and theory-qualified member references cannot certify an input bound. A `def` called from an input expression must also satisfy any guard declared with `when`.
 
-Inside an arm each input role is in scope by its last segment or full path (and applied to binders when the role's producer takes them). Arms follow the same rules as prediction arms.
+Inside an arm each input role is in scope by its last segment or full path. Arms follow the same coordinate rules as prediction arms.
+
+To compare a redshift prediction with values indexed by scale factor, write the conversion explicitly. This example assumes a positive scale factor normalized to one today and uses a toy linear distance law.
+
+<!-- plumb:check -->
+```plumb
+role epoch.scale_factor
+role epoch.redshift(a: epoch.scale_factor)
+role demo.distance(z: epoch.redshift): m
+role demo.length(a: epoch.scale_factor): m
+
+def redshift_at(a): Dimensionless when a > 0 = 1 / a - 1
+
+rule convert: (demo.distance) -> epoch.redshift, demo.length {
+  epoch.redshift(a) = redshift_at(a)
+  demo.length(a) = distance(redshift(a))
+}
+
+theory model { predict demo.distance(z) = z * 1 m }
+measurement observed: demo.length = 1 +- 0.1 m
+compare point: observed ~ model at a = 1/2
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+```
+
+Here `redshift(a)` has role `epoch.redshift`. Passing `a` directly, even as `distance(z = a)`, fails the role check (`P0302`). A coordinate with the wrong dimension gives `P0301`.
 
 For a role without a theory prediction, Plumb looks for a chain of up to six rules whose starting inputs the theory can predict. Each evaluated rule's grants enter the ledger and count toward conditioning. The receipt records the chain in `bridge_id`.
 

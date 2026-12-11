@@ -177,7 +177,7 @@ fn every_declaration_and_clause_round_trips() {
         matches!(&typed_def.kind, ItemKind::Def(def) if def.params.len() == 2 && def.ty.is_some())
     );
     assert!(
-        matches!(&role.kind, ItemKind::Role { name, ty: Type::Unit(_), doc: Some(doc) } if
+        matches!(&role.kind, ItemKind::Role { name, ty: Type::Unit(_), doc: Some(doc), .. } if
         name.dotted() == "astro.flux" && doc.value == "Calibrated \"flux\"")
     );
     assert!(

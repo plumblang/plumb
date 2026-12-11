@@ -2790,10 +2790,17 @@ pub struct RowCtx {
 #[doc(hidden)]
 pub struct Coord {
     pub(super) name: String,
+    pub(super) source: Option<String>,
     #[doc(hidden)]
     pub unit_scale: UnitScale,
     pub(super) dim: DimRatVec,
     pub(super) value_si: Real,
+}
+
+impl Coord {
+    pub(super) fn source_key(&self) -> &str {
+        self.source.as_deref().unwrap_or(&self.name)
+    }
 }
 
 impl RowCtx {
@@ -3284,9 +3291,21 @@ impl<'e> Ev<'e> {
         let p = &self.cx.program.resolved;
         if let Some(role) = callee.role_ref() {
             let (owner, arm) = self.role_arm(role)?;
-            let names: Vec<String> = arm.binders.iter().map(|b| b.text.clone()).collect();
+            let names: Vec<String> = p
+                .arm_arguments(role, arm)
+                .into_iter()
+                .map(str::to_string)
+                .collect();
             let vals = self.bind_positional(&names, args, env)?;
-            return self.eval_arm(owner, arm, vals);
+            return self.eval_arm(
+                owner,
+                arm,
+                if arm.binders.is_empty() {
+                    Env::new()
+                } else {
+                    vals
+                },
+            );
         }
         if let [seg] = callee.segments.as_slice() {
             let n = seg.text.as_str();
@@ -3968,7 +3987,7 @@ impl<'e> Ev<'e> {
         let scale = row
             .coords
             .iter()
-            .find(|c| c.name == column)
+            .find(|c| c.source_key() == column)
             .map_or(self.cell_scale, |c| &c.unit_scale);
         Ok(Real::Exact(q).scale_unit(scale))
     }

@@ -23,8 +23,8 @@ use plumb_syntax::ast::{
     Stage, Type, TypeArg, UnOp, visit_names,
 };
 use plumb_syntax::ir::{
-    AxesItem, DimRatVec, ElaboratedProgram, Frac, LoadedArtifact, ResolvedCompare,
-    ResolvedCondition, ResolvedObservable, ResolvedProgram, ResolvedTheory,
+    AxesItem, DimRatVec, ElaboratedProgram, LoadedArtifact, ResolvedCompare, ResolvedCondition,
+    ResolvedObservable, ResolvedProgram, ResolvedTheory,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
