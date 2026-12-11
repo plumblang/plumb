@@ -204,6 +204,65 @@ claim pole:
 }
 
 #[test]
+fn a_stiff_rate_can_vanish_along_a_moving_surrogate() {
+    let report = report(
+        r#"
+def equilibrium(t, k) = let s = 1 + t in k * exp(s)
+def rate(t, y, k) = let s = 1 + t in let eq = k * exp(s) in 1e14 * (eq - y)
+def guarded(dummy, t) = exp(t)
+
+claim tracking: forall k in [1, 2],
+  ode t in [0, 1] {
+    y' = rate(t, y, k) from equilibrium(0, k) approx equilibrium(t, k)
+  } residual <= 16, error <= 1e-10
+  by ode_residual
+
+claim moving: forall k in [1, 2],
+  ode t in [0, 1] {
+    y' = rate(t, y, k) from equilibrium(0, k) approx equilibrium(t, k)
+  } residual <= 4, error <= 1e-10
+  by ode_residual
+
+claim displaced: forall k in [1, 2],
+  ode t in [0, 1] { y' = rate(t, y, k) from equilibrium(0, k) }
+  on [0, 0.5] { y approx equilibrium(t, k) } residual <= 16, error <= 1e-10
+  on [0.5, 1] { y approx equilibrium(t, k) + 1e-11 } residual <= 16, error <= 1e-10
+  by ode_residual
+
+claim independent: forall k in [1, 2], forall j in [1, 2],
+  ode t in [0, 1] {
+    y' = rate(t, y, k) from equilibrium(0, j) approx equilibrium(t, j)
+  } residual <= 16, error <= 1e-10
+  by ode_residual
+
+claim pole:
+  ode t in [0, 1] {
+    y' = (exp(t) - y) / (t - 1 / 2) from 1 approx exp(t)
+  } residual <= 3, error <= 1
+  by ode_residual
+
+claim hidden_pole:
+  ode t in [0, 1] {
+    y' = 1e14 * (guarded(1 / (t - 0.5), t) - y) from 1 approx exp(t)
+  } residual <= 3, error <= 1e-10
+  by ode_residual
+"#,
+    );
+    expect(&report, "tracking", "conditional_result");
+    let measures = &report.findings["tracking"].measures;
+    // The residual reaches 2 exp(2), even though the rate vanishes on the surrogate.
+    let residual = q_from_str(&measures["residual.y.hi"]).unwrap();
+    assert!(residual > q_from_str("14.77").unwrap() && residual <= q_from_str("16").unwrap());
+    assert_eq!(measures["log_norm.hi"], "-100000000000000");
+    for name in ["moving", "displaced", "independent"] {
+        expect(&report, name, "conflict");
+        assert!(detail(&report, name).contains("residual"));
+    }
+    refused(&report, "pole", RefusalReason::DomainViolation);
+    refused(&report, "hidden_pole", RefusalReason::DomainViolation);
+}
+
+#[test]
 fn states_of_different_dimensions_carry_their_own_bounds() {
     let report = report(
         r#"

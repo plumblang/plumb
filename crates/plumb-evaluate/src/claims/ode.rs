@@ -42,11 +42,88 @@ struct Piece {
     surrogates: Vec<Scalar>,
     /// The derivatives of the surrogates along the independent variable.
     slopes: Vec<Scalar>,
+    /// Which right-hand sides vanish identically on this piece's surrogates.
+    zero_rhs: Vec<bool>,
     /// Read at the piece's start: yhat - y0 on the first piece, the jump yhat_k - yhat_{k-1} on
     /// later ones.
     starts: Vec<Scalar>,
     epsilon: Vec<Q>,
     delta: Vec<Q>,
+}
+
+// Equal IDs mean equal values wherever both expressions are defined. ID zero denotes
+// exact zero. Interning the operands keeps substitution of states and `let`s linear in size.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum OdeTerm<'a> {
+    Atom(&'a Scalar),
+    Binary(u8, usize, usize),
+    Call(&'a Function, Vec<usize>),
+}
+
+#[derive(Default)]
+struct OdeTerms<'a> {
+    ids: BTreeMap<OdeTerm<'a>, usize>,
+    names: BTreeMap<&'a str, usize>,
+}
+
+impl<'a> OdeTerms<'a> {
+    fn id(&mut self, value: &'a Scalar) -> Option<usize> {
+        let term = match value {
+            Scalar::Number(n) if n.is_zero() => return Some(0),
+            Scalar::Number(_) => OdeTerm::Atom(value),
+            Scalar::Variable(name) => {
+                if let Some(&id) = self.names.get(name.as_str()) {
+                    return Some(id);
+                }
+                OdeTerm::Atom(value)
+            }
+            Scalar::Sum(a, b)
+            | Scalar::Product(a, b)
+            | Scalar::Difference(a, b)
+            | Scalar::Quotient(a, b)
+            | Scalar::Power(a, b) => {
+                let (left, right) = (self.id(a)?, self.id(b)?);
+                if matches!(value, Scalar::Difference(..)) && left == right
+                    || matches!(value, Scalar::Product(..)) && (left == 0 || right == 0)
+                    || matches!(value, Scalar::Quotient(..)) && left == 0
+                {
+                    return Some(0);
+                }
+                OdeTerm::Binary(value.rank(), left, right)
+            }
+            Scalar::Call(Function::Let(name), args) => {
+                let [binding, body] = args.as_slice() else {
+                    return None;
+                };
+                let binding = self.id(binding)?;
+                let saved = self.names.insert(name, binding);
+                let result = self.id(body);
+                self.names.remove(name.as_str());
+                if let Some(id) = saved {
+                    self.names.insert(name, id);
+                }
+                return result;
+            }
+            // The residual still checks the original, guarded expression on each cell.
+            Scalar::Call(Function::CheckDomain, args) => return self.id(args.last()?),
+            Scalar::Call(
+                f @ (Function::Pi
+                | Function::UnitPi
+                | Function::Exp
+                | Function::Ln
+                | Function::Log10
+                | Function::Sqrt
+                | Function::Elementary(_)),
+                args,
+            ) => OdeTerm::Call(
+                f,
+                args.iter().map(|arg| self.id(arg)).collect::<Option<_>>()?,
+            ),
+            _ => return None,
+        };
+        let next = self.ids.len() + 1;
+        Some(*self.ids.entry(term).or_insert(next))
+    }
 }
 
 enum OdeVerdict {
@@ -186,6 +263,17 @@ impl OdeCertificate {
         cell: &[Interval],
         along: &Along,
     ) -> Option<Interval> {
+        // Two copies of the same expression share their Taylor remainder. Only cancel
+        // after checking the original rate's domain. Its Jacobian still sees the whole tube.
+        if piece.zero_rhs[i]
+            && let Some(states) = &along.ranges
+            && let Some(rate) = self.rhs[i].interval_with(&self.intervals(cell, states))
+        {
+            if !rate.contains_zero() {
+                return None;
+            }
+            return self.enclose(&piece.slopes[i], cell);
+        }
         let tm = along.models.as_ref().and_then(|states| {
             let models = self.models(cell);
             let vars = |name: &str| match self.states.iter().position(|s| s == name) {
@@ -996,6 +1084,7 @@ impl<'a> Checker<'a> {
                 span,
                 surrogates,
                 slopes,
+                zero_rhs: Vec::new(),
                 starts,
                 epsilon,
                 delta,
@@ -1045,6 +1134,15 @@ impl<'a> Checker<'a> {
             })
             .collect::<Option<Vec<_>>>()
             .ok_or_else(not_differentiable)?;
+        for piece in &mut certificate.pieces {
+            let mut terms = OdeTerms::default();
+            for (name, surrogate) in certificate.states.iter().zip(&piece.surrogates) {
+                if let Some(id) = terms.id(surrogate) {
+                    terms.names.insert(name, id);
+                }
+            }
+            piece.zero_rhs = rhs.iter().map(|f| terms.id(f) == Some(0)).collect();
+        }
         certificate.rhs = rhs;
         certificate.jacobian = jacobian;
         Ok(Some(certificate))
