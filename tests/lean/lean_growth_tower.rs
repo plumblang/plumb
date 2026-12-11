@@ -122,15 +122,29 @@ fn the_growth_layer_discharges_its_premises_with_lean_and_ode_residual() {
     assert!(price <= 12, "{complexity}");
     eprintln!("Running-vacuum growth audit price: {price}");
     // The running-vacuum prediction carries the shift, so the DESI reading stays unshifted.
-    let growth = &receipt["body"]["findings"][GROWTH_BLOCK];
-    assert!(
-        !growth["active_biases"]
+    let blocks = &receipt["body"]["findings"];
+    let shared = |block: &str| -> Vec<String> {
+        blocks[block]["active_biases"]
             .as_array()
-            .unwrap()
+            .unwrap_or_else(|| panic!("{block}: {blocks}"))
             .iter()
-            .any(|bias| bias.as_str().is_some_and(|bias| bias.contains(".shared."))),
-        "{growth}"
+            .filter_map(Value::as_str)
+            .filter(|bias| bias.contains(".shared."))
+            .map(str::to_owned)
+            .collect()
+    };
+    for block in [GROWTH_BLOCK, "running_vacuum_growth_checks::global_joint"] {
+        assert_eq!(
+            shared(block),
+            ["running_vacuum_growth.shared.rvm_fsigma8_shift"],
+            "{block}"
+        );
+    }
+    assert!(
+        shared("running_vacuum_growth_checks::shear_s8").is_empty(),
+        "{blocks}"
     );
+    let growth = &blocks[GROWTH_BLOCK];
     assert!(
         growth["assumptions"]["assumptions"]
             .get(SHIFT_PREMISE)

@@ -300,7 +300,7 @@ fn evaluate_with_kernel(
             },
         ),
     };
-    let active_biases = kernel.active_biases();
+    let active_biases = kernel.active_biases(planned.as_ref().and_then(|plan| plan.as_ref().ok()));
     let Kernel {
         bridge_id,
         measures,

@@ -15,6 +15,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 - **`ode_enclosure` checker:** the checker that reads a certified ODE solution as `<premise>.<state>(t, p, ...)` is now named `ode_enclosure`, beside `ode_residual`, which certifies it. Claims must use `by ode_enclosure`; the previous name is no longer accepted.
 
+### Receipts
+
+- **Theory shifts in `active_biases`:** a finding's `active_biases` now also lists each bounded shift a planned theory prediction carries (`predict <role> = <expr> shared <bounded> along <w>`) as `<theory>.shared.<bounded>`, after the observation's stages, for `bounded_gaussian`, `gaussian_ldlt`, `consistency_graph` and `exclusion_contour`. Because the entry names the theory, `plumb compare` refuses such a check against any receipt that does not carry the same shift on the same theory, including another candidate carrying the same bounded systematic. Joint audit findings keep their endpoints' biases in first-seen order.
+
 ## [0.3.0] - 2026-12-11
 
 ### CLI & Receipts

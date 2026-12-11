@@ -1210,10 +1210,10 @@
     },
     "cosmology.derivation_tower.growth_checks": {
       "path": "cosmology/derivation_tower/growth_checks.plumb",
-      "sha256": "607070c42278182284956cca89699b54b9f09f87874c530a0ff73023485198f2",
-      "byte_length": 779,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "bc28c7dd26c600491d462f011511fa74b6a1f3748467db5604fbb3501279aa9d",
+      "byte_length": 843,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.lcdm"
       ],

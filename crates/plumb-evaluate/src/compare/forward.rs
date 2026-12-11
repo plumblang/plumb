@@ -1684,9 +1684,10 @@ impl<'a> Kernel<'a> {
         Ok(order)
     }
 
-    /// Observation stacks precede the evaluated observable model stack. Shared stages remain
-    /// visible when their responses cancel. Only `value` carries stages from upstream.
-    pub(super) fn active_biases(&self) -> Vec<String> {
+    /// Observation stacks precede the evaluated observable model stack, then the bounded shifts of
+    /// the planned theory predictions in role order. Shared stages remain visible when their
+    /// responses cancel. Only `value` carries stages from upstream.
+    pub(super) fn active_biases(&self, plan: Option<&Plan<'_>>) -> Vec<String> {
         let observed = self
             .cmp
             .observed
@@ -1714,6 +1715,17 @@ impl<'a> Kernel<'a> {
                         _ => continue,
                     };
                     biases.push(format!("{}.{tag}", obs.name));
+                }
+            }
+        }
+        for (_, producer) in plan.into_iter().flat_map(Plan::producers) {
+            let Owner::Bridge(bridge) = producer.owner else {
+                continue;
+            };
+            for shift in &producer.arm.shared {
+                let bias = format!("{}.shared.{}", bridge.theory, shift.systematic.dotted());
+                if !biases.contains(&bias) {
+                    biases.push(bias);
                 }
             }
         }

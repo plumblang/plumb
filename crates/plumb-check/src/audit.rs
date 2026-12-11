@@ -1831,12 +1831,15 @@ fn contour_witness(
             },
         },
         assumptions: Default::default(),
-        active_biases: endpoints
-            .iter()
-            .flat_map(|(f, _)| f.active_biases.iter().cloned())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect(),
+        active_biases: endpoints.iter().flat_map(|(f, _)| &f.active_biases).fold(
+            Vec::new(),
+            |mut biases, bias| {
+                if !biases.contains(bias) {
+                    biases.push(bias.clone());
+                }
+                biases
+            },
+        ),
         checker_id: Some("shared_witness".into()),
         bridge_id: None,
         measures: BTreeMap::new(),

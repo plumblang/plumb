@@ -4,8 +4,9 @@ convention rvm_fsigma8_shift_limit: Dimensionless = 0.014
 
 bounded rvm_fsigma8_shift: abs(delta) <= rvm_fsigma8_shift_limit
 
--- Same data and budgets as std.cosmology.growth. The running-vacuum
--- prediction carries its certified numerical allowance on f sigma_8.
+-- Mirrors std.cosmology.growth as the referee module that holds the
+-- running-vacuum prediction's certified f sigma_8 allowance: P0342 keeps
+-- `bounded rvm_fsigma8_shift` out of the candidate module.
 scope running_vacuum_growth_checks {
   baseline flat_lcdm_growth
   limit price <= 12

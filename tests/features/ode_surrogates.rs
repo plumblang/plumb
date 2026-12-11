@@ -1525,6 +1525,115 @@ fn consistency_graph_carries_and_cancels_theory_shifts() {
     }
 }
 
+const UNSHIFTED_PREDICTIONS: &str = r#"
+theory decay_plain {
+  k : Dimensionless in [0.5, 1]
+  predict demo.survival = decay_hat(1, k)
+}
+compare plain_bounded : on_surrogate ~ decay_plain
+  at k = 0.75
+  accept chi2 <= 9
+  by bounded_gaussian
+compare plain_ldlt : ldlt_on_surrogate ~ decay_plain
+  at k = 0.75
+  accept chi2 <= 9
+  by gaussian_ldlt
+compare plain_graph : ldlt_on_surrogate ~ decay_plain
+  at k = 0.75
+  accept chi2 <= 9
+  by consistency_graph
+compare plain_contour : limit_above_band ~ decay_plain
+  at k = 0.75
+  by exclusion_contour
+"#;
+
+#[test]
+fn active_biases_report_the_bounded_shifts_of_theory_predictions() {
+    let report = check(
+        &[SourceFile::new(
+            "main.plumb",
+            format!(
+                "{DOWNSTREAM}{SHIFTED_READINGS}{LDLT_AND_CONTOUR_SHIFTS}{GRAPH_SHIFTS}{UNSHIFTED_PREDICTIONS}"
+            ),
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    let shift = "decay.shared.decay_surrogate_error";
+    for (name, biases) in [
+        ("within_error", vec!["on_surrogate.noise", shift]),
+        ("ldlt_within_error", vec!["ldlt_on_surrogate.noise", shift]),
+        ("graph_within_error", vec!["ldlt_on_surrogate.noise", shift]),
+        ("contour_limit_pass", vec!["limit_above_band.noise", shift]),
+        (
+            "contour_interval_pass",
+            vec!["interval_around_band.noise", shift],
+        ),
+        (
+            "graph_free_pass",
+            vec!["within_range.noise", "decay_wide.shared.wide_error"],
+        ),
+        (
+            "cancelled_error",
+            vec![
+                "same_shift.noise",
+                "same_shift.shared.decay_surrogate_error",
+                shift,
+            ],
+        ),
+        (
+            "ldlt_cancelled_pass",
+            vec![
+                "ldlt_two_sigma_shared.noise",
+                "ldlt_two_sigma_shared.shared.decay_surrogate_error",
+                shift,
+            ],
+        ),
+        (
+            "graph_cancelled_pass",
+            vec![
+                "ldlt_two_sigma_shared.noise",
+                "ldlt_two_sigma_shared.shared.decay_surrogate_error",
+                shift,
+            ],
+        ),
+        (
+            "contour_limit_cancelled_pass",
+            vec![
+                "limit_shared_pass.shared.decay_surrogate_error",
+                "limit_shared_pass.noise",
+                shift,
+            ],
+        ),
+        (
+            "contour_interval_cancelled",
+            vec![
+                "interval_shared.shared.decay_surrogate_error",
+                "interval_shared.noise",
+                shift,
+            ],
+        ),
+        ("plain_bounded", vec!["on_surrogate.noise"]),
+        ("plain_ldlt", vec!["ldlt_on_surrogate.noise"]),
+        ("plain_graph", vec!["ldlt_on_surrogate.noise"]),
+        ("plain_contour", vec!["limit_above_band.noise"]),
+    ] {
+        assert_eq!(
+            report.findings[name].active_biases, biases,
+            "{name}: {:?}",
+            report.findings[name].disposition
+        );
+    }
+    for name in [
+        "plain_bounded",
+        "plain_ldlt",
+        "plain_graph",
+        "plain_contour",
+    ] {
+        expect(&report, name, "compared");
+    }
+}
+
 // Unit readings and unit cuts on two blocks that share p in [0, 4]. Reading 0 of `demo.first`
 // allows p in [-1, 1] on the model and p in [-5/4, 5/4] with its certified shift.
 const BOUNDED_PROJECTION: &str = r#"
