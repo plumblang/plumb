@@ -2331,10 +2331,10 @@
     },
     "nuclear.coherent_signal": {
       "path": "nuclear/coherent_signal.plumb",
-      "sha256": "19a51ccaf0b0c23489923af663aec50d923309f0dfc0a7d110ec47ed1f099c37",
-      "byte_length": 2434,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "cd6acd5fbd939c468ff95b630a4f037513198e54dc66b1295b84eea6e9188c53",
+      "byte_length": 2833,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.nuclear.coherent_signal"
       ],

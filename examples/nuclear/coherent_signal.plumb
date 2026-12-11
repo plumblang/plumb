@@ -33,9 +33,19 @@ theory selected_yield_hypothesis {
   predict conus_plus.run1_published_fit_centre = selected_yield
 }
 
+compare refitting_the_joint_centre: conus_plus_2025_published_joint_centre ~ selected_yield_hypothesis
+  at selected_yield = conus_plus_2025_joint_fit_events
+  accept chi2 <= 9
+  assuming calibration.conus_plus_2025_ionization_windows,
+      calibration.conus_plus_2025_detector_response,
+      regime.conus_plus_2025_signal_template,
+      stat.conus_plus_2025_joint_fit
+  expect blocked circular_calibration
+  by gaussian_ldlt
+
 compare reusing_detector_spectra: conus_plus_2025_published_joint_centre,
     conus_plus_2025_separate_fit_centre_sum ~ selected_yield_hypothesis
-  at selected_yield = conus_plus_2025_joint_fit_events
+  at selected_yield = 0
   accept chi2 <= 9
   assuming calibration.conus_plus_2025_ionization_windows,
       calibration.conus_plus_2025_detector_response,
