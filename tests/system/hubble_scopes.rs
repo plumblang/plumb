@@ -353,3 +353,23 @@ fn h0dn_baseline_tests_one_shared_expansion_history() {
         "conflict"
     );
 }
+
+#[test]
+fn dovekie_baseline_profiles_one_offset_and_leaves_the_r22_flow_transfer_open() {
+    let scope = "std.cosmology.expansion.dovekie";
+    let run = companion_audit(scope, "theory response extends flat_lcdm_dovekie {}");
+    let summary = run.report.audit_summary.unwrap();
+    assert_eq!(summary.status, AuditStatus::Incomplete);
+    assert_eq!(
+        summary.unsatisfied_conditioning,
+        ["regime.r22_kinematic_q0j0"]
+    );
+    let joint = &run.report.findings[&format!("{scope}::global_joint")];
+    assert!(joint.measures.contains_key("witness.des_offset"));
+    assert_eq!(
+        run.report.findings[&format!("{scope}::dovekie_sn")]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+}

@@ -1625,10 +1625,10 @@
     },
     "std.cosmology.expansion.dovekie": {
       "path": "cosmology/expansion/dovekie.plumb",
-      "sha256": "41d8296eebdbfbc384add430ce4afe6b9cb91de387f625b135cc68acddc96bac",
-      "byte_length": 794,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "2f47915f00f77417ff18f482ecd26dba40aa66c341e739f54fcc72954466f99f",
+      "byte_length": 1148,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.cosmology.lcdm",
         "std.astronomy.supernovae.des_dovekie"

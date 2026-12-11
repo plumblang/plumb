@@ -415,6 +415,17 @@ plumb doc std.cosmology
 
 Use `std.cosmology` to test expansion and DES Y6 shear at one shared point. DESI DR1 growth shares tracers with DR2 BAO, so the combined scope excludes it. Run the growth, duality, same-host and expansion-swap scopes separately when their data overlap. Inspect the joint finding to see whether a common parameter point clears all budgets.
 
+Each companion compares a candidate with a control that predicts the same observables. To run a control, import its scope and extend the corresponding theory.
+
+| Scope | Control | Prediction |
+|---|---|---|
+| `std.cosmology.same_host` | `flat_lcdm_same_host` | Zero differential Cepheid and red-giant-tip corrections relative to GR |
+| `std.cosmology.duality` | `flat_lcdm_duality` | Zero distance-duality tilt for transparent propagation |
+| `std.cosmology.expansion.h0dn` | `flat_lcdm_h0dn` | One expansion history for the joint H0DN magnitude and Hubble rate, early CMB and DESI BAO |
+| `std.cosmology.expansion.dovekie` | `flat_lcdm_dovekie` | One magnitude offset shared across both supernova samples |
+
+The Dovekie control leaves the SH0ES magnitude comparison open. Using that reduction requires the separate `regime.r22_kinematic_q0j0` premise.
+
 ## Atoms, Heat and Materials
 
 ### `std.atomic`

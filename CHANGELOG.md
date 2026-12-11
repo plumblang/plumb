@@ -20,6 +20,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ### Standard Library
 
+- The same-host, distance-duality, H0DN and Dovekie scopes now replay their own flat ΛCDM controls. This can change the verdict for a passing candidate or the price of assumptions it drops. The Dovekie control leaves the R22 velocity-flow premise open.
+
 - **Planck PR4 CMB-marginalized lensing (`std.cosmology.cmb.planck_pr4_lensing`):** standalone nine-band NPIPE GMV lensing likelihood (Carron, Mirmelstein & Lewis 2022, arXiv:2206.07773) with exact combined primary + linear $N^{(1)}$ response windows ($L = 8..2500$), 9×9 CMB-marginalized covariance, and `supersedes planck_pr4_camspec_compressed`, verified to 15 digits against Cobaya `CMBlikes`.
 - **DESI DR1 LRG2 rotated power-spectrum multipoles (`std.cosmology.lss.desi_dr1_lrg2_multipoles`):** 72-bin ($36\,\ell=0 + 36\,\ell=2$, $k \in [0.02, 0.20]\,h_{\rm cat}\,\mathrm{Mpc}^{-1}$) DESI DR1 VAC v1.0 likelihood with 72×72 rotated+HOD covariance, 72×1047 FITS window matrix (`matvec`), `supersedes` beneath `desi_dr1_lrg2_fsigma8` and `desi_dr1_lrg2_shape_fit`, and companion floor scopes `std.cosmology.lss.desi_dr1_lrg2_growth_floor` and `std.cosmology.lss.desi_dr1_lrg2_shape_floor`.
 
