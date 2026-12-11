@@ -1,11 +1,13 @@
+mod evidence;
+
 use super::audit::{
     Audit, Routed, block, evaluate_routed_block, global_joint, jointly_eligible, q_dmap_gate,
     route_predecessors, routing_premises, supersedable_observations,
 };
 use crate::module_cache::ReplaySession;
 use plumb_domain::{
-    Accommodation, AuditStatus, AuditSummary, Complexity, Disposition, Finding, LimitMetric,
-    NextAction, Outcome, RefusalReason, StudyAdmission, StudyLimit,
+    Accommodation, AuditSummary, Complexity, Disposition, EmpiricalResult, Finding, LimitMetric,
+    Outcome, RefusalReason, StudyAdmission, StudyLimit,
 };
 use plumb_evaluate::claims::{collect_non_structural_terms, effective_parameters};
 use plumb_evaluate::compare::{
@@ -1360,54 +1362,15 @@ pub(super) fn summarize(
         }
     }
     let unused_parameters: Vec<_> = unused.into_iter().map(str::to_owned).collect();
-    let has = |key| assessed.iter().any(|f| f.disposition.class_key() == key);
-    let incomplete = has("blocked")
-        || has("unassessed")
-        || has("out_of_scope")
-        || assessed.is_empty()
-        || has_joint_excluded;
-    let unaffected = has("non_identifiable") || (!unused_parameters.is_empty() && has("compared"));
-    let mut statuses = [
-        (has("conflict"), AuditStatus::Contradicted),
-        (incomplete, AuditStatus::Incomplete),
-        (unaffected, AuditStatus::Unaffected),
-        (has("unresolved"), AuditStatus::Unresolved),
-        (has("systematics_limited"), AuditStatus::SystematicsLimited),
-    ]
-    .into_iter()
-    .filter_map(|(present, status)| present.then_some(status));
-    let mut status = statuses.next().unwrap_or(AuditStatus::Consistent);
-    let secondary_statuses: Vec<_> = statuses.collect();
-    let mut next_action = match status {
-        AuditStatus::Contradicted => NextAction::Retire,
-        AuditStatus::Incomplete => {
-            let missing = assessed.iter().any(|f| {
-                matches!(
-                    f.disposition,
-                    Disposition::Blocked {
-                        reason: RefusalReason::MissingBridge,
-                        ..
-                    }
-                )
-            });
-            if missing {
-                NextAction::ProvideBridge
-            } else {
-                NextAction::EscalateTier
-            }
-        }
-        AuditStatus::Unaffected => NextAction::ReduceFreedom,
-        AuditStatus::Unresolved => NextAction::SupplyWitness,
-        AuditStatus::SystematicsLimited => NextAction::TightenOrJustify,
-        AuditStatus::Consistent | AuditStatus::Accommodation => NextAction::HoldForPromotion,
-    };
+    let observed = evidence::Evidence::assess(&assessed, has_joint_excluded);
+    let tested_domain = evidence::tested_domain(audit, p, &free, findings, observed.empirical);
     let mut accommodation = None;
-    if status == AuditStatus::Consistent && !free.is_empty() {
+    let mut inconclusive = false;
+    if observed.empirical == EmpiricalResult::Agreement && !free.is_empty() {
         let mut checked = BTreeSet::new();
         let mut parameters = BTreeSet::new();
         let mut conflict_core = BTreeSet::new();
         let mut relabeled_assumptions = BTreeSet::new();
-        let mut unresolved = false;
         for base in baselines() {
             if !checked.insert(&base.name) {
                 continue;
@@ -1424,7 +1387,7 @@ pub(super) fn summarize(
                     conflict_core.extend(evidence.conflict_core);
                     relabeled_assumptions.extend(evidence.relabeled_assumptions);
                 }
-                PredictiveSurplus::Unresolved => unresolved = true,
+                PredictiveSurplus::Unresolved => inconclusive = true,
                 PredictiveSurplus::Clear => {}
             }
         }
@@ -1434,11 +1397,21 @@ pub(super) fn summarize(
                 conflict_core: conflict_core.into_iter().collect(),
                 relabeled_assumptions: relabeled_assumptions.into_iter().collect(),
             });
-            (status, next_action) = (AuditStatus::Accommodation, NextAction::ReduceFreedom);
-        } else if unresolved {
-            (status, next_action) = (AuditStatus::Unresolved, NextAction::EscalateTier);
         }
     }
+    let unused = !unused_parameters.is_empty()
+        && assessed.iter().any(|f| {
+            matches!(
+                f.disposition,
+                Disposition::Evaluated {
+                    outcome: Outcome::Compared { .. } | Outcome::SystematicsLimited { .. }
+                }
+            )
+        });
+    let (status, secondary_statuses) =
+        observed.statuses(unused, accommodation.is_some(), inconclusive);
+    let next_action =
+        observed.next_action(status, tested_domain.kind, &assessed, has_joint_excluded);
     let unsatisfied_conditioning = assessed
         .iter()
         .filter_map(|f| match &f.disposition {
@@ -1454,6 +1427,12 @@ pub(super) fn summarize(
         .collect();
     AuditSummary {
         experiment: None,
+        empirical: observed.empirical,
+        coverage: observed.coverage,
+        tested_domain,
+        conflicts: observed.conflicts,
+        uncertainty: observed.uncertainty,
+        non_identifiable: observed.non_identifiable,
         status,
         secondary_statuses,
         next_action,
@@ -1461,7 +1440,6 @@ pub(super) fn summarize(
         unused_parameters,
         study_admission: StudyAdmission::assess(limits),
         unsatisfied_conditioning,
-        fixed_parameters: audit.fixed.cloned().unwrap_or_default(),
         accommodation,
     }
 }

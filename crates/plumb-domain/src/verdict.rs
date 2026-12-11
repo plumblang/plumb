@@ -117,6 +117,18 @@ pub enum UnresolvedReason {
     InsufficientPower,
 }
 
+impl UnresolvedReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::BoundTooLoose => "bound_too_loose",
+            Self::Timeout => "timeout",
+            Self::WorkLimit => "work_limit",
+            Self::OptimizerInconclusive => "optimizer_inconclusive",
+            Self::InsufficientPower => "insufficient_power",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ComparisonRecord {
@@ -137,6 +149,29 @@ pub struct ComparisonRecord {
 pub enum Degeneracy {
     DependentParameters(Vec<String>),
     UnboundedSystematics(Vec<String>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SystematicsEvidence {
+    FeasibleWitness,
+    CutoffCrossing,
+}
+
+impl SystematicsEvidence {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FeasibleWitness => "feasible_witness",
+            Self::CutoffCrossing => "cutoff_crossing",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SystematicsAssessment {
+    pub evidence: SystematicsEvidence,
+    pub limited_by: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,6 +195,7 @@ pub enum Outcome {
         degeneracy_witness: String,
     },
     SystematicsLimited {
+        evidence: SystematicsEvidence,
         limited_by: Vec<String>,
         enclosure: String,
     },
@@ -340,28 +376,122 @@ impl AuditStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum EmpiricalResult {
+    Agreement,
+    Conflict,
+    Undetermined,
+}
+
+impl EmpiricalResult {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Agreement => "agreement",
+            Self::Conflict => "conflict",
+            Self::Undetermined => "undetermined",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScopeCoverage {
+    Complete,
+    Incomplete,
+}
+
+impl ScopeCoverage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Complete => "complete",
+            Self::Incomplete => "incomplete",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DomainKind {
+    DeclaredDomain,
+    FixedSlice,
+    FixedPoint,
+}
+
+impl DomainKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::DeclaredDomain => "declared_domain",
+            Self::FixedSlice => "fixed_slice",
+            Self::FixedPoint => "fixed_point",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NextAction {
-    Retire,
-    EscalateTier,
+    ReviewPoint,
+    ReviewSlice,
+    ReviewConflict,
     ProvideBridge,
+    CheckConditioning,
+    SupplyData,
+    ResolveOverlap,
+    ResolveBlocker,
+    ReviewBaseline,
+    RefineBounds,
     SupplyWitness,
+    ConstrainDegeneracy,
     ReduceFreedom,
-    HoldForPromotion,
+    ReviewAssumptions,
     TightenOrJustify,
 }
 
 impl NextAction {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Retire => "retire",
-            Self::EscalateTier => "escalate_tier",
+            Self::ReviewPoint => "review_point",
+            Self::ReviewSlice => "review_slice",
+            Self::ReviewConflict => "review_conflict",
             Self::ProvideBridge => "provide_bridge",
+            Self::CheckConditioning => "check_conditioning",
+            Self::SupplyData => "supply_data",
+            Self::ResolveOverlap => "resolve_overlap",
+            Self::ResolveBlocker => "resolve_blocker",
+            Self::ReviewBaseline => "review_baseline",
+            Self::RefineBounds => "refine_bounds",
             Self::SupplyWitness => "supply_witness",
+            Self::ConstrainDegeneracy => "constrain_degeneracy",
             Self::ReduceFreedom => "reduce_freedom",
-            Self::HoldForPromotion => "hold_for_promotion",
+            Self::ReviewAssumptions => "review_assumptions",
             Self::TightenOrJustify => "tighten_or_justify",
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TestedDomain {
+    pub kind: DomainKind,
+    pub theory: String,
+    /// External restrictions, kept separate from singleton theory declarations.
+    pub fixed: BTreeMap<String, String>,
+    pub singletons: BTreeMap<String, String>,
+    pub profiled: BTreeMap<String, String>,
+    pub whole_box: BTreeMap<String, String>,
+    pub unprobed: Vec<String>,
+    pub constraints: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proposed_witness: Option<BTreeMap<String, String>>,
+    /// Source of the verified common assignment in the findings, when recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub witness_obligation: Option<ObligationId>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuditUncertainty {
+    pub systematics_limited: BTreeMap<ObligationId, SystematicsAssessment>,
+    pub unresolved: BTreeMap<ObligationId, UnresolvedReason>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -469,6 +599,13 @@ pub struct ExperimentRecord {
 pub struct AuditSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub experiment: Option<ExperimentRecord>,
+    pub empirical: EmpiricalResult,
+    pub coverage: ScopeCoverage,
+    pub tested_domain: TestedDomain,
+    pub conflicts: Vec<ObligationId>,
+    pub uncertainty: AuditUncertainty,
+    pub non_identifiable: BTreeMap<ObligationId, Degeneracy>,
+    pub unused_parameters: Vec<String>,
     pub status: AuditStatus,
     /// Further scientific statuses, in precedence order after `status`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -476,14 +613,9 @@ pub struct AuditSummary {
     pub next_action: NextAction,
     pub complexity: Complexity,
     pub study_admission: StudyAdmission,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unused_parameters: Vec<String>,
     /// Conditioning requirements that block a scope block with no superseding observation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unsatisfied_conditioning: Vec<String>,
-    /// Externally fixed coordinates (`--fix`) restricting the audit slice without changing declared theory complexity.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub fixed_parameters: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accommodation: Option<Accommodation>,
 }

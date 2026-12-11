@@ -786,6 +786,7 @@ impl<'a> Kernel<'a> {
                         && a != b
                     {
                         return Ok(Outcome::SystematicsLimited {
+                            evidence: plumb_domain::SystematicsEvidence::CutoffCrossing,
                             limited_by,
                             enclosure: text,
                         });

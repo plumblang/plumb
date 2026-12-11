@@ -1,8 +1,92 @@
 use plumb_domain::verdict::{BackendPoint, BackendQuantity};
 use plumb_domain::{
-    AssumptionKind, AuditBody, AxiomReport, ComparisonVerdict, DischargedBy, Disposition, Finding,
-    GoalKind, OpenGoal, Outcome, Receipt, StudyAdmission,
+    AssumptionKind, AuditBody, AuditSummary, AxiomReport, ComparisonVerdict, Degeneracy,
+    DischargedBy, Disposition, DomainKind, Finding, GoalKind, OpenGoal, Outcome, Receipt,
+    StudyAdmission,
 };
+
+fn write_assessment(out: &mut String, body: &AuditBody, summary: &AuditSummary, markdown: bool) {
+    let domain = &summary.tested_domain;
+    let mut line = |key: &str, value: &str| {
+        if markdown {
+            out.push_str(&format!("- {key} `{value}`\n"));
+        } else {
+            out.push_str(&format!("{key:<12} {value}\n"));
+        }
+    };
+    line("empirical", summary.empirical.as_str());
+    line("scope", summary.coverage.as_str());
+    line(
+        "domain",
+        &format!("{}  {}", domain.theory, domain.kind.as_str()),
+    );
+    for (label, coordinates) in [
+        ("fixed", &domain.fixed),
+        ("singletons", &domain.singletons),
+        ("profiled", &domain.profiled),
+        ("whole box", &domain.whole_box),
+    ] {
+        for (name, value) in coordinates {
+            line(label, &format!("{name} = {value}"));
+        }
+    }
+    if !domain.unprobed.is_empty() {
+        line("unprobed", &domain.unprobed.join(", "));
+    }
+    for constraint in &domain.constraints {
+        line("constraint", constraint);
+    }
+    if let Some(seed) = &domain.proposed_witness {
+        for (name, value) in seed {
+            line("proposed", &format!("{name} = {value}"));
+        }
+    }
+    if let Some(id) = &domain.witness_obligation {
+        line("witness", &format!("verified assignment in {id}"));
+    }
+    if !summary.conflicts.is_empty() {
+        line("conflicts", &summary.conflicts.join(", "));
+    }
+    for (id, sources) in &summary.uncertainty.systematics_limited {
+        line(
+            "systematics",
+            &format!(
+                "{id}  {}  {}",
+                sources.evidence.as_str(),
+                sources.limited_by.join(", ")
+            ),
+        );
+    }
+    for (id, reason) in &summary.uncertainty.unresolved {
+        line("unresolved", &format!("{id}  {}", reason.as_str()));
+    }
+    for (id, direction) in &summary.non_identifiable {
+        let (kind, names) = match direction {
+            Degeneracy::DependentParameters(names) => ("dependent parameters", names),
+            Degeneracy::UnboundedSystematics(names) => ("unbounded systematics", names),
+        };
+        line(
+            "non_identifiable",
+            &format!("{id}  {kind}  {}", names.join(", ")),
+        );
+    }
+    line(
+        "premises",
+        &format!("open={}", body.axiom_summary.counts.open_premises),
+    );
+    if !markdown && !body.axiom_summary.open_premise_ids.is_empty() {
+        line("open", &body.axiom_summary.open_premise_ids.join(", "));
+    }
+    let restriction = match domain.kind {
+        DomainKind::FixedPoint => "this point only",
+        DomainKind::FixedSlice => "this fixed slice only",
+        DomainKind::DeclaredDomain => "the declared domain",
+    };
+    let prefix = if markdown { "- " } else { "" };
+    out.push_str(&format!(
+        "{prefix}Results are conditional on the recorded premises and apply to {restriction}.\n"
+    ));
+}
 
 fn write_admission(out: &mut String, admission: &StudyAdmission, markdown: bool) {
     let status = admission.status.as_str();
@@ -101,6 +185,7 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
                     .join(", ")
             ));
         }
+        write_assessment(&mut out, body, summary, false);
         write_admission(&mut out, &summary.study_admission, false);
         if !summary.unused_parameters.is_empty() {
             out.push_str(&format!(
@@ -112,17 +197,6 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
             out.push_str(&format!(
                 "unsatisfied conditioning: {}\n",
                 summary.unsatisfied_conditioning.join(", ")
-            ));
-        }
-        if !summary.fixed_parameters.is_empty() {
-            out.push_str(&format!(
-                "fixed        {}\n",
-                summary
-                    .fixed_parameters
-                    .iter()
-                    .map(|(k, v)| format!("{k} = {v}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
             ));
         }
         if let Some(a) = &summary.accommodation {
@@ -405,7 +479,12 @@ pub fn format_finding_line(f: &Finding) -> String {
             Outcome::SystematicsLimited {
                 limited_by,
                 enclosure,
-            } => format!("SYSTEMATICS_LIMITED({}): {enclosure}", limited_by.join(",")),
+                evidence,
+            } => format!(
+                "SYSTEMATICS_LIMITED({})  {}  {enclosure}",
+                limited_by.join(","),
+                evidence.as_str()
+            ),
             Outcome::Unresolved { reason, detail } => format!("UNRESOLVED({reason:?}): {detail}"),
         },
     };
@@ -685,6 +764,7 @@ pub fn render_markdown(receipt: &Receipt) -> String {
                     .join(", ")
             ));
         }
+        write_assessment(&mut out, &receipt.body, summary, true);
         write_admission(&mut out, &summary.study_admission, true);
         if !summary.unused_parameters.is_empty() {
             out.push_str(&format!(
@@ -696,17 +776,6 @@ pub fn render_markdown(receipt: &Receipt) -> String {
             out.push_str(&format!(
                 "- Unsatisfied Conditioning: {}\n",
                 summary.unsatisfied_conditioning.join(", ")
-            ));
-        }
-        if !summary.fixed_parameters.is_empty() {
-            out.push_str(&format!(
-                "- Fixed Parameters: {}\n",
-                summary
-                    .fixed_parameters
-                    .iter()
-                    .map(|(k, v)| format!("`{k} = {v}`"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
             ));
         }
         if let Some(a) = &summary.accommodation {

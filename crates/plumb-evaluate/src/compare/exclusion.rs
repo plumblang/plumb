@@ -174,6 +174,7 @@ impl<'a> Kernel<'a> {
                 witness: detail,
             },
             Membership::Crosses => Outcome::SystematicsLimited {
+                evidence: plumb_domain::SystematicsEvidence::CutoffCrossing,
                 limited_by: shift.labels,
                 enclosure: detail,
             },
@@ -281,6 +282,7 @@ impl<'a> Kernel<'a> {
             }
         } else if pass_exists && conflict_exists {
             Outcome::SystematicsLimited {
+                evidence: plumb_domain::SystematicsEvidence::CutoffCrossing,
                 limited_by: shift.labels,
                 enclosure: detail,
             }

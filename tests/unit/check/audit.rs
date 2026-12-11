@@ -1,7 +1,10 @@
 mod tests {
     use plumb::check::audit::*;
     use plumb::check::{MemoryStore, audit_with_modules};
-    use plumb::domain::{AuditStatus, ConflictKind, Disposition, Outcome, RefusalReason};
+    use plumb::domain::{
+        AuditStatus, ConflictKind, Disposition, EmpiricalResult, Outcome, RefusalReason,
+        ScopeCoverage, SystematicsEvidence,
+    };
     use plumb::syntax::diag::Code;
     use plumb::syntax::parser::{format, parse};
     use plumb::syntax::span::FileId;
@@ -54,8 +57,48 @@ scope frozen {
                 let finding = &report.findings["frozen::region"];
                 assert_eq!(finding.disposition.class_key(), expected, "{finding:?}");
                 assert!(!finding.measures.contains_key("chi2"));
+                let summary = report.audit_summary.unwrap();
+                assert_eq!(
+                    summary.empirical,
+                    match expected {
+                        "compared" => EmpiricalResult::Agreement,
+                        "conflict" => EmpiricalResult::Conflict,
+                        _ => EmpiricalResult::Undetermined,
+                    }
+                );
+                assert_eq!(
+                    summary.coverage == ScopeCoverage::Incomplete,
+                    expected == "blocked"
+                );
+                assert!(summary.tested_domain.profiled.is_empty());
+                assert_eq!(
+                    summary.tested_domain.whole_box.contains_key("x"),
+                    expected != "blocked"
+                );
+                assert!(summary.tested_domain.witness_obligation.is_none());
             }
         }
+    }
+
+    #[test]
+    fn crossing_a_published_contour_does_not_certify_an_assignment() {
+        let library = CONTOUR_SCOPE.replace(
+            "noise published_interval",
+            "bounded calibration: abs(delta) <= 1 along 1\n  noise published_interval",
+        );
+        let report = audit_endpoint_scope(
+            &library,
+            "theory proposal { assume regime.fit predict demo.shift = 1 }",
+        );
+        let summary = report.audit_summary.unwrap();
+        assert_eq!(summary.coverage, ScopeCoverage::Complete);
+        assert_eq!(summary.status, AuditStatus::SystematicsLimited);
+        assert_eq!(summary.empirical, EmpiricalResult::Undetermined);
+        assert_eq!(
+            summary.uncertainty.systematics_limited["frozen::region"].evidence,
+            SystematicsEvidence::CutoffCrossing
+        );
+        assert!(summary.tested_domain.witness_obligation.is_none());
     }
 
     #[test]

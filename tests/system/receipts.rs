@@ -297,6 +297,47 @@ fn emitted_receipt_matches_the_v1_schema_structure() {
     let mut audit = serde_json::to_value(audit).unwrap();
     assert!(audit["body"]["audit_summary"]["complexity"]["free_parameters"].is_u64());
     assert!(matches_structure(&audit, &schema, &schema));
+    for required in [
+        "empirical",
+        "tested_domain",
+        "coverage",
+        "study_admission",
+        "conflicts",
+        "uncertainty",
+        "non_identifiable",
+        "unused_parameters",
+    ] {
+        let mut malformed = audit.clone();
+        let summary = &mut malformed["body"]["audit_summary"];
+        assert!(summary.as_object_mut().unwrap().remove(required).is_some());
+        assert!(serde_json::from_value::<plumb::domain::AuditSummary>(summary.clone()).is_err());
+        assert!(
+            !matches_structure(&malformed, &schema, &schema),
+            "{required}"
+        );
+    }
+    for (field, key, value) in [
+        ("tested_domain", "kind", "fully_verified"),
+        ("tested_domain", "stale", "field"),
+        ("uncertainty", "conflict", "field"),
+        ("study_admission", "status", "consistent"),
+    ] {
+        let mut malformed = audit.clone();
+        let summary = &mut malformed["body"]["audit_summary"];
+        summary[field][key] = value.into();
+        assert!(serde_json::from_value::<plumb::domain::AuditSummary>(summary.clone()).is_err());
+        assert!(
+            !matches_structure(&malformed, &schema, &schema),
+            "{field}.{key}"
+        );
+    }
+    for key in ["exceeded_limits", "fixed_parameters"] {
+        let mut malformed = audit.clone();
+        let summary = &mut malformed["body"]["audit_summary"];
+        summary[key] = serde_json::json!([]);
+        assert!(serde_json::from_value::<plumb::domain::AuditSummary>(summary.clone()).is_err());
+        assert!(!matches_structure(&malformed, &schema, &schema), "{key}");
+    }
     audit["body"]["audit_summary"]["next_action"] = "unknown".into();
     assert!(!matches_structure(&audit, &schema, &schema));
     let coverage = &mut receipt["body"]["coverage"];

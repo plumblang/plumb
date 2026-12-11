@@ -5103,6 +5103,7 @@ fn systematics_limited(
         .measures
         .insert("chi2_with_sys.hi".into(), hi.clone());
     Outcome::SystematicsLimited {
+        evidence: plumb_domain::SystematicsEvidence::FeasibleWitness,
         limited_by: full
             .offsets
             .iter()
@@ -5808,6 +5809,7 @@ impl<'s, 'a> BoxSearch<'s, 'a> {
                     kernel.measures.insert("chi2_no_sys.lo".into(), lo.clone());
                 }
                 Ok(WitnessCheck::Passed(Outcome::SystematicsLimited {
+                    evidence: plumb_domain::SystematicsEvidence::FeasibleWitness,
                     limited_by: shifted.into_iter().collect(),
                     enclosure: match lo {
                         Some(lo) => format!(

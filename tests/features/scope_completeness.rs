@@ -1991,6 +1991,17 @@ scope companion {
     let proposal = "theory proposal { predict r = 0 }";
     let partial = run(library, proposal);
     assert_eq!(status(&partial), AuditStatus::Incomplete);
+    let summary = partial.audit_summary.as_ref().unwrap();
+    assert_eq!(
+        summary.empirical,
+        plumb::domain::EmpiricalResult::Undetermined
+    );
+    assert_eq!(summary.coverage, plumb::domain::ScopeCoverage::Incomplete);
+    assert!(summary.tested_domain.witness_obligation.is_none());
+    assert_eq!(
+        summary.uncertainty.systematics_limited["frozen::left"].evidence,
+        plumb::domain::SystematicsEvidence::FeasibleWitness
+    );
     assert_eq!(
         partial.findings["frozen::left"].disposition.class_key(),
         "systematics_limited"
@@ -2009,6 +2020,17 @@ scope companion {
         &proposal.replace("predict r = 0", "predict r = 0 predict absent = 0"),
     );
     assert_eq!(status(&complete), AuditStatus::SystematicsLimited);
+    let summary = complete.audit_summary.as_ref().unwrap();
+    assert_eq!(summary.empirical, plumb::domain::EmpiricalResult::Agreement);
+    assert_eq!(summary.coverage, plumb::domain::ScopeCoverage::Complete);
+    assert_eq!(
+        summary.tested_domain.witness_obligation.as_deref(),
+        Some("frozen::shared_witness")
+    );
+    assert_eq!(
+        summary.uncertainty.systematics_limited["frozen::shared_witness"].evidence,
+        plumb::domain::SystematicsEvidence::FeasibleWitness
+    );
     assert_eq!(
         complete.findings["frozen::shared_witness"]
             .disposition

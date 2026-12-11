@@ -169,7 +169,7 @@ fn routed_early_cmb_vector_requires_valid_compression() {
     ));
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.status, AuditStatus::Incomplete);
-    assert_eq!(summary.next_action, NextAction::EscalateTier);
+    assert_eq!(summary.next_action, NextAction::CheckConditioning);
     assert_eq!(
         summary.unsatisfied_conditioning,
         ["regime.early_cmb_compression"]
@@ -328,7 +328,7 @@ fn routed_mossa_density_requires_absorber_calibration() {
         ));
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.status, AuditStatus::Incomplete);
-        assert_eq!(summary.next_action, NextAction::EscalateTier);
+        assert_eq!(summary.next_action, NextAction::CheckConditioning);
         assert_eq!(
             summary.unsatisfied_conditioning,
             ["calibration.primordial_deuterium_fit"]
@@ -474,7 +474,7 @@ fn act_dr6_bandpowers_replace_the_early_compression() {
     ));
     let summary = uncalibrated.audit_summary.unwrap();
     assert_eq!(summary.status, AuditStatus::Incomplete);
-    assert_eq!(summary.next_action, NextAction::EscalateTier);
+    assert_eq!(summary.next_action, NextAction::CheckConditioning);
 }
 
 #[test]

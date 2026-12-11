@@ -98,6 +98,14 @@ struct Cli {
 enum DenyStatus {
     /// Deny any finding with disposition `conflict`.
     Conflict,
+    /// Deny an empirical conflict on the tested domain, including partial coverage.
+    EmpiricalConflict,
+    /// Deny an audit without a definitive empirical result.
+    Undetermined,
+    /// Deny a candidate with unused added parameters.
+    UnusedParameters,
+    /// Deny any open premise in the assumption ledger.
+    OpenPremises,
     /// Deny an audit with status `contradicted`.
     Contradicted,
     /// Deny an audit with status `incomplete`.
@@ -130,6 +138,10 @@ impl DenyStatus {
     fn as_str(self) -> &'static str {
         match self {
             Self::Conflict => "conflict",
+            Self::EmpiricalConflict => "empirical_conflict",
+            Self::Undetermined => "undetermined",
+            Self::UnusedParameters => "unused_parameters",
+            Self::OpenPremises => "open_premises",
             Self::Contradicted => "contradicted",
             Self::Incomplete => "incomplete",
             Self::Blocked => "blocked",
@@ -147,7 +159,7 @@ impl DenyStatus {
     }
 
     fn matches(self, report: &plumb::check::Report) -> bool {
-        use plumb::domain::{AdmissionStatus, AuditStatus, LimitMetric};
+        use plumb::domain::{AdmissionStatus, AuditStatus, EmpiricalResult, LimitMetric};
         let has_finding = |key: &str| {
             report
                 .findings
@@ -159,7 +171,8 @@ impl DenyStatus {
                 summary.status == want || summary.secondary_statuses.contains(&want)
             })
         };
-        let admission = report.audit_summary.as_ref().map(|s| &s.study_admission);
+        let audit = report.audit_summary.as_ref();
+        let admission = audit.map(|s| &s.study_admission);
         let exceeded = |metric| {
             admission.is_some_and(|study| {
                 study
@@ -170,6 +183,14 @@ impl DenyStatus {
         };
         match self {
             Self::Conflict => has_finding("conflict"),
+            Self::EmpiricalConflict => {
+                audit.is_some_and(|s| s.empirical == EmpiricalResult::Conflict)
+            }
+            Self::Undetermined => {
+                audit.is_some_and(|s| s.empirical == EmpiricalResult::Undetermined)
+            }
+            Self::UnusedParameters => audit.is_some_and(|s| !s.unused_parameters.is_empty()),
+            Self::OpenPremises => report.axiom_summary.counts.open_premises != 0,
             Self::Contradicted => has_audit(AuditStatus::Contradicted),
             Self::Incomplete => has_audit(AuditStatus::Incomplete),
             Self::Blocked => has_finding("blocked"),

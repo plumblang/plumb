@@ -97,6 +97,8 @@
     }
   },
   "$defs": {
+    "systematics_evidence": {"enum": ["feasible_witness", "cutoff_crossing"]},
+    "unresolved_reason": {"enum": ["bound_too_loose", "timeout", "work_limit", "optimizer_inconclusive", "insufficient_power"]},
     "degeneracy": {
       "oneOf": [
         {"type": "object", "additionalProperties": false, "required": ["dependent_parameters"], "properties": {"dependent_parameters": {"type": "array", "minItems": 1, "items": {"type": "string"}}}},
@@ -111,11 +113,52 @@
     "audit_summary": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["status", "next_action", "complexity", "study_admission"],
+      "required": ["empirical", "coverage", "tested_domain", "conflicts", "uncertainty", "non_identifiable", "unused_parameters", "status", "next_action", "complexity", "study_admission"],
       "properties": {
         "status": {"enum": ["contradicted", "incomplete", "consistent", "unresolved", "unaffected", "systematics_limited", "accommodation"]},
-        "secondary_statuses": {"type": "array", "items": {"enum": ["incomplete", "unresolved", "unaffected", "systematics_limited"]}},
-        "next_action": {"enum": ["retire", "escalate_tier", "provide_bridge", "supply_witness", "reduce_freedom", "hold_for_promotion", "tighten_or_justify"]},
+        "secondary_statuses": {"type": "array", "items": {"enum": ["incomplete", "unresolved", "unaffected", "systematics_limited", "accommodation"]}},
+        "next_action": {"enum": ["review_point", "review_slice", "review_conflict", "provide_bridge", "check_conditioning", "supply_data", "resolve_overlap", "resolve_blocker", "review_baseline", "refine_bounds", "supply_witness", "constrain_degeneracy", "reduce_freedom", "review_assumptions", "tighten_or_justify"]},
+        "empirical": {"enum": ["agreement", "conflict", "undetermined"]},
+        "coverage": {"enum": ["complete", "incomplete"]},
+        "conflicts": {"type": "array", "items": {"type": "string"}},
+        "non_identifiable": {"type": "object", "additionalProperties": {"$ref": "#/$defs/degeneracy"}},
+        "uncertainty": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["systematics_limited", "unresolved"],
+          "properties": {
+            "systematics_limited": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["evidence", "limited_by"],
+                "properties": {
+                  "evidence": {"$ref": "#/$defs/systematics_evidence"},
+                  "limited_by": {"type": "array", "items": {"type": "string"}}
+                }
+              }
+            },
+            "unresolved": {"type": "object", "additionalProperties": {"$ref": "#/$defs/unresolved_reason"}}
+          }
+        },
+        "tested_domain": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "theory", "fixed", "singletons", "profiled", "whole_box", "unprobed", "constraints"],
+          "properties": {
+            "kind": {"enum": ["declared_domain", "fixed_slice", "fixed_point"]},
+            "theory": {"type": "string"},
+            "fixed": {"type": "object", "additionalProperties": {"type": "string"}},
+            "singletons": {"type": "object", "additionalProperties": {"type": "string"}},
+            "profiled": {"type": "object", "additionalProperties": {"type": "string"}},
+            "whole_box": {"type": "object", "additionalProperties": {"type": "string"}},
+            "unprobed": {"type": "array", "items": {"type": "string"}},
+            "constraints": {"type": "array", "items": {"type": "string"}},
+            "proposed_witness": {"type": "object", "additionalProperties": {"type": "string"}},
+            "witness_obligation": {"type": "string"}
+          }
+        },
         "study_admission": {
           "type": "object",
           "additionalProperties": false,
@@ -140,7 +183,6 @@
         },
         "unused_parameters": {"type": "array", "items": {"type": "string"}},
         "unsatisfied_conditioning": {"type": "array", "items": {"type": "string"}},
-        "fixed_parameters": {"type": "object", "additionalProperties": {"type": "string"}},
         "experiment": {
           "type": "object",
           "additionalProperties": false,
@@ -454,9 +496,10 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["outcome", "limited_by", "enclosure"],
+          "required": ["outcome", "evidence", "limited_by", "enclosure"],
           "properties": {
             "outcome": {"const": "systematics_limited"},
+            "evidence": {"$ref": "#/$defs/systematics_evidence"},
             "limited_by": {"type": "array", "items": {"type": "string"}},
             "enclosure": {"type": "string"}
           }
@@ -467,7 +510,7 @@
           "required": ["outcome", "reason", "detail"],
           "properties": {
             "outcome": {"const": "unresolved"},
-            "reason": {"enum": ["bound_too_loose", "timeout", "work_limit", "optimizer_inconclusive", "insufficient_power"]},
+            "reason": {"$ref": "#/$defs/unresolved_reason"},
             "detail": {"type": "string"}
           }
         }

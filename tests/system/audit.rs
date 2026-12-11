@@ -1,7 +1,8 @@
 use crate::support::{Rat, fixtures::repo_root};
 use plumb::check::{MemoryStore, Report, audit_with_modules};
 use plumb::domain::{
-    AdmissionStatus, AuditStatus, Disposition, Finding, LimitMetric, RefusalReason, StudyLimit,
+    AdmissionStatus, AuditStatus, Disposition, DomainKind, EmpiricalResult, Finding, LimitMetric,
+    RefusalReason, ScopeCoverage, StudyLimit,
 };
 use plumb::runner::{AuditSelection, RunOptions, lock_dir};
 use plumb::syntax::diag::Severity;
@@ -167,6 +168,17 @@ fn frozen_scope_discovers_reduction_tightens_bounds_and_persists_provenance() {
     let body = r.to_audit_body(None);
     assert_eq!(body.scope_id.as_deref(), Some("frozen"));
     assert_eq!(body.coverage.incomplete, Some(1));
+    let summary = body.audit_summary.as_ref().unwrap();
+    assert_eq!(summary.coverage, ScopeCoverage::Incomplete);
+    assert_eq!(summary.empirical, EmpiricalResult::Undetermined);
+    assert_eq!(summary.next_action, plumb::domain::NextAction::SupplyData);
+    assert!(summary.tested_domain.witness_obligation.is_none());
+    assert!(body.axiom_summary.counts.open_premises > 0);
+    for filter in ["undetermined", "incomplete", "open_premises"] {
+        let out = f.audit(&["--json", "--deny", filter]);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert_eq!(serde_json::from_slice::<Report>(&out.stdout).unwrap(), r);
+    }
     assert_eq!(
         body.findings["unknown"].disposition.class_key(),
         "unassessed"
@@ -1114,7 +1126,7 @@ theory proposal {
     let simple = summary(lib, candidate);
     assert_eq!(
         (simple.status, simple.next_action),
-        (AuditStatus::Consistent, NextAction::HoldForPromotion)
+        (AuditStatus::Consistent, NextAction::ReviewAssumptions)
     );
     assert_eq!(simple.complexity.free_parameters, 1);
     assert_eq!(simple.complexity.numeric_literals, 1);
@@ -1127,7 +1139,7 @@ theory proposal {
     );
     assert_eq!(
         (conflict.status, conflict.next_action),
-        (AuditStatus::Contradicted, NextAction::Retire)
+        (AuditStatus::Contradicted, NextAction::ReviewConflict)
     );
     let limited = summary(
         &lib.replace(
@@ -1158,6 +1170,10 @@ theory proposal {
     assert_eq!(unused.complexity.free_parameters, 2);
     assert_eq!(unused.status, AuditStatus::Unaffected);
     assert_eq!(unused.unused_parameters, ["fudge"]);
+    assert_eq!(unused.tested_domain.singletons["fixed"], "2");
+    assert_eq!(unused.tested_domain.unprobed, ["fudge"]);
+    assert_eq!(unused.empirical, EmpiricalResult::Agreement);
+    assert!(unused.non_identifiable.is_empty());
     assert_eq!(unused.study_admission.status, AdmissionStatus::Rejected);
     assert_eq!(
         unused.study_admission.limits,
@@ -1252,7 +1268,7 @@ theory proposal {
 }"#;
     let summary = audit_mem(lib, candidate).audit_summary.unwrap();
     assert_eq!(summary.status, AuditStatus::Incomplete);
-    assert_eq!(summary.next_action, NextAction::EscalateTier);
+    assert_eq!(summary.next_action, NextAction::CheckConditioning);
     assert!(summary.unused_parameters.is_empty());
 
     let lib_unconditioned = r#"
@@ -1313,7 +1329,7 @@ theory proposal extends reference {
     let ok = summary(rd_like);
     assert_eq!(
         (ok.status, ok.next_action),
-        (AuditStatus::Consistent, NextAction::HoldForPromotion)
+        (AuditStatus::Consistent, NextAction::ReviewAssumptions)
     );
     assert_eq!(ok.complexity.free_parameters, 1);
     assert_eq!(ok.complexity.numeric_literals, 0);
@@ -1466,6 +1482,8 @@ scope frozen {
         );
         let summary = audit_mem(lib, &candidate).audit_summary.unwrap();
         assert_eq!(summary.unused_parameters, ["fudge"], "{expr}");
+        assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{expr}");
+        assert!(summary.non_identifiable.is_empty());
         assert_eq!(summary.status, AuditStatus::Unaffected, "{expr}");
         assert_eq!(summary.next_action, NextAction::ReduceFreedom, "{expr}");
     }
@@ -1494,7 +1512,7 @@ theory proposal extends cand_base {}"#;
     let summary = audit_mem(lib, candidate).audit_summary.unwrap();
     assert_eq!(
         (summary.status, summary.next_action),
-        (AuditStatus::Consistent, NextAction::HoldForPromotion)
+        (AuditStatus::Consistent, NextAction::ReviewAssumptions)
     );
 
     // Explicitly `allow`ed grant on candidate theory also satisfies a downstream `rule ... requires`.
@@ -1519,7 +1537,7 @@ theory proposal {
     let rule_summary = audit_mem(rule_lib, rule_cand).audit_summary.unwrap();
     assert_eq!(
         (rule_summary.status, rule_summary.next_action),
-        (AuditStatus::Consistent, NextAction::HoldForPromotion)
+        (AuditStatus::Consistent, NextAction::ReviewAssumptions)
     );
 }
 
@@ -1601,7 +1619,7 @@ theory proposal {
     );
     let conflicting = lib.replace("other_m : b = 0", "other_m : b = 8");
     for (library, status, next_action, incomplete) in [
-        (lib, AuditStatus::Incomplete, NextAction::EscalateTier, 0),
+        (lib, AuditStatus::Incomplete, NextAction::ResolveOverlap, 0),
         (
             &blocked,
             AuditStatus::Incomplete,
@@ -1611,7 +1629,7 @@ theory proposal {
         (
             &conflicting,
             AuditStatus::Contradicted,
-            NextAction::Retire,
+            NextAction::ReviewConflict,
             0,
         ),
     ] {
@@ -1619,6 +1637,16 @@ theory proposal {
         let summary = run.report.audit_summary.as_ref().unwrap();
         assert_eq!(summary.status, status);
         assert_eq!(summary.next_action, next_action);
+        assert_eq!(summary.coverage, ScopeCoverage::Incomplete);
+        assert!(summary.tested_domain.witness_obligation.is_none());
+        assert_eq!(
+            summary.empirical,
+            if status == AuditStatus::Contradicted {
+                EmpiricalResult::Conflict
+            } else {
+                EmpiricalResult::Undetermined
+            }
+        );
         let coverage = &run.receipt.body.coverage;
         let excluded = ["frozen::z_alias", "frozen::a_alias"];
         assert_eq!(coverage.joint_excluded, excluded);
@@ -1863,7 +1891,7 @@ fn predictive_surplus_separates_accommodation_from_consistent() {
     );
     assert_eq!(
         (surplus.status, surplus.next_action),
-        (AuditStatus::Consistent, NextAction::HoldForPromotion)
+        (AuditStatus::Consistent, NextAction::ReviewAssumptions)
     );
     assert!(surplus.accommodation.is_none());
 
@@ -1985,7 +2013,7 @@ fn supersedes_routes_a_dropped_premise_to_the_deeper_tier() {
     let summary = report.audit_summary.unwrap();
     assert_eq!(
         (summary.status, summary.next_action),
-        (AuditStatus::Consistent, NextAction::HoldForPromotion)
+        (AuditStatus::Consistent, NextAction::ReviewAssumptions)
     );
     assert!(summary.unsatisfied_conditioning.is_empty());
     assert_eq!(summary.complexity.dropped_assumptions, 1);
@@ -2006,7 +2034,7 @@ fn supersedes_routes_a_dropped_premise_to_the_deeper_tier() {
     let summary = report.audit_summary.unwrap();
     assert_eq!(
         (summary.status, summary.next_action),
-        (AuditStatus::Contradicted, NextAction::Retire)
+        (AuditStatus::Contradicted, NextAction::ReviewConflict)
     );
 
     // Incomplete: with no superseding observation the dropped premise is reported, not excused.
@@ -2024,7 +2052,7 @@ fn supersedes_routes_a_dropped_premise_to_the_deeper_tier() {
     let summary = report.audit_summary.unwrap();
     assert_eq!(
         (summary.status, summary.next_action),
-        (AuditStatus::Incomplete, NextAction::EscalateTier)
+        (AuditStatus::Incomplete, NextAction::CheckConditioning)
     );
     assert_eq!(summary.unsatisfied_conditioning, ["ontology.lcdm_early"]);
 
@@ -2201,6 +2229,16 @@ fn secondary_statuses_keep_what_the_primary_status_masks() {
     // Incomplete masks both the unresolved claim and the systematics-limited block.
     let (mixed, json) = summary(&library(&[]), "3", "0");
     assert_eq!(mixed.status, AuditStatus::Incomplete);
+    assert_eq!(mixed.coverage, ScopeCoverage::Incomplete);
+    assert_eq!(mixed.empirical, EmpiricalResult::Undetermined);
+    assert!(mixed.uncertainty.unresolved.contains_key("undecided"));
+    assert!(
+        mixed
+            .uncertainty
+            .systematics_limited
+            .contains_key("frozen::lag_block")
+    );
+    assert!(mixed.tested_domain.witness_obligation.is_none());
     assert_eq!(mixed.next_action, NextAction::ProvideBridge);
     assert_eq!(
         mixed.secondary_statuses,
@@ -2221,6 +2259,32 @@ fn secondary_statuses_keep_what_the_primary_status_masks() {
 
     // A conflict keeps the remaining statuses as secondary.
     let (conflict, _) = summary(&library(&[]), "3", "10");
+    assert_eq!(conflict.coverage, ScopeCoverage::Incomplete);
+    assert_eq!(conflict.empirical, EmpiricalResult::Conflict);
+    assert!(
+        conflict
+            .conflicts
+            .iter()
+            .any(|id| id == "frozen::other_block")
+    );
+    assert_eq!(conflict.next_action, NextAction::ReviewPoint);
+    assert!(conflict.tested_domain.witness_obligation.is_none());
+    let partial = Fixture::new(&library(&[]), &candidate("3", "10"));
+    for filter in [
+        "empirical_conflict",
+        "contradicted",
+        "incomplete",
+        "unresolved",
+        "systematics_limited",
+        "undetermined",
+    ] {
+        let out = partial.audit(&["--deny", filter]);
+        assert_eq!(
+            out.status.code(),
+            Some(i32::from(filter != "undetermined")),
+            "{out:?}"
+        );
+    }
     assert_eq!(conflict.status, AuditStatus::Contradicted);
     assert_eq!(
         conflict.secondary_statuses,
@@ -2242,6 +2306,12 @@ fn secondary_statuses_keep_what_the_primary_status_masks() {
     assert!(json.get("secondary_statuses").is_none(), "{json}");
     let (single, json) = summary(&covered, "3", "0");
     assert_eq!(single.status, AuditStatus::SystematicsLimited);
+    assert_eq!(single.coverage, ScopeCoverage::Complete);
+    assert_eq!(single.empirical, EmpiricalResult::Agreement);
+    assert_eq!(
+        single.tested_domain.witness_obligation.as_deref(),
+        Some("frozen::global_joint")
+    );
     assert!(json.get("secondary_statuses").is_none(), "{json}");
 
     // The terminal and Markdown reports list the secondary statuses.
@@ -2314,12 +2384,29 @@ theory proposal {
     .unwrap();
     let unfixed_summary = unfixed.report.audit_summary.as_ref().unwrap();
     assert_eq!(unfixed_summary.status, AuditStatus::Consistent);
-    assert!(unfixed_summary.fixed_parameters.is_empty());
+    assert!(unfixed_summary.tested_domain.fixed.is_empty());
+    assert_eq!(
+        unfixed_summary.tested_domain.kind,
+        DomainKind::DeclaredDomain
+    );
+    assert_eq!(
+        unfixed_summary
+            .tested_domain
+            .profiled
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        ["m0", "x"]
+    );
+    assert_eq!(
+        unfixed_summary.tested_domain.witness_obligation.as_deref(),
+        Some("frozen::global_joint")
+    );
+    assert!(unfixed_summary.tested_domain.proposed_witness.is_none());
     let unfixed_json = serde_json::to_value(&unfixed.receipt).unwrap();
-    assert!(
-        unfixed_json["body"]["audit_summary"]
-            .get("fixed_parameters")
-            .is_none()
+    assert_eq!(
+        unfixed_json["body"]["audit_summary"]["tested_domain"]["fixed"],
+        serde_json::json!({})
     );
 
     let run_with_fix =
@@ -2354,11 +2441,16 @@ theory proposal {
     let ok_summary = fixed_ok.report.audit_summary.as_ref().unwrap();
     assert_eq!(ok_summary.status, AuditStatus::Consistent);
     assert_eq!(
-        ok_summary.fixed_parameters.get("x").map(String::as_str),
+        ok_summary.tested_domain.fixed.get("x").map(String::as_str),
         Some("10 m")
     );
+    assert_eq!(ok_summary.tested_domain.kind, DomainKind::FixedSlice);
+    assert_eq!(ok_summary.tested_domain.profiled.len(), 1);
+    assert!(ok_summary.tested_domain.profiled["m0"].contains("mag"));
     let ok_md = fs::read_to_string(ok_out.join("report.md")).unwrap();
-    assert!(ok_md.contains("- Fixed Parameters: `x = 10 m`"), "{ok_md}");
+    assert!(ok_md.contains("this fixed slice only"));
+    assert!(ok_md.contains("verified assignment in frozen::global_joint"));
+    assert!(ok_md.contains("- fixed `x = 10 m`"), "{ok_md}");
     // Complexity / price must be preserved from original theory declaration (no extra literals).
     assert_eq!(ok_summary.complexity, unfixed_summary.complexity);
     // Fix file is hashed into inputs_sha256.
@@ -2373,12 +2465,35 @@ theory proposal {
     assert_eq!(combined_summary.status, AuditStatus::Consistent);
     assert_eq!(
         combined_summary
-            .fixed_parameters
+            .tested_domain
+            .fixed
             .get("x")
             .map(String::as_str),
         Some("10 m")
     );
-    assert!(!combined_summary.fixed_parameters.contains_key("m0"));
+    assert!(!combined_summary.tested_domain.fixed.contains_key("m0"));
+    assert_eq!(
+        combined_summary
+            .tested_domain
+            .proposed_witness
+            .as_ref()
+            .unwrap()["m0"],
+        "-19.3 mag"
+    );
+    assert_eq!(
+        combined_summary.tested_domain.profiled,
+        ok_summary.tested_domain.profiled
+    );
+    let fallback = run_with_fix(r#"{"x": "10 m"}"#, Some(r#"{"m0": "-19 mag"}"#), None).unwrap();
+    let domain = &fallback
+        .report
+        .audit_summary
+        .as_ref()
+        .unwrap()
+        .tested_domain;
+    assert_eq!(domain.proposed_witness.as_ref().unwrap()["m0"], "-19 mag");
+    let verified = &fallback.report.findings[domain.witness_obligation.as_ref().unwrap()];
+    assert_ne!(verified.measures["witness.m0"], "-19");
 
     // 1c. Refusal: one parameter in both `--fix` and `--witness`.
     let doubled = run_with_fix(r#"{"x": "10 m"}"#, Some(r#"{"x": "9 m"}"#), None);
@@ -2397,9 +2512,25 @@ theory proposal {
     let fixed_bad = run_with_fix(r#"{"x": "2 m"}"#, None, None).unwrap();
     let bad_summary = fixed_bad.report.audit_summary.as_ref().unwrap();
     assert_eq!(bad_summary.status, AuditStatus::Contradicted);
+    assert_eq!(bad_summary.empirical, EmpiricalResult::Conflict);
+    assert_eq!(
+        bad_summary.next_action,
+        plumb::domain::NextAction::ReviewSlice
+    );
+    assert!(bad_summary.tested_domain.witness_obligation.is_none());
+    let fixed_point = run_with_fix(r#"{"x":"2 m","m0":"-19.3 mag"}"#, None, None).unwrap();
+    let point = fixed_point.report.audit_summary.unwrap();
+    assert_eq!(point.empirical, EmpiricalResult::Conflict);
+    assert_eq!(point.next_action, plumb::domain::NextAction::ReviewPoint);
+    assert_eq!(point.tested_domain.kind, DomainKind::FixedPoint);
+    assert!(point.tested_domain.profiled.is_empty());
+    assert!(
+        plumb::report::render_terminal_summary(&fixed_point.receipt.body)
+            .contains("this point only")
+    );
     assert_eq!(bad_summary.complexity, unfixed_summary.complexity);
     assert_eq!(
-        bad_summary.fixed_parameters.get("x").map(String::as_str),
+        bad_summary.tested_domain.fixed.get("x").map(String::as_str),
         Some("2 m")
     );
     assert_ne!(
@@ -2426,4 +2557,85 @@ theory proposal {
     // 5. Refusal: dimension mismatch on fixed coordinate.
     let bad_dim = run_with_fix(r#"{"x": "10 s"}"#, None, None).unwrap_err();
     assert_eq!(bad_dim.exit_code(), 2);
+}
+
+#[test]
+fn failed_proof_or_missing_comparison_is_not_an_empirical_conflict_or_agreement() {
+    let candidate = "theory proposal { predict signal = 0 }";
+    for (proof, expected) in [
+        ("1 == 2", AuditStatus::Contradicted),
+        ("1 == 1", AuditStatus::Unresolved),
+    ] {
+        let library = format!(
+            "role signal\nclaim mathematical: {proof} by exact_rational\nscope frozen {{ check mathematical }}"
+        );
+        let fixture = Fixture::new(&library, candidate);
+        let audit = fixture.report(&[]).audit_summary.unwrap();
+        assert_eq!(audit.status, expected);
+        assert_eq!(audit.coverage, ScopeCoverage::Complete);
+        assert_eq!(audit.empirical, EmpiricalResult::Undetermined);
+        assert_eq!(
+            audit.conflicts.is_empty(),
+            expected != AuditStatus::Contradicted
+        );
+        assert!(
+            fixture
+                .audit(&["--deny", "empirical_conflict"])
+                .status
+                .success()
+        );
+        assert_eq!(
+            fixture.audit(&["--deny", "contradicted"]).status.code(),
+            Some(i32::from(expected == AuditStatus::Contradicted))
+        );
+    }
+}
+
+#[test]
+fn an_unbounded_systematic_and_an_unused_parameter_have_separate_evidence() {
+    use plumb::domain::{Degeneracy, NextAction};
+    let library = r#"
+role signal
+measurement datum : signal {
+  value 0
+  bounded offset : abs(delta) <= inf along 1
+  noise gaussian(sigma = 1)
+}
+scope frozen { check probe: datum accept chi2 <= 1 }
+"#;
+    let candidate = "theory proposal { x in [-1,1] predict signal = x }";
+    let fixture = Fixture::new(library, candidate);
+    let summary = fixture.report(&[]).audit_summary.unwrap();
+    assert_eq!(summary.status, AuditStatus::Unaffected);
+    assert_eq!(summary.next_action, NextAction::ConstrainDegeneracy);
+    assert_eq!(summary.empirical, EmpiricalResult::Undetermined);
+    assert_eq!(summary.coverage, ScopeCoverage::Complete);
+    assert!(summary.unused_parameters.is_empty());
+    assert!(
+        matches!(&summary.non_identifiable["frozen::probe"], Degeneracy::UnboundedSystematics(names) if names.len() == 1 && names[0].contains("offset"))
+    );
+    assert_eq!(
+        fixture.audit(&["--deny", "non_identifiable"]).status.code(),
+        Some(1)
+    );
+    assert!(
+        fixture
+            .audit(&["--deny", "unused_parameters"])
+            .status
+            .success()
+    );
+    let unused = Fixture::new(
+        &library.replace("inf along 1", "1 along 1"),
+        &candidate.replace("= x", "= x - x"),
+    );
+    assert_eq!(
+        unused.audit(&["--deny", "unused_parameters"]).status.code(),
+        Some(1)
+    );
+    assert!(
+        unused
+            .audit(&["--deny", "non_identifiable"])
+            .status
+            .success()
+    );
 }

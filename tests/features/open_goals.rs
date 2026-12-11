@@ -790,7 +790,7 @@ fn unproved_assumptions_never_change_the_status() {
     );
     assert_eq!(
         report.audit_summary.as_ref().unwrap().next_action.as_str(),
-        "hold_for_promotion"
+        "review_assumptions"
     );
 
     let conflict = audit(
