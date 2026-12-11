@@ -52,7 +52,7 @@ inference released_distance: illustration.distance {
   noise published_interval(lower = 2 m, upper = 5 m, level = 0.9) assuming stat.illustrative_posterior
 }
 theory reference_distance {
-  d: m
+  param d: m
   predict illustration.distance = d
 }
 compare upper_endpoint: released_distance ~ reference_distance
@@ -128,9 +128,9 @@ inference delta_ceph: ceph.delta_mag {
 }
 
 theory ceph_model {
-  mu_anchor: mag
-  mu_host: mag
-  M_W: mag
+  param mu_anchor: mag
+  param mu_host: mag
+  param M_W: mag
   predict anchor_prediction {
     ceph.anchor_mag = mu_anchor + M_W
   }

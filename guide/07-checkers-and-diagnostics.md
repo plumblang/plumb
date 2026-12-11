@@ -234,7 +234,8 @@ Run `plumb explain <CODE>` for details about a diagnostic you encountered.
 | `P0321` | `PredictionWithoutLineage` | Add `derived from <inputs>` to every `prediction`. |
 | `P0322` | `OntologyInMeasurement` | Move `PhysicalOntology` assumptions off `measurement`; declare the model-conditioned quantity as `inference ... conditioned on ... requires ...`. |
 | `P0323` | `InvalidSupersession` | Declare `supersedes` on a `measurement` or `inference` that replaces a different `measurement` or `inference`, naming only assumptions from that observation's `conditioned on ... requires` clause. In a scope replacement budget, list each observation once and use one fixed upper cut on the group’s `chi2`. |
-| `P0325` | `InvalidBackendRange` | Bind a multipole range only from `camb.lensed_tt`, `camb.lensed_ee`, `camb.lensed_te` or `camb.lens_potential_pp`, as `tt(l in range(lo, hi))`, with integer literal bounds, `lo` below `hi`, multipoles from 2 through 9000, and the binder passed once as the multipole argument. |
+| `P0324` | `InvalidComposition` | Mark each replacement with `override` and name an existing member or predicted role. Use `relax` only for a premise granted by the parent or an active parent prediction. |
+| `P0325` | `InvalidBackendRange` | Bind a multipole range only from `camb.lensed_tt`, `camb.lensed_ee`, `camb.lensed_te` or `camb.lens_potential_pp`, as `param tt(l in range(lo, hi))`, with integer literal bounds, `lo` below `hi`, multipoles from 2 through 9000, and the binder passed once as the multipole argument. |
 | `P0330` | `DependencyCycle` | Break the circular dependency in imports, `def`s, observables, predictions, rules, `extends`, or `scope after`. |
 | `P0341` | `CandidateShadowing` | Give a candidate declaration or import alias a name distinct from the referee and standard library. |
 | `P0342` | `CandidateForbiddenItem` | Keep observations, rules, acceptance budgets and the audit scope in the referee library. A candidate claim may discharge only candidate premises. |
@@ -304,7 +305,7 @@ explicitly inside the selected theory. For example, this CLASS-EDE binding names
 the comoving sound horizon at baryon drag:
 
 ```text
-ruler : Mpc from class_ede.drag_horizon(0.7087, 0.022606, 0.12736, 0.09, 3.54, 2.76, 0.01 Mpc)
+param ruler : Mpc from class_ede.drag_horizon(0.7087, 0.022606, 0.12736, 0.09, 3.54, 2.76, 0.01 Mpc)
 ```
 
 The first six numbers give little *h*, physical baryon and cold-dark-matter
@@ -366,9 +367,9 @@ A frozen scope authorizes these point diagnostics with `backend camb`. Place
 the bindings inside the selected theory and use the bound names in predictions.
 
 ```text
-rd : Mpc from camb.drag_horizon(0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, 0.01 Mpc)
-theta : rad from camb.theta_s(0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, 0.0000001 rad)
-tt : Dimensionless from camb.lensed_tt(0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, 2000, 1e-14)
+param rd : Mpc from camb.drag_horizon(0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, 0.01 Mpc)
+param theta : rad from camb.theta_s(0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, 0.0000001 rad)
+param tt : Dimensionless from camb.lensed_tt(0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, 2000, 1e-14)
 ```
 
 All bindings at a point take the same ten dimensionless coordinates in this order.
@@ -404,7 +405,7 @@ To bind a range of multipoles, name the multipole after the binding and
 pass that name as the multipole argument:
 
 ```text
-tt(l in range(576, 6326)) : Dimensionless from camb.lensed_tt(
+param tt(l in range(576, 6326)) : Dimensionless from camb.lensed_tt(
   0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, l, 1e-18)
 ```
 
@@ -439,7 +440,7 @@ per-multipole weights, giving the band's *C*<sub>ℓ</sub>, and
 band `b`'s multipoles:
 
 ```text
-tt(l in range(30, 2509)) : Dimensionless from camb.lensed_tt(
+param tt(l in range(30, 2509)) : Dimensionless from camb.lensed_tt(
   0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, l, 1e-18)
 predict cmb.plik_lite_tt_bandpower(band) =
   plik_lite_response(plik_lite_camb_power(plik_lite_band_sum(tt, band)), A_planck)
@@ -453,7 +454,7 @@ least that range. `cmb_convergence_cl_from_pp` multiplies by π/2 to give
 the convergence power *C*<sub>*L*</sub><sup>κκ</sup>:
 
 ```text
-pp(L in range(8, 3074)) : Dimensionless from camb.lens_potential_pp(
+param pp(L in range(8, 3074)) : Dimensionless from camb.lens_potential_pp(
   0.674, 0.0224, 0.12, 3.044, 1.0146666666666666, 0.000644866570625114, 0.245, 2.1e-9, 0.965, 0.054, L, 1e-15)
 predict cmb.aps_convergence_bandpower(band) =
   cmb_convergence_cl_from_pp(aps_lensing_band_sum(pp, band))

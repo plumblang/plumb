@@ -35,8 +35,8 @@ inference product_fit: early.rate_times_drag = 10187.1 +- 10 km/s {
 }
 
 theory early_universe {
-  H0: km/s/Mpc
-  dneff in [0, 2]
+  param H0: km/s/Mpc
+  param dneff in [0, 2]
   predict early.rate = H0
   predict particle.delta_neff = dneff
 }
@@ -66,9 +66,9 @@ compare product_excludes_large_neff: product_fit ~ early_universe
 
 A prediction of the theory always outranks a rule; two rules that both reach the role are refused as `ambiguous_bridge`, and a cycle of rules is `P0330`.
 
-### Inheritance: Variants That Face Their Consequences
+### How changes to a theory affect inherited predictions
 
-`theory Child extends Parent` inherits parameters, definitions, assumptions, and predictions. An inherited prediction reads the child's version of each member. Replacing a member the prediction reads clears its inherited `assuming` premises.
+`theory Child extends Parent` inherits parameters, definitions, assumptions, and predictions. Use `override param`, `override def` or `override predict` to replace a member or role. An inherited prediction reads the child's version of each member. Replacing a dependency clears its inherited `assuming` premises. Narrowing a parameter box with the same type and backend preserves them.
 
 <!-- plumb:check -->
 ```plumb
@@ -83,7 +83,7 @@ inference signal_fit: demo.signal = 6 +- 1 {
 }
 
 theory standard {
-  amp in [0, 10]
+  param amp in [0, 10]
   def gain = 2
   predict demo.signal = amp * gain
     assuming regime.standard
@@ -96,7 +96,7 @@ theory relabelled extends standard {
 
 -- Replaces `gain`, which the prediction reads: the prediction still predicts, but no longer grants.
 theory boosted extends standard {
-  def gain = 3
+  override def gain = 3
 }
 
 compare standard_fits: signal_fit ~ standard
@@ -133,7 +133,7 @@ inference compressed_modulus: survey.modulus = 40 +- 1 mag {
 }
 
 mixin instrument_offset {
-  offset in [-1, 1] mag
+  param offset in [-1, 1] mag
   predict survey.modulus = base_modulus + offset
     assuming calibration.zero_point
 }
@@ -144,7 +144,7 @@ theory calibrated {
   include instrument_offset
 }
 
-theory alternate extends calibrated without regime.compressed {}
+theory alternate extends calibrated { relax regime.compressed }
 
 compare with_compression: compressed_modulus ~ calibrated
   at offset = 0 mag
@@ -378,9 +378,9 @@ measurement obs_bystander: demo.b {
 }
 
 theory linear_net {
-  x: Dimensionless
-  y: Dimensionless
-  b: Dimensionless
+  param x: Dimensionless
+  param y: Dimensionless
+  param b: Dimensionless
   predict demo.x = x
   predict demo.y = y
   predict demo.s = x + y

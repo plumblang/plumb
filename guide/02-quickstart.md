@@ -18,7 +18,7 @@ role demo.speed: km/s "Speed of the demo carrier."
 measurement obs_speed: demo.speed = 300 +- 10 km/s assuming stat.gaussian_demo
 
 theory constant_speed {
-  v: km/s
+  param v: km/s
   predict demo.speed = v
 }
 

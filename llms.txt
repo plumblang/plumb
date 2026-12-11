@@ -40,14 +40,19 @@ cancellation, overlap and circular calibration.
 Selective imports accept simple and dotted names and load their dependencies.
 Parameters and binders resolve in their local scope.
 
-Use `variant V of T { ... }` with `free x in [lo, hi] Unit`, `swap def`,
-`swap predict` and `relax assumption.path` to test changes against a scope.
+Write `param x`, `param x: Unit` or `param x in [lo, hi] Unit` inside
+a theory or mixin. Use `theory Child extends Parent { ... }` to change a
+theory. Mark replacements with `override param`, `override def` or
+`override predict`. Each must name an existing member or role exactly once.
+An inherited prediction loses its premises when a dependency changes.
+Narrowing a box with the same type and backend preserves those premises.
+Use `relax assumption.path` inside the child to withdraw a parent premise.
 Certified conflict cores report minimal assumption hitting sets. Relaxing a
 set still requires a new consistency check.
 
 Name reusable premises with `assumptions bundle = premise, other_bundle`.
 Use `include reusable` to bring a `mixin`'s members and predictions into a
-theory. Use `extends Parent without bundle` to withdraw inherited premises.
+theory. Keep included components distinct and write overrides in the theory.
 Candidate grants still require scope permission. Included parameters and
 numeric literals count toward audit complexity.
 
@@ -142,7 +147,7 @@ Every CAMB binding takes the same ten dimensionless coordinates
 For a single massive eigenstate, use its CAMB degeneracy and physical
 density for `g_nu` and `omega_nu`. The massless contribution is `N_eff - g_nu`.
 A spectrum binding can cover a multipole range, read as `tt(l)`.
-`tt(l in range(576, 6326)) : Dimensionless from camb.lensed_tt(<cosmology>, l, <discrepancy>)`.
+`param tt(l in range(576, 6326)) : Dimensionless from camb.lensed_tt(<cosmology>, l, <discrepancy>)`.
 Pass it to a release's band helper, such as `act_dr6_band_mean(tt, band)` or
 `plik_lite_band_sum(tt, band)`. `camb.lens_potential_pp` gives CAMB's
 lensing-potential `PP` = [L(L+1)]² C_L^φφ/(2π); sum it over the joint

@@ -28,8 +28,8 @@ Save this as `sno_salt.plumb` and run `plumb check sno_salt.plumb`. The standard
 import std.astroparticle.solar_neutrinos
 
 theory sno_boron8_fluxes {
-  electron_flux: cm^-2/s
-  mu_tau_flux: cm^-2/s
+  param electron_flux: cm^-2/s
+  param mu_tau_flux: cm^-2/s
   assume ontology.sno_weak_response, regime.sno_boron8_undistorted, calibration.sno_salt_signal_extraction
   predict solar_neutrino.boron8_e_flux = electron_flux
   predict solar_neutrino.boron8_mu_tau_flux = mu_tau_flux
@@ -470,7 +470,7 @@ import std.cosmology.cmb.planck_2018
 import std.astronomy.supernovae.shoes_2022
 
 theory common_h0 {
-  H0: km/s/Mpc
+  param H0: km/s/Mpc
   assume ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, ontology.planck_base_gravity
   predict cosmo.hubble_constant = H0
     assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography

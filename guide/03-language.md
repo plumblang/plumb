@@ -608,15 +608,15 @@ Root enclosures can be used in interval claims and theory predictions checked by
 
 ```plumb
 theory flat_lcdm {
-  H0 in [50, 90] km/s/Mpc
-  Omega_m
-  r_d     : Mpc
+  param H0 in [50, 90] km/s/Mpc
+  param Omega_m
+  param r_d : Mpc
   assume ontology.cold_dark_matter, regime.flat_lcdm_background
   def H_at(z : Dimensionless) : km/s/Mpc = H0 * E_flat(z, Omega_m)
 }
 ```
 
-- Declare a free parameter as `name` or `name: Unit`. Give it a default box with `name in [lo, hi]` for dimensionless values or `name in [lo, hi] Unit` for a shared unit. A `consistency_graph` comparison uses the default box when it has no explicit `at` binding for that parameter.
+- Start every theory or mixin parameter with `param`. Write `param x` for a dimensionless parameter or `param x: Unit` for a typed parameter. To give it a default box, write `param x in [lo, hi]`, `param x in [lo, hi] Unit`, or `param x: Unit in [lo, hi]`. A `consistency_graph` comparison uses the default box when it has no explicit `at` binding for that parameter.
 - `assume <assumption>, ...` lists the premises the theory itself vouches for.
 - `def` members are functions and constants of the theory.
 
@@ -624,36 +624,35 @@ Use `where` to restrict the domain jointly across parameters. This CPL prior req
 
 ```plumb
 theory cpl_prior {
-  w0 in [-3, 1]
-  wa in [-3, 2]
+  param w0 in [-3, 1]
+  param wa in [-3, 2]
   where w0 + wa < 0
 }
 ```
 
 All `where` clauses must hold. Predicates can read theory parameters and definitions, use chained comparisons, and combine comparisons with `and`, `or`, and `not`. Compared quantities must have compatible units. In `consistency_graph`, the clauses restrict the parameter boxes. Plumb certifies each reported witness against all clauses and reports `blocked domain_violation` for a parameter value fixed with `at` (or `--fix`) outside the domain or a domain it can prove empty. Lean goals, proofs, and refutations use the clauses as hypotheses.
 
-A theory may **extend** another:
+### Extending a theory
+
+Use `extends` to change a theory while keeping its other predictions and constraints.
 
 ```plumb
 theory early_shift extends flat_lcdm {
-  eps : Dimensionless in [0, 0.1]
+  param eps : Dimensionless in [0, 0.1]
   assume ontology.cand.early_shift
-  def H_at(z : Dimensionless) : km/s/Mpc = (1 + eps) * H0 * E_flat(z, Omega_m)
+  override def H_at(z : Dimensionless) : km/s/Mpc = (1 + eps) * H0 * E_flat(z, Omega_m)
 }
 ```
 
-The child inherits the parent's parameters, definitions, assumptions, predictions, and `where` clauses. New clauses further restrict the domain. A replacement keeps the inherited member's argument count and dimension (`P0301`). A definition can replace a parameter or vice versa.
+The child inherits the parent's parameters, definitions, assumptions, predictions and `where` clauses. Additional clauses restrict the domain further. A cycle in the `extends` chain gives `P0330`.
 
-- An inherited prediction is evaluated **in the child**: it reads the child's members, including the ones the child replaced.
-- If the child replaces a member that a prediction reads, the child must supply any required premises that came from that prediction's `assuming` clause. Narrowing a parameter box with the same type preserves those premises.
-- A child prediction for a role takes precedence over the parent's prediction and premises for that role.
-- `extends` chains must not cycle (`P0330`).
+- Use `param`, `def` or `predict` for a new declaration. Replacing an existing one requires `override`. A missing target or an implicit replacement gives `P0324`. Replace each member or role at most once.
+- `override param` can change a parameter box or let a fixed scalar vary. `override def` can change a definition or fix a parameter. Preserve the argument count and dimensions of the inherited member (`P0301`).
+- `override predict instrument.distance = reading` replaces the prediction for that role, including its premises. For a group, write `override predict group_name { ... }`. Every role in the group must already have a prediction. Put new roles in a separate `predict` declaration.
+- An inherited prediction reads the child's members. If a replacement changes a dependency, even through a helper or a sibling role, the prediction loses its inherited `assuming` premises. Restricting a parameter to a subinterval with the same type and backend preserves those premises. Plumb compares the bounds after unit conversion.
+- Write `relax premise, bundle` inside the child to withdraw assumptions granted by the parent or its active predictions. The withdrawal also applies to inherited predictions and further descendants. The child cannot grant the same premise at the same time. A later descendant can explicitly restore it with `assume` or a prediction's `assuming` clause.
 
-Write `theory Child extends Parent without premise, bundle { ... }` to withdraw assumptions from the parent's theory-wide grants and inherited predictions. Every withdrawn assumption must be granted by the parent or by one of its active predictions. Descendants also inherit the withdrawal. A new `assume` or `predict ... assuming ...` can grant the premise again at its declared level. In a frozen audit, withdrawing a trusted ancestor's premise removes the child's automatic authority to use the ancestor's theory-wide grants.
-
-### Scoped variants
-
-Use a variant to test a change to an existing theory in a comparison or frozen scope.
+In a frozen audit, changing a trusted ancestor's dependencies or relaxing a premise can remove the authority to use its grants. Any premise asserted by the candidate needs scope permission. Conditioning may then require a different observation supplied by the referee.
 
 <!-- plumb:check -->
 ```plumb
@@ -661,16 +660,20 @@ assumption regime.fixed_offset : RegimeApproximation
 role instrument.distance : m
 
 theory fixed_offset {
-  offset in [0, 0] m
+  param offset in [0, 0] m
   assume regime.fixed_offset
   def reading = 10 m
   predict instrument.distance = reading
 }
 
-variant fitted_offset of fixed_offset {
-  free offset in [-1, 1] m
-  swap def reading = 10 m + offset
+theory fitted_offset extends fixed_offset {
+  override param offset in [-1, 1] m
+  override def reading = 10 m + offset
   relax regime.fixed_offset
+}
+
+theory calibrated_offset extends fitted_offset {
+  override predict instrument.distance = reading + 0.1 m
 }
 
 measurement distance : instrument.distance = 10.5 +- 0.1 m {}
@@ -678,25 +681,24 @@ compare check_offset : distance ~ fitted_offset
   accept chi2 <= 1
   expect compared
   by consistency_graph
+
+compare check_calibration : distance ~ calibrated_offset
+  at offset = 0.4 m
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
 ```
 
-- `free` declares a parameter box or replaces an inherited box or fixed scalar member. For a dimensional parameter write `free x in [lo, hi] Unit` or `free x: Unit in [lo, hi]`.
-- `swap def` replaces an existing definition and preserves its signature. `swap predict role = expression` replaces the prediction for an existing role and preserves the role's dimension. Use ordinary `predict` syntax after `swap`, including for a group of roles. Inherited predictions lose their `assuming` grants when they read a member or role the variant replaces.
-- `relax` withdraws named assumptions from the theory and its predictions. It also removes a candidate's automatic authority to use the base theory's grants. A conditioned observation may then need a different applicable premise or a referee-declared replacement observation.
-- A descendant can explicitly restore a relaxed premise with `assume` or a new prediction's `assuming` clause. In a frozen audit, the scope must allow that premise. A variant cannot relax and grant the same premise in its own replacement prediction.
-
-Replacing a member or binding an unbound prediction binder that the base theory uses revokes the authority of inherited grants that relied on it.
-
-Use the variant's name in `compare`, `audit`, or `extends`. An audit's complexity accounts for free parameters, charged numeric literals, and withdrawn assumptions.
+Use the child's name in `compare`, `audit`, or another `extends` declaration. An audit's complexity accounts for free parameters, charged numeric literals, and withdrawn assumptions.
 
 ### Assumption bundles and mixins
 
-`assumptions early = regime.background, calibration.ruler` names a list of premises. The list may contain other bundles. Use a bundle anywhere an assumption list is accepted, including `assume`, prediction `assuming`, rule `requires` and `grants`, observable conditioning and supersession, `scope allow`, `without`, and a variant's `relax`. Import a bundle by name with `import my_module (early)` or qualify it as `my_module.early` after importing the module. Plumb expands bundles at the point of use and counts each premise once. In an audit, candidate grants from a bundle need the same scope permission as premises written directly in the candidate.
+`assumptions early = regime.background, calibration.ruler` names a list of premises. The list may contain other bundles. Use a bundle anywhere an assumption list is accepted, including `assume`, prediction `assuming`, rule `requires` and `grants`, observable conditioning and supersession, `scope allow`, and `relax`. Import a bundle by name with `import my_module (early)` or qualify it as `my_module.early` after importing the module. Plumb expands bundles at the point of use and counts each premise once. In an audit, candidate grants from a bundle need the same scope permission as premises written directly in the candidate.
 
 A `mixin` packages parameters, definitions, theory-wide assumptions, and predictions. Write `include <mixin>` inside a theory or another mixin. Mixins can be imported like other declarations. Their predictions and definitions can refer to members of the theory that includes them, with dimensions checked in that theory. A comparison can name the resulting theory or one of its named prediction groups, such as `T.grp`.
 
 - The same mixin contributes its members once, even when included along several paths. Two distinct mixins in one theory cannot declare the same member or predict the same role.
-- A directly declared member or prediction takes precedence over a mixin's, and a mixin's takes precedence over one inherited from a parent theory.
+- Use mixins for independent components. An inclusion cannot silently replace an inherited member or prediction. Write any `override` or `relax` in the host theory. A direct replacement of a mixin member or role also requires `override`.
 - A host member cannot shadow a module definition read by the mixin. Give the member a distinct name.
 - A mixin prediction loses its premises if a replacement changes a member or sibling role it reads. Narrowing the same parameter box preserves its premises.
 - A candidate's included assumptions and prediction premises require scope permission. The audit prices parameters and numeric literals introduced by the inclusion.
