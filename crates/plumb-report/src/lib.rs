@@ -2,7 +2,6 @@ use plumb_domain::verdict::{BackendPoint, BackendQuantity};
 use plumb_domain::{
     AssumptionKind, AuditBody, AuditSummary, AxiomReport, ComparisonVerdict, Degeneracy,
     DischargedBy, Disposition, DomainKind, Finding, GoalKind, OpenGoal, Outcome, Receipt,
-    StudyAdmission,
 };
 
 fn write_assessment(out: &mut String, body: &AuditBody, summary: &AuditSummary, markdown: bool) {
@@ -16,6 +15,7 @@ fn write_assessment(out: &mut String, body: &AuditBody, summary: &AuditSummary, 
     };
     line("empirical", summary.empirical.as_str());
     line("scope", summary.coverage.as_str());
+    line("surplus", summary.predictive_surplus.status.as_str());
     line(
         "domain",
         &format!("{}  {}", domain.theory, domain.kind.as_str()),
@@ -43,6 +43,33 @@ fn write_assessment(out: &mut String, body: &AuditBody, summary: &AuditSummary, 
     }
     if let Some(id) = &domain.witness_obligation {
         line("witness", &format!("verified assignment in {id}"));
+        if let Some(finding) = body.findings.get(id) {
+            for (key, value) in &finding.measures {
+                let Some(name) = key.strip_prefix("witness.") else {
+                    continue;
+                };
+                if name.contains('.') {
+                    continue;
+                }
+                let unit = finding
+                    .measures
+                    .get(&format!("{key}.unit"))
+                    .map_or("", String::as_str);
+                line(
+                    "verified",
+                    &format!("{name} = {}", quantity_text(value, unit)),
+                );
+            }
+        }
+    }
+    if !summary.unused_parameters.is_empty() {
+        line("unused", &summary.unused_parameters.join(", "));
+    }
+    if !summary.unsatisfied_conditioning.is_empty() {
+        line(
+            "missing premises",
+            &summary.unsatisfied_conditioning.join(", "),
+        );
     }
     if !summary.conflicts.is_empty() {
         line("conflicts", &summary.conflicts.join(", "));
@@ -77,6 +104,25 @@ fn write_assessment(out: &mut String, body: &AuditBody, summary: &AuditSummary, 
     if !markdown && !body.axiom_summary.open_premise_ids.is_empty() {
         line("open", &body.axiom_summary.open_premise_ids.join(", "));
     }
+    for (name, baseline) in &summary.predictive_surplus.baselines {
+        line("baseline", &format!("{name}  {}", baseline.status.as_str()));
+        for (parameter, observations) in &baseline.readers {
+            let readings = observations.iter().cloned().collect::<Vec<_>>().join(", ");
+            line("readers", &format!("{parameter}  [{readings}]"));
+        }
+        for (label, items) in [
+            ("core", &baseline.conflict_core),
+            ("possible", &baseline.possible_core),
+            ("unverified", &baseline.unverified_observations),
+            ("accommodated", &baseline.accommodated_parameters),
+            ("inconclusive", &baseline.inconclusive_parameters),
+            ("relabeled", &baseline.relabeled_assumptions),
+        ] {
+            if !items.is_empty() {
+                line(label, &items.iter().cloned().collect::<Vec<_>>().join(", "));
+            }
+        }
+    }
     let restriction = match domain.kind {
         DomainKind::FixedPoint => "this point only",
         DomainKind::FixedSlice => "this fixed slice only",
@@ -86,9 +132,28 @@ fn write_assessment(out: &mut String, body: &AuditBody, summary: &AuditSummary, 
     out.push_str(&format!(
         "{prefix}Results are conditional on the recorded premises and apply to {restriction}.\n"
     ));
+    if summary.empirical == plumb_domain::EmpiricalResult::Agreement {
+        out.push_str(&format!(
+            "{prefix}Agreement alone does not establish independent predictive power.\n"
+        ));
+    }
 }
 
-fn write_admission(out: &mut String, admission: &StudyAdmission, markdown: bool) {
+fn write_admission(out: &mut String, summary: &AuditSummary, markdown: bool) {
+    let admission = &summary.study_admission;
+    let complexity = &summary.complexity;
+    let label = if markdown {
+        "- Complexity"
+    } else {
+        "complexity  "
+    };
+    out.push_str(&format!("{label} free_parameters={}, numeric_literals={}, dropped_assumptions={}, candidate_assumptions={}, price={}\n",
+            complexity.free_parameters,
+            complexity.numeric_literals,
+            complexity.dropped_assumptions,
+            complexity.candidate_assumptions,
+            complexity.price,
+    ));
     let status = admission.status.as_str();
     if markdown {
         out.push_str(&format!("- Study admission `{status}`\n"));
@@ -168,11 +233,9 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
             ));
         }
         out.push_str(&format!(
-            "audit        {}  next={}  free_parameters={}  price={}\n",
+            "audit        {}  next={}\n",
             summary.status.as_str(),
             summary.next_action.as_str(),
-            summary.complexity.free_parameters,
-            summary.complexity.price
         ));
         if !summary.secondary_statuses.is_empty() {
             out.push_str(&format!(
@@ -186,27 +249,7 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
             ));
         }
         write_assessment(&mut out, body, summary, false);
-        write_admission(&mut out, &summary.study_admission, false);
-        if !summary.unused_parameters.is_empty() {
-            out.push_str(&format!(
-                "unused parameters: {}\n",
-                summary.unused_parameters.join(", ")
-            ));
-        }
-        if !summary.unsatisfied_conditioning.is_empty() {
-            out.push_str(&format!(
-                "unsatisfied conditioning: {}\n",
-                summary.unsatisfied_conditioning.join(", ")
-            ));
-        }
-        if let Some(a) = &summary.accommodation {
-            out.push_str(&format!(
-                "accommodation: {} only fit conflict core [{}] relabeling [{}]\n",
-                a.parameters.join(", "),
-                a.conflict_core.join(", "),
-                a.relabeled_assumptions.join(", ")
-            ));
-        }
+        write_admission(&mut out, summary, false);
     }
     write_goal_summary(&mut out, &body.open_goals);
     if !body.expectations.is_empty() {
@@ -744,14 +787,9 @@ pub fn render_markdown(receipt: &Receipt) -> String {
             out.push('\n');
         }
         out.push_str(&format!(
-            "## Audit Summary\n\n- Status: `{}`\n- Next Action: `{}`\n- Complexity: free_parameters={}, numeric_literals={}, dropped_assumptions={}, candidate_assumptions={}, price={}\n",
+            "## Audit Summary\n\n- Status: `{}`\n- Next Action: `{}`\n",
             summary.status.as_str(),
             summary.next_action.as_str(),
-            summary.complexity.free_parameters,
-            summary.complexity.numeric_literals,
-            summary.complexity.dropped_assumptions,
-            summary.complexity.candidate_assumptions,
-            summary.complexity.price,
         ));
         if !summary.secondary_statuses.is_empty() {
             out.push_str(&format!(
@@ -765,27 +803,7 @@ pub fn render_markdown(receipt: &Receipt) -> String {
             ));
         }
         write_assessment(&mut out, &receipt.body, summary, true);
-        write_admission(&mut out, &summary.study_admission, true);
-        if !summary.unused_parameters.is_empty() {
-            out.push_str(&format!(
-                "- Unused Parameters: {}\n",
-                summary.unused_parameters.join(", ")
-            ));
-        }
-        if !summary.unsatisfied_conditioning.is_empty() {
-            out.push_str(&format!(
-                "- Unsatisfied Conditioning: {}\n",
-                summary.unsatisfied_conditioning.join(", ")
-            ));
-        }
-        if let Some(a) = &summary.accommodation {
-            out.push_str(&format!(
-                "- Accommodation: {} only fit conflict core [{}] relabeling [{}]\n",
-                a.parameters.join(", "),
-                a.conflict_core.join(", "),
-                a.relabeled_assumptions.join(", ")
-            ));
-        }
+        write_admission(&mut out, summary, true);
         if let Some(line) = &joint_excluded_line {
             out.push_str(line);
         }

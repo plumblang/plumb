@@ -573,6 +573,63 @@ impl StudyAdmission {
     }
 }
 
+/// Ordered by reporting precedence across the active baselines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurplusStatus {
+    NotAssessed,
+    NoBaseline,
+    NoAddedParameters,
+    NoActiveReaders,
+    NoBaselineConflict,
+    OutsideCore,
+    Inconclusive,
+    Accommodation,
+}
+
+impl SurplusStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NotAssessed => "not_assessed",
+            Self::NoBaseline => "no_baseline",
+            Self::NoAddedParameters => "no_added_parameters",
+            Self::NoActiveReaders => "no_active_readers",
+            Self::NoBaselineConflict => "no_baseline_conflict",
+            Self::OutsideCore => "outside_core",
+            Self::Inconclusive => "inconclusive",
+            Self::Accommodation => "accommodation",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BaselineAssessment {
+    pub status: SurplusStatus,
+    pub readers: BTreeMap<String, BTreeSet<String>>,
+    pub unverified_observations: BTreeSet<String>,
+    pub conflict_core: BTreeSet<String>,
+    pub possible_core: BTreeSet<String>,
+    pub accommodated_parameters: BTreeSet<String>,
+    pub inconclusive_parameters: BTreeSet<String>,
+    pub relabeled_assumptions: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PredictiveSurplus {
+    pub status: SurplusStatus,
+    pub baselines: BTreeMap<String, BaselineAssessment>,
+}
+
+impl PredictiveSurplus {
+    pub fn inconclusive(&self) -> bool {
+        self.baselines
+            .values()
+            .any(|baseline| !baseline.inconclusive_parameters.is_empty())
+    }
+}
+
 /// Candidate parameters that only the baseline's conflict-core observations constrain.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -606,6 +663,7 @@ pub struct AuditSummary {
     pub uncertainty: AuditUncertainty,
     pub non_identifiable: BTreeMap<ObligationId, Degeneracy>,
     pub unused_parameters: Vec<String>,
+    pub predictive_surplus: PredictiveSurplus,
     pub status: AuditStatus,
     /// Further scientific statuses, in precedence order after `status`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

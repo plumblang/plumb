@@ -104,7 +104,7 @@ impl Evidence {
                 AuditStatus::Unaffected,
             ),
             (
-                !self.uncertainty.unresolved.is_empty() || inconclusive,
+                !self.uncertainty.unresolved.is_empty(),
                 AuditStatus::Unresolved,
             ),
             (
@@ -112,6 +112,9 @@ impl Evidence {
                 AuditStatus::SystematicsLimited,
             ),
             (accommodation, AuditStatus::Accommodation),
+            // Refits run only after the candidate passes. One proved core can coexist
+            // with an inconclusive membership test for a different parameter.
+            (inconclusive, AuditStatus::Unresolved),
         ]
         .into_iter()
         .filter_map(|(present, status)| present.then_some(status));

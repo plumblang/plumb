@@ -18,10 +18,10 @@ pub use json::{StrictJsonError, parse_json_strict};
 pub use store::ArtifactStore;
 pub use verdict::{
     Accommodation, AdmissionStatus, AssumptionHittingSets, AttemptEnvelope, AuditBody, AuditStatus,
-    AuditSummary, AuditUncertainty, ComparisonRecord, ComparisonVerdict, Complexity, ConflictKind,
-    CoverageMatrix, Degeneracy, Disposition, DomainKind, EmpiricalResult, EvidenceMethod,
-    ExclusionReason, ExecutionState, Finding, LimitMetric, NextAction, ObligationId, Outcome,
-    PremiseAdmissibility, Receipt, RefusalReason, ScopeCoverage, ScopeId, ScopeNote,
-    StudyAdmission, StudyLimit, SystematicsAssessment, SystematicsEvidence, TestedDomain,
-    UnassessedReason, UnresolvedReason,
+    AuditSummary, AuditUncertainty, BaselineAssessment, ComparisonRecord, ComparisonVerdict,
+    Complexity, ConflictKind, CoverageMatrix, Degeneracy, Disposition, DomainKind, EmpiricalResult,
+    EvidenceMethod, ExclusionReason, ExecutionState, Finding, LimitMetric, NextAction,
+    ObligationId, Outcome, PredictiveSurplus, PremiseAdmissibility, Receipt, RefusalReason,
+    ScopeCoverage, ScopeId, ScopeNote, StudyAdmission, StudyLimit, SurplusStatus,
+    SystematicsAssessment, SystematicsEvidence, TestedDomain, UnassessedReason, UnresolvedReason,
 };

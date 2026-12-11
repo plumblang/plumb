@@ -97,6 +97,7 @@
     }
   },
   "$defs": {
+    "name_set": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
     "systematics_evidence": {"enum": ["feasible_witness", "cutoff_crossing"]},
     "unresolved_reason": {"enum": ["bound_too_loose", "timeout", "work_limit", "optimizer_inconclusive", "insufficient_power"]},
     "degeneracy": {
@@ -113,7 +114,7 @@
     "audit_summary": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["empirical", "coverage", "tested_domain", "conflicts", "uncertainty", "non_identifiable", "unused_parameters", "status", "next_action", "complexity", "study_admission"],
+      "required": ["empirical", "coverage", "tested_domain", "conflicts", "uncertainty", "non_identifiable", "unused_parameters", "predictive_surplus", "status", "next_action", "complexity", "study_admission"],
       "properties": {
         "status": {"enum": ["contradicted", "incomplete", "consistent", "unresolved", "unaffected", "systematics_limited", "accommodation"]},
         "secondary_statuses": {"type": "array", "items": {"enum": ["incomplete", "unresolved", "unaffected", "systematics_limited", "accommodation"]}},
@@ -157,6 +158,32 @@
             "constraints": {"type": "array", "items": {"type": "string"}},
             "proposed_witness": {"type": "object", "additionalProperties": {"type": "string"}},
             "witness_obligation": {"type": "string"}
+          }
+        },
+        "predictive_surplus": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "baselines"],
+          "properties": {
+            "status": {"enum": ["not_assessed", "no_baseline", "no_added_parameters", "no_active_readers", "no_baseline_conflict", "outside_core", "inconclusive", "accommodation"]},
+            "baselines": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["status", "readers", "unverified_observations", "conflict_core", "possible_core", "accommodated_parameters", "inconclusive_parameters", "relabeled_assumptions"],
+                "properties": {
+                  "status": {"enum": ["no_added_parameters", "no_active_readers", "no_baseline_conflict", "outside_core", "inconclusive", "accommodation"]},
+                  "readers": {"type": "object", "additionalProperties": {"$ref": "#/$defs/name_set"}},
+                  "unverified_observations": {"$ref": "#/$defs/name_set"},
+                  "conflict_core": {"$ref": "#/$defs/name_set"},
+                  "possible_core": {"$ref": "#/$defs/name_set"},
+                  "accommodated_parameters": {"$ref": "#/$defs/name_set"},
+                  "inconclusive_parameters": {"$ref": "#/$defs/name_set"},
+                  "relabeled_assumptions": {"$ref": "#/$defs/name_set"}
+                }
+              }
+            }
           }
         },
         "study_admission": {

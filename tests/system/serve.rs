@@ -392,6 +392,11 @@ fn serve_and_cli_enforce_study_admission_without_changing_the_result() {
             ("price_exceeded", 1),
             ("free_parameters_exceeded", 0),
             ("unaffected", 0),
+            ("undetermined", 0),
+            ("empirical_conflict", 0),
+            ("unused_parameters", 0),
+            ("open_premises", 0),
+            ("surplus_inconclusive", 0),
         ] {
             id += 1;
             let response = session.call(

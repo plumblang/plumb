@@ -150,6 +150,10 @@ mod tests {
                     uncertainty: Default::default(),
                     non_identifiable: BTreeMap::new(),
                     conflicts: Vec::new(),
+                    predictive_surplus: plumb::domain::PredictiveSurplus {
+                        status: plumb::domain::SurplusStatus::NotAssessed,
+                        baselines: BTreeMap::new(),
+                    },
                     accommodation: None,
                 }),
                 schema_version: "plumb.audit_body/v1".into(),

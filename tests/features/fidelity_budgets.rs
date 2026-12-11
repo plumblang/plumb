@@ -714,6 +714,35 @@ scope frozen {{
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.status, AuditStatus::Unresolved, "{summary:#?}");
     assert!(summary.accommodation.is_none());
+    assert_eq!(summary.empirical, plumb::domain::EmpiricalResult::Agreement);
+    assert_eq!(summary.coverage, plumb::domain::ScopeCoverage::Complete);
+    assert_eq!(
+        summary.next_action,
+        plumb::domain::NextAction::ReviewBaseline
+    );
+    assert_eq!(
+        summary.predictive_surplus.status,
+        plumb::domain::SurplusStatus::Inconclusive
+    );
+    let assessment = &summary.predictive_surplus.baselines["reference"];
+    assert_eq!(assessment.readers["step"], ["direct".to_owned()].into());
+    assert!(assessment.inconclusive_parameters.contains("step"));
+    assert!(assessment.possible_core.contains("direct"));
+    assert!(!assessment.conflict_core.contains("direct"));
+    assert!(!assessment.readers["step"].contains("compressed"));
+
+    let restored = Fixture::new(&library.replace(&baseline, BASELINE), EXTENSION).audit(&[]);
+    let restored_summary = restored.audit_summary.unwrap();
+    assert_eq!(restored_summary.status, AuditStatus::Accommodation);
+    assert_eq!(restored_summary.empirical, summary.empirical);
+    assert_eq!(restored_summary.coverage, summary.coverage);
+    assert_eq!(restored_summary.tested_domain, summary.tested_domain);
+    for id in ["frozen::early", "frozen::late", "frozen::global_joint"] {
+        assert_eq!(
+            restored.findings[id].measures, report.findings[id].measures,
+            "{id}"
+        );
+    }
 }
 
 #[test]
@@ -744,4 +773,20 @@ scope frozen {{
     let summary = report.audit_summary.unwrap();
     assert_eq!(summary.status, AuditStatus::Unresolved, "{summary:#?}");
     assert!(summary.accommodation.is_none());
+    assert_eq!(summary.empirical, plumb::domain::EmpiricalResult::Agreement);
+    assert_eq!(summary.coverage, plumb::domain::ScopeCoverage::Complete);
+    assert_eq!(
+        summary.next_action,
+        plumb::domain::NextAction::ReviewBaseline
+    );
+    assert_eq!(
+        summary.predictive_surplus.status,
+        plumb::domain::SurplusStatus::Inconclusive
+    );
+    let assessment = &summary.predictive_surplus.baselines["reference"];
+    assert_eq!(assessment.readers["step"], ["direct".to_owned()].into());
+    assert!(assessment.inconclusive_parameters.contains("step"));
+    assert!(assessment.possible_core.contains("direct"));
+    assert!(!assessment.conflict_core.contains("direct"));
+    assert!(!assessment.readers["step"].contains("compressed"));
 }

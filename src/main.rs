@@ -126,6 +126,8 @@ enum DenyStatus {
     SystematicsLimited,
     /// Deny an audit with status `accommodation`.
     Accommodation,
+    /// Deny any inconclusive assessment of accommodation against a baseline.
+    SurplusInconclusive,
     /// Deny any failed study limit, including limits in linked scopes.
     PolicyRejected,
     /// Deny a study price above its declared maximum.
@@ -152,6 +154,7 @@ impl DenyStatus {
             Self::NonIdentifiable => "non_identifiable",
             Self::SystematicsLimited => "systematics_limited",
             Self::Accommodation => "accommodation",
+            Self::SurplusInconclusive => "surplus_inconclusive",
             Self::PolicyRejected => "policy_rejected",
             Self::PriceExceeded => "price_exceeded",
             Self::FreeParametersExceeded => "free_parameters_exceeded",
@@ -203,6 +206,7 @@ impl DenyStatus {
                 has_finding("systematics_limited") || has_audit(AuditStatus::SystematicsLimited)
             }
             Self::Accommodation => has_audit(AuditStatus::Accommodation),
+            Self::SurplusInconclusive => audit.is_some_and(|s| s.predictive_surplus.inconclusive()),
             Self::PolicyRejected => {
                 admission.is_some_and(|a| a.status == AdmissionStatus::Rejected)
             }

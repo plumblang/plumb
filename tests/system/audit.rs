@@ -2,7 +2,7 @@ use crate::support::{Rat, fixtures::repo_root};
 use plumb::check::{MemoryStore, Report, audit_with_modules};
 use plumb::domain::{
     AdmissionStatus, AuditStatus, Disposition, DomainKind, EmpiricalResult, Finding, LimitMetric,
-    RefusalReason, ScopeCoverage, StudyLimit,
+    RefusalReason, ScopeCoverage, StudyLimit, SurplusStatus,
 };
 use plumb::runner::{AuditSelection, RunOptions, lock_dir};
 use plumb::syntax::diag::Severity;
@@ -1043,6 +1043,10 @@ fn a_rejected_study_still_tests_the_baseline_and_respects_blockers() {
     );
     let partial = audit_mem(&open, knob).audit_summary.unwrap();
     assert_eq!(partial.status, AuditStatus::Incomplete);
+    assert_eq!(
+        partial.predictive_surplus.status,
+        SurplusStatus::NotAssessed
+    );
     assert_eq!(partial.study_admission.status, AdmissionStatus::Rejected);
     assert!(partial.accommodation.is_none());
     assert!(
@@ -1876,6 +1880,21 @@ fn predictive_surplus_separates_accommodation_from_consistent() {
         (flagged.status, flagged.next_action),
         (AuditStatus::Accommodation, NextAction::ReduceFreedom)
     );
+    assert_eq!(flagged.empirical, EmpiricalResult::Agreement);
+    assert_eq!(
+        flagged.predictive_surplus.status,
+        SurplusStatus::Accommodation
+    );
+    let assessment = &flagged.predictive_surplus.baselines["reference"];
+    assert_eq!(assessment.status, SurplusStatus::Accommodation);
+    assert_eq!(assessment.readers["step"], ["ladder".to_owned()].into());
+    assert_eq!(
+        assessment.conflict_core,
+        ["cmb".to_owned(), "ladder".to_owned()].into()
+    );
+    assert!(assessment.possible_core.is_empty());
+    assert!(assessment.inconclusive_parameters.is_empty());
+    assert!(assessment.unverified_observations.is_empty());
     let accommodation = flagged.accommodation.unwrap();
     assert_eq!(accommodation.parameters, ["step"]);
     assert_eq!(accommodation.conflict_core, ["cmb", "ladder"]);
@@ -1893,20 +1912,39 @@ fn predictive_surplus_separates_accommodation_from_consistent() {
         (surplus.status, surplus.next_action),
         (AuditStatus::Consistent, NextAction::ReviewAssumptions)
     );
+    assert_eq!(surplus.empirical, EmpiricalResult::Agreement);
+    assert_eq!(
+        surplus.predictive_surplus.status,
+        SurplusStatus::OutsideCore
+    );
+    assert_eq!(
+        surplus.predictive_surplus.baselines["reference"].readers["step"],
+        ["bao".to_owned(), "ladder".to_owned()].into()
+    );
     assert!(surplus.accommodation.is_none());
 
     // Without a conflicting baseline there is no core for a knob to relabel.
-    for lib in [
-        SURPLUS_LIBRARY.replace("73 +- 1", "67 +- 1"),
-        SURPLUS_LIBRARY.replace("  baseline reference\n", ""),
+    for (lib, expected) in [
+        (
+            SURPLUS_LIBRARY.replace("73 +- 1", "67 +- 1"),
+            SurplusStatus::NoBaselineConflict,
+        ),
+        (
+            SURPLUS_LIBRARY.replace("  baseline reference\n", ""),
+            SurplusStatus::NoBaseline,
+        ),
     ] {
         let plain = summary(&lib, knob);
+        assert_eq!(plain.predictive_surplus.status, expected);
+        assert_eq!(plain.empirical, EmpiricalResult::Agreement);
         assert_eq!(plain.status, AuditStatus::Consistent, "{lib}");
         assert!(plain.accommodation.is_none());
     }
-    // A knob the conflicting rows cannot absorb is still retired, not relabelled.
+    // A narrower box cannot absorb the discrepancy.
     let narrow = summary(SURPLUS_LIBRARY, &knob.replace("[-10, 10]", "[-1, 1]"));
     assert_eq!(narrow.status, AuditStatus::Contradicted);
+    assert_eq!(narrow.predictive_surplus.status, SurplusStatus::NotAssessed);
+    assert!(narrow.predictive_surplus.baselines.is_empty());
     assert!(narrow.accommodation.is_none());
     // Malformed candidates are refused before any gate runs.
     refuses_mem(
@@ -1944,6 +1982,15 @@ scope frozen { baseline reference check network: problem, bystander accept chi2 
     );
     let summary = r.audit_summary.unwrap();
     assert_eq!(summary.status, AuditStatus::Unresolved);
+    assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+    assert_eq!(
+        summary.predictive_surplus.status,
+        SurplusStatus::Inconclusive
+    );
+    let baseline = &summary.predictive_surplus.baselines["reference"];
+    assert!(baseline.possible_core.contains("bystander"));
+    assert!(!baseline.conflict_core.contains("bystander"));
+    assert!(baseline.inconclusive_parameters.contains("k"));
     assert!(summary.accommodation.is_none());
 }
 
@@ -2104,6 +2151,10 @@ scope other {
         let s = audit_mem(&lib, candidate).audit_summary.unwrap();
         assert_eq!(s.status, status);
         assert!(s.unused_parameters.is_empty());
+        if status == AuditStatus::Consistent {
+            assert_eq!(s.predictive_surplus.status, SurplusStatus::NoActiveReaders);
+            assert!(s.predictive_surplus.baselines["reference"].readers["shift"].is_empty());
+        }
     }
     let missing = lib.replace("predict a = 0", "");
     assert_eq!(
@@ -2637,5 +2688,147 @@ scope frozen { check probe: datum accept chi2 <= 1 }
             .audit(&["--deny", "non_identifiable"])
             .status
             .success()
+    );
+}
+
+#[test]
+fn one_confirmed_accommodation_does_not_hide_an_inconclusive_baseline_reader() {
+    let library = r#"
+role first
+role second
+measurement a: first = 5 +- 1
+measurement b: second = 1 +- 1
+theory reference { predict first = 0 }
+scope frozen {
+  baseline reference
+  limit price <= 0
+  check left: a accept chi2 <= 1
+  check right: b accept chi2 <= 1
+}
+"#;
+    let candidate = "theory proposal extends reference { x in [0,6] y in [0,3] predict first = x predict second = y }";
+    let fixture = Fixture::new(library, candidate);
+    let report = fixture.report(&[]);
+    let summary = report.audit_summary.as_ref().unwrap();
+    assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+    assert_eq!(summary.coverage, ScopeCoverage::Complete);
+    assert_eq!(summary.status, AuditStatus::Accommodation);
+    assert_eq!(summary.secondary_statuses, [AuditStatus::Unresolved]);
+    assert_eq!(
+        summary.predictive_surplus.status,
+        SurplusStatus::Accommodation
+    );
+    let baseline = &summary.predictive_surplus.baselines["reference"];
+    assert_eq!(baseline.accommodated_parameters, ["x".to_owned()].into());
+    assert_eq!(baseline.inconclusive_parameters, ["y".to_owned()].into());
+    assert_eq!(baseline.conflict_core, ["a".to_owned()].into());
+    assert_eq!(baseline.possible_core, ["b".to_owned()].into());
+    assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
+    for deny in [
+        "unresolved",
+        "accommodation",
+        "surplus_inconclusive",
+        "policy_rejected",
+        "incomplete",
+        "undetermined",
+    ] {
+        let out = fixture.audit(&["--json", "--deny", deny]);
+        assert_eq!(
+            out.status.code(),
+            Some(i32::from(!matches!(deny, "incomplete" | "undetermined"))),
+            "{out:?}"
+        );
+        assert_eq!(
+            serde_json::from_slice::<Report>(&out.stdout).unwrap(),
+            report
+        );
+    }
+    let dir = fixture.dir.path().join("attempt");
+    let out = fixture.audit(&["--out", dir.to_str().unwrap()]);
+    let receipt = plumb::runner::load_receipt(&dir.join("receipt.json")).unwrap();
+    let mut json = serde_json::to_value(receipt).unwrap();
+    assert!(super::receipts::receipt_matches_schema(&json));
+    json["body"]["audit_summary"]["predictive_surplus"]["baselines"]["reference"]["extra"] =
+        true.into();
+    assert!(!super::receipts::receipt_matches_schema(&json));
+    assert!(serde_json::from_value::<plumb::domain::Receipt>(json).is_err());
+    for text in [
+        String::from_utf8(out.stdout).unwrap(),
+        fs::read_to_string(dir.join("report.md")).unwrap(),
+    ] {
+        for required in [
+            "accommodated",
+            "inconclusive",
+            "reference",
+            "independent predictive power",
+        ] {
+            assert!(text.contains(required), "{text}");
+        }
+    }
+}
+
+#[test]
+fn systematic_offsets_and_unused_parameters_do_not_skip_the_baseline_test() {
+    let library = r#"
+role signal
+measurement datum: signal = 5 +- 1 { bounded drift: abs(delta) <= 2 along 1 }
+theory reference { predict signal = 0 }
+scope frozen {
+  baseline reference
+  limit free_parameters <= 0
+  check probe: datum accept chi2 <= 1
+}
+"#;
+    let candidate =
+        "theory proposal extends reference { x in [0,3] unused in [0,1] predict signal = x }";
+    let summary = audit_mem(library, candidate).audit_summary.unwrap();
+    assert_eq!(summary.status, AuditStatus::Unaffected);
+    assert_eq!(
+        summary.secondary_statuses,
+        [AuditStatus::SystematicsLimited, AuditStatus::Accommodation]
+    );
+    assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+    assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
+    assert_eq!(summary.unused_parameters, ["unused"]);
+    assert_eq!(summary.accommodation.unwrap().parameters, ["x"]);
+    let baseline = &summary.predictive_surplus.baselines["reference"];
+    assert!(baseline.readers["unused"].is_empty());
+    assert!(baseline.inconclusive_parameters.is_empty());
+}
+
+#[test]
+fn a_sibling_baselines_fixed_coordinate_is_added_freedom_when_reopened() {
+    let library = r#"
+role signal
+measurement datum: signal = 5 +- 1
+theory parent { x in [0,6] predict signal = x }
+theory reference extends parent { x in [0,0] }
+scope frozen {
+  baseline reference
+  limit free_parameters <= 0
+  check probe: datum accept chi2 <= 1
+}
+"#;
+    let candidate = "theory proposal extends parent {}";
+    let summary = audit_mem(library, candidate).audit_summary.unwrap();
+    assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+    assert_eq!(summary.status, AuditStatus::Accommodation);
+    assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
+    assert_eq!(summary.accommodation.unwrap().parameters, ["x"]);
+    let unchanged = audit_mem(
+        &library.replace("baseline reference", "baseline parent"),
+        candidate,
+    )
+    .audit_summary
+    .unwrap();
+    assert_eq!(unchanged.status, AuditStatus::Consistent);
+    assert_eq!(
+        unchanged.predictive_surplus.status,
+        SurplusStatus::NoAddedParameters
+    );
+    assert!(
+        unchanged.predictive_surplus.baselines["parent"]
+            .readers
+            .is_empty()
     );
 }

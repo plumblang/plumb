@@ -306,6 +306,7 @@ fn emitted_receipt_matches_the_v1_schema_structure() {
         "uncertainty",
         "non_identifiable",
         "unused_parameters",
+        "predictive_surplus",
     ] {
         let mut malformed = audit.clone();
         let summary = &mut malformed["body"]["audit_summary"];
@@ -321,6 +322,7 @@ fn emitted_receipt_matches_the_v1_schema_structure() {
         ("tested_domain", "stale", "field"),
         ("uncertainty", "conflict", "field"),
         ("study_admission", "status", "consistent"),
+        ("predictive_surplus", "status", "proof_of_independence"),
     ] {
         let mut malformed = audit.clone();
         let summary = &mut malformed["body"]["audit_summary"];

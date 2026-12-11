@@ -1,4 +1,5 @@
 mod evidence;
+mod surplus;
 
 use super::audit::{
     Audit, Routed, block, evaluate_routed_block, global_joint, jointly_eligible, q_dmap_gate,
@@ -6,8 +7,8 @@ use super::audit::{
 };
 use crate::module_cache::ReplaySession;
 use plumb_domain::{
-    Accommodation, AuditSummary, Complexity, Disposition, EmpiricalResult, Finding, LimitMetric,
-    Outcome, RefusalReason, StudyAdmission, StudyLimit,
+    AuditSummary, Complexity, Disposition, Finding, LimitMetric, Outcome, RefusalReason,
+    StudyAdmission, StudyLimit, SystematicsEvidence,
 };
 use plumb_evaluate::claims::{collect_non_structural_terms, effective_parameters};
 use plumb_evaluate::compare::{
@@ -17,7 +18,6 @@ use plumb_evaluate::compare::{
 use plumb_evaluate::consistency::{free_parameters, theory_parameter_ranges};
 use plumb_evaluate::graph::{Lexical, Node, Target, resolve};
 use plumb_evaluate::lean::LeanEvidence;
-use plumb_evaluate::ledger::collect_compare_ledger;
 use plumb_evaluate::roles::{
     Owner, Plan, bridges_of, compare_plan, has_authority, has_theory_authority,
     routing_rule_grants, surviving_compare_grants, theory_bridge_grants, theory_grant_authorized,
@@ -822,7 +822,17 @@ fn baseline_conflict_core(
         }
         let compare = &p.compares[&id];
         let mut finding = evaluate_routed_block(program, compare, &evaluated, memo, factors);
-        if jointly_eligible(&finding) {
+        if jointly_eligible(&finding)
+            && !matches!(
+                finding.disposition,
+                Disposition::Evaluated {
+                    outcome: Outcome::SystematicsLimited {
+                        evidence: SystematicsEvidence::CutoffCrossing,
+                        ..
+                    }
+                }
+            )
+        {
             blocks.insert(id.clone(), compare);
         } else {
             core.mark_possible(&[compare]);
@@ -915,90 +925,6 @@ fn baseline_conflict_core(
         }
     }
     core
-}
-
-enum PredictiveSurplus {
-    Clear,
-    Unresolved,
-    Accommodation(Accommodation),
-}
-
-/// The predictive-surplus gate: candidate-added parameters that no observation outside the
-/// baseline's conflict cores reads.
-#[allow(clippy::too_many_arguments)]
-fn accommodation(
-    program: &ElaboratedProgram,
-    routed: &Routed,
-    scope: &ResolvedScope,
-    theory: &ResolvedTheory,
-    baseline: &ResolvedTheory,
-    added: &BTreeSet<&str>,
-    findings: &BTreeMap<String, Finding>,
-    memo: &ComparisonMemo,
-    factors: &Factors,
-) -> PredictiveSurplus {
-    let p = &program.resolved;
-    let mut readers: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut paths = BTreeMap::new();
-    let mut template = None;
-    for id in p.active_scopes().flat_map(scope_blocks) {
-        let block = block(p, routed, &id);
-        template.get_or_insert(block);
-        for observed in &block.observed {
-            paths.insert(observed.dotted(), observed.clone());
-            let mut single = block.clone();
-            single.observed = vec![observed.clone()];
-            if let Some(Ok(plan)) = compare_plan(p, Some(program), &single) {
-                for param in plan_effective_parameters(program, theory, &plan) {
-                    readers.entry(param).or_default().insert(observed.dotted());
-                }
-            }
-        }
-    }
-    let core = baseline_conflict_core(program, routed, scope, baseline, findings, memo, factors);
-    let mut touched = BTreeSet::new();
-    let parameters: Vec<_> = added
-        .iter()
-        .filter(|param| {
-            readers
-                .get(**param)
-                .is_some_and(|obs| !obs.is_empty() && obs.is_subset(&core.proved))
-        })
-        .map(|param| {
-            touched.extend(readers[*param].iter().cloned());
-            (*param).to_owned()
-        })
-        .collect();
-    if parameters.is_empty() {
-        let uncertain = added
-            .iter()
-            .filter_map(|param| readers.get(*param))
-            .any(|obs| {
-                !obs.is_empty()
-                    && obs
-                        .iter()
-                        .all(|name| core.proved.contains(name) || core.possible.contains(name))
-            });
-        return if uncertain {
-            PredictiveSurplus::Unresolved
-        } else {
-            PredictiveSurplus::Clear
-        };
-    }
-    let mut reduced = template
-        .expect("a parameter reader has a scope block")
-        .clone();
-    reduced.observed = touched.iter().map(|name| paths[name].clone()).collect();
-    reduced.model.kind = ExprKind::Name(Path::named(&baseline.name, reduced.span));
-    PredictiveSurplus::Accommodation(Accommodation {
-        parameters,
-        conflict_core: core.proved.into_iter().collect(),
-        relabeled_assumptions: collect_compare_ledger(program, &reduced)
-            .assumptions
-            .into_keys()
-            .filter(|id| p.assumptions.contains_key(id))
-            .collect(),
-    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1364,41 +1290,14 @@ pub(super) fn summarize(
     let unused_parameters: Vec<_> = unused.into_iter().map(str::to_owned).collect();
     let observed = evidence::Evidence::assess(&assessed, has_joint_excluded);
     let tested_domain = evidence::tested_domain(audit, p, &free, findings, observed.empirical);
-    let mut accommodation = None;
-    let mut inconclusive = false;
-    if observed.empirical == EmpiricalResult::Agreement && !free.is_empty() {
-        let mut checked = BTreeSet::new();
-        let mut parameters = BTreeSet::new();
-        let mut conflict_core = BTreeSet::new();
-        let mut relabeled_assumptions = BTreeSet::new();
-        for base in baselines() {
-            if !checked.insert(&base.name) {
-                continue;
-            }
-            let added = added_parameters(common_ancestor(base));
-            if added.is_empty() {
-                continue;
-            }
-            match self::accommodation(
-                program, routed, scope, theory, base, &added, findings, memo, factors,
-            ) {
-                PredictiveSurplus::Accommodation(evidence) => {
-                    parameters.extend(evidence.parameters);
-                    conflict_core.extend(evidence.conflict_core);
-                    relabeled_assumptions.extend(evidence.relabeled_assumptions);
-                }
-                PredictiveSurplus::Unresolved => inconclusive = true,
-                PredictiveSurplus::Clear => {}
-            }
-        }
-        if !parameters.is_empty() {
-            accommodation = Some(Accommodation {
-                parameters: parameters.into_iter().collect(),
-                conflict_core: conflict_core.into_iter().collect(),
-                relabeled_assumptions: relabeled_assumptions.into_iter().collect(),
-            });
-        }
-    }
+    let (predictive_surplus, accommodation) = surplus::assess(
+        observed.empirical,
+        program,
+        routed,
+        theory,
+        baselines().map(|base| (base, added_parameters(Some(base)))),
+        |base| baseline_conflict_core(program, routed, scope, base, findings, memo, factors),
+    );
     let unused = !unused_parameters.is_empty()
         && assessed.iter().any(|f| {
             matches!(
@@ -1408,8 +1307,11 @@ pub(super) fn summarize(
                 }
             )
         });
-    let (status, secondary_statuses) =
-        observed.statuses(unused, accommodation.is_some(), inconclusive);
+    let (status, secondary_statuses) = observed.statuses(
+        unused,
+        accommodation.is_some(),
+        predictive_surplus.inconclusive(),
+    );
     let next_action =
         observed.next_action(status, tested_domain.kind, &assessed, has_joint_excluded);
     let unsatisfied_conditioning = assessed
@@ -1440,6 +1342,7 @@ pub(super) fn summarize(
         unused_parameters,
         study_admission: StudyAdmission::assess(limits),
         unsatisfied_conditioning,
+        predictive_surplus,
         accommodation,
     }
 }
