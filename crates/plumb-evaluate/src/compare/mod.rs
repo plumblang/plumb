@@ -307,20 +307,31 @@ fn evaluate_with_kernel(
     let plan = planned.as_ref().and_then(|plan| plan.as_ref().ok());
     let active_biases = kernel.active_biases(plan);
     let comparison_inputs = kernel.comparison_inputs(plan);
+    if let Some(plan) = plan {
+        record_coordinate_measures(plan, &mut kernel.measures);
+    }
     let Kernel {
         bridge_id,
         measures,
         assumption_hitting_sets,
         ..
     } = kernel;
-    let mut assumptions = planned_compare_ledger(program, compare, planned.and_then(Result::ok));
-    if matches!(
+    let conflict = matches!(
         disposition,
         Disposition::Evaluated {
             outcome: Outcome::Conflict { .. }
         }
-    ) {
-        super::ledger::record_conflict_bindings(&compare.name, &compare.judges, &mut assumptions);
+    );
+    let fixed = conflict.then(|| plan.map(Plan::scalar_coordinates).unwrap_or_default());
+    let mut assumptions = planned_compare_ledger(program, compare, planned.and_then(Result::ok));
+    if let Some(local) = fixed {
+        super::ledger::record_bindings(
+            &compare.name,
+            &compare.judges,
+            &local,
+            true,
+            &mut assumptions,
+        );
     }
     Finding {
         obligation_id: compare.name.clone(),
@@ -335,6 +346,29 @@ fn evaluate_with_kernel(
         bridge_id,
         measures,
         assumption_hitting_sets,
+    }
+}
+
+// A local coordinate can be profiled, but its optimum is not a model witness.
+fn record_coordinate_measures(plan: &Plan<'_>, measures: &mut Measures) {
+    for (binder, role) in plan.fallback_binders() {
+        let Some(role) = role else { continue };
+        let name = &binder.text;
+        let axis = format!("coordinate.{}[{name}]", role.name);
+        for (source, suffix, target) in [
+            ("at", "", "box"),
+            ("at", ".fixed", "fixed"),
+            ("param", "", "support"),
+            ("witness", "", "witness"),
+        ] {
+            let key = format!("{source}.{name}");
+            if let Some(value) = measures.remove(&format!("{key}{suffix}")) {
+                measures.insert(format!("{axis}.{target}"), value);
+                if let Some(unit) = measures.remove(&format!("{key}.unit")) {
+                    measures.insert(format!("{axis}.{target}.unit"), unit);
+                }
+            }
+        }
     }
 }
 

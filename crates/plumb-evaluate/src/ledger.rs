@@ -594,23 +594,17 @@ impl<'p> Closure<'p> {
                     out.push(Work::Paths(&c.assuming, key));
                     out.push(Work::Expr(&c.cov, none, Vec::new()));
                 }
-                for judge in &compare.judges {
-                    if let Judge::At(bindings) = &judge.node {
-                        for binding in bindings {
-                            if matches!(&binding.value, BindingValue::Interval { .. }) {
-                                self.ledger.insert(Assumption {
-                                    id: format!("{}::box.{}", compare.name, binding.name.text),
-                                    kind: AssumptionKind::ParameterDomain,
-                                    statement: plumb_syntax::parser::bindings_text(
-                                        std::slice::from_ref(binding),
-                                    ),
-                                    discharged_by: None,
-                                    introduced_by: Some(compare.name.clone()),
-                                });
-                            }
-                        }
-                    }
-                }
+                let local = plan
+                    .as_ref()
+                    .map(Plan::scalar_coordinates)
+                    .unwrap_or_default();
+                record_bindings(
+                    &compare.name,
+                    &compare.judges,
+                    &local,
+                    false,
+                    &mut self.ledger,
+                );
                 for obs in &compare.observed {
                     if let Some((name, _)) = p.observables.get_key_value(&obs.dotted()) {
                         out.push(Work::Observable(name));
@@ -928,20 +922,38 @@ pub(super) fn record_conflict_bindings(
     judges: &[Spanned<Judge>],
     ledger: &mut AssumptionLedger,
 ) {
+    record_bindings(name, judges, &BTreeSet::new(), true, ledger);
+}
+
+pub(super) fn record_bindings(
+    owner: &str,
+    judges: &[Spanned<Judge>],
+    local: &BTreeSet<&str>,
+    fixed: bool,
+    ledger: &mut AssumptionLedger,
+) {
     for judge in judges {
         let Judge::At(bindings) = &judge.node else {
             continue;
         };
-        for binding in bindings
-            .iter()
-            .filter(|b| matches!(b.value, BindingValue::Exact(_)))
-        {
+        for binding in bindings {
+            let kind = match binding.value {
+                BindingValue::Exact(_) if fixed => "fixed",
+                BindingValue::Interval { .. } if !fixed => "box",
+                _ => continue,
+            };
+            let name = &binding.name.text;
+            let scope = if local.contains(name.as_str()) {
+                "coordinate."
+            } else {
+                ""
+            };
             ledger.insert(Assumption {
-                id: format!("{name}::fixed.{}", binding.name.text),
+                id: format!("{owner}::{scope}{kind}.{name}"),
                 kind: AssumptionKind::ParameterDomain,
                 statement: plumb_syntax::parser::bindings_text(std::slice::from_ref(binding)),
                 discharged_by: None,
-                introduced_by: Some(name.to_owned()),
+                introduced_by: Some(owner.to_owned()),
             });
         }
     }

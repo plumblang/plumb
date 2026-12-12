@@ -1,5 +1,5 @@
 use plumb::check::{MemoryStore, Report, audit_with_modules_and_fixed};
-use plumb::domain::{Disposition, EmpiricalResult, RefusalReason};
+use plumb::domain::{Disposition, EmpiricalResult, Finding, RefusalReason};
 use plumb::syntax::span::{FileId, SourceFile};
 use std::collections::BTreeMap;
 
@@ -190,6 +190,83 @@ compare probe: a ~ model at z in [0,10] s accept chi2 <= 1 by consistency_graph
 compare other: b ~ model accept chi2 <= 1 by consistency_graph
 scope frozen { CHECKS }
 "#;
+
+#[test]
+fn coordinate_evidence_is_distinct_from_the_model_domain_and_witness() {
+    let study = SEARCH
+        .replace("duration", "distance")
+        .replace(": s\n", ": m\n")
+        .replace("1 s", "1 m")
+        .replace("10] s", "10] m")
+        .replace("param z in [0,10] m", "param z in [0,1000] cm");
+    let report = audit(&study.replace("CHECKS", "check probe check other"));
+    let local = &report.findings["probe"];
+    let model = &report.findings["other"];
+    assert!(local.assumptions.contains("probe::coordinate.box.z"));
+    assert!(!local.assumptions.contains("probe::box.z"));
+    assert!(!local.measures.contains_key("witness.z"));
+    assert!(!local.measures.contains_key("param.z"));
+    assert_eq!(local.measures["coordinate.distance[z].witness"], "6");
+    for kind in ["box", "support", "witness"] {
+        assert_eq!(
+            local.measures[&format!("coordinate.distance[z].{kind}.unit")],
+            "m"
+        );
+    }
+    assert_eq!(model.measures["witness.z"], "200");
+    assert_eq!(model.measures["witness.z.unit"], "cm");
+    assert_eq!(
+        report
+            .audit_summary
+            .unwrap()
+            .tested_domain
+            .witness_obligation
+            .as_deref(),
+        Some("other")
+    );
+    let mixed = audit(MIXED);
+    let domain = mixed.audit_summary.unwrap().tested_domain;
+    assert!(domain.profiled.is_empty() && domain.whole_box.is_empty());
+    assert_eq!(domain.unprobed, ["z"]);
+    assert!(domain.witness_obligation.is_none());
+    let contour = &mixed.findings["contour"];
+    assert_eq!(contour.measures["coordinate.epoch[z].support.unit"], "s");
+    assert!(!contour.measures.contains_key("param.z"));
+    for finding in [model, local, contour] {
+        let json = serde_json::to_string(finding).unwrap();
+        assert_eq!(serde_json::from_str::<Finding>(&json).unwrap(), *finding);
+    }
+}
+
+#[test]
+fn a_fixed_coordinate_conflict_names_the_local_premise_even_without_parameters() {
+    let study = SEARCH
+        .replace("CHECKS", "check probe")
+        .replace("at z in [0,10] s", "at z = 2 s");
+    for source in [
+        study.clone(),
+        study
+            .replace("param z in [0,10] s", "")
+            .replace("second = z", "second = 2 s"),
+    ] {
+        let report = audit(&source);
+        assert_eq!(
+            report.audit_summary.unwrap().empirical,
+            EmpiricalResult::Conflict
+        );
+        let finding = &report.findings["probe"];
+        assert_eq!(finding.measures["coordinate.duration[z].fixed"], "2");
+        assert_eq!(finding.measures["coordinate.duration[z].fixed.unit"], "s");
+        assert!(!finding.assumptions.contains("probe::fixed.z"));
+        let premise = "probe::coordinate.fixed.z";
+        assert!(finding.assumptions.contains(premise));
+        assert_eq!(finding.measures["conflict_core.assumptions"], premise);
+        assert_eq!(
+            finding.assumption_hitting_sets.as_ref().unwrap().sets,
+            [[premise]]
+        );
+    }
+}
 
 #[test]
 fn local_and_model_searches_are_independent_in_either_order() {

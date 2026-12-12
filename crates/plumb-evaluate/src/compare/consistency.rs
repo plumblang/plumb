@@ -25,8 +25,8 @@ use plumb_domain::{
     Outcome, RefusalReason, UnresolvedReason,
 };
 use plumb_syntax::ast::{
-    Arg, Arm, BinOp, BindingValue, CmpOp, Def, Expr, ExprKind, Judge, NameUse, Path, Stage, UnOp,
-    expression_names,
+    Arg, Arm, BinOp, BindingValue, CmpOp, Def, Expr, ExprKind, Judge, NameUse, Path, Stage, Type,
+    UnOp, expression_names,
 };
 use plumb_syntax::ir::{
     AuditMode, DimRatVec, ElaboratedProgram, ResolvedCompare, ResolvedProgram, ResolvedTheory,
@@ -877,6 +877,15 @@ struct Parameters {
 }
 
 impl Parameters {
+    fn declared_unit(units: &Units, ty: &Type) -> Option<(String, UnitScale)> {
+        let scale = match ty {
+            Type::Unit(unit) => super::unit_scale(units, unit)?,
+            Type::Named { name, .. } if name.text == "Dimensionless" => UnitScale::one(),
+            _ => return None,
+        };
+        Some((plumb_syntax::parser::type_text(ty), scale))
+    }
+
     fn polynomial_variables<'a>(&self, ctx: &Ctx<'_>) -> Option<Env<'a, MPoly>> {
         let mut globals = Env::new();
         for (name, value) in &self.fixed {
@@ -1191,6 +1200,13 @@ impl Parameters {
             (*name, value)
         });
         let mut params = Self::read_bindings(ev, plan.theory, declared.chain(inherited))?;
+        for (binder, role) in plan.fallback_binders() {
+            if let Some(role) = role
+                && let Some(unit) = Self::declared_unit(&ev.cx.program.resolved.units, &role.ty)
+            {
+                params.units.insert(binder.text.clone(), unit);
+            }
+        }
         let mut proposed = BTreeMap::new();
         for judge in &compare.judges {
             if let Judge::Witness(bindings) = &judge.node {
@@ -1273,21 +1289,8 @@ impl Parameters {
                 .into_iter()
                 .flat_map(|t| &t.params)
                 .filter_map(|p| {
-                    let scale = match &p.ty {
-                        plumb_syntax::ast::Type::Unit(unit) => {
-                            super::unit_scale(&ev.cx.program.resolved.units, unit)?
-                        }
-                        plumb_syntax::ast::Type::Named { name, .. }
-                            if name.text == "Dimensionless" =>
-                        {
-                            UnitScale::one()
-                        }
-                        _ => return None,
-                    };
-                    Some((
-                        p.name.text.clone(),
-                        (plumb_syntax::parser::type_text(&p.ty), scale),
-                    ))
+                    let unit = Self::declared_unit(&ev.cx.program.resolved.units, &p.ty)?;
+                    Some((p.name.text.clone(), unit))
                 })
                 .collect(),
             fixed: BTreeMap::new(),
@@ -4719,8 +4722,11 @@ fn core_assumptions(kernel: &Kernel<'_>, core: &[usize]) -> BTreeSet<String> {
         .iter()
         .map(|&i| kernel.cmp.observed[i].clone())
         .collect();
+    let mut local = BTreeSet::new();
     if let Some(Ok(plan)) = super::compare_plan(kernel.p, Some(program), &reduced) {
-        let read = plan.parameters_read();
+        local = plan.scalar_coordinates();
+        let mut read = plan.parameters_read();
+        read.extend(&local);
         for judge in &mut reduced.judges {
             if let Judge::At(bindings) = &mut judge.node {
                 bindings.retain(|binding| read.contains(binding.name.text.as_str()));
@@ -4728,7 +4734,7 @@ fn core_assumptions(kernel: &Kernel<'_>, core: &[usize]) -> BTreeSet<String> {
         }
     }
     let mut ledger = collect_compare_ledger(program, &reduced);
-    crate::ledger::record_conflict_bindings(&reduced.name, &reduced.judges, &mut ledger);
+    crate::ledger::record_bindings(&reduced.name, &reduced.judges, &local, true, &mut ledger);
     let mut assumptions: BTreeSet<_> = ledger.assumptions.into_keys().collect();
     if let Some(findings) = kernel.evidence.findings {
         let mut deps = crate::graph::compare_upstreams(program, &reduced);
