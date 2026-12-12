@@ -410,14 +410,35 @@ enum Reduction {
     Reading,
 }
 
-// Sum is linear in its body. Keep each monomial under the same row binder
-// and dataset, moving only its exact rational coefficient outside.
-fn linear_sum(f: &Function, body: Scalar) -> Scalar {
-    let fold = |term| Scalar::call(f.clone(), vec![term]);
-    let Some(poly) = Ratio::normalize(&body, true).and_then(Ratio::into_poly) else {
+// A sum and a unique lookup are linear in their result, never in the query.
+fn linear_reduction(f: &Function, query: Option<Scalar>, body: Scalar) -> Scalar {
+    let fold = |term| {
+        let args = match &query {
+            Some(predicate) => vec![predicate.clone(), term],
+            None => vec![term],
+        };
+        Scalar::call(f.clone(), args)
+    };
+    let Some(mut ratio) = Ratio::normalize(&body, true) else {
         return fold(body);
     };
-    let terms = poly
+    // Avoid duplicating predicates or denominators across many terms.
+    if query.is_some() || !ratio.den.is_one() {
+        let Some((_, coefficient)) = ratio.num.0.first_key_value() else {
+            return fold(body);
+        };
+        if coefficient.is_one() {
+            return fold(body);
+        }
+        let factor = coefficient.clone();
+        let Some(normalized) = ratio.num.mul(&Poly::constant(factor.recip())) else {
+            return fold(body);
+        };
+        ratio.num = normalized;
+        return mul(Scalar::Number(factor), fold(ratio.expression()));
+    }
+    let terms = ratio
+        .num
         .0
         .into_iter()
         .map(|(monomial, coefficient)| {
@@ -512,9 +533,18 @@ fn deep(s: &Scalar, mode: Reduction, arguments: &mut CallArguments) -> Option<Sc
             simplify(args.last()?)?
         }
         Scalar::Call(f @ Function::Opaque(name), args)
-            if mode == Reduction::Reading && name.starts_with("@sum:") =>
+            if mode == Reduction::Reading
+                && name.starts_with("@sum:")
+                && let [body] = args.as_slice() =>
         {
-            linear_sum(f, simplify(args.first()?)?)
+            linear_reduction(f, None, simplify(body)?)
+        }
+        Scalar::Call(f @ Function::Opaque(name), args)
+            if mode == Reduction::Reading
+                && name.starts_with("@lookup:")
+                && let [predicate, body] = args.as_slice() =>
+        {
+            linear_reduction(f, Some(simplify(predicate)?), simplify(body)?)
         }
         Scalar::Call(f, args) => {
             Scalar::call(f.clone(), args.iter().map(simplify).collect::<Option<_>>()?)

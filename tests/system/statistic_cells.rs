@@ -152,9 +152,14 @@ fn lookup_identity_includes_both_the_query_and_the_result_expression() {
         reading,
         r#"lookup(s in mirror where s["z"] == 1, relay(s["v"]))"#,
     );
+    refused(
+        reading,
+        r#"lookup(s in mirror where s["z"] == 1, 2 * s["v"]) / 2"#,
+    );
     for expr in [
         r#"lookup(s in mirror where s["z"] == 3, s["v"])"#,
         r#"lookup(s in mirror where s["z"] < 2, s["v"])"#,
+        r#"lookup(s in mirror where s["z"] < 2, 2 * s["v"]) / 2"#,
         r#"lookup(s in mirror where s["z"] == 1, 4 * s["z"])"#,
         r#"mirror[0]["v"]"#,
     ] {
@@ -175,6 +180,7 @@ fn identity_analysis_does_not_authorise_invalid_selections() {
         r#"mirror[1/2]["v"]"#,
         r#"lookup(s in mirror where s["v"] == 4, s["z"])"#,
         r#"lookup(s in mirror where s["z"] == 0, s["v"])"#,
+        r#"sum(s in mirror, 2 * s["v"] / (s["z"] - 1)) / 2"#,
     ] {
         let f = probe(r#"samples[0]["v"]"#, expr);
         assert!(
@@ -208,6 +214,10 @@ fn finite_sums_keep_their_identity_across_exact_linear_rewrites() {
     refused(
         r#"sum(r in samples, r["v"])"#,
         r#"sum(s in scaled, s["v"]) / 2"#,
+    );
+    refused(
+        r#"sum(r in samples, r["v"] / r["z"])"#,
+        r#"sum(s in mirror, 2 * s["v"] / s["z"]) / 2"#,
     );
 }
 
