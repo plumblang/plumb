@@ -35,10 +35,7 @@ artifact capture_order: CSV
 -- In nH, nGd order, the diagonal entries are the squared published total
 -- errors. The off-diagonal is 0.02 times their product, from Section VIII.3.
 inference capture_amplitudes: Vector[capture_channels, Dimensionless] {
-  value if capture_order["channel"] == 1 then
-      daya_bay_621d_nh_amplitude
-  else
-      daya_bay_621d_ngd_amplitude
+  value if capture_order["channel"] == 1 then daya_bay_621d_nh_centre else daya_bay_621d_ngd_centre
   noise gaussian(cov = capture_total_covariance) assuming stat.daya_bay_621d_gaussian_amplitudes
   derived from daya_bay_621d_nh, daya_bay_621d_ngd
   conditioned on daya_bay_621d_capture_covariance requires ontology.daya_bay_621d_three_flavour,

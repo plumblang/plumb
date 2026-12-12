@@ -64,10 +64,22 @@ inference daya_bay_621d_ngd: neutrino.sin2_2theta13 {
 -- Section VIII.3 gives the total cross-covariance through the reported correlation.
 correlated daya_bay_621d_capture_pair: daya_bay_621d_nh, daya_bay_621d_ngd cov daya_bay_621d_capture_covariance assuming stat.daya_bay_621d_gaussian_amplitudes
 
+-- Central vector for the two equivalent covariance representations below.
+-- Its sampling errors enter through the full matrix or the BLUE variance.
+def daya_bay_621d_nh_centre =
+    daya_bay_621d_nh_amplitude
+    fixed from daya_bay_621d_nh
+    assuming stat.daya_bay_621d_gaussian_amplitudes
+
+def daya_bay_621d_ngd_centre =
+    daya_bay_621d_ngd_amplitude
+    fixed from daya_bay_621d_ngd
+    assuming stat.daya_bay_621d_gaussian_amplitudes
+
 def daya_bay_621d_capture_centre =
     blue_estimate(
-        daya_bay_621d_nh_amplitude,
-        daya_bay_621d_ngd_amplitude,
+        daya_bay_621d_nh_centre,
+        daya_bay_621d_ngd_centre,
         daya_bay_621d_nh_sigma^2,
         daya_bay_621d_ngd_sigma^2,
         daya_bay_621d_capture_covariance

@@ -2740,10 +2740,10 @@
     },
     "std.nuclear.capture_combination": {
       "path": "nuclear/capture_combination.plumb",
-      "sha256": "feec1d905eb72d4f17fdf01b3dafdb227349fef99ce9612a8ba2227eac129562",
-      "byte_length": 5176,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "ed64bb6c13b8f1f8b8427f54919927dba8c6c98e17accd9d58c3b13ca8349f57",
+      "byte_length": 5615,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.math.correlated_estimates",
         "std.nuclear.reno"
