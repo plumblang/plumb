@@ -1,6 +1,7 @@
 use plumb::check::{MemoryStore, Report, audit_with_modules, check, check_with_modules};
 use plumb::domain::{
-    AdmissionStatus, AuditStatus, Disposition, EmpiricalResult, LimitMetric, RefusalReason,
+    AdmissionStatus, AuditStatus, Disposition, EmpiricalResult, ExecutionState, LimitMetric,
+    Outcome, RefusalReason, UnresolvedReason,
 };
 use plumb::evidence::sha256_hex;
 use plumb::report::render_terminal_summary;
@@ -541,6 +542,318 @@ compare ancestor : duration ~ proposal at p = 3 s accept chi2 <= 1 by METHOD
             );
             assert!(!foreign.measures.contains_key("chi2"));
         }
+    }
+}
+
+#[test]
+fn fixed_predictions_follow_parameter_replacements_through_ancestor_helpers() {
+    let source = r#"
+role lab.signal
+role lab.adjusted
+measurement raw : lab.signal = 3 +- 0.1
+measurement adjusted : lab.adjusted = 3 +- 0.1
+theory root {
+  param cap in [0, 3]
+  def helper = cap
+  predict lab.signal = RESPONSE
+  predict lab.adjusted(cap) = cap + root.cap
+}
+theory base extends root { override def cap = 3 }
+theory selected extends base {}
+theory changed extends base { override def cap = 2 }
+theory guarded extends base { override def cap when 1 < 0 = 3 }
+compare matches : raw ~ selected accept chi2 <= 1 by METHOD
+compare mismatch : raw ~ changed accept chi2 <= 1 by METHOD
+compare outside : raw ~ guarded accept chi2 <= 1 by METHOD
+compare stale : raw ~ selected at cap = 2 accept chi2 <= 1 by METHOD
+compare coordinate : adjusted ~ changed at cap = 1 accept chi2 <= 1 by METHOD
+"#;
+    for method in ["gaussian_ldlt", "bounded_gaussian", "consistency_graph"] {
+        for response in ["root.cap", "root.helper", "cap"] {
+            let source = source
+                .replace("RESPONSE", response)
+                .replace("METHOD", method);
+            let report = clean(check(&[entry(&source)], &MemoryStore::default()));
+            let pass = &report.findings["matches"];
+            let conflict = &report.findings["mismatch"];
+            assert_eq!(
+                pass.disposition.class_key(),
+                "compared",
+                "{method}, {response}: {pass:?}"
+            );
+            assert_eq!(pass.measures["chi2"], "0");
+            let coordinate = &report.findings["coordinate"];
+            assert_eq!(
+                coordinate.disposition.class_key(),
+                "compared",
+                "{method}: {coordinate:?}"
+            );
+            assert_eq!(coordinate.measures["chi2"], "0");
+            assert_eq!(
+                conflict.disposition.class_key(),
+                "conflict",
+                "{method}, {response}: {conflict:?}"
+            );
+            if method == "consistency_graph" {
+                assert_eq!(
+                    conflict.measures["chi2_min"].as_interval().unwrap().lo,
+                    "100"
+                );
+            } else {
+                assert_eq!(conflict.measures["chi2"], "100");
+                assert_eq!(conflict.measures["predicted"], "2");
+            }
+            for (name, reason, fragment) in [
+                (
+                    "outside",
+                    RefusalReason::DomainViolation,
+                    "domain guard failed for `cap`",
+                ),
+                (
+                    "stale",
+                    RefusalReason::IncompatibleConditioning,
+                    "`at cap` binds no parameter",
+                ),
+            ] {
+                let f = &report.findings[name];
+                assert!(
+                    matches!(&f.disposition, Disposition::Blocked { reason: actual, detail, .. }
+                    if *actual == reason && detail.contains(fragment)),
+                    "{method}, {response}: {f:?}"
+                );
+                assert!(!f.measures.contains_key("chi2"));
+            }
+        }
+    }
+}
+
+#[test]
+fn aliased_replacements_use_the_selected_scope_and_converted_bindings() {
+    let models = library(
+        "models",
+        r#"
+role lab.length : m
+theory root {
+  param cap in [0, 3] m
+  def helper(offset: m) = cap
+  predict lab.length = root.helper(100 m)
+}
+"#,
+    );
+    let source = r#"
+import models (root as ancestor, lab.length as length)
+measurement raw : length = 3 +- 0.1 m
+theory base extends ancestor {
+  param offset : m
+  def shift = 1 m
+  override def cap = offset + shift
+}
+theory selected extends base {
+  override def shift = 50 cm
+  override def helper(offset: m) = 0 m
+}
+compare supplied : raw ~ selected at offset = 250 cm accept chi2 <= 1 by METHOD
+compare missing : raw ~ selected accept chi2 <= 1 by METHOD
+"#;
+    for method in ["gaussian_ldlt", "bounded_gaussian"] {
+        let report = clean(check_with_modules(
+            &[entry(&source.replace("METHOD", method))],
+            &models,
+            &MemoryStore::default(),
+        ));
+        let supplied = &report.findings["supplied"];
+        assert_eq!(
+            supplied.disposition.class_key(),
+            "compared",
+            "{method}: {supplied:?}"
+        );
+        assert_eq!(supplied.measures["predicted"], "3");
+        let missing = &report.findings["missing"];
+        assert!(
+            matches!(&missing.execution, ExecutionState::Failed { error }
+            if error.contains("`selected.offset` has no value")),
+            "{method}: {missing:?}"
+        );
+        assert!(!missing.measures.contains_key("chi2"));
+    }
+}
+
+#[test]
+fn scoped_limits_use_replacements_in_converted_predictions() {
+    let referee = r#"
+role lab.length : m
+assumption stat.source : statistical
+inference result : lab.length {
+  noise published_interval(lower = 1 m, upper = 3 m, level = 0.9) assuming stat.source
+}
+theory root {
+  param cap in [0, 4] m
+  def helper = cap
+  predict lab.length = root.helper
+}
+scope frozen { check length: result by exclusion_contour }
+"#;
+    for (cm, expected) in [
+        (150, EmpiricalResult::Agreement),
+        (350, EmpiricalResult::Conflict),
+    ] {
+        let report = audit(
+            referee,
+            &format!("theory proposal extends root {{ override def cap = {cm} cm }}"),
+        );
+        assert_eq!(report.audit_summary.unwrap().empirical, expected);
+    }
+}
+
+#[test]
+fn a_parameter_fixed_again_accepts_inherited_empty_calls() {
+    let source = r#"
+role lab.signal
+measurement raw : lab.signal = 3 +- 0.1
+theory original { def cap() = 0 }
+theory freed extends original {
+  override param cap in [0, 3]
+  def helper = cap()
+  predict lab.signal = RESPONSE
+}
+theory selected extends freed { override def cap = 3 }
+compare fixed : raw ~ selected accept chi2 <= 1 by METHOD
+compare unbound : raw ~ freed accept chi2 <= 1 by METHOD
+"#;
+    for method in ["gaussian_ldlt", "bounded_gaussian"] {
+        for response in ["freed.cap()", "freed.helper"] {
+            let source = source
+                .replace("RESPONSE", response)
+                .replace("METHOD", method);
+            let report = clean(check(&[entry(&source)], &MemoryStore::default()));
+            let fixed = &report.findings["fixed"];
+            assert_eq!(
+                fixed.disposition.class_key(),
+                "compared",
+                "{method}, {response}: {fixed:?}"
+            );
+            assert_eq!(fixed.measures["chi2"], "0");
+            let unbound = &report.findings["unbound"];
+            assert_eq!(unbound.disposition.class_key(), "unassessed");
+            assert!(!unbound.measures.contains_key("chi2"));
+        }
+    }
+}
+
+#[test]
+fn ancestor_helpers_cannot_borrow_a_sibling_instance_or_its_cached_values() {
+    let source = r#"
+role lab.signal
+measurement raw : lab.signal = 3 +- 0.1
+theory root { param cap in [0, 3] def helper = cap }
+def indirect = root.helper
+theory sibling extends root { def read(z) = RESPONSE }
+theory live extends root { predict lab.signal = root.helper + sibling.read(1) - 3 }
+theory fixed extends live { override def cap = 3 }
+compare bound : raw ~ live at cap = 3 accept chi2 <= 1 by METHOD
+compare replaced : raw ~ fixed accept chi2 <= 1 by METHOD
+"#;
+    for method in ["gaussian_ldlt", "bounded_gaussian"] {
+        for response in [
+            "root.cap",
+            "root.helper",
+            "indirect",
+            "deriv(z, z * root.helper)",
+            "live.helper",
+        ] {
+            let source = source
+                .replace("RESPONSE", response)
+                .replace("METHOD", method);
+            let report = clean(check(&[entry(&source)], &MemoryStore::default()));
+            for name in ["bound", "replaced"] {
+                let f = &report.findings[name];
+                if response == "live.helper" {
+                    assert_eq!(f.disposition.class_key(), "compared", "{method}: {f:?}");
+                    assert_eq!(f.measures["chi2"], "0");
+                } else {
+                    assert_eq!(
+                        f.disposition.class_key(),
+                        "unassessed",
+                        "{method}, {response}: {f:?}"
+                    );
+                    assert!(!f.measures.contains_key("chi2"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn recursive_parameter_replacements_do_not_produce_scores() {
+    let source = r#"
+role lab.signal
+measurement raw : lab.signal = 3 +- 0.1
+theory root { param cap in [0, 3] def helper = cap predict lab.signal = root.cap }
+theory selected extends root { override def cap = root.helper }
+compare direct : raw ~ selected by gaussian_ldlt
+compare boxed : raw ~ selected by bounded_gaussian
+"#;
+    let report = clean(check(&[entry(source)], &MemoryStore::default()));
+    for name in ["direct", "boxed"] {
+        let f = &report.findings[name];
+        assert!(
+            matches!(
+                &f.disposition,
+                Disposition::Evaluated {
+                    outcome: Outcome::Unresolved {
+                        reason: UnresolvedReason::WorkLimit,
+                        ..
+                    }
+                }
+            ),
+            "{f:?}"
+        );
+        assert!(!f.measures.contains_key("chi2"));
+    }
+}
+
+#[test]
+fn integrals_track_inputs_and_guards_of_parameter_replacements() {
+    let source = r#"
+role lab.signal
+measurement raw : lab.signal = 3 +- 0.1
+theory root {
+  param cap in [0, 3]
+  def helper = cap
+  predict lab.signal = integral(t in range(1, 2), abs(t) * root.helper)
+}
+theory selected extends root {
+  param level in [1, 2]
+  param gate in [-1, 1]
+  override def cap when gate > 0 = level
+}
+compare a_fit : raw ~ selected at level = 2, gate = 1 accept chi2 <= 1 by METHOD
+compare b_miss : raw ~ selected at level = 1, gate = 1 accept chi2 <= 1 by METHOD
+compare c_outside : raw ~ selected at level = 2, gate = -1 accept chi2 <= 1 by METHOD
+"#;
+    for method in ["gaussian_ldlt", "bounded_gaussian", "consistency_graph"] {
+        let report = clean(check(
+            &[entry(&source.replace("METHOD", method))],
+            &MemoryStore::default(),
+        ));
+        assert_eq!(
+            report.findings["a_fit"].disposition.class_key(),
+            "compared",
+            "{method}"
+        );
+        assert_eq!(
+            report.findings["b_miss"].disposition.class_key(),
+            "conflict",
+            "{method}"
+        );
+        let outside = &report.findings["c_outside"];
+        assert!(
+            matches!(&outside.disposition, Disposition::Blocked {
+                reason: RefusalReason::DomainViolation, detail, ..
+            } if detail.contains("domain guard failed for `cap`")),
+            "{method}: {outside:?}"
+        );
+        assert!(!outside.measures.contains_key("chi2"));
     }
 }
 

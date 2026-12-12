@@ -11,7 +11,7 @@ use super::{
     check_primitive_blocks, congruence, covariance_block, dot, evaluate_with_kernel,
     left_null_basis, power, require_uncertainty, visit_names,
 };
-use super::{CovSandwich, GuardScan, Matrix};
+use super::{CovSandwich, GuardScan, Matrix, ParameterSource};
 use crate::ledger::{collect_compare_ledger, default_boxes};
 use crate::num::{
     Interval, Jet6, Q, QuadTolerance, TaylorModel, UnitScale, Units, ldlt_factor, q_canonical,
@@ -1167,25 +1167,6 @@ impl Parameters {
             })
             .flatten()
             .map(|binding| (binding.name.text.as_str(), binding.value.clone()));
-        let declared: Vec<_> = declared.collect();
-        if let Some(theory) = plan.theory
-            && let Some((name, _)) = declared.iter().find(|(name, _)| {
-                theory.defs.contains_key(*name)
-                    && !theory.params.iter().any(|p| p.name.text == *name)
-                    && ev
-                        .cx
-                        .program
-                        .resolved
-                        .theory_chain(theory)
-                        .iter()
-                        .any(|t| t.params.iter().any(|p| p.name.text == *name))
-            })
-        {
-            return Err(incompatible(format!(
-                "`at {name}` binds no parameter: `{}` replaces `{name}` with a definition",
-                theory.name
-            )));
-        }
         let inherited = defaults.iter().map(|(name, lo, hi)| {
             let value = BindingValue::Interval {
                 lo: (*lo).clone(),
@@ -1193,8 +1174,7 @@ impl Parameters {
             };
             (*name, value)
         });
-        let mut params =
-            Self::read_bindings(ev, plan.theory, declared.into_iter().chain(inherited))?;
+        let mut params = Self::read_bindings(ev, plan.theory, declared.chain(inherited))?;
         let mut proposed = BTreeMap::new();
         for judge in &compare.judges {
             if let Judge::Witness(bindings) = &judge.node {
@@ -1697,7 +1677,10 @@ impl IntegralInput {
         (globals, locals): (&Env<V>, &Env<V>),
         tolerance: &QuadTolerance,
     ) -> Option<Self> {
-        if locals.has_unkeyed_bindings() || !crate::num::unrestricted_quadrature() {
+        if !ev.reads_root()
+            || locals.has_unkeyed_bindings()
+            || !crate::num::unrestricted_quadrature()
+        {
             return None;
         }
         let (dependencies, cacheable) = evaluation_dependencies(ev, body, vec![var], locals, false);
@@ -1865,7 +1848,21 @@ fn evaluation_dependencies<'a>(
                 dependencies.bindings.insert(name);
                 return;
             }
-            let target = if let Some(role) = path.role_ref() {
+            let definition = |def: &'a Def, theory| {
+                (
+                    ev.in_scope(theory),
+                    &def.body,
+                    def.guard.as_ref(),
+                    def.params.iter().map(|p| p.name.text.as_str()).collect(),
+                )
+            };
+            let role = path.role_ref();
+            let member = if role.is_none() {
+                ev.member(path)
+            } else {
+                None
+            };
+            let target = if let Some(role) = role {
                 ev.role_arm(role).ok().map(|(owner, arm)| {
                     let theory = ev.arm_theory(owner);
                     dependencies.roles.insert((
@@ -1876,8 +1873,7 @@ fn evaluation_dependencies<'a>(
                     (
                         Ev {
                             owner: Some(owner),
-                            theory,
-                            ..ev
+                            ..ev.in_scope(theory)
                         },
                         &arm.body,
                         None,
@@ -1888,69 +1884,37 @@ fn evaluation_dependencies<'a>(
                         },
                     )
                 })
-            } else if let [id] = path.segments.as_slice() {
-                if !path.declaration
-                    && let Some(theory) = ev.theory
-                    && program.reads_parameter(theory, &id.text, call)
-                {
-                    if ev.binds_parameter(theory, &id.text) {
-                        dependencies.parameters.insert(name);
+            } else if let Some((owner, member)) = member
+                && program.reads_parameter(owner, member, call)
+            {
+                match ev.parameter_source(owner, member) {
+                    Some(ParameterSource::Binding) => {
+                        dependencies.parameters.insert(member.to_owned());
+                        return;
                     }
-                    return;
+                    Some(ParameterSource::Definition(theory, def)) => {
+                        Some(definition(def, Some(theory)))
+                    }
+                    None => {
+                        cacheable = false;
+                        return;
+                    }
                 }
-                ev.theory
-                    .filter(|_| !path.declaration)
-                    .and_then(|t| t.defs.get(&name).map(|d| (d, Some(t))))
-                    .or_else(|| program.defs.get(&name).map(|d| (&d.def, None)))
-                    .map(|(def, theory)| {
-                        (
-                            Ev {
-                                owner: None,
-                                theory,
-                                ..ev
-                            },
-                            &def.body,
-                            def.guard.as_ref(),
-                            def.params.iter().map(|p| p.name.text.as_str()).collect(),
-                        )
-                    })
+            } else if let Some((theory, member)) = member
+                && let Some(def) = theory.defs.get(member)
+            {
+                Some(definition(def, Some(theory)))
+            } else if path.segments.len() == 1 {
+                program
+                    .defs
+                    .get(&name)
+                    .map(|def| definition(&def.def, None))
                     .or_else(|| {
-                        program.conventions.get(&name).map(|c| {
-                            (
-                                Ev {
-                                    owner: None,
-                                    theory: None,
-                                    ..ev
-                                },
-                                &c.value,
-                                None,
-                                Vec::new(),
-                            )
-                        })
+                        program
+                            .conventions
+                            .get(&name)
+                            .map(|c| (ev.in_scope(None), &c.value, None, Vec::new()))
                     })
-            } else if let [theory, member] = path.segments.as_slice() {
-                let theory = qualified_theory(program, ev.theory, &theory.text);
-                if let Some(t) = theory
-                    && program.reads_parameter(t, &member.text, call)
-                {
-                    if ev.binds_parameter(t, &member.text) {
-                        dependencies.parameters.insert(member.text.clone());
-                    }
-                    return;
-                }
-                theory.and_then(|theory| {
-                    let def = theory.defs.get(&member.text)?;
-                    Some((
-                        Ev {
-                            owner: None,
-                            theory: Some(theory),
-                            ..ev
-                        },
-                        &def.body,
-                        def.guard.as_ref(),
-                        def.params.iter().map(|p| p.name.text.as_str()).collect(),
-                    ))
-                })
             } else {
                 None
             };
@@ -1959,7 +1923,12 @@ fn evaluation_dependencies<'a>(
                 && let Some(table) = program.tables.get(&name)
             {
                 for cell in table.cells(column) {
-                    if seen.insert((std::ptr::from_ref(cell), None, Vec::new())) {
+                    if seen.insert((
+                        std::ptr::from_ref(cell),
+                        None,
+                        ev.instance.map(|t| &t.name),
+                        Vec::new(),
+                    )) {
                         pending.push((
                             Ev {
                                 owner: None,
@@ -1984,6 +1953,7 @@ fn evaluation_dependencies<'a>(
                 && seen.insert((
                     std::ptr::from_ref(body),
                     callee.theory.map(|t| &t.name),
+                    callee.instance.map(|t| &t.name),
                     params.clone(),
                 ))
             {
@@ -2381,22 +2351,6 @@ impl<'a> Joint<'a> {
     }
 }
 
-/// The theory a member qualifier names, preferring one on `scope`'s own chain.
-fn qualified_theory<'p>(
-    p: &'p ResolvedProgram,
-    scope: Option<&'p ResolvedTheory>,
-    owner: &str,
-) -> Option<&'p ResolvedTheory> {
-    let id = plumb_syntax::ir::symbol_id(p, owner);
-    scope
-        .and_then(|scope| {
-            p.theory_chain(scope)
-                .into_iter()
-                .find(|theory| plumb_syntax::ir::symbol_id(p, &theory.name) == id)
-        })
-        .or_else(|| p.theories.get(owner))
-}
-
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct DefinitionKey {
     // All rows sharing a memo use the same root theory from their comparison plan.
@@ -2445,10 +2399,6 @@ fn remember_stable<T: Field>(
 #[doc(hidden)]
 pub struct GraphEval<'a, T> {
     ev: Ev<'a>,
-    /// The comparison theory whose parameter bindings `globals` holds.
-    root: Option<&'a ResolvedTheory>,
-    /// The theory whose parameters the current body reads; only the root's are bound.
-    instance: Option<&'a ResolvedTheory>,
     globals: &'a Env<'a, T>,
     definitions: Option<&'a DefinitionMemo<T>>,
     // Preliminary reader queries can defer certification until all selected rows are known.
@@ -2457,17 +2407,15 @@ pub struct GraphEval<'a, T> {
 
 impl<'a, T: Field> GraphEval<'a, T> {
     #[doc(hidden)]
-    pub fn new(ev: Ev<'a>, root: Option<&'a ResolvedTheory>, globals: &'a Env<'a, T>) -> Self {
-        let mut graph = Self {
+    pub fn new(mut ev: Ev<'a>, root: Option<&'a ResolvedTheory>, globals: &'a Env<'a, T>) -> Self {
+        ev.parameter_theory = root;
+        ev.instance = ev.enter(ev.theory);
+        Self {
             ev,
-            root,
-            instance: root,
             globals,
             definitions: None,
             defer_numerics: false,
-        };
-        graph.instance = graph.enter(ev.theory);
-        graph
+        }
     }
 
     fn with<'b, U>(&self, globals: &'b Env<'b, U>) -> GraphEval<'b, U>
@@ -2476,26 +2424,10 @@ impl<'a, T: Field> GraphEval<'a, T> {
     {
         GraphEval {
             ev: self.ev,
-            root: self.root,
-            instance: self.instance,
             globals,
             definitions: None,
             defer_numerics: self.defer_numerics,
         }
-    }
-
-    /// A member of the current instance's own chain stays on that instance, one of the root's
-    /// chain reads the root, and any other theory's member reads its own, unbound, instance.
-    fn enter(&self, theory: Option<&'a ResolvedTheory>) -> Option<&'a ResolvedTheory> {
-        let Some(theory) = theory else {
-            return self.instance;
-        };
-        let p = &self.ev.cx.program.resolved;
-        [self.instance, self.root]
-            .into_iter()
-            .flatten()
-            .find(|scope| p.theory_chain(scope).iter().any(|t| t.name == theory.name))
-            .or(Some(theory))
     }
 
     fn globals(&self) -> &'a Env<'a, T> {
@@ -2503,70 +2435,18 @@ impl<'a, T: Field> GraphEval<'a, T> {
         self.globals
     }
 
-    fn qualifier(&self, owner: &str) -> Option<&'a ResolvedTheory> {
-        qualified_theory(&self.ev.cx.program.resolved, self.instance, owner)
-    }
-
-    /// The theory naming a member, the instance it reads, and the member name.
-    fn member<'p>(
-        &self,
-        path: &'p Path,
-    ) -> Option<(&'a ResolvedTheory, Option<&'a ResolvedTheory>, &'p str)> {
-        match path.segments.as_slice() {
-            [name] if !path.declaration => self
-                .ev
-                .theory
-                .map(|theory| (theory, self.instance, name.text.as_str())),
-            [owner, name] => self
-                .qualifier(&owner.text)
-                .map(|theory| (theory, self.enter(Some(theory)), name.text.as_str())),
-            _ => None,
-        }
-    }
-
-    fn parameter(
-        &self,
-        instance: Option<&'a ResolvedTheory>,
-        name: &str,
-        env: &Env<T>,
-    ) -> EvalResult<T> {
+    fn parameter(&self, owner: &'a ResolvedTheory, name: &str) -> EvalResult<T> {
         let unbound = || EvalError::Unbound(format!("parameter `{name}` has no value"));
-        let Some(root) = self
-            .root
-            .filter(|root| instance.is_some_and(|instance| instance.name == root.name))
-        else {
-            return Err(unbound());
-        };
-        if root.params.iter().any(|param| param.name.text == name) {
-            return self.globals().get(name).cloned().ok_or_else(unbound);
-        }
-        // A descendant can replace an inherited parameter with a definition.
-        let def = root.defs.get(name).ok_or_else(unbound)?;
-        let mut errors = GuardScan::new(self.ev.cx.guard_scan());
-        let bound = self.arguments(
-            def.params.iter().map(|param| param.name.text.as_str()),
-            &[],
-            env,
-            &mut errors,
-        )?;
-        errors.finish(self.definition(def, Some(root), &bound))
-    }
-
-    /// Foreign instances read no comparison binding, so neither their integrals nor their
-    /// derivatives may see one.
-    fn reads_root(&self) -> bool {
-        self.instance.map(|t| &t.name) == self.root.map(|t| &t.name)
-    }
-
-    fn calculus_ev(&self) -> Ev<'a> {
-        Ev {
-            parameter_theory: self.instance,
-            ..self.ev
+        match self.ev.parameter_source(owner, name).ok_or_else(unbound)? {
+            ParameterSource::Binding => self.globals().get(name).cloned().ok_or_else(unbound),
+            ParameterSource::Definition(theory, def) => {
+                self.definition(def, Some(theory), &Env::new())
+            }
         }
     }
 
     fn calculus_globals<'b>(&'b self, unbound: &'b Env<'b, T>) -> &'b Env<'b, T> {
-        if self.reads_root() {
+        if self.ev.reads_root() {
             self.globals()
         } else {
             unbound
@@ -2579,8 +2459,6 @@ impl<'a, T: Field> GraphEval<'a, T> {
     {
         GraphEval {
             ev,
-            root: self.root,
-            instance: self.instance,
             globals: self.globals,
             definitions: self.definitions,
             defer_numerics: self.defer_numerics,
@@ -2614,7 +2492,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 {
                     return Ok(value.clone());
                 }
-                if let Some((theory, instance, name)) = self.member(path)
+                if let Some((theory, name)) = self.ev.member(path)
                     && self
                         .ev
                         .cx
@@ -2622,7 +2500,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                         .resolved
                         .reads_parameter(theory, name, false)
                 {
-                    return self.parameter(instance, name, env);
+                    return self.parameter(theory, name);
                 }
                 self.call(path, &[], env, false)
             }
@@ -2654,14 +2532,14 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 let mut errors = GuardScan::new(true);
                 errors.visit(self.eval(body, env))?;
                 errors.finish(super::eval_calculus(
-                    &self.calculus_ev(),
+                    &self.ev,
                     expr,
                     env,
                     Some(self.calculus_globals(&Env::new())),
                 ))
             }
             ExprKind::Deriv { .. } => super::eval_calculus(
-                &self.calculus_ev(),
+                &self.ev,
                 expr,
                 env,
                 Some(self.calculus_globals(&Env::new())),
@@ -2693,7 +2571,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     return fallback();
                 }
                 let result = super::eval_calculus(
-                    &self.calculus_ev(),
+                    &self.ev,
                     expr,
                     env,
                     Some(self.calculus_globals(&Env::new())),
@@ -2781,13 +2659,10 @@ impl<'a, T: Field> GraphEval<'a, T> {
     ) -> EvalResult<Self> {
         Ok(Self {
             ev: Ev {
-                theory,
                 owner,
                 depth: self.ev.deeper()?,
-                ..self.ev
+                ..self.ev.in_scope(theory)
             },
-            root: self.root,
-            instance: self.enter(theory),
             globals: self.globals,
             definitions: self.definitions,
             defer_numerics: self.defer_numerics,
@@ -2832,7 +2707,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             name: def.name.text.clone(),
             body: def.body.span,
             lexical: theory.map(|t| t.name.clone()),
-            instance: inner.instance.map(|t| t.name.clone()),
+            instance: inner.ev.instance.map(|t| t.name.clone()),
             plan: inner.ev.plan.is_some(),
             scale: (
                 inner.ev.cell_scale.exact.clone(),
@@ -2901,8 +2776,8 @@ impl<'a, T: Field> GraphEval<'a, T> {
             def.name.text,
             def.body.span,
             theory.map(|t| &t.name),
-            self.instance.map(|t| &t.name),
-            self.root.map(|t| &t.name),
+            self.ev.instance.map(|t| &t.name),
+            self.ev.parameter_theory().map(|t| &t.name),
             self.ev.plan.map(Plan::id),
             self.ev.plan.and_then(|plan| plan.theory).map(|t| &t.name),
             q_canonical(&self.ev.cell_scale.exact),
@@ -2947,7 +2822,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 && p.parameter_replaces_def(theory, name)
                 && args.is_empty()
             {
-                return self.parameter(self.instance, name, env);
+                return self.parameter(theory, name);
             }
             let theory_def = ev
                 .theory
@@ -2999,12 +2874,12 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 return self.nested(None, None)?.eval(&c.value, &Env::new());
             }
         } else if let [theory, name] = path.segments.as_slice()
-            && let Some(theory) = self.qualifier(&theory.text)
+            && let Some(theory) = ev.qualifier(&theory.text)
         {
             if (explicit && args.is_empty() && p.parameter_replaces_def(theory, &name.text))
                 || (!explicit && p.reads_parameter(theory, &name.text, false))
             {
-                return self.parameter(self.enter(Some(theory)), &name.text, env);
+                return self.parameter(theory, &name.text);
             }
             if let Some(def) = theory.defs.get(&name.text) {
                 let bound = self.arguments(
@@ -3259,19 +3134,14 @@ impl<'a, T: Field> GraphEval<'a, T> {
             .ok_or_else(super::domain)?;
         let locals = env.map(Field::rebind).ok_or_else(super::domain)?;
         let tolerance = super::graph_quad_tolerance();
-        let input = self
-            .reads_root()
-            .then(|| {
-                IntegralInput::new(
-                    IntegralEvaluator::Graph,
-                    self.ev,
-                    (var, body),
-                    (&a, &b),
-                    (&globals, &locals),
-                    &tolerance,
-                )
-            })
-            .flatten();
+        let input = IntegralInput::new(
+            IntegralEvaluator::Graph,
+            self.ev,
+            (var, body),
+            (&a, &b),
+            (&globals, &locals),
+            &tolerance,
+        );
         let value = self
             .ev
             .cx

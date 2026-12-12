@@ -55,7 +55,7 @@ pub(super) fn eval_calculus<T: Field>(
         program,
         Some(&ev.cx.program.typed_tables),
         Some(&ev.cx.program.artifacts),
-        (ev.theory, ev.parameter_theory()),
+        (ev.theory, ev.instance.or_else(|| ev.parameter_theory())),
         expr,
         locals,
         ranges,
@@ -79,16 +79,21 @@ pub(super) fn eval_calculus<T: Field>(
                 .theories
                 .get(owner)
                 .ok_or_else(domain)?;
-            ev.owned_parameter(owner, member, |member| {
-                if let Some(value) = env.free_refinements.get(member) {
-                    return Some(Ok(Some(value.clone())));
-                }
-                Some(match globals {
-                    Some(g) => g.lookup(member).map(|value| value.cloned()),
-                    None => Ok(ev.cx.globals().get(member).and_then(T::lift)),
-                })
-            })
-            .ok_or_else(domain)??
+            if !program.reads_parameter(owner, member, false)
+                || !matches!(
+                    ev.parameter_source(owner, member),
+                    Some(ParameterSource::Binding)
+                )
+            {
+                return Err(unbound_parameter(owner, member));
+            }
+            if let Some(value) = env.free_refinements.get(member) {
+                return Ok(Some(value.clone()));
+            }
+            match globals {
+                Some(g) => g.lookup(member).map(|value| value.cloned()),
+                None => Ok(ev.cx.globals().get(member).and_then(T::lift)),
+            }
         } else {
             let index: usize = n
                 .strip_prefix("@local:")
@@ -2873,6 +2878,8 @@ pub struct Ev<'e> {
     /// The theory that supplies parameter values across lexical scope changes.
     #[doc(hidden)]
     pub parameter_theory: Option<&'e ResolvedTheory>,
+    /// The instance whose chain the current helper reads, even inside an ancestor's body.
+    pub(super) instance: Option<&'e ResolvedTheory>,
     /// The bridge or reduction whose arm is being evaluated.
     pub(super) owner: Option<Owner<'e>>,
     /// Which arm produces each role the comparison reads, and for which theory.
@@ -2880,6 +2887,15 @@ pub struct Ev<'e> {
     pub(super) row: Option<&'e RowCtx>,
     pub(super) cell_scale: &'e UnitScale,
     pub(super) depth: u32,
+}
+
+pub(super) enum ParameterSource<'a> {
+    Binding,
+    Definition(&'a ResolvedTheory, &'a Def),
+}
+
+fn unbound_parameter(owner: &ResolvedTheory, name: &str) -> EvalError {
+    EvalError::Unbound(format!("`{}.{name}` {UNBOUND}", owner.name))
 }
 
 #[doc(hidden)]
@@ -2948,6 +2964,7 @@ impl<'e> Ev<'e> {
             cx,
             theory: None,
             parameter_theory: None,
+            instance: None,
             owner: None,
             plan: None,
             row,
@@ -3178,81 +3195,128 @@ impl<'e> Ev<'e> {
             .or_else(|| self.owner.and_then(|owner| self.arm_theory(owner)))
     }
 
-    pub(super) fn binds_parameter(&self, owner: &ResolvedTheory, member: &str) -> bool {
-        self.parameter_theory().is_some_and(|active| {
-            self.cx
-                .program
-                .resolved
-                .supplies_parameter(active, owner, member)
+    pub(super) fn reads_root(&self) -> bool {
+        self.instance.is_none_or(|instance| {
+            self.parameter_theory()
+                .is_some_and(|root| root.name == instance.name)
         })
     }
 
-    pub(super) fn parameter<T>(
-        &self,
-        path: &Path,
-        lookup: impl FnOnce(&str) -> Option<T>,
-    ) -> Option<EvalResult<T>> {
-        let program = &self.cx.program.resolved;
-        let (owner, member) = match path.segments.as_slice() {
-            [name] if !path.declaration => (self.theory?, name),
-            [owner, name] => (program.theories.get(&owner.text)?, name),
-            _ => return None,
+    /// A shared ancestor belongs to the current instance first. Only the comparison
+    /// instance supplies bindings, including when a foreign helper explicitly names it.
+    pub(super) fn enter(&self, theory: Option<&'e ResolvedTheory>) -> Option<&'e ResolvedTheory> {
+        let p = &self.cx.program.resolved;
+        let root = self.parameter_theory();
+        let Some(theory) = theory else {
+            return self.instance.or(root);
         };
-        self.owned_parameter(owner, &member.text, lookup)
+        [self.instance, root]
+            .into_iter()
+            .flatten()
+            .find(|scope| p.theory_chain_contains(scope, theory))
+            .or(Some(theory))
     }
 
-    fn owned_parameter<T>(
+    pub(super) fn in_scope(&self, theory: Option<&'e ResolvedTheory>) -> Self {
+        Self {
+            theory,
+            parameter_theory: self.parameter_theory(),
+            instance: self.enter(theory),
+            owner: None,
+            ..*self
+        }
+    }
+
+    /// Prefer the spelling of an imported theory on this instance's own chain.
+    pub(super) fn qualifier(&self, owner: &str) -> Option<&'e ResolvedTheory> {
+        let p = &self.cx.program.resolved;
+        let id = plumb_syntax::ir::symbol_id(p, owner);
+        self.instance
+            .or_else(|| self.parameter_theory())
+            .and_then(|scope| {
+                p.theory_chain(scope)
+                    .into_iter()
+                    .find(|t| plumb_syntax::ir::symbol_id(p, &t.name) == id)
+            })
+            .or_else(|| p.theories.get(owner))
+    }
+
+    pub(super) fn member<'p>(&self, path: &'p Path) -> Option<(&'e ResolvedTheory, &'p str)> {
+        match path.segments.as_slice() {
+            [name] if !path.declaration => Some((self.theory?, &name.text)),
+            [owner, name] => Some((self.qualifier(&owner.text)?, &name.text)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn parameter_source(
         &self,
-        owner: &ResolvedTheory,
+        owner: &'e ResolvedTheory,
         member: &str,
-        lookup: impl FnOnce(&str) -> Option<T>,
-    ) -> Option<EvalResult<T>> {
-        owner.params.iter().find(|p| p.name.text == member)?;
-        let value = self
-            .binds_parameter(owner, member)
-            .then(|| lookup(member))
-            .flatten();
-        Some(
-            value.ok_or_else(|| EvalError::Unbound(format!("`{}.{member}` {UNBOUND}", owner.name))),
-        )
+    ) -> Option<ParameterSource<'e>> {
+        let active = self.parameter_theory()?;
+        if self.enter(Some(owner))?.name != active.name {
+            return None;
+        }
+        if self
+            .cx
+            .program
+            .resolved
+            .reads_parameter(active, member, false)
+        {
+            return Some(ParameterSource::Binding);
+        }
+        let def = active
+            .defs
+            .get(member)
+            .filter(|def| def.params.is_empty())?;
+        Some(ParameterSource::Definition(active, def))
+    }
+
+    fn parameter<T: Field>(&self, owner: &'e ResolvedTheory, member: &str) -> EvalResult<T> {
+        let unbound = || unbound_parameter(owner, member);
+        match self.parameter_source(owner, member).ok_or_else(unbound)? {
+            ParameterSource::Binding => {
+                lift(self.cx.globals().get(member).cloned().ok_or_else(unbound)?)
+            }
+            ParameterSource::Definition(theory, def) => {
+                self.call_def(def, Some(theory), Env::new())
+            }
+        }
     }
 
     pub(super) fn name<T: Field>(&self, path: &Path, env: &Env<T>) -> EvalResult<T> {
         let p = &self.cx.program.resolved;
-        if !path.declaration
-            && path.segments.len() > 1
-            && let Some(val) = env.lookup(&path.dotted())?
-        {
-            return Ok(val.clone());
+        if !path.declaration {
+            let local = match path.segments.as_slice() {
+                [id] => env.lookup(&id.text)?,
+                _ => env.lookup(&path.dotted())?,
+            };
+            if let Some(value) = local {
+                return Ok(value.clone());
+            }
         }
         if let Some(role) = path.role_ref() {
             let (owner, arm) = self.role_arm(role)?;
             return self.call_arm(owner, arm, Vec::new());
         }
+        if let Some((theory, name)) = self.member(path) {
+            if p.reads_parameter(theory, name, false) {
+                return self.parameter(theory, name);
+            }
+            if let Some(def) = theory.defs.get(name) {
+                return self.call_def(def, Some(theory), Env::new());
+            }
+        }
         if let [seg] = path.segments.as_slice() {
             let n = seg.text.as_str();
-            if !path.declaration
-                && let Some(v) = env.lookup(n)?
-            {
-                return Ok(v.clone());
-            }
-            if let Some(value) = self.parameter(path, |n| self.cx.globals().get(n).cloned()) {
-                return lift(value?);
-            }
-            if let Some(t) = self.theory.filter(|_| !path.declaration)
-                && let Some(def) = t.defs.get(n)
-            {
-                return self.call_def(def, Some(t), Env::new());
-            }
             if let Some(d) = p.defs.get(n) {
                 return self.call_def(&d.def, None, Env::new());
             }
             if let Some(c) = p.conventions.get(n) {
                 let ev = Ev {
-                    theory: None,
-                    owner: None,
                     depth: self.deeper()?,
-                    ..*self
+                    ..self.in_scope(None)
                 };
                 return ev.eval(&c.value, &Env::new());
             }
@@ -3270,13 +3334,6 @@ impl<'e> Ev<'e> {
             if path.builtin_ref() == Some("pi") {
                 return lift(Real::from_interval(Interval::pi()));
             }
-        } else if let Some(value) = self.parameter(path, |n| self.cx.globals().get(n).cloned()) {
-            return lift(value?);
-        } else if let [t, d] = path.segments.as_slice()
-            && let Some(theory) = p.theories.get(&t.text)
-            && let Some(def) = theory.defs.get(&d.text)
-        {
-            return self.call_def(def, Some(theory), Env::new());
         }
         if let Some(matrix) =
             structured::matrix(p, &self.cx.program.artifacts, &path.dotted(), |cells| {
@@ -3345,33 +3402,27 @@ impl<'e> Ev<'e> {
                 },
             );
         }
-        if let [seg] = callee.segments.as_slice() {
-            let n = seg.text.as_str();
-            if !callee.declaration {
-                self.check_call_binding(n, env)?;
-            }
-            if let Some(t) = self.theory.filter(|_| !callee.declaration)
-                && let Some(def) = t.defs.get(n)
-            {
+        if let [seg] = callee.segments.as_slice()
+            && !callee.declaration
+        {
+            self.check_call_binding(&seg.text, env)?;
+        }
+        if let Some((theory, name)) = self.member(callee)
+            && (callee.segments.len() == 1 || !env.contains(&callee.dotted()))
+        {
+            if let Some(def) = theory.defs.get(name) {
                 let vals = self.bind_params(&def.params, args, env)?;
-                return self.call_def(def, Some(t), vals);
+                return self.call_def(def, Some(theory), vals);
             }
-            if let Some(theory) = self.theory.filter(|_| !callee.declaration)
-                && p.parameter_replaces_def(theory, n)
-                && args.is_empty()
-            {
-                let value = self
-                    .cx
-                    .globals()
-                    .get(n)
-                    .filter(|_| self.binds_parameter(theory, n))
-                    .ok_or_else(|| format!("`{n}` {UNBOUND}"))?;
-                return lift(value.clone());
+            if args.is_empty() && p.parameter_replaces_def(theory, name) {
+                return self.parameter(theory, name);
             }
-            if let Some(d) = p.defs.get(n) {
-                let vals = self.bind_params(&d.def.params, args, env)?;
-                return self.call_def(&d.def, None, vals);
-            }
+        }
+        if let [seg] = callee.segments.as_slice()
+            && let Some(d) = p.defs.get(&seg.text)
+        {
+            let vals = self.bind_params(&d.def.params, args, env)?;
+            return self.call_def(&d.def, None, vals);
         }
         if let Some(n) = callee.builtin_ref() {
             if n == "len"
@@ -3393,24 +3444,6 @@ impl<'e> Ev<'e> {
             }
             let vals = strict_values(args.iter().map(|a| self.eval(&a.value, env)))?;
             return self.builtin(n, vals);
-        }
-        if let [t, d] = callee.segments.as_slice()
-            && !env.contains(&callee.dotted())
-            && let Some(theory) = p.theories.get(&t.text)
-        {
-            if let Some(def) = theory.defs.get(&d.text) {
-                let vals = self.bind_params(&def.params, args, env)?;
-                return self.call_def(def, Some(theory), vals);
-            }
-            if args.is_empty() && p.parameter_replaces_def(theory, &d.text) {
-                let value = self
-                    .cx
-                    .globals()
-                    .get(&d.text)
-                    .filter(|_| self.binds_parameter(theory, &d.text))
-                    .ok_or_else(|| format!("`{}` {UNBOUND}", callee.dotted()))?;
-                return lift(value.clone());
-            }
         }
         Err(format!("`{}` is not callable here", callee.display_name()).into())
     }
@@ -3531,10 +3564,8 @@ impl<'e> Ev<'e> {
             None => def.name.text.clone(),
         };
         let ev = Ev {
-            theory,
-            owner: None,
             depth: self.deeper()?,
-            ..*self
+            ..self.in_scope(theory)
         };
         check_def_guard(def, false, |expr| ev.eval(expr, &vals))?;
         ev.eval_bound(&def.body, &qual, vals)
@@ -3572,10 +3603,11 @@ impl<'e> Ev<'e> {
         let key = key.map(|(k, identity)| {
             (
                 format!(
-                    "{k}|{:?}|{:?}|{:?}|{}|{}|{:?}|{}",
+                    "{k}|{:?}|{:?}|{:?}|{:?}|{}|{}|{:?}|{}",
                     body.span,
                     self.plan.map(Plan::id),
-                    self.plan.and_then(|plan| plan.theory).map(|t| &t.name),
+                    self.parameter_theory().map(|t| &t.name),
+                    self.instance.map(|t| &t.name),
                     q_canonical(&self.cell_scale.exact),
                     self.cell_scale.pi_pow,
                     cx.modes(),
@@ -3644,10 +3676,9 @@ impl<'e> Ev<'e> {
     fn eval_arm<T: Field>(&self, owner: Owner<'e>, arm: &'e Arm, env: Env<T>) -> EvalResult<T> {
         let qual = format!("{}.{}", owner.name(), arm.label.dotted());
         let ev = Ev {
-            theory: self.arm_theory(owner),
             owner: Some(owner),
             depth: self.deeper()?,
-            ..*self
+            ..self.in_scope(self.arm_theory(owner))
         };
         ev.eval_bound(&arm.body, &qual, env)
     }
@@ -3947,8 +3978,9 @@ impl<'e> Ev<'e> {
         .flatten();
         let iv = if let Some(bindings) = bindings {
             let context = format!(
-                "{:?}|{:?}|{}|{}|{}",
+                "{:?}|{:?}|{:?}|{}|{}|{}",
                 self.theory.map(|t| &t.name),
+                self.instance.map(|t| &t.name),
                 self.owner.map(|o| o.name()),
                 self.plan.is_some(),
                 var,

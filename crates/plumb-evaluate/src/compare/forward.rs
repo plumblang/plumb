@@ -2963,6 +2963,7 @@ impl<'a> Kernel<'a> {
         let mut checked = BTreeSet::new();
         let mut fallback = None;
         let mut at_roles = BTreeMap::new();
+        let mut at_binders = BTreeSet::new();
         // Another selected observation can establish the physical input of an
         // otherwise unsigned arm, independently of comparison order.
         let mut bound_roles = elab::BoundCoordinateRoles::new();
@@ -3013,6 +3014,7 @@ impl<'a> Kernel<'a> {
                         if let Some(coordinate) = coordinate {
                             return Ok(Dim::from_vec(coordinate.dim));
                         }
+                        at_binders.insert(binder.text.as_str());
                         if let Some(input) = signature.get(index) {
                             let name = binder.text.as_str();
                             if row.index.is_some() || !at.contains_key(name) {
@@ -3069,6 +3071,27 @@ impl<'a> Kernel<'a> {
                     .map_err(refuse)?;
                 }
             }
+        }
+        // An `at` value can still supply an arm coordinate after the theory fixes its namesake.
+        if let Some(theory) = plan.theory
+            && let Some(name) = at.keys().copied().find(|&name| {
+                !at_binders.contains(name)
+                    && theory.defs.contains_key(name)
+                    && self
+                        .p
+                        .theory_chain(theory)
+                        .iter()
+                        .any(|t| self.p.reads_parameter(t, name, false))
+            })
+        {
+            return Err(Halt::Blocked(
+                RefusalReason::IncompatibleConditioning,
+                None,
+                format!(
+                    "`at {name}` binds no parameter: `{}` replaces `{name}` with a definition",
+                    theory.name
+                ),
+            ));
         }
         Ok(())
     }
