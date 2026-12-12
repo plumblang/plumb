@@ -193,7 +193,6 @@ pub(super) fn analyze(
                 .collect::<Vec<_>>();
             let (elaborated, type_diags) = elaborate(resolved, &sources, store);
             diagnostics.extend(type_diags);
-            diagnostics.extend(plumb_evaluate::compare::check_emissions(&elaborated));
             resolved = elaborated.resolved;
         }
     }

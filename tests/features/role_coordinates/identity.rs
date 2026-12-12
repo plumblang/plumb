@@ -621,6 +621,56 @@ fn an_unsigned_fit_export_cannot_discard_the_design_location() {
 }
 
 #[test]
+fn unsigned_fit_views_follow_nonzero_affine_weights_across_let_bindings() {
+    let source = format!(
+        r#"{DATA}{FIT}
+role demo.unsigned: m
+theory model {{ predict demo.unsigned(z) = 1.5 m / z }}
+compare point: summary.near ~ model at z = 3 accept chi2 <= 1 by gaussian_ldlt
+compare bound: summary.near ~ model at z = 3 accept chi2 <= 1 by bounded_gaussian
+compare joint: summary.near ~ model at z = 3 accept chi2 <= 1 by consistency_graph
+"#
+    )
+    .replace("near: demo.length =", "near: demo.unsigned =");
+    let mut store = fit_data(["z=0.5", "z=3"]);
+    axis(&mut store, "moved.json", &[("copy", "demo.length", "z=3")]);
+    for expr in [
+        r#"q["release/A"] + 0 * q["release/B"]"#,
+        r#"q["release/A"] + q["release/B"] - q["release/B"]"#,
+        r#"let v = q["release/B"] in q["release/A"]"#,
+        r#"let v = q["release/B"] in let v = q["release/A"] in v"#,
+    ] {
+        let src = source.replace(r#"q["release/A"]"#, expr);
+        for target in ["summary.near", "summary.single"] {
+            let src = src.replace("summary.near", target);
+            score(
+                &evaluate(&src.replace("1.5 m / z", "z * 1 m"), &store),
+                THREE,
+                "compared",
+                "0",
+            );
+            score(&evaluate(&src, &store), THREE, "conflict", "25/4");
+        }
+        let moved = src
+            .replace("summary.near ~ model at z = 3", "moved ~ model")
+            .replace("predict demo.unsigned", "predict demo.length")
+            .replace(
+                "theory model",
+                r#"artifact displaced: Axes from "moved.json"
+measurement moved: Vector[displaced, m] { value summary.near }
+theory model"#,
+            );
+        axis_refusal(&evaluate(&moved, &store), THREE);
+    }
+    let mixed = source.replace(r#"q["release/A"]"#, r#"q["release/A"] + q["release/B"]"#);
+    diagnostic(
+        &evaluate(&mixed, &store),
+        Code::RoleMismatch,
+        "combines different physical coordinates",
+    );
+}
+
+#[test]
 fn separate_releases_can_compare_the_same_locations_with_their_own_covariance_axes() {
     let source = r#"
 role epoch.redshift

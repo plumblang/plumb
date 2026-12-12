@@ -45,9 +45,13 @@ pub(super) fn emission(
     normalized.affine_terms(&ids)
 }
 
-pub fn check_emissions(prog: &ElaboratedProgram) -> Vec<Diagnostic> {
+pub fn check_emissions(prog: &mut ElaboratedProgram) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
-    for f in prog.resolved.fits.values() {
+    if prog.resolved.fits.is_empty() {
+        return diags;
+    }
+    let mut projections = BTreeMap::<String, BTreeMap<String, AxesItem>>::new();
+    for (name, f) in &prog.resolved.fits {
         let f = &f.decl;
         let ctx = Ctx::new(prog);
         if let Err((span, message)) =
@@ -64,33 +68,64 @@ pub fn check_emissions(prog: &ElaboratedProgram) -> Vec<Diagnostic> {
             continue;
         };
         for e in f.emissions() {
-            if emission(prog, f, e, params).is_none() {
+            let Some((_, weights)) = emission(prog, f, e, params) else {
                 diags.push(Diagnostic::syntax_error(
                     Code::NonAffineEmission,
                     e.expr.span,
                     "emission is not an exact affine function of the fitted coordinates",
                     Code::NonAffineEmission.explanation(),
                 ));
+                continue;
+            };
+            let p = &prog.resolved;
+            if !p.roles[&e.role.dotted()].coordinates.is_empty() {
+                continue;
+            }
+            // Only nonzero coefficients locate an unsigned emission. A cancelled
+            // term or an unused let binding must not move a fitted measurement.
+            let mut locations = params.iter().zip(weights).filter_map(|(row, weight)| {
+                (!weight.is_zero()
+                    && (row.typed_coordinates().is_some()
+                        || plumb_syntax::coordinates::parse(&p.units, &row.coordinate, &[])
+                            .is_ok_and(|v| !v.is_empty())))
+                .then_some(row)
+            });
+            if let Some(first) = locations.next() {
+                if locations.all(|other| p.same_physical_coordinates(Some(first), Some(other))) {
+                    projections
+                        .entry(name.clone())
+                        .or_default()
+                        .insert(e.label.text.clone(), first.clone());
+                } else {
+                    diags.push(Diagnostic::syntax_error(
+                        Code::RoleMismatch,
+                        e.expr.span,
+                        format!(
+                            "fit emission `{}` combines different physical coordinates",
+                            e.label.text
+                        ),
+                        "emit each location separately or combine parameters at the same location",
+                    ));
+                }
             }
         }
     }
+    plumb_syntax::elab::bind_fit_coordinates(prog, &projections, &mut diags);
     for fit in prog.resolved.fits.values() {
         check_pins(prog, &fit.decl, &mut diags);
     }
-    if !prog.resolved.fits.is_empty() {
-        for cmp in prog.resolved.compares.values() {
-            if crate::graph::derived_upstreams(prog, &cmp.name)
-                .iter()
-                .any(|k| prog.resolved.fits.contains_key(k))
-                && let Some(detail) = crate::graph::detect_unmodeled_included_nuisance(prog, cmp)
-            {
-                diags.push(Diagnostic::syntax_error(
-                    Code::NuisanceDoubleCounted,
-                    cmp.span,
-                    detail,
-                    Code::NuisanceDoubleCounted.explanation(),
-                ));
-            }
+    for cmp in prog.resolved.compares.values() {
+        if crate::graph::derived_upstreams(prog, &cmp.name)
+            .iter()
+            .any(|k| prog.resolved.fits.contains_key(k))
+            && let Some(detail) = crate::graph::detect_unmodeled_included_nuisance(prog, cmp)
+        {
+            diags.push(Diagnostic::syntax_error(
+                Code::NuisanceDoubleCounted,
+                cmp.span,
+                detail,
+                Code::NuisanceDoubleCounted.explanation(),
+            ));
         }
     }
     diags

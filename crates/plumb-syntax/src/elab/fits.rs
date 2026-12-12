@@ -13,34 +13,18 @@ fn manifest<'a>(
     }
 }
 
-// A signed output needs a direct projection of the declared role. Dropping
-// the signature cannot erase a location shared by the parameters of an emission.
-fn projected_row<'a>(
+fn release(p: &ResolvedProgram, axis: &str) -> Option<SymbolId> {
+    let release = p.artifacts.get(axis)?.release.as_ref()?;
+    Some(symbol_id(p, &release.dotted()))
+}
+
+// A signed output needs a direct projection of the declared role.
+fn signed_projection<'a>(
     p: &ResolvedProgram,
     params: &'a AxesArtifact,
     f: &FitDecl,
     e: &Emission,
 ) -> Option<&'a AxesItem> {
-    if p.roles.get(&e.role.dotted())?.coordinates.is_empty() {
-        let binder = f.parameter_name();
-        let mut located = Vec::new();
-        crate::ast::free_names(&e.expr, &mut Vec::new(), &mut |path, column| {
-            if path.dotted() == binder
-                && let Some(id) = column
-                && let Some(row) = params.items.iter().find(|r| r.id == id)
-                && (row.typed_coordinates.is_some()
-                    || crate::coordinates::parse(&p.units, &row.coordinate, &[])
-                        .is_ok_and(|v| !v.is_empty()))
-            {
-                located.push(row);
-            }
-        });
-        let first = *located.first()?;
-        return located
-            .iter()
-            .all(|other| p.same_physical_coordinates(Some(first), Some(other)))
-            .then_some(first);
-    }
     let ExprKind::Index { base, column } = &e.expr.kind else {
         return None;
     };
@@ -68,13 +52,15 @@ pub(super) fn register(
             && let Some(params) = design.axes.first().and_then(|path| manifest(arts, path))
         {
             for e in &emissions {
-                if let Some(row) = projected_row(p, params, f, e) {
-                    projections.insert(&e.label.text, row.clone());
-                } else if p
-                    .roles
+                if p.roles
                     .get(&e.role.dotted())
-                    .is_some_and(|r| !r.coordinates.is_empty())
+                    .is_none_or(|r| r.coordinates.is_empty())
                 {
+                    continue;
+                }
+                if let Some(row) = signed_projection(p, params, f, e) {
+                    projections.insert(&e.label.text, row.clone());
+                } else {
                     diags.push(error(
                         Code::RoleMismatch,
                         e.expr.span,
@@ -298,46 +284,12 @@ fn check_fit(
         return;
     };
     let observed = manifest(arts, observations);
-    let release = |axis: &str| {
-        p.artifacts
-            .get(axis)
-            .and_then(|a| a.release.as_ref())
-            .map(|release| symbol_id(p, &release.dotted()))
-    };
-    if let Some(design_rows) = observed {
-        let mut rows = design_rows.items.iter();
-        let valid = f.observed.iter().all(|o| {
-            let key = o.dotted();
-            match typer.shapes.get(&key) {
-                Some(ObservableShape::Vector { axes, .. }) => {
-                    let Some(LoadedArtifact::Axes(a, _)) = arts.get(axes) else {
-                        return false;
-                    };
-                    (release(&observations.dotted()).is_none()
-                        || release(axes) == release(&observations.dotted()))
-                        && a.items
-                            .iter()
-                            .all(|item| rows.next().is_some_and(|row| p.same_axis_row(row, item)))
-                }
-                Some(ObservableShape::Scalar { role, .. }) => rows.next().is_some_and(|row| {
-                    let local = key.rsplit(['.', ':']).next().unwrap_or(&key);
-                    (row.id == key || row.id == local)
-                        && typer.p.axis_item_role(row).is_ok_and(|r| r == role)
-                }),
-                None => false,
-            }
-        });
-        if !valid || rows.next().is_some() {
-            typer
-                .diags
-                .push(bad(&f.model, "observation axis differs from the design"));
-        }
-    }
+
     for c in &f.clauses {
         if let FitClause::Projected { basis: b, .. } = &c.node
             && let Some(basis) = typer.p.artifacts.get(&b.dotted())
             && (basis.axes.len() != 2
-                || release(&basis.axes[0].dotted()) != release(&observations.dotted())
+                || release(p, &basis.axes[0].dotted()) != release(p, &observations.dotted())
                 || !matches!((manifest(arts, &basis.axes[0]), observed), (Some(a), Some(b)) if p.same_axis_rows(a, b)))
         {
             typer
@@ -463,6 +415,78 @@ fn check_fit(
     for j in &f.judges {
         if let Judge::Accept(e) = &j.node {
             typer.infer(e, &mut scope);
+        }
+    }
+}
+
+/// Apply exact affine locations to every view before matching any downstream design.
+pub fn bind_fit_coordinates(
+    program: &mut ElaboratedProgram,
+    projections: &BTreeMap<String, BTreeMap<String, AxesItem>>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    let p = &program.resolved;
+    for (axis, data) in &mut program.artifacts {
+        let Some(key) = axis.strip_prefix("#fit-axes:") else {
+            continue;
+        };
+        let Some((name, _, _)) = p.fit_target(key) else {
+            continue;
+        };
+        let (Some(projections), LoadedArtifact::Axes(view, _)) = (projections.get(name), data)
+        else {
+            continue;
+        };
+        for row in &mut view.items {
+            if let Some(source) = projections.get(&row.id) {
+                row.coordinate.clone_from(&source.coordinate);
+                row.typed_coordinates.clone_from(&source.typed_coordinates);
+            }
+        }
+    }
+    for fit in p.fits.values() {
+        let f = &fit.decl;
+        if !f.linear {
+            continue;
+        }
+        let Some(design) = p.artifacts.get(&f.model.dotted()) else {
+            continue;
+        };
+        let [_, observations] = design.axes.as_slice() else {
+            continue;
+        };
+        let observed = manifest(&program.artifacts, observations);
+        let design_release = release(p, &observations.dotted());
+        if let Some(design_rows) = observed {
+            let mut rows = design_rows.items.iter();
+            let valid = f.observed.iter().all(|o| {
+                let key = o.dotted();
+                match program.observable_shapes.get(&key) {
+                    Some(ObservableShape::Vector { axes, .. }) => {
+                        let Some(LoadedArtifact::Axes(a, _)) = program.artifacts.get(axes) else {
+                            return false;
+                        };
+                        (design_release.is_none() || release(p, axes) == design_release)
+                            && a.items.iter().all(|item| {
+                                rows.next().is_some_and(|row| p.same_axis_row(row, item))
+                            })
+                    }
+                    Some(ObservableShape::Scalar { role, .. }) => rows.next().is_some_and(|row| {
+                        let local = key.rsplit(['.', ':']).next().unwrap_or(&key);
+                        (row.id == key || row.id == local)
+                            && p.axis_item_role(row).is_ok_and(|r| r == role)
+                    }),
+                    None => false,
+                }
+            });
+            if !valid || rows.next().is_some() {
+                diags.push(error(
+                    Code::ArtifactShapeMismatch,
+                    f.model.span,
+                    "observation axis differs from the design",
+                    "check the pinned row and parameter axes",
+                ));
+            }
         }
     }
 }

@@ -868,7 +868,6 @@ impl ParsedProgram {
         let mut def_dims = DefDimensions::new();
         let (mut elaborated, mut elab_diags) =
             elaborate_with_dims(resolved, all_sources, store, &mut def_dims);
-        diagnostics.extend(plumb_evaluate::compare::check_emissions(&elaborated));
         diagnostics.extend(plumb_evaluate::roles::check_variant_relaxations(
             &elaborated,
         ));
@@ -915,8 +914,9 @@ fn elaborate_with_dims(
     store: &dyn ArtifactStore,
     def_dims: &mut DefDimensions,
 ) -> (ElaboratedProgram, Vec<Diagnostic>) {
-    let (program, mut diagnostics) =
+    let (mut program, mut diagnostics) =
         plumb_syntax::elab::elaborate_with_dims(resolved, sources, store, def_dims);
+    diagnostics.extend(plumb_evaluate::compare::check_emissions(&mut program));
     check_withholding(&program, &mut diagnostics);
     check_epistemics(
         &program,

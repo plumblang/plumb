@@ -1,5 +1,6 @@
 mod coordinates;
 mod fits;
+pub use fits::bind_fit_coordinates;
 mod provenance;
 mod releases;
 mod typed_tables;
