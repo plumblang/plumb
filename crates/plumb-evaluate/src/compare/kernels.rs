@@ -609,7 +609,7 @@ impl<'a> Kernel<'a> {
     /// Larsson: coincidence-conditioned correlations at efficiency `eta` admit local models up to
     /// `min(4, 4 / eta - 2)`, so the compared bound must be at least that large.
     fn gate_postselection(
-        &self,
+        &mut self,
         ctx: &Ctx<'_>,
         run: &ObsRun,
         upper: bool,
@@ -646,6 +646,7 @@ impl<'a> Kernel<'a> {
             }
             let one = UnitScale::one();
             let eta = Ev::root(ctx, None, &one).real(eta, &Env::new())?;
+            self.inputs.coincidence(run, &eta);
             let zero = Real::int(0);
             if cmp3(CmpOp::Gt, &eta, &zero) != Some(true)
                 || cmp3(CmpOp::Le, &eta, &Real::int(1)) != Some(true)

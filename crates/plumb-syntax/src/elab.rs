@@ -6014,7 +6014,8 @@ fn c_params(params: &[Param]) -> String {
     )
 }
 
-fn c_def(def: &Def) -> String {
+#[doc(hidden)]
+pub fn canonical_def(def: &Def) -> String {
     sexpr(
         "def",
         [def.name.text.clone(), c_params(&def.params)]
@@ -6537,7 +6538,7 @@ pub fn canonical_items(
                 }))
                 .chain((!t.includes.is_empty()).then(|| c_paths("includes", &t.includes)))
                 .chain((!t.without.is_empty()).then(|| c_paths("without", &t.without)))
-                .chain(t.defs.values().map(c_def))
+                .chain(t.defs.values().map(canonical_def))
                 .chain(
                     t.constraints
                         .iter()
@@ -6561,7 +6562,7 @@ pub fn canonical_items(
         items.insert(format!("mixin:{name}"), dump_item(&kind, false));
     }
     for (name, d) in &p.defs {
-        items.insert(format!("def:{name}"), c_def(&d.def));
+        items.insert(format!("def:{name}"), canonical_def(&d.def));
     }
     let c_arms = |arms: &[Arm]| -> Vec<String> {
         arms.iter()

@@ -57,6 +57,7 @@ fn expr_targets<'p: 'l, 'l>(
 #[derive(Default)]
 pub(crate) struct EmpiricalDeclarations<'a> {
     pub helpers: BTreeSet<(SymbolId, &'a str)>,
+    pub members: BTreeSet<(&'a str, &'a str)>,
     pub observations: BTreeSet<&'a str>,
     pub artifacts: BTreeSet<&'a str>,
 }
@@ -147,7 +148,7 @@ impl<'p> Closure<'p> {
         }
     }
 
-    fn paths(&mut self, paths: &[Path], by: &str) {
+    fn paths(&mut self, paths: &[Path], by: &str, out: &mut Vec<Work<'p>>) {
         for path in paths {
             if let Some(a) = self.p.assumptions.get(&path.dotted()) {
                 if let Some(owner) = self.p.candidate_grants.get(&path.span) {
@@ -157,6 +158,12 @@ impl<'p> Closure<'p> {
                         .insert(format!("candidate {owner}"));
                 }
                 self.premise(a, by);
+                if self.declarations.is_some()
+                    && let Some(discharge) = &a.discharge
+                    && self.first(format!("states:{}", a.name))
+                {
+                    out.push(Work::Prop(&discharge.states, Vec::new()));
+                }
             }
         }
     }
@@ -217,7 +224,7 @@ impl<'p> Closure<'p> {
                     },
                 );
             }
-            Work::Paths(paths, by) => self.paths(paths, by),
+            Work::Paths(paths, by) => self.paths(paths, by, &mut out),
             Work::Certified(premise, by) => {
                 self.premise(premise, by);
                 if let Some(discharge) = &premise.discharge
@@ -354,6 +361,9 @@ impl<'p> Closure<'p> {
                     return out;
                 }
                 if let Some(def) = t.defs.get(d) {
+                    if let Some(declarations) = &mut self.declarations {
+                        declarations.members.insert((&t.name, d));
+                    }
                     let lex = Lexical {
                         theory: Some(t),
                         owner: None,

@@ -3,7 +3,7 @@ use super::*;
 use crate::graph::{audit_observation, correlations};
 use plumb_domain::ComparisonInputs;
 use plumb_syntax::ast::FitClause;
-use plumb_syntax::elab::canonical_stage;
+use plumb_syntax::elab::{canonical_def, canonical_stage};
 use plumb_syntax::ir::SymbolId;
 use plumb_syntax::parser::dump_expr;
 use serde::Serialize;
@@ -212,6 +212,14 @@ impl Inputs {
         self.prediction(&run.name, (test, limit));
     }
 
+    pub(super) fn coincidence(&mut self, run: &ObsRun, efficiency: &Real) {
+        let operand = self
+            .operands
+            .get_mut(&run.name)
+            .expect("observed selection input");
+        operand.rows = digest((&operand.rows, "coincidence", efficiency));
+    }
+
     pub(super) fn prediction_digest(&self, model: &str) -> String {
         digest((model, &self.predictions))
     }
@@ -352,6 +360,27 @@ impl Kernel<'_> {
                 .map(|(name, op)| (name.as_str(), op.data.is_some())),
             plan,
         );
+        // A theory can supply both an empirical calibration and a candidate prediction.
+        // Only the members reached from the empirical side belong to this question.
+        let members = declarations
+            .members
+            .into_iter()
+            .map(|(name, member)| {
+                let theory = &self.p.theories[name];
+                (
+                    symbol_id(self.p, name),
+                    theory
+                        .origins
+                        .get(member)
+                        .map(|origin| symbol_id(self.p, origin)),
+                    theory
+                        .member_mixins
+                        .get(member)
+                        .map(|origin| symbol_id(self.p, &origin.mixin)),
+                    canonical_def(&theory.defs[member]),
+                )
+            })
+            .collect::<BTreeSet<_>>();
         // A published summary can cite an upstream measurement without re-evaluating it.
         let cited = declarations
             .observations
@@ -415,6 +444,7 @@ impl Kernel<'_> {
             conditions_sha256: digest((
                 fields(|r| &r.conditions),
                 declarations.helpers,
+                members,
                 cuts,
                 controls,
             )),

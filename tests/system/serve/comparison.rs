@@ -222,6 +222,111 @@ fn locked_inputs_distinguish_the_question_from_the_candidate_and_the_score() {
 }
 
 #[test]
+fn empirical_dependencies_follow_members_and_stated_premises_only_where_used() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut server = Session::start(root, &root.join(".cache"));
+    let source = r#"
+role signal
+def x = 20
+theory point {
+    def ceiling = 9
+    def threshold = ceiling
+    def floor = 2
+    def unused = 40
+    def estimate = 0
+    predict signal = estimate
+}
+def cap = point.threshold
+def calibrated(x) = point.floor + x
+assumption positive: MathematicalPremise states forall x in [0, 1], calibrated(x) > 1
+measurement seen: signal = 2 +- 1 { assuming positive }
+compare score: seen ~ point accept chi2 <= cap by gaussian_ldlt
+"#;
+    let base = save(&mut server, root, "base", source);
+    assert_eq!(base["measures"]["chi2"], "4");
+    for (name, before, after) in [
+        ("cut", "ceiling = 9", "ceiling = 5"),
+        ("premise", "floor = 2", "floor = 0"),
+        ("helper", "point.floor + x", "point.floor - x"),
+    ] {
+        let changed = save(&mut server, root, name, &source.replace(before, after));
+        assert_eq!(changed["measures"], base["measures"]);
+        assert_ne!(
+            changed["comparison_inputs"]["conditions_sha256"],
+            base["comparison_inputs"]["conditions_sha256"],
+            "{name}"
+        );
+        compare(&mut server, "base", name, "refused");
+    }
+    let fresh = source
+        .replace("x = 20", "x = 10")
+        .replace("unused = 40", "unused = 30");
+    save(&mut server, root, "unused", &fresh);
+    assert_eq!(
+        compare(&mut server, "base", "unused", "comparable")["scientific"],
+        json!([])
+    );
+    let candidate = save(
+        &mut server,
+        root,
+        "candidate",
+        &source.replace("estimate = 0", "estimate = 1"),
+    );
+    assert_eq!(candidate["measures"]["chi2"], "1");
+    compare(&mut server, "base", "candidate", "comparable");
+    let conflict = save(
+        &mut server,
+        root,
+        "conflict",
+        &source.replace("ceiling = 9", "ceiling = 3"),
+    );
+    assert_eq!(conflict["disposition"]["outcome"]["outcome"], "conflict");
+    compare(&mut server, "base", "conflict", "refused");
+    server.finish();
+}
+
+#[test]
+fn selection_efficiency_is_empirical_even_at_a_fixed_admissible_limit() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut server = Session::start(root, &root.join(".cache"));
+    let source = r#"
+role signal
+theory calibration { def eff = 0.8 }
+condition test(S, B) = abs(S) <= B
+measurement seen: signal = 2.5 +- 0.1 { select truncate latent coincidence(efficiency = calibration.eff) }
+compare score: seen ~ test(4) accept excess <= 5 by postselected_bound
+"#;
+    let base = save(&mut server, root, "base", source);
+    let changed = save(
+        &mut server,
+        root,
+        "recalibrated",
+        &source.replace("0.8", "0.9"),
+    );
+    assert_eq!(base["measures"]["excess"], "-15");
+    assert_eq!(changed["measures"], base["measures"]);
+    assert_ne!(
+        base["comparison_inputs"]["rows_sha256"],
+        changed["comparison_inputs"]["rows_sha256"]
+    );
+    compare(&mut server, "base", "recalibrated", "refused");
+    let candidate = save(
+        &mut server,
+        root,
+        "candidate",
+        &source.replace("test(4)", "test(3)"),
+    );
+    assert_eq!(candidate["measures"]["excess"], "-5");
+    compare(&mut server, "base", "candidate", "comparable");
+    let invalid = save(&mut server, root, "invalid", &source.replace("0.8", "1.1"));
+    assert_eq!(invalid["disposition"]["reason"], "domain_violation");
+    compare(&mut server, "base", "invalid", "refused");
+    server.finish();
+}
+
+#[test]
 fn bound_tests_keep_the_observed_statistic_and_tail_but_allow_a_new_limit() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
