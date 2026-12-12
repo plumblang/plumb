@@ -148,6 +148,9 @@ impl CheckInputs {
                 free.insert(&binding.name.text);
             }
         }
+        if let Some(local) = scalar_coordinates(program, compare) {
+            read.retain(|name| !local.contains(name.as_str()));
+        }
         let mut groups = constraint_parameters(p, theory);
         for group in &mut groups {
             group.retain(|name| free.contains(*name));
@@ -206,6 +209,17 @@ fn at_bindings(compare: &ResolvedCompare) -> impl Iterator<Item = &Binding> {
             _ => None,
         })
         .flatten()
+}
+
+fn scalar_coordinates<'p>(
+    program: &'p ElaboratedProgram,
+    compare: &ResolvedCompare,
+) -> Option<BTreeSet<&'p str>> {
+    if at_bindings(compare).next().is_none() {
+        return Some(BTreeSet::new());
+    }
+    let plan = compare_plan(&program.resolved, Some(program), compare)?.ok()?;
+    Some(plan.scalar_coordinates())
 }
 
 fn bind_named_check(
@@ -1303,10 +1317,12 @@ impl Audit<'_> {
     // The joint kernel uses one model and one set of bindings. check_domain has
     // matched every selected parameter binding to the audit, but a named prediction
     // or an observation's scalar coordinate can change just that comparison.
-    fn search_block(&self, p: &ResolvedProgram, compare: &ResolvedCompare) -> bool {
+    fn search_block(&self, program: &ElaboratedProgram, compare: &ResolvedCompare) -> bool {
+        let p = &program.resolved;
         self.mode == AuditMode::Search
             && compare.method.name.text == "consistency_graph"
             && matches!(&compare.model.kind, ExprKind::Name(path) if p.theories.contains_key(&path.dotted()))
+            && scalar_coordinates(program, compare).is_some_and(|local| local.is_empty())
             && at_bindings(compare).all(|binding| {
                 p.theories[self.theory]
                     .params
@@ -1905,8 +1921,12 @@ impl Audit<'_> {
             .filter(|id| p.audit_comparisons.contains(*id))
         {
             let compare = &p.compares[id];
+            let local = scalar_coordinates(program, compare).unwrap_or_default();
             for binding in at_bindings(compare) {
                 let name = &binding.name.text;
+                if local.contains(name.as_str()) {
+                    continue;
+                }
                 let Some(param) = theory.params.iter().find(|param| param.name.text == *name)
                 else {
                     // A scalar role coordinate need not be a theory parameter.
@@ -1972,7 +1992,7 @@ impl Audit<'_> {
             .keys()
             .filter(|id| {
                 p.audit_comparisons.contains(*id)
-                    && self.search_block(p, &p.compares[*id])
+                    && self.search_block(program, &p.compares[*id])
                     && can_test_joint_exclusion(&findings[*id])
             })
             .map(String::as_str)
@@ -2578,6 +2598,58 @@ pub(super) fn q_dmap_gate(id: String, limit: &str, joint: Option<&Finding>) -> F
     finding
 }
 
+// The joint kernel has one binding environment. An explicit full-domain binding
+// can occur on just one block. Never borrow a local coordinate from another block.
+fn joint_bindings(
+    program: &ElaboratedProgram,
+    blocks: &[&ResolvedCompare],
+) -> Option<Vec<Binding>> {
+    let p = &program.resolved;
+    let theory = comparison_theory(p, blocks[0])?;
+    let owner = symbol_id(p, &theory.name);
+    if !blocks
+        .iter()
+        .all(|block| comparison_theory(p, block).is_some_and(|t| symbol_id(p, &t.name) == owner))
+    {
+        return None;
+    }
+    // Preserve the audit's axis order when the same generated point or box was
+    // supplied everywhere. Each block has already checked its own coordinates.
+    if at_bindings(blocks[0]).all(|b| theory.params.iter().any(|p| p.name == b.name))
+        && blocks[1..]
+            .iter()
+            .all(|b| at_bindings(b).eq(at_bindings(blocks[0])))
+    {
+        return Some(at_bindings(blocks[0]).cloned().collect());
+    }
+    let mut bindings = BTreeMap::<&str, &Binding>::new();
+    for block in blocks {
+        if !scalar_coordinates(program, block)?.is_empty() {
+            return None;
+        }
+        for binding in at_bindings(block) {
+            let name = binding.name.text.as_str();
+            if !theory.params.iter().any(|param| param.name.text == name) {
+                return None;
+            }
+            if let Some(previous) = bindings.get(name) {
+                let (lo, hi) = match &previous.value {
+                    BindingValue::Exact(v) => (v, v),
+                    BindingValue::Interval { lo, hi } => (lo, hi),
+                };
+                if !plumb_evaluate::consistency::matches_domain(program, &binding.value, lo, hi) {
+                    return None;
+                }
+                if previous.name.span <= binding.name.span {
+                    continue;
+                }
+            }
+            bindings.insert(name, binding);
+        }
+    }
+    Some(bindings.into_values().cloned().collect())
+}
+
 #[doc(hidden)]
 pub fn global_joint(
     program: &ElaboratedProgram,
@@ -2673,13 +2745,22 @@ pub fn global_joint(
     joint.name = name.into();
     joint.scope_alpha = None;
     joint.judges.retain(|judge| match judge.node {
-        Judge::At(_) => true,
         // Audit seeds are copied to every block. A local search hint need
         // not supply the coordinates of the other observations.
         Judge::Witness(_) => blocks.iter().all(|block| block.judges.contains(judge)),
         // Each block supplies its own cuts and conditioning premises.
         _ => false,
     });
+    let bindings = joint_bindings(program, &blocks);
+    let distinct_domains = bindings.is_none();
+    if let Some(bindings) = bindings
+        && !bindings.is_empty()
+    {
+        joint.judges.push(Spanned {
+            node: Judge::At(bindings),
+            span: joint.span,
+        });
+    }
     let discharged: BTreeMap<_, _> = blocks
         .iter()
         .flat_map(|b| findings[&b.name].assumptions.assumptions.values())
@@ -2687,7 +2768,13 @@ pub fn global_joint(
         .filter_map(|a| Some((&a.id, a.discharged_by.as_ref()?)))
         .collect();
     let proved_premises: Vec<_> = discharged.keys().map(|&id| id.clone()).collect();
-    let mut finding = if fixed_point {
+    let mut finding = if distinct_domains {
+        unresolved_gate(
+            name.into(),
+            "global_joint",
+            "the joint checks require distinct coordinate bindings or parameter domains",
+        )
+    } else if fixed_point {
         let likelihood = evaluate_joint_likelihood(
             program,
             &joint,

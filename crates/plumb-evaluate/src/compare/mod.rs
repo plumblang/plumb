@@ -1164,6 +1164,17 @@ impl<'a> Kernel<'a> {
             .collect::<Run<Vec<_>>>()?;
         if let Model::Plan(plan) = model {
             self.gate_coordinate_bindings(&runs, plan)?;
+            if self.p.audit_scope.is_some()
+                && let Some(name) = plan.ambiguous_coordinate(self.cmp)
+            {
+                return Err(Halt::Blocked(
+                    RefusalReason::AxisMismatch,
+                    Some(name.to_owned()),
+                    format!(
+                        "the scalar coordinate `{name}` and the theory parameter `{name}` need separate bindings. Give the coordinate a distinct name"
+                    ),
+                ));
+            }
             memo.record_parameters(self, plan, observed, &runs);
         }
         Ok(runs)

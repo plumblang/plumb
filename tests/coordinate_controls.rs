@@ -178,3 +178,169 @@ fn an_explicit_role_argument_does_not_shadow_the_callers_parameter() {
         EmpiricalResult::Conflict
     );
 }
+
+const SEARCH: &str = r#"
+role duration: s
+role first(z: duration): s
+role second: s
+measurement a: first = 6 +- 1 s
+measurement b: second = 2 +- 1 s
+theory model { param z in [0,10] s predict first(z) = z predict second = z }
+compare probe: a ~ model at z in [0,10] s accept chi2 <= 1 by consistency_graph
+compare other: b ~ model accept chi2 <= 1 by consistency_graph
+scope frozen { CHECKS }
+"#;
+
+#[test]
+fn local_and_model_searches_are_independent_in_either_order() {
+    for join in ["\n", " share witness with aux }\nscope aux { "] {
+        for other in ["check other", "check fixed: b accept chi2 <= 1"] {
+            for order in [["check probe", other], [other, "check probe"]] {
+                let study = SEARCH.replace("CHECKS", &order.join(join));
+                let renamed = study
+                    .replace("first(z: duration)", "first(u: duration)")
+                    .replace("first(z) = z", "first(u) = u")
+                    .replace("at z in", "at u in");
+                for library in [
+                    study.clone(),
+                    renamed,
+                    study.replace("at z in [0,10] s", "at z = 6 s"),
+                    study.replace("at z in [0,10] s", "at z in [5,7] s"),
+                ] {
+                    let report = audit(&library);
+                    assert_eq!(report.findings["probe"].disposition.class_key(), "compared");
+                    let model = report
+                        .findings
+                        .iter()
+                        .find(|(k, _)| k.as_str() == "other" || k.ends_with("::fixed"))
+                        .unwrap()
+                        .1;
+                    assert_eq!(model.measures["witness.z"], "2");
+                    assert_eq!(
+                        report.audit_summary.unwrap().empirical,
+                        EmpiricalResult::Agreement,
+                        "{library}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_real_shared_domain_retains_its_cuts_and_its_identity_in_either_order() {
+    let source = SEARCH
+        .replace("first(z: duration)", "first")
+        .replace("first(z) = z", "first = z");
+    for checks in ["check probe check other", "check other check probe"] {
+        let study = source.replace("CHECKS", checks);
+        let report = audit(&study);
+        let joint = &report.findings["frozen::global_joint"];
+        assert_eq!(joint.disposition.class_key(), "conflict");
+        assert!(joint.measures.contains_key("conflict_cores"));
+        assert_eq!(
+            report.audit_summary.unwrap().empirical,
+            EmpiricalResult::Conflict
+        );
+        let shared = study.replace("2 +- 1 s", "4 +- 1 s");
+        let pass = audit(&shared);
+        assert_eq!(
+            pass.findings["frozen::global_joint"].measures["witness.z"],
+            "5"
+        );
+        assert_eq!(
+            pass.audit_summary.unwrap().empirical,
+            EmpiricalResult::Agreement
+        );
+        for binding in ["at z = 6 s", "at z in [5,7] s"] {
+            let mismatch = run(&study.replace("at z in [0,10] s", binding), None, None);
+            assert!(mismatch.audit_summary.is_none());
+            assert!(
+                mismatch
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.message.contains("different domain"))
+            );
+        }
+    }
+}
+
+#[test]
+fn one_binding_cannot_fix_an_independent_parameter_in_the_same_check() {
+    let study = SEARCH.replace("CHECKS", "check probe");
+    for mixed in [
+        study.replace("probe: a ~", "probe: a, b ~"),
+        study.replace("probe: a ~", "probe: b, a ~"),
+        study.replace(
+            "predict first(z) = z",
+            "def other_z = z predict first(z) = z + other_z",
+        ),
+        study.replace("predict first", "where z <= 3 s predict first"),
+    ] {
+        let report = audit(&mixed);
+        assert!(
+            matches!(
+                report.findings["probe"].disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::AxisMismatch,
+                    ..
+                }
+            ),
+            "{mixed} {:?}",
+            report.findings["probe"]
+        );
+        assert_eq!(
+            report.audit_summary.unwrap().empirical,
+            EmpiricalResult::Undetermined
+        );
+    }
+}
+
+#[test]
+fn an_audit_point_cannot_supply_a_missing_scalar_coordinate() {
+    let study = SEARCH
+        .replace("CHECKS", "check probe")
+        .replace("at z in [0,10] s", "");
+    let point = BTreeMap::from([("z".to_owned(), "6 s".to_owned())]);
+    for (seed, fixed) in [(None, None), (Some(&point), None), (None, Some(&point))] {
+        let report = run(&study, seed, fixed);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert!(matches!(
+            report.findings["probe"].disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::AxisMismatch,
+                ..
+            }
+        ));
+        assert_eq!(
+            report.audit_summary.unwrap().empirical,
+            EmpiricalResult::Undetermined
+        );
+    }
+}
+
+#[test]
+fn a_local_coordinate_does_not_decouple_a_second_shared_parameter() {
+    let study = SEARCH
+        .replace(
+            "predict first(z) = z",
+            "param x in [0,10] s predict first(z) = z + x",
+        )
+        .replace("predict second = z", "predict second = x")
+        .replace("at z in [0,10] s", "at z = 1 s");
+    for checks in ["check probe check other", "check other check probe"] {
+        let report = audit(&study.replace("CHECKS", checks));
+        assert_eq!(report.findings["probe"].disposition.class_key(), "compared");
+        assert_eq!(report.findings["other"].disposition.class_key(), "compared");
+        assert_eq!(
+            report.findings["frozen::global_joint"]
+                .disposition
+                .class_key(),
+            "unresolved"
+        );
+        assert_eq!(
+            report.audit_summary.unwrap().empirical,
+            EmpiricalResult::Undetermined
+        );
+    }
+}

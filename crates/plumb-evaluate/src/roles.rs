@@ -12,8 +12,8 @@ use plumb_syntax::ast::{
 use plumb_syntax::diag::{Code, Diagnostic};
 use plumb_syntax::ir::{
     DimRatVec, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
-    ResolvedObservable, ResolvedProgram, ResolvedReduction, ResolvedScope, ResolvedTheory,
-    SymbolId, Units, role_type_dim,
+    ResolvedObservable, ResolvedProgram, ResolvedReduction, ResolvedRole, ResolvedScope,
+    ResolvedTheory, SymbolId, Units, role_type_dim,
 };
 use plumb_syntax::parser::dump_expr;
 use plumb_syntax::span::Span;
@@ -1245,23 +1245,72 @@ impl<'p> Plan<'p> {
         self.parameters_read_by(self.producers.values().copied())
     }
 
+    /// Binders needed from the comparison in at least one reached row or role call.
+    pub(crate) fn fallback_binders(
+        &self,
+    ) -> impl Iterator<Item = (&'p Ident, Option<&'p ResolvedRole>)> + '_ {
+        self.producers.iter().flat_map(move |(role, producer)| {
+            let bindings = self.arm_bindings.get(role);
+            let inputs = &self.p.roles[role].coordinates;
+            producer
+                .arm
+                .binders
+                .iter()
+                .enumerate()
+                .filter_map(move |(i, binder)| {
+                    if bindings.is_some_and(|rows| {
+                        rows.iter().all(|row| row.contains(&binder.text.as_str()))
+                    }) {
+                        return None;
+                    }
+                    let coordinate = inputs
+                        .get(i)
+                        .map(|input| &self.p.roles[&input.role.dotted()]);
+                    Some((binder, coordinate))
+                })
+        })
+    }
+
     /// Declared physical coordinates that a row or an explicit role call did not supply.
     /// Unsigned arms can instead fall back to a theory parameter.
     pub fn scalar_coordinates(&self) -> BTreeSet<&'p str> {
-        let mut coordinates = BTreeSet::new();
-        for (role, producer) in &self.producers {
-            if self.p.roles[role].coordinates.is_empty() {
-                continue;
-            }
-            for locals in self.arm_locals(producer.arm) {
-                for binder in &producer.arm.binders {
-                    if !locals.contains(&binder.text.as_str()) {
-                        coordinates.insert(binder.text.as_str());
-                    }
-                }
+        self.fallback_binders()
+            .filter_map(|(b, role)| role.map(|_| b.text.as_str()))
+            .collect()
+    }
+
+    /// The kernel has one value per free name. A physical input and an independent
+    /// model read of its namesake cannot both use that slot.
+    pub(crate) fn ambiguous_coordinate(&self, compare: &ResolvedCompare) -> Option<&'p str> {
+        let theory = self.theory?;
+        let coordinates = self.scalar_coordinates();
+        let collisions: BTreeSet<_> = theory
+            .params
+            .iter()
+            .filter(|p| coordinates.contains(p.name.text.as_str()))
+            .map(|p| p.name.span)
+            .collect();
+        if collisions.is_empty() {
+            return None;
+        }
+        // Audit points and seeds copy the parameter's declaration into their
+        // generated bindings. They cannot supply a missing observation coordinate.
+        for judge in &compare.judges {
+            if let plumb_syntax::ast::Judge::At(bindings) = &judge.node
+                && let Some(binding) = bindings.iter().find(|b| collisions.contains(&b.name.span))
+            {
+                return coordinates.get(binding.name.text.as_str()).copied();
             }
         }
-        coordinates
+        let fallback: BTreeSet<_> = self
+            .fallback_binders()
+            .filter_map(|(b, role)| role.is_none().then_some(b.span))
+            .collect();
+        let mut reads = self.parameter_dependencies(self.producers.values().copied(), |b| {
+            fallback.contains(&b.span)
+        });
+        reads.extend(domain_parameters_read(self.p, theory));
+        coordinates.intersection(&reads).next().copied()
     }
 
     pub(crate) fn parameters_read_for_selection(

@@ -90,7 +90,7 @@ impl Audit<'_> {
         let [block] = blocks else { return None };
         if named.len() != 1
             || !p.audit_comparisons.contains(&block.name)
-            || !self.search_block(p, block)
+            || !self.search_block(program, block)
             || findings[&block.name].disposition.class_key() != "compared"
         {
             return None;
