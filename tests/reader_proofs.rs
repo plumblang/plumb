@@ -75,3 +75,60 @@ scope frozen { baseline reference check probe }
         }
     }
 }
+
+const PAIR: &str = r#"
+role r
+role s
+measurement a: r = 0 +- 1
+measurement b: s = 6 +- 1
+theory reference { predict r = 0 predict s = 0 }
+scope frozen {
+  baseline reference
+  check first: a accept chi2 <= 1
+  check second: b accept chi2 <= 1
+}
+"#;
+
+#[test]
+fn each_addend_requires_its_own_parameter_evidence() {
+    let zero = "certified_root(u in range(-1,1), u)";
+    let half = "certified_root(u in range(-1,1), u - 1/2)";
+    let area = "integral(t in range(0,1), exp(t))";
+    for (term, reads_x, reads_y) in [
+        (format!("x/8 + y*{zero}"), true, false),
+        (format!("y*{zero} - x/8"), true, false),
+        (format!("x*{half}/4 + y*{zero}"), true, false),
+        (format!("{area}/4 + y*{zero}"), false, false),
+        (format!("x*{zero} + y*{half}/4"), false, true),
+        (format!("x/8 + y*{half}/8"), true, true),
+        (format!("{area}/4 + y*{half}/8"), false, true),
+        (format!("1/8 + (x/8 - y*{zero})"), true, false),
+    ] {
+        let proposal = format!(
+            "theory model {{ param x in [0,8] param y in [0,8] predict r = {term} predict s = x }}"
+        );
+        for library in [
+            PAIR.to_string(),
+            PAIR.replace("baseline reference", ""),
+            PAIR.replace(
+                "check second",
+                "open phenomenon \"other test\"\n check second",
+            ),
+        ] {
+            let summary = audit(&library, &proposal, &[("x", "6"), ("y", "0")], &[]);
+            let expected: &[&str] = if reads_y { &[] } else { &["y"] };
+            assert_eq!(summary.unused_parameters, expected, "{term} {summary:?}");
+            if library == PAIR {
+                assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{term}");
+                let result = &summary.predictive_surplus.baselines["reference"];
+                assert!(
+                    result.unverified_observations.is_empty(),
+                    "{term} {result:?}"
+                );
+                assert_eq!(result.readers["y"].contains("a"), reads_y, "{term}");
+                assert!(result.readers["x"].contains("b"));
+                assert_eq!(result.readers["x"].contains("a"), reads_x, "{term}");
+            }
+        }
+    }
+}

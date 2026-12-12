@@ -713,58 +713,69 @@ impl Slice {
                 .filter(|b| row.binder_coordinate(producer.arm, &b.text).is_none())
                 .map(|b| b.span)
                 .collect();
-            let candidates = dependencies
-                .entry((row.role.as_deref(), body.span, fallback.clone()))
-                .or_insert_with(|| {
-                    let names = prediction
-                        .simplified_parameters(
-                            plan,
-                            body,
-                            &fallback,
-                            || &inputs,
-                            self.conditioned.then_some(&globals),
-                        )
-                        .unwrap_or_else(|| {
-                            plan.parameters_read_for_selection(
-                                row.role.iter().cloned().collect(),
-                                fallback,
+            prediction.defer_numerics = defer_numerics;
+            let mut axes = |expr: &Expr| {
+                dependencies
+                    .entry((row.role.as_deref(), expr.span, fallback.clone()))
+                    .or_insert_with(|| {
+                        let names = prediction
+                            .simplified_parameters(
+                                plan,
+                                expr,
+                                &fallback,
+                                || &inputs,
+                                self.conditioned.then_some(&globals),
                             )
-                            .into_iter()
-                            .map(str::to_owned)
-                            .collect()
-                        });
-                    self.axes(&names)
-                });
-            if !candidates.iter().any(|i| possible.contains(i) && needed(i)) {
+                            .unwrap_or_else(|| {
+                                plan.parameters_read_for_selection(
+                                    row.role.iter().cloned().collect(),
+                                    fallback.clone(),
+                                )
+                                .into_iter()
+                                .map(str::to_owned)
+                                .collect()
+                            });
+                        self.axes(&names)
+                    })
+                    .clone()
+            };
+            let mut candidates = axes(body);
+            candidates.retain(|i| possible.contains(i) && needed(i));
+            if candidates.is_empty() {
                 continue;
             }
             let range = range.get_or_init(|| self.bindings(&self.values(&self.outer)));
-            prediction.defer_numerics = defer_numerics;
-            match prediction.enclosure(range) {
+            let enclosure = prediction.enclosure(range);
+            match &enclosure {
                 Some(iv) if iv.is_point() => continue,
-                None if defer_numerics && !prediction.wide_operand(range) => {
+                None if defer_numerics
+                    && !prediction
+                        .wide_operand(range, |term| axes(term).is_disjoint(&candidates)) =>
+                {
                     reads.deferred = true;
                     continue;
                 }
                 _ => {}
             }
-            for &i in candidates.iter() {
-                if !possible.contains(&i) || live.contains(&i) {
-                    continue;
-                }
-                if activity {
-                    uncertain.insert(i);
-                    continue;
-                }
-                let cut = boundary
-                    .as_ref()
-                    .and_then(|(axis, at)| (*axis == i).then_some(at));
-                if self.varies(&prediction, i, cut) {
-                    live.insert(i);
-                } else {
-                    uncertain.insert(i);
-                }
+            if !activity {
+                candidates.retain(|&i| {
+                    let cut = boundary
+                        .as_ref()
+                        .and_then(|(axis, at)| (*axis == i).then_some(at));
+                    if self.varies(&prediction, i, cut) {
+                        live.insert(i);
+                        return false;
+                    }
+                    true
+                });
             }
+            if enclosure.is_some()
+                && !candidates.is_empty()
+                && let Some(support) = prediction.addend_axes(body, range, axes)
+            {
+                candidates.retain(|i| support.contains(i));
+            }
+            uncertain.extend(candidates);
         }
         reads.confirmed = self.parameters(&live);
         reads.uncertain.extend(self.parameters(&uncertain));
@@ -846,9 +857,9 @@ impl Row<'_> {
             .map(|v| v.iv())
     }
 
-    // A non-point interval remains non-point after addition, subtraction or division by
-    // a defined, nonzero divisor. This only rules out a singleton proof, never proves variation.
-    fn wide_operand(&self, globals: &Env<V>) -> bool {
+    // Width only rules out a singleton proof. A deferred operand might still
+    // cancel one of the requested axes even if the whole row stays wide.
+    fn wide_operand(&self, globals: &Env<V>, mut independent: impl FnMut(&Expr) -> bool) -> bool {
         let ExprKind::Binary { op, lhs, rhs } = &self.arm.body.kind else {
             return false;
         };
@@ -857,10 +868,51 @@ impl Row<'_> {
             Some(Real::Approx(iv)) if !iv.is_point())
         };
         match op {
-            BinOp::Add | BinOp::Sub => wide(lhs) || wide(rhs),
-            BinOp::Div => wide(lhs),
+            BinOp::Add | BinOp::Sub => {
+                wide(lhs) && independent(rhs) || wide(rhs) && independent(lhs)
+            }
+            BinOp::Div => wide(lhs) && independent(rhs),
             _ => false,
         }
+    }
+
+    fn addend_axes(
+        &self,
+        body: &Expr,
+        globals: &Env<V>,
+        mut axes: impl FnMut(&Expr) -> BTreeSet<usize>,
+    ) -> Option<BTreeSet<usize>> {
+        fn split(expr: &Expr) -> Option<[&Expr; 2]> {
+            let ExprKind::Binary {
+                op: BinOp::Add | BinOp::Sub,
+                lhs,
+                rhs,
+            } = &expr.kind
+            else {
+                return None;
+            };
+            Some([lhs, rhs])
+        }
+        let mut pending = Vec::from(split(body)?);
+        let mut support = BTreeSet::new();
+        while let Some(expr) = pending.pop() {
+            if let Some(terms) = split(expr) {
+                pending.extend(terms);
+            } else {
+                let possible = axes(expr);
+                if !possible.is_empty()
+                    && !self
+                        .evaluate(globals, expr)?
+                        .into_real()
+                        .ok()?
+                        .iv()
+                        .is_point()
+                {
+                    support.extend(possible);
+                }
+            }
+        }
+        Some(support)
     }
 
     fn simplified_parameters<'a>(
