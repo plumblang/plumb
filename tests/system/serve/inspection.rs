@@ -184,7 +184,7 @@ fn scope_discovery_named_cases_and_receipt_explanations_agree_with_the_checker()
     assert_eq!(fs::read_to_string(root.join("test.plumb")).unwrap(), CASES);
     fs::remove_file(root.join("test.plumb")).unwrap();
     let saved = run(&["why", "excluded/receipt.json", "--obligation", CASSINI]);
-    assert_eq!(saved["finding"]["measures"]["chi2_min.lo"], "6241/529");
+    assert_eq!(saved["finding"]["measures"]["chi2_min"]["lo"], "6241/529");
     assert_eq!(saved["fixed_parameters"]["offset"], "1e-4");
     session.finish();
 }
