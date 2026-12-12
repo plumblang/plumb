@@ -99,6 +99,40 @@ pub(crate) fn projections<'p>(
     program: &'p ElaboratedProgram,
     cmp: &'p ResolvedCompare,
 ) -> BTreeMap<&'p str, String> {
+    let p = &program.resolved;
+    if let Some((_, fit, member)) = p.fit_target(&cmp.name) {
+        return fit_projections(program, &fit.decl, member);
+    }
+    let mut model = Vec::new();
+    model_steps(
+        p,
+        compare_reads(p, Some(program), cmp),
+        false,
+        cmp,
+        &mut model,
+    );
+    trace(program, model, cmp.observed.iter().map(Path::dotted))
+}
+
+pub(crate) fn fit_projections<'p>(
+    program: &'p ElaboratedProgram,
+    fit: &'p FitDecl,
+    member: Option<&'p str>,
+) -> BTreeMap<&'p str, String> {
+    let mut calibration = Vec::new();
+    fit_output_steps(&program.resolved, fit, member, &mut calibration);
+    trace(
+        program,
+        calibration,
+        fit.observations_with_pins().map(Path::dotted),
+    )
+}
+
+fn trace<'p>(
+    program: &'p ElaboratedProgram,
+    model: Vec<Step<'p>>,
+    observed: impl Iterator<Item = String>,
+) -> BTreeMap<&'p str, String> {
     let source = owners(program);
     let mut result = BTreeMap::new();
     if source.is_empty() {
@@ -118,16 +152,8 @@ pub(crate) fn projections<'p>(
             }
         }
     };
-    let mut model = Vec::new();
-    model_steps(
-        p,
-        compare_reads(p, Some(program), cmp),
-        false,
-        cmp,
-        &mut model,
-    );
     record(Inputs::collect(program, model, false), &mut todo);
-    todo.extend(cmp.observed.iter().map(Path::dotted));
+    todo.extend(observed);
     let mut seen = BTreeSet::new();
     while let Some(name) = todo.pop_first() {
         if !seen.insert(name.clone()) {
@@ -231,7 +257,7 @@ pub(crate) fn discarded_uncertainty(
         RefusalReason::UnspecifiedUncertainty,
         owner.to_owned(),
         format!(
-            "the scalar `{scalar}` omits the uncertainty of `{owner}`. Use the observable as an operand or declare a fixed reference with `noise none assuming`"
+            "the scalar `{scalar}` omits the uncertainty of `{owner}`. Use the observable as an operand or explicitly condition on its centre with `fixed from {owner} assuming …`"
         ),
     ))
 }

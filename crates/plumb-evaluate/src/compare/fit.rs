@@ -713,6 +713,7 @@ impl Kernel<'_> {
                 ),
             ));
         }
+        gate_empirical_inputs(self.prog, self.cmp)?;
         if let Some(hit) = detect_aliased_data_leaves(self.prog, self.cmp) {
             self.measures.extend(hit.measures);
             return Err(Halt::Blocked(

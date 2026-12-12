@@ -871,6 +871,11 @@ pub fn own_obligation_ledger(elaborated: &ElaboratedProgram, name: &str) -> Assu
     if let Some((_, fit, member)) = elaborated.resolved.fit_target(name) {
         let mut closure = Closure::new(elaborated);
         closure.run(Work::Target(Target::FitOutput(&fit.decl, member)));
+        for owner in
+            crate::graph::empirical::fit_projections(elaborated, &fit.decl, member).into_keys()
+        {
+            closure.run(Work::Observable(owner));
+        }
         closure.ledger
     } else if let Some(claim) = elaborated.resolved.claims.get(name) {
         collect_claim_ledger(elaborated, claim)

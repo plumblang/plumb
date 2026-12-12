@@ -237,6 +237,13 @@ an observation already in the fit, using it again in the offset or an
 emission blocks the fit with `circular_calibration`. Use the fitted coordinate
 to propagate the measurement and its uncertainty.
 
+An independent calibration has uncertainty too. Using its bare centre as
+an offset or emission would omit that uncertainty. Plumb refuses the fit
+with `unspecified_uncertainty`. Include the calibration as a fitted input,
+or use a [fixed reference](05-composition-and-ladders.md) if the question
+explicitly conditions on its centre. That choice remains in the assumptions
+of each affected output.
+
 A linear fit reports a certified interval for the minimum chi-square and its
 degrees of freedom. With zero Gaussianity defect, the `qhat` receipt measures
 and `q["axis_id"]` in acceptance conditions use the same Gaussian-marginalized

@@ -108,12 +108,91 @@ fit via_emit: raw ~ linear(design) as coords
   by validated_gls
 "#;
 
+const REFERENCE: &str = r#"
+def central = 4
+measurement anchor: lab.signal = central +- 1
+assumption stat.hold: StatisticalModel "Condition on the calibration centre."
+def reading = central fixed from anchor assuming stat.hold
+"#;
+
+const NOISY_CALIBRATION: &str = r#"
+def reading = 4
+assumption stat.fit: StatisticalModel "Independent calibration noise."
+assumption ontology.instrument: PhysicalOntology "Sensor law."
+inference anchor: lab.signal = reading +- 10 {
+  assuming stat.fit
+  conditioned on instrument requires ontology.instrument
+}
+"#;
+
+#[test]
+fn a_fit_must_account_for_a_separate_calibrations_noise() {
+    let checked = case(&format!(
+        r#"
+{NOISY_CALIBRATION}
+{FITS}
+theory trial {{ predict lab.signal = 4 }}
+inference propagated: lab.signal {{
+  value raw + anchor
+  conditioned on instrument requires ontology.instrument
+}}
+compare full: propagated ~ trial assuming ontology.instrument accept chi2 <= 9 by gaussian_ldlt
+compare via_calibration: via_emit.out ~ trial accept chi2 <= 9 by gaussian_ldlt
+"#
+    ))
+    .check();
+    checked.assert_clean();
+    for fit in ["via_offset", "via_emit"] {
+        let refusal = checked.assert_blocked(fit, RefusalReason::UnspecifiedUncertainty);
+        for premise in ["stat.fit", "ontology.instrument"] {
+            assert!(refusal.assumptions.contains(premise));
+        }
+        assert!(!checked.report.emitted.contains_key(&format!("{fit}.out")));
+    }
+    checked.assert_blocked_by(
+        "via_calibration",
+        RefusalReason::BlockedByUpstream,
+        "via_emit",
+    );
+    checked.assert_class("full", "compared");
+    checked.assert_measure("full", "chi2", rat(16, 101));
+}
+
+#[test]
+fn a_frozen_fit_cannot_promote_a_silent_plug_in_estimate_to_a_conflict() {
+    for output in ["via_offset.out", "via_emit.out", "via_emit.shifted"] {
+        let report = audit(
+            NOISY_CALIBRATION,
+            output,
+            "theory trial { predict lab.signal = 4 }",
+        );
+        assert_eq!(
+            report.audit_summary.unwrap().status,
+            AuditStatus::Incomplete
+        );
+        let downstream = &report.findings["frozen::result"];
+        assert!(
+            matches!(
+                &downstream.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::BlockedByUpstream,
+                    blocked_by: Some(upstream),
+                    ..
+                } if upstream == output.split_once('.').unwrap().0
+            ),
+            "{downstream:?}"
+        );
+        for premise in ["stat.fit", "ontology.instrument"] {
+            assert!(downstream.assumptions.contains(premise), "{downstream:?}");
+        }
+    }
+}
+
 #[test]
 fn calibration_is_an_empirical_input_only_for_the_outputs_that_read_it() {
     let checked = case(&format!(
         r#"
-def reading = 4
-measurement anchor: lab.signal = reading +- 1
+{REFERENCE}
 {FITS}
 theory trial {{ predict lab.signal = reading }}
 theory zero_model {{ predict lab.signal = 0 }}
@@ -136,7 +215,7 @@ compare siblings: via_emit.plain, via_emit.out ~ zero_model by gaussian_ldlt
     checked.assert_conflict("different", ConflictKind::CertifiedEnclosure);
     checked.assert_measure("different", "chi2.lo", rat(32, 1));
     let duplicate = checked.assert_blocked("duplicate", RefusalReason::UnknownDatasetDependence);
-    assert_eq!(duplicate.measures["overlap.first"], "reading");
+    assert_eq!(duplicate.measures["overlap.first"], "anchor, central");
     checked.assert_blocked("siblings", RefusalReason::UnknownDatasetDependence);
     let factors = &checked.report.emitted;
     assert_eq!(
@@ -359,8 +438,7 @@ fn a_named_fit_sharing_a_calibration_cannot_certify_an_independent_scope_check()
     ] {
         let inputs = case(&format!(
             r#"
-def reading = 4
-measurement anchor: lab.signal = reading +- 1
+{REFERENCE}
 measurement independent: lab.signal = 4 +- 1
 {FITS}
 fit clean: raw ~ linear(design)
@@ -414,7 +492,11 @@ fn a_frozen_check_cannot_lose_a_calibration_or_its_ontology() {
             let lineage = &finding.observed[0].lineage;
             assert!(lineage.definitions.contains("referee.level"), "{lineage:?}");
             assert!(
-                lineage.definitions.contains("referee.reading"),
+                lineage.definitions.contains(if declarations == HARDWARE {
+                    "referee.instrument.estimate"
+                } else {
+                    "referee.reading"
+                }),
                 "{lineage:?}"
             );
             assert!(!lineage.prediction_inputs.contains("referee.reading"));
