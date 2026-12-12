@@ -840,6 +840,12 @@ pub fn collect_claim_ledger<'p>(
     closure.ledger
 }
 
+pub(super) fn observation_has_premises(program: &ElaboratedProgram, name: &str) -> bool {
+    let mut closure = Closure::new(program);
+    closure.run(Work::Observable(name));
+    !closure.ledger.assumptions.is_empty()
+}
+
 pub(super) fn record_conflict_bindings(
     name: &str,
     judges: &[Spanned<Judge>],

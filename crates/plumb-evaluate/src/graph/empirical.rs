@@ -273,23 +273,56 @@ fn returns_reading<'p>(program: &'p ElaboratedProgram, mut e: &'p Expr, id: &Sym
     })
 }
 
-// A second noise clause cannot remove conditioning from a named centre or
-// endpoint. Do not treat every calculation that uses it as a new owner.
+fn plain_measurement(
+    program: &ElaboratedProgram,
+    obs: &ResolvedObservable,
+) -> Option<(SymbolId, String)> {
+    let [value, noise] = obs.stages.as_slice() else {
+        return None;
+    };
+    let (Stage::Value(value), Stage::Noise { model, assuming }) = (&value.node, &noise.node) else {
+        return None;
+    };
+    let ExprKind::Name(path) = &value.kind else {
+        return None;
+    };
+    if obs.layer != Layer::Measurement || !assuming.is_empty() {
+        return None;
+    }
+    let target = resolve(&program.resolved, Lexical::default(), path, NameUse::Value)?;
+    let (id, _) = fixed_origin(program, &target, |_| true)?;
+    Some((id, plumb_syntax::parser::dump_expr(model)))
+}
+
+// A direct repeat with the same noise and no omitted premises may be scored alone.
+// A merely equivalent expression could drop a guard on the original definition.
+// The joint and circularity checks still see its full stochastic identity.
 fn supplies_statistic<'p>(
-    p: &'p ResolvedProgram,
+    program: &'p ElaboratedProgram,
     reading: &str,
     usage: Usage,
     supplies: impl Fn(&'p Expr) -> bool,
 ) -> bool {
+    let p = &program.resolved;
     if usage.describes(p, reading) {
         return false;
     }
     let obs = &p.observables[reading];
-    obs.stages.iter().any(|stage| match &stage.node {
+    let supplied = obs.stages.iter().any(|stage| match &stage.node {
         Stage::Value(v) => !row_formula(p, obs, v) && supplies(v),
         Stage::Noise { model, .. } => interval_endpoints(model).any(&supplies),
         _ => false,
-    })
+    });
+    if supplied
+        && let Usage::Declaration(declaring, _) = usage
+        && let Some(original) = plain_measurement(program, obs)
+        && program.observable_shapes.get(reading) == program.observable_shapes.get(declaring)
+        && Some(original) == plain_measurement(program, &p.observables[declaring])
+        && !crate::ledger::observation_has_premises(program, reading)
+    {
+        return false;
+    }
+    supplied
 }
 
 // A published estimate can depend on its weights. That does not turn a
@@ -332,7 +365,7 @@ fn trace<'p>(
             if let Some(readings) = source.definitions.get(&id) {
                 for reading in readings {
                     if !matches!(usage, Usage::Projection)
-                        && !supplies_statistic(p, reading, usage, |e| {
+                        && !supplies_statistic(program, reading, usage, |e| {
                             returns_reading(program, e, &id)
                         })
                     {
@@ -357,7 +390,7 @@ fn trace<'p>(
                 }
                 if let Usage::Declaration(_, value) = usage
                     && (!checked.insert(reading)
-                        || !supplies_statistic(p, reading, usage, |e| {
+                        || !supplies_statistic(program, reading, usage, |e| {
                             crate::claims::derivative::same_reduction(program, value, e)
                         }))
                 {

@@ -1281,6 +1281,62 @@ compare domain: invalid ~ near accept chi2 <= 9 by gaussian_ldlt
 }
 
 #[test]
+fn repeated_measurements_can_be_scored_once_but_cannot_replace_the_noise() {
+    let source = r#"
+role lab.signal: Dimensionless
+theory shared_sensor { def signal = 8 def estimate = 2 * signal }
+theory first extends shared_sensor {}
+theory second extends shared_sensor {}
+measurement a: lab.signal = first.estimate +- 1
+measurement b: lab.signal = second.estimate +- 1
+theory trial { predict lab.signal = 0 }
+compare single_a: a ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare single_b: b ~ trial accept chi2 <= 300 by gaussian_ldlt
+compare joint: a, b ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare contrast: a ~ b accept chi2 <= 9 by gaussian_ldlt
+"#;
+    let checked = crate::support::Case::inline("test.plumb", source).check();
+    checked.assert_clean();
+    for (name, verdict) in [("single_a", "conflict"), ("single_b", "compared")] {
+        assert_eq!(checked.assert_class(name, verdict).measures["chi2"], "256");
+    }
+    checked.assert_blocked("joint", RefusalReason::UnknownDatasetDependence);
+    checked.assert_blocked("contrast", RefusalReason::CircularCalibration);
+    let changed = source.replace("second.estimate +- 1", "second.estimate +- 10");
+    let changed = crate::support::Case::inline("test.plumb", &changed).check();
+    changed.assert_clean();
+    changed.assert_blocked_by("single_b", RefusalReason::CircularCalibration, "a");
+
+    let implicit = source.replace(
+        "theory first extends shared_sensor {}",
+        "assumption calibration.sensor: CalibrationAndInstrument\n\
+         theory first extends shared_sensor { assume calibration.sensor }",
+    );
+    let implicit = crate::support::Case::inline("test.plumb", &implicit).check();
+    implicit.assert_clean();
+    implicit.assert_class("single_a", "conflict");
+    let f = implicit.assert_blocked_by("single_b", RefusalReason::CircularCalibration, "a");
+    assert!(f.assumptions.contains("calibration.sensor"));
+
+    let guarded = crate::support::Case::inline(
+        "test.plumb",
+        r#"
+role lab.signal: Dimensionless
+def reading = -4
+def positive(x) when x > 0 = x
+def checked_reading = positive(reading)
+measurement source: lab.signal = checked_reading +- 1
+measurement unguarded: lab.signal = reading +- 1
+theory trial { predict lab.signal = 0 }
+compare invalid: unguarded ~ trial accept chi2 <= 9 by gaussian_ldlt
+"#,
+    )
+    .check();
+    guarded.assert_clean();
+    guarded.assert_blocked_by("invalid", RefusalReason::CircularCalibration, "source");
+}
+
+#[test]
 fn comparing_in_reverse_keeps_the_same_calibration_and_the_same_propagated_variance() {
     let report = evaluate(
         r#"
