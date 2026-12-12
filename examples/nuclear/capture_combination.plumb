@@ -43,6 +43,13 @@ inference capture_amplitudes: Vector[capture_channels, Dimensionless] {
       calibration.daya_bay_621d_ngd_spectral_fit
 }
 
+-- This parity check compares GLS to the BLUE of the same two summaries.
+-- Only the residual between the channels tests a common amplitude.
+def reference_blue =
+    daya_bay_621d_capture_centre
+    fixed from daya_bay_621d_capture_combined
+    assuming stat.blue_common_mean
+
 -- One common amplitude with unit response in the nH and nGd channels.
 -- Use the published extraction conditions and the covariance of the rounded summaries.
 fit fitted_capture: capture_amplitudes ~ linear(capture_design) as q
@@ -51,7 +58,7 @@ fit fitted_capture: capture_amplitudes ~ linear(capture_design) as q
       calibration.daya_bay_621d_ngd_spectral_fit,
       stat.blue_common_mean
   emit (amplitude: neutrino.sin2_2theta13 = q["amplitude"])
-  accept chi2 <= 3.841 and dof == 1 and abs(q["amplitude"] - daya_bay_621d_capture_centre) <= 1e-12
+  accept chi2 <= 3.841 and dof == 1 and abs(q["amplitude"] - reference_blue) <= 1e-12
   expect compared
   by validated_gls
 
@@ -62,7 +69,7 @@ fit fitted_capture_correlated: daya_bay_621d_nh, daya_bay_621d_ngd ~ linear(capt
       calibration.daya_bay_621d_ngd_spectral_fit,
       stat.blue_common_mean
   emit (amplitude: neutrino.sin2_2theta13 = q["amplitude"])
-  accept chi2 <= 3.841 and dof == 1 and abs(q["amplitude"] - daya_bay_621d_capture_centre) <= 1e-12
+  accept chi2 <= 3.841 and dof == 1 and abs(q["amplitude"] - reference_blue) <= 1e-12
   expect compared
   by validated_gls
 
