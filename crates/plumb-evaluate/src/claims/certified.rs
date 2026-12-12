@@ -25,8 +25,16 @@ struct Tube<'c, 'a> {
     offsets: Vec<(Ident, Expr)>,
     /// What each offset bounds, for the receipt.
     reads: Vec<String>,
-    keys: BTreeMap<String, usize>,
+    keys: BTreeMap<ReadKey<'a>, usize>,
     surrogates: Surrogates<'a>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct ReadKey<'a> {
+    premise: &'a str,
+    state: &'a str,
+    args: Rc<[Scalar]>,
+    piece: usize,
 }
 
 /// Private functions available only while lowering the rewritten comparison.
@@ -58,6 +66,7 @@ impl Surrogate<'_> {
 
 /// One piece a read falls on: its end, its span, the state's surrogate and its error bound.
 struct Reading<'o> {
+    piece: usize,
     end: &'o Expr,
     span: (Q, Q),
     surrogate: &'o Expr,
@@ -279,10 +288,14 @@ impl<'a> Tube<'_, 'a> {
                 &format!("`{name}` needs the time to read"),
             )));
         };
+        let caller = self.caller(binders);
+        let mut inputs = Vec::with_capacity(args.len());
         for ((var, domain), arg) in read.params.iter().zip(params) {
-            self.parameter(&name, var, domain, &arg.value, binders)?;
+            inputs.push(self.parameter(&name, var, domain, &arg.value, &caller)?);
         }
-        let at = self.time(&name, &time.value, binders)?;
+        let (time, at) = self.time(&name, &time.value, &caller)?;
+        inputs.insert(0, time);
+        let inputs: Rc<[Scalar]> = inputs.into();
         let readings = self.pieces(read.ode, read.state, &at, &name)?;
         let own: Vec<_> = coordinates(read).map(|(_, var)| var).collect();
         let mut captured = None;
@@ -307,7 +320,7 @@ impl<'a> Tube<'_, 'a> {
                 ),
             )));
         }
-        let key = format!(
+        let label = format!(
             "{name}({})",
             args.iter()
                 .map(|arg| plumb_syntax::parser::expr_text(&arg.value, 0))
@@ -317,15 +330,21 @@ impl<'a> Tube<'_, 'a> {
         let local = |text: String| Ident { text, span };
         let mut terms = Vec::new();
         for reading in &readings {
-            let key = match readings.len() {
-                1 => key.clone(),
+            let key = ReadKey {
+                premise: &read.premise.name,
+                state: read.state,
+                args: Rc::clone(&inputs),
+                piece: reading.piece,
+            };
+            let label = match readings.len() {
+                1 => label.clone(),
                 _ => format!(
-                    "{key} on [{}, {}]",
-                    show(&reading.span.0),
-                    show(&reading.span.1)
+                    "{label} on [{}, {}]",
+                    q_canonical(&reading.span.0),
+                    q_canonical(&reading.span.1)
                 ),
             };
-            let offset = self.offset(key, reading.error, read.state, span);
+            let offset = self.offset(key, &label, reading.error, span);
             let callee = format!("@surrogate:{}", self.surrogates.len());
             self.surrogates.insert(
                 callee.clone(),
@@ -380,12 +399,13 @@ impl<'a> Tube<'_, 'a> {
     }
 
     /// The offset bounding one read on one piece; equal reads share it.
-    fn offset(&mut self, key: String, error: &Expr, state: &str, span: Span) -> String {
+    fn offset(&mut self, key: ReadKey<'a>, label: &str, error: &Expr, span: Span) -> String {
         let next = self.offsets.len();
-        let k = *self.keys.entry(key.clone()).or_insert(next);
+        let state = key.state;
+        let k = *self.keys.entry(key).or_insert(next);
         if k == next {
             self.reads.push(format!(
-                "{key} within {}",
+                "{label} within {}",
                 plumb_syntax::parser::expr_text(error, 0)
             ));
             let suffix = if k == 0 {
@@ -404,8 +424,7 @@ impl<'a> Tube<'_, 'a> {
         self.offsets[k].0.text.clone()
     }
 
-    /// An outward enclosure of the read's time over the boxes of the claim's `forall` variables.
-    fn time(&self, name: &str, time: &Expr, binders: &Binders) -> Lowering<(Q, Q)> {
+    fn caller(&self, binders: &Binders) -> Scope<'a> {
         let mut scope = Scope {
             parameters: self.expand.parameter_bindings.clone(),
             ..Scope::default()
@@ -422,10 +441,17 @@ impl<'a> Tube<'_, 'a> {
                 }
             }
         }
+        scope
+    }
+
+    /// An outward enclosure of the read's time over the boxes of the claim's `forall` variables.
+    fn time(&self, name: &str, time: &Expr, scope: &Scope<'a>) -> Lowering<(Scalar, (Q, Q))> {
         self.expand
-            .scalar(time, &scope)
-            .and_then(|value| value.interval_with(&|symbol| scope.intervals.get(symbol).cloned()))
-            .map(|enclosure| (enclosure.lo, enclosure.hi))
+            .scalar(time, scope)
+            .and_then(|value| {
+                let at = value.interval(&scope.intervals)?;
+                Some((value, (at.lo, at.hi)))
+            })
             .ok_or_else(|| {
                 Box::new(self.expand.limit().unwrap_or_else(|| {
                     blocked(
@@ -445,21 +471,20 @@ impl<'a> Tube<'_, 'a> {
         var: &Ident,
         domain: &Domain,
         arg: &Expr,
-        binders: &Binders,
-    ) -> Lowering<()> {
-        let range = match &arg.kind {
-            ExprKind::Name(path) if path.segments.len() == 1 => binders
-                .iter()
-                .rev()
-                .find(|(binder, _)| *binder == path.segments[0].text)
-                .map(|(_, range)| range.clone()),
-            _ => None,
-        };
-        let range = match range {
-            Some(range) => range,
-            None => self.exact(arg).map(|q| (q.clone(), q)),
-        };
-        let Some((lo, hi)) = range else {
+        caller: &Scope<'a>,
+    ) -> Lowering<Scalar> {
+        let input = self.expand.scalar(arg, caller).and_then(|value| {
+            let range = match (&arg.kind, &value) {
+                (ExprKind::Name(path), Scalar::Variable(symbol))
+                    if !path.declaration && path.segments.len() == 1 =>
+                {
+                    caller.intervals.get(symbol)?.clone()
+                }
+                _ => Interval::point(value.exact()?),
+            };
+            Some((value, range))
+        });
+        let Some((value, Interval { lo, hi })) = input else {
             return Err(Box::new(blocked(
                 RefusalReason::Unsupported,
                 &format!(
@@ -489,7 +514,7 @@ impl<'a> Tube<'_, 'a> {
         let above = if *lo_closed { lo >= plo } else { lo > plo };
         let below = if *hi_closed { hi <= phi } else { hi < phi };
         if above && below {
-            return Ok(());
+            return Ok(value);
         }
         Err(Box::new(blocked(
             RefusalReason::DomainViolation,
@@ -555,7 +580,7 @@ impl<'a> Tube<'_, 'a> {
             ));
         }
         let mut readings: Vec<Reading<'o>> = Vec::new();
-        for piece in &ode.pieces {
+        for (index, piece) in ode.pieces.iter().enumerate() {
             let (knot, span) = match &piece.on {
                 Some(on) => (
                     &on.hi,
@@ -593,6 +618,7 @@ impl<'a> Tube<'_, 'a> {
             }
             let last = *hi <= span.1;
             readings.push(Reading {
+                piece: index,
                 end: knot,
                 span,
                 surrogate: &surrogate.value,

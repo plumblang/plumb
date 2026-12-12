@@ -1109,6 +1109,76 @@ fn a_certified_read_at_a_parameter_dependent_time_reads_every_piece_it_may_fall_
     assert!(detail(&report, "negative_error").contains("nonnegative"));
 }
 
+#[test]
+fn certified_offsets_follow_the_exact_piece_and_arguments_even_when_labels_round_together() {
+    let report = report(
+        r#"
+assumption numeric.flat: NumericalApproximation "Both pieces enclose the zero solution."
+  states ode t in [1,1.0000002] { y' = 0 from 0 }
+    on [1,1.0000001] { y approx 0 } residual <= 0.01, error <= 1e-6
+    on [1.0000001,1.0000002] { y approx 0.1 } residual <= 0.01, error <= 0.2
+claim proof discharges numeric.flat by ode_residual
+claim wrong: forall x in [1,1.0000002],
+  numeric.flat.y(x) > 1000000*(x-1.00000015) by ode_enclosure
+claim partial: forall x in [1.0000001,1.0000002],
+  numeric.flat.y(x) > 1000000*(x-1.00000015) by ode_enclosure
+claim endpoint: numeric.flat.y(1.0000002) > 0.05 by ode_enclosure
+claim right: forall x in [1,1.0000002], -0.11 < numeric.flat.y(x) < 0.31 by ode_enclosure
+claim knot: numeric.flat.y(1.0000001) < 0.000002 by ode_enclosure
+claim outside: numeric.flat.y(1.00000021) > -1 by ode_enclosure
+claim twice: forall x in [1,1.0000002], numeric.flat.y(x) + numeric.flat.y(x) < 0.61 by ode_enclosure
+claim distinct: forall x in [1,1.0000002],
+  numeric.flat.y(x) + numeric.flat.y(2.0000002-x) < 0.61 by ode_enclosure
+"#,
+    );
+    for name in ["proof", "right", "knot", "twice", "distinct"] {
+        expect(&report, name, "conditional_result");
+    }
+    for name in ["wrong", "partial", "endpoint"] {
+        expect(&report, name, "conflict");
+    }
+    refused(&report, "outside", RefusalReason::DomainViolation);
+    for name in ["wrong", "twice"] {
+        let reads = &report.findings[name].measures;
+        assert_eq!(
+            reads["read.0"],
+            "numeric.flat.y(x) on [1, 10000001/10000000] within 1e-6"
+        );
+        assert_eq!(
+            reads["read.1"],
+            "numeric.flat.y(x) on [10000001/10000000, 5000001/5000000] within 0.2"
+        );
+        assert!(!reads.contains_key("read.2"));
+    }
+    let reads = &report.findings["distinct"].measures;
+    assert!(reads.contains_key("read.3"));
+    assert!(!reads.contains_key("read.4"));
+}
+
+#[test]
+fn certified_argument_identity_resolves_names_in_the_callers_scope() {
+    let report = report(
+        r#"
+def x = 0.75
+assumption numeric.box: NumericalApproximation "The state is zero on the certified box."
+  states forall p in [0,1], ode t in [0,1] { y' = 0 from 0 approx (if p <= 1 then 0 else 10) }
+    residual <= 1e-6, error <= 1e-6
+claim proof discharges numeric.box by ode_residual
+claim exact: numeric.box.y(1,x+0) < 1 by ode_enclosure
+claim wrong: numeric.box.y(1,x+0) > 9 by ode_enclosure
+claim outside: forall x in [2,3], numeric.box.y(1,x) > 9 by ode_enclosure
+claim masked: forall x in [2,3], numeric.box.y(1,x+0) > 9 by ode_enclosure
+claim repeated: forall x in [2,3], forall x in [0,1], numeric.box.y(1,x) < 1 by ode_enclosure
+"#,
+    );
+    for name in ["proof", "exact", "repeated"] {
+        expect(&report, name, "conditional_result");
+    }
+    expect(&report, "wrong", "conflict");
+    refused(&report, "outside", RefusalReason::DomainViolation);
+    refused(&report, "masked", RefusalReason::Unsupported);
+}
+
 const READ_PREMISE: &str = r#"
 assumption numeric.survival_today : NumericalApproximation "Every certified history has 0.36 < y < 0.61 at t = 1."
   states forall k in [0.5, 1], 0.36 < numeric.decay_surrogate.y(1, k) < 0.61
