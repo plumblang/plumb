@@ -464,9 +464,13 @@ all input keys recognized and at least one family for **each** core member.
 
 Use a control with the same standard library lock. A core contained in one
 control core is a `control_tension`. Any other common observation or family
-gives `shares_control_data`. An outside result needs at least one control core
-and complete review of all control cores. Without a control the relation is
-`unknown`. For a named audit, `lineage` reads the published fit directly
+gives `shares_control_data`. An outside result needs a fully covered control
+with at least one conflict core. Every control conflict must be localized
+and every core resolved and reviewed. A single observation can localize
+its own block. A truncated search retains known overlaps and leaves other
+control relations `unknown`, as does a missing control.
+
+For a named audit, `lineage` reads the published fit directly
 from the experiment in the receipt. An explicit `--fit` must agree with
 that declaration. For an unnamed audit, omit `--fit` for an unpublished point.
 

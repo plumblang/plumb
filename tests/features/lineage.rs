@@ -97,6 +97,7 @@ fn conflict(block: &str, members: &[&str], groups: Option<&str>) -> Receipt {
             .insert("conflict_cores".into(), groups.into());
     }
     body.coverage = CoverageMatrix::from_findings(std::slice::from_ref(&finding));
+    body.audit_summary.as_mut().unwrap().conflicts = vec![finding.obligation_id.clone()];
     body.findings = BTreeMap::from([(finding.obligation_id.clone(), finding)]);
     receipt
 }
@@ -447,6 +448,86 @@ fn missing_inconclusive_or_unqualified_control_cannot_prove_independence() {
     }
     let not_independent = one(&conflict("block", &["sensor"], None), None);
     assert_eq!(not_independent.unrelated_to_fit_and_control, Some(false));
+}
+
+#[test]
+fn outside_control_needs_all_conflicts_localized_and_all_cores_resolved() {
+    let subject = conflict("block", &["flow"], None);
+    let shared = conflict("block", &["sky"], None);
+    let mut control = conflict("global_joint", &["sky", "flow"], Some("sky"));
+    let measure = |r: &mut Receipt, key: &str, value: &str| {
+        r.body
+            .findings
+            .values_mut()
+            .next()
+            .unwrap()
+            .measures
+            .insert(key.into(), value.to_owned().into());
+    };
+    let incomplete = |r: &Receipt| {
+        let core = one(&subject, Some(r));
+        assert_eq!(core.fit_relation, FitRelation::OutsideFit);
+        assert_eq!(core.control_relation, ControlRelation::Unknown);
+        assert_eq!(core.unrelated_to_fit_and_control, None);
+        assert_eq!(
+            one(&shared, Some(r)).control_relation,
+            ControlRelation::ControlTension
+        );
+    };
+    incomplete(&control);
+    measure(&mut control, "conflict_cores.complete", "false");
+    incomplete(&control);
+    measure(&mut control, "conflict_cores.complete", "true");
+    assert_eq!(
+        one(&subject, Some(&control)).unrelated_to_fit_and_control,
+        Some(true)
+    );
+    for (key, value) in [
+        ("conflict_cores", "sky; missing,flow"),
+        ("conflict_cores", "sky; "),
+        ("conflict_core", "missing"),
+        ("conflict_cores.complete", "uncertain"),
+        ("conflict_core.exhausted_cap", "max_conflict_cores"),
+    ] {
+        let mut partial = control.clone();
+        measure(&mut partial, key, value);
+        incomplete(&partial);
+    }
+    let mut partial = control.clone();
+    partial.body.audit_summary.as_mut().unwrap().coverage =
+        plumb::domain::ScopeCoverage::Incomplete;
+    incomplete(&partial);
+    let mut missing = control.clone();
+    missing
+        .body
+        .audit_summary
+        .as_mut()
+        .unwrap()
+        .conflicts
+        .push("frozen::extra".into());
+    incomplete(&missing);
+    let unlocalized = conflict("extra", &["sky", "flow"], None);
+    missing.body.findings.extend(unlocalized.body.findings);
+    missing.body.coverage =
+        CoverageMatrix::from_findings(&missing.body.findings.values().cloned().collect::<Vec<_>>());
+    incomplete(&missing);
+    let mut single = shared.clone();
+    measure(&mut single, "conflict_cores.complete", "false");
+    incomplete(&single);
+}
+
+#[test]
+fn a_nonminimal_joint_fallback_does_not_attribute_its_extra_members() {
+    let subject = conflict("block", &["flow"], None);
+    let mut control = conflict("global_joint", &["sky", "flow"], Some(""));
+    let measures = &mut control.body.findings.values_mut().next().unwrap().measures;
+    measures.insert("conflict_core".into(), "sky,flow".into());
+    measures.insert("conflict_core.minimal".into(), "unproved".into());
+    measures.insert("conflict_cores.complete".into(), "false".into());
+    assert_eq!(
+        one(&subject, Some(&control)).control_relation,
+        ControlRelation::Unknown
+    );
 }
 
 #[test]

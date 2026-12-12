@@ -1,26 +1,38 @@
 use plumb_domain::verdict::{AuditObservation, ObservationLineage};
-use plumb_domain::{AuditStatus, Disposition, ExecutionState, Finding, Outcome, Receipt};
+use plumb_domain::{
+    AuditStatus, Disposition, ExecutionState, Finding, Outcome, Receipt, ScopeCoverage,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) type Cores<'a> = BTreeMap<BTreeSet<String>, Vec<&'a AuditObservation>>;
 
+pub(super) struct Conflicts<'a> {
+    pub status: AuditStatus,
+    pub cores: Cores<'a>,
+    pub complete: bool,
+}
+
 pub(super) fn conflicts<'a>(
     receipt: &'a Receipt,
     lineage: &mut BTreeMap<&'a str, &'a ObservationLineage>,
-) -> Result<(AuditStatus, Cores<'a>), String> {
+) -> Result<Conflicts<'a>, String> {
     let body = &receipt.body;
     if receipt.envelope.execution != ExecutionState::Completed
         || body.scope_id.as_deref().is_none_or(|s| s.trim().is_empty())
     {
         return Err("lineage requires a completed scope audit".into());
     }
-    let status = body
-        .audit_summary
-        .as_ref()
-        .ok_or("missing audit summary")?
-        .status;
+    let summary = body.audit_summary.as_ref().ok_or("missing audit summary")?;
+    let status = summary.status;
+    let mut complete = status == AuditStatus::Contradicted
+        && !summary.conflicts.is_empty()
+        && summary.coverage == ScopeCoverage::Complete
+        && summary.uncertainty.unresolved.is_empty()
+        && body.coverage.joint_excluded.is_empty()
+        && body.coverage.incomplete.unwrap_or_default() == 0;
     let mut counts = BTreeMap::new();
     let mut cores = Cores::new();
+    let mut missing: BTreeSet<_> = summary.conflicts.iter().collect();
     for (id, finding) in &body.findings {
         if id.is_empty() || id != &finding.obligation_id {
             return Err(format!("finding key `{id}` does not match its obligation"));
@@ -40,7 +52,8 @@ pub(super) fn conflicts<'a>(
             return Err(format!("conflict `{id}` did not complete"));
         }
         if status == AuditStatus::Contradicted {
-            record_cores(finding, lineage, &mut cores)
+            missing.remove(id);
+            complete &= record_cores(finding, lineage, &mut cores)
                 .map_err(|error| format!("`{id}`: {error}"))?;
         }
     }
@@ -50,14 +63,18 @@ pub(super) fn conflicts<'a>(
     if status == AuditStatus::Contradicted && !counts.contains_key("conflict") {
         return Err("contradicted audit has no conflict finding".into());
     }
-    Ok((status, cores))
+    Ok(Conflicts {
+        status,
+        complete: complete && missing.is_empty() && !cores.is_empty(),
+        cores,
+    })
 }
 
 fn record_cores<'a>(
     finding: &'a Finding,
     lineage: &mut BTreeMap<&'a str, &'a ObservationLineage>,
     result: &mut Cores<'a>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let mut observed = BTreeMap::new();
     let mut symbols = BTreeSet::new();
     for obs in &finding.observed {
@@ -87,28 +104,44 @@ fn record_cores<'a>(
             })
             .transpose()
     };
-    let mut groups: BTreeSet<_> = text("conflict_cores")?
+    let listed = text("conflict_cores")?;
+    let mut groups: BTreeSet<_> = listed
         .into_iter()
         .flat_map(|text| text.split(';'))
         .map(str::trim)
-        .filter(|s| !s.is_empty())
         .collect();
-    let primary = text("conflict_core")?.filter(|s| !s.is_empty());
+    let primary = text("conflict_core")?.map(str::trim);
+    let minimal = text("conflict_core.minimal")?;
+    let exhaustive = text("conflict_cores.complete")?;
+    let empty_group = groups.remove("");
+    let mut complete = exhaustive == Some("true")
+        && !groups.is_empty()
+        && !empty_group
+        && primary.is_none_or(|core| groups.contains(core));
     if let Some(core) = primary {
-        groups.insert(core);
+        if minimal.is_none_or(|value| value == "proved") {
+            groups.insert(core);
+        } else {
+            // A nonminimal fallback can contain observations unrelated to the conflict.
+            groups.remove(core);
+        }
     }
     if let Some(size) = text("conflict_core.size")?
         && !primary.is_some_and(|core| size.parse::<usize>() == Ok(core.split(',').count()))
     {
         return Err("conflict core size disagrees with its members".into());
     }
-    // A joint failure without an identified core certifies no individual member.
+    // A single observation can localize its own block even without a core search.
     if groups.is_empty()
         && !finding.obligation_id.ends_with("::global_joint")
         && let [only] = finding.observed.as_slice()
+        && primary.is_none_or(|name| name == only.name)
     {
         groups.insert(&only.name);
+        complete = listed.is_none() && primary.is_none() && exhaustive.is_none();
     }
+    complete &= minimal.is_none_or(|value| value == "proved")
+        && !finding.measures.contains_key("conflict_core.exhausted_cap");
     for group in groups {
         let mut names = BTreeSet::new();
         for name in group.split(',').map(str::trim) {
@@ -126,7 +159,9 @@ fn record_cores<'a>(
         {
             let symbols = members.iter().map(|obs| obs.symbol.clone()).collect();
             result.insert(symbols, members);
+        } else {
+            complete = false;
         }
     }
-    Ok(())
+    Ok(complete)
 }

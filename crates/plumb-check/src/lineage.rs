@@ -189,6 +189,12 @@ struct Core {
     qualified: bool,
 }
 
+#[derive(Default)]
+struct Control {
+    cores: Vec<Core>,
+    complete: bool,
+}
+
 impl Study {
     fn identify(&self, cores: cores::Cores<'_>) -> Vec<Core> {
         cores
@@ -263,25 +269,28 @@ impl Study {
             })
             .transpose()?;
         let mut lineage = BTreeMap::new();
-        let (audit_status, cores) = cores::conflicts(receipt, &mut lineage)?;
-        let controls = if let Some(reference) = control {
+        let subject = cores::conflicts(receipt, &mut lineage)?;
+        let baseline = if let Some(reference) = control {
             if reference.envelope.std_lock_sha256 != receipt.envelope.std_lock_sha256 {
                 return Err("receipt and control use different standard library locks".into());
             }
-            let (_, reference_cores) = cores::conflicts(reference, &mut lineage)
+            let conflicts = cores::conflicts(reference, &mut lineage)
                 .map_err(|error| format!("control: {error}"))?;
-            self.identify(reference_cores)
+            Control {
+                cores: self.identify(conflicts.cores),
+                complete: conflicts.complete,
+            }
         } else {
-            Vec::new()
+            Control::default()
         };
         let conflict_lineage = self
-            .identify(cores)
+            .identify(subject.cores)
             .into_iter()
-            .map(|core| core.classify(fit, &controls))
+            .map(|core| core.classify(fit, &baseline))
             .collect();
         Ok(Analysis {
             study: self.name.clone(),
-            audit_status,
+            audit_status: subject.status,
             receipt_attempt_id: receipt.envelope.attempt_id.clone(),
             control_attempt_id: control.map(|r| r.envelope.attempt_id.clone()),
             fit_source: fit.map(|f| f.source.clone()),
@@ -292,7 +301,7 @@ impl Study {
 }
 
 impl Core {
-    fn classify(self, fit: Option<&PublishedFit>, controls: &[Self]) -> ConflictLineage {
+    fn classify(self, fit: Option<&PublishedFit>, control: &Control) -> ConflictLineage {
         let shared_families: Families = fit.map_or_else(Families::new, |fit| {
             self.families.intersection(&fit.datasets).cloned().collect()
         });
@@ -305,13 +314,14 @@ impl Core {
         } else {
             FitRelation::Unknown
         };
+        let controls = &control.cores;
         let control_relation = if controls.iter().any(|c| self.symbols.is_subset(&c.symbols)) {
             ControlRelation::ControlTension
         } else if controls.iter().any(|c| {
             !self.symbols.is_disjoint(&c.symbols) || !self.families.is_disjoint(&c.families)
         }) {
             ControlRelation::SharesControlData
-        } else if self.qualified && !controls.is_empty() && controls.iter().all(|c| c.qualified) {
+        } else if self.qualified && control.complete && controls.iter().all(|c| c.qualified) {
             ControlRelation::OutsideControl
         } else {
             ControlRelation::Unknown
