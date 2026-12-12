@@ -668,6 +668,19 @@ fn a_fixed_direction_or_a_cancelled_other_scope_cannot_hide_an_unused_parameter(
 fn agreement_at_probe_points_cannot_prove_a_read_or_a_cancellation() {
     let candidate = "theory proposal { param x in [0,8] predict s = x predict r = if x * x == 2 then 1 else 0 }";
     let summary = audit_mem(LIBRARY, candidate).audit_summary.unwrap();
+    assert_eq!(summary.empirical, EmpiricalResult::Agreement);
+    let assessment = &summary.predictive_surplus.baselines["reference"];
+    // An admissible sign change brackets sqrt(2), even though all samples miss it.
+    assert_eq!(assessment.status, SurplusStatus::OutsideCore);
+    assert_eq!(
+        assessment.readers["x"],
+        ["a".to_owned(), "b".to_owned()].into()
+    );
+    assert!(assessment.unverified_observations.is_empty());
+
+    // The same samples also miss the cube root. No quadratic proof applies here.
+    let cubic = candidate.replace("x * x == 2", "x * x * x == 2");
+    let summary = audit_mem(LIBRARY, &cubic).audit_summary.unwrap();
     assert_eq!(summary.empirical, EmpiricalResult::Agreement, "{summary:?}");
     assert_eq!(
         summary.predictive_surplus.status,
