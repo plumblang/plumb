@@ -672,6 +672,11 @@ With `--json`, both results contain `entry`, `theories` and `graph`.
 
 ## A long-lived checker for agents (`plumb serve`)
 
+In a notebook, use the [Python](https://github.com/plumblang/plumb/tree/main/integrations/python)
+or [Julia](https://github.com/plumblang/plumb/tree/main/integrations/julia)
+client to check files, run named audits or reuse one offline checker across
+trials. Both return Plumb's JSON.
+
 An agent iterating on a module can keep one `plumb serve` process open instead
 of starting `plumb` for every check. The server reads one JSON request per line
 on standard input and writes exactly one JSON response line per request to

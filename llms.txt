@@ -251,6 +251,10 @@ the observations of the deepest tier. Example: `examples/cosmology/derivation_to
 | `plumb lsp` | Start the editor language server for diagnostics, navigation and formatting. |
 | `plumb serve` | Send `check`, `audit`, `requirements`, `why`, `expand`, `impact`, `goals`, `axioms`, `show`, `compare`, `diff` or `replay` requests as JSON lines and get each command's `--json` output. |
 
+The [Python](https://github.com/plumblang/plumb/tree/main/integrations/python)
+and [Julia](https://github.com/plumblang/plumb/tree/main/integrations/julia)
+clients run the installed CLI offline and return its reports and diagnostics.
+
 For a tight edit-and-check loop, start `plumb serve` once and write one
 request per line, such as `{"id": 1, "method": "audit", "params": {"target":
 "candidate.plumb", "scope": "std.cosmology.expansion"}}`. Each response line
