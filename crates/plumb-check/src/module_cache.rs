@@ -19,7 +19,9 @@ use plumb_domain::{Disposition, Factor, Finding};
 use plumb_evaluate::compare::{ComparisonMemo, Factors};
 use plumb_evaluate::lean::LeanEvidence;
 use plumb_evaluate::linalg::CertificateSession;
-use plumb_syntax::ir::{ElaboratedProgram, LoadedArtifact, ResolvedProgram, SymbolId, symbol_id};
+use plumb_syntax::ir::{
+    ElaboratedProgram, LoadedArtifact, ObservableShape, ResolvedProgram, SymbolId, symbol_id,
+};
 use plumb_syntax::span::FileId;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -479,7 +481,16 @@ fn project(
     });
     let kept_items: BTreeSet<(&str, &str)> =
         kept.iter().map(|(kind, key, _)| (*kind, *key)).collect();
-    let kept_keys: BTreeSet<&str> = kept.iter().map(|(_, key, _)| *key).collect();
+    let mut kept_keys: BTreeSet<&str> = kept.iter().map(|(_, key, _)| *key).collect();
+    // Fit views have synthetic axis manifests with no standalone declaration.
+    for (name, shape) in &program.observable_shapes {
+        if kept_items.contains(&("observable", name.as_str()))
+            && let ObservableShape::Vector { axes, .. } = shape
+            && !p.artifacts.contains_key(axes)
+        {
+            kept_keys.insert(axes);
+        }
+    }
     let kept_files: BTreeSet<FileId> = kept
         .iter()
         .filter(|(kind, _, _)| *kind != "unit")

@@ -470,3 +470,77 @@ fn source_only_resolution_tracks_repeated_paths_without_assuming_distinct_paths_
         assert_eq!(p.observables.contains_key("anchor"), expected);
     }
 }
+
+#[test]
+fn warm_locked_audits_follow_the_current_pin_for_the_mirrored_column() {
+    use plumb::runner::{AuditSelection, RunOptions, lock_dir, modules::CheckCache, run_audit_in};
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let referee = FIT.replace(
+        "scope frozen {",
+        r#"
+assumption math.identity: MathematicalPremise "Identity." states 1 == 1
+claim identity_proof: 1 == 1 discharges math.identity by exact_rational
+theory reference { predict lab.signal = 0 }
+scope frozen { baseline reference
+"#,
+    );
+    for (path, text) in [
+        ("calibration.plumb", CALIBRATION),
+        ("referee.plumb", referee.as_str()),
+        ("candidate.plumb", CANDIDATE),
+        ("values.json", VALUES),
+        ("design.csv", "1\n"),
+        ("rows.json", &axis("raw")),
+        ("params.json", &axis("p")),
+    ] {
+        fs::write(root.join(path), text).unwrap();
+    }
+    let mut cache = CheckCache::in_memory();
+    let run = |cache: &mut CheckCache| {
+        run_audit_in(
+            &root.join("candidate.plumb"),
+            AuditSelection {
+                theory: None,
+                scope: None,
+                witness: None,
+            },
+            RunOptions {
+                cache: false,
+                locked: true,
+                offline: true,
+                ..RunOptions::default()
+            },
+            cache,
+        )
+        .unwrap()
+    };
+    for identical in [true, false, true] {
+        let bytes = if identical {
+            VALUES.to_owned()
+        } else {
+            VALUES.replace("sample", "unique")
+        };
+        fs::write(root.join("mirror.json"), bytes).unwrap();
+        lock_dir(root).unwrap();
+        let cold = run(&mut CheckCache::default());
+        let first = run(&mut cache);
+        let warm = run(&mut cache);
+        assert_eq!(cold.report, first.report);
+        assert_eq!(cold.report, warm.report);
+        assert!(warm.modules.reused > 0, "{:?}", warm.modules);
+        assert!(
+            warm.modules.baseline_replays_reused > 0,
+            "{:?}",
+            warm.modules
+        );
+        let f = &warm.report.findings["frozen::result"];
+        if identical {
+            blocked(f, RefusalReason::BlockedByUpstream, "multi");
+        } else {
+            assert_eq!(f.disposition.class_key(), "conflict", "{f:?}");
+            assert!(warm.report.emitted.contains_key("multi.alias"));
+        }
+    }
+}
