@@ -55,7 +55,7 @@ impl Inputs {
             if let Some(key) = node_key(p, target)
                 && seen.insert(key)
             {
-                if let Some((id, name)) = fixed_origin(p, target) {
+                if let Some((id, name)) = fixed_origin(program, target) {
                     inputs.scalars.insert(id, name);
                 }
                 todo.extend(children(p, Some(program), target, true));

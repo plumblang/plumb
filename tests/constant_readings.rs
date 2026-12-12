@@ -250,3 +250,40 @@ compare hole_result: raw ~ hole_trial accept chi2 <= 9 by gaussian_ldlt
         "conflict"
     );
 }
+
+#[test]
+fn the_same_inherited_function_can_be_constant_on_only_one_receiver() {
+    for (first, second) in [("constant", "varying"), ("varying", "constant")] {
+        let report = check(&format!(
+            r#"
+role lab.signal: Dimensionless
+theory source {{
+    def gain(x) = x
+    def reading(x) = 4 + x - gain(x)
+}}
+theory constant extends source {{}}
+theory varying extends source {{ def gain(x) = 2*x }}
+measurement a: lab.signal = {first}.reading(1) +- 1
+measurement b: lab.signal = {first}.reading(3) +- 1
+measurement c: lab.signal = {second}.reading(1) +- 1
+measurement d: lab.signal = {second}.reading(3) +- 1
+theory trial {{ predict lab.signal = 0 }}
+compare earlier: a, b ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare later: c, d ~ trial accept chi2 <= 9 by gaussian_ldlt
+"#
+        ));
+        let (fixed, independent) = if first == "constant" {
+            ("earlier", "later")
+        } else {
+            ("later", "earlier")
+        };
+        blocked(
+            &report.findings[fixed],
+            RefusalReason::UnknownDatasetDependence,
+            fixed,
+        );
+        let f = &report.findings[independent];
+        assert_eq!(f.disposition.class_key(), "compared", "{f:?}");
+        assert_eq!(f.measures["chi2"], "5");
+    }
+}

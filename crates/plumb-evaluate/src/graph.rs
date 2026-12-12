@@ -1618,23 +1618,32 @@ fn varies(expr: &Expr, parameters: &BTreeSet<&str>) -> bool {
 }
 
 // A transparent alias inherits its target. A dummy argument does not make a reading a transformation.
-fn fixed_value(p: &ResolvedProgram, owner: Option<&ResolvedTheory>, def: &Def) -> bool {
+fn fixed_value(program: &ElaboratedProgram, receiver: Option<&str>, name: &str, def: &Def) -> bool {
     if def.params.is_empty() {
         return !matches!(def.body.kind, ExprKind::Name(_));
     }
-    !varies(
-        &def.body,
-        &def.params.iter().map(|p| p.name.text.as_str()).collect(),
-    ) || crate::claims::independent_of_arguments(p, owner, def)
+    let p = &program.resolved;
+    let evaluate = || {
+        !varies(
+            &def.body,
+            &def.params.iter().map(|p| p.name.text.as_str()).collect(),
+        ) || crate::claims::independent_of_arguments(p, receiver.map(|t| &p.theories[t]), def)
+    };
+    let key = (receiver.map(str::to_owned), name.to_owned());
+    match program.argument_independence.get(&key) {
+        Some(cell) => *cell.get_or_init(evaluate),
+        None => evaluate(),
+    }
 }
 
-fn fixed_origin(p: &ResolvedProgram, target: &Target<'_>) -> Option<(SymbolId, String)> {
+fn fixed_origin(program: &ElaboratedProgram, target: &Target<'_>) -> Option<(SymbolId, String)> {
+    let p = &program.resolved;
     match target {
-        Target::Node(Node::Def(d)) if fixed_value(p, None, &p.defs[d].def) => {
+        Target::Node(Node::Def(d)) if fixed_value(program, None, d, &p.defs[d].def) => {
             Some((symbol_id(p, d), d.clone()))
         }
         Target::Node(Node::TheoryDef(t, d))
-            if fixed_value(p, Some(&p.theories[t]), &p.theories[t].defs[d]) =>
+            if fixed_value(program, Some(t), d, &p.theories[t].defs[d]) =>
         {
             let owner = p.theories[t].origins.get(d).unwrap_or(t);
             let (module, original) = symbol_id(p, owner);
@@ -1787,7 +1796,7 @@ impl<'p> Leaves<'p> {
             return Entered::Done(reached);
         }
         self.memo.insert(key.clone(), false);
-        if let Some(((module, name), d)) = fixed_origin(self.p, &step.target) {
+        if let Some(((module, name), d)) = fixed_origin(self.prog, &step.target) {
             if empirical {
                 self.out
                     .empirical_definitions

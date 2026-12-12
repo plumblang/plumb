@@ -168,6 +168,21 @@ pub fn elaborate_with_dims(
     sort_diagnostics(&mut diags);
     let program = ElaboratedProgram {
         empirical_sources: Default::default(),
+        argument_independence: resolved
+            .defs
+            .iter()
+            .filter(|(_, d)| !d.def.params.is_empty())
+            .map(|(name, _)| ((None, name.clone()), Default::default()))
+            .chain(resolved.theories.iter().flat_map(|(receiver, theory)| {
+                theory
+                    .defs
+                    .iter()
+                    .filter(|(_, d)| !d.params.is_empty())
+                    .map(move |(name, _)| {
+                        ((Some(receiver.clone()), name.clone()), Default::default())
+                    })
+            }))
+            .collect(),
         subscript_lengths,
         typed_tables,
         decimal_covariances,
