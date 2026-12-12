@@ -834,9 +834,19 @@ scope frozen { check first check second }
         let library = library.replace("check first check second", entries);
         let separate = run(&library, "");
         assert_eq!(status(&separate), AuditStatus::Consistent);
+        let joint = if entries.contains("share witness") {
+            "frozen::shared_witness"
+        } else {
+            "frozen::global_joint"
+        };
+        assert_eq!(number(&separate, joint, "witness.x"), q_int(0));
+        assert_eq!(number(&separate, joint, "witness.y"), q_int(6));
         let summary = separate.audit_summary.unwrap();
         assert_eq!(summary.empirical, EmpiricalResult::Agreement);
-        assert!(summary.tested_domain.witness_obligation.is_none());
+        assert_eq!(
+            summary.tested_domain.witness_obligation.as_deref(),
+            Some(joint)
+        );
         assert_eq!(summary.tested_domain.profiled.len(), 2);
         for independent in [
             "where x >= -1\nwhere y >= 0",
@@ -853,10 +863,11 @@ scope frozen { check first check second }
         ] {
             let coupled = library.replace("predict r", &format!("{coupling}\npredict r"));
             let report = run(&coupled, "");
-            assert_ne!(status(&report), AuditStatus::Consistent);
+            assert_eq!(status(&report), AuditStatus::Contradicted);
             assert_eq!(report.findings["first"].disposition.class_key(), "compared");
+            assert_eq!(report.findings[joint].disposition.class_key(), "conflict");
             let summary = report.audit_summary.unwrap();
-            assert_eq!(summary.empirical, EmpiricalResult::Undetermined);
+            assert_eq!(summary.empirical, EmpiricalResult::Conflict);
             assert!(summary.tested_domain.witness_obligation.is_none());
         }
     }
@@ -909,7 +920,7 @@ compare first: a ~ proposal accept chi2 <= 1 by consistency_graph
 scope frozen { check first check right: b accept chi2 <= 1 }
 "#;
     let report = run(library, "");
-    assert_eq!(status(&report), AuditStatus::Unresolved);
+    assert_eq!(status(&report), AuditStatus::Contradicted);
     assert_eq!(
         number(&report, "first", "witness.systematic.drift"),
         q_int(-4)
@@ -919,8 +930,12 @@ scope frozen { check first check right: b accept chi2 <= 1 }
         q_int(4)
     );
     assert_eq!(
+        bounds(&report, "frozen::global_joint", "chi2_min").lo,
+        q_int(32)
+    );
+    assert_eq!(
         report.audit_summary.unwrap().empirical,
-        EmpiricalResult::Undetermined
+        EmpiricalResult::Conflict
     );
     let separate = run(
         &library.replace("predict s = 0 shared drift along 1", "predict s = -4"),
@@ -980,17 +995,28 @@ scope frozen {
 }
 scope companion { check other_check }
 "#;
-    for (library, candidate) in [
-        (same_theory.as_str(), ""),
-        (shared_offset, "theory proposal { predict r = 0 }"),
+    for (library, candidate, status_expected, joint_expected) in [
+        (
+            same_theory.as_str(),
+            "",
+            AuditStatus::Contradicted,
+            "conflict",
+        ),
+        (
+            shared_offset,
+            "theory proposal { predict r = 0 }",
+            AuditStatus::Unresolved,
+            "unresolved",
+        ),
     ] {
         let report = run(library, candidate);
-        assert_eq!(status(&report), AuditStatus::Unresolved);
+        assert_eq!(status(&report), status_expected);
         assert_eq!(
             report.findings["other_check"].disposition.class_key(),
             "compared"
         );
         let witness = &report.findings["frozen::shared_witness"];
+        assert_eq!(witness.disposition.class_key(), joint_expected);
         assert!(
             !witness
                 .measures
@@ -2786,7 +2812,9 @@ scope companion { check epi }
     let report = run_on_slice(study, None, None);
     assert_eq!(number(&report, "probe", "witness.x"), q_int(6));
     let shared = &report.findings["frozen::shared_witness"];
-    assert_eq!(shared.disposition.class_key(), "conditional_result");
+    assert_eq!(shared.disposition.class_key(), "compared");
+    assert_eq!(shared.measures["joint.blocks"], "probe");
+    assert_eq!(shared.measures["witness.x"], "6");
     assert_eq!(shared.measures["joint.endpoints"], "epi");
     assert_eq!(
         report.audit_summary.unwrap().empirical,

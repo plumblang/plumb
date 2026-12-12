@@ -1299,6 +1299,21 @@ impl Audit<'_> {
             .is_some_and(|t| symbol_id(p, &t.name) == symbol_id(p, self.theory))
     }
 
+    // The joint kernel uses one model and one set of bindings. check_domain has
+    // matched every selected parameter binding to the audit, but a named prediction
+    // or an observation's scalar coordinate can change just that comparison.
+    fn search_block(&self, p: &ResolvedProgram, compare: &ResolvedCompare) -> bool {
+        self.mode == AuditMode::Search
+            && compare.method.name.text == "consistency_graph"
+            && matches!(&compare.model.kind, ExprKind::Name(path) if p.theories.contains_key(&path.dotted()))
+            && at_bindings(compare).all(|binding| {
+                p.theories[self.theory]
+                    .params
+                    .iter()
+                    .any(|param| param.name.text == binding.name.text)
+            })
+    }
+
     // Independent minima can establish feasibility without certifying a proposed
     // joint assignment. The names alone do not identify inherited coordinates.
     pub(super) fn matches_control_points(
@@ -1942,10 +1957,21 @@ impl Audit<'_> {
         let mut excluded = Vec::new();
         let scopes = p.scope_closure(self.scope);
         let mut projected = Vec::new();
-        // A selected contour tests the audited domain, whether it is named
-        // or inline. A pass applies at every point of the joint search.
+        // Only selected comparisons can supply candidate likelihoods. Unsupported
+        // checks still go through the overlap and prerequisite gates below.
+        let named_search: BTreeSet<_> = p
+            .audit_obligation_scopes
+            .keys()
+            .filter(|id| {
+                p.audit_comparisons.contains(*id)
+                    && self.search_block(p, &p.compares[*id])
+                    && jointly_eligible(&findings[*id])
+            })
+            .map(String::as_str)
+            .collect();
         let is_block = |entry: &ScopeEntry, id: &str| {
             matches!(entry, ScopeEntry::AuditBlock { .. })
+                || named_search.contains(id)
                 || (p.audit_comparisons.contains(id)
                     && p.compares[id].method.name.text == "exclusion_contour")
         };
@@ -1997,6 +2023,7 @@ impl Audit<'_> {
             }
         }
         let mut shared = Vec::new();
+        let mut shared_ids = BTreeSet::new();
         let mut shared_endpoints = Vec::new();
         let mut shared_premises = AssumptionLedger::default();
         let mut incomplete_shared = false;
@@ -2016,8 +2043,8 @@ impl Audit<'_> {
                         likelihood.get_or_init(|| {
                             let mut inputs = CheckInputs::default();
                             for item in &scope.entries {
-                                if matches!(item.node, ScopeEntry::AuditBlock { .. })
-                                    && let Some(key) = scope.obligation_id(&item.node)
+                                if let Some(key) = scope.obligation_id(&item.node)
+                                    && is_block(&item.node, &key)
                                 {
                                     let cmp = block(p, routed, &key);
                                     if cmp.method.name.text != "exclusion_contour" {
@@ -2100,7 +2127,7 @@ impl Audit<'_> {
                     let eligible = jointly_eligible(finding);
                     // A shared shift with no finite bound can still be excluded by
                     // incompatible blocks. It cannot certify a complete assignment.
-                    if eligible
+                    if (eligible
                         || matches!(
                             &finding.disposition,
                             Disposition::Evaluated {
@@ -2109,7 +2136,8 @@ impl Audit<'_> {
                                     ..
                                 },
                             }
-                        )
+                        ))
+                        && shared_ids.insert(&cmp.name)
                     {
                         shared.push(cmp);
                     }
@@ -2131,7 +2159,13 @@ impl Audit<'_> {
                     memo,
                     factors,
                 );
-                if coupled_check || (has_route && (!complete || !skipped.is_empty())) {
+                if coupled_check
+                    || (has_route && (!complete || !skipped.is_empty()))
+                    || ((!partition_complete || !skipped.is_empty())
+                        && covered
+                            .iter()
+                            .any(|b| named_search.contains(b.name.as_str())))
+                {
                     withhold_partial_witness(&mut finding);
                 }
                 partition_complete &= skipped.is_empty();
@@ -2493,11 +2527,6 @@ pub fn global_joint(
     memo: &ComparisonMemo,
     factors: &Factors,
 ) -> (Finding, Vec<ObligationId>) {
-    let mut joint = covered[0].clone();
-    joint.name = name.into();
-    joint.scope_alpha = None;
-    joint.observed.clear();
-    joint.judges.retain(|j| !matches!(j.node, Judge::Accept(_)));
     let p = &program.resolved;
     let append = |joint: &mut ResolvedCompare, block: &ResolvedCompare| {
         // Keep every block budget while giving a canonically identical row one likelihood.
@@ -2514,8 +2543,25 @@ pub fn global_joint(
                 .cloned(),
         );
     };
-    // In scope order, seed with the first independent pair, then greedily extend it
-    // to a maximal independent subset. A composite probe may overlap both members.
+    // A named view of the same data must not displace a direct block and
+    // erase its exclusion. Keep declaration order for a complete likelihood.
+    let named = |block: &&ResolvedCompare| p.audit_obligation_scopes.contains_key(&block.name);
+    let mut ordered;
+    let mut joint = covered[0].clone();
+    joint.observed.clear();
+    let mut covered = covered;
+    if covered.len() > 2 && !covered.is_sorted_by_key(named) {
+        for block in covered {
+            append(&mut joint, block);
+        }
+        if detect_aliased_data_leaves(program, &joint).is_some() {
+            ordered = covered.to_vec();
+            ordered.sort_by_key(named);
+            covered = &ordered;
+        }
+    }
+    // Seed with the first independent pair, then greedily extend it to a
+    // maximal independent subset. A composite probe may overlap both members.
     let mut pair = None;
     'pairs: for (i, left) in covered.iter().enumerate() {
         for (j, right) in covered.iter().enumerate().skip(i + 1) {
@@ -2557,6 +2603,22 @@ pub fn global_joint(
         }
     }
     let blocks: Vec<_> = included.into_iter().map(|i| covered[i]).collect();
+    if blocks[0].name != joint.name {
+        joint = ResolvedCompare {
+            observed: joint.observed,
+            ..blocks[0].clone()
+        };
+    }
+    joint.name = name.into();
+    joint.scope_alpha = None;
+    joint.judges.retain(|judge| match judge.node {
+        Judge::At(_) => true,
+        // Audit seeds are copied to every block. A local search hint need
+        // not supply the coordinates of the other observations.
+        Judge::Witness(_) => blocks.iter().all(|block| block.judges.contains(judge)),
+        // Each block supplies its own cuts and conditioning premises.
+        _ => false,
+    });
     let discharged: BTreeMap<_, _> = blocks
         .iter()
         .flat_map(|b| findings[&b.name].assumptions.assumptions.values())

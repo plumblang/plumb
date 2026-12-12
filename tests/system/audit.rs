@@ -2831,7 +2831,13 @@ scope other { check second }
     assert_eq!(summary.empirical, EmpiricalResult::Agreement);
     assert_eq!(seeded.findings["first"].measures["witness.y"], "0");
     assert_eq!(seeded.findings["second"].measures["witness.y"], "6");
-    assert!(summary.tested_domain.witness_obligation.is_none());
+    let joint = "frozen::shared_witness";
+    assert_eq!(
+        summary.tested_domain.witness_obligation.as_deref(),
+        Some(joint)
+    );
+    assert_eq!(seeded.findings[joint].measures["witness.x"], "0");
+    assert_eq!(seeded.findings[joint].measures["witness.y"], "6");
     let mixed = Fixture::new(
         &library.replace(
             "check first share witness with other",
@@ -2842,12 +2848,16 @@ scope other { check second }
     .report(&["--witness", point]);
     let summary = mixed.audit_summary.unwrap();
     assert_eq!(summary.empirical, EmpiricalResult::Agreement);
-    assert!(summary.tested_domain.witness_obligation.is_none());
+    assert_eq!(
+        summary.tested_domain.witness_obligation.as_deref(),
+        Some(joint)
+    );
     assert_eq!(mixed.findings["frozen::trial"].measures["witness.y"], "0");
     assert_eq!(mixed.findings["second"].measures["witness.y"], "6");
-    let shared = &mixed.findings["frozen::shared_witness"].measures;
-    assert!(shared.contains_key("chi2_min"));
-    assert!(!shared.keys().any(|key| key.starts_with("witness.")));
+    let shared = &mixed.findings[joint].measures;
+    assert_eq!(shared["chi2_min"].as_interval().unwrap().hi, "0");
+    assert_eq!(shared["witness.x"], "0");
+    assert_eq!(shared["witness.y"], "6");
     let fixed = f.report(&["--fix", point]);
     assert_eq!(
         fixed.audit_summary.unwrap().empirical,

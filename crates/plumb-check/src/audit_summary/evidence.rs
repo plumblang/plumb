@@ -291,7 +291,7 @@ pub(super) fn tested_domain(
     let scope = &p.scopes[audit.scope];
     let witness_obligation = (empirical == EmpiricalResult::Agreement)
         .then(|| {
-            // A joint fit supersedes its components, but never includes the named comparisons.
+            // A joint witness need not coincide with any component's separate optimum.
             let joint = ["shared_witness", "global_joint"]
                 .map(|gate| scope.block_id(gate))
                 .into_iter()
@@ -301,12 +301,16 @@ pub(super) fn tested_domain(
                         .is_some_and(|f| f.measures.contains_key("joint.blocks"))
                 });
             let mut sources = Vec::new();
+            let mut included = BTreeSet::new();
             if let Some(id) = &joint {
                 sources.push(id);
+                if let Some(names) = findings[id].measures["joint.blocks"].as_str() {
+                    included.extend(names.split(','));
+                }
             }
             sources.extend(blocks.iter().filter(|id| {
                 p.compares[*id].method.name.text != "exclusion_contour"
-                    && (joint.is_none() || p.audit_obligation_scopes.contains_key(*id))
+                    && !included.contains(id.as_str())
             }));
             // Independent checks may use different coordinates, or update different parts of a seed.
             // Only point to a finding that actually records the common assignment.
