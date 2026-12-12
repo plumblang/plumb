@@ -1,4 +1,7 @@
-use crate::graph::{Lexical, Node, Target, bridge_theory, resolve, resolve_global};
+use crate::graph::{
+    Lexical, Node, Target, VALIDITY_LOCALS, bridge_theory, correlations, fit_controls, resolve,
+    resolve_global, shared_expression,
+};
 use crate::roles::{ModelRef, Owner, Plan, compare_plan, model_ref, standalone_bridge_grants};
 use plumb_domain::{Assumption, AssumptionKind, AssumptionLedger, AxiomReport};
 use plumb_syntax::ast::{Arm, Binding, BindingValue, Expr, Goal, Judge, Path, Prop, Stage};
@@ -66,6 +69,15 @@ pub(crate) fn default_boxes<'p>(
     compare: &ResolvedCompare,
     plan: &Plan<'p>,
 ) -> Vec<(&'p str, &'p Expr, &'p Expr)> {
+    default_boxes_for(p, compare, plan, None)
+}
+
+pub(crate) fn default_boxes_for<'p>(
+    p: &ResolvedProgram,
+    compare: &ResolvedCompare,
+    plan: &Plan<'p>,
+    producers: Option<&[crate::roles::Producer<'p>]>,
+) -> Vec<(&'p str, &'p Expr, &'p Expr)> {
     let Some(theory) = plan.theory else {
         return Vec::new();
     };
@@ -85,7 +97,10 @@ pub(crate) fn default_boxes<'p>(
         .flatten()
         .map(|b| b.name.text.as_str())
         .collect();
-    let mut read = plan.parameters_read();
+    let mut read = match producers {
+        Some(used) => plan.parameters_read_by(used.iter().copied()),
+        None => plan.parameters_read(),
+    };
     read.extend(crate::roles::domain_parameters_read(p, theory));
     theory
         .params
@@ -241,11 +256,7 @@ impl<'p> Closure<'p> {
                         } => {
                             out.push(Work::Paths(requires, name));
                             if let Some(e) = valid_when {
-                                out.push(Work::Expr(
-                                    e,
-                                    none,
-                                    vec!["predicted", "fiducial", "observed"],
-                                ));
+                                out.push(Work::Expr(e, none, VALIDITY_LOCALS.to_vec()));
                             }
                         }
                         Stage::DerivedFrom(paths) => {
@@ -268,11 +279,11 @@ impl<'p> Closure<'p> {
                 }
                 if let Some(n) = p.nuisances.get(name) {
                     out.push(Work::Paths(&n.assuming, &n.name));
-                    out.push(Work::Expr(&n.prior, none, Vec::new()));
-                }
-                if let Some(b) = p.bounded.get(name) {
+                } else if let Some(b) = p.bounded.get(name) {
                     out.push(Work::Paths(&b.assuming, &b.name));
-                    out.push(Work::Expr(&b.bound, none, vec!["delta", &b.name]));
+                }
+                if let Some((expr, locals)) = shared_expression(p, name) {
+                    out.push(Work::Expr(expr, none, locals));
                 }
             }
             Work::Theory(t) => {
@@ -376,18 +387,17 @@ impl<'p> Closure<'p> {
                     out.push(Work::Claim(claim));
                 } else if let Some(fit) = p.fits.get(name) {
                     let fit = &fit.decl;
-                    for (i, a) in fit.observed.iter().enumerate() {
-                        for b in &fit.observed[..i] {
-                            if let Some((key, c)) = p.correlation(&a.dotted(), &b.dotted()) {
-                                out.push(Work::Paths(&c.assuming, key));
-                                out.push(Work::Expr(&c.cov, none, Vec::new()));
-                            }
-                        }
+                    for (key, c) in correlations(p, &fit.observed, None) {
+                        out.push(Work::Paths(&c.assuming, key));
+                        out.push(Work::Expr(&c.cov, none, Vec::new()));
                     }
                     for path in fit.observations_with_pins() {
                         if let Some(target) = resolve_global(p, &path.dotted()) {
                             out.push(Work::Target(target));
                         }
+                    }
+                    for expr in fit_controls(fit) {
+                        out.push(Work::Expr(expr, none, Vec::new()));
                     }
                     for clause in &fit.clauses {
                         use plumb_syntax::ast::FitClause;
@@ -409,7 +419,6 @@ impl<'p> Closure<'p> {
                                     .push_str(" and requires the discarded equations to vanish");
                             }
                             if let Some(bound) = rounding {
-                                out.push(Work::Expr(bound, none, Vec::new()));
                                 statement.push_str(&format!(
                                     ", allowing covariance rounding up to {} per entry",
                                     plumb_syntax::parser::expr_text(bound, 0)
@@ -424,8 +433,6 @@ impl<'p> Closure<'p> {
                             });
                         }
                         if let FitClause::Valid(id, (lo, hi)) = &clause.node {
-                            out.push(Work::Expr(lo, none, Vec::new()));
-                            out.push(Work::Expr(hi, none, Vec::new()));
                             self.ledger.insert(Assumption {
                                 id: format!("{}::valid.{}", fit.name.text, id.text),
                                 kind: AssumptionKind::RegimeApproximation,
@@ -441,7 +448,6 @@ impl<'p> Closure<'p> {
                             });
                         }
                         if let FitClause::Defect(bound) = &clause.node {
-                            out.push(Work::Expr(bound, none, Vec::new()));
                             self.ledger.insert(Assumption {
                                 id: format!("{}::defect", fit.name.text),
                                 kind: AssumptionKind::RegimeApproximation,
@@ -498,22 +504,9 @@ impl<'p> Closure<'p> {
             }
             Work::Compare(compare, plan) => {
                 self.seen.insert(format!("obligation:{}", compare.name));
-                let mut operands = compare
-                    .observed
-                    .iter()
-                    .map(Path::dotted)
-                    .collect::<Vec<_>>();
-                let model = compare.model_name();
-                if p.observables.contains_key(&model) {
-                    operands.push(model);
-                }
-                for (i, a) in operands.iter().enumerate() {
-                    for b in &operands[..i] {
-                        if let Some((key, c)) = p.correlation(a, b) {
-                            out.push(Work::Paths(&c.assuming, key));
-                            out.push(Work::Expr(&c.cov, none, Vec::new()));
-                        }
-                    }
+                for (key, c) in correlations(p, &compare.observed, Some(compare.model_name())) {
+                    out.push(Work::Paths(&c.assuming, key));
+                    out.push(Work::Expr(&c.cov, none, Vec::new()));
                 }
                 for judge in &compare.judges {
                     if let Judge::At(bindings) = &judge.node {

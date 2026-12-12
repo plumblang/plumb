@@ -12,7 +12,7 @@ use plumb_syntax::ast::{Def, Expr, ExprKind, FitDecl, Goal, Judge, NameUse, Path
 use plumb_syntax::diag::{Code, Diagnostic, Label};
 use plumb_syntax::ir::{
     ArtifactKind, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
-    ResolvedObservable, ResolvedProgram, ResolvedReduction, ResolvedTheory,
+    ResolvedCorrelation, ResolvedObservable, ResolvedProgram, ResolvedReduction, ResolvedTheory,
 };
 use plumb_syntax::span::Span;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -226,6 +226,58 @@ pub(crate) fn resolve_global<'p>(p: &'p ResolvedProgram, n: &str) -> Option<Targ
 pub(crate) use plumb_syntax::ast::free_names;
 use plumb_syntax::ast::interval_endpoints;
 
+pub(crate) const VALIDITY_LOCALS: [&str; 3] = ["predicted", "fiducial", "observed"];
+
+pub(crate) fn shared_expression<'p>(
+    p: &'p ResolvedProgram,
+    name: &str,
+) -> Option<(&'p Expr, Vec<&'p str>)> {
+    if let Some(n) = p.nuisances.get(name) {
+        return Some((&n.prior, Vec::new()));
+    }
+    let b = p.bounded.get(name)?;
+    Some((&b.bound, vec!["delta", &b.name]))
+}
+
+pub(crate) fn fit_controls(fit: &FitDecl) -> impl Iterator<Item = &Expr> {
+    use plumb_syntax::ast::FitClause;
+    fit.clauses.iter().flat_map(|clause| {
+        match &clause.node {
+            FitClause::Free(_, Some((lo, hi))) | FitClause::Valid(_, (lo, hi)) => {
+                [Some(lo), Some(hi)]
+            }
+            FitClause::Projected {
+                rounding: Some(bound),
+                ..
+            }
+            | FitClause::Defect(bound) => [Some(bound), None],
+            _ => [None, None],
+        }
+        .into_iter()
+        .flatten()
+    })
+}
+
+pub(crate) fn correlations<'p>(
+    p: &'p ResolvedProgram,
+    observed: &[Path],
+    model: Option<String>,
+) -> Vec<(&'p String, &'p ResolvedCorrelation)> {
+    let mut pairs = Vec::new();
+    if p.correlations.is_empty() {
+        return pairs;
+    }
+    let operands: Vec<_> = observed
+        .iter()
+        .map(Path::dotted)
+        .chain(model.filter(|m| p.observables.contains_key(m)))
+        .collect();
+    for (i, a) in operands.iter().enumerate() {
+        pairs.extend(operands[..i].iter().filter_map(|b| p.correlation(a, b)));
+    }
+    pairs
+}
+
 // ---------------------------------------------------------------------------
 // Structural cycles
 // ---------------------------------------------------------------------------
@@ -366,6 +418,9 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
             g.add(&bridge, from.clone(), arm.label.span);
             g.expr(p, &from, lex, &arm.body, &binders);
             for shift in &arm.shared {
+                if let Some((expr, locals)) = shared_expression(p, &shift.systematic.dotted()) {
+                    g.expr(p, &from, none, expr, &locals);
+                }
                 g.expr(p, &from, Lexical::default(), &shift.along, &[]);
             }
         }
@@ -416,22 +471,11 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
                 edge(v);
             }
         }
-        for c in &f.clauses {
-            use plumb_syntax::ast::FitClause;
-            match &c.node {
-                FitClause::Valid(_, (lo, hi)) => {
-                    g.expr(p, &node, none, lo, &[]);
-                    g.expr(p, &node, none, hi, &[]);
-                }
-                FitClause::Defect(bound)
-                | FitClause::Projected {
-                    rounding: Some(bound),
-                    ..
-                } => {
-                    g.expr(p, &node, none, bound, &[]);
-                }
-                _ => {}
-            }
+        for expr in fit_controls(f) {
+            g.expr(p, &node, none, expr, &[]);
+        }
+        for (_, c) in correlations(p, &f.observed, None) {
+            g.expr(p, &node, none, &c.cov, &[]);
         }
         for (expr, binder) in f.output_expressions(None) {
             g.expr(p, &node, none, expr, binder.as_slice());
@@ -444,7 +488,12 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
             match &stage.node {
                 Stage::Value(e) => g.expr(p, &from, none, e, &[]),
                 Stage::Transform { var, body } => g.expr(p, &from, none, body, &[&var.text]),
-                Stage::Shared { along, .. } => g.expr(p, &from, none, along, &[]),
+                Stage::Shared { nuisance, along } => {
+                    if let Some((expr, locals)) = shared_expression(p, &nuisance.dotted()) {
+                        g.expr(p, &from, none, expr, &locals);
+                    }
+                    g.expr(p, &from, none, along, &[]);
+                }
                 Stage::Bounded { name, bound, along } => {
                     g.expr(p, &from, none, bound, &["delta", &name.text]);
                     g.expr(p, &from, none, along, &[]);
@@ -459,6 +508,12 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
                             g.add(&from, n, path.span);
                         }
                     }
+                }
+                Stage::Conditioned {
+                    valid_when: Some(predicate),
+                    ..
+                } => {
+                    g.expr(p, &from, none, predicate, &VALIDITY_LOCALS);
                 }
                 Stage::Conditioned { .. } | Stage::Assuming(_) | Stage::NoNoise(_) => {}
                 Stage::Supersedes { target, .. } => {
@@ -483,6 +538,9 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
             }
         }
         g.expr(p, &from, none, &cmp.model, &[]);
+        for (_, c) in correlations(p, &cmp.observed, Some(cmp.model_name())) {
+            g.expr(p, &from, none, &c.cov, &[]);
+        }
         let mut model = Vec::new();
         model_steps(p, compare_reads(p, None, cmp), true, cmp, &mut model);
         for step in model {
@@ -867,7 +925,7 @@ fn judge_steps<'p>(
 ) {
     for judge in judges {
         match &judge.node {
-            Judge::At(bindings) => {
+            Judge::At(bindings) | Judge::Witness(bindings) => {
                 for e in bindings.iter().flat_map(|b| b.value.exprs()) {
                     expr_steps(p, e, Lexical::default(), &[], true, out);
                 }
@@ -875,26 +933,16 @@ fn judge_steps<'p>(
             Judge::Accept(expr) => {
                 expr_steps(p, expr, Lexical::default(), accept_locals, true, out);
             }
-            Judge::Witness(_) | Judge::Assuming(_) | Judge::Expect { .. } => {}
+            Judge::Assuming(_) | Judge::Expect { .. } => {}
         }
     }
 }
 
-/// The model side of a comparison: the model expression, a named theory only through the bridges and
-/// reductions that produce the observations' roles (with the defs the theory supplies to an inherited
-/// bridge), `at` binding and `accept` threshold.
-fn model_steps<'p>(
+fn model_expression_steps<'p>(
     p: &'p ResolvedProgram,
-    reads: ModelReads<'p>,
-    declaration_edges: bool,
     cmp: &'p ResolvedCompare,
     out: &mut Vec<Step<'p>>,
 ) {
-    let step = |target| Step {
-        target,
-        usage: NameUse::Value,
-        counts: true,
-    };
     let mut direct = Vec::new();
     expr_steps(p, &cmp.model, Lexical::default(), &[], true, &mut direct);
     out.extend(
@@ -916,6 +964,49 @@ fn model_steps<'p>(
             expr_steps(p, &constraint.predicate, lex, &[], true, out);
         }
     }
+}
+
+fn arm_steps<'p>(
+    p: &'p ResolvedProgram,
+    theory: Option<&'p ResolvedTheory>,
+    arm: &'p plumb_syntax::ast::Arm,
+    out: &mut Vec<Step<'p>>,
+) {
+    let lex = Lexical {
+        theory,
+        owner: None,
+    };
+    let binders: Vec<_> = arm.binders.iter().map(|x| x.text.as_str()).collect();
+    expr_steps(p, &arm.body, lex, &binders, true, out);
+    shift_steps(p, arm, out);
+}
+
+fn compare_judge_steps<'p>(
+    p: &'p ResolvedProgram,
+    cmp: &'p ResolvedCompare,
+    out: &mut Vec<Step<'p>>,
+) {
+    let statistics = cmp.accept_statistic_names();
+    let locals: Vec<_> = statistics.iter().map(String::as_str).collect();
+    judge_steps(p, &cmp.judges, &locals, out);
+}
+
+/// The model side of a comparison: the model expression, a named theory only through the bridges and
+/// reductions that produce the observations' roles (with the defs the theory supplies to an inherited
+/// bridge), `at` binding and `accept` threshold.
+fn model_steps<'p>(
+    p: &'p ResolvedProgram,
+    reads: ModelReads<'p>,
+    declaration_edges: bool,
+    cmp: &'p ResolvedCompare,
+    out: &mut Vec<Step<'p>>,
+) {
+    let step = |target| Step {
+        target,
+        usage: NameUse::Value,
+        counts: true,
+    };
+    model_expression_steps(p, cmp, out);
     let add_owners = |owners: Vec<Owner<'p>>, out: &mut Vec<_>| {
         out.extend(owners.into_iter().map(|owner| {
             step(match owner {
@@ -947,14 +1038,8 @@ fn model_steps<'p>(
                         None
                     }
                 };
-                let lex = Lexical {
-                    theory,
-                    owner: None,
-                };
                 for arm in plan.arms_of(owner) {
-                    let binders: Vec<_> = arm.binders.iter().map(|x| x.text.as_str()).collect();
-                    expr_steps(p, &arm.body, lex, &binders, true, out);
-                    shift_steps(p, arm, out);
+                    arm_steps(p, theory, arm, out);
                 }
             }
         }
@@ -971,9 +1056,7 @@ fn model_steps<'p>(
             }
         }
     }
-    let statistics = cmp.accept_statistic_names();
-    let locals: Vec<_> = statistics.iter().map(String::as_str).collect();
-    judge_steps(p, &cmp.judges, &locals, out);
+    compare_judge_steps(p, cmp, out);
 }
 
 pub(super) fn has_structured_predictions<'p>(p: &'p ResolvedProgram, plan: &Plan<'p>) -> bool {
@@ -1045,6 +1128,17 @@ pub(super) fn has_structured_predictions<'p>(p: &'p ResolvedProgram, plan: &Plan
     false
 }
 
+fn covariance_steps<'p>(
+    p: &'p ResolvedProgram,
+    observed: &[Path],
+    model: Option<String>,
+    out: &mut Vec<Step<'p>>,
+) {
+    for (_, c) in correlations(p, observed, model) {
+        expr_steps(p, &c.cov, Lexical::default(), &[], false, out);
+    }
+}
+
 fn compare_steps<'p>(
     p: &'p ResolvedProgram,
     program: Option<&ElaboratedProgram>,
@@ -1052,6 +1146,7 @@ fn compare_steps<'p>(
     out: &mut Vec<Step<'p>>,
 ) {
     observed_steps(p, cmp, out);
+    covariance_steps(p, &cmp.observed, Some(cmp.model_name()), out);
     model_steps(
         p,
         compare_reads(p, program, cmp),
@@ -1074,8 +1169,20 @@ fn observed_steps<'p>(p: &'p ResolvedProgram, cmp: &ResolvedCompare, out: &mut V
     }
 }
 
-fn fit_input_steps<'p>(p: &'p ResolvedProgram, fit: &'p FitDecl, out: &mut Vec<Step<'p>>) {
-    use plumb_syntax::ast::FitClause;
+fn fit_decision_steps<'p>(p: &'p ResolvedProgram, fit: &'p FitDecl, out: &mut Vec<Step<'p>>) {
+    covariance_steps(p, &fit.observed, None, out);
+    for expr in fit_controls(fit) {
+        expr_steps(p, expr, Lexical::default(), &[], false, out);
+    }
+    judge_steps(p, &fit.judges, &[fit.parameter_name(), "chi2", "dof"], out);
+}
+
+fn fit_input_steps<'p>(
+    p: &'p ResolvedProgram,
+    fit: &'p FitDecl,
+    identity: bool,
+    out: &mut Vec<Step<'p>>,
+) {
     for path in fit.observations_with_pins() {
         if let Some(target) = resolve_global(p, &path.dotted()) {
             out.push(Step {
@@ -1085,21 +1192,8 @@ fn fit_input_steps<'p>(p: &'p ResolvedProgram, fit: &'p FitDecl, out: &mut Vec<S
             });
         }
     }
-    let lex = Lexical::default();
-    for clause in &fit.clauses {
-        match &clause.node {
-            FitClause::Free(_, Some((lo, hi))) | FitClause::Valid(_, (lo, hi)) => {
-                for expr in [lo, hi] {
-                    expr_steps(p, expr, lex, &[], true, out);
-                }
-            }
-            FitClause::Projected {
-                rounding: Some(bound),
-                ..
-            }
-            | FitClause::Defect(bound) => expr_steps(p, bound, lex, &[], true, out),
-            _ => {}
-        }
+    if !identity {
+        fit_decision_steps(p, fit, out);
     }
 }
 
@@ -1121,7 +1215,7 @@ fn obligation_steps<'p>(
     out: &mut Vec<Step<'p>>,
 ) {
     if let Some((_, fit, member)) = p.fit_target(name) {
-        fit_input_steps(p, &fit.decl, out);
+        fit_input_steps(p, &fit.decl, false, out);
         fit_output_steps(p, &fit.decl, member, out);
     } else if let Some(cmp) = p.compares.get(name) {
         compare_steps(p, program, cmp, out);
@@ -1178,6 +1272,18 @@ fn node_key(p: &ResolvedProgram, target: &Target<'_>) -> Option<String> {
     })
 }
 
+// An included systematic is a prerequisite. For data identity the artifact itself is a leaf.
+fn dependency_key(p: &ResolvedProgram, target: &Target<'_>) -> Option<String> {
+    if let Target::Artifact(a) = target
+        && p.artifacts
+            .get(*a)
+            .is_some_and(|art| !art.includes.is_empty())
+    {
+        return Some(format!("artifact:{a}"));
+    }
+    node_key(p, target)
+}
+
 fn children<'p>(
     p: &'p ResolvedProgram,
     program: Option<&ElaboratedProgram>,
@@ -1221,7 +1327,16 @@ fn children<'p>(
                     Stage::Transform { var, body } => {
                         expr_steps(p, body, none, &[&var.text], true, &mut out);
                     }
-                    Stage::Shared { along, .. } => expr_steps(p, along, none, &[], false, &mut out),
+                    Stage::Shared { nuisance, along } => {
+                        if let Some(target) = resolve_global(p, &nuisance.dotted()) {
+                            out.push(Step {
+                                target,
+                                usage: NameUse::Value,
+                                counts: false,
+                            });
+                        }
+                        expr_steps(p, along, none, &[], false, &mut out);
+                    }
                     Stage::Bounded { name, bound, along } => {
                         expr_steps(p, bound, none, &["delta", &name.text], false, &mut out);
                         expr_steps(p, along, none, &[], false, &mut out);
@@ -1250,6 +1365,12 @@ fn children<'p>(
                     }
                     Stage::Select { predicate, mode } => {
                         expr_steps(p, predicate, none, mode.predicate_locals(), false, &mut out);
+                    }
+                    Stage::Conditioned {
+                        valid_when: Some(predicate),
+                        ..
+                    } if !identity => {
+                        expr_steps(p, predicate, none, &VALIDITY_LOCALS, false, &mut out);
                     }
                     Stage::Conditioned { .. }
                     | Stage::Assuming(_)
@@ -1293,6 +1414,11 @@ fn children<'p>(
                 theory: Some(theory),
                 owner: None,
             };
+            if !identity {
+                for constraint in &theory.constraints {
+                    expr_steps(p, &constraint.predicate, lex, &[], false, &mut out);
+                }
+            }
             for expr in def.expressions() {
                 expr_steps(p, expr, lex, &params, true, &mut out);
             }
@@ -1320,7 +1446,7 @@ fn children<'p>(
                 expr_steps(p, &arm.body, lex, &binders, true, &mut out);
             }
         }
-        Target::Node(Node::Fit(o)) => fit_input_steps(p, &p.fits[o].decl, &mut out),
+        Target::Node(Node::Fit(o)) => fit_input_steps(p, &p.fits[o].decl, identity, &mut out),
         Target::Node(Node::Obligation(o)) => obligation_steps(p, program, o, &mut out),
         Target::Condition(c) => {
             let cond = &p.conditions[*c];
@@ -1361,11 +1487,20 @@ fn children<'p>(
                 });
             }
         }
+        Target::Artifact(a) if !identity => {
+            for included in &p.artifacts[*a].includes {
+                if let Some(target @ Target::Shared(_)) = resolve_global(p, &included.dotted()) {
+                    out.push(Step {
+                        target,
+                        usage: NameUse::Value,
+                        counts: false,
+                    });
+                }
+            }
+        }
         Target::Shared(s) => {
-            if let Some(n) = p.nuisances.get(*s) {
-                expr_steps(p, &n.prior, none, &[], false, &mut out);
-            } else if let Some(b) = p.bounded.get(*s) {
-                expr_steps(p, &b.bound, none, &["delta", *s], false, &mut out);
+            if let Some((expr, locals)) = shared_expression(p, s) {
+                expr_steps(p, expr, none, &locals, false, &mut out);
             }
         }
         _ => {}
@@ -1464,7 +1599,7 @@ pub fn upstreams(
             }
             continue;
         }
-        if let Some(key) = node_key(p, &step.target)
+        if let Some(key) = dependency_key(p, &step.target)
             && seen.insert(key)
         {
             todo.extend(children(p, Some(program), &step.target, false));
@@ -1478,11 +1613,70 @@ pub fn upstreams(
 /// defs and conventions.
 pub fn lineage<'p>(program: &'p ElaboratedProgram, roots: &[&str]) -> Vec<Target<'p>> {
     let p = &program.resolved;
-    let mut todo: Vec<Target<'p>> = roots
+    let todo = roots
         .iter()
         .rev()
         .filter_map(|r| resolve_global(p, r))
         .collect();
+    lineage_from(program, todo, false)
+}
+
+/// Observations used to set a decision, in addition to the data being compared. A grant
+/// attached to a model helper is not itself a `conditioned on` requirement.
+pub(crate) fn decision_inputs<'p>(
+    program: &'p ElaboratedProgram,
+    compare: &'p ResolvedCompare,
+    plan: Option<&Plan<'p>>,
+    roles: &[String],
+) -> Vec<Target<'p>> {
+    let p = &program.resolved;
+    let mut steps = Vec::new();
+    if let Some(fit) = p.fits.get(&compare.name) {
+        let fit = &fit.decl;
+        fit_decision_steps(p, fit, &mut steps);
+        if let Some(offset) = &fit.offset {
+            expr_steps(p, offset, Lexical::default(), &[], false, &mut steps);
+        }
+    } else {
+        model_expression_steps(p, compare, &mut steps);
+        compare_judge_steps(p, compare, &mut steps);
+        covariance_steps(p, &compare.observed, Some(compare.model_name()), &mut steps);
+        if let Some(plan) = plan {
+            let producers = plan.closure_producers(roles);
+            for (_, lo, hi) in crate::ledger::default_boxes_for(p, compare, plan, Some(&producers))
+            {
+                for bound in [lo, hi] {
+                    expr_steps(p, bound, Lexical::default(), &[], false, &mut steps);
+                }
+            }
+            for producer in producers {
+                let theory = match producer.owner {
+                    Owner::Bridge(_) => plan.theory,
+                    Owner::Reduction(_) => None,
+                };
+                arm_steps(p, theory, producer.arm, &mut steps);
+            }
+        }
+    }
+    let todo = steps.into_iter().rev().map(|s| s.target).collect();
+    lineage_from(program, todo, false)
+        .into_iter()
+        .filter(|t| match t {
+            Target::Node(Node::Observable(name)) => p.observables[name]
+                .stages
+                .iter()
+                .any(|s| matches!(s.node, Stage::Conditioned { .. })),
+            _ => false,
+        })
+        .collect()
+}
+
+fn lineage_from<'p>(
+    program: &'p ElaboratedProgram,
+    mut todo: Vec<Target<'p>>,
+    identity: bool,
+) -> Vec<Target<'p>> {
+    let p = &program.resolved;
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     while let Some(target) = todo.pop() {
@@ -1490,7 +1684,7 @@ pub fn lineage<'p>(program: &'p ElaboratedProgram, roots: &[&str]) -> Vec<Target
             out.push(target);
             continue;
         }
-        let Some(key) = node_key(p, &target) else {
+        let Some(key) = dependency_key(p, &target) else {
             continue;
         };
         if !seen.insert(key) {
@@ -1502,6 +1696,9 @@ pub fn lineage<'p>(program: &'p ElaboratedProgram, roots: &[&str]) -> Vec<Target
                 let compare = &p.compares[name];
                 let mut steps = Vec::new();
                 observed_steps(p, compare, &mut steps);
+                if !identity {
+                    covariance_steps(p, &compare.observed, Some(compare.model_name()), &mut steps);
+                }
                 let reads = match compare_plan(p, Some(program), compare) {
                     Some(Ok(plan)) => ModelReads::Planned(plan),
                     _ => ModelReads::Possible {
@@ -1535,7 +1732,7 @@ pub fn lineage<'p>(program: &'p ElaboratedProgram, roots: &[&str]) -> Vec<Target
                     _ => {}
                 }
                 next.extend(
-                    children(p, Some(program), other, false)
+                    children(p, Some(program), other, identity)
                         .into_iter()
                         .map(|s| s.target),
                 );
@@ -1945,7 +2142,8 @@ pub fn cross_covariance_source<'p>(
     }
     let sources = |root: &str| {
         let mut ids = BTreeSet::from([symbol_id(p, root)]);
-        for target in lineage(program, &[root]) {
+        let todo = resolve_global(p, root).into_iter().collect();
+        for target in lineage_from(program, todo, true) {
             if let Target::Node(Node::Observable(name) | Node::Fit(name)) = target {
                 ids.insert(symbol_id(p, &name));
             }

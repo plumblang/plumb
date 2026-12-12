@@ -238,6 +238,7 @@ pub fn context_sha256(prepared: &Prepared, selection: &str) -> String {
         &p.symbol_origins,
         module_imports,
         &p.audit_scope,
+        &p.audit_theory,
         &p.audit_obligation_scopes,
         &p.candidate_files,
         candidate_grants,

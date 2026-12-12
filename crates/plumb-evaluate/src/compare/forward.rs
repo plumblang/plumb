@@ -97,6 +97,11 @@ pub fn carried_ontology<'a>(
     }
 }
 
+fn fit_theory<'p>(p: &'p ResolvedProgram, compare: &ResolvedCompare) -> Option<&'p ResolvedTheory> {
+    p.fits.get(&compare.name)?;
+    p.theories.get(p.audit_theory.as_ref()?)
+}
+
 fn model_premises(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
@@ -124,6 +129,12 @@ fn model_premises(
                 .map(Path::dotted),
         );
     };
+    if p.fits.contains_key(&compare.name) {
+        if let Some(selected) = fit_theory(p, compare) {
+            theory(selected, &mut out);
+        }
+        return out;
+    }
     visit_names(&compare.model, &mut |path| {
         let d = path.dotted();
         if let Some(b) = p.bridges.get(&d) {
@@ -837,7 +848,7 @@ impl<'a> Kernel<'a> {
             let theory = match model_ref(p, self.cmp) {
                 Some(ModelRef::Theory(t)) => Some(t),
                 Some(ModelRef::Bridge(b)) => bridge_theory(p, b),
-                None => None,
+                None => fit_theory(p, self.cmp),
             };
             let grants = theory.into_iter().flat_map(|t| &t.grants).chain(
                 plan.into_iter()
@@ -883,12 +894,25 @@ impl<'a> Kernel<'a> {
         {
             return Err(refusal);
         }
-        let roots: Vec<&str> = observed.iter().map(|o| o.name.as_str()).collect();
+        let models = self.model_observables();
+        let roots: Vec<_> = observed
+            .iter()
+            .chain(&models)
+            .map(|o| o.name.as_str())
+            .collect();
+        // A prediction supplies its own model assumptions. Its calibrated inputs still
+        // have to satisfy every explicit conditioning requirement.
+        let operands = observed.iter().copied().chain(
+            models
+                .into_iter()
+                .filter(|o| o.layer != plumb_syntax::ast::Layer::Prediction),
+        );
         let mut direct_refusal = None;
         let mut direct_missing = BTreeMap::<String, BTreeSet<String>>::new();
+        let mut guarded_inputs = BTreeSet::new();
         let mut missing_bridge = false;
         let mut unusable_ambiguous_bridge = None;
-        for root in observed {
+        for root in operands {
             let roles: Vec<_> = crate::roles::observable_roles(Some(&self.prog.axes_roles), root)
                 .into_iter()
                 .flatten()
@@ -937,7 +961,16 @@ impl<'a> Kernel<'a> {
             } else {
                 BTreeSet::new()
             };
-            let lineage = lineage(self.prog, &[&root.name]);
+            let mut lineage = lineage(self.prog, &[&root.name]);
+            for input in crate::graph::decision_inputs(self.prog, self.cmp, selected_plan, &roles) {
+                if let Target::Node(Node::Observable(name)) = &input
+                    && !roots.contains(&name.as_str())
+                    && !Self::validity_premises(&p.observables[name]).is_empty()
+                {
+                    guarded_inputs.insert(name.clone());
+                }
+                lineage.push(input);
+            }
             let local = if let Some(model) = model
                 && local_plan.is_some()
                 && usable_plan.is_none()
@@ -1110,7 +1143,14 @@ impl<'a> Kernel<'a> {
                 Err(Halt::Blocked(RefusalReason::MissingBridge, None, detail))
             }
             refusal => refusal.map_or(Ok(()), Err),
+        }?;
+        if !guarded_inputs.is_empty() {
+            let ctx = self.comparison_context();
+            for name in guarded_inputs {
+                self.check_input_validity(&ctx, &p.observables[&name])?;
+            }
         }
+        Ok(())
     }
 
     pub(super) fn resolve_model(
@@ -3221,10 +3261,14 @@ impl<'a> Kernel<'a> {
             if Self::validity_premises(upstream).is_empty() {
                 continue;
             }
-            let urun = self.forward(ctx, upstream, true)?;
-            self.check_validity(ctx, upstream, &urun, None, true)?;
+            self.check_input_validity(ctx, upstream)?;
         }
         Ok(())
+    }
+
+    fn check_input_validity(&mut self, ctx: &Ctx<'_>, upstream: &'a ResolvedObservable) -> Run<()> {
+        let run = self.forward(ctx, upstream, true)?;
+        self.check_validity(ctx, upstream, &run, None, true)
     }
 
     pub(super) fn check_validity(

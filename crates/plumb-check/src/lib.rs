@@ -435,6 +435,7 @@ impl Prepared {
         }
         check_witness_values_and_bounds(program, Some(audit), &witness, &BTreeMap::new())?;
         self.plan = obligation_plan(program);
+        assign_fit_scopes(&mut program.resolved, &self.plan);
         Ok(())
     }
 
@@ -849,7 +850,7 @@ impl ParsedProgram {
         }
 
         let mut def_dims = DefDimensions::new();
-        let (elaborated, mut elab_diags) =
+        let (mut elaborated, mut elab_diags) =
             elaborate_with_dims(resolved, all_sources, store, &mut def_dims);
         diagnostics.extend(plumb_evaluate::compare::check_emissions(&elaborated));
         diagnostics.extend(plumb_evaluate::roles::check_variant_relaxations(
@@ -863,9 +864,11 @@ impl ParsedProgram {
         }
 
         check_witness(&elaborated, audit, &witness, &fixed)?;
+        let plan = obligation_plan(&elaborated);
+        assign_fit_scopes(&mut elaborated.resolved, &plan);
         Ok(Prepared {
             def_dims,
-            plan: obligation_plan(&elaborated),
+            plan,
             entry_files: entry_modules
                 .iter()
                 .flat_map(|module| module.items.iter().map(|item| item.span.file))
@@ -1056,7 +1059,6 @@ pub fn check_with_memo(
             &findings,
             &routed,
             &memo,
-            &factors,
             evidence,
             seeds,
             replays,
@@ -1199,7 +1201,9 @@ pub(crate) fn evaluate_with_discharged_premises(
     memo: &ComparisonMemo,
     factors: &plumb_evaluate::compare::Factors,
 ) -> Finding {
-    let proved = discharged_premises(elaborated, compare, findings);
+    let proved = discharged_premises(elaborated, findings, || {
+        plumb_evaluate::ledger::collect_compare_ledger(elaborated, compare)
+    });
     evaluate_compare_with_memo(elaborated, compare, memo, factors, Some(findings), &proved)
 }
 
@@ -1209,29 +1213,58 @@ pub(crate) fn with_discharged_premises<'a>(
     compare: &'a plumb_syntax::ir::ResolvedCompare,
     findings: &BTreeMap<String, Finding>,
 ) -> std::borrow::Cow<'a, plumb_syntax::ir::ResolvedCompare> {
-    let proved = discharged_premises(elaborated, compare, findings);
+    let proved = discharged_premises(elaborated, findings, || {
+        plumb_evaluate::ledger::collect_compare_ledger(elaborated, compare)
+    });
     if proved.is_empty() {
         return std::borrow::Cow::Borrowed(compare);
     }
-    let p = &elaborated.resolved;
     let mut compare = compare.clone();
-    compare.judges.push(plumb_syntax::span::Spanned {
+    compare
+        .judges
+        .push(proof_grants(&elaborated.resolved, &proved, compare.span));
+    std::borrow::Cow::Owned(compare)
+}
+
+fn proof_grants(
+    p: &ResolvedProgram,
+    proved: &[String],
+    span: plumb_syntax::span::Span,
+) -> Spanned<plumb_syntax::ast::Judge> {
+    Spanned {
         node: plumb_syntax::ast::Judge::Assuming(
             proved
                 .iter()
                 .map(|id| plumb_syntax::ast::Path::named(id, p.assumptions[id].name_span))
                 .collect(),
         ),
-        span: compare.span,
-    });
-    std::borrow::Cow::Owned(compare)
+        span,
+    }
 }
 
-/// Library mathematical premises of a comparison whose discharging claims passed.
+fn evaluate_fit_with_discharged_premises(
+    elaborated: &ElaboratedProgram,
+    fit: &plumb_syntax::ir::ResolvedFit,
+    findings: &BTreeMap<String, Finding>,
+    memo: &ComparisonMemo,
+    factors: &mut plumb_evaluate::compare::Factors,
+) -> Finding {
+    let proved = discharged_premises(elaborated, findings, || {
+        own_obligation_ledger(elaborated, &fit.decl.name.text)
+    });
+    let mut fit = std::borrow::Cow::Borrowed(fit);
+    if !proved.is_empty() {
+        let grant = proof_grants(&elaborated.resolved, &proved, fit.span);
+        fit.to_mut().decl.judges.push(grant);
+    }
+    plumb_evaluate::compare::evaluate_fit(elaborated, &fit, memo.certificates, factors)
+}
+
+/// Library mathematical premises of an obligation whose discharging claims passed.
 fn discharged_premises(
     elaborated: &ElaboratedProgram,
-    compare: &plumb_syntax::ir::ResolvedCompare,
     findings: &BTreeMap<String, Finding>,
+    ledger: impl FnOnce() -> AssumptionLedger,
 ) -> Vec<String> {
     let p = &elaborated.resolved;
     if p.audit_scope.is_some()
@@ -1239,7 +1272,7 @@ fn discharged_premises(
             .values()
             .any(|a| a.discharging_claim().is_some())
     {
-        plumb_evaluate::ledger::collect_compare_ledger(elaborated, compare)
+        ledger()
             .assumptions
             .keys()
             .filter_map(|id| {
@@ -1371,7 +1404,7 @@ pub fn evaluate_obligations(
                 evaluate_claim(elaborated, claim)
             }
         } else if let Some(fit) = elaborated.resolved.fits.get(name) {
-            plumb_evaluate::compare::evaluate_fit(elaborated, fit, memo.certificates, factors)
+            evaluate_fit_with_discharged_premises(elaborated, fit, &findings, memo, factors)
         } else if let Some(compare) = elaborated.resolved.compares.get(name) {
             audit::evaluate_block(elaborated, compare, &findings, memo, factors, routed)
         } else {
@@ -1510,6 +1543,34 @@ pub fn obligation_plan(
     elaborated: &ElaboratedProgram,
 ) -> (Vec<String>, BTreeMap<String, Vec<String>>) {
     plan_for(elaborated, &elaborated.resolved.entry_obligations)
+}
+
+// A projected fit need not be named by a scope entry. Its single result must have
+// authority in every scope that consumes it, including through other fits' pins.
+fn assign_fit_scopes(p: &mut ResolvedProgram, (order, deps): &ObligationPlan) {
+    if p.audit_scope.is_none() || p.fits.is_empty() || p.active_scopes().nth(1).is_none() {
+        return;
+    }
+    let mut users = BTreeMap::<String, BTreeSet<String>>::new();
+    for scope in p.active_scopes() {
+        for (id, _) in scope.dependencies() {
+            users.entry(id).or_default().insert(scope.name.clone());
+        }
+    }
+    for id in order.iter().rev() {
+        let Some(scopes) = users.remove(id) else {
+            continue;
+        };
+        for dep in &deps[id] {
+            users
+                .entry(dep.clone())
+                .or_default()
+                .extend(scopes.iter().cloned());
+        }
+        if p.fits.contains_key(id) {
+            p.audit_obligation_scopes.insert(id.clone(), scopes);
+        }
+    }
 }
 
 fn predecessors(

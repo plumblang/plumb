@@ -1339,6 +1339,8 @@ pub struct ResolvedOpen {
 pub struct ResolvedProgram {
     pub backend_point: bool,
     pub audit_scope: Option<String>,
+    /// Also selects the grants for named fits, which have a design matrix as their model.
+    pub audit_theory: Option<String>,
     pub audit_obligation_scopes: BTreeMap<String, BTreeSet<String>>,
     pub candidate_files: BTreeSet<crate::span::FileId>,
     /// Grant sites in the audit candidate, recorded before theory inheritance and import rewrites.
@@ -1462,6 +1464,7 @@ impl ResolvedProgram {
         let Self {
             backend_point: _,
             audit_scope: _,
+            audit_theory: _,
             audit_obligation_scopes: _,
             candidate_files: _,
             candidate_grants: _,
@@ -1540,6 +1543,7 @@ impl ResolvedProgram {
         let Self {
             backend_point: _,
             audit_scope: _,
+            audit_theory: _,
             audit_obligation_scopes: _,
             candidate_files: _,
             candidate_grants: _,

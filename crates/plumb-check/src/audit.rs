@@ -1326,6 +1326,7 @@ impl Audit<'_> {
         fixed: &BTreeMap<String, Expr>,
     ) -> Vec<Diagnostic> {
         p.audit_scope = Some(self.scope.to_owned());
+        p.audit_theory = Some(self.theory.to_owned());
         let scope = &p.scopes[self.scope];
         let Some(theory) = p.theories.get(self.theory) else {
             return vec![diagnostic(

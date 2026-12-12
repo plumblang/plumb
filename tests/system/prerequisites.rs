@@ -154,3 +154,520 @@ scope ordered { check calibrated check gated after calibrated }
     checked.assert_assumptions("gated", &["stat.hold"]);
     checked.assert_assumptions("plain", &[]);
 }
+
+const CALIBRATION: &str = r#"
+assumption ontology.instrument: PhysicalOntology "Sensor law."
+assumption stat.hold: StatisticalModel "Condition on the calibration centre."
+assumption stat.local: StatisticalModel "Local reduction."
+def reading = 4
+inference anchor: lab.signal = reading +- 1 {
+  conditioned on instrument requires ontology.instrument
+}
+def nominal = reading fixed from anchor assuming stat.hold
+def limit = nominal
+"#;
+
+fn assert_missing(report: &Report, name: &str) {
+    let finding = &report.findings[name];
+    assert!(
+        matches!(
+            &finding.disposition,
+            Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(id), .. }
+                if id == "ontology.instrument"
+        ),
+        "{finding:?}"
+    );
+    assert!(finding.assumptions.contains("ontology.instrument"));
+    assert!(finding.assumptions.contains("stat.hold"));
+    assert_eq!(
+        finding.measures.get("conditioning.missing.anchor"),
+        Some(&"ontology.instrument".into()),
+        "{finding:?}"
+    );
+    assert!(!finding.measures.keys().any(|key| key.starts_with("chi2")));
+}
+
+#[test]
+fn shared_and_local_scales_have_the_same_conditioning_on_either_side() {
+    let names = [
+        "local_noise",
+        "scaled",
+        "response",
+        "shared_box",
+        "local_box",
+        "guarded",
+    ];
+    let comparisons = names.iter().map(|name| format!(
+        "compare left_{name}: {name} ~ raw assuming stat.local accept chi2 <= 9 by bounded_gaussian\n\
+         compare right_{name}: raw ~ {name} assuming stat.local accept chi2 <= 9 by bounded_gaussian\n"
+    )).collect::<String>();
+    let checked = lab(&format!(r#"
+{CALIBRATION}
+nuisance gain: Dimensionless ~ gaussian(sigma = limit)
+nuisance unit_gain: Dimensionless ~ gaussian(sigma = 1)
+bounded drift: abs(delta) <= limit
+inference local_noise: lab.signal {{ value 6 noise gaussian(sigma = limit) }}
+inference scaled: lab.signal {{ value 6 shared gain along 1 noise gaussian(sigma = 1) }}
+inference response: lab.signal {{ value 6 shared unit_gain along limit noise gaussian(sigma = 1) }}
+inference shared_box: lab.signal {{ value 6 shared drift along 1 noise gaussian(sigma = 1) }}
+inference local_box: lab.signal {{ value 6 bounded local: abs(delta) <= limit along 1 noise gaussian(sigma = 1) }}
+inference guarded: lab.signal = 4 +- 1 {{
+  conditioned on local_fit requires stat.local valid when predicted <= limit
+}}
+theory zero {{ predict lab.signal = 0 }}
+compare granted: scaled ~ zero assuming ontology.instrument accept chi2 <= 9 by gaussian_ldlt
+compare conflict_control: scaled ~ zero assuming ontology.instrument accept chi2 <= 1 by gaussian_ldlt
+compare granted_box: shared_box ~ zero assuming ontology.instrument accept chi2 <= 9 by bounded_gaussian
+compare local_control: local_box ~ zero assuming ontology.instrument accept chi2 <= 9 by bounded_gaussian
+{comparisons}
+"#))
+    .check();
+    checked.assert_clean();
+    for obs in names {
+        for side in ["left", "right"] {
+            assert_missing(&checked.report, &format!("{side}_{obs}"));
+        }
+    }
+    checked.assert_class("granted", "compared");
+    checked.assert_measure("granted", "chi2", rat(36, 17));
+    checked.assert_class("conflict_control", "conflict");
+    for id in ["granted_box", "local_control"] {
+        checked.assert_class(id, "systematics_limited");
+    }
+}
+
+#[test]
+fn a_covariance_including_a_nuisance_inherits_its_prerequisites_once() {
+    let digest = crate::support::fixtures::sha256_hex(&axis("raw"));
+    let data = serde_json::json!({
+        "schema_version": "plumb.table/v1", "id": "signals", "axis_manifest_sha256": digest,
+        "columns": ["v"], "rows": [{"label": "raw", "values": {"v": "6"}}]
+    });
+    let covariance = serde_json::json!({
+        "schema_version": "plumb.matrix/v1", "id": "covariance", "axis_manifest_sha256": digest,
+        "includes": ["gain"], "labels": ["raw"], "entries": [["17"]]
+    });
+    let checked = lab(&format!(
+        r#"
+{CALIBRATION}
+nuisance gain: Dimensionless ~ gaussian(sigma = limit)
+artifact signals: Table from "signals.json" axes rows_axis rows 1
+artifact covariance: Matrix from "covariance.json" axes rows_axis includes gain
+inference datum: Vector[rows_axis, Dimensionless] {{
+  value signals["v"]
+  noise gaussian(cov = covariance)
+}}
+theory zero {{ predict lab.signal = 0 }}
+compare missing: datum ~ zero accept chi2 <= 9 by gaussian_ldlt
+compare granted: datum ~ zero assuming ontology.instrument accept chi2 <= 9 by gaussian_ldlt
+"#
+    ))
+    .with_artifact("signals", serde_json::to_vec(&data).unwrap())
+    .with_artifact("covariance", serde_json::to_vec(&covariance).unwrap())
+    .check();
+    checked.assert_clean();
+    assert_missing(&checked.report, "missing");
+    checked.assert_class("granted", "compared");
+    checked.assert_measure("granted", "chi2", rat(36, 17));
+}
+
+#[test]
+fn a_common_noise_scale_is_not_an_additional_measured_centre() {
+    let checked = lab(&format!(
+        r#"
+{CALIBRATION}
+nuisance drift: Dimensionless ~ gaussian(sigma = limit)
+inference one: lab.signal {{ value 2 shared drift along 1 noise gaussian(sigma = 1) }}
+inference two: lab.signal {{ value 6 shared drift along 1 noise gaussian(sigma = 1) }}
+compare missing: one ~ two accept chi2 <= 9 by gaussian_ldlt
+compare difference: one ~ two assuming ontology.instrument accept chi2 <= 9 by gaussian_ldlt
+"#
+    ))
+    .check();
+    checked.assert_clean();
+    assert_missing(&checked.report, "missing");
+    checked.assert_class("difference", "compared");
+    checked.assert_measure("difference", "chi2", rat(8, 1));
+}
+
+#[test]
+fn a_fit_checks_its_decision_inputs_before_scoring_or_emitting() {
+    let checked = lab(&format!(
+        r#"
+{CALIBRATION}
+fit accepted: raw ~ linear(design) as coords
+  emit (value_out: lab.signal = coords["p"])
+  accept coords["p"] <= limit by validated_gls
+fit rejected: raw ~ linear(design)
+  accept q["p"] > limit by validated_gls
+fit indirect: raw ~ linear(design)
+  accept chi2 <= limit by validated_gls
+fit validity: raw ~ linear(design)
+  valid p in [-1, limit] by validated_gls
+fit lower_bound: raw ~ linear(design)
+  valid p in [-limit, 1] by validated_gls
+fit likelihood: raw ~ linear(design)
+  emit (value_out: lab.signal = q["p"])
+  defect <= limit by validated_gls
+fit adjusted: raw ~ linear(design) + limit
+  by validated_gls
+fit authorized: raw ~ linear(design) as coords
+  emit (value_out: lab.signal = coords["p"])
+  assuming ontology.instrument accept coords["p"] <= limit by validated_gls
+fit genuine: raw ~ linear(design)
+  assuming ontology.instrument accept q["p"] > limit by validated_gls
+theory trial {{ predict lab.signal = 0 }}
+compare withheld: accepted.value_out ~ trial by gaussian_ldlt
+compare revoked: authorized.value_out ~ trial by gaussian_ldlt
+compare granted: authorized.value_out ~ trial assuming ontology.instrument by gaussian_ldlt
+"#
+    ))
+    .check();
+    checked.assert_clean();
+    for fit in [
+        "accepted",
+        "rejected",
+        "indirect",
+        "validity",
+        "lower_bound",
+        "likelihood",
+        "adjusted",
+    ] {
+        assert_missing(&checked.report, fit);
+        assert!(!checked.report.emitted.contains_key(fit));
+    }
+    assert!(!checked.report.emitted.contains_key("accepted.value_out"));
+    checked.assert_blocked_by("withheld", RefusalReason::BlockedByUpstream, "accepted");
+    checked.assert_class("authorized", "compared");
+    checked.assert_class("genuine", "conflict");
+    checked.assert_blocked_by(
+        "revoked",
+        RefusalReason::IncompatibleConditioning,
+        "ontology.instrument",
+    );
+    checked.assert_class("granted", "compared");
+}
+
+#[test]
+fn fit_thresholds_use_only_the_selected_theory_and_the_scopes_authority() {
+    for (allow, grant, authorized) in [
+        ("", "", false),
+        ("allow ontology.instrument", "", false),
+        ("", "assume ontology.instrument", false),
+        (
+            "allow ontology.instrument",
+            "assume ontology.instrument",
+            true,
+        ),
+    ] {
+        for (op, expected) in [("<=", "compared"), (">", "conflict")] {
+            let inputs = lab(&format!(
+                r#"
+{CALIBRATION}
+fit estimate: raw ~ linear(design)
+  emit (result: lab.signal = q["p"])
+  accept q["p"] {op} limit by validated_gls
+scope frozen {{ {allow} check estimate }}
+"#
+            ));
+            let report = audit(
+                &inputs,
+                &format!(
+                    "theory unused {{ assume ontology.instrument predict lab.signal = 0 }}\ntheory trial {{ {grant} predict lab.signal = 0 }}"
+                ),
+            );
+            if authorized {
+                assert_eq!(
+                    report.findings["estimate"].disposition.class_key(),
+                    expected
+                );
+                assert_eq!(report.emitted.contains_key("estimate.result"), op == "<=");
+            } else {
+                assert_missing(&report, "estimate");
+                assert_eq!(
+                    report.audit_summary.unwrap().status,
+                    AuditStatus::Incomplete
+                );
+                assert!(report.emitted.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fit_used_only_in_a_companion_scope_uses_that_scopes_grants() {
+    for (primary, companion, permitted) in [
+        ("", "allow ontology.instrument", true),
+        ("allow ontology.instrument", "", false),
+    ] {
+        let inputs = lab(&format!(
+            r#"
+{CALIBRATION}
+fit estimate: raw ~ linear(design)
+  emit (result: lab.signal = q["p"])
+  accept q["p"] <= limit by validated_gls
+measurement separate: lab.signal = 1 +- 1
+scope frozen {{ share witness with external {primary} check control: separate accept chi2 <= 9 }}
+scope external {{ {companion} check result: estimate.result accept chi2 <= 9 }}
+"#
+        ));
+        let report = audit(
+            &inputs,
+            "theory trial { assume ontology.instrument predict lab.signal = 0 }",
+        );
+        assert_eq!(
+            report.emitted.contains_key("estimate.result"),
+            permitted,
+            "{:?}",
+            report.findings
+        );
+        assert_eq!(
+            report.findings["external::result"].disposition.class_key(),
+            if permitted { "compared" } else { "blocked" }
+        );
+    }
+}
+
+#[test]
+fn a_baseline_must_qualify_for_a_fit_before_it_can_expose_a_conflict() {
+    for (baseline_grant, eligible) in [("", false), ("assume ontology.instrument", true)] {
+        let inputs = lab(&format!(
+            r#"
+{CALIBRATION}
+fit estimate: raw ~ linear(design)
+  accept q["p"] <= limit by validated_gls
+measurement separate: lab.signal = 4 +- 1
+theory reference {{ {baseline_grant} predict lab.signal = 0 }}
+scope frozen {{
+  baseline reference
+  allow ontology.instrument
+  check estimate
+  check result: separate accept chi2 <= 1 after estimate
+}}
+"#
+        ));
+        let report = audit(
+            &inputs,
+            "theory trial extends reference { assume ontology.instrument x in [0, 8] predict lab.signal = x }",
+        );
+        for id in ["estimate", "frozen::result"] {
+            let finding = &report.findings[id];
+            assert_eq!(
+                finding.disposition.class_key(),
+                "compared",
+                "baseline grant {eligible}, {id}: {:?}",
+                finding.disposition
+            );
+        }
+        let summary = report.audit_summary.unwrap();
+        if eligible {
+            assert_eq!(summary.status, AuditStatus::Accommodation);
+            assert_eq!(summary.accommodation.unwrap().conflict_core, ["separate"]);
+        } else {
+            assert_eq!(summary.status, AuditStatus::Unresolved);
+            assert!(summary.accommodation.is_none());
+        }
+    }
+}
+
+#[test]
+fn comparison_controls_and_selected_predictions_cannot_hide_a_held_calibration() {
+    let checked = lab(&format!(r#"
+{CALIBRATION}
+theory trial {{ x in [0, 5] predict lab.signal = x }}
+theory held {{ predict lab.signal = limit }}
+theory boxed {{ x in [0, limit] predict lab.signal = x }}
+bounded systematic: abs(delta) <= limit
+theory shifted {{ predict lab.signal = 5 shared systematic along 1 }}
+compare cut: raw ~ trial at x = 1 accept chi2 <= limit by gaussian_ldlt
+compare at_point: raw ~ trial at x = limit accept chi2 <= 9 by gaussian_ldlt
+compare at_box: raw ~ trial at x in [0, limit] accept chi2 <= 9 by consistency_graph
+compare default_box: raw ~ boxed accept chi2 <= 9 by consistency_graph
+compare via_prediction: raw ~ held accept chi2 <= 9 by gaussian_ldlt
+compare via_shift: raw ~ shifted accept chi2 <= 9 by bounded_gaussian
+compare with_witness: raw ~ trial witness x = limit accept chi2 <= 9 by consistency_graph
+compare consent: raw ~ trial at x = limit assuming ontology.instrument accept chi2 <= 9 by gaussian_ldlt
+compare bound_control: raw ~ boxed at x in [0, 5] accept chi2 <= 9 by consistency_graph
+"#))
+    .check();
+    checked.assert_clean();
+    for id in [
+        "cut",
+        "at_point",
+        "at_box",
+        "default_box",
+        "via_prediction",
+        "via_shift",
+        "with_witness",
+    ] {
+        assert_missing(&checked.report, id);
+    }
+    checked.assert_class("consent", "conflict");
+    checked.assert_class("bound_control", "compared");
+    assert!(
+        !checked
+            .finding("bound_control")
+            .assumptions
+            .contains("stat.hold")
+    );
+}
+
+#[test]
+fn a_covariance_scale_needs_its_premises_but_does_not_add_a_third_observation() {
+    let checked = lab(&format!(
+        r#"
+{CALIBRATION}
+measurement other: lab.signal = 5 +- 1
+correlated pair: raw, other cov (limit / 8) assuming stat.local
+correlated separate: raw, anchor cov 0.25
+nuisance gain: Dimensionless ~ gaussian(sigma = limit)
+inference calibrated: lab.signal {{ value 6 shared gain along 1 noise gaussian(sigma = 1) }}
+compare missing: raw ~ other accept chi2 <= 9 by gaussian_ldlt
+compare reversed: other ~ raw accept chi2 <= 9 by gaussian_ldlt
+compare granted: raw ~ other assuming ontology.instrument accept chi2 <= 9 by gaussian_ldlt
+compare scale_only: calibrated ~ raw assuming ontology.instrument accept chi2 <= 9 by gaussian_ldlt
+"#
+    ))
+    .check();
+    checked.assert_clean();
+    for id in ["missing", "reversed"] {
+        assert_missing(&checked.report, id);
+    }
+    checked.assert_class("granted", "conflict");
+    checked.assert_measure("granted", "chi2", rat(25, 1));
+    checked.assert_class("scale_only", "compared");
+    checked.assert_measure("scale_only", "chi2", rat(2, 1));
+}
+
+#[test]
+fn a_grant_does_not_certify_an_invalid_calibration_used_for_a_decision() {
+    for (op, valid) in [("<", false), ("<=", true)] {
+        let calibration = CALIBRATION.replace(
+            "requires ontology.instrument",
+            &format!("requires ontology.instrument valid when fiducial {op} 4"),
+        );
+        let checked = lab(&format!(
+            r#"
+{calibration}
+fit decision: raw ~ linear(design)
+  emit (result: lab.signal = q["p"])
+  assuming ontology.instrument accept q["p"] <= limit by validated_gls
+theory trial {{ predict lab.signal = 1 }}
+compare point: raw ~ trial assuming ontology.instrument accept chi2 <= limit by gaussian_ldlt
+compare graph: raw ~ trial assuming ontology.instrument accept chi2 <= limit by consistency_graph
+"#
+        ))
+        .check();
+        checked.assert_clean();
+        for id in ["decision", "point", "graph"] {
+            if valid {
+                checked.assert_class(id, "compared");
+            } else {
+                checked.assert_blocked_by(id, RefusalReason::DomainViolation, "anchor");
+            }
+        }
+        assert_eq!(
+            checked.report.emitted.contains_key("decision.result"),
+            valid
+        );
+    }
+}
+
+#[test]
+fn a_conditioning_proof_supplied_by_the_referee_also_covers_fit_thresholds() {
+    let calibration = CALIBRATION
+        .replace("ontology.instrument", "math.unit")
+        .replace(
+            "PhysicalOntology \"Sensor law.\"",
+            "MathematicalPremise \"One equals one.\" states 1 == 1",
+        );
+    let inputs = lab(&format!(
+        r#"
+{calibration}
+claim unit: 1 == 1 discharges math.unit by exact_rational
+fit estimate: raw ~ linear(design)
+  emit (result: lab.signal = q["p"])
+  accept q["p"] <= limit by validated_gls
+scope frozen {{ check estimate check result: estimate.result accept chi2 <= 9 }}
+"#
+    ));
+    let report = audit(&inputs, "theory trial { predict lab.signal = 0 }");
+    for id in ["estimate", "frozen::result"] {
+        let finding = &report.findings[id];
+        assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+        let premise = &finding.assumptions.assumptions["math.unit"];
+        assert_eq!(premise.discharged_by.as_ref().unwrap().claim, "unit");
+    }
+}
+
+#[test]
+fn a_prediction_keeps_its_own_ontology_and_checks_its_calibration() {
+    let checked = lab(&format!(
+        r#"
+{CALIBRATION}
+assumption ontology.law: PhysicalOntology "Prediction model."
+theory law {{ assume ontology.law def central = 2 }}
+prediction tabulated: lab.signal {{
+  value law.central
+  assuming ontology.law
+  derived from law
+}}
+prediction variation: lab.signal {{ value law.central derived from tabulated }}
+prediction calibrated: lab.signal {{ value limit derived from tabulated }}
+compare direct: raw ~ variation accept chi2 <= 9 by gaussian_ldlt
+compare missing: raw ~ calibrated accept chi2 <= 9 by gaussian_ldlt
+compare granted: raw ~ calibrated assuming ontology.instrument accept chi2 <= 9 by gaussian_ldlt
+"#
+    ))
+    .check();
+    checked.assert_clean();
+    checked.assert_class("direct", "compared");
+    checked.assert_assumptions("direct", &["ontology.law"]);
+    assert_missing(&checked.report, "missing");
+    checked.assert_class("granted", "conflict");
+    checked.assert_measure("granted", "chi2", rat(16, 1));
+}
+
+#[test]
+fn the_prediction_using_the_calibration_must_supply_its_own_grant() {
+    for (first, second, granted) in [
+        ("assuming ontology.instrument", "", true),
+        ("", "assuming ontology.instrument", false),
+    ] {
+        let checked = lab(&format!(
+            r#"
+{CALIBRATION}
+role lab.other: Dimensionless
+measurement second: lab.other = 0 +- 1
+theory trial {{
+  predict lab.signal = limit {first}
+  predict lab.other = 0 {second}
+}}
+theory boxed {{
+  x in [0, limit]
+  predict lab.signal = x {first}
+  predict lab.other = 0 {second}
+}}
+compare point: raw, second ~ trial accept chi2 <= 25 by gaussian_ldlt
+compare box_fit: raw, second ~ boxed accept chi2 <= 25 by consistency_graph
+compare independent: second ~ trial accept chi2 <= 25 by gaussian_ldlt
+"#
+        ))
+        .check();
+        checked.assert_clean();
+        checked.assert_class("independent", "compared");
+        assert!(
+            !checked
+                .finding("independent")
+                .assumptions
+                .contains("stat.hold")
+        );
+        for id in ["point", "box_fit"] {
+            if granted {
+                checked.assert_class(id, "compared");
+            } else {
+                assert_missing(&checked.report, id);
+            }
+        }
+    }
+}

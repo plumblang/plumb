@@ -788,10 +788,10 @@ fn baseline_conflict_core(
     baseline: &ResolvedTheory,
     findings: &BTreeMap<String, Finding>,
     memo: &ComparisonMemo,
-    factors: &Factors,
 ) -> CoreMembership {
     let mut replay = program.clone();
     let p = &mut replay.resolved;
+    p.audit_theory = Some(baseline.name.clone());
     let block_ids: BTreeSet<_> = p.active_scopes().flat_map(scope_blocks).collect();
     for id in &block_ids {
         // Refit the baseline on the same observations and cuts the candidate faced.
@@ -804,20 +804,38 @@ fn baseline_conflict_core(
             .judges
             .retain(|judge| matches!(judge.node, Judge::Accept(_)));
     }
+    let plan = super::obligation_plan(&replay);
+    super::assign_fit_scopes(&mut replay.resolved, &plan);
     let program = &replay;
     let p = &program.resolved;
-    let (order, deps) = super::obligation_plan(program);
+    let (order, deps) = plan;
     let mut blocks = BTreeMap::new();
     let mut evaluated = BTreeMap::new();
     let mut core = CoreMembership::default();
+    // Fit eligibility can depend on a grant the baseline and the candidate do not share.
+    let mut factors = Factors::new();
     for id in order {
         let (upstream, blocker) =
-            super::upstream_evidence(program, &id, None, factors, &deps[&id], &evaluated);
+            super::upstream_evidence(program, &id, None, &factors, &deps[&id], &evaluated);
         if let Some(blocker) = blocker {
             if block_ids.contains(&id) {
                 core.mark_possible(&[&p.compares[&id]]);
             }
             evaluated.insert(id.clone(), super::blocked_upstream(&id, upstream, blocker));
+            continue;
+        }
+        if let Some(fit) = p.fits.get(&id) {
+            let mut finding = super::evaluate_fit_with_discharged_premises(
+                program,
+                fit,
+                &evaluated,
+                memo,
+                &mut factors,
+            );
+            finding.assumptions.extend_from(&upstream);
+            super::record_discharges(program, &evaluated, &mut finding.assumptions);
+            super::record_fit_evidence(program, &fit.decl, &evaluated, &upstream, &mut factors);
+            evaluated.insert(id, finding);
             continue;
         }
         if !block_ids.contains(&id) {
@@ -829,7 +847,7 @@ fn baseline_conflict_core(
             continue;
         }
         let compare = &p.compares[&id];
-        let mut finding = evaluate_routed_block(program, compare, &evaluated, memo, factors);
+        let mut finding = evaluate_routed_block(program, compare, &evaluated, memo, &factors);
         if jointly_eligible(&finding)
             && !matches!(
                 finding.disposition,
@@ -848,6 +866,7 @@ fn baseline_conflict_core(
         finding.assumptions.extend_from(&upstream);
         evaluated.insert(id, finding);
     }
+    let factors = &factors;
     let conflict = |f: &Finding| {
         matches!(
             f.disposition,
@@ -942,7 +961,6 @@ pub(super) fn summarize(
     findings: &BTreeMap<String, Finding>,
     routed: &Routed,
     memo: &ComparisonMemo,
-    factors: &Factors,
     evidence: &LeanEvidence,
     seeds: &crate::module_cache::Seeds,
     replays: &ReplaySession,
@@ -1038,11 +1056,13 @@ pub(super) fn summarize(
         })
         .map(|base| {
             let mut replay = program.clone();
+            replay.resolved.audit_theory = Some(base.name.clone());
             for id in p.active_scopes().flat_map(scope_blocks) {
                 let compare = baseline_block(&p.compares[&id], base);
                 replay.resolved.compares.insert(id, compare);
             }
             let plan = super::plan_for(&replay, &super::audit::scope_obligations(&replay.resolved));
+            super::assign_fit_scopes(&mut replay.resolved, &plan);
             // Pricing reads only the routes and the discharging claims, so a block no scheduled
             // obligation consumes stops at its supersession decision.
             let predecessors = route_predecessors(&replay);
@@ -1064,6 +1084,12 @@ pub(super) fn summarize(
                 .flat_map(scope_blocks)
                 .filter(|id| !replay.resolved.backend_point && !consumed.contains(id))
                 .collect();
+            let fresh = crate::module_cache::Seeds::default();
+            let seeds = if plan.0.iter().any(|id| p.fits.contains_key(id)) {
+                &fresh
+            } else {
+                seeds
+            };
             let (replayed, routes) = replays.replay(
                 &replay,
                 &plan,
@@ -1304,7 +1330,7 @@ pub(super) fn summarize(
         routed,
         theory,
         baselines().map(|base| (base, added_parameters(Some(base)))),
-        |base| baseline_conflict_core(program, routed, scope, base, findings, memo, factors),
+        |base| baseline_conflict_core(program, routed, scope, base, findings, memo),
     );
     let unused = !unused_parameters.is_empty()
         && assessed.iter().any(|f| {
