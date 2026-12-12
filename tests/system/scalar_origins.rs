@@ -1058,3 +1058,76 @@ compare cancelled: difference ~ trial accept chi2 <= 9 by gaussian_ldlt
         circular(&report.findings[name]);
     }
 }
+
+#[test]
+fn shared_fixed_zero_points_do_not_hide_reuse_of_an_exposure() {
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+def bias = 1
+measurement zero_point: lab.signal = bias +- 2
+assumption stat.zero: StatisticalModel "Condition on the independent zero point."
+def zero = bias fixed from zero_point assuming stat.zero
+def signal = 3
+def supplied = signal + zero
+inference exposure: lab.signal = supplied +- 1
+assumption stat.hold: StatisticalModel "Hold the central value of this exposure."
+def nominal = supplied fixed from exposure assuming stat.hold
+measurement other: lab.signal = 4 +- 1
+def repeated = signal + zero
+inference duplicate: lab.signal = repeated +- 1 { derived from exposure }
+def different = 3
+def separate = different + zero
+inference independent: lab.signal = separate +- 1
+inference wrong: lab.signal { value duplicate + (other - nominal) }
+inference residual: lab.signal { value duplicate - nominal }
+inference propagated: lab.signal { value exposure + (other - exposure) }
+inference conditional: lab.signal { value independent + (other - nominal) }
+theory trial { predict lab.signal = 0 }
+compare full: propagated ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare holdout: conditional ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare reuse: wrong ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare canceled: residual ~ trial accept chi2 <= 9 by gaussian_ldlt
+"#,
+    );
+    circular(&report.findings["reuse"]);
+    circular(&report.findings["canceled"]);
+    for (name, status, score) in [("full", "conflict", "16"), ("holdout", "compared", "8")] {
+        let f = &report.findings[name];
+        assert_eq!(f.disposition.class_key(), status, "{f:?}");
+        assert_eq!(f.measures["chi2"], score);
+        assert!(f.assumptions.contains("stat.zero"));
+    }
+}
+
+#[test]
+fn holding_the_same_external_reference_does_not_duplicate_two_distinct_observations() {
+    let report = evaluate(
+        r#"
+role lab.signal: Dimensionless
+def reading = 4
+measurement anchor: lab.signal = reading +- 1
+assumption stat.hold: StatisticalModel "Condition on an independent reference."
+def nominal = reading fixed from anchor assuming stat.hold
+measurement a: lab.signal = 5 +- 1
+measurement b: lab.signal = 7 +- 1
+theory trial { predict lab.signal = 0 }
+inference one: lab.signal { value a - nominal }
+inference two: lab.signal { value b - nominal }
+inference same: lab.signal { value a - nominal }
+compare combined: one, two ~ trial accept chi2 <= 9 by gaussian_ldlt
+compare contrast: one ~ two accept chi2 <= 9 by gaussian_ldlt
+compare duplicate: one ~ same accept chi2 <= 9 by gaussian_ldlt
+"#,
+    );
+    for (name, status, score) in [
+        ("combined", "conflict", "10"),
+        ("contrast", "compared", "2"),
+    ] {
+        let f = &report.findings[name];
+        assert_eq!(f.disposition.class_key(), status, "{f:?}");
+        assert_eq!(f.measures["chi2"], score);
+        assert!(f.assumptions.contains("stat.hold"));
+    }
+    circular(&report.findings["duplicate"]);
+}

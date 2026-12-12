@@ -399,7 +399,6 @@ fn reused_input(
         pending.extend(Inputs::collect(program, model, false).operands);
     }
     let mut seen = BTreeSet::new();
-    let mut conditioned = BTreeSet::new();
     let mut held = BTreeSet::new();
     let mut measured_tables = BTreeMap::new();
     let mut adjustments = BTreeSet::new();
@@ -439,11 +438,7 @@ fn reused_input(
                 && inputs.operands.is_empty()
                 && obs.layer != Layer::Prediction
             {
-                if inputs.fixed.is_empty() {
-                    readings.insert(name.clone());
-                } else {
-                    conditioned.insert(symbol_id(p, &name));
-                }
+                readings.insert(name.clone());
                 for table in inputs.tables {
                     measured_tables.insert(table, name.clone());
                 }
@@ -455,11 +450,11 @@ fn reused_input(
         }
     }
     for source in held {
-        if conditioned.contains(&symbol_id(p, &source))
-            || readings
-                .iter()
-                .any(|input| pin_overlap(program, &source, input).is_some())
-        {
+        let reference = stochastic_leaves(program, &source);
+        if readings.iter().any(|input| {
+            symbol_id(p, input) == symbol_id(p, &source)
+                || overlap(program, &reference, &stochastic_leaves(program, input)).is_some()
+        }) {
             return Some((
                 source.clone(),
                 format!("an observed value conditions on its own input `{source}`"),

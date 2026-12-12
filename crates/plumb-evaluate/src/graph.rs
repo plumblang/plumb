@@ -1772,6 +1772,8 @@ struct Frame<'p> {
 }
 
 struct Leaves<'p> {
+    stochastic_only: bool,
+    has_fixed: bool,
     prog: &'p ElaboratedProgram,
     p: &'p ResolvedProgram,
     memo: BTreeMap<(String, bool), bool>,
@@ -1874,6 +1876,15 @@ impl<'p> Leaves<'p> {
             p: &prog.resolved,
             memo: BTreeMap::new(),
             out: Identity::default(),
+            stochastic_only: false,
+            has_fixed: false,
+        }
+    }
+
+    fn stochastic(prog: &'p ElaboratedProgram) -> Self {
+        Self {
+            stochastic_only: true,
+            ..Self::new(prog)
         }
     }
 
@@ -1986,6 +1997,14 @@ impl<'p> Leaves<'p> {
     }
 
     fn enter(&mut self, step: Step<'p>, empirical: bool) -> Entered<'p> {
+        if let Target::Node(Node::Def(name)) = &step.target
+            && self.p.defs[name].def.fixed.is_some()
+        {
+            self.has_fixed = true;
+            if self.stochastic_only {
+                return Entered::Done(false);
+            }
+        }
         let Some(key) = node_key(self.p, &step.target) else {
             return Entered::Done(self.terminal(&step.target, step.usage.column(), step.counts));
         };
@@ -2143,6 +2162,40 @@ pub fn observed_leaves(program: &ElaboratedProgram, obs: &str) -> Identity {
     leaves.out
 }
 
+// A common, explicitly held input is still part of the evidence, but is
+// not an additional stochastic realization shared by two residuals.
+fn stochastic_leaves(program: &ElaboratedProgram, name: &str) -> Identity {
+    let mut leaves = Leaves::stochastic(program);
+    leaves.observable(name, |_| {});
+    leaves.out
+}
+
+struct ObservationIdentity {
+    full: Identity,
+    stochastic: Option<Identity>,
+}
+
+impl ObservationIdentity {
+    fn new(program: &ElaboratedProgram, name: &str) -> Self {
+        let mut leaves = Leaves::new(program);
+        leaves.observable(name, |_| {});
+        Self {
+            full: leaves.out,
+            stochastic: leaves.has_fixed.then(|| stochastic_leaves(program, name)),
+        }
+    }
+
+    fn overlap(&self, program: &ElaboratedProgram, other: &Self) -> Option<OverlapRefusal> {
+        if let (Some(a), Some(b)) = (&self.stochastic, &other.stochastic) {
+            overlap(program, a, &other.full)
+                .or_else(|| overlap(program, &self.full, b))
+                .or_else(|| overlap(program, a, b))
+        } else {
+            overlap(program, &self.full, &other.full)
+        }
+    }
+}
+
 pub fn cross_covariance_source<'p>(
     program: &'p ElaboratedProgram,
     a: &str,
@@ -2292,10 +2345,13 @@ fn stacked_alias(program: &ElaboratedProgram, obs: &str) -> Option<OverlapRefusa
         }
     }
     let names: Vec<String> = primitives.into_iter().collect();
-    let sets: Vec<Identity> = names.iter().map(|n| observed_leaves(program, n)).collect();
+    let sets: Vec<_> = names
+        .iter()
+        .map(|n| ObservationIdentity::new(program, n))
+        .collect();
     for (i, a) in sets.iter().enumerate() {
         for (j, b) in sets.iter().enumerate().skip(i + 1) {
-            if let Some(mut hit) = overlap(program, a, b) {
+            if let Some(mut hit) = a.overlap(program, b) {
                 let what = hit.detail;
                 hit.detail = format!(
                     "`{obs}` stacks `{}` and `{}`, which both read {what}, so the stack would count it twice",
@@ -2566,10 +2622,13 @@ pub fn detect_aliased_data_leaves<'p>(
         }
     }
     if names.len() >= 2 {
-        let sets: Vec<Identity> = names.iter().map(|n| observed_leaves(program, n)).collect();
+        let sets: Vec<_> = names
+            .iter()
+            .map(|n| ObservationIdentity::new(program, n))
+            .collect();
         for (i, a) in sets.iter().enumerate() {
             for (j, b) in sets.iter().enumerate().skip(i + 1) {
-                if let Some(mut hit) = overlap(program, a, b) {
+                if let Some(mut hit) = a.overlap(program, b) {
                     if hit.measures["overlap.class"] != "Duplicate"
                         && p.correlation(&names[i], &names[j]).is_some()
                         && matches!(
@@ -2609,11 +2668,33 @@ pub fn detect_circular_calibration<'p>(
     }
     let mut model = Leaves::new(program);
     model.model(compare);
-    overlap(program, &model.out, &observed.out).map(|hit| {
-        let what = hit.detail;
-        format!(
-            "the model side of `{}` reads {what}, which the observed side also measures",
-            compare.name
-        )
-    })
+    let hit = if model.has_fixed
+        && observed.has_fixed
+        && matches!(&compare.model.kind, ExprKind::Name(path)
+            if program.resolved.observables.get(&path.dotted())
+                .is_some_and(|o| o.layer != plumb_syntax::ast::Layer::Prediction))
+    {
+        let mut data = Leaves::stochastic(program);
+        for path in &compare.observed {
+            data.observable(&path.dotted(), |_| {});
+        }
+        let mut prediction = Leaves::stochastic(program);
+        prediction.model(compare);
+        let lhs = ObservationIdentity {
+            full: observed.out,
+            stochastic: Some(data.out),
+        };
+        let rhs = ObservationIdentity {
+            full: model.out,
+            stochastic: Some(prediction.out),
+        };
+        lhs.overlap(program, &rhs)
+    } else {
+        overlap(program, &model.out, &observed.out)
+    }?;
+    let what = hit.detail;
+    Some(format!(
+        "the model side of `{}` reads {what}, which the observed side also measures",
+        compare.name
+    ))
 }
