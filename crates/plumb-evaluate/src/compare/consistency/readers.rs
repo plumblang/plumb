@@ -937,6 +937,37 @@ impl Row<'_> {
     }
 }
 
+// A single-coordinate polynomial a * ((x - center)^2 - squared).
+struct Quadratic {
+    axis: usize,
+    center: Q,
+    squared: Q,
+    leading: Q,
+}
+
+fn quadratic(diff: &MPoly) -> Option<Quadratic> {
+    let axis = diff.0.keys().flatten().next()?.0;
+    let (mut a, mut b, mut c) = (None, q_zero(), q_zero());
+    for (m, coefficient) in &diff.0 {
+        match m.as_slice() {
+            [(i, 2)] if *i == axis => a = Some(coefficient.clone()),
+            [(i, 1)] if *i == axis => b = coefficient.clone(),
+            [] => c = coefficient.clone(),
+            _ => return None,
+        }
+    }
+    let a = a?;
+    let axis = axis as usize;
+    let center = -b / (q_int(2) * &a);
+    let squared = &center * &center - c / &a;
+    Some(Quadratic {
+        axis,
+        center,
+        squared,
+        leading: a,
+    })
+}
+
 fn affine(poly: &MPoly) -> Option<(Q, Vec<(usize, Q)>)> {
     let mut terms = Vec::new();
     let mut constant = q_zero();

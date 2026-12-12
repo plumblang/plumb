@@ -132,20 +132,12 @@ impl Slice {
         let (CmpOp::Eq | CmpOp::Ne, diff) = difference(row, globals, guard)? else {
             return None;
         };
-        let axis = diff.0.keys().flatten().next()?.0;
-        let (mut a, mut b, mut c) = (None, q_zero(), q_zero());
-        for (m, coefficient) in diff.0 {
-            match m.as_slice() {
-                [(i, 2)] if *i == axis => a = Some(coefficient),
-                [(i, 1)] if *i == axis => b = coefficient,
-                [] => c = coefficient,
-                _ => return None,
-            }
-        }
-        let a = a?;
-        let axis = axis as usize;
-        let center = -b / (q_int(2) * &a);
-        let squared = &center * &center - c / a;
+        let Quadratic {
+            axis,
+            center,
+            squared,
+            ..
+        } = quadratic(&diff)?;
         let bounds = &self.inner[axis];
         let room = (&center - &bounds.lo).min(&bounds.hi - &center);
         if !squared.is_positive() || !room.is_positive() || &room * &room <= squared {

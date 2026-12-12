@@ -148,8 +148,28 @@ impl Slice {
         let globals = self.polynomials(ev.cx);
         let graph = GraphEval::new(ev, ev.theory, &globals);
         let diff = relation.difference(&graph)?;
-        let (constant, terms) = affine(&diff)?;
         let op = relation.op;
+        let Some((constant, terms)) = affine(&diff) else {
+            let q = quadratic(&diff)?;
+            if !q.squared.is_zero() {
+                return None;
+            }
+            // A repeated real root is a singleton under equality or a
+            // nonpositive square. Neither of the strict cuts identifies it.
+            match if q.leading.is_negative() {
+                reverse(op)
+            } else {
+                op
+            } {
+                CmpOp::Ge => return Some(()),
+                CmpOp::Eq | CmpOp::Le => {
+                    self.outer[q.axis] =
+                        self.outer[q.axis].intersection(&Interval::point(q.center))?;
+                    return Some(());
+                }
+                _ => return None,
+            }
+        };
         match terms.as_slice() {
             [] => {
                 return (Interval::point(constant).compare(op, &Interval::zero()) == Some(true))

@@ -345,7 +345,18 @@ fn opposing_bounds_and_injective_powers_prove_the_same_tie() {
 
 #[test]
 fn a_unique_squared_zero_and_a_multi_branch_constraint_are_distinct() {
-    for restriction in ["x == 6", "(x - 6)^2 == 0", "0 == (6 - x)^4"] {
+    for restriction in [
+        "x == 6",
+        "(x - 6)^2 == 0",
+        "0 == (6 - x)^4",
+        "(x - 6)*(x - 6) == 0",
+        "2*x*x + 72 == 24*x",
+        "(x - 6)^2 <= 0",
+        "0 >= (x - 6)^2",
+        "-(x - 6)^2 >= 0",
+        "12*x >= x*x + 36",
+        "x <= 6 where x >= 6",
+    ] {
         let proposal = format!(
             "theory model {{ param x in [0,8] where {restriction} predict r = x-6 predict s = x }}"
         );
@@ -357,7 +368,14 @@ fn a_unique_squared_zero_and_a_multi_branch_constraint_are_distinct() {
             SurplusStatus::NoActiveReaders
         );
     }
-    for restriction in ["x^2 == y^2", "x*x == y*y", "x*y == 0", "x <= y"] {
+    for restriction in [
+        "x^2 == y^2",
+        "x*x == y*y",
+        "x*y == 0",
+        "x <= y",
+        "(x - 5)^2 == 1",
+        "x*x - 12*x + 35 <= 0",
+    ] {
         let proposal = format!(
             "theory model {{ param x in [-8,8] param y in [-8,8] where {restriction} predict r = y/8 predict s = x }}"
         );
