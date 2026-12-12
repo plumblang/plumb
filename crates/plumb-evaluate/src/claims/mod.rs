@@ -1498,11 +1498,9 @@ impl<'a> Expand<'a> {
             // Definitions are lexical. An inherited parameter, however, may now
             // denote a definition on the instance whose values we are expanding.
             let active = caller.parameters.as_ref().map(|t| t.decl);
-            let instance = [caller.instance, active]
-                .into_iter()
-                .flatten()
-                .find(|t| self.program.theory_chain_contains(t, theory))
-                .unwrap_or(theory);
+            let instance = self
+                .program
+                .member_instance(caller.instance, active, theory);
             let theory = if instance.name != theory.name
                 && self.program.reads_parameter(
                     theory,

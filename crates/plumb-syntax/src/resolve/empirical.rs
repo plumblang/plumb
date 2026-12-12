@@ -264,11 +264,14 @@ impl Reads {
         mut visit: impl FnMut(Input),
     ) -> bool {
         let p = lookup.program;
-        let instance = receiver;
-        let mut pending: Vec<_> = roots.into_iter().map(|read| (receiver, read)).collect();
+        let selected = receiver;
+        let mut pending: Vec<_> = roots
+            .into_iter()
+            .map(|read| (selected, receiver, read))
+            .collect();
         let mut seen = BTreeSet::new();
         let mut cells = BTreeSet::new();
-        while let Some((receiver, read)) = pending.pop() {
+        while let Some((instance, receiver, read)) = pending.pop() {
             match read {
                 Read::Operand if declaring => return false,
                 Read::Operand | Read::Builtin => {}
@@ -290,7 +293,7 @@ impl Reads {
                                 },
                             }));
                         } else if let Some(table) = p.tables.get(key)
-                            && cells.insert((key, column, matches!(access, Access::Rows)))
+                            && cells.insert((instance, key, column, matches!(access, Access::Rows)))
                         {
                             visit(Input::Data(DataLeaf::LiteralTable {
                                 table: symbol_id(p, key),
@@ -303,19 +306,21 @@ impl Reads {
                             for cell in table.cells(column) {
                                 self.expression(key, cell, &mut reads);
                             }
-                            pending.extend(reads.into_iter().map(|read| (None, read)));
+                            pending.extend(reads.into_iter().map(|read| (instance, None, read)));
                         }
                     }
                 }
                 Read::Global(key) => {
-                    if !seen.insert((key.as_str(), None)) || p.defs[key].def.fixed.is_some() {
+                    if !seen.insert((instance, key.as_str(), None))
+                        || p.defs[key].def.fixed.is_some()
+                    {
                         continue;
                     }
                     if !forwards(&p.defs[key].def) {
                         visit(Input::Definition(symbol_id(p, key)));
                     }
                     if let Some(reads) = self.bindings.get(key) {
-                        pending.extend(reads.values().map(|read| (None, read)));
+                        pending.extend(reads.values().map(|read| (instance, None, read)));
                     }
                 }
                 Read::Member(explicit, name) => {
@@ -325,18 +330,27 @@ impl Reads {
                     let Some(mut origin) = lookup.member_owner(&p.theories[receiver], name) else {
                         continue;
                     };
-                    if !origin.defs.contains_key(name)
-                        && let Some(active) = instance
-                        && receiver != active
-                        && lookup.theory_chain(&p.theories[active]).iter().any(|t| {
-                            t.name == receiver || symbol_id(p, &t.name) == symbol_id(p, receiver)
+                    // This pass precedes rewriting imports. Resolve the parent
+                    // chain in each declaring module before choosing the instance.
+                    let active = [instance, selected]
+                        .into_iter()
+                        .flatten()
+                        .find(|t| {
+                            *t == receiver
+                                || lookup.theory_chain(&p.theories[*t]).iter().any(|owner| {
+                                    owner.name == receiver
+                                        || symbol_id(p, &owner.name) == symbol_id(p, receiver)
+                                })
                         })
+                        .unwrap_or(receiver);
+                    if !origin.defs.contains_key(name)
+                        && receiver != active
                         && let Some(replacement) = lookup.member_owner(&p.theories[active], name)
                     {
                         receiver = active;
                         origin = replacement;
                     }
-                    if !seen.insert((receiver, Some(name.as_str()))) {
+                    if !seen.insert((Some(active), receiver, Some(name.as_str()))) {
                         continue;
                     }
                     let Some(def) = origin.defs.get(name) else {
@@ -350,7 +364,11 @@ impl Reads {
                     for expr in def.expressions() {
                         self.expression(&origin.name, expr, &mut reads);
                     }
-                    pending.extend(reads.into_iter().map(|read| (Some(receiver), read)));
+                    pending.extend(
+                        reads
+                            .into_iter()
+                            .map(|read| (Some(active), Some(receiver), read)),
+                    );
                 }
             }
         }

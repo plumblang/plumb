@@ -507,12 +507,13 @@ type MemberExpression<'p> = (Option<&'p ResolvedTheory>, &'p Expr, Vec<&'p str>)
 fn member_references<'p>(
     p: &'p ResolvedProgram,
     active: &'p ResolvedTheory,
-    mut todo: Vec<MemberExpression<'p>>,
+    roots: Vec<MemberExpression<'p>>,
     mut visit: impl FnMut(&'p str, bool, Option<Span>),
 ) {
     let mut visited = BTreeSet::new();
     let mut visited_tables = BTreeSet::new();
-    while let Some((theory, body, mut locals)) = todo.pop() {
+    let mut todo: Vec<_> = roots.into_iter().map(|root| (active, root)).collect();
+    while let Some((instance, (theory, body, mut locals))) = todo.pop() {
         plumb_syntax::ast::walk_expression_names(
             body,
             &mut locals,
@@ -530,23 +531,25 @@ fn member_references<'p>(
                     owner: None,
                 };
                 let mut target = resolve(p, lex, path, usage);
+                let mut next = instance;
                 if !matches!(usage, NameUse::FoldShape | NameUse::FoldSource)
                     && let Some((owner, name)) = member
                 {
-                    if owner.name == active.name {
-                        visit(name, call, None);
-                    } else if p.reads_parameter(owner, name, call)
-                        && p.theory_chain_contains(active, owner)
-                    {
+                    next = p.member_instance(Some(instance), Some(active), owner);
+                    if owner.name != next.name && p.reads_parameter(owner, name, call) {
                         // An ancestor parameter reads the active instance, even after it
                         // becomes a definition. Follow its body and guard on that instance.
-                        visit(name, false, Some(path.span));
-                        if active.defs.contains_key(name) {
+                        if next.name == active.name {
+                            visit(name, false, Some(path.span));
+                        }
+                        if next.defs.contains_key(name) {
                             target = Some(Target::Node(Node::TheoryDef(
-                                active.name.clone(),
+                                next.name.clone(),
                                 name.into(),
                             )));
                         }
+                    } else if owner.name == active.name {
+                        visit(name, call, None);
                     }
                 }
                 let (owner, body, guard, params): (_, _, _, &[Param]) = match target {
@@ -563,24 +566,28 @@ fn member_references<'p>(
                         (None, &p.conventions[&name].value, None, &[])
                     }
                     Some(Target::InlineTable(name, column))
-                        if visited_tables.insert((name, column)) =>
+                        if visited_tables.insert((&instance.name, name, column)) =>
                     {
                         todo.extend(
                             p.tables[name]
                                 .cells(column)
-                                .map(|cell| (None, cell, Vec::new())),
+                                .map(|cell| (instance, (None, cell, Vec::new()))),
                         );
                         return;
                     }
                     _ => return,
                 };
                 // Specialized copies of one definition share its spans.
-                if visited.insert((owner.map(|t| t.name.as_str()), std::ptr::from_ref(body))) {
+                if visited.insert((
+                    &next.name,
+                    owner.map(|t| t.name.as_str()),
+                    std::ptr::from_ref(body),
+                )) {
                     let params: Vec<_> = params.iter().map(|p| p.name.text.as_str()).collect();
                     if let Some(guard) = guard {
-                        todo.push((owner, guard, params.clone()));
+                        todo.push((next, (owner, guard, params.clone())));
                     }
-                    todo.push((owner, body, params));
+                    todo.push((next, (owner, body, params)));
                 }
             },
         );

@@ -674,7 +674,12 @@ The child inherits the parent's parameters, definitions, assumptions, prediction
 - An inherited prediction reads the child's members. If a replacement changes a dependency, even through a helper or a sibling role, the prediction loses its inherited `assuming` premises. Restricting a parameter to a subinterval with the same type and backend preserves those premises. Plumb compares the bounds after unit conversion.
 - Write `relax premise, bundle` inside the child to withdraw assumptions granted by the parent or its active predictions. The withdrawal also applies to inherited predictions and further descendants. The child cannot grant the same premise at the same time. A later descendant can explicitly restore it with `assume` or a prediction's `assuming` clause.
 
-An inherited `where` clause can also depend on a replaced member. A qualified reference to an ancestor parameter reads its replacement on the selected theory, even if an intermediate theory fixed it with `override def`. See [the calibrated range example](05-composition-and-ladders.md#when-a-calibration-depends-on-the-tested-range).
+An inherited `where` clause can also depend on a replaced member. Suppose `base` declares a parameter `cap` and a definition `cutoff`. The two qualified names have different meanings.
+
+- `base.cap` reads the parameter on the selected theory, even if an intermediate theory fixed it with `override def`.
+- `base.cutoff` uses the formula declared in `base`. Parameters in its formula or its validity condition still read their values on the selected theory.
+
+When a prediction calls a definition on a sibling theory, that definition uses the sibling's own parameter values. A missing value stays unresolved. See [the calibrated range example](05-composition-and-ladders.md#when-a-calibration-depends-on-the-tested-range).
 
 In a frozen audit, changing a trusted ancestor's dependencies or relaxing a premise can remove the authority to use its grants. Any premise asserted by the candidate needs scope permission. Conditioning may then require a different observation supplied by the referee.
 

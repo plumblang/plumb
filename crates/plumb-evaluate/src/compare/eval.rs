@@ -3210,11 +3210,7 @@ impl<'e> Ev<'e> {
         let Some(theory) = theory else {
             return self.instance.or(root);
         };
-        [self.instance, root]
-            .into_iter()
-            .flatten()
-            .find(|scope| p.theory_chain_contains(scope, theory))
-            .or(Some(theory))
+        Some(p.member_instance(self.instance, root, theory))
     }
 
     pub(super) fn in_scope(&self, theory: Option<&'e ResolvedTheory>) -> Self {
@@ -3254,17 +3250,15 @@ impl<'e> Ev<'e> {
         owner: &'e ResolvedTheory,
         member: &str,
     ) -> Option<ParameterSource<'e>> {
-        let active = self.parameter_theory()?;
-        if self.enter(Some(owner))?.name != active.name {
-            return None;
-        }
+        let active = self.enter(Some(owner))?;
         if self
             .cx
             .program
             .resolved
             .reads_parameter(active, member, false)
         {
-            return Some(ParameterSource::Binding);
+            return (active.name == self.parameter_theory()?.name)
+                .then_some(ParameterSource::Binding);
         }
         let def = active
             .defs

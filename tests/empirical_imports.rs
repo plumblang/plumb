@@ -368,3 +368,66 @@ compare conflict_control: raw ~ control accept chi2 <= 9 by consistency_graph"
         }
     }
 }
+
+#[test]
+fn shared_ancestor_calls_read_the_siblings_own_replacement() {
+    for value in ["sibling.read", "deriv(z, z * sibling.read)"] {
+        for via in ["root.helper", "relay()"] {
+            for (cap, other) in [("reading", "4"), ("4", "reading"), ("4", "7")] {
+                let library = calibration("value reading noise gaussian(sigma = scale)")
+                    + &format!(
+                        r#"
+theory root {{ param limit in [0,10] def helper = limit }}
+def relay() = root.helper
+theory sibling extends root {{
+  override def limit = {other}
+  def read = {via}
+}}
+theory model extends root {{
+  param z in [1,1]
+  override def limit = {cap}
+  predict lab.signal = {value}
+}}
+"#
+                    );
+                for imported in ["", ", anchor"] {
+                    let report = check_with_modules(
+                        &[SourceFile::new(
+                            "probe.plumb",
+                            format!(
+                                "import calibration (lab.signal, model{imported})
+measurement raw: lab.signal = 5 +- 1
+compare point: raw ~ model at z = 1 accept chi2 <= 1 by gaussian_ldlt
+compare bound: raw ~ model at z = 1 accept chi2 <= 1 by bounded_gaussian
+compare graph: raw ~ model accept chi2 <= 1 by consistency_graph"
+                            ),
+                        )],
+                        &modules(&[("calibration", &library)]),
+                        &MemoryStore::default(),
+                    );
+                    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+                    for f in report.findings.values() {
+                        if other == "reading" {
+                            refused(f, RefusalReason::UnspecifiedUncertainty);
+                        } else {
+                            let score = if other == "4" { "1" } else { "4" };
+                            assert!(!f.assumptions.contains("stat.fit"), "{value}: {f:?}");
+                            if let Some(chi2) = f.measures.get("chi2") {
+                                assert_eq!(chi2, score, "{value}: {f:?}");
+                            } else {
+                                assert_eq!(
+                                    f.measures
+                                        .get("chi2_min")
+                                        .and_then(|v| v.as_interval())
+                                        .map(|b| b.lo.as_str()),
+                                    Some(score),
+                                    "{value}: {f:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

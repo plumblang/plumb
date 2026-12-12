@@ -1844,6 +1844,21 @@ impl ResolvedProgram {
         chain
     }
 
+    /// A shared ancestor belongs to the innermost instance. Explicit calls
+    /// back into the selected theory still read that theory's bindings.
+    pub fn member_instance<'t>(
+        &self,
+        current: Option<&'t ResolvedTheory>,
+        selected: Option<&'t ResolvedTheory>,
+        owner: &'t ResolvedTheory,
+    ) -> &'t ResolvedTheory {
+        [current, selected]
+            .into_iter()
+            .flatten()
+            .find(|instance| self.theory_chain_contains(instance, owner))
+            .unwrap_or(owner)
+    }
+
     pub fn theory_chain_contains(&self, theory: &ResolvedTheory, owner: &ResolvedTheory) -> bool {
         if theory.name == owner.name {
             return true;
