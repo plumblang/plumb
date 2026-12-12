@@ -140,7 +140,7 @@ impl ResolvedProgram {
                 let a = left.map_or("", |row| row.coordinate.as_str());
                 let b = right.map_or("", |row| row.coordinate.as_str());
                 a == b
-                    || matches!((parse(a, &[]), parse(b, &[])), (Ok(a), Ok(b))
+                    || matches!((parse(&self.units, a, &[]), parse(&self.units, b, &[])), (Ok(a), Ok(b))
                     if !a.is_empty() && self.same_coordinate_values(&a, &b))
             }
             _ => false,

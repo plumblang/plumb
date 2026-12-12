@@ -29,7 +29,8 @@ fn projected_row<'a>(
                 && let Some(id) = column
                 && let Some(row) = params.items.iter().find(|r| r.id == id)
                 && (row.typed_coordinates.is_some()
-                    || crate::coordinates::parse(&row.coordinate, &[]).is_ok_and(|v| !v.is_empty()))
+                    || crate::coordinates::parse(&p.units, &row.coordinate, &[])
+                        .is_ok_and(|v| !v.is_empty()))
             {
                 located.push(row);
             }
