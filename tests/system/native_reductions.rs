@@ -1,5 +1,5 @@
 use crate::support::Case;
-use plumb::domain::{ConflictKind, Disposition, Outcome, RefusalReason, factor::IntervalBound};
+use plumb::domain::{ConflictKind, Disposition, IntervalBound, Outcome, RefusalReason};
 use plumb::evaluate::num::{q_from_str, q_zero};
 use plumb::runner::{RunOptions, default_std_root, lock_dir, run_check};
 use std::{fs, path::Path};

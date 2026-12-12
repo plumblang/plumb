@@ -813,7 +813,10 @@ scope laboratory {
                 "{finding:#?}"
             );
             assert_eq!(
-                finding.measures.get("supersession").map(String::as_str),
+                finding
+                    .measures
+                    .get("supersession")
+                    .and_then(|v| v.as_str()),
                 supersession
             );
         }

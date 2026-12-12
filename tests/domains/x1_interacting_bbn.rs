@@ -1,6 +1,6 @@
 use plumb::check::Report;
 use plumb::domain::{AuditStatus, Disposition, Finding, RefusalReason};
-use plumb::evaluate::num::{Q, q_from_str};
+use plumb::evaluate::num::q_from_str;
 use plumb::runner::{AuditSelection, RunOptions, run_audit, run_check};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -86,16 +86,16 @@ fn assert_missing_premise(finding: &Finding, premise: &str) {
     );
 }
 
-fn measure(finding: &Finding, key: &str) -> Q {
-    q_from_str(&finding.measures[key]).unwrap()
-}
-
 fn assert_chi2(finding: &Finding, expected: &str) {
     let expected = q_from_str(expected).unwrap();
     let tolerance = q_from_str("0.000001").unwrap();
+    let (lo, hi) = finding.measures["chi2_min"]
+        .as_interval()
+        .unwrap()
+        .rationals()
+        .unwrap();
     assert!(
-        measure(finding, "chi2_min.lo") >= &expected - &tolerance
-            && measure(finding, "chi2_min.hi") <= &expected + &tolerance,
+        lo >= &expected - &tolerance && hi <= &expected + &tolerance,
         "{finding:?}"
     );
 }

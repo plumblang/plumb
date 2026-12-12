@@ -22,10 +22,7 @@ fn parallel_systematics_keep_exact_scores_and_names() {
     let finding = |src: &str| Case::new(src).run().remove("agreement").unwrap();
     let f = finding(SCALAR);
     assert_eq!(conflict_kind(&f), ConflictKind::DeclaredBudgetExceeded);
-    assert_eq!(
-        (measure(&f, "chi2.lo"), measure(&f, "chi2.hi")),
-        (q_int(64), q_int(144))
-    );
+    assert_eq!(bounds(&f, "chi2"), Interval::new(q_int(64), q_int(144)));
 
     for (budget, expected) in [
         ("chi2 < 64", "conflict"),
@@ -43,10 +40,7 @@ fn parallel_systematics_keep_exact_scores_and_names() {
     }
     let scaled = SCALAR.replace("second: abs(delta) <= 1 along 1", "second: abs(delta) <= 1/3 along -6\n  bounded null_response: abs(delta) <= 100 along 0\n  bounded zero_width: abs(delta) <= 0 along 10");
     let f = finding(&scaled);
-    assert_eq!(
-        (measure(&f, "chi2.lo"), measure(&f, "chi2.hi")),
-        (q_int(49), q_int(169))
-    );
+    assert_eq!(bounds(&f, "chi2"), Interval::new(q_int(49), q_int(169)));
     let f = finding(&SCALAR.replace("0 +- 1", "0 +- 0"));
     assert_eq!(blocked(&f).0, RefusalReason::NonPositiveDefiniteCovariance);
 
@@ -149,8 +143,8 @@ theory trial {
             }
         }
         let f = &findings[&format!("fit{i}")];
-        assert_eq!(measure(f, "chi2.lo"), q_rat(lo, 100), "({x},{y})");
-        assert_eq!(measure(f, "chi2.hi"), q_rat(hi, 100), "({x},{y})");
+        assert_eq!(bounds(f, "chi2").lo, q_rat(lo, 100), "({x},{y})");
+        assert_eq!(bounds(f, "chi2").hi, q_rat(hi, 100), "({x},{y})");
         let class_expected = if lo > 200 {
             "conflict"
         } else if hi <= 200 {
@@ -180,16 +174,13 @@ fn box_dimension_limit_precedes_enumeration() {
     // At the limit the ten parallel shifts span a residual of 10 on either side.
     let pass = finding(src(MAX_BOX_DIMENSIONS, "probe.scalar = 10", "chi2 <= 400"));
     assert_eq!(class(&pass), "compared");
-    assert_eq!(
-        (measure(&pass, "chi2.lo"), measure(&pass, "chi2.hi")),
-        (q_int(0), q_int(400))
-    );
+    assert_eq!(bounds(&pass, "chi2"), Interval::new(q_int(0), q_int(400)));
     let conflict = finding(src(MAX_BOX_DIMENSIONS, "probe.scalar = 30", "chi2 <= 25"));
     assert_eq!(
         conflict_kind(&conflict),
         ConflictKind::DeclaredBudgetExceeded
     );
-    assert_eq!(measure(&conflict, "chi2.lo"), q_int(400));
+    assert_eq!(bounds(&conflict, "chi2").lo, q_int(400));
 
     let over = finding(src(
         MAX_BOX_DIMENSIONS + 1,
@@ -203,7 +194,7 @@ fn box_dimension_limit_precedes_enumeration() {
         )),
         "{over:?}"
     );
-    assert!(!over.measures.contains_key("chi2.lo"));
+    assert!(!over.measures.contains_key("chi2"));
 }
 
 // p fits the first row; every bounded systematic shifts both rows, so the second row's residual
@@ -258,7 +249,7 @@ fn fit_box_dimension_limit_reports_work_limit() {
     let conflict = fit(MAX_BOX_DIMENSIONS, "value 30 mag", "chi2 <= 25");
     assert_eq!(class(&conflict), "conflict");
     assert!(
-        measure(&conflict, "chi2_min.lo") >= q_int(399),
+        bounds(&conflict, "chi2_min").lo >= q_int(399),
         "{conflict:?}"
     );
     let over = fit(MAX_BOX_DIMENSIONS + 1, "value 0 mag", "chi2 <= 400");
@@ -306,10 +297,7 @@ fn guarded_rule_preserves_bounded_extrema_and_withholds_invalid_scores() {
     let findings = Case::new(&guarded).run();
     let f = &findings["agreement"];
     assert_eq!(conflict_kind(f), ConflictKind::DeclaredBudgetExceeded);
-    assert_eq!(
-        (measure(f, "chi2.lo"), measure(f, "chi2.hi")),
-        (q_int(64), q_int(144))
-    );
+    assert_eq!(bounds(f, "chi2"), Interval::new(q_int(64), q_int(144)));
     let outside = Case::new(&guarded.replace("probe.input = 10", "probe.input = -10")).run();
     let rejected = &outside["agreement"];
     assert_eq!(

@@ -135,16 +135,13 @@ impl<'a> Kernel<'a> {
         } = interval;
         let relative = widen(center, &shift.outer);
         self.put("relative_prediction", &relative);
-        for (key, q) in [
-            ("interval.lower", lower),
-            ("interval.upper", upper),
-            ("interval.level", level),
-        ] {
-            self.measures.insert(key.into(), q_canonical(q));
-        }
+        self.measures
+            .insert("interval".into(), IntervalBound::exact(lower, upper).into());
+        self.measures
+            .insert("interval.level".into(), q_canonical(level).into());
         let detail = format!(
             "prediction relative to the published interval shifts is {} {} for [{}, {}] at level {}",
-            real_text(&relative),
+            real_value(&relative),
             run.unit,
             q_canonical(lower),
             q_canonical(upper),
@@ -156,7 +153,7 @@ impl<'a> Kernel<'a> {
                     std::slice::from_ref(run),
                     model,
                     "interval_membership",
-                    real_text(&relative),
+                    real_value(&relative),
                     &run.unit,
                     None,
                 );
@@ -176,7 +173,14 @@ impl<'a> Kernel<'a> {
             Membership::Crosses => Outcome::SystematicsLimited {
                 evidence: plumb_domain::SystematicsEvidence::CutoffCrossing,
                 limited_by: shift.labels,
-                enclosure: detail,
+                enclosure: Some(reported_interval(&relative.lo(), &relative.hi())),
+                detail: format!(
+                    "prediction in {} relative to published interval [{}, {}] at level {}",
+                    run.unit,
+                    q_canonical(lower),
+                    q_canonical(upper),
+                    q_canonical(level)
+                ),
             },
             Membership::Unresolved => Outcome::Unresolved {
                 reason: UnresolvedReason::BoundTooLoose,
@@ -236,6 +240,8 @@ impl<'a> Kernel<'a> {
         require_uncertainty(&run.unspecified_uncertainty)?;
         require_uncertainty(&prediction.unspecified_uncertainty)?;
         let shift = shifts(*i, &prediction.boxes, &run.boxes)?;
+        self.measures
+            .insert("contour.unit".into(), run.unit.clone().into());
         if let Some(predicted) = &predicted {
             self.put("predicted", predicted);
         }
@@ -253,9 +259,9 @@ impl<'a> Kernel<'a> {
         self.put("excess", &excess);
         let detail = format!(
             "prediction minus published upper limit is {} {} at confidence {}",
-            real_text(&excess),
+            real_value(&excess),
             run.unit,
-            real_text(confidence)
+            real_value(confidence)
         );
         let inner_lo = residual.hi() - &shift.inner;
         let pass_exists = inner_lo.is_negative() || (inner_lo.is_zero() && !shift.open);
@@ -265,13 +271,13 @@ impl<'a> Kernel<'a> {
                 runs,
                 model,
                 "predicted",
-                real_text(&predicted),
+                real_value(&predicted),
                 &run.unit,
                 None,
             );
             record.conditioning.push_str(&format!(
                 ";published_limit(confidence={})",
-                real_text(confidence)
+                real_value(confidence)
             ));
             Outcome::Compared { record }
         } else if excess.lo() > q_zero() || (shift.open && excess.lo().is_zero()) {
@@ -284,7 +290,12 @@ impl<'a> Kernel<'a> {
             Outcome::SystematicsLimited {
                 evidence: plumb_domain::SystematicsEvidence::CutoffCrossing,
                 limited_by: shift.labels,
-                enclosure: detail,
+                enclosure: Some(reported_interval(&excess.lo(), &excess.hi())),
+                detail: format!(
+                    "prediction minus published upper limit in {} at confidence {}",
+                    run.unit,
+                    real_value(confidence)
+                ),
             }
         } else {
             Outcome::Unresolved {

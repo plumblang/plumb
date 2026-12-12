@@ -181,7 +181,10 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
     );
     let radiation = &sensitivity.findings[&format!("{scope}::radiation")];
     assert_eq!(radiation.disposition.class_key(), "conflict");
-    assert_eq!(radiation.measures["chi2_min.lo"], "9");
+    assert_eq!(
+        radiation.measures["chi2_min"].as_interval().unwrap().lo,
+        "9"
+    );
     assert_eq!(
         radiation.measures["conflict_core"],
         "planck_2018_delta_neff"
@@ -365,7 +368,10 @@ compare at_wp20 : delta_a_mu_wp20 ~ lmu_ltau_wp20
     checked.assert_clean().assert_class("at_wp20", "compared");
     use num_rational::BigRational;
     let ceiling = |name| {
-        checked.finding(name).measures["param.g_zp.hi"]
+        checked.finding(name).measures["param.g_zp"]
+            .as_interval()
+            .unwrap()
+            .hi
             .parse::<BigRational>()
             .unwrap()
     };
@@ -415,7 +421,7 @@ fn methanol_requires_a_mass_history_at_the_absorber() {
     // Profile the most favorable signed core shift inside the stated box.
     let closest_residual = residual + q("1e-7");
     assert_eq!(
-        q(&finding.measures["chi2_min.lo"]),
+        q(&finding.measures["chi2_min"].as_interval().unwrap().lo),
         (closest_residual / q("8e-8")).pow(2)
     );
 
@@ -426,7 +432,13 @@ fn methanol_requires_a_mass_history_at_the_absorber() {
     );
     assert_eq!(transient.findings[clock].measures["chi2"], "4/81");
     assert_eq!(transient.findings[block].measures["chi2"], "25/16");
-    assert_eq!(transient.findings[block].measures["chi2_min.hi"], "0");
+    assert_eq!(
+        transient.findings[block].measures["chi2_min"]
+            .as_interval()
+            .unwrap()
+            .hi,
+        "0"
+    );
     assert!(
         transient.findings[block]
             .assumptions
@@ -473,10 +485,22 @@ fn gw170817_timing_audits_local_tensor_propagation() {
     let (status, luminal) = audit("luminal_tensor");
     assert_eq!(status, AuditStatus::Consistent);
     assert_eq!(luminal.disposition.class_key(), "compared");
-    assert_eq!(luminal.measures["at.source_lag.lo"], "0");
-    assert_eq!(luminal.measures["at.source_lag.hi"], "10");
-    assert_eq!(luminal.measures["at.path_mpc.lo"], "20");
-    assert_eq!(luminal.measures["at.path_mpc.hi"], "50");
+    assert_eq!(
+        luminal.measures["at.source_lag"].as_interval().unwrap().lo,
+        "0"
+    );
+    assert_eq!(
+        luminal.measures["at.source_lag"].as_interval().unwrap().hi,
+        "10"
+    );
+    assert_eq!(
+        luminal.measures["at.path_mpc"].as_interval().unwrap().lo,
+        "20"
+    );
+    assert_eq!(
+        luminal.measures["at.path_mpc"].as_interval().unwrap().hi,
+        "50"
+    );
     for assumption in [
         "regime.tensor_speed_in_gw_band",
         "regime.gw170817_common_path",

@@ -107,8 +107,77 @@
       ]
     },
     "backend_point": {"type": "object", "additionalProperties": false, "required": ["backend", "adapter_source_revision", "version", "tier", "trust", "theory", "executable_sha256", "data_sha256", "request_sha256", "configuration", "quantities"], "properties": {"backend": {"enum": ["class", "class_ede", "camb"]}, "adapter_source_revision": {"type": "string"}, "version": {"type": "string", "minLength": 1}, "tier": {"const": "T3"}, "trust": {"const": "backend_evaluated"}, "theory": {"type": "string"}, "executable_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "data_sha256": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}, "request_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "configuration": {"type": "string"}, "quantities": {"type": "object", "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["quantity", "unit", "value", "declared_error", "print_error"], "properties": {"quantity": {"type": "string"}, "unit": {"type": "string"}, "value": {"type": "string"}, "declared_error": {"type": "string"}, "print_error": {"type": "string"}}}}}},
-    "interval_bound": {"type": "object", "additionalProperties": false, "required": ["lo", "hi"], "properties": {"lo": {"type": "string"}, "hi": {"type": "string"}}},
-    "factor_domain_bound": {"type": "object", "additionalProperties": false, "required": ["lo", "hi", "unit"], "properties": {"lo": {"type": "string"}, "hi": {"type": "string"}, "unit": {"type": "string"}}},
+    "rational": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*(/([2-9]|[1-9][0-9]+))?)$",
+      "description": "An exact integer or reduced fraction. The reader also verifies reduction to lowest terms."
+    },
+    "interval_bound": {
+      "type": "object",
+      "description": "Closed enclosure in the quantity's unit. The reader also verifies lo <= hi.",
+      "additionalProperties": false,
+      "required": ["lo", "hi"],
+      "properties": {"lo": {"$ref": "#/$defs/rational"}, "hi": {"$ref": "#/$defs/rational"}}
+    },
+    "quantity": {"oneOf": [{"$ref": "#/$defs/rational"}, {"$ref": "#/$defs/interval_bound"}]},
+    "measures": {
+      "type": "object",
+      "properties": {
+        "chi2.lo": false,
+        "chi2_min.hi": false,
+        "interval.lower": false,
+        "interval.upper": false,
+        "q_dmap.lo": false, "q_dmap.hi": false,
+        "chi2.cutoff.lo": false, "chi2.cutoff.hi": false,
+        "value.lo": false, "value.hi": false,
+        "predicted.lo": false, "predicted.hi": false,
+        "residual.lo": false, "residual.hi": false,
+        "bound.lo": false, "bound.hi": false,
+        "limit.lo": false, "limit.hi": false,
+        "excess.lo": false, "excess.hi": false,
+        "confidence.lo": false, "confidence.hi": false,
+        "p_value.lo": false, "p_value.hi": false,
+        "relative_prediction.lo": false, "relative_prediction.hi": false,
+        "chi2_min": {"$ref": "#/$defs/interval_bound"},
+        "interval": {"$ref": "#/$defs/interval_bound"},
+        "q_dmap": {"$ref": "#/$defs/interval_bound"},
+        "chi2.cutoff": {"$ref": "#/$defs/interval_bound"},
+        "chi2": {"$ref": "#/$defs/quantity"},
+        "value": {"$ref": "#/$defs/quantity"},
+        "predicted": {"$ref": "#/$defs/quantity"},
+        "residual": {"$ref": "#/$defs/quantity"},
+        "bound": {"$ref": "#/$defs/quantity"},
+        "limit": {"$ref": "#/$defs/quantity"},
+        "excess": {"$ref": "#/$defs/quantity"},
+        "confidence": {"$ref": "#/$defs/quantity"},
+        "p_value": {"$ref": "#/$defs/quantity"},
+        "relative_prediction": {"$ref": "#/$defs/quantity"},
+        "nullspace.contrast": {"$ref": "#/$defs/quantity"},
+        "counterexample.family_case": {"$ref": "#/$defs/quantity"},
+        "chi2.hi": {"$ref": "#/$defs/rational"},
+        "chi2_min.lo": {"$ref": "#/$defs/rational"},
+        "core.chi2_min.lo": {"$ref": "#/$defs/rational"},
+        "conditional.chi2.lo": {"$ref": "#/$defs/rational"},
+        "chi2_profiled.lo": {"$ref": "#/$defs/rational"},
+        "chi2_no_sys.lo": {"$ref": "#/$defs/rational"},
+        "chi2_with_sys.hi": {"$ref": "#/$defs/rational"},
+        "interval.level": {"$ref": "#/$defs/rational"},
+        "contour.unit": {"type": "string"}
+      },
+      "patternProperties": {
+        "\\.chi2\\.cutoff$": {"$ref": "#/$defs/interval_bound"},
+        "\\.chi2\\.cutoff\\.(lo|hi)$": false,
+        "\\.chi2\\.hi$": {"$ref": "#/$defs/rational"},
+        "^(at|param|witness|coordinate)\\..+\\.unit$": {"type": "string"},
+        "^at\\..+\\.fixed$|^upstream\\..+\\.chi2_min$": {"$ref": "#/$defs/quantity"},
+        "^at\\.(?!.*(\\.unit|\\.fixed|chi2\\.hi)$).+$": {"$ref": "#/$defs/interval_bound"},
+        "^param\\.(?!.*(\\.unit|chi2\\.hi)$).+$": {"$ref": "#/$defs/interval_bound"},
+        "^(qhat|surrogate_qhat|counterexample(?!\\.family_case$))\\.(?!.*chi2\\.hi$).+$": {"$ref": "#/$defs/interval_bound"},
+        "^(witness|coordinate)\\.(?!.*\\.unit$).+$": {"$ref": "#/$defs/quantity"}
+      },
+      "additionalProperties": {"oneOf": [{"type": "string"}, {"$ref": "#/$defs/interval_bound"}]}
+    },
+    "factor_domain_bound": {"type": "object", "additionalProperties": false, "required": ["lo", "hi", "unit"], "properties": {"lo": {"$ref": "#/$defs/rational"}, "hi": {"$ref": "#/$defs/rational"}, "unit": {"type": "string"}}},
     "factor_axis": {"type": "object", "additionalProperties": false, "required": ["id", "role", "unit"], "properties": {"id": {"type": "string"}, "role": {"type": "string"}, "unit": {"type": "string"}}},
     "factor": {"type": "object", "additionalProperties": false, "required": ["fit", "view", "axes", "mean", "cov_stat", "nuisance_loadings", "bounded_responses", "residual_constrained_systematics", "included_nuisances", "chi2_min", "dof", "affine", "validity_domain", "gaussianity_defect_bound", "inputs", "identity", "conditioning", "assumptions"], "properties": {"fit": {"type": "string"}, "view": {"type": "string"}, "axes": {"type": "array", "items": {"$ref": "#/$defs/factor_axis"}}, "mean": {"type": "array", "items": {"$ref": "#/$defs/interval_bound"}}, "fisher": {"type":"array","items":{"type":"array","items":{"$ref":"#/$defs/interval_bound"}}}, "cov_stat": {"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/interval_bound"}}}, "nuisance_loadings": {"type": "object", "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/interval_bound"}}}, "bounded_responses": {"type": "object", "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/interval_bound"}}}, "residual_constrained_systematics": {"type":"array","items":{"type":"string"}}, "included_nuisances": {"type": "array", "items": {"type": "string"}}, "chi2_min": {"$ref": "#/$defs/interval_bound"}, "dof": {"type": "integer", "minimum": 0}, "affine": {"type": "boolean"}, "validity_domain": {"type": "object", "additionalProperties": {"$ref": "#/$defs/factor_domain_bound"}}, "omitted_validity_coordinates": {"type": "array", "items": {"type": "string"}}, "gaussianity_defect_bound": {"anyOf": [{"$ref": "#/$defs/interval_bound"}, {"type": "null"}]}, "inputs": {"type": "object", "additionalProperties": {"type": "string"}}, "identity": {"type": "object", "additionalProperties": {"type": "string"}}, "conditioning": {"type": "array", "items": {"type": "string"}}, "assumptions": {"$ref": "#/$defs/finding/properties/assumptions"}}},
     "audit_summary": {
@@ -383,7 +452,7 @@
             "complete": {"type": "boolean"}
           }
         },
-        "measures": {"type": "object", "additionalProperties": {"type": "string"}}
+        "measures": {"$ref": "#/$defs/measures"}
       }
     },
     "execution": {
@@ -523,12 +592,13 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["outcome", "evidence", "limited_by", "enclosure"],
+          "required": ["outcome", "evidence", "limited_by", "detail"],
           "properties": {
             "outcome": {"const": "systematics_limited"},
             "evidence": {"$ref": "#/$defs/systematics_evidence"},
             "limited_by": {"type": "array", "items": {"type": "string"}},
-            "enclosure": {"type": "string"}
+            "detail": {"type": "string"},
+            "enclosure": {"$ref": "#/$defs/interval_bound"}
           }
         },
         {
@@ -562,7 +632,7 @@
         "prediction_sha256": {"type": "string"},
         "covariance_sha256": {"type": "string"},
         "axis_sha256": {"type": "string"},
-        "value": {"type": "string"},
+        "value": {"oneOf": [{"$ref": "#/$defs/quantity"}, {"const": "entire admitted box"}]},
         "unit": {"type": "string"}
       }
     }

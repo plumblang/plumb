@@ -113,12 +113,12 @@ fn scaled_erfc(x: &Q) -> Option<Interval> {
 }
 
 pub(super) fn read_cutoff(
-    measures: &mut std::collections::BTreeMap<String, String>,
+    measures: &mut plumb_domain::Measures,
     prefix: &str,
     alpha: &str,
     dof: usize,
 ) -> super::Run<Interval> {
-    use crate::num::{q_canonical, q_from_str};
+    use crate::num::q_from_str;
     let value = q_from_str(alpha)
         .and_then(|p| critical(dof, &p))
         .ok_or_else(|| {
@@ -126,9 +126,11 @@ pub(super) fn read_cutoff(
                 "could not certify the chi2 cutoff for alpha {alpha} with {dof} degrees of freedom"
             ))
         })?;
-    measures.insert(format!("{prefix}.alpha"), alpha.to_owned());
-    measures.insert(format!("{prefix}.dof"), dof.to_string());
-    measures.insert(format!("{prefix}.cutoff.lo"), q_canonical(&value.lo));
-    measures.insert(format!("{prefix}.cutoff.hi"), q_canonical(&value.hi));
+    measures.insert(format!("{prefix}.alpha"), alpha.into());
+    measures.insert(format!("{prefix}.dof"), dof.to_string().into());
+    measures.insert(
+        format!("{prefix}.cutoff"),
+        plumb_domain::IntervalBound::exact(&value.lo, &value.hi).into(),
+    );
     Ok(value)
 }

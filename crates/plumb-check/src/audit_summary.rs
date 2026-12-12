@@ -641,7 +641,11 @@ impl CoreMembership {
             self.proved.extend(observations);
             return;
         }
-        if let Some(cores) = finding.measures.get("conflict_cores") {
+        if let Some(cores) = finding
+            .measures
+            .get("conflict_cores")
+            .and_then(plumb_domain::Measure::as_str)
+        {
             self.proved.extend(
                 cores
                     .split(';')
@@ -661,7 +665,11 @@ impl CoreMembership {
     }
 
     fn record_joint(&mut self, finding: &Finding, blocks: &[&ResolvedCompare]) {
-        let included: BTreeSet<_> = finding.measures["joint.blocks"].split(',').collect();
+        let included: BTreeSet<_> = finding.measures["joint.blocks"]
+            .as_str()
+            .expect("joint block names")
+            .split(',')
+            .collect();
         let included = blocks
             .iter()
             .copied()

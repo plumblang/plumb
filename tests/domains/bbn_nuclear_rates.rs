@@ -91,9 +91,11 @@ compare missing_release_regime: sensitive_density_dh_residual, aver_2021_yp ~ re
             outcome: Outcome::SystematicsLimited { limited_by, .. },
         } if limited_by.iter().any(|bias| bias == "bbn_dh_prescription")
     ));
-    let offset = q_from_str(&witness.measures["witness.systematic.bbn_dh_prescription"]).unwrap();
+    let offset = witness.measures["witness.systematic.bbn_dh_prescription"]
+        .as_rational()
+        .unwrap();
     assert!(offset != q_int(0) && -q_int(1) <= offset && offset <= q_int(1));
-    assert!(q_from_str(&witness.measures["chi2_with_sys.hi"]).unwrap() <= q_int(9));
+    assert!(witness.measures["chi2_with_sys.hi"].as_rational().unwrap() <= q_int(9));
     let finding = &report.findings["prescription_sensitive"];
     assert!(matches!(
         &finding.disposition,
@@ -101,8 +103,8 @@ compare missing_release_regime: sensitive_density_dh_residual, aver_2021_yp ~ re
             outcome: Outcome::SystematicsLimited { limited_by, .. },
         } if limited_by.iter().any(|bias| bias == "bbn_dh_prescription")
     ));
-    assert!(q_from_str(&finding.measures["chi2.lo"]).unwrap() < q_int(9));
-    assert!(q_from_str(&finding.measures["chi2.hi"]).unwrap() > q_int(9));
+    assert!(q_from_str(&finding.measures["chi2"].as_interval().unwrap().lo).unwrap() < q_int(9));
+    assert!(q_from_str(&finding.measures["chi2"].as_interval().unwrap().hi).unwrap() > q_int(9));
     assert_eq!(
         report.findings["neither_release_joint"].measures["conflict_core"],
         "high_density_dh_residual"
@@ -176,7 +178,12 @@ compare lifetime_outside_pivot: pisanti_pivot_dh, pisanti_pivot_yp ~ pisanti_202
     let cov = from_lifetime_dh * from_lifetime_yp;
     let chi2 = (&var_yp * dh.pow(2) - q_int(2) * &cov * dh * yp.clone() + &var_dh * yp.pow(2))
         / (var_dh * var_yp - cov.pow(2));
-    assert_eq!(q(&report.findings["joint_pivot"].measures["chi2"]), chi2);
+    assert_eq!(
+        report.findings["joint_pivot"].measures["chi2"]
+            .as_rational()
+            .unwrap(),
+        chi2
+    );
 }
 
 #[test]

@@ -79,7 +79,11 @@ pub fn evaluate_lean_claim(
         active_biases: Vec::new(),
         checker_id: Some("lean".to_string()),
         bridge_id: None,
-        measures: proof.metadata.clone(),
+        measures: proof
+            .metadata
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone().into()))
+            .collect(),
         assumption_hitting_sets: None,
     }
 }

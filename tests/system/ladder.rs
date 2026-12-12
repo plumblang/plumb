@@ -35,18 +35,23 @@ fn std_distance_ladder_checks_end_to_end() {
         "{conflict:?}"
     );
     assert_eq!(
-        conflict.measures.get("conflict_core").map(String::as_str),
+        conflict
+            .measures
+            .get("conflict_core")
+            .and_then(|v| v.as_str()),
         Some("planck_2018_h0,shoes_2022_h0")
     );
     assert_eq!(
         conflict
             .measures
             .get("conflict_core.minimal")
-            .map(String::as_str),
+            .and_then(|v| v.as_str()),
         Some("proved")
     );
     assert_eq!(
-        conflict.measures.get("chi2_min.lo").map(String::as_str),
+        conflict.measures["chi2_min"]
+            .as_interval()
+            .map(|iv| iv.lo.as_str()),
         Some("322624/13117")
     );
     assert!(
@@ -89,9 +94,9 @@ fn std_distance_ladder_checks_end_to_end() {
         conflict.assumptions
     );
 
-    for key in ["q_dmap.lo", "q_dmap.hi"] {
-        assert_eq!(conflict.measures[key], "322624/13117");
-    }
+    let q_dmap = conflict.measures["q_dmap"].as_interval().unwrap();
+    assert_eq!(q_dmap.lo, "322624/13117");
+    assert_eq!(q_dmap.hi, "322624/13117");
     let honest = &hubble.receipt.body.findings["desi_shoes_rd_honest"];
     assert_eq!(honest.disposition.class_key(), "compared", "{honest:?}");
     assert_eq!(
@@ -109,7 +114,8 @@ fn std_distance_ladder_checks_end_to_end() {
     assert!(honest.measures.contains_key("witness.H0"));
     assert!(honest.measures.contains_key("witness.r_d"));
     assert!(honest.measures.contains_key("witness.Omega_m"));
-    let chi2_hi = q_from_str(&honest.measures["chi2.hi"]).unwrap();
+    assert!(!honest.measures.contains_key("chi2"));
+    let chi2_hi = honest.measures["chi2.hi"].as_rational().unwrap();
     assert!(
         chi2_hi < q_int(23),
         "official DESI DR2 ALL_GCcomb + SH0ES + Planck r_d witness must satisfy chi2 < 23, got {chi2_hi}"
@@ -267,7 +273,10 @@ compare negative_parallax_angular_fit : cluster_star_1, cluster_star_2, cluster_
     );
     let diff = &report.findings["diff_cancelled"];
     assert_eq!(diff.disposition.class_key(), "compared", "{diff:?}");
-    assert_eq!(diff.measures.get("chi2").map(String::as_str), Some("0"));
+    assert_eq!(
+        diff.measures.get("chi2").and_then(|v| v.as_str()),
+        Some("0")
+    );
     assert_eq!(
         diff.assumptions
             .assumptions
@@ -480,7 +489,10 @@ compare triangle_mus : local_h0, early_rd, bao_hrd, ngc4258_maser ~ indirect_tri
         "{finding:?}"
     );
     assert_eq!(
-        finding.measures.get("conflict_core").map(String::as_str),
+        finding
+            .measures
+            .get("conflict_core")
+            .and_then(|v| v.as_str()),
         Some("bao_hrd,early_rd,local_h0"),
         "MUS must isolate the exact 3-way conflict and exclude consistent ngc4258_maser: {:?}",
         finding.measures
@@ -489,19 +501,20 @@ compare triangle_mus : local_h0, early_rd, bao_hrd, ngc4258_maser ~ indirect_tri
         finding
             .measures
             .get("conflict_core.size")
-            .map(String::as_str),
+            .and_then(|v| v.as_str()),
         Some("3")
     );
     assert_eq!(
         finding
             .measures
             .get("conflict_core.minimal")
-            .map(String::as_str),
+            .and_then(|v| v.as_str()),
         Some("proved")
     );
     let core_assumptions = finding
         .measures
         .get("conflict_core.assumptions")
+        .and_then(|v| v.as_str())
         .expect("core assumptions must be recorded");
     assert!(core_assumptions.contains("calibration.local_h0_synth"));
     assert!(core_assumptions.contains("ontology.early_rd_synth"));
@@ -533,9 +546,8 @@ fn hubble_observational_controls() {
             let findings = &run.receipt.body.findings;
             let contrast = &findings["zero_offset"].measures;
             let inflated_geometry = &findings["geometry_sensitivity"].measures;
-            let exact = q_from_str(&inflated_geometry["chi2"]).unwrap();
-            let lower = q_from_str(&contrast["chi2.lo"]).unwrap();
-            let upper = q_from_str(&contrast["chi2.hi"]).unwrap();
+            let exact = inflated_geometry["chi2"].as_rational().unwrap();
+            let (lower, upper) = contrast["chi2"].as_interval().unwrap().rationals().unwrap();
             assert!(lower <= exact && exact <= upper);
             assert!(upper - lower <= q_from_str("1e-18").unwrap());
         }
@@ -551,8 +563,7 @@ fn hubble_observational_controls() {
             ] {
                 let measures = &run.receipt.body.findings[finding].measures;
                 let reference = q_from_str(reference).unwrap();
-                let lo = q_from_str(&measures["chi2.lo"]).unwrap();
-                let hi = q_from_str(&measures["chi2.hi"]).unwrap();
+                let (lo, hi) = measures["chi2"].as_interval().unwrap().rationals().unwrap();
                 assert!(lo <= reference && reference <= hi, "{finding}: {lo}..{hi}");
                 assert!(hi - lo < q_from_str("0.000001").unwrap());
             }

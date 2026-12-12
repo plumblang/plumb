@@ -62,7 +62,10 @@ fn assert_class(finding: &Finding, expected: &str) {
         assert_eq!(finding.execution, ExecutionState::Completed);
     }
     for value in finding.measures.values() {
-        assert_eq!(q_canonical(&q_from_str(value).unwrap()), *value);
+        match value {
+            plumb::domain::Measure::Text(s) => assert_eq!(q_canonical(&q_from_str(s).unwrap()), *s),
+            plumb::domain::Measure::Interval(bound) => assert!(bound.rationals().is_some()),
+        }
     }
 }
 
@@ -95,8 +98,7 @@ fn small_claim_measures_keep_relative_precision_and_enclose_both_signs() {
     assert_conflict(&results["negative"], ENCLOSURE);
     for (name, expected) in [("positive", positive.clone()), ("negative", positive.neg())] {
         let m = &results[name].measures;
-        let lo = q_from_str(&m["value.lo"]).unwrap();
-        let hi = q_from_str(&m["value.hi"]).unwrap();
+        let (lo, hi) = m["value"].as_interval().unwrap().rationals().unwrap();
         assert!(lo <= expected.lo && hi >= expected.hi);
         assert!(hi - lo < q_from_str("1e-20").unwrap());
     }
@@ -705,16 +707,35 @@ claim close : abs(flat_flrw.distance(1) - 0.7714270664) <= 1e-9
     for result in baseline.values() {
         assert_class(result, "conditional_result");
     }
-    assert_eq!(baseline["empty"].measures["value.lo"], "2");
-    assert_eq!(baseline["empty"].measures["value.hi"], "2");
+    assert_eq!(
+        baseline["empty"].measures["value"]
+            .as_interval()
+            .unwrap()
+            .lo,
+        "2"
+    );
+    assert_eq!(
+        baseline["empty"].measures["value"]
+            .as_interval()
+            .unwrap()
+            .hi,
+        "2"
+    );
     assert!(
         matches!(&baseline["eds"].disposition, Disposition::Evaluated { outcome: Outcome::ConditionalResult { detail, .. } } if detail.contains("enclosures overlap"))
     );
-    let separation = q_from_str(&baseline["eds"].measures["equality.0.max_separation"]).unwrap();
-    let tolerance = q_from_str(&baseline["eds"].measures["equality.0.tolerance"]).unwrap();
+    let separation = baseline["eds"].measures["equality.0.max_separation"]
+        .as_rational()
+        .unwrap();
+    let tolerance = baseline["eds"].measures["equality.0.tolerance"]
+        .as_rational()
+        .unwrap();
     assert!(separation > q_zero() && separation <= tolerance);
-    let lo = q_from_str(&baseline["eds"].measures["value.lo"]).unwrap();
-    let hi = q_from_str(&baseline["eds"].measures["value.hi"]).unwrap();
+    let (lo, hi) = baseline["eds"].measures["value"]
+        .as_interval()
+        .unwrap()
+        .rationals()
+        .unwrap();
     assert!(lo <= q_one() && hi >= q_one() && hi - lo <= q_rat(1, 1_000_000_000));
     let bad = findings(&changed(source, "0.7714270664", "0.7714270684"));
     assert_conflict(&bad["close"], ENCLOSURE);
@@ -853,8 +874,11 @@ claim metres : abs(flat_flrw.distance(1) - 1.0194754e26 m) <= 1e19 m
 "#;
     let baseline = findings(source);
     assert_class(&baseline["metres"], "conditional_result");
-    let lo = q_from_str(&baseline["metres"].measures["value.lo"]).unwrap();
-    let hi = q_from_str(&baseline["metres"].measures["value.hi"]).unwrap();
+    let (lo, hi) = baseline["metres"].measures["value"]
+        .as_interval()
+        .unwrap()
+        .rationals()
+        .unwrap();
     assert!(lo > q_from_str("1.0194e26").unwrap());
     assert!(&hi - &lo <= q_from_str("2e19").unwrap());
 
@@ -865,8 +889,11 @@ claim metres : abs(flat_flrw.distance(1) - 1.0194754e26 m) <= 1e19 m
             .replace("<= 1e19 m", "<= 1e14 m"),
     );
     assert_class(&tight["metres"], "conditional_result");
-    let tight_lo = q_from_str(&tight["metres"].measures["value.lo"]).unwrap();
-    let tight_hi = q_from_str(&tight["metres"].measures["value.hi"]).unwrap();
+    let (tight_lo, tight_hi) = tight["metres"].measures["value"]
+        .as_interval()
+        .unwrap()
+        .rationals()
+        .unwrap();
     assert!(&tight_hi - &tight_lo <= &tight_hi * q_from_str("1e-11").unwrap());
 
     let shifted = findings(&changed(source, "1.0194754e26 m", "1.0194854e26 m"));
@@ -1157,7 +1184,7 @@ claim parens_{method} : forall x in [0, 1], {parens} >= 30 by {method}"
         results["deep_ode"]
             .measures
             .get("cells")
-            .map(String::as_str),
+            .and_then(|v| v.as_str()),
         Some("1"),
         "{:?}",
         results["deep_ode"]

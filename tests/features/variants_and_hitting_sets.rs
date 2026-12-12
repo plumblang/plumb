@@ -1049,7 +1049,10 @@ compare control : observed ~ base at p = 3 accept chi2 <= 1 by consistency_graph
     let report = clean(check(&[entry(source)], &MemoryStore::default()));
     let finding = &report.findings["fixed"];
     assert_eq!(finding.disposition.class_key(), "conflict");
-    assert_eq!(finding.measures["chi2_min.lo"], "900");
+    assert_eq!(
+        finding.measures["chi2_min"].as_interval().unwrap().lo,
+        "900"
+    );
     assert_eq!(
         finding.measures["conflict_core.assumptions"],
         "fixed::fixed.p"

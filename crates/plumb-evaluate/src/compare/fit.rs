@@ -687,11 +687,11 @@ impl Kernel<'_> {
             data.defect += defect;
             self.measures.insert(
                 format!("upstream.{}.chi2_min", factor.fit),
-                real_text(&Real::from_interval(factors::interval(&factor.chi2_min)?)),
+                real_value(&Real::from_interval(factors::interval(&factor.chi2_min)?)),
             );
             for (id, sha) in &factor.inputs {
                 self.measures
-                    .insert(format!("upstream.{}.{id}", factor.fit), sha.clone());
+                    .insert(format!("upstream.{}.{id}", factor.fit), sha.clone().into());
             }
         }
         Ok(())
@@ -761,7 +761,7 @@ impl Kernel<'_> {
         }
         let (mut design, design_sha) = matrix_data(self.prog, &f.model)?;
         self.measures
-            .insert("design.sha256".into(), design_sha.clone());
+            .insert("design.sha256".into(), design_sha.clone().into());
         let params = parameters(self.prog, f).ok_or_else(axis_error)?;
         let DeclaredLimits {
             mut validity,
@@ -828,11 +828,13 @@ impl Kernel<'_> {
             start += r.rows.len();
             if let Some(sha) = &r.value_sha {
                 self.measures
-                    .insert(format!("input.{}.sha256", r.name), sha.clone());
+                    .insert(format!("input.{}.sha256", r.name), sha.clone().into());
             }
             if let Noise::Dense(_, sha) | Noise::Cov(_, sha) = &r.noise {
-                self.measures
-                    .insert(format!("input.{}.covariance_sha256", r.name), sha.clone());
+                self.measures.insert(
+                    format!("input.{}.covariance_sha256", r.name),
+                    sha.clone().into(),
+                );
             }
         }
         systematics::gate(&runs)?;
@@ -930,33 +932,35 @@ impl Kernel<'_> {
                 }
             }
             self.measures
-                .insert("projection.rank".into(), rank.to_string());
-            self.measures.insert("projection.sha256".into(), sha);
-            self.measures
-                .insert("projection.null_dim".into(), dropped.len().to_string());
+                .insert("projection.rank".into(), rank.to_string().into());
+            self.measures.insert("projection.sha256".into(), sha.into());
+            self.measures.insert(
+                "projection.null_dim".into(),
+                dropped.len().to_string().into(),
+            );
             self.measures.insert(
                 "projection.null_contrast_count".into(),
-                nonzero_contrasts.to_string(),
+                nonzero_contrasts.to_string().into(),
             );
             self.measures.insert(
                 "projection.null_contrast_max".into(),
                 if max_contrast.is_zero() {
                     "0".into()
                 } else {
-                    report(&max_contrast, true)
+                    report(&max_contrast, true).into()
                 },
             );
             self.measures.insert(
                 "projection.null_design_sensitive".into(),
-                design_sensitive.to_string(),
+                design_sensitive.to_string().into(),
             );
             self.measures.insert(
                 "projection.null_systematic_sensitive".into(),
-                systematic_sensitive.to_string(),
+                systematic_sensitive.to_string().into(),
             );
             self.measures.insert(
                 "projection.covariance_rounding_bound".into(),
-                report(rounding, true),
+                report(rounding, true).into(),
             );
             if !discard_contrasts {
                 if nonzero_contrasts > 0 || design_sensitive || systematic_sensitive {
@@ -1094,10 +1098,11 @@ impl Kernel<'_> {
             .filter_map(|(_, b)| b.floor_shift())
             .collect();
         if let Some((m, _)) = floors.iter().min_by_key(|(m, _)| m) {
-            self.measures.insert("spd.m".into(), q_canonical(m));
+            self.measures.insert("spd.m".into(), q_canonical(m).into());
         }
         if let Some((_, s)) = floors.iter().max_by_key(|(_, s)| s) {
-            self.measures.insert("spd.sigma".into(), q_canonical(s));
+            self.measures
+                .insert("spd.sigma".into(), q_canonical(s).into());
         }
         let g = data.normal(&responses)?;
         let p = params.len();
@@ -1126,7 +1131,7 @@ impl Kernel<'_> {
             ));
         };
         self.measures
-            .insert("normal.alpha".into(), report(&alpha, true));
+            .insert("normal.alpha".into(), report(&alpha, true).into());
         let proposal: Vec<_> = mat_vec(
             &inv,
             &rhs.iter()
@@ -1202,10 +1207,9 @@ impl Kernel<'_> {
                 .or_insert(domain.interval);
         }
         let dof = data.y.len().checked_sub(p).ok_or_else(axis_error)?;
-        self.measures.insert("dof".into(), dof.to_string());
+        self.measures.insert("dof".into(), dof.to_string().into());
         let widened = factors::with_defect(loss, &data.defect);
-        self.put_bound("chi2_min.lo", &widened.lo, false);
-        self.put_bound("chi2_min.hi", &widened.hi, true);
+        self.put_interval("chi2_min", &widened.lo, &widened.hi);
         let chi = Real::from_interval(widened.clone());
         let mut locals = Env::from([
             ("chi2".into(), V::new(chi.clone())),
@@ -1218,8 +1222,7 @@ impl Kernel<'_> {
             "surrogate_qhat"
         };
         for (axis, q) in params.iter().zip(&qhat) {
-            self.put_bound(&format!("{estimator}.{}.lo", axis.id), &q.lo, false);
-            self.put_bound(&format!("{estimator}.{}.hi", axis.id), &q.hi, true);
+            self.put_interval(&format!("{estimator}.{}", axis.id), &q.lo, &q.hi);
             if exact_likelihood {
                 let scale = super::forward::parse_unit_text(&self.prog.resolved.units, &axis.unit)
                     .ok_or_else(axis_error)?;
@@ -1239,7 +1242,7 @@ impl Kernel<'_> {
                 "a Gaussianity defect bounds chi-square but does not certify the fitted parameter estimate".into(),
             ));
         }
-        let record = self.record_with(&runs, &design_sha, "chi2_min", real_text(&chi), "1", None);
+        let record = self.record_with(&runs, &design_sha, "chi2_min", real_value(&chi), "1", None);
         let mut verdict = self.verdict(&ctx, locals, "chi2_min", &chi, None, record)?;
         if let Outcome::Conflict { kind, .. } = &mut verdict {
             *kind = ConflictKind::CertifiedEnclosure;
@@ -1352,7 +1355,7 @@ fn null_contrast(
     x: &[Vec<Q>],
     y: &[Real],
     rows: std::ops::Range<usize>,
-    measures: &mut BTreeMap<String, String>,
+    measures: &mut Measures,
 ) -> Option<String> {
     if c.hi.is_some() || !positive_semidefinite(&c.lo) {
         return None;
@@ -1363,7 +1366,7 @@ fn null_contrast(
     for v in left_null_basis(&columns, n) {
         let contrast = apply(&v, &y[rows.clone()]).iv();
         if contrast.lo.is_positive() || contrast.hi.is_negative() {
-            let text = real_text(&Real::from_interval(contrast));
+            let text = real_value(&Real::from_interval(contrast));
             measures.insert("nullspace.contrast".into(), text.clone());
             return Some(format!(
                 "singular covariance with nonzero null-space data contrast {text}; a marginal fit requires an explicit `projected by ... discard contrasts` clause"
@@ -1403,7 +1406,7 @@ fn approximate_contrast(
     x: &[Vec<Q>],
     y: &[Real],
     rows: std::ops::Range<usize>,
-    measures: &mut BTreeMap<String, String>,
+    measures: &mut Measures,
 ) -> Option<String> {
     let n = c.shape[0];
     if c.data.chunks_exact(n).enumerate().any(|(i, row)| {
@@ -1537,10 +1540,16 @@ fn approximate_contrast(
         if !ok {
             continue;
         }
-        let text = real_text(&Real::from_interval(contrast));
+        let text = real_value(&Real::from_interval(contrast));
         measures.insert("nullspace.contrast".into(), text.clone());
-        measures.insert("nullspace.c_residual".into(), report(&covariance, true));
-        measures.insert("nullspace.design_residual".into(), report(&design, true));
+        measures.insert(
+            "nullspace.c_residual".into(),
+            report(&covariance, true).into(),
+        );
+        measures.insert(
+            "nullspace.design_residual".into(),
+            report(&design, true).into(),
+        );
         return Some(format!(
             "covariance breakdown with approximate null-space data contrast {text}; a marginal fit requires an explicit `projected by ... discard contrasts` clause"
         ));

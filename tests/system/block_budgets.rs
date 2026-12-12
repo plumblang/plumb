@@ -50,12 +50,14 @@ compare full_box : {observations}
     assert_eq!(diluted.disposition.class_key(), "conflict", "{diluted:?}");
     assert_eq!(diluted.measures["conflict_core"], "shoes_2022_h0");
     assert_eq!(
-        q_from_str(&diluted.measures["core.chi2_min.lo"]).unwrap(),
+        diluted.measures["core.chi2_min.lo"].as_rational().unwrap(),
         q_int(334).pow(2) / q_int(101).pow(2)
     );
     let valid = &findings["full_box"];
     assert_eq!(
-        q_from_str(&valid.measures["shoes_2022_h0.chi2.hi"]).unwrap(),
+        valid.measures["shoes_2022_h0.chi2.hi"]
+            .as_rational()
+            .unwrap(),
         q_int(302).pow(2) / q_int(101).pow(2)
     );
     assert_eq!(valid.disposition.class_key(), "compared", "{valid:?}");
@@ -64,7 +66,7 @@ compare full_box : {observations}
             assert_eq!(valid.measures[&format!("{prefix}.{name}.unit")], unit);
         }
         assert_eq!(
-            q_from_str(&valid.measures[&format!("witness.{name}")]),
+            valid.measures[&format!("witness.{name}")].as_rational(),
             q_from_str(value)
         );
     }
@@ -73,6 +75,6 @@ compare full_box : {observations}
         ("desi_dr2_bao.chi2.hi", 22),
         ("shoes_2022_h0.chi2.hi", 9),
     ] {
-        assert!(q_from_str(&valid.measures[key]).unwrap() < q_int(budget));
+        assert!(valid.measures[key].as_rational().unwrap() < q_int(budget));
     }
 }

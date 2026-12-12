@@ -1,7 +1,7 @@
 use plumb_domain::verdict::{BackendPoint, BackendQuantity};
 use plumb_domain::{
     AssumptionKind, AuditBody, AuditSummary, AxiomReport, ComparisonVerdict, Degeneracy,
-    DischargedBy, Disposition, DomainKind, Finding, GoalKind, OpenGoal, Outcome, Receipt,
+    DischargedBy, Disposition, DomainKind, Finding, GoalKind, Measure, OpenGoal, Outcome, Receipt,
 };
 
 fn write_assessment(out: &mut String, body: &AuditBody, summary: &AuditSummary, markdown: bool) {
@@ -277,16 +277,16 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
         out.push_str(&format_finding_line(finding));
         write_assumption_hitting_sets(&mut out, finding, false);
         if body.scope_id.is_some() {
-            for (key, lo) in &finding.measures {
-                if let Some(param) = key
-                    .strip_prefix("param.")
-                    .and_then(|s| s.strip_suffix(".lo"))
-                    && let Some(hi) = finding.measures.get(&format!("param.{param}.hi"))
+            for (key, value) in &finding.measures {
+                if let Some(param) = key.strip_prefix("param.")
+                    && let Measure::Interval(bound) = value
                 {
+                    let (lo, hi) = (&bound.lo, &bound.hi);
                     let unit = finding
                         .measures
                         .get(&format!("param.{param}.unit"))
-                        .map_or("", String::as_str);
+                        .and_then(Measure::as_str)
+                        .unwrap_or_default();
                     let preview = match (parse_big_rat_approx(lo), parse_big_rat_approx(hi)) {
                         (Some((a, lo)), Some((b, hi))) if a || b => {
                             format!(" (~{} .. {})", fmt_approx_f64(lo), fmt_approx_f64(hi))
@@ -476,30 +476,30 @@ fn fmt_approx_f64(val: f64) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-fn approx_decimal_preview(value: &str) -> Option<String> {
-    let trimmed = value.trim();
-    if let Some(inner) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']'))
-        && let Some((lo_s, hi_s)) = inner.split_once(',')
-    {
-        let (big_lo, lo) = parse_big_rat_approx(lo_s)?;
-        let (big_hi, hi) = parse_big_rat_approx(hi_s)?;
-        if big_lo || big_hi {
-            return Some(format!("~[{}, {}]", fmt_approx_f64(lo), fmt_approx_f64(hi)));
+fn approx_decimal_preview(value: &Measure) -> Option<String> {
+    match value {
+        Measure::Interval(bound) => {
+            let (big_lo, lo) = parse_big_rat_approx(&bound.lo)?;
+            let (big_hi, hi) = parse_big_rat_approx(&bound.hi)?;
+            (big_lo || big_hi).then(|| format!("~[{}, {}]", fmt_approx_f64(lo), fmt_approx_f64(hi)))
         }
-        return None;
+        Measure::Text(s) => {
+            let (big, val) = parse_big_rat_approx(s)?;
+            big.then(|| format!("~{}", fmt_approx_f64(val)))
+        }
     }
-    let (big, val) = parse_big_rat_approx(trimmed)?;
-    big.then(|| format!("~{}", fmt_approx_f64(val)))
 }
 
 #[doc(hidden)]
 pub fn format_finding_line(f: &Finding) -> String {
     let status = match &f.disposition {
         Disposition::OutOfScope { reason } => format!("OUT_OF_SCOPE({reason:?})"),
-        Disposition::Unassessed { reason } => match f.measures.get("phenomenon") {
-            Some(desc) if !desc.is_empty() => format!("UNASSESSED({reason:?}): {desc}"),
-            _ => format!("UNASSESSED({reason:?})"),
-        },
+        Disposition::Unassessed { reason } => {
+            match f.measures.get("phenomenon").and_then(Measure::as_str) {
+                Some(desc) if !desc.is_empty() => format!("UNASSESSED({reason:?}): {desc}"),
+                _ => format!("UNASSESSED({reason:?})"),
+            }
+        }
         Disposition::Blocked { reason, detail, .. } => format!("BLOCKED({reason:?}): {detail}"),
         Disposition::Evaluated { outcome } => match outcome {
             Outcome::ConditionalResult { method, detail } => {
@@ -523,11 +523,17 @@ pub fn format_finding_line(f: &Finding) -> String {
                 limited_by,
                 enclosure,
                 evidence,
-            } => format!(
-                "SYSTEMATICS_LIMITED({})  {}  {enclosure}",
-                limited_by.join(","),
-                evidence.as_str()
-            ),
+                detail,
+            } => {
+                let value = enclosure
+                    .as_ref()
+                    .map_or_else(String::new, |iv| format!(" = {iv}"));
+                format!(
+                    "SYSTEMATICS_LIMITED({})  {}  {detail}{value}",
+                    limited_by.join(","),
+                    evidence.as_str()
+                )
+            }
             Outcome::Unresolved { reason, detail } => format!("UNRESOLVED({reason:?}): {detail}"),
         },
     };
@@ -579,7 +585,7 @@ fn write_assumption_hitting_sets(out: &mut String, finding: &Finding, markdown: 
 }
 
 /// A value with its unit, a space apart; the dimensionless unit `1` is not printed.
-fn quantity_text(value: &str, unit: &str) -> String {
+fn quantity_text(value: &Measure, unit: &str) -> String {
     match unit.trim() {
         "" | "1" | "Dimensionless" => value.to_string(),
         unit => format!("{value} {unit}"),
@@ -864,14 +870,10 @@ pub fn render_markdown(receipt: &Receipt) -> String {
         if let (Some(limit), Some(result)) = (get("q_dmap.threshold"), get("q_dmap.result")) {
             out.push_str(&format!("  - q_dmap ≤ {limit} — {result}\n"));
         }
-        if let (Some(alpha), Some(dof), Some(lo), Some(hi)) = (
-            get("chi2.alpha"),
-            get("chi2.dof"),
-            get("chi2.cutoff.lo"),
-            get("chi2.cutoff.hi"),
-        ) {
-            let interval = format!("[{lo}, {hi}]");
-            let display = approx_decimal_preview(&interval).unwrap_or(interval);
+        if let (Some(alpha), Some(dof), Some(interval)) =
+            (get("chi2.alpha"), get("chi2.dof"), get("chi2.cutoff"))
+        {
+            let display = approx_decimal_preview(interval).unwrap_or_else(|| interval.to_string());
             out.push_str(&format!(
                 "  - χ² cutoff {display} at alpha {alpha} with {dof} degrees of freedom\n"
             ));
@@ -882,18 +884,18 @@ pub fn render_markdown(receipt: &Receipt) -> String {
         out.push_str("\n## Emitted factors\n\n");
         for (name, factor) in &receipt.body.emitted {
             out.push_str(&format!("- `{name}`\n"));
-            let defect = factor.gaussianity_defect_bound.as_ref().map_or_else(
-                || "uncertified".into(),
-                |bound| format!("[{}, {}]", bound.lo, bound.hi),
-            );
+            let defect = factor
+                .gaussianity_defect_bound
+                .as_ref()
+                .map_or_else(|| "uncertified".into(), ToString::to_string);
             out.push_str(&format!("  - Gaussianity defect in χ² is {defect}\n"));
             if factor.validity_domain.is_empty() && factor.gaussianity_defect_bound.is_some() {
                 out.push_str("  - All coordinates are unrestricted\n");
             }
             for (axis, bound) in &factor.validity_domain {
                 out.push_str(&format!(
-                    "  - Validity of `{axis}` is [{}, {}] {}\n",
-                    bound.lo, bound.hi, bound.unit,
+                    "  - Validity of `{axis}` is {} {}\n",
+                    bound.interval, bound.unit,
                 ));
             }
         }

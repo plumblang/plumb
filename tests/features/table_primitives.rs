@@ -537,12 +537,12 @@ compare pinned_pass: pinned_zero ~ model at k = 2 accept chi2 <= 0
             ("pinned_pass", "0"),
         ] {
             let measures = &report.findings[name].measures;
-            let score = measures
-                .get("chi2")
-                .or_else(|| measures.get("chi2_min.lo"))
-                .or_else(|| measures.get("chi2.lo"));
+            let score = measures.get("chi2").or_else(|| measures.get("chi2_min"));
             assert_eq!(
-                score.map(String::as_str),
+                score.map(|v| match v {
+                    plumb::domain::Measure::Text(s) => s.as_str(),
+                    plumb::domain::Measure::Interval(bound) => bound.lo.as_str(),
+                }),
                 Some(chi2),
                 "{method}: {name}: {measures:#?}"
             );
@@ -745,10 +745,11 @@ theory model {{
         let read_score = |report: &Report, name: &str| {
             let measures = &report.findings[name].measures;
             let score = measures
-                .get("chi2_min.lo")
-                .or_else(|| measures.get("chi2.lo"))
+                .get("chi2_min")
+                .or_else(|| measures.get("chi2"))
+                .and_then(|v| v.as_interval())
                 .unwrap_or_else(|| panic!("missing lower bound in {measures:#?}"));
-            plumb::evaluate::num::q_from_str(score).unwrap()
+            plumb::evaluate::num::q_from_str(&score.lo).unwrap()
         };
         let fail = compare("second", 2, "conflict");
         let at_two = checked(source(&format!("{program}{fail}")));

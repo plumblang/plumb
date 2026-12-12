@@ -1707,7 +1707,7 @@ rule second : (demo.intermediate) -> demo.summary grants sci.p = intermediate
     let finding = &report.findings["referee::checked"];
     assert_eq!(finding.observed[0].name, "raw_data", "{finding:?}");
     assert_eq!(finding.disposition.class_key(), "conflict");
-    assert_eq!(finding.measures["chi2_min.lo"], "81");
+    assert_eq!(finding.measures["chi2_min"].as_interval().unwrap().lo, "81");
     assert_eq!(
         report.audit_summary.unwrap().status,
         AuditStatus::Contradicted
@@ -1734,7 +1734,7 @@ rule q : (demo.raw) -> demo.summary grants sci.q = raw
         let finding = &report.findings["referee::checked"];
         assert_eq!(finding.observed[0].name, "raw_data", "{finding:?}");
         assert_eq!(finding.disposition.class_key(), "conflict");
-        assert_eq!(finding.measures["chi2_min.lo"], "81");
+        assert_eq!(finding.measures["chi2_min"].as_interval().unwrap().lo, "81");
 
         // One usable plan can now supply both premises, but still cannot decide the comparison.
         let joint = alternatives.replace("grants sci.q = raw", "grants sci.p, sci.q = raw");
@@ -1934,7 +1934,7 @@ fn incomplete_plan_preserves_theory_ontology_when_routing() {
     );
     let finding = &report.findings["referee::checked"];
     assert_eq!(finding.observed[0].name, "raw_data", "{finding:?}");
-    assert_eq!(finding.measures["chi2_min.lo"], "81");
+    assert_eq!(finding.measures["chi2_min"].as_interval().unwrap().lo, "81");
     assert_eq!(
         report.audit_summary.unwrap().status,
         AuditStatus::Contradicted
@@ -1963,7 +1963,7 @@ fn incomplete_plan_preserves_prediction_ontology_when_routing() {
         let finding = &report.findings["referee::checked"];
         assert_eq!(finding.observed[0].name, "raw_data", "{finding:?}");
         assert_eq!(finding.disposition.class_key(), "conflict");
-        assert_eq!(finding.measures["chi2_min.lo"], "81");
+        assert_eq!(finding.measures["chi2_min"].as_interval().unwrap().lo, "81");
         assert_eq!(
             report.audit_summary.unwrap().status,
             AuditStatus::Contradicted
@@ -1992,7 +1992,7 @@ fn incomplete_plan_preserves_independent_upstream_ontology_when_routing() {
         let finding = &report.findings["referee::checked"];
         assert_eq!(finding.observed[0].name, "raw_data", "{finding:?}");
         assert_eq!(finding.disposition.class_key(), "conflict");
-        assert_eq!(finding.measures["chi2_min.lo"], "81");
+        assert_eq!(finding.measures["chi2_min"].as_interval().unwrap().lo, "81");
         assert_eq!(
             report.audit_summary.unwrap().status,
             AuditStatus::Contradicted
@@ -2055,7 +2055,11 @@ scope referee {
         let report = audit(&candidate, &routed);
         let finding = &report.findings["referee::checked"];
         assert_eq!(finding.observed[0].name, "fallback", "{finding:?}");
-        assert_eq!(finding.measures["chi2_min.lo"], "0", "{extension}");
+        assert_eq!(
+            finding.measures["chi2_min"].as_interval().unwrap().lo,
+            "0",
+            "{extension}"
+        );
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.dropped_assumptions, 1, "{extension}");
         assert_eq!(
@@ -2084,7 +2088,7 @@ fn shadowing_a_rule_that_grants_a_routing_premise_costs_one() {
         );
         let finding = &report.findings["referee::checked"];
         assert_eq!(finding.observed[0].name, "raw_data", "{finding:?}");
-        assert_eq!(finding.measures["chi2_min.lo"], "0");
+        assert_eq!(finding.measures["chi2_min"].as_interval().unwrap().lo, "0");
         let summary = report.audit_summary.unwrap();
         assert_eq!(summary.complexity.dropped_assumptions, 1);
         assert_eq!(summary.study_admission.status, AdmissionStatus::Rejected);
@@ -2490,7 +2494,11 @@ fn a_unique_rule_outside_its_domain_cannot_hide_the_routed_conflict() {
         let finding = &report.findings["referee::checked"];
         assert_eq!(finding.observed[0].name, "raw_data", "{rules}");
         assert_eq!(finding.disposition.class_key(), "conflict", "{rules}");
-        assert_eq!(finding.measures["chi2_min.lo"], "81", "{rules}");
+        assert_eq!(
+            finding.measures["chi2_min"].as_interval().unwrap().lo,
+            "81",
+            "{rules}"
+        );
         assert_eq!(
             report.audit_summary.unwrap().status,
             AuditStatus::Contradicted

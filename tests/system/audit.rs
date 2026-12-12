@@ -199,11 +199,14 @@ fn frozen_scope_discovers_reduction_tightens_bounds_and_persists_provenance() {
             Some(by)
         );
     }
-    let bound = |f: &Finding, key: &str| Rat::parse(&f.measures[key]).unwrap();
-    assert!(bound(loose, "param.x.lo") < bound(joint, "param.x.lo"));
-    assert!(bound(joint, "param.x.hi") < bound(loose, "param.x.hi"));
-    assert!(bound(joint, "param.x.lo") <= Rat::new(-1, 4));
-    assert!(bound(joint, "param.x.hi") >= Rat::new(1, 4));
+    let bound = |f: &Finding| {
+        let x = f.measures["param.x"].as_interval().unwrap();
+        crate::support::Interval::new(Rat::parse(&x.lo).unwrap(), Rat::parse(&x.hi).unwrap())
+    };
+    assert!(bound(loose).lo < bound(joint).lo);
+    assert!(bound(joint).hi < bound(loose).hi);
+    assert!(bound(joint).lo <= Rat::new(-1, 4));
+    assert!(bound(joint).hi >= Rat::new(1, 4));
     assert!(
         body.findings["frozen::distant"]
             .bridge_id
@@ -563,7 +566,7 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
     assert!(
         !r.findings["frozen::global_joint"]
             .measures
-            .contains_key("q_dmap.lo")
+            .contains_key("q_dmap")
     );
 
     let without_open = same_origin.replace("  open unknown \"No catalogue entry\"\n", "");
@@ -599,7 +602,12 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
     let r = audit_mem(&mixed, CANDIDATE);
     let joint = &r.findings["frozen::global_joint"];
     assert_eq!(joint.disposition.class_key(), "conflict");
-    assert!(joint.measures["joint.excluded"].contains("shared_posterior"));
+    assert!(
+        joint.measures["joint.excluded"]
+            .as_str()
+            .unwrap()
+            .contains("shared_posterior")
+    );
     assert_eq!(
         joint.measures["joint.blocks"],
         "frozen::third,frozen::local"
@@ -616,7 +624,7 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
         joint.observed[1].lineage.origins.iter().collect::<Vec<_>>(),
         ["std.referee.shared_posterior"]
     );
-    assert!(joint.measures.contains_key("q_dmap.lo"));
+    assert!(joint.measures.contains_key("q_dmap"));
     for name in ["local", "distant", "third"] {
         assert_eq!(
             r.findings[&format!("frozen::{name}")]
@@ -1664,7 +1672,7 @@ theory proposal {
         assert_eq!(json["body"]["coverage"]["joint_excluded"], json!(excluded));
         let joint = &run.report.findings["frozen::global_joint"];
         assert_eq!(joint.measures["joint.blocks"], "frozen::ba,frozen::bb");
-        let reasons = &joint.measures["joint.excluded"];
+        let reasons = joint.measures["joint.excluded"].as_str().unwrap();
         assert!(reasons.starts_with("frozen::z_alias: "));
         assert!(reasons.contains("; frozen::a_alias: "));
         assert!(reasons.contains("base_m"));

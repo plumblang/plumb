@@ -1,5 +1,5 @@
 use plumb::domain::{AuditStatus, Disposition, Outcome};
-use plumb::evaluate::num::{q_from_str, q_int};
+use plumb::evaluate::num::q_int;
 use plumb::runner::{AuditSelection, RunOptions, lock_dir, run_audit};
 use std::fs;
 
@@ -68,7 +68,7 @@ scope local_magnitude {
                 joint.measures["conditional.observed"],
                 "pantheon_plus_disjoint_sn"
             );
-            assert!(q_from_str(&joint.measures["conditional.chi2.lo"]).unwrap() > q_int(40));
+            assert!(joint.measures["conditional.chi2.lo"].as_rational().unwrap() > q_int(40));
         } else {
             assert_eq!(joint.disposition.class_key(), "compared", "{joint:?}");
         }

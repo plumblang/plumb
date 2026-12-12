@@ -32,8 +32,10 @@ fn bounded_source_lag_is_systematics_limited() {
     let (lo, hi) = bounded_chi2_range(residual(), sigma, rat(1, 2));
     let checked = Case::example(LIV).check();
     checked.assert_systematics_limited("grb_vs_liv", "grb_synthetic_lag.source_lag");
-    checked.assert_measure("grb_vs_liv", "chi2.lo", lo);
-    checked.assert_measure("grb_vs_liv", "chi2.hi", hi);
+    assert_eq!(
+        checked.interval("grb_vs_liv", "chi2"),
+        crate::support::Interval::new(lo, hi)
+    );
     checked.assert_measure("grb_vs_liv", "residual", rat(397, 915));
 }
 
@@ -55,8 +57,10 @@ fn small_source_lag_still_conflicts() {
     );
     let checked = with_tau("0.01").check();
     checked.assert_conflict("grb_vs_liv", ConflictKind::DeclaredBudgetExceeded);
-    checked.assert_measure("grb_vs_liv", "chi2.lo", lo);
-    checked.assert_measure("grb_vs_liv", "chi2.hi", hi);
+    assert_eq!(
+        checked.interval("grb_vs_liv", "chi2"),
+        crate::support::Interval::new(lo, hi)
+    );
 }
 
 #[test]
@@ -69,8 +73,10 @@ fn hundredfold_source_lag_follows_the_vertices() {
     );
     let checked = with_tau("25").check();
     checked.assert_systematics_limited("grb_vs_liv", "grb_synthetic_lag.source_lag");
-    checked.assert_measure("grb_vs_liv", "chi2.lo", lo);
-    checked.assert_measure("grb_vs_liv", "chi2.hi", hi);
+    assert_eq!(
+        checked.interval("grb_vs_liv", "chi2"),
+        crate::support::Interval::new(lo, hi)
+    );
 }
 
 #[test]

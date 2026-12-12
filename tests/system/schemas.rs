@@ -19,6 +19,19 @@ fn data_schema(name: &str) -> Value {
     read(&format!("schemas/v1/{name}.schema.json"))
 }
 
+pub(super) fn rational_syntax(text: &str) -> bool {
+    let natural =
+        |s: &str| !s.is_empty() && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit());
+    if text == "0" {
+        return true;
+    }
+    let magnitude = text.strip_prefix('-').unwrap_or(text);
+    match magnitude.split_once('/') {
+        Some((n, d)) => natural(n) && natural(d) && d != "1",
+        None => natural(magnitude),
+    }
+}
+
 // Interpret only the keywords used by these tests. Fail on a new
 // keyword or pattern so future constraints cannot silently go untested.
 fn matches(value: &Value, schema: &Value, root: &Value) -> bool {
@@ -48,6 +61,14 @@ fn matches(value: &Value, schema: &Value, root: &Value) -> bool {
                 Some(types) => types.iter().any(has_type),
                 None => has_type(rule),
             },
+            "oneOf" => {
+                rule.as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|branch| matches(value, branch, root))
+                    .count()
+                    == 1
+            }
             "const" => value == rule,
             "enum" => rule.as_array().unwrap().contains(value),
             "required" => rule
@@ -76,6 +97,9 @@ fn matches(value: &Value, schema: &Value, root: &Value) -> bool {
             }
             "maximum" => {
                 !value.is_number() || value.as_u64().is_some_and(|n| n <= rule.as_u64().unwrap())
+            }
+            "pattern" if rule == "^(0|-?[1-9][0-9]*(/([2-9]|[1-9][0-9]+))?)$" => {
+                value.as_str().is_some_and(rational_syntax)
             }
             "pattern" => {
                 assert_eq!(rule, "^[a-f0-9]{64}$");
@@ -353,14 +377,72 @@ fn shipped_lockfiles_match_schema() {
 }
 
 #[test]
+fn parity_keeps_a_profiled_lower_bound_separate_from_the_cutoff() {
+    use plumb::evaluate::num::q_int;
+    use plumb::runner::{ParityReport, lock_dir, run_parity};
+    let dir = tempfile::tempdir().unwrap();
+    let candidate = dir.path().join("candidate.plumb");
+    let points = dir.path().join("points.json");
+    fs::write(
+        dir.path().join("referee.plumb"),
+        r#"role r
+bounded b: abs(delta) <= inf
+measurement positive: r { value 10 noise gaussian(sigma = 1) shared b along 1 }
+measurement negative: r { value -10 noise gaussian(sigma = 1) shared b along 1 }
+scope frozen {
+    alpha 0.05
+    check probe: positive, negative accept chi2 <= alpha
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        &candidate,
+        "import referee\ntheory proposal { predict r = 0 }\n",
+    )
+    .unwrap();
+    lock_dir(dir.path()).unwrap();
+    fs::write(&points, "{}").unwrap();
+    let report = run_parity(&candidate, None, "proposal", "frozen", &points).unwrap();
+    let block = &report.points[0].blocks["frozen::probe"];
+    assert_eq!(block.disposition, "conflict");
+    assert_eq!(block.chi2_profiled_lo.as_deref(), Some("200"));
+    assert!(block.chi2.is_none() && block.log_likelihood.is_none());
+    assert!(block.chi2_hi.is_none() && block.log_likelihood_lo.is_none());
+    let (lo, hi) = block.chi2_cutoff.as_ref().unwrap().rationals().unwrap();
+    assert!(q_int(5) < lo && lo <= hi && hi < q_int(6));
+    let json = serde_json::to_value(&report).unwrap();
+    let schema = read("schemas/v1/parity.schema.json");
+    assert!(matches(&json, &schema, &schema));
+    assert_eq!(
+        serde_json::from_value::<ParityReport>(json).unwrap(),
+        report
+    );
+}
+
+#[test]
 fn live_parity_report_matches_schema() {
+    use plumb::evaluate::num::q_rat;
+    use plumb::runner::ParityReport;
     let dir = tempfile::tempdir().unwrap();
     fs::write(
         dir.path().join("referee.plumb"),
         r#"role demo.reading : Dimensionless
+role demo.approx : Dimensionless
 measurement obs : demo.reading = 1 +- 1
+measurement band : demo.approx = 0 +- 1 {
+  bounded offset: abs(delta) <= 1 along 1
+}
+role demo.edge : m
+measurement edge : demo.edge {
+  value 2 m
+  noise published_limit(confidence = 0.95)
+  bounded edge_shift: abs(delta) <= 1 m along 1
+}
 scope calibration {
+  check limit: edge by exclusion_contour
   check reading: obs accept chi2 <= 1
+  check bounded_score: band accept chi2 <= 9
   open unmeasured "No observation"
 }
 "#,
@@ -371,7 +453,9 @@ scope calibration {
         r#"import referee
 theory model {
   x in [0, 10]
+  predict demo.edge = x * 2 m
   predict demo.reading = x
+  predict demo.approx = sqrt(2) * x
 }
 "#,
     )
@@ -401,16 +485,67 @@ theory model {
     let mut report: Value = parse_json_strict(&output.stdout, "parity stdout").unwrap();
     let schema = read("schemas/v1/parity.schema.json");
     assert!(matches(&report, &schema, &schema), "{report}");
+    let typed: ParityReport = parse_json_strict(&output.stdout, "parity stdout").unwrap();
+    assert_eq!(serde_json::to_value(&typed).unwrap(), report);
+    let bounded = &typed.points[0].blocks["calibration::bounded_score"];
+    let bounds = |quantity: &Option<plumb::domain::Measure>| {
+        quantity
+            .as_ref()
+            .unwrap()
+            .as_interval()
+            .unwrap()
+            .rationals()
+            .unwrap()
+    };
+    let (lo, hi) = bounds(&bounded.chi2);
+    assert!(lo < hi);
+    assert_eq!(
+        bounds(&bounded.log_likelihood),
+        (hi * q_rat(-1, 2), lo * q_rat(-1, 2))
+    );
+    let (lo, hi) = bounds(&bounded.predicted);
+    assert!(lo < hi);
+    assert_eq!(bounds(&bounded.residual), (-hi, -lo));
+    assert!(bounded.chi2_hi.is_none() && bounded.log_likelihood_lo.is_none());
+    for (point, outcome, lo, hi) in [
+        (0, "systematics_limited", "-1", "1"),
+        (1, "conflict", "7", "9"),
+    ] {
+        let contour = &report["points"][point]["blocks"]["calibration::limit"];
+        assert_eq!(contour["disposition"], outcome);
+        assert_eq!(contour["contour_unit"], "m");
+        assert_eq!(contour["excess"], json!({"lo":lo, "hi":hi}));
+        assert_eq!(contour["confidence"], "19/20");
+        assert!(contour.get("chi2").is_none());
+    }
     let block = "/points/1/blocks/calibration::reading";
     assert_eq!(report.pointer(block).unwrap()["disposition"], "conflict");
     for (field, invalid) in [
         ("chi2", json!(16)),
+        ("chi2", json!("[1, 2]")),
+        ("chi2", json!({"lo":"1","hi":"2","unknown":true})),
+        ("chi2_lo", json!("1")),
+        ("log_likelihood_hi", json!("-1/2")),
+        ("chi2_hi", json!("1.0")),
+        ("chi2_cutoff", json!("[5, 6]")),
+        ("chi2_profiled_lo", json!({"lo":"1","hi":"2"})),
+        ("chi2_no_sys_lo", json!(400)),
+        ("chi2_with_sys_hi", json!(null)),
+        ("log_likelihood", json!({"lo":"-1"})),
+        ("predicted", json!({"lo":"1", "hi":null})),
+        ("residual", json!({"lo":0,"hi":1})),
         ("disposition", json!("unknown")),
         ("unexpected", json!(true)),
     ] {
         let mut changed = report.clone();
         changed.pointer_mut(block).unwrap()[field] = invalid;
         assert!(!matches(&changed, &schema, &schema), "{field}");
+        if field != "disposition" {
+            assert!(
+                serde_json::from_value::<ParityReport>(changed).is_err(),
+                "{field}"
+            );
+        }
     }
     report["points"][0].as_object_mut().unwrap().remove("index");
     assert!(!matches(&report, &schema, &schema));

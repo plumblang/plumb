@@ -1,5 +1,5 @@
 use plumb::domain::{AuditStatus, Disposition, Finding, RefusalReason};
-use plumb::evaluate::num::{Q, q_from_str};
+use plumb::evaluate::num::q_from_str;
 use plumb::runner::{AuditSelection, RunOptions, run_audit, run_check};
 use std::fs;
 use std::path::Path;
@@ -13,15 +13,14 @@ const REFERENCE_POLES: &str = include_str!("../../examples/data/desi_dr1_lrg2_re
 const REFERENCE_CHI2: &str = "25.95985732348451811274653144907645137279363950447150995";
 const RESCALED_CHI2: &str = "218.7157806371782150119996208664371332073193058965012839";
 
-fn measure(finding: &Finding, name: &str) -> Q {
-    q_from_str(&finding.measures[name]).unwrap()
-}
-
 fn assert_chi2(finding: &Finding, prefix: &str, oracle: &str) {
     let expected = q_from_str(oracle).unwrap();
     let tolerance = q_from_str("0.000000002").unwrap();
-    let lo = measure(finding, &format!("{prefix}.lo"));
-    let hi = measure(finding, &format!("{prefix}.hi"));
+    let (lo, hi) = finding.measures[prefix]
+        .as_interval()
+        .unwrap()
+        .rationals()
+        .unwrap();
     assert!(
         lo <= expected && expected <= hi,
         "oracle {oracle}, Plumb [{lo}, {hi}]"
@@ -156,9 +155,12 @@ theory candidate {{
         assert_eq!(finding.observed.len(), 1);
         assert_eq!(finding.observed[0].name, "desi_dr1_lrg2_multipoles");
         assert!(
-            finding.measures["supersession"].starts_with(&format!(
-                "{summary} -> desi_dr1_lrg2_multipoles when not {broken}"
-            )),
+            finding.measures["supersession"]
+                .as_str()
+                .unwrap()
+                .starts_with(&format!(
+                    "{summary} -> desi_dr1_lrg2_multipoles when not {broken}"
+                )),
             "{finding:?}"
         );
         assert_eq!(

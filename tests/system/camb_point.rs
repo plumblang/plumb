@@ -681,7 +681,12 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
     assert!(point.configuration.contains("l_max_scalar = 11050"));
     let finding = &shifted.body.findings[block];
     assert_eq!(finding.measures["backend.bindings"], "tt,te,ee");
-    assert!(finding.measures["supersession"].starts_with("planck_pr4_camspec_compressed -> "));
+    assert!(
+        finding.measures["supersession"]
+            .as_str()
+            .unwrap()
+            .starts_with("planck_pr4_camspec_compressed -> ")
+    );
     assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
 
     // The six printed digits of each multipole leave the LCDM point's chi2 within
@@ -689,13 +694,11 @@ fn camb_spectra_reach_the_act_dr6_floor_through_the_routed_block() {
     let lcdm = run("lcdm_uk2", calibrated, 576);
     let finding = &lcdm.body.findings[block];
     assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
-    let chi2 = |end: &str| {
-        q_from_str(&finding.measures[&format!("chi2.{end}")])
-            .unwrap()
-            .to_f64()
-            .unwrap()
-    };
-    assert!(159.51 < chi2("lo") && chi2("hi") < 159.53, "{finding:?}");
+    let chi2 = crate::support::bounds(finding, "chi2");
+    assert!(
+        159.51 < chi2.lo.to_f64().unwrap() && chi2.hi.to_f64().unwrap() < 159.53,
+        "{finding:?}"
+    );
 
     let uncalibrated = run(
         "lcdm_uk2",
@@ -838,7 +841,12 @@ fn camb_spectra_reach_the_plik_lite_floor_through_the_routed_block() {
     );
     let finding = &h73.body.findings[block];
     assert_eq!(finding.measures["backend.bindings"], "tt,te,ee");
-    assert!(finding.measures["supersession"].starts_with("planck_pr4_camspec_compressed -> "));
+    assert!(
+        finding.measures["supersession"]
+            .as_str()
+            .unwrap()
+            .starts_with("planck_pr4_camspec_compressed -> ")
+    );
     assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
 
     // Re-printing the Planck 2018 best fit's six digits as dimensionless D_ell
@@ -850,13 +858,11 @@ fn camb_spectra_reach_the_plik_lite_floor_through_the_routed_block() {
     let compared = run(&bestfit, calibrated);
     let finding = &compared.body.findings[block];
     assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
-    let chi2 = |end: &str| {
-        q_from_str(&finding.measures[&format!("chi2.{end}")])
-            .unwrap()
-            .to_f64()
-            .unwrap()
-    };
-    assert!(585.4 < chi2("lo") && chi2("hi") < 585.6, "{finding:?}");
+    let chi2 = crate::support::bounds(finding, "chi2");
+    assert!(
+        585.4 < chi2.lo.to_f64().unwrap() && chi2.hi.to_f64().unwrap() < 585.6,
+        "{finding:?}"
+    );
 
     let unmodelled = run(
         &bestfit,
@@ -987,13 +993,11 @@ fn camb_lens_potential_reaches_the_aps_lensing_windows() {
     assert!(point.configuration.contains("do_lensing = T"));
     let finding = &compared.body.findings[block];
     assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
-    let chi2 = |end: &str| {
-        q_from_str(&finding.measures[&format!("chi2.{end}")])
-            .unwrap()
-            .to_f64()
-            .unwrap()
-    };
-    assert!(41.26 < chi2("lo") && chi2("hi") < 41.28, "{finding:?}");
+    let chi2 = crate::support::bounds(finding, "chi2");
+    assert!(
+        41.26 < chi2.lo.to_f64().unwrap() && chi2.hi.to_f64().unwrap() < 41.28,
+        "{finding:?}"
+    );
 
     // A 10% higher lensing amplitude gives chi2 near 89.
     let amplified: Vec<_> = fiducial.iter().map(|pp| 1.1 * pp).collect();

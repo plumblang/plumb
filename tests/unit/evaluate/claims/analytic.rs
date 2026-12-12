@@ -29,7 +29,9 @@ claim singular: integral(x in range(0, 1), 1 / x) > 0 by certified_quadrature
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
         let cancel = &report.findings["cancellation"];
         assert_eq!(cancel.disposition.class_key(), "conditional_result");
-        assert!(q_from_str(&cancel.measures["value.lo"]).unwrap() > q_zero());
+        assert!(
+            q_from_str(&cancel.measures["value"].as_interval().unwrap().lo).unwrap() > q_zero()
+        );
         assert!(matches!(
             report.findings["false_integral"].disposition,
             Disposition::Evaluated {
@@ -52,7 +54,13 @@ claim singular: integral(x in range(0, 1), 1 / x) > 0 by certified_quadrature
         }
         assert!(report.findings["singular"].measures.is_empty());
         assert!(
-            q_from_str(&report.findings["beyond_cap"].measures["value.hi"]).unwrap()
+            q_from_str(
+                &report.findings["beyond_cap"].measures["value"]
+                    .as_interval()
+                    .unwrap()
+                    .hi
+            )
+            .unwrap()
                 < q_from_str("1e-110").unwrap()
         );
     }
@@ -189,8 +197,11 @@ claim singular: integral(x in range(0, 1), 1 / x) > 0 by certified_quadrature
 
         let mut measures = Measures::new();
         assert_eq!(interval_claim(true, &[problem], &mut measures), baseline);
-        let lo = q_from_str(&measures["value.lo"]).unwrap();
-        let hi = q_from_str(&measures["value.hi"]).unwrap();
+        let (lo, hi) = measures["value"]
+            .as_interval()
+            .unwrap()
+            .rationals()
+            .unwrap();
         assert!(hi - lo < q_rat(1, 10_000_000_000));
         assert_eq!(measures, baseline_measures);
     }

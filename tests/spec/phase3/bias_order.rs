@@ -142,8 +142,10 @@ compare alternatives: beyer_2017_four_p_split ~ joint(stacked_split, central_onl
     let conflict = checked.assert_conflict("tight_budget", ConflictKind::DeclaredBudgetExceeded);
     assert_eq!(conflict.active_biases, stages);
     for name in [sampled, "tight_budget"] {
-        checked.assert_measure(name, "chi2.lo", Rat::new(441, 1849));
-        checked.assert_measure(name, "chi2.hi", Rat::new(729, 1849));
+        assert_eq!(
+            checked.interval(name, "chi2"),
+            crate::support::Interval::new(Rat::new(441, 1849), Rat::new(729, 1849))
+        );
     }
     let central = checked.assert_class("central", "compared");
     assert_eq!(central.active_biases, [stages[0]]);

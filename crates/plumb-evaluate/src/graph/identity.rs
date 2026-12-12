@@ -395,7 +395,7 @@ impl Identity {
 #[derive(Debug)]
 pub struct OverlapRefusal {
     pub detail: String,
-    pub measures: BTreeMap<String, String>,
+    pub measures: plumb_domain::Measures,
 }
 
 fn refusal(
@@ -415,14 +415,14 @@ fn refusal(
         return None;
     }
     let first = first.join(", ");
-    let mut measures = BTreeMap::from([
+    let mut measures = plumb_domain::Measures::from([
         ("overlap.class".into(), class.into()),
-        ("overlap.count".into(), count.to_string()),
-        ("overlap.first".into(), first.clone()),
+        ("overlap.count".into(), count.to_string().into()),
+        ("overlap.first".into(), first.clone().into()),
     ]);
     if let Some((kind, (module, name))) = scope {
         let id = qualified(module, name);
-        measures.insert(format!("overlap.{kind}"), id);
+        measures.insert(format!("overlap.{kind}"), id.into());
     }
     Some(OverlapRefusal {
         detail: first,
@@ -447,7 +447,7 @@ impl MatchedLeaves {
         let detail = self.first.values().cloned().collect::<Vec<_>>().join(", ");
         let mut hit = refusal(class, None, self.first.into_keys())?;
         hit.measures
-            .insert("overlap.count".into(), self.count.to_string());
+            .insert("overlap.count".into(), self.count.to_string().into());
         hit.detail = detail;
         Some(hit)
     }

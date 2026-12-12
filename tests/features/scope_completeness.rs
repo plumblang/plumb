@@ -41,7 +41,16 @@ fn status(report: &Report) -> AuditStatus {
 }
 
 fn number(report: &Report, block: &str, key: &str) -> Q {
-    q_from_str(&report.findings[block].measures[key]).unwrap()
+    report.findings[block].measures[key].as_rational().unwrap()
+}
+
+fn bounds(report: &Report, block: &str, key: &str) -> plumb::evaluate::num::Interval {
+    let (lo, hi) = report.findings[block].measures[key]
+        .as_interval()
+        .unwrap()
+        .rationals()
+        .unwrap();
+    plumb::evaluate::num::Interval::new(lo, hi)
 }
 
 fn markdown(report: &Report) -> String {
@@ -88,8 +97,8 @@ fn alpha_encloses_one_and_five_degree_cutoffs() {
             assert_eq!(status(&report), verdict, "{:?}", report.findings);
             let finding = &report.findings["frozen::probe"];
             assert_eq!(finding.measures["chi2.dof"], dof.to_string());
-            assert!(number(&report, "frozen::probe", "chi2.cutoff.lo") > q_from_str(lo).unwrap());
-            assert!(number(&report, "frozen::probe", "chi2.cutoff.hi") < q_from_str(hi).unwrap());
+            assert!(bounds(&report, "frozen::probe", "chi2.cutoff").lo > q_from_str(lo).unwrap());
+            assert!(bounds(&report, "frozen::probe", "chi2.cutoff").hi < q_from_str(hi).unwrap());
         }
     }
 }
@@ -171,7 +180,7 @@ fn q_dmap_gates_an_otherwise_compared_audit() {
         "{:?}",
         pass.findings
     );
-    assert_eq!(number(&pass, "frozen::q_dmap", "q_dmap.hi"), q_int(8));
+    assert_eq!(bounds(&pass, "frozen::q_dmap", "q_dmap").hi, q_int(8));
     assert!(markdown(&pass).contains("q_dmap ≤ 8 — passed"));
     let conflict = tension("4", "7");
     assert_eq!(status(&conflict), AuditStatus::Contradicted);
@@ -190,8 +199,7 @@ fn q_dmap_gates_an_otherwise_compared_audit() {
 
     let initial = tension("exp(1)", "9");
     assert_eq!(status(&initial), AuditStatus::Consistent);
-    let lo = number(&initial, "frozen::q_dmap", "q_dmap.lo");
-    let hi = number(&initial, "frozen::q_dmap", "q_dmap.hi");
+    let plumb::evaluate::num::Interval { lo, hi } = bounds(&initial, "frozen::q_dmap", "q_dmap");
     assert!(lo < hi, "{:?}", initial.findings);
     let mid = q_canonical(&((lo + hi) / q_int(2)));
     let straddle = tension("exp(1)", &mid);
@@ -249,12 +257,10 @@ scope frozen {{
             for id in ["frozen::global_joint", "frozen::q_dmap"] {
                 assert!(report.findings[id].assumptions.contains("stat.control"));
             }
-            for bound in ["q_dmap.lo", "q_dmap.hi"] {
-                assert_eq!(
-                    number(&report, "frozen::q_dmap", bound),
-                    q_from_str("1/2").unwrap()
-                );
-            }
+            assert_eq!(
+                bounds(&report, "frozen::q_dmap", "q_dmap"),
+                plumb::evaluate::num::Interval::point(q_from_str("1/2").unwrap())
+            );
         }
     }
 }
@@ -282,11 +288,11 @@ scope frozen {
             .class_key(),
         "compared"
     );
-    assert_eq!(number(&baseline, "frozen::q_dmap", "q_dmap.lo"), q_int(8));
+    assert_eq!(bounds(&baseline, "frozen::q_dmap", "q_dmap").lo, q_int(8));
 
     let proposal = "theory proposal extends reference { y in [0, 8] predict s = y }";
     let candidate = run(library, proposal);
-    assert_eq!(number(&candidate, "frozen::q_dmap", "q_dmap.hi"), q_int(0));
+    assert_eq!(bounds(&candidate, "frozen::q_dmap", "q_dmap").hi, q_int(0));
     assert_eq!(status(&candidate), AuditStatus::Accommodation);
     let accommodation = candidate.audit_summary.unwrap().accommodation.unwrap();
     assert_eq!(accommodation.parameters, ["y"]);
@@ -304,7 +310,7 @@ scope frozen {
             "check control_block: c accept chi2 <= 100\n    accept q_dmap",
         );
     let baseline = audit(&library, "", "reference");
-    assert_eq!(number(&baseline, "frozen::q_dmap", "q_dmap.lo"), q_int(8));
+    assert_eq!(bounds(&baseline, "frozen::q_dmap", "q_dmap").lo, q_int(8));
     let shared_parameter = "theory proposal extends reference {
         y in [0, 8] predict s = y predict control = y - 4
     }";
@@ -325,7 +331,7 @@ scope frozen {
         .replace("check right: b", "check right: b, c")
         .replace("    check control_block: c accept chi2 <= 100\n", "");
     let baseline = audit(&multi_observation, "", "reference");
-    assert_eq!(number(&baseline, "frozen::q_dmap", "q_dmap.lo"), q_int(8));
+    assert_eq!(bounds(&baseline, "frozen::q_dmap", "q_dmap").lo, q_int(8));
     let report = run(&multi_observation, separate_parameters);
     assert_eq!(status(&report), AuditStatus::Unresolved);
     assert!(report.audit_summary.unwrap().accommodation.is_none());
@@ -407,7 +413,7 @@ scope frozen {
         } if id == "frozen::first"
     ));
     assert_eq!(
-        number(&baseline, "frozen::global_joint", "q_dmap.lo"),
+        bounds(&baseline, "frozen::global_joint", "q_dmap").lo,
         q_int(8)
     );
 
@@ -517,8 +523,7 @@ fn overlapping_baseline_q_dmap_cores_are_independent_of_block_order() {
 #[test]
 fn inconclusive_baseline_q_dmap_subset_cannot_certify_predictive_surplus() {
     let pair = tension("exp(1)", "9");
-    let lo = number(&pair, "frozen::q_dmap", "q_dmap.lo");
-    let hi = number(&pair, "frozen::q_dmap", "q_dmap.hi");
+    let plumb::evaluate::num::Interval { lo, hi } = bounds(&pair, "frozen::q_dmap", "q_dmap");
     assert!(lo < hi);
     let threshold = q_canonical(&((lo + hi) / q_int(2)));
     let library = THREE_BLOCK_TENSION
@@ -916,7 +921,7 @@ scope frozen {
             local,
             AuditStatus::Contradicted,
             "frozen::q_dmap",
-            "q_dmap.lo",
+            "q_dmap",
             "1/2",
             "conflict",
         ),
@@ -928,7 +933,12 @@ scope frozen {
             "compared"
         );
         assert_eq!(report.findings[id].disposition.class_key(), class);
-        assert_eq!(number(&report, id, measure), q_from_str(expected).unwrap());
+        let value = if measure == "q_dmap" {
+            bounds(&report, id, measure).lo
+        } else {
+            number(&report, id, measure)
+        };
+        assert_eq!(value, q_from_str(expected).unwrap());
         assert!(report.findings[id].assumptions.contains("stat.control"));
     }
     let coupled = audit_fit(
@@ -1314,11 +1324,24 @@ measurement deep: deeper = 1 +- 1 { supersedes middle when not regime.compressio
         report.findings
     );
     assert!(
-        report.findings["frozen::baseline"].measures["supersession"].contains("middle -> deep")
+        report.findings["frozen::baseline"].measures["supersession"]
+            .as_str()
+            .unwrap()
+            .contains("middle -> deep")
     );
     let all = &report.findings["frozen::global_joint"];
-    assert!(all.measures["joint.blocks"].contains("frozen::final_tier"));
-    assert!(all.measures["joint.blocks"].contains("frozen::baseline"));
+    assert!(
+        all.measures["joint.blocks"]
+            .as_str()
+            .unwrap()
+            .contains("frozen::final_tier")
+    );
+    assert!(
+        all.measures["joint.blocks"]
+            .as_str()
+            .unwrap()
+            .contains("frozen::baseline")
+    );
     let x = number(&report, "frozen::global_joint", "witness.x");
     assert!((q_int(0)..=q_int(2)).contains(&x));
 }
@@ -1875,7 +1898,7 @@ scope frozen {
         q_int(200)
     );
     assert_eq!(number(&conflict, "frozen::probe", "chi2.dof"), q_int(2));
-    assert!(number(&conflict, "frozen::probe", "chi2.cutoff.hi") < q_int(6));
+    assert!(bounds(&conflict, "frozen::probe", "chi2.cutoff").hi < q_int(6));
 
     let absorbed = parity(&library.replace("value -10", "value 10"));
     assert_eq!(
@@ -2139,7 +2162,7 @@ scope frozen {
         report.findings
     );
     assert_eq!(
-        number(&report, "frozen::q_dmap", "q_dmap.hi"),
+        bounds(&report, "frozen::q_dmap", "q_dmap").hi,
         q_from_str("1/2").unwrap()
     );
 

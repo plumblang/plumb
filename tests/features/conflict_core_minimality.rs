@@ -31,6 +31,8 @@ fn assert_core(finding: &Finding, core: &str) {
     assert_eq!(finding.measures["conflict_cores.complete"], "true");
     assert!(
         finding.measures["conflict_cores"]
+            .as_str()
+            .unwrap()
             .split("; ")
             .any(|entry| entry == core)
     );

@@ -73,7 +73,7 @@ impl<'a> Kernel<'a> {
             if let Some(pull) = chi2.pow_rat(1, 2) {
                 locals.insert("pull".into(), V::new(pull));
             }
-            let record = self.record(runs, model, "chi2", real_text(&chi2), "1", None);
+            let record = self.record(runs, model, "chi2", real_value(&chi2), "1", None);
             return self.gaussian_verdict(ctx, &locals, total, None, record);
         }
         let mut r: Vec<Real> = Vec::with_capacity(total);
@@ -266,8 +266,7 @@ impl<'a> Kernel<'a> {
                 attained_hi = lower.max.lo;
             }
             let hi = upper.max.hi;
-            self.put_bound("chi2.lo", &lo, false);
-            self.put_bound("chi2.hi", &hi, true);
+            self.put_interval("chi2", &lo, &hi);
             // Continuity on the connected box attains every score from min.hi to max.lo.
             let systematics = (upper.min.hi < attained_hi).then(|| {
                 let labels = active.iter().map(|(l, _, _)| l.clone()).collect();
@@ -288,7 +287,7 @@ impl<'a> Kernel<'a> {
             Noise::Cov(_, sha) => Some(sha.clone()),
             _ => None,
         });
-        let record = self.record(runs, model, "chi2", real_text(&chi2), "1", cov_sha);
+        let record = self.record(runs, model, "chi2", real_value(&chi2), "1", cov_sha);
         self.gaussian_verdict(ctx, &locals, total, systematics, record)
     }
 
@@ -345,7 +344,8 @@ impl<'a> Kernel<'a> {
         } else {
             box_chi2(&f, &rt, &boxes, None)?.min.lo
         };
-        self.put_bound("chi2_profiled.lo", &lo, false);
+        self.measures
+            .insert("chi2_profiled.lo".into(), report(&lo, false).into());
         if self.budget_rejects(ctx, &lo, r.len())? {
             return Ok(Outcome::Conflict {
                 kind: ConflictKind::DeclaredBudgetExceeded,
@@ -397,8 +397,9 @@ impl<'a> Kernel<'a> {
         Ok(rejects)
     }
 
-    pub(super) fn put_bound(&mut self, key: &str, q: &Q, up: bool) {
-        self.measures.insert(key.to_string(), report(q, up));
+    pub(super) fn put_interval(&mut self, key: &str, lo: &Q, hi: &Q) {
+        self.measures
+            .insert(key.to_owned(), reported_interval(lo, hi).into());
     }
 
     pub(super) fn bound(
@@ -570,7 +571,7 @@ impl<'a> Kernel<'a> {
             };
             self.put("p_value", p_value);
             let record =
-                self.record_with(runs, &prediction, "p_value", real_text(p_value), "1", None);
+                self.record_with(runs, &prediction, "p_value", real_value(p_value), "1", None);
             return match cmp3(CmpOp::Gt, &gap, &Real::int(0)) {
                 Some(true) => {
                     let locals = Env::from([("p_value".to_string(), V::new(p_value.clone()))]);
@@ -582,7 +583,7 @@ impl<'a> Kernel<'a> {
                     detail: format!(
                         "`{}` is not resolved against the tested bound {}",
                         run.name,
-                        real_text(&bound)
+                        real_value(&bound)
                     ),
                 }),
             };
@@ -606,7 +607,7 @@ impl<'a> Kernel<'a> {
             .ok_or_else(|| Halt::Failed("zero sigma".to_string()))?;
         self.put("excess", &excess);
         let locals = Env::from([("excess".to_string(), V::new(excess.clone()))]);
-        let record = self.record_with(runs, &prediction, "excess", real_text(&excess), "1", None);
+        let record = self.record_with(runs, &prediction, "excess", real_value(&excess), "1", None);
         self.verdict(ctx, locals, "excess", &excess, None, record)
     }
 
@@ -658,7 +659,7 @@ impl<'a> Kernel<'a> {
                     RefusalReason::DomainViolation,
                     format!(
                         "coincidence efficiency {} is not in (0, 1]",
-                        real_text(&eta)
+                        real_value(&eta)
                     ),
                 );
             }
@@ -671,9 +672,9 @@ impl<'a> Kernel<'a> {
                     RefusalReason::UnconsumedBias,
                     format!(
                         "the compared bound {} is below Larsson's postselected local bound {} at efficiency {}",
-                        real_text(bound),
-                        real_text(&larsson),
-                        real_text(&eta)
+                        real_value(bound),
+                        real_value(&larsson),
+                        real_value(&eta)
                     ),
                 );
             }
@@ -764,7 +765,7 @@ impl<'a> Kernel<'a> {
             }
             Ok(truth)
         };
-        let text = real_text(value);
+        let text = real_value(value);
         Ok(match accepts_at(locals.clone())? {
             Some(true) => Outcome::Compared { record },
             Some(false) => Outcome::Conflict {
@@ -788,7 +789,8 @@ impl<'a> Kernel<'a> {
                         return Ok(Outcome::SystematicsLimited {
                             evidence: plumb_domain::SystematicsEvidence::CutoffCrossing,
                             limited_by,
-                            enclosure: text,
+                            enclosure: Some(reported_interval(&value.lo(), &value.hi())),
+                            detail: metric.to_owned(),
                         });
                     }
                 }
@@ -807,7 +809,7 @@ impl<'a> Kernel<'a> {
         runs: &[ObsRun],
         model: &Model<'a>,
         metric: &str,
-        value: String,
+        value: Measure,
         unit: &str,
         cov: Option<String>,
     ) -> ComparisonRecord {
@@ -844,7 +846,7 @@ impl<'a> Kernel<'a> {
         runs: &[ObsRun],
         prediction: &str,
         metric: &str,
-        value: String,
+        value: Measure,
         unit: &str,
         cov: Option<String>,
     ) -> ComparisonRecord {

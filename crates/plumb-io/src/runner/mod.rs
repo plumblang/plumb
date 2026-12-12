@@ -25,7 +25,7 @@ use crate::loader::{
 use plumb_check::Report;
 use plumb_check::module_cache::ReplaySession;
 use plumb_domain::json::{StrictJsonError, parse_json_strict};
-use plumb_domain::{ComparisonVerdict, ExecutionState, Receipt};
+use plumb_domain::{ComparisonVerdict, ExecutionState, IntervalBound, Measure, Receipt};
 use plumb_evaluate::compare_receipts;
 use plumb_report::render_markdown;
 use plumb_stdlib::{EMBEDDED_STD, EMBEDDED_STD_LOCK};
@@ -1274,6 +1274,7 @@ pub fn run_compare(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ParityReport {
     pub schema_version: String,
     pub target: String,
@@ -1286,6 +1287,7 @@ pub struct ParityReport {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ParityPointReport {
     pub index: usize,
     pub parameters: BTreeMap<String, String>,
@@ -1294,26 +1296,109 @@ pub struct ParityPointReport {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ParityBlockReport {
     pub disposition: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bridge_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub chi2: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub chi2_lo: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "parity_quantity",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub chi2: Option<Measure>,
+    #[serde(
+        default,
+        deserialize_with = "parity_bound",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub chi2_hi: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub log_likelihood: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "parity_bound",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub chi2_profiled_lo: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "parity_bound",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub chi2_no_sys_lo: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "parity_bound",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub chi2_with_sys_hi: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "plumb_domain::measure::optional_interval",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub chi2_cutoff: Option<IntervalBound>,
+    #[serde(
+        default,
+        deserialize_with = "parity_quantity",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub log_likelihood: Option<Measure>,
+    #[serde(
+        default,
+        deserialize_with = "parity_bound",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub log_likelihood_lo: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "parity_quantity",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub predicted: Option<Measure>,
+    #[serde(
+        default,
+        deserialize_with = "parity_quantity",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub residual: Option<Measure>,
+    #[serde(
+        default,
+        deserialize_with = "parity_quantity",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub excess: Option<Measure>,
+    #[serde(
+        default,
+        deserialize_with = "parity_quantity",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub limit: Option<Measure>,
+    #[serde(
+        default,
+        deserialize_with = "parity_quantity",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub confidence: Option<Measure>,
+    #[serde(
+        default,
+        deserialize_with = "parity_quantity",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub relative_prediction: Option<Measure>,
+    #[serde(
+        default,
+        deserialize_with = "plumb_domain::measure::optional_interval",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub interval: Option<IntervalBound>,
+    #[serde(
+        default,
+        deserialize_with = "parity_bound",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub interval_level: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub log_likelihood_hi: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub predicted: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub residual: Option<String>,
+    pub contour_unit: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub joint_blocks: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1324,6 +1409,28 @@ pub struct ParityBlockReport {
     pub assumptions: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+}
+
+fn parity_quantity<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Measure>, D::Error> {
+    let value = Measure::deserialize(d)?;
+    if let Measure::Text(s) = &value
+        && plumb_domain::measure::canonical_rational(s).is_none()
+    {
+        return Err(serde::de::Error::custom(
+            "expected a canonical rational or interval",
+        ));
+    }
+    Ok(Some(value))
+}
+
+fn parity_bound<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let value = String::deserialize(d)?;
+    if plumb_domain::measure::canonical_rational(&value).is_none() {
+        return Err(serde::de::Error::custom(
+            "expected a canonical rational bound",
+        ));
+    }
+    Ok(Some(value))
 }
 
 fn parse_parity_points(
@@ -1352,18 +1459,29 @@ fn parse_parity_points(
 }
 
 fn neg_half(value: &str) -> Option<String> {
-    let q = plumb_evaluate::num::q_from_str(value)?;
+    let q = plumb_domain::measure::canonical_rational(value)?;
     let half = plumb_evaluate::num::q_rat(-1, 2);
     Some(plumb_evaluate::num::q_canonical(&(q * half)))
 }
 
 fn finding_to_parity_block(finding: &plumb_domain::Finding) -> ParityBlockReport {
+    let text = |key| {
+        finding
+            .measures
+            .get(key)
+            .and_then(Measure::as_str)
+            .map(str::to_owned)
+    };
     let chi2 = finding.measures.get("chi2").cloned();
-    let chi2_lo = finding.measures.get("chi2.lo").cloned();
-    let chi2_hi = finding.measures.get("chi2.hi").cloned();
-    let log_likelihood = chi2.as_deref().and_then(neg_half);
+    let chi2_hi = text("chi2.hi");
+    let log_likelihood = chi2.as_ref().and_then(|value| match value {
+        Measure::Text(q) => neg_half(q).map(Measure::Text),
+        Measure::Interval(bound) => Some(Measure::Interval(IntervalBound {
+            lo: neg_half(&bound.hi)?,
+            hi: neg_half(&bound.lo)?,
+        })),
+    });
     let log_likelihood_lo = chi2_hi.as_deref().and_then(neg_half);
-    let log_likelihood_hi = chi2_lo.as_deref().and_then(neg_half);
     let detail = match &finding.disposition {
         plumb_domain::Disposition::Blocked { detail, .. } => Some(detail.clone()),
         plumb_domain::Disposition::Evaluated {
@@ -1379,23 +1497,40 @@ fn finding_to_parity_block(finding: &plumb_domain::Finding) -> ParityBlockReport
                 },
         } => Some(degeneracy_witness.clone()),
         plumb_domain::Disposition::Evaluated {
-            outcome: plumb_domain::Outcome::SystematicsLimited { enclosure, .. },
-        } => Some(enclosure.clone()),
+            outcome: plumb_domain::Outcome::SystematicsLimited { detail, .. },
+        } => Some(detail.clone()),
         _ => None,
     };
     ParityBlockReport {
         disposition: finding.disposition.class_key().to_string(),
         bridge_id: finding.bridge_id.clone(),
         chi2,
-        chi2_lo,
         chi2_hi,
+        chi2_profiled_lo: text("chi2_profiled.lo"),
+        chi2_no_sys_lo: text("chi2_no_sys.lo"),
+        chi2_with_sys_hi: text("chi2_with_sys.hi"),
+        chi2_cutoff: finding
+            .measures
+            .get("chi2.cutoff")
+            .and_then(Measure::as_interval)
+            .cloned(),
         log_likelihood,
         log_likelihood_lo,
-        log_likelihood_hi,
         predicted: finding.measures.get("predicted").cloned(),
         residual: finding.measures.get("residual").cloned(),
-        joint_blocks: finding.measures.get("joint.blocks").cloned(),
-        joint_excluded: finding.measures.get("joint.excluded").cloned(),
+        excess: finding.measures.get("excess").cloned(),
+        limit: finding.measures.get("limit").cloned(),
+        confidence: finding.measures.get("confidence").cloned(),
+        relative_prediction: finding.measures.get("relative_prediction").cloned(),
+        interval: finding
+            .measures
+            .get("interval")
+            .and_then(Measure::as_interval)
+            .cloned(),
+        interval_level: text("interval.level"),
+        contour_unit: text("contour.unit"),
+        joint_blocks: text("joint.blocks"),
+        joint_excluded: text("joint.excluded"),
         active_biases: finding.active_biases.clone(),
         assumptions: finding.assumptions.assumptions.keys().cloned().collect(),
         detail,

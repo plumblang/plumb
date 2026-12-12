@@ -169,14 +169,14 @@ compare growth_point: desi_dr1_lrg2_fsigma8 ~ running_vacuum_growth
     let measures = &fixed["findings"]["growth_point"]["measures"];
     let read = |key: &str| {
         q_from_str(
-            measures[key]
+            measures["chi2"][key]
                 .as_str()
                 .unwrap_or_else(|| panic!("missing {key}: {measures}")),
         )
         .unwrap()
     };
     assert!(
-        read("chi2.hi") - read("chi2.lo") > q_from_str("0.06").unwrap(),
+        read("hi") - read("lo") > q_from_str("0.06").unwrap(),
         "{measures}"
     );
 

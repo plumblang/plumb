@@ -3,6 +3,7 @@ pub mod data;
 pub mod factor;
 pub mod goals;
 pub mod json;
+pub mod measure;
 pub mod names;
 mod store;
 pub mod units;
@@ -12,9 +13,10 @@ pub use assumption::{
     Assumption, AssumptionId, AssumptionKind, AssumptionLedger, AxiomBucket, AxiomCounts,
     AxiomReport, AxiomSummary, DischargedBy,
 };
-pub use factor::{Factor, FactorAxis, FactorDomainBound, IntervalBound};
+pub use factor::{Factor, FactorAxis, FactorDomainBound};
 pub use goals::{GoalKind, OpenGoal, ResolutionPath};
 pub use json::{StrictJsonError, parse_json_strict};
+pub use measure::{IntervalBound, Measure, Measures};
 pub use store::ArtifactStore;
 pub use verdict::{
     Accommodation, AdmissionStatus, AssumptionHittingSets, AttemptEnvelope, AuditBody, AuditStatus,

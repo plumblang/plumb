@@ -67,6 +67,8 @@ claim singular: abs(integral(x in range(0, 1), 1 / x) - 1) < 0.1
     expect(&report, "misses", "conflict");
     expect(&report, "singular", "unresolved");
     let panels: usize = report.findings["covers"].measures["quadrature.panels"]
+        .as_str()
+        .unwrap()
         .parse()
         .unwrap();
     assert!(panels <= 16, "{panels} panels");
@@ -181,6 +183,8 @@ claim empty_tile: forall r in tiles, forall x in [r["lo"], 0.25], x <= 1
         expect(&report, name, "conditional_result");
     }
     let cells: usize = report.findings["cpl_ellipse_bound"].measures["enclosure.parameter_boxes"]
+        .as_str()
+        .unwrap()
         .parse()
         .unwrap();
     assert!(cells > 64);
@@ -260,8 +264,14 @@ claim rule_error: forall om in [0.27, 0.33], forall nu in [-0.005, 0.005],
     let below = run("1.2e-4");
     expect(&below, "rule_error", "conflict");
     let measures = &below.findings["rule_error"].measures;
-    assert_eq!(measures["counterexample.om.hi"], "33/100");
-    assert_eq!(measures["counterexample.nu.lo"], "-1/200");
+    assert_eq!(
+        measures["counterexample.om"].as_interval().unwrap().hi,
+        "33/100"
+    );
+    assert_eq!(
+        measures["counterexample.nu"].as_interval().unwrap().lo,
+        "-1/200"
+    );
 }
 
 #[test]

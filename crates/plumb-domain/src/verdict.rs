@@ -1,4 +1,6 @@
-use crate::{AssumptionLedger, AxiomSummary};
+use crate::{
+    AssumptionLedger, AxiomSummary, IntervalBound, Measure, Measures, measure::comparison_value,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -139,7 +141,8 @@ pub struct ComparisonRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub covariance_sha256: Option<String>,
     pub axis_sha256: String,
-    pub value: String,
+    #[serde(deserialize_with = "comparison_value")]
+    pub value: Measure,
     pub unit: String,
 }
 
@@ -197,7 +200,13 @@ pub enum Outcome {
     SystematicsLimited {
         evidence: SystematicsEvidence,
         limited_by: Vec<String>,
-        enclosure: String,
+        #[serde(
+            default,
+            deserialize_with = "crate::measure::optional_interval",
+            skip_serializing_if = "Option::is_none"
+        )]
+        enclosure: Option<IntervalBound>,
+        detail: String,
     },
     Unresolved {
         reason: UnresolvedReason,
@@ -308,8 +317,12 @@ pub struct Finding {
     pub checker_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bridge_id: Option<String>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub measures: BTreeMap<String, String>,
+    #[serde(
+        default,
+        deserialize_with = "crate::measure::read_measures",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub measures: Measures,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assumption_hitting_sets: Option<AssumptionHittingSets>,
 }
@@ -782,13 +795,15 @@ pub struct Receipt {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ComparisonVerdict {
     Comparable {
         obligation_id: ObligationId,
         metric: String,
-        left_value: String,
-        right_value: String,
+        #[serde(deserialize_with = "comparison_value")]
+        left_value: Measure,
+        #[serde(deserialize_with = "comparison_value")]
+        right_value: Measure,
         same_body_digest: bool,
     },
     Refused {

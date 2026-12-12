@@ -1349,12 +1349,12 @@ pub fn power<T: Field>(base: &T, exponent: &T) -> EvalResult<T> {
             "power: base {} outside certified domain for exponent {}",
             base.guard_range()
                 .as_ref()
-                .map(real_text)
+                .map(|x| real_value(x).to_string())
                 .unwrap_or_else(|| "unknown".into()),
             exponent
                 .guard_range()
                 .as_ref()
-                .map(real_text)
+                .map(|x| real_value(x).to_string())
                 .unwrap_or_else(|| "unknown".into())
         ))
     };

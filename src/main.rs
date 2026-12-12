@@ -1951,13 +1951,17 @@ fn parity_command(
                 .join(", ");
             println!("\npoint[{}]: {params}", pt.index);
             for (id, block) in &pt.blocks {
-                let metric = if let Some(c) = &block.chi2 {
-                    let ll = block.log_likelihood.as_deref().unwrap_or("?");
+                let metric = if let (Some(c), Some(ll)) = (&block.chi2, &block.log_likelihood) {
                     format!("chi2={c}  logL={ll}")
-                } else if let (Some(lo), Some(hi)) = (&block.chi2_lo, &block.chi2_hi) {
-                    let llo = block.log_likelihood_lo.as_deref().unwrap_or("?");
-                    let lhi = block.log_likelihood_hi.as_deref().unwrap_or("?");
-                    format!("chi2=[{lo}, {hi}]  logL=[{llo}, {lhi}]")
+                } else if let (Some(hi), Some(llo)) = (&block.chi2_hi, &block.log_likelihood_lo) {
+                    format!("chi2<={hi}  logL>={llo}")
+                } else if block.disposition == "systematics_limited"
+                    && let (Some(detail), Some(value)) = (
+                        &block.detail,
+                        block.excess.as_ref().or(block.relative_prediction.as_ref()),
+                    )
+                {
+                    format!("{detail} = {value}")
                 } else {
                     block.detail.clone().unwrap_or_default()
                 };

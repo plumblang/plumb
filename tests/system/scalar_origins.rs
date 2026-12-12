@@ -51,7 +51,7 @@ fn cassini_independent_null_and_excluded_point() {
             &format!("predict gravity.ppn_gamma_minus_one = {prediction}"),
         );
         assert_eq!(f.disposition.class_key(), result);
-        assert_eq!(f.measures["chi2_min.lo"], score);
+        assert_eq!(f.measures["chi2_min"].as_interval().unwrap().lo, score);
         let lineage = &f.observed[0].lineage;
         assert!(lineage.definitions.contains("std.gravity.cassini_offset"));
         assert!(!lineage.definitions.contains("std.gravity.cassini_error"));
@@ -74,7 +74,7 @@ fn cassini_scalar_and_observation_have_the_same_empirical_origin() {
         "import std.gravity\ndef identity(cassini_offset) = cassini_offset",
         "predict gravity.ppn_gamma_minus_one = identity(0)",
     );
-    assert_eq!(f.measures["chi2_min.lo"], "441/529");
+    assert_eq!(f.measures["chi2_min"].as_interval().unwrap().lo, "441/529");
 }
 
 #[test]

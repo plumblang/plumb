@@ -1,13 +1,6 @@
-use super::AssumptionLedger;
+use super::{AssumptionLedger, IntervalBound};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct IntervalBound {
-    pub lo: String,
-    pub hi: String,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -18,10 +11,10 @@ pub struct FactorAxis {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct FactorDomainBound {
-    pub lo: String,
-    pub hi: String,
+    // The interval reader rejects every remaining key except lo and hi.
+    #[serde(flatten)]
+    pub interval: IntervalBound,
     pub unit: String,
 }
 

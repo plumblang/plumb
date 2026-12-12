@@ -51,7 +51,7 @@ mod tests {
             prediction_sha256: "pred_sha_left".to_string(),
             covariance_sha256: Some("cov_sha_1".to_string()),
             axis_sha256: "axis_sha_1".to_string(),
-            value: "1.25".to_string(),
+            value: "5/4".into(),
             unit: "Dimensionless".to_string(),
         }
     }
@@ -106,7 +106,7 @@ mod tests {
         );
         let mut right_rec = base_record();
         right_rec.prediction_sha256 = "pred_sha_right".to_string();
-        right_rec.value = "2.50".to_string();
+        right_rec.value = "5/2".into();
         let right = receipt_with(
             "body_b",
             vec![compared_finding("c1", right_rec, vec!["obs.noise".into()])],
@@ -116,8 +116,8 @@ mod tests {
             vec![ComparisonVerdict::Comparable {
                 obligation_id: "c1".to_string(),
                 metric: "chi2".to_string(),
-                left_value: "1.25".to_string(),
-                right_value: "2.50".to_string(),
+                left_value: "5/4".into(),
+                right_value: "5/2".into(),
                 same_body_digest: false,
             }]
         );

@@ -489,8 +489,11 @@ claim domain: sum(r in readings, ln(r["v"] - 1)) > 0 by interval_enclosure
     let reference_lo = q_from_str("292.5321072138180738862329941888714714359288179934526944016365569401552087372887884955193399658376896").unwrap();
     let reference_hi = q_from_str("292.5321072138180738862329941888714714359288179934526944016365569401552087372887884955193399658376897").unwrap();
     let measures = &report.findings["lower"].measures;
-    let lo = q_from_str(&measures["value.lo"]).unwrap();
-    let hi = q_from_str(&measures["value.hi"]).unwrap();
+    let (lo, hi) = measures["value"]
+        .as_interval()
+        .unwrap()
+        .rationals()
+        .unwrap();
     assert!(lo <= reference_lo && reference_hi <= hi);
     assert!(hi - lo < q_from_str("0.000000001").unwrap());
 }
@@ -578,7 +581,10 @@ compare bad_domain: edge ~ candidate
     }
     let limit = &report.findings["inside"].measures;
     assert_eq!(
-        (&limit["limit.lo"][..], &limit["limit.hi"][..]),
+        (
+            &limit["limit"].as_interval().unwrap().lo[..],
+            &limit["limit"].as_interval().unwrap().hi[..]
+        ),
         ("999", "1001")
     );
     assert!(matches!(

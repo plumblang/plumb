@@ -15,8 +15,8 @@ use num_traits::{One, Signed, ToPrimitive, Zero};
 use plumb_domain::AssumptionKind;
 use plumb_domain::{
     AssumptionHittingSets, ComparisonRecord, ConflictKind, Disposition, EvidenceMethod,
-    ExecutionState, Finding, Outcome, PremiseAdmissibility, RefusalReason, UnassessedReason,
-    UnresolvedReason,
+    ExecutionState, Finding, IntervalBound, Measure, Measures, Outcome, PremiseAdmissibility,
+    RefusalReason, UnassessedReason, UnresolvedReason,
 };
 use plumb_syntax::ast::{
     Arg, Arm, BinOp, CmpOp, Def, Expr, ExprKind, Judge, Layer, Param, Path, Prop, SelectMode,
@@ -705,12 +705,19 @@ fn unit_ratio(a: &UnitScale, b: &UnitScale) -> Run<Q> {
     })
 }
 
-fn real_text(x: &Real) -> String {
+fn reported_interval(lo: &Q, hi: &Q) -> IntervalBound {
+    IntervalBound {
+        lo: report(lo, false),
+        hi: report(hi, true),
+    }
+}
+
+fn real_value(x: &Real) -> Measure {
     match x {
-        Real::Exact(q) => q_canonical(q),
+        Real::Exact(q) => q_canonical(q).into(),
         other => {
             let iv = other.iv();
-            format!("[{}, {}]", report(&iv.lo, false), report(&iv.hi, true))
+            reported_interval(&iv.lo, &iv.hi).into()
         }
     }
 }
@@ -1082,7 +1089,7 @@ struct Kernel<'a> {
     p: &'a ResolvedProgram,
     cmp: &'a ResolvedCompare,
     evidence: ComparisonEvidence<'a>,
-    measures: BTreeMap<String, String>,
+    measures: Measures,
     assumption_hitting_sets: Option<AssumptionHittingSets>,
     bridge_id: Option<String>,
     evaluated_model: Option<&'a ResolvedObservable>,

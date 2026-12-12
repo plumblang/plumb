@@ -251,7 +251,10 @@ compare observation: sample ~ candidate accept chi2 <= 1 by consistency_graph
     check_clean(&report);
     unresolved(disposition(&report, "observation"), "constant");
     assert_eq!(
-        report.findings["observation"].measures["at.threshold.lo"],
+        report.findings["observation"].measures["at.threshold"]
+            .as_interval()
+            .unwrap()
+            .lo,
         "-1"
     );
 }
@@ -475,7 +478,13 @@ compare f_default_box: sample ~ candidate accept chi2 <= 1 by consistency_graph
     violation(disposition(&report, "c_outside"), "gate");
     unresolved(disposition(&report, "d_crossing"), "gate");
     unresolved(disposition(&report, "f_default_box"), "gate");
-    assert_eq!(report.findings["f_default_box"].measures["at.x.lo"], "-1");
+    assert_eq!(
+        report.findings["f_default_box"].measures["at.x"]
+            .as_interval()
+            .unwrap()
+            .lo,
+        "-1"
+    );
 }
 
 #[test]

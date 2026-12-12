@@ -407,10 +407,10 @@ impl Proof {
                 let observed = kernel.cmp.observed[observation].dotted();
                 kernel
                     .measures
-                    .insert("conditional.chi2.lo".into(), q_canonical(&lower));
+                    .insert("conditional.chi2.lo".into(), q_canonical(&lower).into());
                 kernel
                     .measures
-                    .insert("conditional.observed".into(), observed.clone());
+                    .insert("conditional.observed".into(), observed.clone().into());
                 format!("{observed} exceeds its budget over the remaining parameter domain")
             }
             Self::Disjoint { axis } => {
@@ -422,7 +422,7 @@ impl Proof {
             Self::Joint(lower) => {
                 kernel
                     .measures
-                    .insert("core.chi2_min.lo".into(), q_canonical(&lower));
+                    .insert("core.chi2_min.lo".into(), q_canonical(&lower).into());
                 format!(
                     "the declared budgets have no common witness (joint chi2 >= {})",
                     q_canonical(&lower)

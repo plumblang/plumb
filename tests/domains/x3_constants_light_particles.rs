@@ -37,7 +37,7 @@ fn audit_example(path: &str, theory: &str, scope: &str) -> Report {
 
 #[track_caller]
 fn between(finding: &Finding, key: &str, lo: &str, hi: &str) {
-    let value = q_from_str(&finding.measures[key]).unwrap();
+    let value = q_from_str(&finding.measures[key].as_interval().unwrap().lo).unwrap();
     assert!(
         q_from_str(lo).unwrap() < value && value < q_from_str(hi).unwrap(),
         "{}: {key} = {value} outside ({lo}, {hi})",
@@ -95,7 +95,7 @@ fn frozen_scopes_run_with_one_shared_candidate_per_epoch_or_ordering() {
     );
     let reactor = &fast.findings[&format!("{scope}::reactor")];
     conflict(reactor, ConflictKind::CertifiedEnclosure);
-    between(reactor, "chi2_min.lo", "43.39", "43.40");
+    between(reactor, "chi2_min", "43.39", "43.40");
 }
 
 #[test]

@@ -16,6 +16,19 @@
     "points": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/point"}}
   },
   "$defs": {
+    "rational": {
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*(/([2-9]|[1-9][0-9]+))?)$",
+      "description": "An exact integer or reduced fraction. The reader also verifies reduction to lowest terms."
+    },
+    "interval_bound": {
+      "type": "object",
+      "description": "Closed enclosure in the quantity's unit. The reader also verifies lo <= hi.",
+      "additionalProperties": false,
+      "required": ["lo", "hi"],
+      "properties": {"lo": {"$ref": "#/$defs/rational"}, "hi": {"$ref": "#/$defs/rational"}}
+    },
+    "quantity": {"oneOf": [{"$ref": "#/$defs/rational"}, {"$ref": "#/$defs/interval_bound"}]},
     "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "strings": {"type": "array", "items": {"type": "string"}},
     "point": {
@@ -36,14 +49,23 @@
       "properties": {
         "disposition": {"enum": ["compared", "conditional_result", "conflict", "non_identifiable", "systematics_limited", "unresolved", "out_of_scope", "unassessed", "blocked"]},
         "bridge_id": {"type": "string"},
-        "chi2": {"type": "string"},
-        "chi2_lo": {"type": "string"},
-        "chi2_hi": {"type": "string"},
-        "log_likelihood": {"type": "string"},
-        "log_likelihood_lo": {"type": "string"},
-        "log_likelihood_hi": {"type": "string"},
-        "predicted": {"type": "string"},
-        "residual": {"type": "string"},
+        "chi2": {"$ref": "#/$defs/quantity"},
+        "chi2_hi": {"$ref": "#/$defs/rational"},
+        "chi2_profiled_lo": {"$ref": "#/$defs/rational"},
+        "chi2_no_sys_lo": {"$ref": "#/$defs/rational"},
+        "chi2_with_sys_hi": {"$ref": "#/$defs/rational"},
+        "chi2_cutoff": {"$ref": "#/$defs/interval_bound"},
+        "log_likelihood": {"$ref": "#/$defs/quantity"},
+        "log_likelihood_lo": {"$ref": "#/$defs/rational"},
+        "predicted": {"$ref": "#/$defs/quantity"},
+        "residual": {"$ref": "#/$defs/quantity"},
+        "excess": {"$ref": "#/$defs/quantity"},
+        "limit": {"$ref": "#/$defs/quantity"},
+        "confidence": {"$ref": "#/$defs/quantity"},
+        "relative_prediction": {"$ref": "#/$defs/quantity"},
+        "interval": {"$ref": "#/$defs/interval_bound"},
+        "interval_level": {"$ref": "#/$defs/rational"},
+        "contour_unit": {"type": "string"},
         "joint_blocks": {"type": "string"},
         "joint_excluded": {"type": "string"},
         "active_biases": {"$ref": "#/$defs/strings"},

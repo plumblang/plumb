@@ -71,6 +71,39 @@ record the digests of the files they actually read. Pass `--force` with
 - The `body` records coverage counts, findings, expectation checks, `axiom_summary`, `open_goals` when anything is missing, and (for audits) `audit_summary`. Each finding gives its disposition, assumptions, active biases, checker and relevant measures. Active biases list the observation's stages in declared order, then each bounded shift a theory's prediction carries as `<theory>.shared.<bounded>`. The `bridge_id` field identifies the prediction or rule chain when applicable.
 - In an audit, `coverage.incomplete` counts individually blocked and unassessed obligations. `coverage.joint_excluded` lists evaluated Gaussian blocks skipped by `global_joint` because they share data with included blocks, or because shared nuisances are already absorbed into the reported covariances and the cross-covariance is unknown. Published endpoint blocks (`by exclusion_contour`) are evaluated individually and recorded in `global_joint.measures["joint.endpoints"]` rather than `coverage.joint_excluded`. The field is omitted when the list is empty. The terminal summary and `report.md` show the count and IDs when any blocks were skipped.
 
+### Reading numerical results in JSON
+
+Receipts and JSON reports use strings for exact scalars such as `"0"` or
+`"-1/3"`. A closed interval is one object with two ordered endpoints, for
+example `{"lo":"-1/3","hi":"5/7"}`. Each endpoint is an integer or a reduced
+fraction with a positive denominator. Equal endpoints are allowed. The same
+convention applies to numerical measures, comparison records (`record.value`),
+and the `left_value` and `right_value` of a comparable pair. Check the
+metric before doing arithmetic. The categorical metric
+`published_contour_membership` reports `"entire admitted box"` when all
+the published contours admit the box.
+
+Read the named quantity directly. For example, Python can keep a two-sided
+score exact throughout a budget check.
+
+```python
+from fractions import Fraction
+
+score = finding["measures"]["chi2"]
+if isinstance(score, dict):
+    lo, hi = Fraction(score["lo"]), Fraction(score["hi"])
+else:
+    lo = hi = Fraction(score)
+```
+
+A finding can certify just one side. The literal key `measures["chi2.hi"]`
+gives an upper bound at a witness. If only a lower bound on a minimum is
+certified, its key is `chi2_min.lo`. A lower bound on the nominal score
+(`chi2_no_sys.lo`) and an upper bound after shifts (`chi2_with_sys.hi`)
+describe different calculations. Keep them separate. A blocked finding
+may have no score. Use the disposition for the verdict and treat explanatory
+text such as `detail` and `witness` as prose.
+
 ## What a result rests on (`plumb axioms`)
 
 `plumb axioms target.plumb` lists every assumption the module's checks reach,
@@ -370,7 +403,7 @@ A `when a, b accept chi2 <= 9` clause names the **complete routed block**, inclu
 
 A scalar-to-scalar route can carry the original joint cut when the scope declares no replacement budgets. Box search, `--witness`, and `--fix` apply this rule to blocks of distinct scalar roles too. A block whose sole acceptance cut is a calibrated `chi2 <= alpha` automatically adjusts its degrees of freedom after routing, including for multi-row vectors and repeated scalar roles. If the block has an explicit numeric cut such as `chi2 <= 6`, or adds another cut such as `b.chi2 <= 1` alongside `chi2 <= alpha`, supply a replacement budget when routing changes the degrees of freedom or the routed observations share a role. In these blocks, supply a budget for routes involving vectors as well. A replacement budget is also required, even for a block whose sole cut is a calibrated `chi2 <= alpha`, when one summary has more than one superseding observation for the same dropped premise, when two routes converge on the same observation, or when different dropped premises point to different replacements for the same summary. A named cut on an observation being replaced requires an explicit replacement budget even for a scalar-to-scalar route. Plumb refuses unrecognized acceptance cuts when applying a replacement budget. A route in a scope that declares a `backend` also needs a complete replacement budget if it involves multiple observations. The predictive surplus check refits the baseline against the same observations and cuts the candidate faced after routing.
 
-The `global_joint` finding tests the covered Gaussian blocks at one shared parameter assignment and retains each block's cuts. Its `joint.blocks` measure identifies the included blocks. Its `joint.endpoints` measure lists evaluated `by exclusion_contour` endpoint blocks (recorded on a `conditional_result` `global_joint` finding in search mode when fewer than two Gaussian blocks are evaluated). The `joint.excluded` measure explains each exclusion listed in `coverage.joint_excluded`. Exclusions contribute `incomplete` to the audit verdict, including as a secondary status when the included blocks establish a conflict. If every pair overlaps, the joint finding reports the dependence. A successful check reports `param.<name>.lo`, `param.<name>.hi`, and `param.<name>.unit` in the parameter's declared unit.
+The `global_joint` finding tests the covered Gaussian blocks at one shared parameter assignment and retains each block's cuts. Its `joint.blocks` measure identifies the included blocks. Its `joint.endpoints` measure lists evaluated `by exclusion_contour` endpoint blocks (recorded on a `conditional_result` `global_joint` finding in search mode when fewer than two Gaussian blocks are evaluated). The `joint.excluded` measure explains each exclusion listed in `coverage.joint_excluded`. Exclusions contribute `incomplete` to the audit verdict, including as a secondary status when the included blocks establish a conflict. If every pair overlaps, the joint finding reports the dependence. A successful check reports the interval in `measures["param.<name>"]` and its declared unit in `measures["param.<name>.unit"]`.
 
 Use `--witness point.json` to propose a starting point such as
 `{"H0":"70.02 km/s/Mpc","Omega_m":"0.285"}`. Supply the free coordinates used
@@ -410,6 +443,21 @@ plumb parity candidate.plumb --theory my_theory --scope std.cosmology.expansion 
 ```
 
 `points.json` accepts either a single JSON parameter map (`{"H0": "70 km/s/Mpc", "Omega_m": "0.3"}`) or an array of maps. Every point must specify all declared parameters of the theory as quoted quantity strings and stay inside each parameter's declared `[lo, hi]` box (missing or out-of-box parameters are refused with exit code `2`). Unlike `plumb audit --witness`, `plumb parity` evaluates **strictly at each fixed point** without searching parameter boxes, so external scripts can confirm zero unit, sign, axis-order, or shared-nuisance drift before running chains. The joint disposition still checks each block's cut at that point, including any cut applied during promotion.
+
+For a two-sided score, `chi2` and `log_likelihood` are interval objects.
+Multiplying by $-1/2$ reverses the endpoints, so a score from 1 to 9 gives
+`{"lo":"-9/2","hi":"-1/2"}` for `log_likelihood`. A one-sided upper bound
+`chi2_hi` instead gives the lower bound `log_likelihood_lo`.
+
+An unbounded offset can leave only a profiled lower bound
+(`chi2_profiled_lo`). The calibrated acceptance threshold, when computed,
+is the interval `chi2_cutoff`. Bounds before and after systematic shifts
+use separate fields `chi2_no_sys_lo` and `chi2_with_sys_hi`. These bounds
+alone do not determine a point likelihood.
+
+An exclusion check reports `excess` above a published `limit`, or the
+`relative_prediction` against a published `interval`, in `contour_unit`.
+Its confidence or interval level stays separate from a Gaussian score.
 
 ## Comparing Two Receipts (`plumb compare`)
 

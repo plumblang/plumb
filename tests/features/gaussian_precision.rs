@@ -126,9 +126,14 @@ fn score(report: &Report, name: &str, value: Q, expected: &str) {
         expected,
         "{name}: {finding:?}"
     );
-    let read = |key| finding.measures.get(key).and_then(|text| q_from_str(text));
-    let lo = read("chi2.lo").or_else(|| read("chi2")).unwrap();
-    let hi = read("chi2.hi").or_else(|| read("chi2")).unwrap();
+    let score = &finding.measures["chi2"];
+    let (lo, hi) = match score {
+        plumb::domain::Measure::Interval(bound) => bound.rationals().unwrap(),
+        plumb::domain::Measure::Text(s) => {
+            let scalar = q_from_str(s).unwrap();
+            (scalar.clone(), scalar)
+        }
+    };
     assert!(
         lo <= value && value <= hi,
         "{name}: [{lo}, {hi}] misses {value}"

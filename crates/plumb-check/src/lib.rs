@@ -163,6 +163,7 @@ impl ArtifactStore for MemoryStore {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Report {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend_point: Option<plumb_domain::verdict::BackendPoint>,
@@ -1348,7 +1349,7 @@ pub fn evaluate_obligations(
             if let Some(open) = elaborated.resolved.open_obligations.get(name)
                 && !open.phenomenon.is_empty()
             {
-                measures.insert("phenomenon".to_string(), open.phenomenon.clone());
+                measures.insert("phenomenon".to_string(), open.phenomenon.clone().into());
             }
             Finding {
                 obligation_id: name.clone(),
@@ -1443,6 +1444,7 @@ fn record_discharges(
             let axioms = f
                 .measures
                 .get("axioms")
+                .and_then(plumb_domain::Measure::as_str)
                 .into_iter()
                 .flat_map(|s| s.split(", "))
                 .filter(|s| !s.is_empty())

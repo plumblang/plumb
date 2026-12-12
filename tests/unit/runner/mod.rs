@@ -532,18 +532,27 @@ theory linear {
         let p0 = &report.points[0];
         let a0 = &p0.blocks["demo_scope::block_a"];
         assert_eq!(a0.disposition, "compared");
-        assert_eq!(a0.chi2.as_deref(), Some("0"));
-        assert_eq!(a0.log_likelihood.as_deref(), Some("0"));
+        assert_eq!(a0.chi2.as_ref().and_then(|v| v.as_str()), Some("0"));
+        assert_eq!(
+            a0.log_likelihood.as_ref().and_then(|v| v.as_str()),
+            Some("0")
+        );
         let b0 = &p0.blocks["demo_scope::block_b"];
         assert_eq!(b0.disposition, "compared");
-        assert_eq!(b0.chi2.as_deref(), Some("2"));
-        assert_eq!(b0.log_likelihood.as_deref(), Some("-1"));
+        assert_eq!(b0.chi2.as_ref().and_then(|v| v.as_str()), Some("2"));
+        assert_eq!(
+            b0.log_likelihood.as_ref().and_then(|v| v.as_str()),
+            Some("-1")
+        );
         let c0 = &p0.blocks["demo_scope::block_c"];
         assert_eq!(c0.disposition, "blocked");
         let j0 = &p0.blocks["demo_scope::global_joint"];
         assert_eq!(j0.disposition, "compared");
-        assert_eq!(j0.chi2.as_deref(), Some("8/3"));
-        assert_eq!(j0.log_likelihood.as_deref(), Some("-4/3"));
+        assert_eq!(j0.chi2.as_ref().and_then(|v| v.as_str()), Some("8/3"));
+        assert_eq!(
+            j0.log_likelihood.as_ref().and_then(|v| v.as_str()),
+            Some("-4/3")
+        );
         assert_eq!(
             j0.joint_blocks.as_deref(),
             Some("demo_scope::block_a,demo_scope::block_b")
@@ -556,15 +565,24 @@ theory linear {
         let p1 = &report.points[1];
         let a1 = &p1.blocks["demo_scope::block_a"];
         assert_eq!(a1.disposition, "conflict");
-        assert_eq!(a1.chi2.as_deref(), Some("50"));
-        assert_eq!(a1.log_likelihood.as_deref(), Some("-25"));
+        assert_eq!(a1.chi2.as_ref().and_then(|v| v.as_str()), Some("50"));
+        assert_eq!(
+            a1.log_likelihood.as_ref().and_then(|v| v.as_str()),
+            Some("-25")
+        );
         let b1 = &p1.blocks["demo_scope::block_b"];
         assert_eq!(b1.disposition, "conflict");
-        assert_eq!(b1.chi2.as_deref(), Some("32"));
-        assert_eq!(b1.log_likelihood.as_deref(), Some("-16"));
+        assert_eq!(b1.chi2.as_ref().and_then(|v| v.as_str()), Some("32"));
+        assert_eq!(
+            b1.log_likelihood.as_ref().and_then(|v| v.as_str()),
+            Some("-16")
+        );
         let j1 = &p1.blocks["demo_scope::global_joint"];
-        assert_eq!(j1.chi2.as_deref(), Some("56"));
-        assert_eq!(j1.log_likelihood.as_deref(), Some("-28"));
+        assert_eq!(j1.chi2.as_ref().and_then(|v| v.as_str()), Some("56"));
+        assert_eq!(
+            j1.log_likelihood.as_ref().and_then(|v| v.as_str()),
+            Some("-28")
+        );
 
         let single = dir.path().join("single.json");
         fs::write(&single, serde_json::to_vec(&p1.parameters).unwrap()).unwrap();
@@ -678,7 +696,8 @@ theory h0_model {
         assert_eq!(
             unit_report.points[0].blocks["h0_scope::h0_fit"]
                 .chi2
-                .as_deref(),
+                .as_ref()
+                .and_then(|v| v.as_str()),
             Some("1")
         );
 

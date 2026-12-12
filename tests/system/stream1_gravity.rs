@@ -1,6 +1,7 @@
+use crate::support::bounds;
 use plumb::check::Report;
 use plumb::domain::{ConflictKind, Disposition, Finding, Outcome, RefusalReason};
-use plumb::evaluate::num::{Q, q_from_str, q_int};
+use plumb::evaluate::num::{Q, q_int};
 use plumb::runner::{RunOptions, default_std_root, run_check};
 use std::fs;
 use std::process::Command;
@@ -33,7 +34,7 @@ fn audit(theory: &str, scope: &str) -> Report {
 }
 
 fn measure(finding: &Finding, key: &str) -> Q {
-    q_from_str(&finding.measures[key]).unwrap()
+    finding.measures[key].as_rational().unwrap()
 }
 
 fn assert_certified_conflict(f: &Finding) {
@@ -66,8 +67,8 @@ fn cassini_excludes_the_ruler_relief_box_while_the_distance_probes_fit() {
         cassini.bridge_id.as_deref(),
         Some("brans_dicke_ppn(bd_h0.gravity.scalar_tensor_omega)")
     );
-    assert!(measure(cassini, "chi2_min.lo") > q_int(357).pow(2));
-    assert!(measure(cassini, "chi2_min.lo") < q_int(358).pow(2));
+    assert!(bounds(cassini, "chi2_min").lo > q_int(357).pow(2));
+    assert!(bounds(cassini, "chi2_min").lo < q_int(358).pow(2));
     assert_eq!(block("desi").disposition.class_key(), "compared");
     assert_eq!(block("shoes").disposition.class_key(), "compared");
     assert_eq!(
@@ -92,10 +93,10 @@ fn cassini_bounds_the_unscreened_coupling_and_refuses_the_screened_transfer() {
     let r = audit("bd_h0", SOLAR);
     let f = &r.findings[&key];
     assert_eq!(f.disposition.class_key(), "compared");
-    assert_eq!(measure(f, "at.omega_bd.lo"), q_int(50));
-    let lower = measure(f, "param.omega_bd.lo");
+    assert_eq!(bounds(f, "at.omega_bd").lo, q_int(50));
+    let lower = bounds(f, "param.omega_bd").lo;
     assert!(lower >= q_int(25000) && lower <= q_int(39998));
-    assert_eq!(measure(f, "param.omega_bd.hi"), q_int(100000));
+    assert_eq!(bounds(f, "param.omega_bd").hi, q_int(100000));
 
     let screened = audit("bd_screened", SOLAR);
     assert!(
@@ -191,7 +192,7 @@ compare shared_fit : cassini_gamma, messenger_beta ~ gr_control
     );
     let point = &report.findings["cassini_point"];
     assert_certified_conflict(point);
-    assert!(measure(point, "chi2_min.lo") > q_int(400).pow(2));
+    assert!(bounds(point, "chi2_min").lo > q_int(400).pow(2));
     assert_eq!(
         report.findings["mercury_control"].disposition.class_key(),
         "compared"

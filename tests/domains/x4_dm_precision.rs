@@ -53,8 +53,11 @@ fn conflicts(finding: &Finding) {
 }
 
 fn measure_encloses(finding: &Finding, key: &str, expected: &str) {
-    let lo = q_from_str(&finding.measures[&format!("{key}.lo")]).unwrap();
-    let hi = q_from_str(&finding.measures[&format!("{key}.hi")]).unwrap();
+    let (lo, hi) = finding.measures[key]
+        .as_interval()
+        .unwrap()
+        .rationals()
+        .unwrap();
     let expected = q_from_str(expected).unwrap();
     assert!(
         lo <= expected && expected <= hi,

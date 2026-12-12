@@ -41,18 +41,23 @@ fn lunar_ranges_reject_persistent_evolution_but_admit_a_late_plateau() {
             }
         }
     ));
-    assert_eq!(drift.measures["at.H0.lo"], "60");
-    assert_eq!(drift.measures["at.H0.hi"], "80");
+    assert_eq!(drift.measures["at.H0"].as_interval().unwrap().lo, "60");
+    assert_eq!(drift.measures["at.H0"].as_interval().unwrap().hi, "80");
     assert_eq!(
         drift.measures["conflict_core"],
         "biskupek_2021_lunar_g_drift"
     );
-    assert!(q_from_str(&drift.measures["chi2_min.lo"]).unwrap() > q_int(4000));
+    assert!(
+        q_from_str(&drift.measures["chi2_min"].as_interval().unwrap().lo).unwrap() > q_int(4000)
+    );
 
     for theory in ["constant_g", "late_g_plateau"] {
         let zero = lunar_audit(theory, AuditStatus::Consistent);
         assert_eq!(zero.disposition.class_key(), "compared");
-        assert_eq!(zero.measures["chi2_min.hi"], "625/2304");
+        assert_eq!(
+            zero.measures["chi2_min"].as_interval().unwrap().hi,
+            "625/2304"
+        );
     }
 }
 

@@ -85,11 +85,11 @@ compare trial{center}: conus_2021_signal_upper_limit ~ band{center}
             ));
         } else {
             assert_eq!(
-                f.measures["predicted.lo"],
+                f.measures["predicted"].as_interval().unwrap().lo,
                 yields.iter().min().unwrap().to_string()
             );
             assert_eq!(
-                f.measures["predicted.hi"],
+                f.measures["predicted"].as_interval().unwrap().hi,
                 yields.iter().max().unwrap().to_string()
             );
             assert_eq!(f.measures["limit"], "85");
@@ -147,11 +147,11 @@ compare bad_level: bad_confidence ~ model by exclusion_contour
     assert_eq!(limited_by, &["calibration"]);
     let gaps: Vec<_> = (-2..=2).map(|d| (10 - d) - (10 + d)).collect();
     assert_eq!(
-        opposite.measures["excess.lo"],
+        opposite.measures["excess"].as_interval().unwrap().lo,
         gaps.iter().min().unwrap().to_string()
     );
     assert_eq!(
-        opposite.measures["excess.hi"],
+        opposite.measures["excess"].as_interval().unwrap().hi,
         gaps.iter().max().unwrap().to_string()
     );
     for (id, expected) in [
@@ -221,8 +221,20 @@ compare test_{name}: lee_2020_yukawa_range ~ {name}
         let f = &fs[&format!("test_{name}")];
         assert_eq!(f.disposition.class_key(), class, "{f:?}");
     }
-    assert_eq!(fs["test_closed_edge"].measures["excess.lo"], "0");
-    assert_eq!(fs["test_closed_edge"].measures["excess.hi"], "2");
+    assert_eq!(
+        fs["test_closed_edge"].measures["excess"]
+            .as_interval()
+            .unwrap()
+            .lo,
+        "0"
+    );
+    assert_eq!(
+        fs["test_closed_edge"].measures["excess"]
+            .as_interval()
+            .unwrap()
+            .hi,
+        "2"
+    );
     assert_eq!(fs["test_open_pass"].measures["confidence"], "19/20");
 }
 

@@ -126,8 +126,8 @@ compare flat_tangent_central: planck_pr4_camspec_compressed ~ flat_boundary
         );
     }
     let boundary = &run.receipt.body.findings["flat_tangent_at_cut"];
-    assert!(q_from_str(&boundary.measures["chi2.lo"]).unwrap() <= q_int(9));
-    assert!(q_from_str(&boundary.measures["chi2.hi"]).unwrap() > q_int(9));
+    assert!(q_from_str(&boundary.measures["chi2"].as_interval().unwrap().lo).unwrap() <= q_int(9));
+    assert!(q_from_str(&boundary.measures["chi2"].as_interval().unwrap().hi).unwrap() > q_int(9));
 }
 
 #[test]

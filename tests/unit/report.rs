@@ -1,5 +1,4 @@
 mod tests {
-    use plumb::domain::AuditBody;
     use plumb::domain::ComparisonVerdict;
     use plumb::domain::Disposition;
     use plumb::domain::Finding;
@@ -9,10 +8,16 @@ mod tests {
         AssumptionLedger, AttemptEnvelope, AuditStatus, AuditSummary, ComparisonRecord,
         CoverageMatrix, ExecutionState, NextAction, PremiseAdmissibility, RefusalReason,
     };
+    use plumb::domain::{AuditBody, IntervalBound, Measure};
     use plumb::report::*;
     use std::collections::BTreeMap;
 
-    fn compared(obligation_id: &str, metric: &str, value: &str, unit: &str) -> Finding {
+    fn compared(
+        obligation_id: &str,
+        metric: &str,
+        value: impl Into<Measure>,
+        unit: &str,
+    ) -> Finding {
         Finding {
             obligation_id: obligation_id.to_string(),
             observed: Vec::new(),
@@ -27,7 +32,7 @@ mod tests {
                         prediction_sha256: String::new(),
                         covariance_sha256: None,
                         axis_sha256: String::new(),
-                        value: value.to_string(),
+                        value: value.into(),
                         unit: unit.to_string(),
                     },
                 },
@@ -57,8 +62,8 @@ mod tests {
             ComparisonVerdict::Comparable {
                 obligation_id: "c1".to_string(),
                 metric: "chi2".to_string(),
-                left_value: "1/40".to_string(),
-                right_value: "13/180".to_string(),
+                left_value: "1/40".into(),
+                right_value: "13/180".into(),
                 same_body_digest: false,
             },
             ComparisonVerdict::Refused {
@@ -243,11 +248,23 @@ mod tests {
     fn audit_parameter_bounds_keep_exact_values_and_preview_large_fractions() {
         let mut fit = compared("fit", "chi2", "1", "1");
         fit.measures.extend([
-            ("param.x.lo".into(), "1/1000000000".into()),
-            ("param.x.hi".into(), "2".into()),
+            (
+                "param.x".into(),
+                IntervalBound {
+                    lo: "1/1000000000".into(),
+                    hi: "2".into(),
+                }
+                .into(),
+            ),
             ("param.x.unit".into(), "m".into()),
-            ("param.y.lo".into(), "-1/2".into()),
-            ("param.y.hi".into(), "1/2".into()),
+            (
+                "param.y".into(),
+                IntervalBound {
+                    lo: "-1/2".into(),
+                    hi: "1/2".into(),
+                }
+                .into(),
+            ),
         ]);
         let body = AuditBody {
             backend_point: None,
@@ -276,7 +293,10 @@ mod tests {
         let big = compared(
             "quad",
             "chi2",
-            "[264111053180329329/18446744073709551616, 66027763316214531/4611686018427387904]",
+            IntervalBound {
+                lo: "264111053180329329/18446744073709551616".into(),
+                hi: "66027763316214531/4611686018427387904".into(),
+            },
             "1",
         );
         let line = format_finding_line(&big);
@@ -285,7 +305,7 @@ mod tests {
         let mut open_measures = BTreeMap::new();
         open_measures.insert(
             "phenomenon".to_string(),
-            "Cluster lensing remains open.".to_string(),
+            "Cluster lensing remains open.".into(),
         );
         let open = Finding {
             obligation_id: "cluster_lensing".to_string(),

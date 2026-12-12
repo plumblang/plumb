@@ -1462,8 +1462,7 @@ impl<'a> Kernel<'a> {
             (labels, Interval::new(min_hi, max_lo))
         });
         let iv = factors::with_defect(Interval::new(extrema.min.lo, extrema.max.hi), &defect);
-        self.put_bound("chi2.lo", &iv.lo, false);
-        self.put_bound("chi2.hi", &iv.hi, true);
+        self.put_interval("chi2", &iv.lo, &iv.hi);
         let value = Real::from_interval(iv);
         let mut locals = Env::from([("chi2".to_string(), V::new(value.clone()))]);
         if let Some(pull) = value.pow_rat(1, 2) {
@@ -1481,7 +1480,7 @@ impl<'a> Kernel<'a> {
             })
             .collect::<Vec<_>>()
             .join(";");
-        let record = self.record(runs, model, "chi2", real_text(&value), "1", Some(hashes));
+        let record = self.record(runs, model, "chi2", real_value(&value), "1", Some(hashes));
         let dof = runs.iter().map(|r| r.selected.len()).sum();
         let mut outcome = self.gaussian_verdict(ctx, &locals, dof, systematics, record)?;
         if let Outcome::Conflict { kind, .. } = &mut outcome {

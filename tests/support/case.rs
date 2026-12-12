@@ -495,8 +495,20 @@ impl Checked {
                 f.measures
             )
         });
-        Rat::parse_canonical(raw)
+        raw.as_str()
+            .and_then(Rat::parse_canonical)
             .unwrap_or_else(|| red!("`{name}`.{key} = `{raw}` is not a canonical exact rational"))
+    }
+
+    pub fn interval(&self, name: &str, key: &str) -> Interval {
+        let bound = self.finding(name).measures[key]
+            .as_interval()
+            .unwrap_or_else(|| red!("`{name}`.{key} is not an interval"));
+        let parse = |s: &str| {
+            Rat::parse_canonical(s)
+                .unwrap_or_else(|| red!("`{name}`.{key} has a noncanonical endpoint `{s}`"))
+        };
+        Interval::new(parse(&bound.lo), parse(&bound.hi))
     }
 
     pub fn assert_measure(&self, name: &str, key: &str, expected: Rat) -> &Checked {
@@ -507,7 +519,7 @@ impl Checked {
         self
     }
 
-    /// Measures `key.lo <= key.hi` must overlap the oracle bracket (both contain the true value) and be
+    /// The interval at `key` must overlap the oracle bracket (both contain the true value) and be
     /// at most `max_width` wide. Containing the whole oracle bracket is neither needed nor sufficient.
     pub fn assert_encloses(
         &self,
@@ -516,11 +528,7 @@ impl Checked {
         oracle: Interval,
         max_width: Rat,
     ) -> &Checked {
-        let lo = self.measure(name, &format!("{key}.lo"));
-        let hi = self.measure(name, &format!("{key}.hi"));
-        if lo > hi {
-            red!("`{name}`.{key}: empty enclosure [{lo}, {hi}]");
-        }
+        let Interval { lo, hi } = self.interval(name, key);
         if !(lo <= oracle.hi && oracle.lo <= hi) {
             red!(
                 "`{name}`.{key}: [{lo}, {hi}] is disjoint from the oracle bracket [{}, {}]",

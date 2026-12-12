@@ -19,8 +19,8 @@ use crate::roles::{Owner, Plan, PlanError, domain_parameters_read};
 use num_bigint::BigInt;
 use num_traits::{One, Signed, Zero};
 use plumb_domain::{
-    AssumptionHittingSets, ConflictKind, EvidenceMethod, Finding, Outcome, RefusalReason,
-    UnresolvedReason,
+    AssumptionHittingSets, ConflictKind, EvidenceMethod, Finding, IntervalBound, Measure, Measures,
+    Outcome, RefusalReason, UnresolvedReason,
 };
 use plumb_syntax::ast::{
     Arg, Arm, BinOp, BindingValue, CmpOp, Def, Expr, ExprKind, Judge, NameUse, Path, Stage, UnOp,
@@ -124,11 +124,14 @@ impl SearchBudget {
         Ok(())
     }
 
-    fn record(&self, measures: &mut BTreeMap<String, String>) {
+    fn record(&self, measures: &mut Measures) {
         for cap in SearchCap::ALL {
             let value = self.limit(cap);
             if value != cap.spec().1 {
-                measures.insert(format!("search.budget.{}", cap.name()), value.to_string());
+                measures.insert(
+                    format!("search.budget.{}", cap.name()),
+                    value.to_string().into(),
+                );
             }
         }
     }
@@ -150,13 +153,16 @@ struct Exhaustion {
 }
 
 impl Exhaustion {
-    fn record(self, measures: &mut BTreeMap<String, String>, prefix: &str) {
+    fn record(self, measures: &mut Measures, prefix: &str) {
         measures.extend([
             (format!("{prefix}.exhausted_cap"), self.cap.name().into()),
-            (format!("{prefix}.exhausted_limit"), self.limit.to_string()),
+            (
+                format!("{prefix}.exhausted_limit"),
+                self.limit.to_string().into(),
+            ),
             (
                 format!("{prefix}.exhausted_progress"),
-                self.progress.to_string(),
+                self.progress.to_string().into(),
             ),
         ]);
     }
@@ -4434,12 +4440,10 @@ impl<'a> Problem<'a> {
         if joint.affine.is_none() && (1..=2).contains(&n) {
             self.refine_parameter_hull(&mut hull, &fit.parameters);
         }
-        kernel
-            .measures
-            .insert("chi2_min.lo".into(), q_canonical(&self.global_lower(lower)));
-        kernel
-            .measures
-            .insert("chi2_min.hi".into(), q_canonical(&upper));
+        kernel.measures.insert(
+            "chi2_min".into(),
+            IntervalBound::exact(&self.global_lower(lower), &upper).into(),
+        );
         for ((name, &pi_pow), iv) in self
             .joint
             .parameters
@@ -4621,10 +4625,9 @@ fn conflict_core(
         |subset| decide_exact_subset(joint, subset, budget, search, &mut bb_nodes),
     );
     let core_lower = record_cores(kernel, cores);
-    kernel.measures.extend([
-        ("chi2_min.lo".into(), q_canonical(&lower)),
-        ("core.chi2_min.lo".into(), q_canonical(&core_lower)),
-    ]);
+    kernel
+        .measures
+        .insert("core.chi2_min.lo".into(), q_canonical(&core_lower).into());
     Outcome::Conflict {
         kind: ConflictKind::CertifiedEnclosure,
         method: EvidenceMethod::StatisticalComparison,
@@ -4946,11 +4949,12 @@ fn record_cores<T>(kernel: &mut Kernel<'_>, search: CoreSearch<T>) -> T {
     }
     kernel.measures.insert(
         "conflict_cores".into(),
-        cores.keys().cloned().collect::<Vec<_>>().join("; "),
+        cores.keys().cloned().collect::<Vec<_>>().join("; ").into(),
     );
-    kernel
-        .measures
-        .insert("conflict_cores.complete".into(), complete.to_string());
+    kernel.measures.insert(
+        "conflict_cores.complete".into(),
+        complete.to_string().into(),
+    );
     let minimal = !cores.is_empty();
     let assumptions: Vec<_> = cores
         .values()
@@ -4982,26 +4986,26 @@ fn record_cores<T>(kernel: &mut Kernel<'_>, search: CoreSearch<T>) -> T {
             )
         };
     kernel.measures.extend([
-        ("conflict_core".to_owned(), names.clone()),
-        ("conflict_core.size".to_owned(), size.to_string()),
+        ("conflict_core".to_owned(), names.clone().into()),
+        ("conflict_core.size".to_owned(), size.to_string().into()),
         (
             "conflict_core.minimal".to_owned(),
             if minimal { "proved" } else { "unproved" }.into(),
         ),
         (
             "conflict_core.assumptions".to_owned(),
-            assumptions.into_iter().collect::<Vec<_>>().join(","),
+            assumptions.into_iter().collect::<Vec<_>>().join(",").into(),
         ),
     ]);
     proof
 }
 
-fn display_value(value: &Real) -> String {
+fn exact_value(value: &Real) -> Measure {
     match value {
-        Real::Exact(q) => q_canonical(q),
+        Real::Exact(q) => q_canonical(q).into(),
         other => {
             let iv = other.iv();
-            format!("[{}, {}]", q_canonical(&iv.lo), q_canonical(&iv.hi))
+            IntervalBound::exact(&iv.lo, &iv.hi).into()
         }
     }
 }
@@ -5027,9 +5031,8 @@ fn record_interval(
     let lo = in_unit(Real::tracked(interval.lo.clone(), pi_pow), unit).lo();
     let hi = in_unit(Real::tracked(interval.hi.clone(), pi_pow), unit).hi();
     kernel.measures.extend([
-        (format!("{prefix}.lo"), q_canonical(&lo)),
-        (format!("{prefix}.hi"), q_canonical(&hi)),
-        (format!("{prefix}.unit"), unit_name(unit)),
+        (prefix.into(), IntervalBound::exact(&lo, &hi).into()),
+        (format!("{prefix}.unit"), unit_name(unit).into()),
     ]);
 }
 
@@ -5053,17 +5056,17 @@ fn add_witness(kernel: &mut Kernel<'_>, problem: &Problem<'_>, fit: &Fit) {
         let unit = params.units.get(name);
         kernel.measures.insert(
             format!("witness.{name}"),
-            display_value(&in_unit(value, unit)),
+            exact_value(&in_unit(value, unit)),
         );
         kernel
             .measures
-            .insert(format!("witness.{name}.unit"), unit_name(unit));
+            .insert(format!("witness.{name}.unit"), unit_name(unit).into());
     }
     let offsets = &fit.offsets;
     for (col, q) in problem.offsets.iter().zip(offsets) {
         kernel.measures.insert(
             format!("witness.systematic.{}", col.label),
-            display_value(&Real::tracked(q.clone(), col.pi_pow)),
+            exact_value(&Real::tracked(q.clone(), col.pi_pow)),
         );
     }
     for ((name, _), q) in problem
@@ -5073,7 +5076,7 @@ fn add_witness(kernel: &mut Kernel<'_>, problem: &Problem<'_>, fit: &Fit) {
     {
         kernel
             .measures
-            .insert(format!("witness.gaussian.{name}"), q_canonical(q));
+            .insert(format!("witness.gaussian.{name}"), q_canonical(q).into());
     }
     for (metric, score) in problem.metrics.iter().zip(&fit.scores) {
         if let Some(ids) = metric.group {
@@ -5084,7 +5087,7 @@ fn add_witness(kernel: &mut Kernel<'_>, problem: &Problem<'_>, fit: &Fit) {
                 .join(",");
             kernel
                 .measures
-                .insert(format!("{name}.chi2.hi"), q_canonical(&score.hi()));
+                .insert(format!("{name}.chi2.hi"), q_canonical(&score.hi()).into());
         }
     }
 }
@@ -5098,10 +5101,12 @@ fn systematics_limited(
     add_witness(kernel, full, fit);
     let hi = q_canonical(&fit.scores[0].hi());
     let lo = q_canonical(zero_lower);
-    kernel.measures.insert("chi2_no_sys.lo".into(), lo.clone());
     kernel
         .measures
-        .insert("chi2_with_sys.hi".into(), hi.clone());
+        .insert("chi2_no_sys.lo".into(), lo.clone().into());
+    kernel
+        .measures
+        .insert("chi2_with_sys.hi".into(), hi.clone().into());
     Outcome::SystematicsLimited {
         evidence: plumb_domain::SystematicsEvidence::FeasibleWitness,
         limited_by: full
@@ -5111,9 +5116,8 @@ fn systematics_limited(
             .filter(|(_, q)| !q.is_zero())
             .map(|(col, _)| col.label.clone())
             .collect(),
-        enclosure: format!(
-            "chi2 without systematics >= {lo}, feasible chi2 with systematics <= {hi}"
-        ),
+        enclosure: None,
+        detail: format!("chi2 without systematics >= {lo}, feasible chi2 with systematics <= {hi}"),
     }
 }
 
@@ -5695,7 +5699,7 @@ impl<'s, 'a> BoxSearch<'s, 'a> {
             for (key, offset) in offsets {
                 kernel.measures.insert(
                     format!("witness.systematic_fraction.{key}"),
-                    q_canonical(&-offset),
+                    q_canonical(&-offset).into(),
                 );
             }
             joint
@@ -5737,19 +5741,18 @@ impl<'s, 'a> BoxSearch<'s, 'a> {
                 .join(",");
             kernel
                 .measures
-                .insert(format!("{name}.chi2.hi"), q_canonical(&score));
+                .insert(format!("{name}.chi2.hi"), q_canonical(&score).into());
         }
-        kernel.put_bound("chi2.lo", &joint.lo, false);
-        kernel.put_bound("chi2.hi", &joint.hi, true);
+        kernel.put_interval("chi2", &joint.lo, &joint.hi);
         for (name, x) in cx.globals() {
             let unit = params.units.get(name);
             kernel.measures.insert(
                 format!("witness.{name}"),
-                display_value(&in_unit(x.clone(), unit)),
+                exact_value(&in_unit(x.clone(), unit)),
             );
             kernel
                 .measures
-                .insert(format!("witness.{name}.unit"), unit_name(unit));
+                .insert(format!("witness.{name}.unit"), unit_name(unit).into());
         }
         let hashes = runs
             .iter()
@@ -5762,7 +5765,7 @@ impl<'s, 'a> BoxSearch<'s, 'a> {
             runs,
             &Model::Plan(plan),
             "chi2",
-            super::real_text(&Real::from_interval(joint.clone())),
+            super::real_value(&Real::from_interval(joint.clone())),
             "1",
             Some(hashes.join(";")),
         );
@@ -5803,15 +5806,22 @@ impl<'s, 'a> BoxSearch<'s, 'a> {
                 let hi = q_canonical(&joint.hi);
                 kernel
                     .measures
-                    .insert("chi2_with_sys.hi".into(), hi.clone());
-                let lo = probe.measures.get("chi2.lo").cloned();
-                if let Some(lo) = &lo {
-                    kernel.measures.insert("chi2_no_sys.lo".into(), lo.clone());
+                    .insert("chi2_with_sys.hi".into(), hi.clone().into());
+                let lo = probe
+                    .measures
+                    .get("chi2")
+                    .and_then(Measure::as_interval)
+                    .map(|bound| &bound.lo);
+                if let Some(lo) = lo {
+                    kernel
+                        .measures
+                        .insert("chi2_no_sys.lo".into(), lo.clone().into());
                 }
                 Ok(WitnessCheck::Passed(Outcome::SystematicsLimited {
                     evidence: plumb_domain::SystematicsEvidence::FeasibleWitness,
                     limited_by: shifted.into_iter().collect(),
-                    enclosure: match lo {
+                    enclosure: None,
+                    detail: match lo {
                         Some(lo) => format!(
                             "chi2 without systematics >= {lo}, feasible chi2 with systematics <= {hi}"
                         ),
@@ -5906,7 +5916,7 @@ impl<'s, 'a> BoxSearch<'s, 'a> {
                 ("search.escalation".into(), "taylor_model".into()),
                 (
                     "search.escalation.enclosures".into(),
-                    enclosed.len().to_string(),
+                    enclosed.len().to_string().into(),
                 ),
             ]);
             return BoxEscalation::Excluded { scores, whole };
@@ -6330,8 +6340,7 @@ fn validated_consistency<'a>(
             return Err(err);
         }
         if let Some(root) = &root_score {
-            kernel.put_bound("chi2.lo", &root.lo, false);
-            kernel.put_bound("chi2.hi", &root.hi, true);
+            kernel.put_interval("chi2", &root.lo, &root.hi);
         }
         if let Some(screening) = screening_exhaustion {
             screening.record(&mut kernel.measures, "search.screening");
@@ -6344,11 +6353,11 @@ fn validated_consistency<'a>(
                 ),
                 (
                     "search.shared_box.exhausted_limit".into(),
-                    limit.to_string(),
+                    limit.to_string().into(),
                 ),
                 (
                     "search.shared_box.exhausted_progress".into(),
-                    limit.to_string(),
+                    limit.to_string().into(),
                 ),
             ]);
         }
@@ -6373,8 +6382,7 @@ fn validated_consistency<'a>(
         check.recover_margin(kernel, margin, lo, hi);
     }
     if let (Some(lo), Some(hi)) = (lower, upper) {
-        kernel.put_bound("chi2.lo", &lo, false);
-        kernel.put_bound("chi2.hi", &hi, true);
+        kernel.put_interval("chi2", &lo, &hi);
     }
     kernel.measures.extend([
         ("conflict_core.minimal".into(), "unproved".into()),
@@ -6548,11 +6556,11 @@ fn evaluate<'k>(
     for (name, value) in &parameters.fixed {
         kernel.measures.insert(
             format!("at.{name}.fixed"),
-            display_value(&in_unit(value.clone(), parameters.units.get(name))),
+            exact_value(&in_unit(value.clone(), parameters.units.get(name))),
         );
         kernel.measures.insert(
             format!("at.{name}.unit"),
-            unit_name(parameters.units.get(name)),
+            unit_name(parameters.units.get(name)).into(),
         );
     }
     kernel.gate_assets(&observed, planned)?;
@@ -6778,30 +6786,17 @@ fn evaluate<'k>(
             proposal::point(kernel, &runs, plan, &joint.parameters, &budget, integrals);
     }
     let outcome = solve_joint(kernel, &joint, &budget, &runs, &model, search)?;
-    if matches!(outcome, Outcome::Conflict { .. }) {
-        let groups: Vec<_> = (0..joint.groups.len()).collect();
-        if let Some(upper) =
-            Problem::new(&joint, &groups, &Budgets::default(), true, search).objective_upper()
-        {
-            kernel
-                .measures
-                .insert("chi2_min.hi".into(), q_canonical(&upper));
-        }
-    }
     if let Some(tension) = partition_tension(kernel, &joint, blocks, findings, search) {
-        kernel
-            .measures
-            .insert("q_dmap.lo".into(), q_canonical(&tension.lo));
-        kernel
-            .measures
-            .insert("q_dmap.hi".into(), q_canonical(&tension.hi));
+        kernel.measures.insert(
+            "q_dmap".into(),
+            IntervalBound::exact(&tension.lo, &tension.hi).into(),
+        );
     }
     Ok(outcome)
 }
 
-fn minimum(measures: &BTreeMap<String, String>) -> Option<Interval> {
-    let get = |key| super::q_from_str(measures.get(key)?);
-    Some(Interval::new(get("chi2_min.lo")?, get("chi2_min.hi")?))
+fn minimum(measures: &Measures) -> Option<Interval> {
+    super::factors::interval(measures.get("chi2_min")?.as_interval()?).ok()
 }
 
 fn partition_tension(
@@ -6889,9 +6884,22 @@ fn solve_joint(
     model: &Model<'_>,
     search: &SearchBudget,
 ) -> Run<Outcome> {
-    let conflict = |kernel: &mut Kernel<'_>, lower| {
-        joint.certify_nonempty(search)?;
-        Ok(conflict_core(kernel, joint, budget, lower, search))
+    let groups: Vec<_> = (0..joint.groups.len()).collect();
+    let record_conflict = |kernel: &mut Kernel<'_>, lower: Q| {
+        let outcome = conflict_core(kernel, joint, budget, lower.clone(), search);
+        if let Some(upper) =
+            Problem::new(joint, &groups, &Budgets::default(), true, search).objective_upper()
+        {
+            kernel.measures.insert(
+                "chi2_min".into(),
+                IntervalBound::exact(&lower, &upper).into(),
+            );
+        } else {
+            kernel
+                .measures
+                .insert("chi2_min.lo".into(), q_canonical(&lower).into());
+        }
+        Ok(outcome)
     };
     let undecided = |kernel: &mut Kernel<'_>, cause| {
         if let Err(err @ Halt::Blocked(..)) = joint.certify_nonempty(search) {
@@ -6924,10 +6932,9 @@ fn solve_joint(
                     })
             },
         )?;
-        let groups: Vec<_> = (0..joint.groups.len()).collect();
         match Problem::new(joint, &groups, budget, true, search).solve() {
             Decision::Infeasible(lower) => {
-                return Ok(conflict_core(kernel, joint, budget, lower, search));
+                return record_conflict(kernel, lower);
             }
             Decision::Inconclusive(Some(exhausted)) => {
                 exhausted.record(&mut kernel.measures, "search");
@@ -6950,7 +6957,10 @@ fn solve_joint(
             ),
         });
     }
-    let groups: Vec<_> = (0..joint.groups.len()).collect();
+    let conflict = |kernel: &mut Kernel<'_>, lower| {
+        joint.certify_nonempty(search)?;
+        record_conflict(kernel, lower)
+    };
     let nominal = Problem::new(joint, &groups, budget, false, search);
     let full =
         (!joint.boxes.is_empty()).then(|| Problem::new(joint, &groups, budget, true, search));
@@ -6969,7 +6979,7 @@ fn solve_joint(
                 Real::Exact(q) => ("chi2", q_canonical(q)),
                 other => ("chi2.hi", q_canonical(&other.hi())),
             };
-            kernel.measures.insert(key.into(), value.clone());
+            kernel.measures.insert(key.into(), value.clone().into());
             let cov: Vec<_> = runs
                 .iter()
                 .filter_map(|r| match &r.noise {
@@ -6982,7 +6992,7 @@ fn solve_joint(
                     runs,
                     model,
                     key,
-                    value,
+                    value.into(),
                     "dimensionless",
                     (!cov.is_empty()).then(|| cov.join(";")),
                 ),

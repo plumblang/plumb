@@ -234,8 +234,8 @@ fn frb_data_and_hubble_interval_use_the_published_conditioning() {
     );
     let report = check_example("frb_dm_z");
     let inside = &report.findings["inside_james_95_percent"];
-    assert_eq!(inside.measures["interval.lower"], "60");
-    assert_eq!(inside.measures["interval.upper"], "102");
+    assert_eq!(inside.measures["interval"].as_interval().unwrap().lo, "60");
+    assert_eq!(inside.measures["interval"].as_interval().unwrap().hi, "102");
     assert!(
         inside
             .assumptions

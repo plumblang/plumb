@@ -62,10 +62,10 @@ fn coupled_domain_certifies_a_witness_and_excludes_a_forbidden_fit() {
     let report = check(CPL);
     assert_class(&report, "test", "compared");
     let measures = &finding(&report, "test").measures;
-    let w0 = q_from_str(&measures["witness.w0"]).unwrap();
-    let wa = q_from_str(&measures["witness.wa"]).unwrap();
+    let w0 = measures["witness.w0"].as_rational().unwrap();
+    let wa = measures["witness.wa"].as_rational().unwrap();
     assert!(w0 + wa < q_int(0));
-    assert!(q_from_str(&measures["chi2_min.hi"]).unwrap() > q_int(0));
+    assert!(q_from_str(&measures["chi2_min"].as_interval().unwrap().hi).unwrap() > q_int(0));
 
     let forbidden = CPL.replace("1/4 +- 1", "1 +- 1/4");
     assert_class(&check(&forbidden), "test", "conflict");
@@ -1173,7 +1173,13 @@ compare test : reading ~ model accept chi2 <= 1 by consistency_graph
     for source in [source.to_owned(), source.replace("[-1, 1]", "[0, 1]")] {
         let report = check(&source);
         assert_class(&report, "test", "compared");
-        assert_eq!(finding(&report, "test").measures["chi2_min.hi"], "0");
+        assert_eq!(
+            finding(&report, "test").measures["chi2_min"]
+                .as_interval()
+                .unwrap()
+                .hi,
+            "0"
+        );
     }
     let disconnected = source
         .replace("where t >= 0", "where t^2 >= 1/4")
@@ -1328,7 +1334,13 @@ fn validated_covariance_splits_before_evaluating_an_excluded_pole() {
         let report = axis_comparisons(&source, "x=3 m, y=2 s", "x=6 m, y=2 s", ["2", "4"]);
         assert_class(&report, "joint", "compared");
         assert_eq!(finding(&report, "joint").measures["witness.t"], "3/4");
-        assert_eq!(finding(&report, "joint").measures["chi2.hi"], "0");
+        assert_eq!(
+            finding(&report, "joint").measures["chi2"]
+                .as_interval()
+                .unwrap()
+                .hi,
+            "0"
+        );
     }
     let conflict = axis_comparisons(&source, "x=3 m, y=2 s", "x=6 m, y=2 s", ["100", "200"]);
     assert_class(&conflict, "joint", "conflict");

@@ -583,8 +583,16 @@ compare graph_enclosed : observed ~ model
             let point = &report.findings["point"].measures;
             let graph = &report.findings["graph_enclosed"].measures;
             if expected == "unresolved" {
-                assert_eq!(point["chi2.lo"], "0", "{interpolation}");
-                assert_eq!(point["chi2.hi"], "1", "{interpolation}");
+                assert_eq!(
+                    point["chi2"].as_interval().unwrap().lo,
+                    "0",
+                    "{interpolation}"
+                );
+                assert_eq!(
+                    point["chi2"].as_interval().unwrap().hi,
+                    "1",
+                    "{interpolation}"
+                );
                 assert_eq!(graph["chi2.hi"], "1", "{interpolation}");
             } else {
                 assert_eq!(point["chi2"], "0", "{interpolation}");
@@ -2161,7 +2169,7 @@ compare point : observed ~ calibrated
         let sources = [SourceFile::new("candidate.plumb", candidate)];
         for (knob, measure, chi2, status) in [
             ("0", "chi2.hi", "0", AuditStatus::Consistent),
-            ("4", "chi2_min.lo", "16", AuditStatus::Contradicted),
+            ("4", "chi2_min", "16", AuditStatus::Contradicted),
         ] {
             let fixed = [("knob".to_owned(), knob.to_owned())].into();
             let report = audit_with_modules_and_fixed(
@@ -2184,7 +2192,10 @@ compare point : observed ~ calibrated
                     .measures
                     .get(measure)
                     .or_else(|| finding.measures.get("chi2"))
-                    .map(String::as_str),
+                    .map(|v| match v {
+                        plumb::domain::Measure::Text(s) => s.as_str(),
+                        plumb::domain::Measure::Interval(bound) => bound.lo.as_str(),
+                    }),
                 Some(chi2),
                 "{finding:?}"
             );
@@ -2584,8 +2595,11 @@ compare graph : observed ~ {model}
                     finding
                         .measures
                         .get("chi2")
-                        .or_else(|| finding.measures.get("chi2_min.lo"))
-                        .map(String::as_str),
+                        .or_else(|| finding.measures.get("chi2_min"))
+                        .map(|v| match v {
+                            plumb::domain::Measure::Text(s) => s.as_str(),
+                            plumb::domain::Measure::Interval(bound) => bound.lo.as_str(),
+                        }),
                     Some("16"),
                     "{finding:?}",
                 );

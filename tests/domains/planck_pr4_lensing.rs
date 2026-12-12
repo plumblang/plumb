@@ -32,7 +32,9 @@ fn planck_pr4_lensing_matches_cmblikes_and_refuses_unqualified_combinations() {
         ("aps_reference", "9.9437732074956084"),
         ("amplified_ffp10", "474.7806562757122"),
     ] {
-        let chi2 = q_from_str(&report.findings[name].measures["chi2"]).unwrap();
+        let chi2 = report.findings[name].measures["chi2"]
+            .as_rational()
+            .unwrap();
         let oracle = q_from_str(oracle).unwrap();
         let tolerance = q_from_str("1e-13").unwrap() * &oracle;
         assert!(

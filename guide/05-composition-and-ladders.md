@@ -312,9 +312,9 @@ comparison has not accounted for.
 Use `consistency_graph` to test whether one point in the parameter box can
 meet the joint budget. A passing result records a witness in
 `witness.<parameter>` and certified bounds on the joint minimum in
-`chi2_min.lo` and `chi2_min.hi`. For independent partitions, `q_dmap.lo` and
-`q_dmap.hi` bound the difference between the joint minimum and the sum of
-the separate minima.
+`measures["chi2_min"]`. For independent partitions, `measures["q_dmap"]`
+bounds the difference between the joint minimum and the sum of the separate
+minima. Both objects have exact rational `lo` and `hi` endpoints.
 
 If the lower bound exceeds the budget throughout the box, Plumb reports
 `conflict certified_enclosure` and looks for minimal conflict cores. A core

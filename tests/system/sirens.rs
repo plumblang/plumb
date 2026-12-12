@@ -27,7 +27,7 @@ fn siren_host_velocities_constrain_the_product_of_hubble_rate_and_distance() {
         assert_eq!(host.disposition.class_key(), expected, "{theory}: {host:?}");
         if expected == "compared" {
             assert_eq!(
-                q_from_str(&host.measures["chi2_min.hi"]).unwrap(),
+                q_from_str(&host.measures["chi2_min"].as_interval().unwrap().hi).unwrap(),
                 q_int(7).pow(2) / q_int(72).pow(2)
             );
         }

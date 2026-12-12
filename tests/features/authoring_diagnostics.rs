@@ -95,7 +95,7 @@ fn json_decimal_cells_and_covariance_preserve_exact_values_without_axis_digest()
     let v = expected("50000000000000000001/100000000000000000000").unwrap();
     let w = expected("337/5").unwrap();
     assert_eq!(
-        expected(&comparison.measures["chi2"]).unwrap(),
+        expected(comparison.measures["chi2"].as_str().unwrap()).unwrap(),
         (&v * &v + &w * &w) * expected("2").unwrap()
     );
 }

@@ -111,9 +111,11 @@ fit downstream: cal ~ linear(downstream_design)
     checked
         .assert_clean()
         .assert_class("downstream", "compared");
-    checked
-        .assert_measure("downstream", "chi2_min.lo", crate::support::rat(0, 1))
-        .assert_measure("downstream", "chi2_min.hi", crate::support::rat(0, 1));
+    let zero = crate::support::rat(0, 1);
+    assert_eq!(
+        checked.interval("downstream", "chi2_min"),
+        crate::support::Interval::new(zero, zero)
+    );
     assert_eq!(
         checked.report.findings["downstream"]
             .assumptions
@@ -422,11 +424,9 @@ fn synthetic_r22_gls() {
     );
     let checked = case.check();
     checked.assert_class("ladder", "compared");
-    let h = |side| {
-        let q = checked.measure("ladder", &format!("qhat.five_log10_H0.{side}"));
-        10f64.powf(q.num() as f64 / q.den() as f64 / 5.)
-    };
-    let (lo, hi) = (h("lo"), h("hi"));
+    let q = checked.interval("ladder", "qhat.five_log10_H0");
+    let h = |q: crate::support::Rat| 10f64.powf(q.num() as f64 / q.den() as f64 / 5.);
+    let (lo, hi) = (h(q.lo), h(q.hi));
     assert!(lo <= reference && reference <= hi && hi - lo < 1e-3);
 }
 #[test]
@@ -461,7 +461,8 @@ fn published_r22_gls() {
         assert_eq!(f.measures["dof"], "3445");
         eprintln!(
             "published R22 {phase}={elapsed:?} q46=[{},{}]",
-            f.measures["qhat.five_log10_H0.lo"], f.measures["qhat.five_log10_H0.hi"]
+            f.measures["qhat.five_log10_H0"].as_interval().unwrap().lo,
+            f.measures["qhat.five_log10_H0"].as_interval().unwrap().hi
         );
         assert!(
             elapsed.as_secs_f64() <= if phase == "cold" { 10.0 } else { 2.0 },
@@ -598,8 +599,8 @@ fn gls_minimizer_uses_the_same_covariance_as_chi_square() {
     );
     for r in [&shared, &alternate, &full] {
         r.assert_class("ladder", "compared");
-        let lo = r.measure("ladder", "qhat.five_log10_H0.lo");
-        let hi = r.measure("ladder", "qhat.five_log10_H0.hi");
+        let lo = r.interval("ladder", "qhat.five_log10_H0").lo;
+        let hi = r.interval("ladder", "qhat.five_log10_H0").hi;
         assert!(lo <= rat(12, 11) && rat(12, 11) <= hi);
         assert!(hi - lo < rat(1, 100_000_000));
     }
@@ -620,8 +621,8 @@ fn gls_minimizer_uses_the_same_covariance_as_chi_square() {
     );
     let boxed = run(&boxed, diagonal, loading);
     boxed.assert_class("ladder", "unresolved");
-    let lo = boxed.measure("ladder", "qhat.five_log10_H0.lo");
-    let hi = boxed.measure("ladder", "qhat.five_log10_H0.hi");
+    let lo = boxed.interval("ladder", "qhat.five_log10_H0").lo;
+    let hi = boxed.interval("ladder", "qhat.five_log10_H0").hi;
     assert!(lo <= rat(12, 11) - rat(1, 10) && rat(12, 11) + rat(1, 10) <= hi);
     assert!(hi - lo < rat(200_001, 1_000_000));
 }
@@ -713,8 +714,8 @@ fn pin_matches_joint_and_refuses_insufficient_summaries() {
         r.assert_class(id, "compared");
     }
     use crate::support::rat;
-    let diff =
-        r.measure("cal", "qhat.five_log10_H0.hi") - r.measure("joint_fit", "qhat.five_log10_H0.lo");
+    let diff = r.interval("cal", "qhat.five_log10_H0").hi
+        - r.interval("joint_fit", "qhat.five_log10_H0").lo;
     assert!(diff.abs() < rat(1, 1_000_000_000));
     assert_eq!(
         r.report.emitted["cal.h"].mean,
@@ -979,7 +980,7 @@ compare unbounded_box: ladder.summary ~ unbounded accept chi2 < 1 by gaussian_ld
     r.assert_class("within_box", "compared");
     r.assert_conflict("beyond_box", ConflictKind::CertifiedEnclosure);
     assert_eq!(
-        r.measure("beyond_box", "chi2.lo"),
+        r.interval("beyond_box", "chi2").lo,
         crate::support::rat(5, 4)
     );
     r.assert_class("unbounded_box", "unresolved");
@@ -1027,8 +1028,8 @@ compare view_opposite: ladder.summary ~ opposite accept chi2 < 1 by gaussian_ldl
         (&view, "view_opposite", rat(3, 100), rat(3, 4)),
     ] {
         checked.assert_class(name, "compared");
-        assert_eq!(checked.measure(name, "chi2.lo"), lo, "{name}");
-        assert_eq!(checked.measure(name, "chi2.hi"), hi, "{name}");
+        assert_eq!(checked.interval(name, "chi2").lo, lo, "{name}");
+        assert_eq!(checked.interval(name, "chi2").hi, hi, "{name}");
     }
 }
 #[test]
@@ -1224,12 +1225,15 @@ fn stacking_widens_chi_square_and_propagates_defect() {
             .replace("chi2 <= 8", &format!("chi2 <= {budget}"));
         let result = certificate_case(&src).check();
         result.assert_no_errors().assert_class("stacked", class);
-        result.assert_measure("stacked", "chi2_min.lo", rat(6, 1));
-        result.assert_measure("stacked", "chi2_min.hi", rat(10, 1));
-        result.assert_measure("stacked", "surrogate_qhat.p.lo", rat(2, 1));
-        result.assert_measure("stacked", "surrogate_qhat.p.hi", rat(2, 1));
-        assert!(!result.finding("stacked").measures.contains_key("qhat.p.lo"));
-        assert!(!result.finding("stacked").measures.contains_key("qhat.p.hi"));
+        assert_eq!(
+            result.interval("stacked", "chi2_min"),
+            crate::support::Interval::new(rat(6, 1), rat(10, 1))
+        );
+        assert_eq!(
+            result.interval("stacked", "surrogate_qhat.p"),
+            crate::support::Interval::new(rat(2, 1), rat(2, 1))
+        );
+        assert!(!result.finding("stacked").measures.contains_key("qhat.p"));
         if class == "compared" {
             let factor = &result.report.emitted["stacked.p"];
             assert_eq!(factor.gaussianity_defect_bound.as_ref().unwrap().hi, "2");
@@ -1264,8 +1268,10 @@ fn a_fits_own_defect_widens_its_verdict_and_disqualifies_coordinate_checks() {
         let src = source.replace("chi2 <= 8", accept);
         let result = certificate_case(&src).check();
         result.assert_no_errors().assert_class("stacked", class);
-        result.assert_measure("stacked", "chi2_min.lo", rat(6, 1));
-        result.assert_measure("stacked", "chi2_min.hi", rat(10, 1));
+        assert_eq!(
+            result.interval("stacked", "chi2_min"),
+            crate::support::Interval::new(rat(6, 1), rat(10, 1))
+        );
         if class == "compared" {
             let factor = &result.report.emitted["stacked.p"];
             assert_eq!(factor.gaussianity_defect_bound.as_ref().unwrap().hi, "2");
@@ -1286,8 +1292,10 @@ fn a_fits_own_defect_widens_its_verdict_and_disqualifies_coordinate_checks() {
     )
     .check();
     result.assert_class("stacked", "compared");
-    result.assert_measure("stacked", "chi2_min.lo", rat(5, 1));
-    result.assert_measure("stacked", "chi2_min.hi", rat(11, 1));
+    assert_eq!(
+        result.interval("stacked", "chi2_min"),
+        crate::support::Interval::new(rat(5, 1), rat(11, 1))
+    );
     assert_eq!(
         result.report.emitted["stacked.p"]
             .gaussianity_defect_bound
@@ -1535,7 +1543,7 @@ compare graph_joint: source.twin, later ~ point accept chi2 <= {budget} by consi
             }
             if endpoint == "prior" {
                 result.assert_class("original", expected);
-                result.assert_measure("original", "chi2_min.lo", exact);
+                assert_eq!(result.interval("original", "chi2_min").lo, exact);
             }
         }
     }

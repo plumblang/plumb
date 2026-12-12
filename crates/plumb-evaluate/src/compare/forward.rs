@@ -517,18 +517,7 @@ impl<'a> Kernel<'a> {
     }
 
     pub(super) fn put(&mut self, key: &str, x: &Real) {
-        match x {
-            Real::Exact(q) => {
-                self.measures.insert(key.to_string(), q_canonical(q));
-            }
-            other => {
-                let iv = other.iv();
-                self.measures
-                    .insert(format!("{key}.lo"), report(&iv.lo, false));
-                self.measures
-                    .insert(format!("{key}.hi"), report(&iv.hi, true));
-            }
-        }
+        self.measures.insert(key.to_string(), real_value(x));
     }
 
     pub(super) fn accepts(&self) -> Vec<&'a Expr> {
@@ -1499,8 +1488,10 @@ impl<'a> Kernel<'a> {
                         .unscale_unit(&scale)
                         .ok_or_else(|| "zero model coordinate unit".to_string())?,
                 );
-                self.measures
-                    .insert(format!("{key}.unit"), plumb_syntax::parser::type_text(ty));
+                self.measures.insert(
+                    format!("{key}.unit"),
+                    plumb_syntax::parser::type_text(ty).into(),
+                );
                 coordinates.insert(role, value);
             }
         }
@@ -2008,8 +1999,10 @@ impl<'a> Kernel<'a> {
                     }
                     run.noise = self.noise(ctx, obs, model, assuming, &rows, &scale)?;
                     if let Noise::Precision(_, sha) = &run.noise {
-                        self.measures
-                            .insert(format!("input.{}.precision_sha256", obs.name), sha.clone());
+                        self.measures.insert(
+                            format!("input.{}.precision_sha256", obs.name),
+                            sha.clone().into(),
+                        );
                     }
                     run.validated_noise = validated::needed(std::slice::from_ref(&run));
                 }
@@ -2084,7 +2077,7 @@ impl<'a> Kernel<'a> {
                     }
                     let key = self.n_selected_key(&obs.name);
                     self.measures
-                        .insert(key, q_canonical(&q_int(run.selected.len() as i128)));
+                        .insert(key, q_canonical(&q_int(run.selected.len() as i128)).into());
                 }
                 Stage::Conditioned { on, requires, .. } => {
                     let reqs: Vec<String> = requires.iter().map(Path::dotted).collect();
@@ -3455,14 +3448,11 @@ pub(super) fn check_primitive_blocks(
     Ok(())
 }
 
-fn record_missing(
-    measures: &mut BTreeMap<String, String>,
-    missing: BTreeMap<String, BTreeSet<String>>,
-) {
+fn record_missing(measures: &mut Measures, missing: BTreeMap<String, BTreeSet<String>>) {
     for (observation, premises) in missing {
         measures.insert(
             format!("conditioning.missing.{observation}"),
-            premises.into_iter().collect::<Vec<_>>().join(","),
+            premises.into_iter().collect::<Vec<_>>().join(",").into(),
         );
     }
 }

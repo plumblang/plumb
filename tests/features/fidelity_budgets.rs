@@ -197,7 +197,9 @@ scope frozen {{ check early: compressed accept chi2 <= 4 {cut} }}"
         let report = run(VECTOR, &format!("when direct accept chi2 {cut}"));
         outcome(&report, "early", disposition);
         assert_eq!(report.audit_summary.unwrap().status, verdict);
-        let note = &report.findings["frozen::early"].measures["supersession"];
+        let note = report.findings["frozen::early"].measures["supersession"]
+            .as_str()
+            .unwrap();
         assert!(
             note.contains(&format!("when direct accept chi2 {cut}")),
             "{note}"
@@ -260,7 +262,12 @@ scope frozen {{ check early: {check} }}"
         let finding = &report.findings["frozen::early"];
         refuses_budget(finding, refused_group);
         match recorded_hop {
-            Some(note) => assert!(finding.measures["supersession"].contains(note)),
+            Some(note) => assert!(
+                finding.measures["supersession"]
+                    .as_str()
+                    .unwrap()
+                    .contains(note)
+            ),
             None => assert!(!finding.measures.contains_key("supersession")),
         }
         assert_eq!(
@@ -643,11 +650,26 @@ scope frozen {
         let blocks = &report.points[0].blocks;
         assert_eq!(blocks["frozen::early"].disposition, "compared");
         assert_eq!(blocks["frozen::late"].disposition, "compared");
-        assert_eq!(blocks["frozen::early"].chi2.as_deref(), Some("1/2"));
-        assert_eq!(blocks["frozen::global_joint"].disposition, expected);
-        assert_eq!(blocks["frozen::global_joint"].chi2.as_deref(), Some("2"));
         assert_eq!(
-            blocks["frozen::global_joint"].log_likelihood.as_deref(),
+            blocks["frozen::early"]
+                .chi2
+                .as_ref()
+                .and_then(|v| v.as_str()),
+            Some("1/2")
+        );
+        assert_eq!(blocks["frozen::global_joint"].disposition, expected);
+        assert_eq!(
+            blocks["frozen::global_joint"]
+                .chi2
+                .as_ref()
+                .and_then(|v| v.as_str()),
+            Some("2")
+        );
+        assert_eq!(
+            blocks["frozen::global_joint"]
+                .log_likelihood
+                .as_ref()
+                .and_then(|v| v.as_str()),
             Some("-1")
         );
     }

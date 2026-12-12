@@ -2,6 +2,7 @@ mod bounded_boxes;
 mod residual_covariance;
 mod unspecified_uncertainty;
 
+use crate::support::bounds;
 use num_traits::ToPrimitive;
 use plumb::check::MemoryStore;
 use plumb::check::elaborate;
@@ -220,7 +221,7 @@ fn measure(f: &Finding, key: &str) -> Q {
         .measures
         .get(key)
         .unwrap_or_else(|| panic!("`{}` lacks `{key}`: {:?}", f.obligation_id, f.measures));
-    q(raw)
+    raw.as_rational().unwrap()
 }
 
 fn class(f: &Finding) -> &'static str {
@@ -579,10 +580,7 @@ fn bounded_systematic_is_propagated_through_a_later_transform() {
         .run();
     let f = &out["toy_vs_model"];
     assert_eq!(measure(f, "residual"), q_int(10));
-    assert_eq!(
-        (measure(f, "chi2.lo"), measure(f, "chi2.hi")),
-        (q_zero(), q_int(400))
-    );
+    assert_eq!(bounds(f, "chi2"), Interval::new(q_zero(), q_int(400)));
     let curved = Case::new(TOY)
         .edit(
             "  value 0\n",
@@ -738,7 +736,7 @@ compare stacked_check : stacked ~ offset.demo.d
 
 fn exact_chi2(f: &Finding) -> Q {
     assert!(
-        !f.measures.contains_key("chi2.lo"),
+        f.measures["chi2"].as_rational().is_some(),
         "`{}` is systematics-limited: {:?}",
         f.obligation_id,
         f.measures
@@ -774,8 +772,8 @@ fn stacked_sum_adds_shared_terms_coherently() {
         .run();
     let f = &out["stacked_check"];
     // Variance 0.3^2 + 0.4^2 + (2 * 0.3)^2 = 0.61; residual 0.5 shifted by 2 * delta, |delta| <= 0.2.
-    assert_eq!(measure(f, "chi2.hi"), q("81/61"));
-    assert_eq!(measure(f, "chi2.lo"), q("1/61"));
+    assert_eq!(bounds(f, "chi2").hi, q("81/61"));
+    assert_eq!(bounds(f, "chi2").lo, q("1/61"));
     for id in ["calib.zp", "calib.sys", "stat.g"] {
         assert!(f.assumptions.contains(id), "ledger lost `{id}`");
     }
@@ -789,8 +787,8 @@ fn repeated_references_to_one_input_share_one_noise_draw() {
         .run();
     let f = &out["stacked_check"];
     // Weight 3/2 on one draw of obs_a: residual 1, variance (3/2)^2 * (0.3^2 + 0.3^2), box 3/2 * 0.2.
-    assert_eq!(measure(f, "chi2.hi"), q("1.3") * q("1.3") / q("0.405"));
-    assert_eq!(measure(f, "chi2.lo"), q("0.7") * q("0.7") / q("0.405"));
+    assert_eq!(bounds(f, "chi2").hi, q("1.3") * q("1.3") / q("0.405"));
+    assert_eq!(bounds(f, "chi2").lo, q("0.7") * q("0.7") / q("0.405"));
 }
 
 #[test]
@@ -894,8 +892,8 @@ fn observable_models_subtract_their_shared_systematics() {
     ))
     .run();
     let f = &lopsided["pair"];
-    assert_eq!(measure(f, "chi2.hi"), q("0.49") / q("0.34"));
-    assert_eq!(measure(f, "chi2.lo"), q("0.09") / q("0.34"));
+    assert_eq!(bounds(f, "chi2").hi, q("0.49") / q("0.34"));
+    assert_eq!(bounds(f, "chi2").lo, q("0.09") / q("0.34"));
 }
 
 #[test]
@@ -1110,7 +1108,7 @@ compare lookback_check : lookback ~ level.photometry.peak_mag_b
     let out = sn_case(src).run();
     let f = &out["lookback_check"];
     assert_eq!(class(f), "compared", "{f:?}");
-    assert!(measure(f, "chi2.hi") < q("1/1000000"), "{:?}", f.measures);
+    assert!(bounds(f, "chi2").hi < q("1/1000000"), "{:?}", f.measures);
 
     let out = sn_case(&src.replace("k = 1", "k = 2")).run();
     let f = &out["lookback_check"];
@@ -1124,8 +1122,9 @@ compare lookback_check : lookback ~ level.photometry.peak_mag_b
             (z * std::f64::consts::LN_2 / 0.001).powi(2)
         })
         .sum();
-    for key in ["chi2.lo", "chi2.hi"] {
-        let got = measure(f, key).to_f64().unwrap();
+    let score = bounds(f, "chi2");
+    for (key, endpoint) in [("lo", score.lo), ("hi", score.hi)] {
+        let got = endpoint.to_f64().unwrap();
         assert!(
             (got - expected).abs() <= expected * 1e-9,
             "{key}: {got} vs {expected}"
@@ -1281,8 +1280,8 @@ compare offsets : far, near ~ zero
 ";
     let out = Case::new(src).run();
     let f = &out["offsets"];
-    assert_eq!(measure(f, "chi2.lo"), q("0"), "{f:?}");
-    assert_eq!(measure(f, "chi2.hi"), q("9/2"), "{f:?}");
+    assert_eq!(bounds(f, "chi2").lo, q("0"), "{f:?}");
+    assert_eq!(bounds(f, "chi2").hi, q("9/2"), "{f:?}");
 }
 
 #[test]
@@ -1529,8 +1528,7 @@ fn parsec_powers_cancel_exactly_and_meet_the_metre_by_enclosure() {
         .edit("D : Mpc", "D : m")
         .run();
     let f = &metres["dist_check"];
-    assert!(!f.measures.contains_key("chi2"), "{:?}", f.measures);
-    let (lo, hi) = (measure(f, "chi2.lo"), measure(f, "chi2.hi"));
+    let Interval { lo, hi } = bounds(f, "chi2");
     assert!(
         plumb::evaluate::num::q_rat(1, 25) < lo && hi < plumb::evaluate::num::q_rat(1, 20),
         "[{lo}, {hi}]"
@@ -2657,13 +2655,13 @@ fn large_covariance_verdicts() {
     for case in [dense_comparison(80, false), dense_comparison(96, true)] {
         let pass = &case.run()["agreement"];
         assert_eq!(class(pass), "compared", "{pass:?}");
-        assert!(measure(pass, "chi2.hi") <= q_one());
+        assert!(bounds(pass, "chi2").hi <= q_one());
         let conflict = case.clone().edit("test.y = 0", "test.y = 5").run();
         assert_eq!(
             conflict_kind(&conflict["agreement"]),
             ConflictKind::CertifiedEnclosure
         );
-        assert!(measure(&conflict["agreement"], "chi2.lo") > q_one());
+        assert!(bounds(&conflict["agreement"], "chi2").lo > q_one());
     }
     let small = dense_comparison(2, true);
     let indef = small.clone().blob("c", b"2\n1 2 2 1".to_vec()).run();
@@ -2704,7 +2702,7 @@ fn validated_graph_conflict_reports_bounds_from_excluded_subboxes() {
         );
     let f = &case.run()["agreement"];
     assert_eq!(conflict_kind(f), ConflictKind::CertifiedEnclosure);
-    assert!(measure(f, "chi2.lo") > q("0.1"), "{f:?}");
+    assert!(bounds(f, "chi2").lo > q("0.1"), "{f:?}");
 }
 
 #[test]

@@ -1,5 +1,5 @@
 use super::*;
-use plumb_domain::{Factor, FactorAxis, FactorDomainBound, IntervalBound};
+use plumb_domain::{Factor, FactorAxis, FactorDomainBound};
 use plumb_syntax::ast::{FitClause, FitDecl};
 
 pub(super) fn bound(v: &Interval) -> IntervalBound {
@@ -10,19 +10,12 @@ pub(super) fn bound(v: &Interval) -> IntervalBound {
             hi: q,
         };
     }
-    IntervalBound {
-        lo: report(&v.lo, false),
-        hi: report(&v.hi, true),
-    }
+    reported_interval(&v.lo, &v.hi)
 }
 pub(super) fn interval(v: &IntervalBound) -> Run<Interval> {
-    let parse =
-        |s: &str| q_from_str(s).ok_or_else(|| Halt::Failed("invalid emitted interval".into()));
-    let (lo, hi) = (parse(&v.lo)?, parse(&v.hi)?);
-    if lo > hi {
-        return failed("empty emitted interval");
-    }
-    Ok(Interval::new(lo, hi))
+    v.rationals()
+        .map(|(lo, hi)| Interval::new(lo, hi))
+        .ok_or_else(|| Halt::Failed("invalid emitted interval".into()))
 }
 
 #[doc(hidden)]
@@ -84,9 +77,7 @@ pub(super) fn domain<'a>(
                 if bound.unit != axis.unit {
                     return None;
                 }
-                let lo = q_from_str(&bound.lo)?;
-                let hi = q_from_str(&bound.hi)?;
-                (lo <= hi).then(|| (id.as_str(), (Interval::new(lo, hi), unit)))
+                Some((id.as_str(), (interval(&bound.interval).ok()?, unit)))
             };
             parsed().ok_or_else(|| {
                 Halt::Blocked(
@@ -274,8 +265,10 @@ impl Kernel<'_> {
         let inputs: BTreeMap<_, _> = self
             .measures
             .iter()
-            .filter(|(k, _)| k.ends_with("sha256"))
-            .map(|(k, v)| (k.clone(), v.clone()))
+            .filter_map(|(k, v)| match v {
+                Measure::Text(sha) if k.ends_with("sha256") => Some((k.clone(), sha.clone())),
+                _ => None,
+            })
             .collect();
         let mut output = Factors::new();
         for (view, ids) in views {
@@ -339,8 +332,7 @@ impl Kernel<'_> {
                     validity_domain.insert(
                         axes[i].id.clone(),
                         FactorDomainBound {
-                            lo: q_canonical(&iv.lo),
-                            hi: q_canonical(&iv.hi),
+                            interval: IntervalBound::exact(&iv.lo, &iv.hi),
                             unit: axes[i].unit.clone(),
                         },
                     );
@@ -493,7 +485,7 @@ impl Kernel<'_> {
         run.conditioning.extend(f.conditioning.iter().cloned());
         self.measures.insert(
             format!("upstream.{}.chi2_min", f.fit),
-            real_text(&Real::from_interval(interval(&f.chi2_min)?)),
+            real_value(&Real::from_interval(interval(&f.chi2_min)?)),
         );
         Ok(())
     }

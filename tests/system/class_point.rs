@@ -157,6 +157,8 @@ fn pinned_class_and_ede_numeric_routing() {
             );
             assert!(
                 report.findings["frozen::ruler"].measures["supersession"]
+                    .as_str()
+                    .unwrap()
                     .contains("compressed -> deeper")
             );
             assert_eq!(

@@ -1,6 +1,6 @@
 use crate::support::for_each_parallel;
 use plumb::domain::AuditStatus;
-use plumb::evaluate::num::{q_from_str, q_int};
+use plumb::evaluate::num::q_int;
 use plumb::runner::{AuditSelection, RunOptions, run_audit};
 use std::fs;
 
@@ -187,8 +187,18 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             if block == "shoes_mb" && expected == "compared" {
                 let joint = &run.report.findings[&format!("{scope}::global_joint")];
                 assert!(joint.measures.contains_key("witness.des_offset"));
-                assert!(joint.measures["joint.excluded"].contains("shoes_mb"));
-                assert!(joint.measures["joint.excluded"].contains("benchmark.sn2001ah_event"));
+                assert!(
+                    joint.measures["joint.excluded"]
+                        .as_str()
+                        .unwrap()
+                        .contains("shoes_mb")
+                );
+                assert!(
+                    joint.measures["joint.excluded"]
+                        .as_str()
+                        .unwrap()
+                        .contains("benchmark.sn2001ah_event")
+                );
                 assert!(
                     !joint
                         .measures
@@ -196,7 +206,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
                 );
                 for (probe, budget) in [("des_dovekie_split_sn", 27), ("desi_dr2_bao", 25)] {
                     let upper = &joint.measures[&format!("{probe}.chi2.hi")];
-                    assert!(q_from_str(upper).unwrap() <= q_int(budget));
+                    assert!(upper.as_rational().unwrap() <= q_int(budget));
                 }
             }
         },
@@ -268,7 +278,12 @@ fn combined_cosmology_rejects_flat_lcdm_with_one_supernova_absolute_magnitude() 
     assert_eq!(summary.status, AuditStatus::Contradicted);
     let joint = &run.report.findings[&format!("{scope}::global_joint")];
     assert_eq!(joint.disposition.class_key(), "conflict");
-    assert!(joint.measures["joint.blocks"].contains("std.cosmology::time_delay"));
+    assert!(
+        joint.measures["joint.blocks"]
+            .as_str()
+            .unwrap()
+            .contains("std.cosmology::time_delay")
+    );
     assert_eq!(
         joint.measures["conflict_core"],
         "pantheon_plus_calibrator_mb,pantheon_plus_disjoint_sn,planck_pr4_camspec_compressed"
@@ -307,7 +322,7 @@ fn same_host_replays_the_gr_null_before_judging_an_added_stellar_offset() {
     assert_eq!(summary.status, AuditStatus::Consistent);
     let null = companion_audit(scope, "theory response extends flat_lcdm_same_host {}");
     let host = &null.report.findings["std.cosmology.same_host::paired_hosts"];
-    let chi2 = q_from_str(&host.measures["chi2.hi"]).unwrap();
+    let chi2 = host.measures["chi2.hi"].as_rational().unwrap();
     assert!(chi2 > q_int(5) && chi2 < q_int(6));
 }
 

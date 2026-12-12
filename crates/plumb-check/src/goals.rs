@@ -156,6 +156,7 @@ impl Goals<'_> {
                 let phenomenon = finding
                     .measures
                     .get("phenomenon")
+                    .and_then(plumb_domain::Measure::as_str)
                     .filter(|text| !text.is_empty())
                     .map_or_else(String::new, |text| format!(": {text}"));
                 vec![self.missing_data(
@@ -304,7 +305,7 @@ impl Goals<'_> {
                 let observation = key.strip_prefix("conditioning.missing.")?;
                 Some((
                     Some(observation.to_owned()),
-                    value.split(',').map(str::to_owned).collect(),
+                    value.as_str()?.split(',').map(str::to_owned).collect(),
                 ))
             })
             .collect();

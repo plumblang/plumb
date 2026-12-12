@@ -418,12 +418,18 @@ fn assert_act_routed(report: &Report) {
     let observed: Vec<_> = finding.observed.iter().map(|o| o.name.as_str()).collect();
     assert_eq!(observed, ["act_dr6_calibration_prior", "act_dr6_cmb_only"]);
     assert!(
-        finding.measures["supersession"].starts_with("planck_pr4_camspec_compressed -> "),
+        finding.measures["supersession"]
+            .as_str()
+            .unwrap()
+            .starts_with("planck_pr4_camspec_compressed -> "),
         "{:?}",
         finding.measures["supersession"]
     );
     assert!(
-        finding.measures["supersession"].ends_with("accept chi2 <= 164.216"),
+        finding.measures["supersession"]
+            .as_str()
+            .unwrap()
+            .ends_with("accept chi2 <= 164.216"),
         "{:?}",
         finding.measures["supersession"]
     );

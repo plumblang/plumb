@@ -57,7 +57,7 @@ impl<'a> Checker<'a> {
             return *disposition;
         }
         for (k, read) in tube.reads.iter().enumerate() {
-            measures.insert(format!("read.{k}"), read.clone());
+            measures.insert(format!("read.{k}"), read.clone().into());
         }
         let prop = tube.wrap(prop);
         let mut claim = self.claim.clone();

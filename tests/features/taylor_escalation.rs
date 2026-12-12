@@ -1,7 +1,7 @@
 use num_traits::Signed;
 use plumb::check::Report;
 use plumb::domain::{Disposition, Outcome, UnresolvedReason};
-use plumb::evaluate::num::{q_from_str, q_rat};
+use plumb::evaluate::num::q_rat;
 use plumb::runner::{RunOptions, default_std_root, run_check};
 use std::fmt::Write as _;
 use std::fs;
@@ -70,7 +70,7 @@ fn a_taylor_model_proposal_passes_the_ordinary_witness_check() {
         "{finding:?}"
     );
     assert_eq!(finding.measures["search.escalation"], "taylor_model");
-    let x = q_from_str(&finding.measures["witness.x"]).unwrap();
+    let x = finding.measures["witness.x"].as_rational().unwrap();
     assert!((x - q_rat(3, 10)).abs() < q_rat(1, 1_000_000));
 }
 

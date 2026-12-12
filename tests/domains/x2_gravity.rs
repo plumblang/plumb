@@ -57,7 +57,10 @@ fn pulsar_dipole_drift_scope_audits_secular_gravity() {
         AuditStatus::Consistent,
     );
     let lunar = point(&audit, &format!("{scope}::lunar_drift"), "compared");
-    assert_eq!(lunar.measures["chi2_min.hi"], "625/2304");
+    assert_eq!(
+        lunar.measures["chi2_min"].as_interval().unwrap().hi,
+        "625/2304"
+    );
     point(&audit, &format!("{scope}::double_pulsar"), "compared");
     point(
         &audit,
@@ -86,8 +89,18 @@ fn the_frozen_gw_scope_checks_observables_and_marks_polarization_open() {
         point(&audit, &format!("{scope}::{check}"), "compared");
     }
     let evidence = point(&audit, "polarization_evidence", "unassessed");
-    assert!(evidence.measures["phenomenon"].contains("-14.72"));
-    assert!(evidence.measures["phenomenon"].contains("-5.33"));
+    assert!(
+        evidence.measures["phenomenon"]
+            .as_str()
+            .unwrap()
+            .contains("-14.72")
+    );
+    assert!(
+        evidence.measures["phenomenon"]
+            .as_str()
+            .unwrap()
+            .contains("-5.33")
+    );
 
     let shifted = source.replace(
         "predict gw250114.frequency_221_fraction = 0",

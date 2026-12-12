@@ -50,14 +50,11 @@ compare box_rhs: reading ~ box_only accept chi2 <= 1 by bounded_gaussian
     }
     assert_eq!(class(&fs["named"]), "compared");
     assert_eq!(class(&fs["graph"]), "compared", "{:?}", fs["graph"]);
-    assert_eq!(measure(&fs["graph"], "chi2_min.lo"), q("4/9"));
+    assert_eq!(bounds(&fs["graph"], "chi2_min").lo, q("4/9"));
     for name in ["box_lhs", "box_rhs"] {
         let f = &fs[name];
         assert_eq!(class(f), "systematics_limited");
-        assert_eq!(
-            (measure(f, "chi2.lo"), measure(f, "chi2.hi")),
-            (q_zero(), q_int(16))
-        );
+        assert_eq!(bounds(f, "chi2"), Interval::new(q_zero(), q_int(16)));
     }
 }
 
@@ -171,14 +168,11 @@ compare projected_rhs: reading ~ difference accept chi2 <= 12 by gaussian_ldlt
     for name in ["lhs", "rhs"] {
         let f = &fs[name];
         assert_eq!(class(f), "compared", "{name}: {f:?}");
-        assert_eq!(
-            (measure(f, "chi2.lo"), measure(f, "chi2.hi")),
-            (expected.clone(), expected.clone())
-        );
+        assert_eq!(bounds(f, "chi2"), Interval::point(expected.clone()));
     }
     let graph = &fs["graph"];
     assert_eq!(class(graph), "compared", "{graph:?}");
-    assert_eq!(measure(graph, "chi2.lo"), q("4/9"));
+    assert_eq!(bounds(graph, "chi2").lo, q("4/9"));
     assert_eq!(class(&fs["no_floor"]), "unresolved");
     assert_eq!(
         blocked(&fs["singular_vector"]).0,
@@ -190,14 +184,13 @@ compare projected_rhs: reading ~ difference accept chi2 <= 12 by gaussian_ldlt
         "{:?}",
         fs["restored_floor"]
     );
-    assert_eq!(measure(&fs["restored_floor"], "chi2.lo"), q("100/9"));
+    assert_eq!(bounds(&fs["restored_floor"], "chi2").lo, q("100/9"));
     // Subtracting a primitive from itself leaves a zero PSD contribution.
     let projected = q_rat(100 * n as i128, 1 + 9 * n as i128);
     for name in ["projected_lhs", "projected_rhs"] {
         assert_eq!(class(&fs[name]), "compared", "{name}: {:?}", fs[name]);
         assert!(
-            measure(&fs[name], "chi2.lo") <= projected
-                && projected <= measure(&fs[name], "chi2.hi")
+            bounds(&fs[name], "chi2").lo <= projected && projected <= bounds(&fs[name], "chi2").hi
         );
     }
 }
@@ -280,6 +273,6 @@ compare reversed: b ~ a by gaussian_ldlt
     let exact = q_int(4 * n as i128);
     for id in ["direct", "reversed"] {
         assert_eq!(class(&fs[id]), "compared");
-        assert!(measure(&fs[id], "chi2.lo") <= exact && exact <= measure(&fs[id], "chi2.hi"));
+        assert!(bounds(&fs[id], "chi2").lo <= exact && exact <= bounds(&fs[id], "chi2").hi);
     }
 }

@@ -616,7 +616,7 @@ fn an_audit_routes_each_revoked_premise_down_to_the_raw_floor() {
     assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
     let block = &report.findings["frozen::ratio_block"];
     assert_eq!(block.observed[0].name, "raw");
-    let route = &block.measures["supersession"];
+    let route = block.measures["supersession"].as_str().unwrap();
     assert!(
         route.contains("summary -> middle when not regime.compression")
             && route.contains("middle -> raw when not regime.template"),

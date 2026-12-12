@@ -112,14 +112,20 @@ claim oscillator:
         expect(&report, name, "conditional_result");
         let measures = &report.findings[name].measures;
         for state in states {
-            let error = q_from_str(&measures[&format!("error.{state}.hi")]).unwrap();
+            let error = measures[&format!("error.{state}.hi")]
+                .as_rational()
+                .unwrap();
             assert!(error < q_from_str("0.0001").unwrap(), "{measures:?}");
-            let residual = q_from_str(&measures[&format!("residual.{state}.hi")]).unwrap();
+            let residual = measures[&format!("residual.{state}.hi")]
+                .as_rational()
+                .unwrap();
             assert!(residual <= q_from_str("0.00003").unwrap(), "{measures:?}");
         }
     }
     // The exact errors at t = 1 are 3.1e-6 (growth) and below 2.5e-7 (decay at k = 1).
-    let growth = q_from_str(&report.findings["growth"].measures["error.y.hi"]).unwrap();
+    let growth = report.findings["growth"].measures["error.y.hi"]
+        .as_rational()
+        .unwrap();
     assert!(growth > q_from_str("0.0000031").unwrap());
     assert_eq!(
         report.findings["decay"].measures["log_norm.hi"], "-1/2",
@@ -149,7 +155,9 @@ claim dimensional:
 "#,
     );
     expect(&report, "tolerant", "conditional_result");
-    let defect = q_from_str(&report.findings["tolerant"].measures["initial_defect.y.hi"]).unwrap();
+    let defect = report.findings["tolerant"].measures["initial_defect.y.hi"]
+        .as_rational()
+        .unwrap();
     assert!(defect >= q_from_str("0.00002").unwrap());
     expect(&report, "too_tolerant", "conflict");
     assert!(detail(&report, "too_tolerant").contains("initial value"));
@@ -197,7 +205,9 @@ claim pole:
 "#,
     );
     expect(&report, "contraction", "conditional_result");
-    let log_norm = q_from_str(&report.findings["contraction"].measures["log_norm.hi"]).unwrap();
+    let log_norm = report.findings["contraction"].measures["log_norm.hi"]
+        .as_rational()
+        .unwrap();
     assert!(log_norm < q_from_str("-1e6").unwrap());
     expect(&report, "outside", "conflict");
     refused(&report, "pole", RefusalReason::DomainViolation);
@@ -315,8 +325,8 @@ claim one_shared:
     assert!(measures.contains_key("error.x.hi") && measures.contains_key("error.v.hi"));
     expect(&report, "one_shared", "conditional_result");
     let measures = &report.findings["one_shared"].measures;
-    assert!(q_from_str(&measures["error.x.hi"]).unwrap() < q_from_str("0.0002").unwrap());
-    assert!(q_from_str(&measures["error.v.hi"]).unwrap() < q_from_str("0.0001").unwrap());
+    assert!(measures["error.x.hi"].as_rational().unwrap() < q_from_str("0.0002").unwrap());
+    assert!(measures["error.v.hi"].as_rational().unwrap() < q_from_str("0.0001").unwrap());
 }
 
 const PIECEWISE: &str = r#"
@@ -356,7 +366,7 @@ fn piecewise_surrogates_chain_the_error_across_exactly_contiguous_knots() {
     let report = report(PIECEWISE);
     expect(&report, "piecewise", "conditional_result");
     let measures = &report.findings["piecewise"].measures;
-    assert!(q_from_str(&measures["error.y.hi"]).unwrap() < q_from_str("0.001").unwrap());
+    assert!(measures["error.y.hi"].as_rational().unwrap() < q_from_str("0.001").unwrap());
     for key in ["piece.0.cells", "piece.1.error_fraction.hi"] {
         assert!(measures.contains_key(key), "{measures:?}");
     }
@@ -837,7 +847,7 @@ fn a_claim_reads_the_solution_a_cited_ode_enclosure_bounds() {
     // Both reads are one value of the solution, so they share one offset.
     let measures = &report.findings["survival_read_twice"].measures;
     assert_eq!(
-        measures.get("read.0").map(String::as_str),
+        measures.get("read.0").and_then(|v| v.as_str()),
         Some("numeric.decay_surrogate.y(1, k) within decay_error"),
         "{measures:?}"
     );
@@ -986,12 +996,12 @@ fn a_certified_read_at_a_parameter_dependent_time_reads_every_piece_it_may_fall_
     // Each piece the time may fall on carries its own offset.
     let measures = &report.findings["across_knot"].measures;
     assert_eq!(
-        measures.get("read.0").map(String::as_str),
+        measures.get("read.0").and_then(|v| v.as_str()),
         Some("numeric.decay_pieces.y(s, 0.75) on [0, 1] within 0.0001"),
         "{measures:?}"
     );
     assert_eq!(
-        measures.get("read.1").map(String::as_str),
+        measures.get("read.1").and_then(|v| v.as_str()),
         Some("numeric.decay_pieces.y(s, 0.75) on [1, 2] within 0.2"),
         "{measures:?}"
     );
@@ -1002,7 +1012,7 @@ fn a_certified_read_at_a_parameter_dependent_time_reads_every_piece_it_may_fall_
         report.findings["at_knot"]
             .measures
             .get("read.0")
-            .map(String::as_str),
+            .and_then(|v| v.as_str()),
         Some("numeric.decay_pieces.y(1, 0.75) within 0.0001")
     );
     refused(&report, "across_gap", RefusalReason::DomainViolation);
@@ -1473,13 +1483,13 @@ fn gaussian_ldlt_and_exclusion_contour_carry_and_cancel_theory_shifts() {
     // Cancellation collapses the box span to a single exact chi2.
     let cancelled_measures = &report.findings["ldlt_cancelled_pass"].measures;
     assert!(
-        cancelled_measures.contains_key("chi2") && !cancelled_measures.contains_key("chi2.hi"),
+        cancelled_measures["chi2"].as_rational().is_some(),
         "{cancelled_measures:?}"
     );
     // The bounded shift is kept as a box interval, not folded into variance.
     let rescued_measures = &report.findings["ldlt_rescued_by_error"].measures;
     assert!(
-        rescued_measures.contains_key("chi2.lo") && rescued_measures.contains_key("chi2.hi"),
+        rescued_measures["chi2"].as_interval().is_some(),
         "{rescued_measures:?}"
     );
 

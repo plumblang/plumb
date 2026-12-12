@@ -1,6 +1,7 @@
 mod ellipsoid;
 
 mod tests {
+    use crate::support::bounds;
     use num_traits::Signed;
     use plumb::check::{MemoryStore, check, check_with_modules};
     use plumb::domain::ConflictKind;
@@ -258,7 +259,7 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
         for group in ["helium", "deuterium"] {
             assert!(number(&finding, &format!("{group}.chi2.hi")) <= q_rat(1, 4));
         }
-        assert!(number(&finding, "chi2.hi") <= q_rat(1, 2));
+        assert!(bounds(&finding, "chi2").hi <= q_rat(1, 2));
     }
 
     #[test]
@@ -288,8 +289,8 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
             ),
             "{finding:?}"
         );
-        assert!(number(&finding, "chi2.lo") > q_rat(1, 2));
-        assert!(number(&finding, "chi2.hi") >= q_rat(10, 3));
+        assert!(bounds(&finding, "chi2").lo > q_rat(1, 2));
+        assert!(bounds(&finding, "chi2").hi >= q_rat(10, 3));
         assert!(!finding.measures.contains_key("search.exhausted_cap"));
     }
 
@@ -330,8 +331,8 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
             finding.measures["search.shared_box.exhausted_progress"],
             "128"
         );
-        assert!(number(&finding, "chi2.lo") <= q_rat(10, 3));
-        assert!(number(&finding, "chi2.hi") >= q_rat(10, 3));
+        assert!(bounds(&finding, "chi2").lo <= q_rat(10, 3));
+        assert!(bounds(&finding, "chi2").hi >= q_rat(10, 3));
         assert!(!finding.measures.contains_key("witness.theta"));
 
         let fixed_point = run_with_budget_and_store(
@@ -381,7 +382,7 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
             finding
                 .measures
                 .get(&format!("{prefix}.exhausted_cap"))
-                .map(String::as_str),
+                .and_then(|v| v.as_str()),
             Some(cap.name()),
             "{finding:?}"
         );
@@ -457,8 +458,11 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
             "{conflict:?}"
         );
         assert!(!conflict.measures.contains_key("search.exhausted_cap"));
-        assert_eq!(conflict.measures["chi2.lo"], reference.measures["chi2.lo"]);
-        assert!(number(&conflict, "chi2.lo") > q_rat(1, 4));
+        assert_eq!(
+            conflict.measures["chi2"].as_interval().unwrap().lo,
+            reference.measures["chi2"].as_interval().unwrap().lo
+        );
+        assert!(bounds(&conflict, "chi2").lo > q_rat(1, 4));
         // Below that, Taylor models of the undecided leaves exclude them without new boxes.
         for limit in [11, 8] {
             let search = SearchBudget::default().with_limit(cap, limit).unwrap();
@@ -470,7 +474,7 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
             );
             assert!(!escalated.measures.contains_key("search.exhausted_cap"));
             assert_eq!(escalated.measures["search.escalation"], "taylor_model");
-            assert!(number(&escalated, "chi2.lo") > q_rat(1, 4));
+            assert!(bounds(&escalated, "chi2").lo > q_rat(1, 4));
         }
     }
 
@@ -499,8 +503,8 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
         assert_eq!(conflict.disposition.class_key(), "conflict", "{conflict:?}");
         assert!(!conflict.measures.contains_key("search.margin_recovery"));
         // The root box alone clears 9/2 by far, below the true minimum 29^2 * 4/3.
-        assert!(number(&conflict, "chi2.lo") > q_int(1042));
-        assert!(number(&conflict, "chi2.lo") <= q_rat(3364, 3));
+        assert!(bounds(&conflict, "chi2").lo > q_int(1042));
+        assert!(bounds(&conflict, "chi2").lo <= q_rat(3364, 3));
     }
 
     #[test]
@@ -511,15 +515,15 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
         assert_eq!(root.disposition.class_key(), "conflict", "{root:?}");
         assert_eq!(root.measures["search.margin_recovery"], "taylor_model");
         assert!(!root.measures.contains_key("search.escalation"));
-        assert!(number(&root, "chi2.lo") > q_rat(53, 10));
-        assert!(number(&root, "chi2.lo") <= q_rat(16, 3));
-        assert!(number(&root, "chi2.hi") >= q_rat(27, 4));
+        assert!(bounds(&root, "chi2").lo > q_rat(53, 10));
+        assert!(bounds(&root, "chi2").lo <= q_rat(16, 3));
+        assert!(bounds(&root, "chi2").hi >= q_rat(27, 4));
         // Over [0, 4] the root model straddles the budget, so only the lowest leaves tighten.
         let leaves = run(&margin_source("[0,4]", "-3", "9/2"));
         assert_eq!(leaves.disposition.class_key(), "conflict", "{leaves:?}");
         assert_eq!(leaves.measures["search.margin_recovery"], "taylor_model");
-        assert!(number(&leaves, "chi2.lo") > q_rat(75, 16));
-        assert!(number(&leaves, "chi2.lo") <= q_rat(16, 3));
+        assert!(bounds(&leaves, "chi2").lo > q_rat(75, 16));
+        assert!(bounds(&leaves, "chi2").lo <= q_rat(16, 3));
     }
 
     #[test]
@@ -995,7 +999,7 @@ compare agreement : obs ~ model accept chi2 <= 1 by consistency_graph
     }
 
     fn number(finding: &Finding, key: &str) -> Q {
-        plumb::evaluate::num::q_from_str(&finding.measures[key]).unwrap()
+        finding.measures[key].as_rational().unwrap()
     }
 
     fn assert_core(finding: &Finding, names: &str, size: usize) {
@@ -1109,8 +1113,7 @@ compare agreement : obs ~ model
             .replace("sigma = 1", "sigma = 4e-8");
         let finding = run(&source);
         assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
-        let lo = number(&finding, "param.zeta.lo");
-        let hi = number(&finding, "param.zeta.hi");
+        let Interval { lo, hi } = bounds(&finding, "param.zeta");
         let pi = Interval::pi();
         let scale = plumb::evaluate::num::q_from_str("1e-8").unwrap();
         assert!(lo <= -q_int(3) * &scale / &pi.lo && hi >= q_int(5) * &scale / &pi.lo);
@@ -1128,8 +1131,7 @@ compare agreement : obs ~ model
             .replace("sigma = 1", "sigma = 1e-8");
         let finding = run(&source);
         assert_eq!(finding.disposition.class_key(), "compared");
-        let lo = number(&finding, "param.zeta.lo");
-        let hi = number(&finding, "param.zeta.hi");
+        let Interval { lo, hi } = bounds(&finding, "param.zeta");
         assert!(q_from_str("-1.61e-8").unwrap() < lo && lo <= q_from_str("-1.606e-8").unwrap());
         assert!(q_from_str("1.005e-8").unwrap() <= hi && hi < q_from_str("1.01e-8").unwrap());
     }
@@ -1175,8 +1177,7 @@ compare agreement : obs ~ model
         let finding = run(&source);
         assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
         for name in ["theta", "y"] {
-            let lo = number(&finding, &format!("param.{name}.lo"));
-            let hi = number(&finding, &format!("param.{name}.hi"));
+            let Interval { lo, hi } = bounds(&finding, &format!("param.{name}"));
             assert!(lo <= -q_one() && hi >= q_one());
             assert!(lo > -q_rat(11, 10) && hi < q_rat(11, 10));
         }
@@ -1229,8 +1230,10 @@ compare agreement : obs ~ model
             let finding = run(&src);
             assert_core(&finding, expected, 3);
             assert!(finding.assumptions.contains("agreement::fixed.scale"));
-            for key in ["chi2_min.lo", "core.chi2_min.lo"] {
-                let lower = number(&finding, key);
+            for lower in [
+                bounds(&finding, "chi2_min").lo,
+                number(&finding, "core.chi2_min.lo"),
+            ] {
                 assert!(q_one() < lower && lower <= q_int(12));
             }
             assert_eq!(
@@ -1303,7 +1306,7 @@ compare agreement : obs ~ model
             "role demo : Dimensionless\n{rows}\ntheory proposal {{\n x in [0, 4]\n predict demo = x^2\n}}\ncompare agreement: a0,a1,a2,a3,a4 ~ proposal\n accept chi2 <= 100\n by consistency_graph"
         ));
         assert_eq!(finding.disposition.class_key(), "compared");
-        assert_eq!(number(&finding, "chi2_min.hi"), q_zero());
+        assert_eq!(bounds(&finding, "chi2_min").hi, q_zero());
     }
 
     #[test]
@@ -1327,7 +1330,7 @@ compare agreement : obs ~ model
 
         let conflicts = run(&src.replace("value 3", "value 16"));
         assert_core(&conflicts, "obs", 1);
-        assert_eq!(number(&conflicts, "chi2_min.lo"), q_one());
+        assert_eq!(bounds(&conflicts, "chi2_min").lo, q_one());
     }
 
     #[test]
@@ -1354,7 +1357,7 @@ compare agreement : obs ~ model
         assert_eq!(number(&fits, "witness.systematic.obs.local"), q_int(2));
         let conflicts = run(&src.replace("chi2 <= 1", "chi2 < 1"));
         assert_core(&conflicts, "obs", 1);
-        assert_eq!(number(&conflicts, "chi2_min.lo"), q_one());
+        assert_eq!(bounds(&conflicts, "chi2_min").lo, q_one());
 
         let strict = run(&src.replace("delta) <= 2", "delta) < 2"));
         assert!(matches!(
@@ -1459,7 +1462,7 @@ compare agreement : first, second ~ model
         let finding = aliases(ALIASES, source);
         // V = [[2, 1], [1, 2]]: the marginal singleton chi2 is 1/2, and its precision slice gives 2/3.
         assert_core(&finding, "first,second", 2);
-        assert_eq!(number(&finding, "chi2_min.lo"), q_int(2));
+        assert_eq!(bounds(&finding, "chi2_min").lo, q_int(2));
         for name in ["first", "second"] {
             let single = aliases(
                 &ALIASES.replace("first, second ~", &format!("{name} ~")),
@@ -1493,7 +1496,7 @@ compare agreement : first, second ~ model
                     .find(|(k, _)| k.starts_with("witness.gaussian."))
                     .unwrap()
                     .1;
-                let z = plumb::evaluate::num::q_from_str(pull).unwrap();
+                let z = pull.as_rational().unwrap();
                 let residual2 = (q_one() - &z).pow(2);
                 let prior = z.pow(2);
                 assert_eq!(number(&pass, "first.chi2.hi"), &residual2 + &prior);
@@ -1514,8 +1517,8 @@ compare agreement : first, second ~ model
         let pass = run(&src);
         assert_eq!(number(&pass, "witness.theta"), q_int(2));
         assert_eq!(number(&pass, "chi2"), q_one());
-        assert_eq!(number(&pass, "chi2_min.lo"), q_zero());
-        assert_eq!(number(&pass, "chi2_min.hi"), q_zero());
+        assert_eq!(bounds(&pass, "chi2_min").lo, q_zero());
+        assert_eq!(bounds(&pass, "chi2_min").hi, q_zero());
         let fallback = run(&src.replace("obs.chi2 <= 1", "obs.chi2 < 1"));
         assert_eq!(number(&fallback, "witness.theta"), q_int(3));
         let conflict = run(&src.replace("value 3", "value 10"));
@@ -1562,13 +1565,13 @@ compare agreement : first, second ~ model
                 "sigma = 1/4) assuming a.unrelated",
             ));
         assert!(
-            number(&loose, "param.x.lo") <= q_int(-2) && number(&loose, "param.x.hi") >= q_int(2)
+            bounds(&loose, "param.x").lo <= q_int(-2) && bounds(&loose, "param.x").hi >= q_int(2)
         );
-        assert!(number(&tight, "param.x.lo") > number(&loose, "param.x.lo"));
-        assert!(number(&tight, "param.x.hi") < number(&loose, "param.x.hi"));
+        assert!(bounds(&tight, "param.x").lo > bounds(&loose, "param.x").lo);
+        assert!(bounds(&tight, "param.x").hi < bounds(&loose, "param.x").hi);
         // +/- 2/sqrt(17) remain possible. No fixed amount of subdivision can discard either.
-        assert!(number(&tight, "param.x.lo").pow(2) * q_int(17) >= q_int(4));
-        assert!(number(&tight, "param.x.hi").pow(2) * q_int(17) >= q_int(4));
+        assert!(bounds(&tight, "param.x").lo.pow(2) * q_int(17) >= q_int(4));
+        assert!(bounds(&tight, "param.x").hi.pow(2) * q_int(17) >= q_int(4));
         let extra = run(&base
             .replace(
                 "scale : Dimensionless",
@@ -1580,8 +1583,8 @@ compare agreement : first, second ~ model
             extra.assumptions.assumptions["agreement::box.fudge"].statement,
             "fudge in [-99, 99]"
         );
-        assert_eq!(number(&extra, "param.fudge.lo"), q_int(-99));
-        assert_eq!(number(&extra, "at.fudge.hi"), q_int(99));
+        assert_eq!(bounds(&extra, "param.fudge").lo, q_int(-99));
+        assert_eq!(bounds(&extra, "at.fudge").hi, q_int(99));
         assert_eq!(number(&extra, "at.scale.fixed"), q_one());
         assert_eq!(extra.measures["param.fudge.unit"], "Dimensionless");
     }
@@ -1699,10 +1702,8 @@ compare agreement : first, second ~ model
             );
         let pass = run(&src);
         assert_eq!(number(&pass, "chi2"), q_int(10));
-        for key in ["chi2_min.lo", "chi2_min.hi"] {
-            assert_eq!(number(&pass, key), q_int(8));
-        }
-        assert!(number(&pass, "param.x.hi") < q_int(2));
+        assert_eq!(bounds(&pass, "chi2_min"), Interval::from_int(8));
+        assert!(bounds(&pass, "param.x").hi < q_int(2));
     }
 
     #[test]
@@ -1712,8 +1713,8 @@ compare agreement : first, second ~ model
             .replace("predict demo = theta", "predict demo = theta^2")
             .replace("value 3", "value 4")
             .replace("chi2 <= 1", "chi2 <= 0"));
-        assert!(number(&islands, "param.theta.lo") <= q_int(-2));
-        assert!(number(&islands, "param.theta.hi") >= q_int(2));
+        assert!(bounds(&islands, "param.theta").lo <= q_int(-2));
+        assert!(bounds(&islands, "param.theta").hi >= q_int(2));
         let full = run(&SINGLE
             .replace("theta = 0", "theta in [-8, 8]")
             .replace("value 3", "value 0")
@@ -1721,15 +1722,15 @@ compare agreement : first, second ~ model
                 "  noise",
                 "  bounded offset : abs(delta) <= 3 along ones\n  noise",
             ));
-        assert!(number(&full, "param.theta.lo") <= q_int(-4));
-        assert!(number(&full, "param.theta.hi") >= q_int(4));
+        assert!(bounds(&full, "param.theta").lo <= q_int(-4));
+        assert!(bounds(&full, "param.theta").hi >= q_int(4));
     }
 
     #[test]
     fn shared_bounded_aliases_keep_the_same_coordinate() {
         let finding = aliases(ALIASES, "bounded offset : abs(delta) <= 1\n");
         assert_core(&finding, "first,second", 2);
-        assert_eq!(number(&finding, "chi2_min.lo"), q_int(2));
+        assert_eq!(bounds(&finding, "chi2_min").lo, q_int(2));
     }
 
     #[test]
@@ -1864,7 +1865,7 @@ compare agreement : obs_a, obs_b ~ model
 "#;
         let conflict = run(src);
         assert_core(&conflict, "obs_b", 1);
-        assert_eq!(number(&conflict, "chi2_min.lo"), q_int(100));
+        assert_eq!(bounds(&conflict, "chi2_min").lo, q_int(100));
         let absorbed = run(&src.replace("value 10", "value 1"));
         assert_eq!(
             absorbed.disposition.class_key(),
@@ -2323,7 +2324,7 @@ measurement obs"#,
             .replace("theta in [0, 2]", "theta in [1, 2]")
             .replace("value 1.7", "value 1"));
         assert_core(&conflict, "obs", 1);
-        assert!(number(&conflict, "chi2_min.lo") > q_rat(1, 100));
+        assert!(bounds(&conflict, "chi2_min").lo > q_rat(1, 100));
 
         let powered = run(&SINGLE
             .replace(
@@ -2501,13 +2502,17 @@ compare agreement : obs ~ M
             "systematics_limited",
             "{sys_finding:?}"
         );
-        let witness = sys_finding
-            .measures
-            .get("witness.systematic.obs.local")
-            .expect("systematic witness must be recorded");
-        assert!(
-            witness.starts_with('[') && witness.ends_with(']'),
-            "parsec systematic witness must be converted to SI interval meters, got {witness}"
+        let witness = bounds(&sys_finding, "witness.systematic.obs.local");
+        assert!(witness.lo < witness.hi);
+        assert!(witness.lo <= pc_iv.hi * q_int(2_000_000));
+        assert!(witness.hi >= pc_iv.lo * q_int(2_000_000));
+        assert_eq!(number(&sys_finding, "chi2_no_sys.lo"), q_int(400));
+        assert_eq!(number(&sys_finding, "chi2_with_sys.hi"), q_zero());
+        let json = serde_json::to_value(&sys_finding).unwrap();
+        assert!(json["disposition"]["outcome"].get("enclosure").is_none());
+        assert_eq!(
+            serde_json::from_value::<Finding>(json).unwrap(),
+            sys_finding
         );
     }
 
@@ -2578,7 +2583,10 @@ compare agreement : obs ~ M
         assert_eq!(finding.disposition.class_key(), "conflict");
         assert_eq!(finding.measures["conflict_cores.complete"], "false");
         assert!(
-            !finding.measures["conflict_cores"].is_empty(),
+            !finding.measures["conflict_cores"]
+                .as_str()
+                .unwrap()
+                .is_empty(),
             "at least one certified minimal core must be reported before hitting the budget"
         );
         assert_eq!(finding.measures["conflict_core.minimal"], "proved");
@@ -2604,7 +2612,12 @@ compare agreement : obs ~ M
         let finding = run(&src);
         assert_eq!(finding.disposition.class_key(), "conflict");
         assert_eq!(finding.measures["conflict_cores.complete"], "false");
-        assert!(!finding.measures["conflict_core"].is_empty());
+        assert!(
+            !finding.measures["conflict_core"]
+                .as_str()
+                .unwrap()
+                .is_empty()
+        );
     }
 
     fn unresolved_detail(finding: &Finding, expected: UnresolvedReason) -> String {

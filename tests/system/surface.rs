@@ -882,8 +882,8 @@ compare vector_result : cal ~ model accept chi2 <= 4 by gaussian_ldlt
             for name in ["scalar_result", "vector_result"] {
                 let finding = &report.findings[name];
                 assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
-                assert_eq!(finding.measures["chi2.lo"], "16");
-                assert_eq!(finding.measures["chi2.hi"], "16");
+                assert_eq!(finding.measures["chi2"].as_interval().unwrap().lo, "16");
+                assert_eq!(finding.measures["chi2"].as_interval().unwrap().hi, "16");
             }
         }
     }
@@ -2243,8 +2243,10 @@ fn an_unbound_parameter_takes_the_theorys_declared_box() {
     // recorded on the finding and on the ledger as a premise the theory introduced.
     let pass = case(FAMILY).check();
     pass.assert_class("narrowed_box", "compared");
-    pass.assert_measure("narrowed_box", "at.amp.lo", rat(5, 2));
-    pass.assert_measure("narrowed_box", "at.amp.hi", rat(7, 2));
+    assert_eq!(
+        pass.interval("narrowed_box", "at.amp"),
+        crate::support::Interval::new(rat(5, 2), rat(7, 2))
+    );
     let premise = &pass.finding("narrowed_box").assumptions.assumptions["narrowed_box::box.amp"];
     assert_eq!(premise.introduced_by.as_deref(), Some("narrowed"));
     assert_eq!(premise.statement, "amp in [5 / 2, 7 / 2]");
@@ -2252,8 +2254,10 @@ fn an_unbound_parameter_takes_the_theorys_declared_box() {
     // The parent's wider box is the default of a child that does not redeclare the parameter.
     let wide = case(&FAMILY.replace("signal_fit ~ narrowed", "signal_fit ~ same")).check();
     wide.assert_class("narrowed_box", "compared");
-    wide.assert_measure("narrowed_box", "at.amp.lo", Rat::ZERO);
-    wide.assert_measure("narrowed_box", "at.amp.hi", Rat::int(10));
+    assert_eq!(
+        wide.interval("narrowed_box", "at.amp"),
+        crate::support::Interval::new(Rat::ZERO, Rat::int(10))
+    );
 
     // Conflict: an explicit `at` overrides the declared box, here onto amplitudes that all miss.
     let moved = FAMILY.replace(
@@ -2262,8 +2266,10 @@ fn an_unbound_parameter_takes_the_theorys_declared_box() {
     );
     let conflict = case(&moved).check();
     conflict.assert_conflict("narrowed_box", ConflictKind::CertifiedEnclosure);
-    conflict.assert_measure("narrowed_box", "at.amp.lo", Rat::int(4));
-    conflict.assert_measure("narrowed_box", "at.amp.hi", Rat::int(5));
+    assert_eq!(
+        conflict.interval("narrowed_box", "at.amp"),
+        crate::support::Interval::new(Rat::int(4), Rat::int(5))
+    );
 
     // Refusal: a declared box whose bounds do not have the parameter's dimension.
     let dimension = case(&edited(
@@ -2345,8 +2351,8 @@ fn distance_modulus_predictions_carry_their_certified_power_enclosure() {
         pass.assert_clean();
         pass.assert_class("trial", "compared");
         if method != "consistency_graph" {
-            assert!(pass.measure("trial", "predicted.lo") >= Rat::dec("7.57"));
-            assert!(pass.measure("trial", "predicted.hi") <= Rat::dec("7.58"));
+            assert!(pass.interval("trial", "predicted").lo >= Rat::dec("7.57"));
+            assert!(pass.interval("trial", "predicted").hi <= Rat::dec("7.58"));
         }
         case(&source.replace("29.397", "30.0"))
             .check()
@@ -2370,8 +2376,8 @@ fn validated_gaussian_sigma_brackets_the_exact_variance() {
         use plumb::evaluate::num::q_from_str;
         let exact = q_from_str("10000000000/83513407479").unwrap();
         let measures = &pass.finding("trial").measures;
-        let value = |suffix| q_from_str(&measures[&format!("{key}.{suffix}")]).unwrap();
-        assert!(value("lo") <= exact && exact <= value("hi"));
+        let (lo, hi) = measures[key].as_interval().unwrap().rationals().unwrap();
+        assert!(lo <= exact && exact <= hi);
         case(&source.replace("value 0.01", "value 1"))
             .check()
             .assert_class("trial", "conflict");

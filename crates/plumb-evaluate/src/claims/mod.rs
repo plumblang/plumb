@@ -39,7 +39,7 @@ const MAX_POLY_TERMS: usize = 2_048;
 const MAX_POWER: u32 = 64;
 const MAX_RATIONAL_BITS: u64 = 65_536;
 #[doc(hidden)]
-pub type Measures = BTreeMap<String, String>;
+pub use plumb_domain::Measures;
 #[doc(hidden)]
 pub type Symbols = BTreeMap<String, Scalar>;
 
@@ -129,13 +129,15 @@ fn blocked(reason: RefusalReason, detail: &str) -> Disposition {
 }
 
 fn measure(measures: &mut Measures, name: &str, value: &Q) {
-    measures.insert(name.into(), q_canonical(value));
+    measures.insert(name.into(), q_canonical(value).into());
 }
 
 fn enclosure(measures: &mut Measures, name: &str, value: &Interval) {
     let rounded = value.round_for_measure();
-    measure(measures, &format!("{name}.lo"), &rounded.lo);
-    measure(measures, &format!("{name}.hi"), &rounded.hi);
+    measures.insert(
+        name.into(),
+        plumb_domain::IntervalBound::exact(&rounded.lo, &rounded.hi).into(),
+    );
 }
 
 #[derive(Clone, Default)]

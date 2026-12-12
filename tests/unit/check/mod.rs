@@ -283,8 +283,10 @@ compare pair : obs_a ~ obs_b
         for (name, chi2) in [("stacked_check", "1/4"), ("pair", "1")] {
             let finding = &report.findings[name];
             assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
-            assert_eq!(finding.measures.get("chi2").map(String::as_str), Some(chi2));
-            assert!(!finding.measures.contains_key("chi2.lo"));
+            assert_eq!(
+                finding.measures.get("chi2").and_then(|v| v.as_str()),
+                Some(chi2)
+            );
             assert!(finding.assumptions.contains("calib.tie"));
         }
     }

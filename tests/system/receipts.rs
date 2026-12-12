@@ -202,6 +202,11 @@ fn matches_structure(
             root,
         );
     }
+    if let Some(branches) = schema["anyOf"].as_array() {
+        return branches
+            .iter()
+            .any(|branch| matches_structure(value, branch, root));
+    }
     if let Some(branches) = schema["oneOf"].as_array() {
         return branches
             .iter()
@@ -229,6 +234,9 @@ fn matches_structure(
     }
     if !has_type(schema["type"].as_str().expect("untyped receipt field")) {
         return false;
+    }
+    if schema == &root["$defs"]["rational"] {
+        return value.as_str().is_some_and(super::schemas::rational_syntax);
     }
     if let Some(min_length) = schema["minLength"].as_u64()
         && value
@@ -263,6 +271,239 @@ fn matches_structure(
 pub(super) fn receipt_matches_schema(receipt: &serde_json::Value) -> bool {
     let schema = serde_json::from_str(RECEIPT_SCHEMA).unwrap();
     matches_structure(receipt, &schema, &schema)
+}
+
+const BOUNDED: &str = r#"
+role distance : m
+measurement obs: distance = 0 +- 1 m
+prediction trial: distance {
+    value 2 m
+    bounded offset: abs(delta) <= 1 m along 1
+    derived from benchmark.demo
+}
+compare inside: obs ~ trial accept chi2 <= 9 by bounded_gaussian
+compare outside: obs ~ trial accept chi2 < 1 by bounded_gaussian
+compare crossing: obs ~ trial accept chi2 <= 4 by bounded_gaussian
+inference unmodelled: distance { value 1 m }
+compare missing: obs ~ unmodelled accept chi2 <= 4 by gaussian_ldlt
+theory point { predict distance = 1 m / 3 }
+compare scalar: obs ~ point accept chi2 <= 1 by gaussian_ldlt
+"#;
+
+#[test]
+fn interval_receipts_and_reports_keep_exact_bounds_and_verdicts() {
+    use plumb::domain::ComparisonVerdict;
+    use plumb::runner::run_compare;
+    use serde_json::json;
+
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("scores.plumb");
+    let attempt = dir.path().join("attempt");
+    std::fs::write(&target, BOUNDED).unwrap();
+    let run = run_check(
+        &target,
+        RunOptions {
+            out_dir: Some(&attempt),
+            ..RunOptions::default()
+        },
+    )
+    .unwrap();
+    let path = attempt.join("receipt.json");
+    let receipt = load_receipt(&path).unwrap();
+    assert_eq!(receipt, run.receipt);
+    let canonical = serde_json::to_string_pretty(&receipt).unwrap() + "\n";
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), canonical);
+    assert_eq!(
+        plumb::evidence::hash_audit_body(&receipt.body).unwrap(),
+        receipt.envelope.body_sha256
+    );
+
+    let saved = serde_json::to_value(&receipt).unwrap();
+    assert!(receipt_matches_schema(&saved));
+    let report = serde_json::to_value(&run.report).unwrap();
+    assert_eq!(
+        serde_json::from_value::<plumb::check::Report>(report.clone()).unwrap(),
+        run.report
+    );
+    let findings = &saved["body"]["findings"];
+    assert_eq!(&report["findings"], findings);
+    let mut invalid = report;
+    invalid["unrecognised"] = json!(true);
+    assert!(serde_json::from_value::<plumb::check::Report>(invalid).is_err());
+    let interval = json!({"lo": "1", "hi": "9"});
+    for id in ["inside", "outside", "crossing"] {
+        let measures = &findings[id]["measures"];
+        assert_eq!(measures["chi2"], interval);
+        assert!(measures.get("chi2.lo").is_none() && measures.get("chi2.hi").is_none());
+        assert_eq!(measures["residual"], "-2");
+    }
+    let record = &findings["inside"]["disposition"]["outcome"]["record"];
+    assert_eq!(record["value"], interval);
+    assert_eq!(record["unit"], "1");
+    assert_eq!(
+        findings["outside"]["disposition"]["outcome"]["outcome"],
+        "conflict"
+    );
+    let limited = &findings["crossing"]["disposition"]["outcome"];
+    assert_eq!(limited["outcome"], "systematics_limited");
+    assert_eq!(limited["enclosure"], interval);
+    assert_eq!(limited["limited_by"], json!(["trial.offset"]));
+    assert_eq!(
+        findings["missing"]["disposition"]["reason"],
+        "unspecified_uncertainty"
+    );
+    assert!(findings["missing"]["measures"].get("chi2").is_none());
+    assert_eq!(findings["scalar"]["measures"]["chi2"], "1/9");
+
+    let verdicts = run_compare(&path, &path).unwrap();
+    let json = serde_json::to_value(&verdicts).unwrap();
+    assert_eq!(
+        serde_json::from_value::<Vec<ComparisonVerdict>>(json.clone()).unwrap(),
+        verdicts
+    );
+    let rows = json.as_array().unwrap();
+    let row = |id: &str| rows.iter().find(|r| r["obligation_id"] == id).unwrap();
+    assert_eq!(row("inside")["left_value"], interval);
+    assert_eq!(row("inside")["right_value"], interval);
+    assert_eq!(row("scalar")["left_value"], "1/9");
+    assert_eq!(row("outside")["status"], "refused");
+    let mut invalid = row("inside").clone();
+    invalid["left_value"] = json!("[1, 9]");
+    assert!(serde_json::from_value::<ComparisonVerdict>(invalid).is_err());
+    let markdown = std::fs::read_to_string(attempt.join("report.md")).unwrap();
+    assert!(markdown.contains("COMPARED(chi2=[1, 9])"));
+    assert!(plumb::report::render_compare_verdicts(&verdicts).contains("left=[1, 9] right=[1, 9]"));
+}
+
+#[test]
+fn receipts_refuse_malformed_enclosures_before_digest_verification() {
+    use plumb::domain::{IntervalBound, Measure, Receipt};
+    use serde_json::json;
+
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("scores.plumb");
+    std::fs::write(&target, BOUNDED).unwrap();
+    let receipt = run_check(&target, RunOptions::default()).unwrap().receipt;
+    let valid = serde_json::to_value(&receipt).unwrap();
+    let path = dir.path().join("receipt.json");
+    for pointer in [
+        "/body/findings/inside/disposition/outcome/record/value",
+        "/body/findings/outside/measures/chi2",
+        "/body/findings/crossing/disposition/outcome/enclosure",
+    ] {
+        for invalid in [
+            json!("[1, 9]"),
+            json!(["1", "9"]),
+            json!(null),
+            json!({"lo": "1"}),
+            json!({"hi": "9"}),
+            json!({"lo": 1, "hi": "9"}),
+            json!({"lo": "1", "hi": 9.0}),
+            json!({"lo": "1", "hi": "9", "unit": "1"}),
+            json!({"lo": "1/0", "hi": "9"}),
+            json!({"lo": "1.0", "hi": "9"}),
+        ] {
+            let mut bad = valid.clone();
+            *bad.pointer_mut(pointer).unwrap() = invalid;
+            assert!(
+                !receipt_matches_schema(&bad),
+                "{pointer}: {}",
+                bad.pointer(pointer).unwrap()
+            );
+            assert!(serde_json::from_value::<Receipt>(bad).is_err(), "{pointer}");
+        }
+    }
+
+    for (lo, hi) in [
+        ("3", "2"),
+        ("1/2", "1/3"),
+        ("2/4", "1"),
+        ("-0", "1"),
+        ("+1", "2"),
+        ("01", "2"),
+        ("1/1", "2"),
+        ("-1/-2", "3"),
+        ("1", " 2"),
+        ("1", "1e2"),
+        ("1", "2/0"),
+        ("1", "NaN"),
+    ] {
+        let bad = json!({"lo": lo, "hi": hi});
+        assert!(
+            serde_json::from_value::<IntervalBound>(bad.clone()).is_err(),
+            "{bad}"
+        );
+        assert!(
+            serde_json::from_value::<Measure>(bad.clone()).is_err(),
+            "{bad}"
+        );
+    }
+    let wide: Measure =
+        serde_json::from_str(r#"{"hi":"9007199254740993/2","lo":"-9007199254740995/2"}"#).unwrap();
+    assert_eq!(
+        serde_json::to_string(&wide).unwrap(),
+        r#"{"lo":"-9007199254740995/2","hi":"9007199254740993/2"}"#
+    );
+    for key in [
+        "chi2",
+        "chi2_min",
+        "q_dmap",
+        "chi2.cutoff",
+        "value",
+        "predicted",
+        "excess",
+    ] {
+        let mut split = valid.clone();
+        split["body"]["findings"]["outside"]["measures"] =
+            json!({format!("{key}.lo"):"1", format!("{key}.hi"):"9"});
+        assert!(!receipt_matches_schema(&split), "{key}");
+        assert!(serde_json::from_value::<Receipt>(split).is_err(), "{key}");
+    }
+
+    let encoded = serde_json::to_string(&receipt).unwrap();
+    let repeated = encoded.replacen(r#""measures":{"#, r#""measures":{"k":"1","k":"2","#, 1);
+    assert!(serde_json::from_str::<Receipt>(&repeated).is_err());
+    for field in ["lo", "hi"] {
+        let duplicate = encoded.replacen(
+            &format!("\"{field}\":"),
+            &format!("\"{field}\":\"1\",\"{field}\":"),
+            1,
+        );
+        std::fs::write(&path, duplicate).unwrap();
+        let err = load_receipt(&path).unwrap_err();
+        assert!(err.to_string().contains("duplicate JSON key"), "{err}");
+    }
+    let mut tampered = valid.clone();
+    tampered["body"]["findings"]["inside"]["measures"]["chi2"]["hi"] = json!("10");
+    std::fs::write(&path, serde_json::to_vec(&tampered).unwrap()).unwrap();
+    assert!(
+        load_receipt(&path)
+            .unwrap_err()
+            .to_string()
+            .contains("digest mismatch")
+    );
+
+    for key in [
+        "param.x",
+        "at.x",
+        "at.x.fixed",
+        "qhat.x",
+        "witness.systematic.obs.local",
+        "coordinate.position",
+        "upstream.fit.chi2_min",
+        "block.chi2.cutoff",
+    ] {
+        let mut bad = valid.clone();
+        bad["body"]["findings"]["inside"]["measures"][key] = json!("[1, 9]");
+        assert!(serde_json::from_value::<Receipt>(bad).is_err(), "{key}");
+    }
+    let mut annotated = valid;
+    annotated["body"]["findings"]["inside"]["measures"]["phenomenon"] = json!("[1, 9]");
+    let parsed = serde_json::from_value::<Receipt>(annotated).unwrap();
+    assert_eq!(
+        parsed.body.findings["inside"].measures["phenomenon"].as_str(),
+        Some("[1, 9]")
+    );
 }
 
 #[test]

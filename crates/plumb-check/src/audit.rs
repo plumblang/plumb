@@ -811,6 +811,7 @@ fn supersede(
         let Some(missing) = finding
             .measures
             .get(&format!("conditioning.missing.{target}"))
+            .and_then(plumb_domain::Measure::as_str)
         else {
             continue;
         };
@@ -965,7 +966,7 @@ pub(super) fn evaluate_block(
             Err(detail) => {
                 finding
                     .measures
-                    .insert("supersession.refused".into(), detail.clone());
+                    .insert("supersession.refused".into(), detail.clone().into());
                 finding.disposition = Disposition::Blocked {
                     reason: RefusalReason::IncompatibleConditioning,
                     blocked_by: Some(missing.clone()),
@@ -994,7 +995,7 @@ pub(super) fn evaluate_block(
         if !quantities.is_empty() {
             finding
                 .measures
-                .insert("backend.bindings".into(), quantities.join(","));
+                .insert("backend.bindings".into(), quantities.join(",").into());
             finding
                 .measures
                 .insert("trust".into(), "backend_evaluated".into());
@@ -1004,7 +1005,7 @@ pub(super) fn evaluate_block(
     if !notes.is_empty() {
         finding
             .measures
-            .insert("supersession".into(), notes.join("; "));
+            .insert("supersession".into(), notes.join("; ").into());
         routed.insert(compare.name.clone(), current);
     }
     finding
@@ -1046,7 +1047,7 @@ fn with_fixed_likelihood(likelihood: Finding, certify: impl FnOnce() -> Finding)
     if certified.disposition.class_key() == "compared" {
         certified.disposition = likelihood.disposition;
     }
-    for key in ["chi2", "chi2.lo", "chi2.hi"] {
+    for key in ["chi2", "chi2.hi"] {
         certified.measures.remove(key);
     }
     certified.measures.extend(likelihood.measures);
@@ -1713,7 +1714,7 @@ impl Audit<'_> {
                 if !endpoints.is_empty() {
                     joint
                         .measures
-                        .insert("joint.endpoints".into(), endpoints.join(","));
+                        .insert("joint.endpoints".into(), endpoints.join(",").into());
                 }
                 findings.insert(joint_id.clone(), joint);
             }
@@ -1760,11 +1761,11 @@ impl Audit<'_> {
             if !shared_endpoints.is_empty() {
                 joint
                     .measures
-                    .insert("joint.endpoints".into(), shared_endpoints.join(","));
+                    .insert("joint.endpoints".into(), shared_endpoints.join(",").into());
             }
             joint.measures.insert(
                 "joint.scopes".into(),
-                scopes.into_iter().collect::<Vec<_>>().join(","),
+                scopes.into_iter().collect::<Vec<_>>().join(",").into(),
             );
             findings.insert(joint.obligation_id.clone(), joint);
         }
@@ -1912,17 +1913,15 @@ pub(super) fn q_dmap_gate(id: String, limit: &str, joint: Option<&Finding>) -> F
         finding.assumptions.clone_from(&joint.assumptions);
         finding.active_biases.clone_from(&joint.active_biases);
         finding.bridge_id.clone_from(&joint.bridge_id);
-        let bound = |key| q_from_str(joint.measures.get(key)?);
-        if let (Some(lo), Some(hi), Some(limit)) =
-            (bound("q_dmap.lo"), bound("q_dmap.hi"), q_from_str(limit))
+        if let Some(value) = joint
+            .measures
+            .get("q_dmap")
+            .and_then(plumb_domain::Measure::as_interval)
+            && let (Some((lo, hi)), Some(limit)) = (value.rationals(), q_from_str(limit))
         {
-            let value = format!("[{}, {}]", q_canonical(&lo), q_canonical(&hi));
             finding
                 .measures
-                .insert("q_dmap.lo".into(), q_canonical(&lo));
-            finding
-                .measures
-                .insert("q_dmap.hi".into(), q_canonical(&hi));
+                .insert("q_dmap".into(), value.clone().into());
             finding.disposition = if lo > limit {
                 Disposition::Evaluated {
                     outcome: Outcome::Conflict {
@@ -1942,7 +1941,7 @@ pub(super) fn q_dmap_gate(id: String, limit: &str, joint: Option<&Finding>) -> F
                     } => {
                         let mut record = record.clone();
                         record.metric = "q_dmap".into();
-                        record.value = value;
+                        record.value = value.clone().into();
                         Outcome::Compared { record }
                     }
                     _ => Outcome::ConditionalResult {
@@ -2093,7 +2092,8 @@ pub fn global_joint(
             .iter()
             .map(|b| b.name.as_str())
             .collect::<Vec<_>>()
-            .join(","),
+            .join(",")
+            .into(),
     );
     if !skipped.is_empty() {
         finding.measures.insert(
@@ -2102,7 +2102,8 @@ pub fn global_joint(
                 .iter()
                 .map(|(id, reason)| format!("{id}: {reason}"))
                 .collect::<Vec<_>>()
-                .join("; "),
+                .join("; ")
+                .into(),
         );
     }
     finding.observed = joint

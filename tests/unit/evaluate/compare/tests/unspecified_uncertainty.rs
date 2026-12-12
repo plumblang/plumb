@@ -114,7 +114,7 @@ compare profile: estimate ~ candidate accept chi2 <= 1 by consistency_graph
             (RefusalReason::UnspecifiedUncertainty, Some("tally".into()))
         );
         assert!(!f.measures.contains_key("excess"));
-        assert!(!f.measures.contains_key("chi2_min.lo"));
+        assert!(!f.measures.contains_key("chi2_min"));
     }
 }
 
@@ -152,7 +152,7 @@ compare lhs: combined ~ fixed accept chi2 <= 1 by gaussian_ldlt
                 Some("unmodelled".into())
             )
         );
-        assert!(!f.measures.contains_key("chi2.lo"));
+        assert!(!f.measures.contains_key("chi2"));
     }
 }
 

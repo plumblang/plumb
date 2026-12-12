@@ -12,6 +12,16 @@ pub use case::{Case, Checked, assert_same_verdicts, declared_expectations, decla
 pub use generator::{Gen, seeds};
 pub use oracle::{Interval, Rat, rat};
 
+#[track_caller]
+pub fn bounds(finding: &plumb::domain::Finding, key: &str) -> plumb::evaluate::num::Interval {
+    let (lo, hi) = finding
+        .measures
+        .get(key)
+        .and_then(|v| v.as_interval()?.rationals())
+        .unwrap_or_else(|| panic!("missing interval `{key}` in {:?}", finding.measures));
+    plumb::evaluate::num::Interval::new(lo, hi)
+}
+
 pub fn for_each_parallel<T: Sync>(items: &[T], f: impl Fn(&T) + Sync) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let workers = items
