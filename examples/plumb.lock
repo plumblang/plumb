@@ -1622,10 +1622,10 @@
     },
     "cosmology.rotation_curve": {
       "path": "cosmology/rotation_curve.plumb",
-      "sha256": "b86af044dd9732d2fee69a72323342f0f366fcdef33aad323d09daccd8ad1b7c",
-      "byte_length": 2716,
-      "revision": 6,
-      "supersedes": 5,
+      "sha256": "732da2171f8d97049858fd9b2e259eff1fc04348743620c14af7cf354978504e",
+      "byte_length": 2763,
+      "revision": 7,
+      "supersedes": 6,
       "imports": [
         "std.astronomy.galaxies.rotation"
       ],
@@ -2159,10 +2159,10 @@
     },
     "materials.synthetic_flux": {
       "path": "materials/synthetic_flux.plumb",
-      "sha256": "f016f74a67e590917f6dd7a9534e778093a2dde9ca9b93bd371722dcdc5cad61",
-      "byte_length": 475,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "524f73a3bf541ff63b8275ce98053d5dbb9b9f68c2e74ee6cba8976bcf0961bf",
+      "byte_length": 576,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [],
       "artifacts": [
         "data/synthetic_flux.axes.json",
