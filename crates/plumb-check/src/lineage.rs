@@ -3,6 +3,7 @@ mod cores;
 
 use plumb_domain::verdict::AuditObservation;
 use plumb_domain::{AuditStatus, Receipt};
+use plumb_stdlib::is_std_module;
 use plumb_syntax::ast::{self, StrLit, StudyEntry};
 use plumb_syntax::diag::{Code, Diagnostic};
 use plumb_syntax::span::Span;
@@ -195,17 +196,49 @@ struct Control {
     complete: bool,
 }
 
+#[derive(Clone, Copy)]
+enum Symbols {
+    Workspace,
+    StandardOnly,
+}
+
+impl Symbols {
+    fn shared(subject: &Receipt, reference: &Receipt) -> Self {
+        let a = &subject.envelope;
+        let b = &reference.envelope;
+        let shared = match (&a.workspace_lock_sha256, &b.workspace_lock_sha256) {
+            (Some(x), Some(y)) => x == y,
+            (None, None) => a.inputs_sha256 == b.inputs_sha256,
+            _ => false,
+        };
+        if shared {
+            Self::Workspace
+        } else {
+            Self::StandardOnly
+        }
+    }
+
+    fn includes(self, symbol: &str) -> bool {
+        matches!(self, Self::Workspace) || is_std_module(symbol)
+    }
+}
+
 impl Study {
-    fn identify(&self, cores: cores::Cores<'_>) -> Vec<Core> {
+    fn identify(&self, cores: cores::Cores<'_>, names: Symbols) -> Vec<Core> {
         cores
             .into_iter()
-            .map(|(symbols, members)| {
+            .map(|(mut symbols, members)| {
+                symbols.retain(|id| names.includes(id));
                 let mut families = Families::new();
                 let mut qualified = true;
                 for AuditObservation {
                     symbol, lineage, ..
                 } in members
                 {
+                    if !names.includes(symbol) {
+                        qualified = false;
+                        continue;
+                    }
                     let mut known = self.reviewed.contains(symbol);
                     let mut datasets = Families::new();
                     if let Some(ids) = self.identities.get(symbol) {
@@ -274,17 +307,19 @@ impl Study {
             if reference.envelope.std_lock_sha256 != receipt.envelope.std_lock_sha256 {
                 return Err("receipt and control use different standard library locks".into());
             }
+            let names = Symbols::shared(receipt, reference);
+            lineage.retain(|id, _| names.includes(id));
             let conflicts = cores::conflicts(reference, &mut lineage)
                 .map_err(|error| format!("control: {error}"))?;
             Control {
-                cores: self.identify(conflicts.cores),
+                cores: self.identify(conflicts.cores, names),
                 complete: conflicts.complete,
             }
         } else {
             Control::default()
         };
         let conflict_lineage = self
-            .identify(subject.cores)
+            .identify(subject.cores, Symbols::Workspace)
             .into_iter()
             .map(|core| core.classify(fit, &baseline))
             .collect();

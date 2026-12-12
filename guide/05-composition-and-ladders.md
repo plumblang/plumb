@@ -462,9 +462,15 @@ An empty list recognizes an identity without assigning a family. A shared
 family establishes overlap. An outside result requires a reviewed symbol,
 all input keys recognized and at least one family for **each** core member.
 
-Use a control with the same standard library lock. A core contained in one
-control core is a `control_tension`. Any other common observation or family
-gives `shares_control_data`. An outside result needs a fully covered control
+Use a control with the same standard library lock. Different scopes can
+share standard observations. To compare local names across scopes, run
+both audits against the same locked workspace. Two unlocked receipts can
+share local names only when their input digests match. A local name in
+another workspace cannot establish overlap or disjointness.
+
+A core contained in one control core is a `control_tension`. Any other
+common observation or family gives `shares_control_data`. An outside
+result needs a fully covered control
 with at least one conflict core. Every control conflict must be localized
 and every core resolved and reviewed. A single observation can localize
 its own block. A truncated search retains known overlaps and leaves other

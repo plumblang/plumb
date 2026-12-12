@@ -4,7 +4,9 @@ use plumb::check::{MemoryStore, audit_with_modules, check_with_modules};
 use plumb::domain::verdict::AuditObservation;
 use plumb::domain::{AuditStatus, CoverageMatrix, ExecutionState, Receipt};
 use plumb::evidence::{ReceiptMetadata, build_receipt, sha256_hex};
-use plumb::runner::{check_lock_dir, lock_dir, validate_dir_with_options};
+use plumb::runner::{
+    AuditSelection, RunOptions, check_lock_dir, lock_dir, run_audit, validate_dir_with_options,
+};
 use plumb::syntax::canonical::canonical_module;
 use plumb::syntax::parser::{dump, format, parse};
 use plumb::syntax::span::{FileId, SourceFile};
@@ -310,6 +312,110 @@ fn one(receipt: &Receipt, control: Option<&Receipt>) -> plumb::check::lineage::C
     assert_eq!(result.audit_status, AuditStatus::Contradicted);
     assert_eq!(result.conflict_lineage.len(), 1);
     result.conflict_lineage.pop().unwrap()
+}
+
+fn locked_audit(root: &std::path::Path, scope: &str) -> Receipt {
+    let result = run_audit(
+        &root.join("trial.plumb"),
+        AuditSelection {
+            theory: Some("trial"),
+            scope: Some(scope),
+            witness: None,
+        },
+        RunOptions {
+            cache: false,
+            locked: true,
+            offline: true,
+            ..RunOptions::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        result.report.diagnostics.is_empty(),
+        "{:?}",
+        result.report.diagnostics
+    );
+    result.receipt
+}
+
+#[test]
+fn local_observations_require_compatible_sources_even_if_study_families_match() {
+    let run = |role: &str, unit: &str| {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(
+            root.join("lab.plumb"),
+            format!(
+                "role {role}: {unit}
+measurement flow: {role} = 0 +- 1 {unit}
+scope lab.first {{ check sample: flow accept chi2 <= 4 }}
+scope lab.second {{ check sample: flow accept chi2 <= 4 }}"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            root.join("trial.plumb"),
+            format!("theory trial {{ predict {role} = 4 {unit} }}"),
+        )
+        .unwrap();
+        lock_dir(root).unwrap();
+        ["lab.first", "lab.second"].map(|scope| locked_audit(root, scope))
+    };
+    let [mut subject, mut same] = run("distance", "m");
+    let [foreign, _] = run("duration", "s");
+    assert_ne!(
+        subject.envelope.workspace_lock_sha256,
+        foreign.envelope.workspace_lock_sha256
+    );
+    assert_ne!(subject.envelope.inputs_sha256, same.envelope.inputs_sha256);
+    assert_eq!(
+        one(&subject, Some(&same)).control_relation,
+        ControlRelation::ControlTension
+    );
+    let core = one(&subject, Some(&foreign));
+    assert_eq!(core.control_relation, ControlRelation::Unknown);
+    assert_eq!(core.unrelated_to_fit_and_control, None);
+    same.envelope.workspace_lock_sha256 = None;
+    for lock in [subject.envelope.workspace_lock_sha256.clone(), None] {
+        subject.envelope.workspace_lock_sha256 = lock;
+        assert_eq!(
+            one(&subject, Some(&same)).control_relation,
+            ControlRelation::Unknown
+        );
+    }
+    let mut unrelated = conflict("block", &["sky"], None);
+    unrelated
+        .envelope
+        .std_lock_sha256
+        .clone_from(&subject.envelope.std_lock_sha256);
+    unrelated.envelope.workspace_lock_sha256 = foreign.envelope.workspace_lock_sha256;
+    assert_eq!(
+        one(&subject, Some(&unrelated)).control_relation,
+        ControlRelation::Unknown
+    );
+}
+
+#[test]
+fn standard_observations_still_match_across_workspaces() {
+    let run = |prediction: &str| {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("trial.plumb"), format!(
+            "theory trial {{ predict gravity.ppn_gamma_minus_one = {prediction} assuming regime.ppn_metric }}",
+        )).unwrap();
+        lock_dir(root).unwrap();
+        locked_audit(root, "std.gravity.cassini")
+    };
+    let first = run("1e-4");
+    let second = run("-1e-4");
+    assert_ne!(
+        first.envelope.workspace_lock_sha256,
+        second.envelope.workspace_lock_sha256
+    );
+    assert_eq!(
+        one(&first, Some(&second)).control_relation,
+        ControlRelation::ControlTension
+    );
 }
 
 #[test]
