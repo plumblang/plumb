@@ -947,6 +947,20 @@ impl Parameters {
         };
         let graph = GraphEval::new(ev, Some(theory), &globals);
         let env = Env::new();
+        Self::domain_bounds(theory, |left, right, op, reverse| {
+            self.enclose_bound(&mut domain, left, right, op, &graph, &env);
+            self.enclose_bound(&mut domain, right, left, reverse, &graph, &env);
+        });
+        if domain.iter().any(|iv| iv.lo > iv.hi) {
+            return Err(domain_violation(
+                Some(theory),
+                "the feasible domain is empty",
+            ));
+        }
+        Ok(domain)
+    }
+
+    fn domain_bounds(theory: &ResolvedTheory, mut visit: impl FnMut(&Expr, &Expr, CmpOp, CmpOp)) {
         for constraint in &theory.constraints {
             let mut pending = vec![&constraint.predicate];
             while let Some(predicate) = pending.pop() {
@@ -968,8 +982,7 @@ impl Parameters {
                                 Eq => Eq,
                                 Ne => Ne,
                             };
-                            self.enclose_bound(&mut domain, left, right, *op, &graph, &env);
-                            self.enclose_bound(&mut domain, right, left, reverse, &graph, &env);
+                            visit(left, right, *op, reverse);
                             left = right;
                         }
                     }
@@ -977,13 +990,6 @@ impl Parameters {
                 }
             }
         }
-        if domain.iter().any(|iv| iv.lo > iv.hi) {
-            return Err(domain_violation(
-                Some(theory),
-                "the feasible domain is empty",
-            ));
-        }
-        Ok(domain)
     }
 
     fn enclose_bound(
@@ -1026,13 +1032,58 @@ impl Parameters {
         else {
             return;
         };
-        let iv = &mut domain[index];
+        Self::narrow_bound(&mut domain[index], op, bound.iv());
+    }
+
+    fn narrow_bound(iv: &mut Interval, op: CmpOp, bound: Interval) {
         if matches!(op, CmpOp::Ge | CmpOp::Gt | CmpOp::Eq) {
-            iv.lo = iv.lo.clone().max(bound.lo());
+            iv.lo = iv.lo.clone().max(bound.lo);
         }
         if matches!(op, CmpOp::Le | CmpOp::Lt | CmpOp::Eq) {
-            iv.hi = iv.hi.clone().min(bound.hi());
+            iv.hi = iv.hi.clone().min(bound.hi);
         }
+    }
+
+    // Keep a closed superset even for a strict cut. The original predicate
+    // still has to hold at every proposed point, including a singleton.
+    fn intersect_scalar_domain(
+        &self,
+        program: &ElaboratedProgram,
+        theory: Option<&ResolvedTheory>,
+        domain: &mut [Interval],
+    ) -> bool {
+        let [span] = domain else {
+            return true;
+        };
+        let Some(theory) = theory.filter(|t| self.names.len() == 1 && !t.constraints.is_empty())
+        else {
+            return true;
+        };
+        let ctx = Ctx::new(program);
+        let Some(globals) = self.polynomial_variables(&ctx) else {
+            return true;
+        };
+        let unit = UnitScale::one();
+        let ev = Ev {
+            theory: Some(theory),
+            ..Ev::root(&ctx, None, &unit)
+        };
+        let graph = GraphEval::new(ev, Some(theory), &globals);
+        let env = Env::new();
+        Self::domain_bounds(theory, |left, right, op, reverse| {
+            // The common power of pi is positive. Solve in the parameter's exact coordinate.
+            if op != CmpOp::Ne
+                && let Ok(a) = graph.eval(left, &env)
+                && let Ok(b) = graph.eval(right, &env)
+                && let Some(diff) = a.sub(&b)
+                && let Some((constant, linear)) = diff.affine_terms(&[0])
+                && !linear[0].is_zero()
+            {
+                let op = if linear[0].is_negative() { reverse } else { op };
+                Self::narrow_bound(span, op, Interval::point(-constant / &linear[0]));
+            }
+        });
+        span.lo <= span.hi
     }
 
     fn check_validity_domain(
@@ -1134,7 +1185,11 @@ impl Parameters {
         {
             return Ok(());
         }
-        let mut pending = VecDeque::from([self.domain_enclosure(ctx, theory)?]);
+        let mut domain = self.domain_enclosure(ctx, theory)?;
+        if !self.intersect_scalar_domain(ctx.program, theory, &mut domain) {
+            return Err(domain_violation(theory, "the feasible domain is empty"));
+        }
+        let mut pending = VecDeque::from([domain]);
         let mut indeterminate = false;
         let mut visited = 0;
         for _ in 0..search.limit(SearchCap::BbNodes) {
@@ -4428,10 +4483,20 @@ impl<'a> Problem<'a> {
         let mut nodes_used = 0usize;
         let mut scalar_excluded = false;
         for visited in 0..max_nodes {
-            let Some((at, parent_lower)) = frontier.pending.pop_front() else {
+            let Some((mut at, parent_lower)) = frontier.pending.pop_front() else {
                 break;
             };
             nodes_used += 1;
+            // Only theory constraints can narrow the domain of the objective.
+            if visited == 0
+                && !self.joint.parameters.intersect_scalar_domain(
+                    self.joint.program,
+                    self.joint.theory,
+                    &mut at,
+                )
+            {
+                continue;
+            }
             let domain = self.joint.domain_truth(&at);
             if domain == Some(false) {
                 continue;
@@ -4448,7 +4513,11 @@ impl<'a> Problem<'a> {
             }
             let (lo, excluded) = self.lower(&at);
             let lo = lo.max(parent_lower);
-            if excluded {
+            // After a scalar exclusion, a leaf above an already retained lower
+            // bound cannot improve the certificate by splitting further.
+            if excluded
+                || (scalar_excluded && frontier.excluded_min.as_ref().is_some_and(|v| v <= &lo))
+            {
                 frontier.exclude(lo);
                 continue;
             }

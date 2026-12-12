@@ -1,5 +1,5 @@
 use plumb::check::{MemoryStore, Report, audit_with_modules};
-use plumb::domain::EmpiricalResult;
+use plumb::domain::{Disposition, EmpiricalResult, Finding, RefusalReason};
 use plumb::evaluate::compare::consistency::{
     SearchBudget, SearchCap, evaluate_consistency_graph_with_budget,
 };
@@ -21,6 +21,21 @@ fn audit(referee: &str, candidate: &str) -> Report {
     );
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     report
+}
+
+fn trial(study: &str, nodes: usize) -> Finding {
+    let prepared = plumb::check::prepare(
+        &[SourceFile::new("trial.plumb", study)],
+        &BTreeMap::new(),
+        &MemoryStore::default(),
+        None,
+    )
+    .unwrap();
+    let program = &prepared.program;
+    let search = SearchBudget::default()
+        .with_limit(SearchCap::BbNodes, nodes)
+        .unwrap();
+    evaluate_consistency_graph_with_budget(program, &program.resolved.compares["trial"], &search)
 }
 
 const CONTACT: &str = r#"
@@ -84,25 +99,10 @@ compare trial: a,b ~ model
     accept b.chi2 <= 1
     by consistency_graph
 "#;
-    let prepared = plumb::check::prepare(
-        &[SourceFile::new("trial.plumb", study)],
-        &BTreeMap::new(),
-        &MemoryStore::default(),
-        None,
-    )
-    .unwrap();
-    let program = &prepared.program;
     // The first cut forces x <= 1, where the second score is at least 225.
     // Over the full domain x² + (16 - x²)² = (x² - 31/2)² + 63/4.
     for (nodes, floor) in [(1, 0), (4, 0), (5, 4)] {
-        let search = SearchBudget::default()
-            .with_limit(SearchCap::BbNodes, nodes)
-            .unwrap();
-        let joint = evaluate_consistency_graph_with_budget(
-            program,
-            &program.resolved.compares["trial"],
-            &search,
-        );
+        let joint = trial(study, nodes);
         assert_eq!(joint.disposition.class_key(), "conflict", "{joint:?}");
         assert_eq!(joint.measures["conflict_cores"], "a,b");
         for key in ["chi2_min", "q_dmap"] {
@@ -113,6 +113,142 @@ compare trial: a,b ~ model
             assert!(hi >= q_rat(63, 4) && hi <= q_int(16), "{key} {bounds:?}");
             assert_eq!(joint.measures["core.chi2_min.lo"].as_rational(), Some(lo));
         }
+    }
+}
+
+const FRACTIONAL: &str = r#"
+role signal: km
+measurement b: signal = -3 +- 1 km
+theory model { param x in [-1,1] km where LIMIT predict signal = -14*x }
+compare trial: b ~ model witness x = 0 m accept chi2 <= 1 by consistency_graph
+"#;
+
+#[test]
+fn an_affine_domain_can_leave_only_one_rational_point_of_a_block() {
+    for (closed, strict) in [
+        ("7*x <= 1 km", "7*x < 1 km"),
+        ("-7*x >= -1000 m", "-7*x > -1000 m"),
+        ("x + 1000 m >= 8*x", "x + 1000 m > 8*x"),
+        ("-1 km < 7*x <= 1000 m", "-1 km < 7*x < 1000 m"),
+    ] {
+        let pass = trial(&FRACTIONAL.replace("LIMIT", closed), 1);
+        assert_eq!(
+            pass.disposition.class_key(),
+            "compared",
+            "{closed} {pass:?}"
+        );
+        assert_eq!(pass.measures["witness.x"], "1/7");
+        assert_eq!(pass.measures["witness.x.unit"], "km");
+        assert_eq!(pass.measures["chi2"], "1");
+        let score = pass.measures["chi2_min"].as_interval().unwrap();
+        assert_eq!((&score.lo[..], &score.hi[..]), ("1", "1"));
+        for study in [
+            FRACTIONAL.replace("LIMIT", strict),
+            FRACTIONAL
+                .replace("LIMIT", closed)
+                .replace("chi2 <=", "chi2 <"),
+        ] {
+            let fail = trial(&study, 1);
+            assert_eq!(fail.disposition.class_key(), "conflict", "{study} {fail:?}");
+            assert_eq!(fail.measures["core.chi2_min.lo"], "1");
+            assert!(!fail.measures.contains_key("witness.x"));
+        }
+    }
+    let reversed = FRACTIONAL
+        .replace("km", "Mpc")
+        .replace("-14*x", "14*x")
+        .replace("LIMIT", "7*x >= -1000 kpc");
+    let pass = trial(&reversed, 1);
+    assert_eq!(pass.measures["witness.x"], "-1/7");
+    assert_eq!(pass.measures["witness.x.unit"], "Mpc");
+    assert_eq!(
+        trial(&reversed.replace(">=", ">"), 1)
+            .disposition
+            .class_key(),
+        "conflict"
+    );
+}
+
+#[test]
+fn a_shared_contact_is_not_necessarily_the_joint_minimum() {
+    let referee = r#"
+role first: km
+role second: km
+measurement a: first = 0 +- 1000 m
+measurement b: second = -3 +- 1 km
+scope frozen {
+    check left: a accept chi2 <= 1
+    check right: b accept chi2 <= 1
+}
+"#;
+    for (condition, minimum, tension) in [("", "9/5", "9/5"), ("where 7*x <= 1 km", "2", "1")] {
+        let model = format!(
+            "theory model {{ param x in [-1,1] km {condition} predict first = 7*x predict second = -14*x }}"
+        );
+        let report = audit(referee, &model);
+        assert_eq!(
+            report.audit_summary.unwrap().empirical,
+            EmpiricalResult::Agreement
+        );
+        let joint = &report.findings["frozen::global_joint"];
+        assert_eq!(joint.measures["witness.x"], "1/7");
+        assert_eq!(joint.measures["witness.x.unit"], "km");
+        assert_eq!(joint.measures["chi2"], "2");
+        for (key, expected) in [("chi2_min", minimum), ("q_dmap", tension)] {
+            let score = joint.measures[key].as_interval().unwrap();
+            assert_eq!((&score.lo[..], &score.hi[..]), (expected, expected));
+        }
+    }
+}
+
+#[test]
+fn conflict_requires_a_nonempty_theory_domain_even_at_a_rational_singleton() {
+    let study = FRACTIONAL.replace("witness x = 0 m ", "");
+    let conflict = trial(&study.replace("LIMIT", "7*x == 900 m"), 1);
+    assert_eq!(conflict.disposition.class_key(), "conflict", "{conflict:?}");
+    assert_eq!(conflict.measures["core.chi2_min.lo"], "36/25");
+    for bounds in ["7*x < 1 km and 7*x >= 1 km", "7*x <= 900 m and 7*x >= 1 km"] {
+        let empty = trial(&study.replace("LIMIT", bounds), 1);
+        assert!(
+            matches!(
+                empty.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::DomainViolation,
+                    ..
+                }
+            ),
+            "{empty:?}"
+        );
+    }
+}
+
+#[test]
+fn a_domain_contact_still_requires_the_full_predicate_and_a_valid_seed() {
+    let rejected = trial(
+        &FRACTIONAL
+            .replace("LIMIT", "7*x < 1 km")
+            .replace("x = 0 m", "x = 1 km / 7"),
+        1,
+    );
+    assert!(matches!(
+        rejected.disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::DomainViolation,
+            ..
+        }
+    ));
+    for (predicate, class) in [
+        ("7*x <= 1 km and (7*x)^2 < (1 km)^2", "conflict"),
+        ("7*x <= 1 km and 1 km / (1 km - 7*x) > 0", "unresolved"),
+        ("7*x < 1 km or 7*x >= 2 km", "unresolved"),
+    ] {
+        let result = trial(&FRACTIONAL.replace("LIMIT", predicate), 1);
+        assert_eq!(
+            result.disposition.class_key(),
+            class,
+            "{predicate} {result:?}"
+        );
+        assert!(!result.measures.contains_key("witness.x"));
     }
 }
 
