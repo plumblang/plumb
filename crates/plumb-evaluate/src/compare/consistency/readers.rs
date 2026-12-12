@@ -410,11 +410,15 @@ impl Slice {
             let (lo, hi) = p.bounds.clone()?;
             Some((name, BindingValue::Interval { lo, hi }))
         });
+        let bindings = bindings
+            .map(|(name, bound)| Some((name, controls.intersect(&ev, name, bound)?)))
+            .collect::<Option<Vec<_>>>()?;
         let local = at
             .iter()
             .filter(|(name, _)| !theory.params.iter().any(|p| p.name.text == **name))
             .map(|(&name, value)| (name, value.clone()));
-        let params = Parameters::read_bindings(&ev, Some(theory), bindings.chain(local)).ok()?;
+        let params =
+            Parameters::read_bindings(&ev, Some(theory), bindings.into_iter().chain(local)).ok()?;
         let outer = params.outer.clone();
         let mut domain = Self {
             conditioned,

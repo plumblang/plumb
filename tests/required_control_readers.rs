@@ -153,3 +153,15 @@ fn an_unknown_projection_cannot_establish_an_independent_reader() {
     assert!(result.unverified_observations.contains("a"), "{result:?}");
     assert_eq!(result.status, SurplusStatus::Inconclusive);
 }
+
+#[test]
+fn explicit_control_points_and_boxes_have_the_same_support_as_hard_constraints() {
+    for bound in ["at y=0", "at y in [0,0]", "at y in [0,1]"] {
+        let study = STUDY
+            .replace("RESTRICT", "")
+            .replace("~ control ", &format!("~ control {bound} "));
+        readers(assess(&study, Some("0"), false), bound == "at y in [0,1]");
+        let independent = study.replace("control extends common {", "control { param y in [0,1]");
+        readers(assess(&independent, Some("0"), false), true);
+    }
+}
