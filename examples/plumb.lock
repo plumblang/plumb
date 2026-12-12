@@ -2699,10 +2699,10 @@
     },
     "particle.neutral_b_phase": {
       "path": "particle/neutral_b_phase.plumb",
-      "sha256": "a8eb09d45ad3a553c993df557b0146b183569c68b3014b299d462f9d07e0d4ae",
-      "byte_length": 3361,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "6647c3cf6502ca6413b784049e9ac38f14c0396827562e9923b5a964ab135fd9",
+      "byte_length": 3574,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.particle.neutral_b_phase"
       ],

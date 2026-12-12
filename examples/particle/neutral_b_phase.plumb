@@ -22,8 +22,12 @@ compare cms_at_shared_bs_point: cms_bs_13 ~ shared_bs_parameters
 
 -- Freeze the earlier LHCb central values and use decays collected by CMS at its
 -- own interaction point. This retrospective check conditions on the LHCb point.
-prediction lhcb_bs_run2_point: Vector[bs_fit_axes, Dimensionless] {
+assumption stat.lhcb_training_point: StatisticalModel
+    "Condition on the four LHCb Run 2 central values. This CMS holdout test includes only the CMS uncertainty."
+
+inference lhcb_bs_run2_point: Vector[bs_fit_axes, Dimensionless] {
   value lhcb_bs_run2_values["value"]
+  noise none assuming stat.lhcb_training_point
   derived from lhcb_bs_run2
 }
 
