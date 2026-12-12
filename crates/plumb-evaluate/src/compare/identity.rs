@@ -203,6 +203,15 @@ impl Inputs {
         self.predictions.insert(key, digest(values));
     }
 
+    pub(super) fn bound(&mut self, run: &ObsRun, test: impl Serialize, limit: &Real) {
+        let operand = self
+            .operands
+            .get_mut(&run.name)
+            .expect("observed bound input");
+        operand.conditions = digest((&operand.conditions, "bound", &test));
+        self.prediction(&run.name, (test, limit));
+    }
+
     pub(super) fn prediction_digest(&self, model: &str) -> String {
         digest((model, &self.predictions))
     }

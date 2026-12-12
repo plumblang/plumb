@@ -485,18 +485,14 @@ impl<'a> Kernel<'a> {
         };
         let mut direct = None;
         for (operand, limit, upper) in [(lhs.as_ref(), rhs, upper), (rhs, lhs.as_ref(), !upper)] {
-            if (is_param(operand) || magnitude(operand)) && independent(limit) {
+            let absolute = magnitude(operand);
+            if (is_param(operand) || absolute) && independent(limit) {
                 let limit = ev.real(limit, &env)?;
-                let value = if magnitude(operand) {
-                    s_si.abs()
-                } else {
-                    s_si.clone()
-                };
-                direct = Some((value, limit, upper));
+                direct = Some((absolute, limit, upper));
                 break;
             }
         }
-        let (value, limit, upper) = match direct {
+        let (absolute, limit, upper) = match direct {
             Some(bound) => bound,
             None => {
                 let unsupported = || {
@@ -546,9 +542,10 @@ impl<'a> Kernel<'a> {
                     return Err(unsupported());
                 }
                 let limit = Real::tracked(-offset / slope, run.scale.pi_pow);
-                (s_si, limit, upper == slope.is_positive())
+                (false, limit, upper == slope.is_positive())
             }
         };
+        let value = if absolute { s_si.abs() } else { s_si };
         let gap = if upper {
             value.sub(&limit)
         } else {
@@ -560,7 +557,8 @@ impl<'a> Kernel<'a> {
         if self.method() == "postselected_bound" {
             self.gate_postselection(ctx, run, upper, &bound)?;
         }
-        self.inputs.prediction(&run.name, (upper, &bound));
+        let strict = matches!(op, CmpOp::Lt | CmpOp::Gt);
+        self.inputs.bound(run, (absolute, upper, strict), &bound);
         self.put("bound", &bound);
         let prediction = format!("condition:{}", cond.name);
         if self.method() == "published_null_test" {

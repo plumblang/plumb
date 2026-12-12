@@ -542,7 +542,9 @@ same standard library lock, method, metric and score unit. The finding's
   and bounded shifts. A shift on a prediction also names its theory in
   `active_biases`.
 - `conditions_sha256` covers empirical premises, the definitions they use,
-  conditioning and acceptance criteria.
+  conditioning and acceptance criteria. For a bound it distinguishes signed
+  from absolute values, upper from lower limits and strict from inclusive
+  inequalities. The candidate can change the predicted limit.
 
 You can change a candidate's predictions and parameter values while keeping
 the same empirical question. Changing a coordinate supplied by `at` changes

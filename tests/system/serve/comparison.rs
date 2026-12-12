@@ -222,6 +222,62 @@ fn locked_inputs_distinguish_the_question_from_the_candidate_and_the_score() {
 }
 
 #[test]
+fn bound_tests_keep_the_observed_statistic_and_tail_but_allow_a_new_limit() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut server = Session::start(root, &root.join(".cache"));
+    let signed = r#"
+role signal
+measurement seen: signal = -3 +- 1
+condition test(S, B) = S <= B
+compare score: seen ~ test(1) accept excess <= 9 by gaussian_bound
+"#;
+    let original = save(&mut server, root, "signed", signed);
+    assert_eq!(original["measures"]["excess"], "-4");
+    for (name, change, excess, verdict) in [
+        ("magnitude", "abs(S) <= B", "2", "refused"),
+        ("lower", "S >= B", "4", "refused"),
+        ("strict", "S < B", "-4", "refused"),
+        ("reversed", "B >= S", "-4", "comparable"),
+        ("affine", "-2*S >= -2*B", "-4", "comparable"),
+        ("limit", "S <= 2*B", "-5", "comparable"),
+    ] {
+        let changed = save(&mut server, root, name, &signed.replace("S <= B", change));
+        assert_eq!(changed["measures"]["excess"], excess, "{changed}");
+        compare(&mut server, "signed", name, verdict);
+    }
+
+    let null = signed
+        .replace(
+            "= -3 +- 1",
+            "{ value -3 noise published_null(sigma = 1, p_value = 0.02) }",
+        )
+        .replace(
+            "excess <= 9 by gaussian_bound",
+            "p_value >= 0.01 by published_null_test",
+        );
+    let magnitude = null.replace("S <= B", "abs(S) <= B");
+    let left = save(&mut server, root, "null", &null);
+    let right = save(&mut server, root, "absolute", &magnitude);
+    assert_eq!(left["measures"]["p_value"], "1/50");
+    assert_eq!(left["measures"], right["measures"]);
+    assert_ne!(
+        left["comparison_inputs"]["conditions_sha256"],
+        right["comparison_inputs"]["conditions_sha256"]
+    );
+    compare(&mut server, "null", "absolute", "refused");
+    let rejected = save(
+        &mut server,
+        root,
+        "reject",
+        &magnitude.replace("0.01", "0.05"),
+    );
+    assert_eq!(rejected["disposition"]["outcome"]["outcome"], "conflict");
+    compare(&mut server, "null", "reject", "refused");
+    server.finish();
+}
+
+#[test]
 fn equal_bias_names_do_not_hide_widths_responses_or_prediction_uncertainty() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
