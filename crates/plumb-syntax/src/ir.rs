@@ -579,6 +579,13 @@ impl AxesArtifact {
     }
 }
 
+/// Local IDs on unscoped axes can only be reused through the same declaration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ObjectScope {
+    Catalogue(SymbolId),
+    Axis(SymbolId),
+}
+
 plumb_domain::json_object! {
     pub struct AxesItem {
         pub id: String,
@@ -600,12 +607,20 @@ plumb_domain::json_object! {
         pub(crate) typed_coordinates: Option<Vec<crate::coordinates::Value>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub object: Option<String>,
+        #[serde(skip)]
+        pub(crate) object_scope: Option<std::sync::Arc<ObjectScope>>,
     }
 }
 
 impl AxesItem {
     pub fn typed_coordinates(&self) -> Option<&[crate::coordinates::Value]> {
         self.typed_coordinates.as_deref()
+    }
+
+    pub fn same_object(&self, other: &Self) -> bool {
+        self.object == other.object
+            && (self.object.is_none()
+                || (self.object_scope.is_some() && self.object_scope == other.object_scope))
     }
 }
 

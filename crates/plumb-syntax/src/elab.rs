@@ -15,9 +15,9 @@ use crate::diag::{Code, Diagnostic, Label, Severity};
 use crate::ir::{
     ArtifactKind, ArtifactOptions, ArtifactSource, AxesArtifact, AxesRoleError, Dim, DimRatVec,
     ElaboratedProgram, ExpectationSpec, ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact,
-    ObservableShape, ResolvedArtifact, ResolvedBridge, ResolvedCompare, ResolvedObservable,
-    ResolvedProgram, ResolvedTheory, SymbolId, TableArtifact, TypedTable, Units,
-    axis_label_mismatch, stated_ode, symbol_id, type_arg_dim, unit_dim,
+    ObjectScope, ObservableShape, ResolvedArtifact, ResolvedBridge, ResolvedCompare,
+    ResolvedObservable, ResolvedProgram, ResolvedTheory, SymbolId, TableArtifact, TypedTable,
+    Units, axis_label_mismatch, stated_ode, symbol_id, type_arg_dim, unit_dim,
 };
 use crate::parser::{
     dump_binding, dump_coordinates, dump_expr, dump_item, dump_ode, quoted, sexpr, type_text,
@@ -502,9 +502,20 @@ fn load_artifacts(
             ));
         }
         if let LoadedArtifact::Axes(manifest, _) = &mut artifact {
-            let (module, _) = symbol_id(resolved, name);
+            let origin = symbol_id(resolved, name);
+            let scope = art
+                .release
+                .as_ref()
+                .and_then(|r| resolved.releases.get(&r.dotted()))
+                .and_then(|r| r.objects.as_ref())
+                .map_or_else(
+                    || ObjectScope::Axis(origin.clone()),
+                    |c| ObjectScope::Catalogue(symbol_id(resolved, &c.dotted())),
+                );
+            let scope = std::sync::Arc::new(scope);
             for item in &mut manifest.items {
-                item.role_module = Some(module.clone());
+                item.role_module = Some(origin.0.clone());
+                item.object_scope = item.object.as_ref().map(|_| scope.clone());
             }
             coordinates::check_manifest(resolved, art, manifest, diags);
         }

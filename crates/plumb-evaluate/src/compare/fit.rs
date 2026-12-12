@@ -55,7 +55,7 @@ fn located_parameters<'a>(
         if row.typed_coordinates().is_none() {
             let values = plumb_syntax::coordinates::parse(&p.units, &row.coordinate, &[])
                 .map_err(|detail| (row, detail))?;
-            if values.is_empty() {
+            if values.is_empty() && row.object.is_none() {
                 continue;
             }
         }
@@ -136,10 +136,10 @@ pub fn check_emissions(prog: &mut ElaboratedProgram) -> Vec<Diagnostic> {
                         Code::RoleMismatch,
                         e.expr.span,
                         format!(
-                            "fit emission `{}` combines different physical coordinates",
+                            "fit emission `{}` combines different physical coordinates or catalogue objects",
                             e.label.text
                         ),
-                        "emit each location separately or combine parameters at the same location",
+                        "emit each location separately or combine parameters for the same object and location",
                     ));
                 }
             }
@@ -315,12 +315,16 @@ fn check_pins(prog: &ElaboratedProgram, f: &FitDecl, diags: &mut Vec<Diagnostic>
                     format!("exported role does not match parameter `{}`", id.text),
                 );
             } else if let Some(e) = axis
-                && let Some(row) = prog.fit_emission_axis(&format!("{name}.{}", e.label.text))
-                && !p.same_physical_coordinates(Some(row), Some(param))
+                && prog
+                    .fit_emission_axis(&format!("{name}.{}", e.label.text))
+                    .is_none_or(|row| !p.same_physical_coordinates(Some(row), Some(param)))
             {
                 fail(
                     Code::RoleMismatch,
-                    format!("exported coordinates do not match parameter `{}`", id.text),
+                    format!(
+                        "exported coordinates and catalogue object must match parameter `{}`",
+                        id.text
+                    ),
                 );
             }
         }
@@ -348,6 +352,38 @@ fn axis_error() -> Halt {
         "fit data and matrix axes differ".into(),
     )
 }
+
+// One-to-one columns preserve object identity under rescaling and permutation.
+// A shared parameter can span several independent objects.
+fn check_object_projections(
+    params: &[AxesItem],
+    rows: &[AxesItem],
+    design: &[Vec<Q>],
+    selected: &[usize],
+) -> Run<()> {
+    if !params.iter().chain(rows).any(|row| row.object.is_some()) {
+        return Ok(());
+    }
+    for (param, column) in params.iter().zip(design) {
+        let mut support = selected.iter().copied().filter(|&i| !column[i].is_zero());
+        let Some(i) = support.next() else { continue };
+        if support.next().is_none()
+            && !param.same_object(&rows[i])
+            && design.iter().filter(|col| !col[i].is_zero()).count() == 1
+        {
+            return Err(Halt::Blocked(
+                RefusalReason::AxisMismatch,
+                None,
+                format!(
+                    "design parameter `{}` and its observation `{}` must identify the same catalogue object",
+                    param.id, rows[i].id
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn matrix_data(prog: &ElaboratedProgram, path: &Path) -> Run<(Vec<Vec<Q>>, String)> {
     let key = path.dotted();
     if prog
@@ -871,7 +907,7 @@ impl Kernel<'_> {
                     RefusalReason::AxisMismatch,
                     Some(r.name.clone()),
                     format!(
-                        "the design row for `{}` has different physical coordinates",
+                        "the design row for `{}` has different physical coordinates or a different catalogue object",
                         r.name
                     ),
                 ));
@@ -931,6 +967,7 @@ impl Kernel<'_> {
                 );
             }
         }
+        check_object_projections(params, observation_axis, &design, &selected)?;
         systematics::gate(&runs)?;
         let mut responses = systematics::Responses::collect(&runs)?;
         let mut x = if selected.iter().copied().eq(0..n) {

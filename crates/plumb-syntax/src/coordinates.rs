@@ -2,7 +2,7 @@
 use crate::ast::Coordinate;
 use crate::ir::{
     AxesArtifact, AxesItem, AxesRoleError, DimRatVec, ElaboratedProgram, LoadedArtifact,
-    ResolvedProgram, Units, symbol_id,
+    ResolvedProgram, Units,
 };
 use num_rational::BigRational;
 use num_traits::{One, Zero};
@@ -126,12 +126,17 @@ impl ResolvedProgram {
             })
     }
 
-    /// Compare physical locations independently of the measured quantity or row label.
+    /// The scoped object and physical coordinates survive a change of quantity or row label.
     pub fn same_physical_coordinates(
         &self,
         left: Option<&AxesItem>,
         right: Option<&AxesItem>,
     ) -> bool {
+        match (left, right) {
+            (Some(a), Some(b)) if !a.same_object(b) => return false,
+            (Some(row), None) | (None, Some(row)) if row.object.is_some() => return false,
+            _ => {}
+        }
         let left_values = left.and_then(AxesItem::typed_coordinates);
         let right_values = right.and_then(AxesItem::typed_coordinates);
         match (left_values, right_values) {
@@ -186,7 +191,6 @@ impl ResolvedProgram {
     pub fn same_axis_row(&self, left: &AxesItem, right: &AxesItem) -> bool {
         std::ptr::eq(left, right)
             || (left.id == right.id
-                && left.object == right.object
                 && self.same_row_unit(&left.unit, &right.unit)
                 && match (self.axis_item_role(left), self.axis_item_role(right)) {
                     (Ok(a), Ok(b)) => a == b,
@@ -209,19 +213,6 @@ impl ResolvedProgram {
 }
 
 impl ElaboratedProgram {
-    /// An object string is local to its catalogue. An unscoped axis can
-    /// identify its own rows, including through an imported alias.
-    pub fn same_object_namespace(&self, left: &str, right: &str) -> bool {
-        if symbol_id(&self.resolved, left) == symbol_id(&self.resolved, right) {
-            return true;
-        }
-        let catalogue = |axis: &str| {
-            let release = &self.axes_identity.get(axis)?.release;
-            self.releases.get(release)?.catalogue.as_ref()
-        };
-        matches!((catalogue(left), catalogue(right)), (Some(a), Some(b)) if a == b)
-    }
-
     /// Equal manifest bytes alone do not identify the release or the roles attached by a module.
     pub fn aligned_axes(&self, left: &str, right: &str) -> bool {
         let (Some(LoadedArtifact::Axes(a, x)), Some(LoadedArtifact::Axes(b, y))) =

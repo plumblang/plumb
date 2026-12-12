@@ -1343,20 +1343,18 @@ impl<'a> Kernel<'a> {
                 return refuse("has different physical rows from");
             };
             if !self.p.same_axis_rows(a, b) {
-                return refuse("has different physical rows from");
-            }
-            if let Some(row) = a.items.iter().find(|row| row.object.is_some())
-                && let (Some(left), Some(right)) = (vector_axes(obs), vector_axes(model))
-                && !self.prog.same_object_namespace(&left, &right)
-            {
-                return Err(Halt::Blocked(
-                    RefusalReason::AxisMismatch,
-                    None,
-                    format!(
-                        "row `{}` of `{left}` and `{right}` uses local object IDs without a shared catalogue. Match the objects to verified IDs in one common catalogue before comparing these rows",
+                if let Some((row, _)) = a
+                    .items
+                    .iter()
+                    .zip(&b.items)
+                    .find(|(a, b)| !a.same_object(b))
+                {
+                    return refuse(&format!(
+                        "does not identify the same catalogue object on row `{}` as",
                         row.id
-                    ),
-                ));
+                    ));
+                }
+                return refuse("has different physical rows from");
             }
         }
         if ko == "Scalar"
@@ -1365,7 +1363,7 @@ impl<'a> Kernel<'a> {
                 self.prog.scalar_axis(&model.name),
             )
         {
-            return refuse("has different physical coordinates from");
+            return refuse("has different physical coordinates or catalogue objects from");
         }
         let units = &self.prog.resolved.units;
         if type_arg_dim(units, uo).is_none_or(|d| Some(d) != type_arg_dim(units, um)) {
@@ -2310,7 +2308,9 @@ impl<'a> Kernel<'a> {
         Ok(rows.iter().enumerate().all(|(index, other)| {
             // A global scalar of a different role may calibrate every row. A located
             // input cannot become a global scalar just by changing its output role.
-            (row.coords.is_empty() && row.role != other.role)
+            (row.coords.is_empty()
+                && actual.is_none_or(|item| item.object.is_none())
+                && row.role != other.role)
                 || self.p.same_physical_coordinates(
                     actual,
                     to.and_then(|(axis, _)| axis.items.get(index)).or(scalar),
@@ -2362,7 +2362,7 @@ impl<'a> Kernel<'a> {
                     RefusalReason::AxisMismatch,
                     Some(u.name.clone()),
                     format!(
-                        "`{}` is not on the rows of `{}` and cannot be stacked into it. Check the row order and physical coordinates",
+                        "`{}` is not on the rows of `{}` and cannot be stacked into it. Check the row order, physical coordinates and catalogue objects",
                         u.name, obs.name
                     ),
                 ));

@@ -18,6 +18,16 @@ fn release(p: &ResolvedProgram, axis: &str) -> Option<SymbolId> {
     Some(symbol_id(p, &release.dotted()))
 }
 
+fn projection_id<'a>(f: &FitDecl, e: &'a Emission) -> Option<&'a str> {
+    let ExprKind::Index { base, column } = &e.expr.kind else {
+        return None;
+    };
+    if !matches!(&base.kind, ExprKind::Name(path) if path.dotted() == f.parameter_name()) {
+        return None;
+    }
+    Some(&column.value)
+}
+
 // A signed output needs a direct projection of the declared role.
 fn signed_projection<'a>(
     p: &ResolvedProgram,
@@ -25,16 +35,41 @@ fn signed_projection<'a>(
     f: &FitDecl,
     e: &Emission,
 ) -> Option<&'a AxesItem> {
-    let ExprKind::Index { base, column } = &e.expr.kind else {
-        return None;
-    };
-    if !matches!(&base.kind, ExprKind::Name(path) if path.dotted() == f.parameter_name()) {
-        return None;
-    }
-    let row = params.items.iter().find(|r| r.id == column.value)?;
+    let id = projection_id(f, e)?;
+    let row = params.items.iter().find(|r| r.id == id)?;
     let role = p.axis_item_role(row).ok()?;
     (symbol_id(p, role) == symbol_id(p, &e.role.dotted()) && row.typed_coordinates.is_some())
         .then_some(row)
+}
+
+// Only direct, label-preserving projections prove the original released object rows.
+fn projects_objects_on(
+    p: &ResolvedProgram,
+    key: &str,
+    view: &AxesArtifact,
+    observations: &Path,
+) -> bool {
+    let Some((_, fit, _)) = p.fit_target(key) else {
+        return false;
+    };
+    let f = &fit.decl;
+    let Some(axis) = p
+        .artifacts
+        .get(&f.model.dotted())
+        .and_then(|d| d.axes.first())
+    else {
+        return false;
+    };
+    if symbol_id(p, &axis.dotted()) != symbol_id(p, &observations.dotted()) {
+        return false;
+    }
+    let projections = f
+        .emissions()
+        .filter_map(|e| projection_id(f, e).filter(|id| *id == e.label.text))
+        .collect::<BTreeSet<_>>();
+    view.items
+        .iter()
+        .all(|row| row.object.is_some() && projections.contains(row.id.as_str()))
 }
 
 pub(super) fn register(
@@ -135,7 +170,8 @@ pub(super) fn register(
                             .map(|row| row.coordinate.clone())
                             .unwrap_or_default(),
                         typed_coordinates: projection.and_then(|row| row.typed_coordinates.clone()),
-                        object: None,
+                        object: projection.and_then(|row| row.object.clone()),
+                        object_scope: projection.and_then(|row| row.object_scope.clone()),
                     });
                 }
                 let digest = sha256_hex(
@@ -441,6 +477,8 @@ pub fn bind_fit_coordinates(
             if let Some(source) = projections.get(&row.id) {
                 row.coordinate.clone_from(&source.coordinate);
                 row.typed_coordinates.clone_from(&source.typed_coordinates);
+                row.object.clone_from(&source.object);
+                row.object_scope.clone_from(&source.object_scope);
             }
         }
     }
@@ -466,7 +504,9 @@ pub fn bind_fit_coordinates(
                         let Some(LoadedArtifact::Axes(a, _)) = program.artifacts.get(axes) else {
                             return false;
                         };
-                        (design_release.is_none() || release(p, axes) == design_release)
+                        (design_release.is_none()
+                            || release(p, axes) == design_release
+                            || projects_objects_on(p, &key, a, observations))
                             && a.items.iter().all(|item| {
                                 rows.next().is_some_and(|row| p.same_axis_row(row, item))
                             })
